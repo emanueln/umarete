@@ -130,6 +130,7 @@ const MIN_SPLIT_ADULTS: usize = 4;
 
 pub fn politics_stage(world: &mut World) {
     let factions = Factions::build(world);
+    world.tribe.cohesion = social::cohesion(world, &factions);
     if world.tribe.chief.is_none() {
         if !world.tribe.vacated_network.is_empty() {
             succession(world, &factions);
@@ -157,7 +158,11 @@ pub fn politics_stage(world: &mut World) {
 }
 
 fn candidates(world: &World, f: &Factions) -> Vec<SimId> {
-    f.adults.iter().copied().filter(|&id| world.sim(id).t(Trait::Ambition) > AMBITION_THRESHOLD).collect()
+    f.adults
+        .iter()
+        .copied()
+        .filter(|&id| world.sim(id).t(Trait::Ambition) > AMBITION_THRESHOLD && !world.sim(id).is_bound(world.month))
+        .collect()
 }
 
 fn install_chief(world: &mut World, id: SimId) {
@@ -643,6 +648,7 @@ mod tests {
     fn world(election: ElectionMethod, population: u32) -> World {
         let cfg = Config {
             capacity: 100.0,
+            grid: 8,
             starting_population: population,
             years: 0,
             election,

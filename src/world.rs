@@ -1,18 +1,22 @@
-//! The world: a biome whose territory is divided between tribes, stepped month by month.
+//! The world: a grid of land parcels held by tribes, stepped month by month.
 
 use crate::genes::{Genome, Trait};
 use crate::names;
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sex, Sim, SimId, ages};
-use crate::{food, life, politics};
+use crate::land::{Land, NO_OWNER};
+use crate::{food, intertribal, life, politics};
+use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// Carrying capacity of the whole biome, divided between tribes as territory.
+    /// Carrying capacity of the whole biome in an average year.
     pub capacity: f32,
+    /// The land is a `grid` x `grid` square of parcels.
+    pub grid: usize,
     pub starting_population: u32,
     pub years: u32,
     /// The founding tribe's succession custom. Tribes that split off inherit it.
@@ -27,10 +31,15 @@ pub struct Config {
 
 #[derive(Clone, Debug)]
 pub struct Tribe {
+    pub id: u32,
     pub name: String,
+    /// Land parcels held.
+    pub cells: Vec<usize>,
+    /// For a band that just split off: (parent tribe id, parcels to settle).
+    pub founding: Option<(u32, usize)>,
     /// Living members, including the unborn.
     pub members: Vec<SimId>,
-    /// This tribe's share of the biome's carrying capacity.
+    /// This year's carrying capacity of the tribe's land.
     pub territory: f32,
     /// How a successor is picked when a chief dies and their network holds.
     pub election: ElectionMethod,
@@ -48,17 +57,20 @@ pub struct Tribe {
     pub vacated_network: Vec<SimId>,
     /// Faction leaders bound by a marriage between their networks.
     pub alliances: Vec<(SimId, SimId)>,
-    /// Group solidarity (Ibn Khaldun's asabiyyah), 0..1. Rises under hardship,
-    /// erodes with prosperity and size.
+    /// Group solidarity (Ibn Khaldun's asabiyyah), 0..1, measured each month
+    /// from the tribe's social structure (see `social::cohesion`).
     pub cohesion: f32,
 }
 
 impl Tribe {
-    pub fn new(id: u32, territory: f32, election: ElectionMethod) -> Self {
+    pub fn new(id: u32, election: ElectionMethod) -> Self {
         Tribe {
+            id,
             name: tribe_name(id),
+            cells: Vec::new(),
+            founding: None,
             members: Vec::new(),
-            territory,
+            territory: 0.0,
             election,
             food_store: 0.0,
             chief: None,
@@ -132,7 +144,22 @@ pub struct Stats {
     pub alliances_formed: u32,
     /// Factions that left to found their own tribe.
     pub splits: u32,
+    /// Split-off bands that settled open land rather than carving up the old.
+    pub migrations: u32,
     pub tribes_extinct: u32,
+    pub expansions: u32,
+    pub raids: u32,
+    pub raids_won: u32,
+    pub land_fights: u32,
+    pub land_fights_won: u32,
+    pub captives: u32,
+    pub loot: f32,
+    pub conquests: u32,
+    pub conquests_failed: u32,
+    /// Sims who moved to another tribe with their households, fleeing hunger.
+    pub emigrants: u32,
+    pub refused: u32,
+    pub intermarriages: u32,
     /// Completed reign lengths in months.
     pub reigns: Vec<u32>,
     /// Tribe-months under each policy.
@@ -149,6 +176,9 @@ pub struct World {
     /// empty placeholder and every tribe lives in `tribes`.
     pub tribe: Tribe,
     pub tribes: Vec<Tribe>,
+    pub land: Land,
+    /// Relations between pairs of tribes (by id, smaller first): -1 hostile to +1 friendly.
+    pub relations: HashMap<(u32, u32), f32>,
     /// Tribes founded this month, added once every tribe has been stepped.
     pub new_tribes: Vec<Tribe>,
     pub next_tribe_id: u32,
@@ -161,13 +191,17 @@ pub struct World {
 
 impl World {
     pub fn new(cfg: Config, seed: u64) -> Self {
-        let mut founders = Tribe::new(0, cfg.capacity, cfg.election);
+        let mut founders = Tribe::new(0, cfg.election);
+        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        let land = Land::new(cfg.grid.max(1), cfg.capacity, &mut rng);
         let mut world = World {
             seed,
-            rng: ChaCha8Rng::seed_from_u64(seed),
+            rng,
             sims: Vec::new(),
-            tribe: Tribe::new(u32::MAX, 0.0, cfg.election),
+            tribe: Tribe::new(u32::MAX, cfg.election),
             tribes: Vec::new(),
+            land,
+            relations: HashMap::new(),
             new_tribes: Vec::new(),
             next_tribe_id: 1,
             month: 0,
@@ -179,8 +213,36 @@ impl World {
             let genome = Genome::founder(&mut world.rng);
             founders.members.push(world.add_sim(genome, None, None, ages::ADULT));
         }
+        // The founders settle the most fertile parcel and enough land around it
+        // to feed themselves with room to spare.
+        let start = (0..world.land.len()).max_by(|&a, &b| world.land.fertility[a].total_cmp(&world.land.fertility[b])).unwrap_or(0);
+        world.claim(&mut founders, start);
+        let wanted = world.cfg.starting_population as f32 * 1.5;
+        while world.land.capacity_of(&founders.cells) < wanted {
+            let Some(&next) = world.land.open_frontier(&founders.cells).first() else { break };
+            world.claim(&mut founders, next);
+        }
+        founders.territory = world.land.capacity_of(&founders.cells);
         world.tribes.push(founders);
         world
+    }
+
+    pub fn claim(&mut self, tribe: &mut Tribe, cell: usize) {
+        self.land.owner[cell] = tribe.id;
+        tribe.cells.push(cell);
+    }
+
+    pub fn relation(&self, a: u32, b: u32) -> f32 {
+        self.relations.get(&(a.min(b), a.max(b))).copied().unwrap_or(0.0)
+    }
+
+    pub fn shift_relation(&mut self, a: u32, b: u32, delta: f32) {
+        let r = self.relations.entry((a.min(b), a.max(b))).or_insert(0.0);
+        *r = (*r + delta).clamp(-1.0, 1.0);
+    }
+
+    pub fn tribe_index(&self, id: u32) -> Option<usize> {
+        self.tribes.iter().position(|t| t.id == id)
     }
 
     pub fn add_sim(&mut self, genome: Genome, mother: Option<SimId>, father: Option<SimId>, age: u32) -> SimId {
@@ -201,6 +263,8 @@ impl World {
             store: 0.0,
             debt: 0.0,
             credit: 0.5,
+            bound_until: 0,
+            settled_until: 0,
             children: Vec::new(),
             carrying: None,
             age,
@@ -254,8 +318,12 @@ impl World {
     }
 
     pub fn step_month(&mut self) {
+        if self.month.is_multiple_of(12) {
+            self.land.new_year(&mut self.rng);
+        }
         for t in 0..self.tribes.len() {
             self.activate(t);
+            self.tribe.territory = self.land.capacity_of(&self.tribe.cells);
             politics::politics_stage(self);
             food::food_stage(self);
             life::handle_deaths(self);
@@ -265,23 +333,66 @@ impl World {
             life::handle_deaths(self);
             self.activate(t);
         }
-        self.tribes.append(&mut self.new_tribes);
+        intertribal::intertribal_stage(self);
+        let founded = std::mem::take(&mut self.new_tribes);
+        for tribe in founded {
+            self.settle(tribe);
+        }
         self.remove_extinct_tribes();
         self.month += 1;
     }
 
-    /// An empty tribe's territory is absorbed by the others, in proportion to their land.
+    /// A band that split off settles open land near its old home if there is
+    /// any (migration); otherwise it carves its share out of the old territory.
+    fn settle(&mut self, mut tribe: Tribe) {
+        let Some((parent_id, wanted)) = tribe.founding.take() else {
+            self.tribes.push(tribe);
+            return;
+        };
+        let parent = self.tribe_index(parent_id);
+        let near: Vec<usize> = parent.map(|p| self.tribes[p].cells.clone()).unwrap_or_default();
+        let open = self.land.open_land_near(&near, wanted);
+        if open.len() == wanted {
+            self.stats.migrations += 1;
+        }
+        for &c in &open {
+            self.claim(&mut tribe, c);
+        }
+        if let Some(p) = parent {
+            // Carve the rest from the parent's parcels nearest the new band (or
+            // from its edge), always leaving the parent at least one.
+            while tribe.cells.len() < wanted && self.tribes[p].cells.len() > 1 {
+                let parent_cells = &self.tribes[p].cells;
+                let pick = parent_cells
+                    .iter()
+                    .position(|&c| self.land.neighbours(c).iter().any(|n| tribe.cells.contains(n)))
+                    .or_else(|| {
+                        parent_cells
+                            .iter()
+                            .position(|&c| self.land.neighbours(c).iter().any(|&n| self.land.owner[n] != parent_id))
+                    })
+                    .unwrap_or(0);
+                let c = self.tribes[p].cells.swap_remove(pick);
+                self.claim(&mut tribe, c);
+            }
+            self.relations.insert((parent_id.min(tribe.id), parent_id.max(tribe.id)), 0.0);
+        }
+        tribe.territory = self.land.capacity_of(&tribe.cells);
+        self.tribes.push(tribe);
+    }
+
+    /// An empty tribe's land returns to the wild, open to anyone.
     fn remove_extinct_tribes(&mut self) {
-        let freed: f32 = self.tribes.iter().filter(|t| t.members.is_empty()).map(|t| t.territory).sum();
         let before = self.tribes.len();
-        self.tribes.retain(|t| !t.members.is_empty());
-        self.stats.tribes_extinct += (before - self.tribes.len()) as u32;
-        let held: f32 = self.tribes.iter().map(|t| t.territory).sum();
-        if freed > 0.0 && held > 0.0 {
-            for t in &mut self.tribes {
-                t.territory += freed * t.territory / held;
+        for t in self.tribes.iter().filter(|t| t.members.is_empty()) {
+            for &c in &t.cells {
+                self.land.owner[c] = NO_OWNER;
             }
         }
+        let gone: Vec<u32> = self.tribes.iter().filter(|t| t.members.is_empty()).map(|t| t.id).collect();
+        self.tribes.retain(|t| !t.members.is_empty());
+        self.relations.retain(|(a, b), _| !gone.contains(a) && !gone.contains(b));
+        self.stats.tribes_extinct += (before - self.tribes.len()) as u32;
     }
 
     pub fn run(&mut self) {

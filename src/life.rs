@@ -140,11 +140,11 @@ pub fn mating_stage(world: &mut World) {
 }
 
 /// A man approaches women at least as attractive as he is, lowered by libido.
-fn wants_to_approach(man: &Sim, woman: &Sim) -> bool {
+pub fn wants_to_approach(man: &Sim, woman: &Sim) -> bool {
     man.t(Trait::Attractiveness) - (man.t(Trait::Libido) / 2.0).floor() < woman.t(Trait::Attractiveness)
 }
 
-fn accepts(woman: &Sim, man: &Sim) -> bool {
+pub fn accepts(woman: &Sim, man: &Sim) -> bool {
     woman.t(Trait::Attractiveness) - (woman.t(Trait::Libido) / 2.0).floor() < man.t(Trait::Attractiveness)
 }
 
@@ -184,6 +184,7 @@ mod tests {
         // so several men could end up "partnered" with her.
         let cfg = Config {
             capacity: 100.0,
+            grid: 8,
             starting_population: 200,
             years: 0,
             election: ElectionMethod::Tournament,
@@ -212,6 +213,7 @@ mod tests {
     fn simulation_is_reproducible() {
         let cfg = Config {
             capacity: 60.0,
+            grid: 8,
             starting_population: 20,
             years: 50,
             election: ElectionMethod::Vote,

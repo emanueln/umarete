@@ -3,6 +3,8 @@
 mod combat;
 mod food;
 mod genes;
+mod intertribal;
+mod land;
 mod life;
 mod names;
 mod politics;
@@ -33,11 +35,14 @@ enum ElectionArg {
 #[derive(Parser, Debug)]
 #[command(version, about = "A simulation of life, adaptation and reproduction.")]
 struct Cli {
-    /// Carrying capacity of the biome.
-    #[arg(long, default_value_t = 20.0)]
+    /// Carrying capacity of the whole biome in an average year.
+    #[arg(long, default_value_t = 300.0)]
     capacity: f32,
+    /// The land is a grid x grid square of parcels of varying fertility.
+    #[arg(long, default_value_t = 8)]
+    grid: usize,
     /// Number of founding sims.
-    #[arg(long, default_value_t = 12)]
+    #[arg(long, default_value_t = 20)]
     population: u32,
     /// Years to simulate.
     #[arg(long, default_value_t = 100)]
@@ -83,6 +88,7 @@ fn main() -> std::io::Result<()> {
         .flat_map(|&election| {
             let cfg = Config {
                 capacity: cli.capacity,
+                grid: cli.grid,
                 starting_population: cli.population,
                 years: cli.years,
                 election,

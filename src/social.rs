@@ -331,7 +331,7 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
     };
     for i in 0..f.len() {
         let id = f.adults[i];
-        if Some(id) == chief || !world.rng.gen_bool(RECONSIDER_RATE) {
+        if Some(id) == chief || world.sim(id).is_bound(world.month) || !world.rng.gen_bool(RECONSIDER_RATE) {
             continue;
         }
         let (my_kin_bias, my_patron, my_loyalty) = {
@@ -377,7 +377,7 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
 /// Switch patrons. Leaving a network with debts unpaid is a default: the
 /// network takes the loss and the debtor's credit is ruined. A faction leader
 /// who takes a patron brings their network's store into the new one.
-fn change_patron(world: &mut World, id: SimId, patron: Option<SimId>) {
+pub fn change_patron(world: &mut World, id: SimId, patron: Option<SimId>) {
     let old_leader = leader_of(world, id);
     let was_leader = old_leader == id;
     world.sim_mut(id).patron = patron;
@@ -408,7 +408,8 @@ fn would_cycle(world: &World, id: SimId, patron: SimId) -> bool {
 }
 
 /// A faction leaves with their households and founds a new tribe, taking a
-/// share of the territory and food store in proportion to their numbers.
+/// share of the food store in proportion to their numbers. It settles land at
+/// the end of the month (see `World::settle`).
 pub fn split(world: &mut World, f: &Factions, leader: usize) {
     let chief = world.tribe.chief;
     let mut leaving: HashSet<SimId> = f.following(leader).into_iter().map(|i| f.adults[i]).collect();
@@ -444,12 +445,11 @@ pub fn split(world: &mut World, f: &Factions, leader: usize) {
     let share = leaving.len() as f32 / members.len() as f32;
     let id = world.next_tribe_id;
     world.next_tribe_id += 1;
-    let mut tribe = Tribe::new(id, world.tribe.territory * share, world.tribe.election);
+    let mut tribe = Tribe::new(id, world.tribe.election);
+    let parcels = ((world.tribe.cells.len() as f32 * share).round() as usize).max(1);
+    tribe.founding = Some((world.tribe.id, parcels));
     tribe.food_store = world.tribe.food_store * share;
-    // A band that strikes out on its own starts with strong solidarity.
-    tribe.cohesion = (world.tribe.cohesion + 0.3).min(1.0);
     tribe.members = members.iter().copied().filter(|m| leaving.contains(m)).collect();
-    world.tribe.territory -= tribe.territory;
     world.tribe.food_store -= tribe.food_store;
     world.tribe.members.retain(|m| !leaving.contains(m));
 
@@ -469,6 +469,60 @@ pub fn split(world: &mut World, f: &Factions, leader: usize) {
     world.new_tribes.push(tribe);
 }
 
+/// Close relatives a sim needs in the tribe to count as fully embedded in kin.
+const KIN_SATURATION: f32 = 4.0;
+
+/// Asabiyyah, measured rather than set: how bound together the tribe actually
+/// is, from four observable things.
+/// - kin density: close relatives each adult has in the tribe;
+/// - integration: the share of adults in the largest bloc, where a bloc is a
+///   set of factions linked by patronage and marriage alliances;
+/// - the adults' average loyalty;
+/// - discord: grievance among faction leaders, weighted by faction size.
+pub fn cohesion(world: &World, f: &Factions) -> f32 {
+    let n = f.len();
+    if n == 0 {
+        return 0.0;
+    }
+    let kin_density = f
+        .adults
+        .iter()
+        .map(|&id| (kin_of(world, id).into_iter().filter(|&k| f.pos_of(k).is_some()).count() as f32 / KIN_SATURATION).min(1.0))
+        .sum::<f32>()
+        / n as f32;
+
+    // Blocs: union factions joined by marriage alliances.
+    let mut bloc: Vec<usize> = (0..n).collect();
+    fn find(bloc: &mut [usize], i: usize) -> usize {
+        let mut r = i;
+        while bloc[r] != r {
+            r = bloc[r];
+        }
+        bloc[i] = r;
+        r
+    }
+    for &(a, b) in &world.tribe.alliances {
+        if let (Some(pa), Some(pb)) = (f.pos_of(a), f.pos_of(b)) {
+            let (ra, rb) = (find(&mut bloc, pa), find(&mut bloc, pb));
+            bloc[ra] = rb;
+        }
+    }
+    let mut size = vec![0usize; n];
+    for &root in f.root.iter().take(n) {
+        let r = find(&mut bloc, root as usize);
+        size[r] += 1;
+    }
+    let integration = *size.iter().max().unwrap_or(&0) as f32 / n as f32;
+
+    let loyalty = f.adults.iter().map(|&id| world.sim(id).t(Trait::Loyalty) / 100.0).sum::<f32>() / n as f32;
+    let discord = (0..n)
+        .map(|i| world.sim(f.adults[f.root[i] as usize]).grievance.min(2.0) / 2.0)
+        .sum::<f32>()
+        / n as f32;
+
+    (0.35 * kin_density + 0.35 * integration + 0.3 * loyalty - 0.3 * discord).clamp(0.0, 1.0)
+}
+
 /// Pick `k` distinct items at random (or all of them).
 pub fn sample<T: Copy>(items: &[T], k: usize, rng: &mut impl Rng) -> Vec<T> {
     items.choose_multiple(rng, k).copied().collect()
@@ -484,6 +538,7 @@ mod tests {
     fn world(population: u32) -> World {
         let cfg = Config {
             capacity: 100.0,
+            grid: 8,
             starting_population: population,
             years: 0,
             election: ElectionMethod::Tournament,
@@ -559,7 +614,7 @@ mod tests {
         let g = w.sim(m[6]).genome.clone();
         let child = w.add_sim(g, Some(m[1]), Some(m[6]), ages::ADULT - 50);
         w.tribe.members.push(child);
-        let land = w.tribe.territory;
+        let parcels = w.tribe.cells.len();
 
         let f = Factions::build(&mut w);
         let leader = f.pos_of(m[5]).unwrap();
@@ -572,7 +627,7 @@ mod tests {
             assert!(!w.tribe.members.contains(&id));
         }
         assert_eq!(new.members.len() + w.tribe.members.len(), 11);
-        assert!((new.territory + w.tribe.territory - land).abs() < 1e-3);
-        assert!((new.territory / land - 6.0 / 11.0).abs() < 1e-3);
+        let wanted = ((parcels as f32 * 6.0 / 11.0).round() as usize).max(1);
+        assert_eq!(new.founding, Some((w.tribe.id, wanted)));
     }
 }

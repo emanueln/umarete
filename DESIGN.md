@@ -37,17 +37,78 @@ The Python version gave children the *average* of their parents' genes. That
 blending wipes out variation within a few generations, which is why every sim
 ended up with identical stats. Mendelian inheritance keeps variation alive.
 
-## Territory and tribes
+## Hunter-gatherers on a land grid
 
-The biome's `--capacity` is divided into territories. The world starts with one
-tribe holding all of it. When a faction splits off, it takes a share of the land
-and of the food store in proportion to its numbers. A tribe that dies out has
-its land absorbed by the others, in proportion to what they hold. Tribes don't
-interact with each other yet.
+The model is pitched at hunter-gatherer bands for now; agriculture comes later.
+
+The land is a `--grid` × `--grid` square of parcels. Each parcel has a
+**fertility** (smoothed noise, so good and poor land come in patches, normalised
+so the average parcel is 1) and each year a **weather** factor (0.7x to 1.3x,
+also patchy). A parcel feeds `fertility × weather × capacity / parcels` people
+that year, and a tribe's territory is the sum over the parcels it holds, so
+food really does come from the land. `--capacity` is what the whole grid feeds
+in an average year.
+
+The founders settle the most fertile parcel and enough land around it to feed
+1.5 times their number. After that:
+
+- A **crowded** tribe (more people than 80% of its territory feeds) claims the
+  best open parcel on its border.
+- Once a year a tribe may **shift its range**: give up its poorest parcel for a
+  clearly better open one on its border.
+- A faction that **splits off** strikes out for open land nearby if there is any
+  (a migration), or else carves a share of the parent's parcels in proportion to
+  its numbers. Relations between the two start at neutral.
+- A tribe that dies out leaves its parcels open.
+
+## Between tribes
+
+Every pair of tribes has a **relation** from -1 (hostile) to 1 (friendly). Raids
+and fights make it worse, marriages make it better, and it fades back towards 0
+by 1% a month. Tribes only deal with their neighbours (tribes holding a
+bordering parcel).
+
+Each month, in random order, every tribe's **war leader** (the chief, or without
+one the leader of the strongest ambitious network) weighs each neighbour and
+picks the most tempting move. All of the chances are scaled by the leader's
+ambition and by the odds of winning (squared), and damped by friendship:
+
+- **Raid**: driven by hunger at home, the neighbour's food stores and hostility.
+  The leader and their rallied following fight the defenders. Winners carry off
+  half the neighbour's stores (up to 3 food per raider), which go into the
+  leader's network store, and take up to 3 young **captives**, one per 4 raiders.
+  A captive is bound to the raid leader as a client for 10 years, pays heavy dues
+  and can't leave or take part in politics.
+- **Fight over land**: driven by crowding and by how much better the neighbour's
+  best border parcel is than the tribe's own land. While open land remains, only
+  a parcel at least 20% better is worth a fight. The whole band turns out, and
+  winners take the parcel. A tribe's last parcel can't be taken this way.
+- **Conquest**: only for a chief, against a hostile neighbour, at 2:1 odds or
+  better, with ambition of at least 60. Everyone turns out. Winners absorb the
+  losers' people and land, and the losing leaders become vassals (clients of the
+  conqueror) with a grievance. Conquest is rare by design at the band level.
+
+Defenders turn out at 30% to 80% depending on their tribe's cohesion, and have a
+1.25x home advantage. Battles are decided by each side's total combat power
+(strength, dexterity, constitution, age) raised to 1.5. Losers lose about 12% of
+their fighters and winners about 4%.
+
+**Marriage across tribes**: neighbours that aren't too hostile exchange spouses
+now and then, if the pair would choose each other anyway. Either spouse may move.
+Each such marriage warms the relation.
+
+**Refugees**: hungry adults may lead their household to a neighbouring tribe
+that is friendly or neutral and clearly less crowded. They are let in only if a
+random adult of the host tribe agrees to **sponsor** them, with a chance of
+`generosity × (1 - kin_preference)`, and the host's chief, if there is one,
+agrees on the same terms. An average tribe (50/50) takes about a quarter of the
+households that ask; a generous, outward-looking one takes most; a clannish one
+almost none. The sponsor becomes the newcomers' patron. Anyone who moves stays
+put for at least 5 years.
 
 ## A month
 
-For each tribe:
+At the start of each year the weather changes. Then, for each tribe:
 
 1. **Politics**: succession or bids for leadership if there is no chief,
    challenges if there is one; factions press their grievances or split off;
@@ -61,11 +122,15 @@ For each tribe:
 6. **Aging**: everyone ages a month, births happen, and the old may die.
 7. **Deaths** again.
 
+Then, between tribes: expansion and range shifts, raids, land fights and
+conquest, marriages across tribes, refugees. Factions that split off this month
+settle, and tribes that died out are removed.
+
 ## Food
 
 Foraging yields `food_skill / difficulty`, adjusted 0.85x to 1.15x by strength
 and dexterity (hunting), where difficulty grows as the tribe's total need
-outgrows its territory. Monthly need is base hunger times metabolism, which
+outgrows its territory (what its parcels feed this year). Monthly need is base hunger times metabolism, which
 ranges from 0.8 to 1.2 with strength and constitution: big, tough bodies cost
 food. Children forage partially and infants not at all. Starvation accumulates
 as food debt; above 2 to 4 months of food, depending on constitution, the sim dies.
@@ -159,10 +224,21 @@ go hungry, or when they are shut out by a kin-first chief. An aggrieved faction
 tribe, taking its households. Without a chief, factions measure themselves
 against the strongest other network.
 
-**Cohesion** (Ibn Khaldun's asabiyyah) is a 0 to 1 score per tribe. It drifts
-towards a target that rises with hardship and falls with prosperity (full stores)
-and size. It scales every loyalty roll, makes tribes slower to split, and makes
-them readier to accept a leader. A band that splits off starts with high cohesion.
+**Cohesion** (Ibn Khaldun's asabiyyah) is not set or nudged directly. Each month
+it is measured, from 0 to 1, from the tribe's own makeup:
+
+- 35%: **kin density**, how many adult relatives (parents, children, siblings,
+  partner) each adult has in the tribe, counting up to 4;
+- 35%: **integration**, the share of adults in the largest bloc of networks
+  joined by marriage alliances;
+- 30%: the members' mean **loyalty** gene;
+- minus 30% for **discord**, the mean grievance of the networks people belong to.
+
+Cohesion scales every loyalty roll (0.5x to 1.5x), how many turn out to defend
+the tribe, how hard it is for a faction to split, and how readily a leader is
+accepted. Small, kin-dense, intermarried bands score high; large tribes full of
+strangers and aggrieved factions score low. Any link with hardship or success
+has to come out of the simulation itself.
 
 ## Food policy
 
@@ -187,8 +263,9 @@ family and tribe.
 
 Sims live in one `Vec` and are referenced by index, so parent, partner and child
 lookups are O(1). Each run is deterministic for its seed, and `--runs` executes
-runs in parallel. A 3,000-capacity world for 2,000 years (splitting into ~70
-tribes) takes about 12 seconds.
+runs in parallel. With the defaults (capacity 300, an 8×8 grid), 50 runs per
+election method for 500 years take a few seconds. A 3,000-capacity world on a
+16×16 grid for 2,000 years (about 3,700 alive in ~60 tribes) takes about 25 seconds.
 
 ## Ideas not built yet
 

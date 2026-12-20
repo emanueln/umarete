@@ -21,16 +21,16 @@ Otherwise install it with [rustup](https://rustup.rs).
 cargo run --release
 ```
 
-This runs one tribe for 100 years with the defaults and prints a report. Useful options:
+This runs 20 founding hunter-gatherers on an 8×8 grid of land for 100 years with the defaults and prints a report. Useful options:
 
 ```
 cargo run --release -- --help
 
 # A bigger world for longer
-cargo run --release -- --capacity 3000 --population 300 --years 2000
+cargo run --release -- --capacity 3000 --grid 16 --population 50 --years 2000
 
 # Compare every election method, 100 runs each (in parallel), saving yearly data
-cargo run --release -- --election all --runs 100 --years 500 --capacity 150 --csv runs.csv
+cargo run --release -- --election all --runs 100 --years 500 --csv runs.csv
 
 # Experiments: force a food policy, turn off challenges
 cargo run --release -- --policy need --no-challenges

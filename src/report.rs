@@ -91,14 +91,33 @@ pub fn print_run(world: &World) {
         if s.lent > 0.0 { 100.0 * s.defaulted / s.lent } else { 0.0 },
         s.alliances_formed
     );
-    println!("Factions that split off: {} (tribes died out: {})", s.splits, s.tribes_extinct);
+    println!(
+        "Factions that split off: {} ({} migrated to open land); tribes died out or conquered: {}",
+        s.splits, s.migrations, s.tribes_extinct
+    );
+
+    println!("--------BETWEEN TRIBES-------");
+    println!("Land claimed by expanding tribes: {} parcels", s.expansions);
+    println!(
+        "Raids: {} ({} succeeded), {} captives taken, {:.0} food carried off",
+        s.raids, s.raids_won, s.captives, s.loot
+    );
+    println!("Fights over land: {} ({} parcels taken)", s.land_fights, s.land_fights_won);
+    println!("Wars of conquest: {} won, {} failed", s.conquests, s.conquests_failed);
+    println!(
+        "Marriages across tribes: {}; sims who fled hunger to a neighbour: {} ({} households turned away)",
+        s.intermarriages, s.emigrants, s.refused
+    );
+    let hostile = world.relations.values().filter(|&&r| r < -0.2).count();
+    let friendly = world.relations.values().filter(|&&r| r > 0.2).count();
+    println!("Relations now: {hostile} hostile pairs, {friendly} friendly pairs");
     let total_months: u32 = s.policy_months.iter().sum();
     let mix: Vec<String> =
         Policy::ALL.iter().map(|p| format!("{} {:.0}%", p.name(), pct(s.policy_months[*p as usize], total_months))).collect();
     println!("Food policy over time (tribe-months): {}", mix.join(", "));
 
     println!("--------TRIBES---------------");
-    let capacity: f32 = world.tribes.iter().map(|t| t.territory).sum();
+    let parcels = world.land.len() as f32;
     let mut tribes: Vec<_> = world.tribes.iter().collect();
     tribes.sort_by_key(|t| std::cmp::Reverse(t.members.len()));
     for t in tribes {
@@ -120,10 +139,12 @@ pub fn print_run(world: &World) {
             None => "no chief".into(),
         };
         println!(
-            "{:<10} pop {:>5}  land {:>4.0}%  cohesion {:.2}  {:<9} {} factions (largest {}), {} alliances  {}",
+            "{:<10} pop {:>5}  land {:>2} parcels ({:>3.0}%) cap {:>5.0}  cohesion {:.2}  {:<9} {} factions (largest {}), {} alliances  {}",
             t.name,
             pop,
-            100.0 * t.territory / capacity.max(f32::EPSILON),
+            t.cells.len(),
+            100.0 * t.cells.len() as f32 / parcels,
+            world.land.capacity_of(&t.cells),
             t.cohesion,
             t.policy.name(),
             factions,

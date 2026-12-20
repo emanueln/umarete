@@ -36,10 +36,11 @@ pub enum DeathCause {
     OldAge,
     Challenge,
     Childbirth,
+    Raid,
 }
 
 impl DeathCause {
-    pub const COUNT: usize = 6;
+    pub const COUNT: usize = 7;
     pub const ALL: [DeathCause; DeathCause::COUNT] = [
         DeathCause::Starvation,
         DeathCause::ChildhoodStarvation,
@@ -47,6 +48,7 @@ impl DeathCause {
         DeathCause::OldAge,
         DeathCause::Challenge,
         DeathCause::Childbirth,
+        DeathCause::Raid,
     ];
 
     pub fn label(self) -> &'static str {
@@ -57,6 +59,7 @@ impl DeathCause {
             DeathCause::OldAge => "Deaths from old age",
             DeathCause::Challenge => "Deaths in leadership challenges",
             DeathCause::Childbirth => "Deaths in childbirth",
+            DeathCause::Raid => "Deaths in raids and wars",
         }
     }
 }
@@ -83,6 +86,10 @@ pub struct Sim {
     pub debt: f32,
     /// How far the network trusts this sim to repay (0..1).
     pub credit: f32,
+    /// A captive is bound to their captor as a client until this month.
+    pub bound_until: u32,
+    /// Newcomers to a tribe stay put at least until this month.
+    pub settled_until: u32,
     pub children: Vec<SimId>,
     /// The unborn child she is carrying, if any.
     pub carrying: Option<SimId>,
@@ -105,6 +112,10 @@ impl Sim {
 
     pub fn is_adult(&self) -> bool {
         self.age >= ages::ADULT
+    }
+
+    pub fn is_bound(&self, month: u32) -> bool {
+        month < self.bound_until
     }
 
     pub fn is_grieving(&self, month: u32) -> bool {
@@ -214,6 +225,8 @@ mod tests {
             store: 0.0,
             debt: 0.0,
             credit: 0.5,
+            bound_until: 0,
+            settled_until: 0,
             children: vec![],
             carrying: None,
             age: ages::ADULT,
@@ -267,6 +280,8 @@ mod tests {
                 store: 0.0,
                 debt: 0.0,
                 credit: 0.5,
+                bound_until: 0,
+                settled_until: 0,
                 children: vec![],
                 carrying: None,
                 age: ages::ADULT,

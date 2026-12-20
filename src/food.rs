@@ -18,10 +18,8 @@ const TRIBUTE: f32 = 0.25;
 const CREDIT_LIMIT: f32 = 3.0;
 /// Credit restored per unit of food repaid.
 const CREDIT_GAIN: f32 = 0.05;
-/// Monthly speed at which cohesion moves towards its target.
-const COHESION_RATE: f32 = 0.01;
-/// Tribe size beyond which crowding starts to erode cohesion.
-const COHESIVE_SIZE: f32 = 30.0;
+/// Share of a bound captive's surplus taken by their captor.
+const BOUND_DUES: f32 = 0.5;
 /// Share of a client's surplus passed up to their patron, scaled by loyalty.
 const CLIENT_DUES: f32 = 0.2;
 /// Monthly retention of prestige.
@@ -126,7 +124,6 @@ pub fn food_stage(world: &mut World) {
         }
     }
     eat(world, &ctx, &alloc);
-    update_cohesion(world, &ctx);
     for &id in &members {
         index[id as usize] = NOT_MEMBER;
     }
@@ -224,7 +221,12 @@ fn merit(world: &mut World, c: &Ctx) -> Vec<f32> {
         for &j in clients {
             let surplus = alloc[j] - c.needs[j];
             if surplus > 0.0 {
-                let share = surplus * CLIENT_DUES * world.sim(c.members[j]).t(Trait::Loyalty) / 100.0;
+                let client = world.sim(c.members[j]);
+                let share = if client.is_bound(world.month) {
+                    surplus * BOUND_DUES
+                } else {
+                    surplus * CLIENT_DUES * client.t(Trait::Loyalty) / 100.0
+                };
                 alloc[j] -= share;
                 alloc[*patron] += share;
             }
@@ -433,16 +435,4 @@ fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
     for &id in c.members {
         world.sim_mut(id).store *= keep;
     }
-}
-
-/// Asabiyyah: solidarity drifts towards a target that rises with hardship and
-/// falls with prosperity and with the size of the tribe.
-fn update_cohesion(world: &mut World, c: &Ctx) {
-    let n = c.members.len() as f32;
-    let hardship = c.members.iter().map(|&id| world.sim(id).starvation.max(0.0)).sum::<f32>() / n;
-    let stores = world.tribe.food_store + c.members.iter().map(|&id| world.sim(id).store).sum::<f32>();
-    let prosperity = (stores / c.needs.iter().sum::<f32>().max(0.01)).min(3.0);
-    let crowding = (n / COHESIVE_SIZE).ln().max(0.0);
-    let target = (0.5 + 1.5 * hardship - 0.15 * prosperity - 0.1 * crowding).clamp(0.05, 1.0);
-    world.tribe.cohesion += COHESION_RATE * (target - world.tribe.cohesion);
 }
