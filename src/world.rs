@@ -173,6 +173,9 @@ pub struct Stats {
     /// and the times (and food) a partner fed someone hungry.
     pub gift_partnerships: u32,
     pub gift_partnerships_broken: u32,
+    /// Of the pacts, those kept with kin left behind; of the help, that given by a partner who owed the asker.
+    pub kin_partnerships: u32,
+    pub famine_help_returned: u32,
     pub famine_help: u32,
     pub famine_food: f32,
     /// Completed reign lengths in months.

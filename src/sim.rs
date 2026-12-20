@@ -103,7 +103,7 @@ pub struct Sim {
     /// Spending part of this month tinkering instead of foraging.
     pub tinkering: bool,
     /// Gift-exchange partners in other tribes, called on in hard times.
-    pub gift_partners: Vec<SimId>,
+    pub gift_partners: Vec<crate::exchange::Gift>,
     pub children: Vec<SimId>,
     /// The unborn child she is carrying, if any.
     pub carrying: Option<SimId>,

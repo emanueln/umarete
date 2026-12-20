@@ -121,8 +121,12 @@ pub fn print_run(world: &World) {
     );
     let partners: usize = living.iter().map(|s| s.gift_partners.len()).sum::<usize>() / 2;
     println!(
-        "Gift partners across tribes: {} pacts made, {} now, {} broken by a refusal; hungry sims fed by a partner: {} times, {:.0} food",
-        s.gift_partnerships, partners, s.gift_partnerships_broken, s.famine_help, s.famine_food
+        "Gift partners across tribes: {} pacts made ({} with kin left behind), {} now, {} broken by a refusal",
+        s.gift_partnerships, s.kin_partnerships, partners, s.gift_partnerships_broken
+    );
+    println!(
+        "Hungry sims fed by a partner: {} times, {:.0} food; {} of those were repaying an earlier gift",
+        s.famine_help, s.famine_food, s.famine_help_returned
     );
     let hostile = world.relations.values().filter(|&&r| r < -0.2).count();
     let friendly = world.relations.values().filter(|&&r| r > 0.2).count();
@@ -190,8 +194,9 @@ pub fn print_run(world: &World) {
         };
         let known = t.members.iter().fold(0u16, |k, &id| if world.sim(id).alive { k | world.sim(id).knows } else { k });
         println!(
-            "{:<10} pop {:>5}  land {:>2} parcels ({:>3.0}%) cap {:>5.0}  cohesion {:.2}  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
+            "{:<13} {:<10} pop {:>5}  land {:>2} parcels ({:>3.0}%) cap {:>5.0}  cohesion {:.2}  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
             t.name,
+            t.language.family_name(),
             pop,
             t.cells.len(),
             100.0 * t.cells.len() as f32 / parcels,

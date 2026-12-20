@@ -7,7 +7,7 @@
 
 use crate::genes::Trait;
 use crate::land::NO_OWNER;
-use crate::life;
+use crate::{exchange, life};
 use crate::sim::{DeathCause, SimId};
 use crate::social::{self, Factions};
 use crate::world::World;
@@ -479,8 +479,10 @@ fn intermarriage(world: &mut World) {
             // Either spouse may be the one to move.
             if world.rng.gen_bool(0.5) {
                 move_sim(world, women_from, men_from, woman);
+                exchange::keep_ties(world, woman, women_from);
             } else {
                 move_sim(world, men_from, women_from, man);
+                exchange::keep_ties(world, man, men_from);
             }
             world.sim_mut(man).partner = Some(woman);
             world.sim_mut(woman).partner = Some(man);
@@ -538,6 +540,11 @@ fn emigration(world: &mut World) {
             world.stats.emigrants += household.len() as u32;
             for &id in &household {
                 move_sim(world, a, b, id);
+            }
+            for &id in &household {
+                if world.sims[id as usize].is_adult() {
+                    exchange::keep_ties(world, id, a);
+                }
             }
             // The sponsor takes the newcomers' adults in as clients.
             for &id in &household {

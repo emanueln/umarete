@@ -112,10 +112,23 @@ put for at least 5 years.
 **Famine gift exchange** (after the !Kung *hxaro*): now and then two adults of
 neighbouring tribes that aren't hostile meet, and if both agree (each with a
 chance of their generosity) they become gift partners; a sim keeps at most 3.
+Sims who marry or flee into another tribe also keep gift ties with close adult
+kin left behind, if both care to (generosity or kin preference).
+
 An adult who goes hungry calls on their partners abroad. A partner with reserves
-feeds them out of those reserves, with a chance of `0.5 + generosity / 2`; one
-who could help but refuses ends the partnership. Each act of help earns the
-giver prestige and warms the relation between the two tribes. Because the
+feeds them out of those reserves (never out of what feeds their children). Partners
+**keep count**: each pact holds a balance of food given minus food received.
+The chance to help starts at `0.5 + generosity / 2` (for kin, kin preference if
+higher). A partner who owes the asker is all but obliged to help; one who is owed
+grows less willing, by a factor of e for every 2 food owed. A refusal by someone
+who could help ends the partnership, so takers get cut off. Each act of help
+earns the giver prestige and warms the relation between the two tribes.
+
+What a giver gets back: insurance (help in their own hard times, from partners
+who owe them), prestige (which draws clients and their dues), friendlier
+neighbours (fewer raids), and for kin partners, relatives kept alive. Repayment is
+limited by timing: the lean season hits everyone at once, so a partner who owes
+you is often hungry when you are. Because the
 weather is patchy, one band's bad year is often a neighbour's fair one, so the
 partnerships pool risk across borders; they also make neighbours friendlier,
 and friendlier neighbours raid each other less.
@@ -170,11 +183,18 @@ technique that nobody alive knows is lost, which happens to small bands.
 
 ## Names
 
-Every tribe speaks its own small generated language: a few consonants and
-vowels, a syllable shape, an ending most women's names take, and an ending for
-tribe names. Its members are named in it, so people of one tribe sound alike. A
-band that splits off takes the language with it, and one or two sounds drift, so
-related tribes sound related and often share a name ending.
+Every tribe speaks its own small generated language, drawn from one of nine
+families modelled loosely on the sound of Eurasian language groups: Norse,
+Slavic, Celtic, Finnic, Turkic, Iranian, Kartvelian, Basque and Greek. Each
+family has its own consonants, vowels, syllable endings, and endings for men's,
+women's and tribe names (Norse *-ulf*, *-hild*, *-ings*; Turkic *-temur*,
+*-gul*, *-lar*; Slavic *-omir*, *-ava*, *-ichi*...). A language takes part of
+its family's sounds and a few of its endings, so people of one tribe sound
+alike. A band that splits off takes the language with it and a sound or two
+drifts, so related tribes sound related and usually share a name ending. About
+one daughter band in 12 shifts to a neighbouring family (Norse to Finnic, Slavic
+to Turkic...), keeping some of its old sounds, so a large world ends up with
+several language groups. The report shows each tribe's family.
 
 ## A month
 
