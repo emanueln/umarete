@@ -69,6 +69,9 @@ pub struct Tribe {
     /// How far work is split by sex, 0 (not at all) to 1: who fights, who
     /// hunts and who gathers. A cultural trait like `polygyny`.
     pub division: f32,
+    /// Each adult man's standing (rank 0..1, see `marriage::standing`),
+    /// worked out once at the start of the tribe's month.
+    pub standing: std::collections::HashMap<SimId, f32>,
 }
 
 impl Tribe {
@@ -93,6 +96,7 @@ impl Tribe {
             language: Language::default(),
             polygyny: 0.0,
             division: 0.0,
+            standing: Default::default(),
         }
     }
 }
@@ -405,6 +409,8 @@ impl World {
         for t in 0..self.tribes.len() {
             self.activate(t);
             self.tribe.territory = self.land.capacity_of(&self.tribe.cells);
+            self.tribe.standing =
+                crate::marriage::standing(self, &self.tribe.members, self.tribe.chief).into_iter().collect();
             politics::politics_stage(self);
             tech::tech_stage(self);
             food::food_stage(self);

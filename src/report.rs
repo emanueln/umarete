@@ -220,9 +220,19 @@ pub fn print_run(world: &World) {
             }
             None => "no chief".into(),
         };
+        // Members' own views of the customs, on average (adults).
+        let adults: Vec<&Sim> = world.tribe_population(t).filter(|s| s.is_adult()).collect();
+        let views: [f32; 2] =
+            std::array::from_fn(|k| {
+                if adults.is_empty() {
+                    [t.polygyny, t.division][k]
+                } else {
+                    adults.iter().map(|s| s.norms[k]).sum::<f32>() / adults.len() as f32
+                }
+            });
         let known = t.members.iter().fold(0u16, |k, &id| if world.sim(id).alive { k | world.sim(id).knows } else { k });
         println!(
-            "{:<13} {:<10} pop {:>5}  land {:>2} parcels ({:>3.0}%) cap {:>5.0}  cohesion {:.2}  polygyny {:.2}  division {:.2}  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
+            "{:<13} {:<10} pop {:>5}  land {:>2} parcels ({:>3.0}%) cap {:>5.0}  cohesion {:.2}  polygyny {:.2} (views {:.2})  division {:.2} (views {:.2})  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
             t.name,
             t.language.family_name(),
             pop,
@@ -231,7 +241,9 @@ pub fn print_run(world: &World) {
             world.land.capacity_of(&t.cells),
             t.cohesion,
             t.polygyny,
+            views[0],
             t.division,
+            views[1],
             known.count_ones(),
             t.policy.name(),
             factions,

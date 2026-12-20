@@ -417,8 +417,7 @@ fn marry_captive(world: &mut World, a: usize, captive: SimId, leader: SimId, par
         return;
     }
     let polygyny = world.tribes[a].polygyny;
-    let standing: std::collections::HashMap<SimId, f32> =
-        marriage::standing(world, &world.tribes[a].members, world.tribes[a].chief).into_iter().collect();
+    let standing = world.tribes[a].standing.clone();
     let can_marry = |world: &World, id: SimId| {
         let s = world.sim(id);
         s.alive

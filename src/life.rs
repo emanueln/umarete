@@ -166,11 +166,7 @@ fn age_fertility(age: u32) -> f32 {
 pub fn mating_stage(world: &mut World) {
     let month = world.month;
     let polygyny = world.tribe.polygyny;
-    let standing: std::collections::HashMap<SimId, f32> = if polygyny > 0.0 {
-        marriage::standing(world, &world.tribe.members, world.tribe.chief).into_iter().collect()
-    } else {
-        Default::default()
-    };
+    let standing = std::mem::take(&mut world.tribe.standing);
     let mut women: Vec<SimId> = Vec::new();
     let mut men: Vec<SimId> = Vec::new();
     for &id in &world.tribe.members {
@@ -211,6 +207,7 @@ pub fn mating_stage(world: &mut World) {
             social::marriage_alliance(world, man, woman);
         }
     }
+    world.tribe.standing = standing;
 }
 
 /// A man approaches women at least as attractive as he is, lowered by libido.

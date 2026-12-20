@@ -10,11 +10,10 @@
 //! leadership, or split off to live by their own customs (see `politics`).
 
 use crate::genes::Trait;
-use crate::sim::{Sim, SimId};
+use crate::sim::Sim;
 use crate::social::Factions;
 use crate::world::{Tribe, World};
 use rand::Rng;
-use std::collections::HashMap;
 
 pub const COUNT: usize = 2;
 pub const POLYGYNY: usize = 0;
@@ -94,8 +93,7 @@ pub fn gap(a: Customs, b: Customs) -> f32 {
 /// Each network's preferred customs (indexed by its leader's position; only
 /// leaders' entries are meaningful), and each network's size.
 pub fn network_preferences(world: &World, f: &Factions) -> Vec<Customs> {
-    let standing: HashMap<SimId, f32> =
-        crate::marriage::standing(world, &world.tribe.members, world.tribe.chief).into_iter().collect();
+    let standing = &world.tribe.standing;
     let n = f.len();
     let mut sums = vec![[0.0f32; COUNT]; n];
     let mut sizes = vec![0u32; n];
