@@ -446,6 +446,8 @@ pub fn split(world: &mut World, f: &Factions, leader: usize) {
     let id = world.next_tribe_id;
     world.next_tribe_id += 1;
     let mut tribe = Tribe::new(id, world.tribe.election);
+    tribe.language = world.tribe.language.drift(&mut world.rng);
+    tribe.name = world.name_tribe(&tribe.language);
     let parcels = ((world.tribe.cells.len() as f32 * share).round() as usize).max(1);
     tribe.founding = Some((world.tribe.id, parcels));
     tribe.food_store = world.tribe.food_store * share;

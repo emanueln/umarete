@@ -1,6 +1,7 @@
 //! umarete: a simulation of life, adaptation and reproduction.
 
 mod combat;
+mod exchange;
 mod food;
 mod genes;
 mod intertribal;
@@ -11,6 +12,7 @@ mod politics;
 mod report;
 mod sim;
 mod social;
+mod tech;
 mod world;
 
 use clap::{Parser, ValueEnum};

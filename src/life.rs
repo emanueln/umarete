@@ -1,7 +1,7 @@
 //! Deaths, reproduction, mating and aging.
 
 use crate::genes::{Genome, Trait};
-use crate::{politics, social};
+use crate::{politics, social, tech};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::world::World;
 use rand::Rng;
@@ -158,13 +158,16 @@ pub fn aging_stage(world: &mut World) {
             world.stats.births += 1;
             if let Some(m) = mother {
                 world.sim_mut(m).carrying = None;
-                let risk = world.sim(m).childbirth_risk();
+                let mother = world.sim(m);
+                let care = if tech::healer_near(world, mother) { tech::HERBAL_CHILDBIRTH } else { 1.0 };
+                let risk = mother.childbirth_risk() * care;
                 if world.rng.gen_bool(risk) {
                     world.kill(m, DeathCause::Childbirth);
                 }
             }
         }
-        let risk = world.sim(id).old_age_risk();
+        let sim = world.sim(id);
+        let risk = sim.old_age_risk() * if sim.age >= ages::SENESCENCE && tech::healer_near(world, sim) { tech::HERBAL_AGEING } else { 1.0 };
         if risk > 0.0 && world.rng.gen_bool(risk) {
             world.kill(id, DeathCause::OldAge);
         }

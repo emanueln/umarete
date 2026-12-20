@@ -1,11 +1,12 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
 use crate::genes::{Genome, Trait};
-use crate::names;
+use crate::names::Language;
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sex, Sim, SimId, ages};
 use crate::land::{Land, NO_OWNER};
-use crate::{food, intertribal, life, politics};
+use crate::tech::{self, Tech};
+use crate::{exchange, food, intertribal, life, politics};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -60,13 +61,15 @@ pub struct Tribe {
     /// Group solidarity (Ibn Khaldun's asabiyyah), 0..1, measured each month
     /// from the tribe's social structure (see `social::cohesion`).
     pub cohesion: f32,
+    /// The tribe's own small language, which its names are made from.
+    pub language: Language,
 }
 
 impl Tribe {
     pub fn new(id: u32, election: ElectionMethod) -> Self {
         Tribe {
             id,
-            name: tribe_name(id),
+            name: String::new(),
             cells: Vec::new(),
             founding: None,
             members: Vec::new(),
@@ -81,17 +84,8 @@ impl Tribe {
             vacated_network: Vec::new(),
             alliances: Vec::new(),
             cohesion: 0.5,
+            language: Language::default(),
         }
-    }
-}
-
-fn tribe_name(id: u32) -> String {
-    const NAMES: [&str; 12] =
-        ["Ash", "Birch", "Cedar", "Dune", "Elm", "Fern", "Gale", "Heath", "Iris", "Juniper", "Kestrel", "Lark"];
-    let base = NAMES[id as usize % NAMES.len()];
-    match id as usize / NAMES.len() {
-        0 => base.to_string(),
-        n => format!("{base} {}", n + 1),
     }
 }
 
@@ -104,6 +98,8 @@ pub struct YearSnapshot {
     /// Policy of the largest tribe.
     pub policy: Policy,
     pub trait_means: [f32; Trait::COUNT],
+    /// Techniques known per adult, on average.
+    pub techs: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -160,6 +156,20 @@ pub struct Stats {
     pub emigrants: u32,
     pub refused: u32,
     pub intermarriages: u32,
+    /// Sim-months spent tinkering, inventions per technique, and the year each was first invented.
+    pub tinkering: u32,
+    pub inventions: [u32; Tech::COUNT],
+    /// For each technique, its first invention: (year, inventor, tribe).
+    pub first_invented: [Option<(u32, String, String)>; Tech::COUNT],
+    /// Techniques taught, by bond (see `tech::Bond`), and picked up by children from parents.
+    pub taught: [u32; 4],
+    pub child_learned: u32,
+    /// Gift partnerships formed across tribes, broken by a refusal to help,
+    /// and the times (and food) a partner fed someone hungry.
+    pub gift_partnerships: u32,
+    pub gift_partnerships_broken: u32,
+    pub famine_help: u32,
+    pub famine_food: f32,
     /// Completed reign lengths in months.
     pub reigns: Vec<u32>,
     /// Tribe-months under each policy.
@@ -209,10 +219,16 @@ impl World {
             index_scratch: Vec::new(),
             cfg,
         };
+        founders.language = Language::random(&mut world.rng);
+        founders.name = world.name_tribe(&founders.language);
+        // Founders are named in their tribe's language, so it stands in as the active tribe.
+        std::mem::swap(&mut world.tribe, &mut founders);
         for _ in 0..world.cfg.starting_population {
             let genome = Genome::founder(&mut world.rng);
-            founders.members.push(world.add_sim(genome, None, None, ages::ADULT));
+            let id = world.add_sim(genome, None, None, ages::ADULT);
+            world.tribe.members.push(id);
         }
+        std::mem::swap(&mut world.tribe, &mut founders);
         // The founders settle the most fertile parcel and enough land around it
         // to feed themselves with room to spare.
         let start = (0..world.land.len()).max_by(|&a, &b| world.land.fertility[a].total_cmp(&world.land.fertility[b])).unwrap_or(0);
@@ -225,6 +241,18 @@ impl World {
         founders.territory = world.land.capacity_of(&founders.cells);
         world.tribes.push(founders);
         world
+    }
+
+    /// A new tribe name in `language`, unlike any tribe's now living.
+    pub fn name_tribe(&mut self, language: &Language) -> String {
+        for _ in 0..20 {
+            let name = language.tribe_name(&mut self.rng);
+            let taken = self.tribes.iter().chain(&self.new_tribes).chain([&self.tribe]).any(|t| t.name == name);
+            if !taken {
+                return name;
+            }
+        }
+        language.tribe_name(&mut self.rng)
     }
 
     pub fn claim(&mut self, tribe: &mut Tribe, cell: usize) {
@@ -250,7 +278,7 @@ impl World {
         let female = self.rng.gen_bool(0.5);
         self.sims.push(Sim {
             id,
-            name: names::random_name(female, &mut self.rng),
+            name: self.tribe.language.person_name(female, &mut self.rng),
             sex: if female { Sex::Female } else { Sex::Male },
             traits: genome.phenotype(),
             genome,
@@ -265,6 +293,9 @@ impl World {
             credit: 0.5,
             bound_until: 0,
             settled_until: 0,
+            knows: 0,
+            tinkering: false,
+            gift_partners: Vec::new(),
             children: Vec::new(),
             carrying: None,
             age,
@@ -325,6 +356,7 @@ impl World {
             self.activate(t);
             self.tribe.territory = self.land.capacity_of(&self.tribe.cells);
             politics::politics_stage(self);
+            tech::tech_stage(self);
             food::food_stage(self);
             life::handle_deaths(self);
             life::reproduction_stage(self);
@@ -334,6 +366,8 @@ impl World {
             self.activate(t);
         }
         intertribal::intertribal_stage(self);
+        tech::share_abroad(self);
+        exchange::exchange_stage(self);
         let founded = std::mem::take(&mut self.new_tribes);
         for tribe in founded {
             self.settle(tribe);
@@ -417,6 +451,8 @@ impl World {
             n += 1;
         }
         let trait_means = sums.map(|s| if n > 0 { s / n as f32 } else { 0.0 });
+        let adults: Vec<_> = self.population().filter(|s| s.is_adult()).collect();
+        let techs = adults.iter().map(|s| s.knows.count_ones()).sum::<u32>() as f32 / adults.len().max(1) as f32;
         let largest = self.tribes.iter().max_by_key(|t| t.members.len());
         self.stats.yearly.push(YearSnapshot {
             year: self.month / 12,
@@ -425,6 +461,7 @@ impl World {
             food_store: self.tribes.iter().map(|t| t.food_store).sum(),
             policy: largest.map(|t| t.policy).unwrap_or(Policy::Merit),
             trait_means,
+            techs,
         });
     }
 

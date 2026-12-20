@@ -7,6 +7,7 @@ use crate::genes::Trait;
 use crate::politics::Policy;
 use crate::sim::{DeathCause, SimId, ages, base_hunger};
 use crate::social;
+use crate::tech::{self, Tech};
 use crate::world::World;
 use rand::seq::SliceRandom;
 use std::collections::HashSet;
@@ -35,6 +36,9 @@ const MAX_WITHHELD: f32 = 0.5;
 pub fn need(world: &World, id: SimId) -> f32 {
     let sim = world.sim(id);
     let mut need = base_hunger(sim.age) * sim.metabolism();
+    if tech::knows(sim.knows, Tech::Clothing) {
+        need *= tech::CLOTHING_NEED;
+    }
     if let Some(fetus) = sim.carrying {
         let fetus = world.sim(fetus);
         need += base_hunger(fetus.age) * fetus.metabolism();
@@ -430,9 +434,16 @@ fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
         let cause = if age >= ages::ADULT { DeathCause::Starvation } else { DeathCause::ChildhoodStarvation };
         world.kill(id, cause);
     }
-    let keep = 1.0 - world.cfg.spoilage;
-    world.tribe.food_store *= keep;
+    // Smoked and dried food keeps longer: a network store if its keeper knows
+    // how, the tribe store in proportion to the adults who do.
+    let spoilage = world.cfg.spoilage;
+    let smoked = |s: &crate::sim::Sim| tech::knows(s.knows, Tech::Smoking);
+    let adults: Vec<_> = c.members.iter().map(|&id| world.sim(id)).filter(|s| s.is_adult()).collect();
+    let share = adults.iter().filter(|s| smoked(s)).count() as f32 / adults.len().max(1) as f32;
+    world.tribe.food_store *= 1.0 - spoilage * (1.0 - (1.0 - tech::SMOKED_SPOILAGE) * share);
     for &id in c.members {
-        world.sim_mut(id).store *= keep;
+        let s = world.sim_mut(id);
+        let rate = if smoked(s) { spoilage * tech::SMOKED_SPOILAGE } else { spoilage };
+        s.store *= 1.0 - rate;
     }
 }

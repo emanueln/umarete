@@ -11,7 +11,7 @@ die in childbirth (about 2%, lower with constitution).
 
 ## Genes
 
-Twelve traits:
+Thirteen traits:
 
 | Trait | Effect |
 | --- | --- |
@@ -26,7 +26,8 @@ Twelve traits:
 | `loyalty` | Turning out for one's patron and relatives; sticking with a patron; dues to a patron |
 | `parental_investment` | Food held back for one's own children; spacing between births |
 | `fertility` | Chance to conceive (0.5x to 1.5x), but a faster-ageing body |
-| `kin_preference` | Favour relatives as patrons, in votes, in fights and in sharing; kin-first chiefs |
+| `kin_preference` | Favour relatives as patrons, in votes, in fights and in sharing; kin-first chiefs; less teaching of outsiders and less welcome for refugees |
+| `inventiveness` | Tinkering (time and food) for a tiny chance of inventing a technique; picking up techniques from others |
 
 Each trait is controlled by 4 genes with two alleles each (one from each parent).
 The trait value is the sum of the alleles, scaled to 0–100. A child gets one
@@ -106,6 +107,69 @@ households that ask; a generous, outward-looking one takes most; a clannish one
 almost none. The sponsor becomes the newcomers' patron. Anyone who moves stays
 put for at least 5 years.
 
+**Famine gift exchange** (after the !Kung *hxaro*): now and then two adults of
+neighbouring tribes that aren't hostile meet, and if both agree (each with a
+chance of their generosity) they become gift partners; a sim keeps at most 3.
+An adult who goes hungry calls on their partners abroad. A partner with reserves
+feeds them out of those reserves, with a chance of `0.5 + generosity / 2`; one
+who could help but refuses ends the partnership. Each act of help earns the
+giver prestige and warms the relation between the two tribes. Because the
+weather is patchy, one band's bad year is often a neighbour's fair one, so the
+partnerships pool risk across borders; they also make neighbours friendlier,
+and friendlier neighbours raid each other less.
+
+## Technology
+
+Techniques are known by individuals, not tribes. There are eight, at the
+hunter-gatherer level:
+
+| Technique | Needs | Effect for whoever knows it |
+| --- | --- | --- |
+| cordage | | +3% food (snares) |
+| spear-thrower | | +6% food, +10% combat power |
+| bow | spear-thrower, cordage | +8% food, +15% combat power |
+| nets | cordage | +8% food |
+| grinding stone | | +6% food |
+| smoking and drying | | A network store kept by someone who knows it spoils at half the rate; the tribe store spoils more slowly the more adults know it |
+| herbal medicine | | If the sim, their partner or a parent knows it: childbirth risk x0.6, old-age risk x0.8 |
+| sewn clothing | cordage | Food need x0.93 |
+
+**Invention**: each month a well-fed adult (with at least 0.3 months of food in
+reserve) may tinker, with a chance of `0.5 × (inventiveness / 100)²`. Tinkering
+costs a quarter of the month's foraging and 0.15 food from reserves. It is aimed
+at a random technique the sim doesn't know but could (its prerequisites known),
+and succeeds with a chance of `0.0001 × (inventiveness / 50)²`: roughly once in
+a few hundred years of tinkering. An inventor gains prestige. The first person
+to invent each technique, and their tribe, are recorded in the report.
+
+**Teaching** depends on the knower's traits and who is asking. Each month a
+knower has a 10% chance of an occasion to teach: half the time with a relative,
+otherwise with anyone in the tribe. They are willing:
+
+- with close kin: as far as they are generous or favour kin, whichever is more;
+- with their own patron: as far as they are loyal;
+- with others in their network: as far as they are generous;
+- with anyone else in the tribe: `generosity × (1 - kin_preference)`.
+
+Across borders, now and then a knower meets an adult of a neighbouring tribe
+that isn't hostile, and teaches with a chance of `generosity × (1 -
+kin_preference)`, higher for friends. Children pick things up from their
+parents, more often the more the parent invests in them. A learner takes in one
+technique per lesson, with a chance of `0.3 + 0.5 × inventiveness / 100`.
+Teaching anyone outside the family earns prestige, and teaching another tribe
+warms relations.
+
+Captives, spouses and refugees carry what they know to their new tribe. A
+technique that nobody alive knows is lost, which happens to small bands.
+
+## Names
+
+Every tribe speaks its own small generated language: a few consonants and
+vowels, a syllable shape, an ending most women's names take, and an ending for
+tribe names. Its members are named in it, so people of one tribe sound alike. A
+band that splits off takes the language with it, and one or two sounds drift, so
+related tribes sound related and often share a name ending.
+
 ## A month
 
 At the start of each year the weather changes. Then, for each tribe:
@@ -122,8 +186,12 @@ At the start of each year the weather changes. Then, for each tribe:
 6. **Aging**: everyone ages a month, births happen, and the old may die.
 7. **Deaths** again.
 
+Each tribe's month also has a **technology** step after politics: tinkering,
+invention and teaching, so a month spent tinkering shows in the food gathered.
+
 Then, between tribes: expansion and range shifts, raids, land fights and
-conquest, marriages across tribes, refugees. Factions that split off this month
+conquest, marriages across tribes, refugees, teaching across borders, new gift
+partnerships, and the hungry calling on their partners abroad. Factions that split off this month
 settle, and tribes that died out are removed.
 
 ## Food
@@ -265,7 +333,7 @@ Sims live in one `Vec` and are referenced by index, so parent, partner and child
 lookups are O(1). Each run is deterministic for its seed, and `--runs` executes
 runs in parallel. With the defaults (capacity 300, an 8×8 grid), 50 runs per
 election method for 500 years take a few seconds. A 3,000-capacity world on a
-16×16 grid for 2,000 years (about 3,700 alive in ~60 tribes) takes about 25 seconds.
+16×16 grid for 2,000 years (about 3,500 alive in ~200 small tribes) takes about 40 seconds.
 
 ## Ideas not built yet
 

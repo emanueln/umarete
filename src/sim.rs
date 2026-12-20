@@ -1,6 +1,7 @@
 //! Individual sims. All ages are in months.
 
 use crate::genes::{Genome, Trait, Traits};
+use crate::tech::{self, Knowledge};
 
 /// Sims are stored in one `Vec` and referenced by index; ids are never reused.
 pub type SimId = u32;
@@ -67,7 +68,7 @@ impl DeathCause {
 #[derive(Clone, Debug)]
 pub struct Sim {
     pub id: SimId,
-    pub name: &'static str,
+    pub name: String,
     pub sex: Sex,
     pub genome: Genome,
     pub traits: Traits,
@@ -90,6 +91,12 @@ pub struct Sim {
     pub bound_until: u32,
     /// Newcomers to a tribe stay put at least until this month.
     pub settled_until: u32,
+    /// Techniques this sim knows (see `tech`).
+    pub knows: Knowledge,
+    /// Spending part of this month tinkering instead of foraging.
+    pub tinkering: bool,
+    /// Gift-exchange partners in other tribes, called on in hard times.
+    pub gift_partners: Vec<SimId>,
     pub children: Vec<SimId>,
     /// The unborn child she is carrying, if any.
     pub carrying: Option<SimId>,
@@ -127,10 +134,12 @@ impl Sim {
     }
 
     /// Food gathered this month. `difficulty` rises as the tribe outgrows the biome.
-    /// Strength and dexterity help with hunting: 0.85x to 1.15x.
+    /// Strength and dexterity help with hunting: 0.85x to 1.15x. Known
+    /// techniques add to it; a month spent tinkering takes from it.
     pub fn production(&self, difficulty: f32) -> f32 {
         let hunting = 0.85 + 0.3 * (self.t(Trait::Strength) + self.t(Trait::Dexterity)) / 200.0;
-        let skill = self.t(Trait::FoodSkill) * hunting / difficulty;
+        let time = if self.tinkering { 1.0 - tech::TINKER_TIME } else { 1.0 };
+        let skill = self.t(Trait::FoodSkill) * hunting * tech::forage_bonus(self.knows) * time / difficulty;
         if self.age < ages::FORAGING {
             0.0
         } else if self.age < ages::ADULT {
@@ -189,7 +198,8 @@ impl Sim {
     }
 
     pub fn combat_power(&self) -> f32 {
-        self.combat_stat(Trait::Strength) + self.combat_stat(Trait::Dexterity) + self.combat_stat(Trait::Constitution)
+        (self.combat_stat(Trait::Strength) + self.combat_stat(Trait::Dexterity) + self.combat_stat(Trait::Constitution))
+            * tech::combat_bonus(self.knows)
     }
 }
 
@@ -212,7 +222,7 @@ mod tests {
         let genome = Genome::founder(rng);
         Sim {
             id: 0,
-            name: "Test",
+            name: "Test".into(),
             sex: Sex::Male,
             traits: genome.phenotype(),
             genome,
@@ -227,6 +237,9 @@ mod tests {
             credit: 0.5,
             bound_until: 0,
             settled_until: 0,
+            knows: 0,
+            tinkering: false,
+            gift_partners: Vec::new(),
             children: vec![],
             carrying: None,
             age: ages::ADULT,
@@ -267,7 +280,7 @@ mod tests {
             let genome = Genome::founder(&mut rng);
             let sim = Sim {
                 id: 0,
-                name: "Test",
+                name: "Test".into(),
                 sex: Sex::Male,
                 traits: genome.phenotype(),
                 genome,
@@ -282,6 +295,9 @@ mod tests {
                 credit: 0.5,
                 bound_until: 0,
                 settled_until: 0,
+            knows: 0,
+            tinkering: false,
+            gift_partners: Vec::new(),
                 children: vec![],
                 carrying: None,
                 age: ages::ADULT,

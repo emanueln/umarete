@@ -30,10 +30,11 @@ pub enum Trait {
     ParentalInvestment,
     Fertility,
     KinPreference,
+    Inventiveness,
 }
 
 impl Trait {
-    pub const COUNT: usize = 12;
+    pub const COUNT: usize = 13;
     pub const ALL: [Trait; Trait::COUNT] = [
         Trait::FoodSkill,
         Trait::Attractiveness,
@@ -47,6 +48,7 @@ impl Trait {
         Trait::ParentalInvestment,
         Trait::Fertility,
         Trait::KinPreference,
+        Trait::Inventiveness,
     ];
 
     pub fn name(self) -> &'static str {
@@ -63,6 +65,7 @@ impl Trait {
             Trait::ParentalInvestment => "parental_investment",
             Trait::Fertility => "fertility",
             Trait::KinPreference => "kin_preference",
+            Trait::Inventiveness => "inventiveness",
         }
     }
 }
