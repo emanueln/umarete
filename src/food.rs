@@ -8,7 +8,7 @@ use crate::politics::Policy;
 use crate::sim::{DeathCause, SimId, ages, base_hunger};
 use crate::world::World;
 use rand::seq::SliceRandom;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 const STARVATION_LIMIT: f32 = 3.0;
 /// Fraction of kin's food need the chief additionally wastes on status, scaled by ambition.
@@ -40,7 +40,13 @@ pub fn food_stage(world: &mut World) {
     let difficulty = (total_need / world.cfg.capacity * 100.0).max(1.0);
     let production: Vec<f32> = members.iter().map(|&id| world.sim(id).production(difficulty)).collect();
     let recovery: Vec<f32> = members.iter().map(|&id| (world.sim(id).starvation + 1.0).max(0.0)).collect();
-    let index: HashMap<SimId, usize> = members.iter().enumerate().map(|(i, &id)| (id, i)).collect();
+    // Dense SimId -> member position table, reused across months to avoid
+    // rebuilding a hash map every month (that was most of the runtime).
+    let mut index = std::mem::take(&mut world.member_index);
+    index.resize(world.sims.len(), NOT_MEMBER);
+    for (i, &id) in members.iter().enumerate() {
+        index[id as usize] = i as u32;
+    }
 
     let policy = world.tribe.policy;
     world.stats.policy_months[policy as usize] += 1;
@@ -52,25 +58,36 @@ pub fn food_stage(world: &mut World) {
         Policy::KinFirst => kin_first(world, &ctx),
     };
     eat(world, &members, &needs, &alloc);
+    for &id in &members {
+        index[id as usize] = NOT_MEMBER;
+    }
+    world.member_index = index;
 }
+
+const NOT_MEMBER: u32 = u32::MAX;
 
 struct Ctx<'a> {
     members: &'a [SimId],
-    index: &'a HashMap<SimId, usize>,
+    index: &'a [u32],
     needs: &'a [f32],
     production: &'a [f32],
     recovery: &'a [f32],
 }
 
 /// Indices of a sim's living, born, not-yet-adult children.
-fn dependents(world: &World, c: &Ctx, i: usize) -> Vec<usize> {
+fn dependents<'a>(world: &'a World, c: &'a Ctx, i: usize) -> impl Iterator<Item = usize> + 'a {
     world
         .sim(c.members[i])
         .children
         .iter()
-        .filter(|&&child| !world.sim(child).is_adult())
-        .filter_map(|child| c.index.get(child).copied())
-        .collect()
+        // Check membership in the dense table before touching the child's record:
+        // most children in the list are long dead, and sim records are cache misses.
+        .filter_map(|&child| match c.index[child as usize] {
+            NOT_MEMBER => None,
+            j => Some((child, j as usize)),
+        })
+        .filter(|&(child, _)| !world.sim(child).is_adult())
+        .map(|(_, j)| j)
 }
 
 /// Give up to `budget` food from sim `i` to their dependent children's unmet need.

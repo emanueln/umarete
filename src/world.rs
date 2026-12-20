@@ -73,6 +73,8 @@ pub struct World {
     pub tribe: Tribe,
     pub month: u32,
     pub stats: Stats,
+    /// Scratch lookup table used by the food stage.
+    pub member_index: Vec<u32>,
 }
 
 impl World {
@@ -92,6 +94,7 @@ impl World {
             },
             month: 0,
             stats: Stats::default(),
+            member_index: Vec::new(),
             cfg,
         };
         for _ in 0..world.cfg.starting_population {
