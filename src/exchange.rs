@@ -1,7 +1,8 @@
 //! Famine gift exchange (after the !Kung hxaro): adults keep gift partners in
-//! neighbouring tribes and call on them when they go hungry. The weather is
-//! patchy, so one band's bad year is often a neighbour's fair one, and the
-//! partnerships pool that risk across borders.
+//! other tribes, near and far, and call on them when they go hungry. Weather
+//! varies by region and the lean season comes at different times in different
+//! places, so a distant partner's good year often falls in your bad one: the
+//! partnerships pool risk across the land. Food carried far loses some on the way.
 //!
 //! Partners keep count. Someone who owes a partner is all but obliged to help
 //! them in turn; someone who has taken a lot without giving back finds their
@@ -15,8 +16,13 @@ use crate::world::World;
 use rand::Rng;
 use rand::seq::SliceRandom;
 
-/// Monthly chance, per pair of neighbouring tribes, that two of their adults meet.
+/// Monthly chance that two adults of tribes next to each other meet; it falls
+/// off with distance, and tribes farther apart than `MAX_REACH` parcels never meet.
 const MEET_RATE: f64 = 0.2;
+const REACH: f32 = 2.5;
+const MAX_REACH: f32 = 6.0;
+/// Share of food lost per parcel it is carried to a partner.
+const TRANSIT_LOSS: f32 = 0.05;
 /// Gift partners a sim keeps at most.
 const MAX_PARTNERS: usize = 3;
 /// Tribes this hostile don't trade gifts.
@@ -107,15 +113,26 @@ pub fn exchange_stage(world: &mut World) {
         }
     }
 
-    // New partnerships: two adults of neighbouring tribes meet, and each
-    // agrees as far as they are generous.
+    let centres: Vec<Option<(f32, f32)>> = world.tribes.iter().map(|t| world.land.centre(&t.cells)).collect();
+    let distance = |a: usize, b: usize| match (centres[a], centres[b]) {
+        (Some((ax, ay)), Some((bx, by))) => ((ax - bx).powi(2) + (ay - by).powi(2)).sqrt(),
+        _ => f32::INFINITY,
+    };
+
+    // New partnerships: two adults of tribes within reach meet, more often
+    // the closer the tribes are, and each agrees as far as they are generous.
     for a in 0..world.tribes.len() {
         let my_id = world.tribes[a].id;
-        for their_id in world.land.neighbouring_tribes(&world.tribes[a].cells, my_id) {
-            if their_id < my_id || world.relation(my_id, their_id) < MIN_RELATION || !world.rng.gen_bool(MEET_RATE) {
+        for b in a + 1..world.tribes.len() {
+            let d = distance(a, b);
+            if d > MAX_REACH {
                 continue;
             }
-            let Some(b) = world.tribe_index(their_id) else { continue };
+            let their_id = world.tribes[b].id;
+            let meet = MEET_RATE * (-(d - 1.0).max(0.0) / REACH).exp() as f64;
+            if world.relation(my_id, their_id) < MIN_RELATION || !world.rng.gen_bool(meet) {
+                continue;
+            }
             let open = |world: &World, t: usize| -> Vec<SimId> {
                 world.tribes[t]
                     .members
@@ -178,10 +195,12 @@ pub fn exchange_stage(world: &mut World) {
                     world.stats.gift_partnerships_broken += 1;
                     continue;
                 }
-                let give = world.sim(id).starvation.min(spare);
+                let carried = 1.0 - TRANSIT_LOSS * distance(t, theirs as usize).min(MAX_REACH);
+                let give = (world.sim(id).starvation / carried).min(spare);
                 world.sim_mut(p).starvation += give;
                 world.sim_mut(p).prestige += HELP_PRESTIGE;
-                world.sim_mut(id).starvation -= give;
+                world.sim_mut(id).starvation -= give * carried;
+                world.stats.famine_distance += distance(t, theirs as usize).min(MAX_REACH) * give;
                 add_balance(world, p, id, give);
                 add_balance(world, id, p, -give);
                 world.stats.famine_help += 1;

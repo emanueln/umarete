@@ -51,7 +51,7 @@ pub fn print_run(world: &World) {
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
     println!("--------FOOD-----------------");
     println!(
-        "Averaged over the years: {:.0}% of adults hungry and {:.0}% with full reserves at year's end; population at {:.0}% of what the land feeds",
+        "In an average month: {:.0}% of adults hungry and {:.0}% with full reserves; population at {:.0}% of what the land feeds",
         100.0 * avg(&|y| y.hungry),
         100.0 * avg(&|y| y.well_fed),
         100.0 * avg(&|y| y.crowding)
@@ -125,8 +125,11 @@ pub fn print_run(world: &World) {
         s.gift_partnerships, s.kin_partnerships, partners, s.gift_partnerships_broken
     );
     println!(
-        "Hungry sims fed by a partner: {} times, {:.0} food; {} of those were repaying an earlier gift",
-        s.famine_help, s.famine_food, s.famine_help_returned
+        "Hungry sims fed by a partner: {} times, {:.0} food, carried {:.1} parcels on average; {} of those were repaying an earlier gift",
+        s.famine_help,
+        s.famine_food,
+        if s.famine_food > 0.0 { s.famine_distance / s.famine_food } else { 0.0 },
+        s.famine_help_returned
     );
     let hostile = world.relations.values().filter(|&&r| r < -0.2).count();
     let friendly = world.relations.values().filter(|&&r| r > 0.2).count();

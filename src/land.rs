@@ -1,7 +1,9 @@
 //! The land: a square grid of parcels. Each parcel has a base fertility that
 //! varies smoothly across the map (rich valleys, poor uplands) and a yearly
-//! weather factor that varies by region, so a bad year can hit one area harder
-//! than another. A tribe's carrying capacity is the sum of its parcels' yields.
+//! weather factor that varies by region: nearby parcels share their good and
+//! bad years, distant regions don't, and droughts can last. The lean season
+//! also comes earlier or later from region to region. A tribe's carrying
+//! capacity is the sum of its parcels' yields.
 
 use rand::Rng;
 
@@ -9,9 +11,19 @@ pub const NO_OWNER: u32 = u32::MAX;
 
 /// Spread of base fertility around the mean (0.3x to 1.7x before smoothing).
 const FERTILITY_SPREAD: f32 = 0.7;
-/// Spread of yearly weather (0.7x to 1.3x before smoothing).
-const WEATHER_SPREAD: f32 = 0.3;
 const SMOOTHING_PASSES: usize = 2;
+/// Spread of the regional weather anomaly drawn each year (±35%).
+const REGIONAL_WEATHER: f32 = 0.35;
+/// Parcel-to-parcel weather noise on top (±10%).
+const LOCAL_WEATHER: f32 = 0.1;
+/// Share of last year's weather anomaly carried into this year: droughts last.
+const WEATHER_PERSISTENCE: f32 = 0.4;
+/// Weather regions are about this many parcels across.
+const REGION_SIZE: f32 = 4.0;
+/// Swing of the seasons: the land yields 1 ± this through the year.
+const SEASONS: f32 = 0.3;
+/// How far, in months, the lean season shifts from one end of the map to the other at most.
+const SEASON_SHIFT: f32 = 3.0;
 
 pub struct Land {
     pub side: usize,
@@ -19,6 +31,10 @@ pub struct Land {
     pub parcel_capacity: f32,
     pub fertility: Vec<f32>,
     pub weather: Vec<f32>,
+    /// This year's weather anomaly (weather - 1 before clamping), carried into next year.
+    anomaly: Vec<f32>,
+    /// Each parcel's offset of the seasons, in months.
+    season_phase: Vec<f32>,
     /// Id of the tribe holding each parcel, or NO_OWNER.
     pub owner: Vec<u32>,
 }
@@ -31,8 +47,11 @@ impl Land {
             parcel_capacity: capacity / n as f32,
             fertility: vec![1.0; n],
             weather: vec![1.0; n],
+            anomaly: vec![0.0; n],
+            season_phase: vec![0.0; n],
             owner: vec![NO_OWNER; n],
         };
+        land.season_phase = land.regional_noise(rng).into_iter().map(|v| v * SEASON_SHIFT).collect();
         land.fertility = land.smooth_noise(FERTILITY_SPREAD, rng);
         // Normalise so the biome's total capacity matches the configured value.
         let mean = land.fertility.iter().sum::<f32>() / n as f32;
@@ -61,9 +80,62 @@ impl Land {
         values
     }
 
-    /// New year, new weather.
+    /// Values in -1..1 that vary smoothly over regions about `REGION_SIZE`
+    /// parcels across: random values on a coarse grid, interpolated.
+    fn regional_noise(&self, rng: &mut impl Rng) -> Vec<f32> {
+        let k = ((self.side as f32 / REGION_SIZE).ceil() as usize).max(1) + 1;
+        let coarse: Vec<f32> = (0..k * k).map(|_| rng.gen_range(-1.0..=1.0)).collect();
+        let scale = (k - 1) as f32 / (self.side.max(2) - 1) as f32;
+        (0..self.len())
+            .map(|c| {
+                let (x, y) = ((c % self.side) as f32 * scale, (c / self.side) as f32 * scale);
+                // k >= 2, so every point has a coarse cell to its lower right.
+                let (x0, y0) = ((x as usize).min(k - 2), (y as usize).min(k - 2));
+                let (x1, y1) = (x0 + 1, y0 + 1);
+                let (fx, fy) = (x - x0 as f32, y - y0 as f32);
+                let at = |x: usize, y: usize| coarse[y * k + x];
+                let top = at(x0, y0) * (1.0 - fx) + at(x1, y0) * fx;
+                let bottom = at(x0, y1) * (1.0 - fx) + at(x1, y1) * fx;
+                top * (1.0 - fy) + bottom * fy
+            })
+            .collect()
+    }
+
+    /// New year, new weather: a regional anomaly, part of last year's, and local noise.
     pub fn new_year(&mut self, rng: &mut impl Rng) {
-        self.weather = self.smooth_noise(WEATHER_SPREAD, rng);
+        let regional = self.regional_noise(rng);
+        for c in 0..self.len() {
+            let fresh = REGIONAL_WEATHER * regional[c] + rng.gen_range(-LOCAL_WEATHER..=LOCAL_WEATHER);
+            self.anomaly[c] = WEATHER_PERSISTENCE * self.anomaly[c] + fresh;
+            self.weather[c] = (1.0 + self.anomaly[c]).clamp(0.3, 1.8);
+        }
+    }
+
+    /// This month's yield of a parcel relative to its yearly average: a fat
+    /// season and a lean one, shifted by region.
+    pub fn season(&self, c: usize, month: u32) -> f32 {
+        let m = (month % 12) as f32 + self.season_phase[c];
+        1.0 + SEASONS * (std::f32::consts::TAU * m / 12.0).sin()
+    }
+
+    /// The season across a tribe's land, weighted by what each parcel yields.
+    pub fn season_of(&self, cells: &[usize], month: u32) -> f32 {
+        let total = self.capacity_of(cells);
+        if total <= 0.0 {
+            return 1.0;
+        }
+        cells.iter().map(|&c| self.yield_of(c) * self.season(c, month)).sum::<f32>() / total
+    }
+
+    /// Centre of a set of parcels, in parcel coordinates.
+    pub fn centre(&self, cells: &[usize]) -> Option<(f32, f32)> {
+        if cells.is_empty() {
+            return None;
+        }
+        let n = cells.len() as f32;
+        let x = cells.iter().map(|&c| (c % self.side) as f32).sum::<f32>() / n;
+        let y = cells.iter().map(|&c| (c / self.side) as f32).sum::<f32>() / n;
+        Some((x, y))
     }
 
     /// The 4 adjacent parcels (fewer at the edges).
@@ -158,5 +230,21 @@ mod tests {
         assert!(hi - lo > 0.3, "fertility should vary: {lo}..{hi}");
         assert_eq!(land.neighbours(0).len(), 2);
         assert_eq!(land.neighbours(9).len(), 4);
+    }
+
+    #[test]
+    fn weather_is_shared_nearby_and_differs_far_away() {
+        let mut rng = ChaCha8Rng::seed_from_u64(2);
+        let mut land = Land::new(16, 300.0, &mut rng);
+        let (mut near, mut far) = (0.0, 0.0);
+        let years = 400;
+        for _ in 0..years {
+            land.new_year(&mut rng);
+            // Parcel 0 against its neighbour, and against the far corner.
+            near += (land.weather[0] - land.weather[1]).abs();
+            far += (land.weather[0] - land.weather[land.len() - 1]).abs();
+        }
+        assert!(far > 2.0 * near, "near {near}, far {far}");
+        assert!(far / years as f32 > 0.15, "distant regions should differ a lot");
     }
 }

@@ -100,7 +100,7 @@ pub struct YearSnapshot {
     pub trait_means: [f32; Trait::COUNT],
     /// Techniques known per adult, on average.
     pub techs: f32,
-    /// Share of adults in food debt at year's end, and share with full reserves.
+    /// Share of adults in food debt, and share with full reserves, averaged over the year's months.
     pub hungry: f32,
     pub well_fed: f32,
     /// Population over what the tribes' land feeds this year.
@@ -178,6 +178,8 @@ pub struct Stats {
     pub famine_help_returned: u32,
     pub famine_help: u32,
     pub famine_food: f32,
+    /// Food given times the distance it travelled, in parcels.
+    pub famine_distance: f32,
     /// Completed reign lengths in months.
     pub reigns: Vec<u32>,
     /// Tribe-months under each policy.
@@ -205,6 +207,8 @@ pub struct World {
     /// Scratch SimId -> position table, reused across stages to avoid
     /// rebuilding a hash map every month. Entries must be reset after use.
     pub index_scratch: Vec<u32>,
+    /// Sums over this year's months of the share of adults hungry and well fed.
+    year_hunger: (f32, f32),
 }
 
 impl World {
@@ -225,6 +229,7 @@ impl World {
             month: 0,
             stats: Stats::default(),
             index_scratch: Vec::new(),
+            year_hunger: (0.0, 0.0),
             cfg,
         };
         founders.language = Language::random(&mut world.rng);
@@ -381,6 +386,10 @@ impl World {
             self.settle(tribe);
         }
         self.remove_extinct_tribes();
+        let adults: Vec<f32> = self.population().filter(|s| s.is_adult()).map(|s| s.starvation).collect();
+        let n = adults.len().max(1) as f32;
+        self.year_hunger.0 += adults.iter().filter(|&&x| x > 0.0).count() as f32 / n;
+        self.year_hunger.1 += adults.iter().filter(|&&x| x <= -0.9).count() as f32 / n;
         self.month += 1;
     }
 
@@ -461,9 +470,8 @@ impl World {
         let trait_means = sums.map(|s| if n > 0 { s / n as f32 } else { 0.0 });
         let adults: Vec<_> = self.population().filter(|s| s.is_adult()).collect();
         let techs = adults.iter().map(|s| s.knows.count_ones()).sum::<u32>() as f32 / adults.len().max(1) as f32;
-        let share = |f: &dyn Fn(&Sim) -> bool| adults.iter().filter(|s| f(s)).count() as f32 / adults.len().max(1) as f32;
-        let hungry = share(&|s| s.starvation > 0.0);
-        let well_fed = share(&|s| s.starvation <= -0.9);
+        let (hungry, well_fed) = (self.year_hunger.0 / 12.0, self.year_hunger.1 / 12.0);
+        self.year_hunger = (0.0, 0.0);
         let capacity: f32 = self.tribes.iter().map(|t| self.land.capacity_of(&t.cells)).sum();
         let crowding = n as f32 / capacity.max(1.0);
         let largest = self.tribes.iter().max_by_key(|t| t.members.len());

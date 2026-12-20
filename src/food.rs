@@ -34,13 +34,6 @@ const MAX_WITHHELD: f32 = 0.5;
 /// member (children included) eats, so a tribe's territory is how many people
 /// its land feeds.
 const FOOD_PER_CAPACITY: f32 = 0.85;
-/// Swing of the seasons: the land yields 1 ± this through the year.
-const SEASONS: f32 = 0.3;
-
-/// This month's yield relative to the yearly average: a fat season and a lean one.
-pub fn season(month: u32) -> f32 {
-    1.0 + SEASONS * (std::f32::consts::TAU * (month % 12) as f32 / 12.0).sin()
-}
 
 /// What each member gathers. The land gives diminishing returns: the harvest
 /// approaches the land's yield as effort grows, so more or better foragers
@@ -55,7 +48,8 @@ fn harvest(world: &World, members: &[SimId]) -> Vec<f32> {
         return vec![0.0; members.len()];
     }
     let tools = total / total_raw;
-    let ceiling = (world.tribe.territory * FOOD_PER_CAPACITY * season(world.month) * tools).max(0.01);
+    let season = world.land.season_of(&world.tribe.cells, world.month);
+    let ceiling = (world.tribe.territory * FOOD_PER_CAPACITY * season * tools).max(0.01);
     let gathered = ceiling * (1.0 - (-total / ceiling).exp());
     effort.iter().map(|e| e * gathered / total).collect()
 }

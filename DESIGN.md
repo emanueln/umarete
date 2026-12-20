@@ -44,8 +44,11 @@ The model is pitched at hunter-gatherer bands for now; agriculture comes later.
 
 The land is a `--grid` × `--grid` square of parcels. Each parcel has a
 **fertility** (smoothed noise, so good and poor land come in patches, normalised
-so the average parcel is 1) and each year a **weather** factor (0.7x to 1.3x,
-also patchy). A parcel feeds `fertility × weather × capacity / parcels` people
+so the average parcel is 1) and each year a **weather** factor. Weather comes
+in regions about 4 parcels across: each year draws a regional anomaly of up to
+±35% (a coarse random field, interpolated) plus ±10% local noise, and 40% of
+last year's anomaly carries over, so droughts can last several years. Nearby
+parcels share their good and bad years; distant regions mostly don't. A parcel feeds `fertility × weather × capacity / parcels` people
 that year, and a tribe's territory is the sum over the parcels it holds, so
 food really does come from the land. `--capacity` is what the whole grid feeds
 in an average year.
@@ -110,8 +113,12 @@ almost none. The sponsor becomes the newcomers' patron. Anyone who moves stays
 put for at least 5 years.
 
 **Famine gift exchange** (after the !Kung *hxaro*): now and then two adults of
-neighbouring tribes that aren't hostile meet, and if both agree (each with a
-chance of their generosity) they become gift partners; a sim keeps at most 3.
+tribes that aren't hostile meet, and if both agree (each with a chance of their
+generosity) they become gift partners; a sim keeps at most 3. Partners can live
+far apart: tribes up to 6 parcels apart (centre to centre) meet, at a monthly
+chance of 20% for tribes next to each other, falling off with distance (by a
+factor of e every 2.5 parcels). Food carried to a partner loses 5% per parcel
+on the way.
 Sims who marry or flee into another tribe also keep gift ties with close adult
 kin left behind, if both care to (generosity or kin preference).
 
@@ -127,11 +134,12 @@ earns the giver prestige and warms the relation between the two tribes.
 What a giver gets back: insurance (help in their own hard times, from partners
 who owe them), prestige (which draws clients and their dues), friendlier
 neighbours (fewer raids), and for kin partners, relatives kept alive. Repayment is
-limited by timing: the lean season hits everyone at once, so a partner who owes
-you is often hungry when you are. Because the
-weather is patchy, one band's bad year is often a neighbour's fair one, so the
-partnerships pool risk across borders; they also make neighbours friendlier,
-and friendlier neighbours raid each other less.
+limited by timing: a partner who owes you may be hungry when you are. Distant
+partners help most, since their weather and lean season differ from yours.
+The partnerships pool risk across the land; they also make tribes friendlier,
+and friendlier neighbours raid each other less. Much hunger is chronic (low
+skill, no network) rather than bad luck, and insurance does little against
+that: such sims take more than they can give back and get cut off.
 
 ## Technology
 
@@ -233,7 +241,9 @@ limited by its effort and a big one by its land. The harvest is split in
 proportion to effort: more skill mostly means a bigger share, not more food
 for the tribe. Techniques that open new foods also raise the ceiling.
 
-The **seasons** swing the yield ±30% through the year. The lean months are
+The **seasons** swing the yield ±30% through the year. The lean season comes
+up to 3 months earlier or later from region to region (as in different
+rainfall zones), varying smoothly across the map. The lean months are
 when reserves, stores and gift partners matter, and when most hunger and
 starvation happen, so the population settles where the lean season allows.
 
