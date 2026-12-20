@@ -1,0 +1,187 @@
+//! Customs and the politics around them.
+//!
+//! A tribe has customs (how far men may take several wives; how far work is
+//! split by sex), each 0 to 1. Every sim holds their own view of each custom,
+//! learned from their parents, drawn towards their patron's over time and bent
+//! by self-interest. A patronage network's preferred customs are its members'
+//! average view. The ruling network pulls the tribe's customs its way; without
+//! a chief, customs drift towards the strength-weighted consensus. Networks
+//! far from the tribe's customs grow aggrieved: they press the chief, bid for
+//! leadership, or split off to live by their own customs (see `politics`).
+
+use crate::genes::Trait;
+use crate::sim::{Sim, SimId};
+use crate::social::Factions;
+use crate::world::{Tribe, World};
+use rand::Rng;
+use std::collections::HashMap;
+
+pub const COUNT: usize = 2;
+pub const POLYGYNY: usize = 0;
+pub const DIVISION: usize = 1;
+
+/// A set of views on each custom, or a tribe's customs.
+pub type Customs = [f32; COUNT];
+
+/// How far a child's views stray from their parents'.
+const NORM_NOISE: f32 = 0.05;
+/// Founders' views spread around their tribe's customs by this much.
+const FOUNDER_SPREAD: f32 = 0.2;
+/// Monthly pull of a client's views towards their patron's.
+const CONFORMITY: f32 = 0.01;
+/// How far standing sways a man's view of polygyny, and strength a woman's
+/// view of the division of labour.
+const STANDING_INTEREST: f32 = 0.3;
+const STRENGTH_INTEREST: f32 = 0.3;
+/// Monthly pull of the ruling network on customs, and of consensus without a chief.
+const RULING_PULL: f32 = 0.01;
+const CONSENSUS_PULL: f32 = 0.005;
+/// Gap (summed over customs) a network tolerates before it grows aggrieved,
+/// and the grievance per unit of gap beyond that, per month.
+pub const TOLERANCE: f32 = 0.2;
+pub const GAP_GRIEVANCE: f32 = 0.3;
+/// How far a successful press moves customs towards the pressing network.
+pub const CONCESSION_STEP: f32 = 0.2;
+
+/// Raising the land's yield when men hunt and women gather, at full
+/// division and with men and women putting in equal effort.
+pub const COMPLEMENTARITY: f32 = 0.15;
+
+pub fn of(tribe: &Tribe) -> Customs {
+    [tribe.polygyny, tribe.division]
+}
+
+pub fn set(tribe: &mut Tribe, customs: Customs) {
+    tribe.polygyny = customs[POLYGYNY].clamp(0.0, 1.0);
+    tribe.division = customs[DIVISION].clamp(0.0, 1.0);
+}
+
+fn clamp(c: Customs) -> Customs {
+    c.map(|v| v.clamp(0.0, 1.0))
+}
+
+/// A newborn's views: their parents' average, or for founders their tribe's
+/// customs, with some noise.
+pub fn inherited(parents: &[&Sim], tribe: Customs, rng: &mut impl Rng) -> Customs {
+    let mut views = tribe;
+    let spread = if parents.is_empty() { FOUNDER_SPREAD } else { NORM_NOISE };
+    if !parents.is_empty() {
+        for (k, v) in views.iter_mut().enumerate() {
+            *v = parents.iter().map(|p| p.norms[k]).sum::<f32>() / parents.len() as f32;
+        }
+    }
+    clamp(views.map(|v| v + rng.gen_range(-spread..=spread)))
+}
+
+/// What a sim wants the customs to be: their views, bent by self-interest.
+/// A man of high standing gains from polygyny, a low one loses wives to it;
+/// a strong woman loses by being kept from hunting and fighting.
+pub fn preference(sim: &Sim, standing: Option<f32>) -> Customs {
+    let mut p = sim.norms;
+    if sim.is_female() {
+        p[DIVISION] -= STRENGTH_INTEREST * (sim.t(Trait::Strength) - 50.0) / 50.0;
+    } else if let Some(s) = standing {
+        p[POLYGYNY] += STANDING_INTEREST * (s - 0.5) * 2.0;
+    }
+    clamp(p)
+}
+
+/// Summed distance between two sets of customs.
+pub fn gap(a: Customs, b: Customs) -> f32 {
+    a.iter().zip(&b).map(|(x, y)| (x - y).abs()).sum()
+}
+
+/// Each network's preferred customs (indexed by its leader's position; only
+/// leaders' entries are meaningful), and each network's size.
+pub fn network_preferences(world: &World, f: &Factions) -> Vec<Customs> {
+    let standing: HashMap<SimId, f32> =
+        crate::marriage::standing(world, &world.tribe.members, world.tribe.chief).into_iter().collect();
+    let n = f.len();
+    let mut sums = vec![[0.0f32; COUNT]; n];
+    let mut sizes = vec![0u32; n];
+    for i in 0..n {
+        let id = f.adults[i];
+        let p = preference(world.sim(id), standing.get(&id).copied());
+        let r = f.root[i] as usize;
+        for k in 0..COUNT {
+            sums[r][k] += p[k];
+        }
+        sizes[r] += 1;
+    }
+    sums.iter().zip(&sizes).map(|(s, &n)| if n > 0 { s.map(|v| v / n as f32) } else { [0.0; COUNT] }).collect()
+}
+
+/// The ruling network pulls customs its way; without a chief they drift
+/// towards the consensus of all networks, weighted by strength.
+pub fn update_customs(world: &mut World, f: &Factions, prefs: &[Customs]) {
+    let current = of(&world.tribe);
+    let ruling = world.tribe.chief.and_then(|c| f.pos_of(c)).map(|c| f.root[c] as usize);
+    let (target, pull) = match ruling {
+        Some(r) => (prefs[r], RULING_PULL),
+        None => {
+            let roots: Vec<usize> = (0..f.len()).filter(|&i| f.root[i] as usize == i).collect();
+            let total: f32 = roots.iter().map(|&r| f.expected[r]).sum();
+            if total <= 0.0 {
+                return;
+            }
+            let mut t = [0.0; COUNT];
+            for &r in &roots {
+                for k in 0..COUNT {
+                    t[k] += prefs[r][k] * f.expected[r] / total;
+                }
+            }
+            (t, CONSENSUS_PULL)
+        }
+    };
+    let next: Customs = std::array::from_fn(|k| current[k] + pull * (target[k] - current[k]));
+    set(&mut world.tribe, next);
+}
+
+/// Customs moved at most `CONCESSION_STEP` towards `wanted`.
+pub fn towards(current: Customs, wanted: Customs) -> Customs {
+    std::array::from_fn(|k| current[k] + (wanted[k] - current[k]).clamp(-CONCESSION_STEP, CONCESSION_STEP))
+}
+
+/// A chief gives in to a pressing network: customs move its way.
+pub fn concede(world: &mut World, wanted: Customs) {
+    let next = towards(of(&world.tribe), wanted);
+    set(&mut world.tribe, next);
+}
+
+/// Clients' views drift towards their patron's.
+pub fn conform(world: &mut World) {
+    let members = world.tribe.members.clone();
+    for id in members {
+        let Some(p) = world.sim(id).patron else { continue };
+        let theirs = world.sim(p).norms;
+        let s = world.sim_mut(id);
+        for k in 0..COUNT {
+            s.norms[k] += CONFORMITY * (theirs[k] - s.norms[k]);
+        }
+    }
+}
+
+/// How fully a sim takes part in fighting: men always; women as far as the
+/// tribe doesn't keep fighting for men.
+pub fn fights(sim: &Sim, division: f32) -> f32 {
+    if sim.is_female() { 1.0 - division } else { 1.0 }
+}
+
+/// How far foraging leans on hunting (strength, dexterity): men hunt more
+/// and women gather more, the more work is divided.
+pub fn hunting_weight(sim: &Sim, division: f32) -> f32 {
+    if sim.is_female() { 1.0 - division } else { 1.0 + division }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concessions_and_gaps() {
+        assert!((gap([0.2, 0.9], [0.5, 0.4]) - 0.8).abs() < 1e-6);
+        let next = towards([0.2, 0.9], [0.8, 0.85]);
+        assert!((next[0] - 0.4).abs() < 1e-6, "at most one step");
+        assert!((next[1] - 0.85).abs() < 1e-6, "no further than wanted");
+    }
+}

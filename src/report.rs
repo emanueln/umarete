@@ -45,6 +45,7 @@ pub fn print_run(world: &World) {
             let f = females.iter().map(|s| s.t(t)).sum::<f32>() / females.len() as f32;
             println!("{:<20}{:>8.1}{:>8.1}", t.name(), m, f);
         }
+        println!("(dimorphism is carried by both sexes but expressed only in men, as extra strength)");
     }
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
@@ -94,7 +95,7 @@ pub fn print_run(world: &World) {
         if s.challenges > 0 { s.allies_in_challenges as f32 / s.challenges as f32 } else { 0.0 }
     );
     println!("Lone challenges (no one rallied): {} ({} succeeded)", s.lone_challenges, s.lone_successes);
-    println!("Concessions won by factions: {}", s.concessions);
+    println!("Concessions won by factions: {} over food, {} over customs", s.concessions, s.custom_concessions);
     println!(
         "Network lending: {:.0} food lent, {:.0} lost to defaults ({:.0}%); marriage alliances formed: {}",
         s.lent,
@@ -221,7 +222,7 @@ pub fn print_run(world: &World) {
         };
         let known = t.members.iter().fold(0u16, |k, &id| if world.sim(id).alive { k | world.sim(id).knows } else { k });
         println!(
-            "{:<13} {:<10} pop {:>5}  land {:>2} parcels ({:>3.0}%) cap {:>5.0}  cohesion {:.2}  polygyny {:.2}  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
+            "{:<13} {:<10} pop {:>5}  land {:>2} parcels ({:>3.0}%) cap {:>5.0}  cohesion {:.2}  polygyny {:.2}  division {:.2}  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
             t.name,
             t.language.family_name(),
             pop,
@@ -230,6 +231,7 @@ pub fn print_run(world: &World) {
             world.land.capacity_of(&t.cells),
             t.cohesion,
             t.polygyny,
+            t.division,
             known.count_ones(),
             t.policy.name(),
             factions,
@@ -266,7 +268,7 @@ fn faction_sizes(world: &World, tribe: &crate::world::Tribe) -> (usize, usize) {
 /// One row per election method, averaged over its runs.
 pub fn print_comparison(worlds: &[World]) {
     println!("Averages over {} runs per election method:\n", worlds.len() / methods_in(worlds).len().max(1));
-    print!("{:<12}{:>9}{:>8}{:>7}{:>7}{:>8}{:>10}{:>8}{:>6}{:>6}", "election", "survived", "pop", "tribes", "splits", "reign_y", "chal_won", "lifeexp", "tech", "polyg");
+    print!("{:<12}{:>9}{:>8}{:>7}{:>7}{:>8}{:>10}{:>8}{:>6}{:>6}{:>6}{:>6}", "election", "survived", "pop", "tribes", "splits", "reign_y", "chal_won", "lifeexp", "tech", "polyg", "div", "m/f");
     for t in Trait::ALL {
         print!("{:>7}", short(t));
     }
@@ -283,9 +285,10 @@ pub fn print_comparison(worlds: &[World]) {
         let splits = runs.iter().map(|w| w.stats.splits as f32).sum::<f32>() / n;
         let finals: Vec<_> = alive.iter().filter_map(|w| w.stats.yearly.last()).collect();
         let techs = finals.iter().map(|y| y.techs).sum::<f32>() / finals.len().max(1) as f32;
-        let polyg = finals.iter().map(|y| y.polygyny).sum::<f32>() / finals.len().max(1) as f32;
+        let mean = |f: &dyn Fn(&&crate::world::YearSnapshot) -> f32| finals.iter().map(f).sum::<f32>() / finals.len().max(1) as f32;
+        let (polyg, div, ratio) = (mean(&|y| y.polygyny), mean(&|y| y.division), mean(&|y| y.strength_ratio));
         print!(
-            "{:<12}{:>8.0}%{:>8.1}{:>7.1}{:>7.1}{:>8.1}{:>9.0}%{:>8.1}{:>6.1}{:>6.2}",
+            "{:<12}{:>8.0}%{:>8.1}{:>7.1}{:>7.1}{:>8.1}{:>9.0}%{:>8.1}{:>6.1}{:>6.2}{:>6.2}{:>6.2}",
             method.name(),
             100.0 * alive.len() as f32 / n,
             pop,
@@ -295,7 +298,9 @@ pub fn print_comparison(worlds: &[World]) {
             pct(won, chal),
             if deaths > 0 { life as f32 / deaths as f32 / 12.0 } else { 0.0 },
             techs,
-            polyg
+            polyg,
+            div,
+            ratio
         );
         for t in Trait::ALL {
             let (sum, count) = alive.iter().filter_map(|w| w.stats.yearly.last()).filter(|y| y.population > 0).fold(
@@ -306,7 +311,7 @@ pub fn print_comparison(worlds: &[World]) {
         }
         println!();
     }
-    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); tech is techniques known per adult (of 8); polyg is the polygyny custom (0 to 1, by population).");
+    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); tech is techniques known per adult (of 8); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's.");
     println!("Policy mix (share of months):");
     for method in methods_in(worlds) {
         let mut months = [0u32; Policy::COUNT];
@@ -340,12 +345,13 @@ fn short(t: Trait) -> &'static str {
         Trait::Fertility => "fert",
         Trait::KinPreference => "kin",
         Trait::Inventiveness => "inv",
+        Trait::Dimorphism => "dimor",
     }
 }
 
 /// Yearly time series for every run, for analysis in Python, R, a spreadsheet...
 pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
-    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,polygyny,polygynous_men,unmarried_men")?;
+    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,polygyny,division,strength_ratio,polygynous_men,unmarried_men")?;
     for t in Trait::ALL {
         write!(out, ",{}", t.name())?;
     }
@@ -354,7 +360,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
         for y in &w.stats.yearly {
             write!(
                 out,
-                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
+                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
                 w.cfg.election.name(),
                 w.seed,
                 y.year,
@@ -367,6 +373,8 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 y.well_fed,
                 y.crowding,
                 y.polygyny,
+                y.division,
+                y.strength_ratio,
                 y.polygynous_men,
                 y.unmarried_men
             )?;

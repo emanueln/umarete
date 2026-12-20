@@ -11,7 +11,7 @@ die in childbirth (about 2%, lower with constitution).
 
 ## Genes
 
-Thirteen traits:
+Fourteen traits:
 
 | Trait | Effect |
 | --- | --- |
@@ -28,11 +28,19 @@ Thirteen traits:
 | `fertility` | Chance to conceive (0.5x to 1.5x), but a faster-ageing body |
 | `kin_preference` | Favour relatives as patrons, in votes, in fights and in sharing; kin-first chiefs; less teaching of outsiders and less welcome for refugees |
 | `inventiveness` | Tinkering (time and food) for a tiny chance of inventing a technique; picking up techniques from others |
+| `dimorphism` | Expressed only in men: +0.4 strength per point. Women carry and pass it on |
 
 Each trait is controlled by 4 genes with two alleles each (one from each parent).
 The trait value is the sum of the alleles, scaled to 0–100. A child gets one
 random allele per gene from each parent, and each allele has a small chance to
 mutate (`--mutation-rate`).
+
+**Sex differences**: `dimorphism` genes are sex-limited: men express them as
+extra strength (`strength + 0.4 × dimorphism`, up to 150), women carry them
+silently. Founders start with dimorphism around 60, so men start about 25
+points stronger (humans were already a dimorphic species), and the gap can
+grow or shrink under selection. Extra strength costs men food (metabolism).
+In runs men end about 1.6 times as strong as women on average.
 
 The Python version gave children the *average* of their parents' genes. That
 blending wipes out variation within a few generations, which is why every sim
@@ -158,13 +166,51 @@ and friendlier neighbours raid each other less. Much hunger is chronic (low
 skill, no network) rather than bad luck, and insurance does little against
 that: such sims take more than they can give back and get cut off.
 
+## Customs and their politics
+
+A tribe has two **customs**, each 0 to 1: **polygyny** (below) and the
+**division of labour** by sex. Founders' customs are random.
+
+**Division of labour** decides who fights, who hunts and who gathers:
+
+- A woman joins a war party, turns out to defend, or adds her strength to a
+  coalition with a chance of `1 - division`. Women who stay home don't die in
+  battle, but can still be carried off as captives.
+- Foraging: hunting (strength and dexterity) counts `1 + division` times as much
+  in a man's foraging effort and `1 - division` times in a woman's; where work is
+  divided, women gather.
+- Hunting and gathering draw on different food niches: the land yields up to
+  15% more at full division, scaled by how evenly men and women share the
+  foraging effort. A tribe that has lost many men in raids loses that edge.
+
+Over 200 runs, tribes founded with strongly divided work ended about 13%
+larger than those with little division.
+
+**Views and interests**: every sim holds their own view of each custom.
+Children take their parents' average view (founders their tribe's custom,
+±0.2), with a little noise, and every month a client's views move 1% of the
+way towards their patron's, so networks become blocs of opinion. What a sim
+*wants* is their view bent by self-interest: a man of high standing (see
+Marriage) wants up to 0.3 more polygyny, a man of low standing up to 0.3 less;
+a strong woman wants less division of labour (0.3 less per 50 points of
+strength above 50), a weak one more.
+
+A **network's preferred customs** are its members' average wants. Each month
+the ruling network pulls the tribe's customs 1% of the way towards its own;
+without a chief, they drift 0.5% a month towards the networks' consensus,
+weighted by strength. A network whose wants are more than 0.2 (summed over both
+customs) from the tribe's customs grows aggrieved, by 0.3 per unit of gap beyond
+that each month. That grievance works like any other: the network may **press**
+the chief (if its grievance is more about customs than food, a successful press
+moves each custom up to 0.2 its way), its leader is readier to **challenge**,
+it is readier to **bid** for leadership (bid chance × (1 + gap)), and it may
+**split off**: a band that leaves lives by the customs its network wanted.
+
 ## Marriage
 
 A woman has at most one husband. Whether a man may have more than one wife is
-a **cultural trait** of his tribe, its polygyny custom, from 0 (strict monogamy)
-to 1. The founders' custom is random; a band that splits off inherits its
-parent's, drifting by up to ±0.1, so which customs spread is decided by which
-tribes thrive and split, as with succession customs.
+a matter of his tribe's polygyny custom, from 0 (strict monogamy) to 1, which
+shifts with its internal politics (above).
 
 A man may have `1 + floor(custom × standing × 3)` wives, where standing is his
 rank among the tribe's men (0 lowest, 1 highest) by prestige, the food store he
@@ -424,7 +470,7 @@ Sims live in one `Vec` and are referenced by index, so parent, partner and child
 lookups are O(1). Each run is deterministic for its seed, and `--runs` executes
 runs in parallel. With the defaults (capacity 300, an 8×8 grid), 50 runs per
 election method for 500 years take a few seconds. A 3,000-capacity world on a
-16×16 grid for 2,000 years (about 3,500 alive in ~200 small tribes) takes about 40 seconds.
+16×16 grid for 2,000 years (about 3,300 alive in ~150 small tribes) takes about 50 seconds.
 
 ## Ideas not built yet
 

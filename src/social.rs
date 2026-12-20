@@ -81,6 +81,12 @@ pub fn kin_join_chance(world: &World, relative: &Sim) -> f32 {
     (relative.t(Trait::Loyalty) / 100.0 * (0.25 + 0.75 * kin_bias(relative)) * solidarity(world)).min(1.0)
 }
 
+/// What a sim can be expected to add in a fight: their combat power, as far
+/// as custom lets them fight (see `culture::fights`).
+pub fn fighting_power(sim: &Sim, division: f32) -> f32 {
+    sim.combat_power() * crate::culture::fights(sim, division)
+}
+
 /// Chance a client turns out for their patron.
 fn turnout(world: &World, client: &Sim) -> f32 {
     (client.t(Trait::Loyalty) / 100.0 * solidarity(world)).min(1.0)
@@ -219,7 +225,8 @@ impl Factions {
                 order.push(c as usize);
             }
         }
-        let mut expected: Vec<f32> = adults.iter().map(|&id| world.sim(id).combat_power()).collect();
+        let division = world.tribe.division;
+        let mut expected: Vec<f32> = adults.iter().map(|&id| fighting_power(world.sim(id), division)).collect();
         for &i in order.iter().rev() {
             if patron[i] != NONE {
                 let share = turnout(world, world.sim(adults[i])) * expected[i];
@@ -454,7 +461,9 @@ pub fn split(world: &mut World, f: &Factions, leader: usize) {
     world.next_tribe_id += 1;
     let mut tribe = Tribe::new(id, world.tribe.election);
     tribe.language = world.tribe.language.drift(&mut world.rng);
-    tribe.polygyny = (world.tribe.polygyny + world.rng.gen_range(-0.1..=0.1)).clamp(0.0, 1.0);
+    // The band lives by the customs its network wanted.
+    let wanted = crate::culture::network_preferences(world, f)[leader];
+    crate::culture::set(&mut tribe, wanted);
     tribe.name = world.name_tribe(&tribe.language);
     let parcels = ((world.tribe.cells.len() as f32 * share).round() as usize).max(1);
     tribe.founding = Some((world.tribe.id, parcels));
@@ -559,6 +568,7 @@ mod tests {
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);
+        w.tribe.division = 0.0;
         w
     }
 

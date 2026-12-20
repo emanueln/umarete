@@ -5,6 +5,7 @@
 use crate::combat;
 use crate::genes::Trait;
 use crate::sim::{DeathCause, Sim, SimId};
+use crate::culture;
 use crate::social::{self, Factions, kin_join_chance, kin_of};
 use crate::world::World;
 use clap::ValueEnum;
@@ -131,18 +132,23 @@ const MIN_SPLIT_ADULTS: usize = 4;
 pub fn politics_stage(world: &mut World) {
     let factions = Factions::build(world);
     world.tribe.cohesion = social::cohesion(world, &factions);
+    // Customs: clients take after their patrons' views, and the ruling network
+    // (or, without a chief, the consensus) pulls the tribe's customs its way.
+    culture::conform(world);
+    let prefs = culture::network_preferences(world, &factions);
+    culture::update_customs(world, &factions, &prefs);
     if world.tribe.chief.is_none() {
         if !world.tribe.vacated_network.is_empty() {
             succession(world, &factions);
         }
         if world.tribe.chief.is_none() {
             world.stats.chiefless_months += 1;
-            bid_stage(world, &factions);
+            bid_stage(world, &factions, &prefs);
         }
     } else if world.cfg.challenges {
         challenge_stage(world, &factions);
     }
-    let split = faction_stage(world, &factions);
+    let split = faction_stage(world, &factions, &prefs);
     if !split {
         social::update_patrons(world, &factions);
     }
@@ -234,7 +240,7 @@ fn succession(world: &mut World, f: &Factions) {
 
 /// In a chiefless tribe, the leader of a network that has grown strong enough
 /// may bid for general leadership.
-fn bid_stage(world: &mut World, f: &Factions) {
+fn bid_stage(world: &mut World, f: &Factions, prefs: &[culture::Customs]) {
     let total = total_strength(f);
     let mut leaders: Vec<usize> = (0..f.len())
         .filter(|&i| f.root[i] as usize == i && world.sim(f.adults[i]).t(Trait::Ambition) > AMBITION_THRESHOLD)
@@ -248,7 +254,9 @@ fn bid_stage(world: &mut World, f: &Factions) {
         let sim = world.sim(f.adults[r]);
         let drive = ((sim.t(Trait::Ambition) - AMBITION_THRESHOLD) / (100.0 - AMBITION_THRESHOLD)) as f64;
         let strength = ((share - BID_MIN_SHARE) / (1.0 - BID_MIN_SHARE)) as f64;
-        if world.rng.gen_bool((BID_RATE * drive * strength).clamp(0.0, 1.0)) {
+        // A network at odds with the tribe's customs has a cause to lead for.
+        let cause = 1.0 + culture::gap(prefs[r], culture::of(&world.tribe)) as f64;
+        if world.rng.gen_bool((BID_RATE * drive * strength * cause).clamp(0.0, 1.0)) {
             resolve_bid(world, f, r);
             return;
         }
@@ -314,8 +322,10 @@ fn resolve_bid(world: &mut World, f: &Factions, r: usize) {
         .iter()
         .max_by(|&&a, &&b| world.sim(a).combat_power().total_cmp(&world.sim(b).combat_power()))
         .expect("at least one resister");
+    let division = world.tribe.division;
     let bonus = |side: &[SimId], except: SimId| {
-        side.iter().filter(|&&a| a != except).map(|&a| world.sim(a).combat_power()).sum::<f32>() / POWER_PER_ROLL_BONUS
+        side.iter().filter(|&&a| a != except).map(|&a| social::fighting_power(world.sim(a), division)).sum::<f32>()
+            / POWER_PER_ROLL_BONUS
     };
     let (counter_bonus, bidder_bonus) = (bonus(&counter, champion), bonus(&bidder_side, bidder));
     let resisted = combat::duel_with_backing(
@@ -426,7 +436,7 @@ fn side_strength(world: &World, f: &Factions, i: usize) -> f32 {
     let kin_extra: f32 = kin_of(world, id)
         .into_iter()
         .filter(|&k| f.pos_of(k).is_none_or(|kp| f.root[kp] != f.root[i]))
-        .map(|k| kin_join_chance(world, world.sim(k)) * world.sim(k).combat_power())
+        .map(|k| kin_join_chance(world, world.sim(k)) * social::fighting_power(world.sim(k), world.tribe.division))
         .sum();
     f.expected[i] + kin_extra
 }
@@ -518,7 +528,10 @@ fn challenge_stage(world: &mut World, f: &Factions) {
                 challenger_allies.push(k);
             }
     }
-    let bonus = |allies: &[SimId]| allies.iter().map(|&a| world.sim(a).combat_power()).sum::<f32>() / POWER_PER_ROLL_BONUS;
+    let division = world.tribe.division;
+    let bonus = |allies: &[SimId]| {
+        allies.iter().map(|&a| social::fighting_power(world.sim(a), division)).sum::<f32>() / POWER_PER_ROLL_BONUS
+    };
     let (chief_bonus, challenger_bonus) = (bonus(&chief_allies) + INCUMBENCY, bonus(&challenger_allies));
 
     world.stats.challenges += 1;
@@ -566,7 +579,7 @@ fn challenge_stage(world: &mut World, f: &Factions) {
 /// and wins a concession if it is strong enough; one too weak to press or to
 /// fight may leave to found its own tribe. Without a chief, factions measure
 /// themselves against the strongest other network. Returns whether a faction left.
-fn faction_stage(world: &mut World, f: &Factions) -> bool {
+fn faction_stage(world: &mut World, f: &Factions, prefs: &[culture::Customs]) -> bool {
     let n = f.len();
     if n == 0 {
         return false;
@@ -583,16 +596,20 @@ fn faction_stage(world: &mut World, f: &Factions) -> bool {
     }
     let shut_out = chief.is_some() && world.tribe.policy == Policy::KinFirst;
     let chief_kin: HashSet<SimId> = chief.map(|c| kin_of(world, c).into_iter().collect()).unwrap_or_default();
+    let customs = culture::of(&world.tribe);
+    // How much of each network's discontent is about customs rather than food.
+    let mut over_customs = vec![0.0f32; n];
     let mut leaders: Vec<usize> = (0..n).filter(|&i| f.root[i] as usize == i).collect();
     for &r in &leaders {
         let leader = f.adults[r];
+        over_customs[r] = culture::GAP_GRIEVANCE * (culture::gap(prefs[r], customs) - culture::TOLERANCE).max(0.0);
         let sim = world.sim_mut(leader);
         if Some(r) == ruling {
             sim.grievance = 0.0;
             continue;
         }
         let excluded = if shut_out && !chief_kin.contains(&leader) { EXCLUSION_GRIEVANCE } else { 0.0 };
-        sim.grievance = sim.grievance * GRIEVANCE_DECAY + hunger[r] / size[r] as f32 + excluded;
+        sim.grievance = sim.grievance * GRIEVANCE_DECAY + hunger[r] / size[r] as f32 + excluded + over_customs[r];
     }
 
     let chief_side = cp.map(|c| side_strength(world, f, c).max(1.0));
@@ -623,17 +640,25 @@ fn faction_stage(world: &mut World, f: &Factions) -> bool {
             social::split(world, f, r);
             return true;
         }
+        // A network presses for what it is aggrieved about: customs, or food.
+        let about_customs = over_customs[r] > hunger[r] / size[r] as f32;
         let sharing = matches!(world.tribe.policy, Policy::Need | Policy::Equal);
         if chief.is_some()
             && !pressed
             && grievance > ADVOCACY_THRESHOLD
-            && !sharing
+            && (about_customs || !sharing)
             && world.month >= world.tribe.concession_until
         {
             pressed = true;
             if world.rng.gen_bool((ADVOCACY_RATE * pressure as f64).clamp(0.0, 1.0)) {
-                world.tribe.concession_until = world.month + CONCESSION_MONTHS;
-                world.stats.concessions += 1;
+                if about_customs {
+                    culture::concede(world, prefs[r]);
+                    world.tribe.concession_until = world.month + CONCESSION_MONTHS;
+                    world.stats.custom_concessions += 1;
+                } else {
+                    world.tribe.concession_until = world.month + CONCESSION_MONTHS;
+                    world.stats.concessions += 1;
+                }
             }
         }
     }
@@ -659,6 +684,7 @@ mod tests {
         };
         let mut w = World::new(cfg, 42);
         w.activate(0);
+        w.tribe.division = 0.0;
         w
     }
 

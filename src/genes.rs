@@ -31,10 +31,12 @@ pub enum Trait {
     Fertility,
     KinPreference,
     Inventiveness,
+    /// Expressed only in men: added strength (see `Traits::express_sex`).
+    Dimorphism,
 }
 
 impl Trait {
-    pub const COUNT: usize = 13;
+    pub const COUNT: usize = 14;
     pub const ALL: [Trait; Trait::COUNT] = [
         Trait::FoodSkill,
         Trait::Attractiveness,
@@ -49,6 +51,7 @@ impl Trait {
         Trait::Fertility,
         Trait::KinPreference,
         Trait::Inventiveness,
+        Trait::Dimorphism,
     ];
 
     pub fn name(self) -> &'static str {
@@ -66,6 +69,7 @@ impl Trait {
             Trait::Fertility => "fertility",
             Trait::KinPreference => "kin_preference",
             Trait::Inventiveness => "inventiveness",
+            Trait::Dimorphism => "dimorphism",
         }
     }
 }
@@ -78,6 +82,22 @@ pub struct Traits([f32; Trait::COUNT]);
 impl Traits {
     pub fn set(&mut self, t: Trait, value: f32) {
         self.0[t as usize] = value;
+    }
+}
+
+/// Strength a man gains per point of dimorphism.
+const DIMORPHISM_STRENGTH: f32 = 0.4;
+/// Ceiling of an expressed trait boosted by sex.
+const EXPRESSED_MAX: f32 = 150.0;
+
+impl Traits {
+    /// Sex-limited expression: in men, dimorphism genes add to strength.
+    /// Women carry and pass on those genes without expressing them.
+    pub fn express_sex(&mut self, female: bool) {
+        if !female {
+            let s = Trait::Strength as usize;
+            self.0[s] = (self.0[s] + DIMORPHISM_STRENGTH * self.0[Trait::Dimorphism as usize]).min(EXPRESSED_MAX);
+        }
     }
 }
 
@@ -99,8 +119,14 @@ impl Genome {
     /// scattering the alleles around it.
     pub fn founder(rng: &mut impl Rng) -> Self {
         let mut alleles = [[[0u8; 2]; LOCI]; Trait::COUNT];
-        for trait_alleles in alleles.iter_mut() {
-            let target = rng.gen_range(1.0..=100.0f32) * 1.25;
+        for (t, trait_alleles) in alleles.iter_mut().enumerate() {
+            // Humans were already a dimorphic species: founders' men start
+            // markedly stronger. Every other trait starts anywhere.
+            let target = if t == Trait::Dimorphism as usize {
+                rng.gen_range(45.0..=75.0f32) * 1.25
+            } else {
+                rng.gen_range(1.0..=100.0f32) * 1.25
+            };
             for locus in trait_alleles.iter_mut() {
                 for allele in locus.iter_mut() {
                     let v = target + rng.gen_range(-15.0..=15.0f32);

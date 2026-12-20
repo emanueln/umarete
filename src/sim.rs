@@ -105,6 +105,8 @@ pub struct Sim {
     pub knows: Knowledge,
     /// Spending part of this month tinkering instead of foraging.
     pub tinkering: bool,
+    /// This sim's own views of the customs (see `culture`).
+    pub norms: crate::culture::Customs,
     /// Gift-exchange partners in other tribes, called on in hard times.
     pub gift_partners: Vec<crate::exchange::Gift>,
     pub children: Vec<SimId>,
@@ -147,8 +149,10 @@ impl Sim {
     /// strength and dexterity helping with hunting (0.85x to 1.15x). A month
     /// spent tinkering takes from it. How much food it brings in depends on
     /// the land and on everyone else foraging it (see `food::food_stage`).
-    pub fn effort(&self) -> f32 {
-        let hunting = 0.85 + 0.3 * (self.t(Trait::Strength) + self.t(Trait::Dexterity)) / 200.0;
+    /// `hunting_weight` scales how much hunting counts: more for men and less
+    /// for women where work is divided by sex (see `culture::hunting_weight`).
+    pub fn effort(&self, hunting_weight: f32) -> f32 {
+        let hunting = 1.0 + hunting_weight * (0.3 * (self.t(Trait::Strength) + self.t(Trait::Dexterity)) / 200.0 - 0.15);
         let time = if self.tinkering { 1.0 - tech::TINKER_TIME } else { 1.0 };
         let skill = self.t(Trait::FoodSkill) / EFFORT_PER_SKILL * hunting * time;
         if self.age < ages::FORAGING {
@@ -258,6 +262,7 @@ mod tests {
             knows: 0,
             tinkering: false,
             gift_partners: Vec::new(),
+            norms: [0.0; 2],
             children: vec![],
             carrying: None,
             age: ages::ADULT,
@@ -317,6 +322,7 @@ mod tests {
             knows: 0,
             tinkering: false,
             gift_partners: Vec::new(),
+            norms: [0.0; 2],
                 children: vec![],
                 carrying: None,
                 age: ages::ADULT,

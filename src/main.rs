@@ -1,6 +1,7 @@
 //! umarete: a simulation of life, adaptation and reproduction.
 
 mod combat;
+mod culture;
 mod exchange;
 mod food;
 mod genes;

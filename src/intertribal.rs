@@ -7,7 +7,7 @@
 
 use crate::genes::Trait;
 use crate::land::NO_OWNER;
-use crate::{exchange, life, marriage};
+use crate::{culture, exchange, life, marriage};
 use crate::sim::{DeathCause, SimId, ages};
 use crate::social::{self, Factions};
 use crate::world::World;
@@ -156,7 +156,7 @@ fn defence(world: &World, t: usize) -> f32 {
         .iter()
         .map(|&id| world.sim(id))
         .filter(|s| s.alive && s.is_adult())
-        .map(|s| s.combat_power())
+        .map(|s| social::fighting_power(s, world.tribes[t].division))
         .sum();
     power * turnout * HOME_ADVANTAGE
 }
@@ -271,6 +271,8 @@ fn war_stage(world: &mut World, a: usize) {
 
     // The war party: the leader and their following; for land or conquest,
     // every adult who turns out as well.
+    // Where fighting is men's work, most women stay behind (the leader still leads).
+    let division = world.tribe.division;
     let mut party = vec![leader];
     party.extend(f.rally(world, leader_pos, &[]));
     if matches!(attack, Attack::Conquest | Attack::Land(_)) {
@@ -281,14 +283,24 @@ fn war_stage(world: &mut World, a: usize) {
             }
         }
     }
+    let rallied = std::mem::take(&mut party);
+    for id in rallied {
+        if id == leader || world.rng.gen_bool(culture::fights(world.sim(id), division) as f64) {
+            party.push(id);
+        }
+    }
     f.release(world);
     world.activate(a);
 
     let defenders: Vec<SimId> = {
         let turnout = defence_turnout(world.tribes[b].cohesion) as f64;
+        let division = world.tribes[b].division;
         let adults: Vec<SimId> =
             world.tribes[b].members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult()).collect();
-        adults.into_iter().filter(|_| world.rng.gen_bool(turnout)).collect()
+        adults
+            .into_iter()
+            .filter(|&id| world.rng.gen_bool(turnout * culture::fights(world.sim(id), division) as f64))
+            .collect()
     };
     let won = battle(world, &party, &defenders);
     let their_id = world.tribes[b].id;

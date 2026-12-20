@@ -6,7 +6,7 @@
 use crate::genes::Trait;
 use crate::politics::Policy;
 use crate::sim::{DeathCause, SimId, ages, base_hunger};
-use crate::social;
+use crate::{culture, social};
 use crate::tech::{self, Tech};
 use crate::world::World;
 use rand::seq::SliceRandom;
@@ -41,7 +41,9 @@ const FOOD_PER_CAPACITY: f32 = 0.85;
 /// raise both a forager's effort and, through new foods and better hunting,
 /// what the land can give.
 fn harvest(world: &World, members: &[SimId]) -> Vec<f32> {
-    let raw: Vec<f32> = members.iter().map(|&id| world.sim(id).effort()).collect();
+    let division = world.tribe.division;
+    let raw: Vec<f32> =
+        members.iter().map(|&id| world.sim(id).effort(culture::hunting_weight(world.sim(id), division))).collect();
     let effort: Vec<f32> = members.iter().zip(&raw).map(|(&id, e)| e * tech::forage_bonus(world.sim(id).knows)).collect();
     let (total_raw, total) = (raw.iter().sum::<f32>(), effort.iter().sum::<f32>());
     if total <= 0.0 {
@@ -49,7 +51,13 @@ fn harvest(world: &World, members: &[SimId]) -> Vec<f32> {
     }
     let tools = total / total_raw;
     let season = world.land.season_of(&world.tribe.cells, world.month);
-    let ceiling = (world.tribe.territory * FOOD_PER_CAPACITY * season * tools).max(0.01);
+    // Where men hunt and women gather, the band draws on two food niches at
+    // once: the more work is divided and the more evenly men and women put in
+    // effort, the more the land yields.
+    let by_men: f32 = members.iter().zip(&effort).filter(|(id, _)| !world.sim(**id).is_female()).map(|(_, e)| e).sum();
+    let balance = 1.0 - ((2.0 * by_men - total) / total).abs();
+    let niches = 1.0 + culture::COMPLEMENTARITY * division * balance;
+    let ceiling = (world.tribe.territory * FOOD_PER_CAPACITY * season * tools * niches).max(0.01);
     let gathered = ceiling * (1.0 - (-total / ceiling).exp());
     effort.iter().map(|e| e * gathered / total).collect()
 }
