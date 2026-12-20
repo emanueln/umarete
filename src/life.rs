@@ -69,11 +69,16 @@ fn is_fertile(world: &World, id: SimId) -> bool {
         && wants_baby(world, s)
 }
 
-/// Don't try for a baby if one of your children is starving.
+/// Longest wait between children, for a mother with maximal parental investment.
+const MAX_BIRTH_SPACING: f32 = 36.0;
+
+/// Don't try for a baby if one of your children is starving. Mothers with high
+/// parental investment also wait longer before having another child.
 fn wants_baby(world: &World, mother: &Sim) -> bool {
+    let spacing = mother.t(Trait::ParentalInvestment) / 100.0 * MAX_BIRTH_SPACING;
     mother.children.iter().all(|&c| {
         let child = world.sim(c);
-        !child.alive || child.is_adult() || child.starvation <= 0.0
+        !child.alive || child.is_adult() || (child.starvation <= 0.0 && child.age as f32 >= spacing)
     })
 }
 

@@ -120,6 +120,11 @@ impl Sim {
         }
     }
 
+    /// Bigger, tougher bodies burn more food: 0.8x to 1.2x base hunger.
+    pub fn metabolism(&self) -> f32 {
+        0.8 + 0.4 * (self.t(Trait::Strength) + self.t(Trait::Constitution)) / 200.0
+    }
+
     pub fn combat_stat(&self, t: Trait) -> f32 {
         self.t(t) * self.condition()
     }
@@ -135,5 +140,39 @@ pub fn base_hunger(age: u32) -> f32 {
         0.1 + age as f32 * 0.0045
     } else {
         1.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rand::SeedableRng;
+    use rand_chacha::ChaCha8Rng;
+
+    #[test]
+    fn metabolism_stays_within_bounds() {
+        let mut rng = ChaCha8Rng::seed_from_u64(1);
+        for _ in 0..1000 {
+            let genome = Genome::founder(&mut rng);
+            let sim = Sim {
+                id: 0,
+                name: "Test",
+                sex: Sex::Male,
+                traits: genome.phenotype(),
+                genome,
+                mother: None,
+                father: None,
+                partner: None,
+                children: vec![],
+                carrying: None,
+                age: ages::ADULT,
+                alive: true,
+                death: None,
+                starvation: 0.0,
+                grieving_until: 0,
+            };
+            let m = sim.metabolism();
+            assert!((0.8..=1.2).contains(&m), "metabolism {m}");
+        }
     }
 }

@@ -38,11 +38,11 @@ pub fn print_run(world: &World) {
     if females.is_empty() || males.is_empty() {
         println!("One sex has died out. Genetic analysis not performed.");
     } else {
-        println!("{:<16}{:>8}{:>8}", "trait", "male", "female");
+        println!("{:<20}{:>8}{:>8}", "trait", "male", "female");
         for t in Trait::ALL {
             let m = males.iter().map(|s| s.t(t)).sum::<f32>() / males.len() as f32;
             let f = females.iter().map(|s| s.t(t)).sum::<f32>() / females.len() as f32;
-            println!("{:<16}{:>8.1}{:>8.1}", t.name(), m, f);
+            println!("{:<20}{:>8.1}{:>8.1}", t.name(), m, f);
         }
     }
 
@@ -61,7 +61,12 @@ pub fn print_run(world: &World) {
     let reigns = world.all_reigns();
     println!("Chiefs: {} (elected after a death: {}, took the seat by challenge: {})", reigns.len(), s.elections, s.successful_challenges);
     println!("Average reign: {:.1} years, longest: {:.1} years", mean_years(&reigns), reigns.iter().max().copied().unwrap_or(0) as f32 / 12.0);
-    println!("Challenges: {} ({:.0}% succeeded)", s.challenges, pct(s.successful_challenges, s.challenges));
+    println!(
+        "Challenges: {} ({:.0}% succeeded, {:.1} allies joined per fight)",
+        s.challenges,
+        pct(s.successful_challenges, s.challenges),
+        if s.challenges > 0 { s.allies_in_challenges as f32 / s.challenges as f32 } else { 0.0 }
+    );
     match world.tribe.chief {
         Some(c) => {
             let chief = world.sim(c);
@@ -146,6 +151,8 @@ fn short(t: Trait) -> &'static str {
         Trait::Constitution => "con",
         Trait::Ambition => "amb",
         Trait::Generosity => "gen",
+        Trait::Loyalty => "loyal",
+        Trait::ParentalInvestment => "parent",
     }
 }
 

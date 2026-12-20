@@ -14,12 +14,18 @@ const STARVATION_LIMIT: f32 = 3.0;
 /// Fraction of kin's food need the chief additionally wastes on status, scaled by ambition.
 const TRIBUTE: f32 = 0.25;
 
-/// What a sim needs to eat this month. A pregnant woman also eats for the unborn child.
+/// Share of production a parent with maximal parental investment holds back for
+/// their own children when the chief pools food.
+const MAX_WITHHELD: f32 = 0.5;
+
+/// What a sim needs to eat this month: base hunger scaled by metabolism. A
+/// pregnant woman also eats for the unborn child.
 pub fn need(world: &World, id: SimId) -> f32 {
     let sim = world.sim(id);
-    let mut need = base_hunger(sim.age);
+    let mut need = base_hunger(sim.age) * sim.metabolism();
     if let Some(fetus) = sim.carrying {
-        need += base_hunger(world.sim(fetus).age);
+        let fetus = world.sim(fetus);
+        need += base_hunger(fetus.age) * fetus.metabolism();
     }
     need
 }
@@ -34,10 +40,11 @@ pub fn food_stage(world: &mut World) {
     let difficulty = (total_need / world.cfg.capacity * 100.0).max(1.0);
     let production: Vec<f32> = members.iter().map(|&id| world.sim(id).production(difficulty)).collect();
     let recovery: Vec<f32> = members.iter().map(|&id| (world.sim(id).starvation + 1.0).max(0.0)).collect();
+    let index: HashMap<SimId, usize> = members.iter().enumerate().map(|(i, &id)| (id, i)).collect();
 
     let policy = world.tribe.policy;
     world.stats.policy_months[policy as usize] += 1;
-    let ctx = Ctx { members: &members, needs: &needs, production: &production, recovery: &recovery };
+    let ctx = Ctx { members: &members, index: &index, needs: &needs, production: &production, recovery: &recovery };
     let alloc = match policy {
         Policy::Merit => merit(world, &ctx),
         Policy::Equal => equal(world, &ctx),
@@ -49,34 +56,53 @@ pub fn food_stage(world: &mut World) {
 
 struct Ctx<'a> {
     members: &'a [SimId],
+    index: &'a HashMap<SimId, usize>,
     needs: &'a [f32],
     production: &'a [f32],
     recovery: &'a [f32],
 }
 
-/// Everyone keeps what they gather. Parents pass their surplus to their own
-/// dependent children; anyone still short draws on the communal store.
-/// This is roughly what the Python version did.
+/// Indices of a sim's living, born, not-yet-adult children.
+fn dependents(world: &World, c: &Ctx, i: usize) -> Vec<usize> {
+    world
+        .sim(c.members[i])
+        .children
+        .iter()
+        .filter(|&&child| !world.sim(child).is_adult())
+        .filter_map(|child| c.index.get(child).copied())
+        .collect()
+}
+
+/// Give up to `budget` food from sim `i` to their dependent children's unmet need.
+/// Returns how much was given.
+fn feed_children(world: &World, c: &Ctx, i: usize, mut budget: f32, alloc: &mut [f32]) -> f32 {
+    let mut given = 0.0;
+    for j in dependents(world, c, i) {
+        if budget <= 0.0 {
+            break;
+        }
+        let give = (c.needs[j] - alloc[j]).max(0.0).min(budget);
+        alloc[j] += give;
+        budget -= give;
+        given += give;
+    }
+    given
+}
+
+fn investment(world: &World, c: &Ctx, i: usize) -> f32 {
+    world.sim(c.members[i]).t(Trait::ParentalInvestment) / 100.0
+}
+
+/// Everyone keeps what they gather. Parents pass part of their surplus (set by
+/// parental investment) to their dependent children; anyone still short draws
+/// on the communal store. This is roughly what the Python version did.
 fn merit(world: &mut World, c: &Ctx) -> Vec<f32> {
     let mut alloc = c.production.to_vec();
-    let index: HashMap<SimId, usize> = c.members.iter().enumerate().map(|(i, &id)| (id, i)).collect();
     for i in 0..c.members.len() {
-        let mut surplus = alloc[i] - c.needs[i];
-        if surplus <= 0.0 {
-            continue;
-        }
-        for &child in &world.sim(c.members[i]).children {
-            let Some(&j) = index.get(&child) else { continue };
-            if world.sim(child).is_adult() {
-                continue;
-            }
-            let give = (c.needs[j] - alloc[j]).max(0.0).min(surplus);
-            alloc[j] += give;
-            alloc[i] -= give;
-            surplus -= give;
-            if surplus <= 0.0 {
-                break;
-            }
+        let surplus = alloc[i] - c.needs[i];
+        if surplus > 0.0 {
+            let given = feed_children(world, c, i, surplus * investment(world, c, i), &mut alloc);
+            alloc[i] -= given;
         }
     }
     let mut order: Vec<usize> = (0..c.members.len()).collect();
@@ -91,12 +117,29 @@ fn merit(world: &mut World, c: &Ctx) -> Vec<f32> {
     alloc
 }
 
-/// Pool everything; everyone gets the same fraction of what they need.
-fn equal(world: &mut World, c: &Ctx) -> Vec<f32> {
-    let mut pool = c.production.iter().sum::<f32>() + world.tribe.food_store;
+/// Before food is pooled, parents hold back part of what they gathered for their
+/// own dependent children, in proportion to their parental investment. Returns
+/// the food each sim already received, the need still unmet, and the pool:
+/// everything else plus the store.
+fn family_first(world: &World, c: &Ctx) -> (Vec<f32>, Vec<f32>, f32) {
     let mut alloc = vec![0.0; c.members.len()];
+    let mut withheld = 0.0;
+    for i in 0..c.members.len() {
+        let budget = c.production[i] * investment(world, c, i) * MAX_WITHHELD;
+        if budget > 0.0 {
+            withheld += feed_children(world, c, i, budget, &mut alloc);
+        }
+    }
+    let unmet: Vec<f32> = c.needs.iter().zip(&alloc).map(|(n, a)| (n - a).max(0.0)).collect();
+    let pool = c.production.iter().sum::<f32>() - withheld + world.tribe.food_store;
+    (alloc, unmet, pool)
+}
+
+/// Pool everything; everyone gets the same fraction of what they still need.
+fn equal(world: &mut World, c: &Ctx) -> Vec<f32> {
+    let (mut alloc, unmet, mut pool) = family_first(world, c);
     let all: Vec<usize> = (0..c.members.len()).collect();
-    fill_proportional(&mut alloc, &all, c.needs, &mut pool);
+    fill_proportional(&mut alloc, &all, &unmet, &mut pool);
     fill_proportional(&mut alloc, &all, c.recovery, &mut pool);
     world.tribe.food_store = pool;
     alloc
@@ -104,8 +147,7 @@ fn equal(world: &mut World, c: &Ctx) -> Vec<f32> {
 
 /// Pool everything; children, pregnant women and the hungriest are fed first.
 fn by_need(world: &mut World, c: &Ctx) -> Vec<f32> {
-    let mut pool = c.production.iter().sum::<f32>() + world.tribe.food_store;
-    let mut alloc = vec![0.0; c.members.len()];
+    let (mut alloc, unmet, mut pool) = family_first(world, c);
     let mut order: Vec<usize> = (0..c.members.len()).collect();
     let priority = |i: usize| {
         let s = world.sim(c.members[i]);
@@ -116,7 +158,7 @@ fn by_need(world: &mut World, c: &Ctx) -> Vec<f32> {
         let (pa, pb) = (priority(a), priority(b));
         pb.0.cmp(&pa.0).then(pb.1.total_cmp(&pa.1))
     });
-    fill_sequential(&mut alloc, &order, c.needs, &mut pool);
+    fill_sequential(&mut alloc, &order, &unmet, &mut pool);
     fill_sequential(&mut alloc, &order, c.recovery, &mut pool);
     world.tribe.food_store = pool;
     alloc
@@ -130,15 +172,14 @@ fn kin_first(world: &mut World, c: &Ctx) -> Vec<f32> {
     let (kin_idx, rest_idx): (Vec<usize>, Vec<usize>) =
         (0..c.members.len()).partition(|&i| kin.contains(&c.members[i]));
 
-    let mut pool = c.production.iter().sum::<f32>() + world.tribe.food_store;
+    let (mut alloc, unmet, mut pool) = family_first(world, c);
     let kin_need: f32 = kin_idx.iter().map(|&i| c.needs[i]).sum();
     let tribute = TRIBUTE * kin_need * world.sim(chief).t(Trait::Ambition) / 100.0;
     pool -= tribute.min(pool);
 
-    let mut alloc = vec![0.0; c.members.len()];
-    fill_sequential(&mut alloc, &kin_idx, c.needs, &mut pool);
+    fill_sequential(&mut alloc, &kin_idx, &unmet, &mut pool);
     fill_sequential(&mut alloc, &kin_idx, c.recovery, &mut pool);
-    fill_proportional(&mut alloc, &rest_idx, c.needs, &mut pool);
+    fill_proportional(&mut alloc, &rest_idx, &unmet, &mut pool);
     fill_proportional(&mut alloc, &rest_idx, c.recovery, &mut pool);
     world.tribe.food_store = pool;
     alloc

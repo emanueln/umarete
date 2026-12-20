@@ -86,6 +86,18 @@ const CHALLENGE_RATE: f64 = 0.01;
 /// Chance that the loser of a challenge dies of their wounds.
 const LOSER_DEATH_CHANCE: f64 = 0.2;
 const KIN_VOTE_BONUS: f32 = 30.0;
+/// How much of an ally's combat power counts when sizing up a fight.
+const ALLY_SHARE: f32 = 0.5;
+/// Allies' combined combat power needed for +1 on every attack roll (~1 average ally).
+const POWER_PER_ROLL_BONUS: f32 = 150.0;
+/// Chance that each ally on the losing side dies.
+const ALLY_DEATH_CHANCE: f64 = 0.05;
+/// Loyalty weight of non-kin towards a sitting chief, relative to kin.
+const NON_KIN_CHIEF_LOYALTY: f32 = 0.5;
+/// Non-kin adults close enough to the chief to be drawn into a fight.
+const RETINUE: usize = 12;
+/// Ambitious adults who size up the chief each month.
+const RIVALS: usize = 12;
 
 pub fn politics_stage(world: &mut World) {
     if world.tribe.chief.is_none() {
@@ -207,18 +219,24 @@ fn heir(world: &World) -> Option<SimId> {
         .max_by_key(|&c| world.sim(c).age)
 }
 
-/// Like a lion pride: ambitious adults size up the chief (who weakens with age)
-/// and may fight for the seat. At most one challenge per month.
+/// Like a lion pride: ambitious adults size up the chief (who weakens with age,
+/// but may have a loyal coalition) and may fight for the seat. At most one
+/// challenge per month.
 fn challenge_stage(world: &mut World) {
     let Some(chief) = world.tribe.chief else { return };
-    let mut contenders: Vec<SimId> = candidates(world).into_iter().filter(|&id| id != chief).collect();
-    contenders.shuffle(&mut world.rng);
-    let chief_power = world.sim(chief).combat_power().max(1.0);
+    let backers = chief_backers(world, chief);
+    let chief_side = world.sim(chief).combat_power() + ALLY_SHARE * expected_backing(world, chief, &backers, true);
+    // Only a handful of rivals are close enough to the top to size up the chief
+    // each month, so the challenge rate doesn't grow with the size of the tribe.
+    let contenders: Vec<SimId> = candidates(world).into_iter().filter(|&id| id != chief).collect();
+    let contenders: Vec<SimId> = contenders.choose_multiple(&mut world.rng, RIVALS).copied().collect();
     let mut challenger = None;
     for id in contenders {
+        let kin = kin_of(world, id);
         let sim = &world.sims[id as usize];
+        let own_side = sim.combat_power() + ALLY_SHARE * expected_backing(world, id, &kin, false);
         let drive = ((sim.t(Trait::Ambition) - AMBITION_THRESHOLD) / (100.0 - AMBITION_THRESHOLD)) as f64;
-        let confidence = (sim.combat_power() / chief_power).clamp(0.0, 2.0) as f64;
+        let confidence = (own_side / chief_side.max(1.0)).clamp(0.0, 2.0) as f64;
         if world.rng.gen_bool((CHALLENGE_RATE * drive * confidence * confidence).clamp(0.0, 1.0)) {
             challenger = Some(id);
             break;
@@ -226,11 +244,34 @@ fn challenge_stage(world: &mut World) {
     }
     let Some(challenger) = challenger else { return };
 
+    // Each side rallies. A sim related to both stays out of it.
+    let challenger_kin = kin_of(world, challenger);
+    let chief_allies: Vec<SimId> = rally(world, chief, &backers, true)
+        .into_iter()
+        .filter(|a| *a != challenger && !challenger_kin.contains(a))
+        .collect();
+    let challenger_allies: Vec<SimId> =
+        rally(world, challenger, &challenger_kin, false).into_iter().filter(|a| *a != chief && !chief_allies.contains(a)).collect();
+    let bonus = |allies: &[SimId]| allies.iter().map(|&a| world.sim(a).combat_power()).sum::<f32>() / POWER_PER_ROLL_BONUS;
+    let (chief_bonus, challenger_bonus) = (bonus(&chief_allies), bonus(&challenger_allies));
+
     world.stats.challenges += 1;
-    let chief_holds = combat::duel(&world.sims[chief as usize], &world.sims[challenger as usize], &mut world.rng);
-    let loser = if chief_holds { challenger } else { chief };
+    world.stats.allies_in_challenges += (chief_allies.len() + challenger_allies.len()) as u32;
+    let chief_holds = combat::duel_with_backing(
+        &world.sims[chief as usize],
+        chief_bonus,
+        &world.sims[challenger as usize],
+        challenger_bonus,
+        &mut world.rng,
+    );
+    let (loser, losing_allies) = if chief_holds { (challenger, challenger_allies) } else { (chief, chief_allies) };
     if world.rng.gen_bool(LOSER_DEATH_CHANCE) {
         world.kill(loser, DeathCause::Challenge);
+    }
+    for ally in losing_allies {
+        if world.rng.gen_bool(ALLY_DEATH_CHANCE) {
+            world.kill(ally, DeathCause::Challenge);
+        }
     }
     if chief_holds {
         return;
@@ -240,6 +281,66 @@ fn challenge_stage(world: &mut World) {
     world.stats.successful_challenges += 1;
     end_reign(world);
     install_chief(world, challenger);
+}
+
+/// Who might back the chief: their kin plus a retinue of other adults. The
+/// retinue keeps a chief's backing from growing with the size of the tribe.
+fn chief_backers(world: &mut World, chief: SimId) -> Vec<SimId> {
+    let mut backers = kin_of(world, chief);
+    let others: Vec<SimId> = adults(world).into_iter().filter(|a| *a != chief && !backers.contains(a)).collect();
+    backers.extend(others.choose_multiple(&mut world.rng, RETINUE));
+    backers
+}
+
+/// Living adult parents, children, siblings and partner.
+fn kin_of(world: &World, id: SimId) -> Vec<SimId> {
+    let s = world.sim(id);
+    let mut kin: Vec<SimId> = s.mother.into_iter().chain(s.father).chain(s.partner).chain(s.children.iter().copied()).collect();
+    if let Some(m) = s.mother {
+        kin.extend(world.sim(m).children.iter().copied().filter(|&c| c != id));
+    }
+    kin.sort_unstable();
+    kin.dedup();
+    kin.retain(|&k| {
+        let k = world.sim(k);
+        k.alive && k.is_adult()
+    });
+    kin
+}
+
+/// Chance that `ally` joins a fight on `leader`'s side. Kin join out of loyalty;
+/// a sitting chief can also count on some loyal non-kin.
+fn join_chance(world: &World, leader: SimId, ally: SimId, is_chief: bool) -> f32 {
+    let (l, a) = (world.sim(leader), world.sim(ally));
+    let weight = if close_kin(l, a) {
+        1.0
+    } else if is_chief {
+        NON_KIN_CHIEF_LOYALTY
+    } else {
+        0.0
+    };
+    weight * a.t(Trait::Loyalty) / 100.0
+}
+
+/// Combat power the leader expects allies to bring, used to decide whether to fight.
+fn expected_backing(world: &World, leader: SimId, pool: &[SimId], is_chief: bool) -> f32 {
+    pool.iter()
+        .filter(|&&a| a != leader)
+        .map(|&a| join_chance(world, leader, a, is_chief) * world.sim(a).combat_power())
+        .sum()
+}
+
+fn rally(world: &mut World, leader: SimId, pool: &[SimId], is_chief: bool) -> Vec<SimId> {
+    let mut allies = Vec::new();
+    for &a in pool {
+        if a != leader {
+            let p = join_chance(world, leader, a, is_chief) as f64;
+            if world.rng.gen_bool(p.clamp(0.0, 1.0)) {
+                allies.push(a);
+            }
+        }
+    }
+    allies
 }
 
 #[cfg(test)]
@@ -284,6 +385,29 @@ mod tests {
             weak_wins += (winner == weakest) as u32;
         }
         assert!(strong_wins > weak_wins, "strongest {strong_wins} vs weakest {weak_wins}");
+    }
+
+    #[test]
+    fn loyal_kin_back_the_chief() {
+        let mut w = world(ElectionMethod::Tournament, 2);
+        let (chief, partner) = (w.tribe.members[0], w.tribe.members[1]);
+        let g = w.sim(chief).genome.clone();
+        let kids: Vec<SimId> =
+            (0..6).map(|_| w.add_sim(g.clone(), Some(partner), Some(chief), crate::sim::ages::ADULT + 20)).collect();
+        w.sim_mut(chief).children = kids.clone();
+        w.sim_mut(partner).children = kids.clone();
+        w.tribe.members.extend(&kids);
+        let backers = chief_backers(&mut w, chief);
+        for k in &kids {
+            assert!(backers.contains(k));
+        }
+        // A stranger's chance of joining is a fraction of a child's, at equal loyalty.
+        let (kid, stranger) = (kids[0], w.add_sim(g, None, None, crate::sim::ages::ADULT));
+        w.tribe.members.push(stranger);
+        let kid_chance = join_chance(&w, chief, kid, true) / w.sim(kid).t(Trait::Loyalty);
+        let stranger_chance = join_chance(&w, chief, stranger, true) / w.sim(stranger).t(Trait::Loyalty);
+        assert!(stranger_chance < kid_chance);
+        assert_eq!(join_chance(&w, kid, stranger, false), 0.0, "challengers get no non-kin backing");
     }
 
     #[test]

@@ -57,6 +57,8 @@ pub struct Stats {
     pub challenges: u32,
     /// Challenges won by the challenger, who then took the seat.
     pub successful_challenges: u32,
+    /// Allies who joined either side, summed over all challenges.
+    pub allies_in_challenges: u32,
     /// Completed reign lengths in months.
     pub reigns: Vec<u32>,
     pub policy_months: [u32; Policy::COUNT],
