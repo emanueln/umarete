@@ -13,7 +13,12 @@ pub mod ages {
     /// End of peak physical condition (35 years).
     pub const PEAK_END: u32 = 420;
     pub const MENOPAUSE: u32 = 561;
-    pub const MAX: u32 = 720;
+    /// Old-age mortality starts rising at 40 years.
+    pub const SENESCENCE: u32 = 480;
+    /// Physical decline reaches its floor at 60 years.
+    pub const DECLINE_END: u32 = 720;
+    /// Nobody lives past 90.
+    pub const MAX: u32 = 1080;
     pub const GRIEF_MONTHS: u32 = 6;
 }
 
@@ -30,16 +35,18 @@ pub enum DeathCause {
     MotherDied,
     OldAge,
     Challenge,
+    Childbirth,
 }
 
 impl DeathCause {
-    pub const COUNT: usize = 5;
+    pub const COUNT: usize = 6;
     pub const ALL: [DeathCause; DeathCause::COUNT] = [
         DeathCause::Starvation,
         DeathCause::ChildhoodStarvation,
         DeathCause::MotherDied,
         DeathCause::OldAge,
         DeathCause::Challenge,
+        DeathCause::Childbirth,
     ];
 
     pub fn label(self) -> &'static str {
@@ -49,6 +56,7 @@ impl DeathCause {
             DeathCause::MotherDied => "Deaths caused by death of mother (unborn)",
             DeathCause::OldAge => "Deaths from old age",
             DeathCause::Challenge => "Deaths in leadership challenges",
+            DeathCause::Childbirth => "Deaths in childbirth",
         }
     }
 }
@@ -69,7 +77,7 @@ pub struct Sim {
     pub age: u32,
     pub alive: bool,
     pub death: Option<DeathCause>,
-    /// Positive = food debt; dies above 3. Negative (down to -1) = reserves.
+    /// Positive = food debt; dies above `starvation_limit()`. Negative (down to -1) = reserves.
     pub starvation: f32,
     pub grieving_until: u32,
 }
@@ -96,8 +104,10 @@ impl Sim {
     }
 
     /// Food gathered this month. `difficulty` rises as the tribe outgrows the biome.
+    /// Strength and dexterity help with hunting: 0.85x to 1.15x.
     pub fn production(&self, difficulty: f32) -> f32 {
-        let skill = self.t(Trait::FoodSkill) / difficulty;
+        let hunting = 0.85 + 0.3 * (self.t(Trait::Strength) + self.t(Trait::Dexterity)) / 200.0;
+        let skill = self.t(Trait::FoodSkill) * hunting / difficulty;
         if self.age < ages::FORAGING {
             0.0
         } else if self.age < ages::ADULT {
@@ -115,14 +125,40 @@ impl Sim {
         } else if self.age <= ages::PEAK_END {
             1.0
         } else {
-            let decline = (self.age - ages::PEAK_END) as f32 / (ages::MAX - ages::PEAK_END) as f32;
-            1.0 - 0.6 * decline
+            let decline = (self.age - ages::PEAK_END) as f32 / (ages::DECLINE_END - ages::PEAK_END) as f32;
+            1.0 - 0.6 * decline.min(1.0)
         }
     }
 
     /// Bigger, tougher bodies burn more food: 0.8x to 1.2x base hunger.
     pub fn metabolism(&self) -> f32 {
         0.8 + 0.4 * (self.t(Trait::Strength) + self.t(Trait::Constitution)) / 200.0
+    }
+
+    /// Food debt a sim survives: 2 to 4 months of food, by constitution.
+    pub fn starvation_limit(&self) -> f32 {
+        2.0 + 2.0 * self.t(Trait::Constitution) / 100.0
+    }
+
+    /// Monthly chance of dying of old age. Rises exponentially from 40,
+    /// lowered by constitution and raised by fertility: a fertile body ages
+    /// faster (antagonistic pleiotropy).
+    pub fn old_age_risk(&self) -> f64 {
+        if self.age >= ages::MAX {
+            return 1.0;
+        }
+        if self.age < ages::SENESCENCE {
+            return 0.0;
+        }
+        let years_past = (self.age - ages::SENESCENCE) as f64 / 12.0;
+        let frailty = 1.5 - self.t(Trait::Constitution) as f64 / 100.0;
+        let fertility_cost = 0.75 + 0.5 * self.t(Trait::Fertility) as f64 / 100.0;
+        (0.0005 * (years_past / 5.0).exp() * frailty * fertility_cost).min(1.0)
+    }
+
+    /// Chance of dying while giving birth, lowered by constitution.
+    pub fn childbirth_risk(&self) -> f64 {
+        0.02 * (1.5 - self.t(Trait::Constitution) as f64 / 100.0)
     }
 
     pub fn combat_stat(&self, t: Trait) -> f32 {
@@ -148,6 +184,50 @@ mod tests {
     use super::*;
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;
+
+    fn test_sim(rng: &mut ChaCha8Rng) -> Sim {
+        let genome = Genome::founder(rng);
+        Sim {
+            id: 0,
+            name: "Test",
+            sex: Sex::Male,
+            traits: genome.phenotype(),
+            genome,
+            mother: None,
+            father: None,
+            partner: None,
+            children: vec![],
+            carrying: None,
+            age: ages::ADULT,
+            alive: true,
+            death: None,
+            starvation: 0.0,
+            grieving_until: 0,
+        }
+    }
+
+    #[test]
+    fn old_age_risk_rises_with_age_and_falls_with_constitution() {
+        let mut rng = ChaCha8Rng::seed_from_u64(2);
+        let mut sims: Vec<Sim> = (0..200).map(|_| test_sim(&mut rng)).collect();
+        sims.sort_by(|a, b| a.t(Trait::Constitution).total_cmp(&b.t(Trait::Constitution)));
+        let mut frail = sims[0].clone();
+        for age in [ages::SENESCENCE - 1, ages::SENESCENCE + 60, ages::SENESCENCE + 240] {
+            frail.age = age;
+            let risk = frail.old_age_risk();
+            frail.age = age + 12;
+            assert!(frail.old_age_risk() >= risk);
+        }
+        frail.age = ages::MAX;
+        assert_eq!(frail.old_age_risk(), 1.0);
+        let (a, b) = (&sims[0], &sims[199]);
+        let at = |s: &Sim| {
+            let mut s = s.clone();
+            s.age = ages::SENESCENCE + 120;
+            s.old_age_risk() / (0.75 + 0.5 * s.t(Trait::Fertility) as f64 / 100.0)
+        };
+        assert!(at(a) > at(b), "low constitution should age faster");
+    }
 
     #[test]
     fn metabolism_stays_within_bounds() {

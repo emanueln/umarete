@@ -153,6 +153,7 @@ fn short(t: Trait) -> &'static str {
         Trait::Generosity => "gen",
         Trait::Loyalty => "loyal",
         Trait::ParentalInvestment => "parent",
+        Trait::Fertility => "fert",
     }
 }
 

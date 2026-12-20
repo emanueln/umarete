@@ -10,7 +10,6 @@ use crate::world::World;
 use rand::seq::SliceRandom;
 use std::collections::HashSet;
 
-const STARVATION_LIMIT: f32 = 3.0;
 /// Fraction of kin's food need the chief additionally wastes on status, scaled by ambition.
 const TRIBUTE: f32 = 0.25;
 
@@ -242,7 +241,7 @@ fn eat(world: &mut World, members: &[SimId], needs: &[f32], alloc: &[f32]) {
         let diff = alloc[i] - needs[i];
         let sim = world.sim_mut(id);
         sim.starvation -= diff;
-        if sim.starvation > STARVATION_LIMIT {
+        if sim.starvation > sim.starvation_limit() {
             starved.push((id, sim.age));
         } else if sim.starvation < -1.0 {
             let excess = -1.0 - sim.starvation;

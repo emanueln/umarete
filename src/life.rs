@@ -39,7 +39,7 @@ pub fn handle_deaths(world: &mut World) {
 pub fn reproduction_stage(world: &mut World) {
     let women: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| is_fertile(world, id)).collect();
     for mother in women {
-        let chance = pregnancy_chance(world.sim(mother).age);
+        let chance = conception_chance(world, mother);
         if world.rng.gen_range(1..=100) as f32 >= chance * 100.0 {
             continue;
         }
@@ -82,7 +82,17 @@ fn wants_baby(world: &World, mother: &Sim) -> bool {
     })
 }
 
-fn pregnancy_chance(age: u32) -> f32 {
+/// Monthly chance of conceiving: falls with the mother's age, and scales with
+/// her fertility (0.5x to 1.5x) and the couple's libido (0.8x to 1.2x).
+fn conception_chance(world: &World, mother: SimId) -> f32 {
+    let m = world.sim(mother);
+    let father = world.sim(m.partner.expect("fertile women have partners"));
+    let fertility = 0.5 + m.t(Trait::Fertility) / 100.0;
+    let libido = 0.8 + 0.4 * (m.t(Trait::Libido) + father.t(Trait::Libido)) / 200.0;
+    (age_fertility(m.age) * fertility * libido).min(1.0)
+}
+
+fn age_fertility(age: u32) -> f32 {
     let chance = if age <= 273 {
         0.25
     } else if age <= 369 {
@@ -142,9 +152,14 @@ pub fn aging_stage(world: &mut World) {
             world.stats.births += 1;
             if let Some(m) = mother {
                 world.sim_mut(m).carrying = None;
+                let risk = world.sim(m).childbirth_risk();
+                if world.rng.gen_bool(risk) {
+                    world.kill(m, DeathCause::Childbirth);
+                }
             }
         }
-        if age > ages::MAX {
+        let risk = world.sim(id).old_age_risk();
+        if risk > 0.0 && world.rng.gen_bool(risk) {
             world.kill(id, DeathCause::OldAge);
         }
     }

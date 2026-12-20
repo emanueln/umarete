@@ -4,24 +4,28 @@ The goal: let individual traits (genes) and cultural traits (how a tribe is run)
 compete, and run the simulation long and often enough to see which ones win.
 
 All ages are in **months**. A sim is created at conception, born at 9, forages
-from 69 (~6 years), is an adult at 201 (~17), and dies of old age after 720 (60).
+from 69 (~6 years), and is an adult at 201 (~17). From 40 years, the monthly
+chance of dying of old age rises exponentially, more slowly with high
+constitution and faster with high fertility. Nobody lives past 90. Mothers can
+die in childbirth (about 2%, lower with constitution).
 
 ## Genes
 
-Ten traits:
+Eleven traits:
 
 | Trait | Effect |
 | --- | --- |
 | `food_skill` | Food gathered per month |
 | `attractiveness` | Mate choice; appeal in votes |
-| `libido` | Lowers how picky a sim is about partners |
-| `strength` | Duel damage; combat power. Costs food (metabolism) |
-| `dexterity` | Duel roll bonus; combat power |
-| `constitution` | Duel health and stamina; combat power. Costs food (metabolism) |
+| `libido` | Lowers how picky a sim is about partners; the couple's libido raises the chance to conceive |
+| `strength` | Hunting (more food); duel damage; combat power. Costs food (metabolism) |
+| `dexterity` | Hunting (more food); duel roll bonus; combat power |
+| `constitution` | Survives more food debt, ages slower, safer childbirth; duel health and stamina; combat power. Costs food (metabolism) |
 | `ambition` | Above 50: can lead and challenge. Drives challenges and kin-first chiefs |
 | `generosity` | A generous chief shares food by need or equally; appeal in votes |
 | `loyalty` | Chance to join a fight on a relative's or the chief's side |
 | `parental_investment` | Food held back for one's own children; spacing between births |
+| `fertility` | Chance to conceive (0.5x to 1.5x), but a faster-ageing body |
 
 Each trait is controlled by 4 genes with two alleles each (one from each parent).
 The trait value is the sum of the alleles, scaled to 0–100. A child gets one
@@ -46,11 +50,13 @@ ended up with identical stats. Mendelian inheritance keeps variation alive.
 
 ## Food
 
-Foraging yields `food_skill / difficulty`, where difficulty grows as the tribe's
+Foraging yields `food_skill / difficulty`, adjusted 0.85x to 1.15x by strength
+and dexterity (hunting), where difficulty grows as the tribe's
 total need outgrows the biome's `--capacity`. Monthly need is base hunger times
 metabolism, which ranges from 0.8 to 1.2 with strength and constitution: big,
 tough bodies cost food. Children forage partially and
-infants not at all. Starvation accumulates as food debt; above 3, the sim dies.
+infants not at all. Starvation accumulates as food debt; above 2 to 4 months of
+food, depending on constitution, the sim dies.
 Eating more than you need rebuilds reserves (down to -1) and the rest goes to the
 communal store, which spoils at `--spoilage` per month.
 
@@ -98,7 +104,7 @@ family and tribe.
 
 Sims live in one `Vec` and are referenced by index, so parent, partner and child
 lookups are O(1). Each run is deterministic for its seed, and `--runs` executes
-runs in parallel. One tribe of ~3,500 for 2,000 years takes about 4 seconds.
+runs in parallel. One tribe of ~3,000 for 2,000 years takes about 2 seconds.
 
 ## Ideas not built yet
 
