@@ -143,6 +143,22 @@ pub fn print_run(world: &World) {
     let friendly = world.relations.values().filter(|&&r| r > 0.2).count();
     println!("Relations now: {hostile} hostile pairs, {friendly} friendly pairs");
 
+    println!("--------MARRIAGE-------------");
+    let men: Vec<&&Sim> = living.iter().filter(|s| s.is_adult() && !s.is_female()).collect();
+    let married: Vec<&&&Sim> = men.iter().filter(|s| s.partner.is_some()).collect();
+    let poly = married.iter().filter(|s| !s.wives.is_empty()).count() as u32;
+    let most = married.iter().map(|s| 1 + s.wives.len()).max().unwrap_or(0);
+    println!(
+        "Adult men now: {:.0}% married, {:.0}% of those with more than one wife (most: {}); {:.0}% unmarried",
+        pct(married.len() as u32, men.len() as u32),
+        pct(poly, married.len() as u32),
+        most,
+        pct((men.len() - married.len()) as u32, men.len() as u32)
+    );
+    println!(
+        "Women who married as a co-wife over the run: {} (most wives any man had at once: {})",
+        s.co_wives, s.most_wives
+    );
     println!("--------TECHNOLOGY-----------");
     let adults: Vec<&&Sim> = living.iter().filter(|s| s.is_adult()).collect();
     println!(
@@ -205,7 +221,7 @@ pub fn print_run(world: &World) {
         };
         let known = t.members.iter().fold(0u16, |k, &id| if world.sim(id).alive { k | world.sim(id).knows } else { k });
         println!(
-            "{:<13} {:<10} pop {:>5}  land {:>2} parcels ({:>3.0}%) cap {:>5.0}  cohesion {:.2}  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
+            "{:<13} {:<10} pop {:>5}  land {:>2} parcels ({:>3.0}%) cap {:>5.0}  cohesion {:.2}  polygyny {:.2}  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
             t.name,
             t.language.family_name(),
             pop,
@@ -213,6 +229,7 @@ pub fn print_run(world: &World) {
             100.0 * t.cells.len() as f32 / parcels,
             world.land.capacity_of(&t.cells),
             t.cohesion,
+            t.polygyny,
             known.count_ones(),
             t.policy.name(),
             factions,
@@ -249,7 +266,7 @@ fn faction_sizes(world: &World, tribe: &crate::world::Tribe) -> (usize, usize) {
 /// One row per election method, averaged over its runs.
 pub fn print_comparison(worlds: &[World]) {
     println!("Averages over {} runs per election method:\n", worlds.len() / methods_in(worlds).len().max(1));
-    print!("{:<12}{:>9}{:>8}{:>7}{:>7}{:>8}{:>10}{:>8}{:>6}", "election", "survived", "pop", "tribes", "splits", "reign_y", "chal_won", "lifeexp", "tech");
+    print!("{:<12}{:>9}{:>8}{:>7}{:>7}{:>8}{:>10}{:>8}{:>6}{:>6}", "election", "survived", "pop", "tribes", "splits", "reign_y", "chal_won", "lifeexp", "tech", "polyg");
     for t in Trait::ALL {
         print!("{:>7}", short(t));
     }
@@ -266,8 +283,9 @@ pub fn print_comparison(worlds: &[World]) {
         let splits = runs.iter().map(|w| w.stats.splits as f32).sum::<f32>() / n;
         let finals: Vec<_> = alive.iter().filter_map(|w| w.stats.yearly.last()).collect();
         let techs = finals.iter().map(|y| y.techs).sum::<f32>() / finals.len().max(1) as f32;
+        let polyg = finals.iter().map(|y| y.polygyny).sum::<f32>() / finals.len().max(1) as f32;
         print!(
-            "{:<12}{:>8.0}%{:>8.1}{:>7.1}{:>7.1}{:>8.1}{:>9.0}%{:>8.1}{:>6.1}",
+            "{:<12}{:>8.0}%{:>8.1}{:>7.1}{:>7.1}{:>8.1}{:>9.0}%{:>8.1}{:>6.1}{:>6.2}",
             method.name(),
             100.0 * alive.len() as f32 / n,
             pop,
@@ -276,7 +294,8 @@ pub fn print_comparison(worlds: &[World]) {
             mean_years(&reigns),
             pct(won, chal),
             if deaths > 0 { life as f32 / deaths as f32 / 12.0 } else { 0.0 },
-            techs
+            techs,
+            polyg
         );
         for t in Trait::ALL {
             let (sum, count) = alive.iter().filter_map(|w| w.stats.yearly.last()).filter(|y| y.population > 0).fold(
@@ -287,7 +306,7 @@ pub fn print_comparison(worlds: &[World]) {
         }
         println!();
     }
-    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); tech is techniques known per adult (of 8).");
+    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); tech is techniques known per adult (of 8); polyg is the polygyny custom (0 to 1, by population).");
     println!("Policy mix (share of months):");
     for method in methods_in(worlds) {
         let mut months = [0u32; Policy::COUNT];
@@ -326,7 +345,7 @@ fn short(t: Trait) -> &'static str {
 
 /// Yearly time series for every run, for analysis in Python, R, a spreadsheet...
 pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
-    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding")?;
+    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,polygyny,polygynous_men,unmarried_men")?;
     for t in Trait::ALL {
         write!(out, ",{}", t.name())?;
     }
@@ -335,7 +354,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
         for y in &w.stats.yearly {
             write!(
                 out,
-                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3}",
+                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
                 w.cfg.election.name(),
                 w.seed,
                 y.year,
@@ -346,7 +365,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 y.techs,
                 y.hungry,
                 y.well_fed,
-                y.crowding
+                y.crowding,
+                y.polygyny,
+                y.polygynous_men,
+                y.unmarried_men
             )?;
             for m in y.trait_means {
                 write!(out, ",{m:.2}")?;

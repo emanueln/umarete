@@ -7,6 +7,7 @@ mod genes;
 mod intertribal;
 mod land;
 mod life;
+mod marriage;
 mod names;
 mod politics;
 mod report;

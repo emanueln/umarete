@@ -7,7 +7,7 @@
 
 use crate::genes::Trait;
 use crate::land::NO_OWNER;
-use crate::{exchange, life};
+use crate::{exchange, life, marriage};
 use crate::sim::{DeathCause, SimId, ages};
 use crate::social::{self, Factions};
 use crate::world::World;
@@ -20,6 +20,8 @@ const EXPAND_RATE: f64 = 0.2;
 const CROWDED: f32 = 0.8;
 /// Monthly chance that a maximally ambitious, motivated leader with 2:1 odds raids.
 const RAID_RATE: f64 = 0.02;
+/// Added raid drive when every man in the tribe is without a wife.
+const BACHELOR_DRIVE: f32 = 0.5;
 /// Monthly chance a chief with overwhelming odds against an enemy goes to war.
 const CONQUEST_RATE: f64 = 0.01;
 /// Monthly chance scale of a fight over a border parcel.
@@ -217,6 +219,11 @@ fn war_stage(world: &mut World, a: usize) {
     };
     let drive = ((world.sim(leader).t(Trait::Ambition) - 50.0) / 50.0).max(0.0) as f64;
     let attack_strength = f.expected[leader_pos];
+    // Young men without wives push for raids: captive women are wives.
+    let bachelors = {
+        let men: Vec<_> = f.adults.iter().map(|&id| world.sim(id)).filter(|s| !s.is_female()).collect();
+        men.iter().filter(|s| s.partner.is_none()).count() as f32 / men.len().max(1) as f32
+    };
 
     let mut best: Option<(usize, Attack, f64)> = None;
     for (&b, &motive) in neighbours.iter().zip(&motives) {
@@ -226,7 +233,7 @@ fn war_stage(world: &mut World, a: usize) {
         let hostility = (-relation).max(0.0);
         let raid = RAID_RATE
             * drive
-            * (0.3 + own_hunger + 0.5 * wealth + hostility) as f64
+            * (0.3 + own_hunger + 0.5 * wealth + hostility + BACHELOR_DRIVE * bachelors) as f64
             * ((odds / 2.0).clamp(0.0, 1.0) as f64).powi(2)
             * (1.0 - relation.max(0.0)) as f64;
         if best.as_ref().is_none_or(|(_, _, p)| raid > *p) {
@@ -389,26 +396,38 @@ fn plunder(world: &mut World, a: usize, b: usize, leader: SimId, party: &[SimId]
     }
 }
 
-/// Marriage by capture: a captive woman of age is taken as a wife by a single
-/// man of the war party, the leader first. She is bound to her husband.
+/// Marriage by capture: a captive woman of age is taken as a wife by a man of
+/// the war party who is single or whom custom allows another wife, the leader
+/// first. She is bound to her husband.
 fn marry_captive(world: &mut World, a: usize, captive: SimId, leader: SimId, party: &[SimId]) {
     let month = world.month;
     if !world.sim(captive).is_adult() || world.sim(captive).partner.is_some() {
         return;
     }
-    let single = |world: &World, id: SimId| {
+    let polygyny = world.tribes[a].polygyny;
+    let standing: std::collections::HashMap<SimId, f32> =
+        marriage::standing(world, &world.tribes[a].members, world.tribes[a].chief).into_iter().collect();
+    let can_marry = |world: &World, id: SimId| {
         let s = world.sim(id);
-        s.alive && !s.is_female() && s.is_adult() && s.partner.is_none() && !s.is_grieving(month) && world.tribes[a].members.contains(&id)
+        s.alive
+            && !s.is_female()
+            && s.is_adult()
+            && !s.is_grieving(month)
+            && world.tribes[a].members.contains(&id)
+            && (s.partner.is_none() || marriage::may_take_wife(s, polygyny, standing.get(&id).copied().unwrap_or(0.0)))
     };
-    let husband = if single(world, leader) {
+    let husband = if can_marry(world, leader) {
         Some(leader)
     } else {
-        let singles: Vec<SimId> = party.iter().copied().filter(|&id| single(world, id)).collect();
-        singles.choose(&mut world.rng).copied()
+        let eligible: Vec<SimId> = party.iter().copied().filter(|&id| can_marry(world, id)).collect();
+        eligible.choose(&mut world.rng).copied()
     };
     let Some(husband) = husband else { return };
-    world.sim_mut(captive).partner = Some(husband);
-    world.sim_mut(husband).partner = Some(captive);
+    if world.sim(husband).partner.is_some() {
+        world.stats.co_wives += 1;
+    }
+    marriage::marry(world, husband, captive);
+    world.stats.most_wives = world.stats.most_wives.max(marriage::wife_count(world.sim(husband)) as u32);
     world.sim_mut(captive).patron = Some(husband);
     world.stats.captive_wives += 1;
 }
@@ -458,11 +477,10 @@ fn move_sim(world: &mut World, from: usize, to: usize, id: SimId) {
     moving.extend(world.sim(id).carrying);
     world.tribes[from].members.retain(|m| !moving.contains(m));
     world.tribes[to].members.extend(&moving);
-    if let Some(p) = world.sim(id).partner
-        && !world.tribes[to].members.contains(&p)
-    {
-        world.sim_mut(p).partner = None;
-        world.sim_mut(id).partner = None;
+    for p in marriage::spouses(world.sim(id)) {
+        if !world.tribes[to].members.contains(&p) {
+            marriage::unpair(world, id, p);
+        }
     }
     let month = world.month;
     let s = world.sim_mut(id);
@@ -526,8 +544,7 @@ fn intermarriage(world: &mut World) {
                 move_sim(world, men_from, women_from, man);
                 exchange::keep_ties(world, man, men_from);
             }
-            world.sim_mut(man).partner = Some(woman);
-            world.sim_mut(woman).partner = Some(man);
+            marriage::marry(world, man, woman);
             world.shift_relation(my_id, their_id, MARRIAGE_WARMTH);
             world.stats.intermarriages += 1;
         }
@@ -579,9 +596,14 @@ fn emigration(world: &mut World) {
                 continue;
             };
             let household = household(world, a, adult);
+            let couples = marriage::couples_among(world, &household);
             world.stats.emigrants += household.len() as u32;
             for &id in &household {
                 move_sim(world, a, b, id);
+            }
+            // Moving one by one parts couples for a moment; they are together again.
+            for (man, wife) in couples {
+                marriage::marry(world, man, wife);
             }
             for &id in &household {
                 if world.sims[id as usize].is_adult() {
@@ -593,14 +615,6 @@ fn emigration(world: &mut World) {
                 if world.sims[id as usize].is_adult() {
                     social::change_patron(world, id, Some(sponsor));
                 }
-            }
-            // Re-pair a couple that moved together.
-            let partner = world.sims[adult as usize].partner;
-            if partner.is_none()
-                && let Some(p) = household_partner(world, b, adult)
-            {
-                world.sim_mut(adult).partner = Some(p);
-                world.sim_mut(p).partner = Some(adult);
             }
         }
     }
@@ -641,12 +655,20 @@ fn find_sponsor(world: &mut World, b: usize) -> Option<SimId> {
     Some(sponsor)
 }
 
-/// An adult, their partner, and the children who go with them.
+/// An adult, their spouses (a whole polygynous household), and the children
+/// who go with them. A chief stays behind.
 fn household(world: &World, t: usize, adult: SimId) -> Vec<SimId> {
     let members = &world.tribes[t].members;
     let mut out = vec![adult];
-    let partner = world.sim(adult).partner.filter(|p| members.contains(p) && world.tribes[t].chief != Some(*p));
-    out.extend(partner);
+    let mut i = 0;
+    while i < out.len() {
+        for p in marriage::spouses(world.sim(out[i])) {
+            if members.contains(&p) && world.tribes[t].chief != Some(p) && !out.contains(&p) {
+                out.push(p);
+            }
+        }
+        i += 1;
+    }
     for &m in members {
         let s = world.sim(m);
         if s.alive && s.is_born() && !s.is_adult() && (s.mother.is_some_and(|x| out.contains(&x)) || s.father.is_some_and(|x| out.contains(&x))) {
@@ -656,14 +678,6 @@ fn household(world: &World, t: usize, adult: SimId) -> Vec<SimId> {
     out
 }
 
-/// `move_sim` unpairs couples split by a border; if both partners moved, find the partner again.
-fn household_partner(world: &World, t: usize, adult: SimId) -> Option<SimId> {
-    let kids: Vec<SimId> = world.sim(adult).children.clone();
-    world.tribes[t].members.iter().copied().find(|&m| {
-        let s = world.sim(m);
-        m != adult && s.alive && s.is_adult() && s.partner.is_none() && kids.iter().any(|k| s.children.contains(k))
-    })
-}
 
 
 #[cfg(test)]

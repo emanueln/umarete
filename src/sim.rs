@@ -81,7 +81,10 @@ pub struct Sim {
     pub traits: Traits,
     pub mother: Option<SimId>,
     pub father: Option<SimId>,
+    /// A woman's husband; a man's first wife.
     pub partner: Option<SimId>,
+    /// A man's other wives, where custom allows more than one (see `marriage`).
+    pub wives: Vec<SimId>,
     /// The sim this one follows: gets food and protection, gives loyalty.
     pub patron: Option<SimId>,
     /// Discontent of the faction this sim leads, if any.
@@ -243,6 +246,7 @@ mod tests {
             mother: None,
             father: None,
             partner: None,
+            wives: Vec::new(),
             patron: None,
             grievance: 0.0,
             prestige: 0.0,
@@ -301,6 +305,7 @@ mod tests {
                 mother: None,
                 father: None,
                 partner: None,
+                wives: Vec::new(),
                 patron: None,
                 grievance: 0.0,
                 prestige: 0.0,

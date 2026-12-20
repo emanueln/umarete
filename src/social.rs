@@ -36,7 +36,8 @@ const MAX_CHAIN: usize = 10_000;
 /// Living adult parents, children, siblings and partner (in any tribe).
 pub fn kin_of(world: &World, id: SimId) -> Vec<SimId> {
     let s = world.sim(id);
-    let mut kin: Vec<SimId> = s.mother.into_iter().chain(s.father).chain(s.partner).chain(s.children.iter().copied()).collect();
+    let mut kin: Vec<SimId> =
+        s.mother.into_iter().chain(s.father).chain(s.partner).chain(s.wives.iter().copied()).chain(s.children.iter().copied()).collect();
     if let Some(m) = s.mother {
         kin.extend(world.sim(m).children.iter().copied().filter(|&c| c != id));
     }
@@ -55,6 +56,7 @@ pub fn close_kin(a: &Sim, b: &Sim) -> bool {
         || b.mother == Some(a.id)
         || b.father == Some(a.id)
         || a.partner == Some(b.id)
+        || b.partner == Some(a.id)
         || (a.mother.is_some() && a.mother == b.mother)
 }
 
@@ -417,15 +419,16 @@ fn would_cycle(world: &World, id: SimId, patron: SimId) -> bool {
 pub fn split(world: &mut World, f: &Factions, leader: usize) {
     let chief = world.tribe.chief;
     let mut leaving: HashSet<SimId> = f.following(leader).into_iter().map(|i| f.adults[i]).collect();
-    // Partners come along, unless the partner is the chief: then the couple parts.
-    let adults_leaving: Vec<SimId> = leaving.iter().copied().collect();
-    for a in adults_leaving {
-        let Some(p) = world.sim(a).partner else { continue };
-        if Some(p) == chief || !world.sim(p).alive {
-            world.sim_mut(a).partner = None;
-            world.sim_mut(p).partner = None;
-        } else {
-            leaving.insert(p);
+    // Spouses come along (and their spouses: a whole polygynous household),
+    // unless the spouse is the chief: then the marriage ends.
+    let mut queue: Vec<SimId> = leaving.iter().copied().collect();
+    while let Some(a) = queue.pop() {
+        for p in crate::marriage::spouses(world.sim(a)) {
+            if Some(p) == chief || !world.sim(p).alive {
+                crate::marriage::unpair(world, a, p);
+            } else if leaving.insert(p) {
+                queue.push(p);
+            }
         }
     }
     // Children (and the unborn) go with their mother, or with their father if she is gone.
@@ -451,6 +454,7 @@ pub fn split(world: &mut World, f: &Factions, leader: usize) {
     world.next_tribe_id += 1;
     let mut tribe = Tribe::new(id, world.tribe.election);
     tribe.language = world.tribe.language.drift(&mut world.rng);
+    tribe.polygyny = (world.tribe.polygyny + world.rng.gen_range(-0.1..=0.1)).clamp(0.0, 1.0);
     tribe.name = world.name_tribe(&tribe.language);
     let parcels = ((world.tribe.cells.len() as f32 * share).round() as usize).max(1);
     tribe.founding = Some((world.tribe.id, parcels));

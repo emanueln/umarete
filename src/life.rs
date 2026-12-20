@@ -1,7 +1,7 @@
 //! Deaths, reproduction, mating and aging.
 
 use crate::genes::{Genome, Trait};
-use crate::{politics, social, tech};
+use crate::{marriage, politics, social, tech};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::world::World;
 use rand::Rng;
@@ -33,11 +33,14 @@ pub fn handle_deaths(world: &mut World) {
     let month = world.month;
     let members = world.tribe.members.clone();
     for id in members {
-        let Some(partner) = world.sim(id).partner else { continue };
-        if !world.sim(partner).alive {
-            let sim = world.sim_mut(id);
-            sim.partner = None;
-            sim.grieving_until = month + ages::GRIEF_MONTHS;
+        let dead: Vec<SimId> = marriage::spouses(world.sim(id)).into_iter().filter(|&p| !world.sim(p).alive).collect();
+        for &p in &dead {
+            marriage::unpair(world, id, p);
+        }
+        // Grief keeps the widowed from remarrying for a while; a man with other
+        // wives still has a household.
+        if !dead.is_empty() && world.sim(id).partner.is_none() {
+            world.sim_mut(id).grieving_until = month + ages::GRIEF_MONTHS;
         }
     }
 }
@@ -157,19 +160,35 @@ fn age_fertility(age: u32) -> f32 {
 }
 
 /// Single men, in random order, each approach at most one woman they find desirable.
+/// Single men court single women they find attractive enough. Where custom
+/// allows, married men of standing may court another wife; she weighs his
+/// standing as well as her taste.
 pub fn mating_stage(world: &mut World) {
     let month = world.month;
-    let singles: Vec<SimId> = world
-        .tribe
-        .members
-        .iter()
-        .copied()
-        .filter(|&id| {
-            let s = world.sim(id);
-            s.is_adult() && s.partner.is_none() && !s.is_grieving(month)
-        })
-        .collect();
-    let (mut women, mut men): (Vec<SimId>, Vec<SimId>) = singles.into_iter().partition(|&id| world.sim(id).is_female());
+    let polygyny = world.tribe.polygyny;
+    let standing: std::collections::HashMap<SimId, f32> = if polygyny > 0.0 {
+        marriage::standing(world, &world.tribe.members, world.tribe.chief).into_iter().collect()
+    } else {
+        Default::default()
+    };
+    let mut women: Vec<SimId> = Vec::new();
+    let mut men: Vec<SimId> = Vec::new();
+    for &id in &world.tribe.members {
+        let s = world.sim(id);
+        if !s.is_adult() || s.is_grieving(month) {
+            continue;
+        }
+        if s.is_female() {
+            if s.partner.is_none() {
+                women.push(id);
+            }
+        } else if s.partner.is_none()
+            || (marriage::may_take_wife(s, polygyny, standing.get(&id).copied().unwrap_or(0.0))
+                && world.rng.gen_bool(marriage::seeks_wife(s)))
+        {
+            men.push(id);
+        }
+    }
     men.shuffle(&mut world.rng);
     women.shuffle(&mut world.rng);
 
@@ -178,10 +197,17 @@ pub fn mating_stage(world: &mut World) {
             continue;
         };
         let woman = women[pos];
-        if accepts(world.sim(woman), world.sim(man)) {
+        let cowife = world.sim(man).partner.is_some();
+        let agrees = accepts(world.sim(woman), world.sim(man))
+            && (!cowife || world.rng.gen_bool(marriage::accepts_cowife(standing.get(&man).copied().unwrap_or(0.0))));
+        if agrees {
             women.swap_remove(pos);
-            world.sim_mut(man).partner = Some(woman);
-            world.sim_mut(woman).partner = Some(man);
+            marriage::marry(world, man, woman);
+            if cowife {
+                world.stats.co_wives += 1;
+                let n = marriage::wife_count(world.sim(man)) as u32;
+                world.stats.most_wives = world.stats.most_wives.max(n);
+            }
             social::marriage_alliance(world, man, woman);
         }
     }
@@ -246,13 +272,14 @@ mod tests {
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
+        w.tribe.polygyny = 0.0;
         for _ in 0..5 {
             mating_stage(&mut w);
         }
         let mut claimed: HashMap<SimId, u32> = HashMap::new();
         for &id in &w.tribe.members {
             if let Some(p) = w.sim(id).partner {
-                assert_eq!(w.sim(p).partner, Some(id), "partnership not mutual");
+                assert!(marriage::married(w.sim(p), id), "partnership not mutual");
                 *claimed.entry(p).or_default() += 1;
             }
         }

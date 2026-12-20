@@ -391,6 +391,7 @@ fn chief_kin(world: &World, chief: SimId) -> HashSet<SimId> {
     let mut kin = HashSet::from([chief]);
     let c = world.sim(chief);
     kin.extend(c.partner);
+    kin.extend(c.wives.iter().copied());
     for &child in &c.children {
         kin.insert(child);
         kin.extend(world.sim(child).children.iter().copied());

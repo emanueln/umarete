@@ -63,6 +63,9 @@ pub struct Tribe {
     pub cohesion: f32,
     /// The tribe's own small language, which its names are made from.
     pub language: Language,
+    /// How far custom accepts a man taking more than one wife, 0 (strict
+    /// monogamy) to 1. A cultural trait: daughter tribes inherit it, with drift.
+    pub polygyny: f32,
 }
 
 impl Tribe {
@@ -85,6 +88,7 @@ impl Tribe {
             alliances: Vec::new(),
             cohesion: 0.5,
             language: Language::default(),
+            polygyny: 0.0,
         }
     }
 }
@@ -105,6 +109,11 @@ pub struct YearSnapshot {
     pub well_fed: f32,
     /// Population over what the tribes' land feeds this year.
     pub crowding: f32,
+    /// Polygyny custom, averaged over tribes weighted by population.
+    pub polygyny: f32,
+    /// Share of married men with more than one wife, and of adult men with none.
+    pub polygynous_men: f32,
+    pub unmarried_men: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -167,6 +176,9 @@ pub struct Stats {
     pub emigrants: u32,
     pub refused: u32,
     pub intermarriages: u32,
+    /// Women who married as a co-wife, and the most wives any man has had at once.
+    pub co_wives: u32,
+    pub most_wives: u32,
     /// Sim-months spent tinkering, inventions per technique, and the year each was first invented.
     pub tinkering: u32,
     pub inventions: [u32; Tech::COUNT],
@@ -239,6 +251,7 @@ impl World {
             cfg,
         };
         founders.language = Language::random(&mut world.rng);
+        founders.polygyny = world.rng.gen_range(0.0..=1.0);
         founders.name = world.name_tribe(&founders.language);
         // Founders are named in their tribe's language, so it stands in as the active tribe.
         std::mem::swap(&mut world.tribe, &mut founders);
@@ -304,6 +317,7 @@ impl World {
             mother,
             father,
             partner: None,
+            wives: Vec::new(),
             patron: None,
             grievance: 0.0,
             prestige: 0.0,
@@ -477,9 +491,15 @@ impl World {
         let adults: Vec<_> = self.population().filter(|s| s.is_adult()).collect();
         let techs = adults.iter().map(|s| s.knows.count_ones()).sum::<u32>() as f32 / adults.len().max(1) as f32;
         let (hungry, well_fed) = (self.year_hunger.0 / 12.0, self.year_hunger.1 / 12.0);
-        self.year_hunger = (0.0, 0.0);
         let capacity: f32 = self.tribes.iter().map(|t| self.land.capacity_of(&t.cells)).sum();
         let crowding = n as f32 / capacity.max(1.0);
+        let pops: Vec<f32> = self.tribes.iter().map(|t| self.tribe_population(t).count() as f32).collect();
+        let polygyny =
+            self.tribes.iter().zip(&pops).map(|(t, p)| t.polygyny * p).sum::<f32>() / pops.iter().sum::<f32>().max(1.0);
+        let men: Vec<_> = adults.iter().filter(|s| !s.is_female()).collect();
+        let married: Vec<_> = men.iter().filter(|s| s.partner.is_some()).collect();
+        let polygynous_men = married.iter().filter(|s| !s.wives.is_empty()).count() as f32 / married.len().max(1) as f32;
+        let unmarried_men = (men.len() - married.len()) as f32 / men.len().max(1) as f32;
         let largest = self.tribes.iter().max_by_key(|t| t.members.len());
         self.stats.yearly.push(YearSnapshot {
             year: self.month / 12,
@@ -492,7 +512,11 @@ impl World {
             hungry,
             well_fed,
             crowding,
+            polygyny,
+            polygynous_men,
+            unmarried_men,
         });
+        self.year_hunger = (0.0, 0.0);
     }
 
     /// Completed reigns plus those of sitting chiefs, counted as ending now.

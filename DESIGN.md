@@ -99,9 +99,11 @@ they can't lead, challenge, tinker, teach, keep gift partners, marry abroad or
 flee. They keep their genes and what they know, so captives carry techniques
 between tribes. They may marry within their new tribe, and their children are
 free. **Marriage by capture**: a captive woman of age is taken as a wife by a
-single man of the war party, the leader first, and is bound to her husband.
-Because marriage is monogamous, few raiders are single, so most captive women
-marry later, in the usual way. When a captor dies, their captives pass to their
+man of the war party who is single or whom custom allows another wife, the
+leader first, and is bound to her husband. Where custom is monogamous few
+raiders are free to marry, so most captive women marry later, in the usual way.
+Tribes with many wifeless men raid more (up to +0.5 on the raid drive when no
+man has a wife). When a captor dies, their captives pass to their
 eldest adult child in the tribe, else their partner, else their own patron, and
 go free if there is no heir (or the heir would be the captive's own child). A
 captive whose captor leaves the tribe goes free. After 10 years captives are
@@ -155,6 +157,30 @@ The partnerships pool risk across the land; they also make tribes friendlier,
 and friendlier neighbours raid each other less. Much hunger is chronic (low
 skill, no network) rather than bad luck, and insurance does little against
 that: such sims take more than they can give back and get cut off.
+
+## Marriage
+
+A woman has at most one husband. Whether a man may have more than one wife is
+a **cultural trait** of his tribe, its polygyny custom, from 0 (strict monogamy)
+to 1. The founders' custom is random; a band that splits off inherits its
+parent's, drifting by up to ±0.1, so which customs spread is decided by which
+tribes thrive and split, as with succession customs.
+
+A man may have `1 + floor(custom × standing × 3)` wives, where standing is his
+rank among the tribe's men (0 lowest, 1 highest) by prestige, the food store he
+keeps, his clients, and the chieftaincy. So under a custom of 1 the top man may
+have 4 wives and a man of middling standing 2; under 0.3 only the top sixth of
+men may have a second. Whether an eligible married man looks for another wife
+each month depends on his traits: `0.1 × libido/100 × (0.5 + ambition/200)`, and
+only if he isn't hungry. A woman courted by a married man accepts with her usual
+choosiness, times `0.3 + 0.7 × standing`: a man of standing provides better (the
+"polygyny threshold"). A man whose first wife dies makes his next wife the
+first; a household moves, splits off and is captured as a whole marriage where
+it can be.
+
+Polygyny leaves some men without wives; they push their tribe to raid, and
+captive women can be taken as extra wives. Genes are not sex-specific, so
+selection on men (for strength, say) acts on women equally.
 
 ## Technology
 
@@ -230,8 +256,9 @@ At the start of each year the weather changes. Then, for each tribe:
 3. **Deaths**: the dead are removed. Unborn children die with their mothers, and
    widowed partners grieve for 6 months.
 4. **Reproduction**: partnered, fed, fertile women may conceive.
-5. **Mating**: single men approach women they find attractive enough. Each pairing
-   is exclusive. A marriage across two factions allies their leaders.
+5. **Mating**: single men, and married men whom custom allows another wife,
+   approach single women they find attractive enough (see Marriage). A marriage
+   across two factions allies their leaders.
 6. **Aging**: everyone ages a month, births happen, and the old may die.
 7. **Deaths** again.
 
