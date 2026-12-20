@@ -1,0 +1,203 @@
+//! Deaths, reproduction, mating and aging.
+
+use crate::genes::{Genome, Trait};
+use crate::politics;
+use crate::sim::{DeathCause, Sim, SimId, ages};
+use crate::world::World;
+use rand::Rng;
+use rand::seq::SliceRandom;
+
+/// Remove the dead from the tribe and deal with the consequences.
+pub fn handle_deaths(world: &mut World) {
+    let dead: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| !world.sim(id).alive).collect();
+    if dead.is_empty() {
+        return;
+    }
+    for &id in &dead {
+        if world.tribe.chief == Some(id) {
+            politics::end_reign(world);
+        }
+        // An unborn child dies with its mother.
+        if let Some(fetus) = world.sim(id).carrying {
+            world.kill(fetus, DeathCause::MotherDied);
+        }
+    }
+    world.tribe.members.retain(|&id| world.sims[id as usize].alive);
+
+    let month = world.month;
+    let members = world.tribe.members.clone();
+    for id in members {
+        let Some(partner) = world.sim(id).partner else { continue };
+        if !world.sim(partner).alive {
+            let sim = world.sim_mut(id);
+            sim.partner = None;
+            sim.grieving_until = month + ages::GRIEF_MONTHS;
+        }
+    }
+}
+
+pub fn reproduction_stage(world: &mut World) {
+    let women: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| is_fertile(world, id)).collect();
+    for mother in women {
+        let chance = pregnancy_chance(world.sim(mother).age);
+        if world.rng.gen_range(1..=100) as f32 >= chance * 100.0 {
+            continue;
+        }
+        let father = world.sim(mother).partner.expect("fertile women have partners");
+        let genome = Genome::inherit(
+            &world.sims[mother as usize].genome,
+            &world.sims[father as usize].genome,
+            world.cfg.mutation_rate,
+            &mut world.rng,
+        );
+        let baby = world.add_sim(genome, Some(mother), Some(father), 0);
+        world.tribe.members.push(baby);
+        world.sim_mut(mother).carrying = Some(baby);
+        world.sim_mut(mother).children.push(baby);
+        world.sim_mut(father).children.push(baby);
+    }
+}
+
+fn is_fertile(world: &World, id: SimId) -> bool {
+    let s = world.sim(id);
+    s.is_female()
+        && s.is_adult()
+        && s.age < ages::MENOPAUSE
+        && s.carrying.is_none()
+        && s.starvation <= 0.0
+        && s.partner.is_some_and(|p| world.sim(p).alive)
+        && wants_baby(world, s)
+}
+
+/// Don't try for a baby if one of your children is starving.
+fn wants_baby(world: &World, mother: &Sim) -> bool {
+    mother.children.iter().all(|&c| {
+        let child = world.sim(c);
+        !child.alive || child.is_adult() || child.starvation <= 0.0
+    })
+}
+
+fn pregnancy_chance(age: u32) -> f32 {
+    let chance = if age <= 273 {
+        0.25
+    } else if age <= 369 {
+        0.25 - 0.0005 * (age - 273) as f32
+    } else {
+        0.20 - 0.001 * (age - 369) as f32
+    };
+    chance.max(0.0)
+}
+
+/// Single men, in random order, each approach at most one woman they find desirable.
+pub fn mating_stage(world: &mut World) {
+    let month = world.month;
+    let singles: Vec<SimId> = world
+        .tribe
+        .members
+        .iter()
+        .copied()
+        .filter(|&id| {
+            let s = world.sim(id);
+            s.is_adult() && s.partner.is_none() && !s.is_grieving(month)
+        })
+        .collect();
+    let (mut women, mut men): (Vec<SimId>, Vec<SimId>) = singles.into_iter().partition(|&id| world.sim(id).is_female());
+    men.shuffle(&mut world.rng);
+    women.shuffle(&mut world.rng);
+
+    for man in men {
+        let Some(pos) = women.iter().position(|&w| wants_to_approach(world.sim(man), world.sim(w))) else {
+            continue;
+        };
+        let woman = women[pos];
+        if accepts(world.sim(woman), world.sim(man)) {
+            women.swap_remove(pos);
+            world.sim_mut(man).partner = Some(woman);
+            world.sim_mut(woman).partner = Some(man);
+        }
+    }
+}
+
+/// A man approaches women at least as attractive as he is, lowered by libido.
+fn wants_to_approach(man: &Sim, woman: &Sim) -> bool {
+    man.t(Trait::Attractiveness) - (man.t(Trait::Libido) / 2.0).floor() < woman.t(Trait::Attractiveness)
+}
+
+fn accepts(woman: &Sim, man: &Sim) -> bool {
+    woman.t(Trait::Attractiveness) - (woman.t(Trait::Libido) / 2.0).floor() < man.t(Trait::Attractiveness)
+}
+
+pub fn aging_stage(world: &mut World) {
+    let members = world.tribe.members.clone();
+    for id in members {
+        let sim = world.sim_mut(id);
+        sim.age += 1;
+        let (age, mother) = (sim.age, sim.mother);
+        if age == ages::BIRTH {
+            world.stats.births += 1;
+            if let Some(m) = mother {
+                world.sim_mut(m).carrying = None;
+            }
+        }
+        if age > ages::MAX {
+            world.kill(id, DeathCause::OldAge);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::politics::ElectionMethod;
+    use crate::world::Config;
+    use std::collections::HashMap;
+
+    #[test]
+    fn partners_are_mutual_and_exclusive() {
+        // In the Python version a woman stayed in the singles list after pairing,
+        // so several men could end up "partnered" with her.
+        let cfg = Config {
+            capacity: 100.0,
+            starting_population: 200,
+            years: 0,
+            election: ElectionMethod::Tournament,
+            forced_policy: None,
+            challenges: false,
+            mutation_rate: 0.01,
+            spoilage: 0.05,
+        };
+        let mut w = World::new(cfg, 9);
+        for _ in 0..5 {
+            mating_stage(&mut w);
+        }
+        let mut claimed: HashMap<SimId, u32> = HashMap::new();
+        for &id in &w.tribe.members {
+            if let Some(p) = w.sim(id).partner {
+                assert_eq!(w.sim(p).partner, Some(id), "partnership not mutual");
+                *claimed.entry(p).or_default() += 1;
+            }
+        }
+        assert!(!claimed.is_empty());
+        assert!(claimed.values().all(|&n| n == 1));
+    }
+
+    #[test]
+    fn simulation_is_reproducible() {
+        let cfg = Config {
+            capacity: 60.0,
+            starting_population: 20,
+            years: 50,
+            election: ElectionMethod::Vote,
+            forced_policy: None,
+            challenges: true,
+            mutation_rate: 0.01,
+            spoilage: 0.05,
+        };
+        let run = |seed| {
+            let mut w = World::new(cfg.clone(), seed);
+            w.run();
+            (w.sims.len(), w.stats.challenges, w.stats.births)
+        };
+        assert_eq!(run(5), run(5));
+    }
+}
