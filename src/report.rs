@@ -21,8 +21,8 @@ pub fn print_run(world: &World) {
     let dead: u32 = s.deaths.iter().sum();
 
     println!("============================");
-    println!("{}: {} years have passed ({} election, seed {}).", world.tribe.name, world.month / 12, world.cfg.election.name(), world.seed);
-    println!("There are {} sims still alive.", living.len());
+    println!("{} years have passed ({} election, seed {}).", world.month / 12, world.cfg.election.name(), world.seed);
+    println!("There are {} sims still alive, in {} tribe(s).", living.len(), world.tribes.len());
     println!("There are {} dead sims. {} births.", dead, s.births);
 
     println!("--------AVERAGE AGE----------");
@@ -67,31 +67,76 @@ pub fn print_run(world: &World) {
         pct(s.successful_challenges, s.challenges),
         if s.challenges > 0 { s.allies_in_challenges as f32 / s.challenges as f32 } else { 0.0 }
     );
-    match world.tribe.chief {
-        Some(c) => {
-            let chief = world.sim(c);
-            println!(
-                "Current chief: {} (age {}, strength {:.0}, ambition {:.0}, generosity {:.0}), ruling for {:.1} years",
-                chief.name,
-                chief.age / 12,
-                chief.t(Trait::Strength),
-                chief.t(Trait::Ambition),
-                chief.t(Trait::Generosity),
-                (world.month - world.tribe.chief_since) as f32 / 12.0
-            );
-        }
-        None => println!("The tribe has no chief."),
-    }
+    println!("Lone challenges (no one rallied): {} ({} succeeded)", s.lone_challenges, s.lone_successes);
+    println!("Concessions won by factions: {}", s.concessions);
+    println!("Factions that split off: {} (tribes died out: {})", s.splits, s.tribes_extinct);
     let total_months: u32 = s.policy_months.iter().sum();
     let mix: Vec<String> =
         Policy::ALL.iter().map(|p| format!("{} {:.0}%", p.name(), pct(s.policy_months[*p as usize], total_months))).collect();
     println!("Food policy over time: {}", mix.join(", "));
+
+    println!("--------TRIBES---------------");
+    let capacity: f32 = world.tribes.iter().map(|t| t.territory).sum();
+    let mut tribes: Vec<_> = world.tribes.iter().collect();
+    tribes.sort_by_key(|t| std::cmp::Reverse(t.members.len()));
+    for t in tribes {
+        let pop = world.tribe_population(t).count();
+        let (factions, largest) = faction_sizes(world, t);
+        let chief = match t.chief {
+            Some(c) => {
+                let c = world.sim(c);
+                format!(
+                    "chief {} (age {}, amb {:.0}, gen {:.0}, kin {:.0}) for {:.1}y",
+                    c.name,
+                    c.age / 12,
+                    c.t(Trait::Ambition),
+                    c.t(Trait::Generosity),
+                    c.t(Trait::KinPreference),
+                    (world.month - t.chief_since) as f32 / 12.0
+                )
+            }
+            None => "no chief".into(),
+        };
+        println!(
+            "{:<10} pop {:>5}  land {:>4.0}%  {:<9} {} factions (largest {})  {}",
+            t.name,
+            pop,
+            100.0 * t.territory / capacity.max(f32::EPSILON),
+            t.policy.name(),
+            factions,
+            largest,
+            chief
+        );
+    }
+}
+
+/// Number of factions with at least two adults, and the size of the largest.
+fn faction_sizes(world: &World, tribe: &crate::world::Tribe) -> (usize, usize) {
+    let mut sizes: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+    for &id in &tribe.members {
+        let s = world.sim(id);
+        if !s.is_adult() {
+            continue;
+        }
+        let mut top = id;
+        let mut steps = 0;
+        while let Some(p) = world.sim(top).patron {
+            top = p;
+            steps += 1;
+            if steps > tribe.members.len() {
+                break;
+            }
+        }
+        *sizes.entry(top).or_default() += 1;
+    }
+    let real: Vec<usize> = sizes.into_values().filter(|&n| n >= 2).collect();
+    (real.len(), real.iter().max().copied().unwrap_or(0))
 }
 
 /// One row per election method, averaged over its runs.
 pub fn print_comparison(worlds: &[World]) {
     println!("Averages over {} runs per election method:\n", worlds.len() / methods_in(worlds).len().max(1));
-    print!("{:<12}{:>9}{:>8}{:>8}{:>10}{:>8}", "election", "survived", "pop", "reign_y", "chal_won", "lifeexp");
+    print!("{:<12}{:>9}{:>8}{:>7}{:>7}{:>8}{:>10}{:>8}", "election", "survived", "pop", "tribes", "splits", "reign_y", "chal_won", "lifeexp");
     for t in Trait::ALL {
         print!("{:>7}", short(t));
     }
@@ -104,11 +149,15 @@ pub fn print_comparison(worlds: &[World]) {
         let reigns: Vec<u32> = runs.iter().flat_map(|w| w.all_reigns()).collect();
         let (chal, won) = runs.iter().fold((0, 0), |(c, s), w| (c + w.stats.challenges, s + w.stats.successful_challenges));
         let (life, deaths) = runs.iter().fold((0u64, 0u32), |(l, d), w| (l + w.stats.lifespan_total, d + w.stats.born_deaths));
+        let tribes = runs.iter().map(|w| w.tribes.len() as f32).sum::<f32>() / n;
+        let splits = runs.iter().map(|w| w.stats.splits as f32).sum::<f32>() / n;
         print!(
-            "{:<12}{:>8.0}%{:>8.1}{:>8.1}{:>9.0}%{:>8.1}",
+            "{:<12}{:>8.0}%{:>8.1}{:>7.1}{:>7.1}{:>8.1}{:>9.0}%{:>8.1}",
             method.name(),
             100.0 * alive.len() as f32 / n,
             pop,
+            tribes,
+            splits,
             mean_years(&reigns),
             pct(won, chal),
             if deaths > 0 { life as f32 / deaths as f32 / 12.0 } else { 0.0 }
@@ -154,12 +203,13 @@ fn short(t: Trait) -> &'static str {
         Trait::Loyalty => "loyal",
         Trait::ParentalInvestment => "parent",
         Trait::Fertility => "fert",
+        Trait::KinPreference => "kinpref",
     }
 }
 
 /// Yearly time series for every run, for analysis in Python, R, a spreadsheet...
 pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
-    write!(out, "election,seed,year,population,food_store,policy,chief")?;
+    write!(out, "election,seed,year,population,tribes,food_store,policy")?;
     for t in Trait::ALL {
         write!(out, ",{}", t.name())?;
     }
@@ -168,14 +218,14 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
         for y in &w.stats.yearly {
             write!(
                 out,
-                "{},{},{},{},{:.3},{},{}",
+                "{},{},{},{},{},{:.3},{}",
                 w.cfg.election.name(),
                 w.seed,
                 y.year,
                 y.population,
+                y.tribes,
                 y.food_store,
-                y.policy.name(),
-                y.chief.map(|c| c.to_string()).unwrap_or_default()
+                y.policy.name()
             )?;
             for m in y.trait_means {
                 write!(out, ",{m:.2}")?;

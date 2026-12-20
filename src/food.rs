@@ -6,6 +6,7 @@
 use crate::genes::Trait;
 use crate::politics::Policy;
 use crate::sim::{DeathCause, SimId, ages, base_hunger};
+use crate::social;
 use crate::world::World;
 use rand::seq::SliceRandom;
 use std::collections::HashSet;
@@ -36,12 +37,12 @@ pub fn food_stage(world: &mut World) {
     }
     let needs: Vec<f32> = members.iter().map(|&id| need(world, id)).collect();
     let total_need: f32 = needs.iter().sum();
-    let difficulty = (total_need / world.cfg.capacity * 100.0).max(1.0);
+    let difficulty = (total_need / world.tribe.territory.max(0.01) * 100.0).max(1.0);
     let production: Vec<f32> = members.iter().map(|&id| world.sim(id).production(difficulty)).collect();
     let recovery: Vec<f32> = members.iter().map(|&id| (world.sim(id).starvation + 1.0).max(0.0)).collect();
     // Dense SimId -> member position table, reused across months to avoid
     // rebuilding a hash map every month (that was most of the runtime).
-    let mut index = std::mem::take(&mut world.member_index);
+    let mut index = std::mem::take(&mut world.index_scratch);
     index.resize(world.sims.len(), NOT_MEMBER);
     for (i, &id) in members.iter().enumerate() {
         index[id as usize] = i as u32;
@@ -60,7 +61,7 @@ pub fn food_stage(world: &mut World) {
     for &id in &members {
         index[id as usize] = NOT_MEMBER;
     }
-    world.member_index = index;
+    world.index_scratch = index;
 }
 
 const NOT_MEMBER: u32 = u32::MAX;
@@ -105,13 +106,36 @@ fn feed_children(world: &World, c: &Ctx, i: usize, mut budget: f32, alloc: &mut 
     given
 }
 
+/// Each patron's position with their clients' positions.
+fn client_groups(world: &World, c: &Ctx) -> Vec<(usize, Vec<usize>)> {
+    let mut pairs: Vec<(usize, usize)> = (0..c.members.len())
+        .filter_map(|j| {
+            let p = world.sim(c.members[j]).patron?;
+            match c.index[p as usize] {
+                NOT_MEMBER => None,
+                i => Some((i as usize, j)),
+            }
+        })
+        .collect();
+    pairs.sort_unstable();
+    let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
+    for (p, j) in pairs {
+        match groups.last_mut() {
+            Some((last, clients)) if *last == p => clients.push(j),
+            _ => groups.push((p, vec![j])),
+        }
+    }
+    groups
+}
+
 fn investment(world: &World, c: &Ctx, i: usize) -> f32 {
     world.sim(c.members[i]).t(Trait::ParentalInvestment) / 100.0
 }
 
 /// Everyone keeps what they gather. Parents pass part of their surplus (set by
-/// parental investment) to their dependent children; anyone still short draws
-/// on the communal store. This is roughly what the Python version did.
+/// parental investment) to their dependent children, then patrons share part
+/// of what is left (set by generosity) with their clients, relatives first if
+/// they favour kin. Anyone still short draws on the communal store.
 fn merit(world: &mut World, c: &Ctx) -> Vec<f32> {
     let mut alloc = c.production.to_vec();
     for i in 0..c.members.len() {
@@ -119,6 +143,27 @@ fn merit(world: &mut World, c: &Ctx) -> Vec<f32> {
         if surplus > 0.0 {
             let given = feed_children(world, c, i, surplus * investment(world, c, i), &mut alloc);
             alloc[i] -= given;
+        }
+    }
+    for (patron, clients) in client_groups(world, c) {
+        let surplus = alloc[patron] - c.needs[patron];
+        if surplus <= 0.0 {
+            continue;
+        }
+        let p = world.sim(c.members[patron]);
+        let mut budget = surplus * p.t(Trait::Generosity) / 100.0;
+        let mut clients = clients;
+        if social::kin_bias(p) > 0.5 {
+            clients.sort_by_key(|&j| !social::close_kin(p, world.sim(c.members[j])));
+        }
+        for j in clients {
+            let give = (c.needs[j] - alloc[j]).max(0.0).min(budget);
+            alloc[j] += give;
+            alloc[patron] -= give;
+            budget -= give;
+            if budget <= 0.0 {
+                break;
+            }
         }
     }
     let mut order: Vec<usize> = (0..c.members.len()).collect();
@@ -180,7 +225,7 @@ fn by_need(world: &mut World, c: &Ctx) -> Vec<f32> {
     alloc
 }
 
-/// The chief's family eats first and in full, the chief skims a tribute
+/// The chief's family and clients eat first and in full, the chief skims a tribute
 /// that is simply consumed, and everyone else shares what is left equally.
 fn kin_first(world: &mut World, c: &Ctx) -> Vec<f32> {
     let Some(chief) = world.tribe.chief else { return equal(world, c) };
@@ -201,7 +246,7 @@ fn kin_first(world: &mut World, c: &Ctx) -> Vec<f32> {
     alloc
 }
 
-/// The chief, their partner, children and grandchildren.
+/// The chief, their partner, children, grandchildren and direct clients.
 fn chief_kin(world: &World, chief: SimId) -> HashSet<SimId> {
     let mut kin = HashSet::from([chief]);
     let c = world.sim(chief);
@@ -210,6 +255,7 @@ fn chief_kin(world: &World, chief: SimId) -> HashSet<SimId> {
         kin.insert(child);
         kin.extend(world.sim(child).children.iter().copied());
     }
+    kin.extend(world.tribe.members.iter().copied().filter(|&m| world.sim(m).patron == Some(chief)));
     kin
 }
 

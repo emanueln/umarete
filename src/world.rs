@@ -1,4 +1,4 @@
-//! The world: one tribe living in one biome, stepped month by month.
+//! The world: a biome whose territory is divided between tribes, stepped month by month.
 
 use crate::genes::{Genome, Trait};
 use crate::names;
@@ -11,9 +11,11 @@ use rand_chacha::ChaCha8Rng;
 
 #[derive(Clone, Debug)]
 pub struct Config {
+    /// Carrying capacity of the whole biome, divided between tribes as territory.
     pub capacity: f32,
     pub starting_population: u32,
     pub years: u32,
+    /// The founding tribe's election method. Tribes that split off inherit it.
     pub election: ElectionMethod,
     /// Force a distribution policy instead of letting the chief decide.
     pub forced_policy: Option<Policy>,
@@ -28,20 +30,53 @@ pub struct Tribe {
     pub name: String,
     /// Living members, including the unborn.
     pub members: Vec<SimId>,
+    /// This tribe's share of the biome's carrying capacity.
+    pub territory: f32,
+    pub election: ElectionMethod,
     pub food_store: f32,
     pub chief: Option<SimId>,
     pub chief_since: u32,
     /// The most recent chief, used for hereditary succession.
     pub last_chief: Option<SimId>,
     pub policy: Policy,
+    /// Until this month the chief shares food equally, having given in to a faction.
+    pub concession_until: u32,
+}
+
+impl Tribe {
+    pub fn new(id: u32, territory: f32, election: ElectionMethod) -> Self {
+        Tribe {
+            name: tribe_name(id),
+            members: Vec::new(),
+            territory,
+            election,
+            food_store: 0.0,
+            chief: None,
+            chief_since: 0,
+            last_chief: None,
+            policy: Policy::Merit,
+            concession_until: 0,
+        }
+    }
+}
+
+fn tribe_name(id: u32) -> String {
+    const NAMES: [&str; 12] =
+        ["Ash", "Birch", "Cedar", "Dune", "Elm", "Fern", "Gale", "Heath", "Iris", "Juniper", "Kestrel", "Lark"];
+    let base = NAMES[id as usize % NAMES.len()];
+    match id as usize / NAMES.len() {
+        0 => base.to_string(),
+        n => format!("{base} {}", n + 1),
+    }
 }
 
 #[derive(Clone, Debug)]
 pub struct YearSnapshot {
     pub year: u32,
     pub population: usize,
+    pub tribes: usize,
     pub food_store: f32,
-    pub chief: Option<SimId>,
+    /// Policy of the largest tribe.
     pub policy: Policy,
     pub trait_means: [f32; Trait::COUNT],
 }
@@ -57,10 +92,19 @@ pub struct Stats {
     pub challenges: u32,
     /// Challenges won by the challenger, who then took the seat.
     pub successful_challenges: u32,
+    /// Challenges by someone nobody rallied behind.
+    pub lone_challenges: u32,
+    pub lone_successes: u32,
     /// Allies who joined either side, summed over all challenges.
     pub allies_in_challenges: u32,
+    /// Times a chief gave in to a faction and shared food equally for a while.
+    pub concessions: u32,
+    /// Factions that left to found their own tribe.
+    pub splits: u32,
+    pub tribes_extinct: u32,
     /// Completed reign lengths in months.
     pub reigns: Vec<u32>,
+    /// Tribe-months under each policy.
     pub policy_months: [u32; Policy::COUNT],
     pub yearly: Vec<YearSnapshot>,
 }
@@ -70,38 +114,41 @@ pub struct World {
     pub seed: u64,
     pub rng: ChaCha8Rng,
     pub sims: Vec<Sim>,
+    /// The tribe being stepped. Stages operate on it; between steps it is an
+    /// empty placeholder and every tribe lives in `tribes`.
     pub tribe: Tribe,
+    pub tribes: Vec<Tribe>,
+    /// Tribes founded this month, added once every tribe has been stepped.
+    pub new_tribes: Vec<Tribe>,
+    pub next_tribe_id: u32,
     pub month: u32,
     pub stats: Stats,
-    /// Scratch lookup table used by the food stage.
-    pub member_index: Vec<u32>,
+    /// Scratch SimId -> position table, reused across stages to avoid
+    /// rebuilding a hash map every month. Entries must be reset after use.
+    pub index_scratch: Vec<u32>,
 }
 
 impl World {
     pub fn new(cfg: Config, seed: u64) -> Self {
+        let mut founders = Tribe::new(0, cfg.capacity, cfg.election);
         let mut world = World {
             seed,
             rng: ChaCha8Rng::seed_from_u64(seed),
             sims: Vec::new(),
-            tribe: Tribe {
-                name: "First Tribe".into(),
-                members: Vec::new(),
-                food_store: 0.0,
-                chief: None,
-                chief_since: 0,
-                last_chief: None,
-                policy: Policy::Merit,
-            },
+            tribe: Tribe::new(u32::MAX, 0.0, cfg.election),
+            tribes: Vec::new(),
+            new_tribes: Vec::new(),
+            next_tribe_id: 1,
             month: 0,
             stats: Stats::default(),
-            member_index: Vec::new(),
+            index_scratch: Vec::new(),
             cfg,
         };
         for _ in 0..world.cfg.starting_population {
             let genome = Genome::founder(&mut world.rng);
-            let id = world.add_sim(genome, None, None, ages::ADULT);
-            world.tribe.members.push(id);
+            founders.members.push(world.add_sim(genome, None, None, ages::ADULT));
         }
+        world.tribes.push(founders);
         world
     }
 
@@ -117,6 +164,8 @@ impl World {
             mother,
             father,
             partner: None,
+            patron: None,
+            grievance: 0.0,
             children: Vec::new(),
             carrying: None,
             age,
@@ -150,24 +199,54 @@ impl World {
         }
     }
 
-    /// Living, born members.
+    /// Living, born members of a tribe.
+    pub fn tribe_population<'a>(&'a self, tribe: &'a Tribe) -> impl Iterator<Item = &'a Sim> + 'a {
+        tribe.members.iter().map(|&id| self.sim(id)).filter(|s| s.is_born())
+    }
+
+    /// Living, born sims in every tribe.
     pub fn population(&self) -> impl Iterator<Item = &Sim> {
-        self.tribe.members.iter().map(|&id| self.sim(id)).filter(|s| s.is_born())
+        self.tribes.iter().flat_map(|t| self.tribe_population(t))
     }
 
     pub fn is_extinct(&self) -> bool {
-        self.tribe.members.is_empty()
+        self.tribes.is_empty()
+    }
+
+    /// Make tribe `t` the active one (used by tests and stages).
+    pub fn activate(&mut self, t: usize) {
+        std::mem::swap(&mut self.tribe, &mut self.tribes[t]);
     }
 
     pub fn step_month(&mut self) {
-        politics::politics_stage(self);
-        food::food_stage(self);
-        life::handle_deaths(self);
-        life::reproduction_stage(self);
-        life::mating_stage(self);
-        life::aging_stage(self);
-        life::handle_deaths(self);
+        for t in 0..self.tribes.len() {
+            self.activate(t);
+            politics::politics_stage(self);
+            food::food_stage(self);
+            life::handle_deaths(self);
+            life::reproduction_stage(self);
+            life::mating_stage(self);
+            life::aging_stage(self);
+            life::handle_deaths(self);
+            self.activate(t);
+        }
+        self.tribes.append(&mut self.new_tribes);
+        self.remove_extinct_tribes();
         self.month += 1;
+    }
+
+    /// An empty tribe's territory is absorbed by the others, in proportion to their land.
+    fn remove_extinct_tribes(&mut self) {
+        let freed: f32 = self.tribes.iter().filter(|t| t.members.is_empty()).map(|t| t.territory).sum();
+        let before = self.tribes.len();
+        self.tribes.retain(|t| !t.members.is_empty());
+        self.stats.tribes_extinct += (before - self.tribes.len()) as u32;
+        let held: f32 = self.tribes.iter().map(|t| t.territory).sum();
+        if freed > 0.0 && held > 0.0 {
+            for t in &mut self.tribes {
+                t.territory += freed * t.territory / held;
+            }
+        }
     }
 
     pub fn run(&mut self) {
@@ -192,22 +271,21 @@ impl World {
             n += 1;
         }
         let trait_means = sums.map(|s| if n > 0 { s / n as f32 } else { 0.0 });
+        let largest = self.tribes.iter().max_by_key(|t| t.members.len());
         self.stats.yearly.push(YearSnapshot {
             year: self.month / 12,
             population: n,
-            food_store: self.tribe.food_store,
-            chief: self.tribe.chief,
-            policy: self.tribe.policy,
+            tribes: self.tribes.len(),
+            food_store: self.tribes.iter().map(|t| t.food_store).sum(),
+            policy: largest.map(|t| t.policy).unwrap_or(Policy::Merit),
             trait_means,
         });
     }
 
-    /// Reign length of the sitting chief, counted as completed at the end of a run.
+    /// Completed reigns plus those of sitting chiefs, counted as ending now.
     pub fn all_reigns(&self) -> Vec<u32> {
         let mut reigns = self.stats.reigns.clone();
-        if self.tribe.chief.is_some() {
-            reigns.push(self.month - self.tribe.chief_since);
-        }
+        reigns.extend(self.tribes.iter().filter(|t| t.chief.is_some()).map(|t| self.month - t.chief_since));
         reigns
     }
 }

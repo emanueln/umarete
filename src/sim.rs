@@ -71,6 +71,10 @@ pub struct Sim {
     pub mother: Option<SimId>,
     pub father: Option<SimId>,
     pub partner: Option<SimId>,
+    /// The sim this one follows: gets food and protection, gives loyalty.
+    pub patron: Option<SimId>,
+    /// Discontent of the faction this sim leads, if any.
+    pub grievance: f32,
     pub children: Vec<SimId>,
     /// The unborn child she is carrying, if any.
     pub carrying: Option<SimId>,
@@ -196,6 +200,8 @@ mod tests {
             mother: None,
             father: None,
             partner: None,
+            patron: None,
+            grievance: 0.0,
             children: vec![],
             carrying: None,
             age: ages::ADULT,
@@ -243,6 +249,8 @@ mod tests {
                 mother: None,
                 father: None,
                 partner: None,
+                patron: None,
+                grievance: 0.0,
                 children: vec![],
                 carrying: None,
                 age: ages::ADULT,

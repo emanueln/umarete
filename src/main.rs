@@ -8,6 +8,7 @@ mod names;
 mod politics;
 mod report;
 mod sim;
+mod social;
 mod world;
 
 use clap::{Parser, ValueEnum};

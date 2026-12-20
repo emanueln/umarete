@@ -187,6 +187,7 @@ mod tests {
             spoilage: 0.05,
         };
         let mut w = World::new(cfg, 9);
+        w.activate(0);
         for _ in 0..5 {
             mating_stage(&mut w);
         }
