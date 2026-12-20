@@ -47,6 +47,16 @@ pub fn print_run(world: &World) {
         }
     }
 
+    let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
+    let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
+    println!("--------FOOD-----------------");
+    println!(
+        "Averaged over the years: {:.0}% of adults hungry and {:.0}% with full reserves at year's end; population at {:.0}% of what the land feeds",
+        100.0 * avg(&|y| y.hungry),
+        100.0 * avg(&|y| y.well_fed),
+        100.0 * avg(&|y| y.crowding)
+    );
+
     if s.born_deaths > 0 {
         println!("--------LIFE EXPECTANCY------");
         println!("Average life expectancy (at birth) is {:.1} years.", s.lifespan_total as f32 / s.born_deaths as f32 / 12.0);
@@ -300,7 +310,7 @@ fn short(t: Trait) -> &'static str {
 
 /// Yearly time series for every run, for analysis in Python, R, a spreadsheet...
 pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
-    write!(out, "election,seed,year,population,tribes,food_store,policy,techs")?;
+    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding")?;
     for t in Trait::ALL {
         write!(out, ",{}", t.name())?;
     }
@@ -309,7 +319,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
         for y in &w.stats.yearly {
             write!(
                 out,
-                "{},{},{},{},{},{:.3},{},{:.3}",
+                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3}",
                 w.cfg.election.name(),
                 w.seed,
                 y.year,
@@ -317,7 +327,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 y.tribes,
                 y.food_store,
                 y.policy.name(),
-                y.techs
+                y.techs,
+                y.hungry,
+                y.well_fed,
+                y.crowding
             )?;
             for m in y.trait_means {
                 write!(out, ",{m:.2}")?;

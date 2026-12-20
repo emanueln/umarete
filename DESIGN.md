@@ -91,7 +91,9 @@ ambition and by the odds of winning (squared), and damped by friendship:
 
 Defenders turn out at 30% to 80% depending on their tribe's cohesion, and have a
 1.25x home advantage. Battles are decided by each side's total combat power
-(strength, dexterity, constitution, age) raised to 1.5. Losers lose about 12% of
+(strength, dexterity, constitution, age, weapons) raised to 1.5. Hunger weakens:
+a fighter at the edge of starvation has half their strength, so a starving
+tribe is more desperate to raid but worse at it. Losers lose about 12% of
 their fighters and winners about 4%.
 
 **Marriage across tribes**: neighbours that aren't too hostile exchange spouses
@@ -123,9 +125,13 @@ and friendlier neighbours raid each other less.
 Techniques are known by individuals, not tribes. There are eight, at the
 hunter-gatherer level:
 
+Food bonuses raise the knower's foraging effort, and so their share of the
+harvest. Spread across the tribe, they also raise what the land can yield
+(new foods, better hunting).
+
 | Technique | Needs | Effect for whoever knows it |
 | --- | --- | --- |
-| cordage | | +3% food (snares) |
+| cordage | | +3% foraging effort (snares) |
 | spear-thrower | | +6% food, +10% combat power |
 | bow | spear-thrower, cordage | +8% food, +15% combat power |
 | nets | cordage | +8% food |
@@ -196,9 +202,22 @@ settle, and tribes that died out are removed.
 
 ## Food
 
-Foraging yields `food_skill / difficulty`, adjusted 0.85x to 1.15x by strength
-and dexterity (hunting), where difficulty grows as the tribe's total need
-outgrows its territory (what its parcels feed this year). Monthly need is base hunger times metabolism, which
+Food comes from the land, with diminishing returns. Each forager puts in
+**effort**: food skill, adjusted 0.85x to 1.15x by strength and dexterity
+(hunting), times the techniques they know, less any time spent tinkering. An
+average adult puts in several times what the land gives back per head. The
+tribe's harvest approaches a **ceiling**: its territory (what its parcels feed
+this year) times 0.85 food per unit of capacity, times the **season**, times
+the tools in use. As `ceiling × (1 - e^(-effort / ceiling))`, a small band is
+limited by its effort and a big one by its land. The harvest is split in
+proportion to effort: more skill mostly means a bigger share, not more food
+for the tribe. Techniques that open new foods also raise the ceiling.
+
+The **seasons** swing the yield ±30% through the year. The lean months are
+when reserves, stores and gift partners matter, and when most hunger and
+starvation happen, so the population settles where the lean season allows.
+
+Monthly need is base hunger times metabolism, which
 ranges from 0.8 to 1.2 with strength and constitution: big, tough bodies cost
 food. Children forage partially and infants not at all. Starvation accumulates
 as food debt; above 2 to 4 months of food, depending on constitution, the sim dies.

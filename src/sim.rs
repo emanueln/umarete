@@ -6,6 +6,13 @@ use crate::tech::{self, Knowledge};
 /// Sims are stored in one `Vec` and referenced by index; ids are never reused.
 pub type SimId = u32;
 
+/// Food skill per unit of foraging effort. An adult of average skill (50)
+/// puts in 3 units: several times what the land can give back per head, so
+/// a tribe near its land's capacity is limited by the land, not by effort.
+const EFFORT_PER_SKILL: f32 = 50.0 / 3.0;
+/// Combat power lost at the edge of starvation.
+const HUNGER_WEAKNESS: f32 = 0.5;
+
 pub mod ages {
     /// Sims are created at conception and born at 9 months.
     pub const BIRTH: u32 = 9;
@@ -133,13 +140,14 @@ impl Sim {
         self.traits[t]
     }
 
-    /// Food gathered this month. `difficulty` rises as the tribe outgrows the biome.
-    /// Strength and dexterity help with hunting: 0.85x to 1.15x. Known
-    /// techniques add to it; a month spent tinkering takes from it.
-    pub fn production(&self, difficulty: f32) -> f32 {
+    /// Foraging effort this month, before known techniques: food skill, with
+    /// strength and dexterity helping with hunting (0.85x to 1.15x). A month
+    /// spent tinkering takes from it. How much food it brings in depends on
+    /// the land and on everyone else foraging it (see `food::food_stage`).
+    pub fn effort(&self) -> f32 {
         let hunting = 0.85 + 0.3 * (self.t(Trait::Strength) + self.t(Trait::Dexterity)) / 200.0;
         let time = if self.tinkering { 1.0 - tech::TINKER_TIME } else { 1.0 };
-        let skill = self.t(Trait::FoodSkill) * hunting * tech::forage_bonus(self.knows) * time / difficulty;
+        let skill = self.t(Trait::FoodSkill) / EFFORT_PER_SKILL * hunting * time;
         if self.age < ages::FORAGING {
             0.0
         } else if self.age < ages::ADULT {
@@ -200,6 +208,12 @@ impl Sim {
     pub fn combat_power(&self) -> f32 {
         (self.combat_stat(Trait::Strength) + self.combat_stat(Trait::Dexterity) + self.combat_stat(Trait::Constitution))
             * tech::combat_bonus(self.knows)
+            * self.fed()
+    }
+
+    /// A hungry body is a weak one: down to half strength at the edge of starvation.
+    pub fn fed(&self) -> f32 {
+        1.0 - HUNGER_WEAKNESS * (self.starvation / self.starvation_limit()).clamp(0.0, 1.0)
     }
 }
 

@@ -30,6 +30,35 @@ const POOLED_PRESTIGE: f32 = 0.5;
 /// Share of production a parent with maximal parental investment holds back for
 /// their own children when the chief pools food.
 const MAX_WITHHELD: f32 = 0.5;
+/// Food a unit of carrying capacity yields per month: about what the average
+/// member (children included) eats, so a tribe's territory is how many people
+/// its land feeds.
+const FOOD_PER_CAPACITY: f32 = 0.85;
+/// Swing of the seasons: the land yields 1 ± this through the year.
+const SEASONS: f32 = 0.3;
+
+/// This month's yield relative to the yearly average: a fat season and a lean one.
+pub fn season(month: u32) -> f32 {
+    1.0 + SEASONS * (std::f32::consts::TAU * (month % 12) as f32 / 12.0).sin()
+}
+
+/// What each member gathers. The land gives diminishing returns: the harvest
+/// approaches the land's yield as effort grows, so more or better foragers
+/// mostly take a bigger share rather than more food in total. Techniques
+/// raise both a forager's effort and, through new foods and better hunting,
+/// what the land can give.
+fn harvest(world: &World, members: &[SimId]) -> Vec<f32> {
+    let raw: Vec<f32> = members.iter().map(|&id| world.sim(id).effort()).collect();
+    let effort: Vec<f32> = members.iter().zip(&raw).map(|(&id, e)| e * tech::forage_bonus(world.sim(id).knows)).collect();
+    let (total_raw, total) = (raw.iter().sum::<f32>(), effort.iter().sum::<f32>());
+    if total <= 0.0 {
+        return vec![0.0; members.len()];
+    }
+    let tools = total / total_raw;
+    let ceiling = (world.tribe.territory * FOOD_PER_CAPACITY * season(world.month) * tools).max(0.01);
+    let gathered = ceiling * (1.0 - (-total / ceiling).exp());
+    effort.iter().map(|e| e * gathered / total).collect()
+}
 
 /// What a sim needs to eat this month: base hunger scaled by metabolism. A
 /// pregnant woman also eats for the unborn child.
@@ -52,9 +81,7 @@ pub fn food_stage(world: &mut World) {
         return;
     }
     let needs: Vec<f32> = members.iter().map(|&id| need(world, id)).collect();
-    let total_need: f32 = needs.iter().sum();
-    let difficulty = (total_need / world.tribe.territory.max(0.01) * 100.0).max(1.0);
-    let production: Vec<f32> = members.iter().map(|&id| world.sim(id).production(difficulty)).collect();
+    let production = harvest(world, &members);
     let recovery: Vec<f32> = members.iter().map(|&id| (world.sim(id).starvation + 1.0).max(0.0)).collect();
     // Dense SimId -> member position table, reused across months to avoid
     // rebuilding a hash map every month (that was most of the runtime).

@@ -100,6 +100,11 @@ pub struct YearSnapshot {
     pub trait_means: [f32; Trait::COUNT],
     /// Techniques known per adult, on average.
     pub techs: f32,
+    /// Share of adults in food debt at year's end, and share with full reserves.
+    pub hungry: f32,
+    pub well_fed: f32,
+    /// Population over what the tribes' land feeds this year.
+    pub crowding: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -453,6 +458,11 @@ impl World {
         let trait_means = sums.map(|s| if n > 0 { s / n as f32 } else { 0.0 });
         let adults: Vec<_> = self.population().filter(|s| s.is_adult()).collect();
         let techs = adults.iter().map(|s| s.knows.count_ones()).sum::<u32>() as f32 / adults.len().max(1) as f32;
+        let share = |f: &dyn Fn(&Sim) -> bool| adults.iter().filter(|s| f(s)).count() as f32 / adults.len().max(1) as f32;
+        let hungry = share(&|s| s.starvation > 0.0);
+        let well_fed = share(&|s| s.starvation <= -0.9);
+        let capacity: f32 = self.tribes.iter().map(|t| self.land.capacity_of(&t.cells)).sum();
+        let crowding = n as f32 / capacity.max(1.0);
         let largest = self.tribes.iter().max_by_key(|t| t.members.len());
         self.stats.yearly.push(YearSnapshot {
             year: self.month / 12,
@@ -462,6 +472,9 @@ impl World {
             policy: largest.map(|t| t.policy).unwrap_or(Policy::Merit),
             trait_means,
             techs,
+            hungry,
+            well_fed,
+            crowding,
         });
     }
 
