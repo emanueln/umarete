@@ -3,9 +3,11 @@
 //!
 //! Every adult may follow a patron. A patron's clients, their clients' clients
 //! and so on form the patron's following; a sim with no patron heads a faction.
-//! The chief heads the ruling faction. Clients give loyalty (they rally to
-//! their patron's side in a fight, and vote as their patron does); patrons give
-//! protection and share surplus food.
+//! The chief heads the ruling faction, if there is one. Clients give loyalty
+//! (they rally to their patron's side in a fight, vote as their patron does,
+//! and pass a share of their surplus up); patrons give protection and share
+//! surplus food down. Patrons are judged by their strength, generosity,
+//! prestige, and how well their current clients are doing.
 
 use crate::genes::Trait;
 use crate::sim::{Sim, SimId};
@@ -22,6 +24,10 @@ const RECONSIDER_RATE: f64 = 0.1;
 const ACQUAINTANCES: usize = 4;
 /// Extra standing the chief has as a patron.
 const CHIEF_STANDING: f32 = 1.5;
+/// Network store at which it adds half its maximum appeal to a patron.
+const STORE_HALF: f32 = 5.0;
+/// Prestige at which renown reaches one half.
+const PRESTIGE_HALF: f32 = 10.0;
 /// Direct clients a patron can look after before their appeal starts to fade.
 const CLIENTS_PER_PATRON: f32 = 5.0;
 /// Longest patron chain walked when checking for cycles.
@@ -57,9 +63,60 @@ pub fn kin_bias(sim: &Sim) -> f32 {
     sim.t(Trait::KinPreference) / 100.0
 }
 
+/// Prestige as a 0..1 renown score.
+pub fn renown(sim: &Sim) -> f32 {
+    sim.prestige / (sim.prestige + PRESTIGE_HALF)
+}
+
+/// How readily the active tribe's members turn out for each other: 0.5x to
+/// 1.5x, from the tribe's cohesion.
+pub fn solidarity(world: &World) -> f32 {
+    0.5 + world.tribe.cohesion
+}
+
 /// Chance a relative joins a fight on a sim's side.
-pub fn kin_join_chance(relative: &Sim) -> f32 {
-    relative.t(Trait::Loyalty) / 100.0 * (0.25 + 0.75 * kin_bias(relative))
+pub fn kin_join_chance(world: &World, relative: &Sim) -> f32 {
+    (relative.t(Trait::Loyalty) / 100.0 * (0.25 + 0.75 * kin_bias(relative)) * solidarity(world)).min(1.0)
+}
+
+/// Chance a client turns out for their patron.
+fn turnout(world: &World, client: &Sim) -> f32 {
+    (client.t(Trait::Loyalty) / 100.0 * solidarity(world)).min(1.0)
+}
+
+/// The leader at the top of a sim's patron chain (the sim itself if independent).
+pub fn leader_of(world: &World, id: SimId) -> SimId {
+    let mut top = id;
+    for _ in 0..MAX_CHAIN {
+        match world.sim(top).patron {
+            Some(p) if p != id && world.sim(p).alive => top = p,
+            _ => break,
+        }
+    }
+    top
+}
+
+/// Faction leaders allied with `leader` by marriage.
+pub fn allies_of(world: &World, leader: SimId) -> Vec<SimId> {
+    world
+        .tribe
+        .alliances
+        .iter()
+        .filter_map(|&(a, b)| if a == leader { Some(b) } else if b == leader { Some(a) } else { None })
+        .collect()
+}
+
+/// A marriage across two factions allies their leaders.
+pub fn marriage_alliance(world: &mut World, a: SimId, b: SimId) {
+    let (la, lb) = (leader_of(world, a), leader_of(world, b));
+    if la == lb {
+        return;
+    }
+    let pair = (la.min(lb), la.max(lb));
+    if !world.tribe.alliances.contains(&pair) {
+        world.tribe.alliances.push(pair);
+        world.stats.alliances_formed += 1;
+    }
 }
 
 /// The patronage forest of the active tribe's adults, rebuilt every month.
@@ -159,10 +216,20 @@ impl Factions {
         let mut expected: Vec<f32> = adults.iter().map(|&id| world.sim(id).combat_power()).collect();
         for &i in order.iter().rev() {
             if patron[i] != NONE {
-                let share = world.sim(adults[i]).t(Trait::Loyalty) / 100.0 * expected[i];
+                let share = turnout(world, world.sim(adults[i])) * expected[i];
                 expected[patron[i] as usize] += share;
             }
         }
+
+        // Alliances last only while both sides are still independent faction leaders here.
+        let alliances = std::mem::take(&mut world.tribe.alliances);
+        world.tribe.alliances = alliances
+            .into_iter()
+            .filter(|&(a, b)| {
+                let leads = |x: SimId| pos[x as usize] != NONE && patron[pos[x as usize] as usize] == NONE;
+                leads(a) && leads(b)
+            })
+            .collect();
 
         Factions { adults, pos, patron, client_start, client_list, root, expected }
     }
@@ -218,19 +285,19 @@ impl Factions {
     }
 
     /// Rally a following for a fight: each client joins with a chance equal to
-    /// their loyalty, and only if their own patron joined. `skip` (and those
-    /// below it) won't come: they have their own fight.
-    pub fn rally(&self, world: &mut World, leader: usize, skip: Option<usize>) -> Vec<SimId> {
+    /// their loyalty, and only if their own patron joined. Those in `skip` (and
+    /// those below them) won't come: they have their own side.
+    pub fn rally(&self, world: &mut World, leader: usize, skip: &[usize]) -> Vec<SimId> {
         let mut allies = Vec::new();
         let mut stack = vec![leader];
         while let Some(i) = stack.pop() {
             for &c in self.clients(i) {
                 let c = c as usize;
-                if Some(c) == skip {
+                if skip.contains(&c) {
                     continue;
                 }
-                let loyalty = world.sim(self.adults[c]).t(Trait::Loyalty) as f64 / 100.0;
-                if world.rng.gen_bool(loyalty.clamp(0.0, 1.0)) {
+                let chance = turnout(world, world.sim(self.adults[c])) as f64;
+                if world.rng.gen_bool(chance.clamp(0.0, 1.0)) {
                     allies.push(self.adults[c]);
                     stack.push(c);
                 }
@@ -249,8 +316,18 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
         let p = world.sim(f.adults[i]);
         let chief_bonus = if Some(p.id) == chief { CHIEF_STANDING } else { 1.0 };
         // A patron's food and attention are spread over their clients.
-        let attention = 1.0 / (1.0 + f.clients(i).len() as f32 / CLIENTS_PER_PATRON).sqrt();
-        f.expected[i] * chief_bonus * (0.5 + p.t(Trait::Generosity) / 100.0) * attention
+        let clients = f.clients(i);
+        let attention = 1.0 / (1.0 + clients.len() as f32 / CLIENTS_PER_PATRON).sqrt();
+        // Prospective clients look at how the patron's current clients are doing.
+        let hunger = if clients.is_empty() {
+            0.0
+        } else {
+            clients.iter().map(|&c| world.sim(f.adults[c as usize]).starvation.max(0.0)).sum::<f32>() / clients.len() as f32
+        };
+        let welfare = 1.0 / (1.0 + hunger);
+        // A well-stocked network store is security; an empty one is a warning.
+        let reserves = 1.0 + p.store / (p.store + STORE_HALF);
+        f.expected[i] * chief_bonus * (0.5 + p.t(Trait::Generosity) / 100.0) * attention * (1.0 + renown(p)) * welfare * reserves
     };
     for i in 0..f.len() {
         let id = f.adults[i];
@@ -290,7 +367,30 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
         {
             best = None;
         }
-        world.sim_mut(id).patron = best.map(|(j, _)| f.adults[j]);
+        let new_patron = best.map(|(j, _)| f.adults[j]);
+        if new_patron != my_patron {
+            change_patron(world, id, new_patron);
+        }
+    }
+}
+
+/// Switch patrons. Leaving a network with debts unpaid is a default: the
+/// network takes the loss and the debtor's credit is ruined. A faction leader
+/// who takes a patron brings their network's store into the new one.
+fn change_patron(world: &mut World, id: SimId, patron: Option<SimId>) {
+    let old_leader = leader_of(world, id);
+    let was_leader = old_leader == id;
+    world.sim_mut(id).patron = patron;
+    let new_leader = leader_of(world, id);
+    let sim = world.sim_mut(id);
+    if !was_leader && new_leader != old_leader && sim.debt > 0.0 {
+        let lost = std::mem::take(&mut sim.debt);
+        sim.credit = 0.0;
+        world.stats.defaulted += lost;
+    }
+    if was_leader && new_leader != id {
+        let store = std::mem::take(&mut world.sim_mut(id).store);
+        world.sim_mut(new_leader).store += store;
     }
 }
 
@@ -346,6 +446,8 @@ pub fn split(world: &mut World, f: &Factions, leader: usize) {
     world.next_tribe_id += 1;
     let mut tribe = Tribe::new(id, world.tribe.territory * share, world.tribe.election);
     tribe.food_store = world.tribe.food_store * share;
+    // A band that strikes out on its own starts with strong solidarity.
+    tribe.cohesion = (world.tribe.cohesion + 0.3).min(1.0);
     tribe.members = members.iter().copied().filter(|m| leaving.contains(m)).collect();
     world.tribe.territory -= tribe.territory;
     world.tribe.food_store -= tribe.food_store;
@@ -413,6 +515,34 @@ mod tests {
         f.release(&mut w);
         assert!(would_cycle(&w, m[0], m[2]), "m0 following m2 would make a loop");
         assert!(!would_cycle(&w, m[3], m[2]));
+    }
+
+    #[test]
+    fn marriage_allies_two_factions() {
+        let mut w = world(4);
+        let m = w.tribe.members.clone();
+        w.sim_mut(m[1]).patron = Some(m[0]);
+        w.sim_mut(m[3]).patron = Some(m[2]);
+        marriage_alliance(&mut w, m[1], m[3]);
+        marriage_alliance(&mut w, m[0], m[1]); // same faction: no alliance
+        assert_eq!(w.tribe.alliances, vec![(m[0].min(m[2]), m[0].max(m[2]))]);
+        assert_eq!(allies_of(&w, m[0]), vec![m[2]]);
+    }
+
+    #[test]
+    fn leaving_a_network_in_debt_is_a_default() {
+        let mut w = world(4);
+        let m = w.tribe.members.clone();
+        w.sim_mut(m[1]).patron = Some(m[0]);
+        w.sim_mut(m[1]).debt = 2.0;
+        change_patron(&mut w, m[1], Some(m[2]));
+        assert_eq!(w.sim(m[1]).debt, 0.0);
+        assert_eq!(w.sim(m[1]).credit, 0.0);
+        assert_eq!(w.stats.defaulted, 2.0);
+        // A leader who takes a patron brings their store along.
+        w.sim_mut(m[3]).store = 5.0;
+        change_patron(&mut w, m[3], Some(m[2]));
+        assert_eq!(w.sim(m[2]).store, 5.0);
     }
 
     #[test]

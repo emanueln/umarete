@@ -71,6 +71,13 @@ impl Trait {
 #[derive(Clone, Copy, Debug)]
 pub struct Traits([f32; Trait::COUNT]);
 
+#[cfg(test)]
+impl Traits {
+    pub fn set(&mut self, t: Trait, value: f32) {
+        self.0[t as usize] = value;
+    }
+}
+
 impl Index<Trait> for Traits {
     type Output = f32;
     fn index(&self, t: Trait) -> &f32 {

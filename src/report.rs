@@ -59,7 +59,22 @@ pub fn print_run(world: &World) {
 
     println!("--------POLITICS-------------");
     let reigns = world.all_reigns();
-    println!("Chiefs: {} (elected after a death: {}, took the seat by challenge: {})", reigns.len(), s.elections, s.successful_challenges);
+    let tribe_months: u32 = s.policy_months.iter().sum();
+    println!("Time without a chief: {:.0}% of tribe-months", pct(s.chiefless_months, tribe_months));
+    println!(
+        "Bids for leadership: {} (accepted by consent: {}, won by force: {}, defeated: {})",
+        s.bids,
+        s.bids_accepted,
+        s.bids_won,
+        s.bids - s.bids_accepted - s.bids_won
+    );
+    println!("Chiefs who died in office: succeeded by custom {}, leadership lapsed {}", s.successions, s.lapses);
+    println!(
+        "Chiefs: {} (took the seat by challenge: {}, deposed by a challenger too weak to rule: {})",
+        reigns.len(),
+        s.successful_challenges - s.depositions,
+        s.depositions
+    );
     println!("Average reign: {:.1} years, longest: {:.1} years", mean_years(&reigns), reigns.iter().max().copied().unwrap_or(0) as f32 / 12.0);
     println!(
         "Challenges: {} ({:.0}% succeeded, {:.1} allies joined per fight)",
@@ -69,11 +84,18 @@ pub fn print_run(world: &World) {
     );
     println!("Lone challenges (no one rallied): {} ({} succeeded)", s.lone_challenges, s.lone_successes);
     println!("Concessions won by factions: {}", s.concessions);
+    println!(
+        "Network lending: {:.0} food lent, {:.0} lost to defaults ({:.0}%); marriage alliances formed: {}",
+        s.lent,
+        s.defaulted,
+        if s.lent > 0.0 { 100.0 * s.defaulted / s.lent } else { 0.0 },
+        s.alliances_formed
+    );
     println!("Factions that split off: {} (tribes died out: {})", s.splits, s.tribes_extinct);
     let total_months: u32 = s.policy_months.iter().sum();
     let mix: Vec<String> =
         Policy::ALL.iter().map(|p| format!("{} {:.0}%", p.name(), pct(s.policy_months[*p as usize], total_months))).collect();
-    println!("Food policy over time: {}", mix.join(", "));
+    println!("Food policy over time (tribe-months): {}", mix.join(", "));
 
     println!("--------TRIBES---------------");
     let capacity: f32 = world.tribes.iter().map(|t| t.territory).sum();
@@ -98,13 +120,15 @@ pub fn print_run(world: &World) {
             None => "no chief".into(),
         };
         println!(
-            "{:<10} pop {:>5}  land {:>4.0}%  {:<9} {} factions (largest {})  {}",
+            "{:<10} pop {:>5}  land {:>4.0}%  cohesion {:.2}  {:<9} {} factions (largest {}), {} alliances  {}",
             t.name,
             pop,
             100.0 * t.territory / capacity.max(f32::EPSILON),
+            t.cohesion,
             t.policy.name(),
             factions,
             largest,
+            t.alliances.len(),
             chief
         );
     }
@@ -203,7 +227,7 @@ fn short(t: Trait) -> &'static str {
         Trait::Loyalty => "loyal",
         Trait::ParentalInvestment => "parent",
         Trait::Fertility => "fert",
-        Trait::KinPreference => "kinpref",
+        Trait::KinPreference => "kin",
     }
 }
 

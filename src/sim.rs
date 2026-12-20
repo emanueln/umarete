@@ -75,6 +75,14 @@ pub struct Sim {
     pub patron: Option<SimId>,
     /// Discontent of the faction this sim leads, if any.
     pub grievance: f32,
+    /// Standing earned by giving food away and feeding others. Decays slowly.
+    pub prestige: f32,
+    /// The mutual food store of the network this sim leads, if any.
+    pub store: f32,
+    /// Food borrowed from the network store and not yet repaid.
+    pub debt: f32,
+    /// How far the network trusts this sim to repay (0..1).
+    pub credit: f32,
     pub children: Vec<SimId>,
     /// The unborn child she is carrying, if any.
     pub carrying: Option<SimId>,
@@ -202,6 +210,10 @@ mod tests {
             partner: None,
             patron: None,
             grievance: 0.0,
+            prestige: 0.0,
+            store: 0.0,
+            debt: 0.0,
+            credit: 0.5,
             children: vec![],
             carrying: None,
             age: ages::ADULT,
@@ -251,6 +263,10 @@ mod tests {
                 partner: None,
                 patron: None,
                 grievance: 0.0,
+                prestige: 0.0,
+                store: 0.0,
+                debt: 0.0,
+                credit: 0.5,
                 children: vec![],
                 carrying: None,
                 age: ages::ADULT,

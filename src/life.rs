@@ -1,7 +1,7 @@
 //! Deaths, reproduction, mating and aging.
 
 use crate::genes::{Genome, Trait};
-use crate::politics;
+use crate::{politics, social};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::world::World;
 use rand::Rng;
@@ -15,8 +15,13 @@ pub fn handle_deaths(world: &mut World) {
     }
     for &id in &dead {
         if world.tribe.chief == Some(id) {
-            politics::end_reign(world);
+            politics::chief_died(world);
         }
+        // A dead leader's network store falls to the tribe; a dead debtor's debt is lost.
+        let (store, debt) = (world.sim(id).store, world.sim(id).debt);
+        world.tribe.food_store += store;
+        world.sim_mut(id).store = 0.0;
+        world.stats.defaulted += debt;
         // An unborn child dies with its mother.
         if let Some(fetus) = world.sim(id).carrying {
             world.kill(fetus, DeathCause::MotherDied);
@@ -129,6 +134,7 @@ pub fn mating_stage(world: &mut World) {
             women.swap_remove(pos);
             world.sim_mut(man).partner = Some(woman);
             world.sim_mut(woman).partner = Some(man);
+            social::marriage_alliance(world, man, woman);
         }
     }
 }

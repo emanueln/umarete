@@ -15,7 +15,7 @@ pub struct Config {
     pub capacity: f32,
     pub starting_population: u32,
     pub years: u32,
-    /// The founding tribe's election method. Tribes that split off inherit it.
+    /// The founding tribe's succession custom. Tribes that split off inherit it.
     pub election: ElectionMethod,
     /// Force a distribution policy instead of letting the chief decide.
     pub forced_policy: Option<Policy>,
@@ -32,6 +32,7 @@ pub struct Tribe {
     pub members: Vec<SimId>,
     /// This tribe's share of the biome's carrying capacity.
     pub territory: f32,
+    /// How a successor is picked when a chief dies and their network holds.
     pub election: ElectionMethod,
     pub food_store: f32,
     pub chief: Option<SimId>,
@@ -41,6 +42,15 @@ pub struct Tribe {
     pub policy: Policy,
     /// Until this month the chief shares food equally, having given in to a faction.
     pub concession_until: u32,
+    /// Direct clients of a chief who just died. If their network still holds
+    /// together, the tribe's custom picks a successor from it; otherwise
+    /// leadership lapses.
+    pub vacated_network: Vec<SimId>,
+    /// Faction leaders bound by a marriage between their networks.
+    pub alliances: Vec<(SimId, SimId)>,
+    /// Group solidarity (Ibn Khaldun's asabiyyah), 0..1. Rises under hardship,
+    /// erodes with prosperity and size.
+    pub cohesion: f32,
 }
 
 impl Tribe {
@@ -56,6 +66,9 @@ impl Tribe {
             last_chief: None,
             policy: Policy::Merit,
             concession_until: 0,
+            vacated_network: Vec::new(),
+            alliances: Vec::new(),
+            cohesion: 0.5,
         }
     }
 }
@@ -88,10 +101,23 @@ pub struct Stats {
     /// Lifespans (months) of sims who died after being born.
     pub lifespan_total: u64,
     pub born_deaths: u32,
-    pub elections: u32,
+    /// Bids for leadership by strong networks in a chiefless tribe.
+    pub bids: u32,
+    /// Bids nobody resisted: leadership by prestige.
+    pub bids_accepted: u32,
+    /// Bids that beat a counter-coalition: leadership by force.
+    pub bids_won: u32,
+    /// Chiefs succeeded by custom because their network held together.
+    pub successions: u32,
+    /// Chiefs whose death left the tribe without a leader.
+    pub lapses: u32,
+    /// Months tribes spent without a chief.
+    pub chiefless_months: u32,
     pub challenges: u32,
     /// Challenges won by the challenger, who then took the seat.
     pub successful_challenges: u32,
+    /// Chiefs deposed by a challenger too weakly backed to rule.
+    pub depositions: u32,
     /// Challenges by someone nobody rallied behind.
     pub lone_challenges: u32,
     pub lone_successes: u32,
@@ -99,6 +125,11 @@ pub struct Stats {
     pub allies_in_challenges: u32,
     /// Times a chief gave in to a faction and shared food equally for a while.
     pub concessions: u32,
+    /// Food lent from network stores, and lost to defaults.
+    pub lent: f32,
+    pub defaulted: f32,
+    /// Marriages that allied two factions.
+    pub alliances_formed: u32,
     /// Factions that left to found their own tribe.
     pub splits: u32,
     pub tribes_extinct: u32,
@@ -166,6 +197,10 @@ impl World {
             partner: None,
             patron: None,
             grievance: 0.0,
+            prestige: 0.0,
+            store: 0.0,
+            debt: 0.0,
+            credit: 0.5,
             children: Vec::new(),
             carrying: None,
             age,

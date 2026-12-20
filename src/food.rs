@@ -14,6 +14,20 @@ use std::collections::HashSet;
 /// Fraction of kin's food need the chief additionally wastes on status, scaled by ambition.
 const TRIBUTE: f32 = 0.25;
 
+/// How much a member with perfect credit may owe their network, in months of food.
+const CREDIT_LIMIT: f32 = 3.0;
+/// Credit restored per unit of food repaid.
+const CREDIT_GAIN: f32 = 0.05;
+/// Monthly speed at which cohesion moves towards its target.
+const COHESION_RATE: f32 = 0.01;
+/// Tribe size beyond which crowding starts to erode cohesion.
+const COHESIVE_SIZE: f32 = 30.0;
+/// Share of a client's surplus passed up to their patron, scaled by loyalty.
+const CLIENT_DUES: f32 = 0.2;
+/// Monthly retention of prestige.
+const PRESTIGE_DECAY: f32 = 0.98;
+/// Prestige per unit of food contributed to a pooled store.
+const POOLED_PRESTIGE: f32 = 0.5;
 /// Share of production a parent with maximal parental investment holds back for
 /// their own children when the chief pools food.
 const MAX_WITHHELD: f32 = 0.5;
@@ -48,16 +62,71 @@ pub fn food_stage(world: &mut World) {
         index[id as usize] = i as u32;
     }
 
+    // Who answers for each member's borrowing: themselves, or for a child, the
+    // parent (mother first) who is in the tribe. Children belong to that
+    // parent's network.
+    let debtor: Vec<usize> = members
+        .iter()
+        .enumerate()
+        .map(|(i, &id)| {
+            let s = world.sim(id);
+            if s.is_adult() {
+                return i;
+            }
+            [s.mother, s.father]
+                .into_iter()
+                .flatten()
+                .find_map(|p| match index[p as usize] {
+                    NOT_MEMBER => None,
+                    j => Some(j as usize),
+                })
+                .unwrap_or(i)
+        })
+        .collect();
+    // Each member's faction leader (as a position), and network sizes.
+    let leader: Vec<usize> = debtor
+        .iter()
+        .enumerate()
+        .map(|(i, &d)| match index[social::leader_of(world, members[d]) as usize] {
+            NOT_MEMBER => i,
+            j => j as usize,
+        })
+        .collect();
+    let mut net_size = vec![0u32; members.len()];
+    for &l in &leader {
+        net_size[l] += 1;
+    }
+
     let policy = world.tribe.policy;
     world.stats.policy_months[policy as usize] += 1;
-    let ctx = Ctx { members: &members, index: &index, needs: &needs, production: &production, recovery: &recovery };
+    let ctx = Ctx {
+        members: &members,
+        index: &index,
+        needs: &needs,
+        production: &production,
+        recovery: &recovery,
+        leader: &leader,
+        net_size: &net_size,
+        debtor: &debtor,
+    };
     let alloc = match policy {
         Policy::Merit => merit(world, &ctx),
         Policy::Equal => equal(world, &ctx),
         Policy::Need => by_need(world, &ctx),
         Policy::KinFirst => kin_first(world, &ctx),
     };
-    eat(world, &members, &needs, &alloc);
+    // Prestige: under pooled policies, sims who put in more than they take are
+    // seen feeding the tribe. (Under merit, gifts to clients count instead.)
+    // Prestige fades unless renewed.
+    for (i, &id) in members.iter().enumerate() {
+        let sim = world.sim_mut(id);
+        sim.prestige *= PRESTIGE_DECAY;
+        if policy != Policy::Merit {
+            sim.prestige += POOLED_PRESTIGE * (production[i] - alloc[i]).max(0.0);
+        }
+    }
+    eat(world, &ctx, &alloc);
+    update_cohesion(world, &ctx);
     for &id in &members {
         index[id as usize] = NOT_MEMBER;
     }
@@ -72,6 +141,9 @@ struct Ctx<'a> {
     needs: &'a [f32],
     production: &'a [f32],
     recovery: &'a [f32],
+    leader: &'a [usize],
+    net_size: &'a [u32],
+    debtor: &'a [usize],
 }
 
 /// Indices of a sim's living, born, not-yet-adult children.
@@ -145,7 +217,21 @@ fn merit(world: &mut World, c: &Ctx) -> Vec<f32> {
             alloc[i] -= given;
         }
     }
-    for (patron, clients) in client_groups(world, c) {
+    let groups = client_groups(world, c);
+    // Clients with a surplus pass a share up to their patron: the patron gains
+    // from their clients doing well.
+    for (patron, clients) in &groups {
+        for &j in clients {
+            let surplus = alloc[j] - c.needs[j];
+            if surplus > 0.0 {
+                let share = surplus * CLIENT_DUES * world.sim(c.members[j]).t(Trait::Loyalty) / 100.0;
+                alloc[j] -= share;
+                alloc[*patron] += share;
+            }
+        }
+    }
+    let mut gifts = vec![0.0f32; c.members.len()];
+    for (patron, clients) in groups {
         let surplus = alloc[patron] - c.needs[patron];
         if surplus <= 0.0 {
             continue;
@@ -160,14 +246,41 @@ fn merit(world: &mut World, c: &Ctx) -> Vec<f32> {
             let give = (c.needs[j] - alloc[j]).max(0.0).min(budget);
             alloc[j] += give;
             alloc[patron] -= give;
+            gifts[patron] += give;
             budget -= give;
             if budget <= 0.0 {
                 break;
             }
         }
     }
+    for (i, gift) in gifts.into_iter().enumerate() {
+        world.sim_mut(c.members[i]).prestige += gift;
+    }
     let mut order: Vec<usize> = (0..c.members.len()).collect();
     order.shuffle(&mut world.rng);
+    // Network members still short borrow from their network's mutual store, as
+    // far as their credit allows. The leader, as its keeper, draws freely.
+    for &i in &order {
+        let deficit = c.needs[i] - alloc[i];
+        let l = c.leader[i];
+        if deficit <= 0.0 || c.net_size[l] < 2 {
+            continue;
+        }
+        let d = c.debtor[i];
+        let available = world.sim(c.members[l]).store;
+        let borrower = world.sim(c.members[d]);
+        let limit = if l == d { f32::INFINITY } else { (CREDIT_LIMIT * borrower.credit - borrower.debt).max(0.0) };
+        let take = deficit.min(available).min(limit);
+        if take <= 0.0 {
+            continue;
+        }
+        world.sim_mut(c.members[l]).store -= take;
+        alloc[i] += take;
+        if l != d {
+            world.sim_mut(c.members[d]).debt += take;
+            world.stats.lent += take;
+        }
+    }
     let mut store = world.tribe.food_store;
     for i in order {
         let take = (c.needs[i] - alloc[i]).max(0.0).min(store);
@@ -280,24 +393,56 @@ fn fill_sequential(alloc: &mut [f32], order: &[usize], want: &[f32], pool: &mut 
 }
 
 /// Apply what each sim actually ate: deficits become starvation, surpluses
-/// rebuild reserves (down to -1) and anything beyond that goes to the store.
-fn eat(world: &mut World, members: &[SimId], needs: &[f32], alloc: &[f32]) {
+/// rebuild reserves (down to -1). Anything beyond that first repays debts to
+/// the sim's network, then goes into the network's mutual store, or into the
+/// tribe's store for those outside any network.
+fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
     let mut starved = Vec::new();
-    for (i, &id) in members.iter().enumerate() {
-        let diff = alloc[i] - needs[i];
+    for (i, &id) in c.members.iter().enumerate() {
+        let diff = alloc[i] - c.needs[i];
         let sim = world.sim_mut(id);
         sim.starvation -= diff;
         if sim.starvation > sim.starvation_limit() {
             starved.push((id, sim.age));
-        } else if sim.starvation < -1.0 {
-            let excess = -1.0 - sim.starvation;
-            sim.starvation = -1.0;
-            world.tribe.food_store += excess;
+            continue;
         }
+        if sim.starvation >= -1.0 {
+            continue;
+        }
+        let mut excess = -1.0 - sim.starvation;
+        sim.starvation = -1.0;
+        let l = c.leader[i];
+        if c.net_size[l] < 2 {
+            world.tribe.food_store += excess;
+            continue;
+        }
+        let repay = excess.min(sim.debt);
+        if repay > 0.0 {
+            sim.debt -= repay;
+            sim.credit = (sim.credit + CREDIT_GAIN * repay).min(1.0);
+            excess -= repay;
+        }
+        world.sim_mut(c.members[l]).store += repay + excess;
     }
     for (id, age) in starved {
         let cause = if age >= ages::ADULT { DeathCause::Starvation } else { DeathCause::ChildhoodStarvation };
         world.kill(id, cause);
     }
-    world.tribe.food_store *= 1.0 - world.cfg.spoilage;
+    let keep = 1.0 - world.cfg.spoilage;
+    world.tribe.food_store *= keep;
+    for &id in c.members {
+        world.sim_mut(id).store *= keep;
+    }
+}
+
+/// Asabiyyah: solidarity drifts towards a target that rises with hardship and
+/// falls with prosperity and with the size of the tribe.
+fn update_cohesion(world: &mut World, c: &Ctx) {
+    let n = c.members.len() as f32;
+    let hardship = c.members.iter().map(|&id| world.sim(id).starvation.max(0.0)).sum::<f32>() / n;
+    let stores = world.tribe.food_store + c.members.iter().map(|&id| world.sim(id).store).sum::<f32>();
+    let prosperity = (stores / c.needs.iter().sum::<f32>().max(0.01)).min(3.0);
+    let crowding = (n / COHESIVE_SIZE).ln().max(0.0);
+    let target = (0.5 + 1.5 * hardship - 0.15 * prosperity - 0.1 * crowding).clamp(0.05, 1.0);
+    world.tribe.cohesion += COHESION_RATE * (target - world.tribe.cohesion);
 }
