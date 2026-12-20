@@ -80,9 +80,8 @@ ambition and by the odds of winning (squared), and damped by friendship:
 - **Raid**: driven by hunger at home, the neighbour's food stores and hostility.
   The leader and their rallied following fight the defenders. Winners carry off
   half the neighbour's stores (up to 3 food per raider), which go into the
-  leader's network store, and take up to 3 young **captives**, one per 4 raiders.
-  A captive is bound to the raid leader as a client for 10 years, pays heavy dues
-  and can't leave or take part in politics.
+  leader's network store, and take up to 3 young **captives**, one per 4 raiders
+  (see below).
 - **Fight over land**: driven by crowding and by how much better the neighbour's
   best border parcel is than the tribe's own land. While open land remains, only
   a parcel at least 20% better is worth a fight. The whole band turns out, and
@@ -91,6 +90,22 @@ ambition and by the odds of winning (squared), and damped by friendship:
   better, with ambition of at least 60. Everyone turns out. Winners absorb the
   losers' people and land, and the losing leaders become vassals (clients of the
   conqueror) with a grievance. Conquest is rare by design at the band level.
+
+**Captives** are aged from about 6 (old enough to forage; raiders don't carry
+off infants) to 25, never the losing chief, and 80% of the time a girl or young
+woman if there is one. A captive is bound for 10 years: their captor is their
+patron and they can't change it, they pay half their food surplus as dues, and
+they can't lead, challenge, tinker, teach, keep gift partners, marry abroad or
+flee. They keep their genes and what they know, so captives carry techniques
+between tribes. They may marry within their new tribe, and their children are
+free. **Marriage by capture**: a captive woman of age is taken as a wife by a
+single man of the war party, the leader first, and is bound to her husband.
+Because marriage is monogamous, few raiders are single, so most captive women
+marry later, in the usual way. When a captor dies, their captives pass to their
+eldest adult child in the tribe, else their partner, else their own patron, and
+go free if there is no heir (or the heir would be the captive's own child). A
+captive whose captor leaves the tribe goes free. After 10 years captives are
+ordinary members; nobody goes home.
 
 Defenders turn out at 30% to 80% depending on their tribe's cohesion, and have a
 1.25x home advantage. Battles are decided by each side's total combat power

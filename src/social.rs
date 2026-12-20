@@ -162,7 +162,11 @@ impl Factions {
             if pos[p as usize] != NONE && Some(id) != chief && p != id {
                 patron[i] = pos[p as usize];
             } else {
-                world.sim_mut(id).patron = None;
+                // A captive whose captor is gone (and left no heir) goes free.
+                let month = world.month;
+                let s = world.sim_mut(id);
+                s.patron = None;
+                s.bound_until = s.bound_until.min(month);
             }
         }
 

@@ -154,6 +154,12 @@ pub struct Stats {
     pub land_fights: u32,
     pub land_fights_won: u32,
     pub captives: u32,
+    /// Of the captives, girls and women, and women married to a man of the war party.
+    pub female_captives: u32,
+    pub captive_wives: u32,
+    /// Captives whose captor died: passed to an heir, or set free.
+    pub captives_inherited: u32,
+    pub captives_freed: u32,
     pub loot: f32,
     pub conquests: u32,
     pub conquests_failed: u32,

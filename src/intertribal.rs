@@ -8,7 +8,7 @@
 use crate::genes::Trait;
 use crate::land::NO_OWNER;
 use crate::{exchange, life};
-use crate::sim::{DeathCause, SimId};
+use crate::sim::{DeathCause, SimId, ages};
 use crate::social::{self, Factions};
 use crate::world::World;
 use rand::Rng;
@@ -42,6 +42,10 @@ const RAIDERS_PER_CAPTIVE: usize = 4;
 const MAX_CAPTIVES: usize = 3;
 /// Captives are taken young (under 25) and bound to their captor for 10 years.
 const CAPTIVE_MAX_AGE: u32 = 300;
+/// Captives are at least old enough to forage: raiders don't carry off infants.
+const CAPTIVE_MIN_AGE: u32 = ages::FORAGING;
+/// Chance each captive taken is a girl or young woman, if there is one to take.
+const FEMALE_CAPTIVES: f64 = 0.8;
 const BOND_MONTHS: u32 = 120;
 /// Relation damage from a raid or war, and the warmth a marriage brings.
 const RAID_HOSTILITY: f32 = 0.5;
@@ -350,25 +354,63 @@ fn plunder(world: &mut World, a: usize, b: usize, leader: SimId, party: &[SimId]
         world.stats.loot += take;
     }
 
+    // Captives: children old enough to walk the distance and young adults,
+    // mostly girls and young women.
     let chief = world.tribes[b].chief;
-    let mut young: Vec<SimId> = world.tribes[b]
+    let (mut women, mut men): (Vec<SimId>, Vec<SimId>) = world.tribes[b]
         .members
         .iter()
         .copied()
         .filter(|&id| {
             let s = world.sim(id);
-            s.alive && s.is_born() && s.age < CAPTIVE_MAX_AGE && Some(id) != chief
+            s.alive && (CAPTIVE_MIN_AGE..CAPTIVE_MAX_AGE).contains(&s.age) && Some(id) != chief
         })
-        .collect();
-    young.shuffle(&mut world.rng);
+        .partition(|&id| world.sim(id).is_female());
+    women.shuffle(&mut world.rng);
+    men.shuffle(&mut world.rng);
     let month = world.month;
-    for captive in young.into_iter().take((raiders / RAIDERS_PER_CAPTIVE).min(MAX_CAPTIVES)) {
+    for _ in 0..(raiders / RAIDERS_PER_CAPTIVE).min(MAX_CAPTIVES) {
+        let first_women = world.rng.gen_bool(FEMALE_CAPTIVES);
+        let captive = match (first_women, women.is_empty(), men.is_empty()) {
+            (_, true, true) => break,
+            (true, false, _) | (false, false, true) => women.pop(),
+            _ => men.pop(),
+        }
+        .expect("one list is non-empty");
         move_sim(world, b, a, captive);
         let s = world.sim_mut(captive);
         s.patron = Some(leader);
         s.bound_until = month + BOND_MONTHS;
         world.stats.captives += 1;
+        if world.sim(captive).is_female() {
+            world.stats.female_captives += 1;
+            marry_captive(world, a, captive, leader, party);
+        }
     }
+}
+
+/// Marriage by capture: a captive woman of age is taken as a wife by a single
+/// man of the war party, the leader first. She is bound to her husband.
+fn marry_captive(world: &mut World, a: usize, captive: SimId, leader: SimId, party: &[SimId]) {
+    let month = world.month;
+    if !world.sim(captive).is_adult() || world.sim(captive).partner.is_some() {
+        return;
+    }
+    let single = |world: &World, id: SimId| {
+        let s = world.sim(id);
+        s.alive && !s.is_female() && s.is_adult() && s.partner.is_none() && !s.is_grieving(month) && world.tribes[a].members.contains(&id)
+    };
+    let husband = if single(world, leader) {
+        Some(leader)
+    } else {
+        let singles: Vec<SimId> = party.iter().copied().filter(|&id| single(world, id)).collect();
+        singles.choose(&mut world.rng).copied()
+    };
+    let Some(husband) = husband else { return };
+    world.sim_mut(captive).partner = Some(husband);
+    world.sim_mut(husband).partner = Some(captive);
+    world.sim_mut(captive).patron = Some(husband);
+    world.stats.captive_wives += 1;
 }
 
 /// Conquest: the defeated tribe and its land are absorbed. Its chief and
@@ -675,6 +717,59 @@ mod tests {
         set(&mut w, 50.0, 50.0);
         let let_in = (0..1000).filter(|_| find_sponsor(&mut w, 1).is_some()).count();
         assert!((150..350).contains(&let_in), "an average tribe takes about a quarter, got {let_in}");
+    }
+
+    #[test]
+    fn raiders_take_young_women_as_wives_but_not_infants() {
+        use crate::sim::Sex;
+        let mut w = two_tribes();
+        let victims = w.tribes[0].members.clone();
+        let raiders = w.tribes[1].members.clone();
+        for &id in &victims {
+            w.sim_mut(id).age = 600; // too old to be taken
+            w.sim_mut(id).partner = None;
+        }
+        let (infant, woman) = (victims[0], victims[1]);
+        w.sim_mut(infant).age = 20;
+        w.sim_mut(woman).age = ages::ADULT + 24;
+        w.sim_mut(woman).sex = Sex::Female;
+        let leader = raiders[0];
+        w.sim_mut(leader).sex = Sex::Male;
+        w.sim_mut(leader).partner = None;
+        w.sim_mut(leader).grieving_until = 0;
+        plunder(&mut w, 1, 0, leader, &raiders);
+        assert!(w.tribes[0].members.contains(&infant), "infants are not carried off");
+        assert!(w.tribes[1].members.contains(&woman));
+        assert_eq!(w.sim(woman).partner, Some(leader), "the single leader takes her as a wife");
+        assert_eq!(w.sim(woman).patron, Some(leader));
+        assert!(w.sim(woman).is_bound(w.month));
+    }
+
+    #[test]
+    fn a_dead_captors_captives_pass_to_an_heir_or_go_free() {
+        let mut w = two_tribes();
+        let m = w.tribes[1].members.clone();
+        let (captor, son, captive, other_captor, other_captive) = (m[0], m[1], m[2], m[3], m[4]);
+        for &id in &m {
+            w.sim_mut(id).mother = None;
+            w.sim_mut(id).father = None;
+            w.sim_mut(id).children.clear();
+            w.sim_mut(id).partner = None;
+        }
+        w.sim_mut(captor).children.push(son);
+        w.sim_mut(son).father = Some(captor);
+        for (c, by) in [(captive, captor), (other_captive, other_captor)] {
+            w.sim_mut(c).patron = Some(by);
+            w.sim_mut(c).bound_until = w.month + 100;
+        }
+        w.activate(1);
+        w.kill(captor, DeathCause::Raid);
+        w.kill(other_captor, DeathCause::Raid);
+        life::handle_deaths(&mut w);
+        assert_eq!(w.sim(captive).patron, Some(son), "the son inherits");
+        assert!(w.sim(captive).is_bound(w.month));
+        assert_eq!(w.sim(other_captive).patron, None, "no heir: free");
+        assert!(!w.sim(other_captive).is_bound(w.month));
     }
 
     #[test]

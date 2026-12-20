@@ -26,6 +26,7 @@ pub fn handle_deaths(world: &mut World) {
         if let Some(fetus) = world.sim(id).carrying {
             world.kill(fetus, DeathCause::MotherDied);
         }
+        pass_on_captives(world, id);
     }
     world.tribe.members.retain(|&id| world.sims[id as usize].alive);
 
@@ -37,6 +38,53 @@ pub fn handle_deaths(world: &mut World) {
             let sim = world.sim_mut(id);
             sim.partner = None;
             sim.grieving_until = month + ages::GRIEF_MONTHS;
+        }
+    }
+}
+
+/// A dead captor's captives pass to their heir: their eldest adult child in
+/// the tribe, else their partner, else their own patron. With no heir, or if
+/// the heir would be the captive's own child, the captives go free.
+fn pass_on_captives(world: &mut World, dead: SimId) {
+    let month = world.month;
+    let captives: Vec<SimId> = world
+        .tribe
+        .members
+        .iter()
+        .copied()
+        .filter(|&id| {
+            let s = world.sim(id);
+            s.alive && s.patron == Some(dead) && s.is_bound(month)
+        })
+        .collect();
+    if captives.is_empty() {
+        return;
+    }
+    let in_tribe = |world: &World, id: SimId| {
+        let s = world.sim(id);
+        s.alive && s.is_adult() && world.tribe.members.contains(&id)
+    };
+    let d = world.sim(dead);
+    let mut heirs: Vec<SimId> = d.children.iter().copied().filter(|&c| in_tribe(world, c)).collect();
+    heirs.sort_by_key(|&c| std::cmp::Reverse(world.sim(c).age));
+    heirs.extend(d.partner.filter(|&p| in_tribe(world, p)));
+    heirs.extend(d.patron.filter(|&p| in_tribe(world, p)));
+    for captive in captives {
+        let heir = heirs.iter().copied().find(|&h| {
+            let s = world.sim(h);
+            h != captive && s.mother != Some(captive) && s.father != Some(captive) && !world.sim(h).is_bound(month)
+        });
+        let s = world.sim_mut(captive);
+        match heir {
+            Some(h) => {
+                s.patron = Some(h);
+                world.stats.captives_inherited += 1;
+            }
+            None => {
+                s.patron = None;
+                s.bound_until = month;
+                world.stats.captives_freed += 1;
+            }
         }
     }
 }

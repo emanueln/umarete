@@ -113,6 +113,14 @@ pub fn print_run(world: &World) {
         "Raids: {} ({} succeeded), {} captives taken, {:.0} food carried off",
         s.raids, s.raids_won, s.captives, s.loot
     );
+    println!(
+        "Captives: {} girls and women ({} married to a raider), {} boys and men; on a captor's death {} passed to an heir, {} went free",
+        s.female_captives,
+        s.captive_wives,
+        s.captives - s.female_captives,
+        s.captives_inherited,
+        s.captives_freed
+    );
     println!("Fights over land: {} ({} parcels taken)", s.land_fights, s.land_fights_won);
     println!("Wars of conquest: {} won, {} failed", s.conquests, s.conquests_failed);
     println!(
