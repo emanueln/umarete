@@ -21,7 +21,7 @@ use crate::marriage;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
 use crate::tech::{self, Tech};
-use crate::world::World;
+use crate::world::{ChronicleKind, World, people, person};
 use rand::Rng;
 use rand::seq::SliceRandom;
 
@@ -141,6 +141,42 @@ pub fn grain_keeper(world: &World, id: SimId) -> Option<SimId> {
     std::iter::once(id)
         .chain(marriage::spouses(world.sim(id)))
         .find(|&k| world.sim(k).alive && world.sim(k).grain > 0.0)
+}
+
+/// Months before the harvest in which a crop is ripe enough to eat.
+const RIPE: u32 = 2;
+
+fn standing(f: &Field) -> f32 {
+    if f.sown.is_some_and(|age| age + RIPE >= GROWING) {
+        f.plots as f32 * harvest_per_plot(f.seed) * f.density * f.growth
+    } else {
+        0.0
+    }
+}
+
+/// The fullest ripening field of a sim's household: whose it is, the parcel,
+/// and the food standing in it.
+pub fn ripe_field(world: &World, id: SimId) -> Option<(SimId, usize, f32)> {
+    std::iter::once(id)
+        .chain(marriage::spouses(world.sim(id)))
+        .filter(|&k| world.sim(k).alive)
+        .flat_map(|k| world.sim(k).fields.iter().map(move |f| (k, f.cell, standing(f))))
+        .filter(|x| x.2 > 0.0)
+        .max_by(|a, b| a.2.total_cmp(&b.2))
+}
+
+/// Someone cuts this much of a household's ripening crop on a parcel; the
+/// harvest will be that much smaller.
+pub fn cut_crop(world: &mut World, farmer: SimId, cell: usize, food: f32) {
+    let mut left = food;
+    for f in world.sim_mut(farmer).fields.iter_mut().filter(|f| f.cell == cell) {
+        let there = standing(f);
+        if there > 0.0 {
+            let cut = left.min(there);
+            f.growth *= 1.0 - cut / there;
+            left -= cut;
+        }
+    }
 }
 
 pub fn same_household(world: &World, a: SimId, b: SimId) -> bool {
@@ -290,9 +326,9 @@ fn plan(world: &mut World, adults: &[SimId], last: bool) {
     }
     if world.stats.first_farm.is_none() {
         world.stats.first_farm = Some((world.month / 12, world.tribe.name.clone()));
-        let (who, tribe, tribe_id) = (world.sim(head).name.clone(), world.tribe.name.clone(), world.tribe.id);
-        let text = format!("{who} of the {tribe} sowed the first fields anyone worked");
-        world.chronicle(crate::world::ChronicleKind::World, Some(tribe_id), Some(head), text);
+        let tribe = world.tribe.id;
+        let text = format!("{} of the {} sowed the first fields anyone ever worked", person(head), people(tribe));
+        world.chronicle(ChronicleKind::Discovery, 3, tribe, text);
     }
 }
 

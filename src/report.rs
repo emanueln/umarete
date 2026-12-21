@@ -7,9 +7,9 @@ use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sim};
 use crate::tech::{self, Tech};
 use crate::wild;
-use crate::world::{Branch, ChronicleKind, Ending, Founder, World};
+use crate::violence::FeudEnd;
+use crate::world::{Ending, Founder, World};
 use std::io::{self, Write};
-use std::path::Path;
 
 fn pct(part: u32, whole: u32) -> f32 {
     if whole == 0 { 0.0 } else { 100.0 * part as f32 / whole as f32 }
@@ -574,6 +574,28 @@ pub fn print_comparison(worlds: &[World]) {
     );
     let rates = [0, 1, 2].map(|k| thefts_per_100(sum(&|s| s.thefts[k]), sum(&|s| s.adult_months[k])));
     println!("Thefts a year per 100 adults in mild tribes {:.1}, middling {:.1}, harsh {:.1}", rates[0], rates[1], rates[2]);
+    let by_band = |f: &dyn Fn(&crate::world::Stats, usize) -> u32| {
+        [0, 1, 2].map(|k| thefts_per_100(sum(&|s| f(s, k)), sum(&|s| s.adult_months[k])))
+    };
+    let (attacks, killings) = (by_band(&|s, k| s.attacks_at_home[k]), by_band(&|s, k| s.killings[k]));
+    println!(
+        "Attacks over a grudge a year per 100 adults in mild tribes {:.2}, middling {:.2}, harsh {:.2}; killings {:.3}, {:.3}, {:.3}",
+        attacks[0], attacks[1], attacks[2], killings[0], killings[1], killings[2]
+    );
+    let feuds = |chiefless: bool| {
+        let began = worlds.iter().flat_map(|w| &w.feuds).filter(|f| f.answered() && f.chiefless == chiefless).count();
+        let years = worlds.iter().map(|w| w.stats.chief_months[!chiefless as usize]).sum::<u64>() as f32 / 12_000.0;
+        began as f32 / years.max(0.001)
+    };
+    println!("Feuds begun a year per 1,000 adults: {:.2} under a chief, {:.2} without one", feuds(false), feuds(true));
+    let tempers: Vec<String> = TEMPERS
+        .iter()
+        .map(|&(label, of)| {
+            let (n, kids) = family_size(worlds, of);
+            format!("{label} {kids:.2} ({n:.0})")
+        })
+        .collect();
+    println!("Children who grew up, by whether they ever attacked anyone: {}", tempers.join(", "));
     let lives: Vec<(f32, f32)> = PAST.iter().map(|&(_, of)| family_size(worlds, of)).collect();
     let lives: Vec<String> = PAST.iter().zip(lives).map(|((label, _), (n, kids))| format!("{label} {kids:.2} ({n:.0})")).collect();
     println!("Children who grew up, for people who reached {SETTLED_AGE}: {}", lives.join(", "));
@@ -693,11 +715,13 @@ fn print_crime(world: &World) {
     let thefts = s.food_thefts + s.goods_thefts;
     println!("--------CRIME----------------");
     println!(
-        "Thefts: {} of food ({:.0} in all; {} from granaries, {:.0} of grain), {} of tools and clothes; {:.1} a year per 100 adults",
+        "Thefts: {} of food ({:.0} in all; {} from granaries, {:.0} of grain; {} from fields before the harvest, {:.0} of crops), {} of tools and clothes; {:.1} a year per 100 adults",
         s.food_thefts,
         s.food_stolen,
         s.grain_thefts,
         s.grain_stolen,
+        s.crop_thefts,
+        s.crops_stolen,
         s.goods_thefts,
         thefts_per_100(thefts, s.adult_months.iter().sum())
     );
@@ -732,7 +756,76 @@ fn print_crime(world: &World) {
         })
         .collect();
     println!("Children who grew up, for people who reached {SETTLED_AGE}: {}", lives.join(", "));
+    print_violence(world);
 }
+
+/// Attacks and killings over grudges, and the feuds they grew into.
+fn print_violence(world: &World) {
+    let s = &world.stats;
+    let bands = ["mild", "middling", "harsh"];
+    let by_band: Vec<String> = (0..3)
+        .filter(|&b| s.adult_months[b] > 0)
+        .map(|b| {
+            format!(
+                "{} in {} tribes ({:.1} and {:.2} a year per 100 adults)",
+                s.killings[b],
+                bands[b],
+                thefts_per_100(s.attacks_at_home[b], s.adult_months[b]),
+                thefts_per_100(s.killings[b], s.adult_months[b])
+            )
+        })
+        .collect();
+    println!(
+        "Attacks over a grudge: {} inside tribes, {} across borders; {} of them were revenge for blood",
+        s.attacks_at_home.iter().sum::<u32>(),
+        s.attacks_abroad,
+        s.vengeance
+    );
+    println!(
+        "Killed in them: {}, and {} across borders; nobody was ever blamed for {}",
+        by_band.join(", "),
+        s.killings_abroad,
+        s.unsolved
+    );
+    let feuds: Vec<_> = world.feuds.iter().filter(|f| f.answered()).collect();
+    if !feuds.is_empty() {
+        let n = feuds.len() as f32;
+        let years = feuds.iter().map(|f| f.ended.map_or(world.month, |e| e.0) - f.started).sum::<u32>() as f32 / 12.0 / n;
+        let deaths: Vec<u32> = feuds.iter().map(|f| f.deaths.iter().sum()).collect();
+        let ended = |how: fn(FeudEnd) -> bool| feuds.iter().filter(|f| f.ended.is_some_and(|e| how(e.1))).count();
+        let rate = |chief: usize| {
+            let began = feuds.iter().filter(|f| f.chiefless != (chief == 1)).count();
+            began as f32 / (s.chief_months[chief].max(1) as f32 / 12.0 / 1000.0)
+        };
+        println!(
+            "Feuds: {} acts of revenge were answered and became one, lasting {years:.1} years and costing {:.1} lives on average (most: {}); {} between tribes",
+            feuds.len(),
+            deaths.iter().sum::<u32>() as f32 / n,
+            deaths.iter().max().unwrap_or(&0),
+            feuds.iter().filter(|f| f.tribes[0] != f.tribes[1]).count()
+        );
+        println!(
+            "They ended by a shared boss {}, by blood money {}, by moving apart {}, by being forgotten {}; begun per 1,000 adults a year {:.2} under a chief, {:.2} without one",
+            ended(|e| matches!(e, FeudEnd::Settled(_))),
+            ended(|e| e == FeudEnd::Paid),
+            ended(|e| e == FeudEnd::Apart),
+            ended(|e| e == FeudEnd::Faded),
+            rate(1),
+            rate(0)
+        );
+    }
+    println!("To get out of a feud, {} families moved camp and {} left their tribe", s.feud_moves, s.feud_splits);
+    let lives: Vec<String> = TEMPERS
+        .iter()
+        .map(|&(label, of)| {
+            let (n, kids) = family_size(std::slice::from_ref(world), of);
+            format!("{label} {kids:.2} ({n:.0} people)")
+        })
+        .collect();
+    println!("Children who grew up, by whether they ever attacked anyone: {}", lives.join(", "));
+}
+
+const TEMPERS: [Past; 2] = [("never", |s| s.attacks == 0), ("did", |s| s.attacks > 0)];
 
 /// Age in years by which most people have had their children. Families are
 /// compared only among those who reached it, since a long life gives more
@@ -858,299 +951,6 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     }
     Ok(())
 }
-
-fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
-}
-
-/// A self-contained web page chronicling one run: every notable event in
-/// order, an index of tribes (founded, peak, chief now, how it ended) and of
-/// the people who appear most, with search and tribe/kind filters so one
-/// tribe's or one person's history can be followed through the list.
-pub fn write_chronicle(world: &World, path: &Path) -> io::Result<()> {
-    use std::collections::HashMap;
-    let esc = esc;
-    let mut kind_counts: HashMap<ChronicleKind, usize> = HashMap::new();
-    let mut tribe_counts: HashMap<u32, usize> = HashMap::new();
-    // People are counted by sim id, never by name: different sims share names.
-    let mut people: HashMap<crate::sim::SimId, usize> = HashMap::new();
-    for e in &world.chronicle {
-        *kind_counts.entry(e.kind).or_default() += 1;
-        if let Some(t) = e.tribe {
-            *tribe_counts.entry(t).or_default() += 1;
-        }
-        if let Some(p) = e.person {
-            *people.entry(p).or_default() += 1;
-        }
-    }
-    let living: HashMap<u32, (usize, Option<String>)> = world
-        .tribes
-        .iter()
-        .map(|t| {
-            let chief = t.chief.map(|c| world.sim(c).name.clone());
-            (t.id, (t.members.len(), chief))
-        })
-        .collect();
-    let mut notable: Vec<(&crate::sim::SimId, &usize)> = people.iter().collect();
-    notable.sort_by(|a, b| {
-        b.1.cmp(a.1)
-            .then(world.sim(*a.0).name.cmp(&world.sim(*b.0).name))
-            .then(a.0.cmp(b.0))
-    });
-    // Names borne by more than one chronicled sim get a #id suffix in the index,
-    // so two different people with the same name never look like one entry.
-    let mut name_counts: HashMap<&str, usize> = HashMap::new();
-    for (id, _) in &notable {
-        *name_counts.entry(world.sim(**id).name.as_str()).or_default() += 1;
-    }
-    let alive = world.population().count();
-
-    let mut out = io::BufWriter::new(std::fs::File::create(path)?);
-    writeln!(out, "<!doctype html>")?;
-    writeln!(out, "<html lang=\"en\"><head><meta charset=\"utf-8\">")?;
-    writeln!(out, "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")?;
-    writeln!(out, "<title>Chronicle — seed {} ({} years)</title>", world.seed, world.month / 12)?;
-    writeln!(out, "<style>{CSS}</style></head><body>")?;
-    writeln!(
-        out,
-        "<header><h1>Chronicle of seed {}</h1><p>{} years ({} election) · {} alive in {} tribes ({} tribes ever) · {} events</p></header>",
-        world.seed,
-        world.month / 12,
-        world.cfg.election.name(),
-        alive,
-        world.tribes.len(),
-        world.lineage.len(),
-        world.chronicle.len()
-    )?;
-
-    // Family tree of tribes: founding tribes at the roots, each split nested
-    // under its parent, dead branches struck through. Clicking a tribe filters
-    // the timeline below to it.
-    let mut children: std::collections::HashMap<u32, Vec<usize>> = std::collections::HashMap::new();
-    for (i, b) in world.lineage.iter().enumerate() {
-        if let Some(p) = b.parent {
-            children.entry(p).or_default().push(i);
-        }
-    }
-    writeln!(out, "<section id=\"tree\"><h2>Family tree of tribes</h2><ul class=\"tree\">")?;
-    for (i, b) in world.lineage.iter().enumerate() {
-        if b.parent.is_none() {
-            write_tree_branch(&mut out, world, &children, &living, &tribe_counts, i)?;
-        }
-    }
-    writeln!(out, "</ul></section>")?;
-
-    // Tribe index: each branch of the family tree, with its chief now (if any).
-    writeln!(out, "<main><aside>")?;
-    writeln!(out, "<h2>Tribes</h2>")?;
-    for b in &world.lineage {
-        let (now, chief) = living.get(&b.id).map(|(n, c)| (format!("pop {n}"), c.clone().unwrap_or_else(|| "no chief".into()))).unwrap_or_else(|| {
-            let ending = match b.ended {
-                Some((m, Ending::DiedOut)) => format!("died out year {}", m / 12),
-                Some((m, Ending::Conquered(by))) => format!("conquered by {} year {}", world.tribe_name_of(by), m / 12),
-                Some((m, Ending::WipedOut(by))) => format!("wiped out by {} year {}", world.tribe_name_of(by), m / 12),
-                None => "gone".to_string(),
-            };
-            (ending, "—".to_string())
-        });
-        let parent = b.parent.map_or_else(String::new, |p| format!("split from the {}; ", world.tribe_name_of(p)));
-        writeln!(
-            out,
-            "<button class=\"card\" data-goto-tribe=\"{id}\"><b>{name}</b><span>founded year {fy} · {parent}peak {peak} · {now}<br>chief now: {chief} · {count} events</span></button>",
-            id = b.id,
-            name = esc(&b.name),
-            fy = b.founded / 12,
-            peak = b.peak,
-            count = tribe_counts.get(&b.id).copied().unwrap_or(0),
-        )?;
-    }
-    writeln!(out, "<h2>Notable people</h2><p class=\"hint\">Most chronicled — chiefs, inventors, killers and the killed. Click to trace one.</p>")?;
-    for (id, count) in notable.iter().take(40) {
-        let name = world.sim(**id).name.clone();
-        let label = if name_counts.get(name.as_str()).copied().unwrap_or(0) > 1 {
-            format!("{name} #{id}")
-        } else {
-            name.clone()
-        };
-        writeln!(
-            out,
-            "<button class=\"personlink\" data-goto-person=\"{n}\" data-goto-person-id=\"{id}\">{label} <span>({count})</span></button>",
-            n = esc(&name),
-            label = esc(&label),
-        )?;
-    }
-    writeln!(out, "</aside><section id=\"timeline\">")?;
-
-    // Filters.
-    writeln!(out, "<div class=\"controls\">")?;
-    writeln!(out, "<input id=\"q\" type=\"search\" placeholder=\"Search names or words…\">")?;
-    writeln!(out, "<select id=\"kind\"><option value=\"\">All kinds</option>")?;
-    for k in ChronicleKind::ALL {
-        if let Some(n) = kind_counts.get(&k) {
-            writeln!(out, "<option value=\"{}\">{} ({})</option>", k.name().to_lowercase(), k.name(), n)?;
-        }
-    }
-    writeln!(out, "</select><select id=\"tribe\"><option value=\"\">All tribes</option>")?;
-    for b in &world.lineage {
-        if let Some(n) = tribe_counts.get(&b.id) {
-            writeln!(out, "<option value=\"{}\">{} (founded year {}, {})</option>", b.id, esc(&b.name), b.founded / 12, n)?;
-        }
-    }
-    writeln!(out, "</select><button id=\"rev\" type=\"button\">Newest first</button><span id=\"count\"></span></div>")?;
-
-    // The timeline itself, oldest first; the button flips the order.
-    writeln!(out, "<ol id=\"events\">")?;
-    for e in &world.chronicle {
-        let kind = e.kind.name().to_lowercase();
-        let tribe_attr = e.tribe.map_or(String::new(), |t| t.to_string());
-        let person_name = e.person.map(|id| world.sim(id).name.clone());
-        let person_id_attr = e.person.map_or(String::new(), |id| id.to_string());
-        writeln!(
-            out,
-            "<li class=\"ev\" data-kind=\"{kind}\" data-tribe=\"{tribe_attr}\" data-person=\"{person_attr}\" data-person-id=\"{person_id_attr}\" data-month=\"{}\"><span class=\"yr\">Year {}</span><span class=\"chip\">{}</span>{person}<span class=\"txt\">{text}</span>{tribe}</li>",
-            e.month,
-            e.month / 12,
-            e.kind.name(),
-            text = esc(&e.text),
-            person = match (&e.person, &person_name) {
-                (Some(id), Some(p)) => format!(
-                    "<button class=\"person\" data-goto-person=\"{}\" data-goto-person-id=\"{id}\">{}</button>",
-                    esc(p),
-                    esc(p)
-                ),
-                _ => String::new(),
-            },
-            tribe = match e.tribe {
-                Some(t) => format!("<button class=\"tribe\" data-goto-tribe=\"{t}\">{}</button>", esc(&world.tribe_name_of(t))),
-                None => String::new(),
-            },
-            kind = kind,
-            tribe_attr = tribe_attr,
-            person_attr = esc(person_name.as_deref().unwrap_or("")),
-            person_id_attr = person_id_attr,
-        )?;
-    }
-    writeln!(out, "</ol><p id=\"none\" hidden>No events match. Clear the search or pick another tribe.</p>")?;
-    writeln!(out, "</section></main>")?;
-    writeln!(out, "<script>{JS}</script></body></html>")?;
-    out.flush()
-}
-
-/// How a dead tribe ended: "died out year 42", "conquered by X year 42".
-fn branch_ending(world: &World, b: &Branch) -> String {
-    match b.ended {
-        Some((m, Ending::DiedOut)) => format!("died out year {}", m / 12),
-        Some((m, Ending::Conquered(by))) => format!("conquered by {} year {}", world.tribe_name_of(by), m / 12),
-        Some((m, Ending::WipedOut(by))) => format!("wiped out by {} year {}", world.tribe_name_of(by), m / 12),
-        None => "gone".to_string(),
-    }
-}
-
-/// One node of the chronicle's family tree, its daughter tribes nested under it.
-fn write_tree_branch(
-    out: &mut impl Write,
-    world: &World,
-    children: &std::collections::HashMap<u32, Vec<usize>>,
-    living: &std::collections::HashMap<u32, (usize, Option<String>)>,
-    tribe_counts: &std::collections::HashMap<u32, usize>,
-    i: usize,
-) -> io::Result<()> {
-    let b = &world.lineage[i];
-    let (status, chief, dead) = match living.get(&b.id) {
-        Some((n, c)) => (format!("pop {n}"), c.clone().unwrap_or_else(|| "no chief".to_string()), false),
-        None => (branch_ending(world, b), "—".to_string(), true),
-    };
-    let class = if dead { "dead" } else { "living" };
-    writeln!(
-        out,
-        "<li class=\"{class}\"><button class=\"card\" data-goto-tribe=\"{id}\"><b>{name}</b><span>founded year {fy} · peak {peak} · {status} · chief now: {chief} · {count} events</span></button>",
-        id = b.id,
-        name = esc(&b.name),
-        fy = b.founded / 12,
-        peak = b.peak,
-        count = tribe_counts.get(&b.id).copied().unwrap_or(0),
-    )?;
-    if let Some(kids) = children.get(&b.id) {
-        writeln!(out, "<ul>")?;
-        for &k in kids {
-            write_tree_branch(out, world, children, living, tribe_counts, k)?;
-        }
-        writeln!(out, "</ul>")?;
-    }
-    writeln!(out, "</li>")
-}
-
-const CSS: &str = r#"
-:root{color-scheme:light dark}
-*{box-sizing:border-box}
-body{font-family:Georgia,'Times New Roman',serif;margin:0 auto;max-width:1200px;padding:1rem 1.2rem 3rem;line-height:1.45}
-header{border-bottom:3px double currentColor;padding-bottom:.6rem;margin-bottom:1rem}
-header h1{margin:.2rem 0;font-size:1.7rem} header p{margin:0;opacity:.8}
-main{display:grid;grid-template-columns:290px 1fr;gap:1.2rem;align-items:start}
-@media(max-width:800px){main{grid-template-columns:1fr}}
-aside{position:sticky;top:.6rem;max-height:calc(100vh - 1.2rem);overflow:auto}
-@media(max-width:800px){aside{position:static;max-height:none}}
-h2{font-size:1.05rem;margin:1rem 0 .4rem}
-.hint{font-size:.82rem;opacity:.7;margin:.2rem 0 .6rem}
-.card{display:block;width:100%;text-align:left;margin:0 0 .45rem;padding:.5rem .6rem;background:transparent;color:inherit;border:1px solid currentColor;border-radius:8px;cursor:pointer;font:inherit}
-.card:hover{background:rgba(127,127,127,.15)} .card span{display:block;font-size:.82rem;opacity:.85;margin-top:.15rem}
-.personlink{display:inline-block;margin:0 .3rem .3rem .0;padding:.15rem .5rem;border-radius:999px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:.88rem}
-.personlink span{opacity:.65}
-.controls{position:sticky;top:0;background:Canvas;padding:.6rem 0;display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;z-index:2}
-.controls input,.controls select,.controls button{font:inherit;font-size:.95rem;padding:.35rem .5rem;border-radius:6px;border:1px solid currentColor;background:Canvas;color:CanvasText}
-.controls input{flex:1;min-width:180px} #count{opacity:.75;font-size:.9rem}
-ol{list-style:none;margin:0;padding:0}
-.ev{padding:.45rem .2rem;border-bottom:1px solid rgba(127,127,127,.35);display:flex;gap:.55rem;align-items:baseline;flex-wrap:wrap}
-.ev[hidden]{display:none}
-.yr{font-variant-numeric:tabular-nums;opacity:.7;font-size:.85rem;min-width:4.6em}
-.chip{font-size:.72rem;letter-spacing:.04em;text-transform:uppercase;border:1px solid currentColor;border-radius:999px;padding:.05rem .45rem;opacity:.85}
-.txt{flex:1;min-width:220px}
-.person,.tribe{font:inherit;background:none;border:none;border-bottom:1px dotted currentColor;cursor:pointer;padding:0;color:inherit}
-.person{font-weight:bold}
-.tribe{font-style:italic;opacity:.85}
-#tree{margin-bottom:1rem}
-.tree,.tree ul{list-style:none;margin:0;padding-left:1.4rem}
-.tree{padding-left:0}
-.tree ul{border-left:1px solid rgba(127,127,127,.5)}
-.tree li{margin:.35rem 0}
-.tree li.dead>button{opacity:.65}
-.tree li.dead>button b{text-decoration:line-through}
-"#;
-
-const JS: &str = r#"
-const list=document.getElementById('events');
-const rows=[...list.querySelectorAll('.ev')];
-const q=document.getElementById('q'),kind=document.getElementById('kind'),tribe=document.getElementById('tribe');
-const count=document.getElementById('count'),none=document.getElementById('none');
-// Set only by clicking a person: then just that one sim's events show, even if
-// another sim shares the name in the search box. Typing in the box clears it.
-let personId='';
-function apply(){
-  const needle=q.value.trim().toLowerCase();let shown=0;
-  for(const r of rows){
-    const ok=(!kind.value||r.dataset.kind===kind.value)
-      &&(!tribe.value||r.dataset.tribe===tribe.value)
-      &&(!personId||r.dataset.personId===personId)
-      &&(!needle||r.textContent.toLowerCase().includes(needle));
-    r.hidden=!ok; if(ok)shown++;
-  }
-  count.textContent=shown+' of '+rows.length+' events';
-  none.hidden=shown>0;
-}
-q.addEventListener('input',function(){personId='';apply();});
-kind.addEventListener('change',apply);tribe.addEventListener('change',apply);
-document.getElementById('rev').addEventListener('click',function(){
-  [...list.children].reverse().forEach(el=>list.appendChild(el));
-  this.textContent=this.textContent.includes('Newest')?'Oldest first':'Newest first';
-});
-document.addEventListener('click',function(ev){
-  const t=ev.target.closest('[data-goto-tribe]'),p=ev.target.closest('[data-goto-person]');
-  const timeline=document.getElementById('timeline');
-  if(t){tribe.value=t.dataset.gotoTribe;apply();timeline.scrollIntoView({behavior:'smooth',block:'start'});}
-  if(p){personId=p.dataset.gotoPersonId||'';q.value=p.dataset.gotoPerson;apply();timeline.scrollIntoView({behavior:'smooth',block:'start'});}
-});
-apply();
-"#;
 
 /// The founding tribes: what they started as, and what is left of them.
 fn print_founders(world: &World) {

@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chronicle of peoples</title>
+<meta name="claude:search" content="A history of one simulated world: a chart of peoples rising and falling through time, a map to scrub year by year, annals to search and filter, blood feuds, and the life of anyone named. Reads like a historical atlas or histomap.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#16181b);--ink:light-dark(#17191c,#eceded);--mute:light-dark(#5b6168,#a2a8ae);--rule:light-dark(#d9dcdf,#363a3f);--wash:light-dark(#f1f3f4,#1f2226);--blood:light-dark(#b3142d,#ff6b7d);
+--l0:light-dark(#2f6fb3,#338ced);--l1:light-dark(#e0632d,#e76624);--l2:light-dark(#1d9a7c,#00a888);--l3:light-dark(#d9a11a,#d28e05);--on:light-dark(#0d0f11,#0d0f11)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:120px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+h1,h2,h3,.big{font-family:"Barlow Condensed","Arial Narrow",Arial,sans-serif;font-weight:700;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(38px,5.4vw,68px);max-width:18em}h2{font-size:clamp(28px,3.4vw,42px)}h3{font-size:24px}
+p{margin:0}.lede{font-size:18px;max-width:44em;margin-top:14px;color:var(--mute)}.lede b{color:var(--ink);font-weight:600}
+.in{max-width:1240px;margin:auto;padding-inline:max(16px,3vw)}
+section{padding-block:clamp(36px,5vw,72px)}section>.in>p.note{color:var(--mute);max-width:44em;margin-top:8px}
+header{padding-block:clamp(24px,4vw,52px) 20px}
+nav{display:flex;gap:22px;overflow-x:auto;margin-top:22px;scrollbar-width:none}nav a{flex:none;font-weight:600;padding:10px 0;color:var(--ink);text-underline-offset:5px;text-decoration-color:var(--rule);text-decoration-thickness:2px}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--l0);outline-offset:2px;border-radius:2px}
+a.p,a.t{color:inherit;text-decoration-color:var(--rule);text-decoration-thickness:2px;text-underline-offset:3px}a.p:hover,a.t:hover{text-decoration-color:currentColor}a.p{font-weight:600}
+.dot{display:inline-block;width:11px;height:11px;border-radius:3px;background:var(--c);flex:none}
+/* the peoples through time */
+#river{position:relative;touch-action:pan-y;cursor:crosshair;border-bottom:1px solid var(--rule)}#river svg{display:block;width:100%;height:clamp(260px,44vh,460px)}
+#river path{stroke:var(--bg);stroke-width:1.2;transition:opacity .15s}#river.sel path:not(.on){opacity:.22}
+#river text{font:700 15px "Barlow Condensed","Arial Narrow",sans-serif;fill:var(--on);pointer-events:none}#river .ax text{fill:var(--mute);font:13px Barlow,Arial,sans-serif}
+#river .ax line{stroke:var(--rule)}#cur{stroke:var(--ink);stroke-width:2}
+#tip{position:absolute;top:0;pointer-events:none;background:var(--ink);color:var(--bg);padding:6px 10px;border-radius:4px;font-size:14px;line-height:1.35;white-space:nowrap;display:none;z-index:2}
+.key{display:flex;flex-wrap:wrap;gap:6px 22px;padding-top:12px;font-size:15px;color:var(--mute)}.key span{display:flex;align-items:center;gap:8px}.key b{color:var(--ink);font-weight:600}
+/* the land */
+.land{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);margin-top:22px;align-items:start}
+#map{width:100%;aspect-ratio:1;display:block;max-width:620px}#map rect{shape-rendering:crispEdges}#map text{font:700 .52px "Barlow Condensed","Arial Narrow",sans-serif;fill:var(--on);text-anchor:middle;pointer-events:none}#map line{stroke:var(--bg);stroke-width:.09;stroke-linecap:square}
+#map [data-t]{cursor:pointer}
+.scrub{display:flex;gap:14px;align-items:center;max-width:620px;margin-top:14px}.scrub input{flex:1;accent-color:var(--ink);height:44px}
+.btn{background:var(--ink);color:var(--bg);border:0;border-radius:4px;min-height:44px;padding:0 18px;font-weight:600}
+#roster{list-style:none;margin:14px 0 0;padding:0}#roster li{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 3em;gap:4px 12px;align-items:center;padding:7px 0;border-top:1px solid var(--rule)}
+#roster .bar{height:12px;background:var(--c);border-radius:0 4px 4px 0;min-width:3px}#roster .n{text-align:right;font-variant-numeric:tabular-nums}#roster small{grid-column:1/-1;color:var(--mute);font-size:14px;margin-top:-3px}
+/* the annals */
+.tools{position:sticky;top:0;z-index:3;background:var(--bg);display:flex;flex-wrap:wrap;gap:10px;padding:12px 0;border-bottom:2px solid var(--ink);margin-top:20px}
+.tools input,.tools select{min-height:44px;border:1px solid var(--rule);border-radius:4px;background:var(--bg);padding:0 12px;font-size:16px}.tools input{flex:1 1 200px}.tools select{max-width:100%;flex:0 1 auto}
+.seg{display:flex;border:1px solid var(--ink);border-radius:4px;overflow:hidden}.seg button{border:0;background:none;min-height:42px;padding:0 14px}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#hits{color:var(--mute);font-size:15px;padding-top:12px}
+.age{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);gap:8px clamp(20px,4vw,56px);padding:30px 0 34px;border-bottom:1px solid var(--rule)}
+.age h3{font-size:30px}.age>div:first-child p{color:var(--mute);font-size:15px;margin-top:8px}
+.age ol{list-style:none;margin:0;padding:0}.age li{display:grid;grid-template-columns:3em 11px minmax(0,1fr);gap:12px;padding:5px 0;align-items:baseline;max-width:46em}
+.age li time{color:var(--mute);font-variant-numeric:tabular-nums;text-align:right;font-size:15px}.age li .dot{align-self:center}
+.age li.r3{font-size:19px;line-height:1.35;padding:8px 0}.age li.r3 .dot{align-self:start;margin-top:8px}.age li.r1,.age li.r0{font-size:15px}
+details{color:var(--mute);font-size:15px}summary{cursor:pointer;color:var(--blood);width:fit-content;padding:2px 0}
+/* feuds */
+#feudlist{margin-top:20px}.feud{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:10px clamp(20px,4vw,56px);padding:22px 0;border-top:1px solid var(--rule)}
+.feud h3{font-size:26px;line-height:1.15}.feud p{color:var(--mute);margin-top:6px}.toll{display:flex;gap:5px;align-items:center;margin-top:8px;font-size:15px}.toll i{width:12px;height:12px;border-radius:50%;background:var(--blood)}.toll span{min-width:8em}
+.feud ol{margin:0;padding:0;list-style:none}.feud li{padding:4px 0;display:grid;grid-template-columns:3em minmax(0,1fr);gap:12px}.feud time{color:var(--mute);text-align:right}
+/* lives */
+#lives{background:var(--wash)}#records{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:34px clamp(20px,4vw,56px);margin-top:28px}
+#records .big{font-size:64px;color:var(--ink)}#records .big small{font-size:22px;margin-left:6px}#records h3{margin:2px 0 4px}#records p{color:var(--mute)}
+/* the peoples */
+#tree{margin-top:22px;font-size:15px}#tree a{display:grid;grid-template-columns:minmax(0,14em) minmax(0,1fr);gap:14px;align-items:center;color:inherit;text-decoration:none;min-height:30px;border-top:1px solid var(--rule)}#tree a:hover{background:var(--wash)}
+#tree .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:calc(var(--d)*13px);font-weight:600}#tree .gone .nm{font-weight:400;color:var(--mute)}
+#tree .life{position:relative;height:30px}#tree .life i{position:absolute;top:8px;height:14px;background:var(--c);border-radius:3px;min-width:4px}#tree .life span{position:absolute;top:4px;white-space:nowrap;font-size:13px;color:var(--mute);padding-inline:7px}
+/* one life, or one people */
+#who{position:fixed;inset:0 0 0 auto;width:min(440px,100%);background:var(--bg);border-left:2px solid var(--ink);z-index:9;overflow-y:auto;padding:20px 24px 40px;box-shadow:-12px 0 40px rgb(0 0 0/.18)}#who[hidden]{display:none}
+#who h2{font-size:44px;margin-right:60px;overflow-wrap:anywhere}#who .x{position:absolute;top:16px;right:16px;padding:0 14px}#who dl{display:grid;grid-template-columns:6em minmax(0,1fr);gap:6px 12px;margin:18px 0}#who dt{color:var(--mute)}#who dd{margin:0}
+#who h4{margin:22px 0 4px;font-size:16px}#who ol{list-style:none;margin:0;padding:0}#who li{display:grid;grid-template-columns:3em minmax(0,1fr);gap:12px;padding:6px 0;border-top:1px solid var(--rule)}#who time{color:var(--mute)}#who svg{display:block;width:100%;height:90px;margin-top:16px}
+@media(max-width:820px){.land,.age,.feud{grid-template-columns:minmax(0,1fr)}#tree a{grid-template-columns:minmax(0,8.5em) minmax(0,1fr)}.tools{position:static}html{scroll-padding-top:16px}#tree .life span{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<header><div class="in"><h1 id="title"></h1><p class="lede" id="lede"></p>
+<nav><a href="#land">The land</a><a href="#annals">The annals</a><a href="#feuds">Feuds</a><a href="#lives">Lives</a><a href="#peoples">All the peoples</a></nav></div></header>
+<div id="river" role="img" aria-label="Population of every people through time"><div id="tip"></div></div>
+<div class="in key" id="key"></div>
+<section id="land"><div class="in"><h2 id="when"></h2><p class="note">Drag along the chart above or the slider below to move through time. Every people and person has a page of their own: click a name.</p>
+<div class="land"><div><svg id="map" role="img" aria-label="Who held which land"></svg><div class="scrub"><button class="btn" id="play">Play</button><input type="range" id="year" min="1" aria-label="Year"></div></div><div><h3 id="count"></h3><ol id="roster"></ol></div></div></div></section>
+<section id="annals"><div class="in"><h2>The annals</h2>
+<div class="tools"><div class="seg" id="level"><button data-l="3">Turning points</button><button data-l="2">Tribal affairs</button><button data-l="0">Everything</button></div>
+<select id="kind" aria-label="Kind of event"><option value="">All matters</option></select><select id="tribe" aria-label="People"><option value="">All peoples</option></select><input id="q" type="search" placeholder="Search a name or a word" aria-label="Search the annals"></div>
+<p id="hits" role="status"></p><div id="ages"></div></div></section>
+<section id="feuds"><div class="in"><h2>Blood feuds</h2><p class="note" id="feudnote"></p><div id="feudlist"></div></div></section>
+<section id="lives"><div class="in"><h2>Lives that stood out</h2><div id="records"></div></div></section>
+<section id="peoples"><div class="in"><h2>All the peoples</h2><p class="note">Each bar is a people's life, from the split that made it to its end. A people that split off is set in under the one it left.</p><div id="tree"></div></div></section>
+<aside id="who" hidden tabindex="-1" aria-label="Details"></aside>
+<script>{
+const D=/*DATA*/null;
+const $=i=>document.getElementById(i),yr=m=>Math.max(0,Math.floor(m/12)),E=D.months/12,NY=D.borders.length;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`),num=n=>n.toLocaleString('en'),some=(n,one,many)=>`${num(n)} ${n===1?one:many||one+'s'}`;
+const count=['no','one','two','three','four','five','six','seven','eight','nine'],word=n=>count[n]||num(n),Cap=s=>s[0].toUpperCase()+s.slice(1);
+const T=new Map(D.tribes.map(t=>[t.id,t]));
+const P=new Map(D.lives.map(([id,name,f,born,died,how,mum,dad,tribe,kills,raised,kids])=>[id,{id,name,f,born,died,how,mum,dad,tribe,kills,raised,kids}]));
+const ev=D.events.map(([m,k,r,t,s,fallen,feud])=>({m,k,r,t,s,fallen,feud,who:[...s.matchAll(/\{p(\d+)\}/g)].map(x=>+x[1]),of:new Set([t,...[...s.matchAll(/\{t(\d+)\}/g)].map(x=>+x[1])])}));
+const byWho=new Map;for(const e of ev)for(const p of new Set([...e.who,...e.fallen]))byWho.has(p)?byWho.get(p).push(e):byWho.set(p,[e]);
+const pn=id=>{const p=P.get(id);return p?`<a class="p" href="#p-${id}">${esc(p.name)}</a>`:'someone'},tn=id=>{const t=T.get(id);return t?`<a class="t" href="#t-${id}">${esc(t.name)}</a>`:'someone'};
+const say=s=>esc(s).replace(/\{p(\d+)\}/g,(_,i)=>pn(+i)).replace(/\{t(\d+)\}/g,(_,i)=>tn(+i));
+const plain=e=>(e.s.replace(/\{p(\d+)\}/g,(_,i)=>P.get(+i)?.name||'').replace(/\{t(\d+)\}/g,(_,i)=>T.get(+i)?.name||'')+' '+e.fallen.map(p=>P.get(p)?.name).join(' ')).toLowerCase();
+
+// Family order: every people right after the one it left, so kin lie side by side.
+const order=[];{const kids=new Map;for(const t of D.tribes)if(t.parent!=null)kids.set(t.parent,[...(kids.get(t.parent)||[]),t]);
+ const walk=(t,d)=>{t.d=d;order.push(t);for(const k of kids.get(t.id)||[])walk(k,d+1)};D.tribes.filter(t=>t.parent==null).forEach(t=>walk(t,0))}
+const seen={};for(const t of order){const i=seen[t.root]=(seen[t.root]??-1)+1;t.c=`color-mix(in oklab,var(--l${t.root%4}) ${[100,60,82,48,92,70][i%6]}%,var(--bg))`}
+const dot=t=>`<i class="dot" style="--c:${T.get(t)?.c||'var(--rule)'}"></i>`;
+const popAt=(t,y)=>t.pop[y-1-yr(t.from)]||0; // people at the end of year y, counting from 1
+const total=y=>D.tribes.reduce((s,t)=>s+popAt(t,y),0);
+const chiefAt=(t,m)=>D.reigns.findLast(r=>r[0]===t&&r[2]<=m&&(r[3]==null||r[3]>=m))?.[1];
+const end=t=>t.to??D.months;
+
+// What came of it all.
+{const roots=D.tribes.filter(t=>t.parent==null),now=D.tribes.filter(t=>t.to==null),lines=[...new Set(now.map(t=>t.root))],name=r=>esc(roots.find(t=>t.root===r)?.name),years=num(Math.round(E));
+ const big=[...now].sort((a,b)=>popAt(b,NY)-popAt(a,NY))[0];
+ let h=!now.length?`Nobody was left after ${years} years`:roots.length>1&&lines.length===1?`Only the children of the ${name(lines[0])} remain`:roots.length>1&&lines.length<roots.length?`${Cap(word(roots.length))} peoples came. The lines of ${word(lines.length)} remain`:now.length===1?`The ${esc(big.name)} have the land to themselves`:`${Cap(word(now.length))} peoples share the land`;
+ $('title').innerHTML=h;document.title=h.replace(/&#(\d+);/g,(_,c)=>String.fromCharCode(c));
+ const gone=D.tribes.length-now.length,fell=ev.reduce((s,e)=>s+(D.kinds[e.k]==='War'?e.fallen.length:0),0);
+ $('lede').innerHTML=`${roots.length>1?`${Cap(word(roots.length))} peoples settled an empty land`:`One people settled an empty land`}. Over ${years} years ${some(D.tribes.length,'people','peoples')} ${D.tribes.length===1?'has':'have'} lived on it and ${gone?`<b>${num(gone)} ${gone===1?'is':'are'} gone</b>`:'none is gone'}. ${num(fell)} died in their wars. ${now.length?`Today <b>${some(D.alive,'person','people')}</b> live there, most of them among the ${big?tn(big.id):''}.`:''} This is seed ${D.seed}.`;
+ if(now.length&&popAt(big,NY)*2<D.alive)$('lede').innerHTML=$('lede').innerHTML.replace('most of them among','and the largest people are');
+ $('key').innerHTML=roots.map(t=>{const n=order.filter(x=>x.root===t.root).reduce((s,x)=>s+(x.to==null?popAt(x,NY):0),0),last=Math.max(...order.filter(x=>x.root===t.root).map(end));return `<span><i class="dot" style="--c:var(--l${t.root%4})"></i><b>${esc(t.name)}</b> and all who came of them: ${n?`${num(n)} alive`:`gone by year ${yr(last)}`}</span>`}).join('')}
+
+// The river of peoples.
+let Y=NY,picked=null;const NS='http://www.w3.org/2000/svg',river=$('river'),svg=river.appendChild(document.createElementNS(NS,'svg'));
+let W=0,H=0;const top=Math.max(1,...Array.from({length:NY},(_,i)=>total(i+1))),x=y=>(y-1)/Math.max(1,NY-1)*W,AX=26;
+const step=(n,w)=>[1,2,5,10,20,25,50,100,200,250,500,1000,2000].find(s=>s*w>=n)||5000;
+function draw(){W=svg.clientWidth;H=svg.clientHeight;const h=H-AX-8,by=Math.max(1,Math.floor(NY/(W/1.5))),ys=[];for(let y=1;y<=NY;y+=by)ys.push(y);if(ys.at(-1)!==NY)ys.push(NY);
+ const base=ys.map(()=>0),paths=[],names=[];
+ for(const t of order){const lo=[...base];let best=0,at=0;ys.forEach((y,i)=>{const p=popAt(t,y)/top*h;base[i]+=p;if(p>best){best=p;at=i}});
+  const a=ys.findIndex((y,i)=>base[i]>lo[i]);if(a<0)continue;let b=ys.length-1;while(base[b]<=lo[b])b--;
+  const i0=Math.max(0,a-1),i1=Math.min(ys.length-1,b+1),pt=(i,v)=>`${x(ys[i]).toFixed(1)} ${(H-AX-v[i]).toFixed(1)}`,idx=[];for(let i=i0;i<=i1;i++)idx.push(i);
+  paths.push(`<path data-t="${t.id}" class="${picked===t.id?'on':''}" fill="${t.c}" d="M${idx.map(i=>pt(i,base)).join('L')}L${idx.reverse().map(i=>pt(i,lo)).join('L')}Z"/>`);
+  // Name it where it is thickest, if the word fits inside for its whole width.
+  const w=t.name.length*7.2+14;let cx=Math.min(W-w/2,Math.max(w/2,x(ys[at]))),lowTop=1e9,highLo=0;ys.forEach((y,i)=>{if(Math.abs(x(y)-cx)<=w/2){lowTop=Math.min(lowTop,base[i]);highLo=Math.max(highLo,lo[i])}});
+  if(lowTop-highLo>17)names.push(`<text x="${cx}" y="${H-AX-(lowTop+highLo)/2+5}" text-anchor="middle">${esc(t.name)}</text>`)}
+ const s=step(70,W/NY);let ax='';for(let y=s;y<NY;y+=s)if(x(y)>30&&x(y)<W-40)ax+=`<line x1="${x(y)}" x2="${x(y)}" y1="${H-AX}" y2="${H-AX+5}"/><text x="${x(y)}" y="${H-6}" text-anchor="middle">${y===s?'year ':''}${y}</text>`;
+ svg.innerHTML=paths.join('')+names.join('')+`<g class="ax">${ax}</g><line id="cur" y1="0" y2="${H-AX}"/>`;river.classList.toggle('sel',picked!=null);cursor()}
+const cursor=()=>{const c=$('cur');if(c){const p=Math.min(W-1,Math.max(1,x(Y)));c.setAttribute('x1',p);c.setAttribute('x2',p)}};
+const yearAt=e=>Math.min(NY,Math.max(1,Math.round((e.clientX-svg.getBoundingClientRect().left)/W*(NY-1))+1));
+{let down=null;river.onpointerdown=e=>{down=e.clientX;stop();go(yearAt(e))};addEventListener('pointerup',()=>down=null);
+ river.onpointermove=e=>{const y=yearAt(e),tip=$('tip'),t=T.get(+e.target.dataset?.t);if(down!=null)go(y);
+  tip.innerHTML=t?`<b>${esc(t.name)}</b>, year ${y}<br>${some(popAt(t,y),'person','people')}`:`Year ${y}<br>${some(total(y),'person','people')} in all`;tip.style.display='block';
+  const at=e.clientX-river.getBoundingClientRect().left,left=at>W-tip.offsetWidth-24;tip.style.left=(left?at-tip.offsetWidth-14:at+14)+'px';tip.style.top=Math.max(4,e.clientY-river.getBoundingClientRect().top-50)+'px'};
+ river.onpointerleave=()=>$('tip').style.display='none';river.ondblclick=e=>{const t=e.target.dataset?.t;if(t)location.hash='t-'+t}}
+
+// The map, rebuilt from what changed each year.
+const grids=[];{let g=D.fertility.map(()=>-1);for(const b of D.borders){g=[...g];for(let i=0;i<b.length;i+=2)g[b[i]]=b[i+1];grids.push(g)}}
+const S=D.side,fmax=Math.max(...D.fertility);$('map').setAttribute('viewBox',`0 0 ${S} ${S}`);
+function map(){const g=grids[Y-1];if(!g)return;let o='',l='';const at=new Map;
+ g.forEach((t,c)=>{const cx=c%S,cy=c/S|0;o+=t<0?`<rect x="${cx}" y="${cy}" width="1.01" height="1.01" fill="color-mix(in oklab,var(--mute) ${Math.round(8+22*D.fertility[c]/fmax)}%,var(--bg))"/>`:`<rect data-t="${t}" x="${cx}" y="${cy}" width="1.01" height="1.01" fill="${T.get(t).c}"${picked!=null&&picked!==t?' opacity=".35"':''}/>`;
+  if(t>=0){const a=at.get(t)||[];a.push([cx,cy]);at.set(t,a)}
+  if(cx<S-1&&g[c+1]!==t)l+=`<line x1="${cx+1}" x2="${cx+1}" y1="${cy}" y2="${cy+1}"/>`;if(cy<S-1&&g[c+S]!==t)l+=`<line x1="${cx}" x2="${cx+1}" y1="${cy+1}" y2="${cy+1}"/>`});
+ // Name a people across its longest run of land that the word fits on.
+ for(const [t,cells] of at){const n=T.get(t).name,need=n.length*.235+.2,own=new Set(cells.map(([a,b])=>a+b*S));let best=null;for(const [a,b] of cells){if(a&&own.has(a-1+b*S))continue;let e=a;while(e<S&&own.has(e+b*S))e++;const mid=cells.reduce((s,c)=>s+c[1],0)/cells.length,score=(e-a)-Math.abs(b-mid)*.3;if(e-a>=need&&(!best||score>best.s))best={s:score,x:(a+e)/2,y:b}}
+  if(best)l+=`<text x="${best.x}" y="${best.y+.68}">${esc(n)}</text>`}
+ $('map').innerHTML=o+l}
+$('map').onclick=e=>{const t=e.target.dataset.t;if(t)location.hash='t-'+t};
+function go(y){Y=y;cursor();map();$('year').value=y;$('year').setAttribute('aria-valuetext','Year '+y);$('when').textContent=`The land in year ${y}`;
+ const here=D.tribes.map(t=>[t,popAt(t,y)]).filter(a=>a[1]>0).sort((a,b)=>b[1]-a[1]),m=Math.max(1,here[0]?.[1]||1);
+ $('count').textContent=here.length?`${some(total(y),'person','people')} in ${some(here.length,'people','peoples')}`:'Nobody';
+ $('roster').innerHTML=here.slice(0,9).map(([t,n])=>{const c=chiefAt(t.id,y*12);return `<li><span>${tn(t.id)}</span><span class="bar" style="--c:${t.c};width:${n/m*100}%"></span><span class="n">${n}</span><small>${c!=null?`led by ${pn(c)}`:'no chief'}</small></li>`}).join('')+(here.length>9?`<li><span style="grid-column:1/-1">and ${word(here.length-9)} smaller</span></li>`:'')}
+let timer;const stop=()=>{clearInterval(timer);timer=0;$('play').textContent='Play'};
+$('year').max=NY;$('year').oninput=e=>{stop();go(+e.target.value)};$('play').onclick=()=>{if(timer)return stop();if(Y>=NY)go(1);$('play').textContent='Pause';const by=Math.max(1,Math.round(NY/300));timer=setInterval(()=>{if(Y>=NY)return stop();go(Math.min(NY,Y+by))},90)};
+
+// The annals.
+const span=[5,10,20,25,50,100,200,500].find(s=>E/s<=16)||1000;let level=3;const WAR=D.kinds.indexOf('War');
+$('kind').innerHTML+=D.kinds.map((k,i)=>`<option value="${i}">${esc(k)}</option>`).join('');$('tribe').innerHTML+=order.map(t=>`<option value="${t.id}">${'\u2007'.repeat(t.d)}${esc(t.name)} (${yr(t.from)} to ${t.to==null?'today':yr(t.to)})</option>`).join('');
+const names=e=>e.fallen.length>1||(e.fallen.length&&!e.who.includes(e.fallen[0]))?`<details><summary>${e.fallen.length} fell</summary>${e.fallen.map(pn).join(', ')}</details>`:'';
+const line=e=>`<li class="r${e.r}"><time>${yr(e.m)}</time>${dot(e.t)}<div>${say(e.s)}.${names(e)}</div></li>`;
+function annals(){const q=$('q').value.trim().toLowerCase(),k=$('kind').value,t=$('tribe').value,least=q?0:level;let shown=0,html='';
+ const ok=e=>e.r>=least&&(k===''||e.k===+k)&&(t===''||e.of.has(+t))&&(!q||(e.plain??=plain(e)).includes(q));
+ const ages=new Map;for(const e of ev){const a=Math.floor(yr(e.m)/span);(ages.get(a)||ages.set(a,[]).get(a)).push(e)}
+ for(const [a,all] of ages){const hit=all.filter(ok);if(!hit.length)continue;shown+=hit.length;const from=a*span,to=Math.min(from+span,NY);
+  const loud=hit.filter(e=>e.r||q),quiet=hit.filter(e=>!e.r&&!q),p0=from?total(from):D.tribes.filter(t=>t.parent==null).reduce((s,t)=>s+(t.pop[0]||0),0),p1=total(to),fell=all.reduce((s,e)=>s+(e.k===WAR?e.fallen.length:0),0),born=D.tribes.filter(t=>t.parent!=null&&yr(t.from)>=from&&yr(t.from)<from+span).length,died=D.tribes.filter(t=>t.to!=null&&yr(t.to)>=from&&yr(t.to)<from+span).length;
+  html+=`<div class="age"><div><h3>Years ${from} to ${to}</h3><p>${p1>p0*1.1?`The land filled from ${num(p0)} people to ${num(p1)}.`:p1<p0*.9?`Numbers fell from ${num(p0)} to ${num(p1)}.`:`Numbers held near ${num(p1)}.`} ${fell?`${num(fell)} fell in war.`:'No one fell in war.'}${born?` ${Cap(word(born))} new ${born===1?'people':'peoples'}.`:''}${died?` ${Cap(word(died))} came to an end.`:''}</p></div><ol>${loud.map(line).join('')}${quiet.length?`<li class="r0"><time></time><i></i><details><summary>${some(quiet.length,'exile')} died alone</summary>${quiet.map(e=>pn(e.who[0])).join(', ')}</details></li>`:''}</ol></div>`}
+ $('ages').innerHTML=html;$('hits').textContent=shown?`${some(shown,'entry','entries')} of ${num(ev.length)}${q&&level?', searching everything':''}`:'Nothing in the annals matches. Try another word, or all matters and all peoples.';
+ for(const b of $('level').children)b.setAttribute('aria-pressed',+b.dataset.l===level)}
+$('level').onclick=e=>{if(e.target.dataset.l){level=+e.target.dataset.l;annals()}};$('kind').onchange=()=>{if($('kind').value&&level===3)level=0;annals()};
+$('tribe').onchange=()=>{picked=$('tribe').value===''?null:+$('tribe').value;if(picked!=null&&level===3)level=2;draw();map();annals()};{let w;$('q').oninput=()=>{clearTimeout(w);w=setTimeout(annals,120)}}
+
+// Feuds: only revenge that was answered counts as one.
+{const all=D.feuds.map((f,i)=>({...f,i})).filter(f=>f.blows[0]&&f.blows[1]).sort((a,b)=>b.deaths[0]+b.deaths[1]-a.deaths[0]-a.deaths[1]||a.from-b.from);
+ $('feudnote').textContent=all.length?`${some(D.feuds.length,'time')} someone took revenge for blood. ${all.length===1?'Once it was':`${Cap(num(all.length))} times it was`} answered, and two families were at war.${all.length>8?' These cost the most lives.':''}`:D.feuds.length?`${some(D.feuds.length,'time')} someone took revenge for blood, but it was never answered.`:'No one ever took revenge for blood.';
+ const toll=(n,p)=>`<div class="toll"><span>${pn(p)}'s kin lost ${n?'':'nobody'}</span>${'<i></i>'.repeat(n)}</div>`;
+ $('feudlist').innerHTML=all.slice(0,8).map(f=>{const its=ev.filter(e=>e.feud===f.i);return `<div class="feud"><div><h3>${pn(f.sides[0])} against ${pn(f.sides[1])}</h3><p>${f.tribes[0]===f.tribes[1]?`Among the ${tn(f.tribes[0])}`:`Between the ${tn(f.tribes[0])} and the ${tn(f.tribes[1])}`}, year ${yr(f.from)}${f.to==null?' to this day':yr(f.to)>yr(f.from)?` to ${yr(f.to)}`:''}. ${f.over!=null?`It began with the death of ${pn(f.over)}`:'It began with a beating'} and ${f.to==null?'goes on':esc(f.how.startsWith('let')?'was '+f.how:f.how.startsWith('settled')?'was '+f.how:f.how)}.</p>${toll(f.deaths[0],f.sides[0])}${toll(f.deaths[1],f.sides[1])}</div><ol>${its.map(e=>`<li><time>${yr(e.m)}</time><div>${say(e.s)}.</div></li>`).join('')}</ol></div>`}).join('')}
+
+// Lives.
+const age=p=>Math.max(0,Math.floor(((p.died??D.months)-p.born)/12)),reignOf=r=>(r[3]??end(T.get(r[0])))-r[2];
+{const top=(list,of)=>list.reduce((a,b)=>of(b)>of(a)?b:a,list[0]),people=[...P.values()],out=[];
+ const add=(n,unit,p,why)=>n>0&&p&&out.push(`<div><div class="big">${num(n)}<small>${unit}</small></div><h3>${pn(p.id)}</h3><p>${why}</p></div>`);
+ const r=top(D.reigns,reignOf);if(r)add(Math.floor(reignOf(r)/12),'years as chief',P.get(r[1]),`Held the ${tn(r[0])} together from year ${yr(r[2])} to ${yr(r[2]+reignOf(r))}, the longest reign of all.`);
+ const k=top(people,p=>p.kills);if(k)add(k.kills,k.kills===1?'death':'deaths',k,`Killed more people, by hand or by order, than anyone else.`);
+ const m=top(people,p=>p.raised);if(m)add(m.raised,'children grown',m,`No one else saw so many children of ${m.f?'hers':'his'} grow up.`);
+ const tally=(is)=>{const c=new Map;for(const e of ev)if(is(e)&&e.who.length)c.set(e.who[0],(c.get(e.who[0])||0)+1);const b=[...c].sort((a,b)=>b[1]-a[1])[0];return b&&[P.get(b[0]),b[1]]};
+ const w=tally(e=>e.k===WAR&&e.r&&/^\{p\d+\} (led|won|of)/.test(e.s));if(w)add(w[1],w[1]===1?'campaign':'campaigns',w[0],'Led raids and land wars more often than any other.');
+ const c=tally(e=>D.kinds[e.k]==='Discoveries');if(c)add(c[1],c[1]===1?'discovery':'discoveries',c[0],`Worked out more that was new to ${c[0].f?'her':'his'} people than anyone.`);
+ const o=top(people,age);if(o)add(age(o),'years old',o,`The longest life in these annals, ${o.died==null?'and still going':`from year ${yr(o.born)} to ${yr(o.died)}`}.`);
+ $('records').innerHTML=out.join('')}
+
+// Every people that ever was.
+$('tree').innerHTML=order.map(t=>{const a=t.from/D.months*100,w=Math.max(.3,(end(t)-t.from)/D.months*100),how=t.to==null?`${some(popAt(t,NY),'person','people')} today`:t.how+(t.by!=null?` by the ${T.get(t.by).name}`:'')+` in ${yr(t.to)}`,after=a+w<68;
+ return `<a href="#t-${t.id}" class="${t.to==null?'':'gone'}" style="--d:${t.d};--c:${t.c}"><span class="nm">${esc(t.name)}</span><span class="life"><i style="left:${a}%;width:${w}%"></i><span style="${after?`left:${a+w}%`:`right:${100-a}%`}">${a<25&&!after?'':esc(how)}</span></span></a>`}).join('');
+
+// Someone's page. Its address is shared by every link to them.
+function open(){const m=location.hash.match(/^#([pt])-(\d+)$/),box=$('who');if(!m){box.hidden=true;return}const id=+m[2],p=m[1]==='p'&&P.get(id),t=m[1]==='t'&&T.get(id);if(!p&&!t){box.hidden=true;return}
+ const row=(a,b)=>b?`<dt>${a}</dt><dd>${b}</dd>`:'',rows=l=>l.length?`<ol>${l.map(e=>`<li><time>${yr(e.m)}</time><div>${say(e.s)}.</div></li>`).join('')}</ol>`:'<p>Nothing was written down.</p>';let h='';
+ if(p){const kids=p.kids.filter(k=>P.has(k)),mates=[...new Set(kids.map(k=>p.f?P.get(k).dad:P.get(k).mum).filter(k=>P.has(k)))],rs=D.reigns.filter(r=>r[1]===id);
+  h=`<h2>${esc(p.name)}</h2><p>${p.f?'A woman':'A man'} of the ${tn(p.tribe)}</p><dl>${row('Born',p.born<0?`${some(Math.ceil(-p.born/12),'year')} before the beginning`:`year ${yr(p.born)}`)}${row('Died',p.died==null?'still alive':`year ${yr(p.died)}, aged ${age(p)}. ${Cap(p.how||'')}`)}${row('Chief',rs.map(r=>`of the ${tn(r[0])}, ${yr(r[2])} to ${r[3]==null&&T.get(r[0]).to==null?'today':yr(r[2]+reignOf(r))}`).join('<br>'))}${row('Killed',p.kills?some(p.kills,'person','people'):'')}${row('Parents',[p.mum,p.dad].filter(k=>P.has(k)).map(pn).join(' and '))}${row('Children with',mates.map(pn).join(', '))}${row('Children',kids.length?kids.map(pn).join(', ')+(p.raised?`<br>${p.raised} grew up`:''):p.raised?`${p.raised} grew up`:'')}</dl><h4>In the annals</h4>${rows(byWho.get(id)||[])}`}
+ else{const top=Math.max(...t.pop,1),n=t.pop.length,rs=D.reigns.filter(r=>r[0]===id),kids=D.tribes.filter(x=>x.parent===id);
+  h=`<h2>${esc(t.name)}</h2><p>${t.parent!=null?`Left the ${tn(t.parent)} in year ${yr(t.from)}`:'One of the first peoples of this land'}</p>${n>1?`<svg viewBox="0 0 ${n-1} 100" preserveAspectRatio="none" role="img" aria-label="Population over time"><path fill="${t.c}" d="M0 100L${t.pop.map((v,i)=>`${i} ${100-v/top*96}`).join('L')}L${n-1} 100Z"/></svg>`:''}<dl>${row(t.to==null?'Today':'End',t.to==null?some(popAt(t,NY),'person','people'):`${Cap(t.how)}${t.by!=null?` by the ${tn(t.by)}`:''} in year ${yr(t.to)}`)}${row('At most',some(t.peak,'person','people'))}${row('Split off',kids.map(k=>`${tn(k.id)} (${yr(k.from)})`).join(', '))}${row('Chiefs',rs.length?`${num(rs.length)}, on average for ${Math.max(1,Math.round(rs.reduce((s,r)=>s+reignOf(r),0)/rs.length/12))} years`:'')}</dl><button class="btn" data-only="${id}">Show only them in the annals</button><h4>Their history</h4>${rows(ev.filter(e=>e.r>1&&e.of.has(id)))}`}
+ box.innerHTML='<button class="btn x">Close</button>'+h;box.hidden=false;box.scrollTop=0;box.focus({preventScroll:true})}
+const shut=()=>{$('who').hidden=true;history.replaceState(null,'',location.pathname+location.search)};
+$('who').onclick=e=>{if(e.target.closest('.x'))shut();const o=e.target.dataset.only;if(o){shut();$('tribe').value=o;$('tribe').onchange();$('annals').scrollIntoView()}};
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('who').hidden)shut()});addEventListener('hashchange',open);
+const ro=new ResizeObserver(draw);ro.observe(river);annals();go(NY);open();
+addEventListener('claude:export',e=>e.detail.setRows('#ages',ev.map(v=>({Year:yr(v.m),Kind:D.kinds[v.k],Event:plain(v)}))));
+}</script></body></html>

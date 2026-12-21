@@ -184,6 +184,16 @@ pub fn within_reach(world: &World, a: SimId, b: SimId) -> bool {
     apart(world, a, b) <= REACH
 }
 
+/// Steps from someone's camp to a parcel, and whether they pass by it.
+pub fn steps_to(world: &World, id: SimId, cell: usize) -> usize {
+    let at = world.sim(id).camp;
+    if !world.cfg.camps || at == NO_CAMP { 0 } else { distance(world, at, cell) }
+}
+
+pub fn near_parcel(world: &World, id: SimId, cell: usize) -> bool {
+    steps_to(world, id, cell) <= REACH
+}
+
 /// Whether the whole tribe is together this month, as it is in good seasons.
 pub fn gathered(world: &World) -> bool {
     !world.cfg.camps || world.land.season_of(&world.tribe.cells, world.month) > FAT_SEASON
@@ -349,8 +359,27 @@ fn part(world: &mut World, camp: usize, members: &[SimId], taken: &[usize]) {
     world.stats.camp_partings += 1;
 }
 
+/// A family gets out of reach of someone in the tribe: to an existing camp far
+/// enough away, or if it is large enough, to a new one on the best ground
+/// there. Returns whether there was anywhere to go.
+pub fn flee(world: &mut World, party: &[SimId], from: SimId) -> bool {
+    let danger = world.sim(from).camp;
+    if !world.cfg.camps || danger == NO_CAMP {
+        return false;
+    }
+    let pitched: Vec<usize> = camps(world).iter().map(|c| c.0).collect();
+    let spots = world.tribe.cells.iter().copied().filter(|&c| distance(world, c, danger) > REACH);
+    let spots = spots.filter(|c| party.len() >= MIN_CAMP || pitched.contains(c));
+    let Some(spot) = spots.max_by(|&a, &b| feeds(world, a).total_cmp(&feeds(world, b))) else { return false };
+    for &id in party {
+        world.sim_mut(id).camp = spot;
+    }
+    settle_members(world);
+    true
+}
+
 /// Small camps join the nearest; in a good season, camps that fit on one
-/// spot's ground may join up.
+/// spot's ground may join up, unless there is a feud between them.
 fn join(world: &mut World) {
     let together = gathered(world);
     let mut all = camps(world);
@@ -367,6 +396,7 @@ fn join(world: &mut World) {
         let fits = together
             && distance(world, camp, other) <= RANGE
             && (members.len() + n) as f32 <= 0.8 * feeds(world, other)
+            && !crate::violence::at_feud(world, &members, &all[k].1)
             && world.rng.gen_bool(JOIN_RATE);
         if adults >= MIN_CAMP && !fits {
             all[i].1 = members;

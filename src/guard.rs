@@ -5,7 +5,8 @@
 //! watching, and gives it up again when the losses stop. The watch on a parcel
 //! is thinner the more land each person has to cover and the further it lies
 //! from a camp. Whoever is caught is driven off, and may have to fight; friends
-//! and close kin are let be. Nobody takes revenge here.
+//! and close kin are let be. When one dies of it, their kin hold it against
+//! whoever stood watch (see `violence`).
 
 use crate::camp;
 use crate::culture;
@@ -122,8 +123,14 @@ pub fn poach(world: &mut World, wild: &mut Wild, members: &[SimId], efforts: &[[
             let fierce = world.tribes[o].customs[culture::FEROCITY] as f64;
             if world.rng.gen_bool(DEADLY * fierce) {
                 world.stats.poachers_killed += 1;
-                let context = format!("a poaching incident on the land of the {}", world.tribes[o].name);
-                world.kill_by(id, DeathCause::Raid, None, Some(context));
+                let context = format!("when caught poaching on the land of the {}", crate::world::people(owner));
+                // Whoever of the owners camps nearest stood watch.
+                let watch = world.tribes[o].members.iter().copied().filter(|&m| {
+                    let s = world.sim(m);
+                    s.alive && s.is_adult() && !s.sits_out
+                });
+                let watch = watch.min_by_key(|&m| (camp::steps_to(world, m, cell), m));
+                world.kill_by(id, DeathCause::Raid, watch, Some(context));
             }
             continue;
         }

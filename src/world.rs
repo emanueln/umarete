@@ -4,6 +4,7 @@ use crate::genes::{Genome, Trait};
 use crate::names::Language;
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sex, Sim, SimId, ages};
+use crate::violence;
 use crate::land::{Land, NO_OWNER};
 use crate::tech::{self, Tech};
 use crate::guard;
@@ -263,6 +264,24 @@ pub struct Stats {
     /// Of those, grain from a household's granary.
     pub grain_thefts: u32,
     pub grain_stolen: f32,
+    /// And crops cut in the field before the harvest.
+    pub crop_thefts: u32,
+    pub crops_stolen: f32,
+    /// Attacks over a grudge inside a tribe and the lives they took, by how
+    /// harshly the tribe punishes; and across tribes.
+    pub attacks_at_home: [u32; 3],
+    pub killings: [u32; 3],
+    pub attacks_abroad: u32,
+    pub killings_abroad: u32,
+    /// Those attacks that were revenge for blood, and killings nobody was
+    /// ever accused of.
+    pub vengeance: u32,
+    /// Families that moved camp, and that left the tribe, to get out of a feud.
+    pub feud_moves: u32,
+    pub feud_splits: u32,
+    pub unsolved: u32,
+    /// Adult-months in tribes without and with a chief.
+    pub chief_months: [u64; 2],
     pub goods_thefts: u32,
     /// Thefts someone saw, and of those, the ones they kept quiet about.
     pub thefts_seen: u32,
@@ -513,46 +532,56 @@ pub struct Founder {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ChronicleKind {
     Leadership,
-    Death,
-    Invention,
+    /// Killings, executions and exile inside a tribe.
+    Blood,
+    /// Vendettas, and how they ended.
+    Feud,
+    /// Inventions and other firsts.
+    Discovery,
+    /// Tribes founded, split and ended.
     Tribe,
     War,
-    World,
 }
 
 impl ChronicleKind {
-    pub const ALL: [ChronicleKind; 6] = [
-        ChronicleKind::Leadership,
-        ChronicleKind::Death,
-        ChronicleKind::Invention,
-        ChronicleKind::Tribe,
-        ChronicleKind::War,
-        ChronicleKind::World,
-    ];
-
     pub fn name(self) -> &'static str {
         match self {
-            ChronicleKind::Leadership => "Leadership",
-            ChronicleKind::Death => "Death",
-            ChronicleKind::Invention => "Invention",
-            ChronicleKind::Tribe => "Tribe",
+            ChronicleKind::Leadership => "Chiefs",
+            ChronicleKind::Blood => "Killings",
+            ChronicleKind::Feud => "Feuds",
+            ChronicleKind::Discovery => "Discoveries",
+            ChronicleKind::Tribe => "Peoples",
             ChronicleKind::War => "War",
-            ChronicleKind::World => "World",
         }
     }
 }
 
-/// One notable moment of the run: who did what, to whom, in which tribe.
+/// One notable moment of the run.
 #[derive(Clone, Debug)]
 pub struct ChronicleEvent {
     pub month: u32,
     pub kind: ChronicleKind,
-    /// The tribe this event belongs to, for the page's tribe filter and index.
-    pub tribe: Option<u32>,
-    /// The person the event is chiefly about, when it has one. Keyed by sim id,
-    /// not name: different sims often share a name and must not merge.
-    pub person: Option<SimId>,
+    /// How much it matters: 3 shaped the world, 2 a tribe, 1 a
+    /// family, and 0 is only counted.
+    pub rank: u8,
+    /// The tribe it belongs to.
+    pub tribe: u32,
+    /// What happened. People and tribes appear as `{p12}` and `{t3}` (see
+    /// `person` and `people`), never by name: many share one.
     pub text: String,
+    /// Those who fell, when a fight cost several lives.
+    pub fallen: Vec<SimId>,
+    /// The feud it was part of (an index into `World::feuds`).
+    pub feud: Option<usize>,
+}
+
+/// How a chronicle text refers to someone, and to a tribe.
+pub fn person(id: SimId) -> String {
+    format!("{{p{id}}}")
+}
+
+pub fn people(tribe: u32) -> String {
+    format!("{{t{tribe}}}")
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -578,6 +607,8 @@ pub struct Branch {
     pub peak: usize,
     /// When it ended (month), and how.
     pub ended: Option<(u32, Ending)>,
+    /// People at the end of each year it lived through, from its first.
+    pub history: Vec<u32>,
 }
 
 pub struct World {
@@ -608,6 +639,14 @@ pub struct World {
     pub stats: Stats,
     /// Notable events of the run, in the order they happened (see `report::write_chronicle`).
     pub chronicle: Vec<ChronicleEvent>,
+    /// Blood feuds, in the order they began (see `violence`), and the one being
+    /// fought right now, with the side that struck.
+    pub feuds: Vec<violence::Feud>,
+    pub feud_now: Option<(usize, usize)>,
+    /// Every reign: the tribe, the chief, and the months it began and ended.
+    pub reigns: Vec<(u32, SimId, u32, Option<u32>)>,
+    /// Who held each parcel at the end of each year.
+    pub borders: Vec<Vec<u32>>,
     /// (tribe, technique) pairs already chronicled as that tribe's first invention.
     invented_by_tribe: std::collections::HashSet<(u32, usize)>,
     /// Tribes whose first controlled burn has been chronicled.
@@ -651,6 +690,10 @@ impl World {
             month: 0,
             stats: Stats::default(),
             chronicle: Vec::new(),
+            feuds: Vec::new(),
+            feud_now: None,
+            borders: Vec::new(),
+            reigns: Vec::new(),
             invented_by_tribe: Default::default(),
             burned_by_tribe: Default::default(),
             index_scratch: Vec::new(),
@@ -800,8 +843,8 @@ impl World {
         }
         if let Some((a, b)) = met {
             self.first_contact = Some(self.month / 12);
-            let text = format!("The {x} and the {y} met for the first time", x = self.tribe_name_of(a), y = self.tribe_name_of(b));
-            self.chronicle(ChronicleKind::World, Some(a), None, text);
+            let text = format!("The {} and the {} met: two founding lines on one border", people(a), people(b));
+            self.chronicle(ChronicleKind::Tribe, 3, a, text);
         }
     }
 
@@ -871,6 +914,10 @@ impl World {
             infamy: 0.0,
             thefts: 0,
             convictions: 0,
+            grudges: Vec::new(),
+            attacks: 0,
+            kills: 0,
+            tribe: self.tribe.id,
             beaten_until: 0,
             bound_until: 0,
             captured_from: None,
@@ -897,6 +944,7 @@ impl World {
             age,
             alive: true,
             death: None,
+            died: 0,
             starvation: 0.0,
             grieving_until: 0,
         });
@@ -912,8 +960,8 @@ impl World {
     }
 
     /// Record a notable moment for the chronicle page.
-    pub fn chronicle(&mut self, kind: ChronicleKind, tribe: Option<u32>, person: Option<SimId>, text: String) {
-        self.chronicle.push(ChronicleEvent { month: self.month, kind, tribe, person, text });
+    pub fn chronicle(&mut self, kind: ChronicleKind, rank: u8, tribe: u32, text: String) {
+        self.chronicle.push(ChronicleEvent { month: self.month, kind, rank, tribe, text, fallen: Vec::new(), feud: None });
     }
 
     /// Whether this tribe's invention of a technique is chronicled as its first.
@@ -927,30 +975,9 @@ impl World {
         self.burned_by_tribe.insert(tribe)
     }
 
-    /// A tribe's name by id, living or long gone (the lineage remembers them all).
-    pub fn tribe_name_of(&self, id: u32) -> String {
-        if self.tribe.id == id {
-            return self.tribe.name.clone();
-        }
-        if let Some(t) = self.tribes.iter().find(|t| t.id == id) {
-            return t.name.clone();
-        }
-        self.lineage
-            .iter()
-            .find(|b| b.id == id)
-            .map_or_else(|| "?".to_string(), |b| b.name.clone())
-    }
-
-    /// The tribe a sim belongs to right now: (id, name). The active tribe is
-    /// checked first, then every settled tribe.
-    pub fn tribe_of_sim(&self, id: SimId) -> Option<(u32, String)> {
-        if self.tribe.members.contains(&id) {
-            return Some((self.tribe.id, self.tribe.name.clone()));
-        }
-        self.tribes
-            .iter()
-            .find(|t| t.members.contains(&id))
-            .map(|t| (t.id, t.name.clone()))
+    /// The tribe a sim belongs to right now, the active one included.
+    pub fn tribe_of_sim(&self, id: SimId) -> Option<u32> {
+        std::iter::once(&self.tribe).chain(&self.tribes).find(|t| t.members.contains(&id)).map(|t| t.id)
     }
 
     pub fn kill(&mut self, id: SimId, cause: DeathCause) {
@@ -958,8 +985,8 @@ impl World {
     }
 
     /// Kill a sim, naming who did it when the death is a violent or punished
-    /// one: those deaths are chronicled with their killer. `context` names the
-    /// occasion for collective killing (a raid, an escape, a wrongful sentence).
+    /// one: those deaths are chronicled. `context` finishes the sentence "X
+    /// killed Y ..." with the occasion. The dead's kin hold it against the killer.
     pub fn kill_by(&mut self, id: SimId, cause: DeathCause, killer: Option<SimId>, context: Option<String>) {
         let sim = &mut self.sims[id as usize];
         if !sim.alive {
@@ -967,38 +994,41 @@ impl World {
         }
         sim.alive = false;
         sim.death = Some(cause);
+        sim.died = self.month;
         self.stats.deaths[cause as usize] += 1;
         if sim.is_born() {
             self.stats.born_deaths += 1;
             self.stats.lifespan_total += sim.age as u64;
         }
-        let violent = matches!(cause, DeathCause::Challenge | DeathCause::Raid | DeathCause::Massacre | DeathCause::Punishment);
-        if !violent {
-            return;
-        }
-        let victim = self.sim(id).name.clone();
-        let (tribe_id, tribe_name) = self.tribe_of_sim(id).unzip();
-        let killer_name = killer.map(|k| self.sim(k).name.clone());
-        let text = match cause {
-            DeathCause::Challenge => match &killer_name {
-                Some(k) => format!("{k} killed {victim} in a leadership challenge in the {t}", t = tribe_name.as_deref().unwrap_or("tribe")),
-                None => format!("{victim} died in a leadership challenge in the {t}", t = tribe_name.as_deref().unwrap_or("tribe")),
-            },
-            DeathCause::Punishment => match (&killer_name, &context) {
-                (Some(k), Some(c)) => format!("{k} had {victim} executed {c}"),
-                (Some(k), None) => format!("{k} had {victim} executed"),
-                (None, Some(c)) => format!("{victim} died {c}"),
-                (None, None) => format!("{victim} was executed"),
-            },
-            DeathCause::Raid | DeathCause::Massacre => match (&killer_name, &context) {
-                (Some(k), Some(c)) => format!("{k} killed {victim} in {c}"),
-                (Some(k), None) => format!("{k} killed {victim} in a massacre"),
-                (None, Some(c)) => format!("{victim} was killed in {c}"),
-                (None, None) => format!("{victim} was killed in the fighting"),
-            },
-            _ => unreachable!("violent causes only"),
+        let tail = context.map_or_else(String::new, |c| format!(" {c}"));
+        let dead = person(id);
+        let (kind, text) = match (cause, killer.map(person)) {
+            (DeathCause::Challenge, Some(k)) => (ChronicleKind::Blood, format!("{k} killed {dead} in a fight over who leads{tail}")),
+            (DeathCause::Challenge, None) => (ChronicleKind::Blood, format!("{dead} died in a fight over who leads{tail}")),
+            (DeathCause::Punishment, Some(k)) => (ChronicleKind::Blood, format!("{k} had {dead} put to death{tail}")),
+            (DeathCause::Punishment, None) => (ChronicleKind::Blood, format!("{dead} died{tail}")),
+            (DeathCause::Violence, Some(k)) => (ChronicleKind::Blood, format!("{k} killed {dead}{tail}")),
+            (DeathCause::Violence, None) => (ChronicleKind::Blood, format!("{dead} was found killed{tail}")),
+            (DeathCause::Raid | DeathCause::Massacre, Some(k)) => (ChronicleKind::War, format!("{k} killed {dead}{tail}")),
+            (DeathCause::Raid | DeathCause::Massacre, None) => (ChronicleKind::War, format!("{dead} was killed{tail}")),
+            _ => return,
         };
-        self.chronicle(ChronicleKind::Death, tribe_id, Some(id), text);
+        let tribe = self.tribe_of_sim(id).unwrap_or(self.tribe.id);
+        // Exiles who find no home are many, and die unseen.
+        let rank = (cause != DeathCause::Punishment || killer.is_some()) as u8;
+        self.chronicle(kind, rank, tribe, text);
+        self.chronicle.last_mut().expect("just added").fallen.push(id);
+        if let Some(k) = killer {
+            self.sim_mut(k).kills += 1;
+            violence::mourn(self, id, k, cause);
+        }
+    }
+
+    /// Fold the deaths chronicled since `mark` into the event that follows them.
+    pub fn chronicle_battle(&mut self, mark: usize, kind: ChronicleKind, rank: u8, tribe: u32, text: String) {
+        let fallen = self.chronicle.drain(mark..).flat_map(|e| e.fallen).collect();
+        self.chronicle(kind, rank, tribe, text);
+        self.chronicle.last_mut().expect("just added").fallen = fallen;
     }
 
     /// Living, born members of a tribe.
@@ -1061,6 +1091,10 @@ impl World {
         guard::survey(self);
         for t in 0..self.tribes.len() {
             self.activate(t);
+            for i in 0..self.tribe.members.len() {
+                let id = self.tribe.members[i];
+                self.sims[id as usize].tribe = self.tribe.id;
+            }
             self.tribe.territory = self.land.wild_capacity(&self.tribe.cells);
             self.tribe.standing =
                 crate::marriage::standing(self, &self.tribe.members, self.tribe.chief).into_iter().collect();
@@ -1073,6 +1107,7 @@ impl World {
             // Thieves strike before sowing, so a household plans with the grain it
             // still has, and nobody works a field after being put to death.
             crime::crime_stage(self);
+            violence::violence_stage(self);
             camp::camp_stage(self);
             wild::burn_stage(self);
             farm::farm_stage(self);
@@ -1088,6 +1123,7 @@ impl World {
         intertribal::intertribal_stage(self);
         tech::share_abroad(self);
         exchange::exchange_stage(self);
+        violence::blood_stage(self);
         let founded = std::mem::take(&mut self.new_tribes);
         for tribe in founded {
             self.settle(tribe);
@@ -1173,17 +1209,14 @@ impl World {
             founders: tribe.members.len(),
             peak: tribe.members.len(),
             ended: None,
+            history: Vec::new(),
         });
+        let (this, n) = (people(tribe.id), tribe.members.len());
         let text = match parent {
-            Some(p) => format!(
-                "The {name} split from the {parent} with {n} people",
-                name = tribe.name,
-                parent = self.tribe_name_of(p),
-                n = tribe.members.len()
-            ),
-            None => format!("The {name} founded with {} people", tribe.members.len(), name = tribe.name),
+            Some(p) => format!("{n} people left the {} and became the {this}", people(p)),
+            None => format!("The {this} came to this land, {n} strong"),
         };
-        self.chronicle(ChronicleKind::Tribe, Some(tribe.id), None, text);
+        self.chronicle(ChronicleKind::Tribe, 3, tribe.id, text);
     }
 
     pub fn branch_mut(&mut self, id: u32) -> Option<&mut Branch> {
@@ -1203,14 +1236,14 @@ impl World {
                     b.peak = b.peak.max(n);
                     if n == 0 && b.ended.is_none() {
                         b.ended = Some((month, Ending::DiedOut));
-                        Some(format!("The {} died out (peak {} people)", b.name, b.peak))
+                        Some(format!("The {} died out. They had once been {}", people(id), b.peak))
                     } else {
                         None
                     }
                 })
             };
             if let Some(text) = died_out {
-                self.chronicle(ChronicleKind::Tribe, Some(id), None, text);
+                self.chronicle(ChronicleKind::Tribe, 3, id, text);
             }
         }
         for t in self.tribes.iter().filter(|t| t.members.is_empty()) {
@@ -1238,6 +1271,14 @@ impl World {
 
     fn record_year(&mut self) {
         self.note_contact();
+        self.borders.push(self.land.owner.clone());
+        for t in 0..self.tribes.len() {
+            let n = self.tribe_population(&self.tribes[t]).count() as u32;
+            let id = self.tribes[t].id;
+            if let Some(b) = self.branch_mut(id) {
+                b.history.push(n);
+            }
+        }
         let founder_shares = self.founder_shares();
         let mut sums = [0.0f32; Trait::COUNT];
         let mut n = 0usize;
@@ -1432,41 +1473,24 @@ mod tests {
     }
 
     #[test]
-    fn chronicle_records_foundings_and_named_killings_and_writes_html() {
+    fn the_chronicle_names_killers_and_folds_a_battles_dead_into_it() {
         let mut w = world(2, 8);
-        // One founding event per founding tribe, at month 0.
+        // One arrival per founding tribe, at month 0.
         assert_eq!(w.chronicle.iter().filter(|e| e.kind == ChronicleKind::Tribe).count(), 2);
         w.activate(0);
-        let (killer, victim) = (w.tribe.members[0], w.tribe.members[1]);
-        let (killer_name, victim_name) = (w.sim(killer).name.clone(), w.sim(victim).name.clone());
-        w.kill_by(victim, DeathCause::Challenge, Some(killer), None);
-        let ev = w.chronicle.last().expect("a death event");
-        assert_eq!(ev.kind, ChronicleKind::Death);
-        assert_eq!(ev.person, Some(victim));
-        assert!(ev.text.contains(&killer_name) && ev.text.contains("leadership challenge"), "{}", ev.text);
-        // A second sim with the very same name is chronicled as herself, not merged.
-        let namesake = w.tribe.members[2];
-        w.sim_mut(namesake).name = victim_name.clone();
-        w.kill_by(namesake, DeathCause::Challenge, Some(killer), None);
-        assert_eq!(w.chronicle.last().expect("namesake death").person, Some(namesake));
-        assert_ne!(victim, namesake);
-        // An unattributed old-age death stays out of the chronicle.
+        let m = w.tribe.members.clone();
+        w.kill_by(m[1], DeathCause::Challenge, Some(m[0]), None);
+        let ev = w.chronicle.last().expect("a death");
+        assert_eq!((ev.kind, &ev.fallen[..]), (ChronicleKind::Blood, &m[1..2]));
+        assert!(ev.text.starts_with(&format!("{} killed {}", person(m[0]), person(m[1]))), "{}", ev.text);
+        // Dying of old age is nobody's news.
         let before = w.chronicle.len();
-        w.kill_by(w.tribe.members[3], DeathCause::OldAge, None, None);
+        w.kill(m[2], DeathCause::OldAge);
         assert_eq!(w.chronicle.len(), before);
-
-        let path = std::env::temp_dir().join(format!("umarete-chronicle-test-{}.html", std::process::id()));
-        crate::report::write_chronicle(&w, &path).expect("write chronicle");
-        let html = std::fs::read_to_string(&path).expect("read chronicle");
-        let _ = std::fs::remove_file(&path);
-        assert!(html.contains("<!doctype html>") && html.contains("Chronicle of seed 5"));
-        assert!(html.contains(&victim_name) && html.contains("leadership challenge"));
-        assert!(html.contains("data-goto-tribe") && html.contains("data-goto-person"));
-        // Both namesakes get their own index entry, suffixed with their sim id,
-        // and rows carry person ids so a click filters to just that sim.
-        assert!(html.contains(&format!("data-goto-person-id=\"{victim}\"")));
-        assert!(html.contains(&format!("data-goto-person-id=\"{namesake}\"")));
-        assert!(html.contains(&format!("#{namesake}")));
-        assert!(html.contains("Family tree of tribes") && html.contains("class=\"tree\""));
+        w.kill_by(m[3], DeathCause::Raid, None, None);
+        w.kill_by(m[4], DeathCause::Raid, None, None);
+        w.chronicle_battle(before, ChronicleKind::War, 2, 0, "A battle".into());
+        assert_eq!(w.chronicle.len(), before + 1);
+        assert_eq!(w.chronicle[before].fallen, &m[3..5]);
     }
 }

@@ -48,10 +48,11 @@ pub enum DeathCause {
     Raid,
     Massacre,
     Punishment,
+    Violence,
 }
 
 impl DeathCause {
-    pub const COUNT: usize = 9;
+    pub const COUNT: usize = 10;
     pub const ALL: [DeathCause; DeathCause::COUNT] = [
         DeathCause::Starvation,
         DeathCause::ChildhoodStarvation,
@@ -62,6 +63,7 @@ impl DeathCause {
         DeathCause::Raid,
         DeathCause::Massacre,
         DeathCause::Punishment,
+        DeathCause::Violence,
     ];
 
     pub fn label(self) -> &'static str {
@@ -75,6 +77,7 @@ impl DeathCause {
             DeathCause::Raid => "Deaths in raids and wars",
             DeathCause::Massacre => "Killed after defeat",
             DeathCause::Punishment => "Punished to death",
+            DeathCause::Violence => "Killed over a grudge",
         }
     }
 }
@@ -135,6 +138,14 @@ pub struct Sim {
     /// Thefts committed, and convictions, over a lifetime.
     pub thefts: u16,
     pub convictions: u16,
+    /// People this sim would hurt for what they did, and attacks made on such
+    /// people (see `violence`).
+    pub grudges: Vec<crate::violence::Grudge>,
+    pub attacks: u16,
+    /// People killed, by hand or by order.
+    pub kills: u16,
+    /// The tribe they last lived in.
+    pub tribe: u32,
     /// Hurt by a beating, and slower at work, until this month.
     pub beaten_until: u32,
     /// A captive is bound to their captor as a client until this month.
@@ -184,6 +195,8 @@ pub struct Sim {
     pub age: u32,
     pub alive: bool,
     pub death: Option<DeathCause>,
+    /// The month they died in.
+    pub died: u32,
     /// Positive = food debt; dies above `starvation_limit()`. Negative (down to -1) = reserves.
     pub starvation: f32,
     pub grieving_until: u32,
@@ -361,6 +374,10 @@ mod tests {
             infamy: 0.0,
             thefts: 0,
             convictions: 0,
+            grudges: Vec::new(),
+            attacks: 0,
+            kills: 0,
+            tribe: 0,
             beaten_until: 0,
             bound_until: 0,
             captured_from: None,
@@ -387,6 +404,7 @@ mod tests {
             age: ages::ADULT,
             alive: true,
             death: None,
+            died: 0,
             starvation: 0.0,
             grieving_until: 0,
         }
@@ -445,6 +463,10 @@ mod tests {
                 infamy: 0.0,
                 thefts: 0,
                 convictions: 0,
+            grudges: Vec::new(),
+            attacks: 0,
+            kills: 0,
+            tribe: 0,
                 beaten_until: 0,
                 bound_until: 0,
                 captured_from: None,
@@ -471,6 +493,7 @@ mod tests {
                 age: ages::ADULT,
                 alive: true,
                 death: None,
+            died: 0,
                 starvation: 0.0,
                 grieving_until: 0,
             };

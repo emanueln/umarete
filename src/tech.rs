@@ -548,14 +548,19 @@ pub fn tech_stage(world: &mut World) {
             if first_anywhere {
                 world.stats.first_invented[t as usize] = Some((month / 12, who.clone(), world.tribe.name.clone()));
             }
-            let (tribe_id, tribe_name) = (world.tribe.id, world.tribe.name.clone());
-            if world.chronicle_invention(tribe_id, t as usize) {
-                let text = if first_anywhere {
-                    format!("{who} invented {} — the first anywhere — for the {tribe_name}", t.name())
-                } else {
-                    format!("{who} invented {} for the {tribe_name}", t.name())
+            let tribe = world.tribe.id;
+            if world.chronicle_invention(tribe, t as usize) {
+                let what = match t.name() {
+                    n @ ("bow" | "spear-thrower" | "grinding stone" | "shield" | "bronze weapon") => format!("the {n}"),
+                    n => n.to_string(),
                 };
-                world.chronicle(crate::world::ChronicleKind::Invention, Some(tribe_id), Some(id), text);
+                let (who, whose) = (crate::world::person(id), crate::world::people(tribe));
+                let text = if first_anywhere {
+                    format!("{who} of the {whose} worked out {what}, which nobody anywhere had known")
+                } else {
+                    format!("{who} worked out {what} for the {whose}")
+                };
+                world.chronicle(crate::world::ChronicleKind::Discovery, if first_anywhere { 3 } else { 1 }, tribe, text);
             }
         }
     }

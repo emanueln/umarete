@@ -40,7 +40,7 @@ cargo run --release -- --runs 200 --years 500
 # Compare every election method, 100 runs each (in parallel), saving yearly data
 cargo run --release -- --election all --runs 100 --years 500 --csv runs.csv
 
-# Write a browsable HTML chronicle: who led, who invented what, who killed whom
+# Write the run as a history to read in a browser: peoples through time, a map, annals, feuds and lives
 cargo run --release -- --years 500 --chronicle chronicle.html
 
 # Experiments: force a food policy, turn off challenges or theft, or keep everyone foraging

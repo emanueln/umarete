@@ -683,8 +683,8 @@ At the start of each year the weather changes. Then, for each tribe:
 6. **Aging**: everyone ages a month, births happen, and the old may die.
 7. **Deaths** again.
 
-Between politics and food people may **steal**, and the accused are judged (see
-Crime). That comes before farm work, so a household sows with the grain it still has.
+Between politics and food people may **steal** or attack someone they resent, and
+the accused are judged (see Crime). That comes before farm work, so a household sows with the grain it still has.
 
 Each tribe's month also has a **technology** step after politics: tinkering,
 invention, crafting, wear and teaching, so a month spent on a project shows in
@@ -692,7 +692,7 @@ the food gathered.
 
 Then, between tribes: expansion and range shifts, raids, land fights and
 conquest, marriages across tribes, refugees, teaching across borders, new gift
-partnerships, and the hungry calling on their partners abroad. Factions that split off this month
+partnerships, the hungry calling on their partners abroad, and revenge across borders. Factions that split off this month
 settle, and tribes that died out are removed.
 
 ## Food
@@ -974,13 +974,20 @@ prestige; a refusal adds to the parent's grievance as much as the child lacks.
 
 ## Crime
 
-So far the only crime is **theft**. There is no gene for it.
+Two things are crimes: **theft**, and hurting or killing someone over a
+**grudge**. There is no gene for either.
+
+### Theft
 
 **Motive**: hunger, their own or their children's (as far as they invest in
 them), drives people to take up to 2 months of food from the store of a network
 head, theirs or that of someone they know, or from a farming household's granary,
 and to eat it at once. Stolen grain is the household's loss, not their head's. Greed (ambition
 without generosity) drives them to take a tool or garment they know how to use.
+A crop in its last 2 months before the harvest can be cut in the field, by anyone
+who camps within reach of it; the household's harvest is that much smaller, and
+what is paid back goes to its granary. The nearer the owner camps to the field,
+the likelier the thief is seen (up to 40% more).
 Loyalty holds people back from robbing their own network, less so when they are
 aggrieved, and kin preference from robbing close kin. So does fear: the chance
 of being seen times how harshly the tribe punishes, though the starving care less.
@@ -1018,22 +1025,79 @@ about 3 years). Patrons and possible spouses who aren't kin may turn them away,
 and their network lends them less. A victim denied justice, and anyone punished for something they
 didn't do, grows aggrieved, which feeds into challenges and splits.
 
-`--no-crime` turns it off for experiments.
+### Grudges and violence
+
+People hold **grudges** against someone in particular: a thief who got away with
+it, whoever had them punished for nothing or denied them justice, whoever beat
+them, and above all whoever killed a relative, as far as they prefer kin. Children
+remember too, and can act once grown. A grudge halves in about 4 years, or
+sooner if the two live out of each other's reach.
+
+Each month someone may **attack** the person they resent most in their tribe.
+Ambition and hunger make it likelier, and a relative's death 2.5 times as likely
+as anything else. Kinship, loyalty to their own network, being the weaker one,
+and the judge (chance of being seen times harshness) hold them back. Pregnant women
+and new mothers neither attack nor are attacked. It is settled as a duel: the loser is beaten,
+and dies 6% of the time, or 40% when it was about blood.
+
+An attack is **judged** like a theft, by the same boss and with the same
+favouritism. It is noisier, so likelier seen. If nobody speaks up after a killing, the
+dead's kin accuse whoever bore them a grudge, who may be innocent; some killings are
+never solved. The price is 1 month of food for a beating and 6 for a life, and a killing is
+punished more harshly than a theft (0.25 more). Seeing it punished takes most of a grudge away.
+
+### Feuds
+
+Revenge for blood brings both families in: close kin by loyalty and kin
+preference, and clients by loyalty. Nobody related to both sides joins. If the
+killer is out of reach, a relative of theirs may do. Those hurt or bereaved can strike back
+in turn, and once they do it counts as a **feud**. Revenge also crosses borders,
+where nobody can judge it and where it sours relations: the kin of a poacher killed on a
+neighbour's land may go after whoever stood watch.
+
+A feud ends when a boss both sides answer to makes them stop (likelier in a
+cohesive tribe), when the side that took more lives pays for them (likelier if generous, and
+if its store allows), when the two sides end up out of each other's reach, or when the
+grudges have worn off.
+
+The **weaker family may get out of the way** (up to 6% a month, by the gravity of the
+grudge and how outmatched they are; twice that once both sides have struck, half if
+there is a boss who could still settle it). Close kin, clients and spouses go together,
+but never the chief's own family. They first move to a camp out of the
+other's reach. If there is nowhere to go, or they end up within reach again, they leave to found a tribe
+of their own, if at least 4 adults go and 4 stay. Camps with a feud between them don't join up in the
+good season unless one is too small to stand alone.
+
+Over 24 runs of 200 years, people in mild tribes attacked someone 3.2 times a
+year per 100 adults, against 0.7 in harsh ones. Feuds began 0.23 times a year per 1,000 adults
+under a chief and 0.37 without one, though time without a chief is rare. People who
+ever attacked someone raised fewer children than those who never did (4.1 against 5.2).
+Farming is less common with crime than without it (17% of food against 24%), but it was just as
+uncommon before crops could be stolen from the field.
+
+`--no-crime` turns off theft and violence alike for experiments.
 
 ## Chronicle
 
-`--chronicle FILE.html` writes a browsable page of one run's notable events,
-in the order they happened: chiefs taking and leaving the seat (and how each
-reign ended), violent deaths with who killed whom (duels name the winner,
-executions the judge, battles the raid and its leader), each tribe's first
-invention of a technique (flagged when it is the first anywhere), raids, land
-fights and conquests with their leaders, and tribes being founded, split off,
-conquered, wiped out or dying out. The page has an index of every tribe ever —
-founded, peak, chief now, how it ended — and of the people who appear most,
-and the timeline can be searched by name and filtered by tribe or kind, so one
-tribe's or one person's history can be followed through a run. With several
-runs it writes one file per run, named by seed. Only violent and punished
-deaths are chronicled individually; ordinary deaths would drown the page.
+`--chronicle FILE.html` writes one run as a page to read in a browser (with
+several runs, one file each, named by seed). It is a single file; only its
+typeface comes from the web, and it reads fine without. It has:
+
+- **the peoples through time**: everyone alive, by tribe, in the colour of the
+  founding tribe they descend from, with daughter tribes beside their parents;
+- **the land** in any year: who held which parcel, how many they were and who led
+  them. Drag along the chart, use the slider, or let it play;
+- **the annals**, in chapters. *Turning points* are what shaped the world: tribes
+  founded, conquered and ended, first inventions, feuds, long reigns. *Tribal
+  affairs* adds successions, raids and revenge, and *everything* adds the rest.
+  They can be searched and narrowed to one tribe or one kind of event. A battle is one entry
+  that lists its dead, and exiles who died alone are counted per chapter;
+- the deadliest **feuds**, blow by blow;
+- **lives that stood out**, and **every tribe** that ever was with its lifespan.
+
+Every name opens that person's or tribe's own page. Texts refer to people and
+tribes by id (`{p12}`, `{t3}`), so two people of the same name are never mixed up.
+`src/chronicle.rs` gathers the data and `src/chronicle.html` draws it.
 
 ## Performance
 

@@ -1,6 +1,7 @@
 //! umarete: a simulation of life, adaptation and reproduction.
 
 mod camp;
+mod chronicle;
 mod combat;
 mod crime;
 mod culture;
@@ -21,6 +22,7 @@ mod rest;
 mod sim;
 mod social;
 mod tech;
+mod violence;
 mod wild;
 mod world;
 
@@ -77,7 +79,7 @@ struct Cli {
     /// Disable challenges to the chief.
     #[arg(long)]
     no_challenges: bool,
-    /// Nobody steals.
+    /// Nobody steals, or attacks anyone over a grudge.
     #[arg(long)]
     no_crime: bool,
     /// Per-allele mutation chance at conception.
@@ -106,8 +108,8 @@ struct Cli {
     /// Write the yearly time series of every run to this CSV file.
     #[arg(long)]
     csv: Option<PathBuf>,
-    /// Write a browsable HTML chronicle of notable events (searchable by name,
-    /// filterable by tribe and kind). With several runs, one file per run.
+    /// Write the run as a history to read in a browser: a chart of the peoples,
+    /// a map, annals, feuds and lives. With several runs, one file per run.
     #[arg(long)]
     chronicle: Option<PathBuf>,
 }
@@ -179,7 +181,7 @@ fn main() -> std::io::Result<()> {
                 let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("chronicle");
                 path.with_file_name(format!("{stem}-{}.html", world.seed))
             };
-            report::write_chronicle(world, &out_path)?;
+            chronicle::write(world, &out_path)?;
             eprintln!("Wrote chronicle ({} events) to {}", world.chronicle.len(), out_path.display());
         }
     }

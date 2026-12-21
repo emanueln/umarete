@@ -1,0 +1,256 @@
+//! The chronicle: one run as a page to read in a browser.
+//!
+//! This side gathers what happened into JSON; `chronicle.html` draws it: the
+//! peoples through time, the map year by year, the annals, the feuds and the
+//! lives. The page is a single file and needs nothing else.
+
+use crate::sim::{DeathCause, SimId};
+use crate::violence::FeudEnd;
+use crate::world::{ChronicleKind, Ending, World};
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::path::Path;
+
+const PAGE: &str = include_str!("chronicle.html");
+/// Where the data goes in the page.
+const SLOT: &str = "/*DATA*/null";
+/// How many of the most violent and most fruitful people the page knows about,
+/// whether or not anything they did was chronicled.
+const RECORDS: usize = 5;
+
+pub fn write(world: &World, path: &Path) -> std::io::Result<()> {
+    std::fs::write(path, render(world))
+}
+
+fn render(world: &World) -> String {
+    PAGE.replacen(SLOT, &data(world), 1)
+}
+
+/// A JSON string that is also safe inside a `<script>`.
+fn text(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' | '\\' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '<' => out.push_str("\\u003c"),
+            c if (c as u32) < 0x20 => write!(out, "\\u{:04x}", c as u32).expect("writing to a string"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn list<T>(items: impl IntoIterator<Item = T>, show: impl Fn(T) -> String) -> String {
+    let items: Vec<String> = items.into_iter().map(show).collect();
+    format!("[{}]", items.join(","))
+}
+
+fn or_null(x: Option<impl ToString>) -> String {
+    x.map_or_else(|| "null".into(), |x| x.to_string())
+}
+
+/// Everyone a chronicle text mentions.
+fn mentioned(text: &str) -> impl Iterator<Item = SimId> + '_ {
+    text.split("{p").skip(1).filter_map(|s| s.split('}').next()?.parse().ok())
+}
+
+fn cause(c: DeathCause) -> &'static str {
+    match c {
+        DeathCause::Starvation | DeathCause::ChildhoodStarvation => "starved",
+        DeathCause::MotherDied => "died unborn",
+        DeathCause::OldAge => "died of old age",
+        DeathCause::Challenge => "killed in a fight over who leads",
+        DeathCause::Childbirth => "died in childbirth",
+        DeathCause::Raid => "fell in battle",
+        DeathCause::Massacre => "massacred",
+        DeathCause::Punishment => "punished to death",
+        DeathCause::Violence => "killed over a grudge",
+    }
+}
+
+fn data(world: &World) -> String {
+    let tribes = list(&world.lineage, |b| {
+        let (end, how, by) = match b.ended {
+            None => (None, "null", None),
+            Some((m, Ending::DiedOut)) => (Some(m), "\"died out\"", None),
+            Some((m, Ending::Conquered(by))) => (Some(m), "\"conquered\"", Some(by)),
+            Some((m, Ending::WipedOut(by))) => (Some(m), "\"wiped out\"", Some(by)),
+        };
+        format!(
+            "{{\"id\":{},\"name\":{},\"parent\":{},\"root\":{},\"from\":{},\"to\":{},\"how\":{how},\"by\":{},\"peak\":{},\"pop\":{}}}",
+            b.id,
+            text(&b.name),
+            or_null(b.parent),
+            b.root,
+            b.founded,
+            or_null(end),
+            or_null(by),
+            b.peak,
+            list(&b.history, |n| n.to_string())
+        )
+    });
+
+    // Borders as what changed since the year before.
+    let mut last: Vec<u32> = vec![crate::land::NO_OWNER; world.land.len()];
+    let mut years = Vec::new();
+    for year in &world.borders {
+        let changed = year.iter().zip(&last).enumerate().filter(|(_, (now, then))| now != then);
+        years.push(list(changed, |(c, (&now, _))| {
+            format!("{c},{}", if now == crate::land::NO_OWNER { -1 } else { now as i64 })
+        }));
+        last.clone_from(year);
+    }
+    let borders = list(years, |y| y);
+
+    let known = |k: ChronicleKind| KINDS.iter().position(|&x| x == k).expect("listed");
+    let events = list(&world.chronicle, |e| {
+        format!(
+            "[{},{},{},{},{},{},{}]",
+            e.month,
+            known(e.kind),
+            e.rank,
+            e.tribe,
+            text(&e.text),
+            list(&e.fallen, |id| id.to_string()),
+            or_null(e.feud)
+        )
+    });
+
+    let feuds = list(&world.feuds, |f| {
+        let (end, how) = match f.ended {
+            None => (None, "goes on"),
+            Some((m, FeudEnd::Settled(_))) => (Some(m), "settled by a boss both sides answered to"),
+            Some((m, FeudEnd::Paid)) => (Some(m), "ended with blood money"),
+            Some((m, FeudEnd::Apart)) => (Some(m), "ended when they moved apart"),
+            Some((m, FeudEnd::Faded)) => (Some(m), "let rest"),
+        };
+        format!(
+            "{{\"from\":{},\"to\":{},\"how\":{},\"sides\":[{},{}],\"tribes\":[{},{}],\"over\":{},\"deaths\":[{},{}],\"blows\":[{},{}]}}",
+            f.started,
+            or_null(end),
+            text(how),
+            f.sides[0],
+            f.sides[1],
+            f.tribes[0],
+            f.tribes[1],
+            or_null(f.over),
+            f.deaths[0],
+            f.deaths[1],
+            f.blows[0],
+            f.blows[1]
+        )
+    });
+
+    let reigns = list(&world.reigns, |&(tribe, chief, from, to)| format!("[{tribe},{chief},{from},{}]", or_null(to)));
+
+    // Everyone the page mentions, and their close family by name.
+    let mut cast: BTreeSet<SimId> = BTreeSet::new();
+    for e in &world.chronicle {
+        cast.extend(mentioned(&e.text));
+        cast.extend(&e.fallen);
+    }
+    cast.extend(world.reigns.iter().map(|r| r.1));
+    cast.extend(world.feuds.iter().flat_map(|f| f.sides.into_iter().chain(f.over)));
+    let raised = |id: SimId| world.sim(id).children.iter().filter(|&&c| world.sim(c).is_adult()).count();
+    let by = |of: &dyn Fn(SimId) -> usize| {
+        let mut all: Vec<SimId> = (0..world.sims.len() as SimId).collect();
+        all.sort_by_key(|&id| (std::cmp::Reverse(of(id)), id));
+        all.truncate(RECORDS);
+        all
+    };
+    cast.extend(by(&raised));
+    cast.extend(by(&|id| world.sim(id).kills as usize));
+    let mut family: Vec<SimId> = Vec::new();
+    for &id in &cast {
+        let s = world.sim(id);
+        family.extend(s.mother.into_iter().chain(s.father));
+        family.extend(s.children.iter().filter(|&&c| world.sim(c).is_adult()));
+    }
+    cast.extend(family);
+    let lives = list(&cast, |&id| {
+        let s = world.sim(id);
+        // Ages count from conception.
+        let end = if s.alive { world.month } else { s.died };
+        let born = end as i64 - s.age as i64 + crate::sim::ages::BIRTH as i64;
+        let kids = s.children.iter().filter(|c| cast.contains(c) && world.sim(**c).is_born());
+        format!(
+            "[{id},{},{},{born},{},{},{},{},{},{},{},{}]",
+            text(&s.name),
+            s.is_female() as u8,
+            or_null((!s.alive).then_some(s.died)),
+            s.death.map_or_else(|| "null".into(), |c| text(cause(c))),
+            or_null(s.mother),
+            or_null(s.father),
+            s.tribe,
+            s.kills,
+            raised(id),
+            list(kids, |c| c.to_string())
+        )
+    });
+
+    format!(
+        "{{\"seed\":{},\"months\":{},\"alive\":{},\"side\":{},\"fertility\":{},\"kinds\":{},\"tribes\":{tribes},\"borders\":{borders},\"events\":{events},\"feuds\":{feuds},\"reigns\":{reigns},\"lives\":{lives}}}",
+        world.seed,
+        world.month,
+        world.population().count(),
+        world.land.side,
+        list(&world.land.fertility, |f| format!("{f:.2}")),
+        list(KINDS, |k| text(k.name())),
+    )
+}
+
+const KINDS: [ChronicleKind; 6] = [
+    ChronicleKind::Tribe,
+    ChronicleKind::War,
+    ChronicleKind::Leadership,
+    ChronicleKind::Blood,
+    ChronicleKind::Feud,
+    ChronicleKind::Discovery,
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::politics::ElectionMethod;
+    use crate::world::{Config, person};
+
+    #[test]
+    fn the_page_carries_everyone_it_mentions_and_cannot_be_broken_by_a_name() {
+        let cfg = Config {
+            capacity: 300.0,
+            grid: 8,
+            founding_tribes: 2,
+            starting_population: 20,
+            years: 3,
+            election: ElectionMethod::Tournament,
+            forced_policy: None,
+            challenges: true,
+            crime: true,
+            mutation_rate: 0.01,
+            spoilage: 0.05,
+            farming: true,
+            depletion: false,
+            camps: true,
+            restraint: false,
+            war_prep: false,
+        };
+        let mut w = World::new(cfg, 5);
+        w.run();
+        let (killer, dead) = (w.tribes[0].members[0], w.tribes[0].members[1]);
+        w.sim_mut(killer).name = "</script>\"".into();
+        w.kill_by(dead, DeathCause::Violence, Some(killer), None);
+        assert_eq!(mentioned(&w.chronicle.last().expect("a death").text).collect::<Vec<_>>(), [killer, dead]);
+        let page = render(&w);
+        assert!(!page.contains(SLOT));
+        assert_eq!(page.matches("</script>").count(), PAGE.matches("</script>").count());
+        let d = data(&w);
+        assert!(d.contains(&format!("{} killed {}", person(killer), person(dead))));
+        assert!(d.contains(&format!("[{killer},\"\\u003c/script>\\\"\",")) && d.contains(&format!("[{dead},")));
+        assert_eq!(w.borders.len(), 3);
+        assert!(w.lineage.iter().all(|b| b.history.len() == 3));
+    }
+}

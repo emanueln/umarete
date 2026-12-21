@@ -9,7 +9,7 @@ use crate::sim::{DeathCause, Sim, SimId};
 use crate::culture;
 use crate::network::{self, Network};
 use crate::social::{self, Factions, kin_join_chance, kin_of};
-use crate::world::{ChronicleKind, World};
+use crate::world::{ChronicleKind, World, people, person};
 use clap::ValueEnum;
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -103,7 +103,7 @@ const ALLY_DEATH_CHANCE: f64 = 0.05;
 /// Most a voter's kin preference can add to a relative's appeal.
 const KIN_VOTE_BONUS: f32 = 60.0;
 /// Allies' combined combat power worth +1 on every attack roll (~1 average ally).
-const POWER_PER_ROLL_BONUS: f32 = 150.0;
+pub const POWER_PER_ROLL_BONUS: f32 = 150.0;
 /// The sitting chief's edge on every attack roll: authority, position, a guard.
 const INCUMBENCY: f32 = 2.0;
 /// Ambitious adults who size up their boss each month.
@@ -205,20 +205,22 @@ fn candidates(world: &World, f: &Factions) -> Vec<SimId> {
 
 fn install_chief(world: &mut World, id: SimId) -> bool {
     let changed = world.sim(id).patron.is_some();
-    let previous = world.tribe.chief;
+    let (previous, before) = (world.tribe.chief, world.tribe.last_chief);
     world.tribe.chief = Some(id);
     world.tribe.last_chief = Some(id);
     world.tribe.chief_since = world.month;
     world.tribe.concession_until = 0;
     world.sim_mut(id).patron = None;
     if previous != Some(id) {
-        let (name, tribe) = (world.sim(id).name.clone(), world.tribe.name.clone());
-        let text = match previous {
-            Some(p) if p != id => format!("{name} became chief of the {tribe}, succeeding {}", world.sim(p).name),
-            _ => format!("{name} became chief of the {tribe}"),
+        close_reign(world);
+        world.reigns.push((world.tribe.id, id, world.month, None));
+        let tribe = world.tribe.id;
+        let text = match before.filter(|&p| p != id) {
+            Some(p) if world.sim(p).alive => format!("{} took the chief's seat of the {} from {}", person(id), people(tribe), person(p)),
+            Some(p) => format!("{} became chief of the {} after {}", person(id), people(tribe), person(p)),
+            None => format!("{} became the first chief of the {}", person(id), people(tribe)),
         };
-        let tribe_id = world.tribe.id;
-        world.chronicle(ChronicleKind::Leadership, Some(tribe_id), Some(id), text);
+        world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
     }
     changed
 }
@@ -228,27 +230,41 @@ pub fn end_reign(world: &mut World) {
     if world.tribe.chief.take().is_some() {
         let length = world.month - world.tribe.chief_since;
         world.stats.reigns.push(length);
+        close_reign(world);
+    }
+}
+
+fn close_reign(world: &mut World) {
+    let (tribe, month) = (world.tribe.id, world.month);
+    if let Some(r) = world.reigns.iter_mut().rev().find(|r| r.0 == tribe) {
+        r.3 = r.3.or(Some(month));
     }
 }
 
 /// The chief died. Their estate heir awaits the tribe's confirmation.
 pub fn chief_died(world: &mut World) {
     if let Some(chief) = world.tribe.chief {
-        let (name, tribe, tribe_id) = (world.sim(chief).name.clone(), world.tribe.name.clone(), world.tribe.id);
-        let reign = world.month.saturating_sub(world.tribe.chief_since) as f32 / 12.0;
+        let tribe = world.tribe.id;
+        let years = world.month.saturating_sub(world.tribe.chief_since) / 12;
+        let reign = match years {
+            0 => "less than a year".to_string(),
+            1 => "a year".to_string(),
+            n => format!("{n} years"),
+        };
         let cause = match world.sim(chief).death {
-            Some(DeathCause::Challenge) => "killed in a challenge",
-            Some(DeathCause::Raid) => "killed fighting",
-            Some(DeathCause::Massacre) => "massacred",
-            Some(DeathCause::Punishment) => "executed",
+            Some(DeathCause::Challenge) => "was killed in a fight for the seat",
+            Some(DeathCause::Raid) => "fell in battle",
+            Some(DeathCause::Massacre) => "was massacred",
+            Some(DeathCause::Punishment) => "was put to death",
+            Some(DeathCause::Violence) => "was murdered",
             Some(DeathCause::Childbirth) => "died in childbirth",
             Some(DeathCause::Starvation) | Some(DeathCause::ChildhoodStarvation) => "starved",
             Some(DeathCause::MotherDied) => "died with her mother",
             Some(DeathCause::OldAge) => "died of old age",
             None => "died",
         };
-        let text = format!("{name}, chief of the {tribe}, {cause} after {reign:.0} years in power");
-        world.chronicle(ChronicleKind::Leadership, Some(tribe_id), Some(chief), text);
+        let text = format!("{}, chief of the {}, {cause} after {reign} in power", person(chief), people(tribe));
+        world.chronicle(ChronicleKind::Leadership, if years >= 20 { 3 } else { 2 }, tribe, text);
     }
     world.tribe.seat_heir = None;
     end_reign(world);
@@ -623,7 +639,7 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
         &mut world.rng,
     );
     let (loser, losing_allies) = if boss_holds { (challenger_id, challenger_allies) } else { (defender, boss_allies) };
-    let duel_winner = if boss_holds { challenger_id } else { defender };
+    let duel_winner = if boss_holds { defender } else { challenger_id };
     let side_winner = if boss_holds { boss_id } else { challenger_id };
     if world.rng.gen_bool(LOSER_DEATH_CHANCE) {
         world.kill_by(loser, DeathCause::Challenge, Some(duel_winner), None);
@@ -633,6 +649,9 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
             world.kill_by(ally, DeathCause::Challenge, Some(side_winner), None);
         }
     }
+    // Whoever was beaten in the open doesn't forget it.
+    let pride = 0.5 * world.sim(loser).t(Trait::Ambition) / 100.0;
+    crate::violence::resent(world, loser, duel_winner, pride, crate::violence::Cause::Beaten);
     Contest {
         won: !boss_holds,
         lone,
@@ -750,10 +769,9 @@ fn take_seat(world: &mut World, f: &Factions, winner: usize) {
     } else {
         world.stats.depositions += 1;
         if let Some(old) = old_chief {
-            let (winner_name, old_name, tribe, tribe_id) =
-                (world.sim(f.adults[winner]).name.clone(), world.sim(old).name.clone(), world.tribe.name.clone(), world.tribe.id);
-            let text = format!("{winner_name} deposed {old_name} as chief of the {tribe}, leaving the seat empty");
-            world.chronicle(ChronicleKind::Leadership, Some(tribe_id), Some(f.adults[winner]), text);
+            let tribe = world.tribe.id;
+            let text = format!("{} brought down {}, chief of the {}, but nobody followed them", person(f.adults[winner]), person(old), people(tribe));
+            world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
         }
     }
 }
