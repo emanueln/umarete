@@ -8,6 +8,7 @@
 use crate::camp;
 use crate::culture;
 use crate::genes::Trait;
+use crate::marriage;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
 use crate::wild;
@@ -46,10 +47,12 @@ pub enum Artifact {
     Shield,
     Armor,
     BronzeWeapon,
+    /// A garment woven from wool, warmer than one sewn from hides.
+    Woollens,
 }
 
 impl Artifact {
-    pub const COUNT: usize = 8;
+    pub const COUNT: usize = 9;
     pub const ALL: [Artifact; Artifact::COUNT] = [
         Artifact::SpearThrower,
         Artifact::Bow,
@@ -59,6 +62,7 @@ impl Artifact {
         Artifact::Shield,
         Artifact::Armor,
         Artifact::BronzeWeapon,
+        Artifact::Woollens,
     ];
 
     pub fn name(self) -> &'static str {
@@ -71,6 +75,7 @@ impl Artifact {
             Artifact::Shield => "shields",
             Artifact::Armor => "armor",
             Artifact::BronzeWeapon => "bronze weapons",
+            Artifact::Woollens => "woollens",
         }
     }
 
@@ -82,6 +87,8 @@ impl Artifact {
             Artifact::Nets => Tech::Nets,
             Artifact::GrindingStone => Tech::GrindingStone,
             Artifact::Clothing => Tech::Clothing,
+            // Husbandry takes cordage, and who can twist cord can spin.
+            Artifact::Woollens => Tech::Husbandry,
             Artifact::Shield => Tech::Shield,
             Artifact::Armor => Tech::Armor,
             Artifact::BronzeWeapon => Tech::BronzeWeapon,
@@ -95,7 +102,7 @@ impl Artifact {
             Artifact::Bow => 1.08,
             Artifact::Nets => 1.08,
             Artifact::GrindingStone => 1.06,
-            Artifact::Clothing | Artifact::Shield | Artifact::Armor | Artifact::BronzeWeapon => 1.0,
+            Artifact::Clothing | Artifact::Woollens | Artifact::Shield | Artifact::Armor | Artifact::BronzeWeapon => 1.0,
         }
     }
 
@@ -116,7 +123,7 @@ impl Artifact {
     /// about fifteen.
     fn wear(self) -> f64 {
         match self {
-            Artifact::Clothing => 1.0 / 36.0,
+            Artifact::Clothing | Artifact::Woollens => 1.0 / 36.0,
             Artifact::Shield | Artifact::Armor => 1.0 / 120.0,
             Artifact::BronzeWeapon => 1.0 / 180.0,
             _ => 1.0 / 72.0,
@@ -153,6 +160,27 @@ impl Artifact {
 /// Whether a sim holds at least one of an artifact.
 pub fn has(goods: &[u8; Artifact::COUNT], artifact: Artifact) -> bool {
     goods[artifact as usize] > 0
+}
+
+/// Whether someone could use an artifact they don't have. Woollens do for a
+/// garment of hides, but are made only where there is wool (see `woollens`).
+pub fn lacks(goods: &[u8; Artifact::COUNT], artifact: Artifact) -> bool {
+    match artifact {
+        Artifact::Woollens => false,
+        Artifact::Clothing => !has(goods, Artifact::Clothing) && !has(goods, Artifact::Woollens),
+        _ => !has(goods, artifact),
+    }
+}
+
+/// What clothes leave of the food a body burns.
+pub fn warmth(goods: &[u8; Artifact::COUNT]) -> f32 {
+    if has(goods, Artifact::Woollens) {
+        WOOLLENS_NEED
+    } else if has(goods, Artifact::Clothing) {
+        CLOTHING_NEED
+    } else {
+        1.0
+    }
 }
 
 /// The set of techniques a sim knows, one bit per `Tech`.
@@ -311,6 +339,7 @@ pub const HERBAL_AGEING: f64 = 0.8;
 pub const SMOKED_SPOILAGE: f32 = 0.5;
 /// Sewn clothing cuts the food a body burns.
 pub const CLOTHING_NEED: f32 = 0.93;
+pub const WOOLLENS_NEED: f32 = 0.89;
 
 /// Who taught whom, for the stats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -326,7 +355,7 @@ pub enum Bond {
 /// gear is built over multiple months of free time (see `rest::spend_free_time`).
 fn project(world: &World, id: SimId) -> Option<(SimId, Artifact)> {
     let s = world.sim(id);
-    let own = Artifact::ALL.into_iter().find(|&a| !a.is_heavy() && knows(s.knows, a.tech()) && !has(&s.goods, a));
+    let own = Artifact::ALL.into_iter().find(|&a| !a.is_heavy() && knows(s.knows, a.tech()) && lacks(&s.goods, a));
     if let Some(a) = own {
         return Some((id, a));
     }
@@ -335,15 +364,45 @@ fn project(world: &World, id: SimId) -> Option<(SimId, Artifact)> {
     }
     world.tribe.members.iter().copied().find(|&child| {
         let c = world.sim(child);
-        s.children.contains(&child) && c.alive && c.is_born() && !c.is_adult() && !has(&c.goods, Artifact::Clothing)
+        s.children.contains(&child) && c.alive && c.is_born() && !c.is_adult() && lacks(&c.goods, Artifact::Clothing)
     }).map(|child| (child, Artifact::Clothing))
+}
+
+/// Who in someone's household keeps wool enough for a garment.
+fn wool_keeper(world: &World, id: SimId) -> Option<SimId> {
+    std::iter::once(id).chain(marriage::spouses(world.sim(id))).find(|&k| world.sim(k).alive && world.sim(k).wool >= 1.0)
+}
+
+/// Someone who knows sheep and has wool dresses their household in woollens: first
+/// themself, then spouses, then children.
+fn woollens(world: &World, id: SimId) -> Option<(SimId, Artifact)> {
+    let s = world.sim(id);
+    if !knows(s.knows, Artifact::Woollens.tech()) || wool_keeper(world, id).is_none() {
+        return None;
+    }
+    let family = std::iter::once(id).chain(marriage::spouses(s)).chain(s.children.iter().copied().filter(|&c| !world.sim(c).is_adult()));
+    family
+        .filter(|&f| world.sim(f).alive && world.sim(f).is_born() && world.tribe.members.contains(&f))
+        .find(|&f| !has(&world.sim(f).goods, Artifact::Woollens))
+        .map(|f| (f, Artifact::Woollens))
+}
+
+/// Take the wool for a garment from the maker's household. Returns whose it was.
+fn use_wool(world: &mut World, maker: SimId) -> Option<SimId> {
+    let keeper = wool_keeper(world, maker)?;
+    world.sim_mut(keeper).wool -= 1.0;
+    world.stats.woollens += 1;
+    Some(keeper)
 }
 
 /// A successful craft, after the roll: pay materials, give up foraging time,
 /// and hand the finished thing to its maker or their child.
 fn build(world: &mut World, maker: SimId, recipient: SimId, artifact: Artifact) {
+    let wool = artifact == Artifact::Woollens && use_wool(world, maker).is_some();
     let s = world.sim_mut(maker);
-    s.starvation += BUILD_FOOD;
+    if !wool {
+        s.starvation += BUILD_FOOD;
+    }
     s.tinkering = true;
     world.sim_mut(recipient).goods[artifact as usize] += 1;
     world.stats.goods_built += 1;
@@ -357,13 +416,13 @@ fn commission_want(world: &World, payer: SimId) -> Option<(SimId, Artifact)> {
     if !knows(s.knows, Tech::Clothing) {
         let child = world.tribe.members.iter().copied().find(|&child| {
             let c = world.sim(child);
-            s.children.contains(&child) && c.alive && c.is_born() && !c.is_adult() && !has(&c.goods, Artifact::Clothing)
+            s.children.contains(&child) && c.alive && c.is_born() && !c.is_adult() && lacks(&c.goods, Artifact::Clothing)
         });
         if let Some(child) = child {
             return Some((child, Artifact::Clothing));
         }
     }
-    if let Some(artifact) = Artifact::ALL.into_iter().find(|&a| !a.is_heavy() && knows(s.knows, a.tech()) && !has(&s.goods, a)) {
+    if let Some(artifact) = Artifact::ALL.into_iter().find(|&a| !a.is_heavy() && knows(s.knows, a.tech()) && lacks(&s.goods, a)) {
         return Some((payer, artifact));
     }
     world.tribe.members.iter().copied().find_map(|client| {
@@ -373,7 +432,7 @@ fn commission_want(world: &World, payer: SimId) -> Option<(SimId, Artifact)> {
         }
         Artifact::ALL
             .into_iter()
-            .find(|&a| !a.is_heavy() && knows(c.knows, a.tech()) && !has(&c.goods, a))
+            .find(|&a| !a.is_heavy() && knows(c.knows, a.tech()) && lacks(&c.goods, a))
             .map(|a| (client, a))
     })
 }
@@ -391,6 +450,7 @@ fn commission_builder(world: &World, payer: SimId, recipient: SimId, artifact: A
             && world.tribe.members.contains(&id)
             && knows(c.knows, artifact.tech())
             && !c.tinkering
+            && (artifact != Artifact::Woollens || wool_keeper(world, id).is_some())
     };
     if let Some(builder) = s.patron.filter(|&id| qualifies(id)) {
         return Some(builder);
@@ -412,6 +472,12 @@ fn commission_builder(world: &World, payer: SimId, recipient: SimId, artifact: A
 /// gives up the month for a wage, and the good goes to its chosen recipient.
 fn commission(world: &mut World, payer: SimId, builder: SimId, recipient: SimId, artifact: Artifact) {
     world.sim_mut(payer).store -= COMMISSION_PRICE;
+    if artifact == Artifact::Woollens
+        && let Some(keeper) = use_wool(world, builder)
+    {
+        // What others spend on materials goes to whoever kept the sheep.
+        world.sim_mut(keeper).store += COMMISSION_PRICE - BUILDER_WAGE;
+    }
     let craftsman = world.sim_mut(builder);
     craftsman.starvation = (craftsman.starvation - BUILDER_WAGE).max(-1.0);
     craftsman.tinkering = true;
@@ -430,8 +496,10 @@ fn commission_stage(world: &mut World) {
         if !s.alive || !s.is_adult() || s.is_bound(month) {
             continue;
         }
-        let Some((recipient, artifact)) = commission_want(world, payer) else { continue };
-        let Some(builder) = commission_builder(world, payer, recipient, artifact) else { continue };
+        let hire = |(recipient, artifact)| commission_builder(world, payer, recipient, artifact).map(|b| (b, recipient, artifact));
+        let warm = has(&s.goods, Artifact::Woollens);
+        let deal = commission_want(world, payer).and_then(hire).or_else(|| if warm { None } else { hire((payer, Artifact::Woollens)) });
+        let Some((builder, recipient, artifact)) = deal else { continue };
         if world.sim(payer).store < COMMISSION_PRICE {
             continue;
         }
@@ -590,7 +658,7 @@ pub fn tech_stage(world: &mut World) {
         if !s.alive || !s.is_adult() || s.is_bound(month) || s.starvation > TINKER_RESERVE || s.tinkering {
             continue;
         }
-        let Some((recipient, artifact)) = project(world, id) else { continue };
+        let Some((recipient, artifact)) = woollens(world, id).or_else(|| project(world, id)) else { continue };
         if world.rng.gen_bool(craft_chance(world)) {
             build(world, id, recipient, artifact);
         }
@@ -1029,7 +1097,7 @@ mod tests {
     fn artifacts_name_their_products_and_crafts() {
         assert_eq!(
             Artifact::ALL.map(Artifact::name),
-            ["spear-throwers", "bows", "nets", "grinding stones", "garments", "shields", "armor", "bronze weapons"]
+            ["spear-throwers", "bows", "nets", "grinding stones", "garments", "shields", "armor", "bronze weapons", "woollens"]
         );
         assert_eq!(
             Artifact::ALL.map(Artifact::tech),
@@ -1042,6 +1110,7 @@ mod tests {
                 Tech::Shield,
                 Tech::Armor,
                 Tech::BronzeWeapon,
+                Tech::Husbandry,
             ]
         );
     }
@@ -1271,5 +1340,30 @@ mod tests {
         let all = test_world().tribe.members.len();
         assert!(stored(1) > stored(0), "one knower helps everyone a little");
         assert!(stored(all) > stored(1));
+    }
+
+    #[test]
+    fn wool_makes_warmer_clothes_for_the_household_and_for_sale() {
+        let mut w = test_world();
+        let adults: Vec<SimId> = w.tribe.members.iter().copied().filter(|&id| w.sim(id).is_adult() && w.sim(id).partner.is_none()).collect();
+        let (herder, friend) = (adults[0], adults[1]);
+        w.sim_mut(herder).knows = with(&[Tech::Cordage, Tech::Husbandry]);
+        w.sim_mut(herder).children.clear();
+        assert_eq!(woollens(&w, herder), None, "no wool");
+        w.sim_mut(herder).wool = 2.5;
+        assert_eq!(woollens(&w, herder), Some((herder, Artifact::Woollens)));
+        let hungry = w.sim(herder).starvation;
+        build(&mut w, herder, herder, Artifact::Woollens);
+        assert_eq!((w.sim(herder).wool, w.sim(herder).starvation), (1.5, hungry), "wool is all it takes");
+        assert_eq!(woollens(&w, herder), None, "everyone is dressed");
+        assert!(!lacks(&w.sim(herder).goods, Artifact::Clothing) && warmth(&w.sim(herder).goods) < CLOTHING_NEED);
+        w.sim_mut(friend).patron = Some(herder);
+        w.sim_mut(herder).tinkering = false;
+        assert_eq!(commission_builder(&w, friend, friend, Artifact::Woollens), Some(herder));
+        w.sim_mut(friend).store = 1.0;
+        let before = w.sim(herder).store;
+        commission(&mut w, friend, herder, friend, Artifact::Woollens);
+        assert!(has(&w.sim(friend).goods, Artifact::Woollens) && w.sim(herder).store > before);
+        assert_eq!(commission_builder(&w, friend, friend, Artifact::Woollens), None, "the wool is used up");
     }
 }

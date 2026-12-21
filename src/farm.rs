@@ -18,6 +18,7 @@
 use crate::diet;
 use crate::camp;
 use crate::food;
+use crate::herds;
 use crate::marriage;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
@@ -40,6 +41,20 @@ pub struct Field {
     pub seed: f32,
     /// Share of the field there was seed enough to sow.
     pub density: f32,
+    /// How far dung has built up its soil, 0 to 1.
+    pub manure: f32,
+}
+
+impl Field {
+    /// What it yields next to a field without dung.
+    pub fn richness(&self) -> f32 {
+        1.0 + MANURE * self.manure
+    }
+
+    /// People it would feed on average land in an average year, as last sown.
+    pub fn worth(&self) -> f32 {
+        self.plots as f32 * self.seed * self.density * self.richness()
+    }
 }
 
 /// Wild food lost to a cleared plot, as people fed.
@@ -66,6 +81,11 @@ const GIFT_SHARE: f32 = 0.5;
 const CROP_FERTILITY: f32 = 1.5;
 /// A bad (or good) year moves crops this much more than wild food.
 const CROP_WEATHER: f32 = 1.5;
+/// How much more well dunged soil yields. Nothing else restores a field, so
+/// plain yields are those of soil cropped year after year.
+const MANURE: f32 = 0.5;
+/// Share of the way there that a field's soil goes each month, up or down.
+const DUNGING: f32 = 1.0 / 12.0;
 /// Months from sowing to harvest.
 const GROWING: u32 = 8;
 /// Month of the local year in which fields are sown. The year is fattest
@@ -193,7 +213,7 @@ pub fn survey(world: &mut World) {
             for f in &world.sims[id as usize].fields {
                 if world.land.owner[f.cell] == tribe.id {
                     world.land.plots[f.cell] += f.plots;
-                    world.land.crops[f.cell] += f.plots as f32 * f.seed * f.density;
+                    world.land.crops[f.cell] += f.worth();
                 }
             }
         }
@@ -230,6 +250,15 @@ pub fn farm_stage(world: &mut World) {
             plan(world, &adults, local != SOWING);
         }
         work(world, &adults);
+        dung(world, id);
+    }
+}
+
+/// A household's animals dung its fields; without them what is there washes out.
+fn dung(world: &mut World, head: SimId) {
+    let fed: Vec<f32> = world.sim(head).fields.iter().map(|f| dunged(world, head, f.cell).min(1.0)).collect();
+    for (f, fed) in world.sim_mut(head).fields.iter_mut().zip(fed) {
+        f.manure += DUNGING * (fed - f.manure);
     }
 }
 
@@ -283,11 +312,22 @@ pub fn yearly_need(world: &World, adults: &[SimId]) -> f32 {
     adults.iter().copied().chain(young(world, adults[0])).map(|id| 12.0 * food::need(world, id)).sum()
 }
 
+/// How well a household's animals would dung its fields on a parcel in time,
+/// and room for a few more: they are penned there at night, if camp is near.
+fn dunged(world: &World, head: SimId, cell: usize) -> f32 {
+    let s = world.sim(head);
+    if !herds::has_any(&s.herd) || camp::field_walk(world, cell) < 1.0 {
+        return 0.0;
+    }
+    let plots: u32 = s.fields.iter().map(|f| f.plots).sum();
+    herds::dungs(&s.herd) / plots.max(CLEAR_PER_YEAR) as f32
+}
+
 /// Food a plot on a parcel would add in a year to a household sowing this
 /// seed, after its seed and losses in store.
 fn crop_on(world: &World, adults: &[SimId], seed: f32, cell: usize) -> f32 {
     let lost = grain_spoilage(world, adults) * 6.0;
-    let yielded = harvest_per_plot(seed) * crop_yield(world.land.fertility[cell], 1.0) * camp::field_walk(world, cell);
+    let yielded = harvest_per_plot(seed) * crop_yield(world.land.fertility[cell], 1.0) * camp::field_walk(world, cell) * (1.0 + MANURE * dunged(world, adults[0], cell).min(1.0));
     yielded * (1.0 - lost).max(0.0) - SEED_PER_PLOT
 }
 
@@ -449,8 +489,11 @@ fn clear(world: &mut World, id: SimId, mut plots: u32) {
         plots -= n;
         let fields = &mut world.sim_mut(id).fields;
         match fields.iter_mut().find(|f| f.cell == cell) {
-            Some(f) => f.plots += n,
-            None => fields.push(Field { cell, plots: n, sown: None, growth: 0.0, seed, density: 1.0 }),
+            Some(f) => {
+                f.manure *= f.plots as f32 / (f.plots + n) as f32;
+                f.plots += n;
+            }
+            None => fields.push(Field { cell, plots: n, sown: None, growth: 0.0, seed, density: 1.0, manure: 0.0 }),
         }
     }
 }
@@ -466,7 +509,7 @@ fn abandon(world: &mut World, id: SimId, mut plots: u32) {
         plots -= n;
         world.land.plots[f.cell] = world.land.plots[f.cell].saturating_sub(n);
         let crops = &mut world.land.crops[f.cell];
-        *crops = (*crops - n as f32 * f.seed * f.density).max(0.0);
+        *crops = (*crops - n as f32 * f.seed * f.density * f.richness()).max(0.0);
         if f.plots == 0 {
             fields.pop();
         }
@@ -492,13 +535,14 @@ fn work(world: &mut World, adults: &[SimId]) {
     let care = (time * hands / asked).min(1.0);
     let walks: Vec<f32> = world.sim(head).fields.iter().map(|f| camp::field_walk(world, f.cell)).collect();
     let land = &world.land;
-    let (mut crop, mut quality) = (0.0f32, 0.0f32);
+    let (mut crop, mut quality, mut dunged) = (0.0f32, 0.0f32, 0.0f32);
     for (f, walk) in world.sims[head as usize].fields.iter_mut().zip(walks) {
         let Some(age) = f.sown else { continue };
-        f.growth += care * walk * crop_yield(land.fertility[f.cell], land.weather[f.cell]) / GROWING as f32;
+        f.growth += care * walk * f.richness() * crop_yield(land.fertility[f.cell], land.weather[f.cell]) / GROWING as f32;
         if age + 1 == GROWING {
             let reaped = f.plots as f32 * harvest_per_plot(f.seed) * f.density * f.growth;
             crop += reaped;
+            dunged += reaped * (1.0 - 1.0 / f.richness());
             quality += reaped * (f.seed + IMPROVEMENT * (BEST_SEED - f.seed));
             f.sown = None;
         } else {
@@ -509,6 +553,7 @@ fn work(world: &mut World, adults: &[SimId]) {
         // The best plants are kept for seed.
         add_grain(world.sim_mut(head), crop, quality / crop);
         world.stats.crops += crop as f64;
+        world.stats.manured += dunged as f64;
     }
 }
 
@@ -966,5 +1011,29 @@ mod tests {
         }
         assert_eq!((w.sim(m[1]).grain, w.sim(m[1]).seed), (SEED_PER_PLOT, 1.0));
         assert!((w.sim(m[2]).grain - (3.0 - SEED_PER_PLOT)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn animals_penned_on_the_fields_make_them_yield_more() {
+        let (mut w, m) = world();
+        let cell = 0;
+        w.sim_mut(m[0]).camp = cell;
+        w.tribe.camp = cell;
+        let field = Field { cell, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0 };
+        w.sim_mut(m[0]).fields = vec![field];
+        let plain = crop_on(&w, &[m[0]], 1.0, cell);
+        dung(&mut w, m[0]);
+        assert_eq!(w.sim(m[0]).fields[0].manure, 0.0);
+        w.sim_mut(m[0]).herd = [20.0, 0.0];
+        assert!(crop_on(&w, &[m[0]], 1.0, cell) > 1.1 * plain, "and people reckon with it");
+        (0..60).for_each(|_| dung(&mut w, m[0]));
+        let half = w.sim(m[0]).fields[0].richness();
+        assert!((half - (1.0 + MANURE / 2.0)).abs() < 0.02, "20 goats do for half of 2 plots: {half}");
+        w.sim_mut(m[0]).herd = [0.0, 40.0];
+        (0..60).for_each(|_| dung(&mut w, m[0]));
+        assert!((w.sim(m[0]).fields[0].richness() - 1.0 - MANURE).abs() < 0.02, "no more than so much");
+        w.sim_mut(m[0]).herd = [0.0, 0.0];
+        (0..60).for_each(|_| dung(&mut w, m[0]));
+        assert!(w.sim(m[0]).fields[0].richness() < 1.01, "it washes out");
     }
 }

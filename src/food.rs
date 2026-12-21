@@ -92,9 +92,7 @@ fn harvest(world: &World, members: &[SimId], work: &[f32]) -> Vec<f32> {
 pub fn need(world: &World, id: SimId) -> f32 {
     let sim = world.sim(id);
     let mut need = base_hunger(sim.age) * sim.metabolism();
-    if tech::has(&sim.goods, tech::Artifact::Clothing) {
-        need *= tech::CLOTHING_NEED;
-    }
+    need *= tech::warmth(&sim.goods);
     if let Some(fetus) = sim.carrying {
         let fetus = world.sim(fetus);
         need += base_hunger(fetus.age) * fetus.metabolism();

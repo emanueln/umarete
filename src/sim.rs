@@ -173,6 +173,8 @@ pub struct Sim {
     pub knows: Knowledge,
     /// Things this sim holds, counted by artifact (see `tech::Artifact`).
     pub goods: [u8; tech::Artifact::COUNT],
+    /// Wool in store, in garments.
+    pub wool: f32,
     /// Spending part of this month tinkering or crafting instead of foraging.
     pub tinkering: bool,
     /// Share of this month spent working fields (see `farm`).
@@ -425,6 +427,7 @@ mod tests {
             settled_until: 0,
             knows: 0,
             goods: [0; tech::Artifact::COUNT],
+            wool: 0.0,
             tinkering: false,
             farming: 0.0,
             herding: 0.0,
@@ -525,6 +528,7 @@ mod tests {
                 settled_until: 0,
             knows: 0,
             goods: [0; tech::Artifact::COUNT],
+            wool: 0.0,
             tinkering: false,
             farming: 0.0,
             herding: 0.0,

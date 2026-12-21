@@ -9,7 +9,8 @@
 //!
 //! Nobody is told to herd: a household weighs the milk and meat a month of
 //! herding brings against what that month brings in foraging. It lives off the
-//! milk and the yearly increase and, when hungry, the herd itself.
+//! milk and the yearly increase and, when hungry, the herd itself. Animals also
+//! dung its fields, and sheep give wool to weave.
 //!
 //! Grass wears down where herds stay and takes a year or so to come back, and
 //! poor ground dries out in the lean season while rich ground stays green.
@@ -51,6 +52,8 @@ struct Kind {
     labour: f32,
     /// Share of each wild source lost where its herds graze all there is.
     crowds: [f32; wild::SOURCES],
+    /// Wool in garments from an animal each month: early sheep had little, and goats less.
+    wool: f32,
     /// Food an animal can carry when camp moves, on average over the herd.
     pack: f32,
     /// Animals caught to start a herd, or given to someone starting one.
@@ -58,9 +61,14 @@ struct Kind {
 }
 
 const KINDS: [Kind; SPECIES] = [
-    Kind { meat: 0.5, milk: 0.016, growth: 0.03, feed: 1.0, soil: 0.3, labour: 0.007, crowds: [0.4, 0.1, 0.3], pack: 0.1, start: 8.0 },
-    Kind { meat: 4.0, milk: 0.06, growth: 0.018, feed: 6.0, soil: 1.0, labour: 0.028, crowds: [0.8, 0.1, 0.1], pack: 1.0, start: 3.0 },
+    Kind { meat: 0.5, milk: 0.016, growth: 0.03, feed: 1.0, soil: 0.3, labour: 0.007, crowds: [0.4, 0.1, 0.3], wool: 0.004, pack: 0.1, start: 8.0 },
+    Kind { meat: 4.0, milk: 0.06, growth: 0.018, feed: 6.0, soil: 1.0, labour: 0.028, crowds: [0.8, 0.1, 0.1], wool: 0.0, pack: 1.0, start: 3.0 },
 ];
+
+/// Pasture, in goats, that must pass through animals penned on a plot at night to dung it well.
+const DUNG: f32 = 20.0;
+/// Share of stored wool lost each month to moths and rot.
+const MOTHS: f32 = 0.02;
 
 /// Goats an average parcel's pasture could feed, per person its wild food feeds.
 const PASTURE: f32 = 90.0;
@@ -115,6 +123,11 @@ pub fn meat(herd: &Herd) -> f32 {
 /// Food a herd can carry on the move.
 pub fn packs(herd: &Herd) -> f32 {
     herd.iter().zip(&KINDS).map(|(n, k)| n * k.pack).sum()
+}
+
+/// Plots a herd's dung keeps rich.
+pub fn dungs(herd: &Herd) -> f32 {
+    herd.iter().zip(&KINDS).map(|(n, k)| n * k.feed).sum::<f32>() / DUNG
 }
 
 /// Pasture for a kind of animal on a parcel in an average month of this year's
@@ -313,7 +326,9 @@ pub fn herd_stage(world: &mut World) {
         // A wife's animals join her husband's.
         for &p in &adults[1..] {
             let herd = std::mem::take(&mut world.sim_mut(p).herd);
+            let wool = std::mem::take(&mut world.sim_mut(p).wool);
             join(world.sim_mut(id), &herd);
+            world.sim_mut(id).wool += wool;
         }
         if has_any(&world.sim(id).herd) {
             tend(world, &adults);
@@ -369,6 +384,10 @@ fn tend(world: &mut World, adults: &[SimId]) {
         // A last animal alone is no herd.
         world.sim_mut(head).herd[k] = if left < 1.0 { 0.0 } else { left };
     }
+    let shorn = care * world.sim(head).herd.iter().zip(&KINDS).map(|(n, k)| n * k.wool).sum::<f32>();
+    let s = world.sim_mut(head);
+    s.wool = s.wool * (1.0 - MOTHS) + shorn;
+    world.stats.wool += shorn as f64;
     learn_by_doing(world, adults);
 }
 
@@ -621,8 +640,10 @@ pub fn inherit(world: &mut World, dead: SimId) {
     if !has_any(&herd) {
         return;
     }
+    let wool = std::mem::take(&mut world.sim_mut(dead).wool);
     if let Some(heir) = farm::heir(world, dead, &world.tribe.members) {
         world.stats.herds_inherited += 1;
+        world.sim_mut(heir).wool += wool;
         join(world.sim_mut(heir), &herd);
     }
 }
@@ -926,5 +947,17 @@ mod tests {
         let (with, without) = (run(true), run(false));
         assert!(with.len() > 12);
         assert_eq!(with[..], without[..with.len()]);
+    }
+
+    #[test]
+    fn sheep_give_wool_and_cattle_do_not() {
+        let shorn = |herd: Herd| {
+            let (mut w, m) = world();
+            w.sim_mut(m[0]).herd = herd;
+            (0..12).for_each(|_| tend(&mut w, &[m[0]]));
+            w.sim(m[0]).wool
+        };
+        assert!((1.0..2.0).contains(&shorn([30.0, 0.0])), "{}", shorn([30.0, 0.0]));
+        assert_eq!(shorn([0.0, 5.0]), 0.0);
     }
 }

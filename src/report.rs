@@ -601,6 +601,22 @@ fn print_herds(world: &World) {
             s.milk[k], s.slaughtered[k], s.meat[k], s.starved_animals[k]
         );
     }
+    print_wool_and_dung(std::slice::from_ref(world));
+}
+
+/// What herds bring besides food, over whole runs.
+fn print_wool_and_dung(worlds: &[World]) {
+    let sum = |f: fn(&World) -> f64| worlds.iter().map(f).sum::<f64>();
+    let dunged = worlds.iter().flat_map(|w| w.population()).flat_map(|s| &s.fields).filter(|f| f.manure > 0.25).map(|f| f.plots).sum::<u32>();
+    let plots = worlds.iter().flat_map(|w| w.population()).flat_map(|s| &s.fields).map(|f| f.plots).sum::<u32>();
+    println!(
+        "Dung added {:.1}% to all harvests, and {dunged} of {plots} plots are dunged now; wool was shorn for {:.0} garments and {:.0} were made, worn by {:.0}% of people now",
+        100.0 * sum(|w| w.stats.manured) / sum(|w| w.stats.crops).max(1e-9),
+        sum(|w| w.stats.wool),
+        sum(|w| w.stats.woollens as f64),
+        100.0 * sum(|w| w.population().filter(|s| tech::has(&s.goods, tech::Artifact::Woollens)).count() as f64)
+            / sum(|w| w.population().count() as f64).max(1.0)
+    );
 }
 
 /// Number of factions with at least two adults, and the size of the largest.
@@ -681,6 +697,9 @@ pub fn print_comparison(worlds: &[World]) {
     println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food (0 to 1, by population).", Tech::COUNT);
     if worlds.iter().any(|w| w.cfg.camps) {
         print_moves(worlds);
+    }
+    if worlds.iter().any(|w| w.stats.first_herd.is_some()) {
+        print_wool_and_dung(worlds);
     }
     if worlds.iter().any(|w| w.cfg.disease) {
         println!("Sickness:");

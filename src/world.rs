@@ -512,6 +512,10 @@ pub struct Stats {
     pub starved_animals: [f64; herds::SPECIES],
     pub meat: [f64; herds::SPECIES],
     pub milk: [f64; herds::SPECIES],
+    /// Crops that dung added, and garments' worth of wool shorn.
+    pub manured: f64,
+    pub wool: f64,
+    pub woollens: u32,
     /// Herds started by taming wild animals or with a gift, and those that
     /// passed to an heir; and the first tribe to keep one, with the year.
     pub herds_tamed: u32,
@@ -1001,6 +1005,7 @@ impl World {
             settled_until: 0,
             knows: 0,
             goods: [0; tech::Artifact::COUNT],
+            wool: 0.0,
             tinkering: false,
             farming: 0.0,
             herding: 0.0,

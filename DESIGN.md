@@ -317,7 +317,8 @@ them, who agrees as with any teaching (see Technology).
 
 A household that knows **animal husbandry** can keep **goats and sheep** or
 **cattle**. The animals belong to the household, camp where it camps, and graze
-the tribe's land at and next to it. They give milk and meat.
+the tribe's land at and next to it. They give milk, meat, dung, and wool from
+goats and sheep.
 
 | Kind | Food in one | Milk a month, at most | Growth a month, at most | Pasture, in goats | Share of an adult's month |
 | --- | --- | --- | --- | --- | --- |
@@ -342,6 +343,22 @@ season and then dries out.
 off as pasture runs short, before the herd itself does, and most comes in the fat
 season. A herd nobody has time for gives none. For now everyone can live on it
 alike (as cheese or yoghurt, say); who can drink it fresh is left for later.
+
+**Dung**: a household pens its animals on its fields at night, if they are within
+2 steps of camp. The animals that eat 20 goats' pasture (20 goats, or 3 or 4 head
+of cattle) keep one plot rich, and rich soil yields 50% more. Soil gets there, and
+loses it again without animals, by 1/12 of the way a month. A household counts
+this in when it weighs what a field would bring. The model has no
+exhausted soil: yields without dung stand for ground cropped year after year.
+
+**Wool**: each goat or sheep gives 0.004 garments' worth a month (20 a garment
+each year); early flocks had little wool. 2% a month is lost to moths.
+Anyone who knows husbandry, and so cordage, can spin and weave it: they dress
+themself, their spouses and their children in **woollens**, which cut food need
+by 11% against 7% for sewn hides and cost no other materials. What is left can
+be woven for someone in their network, who pays as for other commissions, with
+0.2 food of it for whoever kept the sheep. Wool does not count when a household
+weighs whether to herd.
 
 **Competition**: what herds eat, wild food loses. On fully grazed land goats
 hold back big game by 40%, small game by 10% and plants by 30%; cattle hold back
@@ -388,6 +405,11 @@ which can end in blood (see Crime).
 Raiders drive off up to half of a camp's animals, at most 5 food in meat (10
 goats) each. The leader gets a share, and so do those raiders who know how to
 keep animals or have some already.
+
+Dung ties herding to farming: over 96 runs of 300 years, paired with the same
+runs without wool and dung, about twice as much land is farmed, while population
+and herding stay about the same. A quarter of plots are dunged at the end, and
+people wear woollens mostly where someone keeps sheep.
 
 The pressure this is meant to create: poor land becomes worth more to those who
 can graze it, at the cost of the hunters sharing it. Each household gains by
@@ -738,7 +760,7 @@ from the land itself.
 | grinding stone | | While held: +6% food |
 | smoking and drying | | Stored food spoils more slowly the more of the tribe's adults know it, down to half the rate |
 | herbal medicine | | If the sim, their partner or a parent knows it: childbirth risk x0.6, old-age risk x0.8 |
-| sewn clothing | cordage | Food need x0.93 while a garment is held |
+| sewn clothing | cordage | Food need x0.93 while a garment is held (woollens x0.89, see Herding) |
 | controlled fire | | Burn a parcel: scorches its stocks, then faster regrowth and richer offers for 9 months (see below) |
 | cultivation | grinding stone | The household can farm (see Farming) |
 | animal husbandry | spear-thrower, cordage | The household can keep animals (see Herding) |

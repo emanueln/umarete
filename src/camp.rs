@@ -147,7 +147,7 @@ fn crops(world: &World, members: &[SimId], camp: usize) -> f32 {
         .flat_map(|&id| &world.sim(id).fields)
         .map(|f| {
             let fertile = crate::farm::crop_yield(world.land.fertility[f.cell], 1.0);
-            f.plots as f32 * f.seed * f.density * fertile * walk_from(world, camp, f.cell, FIELD_REACH) * food::FOOD_PER_CAPACITY
+            f.worth() * fertile * walk_from(world, camp, f.cell, FIELD_REACH) * food::FOOD_PER_CAPACITY
         })
         .sum()
 }
@@ -591,7 +591,7 @@ mod tests {
             pitch(&mut w, 5);
             w.land.parcel_capacity = 2.0;
             if plots > 0 {
-                let field = crate::farm::Field { cell: 5, plots, sown: Some(1), growth: 0.0, seed: 1.2, density: 1.0 };
+                let field = crate::farm::Field { cell: 5, plots, sown: Some(1), growth: 0.0, seed: 1.2, density: 1.0, manure: 0.0 };
                 w.sim_mut(m[0]).fields = vec![field];
             }
             let mut moves = 0;
@@ -691,7 +691,7 @@ mod tests {
     fn fields_hold_a_camp_nearby() {
         let (mut w, m) = world();
         exhaust(&mut w, |_| true);
-        let field = crate::farm::Field { cell: 0, plots: 60, sown: Some(1), growth: 0.0, seed: 1.2, density: 1.0 };
+        let field = crate::farm::Field { cell: 0, plots: 60, sown: Some(1), growth: 0.0, seed: 1.2, density: 1.0, manure: 0.0 };
         w.sim_mut(m[0]).fields = vec![field];
         let efforts = wild::efforts_by_source(&w, &m);
         let alone = [[0.0; wild::SOURCES]; 16];
