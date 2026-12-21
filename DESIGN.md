@@ -584,7 +584,8 @@ in, and offers run up to 60% (plants), 40% (small game) and 20% (big game)
 above their stocks, fading as the pulse expires. One burn in ten escapes to a
 neighbouring parcel, destroying any fields there and half its palisade, and
 souring relations if it is another tribe's. Fire needs wild food that runs out:
-with `--no-depletion` it cannot be invented and never burns.
+with `--no-depletion` it cannot be invented and never burns. `--no-fire` turns
+it off on its own.
 
 **Invention**: each month a well-fed adult (with at least 0.3 months of food in
 reserve) may tinker, with a chance of `0.5 × (inventiveness / 100)² × zeal`,

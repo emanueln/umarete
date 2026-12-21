@@ -91,6 +91,9 @@ struct Cli {
     /// Keep everyone foraging: cultivation is never invented.
     #[arg(long)]
     no_farming: bool,
+    /// Nobody works out how to burn land under control.
+    #[arg(long)]
+    no_fire: bool,
     /// Wild food never runs out, however hard the land is foraged.
     #[arg(long)]
     no_depletion: bool,
@@ -144,6 +147,7 @@ fn main() -> std::io::Result<()> {
                 camps: !cli.no_camps,
                 restraint: !cli.no_restraint,
                 war_prep: !cli.no_war_prep,
+                fire: !cli.no_fire,
             };
             (0..cli.runs as u64).map(move |i| (cfg.clone(), cli.seed + i))
         })

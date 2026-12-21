@@ -1303,6 +1303,7 @@ mod tests {
             camps: false,
             restraint: false,
             war_prep: false,
+            fire: true,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -1719,6 +1720,7 @@ mod tests {
             camps: false,
             restraint: false,
             war_prep: false,
+            fire: true,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();

@@ -176,6 +176,7 @@ mod tests {
             camps: false,
             restraint: true,
             war_prep: false,
+            fire: true,
         };
         let mut w = World::new(cfg, 4);
         let mut other = Tribe::new(1, ElectionMethod::Tournament);

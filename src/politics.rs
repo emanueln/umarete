@@ -1106,6 +1106,7 @@ mod tests {
             camps: false,
             restraint: false,
             war_prep: false,
+            fire: true,
         };
         let mut w = World::new(cfg, 42);
         w.activate(0);

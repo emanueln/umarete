@@ -47,6 +47,7 @@ cargo run --release -- --years 500 --chronicle chronicle.html
 cargo run --release -- --policy need --no-challenges
 cargo run --release -- --runs 50 --no-crime
 cargo run --release -- --no-farming
+cargo run --release -- --no-fire
 
 # Wild food that never runs out
 cargo run --release -- --no-depletion

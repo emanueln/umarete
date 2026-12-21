@@ -512,7 +512,7 @@ pub fn tech_stage(world: &mut World) {
                     && (world.cfg.farming || t != Tech::Cultivation)
                     && (world.cfg.war_prep || !t.is_war_tech())
                     && (world.cfg.camps || t != Tech::Fortification)
-                    && (world.cfg.depletion || t != Tech::Fire)
+                    && ((world.cfg.depletion && world.cfg.fire) || t != Tech::Fire)
             })
             .collect();
         if options.is_empty() {
@@ -792,6 +792,7 @@ mod tests {
             camps: false,
             restraint: false,
             war_prep: false,
+            fire: true,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);

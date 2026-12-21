@@ -185,7 +185,7 @@ fn damage_escaped(world: &mut World, cell: usize) {
 /// unfarmed, unburned parcel of the tribe's land to their camp. It costs the
 /// quarter-month of tinkering time, and one burn in ten escapes to a neighbour.
 pub fn burn_stage(world: &mut World) {
-    if !world.cfg.depletion || world.land.wild.is_none() {
+    if !world.cfg.fire || !world.cfg.depletion || world.land.wild.is_none() {
         return;
     }
     let month = world.month;
@@ -451,6 +451,7 @@ mod tests {
             camps: false,
             restraint: false,
             war_prep: false,
+            fire: true,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);
@@ -649,5 +650,31 @@ mod tests {
             burn_stage(&mut plentiful);
         }
         assert_eq!(plentiful.stats.fires_set, 0);
+    }
+
+    #[test]
+    fn without_fire_nobody_invents_it_or_burns() {
+        let tinker = |fire: bool| {
+            let (mut w, m) = world(4);
+            w.cfg.fire = fire;
+            for _ in 0..20_000 {
+                // Kept fed and inventive, so only the setting can hold them back.
+                w.sim_mut(m[0]).traits.set(Trait::Inventiveness, 100.0);
+                w.sim_mut(m[0]).starvation = -1.0;
+                tech::tech_stage(&mut w);
+            }
+            w.stats.inventions[Tech::Fire as usize]
+        };
+        assert!(tinker(true) > 0);
+        assert_eq!(tinker(false), 0);
+
+        let (mut w, m) = world(4);
+        w.cfg.fire = false;
+        w.sim_mut(m[0]).knows = tech::with(&[Tech::Fire]);
+        w.sim_mut(m[0]).starvation = -1.0;
+        for _ in 0..500 {
+            burn_stage(&mut w);
+        }
+        assert_eq!(w.stats.fires_set, 0);
     }
 }

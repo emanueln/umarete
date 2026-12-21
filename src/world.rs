@@ -50,6 +50,8 @@ pub struct Config {
     /// Whether people train for war in their free time and can invent/build
     /// labor-intensive war gear (see `rest`, `tech`).
     pub war_prep: bool,
+    /// Whether controlled fire can be invented (see `wild`).
+    pub fire: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -1432,6 +1434,7 @@ mod tests {
             camps: false,
             restraint: false,
             war_prep: false,
+            fire: true,
         };
         World::new(cfg, 5)
     }
