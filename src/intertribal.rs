@@ -690,21 +690,25 @@ fn ransom_price(world: &World, captive: SimId) -> f32 {
     RANSOM_PER_MONTH * world.sim(captive).bound_until.saturating_sub(world.month) as f32
 }
 
-/// A captive's recorded adult may buy their freedom from their current holder.
-/// The offer and acceptance rolls are made by the caller after the drawless
-/// checks, so the exchange itself can also be exercised directly in tests.
-fn ransom(world: &mut World, from: usize, home: usize, captive: SimId, offered: bool, accepted: bool) -> bool {
-    if !offered || !accepted || !world.sim(captive).alive || !world.sim(captive).is_bound(world.month) {
-        return false;
+/// Who at home would ask for a captive back: whoever answered for them, then
+/// their parents.
+fn askers(world: &World, home: usize, captive: SimId) -> Vec<SimId> {
+    let c = world.sim(captive);
+    let mut out: Vec<SimId> = Vec::new();
+    for id in c.captured_from.map(|(id, _)| id).into_iter().chain(c.mother).chain(c.father) {
+        let s = world.sim(id);
+        if s.alive && s.is_adult() && !s.is_bound(world.month) && world.tribes[home].members.contains(&id) && !out.contains(&id) {
+            out.push(id);
+        }
     }
-    let Some((payer, home_id)) = world.sim(captive).captured_from else { return false };
-    if world.tribes[home].id != home_id {
-        return false;
-    }
+    out
+}
+
+/// `asker` buys a captive's freedom from their holder with food from the
+/// store of the asker's network. The caller has settled that everyone agrees.
+fn ransom(world: &mut World, from: usize, home: usize, captive: SimId, asker: SimId) -> bool {
+    let payer = social::leader_of(world, asker);
     let Some(holder) = world.sim(captive).patron else { return false };
-    if !world.sim(payer).alive || !world.tribes[home].members.contains(&payer) {
-        return false;
-    }
     let price = ransom_price(world, captive);
     if world.sim(payer).store < price {
         return false;
@@ -713,19 +717,20 @@ fn ransom(world: &mut World, from: usize, home: usize, captive: SimId, offered: 
     world.sim_mut(holder).store += price;
     move_sim(world, from, home, captive);
     let s = world.sim_mut(captive);
-    s.patron = Some(payer);
+    s.patron = Some(asker);
     s.bound_until = 0;
-    // Moving defaults an old debt; freedom is a new debt to the rescuer.
+    // Moving defaults an old debt; freedom is a new debt to the network.
     s.debt += price;
     s.captured_from = None;
     world.stats.ransoms += 1;
     world.stats.ransom_food += price;
-    world.shift_relation(world.tribes[from].id, home_id, RANSOM_WARMTH);
+    world.shift_relation(world.tribes[from].id, world.tribes[home].id, RANSOM_WARMTH);
     true
 }
 
-/// Bound, unmarried captives may be ransomed by the adult who answered for
-/// them at home. Candidates are fixed before any of them move.
+/// Bound, unmarried captives may be ransomed by whoever answered for them at
+/// home or by a parent. The food is their network's, so its head must agree
+/// too. Candidates are fixed before any of them move.
 fn ransoms(world: &mut World) {
     let month = world.month;
     let candidates: Vec<(usize, SimId)> = world
@@ -746,24 +751,27 @@ fn ransoms(world: &mut World) {
         })
         .collect();
     for (from, captive) in candidates {
-        let Some((payer, home_id)) = world.sim(captive).captured_from else { continue };
+        let Some((_, home_id)) = world.sim(captive).captured_from else { continue };
         let Some(home) = world.tribe_index(home_id) else { continue };
-        if !world.sim(payer).alive || !world.tribes[home].members.contains(&payer) {
-            continue;
-        }
         let Some(holder) = world.sim(captive).patron else { continue };
-        let price = ransom_price(world, captive);
-        if world.sim(payer).store < price {
-            continue;
+        for asker in askers(world, home, captive) {
+            let head = social::leader_of(world, asker);
+            if world.sim(head).store < ransom_price(world, captive) {
+                continue;
+            }
+            let weight = if social::close_kin(world.sim(asker), world.sim(captive)) {
+                1.0
+            } else {
+                world.sim(captive).t(Trait::Loyalty) / 100.0
+            };
+            if world.rng.gen_bool(RANSOM_OFFER * weight as f64)
+                && (head == asker || world.rng.gen_bool(social::generosity_chance(world.sim(head), world.sim(asker))))
+                && world.rng.gen_bool(social::generosity_chance(world.sim(holder), world.sim(captive)))
+                && ransom(world, from, home, captive, asker)
+            {
+                break;
+            }
         }
-        let weight = if social::close_kin(world.sim(payer), world.sim(captive)) {
-            1.0
-        } else {
-            world.sim(captive).t(Trait::Loyalty) / 100.0
-        };
-        let offered = world.rng.gen_bool(RANSOM_OFFER * weight as f64);
-        let accepted = offered && world.rng.gen_bool(social::generosity_chance(world.sim(holder), world.sim(captive)));
-        ransom(world, from, home, captive, offered, accepted);
     }
 }
 
@@ -1115,7 +1123,7 @@ mod tests {
     fn a_kin_rescuer_buys_a_captive_from_a_generous_holder() {
         let (mut w, captive, payer, holder) = ransom_world();
         let price = ransom_price(&w, captive);
-        assert!(ransom(&mut w, 1, 0, captive, true, true));
+        assert!(ransom(&mut w, 1, 0, captive, payer));
         assert!((w.sim(payer).store - (100.0 - price)).abs() < 1e-5);
         assert!((w.sim(holder).store - (2.0 + price)).abs() < 1e-5);
         assert!(w.tribes[0].members.contains(&captive));
@@ -1133,7 +1141,9 @@ mod tests {
     fn a_stingy_holder_refuses_to_let_a_captive_go() {
         let (mut w, captive, payer, holder) = ransom_world();
         w.sim_mut(holder).traits.set(Trait::Generosity, 0.0);
-        assert!(!ransom(&mut w, 1, 0, captive, true, false));
+        for _ in 0..500 {
+            ransoms(&mut w);
+        }
         assert_eq!(w.sim(payer).store, 100.0);
         assert_eq!(w.sim(holder).store, 2.0);
         assert!(w.tribes[1].members.contains(&captive));
@@ -1175,10 +1185,40 @@ mod tests {
         w.sim_mut(captive).bound_until = w.month + 3;
         let price = ransom_price(&w, captive);
         assert_eq!(price, 3.0 * RANSOM_PER_MONTH);
-        assert!(ransom(&mut w, 1, 0, captive, true, true));
+        assert!(ransom(&mut w, 1, 0, captive, payer));
         assert_eq!(w.stats.ransom_food, price);
         assert!((w.sim(payer).store - (100.0 - price)).abs() < 1e-5);
         assert!((w.sim(holder).store - (2.0 + price)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_client_mother_needs_her_network_head_to_agree() {
+        for generosity in [0.0, 100.0] {
+            let (mut w, captive, mother, _) = ransom_world();
+            // Someone else answered for the child, and is gone.
+            let gone = w.tribes[0].members[5];
+            w.sim_mut(gone).alive = false;
+            w.sim_mut(captive).captured_from = Some((gone, w.tribes[0].id));
+            let head = w.tribes[0].members[4];
+            w.sim_mut(mother).patron = Some(head);
+            w.sim_mut(mother).store = 0.0;
+            w.sim_mut(head).store = 100.0;
+            w.sim_mut(head).traits.set(Trait::Generosity, generosity);
+            w.sim_mut(head).traits.set(Trait::KinPreference, 0.0);
+            let price = ransom_price(&w, captive);
+            for _ in 0..500 {
+                ransoms(&mut w);
+            }
+            if generosity == 0.0 {
+                assert_eq!(w.stats.ransoms, 0);
+                assert_eq!(w.sim(head).store, 100.0);
+            } else {
+                assert_eq!(w.stats.ransoms, 1);
+                assert!((w.sim(head).store - (100.0 - price)).abs() < 1e-5, "the network pays");
+                assert_eq!(w.sim(captive).patron, Some(mother));
+                assert_eq!(w.sim(captive).debt, price);
+            }
+        }
     }
 
     #[test]

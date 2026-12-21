@@ -126,10 +126,11 @@ go free if there is no heir (or the heir would be the captive's own child). A
 captive whose captor leaves the tribe goes free. After 10 years captives are
 ordinary members; only a ransom brings them home.
 
-While a captive is bound, the adult who answered for them at home can buy them
-back, paying the holder from their own store; the price rises with the bondage
-left to serve, and the holder's mercy decides. A ransomed captive returns home
-free, owing the price to their rescuer's network. A captive married to a raider
+While a captive is bound, the adult who answered for them at home, or a parent,
+can ask to buy them back. The food comes from the asker's network store, so its
+head must agree, by generosity and more readily for close kin. The price rises
+with the bondage left to serve, and the holder's mercy decides. A ransomed
+captive returns home free, owing the price to that network. A captive married to a raider
 is beyond ransom.
 
 Defenders turn out at 30% to 80% depending on their tribe's cohesion, and have a
