@@ -328,12 +328,13 @@ weight: to a spouse, an heir, a raider. Before sowing, a farmer may also ask a
 relative, a gift partner or someone in the tribe for a share of better seed, which they give as
 they are generous. A household whose grain is all eaten or stolen starts over
 with wild seed. So early farming pays only on fertile, crowded land; where it
-takes hold it grows over the centuries, and in some runs it never does.
+takes hold it grows over the centuries.
 
 **Grain** goes into the household's own granary, not the network's store. It is
 eaten in even monthly rations until the next harvest, with a little kept back.
-A ration joins what the household gathered that month, so it is shared, taxed and
-stored like any other food. Grain spoils like other stores (`--spoilage`), or at
+If any of the family is hungry, they take all they need from it. The ration, like
+the milk and meat of a herd, is split between the household's adults and children by need. It
+joins what each gathered that month, so it is shared, taxed and stored like any other food. Grain spoils like other stores (`--spoilage`), or at
 1% a month where someone in the household knows **granaries**. Raiders carry
 grain off along with the stores, to their leader's own granary.
 
@@ -346,8 +347,17 @@ counts towards how many people its land feeds.
 
 **Learning**: spouses and children over 6 pick up what the household knows by
 working alongside (3% a month). Before sowing, a household that would gain by
-farming, sowing that farmer's seed, may ask one of the tribe's farmers to show
-them, who agrees as with any teaching (see Technology).
+farming, sowing that farmer's seed, asks up to three of the tribe's farmers a month to show
+them, who agree as with any teaching (see Technology). They are shown how to grind
+the grain too.
+
+**More people**: grain feeds small children, and nobody has to carry them from camp
+to camp. So the larger the share of a mother's food that comes from fields, the sooner
+she weans a baby and wants another: up to twice as soon where all of it does. The
+custom of restraint, which spaces births to spare the wild, counts for less by the
+same share. Farmers eat worse, fall ill more and lose more small children, but have
+enough more of them to outgrow foragers. Over 1,000 years farming comes to about three
+quarters of all food, and numbers double.
 
 **Soil** wears out. Each plot has a condition from 1 (fresh) to 0 (worn out),
 and yields 1.32x to 0.52x by it; the yields above are those of soil at 0.6. A
@@ -360,7 +370,7 @@ times as much. That counts towards the 2 new plots a year.
 Old fields rest where they are, whoever worked them, and stay as worn as they were left
 until they recover. They take 5 years to grow wild food like the land
 around them. People clear ground never farmed first, then the old field that has recovered best.
-The 0.6 was picked so that farming is about as common as without all this.
+The 0.6 was picked so that wear by itself made farming neither more nor less common.
 `--no-soil` turns it off: fields never wear out, dung adds up to 50%, and
 old fields are wild land at once.
 
@@ -926,7 +936,7 @@ At the start of each year the weather changes. Then, for each tribe:
    widowed partners grieve for 6 months.
 4. **Reproduction**: partnered, fed, fertile women may conceive. The chance scales
    with how full a woman's reserves are, so births slow down when food is short,
-   and is a fifth as high while she nurses a baby, for 2 years after a birth. A
+   and is a fifth as high while she nurses a baby, for 2 years after a birth (less on grain, see Farming). A
    mother who loses her baby can soon conceive again.
    Pregnancy and nursing also slow a woman's **foraging**: from 1/6 less three
    months before the birth to half in the last month, then 20% less just after

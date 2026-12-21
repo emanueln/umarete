@@ -131,16 +131,6 @@ pub fn food_stage(world: &mut World) {
     for &amount in &production {
         world.stats.foraged += amount as f64;
     }
-    for (i, ration) in farm::rations(world, &members).into_iter().enumerate() {
-        production[i] += ration;
-        let farms = !world.sim(members[i]).fields.is_empty();
-        hauls[i][if farms { diet::CROPS } else { diet::WILD_GRAIN }] += ration;
-    }
-    for (i, more) in herds::produce(world, &members).into_iter().enumerate() {
-        production[i] += more;
-        hauls[i][diet::HERDS] += more;
-    }
-    let recovery: Vec<f32> = members.iter().map(|&id| (world.sim(id).starvation + 1.0).max(0.0)).collect();
     // Dense SimId -> member position table, reused across months to avoid
     // rebuilding a hash map every month (that was most of the runtime).
     let mut index = std::mem::take(&mut world.index_scratch);
@@ -148,6 +138,18 @@ pub fn food_stage(world: &mut World) {
     for (i, &id) in members.iter().enumerate() {
         index[id as usize] = i as u32;
     }
+    let rations = farm::rations(world, &members);
+    let farms: Vec<bool> = members.iter().map(|&id| !world.sim(id).fields.is_empty()).collect();
+    for (i, from, ration) in at_home(world, &members, &index, &needs, rations) {
+        production[i] += ration;
+        hauls[i][if farms[from] { diet::CROPS } else { diet::WILD_GRAIN }] += ration;
+    }
+    let from_herds = herds::produce(world, &members);
+    for (i, _, more) in at_home(world, &members, &index, &needs, from_herds) {
+        production[i] += more;
+        hauls[i][diet::HERDS] += more;
+    }
+    let recovery: Vec<f32> = members.iter().map(|&id| (world.sim(id).starvation + 1.0).max(0.0)).collect();
 
     // Who answers for each member's borrowing: themselves, or for a child,
     // whoever raises them. Children belong to that person's network.
@@ -234,6 +236,23 @@ pub fn food_stage(world: &mut World) {
 }
 
 const NOT_MEMBER: u32 = u32::MAX;
+
+/// What a household has from its granary and its animals feeds all of it, as much as
+/// each needs. `held` is what each member's own stock gives this month; returns who
+/// gets it, from whom, and how much.
+fn at_home(world: &World, members: &[SimId], index: &[u32], needs: &[f32], held: Vec<f32>) -> Vec<(usize, usize, f32)> {
+    let mut shares = Vec::new();
+    for (from, amount) in held.into_iter().enumerate().filter(|x| x.1 > 0.0) {
+        let family: Vec<usize> = farm::family(world, members[from])
+            .into_iter()
+            .filter(|&f| index[f as usize] != NOT_MEMBER)
+            .map(|f| index[f as usize] as usize)
+            .collect();
+        let all: f32 = family.iter().map(|&i| needs[i]).sum();
+        shares.extend(family.iter().map(|&i| (i, from, amount * needs[i] / all)));
+    }
+    shares
+}
 
 /// Who raises a child: their mother or father if they are in the tribe, else
 /// their eldest adult relative there. A child with neither may follow a patron,
@@ -907,6 +926,25 @@ mod tests {
         food_stage(&mut w);
         assert_eq!(w.stats.appeals_fed, 0);
         assert!(w.sim(child).starvation > 1.0);
+    }
+
+    #[test]
+    fn a_granary_feeds_the_whole_household() {
+        let (mut w, m) = world();
+        let (husband, wife, stranger) = (m[0], m[1], m[2]);
+        w.sim_mut(husband).partner = Some(wife);
+        w.sim_mut(wife).partner = Some(husband);
+        let genome = w.sim(wife).genome.clone();
+        let child = w.add_sim(genome, Some(wife), Some(husband), ages::FORAGING);
+        w.sim_mut(wife).children.push(child);
+        w.sim_mut(husband).children.push(child);
+        let members = vec![husband, wife, stranger, child];
+        let mut index = vec![NOT_MEMBER; w.sims.len()];
+        members.iter().enumerate().for_each(|(i, &id)| index[id as usize] = i as u32);
+        let needs = [1.0, 1.0, 1.0, 0.5];
+        let got = at_home(&w, &members, &index, &needs, vec![5.0, 0.0, 0.0, 0.0]);
+        let of = |i: usize| got.iter().filter(|g| g.0 == i).map(|g| g.2).sum::<f32>();
+        assert_eq!([of(0), of(1), of(2), of(3)], [2.0, 2.0, 0.0, 1.0]);
     }
 
     #[test]

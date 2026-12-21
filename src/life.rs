@@ -285,8 +285,10 @@ const RESTRAINED_SPACING: f32 = 24.0;
 /// Don't try for a baby if one of your children is starving. Mothers with high
 /// parental investment also wait longer before having another child.
 fn wants_baby(world: &World, mother: &Sim) -> bool {
-    let custom = world.tribe.customs[crate::culture::RESTRAINT] * RESTRAINED_SPACING;
-    let spacing = mother.t(Trait::ParentalInvestment) / 100.0 * MAX_BIRTH_SPACING + custom;
+    // Restraint guards the wild food, which matters less to those who live off fields.
+    let grain = mother.sources[crate::diet::CROPS];
+    let custom = world.tribe.customs[crate::culture::RESTRAINT] * RESTRAINED_SPACING * (1.0 - grain);
+    let spacing = mother.t(Trait::ParentalInvestment) / 100.0 * MAX_BIRTH_SPACING * (1.0 - PORRIDGE * grain) + custom;
     mother.children.iter().all(|&c| {
         let child = world.sim(c);
         !child.alive || child.is_adult() || (child.starvation <= 0.0 && child.age as f32 >= spacing)
@@ -338,6 +340,9 @@ pub fn set_labour(world: &mut World) {
 
 /// How long a mother nurses each baby, in months from birth.
 const NURSING_MONTHS: u32 = 24;
+/// How much sooner babies are weaned, and the next is wanted, where all food is
+/// grain: porridge feeds them, and nobody carries them from camp to camp.
+const PORRIDGE: f32 = 0.5;
 /// Chance of conceiving while nursing, relative to otherwise.
 const NURSING_FERTILITY: f32 = 0.2;
 
@@ -351,9 +356,10 @@ fn conception_chance(world: &World, mother: SimId) -> f32 {
     let fertility = 0.5 + m.t(Trait::Fertility) / 100.0;
     let libido = 0.8 + 0.4 * (m.t(Trait::Libido) + father.t(Trait::Libido)) / 200.0;
     let reserves = (-m.starvation).clamp(0.0, 1.0);
+    let nursed = NURSING_MONTHS as f32 * (1.0 - PORRIDGE * m.sources[crate::diet::CROPS]);
     let nursing = m.children.iter().any(|&c| {
         let child = world.sim(c);
-        child.alive && child.is_born() && child.age < ages::BIRTH + NURSING_MONTHS
+        child.alive && child.is_born() && ((child.age - ages::BIRTH) as f32) < nursed
     });
     let nursing = if nursing { NURSING_FERTILITY } else { 1.0 };
     (age_fertility(m.age) * fertility * libido * reserves * nursing).min(1.0)
@@ -531,6 +537,9 @@ mod tests {
         w.tribe.customs[crate::culture::RESTRAINT] = 1.0;
         w.sim_mut(child).age = 18;
         assert!(!wants_baby(&w, w.sim(mother)));
+        // Those who live on grain don't need to spare the wild.
+        w.sim_mut(mother).sources[crate::diet::CROPS] = 1.0;
+        assert!(wants_baby(&w, w.sim(mother)));
     }
 
     #[test]

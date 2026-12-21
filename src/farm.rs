@@ -135,6 +135,8 @@ const CLEAR_PER_YEAR: u32 = 2;
 const SAFETY: f32 = 1.2;
 /// Crops must beat foraging by this much per hour of work to be worth it.
 const WORTHWHILE: f32 = 1.1;
+/// Farmers someone who would like to farm asks to be shown how, each month of sowing.
+const ASKED: usize = 3;
 /// Monthly chance someone working a household's fields picks up how it is done.
 const FIELD_LEARN: f64 = 0.03;
 /// Months of grain kept back when rationing until the next harvest.
@@ -368,11 +370,12 @@ fn take_over(world: &mut World, id: SimId, fields: Vec<Field>, grain: f32, seed:
 }
 
 /// Before sowing, a household that doesn't know how to farm, but would gain by
-/// it, asks someone in the tribe who works fields, if anyone does. Whether
-/// they are shown depends on the farmer, as with any teaching.
+/// it, asks around among those in the tribe who work fields. Whether
+/// they are shown depends on the farmer, as with any teaching. Showing them
+/// takes in how to grind the grain.
 fn ask_a_farmer(world: &mut World, adults: &[SimId], members: &[SimId]) {
     let head = adults[0];
-    if knows_how(world, adults) || !tech::can_learn(world.sim(head).knows, Tech::Cultivation) {
+    if knows_how(world, adults) {
         return;
     }
     let farmers: Vec<SimId> = members
@@ -383,13 +386,17 @@ fn ask_a_farmer(world: &mut World, adults: &[SimId], members: &[SimId]) {
             s.alive && !s.fields.is_empty() && tech::knows(s.knows, Tech::Cultivation)
         })
         .collect();
-    if let Some(&farmer) = farmers.choose(&mut world.rng) {
+    let asked: Vec<SimId> = farmers.choose_multiple(&mut world.rng, ASKED).copied().collect();
+    for farmer in asked {
         // Judged by what the farmer sows, on the best land they could clear.
         let seed = world.sim(farmer).fields.iter().map(|f| f.seed).fold(seed_of(world.sim(head)), f32::max);
         if best_open(world).is_none_or(|cell| !pays(world, adults, crop_on(world, adults, seed, cell, open_soil(world, cell)))) {
             return;
         }
-        tech::show(world, farmer, head, Tech::Cultivation);
+        if tech::show(world, farmer, head, Tech::Cultivation) {
+            world.sim_mut(head).knows |= tech::with(Tech::Cultivation.requires());
+            return;
+        }
     }
 }
 
@@ -403,6 +410,21 @@ pub fn young<'a>(world: &'a World, head: SimId) -> impl Iterator<Item = SimId> +
         let c = world.sim(c);
         c.alive && c.is_born() && !c.is_adult()
     })
+}
+
+/// Everyone who lives off someone's fields and animals: themself, their
+/// spouses, and the children of any of them who aren't grown.
+pub fn family(world: &World, id: SimId) -> Vec<SimId> {
+    let mut all = vec![id];
+    all.extend(marriage::spouses(world.sim(id)).into_iter().filter(|&p| world.sim(p).alive));
+    for i in 0..all.len() {
+        for child in young(world, all[i]).collect::<Vec<_>>() {
+            if !all.contains(&child) {
+                all.push(child);
+            }
+        }
+    }
+    all
 }
 
 /// Food a household needs in a year.
@@ -782,11 +804,14 @@ pub fn rations(world: &mut World, members: &[SimId]) -> Vec<f32> {
             let keeps = 1.0 - grain_spoilage(world, &adults);
             let starving = adults.iter().any(|&a| world.sim(a).starvation > EAT_SEED);
             let stocks = keeps_seed(world, &adults);
+            let family = family(world, id);
+            let hungry = if family.iter().any(|&f| world.sim(f).starvation > 0.0) { family.iter().map(|&f| food::need(world, f)).sum() } else { 0.0f32 };
             let s = world.sim_mut(id);
             let bare: u32 = s.fields.iter().filter(|f| f.sown.is_none()).map(|f| f.plots).sum();
             let stock = if stocks && s.fields.iter().all(|f| f.sown.is_none()) { SEED_STOCK } else { 0.0 };
             let seed = if starving { 0.0 } else { (bare as f32 * SEED_PER_PLOT).max(stock) };
-            let ration = (s.grain - seed).max(0.0) / months as f32;
+            // A hungry family opens the granary.
+            let ration = ((s.grain - seed).max(0.0) / months as f32).max(hungry.min(s.grain - seed));
             let left = s.grain - ration;
             let dry = seed.min(left);
             s.grain = dry + (left - dry) * keeps;
@@ -1050,7 +1075,20 @@ mod tests {
         assert!(knows(child), "the child learns by helping");
         assert!(knows(m[1]), "a hungry neighbour asks");
         assert!(!knows(m[2]), "someone who gathers plenty doesn't");
-        assert!(!knows(m[3]), "no use without the grinding stone");
+        assert!(knows(m[3]) && tech::knows(w.sim(m[3]).knows, Tech::GrindingStone), "shown how to grind it too");
+    }
+
+    #[test]
+    fn a_hungry_family_opens_the_granary() {
+        let (mut w, m) = world();
+        let id = m[0];
+        let ration = |w: &mut World, hunger: f32| {
+            (w.sim_mut(id).grain, w.sim_mut(id).starvation) = (6.0, hunger);
+            rations(w, &[id])[0]
+        };
+        let (even, hungry) = (ration(&mut w, -0.5), ration(&mut w, 0.5));
+        let need = food::need(&w, id);
+        assert!(even < need && (hungry - need).abs() < 1e-4, "{even} {hungry} {need}");
     }
 
     #[test]
