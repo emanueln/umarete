@@ -90,10 +90,9 @@ pub struct Sim {
     pub wives: Vec<SimId>,
     /// The sim this one follows: gets food and protection, gives loyalty.
     pub patron: Option<SimId>,
-    /// Discontent of the faction this sim leads, if any.
+    /// Discontent of this sim and their following with the one above them: their
+    /// patron's network, or the chief if they are independent (see `lieutenants`).
     pub grievance: f32,
-    /// A lieutenant's discontent with the network they are in (see `lieutenants`).
-    pub unrest: f32,
     /// Standing earned by giving food away and feeding others. Decays slowly.
     pub prestige: f32,
     /// The mutual food store of the network this sim leads, if any.
@@ -264,7 +263,6 @@ mod tests {
             wives: Vec::new(),
             patron: None,
             grievance: 0.0,
-            unrest: 0.0,
             prestige: 0.0,
             store: 0.0,
             debt: 0.0,
@@ -328,8 +326,7 @@ mod tests {
                 wives: Vec::new(),
                 patron: None,
                 grievance: 0.0,
-                unrest: 0.0,
-                prestige: 0.0,
+                    prestige: 0.0,
                 store: 0.0,
                 debt: 0.0,
                 credit: 0.5,

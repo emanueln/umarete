@@ -243,9 +243,9 @@ fn land_motive(world: &World, a: usize, b: usize) -> Option<(usize, f32)> {
     (want > 0.0).then_some((cell, want))
 }
 
-/// Food a raid could carry off: the tribe store plus its networks' stores.
+/// Food a raid could carry off: everything its networks have stored.
 fn stores(world: &World, t: usize) -> f32 {
-    world.tribes[t].food_store + world.tribes[t].members.iter().map(|&id| world.sim(id).store).sum::<f32>()
+    world.tribes[t].members.iter().map(|&id| world.sim(id).store).sum::<f32>()
 }
 
 /// Strength a tribe can expect to field in its own defence.
@@ -555,7 +555,7 @@ fn massacre(world: &mut World, a: usize, b: usize, party: &[SimId], customs: &Cu
 }
 
 /// A successful raid carries off food, tools and garments, and young captives.
-/// Food goes into the raid leader's network store (or the tribe's), goods are
+/// Food goes into the raid leader's network store, goods are
 /// shared among the surviving raiders, and captives become the leader's bound clients.
 fn plunder(world: &mut World, a: usize, b: usize, leader: SimId, party: &[SimId]) {
     let raiders = party.iter().filter(|&&id| world.sim(id).alive).count();
@@ -563,7 +563,6 @@ fn plunder(world: &mut World, a: usize, b: usize, leader: SimId, party: &[SimId]
     let take = (available * LOOT_SHARE).min(raiders as f32 * LOOT_PER_RAIDER);
     if available > 0.0 && take > 0.0 {
         let fraction = take / available;
-        world.tribes[b].food_store *= 1.0 - fraction;
         for &id in &world.tribes[b].members.clone() {
             world.sim_mut(id).store *= 1.0 - fraction;
         }
@@ -827,8 +826,6 @@ fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, party: &[SimI
         world.land.owner[c] = id;
     }
     world.tribes[a].cells.extend(cells);
-    let store = std::mem::take(&mut world.tribes[b].food_store);
-    world.tribes[a].food_store += store;
     world.tribes[b].chief = None;
     for id in members {
         if world.sim(id).is_female() && marry_captive(world, a, id, conqueror, party) {
@@ -856,9 +853,18 @@ fn move_sim(world: &mut World, from: usize, to: usize, id: SimId) {
     s.settled_until = month + SETTLE_MONTHS;
     let debt = std::mem::take(&mut s.debt);
     world.stats.defaulted += debt;
-    // A leader leaving takes nothing: their network's store stays behind.
-    let store = std::mem::take(&mut world.sim_mut(id).store);
-    world.tribes[from].food_store += store;
+    // A head leaving their network leaves its store with their strongest
+    // follower. Someone nobody follows takes their own food along.
+    let successor = world.tribes[from]
+        .members
+        .iter()
+        .copied()
+        .filter(|&m| world.sim(m).alive && world.sim(m).is_adult() && world.sim(m).patron == Some(id))
+        .max_by(|&x, &y| world.sim(x).combat_power().total_cmp(&world.sim(y).combat_power()));
+    if let Some(successor) = successor {
+        let store = std::mem::take(&mut world.sim_mut(id).store);
+        world.sim_mut(successor).store += store;
+    }
 }
 
 fn single_adults(world: &World, t: usize, female: bool) -> Vec<SimId> {

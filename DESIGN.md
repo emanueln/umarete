@@ -333,7 +333,7 @@ slice of it.
 | bow | spear-thrower, cordage | While held: +8% food, +15% combat power |
 | nets | cordage | While held: +8% food |
 | grinding stone | | While held: +6% food |
-| smoking and drying | | A network store kept by someone who knows it spoils at half the rate; the tribe store spoils more slowly the more adults know it |
+| smoking and drying | | Stored food spoils more slowly the more of the tribe's adults know it, down to half the rate |
 | herbal medicine | | If the sim, their partner or a parent knows it: childbirth risk x0.6, old-age risk x0.8 |
 | sewn clothing | cordage | Food need x0.93 while a garment is held |
 
@@ -453,9 +453,11 @@ food. Children forage partially and infants not at all. Starvation accumulates
 as food debt; above 2 to 4 months of food, depending on constitution, the sim dies.
 
 Eating more than you need rebuilds reserves (down to -1). Anything beyond that
-first repays your debts to your network, then goes into your **network's mutual
-store**, or into the tribe's store if you're in no network. Stores spoil at
-`--spoilage` per month.
+first repays your debts to your network, then goes into your **network's store**,
+kept by its head. If you follow no one and lead no one, you keep your own. The
+tribe has no store apart from these: the chief's store is the tribe's, and food
+left over when a chief pools the harvest stays with them. Someone who joins a
+network brings their food along. Stores spoil at `--spoilage` per month.
 
 ## Patronage and factions
 
@@ -493,9 +495,7 @@ A **lieutenant** is an adult who follows a patron and has at least 3 adults in
 their own following, counting themselves. Lieutenants can be nested, and someone
 counts in the following of every lieutenant above them. Each month the
 simulation measures each lieutenant's size, strength, hunger and preferred
-customs, and how restless they are with their network: hunger beyond the rest of
-the network, plus how far their preferred customs are from the network's beyond
-tolerance. Unrest above 0.5 makes a lieutenant restless: each month they may
+customs. **Grievance** (see Leadership) above 0.5 makes a lieutenant restless: each month they may
 move, more readily when more restless and less loyal. An ambitious one may
 break away as head of their own network; otherwise they look for a stronger,
 better-fed, more generous, culturally closer rival network, counting kin, and
@@ -554,7 +554,7 @@ head's is the chief. The same rules hold at every level: someone in the middle o
 a network must beat their own patron before they can reach for the chief's seat.
 Each month a sample of 12 ambitious adults size up their boss, and at most one
 per tribe tries to take the boss's place. The chance grows with ambition,
-grievance (unrest inside a network), and how strong their side is compared with
+grievance, and how strong their side is compared with
 the boss's; a client is held back by loyalty. Physical condition peaks from 17
 to 35 and then declines, so old bosses are vulnerable.
 
@@ -584,7 +584,7 @@ is left empty for the strongest network to claim.
 
 **Losing**: a surviving challenger may be forgiven: by the boss's generosity,
 more readily for close kin, and surely if the boss died. They stay where they
-are, lose half their prestige and their unrest clears. Otherwise they are thrown
+are, lose half their prestige and their grievance clears. Otherwise they are thrown
 out with the rebel clients who sided with them. From a network they go
 independent, keeping their followers and defaulting on debts. A chief drives
 them out of the tribe: if at least 4 adults would leave and at least 4 stay,
@@ -596,10 +596,9 @@ Once anyone's place has changed, the tribe's political month is over.
 A dead network head's estate no longer dissolves. The strongest client inherits
 the store, the goods, the clients (captives included) and the marriage alliances,
 and the network goes on. This includes a chief, whose heir then awaits the
-tribe's confirmation. A head with no live client leaves the store to the tribe
-and the clients scatter through the monthly patron market. A dead head's tools
-and garments pass with the estate; anyone else's pass to their eldest child,
-partner, or patron, and are buried with them when no one is left.
+tribe's confirmation. Anyone else's food and goods pass to their eldest adult
+child, partner, or patron; when no one is left, the food goes to the chief and
+the goods are buried with them.
 
 A restless lieutenant who stays may press their patron for food or for the
 customs their people want. Leverage is the group's strength against the rest of
@@ -609,12 +608,19 @@ as a gift, or taking up the group's views. One who will not give in buys off a
 lieutenant strong enough to be dangerous, with up to a month's board, or refuses
 and angers them.
 
-**Grievance**: factions outside the ruling one grow aggrieved when their members
-go hungry, or when they are shut out by a kin-first chief. An aggrieved faction
-**presses** the chief to share, and if strong enough wins a 2-year concession
-(equal sharing). A faction too weak to press or fight may **split off** as a new
-tribe, taking its households. Without a chief, factions measure themselves
-against the strongest other network.
+**Grievance**: everyone holds whoever is above them to account: a client their
+network, an independent head the chief's rule. Each month a person's grievance
+fades by 10% and grows by the mean hunger of their following (themselves
+included), by how far their people's preferred customs are from the ones they
+live under, beyond tolerance, and by 0.2 for heads outside the chief's kin when
+the chief feeds kin first. The chief answers to no one. The conquered start with
+a grievance of 1. It is one scale at every level: it drives challenges, makes
+lieutenants restless and turns networks against the chief.
+
+An aggrieved network outside the ruling one **presses** the chief to share, and
+if strong enough wins a 2-year concession (equal sharing). One too weak to press
+or fight may **split off** as a new tribe, taking its households and its own
+store. Without a chief, networks measure themselves against the strongest other.
 
 **Cohesion** (Ibn Khaldun's asabiyyah) is not set or nudged directly. Each month
 it is measured, from 0 to 1, from the tribe's own makeup:
@@ -641,7 +647,7 @@ The chief's genes decide how food is shared:
 | `need` | Pool all food; feed children, pregnant women and the starving first | generosity ≥ 60 |
 | `kin-first` | The chief's family and direct clients eat first and in full, the chief takes a tribute, the rest is shared | generosity < 50 and (kin preference ≥ 55 or ambition ≥ 60) |
 | `equal` | Pool all food and share it in proportion to need | generosity ≥ 50 |
-| `merit` | Keep what you gather; parents, then patrons, share surplus; network stores, then the tribe store, cover shortfalls | otherwise, or no chief |
+| `merit` | Keep what you gather; parents, then patrons, share surplus; network stores cover shortfalls on credit | otherwise, or no chief |
 
 Under the pooled policies (`need`, `equal`, `kin-first`), parents first hold back
 up to half of what they gathered, scaled by parental investment, to feed their

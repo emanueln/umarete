@@ -1023,15 +1023,44 @@ mod tests {
     }
 
     #[test]
-    fn smoking_store_spoilage_still_uses_knowledge() {
-        let mut world = test_world();
-        let knower = world.tribe.members[0];
-        let other = world.tribe.members[1];
-        world.sim_mut(knower).knows = Tech::Smoking.bit();
-        world.sim_mut(knower).store = 10.0;
-        world.sim_mut(other).store = 10.0;
+    fn food_keeps_longer_the_more_of_the_tribe_can_smoke_it() {
+        let stored = |knowers: usize| {
+            let mut world = test_world();
+            let m = world.tribe.members.clone();
+            for &id in &m {
+                world.sim_mut(id).starvation = -1.0;
+            }
+            for &id in &m[..knowers] {
+                world.sim_mut(id).knows |= Tech::Smoking.bit();
+            }
+            world.sim_mut(m[0]).store = 1000.0;
+            crate::food::food_stage(&mut world);
+            world.sim(m[0]).store
+        };
+        let all = test_world().tribe.members.len();
+        assert!(stored(1) > stored(0), "one knower helps everyone a little");
+        assert!(stored(all) > stored(1));
+    }
+
+    #[test]
+    fn the_chief_keeps_the_pool_and_networks_keep_their_own() {
+        let cfg = crate::world::Config { starting_population: 6, spoilage: 0.0, ..test_world().cfg };
+        let mut world = World::new(cfg, 5);
+        world.activate(0);
+        let m = world.tribe.members.clone();
+        for &id in &m {
+            world.sim_mut(id).starvation = -1.0;
+        }
+        world.tribe.chief = Some(m[0]);
+        world.tribe.policy = crate::politics::Policy::Equal;
+        world.sim_mut(m[0]).store = 1000.0;
+        world.sim_mut(m[1]).store = 5.0;
+        // A new client's food goes to the head of the network they joined.
+        world.sim_mut(m[2]).patron = Some(m[1]);
+        world.sim_mut(m[2]).store = 3.0;
         crate::food::food_stage(&mut world);
-        assert!((world.sim(knower).store - 5.0).abs() < 1e-6);
-        assert_eq!(world.sim(other).store, 0.0);
+        assert!(world.sim(m[0]).store > 900.0, "what is left of the pool is the chief's to keep");
+        assert_eq!(world.sim(m[1]).store, 8.0);
+        assert_eq!(world.sim(m[2]).store, 0.0);
     }
 }

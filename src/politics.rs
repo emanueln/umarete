@@ -6,7 +6,7 @@ use crate::combat;
 use crate::genes::Trait;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::culture;
-use crate::lieutenants;
+use crate::lieutenants::{self, Following};
 use crate::social::{self, Factions, kin_join_chance, kin_of};
 use crate::world::World;
 use clap::ValueEnum;
@@ -107,10 +107,6 @@ const RESIST_BASE: f32 = 0.2;
 const ALLIANCE_TURNOUT: f64 = 0.7;
 /// Co-clients' chance (relative to loyalty) of backing a brother who rebels.
 const BROTHERHOOD: f32 = 0.5;
-/// Monthly decay of a faction's grievance.
-const GRIEVANCE_DECAY: f32 = 0.9;
-/// Grievance added each month for being shut out under a kin-first chief.
-const EXCLUSION_GRIEVANCE: f32 = 0.2;
 /// Grievance above which a faction presses the chief to share.
 const ADVOCACY_THRESHOLD: f32 = 0.5;
 /// Monthly chance a faction as strong as the chief's wins a concession.
@@ -137,7 +133,10 @@ pub fn politics_stage(world: &mut World) {
     let prefs = culture::network_preferences(world, &factions);
     culture::update_customs(world, &factions, &prefs);
     grant_patron_prestige(world, &factions);
-    let lieutenants = lieutenants::update_unrest(world, &factions, &prefs);
+    let followings = lieutenants::followings(world, &factions);
+    lieutenants::update_grievance(world, &factions, &followings);
+    let lieutenants = lieutenants::lieutenants(&factions, &followings);
+    lieutenants::record(world, &factions, &lieutenants, &followings);
     // Once anyone's place changes, the snapshot is out of date and the rest of
     // the tribe's political month is skipped.
     let mut moved = false;
@@ -155,7 +154,7 @@ pub fn politics_stage(world: &mut World) {
     if !moved && world.cfg.challenges {
         moved = challenge_stage(world, &factions);
     }
-    if !moved && !faction_stage(world, &factions, &prefs) {
+    if !moved && !faction_stage(world, &factions, &followings) {
         lieutenants::act(world, &factions, &lieutenants, &prefs);
         social::update_patrons(world, &factions);
     }
@@ -609,9 +608,8 @@ fn challenge_stage(world: &mut World, f: &Factions) -> bool {
         let opposition = if inside { boss_side - f.expected[i] } else { boss_side };
         let confidence = (own / opposition.max(1.0)).clamp(0.0, 2.0) as f64;
         let sim = world.sim(id);
-        let (discontent, freedom) =
-            if inside { (sim.unrest, 1.0 - sim.t(Trait::Loyalty) / 100.0) } else { (sim.grievance, 1.0) };
-        let drive = ambition_drive(sim.t(Trait::Ambition)) * (1.0 + discontent as f64) * freedom as f64;
+        let freedom = if inside { 1.0 - sim.t(Trait::Loyalty) / 100.0 } else { 1.0 };
+        let drive = ambition_drive(sim.t(Trait::Ambition)) * (1.0 + sim.grievance as f64) * freedom as f64;
         if world.rng.gen_bool(challenge_probability(drive, confidence)) {
             return challenge(world, f, boss, i);
         }
@@ -731,7 +729,7 @@ fn replace_network_head(world: &mut World, old_head: SimId, new_head: SimId) {
     }
     let s = world.sim_mut(new_head);
     s.patron = if inside { old_patron } else { None };
-    s.unrest = 0.0;
+    s.grievance = 0.0;
     for c in clients {
         if world.sim(c).alive && world.sim(c).patron == Some(old_head) {
             world.sim_mut(c).patron = Some(new_head);
@@ -746,7 +744,7 @@ fn replace_network_head(world: &mut World, old_head: SimId, new_head: SimId) {
 fn forgive_challenger(world: &mut World, challenger_id: SimId) {
     let s = world.sim_mut(challenger_id);
     s.prestige *= 0.5;
-    s.unrest = 0.0;
+    s.grievance = 0.0;
 }
 
 /// Chance a losing challenger is forgiven by the boss: generosity, or even
@@ -824,12 +822,11 @@ fn resolve_failed_challenge(world: &mut World, f: &Factions, boss: usize, challe
     true
 }
 
-/// Factions outside the ruling one accumulate grievance when their members go
-/// hungry or are shut out. An aggrieved faction presses the chief to share,
+/// An aggrieved faction outside the ruling one presses the chief to share,
 /// and wins a concession if it is strong enough; one too weak to press or to
 /// fight may leave to found its own tribe. Without a chief, factions measure
 /// themselves against the strongest other network. Returns whether a faction left.
-fn faction_stage(world: &mut World, f: &Factions, prefs: &[culture::Customs]) -> bool {
+fn faction_stage(world: &mut World, f: &Factions, followings: &[Following]) -> bool {
     let n = f.len();
     if n == 0 {
         return false;
@@ -837,30 +834,8 @@ fn faction_stage(world: &mut World, f: &Factions, prefs: &[culture::Customs]) ->
     let chief = world.tribe.chief;
     let cp = chief.and_then(|c| f.pos_of(c));
     let ruling = cp.map(|c| f.root[c] as usize);
-    let mut hunger = vec![0.0f32; n];
-    let mut size = vec![0usize; n];
-    for i in 0..n {
-        let r = f.root[i] as usize;
-        hunger[r] += world.sim(f.adults[i]).starvation.max(0.0);
-        size[r] += 1;
-    }
-    let shut_out = chief.is_some() && world.tribe.policy == Policy::KinFirst;
-    let chief_kin: HashSet<SimId> = chief.map(|c| kin_of(world, c).into_iter().collect()).unwrap_or_default();
     let customs = culture::of(&world.tribe);
-    // How much of each network's discontent is about customs rather than food.
-    let mut over_customs = vec![0.0f32; n];
     let mut leaders: Vec<usize> = (0..n).filter(|&i| f.root[i] as usize == i).collect();
-    for &r in &leaders {
-        let leader = f.adults[r];
-        over_customs[r] = culture::GAP_GRIEVANCE * (culture::gap(prefs[r], customs) - culture::TOLERANCE).max(0.0);
-        let sim = world.sim_mut(leader);
-        if Some(r) == ruling {
-            sim.grievance = 0.0;
-            continue;
-        }
-        let excluded = if shut_out && !chief_kin.contains(&leader) { EXCLUSION_GRIEVANCE } else { 0.0 };
-        sim.grievance = sim.grievance * GRIEVANCE_DECAY + hunger[r] / size[r] as f32 + excluded + over_customs[r];
-    }
 
     let chief_side = cp.map(|c| side_strength(world, f, c, f.root[c] as usize).max(1.0));
     let strongest: Vec<(usize, f32)> = {
@@ -872,7 +847,7 @@ fn faction_stage(world: &mut World, f: &Factions, prefs: &[culture::Customs]) ->
     leaders.shuffle(&mut world.rng);
     let mut pressed = false;
     for r in leaders {
-        if Some(r) == ruling || size[r] < 2 {
+        if Some(r) == ruling || followings[r].size < 2 {
             continue;
         }
         let rival = chief_side.unwrap_or_else(|| {
@@ -881,8 +856,8 @@ fn faction_stage(world: &mut World, f: &Factions, prefs: &[culture::Customs]) ->
         let grievance = world.sim(f.adults[r]).grievance;
         let pressure = side_strength(world, f, r, f.root[r] as usize) / rival;
         if grievance > SPLIT_THRESHOLD
-            && size[r] >= MIN_SPLIT_ADULTS
-            && n - size[r] >= MIN_SPLIT_ADULTS
+            && followings[r].size >= MIN_SPLIT_ADULTS
+            && n - followings[r].size >= MIN_SPLIT_ADULTS
             && world.rng.gen_bool(
                 (SPLIT_RATE * ((1.0 - pressure.min(1.0)) * (1.5 - world.tribe.cohesion)) as f64).clamp(0.0, 1.0),
             )
@@ -891,7 +866,7 @@ fn faction_stage(world: &mut World, f: &Factions, prefs: &[culture::Customs]) ->
             return true;
         }
         // A network presses for what it is aggrieved about: customs, or food.
-        let about_customs = over_customs[r] > hunger[r] / size[r] as f32;
+        let about_customs = lieutenants::customs_grievance(followings[r].customs, customs) > followings[r].hunger;
         let sharing = matches!(world.tribe.policy, Policy::Need | Policy::Equal);
         if chief.is_some()
             && !pressed
@@ -902,7 +877,7 @@ fn faction_stage(world: &mut World, f: &Factions, prefs: &[culture::Customs]) ->
             pressed = true;
             if world.rng.gen_bool((ADVOCACY_RATE * pressure as f64).clamp(0.0, 1.0)) {
                 if about_customs {
-                    culture::concede(world, prefs[r]);
+                    culture::concede(world, followings[r].customs);
                     world.tribe.concession_until = world.month + CONCESSION_MONTHS;
                     world.stats.custom_concessions += 1;
                 } else {
@@ -1232,7 +1207,7 @@ mod tests {
         w.sim_mut(m[1]).patron = Some(m[0]);
         w.sim_mut(m[2]).patron = Some(m[1]);
         w.sim_mut(m[3]).patron = Some(m[1]);
-        w.sim_mut(m[2]).unrest = 1.0;
+        w.sim_mut(m[2]).grievance = 1.0;
         let f = Factions::build(&mut w);
         let boss = f.pos_of(m[1]).unwrap();
         let challenger = f.pos_of(m[2]).unwrap();
@@ -1245,7 +1220,7 @@ mod tests {
         assert_eq!(w.sim(m[3]).patron, Some(m[2]), "the other client follows the challenger");
         assert_eq!(social::leader_of(&w, m[2]), m[0]);
         assert_eq!(social::leader_of(&w, m[1]), m[0]);
-        assert_eq!(w.sim(m[2]).unrest, 0.0);
+        assert_eq!(w.sim(m[2]).grievance, 0.0);
     }
 
     #[test]
@@ -1335,7 +1310,7 @@ mod tests {
         w.sim_mut(m[3]).patron = Some(m[0]);
         w.sim_mut(m[0]).traits.set(Trait::Generosity, 0.0);
         w.sim_mut(m[1]).prestige = 10.0;
-        w.sim_mut(m[1]).unrest = 0.5;
+        w.sim_mut(m[1]).grievance = 0.5;
         let f = Factions::build(&mut w);
         let boss = f.pos_of(m[0]).unwrap();
         let challenger = f.pos_of(m[1]).unwrap();
@@ -1357,7 +1332,7 @@ mod tests {
         w.sim_mut(m[3]).patron = Some(m[0]);
         w.sim_mut(m[0]).traits.set(Trait::Generosity, 100.0);
         w.sim_mut(m[1]).prestige = 10.0;
-        w.sim_mut(m[1]).unrest = 0.5;
+        w.sim_mut(m[1]).grievance = 0.5;
         let f = Factions::build(&mut w);
         let boss = f.pos_of(m[0]).unwrap();
         let challenger = f.pos_of(m[1]).unwrap();
@@ -1366,7 +1341,7 @@ mod tests {
         f.release(&mut w);
         assert_eq!(w.sim(m[1]).patron, Some(m[0]), "forgiven challenger stays");
         assert_eq!(w.sim(m[1]).prestige, 5.0, "lost half their prestige");
-        assert_eq!(w.sim(m[1]).unrest, 0.0);
+        assert_eq!(w.sim(m[1]).grievance, 0.0);
         assert_eq!(w.sim(m[3]).patron, Some(m[0]), "rebels stay when forgiven");
         assert_eq!(w.stats.takeovers_forgiven, 1);
         assert_eq!(w.stats.takeovers_thrown_out, 0);

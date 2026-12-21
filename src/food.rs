@@ -117,7 +117,7 @@ pub fn food_stage(world: &mut World) {
                 .unwrap_or(i)
         })
         .collect();
-    // Each member's faction leader (as a position), and network sizes.
+    // Each member's network head, who keeps their store (as a position).
     let leader: Vec<usize> = debtor
         .iter()
         .enumerate()
@@ -126,10 +126,27 @@ pub fn food_stage(world: &mut World) {
             j => j as usize,
         })
         .collect();
-    let mut net_size = vec![0u32; members.len()];
-    for &l in &leader {
-        net_size[l] += 1;
+    // Food follows the head of the network: whoever joined one since last month
+    // brings what they had.
+    for (i, &l) in leader.iter().enumerate() {
+        let store = world.sim(members[i]).store;
+        if l != i && store > 0.0 {
+            world.sim_mut(members[i]).store = 0.0;
+            world.sim_mut(members[l]).store += store;
+        }
     }
+    // The chief's store is the tribe's. Only a policy forced on a chiefless
+    // tribe pools food without one; the biggest network's head keeps it then.
+    let keeper = match world.tribe.chief.map(|c| index[c as usize]) {
+        Some(c) if c != NOT_MEMBER => c as usize,
+        _ => {
+            let mut size = vec![0u32; members.len()];
+            for &l in &leader {
+                size[l] += 1;
+            }
+            (0..members.len()).max_by_key(|&i| (size[i], std::cmp::Reverse(i))).expect("members is not empty")
+        }
+    };
 
     let policy = world.tribe.policy;
     world.stats.policy_months[policy as usize] += 1;
@@ -140,7 +157,7 @@ pub fn food_stage(world: &mut World) {
         production: &production,
         recovery: &recovery,
         leader: &leader,
-        net_size: &net_size,
+        keeper,
         debtor: &debtor,
     };
     let alloc = match policy {
@@ -175,7 +192,8 @@ struct Ctx<'a> {
     production: &'a [f32],
     recovery: &'a [f32],
     leader: &'a [usize],
-    net_size: &'a [u32],
+    /// Position of whoever keeps the store when food is pooled.
+    keeper: usize,
     debtor: &'a [usize],
 }
 
@@ -240,7 +258,7 @@ fn investment(world: &World, c: &Ctx, i: usize) -> f32 {
 /// Everyone keeps what they gather. Parents pass part of their surplus (set by
 /// parental investment) to their dependent children, then patrons share part
 /// of what is left (set by generosity) with their clients, relatives first if
-/// they favour kin. Anyone still short draws on the communal store.
+/// they favour kin. Anyone still short draws on their network's store.
 fn merit(world: &mut World, c: &Ctx) -> Vec<f32> {
     let mut alloc = c.production.to_vec();
     for i in 0..c.members.len() {
@@ -298,10 +316,10 @@ fn merit(world: &mut World, c: &Ctx) -> Vec<f32> {
     order.shuffle(&mut world.rng);
     // Network members still short borrow from their network's mutual store, as
     // far as their credit allows. The leader, as its keeper, draws freely.
-    for &i in &order {
+    for i in order {
         let deficit = c.needs[i] - alloc[i];
         let l = c.leader[i];
-        if deficit <= 0.0 || c.net_size[l] < 2 {
+        if deficit <= 0.0 {
             continue;
         }
         let d = c.debtor[i];
@@ -319,20 +337,13 @@ fn merit(world: &mut World, c: &Ctx) -> Vec<f32> {
             world.stats.lent += take;
         }
     }
-    let mut store = world.tribe.food_store;
-    for i in order {
-        let take = (c.needs[i] - alloc[i]).max(0.0).min(store);
-        alloc[i] += take;
-        store -= take;
-    }
-    world.tribe.food_store = store;
     alloc
 }
 
 /// Before food is pooled, parents hold back part of what they gathered for their
 /// own dependent children, in proportion to their parental investment. Returns
 /// the food each sim already received, the need still unmet, and the pool:
-/// everything else plus the store.
+/// everything else plus the chief's store.
 fn family_first(world: &World, c: &Ctx) -> (Vec<f32>, Vec<f32>, f32) {
     let mut alloc = vec![0.0; c.members.len()];
     let mut withheld = 0.0;
@@ -343,7 +354,7 @@ fn family_first(world: &World, c: &Ctx) -> (Vec<f32>, Vec<f32>, f32) {
         }
     }
     let unmet: Vec<f32> = c.needs.iter().zip(&alloc).map(|(n, a)| (n - a).max(0.0)).collect();
-    let pool = c.production.iter().sum::<f32>() - withheld + world.tribe.food_store;
+    let pool = c.production.iter().sum::<f32>() - withheld + world.sim(c.members[c.keeper]).store;
     (alloc, unmet, pool)
 }
 
@@ -353,7 +364,7 @@ fn equal(world: &mut World, c: &Ctx) -> Vec<f32> {
     let all: Vec<usize> = (0..c.members.len()).collect();
     fill_proportional(&mut alloc, &all, &unmet, &mut pool);
     fill_proportional(&mut alloc, &all, c.recovery, &mut pool);
-    world.tribe.food_store = pool;
+    world.sim_mut(c.members[c.keeper]).store = pool;
     alloc
 }
 
@@ -372,7 +383,7 @@ fn by_need(world: &mut World, c: &Ctx) -> Vec<f32> {
     });
     fill_sequential(&mut alloc, &order, &unmet, &mut pool);
     fill_sequential(&mut alloc, &order, c.recovery, &mut pool);
-    world.tribe.food_store = pool;
+    world.sim_mut(c.members[c.keeper]).store = pool;
     alloc
 }
 
@@ -393,7 +404,7 @@ fn kin_first(world: &mut World, c: &Ctx) -> Vec<f32> {
     fill_sequential(&mut alloc, &kin_idx, c.recovery, &mut pool);
     fill_proportional(&mut alloc, &rest_idx, &unmet, &mut pool);
     fill_proportional(&mut alloc, &rest_idx, c.recovery, &mut pool);
-    world.tribe.food_store = pool;
+    world.sim_mut(c.members[c.keeper]).store = pool;
     alloc
 }
 
@@ -433,8 +444,8 @@ fn fill_sequential(alloc: &mut [f32], order: &[usize], want: &[f32], pool: &mut 
 
 /// Apply what each sim actually ate: deficits become starvation, surpluses
 /// rebuild reserves (down to -1). Anything beyond that first repays debts to
-/// the sim's network, then goes into the network's mutual store, or into the
-/// tribe's store for those outside any network.
+/// the sim's network, then goes into the store their network's head keeps
+/// (their own, if they follow no one).
 fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
     let mut starved = Vec::new();
     for (i, &id) in c.members.iter().enumerate() {
@@ -451,10 +462,6 @@ fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
         let mut excess = -1.0 - sim.starvation;
         sim.starvation = -1.0;
         let l = c.leader[i];
-        if c.net_size[l] < 2 {
-            world.tribe.food_store += excess;
-            continue;
-        }
         let repay = excess.min(sim.debt);
         if repay > 0.0 {
             sim.debt -= repay;
@@ -467,16 +474,12 @@ fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
         let cause = if age >= ages::ADULT { DeathCause::Starvation } else { DeathCause::ChildhoodStarvation };
         world.kill(id, cause);
     }
-    // Smoked and dried food keeps longer: a network store if its keeper knows
-    // how, the tribe store in proportion to the adults who do.
-    let spoilage = world.cfg.spoilage;
-    let smoked = |s: &crate::sim::Sim| tech::knows(s.knows, Tech::Smoking);
+    // Smoked and dried food keeps longer, in proportion to the adults of the
+    // tribe who know how: people smoke food together.
     let adults: Vec<_> = c.members.iter().map(|&id| world.sim(id)).filter(|s| s.is_adult()).collect();
-    let share = adults.iter().filter(|s| smoked(s)).count() as f32 / adults.len().max(1) as f32;
-    world.tribe.food_store *= 1.0 - spoilage * (1.0 - (1.0 - tech::SMOKED_SPOILAGE) * share);
+    let share = adults.iter().filter(|s| tech::knows(s.knows, Tech::Smoking)).count() as f32 / adults.len().max(1) as f32;
+    let keeps = 1.0 - world.cfg.spoilage * (1.0 - (1.0 - tech::SMOKED_SPOILAGE) * share);
     for &id in c.members {
-        let s = world.sim_mut(id);
-        let rate = if smoked(s) { spoilage * tech::SMOKED_SPOILAGE } else { spoilage };
-        s.store *= 1.0 - rate;
+        world.sim_mut(id).store *= keeps;
     }
 }

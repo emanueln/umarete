@@ -49,7 +49,6 @@ pub struct Tribe {
     pub territory: f32,
     /// How a successor is picked when a chief dies and leaves an heir.
     pub election: ElectionMethod,
-    pub food_store: f32,
     pub chief: Option<SimId>,
     pub chief_since: u32,
     /// The most recent chief, used for hereditary succession.
@@ -90,7 +89,6 @@ impl Tribe {
             members: Vec::new(),
             territory: 0.0,
             election,
-            food_store: 0.0,
             chief: None,
             chief_since: 0,
             last_chief: None,
@@ -183,7 +181,7 @@ pub struct Stats {
     pub lieutenant_months: u32,
     /// Adults in those lieutenants' followings, summed over the run.
     pub lieutenant_followers: u32,
-    /// Lieutenant-months with unrest above `lieutenants::RESTLESS_THRESHOLD`.
+    /// Lieutenant-months with grievance above `lieutenants::RESTLESS_THRESHOLD`.
     pub restless_lieutenant_months: u32,
     /// Lieutenants who left for a rival network.
     pub lieutenant_defections: u32,
@@ -571,7 +569,6 @@ impl World {
             wives: Vec::new(),
             patron: None,
             grievance: 0.0,
-            unrest: 0.0,
             prestige: 0.0,
             store: 0.0,
             debt: 0.0,
@@ -838,7 +835,7 @@ impl World {
             year: self.month / 12,
             population: n,
             tribes: self.tribes.len(),
-            food_store: self.tribes.iter().map(|t| t.food_store).sum(),
+            food_store: self.sims.iter().filter(|s| s.alive).map(|s| s.store).sum(),
             policy: largest.map(|t| t.policy).unwrap_or(Policy::Merit),
             trait_means,
             founder_shares,

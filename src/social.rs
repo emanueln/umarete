@@ -102,6 +102,13 @@ fn turnout(world: &World, client: &Sim) -> f32 {
     (client.t(Trait::Loyalty) / 100.0 * solidarity(world)).min(1.0)
 }
 
+/// Everyone above a sim in their patron chain, nearest first. Chains can close
+/// into a loop for a moment when captives change hands (`Factions::build` cuts
+/// it the next month), so the walk is bounded.
+pub(crate) fn patrons_of(world: &World, id: SimId) -> impl Iterator<Item = SimId> + '_ {
+    std::iter::successors(world.sim(id).patron, |&p| world.sim(p).patron).take(MAX_CHAIN)
+}
+
 /// The leader at the top of a sim's patron chain (the sim itself if independent).
 pub fn leader_of(world: &World, id: SimId) -> SimId {
     let mut top = id;
@@ -538,9 +545,7 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     tribe.name = world.name_tribe(&tribe.language);
     let parcels = ((world.tribe.cells.len() as f32 * share).round() as usize).max(1);
     tribe.founding = Some((world.tribe.id, parcels));
-    tribe.food_store = world.tribe.food_store * share;
     tribe.members = members.iter().copied().filter(|m| leaving.contains(m)).collect();
-    world.tribe.food_store -= tribe.food_store;
     world.tribe.members.retain(|m| !leaving.contains(m));
 
     // Patron ties across the new border lapse.
