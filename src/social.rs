@@ -137,6 +137,30 @@ pub fn marriage_alliance(world: &mut World, a: SimId, b: SimId) {
     }
 }
 
+/// Move someone's marriage alliances to their successor: every pair involving
+/// `from` involves `to` instead, kept ordered and unique, self-pairs dropped.
+pub(crate) fn transfer_alliances(world: &mut World, from: SimId, to: SimId) {
+    let old = std::mem::take(&mut world.tribe.alliances);
+    let mut alliances: Vec<(SimId, SimId)> = Vec::with_capacity(old.len());
+    for (a, b) in old {
+        let (a, b) = if a == from {
+            (to, b)
+        } else if b == from {
+            (a, to)
+        } else {
+            (a, b)
+        };
+        if a == b {
+            continue;
+        }
+        let pair = (a.min(b), a.max(b));
+        if !alliances.contains(&pair) {
+            alliances.push(pair);
+        }
+    }
+    world.tribe.alliances = alliances;
+}
+
 /// The patronage forest of the active tribe's adults, rebuilt every month.
 pub struct Factions {
     pub adults: Vec<SimId>,

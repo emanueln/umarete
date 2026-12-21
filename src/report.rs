@@ -135,6 +135,8 @@ pub fn print_run(world: &World) {
         "Presses on bosses: {} tried ({} gave in, {} bought off, {} refused)",
         s.presses, s.presses_gave_in, s.presses_bought_off, s.presses_refused
     );
+    println!("Inheritances: {} networks passed to their strongest client", s.inheritances);
+    println!("Patron prestige accrued: {:.1}", s.patron_prestige);
 
     println!("--------BETWEEN TRIBES-------");
     println!("Land claimed by expanding tribes: {} parcels", s.expansions);

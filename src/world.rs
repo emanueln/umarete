@@ -215,6 +215,10 @@ pub struct Stats {
     pub exile_tribes: u32,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
+    /// Networks that passed to the dead head's strongest client.
+    pub inheritances: u32,
+    /// Prestige granted for the free clients patrons kept, summed over the run.
+    pub patron_prestige: f32,
     /// Deepest patronage chain in levels (a root with direct clients is 2).
     pub deepest_network: u32,
     /// Split-off bands that settled open land rather than carving up the old.

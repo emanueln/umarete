@@ -441,9 +441,11 @@ belong to a parent's network.
   leader, as keeper, draws freely. Repaying restores credit. Leaving the network
   in debt, or dying in debt, is a **default**: the network takes the loss and
   the debtor's credit is ruined. A leader who joins another network brings their
-  store along; a leader's death leaves it to the tribe.
+  store along; a network head's death leaves it to their strongest client, or to
+  the tribe if they have none.
 - **Prestige** comes from gifts to clients, and under pooled policies from putting
-  in more than you take. It fades by 2% a month.
+  in more than you take. It fades by 2% a month. A patron's prestige grows a
+  little each month for every free client, up to a household's worth.
 - **Marriage alliances**: a marriage between two factions allies their leaders.
   Allies back each other in bids and challenges. An alliance lasts while both
   are still independent faction leaders.
@@ -539,6 +541,12 @@ adults would leave and at least 4 stay, the challenger and rebels found a new
 tribe with their households, living by the customs its adults want; if too few,
 they only leave the chief's network, if they were in it, and stay as
 independents. An exiled group skips the rest of the tribe's political month.
+
+A dead network head's estate no longer dissolves. The strongest client inherits
+the store, the clients (captives included) and the marriage alliances, and the
+network goes on. A chief's estate still reverts to the whole tribe and the
+successor is chosen as before. A head with no live client leaves the estate to
+the tribe and the clients scatter through the monthly patron market.
 
 A restless lieutenant who stays may press their patron for food or for the
 customs their people want. Leverage is the group's strength against the rest of

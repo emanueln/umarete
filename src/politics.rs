@@ -129,6 +129,10 @@ const SPLIT_THRESHOLD: f32 = 1.0;
 const SPLIT_RATE: f64 = 0.05;
 /// Adults a faction needs to leave, and that must stay behind.
 const MIN_SPLIT_ADULTS: usize = 4;
+/// Prestige a patron earns each month for each free client.
+const PATRON_PRESTIGE: f32 = 0.02;
+/// Free clients worth honour to a patron: roughly a household.
+const PATRON_PRESTIGE_CAP: usize = 6;
 
 pub fn politics_stage(world: &mut World) {
     let factions = Factions::build(world);
@@ -138,6 +142,7 @@ pub fn politics_stage(world: &mut World) {
     culture::conform(world);
     let prefs = culture::network_preferences(world, &factions);
     culture::update_customs(world, &factions, &prefs);
+    grant_patron_prestige(world, &factions);
     let lieutenants = lieutenants::update_unrest(world, &factions, &prefs);
     let mut exiled = false;
     if world.tribe.chief.is_none() {
@@ -168,6 +173,23 @@ pub fn politics_stage(world: &mut World) {
         (None, Some(chief)) => Policy::chosen_by(world.sim(chief)),
         (None, None) => Policy::Merit,
     };
+}
+
+/// A patron's following is their standing: every free client adds a little
+/// prestige each month, up to a household's worth.
+fn grant_patron_prestige(world: &mut World, f: &Factions) {
+    for i in 0..f.len() {
+        let free = f
+            .clients(i)
+            .iter()
+            .map(|&c| f.adults[c as usize])
+            .filter(|&id| !world.sim(id).is_bound(world.month))
+            .count();
+        let gain = PATRON_PRESTIGE * free.min(PATRON_PRESTIGE_CAP) as f32;
+        let patron = world.sim_mut(f.adults[i]);
+        patron.prestige += gain;
+        world.stats.patron_prestige += gain;
+    }
 }
 
 fn candidates(world: &World, f: &Factions) -> Vec<SimId> {
@@ -742,25 +764,7 @@ fn install_takeover(world: &mut World, f: &Factions, boss: usize, challenger: us
     if boss_was_root {
         let store = std::mem::take(&mut world.sim_mut(boss_id).store);
         world.sim_mut(challenger_id).store += store;
-        let old = std::mem::take(&mut world.tribe.alliances);
-        let mut alliances: Vec<(SimId, SimId)> = Vec::with_capacity(old.len());
-        for (a, b) in old {
-            let (a, b) = if a == boss_id {
-                (challenger_id, b)
-            } else if b == boss_id {
-                (a, challenger_id)
-            } else {
-                (a, b)
-            };
-            if a == b {
-                continue;
-            }
-            let pair = (a.min(b), a.max(b));
-            if !alliances.contains(&pair) {
-                alliances.push(pair);
-            }
-        }
-        world.tribe.alliances = alliances;
+        social::transfer_alliances(world, boss_id, challenger_id);
     }
     // The challenger and their co-clients are all below the boss, and the old
     // patron was above the boss, so none of these ties can make a cycle.
@@ -1034,6 +1038,35 @@ mod tests {
         for &c in clients {
             w.sim_mut(c).patron = Some(patron);
         }
+    }
+
+    #[test]
+    fn patron_prestige_counts_only_free_clients() {
+        let mut w = world(ElectionMethod::Tournament, 6);
+        let m = w.tribe.members.clone();
+        follow(&mut w, &m[1..4], m[0]);
+        follow(&mut w, &m[4..6], m[0]);
+        for &id in &m[4..6] {
+            w.sim_mut(id).bound_until = w.month + 12;
+        }
+        w.sim_mut(m[0]).prestige = 1.0;
+        let f = Factions::build(&mut w);
+        grant_patron_prestige(&mut w, &f);
+        f.release(&mut w);
+        assert_eq!(w.sim(m[0]).prestige, 1.0 + PATRON_PRESTIGE * 3.0);
+        assert_eq!(w.stats.patron_prestige, PATRON_PRESTIGE * 3.0);
+    }
+
+    #[test]
+    fn patron_prestige_is_capped_at_a_household_of_clients() {
+        let mut w = world(ElectionMethod::Tournament, 9);
+        let m = w.tribe.members.clone();
+        follow(&mut w, &m[1..], m[0]);
+        let f = Factions::build(&mut w);
+        grant_patron_prestige(&mut w, &f);
+        f.release(&mut w);
+        assert_eq!(w.sim(m[0]).prestige, PATRON_PRESTIGE * PATRON_PRESTIGE_CAP as f32);
+        assert_eq!(w.stats.patron_prestige, PATRON_PRESTIGE * PATRON_PRESTIGE_CAP as f32);
     }
 
     #[test]
