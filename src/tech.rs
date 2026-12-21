@@ -404,6 +404,11 @@ pub fn tech_stage(world: &mut World) {
         let starving = s.starvation > TINKER_RESERVE;
         let inv = (s.t(Trait::Inventiveness) / 100.0) as f64;
         let known = s.knows;
+        // With nothing left to work out, there is nothing to tinker with.
+        let options: Vec<Tech> = Tech::ALL.into_iter().filter(|&t| can_learn(known, t)).collect();
+        if options.is_empty() {
+            continue;
+        }
         // A hungry tinkerer may be sponsored by their network's store: the
         // offer is rolled here, but the store pays only on a spent month.
         let sponsor = if starving { sponsorship(world, id) } else { None };
@@ -423,8 +428,7 @@ pub fn tech_stage(world: &mut World) {
         let sim = world.sim_mut(id);
         sim.tinkering = true;
         world.stats.tinkering += 1;
-        let options: Vec<Tech> = Tech::ALL.into_iter().filter(|&t| can_learn(known, t)).collect();
-        let Some(&t) = options.choose(&mut world.rng) else { continue };
+        let &t = options.choose(&mut world.rng).expect("checked above");
         if world.rng.gen_bool(invention_chance(inv)) {
             let sim = world.sim_mut(id);
             sim.knows |= t.bit();
@@ -1020,6 +1024,19 @@ mod tests {
         assert_eq!(world.stats.tinkering, 1);
         assert_eq!(world.stats.goods_built, 0);
         assert!(world.sim(id).tinkering);
+    }
+
+    #[test]
+    fn someone_who_knows_everything_stops_tinkering() {
+        let mut world = test_world();
+        let id = world.tribe.members[0];
+        world.sim_mut(id).knows = Tech::ALL.iter().fold(0, |k, t| k | t.bit());
+        world.sim_mut(id).traits.set(Trait::Inventiveness, 100.0);
+        for _ in 0..60 {
+            world.sim_mut(id).starvation = -1.0;
+            tech_stage(&mut world);
+        }
+        assert_eq!(world.stats.tinkering, 0);
     }
 
     #[test]
