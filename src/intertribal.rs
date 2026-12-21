@@ -1320,6 +1320,7 @@ mod tests {
             husbandry: false,
             nutrition: false,
             disease: false,
+            lactase: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -1752,6 +1753,7 @@ mod tests {
             husbandry: false,
             nutrition: false,
             disease: false,
+            lactase: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();

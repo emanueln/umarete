@@ -110,6 +110,8 @@ pub struct Sim {
     pub sex: Sex,
     pub genome: Genome,
     pub traits: Traits,
+    /// Whether each copy of the gene for drinking milk as an adult works (see `genes::digests_milk`).
+    pub lactase: [bool; 2],
     pub mother: Option<SimId>,
     pub father: Option<SimId>,
     /// A woman's husband; a man's first wife.
@@ -394,6 +396,7 @@ mod tests {
             name: "Test".into(),
             sex: Sex::Male,
             traits: genome.phenotype(),
+            lactase: [false; 2],
             genome,
             mother: None,
             father: None,
@@ -495,6 +498,7 @@ mod tests {
                 name: "Test".into(),
                 sex: Sex::Male,
                 traits: genome.phenotype(),
+                lactase: [false; 2],
                 genome,
                 mother: None,
                 father: None,

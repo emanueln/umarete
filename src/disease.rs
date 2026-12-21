@@ -317,6 +317,7 @@ mod tests {
             husbandry: true,
             nutrition: true,
             disease: true,
+            lactase: false,
         };
         let mut w = World::new(cfg, 5);
         let m = w.tribes[0].members.clone();

@@ -31,6 +31,8 @@ Fifteen traits:
 | `tradition` | How closely a child's views of the customs keep to their parents': at 0 they stray by up to ±0.3, at 100 not at all |
 | `dimorphism` | Expressed only in men: +0.4 strength per point. Women carry and pass it on |
 
+Apart from these, a single gene decides who can drink milk as an adult (see Herding).
+
 Each trait is controlled by 4 genes with two alleles each (one from each parent).
 The trait value is the sum of the alleles, scaled to 0–100. A child gets one
 random allele per gene from each parent, and each allele has a small chance to
@@ -341,8 +343,17 @@ season and then dries out.
 
 **Milk** is counted per animal in the herd, males and young included. It falls
 off as pasture runs short, before the herd itself does, and most comes in the fat
-season. A herd nobody has time for gives none. For now everyone can live on it
-alike (as cheese or yoghurt, say); who can drink it fresh is left for later.
+season. A herd nobody has time for gives none. Everyone can
+live on it alike as cheese or yoghurt, but that loses the milk's sugar.
+
+**Drinking milk**: most people stop digesting fresh milk after about 5. One gene
+keeps the ability for life, and a single working copy is enough. Those who can
+get 40% more food out of the milk they drink. Fresh milk doesn't keep, so only
+the household that owns the animals drinks it, each member in proportion to what
+they need. Such a household counts on that when it weighs herding, so herding pays
+it more. Founding tribes start with 0–10% working copies. The gene costs nothing
+and doesn't mutate, so without herds only chance moves it. `--no-lactase` makes it
+do nothing, though it is still inherited. It draws its own random numbers.
 
 **Dung**: a household pens its animals on its fields at night, if they are within
 2 steps of camp. The animals that eat 20 goats' pasture (20 goats, or 3 or 4 head

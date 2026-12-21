@@ -2,7 +2,7 @@
 
 use crate::camp;
 use crate::culture;
-use crate::genes::Trait;
+use crate::genes::{self, Trait};
 use crate::diet;
 use crate::herds;
 use crate::politics::{ElectionMethod, Policy};
@@ -602,6 +602,7 @@ fn print_herds(world: &World) {
         );
     }
     print_wool_and_dung(std::slice::from_ref(world));
+    print_lactase(std::slice::from_ref(world));
 }
 
 /// What herds bring besides food, over whole runs.
@@ -616,6 +617,22 @@ fn print_wool_and_dung(worlds: &[World]) {
         sum(|w| w.stats.woollens as f64),
         100.0 * sum(|w| w.population().filter(|s| tech::has(&s.goods, tech::Artifact::Woollens)).count() as f64)
             / sum(|w| w.population().count() as f64).max(1.0)
+    );
+}
+
+/// Who can drink milk as an adult, at the start and now, over whole runs.
+fn print_lactase(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.lactase) {
+        return;
+    }
+    let founders = || worlds.iter().flat_map(|w| &w.sims).filter(|s| s.mother.is_none());
+    let living = |herding: bool| worlds.iter().flat_map(move |w| w.population().filter(move |s| herds::lives_with_herd(w, s) == herding));
+    println!(
+        "Able to drink milk all their lives: {:.0}% of founders; now {:.0}% of people with a herd and {:.0}% of the rest. Drinking it fresh added {:.0} food",
+        100.0 * genes::carriers(founders()),
+        100.0 * genes::carriers(living(true)),
+        100.0 * genes::carriers(living(false)),
+        worlds.iter().map(|w| w.stats.fresh_milk).sum::<f64>()
     );
 }
 
@@ -700,6 +717,7 @@ pub fn print_comparison(worlds: &[World]) {
     }
     if worlds.iter().any(|w| w.stats.first_herd.is_some()) {
         print_wool_and_dung(worlds);
+        print_lactase(worlds);
     }
     if worlds.iter().any(|w| w.cfg.disease) {
         println!("Sickness:");
@@ -1050,7 +1068,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     for k in 1..=founders {
         write!(out, ",line_{k},ancestry_{k}")?;
     }
-    for name in ["herded", "milked", "herders", "goats", "cattle", "nourished", "stature", "sick_deaths", "epidemic_deaths"] {
+    for name in ["herded", "milked", "herders", "goats", "cattle", "nourished", "stature", "sick_deaths", "epidemic_deaths", "lactase", "lactase_herders"] {
         write!(out, ",{name}")?;
     }
     writeln!(out)?;
@@ -1108,7 +1126,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 let (line, blood) = y.founder_shares.get(k).copied().unwrap_or((0.0, 0.0));
                 write!(out, ",{line:.3},{blood:.3}")?;
             }
-            write!(out, ",{:.3},{:.3},{:.3},{:.1},{:.1},{:.3},{:.3},{},{}", y.herded, y.milked, y.herders, y.herds[0], y.herds[1], y.nourished, y.stature, y.sick_deaths, y.epidemic_deaths)?;
+            write!(out, ",{:.3},{:.3},{:.3},{:.1},{:.1},{:.3},{:.3},{},{},{:.3},{:.3}", y.herded, y.milked, y.herders, y.herds[0], y.herds[1], y.nourished, y.stature, y.sick_deaths, y.epidemic_deaths, y.lactase, y.lactase_herders)?;
             writeln!(out)?;
         }
     }

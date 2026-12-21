@@ -53,6 +53,9 @@ cargo run --release -- --no-husbandry
 # Food is only an amount: no difference between living on meat and on grain
 cargo run --release -- --no-nutrition
 
+# Being able to drink milk as an adult brings nothing
+cargo run --release -- --no-lactase
+
 # Nobody falls ill
 cargo run --release -- --no-disease
 

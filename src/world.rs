@@ -1,6 +1,6 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
-use crate::genes::{Genome, Trait};
+use crate::genes::{self, Genome, Trait};
 use crate::names::Language;
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sex, Sim, SimId, ages};
@@ -18,6 +18,7 @@ use rand_chacha::ChaCha8Rng;
 pub const MAX_FOUNDING_TRIBES: usize = 4;
 const WILD_STREAM: u64 = 0x5eed_1a4d;
 const DISEASE_STREAM: u64 = 0x5eed_111e;
+const LACTASE_STREAM: u64 = 0x5eed_3111;
 const DIET_STREAM: u64 = 0x5eed_d1e7;
 const RESTRAINT_STREAM: u64 = 0x5eed_2e57;
 const HERD_STREAM: u64 = 0x5eed_4e2d;
@@ -61,6 +62,8 @@ pub struct Config {
     pub nutrition: bool,
     /// Whether people fall ill (see `disease`).
     pub disease: bool,
+    /// Whether adults who can digest milk get more out of it (see `herds`).
+    pub lactase: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -188,6 +191,10 @@ pub struct YearSnapshot {
     pub herds: herds::Herd,
     pub herded: f32,
     pub milked: f32,
+    /// Share of people born able to drink milk all their lives, and of those in
+    /// households with a herd.
+    pub lactase: f32,
+    pub lactase_herders: f32,
     pub herders: f32,
     /// Deaths of everyday sickness and in epidemics so far. How well people's diets keep them, and how tall adults grew, next to
     /// people who never lacked good food.
@@ -512,6 +519,8 @@ pub struct Stats {
     pub starved_animals: [f64; herds::SPECIES],
     pub meat: [f64; herds::SPECIES],
     pub milk: [f64; herds::SPECIES],
+    /// The part of that milk that only those who can drink it fresh got.
+    pub fresh_milk: f64,
     /// Crops that dung added, and garments' worth of wool shorn.
     pub manured: f64,
     pub wool: f64,
@@ -678,6 +687,8 @@ pub struct World {
     /// Draws for sickness, likewise; every sickness that has passed between
     /// people, and each time one went around.
     pub disease_rng: ChaCha8Rng,
+    /// Draws for who can drink milk, likewise.
+    pub lactase_rng: ChaCha8Rng,
     pub strains: Vec<disease::Strain>,
     pub outbreaks: Vec<disease::Outbreak>,
     pub sims: Vec<Sim>,
@@ -743,6 +754,7 @@ impl World {
             herd_rng: ChaCha8Rng::seed_from_u64(seed ^ HERD_STREAM),
             diet_rng: ChaCha8Rng::seed_from_u64(seed ^ DIET_STREAM),
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
+            lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             strains: Vec::new(),
             outbreaks: Vec::new(),
             sims: Vec::new(),
@@ -849,10 +861,12 @@ impl World {
         tribe.name = self.name_tribe(&tribe.language);
         // Founders are named in their tribe's language, so it stands in as the active tribe.
         std::mem::swap(&mut self.tribe, &mut tribe);
+        let lactase = self.lactase_rng.gen_range(0.0..genes::FOUNDING_LACTASE);
         for _ in 0..self.cfg.starting_population {
             let genome = Genome::founder(&mut self.rng);
             let sim = self.add_sim(genome, None, None, ages::ADULT);
             self.sims[sim as usize].ancestry[id as usize] = 1.0;
+            self.sims[sim as usize].lactase = std::array::from_fn(|_| self.lactase_rng.gen_bool(lactase));
             self.tribe.members.push(sim);
         }
         std::mem::swap(&mut self.tribe, &mut tribe);
@@ -967,8 +981,13 @@ impl World {
         });
         let female = self.rng.gen_bool(0.5);
         traits.express_sex(female);
+        let lactase = match (mother, father) {
+            (Some(m), Some(f)) => [m, f].map(|p| self.sims[p as usize].lactase[self.lactase_rng.gen_range(0..2)]),
+            _ => [false; 2],
+        };
         self.sims.push(Sim {
             id,
+            lactase,
             name: self.tribe.language.person_name(female, &mut self.rng),
             sex: if female { Sex::Female } else { Sex::Male },
             traits,
@@ -1481,6 +1500,8 @@ impl World {
             herds,
             herded,
             milked,
+            lactase: genes::carriers(self.population()),
+            lactase_herders: genes::carriers(self.population().filter(|s| herds::lives_with_herd(self, s))),
             herders,
             sick_deaths: self.stats.deaths[DeathCause::Sickness as usize],
             epidemic_deaths: self.stats.deaths[DeathCause::Epidemic as usize],
@@ -1554,6 +1575,7 @@ mod tests {
             husbandry: false,
             nutrition: false,
             disease: false,
+            lactase: false,
         };
         World::new(cfg, 5)
     }

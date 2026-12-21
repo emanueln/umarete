@@ -20,6 +20,7 @@ use crate::camp;
 use crate::diet;
 use crate::farm;
 use crate::food;
+use crate::genes::digests_milk;
 use crate::land::Land;
 use crate::marriage;
 use crate::sim::{Sim, SimId, ages};
@@ -69,6 +70,12 @@ const KINDS: [Kind; SPECIES] = [
 const DUNG: f32 = 20.0;
 /// Share of stored wool lost each month to moths and rot.
 const MOTHS: f32 = 0.02;
+
+/// Food fresh milk has over the same milk made into cheese or yoghurt, which
+/// loses its sugar. Milk is counted as cheese, which everyone can live on.
+const FRESH: f32 = 0.4;
+/// Age up to which every child digests milk; `Kind::milk` allows for that.
+const WEANED: u32 = ages::BIRTH + 60;
 
 /// Goats an average parcel's pasture could feed, per person its wild food feeds.
 const PASTURE: f32 = 90.0;
@@ -285,7 +292,37 @@ fn growth(k: usize, pressure: f32) -> f32 {
 /// What a month of herding brings, next to a month of foraging: above 1, it pays.
 fn payoff(world: &World, adults: &[SimId], k: usize, pressure: f32) -> f32 {
     let foraging = adults.iter().map(|&a| world.sim(a).brought).sum::<f32>() / adults.len() as f32;
-    yields(k, pressure) / KINDS[k].labour / foraging.max(0.05) * diet::next_to_foraging(world, adults, diet::HERDS)
+    yields_them(world, adults, k, pressure) / KINDS[k].labour / foraging.max(0.05) * diet::next_to_foraging(world, adults, diet::HERDS)
+}
+
+/// Share of a household's food that goes to people past weaning who can drink
+/// milk fresh.
+fn drinkers(world: &World, family: &[SimId]) -> f32 {
+    if !world.cfg.lactase {
+        return 0.0;
+    }
+    let (mut all, mut can) = (0.0, 0.0);
+    for &id in family {
+        let (s, need) = (world.sim(id), food::need(world, id));
+        all += need;
+        if s.age >= WEANED && digests_milk(s.lactase) {
+            can += need;
+        }
+    }
+    can / f32::max(all, 1e-6)
+}
+
+/// What an animal yields a household, which counts on the milk it can drink fresh.
+fn yields_them(world: &World, adults: &[SimId], k: usize, pressure: f32) -> f32 {
+    let family: Vec<SimId> = adults.iter().copied().chain(farm::young(world, adults[0])).collect();
+    yields(k, pressure) + FRESH * drinkers(world, &family) * milk(k, pressure)
+}
+
+/// Whether someone, or a parent they live with, or their spouse keeps animals.
+pub fn lives_with_herd(world: &World, s: &Sim) -> bool {
+    let keeps = |id: SimId| world.sim(id).alive && has_any(&world.sim(id).herd);
+    let parents = [s.mother, s.father].into_iter().flatten().filter(|_| !s.is_adult());
+    has_any(&s.herd) || s.partner.is_some_and(keeps) || parents.into_iter().any(keeps)
 }
 
 fn knows_how(world: &World, adults: &[SimId]) -> bool {
@@ -297,7 +334,7 @@ fn knows_how(world: &World, adults: &[SimId]) -> bool {
 fn wanted(world: &World, adults: &[SimId], k: usize, pressure: f32) -> f32 {
     let hands: f32 = adults.iter().map(|&a| world.sim(a).labour).sum();
     let tended = hands * MAX_HERD_TIME / KINDS[k].labour;
-    let fed = farm::yearly_need(world, adults) / 12.0 / yields(k, 0.5);
+    let fed = farm::yearly_need(world, adults) / 12.0 / yields_them(world, adults, k, 0.5);
     let keen = (2.0 * payoff(world, adults, k, pressure) - 1.0).clamp(0.0, 1.0);
     tended.min(fed) * keen
 }
@@ -488,6 +525,10 @@ pub fn produce(world: &mut World, members: &[SimId]) -> Vec<f32> {
             let family: Vec<SimId> = adults.iter().copied().chain(farm::young(world, id)).collect();
             let hunger = family.iter().map(|&a| world.sim(a).starvation).fold(f32::MIN, f32::max);
             let mut lacking: f32 = family.iter().map(|&a| food::need(world, a)).sum();
+            // Fresh milk doesn't keep: the household drinks what it can and makes
+            // cheese of the rest.
+            let drinkers = drinkers(world, &family);
+            let mut thirst = lacking;
             let camp = world.sim(id).camp;
             let season = world.land.season_of(&world.tribe.cells, world.month);
             let care = care(world, &adults);
@@ -500,6 +541,11 @@ pub fn produce(world: &mut World, members: &[SimId]) -> Vec<f32> {
                 let pressure = pressure(world, camp, k);
                 // Most of it comes when the grass does.
                 let milk = n * milk(k, pressure_now(world, camp, k)) * season * care;
+                let drunk = milk.min(thirst);
+                thirst -= drunk;
+                let fresh = FRESH * drinkers * drunk;
+                world.stats.fresh_milk += fresh as f64;
+                let milk = milk + fresh;
                 lacking = (lacking - milk).max(0.0);
                 got += milk;
                 world.stats.milk[k] += milk as f64;
@@ -688,6 +734,7 @@ mod tests {
             husbandry: true,
             nutrition: false,
             disease: false,
+            lactase: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);
@@ -834,6 +881,51 @@ mod tests {
         assert!(good > 0.5 * KINDS[0].milk, "{good}");
         assert_eq!(milked(20.0, false), 0.0, "nobody milks them");
         assert!(milked(1.5 * most, true) == 0.0, "no pasture, no milk");
+    }
+
+    #[test]
+    fn those_who_can_drink_milk_get_more_out_of_a_herd() {
+        let (mut w, m) = world();
+        w.cfg.lactase = true;
+        let mut got = |copies: [bool; 2], n: f32| {
+            for &id in &m {
+                (w.sim_mut(id).herd, w.sim_mut(id).herding, w.sim_mut(id).starvation) = ([0.0; SPECIES], 0.0, -1.0);
+            }
+            w.sim_mut(m[0]).lactase = copies;
+            w.sim_mut(m[0]).herd[0] = n;
+            graze(&mut w);
+            herd_stage(&mut w);
+            let before = (w.stats.milk[0], w.stats.fresh_milk);
+            let pays = payoff(&w, &m[..1], 0, 0.3);
+            produce(&mut w, &m);
+            (w.stats.milk[0] - before.0, w.stats.fresh_milk - before.1, pays)
+        };
+        let (cheese, one, two) = (got([false; 2], 20.0), got([true, false], 20.0), got([true; 2], 20.0));
+        assert_eq!(cheese.1, 0.0);
+        assert!((one.0 / cheese.0 - 1.4).abs() < 0.01, "{one:?} {cheese:?}");
+        assert!((one.0 / two.0 - 1.0).abs() < 0.01, "one copy is enough");
+        assert!(one.2 > cheese.2, "herding pays them more");
+        w.cfg.lactase = false;
+        w.sim_mut(m[0]).lactase = [true; 2];
+        assert_eq!(drinkers(&w, &m), 0.0);
+    }
+
+    #[test]
+    fn children_get_one_copy_of_the_lactase_gene_from_each_parent() {
+        let (mut w, m) = world();
+        let genome = w.sim(m[0]).genome.clone();
+        w.sim_mut(m[0]).lactase = [true; 2];
+        w.sim_mut(m[1]).lactase = [false; 2];
+        let mut child = |a, b| {
+            let c = w.add_sim(genome.clone(), Some(a), Some(b), 0);
+            w.tribe.members.push(c);
+            c
+        };
+        let c = child(m[0], m[1]);
+        let grandchildren: Vec<_> = (0..400).map(|_| child(c, m[1])).collect();
+        assert_eq!(w.sim(c).lactase, [true, false]);
+        let share = crate::genes::carriers(grandchildren.iter().map(|&g| w.sim(g)));
+        assert!((share - 0.5).abs() < 0.1, "{share}");
     }
 
     #[test]

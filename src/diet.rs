@@ -305,6 +305,7 @@ mod tests {
             husbandry: true,
             nutrition: true,
             disease: false,
+            lactase: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);
