@@ -218,7 +218,7 @@ fn install_chief(world: &mut World, id: SimId) -> bool {
             _ => format!("{name} became chief of the {tribe}"),
         };
         let tribe_id = world.tribe.id;
-        world.chronicle(ChronicleKind::Leadership, Some(tribe_id), Some(name), text);
+        world.chronicle(ChronicleKind::Leadership, Some(tribe_id), Some(id), text);
     }
     changed
 }
@@ -248,7 +248,7 @@ pub fn chief_died(world: &mut World) {
             None => "died",
         };
         let text = format!("{name}, chief of the {tribe}, {cause} after {reign:.0} years in power");
-        world.chronicle(ChronicleKind::Leadership, Some(tribe_id), Some(name), text);
+        world.chronicle(ChronicleKind::Leadership, Some(tribe_id), Some(chief), text);
     }
     world.tribe.seat_heir = None;
     end_reign(world);
@@ -753,7 +753,7 @@ fn take_seat(world: &mut World, f: &Factions, winner: usize) {
             let (winner_name, old_name, tribe, tribe_id) =
                 (world.sim(f.adults[winner]).name.clone(), world.sim(old).name.clone(), world.tribe.name.clone(), world.tribe.id);
             let text = format!("{winner_name} deposed {old_name} as chief of the {tribe}, leaving the seat empty");
-            world.chronicle(ChronicleKind::Leadership, Some(tribe_id), Some(winner_name), text);
+            world.chronicle(ChronicleKind::Leadership, Some(tribe_id), Some(f.adults[winner]), text);
         }
     }
 }

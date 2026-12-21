@@ -220,7 +220,8 @@ pub fn burn_stage(world: &mut World) {
     let Some(near) = targets.iter().map(|&c| nearest(world, c)).min() else { return };
     let near: Vec<usize> = targets.into_iter().filter(|&c| nearest(world, c) == near).collect();
     let Some(&cell) = near.choose(&mut world.rng) else { return };
-    let (burner_name, tribe_id, tribe_name) = (world.sim(burner).name.clone(), world.tribe.id, world.tribe.name.clone());
+    let (burner_id, burner_name, tribe_id, tribe_name) =
+        (burner, world.sim(burner).name.clone(), world.tribe.id, world.tribe.name.clone());
     let burner = world.sim_mut(burner);
     burner.tinkering = true;
     burner.prestige += 1.0;
@@ -230,7 +231,7 @@ pub fn burn_stage(world: &mut World) {
     world.stats.fires_set += 1;
     if world.chronicle_first_burn(tribe_id) {
         let text = format!("{burner_name} set the first controlled burn for the {tribe_name}");
-        world.chronicle(crate::world::ChronicleKind::World, Some(tribe_id), Some(burner_name), text);
+        world.chronicle(crate::world::ChronicleKind::World, Some(tribe_id), Some(burner_id), text);
     }
     if world.rng.gen_bool(ESCAPE_CHANCE) {
         let around = world.land.neighbours(cell);

@@ -555,7 +555,7 @@ pub fn tech_stage(world: &mut World) {
                 } else {
                     format!("{who} invented {} for the {tribe_name}", t.name())
                 };
-                world.chronicle(crate::world::ChronicleKind::Invention, Some(tribe_id), Some(who), text);
+                world.chronicle(crate::world::ChronicleKind::Invention, Some(tribe_id), Some(id), text);
             }
         }
     }

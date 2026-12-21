@@ -570,10 +570,10 @@ fn war_stage(world: &mut World, a: usize) {
                     "{leader_name} led the {attacker_name} raid on the {defender_name}: carried off {:.0} food",
                     world.stats.loot - loot_before
                 );
-                world.chronicle(ChronicleKind::War, Some(my_id), Some(leader_name), text);
+                world.chronicle(ChronicleKind::War, Some(my_id), Some(leader), text);
             } else {
                 let text = format!("{leader_name} led the {attacker_name} raid on the {defender_name} and was beaten off");
-                world.chronicle(ChronicleKind::War, Some(my_id), Some(leader_name), text);
+                world.chronicle(ChronicleKind::War, Some(my_id), Some(leader), text);
             }
         }
         Attack::Land(cell) => {
@@ -585,10 +585,10 @@ fn war_stage(world: &mut World, a: usize) {
                 world.land.owner[cell] = my_id;
                 world.tribes[a].cells.push(cell);
                 let text = format!("{leader_name} won a fight for land for the {attacker_name} from the {defender_name}");
-                world.chronicle(ChronicleKind::War, Some(my_id), Some(leader_name), text);
+                world.chronicle(ChronicleKind::War, Some(my_id), Some(leader), text);
             } else if !won {
                 let text = format!("{leader_name} failed to take land from the {defender_name} for the {attacker_name}");
-                world.chronicle(ChronicleKind::War, Some(my_id), Some(leader_name), text);
+                world.chronicle(ChronicleKind::War, Some(my_id), Some(leader), text);
             }
         }
         Attack::Conquest => {
@@ -599,7 +599,7 @@ fn war_stage(world: &mut World, a: usize) {
             } else {
                 world.stats.conquests_failed += 1;
                 let text = format!("{leader_name} tried to conquer the {defender_name} for the {attacker_name} and failed");
-                world.chronicle(ChronicleKind::War, Some(my_id), Some(leader_name), text);
+                world.chronicle(ChronicleKind::War, Some(my_id), Some(leader), text);
             }
         }
     }
@@ -998,7 +998,7 @@ fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, party: &[SimI
         branch.ended = Some((month, Ending::Conquered(winner_id)));
     }
     let text = format!("{conqueror_name} conquered the {loser_name} for the {winner_name}; the survivors were absorbed");
-    world.chronicle(ChronicleKind::Tribe, Some(loser_id), Some(conqueror_name), text);
+    world.chronicle(ChronicleKind::Tribe, Some(loser_id), Some(conqueror), text);
     for &id in &members {
         let s = world.sim(id);
         if s.is_adult() && (s.patron.is_none() || Some(id) == loser_chief) {

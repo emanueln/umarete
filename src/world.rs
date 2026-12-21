@@ -549,8 +549,9 @@ pub struct ChronicleEvent {
     pub kind: ChronicleKind,
     /// The tribe this event belongs to, for the page's tribe filter and index.
     pub tribe: Option<u32>,
-    /// The person the event is chiefly about, when it has one.
-    pub person: Option<String>,
+    /// The person the event is chiefly about, when it has one. Keyed by sim id,
+    /// not name: different sims often share a name and must not merge.
+    pub person: Option<SimId>,
     pub text: String,
 }
 
@@ -911,7 +912,7 @@ impl World {
     }
 
     /// Record a notable moment for the chronicle page.
-    pub fn chronicle(&mut self, kind: ChronicleKind, tribe: Option<u32>, person: Option<String>, text: String) {
+    pub fn chronicle(&mut self, kind: ChronicleKind, tribe: Option<u32>, person: Option<SimId>, text: String) {
         self.chronicle.push(ChronicleEvent { month: self.month, kind, tribe, person, text });
     }
 
@@ -997,7 +998,7 @@ impl World {
             },
             _ => unreachable!("violent causes only"),
         };
-        self.chronicle(ChronicleKind::Death, tribe_id, Some(victim), text);
+        self.chronicle(ChronicleKind::Death, tribe_id, Some(id), text);
     }
 
     /// Living, born members of a tribe.
@@ -1441,11 +1442,17 @@ mod tests {
         w.kill_by(victim, DeathCause::Challenge, Some(killer), None);
         let ev = w.chronicle.last().expect("a death event");
         assert_eq!(ev.kind, ChronicleKind::Death);
-        assert_eq!(ev.person.as_deref(), Some(victim_name.as_str()));
+        assert_eq!(ev.person, Some(victim));
         assert!(ev.text.contains(&killer_name) && ev.text.contains("leadership challenge"), "{}", ev.text);
+        // A second sim with the very same name is chronicled as herself, not merged.
+        let namesake = w.tribe.members[2];
+        w.sim_mut(namesake).name = victim_name.clone();
+        w.kill_by(namesake, DeathCause::Challenge, Some(killer), None);
+        assert_eq!(w.chronicle.last().expect("namesake death").person, Some(namesake));
+        assert_ne!(victim, namesake);
         // An unattributed old-age death stays out of the chronicle.
         let before = w.chronicle.len();
-        w.kill_by(w.tribe.members[2], DeathCause::OldAge, None, None);
+        w.kill_by(w.tribe.members[3], DeathCause::OldAge, None, None);
         assert_eq!(w.chronicle.len(), before);
 
         let path = std::env::temp_dir().join(format!("umarete-chronicle-test-{}.html", std::process::id()));
@@ -1455,5 +1462,11 @@ mod tests {
         assert!(html.contains("<!doctype html>") && html.contains("Chronicle of seed 5"));
         assert!(html.contains(&victim_name) && html.contains("leadership challenge"));
         assert!(html.contains("data-goto-tribe") && html.contains("data-goto-person"));
+        // Both namesakes get their own index entry, suffixed with their sim id,
+        // and rows carry person ids so a click filters to just that sim.
+        assert!(html.contains(&format!("data-goto-person-id=\"{victim}\"")));
+        assert!(html.contains(&format!("data-goto-person-id=\"{namesake}\"")));
+        assert!(html.contains(&format!("#{namesake}")));
+        assert!(html.contains("Family tree of tribes") && html.contains("class=\"tree\""));
     }
 }
