@@ -147,6 +147,9 @@ pub struct Sim {
     pub seed: f32,
     /// What a full month of foraging has brought this sim lately.
     pub foraged: f32,
+    /// What foraging did bring in, rest and watch included: what time in the
+    /// fields takes away.
+    pub brought: f32,
     /// This sim's own views of the customs (see `culture`).
     pub norms: crate::culture::Customs,
     /// Share of this sim's ancestry from each founding tribe.
@@ -221,10 +224,15 @@ impl Sim {
         grown.min(1.0) * self.spare_time() * (1.0 - self.farming)
     }
 
-    /// Remember what foraging brings, as a running average of about a year.
-    pub fn note_foraged(&mut self, amount: f32) {
-        let full = amount / (1.0 - self.farming).max(0.25);
-        self.foraged = if self.foraged == 0.0 { full } else { self.foraged + (full - self.foraged) / 12.0 };
+    /// Remember what foraging brings, as running averages of about a year:
+    /// `full` is what a month without rest or watch would have, `brought` what
+    /// did come in. Both are what a month out of the fields would bring.
+    pub fn note_foraged(&mut self, full: f32, brought: f32) {
+        let out = (1.0 - self.farming).max(0.25);
+        for (average, amount) in [(&mut self.foraged, full), (&mut self.brought, brought)] {
+            let amount = amount / out;
+            *average = if *average == 0.0 { amount } else { *average + (amount - *average) / 12.0 };
+        }
     }
 
     /// Share of a month's work this sim can put into fields, after tinkering
@@ -347,6 +355,7 @@ mod tests {
             grain: 0.0,
             seed: 0.0,
             foraged: 0.0,
+            brought: 0.0,
             labour: 1.0,
             sits_out: false,
             gift_partners: Vec::new(),
@@ -427,6 +436,7 @@ mod tests {
             grain: 0.0,
             seed: 0.0,
             foraged: 0.0,
+            brought: 0.0,
             labour: 1.0,
             sits_out: false,
             gift_partners: Vec::new(),

@@ -3,9 +3,9 @@
 //!
 //! A cleared plot gives up its wild food and yields several times as much in
 //! crops. Nobody is told to farm: each year before sowing, a household that
-//! knows how weighs what it expects to gather against what it needs, and
-//! clears only as much land as it takes to make up the difference. Land once
-//! cleared is kept for as long as farming it pays, even after a good year.
+//! knows how weighs what a plot would bring against the food its time in the
+//! fields would cost, and if it comes out ahead, works toward growing all it
+//! needs. Land once cleared is kept for as long as farming it pays.
 //! Fields and the grain from them belong to the household that works them.
 //!
 //! Part of each harvest has to be sown again. The first farmers gather the
@@ -203,13 +203,12 @@ fn take_over(world: &mut World, id: SimId, fields: Vec<Field>, grain: f32, seed:
     s.fields.extend(fields);
 }
 
-/// Before sowing, a household that is short of food and doesn't know how to
-/// farm asks someone in the tribe who works fields, if anyone does. Whether
+/// Before sowing, a household that doesn't know how to farm, but would gain by
+/// it, asks someone in the tribe who works fields, if anyone does. Whether
 /// they are shown depends on the farmer, as with any teaching.
 fn ask_a_farmer(world: &mut World, adults: &[SimId], members: &[SimId]) {
     let head = adults[0];
-    let (need, wild) = needs_and_foraging(world, adults);
-    if knows_how(world, adults) || !tech::can_learn(world.sim(head).knows, Tech::Cultivation) || wild >= SAFETY * need {
+    if knows_how(world, adults) || !tech::can_learn(world.sim(head).knows, Tech::Cultivation) {
         return;
     }
     let farmers: Vec<SimId> = members
@@ -221,6 +220,11 @@ fn ask_a_farmer(world: &mut World, adults: &[SimId], members: &[SimId]) {
         })
         .collect();
     if let Some(&farmer) = farmers.choose(&mut world.rng) {
+        // Judged by what the farmer sows, on the best land they could clear.
+        let seed = world.sim(farmer).fields.iter().map(|f| f.seed).fold(seed_of(world.sim(head)), f32::max);
+        if best_open(world).is_none_or(|cell| !pays(world, adults, crop_on(world, adults, seed, cell))) {
+            return;
+        }
         tech::show(world, farmer, head, Tech::Cultivation);
     }
 }
@@ -237,11 +241,24 @@ fn young<'a>(world: &'a World, head: SimId) -> impl Iterator<Item = SimId> + 'a 
     })
 }
 
-/// Food a household needs in a year, and what its foraging lately brings in.
-fn needs_and_foraging(world: &World, adults: &[SimId]) -> (f32, f32) {
-    adults.iter().copied().chain(young(world, adults[0])).fold((0.0, 0.0), |(need, wild), id| {
-        (need + 12.0 * food::need(world, id), wild + 12.0 * world.sim(id).foraged)
-    })
+/// Food a household needs in a year.
+fn yearly_need(world: &World, adults: &[SimId]) -> f32 {
+    adults.iter().copied().chain(young(world, adults[0])).map(|id| 12.0 * food::need(world, id)).sum()
+}
+
+/// Food a plot on a parcel would add in a year to a household sowing this
+/// seed, after its seed and losses in store.
+fn crop_on(world: &World, adults: &[SimId], seed: f32, cell: usize) -> f32 {
+    let lost = grain_spoilage(world, adults) * 6.0;
+    let yielded = harvest_per_plot(seed) * crop_yield(world.land.fertility[cell], 1.0) * camp::field_walk(world, cell);
+    yielded * (1.0 - lost).max(0.0) - SEED_PER_PLOT
+}
+
+/// Whether a plot bringing `crop` beats the food that tending it takes away:
+/// what the household's foraging has actually been bringing in.
+fn pays(world: &World, adults: &[SimId], crop: f32) -> bool {
+    let per_month = adults.iter().map(|&a| world.sim(a).brought).sum::<f32>() / adults.len() as f32;
+    crop > PLOT_LABOUR * GROWING as f32 * per_month * WORTHWHILE
 }
 
 /// Put grain of some quality into someone's granary, mixing with what is there.
@@ -346,35 +363,25 @@ fn seek_seed(world: &mut World, adults: &[SimId], members: &[SimId]) {
     }
 }
 
-/// Plots a household wants: those it holds that still bring in more than
-/// foraging would, or if it is short of food, enough to cover what it needs
-/// beyond what it expects to gather. No more than its adults can tend.
+/// Plots a household wants: if a plot brings more than the foraging it takes
+/// the place of, enough to grow all it needs, and never fewer than those it
+/// holds that still pay. No more than its adults can tend.
 fn wanted_plots(world: &World, adults: &[SimId]) -> u32 {
     if !knows_how(world, adults) {
         return 0;
     }
     let head = world.sim(adults[0]);
-    let (need, wild) = needs_and_foraging(world, adults);
     // Land they already work, or else the best they could clear.
-    let land = &world.land;
     let cell = head.fields.iter().map(|f| f.cell).chain(best_open(world)).max_by(|&a, &b| near_fertility(world, a).total_cmp(&near_fertility(world, b)));
     let Some(cell) = cell else { return 0 };
-    let lost = grain_spoilage(world, adults) * 6.0;
-    let crop_on = |cell: usize| {
-        harvest_per_plot(seed_of(head)) * crop_yield(land.fertility[cell], 1.0) * camp::field_walk(world, cell) * (1.0 - lost).max(0.0) - SEED_PER_PLOT
-    };
-    let per_month = adults.iter().map(|&a| world.sim(a).foraged).sum::<f32>() / adults.len() as f32;
-    let forgone = PLOT_LABOUR * GROWING as f32 * per_month;
-    let pays = |crop: f32| crop > forgone * WORTHWHILE;
-    let crop = crop_on(cell);
-    if !pays(crop) {
+    let crop = |cell: usize| crop_on(world, adults, seed_of(head), cell);
+    if !pays(world, adults, crop(cell)) {
         return 0;
     }
-    let kept: u32 = head.fields.iter().filter(|f| pays(crop_on(f.cell))).map(|f| f.plots).sum();
-    let short = SAFETY * need - wild;
+    let kept: u32 = head.fields.iter().filter(|f| pays(world, adults, crop(f.cell))).map(|f| f.plots).sum();
     let hands: f32 = adults.iter().map(|&a| world.sim(a).labour).sum();
     let most = (hands * MAX_FIELD_TIME / PLOT_LABOUR).floor();
-    (short / (crop - forgone)).ceil().max(kept as f32).clamp(0.0, most) as u32
+    (SAFETY * yearly_need(world, adults) / crop(cell)).ceil().max(kept as f32).clamp(0.0, most) as u32
 }
 
 /// A parcel's fertility, marked down for the walk to it from camp.
@@ -622,7 +629,7 @@ mod tests {
         for &id in &m {
             w.sim_mut(id).knows = tech::with(&[Tech::GrindingStone, Tech::Cultivation]);
             let s = w.sim_mut(id);
-            s.foraged = 0.5;
+            (s.foraged, s.brought) = (0.5, 0.5);
             // Enough good seed for a few plots.
             (s.grain, s.seed) = (3.0, 1.0);
         }
@@ -634,14 +641,37 @@ mod tests {
     }
 
     #[test]
+    fn a_comfortable_household_farms_when_it_pays() {
+        let (mut w, m) = world();
+        let comfortable = 1.3 * food::need(&w, m[0]);
+        let s = w.sim_mut(m[0]);
+        (s.foraged, s.brought) = (comfortable, comfortable);
+        assert!(wanted_plots(&w, &[m[0]]) > 0, "not short, but a plot beats foraging");
+        w.land.fertility.fill(0.4);
+        w.sim_mut(m[0]).seed = WILD_SEED;
+        assert_eq!(wanted_plots(&w, &[m[0]]), 0, "not with wild seed on poor land");
+    }
+
+    #[test]
+    fn resting_is_not_counted_as_food_the_fields_would_cost() {
+        let (mut w, m) = world();
+        // Could gather plenty in a full month, but rests most of it.
+        let s = w.sim_mut(m[0]);
+        (s.foraged, s.brought) = (5.0, 0.5);
+        assert!(wanted_plots(&w, &[m[0]]) > 0);
+        w.sim_mut(m[0]).brought = 5.0;
+        assert_eq!(wanted_plots(&w, &[m[0]]), 0);
+    }
+
+    #[test]
     fn only_hungry_households_who_know_how_take_up_farming() {
         let (mut w, m) = world();
         w.sim_mut(m[1]).knows = 0;
-        w.sim_mut(m[2]).foraged = 5.0;
+        (w.sim_mut(m[2]).foraged, w.sim_mut(m[2]).brought) = (5.0, 5.0);
         farm_stage(&mut w);
         assert!(plots(&w, m[0]) > 0);
         assert_eq!(plots(&w, m[1]), 0, "does not know how");
-        assert_eq!(plots(&w, m[2]), 0, "gathers plenty");
+        assert_eq!(plots(&w, m[2]), 0, "foraging pays far better");
         assert!(w.sim(m[0]).farming > 0.0 && w.sim(m[2]).farming == 0.0);
         let spent = w.sim(m[0]).effort(0.0);
         w.sim_mut(m[0]).farming = 0.0;
@@ -732,7 +762,7 @@ mod tests {
         for id in [child, m[1], m[2], m[3]] {
             w.sim_mut(id).knows = tech::with(&[Tech::GrindingStone]);
         }
-        w.sim_mut(m[2]).foraged = 5.0;
+        (w.sim_mut(m[2]).foraged, w.sim_mut(m[2]).brought) = (5.0, 5.0);
         w.sim_mut(m[3]).knows = 0;
         w.sim_mut(farmer).traits.set(crate::genes::Trait::Generosity, 100.0);
         w.sim_mut(farmer).traits.set(crate::genes::Trait::KinPreference, 0.0);
@@ -768,12 +798,12 @@ mod tests {
         let (mut w, m) = world();
         let plenty = 1.3 * food::need(&w, m[0]);
         for &id in &m[..2] {
-            w.sim_mut(id).foraged = plenty;
+            (w.sim_mut(id).foraged, w.sim_mut(id).brought) = (plenty, plenty);
         }
         clear(&mut w, m[0], 1);
-        assert_eq!(wanted_plots(&w, &[m[0]]), 1, "they are not short, but the field pays");
-        assert_eq!(wanted_plots(&w, &[m[1]]), 0, "and nobody starts for that");
-        w.sim_mut(m[0]).foraged = 5.0;
+        assert!(wanted_plots(&w, &[m[0]]) > 1, "not short, but farming pays: grow all they need");
+        assert!(wanted_plots(&w, &[m[1]]) > 0, "and others start, short or not");
+        (w.sim_mut(m[0]).foraged, w.sim_mut(m[0]).brought) = (5.0, 5.0);
         assert_eq!(wanted_plots(&w, &[m[0]]), 0, "foraging pays far better");
     }
 

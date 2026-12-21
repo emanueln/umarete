@@ -263,7 +263,7 @@ pub fn harvest(world: &mut World, members: &[SimId], work: &[f32]) -> Vec<f32> {
     world.land.wild = Some(wild);
     for (i, &id) in members.iter().enumerate() {
         let s = world.sim_mut(id);
-        s.note_foraged((food[i] + grain[i]) / (work[i] * watching));
+        s.note_foraged((food[i] + grain[i]) / work[i], food[i] + grain[i]);
         if grain[i] > 0.0 {
             farm::add_grain(s, grain[i], farm::WILD_SEED);
             world.stats.wild_grain += grain[i] as f64;

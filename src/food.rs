@@ -120,7 +120,7 @@ pub fn food_stage(world: &mut World) {
     } else {
         let production = harvest(world, &members, &work);
         for ((&id, &amount), &w) in members.iter().zip(&production).zip(&work) {
-            world.sim_mut(id).note_foraged(amount / w);
+            world.sim_mut(id).note_foraged(amount / w, amount);
         }
         production
     };

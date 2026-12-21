@@ -775,6 +775,7 @@ impl World {
             grain: 0.0,
             seed: 0.0,
             foraged: 0.0,
+            brought: 0.0,
             labour: 1.0,
             sits_out: false,
             gift_partners: Vec::new(),

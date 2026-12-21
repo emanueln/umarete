@@ -214,13 +214,12 @@ than wild food does: yield goes by fertility to the power 1.5, and a dry year
 cuts crops 1.5 times as deep.
 
 **Whether to farm** is each household's own choice, made once a year before
-sowing. It compares what its foraging has brought in lately with what it needs. If that
-falls short of 1.2 times its needs, and a plot brings in more than the foraging
-time it costs, it aims for enough plots to make up the difference, clearing at most 2
-new ones a year. A household that gathers plenty doesn't start. One that already
-has plots keeps them for as long as they bring in more than the time they cost,
-so a good year doesn't undo its clearing. Farming spreads from where land is
-crowded and fertile.
+sowing. It weighs what a plot would bring against the food its time in the fields
+would cost, judged by what the household's foraging has actually been bringing in:
+time it rests or stands watch costs no food. If the plot comes out ahead, it aims
+to grow 1.2 times all it needs, short or not, clearing at most 2 new ones a year.
+If not, it clears nothing. A household that has plots keeps them for as long as
+they pay. Farming spreads from where land is crowded and fertile.
 
 **The farming year** runs 8 months from sowing, so that the harvest comes in just
 before the local lean season. A growing plot takes a quarter of one adult's
@@ -260,9 +259,9 @@ abandon a farmed parcel when it shifts its range, and what its fields yield
 counts towards how many people its land feeds.
 
 **Learning**: spouses and children over 6 pick up what the household knows by
-working alongside (3% a month). Before sowing, a household short of food may ask
-one of the tribe's farmers to show them, who agrees as with any teaching (see
-Technology).
+working alongside (3% a month). Before sowing, a household that would gain by
+farming, sowing that farmer's seed, may ask one of the tribe's farmers to show
+them, who agrees as with any teaching (see Technology).
 
 `--no-farming` keeps everyone foraging, for comparison.
 
