@@ -125,6 +125,11 @@ pub struct Sim {
     /// Gift-exchange partners in other tribes, called on in hard times.
     pub gift_partners: Vec<crate::exchange::Gift>,
     pub children: Vec<SimId>,
+    /// Share of her usual foraging a pregnant or nursing woman manages this
+    /// month (see `life::ease_mothers`); 1 for everyone else.
+    pub labour: f32,
+    /// Heavily pregnant, or with a newborn: she stays out of fights.
+    pub sits_out: bool,
     /// The unborn child she is carrying, if any.
     pub carrying: Option<SimId>,
     pub age: u32,
@@ -162,14 +167,14 @@ impl Sim {
 
     /// Foraging effort this month, before known techniques: food skill, with
     /// strength and dexterity helping with hunting (0.85x to 1.15x). A month
-    /// spent tinkering takes from it. How much food it brings in depends on
+    /// spent tinkering takes from it, and so do late pregnancy and nursing. How much food it brings in depends on
     /// the land and on everyone else foraging it (see `food::food_stage`).
     /// `hunting_weight` scales how much hunting counts: more for men and less
     /// for women where work is divided by sex (see `culture::hunting_weight`).
     pub fn effort(&self, hunting_weight: f32) -> f32 {
         let hunting = 1.0 + hunting_weight * (0.3 * (self.t(Trait::Strength) + self.t(Trait::Dexterity)) / 200.0 - 0.15);
         let time = if self.tinkering { 1.0 - tech::TINKER_TIME } else { 1.0 };
-        let skill = self.t(Trait::FoodSkill) / EFFORT_PER_SKILL * hunting * time;
+        let skill = self.t(Trait::FoodSkill) / EFFORT_PER_SKILL * hunting * time * self.labour;
         if self.age < ages::FORAGING {
             0.0
         } else if self.age < ages::ADULT {
@@ -280,6 +285,8 @@ mod tests {
             knows: 0,
             goods: [0; tech::Artifact::COUNT],
             tinkering: false,
+            labour: 1.0,
+            sits_out: false,
             gift_partners: Vec::new(),
             norms: Default::default(),
             ancestry: Default::default(),
@@ -345,6 +352,8 @@ mod tests {
             knows: 0,
             goods: [0; tech::Artifact::COUNT],
             tinkering: false,
+            labour: 1.0,
+            sits_out: false,
             gift_partners: Vec::new(),
             norms: Default::default(),
             ancestry: Default::default(),

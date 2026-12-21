@@ -604,6 +604,8 @@ impl World {
             knows: 0,
             goods: [0; tech::Artifact::COUNT],
             tinkering: false,
+            labour: 1.0,
+            sits_out: false,
             gift_partners: Vec::new(),
             norms,
             ancestry,
@@ -703,6 +705,7 @@ impl World {
             let (mean_ancestry, mean_kin_preference) = self.tribe_means(&self.tribe.members);
             self.tribe.mean_ancestry = mean_ancestry;
             self.tribe.mean_kin_preference = mean_kin_preference;
+            life::ease_mothers(self);
             politics::politics_stage(self);
             tech::tech_stage(self);
             food::food_stage(self);

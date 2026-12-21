@@ -255,7 +255,7 @@ fn defence(world: &World, t: usize) -> f32 {
         .members
         .iter()
         .map(|&id| world.sim(id))
-        .filter(|s| s.alive && s.is_adult())
+        .filter(|s| s.alive && s.is_adult() && !s.sits_out)
         .map(|s| social::fighting_power(s, world.tribes[t].customs[culture::DIVISION]))
         .sum();
     power * turnout * HOME_ADVANTAGE
@@ -281,12 +281,14 @@ fn resolve(attackers: &Customs, conquest: bool) -> f32 {
 }
 
 /// The leader who could take a tribe to war: the chief, or failing that the
-/// leader of the strongest ambitious faction.
+/// leader of the strongest ambitious faction. A chief who sits out of fights
+/// leads no war for now.
 fn war_leader(world: &World, f: &Factions) -> Option<usize> {
     if let Some(c) = world.tribe.chief.and_then(|c| f.pos_of(c)) {
-        return Some(c);
+        return Some(c).filter(|&c| !world.sim(f.adults[c]).sits_out);
     }
     (0..f.len())
+        .filter(|&i| !world.sim(f.adults[i]).sits_out)
         .filter(|&i| f.root[i] as usize == i && world.sim(f.adults[i]).t(Trait::Ambition) > 50.0)
         .max_by(|&a, &b| f.expected[a].total_cmp(&f.expected[b]))
 }
@@ -411,7 +413,7 @@ fn war_stage(world: &mut World, a: usize) {
     }
     let rallied = std::mem::take(&mut party);
     for id in rallied {
-        if id == leader || world.rng.gen_bool(culture::fights(world.sim(id), division) as f64) {
+        if id == leader || !world.sim(id).sits_out && world.rng.gen_bool(culture::fights(world.sim(id), division) as f64) {
             party.push(id);
         }
     }
@@ -423,7 +425,7 @@ fn war_stage(world: &mut World, a: usize) {
         let turnout = (defence_turnout(world.tribes[b].cohesion) * harder).min(1.0) as f64;
         let division = world.tribes[b].customs[culture::DIVISION];
         let adults: Vec<SimId> =
-            world.tribes[b].members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult()).collect();
+            world.tribes[b].members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult() && !world.sim(id).sits_out).collect();
         adults
             .into_iter()
             .filter(|&id| world.rng.gen_bool(turnout * culture::fights(world.sim(id), division) as f64))

@@ -198,6 +198,7 @@ fn candidates(world: &World, f: &Factions) -> Vec<SimId> {
         .iter()
         .copied()
         .filter(|&id| world.sim(id).t(Trait::Ambition) > AMBITION_THRESHOLD && !world.sim(id).is_bound(world.month))
+        .filter(|&id| !world.sim(id).sits_out)
         .collect()
 }
 
@@ -249,7 +250,10 @@ fn succession(world: &mut World, f: &Factions) -> bool {
         }
     }
     let successor = match world.tribe.election {
-        ElectionMethod::Tournament => tournament(world, choices),
+        ElectionMethod::Tournament => {
+            choices.retain(|&id| !world.sim(id).sits_out);
+            tournament(world, choices).or(Some(heir_id))
+        }
         ElectionMethod::Elder => choices
             .into_iter()
             .reduce(|a, b| if world.sim(b).age > world.sim(a).age { b } else { a }),
@@ -320,7 +324,7 @@ fn resolve_claim(world: &mut World, f: &Factions, r: usize) -> bool {
 
     let own = side_strength(world, f, r, r);
     let opposition = resisters.iter().map(|&l| side_strength(world, f, l, l)).sum::<f32>();
-    if own <= opposition {
+    if own <= opposition || world.sim(claimant).sits_out {
         world.stats.claims_backed_down += 1;
         return false;
     }
@@ -337,10 +341,18 @@ fn resolve_claim(world: &mut World, f: &Factions, r: usize) -> bool {
         counter.push(f.adults[l]);
         counter.extend(f.rally(world, l, &[]));
     }
+    claimant_side.retain(|&id| !world.sim(id).sits_out);
+    counter.retain(|&id| !world.sim(id).sits_out);
+    if counter.is_empty() {
+        // Those who object have nobody fit to fight.
+        world.stats.claims_accepted += 1;
+        return install_chief(world, claimant);
+    }
     let counter_set: HashSet<SimId> = counter.iter().copied().collect();
     for k in kin_of(world, claimant) {
         if !counter_set.contains(&k)
             && !claimant_side.contains(&k)
+            && !world.sim(k).sits_out
             && world.tribe.members.contains(&k)
             && world.rng.gen_bool(kin_join_chance(world, world.sim(k)) as f64)
         {
@@ -512,7 +524,7 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
     let mut boss_allies: Vec<SimId> = f.rally(world, boss, &rebels);
     let mut challenger_allies: Vec<SimId> = Vec::new();
     for &b in &rebels {
-        if b != challenger {
+        if b != challenger && !world.sim(f.adults[b]).sits_out {
             challenger_allies.push(f.adults[b]);
         }
         challenger_allies.extend(f.rally(world, b, &[]));
@@ -532,7 +544,7 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
             if taken.contains(&ally) || !world.rng.gen_bool(ALLIANCE_TURNOUT) {
                 continue;
             }
-            let mut joined = vec![ally];
+            let mut joined: Vec<SimId> = std::iter::once(ally).filter(|&a| !world.sim(a).sits_out).collect();
             joined.extend(f.rally(world, a, &[]).into_iter().filter(|x| !taken.contains(x)));
             taken.extend(joined.iter().copied());
             if side_is_boss { boss_allies.extend(joined) } else { challenger_allies.extend(joined) }
@@ -540,18 +552,28 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
     }
     let taken: HashSet<SimId> = boss_allies.iter().chain(&challenger_allies).copied().collect();
     for &k in &boss_kin {
-        if k != challenger_id && !challenger_kin.contains(&k) && !taken.contains(&k) && world.tribe.members.contains(&k)
+        if k != challenger_id && !world.sim(k).sits_out && !challenger_kin.contains(&k) && !taken.contains(&k) && world.tribe.members.contains(&k)
             && world.rng.gen_bool(kin_join_chance(world, world.sim(k)) as f64) {
                 boss_allies.push(k);
             }
     }
     let taken: HashSet<SimId> = boss_allies.iter().chain(&challenger_allies).copied().collect();
     for &k in &challenger_kin {
-        if k != boss_id && !boss_kin.contains(&k) && !taken.contains(&k) && world.tribe.members.contains(&k)
+        if k != boss_id && !world.sim(k).sits_out && !boss_kin.contains(&k) && !taken.contains(&k) && world.tribe.members.contains(&k)
             && world.rng.gen_bool(kin_join_chance(world, world.sim(k)) as f64) {
                 challenger_allies.push(k);
             }
     }
+    // A boss who can't fight for now is defended by their strongest ally, or
+    // gives way if nobody came.
+    let defender = if world.sim(boss_id).sits_out {
+        let strongest = |&(_, &a): &(usize, &SimId), &(_, &b): &(usize, &SimId)| {
+            world.sim(a).combat_power().total_cmp(&world.sim(b).combat_power())
+        };
+        boss_allies.iter().enumerate().max_by(strongest).map(|(i, _)| i).map(|i| boss_allies.swap_remove(i))
+    } else {
+        Some(boss_id)
+    };
     let division = world.tribe.customs[culture::DIVISION];
     let bonus = |allies: &[SimId]| {
         allies.iter().map(|&a| social::fighting_power(world.sim(a), division)).sum::<f32>() / POWER_PER_ROLL_BONUS
@@ -560,14 +582,18 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
 
     let lone = challenger_allies.is_empty();
     let allies = (boss_allies.len() + challenger_allies.len()) as u32;
+    let rebels: Vec<usize> = rebels.into_iter().filter(|&r| r != challenger).collect();
+    let Some(defender) = defender else {
+        return Contest { won: true, lone, allies, rebels };
+    };
     let boss_holds = combat::duel_with_backing(
-        &world.sims[boss_id as usize],
+        &world.sims[defender as usize],
         boss_bonus,
         &world.sims[challenger_id as usize],
         challenger_bonus,
         &mut world.rng,
     );
-    let (loser, losing_allies) = if boss_holds { (challenger_id, challenger_allies) } else { (boss_id, boss_allies) };
+    let (loser, losing_allies) = if boss_holds { (challenger_id, challenger_allies) } else { (defender, boss_allies) };
     if world.rng.gen_bool(LOSER_DEATH_CHANCE) {
         world.kill(loser, DeathCause::Challenge);
     }
@@ -580,7 +606,7 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
         won: !boss_holds,
         lone,
         allies,
-        rebels: rebels.into_iter().filter(|&r| r != challenger).collect(),
+        rebels,
     }
 }
 
@@ -636,7 +662,10 @@ fn tribute_stage(world: &mut World, f: &Factions) -> bool {
         world.stats.tribute_months += 1;
         if pays < DEFIANCE {
             world.stats.tribute_defied += 1;
-            defiant.push((i, own_side));
+            // Nobody picks a fight with a woman about to give birth.
+            if !world.sim(id).sits_out {
+                defiant.push((i, own_side));
+            }
         }
     }
     let Some(&(head, own_side)) = defiant.choose(&mut world.rng) else { return false };
@@ -1654,6 +1683,42 @@ mod tests {
         let (w, _) = defied(0.0, &[], &[6, 7, 8, 9]);
         assert_eq!(w.stats.defiant_beaten + w.stats.defiant_won, 0, "a weak one lets it go");
         assert!(w.stats.tribute_defied > 0);
+    }
+
+    #[test]
+    fn a_boss_who_sits_out_is_defended_by_an_ally_or_gives_way() {
+        for defended in [true, false] {
+            let mut wins = 0;
+            for seed in 0..30 {
+                let mut w = world(ElectionMethod::Tournament, 6);
+                let m = w.tribe.members.clone();
+                w.rng = rand::SeedableRng::seed_from_u64(seed);
+                w.tribe.chief = Some(m[0]);
+                for &id in &m {
+                    strength(&mut w, id, 1.0);
+                    w.sim_mut(id).mother = None;
+                    w.sim_mut(id).father = None;
+                    w.sim_mut(id).partner = None;
+                }
+                w.sim_mut(m[0]).sits_out = true;
+                if defended {
+                    w.sim_mut(m[1]).patron = Some(m[0]);
+                    w.sim_mut(m[1]).traits.set(Trait::Loyalty, 100.0);
+                    w.tribe.cohesion = 1.0;
+                    strength(&mut w, m[1], 100.0);
+                }
+                let f = Factions::build(&mut w);
+                let (boss, rival) = (f.pos_of(m[0]).unwrap(), f.pos_of(m[2]).unwrap());
+                wins += contest(&mut w, &f, boss, rival).won as u32;
+                f.release(&mut w);
+                assert!(w.sim(m[0]).alive, "she was never in the fight");
+            }
+            if defended {
+                assert!(wins < 15, "her champion usually holds: lost {wins} of 30");
+            } else {
+                assert_eq!(wins, 30, "with nobody to fight for her she gives way");
+            }
+        }
     }
 
     #[test]

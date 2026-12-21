@@ -417,6 +417,12 @@ At the start of each year the weather changes. Then, for each tribe:
    with how full a woman's reserves are, so births slow down when food is short,
    and is a fifth as high while she nurses a baby, for 2 years after a birth. A
    mother who loses her baby can soon conceive again.
+   Pregnancy and nursing also slow a woman's **foraging**: from 1/6 less three
+   months before the birth to half in the last month, then 20% less just after
+   it, recovering over the 2 years of nursing. In late pregnancy and for 6
+   months after a birth she **stays out of fights**: raids, defence, challenges
+   and tournaments. Her followers still turn out, and if she is a boss under
+   challenge, her strongest ally fights in her place.
 5. **Mating**: single men, and married men whom custom allows another wife,
    approach single women they find attractive enough (see Marriage). A marriage
    across two factions allies their leaders.

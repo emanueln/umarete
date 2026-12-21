@@ -352,7 +352,10 @@ impl Factions {
                 }
                 let chance = turnout(world, world.sim(self.adults[c])) as f64;
                 if world.rng.gen_bool(chance.clamp(0.0, 1.0)) {
-                    allies.push(self.adults[c]);
+                    // Someone sitting out still sends her people.
+                    if !world.sim(self.adults[c]).sits_out {
+                        allies.push(self.adults[c]);
+                    }
                     stack.push(c);
                 }
             }

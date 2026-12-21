@@ -288,6 +288,41 @@ fn wants_baby(world: &World, mother: &Sim) -> bool {
     })
 }
 
+/// Months before birth in which pregnancy slows a woman's foraging, down to
+/// `BIRTH_LABOUR` of the usual in the last one.
+const LATE_PREGNANCY: u32 = 3;
+const BIRTH_LABOUR: f32 = 0.5;
+/// Share of the usual foraging a mother manages just after a birth, with the
+/// baby on her back. It recovers over the nursing months.
+const NURSING_LABOUR: f32 = 0.8;
+/// Months after a birth in which a mother stays out of fights.
+const NEWBORN_MONTHS: u32 = 6;
+
+/// Work out how far pregnancy and nursing slow each woman of the tribe this
+/// month, and whether she keeps out of fights.
+pub fn ease_mothers(world: &mut World) {
+    for id in world.tribe.members.clone() {
+        let s = world.sim(id);
+        if !s.is_female() || !s.is_adult() {
+            continue;
+        }
+        let (mut labour, mut sits_out) = (1.0f32, false);
+        if let Some(fetus) = s.carrying {
+            let late = (world.sim(fetus).age + 1 + LATE_PREGNANCY).saturating_sub(ages::BIRTH);
+            labour = 1.0 - (1.0 - BIRTH_LABOUR) * late as f32 / LATE_PREGNANCY as f32;
+            sits_out = late > 0;
+        }
+        let baby = s.children.iter().map(|&c| world.sim(c)).filter(|c| c.alive && c.is_born()).map(|c| c.age - ages::BIRTH).min();
+        if let Some(months) = baby.filter(|&m| m < NURSING_MONTHS) {
+            labour *= NURSING_LABOUR + (1.0 - NURSING_LABOUR) * months as f32 / NURSING_MONTHS as f32;
+            sits_out |= months < NEWBORN_MONTHS;
+        }
+        let s = world.sim_mut(id);
+        s.labour = labour;
+        s.sits_out = sits_out;
+    }
+}
+
 /// How long a mother nurses each baby, in months from birth.
 const NURSING_MONTHS: u32 = 24;
 /// Chance of conceiving while nursing, relative to otherwise.
@@ -601,6 +636,38 @@ mod tests {
         w.sim_mut(m[2]).alive = false;
         handle_deaths(&mut w);
         assert_eq!(w.tribe.members, vec![m[0], m[1]]);
+    }
+
+    #[test]
+    fn late_pregnancy_and_a_baby_slow_a_mother_down() {
+        let mut w = world(3);
+        let m = w.tribe.members.clone();
+        let genome = w.sim(m[0]).genome.clone();
+        w.sim_mut(m[0]).sex = crate::sim::Sex::Female;
+        let baby = w.add_sim(genome, Some(m[0]), Some(m[1]), 0);
+        w.sim_mut(m[0]).children = vec![baby];
+        w.sim_mut(m[0]).carrying = Some(baby);
+        let mut at = |age: u32| {
+            w.sim_mut(baby).age = age;
+            if age >= ages::BIRTH {
+                w.sim_mut(m[0]).carrying = None;
+            }
+            ease_mothers(&mut w);
+            (w.sim(m[0]).labour, w.sim(m[0]).sits_out)
+        };
+        assert_eq!(at(0), (1.0, false));
+        assert_eq!(at(5), (1.0, false));
+        let (seventh, eighth, ninth) = (at(6), at(7), at(8));
+        assert!(1.0 > seventh.0 && seventh.0 > eighth.0 && eighth.0 > ninth.0);
+        assert!((ninth.0 - BIRTH_LABOUR).abs() < 1e-6);
+        assert!(seventh.1 && ninth.1, "heavily pregnant women keep out of fights");
+        assert_eq!(at(ages::BIRTH), (NURSING_LABOUR, true));
+        let year = at(ages::BIRTH + 12);
+        assert!((year.0 - 0.9).abs() < 1e-6 && !year.1);
+        assert_eq!(at(ages::BIRTH + NURSING_MONTHS), (1.0, false));
+        let usual = w.sim(m[0]).effort(1.0);
+        w.sim_mut(m[0]).labour = 0.5;
+        assert!((w.sim(m[0]).effort(1.0) - 0.5 * usual).abs() < 1e-6);
     }
 
     #[test]
