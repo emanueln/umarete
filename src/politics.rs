@@ -99,12 +99,10 @@ const KIN_VOTE_BONUS: f32 = 60.0;
 const POWER_PER_ROLL_BONUS: f32 = 150.0;
 /// The sitting chief's edge on every attack roll: authority, position, a guard.
 const INCUMBENCY: f32 = 2.0;
-/// Ambitious adults who size up the chief each month.
+/// Ambitious adults who size up their boss each month.
 const RIVALS: usize = 12;
 /// Baseline chance another faction leader resists a claim.
 const RESIST_BASE: f32 = 0.2;
-/// Share of the tribe's strength a deposed challenger needs to rule.
-const DEPOSITION_MIN_SHARE: f32 = 0.3;
 /// Chance a faction allied by marriage turns out for its ally.
 const ALLIANCE_TURNOUT: f64 = 0.7;
 /// Co-clients' chance (relative to loyalty) of backing a brother who rebels.
@@ -140,26 +138,24 @@ pub fn politics_stage(world: &mut World) {
     culture::update_customs(world, &factions, &prefs);
     grant_patron_prestige(world, &factions);
     let lieutenants = lieutenants::update_unrest(world, &factions, &prefs);
-    let mut exiled = false;
-    let mut ties_changed = false;
+    // Once anyone's place changes, the snapshot is out of date and the rest of
+    // the tribe's political month is skipped.
+    let mut moved = false;
     if world.tribe.chief.is_none() {
         if world.tribe.seat_heir.is_some() {
-            ties_changed = succession(world, &factions);
+            moved = succession(world, &factions);
         }
         if world.tribe.chief.is_none() {
-            ties_changed |= claim_stage(world, &factions);
+            moved |= claim_stage(world, &factions);
             if world.tribe.chief.is_none() {
                 world.stats.chiefless_months += 1;
             }
         }
-    } else if world.cfg.challenges {
-        exiled = challenge_stage(world, &factions);
     }
-    let split = exiled || ties_changed || faction_stage(world, &factions, &prefs);
-    if !split {
-        if world.cfg.challenges {
-            takeover_stage(world, &factions, &lieutenants, &prefs);
-        }
+    if !moved && world.cfg.challenges {
+        moved = challenge_stage(world, &factions);
+    }
+    if !moved && !faction_stage(world, &factions, &prefs) {
         lieutenants::act(world, &factions, &lieutenants, &prefs);
         social::update_patrons(world, &factions);
     }
@@ -221,11 +217,6 @@ pub fn end_reign(world: &mut World) {
 pub fn chief_died(world: &mut World) {
     world.tribe.seat_heir = None;
     end_reign(world);
-}
-
-/// Total expected strength of every faction in the tribe.
-fn total_strength(f: &Factions) -> f32 {
-    (0..f.len()).filter(|&i| f.root[i] as usize == i).map(|i| f.expected[i]).sum::<f32>().max(1.0)
 }
 
 /// The estate heir is confirmed by custom. The heir always stands; other
@@ -520,25 +511,12 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
         }
         challenger_allies.extend(f.rally(world, b, &[]));
     }
-    // Factions allied by marriage come to their ally's aid. For a chief
-    // challenge the chief and the challenger's network leader are the two
-    // sides, as they always have been. Inside a network only a side whose
-    // leader is a network root may call on marriage allies; the challenger
-    // follows their boss, so they are not a root, and the allies of the whole
-    // network's root must not come for them.
-    let chief_level = Some(boss_id) == world.tribe.chief;
-    let mut side_leaders: Vec<(SimId, bool)> = Vec::new();
-    if chief_level {
-        side_leaders.push((boss_id, true));
-        side_leaders.push((f.adults[f.root[challenger] as usize], false));
-    } else {
-        if f.root[boss] as usize == boss {
-            side_leaders.push((boss_id, true));
-        }
-        if f.root[challenger] as usize == challenger {
-            side_leaders.push((challenger_id, false));
-        }
-    }
+    // Factions allied by marriage come to their ally's aid. Alliances are
+    // between network heads, so only a side led by one can call on them.
+    let side_leaders = [(boss, true), (challenger, false)]
+        .into_iter()
+        .filter(|&(i, _)| f.root[i] as usize == i)
+        .map(|(i, is_boss)| (f.adults[i], is_boss));
     let mut taken: HashSet<SimId> = boss_allies.iter().chain(&challenger_allies).copied().collect();
     taken.insert(boss_id);
     taken.insert(challenger_id);
@@ -608,62 +586,94 @@ fn challenge_probability(drive: f64, confidence: f64) -> f64 {
     (CHALLENGE_RATE * drive * confidence * confidence).clamp(0.0, 1.0)
 }
 
-/// Each month a few ambitious rivals size up the chief and their coalition. A
-/// challenger needs a coalition of their own: alone against a well-backed chief
-/// they rarely dare, and almost never win. Returns whether a failed challenger
-/// was thrown out and founded a new tribe, so the rest of the month is skipped.
+/// Everyone has one boss: a client's is their patron, and an independent
+/// head's is the chief. Each month a few ambitious adults size up their boss,
+/// and the first who dares tries to take their place. At most one tries per
+/// tribe and month, because the snapshot `f` is out of date after it. Returns
+/// whether anyone's place changed.
 fn challenge_stage(world: &mut World, f: &Factions) -> bool {
-    let Some(chief) = world.tribe.chief else { return false };
-    let Some(cp) = f.pos_of(chief) else { return false };
-    let chief_side = side_strength(world, f, cp, f.root[cp] as usize);
-    let contenders: Vec<SimId> = candidates(world, f).into_iter().filter(|&id| id != chief).collect();
-    let contenders = social::sample(&contenders, RIVALS, &mut world.rng);
-
-    let mut challenger = None;
-    for id in contenders {
+    let chief = world.tribe.chief.and_then(|c| f.pos_of(c));
+    let rivals = social::sample(&candidates(world, f), RIVALS, &mut world.rng);
+    for id in rivals {
         let i = f.pos_of(id).expect("candidates are adults in the tribe");
-        let sim = world.sim(id);
-        let inside = f.is_below(i, cp);
-        // A rebel inside the chief's following takes their own followers with them.
-        let opposition = if inside { chief_side - f.expected[i] } else { chief_side };
-        let own = side_strength(world, f, i, f.root[i] as usize);
+        let inside = f.patron[i] != social::NONE;
+        let boss = if inside { Some(f.patron[i] as usize) } else { chief };
+        let Some(boss) = boss.filter(|&b| b != i) else { continue };
+        if !world.sim(id).alive || !world.sim(f.adults[boss]).alive {
+            continue;
+        }
+        // A rebel takes their own followers out of the boss's side, and loyalty
+        // holds them back.
+        let own = side_strength(world, f, i, if inside { boss } else { i });
+        let boss_side = side_strength(world, f, boss, boss);
+        let opposition = if inside { boss_side - f.expected[i] } else { boss_side };
         let confidence = (own / opposition.max(1.0)).clamp(0.0, 2.0) as f64;
-        let grievance = world.sim(f.adults[f.root[i] as usize]).grievance.max(sim.grievance);
-        let mut drive = ambition_drive(sim.t(Trait::Ambition));
-        drive *= 1.0 + grievance as f64;
-        if inside {
-            drive *= 1.0 - sim.t(Trait::Loyalty) as f64 / 100.0;
-        }
+        let sim = world.sim(id);
+        let (discontent, freedom) =
+            if inside { (sim.unrest, 1.0 - sim.t(Trait::Loyalty) / 100.0) } else { (sim.grievance, 1.0) };
+        let drive = ambition_drive(sim.t(Trait::Ambition)) * (1.0 + discontent as f64) * freedom as f64;
         if world.rng.gen_bool(challenge_probability(drive, confidence)) {
-            challenger = Some((id, i));
-            break;
+            return challenge(world, f, boss, i);
         }
-    }
-    let Some((challenger, ci)) = challenger else { return false };
-
-    let result = contest(world, f, cp, ci);
-    world.stats.challenges += 1;
-    world.stats.allies_in_challenges += result.allies;
-    if result.lone {
-        world.stats.lone_challenges += 1;
-    }
-    if !result.won {
-        return resolve_failed_challenge(world, f, cp, ci, &result.rebels, true);
-    }
-    // Winning the fight deposes the chief. Taking their place needs a following:
-    // a challenger whose side is too small to rule leaves the tribe leaderless.
-    world.stats.successful_challenges += 1;
-    if result.lone {
-        world.stats.lone_successes += 1;
-    }
-    end_reign(world);
-    let share = side_strength(world, f, ci, f.root[ci] as usize) / total_strength(f);
-    if world.sim(challenger).alive && share >= DEPOSITION_MIN_SHARE {
-        install_chief(world, challenger);
-    } else {
-        world.stats.depositions += 1;
     }
     false
+}
+
+/// `challenger` tries to take the place of their boss, by consent or in a
+/// fight. Returns whether anyone's place changed.
+fn challenge(world: &mut World, f: &Factions, boss: usize, challenger: usize) -> bool {
+    let (boss_id, challenger_id) = (f.adults[boss], f.adults[challenger]);
+    let for_seat = world.tribe.chief == Some(boss_id);
+    if for_seat {
+        world.stats.challenges += 1;
+    } else {
+        world.stats.takeovers += 1;
+    }
+
+    // The boss's people, tired of their hunger, may accept the challenger
+    // without a fight if the challenger is held in greater prestige.
+    let (theirs, mine) = (world.sim(boss_id).prestige, world.sim(challenger_id).prestige);
+    let prestige_share = if theirs + mine > 0.0 { mine / (theirs + mine) } else { 0.0 };
+    let discontent = discontent_with_boss(world, f, boss, challenger);
+    if world.rng.gen_bool((prestige_share * discontent).clamp(0.0, 1.0) as f64) {
+        if for_seat {
+            world.stats.challenges_accepted += 1;
+        } else {
+            world.stats.takeovers_accepted += 1;
+        }
+    } else {
+        let result = contest(world, f, boss, challenger);
+        if for_seat {
+            world.stats.allies_in_challenges += result.allies;
+            world.stats.lone_challenges += result.lone as u32;
+            world.stats.lone_successes += (result.lone && result.won) as u32;
+        }
+        if !result.won {
+            return resolve_failed_challenge(world, f, boss, challenger, &result.rebels);
+        }
+        if !for_seat {
+            world.stats.takeovers_won += 1;
+        }
+    }
+
+    // A client takes over the boss's network. A rival from outside takes only
+    // the seat: the old chief keeps their own people.
+    let inside = f.patron[challenger] != social::NONE;
+    if inside {
+        replace_network_head(world, boss_id, challenger_id);
+    }
+    if for_seat {
+        world.stats.successful_challenges += 1;
+        end_reign(world);
+        // Someone nobody follows can bring a chief down but not lead: the
+        // strongest network claims the empty seat.
+        if inside || !f.clients(challenger).is_empty() {
+            install_chief(world, challenger_id);
+        } else {
+            world.stats.depositions += 1;
+        }
+    }
+    true
 }
 
 /// Mean hunger of the boss's following outside the challenger's, capped at 1.
@@ -679,78 +689,6 @@ fn discontent_with_boss(world: &World, f: &Factions, boss: usize, challenger: us
         n += 1;
     }
     if n > 0 { (sum / n as f32).min(1.0) } else { 0.0 }
-}
-
-/// A lieutenant may try to take over their patron by the same rules as a
-/// challenge to the chief. At most one attempt is made per tribe per month,
-/// because the snapshot `f` is out of date after it.
-fn takeover_stage(
-    world: &mut World,
-    f: &Factions,
-    list: &[lieutenants::Lieutenant],
-    _prefs: &[culture::Customs],
-) {
-    let mut order: Vec<usize> = (0..list.len()).collect();
-    order.shuffle(&mut world.rng);
-    for idx in order {
-        let l = &list[idx];
-        let (boss, challenger) = (l.boss, l.pos);
-        let Some(&boss_id) = f.adults.get(boss) else { continue };
-        let Some(&challenger_id) = f.adults.get(challenger) else { continue };
-        let (boss_alive, challenger_alive) = (world.sim(boss_id).alive, world.sim(challenger_id).alive);
-        if !boss_alive || !challenger_alive || Some(boss_id) == world.tribe.chief {
-            continue;
-        }
-        let (patron, bound, ambition, unrest, loyalty) = {
-            let s = world.sim(challenger_id);
-            (
-                s.patron,
-                s.is_bound(world.month),
-                s.t(Trait::Ambition),
-                s.unrest,
-                s.t(Trait::Loyalty),
-            )
-        };
-        if patron != Some(boss_id) || bound || ambition <= AMBITION_THRESHOLD {
-            continue;
-        }
-        let own = side_strength(world, f, challenger, boss);
-        let opposition = (side_strength(world, f, boss, boss) - f.expected[challenger]).max(1.0);
-        let confidence = (own / opposition).clamp(0.0, 2.0) as f64;
-        let drive = ambition_drive(ambition) * (1.0 + unrest as f64) * (1.0 - loyalty as f64 / 100.0);
-        if !world.rng.gen_bool(challenge_probability(drive, confidence)) {
-            continue;
-        }
-        world.stats.takeovers += 1;
-
-        // The boss's people, tired of their hunger, may accept the challenger
-        // without a fight if the challenger is held in greater prestige.
-        let challenger_prestige = world.sim(challenger_id).prestige;
-        let boss_prestige = world.sim(boss_id).prestige;
-        let total_prestige = challenger_prestige + boss_prestige;
-        let prestige_share = if total_prestige > 0.0 { challenger_prestige / total_prestige } else { 0.0 };
-        let discontent = discontent_with_boss(world, f, boss, challenger);
-        let accept_chance = (prestige_share * discontent).clamp(0.0, 1.0) as f64;
-        if world.rng.gen_bool(accept_chance) {
-            world.stats.takeovers_accepted += 1;
-            install_takeover(world, f, boss, challenger);
-        } else {
-            let result = contest(world, f, boss, challenger);
-            if result.won {
-                world.stats.takeovers_won += 1;
-                install_takeover(world, f, boss, challenger);
-            } else {
-                resolve_failed_challenge(world, f, boss, challenger, &result.rebels, false);
-            }
-        }
-        return;
-    }
-}
-
-/// A challenger takes the boss's place. It is the same network, so patron ties
-/// move directly rather than through `change_patron`: nobody defaults on debts.
-fn install_takeover(world: &mut World, f: &Factions, boss: usize, challenger: usize) {
-    replace_network_head(world, f.adults[boss], f.adults[challenger]);
 }
 
 /// Move a network's place to another person. A challenger already inside it
@@ -844,77 +782,46 @@ fn rebels_follow_challenger(world: &mut World, rebels: &[(usize, SimId)], challe
     }
 }
 
-/// Throw a failed challenger out of their network: they become independent,
-/// defaulting on debts, and surviving unbound rebels follow them.
-fn throw_out_from_network(world: &mut World, f: &Factions, challenger: usize, rebels: &[usize]) {
-    let challenger_id = f.adults[challenger];
-    let live = live_rebels(world, f, challenger_id, rebels);
-    social::change_patron(world, challenger_id, None);
-    rebels_follow_challenger(world, &live, challenger_id);
-}
-
-/// Throw a failed chief challenger out of the tribe: they and their rebels
-/// found a new tribe if that leaves enough adults on both sides, otherwise
-/// (if they were in the chief's network) they become independents in the tribe.
-/// Returns whether a new tribe was founded.
-fn throw_out_from_tribe(world: &mut World, f: &Factions, challenger: usize, rebels: &[usize]) -> bool {
-    let challenger_id = f.adults[challenger];
-    let live = live_rebels(world, f, challenger_id, rebels);
-    let chief = world.tribe.chief;
-    let in_chief_network = chief.is_some_and(|c| social::leader_of(world, challenger_id) == c);
-    let mut leaders = vec![challenger];
-    leaders.extend(live.iter().map(|&(pos, _)| pos));
-    let (leave, stay) = social::split_adult_counts(world, f, &leaders);
-    if leave >= MIN_SPLIT_ADULTS && stay >= MIN_SPLIT_ADULTS {
-        rebels_follow_challenger(world, &live, challenger_id);
-        social::split(world, f, &leaders);
-        return true;
-    }
-    if in_chief_network {
-        social::change_patron(world, challenger_id, None);
-        rebels_follow_challenger(world, &live, challenger_id);
-    }
-    false
-}
-
-/// Resolve what happens to a challenger who lost, at either level. Returns
-/// whether a new tribe was founded by exiles.
-fn resolve_failed_challenge(
-    world: &mut World,
-    f: &Factions,
-    boss: usize,
-    challenger: usize,
-    rebels: &[usize],
-    chief_level: bool,
-) -> bool {
-    let boss_id = f.adults[boss];
-    let challenger_id = f.adults[challenger];
+/// Resolve what happens to a challenger who lost: forgiven, or thrown out with
+/// the rebels who sided with them. From a network they go independent, and
+/// default on their debts. A chief drives them out of the tribe if that leaves
+/// enough adults on both sides; otherwise only out of the chief's own network.
+/// Returns whether anyone's place changed.
+fn resolve_failed_challenge(world: &mut World, f: &Factions, boss: usize, challenger: usize, rebels: &[usize]) -> bool {
+    let (boss_id, challenger_id) = (f.adults[boss], f.adults[challenger]);
+    let for_seat = world.tribe.chief == Some(boss_id);
     if !world.sim(challenger_id).alive {
         return false;
     }
-    let forgiven = !world.sim(boss_id).alive
-        || world.rng.gen_bool(forgiveness_chance(world, boss_id, challenger_id).clamp(0.0, 1.0));
-    if forgiven {
+    if world.rng.gen_bool(forgiveness_chance(world, boss_id, challenger_id).clamp(0.0, 1.0)) {
         forgive_challenger(world, challenger_id);
-        if chief_level {
+        if for_seat {
             world.stats.challenges_forgiven += 1;
         } else {
             world.stats.takeovers_forgiven += 1;
         }
         return false;
     }
-    if chief_level {
+    let live = live_rebels(world, f, challenger_id, rebels);
+    if for_seat {
         world.stats.challenges_thrown_out += 1;
-        let founded = throw_out_from_tribe(world, f, challenger, rebels);
-        if founded {
+        let leaders: Vec<usize> = std::iter::once(challenger).chain(live.iter().map(|&(pos, _)| pos)).collect();
+        let (leave, stay) = social::split_adult_counts(world, f, &leaders);
+        if leave >= MIN_SPLIT_ADULTS && stay >= MIN_SPLIT_ADULTS {
+            rebels_follow_challenger(world, &live, challenger_id);
+            social::split(world, f, &leaders);
             world.stats.exile_tribes += 1;
+            return true;
         }
-        founded
     } else {
         world.stats.takeovers_thrown_out += 1;
-        throw_out_from_network(world, f, challenger, rebels);
-        false
     }
+    if world.sim(challenger_id).patron.is_none() {
+        return false;
+    }
+    social::change_patron(world, challenger_id, None);
+    rebels_follow_challenger(world, &live, challenger_id);
+    true
 }
 
 /// Factions outside the ruling one accumulate grievance when their members go
@@ -1329,7 +1236,7 @@ mod tests {
         let f = Factions::build(&mut w);
         let boss = f.pos_of(m[1]).unwrap();
         let challenger = f.pos_of(m[2]).unwrap();
-        install_takeover(&mut w, &f, boss, challenger);
+        replace_network_head(&mut w, f.adults[boss], f.adults[challenger]);
         f.release(&mut w);
 
         assert_eq!(w.sim(m[0]).patron, None, "the grandboss stays at the top");
@@ -1360,7 +1267,7 @@ mod tests {
         let f = Factions::build(&mut w);
         let boss = f.pos_of(m[0]).unwrap();
         let challenger = f.pos_of(m[1]).unwrap();
-        install_takeover(&mut w, &f, boss, challenger);
+        replace_network_head(&mut w, f.adults[boss], f.adults[challenger]);
         f.release(&mut w);
 
         assert_eq!(w.sim(m[1]).patron, None, "the challenger becomes the root");
@@ -1390,7 +1297,7 @@ mod tests {
         let f = Factions::build(&mut w);
         let boss = f.pos_of(m[1]).unwrap();
         let challenger = f.pos_of(m[2]).unwrap();
-        install_takeover(&mut w, &f, boss, challenger);
+        replace_network_head(&mut w, f.adults[boss], f.adults[challenger]);
         f.release(&mut w);
 
         for (id, debt, credit) in [(m[0], 1.0, 0.3), (m[1], 4.0, 0.6), (m[2], 3.0, 0.4), (m[3], 2.0, 0.7)] {
@@ -1410,7 +1317,7 @@ mod tests {
         let f = Factions::build(&mut w);
         let boss = f.pos_of(m[0]).unwrap();
         let challenger = f.pos_of(m[1]).unwrap();
-        install_takeover(&mut w, &f, boss, challenger);
+        replace_network_head(&mut w, f.adults[boss], f.adults[challenger]);
         f.release(&mut w);
 
         assert_eq!(w.sim(m[2]).patron, Some(m[1]));
@@ -1433,7 +1340,7 @@ mod tests {
         let boss = f.pos_of(m[0]).unwrap();
         let challenger = f.pos_of(m[1]).unwrap();
         let rebel = f.pos_of(m[3]).unwrap();
-        assert!(!resolve_failed_challenge(&mut w, &f, boss, challenger, &[rebel], false));
+        assert!(resolve_failed_challenge(&mut w, &f, boss, challenger, &[rebel]));
         f.release(&mut w);
         assert_eq!(w.sim(m[1]).patron, None, "the challenger becomes independent");
         assert_eq!(w.sim(m[2]).patron, Some(m[1]), "their followers stay with them");
@@ -1455,7 +1362,7 @@ mod tests {
         let boss = f.pos_of(m[0]).unwrap();
         let challenger = f.pos_of(m[1]).unwrap();
         let rebel = f.pos_of(m[3]).unwrap();
-        assert!(!resolve_failed_challenge(&mut w, &f, boss, challenger, &[rebel], false));
+        assert!(!resolve_failed_challenge(&mut w, &f, boss, challenger, &[rebel]));
         f.release(&mut w);
         assert_eq!(w.sim(m[1]).patron, Some(m[0]), "forgiven challenger stays");
         assert_eq!(w.sim(m[1]).prestige, 5.0, "lost half their prestige");
@@ -1498,7 +1405,7 @@ mod tests {
         let challenger = f.pos_of(m[1]).unwrap();
         let rebel = f.pos_of(m[5]).unwrap();
         assert!(prefs[challenger].iter().all(|&v| v == 0.0), "a non-root has no network preference entry");
-        assert!(resolve_failed_challenge(&mut w, &f, boss, challenger, &[rebel], true));
+        assert!(resolve_failed_challenge(&mut w, &f, boss, challenger, &[rebel]));
         f.release(&mut w);
 
         assert_eq!(w.stats.exile_tribes, 1);
@@ -1527,7 +1434,7 @@ mod tests {
         let f = Factions::build(&mut w);
         let boss = f.pos_of(m[0]).unwrap();
         let challenger = f.pos_of(m[1]).unwrap();
-        assert!(!resolve_failed_challenge(&mut w, &f, boss, challenger, &[], true));
+        assert!(resolve_failed_challenge(&mut w, &f, boss, challenger, &[]));
         f.release(&mut w);
 
         assert!(w.new_tribes.is_empty());
@@ -1551,11 +1458,96 @@ mod tests {
         let f = Factions::build(&mut w);
         let boss = f.pos_of(m[0]).unwrap();
         let challenger = f.pos_of(m[1]).unwrap();
-        assert!(!resolve_failed_challenge(&mut w, &f, boss, challenger, &[], true));
+        assert!(resolve_failed_challenge(&mut w, &f, boss, challenger, &[]));
         f.release(&mut w);
         assert!(w.new_tribes.is_empty());
         assert_eq!(w.sim(m[1]).patron, None);
         assert!(w.tribe.members.contains(&m[1]));
+    }
+
+    /// Fight `challenger` against the chief m0, from the same start each
+    /// time, until the challenger wins and nobody died.
+    fn win_the_seat(challenger: usize, setup: impl Fn(&mut World, &[SimId])) -> (World, Vec<SimId>) {
+        let mut w = world(ElectionMethod::Tournament, 8);
+        let m = w.tribe.members.clone();
+        for attempt in 0..200 {
+            w.tribe.chief = Some(m[0]);
+            for &id in &m {
+                w.sim_mut(id).alive = true;
+                w.sim_mut(id).patron = None;
+                w.sim_mut(id).store = 0.0;
+                strength(&mut w, id, 10.0);
+            }
+            strength(&mut w, m[challenger], 100.0);
+            setup(&mut w, &m);
+            w.sim_mut(m[0]).traits.set(Trait::Generosity, 100.0);
+            let before = w.stats.successful_challenges;
+            let f = Factions::build(&mut w);
+            let (boss, pos) = (f.pos_of(m[0]).unwrap(), f.pos_of(m[challenger]).unwrap());
+            challenge(&mut w, &f, boss, pos);
+            f.release(&mut w);
+            if w.stats.successful_challenges > before && m.iter().all(|&id| w.sim(id).alive) {
+                return (w, m);
+            }
+            assert!(attempt < 199, "never won");
+        }
+        unreachable!()
+    }
+
+    #[test]
+    fn client_who_beats_the_chief_takes_the_network_and_the_seat() {
+        let (w, m) = win_the_seat(1, |w, m| {
+            follow(w, &m[1..4], m[0]);
+            w.sim_mut(m[0]).store = 6.0;
+        });
+        assert_eq!(w.tribe.chief, Some(m[1]));
+        assert_eq!(w.sim(m[1]).patron, None);
+        for &id in &[m[0], m[2], m[3]] {
+            assert_eq!(w.sim(id).patron, Some(m[1]));
+        }
+        assert_eq!(w.sim(m[1]).store, 6.0);
+        assert_eq!(w.stats.depositions, 0);
+    }
+
+    #[test]
+    fn rival_head_who_beats_the_chief_takes_only_the_seat() {
+        let (w, m) = win_the_seat(1, |w, m| {
+            follow(w, &m[2..4], m[1]);
+            follow(w, &m[4..6], m[0]);
+        });
+        assert_eq!(w.tribe.chief, Some(m[1]));
+        assert_eq!(w.sim(m[0]).patron, None, "the old chief stays independent");
+        assert_eq!(w.sim(m[4]).patron, Some(m[0]), "and keeps their own people");
+    }
+
+    #[test]
+    fn challenger_nobody_follows_leaves_the_seat_empty() {
+        let (w, _) = win_the_seat(1, |w, m| follow(w, &m[4..6], m[0]));
+        assert_eq!(w.tribe.chief, None);
+        assert_eq!(w.stats.depositions, 1);
+    }
+
+    #[test]
+    fn everyone_challenges_only_their_own_boss() {
+        // m0 is chief of a separate network; m1 leads m2, the only ambitious one.
+        let mut w = world(ElectionMethod::Tournament, 6);
+        let m = w.tribe.members.clone();
+        for _ in 0..400 {
+            w.tribe.chief = Some(m[0]);
+            for &id in &m {
+                w.sim_mut(id).alive = true;
+                w.sim_mut(id).patron = None;
+                w.sim_mut(id).traits.set(Trait::Ambition, 0.0);
+            }
+            w.sim_mut(m[2]).patron = Some(m[1]);
+            w.sim_mut(m[2]).traits.set(Trait::Ambition, 100.0);
+            w.sim_mut(m[2]).traits.set(Trait::Loyalty, 0.0);
+            let f = Factions::build(&mut w);
+            challenge_stage(&mut w, &f);
+            f.release(&mut w);
+        }
+        assert!(w.stats.takeovers > 0, "the client tries their patron");
+        assert_eq!(w.stats.challenges, 0, "and never the chief over their patron's head");
     }
 
     fn takeover_world(challenges: bool) -> World {

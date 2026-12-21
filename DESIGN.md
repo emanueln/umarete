@@ -549,11 +549,17 @@ heir's place in the network. The store, clients and alliances move, and the seat
 heir follows them. A hereditary child from another network becomes independent
 and keeps their own clients.
 
-**Challenges**: each month, a sample of 12 ambitious adults sizes up the chief
-and their coalition. The chance to challenge grows with ambition, grievance, and
-how strong their side is compared with the chief's; a rebel inside the chief's
-own network is held back by loyalty. Physical condition peaks from 17 to 35 and
-then declines, so old chiefs are vulnerable.
+**Challenges**: everyone has one boss. A client's is their patron; an independent
+head's is the chief. The same rules hold at every level: someone in the middle of
+a network must beat their own patron before they can reach for the chief's seat.
+Each month a sample of 12 ambitious adults size up their boss, and at most one
+per tribe tries to take the boss's place. The chance grows with ambition,
+grievance (unrest inside a network), and how strong their side is compared with
+the boss's; a client is held back by loyalty. Physical condition peaks from 17
+to 35 and then declines, so old bosses are vulnerable.
+
+If the boss's own people are hungry and the challenger has more prestige, the
+challenger may be **accepted without a fight**. Otherwise it comes to a contest.
 
 Both sides rally:
 - **Followers** turn out through their patron chains: each client joins if their
@@ -566,33 +572,26 @@ Both sides rally:
 Every join chance is scaled 0.5x to 1.5x by the tribe's cohesion. Allies add +1
 to their leader's attack rolls per ~150 combat power, and the sitting chief gets
 +2 for incumbency. The loser has a 20% chance of dying, and each ally on the losing
-side 5%. A winner whose side holds less than 30% of the tribe's strength
-**deposes** the chief but can't rule, and the tribe is left leaderless.
+side 5%. Only a side led by the head of a network can call on marriage allies.
 
-**Takeovers**: leadership works the same at every level of a patronage network:
-a lieutenant may challenge their patron under the same rules as a challenge to
-the chief, with at most one attempt per tribe each month. The chance to try
-grows with ambition, unrest and how strong their side is against the rest of
-the patron's following, and falls with loyalty. If the patron's other followers
-are discontent (hungry) and the challenger has more prestige, the patron's place
-may be accepted without a fight; otherwise the two sides contest it as above,
-though inside a network marriage allies only come for a side led by a network
-root. A winner or accepted challenger takes the patron's place: the patron (if
-alive) and their other clients follow the challenger. At the head of a network
-the store and marriage alliances move with the place. It is the same network,
-so nobody defaults on debts. The challenger's unrest clears.
+**Winning**: a client who wins takes the boss's place in the network: the old
+boss (if alive) and their other clients follow the winner, and at the head of a
+network the store and marriage alliances move too. It is the same network, so
+nobody defaults on debts. If the boss was the chief, the seat comes with it. A
+rival head from outside takes only the seat, and the old chief keeps their own
+people. Someone nobody follows can **depose** the chief but not lead: the seat
+is left empty for the strongest network to claim.
 
-**Forgiveness and exile**: a surviving challenger who loses, at either level,
-may be forgiven: by the boss's generosity, more readily for close kin, and surely
-if the boss died. A forgiven challenger stays where they are, loses half their
-prestige and their unrest clears. Otherwise the challenger is thrown out with
-the rebel clients who sided with them. Inside a network they become independent,
-keeping their followers and rebels, defaulting on debts and staying in the tribe.
-A failed chief challenger is thrown out of the tribe: if at least 4 living
-adults would leave and at least 4 stay, the challenger and rebels found a new
-tribe with their households, living by the customs its adults want; if too few,
-they only leave the chief's network, if they were in it, and stay as
-independents. An exiled group skips the rest of the tribe's political month.
+**Losing**: a surviving challenger may be forgiven: by the boss's generosity,
+more readily for close kin, and surely if the boss died. They stay where they
+are, lose half their prestige and their unrest clears. Otherwise they are thrown
+out with the rebel clients who sided with them. From a network they go
+independent, keeping their followers and defaulting on debts. A chief drives
+them out of the tribe: if at least 4 adults would leave and at least 4 stay,
+they found a new tribe with their households, living by the customs its adults
+want. If too few, they only leave the chief's network, if they were in it.
+
+Once anyone's place has changed, the tribe's political month is over.
 
 A dead network head's estate no longer dissolves. The strongest client inherits
 the store, the goods, the clients (captives included) and the marriage alliances,

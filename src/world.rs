@@ -159,8 +159,10 @@ pub struct Stats {
     pub challenges: u32,
     /// Challenges won by the challenger, who then took the seat.
     pub successful_challenges: u32,
-    /// Chiefs deposed by a challenger too weakly backed to rule.
+    /// Chiefs brought down by someone nobody follows, leaving the seat empty.
     pub depositions: u32,
+    /// Challenges for the seat the chief's people accepted without a fight.
+    pub challenges_accepted: u32,
     /// Challenges by someone nobody rallied behind.
     pub lone_challenges: u32,
     pub lone_successes: u32,
