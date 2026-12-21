@@ -16,6 +16,7 @@
 //! Animals walk, so a camp can take any number along to better pasture. So can thieves and raiders, who drive them off.
 
 use crate::camp;
+use crate::diet;
 use crate::farm;
 use crate::food;
 use crate::land::Land;
@@ -268,10 +269,10 @@ fn growth(k: usize, pressure: f32) -> f32 {
     if pressure <= 1.0 { KINDS[k].growth * (1.0 - pressure) } else { -(STARVE * (pressure - 1.0)).min(0.5) }
 }
 
-/// Food a month of herding brings, next to a month of foraging: above 1, it pays.
+/// What a month of herding brings, next to a month of foraging: above 1, it pays.
 fn payoff(world: &World, adults: &[SimId], k: usize, pressure: f32) -> f32 {
     let foraging = adults.iter().map(|&a| world.sim(a).brought).sum::<f32>() / adults.len() as f32;
-    yields(k, pressure) / KINDS[k].labour / foraging.max(0.05)
+    yields(k, pressure) / KINDS[k].labour / foraging.max(0.05) * diet::next_to_foraging(world, adults, diet::HERDS)
 }
 
 fn knows_how(world: &World, adults: &[SimId]) -> bool {
@@ -664,6 +665,7 @@ mod tests {
             war_prep: false,
             fire: false,
             husbandry: true,
+            nutrition: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

@@ -680,6 +680,7 @@ mod tests {
             war_prep: false,
             fire: true,
             husbandry: false,
+            nutrition: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

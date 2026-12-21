@@ -17,7 +17,7 @@ use crate::social::Factions;
 use crate::world::{Tribe, World};
 use rand::Rng;
 
-pub const COUNT: usize = 9;
+pub const COUNT: usize = 10;
 /// How far custom accepts a man taking more than one wife, 0 (strict monogamy) to 1.
 pub const POLYGYNY: usize = 0;
 /// How far work is split by sex, 0 (not at all) to 1: who fights, who hunts
@@ -38,12 +38,16 @@ pub const HARSHNESS: usize = 7;
 /// How much spare land a tribe wants, and how far apart it spaces its births:
 /// 0 fills the land it has. Only held where `--no-restraint` is off.
 pub const RESTRAINT: usize = 8;
+/// How much people care for good food over plenty of it (see `diet`): at 1
+/// they would sooner hunt and herd, at 0 all food is alike. Only held where
+/// `--no-nutrition` is off.
+pub const RICH_FOOD: usize = 9;
 
 /// How much each custom matters in the tribe's politics. Marriage and work are
 /// everyday matters; the treatment of enemies seldom comes up.
-const WEIGHTS: Customs = [1.0, 1.0, 0.25, 0.25, 0.25, 0.25, 0.25, 0.5, 0.5];
+const WEIGHTS: Customs = [1.0, 1.0, 0.25, 0.25, 0.25, 0.25, 0.25, 0.5, 0.5, 0.5];
 /// Names for reports and CSV columns.
-pub const NAMES: [&str; COUNT] = ["polygyny", "division", "ferocity", "spare_men", "spare_women", "spare_children", "innovation", "harshness", "restraint"];
+pub const NAMES: [&str; COUNT] = ["polygyny", "division", "ferocity", "spare_men", "spare_women", "spare_children", "innovation", "harshness", "restraint", "rich_food"];
 
 /// A set of views on each custom, or a tribe's customs.
 pub type Customs = [f32; COUNT];
@@ -65,6 +69,8 @@ const OWNER_INTEREST: f32 = 0.2;
 const OFFENDER_INTEREST: f32 = 0.5;
 /// Store at which half of that interest shows.
 const OWNER_HALF: f32 = 5.0;
+/// How much more those who live on poor food want better.
+const POOR_FARE_INTEREST: f32 = 0.3;
 /// How much more a man without a wife wants the enemy's women spared.
 const BACHELOR_INTEREST: f32 = 0.2;
 /// Monthly pull of the ruling network on customs, and of consensus without a chief.
@@ -96,9 +102,9 @@ fn clamp(c: Customs) -> Customs {
 /// A newborn's views: their parents' average, or for founders their tribe's
 /// customs, with some noise. The less traditional the child (0..100), the
 /// further their views may stray from their parents'.
-/// Restraint draws on `own`, a stream of its own, so that without it (`own`
-/// none) every other draw stays as it was.
-pub fn inherited(parents: &[&Sim], tribe: Customs, tradition: f32, rng: &mut impl Rng, own: Option<&mut impl Rng>) -> Customs {
+/// Restraint draws on `own` and the taste for rich food on `taste`, streams of
+/// their own, so that without them (none) every other draw stays as it was.
+pub fn inherited(parents: &[&Sim], tribe: Customs, tradition: f32, rng: &mut impl Rng, own: Option<&mut impl Rng>, taste: Option<&mut impl Rng>) -> Customs {
     let mut views = tribe;
     let spread = if parents.is_empty() { FOUNDER_SPREAD } else { MAX_STRAY * (1.0 - tradition / 100.0).clamp(0.0, 1.0) };
     if !parents.is_empty() {
@@ -116,6 +122,11 @@ pub fn inherited(parents: &[&Sim], tribe: Customs, tradition: f32, rng: &mut imp
         Some(_) => {}
         None => views[RESTRAINT] = 0.0,
     }
+    match taste {
+        Some(taste) if spread > 0.0 => views[RICH_FOOD] += taste.gen_range(-spread..=spread),
+        Some(_) => {}
+        None => views[RICH_FOOD] = 0.0,
+    }
     clamp(views)
 }
 
@@ -128,11 +139,13 @@ const MOTHER_INTEREST: f32 = 0.6;
 /// a strong woman loses by being kept from hunting and fighting; one slowed by
 /// pregnancy or a baby gains when men take on the heavy work; a man without
 /// a wife may find one among the enemy's women if they live. Whoever keeps a
-/// store wants thieves punished harder; a known offender, more gently.
+/// store wants thieves punished harder; a known offender, more gently. Those
+/// who eat poorly want better.
 pub fn preference(sim: &Sim, standing: Option<f32>) -> Customs {
     let mut p = sim.norms;
     let owned = sim.store + sim.grain + crate::herds::meat(&sim.herd);
     p[HARSHNESS] += OWNER_INTEREST * owned / (owned + OWNER_HALF) - OFFENDER_INTEREST * sim.infamy;
+    p[RICH_FOOD] += POOR_FARE_INTEREST * (1.0 - crate::diet::nourished(sim.diet));
     if sim.is_female() {
         p[DIVISION] -= STRENGTH_INTEREST * (sim.t(Trait::Strength) - 50.0) / 50.0;
         p[DIVISION] += MOTHER_INTEREST * (1.0 - sim.labour);
@@ -248,6 +261,7 @@ mod tests {
             war_prep: false,
             fire: true,
             husbandry: false,
+            nutrition: false,
         };
         let mut w = World::new(cfg, 1);
         w.activate(0);
@@ -265,9 +279,9 @@ mod tests {
 
     #[test]
     fn concessions_and_gaps() {
-        let (a, b) = ([0.2, 0.9, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0], [0.5, 0.4, 1.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0]);
+        let (a, b) = ([0.2, 0.9, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0], [0.5, 0.4, 1.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0]);
         assert!((gap(a, b) - 1.05).abs() < 1e-6, "war customs weigh a quarter as much");
-        let next = towards(a, [0.8, 0.85, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0]);
+        let next = towards(a, [0.8, 0.85, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0]);
         assert!((next[0] - 0.4).abs() < 1e-6, "at most one step");
         assert!((next[1] - 0.85).abs() < 1e-6, "no further than wanted");
     }

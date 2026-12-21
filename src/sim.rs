@@ -1,5 +1,6 @@
 //! Individual sims. All ages are in months.
 
+use crate::diet;
 use crate::farm::Field;
 use crate::genes::{Genome, Trait, Traits};
 use crate::tech::{self, Knowledge};
@@ -49,10 +50,11 @@ pub enum DeathCause {
     Massacre,
     Punishment,
     Violence,
+    PoorFood,
 }
 
 impl DeathCause {
-    pub const COUNT: usize = 10;
+    pub const COUNT: usize = 11;
     pub const ALL: [DeathCause; DeathCause::COUNT] = [
         DeathCause::Starvation,
         DeathCause::ChildhoodStarvation,
@@ -64,6 +66,7 @@ impl DeathCause {
         DeathCause::Massacre,
         DeathCause::Punishment,
         DeathCause::Violence,
+        DeathCause::PoorFood,
     ];
 
     pub fn label(self) -> &'static str {
@@ -78,6 +81,7 @@ impl DeathCause {
             DeathCause::Massacre => "Killed after defeat",
             DeathCause::Punishment => "Punished to death",
             DeathCause::Violence => "Killed over a grudge",
+            DeathCause::PoorFood => "Small children weakened by poor food",
         }
     }
 }
@@ -182,6 +186,17 @@ pub struct Sim {
     /// What foraging did bring in, rest and watch included: what time in the
     /// fields takes away.
     pub brought: f32,
+    /// How rich in protein and fat the food they forage is, and that in the
+    /// store they keep; and their own diet, over a couple of years (see `diet`).
+    pub wild_fare: f32,
+    pub store_fare: f32,
+    pub diet: f32,
+    /// How well they grew on what they ate as a child, 0 to 1.
+    pub stature: f32,
+    /// Share of their household's food from each source this past year, and
+    /// the way of life that makes.
+    pub sources: [f32; crate::diet::SOURCES],
+    pub way: u8,
     /// This sim's own views of the customs (see `culture`).
     pub norms: crate::culture::Customs,
     /// Share of this sim's ancestry from each founding tribe.
@@ -293,14 +308,16 @@ impl Sim {
         }
     }
 
-    /// Bigger, tougher bodies burn more food: 0.8x to 1.2x base hunger.
+    /// Bigger, tougher bodies burn more food: 0.8x to 1.2x base hunger, and less
+    /// for those who grew up small on poor food.
     pub fn metabolism(&self) -> f32 {
-        0.8 + 0.4 * (self.t(Trait::Strength) + self.t(Trait::Constitution)) / 200.0
+        (0.8 + 0.4 * (self.t(Trait::Strength) + self.t(Trait::Constitution)) / 200.0) * diet::appetite(self)
     }
 
-    /// Food debt a sim survives: 2 to 4 months of food, by constitution.
+    /// Food debt a sim survives: 2 to 4 months of food, by constitution, and
+    /// less for those who live on poor food.
     pub fn starvation_limit(&self) -> f32 {
-        2.0 + 2.0 * self.t(Trait::Constitution) / 100.0
+        (2.0 + 2.0 * self.t(Trait::Constitution) / 100.0) * diet::fat(self)
     }
 
     /// Monthly chance of dying of old age. Rises exponentially from 40,
@@ -316,12 +333,12 @@ impl Sim {
         let years_past = (self.age - ages::SENESCENCE) as f64 / 12.0;
         let frailty = 1.5 - self.t(Trait::Constitution) as f64 / 100.0;
         let fertility_cost = 0.75 + 0.5 * self.t(Trait::Fertility) as f64 / 100.0;
-        (0.0005 * (years_past / 5.0).exp() * frailty * fertility_cost).min(1.0)
+        (0.0005 * (years_past / 5.0).exp() * frailty * fertility_cost * diet::frailty(self)).min(1.0)
     }
 
     /// Chance of dying while giving birth, lowered by constitution.
     pub fn childbirth_risk(&self) -> f64 {
-        0.02 * (1.5 - self.t(Trait::Constitution) as f64 / 100.0)
+        0.02 * (1.5 - self.t(Trait::Constitution) as f64 / 100.0) * diet::frailty(self)
     }
 
     pub fn combat_stat(&self, t: Trait) -> f32 {
@@ -333,6 +350,7 @@ impl Sim {
             * tech::combat_bonus(self.knows, &self.goods)
             * (1.0 + crate::rest::TRAIN_BONUS * self.training)
             * self.fed()
+            * diet::build(self)
     }
 
     /// A hungry body is a weak one: down to half strength at the edge of starvation.
@@ -405,6 +423,12 @@ mod tests {
             seed: 0.0,
             foraged: 0.0,
             brought: 0.0,
+            wild_fare: crate::diet::ENOUGH,
+            store_fare: crate::diet::ENOUGH,
+            diet: 1.0,
+            stature: 1.0,
+            sources: [0.0; crate::diet::SOURCES],
+            way: 0,
             labour: 1.0,
             sits_out: false,
             gift_partners: Vec::new(),
@@ -496,6 +520,12 @@ mod tests {
             seed: 0.0,
             foraged: 0.0,
             brought: 0.0,
+            wild_fare: crate::diet::ENOUGH,
+            store_fare: crate::diet::ENOUGH,
+            diet: 1.0,
+            stature: 1.0,
+            sources: [0.0; crate::diet::SOURCES],
+            way: 0,
             labour: 1.0,
             sits_out: false,
             gift_partners: Vec::new(),

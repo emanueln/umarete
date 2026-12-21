@@ -3,6 +3,7 @@
 use crate::camp;
 use crate::culture;
 use crate::genes::Trait;
+use crate::diet;
 use crate::herds;
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sim};
@@ -372,6 +373,10 @@ pub fn print_run(world: &World) {
     if world.cfg.husbandry {
         print_herds(world);
     }
+    if world.cfg.nutrition {
+        println!("--------WAYS OF LIFE---------");
+        print_ways(std::slice::from_ref(world));
+    }
     println!("--------TECHNOLOGY-----------");
     let adults: Vec<&&Sim> = living.iter().filter(|s| s.is_adult()).collect();
     println!(
@@ -481,6 +486,41 @@ pub fn print_run(world: &World) {
     }
 }
 
+/// How people fared by how they got their food, over whole runs.
+fn print_ways(worlds: &[World]) {
+    let mut ways = [diet::Way::default(); diet::WAYS];
+    for w in worlds {
+        ways.iter_mut().zip(&w.stats.ways).for_each(|(sum, w)| sum.add(w));
+    }
+    let everyone: f64 = ways.iter().map(|w| w.months).sum();
+    println!(
+        "{:<11}{:>7}{:>9}{:>8}{:>8}{:>8}{:>9}{:>9}{:>8}{:>11}{:>11}{:>8}",
+        "", "people", "stores", "grain", "herds", "body", "hungry", "diet", "size", "child dth", "adult dth", "births"
+    );
+    for (name, w) in diet::WAY_NAMES.iter().zip(&ways) {
+        if w.months < 1.0 {
+            continue;
+        }
+        let each = |x: f64| x / w.months;
+        let yearly = |n: u32, months: f64| 12_000.0 * n as f64 / months.max(1.0);
+        println!(
+            "{name:<11}{:>6.0}%{:>9.1}{:>8.1}{:>8.1}{:>8.1}{:>8.0}%{:>8.0}%{:>7.0}%{:>11.1}{:>11.1}{:>8.0}",
+            100.0 * w.months / everyone,
+            each(w.store),
+            each(w.grain),
+            each(w.hoof),
+            each(w.body),
+            100.0 * each(w.hungry),
+            100.0 * each(w.nourished),
+            100.0 * w.stature / w.adult_months.max(1.0),
+            yearly(w.child_deaths, w.child_months),
+            yearly(w.adult_deaths, w.adult_months),
+            yearly(w.births, w.fertile_months)
+        );
+    }
+    println!("Stores (their network's), grain, meat on the hoof and fat are in months of food per person; diet is how well it keeps them and size how adults grew, next to people who never lack rich food; deaths and births are per 1,000 a year (births: of women who could bear). Farmers and herders get a third of their food or more that way; hunters eat more game than plants.");
+}
+
 fn print_herds(world: &World) {
     let s = &world.stats;
     println!("--------HERDING--------------");
@@ -549,7 +589,7 @@ fn faction_sizes(world: &World, tribe: &crate::world::Tribe) -> (usize, usize) {
 pub fn print_comparison(worlds: &[World]) {
     println!("Averages over {} runs per election method:\n", worlds.len() / methods_in(worlds).len().max(1));
     print!("{:<12}{:>9}{:>8}{:>7}{:>7}{:>8}{:>10}{:>8}{:>7}{:>7}{:>6}{:>6}{:>6}{:>6}", "election", "survived", "pop", "tribes", "splits", "reign_y", "chal_won", "lifeexp", "farmed", "herded", "tech", "polyg", "div", "m/f");
-    print!("{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}", "feroc", "sp_men", "sp_wom", "sp_chi", "innov", "harsh");
+    print!("{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}", "feroc", "sp_men", "sp_wom", "sp_chi", "innov", "harsh", "restr", "rich_f");
     for t in Trait::ALL {
         print!("{:>7}", short(t));
     }
@@ -597,7 +637,11 @@ pub fn print_comparison(worlds: &[World]) {
         }
         println!();
     }
-    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment (0 to 1, by population).", Tech::COUNT);
+    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food (0 to 1, by population).", Tech::COUNT);
+    if worlds.iter().any(|w| w.cfg.nutrition) {
+        println!("Ways of life:");
+        print_ways(worlds);
+    }
     println!("Policy mix (share of months):");
     for method in methods_in(worlds) {
         let mut months = [0u32; Policy::COUNT];
@@ -939,7 +983,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     for k in 1..=founders {
         write!(out, ",line_{k},ancestry_{k}")?;
     }
-    for name in ["herded", "milked", "herders", "goats", "cattle"] {
+    for name in ["herded", "milked", "herders", "goats", "cattle", "nourished", "stature"] {
         write!(out, ",{name}")?;
     }
     writeln!(out)?;
@@ -997,7 +1041,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 let (line, blood) = y.founder_shares.get(k).copied().unwrap_or((0.0, 0.0));
                 write!(out, ",{line:.3},{blood:.3}")?;
             }
-            write!(out, ",{:.3},{:.3},{:.3},{:.1},{:.1}", y.herded, y.milked, y.herders, y.herds[0], y.herds[1])?;
+            write!(out, ",{:.3},{:.3},{:.3},{:.1},{:.1},{:.3},{:.3}", y.herded, y.milked, y.herders, y.herds[0], y.herds[1], y.nourished, y.stature)?;
             writeln!(out)?;
         }
     }

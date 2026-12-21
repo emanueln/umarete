@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{Land, NO_OWNER};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{camp, crime, culture, exchange, farm, food, herds, intertribal, life, politics, wild};
+use crate::{camp, crime, culture, diet, exchange, farm, food, herds, intertribal, life, politics, wild};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -17,6 +17,7 @@ use rand_chacha::ChaCha8Rng;
 /// One founding tribe per corner of the land at most.
 pub const MAX_FOUNDING_TRIBES: usize = 4;
 const WILD_STREAM: u64 = 0x5eed_1a4d;
+const DIET_STREAM: u64 = 0x5eed_d1e7;
 const RESTRAINT_STREAM: u64 = 0x5eed_2e57;
 const HERD_STREAM: u64 = 0x5eed_4e2d;
 
@@ -55,6 +56,8 @@ pub struct Config {
     pub fire: bool,
     /// Whether animals can be tamed and herded (see `herds`).
     pub husbandry: bool,
+    /// Whether it matters how rich food is, and not just how much (see `diet`).
+    pub nutrition: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -183,6 +186,10 @@ pub struct YearSnapshot {
     pub herded: f32,
     pub milked: f32,
     pub herders: f32,
+    /// How well people's diets keep them, and how tall adults grew, next to
+    /// people who never lacked good food.
+    pub nourished: f32,
+    pub stature: f32,
     /// Quality of the seed in the fields, per plot; 0 with no fields.
     pub seed: f32,
     /// How full each wild source is on land that tribes hold.
@@ -508,6 +515,8 @@ pub struct Stats {
     /// Animals stolen from their own people, and driven off in raids, with how
     /// many raids brought some home.
     pub animal_thefts: u32,
+    /// How people fared by how they got their food (see `diet`).
+    pub ways: [diet::Way; diet::WAYS],
     pub animals_stolen: f32,
     pub animals_raided: [f64; herds::SPECIES],
     pub herd_raids: u32,
@@ -651,6 +660,8 @@ pub struct World {
     /// Draws for taming and herding, so that a run is the same with and
     /// without them until someone invents it.
     pub herd_rng: ChaCha8Rng,
+    /// Draws for the taste for rich food, kept apart in the same way.
+    pub diet_rng: ChaCha8Rng,
     pub sims: Vec<Sim>,
     /// The tribe being stepped. Stages operate on it; between steps it is an
     /// empty placeholder and every tribe lives in `tribes`.
@@ -712,6 +723,7 @@ impl World {
             rng,
             restraint_rng: ChaCha8Rng::seed_from_u64(seed ^ RESTRAINT_STREAM),
             herd_rng: ChaCha8Rng::seed_from_u64(seed ^ HERD_STREAM),
+            diet_rng: ChaCha8Rng::seed_from_u64(seed ^ DIET_STREAM),
             sims: Vec::new(),
             tribe: Tribe::new(u32::MAX, cfg.election),
             tribes: Vec::new(),
@@ -809,6 +821,9 @@ impl World {
         }
         if self.cfg.restraint {
             tribe.customs[culture::RESTRAINT] = self.restraint_rng.gen_range(0.0..=1.0);
+        }
+        if self.cfg.nutrition {
+            tribe.customs[culture::RICH_FOOD] = self.diet_rng.gen_range(0.0..=1.0);
         }
         tribe.name = self.name_tribe(&tribe.language);
         // Founders are named in their tribe's language, so it stands in as the active tribe.
@@ -920,7 +935,12 @@ impl World {
         let parents: Vec<&Sim> = [mother, father].into_iter().flatten().map(|p| &self.sims[p as usize]).collect();
         let mut traits = genome.phenotype();
         let own = self.cfg.restraint.then_some(&mut self.restraint_rng);
-        let norms = culture::inherited(&parents, culture::of(&self.tribe), traits[Trait::Tradition], &mut self.rng, own);
+        let taste = self.cfg.nutrition.then_some(&mut self.diet_rng);
+        let norms = culture::inherited(&parents, culture::of(&self.tribe), traits[Trait::Tradition], &mut self.rng, own, taste);
+        // The unborn live off their mother.
+        let diet = mother.map_or(1.0, |m| self.sims[m as usize].diet);
+        let way = mother.map_or(1, |m| self.sims[m as usize].way);
+        let sources = mother.map_or([0.0; diet::SOURCES], |m| self.sims[m as usize].sources);
         let ancestry = std::array::from_fn(|k| {
             parents.iter().map(|p| p.ancestry[k]).sum::<f32>() / parents.len().max(1) as f32
         });
@@ -973,6 +993,12 @@ impl World {
             seed: 0.0,
             foraged: 0.0,
             brought: 0.0,
+            wild_fare: diet::ENOUGH,
+            store_fare: diet::ENOUGH,
+            diet,
+            stature: 1.0,
+            sources,
+            way,
             labour: 1.0,
             sits_out: false,
             gift_partners: Vec::new(),
@@ -1037,6 +1063,12 @@ impl World {
         self.stats.deaths[cause as usize] += 1;
         if sim.is_born() {
             self.stats.born_deaths += 1;
+            let way = &mut self.stats.ways[sim.way as usize];
+            if sim.is_adult() {
+                way.adult_deaths += 1;
+            } else {
+                way.child_deaths += 1;
+            }
             self.stats.lifespan_total += sim.age as u64;
         }
         let tail = context.map_or_else(String::new, |c| format!(" {c}"));
@@ -1345,6 +1377,7 @@ impl World {
             xs.iter().sum::<f32>() / xs.len().max(1) as f32
         };
         let strength_ratio = mean_strength(false) / mean_strength(true).max(1.0);
+        let stature = adults.iter().map(|s| s.stature).sum::<f32>() / adults.len().max(1) as f32;
         let men: Vec<_> = adults.iter().filter(|s| !s.is_female()).collect();
         let married: Vec<_> = men.iter().filter(|s| s.partner.is_some()).collect();
         let polygynous_men = married.iter().filter(|s| !s.wives.is_empty()).count() as f32 / married.len().max(1) as f32;
@@ -1423,6 +1456,8 @@ impl World {
             herded,
             milked,
             herders,
+            nourished: self.population().map(|s| diet::nourished(s.diet)).sum::<f32>() / n.max(1) as f32,
+            stature,
             tribes: self.tribes.len(),
             food_store: self.sims.iter().filter(|s| s.alive).map(|s| s.store).sum(),
             policy: largest.map(|t| t.policy).unwrap_or(Policy::Merit),
@@ -1489,6 +1524,7 @@ mod tests {
             war_prep: false,
             fire: true,
             husbandry: false,
+            nutrition: false,
         };
         World::new(cfg, 5)
     }

@@ -9,6 +9,7 @@
 
 use crate::camp;
 use crate::culture;
+use crate::diet;
 use crate::farm;
 use crate::food::{self, FOOD_PER_CAPACITY};
 use crate::genes::Trait;
@@ -28,7 +29,7 @@ pub const PLANTS: usize = 2;
 pub const NAMES: [&str; SOURCES] = ["big game", "small game and fish", "plants"];
 
 /// Each source's average share of the wild food.
-const SHARE: [f32; SOURCES] = [0.3, 0.25, 0.45];
+pub const SHARE: [f32; SOURCES] = [0.3, 0.25, 0.45];
 /// How much those shares vary from place to place, before smoothing.
 const MIX_SPREAD: f32 = 0.9;
 /// Monthly growth of a source when nearly gone: a herd takes over a decade to
@@ -266,10 +267,11 @@ fn custom(s: &Sim, division: f32) -> [f32; SOURCES] {
     [1.0 + lean, 1.0, 1.0 - lean]
 }
 
-/// How someone splits their month between the sources.
-fn split(s: &Sim, division: f32, returns: &[f32; SOURCES]) -> [f32; SOURCES] {
+/// How someone splits their month between the sources, by what each brings and
+/// what that is worth to them.
+fn split(s: &Sim, division: f32, returns: &[f32; SOURCES], worth: &[f32; SOURCES]) -> [f32; SOURCES] {
     let (able, custom) = (aptitude(s), custom(s, division));
-    let pull: [f32; SOURCES] = std::array::from_fn(|k| (able[k] * custom[k] * returns[k]).powf(CHOOSINESS));
+    let pull: [f32; SOURCES] = std::array::from_fn(|k| (able[k] * custom[k] * returns[k] * worth[k]).powf(CHOOSINESS));
     let total: f32 = pull.iter().sum();
     if total > 0.0 { pull.map(|p| p / total) } else { SHARE }
 }
@@ -281,7 +283,8 @@ fn efforts(world: &World, members: &[SimId]) -> Vec<[f32; SOURCES]> {
         .iter()
         .map(|&id| {
             let s = world.sim(id);
-            let (time, able, split) = (EFFORT * s.working_month(), aptitude(s), split(s, division, &world.tribe.returns));
+            let worth = if world.cfg.nutrition { diet::wild_worth(diet::taste(world, id)) } else { [1.0; SOURCES] };
+            let (time, able, split) = (EFFORT * s.working_month(), aptitude(s), split(s, division, &world.tribe.returns, &worth));
             std::array::from_fn(|k| time * able[k] * split[k])
         })
         .collect()
@@ -331,9 +334,11 @@ pub fn expected(world: &World, efforts: &[f32; SOURCES], time: f32) -> f32 {
 
 /// What each member brings home. Each source gives diminishing returns, like
 /// the land as a whole does without depletion, and shrinks by what is taken.
-/// Ripe wild grain goes into the gatherer's own granary; the rest is returned.
-pub fn harvest(world: &mut World, members: &[SimId], work: &[f32]) -> Vec<f32> {
+/// Ripe wild grain goes into the gatherer's own granary; the rest is returned,
+/// and noted by source in `hauls`.
+pub fn harvest(world: &mut World, members: &[SimId], work: &[f32], hauls: &mut [[f32; diet::SOURCES]]) -> Vec<f32> {
     let Some(mut wild) = world.land.wild.take() else { return vec![0.0; members.len()] };
+    let mut by_source = vec![[0.0f32; SOURCES]; members.len()];
     let division = world.tribe.customs[culture::DIVISION];
     // Each member works only as much of the month as they need to.
     // Time on watch is not spent foraging.
@@ -391,13 +396,21 @@ pub fn harvest(world: &mut World, members: &[SimId], work: &[f32]) -> Vec<f32> {
             let got = e[k] * reach[i] * per_effort;
             let keeps = if from_grain > 0.0 && stores_wild_grain(world, members[i]) { got * from_grain } else { 0.0 };
             food[i] += got - keeps;
+            by_source[i][k] = got - keeps;
             grain[i] += keeps;
         }
     }
     for (old, new) in world.tribe.returns.iter_mut().zip(returns) {
         *old = (*old + new) / 2.0;
     }
+    let own = food.clone();
     guard::poach(world, &mut wild, members, &efforts, &returns, &mut food);
+    for (i, haul) in hauls.iter_mut().enumerate() {
+        // Poachers take from each source much as they do at home.
+        let more = if own[i] > 0.0 { food[i] / own[i] } else { 1.0 };
+        *haul = diet::from_wild(by_source[i].map(|x| x * more));
+        diet::note_wild(world.sim_mut(members[i]), haul);
+    }
     world.land.wild = Some(wild);
     for (i, &id) in members.iter().enumerate() {
         let s = world.sim_mut(id);
@@ -460,6 +473,7 @@ mod tests {
             war_prep: false,
             fire: true,
             husbandry: false,
+            nutrition: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);
@@ -482,7 +496,7 @@ mod tests {
         let before: f64 = w.stats.wild_food.iter().sum();
         for _ in 0..months {
             regrow(&mut w.land);
-            harvest(w, m, &vec![1.0; m.len()]);
+            harvest(w, m, &vec![1.0; m.len()], &mut vec![[0.0; diet::SOURCES]; m.len()]);
             w.month += 1;
         }
         (w.stats.wild_food.iter().sum::<f64>() - before) as f32 / months as f32
@@ -527,13 +541,13 @@ mod tests {
         w.sim_mut(m[1]).sex = Sex::Female;
         let even = [1.0; SOURCES];
         let (man, woman) = (w.sim(m[0]).clone(), w.sim(m[1]).clone());
-        assert_eq!(split(&man, 0.0, &even), split(&woman, 0.0, &even));
-        assert!(split(&man, 0.8, &even)[BIG] > split(&woman, 0.8, &even)[BIG]);
-        assert!(split(&woman, 0.8, &even)[PLANTS] > split(&man, 0.8, &even)[PLANTS]);
-        assert!(split(&man, 0.0, &[0.2, 1.0, 1.0])[BIG] < 0.1, "nobody hunts where the game is gone");
+        assert_eq!(split(&man, 0.0, &even, &[1.0; SOURCES]), split(&woman, 0.0, &even, &[1.0; SOURCES]));
+        assert!(split(&man, 0.8, &even, &[1.0; SOURCES])[BIG] > split(&woman, 0.8, &even, &[1.0; SOURCES])[BIG]);
+        assert!(split(&woman, 0.8, &even, &[1.0; SOURCES])[PLANTS] > split(&man, 0.8, &even, &[1.0; SOURCES])[PLANTS]);
+        assert!(split(&man, 0.0, &[0.2, 1.0, 1.0], &[1.0; SOURCES])[BIG] < 0.1, "nobody hunts where the game is gone");
         let mut strong = man.clone();
         strong.traits.set(Trait::Strength, 100.0);
-        assert!(split(&strong, 0.0, &even)[BIG] > split(&man, 0.0, &even)[BIG]);
+        assert!(split(&strong, 0.0, &even, &[1.0; SOURCES])[BIG] > split(&man, 0.0, &even, &[1.0; SOURCES])[BIG]);
         let mut archer = man.clone();
         archer.knows = tech::with(&[Tech::Cordage, Tech::SpearThrower, Tech::Bow]);
         archer.goods[tech::Artifact::Bow as usize] = 1;
@@ -563,7 +577,7 @@ mod tests {
         while !GRAIN_RIPE.contains(&farm::local_month(&w)) {
             w.month += 1;
         }
-        let food = harvest(&mut w, &m, &vec![1.0; m.len()]);
+        let food = harvest(&mut w, &m, &vec![1.0; m.len()], &mut vec![[0.0; diet::SOURCES]; m.len()]);
         assert!(w.sim(m[0]).grain > 0.0 && w.sim(m[1]).grain == 0.0);
         assert!((w.sim(m[0]).grain + food[0] - food[1]).abs() < 0.05, "stored, not extra");
         assert_eq!(w.sim(m[0]).seed, farm::WILD_SEED);
@@ -571,14 +585,14 @@ mod tests {
         let field = farm::Field { cell: 0, plots: 1, sown: Some(1), growth: 0.0, seed: 0.8, density: 1.0 };
         w.sim_mut(m[0]).fields = vec![field];
         w.sim_mut(m[0]).seed = 0.8;
-        harvest(&mut w, &m, &vec![1.0; m.len()]);
+        harvest(&mut w, &m, &vec![1.0; m.len()], &mut vec![[0.0; diet::SOURCES]; m.len()]);
         assert_eq!(w.sim(m[0]).seed, 0.8);
         w.sim_mut(m[0]).fields.clear();
         w.sim_mut(m[0]).grain = 0.0;
         while GRAIN_RIPE.contains(&farm::local_month(&w)) {
             w.month += 1;
         }
-        harvest(&mut w, &m, &vec![1.0; m.len()]);
+        harvest(&mut w, &m, &vec![1.0; m.len()], &mut vec![[0.0; diet::SOURCES]; m.len()]);
         assert_eq!(w.sim(m[0]).grain, 0.0, "only in season");
     }
 

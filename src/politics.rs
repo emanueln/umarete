@@ -259,6 +259,7 @@ pub fn chief_died(world: &mut World) {
             Some(DeathCause::Violence) => "was murdered",
             Some(DeathCause::Childbirth) => "died in childbirth",
             Some(DeathCause::Starvation) | Some(DeathCause::ChildhoodStarvation) => "starved",
+            Some(DeathCause::PoorFood) => "died small, of poor food",
             Some(DeathCause::MotherDied) => "died with her mother",
             Some(DeathCause::OldAge) => "died of old age",
             None => "died",
@@ -1108,6 +1109,7 @@ mod tests {
             war_prep: false,
             fire: true,
             husbandry: false,
+            nutrition: false,
         };
         let mut w = World::new(cfg, 42);
         w.activate(0);

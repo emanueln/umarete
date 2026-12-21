@@ -69,6 +69,7 @@ fn cause(c: DeathCause) -> &'static str {
         DeathCause::Massacre => "massacred",
         DeathCause::Punishment => "punished to death",
         DeathCause::Violence => "killed over a grudge",
+        DeathCause::PoorFood => "died small, of poor food",
     }
 }
 
@@ -239,6 +240,7 @@ mod tests {
             war_prep: false,
             fire: true,
             husbandry: false,
+            nutrition: false,
         };
         let mut w = World::new(cfg, 5);
         w.run();

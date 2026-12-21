@@ -54,7 +54,7 @@ struct Share {
 
 /// Who shares what `id` brings home: their network if it pools, else their
 /// household.
-fn sharers(world: &World, members: &[SimId], id: SimId) -> SimId {
+pub fn sharers(world: &World, members: &[SimId], id: SimId) -> SimId {
     let s = world.sim(id);
     let here = |p: SimId| world.sim(p).alive && members.binary_search(&p).is_ok();
     let id = if s.is_adult() { id } else { [s.mother, s.father].into_iter().flatten().find(|&p| here(p)).unwrap_or(id) };
@@ -434,6 +434,7 @@ mod tests {
             war_prep: true,
             fire: true,
             husbandry: false,
+            nutrition: false,
         };
         let mut w = World::new(cfg, 4);
         w.activate(0);
@@ -470,7 +471,7 @@ mod tests {
                 w.sim_mut(id).store = store;
             }
             let worked = work(&w, &m);
-            let food: f32 = crate::wild::harvest(&mut w, &m, &worked).iter().sum();
+            let food: f32 = crate::wild::harvest(&mut w, &m, &worked, &mut vec![[0.0; crate::diet::SOURCES]; m.len()]).iter().sum();
             (food, w.sim(m[0]).foraged)
         };
         let (busy, idle) = (take(0.0), take(100.0));

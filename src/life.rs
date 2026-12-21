@@ -443,6 +443,8 @@ pub fn aging_stage(world: &mut World) {
         if age == ages::BIRTH {
             world.stats.births += 1;
             if let Some(m) = mother {
+                let way = world.sim(m).way as usize;
+                world.stats.ways[way].births += 1;
                 world.sim_mut(m).carrying = None;
                 let mother = world.sim(m);
                 let care = if tech::healer_near(world, mother) { tech::HERBAL_CHILDBIRTH } else { 1.0 };
@@ -492,6 +494,7 @@ mod tests {
             war_prep: false,
             fire: true,
             husbandry: false,
+            nutrition: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -896,6 +899,7 @@ mod tests {
             war_prep: false,
             fire: true,
             husbandry: false,
+            nutrition: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -935,6 +939,7 @@ mod tests {
             war_prep: false,
             fire: true,
             husbandry: false,
+            nutrition: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

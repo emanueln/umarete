@@ -9,7 +9,7 @@ use crate::genes::Trait;
 use crate::politics::{self, Policy};
 use crate::sim::{DeathCause, SimId, ages, base_hunger};
 use crate::rest;
-use crate::{camp, culture, farm, herds, social, wild};
+use crate::{camp, culture, diet, farm, herds, social, wild};
 use crate::tech::{self, Tech};
 use crate::world::World;
 use rand::Rng;
@@ -115,23 +115,30 @@ pub fn food_stage(world: &mut World) {
             world.stats.adult_turns += 1;
         }
     }
+    let mut hauls = vec![[0.0f32; diet::SOURCES]; members.len()];
     let mut production = if world.cfg.depletion {
-        wild::harvest(world, &members, &work)
+        wild::harvest(world, &members, &work, &mut hauls)
     } else {
         let production = harvest(world, &members, &work);
         for ((&id, &amount), &w) in members.iter().zip(&production).zip(&work) {
             world.sim_mut(id).note_foraged(amount / w, amount);
+        }
+        for (haul, amount) in hauls.iter_mut().zip(&production) {
+            *haul = diet::from_wild(wild::SHARE.map(|s| s * amount));
         }
         production
     };
     for &amount in &production {
         world.stats.foraged += amount as f64;
     }
-    for (food, ration) in production.iter_mut().zip(farm::rations(world, &members)) {
-        *food += ration;
+    for (i, ration) in farm::rations(world, &members).into_iter().enumerate() {
+        production[i] += ration;
+        let farms = !world.sim(members[i]).fields.is_empty();
+        hauls[i][if farms { diet::CROPS } else { diet::WILD_GRAIN }] += ration;
     }
-    for (food, more) in production.iter_mut().zip(herds::produce(world, &members)) {
-        *food += more;
+    for (i, more) in herds::produce(world, &members).into_iter().enumerate() {
+        production[i] += more;
+        hauls[i][diet::HERDS] += more;
     }
     let recovery: Vec<f32> = members.iter().map(|&id| (world.sim(id).starvation + 1.0).max(0.0)).collect();
     // Dense SimId -> member position table, reused across months to avoid
@@ -215,6 +222,9 @@ pub fn food_stage(world: &mut World) {
     }
     beg(world, &ctx, &mut alloc);
     eat(world, &ctx, &alloc);
+    if world.cfg.nutrition {
+        diet::meals(world, &members, &needs, &hauls);
+    }
     rest::spend_free_time(world, &members, &work);
     for &id in &members {
         index[id as usize] = NOT_MEMBER;
@@ -725,6 +735,7 @@ mod tests {
             war_prep: false,
             fire: true,
             husbandry: false,
+            nutrition: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

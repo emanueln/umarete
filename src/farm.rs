@@ -15,6 +15,7 @@
 //! share when they set up house. Whoever starves, is robbed of it all or loses
 //! their grain starts over.
 
+use crate::diet;
 use crate::camp;
 use crate::food;
 use crate::marriage;
@@ -291,10 +292,12 @@ fn crop_on(world: &World, adults: &[SimId], seed: f32, cell: usize) -> f32 {
 }
 
 /// Whether a plot bringing `crop` beats the food that tending it takes away:
-/// what the household's foraging has actually been bringing in.
+/// what the household's foraging has actually been bringing in, and how much
+/// better it likes that.
 fn pays(world: &World, adults: &[SimId], crop: f32) -> bool {
     let per_month = adults.iter().map(|&a| world.sim(a).brought).sum::<f32>() / adults.len() as f32;
-    crop > PLOT_LABOUR * GROWING as f32 * per_month * WORTHWHILE
+    let worth = diet::next_to_foraging(world, adults, diet::CROPS);
+    crop * worth > PLOT_LABOUR * GROWING as f32 * per_month * WORTHWHILE
 }
 
 /// Put grain of some quality into someone's granary, mixing with what is there.
@@ -661,6 +664,7 @@ mod tests {
             war_prep: false,
             fire: true,
             husbandry: false,
+            nutrition: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

@@ -383,6 +383,42 @@ keeping animals while the loss of game falls on everyone.
 `--no-husbandry` turns it off. Taming draws its own random numbers, so runs with
 and without it are the same until someone invents it.
 
+## What food is made of
+
+Food differs in how much **protein and fat** it holds, next to meat: game, fish,
+milk and meat from herds 1, wild plants 0.35, wild grain and crops 0.15. People
+who share food eat alike: first what came in this month, then what is in store.
+A store remembers how rich its food is, except that food that is stolen, given
+away or paid as tribute counts as what the taker already had.
+
+**The body** follows the diet of the last 2 years or so. A diet of 0.5 or more
+wants for nothing; more does no further good. Below that, in proportion to what
+is missing (all of it at 0):
+
+- up to twice the risk of dying of old age and in childbirth;
+- up to 30% less food debt survived in a famine;
+- up to 1% a month of children under 5 die;
+- children grow up smaller: up to 30% weaker in a fight, for good, though they
+  also need up to 15% less food.
+
+**The choice** is a custom, the **taste for rich food** (0 to 1), learned,
+argued over and passed on like the others. A household goes half by its own view
+and half by its tribe's custom. At 0 all food is worth the same. At 1 meat and
+milk count for 1.6 times their amount, plants 0.82 and grain 0.58. That sways
+how people split their time between hunting and gathering, whether fields pay,
+and whether a herd does. Hunger dulls it: someone a month in debt takes whatever
+fills them. People who eat poorly want the custom to value good food more.
+
+The report compares **ways of life**: farmers and herders get a third of their
+household's food or more from fields or herds, hunters more from game than from
+plants, and gatherers the rest. In 48 runs of 300 years, foragers had about 2
+months of food in store per person, farmers about 7 and 3 more of grain, and
+herders about 8 and 11 more on the hoof.
+
+Left out: sickness (poor food would make it worse), vitamins, and hard-won
+tastes, as when people copy a tribe that looks healthier. `--no-nutrition` turns
+it all off.
+
 ## Between tribes
 
 Every pair of tribes has a **relation** from -1 (hostile) to 1 (friendly). Raids
@@ -522,12 +558,14 @@ living descendants while a sister line lives on.
 
 ## Customs and their politics
 
-A tribe has eight **customs**, each 0 to 1: **polygyny** (below), the **division
+A tribe has ten **customs**, each 0 to 1: **polygyny** (below), the **division
 of labour** by sex, **ferocity** in war, how many of a beaten enemy's
 **men**, **women** and **children** are spared, and **innovation**, the value a
 tribe puts on its clever people: zeal in tinkering and crafting, teaching
 occasions, and store-backed materials for hungry tinkerers. The eighth is
-**harshness**, how hard it punishes crime (see Crime). Founders' customs are random.
+**harshness**, how hard it punishes crime (see Crime). Two more have sections of
+their own: **restraint** (see Enough) and the **taste for rich food** (see What
+food is made of). Founders' customs are random.
 
 **Ferocity** runs from hit and run (0) to a fight to the last enemy (1):
 
