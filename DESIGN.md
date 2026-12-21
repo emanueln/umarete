@@ -434,6 +434,16 @@ belong to a parent's network.
   Allies back each other in bids and challenges. An alliance lasts while both
   are still independent faction leaders.
 
+A **lieutenant** is an adult who follows a patron and has at least 3 adults in
+their own following, counting themselves. Lieutenants can be nested, and someone
+counts in the following of every lieutenant above them. Each month the
+simulation measures each lieutenant's size, strength, hunger and preferred
+customs, and how restless they are with their network: hunger beyond the rest of
+the network, plus how far their preferred customs are from the network's beyond
+tolerance. The report shows how many lieutenants there are, the average size of
+their followings, how often they are restless, and the deepest network in
+levels. Lieutenants are measured only for now; they do not act on it.
+
 ## Leadership
 
 A tribe **doesn't need a chief**. Without one, food runs on merit and patronage.

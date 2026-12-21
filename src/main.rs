@@ -7,6 +7,7 @@ mod food;
 mod genes;
 mod intertribal;
 mod land;
+mod lieutenants;
 mod life;
 mod marriage;
 mod names;

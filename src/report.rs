@@ -108,6 +108,17 @@ pub fn print_run(world: &World) {
         "Factions that split off: {} ({} migrated to open land); tribes died out or conquered: {}",
         s.splits, s.migrations, s.tribes_extinct
     );
+    let lieutenants_per_network =
+        if s.network_months > 0 { s.lieutenant_months as f32 / s.network_months as f32 } else { 0.0 };
+    let following_size =
+        if s.lieutenant_months > 0 { s.lieutenant_followers as f32 / s.lieutenant_months as f32 } else { 0.0 };
+    println!(
+        "Lieutenants: {:.2} per network, {:.1} in their following on average; {:.0}% of lieutenant-months restless; deepest network {} levels",
+        lieutenants_per_network,
+        following_size,
+        pct(s.restless_lieutenant_months, s.lieutenant_months),
+        s.deepest_network
+    );
 
     println!("--------BETWEEN TRIBES-------");
     println!("Land claimed by expanding tribes: {} parcels", s.expansions);

@@ -6,6 +6,7 @@ use crate::combat;
 use crate::genes::Trait;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::culture;
+use crate::lieutenants;
 use crate::social::{self, Factions, kin_join_chance, kin_of};
 use crate::world::World;
 use clap::ValueEnum;
@@ -137,6 +138,7 @@ pub fn politics_stage(world: &mut World) {
     culture::conform(world);
     let prefs = culture::network_preferences(world, &factions);
     culture::update_customs(world, &factions, &prefs);
+    lieutenants::update_unrest(world, &factions, &prefs);
     if world.tribe.chief.is_none() {
         if !world.tribe.vacated_network.is_empty() {
             succession(world, &factions);

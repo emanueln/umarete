@@ -169,6 +169,16 @@ pub struct Stats {
     pub alliances_formed: u32,
     /// Factions that left to found their own tribe.
     pub splits: u32,
+    /// Lieutenant-months: sub-network leaders, summed over the run.
+    pub lieutenant_months: u32,
+    /// Adults in those lieutenants' followings, summed over the run.
+    pub lieutenant_followers: u32,
+    /// Lieutenant-months with unrest above `lieutenants::RESTLESS_THRESHOLD`.
+    pub restless_lieutenant_months: u32,
+    /// Network-months of networks with at least two adults.
+    pub network_months: u32,
+    /// Deepest patronage chain in levels (a root with direct clients is 2).
+    pub deepest_network: u32,
     /// Split-off bands that settled open land rather than carving up the old.
     pub migrations: u32,
     pub tribes_extinct: u32,
@@ -492,6 +502,7 @@ impl World {
             wives: Vec::new(),
             patron: None,
             grievance: 0.0,
+            unrest: 0.0,
             prestige: 0.0,
             store: 0.0,
             debt: 0.0,
