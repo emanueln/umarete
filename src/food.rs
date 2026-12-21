@@ -9,7 +9,7 @@ use crate::genes::Trait;
 use crate::politics::{self, Policy};
 use crate::sim::{DeathCause, SimId, ages, base_hunger};
 use crate::rest;
-use crate::{camp, culture, farm, social, wild};
+use crate::{camp, culture, farm, herds, social, wild};
 use crate::tech::{self, Tech};
 use crate::world::World;
 use rand::Rng;
@@ -129,6 +129,9 @@ pub fn food_stage(world: &mut World) {
     }
     for (food, ration) in production.iter_mut().zip(farm::rations(world, &members)) {
         *food += ration;
+    }
+    for (food, meat) in production.iter_mut().zip(herds::slaughter(world, &members)) {
+        *food += meat;
     }
     let recovery: Vec<f32> = members.iter().map(|&id| (world.sim(id).starvation + 1.0).max(0.0)).collect();
     // Dense SimId -> member position table, reused across months to avoid
@@ -721,6 +724,7 @@ mod tests {
             restraint: false,
             war_prep: false,
             fire: true,
+            husbandry: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

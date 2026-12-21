@@ -115,9 +115,16 @@ pub fn whole(land: &Land, wild: &Wild, c: usize, k: usize) -> f32 {
     4.0 * sustainable(land, wild, c, k) / REGROWTH[k]
 }
 
+/// Share of a parcel's wild food left by herds crowding it out, where wild
+/// food doesn't run out.
+pub fn spared(crowded_out: &[f32; SOURCES]) -> f32 {
+    1.0 - SHARE.iter().zip(crowded_out).map(|(s, x)| s * x).sum::<f32>()
+}
+
 /// A month's regrowth everywhere, with some animals and seed wandering in from
 /// next door. Recently burned land regrows faster (ash and open ground) and
-/// draws big game in; the pulse fades over `BURN_MONTHS`.
+/// draws big game in; the pulse fades over `BURN_MONTHS`. Where herds graze,
+/// stocks grow back less far.
 pub fn regrow(land: &mut Land) {
     let Some(mut wild) = land.wild.take() else { return };
     let before = wild.stock.clone();
@@ -129,7 +136,7 @@ pub fn regrow(land: &mut Land) {
             let next_door = around.iter().map(|&n| before[n][k]).sum::<f32>() / around.len().max(1) as f32;
             let growth = if burned { REGROWTH[k] * BURN_REGROWTH[k] } else { REGROWTH[k] };
             let wandering = if burned && k == BIG { WANDERING * BURN_WANDERING } else { WANDERING };
-            stock[k] = (s + growth * s * (1.0 - s) + wandering * (next_door - s)).clamp(0.0, 1.0);
+            stock[k] = (s + growth * s * (land.uncrowded(c, k) - s) + wandering * (next_door - s)).clamp(0.0, 1.0);
         }
     }
     for b in &mut land.burned {
@@ -452,6 +459,7 @@ mod tests {
             restraint: false,
             war_prep: false,
             fire: true,
+            husbandry: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

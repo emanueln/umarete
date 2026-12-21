@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{Land, NO_OWNER};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{camp, crime, culture, exchange, farm, food, intertribal, life, politics, wild};
+use crate::{camp, crime, culture, exchange, farm, food, herds, intertribal, life, politics, wild};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -18,6 +18,7 @@ use rand_chacha::ChaCha8Rng;
 pub const MAX_FOUNDING_TRIBES: usize = 4;
 const WILD_STREAM: u64 = 0x5eed_1a4d;
 const RESTRAINT_STREAM: u64 = 0x5eed_2e57;
+const HERD_STREAM: u64 = 0x5eed_4e2d;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -52,6 +53,8 @@ pub struct Config {
     pub war_prep: bool,
     /// Whether controlled fire can be invented (see `wild`).
     pub fire: bool,
+    /// Whether animals can be tamed and herded (see `herds`).
+    pub husbandry: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -174,6 +177,11 @@ pub struct YearSnapshot {
     pub by_land: [[f32; 3]; 2],
     pub from_restrained: u32,
     pub from_unrestrained: u32,
+    /// Animals of each kind kept, share of the year's food that was their meat,
+    /// and of adults in households with a herd.
+    pub herds: herds::Herd,
+    pub herded: f32,
+    pub herders: f32,
     /// Quality of the seed in the fields, per plot; 0 with no fields.
     pub seed: f32,
     /// How full each wild source is on land that tribes hold.
@@ -486,6 +494,16 @@ pub struct Stats {
     /// Grain sown, and times someone was given better seed.
     pub seed_sown: f64,
     pub seed_gifts: u32,
+    /// Animals slaughtered and lost for want of pasture, and the meat, by kind.
+    pub slaughtered: [f64; herds::SPECIES],
+    pub starved_animals: [f64; herds::SPECIES],
+    pub meat: [f64; herds::SPECIES],
+    /// Herds started by taming wild animals or with a gift, and those that
+    /// passed to an heir; and the first tribe to keep one, with the year.
+    pub herds_tamed: u32,
+    pub herds_given: u32,
+    pub herds_inherited: u32,
+    pub first_herd: Option<(u32, String)>,
     pub plots_cleared: u32,
     pub plots_inherited: u32,
     pub first_farm: Option<(u32, String)>,
@@ -619,6 +637,9 @@ pub struct World {
     pub rng: ChaCha8Rng,
     /// Draws for the restraint custom, kept apart from the rest.
     pub restraint_rng: ChaCha8Rng,
+    /// Draws for taming and herding, so that a run is the same with and
+    /// without them until someone invents it.
+    pub herd_rng: ChaCha8Rng,
     pub sims: Vec<Sim>,
     /// The tribe being stepped. Stages operate on it; between steps it is an
     /// empty placeholder and every tribe lives in `tribes`.
@@ -660,6 +681,7 @@ pub struct World {
     year_hunger: (f32, f32),
     /// Food foraged and harvested up to the last yearly record.
     food_recorded: (f64, f64),
+    meat_recorded: f64,
     /// Camp moves counted up to the last yearly snapshot.
     moves_recorded: u32,
     land_recorded: (f64, [[f64; 5]; 2]),
@@ -678,6 +700,7 @@ impl World {
             seed,
             rng,
             restraint_rng: ChaCha8Rng::seed_from_u64(seed ^ RESTRAINT_STREAM),
+            herd_rng: ChaCha8Rng::seed_from_u64(seed ^ HERD_STREAM),
             sims: Vec::new(),
             tribe: Tribe::new(u32::MAX, cfg.election),
             tribes: Vec::new(),
@@ -701,6 +724,7 @@ impl World {
             index_scratch: Vec::new(),
             year_hunger: (0.0, 0.0),
             food_recorded: (0.0, 0.0),
+            meat_recorded: 0.0,
             moves_recorded: 0,
             land_recorded: (0.0, [[0.0; 5]; 2]),
             work_recorded: (0.0, 0),
@@ -928,11 +952,13 @@ impl World {
             goods: [0; tech::Artifact::COUNT],
             tinkering: false,
             farming: 0.0,
+            herding: 0.0,
             free_time: 0.0,
             training: 0.0,
             project: None,
             fields: Vec::new(),
             grain: 0.0,
+            herd: [0.0; herds::SPECIES],
             seed: 0.0,
             foraged: 0.0,
             brought: 0.0,
@@ -1089,6 +1115,7 @@ impl World {
             self.land.new_year(&mut self.rng);
         }
         farm::survey(self);
+        herds::survey(self);
         wild::regrow(&mut self.land);
         guard::survey(self);
         for t in 0..self.tribes.len() {
@@ -1113,6 +1140,7 @@ impl World {
             camp::camp_stage(self);
             wild::burn_stage(self);
             farm::farm_stage(self);
+            herds::herd_stage(self);
             food::food_stage(self);
             self.note_land();
             life::handle_deaths(self);
@@ -1314,7 +1342,13 @@ impl World {
         let farmers = farmers as f32 / adults.len().max(1) as f32;
         let wild = (self.stats.foraged - self.food_recorded.0) as f32;
         let crops = (self.stats.crops - self.food_recorded.1) as f32;
-        let farmed = crops / (wild + crops).max(1.0);
+        let meat = (self.stats.meat.iter().sum::<f64>() - self.meat_recorded) as f32;
+        let farmed = crops / (wild + crops + meat).max(1.0);
+        let herded = meat / (wild + crops + meat).max(1.0);
+        let keeps = |s: &Sim| herds::has_any(&s.herd);
+        let herders = adults.iter().filter(|s| keeps(s) || s.partner.is_some_and(|p| keeps(self.sim(p)))).count();
+        let herders = herders as f32 / adults.len().max(1) as f32;
+        let herds = std::array::from_fn(|k| self.population().map(|s| s.herd[k]).sum());
         let sown: Vec<(f32, f32)> =
             self.population().flat_map(|s| &s.fields).map(|f| (f.plots as f32, f.plots as f32 * f.seed)).collect();
         let seed = sown.iter().map(|x| x.1).sum::<f32>() / sown.iter().map(|x| x.0).sum::<f32>().max(1.0);
@@ -1323,7 +1357,7 @@ impl World {
             let held: Vec<usize> = self.tribes.iter().flat_map(|t| t.cells.iter().copied()).collect();
             stocks = std::array::from_fn(|k| held.iter().map(|&c| w.stock[c][k]).sum::<f32>() / held.len().max(1) as f32);
         }
-        let food = (wild + crops) / 12.0 / n.max(1) as f32;
+        let food = (wild + crops + meat) / 12.0 / n.max(1) as f32;
         let work = ((self.stats.worked - self.work_recorded.0) / (self.stats.adult_turns - self.work_recorded.1).max(1) as f64) as f32;
         self.work_recorded = (self.stats.worked, self.stats.adult_turns);
         let held: f32 = self.tribes.iter().flat_map(|t| &t.cells).map(|&c| self.land.fertility[c] * self.land.parcel_capacity).sum();
@@ -1349,6 +1383,7 @@ impl World {
         });
         self.land_recorded = (self.stats.poached, self.stats.by_land);
         self.food_recorded = (self.stats.foraged, self.stats.crops);
+        self.meat_recorded = self.stats.meat.iter().sum();
         let all_moves = self.stats.camp_moves[0] + self.stats.camp_moves[1];
         let moves = (all_moves - self.moves_recorded) as f32 / self.tribes.len().max(1) as f32;
         self.moves_recorded = all_moves;
@@ -1370,6 +1405,9 @@ impl World {
         self.stats.yearly.push(YearSnapshot {
             year: self.month / 12,
             population: n,
+            herds,
+            herded,
+            herders,
             tribes: self.tribes.len(),
             food_store: self.sims.iter().filter(|s| s.alive).map(|s| s.store).sum(),
             policy: largest.map(|t| t.policy).unwrap_or(Policy::Merit),
@@ -1435,6 +1473,7 @@ mod tests {
             restraint: false,
             war_prep: false,
             fire: true,
+            husbandry: false,
         };
         World::new(cfg, 5)
     }

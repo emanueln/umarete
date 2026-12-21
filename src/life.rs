@@ -37,6 +37,7 @@ pub fn handle_deaths(world: &mut World) {
         }
         world.stats.defaulted += debt;
         crate::farm::inherit(world, id);
+        crate::herds::inherit(world, id);
         // An unborn child dies with its mother.
         if let Some(fetus) = world.sim(id).carrying {
             world.kill(fetus, DeathCause::MotherDied);
@@ -453,6 +454,7 @@ pub fn aging_stage(world: &mut World) {
         }
         if age == ages::ADULT {
             crate::farm::set_up_house(world, id);
+            crate::herds::set_up_house(world, id);
         }
         let sim = world.sim(id);
         let risk = sim.old_age_risk() * if sim.age >= ages::SENESCENCE && tech::healer_near(world, sim) { tech::HERBAL_AGEING } else { 1.0 };
@@ -489,6 +491,7 @@ mod tests {
             restraint: false,
             war_prep: false,
             fire: true,
+            husbandry: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -892,6 +895,7 @@ mod tests {
             restraint: false,
             war_prep: false,
             fire: true,
+            husbandry: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -930,6 +934,7 @@ mod tests {
             restraint: false,
             war_prep: false,
             fire: true,
+            husbandry: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

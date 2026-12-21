@@ -141,6 +141,7 @@ mod tests {
             restraint: false,
             war_prep: false,
             fire: true,
+            husbandry: false,
         };
         let mut w = World::new(cfg, 1);
         let m = w.tribes[0].members.clone();

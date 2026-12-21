@@ -6,7 +6,8 @@
 //! capacity is the sum of its parcels' yields.
 
 use crate::farm;
-use crate::wild::Wild;
+use crate::herds;
+use crate::wild::{self, Wild};
 use rand::Rng;
 
 pub const NO_OWNER: u32 = u32::MAX;
@@ -51,6 +52,10 @@ pub struct Land {
     pub fort: Vec<f32>,
     /// Months of post-burn regrowth remaining on each parcel, 0 if unburned (see `wild`).
     pub burned: Vec<u32>,
+    /// Share of each parcel's pasture that herds eat, over 1 when there are too
+    /// many, and the share of each wild source they crowd out (see `herds`).
+    pub grazed: Vec<f32>,
+    pub crowded_out: Vec<[f32; wild::SOURCES]>,
     /// Id of the tribe holding each parcel, or NO_OWNER.
     pub owner: Vec<u32>,
 }
@@ -72,6 +77,8 @@ impl Land {
             poached: vec![0.0; n],
             fort: vec![0.0; n],
             burned: vec![0; n],
+            grazed: vec![0.0; n],
+            crowded_out: vec![[0.0; wild::SOURCES]; n],
             owner: vec![NO_OWNER; n],
         };
         land.season_phase = land.regional_noise(rng).into_iter().map(|v| v * SEASON_SHIFT).collect();
@@ -95,13 +102,18 @@ impl Land {
     }
 
     pub fn health(&self, c: usize) -> f32 {
-        self.wild.as_ref().map_or(1.0, |w| w.health(c))
+        self.wild.as_ref().map_or_else(|| wild::spared(&self.crowded_out[c]), |w| w.health(c))
     }
 
     /// People a parcel's uncleared land feeds in an average year at its best.
     pub fn wild_area(&self, c: usize) -> f32 {
         let wild = 1.0 - self.plots[c] as f32 * farm::WILD_PER_PLOT / self.parcel_capacity;
         self.parcel_capacity * self.fertility[c] * wild
+    }
+
+    /// How full a wild source gets on a parcel, next to one without herds.
+    pub fn uncrowded(&self, c: usize, source: usize) -> f32 {
+        1.0 - self.crowded_out[c][source]
     }
 
     pub fn len(&self) -> usize {
@@ -207,10 +219,10 @@ impl Land {
         self.parcel_capacity * self.fertility[c] * self.weather[c] * wild * self.health(c)
     }
 
-    /// This year's carrying capacity of a parcel: wild food and crops.
+    /// This year's carrying capacity of a parcel: wild food, crops and herds.
     pub fn yield_of(&self, c: usize) -> f32 {
         let crops = self.crops[c] * farm::crop_yield(self.fertility[c], self.weather[c]);
-        self.wild_yield(c) + crops
+        self.wild_yield(c) + crops + herds::feeds(self, c)
     }
 
     pub fn wild_capacity(&self, cells: &[usize]) -> f32 {

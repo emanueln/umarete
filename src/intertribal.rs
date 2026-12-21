@@ -9,7 +9,7 @@ use crate::camp;
 use crate::genes::Trait;
 use crate::land::NO_OWNER;
 use crate::culture::{self, Customs};
-use crate::{exchange, farm, life, marriage};
+use crate::{exchange, farm, herds, life, marriage};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
 use crate::tech::Artifact;
@@ -761,6 +761,7 @@ fn plunder(world: &mut World, a: usize, b: usize, target: Option<usize>, leader:
             s.alive && s.is_adult() && world.tribes[b].members.contains(&id)
         });
         let captured_from = respondent.map(|id| (id, world.tribes[b].id));
+        herds::leave_behind(world, b, captive);
         move_sim(world, b, a, captive);
         let s = world.sim_mut(captive);
         s.patron = Some(leader);
@@ -1304,6 +1305,7 @@ mod tests {
             restraint: false,
             war_prep: false,
             fire: true,
+            husbandry: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -1721,6 +1723,7 @@ mod tests {
             restraint: false,
             war_prep: false,
             fire: true,
+            husbandry: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();

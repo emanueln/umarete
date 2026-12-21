@@ -82,7 +82,7 @@ pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
         let share = shares.entry(key).or_default();
         share.need += food::need(world, id);
         share.have += s.store + s.grain + (-s.starvation).max(0.0);
-        share.reach += s.foraged * (1.0 - s.farming) * season;
+        share.reach += s.foraged * (1.0 - s.away()) * season;
         share.hungry |= s.starvation > 0.0;
     }
     let chief = world.tribe.chief.filter(|&c| world.sim(c).alive);
@@ -433,6 +433,7 @@ mod tests {
             restraint: true,
             war_prep: true,
             fire: true,
+            husbandry: false,
         };
         let mut w = World::new(cfg, 4);
         w.activate(0);

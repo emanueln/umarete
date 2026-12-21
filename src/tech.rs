@@ -32,6 +32,7 @@ pub enum Tech {
     BronzeWeapon,
     Fortification,
     Fire,
+    Husbandry,
 }
 
 /// A physical thing made with a craft, held and used one at a time.
@@ -158,7 +159,7 @@ pub fn has(goods: &[u8; Artifact::COUNT], artifact: Artifact) -> bool {
 pub type Knowledge = u16;
 
 impl Tech {
-    pub const COUNT: usize = 15;
+    pub const COUNT: usize = 16;
     pub const ALL: [Tech; Tech::COUNT] = [
         Tech::Cordage,
         Tech::SpearThrower,
@@ -175,6 +176,7 @@ impl Tech {
         Tech::BronzeWeapon,
         Tech::Fortification,
         Tech::Fire,
+        Tech::Husbandry,
     ];
 
     pub fn name(self) -> &'static str {
@@ -194,6 +196,7 @@ impl Tech {
             Tech::BronzeWeapon => "bronze weapon",
             Tech::Fortification => "fortifications",
             Tech::Fire => "controlled fire",
+            Tech::Husbandry => "animal husbandry",
         }
     }
 
@@ -207,6 +210,7 @@ impl Tech {
             Tech::Armor => &[Tech::Clothing],
             Tech::BronzeWeapon => &[Tech::GrindingStone, Tech::Smoking],
             Tech::Fortification => &[Tech::GrindingStone],
+            Tech::Husbandry => &[Tech::SpearThrower, Tech::Cordage],
             _ => &[],
         }
     }
@@ -486,6 +490,33 @@ fn sponsorship(world: &mut World, id: SimId) -> Option<SimId> {
     (world.sim(head).store >= TINKER_FOOD).then_some(head)
 }
 
+/// Someone works out a technique for themself.
+fn invent(world: &mut World, id: SimId, t: Tech) {
+    let sim = world.sim_mut(id);
+    sim.knows |= t.bit();
+    sim.prestige += INVENT_PRESTIGE;
+    world.stats.inventions[t as usize] += 1;
+    let first_anywhere = world.stats.first_invented[t as usize].is_none();
+    let who = world.sim(id).name.clone();
+    if first_anywhere {
+        world.stats.first_invented[t as usize] = Some((world.month / 12, who.clone(), world.tribe.name.clone()));
+    }
+    let tribe = world.tribe.id;
+    if world.chronicle_invention(tribe, t as usize) {
+        let what = match t.name() {
+            n @ ("bow" | "spear-thrower" | "grinding stone" | "shield" | "bronze weapon") => format!("the {n}"),
+            n => n.to_string(),
+        };
+        let (who, whose) = (crate::world::person(id), crate::world::people(tribe));
+        let text = if first_anywhere {
+            format!("{who} of the {whose} worked out {what}, which nobody anywhere had known")
+        } else {
+            format!("{who} worked out {what} for the {whose}")
+        };
+        world.chronicle(crate::world::ChronicleKind::Discovery, if first_anywhere { 3 } else { 1 }, tribe, text);
+    }
+}
+
 /// Tinkering, invention, crafting, wear and teaching within the active tribe.
 /// Runs before the food stage, so a month spent on a project shows up in what
 /// the sim gathers.
@@ -513,6 +544,8 @@ pub fn tech_stage(world: &mut World) {
                     && (world.cfg.war_prep || !t.is_war_tech())
                     && (world.cfg.camps || t != Tech::Fortification)
                     && ((world.cfg.depletion && world.cfg.fire) || t != Tech::Fire)
+                    // Worked out by its own roll, below.
+                    && t != Tech::Husbandry
             })
             .collect();
         if options.is_empty() {
@@ -539,29 +572,14 @@ pub fn tech_stage(world: &mut World) {
         world.stats.tinkering += 1;
         let &t = options.choose(&mut world.rng).expect("checked above");
         if world.rng.gen_bool(invention_chance(inv)) {
-            let sim = world.sim_mut(id);
-            sim.knows |= t.bit();
-            sim.prestige += INVENT_PRESTIGE;
-            world.stats.inventions[t as usize] += 1;
-            let first_anywhere = world.stats.first_invented[t as usize].is_none();
-            let who = world.sim(id).name.clone();
-            if first_anywhere {
-                world.stats.first_invented[t as usize] = Some((month / 12, who.clone(), world.tribe.name.clone()));
-            }
-            let tribe = world.tribe.id;
-            if world.chronicle_invention(tribe, t as usize) {
-                let what = match t.name() {
-                    n @ ("bow" | "spear-thrower" | "grinding stone" | "shield" | "bronze weapon") => format!("the {n}"),
-                    n => n.to_string(),
-                };
-                let (who, whose) = (crate::world::person(id), crate::world::people(tribe));
-                let text = if first_anywhere {
-                    format!("{who} of the {whose} worked out {what}, which nobody anywhere had known")
-                } else {
-                    format!("{who} worked out {what} for the {whose}")
-                };
-                world.chronicle(crate::world::ChronicleKind::Discovery, if first_anywhere { 3 } else { 1 }, tribe, text);
-            }
+            invent(world, id, t);
+        }
+        // As likely as any one of the others, but drawn apart (see `World::herd_rng`).
+        if world.cfg.husbandry
+            && can_learn(known, Tech::Husbandry)
+            && world.herd_rng.gen_bool(invention_chance(inv) / options.len() as f64)
+        {
+            invent(world, id, Tech::Husbandry);
         }
     }
 
@@ -793,6 +811,7 @@ mod tests {
             restraint: false,
             war_prep: false,
             fire: true,
+            husbandry: false,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);

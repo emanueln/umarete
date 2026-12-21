@@ -131,7 +131,7 @@ const MOTHER_INTEREST: f32 = 0.6;
 /// store wants thieves punished harder; a known offender, more gently.
 pub fn preference(sim: &Sim, standing: Option<f32>) -> Customs {
     let mut p = sim.norms;
-    let owned = sim.store + sim.grain;
+    let owned = sim.store + sim.grain + crate::herds::meat(&sim.herd);
     p[HARSHNESS] += OWNER_INTEREST * owned / (owned + OWNER_HALF) - OFFENDER_INTEREST * sim.infamy;
     if sim.is_female() {
         p[DIVISION] -= STRENGTH_INTEREST * (sim.t(Trait::Strength) - 50.0) / 50.0;
@@ -247,6 +247,7 @@ mod tests {
             restraint: false,
             war_prep: false,
             fire: true,
+            husbandry: false,
         };
         let mut w = World::new(cfg, 1);
         w.activate(0);

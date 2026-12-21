@@ -162,6 +162,8 @@ pub struct Sim {
     pub tinkering: bool,
     /// Share of this month spent working fields (see `farm`).
     pub farming: f32,
+    /// Share of this month spent looking after a herd (see `herds`).
+    pub herding: f32,
     /// Share of this month left free after foraging and farming (see `rest`).
     pub free_time: f32,
     /// Martial skill built by training in free time, 0..1 (see `rest`).
@@ -171,6 +173,8 @@ pub struct Sim {
     /// Fields this sim's household works, and the grain they brought in.
     pub fields: Vec<Field>,
     pub grain: f32,
+    /// Animals this sim's household keeps.
+    pub herd: crate::herds::Herd,
     /// How good that grain is as seed: people an average plot of it feeds.
     pub seed: f32,
     /// What a full month of foraging has brought this sim lately.
@@ -236,7 +240,7 @@ impl Sim {
     pub fn effort(&self, hunting_weight: f32) -> f32 {
         let hunting = 1.0 + hunting_weight * (0.3 * (self.t(Trait::Strength) + self.t(Trait::Dexterity)) / 200.0 - 0.15);
         let time = if self.tinkering { 1.0 - tech::TINKER_TIME } else { 1.0 };
-        let time = time * (1.0 - self.farming);
+        let time = time * (1.0 - self.away());
         let skill = self.t(Trait::FoodSkill) / EFFORT_PER_SKILL * hunting * time * self.labour;
         if self.age < ages::FORAGING {
             0.0
@@ -247,18 +251,23 @@ impl Sim {
         }
     }
 
+    /// Share of this month taken up by fields and herds.
+    pub fn away(&self) -> f32 {
+        self.farming + self.herding
+    }
+
     /// Share of an adult's full working month this sim can forage: less for
-    /// children, and for anyone taken up by fields, tinkering or a baby.
+    /// children, and for anyone taken up by fields, a herd, tinkering or a baby.
     pub fn working_month(&self) -> f32 {
         let grown = self.age.saturating_sub(ages::FORAGING) as f32 / (ages::ADULT - ages::FORAGING) as f32;
-        grown.min(1.0) * self.spare_time() * (1.0 - self.farming)
+        grown.min(1.0) * self.spare_time() * (1.0 - self.away())
     }
 
     /// Remember what foraging brings, as running averages of about a year:
     /// `full` is what a month without rest or watch would have, `brought` what
     /// did come in. Both are what a month out of the fields would bring.
     pub fn note_foraged(&mut self, full: f32, brought: f32) {
-        let out = (1.0 - self.farming).max(0.25);
+        let out = (1.0 - self.away()).max(0.25);
         for (average, amount) in [(&mut self.foraged, full), (&mut self.brought, brought)] {
             let amount = amount / out;
             *average = if *average == 0.0 { amount } else { *average + (amount - *average) / 12.0 };
@@ -386,11 +395,13 @@ mod tests {
             goods: [0; tech::Artifact::COUNT],
             tinkering: false,
             farming: 0.0,
+            herding: 0.0,
             free_time: 0.0,
             training: 0.0,
             project: None,
             fields: Vec::new(),
             grain: 0.0,
+            herd: [0.0; 2],
             seed: 0.0,
             foraged: 0.0,
             brought: 0.0,
@@ -475,11 +486,13 @@ mod tests {
             goods: [0; tech::Artifact::COUNT],
             tinkering: false,
             farming: 0.0,
+            herding: 0.0,
             free_time: 0.0,
             training: 0.0,
             project: None,
             fields: Vec::new(),
             grain: 0.0,
+            herd: [0.0; 2],
             seed: 0.0,
             foraged: 0.0,
             brought: 0.0,

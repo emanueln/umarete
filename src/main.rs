@@ -10,6 +10,7 @@ mod farm;
 mod food;
 mod genes;
 mod guard;
+mod herds;
 mod intertribal;
 mod land;
 mod life;
@@ -91,6 +92,9 @@ struct Cli {
     /// Keep everyone foraging: cultivation is never invented.
     #[arg(long)]
     no_farming: bool,
+    /// Nobody tames animals or keeps herds.
+    #[arg(long)]
+    no_husbandry: bool,
     /// Nobody works out how to burn land under control.
     #[arg(long)]
     no_fire: bool,
@@ -148,6 +152,7 @@ fn main() -> std::io::Result<()> {
                 restraint: !cli.no_restraint,
                 war_prep: !cli.no_war_prep,
                 fire: !cli.no_fire,
+                husbandry: !cli.no_husbandry,
             };
             (0..cli.runs as u64).map(move |i| (cfg.clone(), cli.seed + i))
         })

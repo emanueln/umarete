@@ -299,6 +299,56 @@ them, who agrees as with any teaching (see Technology).
 
 `--no-farming` keeps everyone foraging, for comparison.
 
+## Herding
+
+A household that knows **animal husbandry** can keep **goats and sheep** or
+**cattle**. The animals belong to the household, camp where it camps, and graze
+the tribe's land within 2 steps. For now they give only meat.
+
+| Kind | Food in one | Growth a month, at most | Pasture, in goats | Share of an adult's month |
+| --- | --- | --- | --- | --- |
+| goats and sheep | 0.5 | 3% | 1 | 0.4% |
+| cattle | 4 | 1.8% | 6 | 1.8% |
+
+**Pasture**: an average parcel has grass for 90 goats per person its wild food
+feeds, less in a dry year or the lean season and none on cleared plots. Cattle
+need good soil (pasture goes by fertility); goats hardly mind (fertility^0.3). A
+herd grows in proportion to the pasture left over. Short of pasture, it loses
+10% a month for each herd's worth it lacks, so a drought can kill animals the
+land fed the year before.
+
+**Competition**: what herds eat, wild food loses. On fully grazed land goats
+hold back big game by 40%, small game by 10% and plants by 30%; cattle hold back
+big game by 80% and the others by 10%. What the herds' increase feeds counts
+towards how many people the land feeds.
+
+**Starting**: a household checks whether a month of herding would bring 1.1
+times what a month of foraging does. If so, it may tame a few wild animals (4% a
+month at most, less where big game is scarce) or ask a herder of the tribe for
+some, who agrees as they are generous and shows them how if need be. Small herds
+are added to in the same ways. Spouses and children over 6 pick the technique up
+by helping (3% a month).
+
+**Eating**: a household wants as many animals as it can tend (at most half its
+time) or as would feed it, fewer the less herding pays. It eats the increase of a
+herd that size, and little from a smaller one. When hungry it slaughters more,
+but bears a food debt of up to a month to spare a small herd, and keeps enough to
+breed from until it owes more than that. The meat is shared, taxed and stored
+like anything else brought home.
+
+**Passing on**: a wife's animals join her husband's. A child coming of age gets a
+quarter of a parent's herd if that is enough to start one. The dead's animals go
+to whoever would take their fields, and so do those of someone carried off.
+Refugees and bands that split off take theirs along. Raiders and thieves don't
+take animals yet.
+
+The pressure this is meant to create: poor land becomes worth more to those who
+can graze it, at the cost of the hunters sharing it. Each household gains by
+keeping animals while the loss of game falls on everyone.
+
+`--no-husbandry` turns it off. Taming draws its own random numbers, so runs with
+and without it are the same until someone invents it.
+
 ## Between tribes
 
 Every pair of tribes has a **relation** from -1 (hostile) to 1 (friendly). Raids
@@ -541,8 +591,8 @@ selection on men (for strength, say) acts on women equally.
 
 ## Technology
 
-Techniques are known by individuals, not tribes. There are fifteen: nine at
-the hunter-gatherer level, two that make farming possible, three heavy war
+Techniques are known by individuals, not tribes. There are sixteen: nine at
+the hunter-gatherer level, two that make farming possible, animal husbandry, three heavy war
 crafts built over months of free time, and camp fortifications.
 
 Knowing a technique is the skill to make and use its products, not the thing
@@ -554,7 +604,7 @@ herbalism are skills without objects.
 
 Food bonuses raise the share of the harvest a forager gets with their tools —
 and nothing else: skill takes a bigger slice of what wild land yields, and may
-leave less for later. Only controlled fire (below) and farming get more food
+leave less for later. Only controlled fire (below), farming and herding get more food
 from the land itself.
 
 | Technique | Needs | Effect of knowledge and, where needed, its product |
@@ -569,6 +619,7 @@ from the land itself.
 | sewn clothing | cordage | Food need x0.93 while a garment is held |
 | controlled fire | | Burn a parcel: scorches its stocks, then faster regrowth and richer offers for 9 months (see below) |
 | cultivation | grinding stone | The household can farm (see Farming) |
+| animal husbandry | spear-thrower, cordage | The household can keep animals (see Herding) |
 | granaries | cultivation | The household's grain spoils at 1% a month |
 | shield | cordage | Heavy war gear (1.5 months free time, 0.5 food): +20% combat power while held |
 | armor | sewn clothing | Heavy war gear (2.5 months free time, 0.9 food): +30% combat power while held |
@@ -664,7 +715,7 @@ At the start of each year the weather changes. Then, for each tribe:
 1. **Politics**: succession or claims for leadership if there is no chief,
    challenges if there is one; factions press their grievances or split off;
    heads decide what tribute to pay the chief; some adults reconsider their patron.
-2. **Food**: fields are sown, tended or harvested, everyone forages, the chief collects tribute, each network shares its
+2. **Food**: fields are sown, tended or harvested, herds are looked after, everyone forages, the chief collects tribute, each network shares its
    food by its head's policy, the chief may feed the hungry, and the starving die.
 3. **Deaths**: the dead are removed. Unborn children die with their mothers, and
    widowed partners grieve for 6 months.

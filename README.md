@@ -48,6 +48,7 @@ cargo run --release -- --policy need --no-challenges
 cargo run --release -- --runs 50 --no-crime
 cargo run --release -- --no-farming
 cargo run --release -- --no-fire
+cargo run --release -- --no-husbandry
 
 # Wild food that never runs out
 cargo run --release -- --no-depletion

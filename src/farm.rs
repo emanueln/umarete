@@ -126,7 +126,7 @@ pub fn local_month(world: &World) -> u32 {
 
 /// The adults who work a household's fields: its head first, then any spouses.
 /// None for someone who belongs to another's household: a wife or a captive.
-fn household(world: &World, id: SimId) -> Option<Vec<SimId>> {
+pub fn household(world: &World, id: SimId) -> Option<Vec<SimId>> {
     let s = world.sim(id);
     if !s.alive || !s.is_adult() || s.is_bound(world.month) || (s.is_female() && s.partner.is_some()) {
         return None;
@@ -270,7 +270,7 @@ fn knows_how(world: &World, adults: &[SimId]) -> bool {
 }
 
 /// The head's children who still live off the household.
-fn young<'a>(world: &'a World, head: SimId) -> impl Iterator<Item = SimId> + 'a {
+pub fn young<'a>(world: &'a World, head: SimId) -> impl Iterator<Item = SimId> + 'a {
     world.sim(head).children.iter().copied().filter(|&c| {
         let c = world.sim(c);
         c.alive && c.is_born() && !c.is_adult()
@@ -278,7 +278,7 @@ fn young<'a>(world: &'a World, head: SimId) -> impl Iterator<Item = SimId> + 'a 
 }
 
 /// Food a household needs in a year.
-fn yearly_need(world: &World, adults: &[SimId]) -> f32 {
+pub fn yearly_need(world: &World, adults: &[SimId]) -> f32 {
     adults.iter().copied().chain(young(world, adults[0])).map(|id| 12.0 * food::need(world, id)).sum()
 }
 
@@ -603,7 +603,7 @@ pub fn inherit(world: &mut World, dead: SimId) {
 }
 
 /// Who takes over someone's fields, among `staying`.
-fn heir(world: &World, id: SimId, staying: &[SimId]) -> Option<SimId> {
+pub fn heir(world: &World, id: SimId, staying: &[SimId]) -> Option<SimId> {
     let here = |id: SimId| world.sim(id).alive && world.sim(id).is_adult() && staying.contains(&id);
     let d = world.sim(id);
     let partner = marriage::spouses(d).into_iter().find(|&p| here(p));
@@ -660,6 +660,7 @@ mod tests {
             restraint: false,
             war_prep: false,
             fire: true,
+            husbandry: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

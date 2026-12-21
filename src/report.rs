@@ -3,6 +3,7 @@
 use crate::camp;
 use crate::culture;
 use crate::genes::Trait;
+use crate::herds;
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sim};
 use crate::tech::{self, Tech};
@@ -368,6 +369,9 @@ pub fn print_run(world: &World) {
             s.seed_gifts
         );
     }
+    if world.cfg.husbandry {
+        print_herds(world);
+    }
     println!("--------TECHNOLOGY-----------");
     let adults: Vec<&&Sim> = living.iter().filter(|s| s.is_adult()).collect();
     println!(
@@ -477,6 +481,36 @@ pub fn print_run(world: &World) {
     }
 }
 
+fn print_herds(world: &World) {
+    let s = &world.stats;
+    println!("--------HERDING--------------");
+    let Some((year, tribe)) = &s.first_herd else {
+        println!("Nobody has kept animals.");
+        return;
+    };
+    println!("First herd tamed in year {year}, by the {tribe}.");
+    let Some(last) = s.yearly.last() else { return };
+    let kept: Vec<String> = herds::NAMES.iter().zip(last.herds).map(|(name, n)| format!("{n:.0} {name}")).collect();
+    let keepers = world.population().filter(|s| herds::has_any(&s.herd)).count();
+    println!(
+        "Last year: {:.0}% of food was meat from herds and {:.0}% of adults lived with one; {} households keep {}",
+        100.0 * last.herded,
+        100.0 * last.herders,
+        keepers,
+        kept.join(" and ")
+    );
+    println!(
+        "Over the run: {} herds tamed, {} started with a gift, {} passed to an heir",
+        s.herds_tamed, s.herds_given, s.herds_inherited
+    );
+    for (k, name) in herds::NAMES.iter().enumerate() {
+        println!(
+            "  {name}: {:.0} slaughtered for {:.0} food, {:.0} lost for want of pasture",
+            s.slaughtered[k], s.meat[k], s.starved_animals[k]
+        );
+    }
+}
+
 /// Number of factions with at least two adults, and the size of the largest.
 fn faction_sizes(world: &World, tribe: &crate::world::Tribe) -> (usize, usize) {
     let mut sizes: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
@@ -503,7 +537,7 @@ fn faction_sizes(world: &World, tribe: &crate::world::Tribe) -> (usize, usize) {
 /// One row per election method, averaged over its runs.
 pub fn print_comparison(worlds: &[World]) {
     println!("Averages over {} runs per election method:\n", worlds.len() / methods_in(worlds).len().max(1));
-    print!("{:<12}{:>9}{:>8}{:>7}{:>7}{:>8}{:>10}{:>8}{:>7}{:>6}{:>6}{:>6}{:>6}", "election", "survived", "pop", "tribes", "splits", "reign_y", "chal_won", "lifeexp", "farmed", "tech", "polyg", "div", "m/f");
+    print!("{:<12}{:>9}{:>8}{:>7}{:>7}{:>8}{:>10}{:>8}{:>7}{:>7}{:>6}{:>6}{:>6}{:>6}", "election", "survived", "pop", "tribes", "splits", "reign_y", "chal_won", "lifeexp", "farmed", "herded", "tech", "polyg", "div", "m/f");
     print!("{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}", "feroc", "sp_men", "sp_wom", "sp_chi", "innov", "harsh");
     for t in Trait::ALL {
         print!("{:>7}", short(t));
@@ -524,7 +558,7 @@ pub fn print_comparison(worlds: &[World]) {
         let mean = |f: &dyn Fn(&&crate::world::YearSnapshot) -> f32| finals.iter().map(f).sum::<f32>() / finals.len().max(1) as f32;
         let (polyg, div, ratio) = (mean(&|y| y.customs[culture::POLYGYNY]), mean(&|y| y.customs[culture::DIVISION]), mean(&|y| y.strength_ratio));
         print!(
-            "{:<12}{:>8.0}%{:>8.1}{:>7.1}{:>7.1}{:>8.1}{:>9.0}%{:>8.1}{:>6.0}%{:>6.1}{:>6.2}{:>6.2}{:>6.2}",
+            "{:<12}{:>8.0}%{:>8.1}{:>7.1}{:>7.1}{:>8.1}{:>9.0}%{:>8.1}{:>6.0}%{:>6.0}%{:>6.1}{:>6.2}{:>6.2}{:>6.2}",
             method.name(),
             100.0 * alive.len() as f32 / n,
             pop,
@@ -534,6 +568,7 @@ pub fn print_comparison(worlds: &[World]) {
             pct(won, chal),
             if deaths > 0 { life as f32 / deaths as f32 / 12.0 } else { 0.0 },
             100.0 * mean(&|y| y.farmed),
+            100.0 * mean(&|y| y.herded),
             techs,
             polyg,
             div,
@@ -551,7 +586,7 @@ pub fn print_comparison(worlds: &[World]) {
         }
         println!();
     }
-    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment (0 to 1, by population).", Tech::COUNT);
+    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment (0 to 1, by population).", Tech::COUNT);
     println!("Policy mix (share of months):");
     for method in methods_in(worlds) {
         let mut months = [0u32; Policy::COUNT];
@@ -891,6 +926,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     for k in 1..=founders {
         write!(out, ",line_{k},ancestry_{k}")?;
     }
+    for name in ["herded", "herders", "goats", "cattle"] {
+        write!(out, ",{name}")?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -946,6 +984,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 let (line, blood) = y.founder_shares.get(k).copied().unwrap_or((0.0, 0.0));
                 write!(out, ",{line:.3},{blood:.3}")?;
             }
+            write!(out, ",{:.3},{:.3},{:.1},{:.1}", y.herded, y.herders, y.herds[0], y.herds[1])?;
             writeln!(out)?;
         }
     }
