@@ -11,6 +11,7 @@ use crate::sim::{DeathCause, SimId, ages, base_hunger};
 use crate::{culture, social};
 use crate::tech::{self, Tech};
 use crate::world::World;
+use rand::Rng;
 use rand::seq::SliceRandom;
 use std::collections::HashSet;
 
@@ -171,6 +172,7 @@ pub fn food_stage(world: &mut World) {
             sim.prestige += POOLED_PRESTIGE * (production[i] - alloc[i]).max(0.0);
         }
     }
+    beg(world, &ctx, &mut alloc);
     eat(world, &ctx, &alloc);
     for &id in &members {
         index[id as usize] = NOT_MEMBER;
@@ -181,7 +183,8 @@ pub fn food_stage(world: &mut World) {
 const NOT_MEMBER: u32 = u32::MAX;
 
 /// Who raises a child: their mother or father if they are in the tribe, else
-/// their eldest adult relative there.
+/// their eldest adult relative there. A child with neither may follow a patron,
+/// like an adult (see `life::take_in_orphans`).
 fn guardian(world: &World, child: SimId, index: &[u32]) -> Option<SimId> {
     let here = |&id: &SimId| index[id as usize] != NOT_MEMBER && world.sim(id).alive;
     let s = world.sim(child);
@@ -376,6 +379,69 @@ fn client_groups(world: &World, c: &Ctx) -> Vec<(usize, Vec<usize>)> {
 
 fn investment(world: &World, c: &Ctx, i: usize) -> f32 {
     world.sim(c.members[i]).t(Trait::ParentalInvestment) / 100.0
+}
+
+/// Whoever raises a child about to go hungry first feeds them from their own
+/// food and reserves, as far as they invest in children. If that isn't enough
+/// they ask their patron, then the patron's patron, up to the head of the
+/// network. A patron with food to spare agrees as far as they are generous,
+/// more readily for close kin: they give from the store if they keep it, then from their own
+/// food and reserves, never going hungry over it. A refusal is resented by as
+/// much as the child goes without.
+fn beg(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
+    // What a child would still be short of after eating up their reserves.
+    let short = |world: &World, alloc: &[f32], i: usize| {
+        let missing = c.needs[i] - alloc[i];
+        missing.min(world.sim(c.members[i]).starvation + missing).max(0.0)
+    };
+    // What someone can give away without going hungry themselves.
+    let spare = |world: &World, alloc: &[f32], i: usize| {
+        (alloc[i] - c.needs[i] - world.sim(c.members[i]).starvation).max(0.0)
+    };
+    let mut hungry: Vec<usize> =
+        (0..c.members.len()).filter(|&i| !world.sim(c.members[i]).is_adult() && short(world, alloc, i) > 0.0).collect();
+    hungry.shuffle(&mut world.rng);
+    for i in hungry {
+        let asker = c.members[c.debtor[i]];
+        let d = c.debtor[i];
+        if d != i {
+            let give = (spare(world, alloc, d) * investment(world, c, d)).min(short(world, alloc, i));
+            alloc[d] -= give;
+            alloc[i] += give;
+            world.stats.fed_by_parents += give;
+        }
+        let patrons: Vec<SimId> = social::patrons_of(world, asker).collect();
+        let (mut asked, mut got) = (false, 0.0f32);
+        for patron in patrons {
+            let missing = short(world, alloc, i);
+            // Fed, or the end of the chain in this tribe.
+            if missing <= 0.0 || !world.sim(patron).alive || c.index[patron as usize] == NOT_MEMBER {
+                break;
+            }
+            let p = c.index[patron as usize] as usize;
+            let own = spare(world, alloc, p);
+            let store = if c.leader[p] == p { world.sim(patron).store } else { 0.0 };
+            if own + store <= 0.0 {
+                continue;
+            }
+            asked = true;
+            if !world.rng.gen_bool(social::generosity_chance(world.sim(patron), world.sim(asker))) {
+                world.sim_mut(asker).grievance += missing;
+                world.stats.appeals_refused += 1;
+                continue;
+            }
+            let from_store = missing.min(store);
+            let from_own = (missing - from_store).min(own);
+            world.sim_mut(patron).store -= from_store;
+            alloc[p] -= from_own;
+            alloc[i] += from_store + from_own;
+            got += from_store + from_own;
+            world.sim_mut(patron).prestige += from_store + from_own;
+        }
+        world.stats.appeals += asked as u32;
+        world.stats.appeals_fed += (got > 0.0) as u32;
+        world.stats.appeal_food += got;
+    }
 }
 
 /// In networks that don't pool, everyone keeps what they gather. Parents pass part of their surplus (set by
@@ -719,6 +785,59 @@ mod tests {
         assert_eq!(guardian(&w, child, &index(&w)), Some(m[2]));
         w.sim_mut(child).father = Some(mother);
         assert_eq!(guardian(&w, child, &index(&w)), Some(mother), "a living parent comes first");
+    }
+
+    #[test]
+    fn a_parent_asks_up_the_chain_and_a_patron_never_goes_hungry_over_it() {
+        // m2 raises a hungry child under m1, who is under m0.
+        let setup = |middle: f32, top: f32| {
+            let (mut w, m) = world();
+            let genome = w.sim(m[0]).genome.clone();
+            let child = w.add_sim(genome, Some(m[2]), None, 24);
+            w.tribe.members.push(child);
+            w.sim_mut(m[2]).children = vec![child];
+            w.sim_mut(m[2]).traits.set(Trait::ParentalInvestment, 0.0);
+            w.sim_mut(m[2]).patron = Some(m[1]);
+            w.sim_mut(m[1]).patron = Some(m[0]);
+            for (id, generosity) in [(m[1], middle), (m[0], top)] {
+                w.sim_mut(id).traits.set(Trait::Generosity, generosity);
+                w.sim_mut(id).traits.set(Trait::KinPreference, 0.0);
+            }
+            w.sim_mut(child).starvation = 1.0;
+            // More than a month's need in reserve, so there is some to spare.
+            w.sim_mut(m[1]).starvation = -2.0;
+            // Barren land, and the network keeps what it gathers.
+            w.tribe.territory = 0.0;
+            w.cfg.forced_policy = Some(Policy::Merit);
+            (w, m, child)
+        };
+        let (mut w, m, child) = setup(100.0, 0.0);
+        food_stage(&mut w);
+        assert_eq!((w.stats.appeals, w.stats.appeals_fed, w.stats.appeals_refused), (1, 1, 0));
+        assert!((w.sim(child).starvation - 1.0).abs() < 0.02, "fed for the month");
+        assert!(w.sim(m[1]).starvation <= 1e-4, "the patron gave only what they could spare");
+        assert_eq!(w.sim(m[2]).grievance, 0.0);
+
+        let (mut w, m, child) = setup(0.0, 100.0);
+        w.sim_mut(m[0]).store = 50.0;
+        // Nobody lends to the mother any more, so she has to ask.
+        w.sim_mut(m[2]).credit = 0.0;
+        food_stage(&mut w);
+        assert_eq!((w.stats.appeals_fed, w.stats.appeals_refused), (1, 1), "refused by one, fed by the next");
+        assert!((w.sim(child).starvation - 1.0).abs() < 0.02);
+        assert!(w.sim(m[2]).grievance > 0.0, "a refusal is resented");
+
+        let (mut w, m, child) = setup(0.0, 0.0);
+        w.sim_mut(m[2]).traits.set(Trait::ParentalInvestment, 100.0);
+        w.sim_mut(m[2]).starvation = -2.0;
+        food_stage(&mut w);
+        assert_eq!(w.stats.appeals, 0, "a devoted parent with reserves feeds the child themself");
+        assert!((w.sim(child).starvation - 1.0).abs() < 0.02);
+
+        let (mut w, _, child) = setup(0.0, 0.0);
+        food_stage(&mut w);
+        assert_eq!(w.stats.appeals_fed, 0);
+        assert!(w.sim(child).starvation > 1.0);
     }
 
     #[test]

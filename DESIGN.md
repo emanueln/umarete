@@ -665,7 +665,8 @@ up to half of what they gathered, scaled by parental investment, to feed their
 own children. Parental investment also makes mothers wait up to 3 years between
 children. It is a trade-off between many children and well-fed ones, and between
 family and network. A household with one adult has nothing to pool. An orphan
-belongs to the network of their eldest adult relative in the tribe.
+belongs to the network of their eldest adult relative in the tribe. One with no
+relatives is taken in by their late parents' patron, or else by the chief.
 
 **Tribute**: the chief asks every other head for a share of their network's
 harvest: from nothing up to 30%, the more ambitious and less generous the chief.
@@ -690,6 +691,14 @@ first, `equal` everyone alike, `kin-first` only the chief's kin, `merit` nobody.
 A concession to a faction makes the chief share equally, with at least half of
 the store. Relief earns prestige. Food taken and not given back builds
 grievance, so a greedy chief is paid less and less.
+
+**Asking for a child**: when a child is about to go hungry with no reserves left,
+whoever raises them first feeds them from their own food and reserves, as far as
+their parental investment goes. Then they ask their patron for food, then the
+patron's patron, up to the head of the network. A patron with food to spare agrees as far as they are
+generous, more readily for close kin. They give from the store if they keep it,
+then from their own food and reserves, but never go hungry over it. Giving earns
+prestige; a refusal adds to the parent's grievance as much as the child lacks.
 
 `--policy` forces one policy on every head for experiments.
 

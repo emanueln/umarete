@@ -6,7 +6,7 @@ use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::world::World;
 use rand::Rng;
 use rand::seq::SliceRandom;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Remove the dead from the tribe and deal with the consequences.
 pub fn handle_deaths(world: &mut World) {
@@ -46,6 +46,7 @@ pub fn handle_deaths(world: &mut World) {
         }
     }
     world.tribe.members.retain(|&id| world.sims[id as usize].alive);
+    take_in_orphans(world);
 
     let month = world.month;
     let members = world.tribe.members.clone();
@@ -59,6 +60,33 @@ pub fn handle_deaths(world: &mut World) {
         if !dead.is_empty() && world.sim(id).partner.is_none() {
             world.sim_mut(id).grieving_until = month + ages::GRIEF_MONTHS;
         }
+    }
+}
+
+/// A child left without parents or adult relatives in the tribe is taken in by
+/// the nearest living patron of a dead parent, or else by the chief, and
+/// belongs to that network from then on.
+fn take_in_orphans(world: &mut World) {
+    let in_tribe: HashSet<SimId> = world.tribe.members.iter().copied().collect();
+    let present = |world: &World, id: SimId| world.sim(id).alive && in_tribe.contains(&id);
+    let mut taken = Vec::new();
+    for &id in &world.tribe.members {
+        let s = world.sim(id);
+        if !s.is_born() || s.is_adult() || s.patron.is_some_and(|p| present(world, p)) {
+            continue;
+        }
+        let parents = || s.mother.into_iter().chain(s.father);
+        if parents().any(|p| present(world, p)) || social::kin_of(world, id).into_iter().any(|k| present(world, k)) {
+            continue;
+        }
+        let patron = parents().flat_map(|p| social::patrons_of(world, p)).find(|&p| present(world, p));
+        if let Some(home) = patron.or(world.tribe.chief) {
+            taken.push((id, home));
+        }
+    }
+    for (child, home) in taken {
+        world.sim_mut(child).patron = Some(home);
+        world.stats.orphans_taken_in += 1;
     }
 }
 
@@ -560,6 +588,25 @@ mod tests {
         w.sim_mut(m[2]).alive = false;
         handle_deaths(&mut w);
         assert_eq!(w.tribe.members, vec![m[0], m[1]]);
+    }
+
+    #[test]
+    fn an_orphan_without_relatives_goes_to_the_parents_patron_or_the_chief() {
+        for has_patron in [true, false] {
+            let mut w = world(5);
+            let m = w.tribe.members.clone();
+            let genome = w.sim(m[0]).genome.clone();
+            let child = w.add_sim(genome, Some(m[0]), None, 24);
+            w.tribe.members.push(child);
+            w.sim_mut(m[0]).children = vec![child];
+            w.sim_mut(m[0]).patron = has_patron.then_some(m[1]);
+            w.tribe.chief = Some(m[2]);
+            w.sim_mut(m[0]).alive = false;
+            handle_deaths(&mut w);
+            assert_eq!(w.sim(child).patron, Some(if has_patron { m[1] } else { m[2] }));
+            handle_deaths(&mut w);
+            assert_eq!(w.stats.orphans_taken_in, 1);
+        }
     }
 
     #[test]

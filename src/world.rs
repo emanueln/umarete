@@ -164,6 +164,16 @@ pub struct Stats {
     pub tribute_asked: f32,
     pub tribute_paid: f32,
     pub relief: f32,
+    /// Food parents gave starving children from their own reserves.
+    pub fed_by_parents: f32,
+    /// Orphans without relatives taken in by a patron or the chief.
+    pub orphans_taken_in: u32,
+    /// Hungry children whose parents asked a patron with food to spare, how
+    /// many got some, single refusals, and the food given.
+    pub appeals: u32,
+    pub appeals_fed: u32,
+    pub appeals_refused: u32,
+    pub appeal_food: f32,
     /// Head-months of paying less than half of what was asked, out of all
     /// head-months under a chief.
     pub tribute_defied: u32,

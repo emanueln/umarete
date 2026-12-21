@@ -106,6 +106,15 @@ pub fn print_run(world: &World) {
         pct(s.tribute_defied, s.tribute_months)
     );
     println!(
+        "Hungry children: {:.0} food from their parents' reserves; patrons asked {} times, {:.0}% gave ({:.0} food), {} refusals; orphans taken in {} times",
+        s.fed_by_parents,
+        s.appeals,
+        pct(s.appeals_fed, s.appeals),
+        s.appeal_food,
+        s.appeals_refused,
+        s.orphans_taken_in
+    );
+    println!(
         "Defiant heads confronted: {} bought off, {} beaten and made clients, {} took the seat",
         s.defiant_bought_off, s.defiant_beaten, s.defiant_won
     );
