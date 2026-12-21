@@ -250,6 +250,7 @@ pub fn print_run(world: &World) {
             );
         }
         println!("Wild grain put into granaries: {:.0}", s.wild_grain);
+        println!("Parcels burned under control: {} ({} escapes)", s.fires_set, s.fires_escaped);
     }
     if world.cfg.camps {
         println!("--------CAMPS----------------");

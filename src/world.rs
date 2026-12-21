@@ -455,6 +455,9 @@ pub struct Stats {
     pub judgments_defied: u32,
     pub defiance_crushed: u32,
     pub camps_left: u32,
+    /// Controlled burns set, and of those the ones that escaped to a neighbour.
+    pub fires_set: u32,
+    pub fires_escaped: u32,
     /// Food taken from each wild source, and wild grain stored.
     pub wild_food: [f64; wild::SOURCES],
     pub wild_grain: f64,
@@ -929,6 +932,7 @@ impl World {
             // still has, and nobody works a field after being put to death.
             crime::crime_stage(self);
             camp::camp_stage(self);
+            wild::burn_stage(self);
             farm::farm_stage(self);
             food::food_stage(self);
             self.note_land();

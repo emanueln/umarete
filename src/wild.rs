@@ -19,6 +19,7 @@ use crate::sim::{Sim, SimId};
 use crate::tech::{self, Tech};
 use crate::world::World;
 use rand::Rng;
+use rand::seq::SliceRandom;
 
 pub const SOURCES: usize = 3;
 pub const BIG: usize = 0;
@@ -47,6 +48,20 @@ const GRAIN_PARCELS: f32 = 0.25;
 const GRAIN_SHARE: f32 = 0.5;
 /// Months of the local year in which wild grain is ripe.
 const GRAIN_RIPE: std::ops::Range<u32> = 4..7;
+/// Months a controlled burn keeps feeding the regrowth pulse.
+pub const BURN_MONTHS: u32 = 9;
+/// Monthly chance the active tribe burns a parcel, when a knower with the month free is picked.
+const BURN_RATE: f64 = 0.05;
+/// Chance a controlled burn escapes to a neighbouring parcel.
+const ESCAPE_CHANCE: f64 = 0.10;
+/// Share of each stock a burn leaves standing: plants are scorched away, game mostly driven off.
+const BURN_STOCK: [f32; SOURCES] = [0.75, 0.50, 0.25];
+/// Regrowth multiplier on burned land, per source (big game instead wanders in, below).
+const BURN_REGROWTH: [f32; SOURCES] = [1.0, 1.5, 2.0];
+/// Big game drawn into burned land: their wandering is multiplied by this while the pulse lasts.
+const BURN_WANDERING: f32 = 4.0;
+/// Extra offer on burned land at the pulse's peak, per source, fading as it expires.
+const BURN_OFFER: [f32; SOURCES] = [0.20, 0.40, 0.60];
 
 /// The wild food on every parcel.
 pub struct Wild {
@@ -101,19 +116,128 @@ pub fn whole(land: &Land, wild: &Wild, c: usize, k: usize) -> f32 {
 }
 
 /// A month's regrowth everywhere, with some animals and seed wandering in from
-/// next door.
+/// next door. Recently burned land regrows faster (ash and open ground) and
+/// draws big game in; the pulse fades over `BURN_MONTHS`.
 pub fn regrow(land: &mut Land) {
     let Some(mut wild) = land.wild.take() else { return };
     let before = wild.stock.clone();
     for (c, stock) in wild.stock.iter_mut().enumerate() {
         let around = land.neighbours(c);
+        let burned = land.burned.get(c).copied().unwrap_or(0) > 0;
         for k in 0..SOURCES {
             let s = before[c][k];
             let next_door = around.iter().map(|&n| before[n][k]).sum::<f32>() / around.len().max(1) as f32;
-            stock[k] = (s + REGROWTH[k] * s * (1.0 - s) + WANDERING * (next_door - s)).clamp(0.0, 1.0);
+            let growth = if burned { REGROWTH[k] * BURN_REGROWTH[k] } else { REGROWTH[k] };
+            let wandering = if burned && k == BIG { WANDERING * BURN_WANDERING } else { WANDERING };
+            stock[k] = (s + growth * s * (1.0 - s) + wandering * (next_door - s)).clamp(0.0, 1.0);
         }
     }
+    for b in &mut land.burned {
+        *b = b.saturating_sub(1);
+    }
     land.wild = Some(wild);
+}
+
+/// How much of the burn pulse is left on a parcel, 1 at the burn to 0 when it expires.
+fn burn_frac(land: &Land, c: usize) -> f32 {
+    land.burned.get(c).copied().unwrap_or(0) as f32 / BURN_MONTHS as f32
+}
+
+/// Burn one parcel: what is standing is scorched away or driven off, and the
+/// regrowth pulse starts. Returns false if the land has no wild stocks to burn
+/// (depletion off) or the parcel is already in its pulse.
+fn apply_burn(land: &mut Land, c: usize) -> bool {
+    if land.burned.get(c).copied().unwrap_or(0) > 0 {
+        return false;
+    }
+    {
+        let Some(wild) = &mut land.wild else { return false };
+        for k in 0..SOURCES {
+            wild.stock[c][k] *= BURN_STOCK[k];
+        }
+    }
+    land.burned[c] = BURN_MONTHS;
+    true
+}
+
+/// What an escaped fire does to the parcel it reaches: fields there are lost
+/// and a palisade is half burned away. The pulse itself is left to regrow.
+fn damage_escaped(world: &mut World, cell: usize) {
+    world.land.fort[cell] = (world.land.fort[cell] - 0.5).max(0.0);
+    for sim in world.sims.iter_mut() {
+        if sim.fields.is_empty() {
+            continue;
+        }
+        let held = std::mem::take(&mut sim.fields);
+        for f in held {
+            if f.cell == cell {
+                world.land.plots[cell] = world.land.plots[cell].saturating_sub(f.plots);
+                let crops = &mut world.land.crops[cell];
+                *crops = (*crops - f.plots as f32 * f.seed * f.density).max(0.0);
+            } else {
+                sim.fields.push(f);
+            }
+        }
+    }
+}
+
+/// Controlled burning: a fire-knower with the month free may burn the nearest
+/// unfarmed, unburned parcel of the tribe's land to their camp. It costs the
+/// quarter-month of tinkering time, and one burn in ten escapes to a neighbour.
+pub fn burn_stage(world: &mut World) {
+    if !world.cfg.depletion || world.land.wild.is_none() {
+        return;
+    }
+    let month = world.month;
+    let candidates: Vec<SimId> = world
+        .tribe
+        .members
+        .iter()
+        .copied()
+        .filter(|&id| {
+            let s = world.sim(id);
+            s.alive
+                && s.is_adult()
+                && !s.is_bound(month)
+                && !s.tinkering
+                && s.starvation <= 0.0
+                && tech::knows(s.knows, Tech::Fire)
+        })
+        .collect();
+    let Some(&burner) = candidates.choose(&mut world.rng) else { return };
+    if !world.rng.gen_bool(BURN_RATE) {
+        return;
+    }
+    let camp = world.sim(burner).camp;
+    let nearest = |world: &World, c: usize| if camp == camp::NO_CAMP { 0 } else { camp::distance(world, camp, c) };
+    let targets: Vec<usize> = world
+        .tribe
+        .cells
+        .iter()
+        .copied()
+        .filter(|&c| world.land.burned[c] == 0 && world.land.plots[c] == 0)
+        .collect();
+    let Some(near) = targets.iter().map(|&c| nearest(world, c)).min() else { return };
+    let near: Vec<usize> = targets.into_iter().filter(|&c| nearest(world, c) == near).collect();
+    let Some(&cell) = near.choose(&mut world.rng) else { return };
+    let burner = world.sim_mut(burner);
+    burner.tinkering = true;
+    burner.prestige += 1.0;
+    if !apply_burn(&mut world.land, cell) {
+        return;
+    }
+    world.stats.fires_set += 1;
+    if world.rng.gen_bool(ESCAPE_CHANCE) {
+        let around = world.land.neighbours(cell);
+        if let Some(&next) = around.choose(&mut world.rng) && apply_burn(&mut world.land, next) {
+            world.stats.fires_escaped += 1;
+            let (owner, mine) = (world.land.owner[next], world.tribe.id);
+            damage_escaped(world, next);
+            if owner != crate::land::NO_OWNER && owner != mine {
+                world.shift_relation(mine, owner, -0.05);
+            }
+        }
+    }
 }
 
 /// How good someone is at each source, 1 for middling ability without tools.
@@ -161,9 +285,11 @@ pub fn efforts_by_source(world: &World, members: &[SimId]) -> [f32; SOURCES] {
     std::array::from_fn(|k| efforts.iter().map(|e| e[k]).sum())
 }
 
-/// Food a source on a parcel has to give this month.
+/// Food a source on a parcel has to give this month. Burned land offers more
+/// of what regrows and what the fire drew in, fading as the pulse expires.
 fn offer(land: &Land, wild: &Wild, c: usize, k: usize) -> f32 {
-    sustainable(land, wild, c, k) * land.weather[c] * ABUNDANCE[k] * wild.stock[c][k]
+    let pulse = 1.0 + BURN_OFFER[k] * burn_frac(land, c);
+    sustainable(land, wild, c, k) * land.weather[c] * ABUNDANCE[k] * wild.stock[c][k] * pulse
 }
 
 /// What a parcel has to give foragers now, of everything.
@@ -440,5 +566,83 @@ mod tests {
         }
         harvest(&mut w, &m, &vec![1.0; m.len()]);
         assert_eq!(w.sim(m[0]).grain, 0.0, "only in season");
+    }
+
+    #[test]
+    fn a_controlled_burn_scorches_then_pulses_regrowth_and_offers() {
+        let (mut w, _) = world(4);
+        let c = w.tribe.cells[0];
+        let around = w.land.neighbours(c);
+        {
+            let wild = w.land.wild.as_mut().unwrap();
+            wild.stock[c] = [0.4, 0.4, 0.4];
+            for n in &around {
+                wild.stock[*n] = [1.0, 1.0, 1.0];
+            }
+        }
+        assert!(apply_burn(&mut w.land, c));
+        assert_eq!(w.land.burned[c], BURN_MONTHS);
+        assert!(!apply_burn(&mut w.land, c), "already in its pulse");
+        let stocks = w.land.wild.as_ref().unwrap().stock[c];
+        assert!((stocks[BIG] - 0.3).abs() < 1e-6 && (stocks[SMALL] - 0.2).abs() < 1e-6 && (stocks[PLANTS] - 0.1).abs() < 1e-6, "{stocks:?}");
+        // The pulse raises what the parcel offers at the same stocks.
+        let offered = standing(&w, c);
+        w.land.burned[c] = 0;
+        assert!(standing(&w, c) < offered);
+        w.land.burned[c] = BURN_MONTHS;
+        // One month: plants and small game regrow faster, big game wanders in.
+        regrow(&mut w.land);
+        let stocks = w.land.wild.as_ref().unwrap().stock[c];
+        assert!(stocks[PLANTS] > 0.14, "plants {}", stocks[PLANTS]);
+        assert!(stocks[SMALL] > 0.22, "small game {}", stocks[SMALL]);
+        assert!(stocks[BIG] > 0.33, "big game {}", stocks[BIG]);
+        assert_eq!(w.land.burned[c], BURN_MONTHS - 1);
+        for _ in 1..BURN_MONTHS {
+            regrow(&mut w.land);
+        }
+        assert_eq!(w.land.burned[c], 0, "the pulse expires");
+    }
+
+    #[test]
+    fn an_escaped_fire_destroys_fields_and_half_a_palisade() {
+        let (mut w, m) = world(4);
+        let c = w.land.neighbours(w.tribe.cells[0])[0];
+        let field = farm::Field { cell: c, plots: 2, sown: Some(1), growth: 0.0, seed: 0.8, density: 1.0 };
+        w.sim_mut(m[0]).fields = vec![field];
+        (w.land.plots[c], w.land.crops[c], w.land.fort[c]) = (2, 1.6, 1.0);
+        damage_escaped(&mut w, c);
+        assert!(w.sim(m[0]).fields.is_empty());
+        assert_eq!((w.land.plots[c], w.land.crops[c]), (0, 0.0));
+        assert_eq!(w.land.fort[c], 0.5);
+    }
+
+    #[test]
+    fn a_fire_knower_burns_unfarmed_land_and_only_with_depletion() {
+        let (mut w, m) = world(4);
+        w.sim_mut(m[0]).knows = tech::with(&[Tech::Fire]);
+        w.sim_mut(m[0]).starvation = -1.0;
+        let owned = w.tribe.cells.clone();
+        for _ in 0..500 {
+            burn_stage(&mut w);
+            if w.stats.fires_set > 0 {
+                break;
+            }
+        }
+        assert!(w.stats.fires_set > 0, "the knower eventually burns");
+        assert!(w.sim(m[0]).tinkering, "burning costs the burner part of the month");
+        assert!(owned.iter().any(|&c| w.land.burned[c] > 0 && w.land.plots[c] == 0));
+        // Nobody knows fire: nothing burns. And with depletion off, fire is moot.
+        let (mut nobody, _) = world(4);
+        for _ in 0..50 {
+            burn_stage(&mut nobody);
+        }
+        assert_eq!(nobody.stats.fires_set, 0);
+        let (mut plentiful, p) = world(4);
+        plentiful.cfg.depletion = false;
+        plentiful.sim_mut(p[0]).knows = tech::with(&[Tech::Fire]);
+        for _ in 0..50 {
+            burn_stage(&mut plentiful);
+        }
+        assert_eq!(plentiful.stats.fires_set, 0);
     }
 }

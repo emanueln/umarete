@@ -541,7 +541,7 @@ selection on men (for strength, say) acts on women equally.
 
 ## Technology
 
-Techniques are known by individuals, not tribes. There are fourteen: eight at
+Techniques are known by individuals, not tribes. There are fifteen: nine at
 the hunter-gatherer level, two that make farming possible, three heavy war
 crafts built over months of free time, and camp fortifications.
 
@@ -554,7 +554,8 @@ herbalism are skills without objects.
 
 Food bonuses raise the share of the harvest a forager gets with their tools —
 and nothing else: skill takes a bigger slice of what wild land yields, and may
-leave less for later. Only farming gets more food from the land.
+leave less for later. Only controlled fire (below) and farming get more food
+from the land itself.
 
 | Technique | Needs | Effect of knowledge and, where needed, its product |
 | --- | --- | --- |
@@ -566,12 +567,24 @@ leave less for later. Only farming gets more food from the land.
 | smoking and drying | | Stored food spoils more slowly the more of the tribe's adults know it, down to half the rate |
 | herbal medicine | | If the sim, their partner or a parent knows it: childbirth risk x0.6, old-age risk x0.8 |
 | sewn clothing | cordage | Food need x0.93 while a garment is held |
+| controlled fire | | Burn a parcel: scorches its stocks, then faster regrowth and richer offers for 9 months (see below) |
 | cultivation | grinding stone | The household can farm (see Farming) |
 | granaries | cultivation | The household's grain spoils at 1% a month |
 | shield | cordage | Heavy war gear (1.5 months free time, 0.5 food): +20% combat power while held |
 | armor | sewn clothing | Heavy war gear (2.5 months free time, 0.9 food): +30% combat power while held |
 | bronze weapon | grinding stone, smoking and drying | Heavy war gear (4.0 months free time, 1.5 food): +50% combat power while held |
 | fortifications | grinding stone | A camp palisade (4.0 work-months of free time at full, no extra food): +30% defending combat power while full; weathers 1% a month |
+
+**Controlled fire**: a knower with the month free may burn the nearest unfarmed,
+unburned parcel of the tribe's land to their camp, giving up a quarter of the
+month's foraging. The fire scorches what stands (plants to a quarter, small
+game to half, big game driven to three quarters), then for 9 months the parcel
+regrows faster — plants twice as fast, small game half again — big game wanders
+in, and offers run up to 60% (plants), 40% (small game) and 20% (big game)
+above their stocks, fading as the pulse expires. One burn in ten escapes to a
+neighbouring parcel, destroying any fields there and half its palisade, and
+souring relations if it is another tribe's. Fire needs wild food that runs out:
+with `--no-depletion` it cannot be invented and never burns.
 
 **Invention**: each month a well-fed adult (with at least 0.3 months of food in
 reserve) may tinker, with a chance of `0.5 × (inventiveness / 100)² × zeal`,

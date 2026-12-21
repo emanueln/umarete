@@ -31,6 +31,7 @@ pub enum Tech {
     Armor,
     BronzeWeapon,
     Fortification,
+    Fire,
 }
 
 /// A physical thing made with a craft, held and used one at a time.
@@ -157,7 +158,7 @@ pub fn has(goods: &[u8; Artifact::COUNT], artifact: Artifact) -> bool {
 pub type Knowledge = u16;
 
 impl Tech {
-    pub const COUNT: usize = 14;
+    pub const COUNT: usize = 15;
     pub const ALL: [Tech; Tech::COUNT] = [
         Tech::Cordage,
         Tech::SpearThrower,
@@ -173,6 +174,7 @@ impl Tech {
         Tech::Armor,
         Tech::BronzeWeapon,
         Tech::Fortification,
+        Tech::Fire,
     ];
 
     pub fn name(self) -> &'static str {
@@ -191,6 +193,7 @@ impl Tech {
             Tech::Armor => "armor",
             Tech::BronzeWeapon => "bronze weapon",
             Tech::Fortification => "fortifications",
+            Tech::Fire => "controlled fire",
         }
     }
 
@@ -509,6 +512,7 @@ pub fn tech_stage(world: &mut World) {
                     && (world.cfg.farming || t != Tech::Cultivation)
                     && (world.cfg.war_prep || !t.is_war_tech())
                     && (world.cfg.camps || t != Tech::Fortification)
+                    && (world.cfg.depletion || t != Tech::Fire)
             })
             .collect();
         if options.is_empty() {
@@ -742,6 +746,7 @@ mod tests {
         let none: Knowledge = 0;
         let no_goods = [0; Artifact::COUNT];
         assert!(can_learn(none, Tech::Cordage));
+        assert!(can_learn(none, Tech::Fire), "controlled fire needs no prerequisites");
         assert!(!can_learn(none, Tech::Bow), "the bow needs cordage and the spear-thrower");
         let k = Tech::Cordage.bit() | Tech::SpearThrower.bit();
         assert!(can_learn(k, Tech::Bow));
