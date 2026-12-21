@@ -892,6 +892,7 @@ mod tests {
             disease: false,
             lactase: false,
             skills: false,
+            soil: false,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);

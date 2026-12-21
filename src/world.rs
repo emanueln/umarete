@@ -64,6 +64,8 @@ pub struct Config {
     pub disease: bool,
     /// Whether adults who can digest milk get more out of it (see `herds`).
     pub lactase: bool,
+    /// Whether cropping wears out the soil (see `farm`).
+    pub soil: bool,
     /// Whether practice makes people better at their work (see `skills`).
     pub skills: bool,
 }
@@ -199,6 +201,9 @@ pub struct YearSnapshot {
     pub lactase_herders: f32,
     /// How skilled adults are at each kind of work, on average.
     pub skills: crate::skills::Skills,
+    /// Mean condition of the soil in fields, and plots of old fields at rest.
+    pub soil: f32,
+    pub resting: u32,
     pub herders: f32,
     /// Deaths of everyday sickness and in epidemics so far. How well people's diets keep them, and how tall adults grew, next to
     /// people who never lacked good food.
@@ -526,6 +531,10 @@ pub struct Stats {
     /// The part of that milk that only those who can drink it fresh got.
     pub fresh_milk: f64,
     /// Time spent on each kind of work, and that times the skill of who did it.
+    /// Plots households had at sowing time, over the years, and how many of them they gave up for better
+    /// ground elsewhere: without dung, and with it.
+    pub plots_planned: [u32; 2],
+    pub plots_moved: [u32; 2],
     pub practice: [(f64, f64); crate::skills::COUNT],
     /// Times a healer from outside the household was paid.
     pub healers_paid: u32,
@@ -1518,6 +1527,8 @@ impl World {
             nourished: self.population().map(|s| diet::nourished(s.diet)).sum::<f32>() / n.max(1) as f32,
             stature,
             skills,
+            soil: farm::soil_of(self.population().flat_map(|s| &s.fields)),
+            resting: self.land.resting.iter().flatten().map(|r| r.plots).sum(),
             tribes: self.tribes.len(),
             food_store: self.sims.iter().filter(|s| s.alive).map(|s| s.store).sum(),
             policy: largest.map(|t| t.policy).unwrap_or(Policy::Merit),
@@ -1588,6 +1599,7 @@ mod tests {
             disease: false,
             lactase: false,
             skills: false,
+            soil: false,
         };
         World::new(cfg, 5)
     }

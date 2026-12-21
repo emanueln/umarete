@@ -182,6 +182,7 @@ mod tests {
             disease: false,
             lactase: false,
             skills: false,
+            soil: false,
         };
         let mut w = World::new(cfg, 4);
         let mut other = Tribe::new(1, ElectionMethod::Tournament);

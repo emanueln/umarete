@@ -44,6 +44,9 @@ pub struct Land {
     pub plots: Vec<u32>,
     /// People those plots would feed on average land, by the seed sown there.
     pub crops: Vec<f32>,
+    /// The mean soil of those plots, and old fields that lie resting there.
+    pub tilth: Vec<f32>,
+    pub resting: Vec<Vec<farm::Resting>>,
     /// Wild food that runs out, unless that is turned off (see `wild`).
     pub wild: Option<Wild>,
     /// Chance of catching a poacher on each parcel, and food outsiders took
@@ -78,6 +81,8 @@ impl Land {
             season_phase: vec![0.0; n],
             plots: vec![0; n],
             crops: vec![0.0; n],
+            tilth: vec![1.0; n],
+            resting: vec![Vec::new(); n],
             wild: None,
             watch: vec![0.0; n],
             poached: vec![0.0; n],
@@ -115,7 +120,7 @@ impl Land {
 
     /// People a parcel's uncleared land feeds in an average year at its best.
     pub fn wild_area(&self, c: usize) -> f32 {
-        let wild = 1.0 - self.plots[c] as f32 * farm::WILD_PER_PLOT / self.parcel_capacity;
+        let wild = 1.0 - (self.plots[c] as f32 + farm::overgrown(&self.resting[c])) * farm::WILD_PER_PLOT / self.parcel_capacity;
         self.parcel_capacity * self.fertility[c] * wild
     }
 
@@ -230,7 +235,7 @@ impl Land {
     /// How many people a parcel's wild food feeds this year: what is left of it
     /// after clearing and overuse.
     fn wild_yield(&self, c: usize) -> f32 {
-        let wild = 1.0 - self.plots[c] as f32 * farm::WILD_PER_PLOT / self.parcel_capacity;
+        let wild = 1.0 - (self.plots[c] as f32 + farm::overgrown(&self.resting[c])) * farm::WILD_PER_PLOT / self.parcel_capacity;
         self.parcel_capacity * self.fertility[c] * self.weather[c] * wild * self.health(c)
     }
 

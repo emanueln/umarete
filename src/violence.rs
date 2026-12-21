@@ -715,6 +715,7 @@ mod tests {
             disease: false,
             lactase: false,
             skills: false,
+            soil: false,
         };
         let mut w = World::new(cfg, seed);
         w.activate(0);

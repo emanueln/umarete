@@ -372,6 +372,7 @@ pub fn print_run(world: &World) {
             s.seed_gifts
         );
     }
+    print_soil(std::slice::from_ref(world));
     if world.cfg.husbandry {
         print_herds(world);
     }
@@ -611,11 +612,13 @@ fn print_herds(world: &World) {
 /// What herds bring besides food, over whole runs.
 fn print_wool_and_dung(worlds: &[World]) {
     let sum = |f: fn(&World) -> f64| worlds.iter().map(f).sum::<f64>();
-    let dunged = worlds.iter().flat_map(|w| w.population()).flat_map(|s| &s.fields).filter(|f| f.manure > 0.25).map(|f| f.plots).sum::<u32>();
+    let dunged = worlds.iter().flat_map(|w| w.population()).flat_map(|s| &s.fields).filter(|f| f.dunged()).map(|f| f.plots).sum::<u32>();
     let plots = worlds.iter().flat_map(|w| w.population()).flat_map(|s| &s.fields).map(|f| f.plots).sum::<u32>();
+    // Where soil wears out, dung keeps it up instead (see `print_soil`).
+    let added = 100.0 * sum(|w| w.stats.manured) / sum(|w| w.stats.crops).max(1e-9);
+    let added = if worlds.iter().any(|w| w.cfg.soil) { String::new() } else { format!("Dung added {added:.1}% to all harvests, and ") };
     println!(
-        "Dung added {:.1}% to all harvests, and {dunged} of {plots} plots are dunged now; wool was shorn for {:.0} garments and {:.0} were made, worn by {:.0}% of people now",
-        100.0 * sum(|w| w.stats.manured) / sum(|w| w.stats.crops).max(1e-9),
+        "{added}{dunged} of {plots} plots are dunged now; wool was shorn for {:.0} garments and {:.0} were made, worn by {:.0}% of people now",
         sum(|w| w.stats.wool),
         sum(|w| w.stats.woollens as f64),
         100.0 * sum(|w| w.population().filter(|s| tech::has(&s.goods, tech::Artifact::Woollens)).count() as f64)
@@ -649,6 +652,29 @@ fn print_skills(worlds: &[World]) {
         let (time, done): (f64, f64) = worlds.iter().map(|w| w.stats.practice[k]).fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
         if time > 0.0 { println!("{:>9.0}", 100.0 * done / time) } else { println!("{:>9}", "-") }
     }
+}
+
+/// How worn the fields are, over whole runs.
+fn print_soil(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.soil && w.stats.first_farm.is_some()) {
+        return;
+    }
+    let fields = |dunged: bool| worlds.iter().flat_map(|w| w.population()).flat_map(|s| &s.fields).filter(move |f| f.dunged() == dunged);
+    let left = |k: usize| {
+        let sum = |f: fn(&World) -> [u32; 2]| worlds.iter().map(|w| f(w)[k] as f64).sum::<f64>();
+        100.0 * sum(|w| w.stats.plots_moved) / sum(|w| w.stats.plots_planned).max(1.0)
+    };
+    let plots = |dunged: bool| fields(dunged).map(|f| f.plots).sum::<u32>();
+    println!(
+        "Soil, 0 worn out to 100 fresh: {:.0} in {} plots without dung, {:.0} in {} with it. {} old plots lie resting. Each year {:.0}% of plots without dung were left for better ground, and {:.0}% of those with it",
+        100.0 * crate::farm::soil_of(fields(false)),
+        plots(false),
+        100.0 * crate::farm::soil_of(fields(true)),
+        plots(true),
+        worlds.iter().flat_map(|w| w.land.resting.iter().flatten()).map(|r| r.plots).sum::<u32>(),
+        left(0),
+        left(1)
+    );
 }
 
 /// Who can drink milk as an adult, at the start and now, over whole runs.
@@ -750,6 +776,7 @@ pub fn print_comparison(worlds: &[World]) {
         print_wool_and_dung(worlds);
         print_lactase(worlds);
     }
+    print_soil(worlds);
     print_skills(worlds);
     if worlds.iter().any(|w| w.cfg.disease) {
         println!("Sickness:");
@@ -1106,6 +1133,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     for name in skills::NAMES {
         write!(out, ",skill_{name}")?;
     }
+    write!(out, ",soil,resting")?;
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -1165,6 +1193,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             for v in y.skills {
                 write!(out, ",{v:.3}")?;
             }
+            write!(out, ",{:.3},{}", y.soil, y.resting)?;
             writeln!(out)?;
         }
     }

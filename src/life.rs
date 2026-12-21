@@ -505,6 +505,7 @@ mod tests {
             disease: false,
             lactase: false,
             skills: false,
+            soil: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -913,6 +914,7 @@ mod tests {
             disease: false,
             lactase: false,
             skills: false,
+            soil: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -956,6 +958,7 @@ mod tests {
             disease: false,
             lactase: false,
             skills: false,
+            soil: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

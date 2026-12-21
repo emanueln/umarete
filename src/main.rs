@@ -98,6 +98,9 @@ struct Cli {
     /// Nobody tames animals or keeps herds.
     #[arg(long)]
     no_husbandry: bool,
+    /// Fields never wear out.
+    #[arg(long)]
+    no_soil: bool,
     /// Nobody gets better at anything but fighting by doing it.
     #[arg(long)]
     no_skills: bool,
@@ -172,6 +175,7 @@ fn main() -> std::io::Result<()> {
                 disease: !cli.no_disease,
                 lactase: !cli.no_lactase,
                 skills: !cli.no_skills,
+                soil: !cli.no_soil,
             };
             (0..cli.runs as u64).map(move |i| (cfg.clone(), cli.seed + i))
         })

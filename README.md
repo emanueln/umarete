@@ -53,6 +53,9 @@ cargo run --release -- --no-husbandry
 # Food is only an amount: no difference between living on meat and on grain
 cargo run --release -- --no-nutrition
 
+# Fields that never wear out
+cargo run --release -- --no-soil
+
 # Nobody gets better at their work by doing it
 cargo run --release -- --no-skills
 

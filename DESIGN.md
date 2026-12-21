@@ -349,6 +349,21 @@ working alongside (3% a month). Before sowing, a household that would gain by
 farming, sowing that farmer's seed, may ask one of the tribe's farmers to show
 them, who agrees as with any teaching (see Technology).
 
+**Soil** wears out. Each plot has a condition from 1 (fresh) to 0 (worn out),
+and yields 1.32x to 0.52x by it; the yields above are those of soil at 0.6. A
+crop takes 20% of what is left, a year of rest gives back 10% of what is
+missing, and enough dung (see Herding) keeps a plot cropped every year at about
+0.8. Households judge a plot by how it will do over the next four crops. Before
+sowing they leave up to 2 of their most worn plots a year for ground that would bring 1.2
+times as much. That counts towards the 2 new plots a year.
+
+Old fields rest where they are, whoever worked them, and stay as worn as they were left
+until they recover. They take 5 years to grow wild food like the land
+around them. People clear ground never farmed first, then the old field that has recovered best.
+The 0.6 was picked so that farming is about as common as without all this.
+`--no-soil` turns it off: fields never wear out, dung adds up to 50%, and
+old fields are wild land at once.
+
 `--no-farming` keeps everyone foraging, for comparison.
 
 ## Herding
@@ -393,10 +408,9 @@ do nothing, though it is still inherited. It draws its own random numbers.
 
 **Dung**: a household pens its animals on its fields at night, if they are within
 2 steps of camp. The animals that eat 20 goats' pasture (20 goats, or 3 or 4 head
-of cattle) keep one plot rich, and rich soil yields 50% more. Soil gets there, and
-loses it again without animals, by 1/12 of the way a month. A household counts
-this in when it weighs what a field would bring. The model has no
-exhausted soil: yields without dung stand for ground cropped year after year.
+of cattle) keep one plot rich: each month dung makes up 1/12 of what its soil lacks, which
+outweighs what crops take out (see Farming). A household counts
+this in when it weighs what a field would bring.
 
 **Wool**: each goat or sheep gives 0.004 garments' worth a month (20 a garment
 each year); early flocks had little wool. 2% a month is lost to moths.
