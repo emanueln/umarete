@@ -260,6 +260,10 @@ pub fn print_run(world: &World) {
             stay(0),
             s.left_behind
         );
+        if let Some(last) = s.yearly.last() {
+            println!("Camps split {} times and joined {} times; a tribe has {:.1} camps now, and {:.0}% of tribes of 50 or more have several", s.camp_partings, s.camp_joinings, last.camps, 100.0 * last.spread);
+        }
+        println!("Camp heads defied {} judgments from another camp, {} were beaten down for it, and {} camps left to be tribes of their own", s.judgments_defied, s.defiance_crushed, s.camps_left);
     }
     println!("--------FARMING--------------");
     match &s.first_farm {
@@ -602,7 +606,7 @@ fn short(t: Trait) -> &'static str {
 
 /// Yearly time series for every run, for analysis in Python, R, a spreadsheet...
 pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
-    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,strength_ratio,polygynous_men,unmarried_men,farmed,farmers,seed_quality,big_game,small_game,plants,moves")?;
+    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,strength_ratio,polygynous_men,unmarried_men,farmed,farmers,seed_quality,big_game,small_game,plants,moves,camps,large_in_several")?;
     for name in culture::NAMES {
         write!(out, ",{name}")?;
     }
@@ -618,7 +622,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
         for y in &w.stats.yearly {
             write!(
                 out,
-                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
+                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
                 w.cfg.election.name(),
                 w.seed,
                 y.year,
@@ -639,7 +643,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 y.stocks[0],
                 y.stocks[1],
                 y.stocks[2],
-                y.moves
+                y.moves,
+                y.camps,
+                y.spread
             )?;
             for v in y.customs {
                 write!(out, ",{v:.3}")?;

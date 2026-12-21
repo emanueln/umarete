@@ -5,6 +5,7 @@
 //! a technique may build its products, and may teach it, depending on their
 //! traits and who is asking. A technique that nobody alive knows is lost.
 
+use crate::camp;
 use crate::culture;
 use crate::genes::Trait;
 use crate::sim::{Sim, SimId, ages};
@@ -499,6 +500,7 @@ pub fn tech_stage(world: &mut World) {
         }
     }
 
+    let together = camp::gathered(world);
     // Adults teach when the occasion arises: half the time to a relative,
     // otherwise to whoever they happen to be with.
     for &id in &members {
@@ -511,7 +513,7 @@ pub fn tech_stage(world: &mut World) {
         } else {
             members.choose(&mut world.rng).copied()
         };
-        let Some(learner) = learner.filter(|&l| l != id && world.sim(l).alive && world.sim(l).is_adult()) else {
+        let Some(learner) = learner.filter(|&l| l != id && world.sim(l).alive && world.sim(l).is_adult() && (together || camp::within_reach(world, id, l))) else {
             continue;
         };
         let (bond, willing) = willingness(world, id, learner);

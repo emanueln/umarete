@@ -180,6 +180,7 @@ pub fn farm_stage(world: &mut World) {
     }
     for &id in &members {
         let Some(adults) = household(world, id) else { continue };
+        world.tribe.camp = world.sim(id).camp;
         // A wife's fields and grain are the household's.
         for &p in &adults[1..] {
             let fields = std::mem::take(&mut world.sim_mut(p).fields);

@@ -366,6 +366,9 @@ fn age_fertility(age: u32) -> f32 {
 /// Single men court single women they find attractive enough. Where custom
 /// allows, married men of standing may court another wife; she weighs his
 /// standing as well as her taste.
+/// Monthly chance a man meets women of other camps outside the gathering.
+const MEET_ABROAD: f64 = 0.1;
+
 pub fn mating_stage(world: &mut World) {
     let month = world.month;
     let polygyny = world.tribe.customs[crate::culture::POLYGYNY];
@@ -391,8 +394,11 @@ pub fn mating_stage(world: &mut World) {
     men.shuffle(&mut world.rng);
     women.shuffle(&mut world.rng);
 
+    let together = crate::camp::gathered(world);
     for man in men {
-        let Some(pos) = women.iter().position(|&w| wants_to_approach(world.sim(man), world.sim(w))) else {
+        // Outside the gathering a man seldom meets women of other camps.
+        let abroad = together || world.rng.gen_bool(MEET_ABROAD);
+        let Some(pos) = women.iter().position(|&w| (abroad || crate::camp::same(world, man, w)) && wants_to_approach(world.sim(man), world.sim(w))) else {
             continue;
         };
         let woman = women[pos];

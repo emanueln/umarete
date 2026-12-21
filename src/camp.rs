@@ -1,4 +1,5 @@
-//! Camps: a tribe lives on one of its parcels and works the land around it.
+//! Camps: a tribe lives in one or more camps, each on one of its parcels,
+//! working the land around it.
 //!
 //! People forage at the camp and nearby first, so the ground there wears down
 //! first. The land's yield already allows for ordinary walking; a camp whose
@@ -8,12 +9,21 @@
 //! stores and grain beyond what people can carry are left behind. Nobody ever
 //! decides to settle: a camp stays while the food around it is plenty, its
 //! fields are near, or it has more put by than it could take along.
+//!
+//! A camp with more mouths than the ground around it feeds splits: someone
+//! leads their following, or their close kin, to another part of the tribe's
+//! land. In the fat season small camps join up again, and everyone visits. A
+//! camp shares food among its own, and raids, thefts, matches and teaching
+//! mostly stay within it or close by.
 
 use crate::food;
+use crate::marriage;
+use crate::social;
 use crate::sim::SimId;
 use crate::tech::Artifact;
 use crate::wild;
 use crate::world::World;
+use rand::Rng;
 
 /// No camp pitched yet.
 pub const NO_CAMP: usize = usize::MAX;
@@ -34,12 +44,22 @@ const HORIZON: f32 = 6.0;
 const BETTER: f32 = 1.05;
 /// Food beyond its needs, next to them, that a camp sees no reason to seek.
 const ENOUGH: f32 = 1.3;
+/// Steps within which people of different camps still cross paths.
+const REACH: usize = 2;
+/// Fewest adults who make a camp of their own.
+const MIN_CAMP: usize = 3;
+/// Monthly chance a camp short of food around it splits.
+const PART_RATE: f64 = 0.2;
+/// Monthly chance in a good season that two camps that fit together join.
+const JOIN_RATE: f64 = 0.3;
+/// Season above which the tribe gathers.
+pub const FAT_SEASON: f32 = 1.15;
 /// Food each adult can carry, and the room a tool or garment takes of it.
 const CARRY: f32 = 3.0;
 const GOODS_ROOM: f32 = 0.25;
 
 /// Steps between two parcels.
-fn distance(world: &World, a: usize, b: usize) -> usize {
+pub fn distance(world: &World, a: usize, b: usize) -> usize {
     let side = world.land.side;
     (a % side).abs_diff(b % side) + (a / side).abs_diff(b / side)
 }
@@ -52,10 +72,18 @@ fn walk_from(world: &World, camp: usize, cell: usize, free: usize) -> f32 {
     1.0 / (1.0 + WALK * distance(world, camp, cell).saturating_sub(free) as f32)
 }
 
-/// How much the walk out from the active tribe's camp counts against a parcel
-/// when foragers choose where to go.
-pub fn pull(world: &World, cell: usize) -> f32 {
-    let camp = world.tribe.camp;
+/// Which camp each member is in, as a position in the list of camps.
+pub fn grouped(world: &World, members: &[SimId]) -> (Vec<usize>, Vec<usize>) {
+    let mut camps: Vec<usize> = members.iter().map(|&id| world.sim(id).camp).collect();
+    camps.sort_unstable();
+    camps.dedup();
+    let group = members.iter().map(|&id| camps.binary_search(&world.sim(id).camp).unwrap_or(0)).collect();
+    (group, camps)
+}
+
+/// How much the walk out from a camp counts against a parcel when foragers
+/// choose where to go.
+pub fn pull(world: &World, camp: usize, cell: usize) -> f32 {
     if camp == NO_CAMP || !world.cfg.camps {
         return 1.0;
     }
@@ -88,14 +116,13 @@ fn best_worked(world: &World) -> f32 {
 /// The share of a month's foraging a camp gets done. The land's yield already
 /// allows for ordinary walking, so the best placed camp loses nothing; one
 /// whose surroundings are worn out, or that sits off to one side, walks further.
-pub fn time_left(world: &World) -> f32 {
-    let camp = world.tribe.camp;
+pub fn time_left(world: &World, camp: usize) -> f32 {
     if camp == NO_CAMP || !world.cfg.camps {
         return 1.0;
     }
     let best = best_worked(world);
-    let time = if best > 0.0 { worked_from(world, camp) / best } else { 1.0 };
-    time * (1.0 - world.tribe.moving)
+    
+    if best > 0.0 { worked_from(world, camp) / best } else { 1.0 }
 }
 
 /// What a camp on a parcel could expect to eat this month: wild food, given the
@@ -129,67 +156,282 @@ fn put_by(world: &World, members: &[SimId]) -> f32 {
     members.iter().map(|&id| world.sim(id).store + world.sim(id).grain).sum()
 }
 
-/// The active tribe's camp for the month: whether to stay, and if not, where.
+/// Whether two sims live in the same camp.
+pub fn same(world: &World, a: SimId, b: SimId) -> bool {
+    !world.cfg.camps || world.sim(a).camp == world.sim(b).camp
+}
+
+/// Steps between two sims' camps.
+pub fn apart(world: &World, a: SimId, b: SimId) -> usize {
+    let (a, b) = (world.sim(a).camp, world.sim(b).camp);
+    if !world.cfg.camps || a == NO_CAMP || b == NO_CAMP { 0 } else { distance(world, a, b) }
+}
+
+/// Whether two sims' camps are close enough that they cross paths.
+pub fn within_reach(world: &World, a: SimId, b: SimId) -> bool {
+    apart(world, a, b) <= REACH
+}
+
+/// Whether the whole tribe is together this month, as it is in good seasons.
+pub fn gathered(world: &World) -> bool {
+    !world.cfg.camps || world.land.season_of(&world.tribe.cells, world.month) > FAT_SEASON
+}
+
+/// The furthest up someone's patrons who camps with them: whose food they
+/// share in.
+pub fn leader_of(world: &World, id: SimId) -> SimId {
+    if !world.cfg.camps {
+        return social::leader_of(world, id);
+    }
+    let mut top = id;
+    for p in social::patrons_of(world, id).take(world.tribe.members.len()) {
+        if !world.sim(p).alive || !same(world, id, p) {
+            break;
+        }
+        top = p;
+    }
+    top
+}
+
+/// The camps of the active tribe, by parcel, each with its living members.
+pub fn camps(world: &World) -> Vec<(usize, Vec<SimId>)> {
+    let mut camps: std::collections::BTreeMap<usize, Vec<SimId>> = Default::default();
+    for &id in &world.tribe.members {
+        let s = world.sim(id);
+        if s.alive && s.is_born() {
+            camps.entry(s.camp).or_default().push(id);
+        }
+    }
+    camps.into_iter().collect()
+}
+
+/// Who speaks for a camp: the chief if there, else the adult with no patron in
+/// the camp whom most there follow.
+pub fn head_of(world: &World, members: &[SimId]) -> Option<SimId> {
+    let adults: Vec<SimId> = members.iter().copied().filter(|&id| world.sim(id).is_adult()).collect();
+    if let Some(chief) = world.tribe.chief.filter(|c| adults.contains(c)) {
+        return Some(chief);
+    }
+    let mut following: std::collections::BTreeMap<SimId, usize> = Default::default();
+    for &id in &adults {
+        *following.entry(leader_of(world, id)).or_default() += 1;
+    }
+    following.into_iter().max_by_key(|&(id, n)| (n, std::cmp::Reverse(id))).map(|(id, _)| id)
+}
+
+/// Put everyone somewhere: children with whoever raises them, wives with their
+/// husbands, and anyone new to the tribe or off its land with their patron,
+/// their parents or the chief.
+fn settle_members(world: &mut World) {
+    let members = world.tribe.members.clone();
+    let held = |world: &World, id: SimId| world.tribe.cells.contains(&world.sim(id).camp);
+    let here = |world: &World, id: SimId| world.sim(id).alive && world.tribe.members.contains(&id);
+    // Where those who have no other tie go: the chief's camp, or the fullest.
+    let main = world.tribe.chief.filter(|&c| here(world, c) && held(world, c)).map(|c| world.sim(c).camp).unwrap_or_else(|| {
+        let mut count: std::collections::BTreeMap<usize, usize> = Default::default();
+        for &id in &members {
+            if held(world, id) {
+                *count.entry(world.sim(id).camp).or_default() += 1;
+            }
+        }
+        count.into_iter().max_by_key(|&(c, n)| (n, std::cmp::Reverse(c))).map(|x| x.0).unwrap_or_else(|| {
+            let cells = world.tribe.cells.iter().copied();
+            cells.max_by(|&a, &b| wild::standing(world, a).total_cmp(&wild::standing(world, b))).unwrap_or(NO_CAMP)
+        })
+    });
+    for &id in &members {
+        if !held(world, id) {
+            let s = world.sim(id);
+            let ties = [s.patron, s.mother, s.father];
+            let tie = ties.into_iter().flatten().find(|&t| here(world, t) && held(world, t));
+            let camp = tie.map_or(main, |t| world.sim(t).camp);
+            world.sim_mut(id).camp = camp;
+        }
+    }
+    for &id in &members {
+        let s = world.sim(id);
+        if s.is_adult() && s.is_female()
+            && let Some(husband) = s.partner.filter(|&p| here(world, p)) {
+                let camp = world.sim(husband).camp;
+                world.sim_mut(id).camp = camp;
+            }
+    }
+    for &id in &members {
+        let s = world.sim(id);
+        if !s.is_adult()
+            && let Some(parent) = [s.mother, s.father].into_iter().flatten().find(|&p| here(world, p)) {
+                let camp = world.sim(parent).camp;
+                world.sim_mut(id).camp = camp;
+            }
+    }
+}
+
+/// People the ground at and next to a parcel feeds this year.
+fn feeds(world: &World, camp: usize) -> f32 {
+    world.tribe.cells.iter().filter(|&&c| distance(world, camp, c) <= 1).map(|&c| world.land.yield_of(c)).sum()
+}
+
+/// Whoever could go off with `leader`: their followers in the camp, spouses
+/// included, and if those are too few to make a camp, their close kin too.
+fn party_of(world: &World, members: &[SimId], leader: SimId) -> Vec<SimId> {
+    let adults: Vec<SimId> = members.iter().copied().filter(|&id| world.sim(id).is_adult()).collect();
+    let mut party: Vec<SimId> = adults
+        .iter()
+        .copied()
+        .filter(|&id| id == leader || social::patrons_of(world, id).take(adults.len()).any(|p| p == leader))
+        .collect();
+    let add_spouses = |party: &mut Vec<SimId>| {
+        let mut i = 0;
+        while i < party.len() {
+            for p in marriage::spouses(world.sim(party[i])) {
+                if adults.contains(&p) && !party.contains(&p) {
+                    party.push(p);
+                }
+            }
+            i += 1;
+        }
+    };
+    add_spouses(&mut party);
+    if party.len() < MIN_CAMP {
+        for &id in &adults {
+            if !party.contains(&id) && social::close_kin(world.sim(id), world.sim(leader)) {
+                party.push(id);
+            }
+        }
+        add_spouses(&mut party);
+    }
+    party
+}
+
+/// A crowded camp sends a party off to the best spot well away from the others.
+fn part(world: &mut World, camp: usize, members: &[SimId], taken: &[usize]) {
+    let born = members.len() as f32;
+    if born <= feeds(world, camp) || !world.rng.gen_bool(PART_RATE) {
+        return;
+    }
+    let Some(head) = head_of(world, members) else { return };
+    let adults = members.iter().filter(|&&id| world.sim(id).is_adult()).count();
+    // The largest party that leaves at least as many behind.
+    let party = members
+        .iter()
+        .copied()
+        .filter(|&id| id != head && world.sim(id).is_adult())
+        .map(|id| party_of(world, members, id))
+        .filter(|p| p.len() >= MIN_CAMP && 2 * p.len() <= adults && !p.contains(&head))
+        .max_by_key(|p| p.len());
+    let Some(party) = party else { return };
+    let clear_of = |c: usize, gap: usize| taken.iter().all(|&t| distance(world, c, t) >= gap);
+    let spot = [2, 1].into_iter().find_map(|gap| {
+        world
+            .tribe
+            .cells
+            .iter()
+            .copied()
+            .filter(|&c| clear_of(c, gap))
+            .max_by(|&a, &b| feeds(world, a).total_cmp(&feeds(world, b)))
+    });
+    let Some(spot) = spot else { return };
+    for &id in &party {
+        world.sim_mut(id).camp = spot;
+    }
+    world.stats.camp_partings += 1;
+}
+
+/// Small camps join the nearest; in a good season, camps that fit on one
+/// spot's ground may join up.
+fn join(world: &mut World) {
+    let together = gathered(world);
+    let mut all = camps(world);
+    all.sort_by_key(|(_, m)| m.len());
+    for i in 0..all.len() {
+        let (camp, members) = (all[i].0, std::mem::take(&mut all[i].1));
+        let adults = members.iter().filter(|&&id| world.sim(id).is_adult()).count();
+        let nearest = all[i + 1..].iter().enumerate().min_by_key(|(_, (c, _))| distance(world, camp, *c)).map(|(k, _)| i + 1 + k);
+        let Some(k) = nearest else {
+            all[i].1 = members;
+            continue;
+        };
+        let (other, n) = (all[k].0, all[k].1.len());
+        let fits = together
+            && distance(world, camp, other) <= RANGE
+            && (members.len() + n) as f32 <= 0.8 * feeds(world, other)
+            && world.rng.gen_bool(JOIN_RATE);
+        if adults >= MIN_CAMP && !fits {
+            all[i].1 = members;
+            continue;
+        }
+        for &id in &members {
+            world.sim_mut(id).camp = other;
+        }
+        all[k].1.extend(members);
+        world.stats.camp_joinings += 1;
+    }
+}
+
+/// The active tribe's camps for the month: who camps together, and whether
+/// each camp stays or moves.
 pub fn camp_stage(world: &mut World) {
-    world.tribe.moving = 0.0;
     if !world.cfg.camps || world.tribe.cells.is_empty() {
         return;
     }
-    let members: Vec<SimId> =
-        world.tribe.members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_born()).collect();
-    if members.is_empty() {
-        return;
+    for &id in &world.tribe.members.clone() {
+        world.sim_mut(id).moving = 0.0;
     }
-    let here = world.tribe.camp;
-    let held = world.tribe.cells.contains(&here);
-    let efforts = wild::efforts_by_source(world, &members);
-    let need: f32 = members.iter().map(|&id| food::need(world, id)).sum();
-    let best_spot = best_worked(world);
-    let prospect = |world: &World, c: usize| prospect(world, &members, &efforts, c, best_spot).min(ENOUGH * need);
-    let now = if held { prospect(world, here) } else { 0.0 };
-    let (stored, room) = (put_by(world, &members), room(world, &members));
-    let lost = (stored - room).max(0.0);
-    let mut best: Option<(usize, f32)> = None;
-    for &c in &world.tribe.cells {
-        // Driven off its old spot, a camp goes wherever is best.
-        if held && (c == here || distance(world, here, c) > RANGE) {
-            continue;
+    settle_members(world);
+    join(world);
+    if !gathered(world) {
+        let all = camps(world);
+        let taken: Vec<usize> = all.iter().map(|x| x.0).collect();
+        for (camp, members) in all {
+            part(world, camp, &members, &taken);
         }
-        let there = prospect(world, c);
-        let gain = if held {
-            let steps = distance(world, here, c) as f32;
-            if there <= BETTER * now {
-                continue;
-            }
-            (there - now) * HORIZON - MOVE_TIME * steps * now - lost
-        } else {
-            there
-        };
-        if (!held || gain > 0.0) && best.is_none_or(|(_, g)| gain > g) {
-            best = Some((c, gain));
-        }
+        settle_members(world);
     }
-    if held {
-        let rich = (world.land.fertility[here] >= 1.0) as usize;
-        world.stats.camp_months[rich] += 1;
-        if best.is_some() {
-            world.stats.camp_moves[rich] += 1;
-        }
+    for (camp, members) in camps(world) {
+        move_camp(world, camp, &members);
     }
-    let Some((to, _)) = best else { return };
-    world.tribe.camp = to;
+}
+
+/// Whether one camp stays where it is, and if not, where it goes.
+fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
     if here == NO_CAMP {
         return;
     }
-    world.tribe.moving = (MOVE_TIME * distance(world, here, to) as f32).min(0.6);
-    if stored > room {
-        let keep = room / stored;
-        for &id in &members {
-            let s = world.sim_mut(id);
-            s.store *= keep;
-            s.grain *= keep;
+    let others: Vec<usize> = camps(world).iter().map(|x| x.0).filter(|&c| c != here).collect();
+    let efforts = wild::efforts_by_source(world, members);
+    let need: f32 = members.iter().map(|&id| food::need(world, id)).sum();
+    let best_spot = best_worked(world);
+    let prospect = |world: &World, c: usize| prospect(world, members, &efforts, c, best_spot).min(ENOUGH * need);
+    let now = prospect(world, here);
+    let (stored, room) = (put_by(world, members), room(world, members));
+    let lost = (stored - room).max(0.0);
+    let mut best: Option<(usize, f32)> = None;
+    for &c in &world.tribe.cells {
+        let steps = distance(world, here, c);
+        if c == here || steps > RANGE || others.contains(&c) {
+            continue;
         }
-        world.stats.left_behind += (stored - room) as f64;
+        let there = prospect(world, c);
+        if there <= BETTER * now {
+            continue;
+        }
+        let gain = (there - now) * HORIZON - MOVE_TIME * steps as f32 * now - lost;
+        if gain > 0.0 && best.is_none_or(|(_, g)| gain > g) {
+            best = Some((c, gain));
+        }
+    }
+    let rich = (world.land.fertility[here] >= 1.0) as usize;
+    world.stats.camp_months[rich] += 1;
+    let Some((to, _)) = best else { return };
+    world.stats.camp_moves[rich] += 1;
+    let moving = (MOVE_TIME * distance(world, here, to) as f32).min(0.6);
+    let keep = if stored > room { room / stored } else { 1.0 };
+    world.stats.left_behind += (stored - room).max(0.0) as f64;
+    for &id in members {
+        let s = world.sim_mut(id);
+        (s.camp, s.moving) = (to, moving);
+        s.store *= keep;
+        s.grain *= keep;
     }
 }
 
@@ -239,39 +481,50 @@ mod tests {
     #[test]
     fn far_parcels_cost_walking() {
         let (mut w, _) = world();
-        assert_eq!((pull(&w, 0), field_walk(&w, 2)), (1.0, 1.0));
-        assert!(pull(&w, 1) < 1.0 && pull(&w, 15) < pull(&w, 2) && field_walk(&w, 15) < 1.0);
-        assert!(time_left(&w) < 1.0, "a corner is a poor place to camp");
-        w.tribe.camp = 5;
-        assert!(time_left(&w) > 0.99, "the middle loses nothing");
+        w.tribe.camp = 0;
+        assert_eq!((pull(&w, 0, 0), field_walk(&w, 2)), (1.0, 1.0));
+        assert!(pull(&w, 0, 1) < 1.0 && pull(&w, 0, 15) < pull(&w, 0, 2) && field_walk(&w, 15) < 1.0);
+        assert!(time_left(&w, 0) < 1.0, "a corner is a poor place to camp");
+        assert!(time_left(&w, 5) > 0.99, "the middle loses nothing");
+    }
+
+    /// Everyone in the band camped on one parcel.
+    fn pitch(w: &mut World, camp: usize) {
+        for id in w.tribe.members.clone() {
+            w.sim_mut(id).camp = camp;
+        }
+    }
+
+    fn band_camp(w: &World) -> usize {
+        w.sim(w.tribe.members[0]).camp
     }
 
     #[test]
     fn a_camp_stays_on_rich_land_and_leaves_worn_out_land() {
-        let (mut w, _) = world();
-        w.tribe.camp = 5;
+        let (mut w, m) = world();
+        pitch(&mut w, 5);
         for _ in 0..24 {
-            camp_stage(&mut w);
+            move_camp(&mut w, 5, &m);
         }
-        assert_eq!(w.tribe.camp, 5, "there is plenty to eat");
+        assert_eq!(band_camp(&w), 5, "there is plenty to eat");
         w.land.parcel_capacity = 2.0;
         exhaust(&mut w, |c| c % 4 < 2);
-        camp_stage(&mut w);
-        assert!(w.tribe.camp % 4 >= 2 && w.tribe.moving > 0.0);
+        move_camp(&mut w, 5, &m);
+        assert!(band_camp(&w) % 4 >= 2 && w.sim(m[0]).moving > 0.0, "to fresh land, {}", band_camp(&w));
     }
 
     #[test]
     fn stores_that_cannot_be_carried_keep_a_camp_and_are_lost_on_the_way() {
         let (mut w, m) = world();
+        w.land.parcel_capacity = 2.0;
         exhaust(&mut w, |c| c % 4 < 2);
+        pitch(&mut w, 0);
         w.sim_mut(m[0]).grain = 10_000.0;
-        camp_stage(&mut w);
-        assert_eq!(w.tribe.camp, 0, "too much to leave behind");
-        // Driven off the parcel, they can only take what they can carry.
-        w.tribe.cells.retain(|&c| c != 0);
-        camp_stage(&mut w);
-        assert_ne!(w.tribe.camp, 0);
-        assert!(w.sim(m[0]).grain <= room(&w, &m) && w.stats.left_behind > 9_000.0);
+        move_camp(&mut w, 0, &m);
+        assert_eq!(band_camp(&w), 0, "too much to leave behind");
+        w.sim_mut(m[0]).grain = room(&w, &m) + 1.0;
+        move_camp(&mut w, 0, &m);
+        assert!(band_camp(&w) != 0 && w.sim(m[0]).grain <= room(&w, &m) + 1e-3 && w.stats.left_behind > 0.9);
     }
 
     #[test]
@@ -283,5 +536,37 @@ mod tests {
         let efforts = wild::efforts_by_source(&w, &m);
         let best = best_worked(&w);
         assert!(prospect(&w, &m, &efforts, 0, best) > prospect(&w, &m, &efforts, 15, best));
+    }
+
+    #[test]
+    fn a_crowded_camp_splits_and_a_tiny_one_joins_up() {
+        let (mut w, m) = world();
+        w.land.parcel_capacity = 1.0;
+        let adults: Vec<SimId> = m.iter().copied().filter(|&id| w.sim(id).is_adult()).collect();
+        for &id in &adults {
+            (w.sim_mut(id).partner, w.sim_mut(id).patron) = (None, None);
+        }
+        // One lieutenant with followers of their own.
+        let (head, second) = (adults[0], adults[1]);
+        for (i, &id) in adults.iter().enumerate().skip(1) {
+            w.sim_mut(id).patron = Some(if i > 1 && i < 6 { second } else { head });
+        }
+        pitch(&mut w, 0);
+        for _ in 0..100 {
+            if w.stats.camp_partings == 0 {
+                let all = camps(&w)[0].1.clone();
+                part(&mut w, 0, &all, &[0]);
+            }
+        }
+        let gone = w.sim(second).camp;
+        assert!(gone != 0 && w.sim(adults[2]).camp == gone && w.sim(head).camp == 0);
+        assert_eq!(w.sim(second).patron, Some(head), "they keep their patron");
+        assert_eq!(leader_of(&w, adults[2]), second, "and share with their own camp");
+        // Left alone, one person can't keep a camp.
+        for &id in &adults {
+            w.sim_mut(id).camp = if id == adults[7] { 15 } else { 0 };
+        }
+        join(&mut w);
+        assert_eq!(w.sim(adults[7]).camp, 0);
     }
 }

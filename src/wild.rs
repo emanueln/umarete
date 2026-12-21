@@ -192,7 +192,10 @@ pub fn harvest(world: &mut World, members: &[SimId]) -> Vec<f32> {
     let Some(mut wild) = world.land.wild.take() else { return vec![0.0; members.len()] };
     let division = world.tribe.customs[culture::DIVISION];
     let efforts = efforts(world, members);
-    let reach = camp::time_left(world);
+    let (group, camps) = camp::grouped(world, members);
+    // Each camp's share of its time left for foraging after walking and moving.
+    let reach: Vec<f32> = camps.iter().map(|&c| camp::time_left(world, c)).collect();
+    let reach: Vec<f32> = members.iter().zip(&group).map(|(&id, &g)| reach[g] * (1.0 - world.sim(id).moving)).collect();
     let land = &world.land;
     let season = land.season_of(&world.tribe.cells, world.month);
     let balance = balance(world, members, &efforts);
@@ -202,20 +205,22 @@ pub fn harvest(world: &mut World, members: &[SimId]) -> Vec<f32> {
     let mut grain = vec![0.0f32; members.len()];
     let mut returns = [0.0f32; SOURCES];
     for k in 0..SOURCES {
-        // Foragers go where a day out brings most, so parcels near camp are
-        // worn down first.
-        let on_offer: Vec<(usize, f32, f32)> = world
-            .tribe
-            .cells
-            .iter()
-            .map(|&c| {
-                let offer = offer(land, &wild, c, k);
-                (c, offer, offer * camp::pull(world, c))
-            })
-            .collect();
+        let on_offer: Vec<(usize, f32)> = world.tribe.cells.iter().map(|&c| (c, offer(land, &wild, c, k))).collect();
         let offered = on_offer.iter().map(|x| x.1).sum::<f32>() * season * niches;
-        let near = on_offer.iter().map(|x| x.2).sum::<f32>();
-        let effort: f32 = efforts.iter().map(|e| e[k]).sum::<f32>() * reach;
+        let worked: Vec<f32> = efforts.iter().zip(&reach).map(|(e, r)| e[k] * r).collect();
+        let effort: f32 = worked.iter().sum();
+        // Foragers go where a day out from their camp brings most, so parcels
+        // near camps are worn down first.
+        let mut shares = vec![0.0f32; on_offer.len()];
+        for (g, &camp) in camps.iter().enumerate() {
+            let theirs: f32 = worked.iter().zip(&group).filter(|x| *x.1 == g).map(|x| x.0).sum();
+            let pulled: Vec<f32> = on_offer.iter().map(|&(c, offer)| offer * camp::pull(world, camp, c)).collect();
+            let near: f32 = pulled.iter().sum();
+            let part = if effort > 0.0 { theirs / effort } else { 1.0 / camps.len() as f32 };
+            for (share, p) in shares.iter_mut().zip(pulled) {
+                *share += part * (p * season * niches / (near * season * niches).max(1e-6));
+            }
+        }
         // What a little work here brings in, even if nobody is doing it now.
         let full = effort.max(0.01) / offered.max(1e-6);
         let per_effort = (1.0 - (-full).exp()) / full;
@@ -226,8 +231,7 @@ pub fn harvest(world: &mut World, members: &[SimId]) -> Vec<f32> {
         }
         world.stats.wild_food[k] += taken as f64;
         let mut from_grain = 0.0;
-        for (c, _, pulled) in on_offer {
-            let share = pulled * season * niches / (near * season * niches).max(1e-6);
+        for ((c, _), share) in on_offer.into_iter().zip(shares) {
             if k == PLANTS && ripe {
                 from_grain += share * wild.grain[c];
             }
@@ -238,7 +242,7 @@ pub fn harvest(world: &mut World, members: &[SimId]) -> Vec<f32> {
             }
         }
         for (i, e) in efforts.iter().enumerate() {
-            let got = e[k] * reach * per_effort;
+            let got = e[k] * reach[i] * per_effort;
             let keeps = if from_grain > 0.0 && stores_wild_grain(world, members[i]) { got * from_grain } else { 0.0 };
             food[i] += got - keeps;
             grain[i] += keeps;

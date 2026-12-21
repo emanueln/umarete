@@ -56,9 +56,10 @@ pub struct Tribe {
     pub members: Vec<SimId>,
     /// How many people the wild food on the tribe's land feeds this year.
     pub territory: f32,
-    /// The parcel the tribe camps on, and the share of this month lost moving.
+    /// Camp heads who have set aside enough of the chief's word to leave.
+    pub breakaway: Vec<SimId>,
+    /// The camp whose walking times apply to what is being worked out now.
     pub camp: usize,
-    pub moving: f32,
     /// What an hour of work has brought in lately from each wild source.
     pub returns: [f32; wild::SOURCES],
     /// How a successor is picked when a chief dies and leaves an heir.
@@ -102,8 +103,8 @@ impl Tribe {
             founding: None,
             members: Vec::new(),
             territory: 0.0,
+            breakaway: Vec::new(),
             camp: camp::NO_CAMP,
-            moving: 0.0,
             returns: [1.0; wild::SOURCES],
             election,
             chief: None,
@@ -139,6 +140,9 @@ pub struct YearSnapshot {
     pub farmers: f32,
     /// Camp moves this year, per tribe.
     pub moves: f32,
+    /// Camps per tribe, and share of tribes of 50 or more with several.
+    pub camps: f32,
+    pub spread: f32,
     /// Quality of the seed in the fields, per plot; 0 with no fields.
     pub seed: f32,
     /// How full each wild source is on land that tribes hold.
@@ -367,6 +371,13 @@ pub struct Stats {
     pub camp_months: [u32; 2],
     pub camp_moves: [u32; 2],
     pub left_behind: f64,
+    /// Times a camp split, and times one joined another.
+    pub camp_partings: u32,
+    pub camp_joinings: u32,
+    /// Judgments a camp head defied, defiance beaten down, and camps that left.
+    pub judgments_defied: u32,
+    pub defiance_crushed: u32,
+    pub camps_left: u32,
     /// Food taken from each wild source, and wild grain stored.
     pub wild_food: [f64; wild::SOURCES],
     pub wild_grain: f64,
@@ -685,6 +696,9 @@ impl World {
             patron: None,
             grievance: 0.0,
             pays: 1.0,
+            camp: camp::NO_CAMP,
+            moving: 0.0,
+            defied: 0.0,
             taken: 0.0,
             prestige: 0.0,
             store: 0.0,
@@ -983,6 +997,20 @@ impl World {
         let all_moves = self.stats.camp_moves[0] + self.stats.camp_moves[1];
         let moves = (all_moves - self.moves_recorded) as f32 / self.tribes.len().max(1) as f32;
         self.moves_recorded = all_moves;
+        let counts: Vec<(usize, usize)> = self
+            .tribes
+            .iter()
+            .map(|t| {
+                let mut camps: Vec<usize> = t.members.iter().map(|&id| self.sim(id)).filter(|s| s.alive && s.is_born()).map(|s| s.camp).collect();
+                let people = camps.len();
+                camps.sort_unstable();
+                camps.dedup();
+                (people, camps.len())
+            })
+            .collect();
+        let camps = counts.iter().map(|x| x.1).sum::<usize>() as f32 / counts.len().max(1) as f32;
+        let large: Vec<_> = counts.iter().filter(|x| x.0 >= 50).collect();
+        let spread = large.iter().filter(|x| x.1 >= 2).count() as f32 / large.len().max(1) as f32;
         let largest = self.tribes.iter().max_by_key(|t| t.members.len());
         self.stats.yearly.push(YearSnapshot {
             year: self.month / 12,
@@ -997,6 +1025,8 @@ impl World {
             seed,
             stocks,
             moves,
+            camps,
+            spread,
             techs,
             hungry,
             well_fed,

@@ -5,6 +5,7 @@
 //! Each pair of tribes has a relation from -1 (hostile) to +1 (friendly).
 //! Raids sour it; marriages warm it; it drifts back towards neutral.
 
+use crate::camp;
 use crate::genes::Trait;
 use crate::land::NO_OWNER;
 use crate::culture::{self, Customs};
@@ -421,6 +422,13 @@ fn war_stage(world: &mut World, a: usize) {
     f.release(world);
     world.activate(a);
 
+    // A raid falls on one camp, the best stocked. Those camped elsewhere may
+    // hear of it too late.
+    let target = if matches!(attack, Attack::Raid) { camp_raided(world, b) } else { None };
+    let together = target.is_some() && {
+        let t = &world.tribes[b];
+        world.land.season_of(&t.cells, world.month) > camp::FAT_SEASON
+    };
     let defenders: Vec<SimId> = {
         let harder = if matches!(attack, Attack::Conquest) { resisted_conquest } else { resisted };
         let turnout = (defence_turnout(world.tribes[b].cohesion) * harder).min(1.0) as f64;
@@ -429,7 +437,13 @@ fn war_stage(world: &mut World, a: usize) {
             world.tribes[b].members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult() && !world.sim(id).sits_out).collect();
         adults
             .into_iter()
-            .filter(|&id| world.rng.gen_bool(turnout * culture::fights(world.sim(id), division) as f64))
+            .filter(|&id| {
+                let steps = match (target, world.sim(id).camp) {
+                    (Some(at), from) if !together && from != camp::NO_CAMP => camp::distance(world, at, from),
+                    _ => 0,
+                };
+                world.rng.gen_bool(turnout * culture::fights(world.sim(id), division) as f64 / (1.0 + steps as f64))
+            })
             .collect()
     };
     let their_ferocity = defender_customs[k][culture::FEROCITY];
@@ -442,8 +456,8 @@ fn war_stage(world: &mut World, a: usize) {
             world.stats.raids += 1;
             if won && world.sim(leader).alive {
                 world.stats.raids_won += 1;
-                plunder(world, a, b, leader, &party);
-                massacre(world, a, b, &party, &customs);
+                plunder(world, a, b, target, leader, &party);
+                massacre(world, a, b, target, &party, &customs);
             }
         }
         Attack::Land(cell) => {
@@ -519,7 +533,7 @@ fn kin_save_chance(world: &World, victim: SimId, attackers: &HashSet<SimId>) -> 
 /// Fierce raiders don't leave with the loot: they turn on whoever is still in
 /// the camp, except those their customs spare or a relative among the raiders
 /// saves. The rest get away.
-fn massacre(world: &mut World, a: usize, b: usize, party: &[SimId], customs: &Customs) {
+fn massacre(world: &mut World, a: usize, b: usize, target: Option<usize>, party: &[SimId], customs: &Customs) {
     let excess = ((customs[culture::FEROCITY] - MASSACRE_FEROCITY) / (1.0 - MASSACRE_FEROCITY)).max(0.0);
     let catch = MASSACRE_CATCH * excess * excess;
     if catch <= 0.0 {
@@ -527,9 +541,9 @@ fn massacre(world: &mut World, a: usize, b: usize, party: &[SimId], customs: &Cu
     }
     let attackers: HashSet<SimId> = world.tribes[a].members.iter().copied().collect();
     let mut left = party.iter().filter(|&&id| world.sim(id).alive).count() * KILLS_PER_RAIDER;
-    let mut camp: Vec<SimId> = world.tribes[b].members.iter().copied().filter(|&id| world.sim(id).is_born()).collect();
-    camp.shuffle(&mut world.rng);
-    for id in camp {
+    let mut caught: Vec<SimId> = in_camp(world, b, target).into_iter().filter(|&id| world.sim(id).is_born()).collect();
+    caught.shuffle(&mut world.rng);
+    for id in caught {
         if left == 0 {
             break;
         }
@@ -561,14 +575,15 @@ fn massacre(world: &mut World, a: usize, b: usize, party: &[SimId], customs: &Cu
 /// Food goes into the raid leader's network store and grain into their own
 /// granary, where it can serve as seed; goods are
 /// shared among the surviving raiders, and captives become the leader's bound clients.
-fn plunder(world: &mut World, a: usize, b: usize, leader: SimId, party: &[SimId]) {
+fn plunder(world: &mut World, a: usize, b: usize, target: Option<usize>, leader: SimId, party: &[SimId]) {
     let raiders = party.iter().filter(|&&id| world.sim(id).alive).count();
-    let available = stores(world, b);
+    let victims = in_camp(world, b, target);
+    let available: f32 = victims.iter().map(|&id| world.sim(id).store + world.sim(id).grain).sum();
     let take = (available * LOOT_SHARE).min(raiders as f32 * LOOT_PER_RAIDER);
     if available > 0.0 && take > 0.0 {
         let fraction = take / available;
         let mut food = take;
-        for &id in &world.tribes[b].members.clone() {
+        for &id in &victims {
             let s = world.sim_mut(id);
             let (grain, seed) = (s.grain * fraction, s.seed);
             food -= grain;
@@ -582,14 +597,13 @@ fn plunder(world: &mut World, a: usize, b: usize, leader: SimId, party: &[SimId]
         world.stats.loot += take;
     }
 
-    let goods = strip_goods(world, b);
+    let goods = strip_goods(world, &victims);
     hand_out_goods(world, party, goods);
 
     // Captives: children old enough to walk the distance and young adults,
     // mostly girls and young women.
     let chief = world.tribes[b].chief;
-    let (mut women, mut men): (Vec<SimId>, Vec<SimId>) = world.tribes[b]
-        .members
+    let (mut women, mut men): (Vec<SimId>, Vec<SimId>) = victims
         .iter()
         .copied()
         .filter(|&id| {
@@ -628,11 +642,31 @@ fn plunder(world: &mut World, a: usize, b: usize, leader: SimId, party: &[SimId]
     }
 }
 
+/// The camp a raid falls on: the one with most put by.
+fn camp_raided(world: &World, t: usize) -> Option<usize> {
+    if !world.cfg.camps {
+        return None;
+    }
+    let mut stored: std::collections::BTreeMap<usize, f32> = Default::default();
+    for &id in &world.tribes[t].members {
+        let s = world.sim(id);
+        if s.alive && s.is_born() && s.camp != camp::NO_CAMP {
+            *stored.entry(s.camp).or_default() += s.store + s.grain;
+        }
+    }
+    stored.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))).map(|x| x.0)
+}
+
+/// Members of a tribe in one camp, or all of them.
+fn in_camp(world: &World, t: usize, camp: Option<usize>) -> Vec<SimId> {
+    world.tribes[t].members.iter().copied().filter(|&id| camp.is_none_or(|c| world.sim(id).camp == c)).collect()
+}
+
 /// Strip the beaten tribe's goods, one roll per unit in member and artifact order.
 /// Captives are still members here, so they lose their share before they move.
-fn strip_goods(world: &mut World, loser: usize) -> Vec<(Artifact, u8)> {
+fn strip_goods(world: &mut World, victims: &[SimId]) -> Vec<(Artifact, u8)> {
     let mut goods = Vec::new();
-    for &id in &world.tribes[loser].members.clone() {
+    for &id in victims {
         for artifact in Artifact::ALL {
             for _ in 0..world.sim(id).goods[artifact as usize] {
                 if world.rng.gen_bool(LOOT_CHANCE) {
@@ -1171,6 +1205,20 @@ mod tests {
     }
 
     #[test]
+    fn a_raid_falls_on_the_best_stocked_camp() {
+        let mut w = two_tribes();
+        let m = w.tribes[0].members.clone();
+        assert_eq!(camp_raided(&w, 0), None, "without camps, on all alike");
+        w.cfg.camps = true;
+        for (i, &id) in m.iter().enumerate() {
+            (w.sim_mut(id).camp, w.sim_mut(id).store) = ((i % 2), 1.0 + (i % 2) as f32);
+        }
+        assert_eq!(camp_raided(&w, 0), Some(1));
+        assert!(in_camp(&w, 0, Some(1)).iter().all(|&id| w.sim(id).camp == 1));
+        assert_eq!(in_camp(&w, 0, None), m);
+    }
+
+    #[test]
     fn a_kin_rescuer_buys_a_captive_from_a_generous_holder() {
         let (mut w, captive, payer, holder) = ransom_world();
         let price = ransom_price(&w, captive);
@@ -1308,7 +1356,7 @@ mod tests {
             if use_patron {
                 w.sim_mut(captive).patron = Some(patron);
             }
-            plunder(&mut w, 1, 0, raiders[0], &raiders);
+            plunder(&mut w, 1, 0, None, raiders[0], &raiders);
             let expected = if use_patron { patron } else { mother };
             assert_eq!(w.sim(captive).captured_from, Some((expected, w.tribes[0].id)));
         }
@@ -1351,7 +1399,7 @@ mod tests {
         w.sim_mut(leader).sex = Sex::Male;
         w.sim_mut(leader).partner = None;
         w.sim_mut(leader).grieving_until = 0;
-        plunder(&mut w, 1, 0, leader, &raiders);
+        plunder(&mut w, 1, 0, None, leader, &raiders);
         assert!(w.tribes[0].members.contains(&infant), "infants are not carried off");
         assert!(w.tribes[1].members.contains(&woman));
         assert_eq!(w.sim(woman).partner, Some(leader), "the single leader takes her as a wife");
@@ -1383,7 +1431,8 @@ mod tests {
         let mut stripped = false;
         for _ in 0..100 {
             let before = w.stats.goods_looted;
-            let goods = strip_goods(&mut w, 0);
+            let victims = w.tribes[0].members.clone();
+            let goods = strip_goods(&mut w, &victims);
             hand_out_goods(&mut w, &raiders, goods);
             if w.stats.goods_looted > before {
                 stripped = true;
@@ -1401,7 +1450,8 @@ mod tests {
             if w.sim(victim).goods[Artifact::Bow as usize] == 0 {
                 w.sim_mut(victim).goods[Artifact::Bow as usize] = 1;
             }
-            let goods = strip_goods(&mut w, 0);
+            let victims = w.tribes[0].members.clone();
+            let goods = strip_goods(&mut w, &victims);
             hand_out_goods(&mut w, &raiders, goods);
             if w.sim(victim).goods[Artifact::Bow as usize] == 1 {
                 kept = true;
@@ -1427,12 +1477,12 @@ mod tests {
         let camp = w.tribes[0].members.clone();
         w.tribes[1].customs[culture::FEROCITY] = 0.4;
         let customs = w.tribes[1].customs;
-        massacre(&mut w, 1, 0, &raiders, &customs);
+        massacre(&mut w, 1, 0, None, &raiders, &customs);
         assert!(camp.iter().all(|&id| w.sim(id).alive), "hit and run: nobody in the camp is hunted down");
         w.tribes[1].customs = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0];
         let customs = w.tribes[1].customs;
         for _ in 0..30 {
-            massacre(&mut w, 1, 0, &raiders, &customs);
+            massacre(&mut w, 1, 0, None, &raiders, &customs);
         }
         for id in camp {
             assert_eq!(w.sim(id).alive, w.sim(id).is_female(), "men are killed, women are spared");

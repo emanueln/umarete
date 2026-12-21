@@ -94,6 +94,12 @@ pub struct Sim {
     pub wives: Vec<SimId>,
     /// The sim this one follows: gets food and protection, gives loyalty.
     pub patron: Option<SimId>,
+    /// The parcel this sim camps on, and the share of this month lost moving
+    /// (see `camp`).
+    pub camp: usize,
+    pub moving: f32,
+    /// How much of the chief's word this sim's camp has lately set aside.
+    pub defied: f32,
     /// Discontent of this sim and their following with the one above them: their
     /// patron's network, or the chief if they are independent (see `lieutenants`).
     pub grievance: f32,
@@ -315,6 +321,9 @@ mod tests {
             patron: None,
             grievance: 0.0,
             pays: 1.0,
+            camp: crate::camp::NO_CAMP,
+            moving: 0.0,
+            defied: 0.0,
             taken: 0.0,
             prestige: 0.0,
             store: 0.0,
@@ -391,6 +400,9 @@ mod tests {
                 patron: None,
                 grievance: 0.0,
                 pays: 1.0,
+                camp: crate::camp::NO_CAMP,
+                moving: 0.0,
+                defied: 0.0,
                 taken: 0.0,
                     prestige: 0.0,
                 store: 0.0,

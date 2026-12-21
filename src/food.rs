@@ -35,6 +35,8 @@ const POOLED_PRESTIGE: f32 = 0.5;
 const MAX_WITHHELD: f32 = 0.5;
 /// Least share of their store a chief who has given in to a faction shares out.
 const CONCEDED_RELIEF: f32 = 0.5;
+/// How much each step between a camp and the chief's puts off paying tribute.
+const FAR_TRIBUTE: f32 = 0.1;
 /// Food a unit of carrying capacity yields per month: about what the average
 /// member (children included) eats, so a tribe's territory is how many people
 /// its land feeds.
@@ -60,8 +62,13 @@ pub fn effort(world: &World, members: &[SimId]) -> Vec<f32> {
 /// food in total.
 fn harvest(world: &World, members: &[SimId]) -> Vec<f32> {
     let division = world.tribe.customs[culture::DIVISION];
-    let time = camp::time_left(world);
-    let effort: Vec<f32> = effort(world, members).iter().map(|e| e * time).collect();
+    let (group, camps) = camp::grouped(world, members);
+    let time: Vec<f32> = camps.iter().map(|&c| camp::time_left(world, c)).collect();
+    let effort: Vec<f32> = effort(world, members)
+        .iter()
+        .zip(members.iter().zip(&group))
+        .map(|(e, (&id, &g))| e * time[g] * (1.0 - world.sim(id).moving))
+        .collect();
     let total: f32 = effort.iter().sum();
     if total <= 0.0 {
         return vec![0.0; members.len()];
@@ -139,7 +146,7 @@ pub fn food_stage(world: &mut World) {
     let leader: Vec<usize> = debtor
         .iter()
         .enumerate()
-        .map(|(i, &d)| match index[social::leader_of(world, members[d]) as usize] {
+        .map(|(i, &d)| match index[camp::leader_of(world, members[d]) as usize] {
             NOT_MEMBER => i,
             j => j as usize,
         })
@@ -257,7 +264,9 @@ fn collect_tribute(
         if l == chief || group.is_empty() {
             continue;
         }
-        let share = world.sim(members[l]).pays;
+        // The further off a camp is, the harder it is to collect from.
+        let away = camp::apart(world, members[chief], members[l]).saturating_sub(1);
+        let share = world.sim(members[l]).pays / (1.0 + FAR_TRIBUTE * away as f32);
         for &i in group {
             let asked = production[i] * rate;
             world.stats.tribute_asked += asked;
@@ -308,7 +317,7 @@ fn relieve(world: &mut World, c: &Ctx, chief: Option<usize>, paid: &[f32], alloc
         let policy = world.tribe.policy;
         let kin = if policy == Policy::KinFirst { network_kin(world, id) } else { HashSet::new() };
         let mut hungry: Vec<usize> = (0..c.members.len())
-            .filter(|&i| c.leader[i] != chief && alloc[i] < c.needs[i])
+            .filter(|&i| c.leader[i] != chief && alloc[i] < c.needs[i] && camp::same(world, id, c.members[i]))
             .filter(|&i| policy != Policy::KinFirst || kin.contains(&c.members[i]))
             .collect();
         let mut share = world.sim(id).t(Trait::Generosity) / 100.0;
@@ -437,7 +446,7 @@ fn beg(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
         for patron in patrons {
             let missing = short(world, alloc, i);
             // Fed, or the end of the chain in this tribe.
-            if missing <= 0.0 || !world.sim(patron).alive || c.index[patron as usize] == NOT_MEMBER {
+            if missing <= 0.0 || !world.sim(patron).alive || c.index[patron as usize] == NOT_MEMBER || !camp::same(world, asker, patron) {
                 break;
             }
             let p = c.index[patron as usize] as usize;

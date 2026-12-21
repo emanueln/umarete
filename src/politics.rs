@@ -2,6 +2,7 @@
 //! coalitions, factions pressing the chief or splitting off, and the chief's
 //! choice of how food is distributed.
 
+use crate::camp;
 use crate::combat;
 use crate::genes::Trait;
 use crate::sim::{DeathCause, Sim, SimId};
@@ -651,7 +652,9 @@ fn tribute_stage(world: &mut World, f: &Factions) -> bool {
     }
     let chief_side = side_strength(world, f, chief, chief);
     let mut defiant = Vec::new();
-    for i in (0..f.len()).filter(|&i| i != chief && f.root[i] as usize == i) {
+    let heads = |i: usize| f.root[i] as usize == i || world.cfg.camps && camp::leader_of(world, f.adults[i]) == f.adults[i];
+    let heads: Vec<usize> = (0..f.len()).filter(|&i| i != chief && heads(i)).collect();
+    for i in heads {
         let id = f.adults[i];
         if !world.sim(id).alive {
             continue;
@@ -695,6 +698,18 @@ fn tribute_stage(world: &mut World, f: &Factions) -> bool {
     true
 }
 
+/// A judge takes on a camp head who set their judgment aside, if they have the
+/// stronger side. Returns whether the head was beaten.
+pub fn confront(world: &mut World, judge: SimId, head: SimId) -> bool {
+    let f = Factions::build(world);
+    let beaten = match (f.pos_of(judge), f.pos_of(head)) {
+        (Some(j), Some(h)) if side_strength(world, &f, j, j) > side_strength(world, &f, h, h) => !contest(world, &f, j, h).won,
+        _ => false,
+    };
+    f.release(world);
+    beaten
+}
+
 /// Whoever beat the chief takes the seat. Someone nobody follows can bring a
 /// chief down but not lead: the strongest network claims the empty seat.
 fn take_seat(world: &mut World, f: &Factions, winner: usize) {
@@ -727,7 +742,7 @@ fn challenge_stage(world: &mut World, f: &Factions) -> bool {
         let inside = f.patron[i] != social::NONE;
         let boss = if inside { Some(f.patron[i] as usize) } else { chief };
         let Some(boss) = boss.filter(|&b| b != i) else { continue };
-        if !world.sim(id).alive || !world.sim(f.adults[boss]).alive {
+        if !world.sim(id).alive || !world.sim(f.adults[boss]).alive || !(camp::gathered(world) || camp::same(world, id, f.adults[boss])) {
             continue;
         }
         // A rebel takes their own followers out of the boss's side, and loyalty

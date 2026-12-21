@@ -112,27 +112,60 @@ foraged, as described under Food.
 
 ## Camps
 
-Each tribe camps on one of its parcels. Foragers go to the parcels near camp
-first (a parcel 1 step out draws them 1/1.15 as much, 2 steps 1/1.3, and so
-on), so the ground around a camp wears down first.
+A tribe lives in one or more camps, each on one of its parcels. Everyone
+belongs to one: children camp with whoever raises them, wives with their
+husbands, and a newcomer with their patron, parents or the chief.
+
+**Foraging**: people go to the parcels near their own camp first (a parcel 1
+step out draws them 1/1.15 as much, 2 steps 1/1.3, and so on), so the ground
+around a camp wears down first. All camps draw on the same wild food.
 
 **Walking** costs time. The land's yield already allows for ordinary walking,
 so a camp on the tribe's best placed spot loses nothing. One whose surroundings
 are worn out, or that sits off to one side, loses the difference. A field more
 than 2 steps from camp gets less tending the further it is.
 
-**Moving**: once a month the chief compares what the camp can expect to eat here,
-wild food and crops, with parcels up to 3 steps away. The camp moves if another
-looks at least 5% better and the gain over six months beats what moving costs:
-15% of a month's foraging for each step, and whatever food and grain people
-can't carry (3 each, less room for their goods). A camp that can expect 1.3
-times what it needs doesn't look further. A camp whose parcel is lost goes to
-the best one left.
+**Splitting**: a camp with more people than the ground at and next to it feeds
+may split (20% a month outside the good season). A lieutenant leads their
+followers, spouses and if need be close kin, at most half the adults, to a spot
+away from the other camps. They stay in the tribe with the same patron.
 
-Nobody decides to settle. Plenty, nearby fields and large stores each make
-moving not worth it.
+**Gathering**: in the fat season the tribe gathers. Camps that fit on one
+parcel's ground may join, and people of different camps meet freely. Any time
+of year, a camp of fewer than 3 adults joins the nearest one.
 
-`--no-camps` forages the whole territory alike, for comparison.
+**Moving**: once a month a camp's head compares what it can expect to eat here,
+wild food and crops, with parcels up to 3 steps away that no other camp is on.
+It moves if another looks at least 5% better and the gain over six months beats
+what moving costs: 15% of a month's foraging for each step, and whatever food
+and grain people can't carry (3 each, less room for their goods). A camp that
+can expect 1.3 times what it needs doesn't look further. Nobody decides to
+settle. Plenty, nearby fields and large stores each make moving not worth it.
+
+**Distance**:
+
+- A camp shares food among its own: each follows the furthest of their patrons
+  who camps with them, and the chief's relief reaches the chief's camp.
+- Tribute is harder to collect the further off a camp is (divided by 1.1 for
+  each step past the first).
+- A raid falls on one camp, the best stocked. Outside the good season those
+  elsewhere turn out less, the further off the fewer.
+- Thieves, witnesses, suspects and teachers are found within 2 steps. Matches
+  are mostly within a camp (a man meets women elsewhere 10% of months), and
+  outside the good season so are challenges to a boss.
+- Patrons can be chosen anywhere in the tribe, and farmers anywhere are asked
+  for advice and seed: people met at the gathering.
+
+**The chief's reach**: the chief judges people in every camp. When a punishment
+(beating, exile or death) comes from another camp, the head of the accused's
+camp may set it aside, more readily when far off, strong or aggrieved. What was
+taken goes back regardless. The judge may fight it out, if ambitious enough and
+stronger. A head who has set aside enough of the chief's word lately (about
+three beatings' worth) takes the camp out of the tribe as a new one, if at
+least 4 adults go and 4 stay.
+
+`--no-camps` keeps each tribe together and forages its whole territory alike,
+for comparison.
 
 ## Farming
 

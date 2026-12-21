@@ -12,6 +12,8 @@
 //! hard they punish is the tribe's custom (`culture::HARSHNESS`). Where there
 //! is no such boss, a stronger victim takes back what they lost.
 
+use crate::camp;
+use crate::politics;
 use crate::culture;
 use crate::farm;
 use crate::genes::Trait;
@@ -52,6 +54,14 @@ const DISGRACE: f32 = 0.4;
 const INFAMY_DECAY: f32 = 0.98;
 /// Infamy below which nobody remembers.
 const FORGOTTEN: f32 = 0.01;
+/// How readily a camp head sets aside a judgment from another camp.
+const DEFY: f32 = 0.15;
+/// Severity of judgments set aside that makes a camp a tribe of its own, and
+/// the share of it still remembered each following month.
+const BREAKING: f32 = 1.5;
+const DEFIED_DECAY: f32 = 0.98;
+/// Fewest adults who can leave, or be left.
+const MIN_BAND: usize = 4;
 /// How far judgement strays from custom, and how much a record hardens it.
 const LEEWAY: f32 = 0.2;
 const RECORD_SEVERITY: f32 = 0.2;
@@ -93,7 +103,9 @@ pub fn crime_stage(world: &mut World) {
     let mut members: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| world.sim(id).alive).collect();
     members.sort_unstable();
     for &id in &members {
-        world.sim_mut(id).infamy *= INFAMY_DECAY;
+        let s = world.sim_mut(id);
+        s.infamy *= INFAMY_DECAY;
+        s.defied *= DEFIED_DECAY;
     }
     let mut adults: Vec<SimId> = members.iter().copied().filter(|&id| world.sim(id).is_adult()).collect();
     adults.shuffle(&mut world.rng);
@@ -110,6 +122,7 @@ pub fn crime_stage(world: &mut World) {
             aftermath(world, &adults, &theft);
         }
     }
+    break_away(world);
 }
 
 /// The active tribe's place among mild (0), middling (1) and harsh (2) tribes.
@@ -146,7 +159,7 @@ fn hunger(world: &World, members: &[SimId], id: SimId) -> f32 {
 fn bond(world: &World, thief: SimId, victim: SimId) -> f32 {
     let (t, v) = (world.sim(thief), world.sim(victim));
     let kin = if social::close_kin(t, v) { social::kin_bias(t) } else { 0.0 };
-    let same_network = social::leader_of(world, thief) == social::leader_of(world, victim);
+    let same_network = camp::leader_of(world, thief) == camp::leader_of(world, victim);
     let loyalty = if same_network { t.t(Trait::Loyalty) / 100.0 / (1.0 + t.grievance) } else { 0.0 };
     kin.max(loyalty)
 }
@@ -162,15 +175,16 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
     if hunger <= 0.0 && (greed <= 0.0 || coveted.is_empty()) {
         return None;
     }
-    let known = social::sample(adults, MARKS, &mut world.rng);
+    let near: Vec<SimId> = adults.iter().copied().filter(|&x| camp::within_reach(world, id, x)).collect();
+    let known = social::sample(&near, MARKS, &mut world.rng);
     let mut best: Option<(Theft, f32, f32)> = None;
     if hunger > 0.0 {
         // Food is in the keeping of network heads, the thief's own included,
         // and grain in that of the households that grew it.
         for x in std::iter::once(id).chain(known.iter().copied()) {
-            let keeper = social::leader_of(world, x);
+            let keeper = camp::leader_of(world, x);
             let k = world.sim(keeper);
-            if keeper == id || !k.alive || members.binary_search(&keeper).is_err() || k.store < WORTHWHILE {
+            if keeper == id || !k.alive || !camp::within_reach(world, id, keeper) || members.binary_search(&keeper).is_err() || k.store < WORTHWHILE {
                 continue;
             }
             let food = k.store.min(hunger).min(CARRY);
@@ -184,7 +198,7 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
         for &x in known.iter().filter(|&&x| world.sim(x).alive) {
             let Some(farmer) = farm::grain_keeper(world, x) else { continue };
             let grain = world.sim(farmer).grain;
-            if farm::same_household(world, farmer, id) || members.binary_search(&farmer).is_err() || grain < WORTHWHILE {
+            if farm::same_household(world, farmer, id) || !camp::within_reach(world, id, farmer) || members.binary_search(&farmer).is_err() || grain < WORTHWHILE {
                 continue;
             }
             let food = grain.min(hunger).min(CARRY);
@@ -253,7 +267,7 @@ fn steal(world: &mut World, members: &[SimId], theft: &Theft) {
 fn aftermath(world: &mut World, adults: &[SimId], theft: &Theft) {
     if world.rng.gen_bool(seen_chance(world).clamp(0.0, 1.0) as f64) {
         let others: Vec<SimId> =
-            adults.iter().copied().filter(|&x| x != theft.thief && x != theft.victim && world.sim(x).alive).collect();
+            adults.iter().copied().filter(|&x| x != theft.thief && x != theft.victim && world.sim(x).alive && camp::within_reach(world, theft.thief, x)).collect();
         if let Some(&witness) = others.choose(&mut world.rng) {
             world.stats.thefts_seen += 1;
             if world.rng.gen_bool(hush_chance(world, witness, theft.thief).clamp(0.0, 1.0) as f64) {
@@ -287,7 +301,7 @@ fn suspect(world: &mut World, adults: &[SimId], victim: SimId) -> Option<SimId> 
     let suspects: Vec<(SimId, f32)> = adults
         .iter()
         .copied()
-        .filter(|&x| x != victim && world.sim(x).alive)
+        .filter(|&x| x != victim && world.sim(x).alive && camp::within_reach(world, victim, x))
         .map(|x| {
             let s = world.sim(x);
             (x, (SUSPECT_BASE + s.starvation.max(0.0) + s.infamy) * (1.0 - bond(world, victim, x)))
@@ -361,6 +375,74 @@ fn accuse(world: &mut World, theft: &Theft, accused: SimId, evidence: f32) {
     punish(world, theft, judge, accused);
 }
 
+/// Whether the head of the accused's camp sets aside a punishment ordered from
+/// another camp and makes it stick. The judge may confront them, and a head who is
+/// beaten submits; a judge who gives way or loses has been defied. A camp that
+/// has set aside enough of the chief's word leaves the tribe.
+fn set_aside(world: &mut World, judge: SimId, accused: SimId, severity: f32) -> bool {
+    if !world.cfg.camps || !world.cfg.challenges || camp::same(world, judge, accused) {
+        return false;
+    }
+    let theirs = camp_of(world, accused);
+    let Some(head) = camp::head_of(world, &theirs).filter(|&h| h != judge) else { return false };
+    let strength = |world: &World, camp: &[SimId]| {
+        let adults = camp.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult());
+        adults.map(|s| social::fighting_power(s, world.tribe.customs[culture::DIVISION])).sum::<f32>()
+    };
+    let (own, other) = (strength(world, &theirs), strength(world, &camp_of(world, judge)));
+    let h = world.sim(head);
+    let defies = DEFY
+        * (1.0 - 0.5 * h.t(Trait::Loyalty) / 100.0)
+        * (1.0 + 0.25 * camp::apart(world, judge, accused) as f32)
+        * (own / other.max(1.0)).min(1.5)
+        * (0.5 + h.grievance.min(1.0));
+    if !world.rng.gen_bool(defies.clamp(0.0, 1.0) as f64) {
+        return false;
+    }
+    world.stats.judgments_defied += 1;
+    let nerve = world.sim(judge).t(Trait::Ambition) as f64 / 100.0;
+    if world.rng.gen_bool(nerve) && politics::confront(world, judge, head) {
+        world.stats.defiance_crushed += 1;
+        return false;
+    }
+    if !world.sim(head).alive {
+        return false;
+    }
+    world.sim_mut(head).defied += severity.max(0.1);
+    if world.tribe.chief == Some(judge) && world.sim(head).defied >= BREAKING {
+        world.tribe.breakaway.push(head);
+    }
+    true
+}
+
+/// The living members who camp with someone.
+fn camp_of(world: &World, id: SimId) -> Vec<SimId> {
+    let members = world.tribe.members.iter().copied();
+    members.filter(|&m| world.sim(m).alive && world.sim(m).is_born() && camp::same(world, id, m)).collect()
+}
+
+/// Camps the chief could not make obey go their own way, as new tribes.
+fn break_away(world: &mut World) {
+    for head in std::mem::take(&mut world.tribe.breakaway) {
+        let camp = camp_of(world, head);
+        if !world.sim(head).alive || world.tribe.chief.is_none_or(|c| camp.contains(&c)) {
+            continue;
+        }
+        // The head first, and whoever else there answers to nobody in the camp.
+        let mut leaders: Vec<SimId> = camp.iter().copied().filter(|&id| world.sim(id).is_adult() && camp::leader_of(world, id) == id).collect();
+        leaders.sort_by_key(|&id| (id != head, id));
+        let f = social::Factions::build(world);
+        let leaders: Vec<usize> = leaders.iter().filter_map(|&id| f.pos_of(id)).collect();
+        let (leave, stay) = social::split_adult_counts(world, &f, &leaders);
+        if leave >= MIN_BAND && stay >= MIN_BAND {
+            social::split(world, &f, &leaders);
+            world.stats.camps_left += 1;
+            world.sim_mut(head).defied = 0.0;
+        }
+        f.release(world);
+    }
+}
+
 /// Someone punished for what they didn't do holds it against their boss.
 fn wronged(world: &mut World, accused: SimId, theft: &Theft) {
     if accused != theft.thief {
@@ -383,6 +465,10 @@ fn punish(world: &mut World, theft: &Theft, judge: SimId, accused: SimId) {
     s.convictions += 1;
     s.infamy += DISGRACE * (1.0 - s.infamy);
     wronged(world, accused, theft);
+    // What was taken goes back either way; a punishment can be set aside.
+    if severity >= BEATING && set_aside(world, judge, accused, severity) {
+        return;
+    }
     if severity >= DEATH {
         world.stats.executions += 1;
         world.stats.wrongful_executions += (accused != theft.thief) as u32;
@@ -424,8 +510,8 @@ fn repay(world: &mut World, accused: SimId, theft: &Theft) {
         Loot::Goods(_) => ARTIFACT_PRICE,
     };
     let to_granary = matches!(theft.loot, Loot::Grain(_));
-    let payer = social::leader_of(world, accused);
-    let payee = if to_granary { theft.victim } else { social::leader_of(world, theft.victim) };
+    let payer = camp::leader_of(world, accused);
+    let payee = if to_granary { theft.victim } else { camp::leader_of(world, theft.victim) };
     let pay = |world: &mut World, paid: f32| {
         let s = world.sim_mut(payee);
         *if to_granary { &mut s.grain } else { &mut s.store } += paid;
@@ -470,11 +556,11 @@ fn repay_oneself(world: &mut World, accused: SimId, owed: f32, pay: impl Fn(&mut
 
 /// Fighting strength of everyone in someone's network.
 fn following_strength(world: &World, id: SimId) -> f32 {
-    let leader = social::leader_of(world, id);
+    let leader = camp::leader_of(world, id);
     let division = world.tribe.customs[culture::DIVISION];
     let members = world.tribe.members.iter().copied();
     members
-        .filter(|&m| world.sim(m).alive && world.sim(m).is_adult() && social::leader_of(world, m) == leader)
+        .filter(|&m| world.sim(m).alive && world.sim(m).is_adult() && camp::leader_of(world, m) == leader)
         .map(|m| social::fighting_power(world.sim(m), division))
         .sum()
 }
@@ -489,11 +575,15 @@ mod tests {
     /// Six unrelated, content adults, each their own head, with an average
     /// person's middling traits.
     fn world() -> (World, Vec<SimId>) {
+        world_of(6)
+    }
+
+    fn world_of(people: u32) -> (World, Vec<SimId>) {
         let cfg = Config {
             capacity: 300.0,
             grid: 4,
             founding_tribes: 1,
-            starting_population: 6,
+            starting_population: people,
             years: 0,
             election: ElectionMethod::Tournament,
             forced_policy: None,
@@ -525,6 +615,42 @@ mod tests {
     /// Share of 2,000 months in which `m[0]` would steal, on average.
     fn chance(w: &mut World, m: &[SimId]) -> f32 {
         (0..2000).map(|_| temptation(w, m, m, m[0]).map_or(0.0, |t| t.1)).sum::<f32>() / 2000.0
+    }
+
+    #[test]
+    fn a_camp_that_sets_aside_enough_of_the_chiefs_word_leaves() {
+        let (mut w, m) = world_of(12);
+        (w.cfg.camps, w.cfg.challenges) = (true, true);
+        let (near, far) = m.split_at(m.len() / 2);
+        let (chief, head) = (near[0], far[0]);
+        for &id in &m {
+            let s = w.sim_mut(id);
+            (s.partner, s.patron, s.age, s.camp) = (None, Some(chief), 300, 0);
+        }
+        w.sim_mut(chief).patron = None;
+        w.tribe.chief = Some(chief);
+        for &id in far {
+            (w.sim_mut(id).camp, w.sim_mut(id).patron) = (1, Some(head));
+        }
+        w.sim_mut(head).patron = Some(chief);
+        // A chief with no stomach for a fight, and a head with a long memory.
+        w.sim_mut(chief).traits.set(crate::genes::Trait::Ambition, 0.0);
+        w.sim_mut(head).traits.set(crate::genes::Trait::Loyalty, 0.0);
+        w.sim_mut(head).grievance = 1.0;
+        let small = |w: &mut World| {
+            while !set_aside(w, chief, far[1], 0.2) {}
+        };
+        small(&mut w);
+        break_away(&mut w);
+        assert!(w.new_tribes.is_empty(), "one small matter is not enough");
+        assert!(!set_aside(&mut w, chief, near[1], 1.0), "nobody defies the chief to their face");
+        for _ in 0..9 {
+            small(&mut w);
+        }
+        break_away(&mut w);
+        assert_eq!(w.stats.camps_left, 1);
+        let gone = &w.new_tribes[0].members;
+        assert!(far.iter().all(|id| gone.contains(id)) && !gone.contains(&chief));
     }
 
     #[test]
