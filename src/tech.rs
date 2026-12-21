@@ -634,6 +634,7 @@ mod tests {
             election: crate::politics::ElectionMethod::Tournament,
             forced_policy: None,
             challenges: false,
+            crime: false,
             mutation_rate: 0.01,
             spoilage: 1.0,
         };

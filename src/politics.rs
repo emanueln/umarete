@@ -1028,6 +1028,7 @@ mod tests {
             election,
             forced_policy: None,
             challenges: true,
+            crime: false,
             mutation_rate: 0.01,
             spoilage: 0.05,
         };
