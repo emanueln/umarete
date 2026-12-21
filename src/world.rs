@@ -181,7 +181,7 @@ pub struct Stats {
     pub lieutenant_months: u32,
     /// Adults in those lieutenants' followings, summed over the run.
     pub lieutenant_followers: u32,
-    /// Lieutenant-months with grievance above `lieutenants::RESTLESS_THRESHOLD`.
+    /// Lieutenant-months with grievance above `network::RESTLESS_THRESHOLD`.
     pub restless_lieutenant_months: u32,
     /// Lieutenants who left for a rival network.
     pub lieutenant_defections: u32,

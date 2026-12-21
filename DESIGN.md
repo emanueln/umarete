@@ -461,6 +461,14 @@ network brings their food along. Stores spoil at `--spoilage` per month.
 
 ## Patronage and factions
 
+**A tribe is a network.** Every adult heads the network of their own following,
+even if it is only themself. A client's network is part of their patron's, an
+independent head's is a faction of the tribe, and the tribe is the outermost
+one, headed by the chief, with land, a language and relations with other tribes
+on top. The same rules hold at every level: the head keeps the store, answers for
+their people's grievances, can be challenged from below, and leaves everything
+to their strongest client.
+
 Every adult may follow a **patron**. A patron's clients, their clients' clients
 and so on form a following; a sim with no patron heads a **faction**. Children
 belong to a parent's network.

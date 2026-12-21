@@ -474,46 +474,11 @@ fn would_cycle(world: &World, id: SimId, patron: SimId) -> bool {
 /// follow them). It settles land at the end of the month (see `World::settle`).
 pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     let Some(&leader) = leaders.first() else { return };
-    let chief = world.tribe.chief;
-    let mut leaving: HashSet<SimId> = HashSet::new();
-    // Spouses come along (and their spouses: a whole polygynous household),
-    // unless the spouse is the chief: then the marriage ends.
-    // (In a fixed order: HashSet order differs between runs of one seed.)
-    let mut queue: Vec<SimId> = Vec::new();
-    for &l in leaders {
-        for i in f.following(l) {
-            let id = f.adults[i];
-            if leaving.insert(id) {
-                queue.push(id);
-            }
-        }
+    let (leaving, divorces) = departing(world, f, leaders);
+    for (a, p) in divorces {
+        crate::marriage::unpair(world, a, p);
     }
-    while let Some(a) = queue.pop() {
-        for p in crate::marriage::spouses(world.sim(a)) {
-            if Some(p) == chief || !world.sim(p).alive {
-                crate::marriage::unpair(world, a, p);
-            } else if leaving.insert(p) {
-                queue.push(p);
-            }
-        }
-    }
-    // Children (and the unborn) go with their mother, or with their father if she is gone.
     let members = world.tribe.members.clone();
-    for &m in &members {
-        let s = world.sim(m);
-        if s.is_adult() || leaving.contains(&m) {
-            continue;
-        }
-        let mother_here = s.mother.is_some_and(|mo| world.sim(mo).alive && members.contains(&mo));
-        let goes = match (s.mother, s.father) {
-            (Some(mo), _) if mother_here => leaving.contains(&mo),
-            (_, Some(fa)) => leaving.contains(&fa),
-            _ => false,
-        };
-        if goes {
-            leaving.insert(m);
-        }
-    }
 
     let share = leaving.len() as f32 / members.len() as f32;
     let id = world.next_tribe_id;
@@ -522,9 +487,9 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     tribe.language = world.tribe.language.drift(&mut world.rng);
     // The band lives by the customs its network wanted. A challenger who is not
     // a network root has no network preference entry, so use the mean
-    // preference of the adults leaving, computed as network_preferences does.
+    // preference of the adults leaving.
     let wanted = if f.root[leader] as usize == leader {
-        crate::culture::network_preferences(world, f)[leader]
+        crate::network::networks(world, f)[leader].customs
     } else {
         let standing = &world.tribe.standing;
         let mut sum = [0.0f32; crate::culture::COUNT];
@@ -567,13 +532,14 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     world.new_tribes.push(tribe);
 }
 
-/// Living adults who would leave with `leaders`, using the same following,
-/// spouse and child rules as `split`, and those who would stay, without
-/// changing the world.
-pub fn split_adult_counts(world: &World, f: &Factions, leaders: &[usize]) -> (usize, usize) {
-    let chief = world.tribe.chief;
-    let members = &world.tribe.members;
+/// Who leaves with `leaders`: their followings, spouses and children. Also the
+/// marriages that end over it, to the chief or to someone dead.
+fn departing(world: &World, f: &Factions, leaders: &[usize]) -> (HashSet<SimId>, Vec<(SimId, SimId)>) {
     let mut leaving: HashSet<SimId> = HashSet::new();
+    let mut divorces = Vec::new();
+    // Spouses come along (and their spouses: a whole polygynous household),
+    // unless the spouse is the chief: then the marriage ends.
+    // (In a fixed order: HashSet order differs between runs of one seed.)
     let mut queue: Vec<SimId> = Vec::new();
     for &l in leaders {
         for i in f.following(l) {
@@ -585,14 +551,15 @@ pub fn split_adult_counts(world: &World, f: &Factions, leaders: &[usize]) -> (us
     }
     while let Some(a) = queue.pop() {
         for p in crate::marriage::spouses(world.sim(a)) {
-            if Some(p) == chief || !world.sim(p).alive {
-                continue;
-            }
-            if leaving.insert(p) {
+            if Some(p) == world.tribe.chief || !world.sim(p).alive {
+                divorces.push((a, p));
+            } else if leaving.insert(p) {
                 queue.push(p);
             }
         }
     }
+    // Children (and the unborn) go with their mother, or with their father if she is gone.
+    let members = &world.tribe.members;
     for &m in members {
         let s = world.sim(m);
         if s.is_adult() || leaving.contains(&m) {
@@ -608,6 +575,13 @@ pub fn split_adult_counts(world: &World, f: &Factions, leaders: &[usize]) -> (us
             leaving.insert(m);
         }
     }
+    (leaving, divorces)
+}
+
+/// Living adults who would leave with `leaders`, and those who would stay.
+pub fn split_adult_counts(world: &World, f: &Factions, leaders: &[usize]) -> (usize, usize) {
+    let (leaving, _) = departing(world, f, leaders);
+    let members = &world.tribe.members;
     let living_adult = |id: SimId| {
         let s = world.sim(id);
         s.alive && s.is_adult()

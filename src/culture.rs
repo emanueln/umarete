@@ -11,6 +11,7 @@
 //! for leadership, or split off to live by their own customs (see `politics`).
 
 use crate::genes::Trait;
+use crate::network::Network;
 use crate::sim::Sim;
 use crate::social::Factions;
 use crate::world::{Tribe, World};
@@ -119,32 +120,13 @@ pub fn gap(a: Customs, b: Customs) -> f32 {
     (0..COUNT).map(|k| WEIGHTS[k] * (a[k] - b[k]).abs()).sum()
 }
 
-/// Each network's preferred customs (indexed by its leader's position; only
-/// leaders' entries are meaningful), and each network's size.
-pub fn network_preferences(world: &World, f: &Factions) -> Vec<Customs> {
-    let standing = &world.tribe.standing;
-    let n = f.len();
-    let mut sums = vec![[0.0f32; COUNT]; n];
-    let mut sizes = vec![0u32; n];
-    for i in 0..n {
-        let id = f.adults[i];
-        let p = preference(world.sim(id), standing.get(&id).copied());
-        let r = f.root[i] as usize;
-        for k in 0..COUNT {
-            sums[r][k] += p[k];
-        }
-        sizes[r] += 1;
-    }
-    sums.iter().zip(&sizes).map(|(s, &n)| if n > 0 { s.map(|v| v / n as f32) } else { [0.0; COUNT] }).collect()
-}
-
 /// The ruling network pulls customs its way; without a chief they drift
 /// towards the consensus of all networks, weighted by strength.
-pub fn update_customs(world: &mut World, f: &Factions, prefs: &[Customs]) {
+pub fn update_customs(world: &mut World, f: &Factions, networks: &[Network]) {
     let current = of(&world.tribe);
     let ruling = world.tribe.chief.and_then(|c| f.pos_of(c)).map(|c| f.root[c] as usize);
     let (target, pull) = match ruling {
-        Some(r) => (prefs[r], RULING_PULL),
+        Some(r) => (networks[r].customs, RULING_PULL),
         None => {
             let roots: Vec<usize> = (0..f.len()).filter(|&i| f.root[i] as usize == i).collect();
             let total: f32 = roots.iter().map(|&r| f.expected[r]).sum();
@@ -154,7 +136,7 @@ pub fn update_customs(world: &mut World, f: &Factions, prefs: &[Customs]) {
             let mut t = [0.0; COUNT];
             for &r in &roots {
                 for k in 0..COUNT {
-                    t[k] += prefs[r][k] * f.expected[r] / total;
+                    t[k] += networks[r].customs[k] * f.expected[r] / total;
                 }
             }
             (t, CONSENSUS_PULL)

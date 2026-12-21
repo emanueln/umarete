@@ -6,7 +6,7 @@ use crate::combat;
 use crate::genes::Trait;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::culture;
-use crate::lieutenants::{self, Following};
+use crate::network::{self, Network};
 use crate::social::{self, Factions, kin_join_chance, kin_of};
 use crate::world::World;
 use clap::ValueEnum;
@@ -130,13 +130,11 @@ pub fn politics_stage(world: &mut World) {
     // Customs: clients take after their patrons' views, and the ruling network
     // (or, without a chief, the consensus) pulls the tribe's customs its way.
     culture::conform(world);
-    let prefs = culture::network_preferences(world, &factions);
-    culture::update_customs(world, &factions, &prefs);
+    let networks = network::networks(world, &factions);
+    culture::update_customs(world, &factions, &networks);
     grant_patron_prestige(world, &factions);
-    let followings = lieutenants::followings(world, &factions);
-    lieutenants::update_grievance(world, &factions, &followings);
-    let lieutenants = lieutenants::lieutenants(&factions, &followings);
-    lieutenants::record(world, &factions, &lieutenants, &followings);
+    network::update_grievance(world, &factions, &networks);
+    network::record(world, &factions, &networks);
     // Once anyone's place changes, the snapshot is out of date and the rest of
     // the tribe's political month is skipped.
     let mut moved = false;
@@ -154,8 +152,8 @@ pub fn politics_stage(world: &mut World) {
     if !moved && world.cfg.challenges {
         moved = challenge_stage(world, &factions);
     }
-    if !moved && !faction_stage(world, &factions, &followings) {
-        lieutenants::act(world, &factions, &lieutenants, &prefs);
+    if !moved && !faction_stage(world, &factions, &networks) {
+        network::act(world, &factions, &networks);
         social::update_patrons(world, &factions);
     }
     factions.release(world);
@@ -826,7 +824,7 @@ fn resolve_failed_challenge(world: &mut World, f: &Factions, boss: usize, challe
 /// and wins a concession if it is strong enough; one too weak to press or to
 /// fight may leave to found its own tribe. Without a chief, factions measure
 /// themselves against the strongest other network. Returns whether a faction left.
-fn faction_stage(world: &mut World, f: &Factions, followings: &[Following]) -> bool {
+fn faction_stage(world: &mut World, f: &Factions, networks: &[Network]) -> bool {
     let n = f.len();
     if n == 0 {
         return false;
@@ -847,7 +845,7 @@ fn faction_stage(world: &mut World, f: &Factions, followings: &[Following]) -> b
     leaders.shuffle(&mut world.rng);
     let mut pressed = false;
     for r in leaders {
-        if Some(r) == ruling || followings[r].size < 2 {
+        if Some(r) == ruling || networks[r].size < 2 {
             continue;
         }
         let rival = chief_side.unwrap_or_else(|| {
@@ -856,8 +854,8 @@ fn faction_stage(world: &mut World, f: &Factions, followings: &[Following]) -> b
         let grievance = world.sim(f.adults[r]).grievance;
         let pressure = side_strength(world, f, r, f.root[r] as usize) / rival;
         if grievance > SPLIT_THRESHOLD
-            && followings[r].size >= MIN_SPLIT_ADULTS
-            && n - followings[r].size >= MIN_SPLIT_ADULTS
+            && networks[r].size >= MIN_SPLIT_ADULTS
+            && n - networks[r].size >= MIN_SPLIT_ADULTS
             && world.rng.gen_bool(
                 (SPLIT_RATE * ((1.0 - pressure.min(1.0)) * (1.5 - world.tribe.cohesion)) as f64).clamp(0.0, 1.0),
             )
@@ -866,7 +864,7 @@ fn faction_stage(world: &mut World, f: &Factions, followings: &[Following]) -> b
             return true;
         }
         // A network presses for what it is aggrieved about: customs, or food.
-        let about_customs = lieutenants::customs_grievance(followings[r].customs, customs) > followings[r].hunger;
+        let about_customs = network::customs_grievance(networks[r].customs, customs) > networks[r].hunger;
         let sharing = matches!(world.tribe.policy, Policy::Need | Policy::Equal);
         if chief.is_some()
             && !pressed
@@ -877,7 +875,7 @@ fn faction_stage(world: &mut World, f: &Factions, followings: &[Following]) -> b
             pressed = true;
             if world.rng.gen_bool((ADVOCACY_RATE * pressure as f64).clamp(0.0, 1.0)) {
                 if about_customs {
-                    culture::concede(world, followings[r].customs);
+                    culture::concede(world, networks[r].customs);
                     world.tribe.concession_until = world.month + CONCESSION_MONTHS;
                     world.stats.custom_concessions += 1;
                 } else {
@@ -1375,11 +1373,9 @@ mod tests {
             *v /= leaving.len() as f32;
         }
         let f = Factions::build(&mut w);
-        let prefs = culture::network_preferences(&w, &f);
         let boss = f.pos_of(m[0]).unwrap();
         let challenger = f.pos_of(m[1]).unwrap();
         let rebel = f.pos_of(m[5]).unwrap();
-        assert!(prefs[challenger].iter().all(|&v| v == 0.0), "a non-root has no network preference entry");
         assert!(resolve_failed_challenge(&mut w, &f, boss, challenger, &[rebel]));
         f.release(&mut w);
 

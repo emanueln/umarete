@@ -1,11 +1,16 @@
-//! Lieutenants: sub-networks inside a patronage network.
+//! Networks: a head and everyone below them, at every level of a tribe.
 //!
-//! An adult who follows a patron and has at least `MIN_FOLLOWING` adults in
-//! their own following, counting themselves, is a lieutenant of their direct
-//! patron. Lieutenants can be nested, and someone counts in the following of
-//! every lieutenant above them. Each month we measure each lieutenant's size,
-//! strength, hunger and preferred customs, and how restless they are with the
-//! network they are in. A restless lieutenant may defect to a better rival
+//! Every adult heads the network of their own following, even if it is only
+//! themself. Networks nest: a client's is part of their patron's, an
+//! independent head's is a faction of the tribe, and the tribe itself is the
+//! outermost network, headed by the chief, with land, a language and relations
+//! with other tribes on top. So one set of rules covers all of them: a head
+//! keeps the store (see `food`), answers for their people's grievances, can be
+//! challenged by those below (see `politics`) and leaves the whole estate to
+//! their strongest client (see `life`).
+//!
+//! A client with at least `MIN_FOLLOWING` adults in their network, counting
+//! themself, is a lieutenant. A restless one may defect to a better rival
 //! network, break away independent, or press their patron for food or customs,
 //! taking their followers with them if they move.
 
@@ -42,38 +47,47 @@ const REFUSAL_GRIEVANCE: f32 = 0.25;
 /// Above it the chance of breaking away instead rises, to certainty at 100.
 const LEADING_AMBITION: f32 = 50.0;
 
-pub struct Lieutenant {
-    /// Position in `Factions`.
-    pub pos: usize,
-    /// Position of the direct patron in `Factions`.
-    pub boss: usize,
-    /// Adults in the following, counting the lieutenant.
+/// One adult and everyone below them, measured from the month's `Factions`.
+#[derive(Clone)]
+pub struct Network {
+    /// Position of the head in `Factions`.
+    pub head: usize,
+    /// Position of the head's patron. An independent head has none, and
+    /// answers to the chief.
+    pub boss: Option<usize>,
+    /// Adults, counting the head.
     pub size: usize,
-    /// Expected fighting strength of the following (`f.expected[pos]`).
+    /// Expected fighting strength (`f.expected[head]`).
     pub strength: f32,
-    /// Mean hunger of the following.
-    pub hunger: f32,
-    /// Mean preferred customs of the following.
-    pub customs: Customs,
-}
-
-/// What an adult's following looks like, counting the adult themself.
-pub struct Following {
-    pub size: usize,
     /// Mean hunger.
     pub hunger: f32,
     /// Mean preferred customs.
     pub customs: Customs,
 }
 
-/// Everyone's following, by position in `Factions`.
-pub fn followings(world: &World, f: &Factions) -> Vec<Following> {
+impl Network {
+    /// Whether this is a sub-network big enough to act on its own.
+    pub fn is_lieutenancy(&self) -> bool {
+        self.boss.is_some() && self.size >= MIN_FOLLOWING
+    }
+}
+
+/// Everyone's network, by the head's position in `Factions`.
+pub fn networks(world: &World, f: &Factions) -> Vec<Network> {
     let n = f.len();
     let standing = &world.tribe.standing;
-    let mut sums: Vec<Following> =
-        (0..n).map(|_| Following { size: 0, hunger: 0.0, customs: [0.0; culture::COUNT] }).collect();
+    let mut sums: Vec<Network> = (0..n)
+        .map(|i| Network {
+            head: i,
+            boss: (f.patron[i] != NONE).then_some(f.patron[i] as usize),
+            size: 0,
+            strength: f.expected[i],
+            hunger: 0.0,
+            customs: [0.0; culture::COUNT],
+        })
+        .collect();
     // Walk from each adult up the patron chain, adding them to every ancestor's
-    // sums. Their own position is included, so a following counts its leader.
+    // sums. Their own position is included, so a network counts its head.
     for i in 0..n {
         let id = f.adults[i];
         let sim = world.sim(id);
@@ -101,57 +115,29 @@ pub fn followings(world: &World, f: &Factions) -> Vec<Following> {
     sums
 }
 
-/// The lieutenants of the active tribe, in ascending `pos` order.
-pub fn lieutenants(f: &Factions, followings: &[Following]) -> Vec<Lieutenant> {
-    (0..f.len())
-        .filter(|&i| f.patron[i] != NONE && followings[i].size >= MIN_FOLLOWING)
-        .map(|i| Lieutenant {
-            pos: i,
-            boss: f.patron[i] as usize,
-            size: followings[i].size,
-            strength: f.expected[i],
-            hunger: followings[i].hunger,
-            customs: followings[i].customs,
-        })
-        .collect()
-}
-
 /// Grievance over customs: how far a group's wishes are from the customs it
 /// lives under, beyond what people tolerate.
 pub fn customs_grievance(wanted: Customs, actual: Customs) -> f32 {
     culture::GAP_GRIEVANCE * (culture::gap(wanted, actual) - culture::TOLERANCE).max(0.0)
 }
 
-/// Summed hunger and size of each network in the snapshot, indexed by root.
-fn network_hunger(world: &World, f: &Factions) -> (Vec<f32>, Vec<usize>) {
-    let n = f.len();
-    let mut net_hunger = vec![0.0f32; n];
-    let mut net_size = vec![0usize; n];
-    for i in 0..n {
-        let r = f.root[i] as usize;
-        net_hunger[r] += world.sim(f.adults[i]).starvation.max(0.0);
-        net_size[r] += 1;
-    }
-    (net_hunger, net_size)
-}
-
 /// Everyone holds the one above them to account: a client their network, an
 /// independent head the chief's rule. Grievance grows while their people go
 /// hungry, while the chief feeds kin first, and while they live under customs
 /// their people dislike, and fades otherwise. The chief answers to no one.
-pub fn update_grievance(world: &mut World, f: &Factions, followings: &[Following]) {
+pub fn update_grievance(world: &mut World, f: &Factions, networks: &[Network]) {
     let chief = world.tribe.chief;
     let shut_out = chief.is_some() && world.tribe.policy == Policy::KinFirst;
     let chief_kin: Vec<SimId> = chief.map(|c| social::kin_of(world, c)).unwrap_or_default();
     let tribal = culture::of(&world.tribe);
-    for (i, own) in followings.iter().enumerate() {
-        let id = f.adults[i];
+    for own in networks {
+        let id = f.adults[own.head];
         if chief == Some(id) {
             world.sim_mut(id).grievance = 0.0;
             continue;
         }
-        let independent = f.patron[i] == NONE;
-        let customs = if independent { tribal } else { followings[f.root[i] as usize].customs };
+        let independent = own.boss.is_none();
+        let customs = if independent { tribal } else { networks[f.root[own.head] as usize].customs };
         let excluded = if independent && shut_out && !chief_kin.contains(&id) { EXCLUSION_GRIEVANCE } else { 0.0 };
         let sim = world.sim_mut(id);
         sim.grievance = sim.grievance * GRIEVANCE_DECAY + own.hunger + excluded + customs_grievance(own.customs, customs);
@@ -159,9 +145,8 @@ pub fn update_grievance(world: &mut World, f: &Factions, followings: &[Following
 }
 
 /// Count networks and lieutenants in the run's statistics.
-pub fn record(world: &mut World, f: &Factions, list: &[Lieutenant], followings: &[Following]) {
-    let networks = (0..f.len()).filter(|&i| f.patron[i] == NONE && followings[i].size >= 2).count();
-    world.stats.network_months += networks as u32;
+pub fn record(world: &mut World, f: &Factions, networks: &[Network]) {
+    world.stats.network_months += networks.iter().filter(|n| n.boss.is_none() && n.size >= 2).count() as u32;
     for i in 0..f.len() {
         let mut levels = 1u32;
         let mut j = i;
@@ -171,10 +156,11 @@ pub fn record(world: &mut World, f: &Factions, list: &[Lieutenant], followings: 
         }
         world.stats.deepest_network = world.stats.deepest_network.max(levels);
     }
-    world.stats.lieutenant_months += list.len() as u32;
-    world.stats.lieutenant_followers += list.iter().map(|l| l.size as u32).sum::<u32>();
-    let restless = list.iter().filter(|l| world.sim(f.adults[l.pos]).grievance > RESTLESS_THRESHOLD).count();
-    world.stats.restless_lieutenant_months += restless as u32;
+    for l in networks.iter().filter(|n| n.is_lieutenancy()) {
+        world.stats.lieutenant_months += 1;
+        world.stats.lieutenant_followers += l.size as u32;
+        world.stats.restless_lieutenant_months += (world.sim(f.adults[l.head]).grievance > RESTLESS_THRESHOLD) as u32;
+    }
 }
 
 /// Restless lieutenants act on their grievance: an ambitious one may break away
@@ -183,19 +169,20 @@ pub fn record(world: &mut World, f: &Factions, list: &[Lieutenant], followings: 
 /// than their current one, or press their patron when staying. Only the
 /// lieutenant's own patron changes on a move, so their followers come along;
 /// anyone who moves loses their grievance.
-pub fn act(world: &mut World, f: &Factions, list: &[Lieutenant], network_customs: &[Customs]) {
-    let (net_hunger, net_size) = network_hunger(world, f);
+pub fn act(world: &mut World, f: &Factions, networks: &[Network]) {
+    let list: Vec<(&Network, usize)> =
+        networks.iter().filter(|n| n.is_lieutenancy()).filter_map(|n| Some((n, n.boss?))).collect();
     let mut pressed_networks = Vec::new();
     let mut order: Vec<usize> = (0..list.len()).collect();
     order.shuffle(&mut world.rng);
     for idx in order {
-        let l = &list[idx];
-        let id = f.adults[l.pos];
+        let (l, boss) = list[idx];
+        let id = f.adults[l.head];
         let sim = world.sim(id);
         if !sim.alive
             || Some(id) == world.tribe.chief
             || sim.is_bound(world.month)
-            || sim.patron != Some(f.adults[l.boss])
+            || sim.patron != Some(f.adults[boss])
             || sim.grievance <= RESTLESS_THRESHOLD
         {
             continue;
@@ -218,17 +205,16 @@ pub fn act(world: &mut World, f: &Factions, list: &[Lieutenant], network_customs
             world.stats.lieutenant_followers_moved += l.size as u32;
             continue;
         }
-        let current = f.root[l.pos] as usize;
+        let current = f.root[l.head] as usize;
         let live_leader = social::leader_of(world, id);
         let kin_bias = social::kin_bias(world.sim(id));
         let score = |r: usize| -> f32 {
             let head = world.sim(f.adults[r]);
             let generosity = 0.5 + head.t(Trait::Generosity) / 100.0;
-            let mean_hunger = net_hunger[r] / net_size[r].max(1) as f32;
             let mut s = (1.0 + f.expected[r].max(1.0).ln())
                 * generosity
-                / (1.0 + mean_hunger)
-                / (1.0 + culture::gap(l.customs, network_customs[r]));
+                / (1.0 + networks[r].hunger)
+                / (1.0 + culture::gap(l.customs, networks[r].customs));
             if social::close_kin(head, world.sim(id)) {
                 s *= 1.0 + kin_bias;
             }
@@ -260,7 +246,7 @@ pub fn act(world: &mut World, f: &Factions, list: &[Lieutenant], network_customs
             world.stats.lieutenant_defections += 1;
             world.stats.lieutenant_followers_moved += l.size as u32;
         } else {
-            press(world, f, l, network_customs, &mut pressed_networks);
+            press(world, f, networks, l, boss, &mut pressed_networks);
         }
     }
 }
@@ -270,53 +256,53 @@ pub fn act(world: &mut World, f: &Factions, list: &[Lieutenant], network_customs
 fn press(
     world: &mut World,
     f: &Factions,
-    l: &Lieutenant,
-    network_customs: &[Customs],
+    networks: &[Network],
+    l: &Network,
+    boss: usize,
     pressed_networks: &mut Vec<usize>,
 ) {
     // A patron can die earlier in the month, after the snapshot was taken.
-    let boss_id = f.adults[l.boss];
+    let boss_id = f.adults[boss];
     if !world.sim(boss_id).alive {
         return;
     }
-    let r = f.root[l.pos] as usize;
+    let r = f.root[l.head] as usize;
     if pressed_networks.contains(&r) {
         return;
     }
-    let over_customs = customs_grievance(l.customs, network_customs[r]);
+    let over_customs = customs_grievance(l.customs, networks[r].customs);
     if over_customs == 0.0 && l.hunger == 0.0 {
         return;
     }
     let about_customs = over_customs > l.hunger;
-    let pressure = l.strength / (f.expected[l.boss] - l.strength).max(1.0);
+    let pressure = l.strength / (f.expected[boss] - l.strength).max(1.0);
     if !world.rng.gen_bool((PRESS_RATE * pressure as f64).clamp(0.0, 1.0)) {
         return;
     }
     pressed_networks.push(r);
     world.stats.presses += 1;
-    if world.rng.gen_bool(social::generosity_chance(world.sim(boss_id), world.sim(f.adults[l.pos]))) {
-        give_in(world, f, l, about_customs);
+    if world.rng.gen_bool(social::generosity_chance(world.sim(boss_id), world.sim(f.adults[l.head]))) {
+        give_in(world, f, l, boss_id, about_customs);
         world.stats.presses_gave_in += 1;
     } else if pressure >= 1.0 {
-        buy_off(world, boss_id, f.adults[l.pos]);
+        buy_off(world, boss_id, f.adults[l.head]);
         world.stats.presses_bought_off += 1;
     } else {
-        refuse(world, f.adults[l.pos]);
+        refuse(world, f.adults[l.head]);
         world.stats.presses_refused += 1;
     }
 }
 
 /// A patron gives in: food is a gift, not a loan, and customs move towards the
 /// pressing group. Either way the lieutenant is satisfied for now.
-fn give_in(world: &mut World, f: &Factions, l: &Lieutenant, about_customs: bool) {
-    let boss_id = f.adults[l.boss];
-    let lieutenant_id = f.adults[l.pos];
+fn give_in(world: &mut World, f: &Factions, l: &Network, boss_id: SimId, about_customs: bool) {
+    let lieutenant_id = f.adults[l.head];
     if about_customs {
         let boss = world.sim_mut(boss_id);
         boss.norms = culture::towards(boss.norms, l.customs);
     } else {
         let mut store = world.sim(boss_id).store;
-        for p in f.following(l.pos) {
+        for p in f.following(l.head) {
             if store <= 0.0 {
                 break;
             }
@@ -379,11 +365,15 @@ mod tests {
         w
     }
 
+    fn lieutenants(networks: &[Network]) -> Vec<Network> {
+        networks.iter().filter(|n| n.is_lieutenancy()).cloned().collect()
+    }
+
     /// A month's grievance for everyone, and the lieutenants.
-    fn measure(w: &mut World, f: &Factions) -> Vec<Lieutenant> {
-        let followings = followings(w, f);
-        update_grievance(w, f, &followings);
-        lieutenants(f, &followings)
+    fn measure(w: &mut World, f: &Factions) -> Vec<Network> {
+        let networks = networks(w, f);
+        update_grievance(w, f, &networks);
+        lieutenants(&networks)
     }
 
     /// root m0 -> A m1 -> B m2, C m3; root m0 -> D m4.
@@ -417,13 +407,13 @@ mod tests {
         w.sim_mut(m[2]).starvation = 0.0;
         w.sim_mut(m[3]).starvation = 1.0;
         let f = Factions::build(&mut w);
-        let ls = lieutenants(&f, &followings(&w, &f));
+        let ls = lieutenants(&networks(&w, &f));
         assert_eq!(ls.len(), 1, "only A leads a following of 3");
         let l = &ls[0];
-        assert_eq!(l.pos, f.pos_of(m[1]).unwrap());
-        assert_eq!(l.boss, f.pos_of(m[0]).unwrap());
+        assert_eq!(l.head, f.pos_of(m[1]).unwrap());
+        assert_eq!(l.boss, f.pos_of(m[0]));
         assert_eq!(l.size, 3);
-        assert_eq!(l.strength, f.expected[l.pos]);
+        assert_eq!(l.strength, f.expected[l.head]);
         assert!((l.hunger - 0.5).abs() < 1e-6, "hunger {}", l.hunger);
         f.release(&mut w);
     }
@@ -530,12 +520,12 @@ mod tests {
         same_views(&mut w);
         fed(&mut w);
         let f = Factions::build(&mut w);
-        let prefs = culture::network_preferences(&w, &f);
+        let nets = networks(&w, &f);
         let ls = measure(&mut w, &f);
         assert_eq!(ls.len(), 1);
         assert!(w.sim(m[1]).grievance <= RESTLESS_THRESHOLD);
         for _ in 0..500 {
-            act(&mut w, &f, &ls, &prefs);
+            act(&mut w, &f, &nets);
         }
         assert_eq!(w.sim(m[1]).patron, Some(m[0]));
         assert_eq!(w.stats.lieutenant_defections, 0);
@@ -556,13 +546,13 @@ mod tests {
         w.sim_mut(m[1]).traits.set(Trait::Ambition, 100.0);
         w.sim_mut(m[1]).traits.set(Trait::Loyalty, 0.0);
         let f = Factions::build(&mut w);
-        let prefs = culture::network_preferences(&w, &f);
+        let nets = networks(&w, &f);
         let ls = measure(&mut w, &f);
         assert_eq!(ls.len(), 1);
         assert!(w.sim(m[1]).grievance > RESTLESS_THRESHOLD);
         let mut moved = false;
         for _ in 0..1000 {
-            act(&mut w, &f, &ls, &prefs);
+            act(&mut w, &f, &nets);
             if w.sim(m[1]).patron.is_none() {
                 moved = true;
                 break;
@@ -606,13 +596,13 @@ mod tests {
         combat(&mut w, &m[0..5], 10.0);
         combat(&mut w, &m[5..10], 100.0);
         let f = Factions::build(&mut w);
-        let prefs = culture::network_preferences(&w, &f);
+        let nets = networks(&w, &f);
         let ls = measure(&mut w, &f);
         assert_eq!(ls.len(), 1);
         assert!(f.expected[f.pos_of(m[5]).unwrap()] > ls[0].strength);
         let mut moved = false;
         for _ in 0..1000 {
-            act(&mut w, &f, &ls, &prefs);
+            act(&mut w, &f, &nets);
             if w.sim(m[1]).patron == Some(m[5]) {
                 moved = true;
                 break;
@@ -650,13 +640,13 @@ mod tests {
         combat(&mut w, &m[1..4], 10.0);
         combat(&mut w, &[m[5]], 0.0);
         let f = Factions::build(&mut w);
-        let prefs = culture::network_preferences(&w, &f);
+        let nets = networks(&w, &f);
         let ls = measure(&mut w, &f);
         assert_eq!(ls.len(), 1);
         let unrest = w.sim(m[1]).grievance;
         assert!(unrest > RESTLESS_THRESHOLD);
         for _ in 0..500 {
-            act(&mut w, &f, &ls, &prefs);
+            act(&mut w, &f, &nets);
         }
         assert_eq!(w.sim(m[1]).patron, Some(m[0]));
         assert!(w.sim(m[1]).grievance > unrest, "staying with a stingy patron keeps the unrest growing: {} -> {}, {} presses", unrest, w.sim(m[1]).grievance, w.stats.presses);
@@ -682,11 +672,11 @@ mod tests {
         combat(&mut w, &m[0..1], 0.0);
         combat(&mut w, &m[1..4], 100.0);
         let f = Factions::build(&mut w);
-        let prefs = culture::network_preferences(&w, &f);
+        let nets = networks(&w, &f);
         let ls = measure(&mut w, &f);
         assert_eq!(ls.len(), 1);
         assert!(ls[0].hunger > 0.0);
-        press(&mut w, &f, &ls[0], &prefs, &mut Vec::new());
+        press(&mut w, &f, &nets, &ls[0], ls[0].boss.unwrap(), &mut Vec::new());
 
         assert_eq!(w.sim(m[0]).store, 0.25, "the patron keeps what the store cannot cover");
         for id in &m[1..4] {
@@ -716,13 +706,13 @@ mod tests {
         fed(&mut w);
         combat(&mut w, &m[1..4], 100.0);
         let f = Factions::build(&mut w);
-        let prefs = culture::network_preferences(&w, &f);
+        let nets = networks(&w, &f);
         let ls = measure(&mut w, &f);
         assert_eq!(ls.len(), 1);
         assert_eq!(ls[0].hunger, 0.0);
         let before = culture::gap(w.sim(m[0]).norms, ls[0].customs);
         assert!(before > 0.0);
-        press(&mut w, &f, &ls[0], &prefs, &mut Vec::new());
+        press(&mut w, &f, &nets, &ls[0], ls[0].boss.unwrap(), &mut Vec::new());
 
         let after = culture::gap(w.sim(m[0]).norms, ls[0].customs);
         assert!(after < before, "the patron's gap shrank from {before} to {after}");
@@ -745,13 +735,13 @@ mod tests {
         combat(&mut w, &m[1..4], 10.0);
         combat(&mut w, &[m[0]], 49.0);
         let f = Factions::build(&mut w);
-        let prefs = culture::network_preferences(&w, &f);
+        let nets = networks(&w, &f);
         let ls = measure(&mut w, &f);
-        let pressure = ls[0].strength / (f.expected[ls[0].boss] - ls[0].strength).max(1.0);
+        let pressure = ls[0].strength / (f.expected[ls[0].boss.unwrap()] - ls[0].strength).max(1.0);
         assert!(pressure < 1.0);
         let unrest = w.sim(m[1]).grievance;
         for _ in 0..1000 {
-            press(&mut w, &f, &ls[0], &prefs, &mut Vec::new());
+            press(&mut w, &f, &nets, &ls[0], ls[0].boss.unwrap(), &mut Vec::new());
             if w.stats.presses > 0 {
                 break;
             }
@@ -780,12 +770,12 @@ mod tests {
         combat(&mut w, &m[0..1], 0.0);
         combat(&mut w, &m[1..4], 100.0);
         let f = Factions::build(&mut w);
-        let prefs = culture::network_preferences(&w, &f);
+        let nets = networks(&w, &f);
         let ls = measure(&mut w, &f);
-        let pressure = ls[0].strength / (f.expected[ls[0].boss] - ls[0].strength).max(1.0);
+        let pressure = ls[0].strength / (f.expected[ls[0].boss.unwrap()] - ls[0].strength).max(1.0);
         assert!(pressure >= 1.0);
         w.sim_mut(m[1]).grievance = 1.0;
-        press(&mut w, &f, &ls[0], &prefs, &mut Vec::new());
+        press(&mut w, &f, &nets, &ls[0], ls[0].boss.unwrap(), &mut Vec::new());
 
         assert_eq!(w.sim(m[0]).store, 2.0);
         assert_eq!(w.sim(m[1]).starvation, -1.0, "board is capped at one month ahead");
@@ -818,12 +808,12 @@ mod tests {
         combat(&mut w, &m[10..17], 1.0);
         combat(&mut w, &m[1..11], 1000.0);
         let f = Factions::build(&mut w);
-        let prefs = culture::network_preferences(&w, &f);
+        let nets = networks(&w, &f);
         let ls = measure(&mut w, &f);
         assert_eq!(ls.len(), 2);
         let mut pressed_networks = Vec::new();
         for l in &ls {
-            press(&mut w, &f, l, &prefs, &mut pressed_networks);
+            press(&mut w, &f, &nets, l, l.boss.unwrap(), &mut pressed_networks);
         }
 
         assert_eq!(pressed_networks, vec![f.pos_of(m[0]).unwrap()]);
@@ -842,11 +832,11 @@ mod tests {
         }
         combat(&mut w, &m[1..4], 100.0);
         let f = Factions::build(&mut w);
-        let prefs = culture::network_preferences(&w, &f);
+        let nets = networks(&w, &f);
         let ls = measure(&mut w, &f);
         w.sim_mut(m[0]).alive = false;
         let mut pressed_networks = Vec::new();
-        press(&mut w, &f, &ls[0], &prefs, &mut pressed_networks);
+        press(&mut w, &f, &nets, &ls[0], ls[0].boss.unwrap(), &mut pressed_networks);
 
         assert!(pressed_networks.is_empty());
         assert_eq!(w.stats.presses, 0);
@@ -869,7 +859,7 @@ mod tests {
                 w.sim_mut(m[1]).bound_until = w.month + 12;
             }
             let f = Factions::build(&mut w);
-            let prefs = culture::network_preferences(&w, &f);
+            let nets = networks(&w, &f);
             let ls = measure(&mut w, &f);
             assert_eq!(ls.len(), 1);
             assert!(w.sim(m[1]).grievance > RESTLESS_THRESHOLD);
@@ -878,7 +868,7 @@ mod tests {
                 w.tribe.chief = Some(m[1]);
             }
             for _ in 0..500 {
-                act(&mut w, &f, &ls, &prefs);
+                act(&mut w, &f, &nets);
             }
             assert_eq!(w.sim(m[1]).patron, Some(m[0]));
             assert_eq!(w.stats.lieutenant_defections, 0);
@@ -901,15 +891,15 @@ mod tests {
         let mut moved_month = None;
         for month in 1..=200 {
             let f = Factions::build(&mut w);
-            let prefs = culture::network_preferences(&w, &f);
-            let ls = measure(&mut w, &f);
+            let nets = networks(&w, &f);
+            measure(&mut w, &f);
             if month == 1 {
                 assert!((w.sim(m[1]).grievance - 0.1).abs() < 1e-5, "grievance {}", w.sim(m[1]).grievance);
             }
             if month == 2 {
                 assert!((w.sim(m[1]).grievance - 0.19).abs() < 1e-5, "grievance {}", w.sim(m[1]).grievance);
             }
-            act(&mut w, &f, &ls, &prefs);
+            act(&mut w, &f, &nets);
             f.release(&mut w);
             if w.sim(m[1]).patron.is_none() {
                 moved_month = Some(month);
