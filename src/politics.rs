@@ -138,7 +138,7 @@ pub fn politics_stage(world: &mut World) {
     culture::conform(world);
     let prefs = culture::network_preferences(world, &factions);
     culture::update_customs(world, &factions, &prefs);
-    lieutenants::update_unrest(world, &factions, &prefs);
+    let lieutenants = lieutenants::update_unrest(world, &factions, &prefs);
     if world.tribe.chief.is_none() {
         if !world.tribe.vacated_network.is_empty() {
             succession(world, &factions);
@@ -152,6 +152,7 @@ pub fn politics_stage(world: &mut World) {
     }
     let split = faction_stage(world, &factions, &prefs);
     if !split {
+        lieutenants::act(world, &factions, &lieutenants, &prefs);
         social::update_patrons(world, &factions);
     }
     factions.release(world);

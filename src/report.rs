@@ -119,6 +119,10 @@ pub fn print_run(world: &World) {
         pct(s.restless_lieutenant_months, s.lieutenant_months),
         s.deepest_network
     );
+    println!(
+        "Lieutenant moves: {} defected to rivals, {} broke away; {} people moved in all",
+        s.lieutenant_defections, s.lieutenant_breakaways, s.lieutenant_followers_moved
+    );
 
     println!("--------BETWEEN TRIBES-------");
     println!("Land claimed by expanding tribes: {} parcels", s.expansions);

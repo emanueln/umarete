@@ -344,7 +344,14 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
     };
     for i in 0..f.len() {
         let id = f.adults[i];
-        if Some(id) == chief || world.sim(id).is_bound(world.month) || !world.rng.gen_bool(RECONSIDER_RATE) {
+        let snapshot = if f.patron[i] == NONE { None } else { Some(f.adults[f.patron[i] as usize]) };
+        // Anyone whose patron already changed since the snapshot (a lieutenant
+        // who acted, a new chief, a successor's clients) was decided this month.
+        if Some(id) == chief
+            || world.sim(id).is_bound(world.month)
+            || world.sim(id).patron != snapshot
+            || !world.rng.gen_bool(RECONSIDER_RATE)
+        {
             continue;
         }
         let (my_kin_bias, my_patron, my_loyalty) = {

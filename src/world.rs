@@ -175,6 +175,12 @@ pub struct Stats {
     pub lieutenant_followers: u32,
     /// Lieutenant-months with unrest above `lieutenants::RESTLESS_THRESHOLD`.
     pub restless_lieutenant_months: u32,
+    /// Lieutenants who left for a rival network.
+    pub lieutenant_defections: u32,
+    /// Lieutenants who broke away as heads of their own network.
+    pub lieutenant_breakaways: u32,
+    /// Adults in lieutenants' followings carried along on either move.
+    pub lieutenant_followers_moved: u32,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Deepest patronage chain in levels (a root with direct clients is 2).

@@ -440,9 +440,15 @@ counts in the following of every lieutenant above them. Each month the
 simulation measures each lieutenant's size, strength, hunger and preferred
 customs, and how restless they are with their network: hunger beyond the rest of
 the network, plus how far their preferred customs are from the network's beyond
-tolerance. The report shows how many lieutenants there are, the average size of
-their followings, how often they are restless, and the deepest network in
-levels. Lieutenants are measured only for now; they do not act on it.
+tolerance. Unrest above 0.5 makes a lieutenant restless: each month they may
+move, more readily when more restless and less loyal. An ambitious one may
+break away as head of their own network; otherwise they look for a stronger,
+better-fed, more generous, culturally closer rival network, counting kin, and
+defect to the best one only if it scores above their current network. Only the
+lieutenant's patron changes, so their followers go with them. The report shows
+how many lieutenants there are, the average size of their followings, how often
+they are restless, the deepest network in levels, and how many lieutenants
+defected or broke away and how many followers moved with them.
 
 ## Leadership
 
