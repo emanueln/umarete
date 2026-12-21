@@ -209,6 +209,9 @@ pub struct Stats {
     /// Thefts of food from a store, the food taken, and thefts of artifacts.
     pub food_thefts: u32,
     pub food_stolen: f32,
+    /// Of those, grain from a household's granary.
+    pub grain_thefts: u32,
+    pub grain_stolen: f32,
     pub goods_thefts: u32,
     /// Thefts someone saw, and of those, the ones they kept quiet about.
     pub thefts_seen: u32,

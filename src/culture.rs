@@ -56,7 +56,7 @@ const CONFORMITY: f32 = 0.01;
 /// view of the division of labour.
 const STANDING_INTEREST: f32 = 0.3;
 const STRENGTH_INTEREST: f32 = 0.3;
-/// How much harsher people are who have a store to lose, and how much milder
+/// How much harsher people are who have a store or granary to lose, and how much milder
 /// those with a full record of offences.
 const OWNER_INTEREST: f32 = 0.2;
 const OFFENDER_INTEREST: f32 = 0.5;
@@ -116,7 +116,8 @@ const MOTHER_INTEREST: f32 = 0.6;
 /// store wants thieves punished harder; a known offender, more gently.
 pub fn preference(sim: &Sim, standing: Option<f32>) -> Customs {
     let mut p = sim.norms;
-    p[HARSHNESS] += OWNER_INTEREST * sim.store / (sim.store + OWNER_HALF) - OFFENDER_INTEREST * sim.infamy;
+    let owned = sim.store + sim.grain;
+    p[HARSHNESS] += OWNER_INTEREST * owned / (owned + OWNER_HALF) - OFFENDER_INTEREST * sim.infamy;
     if sim.is_female() {
         p[DIVISION] -= STRENGTH_INTEREST * (sim.t(Trait::Strength) - 50.0) / 50.0;
         p[DIVISION] += MOTHER_INTEREST * (1.0 - sim.labour);

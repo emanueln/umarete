@@ -58,6 +58,8 @@ const WORTHWHILE: f32 = 1.1;
 const FIELD_LEARN: f64 = 0.03;
 /// Months of grain kept back when rationing until the next harvest.
 const RESERVE_MONTHS: u32 = 2;
+/// Months of food each adult of a household driven out can carry.
+const CARRIED_GRAIN: f32 = 2.0;
 /// Share of grain lost each month in a granary, against `spoilage` without.
 const GRANARY_SPOILAGE: f32 = 0.01;
 
@@ -88,6 +90,17 @@ fn household(world: &World, id: SimId) -> Option<Vec<SimId>> {
     let mut adults = vec![id];
     adults.extend(marriage::spouses(s).into_iter().filter(|&p| world.sim(p).alive));
     Some(adults)
+}
+
+/// Who keeps the grain a sim lives off: themself or a spouse, if either has any.
+pub fn grain_keeper(world: &World, id: SimId) -> Option<SimId> {
+    std::iter::once(id)
+        .chain(marriage::spouses(world.sim(id)))
+        .find(|&k| world.sim(k).alive && world.sim(k).grain > 0.0)
+}
+
+pub fn same_household(world: &World, a: SimId, b: SimId) -> bool {
+    a == b || marriage::spouses(world.sim(a)).contains(&b)
 }
 
 /// Count each parcel's cleared plots afresh, after deaths, wars and moves.
@@ -359,15 +372,41 @@ pub fn inherit(world: &mut World, dead: SimId) {
     if fields.is_empty() && grain <= 0.0 {
         return;
     }
-    let here = |id: SimId| world.sim(id).alive && world.sim(id).is_adult() && world.tribe.members.contains(&id);
-    let d = world.sim(dead);
+    let staying = world.tribe.members.clone();
+    if let Some(heir) = heir(world, dead, &staying) {
+        world.stats.plots_inherited += fields.iter().map(|f| f.plots).sum::<u32>();
+        take_over(world, heir, fields, grain);
+    }
+}
+
+/// Who takes over someone's fields, among `staying`.
+fn heir(world: &World, id: SimId, staying: &[SimId]) -> Option<SimId> {
+    let here = |id: SimId| world.sim(id).alive && world.sim(id).is_adult() && staying.contains(&id);
+    let d = world.sim(id);
     let partner = marriage::spouses(d).into_iter().find(|&p| here(p));
     let raising = d.children.iter().any(|&c| world.sim(c).alive && !world.sim(c).is_adult());
     let eldest = d.children.iter().copied().filter(|&c| here(c)).max_by_key(|&c| (world.sim(c).age, std::cmp::Reverse(c)));
-    let heir = partner.filter(|_| raising).or(eldest).or(partner).or(d.patron.filter(|&p| here(p)));
-    if let Some(heir) = heir {
-        world.stats.plots_inherited += fields.iter().map(|f| f.plots).sum::<u32>();
-        take_over(world, heir, fields, grain);
+    partner.filter(|_| raising).or(eldest).or(partner).or(d.patron.filter(|&p| here(p)))
+}
+
+/// A household driven out of tribe `t` leaves its fields to whoever would
+/// inherit them and still lives there. It takes along the grain its adults can
+/// carry and leaves the rest with the fields.
+pub fn leave_behind(world: &mut World, t: usize, household: &[SimId]) {
+    let staying: Vec<SimId> = world.tribes[t].members.iter().copied().filter(|m| !household.contains(m)).collect();
+    let mut carried = household.iter().filter(|&&id| world.sim(id).is_adult()).count() as f32 * CARRIED_GRAIN;
+    for &id in household {
+        let s = world.sim_mut(id);
+        let fields = std::mem::take(&mut s.fields);
+        let taken = s.grain.min(carried);
+        let left = s.grain - taken;
+        s.grain = taken;
+        carried -= taken;
+        if (!fields.is_empty() || left > 0.0)
+            && let Some(heir) = heir(world, id, &staying)
+        {
+            take_over(world, heir, fields, left);
+        }
     }
 }
 
@@ -527,5 +566,27 @@ mod tests {
         assert!(w.sim(m[1]).grain > w.sim(m[0]).grain);
         assert_eq!(crop_yield(1.0, 1.0), 1.0);
         assert!(crop_yield(1.0, 0.7) < 0.7);
+    }
+
+    #[test]
+    fn exiles_leave_their_fields_and_most_grain_to_kin() {
+        let (mut w, m) = world();
+        clear(&mut w, m[0], 2);
+        w.sim_mut(m[0]).grain = 5.0;
+        w.sim_mut(m[0]).patron = Some(m[1]);
+        w.activate(0);
+        leave_behind(&mut w, 0, &[m[0]]);
+        assert_eq!((plots(&w, m[0]), w.sim(m[0]).grain), (0, CARRIED_GRAIN));
+        assert_eq!((plots(&w, m[1]), w.sim(m[1]).grain), (2, 5.0 - CARRIED_GRAIN), "their patron, for want of kin");
+        w.sim_mut(m[2]).children = vec![m[3]];
+        clear_for(&mut w, m[2]);
+        leave_behind(&mut w, 0, &[m[2]]);
+        assert_eq!((plots(&w, m[2]), plots(&w, m[3])), (0, 1), "a grown child who stays");
+    }
+
+    fn clear_for(w: &mut World, id: SimId) {
+        w.activate(0);
+        clear(w, id, 1);
+        w.activate(0);
     }
 }

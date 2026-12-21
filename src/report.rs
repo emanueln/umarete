@@ -473,9 +473,11 @@ fn print_crime(world: &World) {
     let thefts = s.food_thefts + s.goods_thefts;
     println!("--------CRIME----------------");
     println!(
-        "Thefts: {} of food ({:.0} in all), {} of tools and clothes; {:.1} a year per 100 adults",
+        "Thefts: {} of food ({:.0} in all; {} from granaries, {:.0} of grain), {} of tools and clothes; {:.1} a year per 100 adults",
         s.food_thefts,
         s.food_stolen,
+        s.grain_thefts,
+        s.grain_stolen,
         s.goods_thefts,
         thefts_per_100(thefts, s.adult_months.iter().sum())
     );

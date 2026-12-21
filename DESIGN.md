@@ -319,7 +319,7 @@ Marriage) wants up to 0.3 more polygyny, a man of low standing up to 0.3 less;
 a strong woman wants less division of labour (0.3 less per 50 points of
 strength above 50), a weak one more; a pregnant or nursing woman wants more of it,
 as far as she can't do her usual work (up to 0.3 at the end of pregnancy); a man without a wife wants up to 0.2 more
-of the enemy's women spared; whoever keeps a full store wants thieves punished up
+of the enemy's women spared; whoever keeps a full store or granary wants thieves punished up
 to 0.2 harder, and a known offender up to 0.5 more gently. When networks compare
 customs, the four war customs and innovation weigh a quarter as much as polygyny
 and division, which touch everyday life, and harshness half as much.
@@ -477,7 +477,7 @@ At the start of each year the weather changes. Then, for each tribe:
 7. **Deaths** again.
 
 Between politics and food people may **steal**, and the accused are judged (see
-Crime).
+Crime). That comes before farm work, so a household sows with the grain it still has.
 
 Each tribe's month also has a **technology** step after politics: tinkering,
 invention, crafting, wear and teaching, so a month spent on a project shows in
@@ -767,7 +767,8 @@ So far the only crime is **theft**. There is no gene for it.
 
 **Motive**: hunger, their own or their children's (as far as they invest in
 them), drives people to take up to 2 months of food from the store of a network
-head, theirs or that of someone they know, and to eat it at once. Greed (ambition
+head, theirs or that of someone they know, or from a farming household's granary,
+and to eat it at once. Stolen grain is the household's loss, not their head's. Greed (ambition
 without generosity) drives them to take a tool or garment they know how to use.
 Loyalty holds people back from robbing their own network, less so when they are
 aggrieved, and kin preference from robbing close kin. So does fear: the chance
@@ -791,11 +792,14 @@ network is stronger.
 with a record and softer for the judge's kin:
 
 - the convict always pays back: from their network's store, which they then owe,
-  then from their own reserves;
+  then from their own grain and reserves. Grain goes back to the household it was
+  stolen from;
 - from 0.35, a **beating**: 30% less work for 3 months, and a 2% chance of death;
 - from 0.65, **exile**. A patron throws them out of the network. A chief throws them out of
   the tribe: a neighbouring tribe may take in their household, as it would
-  refugees; if none does, they die alone and their family stays;
+  refugees; if none does, they die alone and their family stays. A household that
+  leaves carries 2 months of grain per adult; its fields and the rest go to a
+  relative who stays or its patron. Being thrown out of a network costs no fields;
 - from 0.9, **death**. Their close kin resent it.
 
 Conviction, right or wrong, gives people a **bad name**, slowly forgotten (half gone in

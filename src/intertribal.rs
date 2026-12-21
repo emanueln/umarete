@@ -8,7 +8,7 @@
 use crate::genes::Trait;
 use crate::land::NO_OWNER;
 use crate::culture::{self, Customs};
-use crate::{exchange, life, marriage};
+use crate::{exchange, farm, life, marriage};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
 use crate::tech::Artifact;
@@ -1033,6 +1033,7 @@ fn exile(world: &mut World) {
         }
         if let Some((b, sponsor)) = home {
             let household = household(world, a, id);
+            farm::leave_behind(world, a, &household);
             move_household(world, a, b, &household, sponsor);
             world.stats.exiles_taken_in += 1;
         } else {

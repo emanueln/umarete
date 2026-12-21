@@ -1,7 +1,7 @@
 //! Crime and judgement. So far the only crime is theft.
 //!
 //! Nobody is born a thief. Hunger, their own or their children's, drives people
-//! to take food from someone's store; greed (ambition without generosity) to
+//! to take food from someone's store or granary; greed (ambition without generosity) to
 //! take a tool or garment they could use. Loyalty, kinship and the fear of
 //! being caught hold them back.
 //!
@@ -13,6 +13,7 @@
 //! is no such boss, a stronger victim takes back what they lost.
 
 use crate::culture;
+use crate::farm;
 use crate::genes::Trait;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::social;
@@ -69,7 +70,10 @@ const ARTIFACT_PRICE: f32 = 1.0;
 
 #[derive(Clone, Copy, Debug)]
 enum Loot {
+    /// Food from the store a network head keeps.
     Food(f32),
+    /// Grain from a farming household's own granary.
+    Grain(f32),
     Goods(Artifact),
 }
 
@@ -161,7 +165,8 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
     let known = social::sample(adults, MARKS, &mut world.rng);
     let mut best: Option<(Theft, f32, f32)> = None;
     if hunger > 0.0 {
-        // Food is in the keeping of network heads, the thief's own included.
+        // Food is in the keeping of network heads, the thief's own included,
+        // and grain in that of the households that grew it.
         for x in std::iter::once(id).chain(known.iter().copied()) {
             let keeper = social::leader_of(world, x);
             let k = world.sim(keeper);
@@ -174,6 +179,20 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
             if best.as_ref().is_none_or(|b| appeal > b.1) {
                 let noticed = (2.0 * food / k.store).min(1.0);
                 best = Some((Theft { thief: id, victim: keeper, loot: Loot::Food(food), noticed }, appeal, freedom));
+            }
+        }
+        for &x in known.iter().filter(|&&x| world.sim(x).alive) {
+            let Some(farmer) = farm::grain_keeper(world, x) else { continue };
+            let grain = world.sim(farmer).grain;
+            if farm::same_household(world, farmer, id) || members.binary_search(&farmer).is_err() || grain < WORTHWHILE {
+                continue;
+            }
+            let food = grain.min(hunger).min(CARRY);
+            let freedom = 1.0 - bond(world, id, farmer);
+            let appeal = food * freedom;
+            if best.as_ref().is_none_or(|b| appeal > b.1) {
+                let noticed = (2.0 * food / grain).min(1.0);
+                best = Some((Theft { thief: id, victim: farmer, loot: Loot::Grain(food), noticed }, appeal, freedom));
             }
         }
     }
@@ -202,8 +221,14 @@ fn seen_chance(world: &World) -> f32 {
 fn steal(world: &mut World, members: &[SimId], theft: &Theft) {
     world.sim_mut(theft.thief).thefts += 1;
     match theft.loot {
-        Loot::Food(food) => {
-            world.sim_mut(theft.victim).store -= food;
+        Loot::Food(food) | Loot::Grain(food) => {
+            if let Loot::Grain(_) = theft.loot {
+                world.sim_mut(theft.victim).grain -= food;
+                world.stats.grain_thefts += 1;
+                world.stats.grain_stolen += food;
+            } else {
+                world.sim_mut(theft.victim).store -= food;
+            }
             let mut left = food;
             let mouths: Vec<SimId> = std::iter::once(theft.thief).chain(children(world, members, theft.thief)).collect();
             for id in mouths {
@@ -384,11 +409,13 @@ fn punish(world: &mut World, theft: &Theft, judge: SimId, accused: SimId) {
 }
 
 /// Give back a stolen artifact, or its worth in food. The convict's network
-/// pays from its store and they owe it, then they pay from their own reserves.
-/// What they can't pay is lost.
+/// pays from its store and they owe it, then they pay from their own grain and
+/// reserves. What they can't pay is lost. Food goes back where it came from:
+/// the store of the victim's network, or for grain, their own granary, even
+/// when both belong to the same network.
 fn repay(world: &mut World, accused: SimId, theft: &Theft) {
     let mut owed = match theft.loot {
-        Loot::Food(food) => food,
+        Loot::Food(food) | Loot::Grain(food) => food,
         Loot::Goods(a) if tech::has(&world.sim(accused).goods, a) => {
             world.sim_mut(accused).goods[a as usize] -= 1;
             world.sim_mut(theft.victim).goods[a as usize] += 1;
@@ -396,24 +423,49 @@ fn repay(world: &mut World, accused: SimId, theft: &Theft) {
         }
         Loot::Goods(_) => ARTIFACT_PRICE,
     };
-    let (payer, payee) = (social::leader_of(world, accused), social::leader_of(world, theft.victim));
+    let to_granary = matches!(theft.loot, Loot::Grain(_));
+    let payer = social::leader_of(world, accused);
+    let payee = if to_granary { theft.victim } else { social::leader_of(world, theft.victim) };
+    let pay = |world: &mut World, paid: f32| {
+        let s = world.sim_mut(payee);
+        *if to_granary { &mut s.grain } else { &mut s.store } += paid;
+        world.stats.restitution += paid;
+    };
     if payer != payee {
         let paid = owed.min(world.sim(payer).store);
         world.sim_mut(payer).store -= paid;
-        world.sim_mut(payee).store += paid;
-        world.stats.restitution += paid;
+        pay(world, paid);
         owed -= paid;
         if payer != accused {
             world.sim_mut(accused).debt += paid;
         }
-        let s = world.sim_mut(accused);
-        let paid = owed.min((-s.starvation).max(0.0));
-        s.starvation += paid;
-        world.sim_mut(payee).store += paid;
-        world.stats.restitution += paid;
+        repay_oneself(world, accused, owed, pay);
+    } else if to_granary && accused != payee {
+        // The network's store is the victim's own: it can't pay them back, so
+        // the convict owes it what they can't pay themselves.
+        owed -= repay_oneself(world, accused, owed, pay);
+        world.sim_mut(accused).debt += owed;
     } else if accused != payee {
         world.sim_mut(accused).debt += owed;
     }
+}
+
+/// Pay from someone's household's grain, then from their own reserves. Returns
+/// how much they managed.
+fn repay_oneself(world: &mut World, accused: SimId, owed: f32, pay: impl Fn(&mut World, f32)) -> f32 {
+    let mut left = owed;
+    if let Some(farmer) = farm::grain_keeper(world, accused) {
+        let s = world.sim_mut(farmer);
+        let paid = left.min(s.grain);
+        s.grain -= paid;
+        left -= paid;
+        pay(world, paid);
+    }
+    let s = world.sim_mut(accused);
+    let paid = left.min((-s.starvation).max(0.0));
+    s.starvation += paid;
+    pay(world, paid);
+    owed - left + paid
 }
 
 /// Fighting strength of everyone in someone's network.
@@ -431,6 +483,7 @@ fn following_strength(world: &World, id: SimId) -> f32 {
 mod tests {
     use super::*;
     use crate::politics::ElectionMethod;
+    use crate::sim::Sex;
     use crate::world::Config;
 
     /// Six unrelated, content adults, each their own head, with an average
@@ -593,5 +646,77 @@ mod tests {
         assert_eq!(w.stats.taken_back, 1);
         assert!((w.sim(m[1]).store - 2.0).abs() < 1e-6);
         assert!((w.sim(m[2]).store - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn hungry_thieves_take_grain_from_the_farmer_who_grew_it() {
+        let (mut w, m) = world();
+        // m1 farms under m2, whose store holds less.
+        w.sim_mut(m[1]).patron = Some(m[2]);
+        w.sim_mut(m[1]).grain = 10.0;
+        w.sim_mut(m[2]).store = 0.5;
+        w.sim_mut(m[0]).starvation = 3.0;
+        let mut members = m.clone();
+        members.sort_unstable();
+        let theft = (0..50).find_map(|_| temptation(&mut w, &[m[1], m[2]], &members, m[0])).expect("tempted").0;
+        assert!(matches!(theft.loot, Loot::Grain(food) if food == CARRY), "the fuller granary, as much as they can carry");
+        assert_eq!(theft.victim, m[1], "the farmer loses it, not their patron");
+        steal(&mut w, &members, &theft);
+        assert!((w.sim(m[1]).grain - (10.0 - CARRY)).abs() < 1e-5);
+        assert_eq!((w.sim(m[2]).store, w.stats.grain_thefts), (0.5, 1));
+        assert_eq!(judge(&w, m[0], m[1]), None);
+        w.sim_mut(m[0]).patron = Some(m[2]);
+        assert_eq!(judge(&w, m[0], m[1]), Some(m[2]), "their shared patron judges");
+        // A household doesn't rob itself.
+        w.sim_mut(m[1]).sex = Sex::Male;
+        w.sim_mut(m[3]).sex = Sex::Female;
+        crate::marriage::marry(&mut w, m[1], m[3]);
+        w.sim_mut(m[2]).store = 0.0;
+        w.sim_mut(m[3]).starvation = 3.0;
+        assert!((0..50).all(|_| temptation(&mut w, &[m[1], m[2]], &members, m[3]).is_none()));
+    }
+
+    #[test]
+    fn stolen_grain_is_paid_back_into_the_granary() {
+        let theft = |m: &[SimId]| Theft { thief: m[1], victim: m[2], loot: Loot::Grain(2.0), noticed: 1.0 };
+        // Thief and farmer share a patron, whose store pays; the thief owes it.
+        let (mut w, m) = world();
+        w.sim_mut(m[1]).patron = Some(m[0]);
+        w.sim_mut(m[2]).patron = Some(m[0]);
+        w.sim_mut(m[0]).store = 5.0;
+        repay(&mut w, m[1], &theft(&m));
+        assert_eq!((w.sim(m[2]).grain, w.sim(m[0]).store, w.sim(m[1]).debt), (2.0, 3.0, 2.0));
+        // The farmer is the thief's patron: their own store can't repay them.
+        let (mut w, m) = world();
+        w.sim_mut(m[1]).patron = Some(m[2]);
+        w.sim_mut(m[2]).store = 5.0;
+        w.sim_mut(m[1]).grain = 0.5;
+        w.sim_mut(m[1]).starvation = -0.5;
+        repay(&mut w, m[1], &theft(&m));
+        assert_eq!((w.sim(m[2]).grain, w.sim(m[2]).store, w.sim(m[1]).debt), (1.0, 5.0, 1.0));
+        assert_eq!((w.sim(m[1]).grain, w.sim(m[1]).starvation), (0.0, 0.0));
+        // A head pays another network's farmer from their store, then their grain.
+        let (mut w, m) = world();
+        w.sim_mut(m[1]).store = 1.5;
+        w.sim_mut(m[1]).grain = 5.0;
+        repay(&mut w, m[1], &theft(&m));
+        assert_eq!((w.sim(m[2]).grain, w.sim(m[1]).store, w.sim(m[1]).grain), (2.0, 0.0, 4.5));
+    }
+
+    #[test]
+    fn being_thrown_out_of_a_network_costs_no_fields_or_grain() {
+        let (mut w, m) = world();
+        w.sim_mut(m[1]).patron = Some(m[0]);
+        w.sim_mut(m[2]).patron = Some(m[0]);
+        w.tribe.customs[culture::HARSHNESS] = 0.77;
+        let cell = w.tribe.cells[0];
+        w.sim_mut(m[1]).fields = vec![farm::Field { cell, plots: 2, sown: None, growth: 0.0 }];
+        w.sim_mut(m[1]).grain = 3.0;
+        while w.stats.cast_out == 0 {
+            w.sim_mut(m[1]).infamy = 0.0;
+            punish(&mut w, &food_theft(m[1], m[2], 0.0), m[0], m[1]);
+        }
+        let s = w.sim(m[1]);
+        assert_eq!((s.patron, s.fields.len(), s.grain), (None, 1, 3.0));
     }
 }
