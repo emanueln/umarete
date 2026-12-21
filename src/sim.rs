@@ -144,6 +144,8 @@ pub struct Sim {
     pub free_time: f32,
     /// Martial skill built by training in free time, 0..1 (see `rest`).
     pub training: f32,
+    /// In-progress heavy war artifact and work months put into it (see `rest`, `tech`).
+    pub project: Option<(tech::Artifact, f32)>,
     /// Fields this sim's household works, and the grain they brought in.
     pub fields: Vec<Field>,
     pub grain: f32,
@@ -358,6 +360,7 @@ mod tests {
             farming: 0.0,
             free_time: 0.0,
             training: 0.0,
+            project: None,
             fields: Vec::new(),
             grain: 0.0,
             seed: 0.0,
@@ -441,6 +444,7 @@ mod tests {
             farming: 0.0,
             free_time: 0.0,
             training: 0.0,
+            project: None,
             fields: Vec::new(),
             grain: 0.0,
             seed: 0.0,

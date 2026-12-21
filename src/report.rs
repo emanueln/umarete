@@ -268,6 +268,55 @@ pub fn print_run(world: &World) {
     if world.cfg.restraint {
         println!("Adults spent {:.0}% of their foraging time at it, and rested the rest", 100.0 * s.worked / s.adult_turns.max(1) as f64);
     }
+    if world.cfg.war_prep {
+        let [fw, fl] = s.farm_war;
+        println!(
+            "War prep: farmers {:.0}% free ({:.1}% crafting, {:.1}% training, {:.2} heavy gear each) vs foragers {:.0}% free ({:.1}% crafting, {:.1}% training, {:.2} heavy gear each); built {} shields, {} armor, {} bronze weapons",
+            100.0 * s.farmer_free / s.farmer_turns.max(1) as f64,
+            100.0 * s.farmer_craft / s.farmer_turns.max(1) as f64,
+            100.0 * s.farmer_train / s.farmer_turns.max(1) as f64,
+            s.farmer_heavy as f64 / s.farmer_turns.max(1) as f64,
+            100.0 * s.forager_free / s.forager_turns.max(1) as f64,
+            100.0 * s.forager_craft / s.forager_turns.max(1) as f64,
+            100.0 * s.forager_train / s.forager_turns.max(1) as f64,
+            s.forager_heavy as f64 / s.forager_turns.max(1) as f64,
+            s.heavy_built[0], s.heavy_built[1], s.heavy_built[2],
+        );
+        let [bw, bl] = s.farm_battles;
+        let bn = (bw + bl).max(1) as f64;
+        println!(
+            "Battles (>=20% farming gap): more-farming side won {} of {} ({:.0}%), avg fighter power {:.0} vs {:.0}",
+            bw,
+            bw + bl,
+            pct(bw, bw + bl),
+            s.farm_power[0] / bn,
+            s.farm_power[1] / bn
+        );
+        println!(
+            "Land fights and conquests between tribes differing in farming: more-farming side won {} of {} ({:.0}%)",
+            fw,
+            fw + fl,
+            pct(fw, fw + fl)
+        );
+    } else if s.farm_war[0] + s.farm_war[1] > 0 {
+        let [fw, fl] = s.farm_war;
+        let [bw, bl] = s.farm_battles;
+        let bn = (bw + bl).max(1) as f64;
+        println!(
+            "Battles (>=20% farming gap): more-farming side won {} of {} ({:.0}%), avg fighter power {:.0} vs {:.0}",
+            bw,
+            bw + bl,
+            pct(bw, bw + bl),
+            s.farm_power[0] / bn,
+            s.farm_power[1] / bn
+        );
+        println!(
+            "Land fights and conquests between tribes differing in farming: more-farming side won {} of {} ({:.0}%)",
+            fw,
+            fw + fl,
+            pct(fw, fw + fl)
+        );
+    }
     if world.cfg.restraint {
         println!(
             "Poaching: {} trips onto a neighbour's land, {} of them let in, {} caught ({} died of it); {:.0} food brought back",
@@ -483,7 +532,7 @@ pub fn print_comparison(worlds: &[World]) {
         }
         println!();
     }
-    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields; tech is techniques known per adult (of 10); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment (0 to 1, by population).");
+    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment (0 to 1, by population).", Tech::COUNT);
     println!("Policy mix (share of months):");
     for method in methods_in(worlds) {
         let mut months = [0u32; Policy::COUNT];
@@ -509,6 +558,35 @@ pub fn print_comparison(worlds: &[World]) {
     let lives: Vec<(f32, f32)> = PAST.iter().map(|&(_, of)| family_size(worlds, of)).collect();
     let lives: Vec<String> = PAST.iter().zip(lives).map(|((label, _), (n, kids))| format!("{label} {kids:.2} ({n:.0})")).collect();
     println!("Children who grew up, for people who reached {SETTLED_AGE}: {}", lives.join(", "));
+    let sum64 = |f: &dyn Fn(&crate::world::Stats) -> f64| worlds.iter().map(|w| f(&w.stats)).sum::<f64>();
+    let sumu64 = |f: &dyn Fn(&crate::world::Stats) -> u64| worlds.iter().map(|w| f(&w.stats)).sum::<u64>();
+    let (fw, fl) = (sum(&|s| s.farm_war[0]), sum(&|s| s.farm_war[1]));
+    let (bw, bl) = (sum(&|s| s.farm_battles[0]), sum(&|s| s.farm_battles[1]));
+    let bn = (bw + bl).max(1) as f64;
+    let (ft, gt) = (sumu64(&|s| s.farmer_turns).max(1) as f64, sumu64(&|s| s.forager_turns).max(1) as f64);
+    println!(
+        "War & farming: land fights/conquests won by more-farming side {fw} of {} ({:.0}%); all battles (>=20% gap) {bw} of {} ({:.0}%), avg fighter power {:.0} vs {:.0}; built {} shields, {} armor, {} bronze weapons",
+        fw + fl,
+        pct(fw, fw + fl),
+        bw + bl,
+        pct(bw, bw + bl),
+        sum64(&|s| s.farm_power[0]) / bn,
+        sum64(&|s| s.farm_power[1]) / bn,
+        sum(&|s| s.heavy_built[0]),
+        sum(&|s| s.heavy_built[1]),
+        sum(&|s| s.heavy_built[2]),
+    );
+    println!(
+        "Free time: farmers {:.1}% free ({:.2}% craft, {:.2}% train, {:.3} heavy gear) vs foragers {:.1}% free ({:.2}% craft, {:.2}% train, {:.3} heavy gear)",
+        100.0 * sum64(&|s| s.farmer_free) / ft,
+        100.0 * sum64(&|s| s.farmer_craft) / ft,
+        100.0 * sum64(&|s| s.farmer_train) / ft,
+        sumu64(&|s| s.farmer_heavy) as f64 / ft,
+        100.0 * sum64(&|s| s.forager_free) / gt,
+        100.0 * sum64(&|s| s.forager_craft) / gt,
+        100.0 * sum64(&|s| s.forager_train) / gt,
+        sumu64(&|s| s.forager_heavy) as f64 / gt,
+    );
     print_winners(worlds);
 }
 

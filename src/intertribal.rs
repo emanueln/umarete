@@ -195,6 +195,36 @@ fn crowded_at(tribe: &crate::world::Tribe) -> f32 {
     CROWDED * (1.0 - SPARE_LAND * tribe.customs[culture::RESTRAINT])
 }
 
+/// Share of a tribe's living adults in a household with fields.
+fn farming_share(world: &World, t: usize) -> f32 {
+    let adults: Vec<SimId> = world.tribes[t].members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult()).collect();
+    if adults.is_empty() {
+        return 0.0;
+    }
+    let farmers = adults.iter().filter(|&&id| {
+        let s = world.sim(id);
+        !s.fields.is_empty() || s.partner.is_some_and(|p| !world.sim(p).fields.is_empty())
+    }).count();
+    farmers as f32 / adults.len() as f32
+}
+
+/// Record a battle between two tribes that differ markedly in farming (>= 20%),
+/// including each side's average per-fighter combat power.
+fn record_farm_battle(world: &mut World, a: usize, b: usize, att_power: f32, def_power: f32, a_won: bool) {
+    let (af, bf) = (farming_share(world, a), farming_share(world, b));
+    if (af - bf).abs() < 0.2 {
+        return;
+    }
+    let (more_won, mp, lp) = if af > bf {
+        (a_won, att_power, def_power)
+    } else {
+        (!a_won, def_power, att_power)
+    };
+    world.stats.farm_battles[usize::from(!more_won)] += 1;
+    world.stats.farm_power[0] += mp as f64;
+    world.stats.farm_power[1] += lp as f64;
+}
+
 /// A tribe losing land to another, for the record.
 fn record_loss(world: &mut World, winner: usize, loser: usize) {
     let restraint = |t: usize| world.tribes[t].customs[culture::RESTRAINT];
@@ -203,18 +233,7 @@ fn record_loss(world: &mut World, winner: usize, loser: usize) {
     } else if restraint(loser) < restraint(winner) {
         world.stats.from_unrestrained += 1;
     }
-    let farming = |t: usize| {
-        let adults: Vec<SimId> = world.tribes[t].members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult()).collect();
-        if adults.is_empty() {
-            return 0.0;
-        }
-        let farmers = adults.iter().filter(|&&id| {
-            let s = world.sim(id);
-            !s.fields.is_empty() || s.partner.is_some_and(|p| !world.sim(p).fields.is_empty())
-        }).count();
-        farmers as f32 / adults.len() as f32
-    };
-    let (wf, lf) = (farming(winner), farming(loser));
+    let (wf, lf) = (farming_share(world, winner), farming_share(world, loser));
     if wf > lf {
         world.stats.farm_war[0] += 1;
     } else if wf < lf {
@@ -481,7 +500,12 @@ fn war_stage(world: &mut World, a: usize) {
             .collect()
     };
     let their_ferocity = defender_customs[k][culture::FEROCITY];
+    let avg_power = |side: &[SimId]| {
+        if side.is_empty() { 0.0 } else { side.iter().map(|&id| world.sim(id).combat_power()).sum::<f32>() / side.len() as f32 }
+    };
+    let (ap, dp) = (avg_power(&party), avg_power(&defenders));
     let won = battle(world, &party, &defenders, customs[culture::FEROCITY], their_ferocity);
+    record_farm_battle(world, a, b, ap, dp, won);
     let their_id = world.tribes[b].id;
     // A tribe that comes to kill makes worse enemies than one that hits and runs.
     world.shift_relation(my_id, their_id, -RAID_HOSTILITY * (0.5 + customs[culture::FEROCITY]));

@@ -8,6 +8,7 @@ use crate::food;
 use crate::genes::Trait;
 use crate::politics::{self, Policy};
 use crate::sim::SimId;
+use crate::tech::{self, Artifact};
 use crate::world::World;
 
 /// Gathered beyond this month's needs, against bad luck.
@@ -19,18 +20,21 @@ const FILL: f32 = 3.0;
 /// Nobody stays in camp all month.
 const LEAST: f32 = 0.2;
 
-/// Combat power gained at full martial training (+50%).
-pub const TRAIN_BONUS: f32 = 0.5;
+/// Combat power gained at full martial training (+80%).
+pub const TRAIN_BONUS: f32 = 0.8;
 /// Duel roll bonus at full martial training.
 pub const TRAIN_DUEL_BONUS: f32 = 3.0;
 /// Share of the way to 1.0 gained per full month of training.
-const TRAIN_GAIN: f32 = 0.08;
+const TRAIN_GAIN: f32 = 0.15;
 /// Monthly decay of martial training when not practiced.
 const TRAIN_DECAY: f32 = 0.015;
 /// Food cost of a full month of training exertion, drawn from reserves.
 const TRAIN_FOOD: f32 = 0.12;
-/// Minimum reserves (starvation at or below this) needed to spend calories training.
+/// Minimum reserves (starvation at or below this) needed to spend calories training
+/// or building heavy war gear.
 const TRAIN_RESERVE: f32 = -0.15;
+/// Monthly decay of an idle heavy crafting project.
+const PROJECT_DECAY: f32 = 0.02;
 
 #[derive(Default)]
 struct Share {
@@ -89,8 +93,9 @@ pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
 }
 
 /// Allocate each living adult's unallocated free time after foraging, farming
-/// and tinkering. For now adults may spend a share of it training for war
-/// (driven by threat, ferocity, ambition and loyalty) and rest the remainder.
+/// and tinkering. Adults put free time into building labor-intensive war gear
+/// they know how to make, then into training for war (driven by threat,
+/// ferocity, ambition and loyalty), and rest the remainder.
 pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
     let my_id = world.tribe.id;
     let threat = world
@@ -123,23 +128,77 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         }
         let s = world.sim_mut(id);
         s.training *= 1.0 - TRAIN_DECAY;
+        let mut free_left = free;
+        let mut crafted = 0.0f32;
+        let target = s
+            .project
+            .filter(|&(a, _)| tech::knows(s.knows, a.tech()) && !tech::has(&s.goods, a))
+            .or_else(|| {
+                Artifact::ALL
+                    .into_iter()
+                    .find(|&a| a.is_heavy() && tech::knows(s.knows, a.tech()) && !tech::has(&s.goods, a))
+                    .map(|a| (a, 0.0))
+            });
+        let mut finished = None;
+        if let Some((artifact, mut progress)) = target {
+            if free_left > 0.0 && !s.is_bound(month) && s.starvation <= TRAIN_RESERVE {
+                let cost = artifact.work_cost();
+                let food_per_work = artifact.food_cost() / cost;
+                let remaining = (cost - progress).max(0.0);
+                let affordable = ((TRAIN_RESERVE - s.starvation) / food_per_work).max(0.0);
+                crafted = free_left.min(remaining).min(affordable);
+                progress += crafted;
+                free_left -= crafted;
+                s.starvation += food_per_work * crafted;
+                if progress + 1e-5 >= cost {
+                    s.goods[artifact as usize] += 1;
+                    s.project = None;
+                    finished = Some(artifact);
+                } else {
+                    s.project = Some((artifact, progress));
+                }
+            } else if progress > 0.0 {
+                progress *= 1.0 - PROJECT_DECAY;
+                s.project = (progress >= 0.01).then_some((artifact, progress));
+            }
+        } else {
+            s.project = None;
+        }
         let mut trained = 0.0f32;
-        if free > 0.0 && !s.is_bound(month) && !s.sits_out && s.starvation <= TRAIN_RESERVE {
+        if free_left > 0.0 && !s.is_bound(month) && !s.sits_out && s.starvation <= TRAIN_RESERVE {
             let fights = culture::fights(s, division);
             let edge = (s.t(Trait::Ambition).max(s.t(Trait::Loyalty)) / 100.0).clamp(0.0, 1.0);
             let drive = ((0.25 + 0.5 * ferocity + 0.5 * threat) * (0.4 + 0.6 * edge) * fights).clamp(0.0, 1.0);
             let affordable = ((TRAIN_RESERVE - s.starvation) / TRAIN_FOOD).max(0.0);
-            trained = (free * drive).min(affordable);
+            trained = (free_left * drive).min(affordable);
             if trained > 0.0 {
                 s.training = (s.training + TRAIN_GAIN * trained * (1.0 - s.training)).min(1.0);
                 s.starvation += TRAIN_FOOD * trained;
             }
         }
+        let heavy = [Artifact::Shield, Artifact::Armor, Artifact::BronzeWeapon]
+            .into_iter()
+            .filter(|&a| tech::has(&s.goods, a))
+            .count() as u64;
+        if let Some(a) = finished {
+            world.stats.goods_built += 1;
+            let k = match a {
+                Artifact::Shield => 0,
+                Artifact::Armor => 1,
+                _ => 2,
+            };
+            world.stats.heavy_built[k] += 1;
+        }
+        world.stats.craft_time += crafted as f64;
         world.stats.train_time += trained as f64;
         if is_farmer {
+            world.stats.farmer_craft += crafted as f64;
             world.stats.farmer_train += trained as f64;
+            world.stats.farmer_heavy += heavy;
         } else {
+            world.stats.forager_craft += crafted as f64;
             world.stats.forager_train += trained as f64;
+            world.stats.forager_heavy += heavy;
         }
     }
 }
@@ -249,5 +308,29 @@ mod tests {
         spend_free_time(&mut w, &m, &vec![0.2; m.len()]);
         assert!(m.iter().all(|&id| w.sim(id).training == 0.0));
         assert!(w.sim(m[0]).free_time > 0.0, "free time is still measured");
+    }
+
+    #[test]
+    fn heavy_war_gear_requires_sustained_free_time_and_surplus() {
+        let (mut w, m) = world();
+        let (farmer, forager, hungry) = (m[0], m[1], m[2]);
+        for &id in &[farmer, forager, hungry] {
+            w.sim_mut(id).knows = tech::with(&[tech::Tech::BronzeWeapon]);
+            w.sim_mut(id).starvation = -1.0;
+        }
+        w.sim_mut(hungry).starvation = 0.0;
+        // farmer has 0.8 free/month; forager has 0.08 free/month; hungry has 0.8 free but no surplus.
+        let work = vec![0.2, 0.92, 0.2, 1.0, 1.0, 1.0];
+        for _ in 0..6 {
+            w.sim_mut(farmer).starvation = -1.0;
+            w.sim_mut(forager).starvation = -1.0;
+            spend_free_time(&mut w, &m, &work);
+        }
+        assert!(tech::has(&w.sim(farmer).goods, Artifact::BronzeWeapon), "6 off-season months finish a bronze weapon");
+        assert!(!tech::has(&w.sim(forager).goods, Artifact::BronzeWeapon), "little free time cannot finish in 6 months");
+        assert!(w.sim(forager).project.is_some_and(|(a, p)| a == Artifact::BronzeWeapon && p > 0.4 && p < 0.6));
+        assert!(!tech::has(&w.sim(hungry).goods, Artifact::BronzeWeapon));
+        assert_eq!(w.sim(hungry).project, None);
+        assert_eq!(w.stats.heavy_built[2], 1);
     }
 }

@@ -204,6 +204,22 @@ that runs out, so `--no-depletion` has none.
 `--no-restraint` keeps everyone working all month, leaves the custom out and
 keeps people on their own land.
 
+**Free time and war**: after foraging, farming and tinkering, whatever share of
+the month an adult has left is free time. Adults with at least 0.15 months in
+reserve put it first into building any heavy war gear they know how to make
+(shields, armor, bronze weapons; see Technology), drawing the food cost from
+reserves as they work. An unfinished project paused when busy or hungry fades
+by 2% a month. Any free time left goes into **training for war** (driven by
+the tribe's ferocity, the hostility of its neighbours, the adult's ambition or
+loyalty, and whether custom has them fight), costing 0.12 food per full month
+of practice. Training builds martial skill (0 to 1), adding up to 80% combat
+power and +3 on duel rolls, and fades by 1.5% a month without practice. Adults
+and parents with free time also pass on techniques more often (up to 4x as
+often with a full month free), which keeps later crafts alive.
+
+`--no-war-prep` leaves out the three heavy war technologies, training for war
+and free-time teaching, for comparison.
+
 ## Farming
 
 A household that knows **cultivation** may clear plots on its tribe's land. An
@@ -507,8 +523,9 @@ selection on men (for strength, say) acts on women equally.
 
 ## Technology
 
-Techniques are known by individuals, not tribes. There are ten: eight at the
-hunter-gatherer level, and two that make farming possible.
+Techniques are known by individuals, not tribes. There are thirteen: eight at
+the hunter-gatherer level, two that make farming possible, and three heavy war
+crafts built over months of free time.
 
 Knowing a technique is the skill to make and use its products, not the thing
 itself. The spear-thrower, bow, nets, grinding stone and sewn clothing must
@@ -533,6 +550,9 @@ leave less for later. Only farming gets more food from the land.
 | sewn clothing | cordage | Food need x0.93 while a garment is held |
 | cultivation | grinding stone | The household can farm (see Farming) |
 | granaries | cultivation | The household's grain spoils at 1% a month |
+| shield | cordage | Heavy war gear (1.5 months free time, 0.5 food): +20% combat power while held |
+| armor | sewn clothing | Heavy war gear (2.5 months free time, 0.9 food): +30% combat power while held |
+| bronze weapon | grinding stone, smoking and drying | Heavy war gear (4.0 months free time, 1.5 food): +50% combat power while held |
 
 **Invention**: each month a well-fed adult (with at least 0.3 months of food in
 reserve) may tinker, with a chance of `0.5 × (inventiveness / 100)² × zeal`,
@@ -560,12 +580,16 @@ thing themselves may hire someone who can: a commissioner pays from their
 store, the craftsman spends the month and takes a wage in food, and the good
 goes to the commissioner's unclothed child, themselves, or a client who knows
 the craft. Patrons can thus arm and dress their households, and a skill pays
-even before its own tools are made. Goods wear out monthly: tools have a 1/72
-chance per unit, garments 1/36, and are replaced as needed.
+even before its own tools are made. Heavy war gear (shields, armor and bronze
+weapons) cannot be built in a single crafting month or commissioned; it is
+worked on over months of free time (see Enough). Goods wear out monthly: tools
+have a 1/72 chance per unit, garments 1/36, shields and armor 1/120, and bronze
+weapons 1/180, and are replaced as needed.
 
 **Teaching** depends on the knower's traits and who is asking. Each month a
-knower has a `10% × zeal` chance of an occasion to teach: half the time with a
-relative, otherwise with anyone in the tribe. They are willing:
+knower has a `10% × zeal` chance of an occasion to teach, scaled up by
+`1 + 3 × free_time` (unless `--no-war-prep`): half the time with a relative,
+otherwise with anyone in the tribe. They are willing:
 
 - with close kin: as far as they are generous or favour kin, whichever is more;
 - with their own patron: as far as they are loyal;
@@ -575,7 +599,8 @@ relative, otherwise with anyone in the tribe. They are willing:
 Across borders, now and then a knower meets an adult of a neighbouring tribe
 that isn't hostile, and teaches with a chance of `generosity × (1 -
 kin_preference)`, higher for friends. Children pick things up from their
-parents, more often the more the parent invests in them. A learner takes in one
+parents, more often the more the parent invests in them and the more free time
+their parents have. A learner takes in one
 technique per lesson, with a chance of `0.3 + 0.5 × inventiveness / 100`.
 Teaching anyone outside the family earns prestige, and teaching another tribe
 warms relations.

@@ -413,17 +413,30 @@ pub struct Stats {
     /// food brought in, adults hungry and adult-months, and wild food left.
     pub by_land: [[f64; 5]; 2],
     /// Share of their time adults had free after foraging and farming, and how
-    /// much went into training for war (overall, and for farmers vs foragers).
+    /// much went into heavy war crafting and training for war (overall, and for
+    /// farmers vs foragers).
     pub free_time: f64,
+    pub craft_time: f64,
     pub train_time: f64,
     pub farmer_turns: u64,
     pub farmer_free: f64,
+    pub farmer_craft: f64,
     pub farmer_train: f64,
+    pub farmer_heavy: u64,
     pub forager_turns: u64,
     pub forager_free: f64,
+    pub forager_craft: f64,
     pub forager_train: f64,
+    pub forager_heavy: u64,
+    /// Heavy war gear completed over the run.
+    pub heavy_built: [u32; 3],
     /// Land fights and conquests where one side farmed more: [more_farming_won, less_farming_won].
     pub farm_war: [u32; 2],
+    /// All battles (raids, land fights, conquests) where farmer share differed by >= 20%:
+    /// [more_farming_won, less_farming_won].
+    pub farm_battles: [u32; 2],
+    /// Equal-numbered combat power sum in those battles: [more_farming_avg_power, less_farming_avg_power].
+    pub farm_power: [f64; 2],
     /// Parcels won in fights and tribes conquered, by whether the losers were
     /// the more restrained.
     pub from_restrained: u32,
@@ -788,6 +801,7 @@ impl World {
             farming: 0.0,
             free_time: 0.0,
             training: 0.0,
+            project: None,
             fields: Vec::new(),
             grain: 0.0,
             seed: 0.0,

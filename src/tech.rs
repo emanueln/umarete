@@ -27,6 +27,9 @@ pub enum Tech {
     Clothing,
     Cultivation,
     Granary,
+    Shield,
+    Armor,
+    BronzeWeapon,
 }
 
 /// A physical thing made with a craft, held and used one at a time.
@@ -37,16 +40,22 @@ pub enum Artifact {
     Nets,
     GrindingStone,
     Clothing,
+    Shield,
+    Armor,
+    BronzeWeapon,
 }
 
 impl Artifact {
-    pub const COUNT: usize = 5;
+    pub const COUNT: usize = 8;
     pub const ALL: [Artifact; Artifact::COUNT] = [
         Artifact::SpearThrower,
         Artifact::Bow,
         Artifact::Nets,
         Artifact::GrindingStone,
         Artifact::Clothing,
+        Artifact::Shield,
+        Artifact::Armor,
+        Artifact::BronzeWeapon,
     ];
 
     pub fn name(self) -> &'static str {
@@ -56,6 +65,9 @@ impl Artifact {
             Artifact::Nets => "nets",
             Artifact::GrindingStone => "grinding stones",
             Artifact::Clothing => "garments",
+            Artifact::Shield => "shields",
+            Artifact::Armor => "armor",
+            Artifact::BronzeWeapon => "bronze weapons",
         }
     }
 
@@ -67,6 +79,9 @@ impl Artifact {
             Artifact::Nets => Tech::Nets,
             Artifact::GrindingStone => Tech::GrindingStone,
             Artifact::Clothing => Tech::Clothing,
+            Artifact::Shield => Tech::Shield,
+            Artifact::Armor => Tech::Armor,
+            Artifact::BronzeWeapon => Tech::BronzeWeapon,
         }
     }
 
@@ -77,7 +92,7 @@ impl Artifact {
             Artifact::Bow => 1.08,
             Artifact::Nets => 1.08,
             Artifact::GrindingStone => 1.06,
-            Artifact::Clothing => 1.0,
+            Artifact::Clothing | Artifact::Shield | Artifact::Armor | Artifact::BronzeWeapon => 1.0,
         }
     }
 
@@ -86,16 +101,48 @@ impl Artifact {
         match self {
             Artifact::SpearThrower => 1.1,
             Artifact::Bow => 1.15,
+            Artifact::Shield => 1.2,
+            Artifact::Armor => 1.3,
+            Artifact::BronzeWeapon => 1.5,
             _ => 1.0,
         }
     }
 
     /// Monthly chance a unit wears out: tools last about six years,
-    /// garments about three, so craftsmen keep replacing them for life.
+    /// garments about three, shields and armor about ten, bronze weapons
+    /// about fifteen.
     fn wear(self) -> f64 {
         match self {
             Artifact::Clothing => 1.0 / 36.0,
+            Artifact::Shield | Artifact::Armor => 1.0 / 120.0,
+            Artifact::BronzeWeapon => 1.0 / 180.0,
             _ => 1.0 / 72.0,
+        }
+    }
+
+    /// Heavy war gear takes multiple months of free time and surplus food
+    /// to build; ordinary tools are built in a single crafting month.
+    pub fn is_heavy(self) -> bool {
+        matches!(self, Artifact::Shield | Artifact::Armor | Artifact::BronzeWeapon)
+    }
+
+    /// Months of full-time free work required to build a heavy artifact.
+    pub fn work_cost(self) -> f32 {
+        match self {
+            Artifact::Shield => 1.5,
+            Artifact::Armor => 2.5,
+            Artifact::BronzeWeapon => 4.0,
+            _ => 0.0,
+        }
+    }
+
+    /// Total food (materials and sustenance) consumed while building a heavy artifact.
+    pub fn food_cost(self) -> f32 {
+        match self {
+            Artifact::Shield => 0.5,
+            Artifact::Armor => 0.9,
+            Artifact::BronzeWeapon => 1.5,
+            _ => 0.0,
         }
     }
 }
@@ -109,7 +156,7 @@ pub fn has(goods: &[u8; Artifact::COUNT], artifact: Artifact) -> bool {
 pub type Knowledge = u16;
 
 impl Tech {
-    pub const COUNT: usize = 10;
+    pub const COUNT: usize = 13;
     pub const ALL: [Tech; Tech::COUNT] = [
         Tech::Cordage,
         Tech::SpearThrower,
@@ -121,6 +168,9 @@ impl Tech {
         Tech::Clothing,
         Tech::Cultivation,
         Tech::Granary,
+        Tech::Shield,
+        Tech::Armor,
+        Tech::BronzeWeapon,
     ];
 
     pub fn name(self) -> &'static str {
@@ -135,6 +185,9 @@ impl Tech {
             Tech::Clothing => "sewn clothing",
             Tech::Cultivation => "cultivation",
             Tech::Granary => "granaries",
+            Tech::Shield => "shield",
+            Tech::Armor => "armor",
+            Tech::BronzeWeapon => "bronze weapon",
         }
     }
 
@@ -142,11 +195,18 @@ impl Tech {
     pub fn requires(self) -> &'static [Tech] {
         match self {
             Tech::Bow => &[Tech::SpearThrower, Tech::Cordage],
-            Tech::Nets | Tech::Clothing => &[Tech::Cordage],
+            Tech::Nets | Tech::Clothing | Tech::Shield => &[Tech::Cordage],
             Tech::Cultivation => &[Tech::GrindingStone],
             Tech::Granary => &[Tech::Cultivation],
+            Tech::Armor => &[Tech::Clothing],
+            Tech::BronzeWeapon => &[Tech::GrindingStone, Tech::Smoking],
             _ => &[],
         }
+    }
+
+    /// Whether this technique is labor-intensive war gear gated by `--no-war-prep`.
+    pub fn is_war_tech(self) -> bool {
+        matches!(self, Tech::Shield | Tech::Armor | Tech::BronzeWeapon)
     }
 
     fn bit(self) -> Knowledge {
@@ -250,11 +310,12 @@ pub enum Bond {
     Abroad,
 }
 
-/// A knower missing a tool makes one; once equipped, a parent who knows
-/// clothing dresses their first child in the tribe who has no garment.
+/// A knower missing a light tool makes one; once equipped, a parent who knows
+/// clothing dresses their first child in the tribe who has no garment. Heavy war
+/// gear is built over multiple months of free time (see `rest::spend_free_time`).
 fn project(world: &World, id: SimId) -> Option<(SimId, Artifact)> {
     let s = world.sim(id);
-    let own = Artifact::ALL.into_iter().find(|&a| knows(s.knows, a.tech()) && !has(&s.goods, a));
+    let own = Artifact::ALL.into_iter().find(|&a| !a.is_heavy() && knows(s.knows, a.tech()) && !has(&s.goods, a));
     if let Some(a) = own {
         return Some((id, a));
     }
@@ -291,7 +352,7 @@ fn commission_want(world: &World, payer: SimId) -> Option<(SimId, Artifact)> {
             return Some((child, Artifact::Clothing));
         }
     }
-    if let Some(artifact) = Artifact::ALL.into_iter().find(|&a| knows(s.knows, a.tech()) && !has(&s.goods, a)) {
+    if let Some(artifact) = Artifact::ALL.into_iter().find(|&a| !a.is_heavy() && knows(s.knows, a.tech()) && !has(&s.goods, a)) {
         return Some((payer, artifact));
     }
     world.tribe.members.iter().copied().find_map(|client| {
@@ -301,7 +362,7 @@ fn commission_want(world: &World, payer: SimId) -> Option<(SimId, Artifact)> {
         }
         Artifact::ALL
             .into_iter()
-            .find(|&a| knows(c.knows, a.tech()) && !has(&c.goods, a))
+            .find(|&a| !a.is_heavy() && knows(c.knows, a.tech()) && !has(&c.goods, a))
             .map(|a| (client, a))
     })
 }
@@ -392,8 +453,11 @@ fn craft_chance(world: &World) -> f64 {
     BUILD_RATE * zeal(world) as f64
 }
 
+/// How much extra teaching happens per unit of free time a teacher or parent has.
+const FREE_TEACH: f64 = 3.0;
+
 /// Monthly chance a knower gets an occasion to teach: a tribe that values
-/// innovation talks shop.
+/// innovation talks shop, and adults with free time teach more.
 fn share_chance(world: &World) -> f64 {
     SHARE_RATE * zeal(world) as f64
 }
@@ -436,7 +500,11 @@ pub fn tech_stage(world: &mut World) {
         // With nothing left to work out, there is nothing to tinker with.
         let options: Vec<Tech> = Tech::ALL
             .into_iter()
-            .filter(|&t| can_learn(known, t) && (world.cfg.farming || t != Tech::Cultivation))
+            .filter(|&t| {
+                can_learn(known, t)
+                    && (world.cfg.farming || t != Tech::Cultivation)
+                    && (world.cfg.war_prep || !t.is_war_tech())
+            })
             .collect();
         if options.is_empty() {
             continue;
@@ -505,7 +573,9 @@ pub fn tech_stage(world: &mut World) {
     // otherwise to whoever they happen to be with.
     for &id in &members {
         let s = &world.sims[id as usize];
-        if s.knows == 0 || !s.alive || !s.is_adult() || s.is_bound(month) || !world.rng.gen_bool(share_chance(world)) {
+        let bonus = if world.cfg.war_prep { 1.0 + FREE_TEACH * s.free_time as f64 } else { 1.0 };
+        let chance = (share_chance(world) * bonus).min(1.0);
+        if s.knows == 0 || !s.alive || !s.is_adult() || s.is_bound(month) || !world.rng.gen_bool(chance) {
             continue;
         }
         let learner = if world.rng.gen_bool(0.5) {
@@ -526,12 +596,18 @@ pub fn tech_stage(world: &mut World) {
     }
 
     // Children pick things up from their parents, as far as the parents invest in them.
+    // Parents with free time teach more.
     for &id in &members {
         let s = &world.sims[id as usize];
-        if !s.alive || s.age < ages::FORAGING || s.is_adult() || !world.rng.gen_bool(CHILD_LEARN) {
+        if !s.alive || s.age < ages::FORAGING || s.is_adult() {
             continue;
         }
         let parents: Vec<SimId> = [s.mother, s.father].into_iter().flatten().collect();
+        let best_free = parents.iter().map(|&p| world.sim(p).free_time).fold(0.0f32, f32::max);
+        let bonus = if world.cfg.war_prep { 1.0 + FREE_TEACH * best_free as f64 } else { 1.0 };
+        if !world.rng.gen_bool((CHILD_LEARN * bonus).min(1.0)) {
+            continue;
+        }
         let Some(&parent) = parents.choose(&mut world.rng) else {
             continue;
         };
@@ -897,9 +973,38 @@ mod tests {
 
     #[test]
     fn artifacts_name_their_products_and_crafts() {
-        assert_eq!(Artifact::ALL.map(Artifact::name), ["spear-throwers", "bows", "nets", "grinding stones", "garments"]);
-        assert_eq!(Artifact::ALL.map(Artifact::tech),
-            [Tech::SpearThrower, Tech::Bow, Tech::Nets, Tech::GrindingStone, Tech::Clothing]);
+        assert_eq!(
+            Artifact::ALL.map(Artifact::name),
+            ["spear-throwers", "bows", "nets", "grinding stones", "garments", "shields", "armor", "bronze weapons"]
+        );
+        assert_eq!(
+            Artifact::ALL.map(Artifact::tech),
+            [
+                Tech::SpearThrower,
+                Tech::Bow,
+                Tech::Nets,
+                Tech::GrindingStone,
+                Tech::Clothing,
+                Tech::Shield,
+                Tech::Armor,
+                Tech::BronzeWeapon,
+            ]
+        );
+    }
+
+    #[test]
+    fn heavy_war_artifacts_are_skipped_by_instant_crafting() {
+        let mut world = test_world();
+        let id = world.tribe.members[0];
+        world.sim_mut(id).knows = with(&[Tech::Shield, Tech::Armor, Tech::BronzeWeapon]);
+        assert_eq!(project(&world, id), None);
+        assert_eq!(commission_want(&world, id), None);
+        let bare = combat_bonus(world.sim(id).knows, &world.sim(id).goods);
+        assert_eq!(bare, 1.0);
+        world.sim_mut(id).goods[Artifact::Shield as usize] = 1;
+        world.sim_mut(id).goods[Artifact::BronzeWeapon as usize] = 1;
+        assert!((combat_bonus(world.sim(id).knows, &world.sim(id).goods) - 1.2 * 1.5).abs() < 1e-6);
+        assert_eq!(forage_bonus(world.sim(id).knows, &world.sim(id).goods), 1.0, "war gear adds no foraging bonus");
     }
 
     #[test]
