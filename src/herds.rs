@@ -1,4 +1,4 @@
-//! Herding: households keep goats and sheep, or cattle, for their meat.
+//! Herding: households keep goats and sheep, or cattle, for milk and meat.
 //!
 //! The first animals are caught wild and tamed; after that most herds start
 //! from a few head given by someone who has them. A herd belongs to its
@@ -7,9 +7,9 @@
 //! poor in food people can eat. Animals breed as long as there is pasture to
 //! spare and starve when there isn't, as in a drought.
 //!
-//! Nobody is told to herd: a household weighs the meat a month of herding
-//! brings against what that month brings in foraging. It eats the yearly
-//! increase and, when hungry, the herd itself.
+//! Nobody is told to herd: a household weighs the milk and meat a month of
+//! herding brings against what that month brings in foraging. It lives off the
+//! milk and the yearly increase and, when hungry, the herd itself.
 
 use crate::camp;
 use crate::farm;
@@ -33,13 +33,16 @@ pub type Herd = [f32; SPECIES];
 struct Kind {
     /// Food in one animal: months an adult could live on it.
     meat: f32,
+    /// Food in the milk a herd gives each month, per animal in it, with all the
+    /// pasture it could want: about half are females, and their young come first.
+    milk: f32,
     /// Monthly growth of a herd with all the pasture it could want.
     growth: f32,
     /// Pasture one animal takes, next to a goat.
     feed: f32,
     /// How much good soil matters to its pasture: yield goes by fertility to this power.
     soil: f32,
-    /// Share of an adult's month one animal takes to look after.
+    /// Share of an adult's month one animal takes to look after and milk.
     labour: f32,
     /// Share of each wild source lost where its herds graze all there is.
     crowds: [f32; wild::SOURCES],
@@ -48,8 +51,8 @@ struct Kind {
 }
 
 const KINDS: [Kind; SPECIES] = [
-    Kind { meat: 0.5, growth: 0.03, feed: 1.0, soil: 0.3, labour: 0.004, crowds: [0.4, 0.1, 0.3], start: 8.0 },
-    Kind { meat: 4.0, growth: 0.018, feed: 6.0, soil: 1.0, labour: 0.018, crowds: [0.8, 0.1, 0.1], start: 3.0 },
+    Kind { meat: 0.5, milk: 0.016, growth: 0.03, feed: 1.0, soil: 0.3, labour: 0.007, crowds: [0.4, 0.1, 0.3], start: 8.0 },
+    Kind { meat: 4.0, milk: 0.06, growth: 0.018, feed: 6.0, soil: 1.0, labour: 0.028, crowds: [0.8, 0.1, 0.1], start: 3.0 },
 ];
 
 /// Goats an average parcel's pasture could feed, per person its wild food feeds.
@@ -142,15 +145,26 @@ pub fn survey(world: &mut World) {
     }
 }
 
-/// People the increase of the herds on a parcel feeds, in an average month.
+/// Milk an animal gives in a month at this pressure on its pasture: the first
+/// thing to go when it eats too little.
+fn milk(k: usize, pressure: f32) -> f32 {
+    KINDS[k].milk * (1.0 - pressure).max(0.0)
+}
+
+/// Food an animal brings in a month, in milk and in the increase of the herd.
+fn yields(k: usize, pressure: f32) -> f32 {
+    growth(k, pressure).max(0.0) * KINDS[k].meat + milk(k, pressure)
+}
+
+/// People the milk and increase of the herds on a parcel feed, in an average month.
 pub fn feeds(land: &Land, c: usize) -> f32 {
-    // Close enough for either kind: goats make up in growth what cattle do in size.
+    // Close enough for either kind: next to its pasture, each brings in much the same.
     let eaten = land.grazed[c].min(1.0);
     if eaten <= 0.0 {
         return 0.0;
     }
     let goats = eaten * pasture(land, c, 0);
-    goats * KINDS[0].growth * (1.0 - eaten) * KINDS[0].meat / food::FOOD_PER_CAPACITY
+    goats * yields(0, eaten) / food::FOOD_PER_CAPACITY
 }
 
 /// How much of the pasture around someone's camp is eaten, by any herds.
@@ -170,10 +184,10 @@ fn growth(k: usize, pressure: f32) -> f32 {
     if pressure <= 1.0 { KINDS[k].growth * (1.0 - pressure) } else { -(STARVE * (pressure - 1.0)).min(0.5) }
 }
 
-/// Meat a month of herding brings, next to a month of foraging: above 1, it pays.
+/// Food a month of herding brings, next to a month of foraging: above 1, it pays.
 fn payoff(world: &World, adults: &[SimId], k: usize, pressure: f32) -> f32 {
     let foraging = adults.iter().map(|&a| world.sim(a).brought).sum::<f32>() / adults.len() as f32;
-    growth(k, pressure).max(0.0) * KINDS[k].meat / KINDS[k].labour / foraging.max(0.05)
+    yields(k, pressure) / KINDS[k].labour / foraging.max(0.05)
 }
 
 fn knows_how(world: &World, adults: &[SimId]) -> bool {
@@ -185,7 +199,7 @@ fn knows_how(world: &World, adults: &[SimId]) -> bool {
 fn wanted(world: &World, adults: &[SimId], k: usize, pressure: f32) -> f32 {
     let hands: f32 = adults.iter().map(|&a| world.sim(a).labour).sum();
     let tended = hands * MAX_HERD_TIME / KINDS[k].labour;
-    let fed = farm::yearly_need(world, adults) / 12.0 / (KINDS[k].growth * 0.5 * KINDS[k].meat);
+    let fed = farm::yearly_need(world, adults) / 12.0 / yields(k, 0.5);
     let keen = (2.0 * payoff(world, adults, k, pressure) - 1.0).clamp(0.0, 1.0);
     tended.min(fed) * keen
 }
@@ -235,19 +249,30 @@ fn join(s: &mut Sim, herd: &Herd) {
     (0..SPECIES).for_each(|k| s.herd[k] += herd[k]);
 }
 
+/// Time a herd asks for, in adult months.
+fn asks(herd: &Herd) -> f32 {
+    herd.iter().zip(&KINDS).map(|(n, k)| n * k.labour).sum()
+}
+
+/// How well a household looks after its herd in the time it gives it, 0 to 1.
+fn care(world: &World, adults: &[SimId]) -> f32 {
+    let given: f32 = adults.iter().map(|&a| world.sim(a).spare_time() * world.sim(a).herding).sum();
+    let skill = if knows_how(world, adults) { 1.0 } else { UNSKILLED };
+    (given / asks(&world.sim(adults[0]).herd).max(1e-6)).min(1.0) * skill
+}
+
 /// Look after a household's herd for a month: it takes time, and the animals
 /// breed or starve by how much pasture is left this season.
 fn tend(world: &mut World, adults: &[SimId]) {
     let head = adults[0];
     let herd = world.sim(head).herd;
     let hands: f32 = adults.iter().map(|&a| world.sim(a).spare_time()).sum();
-    let asked: f32 = herd.iter().zip(&KINDS).map(|(n, k)| n * k.labour).sum();
     let farming = adults.iter().map(|&a| world.sim(a).farming).fold(0.0, f32::max);
-    let time = (asked / hands.max(0.01)).min(MAX_HERD_TIME).min(MAX_AWAY - farming);
-    let care = if knows_how(world, adults) { (time * hands / asked).min(1.0) } else { UNSKILLED };
+    let time = (asks(&herd) / hands.max(0.01)).min(MAX_HERD_TIME).min(MAX_AWAY - farming);
     for &a in adults {
         world.sim_mut(a).herding = time;
     }
+    let care = care(world, adults);
     let camp = world.sim(head).camp;
     let season = world.land.season_of(&world.tribe.cells, world.month);
     for k in 0..SPECIES {
@@ -341,12 +366,12 @@ fn ask(world: &mut World, head: SimId, giver: SimId, knows: bool, pays: &[f32; S
     }
 }
 
-/// This month's meat from each member's own herd. In ordinary times that is
-/// the increase of a herd as large as they want, and little of a smaller one. A
+/// This month's milk and meat from each member's own herd. In ordinary times the
+/// meat is the increase of a herd as large as they want, and little of a smaller one. A
 /// hungry household slaughters what it needs, sooner from a large herd than from
-/// a small one, and keeps enough to breed from unless it is starving. The meat joins what they gathered, so it is shared,
+/// a small one, and keeps enough to breed from unless it is starving. The food joins what they gathered, so it is shared,
 /// taxed and stored by the same rules.
-pub fn slaughter(world: &mut World, members: &[SimId]) -> Vec<f32> {
+pub fn produce(world: &mut World, members: &[SimId]) -> Vec<f32> {
     members
         .iter()
         .map(|&id| {
@@ -361,6 +386,8 @@ pub fn slaughter(world: &mut World, members: &[SimId]) -> Vec<f32> {
             let hunger = family.iter().map(|&a| world.sim(a).starvation).fold(f32::MIN, f32::max);
             let mut lacking: f32 = family.iter().map(|&a| food::need(world, a)).sum();
             let camp = world.sim(id).camp;
+            let season = world.land.season_of(&world.tribe.cells, world.month);
+            let care = care(world, &adults);
             let mut got = 0.0;
             for (k, kind) in KINDS.iter().enumerate() {
                 let n = herd[k];
@@ -368,6 +395,11 @@ pub fn slaughter(world: &mut World, members: &[SimId]) -> Vec<f32> {
                     continue;
                 }
                 let pressure = pressure(world, camp, k);
+                // Most of it comes when the grass does.
+                let milk = n * milk(k, pressure / season) * season * care;
+                lacking = (lacking - milk).max(0.0);
+                got += milk;
+                world.stats.milk[k] += milk as f64;
                 let wanted = wanted(world, &adults, k, pressure);
                 let increase = n * growth(k, pressure).max(0.0) * (n / wanted.max(1.0)).min(1.0);
                 let regular = increase + (n - wanted).max(0.0) / CULL;
@@ -490,7 +522,7 @@ mod tests {
             graze(w);
             herd_stage(w);
             w.sim_mut(id).starvation = -1.0;
-            slaughter(w, &[id]);
+            produce(w, &[id]);
             w.month += 1;
         }
         w.sim(id).herd[0]
@@ -501,7 +533,7 @@ mod tests {
         let (mut w, m) = world();
         w.sim_mut(m[0]).herd[0] = 20.0;
         let left = after(&mut w, m[0], 10);
-        assert!(left > 40.0, "{left}");
+        assert!(left > 30.0, "{left}");
         assert!(w.stats.meat[0] > 1.0 && w.stats.starved_animals[0] == 0.0);
 
         let (mut w, m) = world();
@@ -572,7 +604,7 @@ mod tests {
         let mut killed = |n: f32, debt: f32| {
             w.sim_mut(m[0]).herd[0] = n;
             w.sim_mut(m[0]).starvation = debt;
-            let got = slaughter(&mut w, &m)[0];
+            let got = produce(&mut w, &m)[0];
             assert!((got - (n - w.sim(m[0]).herd[0]) * KINDS[0].meat).abs() < 1e-3);
             n - w.sim(m[0]).herd[0]
         };
@@ -580,6 +612,30 @@ mod tests {
         assert!(killed(1000.0, 0.2) > 1.0, "plenty to spare");
         assert_eq!(killed(start, 0.99), 0.0, "breeding stock is kept");
         assert!(killed(start, 1.5) > 1.0, "starving");
+    }
+
+    #[test]
+    fn a_tended_herd_gives_milk_while_there_is_pasture() {
+        let (mut w, m) = world();
+        let most = all_pasture(&w);
+        let mut milked = |n: f32, tended: bool| {
+            let before = w.stats.milk[0];
+            for &id in &m {
+                (w.sim_mut(id).herd, w.sim_mut(id).herding, w.sim_mut(id).starvation) = ([0.0; SPECIES], 0.0, -1.0);
+            }
+            w.sim_mut(m[0]).herd[0] = n;
+            graze(&mut w);
+            if tended {
+                herd_stage(&mut w);
+            }
+            let got = produce(&mut w, &m)[0];
+            assert!(got >= (w.stats.milk[0] - before) as f32 - 1e-3, "it is part of what they bring home");
+            (w.stats.milk[0] - before) as f32 / n
+        };
+        let good = milked(20.0, true);
+        assert!(good > 0.5 * KINDS[0].milk, "{good}");
+        assert_eq!(milked(20.0, false), 0.0, "nobody milks them");
+        assert!(milked(1.5 * most, true) == 0.0, "no pasture, no milk");
     }
 
     #[test]
@@ -604,7 +660,7 @@ mod tests {
         let (mut w, m) = world();
         w.sim_mut(m[0]).herd = [50.0, 0.0];
         w.kill(m[0], crate::sim::DeathCause::OldAge);
-        assert_eq!(slaughter(&mut w, &m), vec![0.0; 4]);
+        assert_eq!(produce(&mut w, &m), vec![0.0; 4]);
     }
 
     #[test]

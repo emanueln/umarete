@@ -177,10 +177,11 @@ pub struct YearSnapshot {
     pub by_land: [[f32; 3]; 2],
     pub from_restrained: u32,
     pub from_unrestrained: u32,
-    /// Animals of each kind kept, share of the year's food that was their meat,
-    /// and of adults in households with a herd.
+    /// Animals of each kind kept, share of the year's food from them and that
+    /// was their milk, and of adults in households with a herd.
     pub herds: herds::Herd,
     pub herded: f32,
+    pub milked: f32,
     pub herders: f32,
     /// Quality of the seed in the fields, per plot; 0 with no fields.
     pub seed: f32,
@@ -494,10 +495,11 @@ pub struct Stats {
     /// Grain sown, and times someone was given better seed.
     pub seed_sown: f64,
     pub seed_gifts: u32,
-    /// Animals slaughtered and lost for want of pasture, and the meat, by kind.
+    /// Animals slaughtered and lost for want of pasture, and the meat and milk, by kind.
     pub slaughtered: [f64; herds::SPECIES],
     pub starved_animals: [f64; herds::SPECIES],
     pub meat: [f64; herds::SPECIES],
+    pub milk: [f64; herds::SPECIES],
     /// Herds started by taming wild animals or with a gift, and those that
     /// passed to an heir; and the first tribe to keep one, with the year.
     pub herds_tamed: u32,
@@ -681,7 +683,7 @@ pub struct World {
     year_hunger: (f32, f32),
     /// Food foraged and harvested up to the last yearly record.
     food_recorded: (f64, f64),
-    meat_recorded: f64,
+    herds_recorded: (f64, f64),
     /// Camp moves counted up to the last yearly snapshot.
     moves_recorded: u32,
     land_recorded: (f64, [[f64; 5]; 2]),
@@ -724,7 +726,7 @@ impl World {
             index_scratch: Vec::new(),
             year_hunger: (0.0, 0.0),
             food_recorded: (0.0, 0.0),
-            meat_recorded: 0.0,
+            herds_recorded: (0.0, 0.0),
             moves_recorded: 0,
             land_recorded: (0.0, [[0.0; 5]; 2]),
             work_recorded: (0.0, 0),
@@ -1342,9 +1344,12 @@ impl World {
         let farmers = farmers as f32 / adults.len().max(1) as f32;
         let wild = (self.stats.foraged - self.food_recorded.0) as f32;
         let crops = (self.stats.crops - self.food_recorded.1) as f32;
-        let meat = (self.stats.meat.iter().sum::<f64>() - self.meat_recorded) as f32;
-        let farmed = crops / (wild + crops + meat).max(1.0);
-        let herded = meat / (wild + crops + meat).max(1.0);
+        let from_herds: (f64, f64) = (self.stats.meat.iter().sum(), self.stats.milk.iter().sum());
+        let milk = (from_herds.1 - self.herds_recorded.1) as f32;
+        let herds_food = (from_herds.0 - self.herds_recorded.0) as f32 + milk;
+        let farmed = crops / (wild + crops + herds_food).max(1.0);
+        let herded = herds_food / (wild + crops + herds_food).max(1.0);
+        let milked = milk / (wild + crops + herds_food).max(1.0);
         let keeps = |s: &Sim| herds::has_any(&s.herd);
         let herders = adults.iter().filter(|s| keeps(s) || s.partner.is_some_and(|p| keeps(self.sim(p)))).count();
         let herders = herders as f32 / adults.len().max(1) as f32;
@@ -1357,7 +1362,7 @@ impl World {
             let held: Vec<usize> = self.tribes.iter().flat_map(|t| t.cells.iter().copied()).collect();
             stocks = std::array::from_fn(|k| held.iter().map(|&c| w.stock[c][k]).sum::<f32>() / held.len().max(1) as f32);
         }
-        let food = (wild + crops + meat) / 12.0 / n.max(1) as f32;
+        let food = (wild + crops + herds_food) / 12.0 / n.max(1) as f32;
         let work = ((self.stats.worked - self.work_recorded.0) / (self.stats.adult_turns - self.work_recorded.1).max(1) as f64) as f32;
         self.work_recorded = (self.stats.worked, self.stats.adult_turns);
         let held: f32 = self.tribes.iter().flat_map(|t| &t.cells).map(|&c| self.land.fertility[c] * self.land.parcel_capacity).sum();
@@ -1383,7 +1388,7 @@ impl World {
         });
         self.land_recorded = (self.stats.poached, self.stats.by_land);
         self.food_recorded = (self.stats.foraged, self.stats.crops);
-        self.meat_recorded = self.stats.meat.iter().sum();
+        self.herds_recorded = from_herds;
         let all_moves = self.stats.camp_moves[0] + self.stats.camp_moves[1];
         let moves = (all_moves - self.moves_recorded) as f32 / self.tribes.len().max(1) as f32;
         self.moves_recorded = all_moves;
@@ -1407,6 +1412,7 @@ impl World {
             population: n,
             herds,
             herded,
+            milked,
             herders,
             tribes: self.tribes.len(),
             food_store: self.sims.iter().filter(|s| s.alive).map(|s| s.store).sum(),

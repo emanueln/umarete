@@ -303,12 +303,12 @@ them, who agrees as with any teaching (see Technology).
 
 A household that knows **animal husbandry** can keep **goats and sheep** or
 **cattle**. The animals belong to the household, camp where it camps, and graze
-the tribe's land within 2 steps. For now they give only meat.
+the tribe's land within 2 steps. They give milk and meat.
 
-| Kind | Food in one | Growth a month, at most | Pasture, in goats | Share of an adult's month |
-| --- | --- | --- | --- | --- |
-| goats and sheep | 0.5 | 3% | 1 | 0.4% |
-| cattle | 4 | 1.8% | 6 | 1.8% |
+| Kind | Food in one | Milk a month, at most | Growth a month, at most | Pasture, in goats | Share of an adult's month |
+| --- | --- | --- | --- | --- | --- |
+| goats and sheep | 0.5 | 0.016 | 3% | 1 | 0.7% |
+| cattle | 4 | 0.06 | 1.8% | 6 | 2.8% |
 
 **Pasture**: an average parcel has grass for 90 goats per person its wild food
 feeds, less in a dry year or the lean season and none on cleared plots. Cattle
@@ -317,9 +317,14 @@ herd grows in proportion to the pasture left over. Short of pasture, it loses
 10% a month for each herd's worth it lacks, so a drought can kill animals the
 land fed the year before.
 
+**Milk** is counted per animal in the herd, males and young included. It falls
+off as pasture runs short, before the herd itself does, and most comes in the fat
+season. A herd nobody has time for gives none. For now everyone can live on it
+alike (as cheese or yoghurt, say); who can drink it fresh is left for later.
+
 **Competition**: what herds eat, wild food loses. On fully grazed land goats
 hold back big game by 40%, small game by 10% and plants by 30%; cattle hold back
-big game by 80% and the others by 10%. What the herds' increase feeds counts
+big game by 80% and the others by 10%. What the herds' milk and increase feed counts
 towards how many people the land feeds.
 
 **Starting**: a household checks whether a month of herding would bring 1.1
@@ -330,10 +335,10 @@ are added to in the same ways. Spouses and children over 6 pick the technique up
 by helping (3% a month).
 
 **Eating**: a household wants as many animals as it can tend (at most half its
-time) or as would feed it, fewer the less herding pays. It eats the increase of a
+time) or as would feed it, fewer the less herding pays. It lives off the milk, eats the increase of a
 herd that size, and little from a smaller one. When hungry it slaughters more,
 but bears a food debt of up to a month to spare a small herd, and keeps enough to
-breed from until it owes more than that. The meat is shared, taxed and stored
+breed from until it owes more than that. Milk and meat are shared, taxed and stored
 like anything else brought home.
 
 **Passing on**: a wife's animals join her husband's. A child coming of age gets a

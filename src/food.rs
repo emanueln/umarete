@@ -130,8 +130,8 @@ pub fn food_stage(world: &mut World) {
     for (food, ration) in production.iter_mut().zip(farm::rations(world, &members)) {
         *food += ration;
     }
-    for (food, meat) in production.iter_mut().zip(herds::slaughter(world, &members)) {
-        *food += meat;
+    for (food, more) in production.iter_mut().zip(herds::produce(world, &members)) {
+        *food += more;
     }
     let recovery: Vec<f32> = members.iter().map(|&id| (world.sim(id).starvation + 1.0).max(0.0)).collect();
     // Dense SimId -> member position table, reused across months to avoid

@@ -493,8 +493,9 @@ fn print_herds(world: &World) {
     let kept: Vec<String> = herds::NAMES.iter().zip(last.herds).map(|(name, n)| format!("{n:.0} {name}")).collect();
     let keepers = world.population().filter(|s| herds::has_any(&s.herd)).count();
     println!(
-        "Last year: {:.0}% of food was meat from herds and {:.0}% of adults lived with one; {} households keep {}",
+        "Last year: {:.0}% of food came from herds ({:.0}% was milk) and {:.0}% of adults lived with one; {} households keep {}",
         100.0 * last.herded,
+        100.0 * last.milked,
         100.0 * last.herders,
         keepers,
         kept.join(" and ")
@@ -505,8 +506,8 @@ fn print_herds(world: &World) {
     );
     for (k, name) in herds::NAMES.iter().enumerate() {
         println!(
-            "  {name}: {:.0} slaughtered for {:.0} food, {:.0} lost for want of pasture",
-            s.slaughtered[k], s.meat[k], s.starved_animals[k]
+            "  {name}: {:.0} food in milk; {:.0} slaughtered for {:.0} food, {:.0} lost for want of pasture",
+            s.milk[k], s.slaughtered[k], s.meat[k], s.starved_animals[k]
         );
     }
 }
@@ -926,7 +927,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     for k in 1..=founders {
         write!(out, ",line_{k},ancestry_{k}")?;
     }
-    for name in ["herded", "herders", "goats", "cattle"] {
+    for name in ["herded", "milked", "herders", "goats", "cattle"] {
         write!(out, ",{name}")?;
     }
     writeln!(out)?;
@@ -984,7 +985,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 let (line, blood) = y.founder_shares.get(k).copied().unwrap_or((0.0, 0.0));
                 write!(out, ",{line:.3},{blood:.3}")?;
             }
-            write!(out, ",{:.3},{:.3},{:.1},{:.1}", y.herded, y.herders, y.herds[0], y.herds[1])?;
+            write!(out, ",{:.3},{:.3},{:.3},{:.1},{:.1}", y.herded, y.milked, y.herders, y.herds[0], y.herds[1])?;
             writeln!(out)?;
         }
     }
