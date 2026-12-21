@@ -7,8 +7,8 @@
 //! by self-interest. A patronage network's preferred customs are its members'
 //! average view. The ruling network pulls the tribe's customs its way; without
 //! a chief, customs drift towards the strength-weighted consensus. Networks
-//! far from the tribe's customs grow aggrieved: they press the chief, bid for
-//! leadership, or split off to live by their own customs (see `politics`).
+//! far from the tribe's customs grow aggrieved: they press the chief, challenge
+//! for leadership, or split off to live by their own customs (see `politics`).
 
 use crate::genes::Trait;
 use crate::sim::Sim;

@@ -286,8 +286,7 @@ summed over all customs) from the tribe's customs grows aggrieved, by 0.3 per un
 that each month. That grievance works like any other: the network may **press**
 the chief (if its grievance is more about customs than food, a successful press
 moves each custom up to 0.2 its way), its leader is readier to **challenge**,
-it is readier to **bid** for leadership (bid chance × (1 + gap)), and it may
-**split off**: a band that leaves lives by the customs its network wanted.
+and it may **split off**: a band that leaves lives by the customs its network wanted.
 
 ## Marriage
 
@@ -406,7 +405,7 @@ several language groups. The report shows each tribe's family.
 
 At the start of each year the weather changes. Then, for each tribe:
 
-1. **Politics**: succession or bids for leadership if there is no chief,
+1. **Politics**: succession or claims for leadership if there is no chief,
    challenges if there is one; factions press their grievances or split off;
    some adults reconsider their patron. The chief, if any, picks the food policy.
 2. **Food**: everyone forages, the food is shared out by policy, and the hungry starve.
@@ -487,7 +486,7 @@ belong to a parent's network.
   in more than you take. It fades by 2% a month. A patron's prestige grows a
   little each month for every free client, up to a household's worth.
 - **Marriage alliances**: a marriage between two factions allies their leaders.
-  Allies back each other in bids and challenges. An alliance lasts while both
+  Allies back each other in claims and challenges. An alliance lasts while both
   are still independent faction leaders.
 
 A **lieutenant** is an adult who follows a patron and has at least 3 adults in
@@ -514,28 +513,41 @@ ended.
 
 A tribe **doesn't need a chief**. Without one, food runs on merit and patronage.
 
-**Bids**: when a faction's expected strength reaches 30% of the tribe's, its
-leader may bid for general leadership; more ambition and a bigger share make a
-bid more likely. Every other faction leader then decides whether to resist:
-ambition and grievance push towards resisting, while the bidder's prestige and
+**Claims**: when a tribe has no chief, the strongest network with at least one
+client claims the seat. Its root needs no ambition or minimum share of the
+tribe's strength. Every other faction leader then decides whether to resist:
+ambition and grievance push towards resisting, while the claimant's prestige and
 the tribe's cohesion push towards accepting. Allies by marriage never resist.
 
-- If nobody resists, the bidder leads **by consent**.
-- Otherwise the bidder's coalition fights the **counter-coalition** of every
-  resisting faction. The strongest resister duels the bidder, and both sides'
-  allies add to their attack rolls. The bidder leads only **by force** of winning.
+- If nobody resists, the claimant leads **by consent**.
+- If some resist, the claimant first compares their side's expected strength
+  with the resisters' combined strength. If it is not greater, they **back down**
+  without a fight.
+- A stronger claimant's coalition fights the **counter-coalition** of every
+  resisting faction. The strongest resister duels the claimant, and both sides'
+  allies add to their attack rolls. The claimant leads only **by force** of winning.
 
-**Succession**: when a chief dies, the tribe checks whether their network still
-holds. If the dead chief's former direct clients and their followings still make
-up 30% of the tribe's strength, the network picks a successor by the tribe's
-custom (`--election`), and the network passes to them. Otherwise **leadership lapses**.
+**Succession**: when a chief dies, their strongest eligible client inherits the
+estate and network at once, and becomes the **seat heir**. With no eligible
+client, leadership lapses. If the seat heir dies before confirmation, their own
+heir takes the seat; with no heir, leadership lapses again.
+
+Next month the tribe confirms the seat heir if they are alive, adult, unbound and
+still a member. The heir always stands. The other candidates are ambitious,
+unbound members of the network they head. The tribe's custom (`--election`) picks
+the chief, and the choice cannot fail.
 
 | Custom | Successor |
 | --- | --- |
-| `tournament` | Ambitious network members fight a single-elimination bracket |
-| `elder` | The oldest ambitious network member |
+| `tournament` | The candidates fight a single-elimination bracket |
+| `elder` | The oldest candidate |
 | `vote` | Network members vote. Clients vote for their nearest standing patron; others weigh attractiveness, generosity, prestige and kinship |
-| `hereditary` | The last chief's eldest living adult child, otherwise a tournament |
+| `hereditary` | The last chief's eldest living adult unbound child in the tribe, otherwise the seat heir directly |
+
+If custom chooses someone other than the seat heir, that person takes the
+heir's place in the network. The store, clients and alliances move, and the seat
+heir follows them. A hereditary child from another network becomes independent
+and keeps their own clients.
 
 **Challenges**: each month, a sample of 12 ambitious adults sizes up the chief
 and their coalition. The chance to challenge grows with ambition, grievance, and
@@ -584,11 +596,11 @@ independents. An exiled group skips the rest of the tribe's political month.
 
 A dead network head's estate no longer dissolves. The strongest client inherits
 the store, the goods, the clients (captives included) and the marriage alliances,
-and the network goes on. A chief's estate still reverts to the whole tribe and the
-successor is chosen as before. A head with no live client leaves the estate to
-the tribe and the clients scatter through the monthly patron market. A dead
-head's tools and garments pass with the estate; anyone else's pass to their
-eldest child, partner, or patron, and are buried with them when no one is left.
+and the network goes on. This includes a chief, whose heir then awaits the
+tribe's confirmation. A head with no live client leaves the store to the tribe
+and the clients scatter through the monthly patron market. A dead head's tools
+and garments pass with the estate; anyone else's pass to their eldest child,
+partner, or patron, and are buried with them when no one is left.
 
 A restless lieutenant who stays may press their patron for food or for the
 customs their people want. Leverage is the group's strength against the rest of

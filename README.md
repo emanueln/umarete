@@ -2,8 +2,9 @@
 
 A simulation of life, adaptation and reproduction.
 
-Sims carry Mendelian genes, forage, pair up, have children and die. Tribes elect
-chiefs, chiefs decide how food is shared, and ambitious sims fight for the seat.
+Sims carry Mendelian genes, forage, pair up, have children and die. Tribes choose
+chiefs through inheritance and custom, chiefs decide how food is shared, and
+ambitious sims fight for the seat.
 Run it many times and watch which individual and cultural traits win out.
 
 See [DESIGN.md](DESIGN.md) for how the simulation works.

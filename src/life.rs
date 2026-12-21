@@ -10,24 +10,33 @@ use std::collections::HashMap;
 
 /// Remove the dead from the tribe and deal with the consequences.
 pub fn handle_deaths(world: &mut World) {
-    let dead: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| !world.sim(id).alive).collect();
+    let mut dead: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| !world.sim(id).alive).collect();
     if dead.is_empty() {
         return;
     }
+    // Settle the lowest first: when a head and their client die together, the
+    // client's heir has already stepped up and can inherit from the head.
+    dead.sort_by_key(|&id| std::cmp::Reverse(patrons_above(world, id)));
     for &id in &dead {
         let chief = world.tribe.chief == Some(id);
+        let seat_heir = world.tribe.seat_heir == Some(id);
         if chief {
             politics::chief_died(world);
         }
-        // A dead leader's strongest client inherits their network; a chief's
-        // estate still falls to the tribe. A dead debtor's debt is lost.
+        // Every head's strongest client inherits their network, a chief's included.
         let (store, debt) = (world.sim(id).store, world.sim(id).debt);
-        let heir = if chief { None } else { network_heir(world, id) };
+        let heir = network_heir(world, id);
         if let Some(heir) = heir {
             inherit_estate(world, id, heir);
         } else {
             world.tribe.food_store += store;
             world.sim_mut(id).store = 0.0;
+        }
+        if chief || seat_heir {
+            world.tribe.seat_heir = heir;
+            if heir.is_none() {
+                world.stats.lapses += 1;
+            }
         }
         world.stats.defaulted += debt;
         // An unborn child dies with its mother.
@@ -54,6 +63,11 @@ pub fn handle_deaths(world: &mut World) {
             world.sim_mut(id).grieving_until = month + ages::GRIEF_MONTHS;
         }
     }
+}
+
+/// How many patrons are above someone in their chain.
+fn patrons_above(world: &World, id: SimId) -> usize {
+    std::iter::successors(world.sim(id).patron, |&p| world.sim(p).patron).count()
 }
 
 /// The strongest live, adult, unbound client of a dead network head, counting
@@ -451,9 +465,13 @@ mod tests {
     }
 
     #[test]
-    fn dead_chief_still_leaves_the_store_to_the_tribe_and_records_the_network() {
+    fn dead_chief_leaves_estate_to_the_strongest_client_and_names_the_seat_heir() {
         let mut w = world(4);
         let m = w.tribe.members.clone();
+        for &id in &m {
+            strength(&mut w, id, 0.0);
+        }
+        strength(&mut w, m[1], 10.0);
         w.tribe.chief = Some(m[0]);
         w.sim_mut(m[1]).patron = Some(m[0]);
         w.sim_mut(m[2]).patron = Some(m[0]);
@@ -466,14 +484,97 @@ mod tests {
         handle_deaths(&mut w);
 
         assert_eq!(w.tribe.chief, None);
-        assert_eq!(w.tribe.vacated_network, vec![m[1], m[2]]);
+        assert_eq!(w.tribe.seat_heir, Some(m[1]));
         assert_eq!(w.sim(m[0]).store, 0.0);
+        assert_eq!(w.tribe.food_store, 1.0, "the chief's store stays in the network");
+        assert_eq!(w.sim(m[0]).goods, [0; tech::Artifact::COUNT]);
+        assert_eq!(w.sim(m[1]).goods[Artifact::Bow as usize], 1);
+        assert_eq!(w.sim(m[1]).store, 9.0);
+        assert_eq!(w.stats.inheritances, 1);
+        assert_eq!(w.stats.goods_inherited, 1);
+        assert_eq!(w.sim(m[1]).patron, None);
+        assert_eq!(w.sim(m[2]).patron, Some(m[1]));
+        assert!(w.sim(m[2]).is_bound(w.month));
+        assert_eq!(w.stats.captives_inherited, 0, "the estate takes captives directly");
+        assert_eq!(w.stats.captives_freed, 0);
+        assert_eq!(w.stats.lapses, 0);
+    }
+
+    #[test]
+    fn dead_chief_without_an_eligible_client_leaves_the_seat_empty() {
+        let mut w = world(3);
+        let m = w.tribe.members.clone();
+        w.tribe.chief = Some(m[0]);
+        w.sim_mut(m[1]).patron = Some(m[0]);
+        w.sim_mut(m[1]).bound_until = w.month + 12;
+        w.sim_mut(m[0]).store = 9.0;
+        w.sim_mut(m[0]).goods[Artifact::Bow as usize] = 1;
+        w.tribe.food_store = 1.0;
+        w.sim_mut(m[0]).alive = false;
+
+        handle_deaths(&mut w);
+
+        assert_eq!(w.tribe.seat_heir, None);
         assert_eq!(w.tribe.food_store, 10.0);
-        assert_eq!(w.sim(m[0]).goods, [0; tech::Artifact::COUNT], "personal goods are not part of the chief's store");
+        assert_eq!(w.sim(m[0]).goods, [0; tech::Artifact::COUNT]);
         assert_eq!(w.stats.inheritances, 0);
-        assert_eq!(w.stats.goods_inherited, 0, "the chief has no kin to take the bow");
-        assert_eq!(w.sim(m[2]).patron, None, "the chief's captives use the old path");
+        assert_eq!(w.stats.lapses, 1);
+        assert_eq!(w.sim(m[1]).patron, None);
         assert_eq!(w.stats.captives_freed, 1);
+    }
+
+    #[test]
+    fn seat_heirs_death_passes_the_network_on() {
+        let mut w = world(4);
+        let m = w.tribe.members.clone();
+        for &id in &m {
+            strength(&mut w, id, 0.0);
+        }
+        strength(&mut w, m[2], 20.0);
+        w.tribe.seat_heir = Some(m[0]);
+        w.sim_mut(m[1]).patron = Some(m[0]);
+        w.sim_mut(m[2]).patron = Some(m[0]);
+        w.sim_mut(m[0]).store = 4.0;
+        w.sim_mut(m[0]).alive = false;
+
+        handle_deaths(&mut w);
+
+        assert_eq!(w.tribe.seat_heir, Some(m[2]));
+        assert_eq!(w.sim(m[2]).store, 4.0);
+        assert_eq!(w.sim(m[1]).patron, Some(m[2]));
+        assert_eq!(w.stats.lapses, 0);
+    }
+
+    #[test]
+    fn head_and_strongest_client_dying_together_pass_the_network_down() {
+        for chief in [false, true] {
+            for client_first in [false, true] {
+                let mut w = world(4);
+                let m = w.tribe.members.clone();
+                for &id in &m {
+                    strength(&mut w, id, 0.0);
+                }
+                strength(&mut w, m[2], 20.0);
+                w.tribe.chief = chief.then_some(m[0]);
+                w.sim_mut(m[0]).store = 5.0;
+                w.sim_mut(m[1]).patron = Some(m[0]);
+                w.sim_mut(m[2]).patron = Some(m[1]);
+                w.sim_mut(m[3]).patron = Some(m[0]);
+                if client_first {
+                    w.tribe.members.swap(0, 1);
+                }
+                w.sim_mut(m[0]).alive = false;
+                w.sim_mut(m[1]).alive = false;
+
+                handle_deaths(&mut w);
+
+                assert_eq!(w.sim(m[2]).patron, None, "nobody is left following the dead");
+                assert_eq!(w.sim(m[2]).store, 5.0);
+                assert_eq!(w.sim(m[3]).patron, Some(m[2]));
+                assert_eq!(w.tribe.seat_heir, chief.then_some(m[2]));
+                assert_eq!(w.stats.lapses, 0);
+            }
+        }
     }
 
     #[test]

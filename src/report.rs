@@ -75,13 +75,14 @@ pub fn print_run(world: &World) {
     let tribe_months: u32 = s.policy_months.iter().sum();
     println!("Time without a chief: {:.0}% of tribe-months", pct(s.chiefless_months, tribe_months));
     println!(
-        "Bids for leadership: {} (accepted by consent: {}, won by force: {}, defeated: {})",
-        s.bids,
-        s.bids_accepted,
-        s.bids_won,
-        s.bids - s.bids_accepted - s.bids_won
+        "Claims for leadership: {} (accepted by consent: {}, won by force: {}, defeated: {}, backed down: {})",
+        s.claims,
+        s.claims_accepted,
+        s.claims_won,
+        s.claims - s.claims_accepted - s.claims_won - s.claims_backed_down,
+        s.claims_backed_down
     );
-    println!("Chiefs who died in office: succeeded by custom {}, leadership lapsed {}", s.successions, s.lapses);
+    println!("Chiefs who died in office: succeeded by custom {}, left no heir {}", s.successions, s.lapses);
     println!(
         "Chiefs: {} (took the seat by challenge: {}, deposed by a challenger too weak to rule: {})",
         reigns.len(),

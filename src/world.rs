@@ -47,7 +47,7 @@ pub struct Tribe {
     pub members: Vec<SimId>,
     /// This year's carrying capacity of the tribe's land.
     pub territory: f32,
-    /// How a successor is picked when a chief dies and their network holds.
+    /// How a successor is picked when a chief dies and leaves an heir.
     pub election: ElectionMethod,
     pub food_store: f32,
     pub chief: Option<SimId>,
@@ -57,10 +57,8 @@ pub struct Tribe {
     pub policy: Policy,
     /// Until this month the chief shares food equally, having given in to a faction.
     pub concession_until: u32,
-    /// Direct clients of a chief who just died. If their network still holds
-    /// together, the tribe's custom picks a successor from it; otherwise
-    /// leadership lapses.
-    pub vacated_network: Vec<SimId>,
+    /// The late chief's heir, awaiting confirmation by the tribe's custom.
+    pub seat_heir: Option<SimId>,
     /// Faction leaders bound by a marriage between their networks.
     pub alliances: Vec<(SimId, SimId)>,
     /// Group solidarity (Ibn Khaldun's asabiyyah), 0..1, measured each month
@@ -98,7 +96,7 @@ impl Tribe {
             last_chief: None,
             policy: Policy::Merit,
             concession_until: 0,
-            vacated_network: Vec::new(),
+            seat_heir: None,
             alliances: Vec::new(),
             cohesion: 0.5,
             language: Language::default(),
@@ -144,15 +142,17 @@ pub struct Stats {
     /// Lifespans (months) of sims who died after being born.
     pub lifespan_total: u64,
     pub born_deaths: u32,
-    /// Bids for leadership by strong networks in a chiefless tribe.
-    pub bids: u32,
-    /// Bids nobody resisted: leadership by prestige.
-    pub bids_accepted: u32,
-    /// Bids that beat a counter-coalition: leadership by force.
-    pub bids_won: u32,
-    /// Chiefs succeeded by custom because their network held together.
+    /// Claims for leadership by networks in a chiefless tribe.
+    pub claims: u32,
+    /// Claims nobody resisted: leadership by consent.
+    pub claims_accepted: u32,
+    /// Claims that beat a counter-coalition: leadership by force.
+    pub claims_won: u32,
+    /// Claims abandoned before fighting a stronger counter-coalition.
+    pub claims_backed_down: u32,
+    /// Chiefs succeeded by custom after leaving an heir.
     pub successions: u32,
-    /// Chiefs whose death left the tribe without a leader.
+    /// Chiefs whose death left no heir for the seat.
     pub lapses: u32,
     /// Months tribes spent without a chief.
     pub chiefless_months: u32,
