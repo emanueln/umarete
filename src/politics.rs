@@ -9,7 +9,7 @@ use crate::sim::{DeathCause, Sim, SimId};
 use crate::culture;
 use crate::network::{self, Network};
 use crate::social::{self, Factions, kin_join_chance, kin_of};
-use crate::world::World;
+use crate::world::{ChronicleKind, World};
 use clap::ValueEnum;
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -205,11 +205,21 @@ fn candidates(world: &World, f: &Factions) -> Vec<SimId> {
 
 fn install_chief(world: &mut World, id: SimId) -> bool {
     let changed = world.sim(id).patron.is_some();
+    let previous = world.tribe.chief;
     world.tribe.chief = Some(id);
     world.tribe.last_chief = Some(id);
     world.tribe.chief_since = world.month;
     world.tribe.concession_until = 0;
     world.sim_mut(id).patron = None;
+    if previous != Some(id) {
+        let (name, tribe) = (world.sim(id).name.clone(), world.tribe.name.clone());
+        let text = match previous {
+            Some(p) if p != id => format!("{name} became chief of the {tribe}, succeeding {}", world.sim(p).name),
+            _ => format!("{name} became chief of the {tribe}"),
+        };
+        let tribe_id = world.tribe.id;
+        world.chronicle(ChronicleKind::Leadership, Some(tribe_id), Some(name), text);
+    }
     changed
 }
 
@@ -223,6 +233,23 @@ pub fn end_reign(world: &mut World) {
 
 /// The chief died. Their estate heir awaits the tribe's confirmation.
 pub fn chief_died(world: &mut World) {
+    if let Some(chief) = world.tribe.chief {
+        let (name, tribe, tribe_id) = (world.sim(chief).name.clone(), world.tribe.name.clone(), world.tribe.id);
+        let reign = world.month.saturating_sub(world.tribe.chief_since) as f32 / 12.0;
+        let cause = match world.sim(chief).death {
+            Some(DeathCause::Challenge) => "killed in a challenge",
+            Some(DeathCause::Raid) => "killed fighting",
+            Some(DeathCause::Massacre) => "massacred",
+            Some(DeathCause::Punishment) => "executed",
+            Some(DeathCause::Childbirth) => "died in childbirth",
+            Some(DeathCause::Starvation) | Some(DeathCause::ChildhoodStarvation) => "starved",
+            Some(DeathCause::MotherDied) => "died with her mother",
+            Some(DeathCause::OldAge) => "died of old age",
+            None => "died",
+        };
+        let text = format!("{name}, chief of the {tribe}, {cause} after {reign:.0} years in power");
+        world.chronicle(ChronicleKind::Leadership, Some(tribe_id), Some(name), text);
+    }
     world.tribe.seat_heir = None;
     end_reign(world);
 }
@@ -379,12 +406,13 @@ fn resolve_claim(world: &mut World, f: &Factions, r: usize) -> bool {
         &mut world.rng,
     );
     let (loser, losers) = if resisted { (claimant, claimant_side) } else { (champion, counter) };
+    let winner = if resisted { champion } else { claimant };
     if world.rng.gen_bool(LOSER_DEATH_CHANCE) {
-        world.kill(loser, DeathCause::Challenge);
+        world.kill_by(loser, DeathCause::Challenge, Some(winner), None);
     }
     for ally in losers {
         if ally != loser && world.rng.gen_bool(ALLY_DEATH_CHANCE) {
-            world.kill(ally, DeathCause::Challenge);
+            world.kill_by(ally, DeathCause::Challenge, Some(winner), None);
         }
     }
     if !resisted && world.sim(claimant).alive {
@@ -595,12 +623,14 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
         &mut world.rng,
     );
     let (loser, losing_allies) = if boss_holds { (challenger_id, challenger_allies) } else { (defender, boss_allies) };
+    let duel_winner = if boss_holds { challenger_id } else { defender };
+    let side_winner = if boss_holds { boss_id } else { challenger_id };
     if world.rng.gen_bool(LOSER_DEATH_CHANCE) {
-        world.kill(loser, DeathCause::Challenge);
+        world.kill_by(loser, DeathCause::Challenge, Some(duel_winner), None);
     }
     for ally in losing_allies {
         if world.rng.gen_bool(ALLY_DEATH_CHANCE) {
-            world.kill(ally, DeathCause::Challenge);
+            world.kill_by(ally, DeathCause::Challenge, Some(side_winner), None);
         }
     }
     Contest {
@@ -713,11 +743,18 @@ pub fn confront(world: &mut World, judge: SimId, head: SimId) -> bool {
 /// Whoever beat the chief takes the seat. Someone nobody follows can bring a
 /// chief down but not lead: the strongest network claims the empty seat.
 fn take_seat(world: &mut World, f: &Factions, winner: usize) {
+    let old_chief = world.tribe.chief;
     end_reign(world);
     if f.patron[winner] != social::NONE || !f.clients(winner).is_empty() {
         install_chief(world, f.adults[winner]);
     } else {
         world.stats.depositions += 1;
+        if let Some(old) = old_chief {
+            let (winner_name, old_name, tribe, tribe_id) =
+                (world.sim(f.adults[winner]).name.clone(), world.sim(old).name.clone(), world.tribe.name.clone(), world.tribe.id);
+            let text = format!("{winner_name} deposed {old_name} as chief of the {tribe}, leaving the seat empty");
+            world.chronicle(ChronicleKind::Leadership, Some(tribe_id), Some(winner_name), text);
+        }
     }
 }
 

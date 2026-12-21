@@ -106,6 +106,10 @@ struct Cli {
     /// Write the yearly time series of every run to this CSV file.
     #[arg(long)]
     csv: Option<PathBuf>,
+    /// Write a browsable HTML chronicle of notable events (searchable by name,
+    /// filterable by tribe and kind). With several runs, one file per run.
+    #[arg(long)]
+    chronicle: Option<PathBuf>,
 }
 
 fn main() -> std::io::Result<()> {
@@ -166,6 +170,18 @@ fn main() -> std::io::Result<()> {
         let mut out = BufWriter::new(File::create(&path)?);
         report::write_csv(&worlds, &mut out)?;
         eprintln!("Wrote yearly time series to {}", path.display());
+    }
+    if let Some(path) = &cli.chronicle {
+        for world in &worlds {
+            let out_path = if worlds.len() == 1 {
+                path.clone()
+            } else {
+                let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("chronicle");
+                path.with_file_name(format!("{stem}-{}.html", world.seed))
+            };
+            report::write_chronicle(world, &out_path)?;
+            eprintln!("Wrote chronicle ({} events) to {}", world.chronicle.len(), out_path.display());
+        }
     }
     Ok(())
 }

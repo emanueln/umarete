@@ -13,7 +13,7 @@ use crate::{exchange, farm, life, marriage};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
 use crate::tech::Artifact;
-use crate::world::{Branch, Ending, World};
+use crate::world::{Branch, ChronicleKind, Ending, World};
 use rand::Rng;
 use rand::seq::SliceRandom;
 use std::collections::HashSet;
@@ -537,7 +537,17 @@ fn war_stage(world: &mut World, a: usize) {
         Attack::Raid => target.map_or(0.0, |c| camp::fort(world, c)),
         _ => tribe_fort(world, b),
     };
-    let won = battle(world, &party, &defenders, customs[culture::FEROCITY], their_ferocity, def_fort);
+    // The attacker was swapped back into `tribes[a]` above, so the active tribe is the placeholder.
+    let (attacker_name, defender_name, leader_name) =
+        (world.tribes[a].name.clone(), world.tribes[b].name.clone(), world.sim(leader).name.clone());
+    let what = match &attack {
+        Attack::Raid => "raid",
+        Attack::Land(_) => "fight for land",
+        Attack::Conquest => "war of conquest",
+    };
+    let battle_context =
+        format!("the {what} by the {attacker_name} led by {leader_name}, against the {defender_name}");
+    let won = battle(world, &party, &defenders, customs[culture::FEROCITY], their_ferocity, def_fort, &battle_context);
     if def_fort >= 0.5 {
         world.stats.fort_battles += 1;
         if !won {
@@ -553,8 +563,17 @@ fn war_stage(world: &mut World, a: usize) {
             world.stats.raids += 1;
             if won && world.sim(leader).alive {
                 world.stats.raids_won += 1;
+                let loot_before = world.stats.loot;
                 plunder(world, a, b, target, leader, &party);
                 massacre(world, a, b, target, &party, &customs);
+                let text = format!(
+                    "{leader_name} led the {attacker_name} raid on the {defender_name}: carried off {:.0} food",
+                    world.stats.loot - loot_before
+                );
+                world.chronicle(ChronicleKind::War, Some(my_id), Some(leader_name), text);
+            } else {
+                let text = format!("{leader_name} led the {attacker_name} raid on the {defender_name} and was beaten off");
+                world.chronicle(ChronicleKind::War, Some(my_id), Some(leader_name), text);
             }
         }
         Attack::Land(cell) => {
@@ -565,6 +584,11 @@ fn war_stage(world: &mut World, a: usize) {
                 world.tribes[b].cells.retain(|&c| c != cell);
                 world.land.owner[cell] = my_id;
                 world.tribes[a].cells.push(cell);
+                let text = format!("{leader_name} won a fight for land for the {attacker_name} from the {defender_name}");
+                world.chronicle(ChronicleKind::War, Some(my_id), Some(leader_name), text);
+            } else if !won {
+                let text = format!("{leader_name} failed to take land from the {defender_name} for the {attacker_name}");
+                world.chronicle(ChronicleKind::War, Some(my_id), Some(leader_name), text);
             }
         }
         Attack::Conquest => {
@@ -574,6 +598,8 @@ fn war_stage(world: &mut World, a: usize) {
                 absorb(world, a, b, leader, &party, &customs);
             } else {
                 world.stats.conquests_failed += 1;
+                let text = format!("{leader_name} tried to conquer the {defender_name} for the {attacker_name} and failed");
+                world.chronicle(ChronicleKind::War, Some(my_id), Some(leader_name), text);
             }
         }
     }
@@ -583,7 +609,7 @@ fn war_stage(world: &mut World, a: usize) {
 /// follows each side's combat power (defenders get a home advantage), and
 /// both sides take casualties, the losers far more. How bloody it gets depends
 /// on how fiercely custom has each side fight.
-fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId], att_ferocity: f32, def_ferocity: f32, def_fort: f32) -> bool {
+fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId], att_ferocity: f32, def_ferocity: f32, def_fort: f32, context: &str) -> bool {
     let power = |side: &[SimId]| side.iter().map(|&id| world.sim(id).combat_power()).sum::<f32>();
     let def_bonus = HOME_ADVANTAGE * fort_multiplier(def_fort);
     let (att, def) = (power(attackers).powf(1.5), (power(defenders) * def_bonus).powf(1.5));
@@ -593,12 +619,12 @@ fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId], att_feroc
     let (loser_deaths, winner_deaths) = casualties(win_f, lose_f);
     for &id in losers {
         if world.rng.gen_bool(loser_deaths) {
-            world.kill(id, DeathCause::Raid);
+            world.kill_by(id, DeathCause::Raid, None, Some(context.to_string()));
         }
     }
     for &id in winners {
         if world.rng.gen_bool(winner_deaths) {
-            world.kill(id, DeathCause::Raid);
+            world.kill_by(id, DeathCause::Raid, None, Some(context.to_string()));
         }
     }
     won
@@ -656,7 +682,9 @@ fn massacre(world: &mut World, a: usize, b: usize, target: Option<usize>, party:
             if saved {
                 world.stats.saved_by_kin += 1;
             } else {
-                world.kill(id, DeathCause::Massacre);
+                let leader = party.first().copied();
+                let context = format!("the massacre by the {}", world.tribes[a].name);
+                world.kill_by(id, DeathCause::Massacre, leader, Some(context));
                 world.stats.massacred[category(world.sim(id))] += 1;
                 left -= 1;
             }
@@ -665,9 +693,12 @@ fn massacre(world: &mut World, a: usize, b: usize, target: Option<usize>, party:
     if world.tribes[b].members.iter().all(|&id| !world.sim(id).alive || !world.sim(id).is_born()) {
         world.stats.tribes_wiped_out += 1;
         let (loser_id, winner_id, month) = (world.tribes[b].id, world.tribes[a].id, world.month);
+        let (loser_name, winner_name) = (world.tribes[b].name.clone(), world.tribes[a].name.clone());
         if let Some(branch) = world.branch_mut(loser_id) {
             branch.ended = Some((month, Ending::WipedOut(winner_id)));
         }
+        let text = format!("The {winner_name} wiped out the {loser_name}");
+        world.chronicle(ChronicleKind::Tribe, Some(loser_id), None, text);
     }
 }
 
@@ -942,7 +973,8 @@ fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, party: &[SimI
                 world.stats.saved_by_kin += 1;
                 world.stats.conquest_spared[who] += 1;
             } else {
-                world.kill(id, DeathCause::Massacre);
+                let context = format!("the conquest by the {}", world.tribes[a].name);
+                world.kill_by(id, DeathCause::Massacre, Some(conqueror), Some(context));
                 world.stats.conquest_killed[who] += 1;
             }
         }
@@ -960,9 +992,13 @@ fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, party: &[SimI
     }
     let members = std::mem::take(&mut world.tribes[b].members);
     let (loser_id, winner_id, month) = (world.tribes[b].id, world.tribes[a].id, world.month);
+    let (loser_name, winner_name, conqueror_name) =
+        (world.tribes[b].name.clone(), world.tribes[a].name.clone(), world.sim(conqueror).name.clone());
     if let Some(branch) = world.branch_mut(loser_id) {
         branch.ended = Some((month, Ending::Conquered(winner_id)));
     }
+    let text = format!("{conqueror_name} conquered the {loser_name} for the {winner_name}; the survivors were absorbed");
+    world.chronicle(ChronicleKind::Tribe, Some(loser_id), Some(conqueror_name), text);
     for &id in &members {
         let s = world.sim(id);
         if s.is_adult() && (s.patron.is_none() || Some(id) == loser_chief) {
@@ -1176,7 +1212,8 @@ fn exile(world: &mut World) {
             move_household(world, a, b, &household, sponsor);
             world.stats.exiles_taken_in += 1;
         } else {
-            world.kill(id, DeathCause::Punishment);
+            let possessive = if world.sim(id).is_female() { "her" } else { "his" };
+            world.kill_by(id, DeathCause::Punishment, None, Some(format!("alone in exile, driven out by {possessive} chief")));
             world.stats.exiles_lost += 1;
         }
     }

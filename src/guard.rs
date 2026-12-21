@@ -122,7 +122,8 @@ pub fn poach(world: &mut World, wild: &mut Wild, members: &[SimId], efforts: &[[
             let fierce = world.tribes[o].customs[culture::FEROCITY] as f64;
             if world.rng.gen_bool(DEADLY * fierce) {
                 world.stats.poachers_killed += 1;
-                world.kill(id, DeathCause::Raid);
+                let context = format!("a poaching incident on the land of the {}", world.tribes[o].name);
+                world.kill_by(id, DeathCause::Raid, None, Some(context));
             }
             continue;
         }

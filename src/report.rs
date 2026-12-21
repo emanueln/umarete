@@ -7,8 +7,9 @@ use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sim};
 use crate::tech::{self, Tech};
 use crate::wild;
-use crate::world::{Ending, Founder, World};
+use crate::world::{ChronicleKind, Ending, Founder, World};
 use std::io::{self, Write};
+use std::path::Path;
 
 fn pct(part: u32, whole: u32) -> f32 {
     if whole == 0 { 0.0 } else { 100.0 * part as f32 / whole as f32 }
@@ -857,6 +858,197 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     }
     Ok(())
 }
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// A self-contained web page chronicling one run: every notable event in
+/// order, an index of tribes (founded, peak, chief now, how it ended) and of
+/// the people who appear most, with search and tribe/kind filters so one
+/// tribe's or one person's history can be followed through the list.
+pub fn write_chronicle(world: &World, path: &Path) -> io::Result<()> {
+    use std::collections::HashMap;
+    let esc = esc;
+    let mut kind_counts: HashMap<ChronicleKind, usize> = HashMap::new();
+    let mut tribe_counts: HashMap<u32, usize> = HashMap::new();
+    let mut people: HashMap<String, usize> = HashMap::new();
+    for e in &world.chronicle {
+        *kind_counts.entry(e.kind).or_default() += 1;
+        if let Some(t) = e.tribe {
+            *tribe_counts.entry(t).or_default() += 1;
+        }
+        if let Some(p) = &e.person {
+            *people.entry(p.clone()).or_default() += 1;
+        }
+    }
+    let living: HashMap<u32, (usize, Option<String>)> = world
+        .tribes
+        .iter()
+        .map(|t| {
+            let chief = t.chief.map(|c| world.sim(c).name.clone());
+            (t.id, (t.members.len(), chief))
+        })
+        .collect();
+    let mut notable: Vec<(&String, &usize)> = people.iter().collect();
+    notable.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+    let alive = world.population().count();
+
+    let mut out = io::BufWriter::new(std::fs::File::create(path)?);
+    writeln!(out, "<!doctype html>")?;
+    writeln!(out, "<html lang=\"en\"><head><meta charset=\"utf-8\">")?;
+    writeln!(out, "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")?;
+    writeln!(out, "<title>Chronicle — seed {} ({} years)</title>", world.seed, world.month / 12)?;
+    writeln!(out, "<style>{CSS}</style></head><body>")?;
+    writeln!(
+        out,
+        "<header><h1>Chronicle of seed {}</h1><p>{} years ({} election) · {} alive in {} tribes ({} tribes ever) · {} events</p></header>",
+        world.seed,
+        world.month / 12,
+        world.cfg.election.name(),
+        alive,
+        world.tribes.len(),
+        world.lineage.len(),
+        world.chronicle.len()
+    )?;
+
+    // Tribe index: each branch of the family tree, with its chief now (if any).
+    writeln!(out, "<main><aside>")?;
+    writeln!(out, "<h2>Tribes</h2>")?;
+    for b in &world.lineage {
+        let (now, chief) = living.get(&b.id).map(|(n, c)| (format!("pop {n}"), c.clone().unwrap_or_else(|| "no chief".into()))).unwrap_or_else(|| {
+            let ending = match b.ended {
+                Some((m, Ending::DiedOut)) => format!("died out year {}", m / 12),
+                Some((m, Ending::Conquered(by))) => format!("conquered by {} year {}", world.tribe_name_of(by), m / 12),
+                Some((m, Ending::WipedOut(by))) => format!("wiped out by {} year {}", world.tribe_name_of(by), m / 12),
+                None => "gone".to_string(),
+            };
+            (ending, "—".to_string())
+        });
+        let parent = b.parent.map_or_else(String::new, |p| format!("split from the {}; ", world.tribe_name_of(p)));
+        writeln!(
+            out,
+            "<button class=\"card\" data-goto-tribe=\"{id}\"><b>{name}</b><span>founded year {fy} · {parent}peak {peak} · {now}<br>chief now: {chief} · {count} events</span></button>",
+            id = b.id,
+            name = esc(&b.name),
+            fy = b.founded / 12,
+            peak = b.peak,
+            count = tribe_counts.get(&b.id).copied().unwrap_or(0),
+        )?;
+    }
+    writeln!(out, "<h2>Notable people</h2><p class=\"hint\">Most chronicled — chiefs, inventors, killers and the killed. Click to trace one.</p>")?;
+    for (name, count) in notable.iter().take(40) {
+        writeln!(out, "<button class=\"personlink\" data-goto-person=\"{n}\">{n} <span>({count})</span></button>", n = esc(name))?;
+    }
+    writeln!(out, "</aside><section>")?;
+
+    // Filters.
+    writeln!(out, "<div class=\"controls\">")?;
+    writeln!(out, "<input id=\"q\" type=\"search\" placeholder=\"Search names or words…\">")?;
+    writeln!(out, "<select id=\"kind\"><option value=\"\">All kinds</option>")?;
+    for k in ChronicleKind::ALL {
+        if let Some(n) = kind_counts.get(&k) {
+            writeln!(out, "<option value=\"{}\">{} ({})</option>", k.name().to_lowercase(), k.name(), n)?;
+        }
+    }
+    writeln!(out, "</select><select id=\"tribe\"><option value=\"\">All tribes</option>")?;
+    for b in &world.lineage {
+        if let Some(n) = tribe_counts.get(&b.id) {
+            writeln!(out, "<option value=\"{}\">{} (founded year {}, {})</option>", b.id, esc(&b.name), b.founded / 12, n)?;
+        }
+    }
+    writeln!(out, "</select><button id=\"rev\" type=\"button\">Newest first</button><span id=\"count\"></span></div>")?;
+
+    // The timeline itself, oldest first; the button flips the order.
+    writeln!(out, "<ol id=\"events\">")?;
+    for e in &world.chronicle {
+        let kind = e.kind.name().to_lowercase();
+        let tribe_attr = e.tribe.map_or(String::new(), |t| t.to_string());
+        let person_attr = e.person.as_deref().unwrap_or("");
+        writeln!(
+            out,
+            "<li class=\"ev\" data-kind=\"{kind}\" data-tribe=\"{tribe_attr}\" data-person=\"{person_attr}\" data-month=\"{}\"><span class=\"yr\">Year {}</span><span class=\"chip\">{}</span>{person}<span class=\"txt\">{text}</span>{tribe}</li>",
+            e.month,
+            e.month / 12,
+            e.kind.name(),
+            text = esc(&e.text),
+            person = match &e.person {
+                Some(p) => format!("<button class=\"person\" data-goto-person=\"{}\">{}</button>", esc(p), esc(p)),
+                None => String::new(),
+            },
+            tribe = match e.tribe {
+                Some(t) => format!("<button class=\"tribe\" data-goto-tribe=\"{t}\">{}</button>", esc(&world.tribe_name_of(t))),
+                None => String::new(),
+            },
+            kind = kind,
+            tribe_attr = tribe_attr,
+            person_attr = esc(person_attr),
+        )?;
+    }
+    writeln!(out, "</ol><p id=\"none\" hidden>No events match. Clear the search or pick another tribe.</p>")?;
+    writeln!(out, "</section></main>")?;
+    writeln!(out, "<script>{JS}</script></body></html>")?;
+    out.flush()
+}
+
+const CSS: &str = r#"
+:root{color-scheme:light dark}
+*{box-sizing:border-box}
+body{font-family:Georgia,'Times New Roman',serif;margin:0 auto;max-width:1200px;padding:1rem 1.2rem 3rem;line-height:1.45}
+header{border-bottom:3px double currentColor;padding-bottom:.6rem;margin-bottom:1rem}
+header h1{margin:.2rem 0;font-size:1.7rem} header p{margin:0;opacity:.8}
+main{display:grid;grid-template-columns:290px 1fr;gap:1.2rem;align-items:start}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+aside{position:sticky;top:.6rem;max-height:calc(100vh - 1.2rem);overflow:auto}
+@media(max-width:800px){aside{position:static;max-height:none}}
+h2{font-size:1.05rem;margin:1rem 0 .4rem}
+.hint{font-size:.82rem;opacity:.7;margin:.2rem 0 .6rem}
+.card{display:block;width:100%;text-align:left;margin:0 0 .45rem;padding:.5rem .6rem;background:transparent;color:inherit;border:1px solid currentColor;border-radius:8px;cursor:pointer;font:inherit}
+.card:hover{background:rgba(127,127,127,.15)} .card span{display:block;font-size:.82rem;opacity:.85;margin-top:.15rem}
+.personlink{display:inline-block;margin:0 .3rem .3rem .0;padding:.15rem .5rem;border-radius:999px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:.88rem}
+.personlink span{opacity:.65}
+.controls{position:sticky;top:0;background:Canvas;padding:.6rem 0;display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;z-index:2}
+.controls input,.controls select,.controls button{font:inherit;font-size:.95rem;padding:.35rem .5rem;border-radius:6px;border:1px solid currentColor;background:Canvas;color:CanvasText}
+.controls input{flex:1;min-width:180px} #count{opacity:.75;font-size:.9rem}
+ol{list-style:none;margin:0;padding:0}
+.ev{padding:.45rem .2rem;border-bottom:1px solid rgba(127,127,127,.35);display:flex;gap:.55rem;align-items:baseline;flex-wrap:wrap}
+.ev[hidden]{display:none}
+.yr{font-variant-numeric:tabular-nums;opacity:.7;font-size:.85rem;min-width:4.6em}
+.chip{font-size:.72rem;letter-spacing:.04em;text-transform:uppercase;border:1px solid currentColor;border-radius:999px;padding:.05rem .45rem;opacity:.85}
+.txt{flex:1;min-width:220px}
+.person,.tribe{font:inherit;background:none;border:none;border-bottom:1px dotted currentColor;cursor:pointer;padding:0;color:inherit}
+.person{font-weight:bold}
+.tribe{font-style:italic;opacity:.85}
+"#;
+
+const JS: &str = r#"
+const list=document.getElementById('events');
+const rows=[...list.querySelectorAll('.ev')];
+const q=document.getElementById('q'),kind=document.getElementById('kind'),tribe=document.getElementById('tribe');
+const count=document.getElementById('count'),none=document.getElementById('none');
+function apply(){
+  const needle=q.value.trim().toLowerCase();let shown=0;
+  for(const r of rows){
+    const ok=(!kind.value||r.dataset.kind===kind.value)
+      &&(!tribe.value||r.dataset.tribe===tribe.value)
+      &&(!needle||r.textContent.toLowerCase().includes(needle));
+    r.hidden=!ok; if(ok)shown++;
+  }
+  count.textContent=shown+' of '+rows.length+' events';
+  none.hidden=shown>0;
+}
+q.addEventListener('input',apply);kind.addEventListener('change',apply);tribe.addEventListener('change',apply);
+document.getElementById('rev').addEventListener('click',function(){
+  [...list.children].reverse().forEach(el=>list.appendChild(el));
+  this.textContent=this.textContent.includes('Newest')?'Oldest first':'Newest first';
+});
+document.addEventListener('click',function(ev){
+  const t=ev.target.closest('[data-goto-tribe]'),p=ev.target.closest('[data-goto-person]');
+  if(t){tribe.value=t.dataset.gotoTribe;apply();window.scrollTo({top:0,behavior:'smooth'});}
+  if(p){q.value=p.dataset.gotoPerson;apply();window.scrollTo({top:0,behavior:'smooth'});}
+});
+apply();
+"#;
 
 /// The founding tribes: what they started as, and what is left of them.
 fn print_founders(world: &World) {

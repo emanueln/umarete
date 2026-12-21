@@ -290,6 +290,9 @@ fn plan(world: &mut World, adults: &[SimId], last: bool) {
     }
     if world.stats.first_farm.is_none() {
         world.stats.first_farm = Some((world.month / 12, world.tribe.name.clone()));
+        let (who, tribe, tribe_id) = (world.sim(head).name.clone(), world.tribe.name.clone(), world.tribe.id);
+        let text = format!("{who} of the {tribe} sowed the first fields anyone worked");
+        world.chronicle(crate::world::ChronicleKind::World, Some(tribe_id), Some(who), text);
     }
 }
 

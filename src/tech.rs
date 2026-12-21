@@ -543,9 +543,19 @@ pub fn tech_stage(world: &mut World) {
             sim.knows |= t.bit();
             sim.prestige += INVENT_PRESTIGE;
             world.stats.inventions[t as usize] += 1;
-            if world.stats.first_invented[t as usize].is_none() {
-                let who = world.sim(id).name.clone();
-                world.stats.first_invented[t as usize] = Some((month / 12, who, world.tribe.name.clone()));
+            let first_anywhere = world.stats.first_invented[t as usize].is_none();
+            let who = world.sim(id).name.clone();
+            if first_anywhere {
+                world.stats.first_invented[t as usize] = Some((month / 12, who.clone(), world.tribe.name.clone()));
+            }
+            let (tribe_id, tribe_name) = (world.tribe.id, world.tribe.name.clone());
+            if world.chronicle_invention(tribe_id, t as usize) {
+                let text = if first_anywhere {
+                    format!("{who} invented {} — the first anywhere — for the {tribe_name}", t.name())
+                } else {
+                    format!("{who} invented {} for the {tribe_name}", t.name())
+                };
+                world.chronicle(crate::world::ChronicleKind::Invention, Some(tribe_id), Some(who), text);
             }
         }
     }

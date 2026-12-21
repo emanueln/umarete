@@ -1020,6 +1020,21 @@ didn't do, grows aggrieved, which feeds into challenges and splits.
 
 `--no-crime` turns it off for experiments.
 
+## Chronicle
+
+`--chronicle FILE.html` writes a browsable page of one run's notable events,
+in the order they happened: chiefs taking and leaving the seat (and how each
+reign ended), violent deaths with who killed whom (duels name the winner,
+executions the judge, battles the raid and its leader), each tribe's first
+invention of a technique (flagged when it is the first anywhere), raids, land
+fights and conquests with their leaders, and tribes being founded, split off,
+conquered, wiped out or dying out. The page has an index of every tribe ever —
+founded, peak, chief now, how it ended — and of the people who appear most,
+and the timeline can be searched by name and filtered by tribe or kind, so one
+tribe's or one person's history can be followed through a run. With several
+runs it writes one file per run, named by seed. Only violent and punished
+deaths are chronicled individually; ordinary deaths would drown the page.
+
 ## Performance
 
 Sims live in one `Vec` and are referenced by index, so parent, partner and child

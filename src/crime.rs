@@ -476,7 +476,12 @@ fn punish(world: &mut World, theft: &Theft, judge: SimId, accused: SimId) {
             let s = world.sim_mut(k);
             s.grievance += INJUSTICE * social::kin_bias(s);
         }
-        world.kill(accused, DeathCause::Punishment);
+        let context = if accused != theft.thief {
+            "after a wrongful conviction for theft".to_string()
+        } else {
+            "after conviction for theft".to_string()
+        };
+        world.kill_by(accused, DeathCause::Punishment, Some(judge), Some(context));
     } else if severity >= EXILE && !world.sim(accused).is_bound(month) {
         if world.tribe.chief == Some(judge) {
             world.stats.exiled += 1;
@@ -489,7 +494,12 @@ fn punish(world: &mut World, theft: &Theft, judge: SimId, accused: SimId) {
         world.stats.beatings += 1;
         world.sim_mut(accused).beaten_until = month + 1 + BEATEN_MONTHS;
         if world.rng.gen_bool(BEATING_DEATH) {
-            world.kill(accused, DeathCause::Punishment);
+            let context = if accused != theft.thief {
+                "after a wrongful beating for theft".to_string()
+            } else {
+                "after being beaten for theft".to_string()
+            };
+            world.kill_by(accused, DeathCause::Punishment, Some(judge), Some(context));
         }
     }
 }
