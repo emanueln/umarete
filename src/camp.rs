@@ -458,6 +458,7 @@ mod tests {
             farming: true,
             depletion: true,
             camps: true,
+            restraint: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

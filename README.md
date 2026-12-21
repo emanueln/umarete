@@ -48,6 +48,9 @@ cargo run --release -- --no-farming
 # Wild food that never runs out
 cargo run --release -- --no-depletion
 
+# People work all month however much they have
+cargo run --release -- --no-restraint
+
 # Keep each tribe together, foraging all its land alike, instead of in camps
 cargo run --release -- --no-camps
 ```

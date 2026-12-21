@@ -167,6 +167,21 @@ least 4 adults go and 4 stay.
 `--no-camps` keeps each tribe together and forages its whole territory alike,
 for comparison.
 
+## Enough
+
+People don't forage all month if they needn't. Those who share food (a network
+where it pools its food, otherwise a household) aim for this month's needs and a
+fifth more, plus a third of whatever they are short of having four months put by
+(less if they have more), grossed up for tribute. Each works the share of the
+month that would bring that in, at what a full month has lately yielded them in
+this season, and never less than a fifth. Anyone hungry, and they all work the
+whole month. Ground that isn't worked keeps its stocks.
+
+What is remembered as foraged is what a full month would have brought, so
+resting isn't taken for want when deciding whether to farm.
+
+`--no-restraint` keeps everyone working all month.
+
 ## Farming
 
 A household that knows **cultivation** may clear plots on its tribe's land. An

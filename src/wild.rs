@@ -188,10 +188,11 @@ pub fn expected(world: &World, efforts: &[f32; SOURCES], time: f32) -> f32 {
 /// What each member brings home. Each source gives diminishing returns, like
 /// the land as a whole does without depletion, and shrinks by what is taken.
 /// Ripe wild grain goes into the gatherer's own granary; the rest is returned.
-pub fn harvest(world: &mut World, members: &[SimId]) -> Vec<f32> {
+pub fn harvest(world: &mut World, members: &[SimId], work: &[f32]) -> Vec<f32> {
     let Some(mut wild) = world.land.wild.take() else { return vec![0.0; members.len()] };
     let division = world.tribe.customs[culture::DIVISION];
-    let efforts = efforts(world, members);
+    // Each member works only as much of the month as they need to.
+    let efforts: Vec<[f32; SOURCES]> = efforts(world, members).iter().zip(work).map(|(e, &w)| e.map(|x| x * w)).collect();
     let (group, camps) = camp::grouped(world, members);
     // Each camp's share of its time left for foraging after walking and moving.
     let reach: Vec<f32> = camps.iter().map(|&c| camp::time_left(world, c)).collect();
@@ -254,7 +255,7 @@ pub fn harvest(world: &mut World, members: &[SimId]) -> Vec<f32> {
     world.land.wild = Some(wild);
     for (i, &id) in members.iter().enumerate() {
         let s = world.sim_mut(id);
-        s.note_foraged(food[i] + grain[i]);
+        s.note_foraged((food[i] + grain[i]) / work[i]);
         if grain[i] > 0.0 {
             farm::add_grain(s, grain[i], farm::WILD_SEED);
             world.stats.wild_grain += grain[i] as f64;
@@ -309,6 +310,7 @@ mod tests {
             farming: false,
             depletion: true,
             camps: false,
+            restraint: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);
@@ -331,7 +333,7 @@ mod tests {
         let before: f64 = w.stats.wild_food.iter().sum();
         for _ in 0..months {
             regrow(&mut w.land);
-            harvest(w, m);
+            harvest(w, m, &vec![1.0; m.len()]);
             w.month += 1;
         }
         (w.stats.wild_food.iter().sum::<f64>() - before) as f32 / months as f32
@@ -412,7 +414,7 @@ mod tests {
         while !GRAIN_RIPE.contains(&farm::local_month(&w)) {
             w.month += 1;
         }
-        let food = harvest(&mut w, &m);
+        let food = harvest(&mut w, &m, &vec![1.0; m.len()]);
         assert!(w.sim(m[0]).grain > 0.0 && w.sim(m[1]).grain == 0.0);
         assert!((w.sim(m[0]).grain + food[0] - food[1]).abs() < 0.05, "stored, not extra");
         assert_eq!(w.sim(m[0]).seed, farm::WILD_SEED);
@@ -420,14 +422,14 @@ mod tests {
         let field = farm::Field { cell: 0, plots: 1, sown: Some(1), growth: 0.0, seed: 0.8, density: 1.0 };
         w.sim_mut(m[0]).fields = vec![field];
         w.sim_mut(m[0]).seed = 0.8;
-        harvest(&mut w, &m);
+        harvest(&mut w, &m, &vec![1.0; m.len()]);
         assert_eq!(w.sim(m[0]).seed, 0.8);
         w.sim_mut(m[0]).fields.clear();
         w.sim_mut(m[0]).grain = 0.0;
         while GRAIN_RIPE.contains(&farm::local_month(&w)) {
             w.month += 1;
         }
-        harvest(&mut w, &m);
+        harvest(&mut w, &m, &vec![1.0; m.len()]);
         assert_eq!(w.sim(m[0]).grain, 0.0, "only in season");
     }
 }

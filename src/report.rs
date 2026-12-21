@@ -265,6 +265,9 @@ pub fn print_run(world: &World) {
         }
         println!("Camp heads defied {} judgments from another camp, {} were beaten down for it, and {} camps left to be tribes of their own", s.judgments_defied, s.defiance_crushed, s.camps_left);
     }
+    if world.cfg.restraint {
+        println!("Adults spent {:.0}% of their foraging time at it, and rested the rest", 100.0 * s.worked / s.adult_turns.max(1) as f64);
+    }
     println!("--------FARMING--------------");
     match &s.first_farm {
         Some((year, tribe)) => println!("First field sown in year {year}, by the {tribe}."),
@@ -606,7 +609,7 @@ fn short(t: Trait) -> &'static str {
 
 /// Yearly time series for every run, for analysis in Python, R, a spreadsheet...
 pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
-    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,strength_ratio,polygynous_men,unmarried_men,farmed,farmers,seed_quality,big_game,small_game,plants,moves,camps,large_in_several")?;
+    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,strength_ratio,polygynous_men,unmarried_men,farmed,farmers,seed_quality,big_game,small_game,plants,moves,camps,large_in_several,work,food_per_head,density")?;
     for name in culture::NAMES {
         write!(out, ",{name}")?;
     }
@@ -622,7 +625,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
         for y in &w.stats.yearly {
             write!(
                 out,
-                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
+                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
                 w.cfg.election.name(),
                 w.seed,
                 y.year,
@@ -645,7 +648,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 y.stocks[2],
                 y.moves,
                 y.camps,
-                y.spread
+                y.spread,
+                y.work,
+                y.food,
+                y.density
             )?;
             for v in y.customs {
                 write!(out, ",{v:.3}")?;

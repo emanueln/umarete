@@ -8,6 +8,7 @@
 use crate::genes::Trait;
 use crate::politics::{self, Policy};
 use crate::sim::{DeathCause, SimId, ages, base_hunger};
+use crate::rest;
 use crate::{camp, culture, farm, social, wild};
 use crate::tech::{self, Tech};
 use crate::world::World;
@@ -60,14 +61,15 @@ pub fn effort(world: &World, members: &[SimId]) -> Vec<f32> {
 /// mostly take a bigger share rather than more food in total. Techniques
 /// raise a forager's effort: a bigger share of the same harvest, not more
 /// food in total.
-fn harvest(world: &World, members: &[SimId]) -> Vec<f32> {
+fn harvest(world: &World, members: &[SimId], work: &[f32]) -> Vec<f32> {
     let division = world.tribe.customs[culture::DIVISION];
     let (group, camps) = camp::grouped(world, members);
     let time: Vec<f32> = camps.iter().map(|&c| camp::time_left(world, c)).collect();
     let effort: Vec<f32> = effort(world, members)
         .iter()
         .zip(members.iter().zip(&group))
-        .map(|(e, (&id, &g))| e * time[g] * (1.0 - world.sim(id).moving))
+        .zip(work)
+        .map(|((e, (&id, &g)), &w)| e * w * time[g] * (1.0 - world.sim(id).moving))
         .collect();
     let total: f32 = effort.iter().sum();
     if total <= 0.0 {
@@ -106,12 +108,19 @@ pub fn food_stage(world: &mut World) {
         return;
     }
     let needs: Vec<f32> = members.iter().map(|&id| need(world, id)).collect();
+    let work = rest::work(world, &members);
+    for (&id, &w) in members.iter().zip(&work) {
+        if world.sim(id).is_adult() {
+            world.stats.worked += w as f64;
+            world.stats.adult_turns += 1;
+        }
+    }
     let mut production = if world.cfg.depletion {
-        wild::harvest(world, &members)
+        wild::harvest(world, &members, &work)
     } else {
-        let production = harvest(world, &members);
-        for (&id, &amount) in members.iter().zip(&production) {
-            world.sim_mut(id).note_foraged(amount);
+        let production = harvest(world, &members, &work);
+        for ((&id, &amount), &w) in members.iter().zip(&production).zip(&work) {
+            world.sim_mut(id).note_foraged(amount / w);
         }
         production
     };
@@ -707,6 +716,7 @@ mod tests {
             farming: true,
             depletion: false,
             camps: false,
+            restraint: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);
@@ -888,7 +898,7 @@ mod tests {
             w.sim_mut(m[4]).starvation = 0.8;
             let living: Vec<SimId> = m.iter().copied().filter(|&id| w.sim(id).is_born()).collect();
             let eaten: f32 = living.iter().map(|&id| need(&w, id)).sum();
-            let gathered: f32 = harvest(&w, &living).iter().sum();
+            let gathered: f32 = harvest(&w, &living, &vec![1.0; living.len()]).iter().sum();
             let before = all_food(&w);
             food_stage(&mut w);
             let after = all_food(&w);

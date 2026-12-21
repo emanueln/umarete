@@ -42,6 +42,8 @@ pub struct Config {
     pub depletion: bool,
     /// Whether tribes camp on one parcel and walk from it (see `camp`).
     pub camps: bool,
+    /// Whether people stop when they have enough, and what follows (see `rest`).
+    pub restraint: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -143,6 +145,11 @@ pub struct YearSnapshot {
     /// Camps per tribe, and share of tribes of 50 or more with several.
     pub camps: f32,
     pub spread: f32,
+    /// Share of the month adults worked at foraging, food per person per
+    /// month, and people per unit of capacity of the land held.
+    pub work: f32,
+    pub food: f32,
+    pub density: f32,
     /// Quality of the seed in the fields, per plot; 0 with no fields.
     pub seed: f32,
     /// How full each wild source is on land that tribes hold.
@@ -371,6 +378,9 @@ pub struct Stats {
     pub camp_months: [u32; 2],
     pub camp_moves: [u32; 2],
     pub left_behind: f64,
+    /// Months of foraging time the adults have taken, and adult months.
+    pub worked: f64,
+    pub adult_turns: u64,
     /// Times a camp split, and times one joined another.
     pub camp_partings: u32,
     pub camp_joinings: u32,
@@ -483,6 +493,7 @@ pub struct World {
     food_recorded: (f64, f64),
     /// Camp moves counted up to the last yearly snapshot.
     moves_recorded: u32,
+    work_recorded: (f64, u64),
 }
 
 impl World {
@@ -513,6 +524,7 @@ impl World {
             year_hunger: (0.0, 0.0),
             food_recorded: (0.0, 0.0),
             moves_recorded: 0,
+            work_recorded: (0.0, 0),
             cfg,
         };
         let starts = world.starting_parcels();
@@ -993,6 +1005,11 @@ impl World {
             let held: Vec<usize> = self.tribes.iter().flat_map(|t| t.cells.iter().copied()).collect();
             stocks = std::array::from_fn(|k| held.iter().map(|&c| w.stock[c][k]).sum::<f32>() / held.len().max(1) as f32);
         }
+        let food = (wild + crops) / 12.0 / n.max(1) as f32;
+        let work = ((self.stats.worked - self.work_recorded.0) / (self.stats.adult_turns - self.work_recorded.1).max(1) as f64) as f32;
+        self.work_recorded = (self.stats.worked, self.stats.adult_turns);
+        let held: f32 = self.tribes.iter().flat_map(|t| &t.cells).map(|&c| self.land.fertility[c] * self.land.parcel_capacity).sum();
+        let density = n as f32 / held.max(1.0);
         self.food_recorded = (self.stats.foraged, self.stats.crops);
         let all_moves = self.stats.camp_moves[0] + self.stats.camp_moves[1];
         let moves = (all_moves - self.moves_recorded) as f32 / self.tribes.len().max(1) as f32;
@@ -1027,6 +1044,9 @@ impl World {
             moves,
             camps,
             spread,
+            work,
+            food,
+            density,
             techs,
             hungry,
             well_fed,
@@ -1067,6 +1087,7 @@ mod tests {
             farming: true,
             depletion: false,
             camps: false,
+            restraint: false,
         };
         World::new(cfg, 5)
     }

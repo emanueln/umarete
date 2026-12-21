@@ -16,6 +16,7 @@ mod names;
 mod network;
 mod politics;
 mod report;
+mod rest;
 mod sim;
 mod social;
 mod tech;
@@ -93,6 +94,10 @@ struct Cli {
     /// Tribes forage all their land alike instead of camping on one parcel.
     #[arg(long)]
     no_camps: bool,
+    /// People forage all month however much they have, and hold no more land
+    /// than they need.
+    #[arg(long)]
+    no_restraint: bool,
     /// Write the yearly time series of every run to this CSV file.
     #[arg(long)]
     csv: Option<PathBuf>,
@@ -126,6 +131,7 @@ fn main() -> std::io::Result<()> {
                 farming: !cli.no_farming,
                 depletion: !cli.no_depletion,
                 camps: !cli.no_camps,
+                restraint: !cli.no_restraint,
             };
             (0..cli.runs as u64).map(move |i| (cfg.clone(), cli.seed + i))
         })
