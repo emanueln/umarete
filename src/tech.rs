@@ -30,6 +30,7 @@ pub enum Tech {
     Shield,
     Armor,
     BronzeWeapon,
+    Fortification,
 }
 
 /// A physical thing made with a craft, held and used one at a time.
@@ -156,7 +157,7 @@ pub fn has(goods: &[u8; Artifact::COUNT], artifact: Artifact) -> bool {
 pub type Knowledge = u16;
 
 impl Tech {
-    pub const COUNT: usize = 13;
+    pub const COUNT: usize = 14;
     pub const ALL: [Tech; Tech::COUNT] = [
         Tech::Cordage,
         Tech::SpearThrower,
@@ -171,6 +172,7 @@ impl Tech {
         Tech::Shield,
         Tech::Armor,
         Tech::BronzeWeapon,
+        Tech::Fortification,
     ];
 
     pub fn name(self) -> &'static str {
@@ -188,6 +190,7 @@ impl Tech {
             Tech::Shield => "shield",
             Tech::Armor => "armor",
             Tech::BronzeWeapon => "bronze weapon",
+            Tech::Fortification => "fortifications",
         }
     }
 
@@ -200,13 +203,14 @@ impl Tech {
             Tech::Granary => &[Tech::Cultivation],
             Tech::Armor => &[Tech::Clothing],
             Tech::BronzeWeapon => &[Tech::GrindingStone, Tech::Smoking],
+            Tech::Fortification => &[Tech::GrindingStone],
             _ => &[],
         }
     }
 
     /// Whether this technique is labor-intensive war gear gated by `--no-war-prep`.
     pub fn is_war_tech(self) -> bool {
-        matches!(self, Tech::Shield | Tech::Armor | Tech::BronzeWeapon)
+        matches!(self, Tech::Shield | Tech::Armor | Tech::BronzeWeapon | Tech::Fortification)
     }
 
     fn bit(self) -> Knowledge {
@@ -504,6 +508,7 @@ pub fn tech_stage(world: &mut World) {
                 can_learn(known, t)
                     && (world.cfg.farming || t != Tech::Cultivation)
                     && (world.cfg.war_prep || !t.is_war_tech())
+                    && (world.cfg.camps || t != Tech::Fortification)
             })
             .collect();
         if options.is_empty() {
@@ -969,6 +974,13 @@ mod tests {
         assert!(has(&world.sim(first).goods, Artifact::Clothing));
         assert_eq!(world.sim(second).goods[Artifact::Clothing as usize], 1);
         assert_eq!(world.sim(parent).goods[Artifact::Clothing as usize], 1, "the child comes before a spare");
+    }
+
+    #[test]
+    fn fortifications_are_a_war_tech_built_on_grinding_stones() {
+        assert!(Tech::Fortification.is_war_tech());
+        assert!(Tech::Fortification.requires().contains(&Tech::GrindingStone));
+        assert!(can_learn(with(&[Tech::GrindingStone]), Tech::Fortification));
     }
 
     #[test]

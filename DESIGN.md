@@ -164,8 +164,16 @@ stronger. A head who has set aside enough of the chief's word lately (about
 three beatings' worth) takes the camp out of the tribe as a new one, if at
 least 4 adults go and 4 stay.
 
+**Fortifications**: a camp whose people know fortifications can raise a
+palisade on its parcel in free time. At full strength it adds 30% to the
+defending fighters' power when their camp is raided, and in fights over land
+or conquests according to where the defenders are camped. A camp that moves
+leaves its palisade behind on the old parcel, and the wall weathers away
+without upkeep. Farming camps, with more free time and fields that hold them
+in place, fortify sooner and more strongly.
+
 `--no-camps` keeps each tribe together and forages its whole territory alike,
-for comparison.
+and leaves out camp palisades, for comparison.
 
 ## Enough
 
@@ -215,7 +223,10 @@ from their store to build a shield, suit of armor or bronze weapon for them
 or for a client who knows how to use it. The price covers materials, upkeep
 and a wage of 0.1 food per work-month; the craftsman spends free time on the
 commission instead of their own gear, and the finished item goes to its
-recipient. Any free time left goes into **training for war** (driven by
+recipient. Any free time left goes into the camp's **palisade**: an adult who
+knows fortifications gives half of it to raising the wall on their camp parcel
+until it is full (4 work-months), and the wall weathers away by 1% a month.
+Then **training for war** (driven by
 the tribe's ferocity, the hostility of its neighbours, the adult's ambition or
 loyalty, and whether custom has them fight), costing 0.12 food per full month
 of practice. Training builds martial skill (0 to 1), adding up to 80% combat
@@ -223,8 +234,9 @@ power and +3 on duel rolls, and fades by 1.5% a month without practice. Adults
 and parents with free time also pass on techniques more often (up to 4x as
 often with a full month free), which keeps later crafts alive.
 
-`--no-war-prep` leaves out the three heavy war technologies, training for war
-and free-time teaching, for comparison.
+`--no-war-prep` leaves out the heavy war technologies and fortifications,
+patron commissions of heavy gear, training for war and free-time teaching, for
+comparison.
 
 ## Farming
 
@@ -346,8 +358,8 @@ with the bondage left to serve, and the holder's mercy decides. A ransomed
 captive returns home free, owing the price to that network. A captive married to a raider
 is beyond ransom.
 
-Defenders turn out at 30% to 80% depending on their tribe's cohesion, and have a
-1.25x home advantage. Battles are decided by each side's total combat power
+Defenders turn out at 30% to 80% depending on their tribe's cohesion, have a
+1.25x home advantage, and gain up to another 30% behind a full camp palisade. Battles are decided by each side's total combat power
 (strength, dexterity, constitution, age, weapons) raised to 1.5. Hunger weakens:
 a fighter at the edge of starvation has half their strength, so a starving
 tribe is more desperate to raid but worse at it. Losers lose about 12% of
@@ -529,9 +541,9 @@ selection on men (for strength, say) acts on women equally.
 
 ## Technology
 
-Techniques are known by individuals, not tribes. There are thirteen: eight at
-the hunter-gatherer level, two that make farming possible, and three heavy war
-crafts built over months of free time.
+Techniques are known by individuals, not tribes. There are fourteen: eight at
+the hunter-gatherer level, two that make farming possible, three heavy war
+crafts built over months of free time, and camp fortifications.
 
 Knowing a technique is the skill to make and use its products, not the thing
 itself. The spear-thrower, bow, nets, grinding stone and sewn clothing must
@@ -559,6 +571,7 @@ leave less for later. Only farming gets more food from the land.
 | shield | cordage | Heavy war gear (1.5 months free time, 0.5 food): +20% combat power while held |
 | armor | sewn clothing | Heavy war gear (2.5 months free time, 0.9 food): +30% combat power while held |
 | bronze weapon | grinding stone, smoking and drying | Heavy war gear (4.0 months free time, 1.5 food): +50% combat power while held |
+| fortifications | grinding stone | A camp palisade (4.0 work-months of free time at full, no extra food): +30% defending combat power while full; weathers 1% a month |
 
 **Invention**: each month a well-fed adult (with at least 0.3 months of food in
 reserve) may tinker, with a chance of `0.5 × (inventiveness / 100)² × zeal`,

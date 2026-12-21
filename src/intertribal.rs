@@ -39,6 +39,8 @@ const LAND_GAIN: f32 = 0.2;
 const CONQUEST_ODDS: f32 = 2.0;
 /// Defenders fighting on home ground count for this much more.
 const HOME_ADVANTAGE: f32 = 1.25;
+/// Extra defending combat power at a fully palisaded camp: +30%.
+const FORT_DEFENCE: f32 = 0.3;
 /// Chance each beaten fighter dies: at least this, more the fiercer the winners
 /// (who hunt them down; cubed, so only the fiercest do) and the fiercer they are
 /// themselves (they won't break off).
@@ -303,6 +305,30 @@ fn stores(world: &World, t: usize) -> f32 {
     world.tribes[t].members.iter().map(|&id| world.sim(id).store + world.sim(id).grain).sum::<f32>()
 }
 
+/// How much a camp's palisade multiplies its defenders' combat power.
+fn fort_multiplier(fort: f32) -> f32 {
+    1.0 + FORT_DEFENCE * fort.clamp(0.0, 1.0)
+}
+
+/// Average palisade strength where a tribe's fighting adults are camped,
+/// weighted by their combat power.
+fn tribe_fort(world: &World, t: usize) -> f32 {
+    if !world.cfg.camps || !world.cfg.war_prep {
+        return 0.0;
+    }
+    let division = world.tribes[t].customs[culture::DIVISION];
+    let (mut sum, mut weight) = (0.0f32, 0.0f32);
+    for &id in &world.tribes[t].members {
+        let s = world.sim(id);
+        if s.alive && s.is_adult() && !s.sits_out {
+            let power = social::fighting_power(s, division);
+            sum += camp::fort(world, s.camp) * power;
+            weight += power;
+        }
+    }
+    if weight > 0.0 { sum / weight } else { 0.0 }
+}
+
 /// Strength a tribe can expect to field in its own defence.
 fn defence(world: &World, t: usize) -> f32 {
     let turnout = defence_turnout(world.tribes[t].cohesion);
@@ -313,7 +339,7 @@ fn defence(world: &World, t: usize) -> f32 {
         .filter(|s| s.alive && s.is_adult() && !s.sits_out)
         .map(|s| social::fighting_power(s, world.tribes[t].customs[culture::DIVISION]))
         .sum();
-    power * turnout * HOME_ADVANTAGE
+    power * turnout * HOME_ADVANTAGE * fort_multiplier(tribe_fort(world, t))
 }
 
 /// Everyone defends their home; cohesion decides how many turn out.
@@ -375,6 +401,9 @@ fn war_stage(world: &mut World, a: usize) {
     // Measured before `activate` swaps this tribe out of `world.tribes`.
     let motives: Vec<Option<(usize, f32)>> = neighbours.iter().map(|&b| land_motive(world, a, b)).collect();
     let own_defence = defence(world, a);
+    // A whole band that attacks takes only its own fighting strength, not its
+    // home advantage or camp walls.
+    let own_band = own_defence / (HOME_ADVANTAGE * fort_multiplier(tribe_fort(world, a)));
     let related: Vec<f32> = neighbours.iter().map(|&b| relatedness(world, a, b)).collect();
     let will: Vec<f64> = related.iter().map(|&r| will_to_attack(world.tribes[a].mean_kin_preference, r)).collect();
     let attacker_customs: Vec<Customs> = neighbours.iter().map(|&b| war_customs(world, a, b)).collect();
@@ -421,7 +450,7 @@ fn war_stage(world: &mut World, a: usize) {
         options.push((i, Attack::Raid, raid * will[i]));
         if let Some((cell, want)) = motive {
             // Hunting grounds are taken and held by the whole band.
-            let odds = (attack_strength + own_defence / HOME_ADVANTAGE) / (guard * resisted).max(1.0);
+            let odds = (attack_strength + own_band) / (guard * resisted).max(1.0);
             let fight = LAND_RATE
                 * (0.5 + drive)
                 * want.min(1.5) as f64
@@ -430,7 +459,7 @@ fn war_stage(world: &mut World, a: usize) {
             options.push((i, Attack::Land(cell), fight * will[i]));
         }
         // A war of conquest is fought by the whole band, like a fight for land.
-        let band_odds = attack_strength.max(own_defence / HOME_ADVANTAGE) / (guard * resisted_conquest).max(1.0);
+        let band_odds = attack_strength.max(own_band) / (guard * resisted_conquest).max(1.0);
         if is_chief && relation < 0.0 && band_odds >= CONQUEST_ODDS && world.sim(leader).t(Trait::Ambition) >= 60.0 {
             let conquest = CONQUEST_RATE * drive * (band_odds / CONQUEST_ODDS).min(2.0) as f64 * hostility as f64;
             options.push((i, Attack::Conquest, conquest * will[i]));
@@ -504,7 +533,17 @@ fn war_stage(world: &mut World, a: usize) {
         if side.is_empty() { 0.0 } else { side.iter().map(|&id| world.sim(id).combat_power()).sum::<f32>() / side.len() as f32 }
     };
     let (ap, dp) = (avg_power(&party), avg_power(&defenders));
-    let won = battle(world, &party, &defenders, customs[culture::FEROCITY], their_ferocity);
+    let def_fort = match attack {
+        Attack::Raid => target.map_or(0.0, |c| camp::fort(world, c)),
+        _ => tribe_fort(world, b),
+    };
+    let won = battle(world, &party, &defenders, customs[culture::FEROCITY], their_ferocity, def_fort);
+    if def_fort >= 0.5 {
+        world.stats.fort_battles += 1;
+        if !won {
+            world.stats.fort_defender_wins += 1;
+        }
+    }
     record_farm_battle(world, a, b, ap, dp, won);
     let their_id = world.tribes[b].id;
     // A tribe that comes to kill makes worse enemies than one that hits and runs.
@@ -544,9 +583,10 @@ fn war_stage(world: &mut World, a: usize) {
 /// follows each side's combat power (defenders get a home advantage), and
 /// both sides take casualties, the losers far more. How bloody it gets depends
 /// on how fiercely custom has each side fight.
-fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId], att_ferocity: f32, def_ferocity: f32) -> bool {
+fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId], att_ferocity: f32, def_ferocity: f32, def_fort: f32) -> bool {
     let power = |side: &[SimId]| side.iter().map(|&id| world.sim(id).combat_power()).sum::<f32>();
-    let (att, def) = (power(attackers).powf(1.5), (power(defenders) * HOME_ADVANTAGE).powf(1.5));
+    let def_bonus = HOME_ADVANTAGE * fort_multiplier(def_fort);
+    let (att, def) = (power(attackers).powf(1.5), (power(defenders) * def_bonus).powf(1.5));
     let won = def <= 0.0 || world.rng.gen_bool((att / (att + def)) as f64);
     let (losers, winners) = if won { (defenders, attackers) } else { (attackers, defenders) };
     let (lose_f, win_f) = if won { (def_ferocity, att_ferocity) } else { (att_ferocity, def_ferocity) };
@@ -1289,6 +1329,24 @@ mod tests {
         assert_eq!(camp_raided(&w, 0), Some(1));
         assert!(in_camp(&w, 0, Some(1)).iter().all(|&id| w.sim(id).camp == 1));
         assert_eq!(in_camp(&w, 0, None), m);
+    }
+
+    #[test]
+    fn a_palisaded_camp_defends_better() {
+        let mut w = two_tribes();
+        w.cfg.camps = true;
+        w.cfg.war_prep = true;
+        let home = w.tribes[0].cells[0];
+        for id in w.tribes[0].members.clone() {
+            w.sim_mut(id).camp = home;
+        }
+        let bare = defence(&w, 0);
+        w.land.fort[home] = 1.0;
+        let walled = defence(&w, 0);
+        assert!((walled / bare - (1.0 + FORT_DEFENCE)).abs() < 1e-4, "walled {walled}, bare {bare}");
+        assert!(fort_multiplier(0.0) < fort_multiplier(0.5) && fort_multiplier(0.5) < fort_multiplier(1.0));
+        w.cfg.war_prep = false;
+        assert!((defence(&w, 0) - bare).abs() < 1e-4, "without war prep walls do nothing");
     }
 
     #[test]

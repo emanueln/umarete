@@ -422,12 +422,19 @@ pub struct Stats {
     pub farmer_free: f64,
     pub farmer_craft: f64,
     pub farmer_train: f64,
+    pub farmer_fort: f64,
     pub farmer_heavy: u64,
     pub forager_turns: u64,
     pub forager_free: f64,
     pub forager_craft: f64,
     pub forager_train: f64,
+    pub forager_fort: f64,
     pub forager_heavy: u64,
+    /// Work-months spent on camp palisades, and battles where defenders had a
+    /// half-built or better palisade and won.
+    pub fort_time: f64,
+    pub fort_battles: u32,
+    pub fort_defender_wins: u32,
     /// Heavy war gear completed over the run.
     pub heavy_built: [u32; 3],
     /// Land fights and conquests where one side farmed more: [more_farming_won, less_farming_won].

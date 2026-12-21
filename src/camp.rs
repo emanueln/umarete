@@ -57,6 +57,10 @@ pub const FAT_SEASON: f32 = 1.15;
 /// Food each adult can carry, and the room a tool or garment takes of it.
 const CARRY: f32 = 3.0;
 const GOODS_ROOM: f32 = 0.25;
+/// Work-months of free time needed to raise a full palisade at a camp.
+pub const FORT_WORK: f32 = 4.0;
+/// Share of a full palisade that weathers away each month.
+pub const FORT_DECAY: f32 = 0.01;
 
 /// Steps between two parcels.
 pub fn distance(world: &World, a: usize, b: usize) -> usize {
@@ -154,6 +158,14 @@ fn room(world: &World, members: &[SimId]) -> f32 {
 
 fn put_by(world: &World, members: &[SimId]) -> f32 {
     members.iter().map(|&id| world.sim(id).store + world.sim(id).grain).sum()
+}
+
+/// How strong the palisade at a camp parcel is, 0 to 1.
+pub fn fort(world: &World, camp: usize) -> f32 {
+    if !world.cfg.camps || !world.cfg.war_prep || camp == NO_CAMP {
+        return 0.0;
+    }
+    world.land.fort.get(camp).copied().unwrap_or(0.0).clamp(0.0, 1.0)
 }
 
 /// Whether two sims live in the same camp.
@@ -377,6 +389,11 @@ pub fn camp_stage(world: &mut World) {
     for &id in &world.tribe.members.clone() {
         world.sim_mut(id).moving = 0.0;
     }
+    if world.cfg.war_prep {
+        for c in world.tribe.cells.clone() {
+            world.land.fort[c] = (world.land.fort[c] - FORT_DECAY).max(0.0);
+        }
+    }
     settle_members(world);
     join(world);
     if !gathered(world) {
@@ -538,6 +555,18 @@ mod tests {
         let efforts = wild::efforts_by_source(&w, &m);
         let best = best_worked(&w);
         assert!(prospect(&w, &m, &efforts, 0, best) > prospect(&w, &m, &efforts, 15, best));
+    }
+
+    #[test]
+    fn camp_palisades_weather_away_and_need_war_prep() {
+        let (mut w, _m) = world();
+        w.cfg.war_prep = true;
+        w.land.fort[5] = 0.5;
+        camp_stage(&mut w);
+        assert!((w.land.fort[5] - (0.5 - FORT_DECAY)).abs() < 1e-5);
+        assert!((fort(&w, 5) - w.land.fort[5]).abs() < 1e-5);
+        w.cfg.war_prep = false;
+        assert_eq!(fort(&w, 5), 0.0);
     }
 
     #[test]

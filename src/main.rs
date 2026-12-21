@@ -99,7 +99,8 @@ struct Cli {
     /// than they need.
     #[arg(long)]
     no_restraint: bool,
-    /// No free-time war training or labor-intensive war gear.
+    /// No free-time war training, labor-intensive war gear, its commissions
+    /// or camp fortifications.
     #[arg(long)]
     no_war_prep: bool,
     /// Write the yearly time series of every run to this CSV file.

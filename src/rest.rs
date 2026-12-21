@@ -40,6 +40,8 @@ const PROJECT_DECAY: f32 = 0.02;
 const HEAVY_COMMISSION_RATE: f64 = 0.15;
 /// Food a craftsman earns per work-month of commissioned heavy gear.
 const HEAVY_WAGE_PER_MONTH: f32 = 0.1;
+/// Share of free time left after gear that a knower gives to their camp's palisade.
+const FORT_SHARE: f32 = 0.5;
 
 #[derive(Default)]
 struct Share {
@@ -223,8 +225,8 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
 /// Allocate each living adult's unallocated free time after foraging, farming
 /// and tinkering. Adults put free time into building labor-intensive war gear
 /// they know how to make (their own, or a patron's commission), then into
-/// training for war (driven by threat, ferocity, ambition and loyalty), and
-/// rest the remainder.
+/// their camp's palisade, then into training for war (driven by threat,
+/// ferocity, ambition and loyalty), and rest the remainder.
 pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
     let my_id = world.tribe.id;
     let threat = world
@@ -239,6 +241,11 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
     if world.cfg.war_prep {
         assign_heavy_commissions(world, members, work);
     }
+    let pending: Vec<(SimId, Artifact)> = if world.cfg.war_prep {
+        members.iter().filter_map(|&id| world.sim(id).project.map(|p| (p.recipient, p.artifact))).collect()
+    } else {
+        Vec::new()
+    };
     for (&id, &w) in members.iter().zip(work) {
         let s0 = world.sim(id);
         if !s0.alive || !s0.is_adult() {
@@ -256,9 +263,22 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             .or_else(|| {
                 Artifact::ALL
                     .into_iter()
-                    .find(|&a| a.is_heavy() && tech::knows(s0.knows, a.tech()) && !tech::has(&s0.goods, a))
+                    .find(|&a| {
+                        a.is_heavy()
+                            && tech::knows(s0.knows, a.tech())
+                            && !tech::has(&s0.goods, a)
+                            && !pending.contains(&(id, a))
+                    })
                     .map(|artifact| Project { artifact, progress: 0.0, recipient: id, payer: None })
             });
+        let camp = s0.camp;
+        let fort_now = if world.cfg.camps && camp != camp::NO_CAMP {
+            world.land.fort.get(camp).copied().unwrap_or(0.0).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let knows_fort = tech::knows(s0.knows, tech::Tech::Fortification);
+        let camps_on = world.cfg.camps;
         world.sim_mut(id).free_time = free;
         world.stats.free_time += free as f64;
         if is_farmer {
@@ -315,6 +335,20 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         } else {
             s.project = None;
         }
+        // Camp palisades: knowers give part of what is left to their camp's wall.
+        let mut fort_built = 0.0f32;
+        if free_left > 0.0
+            && !s.is_bound(month)
+            && s.starvation <= TRAIN_RESERVE
+            && camps_on
+            && camp != camp::NO_CAMP
+            && knows_fort
+            && fort_now < 1.0
+        {
+            let needed = (1.0 - fort_now) * camp::FORT_WORK;
+            fort_built = (free_left * FORT_SHARE).min(needed);
+            free_left -= fort_built;
+        }
         let mut trained = 0.0f32;
         if free_left > 0.0 && !s.is_bound(month) && !s.sits_out && s.starvation <= TRAIN_RESERVE {
             let fights = culture::fights(s, division);
@@ -354,15 +388,21 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
                 world.stats.heavy_commissions[index] += 1;
             }
         }
+        if fort_built > 0.0 {
+            world.land.fort[camp] = (fort_now + fort_built / camp::FORT_WORK).min(1.0);
+            world.stats.fort_time += fort_built as f64;
+        }
         world.stats.craft_time += crafted as f64;
         world.stats.train_time += trained as f64;
         if is_farmer {
             world.stats.farmer_craft += crafted as f64;
             world.stats.farmer_train += trained as f64;
+            world.stats.farmer_fort += fort_built as f64;
             world.stats.farmer_heavy += heavy;
         } else {
             world.stats.forager_craft += crafted as f64;
             world.stats.forager_train += trained as f64;
+            world.stats.forager_fort += fort_built as f64;
             world.stats.forager_heavy += heavy;
         }
     }
@@ -572,6 +612,35 @@ mod tests {
         assert_eq!(w.stats.heavy_commission_food, 0.0);
         assert_eq!(w.sim(payer).store, store);
         assert_eq!(w.sim(builder).project, None);
+    }
+
+    #[test]
+    fn knowers_build_a_palisade_at_their_camp_from_free_time() {
+        let (mut w, m) = world();
+        w.cfg.camps = true;
+        let camp = 0usize;
+        w.tribe.cells = vec![camp];
+        let builder = m[0];
+        for &id in &m {
+            (w.sim_mut(id).camp, w.sim_mut(id).starvation) = (camp, -1.0);
+        }
+        w.sim_mut(builder).knows = tech::with(&[tech::Tech::Fortification]);
+        let work = vec![0.2, 1.0, 1.0, 1.0, 1.0, 1.0];
+        spend_free_time(&mut w, &m, &work);
+        let built = w.stats.fort_time as f32;
+        assert!(built > 0.0);
+        assert!((w.land.fort[camp] - built / camp::FORT_WORK).abs() < 1e-5);
+
+        // Without a knower nobody builds walls.
+        let (mut w, m) = world();
+        w.cfg.camps = true;
+        w.tribe.cells = vec![camp];
+        for &id in &m {
+            (w.sim_mut(id).camp, w.sim_mut(id).starvation) = (camp, -1.0);
+        }
+        spend_free_time(&mut w, &m, &vec![0.2; m.len()]);
+        assert_eq!(w.land.fort[camp], 0.0);
+        assert_eq!(w.stats.fort_time, 0.0);
     }
 
     #[test]

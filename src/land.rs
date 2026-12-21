@@ -47,6 +47,8 @@ pub struct Land {
     /// from it since the watch was last set (see `guard`).
     pub watch: Vec<f32>,
     pub poached: Vec<f32>,
+    /// Strength of the camp palisade on each parcel, 0 to 1 (see `camp`).
+    pub fort: Vec<f32>,
     /// Id of the tribe holding each parcel, or NO_OWNER.
     pub owner: Vec<u32>,
 }
@@ -66,6 +68,7 @@ impl Land {
             wild: None,
             watch: vec![0.0; n],
             poached: vec![0.0; n],
+            fort: vec![0.0; n],
             owner: vec![NO_OWNER; n],
         };
         land.season_phase = land.regional_noise(rng).into_iter().map(|v| v * SEASON_SHIFT).collect();

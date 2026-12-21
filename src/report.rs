@@ -1,5 +1,6 @@
 //! Text reports and CSV output.
 
+use crate::camp;
 use crate::culture;
 use crate::genes::Trait;
 use crate::politics::{ElectionMethod, Policy};
@@ -274,6 +275,18 @@ pub fn print_run(world: &World) {
             "Heavy commissions: {} for patrons themselves, {} for clients ({} food paid from stores)",
             s.heavy_commissions[0], s.heavy_commissions[1], s.heavy_commission_food
         );
+        if world.cfg.camps {
+            let (camps, fortified, mean, on_farm, elsewhere) = camp_forts(world);
+            println!(
+                "Fortifications: {fortified}/{camps} camps palisaded (avg {mean:.2}); farming camps avg {on_farm:.2} vs {elsewhere:.2} elsewhere; {:.1}% of adult-months on walls (farmers {:.1}%, foragers {:.1}%); defenders behind half-built or better walls won {} of {} battles ({:.0}%)",
+                100.0 * s.fort_time / s.adult_turns.max(1) as f64,
+                100.0 * s.farmer_fort / s.farmer_turns.max(1) as f64,
+                100.0 * s.forager_fort / s.forager_turns.max(1) as f64,
+                s.fort_defender_wins,
+                s.fort_battles,
+                pct(s.fort_defender_wins, s.fort_battles)
+            );
+        }
         println!(
             "War prep: farmers {:.0}% free ({:.1}% crafting, {:.1}% training, {:.2} heavy gear each) vs foragers {:.0}% free ({:.1}% crafting, {:.1}% training, {:.2} heavy gear each); built {} shields, {} armor, {} bronze weapons",
             100.0 * s.farmer_free / s.farmer_turns.max(1) as f64,
@@ -583,17 +596,90 @@ pub fn print_comparison(worlds: &[World]) {
         sum(&|s| s.heavy_commissions[1]),
     );
     println!(
-        "Free time: farmers {:.1}% free ({:.2}% craft, {:.2}% train, {:.3} heavy gear) vs foragers {:.1}% free ({:.2}% craft, {:.2}% train, {:.3} heavy gear)",
+        "Free time: farmers {:.1}% free ({:.2}% craft, {:.2}% train, {:.2}% palisades, {:.3} heavy gear) vs foragers {:.1}% free ({:.2}% craft, {:.2}% train, {:.2}% palisades, {:.3} heavy gear)",
         100.0 * sum64(&|s| s.farmer_free) / ft,
         100.0 * sum64(&|s| s.farmer_craft) / ft,
         100.0 * sum64(&|s| s.farmer_train) / ft,
+        100.0 * sum64(&|s| s.farmer_fort) / ft,
         sumu64(&|s| s.farmer_heavy) as f64 / ft,
         100.0 * sum64(&|s| s.forager_free) / gt,
         100.0 * sum64(&|s| s.forager_craft) / gt,
         100.0 * sum64(&|s| s.forager_train) / gt,
+        100.0 * sum64(&|s| s.forager_fort) / gt,
         sumu64(&|s| s.forager_heavy) as f64 / gt,
     );
+    let fort_battles = sum(&|s| s.fort_battles);
+    let fort_wins = sum(&|s| s.fort_defender_wins);
+    let (mut forts, mut fortified, mut fort_sum, mut fort_farm, mut farm_n, mut fort_other, mut other_n) = (0u32, 0u32, 0.0f32, 0.0f32, 0u32, 0.0f32, 0u32);
+    for w in worlds {
+        let (c, f, m, farm, other) = camp_forts(w);
+        forts += c as u32;
+        fortified += f as u32;
+        fort_sum += m * c as f32;
+        // Recover farm/other averages by weighting their counts only where present.
+        let (nf, no) = camp_kinds(w);
+        fort_farm += farm * nf as f32;
+        farm_n += nf as u32;
+        fort_other += other * no as f32;
+        other_n += no as u32;
+    }
+    println!(
+        "Fortifications: {fortified}/{forts} camps palisaded (avg {:.2}); farming camps avg {:.2} vs {:.2} elsewhere; defenders behind half-built or better walls won {fort_wins} of {fort_battles} battles ({:.0}%)",
+        fort_sum / forts.max(1) as f32,
+        fort_farm / farm_n.max(1) as f32,
+        fort_other / other_n.max(1) as f32,
+        pct(fort_wins, fort_battles)
+    );
     print_winners(worlds);
+}
+
+/// Occupied camps, how many are at least half palisaded, average palisade
+/// strength, and averages at camps whose adults farm and at the rest.
+fn camp_forts(world: &World) -> (usize, usize, f32, f32, f32) {
+    let mut camps: std::collections::BTreeMap<usize, bool> = Default::default();
+    for t in &world.tribes {
+        for &id in &t.members {
+            let s = world.sim(id);
+            if !s.alive || !s.is_born() || s.camp == camp::NO_CAMP {
+                continue;
+            }
+            let farming = s.is_adult() && (!s.fields.is_empty() || s.partner.is_some_and(|p| !world.sim(p).fields.is_empty()));
+            *camps.entry(s.camp).or_insert(false) |= farming;
+        }
+    }
+    let (mut fortified, mut sum, mut farm, mut farm_n, mut other, mut other_n) = (0usize, 0.0f32, 0.0f32, 0usize, 0.0f32, 0usize);
+    for (&c, &is_farm) in &camps {
+        let f = camp::fort(world, c);
+        sum += f;
+        if f >= 0.5 {
+            fortified += 1;
+        }
+        if is_farm {
+            farm += f;
+            farm_n += 1;
+        } else {
+            other += f;
+            other_n += 1;
+        }
+    }
+    let n = camps.len();
+    (n, fortified, sum / n.max(1) as f32, farm / farm_n.max(1) as f32, other / other_n.max(1) as f32)
+}
+
+/// Number of farming and non-farming occupied camps.
+fn camp_kinds(world: &World) -> (usize, usize) {
+    let mut camps: std::collections::BTreeMap<usize, bool> = Default::default();
+    for t in &world.tribes {
+        for &id in &t.members {
+            let s = world.sim(id);
+            if !s.alive || !s.is_born() || s.camp == camp::NO_CAMP {
+                continue;
+            }
+            let farming = s.is_adult() && (!s.fields.is_empty() || s.partner.is_some_and(|p| !world.sim(p).fields.is_empty()));
+            *camps.entry(s.camp).or_insert(false) |= farming;
+        }
+    }
+    camps.values().fold((0, 0), |(f, o), &farm| if farm { (f + 1, o) } else { (f, o + 1) })
 }
 
 fn thefts_per_100(thefts: u32, adult_months: u32) -> f32 {
