@@ -320,8 +320,8 @@ const TINKER_RESERVE: f32 = -0.3;
 /// Monthly chance to tinker at inventiveness 100; scales with its square.
 const TINKER_RATE: f64 = 0.5;
 /// Chance that a month of tinkering at inventiveness 50 produces an invention,
-/// about once in a lifetime of tinkering; scales with the square of inventiveness.
-const INVENT_CHANCE: f64 = 1e-3;
+/// for about one in twenty who tinkered all their life; scales with the square of inventiveness.
+const INVENT_CHANCE: f64 = 1e-4;
 /// Prestige for an invention, and for teaching anyone outside the family.
 const INVENT_PRESTIGE: f32 = 5.0;
 const TEACH_PRESTIGE: f32 = 1.0;
@@ -938,8 +938,8 @@ mod tests {
 
     #[test]
     fn invention_chance_scales_with_squared_inventiveness() {
-        assert_eq!(invention_chance(0.5), 1e-3);
-        assert_eq!(invention_chance(1.0), 4e-3);
+        assert_eq!(invention_chance(0.5), INVENT_CHANCE);
+        assert_eq!(invention_chance(1.0), 4.0 * INVENT_CHANCE);
     }
 
     #[test]

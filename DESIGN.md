@@ -910,8 +910,12 @@ materials when the tribe's custom allows it and their store can pay; the
 tinkerer's food debt is left alone. Whether valuing innovation pays is left for
 the simulation to answer. It is aimed
 at a random technique the sim doesn't know but could (its prerequisites known),
-and succeeds with a chance of `0.001 × (inventiveness / 50)²`: roughly once in
-a lifetime of tinkering at inventiveness 50. An inventor gains prestige. The first person
+and succeeds with a chance of `0.0001 × (inventiveness / 50)²`: at inventiveness
+50, about one in twenty of those who tinkered all their life. In 12 runs of 1,000 years
+half the worlds first had smoking by year 100, cordage by 150, cultivation by
+570, herding by 660 and bronze weapons by 840; four in twelve were farming in
+earnest at the end. Figures elsewhere in this document from long runs are from when inventing
+was ten times as likely, so farming began far sooner in them. An inventor gains prestige. The first person
 to invent each technique, and their tribe, are recorded in the report.
 
 **Crafting**: after tinkering, an adult with at least 0.3 months of food in

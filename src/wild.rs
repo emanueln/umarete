@@ -764,7 +764,10 @@ mod tests {
         let tinker = |fire: bool| {
             let (mut w, m) = world(4);
             w.cfg.fire = fire;
-            for _ in 0..20_000 {
+            // Fire is all that is left to work out.
+            let rest: Vec<Tech> = Tech::ALL.into_iter().filter(|&t| t != Tech::Fire).collect();
+            w.sim_mut(m[0]).knows = tech::with(&rest);
+            for _ in 0..40_000 {
                 // Kept fed and inventive, so only the setting can hold them back.
                 w.sim_mut(m[0]).traits.set(Trait::Inventiveness, 100.0);
                 w.sim_mut(m[0]).starvation = -1.0;
