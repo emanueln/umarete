@@ -83,8 +83,8 @@ source has a stock, from 0 to 1, that shrinks with what is taken and grows back:
 | Source | Growth a month when scarce | On offer when untouched |
 | --- | --- | --- |
 | big game | 2.5% | 3.5x what it can keep giving |
-| small game and fish | 8% | 2.5x |
-| plants | 20% | 2.2x |
+| small game and fish | 8% | 9x |
+| plants | 20% | 8x |
 
 A stock yields the most when about half full, and then what a parcel gives adds up to its
 `fertility x weather` as above. Taken below that, it gives less for years:
@@ -92,6 +92,12 @@ plants recover in a couple of years, herds in decades. 1% of the difference betw
 neighbouring parcels wanders across each month. A tribe on
 depleted land counts as more crowded, and range shifts, claims and fights over
 land go by what a parcel is worth now.
+
+**Picked over**: the ripe plants and small game around a camp run out within
+weeks, long before the stocks do. Taking a whole month's offer from a parcel
+strips it, a part strips that much of what was left, and 15% of what is missing
+is back each month. So people never find the full 8 or 9 times day to day, but
+a camp that moves to fresh ground does. Big game has only its slow stock.
 
 **Splitting the month**: everyone divides their foraging time between the three by
 the square of how well each has paid lately, times how good they are at it, times
@@ -116,14 +122,17 @@ A tribe lives in one or more camps, each on one of its parcels. Everyone
 belongs to one: children camp with whoever raises them, wives with their
 husbands, and a newcomer with their patron, parents or the chief.
 
-**Foraging**: people go to the parcels near their own camp first (a parcel 1
-step out draws them 1/1.15 as much, 2 steps 1/1.3, and so on), so the ground
-around a camp wears down first. All camps draw on the same wild food.
+**Foraging**: people live off the ground around their own camp. A parcel is
+about 8 km across, so gatherers and trappers work mostly the one they camp on
+(a parcel 1 step out draws them 0.3 times as much, 2 steps 0.05 times, further
+not at all), while hunters stay out overnight and range up to 3 steps (0.7, 0.4
+and 0.2 times). The ground around a camp is soon picked over, and camps near each other
+get in each other's way.
 
 **Walking** costs time. The land's yield already allows for ordinary walking,
-so a camp on the tribe's best placed spot loses nothing. One whose surroundings
-are worn out, or that sits off to one side, loses the difference. A field more
-than 2 steps from camp gets less tending the further it is.
+so a camp on evenly good ground loses nothing. One whose surroundings are worn
+out loses the difference. A field more than 2 steps from camp gets less tending
+the further it is.
 
 **Splitting**: a camp with more people than the ground at and next to it feeds
 may split (20% a month outside the good season). A lieutenant leads their
@@ -135,12 +144,17 @@ parcel's ground may join, and people of different camps meet freely. Any time
 of year, a camp of fewer than 3 adults joins the nearest one.
 
 **Moving**: once a month a camp's head compares what it can expect to eat here,
-wild food and crops, with parcels up to 3 steps away that no other camp is on.
+wild food in reach, less what the tribe's other camps take of it, and crops,
+with parcels up to 3 steps away that no other camp is on.
 It moves if another looks at least 5% better and the gain over six months beats
-what moving costs: 15% of a month's foraging for each step, and whatever food
+what moving costs: 7% of a month's foraging (2 days) for each step, and whatever food
 and grain people can't carry (3 each, less room for their goods). A camp that
 can expect 1.3 times what it needs doesn't look further. Nobody decides to
 settle. Plenty, nearby fields and large stores each make moving not worth it.
+In 48 runs of 300 years foraging camps move about 1.3 times a year, those
+with a few fields 0.6 times, and those that get over half their food from
+fields once in 20 years or more. Moving keeps about as many people alive as
+foraging the whole territory evenly did, and leaves more wild food standing.
 
 **Distance**:
 
@@ -358,9 +372,8 @@ each spot, given the grass others' herds leave there, less the animals it would
 lose where there is too little, over the next 6 months. That matters to it even
 with plenty to eat, since animals are savings that don't spoil. Animals walk, and
 carry stores: 0.1 food for each goat and 1 for each head of cattle, on average
-over the herd. So herders move more than others, but still seldom: stores hold
-most camps in place, and where grass is scarce people give up herding sooner
-than they take to wandering.
+over the herd. Camps with herds move about as often as foragers, who also have
+to follow their food.
 
 **Theft**: someone hungry may take as many animals as it takes to still their
 hunger (up to 2 months of food) and slaughter them; what is left over goes into

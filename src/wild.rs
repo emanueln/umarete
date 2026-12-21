@@ -36,10 +36,16 @@ const MIX_SPREAD: f32 = 0.9;
 /// come back, plants a couple of years.
 const REGROWTH: [f32; SOURCES] = [0.025, 0.08, 0.2];
 /// What could be taken from untouched land in a month, next to what it can
-/// keep giving. Big game is easiest to take too much of.
-const ABUNDANCE: [f32; SOURCES] = [3.5, 2.5, 2.2];
+/// keep giving. Small game and plants near a camp are soon picked over, so what
+/// people find day to day is far less than that.
+const ABUNDANCE: [f32; SOURCES] = [3.5, 9.0, 8.0];
 /// Share of the difference to neighbouring parcels that wanders in each month.
 const WANDERING: f32 = 0.01;
+/// How much of a parcel is picked over by taking a whole month's offer, and
+/// the share of that which is back each month. Herds of big game only have
+/// their stock, which takes years to come back.
+const PICKING: [f32; SOURCES] = [0.0, 1.0, 1.0];
+const RIPENING: f32 = 0.15;
 /// How sharply people turn to what pays best.
 const CHOOSINESS: f32 = 2.0;
 /// Effort of an adult of middling ability, as in `Sim::effort`.
@@ -70,6 +76,9 @@ pub struct Wild {
     pub mix: Vec<[f32; SOURCES]>,
     /// How full each source is, 0 to 1.
     pub stock: Vec<[f32; SOURCES]>,
+    /// How far each source is picked over for now, 0 to 1: the ripe plants
+    /// gathered and the small game trapped or scared off.
+    pub picked: Vec<[f32; SOURCES]>,
     /// Share of the plant food that is wild grain, which keeps.
     pub grain: Vec<f32>,
 }
@@ -90,7 +99,7 @@ impl Wild {
         sorted.sort_by(|a, b| b.total_cmp(a));
         let bar = sorted[((parcels as f32 * GRAIN_PARCELS) as usize).min(parcels - 1)];
         let grain = stands.iter().map(|&x| if x > bar { GRAIN_SHARE } else { 0.0 }).collect();
-        Wild { mix, stock: vec![[1.0; SOURCES]; parcels], grain }
+        Wild { mix, stock: vec![[1.0; SOURCES]; parcels], picked: vec![[0.0; SOURCES]; parcels], grain }
     }
 
     /// Share of what a parcel's wild food could sustain that it still can.
@@ -139,6 +148,9 @@ pub fn regrow(land: &mut Land) {
             let wandering = if burned && k == BIG { WANDERING * BURN_WANDERING } else { WANDERING };
             stock[k] = (s + growth * s * (land.uncrowded(c, k) - s) + wandering * (next_door - s)).clamp(0.0, 1.0);
         }
+    }
+    for picked in wild.picked.iter_mut().flatten() {
+        *picked *= 1.0 - RIPENING;
     }
     for b in &mut land.burned {
         *b = b.saturating_sub(1);
@@ -304,7 +316,7 @@ pub fn efforts_by_source(world: &World, members: &[SimId]) -> [f32; SOURCES] {
 /// of what regrows and what the fire drew in, fading as the pulse expires.
 fn offer(land: &Land, wild: &Wild, c: usize, k: usize) -> f32 {
     let pulse = 1.0 + BURN_OFFER[k] * burn_frac(land, c);
-    sustainable(land, wild, c, k) * land.weather[c] * ABUNDANCE[k] * wild.stock[c][k] * pulse
+    sustainable(land, wild, c, k) * land.weather[c] * ABUNDANCE[k] * wild.stock[c][k] * (1.0 - wild.picked[c][k]) * pulse
 }
 
 /// What a parcel has to give foragers now, of everything.
@@ -315,25 +327,53 @@ pub fn standing(world: &World, c: usize) -> f32 {
     }
 }
 
-/// Wild food a camp could expect in a month for this much effort, getting this
-/// share of its time to foraging.
-pub fn expected(world: &World, efforts: &[f32; SOURCES], time: f32) -> f32 {
+/// How hard the other camps of the tribe press on each of its parcels, in people.
+pub fn pressed(world: &World, others: &[(usize, usize)]) -> Vec<[f32; SOURCES]> {
+    let on = |c: usize, k: usize| others.iter().map(|&(camp, people)| people as f32 * camp::pull(world, camp, c, k)).sum();
+    world.tribe.cells.iter().map(|&c| std::array::from_fn(|k| on(c, k))).collect()
+}
+
+/// Wild food `people` could expect in a month from a camp on a parcel, for this
+/// much effort, getting this share of its time to foraging: from the ground in
+/// reach, less what other camps take of it (`pressed`).
+pub fn expected(world: &World, efforts: &[f32; SOURCES], time: f32, camp: usize, people: usize, pressed: &[[f32; SOURCES]]) -> f32 {
     let cells = &world.tribe.cells;
     let season = world.land.season_of(cells, world.month);
-    let take = |effort: f32, offered: f32| offered * (1.0 - (-effort / offered.max(1e-6)).exp());
     let Some(wild) = &world.land.wild else {
-        return take(efforts[0] * time, (world.land.wild_capacity(cells) * food::FOOD_PER_CAPACITY * season).max(0.01));
+        let offered = (world.land.wild_capacity(cells) * food::FOOD_PER_CAPACITY * season).max(0.01);
+        return offered * taken_of(efforts[0] * time / offered);
     };
     (0..SOURCES)
         .map(|k| {
-            let offered = cells.iter().map(|&c| offer(&world.land, wild, c, k)).sum::<f32>() * season;
-            take(efforts[k] * time, offered.max(1e-6))
+            // Our share of what each parcel in reach offers, and how near it is.
+            let ours: Vec<(f32, f32)> = cells
+                .iter()
+                .zip(pressed)
+                .map(|(&c, others)| (c, camp::pull(world, camp, c, k), others[k]))
+                .filter(|x| x.1 > 0.0)
+                .map(|(c, pull, others)| {
+                    let share = people as f32 * pull / (people as f32 * pull + others);
+                    (offer(&world.land, wild, c, k) * season * share, pull)
+                })
+                .collect();
+            let total: f32 = ours.iter().map(|(o, pull)| o * pull).sum();
+            if total <= 0.0 {
+                return 0.0;
+            }
+            // Each parcel gets effort by what it offers and how near it is.
+            ours.iter().map(|&(o, pull)| o * taken_of(efforts[k] * time * pull / total)).sum()
         })
         .sum()
 }
 
-/// What each member brings home. Each source gives diminishing returns, like
-/// the land as a whole does without depletion, and shrinks by what is taken.
+/// Share of what is on offer that this much effort for each unit of it brings in.
+fn taken_of(effort: f32) -> f32 {
+    1.0 - (-effort).exp()
+}
+
+/// What each member brings home from the ground around their camp. Each source
+/// on each parcel gives diminishing returns, like the land as a whole does
+/// without depletion, and shrinks by what is taken.
 /// Ripe wild grain goes into the gatherer's own granary; the rest is returned,
 /// and noted by source in `hauls`.
 pub fn harvest(world: &mut World, members: &[SimId], work: &[f32], hauls: &mut [[f32; diet::SOURCES]]) -> Vec<f32> {
@@ -357,44 +397,75 @@ pub fn harvest(world: &mut World, members: &[SimId], work: &[f32], hauls: &mut [
     let mut grain = vec![0.0f32; members.len()];
     let mut returns = [0.0f32; SOURCES];
     for k in 0..SOURCES {
-        let on_offer: Vec<(usize, f32)> = world.tribe.cells.iter().map(|&c| (c, offer(land, &wild, c, k))).collect();
-        let offered = on_offer.iter().map(|x| x.1).sum::<f32>() * season * niches;
+        let on_offer: Vec<(usize, f32)> = world.tribe.cells.iter().map(|&c| (c, offer(land, &wild, c, k) * season * niches)).collect();
         let worked: Vec<f32> = efforts.iter().zip(&reach).map(|(e, r)| e[k] * r).collect();
         let effort: f32 = worked.iter().sum();
-        // Foragers go where a day out from their camp brings most, so parcels
-        // near camps are worn down first.
-        let mut shares = vec![0.0f32; on_offer.len()];
-        for (g, &camp) in camps.iter().enumerate() {
-            let theirs: f32 = worked.iter().zip(&group).filter(|x| *x.1 == g).map(|x| x.0).sum();
-            let pulled: Vec<f32> = on_offer.iter().map(|&(c, offer)| offer * camp::pull(world, camp, c)).collect();
-            let near: f32 = pulled.iter().sum();
-            let part = if effort > 0.0 { theirs / effort } else { 1.0 / camps.len() as f32 };
-            for (share, p) in shares.iter_mut().zip(pulled) {
-                *share += part * (p * season * niches / (near * season * niches).max(1e-6));
-            }
+        // Foragers go where a day out from their camp brings most, so the
+        // parcels around a camp are worn down first, and camps near each other
+        // get in each other's way. Even where nobody goes, count what a little
+        // work would bring in.
+        let mut theirs = vec![0.0f32; camps.len()];
+        for (w, &g) in worked.iter().zip(&group) {
+            theirs[g] += w;
         }
-        // What a little work here brings in, even if nobody is doing it now.
-        let full = effort.max(0.01) / offered.max(1e-6);
-        let per_effort = (1.0 - (-full).exp()) / full;
-        returns[k] = per_effort;
-        let taken = effort * per_effort;
-        if taken <= 0.0 {
+        let least = 0.01 / camps.len() as f32;
+        // For each camp, the parcels it reaches with its share of effort on each.
+        let goes: Vec<Vec<(usize, f32)>> = camps
+            .iter()
+            .map(|&camp| {
+                let pulled: Vec<(usize, f32)> =
+                    on_offer.iter().enumerate().map(|(i, &(c, o))| (i, o * camp::pull(world, camp, c, k))).filter(|x| x.1 > 0.0).collect();
+                let near: f32 = pulled.iter().map(|x| x.1).sum();
+                pulled.into_iter().map(|(i, p)| (i, p / near.max(1e-9))).collect()
+            })
+            .collect();
+        let mut pressure = vec![0.0f32; on_offer.len()];
+        for (cells, e) in goes.iter().zip(&theirs) {
+            cells.iter().for_each(|&(i, share)| pressure[i] += share * e.max(least));
+        }
+        // What a unit of effort brings in on each parcel.
+        let yields: Vec<f32> = pressure
+            .iter()
+            .zip(&on_offer)
+            .map(|(&e, x)| {
+                let full = e / x.1.max(1e-6);
+                if full > 1e-4 { taken_of(full) / full } else { 1.0 }
+            })
+            .collect();
+        let mut per_effort = vec![0.0f32; camps.len()];
+        let mut from_grain = vec![0.0f32; camps.len()];
+        let mut taken = vec![0.0f32; on_offer.len()];
+        for (g, cells) in goes.iter().enumerate() {
+            for &(i, share) in cells {
+                let got = share * yields[i];
+                per_effort[g] += got;
+                taken[i] += theirs[g] * got;
+                if k == PLANTS && ripe {
+                    from_grain[g] += got * wild.grain[on_offer[i].0];
+                }
+            }
+            from_grain[g] /= per_effort[g].max(1e-9);
+        }
+        let weight = |g: usize| theirs[g].max(least);
+        returns[k] = (0..camps.len()).map(|g| weight(g) * per_effort[g]).sum::<f32>() / (0..camps.len()).map(weight).sum::<f32>().max(1e-9);
+        if effort <= 0.0 {
             continue;
         }
-        world.stats.wild_food[k] += taken as f64;
-        let mut from_grain = 0.0;
-        for ((c, _), share) in on_offer.into_iter().zip(shares) {
-            if k == PLANTS && ripe {
-                from_grain += share * wild.grain[c];
+        world.stats.wild_food[k] += taken.iter().sum::<f32>() as f64;
+        for (&(c, offered), taken) in on_offer.iter().zip(&taken) {
+            if offered > 0.0 {
+                let picked = &mut wild.picked[c][k];
+                *picked += (1.0 - *picked) * PICKING[k] * taken / offered;
             }
             let whole = whole(land, &wild, c, k);
             if whole > 0.0 {
-                wild.stock[c][k] = (wild.stock[c][k] - taken * share / whole).max(0.0);
+                wild.stock[c][k] = (wild.stock[c][k] - taken / whole).max(0.0);
             }
         }
         for (i, e) in efforts.iter().enumerate() {
-            let got = e[k] * reach[i] * per_effort;
-            let keeps = if from_grain > 0.0 && stores_wild_grain(world, members[i]) { got * from_grain } else { 0.0 };
+            let g = group[i];
+            let got = e[k] * reach[i] * per_effort[g];
+            let keeps = if from_grain[g] > 0.0 && stores_wild_grain(world, members[i]) { got * from_grain[g] } else { 0.0 };
             food[i] += got - keeps;
             by_source[i][k] = got - keeps;
             grain[i] += keeps;
@@ -699,5 +770,16 @@ mod tests {
             burn_stage(&mut w);
         }
         assert_eq!(w.stats.fires_set, 0);
+    }
+
+    #[test]
+    fn picked_over_ground_is_back_within_a_year() {
+        let (mut w, _) = world(4);
+        let on_offer = |w: &World| offer(&w.land, w.land.wild.as_ref().unwrap(), 4, PLANTS);
+        w.land.wild.as_mut().unwrap().picked[4] = [0.8; SOURCES];
+        let stripped = on_offer(&w);
+        (0..12).for_each(|_| regrow(&mut w.land));
+        assert!(stripped < 0.25 * on_offer(&w), "{stripped} {}", on_offer(&w));
+        assert!(w.land.wild.as_ref().unwrap().picked[4][PLANTS] < 0.15);
     }
 }

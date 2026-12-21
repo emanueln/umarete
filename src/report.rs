@@ -265,6 +265,7 @@ pub fn print_run(world: &World) {
             stay(0),
             s.left_behind
         );
+        print_moves(std::slice::from_ref(world));
         if let Some(last) = s.yearly.last() {
             println!("Camps split {} times and joined {} times; a tribe has {:.1} camps now, and {:.0}% of tribes of 50 or more have several", s.camp_partings, s.camp_joinings, last.camps, 100.0 * last.spread);
         }
@@ -490,6 +491,20 @@ pub fn print_run(world: &World) {
     }
 }
 
+/// How often camps move, by how they live.
+fn print_moves(worlds: &[World]) {
+    let kinds: Vec<String> = ["foraging camps", "camps with a few fields", "camps living off fields", "camps with herds"]
+        .iter()
+        .enumerate()
+        .filter_map(|(k, name)| {
+            let sum = |f: fn(&(u32, u32)) -> u32| worlds.iter().map(|w| f(&w.stats.camp_kinds[k])).sum::<u32>() as f32;
+            let (months, moves) = (sum(|x| x.0), sum(|x| x.1));
+            (months > 0.0).then(|| format!("{name} {:.2} times a year", 12.0 * moves / months))
+        })
+        .collect();
+    println!("How often camps move: {}", kinds.join(", "));
+}
+
 /// Epidemics over whole runs.
 fn print_epidemics(worlds: &[World]) {
     let all: Vec<_> = worlds.iter().flat_map(|w| &w.outbreaks).collect();
@@ -580,14 +595,6 @@ fn print_herds(world: &World) {
     );
     let raided: Vec<String> = herds::NAMES.iter().zip(s.animals_raided).map(|(name, n)| format!("{n:.0} {name}")).collect();
     println!("{} raids drove off {}; thieves took {:.0} animals", s.herd_raids, raided.join(" and "), s.animals_stolen);
-    let (months, moves): (u32, u32) = (s.camp_months.iter().sum(), s.camp_moves.iter().sum());
-    println!(
-        "Camps with more than a month of meat on the hoof moved {} times in {:.0} years of camping, others {} in {:.0}",
-        s.herd_camp_moves,
-        s.herd_camp_months as f32 / 12.0,
-        moves - s.herd_camp_moves,
-        (months - s.herd_camp_months) as f32 / 12.0
-    );
     for (k, name) in herds::NAMES.iter().enumerate() {
         println!(
             "  {name}: {:.0} food in milk; {:.0} slaughtered for {:.0} food, {:.0} lost for want of pasture",
@@ -672,6 +679,9 @@ pub fn print_comparison(worlds: &[World]) {
         println!();
     }
     println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food (0 to 1, by population).", Tech::COUNT);
+    if worlds.iter().any(|w| w.cfg.camps) {
+        print_moves(worlds);
+    }
     if worlds.iter().any(|w| w.cfg.disease) {
         println!("Sickness:");
         print_epidemics(worlds);

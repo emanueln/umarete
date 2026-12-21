@@ -525,9 +525,10 @@ pub struct Stats {
     pub animals_stolen: f32,
     pub animals_raided: [f64; herds::SPECIES],
     pub herd_raids: u32,
-    /// Months camps with more than a month of meat on the hoof spent, and how often they moved.
-    pub herd_camp_months: u32,
-    pub herd_camp_moves: u32,
+    /// Months spent by camps that only forage, have a few fields, get over half
+    /// their food from fields, or have more than a month of meat on the hoof,
+    /// and how often they moved.
+    pub camp_kinds: [(u32, u32); 4],
     pub first_herd: Option<(u32, String)>,
     pub plots_cleared: u32,
     pub plots_inherited: u32,

@@ -1,10 +1,9 @@
 //! Camps: a tribe lives in one or more camps, each on one of its parcels,
 //! working the land around it.
 //!
-//! People forage at the camp and nearby first, so the ground there wears down
-//! first. The land's yield already allows for ordinary walking; a camp whose
-//! surroundings are worn out, or that sits off to one side, walks further than
-//! it need, and fields far from it get less tending. Each month the head of the camp weighs what it can expect to eat
+//! People forage at the camp and within a day's walk of it, so the ground there
+//! wears down. The land's yield already allows for ordinary walking; a camp whose
+//! surroundings are worn out walks further than it need, and fields far from it get less tending. Each month the head of the camp weighs what it can expect to eat
 //! where it is against parcels within a few days' march. Moving costs time, and
 //! stores and grain beyond what people can carry are left behind. Nobody ever
 //! decides to settle: a camp stays while the food around it is plenty, its
@@ -33,14 +32,18 @@ pub const NO_CAMP: usize = usize::MAX;
 
 /// Time lost to walking for each step from the camp.
 const WALK: f32 = 0.3;
-/// How much each step from camp puts foragers off a parcel.
-const PULL: f32 = 0.15;
+/// How readily foragers go to a parcel this many steps from camp: gatherers and
+/// trappers are back by night, hunters may follow big game for days.
+const PULL: [f32; 4] = [1.0, 0.3, 0.05, 0.0];
+const HUNT_PULL: [f32; 4] = [1.0, 0.7, 0.4, 0.2];
+/// Share of their time foragers have left on evenly good ground.
+const ORDINARY: f32 = 0.83;
 /// Steps from camp within which fields are tended at no cost.
 const FIELD_REACH: usize = 2;
 /// Furthest a camp moves in one go, in steps.
 const RANGE: usize = 3;
 /// Share of a month's foraging lost for each step moved.
-const MOVE_TIME: f32 = 0.15;
+const MOVE_TIME: f32 = 0.07;
 /// Months ahead a head counts on the gain of a better spot.
 const HORIZON: f32 = 6.0;
 /// How much better a spot must look to be worth moving to.
@@ -90,11 +93,12 @@ pub fn grouped(world: &World, members: &[SimId]) -> (Vec<usize>, Vec<usize>) {
 
 /// How much the walk out from a camp counts against a parcel when foragers
 /// choose where to go.
-pub fn pull(world: &World, camp: usize, cell: usize) -> f32 {
+pub fn pull(world: &World, camp: usize, cell: usize, source: usize) -> f32 {
     if camp == NO_CAMP || !world.cfg.camps {
         return 1.0;
     }
-    1.0 / (1.0 + PULL * distance(world, camp, cell) as f32)
+    let pull = if source == wild::BIG { &HUNT_PULL } else { &PULL };
+    pull.get(distance(world, camp, cell)).copied().unwrap_or(0.0)
 }
 
 /// How much of the work on a field gets done, walking to it from the camp.
@@ -103,50 +107,49 @@ pub fn field_walk(world: &World, cell: usize) -> f32 {
     walk_from(world, world.tribe.camp, cell, FIELD_REACH)
 }
 
-/// The share of their walk that foragers have left from a camp, over all the
-/// land they could go to.
+/// The share of their time that foragers from a camp have left after walking
+/// to the ground in reach, going where the food is.
 fn worked_from(world: &World, camp: usize) -> f32 {
     let (mut near, mut walked) = (0.0f32, 0.0f32);
     for &c in &world.tribe.cells {
-        let (y, w) = (wild::standing(world, c), walk_from(world, camp, c, 0));
-        near += y * w;
-        walked += y * w * w;
+        let y = pull(world, camp, c, wild::PLANTS);
+        if y > 0.0 {
+            let y = y * wild::standing(world, c);
+            near += y;
+            walked += y * walk_from(world, camp, c, 0);
+        }
     }
     if near > 0.0 { walked / near } else { 0.0 }
 }
 
-/// What it is worked from the best spot the tribe holds.
-fn best_worked(world: &World) -> f32 {
-    world.tribe.cells.iter().map(|&c| worked_from(world, c)).fold(0.0, f32::max)
-}
-
 /// The share of a month's foraging a camp gets done. The land's yield already
-/// allows for ordinary walking, so the best placed camp loses nothing; one
-/// whose surroundings are worn out, or that sits off to one side, walks further.
+/// allows for ordinary walking, so a camp on evenly good ground loses nothing;
+/// one whose surroundings are worn out walks further.
 pub fn time_left(world: &World, camp: usize) -> f32 {
     if camp == NO_CAMP || !world.cfg.camps {
         return 1.0;
     }
-    let best = best_worked(world);
-    
-    if best > 0.0 { worked_from(world, camp) / best } else { 1.0 }
+    (worked_from(world, camp) / ORDINARY).min(1.0)
 }
 
-/// What a camp on a parcel could expect to eat this month: wild food, given the
-/// share of the best spot's foraging it would get done, and the share of the
+/// What a camp on a parcel could expect to eat this month: wild food from the
+/// ground in reach, shared with the tribe's other camps, and the share of the
 /// harvest its fields bring.
-fn prospect(world: &World, members: &[SimId], efforts: &[f32; wild::SOURCES], camp: usize, best: f32) -> f32 {
-    let time = if best > 0.0 { worked_from(world, camp) / best } else { 1.0 };
-    let wild = wild::expected(world, efforts, time);
-    let crops: f32 = members
+fn prospect(world: &World, members: &[SimId], efforts: &[f32; wild::SOURCES], camp: usize, pressed: &[[f32; wild::SOURCES]]) -> f32 {
+    let wild = wild::expected(world, efforts, time_left(world, camp), camp, members.len(), pressed);
+    wild + crops(world, members, camp)
+}
+
+/// A month's share of what a camp's fields bring in, worked from a parcel.
+fn crops(world: &World, members: &[SimId], camp: usize) -> f32 {
+    members
         .iter()
         .flat_map(|&id| &world.sim(id).fields)
         .map(|f| {
             let fertile = crate::farm::crop_yield(world.land.fertility[f.cell], 1.0);
             f.plots as f32 * f.seed * f.density * fertile * walk_from(world, camp, f.cell, FIELD_REACH) * food::FOOD_PER_CAPACITY
         })
-        .sum();
-    wild + crops
+        .sum()
 }
 
 fn room(world: &World, members: &[SimId]) -> f32 {
@@ -454,15 +457,15 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
     if here == NO_CAMP {
         return;
     }
-    let others: Vec<usize> = camps(world).iter().map(|x| x.0).filter(|&c| c != here).collect();
+    let others: Vec<(usize, usize)> = camps(world).iter().filter(|x| x.0 != here).map(|x| (x.0, x.1.len())).collect();
+    let pressed = wild::pressed(world, &others);
     let efforts = wild::efforts_by_source(world, members);
     let need: f32 = members.iter().map(|&id| food::need(world, id)).sum();
     let herd = herds::kept_by(world, members);
-    let best_spot = best_worked(world);
     let prospect = |world: &World, c: usize| {
         // Animals are savings that don't spoil: their owners seek good pasture
         // however much else there is to eat.
-        prospect(world, members, &efforts, c, best_spot).min(ENOUGH * need) + herds::prospect(world, &herd, here, c)
+        prospect(world, members, &efforts, c, &pressed).min(ENOUGH * need) + herds::prospect(world, &herd, here, c)
     };
     let now = prospect(world, here);
     let (stored, room) = (put_by(world, members), room(world, members) + herds::packs(&herd));
@@ -470,7 +473,7 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
     let mut best: Option<(usize, f32)> = None;
     for &c in &world.tribe.cells {
         let steps = distance(world, here, c);
-        if c == here || steps > RANGE || others.contains(&c) {
+        if c == here || steps > RANGE || others.iter().any(|o| o.0 == c) {
             continue;
         }
         let there = prospect(world, c);
@@ -483,12 +486,19 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
         }
     }
     let rich = (world.land.fertility[here] >= 1.0) as usize;
-    let herders = herds::meat(&herd) > need;
+    let grown = crops(world, members, here);
+    let kind = if grown > need / 2.0 {
+        2
+    } else if herds::meat(&herd) > need {
+        3
+    } else {
+        (grown > 0.0) as usize
+    };
     world.stats.camp_months[rich] += 1;
-    world.stats.herd_camp_months += herders as u32;
+    world.stats.camp_kinds[kind].0 += 1;
     let Some((to, _)) = best else { return };
     world.stats.camp_moves[rich] += 1;
-    world.stats.herd_camp_moves += herders as u32;
+    world.stats.camp_kinds[kind].1 += 1;
     let moving = (MOVE_TIME * distance(world, here, to) as f32).min(0.6);
     let keep = if stored > room { room / stored } else { 1.0 };
     world.stats.left_behind += (stored - room).max(0.0) as f64;
@@ -554,10 +564,50 @@ mod tests {
     fn far_parcels_cost_walking() {
         let (mut w, _) = world();
         w.tribe.camp = 0;
-        assert_eq!((pull(&w, 0, 0), field_walk(&w, 2)), (1.0, 1.0));
-        assert!(pull(&w, 0, 1) < 1.0 && pull(&w, 0, 15) < pull(&w, 0, 2) && field_walk(&w, 15) < 1.0);
-        assert!(time_left(&w, 0) < 1.0, "a corner is a poor place to camp");
-        assert!(time_left(&w, 5) > 0.99, "the middle loses nothing");
+        assert_eq!((pull(&w, 0, 0, wild::PLANTS), field_walk(&w, 2)), (1.0, 1.0));
+        assert!(pull(&w, 0, 1, wild::PLANTS) < pull(&w, 0, 1, wild::BIG) && field_walk(&w, 15) < 1.0);
+        assert_eq!(pull(&w, 0, 15, wild::BIG), 0.0, "too far for a day");
+        assert!(time_left(&w, 5) > 0.95, "evenly good ground costs nothing extra");
+        exhaust(&mut w, |c| c == 5);
+        assert!(time_left(&w, 5) < 0.9, "worn out ground at the camp does");
+    }
+
+    #[test]
+    fn a_camp_expects_food_from_the_ground_in_reach_less_what_others_take() {
+        let (mut w, m) = world();
+        let efforts = wild::efforts_by_source(&w, &m);
+        let at = |w: &World, c: usize, others: &[(usize, usize)]| prospect(w, &m, &efforts, c, &wild::pressed(w, others));
+        assert!(at(&w, 5, &[]) > at(&w, 0, &[]), "a corner has less around it");
+        assert!(at(&w, 5, &[]) > at(&w, 5, &[(6, 20)]), "neighbours take their share");
+        let before = at(&w, 0, &[]);
+        exhaust(&mut w, |c| c == 15);
+        assert!((at(&w, 0, &[]) / before - 1.0).abs() < 0.01, "land out of reach doesn't matter");
+    }
+
+    #[test]
+    fn foragers_strip_the_ground_and_move_on_and_fields_hold_them() {
+        let moves = |plots: u32| {
+            let (mut w, m) = world();
+            pitch(&mut w, 5);
+            w.land.parcel_capacity = 2.0;
+            if plots > 0 {
+                let field = crate::farm::Field { cell: 5, plots, sown: Some(1), growth: 0.0, seed: 1.2, density: 1.0 };
+                w.sim_mut(m[0]).fields = vec![field];
+            }
+            let mut moves = 0;
+            for month in 0..24 {
+                w.month = month;
+                let here = band_camp(&w);
+                move_camp(&mut w, here, &m);
+                moves += (band_camp(&w) != here) as u32;
+                wild::harvest(&mut w, &m, &vec![1.0; m.len()], &mut vec![Default::default(); m.len()]);
+                wild::regrow(&mut w.land);
+            }
+            moves
+        };
+        let (foragers, farmers) = (moves(0), moves(100));
+        assert!((3..=18).contains(&foragers), "foragers moved {foragers} times in two years");
+        assert_eq!(farmers, 0);
     }
 
     /// Everyone in the band camped on one parcel.
@@ -596,7 +646,7 @@ mod tests {
                 w.land.grazed[c] = grazed;
             }
             move_camp(&mut w, 5, &m);
-            (band_camp(&w), w.sim(m[0]).herd[0], w.stats.herd_camp_moves)
+            (band_camp(&w), w.sim(m[0]).herd[0], w.stats.camp_kinds[3].1)
         };
         assert_eq!(after(2.0, 0.0).0, 5, "nothing to gain without animals");
         assert_eq!(after(0.0, 200.0).0, 5, "nor while there is grass");
@@ -644,8 +694,8 @@ mod tests {
         let field = crate::farm::Field { cell: 0, plots: 60, sown: Some(1), growth: 0.0, seed: 1.2, density: 1.0 };
         w.sim_mut(m[0]).fields = vec![field];
         let efforts = wild::efforts_by_source(&w, &m);
-        let best = best_worked(&w);
-        assert!(prospect(&w, &m, &efforts, 0, best) > prospect(&w, &m, &efforts, 15, best));
+        let alone = [[0.0; wild::SOURCES]; 16];
+        assert!(prospect(&w, &m, &efforts, 0, &alone) > prospect(&w, &m, &efforts, 15, &alone));
     }
 
     #[test]
