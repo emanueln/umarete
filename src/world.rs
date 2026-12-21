@@ -275,6 +275,9 @@ pub struct Stats {
     /// Techniques taught, by bond (see `tech::Bond`), and picked up by children from parents.
     pub taught: [u32; 4],
     pub child_learned: u32,
+    /// Artifacts made over the run, and units worn out with use.
+    pub goods_built: u32,
+    pub goods_worn: u32,
     /// Gift partnerships formed across tribes, broken by a refusal to help,
     /// and the times (and food) a partner fed someone hungry.
     pub gift_partnerships: u32,
@@ -568,6 +571,7 @@ impl World {
             captured_from: None,
             settled_until: 0,
             knows: 0,
+            goods: [0; tech::Artifact::COUNT],
             tinkering: false,
             gift_partners: Vec::new(),
             norms,

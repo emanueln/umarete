@@ -214,6 +214,16 @@ pub fn print_run(world: &World) {
         s.tinkering,
         s.inventions.iter().sum::<u32>()
     );
+    let held: Vec<String> = tech::Artifact::ALL
+        .iter()
+        .map(|&a| format!("{} {}", living.iter().map(|s| s.goods[a as usize] as u32).sum::<u32>(), a.name()))
+        .collect();
+    println!(
+        "Goods built: {} ({} worn out); held: {}",
+        s.goods_built,
+        s.goods_worn,
+        held.join(", ")
+    );
     println!("{:<20}{:>9}{:>14}{:>8}  first invented", "technique", "invented", "adults know", "tribes");
     for t in Tech::ALL {
         let knowers = adults.iter().filter(|s| tech::knows(s.knows, t)).count() as u32;

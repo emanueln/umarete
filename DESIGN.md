@@ -312,20 +312,27 @@ selection on men (for strength, say) acts on women equally.
 Techniques are known by individuals, not tribes. There are eight, at the
 hunter-gatherer level:
 
-Food bonuses raise the knower's foraging effort, and so their share of the
-harvest. Spread across the tribe, they also raise what the land can yield
-(new foods, better hunting).
+Knowing a technique is the skill to make and use its products, not the thing
+itself. The spear-thrower, bow, nets, grinding stone and sewn clothing must
+each be built: a month's craft, some materials, and only then does holding one
+do any good. Goods wear out and are replaced, so a tribe's craftsmen stay busy
+for life. Parents build garments for their children. Cordage, smoking and
+herbalism are skills without objects.
 
-| Technique | Needs | Effect for whoever knows it |
+Food bonuses raise the share of the harvest a forager gets with their tools.
+Spread across the tribe, they also raise what the land can yield (new foods,
+better hunting).
+
+| Technique | Needs | Effect of knowledge and, where needed, its product |
 | --- | --- | --- |
 | cordage | | +3% foraging effort (snares) |
-| spear-thrower | | +6% food, +10% combat power |
-| bow | spear-thrower, cordage | +8% food, +15% combat power |
-| nets | cordage | +8% food |
-| grinding stone | | +6% food |
+| spear-thrower | | While held: +6% food, +10% combat power |
+| bow | spear-thrower, cordage | While held: +8% food, +15% combat power |
+| nets | cordage | While held: +8% food |
+| grinding stone | | While held: +6% food |
 | smoking and drying | | A network store kept by someone who knows it spoils at half the rate; the tribe store spoils more slowly the more adults know it |
 | herbal medicine | | If the sim, their partner or a parent knows it: childbirth risk x0.6, old-age risk x0.8 |
-| sewn clothing | cordage | Food need x0.93 |
+| sewn clothing | cordage | Food need x0.93 while a garment is held |
 
 **Invention**: each month a well-fed adult (with at least 0.3 months of food in
 reserve) may tinker, with a chance of `0.5 × (inventiveness / 100)²`. Tinkering
@@ -334,6 +341,14 @@ at a random technique the sim doesn't know but could (its prerequisites known),
 and succeeds with a chance of `0.0001 × (inventiveness / 50)²`: roughly once in
 a few hundred years of tinkering. An inventor gains prestige. The first person
 to invent each technique, and their tribe, are recorded in the report.
+
+**Crafting**: after tinkering, an adult with at least 0.3 months of food in
+reserve who did not tinker that month may build one thing, with a 30% chance.
+It costs the same 0.15 food in materials and quarter of the month's foraging.
+The first choice is the first product in the order above that the sim knows but
+does not hold. Failing that, a parent who knows clothing builds a garment for
+the first child of theirs in the tribe who lacks one. Goods wear out monthly:
+tools have a 1/72 chance per unit, garments 1/36, and are replaced as needed.
 
 **Teaching** depends on the knower's traits and who is asking. Each month a
 knower has a 10% chance of an occasion to teach: half the time with a relative,
@@ -388,7 +403,8 @@ At the start of each year the weather changes. Then, for each tribe:
 7. **Deaths** again.
 
 Each tribe's month also has a **technology** step after politics: tinkering,
-invention and teaching, so a month spent tinkering shows in the food gathered.
+invention, crafting, wear and teaching, so a month spent on a project shows in
+the food gathered.
 
 Then, between tribes: expansion and range shifts, raids, land fights and
 conquest, marriages across tribes, refugees, teaching across borders, new gift
@@ -399,7 +415,8 @@ settle, and tribes that died out are removed.
 
 Food comes from the land, with diminishing returns. Each forager puts in
 **effort**: food skill, adjusted 0.85x to 1.15x by strength and dexterity
-(hunting), times the techniques they know, less any time spent tinkering. An
+(hunting), times the bonuses of cordage and the tools they hold and know how to
+use, less any time spent tinkering or crafting. An
 average adult puts in several times what the land gives back per head. The
 tribe's harvest approaches a **ceiling**: its territory (what its parcels feed
 this year) times 0.85 food per unit of capacity, times the **season**, times

@@ -110,7 +110,9 @@ pub struct Sim {
     pub settled_until: u32,
     /// Techniques this sim knows (see `tech`).
     pub knows: Knowledge,
-    /// Spending part of this month tinkering instead of foraging.
+    /// Things this sim holds, counted by artifact (see `tech::Artifact`).
+    pub goods: [u8; tech::Artifact::COUNT],
+    /// Spending part of this month tinkering or crafting instead of foraging.
     pub tinkering: bool,
     /// This sim's own views of the customs (see `culture`).
     pub norms: crate::culture::Customs,
@@ -223,7 +225,7 @@ impl Sim {
 
     pub fn combat_power(&self) -> f32 {
         (self.combat_stat(Trait::Strength) + self.combat_stat(Trait::Dexterity) + self.combat_stat(Trait::Constitution))
-            * tech::combat_bonus(self.knows)
+            * tech::combat_bonus(self.knows, &self.goods)
             * self.fed()
     }
 
@@ -271,6 +273,7 @@ mod tests {
             captured_from: None,
             settled_until: 0,
             knows: 0,
+            goods: [0; tech::Artifact::COUNT],
             tinkering: false,
             gift_partners: Vec::new(),
             norms: Default::default(),
@@ -334,6 +337,7 @@ mod tests {
                 captured_from: None,
                 settled_until: 0,
             knows: 0,
+            goods: [0; tech::Artifact::COUNT],
             tinkering: false,
             gift_partners: Vec::new(),
             norms: Default::default(),

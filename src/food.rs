@@ -44,7 +44,11 @@ fn harvest(world: &World, members: &[SimId]) -> Vec<f32> {
     let division = world.tribe.customs[culture::DIVISION];
     let raw: Vec<f32> =
         members.iter().map(|&id| world.sim(id).effort(culture::hunting_weight(world.sim(id), division))).collect();
-    let effort: Vec<f32> = members.iter().zip(&raw).map(|(&id, e)| e * tech::forage_bonus(world.sim(id).knows)).collect();
+    let effort: Vec<f32> = members
+        .iter()
+        .zip(&raw)
+        .map(|(&id, e)| e * tech::forage_bonus(world.sim(id).knows, &world.sim(id).goods))
+        .collect();
     let (total_raw, total) = (raw.iter().sum::<f32>(), effort.iter().sum::<f32>());
     if total <= 0.0 {
         return vec![0.0; members.len()];
@@ -67,7 +71,7 @@ fn harvest(world: &World, members: &[SimId]) -> Vec<f32> {
 pub fn need(world: &World, id: SimId) -> f32 {
     let sim = world.sim(id);
     let mut need = base_hunger(sim.age) * sim.metabolism();
-    if tech::knows(sim.knows, Tech::Clothing) {
+    if tech::has(&sim.goods, tech::Artifact::Clothing) {
         need *= tech::CLOTHING_NEED;
     }
     if let Some(fetus) = sim.carrying {
