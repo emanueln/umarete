@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{Land, NO_OWNER};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{camp, crime, culture, diet, exchange, farm, food, herds, intertribal, life, politics, wild};
+use crate::{camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, wild};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -17,6 +17,7 @@ use rand_chacha::ChaCha8Rng;
 /// One founding tribe per corner of the land at most.
 pub const MAX_FOUNDING_TRIBES: usize = 4;
 const WILD_STREAM: u64 = 0x5eed_1a4d;
+const DISEASE_STREAM: u64 = 0x5eed_111e;
 const DIET_STREAM: u64 = 0x5eed_d1e7;
 const RESTRAINT_STREAM: u64 = 0x5eed_2e57;
 const HERD_STREAM: u64 = 0x5eed_4e2d;
@@ -58,6 +59,8 @@ pub struct Config {
     pub husbandry: bool,
     /// Whether it matters how rich food is, and not just how much (see `diet`).
     pub nutrition: bool,
+    /// Whether people fall ill (see `disease`).
+    pub disease: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -186,8 +189,10 @@ pub struct YearSnapshot {
     pub herded: f32,
     pub milked: f32,
     pub herders: f32,
-    /// How well people's diets keep them, and how tall adults grew, next to
+    /// Deaths of everyday sickness and in epidemics so far. How well people's diets keep them, and how tall adults grew, next to
     /// people who never lacked good food.
+    pub sick_deaths: u32,
+    pub epidemic_deaths: u32,
     pub nourished: f32,
     pub stature: f32,
     /// Quality of the seed in the fields, per plot; 0 with no fields.
@@ -581,6 +586,8 @@ pub enum ChronicleKind {
     /// Tribes founded, split and ended.
     Tribe,
     War,
+    /// Epidemics.
+    Sickness,
 }
 
 impl ChronicleKind {
@@ -592,6 +599,7 @@ impl ChronicleKind {
             ChronicleKind::Discovery => "Discoveries",
             ChronicleKind::Tribe => "Peoples",
             ChronicleKind::War => "War",
+            ChronicleKind::Sickness => "Sickness",
         }
     }
 }
@@ -662,6 +670,11 @@ pub struct World {
     pub herd_rng: ChaCha8Rng,
     /// Draws for the taste for rich food, kept apart in the same way.
     pub diet_rng: ChaCha8Rng,
+    /// Draws for sickness, likewise; every sickness that has passed between
+    /// people, and each time one went around.
+    pub disease_rng: ChaCha8Rng,
+    pub strains: Vec<disease::Strain>,
+    pub outbreaks: Vec<disease::Outbreak>,
     pub sims: Vec<Sim>,
     /// The tribe being stepped. Stages operate on it; between steps it is an
     /// empty placeholder and every tribe lives in `tribes`.
@@ -724,6 +737,9 @@ impl World {
             restraint_rng: ChaCha8Rng::seed_from_u64(seed ^ RESTRAINT_STREAM),
             herd_rng: ChaCha8Rng::seed_from_u64(seed ^ HERD_STREAM),
             diet_rng: ChaCha8Rng::seed_from_u64(seed ^ DIET_STREAM),
+            disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
+            strains: Vec::new(),
+            outbreaks: Vec::new(),
             sims: Vec::new(),
             tribe: Tribe::new(u32::MAX, cfg.election),
             tribes: Vec::new(),
@@ -976,6 +992,9 @@ impl World {
             kills: 0,
             tribe: self.tribe.id,
             beaten_until: 0,
+            ill_until: 0,
+            sick: None,
+            immune: Vec::new(),
             bound_until: 0,
             captured_from: None,
             settled_until: 0,
@@ -1202,6 +1221,7 @@ impl World {
             self.settle(tribe);
         }
         self.remove_extinct_tribes();
+        disease::disease_stage(self);
         let adults: Vec<f32> = self.population().filter(|s| s.is_adult()).map(|s| s.starvation).collect();
         let n = adults.len().max(1) as f32;
         self.year_hunger.0 += adults.iter().filter(|&&x| x > 0.0).count() as f32 / n;
@@ -1456,6 +1476,8 @@ impl World {
             herded,
             milked,
             herders,
+            sick_deaths: self.stats.deaths[DeathCause::Sickness as usize],
+            epidemic_deaths: self.stats.deaths[DeathCause::Epidemic as usize],
             nourished: self.population().map(|s| diet::nourished(s.diet)).sum::<f32>() / n.max(1) as f32,
             stature,
             tribes: self.tribes.len(),
@@ -1525,6 +1547,7 @@ mod tests {
             fire: true,
             husbandry: false,
             nutrition: false,
+            disease: false,
         };
         World::new(cfg, 5)
     }

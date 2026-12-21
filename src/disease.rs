@@ -1,0 +1,413 @@
+//! Sickness: the everyday kind that comes of living in one's own dirt, and
+//! epidemics that jump from animals to people and travel from camp to camp.
+//!
+//! People with fields, or more stores than they can carry, stay in one spot,
+//! and waste piles up around them; others shift their huts now and then and
+//! leave it behind. The more of it, the more people fall ill. Now and then a
+//! new sickness passes from an animal to whoever keeps or hunts it. It needs
+//! people who haven't had it, close together: it burns through a crowded camp,
+//! dies out in a small one, and goes abroad with gift partners, neighbours and
+//! captives. Whoever survives it can't catch it again.
+//!
+//! The small, the old, the frail, the hungry and the poorly fed die of
+//! sickness most. The sick get little done.
+
+use crate::camp;
+use crate::diet;
+use crate::genes::Trait;
+use crate::herds;
+use crate::sim::{DeathCause, Sim, SimId, ages};
+use crate::tech;
+use crate::world::{ChronicleKind, World, people};
+use rand::Rng;
+use rand::seq::SliceRandom;
+use std::collections::BTreeSet;
+
+/// Monthly chance of falling ill anywhere, and what the worst filth adds.
+const EVERYDAY: f32 = 0.01;
+const FILTHY: f32 = 0.06;
+/// Waste, in person-months, at which half of that shows, and how much is left after a month.
+const FILTH_HALF: f32 = 150.0;
+const FILTH_LEFT: f32 = 0.9;
+/// Chance that everyday sickness kills a middling adult.
+const EVERYDAY_FATAL: f32 = 0.01;
+/// How much likelier than adults small children, older ones and the old are to die.
+const SMALL_CHILD: f32 = 3.0;
+const CHILD: f32 = 0.7;
+const OLD: f32 = 2.0;
+/// Extra danger with a diet that has nothing good in it, and at a month of food debt.
+const POOR_DIET: f32 = 1.5;
+const HUNGER: f32 = 1.0;
+/// How much of the danger is left with a healer near.
+const NURSED: f32 = 0.75;
+/// Monthly chance that a new sickness jumps to someone, for each month of meat
+/// on the hoof they keep, and for each hunter.
+const FROM_HERDS: f32 = 8e-6;
+const FROM_GAME: f32 = 3e-6;
+/// Chance that it is one people have met before.
+const KNOWN: f64 = 0.5;
+/// Range of how deadly epidemics are for a middling adult, and of the chance
+/// that someone ill passes it on to each person in their camp.
+const DEADLY: std::ops::Range<f32> = 0.02..0.2;
+const CATCHING: std::ops::Range<f32> = 0.05..0.4;
+/// How much less people of other camps of the tribe catch it, gift partners
+/// abroad, and people of a neighbouring tribe not on bad terms.
+const OTHER_CAMP: f32 = 0.1;
+const PARTNER: f32 = 0.2;
+const NEIGHBOUR: f32 = 0.02;
+/// Share of their work the sick manage.
+pub const ILL_LABOUR: f32 = 0.5;
+/// Deaths that make an epidemic worth telling, and one never forgotten.
+const NOTABLE: u32 = 5;
+const GREAT: u32 = 20;
+
+/// A sickness that passes between people.
+#[derive(Clone, Copy, Debug)]
+pub struct Strain {
+    pub deadly: f32,
+    pub catching: f32,
+}
+
+/// One time a strain went around.
+#[derive(Clone, Debug)]
+pub struct Outbreak {
+    pub strain: usize,
+    pub start: u32,
+    pub end: Option<u32>,
+    /// The tribe it began in, and whether it came from their herds.
+    pub origin: u32,
+    pub from_herds: bool,
+    pub cases: u32,
+    pub deaths: u32,
+    pub tribes: BTreeSet<u32>,
+}
+
+/// How much of a camp's time is spent tied to one spot: the share of people in
+/// farming households, or how far its stores go beyond what it can carry.
+fn tied(world: &World, members: &[SimId]) -> f32 {
+    let farms = |s: &Sim| !s.fields.is_empty() || s.partner.is_some_and(|p| !world.sim(p).fields.is_empty());
+    let adults: Vec<&Sim> = members.iter().map(|&id| world.sim(id)).filter(|s| s.is_adult()).collect();
+    let farmers = adults.iter().filter(|s| farms(s)).count() as f32 / adults.len().max(1) as f32;
+    farmers.max(camp::overloaded(world, members))
+}
+
+/// Chance that a sickness which kills `base` of middling adults kills this person.
+fn danger(world: &World, s: &Sim, base: f32) -> f32 {
+    let age = match s.age {
+        a if a < ages::BIRTH + 60 => SMALL_CHILD,
+        a if a < ages::ADULT => CHILD,
+        a if a < ages::SENESCENCE => 1.0,
+        _ => OLD,
+    };
+    let frail = 1.5 - s.t(Trait::Constitution) / 100.0;
+    let fare = 1.0 + POOR_DIET * (1.0 - diet::nourished(s.diet));
+    let hunger = 1.0 + HUNGER * s.starvation.clamp(0.0, 1.0);
+    let care = if tech::healer_near(world, s) { NURSED } else { 1.0 };
+    (base * age * frail * fare * hunger * care).min(0.9)
+}
+
+/// Someone falls ill: they get little done next month, or die. Returns whether they died.
+fn fall_ill(world: &mut World, id: SimId, base: f32, cause: DeathCause) -> bool {
+    let danger = danger(world, world.sim(id), base);
+    let way = world.sim(id).way as usize;
+    world.stats.ways[way].ill += 1;
+    world.sim_mut(id).ill_until = world.month + 2;
+    let dies = world.disease_rng.gen_bool(danger as f64);
+    if dies {
+        world.stats.ways[way].sick_deaths += 1;
+        world.kill(id, cause);
+    }
+    dies
+}
+
+/// Someone catches a strain, unless they are ill or have had it. Whoever
+/// survives can pass it on next month.
+fn infect(world: &mut World, id: SimId, tribe: u32, strain: usize) {
+    let s = world.sim(id);
+    if !s.alive || !s.is_born() || s.sick.is_some() || s.immune.contains(&(strain as u16)) {
+        return;
+    }
+    let died = fall_ill(world, id, world.strains[strain].deadly, DeathCause::Epidemic);
+    if !died {
+        let s = world.sim_mut(id);
+        s.sick = Some(strain as u16);
+        s.immune.push(strain as u16);
+    }
+    if let Some(o) = world.outbreaks.iter_mut().rev().find(|o| o.strain == strain && o.end.is_none()) {
+        o.cases += 1;
+        o.deaths += died as u32;
+        o.tribes.insert(tribe);
+    }
+}
+
+/// A month of sickness everywhere. Every tribe has had its month.
+pub fn disease_stage(world: &mut World) {
+    if !world.cfg.disease {
+        return;
+    }
+    let camps: Vec<(usize, usize, Vec<SimId>)> = (0..world.tribes.len())
+        .flat_map(|t| {
+            let mut camps: std::collections::BTreeMap<usize, Vec<SimId>> = Default::default();
+            for &id in &world.tribes[t].members {
+                let s = world.sim(id);
+                if s.alive && s.is_born() {
+                    camps.entry(s.camp).or_default().push(id);
+                }
+            }
+            camps.into_iter().map(move |(c, m)| (t, c, m))
+        })
+        .collect();
+    everyday(world, &camps);
+    spread(world, &camps);
+    jump(world, &camps);
+    close(world);
+}
+
+/// Waste piles up, and people fall ill of it.
+fn everyday(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
+    world.land.filth.iter_mut().for_each(|f| *f *= FILTH_LEFT);
+    for (_, camp, members) in camps {
+        let mut filth = 0.0;
+        if *camp != camp::NO_CAMP {
+            let more = tied(world, members) * members.len() as f32;
+            world.land.filth[*camp] += more;
+            filth = world.land.filth[*camp];
+        }
+        let risk = EVERYDAY + FILTHY * filth / (filth + FILTH_HALF);
+        for &id in members {
+            if world.disease_rng.gen_bool(risk as f64) {
+                fall_ill(world, id, EVERYDAY_FATAL, DeathCause::Sickness);
+            }
+        }
+    }
+}
+
+/// Everyone ill with a strain may pass it on, and is over it.
+fn spread(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
+    let sick: Vec<(usize, usize, SimId, usize)> = camps
+        .iter()
+        .flat_map(|(t, camp, m)| m.iter().map(move |&id| (*t, *camp, id)))
+        .filter_map(|(t, camp, id)| world.sim(id).sick.map(|k| (t, camp, id, k as usize)))
+        .collect();
+    if sick.is_empty() {
+        return;
+    }
+    let strains: BTreeSet<usize> = sick.iter().map(|s| s.3).collect();
+    for k in strains {
+        let catching = world.strains[k].catching;
+        let sick: Vec<_> = sick.iter().filter(|s| s.3 == k).collect();
+        for (t, camp, members) in camps {
+            let here = sick.iter().filter(|s| s.0 == *t && s.1 == *camp).count() as f32;
+            let near = sick.iter().filter(|s| s.0 == *t).count() as f32 - here;
+            if here + near == 0.0 {
+                continue;
+            }
+            let caught = 1.0 - (1.0 - catching).powf(here) * (1.0 - catching * OTHER_CAMP).powf(near);
+            let tribe = world.tribes[*t].id;
+            for &id in members {
+                if world.disease_rng.gen_bool(caught as f64) {
+                    infect(world, id, tribe, k);
+                }
+            }
+        }
+        for &&(t, _, id, _) in &sick {
+            for p in world.sim(id).gift_partners.iter().map(|g| g.partner).collect::<Vec<_>>() {
+                if world.disease_rng.gen_bool((catching * PARTNER) as f64) {
+                    infect(world, p, world.sim(p).tribe, k);
+                }
+            }
+            let own = world.tribes[t].id;
+            for other in world.land.neighbouring_tribes(&world.tribes[t].cells, own) {
+                if world.relation(own, other) < 0.0 || !world.disease_rng.gen_bool((catching * NEIGHBOUR) as f64) {
+                    continue;
+                }
+                let met = world.tribe_index(other).and_then(|o| world.tribes[o].members.choose(&mut world.disease_rng).copied());
+                if let Some(met) = met {
+                    infect(world, met, other, k);
+                }
+            }
+        }
+    }
+    for (_, _, id, _) in sick {
+        world.sim_mut(id).sick = None;
+    }
+}
+
+/// Now and then someone catches something from an animal.
+fn jump(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
+    for (t, _, members) in camps {
+        let tribe = world.tribes[*t].id;
+        for &id in members {
+            let s = world.sim(id);
+            let herds = FROM_HERDS * herds::meat(&s.herd);
+            let game = if s.is_adult() && s.sources[diet::GAME] > 1.0 / 3.0 { FROM_GAME } else { 0.0 };
+            if herds + game <= 0.0 || !world.disease_rng.gen_bool((herds + game).min(1.0) as f64) {
+                continue;
+            }
+            let from_herds = world.disease_rng.gen_range(0.0..herds + game) < herds;
+            let strain = if !world.strains.is_empty() && world.disease_rng.gen_bool(KNOWN) {
+                world.disease_rng.gen_range(0..world.strains.len())
+            } else {
+                let strain = Strain { deadly: world.disease_rng.gen_range(DEADLY), catching: world.disease_rng.gen_range(CATCHING) };
+                world.strains.push(strain);
+                world.strains.len() - 1
+            };
+            begin(world, id, tribe, strain, from_herds);
+        }
+    }
+}
+
+fn begin(world: &mut World, id: SimId, tribe: u32, strain: usize, from_herds: bool) {
+    if !world.outbreaks.iter().any(|o| o.strain == strain && o.end.is_none()) {
+        let start = world.month;
+        world.outbreaks.push(Outbreak { strain, start, end: None, origin: tribe, from_herds, cases: 0, deaths: 0, tribes: BTreeSet::new() });
+    }
+    infect(world, id, tribe, strain);
+}
+
+/// Epidemics that nobody carries any more are over, and the worst are told of.
+fn close(world: &mut World) {
+    let open: Vec<usize> = (0..world.outbreaks.len()).filter(|&i| world.outbreaks[i].end.is_none()).collect();
+    if open.is_empty() {
+        return;
+    }
+    let carried: BTreeSet<u16> = world.population().filter_map(|s| s.sick).collect();
+    for i in open {
+        if carried.contains(&(world.outbreaks[i].strain as u16)) {
+            continue;
+        }
+        world.outbreaks[i].end = Some(world.month);
+        let o = world.outbreaks[i].clone();
+        if o.deaths < NOTABLE {
+            continue;
+        }
+        let origin = if o.from_herds { format!("the {} caught from their herds", people(o.origin)) } else { format!("that began among the {}", people(o.origin)) };
+        let reach = if o.tribes.len() > 1 { format!(", across {} peoples", o.tribes.len()) } else { String::new() };
+        let text = format!("A sickness {origin} killed {} of the {} who fell ill{reach}", o.deaths, o.cases);
+        world.chronicle(ChronicleKind::Sickness, if o.deaths >= GREAT { 3 } else { 2 }, o.origin, text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::politics::ElectionMethod;
+    use crate::world::Config;
+
+    /// A tribe of 40 adults in one camp, or in ten.
+    fn world(camps: usize) -> (World, Vec<SimId>) {
+        let cfg = Config {
+            capacity: 400.0,
+            grid: 4,
+            founding_tribes: 1,
+            starting_population: 40,
+            years: 0,
+            election: ElectionMethod::Tournament,
+            forced_policy: None,
+            challenges: false,
+            crime: false,
+            mutation_rate: 0.01,
+            spoilage: 0.05,
+            farming: true,
+            depletion: true,
+            camps: true,
+            restraint: false,
+            war_prep: false,
+            fire: false,
+            husbandry: true,
+            nutrition: true,
+            disease: true,
+        };
+        let mut w = World::new(cfg, 5);
+        let m = w.tribes[0].members.clone();
+        for (i, &id) in m.iter().enumerate() {
+            for t in Trait::ALL {
+                w.sim_mut(id).traits.set(t, 50.0);
+            }
+            w.sim_mut(id).camp = i % camps;
+        }
+        w.strains.push(Strain { deadly: 0.0, catching: 0.2 });
+        (w, m)
+    }
+
+    /// People a harmless strain reaches when one of them catches it.
+    fn reach(camps: usize) -> f32 {
+        let mut cases = 0;
+        for _ in 0..20 {
+            let (mut w, m) = world(camps);
+            w.month = 1;
+            let first = m[w.outbreaks.len()];
+            begin(&mut w, first, 0, 0, true);
+            while w.outbreaks[0].end.is_none() {
+                disease_stage(&mut w);
+                w.month += 1;
+            }
+            cases += w.outbreaks[0].cases;
+        }
+        cases as f32 / 20.0
+    }
+
+    #[test]
+    fn epidemics_need_people_close_together_and_burn_out() {
+        let (together, apart) = (reach(1), reach(10));
+        assert!(together > 30.0 && apart < 0.7 * together, "{together} {apart}");
+    }
+
+    #[test]
+    fn nobody_catches_the_same_sickness_twice() {
+        let (mut w, m) = world(1);
+        begin(&mut w, m[0], 0, 0, false);
+        assert_eq!((w.sim(m[0]).sick, w.outbreaks[0].cases), (Some(0), 1));
+        w.sim_mut(m[0]).sick = None;
+        infect(&mut w, m[0], 0, 0);
+        assert_eq!((w.sim(m[0]).sick, w.outbreaks[0].cases), (None, 1));
+    }
+
+    #[test]
+    fn people_tied_to_one_spot_live_in_their_own_dirt() {
+        let filth = |grain: f32| {
+            let (mut w, m) = world(1);
+            for _ in 0..60 {
+                m.iter().for_each(|&id| w.sim_mut(id).grain = grain);
+                disease_stage(&mut w);
+                w.month += 1;
+            }
+            (w.land.filth[0], w.stats.ways.iter().map(|x| x.ill).sum::<u32>())
+        };
+        let (light, laden) = (filth(1.0), filth(20.0));
+        assert_eq!(light.0, 0.0, "they shift their huts");
+        assert!(laden.0 > 100.0 && laden.1 > 2 * light.1, "{light:?} {laden:?}");
+    }
+
+    #[test]
+    fn the_small_the_hungry_and_the_poorly_fed_are_in_most_danger() {
+        let (mut w, m) = world(1);
+        let base = danger(&w, w.sim(m[0]), 0.1);
+        let mut with = |change: &dyn Fn(&mut Sim)| {
+            let before = w.sim(m[0]).clone();
+            change(w.sim_mut(m[0]));
+            let d = danger(&w, w.sim(m[0]), 0.1);
+            *w.sim_mut(m[0]) = before;
+            d
+        };
+        assert!((with(&|s| s.age = ages::BIRTH + 5) - 3.0 * base).abs() < 1e-5);
+        assert!(with(&|s| s.diet = 0.15) > 1.8 * base);
+        assert!(with(&|s| s.starvation = 1.0) > 1.9 * base);
+        assert!(with(&|s| s.traits.set(Trait::Constitution, 100.0)) < 0.6 * base);
+    }
+
+    #[test]
+    fn herds_bring_sickness_and_the_sick_work_less() {
+        let (mut w, m) = world(1);
+        w.sim_mut(m[0]).herd = [1e6, 0.0];
+        disease_stage(&mut w);
+        assert!(w.outbreaks[0].from_herds && w.outbreaks[0].origin == w.tribes[0].id);
+        w.month += 1;
+        w.sim_mut(m[1]).ill_until = 2;
+        w.sim_mut(m[2]).ill_until = 0;
+        w.activate(0);
+        crate::life::set_labour(&mut w);
+        assert_eq!((w.sim(m[1]).labour, w.sim(m[2]).labour), (ILL_LABOUR, 1.0));
+        assert!(w.sim(m[1]).sits_out);
+    }
+}

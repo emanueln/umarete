@@ -326,6 +326,10 @@ pub fn set_labour(world: &mut World) {
         if world.month < s.beaten_until {
             labour *= crime::BEATEN_LABOUR;
         }
+        if world.month < s.ill_until {
+            labour *= crate::disease::ILL_LABOUR;
+            sits_out = true;
+        }
         let s = world.sim_mut(id);
         s.labour = labour;
         s.sits_out = sits_out;
@@ -495,6 +499,7 @@ mod tests {
             fire: true,
             husbandry: false,
             nutrition: false,
+            disease: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -900,6 +905,7 @@ mod tests {
             fire: true,
             husbandry: false,
             nutrition: false,
+            disease: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -940,6 +946,7 @@ mod tests {
             fire: true,
             husbandry: false,
             nutrition: false,
+            disease: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

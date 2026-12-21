@@ -70,6 +70,9 @@ pub struct Way {
     pub stature: f64,
     pub adult_deaths: u32,
     pub child_deaths: u32,
+    /// Times someone fell ill, and died of it.
+    pub ill: u32,
+    pub sick_deaths: u32,
 }
 
 impl Way {
@@ -93,6 +96,8 @@ impl Way {
         self.births += o.births;
         self.adult_deaths += o.adult_deaths;
         self.child_deaths += o.child_deaths;
+        self.ill += o.ill;
+        self.sick_deaths += o.sick_deaths;
     }
 }
 
@@ -299,6 +304,7 @@ mod tests {
             fire: false,
             husbandry: true,
             nutrition: true,
+            disease: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

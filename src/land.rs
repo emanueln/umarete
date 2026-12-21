@@ -60,6 +60,8 @@ pub struct Land {
     pub crowded_out: Vec<[f32; wild::SOURCES]>,
     /// How well each parcel's grass stands, next to ground never grazed.
     pub grass: Vec<f32>,
+    /// Waste piled up on each parcel, in person-months (see `disease`).
+    pub filth: Vec<f32>,
     /// Id of the tribe holding each parcel, or NO_OWNER.
     pub owner: Vec<u32>,
 }
@@ -84,6 +86,7 @@ impl Land {
             grazed: vec![0.0; n],
             crowded_out: vec![[0.0; wild::SOURCES]; n],
             grass: vec![1.0; n],
+            filth: vec![0.0; n],
             owner: vec![NO_OWNER; n],
         };
         land.season_phase = land.regional_noise(rng).into_iter().map(|v| v * SEASON_SHIFT).collect();

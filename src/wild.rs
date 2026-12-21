@@ -474,6 +474,7 @@ mod tests {
             fire: true,
             husbandry: false,
             nutrition: false,
+            disease: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

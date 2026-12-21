@@ -415,9 +415,44 @@ plants, and gatherers the rest. In 48 runs of 300 years, foragers had about 2
 months of food in store per person, farmers about 7 and 3 more of grain, and
 herders about 8 and 11 more on the hoof.
 
-Left out: sickness (poor food would make it worse), vitamins, and hard-won
-tastes, as when people copy a tribe that looks healthier. `--no-nutrition` turns
+Poor food also makes sickness deadlier (see Sickness). Left out: vitamins, and
+hard-won tastes, as when people copy a tribe that looks healthier. `--no-nutrition` turns
 it all off.
+
+## Sickness
+
+**Everyday sickness** comes of living in one's own dirt. A camp is tied to its
+spot as far as its people farm, or its stores go beyond what it can carry (fully
+at twice as much). Others shift their huts within the parcel and leave the mess
+behind. Each person tied down adds a month's waste to the parcel, and a tenth of
+what is there goes away each month. Everyone has a 1% chance of falling ill each
+month, plus up to 6% for the filth (half of that at 150 person-months). It
+kills 1% of middling adults who catch it.
+
+**Epidemics** jump from animals: a chance of 8 in a million a month for each month
+of meat on the hoof someone keeps, and 3 in a million for people who live off
+game. Half are sicknesses people have met before. Each new one kills 2% to 20%
+of middling adults, and someone ill passes it to each person in their camp with
+a chance of 5% to 40%, for a month. People in other camps of the tribe catch it
+a tenth as easily, gift partners abroad a fifth, and someone from each neighbouring
+tribe not on bad terms a fiftieth. Captives and refugees carry it with them.
+Survivors never catch the same one again. So it burns through crowded camps and
+soon runs out of people.
+
+**Who dies**: the danger is 3 times as great under 5, 0.7 times from 5 to 15 and
+twice from 40. A strong constitution halves it and a weak one adds half; a diet
+with nothing good in it multiplies it by 2.5, a month of food debt by 2, and a
+healer near by 0.75. Whoever falls ill does half their work the next month and
+stays out of fights.
+
+In 48 runs of 300 years, 2.7 epidemics a century reached 10 people or more,
+killing about 40 each. Farmers fell ill most (550 times a year per 1,000,
+against 340 for hunters), and farmers and herders died of sickness about twice
+as often as foragers. The population was no smaller for it: with fewer
+mouths to feed, fewer children starved.
+
+Left out: climate, a gene for resistance of its own, and dirt from neighbours'
+camps. Without camps nobody piles up waste. `--no-disease` turns it off.
 
 ## Between tribes
 
@@ -818,7 +853,7 @@ the food gathered.
 
 Then, between tribes: expansion and range shifts, raids, land fights and
 conquest, marriages across tribes, refugees, teaching across borders, new gift
-partnerships, the hungry calling on their partners abroad, and revenge across borders. Factions that split off this month
+partnerships, the hungry calling on their partners abroad, revenge across borders, and sickness. Factions that split off this month
 settle, and tribes that died out are removed.
 
 ## Food

@@ -163,6 +163,13 @@ fn put_by(world: &World, members: &[SimId]) -> f32 {
     members.iter().map(|&id| world.sim(id).store + world.sim(id).grain).sum()
 }
 
+/// How far a camp's stores go beyond what it can carry, 0 to 1: at 1 it has
+/// twice as much.
+pub fn overloaded(world: &World, members: &[SimId]) -> f32 {
+    let room = room(world, members) + herds::packs(&herds::kept_by(world, members));
+    (put_by(world, members) / room.max(0.1) - 1.0).clamp(0.0, 1.0)
+}
+
 /// How strong the palisade at a camp parcel is, 0 to 1.
 pub fn fort(world: &World, camp: usize) -> f32 {
     if !world.cfg.camps || !world.cfg.war_prep || camp == NO_CAMP {
@@ -522,6 +529,7 @@ mod tests {
             fire: true,
             husbandry: false,
             nutrition: false,
+            disease: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

@@ -6,6 +6,7 @@ mod combat;
 mod crime;
 mod culture;
 mod diet;
+mod disease;
 mod exchange;
 mod farm;
 mod food;
@@ -96,6 +97,9 @@ struct Cli {
     /// Nobody tames animals or keeps herds.
     #[arg(long)]
     no_husbandry: bool,
+    /// Nobody falls ill.
+    #[arg(long)]
+    no_disease: bool,
     /// Food is food: what it is made of matters to nobody's health or choices.
     #[arg(long)]
     no_nutrition: bool,
@@ -158,6 +162,7 @@ fn main() -> std::io::Result<()> {
                 fire: !cli.no_fire,
                 husbandry: !cli.no_husbandry,
                 nutrition: !cli.no_nutrition,
+                disease: !cli.no_disease,
             };
             (0..cli.runs as u64).map(move |i| (cfg.clone(), cli.seed + i))
         })

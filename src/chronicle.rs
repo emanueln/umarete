@@ -69,6 +69,8 @@ fn cause(c: DeathCause) -> &'static str {
         DeathCause::Massacre => "massacred",
         DeathCause::Punishment => "punished to death",
         DeathCause::Violence => "killed over a grudge",
+        DeathCause::Sickness => "died of a sickness",
+        DeathCause::Epidemic => "died in an epidemic",
         DeathCause::PoorFood => "died small, of poor food",
     }
 }
@@ -204,13 +206,14 @@ fn data(world: &World) -> String {
     )
 }
 
-const KINDS: [ChronicleKind; 6] = [
+const KINDS: [ChronicleKind; 7] = [
     ChronicleKind::Tribe,
     ChronicleKind::War,
     ChronicleKind::Leadership,
     ChronicleKind::Blood,
     ChronicleKind::Feud,
     ChronicleKind::Discovery,
+    ChronicleKind::Sickness,
 ];
 
 #[cfg(test)]
@@ -241,6 +244,7 @@ mod tests {
             fire: true,
             husbandry: false,
             nutrition: false,
+            disease: false,
         };
         let mut w = World::new(cfg, 5);
         w.run();

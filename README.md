@@ -53,6 +53,9 @@ cargo run --release -- --no-husbandry
 # Food is only an amount: no difference between living on meat and on grain
 cargo run --release -- --no-nutrition
 
+# Nobody falls ill
+cargo run --release -- --no-disease
+
 # Wild food that never runs out
 cargo run --release -- --no-depletion
 

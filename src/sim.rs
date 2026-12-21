@@ -51,10 +51,12 @@ pub enum DeathCause {
     Punishment,
     Violence,
     PoorFood,
+    Sickness,
+    Epidemic,
 }
 
 impl DeathCause {
-    pub const COUNT: usize = 11;
+    pub const COUNT: usize = 13;
     pub const ALL: [DeathCause; DeathCause::COUNT] = [
         DeathCause::Starvation,
         DeathCause::ChildhoodStarvation,
@@ -67,6 +69,8 @@ impl DeathCause {
         DeathCause::Punishment,
         DeathCause::Violence,
         DeathCause::PoorFood,
+        DeathCause::Sickness,
+        DeathCause::Epidemic,
     ];
 
     pub fn label(self) -> &'static str {
@@ -82,6 +86,8 @@ impl DeathCause {
             DeathCause::Punishment => "Punished to death",
             DeathCause::Violence => "Killed over a grudge",
             DeathCause::PoorFood => "Small children weakened by poor food",
+            DeathCause::Sickness => "Deaths of everyday sickness",
+            DeathCause::Epidemic => "Deaths in epidemics",
         }
     }
 }
@@ -152,6 +158,11 @@ pub struct Sim {
     pub tribe: u32,
     /// Hurt by a beating, and slower at work, until this month.
     pub beaten_until: u32,
+    /// Ill, and good for little, until this month; the sickness they can pass
+    /// on now, and those they have had (see `disease`).
+    pub ill_until: u32,
+    pub sick: Option<u16>,
+    pub immune: Vec<u16>,
     /// A captive is bound to their captor as a client until this month.
     pub bound_until: u32,
     /// The adult and tribe a captive was taken from, for ransoms.
@@ -406,6 +417,9 @@ mod tests {
             kills: 0,
             tribe: 0,
             beaten_until: 0,
+            ill_until: 0,
+            sick: None,
+            immune: Vec::new(),
             bound_until: 0,
             captured_from: None,
             settled_until: 0,
@@ -503,6 +517,9 @@ mod tests {
             kills: 0,
             tribe: 0,
                 beaten_until: 0,
+            ill_until: 0,
+            sick: None,
+            immune: Vec::new(),
                 bound_until: 0,
                 captured_from: None,
                 settled_until: 0,
