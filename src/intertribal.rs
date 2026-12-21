@@ -7,10 +7,11 @@
 
 use crate::genes::Trait;
 use crate::land::NO_OWNER;
-use crate::{culture, exchange, life, marriage};
-use crate::sim::{DeathCause, SimId, ages};
+use crate::culture::{self, Customs};
+use crate::{exchange, life, marriage};
+use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
-use crate::world::World;
+use crate::world::{Ending, World};
 use rand::Rng;
 use rand::seq::SliceRandom;
 
@@ -33,9 +34,20 @@ const LAND_GAIN: f32 = 0.2;
 const CONQUEST_ODDS: f32 = 2.0;
 /// Defenders fighting on home ground count for this much more.
 const HOME_ADVANTAGE: f32 = 1.25;
-/// Chance each fighter on the losing side dies; and on the winning side.
-const LOSER_CASUALTIES: f64 = 0.12;
-const WINNER_CASUALTIES: f64 = 0.04;
+/// Chance each beaten fighter dies: at least this, more the fiercer the winners
+/// (who hunt them down; cubed, so only the fiercest do) and the fiercer they are
+/// themselves (they won't break off).
+const LOSER_CASUALTIES: f32 = 0.04;
+const PURSUIT_CASUALTIES: f32 = 0.36;
+const STAND_CASUALTIES: f32 = 0.08;
+/// Chance each fighter on the winning side dies, and the most fierce fighting adds.
+const WINNER_CASUALTIES: f32 = 0.02;
+const FIERCE_CASUALTIES: f32 = 0.04;
+/// Ferocity above which raiders turn on the whole camp, the chance that each
+/// person there is caught at ferocity 1, and the most each raider can kill.
+const MASSACRE_FEROCITY: f32 = 0.5;
+const MASSACRE_CATCH: f32 = 0.6;
+const KILLS_PER_RAIDER: usize = 2;
 /// Share of the victims' stores a successful raid carries off, and the most each raider can carry.
 const LOOT_SHARE: f32 = 0.5;
 const LOOT_PER_RAIDER: f32 = 3.0;
@@ -156,7 +168,7 @@ fn defence(world: &World, t: usize) -> f32 {
         .iter()
         .map(|&id| world.sim(id))
         .filter(|s| s.alive && s.is_adult())
-        .map(|s| social::fighting_power(s, world.tribes[t].division))
+        .map(|s| social::fighting_power(s, world.tribes[t].customs[culture::DIVISION]))
         .sum();
     power * turnout * HOME_ADVANTAGE
 }
@@ -164,6 +176,20 @@ fn defence(world: &World, t: usize) -> f32 {
 /// Everyone defends their home; cohesion decides how many turn out.
 fn defence_turnout(cohesion: f32) -> f32 {
     (0.3 + 0.5 * cohesion).min(1.0)
+}
+
+/// How much harder (or less) people defend themselves, knowing what the
+/// attackers do to those they beat: 0.8 to 1.2. A raid threatens as much as
+/// the raiders are fierce; a conquest also as much as they spare few.
+fn resolve(attackers: &Customs, conquest: bool) -> f32 {
+    let fierce = attackers[culture::FEROCITY];
+    let menace = if conquest {
+        let spared = attackers[culture::SPARE_MEN] + attackers[culture::SPARE_WOMEN] + attackers[culture::SPARE_CHILDREN];
+        (fierce + 1.0 - spared / 3.0) / 2.0
+    } else {
+        fierce
+    };
+    0.8 + 0.4 * menace
 }
 
 /// The leader who could take a tribe to war: the chief, or failing that the
@@ -229,9 +255,12 @@ fn war_stage(world: &mut World, a: usize) {
     // Each motive against each neighbour is its own monthly chance; a weak
     // motive is not crowded out by a stronger one against someone else.
     let mut options: Vec<(usize, Attack, f64)> = Vec::new();
+    let customs = world.tribe.customs;
+    let (resisted, resisted_conquest) = (resolve(&customs, false), resolve(&customs, true));
     for (&b, &motive) in neighbours.iter().zip(&motives) {
+        let guard = defence(world, b);
         let relation = world.relation(my_id, world.tribes[b].id);
-        let odds = attack_strength / defence(world, b).max(1.0);
+        let odds = attack_strength / (guard * resisted).max(1.0);
         let wealth = (stores(world, b) / (world.tribes[b].members.len() as f32 + 1.0)).min(2.0);
         let hostility = (-relation).max(0.0);
         let raid = RAID_RATE
@@ -242,7 +271,7 @@ fn war_stage(world: &mut World, a: usize) {
         options.push((b, Attack::Raid, raid));
         if let Some((cell, want)) = motive {
             // Hunting grounds are taken and held by the whole band.
-            let odds = (attack_strength + own_defence / HOME_ADVANTAGE) / defence(world, b).max(1.0);
+            let odds = (attack_strength + own_defence / HOME_ADVANTAGE) / (guard * resisted).max(1.0);
             let fight = LAND_RATE
                 * (0.5 + drive)
                 * want.min(1.5) as f64
@@ -251,7 +280,7 @@ fn war_stage(world: &mut World, a: usize) {
             options.push((b, Attack::Land(cell), fight));
         }
         // A war of conquest is fought by the whole band, like a fight for land.
-        let band_odds = attack_strength.max(own_defence / HOME_ADVANTAGE) / defence(world, b).max(1.0);
+        let band_odds = attack_strength.max(own_defence / HOME_ADVANTAGE) / (guard * resisted_conquest).max(1.0);
         if is_chief && relation < 0.0 && band_odds >= CONQUEST_ODDS && world.sim(leader).t(Trait::Ambition) >= 60.0 {
             let conquest = CONQUEST_RATE * drive * (band_odds / CONQUEST_ODDS).min(2.0) as f64 * hostility as f64;
             options.push((b, Attack::Conquest, conquest));
@@ -267,7 +296,7 @@ fn war_stage(world: &mut World, a: usize) {
     // The war party: the leader and their following; for land or conquest,
     // every adult who turns out as well.
     // Where fighting is men's work, most women stay behind (the leader still leads).
-    let division = world.tribe.division;
+    let division = world.tribe.customs[culture::DIVISION];
     let mut party = vec![leader];
     party.extend(f.rally(world, leader_pos, &[]));
     if matches!(attack, Attack::Conquest | Attack::Land(_)) {
@@ -288,8 +317,9 @@ fn war_stage(world: &mut World, a: usize) {
     world.activate(a);
 
     let defenders: Vec<SimId> = {
-        let turnout = defence_turnout(world.tribes[b].cohesion) as f64;
-        let division = world.tribes[b].division;
+        let harder = if matches!(attack, Attack::Conquest) { resisted_conquest } else { resisted };
+        let turnout = (defence_turnout(world.tribes[b].cohesion) * harder).min(1.0) as f64;
+        let division = world.tribes[b].customs[culture::DIVISION];
         let adults: Vec<SimId> =
             world.tribes[b].members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult()).collect();
         adults
@@ -297,15 +327,18 @@ fn war_stage(world: &mut World, a: usize) {
             .filter(|&id| world.rng.gen_bool(turnout * culture::fights(world.sim(id), division) as f64))
             .collect()
     };
-    let won = battle(world, &party, &defenders);
+    let their_ferocity = world.tribes[b].customs[culture::FEROCITY];
+    let won = battle(world, &party, &defenders, customs[culture::FEROCITY], their_ferocity);
     let their_id = world.tribes[b].id;
-    world.shift_relation(my_id, their_id, -RAID_HOSTILITY);
+    // A tribe that comes to kill makes worse enemies than one that hits and runs.
+    world.shift_relation(my_id, their_id, -RAID_HOSTILITY * (0.5 + customs[culture::FEROCITY]));
     match attack {
         Attack::Raid => {
             world.stats.raids += 1;
             if won && world.sim(leader).alive {
                 world.stats.raids_won += 1;
                 plunder(world, a, b, leader, &party);
+                massacre(world, a, b, &party);
             }
         }
         Attack::Land(cell) => {
@@ -320,7 +353,7 @@ fn war_stage(world: &mut World, a: usize) {
         Attack::Conquest => {
             if won && world.sim(leader).alive {
                 world.stats.conquests += 1;
-                absorb(world, a, b, leader);
+                absorb(world, a, b, leader, &party);
             } else {
                 world.stats.conquests_failed += 1;
             }
@@ -330,23 +363,70 @@ fn war_stage(world: &mut World, a: usize) {
 
 /// Attackers against defenders, both sides as a body. The chance of winning
 /// follows each side's combat power (defenders get a home advantage), and
-/// both sides take casualties, the losers far more.
-fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId]) -> bool {
+/// both sides take casualties, the losers far more. How bloody it gets depends
+/// on how fiercely custom has each side fight.
+fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId], att_ferocity: f32, def_ferocity: f32) -> bool {
     let power = |side: &[SimId]| side.iter().map(|&id| world.sim(id).combat_power()).sum::<f32>();
     let (att, def) = (power(attackers).powf(1.5), (power(defenders) * HOME_ADVANTAGE).powf(1.5));
     let won = def <= 0.0 || world.rng.gen_bool((att / (att + def)) as f64);
     let (losers, winners) = if won { (defenders, attackers) } else { (attackers, defenders) };
+    let (lose_f, win_f) = if won { (def_ferocity, att_ferocity) } else { (att_ferocity, def_ferocity) };
+    let (loser_deaths, winner_deaths) = casualties(win_f, lose_f);
     for &id in losers {
-        if world.rng.gen_bool(LOSER_CASUALTIES) {
+        if world.rng.gen_bool(loser_deaths) {
             world.kill(id, DeathCause::Raid);
         }
     }
     for &id in winners {
-        if world.rng.gen_bool(WINNER_CASUALTIES) {
+        if world.rng.gen_bool(winner_deaths) {
             world.kill(id, DeathCause::Raid);
         }
     }
     won
+}
+
+/// Chance of death for each fighter on the losing and on the winning side.
+fn casualties(winners_ferocity: f32, losers_ferocity: f32) -> (f64, f64) {
+    let lost = LOSER_CASUALTIES + PURSUIT_CASUALTIES * winners_ferocity.powi(3) + STAND_CASUALTIES * losers_ferocity;
+    let won = WINNER_CASUALTIES + FIERCE_CASUALTIES * (winners_ferocity + losers_ferocity) / 2.0;
+    (lost as f64, won as f64)
+}
+
+/// Index into the men/women/children counts in the stats.
+fn category(sim: &Sim) -> usize {
+    if !sim.is_adult() { 2 } else { sim.is_female() as usize }
+}
+
+/// Fierce raiders don't leave with the loot: they turn on whoever is still in
+/// the camp, except those their customs spare. The rest get away.
+fn massacre(world: &mut World, a: usize, b: usize, party: &[SimId]) {
+    let customs = world.tribes[a].customs;
+    let excess = ((customs[culture::FEROCITY] - MASSACRE_FEROCITY) / (1.0 - MASSACRE_FEROCITY)).max(0.0);
+    let catch = MASSACRE_CATCH * excess * excess;
+    if catch <= 0.0 {
+        return;
+    }
+    let mut left = party.iter().filter(|&&id| world.sim(id).alive).count() * KILLS_PER_RAIDER;
+    let mut camp: Vec<SimId> = world.tribes[b].members.iter().copied().filter(|&id| world.sim(id).is_born()).collect();
+    camp.shuffle(&mut world.rng);
+    for id in camp {
+        if left == 0 {
+            break;
+        }
+        let killed = catch * (1.0 - culture::mercy(world.sim(id), &customs));
+        if world.sim(id).alive && world.rng.gen_bool(killed.clamp(0.0, 1.0) as f64) {
+            world.kill(id, DeathCause::Massacre);
+            world.stats.massacred[category(world.sim(id))] += 1;
+            left -= 1;
+        }
+    }
+    if world.tribes[b].members.iter().all(|&id| !world.sim(id).alive || !world.sim(id).is_born()) {
+        world.stats.tribes_wiped_out += 1;
+        let (loser_id, winner_id, month) = (world.tribes[b].id, world.tribes[a].id, world.month);
+        if let Some(branch) = world.branch_mut(loser_id) {
+            branch.ended = Some((month, Ending::WipedOut(winner_id)));
+        }
+    }
 }
 
 /// A successful raid carries off food and young captives. The loot goes into
@@ -398,20 +478,22 @@ fn plunder(world: &mut World, a: usize, b: usize, leader: SimId, party: &[SimId]
         world.stats.captives += 1;
         if world.sim(captive).is_female() {
             world.stats.female_captives += 1;
-            marry_captive(world, a, captive, leader, party);
+            if marry_captive(world, a, captive, leader, party) {
+                world.stats.captive_wives += 1;
+            }
         }
     }
 }
 
 /// Marriage by capture: a captive woman of age is taken as a wife by a man of
 /// the war party who is single or whom custom allows another wife, the leader
-/// first. She is bound to her husband.
-fn marry_captive(world: &mut World, a: usize, captive: SimId, leader: SimId, party: &[SimId]) {
+/// first. She answers to her husband. Returns whether she was married.
+fn marry_captive(world: &mut World, a: usize, captive: SimId, leader: SimId, party: &[SimId]) -> bool {
     let month = world.month;
     if !world.sim(captive).is_adult() || world.sim(captive).partner.is_some() {
-        return;
+        return false;
     }
-    let polygyny = world.tribes[a].polygyny;
+    let polygyny = world.tribes[a].customs[culture::POLYGYNY];
     let standing = world.tribes[a].standing.clone();
     let can_marry = |world: &World, id: SimId| {
         let s = world.sim(id);
@@ -419,6 +501,7 @@ fn marry_captive(world: &mut World, a: usize, captive: SimId, leader: SimId, par
             && !s.is_female()
             && s.is_adult()
             && !s.is_grieving(month)
+            && !social::close_kin(s, world.sim(captive))
             && world.tribes[a].members.contains(&id)
             && (s.partner.is_none() || marriage::may_take_wife(s, polygyny, standing.get(&id).copied().unwrap_or(0.0)))
     };
@@ -428,38 +511,51 @@ fn marry_captive(world: &mut World, a: usize, captive: SimId, leader: SimId, par
         let eligible: Vec<SimId> = party.iter().copied().filter(|&id| can_marry(world, id)).collect();
         eligible.choose(&mut world.rng).copied()
     };
-    let Some(husband) = husband else { return };
+    let Some(husband) = husband else { return false };
     if world.sim(husband).partner.is_some() {
         world.stats.co_wives += 1;
     }
     marriage::marry(world, husband, captive);
     world.stats.most_wives = world.stats.most_wives.max(marriage::wife_count(world.sim(husband)) as u32);
     world.sim_mut(captive).patron = Some(husband);
-    world.stats.captive_wives += 1;
+    true
 }
 
-/// Conquest: the defeated tribe and its land are absorbed. Its chief and
-/// faction leaders become the conqueror's clients (vassals), nursing a grievance.
-fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId) {
+/// Conquest: the victors take the land and decide by custom which of the
+/// defeated men, women and children live. The survivors are absorbed: their
+/// chief and faction leaders become the conqueror's clients (vassals), nursing
+/// a grievance, and women without a husband may be taken as wives.
+fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, party: &[SimId]) {
+    let customs = world.tribes[a].customs;
+    for id in world.tribes[b].members.clone() {
+        let s = world.sim(id);
+        if !s.alive || !s.is_born() {
+            continue;
+        }
+        let (who, mercy) = (category(s), culture::mercy(s, &customs));
+        if world.rng.gen_bool(mercy.clamp(0.0, 1.0) as f64) {
+            world.stats.conquest_spared[who] += 1;
+        } else {
+            world.kill(id, DeathCause::Massacre);
+            world.stats.conquest_killed[who] += 1;
+        }
+    }
+    // Bury the dead (of battle too) before the survivors move: widows, heirs,
+    // the unborn, and a dead chief's seat.
+    world.activate(b);
+    life::handle_deaths(world);
+    world.activate(b);
+
     let loser_chief = world.tribes[b].chief;
     if loser_chief.is_some() {
         let since = world.tribes[b].chief_since;
         world.stats.reigns.push(world.month - since);
     }
-    let all = std::mem::take(&mut world.tribes[b].members);
+    let members = std::mem::take(&mut world.tribes[b].members);
     let (loser_id, winner_id, month) = (world.tribes[b].id, world.tribes[a].id, world.month);
     if let Some(branch) = world.branch_mut(loser_id) {
-        branch.ended = Some((month, Some(winner_id)));
+        branch.ended = Some((month, Ending::Conquered(winner_id)));
     }
-    // The battle's dead are left behind, and an unborn child dies with its mother.
-    for &id in &all {
-        if !world.sim(id).alive
-            && let Some(fetus) = world.sim(id).carrying
-        {
-            world.kill(fetus, DeathCause::MotherDied);
-        }
-    }
-    let members: Vec<SimId> = all.into_iter().filter(|&id| world.sim(id).alive).collect();
     for &id in &members {
         let s = world.sim(id);
         if s.is_adult() && (s.patron.is_none() || Some(id) == loser_chief) {
@@ -468,7 +564,7 @@ fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId) {
             s.grievance = 1.0;
         }
     }
-    world.tribes[a].members.extend(members);
+    world.tribes[a].members.extend(&members);
     let cells = std::mem::take(&mut world.tribes[b].cells);
     let id = world.tribes[a].id;
     for &c in &cells {
@@ -478,6 +574,11 @@ fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId) {
     let store = std::mem::take(&mut world.tribes[b].food_store);
     world.tribes[a].food_store += store;
     world.tribes[b].chief = None;
+    for id in members {
+        if world.sim(id).is_female() && marry_captive(world, a, id, conqueror, party) {
+            world.stats.conquest_wives += 1;
+        }
+    }
 }
 
 /// Move one sim (and an unborn child) from tribe `from` to tribe `to`.
@@ -767,6 +868,48 @@ mod tests {
         assert_eq!(w.sim(woman).partner, Some(leader), "the single leader takes her as a wife");
         assert_eq!(w.sim(woman).patron, Some(leader));
         assert!(w.sim(woman).is_bound(w.month));
+    }
+
+    #[test]
+    fn fiercer_war_is_bloodier_for_both_sides() {
+        let (mild, fierce, average) = (casualties(0.0, 0.0), casualties(1.0, 1.0), casualties(0.5, 0.5));
+        assert!(mild.0 < average.0 && average.0 < fierce.0);
+        assert!(mild.1 < average.1 && average.1 < fierce.1);
+        assert!(resolve(&[0.0, 0.0, 0.0, 1.0, 1.0, 1.0], true) < resolve(&[0.0, 0.0, 1.0, 0.0, 0.0, 0.0], true));
+    }
+
+    #[test]
+    fn only_fierce_raiders_massacre_and_they_spare_whom_custom_spares() {
+        let mut w = two_tribes();
+        let raiders = w.tribes[1].members.clone();
+        let camp = w.tribes[0].members.clone();
+        w.tribes[1].customs[culture::FEROCITY] = 0.4;
+        massacre(&mut w, 1, 0, &raiders);
+        assert!(camp.iter().all(|&id| w.sim(id).alive), "hit and run: nobody in the camp is hunted down");
+        w.tribes[1].customs = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0];
+        for _ in 0..30 {
+            massacre(&mut w, 1, 0, &raiders);
+        }
+        for id in camp {
+            assert_eq!(w.sim(id).alive, w.sim(id).is_female(), "men are killed, women are spared");
+        }
+    }
+
+    #[test]
+    fn conquerors_keep_whom_their_customs_spare() {
+        let mut w = two_tribes();
+        let victors = w.tribes[1].members.clone();
+        let beaten = w.tribes[0].members.clone();
+        let child = beaten[0];
+        w.sim_mut(child).age = 60;
+        w.tribes[1].customs = [0.0, 0.0, 0.5, 0.0, 1.0, 0.0];
+        absorb(&mut w, 1, 0, victors[0], &victors);
+        assert!(!w.sim(child).alive, "children are not spared");
+        for id in beaten.into_iter().filter(|&id| id != child) {
+            assert_eq!(w.sim(id).alive, w.sim(id).is_female());
+            assert_eq!(w.tribes[1].members.contains(&id), w.sim(id).is_female());
+        }
+        assert!(w.tribes[0].members.is_empty() && w.tribes[0].cells.is_empty(), "the land changes hands");
     }
 
     #[test]

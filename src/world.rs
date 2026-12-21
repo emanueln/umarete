@@ -63,12 +63,9 @@ pub struct Tribe {
     pub cohesion: f32,
     /// The tribe's own small language, which its names are made from.
     pub language: Language,
-    /// How far custom accepts a man taking more than one wife, 0 (strict
-    /// monogamy) to 1. A cultural trait: daughter tribes inherit it, with drift.
-    pub polygyny: f32,
-    /// How far work is split by sex, 0 (not at all) to 1: who fights, who
-    /// hunts and who gathers. A cultural trait like `polygyny`.
-    pub division: f32,
+    /// The tribe's customs (see `culture`). A daughter tribe starts with the
+    /// customs its founding network wanted.
+    pub customs: culture::Customs,
     /// Each adult man's standing (rank 0..1, see `marriage::standing`),
     /// worked out once at the start of the tribe's month.
     pub standing: std::collections::HashMap<SimId, f32>,
@@ -94,8 +91,7 @@ impl Tribe {
             alliances: Vec::new(),
             cohesion: 0.5,
             language: Language::default(),
-            polygyny: 0.0,
-            division: 0.0,
+            customs: Default::default(),
             standing: Default::default(),
         }
     }
@@ -118,8 +114,7 @@ pub struct YearSnapshot {
     /// Population over what the tribes' land feeds this year.
     pub crowding: f32,
     /// Customs, averaged over tribes weighted by population.
-    pub polygyny: f32,
-    pub division: f32,
+    pub customs: culture::Customs,
     /// Mean strength of adult men over that of adult women.
     pub strength_ratio: f32,
     /// Share of married men with more than one wife, and of adult men with none.
@@ -185,6 +180,15 @@ pub struct Stats {
     pub loot: f32,
     pub conquests: u32,
     pub conquests_failed: u32,
+    /// Men, women and children killed after a won raid; and at a conquest,
+    /// how many were killed and how many spared.
+    pub massacred: [u32; 3],
+    pub conquest_killed: [u32; 3],
+    pub conquest_spared: [u32; 3],
+    /// Women of a conquered tribe taken as wives by the conquerors.
+    pub conquest_wives: u32,
+    /// Tribes a raid wiped out to the last member.
+    pub tribes_wiped_out: u32,
     /// Sims who moved to another tribe with their households, fleeing hunger.
     pub emigrants: u32,
     pub refused: u32,
@@ -218,6 +222,15 @@ pub struct Stats {
     pub yearly: Vec<YearSnapshot>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum Ending {
+    DiedOut,
+    /// Conquered by this tribe: its land and any survivors taken over.
+    Conquered(u32),
+    /// Killed to the last member in a raid by this tribe.
+    WipedOut(u32),
+}
+
 /// One tribe in the family tree of every tribe that ever lived.
 #[derive(Clone, Debug)]
 pub struct Branch {
@@ -228,8 +241,8 @@ pub struct Branch {
     pub founders: usize,
     /// Peak population.
     pub peak: usize,
-    /// When it ended (month), and the tribe that conquered it, if any.
-    pub ended: Option<(u32, Option<u32>)>,
+    /// When it ended (month), and how.
+    pub ended: Option<(u32, Ending)>,
 }
 
 pub struct World {
@@ -281,8 +294,7 @@ impl World {
             cfg,
         };
         founders.language = Language::random(&mut world.rng);
-        founders.polygyny = world.rng.gen_range(0.0..=1.0);
-        founders.division = world.rng.gen_range(0.0..=1.0);
+        founders.customs = std::array::from_fn(|_| world.rng.gen_range(0.0..=1.0));
         founders.name = world.name_tribe(&founders.language);
         // Founders are named in their tribe's language, so it stands in as the active tribe.
         std::mem::swap(&mut world.tribe, &mut founders);
@@ -519,7 +531,7 @@ impl World {
             if let Some(b) = self.branch_mut(id) {
                 b.peak = b.peak.max(n);
                 if n == 0 && b.ended.is_none() {
-                    b.ended = Some((month, None));
+                    b.ended = Some((month, Ending::DiedOut));
                 }
             }
         }
@@ -565,7 +577,7 @@ impl World {
         let weighted = |f: &dyn Fn(&Tribe) -> f32| {
             self.tribes.iter().zip(&pops).map(|(t, p)| f(t) * p).sum::<f32>() / pops.iter().sum::<f32>().max(1.0)
         };
-        let (polygyny, division) = (weighted(&|t| t.polygyny), weighted(&|t| t.division));
+        let customs = std::array::from_fn(|k| weighted(&|t| t.customs[k]));
         let mean_strength = |female: bool| {
             let xs: Vec<f32> = adults.iter().filter(|s| s.is_female() == female).map(|s| s.t(Trait::Strength)).collect();
             xs.iter().sum::<f32>() / xs.len().max(1) as f32
@@ -587,8 +599,7 @@ impl World {
             hungry,
             well_fed,
             crowding,
-            polygyny,
-            division,
+            customs,
             strength_ratio,
             polygynous_men,
             unmarried_men,

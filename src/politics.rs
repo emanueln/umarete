@@ -322,7 +322,7 @@ fn resolve_bid(world: &mut World, f: &Factions, r: usize) {
         .iter()
         .max_by(|&&a, &&b| world.sim(a).combat_power().total_cmp(&world.sim(b).combat_power()))
         .expect("at least one resister");
-    let division = world.tribe.division;
+    let division = world.tribe.customs[culture::DIVISION];
     let bonus = |side: &[SimId], except: SimId| {
         side.iter().filter(|&&a| a != except).map(|&a| social::fighting_power(world.sim(a), division)).sum::<f32>()
             / POWER_PER_ROLL_BONUS
@@ -436,7 +436,7 @@ fn side_strength(world: &World, f: &Factions, i: usize) -> f32 {
     let kin_extra: f32 = kin_of(world, id)
         .into_iter()
         .filter(|&k| f.pos_of(k).is_none_or(|kp| f.root[kp] != f.root[i]))
-        .map(|k| kin_join_chance(world, world.sim(k)) * social::fighting_power(world.sim(k), world.tribe.division))
+        .map(|k| kin_join_chance(world, world.sim(k)) * social::fighting_power(world.sim(k), world.tribe.customs[culture::DIVISION]))
         .sum();
     f.expected[i] + kin_extra
 }
@@ -530,7 +530,7 @@ fn challenge_stage(world: &mut World, f: &Factions) {
                 challenger_allies.push(k);
             }
     }
-    let division = world.tribe.division;
+    let division = world.tribe.customs[culture::DIVISION];
     let bonus = |allies: &[SimId]| {
         allies.iter().map(|&a| social::fighting_power(world.sim(a), division)).sum::<f32>() / POWER_PER_ROLL_BONUS
     };
@@ -686,7 +686,7 @@ mod tests {
         };
         let mut w = World::new(cfg, 42);
         w.activate(0);
-        w.tribe.division = 0.0;
+        w.tribe.customs[culture::DIVISION] = 0.0;
         w
     }
 

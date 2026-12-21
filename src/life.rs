@@ -165,7 +165,7 @@ fn age_fertility(age: u32) -> f32 {
 /// standing as well as her taste.
 pub fn mating_stage(world: &mut World) {
     let month = world.month;
-    let polygyny = world.tribe.polygyny;
+    let polygyny = world.tribe.customs[crate::culture::POLYGYNY];
     let standing = std::mem::take(&mut world.tribe.standing);
     let mut women: Vec<SimId> = Vec::new();
     let mut men: Vec<SimId> = Vec::new();
@@ -269,7 +269,7 @@ mod tests {
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
-        w.tribe.polygyny = 0.0;
+        w.tribe.customs[crate::culture::POLYGYNY] = 0.0;
         for _ in 0..5 {
             mating_stage(&mut w);
         }

@@ -45,10 +45,11 @@ pub enum DeathCause {
     Challenge,
     Childbirth,
     Raid,
+    Massacre,
 }
 
 impl DeathCause {
-    pub const COUNT: usize = 7;
+    pub const COUNT: usize = 8;
     pub const ALL: [DeathCause; DeathCause::COUNT] = [
         DeathCause::Starvation,
         DeathCause::ChildhoodStarvation,
@@ -57,6 +58,7 @@ impl DeathCause {
         DeathCause::Challenge,
         DeathCause::Childbirth,
         DeathCause::Raid,
+        DeathCause::Massacre,
     ];
 
     pub fn label(self) -> &'static str {
@@ -68,6 +70,7 @@ impl DeathCause {
             DeathCause::Challenge => "Deaths in leadership challenges",
             DeathCause::Childbirth => "Deaths in childbirth",
             DeathCause::Raid => "Deaths in raids and wars",
+            DeathCause::Massacre => "Killed after defeat",
         }
     }
 }
@@ -262,7 +265,7 @@ mod tests {
             knows: 0,
             tinkering: false,
             gift_partners: Vec::new(),
-            norms: [0.0; 2],
+            norms: Default::default(),
             children: vec![],
             carrying: None,
             age: ages::ADULT,
@@ -322,7 +325,7 @@ mod tests {
             knows: 0,
             tinkering: false,
             gift_partners: Vec::new(),
-            norms: [0.0; 2],
+            norms: Default::default(),
                 children: vec![],
                 carrying: None,
                 age: ages::ADULT,

@@ -99,8 +99,8 @@ ambition and by the odds of winning (squared), and damped by friendship:
   winners take the parcel. A tribe's last parcel can't be taken this way.
 - **Conquest**: only for a chief, against a hostile neighbour, at 2:1 odds or
   better (the whole band against the defenders), with ambition of at least 60.
-  Everyone turns out. Winners absorb the
-  losers' people and land, and the losing leaders become vassals (clients of the
+  Everyone turns out. Winners take the land, kill or spare the losers by custom
+  (see Customs) and absorb the survivors, and the losing leaders become vassals (clients of the
   conqueror) with a grievance.
   Once a tribe has the numbers it tends to snowball: battles go by combat
   power to the power 1.5, so the bigger side wins more than its share, and a
@@ -130,7 +130,8 @@ Defenders turn out at 30% to 80% depending on their tribe's cohesion, and have a
 (strength, dexterity, constitution, age, weapons) raised to 1.5. Hunger weakens:
 a fighter at the edge of starvation has half their strength, so a starving
 tribe is more desperate to raid but worse at it. Losers lose about 12% of
-their fighters and winners about 4%.
+their fighters and winners about 4%, depending on how fiercely both sides fight
+(see Customs).
 
 **Marriage across tribes**: neighbours that aren't too hostile exchange spouses
 now and then, if the pair would choose each other anyway. Either spouse may move.
@@ -177,14 +178,35 @@ that: such sims take more than they can give back and get cut off.
 ## Lineage
 
 Every tribe ever founded is recorded in a family tree: its parent, when it was
-founded, its peak, and how it ended (died out, or conquered and by whom). The
+founded, its peak, and how it ended (died out, or conquered or wiped out and by whom). The
 report prints the tree, marking the branches cut off: lines that left no
 living descendants while a sister line lives on.
 
 ## Customs and their politics
 
-A tribe has two **customs**, each 0 to 1: **polygyny** (below) and the
-**division of labour** by sex. Founders' customs are random.
+A tribe has six **customs**, each 0 to 1: **polygyny** (below), the **division
+of labour** by sex, **ferocity** in war, and how many of a beaten enemy's
+**men**, **women** and **children** are spared. Founders' customs are random.
+
+**Ferocity** runs from hit and run (0) to a fight to the last enemy (1):
+
+- Each beaten fighter dies with chance `0.04 + 0.36 × winners' ferocity³ + 0.08
+  × their own ferocity` (from 4% to 48%, 12.5% on average customs); fierce
+  winners hunt the beaten down, and fierce losers won't break off. Each winning
+  fighter dies with chance `0.02 + 0.04 × both sides' average ferocity`.
+- Above 0.5, a successful raid ends in a **massacre**: people left in the camp
+  are caught with a chance rising to 60%, and killed unless custom spares them,
+  at most 2 per raider. Small tribes can be wiped out; their land falls open.
+- The price: people defend themselves harder against killers (turnout × 0.8 to
+  1.2, which attackers take into account), fierce fights cost the winners more
+  of their own, and relations suffer more.
+
+**Mercy**: at a conquest each of the defeated lives with the chance custom gives
+their kind (men, women, children); at 0.5, about half are killed. Mercy also
+decides who is killed in a massacre, and a merciful conqueror meets less
+resistance. Spared men are workers and fighters but become aggrieved vassals;
+spared women without a husband may be taken as wives by the war party's men;
+spared children are mouths to feed now and people later.
 
 **Division of labour** decides who fights, who hunts and who gathers:
 
@@ -209,13 +231,15 @@ way towards their patron's, so networks become blocs of opinion. What a sim
 *wants* is their view bent by self-interest: a man of high standing (see
 Marriage) wants up to 0.3 more polygyny, a man of low standing up to 0.3 less;
 a strong woman wants less division of labour (0.3 less per 50 points of
-strength above 50), a weak one more.
+strength above 50), a weak one more; a man without a wife wants up to 0.2 more
+of the enemy's women spared. When networks compare customs, the four war customs
+weigh a quarter as much as polygyny and division, which touch everyday life.
 
 A **network's preferred customs** are its members' average wants. Each month
 the ruling network pulls the tribe's customs 1% of the way towards its own;
 without a chief, they drift 0.5% a month towards the networks' consensus,
-weighted by strength. A network whose wants are more than 0.2 (summed over both
-customs) from the tribe's customs grows aggrieved, by 0.3 per unit of gap beyond
+weighted by strength. A network whose wants are more than 0.3 (weighted and
+summed over all customs) from the tribe's customs grows aggrieved, by 0.3 per unit of gap beyond
 that each month. That grievance works like any other: the network may **press**
 the chief (if its grievance is more about customs than food, a successful press
 moves each custom up to 0.2 its way), its leader is readier to **challenge**,

@@ -1,7 +1,7 @@
 //! Customs and the politics around them.
 //!
 //! A tribe has customs (how far men may take several wives; how far work is
-//! split by sex), each 0 to 1. Every sim holds their own view of each custom,
+//! split by sex; how fiercely it makes war; whom it spares), each 0 to 1. Every sim holds their own view of each custom,
 //! learned from their parents, drawn towards their patron's over time and bent
 //! by self-interest. A patronage network's preferred customs are its members'
 //! average view. The ruling network pulls the tribe's customs its way; without
@@ -15,9 +15,25 @@ use crate::social::Factions;
 use crate::world::{Tribe, World};
 use rand::Rng;
 
-pub const COUNT: usize = 2;
+pub const COUNT: usize = 6;
+/// How far custom accepts a man taking more than one wife, 0 (strict monogamy) to 1.
 pub const POLYGYNY: usize = 0;
+/// How far work is split by sex, 0 (not at all) to 1: who fights, who hunts
+/// and who gathers.
 pub const DIVISION: usize = 1;
+/// How a tribe makes war: 0 is hit and run, 1 is a fight to the last enemy.
+pub const FEROCITY: usize = 2;
+/// Share of a beaten enemy's men, women and children who are spared when they
+/// are at the tribe's mercy: 0 kills them all, 1 keeps them all.
+pub const SPARE_MEN: usize = 3;
+pub const SPARE_WOMEN: usize = 4;
+pub const SPARE_CHILDREN: usize = 5;
+
+/// How much each custom matters in the tribe's politics. Marriage and work are
+/// everyday matters; the treatment of enemies seldom comes up.
+const WEIGHTS: Customs = [1.0, 1.0, 0.25, 0.25, 0.25, 0.25];
+/// Names for reports and CSV columns.
+pub const NAMES: [&str; COUNT] = ["polygyny", "division", "ferocity", "spare_men", "spare_women", "spare_children"];
 
 /// A set of views on each custom, or a tribe's customs.
 pub type Customs = [f32; COUNT];
@@ -33,12 +49,14 @@ const CONFORMITY: f32 = 0.01;
 /// view of the division of labour.
 const STANDING_INTEREST: f32 = 0.3;
 const STRENGTH_INTEREST: f32 = 0.3;
+/// How much more a man without a wife wants the enemy's women spared.
+const BACHELOR_INTEREST: f32 = 0.2;
 /// Monthly pull of the ruling network on customs, and of consensus without a chief.
 const RULING_PULL: f32 = 0.01;
 const CONSENSUS_PULL: f32 = 0.005;
-/// Gap (summed over customs) a network tolerates before it grows aggrieved,
+/// Gap (weighted and summed over customs) a network tolerates before it grows aggrieved,
 /// and the grievance per unit of gap beyond that, per month.
-pub const TOLERANCE: f32 = 0.2;
+pub const TOLERANCE: f32 = 0.3;
 pub const GAP_GRIEVANCE: f32 = 0.3;
 /// How far a successful press moves customs towards the pressing network.
 pub const CONCESSION_STEP: f32 = 0.2;
@@ -48,12 +66,11 @@ pub const CONCESSION_STEP: f32 = 0.2;
 pub const COMPLEMENTARITY: f32 = 0.15;
 
 pub fn of(tribe: &Tribe) -> Customs {
-    [tribe.polygyny, tribe.division]
+    tribe.customs
 }
 
 pub fn set(tribe: &mut Tribe, customs: Customs) {
-    tribe.polygyny = customs[POLYGYNY].clamp(0.0, 1.0);
-    tribe.division = customs[DIVISION].clamp(0.0, 1.0);
+    tribe.customs = clamp(customs);
 }
 
 fn clamp(c: Customs) -> Customs {
@@ -76,20 +93,26 @@ pub fn inherited(parents: &[&Sim], tribe: Customs, tradition: f32, rng: &mut imp
 
 /// What a sim wants the customs to be: their views, bent by self-interest.
 /// A man of high standing gains from polygyny, a low one loses wives to it;
-/// a strong woman loses by being kept from hunting and fighting.
+/// a strong woman loses by being kept from hunting and fighting; a man without
+/// a wife may find one among the enemy's women if they live.
 pub fn preference(sim: &Sim, standing: Option<f32>) -> Customs {
     let mut p = sim.norms;
     if sim.is_female() {
         p[DIVISION] -= STRENGTH_INTEREST * (sim.t(Trait::Strength) - 50.0) / 50.0;
-    } else if let Some(s) = standing {
-        p[POLYGYNY] += STANDING_INTEREST * (s - 0.5) * 2.0;
+    } else {
+        if let Some(s) = standing {
+            p[POLYGYNY] += STANDING_INTEREST * (s - 0.5) * 2.0;
+        }
+        if sim.partner.is_none() {
+            p[SPARE_WOMEN] += BACHELOR_INTEREST;
+        }
     }
     clamp(p)
 }
 
-/// Summed distance between two sets of customs.
+/// Distance between two sets of customs, weighted by how much each matters.
 pub fn gap(a: Customs, b: Customs) -> f32 {
-    a.iter().zip(&b).map(|(x, y)| (x - y).abs()).sum()
+    (0..COUNT).map(|k| WEIGHTS[k] * (a[k] - b[k]).abs()).sum()
 }
 
 /// Each network's preferred customs (indexed by its leader's position; only
@@ -167,6 +190,15 @@ pub fn fights(sim: &Sim, division: f32) -> f32 {
     if sim.is_female() { 1.0 - division } else { 1.0 }
 }
 
+/// The custom that decides whether this sim, once beaten, is spared.
+pub fn mercy(sim: &Sim, customs: &Customs) -> f32 {
+    customs[match (sim.is_adult(), sim.is_female()) {
+        (false, _) => SPARE_CHILDREN,
+        (true, true) => SPARE_WOMEN,
+        (true, false) => SPARE_MEN,
+    }]
+}
+
 /// How far foraging leans on hunting (strength, dexterity): men hunt more
 /// and women gather more, the more work is divided.
 pub fn hunting_weight(sim: &Sim, division: f32) -> f32 {
@@ -179,8 +211,9 @@ mod tests {
 
     #[test]
     fn concessions_and_gaps() {
-        assert!((gap([0.2, 0.9], [0.5, 0.4]) - 0.8).abs() < 1e-6);
-        let next = towards([0.2, 0.9], [0.8, 0.85]);
+        let (a, b) = ([0.2, 0.9, 0.0, 0.5, 0.5, 0.5], [0.5, 0.4, 1.0, 0.5, 0.5, 0.5]);
+        assert!((gap(a, b) - 1.05).abs() < 1e-6, "war customs weigh a quarter as much");
+        let next = towards(a, [0.8, 0.85, 0.0, 0.5, 0.5, 0.5]);
         assert!((next[0] - 0.4).abs() < 1e-6, "at most one step");
         assert!((next[1] - 0.85).abs() < 1e-6, "no further than wanted");
     }

@@ -41,7 +41,7 @@ const FOOD_PER_CAPACITY: f32 = 0.85;
 /// raise both a forager's effort and, through new foods and better hunting,
 /// what the land can give.
 fn harvest(world: &World, members: &[SimId]) -> Vec<f32> {
-    let division = world.tribe.division;
+    let division = world.tribe.customs[culture::DIVISION];
     let raw: Vec<f32> =
         members.iter().map(|&id| world.sim(id).effort(culture::hunting_weight(world.sim(id), division))).collect();
     let effort: Vec<f32> = members.iter().zip(&raw).map(|(&id, e)| e * tech::forage_bonus(world.sim(id).knows)).collect();

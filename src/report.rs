@@ -1,10 +1,11 @@
 //! Text reports and CSV output.
 
+use crate::culture;
 use crate::genes::Trait;
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sim};
 use crate::tech::{self, Tech};
-use crate::world::World;
+use crate::world::{Ending, World};
 use std::io::{self, Write};
 
 fn pct(part: u32, whole: u32) -> f32 {
@@ -124,6 +125,16 @@ pub fn print_run(world: &World) {
     );
     println!("Fights over land: {} ({} parcels taken)", s.land_fights, s.land_fights_won);
     println!("Wars of conquest: {} won, {} failed", s.conquests, s.conquests_failed);
+    let [m, w, c] = s.massacred;
+    println!("Killed in the camp after raids: {m} men, {w} women, {c} children ({} tribes wiped out)", s.tribes_wiped_out);
+    let fate = |k: usize| format!("{} of {}", s.conquest_spared[k], s.conquest_spared[k] + s.conquest_killed[k]);
+    println!(
+        "Spared at a conquest: {} men, {} women, {} children; {} women taken as wives",
+        fate(0),
+        fate(1),
+        fate(2),
+        s.conquest_wives
+    );
     println!(
         "Marriages across tribes: {}; sims who fled hunger to a neighbour: {} ({} households turned away)",
         s.intermarriages, s.emigrants, s.refused
@@ -224,17 +235,21 @@ pub fn print_run(world: &World) {
         };
         // Members' own views of the customs, on average (adults).
         let adults: Vec<&Sim> = world.tribe_population(t).filter(|s| s.is_adult()).collect();
-        let views: [f32; 2] =
+        let views: culture::Customs =
             std::array::from_fn(|k| {
                 if adults.is_empty() {
-                    [t.polygyny, t.division][k]
+                    t.customs[k]
                 } else {
                     adults.iter().map(|s| s.norms[k]).sum::<f32>() / adults.len() as f32
                 }
             });
+        // Custom, then the members' average view of it.
+        let customs: Vec<String> =
+            (0..culture::COUNT).map(|k| format!("{} {:.2} ({:.2})", culture::NAMES[k], t.customs[k], views[k])).collect();
+        let customs = customs.join("  ");
         let known = t.members.iter().fold(0u16, |k, &id| if world.sim(id).alive { k | world.sim(id).knows } else { k });
         println!(
-            "{:<13} {:<10} pop {:>5}  land {:>2} parcels ({:>3.0}%) cap {:>5.0}  cohesion {:.2}  polygyny {:.2} (views {:.2})  division {:.2} (views {:.2})  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
+            "{:<13} {:<10} pop {:>5}  land {:>2} parcels ({:>3.0}%) cap {:>5.0}  cohesion {:.2}  {}  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
             t.name,
             t.language.family_name(),
             pop,
@@ -242,10 +257,7 @@ pub fn print_run(world: &World) {
             100.0 * t.cells.len() as f32 / parcels,
             world.land.capacity_of(&t.cells),
             t.cohesion,
-            t.polygyny,
-            views[0],
-            t.division,
-            views[1],
+            customs,
             known.count_ones(),
             t.policy.name(),
             factions,
@@ -283,6 +295,7 @@ fn faction_sizes(world: &World, tribe: &crate::world::Tribe) -> (usize, usize) {
 pub fn print_comparison(worlds: &[World]) {
     println!("Averages over {} runs per election method:\n", worlds.len() / methods_in(worlds).len().max(1));
     print!("{:<12}{:>9}{:>8}{:>7}{:>7}{:>8}{:>10}{:>8}{:>6}{:>6}{:>6}{:>6}", "election", "survived", "pop", "tribes", "splits", "reign_y", "chal_won", "lifeexp", "tech", "polyg", "div", "m/f");
+    print!("{:>7}{:>7}{:>7}{:>7}", "feroc", "sp_men", "sp_wom", "sp_chi");
     for t in Trait::ALL {
         print!("{:>7}", short(t));
     }
@@ -300,7 +313,7 @@ pub fn print_comparison(worlds: &[World]) {
         let finals: Vec<_> = alive.iter().filter_map(|w| w.stats.yearly.last()).collect();
         let techs = finals.iter().map(|y| y.techs).sum::<f32>() / finals.len().max(1) as f32;
         let mean = |f: &dyn Fn(&&crate::world::YearSnapshot) -> f32| finals.iter().map(f).sum::<f32>() / finals.len().max(1) as f32;
-        let (polyg, div, ratio) = (mean(&|y| y.polygyny), mean(&|y| y.division), mean(&|y| y.strength_ratio));
+        let (polyg, div, ratio) = (mean(&|y| y.customs[culture::POLYGYNY]), mean(&|y| y.customs[culture::DIVISION]), mean(&|y| y.strength_ratio));
         print!(
             "{:<12}{:>8.0}%{:>8.1}{:>7.1}{:>7.1}{:>8.1}{:>9.0}%{:>8.1}{:>6.1}{:>6.2}{:>6.2}{:>6.2}",
             method.name(),
@@ -316,6 +329,9 @@ pub fn print_comparison(worlds: &[World]) {
             div,
             ratio
         );
+        for k in culture::FEROCITY..culture::COUNT {
+            print!("{:>7.2}", mean(&|y| y.customs[k]));
+        }
         for t in Trait::ALL {
             let (sum, count) = alive.iter().filter_map(|w| w.stats.yearly.last()).filter(|y| y.population > 0).fold(
                 (0.0, 0),
@@ -325,7 +341,7 @@ pub fn print_comparison(worlds: &[World]) {
         }
         println!();
     }
-    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); tech is techniques known per adult (of 8); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's.");
+    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); tech is techniques known per adult (of 8); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, and sp_men, sp_wom and sp_chi the share of beaten men, women and children spared.");
     println!("Policy mix (share of months):");
     for method in methods_in(worlds) {
         let mut months = [0u32; Policy::COUNT];
@@ -366,7 +382,10 @@ fn short(t: Trait) -> &'static str {
 
 /// Yearly time series for every run, for analysis in Python, R, a spreadsheet...
 pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
-    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,polygyny,division,strength_ratio,polygynous_men,unmarried_men")?;
+    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,strength_ratio,polygynous_men,unmarried_men")?;
+    for name in culture::NAMES {
+        write!(out, ",{name}")?;
+    }
     for t in Trait::ALL {
         write!(out, ",{}", t.name())?;
     }
@@ -375,7 +394,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
         for y in &w.stats.yearly {
             write!(
                 out,
-                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
+                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
                 w.cfg.election.name(),
                 w.seed,
                 y.year,
@@ -387,12 +406,13 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 y.hungry,
                 y.well_fed,
                 y.crowding,
-                y.polygyny,
-                y.division,
                 y.strength_ratio,
                 y.polygynous_men,
                 y.unmarried_men
             )?;
+            for v in y.customs {
+                write!(out, ",{v:.3}")?;
+            }
             for m in y.trait_means {
                 write!(out, ",{m:.2}")?;
             }
@@ -431,8 +451,8 @@ fn print_lineage(world: &World) {
             size[p] += size[i];
         }
     }
-    let died = lineage.iter().filter(|b| matches!(b.ended, Some((_, None)))).count();
-    let conquered = lineage.iter().filter(|b| matches!(b.ended, Some((_, Some(_))))).count();
+    let died = lineage.iter().filter(|b| matches!(b.ended, Some((_, Ending::DiedOut)))).count();
+    let conquered = lineage.iter().filter(|b| matches!(b.ended, Some((_, Ending::Conquered(_))))).count();
     // A branch cut off: its whole line is gone while its parent's lives on.
     let cut: Vec<usize> = (0..lineage.len())
         .filter(|&i| living[i] == 0 && lineage[i].parent.and_then(|p| index.get(&p)).is_some_and(|&p| living[p] > 0))
@@ -440,11 +460,12 @@ fn print_lineage(world: &World) {
     let cut_tribes: usize = cut.iter().map(|&i| size[i]).sum();
     println!("--------LINEAGE--------------");
     println!(
-        "Tribes ever: {}; living {}, died out {}, conquered {}. Branches cut off: {} (taking {} tribes with them)",
+        "Tribes ever: {}; living {}, died out {}, conquered {}, wiped out {}. Branches cut off: {} (taking {} tribes with them)",
         lineage.len(),
         world.tribes.len(),
         died,
         conquered,
+        world.stats.tribes_wiped_out,
         cut.len(),
         cut_tribes
     );
@@ -470,11 +491,15 @@ impl Tree<'_> {
     /// How a tribe ended: "conquered by X in year Y" or "died out in year Y".
     fn ending(&self, b: &crate::world::Branch) -> String {
         match b.ended {
-            Some((m, Some(by))) => {
-                let name = self.lineage.iter().find(|x| x.id == by).map_or("?", |x| x.name.as_str());
-                format!("conquered by {name} in year {}", m / 12)
+            Some((m, how)) => {
+                let name = |by: u32| self.lineage.iter().find(|x| x.id == by).map_or("?", |x| x.name.as_str());
+                let how = match how {
+                    Ending::DiedOut => "died out".to_string(),
+                    Ending::Conquered(by) => format!("conquered by {}", name(by)),
+                    Ending::WipedOut(by) => format!("wiped out by {}", name(by)),
+                };
+                format!("{how} in year {}", m / 12)
             }
-            Some((m, None)) => format!("died out in year {}", m / 12),
             None => "gone".to_string(),
         }
     }

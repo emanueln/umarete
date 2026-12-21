@@ -225,7 +225,7 @@ impl Factions {
                 order.push(c as usize);
             }
         }
-        let division = world.tribe.division;
+        let division = world.tribe.customs[crate::culture::DIVISION];
         let mut expected: Vec<f32> = adults.iter().map(|&id| fighting_power(world.sim(id), division)).collect();
         for &i in order.iter().rev() {
             if patron[i] != NONE {
@@ -569,7 +569,7 @@ mod tests {
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);
-        w.tribe.division = 0.0;
+        w.tribe.customs[crate::culture::DIVISION] = 0.0;
         w
     }
 
