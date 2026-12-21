@@ -38,8 +38,8 @@ const FOOD_PER_CAPACITY: f32 = 0.85;
 /// What each member gathers. The land gives diminishing returns: the harvest
 /// approaches the land's yield as effort grows, so more or better foragers
 /// mostly take a bigger share rather than more food in total. Techniques
-/// raise both a forager's effort and, through new foods and better hunting,
-/// what the land can give.
+/// raise a forager's effort: a bigger share of the same harvest, not more
+/// food in total.
 fn harvest(world: &World, members: &[SimId]) -> Vec<f32> {
     let division = world.tribe.customs[culture::DIVISION];
     let raw: Vec<f32> =
@@ -49,11 +49,10 @@ fn harvest(world: &World, members: &[SimId]) -> Vec<f32> {
         .zip(&raw)
         .map(|(&id, e)| e * tech::forage_bonus(world.sim(id).knows, &world.sim(id).goods))
         .collect();
-    let (total_raw, total) = (raw.iter().sum::<f32>(), effort.iter().sum::<f32>());
+    let total: f32 = effort.iter().sum();
     if total <= 0.0 {
         return vec![0.0; members.len()];
     }
-    let tools = total / total_raw;
     let season = world.land.season_of(&world.tribe.cells, world.month);
     // Where men hunt and women gather, the band draws on two food niches at
     // once: the more work is divided and the more evenly men and women put in
@@ -61,7 +60,7 @@ fn harvest(world: &World, members: &[SimId]) -> Vec<f32> {
     let by_men: f32 = members.iter().zip(&effort).filter(|(id, _)| !world.sim(**id).is_female()).map(|(_, e)| e).sum();
     let balance = 1.0 - ((2.0 * by_men - total) / total).abs();
     let niches = 1.0 + culture::COMPLEMENTARITY * division * balance;
-    let ceiling = (world.tribe.territory * FOOD_PER_CAPACITY * season * tools * niches).max(0.01);
+    let ceiling = (world.tribe.territory * FOOD_PER_CAPACITY * season * niches).max(0.01);
     let gathered = ceiling * (1.0 - (-total / ceiling).exp());
     effort.iter().map(|e| e * gathered / total).collect()
 }

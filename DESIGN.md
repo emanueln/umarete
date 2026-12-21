@@ -323,9 +323,9 @@ do any good. Goods wear out and are replaced, so a tribe's craftsmen stay busy
 for life. Parents build garments for their children. Cordage, smoking and
 herbalism are skills without objects.
 
-Food bonuses raise the share of the harvest a forager gets with their tools.
-Spread across the tribe, they also raise what the land can yield (new foods,
-better hunting).
+Food bonuses raise the share of the harvest a forager gets with their tools —
+and nothing else: the land yields what it yields, and skill takes a bigger
+slice of it.
 
 | Technique | Needs | Effect of knowledge and, where needed, its product |
 | --- | --- | --- |
@@ -436,11 +436,11 @@ Food comes from the land, with diminishing returns. Each forager puts in
 use, less any time spent tinkering or crafting. An
 average adult puts in several times what the land gives back per head. The
 tribe's harvest approaches a **ceiling**: its territory (what its parcels feed
-this year) times 0.85 food per unit of capacity, times the **season**, times
-the tools in use. As `ceiling × (1 - e^(-effort / ceiling))`, a small band is
+this year) times 0.85 food per unit of capacity, times the **season**. As
+`ceiling × (1 - e^(-effort / ceiling))`, a small band is
 limited by its effort and a big one by its land. The harvest is split in
-proportion to effort: more skill mostly means a bigger share, not more food
-for the tribe. Techniques that open new foods also raise the ceiling.
+proportion to effort: more skill means a bigger share, never more food for
+the tribe.
 
 The **seasons** swing the yield ±30% through the year. The lean season comes
 up to 3 months earlier or later from region to region (as in different
