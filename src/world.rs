@@ -71,6 +71,11 @@ pub struct Config {
     pub skills: bool,
     /// Whether the dead matter to the living (see `ancestors`).
     pub ancestors: bool,
+    /// Whether big tribes hold together less well, every leader has a favourite
+    /// to be the next chief, and those who don't get theirs may leave (see `heirs`).
+    pub breakups: bool,
+    /// Whether a band too small to go on may join a neighbour.
+    pub joining: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -109,6 +114,9 @@ pub struct Tribe {
     /// Group solidarity (Ibn Khaldun's asabiyyah), 0..1, measured each month
     /// from the tribe's social structure (see `social::cohesion`).
     pub cohesion: f32,
+    /// The chief someone new took over from last month, if the tribe has yet
+    /// to show whether it follows them (see `heirs`).
+    pub replaced: Option<SimId>,
     /// The tribe's own small language, which its names are made from.
     pub language: Language,
     /// The tribe's customs (see `culture`). A daughter tribe starts with the
@@ -153,6 +161,8 @@ impl Default for Config {
             skills: true,
             soil: true,
             ancestors: true,
+            breakups: true,
+            joining: true,
         }
     }
 }
@@ -179,6 +189,7 @@ impl Tribe {
             seat_heir: None,
             alliances: Vec::new(),
             cohesion: 0.5,
+            replaced: None,
             language: Language::default(),
             customs: Default::default(),
             standing: Default::default(),
@@ -422,6 +433,15 @@ pub struct Stats {
     pub challenges_thrown_out: u32,
     /// New tribes founded by challengers thrown out at the chief level.
     pub exile_tribes: u32,
+    /// Successions with a rival who had backing to the last.
+    pub contested_successions: u32,
+    /// New chiefs whom some refused, leaving to found a new tribe, and leaders
+    /// and households from other networks drawn along with them.
+    pub chiefs_refused: u32,
+    pub drawn_away: u32,
+    /// Failing bands that joined a neighbour, and their people.
+    pub bands_joined: u32,
+    pub joiners: u32,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -732,6 +752,8 @@ pub enum Ending {
     DiedOut,
     /// Conquered by this tribe: its land and any survivors taken over.
     Conquered(u32),
+    /// Too few to go on, they joined this tribe.
+    Joined(u32),
     /// Killed to the last member in a raid by this tribe.
     WipedOut(u32),
 }
@@ -1695,6 +1717,8 @@ mod tests {
             skills: false,
             soil: false,
             ancestors: false,
+            breakups: false,
+            joining: false,
         };
         World::new(cfg, 5)
     }

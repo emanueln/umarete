@@ -193,6 +193,8 @@ mod tests {
             skills: true,
             soil: false,
             ancestors: false,
+            breakups: false,
+            joining: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

@@ -162,6 +162,11 @@ pub fn print_run(world: &World) {
         s.takeovers_forgiven, s.takeovers_thrown_out, s.challenges_forgiven, s.challenges_thrown_out, s.exile_tribes
     );
     println!(
+        "Heirs: {} successions contested to the last; {} new chiefs refused, drawing {} more leaders and households away with those who left",
+        s.contested_successions, s.chiefs_refused, s.drawn_away
+    );
+    println!("Failing bands that joined a neighbour: {} ({} people)", s.bands_joined, s.joiners);
+    println!(
         "Presses on bosses: {} tried ({} gave in, {} bought off, {} refused)",
         s.presses, s.presses_gave_in, s.presses_bought_off, s.presses_refused
     );
@@ -1386,6 +1391,7 @@ impl Tree<'_> {
                 let how = match how {
                     Ending::DiedOut => "died out".to_string(),
                     Ending::Conquered(by) => format!("conquered by {}", name(by)),
+                    Ending::Joined(by) => format!("joined {}", name(by)),
                     Ending::WipedOut(by) => format!("wiped out by {}", name(by)),
                 };
                 format!("{how} in year {}", m / 12)

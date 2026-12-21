@@ -81,6 +81,7 @@ fn data(world: &World) -> String {
             None => (None, "null", None),
             Some((m, Ending::DiedOut)) => (Some(m), "\"died out\"", None),
             Some((m, Ending::Conquered(by))) => (Some(m), "\"conquered\"", Some(by)),
+            Some((m, Ending::Joined(by))) => (Some(m), "\"joined\"", Some(by)),
             Some((m, Ending::WipedOut(by))) => (Some(m), "\"wiped out\"", Some(by)),
         };
         format!(
@@ -249,6 +250,8 @@ mod tests {
             skills: false,
             soil: false,
             ancestors: false,
+            breakups: false,
+            joining: false,
         };
         let mut w = World::new(cfg, 5);
         w.run();

@@ -78,6 +78,13 @@ struct Cli {
     /// The dead are buried and forgotten: nobody is tied to where they lie.
     #[arg(long)]
     no_ancestors: bool,
+    /// Big tribes hold together as well as small ones, custom alone picks the
+    /// next chief from the last one's people, and nobody leaves over it.
+    #[arg(long)]
+    no_breakups: bool,
+    /// Bands too small to go on never join a neighbour.
+    #[arg(long)]
+    no_joining: bool,
     /// Genes for drinking milk as an adult do nothing.
     #[arg(long)]
     no_lactase: bool,
@@ -140,6 +147,8 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         soil: !cli.no_soil,
         // The dead lie at the camps.
         ancestors: !cli.no_ancestors && !cli.no_camps,
+        breakups: !cli.no_breakups,
+        joining: !cli.no_joining,
     }
 }
 

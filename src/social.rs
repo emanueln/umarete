@@ -594,6 +594,9 @@ pub fn split_adult_counts(world: &World, f: &Factions, leaders: &[usize]) -> (us
     (leave, stay)
 }
 
+/// Adults who can all know one another: a tribe of about 150, children included.
+const KNOWN_ADULTS: f32 = 60.0;
+
 /// Close relatives a sim needs in the tribe to count as fully embedded in kin.
 const KIN_SATURATION: f32 = 4.0;
 
@@ -645,7 +648,9 @@ pub fn cohesion(world: &World, f: &Factions) -> f32 {
         .sum::<f32>()
         / n as f32;
 
-    (0.35 * kin_density + 0.35 * integration + 0.3 * loyalty - 0.3 * discord).clamp(0.0, 1.0)
+    // Nobody can know everyone in a big tribe, and strangers owe each other little.
+    let known = if world.cfg.breakups { (KNOWN_ADULTS / n as f32).min(1.0).sqrt() } else { 1.0 };
+    ((0.35 * kin_density + 0.35 * integration + 0.3 * loyalty - 0.3 * discord) * known).clamp(0.0, 1.0)
 }
 
 /// Pick `k` distinct items at random (or all of them).
@@ -686,6 +691,8 @@ mod tests {
             skills: false,
             soil: false,
             ancestors: false,
+            breakups: false,
+            joining: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

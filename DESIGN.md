@@ -687,6 +687,15 @@ households that ask; a generous, outward-looking one takes most; a clannish one
 almost none. The sponsor becomes the newcomers' patron. Anyone who moves stays
 put for at least 5 years.
 
+**Failing bands**: a band with fewer than 8 adults (about 20 people) can hardly
+hold its land or feed itself. Each month it may ask its neighbours on fair terms
+to take it in, up to a 10% chance when hardly anyone is left, starting with its closest relatives and best
+friends. Someone there must speak for them and the chief agree, as for refugees,
+but relatives are far more welcome, above all where people care for kin. The
+whole band moves over with its land and its dead, its leaders as clients of
+whoever spoke for them, still followed by their own people. `--no-joining`
+turns this off.
+
 **Famine gift exchange** (after the !Kung *hxaro*): now and then two adults of
 tribes that aren't hostile meet, and if both agree (each with a chance of their
 generosity) they become gift partners; a sim keeps at most 3. Partners can live
@@ -1149,10 +1158,37 @@ estate and network at once, and becomes the **seat heir**. With no eligible
 client, leadership lapses. If the seat heir dies before confirmation, their own
 heir takes the seat; with no heir, leadership lapses again.
 
-Next month the tribe confirms the seat heir if they are alive, adult, unbound and
-still a member. The heir always stands. The other candidates are ambitious,
-unbound members of the network they head. The tribe's custom (`--election`) picks
-the chief, and the choice cannot fail.
+Next month the tribe settles who leads, if the seat heir is alive, adult, unbound
+and still a member. Besides the heir, the **hopefuls** are the dead chief's close
+kin and every ambitious leader, from any network. Each head of a network and each
+of their lieutenants has a favourite, and speaks for the adults who follow them
+(a lieutenant's people aren't counted again for their head). The least backed
+hopeful drops out and their backers turn to their next choice, until one is
+left: the one with the **most backing** leads.
+
+How much someone would like another to lead adds up:
+
+| | |
+| --- | --- |
+| themselves | 0.5 + ambition, and nothing else |
+| renown, generosity, looks | up to 0.4, 0.2 and 0.1 |
+| close kin | 0.2, plus 0.4 × kin preference |
+| their patron or one of their own people | 0.3 × loyalty |
+| a network allied by marriage | 0.2 |
+| wanting other customs | minus, as for grievance |
+| a grudge | minus its weight, up to 1 |
+| the dead chief's own favourite | 0.4 × loyalty, among the dead chief's people |
+| what custom calls for | up to 0.5 |
+
+Custom (`--election`) speaks for the strongest (`tournament`), the oldest
+(`elder`), the last chief's eldest child and less for the others (`hereditary`),
+or nobody (`vote`). A winner from the dead chief's network takes it over; one
+from another takes only the seat, and the heir keeps the network.
+
+`--no-breakups` turns off all of this, walking out over a new chief (see below)
+and the effect of size on cohesion. Then custom alone decides: the other
+candidates are ambitious, unbound members of the heir's network, and the choice
+cannot fail.
 
 | Custom | Successor |
 | --- | --- |
@@ -1239,6 +1275,20 @@ if strong enough wins a 2-year concession (equal sharing). One too weak to press
 or fight may **split off** as a new tribe, taking its households and its own
 store. Without a chief, networks measure themselves against the strongest other.
 
+**A new chief** has to be followed. The month after someone new takes the seat, by
+succession, claim or challenge, every leader and passed-over hopeful weighs them
+against their own favourite (a deposed chief counts among the hopefuls). The
+chance to walk out is
+
+    (1 - cohesion)² × (1.5 - loyalty) × (0.5 + ambition) × (liking for favourite - liking for chief)
+
+Those who go gather behind the favourite with the most backing among them, or
+else the strongest of them. Then word goes round: anyone else, whichever network
+they are in, the chief's own included, may come along if they would rather have
+that leader than the new chief, the more so if aggrieved, and brings whoever
+follows them. They found a new tribe if at least 12 adults (about 30 people) go
+and as many stay; otherwise they put up with it.
+
 **Cohesion** (Ibn Khaldun's asabiyyah) is not set or nudged directly. Each month
 it is measured, from 0 to 1, from the tribe's own makeup:
 
@@ -1248,6 +1298,10 @@ it is measured, from 0 to 1, from the tribe's own makeup:
   joined by marriage alliances;
 - 30%: the members' mean **loyalty** gene;
 - minus 30% for **discord**, the mean grievance of the networks people belong to.
+
+Nobody can know everyone in a big tribe, so past 60 adults (about 150 people)
+the whole is multiplied by `sqrt(60 / adults)`: a tribe four times that size has
+half the cohesion.
 
 Cohesion scales every loyalty roll (0.5x to 1.5x), how many turn out to defend
 the tribe, how hard it is for a faction to split, and how readily a leader is

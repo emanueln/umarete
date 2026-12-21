@@ -281,6 +281,8 @@ mod tests {
             skills: false,
             soil: false,
             ancestors: false,
+            breakups: false,
+            joining: false,
         };
         let mut w = World::new(cfg, 1);
         w.activate(0);

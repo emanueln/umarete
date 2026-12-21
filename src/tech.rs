@@ -915,6 +915,8 @@ mod tests {
             skills: false,
             soil: false,
             ancestors: false,
+            breakups: false,
+            joining: false,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);

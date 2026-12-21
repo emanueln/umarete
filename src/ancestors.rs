@@ -136,6 +136,18 @@ pub fn share(world: &mut World, parent: u32, daughter: u32) {
     }
 }
 
+/// A band that joins another brings its dead along.
+pub fn merge(world: &mut World, band: u32, host: u32) {
+    for roots in &mut world.land.roots {
+        let Some(i) = roots.iter().position(|r| r.tribe == band) else { continue };
+        let dead = roots.swap_remove(i).dead;
+        match roots.iter_mut().find(|r| r.tribe == host) {
+            Some(r) => r.dead += dead,
+            None => roots.push(Roots { tribe: host, dead }),
+        }
+    }
+}
+
 /// Tribe `loser` lost a parcel to tribe `winner`: descendants of the dead
 /// there won't forget it.
 pub fn taken(world: &mut World, winner: usize, loser: usize, cell: usize) {
@@ -206,6 +218,8 @@ mod tests {
             skills: false,
             soil: false,
             ancestors: true,
+            breakups: false,
+            joining: false,
         };
         let mut w = World::new(cfg, 5);
         for t in &mut w.tribes {

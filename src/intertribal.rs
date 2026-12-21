@@ -92,6 +92,10 @@ const EXOGAMY_MIN_RELATION: f32 = -0.3;
 /// Food debt above which a household considers leaving, and the monthly chance it does.
 const EMIGRATION_HUNGER: f32 = 1.0;
 const EMIGRATION_RATE: f64 = 0.05;
+/// Adults a band needs to get by on its own: about 20 people.
+const VIABLE: usize = 8;
+/// Monthly chance a band asks to join a neighbour, when hardly anyone is left.
+const JOIN_RATE: f64 = 0.1;
 /// A refuge must be at most this crowded relative to home.
 const REFUGE_DENSITY: f32 = 0.8;
 /// Newcomers stay at least this long before moving on.
@@ -187,6 +191,9 @@ pub fn intertribal_stage(world: &mut World) {
     intermarriage(world);
     exile(world);
     emigration(world);
+    if world.cfg.joining {
+        join_neighbours(world);
+    }
     for r in world.relations.values_mut() {
         *r *= RELATION_DECAY;
     }
@@ -1242,6 +1249,96 @@ fn move_household(world: &mut World, a: usize, b: usize, household: &[SimId], sp
     }
 }
 
+/// A band too small to go on asks its neighbours to take it in, closest
+/// relatives and best friends first. It brings its land and its dead along.
+fn join_neighbours(world: &mut World) {
+    for a in 0..world.tribes.len() {
+        let adults = world.tribe_population(&world.tribes[a]).filter(|s| s.is_adult()).count();
+        if world.tribes[a].members.is_empty() || adults >= VIABLE {
+            continue;
+        }
+        if !world.rng.gen_bool(JOIN_RATE * (1.0 - adults as f64 / VIABLE as f64)) {
+            continue;
+        }
+        let id = world.tribes[a].id;
+        let mut hosts: Vec<(usize, f32)> = world
+            .land
+            .neighbouring_tribes(&world.tribes[a].cells, id)
+            .into_iter()
+            .filter(|&o| world.relation(id, o) >= 0.0)
+            .filter_map(|o| world.tribe_index(o).map(|b| (b, relatedness(world, a, b), world.relation(id, o))))
+            .filter(|&(b, ..)| !world.tribes[b].members.is_empty())
+            .map(|(b, kin, friends)| (b, kin + friends))
+            .collect();
+        hosts.sort_by(|x, y| y.1.total_cmp(&x.1));
+        for (b, _) in hosts {
+            if let Some(sponsor) = welcome(world, a, b) {
+                take_in(world, a, b, sponsor);
+                break;
+            }
+        }
+    }
+}
+
+/// Whether tribe `b` takes in band `a`: someone must speak for them and the
+/// chief agree. Strangers get no more of a welcome than any refugee; relatives
+/// do, the more so among people who care for kin.
+fn welcome(world: &mut World, a: usize, b: usize) -> Option<SimId> {
+    let kin = relatedness(world, a, b);
+    let open = |world: &World, id: SimId| {
+        let s = world.sim(id);
+        let fond = kin * (0.5 + 0.5 * s.t(Trait::KinPreference) / 100.0);
+        (openness(world, id) + fond as f64).clamp(0.0, 1.0)
+    };
+    let hosts: Vec<SimId> =
+        world.tribe_population(&world.tribes[b]).filter(|s| s.is_adult() && !s.is_bound(world.month)).map(|s| s.id).collect();
+    let sponsor = *hosts.choose(&mut world.rng)?;
+    let chief = world.tribes[b].chief.filter(|&c| c != sponsor);
+    for id in [Some(sponsor), chief].into_iter().flatten() {
+        let chance = open(world, id);
+        if !world.rng.gen_bool(chance) {
+            return None;
+        }
+    }
+    Some(sponsor)
+}
+
+/// The whole of band `a` becomes part of tribe `b`, its leaders as clients of
+/// whoever spoke for them.
+fn take_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
+    let (from, to, month) = (world.tribes[a].id, world.tribes[b].id, world.month);
+    let n = world.tribe_population(&world.tribes[a]).count();
+    if world.tribes[a].chief.take().is_some() {
+        let since = world.tribes[a].chief_since;
+        world.stats.reigns.push(month - since);
+        if let Some(r) = world.reigns.iter_mut().rev().find(|r| r.0 == from) {
+            r.3 = r.3.or(Some(month));
+        }
+    }
+    let members = std::mem::take(&mut world.tribes[a].members);
+    for &id in &members {
+        let s = world.sim(id);
+        if s.alive && s.is_adult() && s.patron.is_none() {
+            social::change_patron(world, id, Some(sponsor));
+        }
+        world.sim_mut(id).settled_until = month + SETTLE_MONTHS;
+    }
+    world.tribes[b].members.extend(members);
+    let cells = std::mem::take(&mut world.tribes[a].cells);
+    for &c in &cells {
+        world.land.owner[c] = to;
+    }
+    world.tribes[b].cells.extend(cells);
+    ancestors::merge(world, from, to);
+    if let Some(branch) = world.branch_mut(from) {
+        branch.ended = Some((month, Ending::Joined(to)));
+    }
+    world.stats.bands_joined += 1;
+    world.stats.joiners += n as u32;
+    let text = format!("The {}, only {n} left, joined the {}", people(from), people(to));
+    world.chronicle(ChronicleKind::Tribe, 3, to, text);
+}
+
 /// People driven out by their chief look for a neighbouring tribe that will
 /// take in their household. If none will, the family stays and the exile dies
 /// alone.
@@ -1368,6 +1465,8 @@ mod tests {
             skills: false,
             soil: false,
             ancestors: false,
+            breakups: false,
+            joining: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -1804,6 +1903,8 @@ mod tests {
             skills: false,
             soil: false,
             ancestors: false,
+            breakups: false,
+            joining: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();
@@ -1831,6 +1932,39 @@ mod tests {
         tribe.mean_ancestry = ancestry;
         w.tribes.push(tribe);
         w.tribes.len() - 1
+    }
+
+    #[test]
+    fn a_failing_band_joins_its_relatives_with_its_land_and_dead() {
+        let mut w = lineage_world(600);
+        let host = add_lineage_tribe(&mut w, 0, None, 0, [1.0, 0.0, 0.0, 0.0]);
+        let band = add_lineage_tribe(&mut w, 1, Some(0), 600, [1.0, 0.0, 0.0, 0.0]);
+        let g = w.sims[0].genome.clone();
+        for (t, n) in [(host, 10), (band, 3)] {
+            for _ in 0..n {
+                let id = w.add_sim(g.clone(), None, None, ages::ADULT + 50);
+                w.sims[id as usize].traits.set(crate::genes::Trait::KinPreference, 100.0);
+                w.tribes[t].members.push(id);
+            }
+        }
+        for (t, c) in [(host, 5), (band, 6)] {
+            w.tribes[t].cells = vec![c];
+            w.land.owner[c] = w.tribes[t].id;
+        }
+        let (chief, follower) = (w.tribes[band].members[0], w.tribes[band].members[1]);
+        w.tribes[band].chief = Some(chief);
+        w.sim_mut(follower).patron = Some(chief);
+        for _ in 0..200 {
+            join_neighbours(&mut w);
+        }
+        assert_eq!(w.stats.bands_joined, 1);
+        assert_eq!(w.stats.joiners, 3);
+        assert!(w.tribes[band].members.is_empty() && w.tribes[band].cells.is_empty());
+        assert_eq!(w.tribes[host].members.len(), 13, "bigger bands stay as they are");
+        assert_eq!(w.land.owner[6], 0);
+        assert!(w.sim(chief).patron.is_some_and(|p| w.tribes[host].members.contains(&p)));
+        assert_eq!(w.sim(follower).patron, Some(chief), "they still follow their own leader");
+        assert!(matches!(w.lineage[band].ended, Some((600, Ending::Joined(0)))));
     }
 
     #[test]

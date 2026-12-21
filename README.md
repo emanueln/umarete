@@ -62,6 +62,13 @@ cargo run --release -- --no-skills
 # The dead are forgotten: nobody is tied to where they lie
 cargo run --release -- --no-ancestors
 
+# Custom alone picks the next chief, nobody leaves over it, and big tribes hold
+# together as well as small ones
+cargo run --release -- --no-breakups
+
+# Bands too small to go on never join a neighbour
+cargo run --release -- --no-joining
+
 # Being able to drink milk as an adult brings nothing
 cargo run --release -- --no-lactase
 

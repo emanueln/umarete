@@ -358,6 +358,8 @@ mod tests {
             skills: false,
             soil: false,
             ancestors: false,
+            breakups: false,
+            joining: false,
         };
         let mut w = World::new(cfg, 5);
         let m = w.tribes[0].members.clone();

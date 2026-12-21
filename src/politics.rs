@@ -7,6 +7,7 @@ use crate::combat;
 use crate::genes::Trait;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::culture;
+use crate::heirs;
 use crate::network::{self, Network};
 use crate::social::{self, Factions, kin_join_chance, kin_of};
 use crate::world::{ChronicleKind, World, people, person};
@@ -144,8 +145,8 @@ pub fn politics_stage(world: &mut World) {
     network::record(world, &factions, &networks);
     // Once anyone's place changes, the snapshot is out of date and the rest of
     // the tribe's political month is skipped.
-    let mut moved = false;
-    if world.tribe.chief.is_none() {
+    let mut moved = world.tribe.replaced.take().is_some_and(|last| heirs::walk_out(world, &factions, last));
+    if !moved && world.tribe.chief.is_none() {
         if world.tribe.seat_heir.is_some() {
             moved = succession(world, &factions);
         }
@@ -212,6 +213,7 @@ fn install_chief(world: &mut World, id: SimId) -> bool {
     world.tribe.concession_until = 0;
     world.sim_mut(id).patron = None;
     if previous != Some(id) {
+        world.tribe.replaced = before.filter(|&p| world.cfg.breakups && p != id);
         close_reign(world);
         world.reigns.push((world.tribe.id, id, world.month, None));
         let tribe = world.tribe.id;
@@ -285,6 +287,13 @@ fn succession(world: &mut World, f: &Factions) -> bool {
     if !h.alive || !h.is_adult() || h.is_bound(world.month) || !world.tribe.members.contains(&heir_id) {
         world.stats.lapses += 1;
         return false;
+    }
+    if world.cfg.breakups {
+        let successor = heirs::succeed(world, f, heir_id);
+        let mut changed = heirs::seat(world, f, heir_id, successor);
+        changed |= install_chief(world, successor);
+        world.stats.successions += 1;
+        return changed;
     }
     let mut network = f.following(heir_pos);
     network.sort_unstable();
@@ -887,7 +896,7 @@ fn discontent_with_boss(world: &World, f: &Factions, boss: usize, challenger: us
 /// Move a network's place to another person. A challenger already inside it
 /// takes the old head's patron. Someone from outside becomes a root instead,
 /// so an outside patron can never close a cycle. Their own clients stay put.
-fn replace_network_head(world: &mut World, old_head: SimId, new_head: SimId) {
+pub(crate) fn replace_network_head(world: &mut World, old_head: SimId, new_head: SimId) {
     if old_head == new_head {
         return;
     }
@@ -1117,6 +1126,8 @@ mod tests {
             skills: false,
             soil: false,
             ancestors: false,
+            breakups: false,
+            joining: false,
         };
         let mut w = World::new(cfg, 42);
         w.activate(0);
@@ -1601,6 +1612,20 @@ mod tests {
             assert!((new.customs[k] - expected[k]).abs() < 1e-5, "custom {k}: {} vs {}", new.customs[k], expected[k]);
         }
         assert!(new.customs.iter().any(|&v| v > 0.1), "customs are not all zeros");
+    }
+
+    #[test]
+    fn big_tribes_hold_together_less_well() {
+        let at = |n: u32, breakups: bool| {
+            let mut w = world(ElectionMethod::Tournament, n);
+            w.cfg.breakups = breakups;
+            let f = Factions::build(&mut w);
+            let c = social::cohesion(&w, &f);
+            f.release(&mut w);
+            c
+        };
+        assert_eq!(at(40, true), at(40, false), "everyone knows everyone");
+        assert!((at(240, true) - at(240, false) / 2.0).abs() < 0.02, "four times as many: half the unity");
     }
 
     #[test]
