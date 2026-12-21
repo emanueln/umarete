@@ -303,7 +303,7 @@ them, who agrees as with any teaching (see Technology).
 
 A household that knows **animal husbandry** can keep **goats and sheep** or
 **cattle**. The animals belong to the household, camp where it camps, and graze
-the tribe's land within 2 steps. They give milk and meat.
+the tribe's land at and next to it. They give milk and meat.
 
 | Kind | Food in one | Milk a month, at most | Growth a month, at most | Pasture, in goats | Share of an adult's month |
 | --- | --- | --- | --- | --- | --- |
@@ -311,11 +311,18 @@ the tribe's land within 2 steps. They give milk and meat.
 | cattle | 4 | 0.06 | 1.8% | 6 | 2.8% |
 
 **Pasture**: an average parcel has grass for 90 goats per person its wild food
-feeds, less in a dry year or the lean season and none on cleared plots. Cattle
+feeds, less in a dry year and none on cleared plots. Cattle
 need good soil (pasture goes by fertility); goats hardly mind (fertility^0.3). A
 herd grows in proportion to the pasture left over. Short of pasture, it loses
 10% a month for each herd's worth it lacks, so a drought can kill animals the
 land fed the year before.
+
+**Grass wears down** where herds stay: ground grazed to the full loses 10% of its
+grass a month, and worn ground regrows 10% of what is missing. A herd that never
+leaves can live on about half of what fresh ground would feed. Grass also swings
+more with the **seasons** than other food: ±60% on average ground, ±30% on the
+richest, which holds water, and up to ±90% on poor ground, which is lush for a
+season and then dries out.
 
 **Milk** is counted per animal in the herd, males and young included. It falls
 off as pasture runs short, before the herd itself does, and most comes in the fat
@@ -348,10 +355,12 @@ Refugees and bands that split off take theirs along.
 
 **Moving**: a camp choosing where to go counts what its herds would bring in at
 each spot, given the grass others' herds leave there, less the animals it would
-lose where there is too little, which matters to it even with plenty to eat.
-Animals walk, so unlike stores they don't hold a
-camp back. In practice pasture seldom runs short, and camps with herds move as
-rarely as the others.
+lose where there is too little, over the next 6 months. That matters to it even
+with plenty to eat, since animals are savings that don't spoil. Animals walk, and
+carry stores: 0.1 food for each goat and 1 for each head of cattle, on average
+over the herd. So herders move more than others, but still seldom: stores hold
+most camps in place, and where grass is scarce people give up herding sooner
+than they take to wandering.
 
 **Theft**: someone hungry may take as many animals as it takes to still their
 hunger (up to 2 months of food) and slaughter them; what is left over goes into

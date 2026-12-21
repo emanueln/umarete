@@ -25,6 +25,8 @@ const WEATHER_PERSISTENCE: f32 = 0.4;
 const REGION_SIZE: f32 = 4.0;
 /// Swing of the seasons: the land yields 1 ± this through the year.
 const SEASONS: f32 = 0.3;
+/// The same for grass on average ground.
+const GRASS_SEASONS: f32 = 0.6;
 /// How far, in months, the lean season shifts from one end of the map to the other at most.
 const SEASON_SHIFT: f32 = 3.0;
 
@@ -56,6 +58,8 @@ pub struct Land {
     /// many, and the share of each wild source they crowd out (see `herds`).
     pub grazed: Vec<f32>,
     pub crowded_out: Vec<[f32; wild::SOURCES]>,
+    /// How well each parcel's grass stands, next to ground never grazed.
+    pub grass: Vec<f32>,
     /// Id of the tribe holding each parcel, or NO_OWNER.
     pub owner: Vec<u32>,
 }
@@ -79,6 +83,7 @@ impl Land {
             burned: vec![0; n],
             grazed: vec![0.0; n],
             crowded_out: vec![[0.0; wild::SOURCES]; n],
+            grass: vec![1.0; n],
             owner: vec![NO_OWNER; n],
         };
         land.season_phase = land.regional_noise(rng).into_iter().map(|v| v * SEASON_SHIFT).collect();
@@ -171,6 +176,13 @@ impl Land {
     pub fn season(&self, c: usize, month: u32) -> f32 {
         let m = (month % 12) as f32 + self.season_phase[c];
         1.0 + SEASONS * (std::f32::consts::TAU * m / 12.0).sin()
+    }
+
+    /// This month's grass on a parcel relative to its yearly average. Rich ground
+    /// holds water and stays green; poor ground is lush for a season, then dries out.
+    pub fn grass_season(&self, c: usize, month: u32) -> f32 {
+        let swing = (GRASS_SEASONS * (2.0 - self.fertility[c])).clamp(SEASONS, 0.9);
+        1.0 + (self.season(c, month) - 1.0) / SEASONS * swing
     }
 
     /// The season across a tribe's land, weighted by what each parcel yields.

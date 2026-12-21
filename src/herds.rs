@@ -11,8 +11,9 @@
 //! herding brings against what that month brings in foraging. It lives off the
 //! milk and the yearly increase and, when hungry, the herd itself.
 //!
-//! Animals walk, so a camp can take any number along when it leaves worn-out
-//! pasture. So can thieves and raiders, who drive them off.
+//! Grass wears down where herds stay and takes a year or so to come back, and
+//! poor ground dries out in the lean season while rich ground stays green.
+//! Animals walk, so a camp can take any number along to better pasture. So can thieves and raiders, who drive them off.
 
 use crate::camp;
 use crate::farm;
@@ -49,19 +50,25 @@ struct Kind {
     labour: f32,
     /// Share of each wild source lost where its herds graze all there is.
     crowds: [f32; wild::SOURCES],
+    /// Food an animal can carry when camp moves, on average over the herd.
+    pack: f32,
     /// Animals caught to start a herd, or given to someone starting one.
     start: f32,
 }
 
 const KINDS: [Kind; SPECIES] = [
-    Kind { meat: 0.5, milk: 0.016, growth: 0.03, feed: 1.0, soil: 0.3, labour: 0.007, crowds: [0.4, 0.1, 0.3], start: 8.0 },
-    Kind { meat: 4.0, milk: 0.06, growth: 0.018, feed: 6.0, soil: 1.0, labour: 0.028, crowds: [0.8, 0.1, 0.1], start: 3.0 },
+    Kind { meat: 0.5, milk: 0.016, growth: 0.03, feed: 1.0, soil: 0.3, labour: 0.007, crowds: [0.4, 0.1, 0.3], pack: 0.1, start: 8.0 },
+    Kind { meat: 4.0, milk: 0.06, growth: 0.018, feed: 6.0, soil: 1.0, labour: 0.028, crowds: [0.8, 0.1, 0.1], pack: 1.0, start: 3.0 },
 ];
 
 /// Goats an average parcel's pasture could feed, per person its wild food feeds.
 const PASTURE: f32 = 90.0;
 /// Steps from camp that herds are taken to graze.
-const GRAZE_REACH: usize = 2;
+const GRAZE_REACH: usize = 1;
+/// Monthly regrowth of worn grass, as a share of what is missing, and the share
+/// of it worn off by herds that eat all there is.
+const REGROWTH: f32 = 0.1;
+const WEAR: f32 = 0.1;
 /// Share of a herd lost each month for every herd's worth of pasture it is short of.
 const STARVE: f32 = 0.1;
 /// Share of an untended herd that strays or is killed by wolves each month.
@@ -88,6 +95,8 @@ const SMALL: f32 = 4.0;
 const PORTION: f32 = 0.25;
 /// Monthly chance someone living with a herd picks up how it is kept.
 const HERD_LEARN: f64 = 0.03;
+/// Months over which a camp weighs the grass at one spot against another.
+const AHEAD: u32 = 6;
 /// Most animals someone drives off from their own people, next to a herd just started.
 const DRIVEN: f32 = 0.5;
 /// Meat on the animals one raider can drive home.
@@ -102,11 +111,16 @@ pub fn meat(herd: &Herd) -> f32 {
     herd.iter().zip(&KINDS).map(|(n, k)| n * k.meat).sum()
 }
 
-/// Pasture for a kind of animal on a parcel in this year's weather: cleared
-/// land gives none.
+/// Food a herd can carry on the move.
+pub fn packs(herd: &Herd) -> f32 {
+    herd.iter().zip(&KINDS).map(|(n, k)| n * k.pack).sum()
+}
+
+/// Pasture for a kind of animal on a parcel in an average month of this year's
+/// weather, as worn as it is: cleared land gives none.
 fn pasture(land: &Land, c: usize, k: usize) -> f32 {
     let open = 1.0 - land.plots[c] as f32 * farm::WILD_PER_PLOT / land.parcel_capacity;
-    PASTURE * land.parcel_capacity * land.fertility[c].powf(KINDS[k].soil) * land.weather[c] * open.max(0.0)
+    PASTURE * land.parcel_capacity * land.fertility[c].powf(KINDS[k].soil) * land.weather[c] * land.grass[c] * open.max(0.0)
 }
 
 /// The parcels a herd grazes from a camp.
@@ -117,7 +131,7 @@ fn range(land: &Land, cells: &[usize], camp: usize, camps: bool) -> Vec<usize> {
 }
 
 /// Work out afresh how much of each parcel's pasture herds take, and what that
-/// costs the wild food there.
+/// costs the grass and wild food there.
 pub fn survey(world: &mut World) {
     if !world.cfg.husbandry {
         return;
@@ -150,6 +164,11 @@ pub fn survey(world: &mut World) {
             }
         }
     }
+    for c in 0..world.land.len() {
+        let g = world.land.grass[c];
+        let worn = WEAR * world.land.grazed[c].min(1.0) * g;
+        world.land.grass[c] = (g + REGROWTH * (1.0 - g) - worn).clamp(0.0, 1.0);
+    }
 }
 
 /// The animals of everyone in a camp.
@@ -165,7 +184,7 @@ fn taken(world: &World, herd: &Herd, camp: usize, k: usize) -> (Vec<usize>, f32)
     (cells, share)
 }
 
-/// Food a camp's herds would bring in a month if it moved from one parcel to
+/// Food a camp's herds would bring in a month, over the months ahead, if it moved from one parcel to
 /// another, less what it would lose in animals short of pasture.
 pub fn prospect(world: &World, herd: &Herd, here: usize, there: usize) -> f32 {
     let mut food = 0.0;
@@ -176,11 +195,12 @@ pub fn prospect(world: &World, herd: &Herd, here: usize, there: usize) -> f32 {
         for c in range(&world.land, &world.tribe.cells, there, world.cfg.camps) {
             let grass = pasture(&world.land, c, k);
             let mine: f32 = own.iter().filter(|(cells, _)| cells.contains(&c)).map(|o| o.1).sum();
-            supply += grass;
+            supply += grass * (0..AHEAD).map(|m| world.land.grass_season(c, world.month + m)).sum::<f32>() / AHEAD as f32;
             eaten += (world.land.grazed[c] - mine).max(0.0) * grass;
         }
-        let brought: f32 = (0..SPECIES).map(|j| taken(world, herd, there, j).1).sum();
-        let pressure = if supply > 0.0 { eaten / supply + brought } else { 10.0 };
+        let grass: f32 = range(&world.land, &world.tribe.cells, there, world.cfg.camps).iter().map(|&c| pasture(&world.land, c, k)).sum();
+        let brought: f32 = (0..SPECIES).map(|j| taken(world, herd, there, j).1).sum::<f32>() * grass;
+        let pressure = if supply > 0.0 { (eaten + brought) / supply } else { 10.0 };
         food += herd[k] * (growth(k, pressure) * KINDS[k].meat + milk(k, pressure));
     }
     food
@@ -221,13 +241,23 @@ pub fn feeds(land: &Land, c: usize) -> f32 {
     goats * yields(0, eaten) / food::FOOD_PER_CAPACITY
 }
 
-/// How much of the pasture around someone's camp is eaten, by any herds.
+/// How much of the pasture around someone's camp is eaten, by any herds, in an
+/// average month.
 fn pressure(world: &World, camp: usize, k: usize) -> f32 {
+    pressure_with(world, camp, k, |_| 1.0)
+}
+
+/// The same with this month's grass.
+fn pressure_now(world: &World, camp: usize, k: usize) -> f32 {
+    pressure_with(world, camp, k, |c| world.land.grass_season(c, world.month))
+}
+
+fn pressure_with(world: &World, camp: usize, k: usize, season: impl Fn(usize) -> f32) -> f32 {
     let land = &world.land;
     let (mut eaten, mut supply) = (0.0, 0.0);
     for c in range(land, &world.tribe.cells, camp, world.cfg.camps) {
         let grass = pasture(land, c, k);
-        supply += grass;
+        supply += grass * season(c);
         eaten += land.grazed[c] * grass;
     }
     if supply > 0.0 { eaten / supply } else { 10.0 }
@@ -328,12 +358,11 @@ fn tend(world: &mut World, adults: &[SimId]) {
     }
     let care = care(world, adults);
     let camp = world.sim(head).camp;
-    let season = world.land.season_of(&world.tribe.cells, world.month);
     for k in 0..SPECIES {
         if herd[k] <= 0.0 {
             continue;
         }
-        let change = growth(k, pressure(world, camp, k) / season);
+        let change = growth(k, pressure_now(world, camp, k));
         world.stats.starved_animals[k] += (herd[k] * -change).max(0.0) as f64;
         let left = herd[k] * (1.0 + change - STRAY * (1.0 - care));
         // A last animal alone is no herd.
@@ -450,7 +479,7 @@ pub fn produce(world: &mut World, members: &[SimId]) -> Vec<f32> {
                 }
                 let pressure = pressure(world, camp, k);
                 // Most of it comes when the grass does.
-                let milk = n * milk(k, pressure / season) * season * care;
+                let milk = n * milk(k, pressure_now(world, camp, k)) * season * care;
                 lacking = (lacking - milk).max(0.0);
                 got += milk;
                 world.stats.milk[k] += milk as f64;
@@ -674,6 +703,8 @@ mod tests {
     #[test]
     fn a_herd_grows_while_feeding_its_household_and_starves_without_pasture() {
         let (mut w, m) = world();
+        // Nobody else starts a herd of their own.
+        m[1..].iter().for_each(|&id| w.sim_mut(id).knows = 0);
         w.sim_mut(m[0]).herd[0] = 20.0;
         let left = after(&mut w, m[0], 10);
         assert!(left > 30.0, "{left}");
@@ -815,13 +846,42 @@ mod tests {
         }
         let stay = prospect(&w, &herd, 0, 0);
         let alone = herd[0] * yields(0, own);
-        assert!((stay - alone).abs() < 1e-3, "{stay} {alone}");
+        assert!((stay / alone - 1.0).abs() < 0.03, "{stay} {alone}");
         // ...but that of others is.
         w.land.grazed[0] += 3.0;
         assert!(prospect(&w, &herd, 0, 0) < 0.5 * stay && prospect(&w, &herd, 0, 15) > 0.9 * stay);
         let before = w.land.grazed[15];
         move_along(&mut w, &herd, 0, 15);
         assert!(w.land.grazed[15] > before && (w.land.grazed[0] - 3.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn grazed_grass_wears_down_and_comes_back() {
+        let (mut w, m) = world();
+        let c = w.tribe.cells[0];
+        let months = |w: &mut World, n: usize| {
+            (0..n).for_each(|_| graze(w));
+            w.land.grass[c]
+        };
+        w.sim_mut(m[0]).herd[0] = 0.4 * all_pasture(&w);
+        let before = pressure(&w, camp::NO_CAMP, 0);
+        let worn = months(&mut w, 24);
+        assert!((0.4..0.8).contains(&worn), "{worn}");
+        assert!(pressure(&w, camp::NO_CAMP, 0) > before + 0.4, "worn ground feeds fewer");
+        w.sim_mut(m[0]).herd[0] = 0.0;
+        assert!(months(&mut w, 24) > 0.9, "left alone, it recovers");
+    }
+
+    #[test]
+    fn rich_ground_stays_green_when_poor_ground_dries_out() {
+        let (mut w, _) = world();
+        w.land.fertility[0] = 0.6;
+        w.land.fertility[1] = 1.4;
+        let year = |c: usize| (0..12).map(|m| w.land.grass_season(c, m)).collect::<Vec<_>>();
+        let (poor, rich) = (year(0), year(1));
+        let least = |x: &[f32]| x.iter().copied().fold(f32::MAX, f32::min);
+        assert!(least(&poor) < 0.3 && least(&rich) > 0.6);
+        assert!((poor.iter().sum::<f32>() - 12.0).abs() < 1e-3, "it is as much over the year");
     }
 
     #[test]

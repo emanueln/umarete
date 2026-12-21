@@ -9,7 +9,8 @@
 //! stores and grain beyond what people can carry are left behind. Nobody ever
 //! decides to settle: a camp stays while the food around it is plenty, its
 //! fields are near, or it has more put by than it could take along. Herds walk
-//! along, and need fresh pasture.
+//! along, carrying some of the stores, and
+//! need fresh pasture.
 //!
 //! A camp with more mouths than the ground around it feeds splits: someone
 //! leads their following, or their close kin, to another part of the tribe's
@@ -452,12 +453,12 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
     let herd = herds::kept_by(world, members);
     let best_spot = best_worked(world);
     let prospect = |world: &World, c: usize| {
-        // Nobody shrugs off animals dying, however much there is to eat.
-        let herds = herds::prospect(world, &herd, here, c);
-        (prospect(world, members, &efforts, c, best_spot) + herds.max(0.0)).min(ENOUGH * need) + herds.min(0.0)
+        // Animals are savings that don't spoil: their owners seek good pasture
+        // however much else there is to eat.
+        prospect(world, members, &efforts, c, best_spot).min(ENOUGH * need) + herds::prospect(world, &herd, here, c)
     };
     let now = prospect(world, here);
-    let (stored, room) = (put_by(world, members), room(world, members));
+    let (stored, room) = (put_by(world, members), room(world, members) + herds::packs(&herd));
     let lost = (stored - room).max(0.0);
     let mut best: Option<(usize, f32)> = None;
     for &c in &world.tribe.cells {
@@ -593,6 +594,24 @@ mod tests {
         let (camp, herd, moves) = after(2.0, 200.0);
         assert!(camp != 5 && moves == 1, "to fresh pasture");
         assert_eq!(herd, 200.0, "animals walk along");
+    }
+
+    #[test]
+    fn a_herd_carries_stores_on_the_move() {
+        let kept = |herd: f32| {
+            let (mut w, m) = world();
+            pitch(&mut w, 5);
+            w.land.parcel_capacity = 2.0;
+            exhaust(&mut w, |c| c % 4 < 2);
+            w.sim_mut(m[0]).herd = [herd, 0.0];
+            let carried = room(&w, &m);
+            w.sim_mut(m[0]).grain = carried + 5.0;
+            move_camp(&mut w, 5, &m);
+            assert_ne!(band_camp(&w), 5);
+            w.sim(m[0]).grain - carried
+        };
+        assert!(kept(0.0) < 0.1);
+        assert!((kept(30.0) - 3.0).abs() < 0.1);
     }
 
     #[test]
