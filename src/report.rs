@@ -131,6 +131,10 @@ pub fn print_run(world: &World) {
         "Exiles: networks: {} forgiven, {} thrown out; tribes: {} forgiven, {} thrown out; {} new tribes founded",
         s.takeovers_forgiven, s.takeovers_thrown_out, s.challenges_forgiven, s.challenges_thrown_out, s.exile_tribes
     );
+    println!(
+        "Presses on bosses: {} tried ({} gave in, {} bought off, {} refused)",
+        s.presses, s.presses_gave_in, s.presses_bought_off, s.presses_refused
+    );
 
     println!("--------BETWEEN TRIBES-------");
     println!("Land claimed by expanding tribes: {} parcels", s.expansions);

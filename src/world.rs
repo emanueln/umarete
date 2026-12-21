@@ -189,6 +189,14 @@ pub struct Stats {
     pub lieutenant_breakaways: u32,
     /// Adults in lieutenants' followings carried along on either move.
     pub lieutenant_followers_moved: u32,
+    /// Lieutenants who pressed their patron for food or customs.
+    pub presses: u32,
+    /// Presses where the patron gave in to the lieutenant's demands.
+    pub presses_gave_in: u32,
+    /// Presses where the patron bought off a dangerous lieutenant with food.
+    pub presses_bought_off: u32,
+    /// Presses where the patron refused and made the lieutenant angrier.
+    pub presses_refused: u32,
     /// Lieutenants who tried to take over their patron.
     pub takeovers: u32,
     /// Takeovers decided without a fight because the patron's people were discontent.

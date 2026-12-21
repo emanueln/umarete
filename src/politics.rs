@@ -790,13 +790,7 @@ fn forgiveness_chance(world: &World, boss_id: SimId, challenger_id: SimId) -> f6
     if !world.sim(boss_id).alive {
         return 1.0;
     }
-    let boss = world.sim(boss_id);
-    let generosity = boss.t(Trait::Generosity) / 100.0;
-    if social::close_kin(boss, world.sim(challenger_id)) {
-        (1.0 - (1.0 - generosity) * (1.0 - social::kin_bias(boss))) as f64
-    } else {
-        generosity as f64
-    }
+    social::generosity_chance(world.sim(boss_id), world.sim(challenger_id))
 }
 
 /// Rebel co-clients still alive and not bound, as positions and ids.

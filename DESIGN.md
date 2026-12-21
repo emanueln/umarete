@@ -458,10 +458,11 @@ tolerance. Unrest above 0.5 makes a lieutenant restless: each month they may
 move, more readily when more restless and less loyal. An ambitious one may
 break away as head of their own network; otherwise they look for a stronger,
 better-fed, more generous, culturally closer rival network, counting kin, and
-defect to the best one only if it scores above their current network. Only the
-lieutenant's patron changes, so their followers go with them. An ambitious
-lieutenant may instead try to take over their patron, under the same rules as
-a challenge to the chief (see Leadership). The report shows how many lieutenants
+defect to the best one only if it scores above their current network. With no
+better rival, they press their patron for food or for their group's customs.
+Only the lieutenant's patron changes on a move, so their followers go with
+them. An ambitious lieutenant may instead try to take over their patron, under
+the same rules as a challenge to the chief (see Leadership). The report shows how many lieutenants
 there are, the average size of their followings, how often they are restless,
 the deepest network in levels, how many lieutenants defected or broke away and
 how many followers moved with them, and how takeovers and failed challenges
@@ -538,6 +539,14 @@ adults would leave and at least 4 stay, the challenger and rebels found a new
 tribe with their households, living by the customs its adults want; if too few,
 they only leave the chief's network, if they were in it, and stay as
 independents. An exiled group skips the rest of the tribe's political month.
+
+A restless lieutenant who stays may press their patron for food or for the
+customs their people want. Leverage is the group's strength against the rest of
+the patron's following, and only one lieutenant per network may press in a month.
+A generous patron, or close kin, gives in: doling their own store to the hungry
+as a gift, or taking up the group's views. One who will not give in buys off a
+lieutenant strong enough to be dangerous, with up to a month's board, or refuses
+and angers them.
 
 **Grievance**: factions outside the ruling one grow aggrieved when their members
 go hungry, or when they are shut out by a kin-first chief. An aggrieved faction

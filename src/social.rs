@@ -65,6 +65,16 @@ pub fn kin_bias(sim: &Sim) -> f32 {
     sim.t(Trait::KinPreference) / 100.0
 }
 
+/// Chance a patron gives in to someone: their generosity, boosted for close kin.
+pub(crate) fn generosity_chance(patron: &Sim, other: &Sim) -> f64 {
+    let generosity = patron.t(Trait::Generosity) / 100.0;
+    if close_kin(patron, other) {
+        (1.0 - (1.0 - generosity) * (1.0 - kin_bias(patron))) as f64
+    } else {
+        generosity as f64
+    }
+}
+
 /// Prestige as a 0..1 renown score.
 pub fn renown(sim: &Sim) -> f32 {
     sim.prestige / (sim.prestige + PRESTIGE_HALF)
