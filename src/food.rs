@@ -521,7 +521,7 @@ fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
         let d = c.debtor[i];
         let available = world.sim(c.members[l]).store;
         let borrower = world.sim(c.members[d]);
-        let limit = if l == d { f32::INFINITY } else { (CREDIT_LIMIT * borrower.credit - borrower.debt).max(0.0) };
+        let limit = if l == d { f32::INFINITY } else { (CREDIT_LIMIT * borrower.credit * (1.0 - borrower.infamy) - borrower.debt).max(0.0) };
         let take = deficit.min(available).min(limit);
         if take <= 0.0 {
             continue;
@@ -677,6 +677,7 @@ mod tests {
             election: politics::ElectionMethod::Tournament,
             forced_policy: None,
             challenges: false,
+            crime: false,
             mutation_rate: 0.01,
             spoilage: 0.0,
             farming: true,

@@ -6,7 +6,7 @@ use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sex, Sim, SimId, ages};
 use crate::land::{Land, NO_OWNER};
 use crate::tech::{self, Tech};
-use crate::{culture, exchange, farm, food, intertribal, life, politics};
+use crate::{crime, culture, exchange, farm, food, intertribal, life, politics};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -30,6 +30,8 @@ pub struct Config {
     /// Force a distribution policy instead of letting the chief decide.
     pub forced_policy: Option<Policy>,
     pub challenges: bool,
+    /// Whether people steal (see `crime`).
+    pub crime: bool,
     pub mutation_rate: f64,
     /// Fraction of the communal food store that rots each month.
     pub spoilage: f32,
@@ -201,6 +203,36 @@ pub struct Stats {
     /// Food lent from network stores, and lost to defaults.
     pub lent: f32,
     pub defaulted: f32,
+    /// Adult-months and thefts, by how harshly the tribe punishes: mild, middling, harsh.
+    pub adult_months: [u32; 3],
+    pub thefts: [u32; 3],
+    /// Thefts of food from a store, the food taken, and thefts of artifacts.
+    pub food_thefts: u32,
+    pub food_stolen: f32,
+    pub goods_thefts: u32,
+    /// Thefts someone saw, and of those, the ones they kept quiet about.
+    pub thefts_seen: u32,
+    pub thefts_hushed_up: u32,
+    /// Accusations, those against someone innocent, and who judged them.
+    pub accusations: u32,
+    pub false_accusations: u32,
+    pub judged_by_patron: u32,
+    pub judged_by_chief: u32,
+    pub without_judge: u32,
+    /// Times a stronger victim without a judge took back what they had lost.
+    pub taken_back: u32,
+    pub convictions: u32,
+    pub wrongful_convictions: u32,
+    /// Sentences beyond paying back, and the food paid back.
+    pub beatings: u32,
+    pub cast_out: u32,
+    pub exiled: u32,
+    pub executions: u32,
+    pub wrongful_executions: u32,
+    pub restitution: f32,
+    /// Exiles another tribe took in, and those who died alone.
+    pub exiles_taken_in: u32,
+    pub exiles_lost: u32,
     /// Marriages that allied two factions.
     pub alliances_formed: u32,
     /// Factions that left to found their own tribe.
@@ -389,6 +421,8 @@ pub struct World {
     /// Tribes founded this month, added once every tribe has been stepped.
     pub new_tribes: Vec<Tribe>,
     pub next_tribe_id: u32,
+    /// People a chief drove out this month, with their old tribe's id.
+    pub exiles: Vec<(SimId, u32)>,
     /// Every tribe ever founded, in order of founding.
     pub lineage: Vec<Branch>,
     /// The founding tribes, and the year two of their lines first shared a border.
@@ -419,6 +453,7 @@ impl World {
             relations: HashMap::new(),
             new_tribes: Vec::new(),
             next_tribe_id: 1,
+            exiles: Vec::new(),
             lineage: Vec::new(),
             founders: Vec::new(),
             first_contact: None,
@@ -615,6 +650,10 @@ impl World {
             store: 0.0,
             debt: 0.0,
             credit: 0.5,
+            infamy: 0.0,
+            thefts: 0,
+            convictions: 0,
+            beaten_until: 0,
             bound_until: 0,
             captured_from: None,
             settled_until: 0,
@@ -727,9 +766,12 @@ impl World {
             let (mean_ancestry, mean_kin_preference) = self.tribe_means(&self.tribe.members);
             self.tribe.mean_ancestry = mean_ancestry;
             self.tribe.mean_kin_preference = mean_kin_preference;
-            life::ease_mothers(self);
+            life::set_labour(self);
             politics::politics_stage(self);
             tech::tech_stage(self);
+            // Thieves strike before sowing, so a household plans with the grain it
+            // still has, and nobody works a field after being put to death.
+            crime::crime_stage(self);
             farm::farm_stage(self);
             food::food_stage(self);
             life::handle_deaths(self);
@@ -932,6 +974,7 @@ mod tests {
             election: ElectionMethod::Tournament,
             forced_policy: None,
             challenges: true,
+            crime: false,
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,

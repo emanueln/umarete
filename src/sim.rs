@@ -47,10 +47,11 @@ pub enum DeathCause {
     Childbirth,
     Raid,
     Massacre,
+    Punishment,
 }
 
 impl DeathCause {
-    pub const COUNT: usize = 8;
+    pub const COUNT: usize = 9;
     pub const ALL: [DeathCause; DeathCause::COUNT] = [
         DeathCause::Starvation,
         DeathCause::ChildhoodStarvation,
@@ -60,6 +61,7 @@ impl DeathCause {
         DeathCause::Childbirth,
         DeathCause::Raid,
         DeathCause::Massacre,
+        DeathCause::Punishment,
     ];
 
     pub fn label(self) -> &'static str {
@@ -72,6 +74,7 @@ impl DeathCause {
             DeathCause::Childbirth => "Deaths in childbirth",
             DeathCause::Raid => "Deaths in raids and wars",
             DeathCause::Massacre => "Killed after defeat",
+            DeathCause::Punishment => "Punished to death",
         }
     }
 }
@@ -107,6 +110,14 @@ pub struct Sim {
     pub debt: f32,
     /// How far the network trusts this sim to repay (0..1).
     pub credit: f32,
+    /// How bad this sim's name is, 0 to 1: grows with convictions, just or
+    /// not, and is slowly forgotten (see `crime`).
+    pub infamy: f32,
+    /// Thefts committed, and convictions, over a lifetime.
+    pub thefts: u16,
+    pub convictions: u16,
+    /// Hurt by a beating, and slower at work, until this month.
+    pub beaten_until: u32,
     /// A captive is bound to their captor as a client until this month.
     pub bound_until: u32,
     /// The adult and tribe a captive was taken from, for ransoms.
@@ -133,8 +144,8 @@ pub struct Sim {
     /// Gift-exchange partners in other tribes, called on in hard times.
     pub gift_partners: Vec<crate::exchange::Gift>,
     pub children: Vec<SimId>,
-    /// Share of her usual foraging a pregnant or nursing woman manages this
-    /// month (see `life::ease_mothers`); 1 for everyone else.
+    /// Share of their usual foraging someone pregnant, nursing or beaten
+    /// manages this month (see `life::set_labour`); 1 for everyone else.
     pub labour: f32,
     /// Heavily pregnant, or with a newborn: she stays out of fights.
     pub sits_out: bool,
@@ -300,6 +311,10 @@ mod tests {
             store: 0.0,
             debt: 0.0,
             credit: 0.5,
+            infamy: 0.0,
+            thefts: 0,
+            convictions: 0,
+            beaten_until: 0,
             bound_until: 0,
             captured_from: None,
             settled_until: 0,
@@ -371,6 +386,10 @@ mod tests {
                 store: 0.0,
                 debt: 0.0,
                 credit: 0.5,
+                infamy: 0.0,
+                thefts: 0,
+                convictions: 0,
+                beaten_until: 0,
                 bound_until: 0,
                 captured_from: None,
                 settled_until: 0,

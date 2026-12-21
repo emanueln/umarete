@@ -161,6 +161,8 @@ pub fn print_run(world: &World) {
     println!("Patron prestige accrued: {:.1}", s.patron_prestige);
     println!("Ransoms: {} captives bought back for {:.1} food", s.ransoms, s.ransom_food);
 
+    print_crime(world);
+
     println!("--------BETWEEN TRIBES-------");
     println!("Land claimed by expanding tribes: {} parcels", s.expansions);
     println!(
@@ -386,7 +388,7 @@ fn faction_sizes(world: &World, tribe: &crate::world::Tribe) -> (usize, usize) {
 pub fn print_comparison(worlds: &[World]) {
     println!("Averages over {} runs per election method:\n", worlds.len() / methods_in(worlds).len().max(1));
     print!("{:<12}{:>9}{:>8}{:>7}{:>7}{:>8}{:>10}{:>8}{:>7}{:>6}{:>6}{:>6}{:>6}", "election", "survived", "pop", "tribes", "splits", "reign_y", "chal_won", "lifeexp", "farmed", "tech", "polyg", "div", "m/f");
-    print!("{:>7}{:>7}{:>7}{:>7}{:>7}", "feroc", "sp_men", "sp_wom", "sp_chi", "innov");
+    print!("{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}", "feroc", "sp_men", "sp_wom", "sp_chi", "innov", "harsh");
     for t in Trait::ALL {
         print!("{:>7}", short(t));
     }
@@ -433,7 +435,7 @@ pub fn print_comparison(worlds: &[World]) {
         }
         println!();
     }
-    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields; tech is techniques known per adult (of 10); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, and innov is the innovation custom (0 to 1, by population).");
+    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields; tech is techniques known per adult (of 10); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment (0 to 1, by population).");
     println!("Policy mix (share of months):");
     for method in methods_in(worlds) {
         let mut months = [0u32; Policy::COUNT];
@@ -446,7 +448,95 @@ pub fn print_comparison(worlds: &[World]) {
         let mix: Vec<String> = Policy::ALL.iter().map(|p| format!("{} {:.0}%", p.name(), pct(months[*p as usize], total))).collect();
         println!("  {:<12}{}", method.name(), mix.join(", "));
     }
+    let sum = |f: &dyn Fn(&crate::world::Stats) -> u32| worlds.iter().map(|w| f(&w.stats)).sum::<u32>();
+    let convictions = sum(&|s| s.convictions);
+    println!(
+        "Crime: {:.1} thefts a year per 100 adults; {:.0}% ended in a conviction, {:.0}% of convictions wrongful",
+        thefts_per_100(sum(&|s| s.food_thefts + s.goods_thefts), sum(&|s| s.adult_months.iter().sum())),
+        pct(convictions, sum(&|s| s.food_thefts + s.goods_thefts)),
+        pct(sum(&|s| s.wrongful_convictions), convictions)
+    );
+    let rates = [0, 1, 2].map(|k| thefts_per_100(sum(&|s| s.thefts[k]), sum(&|s| s.adult_months[k])));
+    println!("Thefts a year per 100 adults in mild tribes {:.1}, middling {:.1}, harsh {:.1}", rates[0], rates[1], rates[2]);
+    let lives: Vec<(f32, f32)> = PAST.iter().map(|&(_, of)| family_size(worlds, of)).collect();
+    let lives: Vec<String> = PAST.iter().zip(lives).map(|((label, _), (n, kids))| format!("{label} {kids:.2} ({n:.0})")).collect();
+    println!("Children who grew up, for people who reached {SETTLED_AGE}: {}", lives.join(", "));
     print_winners(worlds);
+}
+
+fn thefts_per_100(thefts: u32, adult_months: u32) -> f32 {
+    1200.0 * thefts as f32 / adult_months.max(1) as f32
+}
+
+fn print_crime(world: &World) {
+    let s = &world.stats;
+    let thefts = s.food_thefts + s.goods_thefts;
+    println!("--------CRIME----------------");
+    println!(
+        "Thefts: {} of food ({:.0} in all), {} of tools and clothes; {:.1} a year per 100 adults",
+        s.food_thefts,
+        s.food_stolen,
+        s.goods_thefts,
+        thefts_per_100(thefts, s.adult_months.iter().sum())
+    );
+    println!("Seen by someone: {:.0}%; the witness kept quiet in {:.0}% of those", pct(s.thefts_seen, thefts), pct(s.thefts_hushed_up, s.thefts_seen));
+    println!(
+        "Accusations: {} ({:.0}% false); judged by a patron {}, by a chief {}, by nobody {} (the victim took it back {} times)",
+        s.accusations,
+        pct(s.false_accusations, s.accusations),
+        s.judged_by_patron,
+        s.judged_by_chief,
+        s.without_judge,
+        s.taken_back
+    );
+    println!(
+        "Convictions: {} ({:.0}% wrongful); {:.0} food paid back, {} beaten, {} thrown out of a network, {} exiled ({} taken in elsewhere, {} died alone), {} executed ({} of them innocent)",
+        s.convictions,
+        pct(s.wrongful_convictions, s.convictions),
+        s.restitution,
+        s.beatings,
+        s.cast_out,
+        s.exiled,
+        s.exiles_taken_in,
+        s.exiles_lost,
+        s.executions,
+        s.wrongful_executions
+    );
+    let lives: Vec<String> = PAST
+        .iter()
+        .map(|&(label, of)| {
+            let (n, kids) = family_size(std::slice::from_ref(world), of);
+            format!("{label} {kids:.2} ({n:.0} people)")
+        })
+        .collect();
+    println!("Children who grew up, for people who reached {SETTLED_AGE}: {}", lives.join(", "));
+}
+
+/// Age in years by which most people have had their children. Families are
+/// compared only among those who reached it, since a long life gives more
+/// time both to steal and to raise children.
+const SETTLED_AGE: u32 = 45;
+
+/// A label and who it covers.
+type Past = (&'static str, fn(&Sim) -> bool);
+
+const PAST: [Past; 3] = [
+    ("never stole", |s| s.thefts == 0),
+    ("stole unpunished", |s| s.thefts > 0 && s.convictions == 0),
+    ("stole and were convicted", |s| s.thefts > 0 && s.convictions > 0),
+];
+
+/// How many people of a kind died past `SETTLED_AGE`, and how many of their
+/// children grew up on average.
+fn family_size(worlds: &[World], of: fn(&Sim) -> bool) -> (f32, f32) {
+    let (mut people, mut grown) = (0u32, 0usize);
+    for w in worlds {
+        for s in w.sims.iter().filter(|s| !s.alive && s.age >= SETTLED_AGE * 12 && of(s)) {
+            people += 1;
+            grown += s.children.iter().filter(|&&c| w.sim(c).is_adult()).count();
+        }
+    }
+    (people as f32, grown as f32 / people.max(1) as f32)
 }
 
 fn methods_in(worlds: &[World]) -> Vec<ElectionMethod> {

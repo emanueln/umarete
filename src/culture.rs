@@ -17,7 +17,7 @@ use crate::social::Factions;
 use crate::world::{Tribe, World};
 use rand::Rng;
 
-pub const COUNT: usize = 7;
+pub const COUNT: usize = 8;
 /// How far custom accepts a man taking more than one wife, 0 (strict monogamy) to 1.
 pub const POLYGYNY: usize = 0;
 /// How far work is split by sex, 0 (not at all) to 1: who fights, who hunts
@@ -33,12 +33,14 @@ pub const SPARE_CHILDREN: usize = 5;
 /// How much a tribe values its clever people: zeal in tinkering and crafting,
 /// teaching occasions, and store-backed materials for hungry tinkerers.
 pub const INNOVATION: usize = 6;
+/// How hard a tribe punishes crime: 0 lets it go, 1 kills for it (see `crime`).
+pub const HARSHNESS: usize = 7;
 
 /// How much each custom matters in the tribe's politics. Marriage and work are
 /// everyday matters; the treatment of enemies seldom comes up.
-const WEIGHTS: Customs = [1.0, 1.0, 0.25, 0.25, 0.25, 0.25, 0.25];
+const WEIGHTS: Customs = [1.0, 1.0, 0.25, 0.25, 0.25, 0.25, 0.25, 0.5];
 /// Names for reports and CSV columns.
-pub const NAMES: [&str; COUNT] = ["polygyny", "division", "ferocity", "spare_men", "spare_women", "spare_children", "innovation"];
+pub const NAMES: [&str; COUNT] = ["polygyny", "division", "ferocity", "spare_men", "spare_women", "spare_children", "innovation", "harshness"];
 
 /// A set of views on each custom, or a tribe's customs.
 pub type Customs = [f32; COUNT];
@@ -54,6 +56,12 @@ const CONFORMITY: f32 = 0.01;
 /// view of the division of labour.
 const STANDING_INTEREST: f32 = 0.3;
 const STRENGTH_INTEREST: f32 = 0.3;
+/// How much harsher people are who have a store to lose, and how much milder
+/// those with a full record of offences.
+const OWNER_INTEREST: f32 = 0.2;
+const OFFENDER_INTEREST: f32 = 0.5;
+/// Store at which half of that interest shows.
+const OWNER_HALF: f32 = 5.0;
 /// How much more a man without a wife wants the enemy's women spared.
 const BACHELOR_INTEREST: f32 = 0.2;
 /// Monthly pull of the ruling network on customs, and of consensus without a chief.
@@ -104,9 +112,11 @@ const MOTHER_INTEREST: f32 = 0.6;
 /// A man of high standing gains from polygyny, a low one loses wives to it;
 /// a strong woman loses by being kept from hunting and fighting; one slowed by
 /// pregnancy or a baby gains when men take on the heavy work; a man without
-/// a wife may find one among the enemy's women if they live.
+/// a wife may find one among the enemy's women if they live. Whoever keeps a
+/// store wants thieves punished harder; a known offender, more gently.
 pub fn preference(sim: &Sim, standing: Option<f32>) -> Customs {
     let mut p = sim.norms;
+    p[HARSHNESS] += OWNER_INTEREST * sim.store / (sim.store + OWNER_HALF) - OFFENDER_INTEREST * sim.infamy;
     if sim.is_female() {
         p[DIVISION] -= STRENGTH_INTEREST * (sim.t(Trait::Strength) - 50.0) / 50.0;
         p[DIVISION] += MOTHER_INTEREST * (1.0 - sim.labour);
@@ -212,6 +222,7 @@ mod tests {
             election: crate::politics::ElectionMethod::Tournament,
             forced_policy: None,
             challenges: false,
+            crime: false,
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,
@@ -232,9 +243,9 @@ mod tests {
 
     #[test]
     fn concessions_and_gaps() {
-        let (a, b) = ([0.2, 0.9, 0.0, 0.5, 0.5, 0.5, 0.5], [0.5, 0.4, 1.0, 0.5, 0.5, 0.5, 0.5]);
+        let (a, b) = ([0.2, 0.9, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5], [0.5, 0.4, 1.0, 0.5, 0.5, 0.5, 0.5, 0.5]);
         assert!((gap(a, b) - 1.05).abs() < 1e-6, "war customs weigh a quarter as much");
-        let next = towards(a, [0.8, 0.85, 0.0, 0.5, 0.5, 0.5, 0.5]);
+        let next = towards(a, [0.8, 0.85, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5]);
         assert!((next[0] - 0.4).abs() < 1e-6, "at most one step");
         assert!((next[1] - 0.85).abs() < 1e-6, "no further than wanted");
     }

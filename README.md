@@ -40,8 +40,9 @@ cargo run --release -- --runs 200 --years 500
 # Compare every election method, 100 runs each (in parallel), saving yearly data
 cargo run --release -- --election all --runs 100 --years 500 --csv runs.csv
 
-# Experiments: force a food policy, turn off challenges, or keep everyone foraging
+# Experiments: force a food policy, turn off challenges or theft, or keep everyone foraging
 cargo run --release -- --policy need --no-challenges
+cargo run --release -- --runs 50 --no-crime
 cargo run --release -- --no-farming
 ```
 

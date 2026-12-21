@@ -420,7 +420,7 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
                 continue;
             }
             let s = score(world, j);
-            if best.is_none_or(|(_, b)| s > b) {
+            if best.is_none_or(|(_, b)| s > b) && !crate::crime::shuns(world, f.adults[j], id) {
                 best = Some((j, s));
             }
         }
@@ -670,6 +670,7 @@ mod tests {
             election: ElectionMethod::Tournament,
             forced_policy: None,
             challenges: true,
+            crime: false,
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,

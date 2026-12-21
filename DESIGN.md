@@ -253,12 +253,12 @@ living descendants while a sister line lives on.
 
 ## Customs and their politics
 
-A tribe has seven **customs**, each 0 to 1: **polygyny** (below), the **division
+A tribe has eight **customs**, each 0 to 1: **polygyny** (below), the **division
 of labour** by sex, **ferocity** in war, how many of a beaten enemy's
 **men**, **women** and **children** are spared, and **innovation**, the value a
 tribe puts on its clever people: zeal in tinkering and crafting, teaching
-occasions, and store-backed materials for hungry tinkerers. Founders' customs
-are random.
+occasions, and store-backed materials for hungry tinkerers. The eighth is
+**harshness**, how hard it punishes crime (see Crime). Founders' customs are random.
 
 **Ferocity** runs from hit and run (0) to a fight to the last enemy (1):
 
@@ -319,8 +319,10 @@ Marriage) wants up to 0.3 more polygyny, a man of low standing up to 0.3 less;
 a strong woman wants less division of labour (0.3 less per 50 points of
 strength above 50), a weak one more; a pregnant or nursing woman wants more of it,
 as far as she can't do her usual work (up to 0.3 at the end of pregnancy); a man without a wife wants up to 0.2 more
-of the enemy's women spared. When networks compare customs, the four war customs
-weigh a quarter as much as polygyny and division, which touch everyday life.
+of the enemy's women spared; whoever keeps a full store wants thieves punished up
+to 0.2 harder, and a known offender up to 0.5 more gently. When networks compare
+customs, the four war customs and innovation weigh a quarter as much as polygyny
+and division, which touch everyday life, and harshness half as much.
 
 A **network's preferred customs** are its members' average wants. Each month
 the ruling network pulls the tribe's customs 1% of the way towards its own;
@@ -473,6 +475,9 @@ At the start of each year the weather changes. Then, for each tribe:
    across two factions allies their leaders.
 6. **Aging**: everyone ages a month, births happen, and the old may die.
 7. **Deaths** again.
+
+Between politics and food people may **steal**, and the accused are judged (see
+Crime).
 
 Each tribe's month also has a **technology** step after politics: tinkering,
 invention, crafting, wear and teaching, so a month spent on a project shows in
@@ -755,6 +760,50 @@ then from their own food and reserves, but never go hungry over it. Giving earns
 prestige; a refusal adds to the parent's grievance as much as the child lacks.
 
 `--policy` forces one policy on every head for experiments.
+
+## Crime
+
+So far the only crime is **theft**. There is no gene for it.
+
+**Motive**: hunger, their own or their children's (as far as they invest in
+them), drives people to take up to 2 months of food from the store of a network
+head, theirs or that of someone they know, and to eat it at once. Greed (ambition
+without generosity) drives them to take a tool or garment they know how to use.
+Loyalty holds people back from robbing their own network, less so when they are
+aggrieved, and kin preference from robbing close kin. So does fear: the chance
+of being seen times how harshly the tribe punishes, though the starving care less.
+
+**Getting caught**: a theft is seen with a chance of 15% to 60%, by the tribe's
+cohesion. A witness may keep quiet for close kin (by kin preference) or for a
+patron (by loyalty). If nobody speaks up, a victim who misses something may
+**accuse whoever they suspect**: most likely the hungry and people with a bad
+name, less so their own kin and people. They may be wrong.
+
+**The judge** is the nearest boss above the accused whom the victim answers to as
+well: a shared patron, or else the chief. That can be the victim, when someone robs their
+own patron. A witness convinces them 90% of the time and mere suspicion 30%, more for
+someone with a record. Judges go easy on close kin and believe kin who accuse others;
+one who is the victim is readier to convict, the less generous they are. Nobody
+judges a chief. **Without a judge**, the victim takes back what they lost if their
+network is stronger.
+
+**The sentence** follows custom (harshness, give or take 0.2), harder for people
+with a record and softer for the judge's kin:
+
+- the convict always pays back: from their network's store, which they then owe,
+  then from their own reserves;
+- from 0.35, a **beating**: 30% less work for 3 months, and a 2% chance of death;
+- from 0.65, **exile**. A patron throws them out of the network. A chief throws them out of
+  the tribe: a neighbouring tribe may take in their household, as it would
+  refugees; if none does, they die alone and their family stays;
+- from 0.9, **death**. Their close kin resent it.
+
+Conviction, right or wrong, gives people a **bad name**, slowly forgotten (half gone in
+about 3 years). Patrons and possible spouses who aren't kin may turn them away,
+and their network lends them less. A victim denied justice, and anyone punished for something they
+didn't do, grows aggrieved, which feeds into challenges and splits.
+
+`--no-crime` turns it off for experiments.
 
 ## Performance
 

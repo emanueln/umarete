@@ -1,6 +1,7 @@
 //! umarete: a simulation of life, adaptation and reproduction.
 
 mod combat;
+mod crime;
 mod culture;
 mod exchange;
 mod farm;
@@ -72,6 +73,9 @@ struct Cli {
     /// Disable challenges to the chief.
     #[arg(long)]
     no_challenges: bool,
+    /// Nobody steals.
+    #[arg(long)]
+    no_crime: bool,
     /// Per-allele mutation chance at conception.
     #[arg(long, default_value_t = 0.01)]
     mutation_rate: f64,
@@ -108,6 +112,7 @@ fn main() -> std::io::Result<()> {
                 election,
                 forced_policy: cli.policy,
                 challenges: !cli.no_challenges,
+                crime: !cli.no_crime,
                 mutation_rate: cli.mutation_rate,
                 spoilage: cli.spoilage,
                 farming: !cli.no_farming,

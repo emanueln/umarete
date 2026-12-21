@@ -1,7 +1,7 @@
 //! Deaths, reproduction, mating and aging.
 
 use crate::genes::{Genome, Trait};
-use crate::{culture, marriage, politics, social, tech};
+use crate::{crime, culture, marriage, politics, social, tech};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::world::World;
 use rand::Rng;
@@ -299,12 +299,12 @@ const NURSING_LABOUR: f32 = 0.8;
 /// Months after a birth in which a mother stays out of fights.
 const NEWBORN_MONTHS: u32 = 6;
 
-/// Work out how far pregnancy and nursing slow each woman of the tribe this
-/// month, and whether she keeps out of fights.
-pub fn ease_mothers(world: &mut World) {
+/// Work out how far pregnancy, nursing and beatings slow each adult of the
+/// tribe this month, and whether a woman keeps out of fights.
+pub fn set_labour(world: &mut World) {
     for id in world.tribe.members.clone() {
         let s = world.sim(id);
-        if !s.is_female() || !s.is_adult() {
+        if !s.is_adult() {
             continue;
         }
         let (mut labour, mut sits_out) = (1.0f32, false);
@@ -317,6 +317,9 @@ pub fn ease_mothers(world: &mut World) {
         if let Some(months) = baby.filter(|&m| m < NURSING_MONTHS) {
             labour *= NURSING_LABOUR + (1.0 - NURSING_LABOUR) * months as f32 / NURSING_MONTHS as f32;
             sits_out |= months < NEWBORN_MONTHS;
+        }
+        if world.month < s.beaten_until {
+            labour *= crime::BEATEN_LABOUR;
         }
         let s = world.sim_mut(id);
         s.labour = labour;
@@ -394,6 +397,8 @@ pub fn mating_stage(world: &mut World) {
         let woman = women[pos];
         let cowife = world.sim(man).partner.is_some();
         let agrees = accepts(world.sim(woman), world.sim(man))
+            && !crime::shuns(world, woman, man)
+            && !crime::shuns(world, man, woman)
             && (!cowife || world.rng.gen_bool(marriage::accepts_cowife(standing.get(&man).copied().unwrap_or(0.0))));
         if agrees {
             women.swap_remove(pos);
@@ -462,6 +467,7 @@ mod tests {
             election: ElectionMethod::Tournament,
             forced_policy: None,
             challenges: false,
+            crime: false,
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,
@@ -654,7 +660,7 @@ mod tests {
             if age >= ages::BIRTH {
                 w.sim_mut(m[0]).carrying = None;
             }
-            ease_mothers(&mut w);
+            set_labour(&mut w);
             (w.sim(m[0]).labour, w.sim(m[0]).sits_out)
         };
         assert_eq!(at(0), (1.0, false));
@@ -826,6 +832,7 @@ mod tests {
             election: ElectionMethod::Tournament,
             forced_policy: None,
             challenges: false,
+            crime: false,
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,
@@ -858,6 +865,7 @@ mod tests {
             election: ElectionMethod::Vote,
             forced_policy: None,
             challenges: true,
+            crime: false,
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,
