@@ -124,6 +124,8 @@ pub struct YearSnapshot {
     /// Share of the year's food that was farmed, and of adults working fields.
     pub farmed: f32,
     pub farmers: f32,
+    /// Quality of the seed in the fields, per plot; 0 with no fields.
+    pub seed: f32,
     /// Techniques known per adult, on average.
     pub techs: f32,
     /// Share of adults in food debt, and share with full reserves, averaged over the year's months.
@@ -344,6 +346,9 @@ pub struct Stats {
     /// and the first tribe to sow a field, with the year.
     pub foraged: f64,
     pub crops: f64,
+    /// Grain sown, and times someone was given better seed.
+    pub seed_sown: f64,
+    pub seed_gifts: u32,
     pub plots_cleared: u32,
     pub plots_inherited: u32,
     pub first_farm: Option<(u32, String)>,
@@ -666,6 +671,7 @@ impl World {
             farming: 0.0,
             fields: Vec::new(),
             grain: 0.0,
+            seed: 0.0,
             foraged: 0.0,
             labour: 1.0,
             sits_out: false,
@@ -931,6 +937,9 @@ impl World {
         let wild = (self.stats.foraged - self.food_recorded.0) as f32;
         let crops = (self.stats.crops - self.food_recorded.1) as f32;
         let farmed = crops / (wild + crops).max(1.0);
+        let sown: Vec<(f32, f32)> =
+            self.population().flat_map(|s| &s.fields).map(|f| (f.plots as f32, f.plots as f32 * f.seed)).collect();
+        let seed = sown.iter().map(|x| x.1).sum::<f32>() / sown.iter().map(|x| x.0).sum::<f32>().max(1.0);
         self.food_recorded = (self.stats.foraged, self.stats.crops);
         let largest = self.tribes.iter().max_by_key(|t| t.members.len());
         self.stats.yearly.push(YearSnapshot {
@@ -943,6 +952,7 @@ impl World {
             founder_shares,
             farmed,
             farmers,
+            seed,
             techs,
             hungry,
             well_fed,

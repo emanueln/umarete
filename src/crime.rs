@@ -710,7 +710,7 @@ mod tests {
         w.sim_mut(m[2]).patron = Some(m[0]);
         w.tribe.customs[culture::HARSHNESS] = 0.77;
         let cell = w.tribe.cells[0];
-        w.sim_mut(m[1]).fields = vec![farm::Field { cell, plots: 2, sown: None, growth: 0.0 }];
+        w.sim_mut(m[1]).fields = vec![farm::Field { cell, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0 }];
         w.sim_mut(m[1]).grain = 3.0;
         while w.stats.cast_out == 0 {
             w.sim_mut(m[1]).infamy = 0.0;

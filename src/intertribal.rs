@@ -558,7 +558,8 @@ fn massacre(world: &mut World, a: usize, b: usize, party: &[SimId], customs: &Cu
 }
 
 /// A successful raid carries off food, tools and garments, and young captives.
-/// Food goes into the raid leader's network store, goods are
+/// Food goes into the raid leader's network store and grain into their own
+/// granary, where it can serve as seed; goods are
 /// shared among the surviving raiders, and captives become the leader's bound clients.
 fn plunder(world: &mut World, a: usize, b: usize, leader: SimId, party: &[SimId]) {
     let raiders = party.iter().filter(|&&id| world.sim(id).alive).count();
@@ -566,13 +567,17 @@ fn plunder(world: &mut World, a: usize, b: usize, leader: SimId, party: &[SimId]
     let take = (available * LOOT_SHARE).min(raiders as f32 * LOOT_PER_RAIDER);
     if available > 0.0 && take > 0.0 {
         let fraction = take / available;
+        let mut food = take;
         for &id in &world.tribes[b].members.clone() {
             let s = world.sim_mut(id);
+            let (grain, seed) = (s.grain * fraction, s.seed);
+            food -= grain;
             s.store *= 1.0 - fraction;
-            s.grain *= 1.0 - fraction;
+            s.grain -= grain;
+            farm::add_grain(world.sim_mut(leader), grain, seed);
         }
         let keeper = social::leader_of(world, leader);
-        world.sim_mut(keeper).store += take;
+        world.sim_mut(keeper).store += food;
         world.sim_mut(leader).prestige += take * 0.25;
         world.stats.loot += take;
     }

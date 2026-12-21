@@ -38,6 +38,8 @@ pub struct Land {
     season_phase: Vec<f32>,
     /// Plots cleared for farming on each parcel (see `farm`).
     pub plots: Vec<u32>,
+    /// People those plots would feed on average land, by the seed sown there.
+    pub crops: Vec<f32>,
     /// Id of the tribe holding each parcel, or NO_OWNER.
     pub owner: Vec<u32>,
 }
@@ -53,6 +55,7 @@ impl Land {
             anomaly: vec![0.0; n],
             season_phase: vec![0.0; n],
             plots: vec![0; n],
+            crops: vec![0.0; n],
             owner: vec![NO_OWNER; n],
         };
         land.season_phase = land.regional_noise(rng).into_iter().map(|v| v * SEASON_SHIFT).collect();
@@ -170,7 +173,7 @@ impl Land {
 
     /// This year's carrying capacity of a parcel: wild food and crops.
     pub fn yield_of(&self, c: usize) -> f32 {
-        let crops = self.plots[c] as f32 * farm::CROP_PER_PLOT * farm::crop_yield(self.fertility[c], self.weather[c]);
+        let crops = self.crops[c] * farm::crop_yield(self.fertility[c], self.weather[c]);
         self.wild_yield(c) + crops
     }
 

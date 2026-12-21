@@ -135,6 +135,8 @@ pub struct Sim {
     /// Fields this sim's household works, and the grain they brought in.
     pub fields: Vec<Field>,
     pub grain: f32,
+    /// How good that grain is as seed: people an average plot of it feeds.
+    pub seed: f32,
     /// What a full month of foraging has brought this sim lately.
     pub foraged: f32,
     /// This sim's own views of the customs (see `culture`).
@@ -324,6 +326,7 @@ mod tests {
             farming: 0.0,
             fields: Vec::new(),
             grain: 0.0,
+            seed: 0.0,
             foraged: 0.0,
             labour: 1.0,
             sits_out: false,
@@ -399,6 +402,7 @@ mod tests {
             farming: 0.0,
             fields: Vec::new(),
             grain: 0.0,
+            seed: 0.0,
             foraged: 0.0,
             labour: 1.0,
             sits_out: false,

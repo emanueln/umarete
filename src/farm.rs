@@ -6,10 +6,16 @@
 //! knows how weighs what it expects to gather against what it needs, and
 //! clears only as much land as it takes to make up the difference. Fields and
 //! the grain from them belong to the household that works them.
+//!
+//! Part of each harvest has to be sown again. The first farmers gather the
+//! seed of wild plants, which yields little; every harvest from saved seed is
+//! a little better, and good seed passes on with grain or as a gift. Whoever
+//! eats or loses their seed starts over.
 
 use crate::food;
 use crate::marriage;
-use crate::sim::{SimId, ages};
+use crate::sim::{Sim, SimId, ages};
+use crate::social;
 use crate::tech::{self, Tech};
 use crate::world::World;
 use rand::Rng;
@@ -25,14 +31,28 @@ pub struct Field {
     /// How the crop has done so far: 1 at harvest is an average crop, well
     /// tended, on average land.
     pub growth: f32,
+    /// Quality of the seed it was last sown with: people an average plot feeds.
+    pub seed: f32,
+    /// Share of the field there was seed enough to sow.
+    pub density: f32,
 }
 
 /// Wild food lost to a cleared plot, as people fed.
 pub const WILD_PER_PLOT: f32 = 0.25;
 /// Most of a parcel that can be cleared; the rest is too steep, wet or stony.
 pub const MAX_CLEARED: f32 = 0.6;
-/// People an average plot feeds in an average year, before losses in store.
-pub const CROP_PER_PLOT: f32 = 1.0;
+/// People an average plot feeds in an average year, before seed and losses in
+/// store: sown with wild seed, and with the best seed generations can breed.
+pub const WILD_SEED: f32 = 0.3;
+const BEST_SEED: f32 = 1.2;
+/// Share of the way to the best seed that each harvest from saved seed goes.
+const IMPROVEMENT: f32 = 0.015;
+/// Food it takes to sow a plot.
+const SEED_PER_PLOT: f32 = 0.8;
+/// Food debt from which a household eats its seed.
+const EAT_SEED: f32 = 1.0;
+/// Seed got from someone else makes up this much of the next sowing.
+const GIFT_SHARE: f32 = 0.5;
 /// Good soil matters more to crops than to wild food: yield goes by
 /// fertility to this power.
 const CROP_FERTILITY: f32 = 1.5;
@@ -68,10 +88,16 @@ pub fn crop_yield(fertility: f32, weather: f32) -> f32 {
     fertility.powf(CROP_FERTILITY) * (1.0 + CROP_WEATHER * (weather - 1.0)).max(0.0)
 }
 
-/// Food in an average plot's harvest.
-fn harvest_per_plot() -> f32 {
-    CROP_PER_PLOT * 12.0 * food::FOOD_PER_CAPACITY
+/// Food in a harvest from an average plot, sown with seed of this quality.
+fn harvest_per_plot(seed: f32) -> f32 {
+    seed * 12.0 * food::FOOD_PER_CAPACITY
 }
+
+/// Quality of the seed someone could sow: their own grain, or else wild.
+fn seed_of(s: &Sim) -> f32 {
+    if s.grain > 0.0 { s.seed.max(WILD_SEED) } else { WILD_SEED }
+}
+
 
 /// Month of the local year (0 to 11) on a tribe's land; the lean season comes
 /// earlier or later from region to region.
@@ -103,14 +129,16 @@ pub fn same_household(world: &World, a: SimId, b: SimId) -> bool {
     a == b || marriage::spouses(world.sim(a)).contains(&b)
 }
 
-/// Count each parcel's cleared plots afresh, after deaths, wars and moves.
+/// Count each parcel's cleared plots and what they yield afresh, after deaths, wars and moves.
 pub fn survey(world: &mut World) {
     world.land.plots.fill(0);
+    world.land.crops.fill(0.0);
     for tribe in &world.tribes {
         for &id in &tribe.members {
             for f in &world.sims[id as usize].fields {
                 if world.land.owner[f.cell] == tribe.id {
                     world.land.plots[f.cell] += f.plots;
+                    world.land.crops[f.cell] += f.plots as f32 * f.seed * f.density;
                 }
             }
         }
@@ -138,20 +166,21 @@ pub fn farm_stage(world: &mut World) {
         for &p in &adults[1..] {
             let fields = std::mem::take(&mut world.sim_mut(p).fields);
             let grain = std::mem::take(&mut world.sim_mut(p).grain);
-            take_over(world, id, fields, grain);
+            take_over(world, id, fields, grain, world.sim(p).seed);
         }
         if (local == SOWING || local == (SOWING + 1) % 12) && world.sim(id).fields.iter().all(|f| f.sown.is_none()) {
             ask_a_farmer(world, &adults, &members);
-            plan(world, &adults);
+            seek_seed(world, &adults, &members);
+            plan(world, &adults, local != SOWING);
         }
         work(world, &adults);
     }
 }
 
 /// Add fields and grain to someone's own.
-fn take_over(world: &mut World, id: SimId, fields: Vec<Field>, grain: f32) {
+fn take_over(world: &mut World, id: SimId, fields: Vec<Field>, grain: f32, seed: f32) {
     let s = world.sim_mut(id);
-    s.grain += grain;
+    add_grain(s, grain, seed);
     s.fields.extend(fields);
 }
 
@@ -196,23 +225,105 @@ fn needs_and_foraging(world: &World, adults: &[SimId]) -> (f32, f32) {
     })
 }
 
+/// Put grain of some quality into someone's granary, mixing with what is there.
+pub fn add_grain(s: &mut Sim, grain: f32, seed: f32) {
+    let total = s.grain + grain;
+    if grain > 0.0 {
+        s.seed = (s.grain * s.seed + grain * seed) / total;
+    }
+    s.grain = total;
+}
+
 /// Decide how much to farm this year, then clear or give up land and sow.
-fn plan(world: &mut World, adults: &[SimId]) {
+/// Fields a household has no seed for by the `last` month of sowing are given up.
+fn plan(world: &mut World, adults: &[SimId], last: bool) {
     let head = adults[0];
     let held: u32 = world.sim(head).fields.iter().map(|f| f.plots).sum();
     let wanted = wanted_plots(world, adults);
     if wanted < held {
         abandon(world, head, held - wanted);
     } else {
-        clear(world, head, (wanted - held).min(CLEAR_PER_YEAR));
+        let spare = (seed_at_hand(world, adults) as u32).saturating_sub(held);
+        clear(world, head, (wanted - held).min(CLEAR_PER_YEAR).min(spare));
     }
-    let fields = &mut world.sim_mut(head).fields;
-    for f in fields.iter_mut() {
-        f.sown = Some(0);
-        f.growth = 0.0;
+    if !sow(world, adults) {
+        if last {
+            abandon(world, head, u32::MAX);
+        }
+        return;
     }
-    if !fields.is_empty() && world.stats.first_farm.is_none() {
+    if world.stats.first_farm.is_none() {
         world.stats.first_farm = Some((world.month / 12, world.tribe.name.clone()));
+    }
+}
+
+/// Wild seed someone can gather, in food: what they can spare from reserves.
+fn gatherable(s: &Sim) -> f32 {
+    (-s.starvation).max(0.0)
+}
+
+/// Plots a household has seed for, saved and gathered.
+fn seed_at_hand(world: &World, adults: &[SimId]) -> f32 {
+    let gathered: f32 = adults.iter().map(|&a| gatherable(world.sim(a))).sum();
+    // A hair more, so that rounding never costs a whole plot.
+    (world.sim(adults[0]).grain + gathered) / SEED_PER_PLOT + 1e-3
+}
+
+/// Sow a household's fields with its own grain first, then with wild seed
+/// gathered at the cost of its reserves. Short of seed, it sows thinly.
+/// Returns whether anything was sown.
+fn sow(world: &mut World, adults: &[SimId]) -> bool {
+    let head = adults[0];
+    let plots: u32 = world.sim(head).fields.iter().map(|f| f.plots).sum();
+    let needed = plots as f32 * SEED_PER_PLOT;
+    let s = world.sim_mut(head);
+    let own = needed.min(s.grain);
+    let quality = seed_of(s);
+    s.grain -= own;
+    let mut gathered = 0.0;
+    for &a in adults {
+        let s = world.sim_mut(a);
+        let more = (needed - own - gathered).max(0.0).min(gatherable(s));
+        s.starvation += more;
+        gathered += more;
+    }
+    let sown = own + gathered;
+    if sown <= 0.0 {
+        return false;
+    }
+    let seed = (own * quality + gathered * WILD_SEED) / sown;
+    world.stats.seed_sown += sown as f64;
+    for f in &mut world.sim_mut(head).fields {
+        (f.sown, f.growth, f.seed, f.density) = (Some(0), 0.0, seed, sown / needed);
+    }
+    true
+}
+
+/// A farming household may ask a relative, a gift partner or another farmer of
+/// the tribe for a share of better seed than its own.
+fn seek_seed(world: &mut World, adults: &[SimId], members: &[SimId]) {
+    if !knows_how(world, adults) {
+        return;
+    }
+    let head = adults[0];
+    let source = match world.rng.gen_range(0..3) {
+        0 => social::kin_of(world, head).choose(&mut world.rng).copied(),
+        1 => world.sims[head as usize].gift_partners.choose(&mut world.rng).map(|g| g.partner),
+        _ => members.choose(&mut world.rng).copied(),
+    };
+    let Some(giver) = source.filter(|&g| world.sim(g).alive).and_then(|g| grain_keeper(world, g)) else { return };
+    let (mine, theirs) = (seed_of(world.sim(head)), seed_of(world.sim(giver)));
+    if theirs <= mine || same_household(world, giver, head) || world.sim(giver).grain < SEED_PER_PLOT {
+        return;
+    }
+    if world.rng.gen_bool(social::generosity_chance(world.sim(giver), world.sim(head))) {
+        // Enough to sow one plot, or to improve their own.
+        world.sim_mut(giver).grain -= SEED_PER_PLOT;
+        world.sim_mut(giver).prestige += SEED_PER_PLOT;
+        let s = world.sim_mut(head);
+        s.seed = if s.grain > 0.0 { mine + GIFT_SHARE * (theirs - mine) } else { theirs };
+        s.grain += SEED_PER_PLOT;
+        world.stats.seed_gifts += 1;
     }
 }
 
@@ -230,7 +341,7 @@ fn wanted_plots(world: &World, adults: &[SimId]) -> u32 {
     let cell = head.fields.iter().map(|f| f.cell).chain(best_open(world)).max_by(|&a, &b| land.fertility[a].total_cmp(&land.fertility[b]));
     let Some(cell) = cell else { return 0 };
     let lost = grain_spoilage(world, adults) * 6.0;
-    let crop = harvest_per_plot() * crop_yield(land.fertility[cell], 1.0) * (1.0 - lost).max(0.0);
+    let crop = harvest_per_plot(seed_of(head)) * crop_yield(land.fertility[cell], 1.0) * (1.0 - lost).max(0.0) - SEED_PER_PLOT;
     let per_month = adults.iter().map(|&a| world.sim(a).foraged).sum::<f32>() / adults.len() as f32;
     let forgone = PLOT_LABOUR * GROWING as f32 * per_month;
     if crop <= forgone * WORTHWHILE {
@@ -254,12 +365,14 @@ fn clear(world: &mut World, id: SimId, mut plots: u32) {
         let Some(cell) = best_open(world) else { return };
         let n = plots.min(world.land.room(cell));
         world.land.plots[cell] += n;
+        let seed = seed_of(world.sim(id));
+        world.land.crops[cell] += n as f32 * seed;
         world.stats.plots_cleared += n;
         plots -= n;
         let fields = &mut world.sim_mut(id).fields;
         match fields.iter_mut().find(|f| f.cell == cell) {
             Some(f) => f.plots += n,
-            None => fields.push(Field { cell, plots: n, sown: None, growth: 0.0 }),
+            None => fields.push(Field { cell, plots: n, sown: None, growth: 0.0, seed, density: 1.0 }),
         }
     }
 }
@@ -274,6 +387,8 @@ fn abandon(world: &mut World, id: SimId, mut plots: u32) {
         f.plots -= n;
         plots -= n;
         world.land.plots[f.cell] = world.land.plots[f.cell].saturating_sub(n);
+        let crops = &mut world.land.crops[f.cell];
+        *crops = (*crops - n as f32 * f.seed * f.density).max(0.0);
         if f.plots == 0 {
             fields.pop();
         }
@@ -298,19 +413,24 @@ fn work(world: &mut World, adults: &[SimId]) {
     learn_by_doing(world, adults);
     let care = (time * hands / asked).min(1.0);
     let land = &world.land;
-    let mut crop = 0.0;
+    let (mut crop, mut quality) = (0.0f32, 0.0f32);
     for f in &mut world.sims[head as usize].fields {
         let Some(age) = f.sown else { continue };
         f.growth += care * crop_yield(land.fertility[f.cell], land.weather[f.cell]) / GROWING as f32;
         if age + 1 == GROWING {
-            crop += f.plots as f32 * harvest_per_plot() * f.growth;
+            let reaped = f.plots as f32 * harvest_per_plot(f.seed) * f.density * f.growth;
+            crop += reaped;
+            quality += reaped * (f.seed + IMPROVEMENT * (BEST_SEED - f.seed));
             f.sown = None;
         } else {
             f.sown = Some(age + 1);
         }
     }
-    world.sim_mut(head).grain += crop;
-    world.stats.crops += crop as f64;
+    if crop > 0.0 {
+        // The best plants are kept for seed.
+        add_grain(world.sim_mut(head), crop, quality / crop);
+        world.stats.crops += crop as f64;
+    }
 }
 
 /// Spouses, and children old enough to help, pick up what the household knows
@@ -342,7 +462,8 @@ fn grain_spoilage(world: &World, adults: &[SimId]) -> f32 {
 }
 
 /// This month's ration from each member's own grain, spread evenly until the
-/// next harvest with a little kept back. It joins what they gathered, so it is
+/// next harvest with a little kept back. After the harvest next year's seed is
+/// set aside, unless the household is starving. The ration joins what they gathered, so it is
 /// shared, taxed and stored by the same rules. What is left spoils.
 pub fn rations(world: &mut World, members: &[SimId]) -> Vec<f32> {
     let months = 1 + (SOWING + GROWING - 1 - local_month(world)) % 12 + RESERVE_MONTHS;
@@ -355,8 +476,11 @@ pub fn rations(world: &mut World, members: &[SimId]) -> Vec<f32> {
             let mut adults = marriage::spouses(world.sim(id));
             adults.push(id);
             let keeps = 1.0 - grain_spoilage(world, &adults);
+            let starving = adults.iter().any(|&a| world.sim(a).starvation > EAT_SEED);
             let s = world.sim_mut(id);
-            let ration = s.grain / months as f32;
+            let bare: u32 = s.fields.iter().filter(|f| f.sown.is_none()).map(|f| f.plots).sum();
+            let seed = if starving { 0.0 } else { bare as f32 * SEED_PER_PLOT };
+            let ration = (s.grain - seed).max(0.0) / months as f32;
             s.grain = (s.grain - ration) * keeps;
             ration
         })
@@ -375,7 +499,7 @@ pub fn inherit(world: &mut World, dead: SimId) {
     let staying = world.tribe.members.clone();
     if let Some(heir) = heir(world, dead, &staying) {
         world.stats.plots_inherited += fields.iter().map(|f| f.plots).sum::<u32>();
-        take_over(world, heir, fields, grain);
+        take_over(world, heir, fields, grain, world.sim(dead).seed);
     }
 }
 
@@ -405,7 +529,7 @@ pub fn leave_behind(world: &mut World, t: usize, household: &[SimId]) {
         if (!fields.is_empty() || left > 0.0)
             && let Some(heir) = heir(world, id, &staying)
         {
-            take_over(world, heir, fields, left);
+            take_over(world, heir, fields, left, world.sim(id).seed);
         }
     }
 }
@@ -441,7 +565,10 @@ mod tests {
         let m = w.tribe.members.clone();
         for &id in &m {
             w.sim_mut(id).knows = tech::with(&[Tech::GrindingStone, Tech::Cultivation]);
-            w.sim_mut(id).foraged = 0.5;
+            let s = w.sim_mut(id);
+            s.foraged = 0.5;
+            // Enough good seed for a few plots.
+            (s.grain, s.seed) = (3.0, 1.0);
         }
         (w, m)
     }
@@ -469,11 +596,17 @@ mod tests {
     fn a_season_of_work_brings_one_harvest_that_lasts_the_year() {
         let (mut w, m) = world();
         for month in 0..GROWING {
-            assert_eq!(w.sim(m[0]).grain, 0.0, "nothing to eat after {month} months");
             farm_stage(&mut w);
+            if month == 0 {
+                let sown = plots(&w, m[0]) as f32 * SEED_PER_PLOT;
+                assert!((w.sim(m[0]).grain - (3.0 - sown)).abs() < 1e-5, "seed comes out of the grain");
+                w.sim_mut(m[0]).grain = 0.0;
+            }
             w.month += 1;
         }
         let grain = w.sim(m[0]).grain;
+        let seed = w.sim(m[0]).seed;
+        assert!(seed > 1.0 && seed < BEST_SEED, "each harvest is a little better");
         assert!(grain > 3.0, "harvest {grain}");
         w.month -= 1;
         let mut eaten = Vec::new();
@@ -495,6 +628,9 @@ mod tests {
         clear(&mut w, m[0], 10_000);
         assert!(w.land.wild_capacity(&cells) < 0.45 * wild);
         assert!(w.land.capacity_of(&cells) > 1.5 * all);
+        w.land.crops.iter_mut().for_each(|c| *c *= WILD_SEED);
+        assert!(w.land.capacity_of(&cells) < 1.2 * all, "wild seed gains little");
+        w.land.crops.iter_mut().for_each(|c| *c /= WILD_SEED);
         assert!(cells.iter().all(|&c| w.land.room(c) == 0));
         let held = plots(&w, m[0]);
         clear(&mut w, m[1], 1);
@@ -510,6 +646,9 @@ mod tests {
         w.sim_mut(m[0]).sex = Sex::Male;
         w.sim_mut(m[1]).sex = Sex::Female;
         marriage::marry(&mut w, m[0], m[1]);
+        for &id in &m {
+            w.sim_mut(id).grain = 0.0;
+        }
         clear(&mut w, m[1], 2);
         w.sim_mut(m[1]).grain = 4.0;
         w.month += 3;
@@ -571,6 +710,9 @@ mod tests {
     #[test]
     fn exiles_leave_their_fields_and_most_grain_to_kin() {
         let (mut w, m) = world();
+        for &id in &m {
+            w.sim_mut(id).grain = 0.0;
+        }
         clear(&mut w, m[0], 2);
         w.sim_mut(m[0]).grain = 5.0;
         w.sim_mut(m[0]).patron = Some(m[1]);
@@ -588,5 +730,59 @@ mod tests {
         w.activate(0);
         clear(w, id, 1);
         w.activate(0);
+    }
+
+    #[test]
+    fn the_first_farmers_gather_wild_seed_from_their_reserves() {
+        let (mut w, m) = world();
+        for (id, reserves) in [(m[0], 1.0), (m[1], 0.0)] {
+            clear(&mut w, id, 1);
+            w.sim_mut(id).grain = 0.0;
+            w.sim_mut(id).starvation = -reserves;
+        }
+        assert!(sow(&mut w, &[m[0]]));
+        let s = w.sim(m[0]);
+        assert_eq!((s.fields[0].seed, s.fields[0].density), (WILD_SEED, 1.0), "their old strain went with the grain");
+        assert!((s.starvation - (SEED_PER_PLOT - 1.0)).abs() < 1e-6);
+        assert!(!sow(&mut w, &[m[1]]), "someone without reserves or grain has nothing to sow");
+        // Half the seed, half the field.
+        clear(&mut w, m[2], 2);
+        w.sim_mut(m[2]).grain = SEED_PER_PLOT;
+        w.sim_mut(m[2]).starvation = 0.0;
+        assert!(sow(&mut w, &[m[2]]));
+        assert!((w.sim(m[2]).fields[0].density - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn seed_is_set_aside_after_the_harvest_unless_people_starve() {
+        let left = |starvation: f32| {
+            let (mut w, m) = world();
+            clear(&mut w, m[0], 2);
+            w.month += 11;
+            w.sim_mut(m[0]).grain = 2.0 * SEED_PER_PLOT;
+            w.sim_mut(m[0]).starvation = starvation;
+            (rations(&mut w, &m)[0], w.sim(m[0]).grain)
+        };
+        assert_eq!(left(0.5).0, 0.0, "they go hungry rather than eat their seed");
+        assert!(left(1.5).0 > 0.0, "up to a point");
+    }
+
+    #[test]
+    fn good_seed_passes_on_with_grain_and_as_a_gift() {
+        let (mut w, m) = world();
+        w.sim_mut(m[0]).seed = 0.4;
+        w.sim_mut(m[0]).grain = 1.0;
+        let s = w.sim_mut(m[0]);
+        add_grain(s, 3.0, 0.8);
+        assert!((s.seed - 0.7).abs() < 1e-6 && s.grain == 4.0, "mixed by weight");
+        w.sim_mut(m[1]).grain = 0.0;
+        w.sim_mut(m[2]).traits.set(crate::genes::Trait::Generosity, 100.0);
+        for _ in 0..100 {
+            if w.stats.seed_gifts == 0 {
+                seek_seed(&mut w, &[m[1]], &[m[2]]);
+            }
+        }
+        assert_eq!((w.sim(m[1]).grain, w.sim(m[1]).seed), (SEED_PER_PLOT, 1.0));
+        assert!((w.sim(m[2]).grain - (3.0 - SEED_PER_PLOT)).abs() < 1e-6);
     }
 }

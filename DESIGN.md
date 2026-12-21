@@ -77,7 +77,8 @@ Each founding tribe settles a fertile parcel and enough land around it to feed
 ## Farming
 
 A household that knows **cultivation** may clear plots on its tribe's land. An
-average plot costs the wild food of 0.25 people and feeds 1 in an average year.
+average plot costs the wild food of 0.25 people. Sown with wild seed it feeds 0.3 in
+an average year; with the best seed, 1.2.
 Up to 60% of a parcel can be cleared. Crops need good soil and good weather more
 than wild food does: yield goes by fertility to the power 1.5, and a dry year
 cuts crops 1.5 times as deep.
@@ -95,12 +96,27 @@ before the local lean season. A growing plot takes a quarter of one adult's
 month, taken out of foraging, up to three quarters of anyone's time. Neglected
 crops (a new baby, tinkering, a death) yield less.
 
+**Seed**: sowing a plot takes 0.8 food in seed, out of the household's own grain.
+Households without grain gather wild seed out of what they can spare from their reserves,
+so the hungriest can't start. Short of seed, a household sows thinly and reaps
+less, and one that finds none by the end of sowing gives its fields up. After the
+harvest next year's seed is set aside, and eaten only if one of the adults is more
+than a month's food in debt.
+
+Seed gets better by being sown and saved: each harvest moves its quality 1.5% of
+the way to the best. The quality belongs to the grain, so it passes on with it, mixing by
+weight: to a spouse, an heir, a raider. Before sowing, a farmer may also ask a
+relative, a gift partner or someone in the tribe for a share of better seed, which they give as
+they are generous. A household whose grain is eaten or stolen starts over
+with wild seed. So early farming pays only on fertile, crowded land and
+can die out again, and in some runs it never takes hold.
+
 **Grain** goes into the household's own granary, not the network's store. It is
 eaten in even monthly rations until the next harvest, with a little kept back.
 A ration joins what the household gathered that month, so it is shared, taxed and
 stored like any other food. Grain spoils like other stores (`--spoilage`), or at
 1% a month where someone in the household knows **granaries**. Raiders carry
-grain off along with the stores.
+grain off along with the stores, to their leader's own granary.
 
 **Fields belong to the household** that works them. When their holder dies they
 go, with the grain, to the partner if there are children still to raise, else to

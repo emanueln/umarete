@@ -250,7 +250,13 @@ pub fn print_run(world: &World) {
             held.last().copied().unwrap_or(0),
             living.iter().map(|s| s.grain).sum::<f32>()
         );
-        println!("Over the run: {:.0} food harvested and {:.0} foraged; {} plots cleared, {} passed to an heir", s.crops, s.foraged, s.plots_cleared, s.plots_inherited);
+        println!("Over the run: {:.0} food harvested and {:.0} foraged; {:.0} sown again; {} plots cleared, {} passed to an heir", s.crops, s.foraged, s.seed_sown, s.plots_cleared, s.plots_inherited);
+        println!(
+            "Seed: an average plot feeds {:.2} people now, against {:.2} from wild seed; better seed was given away {} times",
+            last.seed,
+            crate::farm::WILD_SEED,
+            s.seed_gifts
+        );
     }
     println!("--------TECHNOLOGY-----------");
     let adults: Vec<&&Sim> = living.iter().filter(|s| s.is_adult()).collect();
@@ -567,7 +573,7 @@ fn short(t: Trait) -> &'static str {
 
 /// Yearly time series for every run, for analysis in Python, R, a spreadsheet...
 pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
-    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,strength_ratio,polygynous_men,unmarried_men,farmed,farmers")?;
+    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,strength_ratio,polygynous_men,unmarried_men,farmed,farmers,seed_quality")?;
     for name in culture::NAMES {
         write!(out, ",{name}")?;
     }
@@ -583,7 +589,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
         for y in &w.stats.yearly {
             write!(
                 out,
-                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
+                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
                 w.cfg.election.name(),
                 w.seed,
                 y.year,
@@ -599,7 +605,8 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 y.polygynous_men,
                 y.unmarried_men,
                 y.farmed,
-                y.farmers
+                y.farmers,
+                y.seed
             )?;
             for v in y.customs {
                 write!(out, ",{v:.3}")?;
