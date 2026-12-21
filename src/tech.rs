@@ -190,9 +190,9 @@ const BUILDER_WAGE: f32 = 0.3;
 const TINKER_RESERVE: f32 = -0.3;
 /// Monthly chance to tinker at inventiveness 100; scales with its square.
 const TINKER_RATE: f64 = 0.5;
-/// Chance that a month of tinkering at inventiveness 50 produces an invention;
-/// scales with the square of inventiveness.
-const INVENT_CHANCE: f64 = 1e-4;
+/// Chance that a month of tinkering at inventiveness 50 produces an invention,
+/// about once in a lifetime of tinkering; scales with the square of inventiveness.
+const INVENT_CHANCE: f64 = 1e-3;
 /// Prestige for an invention, and for teaching anyone outside the family.
 const INVENT_PRESTIGE: f32 = 5.0;
 const TEACH_PRESTIGE: f32 = 1.0;
@@ -363,6 +363,18 @@ fn craft_chance(world: &World) -> f64 {
     BUILD_RATE * zeal(world) as f64
 }
 
+/// Monthly chance a knower gets an occasion to teach: a tribe that values
+/// innovation talks shop.
+fn share_chance(world: &World) -> f64 {
+    SHARE_RATE * zeal(world) as f64
+}
+
+/// Chance that a month of tinkering at inventiveness 100 scales to four times
+/// the chance at 50.
+fn invention_chance(inv: f64) -> f64 {
+    (INVENT_CHANCE * (2.0 * inv).powi(2)).min(1.0)
+}
+
 /// A hungry tinkerer may draw materials from their network head's store.
 /// The sponsorship roll happens even if the store turns out to be empty; the
 /// store only pays once a tinkering month is actually spent.
@@ -413,7 +425,7 @@ pub fn tech_stage(world: &mut World) {
         world.stats.tinkering += 1;
         let options: Vec<Tech> = Tech::ALL.into_iter().filter(|&t| can_learn(known, t)).collect();
         let Some(&t) = options.choose(&mut world.rng) else { continue };
-        if world.rng.gen_bool((INVENT_CHANCE * (2.0 * inv).powi(2)).min(1.0)) {
+        if world.rng.gen_bool(invention_chance(inv)) {
             let sim = world.sim_mut(id);
             sim.knows |= t.bit();
             sim.prestige += INVENT_PRESTIGE;
@@ -456,7 +468,7 @@ pub fn tech_stage(world: &mut World) {
     // otherwise to whoever they happen to be with.
     for &id in &members {
         let s = &world.sims[id as usize];
-        if s.knows == 0 || !s.alive || !s.is_adult() || s.is_bound(month) || !world.rng.gen_bool(SHARE_RATE) {
+        if s.knows == 0 || !s.alive || !s.is_adult() || s.is_bound(month) || !world.rng.gen_bool(share_chance(world)) {
             continue;
         }
         let learner = if world.rng.gen_bool(0.5) {
@@ -660,6 +672,21 @@ mod tests {
         assert!((craft_chance(&world) - 3.0 * low_craft).abs() < 1e-6);
         assert!((tinker_chance(&world, 0.5) - TINKER_RATE * 0.25 * 1.5).abs() < 1e-6);
         assert!((craft_chance(&world) - BUILD_RATE * 1.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn invention_chance_scales_with_squared_inventiveness() {
+        assert_eq!(invention_chance(0.5), 1e-3);
+        assert_eq!(invention_chance(1.0), 4e-3);
+    }
+
+    #[test]
+    fn innovation_scales_teaching_occasions() {
+        let mut world = test_world();
+        for (custom, expected) in [(0.0, 0.05), (0.5, 0.10), (1.0, 0.15)] {
+            world.tribe.customs[culture::INNOVATION] = custom;
+            assert!((share_chance(&world) - expected).abs() < 1e-6);
+        }
     }
 
     fn sponsored_world() -> (World, SimId, SimId) {

@@ -213,8 +213,9 @@ living descendants while a sister line lives on.
 A tribe has seven **customs**, each 0 to 1: **polygyny** (below), the **division
 of labour** by sex, **ferocity** in war, how many of a beaten enemy's
 **men**, **women** and **children** are spared, and **innovation**, the value a
-tribe puts on its clever people: zeal in tinkering and crafting, and store-backed
-materials for hungry tinkerers. Founders' customs are random.
+tribe puts on its clever people: zeal in tinkering and crafting, teaching
+occasions, and store-backed materials for hungry tinkerers. Founders' customs
+are random.
 
 **Ferocity** runs from hit and run (0) to a fight to the last enemy (1):
 
@@ -341,15 +342,16 @@ better hunting).
 reserve) may tinker, with a chance of `0.5 × (inventiveness / 100)² × zeal`,
 where zeal is `0.5 + innovation`. Tinkering costs a quarter of the month's
 foraging and 0.15 food from reserves. A tribe's innovation custom scales how
-eagerly its people tinker and craft, and lets a hungry tinkerer draw a month's
-materials from the network store. An innovation of 0 is half-hearted; 1 makes
-tinkering and crafting one-and-a-half times as eager. The network head sponsors
+eagerly its people tinker, craft and get teaching occasions, and lets a hungry
+tinkerer draw a month's materials from the network store. An innovation of 0 is
+half-hearted; 1 makes tinkering and crafting one-and-a-half times as eager and
+knowers' teaching occasions 50% more frequent. The network head sponsors
 materials when the tribe's custom allows it and their store can pay; the
 tinkerer's food debt is left alone. Whether valuing innovation pays is left for
 the simulation to answer. It is aimed
 at a random technique the sim doesn't know but could (its prerequisites known),
-and succeeds with a chance of `0.0001 × (inventiveness / 50)²`: roughly once in
-a few hundred years of tinkering. An inventor gains prestige. The first person
+and succeeds with a chance of `0.001 × (inventiveness / 50)²`: roughly once in
+a lifetime of tinkering at inventiveness 50. An inventor gains prestige. The first person
 to invent each technique, and their tribe, are recorded in the report.
 
 **Crafting**: after tinkering, an adult with at least 0.3 months of food in
@@ -366,8 +368,8 @@ even before its own tools are made. Goods wear out monthly: tools have a 1/72
 chance per unit, garments 1/36, and are replaced as needed.
 
 **Teaching** depends on the knower's traits and who is asking. Each month a
-knower has a 10% chance of an occasion to teach: half the time with a relative,
-otherwise with anyone in the tribe. They are willing:
+knower has a `10% × zeal` chance of an occasion to teach: half the time with a
+relative, otherwise with anyone in the tribe. They are willing:
 
 - with close kin: as far as they are generous or favour kin, whichever is more;
 - with their own patron: as far as they are loyal;

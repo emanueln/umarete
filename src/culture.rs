@@ -30,7 +30,7 @@ pub const SPARE_MEN: usize = 3;
 pub const SPARE_WOMEN: usize = 4;
 pub const SPARE_CHILDREN: usize = 5;
 /// How much a tribe values its clever people: zeal in tinkering and crafting,
-/// and store-backed materials for hungry tinkerers.
+/// teaching occasions, and store-backed materials for hungry tinkerers.
 pub const INNOVATION: usize = 6;
 
 /// How much each custom matters in the tribe's politics. Marriage and work are
