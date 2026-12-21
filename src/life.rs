@@ -476,6 +476,7 @@ mod tests {
             spoilage: 0.05,
             farming: true,
             depletion: false,
+            camps: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -861,6 +862,7 @@ mod tests {
             spoilage: 0.05,
             farming: true,
             depletion: false,
+            camps: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -895,6 +897,7 @@ mod tests {
             spoilage: 0.05,
             farming: true,
             depletion: false,
+            camps: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

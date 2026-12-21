@@ -1,5 +1,6 @@
 //! umarete: a simulation of life, adaptation and reproduction.
 
+mod camp;
 mod combat;
 mod crime;
 mod culture;
@@ -89,6 +90,9 @@ struct Cli {
     /// Wild food never runs out, however hard the land is foraged.
     #[arg(long)]
     no_depletion: bool,
+    /// Tribes forage all their land alike instead of camping on one parcel.
+    #[arg(long)]
+    no_camps: bool,
     /// Write the yearly time series of every run to this CSV file.
     #[arg(long)]
     csv: Option<PathBuf>,
@@ -121,6 +125,7 @@ fn main() -> std::io::Result<()> {
                 spoilage: cli.spoilage,
                 farming: !cli.no_farming,
                 depletion: !cli.no_depletion,
+                camps: !cli.no_camps,
             };
             (0..cli.runs as u64).map(move |i| (cfg.clone(), cli.seed + i))
         })

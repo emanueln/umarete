@@ -7,9 +7,10 @@
 //! what has paid lately, by what they are good at and have the tools for, and
 //! by custom, so good hunters can empty a valley and then have to gather.
 
+use crate::camp;
 use crate::culture;
 use crate::farm;
-use crate::food::FOOD_PER_CAPACITY;
+use crate::food::{self, FOOD_PER_CAPACITY};
 use crate::genes::Trait;
 use crate::land::Land;
 use crate::marriage;
@@ -131,20 +132,67 @@ fn split(s: &Sim, division: f32, returns: &[f32; SOURCES]) -> [f32; SOURCES] {
     if total > 0.0 { pull.map(|p| p / total) } else { SHARE }
 }
 
-/// What each member brings home. Each source gives diminishing returns, like
-/// the land as a whole does without depletion, and shrinks by what is taken.
-/// Ripe wild grain goes into the gatherer's own granary; the rest is returned.
-pub fn harvest(world: &mut World, members: &[SimId]) -> Vec<f32> {
-    let Some(mut wild) = world.land.wild.take() else { return vec![0.0; members.len()] };
+/// How much of their month each member puts into each source.
+fn efforts(world: &World, members: &[SimId]) -> Vec<[f32; SOURCES]> {
     let division = world.tribe.customs[culture::DIVISION];
-    let efforts: Vec<[f32; SOURCES]> = members
+    members
         .iter()
         .map(|&id| {
             let s = world.sim(id);
             let (time, able, split) = (EFFORT * s.working_month(), aptitude(s), split(s, division, &world.tribe.returns));
             std::array::from_fn(|k| time * able[k] * split[k])
         })
-        .collect();
+        .collect()
+}
+
+/// A camp's whole effort on each source. Without depletion there is no telling
+/// them apart, and it all counts as the first.
+pub fn efforts_by_source(world: &World, members: &[SimId]) -> [f32; SOURCES] {
+    if world.land.wild.is_none() {
+        return std::array::from_fn(|k| if k == 0 { food::effort(world, members).iter().sum() } else { 0.0 });
+    }
+    let efforts = efforts(world, members);
+    std::array::from_fn(|k| efforts.iter().map(|e| e[k]).sum())
+}
+
+/// Food a source on a parcel has to give this month.
+fn offer(land: &Land, wild: &Wild, c: usize, k: usize) -> f32 {
+    sustainable(land, wild, c, k) * land.weather[c] * ABUNDANCE[k] * wild.stock[c][k]
+}
+
+/// What a parcel has to give foragers now, of everything.
+pub fn standing(world: &World, c: usize) -> f32 {
+    match &world.land.wild {
+        Some(wild) => (0..SOURCES).map(|k| offer(&world.land, wild, c, k)).sum(),
+        None => world.land.wild_capacity(&[c]),
+    }
+}
+
+/// Wild food a camp could expect in a month for this much effort, getting this
+/// share of its time to foraging.
+pub fn expected(world: &World, efforts: &[f32; SOURCES], time: f32) -> f32 {
+    let cells = &world.tribe.cells;
+    let season = world.land.season_of(cells, world.month);
+    let take = |effort: f32, offered: f32| offered * (1.0 - (-effort / offered.max(1e-6)).exp());
+    let Some(wild) = &world.land.wild else {
+        return take(efforts[0] * time, (world.land.wild_capacity(cells) * food::FOOD_PER_CAPACITY * season).max(0.01));
+    };
+    (0..SOURCES)
+        .map(|k| {
+            let offered = cells.iter().map(|&c| offer(&world.land, wild, c, k)).sum::<f32>() * season;
+            take(efforts[k] * time, offered.max(1e-6))
+        })
+        .sum()
+}
+
+/// What each member brings home. Each source gives diminishing returns, like
+/// the land as a whole does without depletion, and shrinks by what is taken.
+/// Ripe wild grain goes into the gatherer's own granary; the rest is returned.
+pub fn harvest(world: &mut World, members: &[SimId]) -> Vec<f32> {
+    let Some(mut wild) = world.land.wild.take() else { return vec![0.0; members.len()] };
+    let division = world.tribe.customs[culture::DIVISION];
+    let efforts = efforts(world, members);
+    let reach = camp::time_left(world);
     let land = &world.land;
     let season = land.season_of(&world.tribe.cells, world.month);
     let balance = balance(world, members, &efforts);
@@ -154,14 +202,20 @@ pub fn harvest(world: &mut World, members: &[SimId]) -> Vec<f32> {
     let mut grain = vec![0.0f32; members.len()];
     let mut returns = [0.0f32; SOURCES];
     for k in 0..SOURCES {
-        let on_offer: Vec<(usize, f32)> = world
+        // Foragers go where a day out brings most, so parcels near camp are
+        // worn down first.
+        let on_offer: Vec<(usize, f32, f32)> = world
             .tribe
             .cells
             .iter()
-            .map(|&c| (c, sustainable(land, &wild, c, k) * land.weather[c] * ABUNDANCE[k] * wild.stock[c][k]))
+            .map(|&c| {
+                let offer = offer(land, &wild, c, k);
+                (c, offer, offer * camp::pull(world, c))
+            })
             .collect();
         let offered = on_offer.iter().map(|x| x.1).sum::<f32>() * season * niches;
-        let effort: f32 = efforts.iter().map(|e| e[k]).sum();
+        let near = on_offer.iter().map(|x| x.2).sum::<f32>();
+        let effort: f32 = efforts.iter().map(|e| e[k]).sum::<f32>() * reach;
         // What a little work here brings in, even if nobody is doing it now.
         let full = effort.max(0.01) / offered.max(1e-6);
         let per_effort = (1.0 - (-full).exp()) / full;
@@ -172,8 +226,8 @@ pub fn harvest(world: &mut World, members: &[SimId]) -> Vec<f32> {
         }
         world.stats.wild_food[k] += taken as f64;
         let mut from_grain = 0.0;
-        for (c, offer) in on_offer {
-            let share = offer * season * niches / offered;
+        for (c, _, pulled) in on_offer {
+            let share = pulled * season * niches / (near * season * niches).max(1e-6);
             if k == PLANTS && ripe {
                 from_grain += share * wild.grain[c];
             }
@@ -184,7 +238,7 @@ pub fn harvest(world: &mut World, members: &[SimId]) -> Vec<f32> {
             }
         }
         for (i, e) in efforts.iter().enumerate() {
-            let got = e[k] * per_effort;
+            let got = e[k] * reach * per_effort;
             let keeps = if from_grain > 0.0 && stores_wild_grain(world, members[i]) { got * from_grain } else { 0.0 };
             food[i] += got - keeps;
             grain[i] += keeps;
@@ -250,6 +304,7 @@ mod tests {
             spoilage: 0.05,
             farming: false,
             depletion: true,
+            camps: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

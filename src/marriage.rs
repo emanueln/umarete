@@ -137,6 +137,7 @@ mod tests {
             spoilage: 0.05,
             farming: true,
             depletion: false,
+            camps: false,
         };
         let mut w = World::new(cfg, 1);
         let m = w.tribes[0].members.clone();

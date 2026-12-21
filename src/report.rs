@@ -250,6 +250,17 @@ pub fn print_run(world: &World) {
         }
         println!("Wild grain put into granaries: {:.0}", s.wild_grain);
     }
+    if world.cfg.camps {
+        println!("--------CAMPS----------------");
+        let stay = |k: usize| s.camp_months[k] as f32 / 12.0 / s.camp_moves[k].max(1) as f32;
+        println!(
+            "Camps moved {} times, staying {:.1} years at a time on rich parcels and {:.1} on poor ones; {:.0} food left behind for want of hands to carry it",
+            s.camp_moves[0] + s.camp_moves[1],
+            stay(1),
+            stay(0),
+            s.left_behind
+        );
+    }
     println!("--------FARMING--------------");
     match &s.first_farm {
         Some((year, tribe)) => println!("First field sown in year {year}, by the {tribe}."),
@@ -591,7 +602,7 @@ fn short(t: Trait) -> &'static str {
 
 /// Yearly time series for every run, for analysis in Python, R, a spreadsheet...
 pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
-    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,strength_ratio,polygynous_men,unmarried_men,farmed,farmers,seed_quality,big_game,small_game,plants")?;
+    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,strength_ratio,polygynous_men,unmarried_men,farmed,farmers,seed_quality,big_game,small_game,plants,moves")?;
     for name in culture::NAMES {
         write!(out, ",{name}")?;
     }
@@ -607,7 +618,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
         for y in &w.stats.yearly {
             write!(
                 out,
-                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
+                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
                 w.cfg.election.name(),
                 w.seed,
                 y.year,
@@ -627,7 +638,8 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 y.seed,
                 y.stocks[0],
                 y.stocks[1],
-                y.stocks[2]
+                y.stocks[2],
+                y.moves
             )?;
             for v in y.customs {
                 write!(out, ",{v:.3}")?;

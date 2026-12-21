@@ -8,7 +8,7 @@
 use crate::genes::Trait;
 use crate::politics::{self, Policy};
 use crate::sim::{DeathCause, SimId, ages, base_hunger};
-use crate::{culture, farm, social, wild};
+use crate::{camp, culture, farm, social, wild};
 use crate::tech::{self, Tech};
 use crate::world::World;
 use rand::Rng;
@@ -40,6 +40,18 @@ const CONCEDED_RELIEF: f32 = 0.5;
 /// its land feeds.
 pub const FOOD_PER_CAPACITY: f32 = 0.85;
 
+/// How much work each member puts into foraging, tools and all.
+pub fn effort(world: &World, members: &[SimId]) -> Vec<f32> {
+    let division = world.tribe.customs[culture::DIVISION];
+    members
+        .iter()
+        .map(|&id| {
+            let s = world.sim(id);
+            s.effort(culture::hunting_weight(s, division)) * tech::forage_bonus(s.knows, &s.goods)
+        })
+        .collect()
+}
+
 /// What each member gathers where wild food never runs out (see `wild` for
 /// where it does). The land gives diminishing returns: the harvest
 /// approaches the land's yield as effort grows, so more or better foragers
@@ -48,13 +60,8 @@ pub const FOOD_PER_CAPACITY: f32 = 0.85;
 /// food in total.
 fn harvest(world: &World, members: &[SimId]) -> Vec<f32> {
     let division = world.tribe.customs[culture::DIVISION];
-    let raw: Vec<f32> =
-        members.iter().map(|&id| world.sim(id).effort(culture::hunting_weight(world.sim(id), division))).collect();
-    let effort: Vec<f32> = members
-        .iter()
-        .zip(&raw)
-        .map(|(&id, e)| e * tech::forage_bonus(world.sim(id).knows, &world.sim(id).goods))
-        .collect();
+    let time = camp::time_left(world);
+    let effort: Vec<f32> = effort(world, members).iter().map(|e| e * time).collect();
     let total: f32 = effort.iter().sum();
     if total <= 0.0 {
         return vec![0.0; members.len()];
@@ -690,6 +697,7 @@ mod tests {
             spoilage: 0.0,
             farming: true,
             depletion: false,
+            camps: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

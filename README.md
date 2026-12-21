@@ -47,6 +47,9 @@ cargo run --release -- --no-farming
 
 # Wild food that never runs out
 cargo run --release -- --no-depletion
+
+# Forage the whole territory alike instead of camping on one parcel
+cargo run --release -- --no-camps
 ```
 
 Runs are reproducible: the same `--seed` gives the same result.

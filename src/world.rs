@@ -6,7 +6,7 @@ use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sex, Sim, SimId, ages};
 use crate::land::{Land, NO_OWNER};
 use crate::tech::{self, Tech};
-use crate::{crime, culture, exchange, farm, food, intertribal, life, politics, wild};
+use crate::{camp, crime, culture, exchange, farm, food, intertribal, life, politics, wild};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -40,6 +40,8 @@ pub struct Config {
     pub farming: bool,
     /// Whether wild food shrinks with use (see `wild`).
     pub depletion: bool,
+    /// Whether tribes camp on one parcel and walk from it (see `camp`).
+    pub camps: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -54,6 +56,9 @@ pub struct Tribe {
     pub members: Vec<SimId>,
     /// How many people the wild food on the tribe's land feeds this year.
     pub territory: f32,
+    /// The parcel the tribe camps on, and the share of this month lost moving.
+    pub camp: usize,
+    pub moving: f32,
     /// What an hour of work has brought in lately from each wild source.
     pub returns: [f32; wild::SOURCES],
     /// How a successor is picked when a chief dies and leaves an heir.
@@ -97,6 +102,8 @@ impl Tribe {
             founding: None,
             members: Vec::new(),
             territory: 0.0,
+            camp: camp::NO_CAMP,
+            moving: 0.0,
             returns: [1.0; wild::SOURCES],
             election,
             chief: None,
@@ -130,6 +137,8 @@ pub struct YearSnapshot {
     /// Share of the year's food that was farmed, and of adults working fields.
     pub farmed: f32,
     pub farmers: f32,
+    /// Camp moves this year, per tribe.
+    pub moves: f32,
     /// Quality of the seed in the fields, per plot; 0 with no fields.
     pub seed: f32,
     /// How full each wild source is on land that tribes hold.
@@ -353,6 +362,11 @@ pub struct Stats {
     /// Food foraged and harvested over the run, plots cleared and inherited,
     /// and the first tribe to sow a field, with the year.
     pub foraged: f64,
+    /// Months camps have spent on poor and on rich land, moves made from each,
+    /// and food left behind for want of hands to carry it.
+    pub camp_months: [u32; 2],
+    pub camp_moves: [u32; 2],
+    pub left_behind: f64,
     /// Food taken from each wild source, and wild grain stored.
     pub wild_food: [f64; wild::SOURCES],
     pub wild_grain: f64,
@@ -456,6 +470,8 @@ pub struct World {
     year_hunger: (f32, f32),
     /// Food foraged and harvested up to the last yearly record.
     food_recorded: (f64, f64),
+    /// Camp moves counted up to the last yearly snapshot.
+    moves_recorded: u32,
 }
 
 impl World {
@@ -485,6 +501,7 @@ impl World {
             index_scratch: Vec::new(),
             year_hunger: (0.0, 0.0),
             food_recorded: (0.0, 0.0),
+            moves_recorded: 0,
             cfg,
         };
         let starts = world.starting_parcels();
@@ -797,6 +814,7 @@ impl World {
             // Thieves strike before sowing, so a household plans with the grain it
             // still has, and nobody works a field after being put to death.
             crime::crime_stage(self);
+            camp::camp_stage(self);
             farm::farm_stage(self);
             food::food_stage(self);
             life::handle_deaths(self);
@@ -962,6 +980,9 @@ impl World {
             stocks = std::array::from_fn(|k| held.iter().map(|&c| w.stock[c][k]).sum::<f32>() / held.len().max(1) as f32);
         }
         self.food_recorded = (self.stats.foraged, self.stats.crops);
+        let all_moves = self.stats.camp_moves[0] + self.stats.camp_moves[1];
+        let moves = (all_moves - self.moves_recorded) as f32 / self.tribes.len().max(1) as f32;
+        self.moves_recorded = all_moves;
         let largest = self.tribes.iter().max_by_key(|t| t.members.len());
         self.stats.yearly.push(YearSnapshot {
             year: self.month / 12,
@@ -975,6 +996,7 @@ impl World {
             farmers,
             seed,
             stocks,
+            moves,
             techs,
             hungry,
             well_fed,
@@ -1014,6 +1036,7 @@ mod tests {
             spoilage: 0.05,
             farming: true,
             depletion: false,
+            camps: false,
         };
         World::new(cfg, 5)
     }

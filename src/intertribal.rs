@@ -1130,6 +1130,7 @@ mod tests {
             spoilage: 0.05,
             farming: true,
             depletion: false,
+            camps: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -1498,6 +1499,7 @@ mod tests {
             spoilage: 0.05,
             farming: true,
             depletion: false,
+            camps: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();

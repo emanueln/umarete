@@ -1033,6 +1033,7 @@ mod tests {
             spoilage: 0.05,
             farming: true,
             depletion: false,
+            camps: false,
         };
         let mut w = World::new(cfg, 42);
         w.activate(0);

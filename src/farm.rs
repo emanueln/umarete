@@ -15,6 +15,7 @@
 //! share when they set up house. Whoever starves, is robbed of it all or loses
 //! their grain starts over.
 
+use crate::camp;
 use crate::food;
 use crate::marriage;
 use crate::sim::{Sim, SimId, ages};
@@ -355,10 +356,12 @@ fn wanted_plots(world: &World, adults: &[SimId]) -> u32 {
     let (need, wild) = needs_and_foraging(world, adults);
     // Land they already work, or else the best they could clear.
     let land = &world.land;
-    let cell = head.fields.iter().map(|f| f.cell).chain(best_open(world)).max_by(|&a, &b| land.fertility[a].total_cmp(&land.fertility[b]));
+    let cell = head.fields.iter().map(|f| f.cell).chain(best_open(world)).max_by(|&a, &b| near_fertility(world, a).total_cmp(&near_fertility(world, b)));
     let Some(cell) = cell else { return 0 };
     let lost = grain_spoilage(world, adults) * 6.0;
-    let crop_on = |cell: usize| harvest_per_plot(seed_of(head)) * crop_yield(land.fertility[cell], 1.0) * (1.0 - lost).max(0.0) - SEED_PER_PLOT;
+    let crop_on = |cell: usize| {
+        harvest_per_plot(seed_of(head)) * crop_yield(land.fertility[cell], 1.0) * camp::field_walk(world, cell) * (1.0 - lost).max(0.0) - SEED_PER_PLOT
+    };
     let per_month = adults.iter().map(|&a| world.sim(a).foraged).sum::<f32>() / adults.len() as f32;
     let forgone = PLOT_LABOUR * GROWING as f32 * per_month;
     let pays = |crop: f32| crop > forgone * WORTHWHILE;
@@ -373,10 +376,15 @@ fn wanted_plots(world: &World, adults: &[SimId]) -> u32 {
     (short / (crop - forgone)).ceil().max(kept as f32).clamp(0.0, most) as u32
 }
 
-/// The most fertile parcel of the tribe with land left to clear.
+/// A parcel's fertility, marked down for the walk to it from camp.
+fn near_fertility(world: &World, cell: usize) -> f32 {
+    world.land.fertility[cell] * camp::field_walk(world, cell)
+}
+
+/// The most fertile parcel of the tribe near camp with land left to clear.
 fn best_open(world: &World) -> Option<usize> {
     let land = &world.land;
-    world.tribe.cells.iter().copied().filter(|&c| land.room(c) > 0).max_by(|&a, &b| land.fertility[a].total_cmp(&land.fertility[b]))
+    world.tribe.cells.iter().copied().filter(|&c| land.room(c) > 0).max_by(|&a, &b| near_fertility(world, a).total_cmp(&near_fertility(world, b)))
 }
 
 /// Clear new plots, on the best land left in the tribe's range.
@@ -432,11 +440,12 @@ fn work(world: &mut World, adults: &[SimId]) {
     }
     learn_by_doing(world, adults);
     let care = (time * hands / asked).min(1.0);
+    let walks: Vec<f32> = world.sim(head).fields.iter().map(|f| camp::field_walk(world, f.cell)).collect();
     let land = &world.land;
     let (mut crop, mut quality) = (0.0f32, 0.0f32);
-    for f in &mut world.sims[head as usize].fields {
+    for (f, walk) in world.sims[head as usize].fields.iter_mut().zip(walks) {
         let Some(age) = f.sown else { continue };
-        f.growth += care * crop_yield(land.fertility[f.cell], land.weather[f.cell]) / GROWING as f32;
+        f.growth += care * walk * crop_yield(land.fertility[f.cell], land.weather[f.cell]) / GROWING as f32;
         if age + 1 == GROWING {
             let reaped = f.plots as f32 * harvest_per_plot(f.seed) * f.density * f.growth;
             crop += reaped;
@@ -600,6 +609,7 @@ mod tests {
             spoilage: 0.05,
             farming: true,
             depletion: false,
+            camps: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

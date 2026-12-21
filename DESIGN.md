@@ -110,6 +110,30 @@ seed. Farming households eat theirs fresh, to keep it out of their seed.
 `--no-depletion` turns all this off: the land then yields the same however hard it is
 foraged, as described under Food.
 
+## Camps
+
+Each tribe camps on one of its parcels. Foragers go to the parcels near camp
+first (a parcel 1 step out draws them 1/1.15 as much, 2 steps 1/1.3, and so
+on), so the ground around a camp wears down first.
+
+**Walking** costs time. The land's yield already allows for ordinary walking,
+so a camp on the tribe's best placed spot loses nothing. One whose surroundings
+are worn out, or that sits off to one side, loses the difference. A field more
+than 2 steps from camp gets less tending the further it is.
+
+**Moving**: once a month the chief compares what the camp can expect to eat here,
+wild food and crops, with parcels up to 3 steps away. The camp moves if another
+looks at least 5% better and the gain over six months beats what moving costs:
+15% of a month's foraging for each step, and whatever food and grain people
+can't carry (3 each, less room for their goods). A camp that can expect 1.3
+times what it needs doesn't look further. A camp whose parcel is lost goes to
+the best one left.
+
+Nobody decides to settle. Plenty, nearby fields and large stores each make
+moving not worth it.
+
+`--no-camps` forages the whole territory alike, for comparison.
+
 ## Farming
 
 A household that knows **cultivation** may clear plots on its tribe's land. An
