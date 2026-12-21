@@ -224,6 +224,7 @@ pub fn print_run(world: &World) {
         s.goods_worn,
         held.join(", ")
     );
+    println!("Commissions: {} goods made for payers ({} food in wages)", s.commissions, s.commission_wages);
     println!("{:<20}{:>9}{:>14}{:>8}  first invented", "technique", "invented", "adults know", "tribes");
     for t in Tech::ALL {
         let knowers = adults.iter().filter(|s| tech::knows(s.knows, t)).count() as u32;

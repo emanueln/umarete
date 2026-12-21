@@ -347,8 +347,13 @@ reserve who did not tinker that month may build one thing, with a 30% chance.
 It costs the same 0.15 food in materials and quarter of the month's foraging.
 The first choice is the first product in the order above that the sim knows but
 does not hold. Failing that, a parent who knows clothing builds a garment for
-the first child of theirs in the tribe who lacks one. Goods wear out monthly:
-tools have a 1/72 chance per unit, garments 1/36, and are replaced as needed.
+the first child of theirs in the tribe who lacks one. Those who cannot make a
+thing themselves may hire someone who can: a commissioner pays from their
+store, the craftsman spends the month and takes a wage in food, and the good
+goes to the commissioner's unclothed child, themselves, or a client who knows
+the craft. Patrons can thus arm and dress their households, and a skill pays
+even before its own tools are made. Goods wear out monthly: tools have a 1/72
+chance per unit, garments 1/36, and are replaced as needed.
 
 **Teaching** depends on the knower's traits and who is asking. Each month a
 knower has a 10% chance of an occasion to teach: half the time with a relative,

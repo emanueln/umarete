@@ -278,6 +278,9 @@ pub struct Stats {
     /// Artifacts made over the run, and units worn out with use.
     pub goods_built: u32,
     pub goods_worn: u32,
+    /// Artifacts commissioned from craftsmen, and food paid to them in wages.
+    pub commissions: u32,
+    pub commission_wages: f32,
     /// Gift partnerships formed across tribes, broken by a refusal to help,
     /// and the times (and food) a partner fed someone hungry.
     pub gift_partnerships: u32,

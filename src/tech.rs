@@ -179,6 +179,12 @@ const TINKER_FOOD: f32 = 0.15;
 const BUILD_FOOD: f32 = 0.15;
 /// Craft succeeds much more surely than tinkering invents something.
 const BUILD_RATE: f64 = 0.3;
+/// Food a commissioner pays from their store for a finished good.
+const COMMISSION_PRICE: f32 = 0.5;
+/// Monthly chance a would-be commissioner finds the money to hire a craftsman.
+const COMMISSION_RATE: f64 = 0.15;
+/// Food wage a craftsman earns for spending the month on a commission.
+const BUILDER_WAGE: f32 = 0.3;
 /// Only sims with at least this much in reserve (negative food debt) tinker.
 const TINKER_RESERVE: f32 = -0.3;
 /// Monthly chance to tinker at inventiveness 100; scales with its square.
@@ -241,6 +247,98 @@ fn build(world: &mut World, maker: SimId, recipient: SimId, artifact: Artifact) 
     world.stats.goods_built += 1;
 }
 
+/// What a commissioner wants most: a garment for an unclothed child if they
+/// cannot sew, then a missing tool of their own, then one for a client who
+/// knows how to use it.
+fn commission_want(world: &World, payer: SimId) -> Option<(SimId, Artifact)> {
+    let s = world.sim(payer);
+    if !knows(s.knows, Tech::Clothing) {
+        let child = world.tribe.members.iter().copied().find(|&child| {
+            let c = world.sim(child);
+            s.children.contains(&child) && c.alive && c.is_born() && !c.is_adult() && !has(&c.goods, Artifact::Clothing)
+        });
+        if let Some(child) = child {
+            return Some((child, Artifact::Clothing));
+        }
+    }
+    if let Some(artifact) = Artifact::ALL.into_iter().find(|&a| knows(s.knows, a.tech()) && !has(&s.goods, a)) {
+        return Some((payer, artifact));
+    }
+    world.tribe.members.iter().copied().find_map(|client| {
+        let c = world.sim(client);
+        if c.patron != Some(payer) || !c.alive || !c.is_adult() {
+            return None;
+        }
+        Artifact::ALL
+            .into_iter()
+            .find(|&a| knows(c.knows, a.tech()) && !has(&c.goods, a))
+            .map(|a| (client, a))
+    })
+}
+
+/// The first available knower in the commissioner's household and network.
+/// Searching never draws, so a failed search cannot change the run's randomness.
+fn commission_builder(world: &World, payer: SimId, recipient: SimId, artifact: Artifact) -> Option<SimId> {
+    let s = world.sim(payer);
+    let qualifies = |id: SimId| {
+        let c = world.sim(id);
+        id != payer
+            && id != recipient
+            && c.alive
+            && c.is_adult()
+            && world.tribe.members.contains(&id)
+            && knows(c.knows, artifact.tech())
+            && !c.tinkering
+    };
+    if let Some(builder) = s.patron.filter(|&id| qualifies(id)) {
+        return Some(builder);
+    }
+    for &id in &world.tribe.members {
+        if world.sim(id).patron == Some(payer) && qualifies(id) {
+            return Some(id);
+        }
+    }
+    for parent in [s.mother, s.father].into_iter().flatten() {
+        if qualifies(parent) {
+            return Some(parent);
+        }
+    }
+    world.tribe.members.iter().copied().find(|&id| s.children.contains(&id) && qualifies(id))
+}
+
+/// A commission agreed after the roll: the payer spends food, the craftsman
+/// gives up the month for a wage, and the good goes to its chosen recipient.
+fn commission(world: &mut World, payer: SimId, builder: SimId, recipient: SimId, artifact: Artifact) {
+    world.sim_mut(payer).store -= COMMISSION_PRICE;
+    let craftsman = world.sim_mut(builder);
+    craftsman.starvation = (craftsman.starvation - BUILDER_WAGE).max(-1.0);
+    craftsman.tinkering = true;
+    world.sim_mut(recipient).goods[artifact as usize] += 1;
+    world.stats.commissions += 1;
+    world.stats.commission_wages += BUILDER_WAGE;
+}
+
+/// Paying a craftsman to make something the commissioner cannot or did not
+/// make this month. Wants and builders are drawless; only the deal rolls.
+fn commission_stage(world: &mut World) {
+    let month = world.month;
+    let members = world.tribe.members.clone();
+    for payer in members {
+        let s = world.sim(payer);
+        if !s.alive || !s.is_adult() || s.is_bound(month) {
+            continue;
+        }
+        let Some((recipient, artifact)) = commission_want(world, payer) else { continue };
+        let Some(builder) = commission_builder(world, payer, recipient, artifact) else { continue };
+        if world.sim(payer).store < COMMISSION_PRICE {
+            continue;
+        }
+        if world.rng.gen_bool(COMMISSION_RATE) {
+            commission(world, payer, builder, recipient, artifact);
+        }
+    }
+}
+
 /// A single unit wears out; a fresh build can be unlucky enough to wear at once.
 fn wear_one(world: &mut World, holder: SimId, artifact: Artifact) {
     let s = world.sim_mut(holder);
@@ -298,6 +396,9 @@ pub fn tech_stage(world: &mut World) {
             build(world, id, recipient, artifact);
         }
     }
+
+    // A would-be commissioner may hire a knower who still has the month free.
+    commission_stage(world);
 
     // Goods wear with use, one unit at a time, after this month's building.
     for &id in &members {
@@ -447,6 +548,7 @@ pub fn healer_near(world: &World, s: &Sim) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rand::RngCore;
 
     #[test]
     fn prerequisites_gate_learning_and_bonuses_stack() {
@@ -491,6 +593,13 @@ mod tests {
         let genome = world.sim(parent).genome.clone();
         let id = world.add_sim(genome, Some(parent), None, age);
         world.sim_mut(parent).children.push(id);
+        world.tribe.members.push(id);
+        id
+    }
+
+    fn extra(world: &mut World, age: u32) -> SimId {
+        let genome = world.sim(world.tribe.members[0]).genome.clone();
+        let id = world.add_sim(genome, None, None, age);
         world.tribe.members.push(id);
         id
     }
@@ -573,6 +682,156 @@ mod tests {
         assert_eq!(Artifact::ALL.map(Artifact::name), ["spear-throwers", "bows", "nets", "grinding stones", "garments"]);
         assert_eq!(Artifact::ALL.map(Artifact::tech),
             [Tech::SpearThrower, Tech::Bow, Tech::Nets, Tech::GrindingStone, Tech::Clothing]);
+    }
+
+    #[test]
+    fn a_parent_can_pay_a_seamster_to_clothe_their_child() {
+        let mut world = test_world();
+        let parent = world.tribe.members[0];
+        let builder = world.tribe.members[1];
+        let child = child(&mut world, parent, ages::BIRTH);
+        world.sim_mut(parent).store = 2.0;
+        world.sim_mut(builder).knows = Tech::Clothing.bit();
+        world.sim_mut(builder).starvation = -0.5;
+
+        assert_eq!(commission_want(&world, parent), Some((child, Artifact::Clothing)));
+        commission(&mut world, parent, builder, child, Artifact::Clothing);
+
+        assert!((world.sim(parent).store - 1.5).abs() < 1e-6);
+        assert!((world.sim(builder).starvation + 0.8).abs() < 1e-6);
+        assert!(world.sim(builder).tinkering);
+        assert!(has(&world.sim(child).goods, Artifact::Clothing));
+        assert_eq!(world.stats.commissions, 1);
+        assert!((world.stats.commission_wages - BUILDER_WAGE).abs() < 1e-6);
+        assert_eq!(world.stats.goods_built, 0);
+    }
+
+    #[test]
+    fn a_patron_can_buy_a_bow_for_a_client_who_knows_the_craft() {
+        let mut world = test_world();
+        let patron = world.tribe.members[0];
+        let client = world.tribe.members[1];
+        let child = child(&mut world, patron, ages::BIRTH);
+        let builder = extra(&mut world, ages::ADULT);
+        world.sim_mut(patron).knows = Tech::ALL.into_iter().fold(0, |k, t| k | t.bit());
+        world.sim_mut(patron).goods = [1; Artifact::COUNT];
+        world.sim_mut(patron).store = 1.0;
+        world.sim_mut(child).goods[Artifact::Clothing as usize] = 1;
+        world.sim_mut(client).patron = Some(patron);
+        world.sim_mut(client).knows = Tech::Bow.bit();
+        world.sim_mut(builder).patron = Some(patron);
+        world.sim_mut(builder).knows = Tech::Bow.bit();
+
+        assert_eq!(commission_want(&world, patron), Some((client, Artifact::Bow)));
+        assert_eq!(commission_builder(&world, patron, client, Artifact::Bow), Some(builder));
+        commission(&mut world, patron, builder, client, Artifact::Bow);
+
+        assert!(has(&world.sim(client).goods, Artifact::Bow));
+        assert_eq!(world.stats.commissions, 1);
+    }
+
+    #[test]
+    fn commission_builder_search_prefers_the_payers_patron() {
+        let mut world = test_world();
+        let payer = world.tribe.members[0];
+        let patron = world.tribe.members[1];
+        let recipient = child(&mut world, payer, ages::BIRTH);
+        let client = extra(&mut world, ages::ADULT);
+        world.sim_mut(payer).patron = Some(patron);
+        world.sim_mut(patron).knows = Tech::Bow.bit();
+        world.sim_mut(client).patron = Some(payer);
+        world.sim_mut(client).knows = Tech::Bow.bit();
+
+        assert_eq!(commission_builder(&world, payer, recipient, Artifact::Bow), Some(patron));
+    }
+
+    #[test]
+    fn commission_builder_search_skips_someone_who_already_crafted() {
+        let mut world = test_world();
+        let payer = world.tribe.members[0];
+        let busy = world.tribe.members[1];
+        let available = extra(&mut world, ages::ADULT);
+        let recipient = child(&mut world, payer, ages::BIRTH);
+        world.sim_mut(payer).patron = Some(busy);
+        world.sim_mut(busy).knows = Tech::Bow.bit();
+        world.sim_mut(busy).tinkering = true;
+        world.sim_mut(available).patron = Some(payer);
+        world.sim_mut(available).knows = Tech::Bow.bit();
+
+        assert_eq!(commission_builder(&world, payer, recipient, Artifact::Bow), Some(available));
+    }
+
+    #[test]
+    fn a_payer_without_the_price_does_not_roll_for_a_commission() {
+        let mut world = test_world();
+        let payer = world.tribe.members[0];
+        let builder = world.tribe.members[1];
+        world.sim_mut(payer).knows = Tech::Bow.bit();
+        world.sim_mut(payer).patron = Some(builder);
+        world.sim_mut(payer).store = COMMISSION_PRICE - 0.01;
+        world.sim_mut(builder).knows = Tech::Bow.bit();
+        let mut expected = world.rng.clone();
+
+        commission_stage(&mut world);
+
+        assert_eq!(world.rng.next_u64(), expected.next_u64());
+        assert_eq!(world.stats.commissions, 0);
+        assert_eq!(world.sim(payer).store, COMMISSION_PRICE - 0.01);
+    }
+
+    #[test]
+    fn a_commission_wage_cannot_push_reserves_below_the_cap() {
+        let mut world = test_world();
+        let payer = world.tribe.members[0];
+        let builder = world.tribe.members[1];
+        let child = child(&mut world, payer, ages::BIRTH);
+        world.sim_mut(payer).store = 1.0;
+        world.sim_mut(builder).knows = Tech::Clothing.bit();
+        world.sim_mut(builder).starvation = -1.0;
+
+        commission(&mut world, payer, builder, child, Artifact::Clothing);
+
+        assert_eq!(world.sim(builder).starvation, -1.0);
+        assert_eq!(world.stats.commissions, 1);
+        assert!((world.stats.commission_wages - BUILDER_WAGE).abs() < 1e-6);
+    }
+
+    #[test]
+    fn monthly_commissions_complete_through_the_full_tech_stage() {
+        let mut world = test_world();
+        let payer = world.tribe.members[0];
+        let builder = world.tribe.members[1];
+        let child = child(&mut world, payer, ages::BIRTH);
+        world.sim_mut(payer).patron = Some(builder);
+        world.sim_mut(builder).knows = Tech::Clothing.bit();
+        world.sim_mut(builder).traits.set(Trait::Inventiveness, 0.0);
+        let mut completed = false;
+
+        for _ in 0..200 {
+            world.sim_mut(payer).knows = 0;
+            world.sim_mut(payer).store = 2.0;
+            world.sim_mut(builder).goods[Artifact::Clothing as usize] = 1;
+            world.sim_mut(builder).starvation = -1.0;
+            world.sim_mut(builder).tinkering = false;
+            world.sim_mut(child).goods[Artifact::Clothing as usize] = 0;
+            let before = world.stats.commissions;
+
+            tech_stage(&mut world);
+
+            if world.stats.commissions > before && has(&world.sim(child).goods, Artifact::Clothing) {
+                completed = true;
+                break;
+            }
+        }
+
+        assert!(completed, "the seeded retry loop never completed a commission");
+        assert!((world.sim(payer).store - 1.5).abs() < 1e-6);
+        assert_eq!(world.sim(builder).starvation, -1.0);
+        assert!(world.sim(builder).tinkering);
+        assert!(has(&world.sim(child).goods, Artifact::Clothing));
+        assert_eq!(world.stats.goods_built, 0);
+        assert_eq!(world.stats.commissions, 1);
+        assert!((world.stats.commission_wages - BUILDER_WAGE).abs() < 1e-6);
     }
 
     #[test]
