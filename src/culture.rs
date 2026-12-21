@@ -2,7 +2,7 @@
 //!
 //! A tribe has customs (how far men may take several wives; how far work is
 //! split by sex; how fiercely it makes war; whom it spares; how much it values
-//! clever people), each 0 to 1. Every sim holds their own view of each custom,
+//! clever people, how much it honours its dead), each 0 to 1. Every sim holds their own view of each custom,
 //! learned from their parents, drawn towards their patron's over time and bent
 //! by self-interest. A patronage network's preferred customs are its members'
 //! average view. The ruling network pulls the tribe's customs its way; without
@@ -16,8 +16,9 @@ use crate::sim::Sim;
 use crate::social::Factions;
 use crate::world::{Tribe, World};
 use rand::Rng;
+use rand_chacha::ChaCha8Rng;
 
-pub const COUNT: usize = 10;
+pub const COUNT: usize = 11;
 /// How far custom accepts a man taking more than one wife, 0 (strict monogamy) to 1.
 pub const POLYGYNY: usize = 0;
 /// How far work is split by sex, 0 (not at all) to 1: who fights, who hunts
@@ -42,12 +43,15 @@ pub const RESTRAINT: usize = 8;
 /// they would sooner hunt and herd, at 0 all food is alike. Only held where
 /// `--no-nutrition` is off.
 pub const RICH_FOOD: usize = 9;
+/// How much a tribe honours its dead, and the ground they lie in (see
+/// `ancestors`). Only held where `--no-ancestors` is off.
+pub const ANCESTORS: usize = 10;
 
 /// How much each custom matters in the tribe's politics. Marriage and work are
 /// everyday matters; the treatment of enemies seldom comes up.
-const WEIGHTS: Customs = [1.0, 1.0, 0.25, 0.25, 0.25, 0.25, 0.25, 0.5, 0.5, 0.5];
+const WEIGHTS: Customs = [1.0, 1.0, 0.25, 0.25, 0.25, 0.25, 0.25, 0.5, 0.5, 0.5, 0.5];
 /// Names for reports and CSV columns.
-pub const NAMES: [&str; COUNT] = ["polygyny", "division", "ferocity", "spare_men", "spare_women", "spare_children", "innovation", "harshness", "restraint", "rich_food"];
+pub const NAMES: [&str; COUNT] = ["polygyny", "division", "ferocity", "spare_men", "spare_women", "spare_children", "innovation", "harshness", "restraint", "rich_food", "ancestors"];
 
 /// A set of views on each custom, or a tribe's customs.
 pub type Customs = [f32; COUNT];
@@ -71,6 +75,14 @@ const OFFENDER_INTEREST: f32 = 0.5;
 const OWNER_HALF: f32 = 5.0;
 /// How much more those who live on poor food want better.
 const POOR_FARE_INTEREST: f32 = 0.3;
+/// How much more the old, who will be ancestors soon, want the dead honoured,
+/// and those with fields to pass on; and how much less the hungry do.
+const ELDER_INTEREST: f32 = 0.4;
+const HEIRLOOM_INTEREST: f32 = 0.2;
+const HUNGRY_INTEREST: f32 = 0.5;
+/// Age in months from which that shows, and until it shows in full.
+const ELDER: f32 = 40.0 * 12.0;
+const ELDER_SPAN: f32 = 25.0 * 12.0;
 /// How much more a man without a wife wants the enemy's women spared.
 const BACHELOR_INTEREST: f32 = 0.2;
 /// Monthly pull of the ruling network on customs, and of consensus without a chief.
@@ -102,9 +114,9 @@ fn clamp(c: Customs) -> Customs {
 /// A newborn's views: their parents' average, or for founders their tribe's
 /// customs, with some noise. The less traditional the child (0..100), the
 /// further their views may stray from their parents'.
-/// Restraint draws on `own` and the taste for rich food on `taste`, streams of
-/// their own, so that without them (none) every other draw stays as it was.
-pub fn inherited(parents: &[&Sim], tribe: Customs, tradition: f32, rng: &mut impl Rng, own: Option<&mut impl Rng>, taste: Option<&mut impl Rng>) -> Customs {
+/// The later customs each draw on a stream of their own (`own`), so that
+/// without it (none) every other draw stays as it was.
+pub fn inherited(parents: &[&Sim], tribe: Customs, tradition: f32, rng: &mut impl Rng, own: [(usize, Option<&mut ChaCha8Rng>); 3]) -> Customs {
     let mut views = tribe;
     let spread = if parents.is_empty() { FOUNDER_SPREAD } else { MAX_STRAY * (1.0 - tradition / 100.0).clamp(0.0, 1.0) };
     if !parents.is_empty() {
@@ -117,15 +129,12 @@ pub fn inherited(parents: &[&Sim], tribe: Customs, tradition: f32, rng: &mut imp
             *v += rng.gen_range(-spread..=spread);
         }
     }
-    match own {
-        Some(own) if spread > 0.0 => views[RESTRAINT] += own.gen_range(-spread..=spread),
-        Some(_) => {}
-        None => views[RESTRAINT] = 0.0,
-    }
-    match taste {
-        Some(taste) if spread > 0.0 => views[RICH_FOOD] += taste.gen_range(-spread..=spread),
-        Some(_) => {}
-        None => views[RICH_FOOD] = 0.0,
+    for (custom, stream) in own {
+        match stream {
+            Some(own) if spread > 0.0 => views[custom] += own.gen_range(-spread..=spread),
+            Some(_) => {}
+            None => views[custom] = 0.0,
+        }
     }
     clamp(views)
 }
@@ -140,12 +149,17 @@ const MOTHER_INTEREST: f32 = 0.6;
 /// pregnancy or a baby gains when men take on the heavy work; a man without
 /// a wife may find one among the enemy's women if they live. Whoever keeps a
 /// store wants thieves punished harder; a known offender, more gently. Those
-/// who eat poorly want better.
+/// who eat poorly want better. The old and those with fields to pass on want the
+/// dead honoured; the hungry have other cares.
 pub fn preference(sim: &Sim, standing: Option<f32>) -> Customs {
     let mut p = sim.norms;
     let owned = sim.store + sim.grain + crate::herds::meat(&sim.herd);
     p[HARSHNESS] += OWNER_INTEREST * owned / (owned + OWNER_HALF) - OFFENDER_INTEREST * sim.infamy;
     p[RICH_FOOD] += POOR_FARE_INTEREST * (1.0 - crate::diet::nourished(sim.diet));
+    // In proportion: whoever cares nothing for the dead has no such reasons.
+    p[ANCESTORS] *= 1.0 + ELDER_INTEREST * ((sim.age as f32 - ELDER) / ELDER_SPAN).clamp(0.0, 1.0)
+        + if sim.fields.is_empty() { 0.0 } else { HEIRLOOM_INTEREST }
+        - HUNGRY_INTEREST * sim.starvation.clamp(0.0, 1.0);
     if sim.is_female() {
         p[DIVISION] -= STRENGTH_INTEREST * (sim.t(Trait::Strength) - 50.0) / 50.0;
         p[DIVISION] += MOTHER_INTEREST * (1.0 - sim.labour);
@@ -266,6 +280,7 @@ mod tests {
             lactase: false,
             skills: false,
             soil: false,
+            ancestors: false,
         };
         let mut w = World::new(cfg, 1);
         w.activate(0);
@@ -283,9 +298,9 @@ mod tests {
 
     #[test]
     fn concessions_and_gaps() {
-        let (a, b) = ([0.2, 0.9, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0], [0.5, 0.4, 1.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0]);
+        let (a, b) = ([0.2, 0.9, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0], [0.5, 0.4, 1.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0]);
         assert!((gap(a, b) - 1.05).abs() < 1e-6, "war customs weigh a quarter as much");
-        let next = towards(a, [0.8, 0.85, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0]);
+        let next = towards(a, [0.8, 0.85, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0]);
         assert!((next[0] - 0.4).abs() < 1e-6, "at most one step");
         assert!((next[1] - 0.85).abs() < 1e-6, "no further than wanted");
     }

@@ -893,6 +893,7 @@ mod tests {
             lactase: false,
             skills: false,
             soil: false,
+            ancestors: false,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);

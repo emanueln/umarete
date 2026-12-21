@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{Land, NO_OWNER};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, wild};
+use crate::{ancestors, camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, wild};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -21,6 +21,7 @@ const DISEASE_STREAM: u64 = 0x5eed_111e;
 const LACTASE_STREAM: u64 = 0x5eed_3111;
 const DIET_STREAM: u64 = 0x5eed_d1e7;
 const RESTRAINT_STREAM: u64 = 0x5eed_2e57;
+const ANCESTOR_STREAM: u64 = 0x5eed_dead;
 const HERD_STREAM: u64 = 0x5eed_4e2d;
 
 #[derive(Clone, Debug)]
@@ -68,6 +69,8 @@ pub struct Config {
     pub soil: bool,
     /// Whether practice makes people better at their work (see `skills`).
     pub skills: bool,
+    /// Whether the dead matter to the living (see `ancestors`).
+    pub ancestors: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -204,6 +207,8 @@ pub struct YearSnapshot {
     /// Mean condition of the soil in fields, and plots of old fields at rest.
     pub soil: f32,
     pub resting: u32,
+    /// How deep people's roots go in the ground they camp on, on average.
+    pub roots: f32,
     pub herders: f32,
     /// Deaths of everyday sickness and in epidemics so far. How well people's diets keep them, and how tall adults grew, next to
     /// people who never lacked good food.
@@ -509,6 +514,12 @@ pub struct Stats {
     /// Times a camp split, and times one joined another.
     pub camp_partings: u32,
     pub camp_joinings: u32,
+    /// Months in which a camp stayed only for its dead; food that went into
+    /// graves; parcels taken from people with a claim to them, and won back.
+    pub stayed_by_graves: u32,
+    pub grave_goods: f64,
+    pub homeland_lost: u32,
+    pub homeland_won: u32,
     /// Judgments a camp head defied, defiance beaten down, and camps that left.
     pub judgments_defied: u32,
     pub defiance_crushed: u32,
@@ -701,6 +712,8 @@ pub struct World {
     pub herd_rng: ChaCha8Rng,
     /// Draws for the taste for rich food, kept apart in the same way.
     pub diet_rng: ChaCha8Rng,
+    /// And for views on the dead.
+    pub ancestor_rng: ChaCha8Rng,
     /// Draws for sickness, likewise; every sickness that has passed between
     /// people, and each time one went around.
     pub disease_rng: ChaCha8Rng,
@@ -770,6 +783,7 @@ impl World {
             restraint_rng: ChaCha8Rng::seed_from_u64(seed ^ RESTRAINT_STREAM),
             herd_rng: ChaCha8Rng::seed_from_u64(seed ^ HERD_STREAM),
             diet_rng: ChaCha8Rng::seed_from_u64(seed ^ DIET_STREAM),
+            ancestor_rng: ChaCha8Rng::seed_from_u64(seed ^ ANCESTOR_STREAM),
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             strains: Vec::new(),
@@ -874,6 +888,9 @@ impl World {
         }
         if self.cfg.nutrition {
             tribe.customs[culture::RICH_FOOD] = self.diet_rng.gen_range(0.0..=1.0);
+        }
+        if self.cfg.ancestors {
+            tribe.customs[culture::ANCESTORS] = self.ancestor_rng.gen_range(0.0..=1.0);
         }
         tribe.name = self.name_tribe(&tribe.language);
         // Founders are named in their tribe's language, so it stands in as the active tribe.
@@ -986,9 +1003,12 @@ impl World {
         let id = self.sims.len() as SimId;
         let parents: Vec<&Sim> = [mother, father].into_iter().flatten().map(|p| &self.sims[p as usize]).collect();
         let mut traits = genome.phenotype();
-        let own = self.cfg.restraint.then_some(&mut self.restraint_rng);
-        let taste = self.cfg.nutrition.then_some(&mut self.diet_rng);
-        let norms = culture::inherited(&parents, culture::of(&self.tribe), traits[Trait::Tradition], &mut self.rng, own, taste);
+        let own = [
+            (culture::RESTRAINT, self.cfg.restraint.then_some(&mut self.restraint_rng)),
+            (culture::RICH_FOOD, self.cfg.nutrition.then_some(&mut self.diet_rng)),
+            (culture::ANCESTORS, self.cfg.ancestors.then_some(&mut self.ancestor_rng)),
+        ];
+        let norms = culture::inherited(&parents, culture::of(&self.tribe), traits[Trait::Tradition], &mut self.rng, own);
         // The unborn live off their mother.
         let diet = mother.map_or(1.0, |m| self.sims[m as usize].diet);
         let way = mother.map_or(1, |m| self.sims[m as usize].way);
@@ -1256,6 +1276,7 @@ impl World {
             self.activate(t);
         }
         intertribal::intertribal_stage(self);
+        ancestors::month(self);
         tech::share_abroad(self);
         exchange::exchange_stage(self);
         violence::blood_stage(self);
@@ -1302,6 +1323,7 @@ impl World {
             return;
         };
         self.record_branch(&tribe, Some(parent_id));
+        ancestors::share(self, parent_id, tribe.id);
         let parent = self.tribe_index(parent_id);
         let near: Vec<usize> = parent.map(|p| self.tribes[p].cells.clone()).unwrap_or_default();
         let open = self.land.open_land_near(&near, wanted);
@@ -1529,6 +1551,7 @@ impl World {
             skills,
             soil: farm::soil_of(self.population().flat_map(|s| &s.fields)),
             resting: self.land.resting.iter().flatten().map(|r| r.plots).sum(),
+            roots: self.population().map(|s| ancestors::depth(self, s.tribe, s.camp)).sum::<f32>() / n.max(1) as f32,
             tribes: self.tribes.len(),
             food_store: self.sims.iter().filter(|s| s.alive).map(|s| s.store).sum(),
             policy: largest.map(|t| t.policy).unwrap_or(Policy::Merit),
@@ -1600,6 +1623,7 @@ mod tests {
             lactase: false,
             skills: false,
             soil: false,
+            ancestors: false,
         };
         World::new(cfg, 5)
     }

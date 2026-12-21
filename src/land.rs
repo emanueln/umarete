@@ -5,6 +5,7 @@
 //! also comes earlier or later from region to region. A tribe's carrying
 //! capacity is the sum of its parcels' yields.
 
+use crate::ancestors::Roots;
 use crate::farm;
 use crate::herds;
 use crate::wild::{self, Wild};
@@ -55,6 +56,8 @@ pub struct Land {
     pub poached: Vec<f32>,
     /// Strength of the camp palisade on each parcel, 0 to 1 (see `camp`).
     pub fort: Vec<f32>,
+    /// Whose dead lie in each parcel (see `ancestors`).
+    pub roots: Vec<Vec<Roots>>,
     /// Months of post-burn regrowth remaining on each parcel, 0 if unburned (see `wild`).
     pub burned: Vec<u32>,
     /// Share of each parcel's pasture that herds eat, over 1 when there are too
@@ -87,6 +90,7 @@ impl Land {
             watch: vec![0.0; n],
             poached: vec![0.0; n],
             fort: vec![0.0; n],
+            roots: vec![Vec::new(); n],
             burned: vec![0; n],
             grazed: vec![0.0; n],
             crowded_out: vec![[0.0; wild::SOURCES]; n],

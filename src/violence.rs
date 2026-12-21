@@ -716,6 +716,7 @@ mod tests {
             lactase: false,
             skills: false,
             soil: false,
+            ancestors: false,
         };
         let mut w = World::new(cfg, seed);
         w.activate(0);

@@ -17,6 +17,7 @@
 //! camp shares food among its own, and raids, thefts, matches and teaching
 //! mostly stay within it or close by.
 
+use crate::ancestors;
 use crate::food;
 use crate::herds;
 use crate::marriage;
@@ -471,6 +472,7 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
     let (stored, room) = (put_by(world, members), room(world, members) + herds::packs(&herd));
     let lost = (stored - room).max(0.0);
     let mut best: Option<(usize, f32)> = None;
+    let mut held_back = false;
     for &c in &world.tribe.cells {
         let steps = distance(world, here, c);
         if c == here || steps > RANGE || others.iter().any(|o| o.0 == c) {
@@ -481,6 +483,9 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
             continue;
         }
         let gain = (there - now) * HORIZON - MOVE_TIME * steps as f32 * now.max(0.0) - lost;
+        let wrench = ancestors::reluctance(world, need, here, c);
+        held_back |= gain > 0.0 && gain <= wrench;
+        let gain = gain - wrench;
         if gain > 0.0 && best.is_none_or(|(_, g)| gain > g) {
             best = Some((c, gain));
         }
@@ -496,7 +501,10 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
     };
     world.stats.camp_months[rich] += 1;
     world.stats.camp_kinds[kind].0 += 1;
-    let Some((to, _)) = best else { return };
+    let Some((to, _)) = best else {
+        world.stats.stayed_by_graves += held_back as u32;
+        return;
+    };
     world.stats.camp_moves[rich] += 1;
     world.stats.camp_kinds[kind].1 += 1;
     let moving = (MOVE_TIME * distance(world, here, to) as f32).min(0.6);
@@ -543,6 +551,7 @@ mod tests {
             lactase: false,
             skills: false,
             soil: false,
+            ancestors: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);
@@ -636,6 +645,30 @@ mod tests {
         exhaust(&mut w, |c| c % 4 < 2);
         move_camp(&mut w, 5, &m);
         assert!(band_camp(&w) % 4 >= 2 && w.sim(m[0]).moving > 0.0, "to fresh land, {}", band_camp(&w));
+    }
+
+    #[test]
+    fn people_are_slow_to_leave_their_dead() {
+        let after = |honour: f32, graves: &[usize], left: f32| {
+            let (mut w, m) = world();
+            w.cfg.ancestors = true;
+            w.tribe.customs[crate::culture::ANCESTORS] = honour;
+            pitch(&mut w, 5);
+            w.land.parcel_capacity = 2.0;
+            let wild = w.land.wild.as_mut().unwrap();
+            for c in (0..16).filter(|c| c % 4 < 2) {
+                wild.stock[c] = wild.stock[c].map(|x| x * left);
+            }
+            for &c in graves {
+                w.land.roots[c].push(ancestors::Roots { tribe: w.tribe.id, dead: 200.0 });
+            }
+            move_camp(&mut w, 5, &m);
+            (band_camp(&w), w.stats.stayed_by_graves)
+        };
+        assert_ne!(after(1.0, &[], 0.08).0, 5, "without graves they go where the food is");
+        assert_eq!(after(1.0, &[5], 0.08), (5, 1), "with them they stay, though it costs them food");
+        assert_ne!(after(0.0, &[5], 0.08).0, 5, "graves nobody honours hold nobody");
+        assert_ne!(after(1.0, &(0..16).collect::<Vec<_>>(), 0.08).0, 5, "nor do they if there are graves everywhere");
     }
 
     #[test]

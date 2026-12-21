@@ -8,6 +8,7 @@
 use crate::camp;
 use crate::genes::Trait;
 use crate::land::NO_OWNER;
+use crate::ancestors;
 use crate::culture::{self, Customs};
 use crate::{exchange, farm, herds, life, marriage};
 use crate::sim::{DeathCause, Sim, SimId, ages};
@@ -41,6 +42,8 @@ const CONQUEST_ODDS: f32 = 2.0;
 const HOME_ADVANTAGE: f32 = 1.25;
 /// Extra defending combat power at a fully palisaded camp: +30%.
 const FORT_DEFENCE: f32 = 0.3;
+/// Claim to a parcel from which it counts as ancestral ground, for the record.
+const ROOTED: f32 = 0.25;
 /// Chance each beaten fighter dies: at least this, more the fiercer the winners
 /// (who hunt them down; cubed, so only the fiercest do) and the fiercer they are
 /// themselves (they won't break off).
@@ -260,9 +263,11 @@ fn expand_and_shift(world: &mut World) {
         if world.month.is_multiple_of(12) && world.tribes[t].cells.len() > 1 {
             let land = &world.land;
             let cells = &world.tribes[t].cells;
-            let worst = (0..cells.len()).filter(|&i| land.plots[cells[i]] == 0).min_by(|&a, &b| land.worth(cells[a]).total_cmp(&land.worth(cells[b])));
+            // People hang on to the ground their dead lie in.
+            let dear = |c: usize| land.worth(c) * ancestors::dearness(ancestors::hold(world, &world.tribes[t], c));
+            let worst = (0..cells.len()).filter(|&i| land.plots[cells[i]] == 0).min_by(|&a, &b| dear(cells[a]).total_cmp(&dear(cells[b])));
             if let (Some(w), Some(&best)) = (worst, frontier.first())
-                && land.worth(best) > land.worth(cells[w]) * 1.2
+                && land.worth(best) > dear(cells[w]) * 1.2
             {
                 let old = world.tribes[t].cells.swap_remove(w);
                 world.land.owner[old] = NO_OWNER;
@@ -274,7 +279,7 @@ fn expand_and_shift(world: &mut World) {
 }
 
 /// Whether tribe `a` has reason to fight `b` for land, and for which parcel:
-/// `b`'s most fertile parcel on their shared border. The want grows with how
+/// `b`'s most fertile parcel on their shared border, or one where `a`'s dead lie. The want grows with how
 /// crowded `a` is and how much better the parcel is than `a`'s own land. With
 /// open land still to claim, only a clearly better parcel is worth a fight.
 /// A tribe's last parcel can only be taken by conquest.
@@ -284,14 +289,16 @@ fn land_motive(world: &World, a: usize, b: usize) -> Option<(usize, f32)> {
         return None;
     }
     let land = &world.land;
+    // Ground their own dead lie in is worth more to them than its yield.
+    let worth = |c: usize| land.worth(c) * ancestors::dearness(ancestors::claim(world, mine, c));
     let cell = theirs
         .cells
         .iter()
         .copied()
         .filter(|&c| land.neighbours(c).iter().any(|&n| land.owner[n] == mine.id))
-        .max_by(|&x, &y| land.worth(x).total_cmp(&land.worth(y)))?;
+        .max_by(|&x, &y| worth(x).total_cmp(&worth(y)))?;
     let own_fertility = mine.cells.iter().map(|&c| land.worth(c)).sum::<f32>() / mine.cells.len() as f32;
-    let gain = (land.worth(cell) / own_fertility - 1.0).max(0.0);
+    let gain = (worth(cell) / own_fertility - 1.0).max(0.0);
     let crowding = (born_count(world, a) as f32 / land.capacity_of(&mine.cells).max(0.01) - crowded_at(mine)).max(0.0);
     if gain < LAND_GAIN && !land.open_frontier(&mine.cells).is_empty() {
         return None;
@@ -336,7 +343,7 @@ fn tribe_fort(world: &World, t: usize) -> f32 {
 
 /// Strength a tribe can expect to field in its own defence.
 fn defence(world: &World, t: usize) -> f32 {
-    let turnout = defence_turnout(world.tribes[t].cohesion);
+    let turnout = defence_turnout(world.tribes[t].cohesion) * ancestors::stand(ancestors::hold_of_camps(world, &world.tribes[t]));
     let power: f32 = world.tribes[t]
         .members
         .iter()
@@ -407,8 +414,10 @@ fn war_stage(world: &mut World, a: usize) {
     let motives: Vec<Option<(usize, f32)>> = neighbours.iter().map(|&b| land_motive(world, a, b)).collect();
     let own_defence = defence(world, a);
     // A whole band that attacks takes only its own fighting strength, not its
-    // home advantage or camp walls.
-    let own_band = own_defence / (HOME_ADVANTAGE * fort_multiplier(tribe_fort(world, a)));
+    // home advantage, camp walls or zeal for its own graves.
+    let own_band = own_defence
+        / (HOME_ADVANTAGE * fort_multiplier(tribe_fort(world, a)))
+        / ancestors::stand(ancestors::hold_of_camps(world, &world.tribes[a]));
     let related: Vec<f32> = neighbours.iter().map(|&b| relatedness(world, a, b)).collect();
     let will: Vec<f64> = related.iter().map(|&r| will_to_attack(world.tribes[a].mean_kin_preference, r)).collect();
     let attacker_customs: Vec<Customs> = neighbours.iter().map(|&b| war_customs(world, a, b)).collect();
@@ -516,9 +525,14 @@ fn war_stage(world: &mut World, a: usize) {
         let t = &world.tribes[b];
         world.land.season_of(&t.cells, world.month) > camp::FAT_SEASON
     };
+    // People stand their ground where their dead lie.
+    let hold = match (attack, target) {
+        (Attack::Land(at), _) | (_, Some(at)) => ancestors::hold(world, &world.tribes[b], at),
+        _ => ancestors::hold_of_camps(world, &world.tribes[b]),
+    };
     let defenders: Vec<SimId> = {
         let harder = if matches!(attack, Attack::Conquest) { resisted_conquest } else { resisted };
-        let turnout = (defence_turnout(world.tribes[b].cohesion) * harder).min(1.0) as f64;
+        let turnout = (defence_turnout(world.tribes[b].cohesion) * harder * ancestors::stand(hold)).min(1.0) as f64;
         let division = world.tribes[b].customs[culture::DIVISION];
         let adults: Vec<SimId> =
             world.tribes[b].members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult() && !world.sim(id).sits_out).collect();
@@ -593,9 +607,20 @@ fn war_stage(world: &mut World, a: usize) {
                 world.stats.land_fights_won += 1;
                 record_loss(world, a, b);
                 world.tribes[b].cells.retain(|&c| c != cell);
+                let back = ancestors::claim(world, &world.tribes[a], cell) >= ROOTED;
                 world.land.owner[cell] = my_id;
                 world.tribes[a].cells.push(cell);
-                let text = format!("{led} won land for the {attackers} from the {attacked}");
+                let graves = ancestors::claim(world, &world.tribes[b], cell) >= ROOTED;
+                ancestors::taken(world, a, b, cell);
+                world.stats.homeland_won += back as u32;
+                world.stats.homeland_lost += graves as u32;
+                let text = if back {
+                    format!("{led} won back the {attackers}' ancestral ground from the {attacked}")
+                } else if graves {
+                    format!("{led} took ground from the {attacked} where their ancestors lie, for the {attackers}")
+                } else {
+                    format!("{led} won land for the {attackers} from the {attacked}")
+                };
                 world.chronicle_battle(mark, ChronicleKind::War, 1, my_id, text);
             } else if !won {
                 let text = format!("{led} led the {attackers} against the {attacked} for land and lost");
@@ -1323,6 +1348,7 @@ mod tests {
             lactase: false,
             skills: false,
             soil: false,
+            ancestors: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -1666,7 +1692,7 @@ mod tests {
         let (mild, fierce, average) = (casualties(0.0, 0.0), casualties(1.0, 1.0), casualties(0.5, 0.5));
         assert!(mild.0 < average.0 && average.0 < fierce.0);
         assert!(mild.1 < average.1 && average.1 < fierce.1);
-        assert!(resolve(&[0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0], true) < resolve(&[0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], true));
+        assert!(resolve(&[0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], true) < resolve(&[0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], true));
     }
 
     #[test]
@@ -1678,7 +1704,7 @@ mod tests {
         let customs = w.tribes[1].customs;
         massacre(&mut w, 1, 0, None, &raiders, &customs);
         assert!(camp.iter().all(|&id| w.sim(id).alive), "hit and run: nobody in the camp is hunted down");
-        w.tribes[1].customs = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+        w.tribes[1].customs = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let customs = w.tribes[1].customs;
         for _ in 0..30 {
             massacre(&mut w, 1, 0, None, &raiders, &customs);
@@ -1695,7 +1721,7 @@ mod tests {
         let beaten = w.tribes[0].members.clone();
         let child = beaten[0];
         w.sim_mut(child).age = 60;
-        w.tribes[1].customs = [0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        w.tribes[1].customs = [0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let customs = w.tribes[1].customs;
         absorb(&mut w, 1, 0, victors[0], &victors, &customs);
         assert!(!w.sim(child).alive, "children are not spared");
@@ -1758,6 +1784,7 @@ mod tests {
             lactase: false,
             skills: false,
             soil: false,
+            ancestors: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();
@@ -1833,7 +1860,7 @@ mod tests {
         let attacker = add_lineage_tribe(&mut w, 0, None, 0, [1.0, 0.0, 0.0, 0.0]);
         let daughter = add_lineage_tribe(&mut w, 1, Some(0), 600, [1.0, 0.0, 0.0, 0.0]);
         let stranger = add_lineage_tribe(&mut w, 2, None, 0, [0.0, 1.0, 0.0, 0.0]);
-        let base: Customs = [0.4, 0.6, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0];
+        let base: Customs = [0.4, 0.6, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0];
         w.tribes[attacker].customs = base;
         w.tribes[attacker].mean_kin_preference = 0.0;
         assert_eq!(war_customs(&w, attacker, daughter), base);
@@ -1912,5 +1939,43 @@ mod tests {
         assert!(w.land.neighbours(cell).contains(&w.tribes[0].cells[0]), "the parcel is on the shared border");
         assert_eq!(w.land.owner[cell], 1);
         assert!(land_motive(&w, 1, 0).is_none(), "a tribe's last parcel is taken only by conquest");
+    }
+
+    /// Tribe 0's dead lie deep in one parcel.
+    fn bury_many(w: &mut World, cell: usize) {
+        w.cfg.ancestors = true;
+        w.tribes[0].customs[culture::ANCESTORS] = 1.0;
+        w.land.roots[cell].push(ancestors::Roots { tribe: 0, dead: 60.0 });
+    }
+
+    #[test]
+    fn people_turn_out_more_to_defend_their_ancestors_ground() {
+        let mut w = two_tribes();
+        let home = w.tribes[0].cells[0];
+        for id in w.tribes[0].members.clone() {
+            w.sim_mut(id).camp = home;
+        }
+        let before = defence(&w, 0);
+        bury_many(&mut w, home);
+        let rooted = defence(&w, 0);
+        assert!((rooted / before - ancestors::stand(0.75)).abs() < 1e-3, "{rooted} next to {before}");
+        w.tribes[0].customs[culture::ANCESTORS] = 0.0;
+        assert_eq!(defence(&w, 0), before, "only as far as they honour them");
+    }
+
+    #[test]
+    fn a_tribe_wants_its_ancestors_ground_back() {
+        let mut w = two_tribes();
+        let (usual, want) = land_motive(&w, 0, 1).unwrap();
+        let home = w.tribes[0].cells[0];
+        let lost = w.land.neighbours(home).into_iter().filter(|&c| c != usual).min_by(|&a, &b| w.land.worth(a).total_cmp(&w.land.worth(b))).unwrap();
+        w.land.fertility[lost] = w.land.fertility[usual] * 0.8;
+        bury_many(&mut w, lost);
+        let (cell, more) = land_motive(&w, 0, 1).unwrap();
+        assert_eq!(cell, lost, "though it is poorer");
+        assert!(more >= want);
+        let before = w.relation(0, 1);
+        ancestors::taken(&mut w, 1, 0, lost);
+        assert!(w.relation(0, 1) < before, "losing it makes enemies");
     }
 }

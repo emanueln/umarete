@@ -1,5 +1,6 @@
 //! umarete: a simulation of life, adaptation and reproduction.
 
+mod ancestors;
 mod camp;
 mod chronicle;
 mod combat;
@@ -104,6 +105,9 @@ struct Cli {
     /// Nobody gets better at anything but fighting by doing it.
     #[arg(long)]
     no_skills: bool,
+    /// The dead are buried and forgotten: nobody is tied to where they lie.
+    #[arg(long)]
+    no_ancestors: bool,
     /// Genes for drinking milk as an adult do nothing.
     #[arg(long)]
     no_lactase: bool,
@@ -176,6 +180,8 @@ fn main() -> std::io::Result<()> {
                 lactase: !cli.no_lactase,
                 skills: !cli.no_skills,
                 soil: !cli.no_soil,
+                // The dead lie at the camps.
+                ancestors: !cli.no_ancestors && !cli.no_camps,
             };
             (0..cli.runs as u64).map(move |i| (cfg.clone(), cli.seed + i))
         })

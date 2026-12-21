@@ -18,6 +18,7 @@ pub fn handle_deaths(world: &mut World) {
     // client's heir has already stepped up and can inherit from the head.
     dead.sort_by_key(|&id| std::cmp::Reverse(social::patrons_of(world, id).count()));
     for &id in &dead {
+        crate::ancestors::bury(world, id);
         let chief = world.tribe.chief == Some(id);
         let seat_heir = world.tribe.seat_heir == Some(id);
         if chief {
@@ -308,15 +309,16 @@ const NEWBORN_MONTHS: u32 = 6;
 /// Work out how far pregnancy, nursing and beatings slow each adult of the
 /// tribe this month, and whether a woman keeps out of fights.
 pub fn set_labour(world: &mut World) {
+    let after_rites = crate::ancestors::after_rites(world);
     for id in world.tribe.members.clone() {
         let s = world.sim(id);
         if !s.is_adult() {
             continue;
         }
-        let (mut labour, mut sits_out) = (1.0f32, false);
+        let (mut labour, mut sits_out) = (after_rites, false);
         if let Some(fetus) = s.carrying {
             let late = (world.sim(fetus).age + 1 + LATE_PREGNANCY).saturating_sub(ages::BIRTH);
-            labour = 1.0 - (1.0 - BIRTH_LABOUR) * late as f32 / LATE_PREGNANCY as f32;
+            labour *= 1.0 - (1.0 - BIRTH_LABOUR) * late as f32 / LATE_PREGNANCY as f32;
             sits_out = late > 0;
         }
         let baby = s.children.iter().map(|&c| world.sim(c)).filter(|c| c.alive && c.is_born()).map(|c| c.age - ages::BIRTH).min();
@@ -512,6 +514,7 @@ mod tests {
             lactase: false,
             skills: false,
             soil: false,
+            ancestors: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -924,6 +927,7 @@ mod tests {
             lactase: false,
             skills: false,
             soil: false,
+            ancestors: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -968,6 +972,7 @@ mod tests {
             lactase: false,
             skills: false,
             soil: false,
+            ancestors: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

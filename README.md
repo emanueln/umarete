@@ -59,6 +59,9 @@ cargo run --release -- --no-soil
 # Nobody gets better at their work by doing it
 cargo run --release -- --no-skills
 
+# The dead are forgotten: nobody is tied to where they lie
+cargo run --release -- --no-ancestors
+
 # Being able to drink milk as an adult brings nothing
 cargo run --release -- --no-lactase
 

@@ -1,5 +1,6 @@
 //! Text reports and CSV output.
 
+use crate::ancestors;
 use crate::camp;
 use crate::culture;
 use crate::genes::{self, Trait};
@@ -12,6 +13,7 @@ use crate::tech::{self, Tech};
 use crate::wild;
 use crate::violence::FeudEnd;
 use crate::world::{Ending, Founder, World};
+use std::collections::BTreeMap;
 use std::io::{self, Write};
 
 fn pct(part: u32, whole: u32) -> f32 {
@@ -378,6 +380,7 @@ pub fn print_run(world: &World) {
     }
     println!("--------SKILLS---------------");
     print_skills(std::slice::from_ref(world));
+    print_ancestors(std::slice::from_ref(world));
     if world.cfg.disease {
         println!("--------SICKNESS-------------");
         print_epidemics(std::slice::from_ref(world));
@@ -677,6 +680,40 @@ fn print_soil(worlds: &[World]) {
     );
 }
 
+/// How deep people's roots go, and what the dead made them do.
+fn print_ancestors(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.ancestors && w.cfg.camps) {
+        return;
+    }
+    // Whether each camp lives mostly off fields, and how deep its roots go.
+    let mut camps: Vec<(bool, f32)> = Vec::new();
+    for w in worlds {
+        for t in &w.tribes {
+            let mut at: BTreeMap<usize, (u32, u32)> = BTreeMap::new();
+            for s in w.tribe_population(t) {
+                let c = at.entry(s.camp).or_default();
+                c.0 += 1;
+                c.1 += (diet::WAY_NAMES[s.way as usize] == "farmers") as u32;
+            }
+            camps.extend(at.iter().map(|(&cell, &(n, farmers))| (2 * farmers > n, ancestors::depth(w, t.id, cell))));
+        }
+    }
+    let roots = |farming: bool| {
+        let of: Vec<f32> = camps.iter().filter(|c| c.0 == farming).map(|c| c.1).collect();
+        format!("{:.0} at {} camps", 100.0 * of.iter().sum::<f32>() / of.len().max(1) as f32, of.len())
+    };
+    let sum = |f: &dyn Fn(&World) -> f64| worlds.iter().map(f).sum::<f64>();
+    println!(
+        "Ancestors: roots, 0 none to 100 as deep as they go: {} living mostly off fields, {} living otherwise. In {:.1}% of months a camp stayed only for its graves; {:.0} food was buried. Ancestral ground was taken {} times and won back {} times",
+        roots(true),
+        roots(false),
+        100.0 * sum(&|w| w.stats.stayed_by_graves as f64) / sum(&|w| w.stats.camp_months.iter().sum::<u32>() as f64).max(1.0),
+        sum(&|w| w.stats.grave_goods),
+        sum(&|w| w.stats.homeland_lost as f64),
+        sum(&|w| w.stats.homeland_won as f64)
+    );
+}
+
 /// Who can drink milk as an adult, at the start and now, over whole runs.
 fn print_lactase(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.lactase) {
@@ -720,7 +757,7 @@ fn faction_sizes(world: &World, tribe: &crate::world::Tribe) -> (usize, usize) {
 pub fn print_comparison(worlds: &[World]) {
     println!("Averages over {} runs per election method:\n", worlds.len() / methods_in(worlds).len().max(1));
     print!("{:<12}{:>9}{:>8}{:>7}{:>7}{:>8}{:>10}{:>8}{:>7}{:>7}{:>6}{:>6}{:>6}{:>6}", "election", "survived", "pop", "tribes", "splits", "reign_y", "chal_won", "lifeexp", "farmed", "herded", "tech", "polyg", "div", "m/f");
-    print!("{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}", "feroc", "sp_men", "sp_wom", "sp_chi", "innov", "harsh", "restr", "rich_f");
+    print!("{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}", "feroc", "sp_men", "sp_wom", "sp_chi", "innov", "harsh", "restr", "rich_f", "ancest");
     for t in Trait::ALL {
         print!("{:>7}", short(t));
     }
@@ -768,7 +805,7 @@ pub fn print_comparison(worlds: &[World]) {
         }
         println!();
     }
-    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food (0 to 1, by population).", Tech::COUNT);
+    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food and ancest the honour paid to the dead (0 to 1, by population).", Tech::COUNT);
     if worlds.iter().any(|w| w.cfg.camps) {
         print_moves(worlds);
     }
@@ -778,6 +815,7 @@ pub fn print_comparison(worlds: &[World]) {
     }
     print_soil(worlds);
     print_skills(worlds);
+    print_ancestors(worlds);
     if worlds.iter().any(|w| w.cfg.disease) {
         println!("Sickness:");
         print_epidemics(worlds);
@@ -1133,7 +1171,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     for name in skills::NAMES {
         write!(out, ",skill_{name}")?;
     }
-    write!(out, ",soil,resting")?;
+    write!(out, ",soil,resting,roots")?;
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -1193,7 +1231,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             for v in y.skills {
                 write!(out, ",{v:.3}")?;
             }
-            write!(out, ",{:.3},{}", y.soil, y.resting)?;
+            write!(out, ",{:.3},{},{:.3}", y.soil, y.resting, y.roots)?;
             writeln!(out)?;
         }
     }

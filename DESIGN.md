@@ -560,6 +560,51 @@ mouths to feed, fewer children starved.
 Left out: climate, a gene for resistance of its own, and dirt from neighbours'
 camps. Without camps nobody piles up waste. `--no-disease` turns it off.
 
+## Ancestors
+
+The dead are buried where their camp stands, and the ground they lie in comes to
+hold the living. Each burial (a child counts 0.3) gives the tribe **roots** in
+that parcel. They fade by 0.1% a month, so two thirds are forgotten in about 80
+years. Roots of 20 burials hold a tribe half as much as any could:
+`depth = burials / (burials + 20)`.
+
+How much that matters is the **ancestors** custom, 0 to 1. It is inherited,
+passed on by patrons and fought over like the rest (see Customs). The **hold** of a parcel
+is the custom times the depth of the roots there:
+
+- **Defence**: up to 50% more people turn out to defend ground that holds them.
+  Attackers know this and weigh their odds by it.
+- **Staying**: a camp forgoes up to 2 months of food rather than leave its dead,
+  less if they also lie where it would go. A band that shifts its range counts
+  land that holds it as worth up to twice as much.
+- **Lost ground**: a tribe has a **claim** to a parcel others hold as far as its
+  roots there go deeper than theirs. Taking such ground costs up to 0.5 of the
+  relation at once and up to 0.01 a month after, and the losers count it as
+  worth up to twice as much when they choose which parcel to fight for. A
+  claim fades as the losers forget and the new holders bury their own.
+- **Cost**: up to 5% of everyone's working time goes to rites, and up to 30% of
+  a dead adult's food into the grave instead of to the heirs. People with no
+  roots pay that for nothing.
+
+A band that splits off shares its parent's dead, so neither has a claim on the
+other's land at first. It does have one on whoever conquers the parent.
+
+The old want the dead honoured up to 40% more than their own view, people with fields 20%
+more, and the starving up to 50% less.
+
+This is not restraint, which is about how much spare land a tribe wants. It is
+about which land, and what people will bear to keep it.
+
+In 24 pairs of 1,000-year runs with and without it, population (+27 ± 54) and
+the farmed share (-4 ± 5 points) ended the same within chance. The founding
+tribes' custom had no clear link to whose line lasted, in those or in 96 runs of 200
+years. From world to world the custom went from 0.58 down to 0.28, or from 0.51
+up to 0.87. Farming camps have only slightly deeper roots (about 50 of 100 against 43): they
+move seldom, but do move once their soil is worn out. About one parcel is won
+back for every nine lost.
+
+`--no-ancestors` turns it off. It needs camps, so `--no-camps` does too.
+
 ## Between tribes
 
 Every pair of tribes has a **relation** from -1 (hostile) to 1 (friendly). Raids
@@ -699,14 +744,14 @@ living descendants while a sister line lives on.
 
 ## Customs and their politics
 
-A tribe has ten **customs**, each 0 to 1: **polygyny** (below), the **division
+A tribe has eleven **customs**, each 0 to 1: **polygyny** (below), the **division
 of labour** by sex, **ferocity** in war, how many of a beaten enemy's
 **men**, **women** and **children** are spared, and **innovation**, the value a
 tribe puts on its clever people: zeal in tinkering and crafting, teaching
 occasions, and store-backed materials for hungry tinkerers. The eighth is
-**harshness**, how hard it punishes crime (see Crime). Two more have sections of
-their own: **restraint** (see Enough) and the **taste for rich food** (see What
-food is made of). Founders' customs are random.
+**harshness**, how hard it punishes crime (see Crime). Three more have sections of
+their own: **restraint** (see Enough), the **taste for rich food** (see What
+food is made of) and honour for **ancestors** (see Ancestors). Founders' customs are random.
 
 **Ferocity** runs from hit and run (0) to a fight to the last enemy (1):
 
