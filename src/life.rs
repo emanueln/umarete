@@ -278,11 +278,14 @@ fn is_fertile(world: &World, id: SimId) -> bool {
 
 /// Longest wait between children, for a mother with maximal parental investment.
 const MAX_BIRTH_SPACING: f32 = 36.0;
+/// Months more that the most restrained custom puts between births.
+const RESTRAINED_SPACING: f32 = 24.0;
 
 /// Don't try for a baby if one of your children is starving. Mothers with high
 /// parental investment also wait longer before having another child.
 fn wants_baby(world: &World, mother: &Sim) -> bool {
-    let spacing = mother.t(Trait::ParentalInvestment) / 100.0 * MAX_BIRTH_SPACING;
+    let custom = world.tribe.customs[crate::culture::RESTRAINT] * RESTRAINED_SPACING;
+    let spacing = mother.t(Trait::ParentalInvestment) / 100.0 * MAX_BIRTH_SPACING + custom;
     mother.children.iter().all(|&c| {
         let child = world.sim(c);
         !child.alive || child.is_adult() || (child.starvation <= 0.0 && child.age as f32 >= spacing)
@@ -495,6 +498,20 @@ mod tests {
         w.sim_mut(id).traits.set(Trait::Strength, power);
         w.sim_mut(id).traits.set(Trait::Dexterity, power);
         w.sim_mut(id).traits.set(Trait::Constitution, power);
+    }
+
+    #[test]
+    fn restrained_custom_spaces_births_further_apart() {
+        let mut w = world(2);
+        let (mother, child) = (w.tribe.members[0], w.tribe.members[1]);
+        w.sim_mut(mother).children = vec![child];
+        w.sim_mut(mother).traits.set(Trait::ParentalInvestment, 0.0);
+        let c = w.sim_mut(child);
+        (c.age, c.starvation) = (ages::BIRTH + 12, 0.0);
+        assert!(wants_baby(&w, w.sim(mother)));
+        w.tribe.customs[crate::culture::RESTRAINT] = 1.0;
+        w.sim_mut(child).age = 18;
+        assert!(!wants_baby(&w, w.sim(mother)));
     }
 
     #[test]

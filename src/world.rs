@@ -15,6 +15,7 @@ use rand_chacha::ChaCha8Rng;
 /// One founding tribe per corner of the land at most.
 pub const MAX_FOUNDING_TRIBES: usize = 4;
 const WILD_STREAM: u64 = 0x5eed_1a4d;
+const RESTRAINT_STREAM: u64 = 0x5eed_2e57;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -150,6 +151,12 @@ pub struct YearSnapshot {
     pub work: f32,
     pub food: f32,
     pub density: f32,
+    /// Restraint of tribes on better and on poorer land than average, and
+    /// fights and conquests so far lost by the more and the less restrained.
+    pub restraint_rich: f32,
+    pub restraint_poor: f32,
+    pub from_restrained: u32,
+    pub from_unrestrained: u32,
     /// Quality of the seed in the fields, per plot; 0 with no fields.
     pub seed: f32,
     /// How full each wild source is on land that tribes hold.
@@ -381,6 +388,10 @@ pub struct Stats {
     /// Months of foraging time the adults have taken, and adult months.
     pub worked: f64,
     pub adult_turns: u64,
+    /// Parcels won in fights and tribes conquered, by whether the losers were
+    /// the more restrained.
+    pub from_restrained: u32,
+    pub from_unrestrained: u32,
     /// Times a camp split, and times one joined another.
     pub camp_partings: u32,
     pub camp_joinings: u32,
@@ -464,6 +475,8 @@ pub struct World {
     pub cfg: Config,
     pub seed: u64,
     pub rng: ChaCha8Rng,
+    /// Draws for the restraint custom, kept apart from the rest.
+    pub restraint_rng: ChaCha8Rng,
     pub sims: Vec<Sim>,
     /// The tribe being stepped. Stages operate on it; between steps it is an
     /// empty placeholder and every tribe lives in `tribes`.
@@ -507,6 +520,7 @@ impl World {
         let mut world = World {
             seed,
             rng,
+            restraint_rng: ChaCha8Rng::seed_from_u64(seed ^ RESTRAINT_STREAM),
             sims: Vec::new(),
             tribe: Tribe::new(u32::MAX, cfg.election),
             tribes: Vec::new(),
@@ -590,7 +604,12 @@ impl World {
         let mut tribe = Tribe::new(id, self.cfg.election);
         let taken: Vec<usize> = others.iter().map(|t| t.language.family).collect();
         tribe.language = Language::random_other(&taken, &mut self.rng);
-        tribe.customs = std::array::from_fn(|_| self.rng.gen_range(0.0..=1.0));
+        for v in &mut tribe.customs[..culture::RESTRAINT] {
+            *v = self.rng.gen_range(0.0..=1.0);
+        }
+        if self.cfg.restraint {
+            tribe.customs[culture::RESTRAINT] = self.restraint_rng.gen_range(0.0..=1.0);
+        }
         tribe.name = self.name_tribe(&tribe.language);
         // Founders are named in their tribe's language, so it stands in as the active tribe.
         std::mem::swap(&mut self.tribe, &mut tribe);
@@ -689,7 +708,8 @@ impl World {
         let id = self.sims.len() as SimId;
         let parents: Vec<&Sim> = [mother, father].into_iter().flatten().map(|p| &self.sims[p as usize]).collect();
         let mut traits = genome.phenotype();
-        let norms = culture::inherited(&parents, culture::of(&self.tribe), traits[Trait::Tradition], &mut self.rng);
+        let own = self.cfg.restraint.then_some(&mut self.restraint_rng);
+        let norms = culture::inherited(&parents, culture::of(&self.tribe), traits[Trait::Tradition], &mut self.rng, own);
         let ancestry = std::array::from_fn(|k| {
             parents.iter().map(|p| p.ancestry[k]).sum::<f32>() / parents.len().max(1) as f32
         });
@@ -1010,6 +1030,18 @@ impl World {
         self.work_recorded = (self.stats.worked, self.stats.adult_turns);
         let held: f32 = self.tribes.iter().flat_map(|t| &t.cells).map(|&c| self.land.fertility[c] * self.land.parcel_capacity).sum();
         let density = n as f32 / held.max(1.0);
+        let restraint_on = |rich: bool| {
+            let (mut sum, mut people) = (0.0f32, 0.0f32);
+            for t in &self.tribes {
+                let fertility = t.cells.iter().map(|&c| self.land.fertility[c]).sum::<f32>() / t.cells.len().max(1) as f32;
+                if (fertility >= 1.0) == rich {
+                    sum += t.customs[culture::RESTRAINT] * t.members.len() as f32;
+                    people += t.members.len() as f32;
+                }
+            }
+            sum / people.max(1.0)
+        };
+        let (restraint_rich, restraint_poor) = (restraint_on(true), restraint_on(false));
         self.food_recorded = (self.stats.foraged, self.stats.crops);
         let all_moves = self.stats.camp_moves[0] + self.stats.camp_moves[1];
         let moves = (all_moves - self.moves_recorded) as f32 / self.tribes.len().max(1) as f32;
@@ -1047,6 +1079,10 @@ impl World {
             work,
             food,
             density,
+            restraint_rich,
+            restraint_poor,
+            from_restrained: self.stats.from_restrained,
+            from_unrestrained: self.stats.from_unrestrained,
             techs,
             hungry,
             well_fed,

@@ -180,7 +180,15 @@ whole month. Ground that isn't worked keeps its stocks.
 What is remembered as foraged is what a full month would have brought, so
 resting isn't taken for want when deciding whether to farm.
 
-`--no-restraint` keeps everyone working all month.
+**Restraint** is a custom like the others, 0 to 1: held by each person, passed
+on with some drift, pulled about by patrons and the ruling network, and argued
+over. A restrained tribe wants spare land: it counts itself crowded, when
+claiming open land or fighting for a neighbour's, from 80% of what its land
+feeds at no restraint down to 40% at full. It also puts up to 2 more years
+between births. Once all the land is claimed, only fighting can add to a
+tribe's share.
+
+`--no-restraint` keeps everyone working all month and leaves the custom out.
 
 ## Farming
 

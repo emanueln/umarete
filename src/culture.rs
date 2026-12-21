@@ -17,7 +17,7 @@ use crate::social::Factions;
 use crate::world::{Tribe, World};
 use rand::Rng;
 
-pub const COUNT: usize = 8;
+pub const COUNT: usize = 9;
 /// How far custom accepts a man taking more than one wife, 0 (strict monogamy) to 1.
 pub const POLYGYNY: usize = 0;
 /// How far work is split by sex, 0 (not at all) to 1: who fights, who hunts
@@ -35,12 +35,15 @@ pub const SPARE_CHILDREN: usize = 5;
 pub const INNOVATION: usize = 6;
 /// How hard a tribe punishes crime: 0 lets it go, 1 kills for it (see `crime`).
 pub const HARSHNESS: usize = 7;
+/// How much spare land a tribe wants, and how far apart it spaces its births:
+/// 0 fills the land it has. Only held where `--no-restraint` is off.
+pub const RESTRAINT: usize = 8;
 
 /// How much each custom matters in the tribe's politics. Marriage and work are
 /// everyday matters; the treatment of enemies seldom comes up.
-const WEIGHTS: Customs = [1.0, 1.0, 0.25, 0.25, 0.25, 0.25, 0.25, 0.5];
+const WEIGHTS: Customs = [1.0, 1.0, 0.25, 0.25, 0.25, 0.25, 0.25, 0.5, 0.5];
 /// Names for reports and CSV columns.
-pub const NAMES: [&str; COUNT] = ["polygyny", "division", "ferocity", "spare_men", "spare_women", "spare_children", "innovation", "harshness"];
+pub const NAMES: [&str; COUNT] = ["polygyny", "division", "ferocity", "spare_men", "spare_women", "spare_children", "innovation", "harshness", "restraint"];
 
 /// A set of views on each custom, or a tribe's customs.
 pub type Customs = [f32; COUNT];
@@ -93,7 +96,9 @@ fn clamp(c: Customs) -> Customs {
 /// A newborn's views: their parents' average, or for founders their tribe's
 /// customs, with some noise. The less traditional the child (0..100), the
 /// further their views may stray from their parents'.
-pub fn inherited(parents: &[&Sim], tribe: Customs, tradition: f32, rng: &mut impl Rng) -> Customs {
+/// Restraint draws on `own`, a stream of its own, so that without it (`own`
+/// none) every other draw stays as it was.
+pub fn inherited(parents: &[&Sim], tribe: Customs, tradition: f32, rng: &mut impl Rng, own: Option<&mut impl Rng>) -> Customs {
     let mut views = tribe;
     let spread = if parents.is_empty() { FOUNDER_SPREAD } else { MAX_STRAY * (1.0 - tradition / 100.0).clamp(0.0, 1.0) };
     if !parents.is_empty() {
@@ -101,7 +106,17 @@ pub fn inherited(parents: &[&Sim], tribe: Customs, tradition: f32, rng: &mut imp
             *v = parents.iter().map(|p| p.norms[k]).sum::<f32>() / parents.len() as f32;
         }
     }
-    clamp(views.map(|v| if spread > 0.0 { v + rng.gen_range(-spread..=spread) } else { v }))
+    if spread > 0.0 {
+        for v in &mut views[..RESTRAINT] {
+            *v += rng.gen_range(-spread..=spread);
+        }
+    }
+    match own {
+        Some(own) if spread > 0.0 => views[RESTRAINT] += own.gen_range(-spread..=spread),
+        Some(_) => {}
+        None => views[RESTRAINT] = 0.0,
+    }
+    clamp(views)
 }
 
 /// How much more division of labour a woman wants per share of her usual work
@@ -247,9 +262,9 @@ mod tests {
 
     #[test]
     fn concessions_and_gaps() {
-        let (a, b) = ([0.2, 0.9, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5], [0.5, 0.4, 1.0, 0.5, 0.5, 0.5, 0.5, 0.5]);
+        let (a, b) = ([0.2, 0.9, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0], [0.5, 0.4, 1.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0]);
         assert!((gap(a, b) - 1.05).abs() < 1e-6, "war customs weigh a quarter as much");
-        let next = towards(a, [0.8, 0.85, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5]);
+        let next = towards(a, [0.8, 0.85, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0]);
         assert!((next[0] - 0.4).abs() < 1e-6, "at most one step");
         assert!((next[1] - 0.85).abs() < 1e-6, "no further than wanted");
     }

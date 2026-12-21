@@ -22,6 +22,8 @@ use std::collections::HashSet;
 const EXPAND_RATE: f64 = 0.2;
 /// Population per unit of capacity above which a tribe wants more land.
 const CROWDED: f32 = 0.8;
+/// How much sooner the most restrained tribe feels crowded.
+const SPARE_LAND: f32 = 0.5;
 /// Monthly chance that a maximally ambitious, motivated leader with 2:1 odds raids.
 const RAID_RATE: f64 = 0.02;
 /// Added raid drive when every man in the tribe is without a wife.
@@ -188,12 +190,27 @@ fn born_count(world: &World, t: usize) -> usize {
     world.tribes[t].members.iter().filter(|&&id| world.sim(id).alive && world.sim(id).is_born()).count()
 }
 
+/// People per unit of capacity from which a tribe wants more land.
+fn crowded_at(tribe: &crate::world::Tribe) -> f32 {
+    CROWDED * (1.0 - SPARE_LAND * tribe.customs[culture::RESTRAINT])
+}
+
+/// A tribe losing land to another, for the record.
+fn record_loss(world: &mut World, winner: usize, loser: usize) {
+    let restraint = |t: usize| world.tribes[t].customs[culture::RESTRAINT];
+    if restraint(loser) > restraint(winner) {
+        world.stats.from_restrained += 1;
+    } else if restraint(loser) < restraint(winner) {
+        world.stats.from_unrestrained += 1;
+    }
+}
+
 /// Crowded tribes claim open land next to them. Once a year, a band may also
 /// abandon its poorest parcel, if nobody farms it, for better open land beside its range.
 fn expand_and_shift(world: &mut World) {
     for t in 0..world.tribes.len() {
         let territory = world.land.capacity_of(&world.tribes[t].cells);
-        let crowded = born_count(world, t) as f32 > CROWDED * territory;
+        let crowded = born_count(world, t) as f32 > crowded_at(&world.tribes[t]) * territory;
         let frontier = world.land.open_frontier(&world.tribes[t].cells);
         if crowded && !frontier.is_empty() && world.rng.gen_bool(EXPAND_RATE) {
             let mut tribe = std::mem::replace(&mut world.tribes[t], crate::world::Tribe::new(u32::MAX, world.cfg.election));
@@ -237,7 +254,7 @@ fn land_motive(world: &World, a: usize, b: usize) -> Option<(usize, f32)> {
         .max_by(|&x, &y| land.worth(x).total_cmp(&land.worth(y)))?;
     let own_fertility = mine.cells.iter().map(|&c| land.worth(c)).sum::<f32>() / mine.cells.len() as f32;
     let gain = (land.worth(cell) / own_fertility - 1.0).max(0.0);
-    let crowding = (born_count(world, a) as f32 / land.capacity_of(&mine.cells).max(0.01) - CROWDED).max(0.0);
+    let crowding = (born_count(world, a) as f32 / land.capacity_of(&mine.cells).max(0.01) - crowded_at(mine)).max(0.0);
     if gain < LAND_GAIN && !land.open_frontier(&mine.cells).is_empty() {
         return None;
     }
@@ -464,6 +481,7 @@ fn war_stage(world: &mut World, a: usize) {
             world.stats.land_fights += 1;
             if won && world.land.owner[cell] == their_id {
                 world.stats.land_fights_won += 1;
+                record_loss(world, a, b);
                 world.tribes[b].cells.retain(|&c| c != cell);
                 world.land.owner[cell] = my_id;
                 world.tribes[a].cells.push(cell);
@@ -472,6 +490,7 @@ fn war_stage(world: &mut World, a: usize) {
         Attack::Conquest => {
             if won && world.sim(leader).alive {
                 world.stats.conquests += 1;
+                record_loss(world, a, b);
                 absorb(world, a, b, leader, &party, &customs);
             } else {
                 world.stats.conquests_failed += 1;
@@ -1206,6 +1225,17 @@ mod tests {
     }
 
     #[test]
+    fn a_restrained_tribe_wants_land_sooner() {
+        let mut w = two_tribes();
+        let before = crowded_at(&w.tribes[1]);
+        w.tribes[1].customs[culture::RESTRAINT] = 1.0;
+        assert!(crowded_at(&w.tribes[1]) < 0.6 * before);
+        record_loss(&mut w, 0, 1);
+        record_loss(&mut w, 1, 0);
+        assert_eq!((w.stats.from_restrained, w.stats.from_unrestrained), (1, 1));
+    }
+
+    #[test]
     fn a_raid_falls_on_the_best_stocked_camp() {
         let mut w = two_tribes();
         let m = w.tribes[0].members.clone();
@@ -1468,7 +1498,7 @@ mod tests {
         let (mild, fierce, average) = (casualties(0.0, 0.0), casualties(1.0, 1.0), casualties(0.5, 0.5));
         assert!(mild.0 < average.0 && average.0 < fierce.0);
         assert!(mild.1 < average.1 && average.1 < fierce.1);
-        assert!(resolve(&[0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0], true) < resolve(&[0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], true));
+        assert!(resolve(&[0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0], true) < resolve(&[0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], true));
     }
 
     #[test]
@@ -1480,7 +1510,7 @@ mod tests {
         let customs = w.tribes[1].customs;
         massacre(&mut w, 1, 0, None, &raiders, &customs);
         assert!(camp.iter().all(|&id| w.sim(id).alive), "hit and run: nobody in the camp is hunted down");
-        w.tribes[1].customs = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0];
+        w.tribes[1].customs = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0];
         let customs = w.tribes[1].customs;
         for _ in 0..30 {
             massacre(&mut w, 1, 0, None, &raiders, &customs);
@@ -1497,7 +1527,7 @@ mod tests {
         let beaten = w.tribes[0].members.clone();
         let child = beaten[0];
         w.sim_mut(child).age = 60;
-        w.tribes[1].customs = [0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0];
+        w.tribes[1].customs = [0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
         let customs = w.tribes[1].customs;
         absorb(&mut w, 1, 0, victors[0], &victors, &customs);
         assert!(!w.sim(child).alive, "children are not spared");
@@ -1626,7 +1656,7 @@ mod tests {
         let attacker = add_lineage_tribe(&mut w, 0, None, 0, [1.0, 0.0, 0.0, 0.0]);
         let daughter = add_lineage_tribe(&mut w, 1, Some(0), 600, [1.0, 0.0, 0.0, 0.0]);
         let stranger = add_lineage_tribe(&mut w, 2, None, 0, [0.0, 1.0, 0.0, 0.0]);
-        let base: Customs = [0.4, 0.6, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0];
+        let base: Customs = [0.4, 0.6, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0];
         w.tribes[attacker].customs = base;
         w.tribes[attacker].mean_kin_preference = 0.0;
         assert_eq!(war_customs(&w, attacker, daughter), base);
