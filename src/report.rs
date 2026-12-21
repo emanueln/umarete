@@ -198,6 +198,8 @@ pub fn print_run(world: &World) {
         Policy::ALL.iter().map(|p| format!("{} {:.0}%", p.name(), pct(s.policy_months[*p as usize], total_months))).collect();
     println!("Food policy over time (tribe-months): {}", mix.join(", "));
 
+    print_lineage(world);
+
     println!("--------TRIBES---------------");
     let parcels = world.land.len() as f32;
     let mut tribes: Vec<_> = world.tribes.iter().collect();
@@ -357,6 +359,7 @@ fn short(t: Trait) -> &'static str {
         Trait::Fertility => "fert",
         Trait::KinPreference => "kin",
         Trait::Inventiveness => "inv",
+        Trait::Tradition => "trad",
         Trait::Dimorphism => "dimor",
     }
 }
@@ -397,4 +400,114 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Most lines of the family tree to print.
+const TREE_LINES: usize = 40;
+
+/// The family tree of tribes: which branches live on, which were cut off.
+fn print_lineage(world: &World) {
+    use std::collections::HashMap;
+    let lineage = &world.lineage;
+    if lineage.is_empty() {
+        return;
+    }
+    let pop: HashMap<u32, usize> = world.tribes.iter().map(|t| (t.id, t.members.len())).collect();
+    let mut children: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (i, b) in lineage.iter().enumerate() {
+        if let Some(p) = b.parent {
+            children.entry(p).or_default().push(i);
+        }
+    }
+    // Living population descended from (and including) each branch, and the
+    // size of each subtree; children come after parents, so walk backwards.
+    let mut living = vec![0usize; lineage.len()];
+    let mut size = vec![1usize; lineage.len()];
+    let index: HashMap<u32, usize> = lineage.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
+    for i in (0..lineage.len()).rev() {
+        living[i] += pop.get(&lineage[i].id).copied().unwrap_or(0);
+        if let Some(&p) = lineage[i].parent.and_then(|p| index.get(&p)) {
+            living[p] += living[i];
+            size[p] += size[i];
+        }
+    }
+    let died = lineage.iter().filter(|b| matches!(b.ended, Some((_, None)))).count();
+    let conquered = lineage.iter().filter(|b| matches!(b.ended, Some((_, Some(_))))).count();
+    // A branch cut off: its whole line is gone while its parent's lives on.
+    let cut: Vec<usize> = (0..lineage.len())
+        .filter(|&i| living[i] == 0 && lineage[i].parent.and_then(|p| index.get(&p)).is_some_and(|&p| living[p] > 0))
+        .collect();
+    let cut_tribes: usize = cut.iter().map(|&i| size[i]).sum();
+    println!("--------LINEAGE--------------");
+    println!(
+        "Tribes ever: {}; living {}, died out {}, conquered {}. Branches cut off: {} (taking {} tribes with them)",
+        lineage.len(),
+        world.tribes.len(),
+        died,
+        conquered,
+        cut.len(),
+        cut_tribes
+    );
+    let mut tree = Tree { lineage, children: &children, living: &living, size: &size, pop: &pop, total: living[0].max(1), lines: 0 };
+    tree.walk(0, 0);
+    let lines = tree.lines;
+    if lines >= TREE_LINES {
+        println!("  ... ({} tribes in all)", lineage.len());
+    }
+}
+
+struct Tree<'a> {
+    lineage: &'a [crate::world::Branch],
+    children: &'a std::collections::HashMap<u32, Vec<usize>>,
+    living: &'a [usize],
+    size: &'a [usize],
+    pop: &'a std::collections::HashMap<u32, usize>,
+    total: usize,
+    lines: usize,
+}
+
+impl Tree<'_> {
+    /// How a tribe ended: "conquered by X in year Y" or "died out in year Y".
+    fn ending(&self, b: &crate::world::Branch) -> String {
+        match b.ended {
+            Some((m, Some(by))) => {
+                let name = self.lineage.iter().find(|x| x.id == by).map_or("?", |x| x.name.as_str());
+                format!("conquered by {name} in year {}", m / 12)
+            }
+            Some((m, None)) => format!("died out in year {}", m / 12),
+            None => "gone".to_string(),
+        }
+    }
+
+    fn walk(&mut self, i: usize, depth: usize) {
+        if self.lines >= TREE_LINES {
+            return;
+        }
+        self.lines += 1;
+        let b = &self.lineage[i];
+        let indent = "  ".repeat(depth);
+        if self.living[i] == 0 {
+            let more = match self.size[i] - 1 {
+                0 => String::new(),
+                1 => "; its 1 daughter tribe is gone too".to_string(),
+                n => format!("; its {n} daughter tribes are gone too"),
+            };
+            println!("{indent}x {} (year {}, peak {}): {}{more}", b.name, b.founded / 12, b.peak, self.ending(b));
+            return;
+        }
+        let now = self.pop.get(&b.id).map_or_else(|| self.ending(b), |n| format!("pop {n}"));
+        println!(
+            "{indent}+ {} (year {}, {} founders, peak {}, {now}): line holds {:.0}% of the living",
+            b.name,
+            b.founded / 12,
+            b.founders,
+            b.peak,
+            100.0 * self.living[i] as f32 / self.total as f32
+        );
+        let mut kids = self.children.get(&b.id).cloned().unwrap_or_default();
+        kids.sort_by_key(|&k| std::cmp::Reverse(self.living[k]));
+        for k in kids {
+            self.walk(k, depth + 1);
+        }
+    }
 }

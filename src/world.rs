@@ -218,6 +218,20 @@ pub struct Stats {
     pub yearly: Vec<YearSnapshot>,
 }
 
+/// One tribe in the family tree of every tribe that ever lived.
+#[derive(Clone, Debug)]
+pub struct Branch {
+    pub id: u32,
+    pub name: String,
+    pub parent: Option<u32>,
+    pub founded: u32,
+    pub founders: usize,
+    /// Peak population.
+    pub peak: usize,
+    /// When it ended (month), and the tribe that conquered it, if any.
+    pub ended: Option<(u32, Option<u32>)>,
+}
+
 pub struct World {
     pub cfg: Config,
     pub seed: u64,
@@ -233,6 +247,8 @@ pub struct World {
     /// Tribes founded this month, added once every tribe has been stepped.
     pub new_tribes: Vec<Tribe>,
     pub next_tribe_id: u32,
+    /// Every tribe ever founded, in order of founding.
+    pub lineage: Vec<Branch>,
     pub month: u32,
     pub stats: Stats,
     /// Scratch SimId -> position table, reused across stages to avoid
@@ -257,6 +273,7 @@ impl World {
             relations: HashMap::new(),
             new_tribes: Vec::new(),
             next_tribe_id: 1,
+            lineage: Vec::new(),
             month: 0,
             stats: Stats::default(),
             index_scratch: Vec::new(),
@@ -285,6 +302,7 @@ impl World {
             world.claim(&mut founders, next);
         }
         founders.territory = world.land.capacity_of(&founders.cells);
+        world.record_branch(&founders, None);
         world.tribes.push(founders);
         world
     }
@@ -322,17 +340,15 @@ impl World {
     pub fn add_sim(&mut self, genome: Genome, mother: Option<SimId>, father: Option<SimId>, age: u32) -> SimId {
         let id = self.sims.len() as SimId;
         let parents: Vec<&Sim> = [mother, father].into_iter().flatten().map(|p| &self.sims[p as usize]).collect();
-        let norms = culture::inherited(&parents, culture::of(&self.tribe), &mut self.rng);
+        let mut traits = genome.phenotype();
+        let norms = culture::inherited(&parents, culture::of(&self.tribe), traits[Trait::Tradition], &mut self.rng);
         let female = self.rng.gen_bool(0.5);
+        traits.express_sex(female);
         self.sims.push(Sim {
             id,
             name: self.tribe.language.person_name(female, &mut self.rng),
             sex: if female { Sex::Female } else { Sex::Male },
-            traits: {
-                let mut t = genome.phenotype();
-                t.express_sex(female);
-                t
-            },
+            traits,
             genome,
             mother,
             father,
@@ -440,9 +456,11 @@ impl World {
     /// any (migration); otherwise it carves its share out of the old territory.
     fn settle(&mut self, mut tribe: Tribe) {
         let Some((parent_id, wanted)) = tribe.founding.take() else {
+            self.record_branch(&tribe, None);
             self.tribes.push(tribe);
             return;
         };
+        self.record_branch(&tribe, Some(parent_id));
         let parent = self.tribe_index(parent_id);
         let near: Vec<usize> = parent.map(|p| self.tribes[p].cells.clone()).unwrap_or_default();
         let open = self.land.open_land_near(&near, wanted);
@@ -475,9 +493,36 @@ impl World {
         self.tribes.push(tribe);
     }
 
+    fn record_branch(&mut self, tribe: &Tribe, parent: Option<u32>) {
+        self.lineage.push(Branch {
+            id: tribe.id,
+            name: tribe.name.clone(),
+            parent,
+            founded: self.month,
+            founders: tribe.members.len(),
+            peak: tribe.members.len(),
+            ended: None,
+        });
+    }
+
+    pub fn branch_mut(&mut self, id: u32) -> Option<&mut Branch> {
+        // Ids are handed out in order, so the lineage is sorted by id.
+        self.lineage.binary_search_by_key(&id, |b| b.id).ok().map(|i| &mut self.lineage[i])
+    }
+
     /// An empty tribe's land returns to the wild, open to anyone.
     fn remove_extinct_tribes(&mut self) {
         let before = self.tribes.len();
+        let month = self.month;
+        for t in 0..self.tribes.len() {
+            let (id, n) = (self.tribes[t].id, self.tribes[t].members.len());
+            if let Some(b) = self.branch_mut(id) {
+                b.peak = b.peak.max(n);
+                if n == 0 && b.ended.is_none() {
+                    b.ended = Some((month, None));
+                }
+            }
+        }
         for t in self.tribes.iter().filter(|t| t.members.is_empty()) {
             for &c in &t.cells {
                 self.land.owner[c] = NO_OWNER;

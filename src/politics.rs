@@ -475,8 +475,10 @@ fn challenge_stage(world: &mut World, f: &Factions) {
 
     // Both sides rally: followers through their patron chains, then relatives.
     // Anyone related to both leaders stays out of it.
-    let chief_kin: HashSet<SimId> = kin_of(world, chief).into_iter().collect();
-    let challenger_kin: HashSet<SimId> = kin_of(world, challenger).into_iter().collect();
+    // Kept as sorted lists: walking a HashSet would draw random numbers in a
+    // different order on every run of the same seed.
+    let chief_kin: Vec<SimId> = kin_of(world, chief);
+    let challenger_kin: Vec<SimId> = kin_of(world, challenger);
     // Brotherhood: the rebel's co-clients may side with them over their patron,
     // bringing their own followings.
     let mut rebels = vec![ci];

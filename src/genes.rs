@@ -31,12 +31,14 @@ pub enum Trait {
     Fertility,
     KinPreference,
     Inventiveness,
+    /// How closely one's views keep to one's parents' (see `culture::inherited`).
+    Tradition,
     /// Expressed only in men: added strength (see `Traits::express_sex`).
     Dimorphism,
 }
 
 impl Trait {
-    pub const COUNT: usize = 14;
+    pub const COUNT: usize = 15;
     pub const ALL: [Trait; Trait::COUNT] = [
         Trait::FoodSkill,
         Trait::Attractiveness,
@@ -51,6 +53,7 @@ impl Trait {
         Trait::Fertility,
         Trait::KinPreference,
         Trait::Inventiveness,
+        Trait::Tradition,
         Trait::Dimorphism,
     ];
 
@@ -69,6 +72,7 @@ impl Trait {
             Trait::Fertility => "fertility",
             Trait::KinPreference => "kin_preference",
             Trait::Inventiveness => "inventiveness",
+            Trait::Tradition => "tradition",
             Trait::Dimorphism => "dimorphism",
         }
     }

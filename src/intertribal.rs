@@ -177,6 +177,7 @@ fn war_leader(world: &World, f: &Factions) -> Option<usize> {
         .max_by(|&a, &b| f.expected[a].total_cmp(&f.expected[b]))
 }
 
+#[derive(Clone, Copy)]
 enum Attack {
     Raid,
     /// A fight over one border parcel.
@@ -225,7 +226,9 @@ fn war_stage(world: &mut World, a: usize) {
         men.iter().filter(|s| s.partner.is_none()).count() as f32 / men.len().max(1) as f32
     };
 
-    let mut best: Option<(usize, Attack, f64)> = None;
+    // Each motive against each neighbour is its own monthly chance; a weak
+    // motive is not crowded out by a stronger one against someone else.
+    let mut options: Vec<(usize, Attack, f64)> = Vec::new();
     for (&b, &motive) in neighbours.iter().zip(&motives) {
         let relation = world.relation(my_id, world.tribes[b].id);
         let odds = attack_strength / defence(world, b).max(1.0);
@@ -236,9 +239,7 @@ fn war_stage(world: &mut World, a: usize) {
             * (0.3 + own_hunger + 0.5 * wealth + hostility + BACHELOR_DRIVE * bachelors) as f64
             * ((odds / 2.0).clamp(0.0, 1.0) as f64).powi(2)
             * (1.0 - relation.max(0.0)) as f64;
-        if best.as_ref().is_none_or(|(_, _, p)| raid > *p) {
-            best = Some((b, Attack::Raid, raid));
-        }
+        options.push((b, Attack::Raid, raid));
         if let Some((cell, want)) = motive {
             // Hunting grounds are taken and held by the whole band.
             let odds = (attack_strength + own_defence / HOME_ADVANTAGE) / defence(world, b).max(1.0);
@@ -247,27 +248,21 @@ fn war_stage(world: &mut World, a: usize) {
                 * want.min(1.5) as f64
                 * ((odds / 2.0).clamp(0.0, 1.0) as f64).powi(2)
                 * (1.0 - relation.max(0.0)) as f64;
-            if best.as_ref().is_none_or(|(_, _, p)| fight > *p) {
-                best = Some((b, Attack::Land(cell), fight));
-            }
+            options.push((b, Attack::Land(cell), fight));
         }
-        if is_chief && relation < 0.0 && odds >= CONQUEST_ODDS && world.sim(leader).t(Trait::Ambition) >= 60.0 {
-            let conquest = CONQUEST_RATE * drive * (odds / CONQUEST_ODDS).min(2.0) as f64 * hostility as f64;
-            if best.as_ref().is_none_or(|(_, _, p)| conquest > *p) {
-                best = Some((b, Attack::Conquest, conquest));
-            }
+        // A war of conquest is fought by the whole band, like a fight for land.
+        let band_odds = attack_strength.max(own_defence / HOME_ADVANTAGE) / defence(world, b).max(1.0);
+        if is_chief && relation < 0.0 && band_odds >= CONQUEST_ODDS && world.sim(leader).t(Trait::Ambition) >= 60.0 {
+            let conquest = CONQUEST_RATE * drive * (band_odds / CONQUEST_ODDS).min(2.0) as f64 * hostility as f64;
+            options.push((b, Attack::Conquest, conquest));
         }
     }
-    let Some((b, attack, p)) = best else {
+    options.retain(|&(_, _, p)| world.rng.gen_bool(p.clamp(0.0, 1.0)));
+    let Some((b, attack, _)) = options.choose(&mut world.rng).cloned() else {
         f.release(world);
         world.activate(a);
         return;
     };
-    if !world.rng.gen_bool(p.clamp(0.0, 1.0)) {
-        f.release(world);
-        world.activate(a);
-        return;
-    }
 
     // The war party: the leader and their following; for land or conquest,
     // every adult who turns out as well.
@@ -452,6 +447,10 @@ fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId) {
         world.stats.reigns.push(world.month - since);
     }
     let all = std::mem::take(&mut world.tribes[b].members);
+    let (loser_id, winner_id, month) = (world.tribes[b].id, world.tribes[a].id, world.month);
+    if let Some(branch) = world.branch_mut(loser_id) {
+        branch.ended = Some((month, Some(winner_id)));
+    }
     // The battle's dead are left behind, and an unborn child dies with its mother.
     for &id in &all {
         if !world.sim(id).alive

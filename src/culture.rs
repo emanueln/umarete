@@ -22,8 +22,9 @@ pub const DIVISION: usize = 1;
 /// A set of views on each custom, or a tribe's customs.
 pub type Customs = [f32; COUNT];
 
-/// How far a child's views stray from their parents'.
-const NORM_NOISE: f32 = 0.05;
+/// How far a child's views may stray from their parents' at tradition 0;
+/// at tradition 100 they keep to them exactly.
+const MAX_STRAY: f32 = 0.3;
 /// Founders' views spread around their tribe's customs by this much.
 const FOUNDER_SPREAD: f32 = 0.2;
 /// Monthly pull of a client's views towards their patron's.
@@ -60,16 +61,17 @@ fn clamp(c: Customs) -> Customs {
 }
 
 /// A newborn's views: their parents' average, or for founders their tribe's
-/// customs, with some noise.
-pub fn inherited(parents: &[&Sim], tribe: Customs, rng: &mut impl Rng) -> Customs {
+/// customs, with some noise. The less traditional the child (0..100), the
+/// further their views may stray from their parents'.
+pub fn inherited(parents: &[&Sim], tribe: Customs, tradition: f32, rng: &mut impl Rng) -> Customs {
     let mut views = tribe;
-    let spread = if parents.is_empty() { FOUNDER_SPREAD } else { NORM_NOISE };
+    let spread = if parents.is_empty() { FOUNDER_SPREAD } else { MAX_STRAY * (1.0 - tradition / 100.0).clamp(0.0, 1.0) };
     if !parents.is_empty() {
         for (k, v) in views.iter_mut().enumerate() {
             *v = parents.iter().map(|p| p.norms[k]).sum::<f32>() / parents.len() as f32;
         }
     }
-    clamp(views.map(|v| v + rng.gen_range(-spread..=spread)))
+    clamp(views.map(|v| if spread > 0.0 { v + rng.gen_range(-spread..=spread) } else { v }))
 }
 
 /// What a sim wants the customs to be: their views, bent by self-interest.

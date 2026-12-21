@@ -11,7 +11,7 @@ die in childbirth (about 2%, lower with constitution).
 
 ## Genes
 
-Fourteen traits:
+Fifteen traits:
 
 | Trait | Effect |
 | --- | --- |
@@ -28,6 +28,7 @@ Fourteen traits:
 | `fertility` | Chance to conceive (0.5x to 1.5x), but a faster-ageing body |
 | `kin_preference` | Favour relatives as patrons, in votes, in fights and in sharing; kin-first chiefs; less teaching of outsiders and less welcome for refugees |
 | `inventiveness` | Tinkering (time and food) for a tiny chance of inventing a technique; picking up techniques from others |
+| `tradition` | How closely a child's views of the customs keep to their parents': at 0 they stray by up to ±0.3, at 100 not at all |
 | `dimorphism` | Expressed only in men: +0.4 strength per point. Women carry and pass it on |
 
 Each trait is controlled by 4 genes with two alleles each (one from each parent).
@@ -81,8 +82,10 @@ by 1% a month. Tribes only deal with their neighbours (tribes holding a
 bordering parcel).
 
 Each month, in random order, every tribe's **war leader** (the chief, or without
-one the leader of the strongest ambitious network) weighs each neighbour and
-picks the most tempting move. All of the chances are scaled by the leader's
+one the leader of the strongest ambitious network) weighs each neighbour. Every
+possible move against every neighbour is its own monthly chance (if several come
+up at once, one is picked at random), so a strong pull to raid one neighbour
+doesn't crowd out a war against another. All of the chances are scaled by the leader's
 ambition and by the odds of winning (squared), and damped by friendship:
 
 - **Raid**: driven by hunger at home, the neighbour's food stores and hostility.
@@ -95,9 +98,14 @@ ambition and by the odds of winning (squared), and damped by friendship:
   a parcel at least 20% better is worth a fight. The whole band turns out, and
   winners take the parcel. A tribe's last parcel can't be taken this way.
 - **Conquest**: only for a chief, against a hostile neighbour, at 2:1 odds or
-  better, with ambition of at least 60. Everyone turns out. Winners absorb the
+  better (the whole band against the defenders), with ambition of at least 60.
+  Everyone turns out. Winners absorb the
   losers' people and land, and the losing leaders become vassals (clients of the
-  conqueror) with a grievance. Conquest is rare by design at the band level.
+  conqueror) with a grievance.
+  Once a tribe has the numbers it tends to snowball: battles go by combat
+  power to the power 1.5, so the bigger side wins more than its share, and a
+  conqueror grows by every tribe it absorbs, until it splits apart from within.
+  Daughter tribes often end up conquering their parents.
 
 **Captives** are aged from about 6 (old enough to forage; raiders don't carry
 off infants) to 25, never the losing chief, and 80% of the time a girl or young
@@ -166,6 +174,13 @@ and friendlier neighbours raid each other less. Much hunger is chronic (low
 skill, no network) rather than bad luck, and insurance does little against
 that: such sims take more than they can give back and get cut off.
 
+## Lineage
+
+Every tribe ever founded is recorded in a family tree: its parent, when it was
+founded, its peak, and how it ended (died out, or conquered and by whom). The
+report prints the tree, marking the branches cut off: lines that left no
+living descendants while a sister line lives on.
+
 ## Customs and their politics
 
 A tribe has two **customs**, each 0 to 1: **polygyny** (below) and the
@@ -188,7 +203,8 @@ larger than those with little division.
 
 **Views and interests**: every sim holds their own view of each custom.
 Children take their parents' average view (founders their tribe's custom,
-±0.2), with a little noise, and every month a client's views move 1% of the
+±0.2), straying from it by up to ±0.3 the less traditional they are (the
+`tradition` trait), and every month a client's views move 1% of the
 way towards their patron's, so networks become blocs of opinion. What a sim
 *wants* is their view bent by self-interest: a man of high standing (see
 Marriage) wants up to 0.3 more polygyny, a man of low standing up to 0.3 less;

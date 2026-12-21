@@ -428,7 +428,8 @@ pub fn split(world: &mut World, f: &Factions, leader: usize) {
     let mut leaving: HashSet<SimId> = f.following(leader).into_iter().map(|i| f.adults[i]).collect();
     // Spouses come along (and their spouses: a whole polygynous household),
     // unless the spouse is the chief: then the marriage ends.
-    let mut queue: Vec<SimId> = leaving.iter().copied().collect();
+    // (In a fixed order: HashSet order differs between runs of one seed.)
+    let mut queue: Vec<SimId> = f.following(leader).into_iter().map(|i| f.adults[i]).collect();
     while let Some(a) = queue.pop() {
         for p in crate::marriage::spouses(world.sim(a)) {
             if Some(p) == chief || !world.sim(p).alive {
