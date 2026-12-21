@@ -314,7 +314,8 @@ pub fn set_labour(world: &mut World) {
             sits_out = late > 0;
         }
         let baby = s.children.iter().map(|&c| world.sim(c)).filter(|c| c.alive && c.is_born()).map(|c| c.age - ages::BIRTH).min();
-        if let Some(months) = baby.filter(|&m| m < NURSING_MONTHS) {
+        // Fathers don't nurse.
+        if let Some(months) = baby.filter(|&m| s.is_female() && m < NURSING_MONTHS) {
             labour *= NURSING_LABOUR + (1.0 - NURSING_LABOUR) * months as f32 / NURSING_MONTHS as f32;
             sits_out |= months < NEWBORN_MONTHS;
         }
@@ -676,6 +677,25 @@ mod tests {
         let usual = w.sim(m[0]).effort(1.0);
         w.sim_mut(m[0]).labour = 0.5;
         assert!((w.sim(m[0]).effort(1.0) - 0.5 * usual).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_baby_does_not_slow_the_father() {
+        let mut w = world(2);
+        let m = w.tribe.members.clone();
+        let genome = w.sim(m[0]).genome.clone();
+        let baby = w.add_sim(genome, Some(m[0]), Some(m[1]), ages::BIRTH);
+        w.tribe.members.push(baby);
+        for (id, sex) in [(m[0], crate::sim::Sex::Female), (m[1], crate::sim::Sex::Male)] {
+            w.sim_mut(id).sex = sex;
+            w.sim_mut(id).children = vec![baby];
+        }
+        set_labour(&mut w);
+        assert!(w.sim(m[0]).labour < 1.0 && w.sim(m[0]).sits_out);
+        assert_eq!((w.sim(m[1]).labour, w.sim(m[1]).sits_out), (1.0, false));
+        w.sim_mut(m[1]).beaten_until = w.month + 1;
+        set_labour(&mut w);
+        assert_eq!(w.sim(m[1]).labour, crime::BEATEN_LABOUR);
     }
 
     #[test]
