@@ -87,6 +87,12 @@ impl Policy {
 }
 
 const AMBITION_THRESHOLD: f32 = 50.0;
+/// Share of other networks' harvest the greediest chief asks for.
+const MAX_TRIBUTE: f32 = 0.3;
+/// A head who pays less than this share of what is asked defies the chief.
+const DEFIANCE: f32 = 0.5;
+/// Monthly chance a maximally ambitious chief takes up one head's defiance.
+const CONFRONT_RATE: f64 = 0.2;
 /// Monthly chance that a maximally ambitious, evenly matched sim challenges the chief.
 const CHALLENGE_RATE: f64 = 0.01;
 /// Chance that the loser of a challenge dies of their wounds.
@@ -151,6 +157,9 @@ pub fn politics_stage(world: &mut World) {
     }
     if !moved && world.cfg.challenges {
         moved = challenge_stage(world, &factions);
+    }
+    if !moved {
+        moved = tribute_stage(world, &factions);
     }
     if !moved && !faction_stage(world, &factions, &networks) {
         network::act(world, &factions, &networks);
@@ -575,6 +584,99 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
     }
 }
 
+/// How a network's head shares out its food. The chief's policy may be a
+/// concession to a faction.
+pub fn policy_of(world: &World, head: SimId) -> Policy {
+    if let Some(policy) = world.cfg.forced_policy {
+        policy
+    } else if world.tribe.chief == Some(head) {
+        world.tribe.policy
+    } else {
+        Policy::chosen_by(world.sim(head))
+    }
+}
+
+/// Share of the other networks' harvest a chief asks for: the more ambitious
+/// and the less generous, the more.
+pub fn tribute_rate(chief: &Sim) -> f32 {
+    MAX_TRIBUTE * (chief.t(Trait::Ambition) + 100.0 - chief.t(Trait::Generosity)) / 200.0
+}
+
+/// Share of the tribute asked that a head is ready to pay. Fear of a stronger
+/// chief and loyalty (or kinship) make them pay, grievance makes them hold back.
+fn readiness_to_pay(chief: &Sim, head: &Sim, chief_side: f32, own_side: f32) -> f32 {
+    let fear = chief_side / (chief_side + own_side).max(1.0);
+    let mut bond = head.t(Trait::Loyalty) / 100.0;
+    if social::close_kin(chief, head) {
+        bond = bond.max(social::kin_bias(head));
+    }
+    (fear * (1.0 + bond) / (1.0 + head.grievance)).clamp(0.0, 1.0)
+}
+
+/// Each independent head decides how much of the chief's tribute to pay. The
+/// chief may take up one head's defiance: a generous chief buys them off, one
+/// who is stronger fights them, and a weak one lets it go. Returns whether
+/// anyone's place changed.
+fn tribute_stage(world: &mut World, f: &Factions) -> bool {
+    let Some(chief) = world.tribe.chief.and_then(|c| f.pos_of(c)) else { return false };
+    let chief_id = f.adults[chief];
+    if !world.sim(chief_id).alive {
+        return false;
+    }
+    let chief_side = side_strength(world, f, chief, chief);
+    let mut defiant = Vec::new();
+    for i in (0..f.len()).filter(|&i| i != chief && f.root[i] as usize == i) {
+        let id = f.adults[i];
+        if !world.sim(id).alive {
+            continue;
+        }
+        let own_side = side_strength(world, f, i, i);
+        let pays = readiness_to_pay(world.sim(chief_id), world.sim(id), chief_side, own_side);
+        world.sim_mut(id).pays = pays;
+        world.stats.tribute_months += 1;
+        if pays < DEFIANCE {
+            world.stats.tribute_defied += 1;
+            defiant.push((i, own_side));
+        }
+    }
+    let Some(&(head, own_side)) = defiant.choose(&mut world.rng) else { return false };
+    let nerve = world.sim(chief_id).t(Trait::Ambition) as f64 / 100.0;
+    if !world.cfg.challenges || !world.rng.gen_bool(CONFRONT_RATE * nerve) {
+        return false;
+    }
+    let head_id = f.adults[head];
+    if world.rng.gen_bool(social::generosity_chance(world.sim(chief_id), world.sim(head_id))) {
+        network::buy_off(world, chief_id, head_id);
+        world.stats.defiant_bought_off += 1;
+        return false;
+    }
+    if chief_side <= own_side {
+        return false;
+    }
+    if contest(world, f, chief, head).won {
+        world.stats.defiant_won += 1;
+        take_seat(world, f, head);
+    } else {
+        // Beaten, the head submits: their network becomes part of the chief's.
+        world.stats.defiant_beaten += 1;
+        if world.sim(head_id).alive {
+            social::change_patron(world, head_id, Some(chief_id));
+        }
+    }
+    true
+}
+
+/// Whoever beat the chief takes the seat. Someone nobody follows can bring a
+/// chief down but not lead: the strongest network claims the empty seat.
+fn take_seat(world: &mut World, f: &Factions, winner: usize) {
+    end_reign(world);
+    if f.patron[winner] != social::NONE || !f.clients(winner).is_empty() {
+        install_chief(world, f.adults[winner]);
+    } else {
+        world.stats.depositions += 1;
+    }
+}
+
 fn ambition_drive(ambition: f32) -> f64 {
     ((ambition - AMBITION_THRESHOLD) / (100.0 - AMBITION_THRESHOLD)) as f64
 }
@@ -660,14 +762,7 @@ fn challenge(world: &mut World, f: &Factions, boss: usize, challenger: usize) ->
     }
     if for_seat {
         world.stats.successful_challenges += 1;
-        end_reign(world);
-        // Someone nobody follows can bring a chief down but not lead: the
-        // strongest network claims the empty seat.
-        if inside || !f.clients(challenger).is_empty() {
-            install_chief(world, challenger_id);
-        } else {
-            world.stats.depositions += 1;
-        }
+        take_seat(world, f, challenger);
     }
     true
 }
@@ -1496,6 +1591,69 @@ mod tests {
         let (w, _) = win_the_seat(1, |w, m| follow(w, &m[4..6], m[0]));
         assert_eq!(w.tribe.chief, None);
         assert_eq!(w.stats.depositions, 1);
+    }
+
+    #[test]
+    fn heads_pay_out_of_fear_and_loyalty_and_hold_back_when_aggrieved() {
+        let mut w = world(ElectionMethod::Tournament, 2);
+        let (c, h) = (w.tribe.members[0], w.tribe.members[1]);
+        w.sim_mut(h).traits.set(Trait::Loyalty, 50.0);
+        let pays = |w: &World, chief: f32, own: f32| readiness_to_pay(w.sim(c), w.sim(h), chief, own);
+        let weak = pays(&w, 100.0, 100.0);
+        assert!(pays(&w, 300.0, 100.0) > weak, "a stronger chief gets more");
+        w.sim_mut(h).traits.set(Trait::Loyalty, 90.0);
+        assert!(pays(&w, 100.0, 100.0) > weak, "so does a chief they are loyal to");
+        w.sim_mut(h).grievance = 2.0;
+        assert!(pays(&w, 100.0, 100.0) < DEFIANCE, "an aggrieved head defies");
+    }
+
+    /// Chief m0 with followers faces m5, a head with a grudge, month after
+    /// month until the chief acts.
+    fn defied(generosity: f32, followers: &[usize], theirs: &[usize]) -> (World, Vec<SimId>) {
+        let mut w = world(ElectionMethod::Tournament, 12);
+        let m = w.tribe.members.clone();
+        w.tribe.chief = Some(m[0]);
+        for &id in &m {
+            strength(&mut w, id, 50.0);
+            w.sim_mut(id).traits.set(Trait::Loyalty, 100.0);
+            w.sim_mut(id).traits.set(Trait::KinPreference, 0.0);
+        }
+        w.sim_mut(m[0]).traits.set(Trait::Ambition, 100.0);
+        w.sim_mut(m[0]).traits.set(Trait::Generosity, generosity);
+        for &i in followers {
+            w.sim_mut(m[i]).patron = Some(m[0]);
+        }
+        for &i in theirs {
+            w.sim_mut(m[i]).patron = Some(m[5]);
+        }
+        for _ in 0..100 {
+            w.sim_mut(m[5]).grievance = 10.0;
+            let f = Factions::build(&mut w);
+            let moved = tribute_stage(&mut w, &f);
+            f.release(&mut w);
+            if moved || w.stats.defiant_bought_off > 0 {
+                break;
+            }
+        }
+        (w, m)
+    }
+
+    #[test]
+    fn a_chief_answers_defiance_by_strength_and_generosity() {
+        let (w, m) = defied(100.0, &[1, 2, 3], &[]);
+        assert_eq!(w.stats.defiant_bought_off, 1, "a generous chief buys them off");
+        assert!(w.sim(m[5]).grievance < 10.0);
+
+        let (w, m) = defied(0.0, &[1, 2, 3, 4, 6, 7], &[]);
+        assert_eq!(w.stats.defiant_bought_off, 0);
+        assert_eq!(w.stats.defiant_beaten + w.stats.defiant_won, 1, "a strong one fights");
+        if w.stats.defiant_beaten == 1 && w.sim(m[5]).alive {
+            assert_eq!(w.sim(m[5]).patron, Some(m[0]), "the beaten head becomes a client");
+        }
+
+        let (w, _) = defied(0.0, &[], &[6, 7, 8, 9]);
+        assert_eq!(w.stats.defiant_beaten + w.stats.defiant_won, 0, "a weak one lets it go");
+        assert!(w.stats.tribute_defied > 0);
     }
 
     #[test]

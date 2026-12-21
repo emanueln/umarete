@@ -84,9 +84,9 @@ pub fn print_run(world: &World) {
     );
     println!("Chiefs who died in office: succeeded by custom {}, left no heir {}", s.successions, s.lapses);
     println!(
-        "Chiefs: {} (took the seat by challenge: {}, deposed by someone with no following: {})",
+        "Chiefs: {} (took the seat by force: {}, deposed by someone with no following: {})",
         reigns.len(),
-        s.successful_challenges - s.depositions,
+        s.successful_challenges + s.defiant_won - s.depositions,
         s.depositions
     );
     println!("Average reign: {:.1} years, longest: {:.1} years", mean_years(&reigns), reigns.iter().max().copied().unwrap_or(0) as f32 / 12.0);
@@ -98,6 +98,17 @@ pub fn print_run(world: &World) {
         s.allies_in_challenges as f32 / (s.challenges - s.challenges_accepted).max(1) as f32
     );
     println!("Lone challenges (no one rallied): {} ({} succeeded)", s.lone_challenges, s.lone_successes);
+    println!(
+        "Tribute to chiefs: {:.0} food paid ({:.0}% of what was asked), {:.0} given back to the hungry; {:.0}% of heads defiant in a month",
+        s.tribute_paid,
+        if s.tribute_asked > 0.0 { 100.0 * s.tribute_paid / s.tribute_asked } else { 0.0 },
+        s.relief,
+        pct(s.tribute_defied, s.tribute_months)
+    );
+    println!(
+        "Defiant heads confronted: {} bought off, {} beaten and made clients, {} took the seat",
+        s.defiant_bought_off, s.defiant_beaten, s.defiant_won
+    );
     println!("Concessions won by factions: {} over food, {} over customs", s.concessions, s.custom_concessions);
     println!(
         "Network lending: {:.0} food lent, {:.0} lost to defaults ({:.0}%); marriage alliances formed: {}",
@@ -257,7 +268,7 @@ pub fn print_run(world: &World) {
     let total_months: u32 = s.policy_months.iter().sum();
     let mix: Vec<String> =
         Policy::ALL.iter().map(|p| format!("{} {:.0}%", p.name(), pct(s.policy_months[*p as usize], total_months))).collect();
-    println!("Food policy over time (tribe-months): {}", mix.join(", "));
+    println!("Chiefs' food policy over time (tribe-months; merit when there is no chief): {}", mix.join(", "));
 
     print_founders(world);
     print_lineage(world);

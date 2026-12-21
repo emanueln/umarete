@@ -408,8 +408,9 @@ At the start of each year the weather changes. Then, for each tribe:
 
 1. **Politics**: succession or claims for leadership if there is no chief,
    challenges if there is one; factions press their grievances or split off;
-   some adults reconsider their patron. The chief, if any, picks the food policy.
-2. **Food**: everyone forages, the food is shared out by policy, and the hungry starve.
+   heads decide what tribute to pay the chief; some adults reconsider their patron.
+2. **Food**: everyone forages, the chief collects tribute, each network shares its
+   food by its head's policy, the chief may feed the hungry, and the starving die.
 3. **Deaths**: the dead are removed. Unborn children die with their mothers, and
    widowed partners grieve for 6 months.
 4. **Reproduction**: partnered, fed, fertile women may conceive.
@@ -456,8 +457,8 @@ as food debt; above 2 to 4 months of food, depending on constitution, the sim di
 Eating more than you need rebuilds reserves (down to -1). Anything beyond that
 first repays your debts to your network, then goes into your **network's store**,
 kept by its head. If you follow no one and lead no one, you keep your own. The
-tribe has no store apart from these: the chief's store is the tribe's, and food
-left over when a chief pools the harvest stays with them. Someone who joins a
+tribe has no store apart from these: the chief's store is the tribe's, and
+tribute goes into it. Someone who joins a
 network brings their food along. Stores spoil at `--spoilage` per month.
 
 ## Patronage and factions
@@ -520,7 +521,8 @@ ended.
 
 ## Leadership
 
-A tribe **doesn't need a chief**. Without one, food runs on merit and patronage.
+A tribe **doesn't need a chief**. Without one, each network feeds itself
+and nobody collects tribute.
 
 **Claims**: when a tribe has no chief, the strongest network with at least one
 client claims the seat. Its root needs no ambition or minimum share of the
@@ -621,8 +623,8 @@ and angers them.
 network, an independent head the chief's rule. Each month a person's grievance
 fades by 10% and grows by the mean hunger of their following (themselves
 included), by how far their people's preferred customs are from the ones they
-live under, beyond tolerance, and by 0.2 for heads outside the chief's kin when
-the chief feeds kin first. The chief answers to no one. The conquered start with
+live under, beyond tolerance, and, for independent heads, by 0.3 per unit of food
+the chief took from each of their people last month without giving it back. The chief answers to no one. The conquered start with
 a grievance of 1. It is one scale at every level: it drives challenges, makes
 lieutenants restless and turns networks against the chief.
 
@@ -647,24 +649,49 @@ accepted. Small, kin-dense, intermarried bands score high; large tribes full of
 strangers and aggrieved factions score low. Any link with hardship or success
 has to come out of the simulation itself.
 
-## Food policy
+## Food policy and tribute
 
-The chief's genes decide how food is shared:
+Every head feeds their own network, and their genes decide how:
 
 | Policy | Rule | Chosen when |
 | --- | --- | --- |
 | `need` | Pool all food; feed children, pregnant women and the starving first | generosity ≥ 60 |
-| `kin-first` | The chief's family and direct clients eat first and in full, the chief takes a tribute, the rest is shared | generosity < 50 and (kin preference ≥ 55 or ambition ≥ 60) |
+| `kin-first` | The head's family and direct clients eat first and in full, the head feasts on some, the rest is shared | generosity < 50 and (kin preference ≥ 55 or ambition ≥ 60) |
 | `equal` | Pool all food and share it in proportion to need | generosity ≥ 50 |
-| `merit` | Keep what you gather; parents, then patrons, share surplus; network stores cover shortfalls on credit | otherwise, or no chief |
+| `merit` | Keep what you gather; parents, then patrons, share surplus; the network's store covers shortfalls on credit | otherwise |
 
 Under the pooled policies (`need`, `equal`, `kin-first`), parents first hold back
 up to half of what they gathered, scaled by parental investment, to feed their
 own children. Parental investment also makes mothers wait up to 3 years between
 children. It is a trade-off between many children and well-fed ones, and between
-family and tribe.
+family and network. A household with one adult has nothing to pool. An orphan
+belongs to the network of their eldest adult relative in the tribe.
 
-`--policy` forces one policy for experiments.
+**Tribute**: the chief asks every other head for a share of their network's
+harvest: from nothing up to 30%, the more ambitious and less generous the chief.
+Each head decides how much of that to pay:
+
+`fear × (1 + bond) / (1 + grievance)`, at most all of it, where fear is the
+chief's share of the two sides' combined strength, and the bond is loyalty (or
+kin preference, if stronger, for close kin of the chief).
+
+A head who pays less than half **defies** the chief. Each month the chief may take
+up one head's defiance, more readily the more ambitious they are:
+
+- a generous chief (or close kin) **buys them off** with food, halving their grievance;
+- otherwise a chief whose side is stronger **fights** them, both sides rallying as in
+  a challenge. A beaten head becomes the chief's client, with their whole network.
+  A head who wins takes the seat;
+- a weaker chief lets it go.
+
+**Relief**: a chief who shares also feeds the hungry of other networks from their
+own store, up to a share of it equal to their generosity: `need` the neediest
+first, `equal` everyone alike, `kin-first` only the chief's kin, `merit` nobody.
+A concession to a faction makes the chief share equally, with at least half of
+the store. Relief earns prestige. Food taken and not given back builds
+grievance, so a greedy chief is paid less and less.
+
+`--policy` forces one policy on every head for experiments.
 
 ## Performance
 

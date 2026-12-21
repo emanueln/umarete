@@ -1058,26 +1058,4 @@ mod tests {
         assert!(stored(1) > stored(0), "one knower helps everyone a little");
         assert!(stored(all) > stored(1));
     }
-
-    #[test]
-    fn the_chief_keeps_the_pool_and_networks_keep_their_own() {
-        let cfg = crate::world::Config { starting_population: 6, spoilage: 0.0, ..test_world().cfg };
-        let mut world = World::new(cfg, 5);
-        world.activate(0);
-        let m = world.tribe.members.clone();
-        for &id in &m {
-            world.sim_mut(id).starvation = -1.0;
-        }
-        world.tribe.chief = Some(m[0]);
-        world.tribe.policy = crate::politics::Policy::Equal;
-        world.sim_mut(m[0]).store = 1000.0;
-        world.sim_mut(m[1]).store = 5.0;
-        // A new client's food goes to the head of the network they joined.
-        world.sim_mut(m[2]).patron = Some(m[1]);
-        world.sim_mut(m[2]).store = 3.0;
-        crate::food::food_stage(&mut world);
-        assert!(world.sim(m[0]).store > 900.0, "what is left of the pool is the chief's to keep");
-        assert_eq!(world.sim(m[1]).store, 8.0);
-        assert_eq!(world.sim(m[2]).store, 0.0);
-    }
 }

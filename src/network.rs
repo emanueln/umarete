@@ -16,7 +16,6 @@
 
 use crate::culture::{self, Customs};
 use crate::genes::Trait;
-use crate::politics::Policy;
 use crate::social::{self, Factions, NONE};
 use crate::sim::SimId;
 use crate::world::World;
@@ -27,8 +26,9 @@ use rand::seq::SliceRandom;
 pub const MIN_FOLLOWING: usize = 3;
 /// Monthly retention of grievance.
 const GRIEVANCE_DECAY: f32 = 0.9;
-/// Monthly grievance of heads outside the chief's kin when their kin eat first.
-const EXCLUSION_GRIEVANCE: f32 = 0.2;
+/// Monthly grievance of an independent head per unit of food the chief took
+/// from each of their people without giving it back.
+const TRIBUTE_GRIEVANCE: f32 = 0.3;
 /// Grievance above which a lieutenant counts as restless.
 pub const RESTLESS_THRESHOLD: f32 = 0.5;
 /// Monthly chance a lieutenant at the restlessness threshold moves, before
@@ -123,12 +123,10 @@ pub fn customs_grievance(wanted: Customs, actual: Customs) -> f32 {
 
 /// Everyone holds the one above them to account: a client their network, an
 /// independent head the chief's rule. Grievance grows while their people go
-/// hungry, while the chief feeds kin first, and while they live under customs
-/// their people dislike, and fades otherwise. The chief answers to no one.
+/// hungry, while the chief takes more from them than they get back, and while
+/// they live under customs their people dislike, and fades otherwise. The chief answers to no one.
 pub fn update_grievance(world: &mut World, f: &Factions, networks: &[Network]) {
     let chief = world.tribe.chief;
-    let shut_out = chief.is_some() && world.tribe.policy == Policy::KinFirst;
-    let chief_kin: Vec<SimId> = chief.map(|c| social::kin_of(world, c)).unwrap_or_default();
     let tribal = culture::of(&world.tribe);
     for own in networks {
         let id = f.adults[own.head];
@@ -138,9 +136,9 @@ pub fn update_grievance(world: &mut World, f: &Factions, networks: &[Network]) {
         }
         let independent = own.boss.is_none();
         let customs = if independent { tribal } else { networks[f.root[own.head] as usize].customs };
-        let excluded = if independent && shut_out && !chief_kin.contains(&id) { EXCLUSION_GRIEVANCE } else { 0.0 };
         let sim = world.sim_mut(id);
-        sim.grievance = sim.grievance * GRIEVANCE_DECAY + own.hunger + excluded + customs_grievance(own.customs, customs);
+        let taken = if independent && chief.is_some() { TRIBUTE_GRIEVANCE * sim.taken } else { 0.0 };
+        sim.grievance = sim.grievance * GRIEVANCE_DECAY + own.hunger + taken + customs_grievance(own.customs, customs);
     }
 }
 
@@ -323,7 +321,7 @@ fn give_in(world: &mut World, f: &Factions, l: &Network, boss_id: SimId, about_c
 
 /// A dangerous lieutenant is bought off with up to a month's board from the
 /// patron's own store. Half their grievance remains.
-fn buy_off(world: &mut World, boss_id: SimId, lieutenant_id: SimId) {
+pub(crate) fn buy_off(world: &mut World, boss_id: SimId, lieutenant_id: SimId) {
     let bribe = world.sim(boss_id).store.min(1.0);
     world.sim_mut(boss_id).store -= bribe;
     let lieutenant = world.sim_mut(lieutenant_id);

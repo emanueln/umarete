@@ -159,6 +159,19 @@ pub struct Stats {
     pub successful_challenges: u32,
     /// Chiefs brought down by someone nobody follows, leaving the seat empty.
     pub depositions: u32,
+    /// Food chiefs asked other networks for, what they got, and what they gave
+    /// back to the hungry.
+    pub tribute_asked: f32,
+    pub tribute_paid: f32,
+    pub relief: f32,
+    /// Head-months of paying less than half of what was asked, out of all
+    /// head-months under a chief.
+    pub tribute_defied: u32,
+    pub tribute_months: u32,
+    /// Defiant heads the chief bought off, beat in a fight, or lost the seat to.
+    pub defiant_bought_off: u32,
+    pub defiant_beaten: u32,
+    pub defiant_won: u32,
     /// Challenges for the seat the chief's people accepted without a fight.
     pub challenges_accepted: u32,
     /// Challenges by someone nobody rallied behind.
@@ -569,6 +582,8 @@ impl World {
             wives: Vec::new(),
             patron: None,
             grievance: 0.0,
+            pays: 1.0,
+            taken: 0.0,
             prestige: 0.0,
             store: 0.0,
             debt: 0.0,
