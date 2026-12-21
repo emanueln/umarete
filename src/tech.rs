@@ -338,16 +338,18 @@ const TINKER_RESERVE: f32 = -0.3;
 /// Monthly chance to tinker at inventiveness 100; scales with its square.
 const TINKER_RATE: f64 = 0.5;
 /// Chance that a month of tinkering at inventiveness 50 works out something
-/// as hard as the bow (see `Tech::ease`),
-/// for about one in twenty who tinkered all their life; scales with the square of inventiveness.
-const INVENT_CHANCE: f64 = 1e-4;
+/// as hard as the bow (see `Tech::ease`): about one in thirty-five who tinkered
+/// all their life do. Scales with the square of inventiveness.
+const INVENT_CHANCE: f64 = 6e-5;
 /// Prestige for an invention, and for teaching anyone outside the family.
 const INVENT_PRESTIGE: f32 = 5.0;
 const TEACH_PRESTIGE: f32 = 1.0;
 /// Monthly chance a knower gets an occasion to teach someone in the tribe.
 const SHARE_RATE: f64 = 0.1;
-/// Monthly chance a child picks something up from a parent, at full parental investment.
-const CHILD_LEARN: f64 = 0.03;
+/// Monthly chance a child picks something up from a parent, at full parental
+/// investment: some seven techniques by the time they are grown, if there are
+/// so many to learn. Much less, and what everyone knows is lost in a few generations.
+const CHILD_LEARN: f64 = 0.15;
 /// Monthly chance per pair of neighbouring tribes of an occasion to teach across the border.
 const ABROAD_RATE: f64 = 0.1;
 /// Relation gained when someone teaches a neighbouring tribe.
@@ -959,6 +961,20 @@ mod tests {
     fn invention_chance_scales_with_squared_inventiveness() {
         assert_eq!(invention_chance(0.5, Tech::Bow), INVENT_CHANCE);
         assert_eq!(invention_chance(1.0, Tech::Bow), 4.0 * INVENT_CHANCE);
+    }
+
+    #[test]
+    fn what_everyone_knows_is_passed_on() {
+        let mut w = World::new(crate::world::Config { years: 80, ..Default::default() }, 901);
+        let known = with(&[Tech::Cordage, Tech::SpearThrower, Tech::GrindingStone, Tech::Smoking, Tech::Bow]);
+        for s in &mut w.sims {
+            s.knows |= known;
+        }
+        w.run();
+        let adults: Vec<_> = w.population().filter(|s| s.is_adult()).collect();
+        let share = |t| adults.iter().filter(|s| knows(s.knows, t)).count() as f32 / adults.len() as f32;
+        assert!(share(Tech::Cordage) > 0.75, "{}", share(Tech::Cordage));
+        assert!(share(Tech::Bow) > 0.35, "though it takes two others first: {}", share(Tech::Bow));
     }
 
     #[test]

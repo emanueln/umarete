@@ -910,24 +910,25 @@ materials when the tribe's custom allows it and their store can pay; the
 tinkerer's food debt is left alone. Whether valuing innovation pays is left for
 the simulation to answer. It is aimed
 at a random technique the sim doesn't know but could (its prerequisites known),
-and succeeds with a chance of `0.0001 × ease × (inventiveness / 50)²`. At ease 1 and
-inventiveness 50, about one in twenty of those who tinkered all their life get there.
+and succeeds with a chance of `0.00006 × ease × (inventiveness / 50)²`. At ease 1 and
+inventiveness 50, about one in thirty-five of those who tinkered all their life get there.
 How easy a technique is roughly follows when people really came to it:
 
 | Ease | Techniques | Half of worlds had it by year |
 | --- | --- | --- |
-| 5 | cordage | 41 |
-| 4 | smoking and drying, controlled fire | 17, 35 |
-| 3 | herbal medicine, grinding stone, sewn clothing | 42, 55, 166 |
-| 2 | spear-thrower, granaries | 74, not in 1,000 |
-| 1.5 | shield, nets | 204, 296 |
-| 1 | fortifications, bow | 277, 679 |
-| 0.5 | cultivation, animal husbandry, armor | 565, 580, not in 1,000 |
-| 0.15 | bronze weapon | not in 1,000 (3 worlds of 12, the first in year 249) |
+| 5 | cordage | 43, 34 |
+| 4 | smoking and drying; controlled fire | 28, 54; 39, 41 |
+| 3 | herbal medicine; grinding stone; sewn clothing | 48, 51; 71, 43; 176, 141 |
+| 2 | spear-thrower; granaries | 65, 55; 753, 869 |
+| 1.5 | shield; nets | 179, 284; 198, 286 |
+| 1 | fortifications; bow | 435, 325; 356, 488 |
+| 0.5 | cultivation; animal husbandry; armor | 420, 594; 379, 601; 665, 746 |
+| 0.15 | bronze weapon | never in 1,000, 936 |
 
-(12 runs of 1,000 years. What a technique builds on has to come first, so
-granaries are late though they are easy.) Five in twelve got more than a twentieth of
-their food from fields at the end.
+(Two sets of 24 runs of 1,000 years, to show how much is luck. What a technique
+builds on has to come first, so granaries are late though they are easy.) Of the 48 worlds 39
+found cultivation and 26 bronze, and 31 got more than a twentieth of their food from
+fields at the end.
 Figures elsewhere in this document from long runs are from when inventing
 was ten times as likely, so farming began far sooner in them. An inventor gains prestige. The first person
 to invent each technique, and their tribe, are recorded in the report.
@@ -965,6 +966,11 @@ kin_preference)`, higher for friends. Children pick things up from their
 parents, more often the more the parent invests in them and the more free time
 their parents have. A learner takes in one
 technique per lesson, with a chance of `0.3 + 0.5 × inventiveness / 100`.
+A child has such a lesson in up to 15% of months, more with parents who have time, and so grows up
+with some seven techniques if there are that many to learn. What the parents know mostly
+lives on: about 9 in 10 adults know cordage. With a fifth as many lessons,
+half did, and techniques that build on others, like the bow, died out within two
+centuries even where everyone had known them.
 Teaching anyone outside the family earns prestige, and teaching another tribe
 warms relations.
 
