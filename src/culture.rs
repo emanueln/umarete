@@ -214,6 +214,7 @@ mod tests {
             challenges: false,
             mutation_rate: 0.01,
             spoilage: 0.05,
+            farming: true,
         };
         let mut w = World::new(cfg, 1);
         w.activate(0);

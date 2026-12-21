@@ -5,6 +5,7 @@
 //! also comes earlier or later from region to region. A tribe's carrying
 //! capacity is the sum of its parcels' yields.
 
+use crate::farm;
 use rand::Rng;
 
 pub const NO_OWNER: u32 = u32::MAX;
@@ -35,6 +36,8 @@ pub struct Land {
     anomaly: Vec<f32>,
     /// Each parcel's offset of the seasons, in months.
     season_phase: Vec<f32>,
+    /// Plots cleared for farming on each parcel (see `farm`).
+    pub plots: Vec<u32>,
     /// Id of the tribe holding each parcel, or NO_OWNER.
     pub owner: Vec<u32>,
 }
@@ -49,6 +52,7 @@ impl Land {
             weather: vec![1.0; n],
             anomaly: vec![0.0; n],
             season_phase: vec![0.0; n],
+            plots: vec![0; n],
             owner: vec![NO_OWNER; n],
         };
         land.season_phase = land.regional_noise(rng).into_iter().map(|v| v * SEASON_SHIFT).collect();
@@ -120,11 +124,11 @@ impl Land {
 
     /// The season across a tribe's land, weighted by what each parcel yields.
     pub fn season_of(&self, cells: &[usize], month: u32) -> f32 {
-        let total = self.capacity_of(cells);
+        let total = self.wild_capacity(cells);
         if total <= 0.0 {
             return 1.0;
         }
-        cells.iter().map(|&c| self.yield_of(c) * self.season(c, month)).sum::<f32>() / total
+        cells.iter().map(|&c| self.wild_yield(c) * self.season(c, month)).sum::<f32>() / total
     }
 
     /// Centre of a set of parcels, in parcel coordinates.
@@ -157,9 +161,31 @@ impl Land {
         out
     }
 
-    /// This year's carrying capacity of a parcel.
+    /// How many people a parcel's wild food feeds this year: what is left of it
+    /// after clearing.
+    fn wild_yield(&self, c: usize) -> f32 {
+        let wild = 1.0 - self.plots[c] as f32 * farm::WILD_PER_PLOT / self.parcel_capacity;
+        self.parcel_capacity * self.fertility[c] * self.weather[c] * wild
+    }
+
+    /// This year's carrying capacity of a parcel: wild food and crops.
     pub fn yield_of(&self, c: usize) -> f32 {
-        self.parcel_capacity * self.fertility[c] * self.weather[c]
+        let crops = self.plots[c] as f32 * farm::CROP_PER_PLOT * farm::crop_yield(self.fertility[c], self.weather[c]);
+        self.wild_yield(c) + crops
+    }
+
+    pub fn wild_capacity(&self, cells: &[usize]) -> f32 {
+        cells.iter().map(|&c| self.wild_yield(c)).sum()
+    }
+
+    /// Plots that can still be cleared on a parcel.
+    pub fn room(&self, c: usize) -> u32 {
+        ((farm::MAX_CLEARED * self.parcel_capacity / farm::WILD_PER_PLOT) as u32).saturating_sub(self.plots[c])
+    }
+
+    /// How far the seasons are shifted across a set of parcels, on average.
+    pub fn mean_phase(&self, cells: &[usize]) -> f32 {
+        cells.iter().map(|&c| self.season_phase[c]).sum::<f32>() / cells.len().max(1) as f32
     }
 
     pub fn capacity_of(&self, cells: &[usize]) -> f32 {

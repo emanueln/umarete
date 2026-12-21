@@ -47,9 +47,9 @@ The Python version gave children the *average* of their parents' genes. That
 blending wipes out variation within a few generations, which is why every sim
 ended up with identical stats. Mendelian inheritance keeps variation alive.
 
-## Hunter-gatherers on a land grid
+## A land grid
 
-The model is pitched at hunter-gatherer bands for now; agriculture comes later.
+Everyone starts out as a hunter-gatherer; farming has to be invented (see Farming).
 
 The land is a `--grid` × `--grid` square of parcels. Each parcel has a
 **fertility** (smoothed noise, so good and poor land come in patches, normalised
@@ -73,6 +73,48 @@ Each founding tribe settles a fertile parcel and enough land around it to feed
   (a migration), or else carves a share of the parent's parcels in proportion to
   its numbers. Relations between the two start at neutral.
 - A tribe that dies out leaves its parcels open.
+
+## Farming
+
+A household that knows **cultivation** may clear plots on its tribe's land. An
+average plot costs the wild food of 0.25 people and feeds 1 in an average year.
+Up to 60% of a parcel can be cleared. Crops need good soil and good weather more
+than wild food does: yield goes by fertility to the power 1.5, and a dry year
+cuts crops 1.5 times as deep.
+
+**Whether to farm** is each household's own choice, made once a year before
+sowing. It compares what its foraging has brought in lately with what it needs. If that
+falls short of 1.2 times its needs, and a plot brings in more than the foraging
+time it costs, it aims for enough plots to make up the difference, clearing at most 2
+new ones a year. A household that gathers plenty doesn't bother, and one that no
+longer needs its plots lets them go back to the wild. So farming spreads where
+land is crowded and fertile.
+
+**The farming year** runs 8 months from sowing, so that the harvest comes in just
+before the local lean season. A growing plot takes a quarter of one adult's
+month, taken out of foraging, up to three quarters of anyone's time. Neglected
+crops (a new baby, tinkering, a death) yield less.
+
+**Grain** goes into the household's own granary, not the network's store. It is
+eaten in even monthly rations until the next harvest, with a little kept back.
+A ration joins what the household gathered that month, so it is shared, taxed and
+stored like any other food. Grain spoils like other stores (`--spoilage`), or at
+1% a month where someone in the household knows **granaries**. Raiders carry
+grain off along with the stores.
+
+**Fields belong to the household** that works them. When their holder dies they
+go, with the grain, to the partner if there are children still to raise, else to
+the eldest adult child, the partner, or the patron. Plots on land that changes
+hands, or that their holder moves away from, go back to the wild. A tribe doesn't
+abandon a farmed parcel when it shifts its range, and what its fields yield
+counts towards how many people its land feeds.
+
+**Learning**: spouses and children over 6 pick up what the household knows by
+working alongside (3% a month). Before sowing, a household short of food may ask
+one of the tribe's farmers to show them, who agrees as with any teaching (see
+Technology).
+
+`--no-farming` keeps everyone foraging, for comparison.
 
 ## Between tribes
 
@@ -314,8 +356,8 @@ selection on men (for strength, say) acts on women equally.
 
 ## Technology
 
-Techniques are known by individuals, not tribes. There are eight, at the
-hunter-gatherer level:
+Techniques are known by individuals, not tribes. There are ten: eight at the
+hunter-gatherer level, and two that make farming possible.
 
 Knowing a technique is the skill to make and use its products, not the thing
 itself. The spear-thrower, bow, nets, grinding stone and sewn clothing must
@@ -325,8 +367,8 @@ for life. Parents build garments for their children. Cordage, smoking and
 herbalism are skills without objects.
 
 Food bonuses raise the share of the harvest a forager gets with their tools —
-and nothing else: the land yields what it yields, and skill takes a bigger
-slice of it.
+and nothing else: wild land yields what it yields, and skill takes a bigger
+slice of it. Only farming gets more food from the land.
 
 | Technique | Needs | Effect of knowledge and, where needed, its product |
 | --- | --- | --- |
@@ -338,6 +380,8 @@ slice of it.
 | smoking and drying | | Stored food spoils more slowly the more of the tribe's adults know it, down to half the rate |
 | herbal medicine | | If the sim, their partner or a parent knows it: childbirth risk x0.6, old-age risk x0.8 |
 | sewn clothing | cordage | Food need x0.93 while a garment is held |
+| cultivation | grinding stone | The household can farm (see Farming) |
+| granaries | cultivation | The household's grain spoils at 1% a month |
 
 **Invention**: each month a well-fed adult (with at least 0.3 months of food in
 reserve) may tinker, with a chance of `0.5 × (inventiveness / 100)² × zeal`,
@@ -410,7 +454,7 @@ At the start of each year the weather changes. Then, for each tribe:
 1. **Politics**: succession or claims for leadership if there is no chief,
    challenges if there is one; factions press their grievances or split off;
    heads decide what tribute to pay the chief; some adults reconsider their patron.
-2. **Food**: everyone forages, the chief collects tribute, each network shares its
+2. **Food**: fields are sown, tended or harvested, everyone forages, the chief collects tribute, each network shares its
    food by its head's policy, the chief may feed the hungry, and the starving die.
 3. **Deaths**: the dead are removed. Unborn children die with their mothers, and
    widowed partners grieve for 6 months.

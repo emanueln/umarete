@@ -249,6 +249,7 @@ mod tests {
             challenges: true,
             mutation_rate: 0.01,
             spoilage: 0.05,
+            farming: true,
         };
         let mut w = World::new(cfg, 3);
         let mut other = Tribe::new(1, ElectionMethod::Tournament);
@@ -280,6 +281,7 @@ mod tests {
             challenges: true,
             mutation_rate: 0.01,
             spoilage: 0.05,
+            farming: true,
         };
         let mut w = World::new(cfg, 3);
         let (a, b) = (w.tribes[0].members[0], w.tribes[0].members[1]);

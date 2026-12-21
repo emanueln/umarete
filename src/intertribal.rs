@@ -187,7 +187,7 @@ fn born_count(world: &World, t: usize) -> usize {
 }
 
 /// Crowded tribes claim open land next to them. Once a year, a band may also
-/// abandon its poorest parcel for better open land beside its range.
+/// abandon its poorest parcel, if nobody farms it, for better open land beside its range.
 fn expand_and_shift(world: &mut World) {
     for t in 0..world.tribes.len() {
         let territory = world.land.capacity_of(&world.tribes[t].cells);
@@ -203,7 +203,7 @@ fn expand_and_shift(world: &mut World) {
         if world.month.is_multiple_of(12) && world.tribes[t].cells.len() > 1 {
             let land = &world.land;
             let cells = &world.tribes[t].cells;
-            let worst = (0..cells.len()).min_by(|&a, &b| land.fertility[cells[a]].total_cmp(&land.fertility[cells[b]]));
+            let worst = (0..cells.len()).filter(|&i| land.plots[cells[i]] == 0).min_by(|&a, &b| land.fertility[cells[a]].total_cmp(&land.fertility[cells[b]]));
             if let (Some(w), Some(&best)) = (worst, frontier.first())
                 && land.fertility[best] > land.fertility[cells[w]] * 1.2
             {
@@ -243,9 +243,9 @@ fn land_motive(world: &World, a: usize, b: usize) -> Option<(usize, f32)> {
     (want > 0.0).then_some((cell, want))
 }
 
-/// Food a raid could carry off: everything its networks have stored.
+/// Food a raid could carry off: everything its networks and farmers have stored.
 fn stores(world: &World, t: usize) -> f32 {
-    world.tribes[t].members.iter().map(|&id| world.sim(id).store).sum::<f32>()
+    world.tribes[t].members.iter().map(|&id| world.sim(id).store + world.sim(id).grain).sum::<f32>()
 }
 
 /// Strength a tribe can expect to field in its own defence.
@@ -566,7 +566,9 @@ fn plunder(world: &mut World, a: usize, b: usize, leader: SimId, party: &[SimId]
     if available > 0.0 && take > 0.0 {
         let fraction = take / available;
         for &id in &world.tribes[b].members.clone() {
-            world.sim_mut(id).store *= 1.0 - fraction;
+            let s = world.sim_mut(id);
+            s.store *= 1.0 - fraction;
+            s.grain *= 1.0 - fraction;
         }
         let keeper = social::leader_of(world, leader);
         world.sim_mut(keeper).store += take;
@@ -1082,6 +1084,7 @@ mod tests {
             challenges: true,
             mutation_rate: 0.01,
             spoilage: 0.05,
+            farming: true,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -1447,6 +1450,7 @@ mod tests {
             challenges: true,
             mutation_rate: 0.01,
             spoilage: 0.05,
+            farming: true,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();

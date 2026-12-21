@@ -3,6 +3,7 @@
 mod combat;
 mod culture;
 mod exchange;
+mod farm;
 mod food;
 mod genes;
 mod intertribal;
@@ -77,6 +78,9 @@ struct Cli {
     /// Share of the food store that spoils each month.
     #[arg(long, default_value_t = 0.05)]
     spoilage: f32,
+    /// Keep everyone foraging: cultivation is never invented.
+    #[arg(long)]
+    no_farming: bool,
     /// Write the yearly time series of every run to this CSV file.
     #[arg(long)]
     csv: Option<PathBuf>,
@@ -106,6 +110,7 @@ fn main() -> std::io::Result<()> {
                 challenges: !cli.no_challenges,
                 mutation_rate: cli.mutation_rate,
                 spoilage: cli.spoilage,
+                farming: !cli.no_farming,
             };
             (0..cli.runs as u64).map(move |i| (cfg.clone(), cli.seed + i))
         })

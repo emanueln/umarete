@@ -8,7 +8,7 @@
 use crate::genes::Trait;
 use crate::politics::{self, Policy};
 use crate::sim::{DeathCause, SimId, ages, base_hunger};
-use crate::{culture, social};
+use crate::{culture, farm, social};
 use crate::tech::{self, Tech};
 use crate::world::World;
 use rand::Rng;
@@ -38,7 +38,7 @@ const CONCEDED_RELIEF: f32 = 0.5;
 /// Food a unit of carrying capacity yields per month: about what the average
 /// member (children included) eats, so a tribe's territory is how many people
 /// its land feeds.
-const FOOD_PER_CAPACITY: f32 = 0.85;
+pub const FOOD_PER_CAPACITY: f32 = 0.85;
 
 /// What each member gathers. The land gives diminishing returns: the harvest
 /// approaches the land's yield as effort grows, so more or better foragers
@@ -92,6 +92,13 @@ pub fn food_stage(world: &mut World) {
     }
     let needs: Vec<f32> = members.iter().map(|&id| need(world, id)).collect();
     let mut production = harvest(world, &members);
+    for (&id, &amount) in members.iter().zip(&production) {
+        world.stats.foraged += amount as f64;
+        world.sim_mut(id).note_foraged(amount);
+    }
+    for (food, ration) in production.iter_mut().zip(farm::rations(world, &members)) {
+        *food += ration;
+    }
     let recovery: Vec<f32> = members.iter().map(|&id| (world.sim(id).starvation + 1.0).max(0.0)).collect();
     // Dense SimId -> member position table, reused across months to avoid
     // rebuilding a hash map every month (that was most of the runtime).
@@ -672,6 +679,7 @@ mod tests {
             challenges: false,
             mutation_rate: 0.01,
             spoilage: 0.0,
+            farming: true,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

@@ -6,7 +6,7 @@ use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sex, Sim, SimId, ages};
 use crate::land::{Land, NO_OWNER};
 use crate::tech::{self, Tech};
-use crate::{culture, exchange, food, intertribal, life, politics};
+use crate::{culture, exchange, farm, food, intertribal, life, politics};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -33,6 +33,8 @@ pub struct Config {
     pub mutation_rate: f64,
     /// Fraction of the communal food store that rots each month.
     pub spoilage: f32,
+    /// Whether farming can be invented.
+    pub farming: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -45,7 +47,7 @@ pub struct Tribe {
     pub founding: Option<(u32, usize)>,
     /// Living members, including the unborn.
     pub members: Vec<SimId>,
-    /// This year's carrying capacity of the tribe's land.
+    /// How many people the wild food on the tribe's land feeds this year.
     pub territory: f32,
     /// How a successor is picked when a chief dies and leaves an heir.
     pub election: ElectionMethod,
@@ -117,6 +119,9 @@ pub struct YearSnapshot {
     pub trait_means: [f32; Trait::COUNT],
     /// Each founding tribe's share of the living, by tribe line and by ancestry (see `World::founder_shares`).
     pub founder_shares: Vec<(f32, f32)>,
+    /// Share of the year's food that was farmed, and of adults working fields.
+    pub farmed: f32,
+    pub farmers: f32,
     /// Techniques known per adult, on average.
     pub techs: f32,
     /// Share of adults in food debt, and share with full reserves, averaged over the year's months.
@@ -298,6 +303,15 @@ pub struct Stats {
     /// Techniques taught, by bond (see `tech::Bond`), and picked up by children from parents.
     pub taught: [u32; 4],
     pub child_learned: u32,
+    /// Techniques picked up by working a household's fields.
+    pub field_learned: u32,
+    /// Food foraged and harvested over the run, plots cleared and inherited,
+    /// and the first tribe to sow a field, with the year.
+    pub foraged: f64,
+    pub crops: f64,
+    pub plots_cleared: u32,
+    pub plots_inherited: u32,
+    pub first_farm: Option<(u32, String)>,
     /// Artifacts made over the run, and units worn out with use.
     pub goods_built: u32,
     pub goods_worn: u32,
@@ -387,6 +401,8 @@ pub struct World {
     pub index_scratch: Vec<u32>,
     /// Sums over this year's months of the share of adults hungry and well fed.
     year_hunger: (f32, f32),
+    /// Food foraged and harvested up to the last yearly record.
+    food_recorded: (f64, f64),
 }
 
 impl World {
@@ -410,6 +426,7 @@ impl World {
             stats: Stats::default(),
             index_scratch: Vec::new(),
             year_hunger: (0.0, 0.0),
+            food_recorded: (0.0, 0.0),
             cfg,
         };
         let starts = world.starting_parcels();
@@ -604,6 +621,10 @@ impl World {
             knows: 0,
             goods: [0; tech::Artifact::COUNT],
             tinkering: false,
+            farming: 0.0,
+            fields: Vec::new(),
+            grain: 0.0,
+            foraged: 0.0,
             labour: 1.0,
             sits_out: false,
             gift_partners: Vec::new(),
@@ -697,9 +718,10 @@ impl World {
         if self.month.is_multiple_of(12) {
             self.land.new_year(&mut self.rng);
         }
+        farm::survey(self);
         for t in 0..self.tribes.len() {
             self.activate(t);
-            self.tribe.territory = self.land.capacity_of(&self.tribe.cells);
+            self.tribe.territory = self.land.wild_capacity(&self.tribe.cells);
             self.tribe.standing =
                 crate::marriage::standing(self, &self.tribe.members, self.tribe.chief).into_iter().collect();
             let (mean_ancestry, mean_kin_preference) = self.tribe_means(&self.tribe.members);
@@ -708,6 +730,7 @@ impl World {
             life::ease_mothers(self);
             politics::politics_stage(self);
             tech::tech_stage(self);
+            farm::farm_stage(self);
             food::food_stage(self);
             life::handle_deaths(self);
             life::reproduction_stage(self);
@@ -858,6 +881,12 @@ impl World {
         let married: Vec<_> = men.iter().filter(|s| s.partner.is_some()).collect();
         let polygynous_men = married.iter().filter(|s| !s.wives.is_empty()).count() as f32 / married.len().max(1) as f32;
         let unmarried_men = (men.len() - married.len()) as f32 / men.len().max(1) as f32;
+        let farmers = adults.iter().filter(|s| !s.fields.is_empty() || s.partner.is_some_and(|p| !self.sim(p).fields.is_empty())).count();
+        let farmers = farmers as f32 / adults.len().max(1) as f32;
+        let wild = (self.stats.foraged - self.food_recorded.0) as f32;
+        let crops = (self.stats.crops - self.food_recorded.1) as f32;
+        let farmed = crops / (wild + crops).max(1.0);
+        self.food_recorded = (self.stats.foraged, self.stats.crops);
         let largest = self.tribes.iter().max_by_key(|t| t.members.len());
         self.stats.yearly.push(YearSnapshot {
             year: self.month / 12,
@@ -867,6 +896,8 @@ impl World {
             policy: largest.map(|t| t.policy).unwrap_or(Policy::Merit),
             trait_means,
             founder_shares,
+            farmed,
+            farmers,
             techs,
             hungry,
             well_fed,
@@ -903,6 +934,7 @@ mod tests {
             challenges: true,
             mutation_rate: 0.01,
             spoilage: 0.05,
+            farming: true,
         };
         World::new(cfg, 5)
     }

@@ -1,4 +1,4 @@
-//! Hunter-gatherer technology: invention, crafting, use, and how knowledge spreads.
+//! Technology: invention, crafting, use, and how knowledge spreads.
 //!
 //! Knowledge belongs to individuals, not tribes. Inventive sims spend time and
 //! food tinkering for a very small chance of inventing something; whoever knows
@@ -23,6 +23,8 @@ pub enum Tech {
     Smoking,
     Herbalism,
     Clothing,
+    Cultivation,
+    Granary,
 }
 
 /// A physical thing made with a craft, held and used one at a time.
@@ -105,7 +107,7 @@ pub fn has(goods: &[u8; Artifact::COUNT], artifact: Artifact) -> bool {
 pub type Knowledge = u16;
 
 impl Tech {
-    pub const COUNT: usize = 8;
+    pub const COUNT: usize = 10;
     pub const ALL: [Tech; Tech::COUNT] = [
         Tech::Cordage,
         Tech::SpearThrower,
@@ -115,6 +117,8 @@ impl Tech {
         Tech::Smoking,
         Tech::Herbalism,
         Tech::Clothing,
+        Tech::Cultivation,
+        Tech::Granary,
     ];
 
     pub fn name(self) -> &'static str {
@@ -127,6 +131,8 @@ impl Tech {
             Tech::Smoking => "smoking and drying",
             Tech::Herbalism => "herbal medicine",
             Tech::Clothing => "sewn clothing",
+            Tech::Cultivation => "cultivation",
+            Tech::Granary => "granaries",
         }
     }
 
@@ -135,6 +141,8 @@ impl Tech {
         match self {
             Tech::Bow => &[Tech::SpearThrower, Tech::Cordage],
             Tech::Nets | Tech::Clothing => &[Tech::Cordage],
+            Tech::Cultivation => &[Tech::GrindingStone],
+            Tech::Granary => &[Tech::Cultivation],
             _ => &[],
         }
     }
@@ -142,6 +150,11 @@ impl Tech {
     fn bit(self) -> Knowledge {
         1 << self as u16
     }
+}
+
+/// Knowledge of just these techniques.
+pub fn with(techs: &[Tech]) -> Knowledge {
+    techs.iter().fold(0, |k, t| k | t.bit())
 }
 
 pub fn knows(k: Knowledge, t: Tech) -> bool {
@@ -405,7 +418,10 @@ pub fn tech_stage(world: &mut World) {
         let inv = (s.t(Trait::Inventiveness) / 100.0) as f64;
         let known = s.knows;
         // With nothing left to work out, there is nothing to tinker with.
-        let options: Vec<Tech> = Tech::ALL.into_iter().filter(|&t| can_learn(known, t)).collect();
+        let options: Vec<Tech> = Tech::ALL
+            .into_iter()
+            .filter(|&t| can_learn(known, t) && (world.cfg.farming || t != Tech::Cultivation))
+            .collect();
         if options.is_empty() {
             continue;
         }
@@ -550,6 +566,22 @@ fn teach(world: &mut World, teacher: SimId, learner: SimId, willing: f64) -> boo
     }
 }
 
+/// Someone asks to be shown one technique in particular. Returns whether they
+/// learned it.
+pub fn show(world: &mut World, teacher: SimId, learner: SimId, t: Tech) -> bool {
+    let (bond, willing) = willingness(world, teacher, learner);
+    let aptitude = 0.3 + 0.5 * world.sim(learner).t(Trait::Inventiveness) as f64 / 100.0;
+    if !world.rng.gen_bool((willing * aptitude).clamp(0.0, 1.0)) {
+        return false;
+    }
+    world.sim_mut(learner).knows |= t.bit();
+    world.stats.taught[bond as usize] += 1;
+    if bond != Bond::Kin {
+        world.sim_mut(teacher).prestige += TEACH_PRESTIGE;
+    }
+    true
+}
+
 /// Teaching across borders: now and then someone meets a member of a
 /// neighbouring tribe that isn't hostile. Generous people who don't favour
 /// their own share what they know, more readily with friends.
@@ -636,6 +668,7 @@ mod tests {
             challenges: false,
             mutation_rate: 0.01,
             spoilage: 1.0,
+            farming: true,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);

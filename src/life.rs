@@ -36,6 +36,7 @@ pub fn handle_deaths(world: &mut World) {
             }
         }
         world.stats.defaulted += debt;
+        crate::farm::inherit(world, id);
         // An unborn child dies with its mother.
         if let Some(fetus) = world.sim(id).carrying {
             world.kill(fetus, DeathCause::MotherDied);
@@ -463,6 +464,7 @@ mod tests {
             challenges: false,
             mutation_rate: 0.01,
             spoilage: 0.05,
+            farming: true,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -826,6 +828,7 @@ mod tests {
             challenges: false,
             mutation_rate: 0.01,
             spoilage: 0.05,
+            farming: true,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -857,6 +860,7 @@ mod tests {
             challenges: true,
             mutation_rate: 0.01,
             spoilage: 0.05,
+            farming: true,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

@@ -2,7 +2,7 @@
 
 A simulation of life, adaptation and reproduction.
 
-Sims carry Mendelian genes, forage, pair up, have children and die. Tribes choose
+Sims carry Mendelian genes, forage, learn to farm, pair up, have children and die. Tribes choose
 chiefs through inheritance and custom, heads feed their
 networks and pay the chief tribute, or refuse it, and ambitious sims fight for the seat.
 Run it many times and watch which individual and cultural traits win out.
@@ -40,8 +40,9 @@ cargo run --release -- --runs 200 --years 500
 # Compare every election method, 100 runs each (in parallel), saving yearly data
 cargo run --release -- --election all --runs 100 --years 500 --csv runs.csv
 
-# Experiments: force a food policy, turn off challenges
+# Experiments: force a food policy, turn off challenges, or keep everyone foraging
 cargo run --release -- --policy need --no-challenges
+cargo run --release -- --no-farming
 ```
 
 Runs are reproducible: the same `--seed` gives the same result.

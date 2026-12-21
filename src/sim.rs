@@ -1,5 +1,6 @@
 //! Individual sims. All ages are in months.
 
+use crate::farm::Field;
 use crate::genes::{Genome, Trait, Traits};
 use crate::tech::{self, Knowledge};
 
@@ -118,6 +119,13 @@ pub struct Sim {
     pub goods: [u8; tech::Artifact::COUNT],
     /// Spending part of this month tinkering or crafting instead of foraging.
     pub tinkering: bool,
+    /// Share of this month spent working fields (see `farm`).
+    pub farming: f32,
+    /// Fields this sim's household works, and the grain they brought in.
+    pub fields: Vec<Field>,
+    pub grain: f32,
+    /// What a full month of foraging has brought this sim lately.
+    pub foraged: f32,
     /// This sim's own views of the customs (see `culture`).
     pub norms: crate::culture::Customs,
     /// Share of this sim's ancestry from each founding tribe.
@@ -174,6 +182,7 @@ impl Sim {
     pub fn effort(&self, hunting_weight: f32) -> f32 {
         let hunting = 1.0 + hunting_weight * (0.3 * (self.t(Trait::Strength) + self.t(Trait::Dexterity)) / 200.0 - 0.15);
         let time = if self.tinkering { 1.0 - tech::TINKER_TIME } else { 1.0 };
+        let time = time * (1.0 - self.farming);
         let skill = self.t(Trait::FoodSkill) / EFFORT_PER_SKILL * hunting * time * self.labour;
         if self.age < ages::FORAGING {
             0.0
@@ -182,6 +191,18 @@ impl Sim {
         } else {
             skill
         }
+    }
+
+    /// Remember what foraging brings, as a running average of about a year.
+    pub fn note_foraged(&mut self, amount: f32) {
+        let full = amount / (1.0 - self.farming).max(0.25);
+        self.foraged = if self.foraged == 0.0 { full } else { self.foraged + (full - self.foraged) / 12.0 };
+    }
+
+    /// Share of a month's work this sim can put into fields, after tinkering
+    /// and looking after a baby.
+    pub fn spare_time(&self) -> f32 {
+        self.labour * if self.tinkering { 1.0 - tech::TINKER_TIME } else { 1.0 }
     }
 
     /// Physical condition multiplier: grows through childhood, peaks, then declines.
@@ -285,6 +306,10 @@ mod tests {
             knows: 0,
             goods: [0; tech::Artifact::COUNT],
             tinkering: false,
+            farming: 0.0,
+            fields: Vec::new(),
+            grain: 0.0,
+            foraged: 0.0,
             labour: 1.0,
             sits_out: false,
             gift_partners: Vec::new(),
@@ -352,6 +377,10 @@ mod tests {
             knows: 0,
             goods: [0; tech::Artifact::COUNT],
             tinkering: false,
+            farming: 0.0,
+            fields: Vec::new(),
+            grain: 0.0,
+            foraged: 0.0,
             labour: 1.0,
             sits_out: false,
             gift_partners: Vec::new(),
