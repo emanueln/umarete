@@ -236,6 +236,9 @@ pub struct Stats {
     /// Captives whose captor died: passed to an heir, or set free.
     pub captives_inherited: u32,
     pub captives_freed: u32,
+    /// Captives bought back from their holders, and the food their rescuers paid.
+    pub ransoms: u32,
+    pub ransom_food: f32,
     pub loot: f32,
     pub conquests: u32,
     pub conquests_failed: u32,
@@ -562,6 +565,7 @@ impl World {
             debt: 0.0,
             credit: 0.5,
             bound_until: 0,
+            captured_from: None,
             settled_until: 0,
             knows: 0,
             tinkering: false,

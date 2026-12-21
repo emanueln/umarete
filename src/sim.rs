@@ -104,6 +104,8 @@ pub struct Sim {
     pub credit: f32,
     /// A captive is bound to their captor as a client until this month.
     pub bound_until: u32,
+    /// The adult and tribe a captive was taken from, for ransoms.
+    pub captured_from: Option<(SimId, u32)>,
     /// Newcomers to a tribe stay put at least until this month.
     pub settled_until: u32,
     /// Techniques this sim knows (see `tech`).
@@ -266,6 +268,7 @@ mod tests {
             debt: 0.0,
             credit: 0.5,
             bound_until: 0,
+            captured_from: None,
             settled_until: 0,
             knows: 0,
             tinkering: false,
@@ -328,6 +331,7 @@ mod tests {
                 debt: 0.0,
                 credit: 0.5,
                 bound_until: 0,
+                captured_from: None,
                 settled_until: 0,
             knows: 0,
             tinkering: false,

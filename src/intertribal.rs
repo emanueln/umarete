@@ -62,6 +62,12 @@ const CAPTIVE_MIN_AGE: u32 = ages::FORAGING;
 /// Chance each captive taken is a girl or young woman, if there is one to take.
 const FEMALE_CAPTIVES: f64 = 0.8;
 const BOND_MONTHS: u32 = 120;
+/// Food paid per month of bondage left: a fresh captive costs up to 6 food.
+const RANSOM_PER_MONTH: f32 = 0.05;
+/// Monthly chance an affordable ransom is offered, weighted by kinship or loyalty.
+const RANSOM_OFFER: f64 = 0.15;
+/// Relation gained when a captive is bought back from another tribe.
+const RANSOM_WARMTH: f32 = 0.01;
 /// Relation damage from a raid or war, and the warmth a marriage brings.
 const RAID_HOSTILITY: f32 = 0.5;
 const MARRIAGE_WARMTH: f32 = 0.1;
@@ -165,6 +171,7 @@ pub fn intertribal_stage(world: &mut World) {
             war_stage(world, a);
         }
     }
+    ransoms(world);
     intermarriage(world);
     emigration(world);
     for r in world.relations.values_mut() {
@@ -586,10 +593,16 @@ fn plunder(world: &mut World, a: usize, b: usize, leader: SimId, party: &[SimId]
             _ => men.pop(),
         }
         .expect("one list is non-empty");
+        let respondent = world.sim(captive).patron.into_iter().chain([world.sim(captive).mother, world.sim(captive).father].into_iter().flatten()).find(|&id| {
+            let s = world.sim(id);
+            s.alive && s.is_adult() && world.tribes[b].members.contains(&id)
+        });
+        let captured_from = respondent.map(|id| (id, world.tribes[b].id));
         move_sim(world, b, a, captive);
         let s = world.sim_mut(captive);
         s.patron = Some(leader);
         s.bound_until = month + BOND_MONTHS;
+        s.captured_from = captured_from;
         world.stats.captives += 1;
         if world.sim(captive).is_female() {
             world.stats.female_captives += 1;
@@ -634,6 +647,88 @@ fn marry_captive(world: &mut World, a: usize, captive: SimId, leader: SimId, par
     world.stats.most_wives = world.stats.most_wives.max(marriage::wife_count(world.sim(husband)) as u32);
     world.sim_mut(captive).patron = Some(husband);
     true
+}
+
+/// The price of freedom falls as a captive's bondage runs out.
+fn ransom_price(world: &World, captive: SimId) -> f32 {
+    RANSOM_PER_MONTH * world.sim(captive).bound_until.saturating_sub(world.month) as f32
+}
+
+/// A captive's recorded adult may buy their freedom from their current holder.
+/// The offer and acceptance rolls are made by the caller after the drawless
+/// checks, so the exchange itself can also be exercised directly in tests.
+fn ransom(world: &mut World, from: usize, home: usize, captive: SimId, offered: bool, accepted: bool) -> bool {
+    if !offered || !accepted || !world.sim(captive).alive || !world.sim(captive).is_bound(world.month) {
+        return false;
+    }
+    let Some((payer, home_id)) = world.sim(captive).captured_from else { return false };
+    if world.tribes[home].id != home_id {
+        return false;
+    }
+    let Some(holder) = world.sim(captive).patron else { return false };
+    if !world.sim(payer).alive || !world.tribes[home].members.contains(&payer) {
+        return false;
+    }
+    let price = ransom_price(world, captive);
+    if world.sim(payer).store < price {
+        return false;
+    }
+    world.sim_mut(payer).store -= price;
+    world.sim_mut(holder).store += price;
+    move_sim(world, from, home, captive);
+    let s = world.sim_mut(captive);
+    s.patron = Some(payer);
+    s.bound_until = 0;
+    // Moving defaults an old debt; freedom is a new debt to the rescuer.
+    s.debt += price;
+    s.captured_from = None;
+    world.stats.ransoms += 1;
+    world.stats.ransom_food += price;
+    world.shift_relation(world.tribes[from].id, home_id, RANSOM_WARMTH);
+    true
+}
+
+/// Bound, unmarried captives may be ransomed by the adult who answered for
+/// them at home. Candidates are fixed before any of them move.
+fn ransoms(world: &mut World) {
+    let month = world.month;
+    let candidates: Vec<(usize, SimId)> = world
+        .tribes
+        .iter()
+        .enumerate()
+        .flat_map(|(t, tribe)| {
+            let bound: Vec<SimId> = tribe
+                .members
+                .iter()
+                .copied()
+                .filter(|&id| {
+                    let s = &world.sims[id as usize];
+                    s.alive && s.is_bound(month) && s.captured_from.is_some() && s.partner.is_none()
+                })
+                .collect();
+            bound.into_iter().map(move |id| (t, id))
+        })
+        .collect();
+    for (from, captive) in candidates {
+        let Some((payer, home_id)) = world.sim(captive).captured_from else { continue };
+        let Some(home) = world.tribe_index(home_id) else { continue };
+        if !world.sim(payer).alive || !world.tribes[home].members.contains(&payer) {
+            continue;
+        }
+        let Some(holder) = world.sim(captive).patron else { continue };
+        let price = ransom_price(world, captive);
+        if world.sim(payer).store < price {
+            continue;
+        }
+        let weight = if social::close_kin(world.sim(payer), world.sim(captive)) {
+            1.0
+        } else {
+            world.sim(captive).t(Trait::Loyalty) / 100.0
+        };
+        let offered = world.rng.gen_bool(RANSOM_OFFER * weight as f64);
+        let accepted = offered && world.rng.gen_bool(social::generosity_chance(world.sim(holder), world.sim(captive)));
+        ransom(world, from, home, captive, offered, accepted);
+    }
 }
 
 /// Conquest: the victors take the land and decide by custom which of the
@@ -948,6 +1043,141 @@ mod tests {
         }
         w.tribes.push(other);
         w
+    }
+
+    /// A child captive at home in tribe 0, with her mother ready to pay and a
+    /// generous holder in tribe 1.
+    fn ransom_world() -> (World, SimId, SimId, SimId) {
+        let mut w = two_tribes();
+        let (payer, captive) = (w.tribes[0].members[0], w.tribes[0].members[1]);
+        let holder = w.tribes[1].members[0];
+        w.sim_mut(captive).age = 60;
+        w.sim_mut(captive).mother = None;
+        w.sim_mut(captive).father = None;
+        w.sim_mut(captive).partner = None;
+        w.sim_mut(captive).mother = Some(payer);
+        w.sim_mut(captive).captured_from = Some((payer, w.tribes[0].id));
+        w.sim_mut(captive).bound_until = w.month + BOND_MONTHS;
+        w.sim_mut(payer).store = 100.0;
+        w.sim_mut(holder).store = 2.0;
+        w.sim_mut(holder).traits.set(Trait::Generosity, 100.0);
+        w.sim_mut(holder).traits.set(Trait::KinPreference, 0.0);
+        move_sim(&mut w, 0, 1, captive);
+        w.sim_mut(captive).patron = Some(holder);
+        w.sim_mut(captive).bound_until = w.month + BOND_MONTHS;
+        (w, captive, payer, holder)
+    }
+
+    #[test]
+    fn a_kin_rescuer_buys_a_captive_from_a_generous_holder() {
+        let (mut w, captive, payer, holder) = ransom_world();
+        let price = ransom_price(&w, captive);
+        assert!(ransom(&mut w, 1, 0, captive, true, true));
+        assert!((w.sim(payer).store - (100.0 - price)).abs() < 1e-5);
+        assert!((w.sim(holder).store - (2.0 + price)).abs() < 1e-5);
+        assert!(w.tribes[0].members.contains(&captive));
+        assert!(!w.tribes[1].members.contains(&captive));
+        assert!(!w.sim(captive).is_bound(w.month));
+        assert_eq!(w.sim(captive).patron, Some(payer));
+        assert_eq!(w.sim(captive).debt, price);
+        assert_eq!(w.sim(captive).captured_from, None);
+        assert_eq!(w.stats.ransoms, 1);
+        assert_eq!(w.stats.ransom_food, price);
+        assert!((w.relation(w.tribes[0].id, w.tribes[1].id) - RANSOM_WARMTH).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_stingy_holder_refuses_to_let_a_captive_go() {
+        let (mut w, captive, payer, holder) = ransom_world();
+        w.sim_mut(holder).traits.set(Trait::Generosity, 0.0);
+        assert!(!ransom(&mut w, 1, 0, captive, true, false));
+        assert_eq!(w.sim(payer).store, 100.0);
+        assert_eq!(w.sim(holder).store, 2.0);
+        assert!(w.tribes[1].members.contains(&captive));
+        assert!(w.sim(captive).is_bound(w.month));
+        assert_eq!(w.stats.ransoms, 0);
+        assert_eq!(w.stats.ransom_food, 0.0);
+    }
+
+    #[test]
+    fn a_rescuer_without_the_food_never_offers() {
+        let (mut w, captive, payer, holder) = ransom_world();
+        w.sim_mut(payer).store = 0.0;
+        let rng = w.rng.clone();
+        ransoms(&mut w);
+        assert_eq!(w.rng, rng, "an unaffordable ransom consumes no draws");
+        assert_eq!(w.sim(payer).store, 0.0);
+        assert_eq!(w.sim(holder).store, 2.0);
+        assert!(w.tribes[1].members.contains(&captive));
+        assert!(w.sim(captive).is_bound(w.month));
+        assert_eq!(w.stats.ransoms, 0);
+    }
+
+    #[test]
+    fn a_captive_with_a_partner_is_not_a_ransom_candidate() {
+        let (mut w, captive, payer, holder) = ransom_world();
+        w.sim_mut(captive).partner = Some(holder);
+        let rng = w.rng.clone();
+        ransoms(&mut w);
+        assert_eq!(w.rng, rng, "a married captive consumes no draws");
+        assert_eq!(w.sim(payer).store, 100.0);
+        assert_eq!(w.sim(holder).store, 2.0);
+        assert!(w.sim(captive).is_bound(w.month));
+        assert_eq!(w.stats.ransoms, 0);
+    }
+
+    #[test]
+    fn a_ransom_costs_more_for_each_month_of_bondage_left() {
+        let (mut w, captive, payer, holder) = ransom_world();
+        w.sim_mut(captive).bound_until = w.month + 3;
+        let price = ransom_price(&w, captive);
+        assert_eq!(price, 3.0 * RANSOM_PER_MONTH);
+        assert!(ransom(&mut w, 1, 0, captive, true, true));
+        assert_eq!(w.stats.ransom_food, price);
+        assert!((w.sim(payer).store - (100.0 - price)).abs() < 1e-5);
+        assert!((w.sim(holder).store - (2.0 + price)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_mother_can_eventually_buy_her_child_home() {
+        let (mut w, captive, payer, holder) = ransom_world();
+        for _ in 0..5000 {
+            if w.stats.ransoms > 0 {
+                break;
+            }
+            ransoms(&mut w);
+        }
+        assert_eq!(w.stats.ransoms, 1, "the seeded world eventually offers and accepts");
+        assert!(w.tribes[0].members.contains(&captive));
+        assert_eq!(w.sim(captive).patron, Some(payer));
+        assert!(!w.sim(captive).is_bound(w.month));
+        assert!(w.sim(captive).debt > 0.0);
+        assert_eq!(w.sim(captive).captured_from, None);
+        assert!(w.sim(holder).store > 2.0);
+    }
+
+    #[test]
+    fn a_captive_remembers_their_patron_or_parent_at_home() {
+        for use_patron in [false, true] {
+            let mut w = two_tribes();
+            let victims = w.tribes[0].members.clone();
+            let raiders = w.tribes[1].members.clone();
+            for &id in &victims {
+                w.sim_mut(id).age = 600;
+                w.sim_mut(id).patron = None;
+            }
+            w.tribes[0].chief = None;
+            let (captive, mother, father, patron) = (victims[0], victims[1], victims[2], victims[3]);
+            w.sim_mut(captive).age = 80;
+            w.sim_mut(captive).mother = Some(mother);
+            w.sim_mut(captive).father = Some(father);
+            if use_patron {
+                w.sim_mut(captive).patron = Some(patron);
+            }
+            plunder(&mut w, 1, 0, raiders[0], &raiders);
+            let expected = if use_patron { patron } else { mother };
+            assert_eq!(w.sim(captive).captured_from, Some((expected, w.tribes[0].id)));
+        }
     }
 
     #[test]

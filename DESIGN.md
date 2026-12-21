@@ -123,7 +123,13 @@ man has a wife). When a captor dies, their captives pass to their
 eldest adult child in the tribe, else their partner, else their own patron, and
 go free if there is no heir (or the heir would be the captive's own child). A
 captive whose captor leaves the tribe goes free. After 10 years captives are
-ordinary members; nobody goes home.
+ordinary members; only a ransom brings them home.
+
+While a captive is bound, the adult who answered for them at home can buy them
+back, paying the holder from their own store; the price rises with the bondage
+left to serve, and the holder's mercy decides. A ransomed captive returns home
+free, owing the price to their rescuer's network. A captive married to a raider
+is beyond ransom.
 
 Defenders turn out at 30% to 80% depending on their tribe's cohesion, and have a
 1.25x home advantage. Battles are decided by each side's total combat power
