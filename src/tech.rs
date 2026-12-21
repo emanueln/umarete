@@ -244,6 +244,24 @@ impl Tech {
         }
     }
 
+    /// How easily someone who has all it builds on works it out, next to
+    /// the bow. Roughly in the order people really came to them: string,
+    /// smoke and fire are close at hand, sowing and taming take years to show
+    /// they pay, and bronze takes the right ores, the
+    /// right mix and more heat than any hearth gives.
+    pub fn ease(self) -> f64 {
+        match self {
+            Tech::Cordage => 5.0,
+            Tech::Smoking | Tech::Fire => 4.0,
+            Tech::Herbalism | Tech::GrindingStone | Tech::Clothing => 3.0,
+            Tech::SpearThrower | Tech::Granary => 2.0,
+            Tech::Nets | Tech::Shield => 1.5,
+            Tech::Bow | Tech::Fortification => 1.0,
+            Tech::Cultivation | Tech::Husbandry | Tech::Armor => 0.5,
+            Tech::BronzeWeapon => 0.15,
+        }
+    }
+
     /// Whether this technique is labor-intensive war gear gated by `--no-war-prep`.
     pub fn is_war_tech(self) -> bool {
         matches!(self, Tech::Shield | Tech::Armor | Tech::BronzeWeapon | Tech::Fortification)
@@ -319,7 +337,8 @@ const BUILDER_WAGE: f32 = 0.3;
 const TINKER_RESERVE: f32 = -0.3;
 /// Monthly chance to tinker at inventiveness 100; scales with its square.
 const TINKER_RATE: f64 = 0.5;
-/// Chance that a month of tinkering at inventiveness 50 produces an invention,
+/// Chance that a month of tinkering at inventiveness 50 works out something
+/// as hard as the bow (see `Tech::ease`),
 /// for about one in twenty who tinkered all their life; scales with the square of inventiveness.
 const INVENT_CHANCE: f64 = 1e-4;
 /// Prestige for an invention, and for teaching anyone outside the family.
@@ -551,8 +570,8 @@ fn share_chance(world: &World) -> f64 {
 
 /// Chance that a month of tinkering at inventiveness 100 scales to four times
 /// the chance at 50.
-fn invention_chance(inv: f64) -> f64 {
-    (INVENT_CHANCE * (2.0 * inv).powi(2)).min(1.0)
+fn invention_chance(inv: f64, t: Tech) -> f64 {
+    (INVENT_CHANCE * t.ease() * (2.0 * inv).powi(2)).min(1.0)
 }
 
 /// A hungry tinkerer may draw materials from their network head's store.
@@ -647,13 +666,13 @@ pub fn tech_stage(world: &mut World) {
         sim.tinkering = true;
         world.stats.tinkering += 1;
         let &t = options.choose(&mut world.rng).expect("checked above");
-        if world.rng.gen_bool(invention_chance(inv)) {
+        if world.rng.gen_bool(invention_chance(inv, t)) {
             invent(world, id, t);
         }
         // As likely as any one of the others, but drawn apart (see `World::herd_rng`).
         if world.cfg.husbandry
             && can_learn(known, Tech::Husbandry)
-            && world.herd_rng.gen_bool(invention_chance(inv) / options.len() as f64)
+            && world.herd_rng.gen_bool(invention_chance(inv, Tech::Husbandry) / options.len() as f64)
         {
             invent(world, id, Tech::Husbandry);
         }
@@ -938,8 +957,17 @@ mod tests {
 
     #[test]
     fn invention_chance_scales_with_squared_inventiveness() {
-        assert_eq!(invention_chance(0.5), INVENT_CHANCE);
-        assert_eq!(invention_chance(1.0), 4.0 * INVENT_CHANCE);
+        assert_eq!(invention_chance(0.5, Tech::Bow), INVENT_CHANCE);
+        assert_eq!(invention_chance(1.0, Tech::Bow), 4.0 * INVENT_CHANCE);
+    }
+
+    #[test]
+    fn harder_techniques_are_worked_out_less_often() {
+        let chance = |t| invention_chance(0.5, t);
+        assert!(chance(Tech::Cordage) > chance(Tech::Bow) && chance(Tech::Bow) > chance(Tech::BronzeWeapon));
+        for t in Tech::ALL {
+            assert!((0.0..=1.0).contains(&invention_chance(1.0, t)) && t.ease() > 0.0);
+        }
     }
 
     #[test]

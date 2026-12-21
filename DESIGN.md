@@ -910,11 +910,25 @@ materials when the tribe's custom allows it and their store can pay; the
 tinkerer's food debt is left alone. Whether valuing innovation pays is left for
 the simulation to answer. It is aimed
 at a random technique the sim doesn't know but could (its prerequisites known),
-and succeeds with a chance of `0.0001 × (inventiveness / 50)²`: at inventiveness
-50, about one in twenty of those who tinkered all their life. In 12 runs of 1,000 years
-half the worlds first had smoking by year 100, cordage by 150, cultivation by
-570, herding by 660 and bronze weapons by 840; four in twelve were farming in
-earnest at the end. Figures elsewhere in this document from long runs are from when inventing
+and succeeds with a chance of `0.0001 × ease × (inventiveness / 50)²`. At ease 1 and
+inventiveness 50, about one in twenty of those who tinkered all their life get there.
+How easy a technique is roughly follows when people really came to it:
+
+| Ease | Techniques | Half of worlds had it by year |
+| --- | --- | --- |
+| 5 | cordage | 41 |
+| 4 | smoking and drying, controlled fire | 17, 35 |
+| 3 | herbal medicine, grinding stone, sewn clothing | 42, 55, 166 |
+| 2 | spear-thrower, granaries | 74, not in 1,000 |
+| 1.5 | shield, nets | 204, 296 |
+| 1 | fortifications, bow | 277, 679 |
+| 0.5 | cultivation, animal husbandry, armor | 565, 580, not in 1,000 |
+| 0.15 | bronze weapon | not in 1,000 (3 worlds of 12, the first in year 249) |
+
+(12 runs of 1,000 years. What a technique builds on has to come first, so
+granaries are late though they are easy.) Five in twelve got more than a twentieth of
+their food from fields at the end.
+Figures elsewhere in this document from long runs are from when inventing
 was ten times as likely, so farming began far sooner in them. An inventor gains prestige. The first person
 to invent each technique, and their tribe, are recorded in the report.
 
