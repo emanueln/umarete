@@ -26,7 +26,7 @@ Fifteen traits:
 | `loyalty` | Turning out for one's patron and relatives; sticking with a patron; dues to a patron |
 | `parental_investment` | Food held back for one's own children; spacing between births |
 | `fertility` | Chance to conceive (0.5x to 1.5x), but a faster-ageing body |
-| `kin_preference` | Favour relatives as patrons, in votes, in fights and in sharing; kin-first chiefs; less teaching of outsiders and less welcome for refugees; a kin-centred tribe fights related tribes more gently and strangers more fiercely, and a relative among the attackers may save a defeated person |
+| `kin_preference` | Favour relatives as patrons, in votes, in fights and in sharing; kin-first chiefs; less teaching of outsiders and less welcome for refugees; a kin-centred tribe attacks related tribes less, and fights them more gently and strangers more fiercely, and a relative among the attackers may save a defeated person |
 | `inventiveness` | Tinkering (time and food) for a tiny chance of inventing a technique; picking up techniques from others |
 | `tradition` | How closely a child's views of the customs keep to their parents': at 0 they stray by up to ±0.3, at 100 not at all |
 | `dimorphism` | Expressed only in men: +0.4 strength per point. Women carry and pass it on |
@@ -234,7 +234,9 @@ off over 50 years, and 0.3 for how much founding ancestry they share. A tribe's
 average adult kin preference bends its war customs by up to 0.8 times how far
 the enemy's relatedness lies from 0.3: it is fiercer and less merciful towards
 strangers, and less fierce and more merciful towards kin. Only how it fights
-that enemy changes; its stored customs do not. Even so, in a massacre or
+that enemy changes; its stored customs do not. It is also less willing to attack
+relatives at all: every chance to raid, fight for land or conquer is multiplied
+by `1 - kin preference × relatedness`. Even so, in a massacre or
 conquest a person about to be killed may be spared by a close relative among
 the attackers, with the chance of that relative's kin preference (the most
 kin-centred relative, if several are there).

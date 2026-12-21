@@ -137,6 +137,12 @@ fn relatedness(world: &World, a: usize, b: usize) -> f32 {
     (0.7 * descent + 0.3 * shared).clamp(0.0, 1.0)
 }
 
+/// What is left of a tribe's will to attack another: a wholly kin-centred
+/// tribe won't attack its closest relatives. Strangers get no such protection.
+fn will_to_attack(kin_preference: f32, relatedness: f32) -> f64 {
+    (1.0 - kin_preference * relatedness).clamp(0.0, 1.0) as f64
+}
+
 /// Tribe `a`'s customs as applied to tribe `b`: a kin-centred tribe is
 /// fiercer and less merciful towards strangers, and gentler towards kin, than
 /// its stored customs say. The stored customs are left alone.
@@ -303,6 +309,7 @@ fn war_stage(world: &mut World, a: usize) {
     let motives: Vec<Option<(usize, f32)>> = neighbours.iter().map(|&b| land_motive(world, a, b)).collect();
     let own_defence = defence(world, a);
     let related: Vec<f32> = neighbours.iter().map(|&b| relatedness(world, a, b)).collect();
+    let will: Vec<f64> = related.iter().map(|&r| will_to_attack(world.tribes[a].mean_kin_preference, r)).collect();
     let attacker_customs: Vec<Customs> = neighbours.iter().map(|&b| war_customs(world, a, b)).collect();
     let defender_customs: Vec<Customs> = neighbours.iter().map(|&b| war_customs(world, b, a)).collect();
 
@@ -344,7 +351,7 @@ fn war_stage(world: &mut World, a: usize) {
             * (0.3 + own_hunger + 0.5 * wealth + hostility + BACHELOR_DRIVE * bachelors) as f64
             * ((odds / 2.0).clamp(0.0, 1.0) as f64).powi(2)
             * (1.0 - relation.max(0.0)) as f64;
-        options.push((i, Attack::Raid, raid));
+        options.push((i, Attack::Raid, raid * will[i]));
         if let Some((cell, want)) = motive {
             // Hunting grounds are taken and held by the whole band.
             let odds = (attack_strength + own_defence / HOME_ADVANTAGE) / (guard * resisted).max(1.0);
@@ -353,13 +360,13 @@ fn war_stage(world: &mut World, a: usize) {
                 * want.min(1.5) as f64
                 * ((odds / 2.0).clamp(0.0, 1.0) as f64).powi(2)
                 * (1.0 - relation.max(0.0)) as f64;
-            options.push((i, Attack::Land(cell), fight));
+            options.push((i, Attack::Land(cell), fight * will[i]));
         }
         // A war of conquest is fought by the whole band, like a fight for land.
         let band_odds = attack_strength.max(own_defence / HOME_ADVANTAGE) / (guard * resisted_conquest).max(1.0);
         if is_chief && relation < 0.0 && band_odds >= CONQUEST_ODDS && world.sim(leader).t(Trait::Ambition) >= 60.0 {
             let conquest = CONQUEST_RATE * drive * (band_odds / CONQUEST_ODDS).min(2.0) as f64 * hostility as f64;
-            options.push((i, Attack::Conquest, conquest));
+            options.push((i, Attack::Conquest, conquest * will[i]));
         }
     }
     options.retain(|&(_, _, p)| world.rng.gen_bool(p.clamp(0.0, 1.0)));
@@ -1189,6 +1196,14 @@ mod tests {
             assert!(!w.sim(id).alive, "everyone else is killed");
         }
         assert_eq!(w.stats.saved_by_kin, 1);
+    }
+
+    #[test]
+    fn kin_centred_tribes_shrink_from_attacking_relatives() {
+        assert_eq!(will_to_attack(0.0, 1.0), 1.0, "without kin feeling, relatives are fair game");
+        assert_eq!(will_to_attack(1.0, 0.0), 1.0, "strangers get no protection");
+        assert_eq!(will_to_attack(1.0, 1.0), 0.0);
+        assert!(will_to_attack(0.6, 0.8) < will_to_attack(0.6, 0.3));
     }
 
     #[test]
