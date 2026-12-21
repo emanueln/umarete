@@ -1,0 +1,372 @@
+//! Individual sims. All ages are in months.
+
+use crate::genes::{Genome, Trait, Traits};
+use crate::tech::{self, Knowledge};
+
+/// Sims are stored in one `Vec` and referenced by index; ids are never reused.
+pub type SimId = u32;
+
+/// Food skill per unit of foraging effort. An adult of average skill (50)
+/// puts in 3 units: several times what the land can give back per head, so
+/// a tribe near its land's capacity is limited by the land, not by effort.
+const EFFORT_PER_SKILL: f32 = 50.0 / 3.0;
+/// Combat power lost at the edge of starvation.
+const HUNGER_WEAKNESS: f32 = 0.5;
+
+pub mod ages {
+    /// Sims are created at conception and born at 9 months.
+    pub const BIRTH: u32 = 9;
+    pub const FORAGING: u32 = 69;
+    pub const ADULT: u32 = 201;
+    /// End of peak physical condition (35 years).
+    pub const PEAK_END: u32 = 420;
+    pub const MENOPAUSE: u32 = 561;
+    /// Old-age mortality starts rising at 40 years.
+    pub const SENESCENCE: u32 = 480;
+    /// Physical decline reaches its floor at 60 years.
+    pub const DECLINE_END: u32 = 720;
+    /// Nobody lives past 90.
+    pub const MAX: u32 = 1080;
+    pub const GRIEF_MONTHS: u32 = 6;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Sex {
+    Female,
+    Male,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DeathCause {
+    Starvation,
+    ChildhoodStarvation,
+    MotherDied,
+    OldAge,
+    Challenge,
+    Childbirth,
+    Raid,
+    Massacre,
+}
+
+impl DeathCause {
+    pub const COUNT: usize = 8;
+    pub const ALL: [DeathCause; DeathCause::COUNT] = [
+        DeathCause::Starvation,
+        DeathCause::ChildhoodStarvation,
+        DeathCause::MotherDied,
+        DeathCause::OldAge,
+        DeathCause::Challenge,
+        DeathCause::Childbirth,
+        DeathCause::Raid,
+        DeathCause::Massacre,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            DeathCause::Starvation => "Deaths by starvation",
+            DeathCause::ChildhoodStarvation => "Deaths by starvation in childhood",
+            DeathCause::MotherDied => "Deaths caused by death of mother (unborn)",
+            DeathCause::OldAge => "Deaths from old age",
+            DeathCause::Challenge => "Deaths in leadership challenges",
+            DeathCause::Childbirth => "Deaths in childbirth",
+            DeathCause::Raid => "Deaths in raids and wars",
+            DeathCause::Massacre => "Killed after defeat",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Sim {
+    pub id: SimId,
+    pub name: String,
+    pub sex: Sex,
+    pub genome: Genome,
+    pub traits: Traits,
+    pub mother: Option<SimId>,
+    pub father: Option<SimId>,
+    /// A woman's husband; a man's first wife.
+    pub partner: Option<SimId>,
+    /// A man's other wives, where custom allows more than one (see `marriage`).
+    pub wives: Vec<SimId>,
+    /// The sim this one follows: gets food and protection, gives loyalty.
+    pub patron: Option<SimId>,
+    /// Discontent of this sim and their following with the one above them: their
+    /// patron's network, or the chief if they are independent (see `lieutenants`).
+    pub grievance: f32,
+    /// Share of the tribute the chief asks for that this head hands over.
+    pub pays: f32,
+    /// Food per person taken from this head's network last month as tribute,
+    /// beyond what the chief gave back.
+    pub taken: f32,
+    /// Standing earned by giving food away and feeding others. Decays slowly.
+    pub prestige: f32,
+    /// The mutual food store of the network this sim leads, if any.
+    pub store: f32,
+    /// Food borrowed from the network store and not yet repaid.
+    pub debt: f32,
+    /// How far the network trusts this sim to repay (0..1).
+    pub credit: f32,
+    /// A captive is bound to their captor as a client until this month.
+    pub bound_until: u32,
+    /// The adult and tribe a captive was taken from, for ransoms.
+    pub captured_from: Option<(SimId, u32)>,
+    /// Newcomers to a tribe stay put at least until this month.
+    pub settled_until: u32,
+    /// Techniques this sim knows (see `tech`).
+    pub knows: Knowledge,
+    /// Things this sim holds, counted by artifact (see `tech::Artifact`).
+    pub goods: [u8; tech::Artifact::COUNT],
+    /// Spending part of this month tinkering or crafting instead of foraging.
+    pub tinkering: bool,
+    /// This sim's own views of the customs (see `culture`).
+    pub norms: crate::culture::Customs,
+    /// Share of this sim's ancestry from each founding tribe.
+    pub ancestry: [f32; crate::world::MAX_FOUNDING_TRIBES],
+    /// Gift-exchange partners in other tribes, called on in hard times.
+    pub gift_partners: Vec<crate::exchange::Gift>,
+    pub children: Vec<SimId>,
+    /// Share of her usual foraging a pregnant or nursing woman manages this
+    /// month (see `life::ease_mothers`); 1 for everyone else.
+    pub labour: f32,
+    /// Heavily pregnant, or with a newborn: she stays out of fights.
+    pub sits_out: bool,
+    /// The unborn child she is carrying, if any.
+    pub carrying: Option<SimId>,
+    pub age: u32,
+    pub alive: bool,
+    pub death: Option<DeathCause>,
+    /// Positive = food debt; dies above `starvation_limit()`. Negative (down to -1) = reserves.
+    pub starvation: f32,
+    pub grieving_until: u32,
+}
+
+impl Sim {
+    pub fn is_female(&self) -> bool {
+        self.sex == Sex::Female
+    }
+
+    pub fn is_born(&self) -> bool {
+        self.age >= ages::BIRTH
+    }
+
+    pub fn is_adult(&self) -> bool {
+        self.age >= ages::ADULT
+    }
+
+    pub fn is_bound(&self, month: u32) -> bool {
+        month < self.bound_until
+    }
+
+    pub fn is_grieving(&self, month: u32) -> bool {
+        month < self.grieving_until
+    }
+
+    pub fn t(&self, t: Trait) -> f32 {
+        self.traits[t]
+    }
+
+    /// Foraging effort this month, before known techniques: food skill, with
+    /// strength and dexterity helping with hunting (0.85x to 1.15x). A month
+    /// spent tinkering takes from it, and so do late pregnancy and nursing. How much food it brings in depends on
+    /// the land and on everyone else foraging it (see `food::food_stage`).
+    /// `hunting_weight` scales how much hunting counts: more for men and less
+    /// for women where work is divided by sex (see `culture::hunting_weight`).
+    pub fn effort(&self, hunting_weight: f32) -> f32 {
+        let hunting = 1.0 + hunting_weight * (0.3 * (self.t(Trait::Strength) + self.t(Trait::Dexterity)) / 200.0 - 0.15);
+        let time = if self.tinkering { 1.0 - tech::TINKER_TIME } else { 1.0 };
+        let skill = self.t(Trait::FoodSkill) / EFFORT_PER_SKILL * hunting * time * self.labour;
+        if self.age < ages::FORAGING {
+            0.0
+        } else if self.age < ages::ADULT {
+            skill * (self.age - ages::FORAGING) as f32 / (ages::ADULT - ages::FORAGING) as f32
+        } else {
+            skill
+        }
+    }
+
+    /// Physical condition multiplier: grows through childhood, peaks, then declines.
+    /// Old chiefs get weaker, which is what makes them vulnerable to challengers.
+    pub fn condition(&self) -> f32 {
+        if self.age < ages::ADULT {
+            self.age as f32 / ages::ADULT as f32
+        } else if self.age <= ages::PEAK_END {
+            1.0
+        } else {
+            let decline = (self.age - ages::PEAK_END) as f32 / (ages::DECLINE_END - ages::PEAK_END) as f32;
+            1.0 - 0.6 * decline.min(1.0)
+        }
+    }
+
+    /// Bigger, tougher bodies burn more food: 0.8x to 1.2x base hunger.
+    pub fn metabolism(&self) -> f32 {
+        0.8 + 0.4 * (self.t(Trait::Strength) + self.t(Trait::Constitution)) / 200.0
+    }
+
+    /// Food debt a sim survives: 2 to 4 months of food, by constitution.
+    pub fn starvation_limit(&self) -> f32 {
+        2.0 + 2.0 * self.t(Trait::Constitution) / 100.0
+    }
+
+    /// Monthly chance of dying of old age. Rises exponentially from 40,
+    /// lowered by constitution and raised by fertility: a fertile body ages
+    /// faster (antagonistic pleiotropy).
+    pub fn old_age_risk(&self) -> f64 {
+        if self.age >= ages::MAX {
+            return 1.0;
+        }
+        if self.age < ages::SENESCENCE {
+            return 0.0;
+        }
+        let years_past = (self.age - ages::SENESCENCE) as f64 / 12.0;
+        let frailty = 1.5 - self.t(Trait::Constitution) as f64 / 100.0;
+        let fertility_cost = 0.75 + 0.5 * self.t(Trait::Fertility) as f64 / 100.0;
+        (0.0005 * (years_past / 5.0).exp() * frailty * fertility_cost).min(1.0)
+    }
+
+    /// Chance of dying while giving birth, lowered by constitution.
+    pub fn childbirth_risk(&self) -> f64 {
+        0.02 * (1.5 - self.t(Trait::Constitution) as f64 / 100.0)
+    }
+
+    pub fn combat_stat(&self, t: Trait) -> f32 {
+        self.t(t) * self.condition()
+    }
+
+    pub fn combat_power(&self) -> f32 {
+        (self.combat_stat(Trait::Strength) + self.combat_stat(Trait::Dexterity) + self.combat_stat(Trait::Constitution))
+            * tech::combat_bonus(self.knows, &self.goods)
+            * self.fed()
+    }
+
+    /// A hungry body is a weak one: down to half strength at the edge of starvation.
+    pub fn fed(&self) -> f32 {
+        1.0 - HUNGER_WEAKNESS * (self.starvation / self.starvation_limit()).clamp(0.0, 1.0)
+    }
+}
+
+/// Monthly food need by age, before pregnancy.
+pub fn base_hunger(age: u32) -> f32 {
+    if age < ages::ADULT {
+        0.1 + age as f32 * 0.0045
+    } else {
+        1.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rand::SeedableRng;
+    use rand_chacha::ChaCha8Rng;
+
+    fn test_sim(rng: &mut ChaCha8Rng) -> Sim {
+        let genome = Genome::founder(rng);
+        Sim {
+            id: 0,
+            name: "Test".into(),
+            sex: Sex::Male,
+            traits: genome.phenotype(),
+            genome,
+            mother: None,
+            father: None,
+            partner: None,
+            wives: Vec::new(),
+            patron: None,
+            grievance: 0.0,
+            pays: 1.0,
+            taken: 0.0,
+            prestige: 0.0,
+            store: 0.0,
+            debt: 0.0,
+            credit: 0.5,
+            bound_until: 0,
+            captured_from: None,
+            settled_until: 0,
+            knows: 0,
+            goods: [0; tech::Artifact::COUNT],
+            tinkering: false,
+            labour: 1.0,
+            sits_out: false,
+            gift_partners: Vec::new(),
+            norms: Default::default(),
+            ancestry: Default::default(),
+            children: vec![],
+            carrying: None,
+            age: ages::ADULT,
+            alive: true,
+            death: None,
+            starvation: 0.0,
+            grieving_until: 0,
+        }
+    }
+
+    #[test]
+    fn old_age_risk_rises_with_age_and_falls_with_constitution() {
+        let mut rng = ChaCha8Rng::seed_from_u64(2);
+        let mut sims: Vec<Sim> = (0..200).map(|_| test_sim(&mut rng)).collect();
+        sims.sort_by(|a, b| a.t(Trait::Constitution).total_cmp(&b.t(Trait::Constitution)));
+        let mut frail = sims[0].clone();
+        for age in [ages::SENESCENCE - 1, ages::SENESCENCE + 60, ages::SENESCENCE + 240] {
+            frail.age = age;
+            let risk = frail.old_age_risk();
+            frail.age = age + 12;
+            assert!(frail.old_age_risk() >= risk);
+        }
+        frail.age = ages::MAX;
+        assert_eq!(frail.old_age_risk(), 1.0);
+        let (a, b) = (&sims[0], &sims[199]);
+        let at = |s: &Sim| {
+            let mut s = s.clone();
+            s.age = ages::SENESCENCE + 120;
+            s.old_age_risk() / (0.75 + 0.5 * s.t(Trait::Fertility) as f64 / 100.0)
+        };
+        assert!(at(a) > at(b), "low constitution should age faster");
+    }
+
+    #[test]
+    fn metabolism_stays_within_bounds() {
+        let mut rng = ChaCha8Rng::seed_from_u64(1);
+        for _ in 0..1000 {
+            let genome = Genome::founder(&mut rng);
+            let sim = Sim {
+                id: 0,
+                name: "Test".into(),
+                sex: Sex::Male,
+                traits: genome.phenotype(),
+                genome,
+                mother: None,
+                father: None,
+                partner: None,
+                wives: Vec::new(),
+                patron: None,
+                grievance: 0.0,
+                pays: 1.0,
+                taken: 0.0,
+                    prestige: 0.0,
+                store: 0.0,
+                debt: 0.0,
+                credit: 0.5,
+                bound_until: 0,
+                captured_from: None,
+                settled_until: 0,
+            knows: 0,
+            goods: [0; tech::Artifact::COUNT],
+            tinkering: false,
+            labour: 1.0,
+            sits_out: false,
+            gift_partners: Vec::new(),
+            norms: Default::default(),
+            ancestry: Default::default(),
+                children: vec![],
+                carrying: None,
+                age: ages::ADULT,
+                alive: true,
+                death: None,
+                starvation: 0.0,
+                grieving_until: 0,
+            };
+            let m = sim.metabolism();
+            assert!((0.8..=1.2).contains(&m), "metabolism {m}");
+        }
+    }
+}

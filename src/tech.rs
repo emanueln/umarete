@@ -1,0 +1,1061 @@
+//! Hunter-gatherer technology: invention, crafting, use, and how knowledge spreads.
+//!
+//! Knowledge belongs to individuals, not tribes. Inventive sims spend time and
+//! food tinkering for a very small chance of inventing something; whoever knows
+//! a technique may build its products, and may teach it, depending on their
+//! traits and who is asking. A technique that nobody alive knows is lost.
+
+use crate::culture;
+use crate::genes::Trait;
+use crate::sim::{Sim, SimId, ages};
+use crate::social;
+use crate::world::World;
+use rand::Rng;
+use rand::seq::SliceRandom;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tech {
+    Cordage,
+    SpearThrower,
+    Bow,
+    Nets,
+    GrindingStone,
+    Smoking,
+    Herbalism,
+    Clothing,
+}
+
+/// A physical thing made with a craft, held and used one at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Artifact {
+    SpearThrower,
+    Bow,
+    Nets,
+    GrindingStone,
+    Clothing,
+}
+
+impl Artifact {
+    pub const COUNT: usize = 5;
+    pub const ALL: [Artifact; Artifact::COUNT] = [
+        Artifact::SpearThrower,
+        Artifact::Bow,
+        Artifact::Nets,
+        Artifact::GrindingStone,
+        Artifact::Clothing,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Artifact::SpearThrower => "spear-throwers",
+            Artifact::Bow => "bows",
+            Artifact::Nets => "nets",
+            Artifact::GrindingStone => "grinding stones",
+            Artifact::Clothing => "garments",
+        }
+    }
+
+    /// The craft that teaches someone to make this thing.
+    pub fn tech(self) -> Tech {
+        match self {
+            Artifact::SpearThrower => Tech::SpearThrower,
+            Artifact::Bow => Tech::Bow,
+            Artifact::Nets => Tech::Nets,
+            Artifact::GrindingStone => Tech::GrindingStone,
+            Artifact::Clothing => Tech::Clothing,
+        }
+    }
+
+    /// Food bonus from using this artifact, if its maker knows the craft.
+    fn forage(self) -> f32 {
+        match self {
+            Artifact::SpearThrower => 1.06,
+            Artifact::Bow => 1.08,
+            Artifact::Nets => 1.08,
+            Artifact::GrindingStone => 1.06,
+            Artifact::Clothing => 1.0,
+        }
+    }
+
+    /// Combat bonus from using this artifact, if its maker knows the craft.
+    fn combat(self) -> f32 {
+        match self {
+            Artifact::SpearThrower => 1.1,
+            Artifact::Bow => 1.15,
+            _ => 1.0,
+        }
+    }
+
+    /// Monthly chance a unit wears out: tools last about six years,
+    /// garments about three, so craftsmen keep replacing them for life.
+    fn wear(self) -> f64 {
+        match self {
+            Artifact::Clothing => 1.0 / 36.0,
+            _ => 1.0 / 72.0,
+        }
+    }
+}
+
+/// Whether a sim holds at least one of an artifact.
+pub fn has(goods: &[u8; Artifact::COUNT], artifact: Artifact) -> bool {
+    goods[artifact as usize] > 0
+}
+
+/// The set of techniques a sim knows, one bit per `Tech`.
+pub type Knowledge = u16;
+
+impl Tech {
+    pub const COUNT: usize = 8;
+    pub const ALL: [Tech; Tech::COUNT] = [
+        Tech::Cordage,
+        Tech::SpearThrower,
+        Tech::Bow,
+        Tech::Nets,
+        Tech::GrindingStone,
+        Tech::Smoking,
+        Tech::Herbalism,
+        Tech::Clothing,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Tech::Cordage => "cordage",
+            Tech::SpearThrower => "spear-thrower",
+            Tech::Bow => "bow",
+            Tech::Nets => "nets",
+            Tech::GrindingStone => "grinding stone",
+            Tech::Smoking => "smoking and drying",
+            Tech::Herbalism => "herbal medicine",
+            Tech::Clothing => "sewn clothing",
+        }
+    }
+
+    /// Techniques that must be known before this one can be invented or learned.
+    pub fn requires(self) -> &'static [Tech] {
+        match self {
+            Tech::Bow => &[Tech::SpearThrower, Tech::Cordage],
+            Tech::Nets | Tech::Clothing => &[Tech::Cordage],
+            _ => &[],
+        }
+    }
+
+    fn bit(self) -> Knowledge {
+        1 << self as u16
+    }
+}
+
+pub fn knows(k: Knowledge, t: Tech) -> bool {
+    k & t.bit() != 0
+}
+
+/// Not known yet, but everything it builds on is.
+pub fn can_learn(k: Knowledge, t: Tech) -> bool {
+    !knows(k, t) && t.requires().iter().all(|&r| knows(k, r))
+}
+
+/// Foraging bonus from cordage knowledge and tools the sim knows how to use.
+pub fn forage_bonus(k: Knowledge, goods: &[u8; Artifact::COUNT]) -> f32 {
+    let cordage = if knows(k, Tech::Cordage) { 1.03 } else { 1.0 };
+    cordage
+        * Artifact::ALL
+            .iter()
+            .filter(|&&a| knows(k, a.tech()) && has(goods, a))
+            .map(|&a| a.forage())
+            .product::<f32>()
+}
+
+pub fn combat_bonus(k: Knowledge, goods: &[u8; Artifact::COUNT]) -> f32 {
+    Artifact::ALL
+        .iter()
+        .filter(|&&a| knows(k, a.tech()) && has(goods, a))
+        .map(|&a| a.combat())
+        .product()
+}
+
+/// Share of a month's foraging given up to tinker or craft.
+pub const TINKER_TIME: f32 = 0.25;
+/// Food spent on materials and failed attempts, taken from reserves.
+const TINKER_FOOD: f32 = 0.15;
+/// Food spent on materials when a craft succeeds, also taken from reserves.
+const BUILD_FOOD: f32 = 0.15;
+/// Craft succeeds much more surely than tinkering invents something.
+const BUILD_RATE: f64 = 0.3;
+/// Food a commissioner pays from their store for a finished good.
+const COMMISSION_PRICE: f32 = 0.5;
+/// Monthly chance a would-be commissioner finds the money to hire a craftsman.
+const COMMISSION_RATE: f64 = 0.15;
+/// Food wage a craftsman earns for spending the month on a commission.
+const BUILDER_WAGE: f32 = 0.3;
+/// Only sims with at least this much in reserve (negative food debt) tinker.
+const TINKER_RESERVE: f32 = -0.3;
+/// Monthly chance to tinker at inventiveness 100; scales with its square.
+const TINKER_RATE: f64 = 0.5;
+/// Chance that a month of tinkering at inventiveness 50 produces an invention,
+/// about once in a lifetime of tinkering; scales with the square of inventiveness.
+const INVENT_CHANCE: f64 = 1e-3;
+/// Prestige for an invention, and for teaching anyone outside the family.
+const INVENT_PRESTIGE: f32 = 5.0;
+const TEACH_PRESTIGE: f32 = 1.0;
+/// Monthly chance a knower gets an occasion to teach someone in the tribe.
+const SHARE_RATE: f64 = 0.1;
+/// Monthly chance a child picks something up from a parent, at full parental investment.
+const CHILD_LEARN: f64 = 0.03;
+/// Monthly chance per pair of neighbouring tribes of an occasion to teach across the border.
+const ABROAD_RATE: f64 = 0.1;
+/// Relation gained when someone teaches a neighbouring tribe.
+const TEACH_WARMTH: f32 = 0.02;
+/// Herbal medicine in the household: childbirth and old-age risks are scaled by these.
+pub const HERBAL_CHILDBIRTH: f64 = 0.6;
+pub const HERBAL_AGEING: f64 = 0.8;
+/// Smoked and dried food spoils at this fraction of the usual rate.
+pub const SMOKED_SPOILAGE: f32 = 0.5;
+/// Sewn clothing cuts the food a body burns.
+pub const CLOTHING_NEED: f32 = 0.93;
+
+/// Who taught whom, for the stats.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bond {
+    Kin,
+    Network,
+    Tribe,
+    Abroad,
+}
+
+/// A knower missing a tool makes one; once equipped, a parent who knows
+/// clothing dresses their first child in the tribe who has no garment.
+fn project(world: &World, id: SimId) -> Option<(SimId, Artifact)> {
+    let s = world.sim(id);
+    let own = Artifact::ALL.into_iter().find(|&a| knows(s.knows, a.tech()) && !has(&s.goods, a));
+    if let Some(a) = own {
+        return Some((id, a));
+    }
+    if !knows(s.knows, Tech::Clothing) {
+        return None;
+    }
+    world.tribe.members.iter().copied().find(|&child| {
+        let c = world.sim(child);
+        s.children.contains(&child) && c.alive && c.is_born() && !c.is_adult() && !has(&c.goods, Artifact::Clothing)
+    }).map(|child| (child, Artifact::Clothing))
+}
+
+/// A successful craft, after the roll: pay materials, give up foraging time,
+/// and hand the finished thing to its maker or their child.
+fn build(world: &mut World, maker: SimId, recipient: SimId, artifact: Artifact) {
+    let s = world.sim_mut(maker);
+    s.starvation += BUILD_FOOD;
+    s.tinkering = true;
+    world.sim_mut(recipient).goods[artifact as usize] += 1;
+    world.stats.goods_built += 1;
+}
+
+/// What a commissioner wants most: a garment for an unclothed child if they
+/// cannot sew, then a missing tool of their own, then one for a client who
+/// knows how to use it.
+fn commission_want(world: &World, payer: SimId) -> Option<(SimId, Artifact)> {
+    let s = world.sim(payer);
+    if !knows(s.knows, Tech::Clothing) {
+        let child = world.tribe.members.iter().copied().find(|&child| {
+            let c = world.sim(child);
+            s.children.contains(&child) && c.alive && c.is_born() && !c.is_adult() && !has(&c.goods, Artifact::Clothing)
+        });
+        if let Some(child) = child {
+            return Some((child, Artifact::Clothing));
+        }
+    }
+    if let Some(artifact) = Artifact::ALL.into_iter().find(|&a| knows(s.knows, a.tech()) && !has(&s.goods, a)) {
+        return Some((payer, artifact));
+    }
+    world.tribe.members.iter().copied().find_map(|client| {
+        let c = world.sim(client);
+        if c.patron != Some(payer) || !c.alive || !c.is_adult() {
+            return None;
+        }
+        Artifact::ALL
+            .into_iter()
+            .find(|&a| knows(c.knows, a.tech()) && !has(&c.goods, a))
+            .map(|a| (client, a))
+    })
+}
+
+/// The first available knower in the commissioner's household and network.
+/// Searching never draws, so a failed search cannot change the run's randomness.
+fn commission_builder(world: &World, payer: SimId, recipient: SimId, artifact: Artifact) -> Option<SimId> {
+    let s = world.sim(payer);
+    let qualifies = |id: SimId| {
+        let c = world.sim(id);
+        id != payer
+            && id != recipient
+            && c.alive
+            && c.is_adult()
+            && world.tribe.members.contains(&id)
+            && knows(c.knows, artifact.tech())
+            && !c.tinkering
+    };
+    if let Some(builder) = s.patron.filter(|&id| qualifies(id)) {
+        return Some(builder);
+    }
+    for &id in &world.tribe.members {
+        if world.sim(id).patron == Some(payer) && qualifies(id) {
+            return Some(id);
+        }
+    }
+    for parent in [s.mother, s.father].into_iter().flatten() {
+        if qualifies(parent) {
+            return Some(parent);
+        }
+    }
+    world.tribe.members.iter().copied().find(|&id| s.children.contains(&id) && qualifies(id))
+}
+
+/// A commission agreed after the roll: the payer spends food, the craftsman
+/// gives up the month for a wage, and the good goes to its chosen recipient.
+fn commission(world: &mut World, payer: SimId, builder: SimId, recipient: SimId, artifact: Artifact) {
+    world.sim_mut(payer).store -= COMMISSION_PRICE;
+    let craftsman = world.sim_mut(builder);
+    craftsman.starvation = (craftsman.starvation - BUILDER_WAGE).max(-1.0);
+    craftsman.tinkering = true;
+    world.sim_mut(recipient).goods[artifact as usize] += 1;
+    world.stats.commissions += 1;
+    world.stats.commission_wages += BUILDER_WAGE;
+}
+
+/// Paying a craftsman to make something the commissioner cannot or did not
+/// make this month. Wants and builders are drawless; only the deal rolls.
+fn commission_stage(world: &mut World) {
+    let month = world.month;
+    let members = world.tribe.members.clone();
+    for payer in members {
+        let s = world.sim(payer);
+        if !s.alive || !s.is_adult() || s.is_bound(month) {
+            continue;
+        }
+        let Some((recipient, artifact)) = commission_want(world, payer) else { continue };
+        let Some(builder) = commission_builder(world, payer, recipient, artifact) else { continue };
+        if world.sim(payer).store < COMMISSION_PRICE {
+            continue;
+        }
+        if world.rng.gen_bool(COMMISSION_RATE) {
+            commission(world, payer, builder, recipient, artifact);
+        }
+    }
+}
+
+/// A single unit wears out; a fresh build can be unlucky enough to wear at once.
+fn wear_one(world: &mut World, holder: SimId, artifact: Artifact) {
+    let s = world.sim_mut(holder);
+    s.goods[artifact as usize] -= 1;
+    world.stats.goods_worn += 1;
+}
+
+/// How eagerly a tribe tinkers and crafts: half-hearted at innovation 0,
+/// one-and-a-half times as eager at 1.
+fn zeal(world: &World) -> f32 {
+    0.5 + world.tribe.customs[culture::INNOVATION]
+}
+
+/// Monthly chance to tinker at inventiveness 100; scales with its square and zeal.
+fn tinker_chance(world: &World, inventiveness: f64) -> f64 {
+    (TINKER_RATE * inventiveness * inventiveness * zeal(world) as f64).min(1.0)
+}
+
+/// Monthly chance to craft when a knower lacks a product, scaled by zeal.
+fn craft_chance(world: &World) -> f64 {
+    BUILD_RATE * zeal(world) as f64
+}
+
+/// Monthly chance a knower gets an occasion to teach: a tribe that values
+/// innovation talks shop.
+fn share_chance(world: &World) -> f64 {
+    SHARE_RATE * zeal(world) as f64
+}
+
+/// Chance that a month of tinkering at inventiveness 100 scales to four times
+/// the chance at 50.
+fn invention_chance(inv: f64) -> f64 {
+    (INVENT_CHANCE * (2.0 * inv).powi(2)).min(1.0)
+}
+
+/// A hungry tinkerer may draw materials from their network head's store.
+/// The sponsorship roll happens even if the store turns out to be empty; the
+/// store only pays once a tinkering month is actually spent.
+fn sponsorship(world: &mut World, id: SimId) -> Option<SimId> {
+    if !world.rng.gen_bool(world.tribe.customs[culture::INNOVATION] as f64) {
+        return None;
+    }
+    let head = social::leader_of(world, id);
+    (world.sim(head).store >= TINKER_FOOD).then_some(head)
+}
+
+/// Tinkering, invention, crafting, wear and teaching within the active tribe.
+/// Runs before the food stage, so a month spent on a project shows up in what
+/// the sim gathers.
+pub fn tech_stage(world: &mut World) {
+    let month = world.month;
+    let members = world.tribe.members.clone();
+    for &id in &members {
+        world.sims[id as usize].tinkering = false;
+    }
+
+    for &id in &members {
+        let s = &world.sims[id as usize];
+        if !s.alive || !s.is_adult() || s.is_bound(month) {
+            continue;
+        }
+        let starving = s.starvation > TINKER_RESERVE;
+        let inv = (s.t(Trait::Inventiveness) / 100.0) as f64;
+        let known = s.knows;
+        // With nothing left to work out, there is nothing to tinker with.
+        let options: Vec<Tech> = Tech::ALL.into_iter().filter(|&t| can_learn(known, t)).collect();
+        if options.is_empty() {
+            continue;
+        }
+        // A hungry tinkerer may be sponsored by their network's store: the
+        // offer is rolled here, but the store pays only on a spent month.
+        let sponsor = if starving { sponsorship(world, id) } else { None };
+        if starving && sponsor.is_none() {
+            continue;
+        }
+        if !world.rng.gen_bool(tinker_chance(world, inv)) {
+            continue;
+        }
+        if let Some(head) = sponsor {
+            // Sponsored materials feed the project, not the tinkerer: their
+            // food debt stays where it was, and the network store pays instead.
+            world.sim_mut(head).store -= TINKER_FOOD;
+        } else {
+            world.sim_mut(id).starvation += TINKER_FOOD;
+        }
+        let sim = world.sim_mut(id);
+        sim.tinkering = true;
+        world.stats.tinkering += 1;
+        let &t = options.choose(&mut world.rng).expect("checked above");
+        if world.rng.gen_bool(invention_chance(inv)) {
+            let sim = world.sim_mut(id);
+            sim.knows |= t.bit();
+            sim.prestige += INVENT_PRESTIGE;
+            world.stats.inventions[t as usize] += 1;
+            if world.stats.first_invented[t as usize].is_none() {
+                let who = world.sim(id).name.clone();
+                world.stats.first_invented[t as usize] = Some((month / 12, who, world.tribe.name.clone()));
+            }
+        }
+    }
+
+    // Craft one thing per month. A knower without a tool wants one before
+    // anything else; equipped parents then clothe their children.
+    for &id in &members {
+        let s = world.sim(id);
+        if !s.alive || !s.is_adult() || s.is_bound(month) || s.starvation > TINKER_RESERVE || s.tinkering {
+            continue;
+        }
+        let Some((recipient, artifact)) = project(world, id) else { continue };
+        if world.rng.gen_bool(craft_chance(world)) {
+            build(world, id, recipient, artifact);
+        }
+    }
+
+    // A would-be commissioner may hire a knower who still has the month free.
+    commission_stage(world);
+
+    // Goods wear with use, one unit at a time, after this month's building.
+    for &id in &members {
+        for artifact in Artifact::ALL {
+            for _ in 0..world.sim(id).goods[artifact as usize] {
+                if world.rng.gen_bool(artifact.wear()) {
+                    wear_one(world, id, artifact);
+                }
+            }
+        }
+    }
+
+    // Adults teach when the occasion arises: half the time to a relative,
+    // otherwise to whoever they happen to be with.
+    for &id in &members {
+        let s = &world.sims[id as usize];
+        if s.knows == 0 || !s.alive || !s.is_adult() || s.is_bound(month) || !world.rng.gen_bool(share_chance(world)) {
+            continue;
+        }
+        let learner = if world.rng.gen_bool(0.5) {
+            social::kin_of(world, id).choose(&mut world.rng).copied()
+        } else {
+            members.choose(&mut world.rng).copied()
+        };
+        let Some(learner) = learner.filter(|&l| l != id && world.sim(l).alive && world.sim(l).is_adult()) else {
+            continue;
+        };
+        let (bond, willing) = willingness(world, id, learner);
+        if teach(world, id, learner, willing) {
+            world.stats.taught[bond as usize] += 1;
+            if bond != Bond::Kin {
+                world.sim_mut(id).prestige += TEACH_PRESTIGE;
+            }
+        }
+    }
+
+    // Children pick things up from their parents, as far as the parents invest in them.
+    for &id in &members {
+        let s = &world.sims[id as usize];
+        if !s.alive || s.age < ages::FORAGING || s.is_adult() || !world.rng.gen_bool(CHILD_LEARN) {
+            continue;
+        }
+        let parents: Vec<SimId> = [s.mother, s.father].into_iter().flatten().collect();
+        let Some(&parent) = parents.choose(&mut world.rng) else {
+            continue;
+        };
+        let p = world.sim(parent);
+        if !p.alive || !world.tribe.members.contains(&parent) {
+            continue;
+        }
+        let care = 0.5 + p.t(Trait::ParentalInvestment) / 100.0;
+        if teach(world, parent, id, (care / 1.5) as f64) {
+            world.stats.child_learned += 1;
+        }
+    }
+}
+
+/// How willing `teacher` is to show `learner` what they know, and why:
+/// relatives by kin preference or generosity, a patron out of loyalty, others
+/// by generosity tempered by how much the teacher favours kin.
+fn willingness(world: &World, teacher: SimId, learner: SimId) -> (Bond, f64) {
+    let (t, l) = (world.sim(teacher), world.sim(learner));
+    let generous = t.t(Trait::Generosity) / 100.0;
+    let kin = t.t(Trait::KinPreference) / 100.0;
+    let w = if social::close_kin(t, l) {
+        return (Bond::Kin, generous.max(kin) as f64);
+    } else if t.patron == Some(learner) {
+        (Bond::Network, t.t(Trait::Loyalty) / 100.0)
+    } else if social::leader_of(world, teacher) == social::leader_of(world, learner) {
+        (Bond::Network, generous)
+    } else {
+        (Bond::Tribe, generous * (1.0 - kin))
+    };
+    (w.0, w.1 as f64)
+}
+
+/// If the teacher is willing, show the learner one technique they can take
+/// in; curious learners pick it up more easily. Returns whether they learned.
+fn teach(world: &mut World, teacher: SimId, learner: SimId, willing: f64) -> bool {
+    if !world.rng.gen_bool(willing.clamp(0.0, 1.0)) {
+        return false;
+    }
+    let (known, theirs) = (world.sim(teacher).knows, world.sim(learner).knows);
+    let options: Vec<Tech> = Tech::ALL.into_iter().filter(|&t| knows(known, t) && can_learn(theirs, t)).collect();
+    let Some(&t) = options.choose(&mut world.rng) else { return false };
+    let aptitude = 0.3 + 0.5 * world.sim(learner).t(Trait::Inventiveness) as f64 / 100.0;
+    if world.rng.gen_bool(aptitude) {
+        world.sim_mut(learner).knows |= t.bit();
+        true
+    } else {
+        false
+    }
+}
+
+/// Teaching across borders: now and then someone meets a member of a
+/// neighbouring tribe that isn't hostile. Generous people who don't favour
+/// their own share what they know, more readily with friends.
+pub fn share_abroad(world: &mut World) {
+    let month = world.month;
+    for a in 0..world.tribes.len() {
+        let my_id = world.tribes[a].id;
+        for their_id in world.land.neighbouring_tribes(&world.tribes[a].cells, my_id) {
+            let relation = world.relation(my_id, their_id);
+            if relation < 0.0 || !world.rng.gen_bool(ABROAD_RATE) {
+                continue;
+            }
+            let Some(b) = world.tribe_index(their_id) else { continue };
+            let pick = |world: &World, t: usize, knower: bool| -> Vec<SimId> {
+                world.tribes[t]
+                    .members
+                    .iter()
+                    .copied()
+                    .filter(|&id| {
+                        let s = world.sim(id);
+                        s.alive && s.is_adult() && !s.is_bound(month) && (!knower || s.knows != 0)
+                    })
+                    .collect()
+            };
+            let (Some(&teacher), Some(&learner)) =
+                (pick(world, a, true).choose(&mut world.rng), pick(world, b, false).choose(&mut world.rng))
+            else {
+                continue;
+            };
+            let t = world.sim(teacher);
+            let willing = t.t(Trait::Generosity) / 100.0 * (1.0 - t.t(Trait::KinPreference) / 100.0) * (0.5 + relation / 2.0);
+            if teach(world, teacher, learner, willing as f64) {
+                world.stats.taught[Bond::Abroad as usize] += 1;
+                world.sim_mut(teacher).prestige += TEACH_PRESTIGE;
+                world.shift_relation(my_id, their_id, TEACH_WARMTH);
+            }
+        }
+    }
+}
+
+/// Whether someone in the sim's household knows herbal medicine: the sim,
+/// their partner or a parent.
+pub fn healer_near(world: &World, s: &Sim) -> bool {
+    [Some(s.id), s.partner, s.mother, s.father]
+        .into_iter()
+        .flatten()
+        .any(|id| {
+            let h = world.sim(id);
+            h.alive && knows(h.knows, Tech::Herbalism)
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rand::RngCore;
+
+    #[test]
+    fn prerequisites_gate_learning_and_bonuses_stack() {
+        let none: Knowledge = 0;
+        let no_goods = [0; Artifact::COUNT];
+        assert!(can_learn(none, Tech::Cordage));
+        assert!(!can_learn(none, Tech::Bow), "the bow needs cordage and the spear-thrower");
+        let k = Tech::Cordage.bit() | Tech::SpearThrower.bit();
+        assert!(can_learn(k, Tech::Bow));
+        assert!(!can_learn(k, Tech::Cordage), "already known");
+        assert_eq!(forage_bonus(none, &no_goods), 1.0);
+        assert!((forage_bonus(k, &no_goods) - 1.03).abs() < 1e-6);
+        let mut goods = no_goods;
+        goods[Artifact::SpearThrower as usize] = 1;
+        assert!((forage_bonus(k, &goods) - 1.03 * 1.06).abs() < 1e-6);
+        assert!(combat_bonus(k | Tech::Bow.bit(), &no_goods) < combat_bonus(k | Tech::Bow.bit(), &goods));
+    }
+
+    fn test_world() -> World {
+        let cfg = crate::world::Config {
+            capacity: 300.0,
+            grid: 4,
+            founding_tribes: 1,
+            starting_population: 2,
+            years: 0,
+            election: crate::politics::ElectionMethod::Tournament,
+            forced_policy: None,
+            challenges: false,
+            mutation_rate: 0.01,
+            spoilage: 1.0,
+        };
+        let mut world = World::new(cfg, 5);
+        world.activate(0);
+        let members = world.tribe.members.clone();
+        for id in members {
+            world.sim_mut(id).traits.set(Trait::Inventiveness, 0.0);
+        }
+        world
+    }
+
+    fn child(world: &mut World, parent: SimId, age: u32) -> SimId {
+        let genome = world.sim(parent).genome.clone();
+        let id = world.add_sim(genome, Some(parent), None, age);
+        world.sim_mut(parent).children.push(id);
+        world.tribe.members.push(id);
+        id
+    }
+
+    fn extra(world: &mut World, age: u32) -> SimId {
+        let genome = world.sim(world.tribe.members[0]).genome.clone();
+        let id = world.add_sim(genome, None, None, age);
+        world.tribe.members.push(id);
+        id
+    }
+
+    #[test]
+    fn innovation_sets_zeal_and_scales_tinkering_and_crafting_chances() {
+        let mut world = test_world();
+        for (custom, expected) in [(0.0, 0.5), (0.5, 1.0), (1.0, 1.5)] {
+            world.tribe.customs[culture::INNOVATION] = custom;
+            assert!((zeal(&world) - expected).abs() < 1e-6);
+        }
+        world.tribe.customs[culture::INNOVATION] = 0.0;
+        let low_tinker = tinker_chance(&world, 0.5);
+        let low_craft = craft_chance(&world);
+        world.tribe.customs[culture::INNOVATION] = 1.0;
+        assert!((tinker_chance(&world, 0.5) - 3.0 * low_tinker).abs() < 1e-6);
+        assert!((craft_chance(&world) - 3.0 * low_craft).abs() < 1e-6);
+        assert!((tinker_chance(&world, 0.5) - TINKER_RATE * 0.25 * 1.5).abs() < 1e-6);
+        assert!((craft_chance(&world) - BUILD_RATE * 1.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn invention_chance_scales_with_squared_inventiveness() {
+        assert_eq!(invention_chance(0.5), 1e-3);
+        assert_eq!(invention_chance(1.0), 4e-3);
+    }
+
+    #[test]
+    fn innovation_scales_teaching_occasions() {
+        let mut world = test_world();
+        for (custom, expected) in [(0.0, 0.05), (0.5, 0.10), (1.0, 0.15)] {
+            world.tribe.customs[culture::INNOVATION] = custom;
+            assert!((share_chance(&world) - expected).abs() < 1e-6);
+        }
+    }
+
+    fn sponsored_world() -> (World, SimId, SimId) {
+        let mut world = test_world();
+        let head = world.tribe.members[0];
+        let tinkerer = world.tribe.members[1];
+        world.tribe.customs[culture::INNOVATION] = 1.0;
+        world.sim_mut(head).traits.set(Trait::Inventiveness, 0.0);
+        world.sim_mut(head).starvation = -1.0;
+        world.sim_mut(head).store = TINKER_FOOD;
+        world.sim_mut(tinkerer).patron = Some(head);
+        world.sim_mut(tinkerer).traits.set(Trait::Inventiveness, 100.0);
+        world.sim_mut(tinkerer).starvation = 0.1;
+        (world, head, tinkerer)
+    }
+
+    #[test]
+    fn a_rich_head_can_sponsor_a_starving_tinkerers_materials() {
+        let (mut world, head, tinkerer) = sponsored_world();
+        for _ in 0..200 {
+            world.sim_mut(head).store = TINKER_FOOD;
+            tech_stage(&mut world);
+            if world.stats.tinkering > 0 {
+                break;
+            }
+        }
+        assert_eq!(world.stats.tinkering, 1);
+        assert!(world.sim(tinkerer).tinkering);
+        assert_eq!(world.sim(head).store, 0.0);
+        assert!(world.sim(tinkerer).starvation > TINKER_RESERVE);
+        assert_eq!(world.sim(tinkerer).starvation, 0.1, "sponsorship does not feed the tinkerer");
+    }
+
+    #[test]
+    fn no_innovation_or_an_empty_store_cannot_sponsor_a_starving_tinkerer() {
+        for store in [TINKER_FOOD, 0.0] {
+            let (mut world, head, tinkerer) = sponsored_world();
+            world.tribe.customs[culture::INNOVATION] = if store > 0.0 { 0.0 } else { 1.0 };
+            world.sim_mut(head).store = store;
+            for _ in 0..50 {
+                tech_stage(&mut world);
+            }
+            assert_eq!(world.stats.tinkering, 0);
+            assert_eq!(world.sim(head).store, store);
+            assert_eq!(world.sim(tinkerer).starvation, 0.1);
+        }
+    }
+
+    #[test]
+    fn a_failed_tinkering_chance_spends_no_store_food() {
+        let (mut world, head, tinkerer) = sponsored_world();
+        world.sim_mut(tinkerer).traits.set(Trait::Inventiveness, 0.0);
+        for _ in 0..50 {
+            tech_stage(&mut world);
+        }
+        assert_eq!(world.stats.tinkering, 0, "an uninventive sim never spends a tinkering month");
+        assert_eq!(world.sim(head).store, TINKER_FOOD, "the store pays only for months actually spent");
+        assert_eq!(world.sim(tinkerer).starvation, 0.1);
+    }
+
+    #[test]
+    fn a_sponsored_tinkering_month_arrives_within_a_bounded_seeded_loop() {
+        let (mut world, head, tinkerer) = sponsored_world();
+        let mut tries = 0;
+        while tries < 300 && world.stats.tinkering == 0 {
+            // Restore the head's store so the test measures the seeded chance
+            // of a tinkering month, not a run of unlucky sponsorship offers.
+            world.sim_mut(head).store = TINKER_FOOD;
+            tech_stage(&mut world);
+            tries += 1;
+        }
+        assert!(world.stats.tinkering > 0, "no sponsored tinkering month in {tries} tries");
+        assert_eq!(world.sim(head).store, 0.0);
+        assert_eq!(world.sim(tinkerer).starvation, 0.1);
+    }
+
+    #[test]
+    fn knowing_a_bow_without_holding_one_gives_no_edge() {
+        let mut world = test_world();
+        let id = world.tribe.members[0];
+        let sim = world.sim_mut(id);
+        sim.knows = Tech::Cordage.bit() | Tech::Bow.bit();
+        sim.starvation = -1.0;
+        let bare_forage = forage_bonus(sim.knows, &sim.goods);
+        let bare_combat = combat_bonus(sim.knows, &sim.goods);
+        assert!((bare_forage - 1.03).abs() < 1e-6);
+        assert_eq!(bare_combat, 1.0);
+        build(&mut world, id, id, Artifact::Bow);
+        let equipped = world.sim(id);
+        assert!(forage_bonus(equipped.knows, &equipped.goods) > bare_forage);
+        assert!(combat_bonus(equipped.knows, &equipped.goods) > bare_combat);
+    }
+
+    #[test]
+    fn clothing_saves_food_only_when_held() {
+        let mut world = test_world();
+        let id = world.tribe.members[0];
+        world.sim_mut(id).knows = Tech::Clothing.bit();
+        let knowing_only = crate::food::need(&world, id);
+        world.sim_mut(id).goods[Artifact::Clothing as usize] = 1;
+        let holding = crate::food::need(&world, id);
+        assert!(holding < knowing_only);
+        assert!((knowing_only * crate::tech::CLOTHING_NEED - holding).abs() < 1e-6);
+    }
+
+    #[test]
+    fn monthly_crafting_builds_a_missing_tool_but_not_while_starving() {
+        let mut world = test_world();
+        let id = world.tribe.members[0];
+        world.sim_mut(id).knows = Tech::Bow.bit();
+        for _ in 0..60 {
+            world.sim_mut(id).starvation = -1.0;
+            tech_stage(&mut world);
+            if world.stats.goods_built > 0 {
+                break;
+            }
+        }
+        assert_eq!(world.stats.goods_built, 1);
+        assert!(world.sim(id).tinkering);
+        assert!(world.sim(id).starvation > -1.0);
+
+        let mut world = test_world();
+        let id = world.tribe.members[0];
+        world.sim_mut(id).knows = Tech::Bow.bit();
+        for _ in 0..12 {
+            world.sim_mut(id).starvation = 0.0;
+            tech_stage(&mut world);
+        }
+        assert_eq!(world.stats.goods_built, 0, "a starving sim cannot spare materials");
+    }
+
+    #[test]
+    fn parents_clothe_the_first_unclothed_child_not_a_spare() {
+        let mut world = test_world();
+        let parent = world.tribe.members[0];
+        world.sim_mut(parent).knows = Tech::Clothing.bit();
+        world.sim_mut(parent).goods[Artifact::Clothing as usize] = 1;
+        world.sim_mut(parent).starvation = -1.0;
+        let first = child(&mut world, parent, ages::BIRTH);
+        let second = child(&mut world, parent, ages::BIRTH);
+        world.sim_mut(second).goods[Artifact::Clothing as usize] = 1;
+        assert_eq!(project(&world, parent), Some((first, Artifact::Clothing)));
+        build(&mut world, parent, first, Artifact::Clothing);
+        assert_eq!(world.stats.goods_built, 1);
+        assert!(has(&world.sim(first).goods, Artifact::Clothing));
+        assert_eq!(world.sim(second).goods[Artifact::Clothing as usize], 1);
+        assert_eq!(world.sim(parent).goods[Artifact::Clothing as usize], 1, "the child comes before a spare");
+    }
+
+    #[test]
+    fn artifacts_name_their_products_and_crafts() {
+        assert_eq!(Artifact::ALL.map(Artifact::name), ["spear-throwers", "bows", "nets", "grinding stones", "garments"]);
+        assert_eq!(Artifact::ALL.map(Artifact::tech),
+            [Tech::SpearThrower, Tech::Bow, Tech::Nets, Tech::GrindingStone, Tech::Clothing]);
+    }
+
+    #[test]
+    fn a_parent_can_pay_a_seamster_to_clothe_their_child() {
+        let mut world = test_world();
+        let parent = world.tribe.members[0];
+        let builder = world.tribe.members[1];
+        let child = child(&mut world, parent, ages::BIRTH);
+        world.sim_mut(parent).store = 2.0;
+        world.sim_mut(builder).knows = Tech::Clothing.bit();
+        world.sim_mut(builder).starvation = -0.5;
+
+        assert_eq!(commission_want(&world, parent), Some((child, Artifact::Clothing)));
+        commission(&mut world, parent, builder, child, Artifact::Clothing);
+
+        assert!((world.sim(parent).store - 1.5).abs() < 1e-6);
+        assert!((world.sim(builder).starvation + 0.8).abs() < 1e-6);
+        assert!(world.sim(builder).tinkering);
+        assert!(has(&world.sim(child).goods, Artifact::Clothing));
+        assert_eq!(world.stats.commissions, 1);
+        assert!((world.stats.commission_wages - BUILDER_WAGE).abs() < 1e-6);
+        assert_eq!(world.stats.goods_built, 0);
+    }
+
+    #[test]
+    fn a_patron_can_buy_a_bow_for_a_client_who_knows_the_craft() {
+        let mut world = test_world();
+        let patron = world.tribe.members[0];
+        let client = world.tribe.members[1];
+        let child = child(&mut world, patron, ages::BIRTH);
+        let builder = extra(&mut world, ages::ADULT);
+        world.sim_mut(patron).knows = Tech::ALL.into_iter().fold(0, |k, t| k | t.bit());
+        world.sim_mut(patron).goods = [1; Artifact::COUNT];
+        world.sim_mut(patron).store = 1.0;
+        world.sim_mut(child).goods[Artifact::Clothing as usize] = 1;
+        world.sim_mut(client).patron = Some(patron);
+        world.sim_mut(client).knows = Tech::Bow.bit();
+        world.sim_mut(builder).patron = Some(patron);
+        world.sim_mut(builder).knows = Tech::Bow.bit();
+
+        assert_eq!(commission_want(&world, patron), Some((client, Artifact::Bow)));
+        assert_eq!(commission_builder(&world, patron, client, Artifact::Bow), Some(builder));
+        commission(&mut world, patron, builder, client, Artifact::Bow);
+
+        assert!(has(&world.sim(client).goods, Artifact::Bow));
+        assert_eq!(world.stats.commissions, 1);
+    }
+
+    #[test]
+    fn commission_builder_search_prefers_the_payers_patron() {
+        let mut world = test_world();
+        let payer = world.tribe.members[0];
+        let patron = world.tribe.members[1];
+        let recipient = child(&mut world, payer, ages::BIRTH);
+        let client = extra(&mut world, ages::ADULT);
+        world.sim_mut(payer).patron = Some(patron);
+        world.sim_mut(patron).knows = Tech::Bow.bit();
+        world.sim_mut(client).patron = Some(payer);
+        world.sim_mut(client).knows = Tech::Bow.bit();
+
+        assert_eq!(commission_builder(&world, payer, recipient, Artifact::Bow), Some(patron));
+    }
+
+    #[test]
+    fn commission_builder_search_skips_someone_who_already_crafted() {
+        let mut world = test_world();
+        let payer = world.tribe.members[0];
+        let busy = world.tribe.members[1];
+        let available = extra(&mut world, ages::ADULT);
+        let recipient = child(&mut world, payer, ages::BIRTH);
+        world.sim_mut(payer).patron = Some(busy);
+        world.sim_mut(busy).knows = Tech::Bow.bit();
+        world.sim_mut(busy).tinkering = true;
+        world.sim_mut(available).patron = Some(payer);
+        world.sim_mut(available).knows = Tech::Bow.bit();
+
+        assert_eq!(commission_builder(&world, payer, recipient, Artifact::Bow), Some(available));
+    }
+
+    #[test]
+    fn a_payer_without_the_price_does_not_roll_for_a_commission() {
+        let mut world = test_world();
+        let payer = world.tribe.members[0];
+        let builder = world.tribe.members[1];
+        world.sim_mut(payer).knows = Tech::Bow.bit();
+        world.sim_mut(payer).patron = Some(builder);
+        world.sim_mut(payer).store = COMMISSION_PRICE - 0.01;
+        world.sim_mut(builder).knows = Tech::Bow.bit();
+        let mut expected = world.rng.clone();
+
+        commission_stage(&mut world);
+
+        assert_eq!(world.rng.next_u64(), expected.next_u64());
+        assert_eq!(world.stats.commissions, 0);
+        assert_eq!(world.sim(payer).store, COMMISSION_PRICE - 0.01);
+    }
+
+    #[test]
+    fn a_commission_wage_cannot_push_reserves_below_the_cap() {
+        let mut world = test_world();
+        let payer = world.tribe.members[0];
+        let builder = world.tribe.members[1];
+        let child = child(&mut world, payer, ages::BIRTH);
+        world.sim_mut(payer).store = 1.0;
+        world.sim_mut(builder).knows = Tech::Clothing.bit();
+        world.sim_mut(builder).starvation = -1.0;
+
+        commission(&mut world, payer, builder, child, Artifact::Clothing);
+
+        assert_eq!(world.sim(builder).starvation, -1.0);
+        assert_eq!(world.stats.commissions, 1);
+        assert!((world.stats.commission_wages - BUILDER_WAGE).abs() < 1e-6);
+    }
+
+    #[test]
+    fn monthly_commissions_complete_through_the_full_tech_stage() {
+        let mut world = test_world();
+        let payer = world.tribe.members[0];
+        let builder = world.tribe.members[1];
+        let child = child(&mut world, payer, ages::BIRTH);
+        world.sim_mut(payer).patron = Some(builder);
+        world.sim_mut(builder).knows = Tech::Clothing.bit();
+        world.sim_mut(builder).traits.set(Trait::Inventiveness, 0.0);
+        let mut completed = false;
+
+        for _ in 0..200 {
+            world.sim_mut(payer).knows = 0;
+            world.sim_mut(payer).store = 2.0;
+            world.sim_mut(builder).goods[Artifact::Clothing as usize] = 1;
+            world.sim_mut(builder).starvation = -1.0;
+            world.sim_mut(builder).tinkering = false;
+            world.sim_mut(child).goods[Artifact::Clothing as usize] = 0;
+            let before = world.stats.commissions;
+
+            tech_stage(&mut world);
+
+            if world.stats.commissions > before && has(&world.sim(child).goods, Artifact::Clothing) {
+                completed = true;
+                break;
+            }
+        }
+
+        assert!(completed, "the seeded retry loop never completed a commission");
+        assert!((world.sim(payer).store - 1.5).abs() < 1e-6);
+        assert_eq!(world.sim(builder).starvation, -1.0);
+        assert!(world.sim(builder).tinkering);
+        assert!(has(&world.sim(child).goods, Artifact::Clothing));
+        assert_eq!(world.stats.goods_built, 0);
+        assert_eq!(world.stats.commissions, 1);
+        assert!((world.stats.commission_wages - BUILDER_WAGE).abs() < 1e-6);
+    }
+
+    #[test]
+    fn wearing_a_good_counts_the_lost_unit() {
+        let mut world = test_world();
+        let id = world.tribe.members[0];
+        world.sim_mut(id).goods[Artifact::SpearThrower as usize] = 1;
+        wear_one(&mut world, id, Artifact::SpearThrower);
+        assert!(!has(&world.sim(id).goods, Artifact::SpearThrower));
+        assert_eq!(world.stats.goods_worn, 1);
+        assert!((Artifact::SpearThrower.wear() - 1.0 / 72.0).abs() < 1e-12);
+        assert!((Artifact::Clothing.wear() - 1.0 / 36.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_month_spent_tinkering_cannot_also_craft() {
+        let mut world = test_world();
+        let id = world.tribe.members[0];
+        world.sim_mut(id).traits.set(Trait::Inventiveness, 100.0);
+        for _ in 0..60 {
+            world.sim_mut(id).starvation = -1.0;
+            tech_stage(&mut world);
+            if world.stats.tinkering > 0 {
+                break;
+            }
+        }
+        assert_eq!(world.stats.tinkering, 1);
+        assert_eq!(world.stats.goods_built, 0);
+        assert!(world.sim(id).tinkering);
+    }
+
+    #[test]
+    fn someone_who_knows_everything_stops_tinkering() {
+        let mut world = test_world();
+        let id = world.tribe.members[0];
+        world.sim_mut(id).knows = Tech::ALL.iter().fold(0, |k, t| k | t.bit());
+        world.sim_mut(id).traits.set(Trait::Inventiveness, 100.0);
+        for _ in 0..60 {
+            world.sim_mut(id).starvation = -1.0;
+            tech_stage(&mut world);
+        }
+        assert_eq!(world.stats.tinkering, 0);
+    }
+
+    #[test]
+    fn food_keeps_longer_the_more_of_the_tribe_can_smoke_it() {
+        let stored = |knowers: usize| {
+            let mut world = test_world();
+            let m = world.tribe.members.clone();
+            for &id in &m {
+                world.sim_mut(id).starvation = -1.0;
+            }
+            for &id in &m[..knowers] {
+                world.sim_mut(id).knows |= Tech::Smoking.bit();
+            }
+            world.sim_mut(m[0]).store = 1000.0;
+            crate::food::food_stage(&mut world);
+            world.sim(m[0]).store
+        };
+        let all = test_world().tribe.members.len();
+        assert!(stored(1) > stored(0), "one knower helps everyone a little");
+        assert!(stored(all) > stored(1));
+    }
+}

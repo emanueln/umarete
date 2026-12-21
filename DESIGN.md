@@ -1,0 +1,725 @@
+# Design
+
+The goal: let individual traits (genes) and cultural traits (how a tribe is run)
+compete, and run the simulation long and often enough to see which ones win.
+
+All ages are in **months**. A sim is created at conception, born at 9, forages
+from 69 (~6 years), and is an adult at 201 (~17). From 40 years, the monthly
+chance of dying of old age rises exponentially, more slowly with high
+constitution and faster with high fertility. Nobody lives past 90. Mothers can
+die in childbirth (about 2%, lower with constitution).
+
+## Genes
+
+Fifteen traits:
+
+| Trait | Effect |
+| --- | --- |
+| `food_skill` | Food gathered per month |
+| `attractiveness` | Mate choice; appeal in votes |
+| `libido` | Lowers how picky a sim is about partners; the couple's libido raises the chance to conceive |
+| `strength` | Hunting (more food); duel damage; combat power. Costs food (metabolism) |
+| `dexterity` | Hunting (more food); duel roll bonus; combat power |
+| `constitution` | Survives more food debt, ages slower, safer childbirth; duel health and stamina; combat power. Costs food (metabolism) |
+| `ambition` | Above 50: can lead and challenge. Drives challenges and kin-first chiefs |
+| `generosity` | Patrons share surplus with clients; appeal as a patron and in votes; a generous chief shares by need or equally |
+| `loyalty` | Turning out for one's patron and relatives; sticking with a patron; dues to a patron |
+| `parental_investment` | Food held back for one's own children; spacing between births |
+| `fertility` | Chance to conceive (0.5x to 1.5x), but a faster-ageing body |
+| `kin_preference` | Favour relatives as patrons, in votes, in fights and in sharing; kin-first chiefs; less teaching of outsiders and less welcome for refugees; a kin-centred tribe attacks related tribes less, and fights them more gently and strangers more fiercely, and a relative among the attackers may save a defeated person |
+| `inventiveness` | Tinkering (time and food) for a tiny chance of inventing a technique; picking up techniques from others |
+| `tradition` | How closely a child's views of the customs keep to their parents': at 0 they stray by up to ±0.3, at 100 not at all |
+| `dimorphism` | Expressed only in men: +0.4 strength per point. Women carry and pass it on |
+
+Each trait is controlled by 4 genes with two alleles each (one from each parent).
+The trait value is the sum of the alleles, scaled to 0–100. A child gets one
+random allele per gene from each parent, and each allele has a small chance to
+mutate (`--mutation-rate`).
+
+**Sex differences**: `dimorphism` genes are sex-limited: men express them as
+extra strength (`strength + 0.4 × dimorphism`, up to 150), women carry them
+silently. Founders start with dimorphism around 60, so men start about 25
+points stronger (humans were already a dimorphic species), and the gap can
+grow or shrink under selection. Extra strength costs men food (metabolism).
+In runs men end about 1.6 times as strong as women on average.
+
+The Python version gave children the *average* of their parents' genes. That
+blending wipes out variation within a few generations, which is why every sim
+ended up with identical stats. Mendelian inheritance keeps variation alive.
+
+## Hunter-gatherers on a land grid
+
+The model is pitched at hunter-gatherer bands for now; agriculture comes later.
+
+The land is a `--grid` × `--grid` square of parcels. Each parcel has a
+**fertility** (smoothed noise, so good and poor land come in patches, normalised
+so the average parcel is 1) and each year a **weather** factor. Weather comes
+in regions about 4 parcels across: each year draws a regional anomaly of up to
+±35% (a coarse random field, interpolated) plus ±10% local noise, and 40% of
+last year's anomaly carries over, so droughts can last several years. Nearby
+parcels share their good and bad years; distant regions mostly don't. A parcel feeds `fertility × weather × capacity / parcels` people
+that year, and a tribe's territory is the sum over the parcels it holds, so
+food really does come from the land. `--capacity` is what the whole grid feeds
+in an average year.
+
+Each founding tribe settles a fertile parcel and enough land around it to feed
+1.5 times their number. After that:
+
+- A **crowded** tribe (more people than 80% of its territory feeds) claims the
+  best open parcel on its border.
+- Once a year a tribe may **shift its range**: give up its poorest parcel for a
+  clearly better open one on its border.
+- A faction that **splits off** strikes out for open land nearby if there is any
+  (a migration), or else carves a share of the parent's parcels in proportion to
+  its numbers. Relations between the two start at neutral.
+- A tribe that dies out leaves its parcels open.
+
+## Between tribes
+
+Every pair of tribes has a **relation** from -1 (hostile) to 1 (friendly). Raids
+and fights make it worse, marriages make it better, and it fades back towards 0
+by 1% a month. Tribes only deal with their neighbours (tribes holding a
+bordering parcel).
+
+Each month, in random order, every tribe's **war leader** (the chief, or without
+one the leader of the strongest ambitious network) weighs each neighbour. Every
+possible move against every neighbour is its own monthly chance (if several come
+up at once, one is picked at random), so a strong pull to raid one neighbour
+doesn't crowd out a war against another. All of the chances are scaled by the leader's
+ambition and by the odds of winning (squared), and damped by friendship:
+
+- **Raid**: driven by hunger at home, the neighbour's food stores and hostility.
+  The leader and their rallied following fight the defenders. Winners carry off
+  half the neighbour's stores (up to 3 food per raider), which go into the
+  leader's network store, and take up to 3 young **captives**, one per 4 raiders
+  (see below). Raiders also carry off tools and garments, taking about a third
+  of what the losers hold and sharing it among the war party.
+- **Fight over land**: driven by crowding and by how much better the neighbour's
+  best border parcel is than the tribe's own land. While open land remains, only
+  a parcel at least 20% better is worth a fight. The whole band turns out, and
+  winners take the parcel. A tribe's last parcel can't be taken this way.
+- **Conquest**: only for a chief, against a hostile neighbour, at 2:1 odds or
+  better (the whole band against the defenders), with ambition of at least 60.
+  Everyone turns out. Winners take the land, kill or spare the losers by custom
+  (see Customs) and absorb the survivors, and the losing leaders become vassals (clients of the
+  conqueror) with a grievance.
+  Once a tribe has the numbers it tends to snowball: battles go by combat
+  power to the power 1.5, so the bigger side wins more than its share, and a
+  conqueror grows by every tribe it absorbs, until it splits apart from within.
+  Daughter tribes often end up conquering their parents.
+
+**Captives** are aged from about 6 (old enough to forage; raiders don't carry
+off infants) to 25, never the losing chief, and 80% of the time a girl or young
+woman if there is one. A captive is bound for 10 years: their captor is their
+patron and they can't change it, they pay half their food surplus as dues, and
+they can't lead, challenge, tinker, teach, keep gift partners, marry abroad or
+flee. They keep their genes and what they know, so captives carry techniques
+between tribes. They may marry within their new tribe, and their children are
+free. **Marriage by capture**: a captive woman of age is taken as a wife by a
+man of the war party who is single or whom custom allows another wife, the
+leader first, and is bound to her husband. Where custom is monogamous few
+raiders are free to marry, so most captive women marry later, in the usual way.
+Tribes with many wifeless men raid more (up to +0.5 on the raid drive when no
+man has a wife). When a captor dies, their captives pass to their
+eldest adult child in the tribe, else their partner, else their own patron, and
+go free if there is no heir (or the heir would be the captive's own child). A
+captive whose captor leaves the tribe goes free. After 10 years captives are
+ordinary members; only a ransom brings them home.
+
+While a captive is bound, the adult who answered for them at home, or a parent,
+can ask to buy them back. The food comes from the asker's network store, so its
+head must agree, by generosity and more readily for close kin. The price rises
+with the bondage left to serve, and the holder's mercy decides. A ransomed
+captive returns home free, owing the price to that network. A captive married to a raider
+is beyond ransom.
+
+Defenders turn out at 30% to 80% depending on their tribe's cohesion, and have a
+1.25x home advantage. Battles are decided by each side's total combat power
+(strength, dexterity, constitution, age, weapons) raised to 1.5. Hunger weakens:
+a fighter at the edge of starvation has half their strength, so a starving
+tribe is more desperate to raid but worse at it. Losers lose about 12% of
+their fighters and winners about 4%, depending on how fiercely both sides fight
+(see Customs).
+
+**Marriage across tribes**: neighbours that aren't too hostile exchange spouses
+now and then, if the pair would choose each other anyway. Either spouse may move.
+Each such marriage warms the relation.
+
+**Refugees**: hungry adults may lead their household to a neighbouring tribe
+that is friendly or neutral and clearly less crowded. They are let in only if a
+random adult of the host tribe agrees to **sponsor** them, with a chance of
+`generosity × (1 - kin_preference)`, and the host's chief, if there is one,
+agrees on the same terms. An average tribe (50/50) takes about a quarter of the
+households that ask; a generous, outward-looking one takes most; a clannish one
+almost none. The sponsor becomes the newcomers' patron. Anyone who moves stays
+put for at least 5 years.
+
+**Famine gift exchange** (after the !Kung *hxaro*): now and then two adults of
+tribes that aren't hostile meet, and if both agree (each with a chance of their
+generosity) they become gift partners; a sim keeps at most 3. Partners can live
+far apart: tribes up to 6 parcels apart (centre to centre) meet, at a monthly
+chance of 20% for tribes next to each other, falling off with distance (by a
+factor of e every 2.5 parcels). Food carried to a partner loses 5% per parcel
+on the way.
+Sims who marry or flee into another tribe also keep gift ties with close adult
+kin left behind, if both care to (generosity or kin preference).
+
+An adult who goes hungry calls on their partners abroad. A partner with reserves
+feeds them out of those reserves (never out of what feeds their children). Partners
+**keep count**: each pact holds a balance of food given minus food received.
+The chance to help starts at `0.5 + generosity / 2` (for kin, kin preference if
+higher). A partner who owes the asker is all but obliged to help; one who is owed
+grows less willing, by a factor of e for every 2 food owed. A refusal by someone
+who could help ends the partnership, so takers get cut off. Each act of help
+earns the giver prestige and warms the relation between the two tribes.
+
+What a giver gets back: insurance (help in their own hard times, from partners
+who owe them), prestige (which draws clients and their dues), friendlier
+neighbours (fewer raids), and for kin partners, relatives kept alive. Repayment is
+limited by timing: a partner who owes you may be hungry when you are. Distant
+partners help most, since their weather and lean season differ from yours.
+The partnerships pool risk across the land; they also make tribes friendlier,
+and friendlier neighbours raid each other less. Much hunger is chronic (low
+skill, no network) rather than bad luck, and insurance does little against
+that: such sims take more than they can give back and get cut off.
+
+## Founding tribes
+
+A world starts with one to four founding tribes (`--tribes`, four by default) of
+20 young adults each (`--population`). Each has its own language family and its
+own random customs; their genes are random draws from the same pool, so tribes
+differ a little by chance. They start in the corners (two in opposite ones), each
+on the best parcel there. On the default 12×12 map they meet after about ten
+years.
+
+Two measures track who wins. A founding tribe's **line** is the share of the
+living in tribes that descend from it. Its **ancestry** is its share of everyone's
+forebears: every sim carries the average of their parents' ancestry. The two come
+apart when people change tribes as refugees, spouses, captives or the conquered.
+A line can die out while its people live on inside others.
+
+The report shows both for each founding tribe. A batch of runs also shows, for
+each custom and trait, whether tribes that started higher than their rivals in the
+same world ended up with a larger share.
+
+## Lineage
+
+Every tribe ever founded is recorded in a family tree: its parent, when it was
+founded, its peak, and how it ended (died out, or conquered or wiped out and by whom). The
+report prints the tree, marking the branches cut off: lines that left no
+living descendants while a sister line lives on.
+
+## Customs and their politics
+
+A tribe has seven **customs**, each 0 to 1: **polygyny** (below), the **division
+of labour** by sex, **ferocity** in war, how many of a beaten enemy's
+**men**, **women** and **children** are spared, and **innovation**, the value a
+tribe puts on its clever people: zeal in tinkering and crafting, teaching
+occasions, and store-backed materials for hungry tinkerers. Founders' customs
+are random.
+
+**Ferocity** runs from hit and run (0) to a fight to the last enemy (1):
+
+- Each beaten fighter dies with chance `0.04 + 0.36 × winners' ferocity³ + 0.08
+  × their own ferocity` (from 4% to 48%, 12.5% on average customs); fierce
+  winners hunt the beaten down, and fierce losers won't break off. Each winning
+  fighter dies with chance `0.02 + 0.04 × both sides' average ferocity`.
+- Above 0.5, a successful raid ends in a **massacre**: people left in the camp
+  are caught with a chance rising to 60%, and killed unless custom spares them,
+  at most 2 per raider. Small tribes can be wiped out; their land falls open.
+- The price: people defend themselves harder against killers (turnout × 0.8 to
+  1.2, which attackers take into account), fierce fights cost the winners more
+  of their own, and relations suffer more.
+
+**Mercy**: at a conquest each of the defeated lives with the chance custom gives
+their kind (men, women, children); at 0.5, about half are killed. Mercy also
+decides who is killed in a massacre, and a merciful conqueror meets less
+resistance. Spared men are workers and fighters but become aggrieved vassals;
+spared women without a husband may be taken as wives by the war party's men;
+spared children are mouths to feed now and people later.
+
+**Kinship in war**: a tribe that cares for kin treats related tribes more gently
+and strangers more harshly than its own customs say. Two tribes' relatedness (0
+strangers, 1 the same people) is 0.7 for how recently their lines split, falling
+off over 50 years, and 0.3 for how much founding ancestry they share. A tribe's
+average adult kin preference bends its war customs by up to 0.8 times how far
+the enemy's relatedness lies from 0.3: it is fiercer and less merciful towards
+strangers, and less fierce and more merciful towards kin. Only how it fights
+that enemy changes; its stored customs do not. It is also less willing to attack
+relatives at all: every chance to raid, fight for land or conquer is multiplied
+by `1 - kin preference × relatedness`. Even so, in a massacre or
+conquest a person about to be killed may be spared by a close relative among
+the attackers, with the chance of that relative's kin preference (the most
+kin-centred relative, if several are there).
+
+**Division of labour** decides who fights, who hunts and who gathers:
+
+- A woman joins a war party, turns out to defend, or adds her strength to a
+  coalition with a chance of `1 - division`. Women who stay home don't die in
+  battle, but can still be carried off as captives.
+- Foraging: hunting (strength and dexterity) counts `1 + division` times as much
+  in a man's foraging effort and `1 - division` times in a woman's; where work is
+  divided, women gather.
+- Hunting and gathering draw on different food niches: the land yields up to
+  15% more at full division, scaled by how evenly men and women share the
+  foraging effort. A tribe that has lost many men in raids loses that edge.
+
+Over 200 runs, tribes founded with strongly divided work ended about 13%
+larger than those with little division.
+
+**Views and interests**: every sim holds their own view of each custom.
+Children take their parents' average view (founders their tribe's custom,
+±0.2), straying from it by up to ±0.3 the less traditional they are (the
+`tradition` trait), and every month a client's views move 1% of the
+way towards their patron's, so networks become blocs of opinion. What a sim
+*wants* is their view bent by self-interest: a man of high standing (see
+Marriage) wants up to 0.3 more polygyny, a man of low standing up to 0.3 less;
+a strong woman wants less division of labour (0.3 less per 50 points of
+strength above 50), a weak one more; a pregnant or nursing woman wants more of it,
+as far as she can't do her usual work (up to 0.3 at the end of pregnancy); a man without a wife wants up to 0.2 more
+of the enemy's women spared. When networks compare customs, the four war customs
+weigh a quarter as much as polygyny and division, which touch everyday life.
+
+A **network's preferred customs** are its members' average wants. Each month
+the ruling network pulls the tribe's customs 1% of the way towards its own;
+without a chief, they drift 0.5% a month towards the networks' consensus,
+weighted by strength. A network whose wants are more than 0.3 (weighted and
+summed over all customs) from the tribe's customs grows aggrieved, by 0.3 per unit of gap beyond
+that each month. That grievance works like any other: the network may **press**
+the chief (if its grievance is more about customs than food, a successful press
+moves each custom up to 0.2 its way), its leader is readier to **challenge**,
+and it may **split off**: a band that leaves lives by the customs its network wanted.
+
+## Marriage
+
+A woman has at most one husband. Whether a man may have more than one wife is
+a matter of his tribe's polygyny custom, from 0 (strict monogamy) to 1, which
+shifts with its internal politics (above).
+
+A man may have `1 + floor(custom × standing × 3)` wives, where standing is his
+rank among the tribe's men (0 lowest, 1 highest) by prestige, the food store he
+keeps, his clients, and the chieftaincy. So under a custom of 1 the top man may
+have 4 wives and a man of middling standing 2; under 0.3 only the top sixth of
+men may have a second. Whether an eligible married man looks for another wife
+each month depends on his traits: `0.1 × libido/100 × (0.5 + ambition/200)`, and
+only if he isn't hungry. A woman courted by a married man accepts with her usual
+choosiness, times `0.3 + 0.7 × standing`: a man of standing provides better (the
+"polygyny threshold"). A man whose first wife dies makes his next wife the
+first; a household moves, splits off and is captured as a whole marriage where
+it can be.
+
+Polygyny leaves some men without wives; they push their tribe to raid, and
+captive women can be taken as extra wives. Genes are not sex-specific, so
+selection on men (for strength, say) acts on women equally.
+
+## Technology
+
+Techniques are known by individuals, not tribes. There are eight, at the
+hunter-gatherer level:
+
+Knowing a technique is the skill to make and use its products, not the thing
+itself. The spear-thrower, bow, nets, grinding stone and sewn clothing must
+each be built: a month's craft, some materials, and only then does holding one
+do any good. Goods wear out and are replaced, so a tribe's craftsmen stay busy
+for life. Parents build garments for their children. Cordage, smoking and
+herbalism are skills without objects.
+
+Food bonuses raise the share of the harvest a forager gets with their tools —
+and nothing else: the land yields what it yields, and skill takes a bigger
+slice of it.
+
+| Technique | Needs | Effect of knowledge and, where needed, its product |
+| --- | --- | --- |
+| cordage | | +3% foraging effort (snares) |
+| spear-thrower | | While held: +6% food, +10% combat power |
+| bow | spear-thrower, cordage | While held: +8% food, +15% combat power |
+| nets | cordage | While held: +8% food |
+| grinding stone | | While held: +6% food |
+| smoking and drying | | Stored food spoils more slowly the more of the tribe's adults know it, down to half the rate |
+| herbal medicine | | If the sim, their partner or a parent knows it: childbirth risk x0.6, old-age risk x0.8 |
+| sewn clothing | cordage | Food need x0.93 while a garment is held |
+
+**Invention**: each month a well-fed adult (with at least 0.3 months of food in
+reserve) may tinker, with a chance of `0.5 × (inventiveness / 100)² × zeal`,
+where zeal is `0.5 + innovation`. Tinkering costs a quarter of the month's
+foraging and 0.15 food from reserves. A tribe's innovation custom scales how
+eagerly its people tinker, craft and get teaching occasions, and lets a hungry
+tinkerer draw a month's materials from the network store. An innovation of 0 is
+half-hearted; 1 makes tinkering and crafting one-and-a-half times as eager and
+knowers' teaching occasions 50% more frequent. The network head sponsors
+materials when the tribe's custom allows it and their store can pay; the
+tinkerer's food debt is left alone. Whether valuing innovation pays is left for
+the simulation to answer. It is aimed
+at a random technique the sim doesn't know but could (its prerequisites known),
+and succeeds with a chance of `0.001 × (inventiveness / 50)²`: roughly once in
+a lifetime of tinkering at inventiveness 50. An inventor gains prestige. The first person
+to invent each technique, and their tribe, are recorded in the report.
+
+**Crafting**: after tinkering, an adult with at least 0.3 months of food in
+reserve who did not tinker that month may build one thing, with a chance of
+`30% × zeal`. It costs the same 0.15 food in materials and quarter of the month's foraging.
+The first choice is the first product in the order above that the sim knows but
+does not hold. Failing that, a parent who knows clothing builds a garment for
+the first child of theirs in the tribe who lacks one. Those who cannot make a
+thing themselves may hire someone who can: a commissioner pays from their
+store, the craftsman spends the month and takes a wage in food, and the good
+goes to the commissioner's unclothed child, themselves, or a client who knows
+the craft. Patrons can thus arm and dress their households, and a skill pays
+even before its own tools are made. Goods wear out monthly: tools have a 1/72
+chance per unit, garments 1/36, and are replaced as needed.
+
+**Teaching** depends on the knower's traits and who is asking. Each month a
+knower has a `10% × zeal` chance of an occasion to teach: half the time with a
+relative, otherwise with anyone in the tribe. They are willing:
+
+- with close kin: as far as they are generous or favour kin, whichever is more;
+- with their own patron: as far as they are loyal;
+- with others in their network: as far as they are generous;
+- with anyone else in the tribe: `generosity × (1 - kin_preference)`.
+
+Across borders, now and then a knower meets an adult of a neighbouring tribe
+that isn't hostile, and teaches with a chance of `generosity × (1 -
+kin_preference)`, higher for friends. Children pick things up from their
+parents, more often the more the parent invests in them. A learner takes in one
+technique per lesson, with a chance of `0.3 + 0.5 × inventiveness / 100`.
+Teaching anyone outside the family earns prestige, and teaching another tribe
+warms relations.
+
+Captives, spouses and refugees carry what they know to their new tribe. A
+technique that nobody alive knows is lost, which happens to small bands.
+
+## Names
+
+Every tribe speaks its own small generated language, drawn from one of nine
+families modelled loosely on the sound of Eurasian language groups: Norse,
+Slavic, Celtic, Finnic, Turkic, Iranian, Kartvelian, Basque and Greek. Each
+family has its own consonants, vowels, syllable endings, and endings for men's,
+women's and tribe names (Norse *-ulf*, *-hild*, *-ings*; Turkic *-temur*,
+*-gul*, *-lar*; Slavic *-omir*, *-ava*, *-ichi*...). A language takes part of
+its family's sounds and a few of its endings, so people of one tribe sound
+alike. A band that splits off takes the language with it and a sound or two
+drifts, so related tribes sound related and usually share a name ending. About
+one daughter band in 12 shifts to a neighbouring family (Norse to Finnic, Slavic
+to Turkic...), keeping some of its old sounds, so a large world ends up with
+several language groups. The report shows each tribe's family.
+
+## A month
+
+At the start of each year the weather changes. Then, for each tribe:
+
+1. **Politics**: succession or claims for leadership if there is no chief,
+   challenges if there is one; factions press their grievances or split off;
+   heads decide what tribute to pay the chief; some adults reconsider their patron.
+2. **Food**: everyone forages, the chief collects tribute, each network shares its
+   food by its head's policy, the chief may feed the hungry, and the starving die.
+3. **Deaths**: the dead are removed. Unborn children die with their mothers, and
+   widowed partners grieve for 6 months.
+4. **Reproduction**: partnered, fed, fertile women may conceive. The chance scales
+   with how full a woman's reserves are, so births slow down when food is short,
+   and is a fifth as high while she nurses a baby, for 2 years after a birth. A
+   mother who loses her baby can soon conceive again.
+   Pregnancy and nursing also slow a woman's **foraging**: from 1/6 less three
+   months before the birth to half in the last month, then 20% less just after
+   it, recovering over the 2 years of nursing. In late pregnancy and for 6
+   months after a birth she **stays out of fights**: raids, defence, challenges
+   and tournaments. Her followers still turn out, and if she is a boss under
+   challenge, her strongest ally fights in her place.
+5. **Mating**: single men, and married men whom custom allows another wife,
+   approach single women they find attractive enough (see Marriage). A marriage
+   across two factions allies their leaders.
+6. **Aging**: everyone ages a month, births happen, and the old may die.
+7. **Deaths** again.
+
+Each tribe's month also has a **technology** step after politics: tinkering,
+invention, crafting, wear and teaching, so a month spent on a project shows in
+the food gathered.
+
+Then, between tribes: expansion and range shifts, raids, land fights and
+conquest, marriages across tribes, refugees, teaching across borders, new gift
+partnerships, and the hungry calling on their partners abroad. Factions that split off this month
+settle, and tribes that died out are removed.
+
+## Food
+
+Food comes from the land, with diminishing returns. Each forager puts in
+**effort**: food skill, adjusted 0.85x to 1.15x by strength and dexterity
+(hunting), times the bonuses of cordage and the tools they hold and know how to
+use, less any time spent tinkering or crafting. An
+average adult puts in several times what the land gives back per head. The
+tribe's harvest approaches a **ceiling**: its territory (what its parcels feed
+this year) times 0.85 food per unit of capacity, times the **season**. As
+`ceiling × (1 - e^(-effort / ceiling))`, a small band is
+limited by its effort and a big one by its land. The harvest is split in
+proportion to effort: more skill means a bigger share, never more food for
+the tribe.
+
+The **seasons** swing the yield ±30% through the year. The lean season comes
+up to 3 months earlier or later from region to region (as in different
+rainfall zones), varying smoothly across the map. The lean months are
+when reserves, stores and gift partners matter, and when most hunger and
+starvation happen, so the population settles where the lean season allows.
+
+Monthly need is base hunger times metabolism, which
+ranges from 0.8 to 1.2 with strength and constitution: big, tough bodies cost
+food. Children forage partially and infants not at all. Starvation accumulates
+as food debt; above 2 to 4 months of food, depending on constitution, the sim dies.
+
+Eating more than you need rebuilds reserves (down to -1). Anything beyond that
+first repays your debts to your network, then goes into your **network's store**,
+kept by its head. If you follow no one and lead no one, you keep your own. The
+tribe has no store apart from these: the chief's store is the tribe's, and
+tribute goes into it. Someone who joins a
+network brings their food along. Stores spoil at `--spoilage` per month.
+
+## Patronage and factions
+
+**A tribe is a network.** Every adult heads the network of their own following,
+even if it is only themself. A client's network is part of their patron's, an
+independent head's is a faction of the tribe, and the tribe is the outermost
+one, headed by the chief, with land, a language and relations with other tribes
+on top. The same rules hold at every level: the head keeps the store, answers for
+their people's grievances, can be challenged from below, and leaves everything
+to their strongest client.
+
+Every adult may follow a **patron**. A patron's clients, their clients' clients
+and so on form a following; a sim with no patron heads a **faction**. Children
+belong to a parent's network.
+
+- **Choosing a patron**: each month, 10% of adults look around: their relatives
+  and 4 acquaintances. They follow whoever is strongest, weighted by the patron's
+  generosity, prestige, network store and how well their current clients are
+  doing (hungry clients are a bad sign). A patron's appeal fades as they take on
+  more clients. Relatives get a bonus scaled by the chooser's `kin_preference`.
+  Loyalty makes sims stick with their current patron. Nobody follows someone
+  weaker than themselves.
+- **What flows down**: under merit, patrons share part of their surplus (set by
+  generosity) with clients who are short, relatives first if they favour kin.
+  Giving earns **prestige**.
+- **What flows up**: clients pass part of their surplus (20%, scaled by loyalty)
+  to their patron. Patrons gain when their clients do well.
+- **Mutual store** (the Building & Loan): network members who are still short
+  borrow from the store, up to 3 months of food times their credit (0 to 1). The
+  leader, as keeper, draws freely. Repaying restores credit. Leaving the network
+  in debt, or dying in debt, is a **default**: the network takes the loss and
+  the debtor's credit is ruined. A leader who joins another network brings their
+  store along; a network head's death leaves it to their strongest client, or to
+  the tribe if they have none.
+- **Prestige** comes from gifts to clients, and under pooled policies from putting
+  in more than you take. It fades by 2% a month. A patron's prestige grows a
+  little each month for every free client, up to a household's worth.
+- **Marriage alliances**: a marriage between two factions allies their leaders.
+  Allies back each other in claims and challenges. An alliance lasts while both
+  are still independent faction leaders.
+
+A **lieutenant** is an adult who follows a patron and has at least 3 adults in
+their own following, counting themselves. Lieutenants can be nested, and someone
+counts in the following of every lieutenant above them. Each month the
+simulation measures each lieutenant's size, strength, hunger and preferred
+customs. **Grievance** (see Leadership) above 0.5 makes a lieutenant restless: each month they may
+move, more readily when more restless and less loyal. An ambitious one may
+break away as head of their own network; otherwise they look for a stronger,
+better-fed, more generous, culturally closer rival network, counting kin, and
+defect to the best one only if it scores above their current network. With no
+better rival, they press their patron for food or for their group's customs.
+Only the lieutenant's patron changes on a move, so their followers go with
+them. An ambitious lieutenant may instead try to take over their patron, under
+the same rules as a challenge to the chief (see Leadership). The report shows how many lieutenants
+there are, the average size of their followings, how often they are restless,
+the deepest network in levels, how many lieutenants defected or broke away and
+how many followers moved with them, and how takeovers and failed challenges
+ended.
+
+## Leadership
+
+A tribe **doesn't need a chief**. Without one, each network feeds itself
+and nobody collects tribute.
+
+**Claims**: when a tribe has no chief, the strongest network with at least one
+client claims the seat. Its root needs no ambition or minimum share of the
+tribe's strength. Every other faction leader then decides whether to resist:
+ambition and grievance push towards resisting, while the claimant's prestige and
+the tribe's cohesion push towards accepting. Allies by marriage never resist.
+
+- If nobody resists, the claimant leads **by consent**.
+- If some resist, the claimant first compares their side's expected strength
+  with the resisters' combined strength. If it is not greater, they **back down**
+  without a fight.
+- A stronger claimant's coalition fights the **counter-coalition** of every
+  resisting faction. The strongest resister duels the claimant, and both sides'
+  allies add to their attack rolls. The claimant leads only **by force** of winning.
+
+**Succession**: when a chief dies, their strongest eligible client inherits the
+estate and network at once, and becomes the **seat heir**. With no eligible
+client, leadership lapses. If the seat heir dies before confirmation, their own
+heir takes the seat; with no heir, leadership lapses again.
+
+Next month the tribe confirms the seat heir if they are alive, adult, unbound and
+still a member. The heir always stands. The other candidates are ambitious,
+unbound members of the network they head. The tribe's custom (`--election`) picks
+the chief, and the choice cannot fail.
+
+| Custom | Successor |
+| --- | --- |
+| `tournament` | The candidates fight a single-elimination bracket |
+| `elder` | The oldest candidate |
+| `vote` | Network members vote. Clients vote for their nearest standing patron; others weigh attractiveness, generosity, prestige and kinship |
+| `hereditary` | The last chief's eldest living adult unbound child in the tribe, otherwise the seat heir directly |
+
+If custom chooses someone other than the seat heir, that person takes the
+heir's place in the network. The store, clients and alliances move, and the seat
+heir follows them. A hereditary child from another network becomes independent
+and keeps their own clients.
+
+**Challenges**: everyone has one boss. A client's is their patron; an independent
+head's is the chief. The same rules hold at every level: someone in the middle of
+a network must beat their own patron before they can reach for the chief's seat.
+Each month a sample of 12 ambitious adults size up their boss, and at most one
+per tribe tries to take the boss's place. The chance grows with ambition,
+grievance, and how strong their side is compared with
+the boss's; a client is held back by loyalty. Physical condition peaks from 17
+to 35 and then declines, so old bosses are vulnerable.
+
+If the boss's own people are hungry and the challenger has more prestige, the
+challenger may be **accepted without a fight**. Otherwise it comes to a contest.
+
+Both sides rally:
+- **Followers** turn out through their patron chains: each client joins if their
+  own patron did, with a chance equal to their loyalty.
+- **Brotherhood**: a rebel's co-clients may side with them over their patron (at
+  half their loyalty), bringing their own followings.
+- **Allies by marriage** turn out 70% of the time.
+- **Relatives** join by loyalty and kin preference. Sims related to both sides stay out.
+
+Every join chance is scaled 0.5x to 1.5x by the tribe's cohesion. Allies add +1
+to their leader's attack rolls per ~150 combat power, and the sitting chief gets
++2 for incumbency. The loser has a 20% chance of dying, and each ally on the losing
+side 5%. Only a side led by the head of a network can call on marriage allies.
+
+**Winning**: a client who wins takes the boss's place in the network: the old
+boss (if alive) and their other clients follow the winner, and at the head of a
+network the store and marriage alliances move too. It is the same network, so
+nobody defaults on debts. If the boss was the chief, the seat comes with it. A
+rival head from outside takes only the seat, and the old chief keeps their own
+people. Someone nobody follows can **depose** the chief but not lead: the seat
+is left empty for the strongest network to claim.
+
+**Losing**: a surviving challenger may be forgiven: by the boss's generosity,
+more readily for close kin, and surely if the boss died. They stay where they
+are, lose half their prestige and their grievance clears. Otherwise they are thrown
+out with the rebel clients who sided with them. From a network they go
+independent, keeping their followers and defaulting on debts. A chief drives
+them out of the tribe: if at least 4 adults would leave and at least 4 stay,
+they found a new tribe with their households, living by the customs its adults
+want. If too few, they only leave the chief's network, if they were in it.
+
+Once anyone's place has changed, the tribe's political month is over.
+
+A dead network head's estate no longer dissolves. The strongest client inherits
+the store, the goods, the clients (captives included) and the marriage alliances,
+and the network goes on. This includes a chief, whose heir then awaits the
+tribe's confirmation. Anyone else's food and goods pass to their eldest adult
+child, partner, or patron; when no one is left, the food goes to the chief and
+the goods are buried with them.
+
+A restless lieutenant who stays may press their patron for food or for the
+customs their people want. Leverage is the group's strength against the rest of
+the patron's following, and only one lieutenant per network may press in a month.
+A generous patron, or close kin, gives in: doling their own store to the hungry
+as a gift, or taking up the group's views. One who will not give in buys off a
+lieutenant strong enough to be dangerous, with up to a month's board, or refuses
+and angers them.
+
+**Grievance**: everyone holds whoever is above them to account: a client their
+network, an independent head the chief's rule. Each month a person's grievance
+fades by 10% and grows by the mean hunger of their following (themselves
+included), by how far their people's preferred customs are from the ones they
+live under, beyond tolerance, and, for independent heads, by 0.3 per unit of food
+the chief took from each of their people last month without giving it back. The chief answers to no one. The conquered start with
+a grievance of 1. It is one scale at every level: it drives challenges, makes
+lieutenants restless and turns networks against the chief.
+
+An aggrieved network outside the ruling one **presses** the chief to share, and
+if strong enough wins a 2-year concession (equal sharing). One too weak to press
+or fight may **split off** as a new tribe, taking its households and its own
+store. Without a chief, networks measure themselves against the strongest other.
+
+**Cohesion** (Ibn Khaldun's asabiyyah) is not set or nudged directly. Each month
+it is measured, from 0 to 1, from the tribe's own makeup:
+
+- 35%: **kin density**, how many adult relatives (parents, children, siblings,
+  partner) each adult has in the tribe, counting up to 4;
+- 35%: **integration**, the share of adults in the largest bloc of networks
+  joined by marriage alliances;
+- 30%: the members' mean **loyalty** gene;
+- minus 30% for **discord**, the mean grievance of the networks people belong to.
+
+Cohesion scales every loyalty roll (0.5x to 1.5x), how many turn out to defend
+the tribe, how hard it is for a faction to split, and how readily a leader is
+accepted. Small, kin-dense, intermarried bands score high; large tribes full of
+strangers and aggrieved factions score low. Any link with hardship or success
+has to come out of the simulation itself.
+
+## Food policy and tribute
+
+Every head feeds their own network, and their genes decide how:
+
+| Policy | Rule | Chosen when |
+| --- | --- | --- |
+| `need` | Pool all food; feed children, pregnant women and the starving first | generosity ≥ 60 |
+| `kin-first` | The head's family and direct clients eat first and in full, the head feasts on some, the rest is shared | generosity < 50 and (kin preference ≥ 55 or ambition ≥ 60) |
+| `equal` | Pool all food and share it in proportion to need | generosity ≥ 50 |
+| `merit` | Keep what you gather; parents, then patrons, share surplus; the network's store covers shortfalls on credit | otherwise |
+
+Under the pooled policies (`need`, `equal`, `kin-first`), parents first hold back
+up to half of what they gathered, scaled by parental investment, to feed their
+own children. Parental investment also makes mothers wait up to 3 years between
+children. It is a trade-off between many children and well-fed ones, and between
+family and network. A household with one adult has nothing to pool. An orphan
+belongs to the network of their eldest adult relative in the tribe. One with no
+relatives is taken in by their late parents' patron, or else by the chief.
+
+**Tribute**: the chief asks every other head for a share of their network's
+harvest: from nothing up to 30%, the more ambitious and less generous the chief.
+Each head decides how much of that to pay:
+
+`fear × (1 + bond) / (1 + grievance)`, at most all of it, where fear is the
+chief's share of the two sides' combined strength, and the bond is loyalty (or
+kin preference, if stronger, for close kin of the chief).
+
+A head who pays less than half **defies** the chief. Each month the chief may take
+up one head's defiance, more readily the more ambitious they are:
+
+- a generous chief (or close kin) **buys them off** with food, halving their grievance;
+- otherwise a chief whose side is stronger **fights** them, both sides rallying as in
+  a challenge. A beaten head becomes the chief's client, with their whole network.
+  A head who wins takes the seat;
+- a weaker chief lets it go.
+
+**Relief**: a chief who shares also feeds the hungry of other networks from their
+own store, up to a share of it equal to their generosity: `need` the neediest
+first, `equal` everyone alike, `kin-first` only the chief's kin, `merit` nobody.
+A concession to a faction makes the chief share equally, with at least half of
+the store. Relief earns prestige. Food taken and not given back builds
+grievance, so a greedy chief is paid less and less.
+
+**Asking for a child**: when a child is about to go hungry with no reserves left,
+whoever raises them first feeds them from their own food and reserves, as far as
+their parental investment goes. Then they ask their patron for food, then the
+patron's patron, up to the head of the network. A patron with food to spare agrees as far as they are
+generous, more readily for close kin. They give from the store if they keep it,
+then from their own food and reserves, but never go hungry over it. Giving earns
+prestige; a refusal adds to the parent's grievance as much as the child lacks.
+
+`--policy` forces one policy on every head for experiments.
+
+## Performance
+
+Sims live in one `Vec` and are referenced by index, so parent, partner and child
+lookups are O(1). Each run is deterministic for its seed, and `--runs` executes
+runs in parallel. With the defaults (capacity 300, an 8×8 grid), 50 runs per
+election method for 500 years take a few seconds. A 3,000-capacity world on a
+16×16 grid for 2,000 years (about 3,300 alive in ~150 small tribes) takes about 50 seconds.
+
+## Ideas not built yet
+
+Tracked as [GitHub issues](https://github.com/emanueln/umarete/issues).

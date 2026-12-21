@@ -1,0 +1,692 @@
+//! Text reports and CSV output.
+
+use crate::culture;
+use crate::genes::Trait;
+use crate::politics::{ElectionMethod, Policy};
+use crate::sim::{DeathCause, Sim};
+use crate::tech::{self, Tech};
+use crate::world::{Ending, Founder, World};
+use std::io::{self, Write};
+
+fn pct(part: u32, whole: u32) -> f32 {
+    if whole == 0 { 0.0 } else { 100.0 * part as f32 / whole as f32 }
+}
+
+fn mean_years(months: &[u32]) -> f32 {
+    if months.is_empty() { 0.0 } else { months.iter().sum::<u32>() as f32 / months.len() as f32 / 12.0 }
+}
+
+/// Full report for a single run, in the spirit of the original.
+pub fn print_run(world: &World) {
+    let s = &world.stats;
+    let living: Vec<_> = world.population().collect();
+    let dead: u32 = s.deaths.iter().sum();
+
+    println!("============================");
+    println!("{} years have passed ({} election, seed {}).", world.month / 12, world.cfg.election.name(), world.seed);
+    println!("There are {} sims still alive, in {} tribe(s).", living.len(), world.tribes.len());
+    println!("There are {} dead sims. {} births.", dead, s.births);
+
+    println!("--------AVERAGE AGE----------");
+    if living.is_empty() {
+        println!("Everyone is dead. No average age.");
+    } else {
+        let avg = living.iter().map(|s| s.age as f32).sum::<f32>() / living.len() as f32 / 12.0;
+        println!("Average age of living sims: {avg:.1}");
+    }
+
+    println!("--------GENETICS-------------");
+    let (females, males): (Vec<&Sim>, Vec<&Sim>) = living.iter().copied().partition(|s| s.is_female());
+    if females.is_empty() || males.is_empty() {
+        println!("One sex has died out. Genetic analysis not performed.");
+    } else {
+        println!("{:<20}{:>8}{:>8}", "trait", "male", "female");
+        for t in Trait::ALL {
+            let m = males.iter().map(|s| s.t(t)).sum::<f32>() / males.len() as f32;
+            let f = females.iter().map(|s| s.t(t)).sum::<f32>() / females.len() as f32;
+            println!("{:<20}{:>8.1}{:>8.1}", t.name(), m, f);
+        }
+        println!("(dimorphism is carried by both sexes but expressed only in men, as extra strength)");
+    }
+
+    let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
+    let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
+    println!("--------FOOD-----------------");
+    println!(
+        "In an average month: {:.0}% of adults hungry and {:.0}% with full reserves; population at {:.0}% of what the land feeds",
+        100.0 * avg(&|y| y.hungry),
+        100.0 * avg(&|y| y.well_fed),
+        100.0 * avg(&|y| y.crowding)
+    );
+
+    if s.born_deaths > 0 {
+        println!("--------LIFE EXPECTANCY------");
+        println!("Average life expectancy (at birth) is {:.1} years.", s.lifespan_total as f32 / s.born_deaths as f32 / 12.0);
+    }
+    if dead > 0 {
+        println!("--------CAUSE OF DEATH-------");
+        for cause in DeathCause::ALL {
+            println!("{}: {}", cause.label(), s.deaths[cause as usize]);
+        }
+    }
+
+    println!("--------POLITICS-------------");
+    let reigns = world.all_reigns();
+    let tribe_months: u32 = s.policy_months.iter().sum();
+    println!("Time without a chief: {:.0}% of tribe-months", pct(s.chiefless_months, tribe_months));
+    println!(
+        "Claims for leadership: {} (accepted by consent: {}, won by force: {}, defeated: {}, backed down: {})",
+        s.claims,
+        s.claims_accepted,
+        s.claims_won,
+        s.claims - s.claims_accepted - s.claims_won - s.claims_backed_down,
+        s.claims_backed_down
+    );
+    println!("Chiefs who died in office: succeeded by custom {}, left no heir {}", s.successions, s.lapses);
+    println!(
+        "Chiefs: {} (took the seat by force: {}, deposed by someone with no following: {})",
+        reigns.len(),
+        s.successful_challenges + s.defiant_won - s.depositions,
+        s.depositions
+    );
+    println!("Average reign: {:.1} years, longest: {:.1} years", mean_years(&reigns), reigns.iter().max().copied().unwrap_or(0) as f32 / 12.0);
+    println!(
+        "Challenges: {} ({:.0}% succeeded, {} accepted without a fight, {:.1} allies joined per fight)",
+        s.challenges,
+        pct(s.successful_challenges, s.challenges),
+        s.challenges_accepted,
+        s.allies_in_challenges as f32 / (s.challenges - s.challenges_accepted).max(1) as f32
+    );
+    println!("Lone challenges (no one rallied): {} ({} succeeded)", s.lone_challenges, s.lone_successes);
+    println!(
+        "Tribute to chiefs: {:.0} food paid ({:.0}% of what was asked), {:.0} given back to the hungry; {:.0}% of heads defiant in a month",
+        s.tribute_paid,
+        if s.tribute_asked > 0.0 { 100.0 * s.tribute_paid / s.tribute_asked } else { 0.0 },
+        s.relief,
+        pct(s.tribute_defied, s.tribute_months)
+    );
+    println!(
+        "Hungry children: {:.0} food from their parents' reserves; patrons asked {} times, {:.0}% gave ({:.0} food), {} refusals; orphans taken in {} times",
+        s.fed_by_parents,
+        s.appeals,
+        pct(s.appeals_fed, s.appeals),
+        s.appeal_food,
+        s.appeals_refused,
+        s.orphans_taken_in
+    );
+    println!(
+        "Defiant heads confronted: {} bought off, {} beaten and made clients, {} took the seat",
+        s.defiant_bought_off, s.defiant_beaten, s.defiant_won
+    );
+    println!("Concessions won by factions: {} over food, {} over customs", s.concessions, s.custom_concessions);
+    println!(
+        "Network lending: {:.0} food lent, {:.0} lost to defaults ({:.0}%); marriage alliances formed: {}",
+        s.lent,
+        s.defaulted,
+        if s.lent > 0.0 { 100.0 * s.defaulted / s.lent } else { 0.0 },
+        s.alliances_formed
+    );
+    println!(
+        "Factions that split off: {} ({} migrated to open land); tribes died out or conquered: {}",
+        s.splits, s.migrations, s.tribes_extinct
+    );
+    let lieutenants_per_network =
+        if s.network_months > 0 { s.lieutenant_months as f32 / s.network_months as f32 } else { 0.0 };
+    let following_size =
+        if s.lieutenant_months > 0 { s.lieutenant_followers as f32 / s.lieutenant_months as f32 } else { 0.0 };
+    println!(
+        "Lieutenants: {:.2} per network, {:.1} in their following on average; {:.0}% of lieutenant-months restless; deepest network {} levels",
+        lieutenants_per_network,
+        following_size,
+        pct(s.restless_lieutenant_months, s.lieutenant_months),
+        s.deepest_network
+    );
+    println!(
+        "Lieutenant moves: {} defected to rivals, {} broke away; {} people moved in all",
+        s.lieutenant_defections, s.lieutenant_breakaways, s.lieutenant_followers_moved
+    );
+    println!(
+        "Takeovers inside networks: {} tried ({} accepted without a fight, {} won in a fight)",
+        s.takeovers, s.takeovers_accepted, s.takeovers_won
+    );
+    println!(
+        "Exiles: networks: {} forgiven, {} thrown out; tribes: {} forgiven, {} thrown out; {} new tribes founded",
+        s.takeovers_forgiven, s.takeovers_thrown_out, s.challenges_forgiven, s.challenges_thrown_out, s.exile_tribes
+    );
+    println!(
+        "Presses on bosses: {} tried ({} gave in, {} bought off, {} refused)",
+        s.presses, s.presses_gave_in, s.presses_bought_off, s.presses_refused
+    );
+    println!("Inheritances: {} networks passed to their strongest client", s.inheritances);
+    println!("Patron prestige accrued: {:.1}", s.patron_prestige);
+    println!("Ransoms: {} captives bought back for {:.1} food", s.ransoms, s.ransom_food);
+
+    println!("--------BETWEEN TRIBES-------");
+    println!("Land claimed by expanding tribes: {} parcels", s.expansions);
+    println!(
+        "Raids: {} ({} succeeded), {} captives taken, {:.0} food carried off",
+        s.raids, s.raids_won, s.captives, s.loot
+    );
+    println!(
+        "Captives: {} girls and women ({} married to a raider), {} boys and men; on a captor's death {} passed to an heir, {} went free",
+        s.female_captives,
+        s.captive_wives,
+        s.captives - s.female_captives,
+        s.captives_inherited,
+        s.captives_freed
+    );
+    println!("Goods carried off in raids: {} units", s.goods_looted);
+    println!("Fights over land: {} ({} parcels taken)", s.land_fights, s.land_fights_won);
+    println!("Wars of conquest: {} won, {} failed", s.conquests, s.conquests_failed);
+    let [m, w, c] = s.massacred;
+    println!("Killed in the camp after raids: {m} men, {w} women, {c} children ({} tribes wiped out)", s.tribes_wiped_out);
+    let fate = |k: usize| format!("{} of {}", s.conquest_spared[k], s.conquest_spared[k] + s.conquest_killed[k]);
+    println!(
+        "Spared at a conquest: {} men, {} women, {} children; {} women taken as wives",
+        fate(0),
+        fate(1),
+        fate(2),
+        s.conquest_wives
+    );
+    println!(
+        "Kinship in war: average relatedness of attacked tribes {:.2}; {:.0}% of attacks on close kin tribes; {} people saved by a relative",
+        if s.attacks > 0 { s.attack_relatedness / s.attacks as f32 } else { 0.0 },
+        pct(s.attacks_on_kin, s.attacks),
+        s.saved_by_kin
+    );
+    println!(
+        "Marriages across tribes: {}; sims who fled hunger to a neighbour: {} ({} households turned away)",
+        s.intermarriages, s.emigrants, s.refused
+    );
+    let partners: usize = living.iter().map(|s| s.gift_partners.len()).sum::<usize>() / 2;
+    println!(
+        "Gift partners across tribes: {} pacts made ({} with kin left behind), {} now, {} broken by a refusal",
+        s.gift_partnerships, s.kin_partnerships, partners, s.gift_partnerships_broken
+    );
+    println!(
+        "Hungry sims fed by a partner: {} times, {:.0} food, carried {:.1} parcels on average; {} of those were repaying an earlier gift",
+        s.famine_help,
+        s.famine_food,
+        if s.famine_food > 0.0 { s.famine_distance / s.famine_food } else { 0.0 },
+        s.famine_help_returned
+    );
+    let hostile = world.relations.values().filter(|&&r| r < -0.2).count();
+    let friendly = world.relations.values().filter(|&&r| r > 0.2).count();
+    println!("Relations now: {hostile} hostile pairs, {friendly} friendly pairs");
+
+    println!("--------MARRIAGE-------------");
+    let men: Vec<&&Sim> = living.iter().filter(|s| s.is_adult() && !s.is_female()).collect();
+    let married: Vec<&&&Sim> = men.iter().filter(|s| s.partner.is_some()).collect();
+    let poly = married.iter().filter(|s| !s.wives.is_empty()).count() as u32;
+    let most = married.iter().map(|s| 1 + s.wives.len()).max().unwrap_or(0);
+    println!(
+        "Adult men now: {:.0}% married, {:.0}% of those with more than one wife (most: {}); {:.0}% unmarried",
+        pct(married.len() as u32, men.len() as u32),
+        pct(poly, married.len() as u32),
+        most,
+        pct((men.len() - married.len()) as u32, men.len() as u32)
+    );
+    println!(
+        "Women who married as a co-wife over the run: {} (most wives any man had at once: {})",
+        s.co_wives, s.most_wives
+    );
+    println!("--------TECHNOLOGY-----------");
+    let adults: Vec<&&Sim> = living.iter().filter(|s| s.is_adult()).collect();
+    println!(
+        "Months spent tinkering: {}; inventions: {}",
+        s.tinkering,
+        s.inventions.iter().sum::<u32>()
+    );
+    let held: Vec<String> = tech::Artifact::ALL
+        .iter()
+        .map(|&a| format!("{} {}", living.iter().map(|s| s.goods[a as usize] as u32).sum::<u32>(), a.name()))
+        .collect();
+    println!(
+        "Goods built: {} ({} worn out); held: {}",
+        s.goods_built,
+        s.goods_worn,
+        held.join(", ")
+    );
+    println!("Commissions: {} goods made for payers ({} food in wages)", s.commissions, s.commission_wages);
+    println!("{:<20}{:>9}{:>14}{:>8}  first invented", "technique", "invented", "adults know", "tribes");
+    for t in Tech::ALL {
+        let knowers = adults.iter().filter(|s| tech::knows(s.knows, t)).count() as u32;
+        let tribes = world
+            .tribes
+            .iter()
+            .filter(|tr| tr.members.iter().any(|&id| world.sim(id).alive && tech::knows(world.sim(id).knows, t)))
+            .count();
+        let first = match &s.first_invented[t as usize] {
+            Some((year, who, tribe)) => format!("year {year}, by {who} of the {tribe}"),
+            None => "-".into(),
+        };
+        println!(
+            "{:<20}{:>9}{:>13.0}%{:>8}  {}",
+            t.name(),
+            s.inventions[t as usize],
+            pct(knowers, adults.len() as u32),
+            tribes,
+            first
+        );
+    }
+    println!(
+        "Taught to kin: {}, within networks: {}, to others in the tribe: {}, to other tribes: {}; learned by children from parents: {}",
+        s.taught[0], s.taught[1], s.taught[2], s.taught[3], s.child_learned
+    );
+
+    let total_months: u32 = s.policy_months.iter().sum();
+    let mix: Vec<String> =
+        Policy::ALL.iter().map(|p| format!("{} {:.0}%", p.name(), pct(s.policy_months[*p as usize], total_months))).collect();
+    println!("Chiefs' food policy over time (tribe-months; merit when there is no chief): {}", mix.join(", "));
+
+    print_founders(world);
+    print_lineage(world);
+
+    println!("--------TRIBES---------------");
+    let parcels = world.land.len() as f32;
+    let mut tribes: Vec<_> = world.tribes.iter().collect();
+    tribes.sort_by_key(|t| std::cmp::Reverse(t.members.len()));
+    for t in tribes {
+        let pop = world.tribe_population(t).count();
+        let (factions, largest) = faction_sizes(world, t);
+        let chief = match t.chief {
+            Some(c) => {
+                let c = world.sim(c);
+                format!(
+                    "chief {} (age {}, amb {:.0}, gen {:.0}, kin {:.0}) for {:.1}y",
+                    c.name,
+                    c.age / 12,
+                    c.t(Trait::Ambition),
+                    c.t(Trait::Generosity),
+                    c.t(Trait::KinPreference),
+                    (world.month - t.chief_since) as f32 / 12.0
+                )
+            }
+            None => "no chief".into(),
+        };
+        // Members' own views of the customs, on average (adults).
+        let adults: Vec<&Sim> = world.tribe_population(t).filter(|s| s.is_adult()).collect();
+        let views: culture::Customs =
+            std::array::from_fn(|k| {
+                if adults.is_empty() {
+                    t.customs[k]
+                } else {
+                    adults.iter().map(|s| s.norms[k]).sum::<f32>() / adults.len() as f32
+                }
+            });
+        // Custom, then the members' average view of it.
+        let customs: Vec<String> =
+            (0..culture::COUNT).map(|k| format!("{} {:.2} ({:.2})", culture::NAMES[k], t.customs[k], views[k])).collect();
+        let customs = customs.join("  ");
+        let known = t.members.iter().fold(0u16, |k, &id| if world.sim(id).alive { k | world.sim(id).knows } else { k });
+        println!(
+            "{:<13} {:<10} pop {:>5}  land {:>2} parcels ({:>3.0}%) cap {:>5.0}  cohesion {:.2}  {}  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
+            t.name,
+            t.language.family_name(),
+            pop,
+            t.cells.len(),
+            100.0 * t.cells.len() as f32 / parcels,
+            world.land.capacity_of(&t.cells),
+            t.cohesion,
+            customs,
+            known.count_ones(),
+            t.policy.name(),
+            factions,
+            largest,
+            t.alliances.len(),
+            chief
+        );
+    }
+}
+
+/// Number of factions with at least two adults, and the size of the largest.
+fn faction_sizes(world: &World, tribe: &crate::world::Tribe) -> (usize, usize) {
+    let mut sizes: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+    for &id in &tribe.members {
+        let s = world.sim(id);
+        if !s.is_adult() {
+            continue;
+        }
+        let mut top = id;
+        let mut steps = 0;
+        while let Some(p) = world.sim(top).patron {
+            top = p;
+            steps += 1;
+            if steps > tribe.members.len() {
+                break;
+            }
+        }
+        *sizes.entry(top).or_default() += 1;
+    }
+    let real: Vec<usize> = sizes.into_values().filter(|&n| n >= 2).collect();
+    (real.len(), real.iter().max().copied().unwrap_or(0))
+}
+
+/// One row per election method, averaged over its runs.
+pub fn print_comparison(worlds: &[World]) {
+    println!("Averages over {} runs per election method:\n", worlds.len() / methods_in(worlds).len().max(1));
+    print!("{:<12}{:>9}{:>8}{:>7}{:>7}{:>8}{:>10}{:>8}{:>6}{:>6}{:>6}{:>6}", "election", "survived", "pop", "tribes", "splits", "reign_y", "chal_won", "lifeexp", "tech", "polyg", "div", "m/f");
+    print!("{:>7}{:>7}{:>7}{:>7}{:>7}", "feroc", "sp_men", "sp_wom", "sp_chi", "innov");
+    for t in Trait::ALL {
+        print!("{:>7}", short(t));
+    }
+    println!();
+    for method in methods_in(worlds) {
+        let runs: Vec<&World> = worlds.iter().filter(|w| w.cfg.election == method).collect();
+        let n = runs.len() as f32;
+        let alive: Vec<&&World> = runs.iter().filter(|w| !w.is_extinct()).collect();
+        let pop = runs.iter().map(|w| w.population().count() as f32).sum::<f32>() / n;
+        let reigns: Vec<u32> = runs.iter().flat_map(|w| w.all_reigns()).collect();
+        let (chal, won) = runs.iter().fold((0, 0), |(c, s), w| (c + w.stats.challenges, s + w.stats.successful_challenges));
+        let (life, deaths) = runs.iter().fold((0u64, 0u32), |(l, d), w| (l + w.stats.lifespan_total, d + w.stats.born_deaths));
+        let tribes = runs.iter().map(|w| w.tribes.len() as f32).sum::<f32>() / n;
+        let splits = runs.iter().map(|w| w.stats.splits as f32).sum::<f32>() / n;
+        let finals: Vec<_> = alive.iter().filter_map(|w| w.stats.yearly.last()).collect();
+        let techs = finals.iter().map(|y| y.techs).sum::<f32>() / finals.len().max(1) as f32;
+        let mean = |f: &dyn Fn(&&crate::world::YearSnapshot) -> f32| finals.iter().map(f).sum::<f32>() / finals.len().max(1) as f32;
+        let (polyg, div, ratio) = (mean(&|y| y.customs[culture::POLYGYNY]), mean(&|y| y.customs[culture::DIVISION]), mean(&|y| y.strength_ratio));
+        print!(
+            "{:<12}{:>8.0}%{:>8.1}{:>7.1}{:>7.1}{:>8.1}{:>9.0}%{:>8.1}{:>6.1}{:>6.2}{:>6.2}{:>6.2}",
+            method.name(),
+            100.0 * alive.len() as f32 / n,
+            pop,
+            tribes,
+            splits,
+            mean_years(&reigns),
+            pct(won, chal),
+            if deaths > 0 { life as f32 / deaths as f32 / 12.0 } else { 0.0 },
+            techs,
+            polyg,
+            div,
+            ratio
+        );
+        for k in culture::FEROCITY..culture::COUNT {
+            print!("{:>7.2}", mean(&|y| y.customs[k]));
+        }
+        for t in Trait::ALL {
+            let (sum, count) = alive.iter().filter_map(|w| w.stats.yearly.last()).filter(|y| y.population > 0).fold(
+                (0.0, 0),
+                |(s, c), y| (s + y.trait_means[t as usize], c + 1),
+            );
+            print!("{:>7.1}", if count > 0 { sum / count as f32 } else { f32::NAN });
+        }
+        println!();
+    }
+    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); tech is techniques known per adult (of 8); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, and innov is the innovation custom (0 to 1, by population).");
+    println!("Policy mix (share of months):");
+    for method in methods_in(worlds) {
+        let mut months = [0u32; Policy::COUNT];
+        for w in worlds.iter().filter(|w| w.cfg.election == method) {
+            for p in Policy::ALL {
+                months[p as usize] += w.stats.policy_months[p as usize];
+            }
+        }
+        let total = months.iter().sum();
+        let mix: Vec<String> = Policy::ALL.iter().map(|p| format!("{} {:.0}%", p.name(), pct(months[*p as usize], total))).collect();
+        println!("  {:<12}{}", method.name(), mix.join(", "));
+    }
+    print_winners(worlds);
+}
+
+fn methods_in(worlds: &[World]) -> Vec<ElectionMethod> {
+    ElectionMethod::ALL.into_iter().filter(|m| worlds.iter().any(|w| w.cfg.election == *m)).collect()
+}
+
+fn short(t: Trait) -> &'static str {
+    match t {
+        Trait::FoodSkill => "food",
+        Trait::Attractiveness => "attr",
+        Trait::Libido => "libido",
+        Trait::Strength => "str",
+        Trait::Dexterity => "dex",
+        Trait::Constitution => "con",
+        Trait::Ambition => "amb",
+        Trait::Generosity => "gen",
+        Trait::Loyalty => "loyal",
+        Trait::ParentalInvestment => "parent",
+        Trait::Fertility => "fert",
+        Trait::KinPreference => "kin",
+        Trait::Inventiveness => "inv",
+        Trait::Tradition => "trad",
+        Trait::Dimorphism => "dimor",
+    }
+}
+
+/// Yearly time series for every run, for analysis in Python, R, a spreadsheet...
+pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
+    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,strength_ratio,polygynous_men,unmarried_men")?;
+    for name in culture::NAMES {
+        write!(out, ",{name}")?;
+    }
+    for t in Trait::ALL {
+        write!(out, ",{}", t.name())?;
+    }
+    let founders = worlds.iter().map(|w| w.founders.len()).max().unwrap_or(0);
+    for k in 1..=founders {
+        write!(out, ",line_{k},ancestry_{k}")?;
+    }
+    writeln!(out)?;
+    for w in worlds {
+        for y in &w.stats.yearly {
+            write!(
+                out,
+                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
+                w.cfg.election.name(),
+                w.seed,
+                y.year,
+                y.population,
+                y.tribes,
+                y.food_store,
+                y.policy.name(),
+                y.techs,
+                y.hungry,
+                y.well_fed,
+                y.crowding,
+                y.strength_ratio,
+                y.polygynous_men,
+                y.unmarried_men
+            )?;
+            for v in y.customs {
+                write!(out, ",{v:.3}")?;
+            }
+            for m in y.trait_means {
+                write!(out, ",{m:.2}")?;
+            }
+            for k in 0..founders {
+                let (line, blood) = y.founder_shares.get(k).copied().unwrap_or((0.0, 0.0));
+                write!(out, ",{line:.3},{blood:.3}")?;
+            }
+            writeln!(out)?;
+        }
+    }
+    Ok(())
+}
+
+/// The founding tribes: what they started as, and what is left of them.
+fn print_founders(world: &World) {
+    if world.founders.len() < 2 {
+        return;
+    }
+    println!("--------FOUNDING TRIBES------");
+    match world.first_contact {
+        Some(y) => println!("Two founding lines first shared a border in year {y}."),
+        None => println!("The founding lines never met."),
+    }
+    println!("Living in its line of tribes, share of everyone's ancestry, and the customs it started with:");
+    for (f, (line, blood)) in world.founders.iter().zip(world.founder_shares()) {
+        let customs: Vec<String> = culture::NAMES.iter().zip(f.customs).map(|(n, v)| format!("{n} {v:.2}")).collect();
+        println!("{:<13} {:<10} line {:>3.0}%  ancestry {:>3.0}%  {}", f.name, f.family, 100.0 * line, 100.0 * blood, customs.join("  "));
+    }
+}
+
+/// Across runs with several founding tribes: did tribes that started higher in
+/// a custom or trait than their rivals leave more descendants?
+fn print_winners(worlds: &[World]) {
+    let runs: Vec<&World> = worlds.iter().filter(|w| w.founders.len() > 1 && !w.is_extinct()).collect();
+    // Each world adds one free comparison per founding tribe beyond the first.
+    let free: usize = runs.iter().map(|w| w.founders.len() - 1).sum();
+    if free < 10 {
+        return;
+    }
+    let shares: Vec<Vec<(f32, f32)>> = runs.iter().map(|w| w.founder_shares()).collect();
+    let met: Vec<u32> = runs.iter().filter_map(|w| w.first_contact).collect();
+    let single = |pick: fn(&(f32, f32)) -> f32| shares.iter().filter(|s| s.iter().any(|x| pick(x) > 0.99)).count() as u32;
+    let n = runs.len() as u32;
+    println!("\nFounding tribes ({n} surviving runs):");
+    println!(
+        "Lines met in {:.0}% of runs, in year {:.0} on average. One tribe line was the only one left in {:.0}% of runs; one tribe's ancestry in {:.0}%.",
+        pct(met.len() as u32, n),
+        met.iter().sum::<u32>() as f32 / met.len().max(1) as f32,
+        pct(single(|x| x.0), n),
+        pct(single(|x| x.1), n)
+    );
+    // Correlation, within worlds, of a founding value with the final share.
+    let correlate = |value: &dyn Fn(&Founder) -> f32, pick: fn(&(f32, f32)) -> f32| {
+        let (mut xy, mut xx, mut yy) = (0.0f32, 0.0f32, 0.0f32);
+        for (w, s) in runs.iter().zip(&shares) {
+            let k = s.len() as f32;
+            let mx = w.founders.iter().map(value).sum::<f32>() / k;
+            let my = s.iter().map(pick).sum::<f32>() / k;
+            for (f, share) in w.founders.iter().zip(s) {
+                let (dx, dy) = (value(f) - mx, pick(share) - my);
+                xy += dx * dy;
+                xx += dx * dx;
+                yy += dy * dy;
+            }
+        }
+        if xx > 0.0 && yy > 0.0 { xy / (xx * yy).sqrt() } else { 0.0 }
+    };
+    let noise = 1.0 / (free as f32).sqrt();
+    println!("Correlation of a founding tribe's starting value with its final share (chance alone gives about +-{noise:.2}; * is over 3 times that):");
+    println!("{:<20}{:>10}{:>10}", "", "line", "ancestry");
+    let row = |name: &str, value: &dyn Fn(&Founder) -> f32| {
+        let mark = |r: f32| if r.abs() > 3.0 * noise { "*" } else { " " };
+        let (line, blood) = (correlate(value, |x| x.0), correlate(value, |x| x.1));
+        println!("{name:<20}{line:>+9.2}{}{blood:>+9.2}{}", mark(line), mark(blood));
+    };
+    for (k, name) in culture::NAMES.iter().enumerate() {
+        row(name, &|f| f.customs[k]);
+    }
+    for t in Trait::ALL {
+        row(t.name(), &|f| f.trait_means[t as usize]);
+    }
+}
+
+/// Most lines of the family tree to print.
+const TREE_LINES: usize = 40;
+
+/// The family tree of tribes: which branches live on, which were cut off.
+fn print_lineage(world: &World) {
+    use std::collections::HashMap;
+    let lineage = &world.lineage;
+    if lineage.is_empty() {
+        return;
+    }
+    let pop: HashMap<u32, usize> = world.tribes.iter().map(|t| (t.id, t.members.len())).collect();
+    let mut children: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (i, b) in lineage.iter().enumerate() {
+        if let Some(p) = b.parent {
+            children.entry(p).or_default().push(i);
+        }
+    }
+    // Living population descended from (and including) each branch, and the
+    // size of each subtree; children come after parents, so walk backwards.
+    let mut living = vec![0usize; lineage.len()];
+    let mut size = vec![1usize; lineage.len()];
+    let index: HashMap<u32, usize> = lineage.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
+    for i in (0..lineage.len()).rev() {
+        living[i] += pop.get(&lineage[i].id).copied().unwrap_or(0);
+        if let Some(&p) = lineage[i].parent.and_then(|p| index.get(&p)) {
+            living[p] += living[i];
+            size[p] += size[i];
+        }
+    }
+    let died = lineage.iter().filter(|b| matches!(b.ended, Some((_, Ending::DiedOut)))).count();
+    let conquered = lineage.iter().filter(|b| matches!(b.ended, Some((_, Ending::Conquered(_))))).count();
+    // A branch cut off: its whole line is gone while its parent's lives on.
+    let cut: Vec<usize> = (0..lineage.len())
+        .filter(|&i| living[i] == 0 && lineage[i].parent.and_then(|p| index.get(&p)).is_some_and(|&p| living[p] > 0))
+        .collect();
+    let cut_tribes: usize = cut.iter().map(|&i| size[i]).sum();
+    println!("--------LINEAGE--------------");
+    println!(
+        "Tribes ever: {}; living {}, died out {}, conquered {}, wiped out {}. Branches cut off: {} (taking {} tribes with them)",
+        lineage.len(),
+        world.tribes.len(),
+        died,
+        conquered,
+        world.stats.tribes_wiped_out,
+        cut.len(),
+        cut_tribes
+    );
+    let mut tree = Tree { lineage, children: &children, living: &living, size: &size, pop: &pop, total: pop.values().sum::<usize>().max(1), lines: 0 };
+    let mut roots: Vec<usize> = (0..lineage.len()).filter(|&i| lineage[i].parent.is_none()).collect();
+    roots.sort_by_key(|&i| std::cmp::Reverse(living[i]));
+    for &i in &roots {
+        tree.walk(i, 0);
+    }
+    let lines = tree.lines;
+    if lines >= TREE_LINES {
+        println!("  ... ({} tribes in all)", lineage.len());
+    }
+}
+
+struct Tree<'a> {
+    lineage: &'a [crate::world::Branch],
+    children: &'a std::collections::HashMap<u32, Vec<usize>>,
+    living: &'a [usize],
+    size: &'a [usize],
+    pop: &'a std::collections::HashMap<u32, usize>,
+    total: usize,
+    lines: usize,
+}
+
+impl Tree<'_> {
+    /// How a tribe ended: "conquered by X in year Y" or "died out in year Y".
+    fn ending(&self, b: &crate::world::Branch) -> String {
+        match b.ended {
+            Some((m, how)) => {
+                let name = |by: u32| self.lineage.iter().find(|x| x.id == by).map_or("?", |x| x.name.as_str());
+                let how = match how {
+                    Ending::DiedOut => "died out".to_string(),
+                    Ending::Conquered(by) => format!("conquered by {}", name(by)),
+                    Ending::WipedOut(by) => format!("wiped out by {}", name(by)),
+                };
+                format!("{how} in year {}", m / 12)
+            }
+            None => "gone".to_string(),
+        }
+    }
+
+    fn walk(&mut self, i: usize, depth: usize) {
+        if self.lines >= TREE_LINES {
+            return;
+        }
+        self.lines += 1;
+        let b = &self.lineage[i];
+        let indent = "  ".repeat(depth);
+        if self.living[i] == 0 {
+            let more = match self.size[i] - 1 {
+                0 => String::new(),
+                1 => "; its 1 daughter tribe is gone too".to_string(),
+                n => format!("; its {n} daughter tribes are gone too"),
+            };
+            println!("{indent}x {} (year {}, peak {}): {}{more}", b.name, b.founded / 12, b.peak, self.ending(b));
+            return;
+        }
+        let now = self.pop.get(&b.id).map_or_else(|| self.ending(b), |n| format!("pop {n}"));
+        println!(
+            "{indent}+ {} (year {}, {} founders, peak {}, {now}): line holds {:.0}% of the living",
+            b.name,
+            b.founded / 12,
+            b.founders,
+            b.peak,
+            100.0 * self.living[i] as f32 / self.total as f32
+        );
+        let mut kids = self.children.get(&b.id).cloned().unwrap_or_default();
+        kids.sort_by_key(|&k| std::cmp::Reverse(self.living[k]));
+        for k in kids {
+            self.walk(k, depth + 1);
+        }
+    }
+}
