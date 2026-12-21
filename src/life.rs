@@ -259,6 +259,7 @@ mod tests {
         let cfg = Config {
             capacity: 100.0,
             grid: 8,
+            founding_tribes: 1,
             starting_population: 200,
             years: 0,
             election: ElectionMethod::Tournament,
@@ -289,6 +290,7 @@ mod tests {
         let cfg = Config {
             capacity: 60.0,
             grid: 8,
+            founding_tribes: 1,
             starting_population: 20,
             years: 50,
             election: ElectionMethod::Vote,

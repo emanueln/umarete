@@ -40,12 +40,16 @@ enum ElectionArg {
 #[command(version, about = "A simulation of life, adaptation and reproduction.")]
 struct Cli {
     /// Carrying capacity of the whole biome in an average year.
-    #[arg(long, default_value_t = 300.0)]
+    #[arg(long, default_value_t = 675.0)]
     capacity: f32,
     /// The land is a grid x grid square of parcels of varying fertility.
-    #[arg(long, default_value_t = 8)]
+    #[arg(long, default_value_t = 12)]
     grid: usize,
-    /// Number of founding sims.
+    /// Founding tribes, each with its own language and customs, starting in
+    /// different corners of the land (1 starts on the best parcel instead).
+    #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u32).range(1..=world::MAX_FOUNDING_TRIBES as i64))]
+    tribes: u32,
+    /// Number of founding sims in each founding tribe.
     #[arg(long, default_value_t = 20)]
     population: u32,
     /// Years to simulate.
@@ -93,6 +97,7 @@ fn main() -> std::io::Result<()> {
             let cfg = Config {
                 capacity: cli.capacity,
                 grid: cli.grid,
+                founding_tribes: cli.tribes,
                 starting_population: cli.population,
                 years: cli.years,
                 election,

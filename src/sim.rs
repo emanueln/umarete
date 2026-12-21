@@ -110,6 +110,8 @@ pub struct Sim {
     pub tinkering: bool,
     /// This sim's own views of the customs (see `culture`).
     pub norms: crate::culture::Customs,
+    /// Share of this sim's ancestry from each founding tribe.
+    pub ancestry: [f32; crate::world::MAX_FOUNDING_TRIBES],
     /// Gift-exchange partners in other tribes, called on in hard times.
     pub gift_partners: Vec<crate::exchange::Gift>,
     pub children: Vec<SimId>,
@@ -266,6 +268,7 @@ mod tests {
             tinkering: false,
             gift_partners: Vec::new(),
             norms: Default::default(),
+            ancestry: Default::default(),
             children: vec![],
             carrying: None,
             age: ages::ADULT,
@@ -326,6 +329,7 @@ mod tests {
             tinkering: false,
             gift_partners: Vec::new(),
             norms: Default::default(),
+            ancestry: Default::default(),
                 children: vec![],
                 carrying: None,
                 age: ages::ADULT,

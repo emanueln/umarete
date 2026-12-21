@@ -5,7 +5,7 @@ use crate::genes::Trait;
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sim};
 use crate::tech::{self, Tech};
-use crate::world::{Ending, World};
+use crate::world::{Ending, Founder, World};
 use std::io::{self, Write};
 
 fn pct(part: u32, whole: u32) -> f32 {
@@ -209,6 +209,7 @@ pub fn print_run(world: &World) {
         Policy::ALL.iter().map(|p| format!("{} {:.0}%", p.name(), pct(s.policy_months[*p as usize], total_months))).collect();
     println!("Food policy over time (tribe-months): {}", mix.join(", "));
 
+    print_founders(world);
     print_lineage(world);
 
     println!("--------TRIBES---------------");
@@ -354,6 +355,7 @@ pub fn print_comparison(worlds: &[World]) {
         let mix: Vec<String> = Policy::ALL.iter().map(|p| format!("{} {:.0}%", p.name(), pct(months[*p as usize], total))).collect();
         println!("  {:<12}{}", method.name(), mix.join(", "));
     }
+    print_winners(worlds);
 }
 
 fn methods_in(worlds: &[World]) -> Vec<ElectionMethod> {
@@ -389,6 +391,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     for t in Trait::ALL {
         write!(out, ",{}", t.name())?;
     }
+    let founders = worlds.iter().map(|w| w.founders.len()).max().unwrap_or(0);
+    for k in 1..=founders {
+        write!(out, ",line_{k},ancestry_{k}")?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -416,10 +422,84 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             for m in y.trait_means {
                 write!(out, ",{m:.2}")?;
             }
+            for k in 0..founders {
+                let (line, blood) = y.founder_shares.get(k).copied().unwrap_or((0.0, 0.0));
+                write!(out, ",{line:.3},{blood:.3}")?;
+            }
             writeln!(out)?;
         }
     }
     Ok(())
+}
+
+/// The founding tribes: what they started as, and what is left of them.
+fn print_founders(world: &World) {
+    if world.founders.len() < 2 {
+        return;
+    }
+    println!("--------FOUNDING TRIBES------");
+    match world.first_contact {
+        Some(y) => println!("Two founding lines first shared a border in year {y}."),
+        None => println!("The founding lines never met."),
+    }
+    println!("Living in its line of tribes, share of everyone's ancestry, and the customs it started with:");
+    for (f, (line, blood)) in world.founders.iter().zip(world.founder_shares()) {
+        let customs: Vec<String> = culture::NAMES.iter().zip(f.customs).map(|(n, v)| format!("{n} {v:.2}")).collect();
+        println!("{:<13} {:<10} line {:>3.0}%  ancestry {:>3.0}%  {}", f.name, f.family, 100.0 * line, 100.0 * blood, customs.join("  "));
+    }
+}
+
+/// Across runs with several founding tribes: did tribes that started higher in
+/// a custom or trait than their rivals leave more descendants?
+fn print_winners(worlds: &[World]) {
+    let runs: Vec<&World> = worlds.iter().filter(|w| w.founders.len() > 1 && !w.is_extinct()).collect();
+    // Each world adds one free comparison per founding tribe beyond the first.
+    let free: usize = runs.iter().map(|w| w.founders.len() - 1).sum();
+    if free < 10 {
+        return;
+    }
+    let shares: Vec<Vec<(f32, f32)>> = runs.iter().map(|w| w.founder_shares()).collect();
+    let met: Vec<u32> = runs.iter().filter_map(|w| w.first_contact).collect();
+    let single = |pick: fn(&(f32, f32)) -> f32| shares.iter().filter(|s| s.iter().any(|x| pick(x) > 0.99)).count() as u32;
+    let n = runs.len() as u32;
+    println!("\nFounding tribes ({n} surviving runs):");
+    println!(
+        "Lines met in {:.0}% of runs, in year {:.0} on average. One tribe line was the only one left in {:.0}% of runs; one tribe's ancestry in {:.0}%.",
+        pct(met.len() as u32, n),
+        met.iter().sum::<u32>() as f32 / met.len().max(1) as f32,
+        pct(single(|x| x.0), n),
+        pct(single(|x| x.1), n)
+    );
+    // Correlation, within worlds, of a founding value with the final share.
+    let correlate = |value: &dyn Fn(&Founder) -> f32, pick: fn(&(f32, f32)) -> f32| {
+        let (mut xy, mut xx, mut yy) = (0.0f32, 0.0f32, 0.0f32);
+        for (w, s) in runs.iter().zip(&shares) {
+            let k = s.len() as f32;
+            let mx = w.founders.iter().map(value).sum::<f32>() / k;
+            let my = s.iter().map(pick).sum::<f32>() / k;
+            for (f, share) in w.founders.iter().zip(s) {
+                let (dx, dy) = (value(f) - mx, pick(share) - my);
+                xy += dx * dy;
+                xx += dx * dx;
+                yy += dy * dy;
+            }
+        }
+        if xx > 0.0 && yy > 0.0 { xy / (xx * yy).sqrt() } else { 0.0 }
+    };
+    let noise = 1.0 / (free as f32).sqrt();
+    println!("Correlation of a founding tribe's starting value with its final share (chance alone gives about +-{noise:.2}; * is over 3 times that):");
+    println!("{:<20}{:>10}{:>10}", "", "line", "ancestry");
+    let row = |name: &str, value: &dyn Fn(&Founder) -> f32| {
+        let mark = |r: f32| if r.abs() > 3.0 * noise { "*" } else { " " };
+        let (line, blood) = (correlate(value, |x| x.0), correlate(value, |x| x.1));
+        println!("{name:<20}{line:>+9.2}{}{blood:>+9.2}{}", mark(line), mark(blood));
+    };
+    for (k, name) in culture::NAMES.iter().enumerate() {
+        row(name, &|f| f.customs[k]);
+    }
+    for t in Trait::ALL {
+        row(t.name(), &|f| f.trait_means[t as usize]);
+    }
 }
 
 /// Most lines of the family tree to print.
@@ -469,8 +549,12 @@ fn print_lineage(world: &World) {
         cut.len(),
         cut_tribes
     );
-    let mut tree = Tree { lineage, children: &children, living: &living, size: &size, pop: &pop, total: living[0].max(1), lines: 0 };
-    tree.walk(0, 0);
+    let mut tree = Tree { lineage, children: &children, living: &living, size: &size, pop: &pop, total: pop.values().sum::<usize>().max(1), lines: 0 };
+    let mut roots: Vec<usize> = (0..lineage.len()).filter(|&i| lineage[i].parent.is_none()).collect();
+    roots.sort_by_key(|&i| std::cmp::Reverse(living[i]));
+    for &i in &roots {
+        tree.walk(i, 0);
+    }
     let lines = tree.lines;
     if lines >= TREE_LINES {
         println!("  ... ({} tribes in all)", lineage.len());

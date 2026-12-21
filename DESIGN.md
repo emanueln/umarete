@@ -62,7 +62,7 @@ that year, and a tribe's territory is the sum over the parcels it holds, so
 food really does come from the land. `--capacity` is what the whole grid feeds
 in an average year.
 
-The founders settle the most fertile parcel and enough land around it to feed
+Each founding tribe settles a fertile parcel and enough land around it to feed
 1.5 times their number. After that:
 
 - A **crowded** tribe (more people than 80% of its territory feeds) claims the
@@ -174,6 +174,25 @@ The partnerships pool risk across the land; they also make tribes friendlier,
 and friendlier neighbours raid each other less. Much hunger is chronic (low
 skill, no network) rather than bad luck, and insurance does little against
 that: such sims take more than they can give back and get cut off.
+
+## Founding tribes
+
+A world starts with one to four founding tribes (`--tribes`, four by default) of
+20 young adults each (`--population`). Each has its own language family and its
+own random customs; their genes are random draws from the same pool, so tribes
+differ a little by chance. They start in the corners (two in opposite ones), each
+on the best parcel there. On the default 12×12 map they meet after about ten
+years.
+
+Two measures track who wins. A founding tribe's **line** is the share of the
+living in tribes that descend from it. Its **ancestry** is its share of everyone's
+forebears: every sim carries the average of their parents' ancestry. The two come
+apart when people change tribes as refugees, spouses, captives or the conquered.
+A line can die out while its people live on inside others.
+
+The report shows both for each founding tribe. A batch of runs also shows, for
+each custom and trait, whether tribes that started higher than their rivals in the
+same world ended up with a larger share.
 
 ## Lineage
 

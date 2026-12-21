@@ -12,12 +12,17 @@ use rand::Rng;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 
+/// One founding tribe per corner of the land at most.
+pub const MAX_FOUNDING_TRIBES: usize = 4;
+
 #[derive(Clone, Debug)]
 pub struct Config {
     /// Carrying capacity of the whole biome in an average year.
     pub capacity: f32,
     /// The land is a `grid` x `grid` square of parcels.
     pub grid: usize,
+    pub founding_tribes: u32,
+    /// Founding sims in each founding tribe.
     pub starting_population: u32,
     pub years: u32,
     /// The founding tribe's succession custom. Tribes that split off inherit it.
@@ -106,6 +111,8 @@ pub struct YearSnapshot {
     /// Policy of the largest tribe.
     pub policy: Policy,
     pub trait_means: [f32; Trait::COUNT],
+    /// Each founding tribe's share of the living, by tribe line and by ancestry (see `World::founder_shares`).
+    pub founder_shares: Vec<(f32, f32)>,
     /// Techniques known per adult, on average.
     pub techs: f32,
     /// Share of adults in food debt, and share with full reserves, averaged over the year's months.
@@ -222,6 +229,15 @@ pub struct Stats {
     pub yearly: Vec<YearSnapshot>,
 }
 
+/// What a founding tribe was like at the start.
+#[derive(Clone, Debug)]
+pub struct Founder {
+    pub name: String,
+    pub family: &'static str,
+    pub customs: culture::Customs,
+    pub trait_means: [f32; Trait::COUNT],
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum Ending {
     DiedOut,
@@ -237,6 +253,8 @@ pub struct Branch {
     pub id: u32,
     pub name: String,
     pub parent: Option<u32>,
+    /// The founding tribe it descends from (an index into `World::founders`).
+    pub root: usize,
     pub founded: u32,
     pub founders: usize,
     /// Peak population.
@@ -262,6 +280,9 @@ pub struct World {
     pub next_tribe_id: u32,
     /// Every tribe ever founded, in order of founding.
     pub lineage: Vec<Branch>,
+    /// The founding tribes, and the year two of their lines first shared a border.
+    pub founders: Vec<Founder>,
+    pub first_contact: Option<u32>,
     pub month: u32,
     pub stats: Stats,
     /// Scratch SimId -> position table, reused across stages to avoid
@@ -273,7 +294,6 @@ pub struct World {
 
 impl World {
     pub fn new(cfg: Config, seed: u64) -> Self {
-        let mut founders = Tribe::new(0, cfg.election);
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
         let land = Land::new(cfg.grid.max(1), cfg.capacity, &mut rng);
         let mut world = World {
@@ -287,36 +307,137 @@ impl World {
             new_tribes: Vec::new(),
             next_tribe_id: 1,
             lineage: Vec::new(),
+            founders: Vec::new(),
+            first_contact: None,
             month: 0,
             stats: Stats::default(),
             index_scratch: Vec::new(),
             year_hunger: (0.0, 0.0),
             cfg,
         };
-        founders.language = Language::random(&mut world.rng);
-        founders.customs = std::array::from_fn(|_| world.rng.gen_range(0.0..=1.0));
-        founders.name = world.name_tribe(&founders.language);
-        // Founders are named in their tribe's language, so it stands in as the active tribe.
-        std::mem::swap(&mut world.tribe, &mut founders);
-        for _ in 0..world.cfg.starting_population {
-            let genome = Genome::founder(&mut world.rng);
-            let id = world.add_sim(genome, None, None, ages::ADULT);
-            world.tribe.members.push(id);
+        let starts = world.starting_parcels();
+        let mut founding = Vec::new();
+        for (t, &start) in starts.iter().enumerate() {
+            let mut tribe = world.found_tribe(t as u32, &founding);
+            world.claim(&mut tribe, start);
+            founding.push(tribe);
         }
-        std::mem::swap(&mut world.tribe, &mut founders);
-        // The founders settle the most fertile parcel and enough land around it
-        // to feed themselves with room to spare.
-        let start = (0..world.land.len()).max_by(|&a, &b| world.land.fertility[a].total_cmp(&world.land.fertility[b])).unwrap_or(0);
-        world.claim(&mut founders, start);
+        // Each settles enough land around its first parcel to feed itself with
+        // room to spare, taking turns so that none is boxed in by the order.
         let wanted = world.cfg.starting_population as f32 * 1.5;
-        while world.land.capacity_of(&founders.cells) < wanted {
-            let Some(&next) = world.land.open_frontier(&founders.cells).first() else { break };
-            world.claim(&mut founders, next);
+        loop {
+            let mut claimed = false;
+            for tribe in &mut founding {
+                if world.land.capacity_of(&tribe.cells) < wanted
+                    && let Some(&next) = world.land.open_frontier(&tribe.cells).first()
+                {
+                    world.claim(tribe, next);
+                    claimed = true;
+                }
+            }
+            if !claimed {
+                break;
+            }
         }
-        founders.territory = world.land.capacity_of(&founders.cells);
-        world.record_branch(&founders, None);
-        world.tribes.push(founders);
+        world.next_tribe_id = founding.len() as u32;
+        for mut tribe in founding {
+            tribe.territory = world.land.capacity_of(&tribe.cells);
+            world.record_branch(&tribe, None);
+            world.record_founder(&tribe);
+            world.tribes.push(tribe);
+        }
         world
+    }
+
+    /// Where the founding tribes start: a lone one on the most fertile parcel,
+    /// several each on the best parcel near a corner (two in opposite corners).
+    fn starting_parcels(&self) -> Vec<usize> {
+        let fertility = &self.land.fertility;
+        let best = |cells: &mut dyn Iterator<Item = usize>| cells.max_by(|&a, &b| fertility[a].total_cmp(&fertility[b]));
+        let side = self.cfg.grid.max(1);
+        let tribes = (self.cfg.founding_tribes.max(1) as usize).min(MAX_FOUNDING_TRIBES);
+        if tribes == 1 || side < 2 {
+            return best(&mut (0..self.land.len())).into_iter().collect();
+        }
+        let near = side.div_ceil(4).min(side / 2);
+        [(false, false), (true, true), (true, false), (false, true)][..tribes]
+            .iter()
+            .filter_map(|&(right, bottom)| {
+                let at = |far: bool, i: usize| if far { side - 1 - i } else { i };
+                best(&mut (0..near * near).map(|i| at(bottom, i / near) * side + at(right, i % near)))
+            })
+            .collect()
+    }
+
+    /// A founding tribe with random customs, a language family of its own and
+    /// young adult members. It holds no land yet.
+    fn found_tribe(&mut self, id: u32, others: &[Tribe]) -> Tribe {
+        let mut tribe = Tribe::new(id, self.cfg.election);
+        let taken: Vec<usize> = others.iter().map(|t| t.language.family).collect();
+        tribe.language = Language::random_other(&taken, &mut self.rng);
+        tribe.customs = std::array::from_fn(|_| self.rng.gen_range(0.0..=1.0));
+        tribe.name = self.name_tribe(&tribe.language);
+        // Founders are named in their tribe's language, so it stands in as the active tribe.
+        std::mem::swap(&mut self.tribe, &mut tribe);
+        for _ in 0..self.cfg.starting_population {
+            let genome = Genome::founder(&mut self.rng);
+            let sim = self.add_sim(genome, None, None, ages::ADULT);
+            self.sims[sim as usize].ancestry[id as usize] = 1.0;
+            self.tribe.members.push(sim);
+        }
+        std::mem::swap(&mut self.tribe, &mut tribe);
+        tribe
+    }
+
+    fn record_founder(&mut self, tribe: &Tribe) {
+        let n = tribe.members.len().max(1) as f32;
+        let trait_means = Trait::ALL.map(|t| tribe.members.iter().map(|&id| self.sim(id).t(t)).sum::<f32>() / n);
+        self.founders.push(Founder {
+            name: tribe.name.clone(),
+            family: tribe.language.family_name(),
+            customs: tribe.customs,
+            trait_means,
+        });
+    }
+
+    /// Which founding tribe a tribe descends from (an index into `founders`).
+    pub fn root_of(&self, id: u32) -> Option<usize> {
+        self.lineage.binary_search_by_key(&id, |b| b.id).ok().map(|i| self.lineage[i].root)
+    }
+
+    /// For each founding tribe: the share of the living in tribes descended
+    /// from it, and its share of the living's ancestry. The two differ when
+    /// people change tribes: refugees, spouses, captives and the conquered.
+    pub fn founder_shares(&self) -> Vec<(f32, f32)> {
+        let mut shares = vec![(0.0f32, 0.0f32); self.founders.len()];
+        let mut n = 0.0f32;
+        for tribe in &self.tribes {
+            let root = self.root_of(tribe.id);
+            for sim in self.tribe_population(tribe) {
+                n += 1.0;
+                if let Some(r) = root {
+                    shares[r].0 += 1.0;
+                }
+                for (share, a) in shares.iter_mut().zip(sim.ancestry) {
+                    share.1 += a;
+                }
+            }
+        }
+        shares.into_iter().map(|(line, blood)| (line / n.max(1.0), blood / n.max(1.0))).collect()
+    }
+
+    /// Note the first year two founding lines hold land side by side.
+    fn note_contact(&mut self) {
+        if self.first_contact.is_some() || self.founders.len() < 2 {
+            return;
+        }
+        let met = self.tribes.iter().any(|t| {
+            let root = self.root_of(t.id);
+            self.land.neighbouring_tribes(&t.cells, t.id).into_iter().any(|o| self.root_of(o) != root)
+        });
+        if met {
+            self.first_contact = Some(self.month / 12);
+        }
     }
 
     /// A new tribe name in `language`, unlike any tribe's now living.
@@ -354,6 +475,9 @@ impl World {
         let parents: Vec<&Sim> = [mother, father].into_iter().flatten().map(|p| &self.sims[p as usize]).collect();
         let mut traits = genome.phenotype();
         let norms = culture::inherited(&parents, culture::of(&self.tribe), traits[Trait::Tradition], &mut self.rng);
+        let ancestry = std::array::from_fn(|k| {
+            parents.iter().map(|p| p.ancestry[k]).sum::<f32>() / parents.len().max(1) as f32
+        });
         let female = self.rng.gen_bool(0.5);
         traits.express_sex(female);
         self.sims.push(Sim {
@@ -378,6 +502,7 @@ impl World {
             tinkering: false,
             gift_partners: Vec::new(),
             norms,
+            ancestry,
             children: Vec::new(),
             carrying: None,
             age,
@@ -506,7 +631,9 @@ impl World {
     }
 
     fn record_branch(&mut self, tribe: &Tribe, parent: Option<u32>) {
+        let root = parent.and_then(|p| self.root_of(p)).unwrap_or(tribe.id as usize);
         self.lineage.push(Branch {
+            root,
             id: tribe.id,
             name: tribe.name.clone(),
             parent,
@@ -559,6 +686,8 @@ impl World {
     }
 
     fn record_year(&mut self) {
+        self.note_contact();
+        let founder_shares = self.founder_shares();
         let mut sums = [0.0f32; Trait::COUNT];
         let mut n = 0usize;
         for sim in self.population() {
@@ -595,6 +724,7 @@ impl World {
             food_store: self.tribes.iter().map(|t| t.food_store).sum(),
             policy: largest.map(|t| t.policy).unwrap_or(Policy::Merit),
             trait_means,
+            founder_shares,
             techs,
             hungry,
             well_fed,
@@ -612,5 +742,62 @@ impl World {
         let mut reigns = self.stats.reigns.clone();
         reigns.extend(self.tribes.iter().filter(|t| t.chief.is_some()).map(|t| self.month - t.chief_since));
         reigns
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn world(founding_tribes: u32, grid: usize) -> World {
+        let cfg = Config {
+            capacity: 300.0,
+            grid,
+            founding_tribes,
+            starting_population: 20,
+            years: 0,
+            election: ElectionMethod::Tournament,
+            forced_policy: None,
+            challenges: true,
+            mutation_rate: 0.01,
+            spoilage: 0.05,
+        };
+        World::new(cfg, 5)
+    }
+
+    #[test]
+    fn founding_tribes_start_apart_with_their_own_language_and_land() {
+        for n in 2..=4 {
+            let w = world(n, 8);
+            assert_eq!(w.tribes.len(), n as usize);
+            let mut corners: Vec<(bool, bool)> = w.tribes.iter().map(|t| (t.cells[0] % 8 >= 4, t.cells[0] / 8 >= 4)).collect();
+            corners.sort_unstable();
+            corners.dedup();
+            assert_eq!(corners.len(), n as usize, "one per corner");
+            let mut families: Vec<usize> = w.tribes.iter().map(|t| t.language.family).collect();
+            families.sort_unstable();
+            families.dedup();
+            assert_eq!(families.len(), n as usize);
+            for t in &w.tribes {
+                assert_eq!(t.members.len(), 20);
+                assert!(t.cells.iter().all(|&c| w.land.owner[c] == t.id));
+            }
+        }
+        assert_eq!(world(4, 2).tribes.len(), 4, "even the smallest map has four corners");
+        assert_eq!(world(4, 1).tribes.len(), 1, "a single parcel holds one tribe");
+    }
+
+    #[test]
+    fn founder_shares_follow_tribes_and_ancestry() {
+        let mut w = world(2, 8);
+        assert_eq!(w.founder_shares(), vec![(0.5, 0.5), (0.5, 0.5)]);
+        // Someone moves over: the tribe line changes, their ancestry doesn't.
+        let mover = w.tribes[1].members.pop().expect("members");
+        w.tribes[0].members.push(mover);
+        assert_eq!(w.founder_shares(), vec![(0.525, 0.5), (0.475, 0.5)]);
+        let g = w.sims[mover as usize].genome.clone();
+        let local = w.tribes[0].members[0];
+        let child = w.add_sim(g, Some(local), Some(mover), 0);
+        assert_eq!(w.sims[child as usize].ancestry, [0.5, 0.5, 0.0, 0.0]);
     }
 }

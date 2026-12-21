@@ -217,6 +217,18 @@ impl Language {
         Language::of_family(rng.gen_range(0..FAMILIES.len()), rng)
     }
 
+    /// A language from a family not in `taken`, while there are any left.
+    pub fn random_other(taken: &[usize], rng: &mut impl Rng) -> Self {
+        if taken.is_empty() {
+            return Language::random(rng);
+        }
+        let free: Vec<usize> = (0..FAMILIES.len()).filter(|f| !taken.contains(f)).collect();
+        match free.choose(rng) {
+            Some(&family) => Language::of_family(family, rng),
+            None => Language::random(rng),
+        }
+    }
+
     fn of_family(family: usize, rng: &mut impl Rng) -> Self {
         let f = &FAMILIES[family];
         Language {
