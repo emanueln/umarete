@@ -74,6 +74,12 @@ pub struct Tribe {
     /// Each adult man's standing (rank 0..1, see `marriage::standing`),
     /// worked out once at the start of the tribe's month.
     pub standing: std::collections::HashMap<SimId, f32>,
+    /// Mean share of each founding tribe's ancestry among living, born
+    /// members. Cached at the start of the tribe's month for relatedness.
+    pub mean_ancestry: [f32; MAX_FOUNDING_TRIBES],
+    /// Mean kin preference (0..1) of the tribe's living adults. Cached at the
+    /// start of the tribe's month for war customs.
+    pub mean_kin_preference: f32,
 }
 
 impl Tribe {
@@ -98,6 +104,8 @@ impl Tribe {
             language: Language::default(),
             customs: Default::default(),
             standing: Default::default(),
+            mean_ancestry: [0.0; MAX_FOUNDING_TRIBES],
+            mean_kin_preference: 0.0,
         }
     }
 }
@@ -212,6 +220,15 @@ pub struct Stats {
     pub conquest_wives: u32,
     /// Tribes a raid wiped out to the last member.
     pub tribes_wiped_out: u32,
+    /// Attacks of any kind (raids, land fights, conquests), and the sum of
+    /// the attacker-defender relatedness over them.
+    pub attacks: u32,
+    pub attack_relatedness: f32,
+    /// Attacks on a tribe whose relatedness to the attacker exceeds 0.5.
+    pub attacks_on_kin: u32,
+    /// People about to be killed in a massacre or conquest who were spared by
+    /// a close relative among the attackers.
+    pub saved_by_kin: u32,
     /// Sims who moved to another tribe with their households, fleeing hunger.
     pub emigrants: u32,
     pub refused: u32,
@@ -358,6 +375,9 @@ impl World {
         world.next_tribe_id = founding.len() as u32;
         for mut tribe in founding {
             tribe.territory = world.land.capacity_of(&tribe.cells);
+            let (mean_ancestry, mean_kin_preference) = world.tribe_means(&tribe.members);
+            tribe.mean_ancestry = mean_ancestry;
+            tribe.mean_kin_preference = mean_kin_preference;
             world.record_branch(&tribe, None);
             world.record_founder(&tribe);
             world.tribes.push(tribe);
@@ -572,6 +592,38 @@ impl World {
         std::mem::swap(&mut self.tribe, &mut self.tribes[t]);
     }
 
+    /// Mean ancestry and mean adult kin preference (0..1) of the living, born
+    /// members in `members`, for caching on `Tribe` (see `mean_ancestry` and
+    /// `mean_kin_preference`).
+    pub fn tribe_means(&self, members: &[SimId]) -> ([f32; MAX_FOUNDING_TRIBES], f32) {
+        let mut ancestry = [0.0f32; MAX_FOUNDING_TRIBES];
+        let mut n = 0.0f32;
+        for &id in members {
+            let s = self.sim(id);
+            if !s.alive || !s.is_born() {
+                continue;
+            }
+            n += 1.0;
+            for (sum, share) in ancestry.iter_mut().zip(s.ancestry) {
+                *sum += share;
+            }
+        }
+        if n > 0.0 {
+            for sum in &mut ancestry {
+                *sum /= n;
+            }
+        }
+        let (mut kin, mut adults) = (0.0f32, 0.0f32);
+        for &id in members {
+            let s = self.sim(id);
+            if s.alive && s.is_adult() {
+                kin += s.t(Trait::KinPreference) / 100.0;
+                adults += 1.0;
+            }
+        }
+        (ancestry, if adults > 0.0 { kin / adults } else { 0.0 })
+    }
+
     pub fn step_month(&mut self) {
         if self.month.is_multiple_of(12) {
             self.land.new_year(&mut self.rng);
@@ -581,6 +633,9 @@ impl World {
             self.tribe.territory = self.land.capacity_of(&self.tribe.cells);
             self.tribe.standing =
                 crate::marriage::standing(self, &self.tribe.members, self.tribe.chief).into_iter().collect();
+            let (mean_ancestry, mean_kin_preference) = self.tribe_means(&self.tribe.members);
+            self.tribe.mean_ancestry = mean_ancestry;
+            self.tribe.mean_kin_preference = mean_kin_preference;
             politics::politics_stage(self);
             tech::tech_stage(self);
             food::food_stage(self);

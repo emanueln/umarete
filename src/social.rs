@@ -492,6 +492,9 @@ pub fn split(world: &mut World, f: &Factions, leader: usize) {
         }
         world.sim_mut(m).grievance = 0.0;
     }
+    let (mean_ancestry, mean_kin_preference) = world.tribe_means(&tribe.members);
+    tribe.mean_ancestry = mean_ancestry;
+    tribe.mean_kin_preference = mean_kin_preference;
     world.stats.splits += 1;
     world.new_tribes.push(tribe);
 }

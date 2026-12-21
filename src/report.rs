@@ -151,6 +151,12 @@ pub fn print_run(world: &World) {
         s.conquest_wives
     );
     println!(
+        "Kinship in war: average relatedness of attacked tribes {:.2}; {:.0}% of attacks on close kin tribes; {} people saved by a relative",
+        if s.attacks > 0 { s.attack_relatedness / s.attacks as f32 } else { 0.0 },
+        pct(s.attacks_on_kin, s.attacks),
+        s.saved_by_kin
+    );
+    println!(
         "Marriages across tribes: {}; sims who fled hunger to a neighbour: {} ({} households turned away)",
         s.intermarriages, s.emigrants, s.refused
     );
