@@ -206,6 +206,13 @@ impl Sim {
         }
     }
 
+    /// Share of an adult's full working month this sim can forage: less for
+    /// children, and for anyone taken up by fields, tinkering or a baby.
+    pub fn working_month(&self) -> f32 {
+        let grown = self.age.saturating_sub(ages::FORAGING) as f32 / (ages::ADULT - ages::FORAGING) as f32;
+        grown.min(1.0) * self.spare_time() * (1.0 - self.farming)
+    }
+
     /// Remember what foraging brings, as a running average of about a year.
     pub fn note_foraged(&mut self, amount: f32) {
         let full = amount / (1.0 - self.farming).max(0.25);

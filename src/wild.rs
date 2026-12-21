@@ -1,0 +1,373 @@
+//! Wild food that runs out: big game, small game and fish, and plants.
+//!
+//! Every parcel has some of each, in a mix that varies from place to place.
+//! What people take shrinks the stock and what is left grows back, big game
+//! slowest. Stocks yield most when about half full: below that, taking more
+//! today means less for years. People split their month between the three by
+//! what has paid lately, by what they are good at and have the tools for, and
+//! by custom, so good hunters can empty a valley and then have to gather.
+
+use crate::culture;
+use crate::farm;
+use crate::food::FOOD_PER_CAPACITY;
+use crate::genes::Trait;
+use crate::land::Land;
+use crate::marriage;
+use crate::sim::{Sim, SimId};
+use crate::tech::{self, Tech};
+use crate::world::World;
+use rand::Rng;
+
+pub const SOURCES: usize = 3;
+pub const BIG: usize = 0;
+pub const SMALL: usize = 1;
+pub const PLANTS: usize = 2;
+pub const NAMES: [&str; SOURCES] = ["big game", "small game and fish", "plants"];
+
+/// Each source's average share of the wild food.
+const SHARE: [f32; SOURCES] = [0.3, 0.25, 0.45];
+/// How much those shares vary from place to place, before smoothing.
+const MIX_SPREAD: f32 = 0.9;
+/// Monthly growth of a source when nearly gone: a herd takes over a decade to
+/// come back, plants a couple of years.
+const REGROWTH: [f32; SOURCES] = [0.025, 0.08, 0.2];
+/// What could be taken from untouched land in a month, next to what it can
+/// keep giving. Big game is easiest to take too much of.
+const ABUNDANCE: [f32; SOURCES] = [3.5, 2.5, 2.2];
+/// Share of the difference to neighbouring parcels that wanders in each month.
+const WANDERING: f32 = 0.01;
+/// How sharply people turn to what pays best.
+const CHOOSINESS: f32 = 2.0;
+/// Effort of an adult of middling ability, as in `Sim::effort`.
+const EFFORT: f32 = 3.0;
+/// Share of parcels where wild grain grows, and of the plant food there.
+const GRAIN_PARCELS: f32 = 0.25;
+const GRAIN_SHARE: f32 = 0.5;
+/// Months of the local year in which wild grain is ripe.
+const GRAIN_RIPE: std::ops::Range<u32> = 4..7;
+
+/// The wild food on every parcel.
+pub struct Wild {
+    /// Share of the parcel's wild food each source makes up.
+    pub mix: Vec<[f32; SOURCES]>,
+    /// How full each source is, 0 to 1.
+    pub stock: Vec<[f32; SOURCES]>,
+    /// Share of the plant food that is wild grain, which keeps.
+    pub grain: Vec<f32>,
+}
+
+impl Wild {
+    /// Untouched land. `noise` gives values around 1 that vary smoothly.
+    pub fn new(parcels: usize, rng: &mut impl Rng, noise: impl Fn(f32, &mut dyn rand::RngCore) -> Vec<f32>) -> Self {
+        let vary: [Vec<f32>; SOURCES] = std::array::from_fn(|_| noise(MIX_SPREAD, rng));
+        let mix = (0..parcels)
+            .map(|c| {
+                let raw: [f32; SOURCES] = std::array::from_fn(|k| SHARE[k] * vary[k][c]);
+                let total: f32 = raw.iter().sum();
+                raw.map(|x| x / total)
+            })
+            .collect();
+        let stands = noise(1.0, rng);
+        let mut sorted = stands.clone();
+        sorted.sort_by(|a, b| b.total_cmp(a));
+        let bar = sorted[((parcels as f32 * GRAIN_PARCELS) as usize).min(parcels - 1)];
+        let grain = stands.iter().map(|&x| if x > bar { GRAIN_SHARE } else { 0.0 }).collect();
+        Wild { mix, stock: vec![[1.0; SOURCES]; parcels], grain }
+    }
+
+    /// Share of what a parcel's wild food could sustain that it still can.
+    pub fn health(&self, c: usize) -> f32 {
+        (0..SOURCES).map(|k| self.mix[c][k] * sustains(self.stock[c][k])).sum()
+    }
+}
+
+/// What a stock can keep giving, next to the most it could. A fuller stock
+/// can be brought down to half and then yields the most.
+fn sustains(stock: f32) -> f32 {
+    if stock >= 0.5 { 1.0 } else { 4.0 * stock * (1.0 - stock) }
+}
+
+/// Food a source on a parcel can keep giving each month, at best, in an
+/// average month.
+fn sustainable(land: &Land, wild: &Wild, c: usize, k: usize) -> f32 {
+    land.wild_area(c) * wild.mix[c][k] * FOOD_PER_CAPACITY
+}
+
+/// A month's regrowth everywhere, with some animals and seed wandering in from
+/// next door.
+pub fn regrow(land: &mut Land) {
+    let Some(mut wild) = land.wild.take() else { return };
+    let before = wild.stock.clone();
+    for (c, stock) in wild.stock.iter_mut().enumerate() {
+        let around = land.neighbours(c);
+        for k in 0..SOURCES {
+            let s = before[c][k];
+            let next_door = around.iter().map(|&n| before[n][k]).sum::<f32>() / around.len().max(1) as f32;
+            stock[k] = (s + REGROWTH[k] * s * (1.0 - s) + WANDERING * (next_door - s)).clamp(0.0, 1.0);
+        }
+    }
+    land.wild = Some(wild);
+}
+
+/// How good someone is at each source, 1 for middling ability without tools.
+fn aptitude(s: &Sim) -> [f32; SOURCES] {
+    let [strength, dexterity, food] = [Trait::Strength, Trait::Dexterity, Trait::FoodSkill].map(|t| s.t(t));
+    let able = [strength + dexterity, dexterity + food, 2.0 * food].map(|x| 0.5 + x / 200.0);
+    std::array::from_fn(|k| able[k] * tech::source_bonus(s.knows, &s.goods, k))
+}
+
+/// How custom pushes someone towards each source: where work is divided, men
+/// hunt big game and women gather.
+fn custom(s: &Sim, division: f32) -> [f32; SOURCES] {
+    let lean = if s.is_female() { -division } else { division };
+    [1.0 + lean, 1.0, 1.0 - lean]
+}
+
+/// How someone splits their month between the sources.
+fn split(s: &Sim, division: f32, returns: &[f32; SOURCES]) -> [f32; SOURCES] {
+    let (able, custom) = (aptitude(s), custom(s, division));
+    let pull: [f32; SOURCES] = std::array::from_fn(|k| (able[k] * custom[k] * returns[k]).powf(CHOOSINESS));
+    let total: f32 = pull.iter().sum();
+    if total > 0.0 { pull.map(|p| p / total) } else { SHARE }
+}
+
+/// What each member brings home. Each source gives diminishing returns, like
+/// the land as a whole does without depletion, and shrinks by what is taken.
+/// Ripe wild grain goes into the gatherer's own granary; the rest is returned.
+pub fn harvest(world: &mut World, members: &[SimId]) -> Vec<f32> {
+    let Some(mut wild) = world.land.wild.take() else { return vec![0.0; members.len()] };
+    let division = world.tribe.customs[culture::DIVISION];
+    let efforts: Vec<[f32; SOURCES]> = members
+        .iter()
+        .map(|&id| {
+            let s = world.sim(id);
+            let (time, able, split) = (EFFORT * s.working_month(), aptitude(s), split(s, division, &world.tribe.returns));
+            std::array::from_fn(|k| time * able[k] * split[k])
+        })
+        .collect();
+    let land = &world.land;
+    let season = land.season_of(&world.tribe.cells, world.month);
+    let balance = balance(world, members, &efforts);
+    let niches = 1.0 + culture::COMPLEMENTARITY * division * balance;
+    let ripe = GRAIN_RIPE.contains(&farm::local_month(world));
+    let mut food = vec![0.0f32; members.len()];
+    let mut grain = vec![0.0f32; members.len()];
+    let mut returns = [0.0f32; SOURCES];
+    for k in 0..SOURCES {
+        let on_offer: Vec<(usize, f32)> = world
+            .tribe
+            .cells
+            .iter()
+            .map(|&c| (c, sustainable(land, &wild, c, k) * land.weather[c] * ABUNDANCE[k] * wild.stock[c][k]))
+            .collect();
+        let offered = on_offer.iter().map(|x| x.1).sum::<f32>() * season * niches;
+        let effort: f32 = efforts.iter().map(|e| e[k]).sum();
+        // What a little work here brings in, even if nobody is doing it now.
+        let full = effort.max(0.01) / offered.max(1e-6);
+        let per_effort = (1.0 - (-full).exp()) / full;
+        returns[k] = per_effort;
+        let taken = effort * per_effort;
+        if taken <= 0.0 {
+            continue;
+        }
+        world.stats.wild_food[k] += taken as f64;
+        let mut from_grain = 0.0;
+        for (c, offer) in on_offer {
+            let share = offer * season * niches / offered;
+            if k == PLANTS && ripe {
+                from_grain += share * wild.grain[c];
+            }
+            // A full stock holds this much food.
+            let whole = 4.0 * sustainable(land, &wild, c, k) / REGROWTH[k];
+            if whole > 0.0 {
+                wild.stock[c][k] = (wild.stock[c][k] - taken * share / whole).max(0.0);
+            }
+        }
+        for (i, e) in efforts.iter().enumerate() {
+            let got = e[k] * per_effort;
+            let keeps = if from_grain > 0.0 && stores_wild_grain(world, members[i]) { got * from_grain } else { 0.0 };
+            food[i] += got - keeps;
+            grain[i] += keeps;
+        }
+    }
+    for (old, new) in world.tribe.returns.iter_mut().zip(returns) {
+        *old = (*old + new) / 2.0;
+    }
+    world.land.wild = Some(wild);
+    for (i, &id) in members.iter().enumerate() {
+        let s = world.sim_mut(id);
+        s.note_foraged(food[i] + grain[i]);
+        if grain[i] > 0.0 {
+            farm::add_grain(s, grain[i], farm::WILD_SEED);
+            world.stats.wild_grain += grain[i] as f64;
+            world.stats.foraged += grain[i] as f64;
+        }
+    }
+    food
+}
+
+/// Whether someone puts ripe wild grain by: an adult who can grind it. Farmers
+/// eat it fresh, so as not to mix it with their better seed.
+fn stores_wild_grain(world: &World, id: SimId) -> bool {
+    let s = world.sim(id);
+    s.is_adult()
+        && tech::knows(s.knows, Tech::GrindingStone)
+        && s.fields.is_empty()
+        && marriage::spouses(s).iter().all(|&p| world.sim(p).fields.is_empty())
+}
+
+/// How evenly men and women share the work, 0 to 1.
+fn balance(world: &World, members: &[SimId], efforts: &[[f32; SOURCES]]) -> f32 {
+    let (mut men, mut all) = (0.0f32, 0.0f32);
+    for (&id, e) in members.iter().zip(efforts) {
+        let e: f32 = e.iter().sum();
+        all += e;
+        men += if world.sim(id).is_female() { 0.0 } else { e };
+    }
+    if all > 0.0 { 1.0 - ((2.0 * men - all) / all).abs() } else { 0.0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::politics::ElectionMethod;
+    use crate::sim::Sex;
+    use crate::world::Config;
+
+    fn world(people: u32) -> (World, Vec<SimId>) {
+        let cfg = Config {
+            capacity: 100.0,
+            grid: 4,
+            founding_tribes: 1,
+            starting_population: people,
+            years: 0,
+            election: ElectionMethod::Tournament,
+            forced_policy: None,
+            challenges: false,
+            crime: false,
+            mutation_rate: 0.01,
+            spoilage: 0.05,
+            farming: false,
+            depletion: true,
+        };
+        let mut w = World::new(cfg, 5);
+        w.activate(0);
+        let m = w.tribe.members.clone();
+        for &id in &m {
+            for t in Trait::ALL {
+                w.sim_mut(id).traits.set(t, 50.0);
+            }
+        }
+        (w, m)
+    }
+
+    fn stock(w: &World, k: usize) -> f32 {
+        let wild = w.land.wild.as_ref().expect("depletion is on");
+        w.tribe.cells.iter().map(|&c| wild.stock[c][k]).sum::<f32>() / w.tribe.cells.len() as f32
+    }
+
+    /// Months of foraging, with regrowth.
+    fn forage(w: &mut World, m: &[SimId], months: u32) -> f32 {
+        let before: f64 = w.stats.wild_food.iter().sum();
+        for _ in 0..months {
+            regrow(&mut w.land);
+            harvest(w, m);
+            w.month += 1;
+        }
+        (w.stats.wild_food.iter().sum::<f64>() - before) as f32 / months as f32
+    }
+
+    #[test]
+    fn hunted_out_land_gives_less_and_recovers_once_people_leave() {
+        let (mut w, m) = world(60);
+        assert_eq!(w.land.capacity_of(&w.tribe.cells), w.land.wild_capacity(&w.tribe.cells));
+        let untouched = w.land.capacity_of(&w.tribe.cells);
+        let first = forage(&mut w, &m, 12);
+        forage(&mut w, &m, 600);
+        let later = forage(&mut w, &m, 12);
+        assert!(later < 0.8 * first, "{first} then {later}");
+        assert!(stock(&w, BIG) < 0.35, "big game goes first: {}", stock(&w, BIG));
+        assert!(stock(&w, BIG) < stock(&w, PLANTS));
+        assert!(w.land.capacity_of(&w.tribe.cells) < untouched);
+        let hunted = (stock(&w, BIG), stock(&w, PLANTS));
+        for _ in 0..36 {
+            regrow(&mut w.land);
+        }
+        let after = (stock(&w, BIG), stock(&w, PLANTS));
+        assert!(after.1 > 0.9 && after.0 > hunted.0, "plants are back within 3 years");
+        assert!(after.0 < 0.9, "herds are not");
+        for _ in 0..600 {
+            regrow(&mut w.land);
+        }
+        assert!(stock(&w, BIG) > 0.9, "but come back in time");
+    }
+
+    #[test]
+    fn a_small_band_can_live_off_the_land_for_good() {
+        let (mut w, m) = world(8);
+        forage(&mut w, &m, 600);
+        assert!((0..SOURCES).all(|k| stock(&w, k) > 0.4));
+    }
+
+    #[test]
+    fn people_turn_to_what_pays_what_they_are_good_at_and_what_custom_says() {
+        let (mut w, m) = world(2);
+        w.sim_mut(m[0]).sex = Sex::Male;
+        w.sim_mut(m[1]).sex = Sex::Female;
+        let even = [1.0; SOURCES];
+        let (man, woman) = (w.sim(m[0]).clone(), w.sim(m[1]).clone());
+        assert_eq!(split(&man, 0.0, &even), split(&woman, 0.0, &even));
+        assert!(split(&man, 0.8, &even)[BIG] > split(&woman, 0.8, &even)[BIG]);
+        assert!(split(&woman, 0.8, &even)[PLANTS] > split(&man, 0.8, &even)[PLANTS]);
+        assert!(split(&man, 0.0, &[0.2, 1.0, 1.0])[BIG] < 0.1, "nobody hunts where the game is gone");
+        let mut strong = man.clone();
+        strong.traits.set(Trait::Strength, 100.0);
+        assert!(split(&strong, 0.0, &even)[BIG] > split(&man, 0.0, &even)[BIG]);
+        let mut archer = man.clone();
+        archer.knows = tech::with(&[Tech::Cordage, Tech::SpearThrower, Tech::Bow]);
+        archer.goods[tech::Artifact::Bow as usize] = 1;
+        assert!(aptitude(&archer)[BIG] > aptitude(&man)[BIG]);
+        assert_eq!(aptitude(&archer)[PLANTS], aptitude(&man)[PLANTS]);
+    }
+
+    #[test]
+    fn better_hunters_take_more_and_leave_less() {
+        let left = |power: f32| {
+            let (mut w, m) = world(40);
+            for &id in &m {
+                w.sim_mut(id).traits.set(Trait::Strength, power);
+                w.sim_mut(id).traits.set(Trait::Dexterity, power);
+            }
+            forage(&mut w, &m, 360);
+            stock(&w, BIG)
+        };
+        assert!(left(100.0) < left(20.0));
+    }
+
+    #[test]
+    fn ripe_wild_grain_keeps_for_those_who_can_grind_it() {
+        let (mut w, m) = world(4);
+        w.land.wild.as_mut().unwrap().grain.fill(GRAIN_SHARE);
+        w.sim_mut(m[0]).knows = tech::with(&[Tech::GrindingStone]);
+        while !GRAIN_RIPE.contains(&farm::local_month(&w)) {
+            w.month += 1;
+        }
+        let food = harvest(&mut w, &m);
+        assert!(w.sim(m[0]).grain > 0.0 && w.sim(m[1]).grain == 0.0);
+        assert!((w.sim(m[0]).grain + food[0] - food[1]).abs() < 0.05, "stored, not extra");
+        assert_eq!(w.sim(m[0]).seed, farm::WILD_SEED);
+        // A farmer doesn't mix it with their seed.
+        let field = farm::Field { cell: 0, plots: 1, sown: Some(1), growth: 0.0, seed: 0.8, density: 1.0 };
+        w.sim_mut(m[0]).fields = vec![field];
+        w.sim_mut(m[0]).seed = 0.8;
+        harvest(&mut w, &m);
+        assert_eq!(w.sim(m[0]).seed, 0.8);
+        w.sim_mut(m[0]).fields.clear();
+        w.sim_mut(m[0]).grain = 0.0;
+        while GRAIN_RIPE.contains(&farm::local_month(&w)) {
+            w.month += 1;
+        }
+        harvest(&mut w, &m);
+        assert_eq!(w.sim(m[0]).grain, 0.0, "only in season");
+    }
+}

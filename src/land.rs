@@ -6,6 +6,7 @@
 //! capacity is the sum of its parcels' yields.
 
 use crate::farm;
+use crate::wild::Wild;
 use rand::Rng;
 
 pub const NO_OWNER: u32 = u32::MAX;
@@ -40,6 +41,8 @@ pub struct Land {
     pub plots: Vec<u32>,
     /// People those plots would feed on average land, by the seed sown there.
     pub crops: Vec<f32>,
+    /// Wild food that runs out, unless that is turned off (see `wild`).
+    pub wild: Option<Wild>,
     /// Id of the tribe holding each parcel, or NO_OWNER.
     pub owner: Vec<u32>,
 }
@@ -56,6 +59,7 @@ impl Land {
             season_phase: vec![0.0; n],
             plots: vec![0; n],
             crops: vec![0.0; n],
+            wild: None,
             owner: vec![NO_OWNER; n],
         };
         land.season_phase = land.regional_noise(rng).into_iter().map(|v| v * SEASON_SHIFT).collect();
@@ -66,6 +70,26 @@ impl Land {
             *f /= mean;
         }
         land
+    }
+
+    /// Stock the land with wild food that can run out.
+    pub fn stock_wild(&mut self, rng: &mut impl Rng) {
+        self.wild = Some(Wild::new(self.len(), rng, |spread, mut rng| self.smooth_noise(spread, &mut rng)));
+    }
+
+    /// How rich a parcel is now, depleted or not: 1 is an average one at its best.
+    pub fn worth(&self, c: usize) -> f32 {
+        self.fertility[c] * self.health(c)
+    }
+
+    fn health(&self, c: usize) -> f32 {
+        self.wild.as_ref().map_or(1.0, |w| w.health(c))
+    }
+
+    /// People a parcel's uncleared land feeds in an average year at its best.
+    pub fn wild_area(&self, c: usize) -> f32 {
+        let wild = 1.0 - self.plots[c] as f32 * farm::WILD_PER_PLOT / self.parcel_capacity;
+        self.parcel_capacity * self.fertility[c] * wild
     }
 
     pub fn len(&self) -> usize {
@@ -165,10 +189,10 @@ impl Land {
     }
 
     /// How many people a parcel's wild food feeds this year: what is left of it
-    /// after clearing.
+    /// after clearing and overuse.
     fn wild_yield(&self, c: usize) -> f32 {
         let wild = 1.0 - self.plots[c] as f32 * farm::WILD_PER_PLOT / self.parcel_capacity;
-        self.parcel_capacity * self.fertility[c] * self.weather[c] * wild
+        self.parcel_capacity * self.fertility[c] * self.weather[c] * wild * self.health(c)
     }
 
     /// This year's carrying capacity of a parcel: wild food and crops.
@@ -201,7 +225,7 @@ impl Land {
             cells.iter().flat_map(|&c| self.neighbours(c)).filter(|&n| self.owner[n] == NO_OWNER).collect();
         frontier.sort_unstable();
         frontier.dedup();
-        frontier.sort_by(|&a, &b| self.fertility[b].total_cmp(&self.fertility[a]));
+        frontier.sort_by(|&a, &b| self.worth(b).total_cmp(&self.worth(a)));
         frontier
     }
 

@@ -6,7 +6,7 @@ use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sex, Sim, SimId, ages};
 use crate::land::{Land, NO_OWNER};
 use crate::tech::{self, Tech};
-use crate::{crime, culture, exchange, farm, food, intertribal, life, politics};
+use crate::{crime, culture, exchange, farm, food, intertribal, life, politics, wild};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -14,6 +14,7 @@ use rand_chacha::ChaCha8Rng;
 
 /// One founding tribe per corner of the land at most.
 pub const MAX_FOUNDING_TRIBES: usize = 4;
+const WILD_STREAM: u64 = 0x5eed_1a4d;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -37,6 +38,8 @@ pub struct Config {
     pub spoilage: f32,
     /// Whether farming can be invented.
     pub farming: bool,
+    /// Whether wild food shrinks with use (see `wild`).
+    pub depletion: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -51,6 +54,8 @@ pub struct Tribe {
     pub members: Vec<SimId>,
     /// How many people the wild food on the tribe's land feeds this year.
     pub territory: f32,
+    /// What an hour of work has brought in lately from each wild source.
+    pub returns: [f32; wild::SOURCES],
     /// How a successor is picked when a chief dies and leaves an heir.
     pub election: ElectionMethod,
     pub chief: Option<SimId>,
@@ -92,6 +97,7 @@ impl Tribe {
             founding: None,
             members: Vec::new(),
             territory: 0.0,
+            returns: [1.0; wild::SOURCES],
             election,
             chief: None,
             chief_since: 0,
@@ -126,6 +132,8 @@ pub struct YearSnapshot {
     pub farmers: f32,
     /// Quality of the seed in the fields, per plot; 0 with no fields.
     pub seed: f32,
+    /// How full each wild source is on land that tribes hold.
+    pub stocks: [f32; wild::SOURCES],
     /// Techniques known per adult, on average.
     pub techs: f32,
     /// Share of adults in food debt, and share with full reserves, averaged over the year's months.
@@ -345,6 +353,9 @@ pub struct Stats {
     /// Food foraged and harvested over the run, plots cleared and inherited,
     /// and the first tribe to sow a field, with the year.
     pub foraged: f64,
+    /// Food taken from each wild source, and wild grain stored.
+    pub wild_food: [f64; wild::SOURCES],
+    pub wild_grain: f64,
     pub crops: f64,
     /// Grain sown, and times someone was given better seed.
     pub seed_sown: f64,
@@ -450,7 +461,11 @@ pub struct World {
 impl World {
     pub fn new(cfg: Config, seed: u64) -> Self {
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
-        let land = Land::new(cfg.grid.max(1), cfg.capacity, &mut rng);
+        let mut land = Land::new(cfg.grid.max(1), cfg.capacity, &mut rng);
+        if cfg.depletion {
+            // Its own random numbers, so that the rest of the world starts out the same.
+            land.stock_wild(&mut ChaCha8Rng::seed_from_u64(seed ^ WILD_STREAM));
+        }
         let mut world = World {
             seed,
             rng,
@@ -767,6 +782,7 @@ impl World {
             self.land.new_year(&mut self.rng);
         }
         farm::survey(self);
+        wild::regrow(&mut self.land);
         for t in 0..self.tribes.len() {
             self.activate(t);
             self.tribe.territory = self.land.wild_capacity(&self.tribe.cells);
@@ -940,6 +956,11 @@ impl World {
         let sown: Vec<(f32, f32)> =
             self.population().flat_map(|s| &s.fields).map(|f| (f.plots as f32, f.plots as f32 * f.seed)).collect();
         let seed = sown.iter().map(|x| x.1).sum::<f32>() / sown.iter().map(|x| x.0).sum::<f32>().max(1.0);
+        let mut stocks = [1.0; wild::SOURCES];
+        if let Some(w) = &self.land.wild {
+            let held: Vec<usize> = self.tribes.iter().flat_map(|t| t.cells.iter().copied()).collect();
+            stocks = std::array::from_fn(|k| held.iter().map(|&c| w.stock[c][k]).sum::<f32>() / held.len().max(1) as f32);
+        }
         self.food_recorded = (self.stats.foraged, self.stats.crops);
         let largest = self.tribes.iter().max_by_key(|t| t.members.len());
         self.stats.yearly.push(YearSnapshot {
@@ -953,6 +974,7 @@ impl World {
             farmed,
             farmers,
             seed,
+            stocks,
             techs,
             hungry,
             well_fed,
@@ -991,6 +1013,7 @@ mod tests {
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,
+            depletion: false,
         };
         World::new(cfg, 5)
     }

@@ -18,6 +18,7 @@ mod report;
 mod sim;
 mod social;
 mod tech;
+mod wild;
 mod world;
 
 use clap::{Parser, ValueEnum};
@@ -85,6 +86,9 @@ struct Cli {
     /// Keep everyone foraging: cultivation is never invented.
     #[arg(long)]
     no_farming: bool,
+    /// Wild food never runs out, however hard the land is foraged.
+    #[arg(long)]
+    no_depletion: bool,
     /// Write the yearly time series of every run to this CSV file.
     #[arg(long)]
     csv: Option<PathBuf>,
@@ -116,6 +120,7 @@ fn main() -> std::io::Result<()> {
                 mutation_rate: cli.mutation_rate,
                 spoilage: cli.spoilage,
                 farming: !cli.no_farming,
+                depletion: !cli.no_depletion,
             };
             (0..cli.runs as u64).map(move |i| (cfg.clone(), cli.seed + i))
         })

@@ -472,6 +472,7 @@ mod tests {
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,
+            depletion: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -856,6 +857,7 @@ mod tests {
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,
+            depletion: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -889,6 +891,7 @@ mod tests {
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,
+            depletion: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

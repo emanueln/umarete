@@ -101,7 +101,7 @@ fn seed_of(s: &Sim) -> f32 {
 
 /// Month of the local year (0 to 11) on a tribe's land; the lean season comes
 /// earlier or later from region to region.
-fn local_month(world: &World) -> u32 {
+pub fn local_month(world: &World) -> u32 {
     let phase = world.land.mean_phase(&world.tribe.cells).round() as i32;
     (world.month as i32 + phase).rem_euclid(12) as u32
 }
@@ -556,6 +556,7 @@ mod tests {
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,
+            depletion: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

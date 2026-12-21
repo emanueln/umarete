@@ -8,7 +8,7 @@
 use crate::genes::Trait;
 use crate::politics::{self, Policy};
 use crate::sim::{DeathCause, SimId, ages, base_hunger};
-use crate::{culture, farm, social};
+use crate::{culture, farm, social, wild};
 use crate::tech::{self, Tech};
 use crate::world::World;
 use rand::Rng;
@@ -40,7 +40,8 @@ const CONCEDED_RELIEF: f32 = 0.5;
 /// its land feeds.
 pub const FOOD_PER_CAPACITY: f32 = 0.85;
 
-/// What each member gathers. The land gives diminishing returns: the harvest
+/// What each member gathers where wild food never runs out (see `wild` for
+/// where it does). The land gives diminishing returns: the harvest
 /// approaches the land's yield as effort grows, so more or better foragers
 /// mostly take a bigger share rather than more food in total. Techniques
 /// raise a forager's effort: a bigger share of the same harvest, not more
@@ -91,10 +92,17 @@ pub fn food_stage(world: &mut World) {
         return;
     }
     let needs: Vec<f32> = members.iter().map(|&id| need(world, id)).collect();
-    let mut production = harvest(world, &members);
-    for (&id, &amount) in members.iter().zip(&production) {
+    let mut production = if world.cfg.depletion {
+        wild::harvest(world, &members)
+    } else {
+        let production = harvest(world, &members);
+        for (&id, &amount) in members.iter().zip(&production) {
+            world.sim_mut(id).note_foraged(amount);
+        }
+        production
+    };
+    for &amount in &production {
         world.stats.foraged += amount as f64;
-        world.sim_mut(id).note_foraged(amount);
     }
     for (food, ration) in production.iter_mut().zip(farm::rations(world, &members)) {
         *food += ration;
@@ -681,6 +689,7 @@ mod tests {
             mutation_rate: 0.01,
             spoilage: 0.0,
             farming: true,
+            depletion: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

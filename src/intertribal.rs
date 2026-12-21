@@ -204,9 +204,9 @@ fn expand_and_shift(world: &mut World) {
         if world.month.is_multiple_of(12) && world.tribes[t].cells.len() > 1 {
             let land = &world.land;
             let cells = &world.tribes[t].cells;
-            let worst = (0..cells.len()).filter(|&i| land.plots[cells[i]] == 0).min_by(|&a, &b| land.fertility[cells[a]].total_cmp(&land.fertility[cells[b]]));
+            let worst = (0..cells.len()).filter(|&i| land.plots[cells[i]] == 0).min_by(|&a, &b| land.worth(cells[a]).total_cmp(&land.worth(cells[b])));
             if let (Some(w), Some(&best)) = (worst, frontier.first())
-                && land.fertility[best] > land.fertility[cells[w]] * 1.2
+                && land.worth(best) > land.worth(cells[w]) * 1.2
             {
                 let old = world.tribes[t].cells.swap_remove(w);
                 world.land.owner[old] = NO_OWNER;
@@ -233,9 +233,9 @@ fn land_motive(world: &World, a: usize, b: usize) -> Option<(usize, f32)> {
         .iter()
         .copied()
         .filter(|&c| land.neighbours(c).iter().any(|&n| land.owner[n] == mine.id))
-        .max_by(|&x, &y| land.fertility[x].total_cmp(&land.fertility[y]))?;
-    let own_fertility = mine.cells.iter().map(|&c| land.fertility[c]).sum::<f32>() / mine.cells.len() as f32;
-    let gain = (land.fertility[cell] / own_fertility - 1.0).max(0.0);
+        .max_by(|&x, &y| land.worth(x).total_cmp(&land.worth(y)))?;
+    let own_fertility = mine.cells.iter().map(|&c| land.worth(c)).sum::<f32>() / mine.cells.len() as f32;
+    let gain = (land.worth(cell) / own_fertility - 1.0).max(0.0);
     let crowding = (born_count(world, a) as f32 / land.capacity_of(&mine.cells).max(0.01) - CROWDED).max(0.0);
     if gain < LAND_GAIN && !land.open_frontier(&mine.cells).is_empty() {
         return None;
@@ -1129,6 +1129,7 @@ mod tests {
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,
+            depletion: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -1496,6 +1497,7 @@ mod tests {
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,
+            depletion: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();

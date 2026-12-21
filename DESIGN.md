@@ -74,6 +74,42 @@ Each founding tribe settles a fertile parcel and enough land around it to feed
   its numbers. Relations between the two start at neutral.
 - A tribe that dies out leaves its parcels open.
 
+## Wild food that runs out
+
+A parcel's wild food is made up of **big game**, **small game and fish**, and
+**plants**, about 30%, 25% and 45% on average, in a mix that varies from place to place. Each
+source has a stock, from 0 to 1, that shrinks with what is taken and grows back:
+
+| Source | Growth a month when scarce | On offer when untouched |
+| --- | --- | --- |
+| big game | 2.5% | 3.5x what it can keep giving |
+| small game and fish | 8% | 2.5x |
+| plants | 20% | 2.2x |
+
+A stock yields the most when about half full, and then what a parcel gives adds up to its
+`fertility x weather` as above. Taken below that, it gives less for years:
+plants recover in a couple of years, herds in decades. 1% of the difference between
+neighbouring parcels wanders across each month. A tribe on
+depleted land counts as more crowded, and range shifts, claims and fights over
+land go by what a parcel is worth now.
+
+**Splitting the month**: everyone divides their foraging time between the three by
+the square of how well each has paid lately, times how good they are at it, times
+custom. Strength and dexterity help with big game, dexterity and food skill with
+small game, food skill with plants. Division of labour turns men towards big game
+and women towards plants. Each tool serves one source, where it helps twice as
+much as listed under Technology: spear-throwers and bows for big game, nets and
+cordage for small game, grinding stones for plants. So better hunters and better
+weapons bring in more, until the herds are gone.
+
+**Wild grain** grows on a quarter of the parcels and makes up half the plant food
+there. In the three months it is ripe, adults who know the grinding stone put it in their own
+granary, where it lasts like harvested grain (see Farming) and can serve as wild
+seed. Farming households eat theirs fresh, to keep it out of their seed.
+
+`--no-depletion` turns all this off: the land then yields the same however hard it is
+foraged, as described under Food.
+
 ## Farming
 
 A household that knows **cultivation** may clear plots on its tribe's land. An
@@ -385,8 +421,8 @@ for life. Parents build garments for their children. Cordage, smoking and
 herbalism are skills without objects.
 
 Food bonuses raise the share of the harvest a forager gets with their tools —
-and nothing else: wild land yields what it yields, and skill takes a bigger
-slice of it. Only farming gets more food from the land.
+and nothing else: skill takes a bigger slice of what wild land yields, and may
+leave less for later. Only farming gets more food from the land.
 
 | Technique | Needs | Effect of knowledge and, where needed, its product |
 | --- | --- | --- |
@@ -505,6 +541,10 @@ partnerships, and the hungry calling on their partners abroad. Factions that spl
 settle, and tribes that died out are removed.
 
 ## Food
+
+This is how foraging works when wild food never runs out (`--no-depletion`); with
+depletion each source works the same way, with its own effort and ceiling (see Wild
+food that runs out).
 
 Food comes from the land, with diminishing returns. Each forager puts in
 **effort**: food skill, adjusted 0.85x to 1.15x by strength and dexterity

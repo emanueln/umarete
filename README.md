@@ -44,6 +44,9 @@ cargo run --release -- --election all --runs 100 --years 500 --csv runs.csv
 cargo run --release -- --policy need --no-challenges
 cargo run --release -- --runs 50 --no-crime
 cargo run --release -- --no-farming
+
+# Wild food that never runs out
+cargo run --release -- --no-depletion
 ```
 
 Runs are reproducible: the same `--seed` gives the same result.

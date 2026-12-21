@@ -9,6 +9,7 @@ use crate::culture;
 use crate::genes::Trait;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
+use crate::wild;
 use crate::world::World;
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -175,6 +176,20 @@ pub fn forage_bonus(k: Knowledge, goods: &[u8; Artifact::COUNT]) -> f32 {
             .filter(|&&a| knows(k, a.tech()) && has(goods, a))
             .map(|&a| a.forage())
             .product::<f32>()
+}
+
+/// What tools and cordage add to work at one wild source (see `wild`). Each
+/// tool serves one source, and helps there twice as much as it helps foraging
+/// overall where the sources aren't told apart.
+pub fn source_bonus(k: Knowledge, goods: &[u8; Artifact::COUNT], source: usize) -> f32 {
+    let snares = if source == wild::SMALL && knows(k, Tech::Cordage) { 1.06 } else { 1.0 };
+    let tools: &[Artifact] = match source {
+        wild::BIG => &[Artifact::SpearThrower, Artifact::Bow],
+        wild::SMALL => &[Artifact::Nets],
+        _ => &[Artifact::GrindingStone],
+    };
+    let held = tools.iter().filter(|&&a| knows(k, a.tech()) && has(goods, a));
+    held.fold(snares, |b, a| b * (1.0 + 2.0 * (a.forage() - 1.0)))
 }
 
 pub fn combat_bonus(k: Knowledge, goods: &[u8; Artifact::COUNT]) -> f32 {
@@ -670,6 +685,7 @@ mod tests {
             mutation_rate: 0.01,
             spoilage: 1.0,
             farming: true,
+            depletion: false,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);

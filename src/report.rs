@@ -5,6 +5,7 @@ use crate::genes::Trait;
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sim};
 use crate::tech::{self, Tech};
+use crate::wild;
 use crate::world::{Ending, Founder, World};
 use std::io::{self, Write};
 
@@ -232,6 +233,23 @@ pub fn print_run(world: &World) {
         "Women who married as a co-wife over the run: {} (most wives any man had at once: {})",
         s.co_wives, s.most_wives
     );
+    if let (Some(wild), Some(last)) = (&world.land.wild, s.yearly.last()) {
+        println!("--------WILD FOOD------------");
+        let total = s.wild_food.iter().sum::<f64>().max(1.0);
+        let held = |c: &usize| world.land.owner[*c] != crate::land::NO_OWNER;
+        let parcels: Vec<usize> = (0..world.land.len()).filter(held).collect();
+        for (k, name) in wild::NAMES.iter().enumerate() {
+            let low = parcels.iter().filter(|&&c| wild.stock[c][k] < 0.25).count() as u32;
+            println!(
+                "{:<20} {:>3.0}% of wild food over the run; stocks at {:>3.0}% now, below a quarter on {:.0}% of the land held",
+                name,
+                100.0 * s.wild_food[k] / total,
+                100.0 * last.stocks[k],
+                pct(low, parcels.len() as u32)
+            );
+        }
+        println!("Wild grain put into granaries: {:.0}", s.wild_grain);
+    }
     println!("--------FARMING--------------");
     match &s.first_farm {
         Some((year, tribe)) => println!("First field sown in year {year}, by the {tribe}."),
@@ -573,7 +591,7 @@ fn short(t: Trait) -> &'static str {
 
 /// Yearly time series for every run, for analysis in Python, R, a spreadsheet...
 pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
-    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,strength_ratio,polygynous_men,unmarried_men,farmed,farmers,seed_quality")?;
+    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,strength_ratio,polygynous_men,unmarried_men,farmed,farmers,seed_quality,big_game,small_game,plants")?;
     for name in culture::NAMES {
         write!(out, ",{name}")?;
     }
@@ -589,7 +607,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
         for y in &w.stats.yearly {
             write!(
                 out,
-                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
+                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
                 w.cfg.election.name(),
                 w.seed,
                 y.year,
@@ -606,7 +624,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 y.unmarried_men,
                 y.farmed,
                 y.farmers,
-                y.seed
+                y.seed,
+                y.stocks[0],
+                y.stocks[1],
+                y.stocks[2]
             )?;
             for v in y.customs {
                 write!(out, ",{v:.3}")?;
