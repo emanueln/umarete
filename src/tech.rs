@@ -5,6 +5,7 @@
 //! a technique may build its products, and may teach it, depending on their
 //! traits and who is asking. A technique that nobody alive knows is lost.
 
+use crate::skills;
 use crate::camp;
 use crate::culture;
 use crate::genes::Trait;
@@ -401,8 +402,10 @@ fn build(world: &mut World, maker: SimId, recipient: SimId, artifact: Artifact) 
     let wool = artifact == Artifact::Woollens && use_wool(world, maker).is_some();
     let s = world.sim_mut(maker);
     if !wool {
-        s.starvation += BUILD_FOOD;
+        // Good hands waste less.
+        s.starvation += BUILD_FOOD / skills::effect(s, skills::CRAFTING);
     }
+    s.made = s.made.saturating_add(1);
     s.tinkering = true;
     world.sim_mut(recipient).goods[artifact as usize] += 1;
     world.stats.goods_built += 1;
@@ -437,7 +440,8 @@ fn commission_want(world: &World, payer: SimId) -> Option<(SimId, Artifact)> {
     })
 }
 
-/// The first available knower in the commissioner's household and network.
+/// The best available knower in the commissioner's household and network, and
+/// the nearest of equals.
 /// Searching never draws, so a failed search cannot change the run's randomness.
 fn commission_builder(world: &World, payer: SimId, recipient: SimId, artifact: Artifact) -> Option<SimId> {
     let s = world.sim(payer);
@@ -452,38 +456,42 @@ fn commission_builder(world: &World, payer: SimId, recipient: SimId, artifact: A
             && !c.tinkering
             && (artifact != Artifact::Woollens || wool_keeper(world, id).is_some())
     };
-    if let Some(builder) = s.patron.filter(|&id| qualifies(id)) {
-        return Some(builder);
-    }
-    for &id in &world.tribe.members {
-        if world.sim(id).patron == Some(payer) && qualifies(id) {
-            return Some(id);
-        }
-    }
-    for parent in [s.mother, s.father].into_iter().flatten() {
-        if qualifies(parent) {
-            return Some(parent);
-        }
-    }
-    world.tribe.members.iter().copied().find(|&id| s.children.contains(&id) && qualifies(id))
+    skills::best(world, craftsmen(world, s).filter(|&id| qualifies(id)), skills::CRAFTING)
+}
+
+/// Whom someone would turn to for something made, nearest first: their
+/// patron, clients, parents and children, and where skill counts anyone who
+/// follows the same patron.
+pub fn craftsmen<'a>(world: &'a World, s: &'a Sim) -> impl Iterator<Item = SimId> + 'a {
+    let members = || world.tribe.members.iter().copied();
+    let fellows = members().filter(|&id| world.cfg.skills && s.patron.is_some() && world.sim(id).patron == s.patron);
+    s.patron
+        .into_iter()
+        .chain(members().filter(|&id| world.sim(id).patron == Some(s.id)))
+        .chain([s.mother, s.father].into_iter().flatten())
+        .chain(members().filter(|id| s.children.contains(id)))
+        .chain(fellows)
 }
 
 /// A commission agreed after the roll: the payer spends food, the craftsman
 /// gives up the month for a wage, and the good goes to its chosen recipient.
 fn commission(world: &mut World, payer: SimId, builder: SimId, recipient: SimId, artifact: Artifact) {
     world.sim_mut(payer).store -= COMMISSION_PRICE;
+    // The better the work, the more of the price is wages.
+    let wage = (BUILDER_WAGE * skills::effect(world.sim(builder), skills::CRAFTING)).min(COMMISSION_PRICE);
     if artifact == Artifact::Woollens
         && let Some(keeper) = use_wool(world, builder)
     {
         // What others spend on materials goes to whoever kept the sheep.
-        world.sim_mut(keeper).store += COMMISSION_PRICE - BUILDER_WAGE;
+        world.sim_mut(keeper).store += COMMISSION_PRICE - wage;
     }
     let craftsman = world.sim_mut(builder);
-    craftsman.starvation = (craftsman.starvation - BUILDER_WAGE).max(-1.0);
+    craftsman.starvation = (craftsman.starvation - wage).max(-1.0);
     craftsman.tinkering = true;
+    craftsman.made = craftsman.made.saturating_add(1);
     world.sim_mut(recipient).goods[artifact as usize] += 1;
     world.stats.commissions += 1;
-    world.stats.commission_wages += BUILDER_WAGE;
+    world.stats.commission_wages += wage;
 }
 
 /// Paying a craftsman to make something the commissioner cannot or did not
@@ -659,7 +667,7 @@ pub fn tech_stage(world: &mut World) {
             continue;
         }
         let Some((recipient, artifact)) = woollens(world, id).or_else(|| project(world, id)) else { continue };
-        if world.rng.gen_bool(craft_chance(world)) {
+        if world.rng.gen_bool((craft_chance(world) * skills::effect(world.sim(id), skills::CRAFTING) as f64).min(1.0)) {
             build(world, id, recipient, artifact);
         }
     }
@@ -825,16 +833,16 @@ pub fn share_abroad(world: &mut World) {
     }
 }
 
-/// Whether someone in the sim's household knows herbal medicine: the sim,
+/// Whoever in the sim's household is best at herbal medicine: the sim,
 /// their partner or a parent.
-pub fn healer_near(world: &World, s: &Sim) -> bool {
-    [Some(s.id), s.partner, s.mother, s.father]
-        .into_iter()
-        .flatten()
-        .any(|id| {
-            let h = world.sim(id);
-            h.alive && knows(h.knows, Tech::Herbalism)
-        })
+pub fn healer_near(world: &World, s: &Sim) -> Option<SimId> {
+    let heals = |id: &SimId| world.sim(*id).alive && knows(world.sim(*id).knows, Tech::Herbalism);
+    skills::best(world, [Some(s.id), s.partner, s.mother, s.father].into_iter().flatten().filter(heals), skills::HEALING)
+}
+
+/// What is left of a danger in a healer's care, when one of usual experience leaves `usual` of it.
+pub fn healed(world: &World, healer: Option<SimId>, usual: f64) -> f64 {
+    healer.map_or(1.0, |h| if world.cfg.skills { 1.0 - (1.0 - usual) * skills::effect(world.sim(h), skills::HEALING) as f64 } else { usual })
 }
 
 #[cfg(test)]
@@ -883,6 +891,7 @@ mod tests {
             nutrition: false,
             disease: false,
             lactase: false,
+            skills: false,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);
@@ -1341,6 +1350,28 @@ mod tests {
         let all = test_world().tribe.members.len();
         assert!(stored(1) > stored(0), "one knower helps everyone a little");
         assert!(stored(all) > stored(1));
+    }
+
+    #[test]
+    fn skilled_hands_earn_more_and_skilled_healers_save_more() {
+        let mut w = test_world();
+        w.cfg.skills = true;
+        let (payer, maker) = (extra(&mut w, ages::ADULT), extra(&mut w, ages::ADULT));
+        let mut earns = |skill: f32| {
+            w.sim_mut(payer).store = 5.0;
+            w.sim_mut(maker).starvation = 0.0;
+            w.sim_mut(maker).skills[skills::CRAFTING] = skill;
+            commission(&mut w, payer, maker, payer, Artifact::Bow);
+            assert_eq!(w.sim(payer).store, 5.0 - COMMISSION_PRICE);
+            -w.sim(maker).starvation
+        };
+        assert!(earns(0.9) > 1.3 * earns(0.0));
+        let mut left = |skill: f32| {
+            w.sim_mut(maker).skills[skills::HEALING] = skill;
+            healed(&w, Some(maker), 0.75)
+        };
+        assert!(left(0.8) < 0.7 && left(0.0) > 0.75 && left(0.0) < 1.0);
+        assert_eq!(healed(&w, None, 0.75), 1.0);
     }
 
     #[test]

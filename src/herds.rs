@@ -16,6 +16,7 @@
 //! poor ground dries out in the lean season while rich ground stays green.
 //! Animals walk, so a camp can take any number along to better pasture. So can thieves and raiders, who drive them off.
 
+use crate::skills;
 use crate::camp;
 use crate::diet;
 use crate::farm;
@@ -315,7 +316,7 @@ fn drinkers(world: &World, family: &[SimId]) -> f32 {
 /// What an animal yields a household, which counts on the milk it can drink fresh.
 fn yields_them(world: &World, adults: &[SimId], k: usize, pressure: f32) -> f32 {
     let family: Vec<SimId> = adults.iter().copied().chain(farm::young(world, adults[0])).collect();
-    yields(k, pressure) + FRESH * drinkers(world, &family) * milk(k, pressure)
+    (yields(k, pressure) + FRESH * drinkers(world, &family) * milk(k, pressure)) * skills::prospects(world, adults, skills::HERDING)
 }
 
 /// Whether someone, or a parent they live with, or their spouse keeps animals.
@@ -391,10 +392,12 @@ fn asks(herd: &Herd) -> f32 {
     herd.iter().zip(&KINDS).map(|(n, k)| n * k.labour).sum()
 }
 
-/// How well a household looks after its herd in the time it gives it, 0 to 1.
+/// How well a household looks after its herd in the time it gives it, 1 for
+/// well by people of usual experience.
 fn care(world: &World, adults: &[SimId]) -> f32 {
-    let given: f32 = adults.iter().map(|&a| world.sim(a).spare_time() * world.sim(a).herding).sum();
-    let skill = if knows_how(world, adults) { 1.0 } else { UNSKILLED };
+    let hours: Vec<(SimId, f32)> = adults.iter().map(|&a| (a, world.sim(a).spare_time() * world.sim(a).herding)).collect();
+    let given: f32 = hours.iter().map(|h| h.1).sum();
+    let skill = if knows_how(world, adults) { 1.0 } else { UNSKILLED } * skills::together(world, &hours, skills::HERDING);
     (given / asks(&world.sim(adults[0]).herd).max(1e-6)).min(1.0) * skill
 }
 
@@ -406,8 +409,10 @@ fn tend(world: &mut World, adults: &[SimId]) {
     let hands: f32 = adults.iter().map(|&a| world.sim(a).spare_time()).sum();
     let farming = adults.iter().map(|&a| world.sim(a).farming).fold(0.0, f32::max);
     let time = (asks(&herd) / hands.max(0.01)).min(MAX_HERD_TIME).min(MAX_AWAY - farming);
-    for &a in adults {
-        world.sim_mut(a).herding = time;
+    let shares = skills::shares(world, adults, skills::HERDING);
+    for (&a, share) in adults.iter().zip(shares) {
+        let s = world.sim_mut(a);
+        s.herding = (time * share).min(MAX_HERD_TIME).min(MAX_AWAY - s.farming);
     }
     let care = care(world, adults);
     let camp = world.sim(head).camp;
@@ -417,7 +422,7 @@ fn tend(world: &mut World, adults: &[SimId]) {
         }
         let change = growth(k, pressure_now(world, camp, k));
         world.stats.starved_animals[k] += (herd[k] * -change).max(0.0) as f64;
-        let left = herd[k] * (1.0 + change - STRAY * (1.0 - care));
+        let left = herd[k] * (1.0 + change - STRAY * (1.0 - care).max(0.0));
         // A last animal alone is no herd.
         world.sim_mut(head).herd[k] = if left < 1.0 { 0.0 } else { left };
     }
@@ -735,6 +740,7 @@ mod tests {
             nutrition: false,
             disease: false,
             lactase: false,
+            skills: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

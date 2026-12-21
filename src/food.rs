@@ -5,6 +5,7 @@
 //! the other networks, as far as their heads will pay (see
 //! `politics::tribute_stage`), and may feed the tribe's hungry from it.
 
+use crate::skills;
 use crate::genes::Trait;
 use crate::politics::{self, Policy};
 use crate::sim::{DeathCause, SimId, ages, base_hunger};
@@ -51,6 +52,7 @@ pub fn effort(world: &World, members: &[SimId]) -> Vec<f32> {
         .map(|&id| {
             let s = world.sim(id);
             s.effort(culture::hunting_weight(s, division)) * tech::forage_bonus(s.knows, &s.goods)
+                * (skills::effect(s, skills::HUNTING) + skills::effect(s, skills::GATHERING)) / 2.0
         })
         .collect()
 }
@@ -224,6 +226,7 @@ pub fn food_stage(world: &mut World) {
         diet::meals(world, &members, &needs, &hauls);
     }
     rest::spend_free_time(world, &members, &work);
+    skills::month(world, &members, &work);
     for &id in &members {
         index[id as usize] = NOT_MEMBER;
     }
@@ -736,6 +739,7 @@ mod tests {
             nutrition: false,
             disease: false,
             lactase: false,
+            skills: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

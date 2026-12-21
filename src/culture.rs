@@ -264,6 +264,7 @@ mod tests {
             nutrition: false,
             disease: false,
             lactase: false,
+            skills: false,
         };
         let mut w = World::new(cfg, 1);
         w.activate(0);

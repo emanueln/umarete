@@ -2,6 +2,7 @@
 //! month's needs and dues are covered and a few months are put by, then rest.
 //! Ground that isn't worked keeps its stocks.
 
+use crate::skills;
 use crate::camp;
 use crate::culture;
 use crate::food;
@@ -147,20 +148,7 @@ fn heavy_commission_builder(
             && c.is_adult()
             && tech::knows(c.knows, artifact.tech())
     };
-    if let Some(builder) = s.patron.filter(|&id| qualifies(id)) {
-        return Some(builder);
-    }
-    for &id in &world.tribe.members {
-        if world.sim(id).patron == Some(payer) && qualifies(id) {
-            return Some(id);
-        }
-    }
-    for parent in [s.mother, s.father].into_iter().flatten() {
-        if qualifies(parent) {
-            return Some(parent);
-        }
-    }
-    world.tribe.members.iter().copied().find(|&id| s.children.contains(&id) && qualifies(id))
+    skills::best(world, tech::craftsmen(world, s).filter(|&id| qualifies(id)), skills::CRAFTING)
 }
 
 /// Patrons with food to spare pay a craftsman to make heavy war gear for
@@ -211,7 +199,7 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
         if !world.rng.gen_bool(HEAVY_COMMISSION_RATE) {
             continue;
         }
-        let wage = HEAVY_WAGE_PER_MONTH * artifact.work_cost();
+        let wage = HEAVY_WAGE_PER_MONTH * artifact.work_cost() * skills::effect(world.sim(builder), skills::CRAFTING);
         world.sim_mut(payer).store -= price;
         let b = world.sim_mut(builder);
         b.starvation = (b.starvation - wage).max(-1.0);
@@ -292,7 +280,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             continue;
         }
         let s = world.sim_mut(id);
-        s.training *= 1.0 - TRAIN_DECAY;
+        s.skills[crate::skills::FIGHTING] *= 1.0 - TRAIN_DECAY;
         let mut free_left = free;
         let mut crafted = 0.0f32;
         let mut finished: Option<(Artifact, SimId, Option<SimId>)> = None;
@@ -300,16 +288,18 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             let artifact = project.artifact;
             let mut progress = project.progress;
             if free_left > 0.0 && !s.is_bound(month) && s.starvation <= TRAIN_RESERVE {
+                // The better the smith, the less time it takes.
                 let cost = artifact.work_cost();
+                let good = skills::effect(s, skills::CRAFTING);
                 let food_per_work = artifact.food_cost() / cost;
-                let remaining = (cost - progress).max(0.0);
+                let remaining = (cost - progress).max(0.0) / good;
                 let affordable = if project.payer.is_some() {
                     remaining
                 } else {
                     ((TRAIN_RESERVE - s.starvation) / food_per_work).max(0.0)
                 };
                 crafted = free_left.min(remaining).min(affordable);
-                progress += crafted;
+                progress += crafted * good;
                 free_left -= crafted;
                 if project.payer.is_none() {
                     s.starvation += food_per_work * crafted;
@@ -317,6 +307,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
                 if progress + 1e-5 >= cost {
                     let payer = project.payer;
                     s.project = None;
+                    s.made = s.made.saturating_add(1);
                     if project.recipient == id {
                         s.goods[artifact as usize] += 1;
                     }
@@ -357,7 +348,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             let affordable = ((TRAIN_RESERVE - s.starvation) / TRAIN_FOOD).max(0.0);
             trained = (free_left * drive).min(affordable);
             if trained > 0.0 {
-                s.training = (s.training + TRAIN_GAIN * trained * (1.0 - s.training)).min(1.0);
+                s.skills[crate::skills::FIGHTING] = (s.skills[crate::skills::FIGHTING] + TRAIN_GAIN * trained * (1.0 - s.skills[crate::skills::FIGHTING])).min(1.0);
                 s.starvation += TRAIN_FOOD * trained;
             }
         }
@@ -392,6 +383,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             world.land.fort[camp] = (fort_now + fort_built / camp::FORT_WORK).min(1.0);
             world.stats.fort_time += fort_built as f64;
         }
+        skills::practise(world, id, skills::CRAFTING, crafted);
         world.stats.craft_time += crafted as f64;
         world.stats.train_time += trained as f64;
         if is_farmer {
@@ -437,6 +429,7 @@ mod tests {
             nutrition: false,
             disease: false,
             lactase: false,
+            skills: false,
         };
         let mut w = World::new(cfg, 4);
         w.activate(0);
@@ -498,14 +491,14 @@ mod tests {
             w.sim_mut(trained).starvation = -1.0;
             spend_free_time(&mut w, &m, &work);
         }
-        assert!(w.sim(trained).training > 0.2, "got {}", w.sim(trained).training);
+        assert!(w.sim(trained).skills[crate::skills::FIGHTING] > 0.2, "got {}", w.sim(trained).skills[crate::skills::FIGHTING]);
         assert!(w.sim(trained).combat_power() > power_before);
-        assert_eq!(w.sim(busy).training, 0.0, "no free time means no training");
-        assert_eq!(w.sim(hungry).training, 0.0, "hungry adults do not train");
+        assert_eq!(w.sim(busy).skills[crate::skills::FIGHTING], 0.0, "no free time means no training");
+        assert_eq!(w.sim(hungry).skills[crate::skills::FIGHTING], 0.0, "hungry adults do not train");
         // Training decays when not practiced.
-        let peak = w.sim(trained).training;
+        let peak = w.sim(trained).skills[crate::skills::FIGHTING];
         spend_free_time(&mut w, &m, &vec![1.0; m.len()]);
-        assert!(w.sim(trained).training < peak);
+        assert!(w.sim(trained).skills[crate::skills::FIGHTING] < peak);
     }
 
     #[test]
@@ -516,7 +509,7 @@ mod tests {
             w.sim_mut(id).starvation = -1.0;
         }
         spend_free_time(&mut w, &m, &vec![0.2; m.len()]);
-        assert!(m.iter().all(|&id| w.sim(id).training == 0.0));
+        assert!(m.iter().all(|&id| w.sim(id).skills[crate::skills::FIGHTING] == 0.0));
         assert!(w.sim(m[0]).free_time > 0.0, "free time is still measured");
     }
 

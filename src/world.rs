@@ -64,6 +64,8 @@ pub struct Config {
     pub disease: bool,
     /// Whether adults who can digest milk get more out of it (see `herds`).
     pub lactase: bool,
+    /// Whether practice makes people better at their work (see `skills`).
+    pub skills: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -195,6 +197,8 @@ pub struct YearSnapshot {
     /// households with a herd.
     pub lactase: f32,
     pub lactase_herders: f32,
+    /// How skilled adults are at each kind of work, on average.
+    pub skills: crate::skills::Skills,
     pub herders: f32,
     /// Deaths of everyday sickness and in epidemics so far. How well people's diets keep them, and how tall adults grew, next to
     /// people who never lacked good food.
@@ -521,6 +525,10 @@ pub struct Stats {
     pub milk: [f64; herds::SPECIES],
     /// The part of that milk that only those who can drink it fresh got.
     pub fresh_milk: f64,
+    /// Time spent on each kind of work, and that times the skill of who did it.
+    pub practice: [(f64, f64); crate::skills::COUNT],
+    /// Times a healer from outside the household was paid.
+    pub healers_paid: u32,
     /// Crops that dung added, and garments' worth of wool shorn.
     pub manured: f64,
     pub wool: f64,
@@ -1029,7 +1037,8 @@ impl World {
             farming: 0.0,
             herding: 0.0,
             free_time: 0.0,
-            training: 0.0,
+            skills: crate::skills::at_first(self.cfg.skills, age),
+            made: 0,
             project: None,
             fields: Vec::new(),
             grain: 0.0,
@@ -1423,6 +1432,7 @@ impl World {
         };
         let strength_ratio = mean_strength(false) / mean_strength(true).max(1.0);
         let stature = adults.iter().map(|s| s.stature).sum::<f32>() / adults.len().max(1) as f32;
+        let skills = std::array::from_fn(|k| adults.iter().map(|s| s.skills[k]).sum::<f32>() / adults.len().max(1) as f32);
         let men: Vec<_> = adults.iter().filter(|s| !s.is_female()).collect();
         let married: Vec<_> = men.iter().filter(|s| s.partner.is_some()).collect();
         let polygynous_men = married.iter().filter(|s| !s.wives.is_empty()).count() as f32 / married.len().max(1) as f32;
@@ -1507,6 +1517,7 @@ impl World {
             epidemic_deaths: self.stats.deaths[DeathCause::Epidemic as usize],
             nourished: self.population().map(|s| diet::nourished(s.diet)).sum::<f32>() / n.max(1) as f32,
             stature,
+            skills,
             tribes: self.tribes.len(),
             food_store: self.sims.iter().filter(|s| s.alive).map(|s| s.store).sum(),
             policy: largest.map(|t| t.policy).unwrap_or(Policy::Merit),
@@ -1576,6 +1587,7 @@ mod tests {
             nutrition: false,
             disease: false,
             lactase: false,
+            skills: false,
         };
         World::new(cfg, 5)
     }

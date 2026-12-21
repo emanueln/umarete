@@ -27,7 +27,7 @@ Fifteen traits:
 | `parental_investment` | Food held back for one's own children; spacing between births |
 | `fertility` | Chance to conceive (0.5x to 1.5x), but a faster-ageing body |
 | `kin_preference` | Favour relatives as patrons, in votes, in fights and in sharing; kin-first chiefs; less teaching of outsiders and less welcome for refugees; a kin-centred tribe attacks related tribes less, and fights them more gently and strangers more fiercely, and a relative among the attackers may save a defeated person |
-| `inventiveness` | Tinkering (time and food) for a tiny chance of inventing a technique; picking up techniques from others |
+| `inventiveness` | Tinkering (time and food) for a tiny chance of inventing a technique; picking up techniques from others; how fast practice builds skill (0.5x to 1.5x) |
 | `tradition` | How closely a child's views of the customs keep to their parents': at 0 they stray by up to ±0.3, at 100 not at all |
 | `dimorphism` | Expressed only in men: +0.4 strength per point. Women carry and pass it on |
 
@@ -253,6 +253,42 @@ often with a full month free), which keeps later crafts alive.
 `--no-war-prep` leaves out the heavy war technologies and fortifications,
 patron commissions of heavy gear, training for war and free-time teaching, for
 comparison.
+
+## Skill
+
+Everyone has a skill from 0 to 1 at **hunting, gathering, farming, herding,
+crafting, healing** and **fighting**. Fighting is built by training for war, as
+above. The others grow with the time spent on them: a full month teaches 1/60 of
+what is left to learn (1/15 for crafts and healing, which are done now and then),
+from 0.5x to 1.5x of that by inventiveness. All of them fade by 1/240 a month.
+Children learn from the age they start foraging, faster the better a parent is at
+it, and help with their parents' fields and herds. Founders start out as usual
+foragers and know nothing of the rest.
+
+What skill does is counted against the **usual** skill of those who do the work,
+measured over runs, so it changes who brings in what and not how much there is:
+
+| Skill | Usual | From novice to master |
+| --- | --- | --- |
+| hunting | 0.58 | 0.65x to 1.25x effort on game |
+| gathering | 0.51 | 0.69x to 1.29x effort on plants |
+| farming | 0.42 | 0.79x to 1.29x harvest |
+| herding | 0.32 | 0.87x to 1.27x milk and wool; fewer strays, up to usual care |
+| crafting | 0.32 | 0.74x to 1.54x chance to finish something, speed on heavy gear, wages; less material wasted |
+| healing | 0.22 | 0.78x to 1.78x of the danger a healer takes away |
+
+**Who does what**: foragers lean to what they are good at, next to what custom
+asks. In a household, those better at farming or herding spend more of the time it takes (by the
+4th power of how well they do it). Whoever wants something made asks the best
+craftsman among their patron, clients, parents, children and those who follow the
+same patron; the price is fixed, but the better the craftsman, the more of it is
+wages. A sick person with no healer at home calls the best in camp, for 0.1 food
+from their network's store. A household weighing whether to farm or herd goes by its best
+adult, and beginners count on closing half the gap to usual skill.
+
+`food_skill` stays what it was: a born talent for foraging that practice adds to.
+Nobody is given a job, and nobody lives off a craft alone. `--no-skills` leaves
+only fighting to practice. Skill draws no random numbers of its own.
 
 ## Farming
 

@@ -12,6 +12,7 @@
 //! The small, the old, the frail, the hungry and the poorly fed die of
 //! sickness most. The sick get little done.
 
+use crate::skills;
 use crate::camp;
 use crate::diet;
 use crate::genes::Trait;
@@ -39,7 +40,9 @@ const OLD: f32 = 2.0;
 const POOR_DIET: f32 = 1.5;
 const HUNGER: f32 = 1.0;
 /// How much of the danger is left with a healer near.
-const NURSED: f32 = 0.75;
+const NURSED: f64 = 0.75;
+/// Food a healer is paid for looking after someone of another household.
+const FEE: f32 = 0.1;
 /// Monthly chance that a new sickness jumps to someone, for each month of meat
 /// on the hoof they keep, and for each hunter.
 const FROM_HERDS: f32 = 8e-6;
@@ -92,7 +95,7 @@ fn tied(world: &World, members: &[SimId]) -> f32 {
 }
 
 /// Chance that a sickness which kills `base` of middling adults kills this person.
-fn danger(world: &World, s: &Sim, base: f32) -> f32 {
+fn danger(world: &World, s: &Sim, base: f32, healer: Option<SimId>) -> f32 {
     let age = match s.age {
         a if a < ages::BIRTH + 60 => SMALL_CHILD,
         a if a < ages::ADULT => CHILD,
@@ -102,13 +105,46 @@ fn danger(world: &World, s: &Sim, base: f32) -> f32 {
     let frail = 1.5 - s.t(Trait::Constitution) / 100.0;
     let fare = 1.0 + POOR_DIET * (1.0 - diet::nourished(s.diet));
     let hunger = 1.0 + HUNGER * s.starvation.clamp(0.0, 1.0);
-    let care = if tech::healer_near(world, s) { NURSED } else { 1.0 };
+    let care = tech::healed(world, healer, NURSED) as f32;
     (base * age * frail * fare * hunger * care).min(0.9)
+}
+
+/// Where skill counts, a household without a healer calls the best in their
+/// camp, if the store they live from can pay.
+fn call_healer(world: &World, s: &Sim) -> Option<SimId> {
+    if !world.cfg.skills || world.sim(payer(world, s)).store < FEE {
+        return None;
+    }
+    let tribe = world.tribe_index(s.tribe)?;
+    let heals = |h: &Sim| h.alive && h.is_adult() && h.camp == s.camp && h.id != s.id && tech::knows(h.knows, tech::Tech::Herbalism);
+    skills::best(world, world.tribes[tribe].members.iter().copied().filter(|&h| heals(world.sim(h))), skills::HEALING)
+}
+
+/// Whose store someone lives from: that of their network, or for a child their parent's.
+fn payer(world: &World, s: &Sim) -> SimId {
+    let raised = [s.mother, s.father].into_iter().flatten().find(|&p| !s.is_adult() && world.sim(p).alive);
+    camp::leader_of(world, raised.unwrap_or(s.id))
+}
+
+fn pay(world: &mut World, patient: SimId, healer: SimId) {
+    let payer = payer(world, world.sim(patient));
+    world.sim_mut(payer).store -= FEE;
+    let h = world.sim_mut(healer);
+    h.starvation = (h.starvation - FEE).max(-1.0);
+    world.stats.healers_paid += 1;
 }
 
 /// Someone falls ill: they get little done next month, or die. Returns whether they died.
 fn fall_ill(world: &mut World, id: SimId, base: f32, cause: DeathCause) -> bool {
-    let danger = danger(world, world.sim(id), base);
+    let s = world.sim(id);
+    let healer = tech::healer_near(world, s).or_else(|| call_healer(world, s));
+    let danger = danger(world, s, base, healer);
+    if let Some(h) = healer {
+        if tech::healer_near(world, s).is_none() {
+            pay(world, id, h);
+        }
+        skills::nurse(world, h);
+    }
     let way = world.sim(id).way as usize;
     world.stats.ways[way].ill += 1;
     world.sim_mut(id).ill_until = world.month + 2;
@@ -318,6 +354,7 @@ mod tests {
             nutrition: true,
             disease: true,
             lactase: false,
+            skills: false,
         };
         let mut w = World::new(cfg, 5);
         let m = w.tribes[0].members.clone();
@@ -383,11 +420,11 @@ mod tests {
     #[test]
     fn the_small_the_hungry_and_the_poorly_fed_are_in_most_danger() {
         let (mut w, m) = world(1);
-        let base = danger(&w, w.sim(m[0]), 0.1);
+        let base = danger(&w, w.sim(m[0]), 0.1, None);
         let mut with = |change: &dyn Fn(&mut Sim)| {
             let before = w.sim(m[0]).clone();
             change(w.sim_mut(m[0]));
-            let d = danger(&w, w.sim(m[0]), 0.1);
+            let d = danger(&w, w.sim(m[0]), 0.1, None);
             *w.sim_mut(m[0]) = before;
             d
         };

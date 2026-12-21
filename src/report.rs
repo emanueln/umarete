@@ -6,7 +6,8 @@ use crate::genes::{self, Trait};
 use crate::diet;
 use crate::herds;
 use crate::politics::{ElectionMethod, Policy};
-use crate::sim::{DeathCause, Sim};
+use crate::sim::{DeathCause, Sim, ages};
+use crate::skills;
 use crate::tech::{self, Tech};
 use crate::wild;
 use crate::violence::FeudEnd;
@@ -374,6 +375,8 @@ pub fn print_run(world: &World) {
     if world.cfg.husbandry {
         print_herds(world);
     }
+    println!("--------SKILLS---------------");
+    print_skills(std::slice::from_ref(world));
     if world.cfg.disease {
         println!("--------SICKNESS-------------");
         print_epidemics(std::slice::from_ref(world));
@@ -620,6 +623,34 @@ fn print_wool_and_dung(worlds: &[World]) {
     );
 }
 
+/// How good people are at each kind of work, over whole runs.
+fn print_skills(worlds: &[World]) {
+    let tenth = worlds.iter().map(skills::busiest_tenth).sum::<f32>() / worlds.len().max(1) as f32;
+    println!("The busiest tenth of living craftsmen made {:.0}% of their goods", 100.0 * tenth);
+    if !worlds.iter().any(|w| w.cfg.skills) {
+        return;
+    }
+    println!("Healers were paid to nurse others {} times", worlds.iter().map(|w| w.stats.healers_paid).sum::<u32>());
+    println!("Skill, 0 to 100, of adults now (\"at work\": of those who did the work over the run, by time spent):");
+    println!("{:<12}{:>9}{:>9}{:>9}{:>9}{:>9}{:>12}{:>9}", "", "17-25", "25-35", "35-50", "50+", "all", "best tenth", "at work");
+    for (k, name) in skills::NAMES.iter().enumerate() {
+        let at = |from: u32, to: u32| {
+            let mut xs: Vec<f32> = worlds.iter().flat_map(|w| w.population()).filter(|s| s.age >= from && s.age < to).map(|s| s.skills[k]).collect();
+            xs.sort_unstable_by(|a, b| b.total_cmp(a));
+            xs
+        };
+        let mean = |xs: &[f32]| 100.0 * xs.iter().sum::<f32>() / xs.len().max(1) as f32;
+        print!("{name:<12}");
+        for (from, to) in [(ages::ADULT, 309), (309, 429), (429, 609), (609, u32::MAX), (ages::ADULT, u32::MAX)] {
+            print!("{:>9.0}", mean(&at(from, to)));
+        }
+        let all = at(ages::ADULT, u32::MAX);
+        print!("{:>12.0}", mean(&all[..all.len().div_ceil(10)]));
+        let (time, done): (f64, f64) = worlds.iter().map(|w| w.stats.practice[k]).fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
+        if time > 0.0 { println!("{:>9.0}", 100.0 * done / time) } else { println!("{:>9}", "-") }
+    }
+}
+
 /// Who can drink milk as an adult, at the start and now, over whole runs.
 fn print_lactase(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.lactase) {
@@ -719,6 +750,7 @@ pub fn print_comparison(worlds: &[World]) {
         print_wool_and_dung(worlds);
         print_lactase(worlds);
     }
+    print_skills(worlds);
     if worlds.iter().any(|w| w.cfg.disease) {
         println!("Sickness:");
         print_epidemics(worlds);
@@ -1071,6 +1103,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     for name in ["herded", "milked", "herders", "goats", "cattle", "nourished", "stature", "sick_deaths", "epidemic_deaths", "lactase", "lactase_herders"] {
         write!(out, ",{name}")?;
     }
+    for name in skills::NAMES {
+        write!(out, ",skill_{name}")?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -1127,6 +1162,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 write!(out, ",{line:.3},{blood:.3}")?;
             }
             write!(out, ",{:.3},{:.3},{:.3},{:.1},{:.1},{:.3},{:.3},{},{},{:.3},{:.3}", y.herded, y.milked, y.herders, y.herds[0], y.herds[1], y.nourished, y.stature, y.sick_deaths, y.epidemic_deaths, y.lactase, y.lactase_herders)?;
+            for v in y.skills {
+                write!(out, ",{v:.3}")?;
+            }
             writeln!(out)?;
         }
     }

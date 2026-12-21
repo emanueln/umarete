@@ -15,6 +15,7 @@
 //! share when they set up house. Whoever starves, is robbed of it all or loses
 //! their grain starts over.
 
+use crate::skills;
 use crate::diet;
 use crate::camp;
 use crate::food;
@@ -327,7 +328,8 @@ fn dunged(world: &World, head: SimId, cell: usize) -> f32 {
 /// seed, after its seed and losses in store.
 fn crop_on(world: &World, adults: &[SimId], seed: f32, cell: usize) -> f32 {
     let lost = grain_spoilage(world, adults) * 6.0;
-    let yielded = harvest_per_plot(seed) * crop_yield(world.land.fertility[cell], 1.0) * camp::field_walk(world, cell) * (1.0 + MANURE * dunged(world, adults[0], cell).min(1.0));
+    let yielded = harvest_per_plot(seed) * crop_yield(world.land.fertility[cell], 1.0) * camp::field_walk(world, cell) * (1.0 + MANURE * dunged(world, adults[0], cell).min(1.0))
+        * skills::prospects(world, adults, skills::FARMING);
     yielded * (1.0 - lost).max(0.0) - SEED_PER_PLOT
 }
 
@@ -528,11 +530,14 @@ fn work(world: &mut World, adults: &[SimId]) {
     let hands: f32 = adults.iter().map(|&a| world.sim(a).spare_time()).sum();
     let asked = growing as f32 * PLOT_LABOUR;
     let time = (asked / hands.max(0.01)).min(MAX_FIELD_TIME);
-    for &a in adults {
-        world.sim_mut(a).farming = time;
+    let shares = skills::shares(world, adults, skills::FARMING);
+    for (&a, share) in adults.iter().zip(shares) {
+        world.sim_mut(a).farming = (time * share).min(MAX_FIELD_TIME);
     }
     learn_by_doing(world, adults);
-    let care = (time * hands / asked).min(1.0);
+    let given: Vec<(SimId, f32)> = adults.iter().map(|&a| (a, world.sim(a).spare_time() * world.sim(a).farming)).collect();
+    let hours = if world.cfg.skills { given.iter().map(|g| g.1).sum() } else { time * hands };
+    let care = (hours / asked).min(1.0) * skills::together(world, &given, skills::FARMING);
     let walks: Vec<f32> = world.sim(head).fields.iter().map(|f| camp::field_walk(world, f.cell)).collect();
     let land = &world.land;
     let (mut crop, mut quality, mut dunged) = (0.0f32, 0.0f32, 0.0f32);
@@ -712,6 +717,7 @@ mod tests {
             nutrition: false,
             disease: false,
             lactase: false,
+            skills: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

@@ -185,8 +185,10 @@ pub struct Sim {
     pub herding: f32,
     /// Share of this month left free after foraging and farming (see `rest`).
     pub free_time: f32,
-    /// Martial skill built by training in free time, 0..1 (see `rest`).
-    pub training: f32,
+    /// How good they are at each kind of work, 0..1 (see `skills`; for fighting, `rest`).
+    pub skills: crate::skills::Skills,
+    /// Goods they have made.
+    pub made: u16,
     /// In-progress heavy war artifact (see `rest`, `tech`).
     pub project: Option<Project>,
     /// Fields this sim's household works, and the grain they brought in.
@@ -363,7 +365,7 @@ impl Sim {
     pub fn combat_power(&self) -> f32 {
         (self.combat_stat(Trait::Strength) + self.combat_stat(Trait::Dexterity) + self.combat_stat(Trait::Constitution))
             * tech::combat_bonus(self.knows, &self.goods)
-            * (1.0 + crate::rest::TRAIN_BONUS * self.training)
+            * (1.0 + crate::rest::TRAIN_BONUS * self.skills[crate::skills::FIGHTING])
             * self.fed()
             * diet::build(self)
     }
@@ -435,7 +437,8 @@ mod tests {
             farming: 0.0,
             herding: 0.0,
             free_time: 0.0,
-            training: 0.0,
+            skills: [0.0; crate::skills::COUNT],
+            made: 0,
             project: None,
             fields: Vec::new(),
             grain: 0.0,
@@ -537,7 +540,8 @@ mod tests {
             farming: 0.0,
             herding: 0.0,
             free_time: 0.0,
-            training: 0.0,
+            skills: [0.0; crate::skills::COUNT],
+            made: 0,
             project: None,
             fields: Vec::new(),
             grain: 0.0,

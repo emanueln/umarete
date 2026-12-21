@@ -23,6 +23,7 @@ mod politics;
 mod report;
 mod rest;
 mod sim;
+mod skills;
 mod social;
 mod tech;
 mod violence;
@@ -97,6 +98,9 @@ struct Cli {
     /// Nobody tames animals or keeps herds.
     #[arg(long)]
     no_husbandry: bool,
+    /// Nobody gets better at anything but fighting by doing it.
+    #[arg(long)]
+    no_skills: bool,
     /// Genes for drinking milk as an adult do nothing.
     #[arg(long)]
     no_lactase: bool,
@@ -167,6 +171,7 @@ fn main() -> std::io::Result<()> {
                 nutrition: !cli.no_nutrition,
                 disease: !cli.no_disease,
                 lactase: !cli.no_lactase,
+                skills: !cli.no_skills,
             };
             (0..cli.runs as u64).map(move |i| (cfg.clone(), cli.seed + i))
         })

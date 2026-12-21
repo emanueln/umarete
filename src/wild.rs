@@ -7,6 +7,7 @@
 //! what has paid lately, by what they are good at and have the tools for, and
 //! by custom, so good hunters can empty a valley and then have to gather.
 
+use crate::skills;
 use crate::camp;
 use crate::culture;
 use crate::diet;
@@ -269,7 +270,7 @@ pub fn burn_stage(world: &mut World) {
 fn aptitude(s: &Sim) -> [f32; SOURCES] {
     let [strength, dexterity, food] = [Trait::Strength, Trait::Dexterity, Trait::FoodSkill].map(|t| s.t(t));
     let able = [strength + dexterity, dexterity + food, 2.0 * food].map(|x| 0.5 + x / 200.0);
-    std::array::from_fn(|k| able[k] * tech::source_bonus(s.knows, &s.goods, k))
+    std::array::from_fn(|k| able[k] * tech::source_bonus(s.knows, &s.goods, k) * skills::effect(s, if k == PLANTS { skills::GATHERING } else { skills::HUNTING }))
 }
 
 /// How custom pushes someone towards each source: where work is divided, men
@@ -286,6 +287,12 @@ fn split(s: &Sim, division: f32, returns: &[f32; SOURCES], worth: &[f32; SOURCES
     let pull: [f32; SOURCES] = std::array::from_fn(|k| (able[k] * custom[k] * returns[k] * worth[k]).powf(CHOOSINESS));
     let total: f32 = pull.iter().sum();
     if total > 0.0 { pull.map(|p| p / total) } else { SHARE }
+}
+
+/// Share of their foraging someone spends on plants.
+pub fn gathers(world: &World, id: SimId) -> f32 {
+    let worth = if world.cfg.nutrition { diet::wild_worth(diet::taste(world, id)) } else { [1.0; SOURCES] };
+    split(world.sim(id), world.tribe.customs[culture::DIVISION], &world.tribe.returns, &worth)[PLANTS]
 }
 
 /// How much of their month each member puts into each source.
@@ -547,6 +554,7 @@ mod tests {
             nutrition: false,
             disease: false,
             lactase: false,
+            skills: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

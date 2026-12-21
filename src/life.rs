@@ -451,8 +451,11 @@ pub fn aging_stage(world: &mut World) {
                 world.stats.ways[way].births += 1;
                 world.sim_mut(m).carrying = None;
                 let mother = world.sim(m);
-                let care = if tech::healer_near(world, mother) { tech::HERBAL_CHILDBIRTH } else { 1.0 };
-                let risk = mother.childbirth_risk() * care;
+                let healer = tech::healer_near(world, mother);
+                let risk = mother.childbirth_risk() * tech::healed(world, healer, tech::HERBAL_CHILDBIRTH);
+                if let Some(h) = healer {
+                    crate::skills::nurse(world, h);
+                }
                 if world.rng.gen_bool(risk) {
                     world.kill(m, DeathCause::Childbirth);
                 }
@@ -463,7 +466,7 @@ pub fn aging_stage(world: &mut World) {
             crate::herds::set_up_house(world, id);
         }
         let sim = world.sim(id);
-        let risk = sim.old_age_risk() * if sim.age >= ages::SENESCENCE && tech::healer_near(world, sim) { tech::HERBAL_AGEING } else { 1.0 };
+        let risk = sim.old_age_risk() * if sim.age >= ages::SENESCENCE { tech::healed(world, tech::healer_near(world, sim), tech::HERBAL_AGEING) } else { 1.0 };
         if risk > 0.0 && world.rng.gen_bool(risk) {
             world.kill(id, DeathCause::OldAge);
         }
@@ -501,6 +504,7 @@ mod tests {
             nutrition: false,
             disease: false,
             lactase: false,
+            skills: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -908,6 +912,7 @@ mod tests {
             nutrition: false,
             disease: false,
             lactase: false,
+            skills: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -950,6 +955,7 @@ mod tests {
             nutrition: false,
             disease: false,
             lactase: false,
+            skills: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);
