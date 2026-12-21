@@ -12,6 +12,7 @@ use crate::culture;
 use crate::farm;
 use crate::food::{self, FOOD_PER_CAPACITY};
 use crate::genes::Trait;
+use crate::guard;
 use crate::land::Land;
 use crate::marriage;
 use crate::sim::{Sim, SimId};
@@ -92,6 +93,11 @@ fn sustains(stock: f32) -> f32 {
 /// average month.
 fn sustainable(land: &Land, wild: &Wild, c: usize, k: usize) -> f32 {
     land.wild_area(c) * wild.mix[c][k] * FOOD_PER_CAPACITY
+}
+
+/// The food a full stock of a source holds.
+pub fn whole(land: &Land, wild: &Wild, c: usize, k: usize) -> f32 {
+    4.0 * sustainable(land, wild, c, k) / REGROWTH[k]
 }
 
 /// A month's regrowth everywhere, with some animals and seed wandering in from
@@ -192,7 +198,9 @@ pub fn harvest(world: &mut World, members: &[SimId], work: &[f32]) -> Vec<f32> {
     let Some(mut wild) = world.land.wild.take() else { return vec![0.0; members.len()] };
     let division = world.tribe.customs[culture::DIVISION];
     // Each member works only as much of the month as they need to.
-    let efforts: Vec<[f32; SOURCES]> = efforts(world, members).iter().zip(work).map(|(e, &w)| e.map(|x| x * w)).collect();
+    // Time on watch is not spent foraging.
+    let watching = 1.0 - world.tribe.guard;
+    let efforts: Vec<[f32; SOURCES]> = efforts(world, members).iter().zip(work).map(|(e, &w)| e.map(|x| x * w * watching)).collect();
     let (group, camps) = camp::grouped(world, members);
     // Each camp's share of its time left for foraging after walking and moving.
     let reach: Vec<f32> = camps.iter().map(|&c| camp::time_left(world, c)).collect();
@@ -236,8 +244,7 @@ pub fn harvest(world: &mut World, members: &[SimId], work: &[f32]) -> Vec<f32> {
             if k == PLANTS && ripe {
                 from_grain += share * wild.grain[c];
             }
-            // A full stock holds this much food.
-            let whole = 4.0 * sustainable(land, &wild, c, k) / REGROWTH[k];
+            let whole = whole(land, &wild, c, k);
             if whole > 0.0 {
                 wild.stock[c][k] = (wild.stock[c][k] - taken * share / whole).max(0.0);
             }
@@ -252,10 +259,11 @@ pub fn harvest(world: &mut World, members: &[SimId], work: &[f32]) -> Vec<f32> {
     for (old, new) in world.tribe.returns.iter_mut().zip(returns) {
         *old = (*old + new) / 2.0;
     }
+    guard::poach(world, &mut wild, members, &efforts, &returns, &mut food);
     world.land.wild = Some(wild);
     for (i, &id) in members.iter().enumerate() {
         let s = world.sim_mut(id);
-        s.note_foraged((food[i] + grain[i]) / work[i]);
+        s.note_foraged((food[i] + grain[i]) / (work[i] * watching));
         if grain[i] > 0.0 {
             farm::add_grain(s, grain[i], farm::WILD_SEED);
             world.stats.wild_grain += grain[i] as f64;

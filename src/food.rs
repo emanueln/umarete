@@ -661,6 +661,7 @@ fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
     for (i, &id) in c.members.iter().enumerate() {
         let diff = alloc[i] - c.needs[i];
         let sim = world.sim_mut(id);
+        sim.ate = alloc[i];
         sim.starvation -= diff;
         if sim.starvation > sim.starvation_limit() {
             starved.push((id, sim.age));

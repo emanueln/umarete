@@ -43,6 +43,10 @@ pub struct Land {
     pub crops: Vec<f32>,
     /// Wild food that runs out, unless that is turned off (see `wild`).
     pub wild: Option<Wild>,
+    /// Chance of catching a poacher on each parcel, and food outsiders took
+    /// from it since the watch was last set (see `guard`).
+    pub watch: Vec<f32>,
+    pub poached: Vec<f32>,
     /// Id of the tribe holding each parcel, or NO_OWNER.
     pub owner: Vec<u32>,
 }
@@ -60,6 +64,8 @@ impl Land {
             plots: vec![0; n],
             crops: vec![0.0; n],
             wild: None,
+            watch: vec![0.0; n],
+            poached: vec![0.0; n],
             owner: vec![NO_OWNER; n],
         };
         land.season_phase = land.regional_noise(rng).into_iter().map(|v| v * SEASON_SHIFT).collect();
@@ -82,7 +88,7 @@ impl Land {
         self.fertility[c] * self.health(c)
     }
 
-    fn health(&self, c: usize) -> f32 {
+    pub fn health(&self, c: usize) -> f32 {
         self.wild.as_ref().map_or(1.0, |w| w.health(c))
     }
 

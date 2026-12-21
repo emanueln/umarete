@@ -188,7 +188,21 @@ feeds at no restraint down to 40% at full. It also puts up to 2 more years
 between births. Once all the land is claimed, only fighting can add to a
 tribe's share.
 
-`--no-restraint` keeps everyone working all month and leaves the custom out.
+**Poaching**: a hungry adult may forage on a neighbouring tribe's parcel within
+3 steps of camp, more readily the hungrier they are, the fuller the parcel is
+next to home and the thinner its watch. The trip takes half the month, and what
+they bring back comes out of that parcel's stock.
+
+**Guarding**: a tribe that loses food to outsiders gives some of its foraging
+time to watching, up to a fifth, and stands down as the losses stop. The watch
+on a parcel is thinner the more parcels each adult has to cover and the further
+it is from a camp. A poacher who is caught is driven off with nothing, sometimes
+dies in the fight (more where the tribe is fierce), and relations sour. Friendly
+tribes and close kin are let in. Nobody takes revenge. Poaching needs wild food
+that runs out, so `--no-depletion` has none.
+
+`--no-restraint` keeps everyone working all month, leaves the custom out and
+keeps people on their own land.
 
 ## Farming
 

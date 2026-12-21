@@ -6,6 +6,7 @@ use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sex, Sim, SimId, ages};
 use crate::land::{Land, NO_OWNER};
 use crate::tech::{self, Tech};
+use crate::guard;
 use crate::{camp, crime, culture, exchange, farm, food, intertribal, life, politics, wild};
 use std::collections::HashMap;
 use rand::Rng;
@@ -59,6 +60,8 @@ pub struct Tribe {
     pub members: Vec<SimId>,
     /// How many people the wild food on the tribe's land feeds this year.
     pub territory: f32,
+    /// Share of its foraging time the tribe gives to watching its land.
+    pub guard: f32,
     /// Camp heads who have set aside enough of the chief's word to leave.
     pub breakaway: Vec<SimId>,
     /// The camp whose walking times apply to what is being worked out now.
@@ -106,6 +109,7 @@ impl Tribe {
             founding: None,
             members: Vec::new(),
             territory: 0.0,
+            guard: 0.0,
             breakaway: Vec::new(),
             camp: camp::NO_CAMP,
             returns: [1.0; wild::SOURCES],
@@ -155,6 +159,13 @@ pub struct YearSnapshot {
     /// fights and conquests so far lost by the more and the less restrained.
     pub restraint_rich: f32,
     pub restraint_poor: f32,
+    /// Share of foraging time on watch, averaged over people, and of the
+    /// year's wild food taken on other tribes' land.
+    pub guard: f32,
+    pub poached: f32,
+    /// Food per person-month, share of adults hungry, and wild food left, in
+    /// tribes with much land per person and with little.
+    pub by_land: [[f32; 3]; 2],
     pub from_restrained: u32,
     pub from_unrestrained: u32,
     /// Quality of the seed in the fields, per plot; 0 with no fields.
@@ -388,6 +399,16 @@ pub struct Stats {
     /// Months of foraging time the adults have taken, and adult months.
     pub worked: f64,
     pub adult_turns: u64,
+    /// Trips onto a neighbour's land, those let in, caught and killed, and
+    /// food brought back.
+    pub poach_trips: u32,
+    pub let_in: u32,
+    pub poachers_caught: u32,
+    pub poachers_killed: u32,
+    pub poached: f64,
+    /// For tribes with much land per person and with little: person-months,
+    /// food brought in, adults hungry and adult-months, and wild food left.
+    pub by_land: [[f64; 5]; 2],
     /// Parcels won in fights and tribes conquered, by whether the losers were
     /// the more restrained.
     pub from_restrained: u32,
@@ -506,6 +527,7 @@ pub struct World {
     food_recorded: (f64, f64),
     /// Camp moves counted up to the last yearly snapshot.
     moves_recorded: u32,
+    land_recorded: (f64, [[f64; 5]; 2]),
     work_recorded: (f64, u64),
 }
 
@@ -538,6 +560,7 @@ impl World {
             year_hunger: (0.0, 0.0),
             food_recorded: (0.0, 0.0),
             moves_recorded: 0,
+            land_recorded: (0.0, [[0.0; 5]; 2]),
             work_recorded: (0.0, 0),
             cfg,
         };
@@ -730,6 +753,7 @@ impl World {
             pays: 1.0,
             camp: camp::NO_CAMP,
             moving: 0.0,
+            ate: 0.0,
             defied: 0.0,
             taken: 0.0,
             prestige: 0.0,
@@ -846,6 +870,7 @@ impl World {
         }
         farm::survey(self);
         wild::regrow(&mut self.land);
+        guard::survey(self);
         for t in 0..self.tribes.len() {
             self.activate(t);
             self.tribe.territory = self.land.wild_capacity(&self.tribe.cells);
@@ -863,6 +888,7 @@ impl World {
             camp::camp_stage(self);
             farm::farm_stage(self);
             food::food_stage(self);
+            self.note_land();
             life::handle_deaths(self);
             life::reproduction_stage(self);
             life::mating_stage(self);
@@ -883,6 +909,27 @@ impl World {
         self.year_hunger.0 += adults.iter().filter(|&&x| x > 0.0).count() as f32 / n;
         self.year_hunger.1 += adults.iter().filter(|&&x| x <= -0.9).count() as f32 / n;
         self.month += 1;
+    }
+
+    /// Record how the active tribe fared this month, by how much land each of
+    /// its people has: under 0.7 people per unit of capacity, or over 0.9.
+    fn note_land(&mut self) {
+        let held: f32 = self.tribe.cells.iter().map(|&c| self.land.fertility[c] * self.land.parcel_capacity).sum();
+        let born: Vec<&Sim> = self.tribe.members.iter().map(|&id| self.sim(id)).filter(|s| s.alive && s.is_born()).collect();
+        let crowding = born.len() as f32 / held.max(0.01);
+        let band = match crowding {
+            c if c < 0.7 => 0,
+            c if c > 0.9 => 1,
+            _ => return,
+        };
+        let adults = born.iter().filter(|s| s.is_adult()).count() as f64;
+        let hungry = born.iter().filter(|s| s.is_adult() && s.starvation > 0.0).count() as f64;
+        let food: f64 = born.iter().map(|s| s.ate as f64).sum();
+        let left: f32 = self.tribe.cells.iter().map(|&c| self.land.health(c)).sum::<f32>() / self.tribe.cells.len().max(1) as f32;
+        let n = born.len() as f64;
+        for (sum, x) in self.stats.by_land[band].iter_mut().zip([n, food, hungry, adults, left as f64 * n]) {
+            *sum += x;
+        }
     }
 
     /// A band that split off settles open land near its old home if there is
@@ -1042,6 +1089,14 @@ impl World {
             sum / people.max(1.0)
         };
         let (restraint_rich, restraint_poor) = (restraint_on(true), restraint_on(false));
+        let guard = self.tribes.iter().map(|t| t.guard * t.members.len() as f32).sum::<f32>()
+            / self.tribes.iter().map(|t| t.members.len()).sum::<usize>().max(1) as f32;
+        let poached = ((self.stats.poached - self.land_recorded.0) as f32 / wild.max(1.0)).min(1.0);
+        let by_land = std::array::from_fn(|b| {
+            let [people, food, hungry, adults, left]: [f64; 5] = std::array::from_fn(|k| self.stats.by_land[b][k] - self.land_recorded.1[b][k]);
+            [(food / people.max(1.0)) as f32, (hungry / adults.max(1.0)) as f32, (left / people.max(1.0)) as f32]
+        });
+        self.land_recorded = (self.stats.poached, self.stats.by_land);
         self.food_recorded = (self.stats.foraged, self.stats.crops);
         let all_moves = self.stats.camp_moves[0] + self.stats.camp_moves[1];
         let moves = (all_moves - self.moves_recorded) as f32 / self.tribes.len().max(1) as f32;
@@ -1083,6 +1138,9 @@ impl World {
             restraint_poor,
             from_restrained: self.stats.from_restrained,
             from_unrestrained: self.stats.from_unrestrained,
+            guard,
+            poached,
+            by_land,
             techs,
             hungry,
             well_fed,

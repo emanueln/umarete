@@ -8,6 +8,7 @@ mod exchange;
 mod farm;
 mod food;
 mod genes;
+mod guard;
 mod intertribal;
 mod land;
 mod life;

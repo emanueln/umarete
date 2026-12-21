@@ -96,6 +96,8 @@ pub struct Sim {
     pub patron: Option<SimId>,
     /// The parcel this sim camps on, and the share of this month lost moving
     /// (see `camp`).
+    /// Food this sim had this month.
+    pub ate: f32,
     pub camp: usize,
     pub moving: f32,
     /// How much of the chief's word this sim's camp has lately set aside.
@@ -323,6 +325,7 @@ mod tests {
             pays: 1.0,
             camp: crate::camp::NO_CAMP,
             moving: 0.0,
+            ate: 0.0,
             defied: 0.0,
             taken: 0.0,
             prestige: 0.0,
@@ -402,6 +405,7 @@ mod tests {
                 pays: 1.0,
                 camp: crate::camp::NO_CAMP,
                 moving: 0.0,
+                ate: 0.0,
                 defied: 0.0,
                 taken: 0.0,
                     prestige: 0.0,

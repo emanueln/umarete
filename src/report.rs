@@ -268,6 +268,12 @@ pub fn print_run(world: &World) {
     if world.cfg.restraint {
         println!("Adults spent {:.0}% of their foraging time at it, and rested the rest", 100.0 * s.worked / s.adult_turns.max(1) as f64);
     }
+    if world.cfg.restraint {
+        println!(
+            "Poaching: {} trips onto a neighbour's land, {} of them let in, {} caught ({} died of it); {:.0} food brought back",
+            s.poach_trips, s.let_in, s.poachers_caught, s.poachers_killed, s.poached
+        );
+    }
     println!("--------FARMING--------------");
     match &s.first_farm {
         Some((year, tribe)) => println!("First field sown in year {year}, by the {tribe}."),
@@ -609,7 +615,7 @@ fn short(t: Trait) -> &'static str {
 
 /// Yearly time series for every run, for analysis in Python, R, a spreadsheet...
 pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
-    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,strength_ratio,polygynous_men,unmarried_men,farmed,farmers,seed_quality,big_game,small_game,plants,moves,camps,large_in_several,work,food_per_head,density,restraint_rich,restraint_poor,from_restrained,from_unrestrained")?;
+    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,strength_ratio,polygynous_men,unmarried_men,farmed,farmers,seed_quality,big_game,small_game,plants,moves,camps,large_in_several,work,food_per_head,density,restraint_rich,restraint_poor,from_restrained,from_unrestrained,guard,poached,food_sparse,hungry_sparse,stock_sparse,food_crowded,hungry_crowded,stock_crowded")?;
     for name in culture::NAMES {
         write!(out, ",{name}")?;
     }
@@ -625,7 +631,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
         for y in &w.stats.yearly {
             write!(
                 out,
-                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{},{}",
+                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
                 w.cfg.election.name(),
                 w.seed,
                 y.year,
@@ -655,7 +661,15 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 y.restraint_rich,
                 y.restraint_poor,
                 y.from_restrained,
-                y.from_unrestrained
+                y.from_unrestrained,
+                y.guard,
+                y.poached,
+                y.by_land[0][0],
+                y.by_land[0][1],
+                y.by_land[0][2],
+                y.by_land[1][0],
+                y.by_land[1][1],
+                y.by_land[1][2]
             )?;
             for v in y.customs {
                 write!(out, ",{v:.3}")?;
