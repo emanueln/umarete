@@ -344,7 +344,7 @@ fn faction_sizes(world: &World, tribe: &crate::world::Tribe) -> (usize, usize) {
 pub fn print_comparison(worlds: &[World]) {
     println!("Averages over {} runs per election method:\n", worlds.len() / methods_in(worlds).len().max(1));
     print!("{:<12}{:>9}{:>8}{:>7}{:>7}{:>8}{:>10}{:>8}{:>6}{:>6}{:>6}{:>6}", "election", "survived", "pop", "tribes", "splits", "reign_y", "chal_won", "lifeexp", "tech", "polyg", "div", "m/f");
-    print!("{:>7}{:>7}{:>7}{:>7}", "feroc", "sp_men", "sp_wom", "sp_chi");
+    print!("{:>7}{:>7}{:>7}{:>7}{:>7}", "feroc", "sp_men", "sp_wom", "sp_chi", "innov");
     for t in Trait::ALL {
         print!("{:>7}", short(t));
     }
@@ -390,7 +390,7 @@ pub fn print_comparison(worlds: &[World]) {
         }
         println!();
     }
-    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); tech is techniques known per adult (of 8); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, and sp_men, sp_wom and sp_chi the share of beaten men, women and children spared.");
+    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); tech is techniques known per adult (of 8); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, and innov is the innovation custom (0 to 1, by population).");
     println!("Policy mix (share of months):");
     for method in methods_in(worlds) {
         let mut months = [0u32; Policy::COUNT];

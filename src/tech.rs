@@ -5,6 +5,7 @@
 //! a technique may build its products, and may teach it, depending on their
 //! traits and who is asking. A technique that nobody alive knows is lost.
 
+use crate::culture;
 use crate::genes::Trait;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
@@ -346,6 +347,33 @@ fn wear_one(world: &mut World, holder: SimId, artifact: Artifact) {
     world.stats.goods_worn += 1;
 }
 
+/// How eagerly a tribe tinkers and crafts: half-hearted at innovation 0,
+/// one-and-a-half times as eager at 1.
+fn zeal(world: &World) -> f32 {
+    0.5 + world.tribe.customs[culture::INNOVATION]
+}
+
+/// Monthly chance to tinker at inventiveness 100; scales with its square and zeal.
+fn tinker_chance(world: &World, inventiveness: f64) -> f64 {
+    (TINKER_RATE * inventiveness * inventiveness * zeal(world) as f64).min(1.0)
+}
+
+/// Monthly chance to craft when a knower lacks a product, scaled by zeal.
+fn craft_chance(world: &World) -> f64 {
+    BUILD_RATE * zeal(world) as f64
+}
+
+/// A hungry tinkerer may draw materials from their network head's store.
+/// The sponsorship roll happens even if the store turns out to be empty; the
+/// store only pays once a tinkering month is actually spent.
+fn sponsorship(world: &mut World, id: SimId) -> Option<SimId> {
+    if !world.rng.gen_bool(world.tribe.customs[culture::INNOVATION] as f64) {
+        return None;
+    }
+    let head = social::leader_of(world, id);
+    (world.sim(head).store >= TINKER_FOOD).then_some(head)
+}
+
 /// Tinkering, invention, crafting, wear and teaching within the active tribe.
 /// Runs before the food stage, so a month spent on a project shows up in what
 /// the sim gathers.
@@ -358,17 +386,30 @@ pub fn tech_stage(world: &mut World) {
 
     for &id in &members {
         let s = &world.sims[id as usize];
-        if !s.alive || !s.is_adult() || s.is_bound(month) || s.starvation > TINKER_RESERVE {
+        if !s.alive || !s.is_adult() || s.is_bound(month) {
             continue;
         }
+        let starving = s.starvation > TINKER_RESERVE;
         let inv = (s.t(Trait::Inventiveness) / 100.0) as f64;
-        if !world.rng.gen_bool((TINKER_RATE * inv * inv).min(1.0)) {
+        let known = s.knows;
+        // A hungry tinkerer may be sponsored by their network's store: the
+        // offer is rolled here, but the store pays only on a spent month.
+        let sponsor = if starving { sponsorship(world, id) } else { None };
+        if starving && sponsor.is_none() {
             continue;
         }
-        let known = s.knows;
+        if !world.rng.gen_bool(tinker_chance(world, inv)) {
+            continue;
+        }
+        if let Some(head) = sponsor {
+            // Sponsored materials feed the project, not the tinkerer: their
+            // food debt stays where it was, and the network store pays instead.
+            world.sim_mut(head).store -= TINKER_FOOD;
+        } else {
+            world.sim_mut(id).starvation += TINKER_FOOD;
+        }
         let sim = world.sim_mut(id);
         sim.tinkering = true;
-        sim.starvation += TINKER_FOOD;
         world.stats.tinkering += 1;
         let options: Vec<Tech> = Tech::ALL.into_iter().filter(|&t| can_learn(known, t)).collect();
         let Some(&t) = options.choose(&mut world.rng) else { continue };
@@ -392,7 +433,7 @@ pub fn tech_stage(world: &mut World) {
             continue;
         }
         let Some((recipient, artifact)) = project(world, id) else { continue };
-        if world.rng.gen_bool(BUILD_RATE) {
+        if world.rng.gen_bool(craft_chance(world)) {
             build(world, id, recipient, artifact);
         }
     }
@@ -602,6 +643,97 @@ mod tests {
         let id = world.add_sim(genome, None, None, age);
         world.tribe.members.push(id);
         id
+    }
+
+    #[test]
+    fn innovation_sets_zeal_and_scales_tinkering_and_crafting_chances() {
+        let mut world = test_world();
+        for (custom, expected) in [(0.0, 0.5), (0.5, 1.0), (1.0, 1.5)] {
+            world.tribe.customs[culture::INNOVATION] = custom;
+            assert!((zeal(&world) - expected).abs() < 1e-6);
+        }
+        world.tribe.customs[culture::INNOVATION] = 0.0;
+        let low_tinker = tinker_chance(&world, 0.5);
+        let low_craft = craft_chance(&world);
+        world.tribe.customs[culture::INNOVATION] = 1.0;
+        assert!((tinker_chance(&world, 0.5) - 3.0 * low_tinker).abs() < 1e-6);
+        assert!((craft_chance(&world) - 3.0 * low_craft).abs() < 1e-6);
+        assert!((tinker_chance(&world, 0.5) - TINKER_RATE * 0.25 * 1.5).abs() < 1e-6);
+        assert!((craft_chance(&world) - BUILD_RATE * 1.5).abs() < 1e-6);
+    }
+
+    fn sponsored_world() -> (World, SimId, SimId) {
+        let mut world = test_world();
+        let head = world.tribe.members[0];
+        let tinkerer = world.tribe.members[1];
+        world.tribe.customs[culture::INNOVATION] = 1.0;
+        world.sim_mut(head).traits.set(Trait::Inventiveness, 0.0);
+        world.sim_mut(head).starvation = -1.0;
+        world.sim_mut(head).store = TINKER_FOOD;
+        world.sim_mut(tinkerer).patron = Some(head);
+        world.sim_mut(tinkerer).traits.set(Trait::Inventiveness, 100.0);
+        world.sim_mut(tinkerer).starvation = 0.1;
+        (world, head, tinkerer)
+    }
+
+    #[test]
+    fn a_rich_head_can_sponsor_a_starving_tinkerers_materials() {
+        let (mut world, head, tinkerer) = sponsored_world();
+        for _ in 0..200 {
+            world.sim_mut(head).store = TINKER_FOOD;
+            tech_stage(&mut world);
+            if world.stats.tinkering > 0 {
+                break;
+            }
+        }
+        assert_eq!(world.stats.tinkering, 1);
+        assert!(world.sim(tinkerer).tinkering);
+        assert_eq!(world.sim(head).store, 0.0);
+        assert!(world.sim(tinkerer).starvation > TINKER_RESERVE);
+        assert_eq!(world.sim(tinkerer).starvation, 0.1, "sponsorship does not feed the tinkerer");
+    }
+
+    #[test]
+    fn no_innovation_or_an_empty_store_cannot_sponsor_a_starving_tinkerer() {
+        for store in [TINKER_FOOD, 0.0] {
+            let (mut world, head, tinkerer) = sponsored_world();
+            world.tribe.customs[culture::INNOVATION] = if store > 0.0 { 0.0 } else { 1.0 };
+            world.sim_mut(head).store = store;
+            for _ in 0..50 {
+                tech_stage(&mut world);
+            }
+            assert_eq!(world.stats.tinkering, 0);
+            assert_eq!(world.sim(head).store, store);
+            assert_eq!(world.sim(tinkerer).starvation, 0.1);
+        }
+    }
+
+    #[test]
+    fn a_failed_tinkering_chance_spends_no_store_food() {
+        let (mut world, head, tinkerer) = sponsored_world();
+        world.sim_mut(tinkerer).traits.set(Trait::Inventiveness, 0.0);
+        for _ in 0..50 {
+            tech_stage(&mut world);
+        }
+        assert_eq!(world.stats.tinkering, 0, "an uninventive sim never spends a tinkering month");
+        assert_eq!(world.sim(head).store, TINKER_FOOD, "the store pays only for months actually spent");
+        assert_eq!(world.sim(tinkerer).starvation, 0.1);
+    }
+
+    #[test]
+    fn a_sponsored_tinkering_month_arrives_within_a_bounded_seeded_loop() {
+        let (mut world, head, tinkerer) = sponsored_world();
+        let mut tries = 0;
+        while tries < 300 && world.stats.tinkering == 0 {
+            // Restore the head's store so the test measures the seeded chance
+            // of a tinkering month, not a run of unlucky sponsorship offers.
+            world.sim_mut(head).store = TINKER_FOOD;
+            tech_stage(&mut world);
+            tries += 1;
+        }
+        assert!(world.stats.tinkering > 0, "no sponsored tinkering month in {tries} tries");
+        assert_eq!(world.sim(head).store, 0.0);
+        assert_eq!(world.sim(tinkerer).starvation, 0.1);
     }
 
     #[test]

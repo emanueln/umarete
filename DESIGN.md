@@ -210,9 +210,11 @@ living descendants while a sister line lives on.
 
 ## Customs and their politics
 
-A tribe has six **customs**, each 0 to 1: **polygyny** (below), the **division
-of labour** by sex, **ferocity** in war, and how many of a beaten enemy's
-**men**, **women** and **children** are spared. Founders' customs are random.
+A tribe has seven **customs**, each 0 to 1: **polygyny** (below), the **division
+of labour** by sex, **ferocity** in war, how many of a beaten enemy's
+**men**, **women** and **children** are spared, and **innovation**, the value a
+tribe puts on its clever people: zeal in tinkering and crafting, and store-backed
+materials for hungry tinkerers. Founders' customs are random.
 
 **Ferocity** runs from hit and run (0) to a fight to the last enemy (1):
 
@@ -336,16 +338,23 @@ better hunting).
 | sewn clothing | cordage | Food need x0.93 while a garment is held |
 
 **Invention**: each month a well-fed adult (with at least 0.3 months of food in
-reserve) may tinker, with a chance of `0.5 × (inventiveness / 100)²`. Tinkering
-costs a quarter of the month's foraging and 0.15 food from reserves. It is aimed
+reserve) may tinker, with a chance of `0.5 × (inventiveness / 100)² × zeal`,
+where zeal is `0.5 + innovation`. Tinkering costs a quarter of the month's
+foraging and 0.15 food from reserves. A tribe's innovation custom scales how
+eagerly its people tinker and craft, and lets a hungry tinkerer draw a month's
+materials from the network store. An innovation of 0 is half-hearted; 1 makes
+tinkering and crafting one-and-a-half times as eager. The network head sponsors
+materials when the tribe's custom allows it and their store can pay; the
+tinkerer's food debt is left alone. Whether valuing innovation pays is left for
+the simulation to answer. It is aimed
 at a random technique the sim doesn't know but could (its prerequisites known),
 and succeeds with a chance of `0.0001 × (inventiveness / 50)²`: roughly once in
 a few hundred years of tinkering. An inventor gains prestige. The first person
 to invent each technique, and their tribe, are recorded in the report.
 
 **Crafting**: after tinkering, an adult with at least 0.3 months of food in
-reserve who did not tinker that month may build one thing, with a 30% chance.
-It costs the same 0.15 food in materials and quarter of the month's foraging.
+reserve who did not tinker that month may build one thing, with a chance of
+`30% × zeal`. It costs the same 0.15 food in materials and quarter of the month's foraging.
 The first choice is the first product in the order above that the sim knows but
 does not hold. Failing that, a parent who knows clothing builds a garment for
 the first child of theirs in the tribe who lacks one. Those who cannot make a

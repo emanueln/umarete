@@ -650,6 +650,7 @@ mod tests {
             w.sim_mut(id).starvation = starvation;
             w.sim_mut(id).debt = 0.4;
         }
+        combat(&mut w, &m[0..1], 0.0);
         combat(&mut w, &m[1..4], 100.0);
         let f = Factions::build(&mut w);
         let prefs = culture::network_preferences(&w, &f);
@@ -747,6 +748,7 @@ mod tests {
         w.sim_mut(m[0]).store = 3.0;
         w.sim_mut(m[2]).starvation = 0.25;
         w.sim_mut(m[3]).starvation = 0.5;
+        combat(&mut w, &m[0..1], 0.0);
         combat(&mut w, &m[1..4], 100.0);
         let f = Factions::build(&mut w);
         let prefs = culture::network_preferences(&w, &f);

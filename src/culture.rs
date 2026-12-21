@@ -1,7 +1,8 @@
 //! Customs and the politics around them.
 //!
 //! A tribe has customs (how far men may take several wives; how far work is
-//! split by sex; how fiercely it makes war; whom it spares), each 0 to 1. Every sim holds their own view of each custom,
+//! split by sex; how fiercely it makes war; whom it spares; how much it values
+//! clever people), each 0 to 1. Every sim holds their own view of each custom,
 //! learned from their parents, drawn towards their patron's over time and bent
 //! by self-interest. A patronage network's preferred customs are its members'
 //! average view. The ruling network pulls the tribe's customs its way; without
@@ -15,7 +16,7 @@ use crate::social::Factions;
 use crate::world::{Tribe, World};
 use rand::Rng;
 
-pub const COUNT: usize = 6;
+pub const COUNT: usize = 7;
 /// How far custom accepts a man taking more than one wife, 0 (strict monogamy) to 1.
 pub const POLYGYNY: usize = 0;
 /// How far work is split by sex, 0 (not at all) to 1: who fights, who hunts
@@ -28,12 +29,15 @@ pub const FEROCITY: usize = 2;
 pub const SPARE_MEN: usize = 3;
 pub const SPARE_WOMEN: usize = 4;
 pub const SPARE_CHILDREN: usize = 5;
+/// How much a tribe values its clever people: zeal in tinkering and crafting,
+/// and store-backed materials for hungry tinkerers.
+pub const INNOVATION: usize = 6;
 
 /// How much each custom matters in the tribe's politics. Marriage and work are
 /// everyday matters; the treatment of enemies seldom comes up.
-const WEIGHTS: Customs = [1.0, 1.0, 0.25, 0.25, 0.25, 0.25];
+const WEIGHTS: Customs = [1.0, 1.0, 0.25, 0.25, 0.25, 0.25, 0.25];
 /// Names for reports and CSV columns.
-pub const NAMES: [&str; COUNT] = ["polygyny", "division", "ferocity", "spare_men", "spare_women", "spare_children"];
+pub const NAMES: [&str; COUNT] = ["polygyny", "division", "ferocity", "spare_men", "spare_women", "spare_children", "innovation"];
 
 /// A set of views on each custom, or a tribe's customs.
 pub type Customs = [f32; COUNT];
@@ -211,9 +215,9 @@ mod tests {
 
     #[test]
     fn concessions_and_gaps() {
-        let (a, b) = ([0.2, 0.9, 0.0, 0.5, 0.5, 0.5], [0.5, 0.4, 1.0, 0.5, 0.5, 0.5]);
+        let (a, b) = ([0.2, 0.9, 0.0, 0.5, 0.5, 0.5, 0.5], [0.5, 0.4, 1.0, 0.5, 0.5, 0.5, 0.5]);
         assert!((gap(a, b) - 1.05).abs() < 1e-6, "war customs weigh a quarter as much");
-        let next = towards(a, [0.8, 0.85, 0.0, 0.5, 0.5, 0.5]);
+        let next = towards(a, [0.8, 0.85, 0.0, 0.5, 0.5, 0.5, 0.5]);
         assert!((next[0] - 0.4).abs() < 1e-6, "at most one step");
         assert!((next[1] - 0.85).abs() < 1e-6, "no further than wanted");
     }
