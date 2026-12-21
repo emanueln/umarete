@@ -1,5 +1,6 @@
 //! Individual sims. All ages are in months.
 
+use crate::maths::Maths;
 use crate::diet;
 use crate::farm::Field;
 use crate::genes::{Genome, Trait, Traits};
@@ -350,7 +351,7 @@ impl Sim {
         let years_past = (self.age - ages::SENESCENCE) as f64 / 12.0;
         let frailty = 1.5 - self.t(Trait::Constitution) as f64 / 100.0;
         let fertility_cost = 0.75 + 0.5 * self.t(Trait::Fertility) as f64 / 100.0;
-        (0.0005 * (years_past / 5.0).exp() * frailty * fertility_cost * diet::frailty(self)).min(1.0)
+        (0.0005 * (years_past / 5.0).e_to() * frailty * fertility_cost * diet::frailty(self)).min(1.0)
     }
 
     /// Chance of dying while giving birth, lowered by constitution.

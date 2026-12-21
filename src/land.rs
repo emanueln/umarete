@@ -5,6 +5,7 @@
 //! also comes earlier or later from region to region. A tribe's carrying
 //! capacity is the sum of its parcels' yields.
 
+use crate::maths::Maths;
 use crate::ancestors::Roots;
 use crate::farm;
 use crate::herds;
@@ -187,7 +188,7 @@ impl Land {
     /// season and a lean one, shifted by region.
     pub fn season(&self, c: usize, month: u32) -> f32 {
         let m = (month % 12) as f32 + self.season_phase[c];
-        1.0 + SEASONS * (std::f32::consts::TAU * m / 12.0).sin()
+        1.0 + SEASONS * (std::f32::consts::TAU * m / 12.0).sine()
     }
 
     /// This month's grass on a parcel relative to its yearly average. Rich ground

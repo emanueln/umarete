@@ -7,6 +7,7 @@
 //! what has paid lately, by what they are good at and have the tools for, and
 //! by custom, so good hunters can empty a valley and then have to gather.
 
+use crate::maths::Maths;
 use crate::skills;
 use crate::camp;
 use crate::culture;
@@ -285,7 +286,7 @@ fn custom(s: &Sim, division: f32) -> [f32; SOURCES] {
 /// what that is worth to them.
 fn split(s: &Sim, division: f32, returns: &[f32; SOURCES], worth: &[f32; SOURCES]) -> [f32; SOURCES] {
     let (able, custom) = (aptitude(s), custom(s, division));
-    let pull: [f32; SOURCES] = std::array::from_fn(|k| (able[k] * custom[k] * returns[k] * worth[k]).powf(CHOOSINESS));
+    let pull: [f32; SOURCES] = std::array::from_fn(|k| (able[k] * custom[k] * returns[k] * worth[k]).to_the(CHOOSINESS));
     let total: f32 = pull.iter().sum();
     if total > 0.0 { pull.map(|p| p / total) } else { SHARE }
 }
@@ -376,7 +377,7 @@ pub fn expected(world: &World, efforts: &[f32; SOURCES], time: f32, camp: usize,
 
 /// Share of what is on offer that this much effort for each unit of it brings in.
 fn taken_of(effort: f32) -> f32 {
-    1.0 - (-effort).exp()
+    1.0 - (-effort).e_to()
 }
 
 /// What each member brings home from the ground around their camp. Each source

@@ -16,6 +16,7 @@
 //! poor ground dries out in the lean season while rich ground stays green.
 //! Animals walk, so a camp can take any number along to better pasture. So can thieves and raiders, who drive them off.
 
+use crate::maths::Maths;
 use crate::skills;
 use crate::camp;
 use crate::diet;
@@ -142,7 +143,7 @@ pub fn dungs(herd: &Herd) -> f32 {
 /// weather, as worn as it is: cleared land gives none.
 fn pasture(land: &Land, c: usize, k: usize) -> f32 {
     let open = 1.0 - land.plots[c] as f32 * farm::WILD_PER_PLOT / land.parcel_capacity;
-    PASTURE * land.parcel_capacity * land.fertility[c].powf(KINDS[k].soil) * land.weather[c] * land.grass[c] * open.max(0.0)
+    PASTURE * land.parcel_capacity * land.fertility[c].to_the(KINDS[k].soil) * land.weather[c] * land.grass[c] * open.max(0.0)
 }
 
 /// The parcels a herd grazes from a camp.

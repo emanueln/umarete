@@ -1,44 +1,14 @@
 //! umarete: a simulation of life, adaptation and reproduction.
 
-mod ancestors;
-mod camp;
-mod chronicle;
-mod combat;
-mod crime;
-mod culture;
-mod diet;
-mod disease;
-mod exchange;
-mod farm;
-mod food;
-mod genes;
-mod guard;
-mod herds;
-mod intertribal;
-mod land;
-mod life;
-mod marriage;
-mod names;
-mod network;
-mod politics;
-mod report;
-mod rest;
-mod sim;
-mod skills;
-mod social;
-mod tech;
-mod violence;
-mod wild;
-mod world;
-
 use clap::{Parser, ValueEnum};
-use politics::{ElectionMethod, Policy};
+use umarete::politics::{ElectionMethod, Policy};
 use rayon::prelude::*;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::PathBuf;
 use std::time::Instant;
-use world::{Config, World};
+use umarete::world::{self, Config, World};
+use umarete::{chronicle, report};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum ElectionArg {
@@ -143,6 +113,36 @@ struct Cli {
     chronicle: Option<PathBuf>,
 }
 
+fn config(cli: &Cli, election: ElectionMethod) -> Config {
+    Config {
+        capacity: cli.capacity,
+        grid: cli.grid,
+        founding_tribes: cli.tribes,
+        starting_population: cli.population,
+        years: cli.years,
+        election,
+        forced_policy: cli.policy,
+        challenges: !cli.no_challenges,
+        crime: !cli.no_crime,
+        mutation_rate: cli.mutation_rate,
+        spoilage: cli.spoilage,
+        farming: !cli.no_farming,
+        depletion: !cli.no_depletion,
+        camps: !cli.no_camps,
+        restraint: !cli.no_restraint,
+        war_prep: !cli.no_war_prep,
+        fire: !cli.no_fire,
+        husbandry: !cli.no_husbandry,
+        nutrition: !cli.no_nutrition,
+        disease: !cli.no_disease,
+        lactase: !cli.no_lactase,
+        skills: !cli.no_skills,
+        soil: !cli.no_soil,
+        // The dead lie at the camps.
+        ancestors: !cli.no_ancestors && !cli.no_camps,
+    }
+}
+
 fn main() -> std::io::Result<()> {
     let cli = Cli::parse();
     let methods: Vec<ElectionMethod> = match cli.election {
@@ -156,33 +156,7 @@ fn main() -> std::io::Result<()> {
     let jobs: Vec<(Config, u64)> = methods
         .iter()
         .flat_map(|&election| {
-            let cfg = Config {
-                capacity: cli.capacity,
-                grid: cli.grid,
-                founding_tribes: cli.tribes,
-                starting_population: cli.population,
-                years: cli.years,
-                election,
-                forced_policy: cli.policy,
-                challenges: !cli.no_challenges,
-                crime: !cli.no_crime,
-                mutation_rate: cli.mutation_rate,
-                spoilage: cli.spoilage,
-                farming: !cli.no_farming,
-                depletion: !cli.no_depletion,
-                camps: !cli.no_camps,
-                restraint: !cli.no_restraint,
-                war_prep: !cli.no_war_prep,
-                fire: !cli.no_fire,
-                husbandry: !cli.no_husbandry,
-                nutrition: !cli.no_nutrition,
-                disease: !cli.no_disease,
-                lactase: !cli.no_lactase,
-                skills: !cli.no_skills,
-                soil: !cli.no_soil,
-                // The dead lie at the camps.
-                ancestors: !cli.no_ancestors && !cli.no_camps,
-            };
+            let cfg = config(&cli, election);
             (0..cli.runs as u64).map(move |i| (cfg.clone(), cli.seed + i))
         })
         .collect();
@@ -205,6 +179,9 @@ fn main() -> std::io::Result<()> {
     }
     let sim_count: usize = worlds.iter().map(|w| w.sims.len()).sum();
     eprintln!("\n{} run(s), {} sims total, in {:.2?}", worlds.len(), sim_count, elapsed);
+    if let [world] = &worlds[..] {
+        eprintln!("Fingerprint of world {} after {} months: {:08x}", world.seed, world.month, world.fingerprint());
+    }
 
     if let Some(path) = cli.csv {
         let mut out = BufWriter::new(File::create(&path)?);
@@ -224,4 +201,15 @@ fn main() -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_usual_world_is_the_same_here_as_in_the_browser() {
+        let cli = Cli::parse_from(["umarete"]);
+        assert_eq!(config(&cli, ElectionMethod::Tournament), Config::default());
+    }
 }

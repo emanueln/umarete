@@ -5,6 +5,7 @@
 //! Each pair of tribes has a relation from -1 (hostile) to +1 (friendly).
 //! Raids sour it; marriages warm it; it drifts back towards neutral.
 
+use crate::maths::Maths;
 use crate::camp;
 use crate::genes::Trait;
 use crate::land::NO_OWNER;
@@ -148,7 +149,7 @@ fn relatedness(world: &World, a: usize, b: usize) -> f32 {
             0.0
         } else {
             let years_apart = separated.map_or(0.0, |m| world.month.saturating_sub(m) as f32 / 12.0);
-            (-years_apart / 50.0).exp()
+            (-years_apart / 50.0).e_to()
         }
     };
     (0.7 * descent + 0.3 * shared).clamp(0.0, 1.0)
@@ -650,7 +651,7 @@ fn war_stage(world: &mut World, a: usize) {
 fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId], att_ferocity: f32, def_ferocity: f32, def_fort: f32, context: &str) -> bool {
     let power = |side: &[SimId]| side.iter().map(|&id| world.sim(id).combat_power()).sum::<f32>();
     let def_bonus = HOME_ADVANTAGE * fort_multiplier(def_fort);
-    let (att, def) = (power(attackers).powf(1.5), (power(defenders) * def_bonus).powf(1.5));
+    let (att, def) = (power(attackers).to_the(1.5), (power(defenders) * def_bonus).to_the(1.5));
     let won = def <= 0.0 || world.rng.gen_bool((att / (att + def)) as f64);
     let (losers, winners) = if won { (defenders, attackers) } else { (attackers, defenders) };
     let (lose_f, win_f) = if won { (def_ferocity, att_ferocity) } else { (att_ferocity, def_ferocity) };
@@ -1834,7 +1835,7 @@ mod tests {
         add_lineage_tribe(&mut w, 0, None, 0, [1.0, 0.0, 0.0, 0.0]);
         let sister_a = add_lineage_tribe(&mut w, 1, Some(0), 300, [1.0, 0.0, 0.0, 0.0]);
         let sister_b = add_lineage_tribe(&mut w, 2, Some(0), 420, [1.0, 0.0, 0.0, 0.0]);
-        let expected_sisters = 0.7 * (-(600.0f32 - 300.0) / 12.0 / 50.0).exp() + 0.3;
+        let expected_sisters = 0.7 * (-(600.0f32 - 300.0) / 12.0 / 50.0).e_to() + 0.3;
         let sisters = relatedness(&w, sister_a, sister_b);
         assert!((sisters - expected_sisters).abs() < 1e-5, "separation is the earlier sister's founding");
         assert!((sisters - relatedness(&w, sister_b, sister_a)).abs() < 1e-6);
@@ -1846,7 +1847,7 @@ mod tests {
         let aunt = add_lineage_tribe(&mut w, 1, Some(0), 100, [1.0, 0.0, 0.0, 0.0]);
         add_lineage_tribe(&mut w, 2, Some(0), 360, [1.0, 0.0, 0.0, 0.0]);
         let niece = add_lineage_tribe(&mut w, 3, Some(2), 480, [1.0, 0.0, 0.0, 0.0]);
-        let expected_aunt = 0.7 * (-(600.0f32 - 100.0) / 12.0 / 50.0).exp() + 0.3;
+        let expected_aunt = 0.7 * (-(600.0f32 - 100.0) / 12.0 / 50.0).e_to() + 0.3;
         let aunt_niece = relatedness(&w, aunt, niece);
         assert!((aunt_niece - expected_aunt).abs() < 1e-5, "separation is the aunt's founding");
         assert!((aunt_niece - relatedness(&w, niece, aunt)).abs() < 1e-6);

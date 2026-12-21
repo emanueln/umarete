@@ -15,6 +15,7 @@
 //! share when they set up house. Whoever starves, is robbed of it all or loses
 //! their grain starts over.
 
+use crate::maths::Maths;
 use crate::skills;
 use crate::diet;
 use crate::camp;
@@ -188,7 +189,7 @@ fn ground(land: &Land, cell: usize) -> (u32, f32, Option<usize>) {
 
 /// What a parcel's crops yield relative to an average parcel in an average year.
 pub fn crop_yield(fertility: f32, weather: f32) -> f32 {
-    fertility.powf(CROP_FERTILITY) * (1.0 + CROP_WEATHER * (weather - 1.0)).max(0.0)
+    fertility.to_the(CROP_FERTILITY) * (1.0 + CROP_WEATHER * (weather - 1.0)).max(0.0)
 }
 
 /// Food in a harvest from an average plot, sown with seed of this quality.

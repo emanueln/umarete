@@ -214,7 +214,7 @@ fn join(stem: &str, end: &str, link: &str) -> String {
 
 impl Language {
     pub fn random(rng: &mut impl Rng) -> Self {
-        Language::of_family(rng.gen_range(0..FAMILIES.len()), rng)
+        Language::of_family(crate::maths::pick(rng, FAMILIES.len()), rng)
     }
 
     /// A language from a family not in `taken`, while there are any left.
@@ -266,7 +266,7 @@ impl Language {
         fn swap(list: &mut Vec<&'static str>, pool: &'static [&'static str], rng: &mut impl Rng) {
             let new = *pool.choose(rng).expect("non-empty");
             if !list.contains(&new) && !list.is_empty() {
-                let i = rng.gen_range(0..list.len());
+                let i = crate::maths::pick(rng, list.len());
                 list[i] = new;
             }
         }
@@ -333,7 +333,7 @@ impl Language {
 
     pub fn tribe_name(&self, rng: &mut impl Rng) -> String {
         loop {
-            let stem = self.stem(rng.gen_range(1..=2), rng);
+            let stem = self.stem(1 + crate::maths::pick(rng, 2), rng);
             let name = join(&stem, self.tribe_end, self.link(rng));
             if (4..=13).contains(&name.len()) {
                 return capitalize(&name);

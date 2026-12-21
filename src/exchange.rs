@@ -9,6 +9,7 @@
 //! partner less and less willing, and a refusal ends the pact. Sims who marry
 //! or flee into another tribe keep ties with the close kin they left behind.
 
+use crate::maths::Maths;
 use crate::genes::Trait;
 use crate::sim::{Sim, SimId};
 use crate::social;
@@ -76,7 +77,7 @@ pub fn willingness(helper: &Sim, asker: &Sim) -> f64 {
         base = base.max(0.5 + helper.t(Trait::KinPreference) / 200.0);
     }
     let owed = balance(helper, asker.id);
-    let w = if owed < 0.0 { base + (1.0 - base) * (1.0 - (owed / TRUST).exp()) } else { base * (-owed / TRUST).exp() };
+    let w = if owed < 0.0 { base + (1.0 - base) * (1.0 - (owed / TRUST).e_to()) } else { base * (-owed / TRUST).e_to() };
     w as f64
 }
 
@@ -129,7 +130,7 @@ pub fn exchange_stage(world: &mut World) {
                 continue;
             }
             let their_id = world.tribes[b].id;
-            let meet = MEET_RATE * (-(d - 1.0).max(0.0) / REACH).exp() as f64;
+            let meet = MEET_RATE * (-(d - 1.0).max(0.0) / REACH).e_to() as f64;
             if world.relation(my_id, their_id) < MIN_RELATION || !world.rng.gen_bool(meet) {
                 continue;
             }

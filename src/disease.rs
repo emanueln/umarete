@@ -12,6 +12,7 @@
 //! The small, the old, the frail, the hungry and the poorly fed die of
 //! sickness most. The sick get little done.
 
+use crate::maths::Maths;
 use crate::skills;
 use crate::camp;
 use crate::diet;
@@ -238,7 +239,7 @@ fn spread(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
             if here + near == 0.0 {
                 continue;
             }
-            let caught = 1.0 - (1.0 - catching).powf(here) * (1.0 - catching * OTHER_CAMP).powf(near);
+            let caught = 1.0 - (1.0 - catching).to_the(here) * (1.0 - catching * OTHER_CAMP).to_the(near);
             let tribe = world.tribes[*t].id;
             for &id in members {
                 if world.disease_rng.gen_bool(caught as f64) {
@@ -282,7 +283,7 @@ fn jump(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
             }
             let from_herds = world.disease_rng.gen_range(0.0..herds + game) < herds;
             let strain = if !world.strains.is_empty() && world.disease_rng.gen_bool(KNOWN) {
-                world.disease_rng.gen_range(0..world.strains.len())
+                crate::maths::pick(&mut world.disease_rng, world.strains.len())
             } else {
                 let strain = Strain { deadly: world.disease_rng.gen_range(DEADLY), catching: world.disease_rng.gen_range(CATCHING) };
                 world.strains.push(strain);

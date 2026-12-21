@@ -78,6 +78,17 @@ cargo run --release -- --no-restraint
 cargo run --release -- --no-camps
 ```
 
+## Watch it live
+
+```sh
+rustup target add wasm32-unknown-unknown   # once
+./live.sh                                  # writes target/live.html
+```
+
+Open `target/live.html` in a browser: the simulation runs inside the page. Play,
+pause, step or change speed, and click a people or a parcel to see more. World 7
+there is the same world as `--seed 7` here with the usual settings.
+
 Runs are reproducible: the same `--seed` gives the same result.
 
 ### Tests

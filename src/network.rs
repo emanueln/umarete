@@ -14,6 +14,7 @@
 //! network, break away independent, or press their patron for food or customs,
 //! taking their followers with them if they move.
 
+use crate::maths::Maths;
 use crate::culture::{self, Customs};
 use crate::genes::Trait;
 use crate::social::{self, Factions, NONE};
@@ -209,7 +210,7 @@ pub fn act(world: &mut World, f: &Factions, networks: &[Network]) {
         let score = |r: usize| -> f32 {
             let head = world.sim(f.adults[r]);
             let generosity = 0.5 + head.t(Trait::Generosity) / 100.0;
-            let mut s = (1.0 + f.expected[r].max(1.0).ln())
+            let mut s = (1.0 + f.expected[r].max(1.0).log_e())
                 * generosity
                 / (1.0 + networks[r].hunger)
                 / (1.0 + culture::gap(l.customs, networks[r].customs));

@@ -146,8 +146,8 @@ impl Genome {
         let mut alleles = [[[0u8; 2]; LOCI]; Trait::COUNT];
         for t in 0..Trait::COUNT {
             for l in 0..LOCI {
-                let from_mother = mother.alleles[t][l][rng.gen_range(0..2)];
-                let from_father = father.alleles[t][l][rng.gen_range(0..2)];
+                let from_mother = mother.alleles[t][l][crate::maths::pick(rng, 2)];
+                let from_father = father.alleles[t][l][crate::maths::pick(rng, 2)];
                 alleles[t][l] = [
                     mutate(from_mother, mutation_rate, rng),
                     mutate(from_father, mutation_rate, rng),

@@ -1,0 +1,38 @@
+//! umarete: a simulation of life, adaptation and reproduction.
+//!
+//! The command line is in `main.rs`; `live` is what the browser page calls.
+
+#![allow(clippy::len_without_is_empty)]
+
+pub mod ancestors;
+pub mod camp;
+pub mod chronicle;
+pub mod combat;
+pub mod crime;
+pub mod culture;
+pub mod diet;
+pub mod disease;
+pub mod exchange;
+pub mod farm;
+pub mod food;
+pub mod genes;
+pub mod guard;
+pub mod herds;
+pub mod intertribal;
+pub mod land;
+pub mod life;
+pub mod live;
+pub mod marriage;
+pub mod maths;
+pub mod names;
+pub mod network;
+pub mod politics;
+pub mod report;
+pub mod rest;
+pub mod sim;
+pub mod skills;
+pub mod social;
+pub mod tech;
+pub mod violence;
+pub mod wild;
+pub mod world;

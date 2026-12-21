@@ -27,7 +27,7 @@ fn render(world: &World) -> String {
 }
 
 /// A JSON string that is also safe inside a `<script>`.
-fn text(s: &str) -> String {
+pub fn text(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
         match c {
@@ -44,12 +44,12 @@ fn text(s: &str) -> String {
     out
 }
 
-fn list<T>(items: impl IntoIterator<Item = T>, show: impl Fn(T) -> String) -> String {
+pub fn list<T>(items: impl IntoIterator<Item = T>, show: impl Fn(T) -> String) -> String {
     let items: Vec<String> = items.into_iter().map(show).collect();
     format!("[{}]", items.join(","))
 }
 
-fn or_null(x: Option<impl ToString>) -> String {
+pub fn or_null(x: Option<impl ToString>) -> String {
     x.map_or_else(|| "null".into(), |x| x.to_string())
 }
 
@@ -206,7 +206,7 @@ fn data(world: &World) -> String {
     )
 }
 
-const KINDS: [ChronicleKind; 7] = [
+pub const KINDS: [ChronicleKind; 7] = [
     ChronicleKind::Tribe,
     ChronicleKind::War,
     ChronicleKind::Leadership,

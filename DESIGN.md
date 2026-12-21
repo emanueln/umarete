@@ -1412,6 +1412,23 @@ Every name opens that person's or tribe's own page. Texts refer to people and
 tribes by id (`{p12}`, `{t3}`), so two people of the same name are never mixed up.
 `src/chronicle.rs` gathers the data and `src/chronicle.html` draws it.
 
+## Live view
+
+`live.sh` compiles the simulation to WebAssembly and puts it in one page,
+`target/live.html`, that needs no server. The world runs in a worker so that it
+never holds up drawing. After each step the page asks for a view of the world as
+JSON (`live.rs`) and draws it (`live.html`): borders, camps, fields, herds, the
+peoples and the annals. A view only reads the world.
+
+**The same seed gives the same world** in the browser and on the command line, to
+the last bit. That takes two things (see `maths.rs`): `exp`, `powf`, `ln` and
+`sin` come from one library, because each system's own rounds differently, and
+places in a list are drawn as 64-bit numbers, because `usize` is 32 bits wide in a
+browser. Clippy refuses the usual functions. Both sides show a fingerprint of the
+world to compare; the page always uses the usual settings.
+
+In Chromium it runs about 30% slower than on the command line.
+
 ## Performance
 
 Sims live in one `Vec` and are referenced by index, so parent, partner and child

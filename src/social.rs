@@ -410,7 +410,7 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
 
         let mut options: Vec<usize> = kin_of(world, id).into_iter().filter_map(|k| f.pos_of(k)).collect();
         for _ in 0..ACQUAINTANCES {
-            options.push(world.rng.gen_range(0..f.len()));
+            options.push(crate::maths::pick(&mut world.rng, f.len()));
         }
         let current = my_patron.and_then(|p| f.pos_of(p));
         let stickiness = 1.0 + my_loyalty / 100.0;

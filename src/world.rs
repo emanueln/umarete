@@ -24,7 +24,7 @@ const RESTRAINT_STREAM: u64 = 0x5eed_2e57;
 const ANCESTOR_STREAM: u64 = 0x5eed_dead;
 const HERD_STREAM: u64 = 0x5eed_4e2d;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     /// Carrying capacity of the whole biome in an average year.
     pub capacity: f32,
@@ -123,6 +123,38 @@ pub struct Tribe {
     /// Mean kin preference (0..1) of the tribe's living adults. Cached at the
     /// start of the tribe's month for war customs.
     pub mean_kin_preference: f32,
+}
+
+/// The usual world.
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            capacity: 675.0,
+            grid: 12,
+            founding_tribes: 4,
+            starting_population: 20,
+            years: 100,
+            election: ElectionMethod::Tournament,
+            forced_policy: None,
+            challenges: true,
+            crime: true,
+            mutation_rate: 0.01,
+            spoilage: 0.05,
+            farming: true,
+            depletion: true,
+            camps: true,
+            restraint: true,
+            war_prep: true,
+            fire: true,
+            husbandry: true,
+            nutrition: true,
+            disease: true,
+            lactase: true,
+            skills: true,
+            soil: true,
+            ancestors: true,
+        }
+    }
 }
 
 impl Tribe {
@@ -1019,7 +1051,7 @@ impl World {
         let female = self.rng.gen_bool(0.5);
         traits.express_sex(female);
         let lactase = match (mother, father) {
-            (Some(m), Some(f)) => [m, f].map(|p| self.sims[p as usize].lactase[self.lactase_rng.gen_range(0..2)]),
+            (Some(m), Some(f)) => [m, f].map(|p| self.sims[p as usize].lactase[crate::maths::pick(&mut self.lactase_rng, 2)]),
             _ => [false; 2],
         };
         self.sims.push(Sim {
@@ -1416,15 +1448,32 @@ impl World {
     }
 
     pub fn run(&mut self) {
-        for _ in 0..self.cfg.years {
-            for _ in 0..12 {
-                self.step_month();
-            }
-            self.record_year();
-            if self.is_extinct() {
+        for _ in 0..12 * self.cfg.years {
+            self.step();
+            if self.month.is_multiple_of(12) && self.is_extinct() {
                 break;
             }
         }
+    }
+
+    /// One month, and the record of the year if it was the last.
+    pub fn step(&mut self) {
+        self.step_month();
+        if self.month.is_multiple_of(12) {
+            self.record_year();
+        }
+    }
+
+    /// A number that differs between any two worlds not in exactly the same
+    /// state, near enough: to check that one seed gives one world everywhere.
+    pub fn fingerprint(&self) -> u32 {
+        let mut h = self.month;
+        for s in self.population() {
+            for v in [s.id, s.age, s.camp as u32, s.store.to_bits(), s.starvation.to_bits()] {
+                h = (h ^ v).wrapping_mul(0x0100_0193);
+            }
+        }
+        h
     }
 
     fn record_year(&mut self) {

@@ -5,6 +5,7 @@
 //! the other networks, as far as their heads will pay (see
 //! `politics::tribute_stage`), and may feed the tribe's hungry from it.
 
+use crate::maths::Maths;
 use crate::skills;
 use crate::genes::Trait;
 use crate::politics::{self, Policy};
@@ -85,7 +86,7 @@ fn harvest(world: &World, members: &[SimId], work: &[f32]) -> Vec<f32> {
     let balance = 1.0 - ((2.0 * by_men - total) / total).abs();
     let niches = 1.0 + culture::COMPLEMENTARITY * division * balance;
     let ceiling = (world.tribe.territory * FOOD_PER_CAPACITY * season * niches).max(0.01);
-    let gathered = ceiling * (1.0 - (-total / ceiling).exp());
+    let gathered = ceiling * (1.0 - (-total / ceiling).e_to());
     effort.iter().map(|e| e * gathered / total).collect()
 }
 
