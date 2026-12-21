@@ -92,7 +92,8 @@ ambition and by the odds of winning (squared), and damped by friendship:
   The leader and their rallied following fight the defenders. Winners carry off
   half the neighbour's stores (up to 3 food per raider), which go into the
   leader's network store, and take up to 3 young **captives**, one per 4 raiders
-  (see below).
+  (see below). Raiders also carry off tools and garments, taking about a third
+  of what the losers hold and sharing it among the war party.
 - **Fight over land**: driven by crowding and by how much better the neighbour's
   best border parcel is than the tribe's own land. While open land remains, only
   a parcel at least 20% better is worth a fight. The whole band turns out, and
@@ -571,10 +572,12 @@ they only leave the chief's network, if they were in it, and stay as
 independents. An exiled group skips the rest of the tribe's political month.
 
 A dead network head's estate no longer dissolves. The strongest client inherits
-the store, the clients (captives included) and the marriage alliances, and the
-network goes on. A chief's estate still reverts to the whole tribe and the
+the store, the goods, the clients (captives included) and the marriage alliances,
+and the network goes on. A chief's estate still reverts to the whole tribe and the
 successor is chosen as before. A head with no live client leaves the estate to
-the tribe and the clients scatter through the monthly patron market.
+the tribe and the clients scatter through the monthly patron market. A dead
+head's tools and garments pass with the estate; anyone else's pass to their
+eldest child, partner, or patron, and are buried with them when no one is left.
 
 A restless lieutenant who stays may press their patron for food or for the
 customs their people want. Leverage is the group's strength against the rest of

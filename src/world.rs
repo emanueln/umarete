@@ -278,6 +278,10 @@ pub struct Stats {
     /// Artifacts made over the run, and units worn out with use.
     pub goods_built: u32,
     pub goods_worn: u32,
+    /// Artifact units carried off in successful raids.
+    pub goods_looted: u32,
+    /// Artifact units passed to an estate heir or kin at death.
+    pub goods_inherited: u32,
     /// Artifacts commissioned from craftsmen, and food paid to them in wages.
     pub commissions: u32,
     pub commission_wages: f32,

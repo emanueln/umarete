@@ -11,6 +11,7 @@ use crate::culture::{self, Customs};
 use crate::{exchange, life, marriage};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
+use crate::tech::Artifact;
 use crate::world::{Branch, Ending, World};
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -52,6 +53,8 @@ const KILLS_PER_RAIDER: usize = 2;
 /// Share of the victims' stores a successful raid carries off, and the most each raider can carry.
 const LOOT_SHARE: f32 = 0.5;
 const LOOT_PER_RAIDER: f32 = 3.0;
+/// Chance each tool or garment is stripped from a beaten tribe: about a third of what they hold.
+const LOOT_CHANCE: f64 = 0.3;
 /// Raiders per captive taken, and the most captives per raid.
 const RAIDERS_PER_CAPTIVE: usize = 4;
 const MAX_CAPTIVES: usize = 3;
@@ -551,9 +554,9 @@ fn massacre(world: &mut World, a: usize, b: usize, party: &[SimId], customs: &Cu
     }
 }
 
-/// A successful raid carries off food and young captives. The loot goes into
-/// the raid leader's network store (or the tribe's), and the captives become
-/// the leader's bound clients.
+/// A successful raid carries off food, tools and garments, and young captives.
+/// Food goes into the raid leader's network store (or the tribe's), goods are
+/// shared among the surviving raiders, and captives become the leader's bound clients.
 fn plunder(world: &mut World, a: usize, b: usize, leader: SimId, party: &[SimId]) {
     let raiders = party.iter().filter(|&&id| world.sim(id).alive).count();
     let available = stores(world, b);
@@ -569,6 +572,9 @@ fn plunder(world: &mut World, a: usize, b: usize, leader: SimId, party: &[SimId]
         world.sim_mut(leader).prestige += take * 0.25;
         world.stats.loot += take;
     }
+
+    let goods = strip_goods(world, b);
+    hand_out_goods(world, party, goods);
 
     // Captives: children old enough to walk the distance and young adults,
     // mostly girls and young women.
@@ -610,6 +616,37 @@ fn plunder(world: &mut World, a: usize, b: usize, leader: SimId, party: &[SimId]
                 world.stats.captive_wives += 1;
             }
         }
+    }
+}
+
+/// Strip the beaten tribe's goods, one roll per unit in member and artifact order.
+/// Captives are still members here, so they lose their share before they move.
+fn strip_goods(world: &mut World, loser: usize) -> Vec<(Artifact, u8)> {
+    let mut goods = Vec::new();
+    for &id in &world.tribes[loser].members.clone() {
+        for artifact in Artifact::ALL {
+            for _ in 0..world.sim(id).goods[artifact as usize] {
+                if world.rng.gen_bool(LOOT_CHANCE) {
+                    world.sim_mut(id).goods[artifact as usize] -= 1;
+                    goods.push((artifact, 1));
+                    world.stats.goods_looted += 1;
+                }
+            }
+        }
+    }
+    goods
+}
+
+/// Share the loot one unit at a time, the leader's people first in party order.
+/// Only raiders who survived the battle receive anything.
+fn hand_out_goods(world: &mut World, party: &[SimId], goods: Vec<(Artifact, u8)>) {
+    let raiders: Vec<SimId> = party.iter().copied().filter(|&id| world.sim(id).alive).collect();
+    if raiders.is_empty() {
+        return;
+    }
+    for (next, artifact) in goods.into_iter().flat_map(|(a, n)| std::iter::repeat_n(a, n as usize)).enumerate() {
+        let raider = raiders[next % raiders.len()];
+        world.sim_mut(raider).goods[artifact as usize] += 1;
     }
 }
 
@@ -1223,6 +1260,59 @@ mod tests {
         assert_eq!(w.sim(woman).partner, Some(leader), "the single leader takes her as a wife");
         assert_eq!(w.sim(woman).patron, Some(leader));
         assert!(w.sim(woman).is_bound(w.month));
+    }
+
+    #[test]
+    fn loot_is_shared_one_unit_at_a_time_in_party_order() {
+        let mut w = two_tribes();
+        let raiders = w.tribes[1].members.clone();
+        let party = [raiders[2], raiders[0], raiders[1]];
+        let goods = vec![(Artifact::Bow, 1), (Artifact::Bow, 1), (Artifact::Nets, 1)];
+
+        hand_out_goods(&mut w, &party, goods);
+
+        assert_eq!(w.sim(party[0]).goods[Artifact::Bow as usize], 1);
+        assert_eq!(w.sim(party[1]).goods[Artifact::Bow as usize], 1);
+        assert_eq!(w.sim(party[2]).goods[Artifact::Nets as usize], 1);
+        assert_eq!(w.stats.goods_looted, 0, "handing out already-counted loot does not count it again");
+    }
+
+    #[test]
+    fn a_raid_strips_goods_but_losers_keep_what_the_rolls_leave() {
+        let mut w = two_tribes();
+        let victim = w.tribes[0].members[0];
+        let raiders = w.tribes[1].members.clone();
+        w.sim_mut(victim).goods[Artifact::Bow as usize] = 1;
+        let mut stripped = false;
+        for _ in 0..100 {
+            let before = w.stats.goods_looted;
+            let goods = strip_goods(&mut w, 0);
+            hand_out_goods(&mut w, &raiders, goods);
+            if w.stats.goods_looted > before {
+                stripped = true;
+                break;
+            }
+        }
+        assert!(stripped, "the seeded rolls eventually strip the bow");
+        assert_eq!(w.sim(victim).goods[Artifact::Bow as usize], 0);
+        assert_eq!(w.sim(raiders[0]).goods[Artifact::Bow as usize], 1);
+        assert_eq!(w.stats.goods_looted, 1);
+
+        w.sim_mut(victim).goods[Artifact::Bow as usize] = 1;
+        let mut kept = false;
+        for _ in 0..100 {
+            if w.sim(victim).goods[Artifact::Bow as usize] == 0 {
+                w.sim_mut(victim).goods[Artifact::Bow as usize] = 1;
+            }
+            let goods = strip_goods(&mut w, 0);
+            hand_out_goods(&mut w, &raiders, goods);
+            if w.sim(victim).goods[Artifact::Bow as usize] == 1 {
+                kept = true;
+                break;
+            }
+        }
+        assert!(kept, "the seeded rolls eventually leave the bow with its holder");
+        assert_eq!(w.sim(victim).goods[Artifact::Bow as usize], 1);
     }
 
     #[test]

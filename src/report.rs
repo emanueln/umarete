@@ -153,6 +153,7 @@ pub fn print_run(world: &World) {
         s.captives_inherited,
         s.captives_freed
     );
+    println!("Goods carried off in raids: {} units", s.goods_looted);
     println!("Fights over land: {} ({} parcels taken)", s.land_fights, s.land_fights_won);
     println!("Wars of conquest: {} won, {} failed", s.conquests, s.conquests_failed);
     let [m, w, c] = s.massacred;

@@ -36,6 +36,7 @@ pub fn handle_deaths(world: &mut World) {
         }
         if heir.is_none() {
             pass_on_captives(world, id);
+            pass_on_goods(world, id);
         }
     }
     world.tribe.members.retain(|&id| world.sims[id as usize].alive);
@@ -97,15 +98,20 @@ fn network_heir(world: &World, dead: SimId) -> Option<SimId> {
     best.map(|(candidate, _)| candidate)
 }
 
-/// Keep a dead head's estate inside the network: their store, clients and
-/// marriage alliances pass to the heir, without treating anyone as leaving.
+/// Keep a dead head's estate inside the network: their store, goods, clients
+/// and marriage alliances pass to the heir, without treating anyone as leaving.
 fn inherit_estate(world: &mut World, dead: SimId, heir: SimId) {
     // The heir steps into the dead head's place, even partway down a chain.
     let old_patron = world.sim(dead).patron;
     let store = std::mem::take(&mut world.sim_mut(dead).store);
+    let goods = std::mem::take(&mut world.sim_mut(dead).goods);
     let heir_sim = world.sim_mut(heir);
     heir_sim.patron = old_patron;
     heir_sim.store += store;
+    for (held, inherited) in heir_sim.goods.iter_mut().zip(goods) {
+        *held += inherited;
+    }
+    world.stats.goods_inherited += goods.iter().map(|&units| u32::from(units)).sum::<u32>();
     let clients: Vec<SimId> = world
         .tribe
         .members
@@ -165,6 +171,32 @@ fn pass_on_captives(world: &mut World, dead: SimId) {
             }
         }
     }
+}
+
+/// A dead person's goods follow their captives' heir order: eldest adult child
+/// in the tribe, else partner, else patron. Everything goes to that one person.
+fn pass_on_goods(world: &mut World, dead: SimId) {
+    let goods = std::mem::take(&mut world.sim_mut(dead).goods);
+    if goods.iter().all(|&units| units == 0) {
+        return;
+    }
+    let in_tribe = |world: &World, id: SimId| {
+        let s = world.sim(id);
+        s.alive && s.is_adult() && world.tribe.members.contains(&id)
+    };
+    let d = world.sim(dead);
+    let mut heirs: Vec<SimId> = d.children.iter().copied().filter(|&c| in_tribe(world, c)).collect();
+    heirs.sort_by_key(|&c| std::cmp::Reverse(world.sim(c).age));
+    heirs.extend(d.partner.filter(|&p| in_tribe(world, p)));
+    heirs.extend(d.patron.filter(|&p| in_tribe(world, p)));
+    let Some(heir) = heirs.first() else {
+        // With nobody left to take them, the goods are buried with the dead.
+        return;
+    };
+    for (held, inherited) in world.sim_mut(*heir).goods.iter_mut().zip(goods) {
+        *held += inherited;
+    }
+    world.stats.goods_inherited += goods.iter().map(|&units| u32::from(units)).sum::<u32>();
 }
 
 pub fn reproduction_stage(world: &mut World) {
@@ -324,6 +356,7 @@ pub fn aging_stage(world: &mut World) {
 mod tests {
     use super::*;
     use crate::politics::ElectionMethod;
+    use crate::tech::Artifact;
     use crate::world::Config;
     use std::collections::HashMap;
 
@@ -370,6 +403,8 @@ mod tests {
         w.sim_mut(m[4]).patron = Some(m[0]);
         w.sim_mut(m[4]).bound_until = w.month + 12;
         w.sim_mut(m[0]).store = 12.5;
+        w.sim_mut(m[0]).goods[Artifact::Bow as usize] = 2;
+        w.sim_mut(m[0]).goods[Artifact::Clothing as usize] = 1;
         w.tribe.food_store = 3.0;
         for &id in &m[1..=4] {
             w.sim_mut(id).debt = 2.0;
@@ -381,6 +416,9 @@ mod tests {
         handle_deaths(&mut w);
 
         assert_eq!(w.sim(m[0]).store, 0.0);
+        assert_eq!(w.sim(m[0]).goods, [0; tech::Artifact::COUNT]);
+        assert_eq!(w.sim(m[2]).goods[tech::Artifact::Bow as usize], 2);
+        assert_eq!(w.sim(m[2]).goods[tech::Artifact::Clothing as usize], 1);
         assert_eq!(w.sim(m[2]).store, 12.5);
         assert_eq!(w.tribe.food_store, 3.0, "the store stays in the network");
         assert_eq!(w.sim(m[2]).patron, None);
@@ -393,6 +431,7 @@ mod tests {
         assert_eq!(w.stats.inheritances, 1);
         assert_eq!(w.stats.defaulted, 0.0);
         assert_eq!(w.stats.captives_inherited, 0, "the estate takes captives directly");
+        assert_eq!(w.stats.goods_inherited, 3);
         assert!(!w.tribe.members.contains(&m[0]));
     }
 
@@ -420,6 +459,7 @@ mod tests {
         w.sim_mut(m[2]).patron = Some(m[0]);
         w.sim_mut(m[2]).bound_until = w.month + 12;
         w.sim_mut(m[0]).store = 9.0;
+        w.sim_mut(m[0]).goods[Artifact::Bow as usize] = 1;
         w.tribe.food_store = 1.0;
         w.sim_mut(m[0]).alive = false;
 
@@ -429,9 +469,76 @@ mod tests {
         assert_eq!(w.tribe.vacated_network, vec![m[1], m[2]]);
         assert_eq!(w.sim(m[0]).store, 0.0);
         assert_eq!(w.tribe.food_store, 10.0);
+        assert_eq!(w.sim(m[0]).goods, [0; tech::Artifact::COUNT], "personal goods are not part of the chief's store");
         assert_eq!(w.stats.inheritances, 0);
+        assert_eq!(w.stats.goods_inherited, 0, "the chief has no kin to take the bow");
         assert_eq!(w.sim(m[2]).patron, None, "the chief's captives use the old path");
         assert_eq!(w.stats.captives_freed, 1);
+    }
+
+    #[test]
+    fn goods_go_to_the_eldest_adult_child_then_partner_then_patron() {
+        for heir_kind in ["child", "partner", "patron"] {
+            let mut w = world(5);
+            let m = w.tribe.members.clone();
+            let dead = m[0];
+            for &id in &m {
+                let s = w.sim_mut(id);
+                s.mother = None;
+                s.father = None;
+                s.children.clear();
+                s.partner = None;
+                s.wives.clear();
+                s.patron = None;
+            }
+            let (younger, eldest) = (m[1], m[2]);
+            w.sim_mut(dead).children = vec![younger, eldest];
+            w.sim_mut(younger).age = ages::ADULT + 12;
+            w.sim_mut(eldest).age = ages::ADULT + 120;
+            if heir_kind != "child" {
+                w.sim_mut(younger).age = ages::ADULT - 1;
+                w.sim_mut(eldest).age = ages::ADULT - 1;
+            }
+            if heir_kind == "patron" {
+                w.sim_mut(dead).patron = Some(m[3]);
+            } else {
+                w.sim_mut(dead).partner = Some(m[3]);
+            }
+            let expected = match heir_kind {
+                "child" => eldest,
+                "partner" => m[3],
+                _ => m[3],
+            };
+            w.sim_mut(dead).goods[tech::Artifact::Bow as usize] = 2;
+            w.sim_mut(dead).goods[tech::Artifact::Clothing as usize] = 1;
+            w.kill(dead, DeathCause::OldAge);
+
+            handle_deaths(&mut w);
+
+            assert_eq!(w.sim(expected).goods[tech::Artifact::Bow as usize], 2, "{heir_kind} inherits");
+            assert_eq!(w.sim(expected).goods[tech::Artifact::Clothing as usize], 1);
+            assert_eq!(w.sim(dead).goods, [0; tech::Artifact::COUNT]);
+            assert_eq!(w.stats.goods_inherited, 3);
+            for &id in &m[1..] {
+                if id != expected {
+                    assert_eq!(w.sim(id).goods, [0; tech::Artifact::COUNT], "all goods go to one {heir_kind}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn goods_with_no_heir_are_buried_with_the_dead() {
+        let mut w = world(1);
+        let dead = w.tribe.members[0];
+        w.sim_mut(dead).goods[tech::Artifact::Bow as usize] = 2;
+        w.sim_mut(dead).goods[tech::Artifact::Clothing as usize] = 1;
+        w.kill(dead, DeathCause::OldAge);
+
+        handle_deaths(&mut w);
+
+        assert_eq!(w.sim(dead).goods, [0; tech::Artifact::COUNT]);
+        assert_eq!(w.stats.goods_inherited, 0);
     }
 
     #[test]
