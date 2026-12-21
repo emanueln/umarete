@@ -20,8 +20,8 @@ pub fn duel_with_backing(a: &Sim, a_bonus: f32, b: &Sim, b_bonus: f32, rng: &mut
     let mut a_health = (a.combat_stat(Trait::Constitution) / 5.0).floor();
     let mut b_health = (b.combat_stat(Trait::Constitution) / 5.0).floor();
     let (a_dex, b_dex) = (
-        (a.combat_stat(Trait::Dexterity) / 20.0).floor(),
-        (b.combat_stat(Trait::Dexterity) / 20.0).floor(),
+        (a.combat_stat(Trait::Dexterity) / 20.0).floor() + crate::rest::TRAIN_DUEL_BONUS * a.training,
+        (b.combat_stat(Trait::Dexterity) / 20.0).floor() + crate::rest::TRAIN_DUEL_BONUS * b.training,
     );
     let (a_tire, b_tire) = (
         (100.0 - a.combat_stat(Trait::Constitution)) / 100.0,

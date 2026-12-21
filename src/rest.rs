@@ -3,7 +3,9 @@
 //! Ground that isn't worked keeps its stocks.
 
 use crate::camp;
+use crate::culture;
 use crate::food;
+use crate::genes::Trait;
 use crate::politics::{self, Policy};
 use crate::sim::SimId;
 use crate::world::World;
@@ -16,6 +18,19 @@ const RESERVE: f32 = 4.0;
 const FILL: f32 = 3.0;
 /// Nobody stays in camp all month.
 const LEAST: f32 = 0.2;
+
+/// Combat power gained at full martial training (+50%).
+pub const TRAIN_BONUS: f32 = 0.5;
+/// Duel roll bonus at full martial training.
+pub const TRAIN_DUEL_BONUS: f32 = 3.0;
+/// Share of the way to 1.0 gained per full month of training.
+const TRAIN_GAIN: f32 = 0.08;
+/// Monthly decay of martial training when not practiced.
+const TRAIN_DECAY: f32 = 0.015;
+/// Food cost of a full month of training exertion, drawn from reserves.
+const TRAIN_FOOD: f32 = 0.12;
+/// Minimum reserves (starvation at or below this) needed to spend calories training.
+const TRAIN_RESERVE: f32 = -0.15;
 
 #[derive(Default)]
 struct Share {
@@ -73,6 +88,62 @@ pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
         .collect()
 }
 
+/// Allocate each living adult's unallocated free time after foraging, farming
+/// and tinkering. For now adults may spend a share of it training for war
+/// (driven by threat, ferocity, ambition and loyalty) and rest the remainder.
+pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
+    let my_id = world.tribe.id;
+    let threat = world
+        .land
+        .neighbouring_tribes(&world.tribe.cells, my_id)
+        .into_iter()
+        .map(|other| (-world.relation(my_id, other)).max(0.0))
+        .fold(0.0f32, f32::max);
+    let ferocity = world.tribe.customs[culture::FEROCITY];
+    let division = world.tribe.customs[culture::DIVISION];
+    let month = world.month;
+    for (&id, &w) in members.iter().zip(work) {
+        let s = world.sim(id);
+        if !s.alive || !s.is_adult() {
+            continue;
+        }
+        let free = ((1.0 - w) * s.working_month()).max(0.0);
+        let is_farmer = !s.fields.is_empty() || s.partner.is_some_and(|p| !world.sim(p).fields.is_empty());
+        world.sim_mut(id).free_time = free;
+        world.stats.free_time += free as f64;
+        if is_farmer {
+            world.stats.farmer_turns += 1;
+            world.stats.farmer_free += free as f64;
+        } else {
+            world.stats.forager_turns += 1;
+            world.stats.forager_free += free as f64;
+        }
+        if !world.cfg.war_prep {
+            continue;
+        }
+        let s = world.sim_mut(id);
+        s.training *= 1.0 - TRAIN_DECAY;
+        let mut trained = 0.0f32;
+        if free > 0.0 && !s.is_bound(month) && !s.sits_out && s.starvation <= TRAIN_RESERVE {
+            let fights = culture::fights(s, division);
+            let edge = (s.t(Trait::Ambition).max(s.t(Trait::Loyalty)) / 100.0).clamp(0.0, 1.0);
+            let drive = ((0.25 + 0.5 * ferocity + 0.5 * threat) * (0.4 + 0.6 * edge) * fights).clamp(0.0, 1.0);
+            let affordable = ((TRAIN_RESERVE - s.starvation) / TRAIN_FOOD).max(0.0);
+            trained = (free * drive).min(affordable);
+            if trained > 0.0 {
+                s.training = (s.training + TRAIN_GAIN * trained * (1.0 - s.training)).min(1.0);
+                s.starvation += TRAIN_FOOD * trained;
+            }
+        }
+        world.stats.train_time += trained as f64;
+        if is_farmer {
+            world.stats.farmer_train += trained as f64;
+        } else {
+            world.stats.forager_train += trained as f64;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +167,7 @@ mod tests {
             depletion: true,
             camps: false,
             restraint: true,
+            war_prep: true,
         };
         let mut w = World::new(cfg, 4);
         w.activate(0);
@@ -138,5 +210,44 @@ mod tests {
         let (busy, idle) = (take(0.0), take(100.0));
         assert!(idle.0 < 0.5 * busy.0, "{idle:?} {busy:?}");
         assert!(idle.1 > 0.9 * busy.1, "what they could gather is not forgotten");
+    }
+
+    #[test]
+    fn adults_train_for_war_in_free_time_when_fed() {
+        let (mut w, m) = world();
+        let (trained, busy, hungry) = (m[0], m[1], m[2]);
+        for &id in &m {
+            w.sim_mut(id).starvation = -1.0;
+            w.sim_mut(id).traits.set(Trait::Ambition, 90.0);
+        }
+        w.tribe.customs[culture::FEROCITY] = 0.8;
+        w.tribe.customs[culture::DIVISION] = 0.0;
+        let power_before = w.sim(trained).combat_power();
+        w.sim_mut(hungry).starvation = 0.5;
+        let work = vec![0.2, 1.0, 0.2, 0.5, 0.5, 0.5];
+        for _ in 0..12 {
+            w.sim_mut(trained).starvation = -1.0;
+            spend_free_time(&mut w, &m, &work);
+        }
+        assert!(w.sim(trained).training > 0.2, "got {}", w.sim(trained).training);
+        assert!(w.sim(trained).combat_power() > power_before);
+        assert_eq!(w.sim(busy).training, 0.0, "no free time means no training");
+        assert_eq!(w.sim(hungry).training, 0.0, "hungry adults do not train");
+        // Training decays when not practiced.
+        let peak = w.sim(trained).training;
+        spend_free_time(&mut w, &m, &vec![1.0; m.len()]);
+        assert!(w.sim(trained).training < peak);
+    }
+
+    #[test]
+    fn war_prep_off_leaves_training_at_zero() {
+        let (mut w, m) = world();
+        w.cfg.war_prep = false;
+        for &id in &m {
+            w.sim_mut(id).starvation = -1.0;
+        }
+        spend_free_time(&mut w, &m, &vec![0.2; m.len()]);
+        assert!(m.iter().all(|&id| w.sim(id).training == 0.0));
+        assert!(w.sim(m[0]).free_time > 0.0, "free time is still measured");
     }
 }

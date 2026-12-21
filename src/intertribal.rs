@@ -203,6 +203,23 @@ fn record_loss(world: &mut World, winner: usize, loser: usize) {
     } else if restraint(loser) < restraint(winner) {
         world.stats.from_unrestrained += 1;
     }
+    let farming = |t: usize| {
+        let adults: Vec<SimId> = world.tribes[t].members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult()).collect();
+        if adults.is_empty() {
+            return 0.0;
+        }
+        let farmers = adults.iter().filter(|&&id| {
+            let s = world.sim(id);
+            !s.fields.is_empty() || s.partner.is_some_and(|p| !world.sim(p).fields.is_empty())
+        }).count();
+        farmers as f32 / adults.len() as f32
+    };
+    let (wf, lf) = (farming(winner), farming(loser));
+    if wf > lf {
+        world.stats.farm_war[0] += 1;
+    } else if wf < lf {
+        world.stats.farm_war[1] += 1;
+    }
 }
 
 /// Crowded tribes claim open land next to them. Once a year, a band may also
@@ -1185,6 +1202,7 @@ mod tests {
             depletion: false,
             camps: false,
             restraint: false,
+            war_prep: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -1582,6 +1600,7 @@ mod tests {
             depletion: false,
             camps: false,
             restraint: false,
+            war_prep: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();

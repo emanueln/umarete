@@ -595,6 +595,7 @@ mod tests {
             depletion: false,
             camps: false,
             restraint: false,
+            war_prep: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

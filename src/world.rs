@@ -46,6 +46,9 @@ pub struct Config {
     pub camps: bool,
     /// Whether people stop when they have enough, and what follows (see `rest`).
     pub restraint: bool,
+    /// Whether people train for war in their free time and can invent/build
+    /// labor-intensive war gear (see `rest`, `tech`).
+    pub war_prep: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -409,6 +412,18 @@ pub struct Stats {
     /// For tribes with much land per person and with little: person-months,
     /// food brought in, adults hungry and adult-months, and wild food left.
     pub by_land: [[f64; 5]; 2],
+    /// Share of their time adults had free after foraging and farming, and how
+    /// much went into training for war (overall, and for farmers vs foragers).
+    pub free_time: f64,
+    pub train_time: f64,
+    pub farmer_turns: u64,
+    pub farmer_free: f64,
+    pub farmer_train: f64,
+    pub forager_turns: u64,
+    pub forager_free: f64,
+    pub forager_train: f64,
+    /// Land fights and conquests where one side farmed more: [more_farming_won, less_farming_won].
+    pub farm_war: [u32; 2],
     /// Parcels won in fights and tribes conquered, by whether the losers were
     /// the more restrained.
     pub from_restrained: u32,
@@ -771,6 +786,8 @@ impl World {
             goods: [0; tech::Artifact::COUNT],
             tinkering: false,
             farming: 0.0,
+            free_time: 0.0,
+            training: 0.0,
             fields: Vec::new(),
             grain: 0.0,
             seed: 0.0,
@@ -1183,6 +1200,7 @@ mod tests {
             depletion: false,
             camps: false,
             restraint: false,
+            war_prep: false,
         };
         World::new(cfg, 5)
     }

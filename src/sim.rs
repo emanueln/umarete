@@ -140,6 +140,10 @@ pub struct Sim {
     pub tinkering: bool,
     /// Share of this month spent working fields (see `farm`).
     pub farming: f32,
+    /// Share of this month left free after foraging and farming (see `rest`).
+    pub free_time: f32,
+    /// Martial skill built by training in free time, 0..1 (see `rest`).
+    pub training: f32,
     /// Fields this sim's household works, and the grain they brought in.
     pub fields: Vec<Field>,
     pub grain: f32,
@@ -292,6 +296,7 @@ impl Sim {
     pub fn combat_power(&self) -> f32 {
         (self.combat_stat(Trait::Strength) + self.combat_stat(Trait::Dexterity) + self.combat_stat(Trait::Constitution))
             * tech::combat_bonus(self.knows, &self.goods)
+            * (1.0 + crate::rest::TRAIN_BONUS * self.training)
             * self.fed()
     }
 
@@ -351,6 +356,8 @@ mod tests {
             goods: [0; tech::Artifact::COUNT],
             tinkering: false,
             farming: 0.0,
+            free_time: 0.0,
+            training: 0.0,
             fields: Vec::new(),
             grain: 0.0,
             seed: 0.0,
@@ -432,6 +439,8 @@ mod tests {
             goods: [0; tech::Artifact::COUNT],
             tinkering: false,
             farming: 0.0,
+            free_time: 0.0,
+            training: 0.0,
             fields: Vec::new(),
             grain: 0.0,
             seed: 0.0,

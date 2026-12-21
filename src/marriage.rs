@@ -139,6 +139,7 @@ mod tests {
             depletion: false,
             camps: false,
             restraint: false,
+            war_prep: false,
         };
         let mut w = World::new(cfg, 1);
         let m = w.tribes[0].members.clone();

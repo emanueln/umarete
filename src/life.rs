@@ -487,6 +487,7 @@ mod tests {
             depletion: false,
             camps: false,
             restraint: false,
+            war_prep: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -888,6 +889,7 @@ mod tests {
             depletion: false,
             camps: false,
             restraint: false,
+            war_prep: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -924,6 +926,7 @@ mod tests {
             depletion: false,
             camps: false,
             restraint: false,
+            war_prep: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

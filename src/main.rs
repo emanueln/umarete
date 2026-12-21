@@ -99,6 +99,9 @@ struct Cli {
     /// than they need.
     #[arg(long)]
     no_restraint: bool,
+    /// No free-time war training or labor-intensive war gear.
+    #[arg(long)]
+    no_war_prep: bool,
     /// Write the yearly time series of every run to this CSV file.
     #[arg(long)]
     csv: Option<PathBuf>,
@@ -133,6 +136,7 @@ fn main() -> std::io::Result<()> {
                 depletion: !cli.no_depletion,
                 camps: !cli.no_camps,
                 restraint: !cli.no_restraint,
+                war_prep: !cli.no_war_prep,
             };
             (0..cli.runs as u64).map(move |i| (cfg.clone(), cli.seed + i))
         })
