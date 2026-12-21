@@ -214,6 +214,7 @@ fn stores_wild_grain(world: &World, id: SimId) -> bool {
         && tech::knows(s.knows, Tech::GrindingStone)
         && s.fields.is_empty()
         && marriage::spouses(s).iter().all(|&p| world.sim(p).fields.is_empty())
+        && !farm::keeps_seed(world, &[marriage::spouses(s), vec![id]].concat())
 }
 
 /// How evenly men and women share the work, 0 to 1.

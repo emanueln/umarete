@@ -442,6 +442,9 @@ pub fn aging_stage(world: &mut World) {
                 }
             }
         }
+        if age == ages::ADULT {
+            crate::farm::set_up_house(world, id);
+        }
         let sim = world.sim(id);
         let risk = sim.old_age_risk() * if sim.age >= ages::SENESCENCE && tech::healer_near(world, sim) { tech::HERBAL_AGEING } else { 1.0 };
         if risk > 0.0 && world.rng.gen_bool(risk) {

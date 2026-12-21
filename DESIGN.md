@@ -123,9 +123,10 @@ cuts crops 1.5 times as deep.
 sowing. It compares what its foraging has brought in lately with what it needs. If that
 falls short of 1.2 times its needs, and a plot brings in more than the foraging
 time it costs, it aims for enough plots to make up the difference, clearing at most 2
-new ones a year. A household that gathers plenty doesn't bother, and one that no
-longer needs its plots lets them go back to the wild. So farming spreads where
-land is crowded and fertile.
+new ones a year. A household that gathers plenty doesn't start. One that already
+has plots keeps them for as long as they bring in more than the time they cost,
+so a good year doesn't undo its clearing. Farming spreads from where land is
+crowded and fertile.
 
 **The farming year** runs 8 months from sowing, so that the harvest comes in just
 before the local lean season. A growing plot takes a quarter of one adult's
@@ -135,17 +136,20 @@ crops (a new baby, tinkering, a death) yield less.
 **Seed**: sowing a plot takes 0.8 food in seed, out of the household's own grain.
 Households without grain gather wild seed out of what they can spare from their reserves,
 so the hungriest can't start. Short of seed, a household sows thinly and reaps
-less, and one that finds none by the end of sowing gives its fields up. After the
-harvest next year's seed is set aside, and eaten only if one of the adults is more
-than a month's food in debt.
+less, and one that finds none by the end of sowing gives its fields up. Before
+rationing, seed is set aside: enough for bare fields, or, with no crop in the
+ground, two plots' worth of any seed better than wild, even in years nothing is
+sown. It is kept dry, so it doesn't spoil, and is eaten only if one of the adults
+is more than a month's food in debt. A son or daughter who comes of age takes
+the same amount (at most half of what there is) from a parent's household.
 
 Seed gets better by being sown and saved: each harvest moves its quality 1.5% of
 the way to the best. The quality belongs to the grain, so it passes on with it, mixing by
 weight: to a spouse, an heir, a raider. Before sowing, a farmer may also ask a
 relative, a gift partner or someone in the tribe for a share of better seed, which they give as
-they are generous. A household whose grain is eaten or stolen starts over
-with wild seed. So early farming pays only on fertile, crowded land and
-can die out again, and in some runs it never takes hold.
+they are generous. A household whose grain is all eaten or stolen starts over
+with wild seed. So early farming pays only on fertile, crowded land; where it
+takes hold it grows over the centuries, and in some runs it never does.
 
 **Grain** goes into the household's own granary, not the network's store. It is
 eaten in even monthly rations until the next harvest, with a little kept back.
