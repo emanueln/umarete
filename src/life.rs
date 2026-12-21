@@ -288,14 +288,27 @@ fn wants_baby(world: &World, mother: &Sim) -> bool {
     })
 }
 
+/// How long a mother nurses each baby, in months from birth.
+const NURSING_MONTHS: u32 = 24;
+/// Chance of conceiving while nursing, relative to otherwise.
+const NURSING_FERTILITY: f32 = 0.2;
+
 /// Monthly chance of conceiving: falls with the mother's age, and scales with
-/// her fertility (0.5x to 1.5x) and the couple's libido (0.8x to 1.2x).
+/// her fertility (0.5x to 1.5x), the couple's libido (0.8x to 1.2x) and how
+/// full her reserves are. Nursing a baby all but stops it; losing the baby
+/// brings it back.
 fn conception_chance(world: &World, mother: SimId) -> f32 {
     let m = world.sim(mother);
     let father = world.sim(m.partner.expect("fertile women have partners"));
     let fertility = 0.5 + m.t(Trait::Fertility) / 100.0;
     let libido = 0.8 + 0.4 * (m.t(Trait::Libido) + father.t(Trait::Libido)) / 200.0;
-    (age_fertility(m.age) * fertility * libido).min(1.0)
+    let reserves = (-m.starvation).clamp(0.0, 1.0);
+    let nursing = m.children.iter().any(|&c| {
+        let child = world.sim(c);
+        child.alive && child.is_born() && child.age < ages::BIRTH + NURSING_MONTHS
+    });
+    let nursing = if nursing { NURSING_FERTILITY } else { 1.0 };
+    (age_fertility(m.age) * fertility * libido * reserves * nursing).min(1.0)
 }
 
 fn age_fertility(age: u32) -> f32 {
@@ -588,6 +601,31 @@ mod tests {
         w.sim_mut(m[2]).alive = false;
         handle_deaths(&mut w);
         assert_eq!(w.tribe.members, vec![m[0], m[1]]);
+    }
+
+    #[test]
+    fn thin_and_nursing_mothers_conceive_less() {
+        let mut w = world(3);
+        let m = w.tribe.members.clone();
+        w.sim_mut(m[0]).partner = Some(m[1]);
+        w.sim_mut(m[0]).age = 250;
+        w.sim_mut(m[0]).starvation = -1.0;
+        let full = conception_chance(&w, m[0]);
+        w.sim_mut(m[0]).starvation = -0.25;
+        assert!((conception_chance(&w, m[0]) - 0.25 * full).abs() < 1e-6);
+        w.sim_mut(m[0]).starvation = 0.0;
+        assert_eq!(conception_chance(&w, m[0]), 0.0);
+
+        w.sim_mut(m[0]).starvation = -1.0;
+        let genome = w.sim(m[0]).genome.clone();
+        let baby = w.add_sim(genome, Some(m[0]), Some(m[1]), ages::BIRTH + 1);
+        w.sim_mut(m[0]).children = vec![baby];
+        assert!((conception_chance(&w, m[0]) - NURSING_FERTILITY * full).abs() < 1e-6);
+        w.sim_mut(baby).age = ages::BIRTH + NURSING_MONTHS;
+        assert_eq!(conception_chance(&w, m[0]), full, "weaned");
+        w.sim_mut(baby).age = ages::BIRTH + 1;
+        w.sim_mut(baby).alive = false;
+        assert_eq!(conception_chance(&w, m[0]), full, "the baby died");
     }
 
     #[test]

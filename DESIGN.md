@@ -413,7 +413,10 @@ At the start of each year the weather changes. Then, for each tribe:
    food by its head's policy, the chief may feed the hungry, and the starving die.
 3. **Deaths**: the dead are removed. Unborn children die with their mothers, and
    widowed partners grieve for 6 months.
-4. **Reproduction**: partnered, fed, fertile women may conceive.
+4. **Reproduction**: partnered, fed, fertile women may conceive. The chance scales
+   with how full a woman's reserves are, so births slow down when food is short,
+   and is a fifth as high while she nurses a baby, for 2 years after a birth. A
+   mother who loses her baby can soon conceive again.
 5. **Mating**: single men, and married men whom custom allows another wife,
    approach single women they find attractive enough (see Marriage). A marriage
    across two factions allies their leaders.
