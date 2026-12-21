@@ -459,10 +459,13 @@ move, more readily when more restless and less loyal. An ambitious one may
 break away as head of their own network; otherwise they look for a stronger,
 better-fed, more generous, culturally closer rival network, counting kin, and
 defect to the best one only if it scores above their current network. Only the
-lieutenant's patron changes, so their followers go with them. The report shows
-how many lieutenants there are, the average size of their followings, how often
-they are restless, the deepest network in levels, and how many lieutenants
-defected or broke away and how many followers moved with them.
+lieutenant's patron changes, so their followers go with them. An ambitious
+lieutenant may instead try to take over their patron, under the same rules as
+a challenge to the chief (see Leadership). The report shows how many lieutenants
+there are, the average size of their followings, how often they are restless,
+the deepest network in levels, how many lieutenants defected or broke away and
+how many followers moved with them, and how takeovers and failed challenges
+ended.
 
 ## Leadership
 
@@ -510,6 +513,31 @@ to their leader's attack rolls per ~150 combat power, and the sitting chief gets
 +2 for incumbency. The loser has a 20% chance of dying, and each ally on the losing
 side 5%. A winner whose side holds less than 30% of the tribe's strength
 **deposes** the chief but can't rule, and the tribe is left leaderless.
+
+**Takeovers**: leadership works the same at every level of a patronage network:
+a lieutenant may challenge their patron under the same rules as a challenge to
+the chief, with at most one attempt per tribe each month. The chance to try
+grows with ambition, unrest and how strong their side is against the rest of
+the patron's following, and falls with loyalty. If the patron's other followers
+are discontent (hungry) and the challenger has more prestige, the patron's place
+may be accepted without a fight; otherwise the two sides contest it as above,
+though inside a network marriage allies only come for a side led by a network
+root. A winner or accepted challenger takes the patron's place: the patron (if
+alive) and their other clients follow the challenger. At the head of a network
+the store and marriage alliances move with the place. It is the same network,
+so nobody defaults on debts. The challenger's unrest clears.
+
+**Forgiveness and exile**: a surviving challenger who loses, at either level,
+may be forgiven: by the boss's generosity, more readily for close kin, and surely
+if the boss died. A forgiven challenger stays where they are, loses half their
+prestige and their unrest clears. Otherwise the challenger is thrown out with
+the rebel clients who sided with them. Inside a network they become independent,
+keeping their followers and rebels, defaulting on debts and staying in the tribe.
+A failed chief challenger is thrown out of the tribe: if at least 4 living
+adults would leave and at least 4 stay, the challenger and rebels found a new
+tribe with their households, living by the customs its adults want; if too few,
+they only leave the chief's network, if they were in it, and stay as
+independents. An exiled group skips the rest of the tribe's political month.
 
 **Grievance**: factions outside the ruling one grow aggrieved when their members
 go hungry, or when they are shut out by a kin-first chief. An aggrieved faction

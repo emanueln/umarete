@@ -1216,7 +1216,7 @@ mod tests {
         }
         let f = Factions::build(&mut w);
         let leader = f.pos_of(members[0]).expect("member is adult");
-        social::split(&mut w, &f, leader);
+        social::split(&mut w, &f, &[leader]);
         f.release(&mut w);
         let new = &w.new_tribes[0];
         assert!((new.mean_ancestry[0] - 1.0).abs() < 1e-5, "all came from founder 0");

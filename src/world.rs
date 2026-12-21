@@ -189,6 +189,22 @@ pub struct Stats {
     pub lieutenant_breakaways: u32,
     /// Adults in lieutenants' followings carried along on either move.
     pub lieutenant_followers_moved: u32,
+    /// Lieutenants who tried to take over their patron.
+    pub takeovers: u32,
+    /// Takeovers decided without a fight because the patron's people were discontent.
+    pub takeovers_accepted: u32,
+    /// Takeovers won in a fight.
+    pub takeovers_won: u32,
+    /// Failed takeover challengers forgiven by their patron.
+    pub takeovers_forgiven: u32,
+    /// Failed takeover challengers thrown out of their network.
+    pub takeovers_thrown_out: u32,
+    /// Failed chief challengers forgiven by the chief.
+    pub challenges_forgiven: u32,
+    /// Failed chief challengers thrown out of the chief's network or the tribe.
+    pub challenges_thrown_out: u32,
+    /// New tribes founded by challengers thrown out at the chief level.
+    pub exile_tribes: u32,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Deepest patronage chain in levels (a root with direct clients is 2).

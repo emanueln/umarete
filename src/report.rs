@@ -123,6 +123,14 @@ pub fn print_run(world: &World) {
         "Lieutenant moves: {} defected to rivals, {} broke away; {} people moved in all",
         s.lieutenant_defections, s.lieutenant_breakaways, s.lieutenant_followers_moved
     );
+    println!(
+        "Takeovers inside networks: {} tried ({} accepted without a fight, {} won in a fight)",
+        s.takeovers, s.takeovers_accepted, s.takeovers_won
+    );
+    println!(
+        "Exiles: networks: {} forgiven, {} thrown out; tribes: {} forgiven, {} thrown out; {} new tribes founded",
+        s.takeovers_forgiven, s.takeovers_thrown_out, s.challenges_forgiven, s.challenges_thrown_out, s.exile_tribes
+    );
 
     println!("--------BETWEEN TRIBES-------");
     println!("Land claimed by expanding tribes: {} parcels", s.expansions);
