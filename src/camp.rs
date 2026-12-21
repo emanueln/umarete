@@ -8,7 +8,8 @@
 //! where it is against parcels within a few days' march. Moving costs time, and
 //! stores and grain beyond what people can carry are left behind. Nobody ever
 //! decides to settle: a camp stays while the food around it is plenty, its
-//! fields are near, or it has more put by than it could take along.
+//! fields are near, or it has more put by than it could take along. Herds walk
+//! along, and need fresh pasture.
 //!
 //! A camp with more mouths than the ground around it feeds splits: someone
 //! leads their following, or their close kin, to another part of the tribe's
@@ -17,6 +18,7 @@
 //! mostly stay within it or close by.
 
 use crate::food;
+use crate::herds;
 use crate::marriage;
 use crate::social;
 use crate::sim::SimId;
@@ -447,8 +449,13 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
     let others: Vec<usize> = camps(world).iter().map(|x| x.0).filter(|&c| c != here).collect();
     let efforts = wild::efforts_by_source(world, members);
     let need: f32 = members.iter().map(|&id| food::need(world, id)).sum();
+    let herd = herds::kept_by(world, members);
     let best_spot = best_worked(world);
-    let prospect = |world: &World, c: usize| prospect(world, members, &efforts, c, best_spot).min(ENOUGH * need);
+    let prospect = |world: &World, c: usize| {
+        // Nobody shrugs off animals dying, however much there is to eat.
+        let herds = herds::prospect(world, &herd, here, c);
+        (prospect(world, members, &efforts, c, best_spot) + herds.max(0.0)).min(ENOUGH * need) + herds.min(0.0)
+    };
     let now = prospect(world, here);
     let (stored, room) = (put_by(world, members), room(world, members));
     let lost = (stored - room).max(0.0);
@@ -462,15 +469,18 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
         if there <= BETTER * now {
             continue;
         }
-        let gain = (there - now) * HORIZON - MOVE_TIME * steps as f32 * now - lost;
+        let gain = (there - now) * HORIZON - MOVE_TIME * steps as f32 * now.max(0.0) - lost;
         if gain > 0.0 && best.is_none_or(|(_, g)| gain > g) {
             best = Some((c, gain));
         }
     }
     let rich = (world.land.fertility[here] >= 1.0) as usize;
+    let herders = herds::meat(&herd) > need;
     world.stats.camp_months[rich] += 1;
+    world.stats.herd_camp_months += herders as u32;
     let Some((to, _)) = best else { return };
     world.stats.camp_moves[rich] += 1;
+    world.stats.herd_camp_moves += herders as u32;
     let moving = (MOVE_TIME * distance(world, here, to) as f32).min(0.6);
     let keep = if stored > room { room / stored } else { 1.0 };
     world.stats.left_behind += (stored - room).max(0.0) as f64;
@@ -480,6 +490,7 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
         s.store *= keep;
         s.grain *= keep;
     }
+    herds::move_along(world, &herd, here, to);
 }
 
 #[cfg(test)]
@@ -562,6 +573,26 @@ mod tests {
         exhaust(&mut w, |c| c % 4 < 2);
         move_camp(&mut w, 5, &m);
         assert!(band_camp(&w) % 4 >= 2 && w.sim(m[0]).moving > 0.0, "to fresh land, {}", band_camp(&w));
+    }
+
+    #[test]
+    fn a_camp_follows_the_grass_for_its_herds() {
+        let after = |grazed: f32, herd: f32| {
+            let (mut w, m) = world();
+            pitch(&mut w, 5);
+            w.land.parcel_capacity = 2.0;
+            w.sim_mut(m[0]).herd = [herd, 0.0];
+            for c in (0..16).filter(|c| c % 4 < 2) {
+                w.land.grazed[c] = grazed;
+            }
+            move_camp(&mut w, 5, &m);
+            (band_camp(&w), w.sim(m[0]).herd[0], w.stats.herd_camp_moves)
+        };
+        assert_eq!(after(2.0, 0.0).0, 5, "nothing to gain without animals");
+        assert_eq!(after(0.0, 200.0).0, 5, "nor while there is grass");
+        let (camp, herd, moves) = after(2.0, 200.0);
+        assert!(camp != 5 && moves == 1, "to fresh pasture");
+        assert_eq!(herd, 200.0, "animals walk along");
     }
 
     #[test]

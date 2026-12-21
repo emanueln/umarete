@@ -148,7 +148,7 @@ settle. Plenty, nearby fields and large stores each make moving not worth it.
   who camps with them, and the chief's relief reaches the chief's camp.
 - Tribute is harder to collect the further off a camp is (divided by 1.1 for
   each step past the first).
-- A raid falls on one camp, the best stocked. Outside the good season those
+- A raid falls on one camp, the best stocked, animals included. Outside the good season those
   elsewhere turn out less, the further off the fewer.
 - Thieves, witnesses, suspects and teachers are found within 2 steps. Matches
   are mostly within a camp (a man meets women elsewhere 10% of months), and
@@ -344,8 +344,28 @@ like anything else brought home.
 **Passing on**: a wife's animals join her husband's. A child coming of age gets a
 quarter of a parent's herd if that is enough to start one. The dead's animals go
 to whoever would take their fields, and so do those of someone carried off.
-Refugees and bands that split off take theirs along. Raiders and thieves don't
-take animals yet.
+Refugees and bands that split off take theirs along.
+
+**Moving**: a camp choosing where to go counts what its herds would bring in at
+each spot, given the grass others' herds leave there, less the animals it would
+lose where there is too little, which matters to it even with plenty to eat.
+Animals walk, so unlike stores they don't hold a
+camp back. In practice pasture seldom runs short, and camps with herds move as
+rarely as the others.
+
+**Theft**: someone hungry may take as many animals as it takes to still their
+hunger (up to 2 months of food) and slaughter them; what is left over goes into
+their network's store. Someone greedy who knows how to keep animals, and wants
+more than they have, may drive off half as many as start a herd to add to their
+own. A thief with animals is seen 30% more often, and an owner misses them for
+sure once a fifth of the herd is gone. A convict gives back animals from their
+own herd, or their worth in food. An owner who gets no justice bears a grudge,
+which can end in blood (see Crime).
+
+**Raids**: animals count towards what makes a neighbour or a camp worth raiding.
+Raiders drive off up to half of a camp's animals, at most 5 food in meat (10
+goats) each. The leader gets a share, and so do those raiders who know how to
+keep animals or have some already.
 
 The pressure this is meant to create: poor land becomes worth more to those who
 can graze it, at the cost of the hunters sharing it. Each household gains by
@@ -368,12 +388,14 @@ up at once, one is picked at random), so a strong pull to raid one neighbour
 doesn't crowd out a war against another. All of the chances are scaled by the leader's
 ambition and by the odds of winning (squared), and damped by friendship:
 
-- **Raid**: driven by hunger at home, the neighbour's food stores and hostility.
+- **Raid**: driven by hunger at home, the neighbour's food stores and herds, and
+  hostility.
   The leader and their rallied following fight the defenders. Winners carry off
   half the neighbour's stores (up to 3 food per raider), which go into the
   leader's network store, and take up to 3 young **captives**, one per 4 raiders
   (see below). Raiders also carry off tools and garments, taking about a third
-  of what the losers hold and sharing it among the war party.
+  of what the losers hold and sharing it among the war party, and drive off
+  animals (see Herding).
 - **Fight over land**: driven by crowding and by how much better the neighbour's
   best border parcel is than the tribe's own land. While open land remains, only
   a parcel at least 20% better is worth a fight. The whole band turns out, and
@@ -1041,6 +1063,7 @@ them), drives people to take up to 2 months of food from the store of a network
 head, theirs or that of someone they know, or from a farming household's granary,
 and to eat it at once. Stolen grain is the household's loss, not their head's. Greed (ambition
 without generosity) drives them to take a tool or garment they know how to use.
+Animals are stolen for either reason (see Herding).
 A crop in its last 2 months before the harvest can be cut in the field, by anyone
 who camps within reach of it; the household's harvest is that much smaller, and
 what is paid back goes to its granary. The nearer the owner camps to the field,

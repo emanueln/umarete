@@ -10,6 +10,9 @@
 //! Nobody is told to herd: a household weighs the milk and meat a month of
 //! herding brings against what that month brings in foraging. It lives off the
 //! milk and the yearly increase and, when hungry, the herd itself.
+//!
+//! Animals walk, so a camp can take any number along when it leaves worn-out
+//! pasture. So can thieves and raiders, who drive them off.
 
 use crate::camp;
 use crate::farm;
@@ -85,6 +88,10 @@ const SMALL: f32 = 4.0;
 const PORTION: f32 = 0.25;
 /// Monthly chance someone living with a herd picks up how it is kept.
 const HERD_LEARN: f64 = 0.03;
+/// Most animals someone drives off from their own people, next to a herd just started.
+const DRIVEN: f32 = 0.5;
+/// Meat on the animals one raider can drive home.
+const DRIVE: f32 = 5.0;
 
 pub fn has_any(herd: &Herd) -> bool {
     herd.iter().any(|&n| n > 0.0)
@@ -141,6 +148,53 @@ pub fn survey(world: &mut World) {
                     (0..wild::SOURCES).for_each(|s| lost[s] = (lost[s] + share * kind.crowds[s]).min(0.9));
                 }
             }
+        }
+    }
+}
+
+/// The animals of everyone in a camp.
+pub fn kept_by(world: &World, members: &[SimId]) -> Herd {
+    std::array::from_fn(|k| members.iter().map(|&id| world.sim(id).herd[k]).sum())
+}
+
+/// What a kind of a camp's animals takes of the pasture around it, as a share.
+fn taken(world: &World, herd: &Herd, camp: usize, k: usize) -> (Vec<usize>, f32) {
+    let cells = range(&world.land, &world.tribe.cells, camp, world.cfg.camps);
+    let supply: f32 = cells.iter().map(|&c| pasture(&world.land, c, k)).sum();
+    let share = if supply > 0.0 { herd[k] * KINDS[k].feed / supply } else { 0.0 };
+    (cells, share)
+}
+
+/// Food a camp's herds would bring in a month if it moved from one parcel to
+/// another, less what it would lose in animals short of pasture.
+pub fn prospect(world: &World, herd: &Herd, here: usize, there: usize) -> f32 {
+    let mut food = 0.0;
+    for k in (0..SPECIES).filter(|&k| herd[k] > 0.0) {
+        // Their own grazing goes with them; that of others stays.
+        let own: Vec<_> = (0..SPECIES).filter(|&j| herd[j] > 0.0).map(|j| taken(world, herd, here, j)).collect();
+        let (mut eaten, mut supply) = (0.0, 0.0);
+        for c in range(&world.land, &world.tribe.cells, there, world.cfg.camps) {
+            let grass = pasture(&world.land, c, k);
+            let mine: f32 = own.iter().filter(|(cells, _)| cells.contains(&c)).map(|o| o.1).sum();
+            supply += grass;
+            eaten += (world.land.grazed[c] - mine).max(0.0) * grass;
+        }
+        let brought: f32 = (0..SPECIES).map(|j| taken(world, herd, there, j).1).sum();
+        let pressure = if supply > 0.0 { eaten / supply + brought } else { 10.0 };
+        food += herd[k] * (growth(k, pressure) * KINDS[k].meat + milk(k, pressure));
+    }
+    food
+}
+
+/// A camp has moved: its herds graze around the new spot from now on.
+pub fn move_along(world: &mut World, herd: &Herd, from: usize, to: usize) {
+    for k in (0..SPECIES).filter(|&k| herd[k] > 0.0) {
+        let (left, reached) = (taken(world, herd, from, k), taken(world, herd, to, k));
+        for c in left.0 {
+            world.land.grazed[c] = (world.land.grazed[c] - left.1).max(0.0);
+        }
+        for c in reached.0 {
+            world.land.grazed[c] += reached.1;
         }
     }
 }
@@ -419,6 +473,95 @@ pub fn produce(world: &mut World, members: &[SimId]) -> Vec<f32> {
         .collect()
 }
 
+/// Whoever holds the animals of someone's household.
+pub fn keeper(world: &World, id: SimId) -> Option<SimId> {
+    std::iter::once(id).chain(marriage::spouses(world.sim(id))).find(|&p| world.sim(p).alive && has_any(&world.sim(p).herd))
+}
+
+/// The animal a hungry thief would get most from, how many they would need
+/// to still this hunger, and the food in it that they need.
+pub fn prey(herd: &Herd, hunger: f32) -> Option<(usize, f32, f32)> {
+    let options = (0..SPECIES).filter(|&k| herd[k] >= 1.0).map(|k| {
+        let n = (hunger / KINDS[k].meat).ceil().min(herd[k].floor());
+        (k, n, hunger.min(n * KINDS[k].meat))
+    });
+    options.max_by(|a, b| a.2.total_cmp(&b.2).then(b.0.cmp(&a.0)))
+}
+
+/// How many of each kind someone would drive off to add to a herd of their
+/// own: a few, if they know how to keep them and want more than they have.
+pub fn covets(world: &World, id: SimId) -> Herd {
+    if !world.cfg.husbandry || !tech::knows(world.sim(id).knows, Tech::Husbandry) {
+        return [0.0; SPECIES];
+    }
+    let Some(adults) = farm::household(world, id) else { return [0.0; SPECIES] };
+    let (own, camp) = (keeper(world, id).map_or([0.0; SPECIES], |k| world.sim(k).herd), world.sim(id).camp);
+    std::array::from_fn(|k| {
+        let n = (DRIVEN * KINDS[k].start).ceil();
+        let small = own[k] < SMALL * KINDS[k].start;
+        if small && wanted(world, &adults, k, pressure(world, camp, k)) >= own[k] + n { n } else { 0.0 }
+    })
+}
+
+/// Someone drives off animals: to join the thief's own, or to be eaten.
+/// Returns the meat on them.
+pub fn drive_off(world: &mut World, from: SimId, k: usize, n: f32, to: Option<SimId>) -> f32 {
+    let left = world.sim(from).herd[k] - n;
+    world.sim_mut(from).herd[k] = if left < 1.0 { 0.0 } else { left };
+    if let Some(to) = to {
+        world.sim_mut(to).herd[k] += n;
+    }
+    n * KINDS[k].meat
+}
+
+/// Give back stolen animals from a household's own, and what is still owed in food.
+pub fn give_back(world: &mut World, from: SimId, to: SimId, k: usize, n: f32) -> f32 {
+    let back = keeper(world, from).map_or(0.0, |keeper| {
+        let back = n.min(world.sim(keeper).herd[k]);
+        drive_off(world, keeper, k, back, Some(to));
+        back
+    });
+    (n - back) * KINDS[k].meat
+}
+
+/// Raiders drive off up to this share of a beaten camp's animals, as many as
+/// they can handle. The leader and those who know how to keep animals share them.
+pub fn plunder(world: &mut World, victims: &[SimId], party: &[SimId], leader: SimId, share: f32) -> Herd {
+    let herd = kept_by(world, victims);
+    let raiders: Vec<SimId> = party.iter().copied().filter(|&id| world.sim(id).alive).collect();
+    let worth = meat(&herd) * share;
+    if worth <= 0.0 || raiders.is_empty() {
+        return [0.0; SPECIES];
+    }
+    let part = share * (raiders.len() as f32 * DRIVE / worth).min(1.0);
+    for &id in victims {
+        for n in world.sim_mut(id).herd.iter_mut() {
+            let left = *n * (1.0 - part);
+            *n = if left < 1.0 { 0.0 } else { left };
+        }
+    }
+    let keeps = |id: SimId| tech::knows(world.sim(id).knows, Tech::Husbandry) || has_any(&world.sim(id).herd);
+    let takers: Vec<SimId> = std::iter::once(leader).chain(raiders.into_iter().filter(|&id| id != leader && keeps(id))).collect();
+    let driven: Herd = herd.map(|n| n * part);
+    for k in 0..SPECIES {
+        // Not so many ways that nobody gets enough to breed from.
+        let ways = ((driven[k] / KINDS[k].start) as usize).clamp(1, takers.len());
+        for &id in &takers[..ways] {
+            world.sim_mut(id).herd[k] += driven[k] / ways as f32;
+        }
+        world.stats.animals_raided[k] += driven[k] as f64;
+    }
+    world.sim_mut(leader).prestige += meat(&driven) * 0.25;
+    world.stats.herd_raids += 1;
+    driven
+}
+
+/// Animals in words, if there are any to speak of.
+pub fn count(herd: &Herd) -> Option<String> {
+    let kinds: Vec<String> = (0..SPECIES).filter(|&k| herd[k] >= 1.0).map(|k| format!("{:.0} {}", herd[k], NAMES[k])).collect();
+    (!kinds.is_empty()).then(|| kinds.join(" and "))
+}
+
 /// Someone come of age gets a share of a parent's herd, if it is large enough
 /// to divide.
 pub fn set_up_house(world: &mut World, id: SimId) {
@@ -653,6 +796,47 @@ mod tests {
         w.activate(0);
         leave_behind(&mut w, 0, m[1]);
         assert_eq!((w.sim(m[1]).herd[0], w.sim(m[2]).herd[0]), (0.0, 100.0));
+    }
+
+    #[test]
+    fn herds_do_better_on_pasture_nobody_else_grazes() {
+        let (mut w, m) = world();
+        w.cfg.camps = true;
+        w.tribe.cells = (0..16).collect();
+        w.land.fertility.fill(1.0);
+        w.land.weather.fill(1.0);
+        w.land.grazed.fill(0.0);
+        w.sim_mut(m[0]).herd = [100.0, 0.0];
+        let herd = kept_by(&w, &m);
+        // Its own grazing around camp 0 is no reason to leave...
+        let (_, own) = taken(&w, &herd, 0, 0);
+        for c in taken(&w, &herd, 0, 0).0 {
+            w.land.grazed[c] = own;
+        }
+        let stay = prospect(&w, &herd, 0, 0);
+        let alone = herd[0] * yields(0, own);
+        assert!((stay - alone).abs() < 1e-3, "{stay} {alone}");
+        // ...but that of others is.
+        w.land.grazed[0] += 3.0;
+        assert!(prospect(&w, &herd, 0, 0) < 0.5 * stay && prospect(&w, &herd, 0, 15) > 0.9 * stay);
+        let before = w.land.grazed[15];
+        move_along(&mut w, &herd, 0, 15);
+        assert!(w.land.grazed[15] > before && (w.land.grazed[0] - 3.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn raiders_drive_off_what_they_can_handle_and_share_it_with_other_herders() {
+        let (mut w, m) = world();
+        w.sim_mut(m[0]).herd = [1000.0, 0.0];
+        w.sim_mut(m[2]).knows = 0;
+        let driven = plunder(&mut w, &m[..1], &m[1..], m[1], 0.5);
+        assert!((meat(&driven) - 3.0 * DRIVE).abs() < 1e-3);
+        assert!((w.sim(m[0]).herd[0] + driven[0] - 1000.0).abs() < 1e-2);
+        assert_eq!(w.sim(m[2]).herd[0], 0.0, "doesn't know how to keep them");
+        assert!((w.sim(m[1]).herd[0] + w.sim(m[3]).herd[0] - driven[0]).abs() < 1e-3 && w.sim(m[3]).herd[0] > 0.0);
+        // Never more than their share of a small herd.
+        w.sim_mut(m[0]).herd = [20.0, 0.0];
+        assert!((plunder(&mut w, &m[..1], &m[1..], m[1], 0.5)[0] - 10.0).abs() < 1e-3);
     }
 
     #[test]

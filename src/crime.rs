@@ -2,7 +2,7 @@
 //!
 //! Nobody is born a thief. Hunger, their own or their children's, drives people
 //! to take food from someone's store, granary or ripening field; greed (ambition without generosity) to
-//! take a tool or garment they could use. Loyalty, kinship and the fear of
+//! take a tool or garment they could use, or a few animals for a herd of their own. Loyalty, kinship and the fear of
 //! being caught hold them back.
 //!
 //! A theft may be seen, more likely in a close-knit tribe, but a witness may
@@ -18,6 +18,7 @@ use crate::politics;
 use crate::culture;
 use crate::farm;
 use crate::genes::Trait;
+use crate::herds;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::social;
 use crate::tech::{self, Artifact};
@@ -87,6 +88,11 @@ const KILLING_SEVERITY: f32 = 0.25;
 /// Extra chance of being seen robbing a field right by its owner's camp. It
 /// falls with every step between the two.
 const FIELD_WATCH: f32 = 0.4;
+/// Extra chance of being seen with someone else's animals: they are watched,
+/// and hard to hide.
+const HERD_WATCH: f32 = 0.3;
+/// Share of a herd that has to be gone for its owner to be sure of it.
+const MISSED: f32 = 0.2;
 /// How noisy a fight is: what it adds to the chance that someone sees it.
 const NOISE: f32 = 0.3;
 /// Grudges against someone who got away with it, the judge who let them, and
@@ -104,6 +110,8 @@ enum Deed {
     Grain(f32),
     /// A ripening crop, cut before the household that sowed it could.
     Crops { food: f32, cell: usize },
+    /// Animals of a kind, to eat or to keep.
+    Animals { kind: usize, n: f32, eat: bool },
     Goods(Artifact),
     Beating,
     Killing,
@@ -116,9 +124,17 @@ impl Deed {
             Deed::Food(_) | Deed::Goods(_) => "theft",
             Deed::Grain(_) => "stealing grain",
             Deed::Crops { .. } => "robbing a field",
+            Deed::Animals { .. } => "stealing animals",
             Deed::Beating => "beating someone",
             Deed::Killing => "murder",
         }
+    }
+}
+
+impl Deed {
+    /// Why someone robbed like this would bear a grudge.
+    fn cause(self) -> Cause {
+        if matches!(self, Deed::Animals { .. }) { Cause::Rustled } else { Cause::Robbed }
     }
 }
 
@@ -217,7 +233,8 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
     let greed = GREED * s.t(Trait::Ambition) / 100.0 * (1.0 - s.t(Trait::Generosity) / 100.0);
     let coveted: Vec<Artifact> =
         Artifact::ALL.into_iter().filter(|&a| tech::knows(s.knows, a.tech()) && !tech::has(&s.goods, a)).collect();
-    if hunger <= 0.0 && (greed <= 0.0 || coveted.is_empty()) {
+    let herd_wanted = if greed > 0.0 { herds::covets(world, id) } else { Default::default() };
+    if hunger <= 0.0 && (greed <= 0.0 || coveted.is_empty() && !herds::has_any(&herd_wanted)) {
         return None;
     }
     let near: Vec<SimId> = adults.iter().copied().filter(|&x| camp::within_reach(world, id, x)).collect();
@@ -271,6 +288,17 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
             }
         }
     }
+    if hunger > 0.0 {
+        for &x in known.iter().filter(|&&x| world.sim(x).alive) {
+            let Some(herder) = herder_within_reach(world, members, id, x) else { continue };
+            let Some((kind, n, food)) = herds::prey(&world.sim(herder).herd, hunger.min(CARRY)) else { continue };
+            let freedom = 1.0 - bond(world, id, herder);
+            let appeal = food * freedom * (1.0 - HERD_WATCH);
+            if food >= WORTHWHILE && best.as_ref().is_none_or(|b| appeal > b.1) {
+                best = Some((animal_theft(world, id, herder, kind, n, true), appeal, freedom));
+            }
+        }
+    }
     let mut drive = hunger / (1.0 + hunger);
     if best.is_none() {
         drive = greed;
@@ -282,20 +310,61 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
             }
         }
     }
+    if best.as_ref().is_none_or(|b| matches!(b.0.deed, Deed::Goods(_))) && herds::has_any(&herd_wanted) {
+        for &x in known.iter().filter(|&&x| world.sim(x).alive) {
+            let Some(herder) = herder_within_reach(world, members, id, x) else { continue };
+            let herd = world.sim(herder).herd;
+            let Some(kind) = (0..herds::SPECIES).find(|&k| herd_wanted[k] > 0.0 && herd[k] >= herd_wanted[k]) else { continue };
+            let freedom = 1.0 - bond(world, id, herder);
+            let appeal = freedom * (1.0 - HERD_WATCH);
+            if best.as_ref().is_none_or(|b| appeal > b.1) {
+                best = Some((animal_theft(world, id, herder, kind, herd_wanted[kind], false), appeal, freedom));
+            }
+        }
+    }
     let (offence, _, freedom) = best?;
     // The starving care less about what may happen to them.
     let fear = (seen_chance(world) + offence.exposed) * world.tribe.customs[culture::HARSHNESS] / (1.0 + hunger);
     Some((offence, THEFT_RATE * drive * freedom * (1.0 - fear)))
 }
 
+/// Who holds the animals of someone a thief knows, if the thief could get at them.
+fn herder_within_reach(world: &World, members: &[SimId], thief: SimId, known: SimId) -> Option<SimId> {
+    let herder = herds::keeper(world, known)?;
+    let open = !farm::same_household(world, herder, thief) && camp::within_reach(world, thief, herder) && members.binary_search(&herder).is_ok();
+    open.then_some(herder)
+}
+
+fn animal_theft(world: &World, culprit: SimId, victim: SimId, kind: usize, n: f32, eat: bool) -> Offence {
+    let noticed = (n / world.sim(victim).herd[kind] / MISSED).min(1.0);
+    Offence { culprit, victim, deed: Deed::Animals { kind, n, eat }, noticed, exposed: HERD_WATCH }
+}
+
 pub fn seen_chance(world: &World) -> f32 {
     SEEN_BASE + SEEN_COHESION * world.tribe.cohesion
 }
 
-/// Stolen food is eaten at once, by the thief and then their children.
+/// Stolen food is eaten at once, by the thief and then their children. What is
+/// left of a slaughtered animal goes into their network's store.
 fn steal(world: &mut World, members: &[SimId], offence: &Offence) {
     world.sim_mut(offence.culprit).thefts += 1;
     match offence.deed {
+        Deed::Animals { kind, n, eat: false } => {
+            world.stats.food_stolen += herds::drive_off(world, offence.victim, kind, n, Some(offence.culprit));
+            world.stats.food_thefts += 1;
+            world.stats.animal_thefts += 1;
+            world.stats.animals_stolen += n;
+        }
+        Deed::Animals { kind, n, .. } => {
+            let meat = herds::drive_off(world, offence.victim, kind, n, None);
+            let left = eat(world, members, offence.culprit, meat);
+            let keeper = camp::leader_of(world, offence.culprit);
+            world.sim_mut(keeper).store += left;
+            world.stats.food_thefts += 1;
+            world.stats.food_stolen += meat;
+            world.stats.animal_thefts += 1;
+            world.stats.animals_stolen += n;
+        }
         Deed::Food(food) | Deed::Grain(food) | Deed::Crops { food, .. } => {
             match offence.deed {
                 Deed::Grain(_) => {
@@ -310,14 +379,7 @@ fn steal(world: &mut World, members: &[SimId], offence: &Offence) {
                 }
                 _ => world.sim_mut(offence.victim).store -= food,
             }
-            let mut left = food;
-            let mouths: Vec<SimId> = std::iter::once(offence.culprit).chain(children(world, members, offence.culprit)).collect();
-            for id in mouths {
-                let sim = world.sim_mut(id);
-                let eaten = sim.starvation.max(0.0).min(left);
-                sim.starvation -= eaten;
-                left -= eaten;
-            }
+            eat(world, members, offence.culprit, food);
             world.stats.food_thefts += 1;
             world.stats.food_stolen += food;
         }
@@ -328,6 +390,19 @@ fn steal(world: &mut World, members: &[SimId], offence: &Offence) {
         }
         Deed::Beating | Deed::Killing => unreachable!("not a theft"),
     }
+}
+
+/// A thief and their children eat until they are no longer hungry. Returns what is left.
+fn eat(world: &mut World, members: &[SimId], thief: SimId, food: f32) -> f32 {
+    let mut left = food;
+    let mouths: Vec<SimId> = std::iter::once(thief).chain(children(world, members, thief)).collect();
+    for id in mouths {
+        let sim = world.sim_mut(id);
+        let eaten = sim.starvation.max(0.0).min(left);
+        sim.starvation -= eaten;
+        left -= eaten;
+    }
+    left
 }
 
 /// Someone was beaten or killed in the active tribe. In the `open`, as in a
@@ -464,7 +539,7 @@ fn accuse(world: &mut World, offence: &Offence, accused: SimId, evidence: f32) -
             wronged(world, accused, offence);
         } else {
             world.sim_mut(offence.victim).grievance += INJUSTICE;
-            violence::resent(world, offence.victim, accused, UNPUNISHED, Cause::Robbed);
+            violence::resent(world, offence.victim, accused, UNPUNISHED, offence.deed.cause());
         }
         return Verdict::NoJudge;
     };
@@ -478,7 +553,7 @@ fn accuse(world: &mut World, offence: &Offence, accused: SimId, evidence: f32) -
         if judge != offence.victim && world.sim(offence.victim).alive {
             world.sim_mut(offence.victim).grievance += INJUSTICE;
             if !matches!(offence.deed, Deed::Beating) {
-                violence::resent(world, offence.victim, accused, UNPUNISHED, Cause::Robbed);
+                violence::resent(world, offence.victim, accused, UNPUNISHED, offence.deed.cause());
             }
             if social::close_kin(world.sim(judge), world.sim(accused)) {
                 violence::resent(world, offence.victim, judge, UNFAIR, Cause::Judged);
@@ -631,7 +706,7 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
     }
 }
 
-/// Give back a stolen artifact, or its worth in food. The convict's network
+/// Give back a stolen artifact or animals, or their worth in food. The convict's network
 /// pays from its store and they owe it, then they pay from their own grain and
 /// reserves. What they can't pay is lost. Food goes back where it came from:
 /// the store of the victim's network, or for grain, their own granary, even
@@ -647,6 +722,7 @@ fn repay(world: &mut World, accused: SimId, offence: &Offence) {
             return;
         }
         Deed::Goods(_) => ARTIFACT_PRICE,
+        Deed::Animals { kind, n, .. } => herds::give_back(world, accused, offence.victim, kind, n),
     };
     let to_granary = matches!(offence.deed, Deed::Grain(_) | Deed::Crops { .. });
     let payer = camp::leader_of(world, accused);
@@ -968,6 +1044,40 @@ mod tests {
         w.sim_mut(m[0]).grain = 5.0;
         repay(&mut w, m[0], &offence);
         assert_eq!((w.sim(m[1]).grain, w.sim(m[0]).grain), (CARRY, 5.0 - CARRY), "the household gets it back");
+    }
+
+    #[test]
+    fn the_hungry_steal_animals_to_eat_and_herders_to_keep() {
+        let (mut w, m) = world();
+        w.cfg.husbandry = true;
+        w.sim_mut(m[1]).herd = [40.0, 0.0];
+        w.sim_mut(m[0]).starvation = 1.2;
+        let mut members = m.clone();
+        members.sort_unstable();
+        let (offence, _) = temptation(&mut w, &[m[1]], &members, m[0]).expect("tempted");
+        assert!(matches!(offence.deed, Deed::Animals { kind: 0, n: 3.0, eat: true }), "{:?}", offence.deed);
+        steal(&mut w, &members, &offence);
+        assert_eq!((w.sim(m[1]).herd[0], w.sim(m[0]).starvation), (37.0, 0.0));
+        assert!((w.sim(m[0]).store - 0.3).abs() < 1e-5, "the rest is kept");
+        // One who eats well steals only to have a herd, and knowing how to keep it.
+        w.sim_mut(m[0]).brought = 0.5;
+        assert!(temptation(&mut w, &[m[1]], &members, m[0]).is_none());
+        w.sim_mut(m[0]).knows |= tech::with(&[tech::Tech::Husbandry]);
+        w.sim_mut(m[0]).labour = 1.0;
+        let (offence, _) = temptation(&mut w, &[m[1]], &members, m[0]).expect("tempted");
+        assert!(matches!(offence.deed, Deed::Animals { eat: false, .. }));
+        steal(&mut w, &members, &offence);
+        assert_eq!((w.sim(m[1]).herd[0], w.sim(m[0]).herd[0]), (33.0, 4.0));
+        // Whoever is found out gives them back; one they've lost, they pay for.
+        w.sim_mut(m[0]).herd[0] = 3.0;
+        repay(&mut w, m[0], &offence);
+        assert_eq!((w.sim(m[1]).herd[0], w.sim(m[0]).herd[0]), (36.0, 0.0));
+        assert!((w.stats.restitution - 0.3).abs() < 1e-5, "all the food they had: {}", w.stats.restitution);
+        // Someone who can do nothing about it bears a grudge.
+        w.sim_mut(m[0]).traits.set(Trait::Strength, 100.0);
+        w.sim_mut(m[1]).traits.set(Trait::Strength, 1.0);
+        assert_eq!(accuse(&mut w, &offence, m[0], TESTIMONY), Verdict::NoJudge);
+        assert!(w.sim(m[1]).grudges.iter().any(|g| g.against == m[0] && g.cause == Cause::Rustled));
     }
 
     #[test]

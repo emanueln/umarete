@@ -504,6 +504,16 @@ fn print_herds(world: &World) {
         "Over the run: {} herds tamed, {} started with a gift, {} passed to an heir",
         s.herds_tamed, s.herds_given, s.herds_inherited
     );
+    let raided: Vec<String> = herds::NAMES.iter().zip(s.animals_raided).map(|(name, n)| format!("{n:.0} {name}")).collect();
+    println!("{} raids drove off {}; thieves took {:.0} animals", s.herd_raids, raided.join(" and "), s.animals_stolen);
+    let (months, moves): (u32, u32) = (s.camp_months.iter().sum(), s.camp_moves.iter().sum());
+    println!(
+        "Camps with more than a month of meat on the hoof moved {} times in {:.0} years of camping, others {} in {:.0}",
+        s.herd_camp_moves,
+        s.herd_camp_months as f32 / 12.0,
+        moves - s.herd_camp_moves,
+        (months - s.herd_camp_months) as f32 / 12.0
+    );
     for (k, name) in herds::NAMES.iter().enumerate() {
         println!(
             "  {name}: {:.0} food in milk; {:.0} slaughtered for {:.0} food, {:.0} lost for want of pasture",
@@ -751,13 +761,15 @@ fn print_crime(world: &World) {
     let thefts = s.food_thefts + s.goods_thefts;
     println!("--------CRIME----------------");
     println!(
-        "Thefts: {} of food ({:.0} in all; {} from granaries, {:.0} of grain; {} from fields before the harvest, {:.0} of crops), {} of tools and clothes; {:.1} a year per 100 adults",
+        "Thefts: {} of food ({:.0} in all; {} from granaries, {:.0} of grain; {} from fields before the harvest, {:.0} of crops; {} of animals, {:.0} head), {} of tools and clothes; {:.1} a year per 100 adults",
         s.food_thefts,
         s.food_stolen,
         s.grain_thefts,
         s.grain_stolen,
         s.crop_thefts,
         s.crops_stolen,
+        s.animal_thefts,
+        s.animals_stolen,
         s.goods_thefts,
         thefts_per_100(thefts, s.adult_months.iter().sum())
     );

@@ -505,6 +505,15 @@ pub struct Stats {
     pub herds_tamed: u32,
     pub herds_given: u32,
     pub herds_inherited: u32,
+    /// Animals stolen from their own people, and driven off in raids, with how
+    /// many raids brought some home.
+    pub animal_thefts: u32,
+    pub animals_stolen: f32,
+    pub animals_raided: [f64; herds::SPECIES],
+    pub herd_raids: u32,
+    /// Months camps with more than a month of meat on the hoof spent, and how often they moved.
+    pub herd_camp_months: u32,
+    pub herd_camp_moves: u32,
     pub first_herd: Option<(u32, String)>,
     pub plots_cleared: u32,
     pub plots_inherited: u32,

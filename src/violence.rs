@@ -72,6 +72,8 @@ const MIN_BAND: usize = 4;
 pub enum Cause {
     /// Robbed, and the thief got away with it.
     Robbed,
+    /// Robbed of animals, and the thief got away with it.
+    Rustled,
     /// Punished for nothing, or denied justice.
     Judged,
     /// Beaten, in a quarrel or a fight for power.
@@ -415,6 +417,7 @@ fn kill(world: &mut World, id: SimId, killer: SimId, known: bool, why: String) {
 fn reason(world: &World, id: SimId, target: SimId, grudge: Grudge) -> String {
     match grudge.cause {
         Cause::Robbed => " over a theft that went unpunished".to_string(),
+        Cause::Rustled => " over stolen animals".to_string(),
         Cause::Judged => " over an injustice".to_string(),
         Cause::Beaten => " in return for a beating".to_string(),
         Cause::Killed(dead) => {

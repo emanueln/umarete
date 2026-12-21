@@ -300,9 +300,14 @@ fn land_motive(world: &World, a: usize, b: usize) -> Option<(usize, f32)> {
     (want > 0.0).then_some((cell, want))
 }
 
-/// Food a raid could carry off: everything its networks and farmers have stored.
+/// Food a raid could carry off: everything its networks and farmers have stored,
+/// and the animals it keeps.
 fn stores(world: &World, t: usize) -> f32 {
-    world.tribes[t].members.iter().map(|&id| world.sim(id).store + world.sim(id).grain).sum::<f32>()
+    world.tribes[t].members.iter().map(|&id| riches(world.sim(id))).sum::<f32>()
+}
+
+fn riches(s: &Sim) -> f32 {
+    s.store + s.grain + herds::meat(&s.herd)
 }
 
 /// How much a camp's palisade multiplies its defenders' combat power.
@@ -557,7 +562,7 @@ fn war_stage(world: &mut World, a: usize) {
             if won && world.sim(leader).alive {
                 world.stats.raids_won += 1;
                 let (loot_before, captives_before) = (world.stats.loot, world.stats.captives);
-                plunder(world, a, b, target, leader, &party);
+                let driven = plunder(world, a, b, target, leader, &party);
                 let gone = massacre(world, a, b, target, &party, &customs);
                 let mut text = format!("{led} led the {attackers} in a raid on the {attacked}");
                 let (food, taken) = (world.stats.loot - loot_before, world.stats.captives - captives_before);
@@ -568,6 +573,10 @@ fn war_stage(world: &mut World, a: usize) {
                     (true, n) => text += &format!(" and carried off {food} and {n} captive{}", if n == 1 { "" } else { "s" }),
                     (false, 0) => {}
                     (false, n) => text += &format!(" and carried off {n} captive{}", if n == 1 { "" } else { "s" }),
+                }
+                if let Some(animals) = herds::count(&driven) {
+                    let and = if robbed || taken > 0 { ", and" } else { " and" };
+                    text += &format!("{and} drove off {animals}");
                 }
                 if gone {
                     text += &format!(". Nobody was left of the {attacked}");
@@ -709,7 +718,8 @@ fn massacre(world: &mut World, a: usize, b: usize, target: Option<usize>, party:
 /// Food goes into the raid leader's network store and grain into their own
 /// granary, where it can serve as seed; goods are
 /// shared among the surviving raiders, and captives become the leader's bound clients.
-fn plunder(world: &mut World, a: usize, b: usize, target: Option<usize>, leader: SimId, party: &[SimId]) {
+/// Returns the animals driven off.
+fn plunder(world: &mut World, a: usize, b: usize, target: Option<usize>, leader: SimId, party: &[SimId]) -> herds::Herd {
     let raiders = party.iter().filter(|&&id| world.sim(id).alive).count();
     let victims = in_camp(world, b, target);
     let available: f32 = victims.iter().map(|&id| world.sim(id).store + world.sim(id).grain).sum();
@@ -731,6 +741,7 @@ fn plunder(world: &mut World, a: usize, b: usize, target: Option<usize>, leader:
         world.stats.loot += take;
     }
 
+    let driven = herds::plunder(world, &victims, party, leader, LOOT_SHARE);
     let goods = strip_goods(world, &victims);
     hand_out_goods(world, party, goods);
 
@@ -775,9 +786,10 @@ fn plunder(world: &mut World, a: usize, b: usize, target: Option<usize>, leader:
             }
         }
     }
+    driven
 }
 
-/// The camp a raid falls on: the one with most put by.
+/// The camp a raid falls on: the one with most put by, or on the hoof.
 fn camp_raided(world: &World, t: usize) -> Option<usize> {
     if !world.cfg.camps {
         return None;
@@ -786,7 +798,7 @@ fn camp_raided(world: &World, t: usize) -> Option<usize> {
     for &id in &world.tribes[t].members {
         let s = world.sim(id);
         if s.alive && s.is_born() && s.camp != camp::NO_CAMP {
-            *stored.entry(s.camp).or_default() += s.store + s.grain;
+            *stored.entry(s.camp).or_default() += riches(s);
         }
     }
     stored.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))).map(|x| x.0)
@@ -1575,6 +1587,18 @@ mod tests {
         assert_eq!(w.sim(woman).partner, Some(leader), "the single leader takes her as a wife");
         assert_eq!(w.sim(woman).patron, Some(leader));
         assert!(w.sim(woman).is_bound(w.month));
+    }
+
+    #[test]
+    fn herds_draw_raiders_and_change_hands() {
+        let mut w = two_tribes();
+        let (victims, raiders) = (w.tribes[0].members.clone(), w.tribes[1].members.clone());
+        let poor = stores(&w, 0);
+        w.sim_mut(victims[0]).herd = [40.0, 0.0];
+        assert!((stores(&w, 0) - poor - 20.0).abs() < 1e-3);
+        let driven = plunder(&mut w, 1, 0, None, raiders[0], &raiders);
+        assert_eq!((driven[0], w.sim(victims[0]).herd[0], w.sim(raiders[0]).herd[0]), (20.0, 20.0, 20.0));
+        assert_eq!(w.stats.herd_raids, 1);
     }
 
     #[test]
