@@ -96,14 +96,20 @@ pub fn inherited(parents: &[&Sim], tribe: Customs, tradition: f32, rng: &mut imp
     clamp(views.map(|v| if spread > 0.0 { v + rng.gen_range(-spread..=spread) } else { v }))
 }
 
+/// How much more division of labour a woman wants per share of her usual work
+/// she can't do: 0.3 in the last month of pregnancy.
+const MOTHER_INTEREST: f32 = 0.6;
+
 /// What a sim wants the customs to be: their views, bent by self-interest.
 /// A man of high standing gains from polygyny, a low one loses wives to it;
-/// a strong woman loses by being kept from hunting and fighting; a man without
+/// a strong woman loses by being kept from hunting and fighting; one slowed by
+/// pregnancy or a baby gains when men take on the heavy work; a man without
 /// a wife may find one among the enemy's women if they live.
 pub fn preference(sim: &Sim, standing: Option<f32>) -> Customs {
     let mut p = sim.norms;
     if sim.is_female() {
         p[DIVISION] -= STRENGTH_INTEREST * (sim.t(Trait::Strength) - 50.0) / 50.0;
+        p[DIVISION] += MOTHER_INTEREST * (1.0 - sim.labour);
     } else {
         if let Some(s) = standing {
             p[POLYGYNY] += STANDING_INTEREST * (s - 0.5) * 2.0;
@@ -194,6 +200,34 @@ pub fn hunting_weight(sim: &Sim, division: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pregnant_and_nursing_women_want_work_divided() {
+        let cfg = crate::world::Config {
+            capacity: 100.0,
+            grid: 4,
+            founding_tribes: 1,
+            starting_population: 1,
+            years: 0,
+            election: crate::politics::ElectionMethod::Tournament,
+            forced_policy: None,
+            challenges: false,
+            mutation_rate: 0.01,
+            spoilage: 0.05,
+        };
+        let mut w = World::new(cfg, 1);
+        w.activate(0);
+        let id = w.tribe.members[0];
+        let s = w.sim_mut(id);
+        s.sex = crate::sim::Sex::Female;
+        s.traits.set(Trait::Strength, 50.0);
+        s.norms = [0.4; COUNT];
+        assert!((preference(s, None)[DIVISION] - 0.4).abs() < 1e-6);
+        s.labour = 0.5;
+        assert!((preference(s, None)[DIVISION] - 0.7).abs() < 1e-6);
+        s.labour = 0.8;
+        assert!((preference(s, None)[DIVISION] - 0.52).abs() < 1e-6);
+    }
 
     #[test]
     fn concessions_and_gaps() {

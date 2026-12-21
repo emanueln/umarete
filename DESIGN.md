@@ -275,7 +275,8 @@ way towards their patron's, so networks become blocs of opinion. What a sim
 *wants* is their view bent by self-interest: a man of high standing (see
 Marriage) wants up to 0.3 more polygyny, a man of low standing up to 0.3 less;
 a strong woman wants less division of labour (0.3 less per 50 points of
-strength above 50), a weak one more; a man without a wife wants up to 0.2 more
+strength above 50), a weak one more; a pregnant or nursing woman wants more of it,
+as far as she can't do her usual work (up to 0.3 at the end of pregnancy); a man without a wife wants up to 0.2 more
 of the enemy's women spared. When networks compare customs, the four war customs
 weigh a quarter as much as polygyny and division, which touch everyday life.
 
