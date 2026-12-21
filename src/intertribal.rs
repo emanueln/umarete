@@ -15,7 +15,7 @@ use crate::{exchange, farm, herds, life, marriage};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
 use crate::tech::Artifact;
-use crate::world::{Branch, ChronicleKind, Ending, World, people, person};
+use crate::world::{Aim, Battle, Branch, ChronicleKind, Ending, World, people, person};
 use rand::Rng;
 use rand::seq::SliceRandom;
 use std::collections::HashSet;
@@ -568,6 +568,15 @@ fn war_stage(world: &mut World, a: usize) {
         }
     }
     record_farm_battle(world, a, b, ap, dp, won);
+    let fought = {
+        let (aim, at) = match attack {
+            Attack::Raid => (Aim::Raid, target),
+            Attack::Land(cell) => (Aim::Land, Some(cell)),
+            Attack::Conquest => (Aim::Conquest, main_camp(world, b)),
+        };
+        let from = Some(world.sim(leader).camp).filter(|&c| c != camp::NO_CAMP);
+        from.zip(at).map(|(from, at)| Battle { aim, from, at, against: world.tribes[b].id, won })
+    };
     let their_id = world.tribes[b].id;
     // A tribe that comes to kill makes worse enemies than one that hits and runs.
     world.shift_relation(my_id, their_id, -RAID_HOSTILITY * (0.5 + customs[culture::FEROCITY]));
@@ -596,10 +605,10 @@ fn war_stage(world: &mut World, a: usize) {
                 if gone {
                     text += &format!(". Nobody was left of the {attacked}");
                 }
-                world.chronicle_battle(mark, ChronicleKind::War, if gone { 3 } else { 2 }, my_id, text);
+                world.chronicle_battle(mark, ChronicleKind::War, if gone { 3 } else { 2 }, my_id, text, fought);
             } else {
                 let text = format!("{led} led the {attackers} in a raid on the {attacked} and was beaten off");
-                world.chronicle_battle(mark, ChronicleKind::War, 2, my_id, text);
+                world.chronicle_battle(mark, ChronicleKind::War, 2, my_id, text, fought);
             }
         }
         Attack::Land(cell) => {
@@ -622,10 +631,10 @@ fn war_stage(world: &mut World, a: usize) {
                 } else {
                     format!("{led} won land for the {attackers} from the {attacked}")
                 };
-                world.chronicle_battle(mark, ChronicleKind::War, 1, my_id, text);
+                world.chronicle_battle(mark, ChronicleKind::War, 1, my_id, text, fought);
             } else if !won {
                 let text = format!("{led} led the {attackers} against the {attacked} for land and lost");
-                world.chronicle_battle(mark, ChronicleKind::War, 1, my_id, text);
+                world.chronicle_battle(mark, ChronicleKind::War, 1, my_id, text, fought);
             }
         }
         Attack::Conquest => {
@@ -634,11 +643,11 @@ fn war_stage(world: &mut World, a: usize) {
                 record_loss(world, a, b);
                 absorb(world, a, b, leader, &party, &customs);
                 let text = format!("{led} of the {attackers} conquered the {attacked}");
-                world.chronicle_battle(mark, ChronicleKind::War, 3, my_id, text);
+                world.chronicle_battle(mark, ChronicleKind::War, 3, my_id, text, fought);
             } else {
                 world.stats.conquests_failed += 1;
                 let text = format!("{led} of the {attackers} tried to conquer the {attacked} and failed");
-                world.chronicle_battle(mark, ChronicleKind::War, 3, my_id, text);
+                world.chronicle_battle(mark, ChronicleKind::War, 3, my_id, text, fought);
             }
         }
     }
@@ -828,6 +837,15 @@ fn camp_raided(world: &World, t: usize) -> Option<usize> {
         }
     }
     stored.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))).map(|x| x.0)
+}
+
+/// The camp where most of a tribe lives.
+fn main_camp(world: &World, t: usize) -> Option<usize> {
+    let mut people: std::collections::BTreeMap<usize, usize> = Default::default();
+    for s in world.tribe_population(&world.tribes[t]).filter(|s| s.camp != camp::NO_CAMP) {
+        *people.entry(s.camp).or_default() += 1;
+    }
+    people.into_iter().max_by_key(|&(cell, n)| (n, std::cmp::Reverse(cell))).map(|x| x.0)
 }
 
 /// Members of a tribe in one camp, or all of them.

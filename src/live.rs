@@ -99,7 +99,9 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         list(&world.tribes, |t| tribe(world, t)),
         list(world.chronicle.iter().skip(events), |e| {
             let kind = KINDS.iter().position(|&k| k == e.kind).expect("listed");
-            format!("[{},{kind},{},{},{}]", e.month, e.rank, e.tribe, text(&told(world, &e.text)))
+            // A battle as `[aim, from, at, against, won, fallen]`.
+            let battle = e.battle.map(|b| format!("[{},{},{},{},{},{}]", b.aim as u8, b.from, b.at, b.against, b.won as u8, e.fallen.len()));
+            format!("[{},{kind},{},{},{},{}]", e.month, e.rank, e.tribe, text(&told(world, &e.text)), or_null(battle))
         }),
         list(world.stats.yearly.iter().skip(years), |y| y.population.to_string()),
     )
@@ -179,6 +181,20 @@ mod tests {
         assert_eq!(told(&w, "a {p0} of {t0}"), format!("a {} of {}", w.sim(0).name, w.lineage[0].name));
         let late = view(&w, w.chronicle.len(), w.stats.yearly.len());
         assert!(late.contains("\"events\":[]") && late.contains("\"years\":[]"), "only what is new");
+    }
+
+    #[test]
+    fn battles_are_told_with_where_they_were() {
+        let mut w = World::new(Config { years: 80, ..Config::default() }, 7);
+        w.run();
+        let battles: Vec<_> = w.chronicle.iter().filter_map(|e| e.battle.map(|b| (e.tribe, b))).collect();
+        assert!(!battles.is_empty());
+        for (tribe, b) in &battles {
+            assert!(b.from < w.land.len() && b.at < w.land.len() && b.against != *tribe);
+        }
+        let (tribe, b) = battles[0];
+        let shown = format!("[{},{},{},{},{},", b.aim as u8, b.from, b.at, b.against, b.won as u8);
+        assert!(view(&w, 0, 0).contains(&shown), "{tribe}: {shown}");
     }
 
     #[test]

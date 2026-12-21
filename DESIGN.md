@@ -1418,7 +1418,9 @@ tribes by id (`{p12}`, `{t3}`), so two people of the same name are never mixed u
 `target/live.html`, that needs no server. The world runs in a worker so that it
 never holds up drawing. After each step the page asks for a view of the world as
 JSON (`live.rs`) and draws it (`live.html`): borders, camps, fields, herds, the
-peoples and the annals. A view only reads the world.
+peoples and the annals. A view only reads the world. Raids, fights over land and
+conquests are chronicled with where the attackers set out from and where they
+fell (`Battle`), so the page can show them.
 
 **The same seed gives the same world** in the browser and on the command line, to
 the last bit. That takes two things (see `maths.rs`): `exp`, `powf`, `ln` and

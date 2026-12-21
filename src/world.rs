@@ -678,6 +678,25 @@ impl ChronicleKind {
     }
 }
 
+/// What a tribe attacks another for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Aim {
+    Raid,
+    Land,
+    Conquest,
+}
+
+/// Where a battle was fought, for the map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Battle {
+    pub aim: Aim,
+    /// The parcel the attackers set out from, and the one they fell on.
+    pub from: usize,
+    pub at: usize,
+    pub against: u32,
+    pub won: bool,
+}
+
 /// One notable moment of the run.
 #[derive(Clone, Debug)]
 pub struct ChronicleEvent {
@@ -695,6 +714,8 @@ pub struct ChronicleEvent {
     pub fallen: Vec<SimId>,
     /// The feud it was part of (an index into `World::feuds`).
     pub feud: Option<usize>,
+    /// The battle it tells of, if it is known where that was.
+    pub battle: Option<Battle>,
 }
 
 /// How a chronicle text refers to someone, and to a tribe.
@@ -1140,7 +1161,7 @@ impl World {
 
     /// Record a notable moment for the chronicle page.
     pub fn chronicle(&mut self, kind: ChronicleKind, rank: u8, tribe: u32, text: String) {
-        self.chronicle.push(ChronicleEvent { month: self.month, kind, rank, tribe, text, fallen: Vec::new(), feud: None });
+        self.chronicle.push(ChronicleEvent { month: self.month, kind, rank, tribe, text, fallen: Vec::new(), feud: None, battle: None });
     }
 
     /// Whether this tribe's invention of a technique is chronicled as its first.
@@ -1210,10 +1231,11 @@ impl World {
     }
 
     /// Fold the deaths chronicled since `mark` into the event that follows them.
-    pub fn chronicle_battle(&mut self, mark: usize, kind: ChronicleKind, rank: u8, tribe: u32, text: String) {
+    pub fn chronicle_battle(&mut self, mark: usize, kind: ChronicleKind, rank: u8, tribe: u32, text: String, battle: Option<Battle>) {
         let fallen = self.chronicle.drain(mark..).flat_map(|e| e.fallen).collect();
         self.chronicle(kind, rank, tribe, text);
-        self.chronicle.last_mut().expect("just added").fallen = fallen;
+        let event = self.chronicle.last_mut().expect("just added");
+        (event.fallen, event.battle) = (fallen, battle);
     }
 
     /// Living, born members of a tribe.
@@ -1730,7 +1752,7 @@ mod tests {
         assert_eq!(w.chronicle.len(), before);
         w.kill_by(m[3], DeathCause::Raid, None, None);
         w.kill_by(m[4], DeathCause::Raid, None, None);
-        w.chronicle_battle(before, ChronicleKind::War, 2, 0, "A battle".into());
+        w.chronicle_battle(before, ChronicleKind::War, 2, 0, "A battle".into(), None);
         assert_eq!(w.chronicle.len(), before + 1);
         assert_eq!(w.chronicle[before].fallen, &m[3..5]);
     }
