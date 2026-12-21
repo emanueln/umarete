@@ -79,6 +79,17 @@ impl DeathCause {
     }
 }
 
+/// A heavy war artifact being worked on in free time, and for whom.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Project {
+    pub artifact: tech::Artifact,
+    pub progress: f32,
+    /// Who gets the finished item.
+    pub recipient: SimId,
+    /// The patron paying for it, or none if the builder is making it for themself.
+    pub payer: Option<SimId>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Sim {
     pub id: SimId,
@@ -144,8 +155,8 @@ pub struct Sim {
     pub free_time: f32,
     /// Martial skill built by training in free time, 0..1 (see `rest`).
     pub training: f32,
-    /// In-progress heavy war artifact and work months put into it (see `rest`, `tech`).
-    pub project: Option<(tech::Artifact, f32)>,
+    /// In-progress heavy war artifact (see `rest`, `tech`).
+    pub project: Option<Project>,
     /// Fields this sim's household works, and the grain they brought in.
     pub fields: Vec<Field>,
     pub grain: f32,

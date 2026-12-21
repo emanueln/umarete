@@ -209,7 +209,13 @@ the month an adult has left is free time. Adults with at least 0.15 months in
 reserve put it first into building any heavy war gear they know how to make
 (shields, armor, bronze weapons; see Technology), drawing the food cost from
 reserves as they work. An unfinished project paused when busy or hungry fades
-by 2% a month. Any free time left goes into **training for war** (driven by
+by 2% a month. **Patron commissions** of heavy gear work like those for tools:
+an adult with food to spare can pay a craftsman in their household or network
+from their store to build a shield, suit of armor or bronze weapon for them
+or for a client who knows how to use it. The price covers materials, upkeep
+and a wage of 0.1 food per work-month; the craftsman spends free time on the
+commission instead of their own gear, and the finished item goes to its
+recipient. Any free time left goes into **training for war** (driven by
 the tribe's ferocity, the hostility of its neighbours, the adult's ambition or
 loyalty, and whether custom has them fight), costing 0.12 food per full month
 of practice. Training builds martial skill (0 to 1), adding up to 80% combat
@@ -581,8 +587,9 @@ store, the craftsman spends the month and takes a wage in food, and the good
 goes to the commissioner's unclothed child, themselves, or a client who knows
 the craft. Patrons can thus arm and dress their households, and a skill pays
 even before its own tools are made. Heavy war gear (shields, armor and bronze
-weapons) cannot be built in a single crafting month or commissioned; it is
-worked on over months of free time (see Enough). Goods wear out monthly: tools
+weapons) is not built in a single crafting month: it is worked on over months
+of free time, either by the holder or on a patron's commission (see Enough).
+Goods wear out monthly: tools
 have a 1/72 chance per unit, garments 1/36, shields and armor 1/120, and bronze
 weapons 1/180, and are replaced as needed.
 

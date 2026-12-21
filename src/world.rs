@@ -468,6 +468,10 @@ pub struct Stats {
     /// Artifacts commissioned from craftsmen, and food paid to them in wages.
     pub commissions: u32,
     pub commission_wages: f32,
+    /// Heavy war artifacts commissioned by patrons for themselves and for
+    /// clients, and food paid from patrons' stores for them.
+    pub heavy_commissions: [u32; 2],
+    pub heavy_commission_food: f32,
     /// Gift partnerships formed across tribes, broken by a refusal to help,
     /// and the times (and food) a partner fed someone hungry.
     pub gift_partnerships: u32,

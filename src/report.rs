@@ -271,6 +271,10 @@ pub fn print_run(world: &World) {
     if world.cfg.war_prep {
         let [fw, fl] = s.farm_war;
         println!(
+            "Heavy commissions: {} for patrons themselves, {} for clients ({} food paid from stores)",
+            s.heavy_commissions[0], s.heavy_commissions[1], s.heavy_commission_food
+        );
+        println!(
             "War prep: farmers {:.0}% free ({:.1}% crafting, {:.1}% training, {:.2} heavy gear each) vs foragers {:.0}% free ({:.1}% crafting, {:.1}% training, {:.2} heavy gear each); built {} shields, {} armor, {} bronze weapons",
             100.0 * s.farmer_free / s.farmer_turns.max(1) as f64,
             100.0 * s.farmer_craft / s.farmer_turns.max(1) as f64,
@@ -565,7 +569,7 @@ pub fn print_comparison(worlds: &[World]) {
     let bn = (bw + bl).max(1) as f64;
     let (ft, gt) = (sumu64(&|s| s.farmer_turns).max(1) as f64, sumu64(&|s| s.forager_turns).max(1) as f64);
     println!(
-        "War & farming: land fights/conquests won by more-farming side {fw} of {} ({:.0}%); all battles (>=20% gap) {bw} of {} ({:.0}%), avg fighter power {:.0} vs {:.0}; built {} shields, {} armor, {} bronze weapons",
+        "War & farming: land fights/conquests won by more-farming side {fw} of {} ({:.0}%); all battles (>=20% gap) {bw} of {} ({:.0}%), avg fighter power {:.0} vs {:.0}; built {} shields, {} armor, {} bronze weapons; heavy commissions {} self / {} clients",
         fw + fl,
         pct(fw, fw + fl),
         bw + bl,
@@ -575,6 +579,8 @@ pub fn print_comparison(worlds: &[World]) {
         sum(&|s| s.heavy_built[0]),
         sum(&|s| s.heavy_built[1]),
         sum(&|s| s.heavy_built[2]),
+        sum(&|s| s.heavy_commissions[0]),
+        sum(&|s| s.heavy_commissions[1]),
     );
     println!(
         "Free time: farmers {:.1}% free ({:.2}% craft, {:.2}% train, {:.3} heavy gear) vs foragers {:.1}% free ({:.2}% craft, {:.2}% train, {:.3} heavy gear)",
