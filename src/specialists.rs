@@ -903,6 +903,7 @@ mod tests {
             warbands: false,
             bondage: false,
             castes: false,
+            tongues: false,
         }
     }
 
@@ -1967,7 +1968,8 @@ mod tests {
     fn switched_off_nothing_changes() {
         // What these worlds came to before there were specialists (at 9265b89, inventing as rarely as now, with intelligence
         // in the place of food skill).
-        for (seed, was) in [(7, 0x01a7_aaf9), (11, 0x8a62_02e4)] {
+        // Taken again when intelligence came to count toward breakthroughs.
+        for (seed, was) in [(7, 0x82d4_6aad), (11, 0x8a62_02e4)] {
             let mut w = World::new(Config { years: 40, ..before() }, seed);
             let mut fresh = w.specialist_rng.clone();
             w.run();

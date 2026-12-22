@@ -924,19 +924,23 @@ pub fn would_wed(world: &mut World, a: SimId, b: SimId) -> bool {
     world.belief_rng.gen_bool((1.0 - ENDOGAMY * devotion).clamp(0.0, 1.0) as f64)
 }
 
+/// The active tribe's chief, if they are devout and their people harsh enough to
+/// lean on those of other faiths, with the chief's faith and how devout they are.
+pub(crate) fn persecutor(world: &World) -> Option<(SimId, u32, f32)> {
+    if !world.cfg.belief || world.tribe.outcast.is_some() || world.tribe.customs[culture::HARSHNESS] < PERSECUTES_HARSH {
+        return None;
+    }
+    let chief = world.tribe.chief.map(|c| world.sim(c)).filter(|c| c.alive && c.faith != NO_FAITH)?;
+    let devotion = chief.norms[culture::FAITH];
+    (devotion >= PERSECUTES).then_some((chief.id, chief.faith, devotion))
+}
+
 /// A devout chief of a harsh people leans on someone who holds another faith. They
 /// give it up, or they pay for it and hold it against the chief; and where custom
 /// is harshest, some are driven out.
 pub fn persecution_stage(world: &mut World) {
-    if !world.cfg.belief || world.tribe.outcast.is_some() {
-        return;
-    }
     let harshness = world.tribe.customs[culture::HARSHNESS];
-    let Some(chief) = world.tribe.chief.map(|c| world.sim(c)).filter(|c| c.alive && c.faith != NO_FAITH) else { return };
-    let (ruler, faith, devotion) = (chief.id, chief.faith, chief.norms[culture::FAITH]);
-    if devotion < PERSECUTES || harshness < PERSECUTES_HARSH {
-        return;
-    }
+    let Some((ruler, faith, devotion)) = persecutor(world) else { return };
     let astray = |s: &&Sim| {
         s.alive && s.is_adult() && s.id != ruler && !s.is_bound(world.month) && s.faith != faith && s.faith != NO_FAITH && !marriage::married(s, ruler)
     };
@@ -2332,7 +2336,7 @@ mod tests {
     #[test]
     fn without_belief_the_world_is_as_it_was() {
         for (seed, before) in [(7, 0xa28c4c35u32), (11, 0x14bdb07e)] {
-            let cfg = Config { years: 40, belief: false, writing: false, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, ..Config::default() };
+            let cfg = Config { years: 40, belief: false, writing: false, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, ..Config::default() };
             let mut w = World::new(cfg, seed);
             for _ in 0..40 * 12 {
                 w.step_month();

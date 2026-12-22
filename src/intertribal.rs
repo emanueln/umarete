@@ -18,6 +18,7 @@ use crate::{exchange, farm, herds, life, marriage, politics};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
 use crate::tech::Artifact;
+use crate::tongue;
 use crate::urban;
 use crate::world::{Aim, Battle, Branch, ChronicleKind, Ending, Tribe, World, people, person};
 use rand::Rng;
@@ -1458,6 +1459,8 @@ pub(crate) fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, pa
     politics::end_reign(world);
     world.activate(b);
 
+    let spoken = world.tribes[b].language.clone();
+    tongue::remember(world, &spoken);
     let members = std::mem::take(&mut world.tribes[b].members);
     warbands::conquered(world, &members);
     let (loser_id, winner_id, month) = (world.tribes[b].id, world.tribes[a].id, world.month);
@@ -1765,6 +1768,8 @@ fn take_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
         world.chronicle(ChronicleKind::Tribe, 1, to, text);
         return;
     }
+    let spoken = world.tribes[a].language.clone();
+    tongue::remember(world, &spoken);
     let cells = std::mem::take(&mut world.tribes[a].cells);
     for &c in &cells {
         world.land.owner[c] = to;
@@ -1936,6 +1941,7 @@ mod tests {
             warbands: false,
             bondage: false,
             castes: false,
+            tongues: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -2389,6 +2395,7 @@ mod tests {
             warbands: false,
             bondage: false,
             castes: false,
+            tongues: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();

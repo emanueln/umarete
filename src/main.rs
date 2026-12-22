@@ -113,6 +113,11 @@ struct Cli {
     /// and their apprentices.
     #[arg(long)]
     no_castes: bool,
+
+    /// Nobody has a mother tongue of their own: conquered peoples leave no
+    /// minorities who speak differently, and nobody resents foreign rule for it.
+    #[arg(long)]
+    no_tongues: bool,
     /// Big tribes hold together as well as small ones, custom alone picks the
     /// next chief from the last one's people, and nobody leaves over it.
     #[arg(long)]
@@ -212,6 +217,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         warbands: !cli.no_warbands,
         bondage: !cli.no_bondage,
         castes: !cli.no_castes,
+        tongues: !cli.no_tongues,
         breakups: !cli.no_breakups,
         joining: !cli.no_joining,
         outcasts: !cli.no_outcasts && !cli.no_camps,
@@ -332,5 +338,11 @@ mod tests {
     fn castes_can_be_switched_off() {
         let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).castes;
         assert!(on(&[]) && on(&["--no-bondage"]) && !on(&["--no-castes"]));
+    }
+
+    #[test]
+    fn tongues_can_be_switched_off() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).tongues;
+        assert!(on(&[]) && on(&["--no-castes"]) && !on(&["--no-tongues"]));
     }
 }

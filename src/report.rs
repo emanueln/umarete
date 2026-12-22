@@ -8,6 +8,7 @@ use crate::culture;
 use crate::genes::{self, Trait};
 use crate::diet;
 use crate::herds;
+use crate::names;
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sim, ages};
 use crate::skills;
@@ -569,6 +570,9 @@ pub fn print_run(world: &World) {
         if world.cfg.bondage {
             println!("{:<13} {}", "", bondage_line(world, t));
         }
+        if world.cfg.tongues {
+            println!("{:<13} {}", "", tongue_line(world, t));
+        }
     }
 }
 
@@ -639,6 +643,29 @@ fn bondage_line(world: &World, tribe: &crate::world::Tribe) -> String {
         return "none bound".into();
     }
     format!("bondage: {}", parts.join(", "))
+}
+
+/// What those in a tribe who do not speak its language speak instead.
+fn tongue_line(world: &World, tribe: &crate::world::Tribe) -> String {
+    let mut speakers = [0u32; names::FAMILY_COUNT];
+    for s in world.tribe_population(tribe).filter(|s| s.alive && s.is_born()) {
+        speakers[s.tongue as usize] += 1;
+    }
+    let all = speakers.iter().sum();
+    let mut minorities: Vec<(usize, u32)> = speakers.into_iter().enumerate().filter(|&(f, n)| n > 0 && f != tribe.language.family).collect();
+    if minorities.is_empty() {
+        return "one tongue".into();
+    }
+    minorities.sort_by_key(|&(_, n)| std::cmp::Reverse(n));
+    let parts: Vec<String> = minorities
+        .into_iter()
+        .map(|(f, n)| {
+            let share = pct(n, all);
+            let share = if share < 0.5 { "<1".to_string() } else { format!("{share:.0}") };
+            format!("{share}% {}", names::family_name_of(f))
+        })
+        .collect();
+    format!("minority tongues: {}", parts.join(", "))
 }
 
 /// How often camps move, by how they live.
@@ -1363,6 +1390,19 @@ fn print_crime(world: &World) {
             b.revolt_deaths
         );
     }
+    if world.cfg.tongues {
+        let t = &s.tongues;
+        println!(
+            "Tongues: {} took up their tribe's tongue and {} of foreign speech grew up with it; {} left over their speech; {}, {} of them won; {} went over to their chief's tongue and {} took up another than the one they came from",
+            if t.assimilated == 1 { "1 person".to_string() } else { format!("{} people", t.assimilated) },
+            if t.raised_in_majority == 1 { "1 child".to_string() } else { format!("{} children", t.raised_in_majority) },
+            if t.ethnic_splits == 1 { "1 people".to_string() } else { format!("{} peoples", t.ethnic_splits) },
+            some(t.uprisings as usize, "uprising"),
+            t.uprisings_won,
+            some(t.language_shifts as usize, "tribe"),
+            some(t.revivals as usize, "new tribe")
+        );
+    }
     if world.cfg.turf {
         let t = &s.turf;
         println!(
@@ -1519,7 +1559,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     for name in skills::NAMES {
         write!(out, ",skill_{name}")?;
     }
-    write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini,priests,monuments,scribes,records_mean,titled_plots,untitled_plots,villages,towns,filth_mean,sanitation_mean,warbands,warband_warriors,warchiefs,slaves,indentured,concubines")?;
+    write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini,priests,monuments,scribes,records_mean,titled_plots,untitled_plots,villages,towns,filth_mean,sanitation_mean,warbands,warband_warriors,warchiefs,slaves,indentured,concubines,minority_share,mixed_tribes,assimilated,ethnic_splits")?;
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -1586,6 +1626,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             write!(out, ",{},{},{:.3},{:.3}", y.villages, y.towns, y.filth_mean, y.sanitation_mean)?;
             write!(out, ",{},{},{}", y.warbands, y.warband_warriors, y.warchiefs)?;
             write!(out, ",{},{},{}", y.slaves, y.indentured, y.concubines)?;
+            write!(out, ",{:.3},{},{},{}", y.minority_share, y.mixed_tribes, y.assimilated, y.ethnic_splits)?;
             writeln!(out)?;
         }
     }

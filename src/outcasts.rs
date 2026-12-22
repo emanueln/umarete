@@ -18,6 +18,7 @@ use crate::land::NO_OWNER;
 use crate::marriage;
 use crate::sim::{DeathCause, SimId};
 use crate::social;
+use crate::tongue;
 use crate::violence::{self, Cause};
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
@@ -312,7 +313,10 @@ fn find_open_land(world: &mut World, t: usize) {
 /// longer count on anyone else's ground.
 pub fn settle(world: &mut World, t: usize) {
     let Some(outcast) = world.tribes[t].outcast.take() else { return };
+    let spoken = world.tribes[t].language.family;
     become_people(world, t, outcast.from);
+    let (id, speaks) = (world.tribes[t].id, world.tribes[t].language.family);
+    tongue::tell_revival(world, id, speaks, outcast.from, spoken);
     world.stats.outcasts_settled += 1;
     if let Some(founder) = head(world, t) {
         belief::liberation_faith(world, t, founder, false);
@@ -324,7 +328,8 @@ fn become_people(world: &mut World, t: usize, from: u32) {
     let id = world.tribes[t].id;
     let own: Vec<usize> = (0..world.land.len()).filter(|&c| world.land.owner[c] == id).collect();
     world.tribes[t].cells = own;
-    let language = world.tribes[t].language.drift(&mut world.rng);
+    let (spoken, members) = (world.tribes[t].language.clone(), world.tribes[t].members.clone());
+    let language = tongue::daughter(world, &spoken, &members);
     world.tribes[t].name = world.name_tribe(&language);
     world.tribes[t].language = language;
     world.found_people(t, from);

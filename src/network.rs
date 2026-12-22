@@ -20,6 +20,7 @@ use crate::genes::Trait;
 use crate::social::{self, Factions, NONE};
 use crate::sim::SimId;
 use crate::specialists;
+use crate::tongue;
 use crate::world::World;
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -141,7 +142,7 @@ pub fn update_grievance(world: &mut World, f: &Factions, networks: &[Network]) {
         let independent = own.boss.is_none();
         let customs = if independent { tribal } else { networks[f.root[own.head] as usize].customs };
         let above = own.boss.map(|b| f.adults[b]).or(chief);
-        let unfair = specialists::resentment(world, &held, id, above, own.hunger);
+        let unfair = specialists::resentment(world, &held, id, above, own.hunger) + tongue::foreign_rule(world, id);
         let sim = world.sim_mut(id);
         let taken = if independent && chief.is_some() { TRIBUTE_GRIEVANCE * sim.taken } else { 0.0 };
         sim.grievance = sim.grievance * GRIEVANCE_DECAY + own.hunger + taken + customs_grievance(own.customs, customs) + unfair;
@@ -222,7 +223,7 @@ pub fn act(world: &mut World, f: &Factions, networks: &[Network]) {
             if social::close_kin(head, world.sim(id)) {
                 s *= 1.0 + kin_bias;
             }
-            s
+            s * tongue::own_kind(world, id, head.id)
         };
         let mut best: Option<usize> = None;
         let mut best_score = score(current);
@@ -393,6 +394,7 @@ mod tests {
             warbands: false,
             bondage: false,
             castes: false,
+            tongues: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

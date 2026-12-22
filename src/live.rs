@@ -12,6 +12,7 @@ use crate::chronicle::{KINDS, list, or_null, text};
 use crate::diet;
 use crate::herds;
 use crate::land::NO_OWNER;
+use crate::names::{self, FAMILY_COUNT};
 use crate::sim::{Sim, SimId};
 use crate::specialists::{self, Role};
 use crate::tech::{self, Tech};
@@ -119,8 +120,11 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let slaves = held(&bondage::is_slave);
     let indentured = held(&|s| s.bond.is_some_and(|b| matches!(b.kind, Kind::Debt | Kind::Penal)));
     let concubines = held(&|s| s.concubine_of.is_some());
+    // What the tribe speaks, and who in it speaks otherwise.
+    let tongue = if world.cfg.tongues { names::family_name_of(t.language.family) } else { "" };
+    let tongues = minority_tongues(world, t.language.family, &people);
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -135,6 +139,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
         t.chief_since,
         t.cohesion,
         bands.len(),
+        text(tongue),
         t.chiefdom,
         t.surplus,
         doing(Role::Smith),
@@ -152,6 +157,22 @@ fn tribe(world: &World, t: &Tribe) -> String {
         settlements(Tier::Town),
         camps(world, t)
     )
+}
+
+/// The tongues some of a tribe's people speak besides its own, as `[family, %]`,
+/// the most spoken first.
+fn minority_tongues(world: &World, own: usize, people: &[&Sim]) -> String {
+    let mut n = [0; FAMILY_COUNT];
+    for s in people.iter().filter(|_| world.cfg.tongues) {
+        n[s.tongue as usize] += 1;
+    }
+    let mut others: Vec<(usize, usize)> = n.into_iter().enumerate().filter(|&(f, n)| f != own && n > 0).collect();
+    others.sort_by_key(|&(_, n)| std::cmp::Reverse(n));
+    // Even a single speaker in a large tribe is not nobody.
+    list(others, |(f, n)| {
+        let share = (100.0 * n as f32 / people.len() as f32).round().max(1.0);
+        format!("[{},{share:.0}]", text(names::family_name_of(f)))
+    })
 }
 
 /// The monuments there are to see, by parcel: those of which enough stands.
@@ -511,6 +532,38 @@ mod tests {
                 "\"slaves\":0,\"indentured\":0,\"concubines\":0,"
             };
             assert!(shown.contains(told), "{shown}");
+        }
+    }
+
+    #[test]
+    fn a_view_tells_of_tongues_only_when_enabled() {
+        for enabled in [true, false] {
+            let mut w = World::new(Config { tongues: enabled, ..Config::default() }, 3);
+            let own = w.tribes[0].language.family;
+            let (first, second) = ((own + 1) % FAMILY_COUNT, (own + 2) % FAMILY_COUNT);
+            let ids: Vec<SimId> = w.tribe_population(&w.tribes[0]).map(|s| s.id).collect();
+            for &id in &ids {
+                w.sim_mut(id).tongue = own as u8;
+            }
+            w.sim_mut(ids[0]).tongue = first as u8;
+            for &id in &ids[1..4] {
+                w.sim_mut(id).tongue = second as u8;
+            }
+            let shown = tribe(&w, &w.tribes[0]);
+            let told = if enabled {
+                let share = |n: usize| (100.0 * n as f32 / ids.len() as f32).round().max(1.0);
+                format!(
+                    "\"tongue\":{},\"tongues\":[[{},{:.0}],[{},{:.0}]],",
+                    text(names::family_name_of(own)),
+                    text(names::family_name_of(second)),
+                    share(3),
+                    text(names::family_name_of(first)),
+                    share(1),
+                )
+            } else {
+                "\"tongue\":\"\",\"tongues\":[],".to_string()
+            };
+            assert!(shown.contains(&told), "{shown}");
         }
     }
 

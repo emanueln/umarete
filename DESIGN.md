@@ -15,7 +15,7 @@ Fifteen traits:
 
 | Trait | Effect |
 | --- | --- |
-| `intelligence` | Knowing the land and what it offers (all foraging effort, and aptitude at small game and plants); how fast practice builds skill (0.5x to 1.5x); picking up techniques from others; keeping records; being taken on as an apprentice |
+| `intelligence` | Knowing the land and what it offers (all foraging effort, and aptitude at small game and plants); how fast practice builds skill (0.5x to 1.5x); picking up techniques from others; keeping records; being taken on as an apprentice; with `inventiveness`, the odds that tinkering ends in a breakthrough |
 | `attractiveness` | Mate choice; appeal in votes |
 | `libido` | Lowers how picky a sim is about partners; the couple's libido raises the chance to conceive |
 | `strength` | Hunting (more food); duel damage; combat power. Costs food (metabolism) |
@@ -27,7 +27,7 @@ Fifteen traits:
 | `parental_investment` | Food held back for one's own children; spacing between births |
 | `fertility` | Chance to conceive (0.5x to 1.5x), but a faster-ageing body |
 | `kin_preference` | Favour relatives as patrons, in votes, in fights and in sharing; kin-first chiefs; less teaching of outsiders and less welcome for refugees; a kin-centred tribe attacks related tribes less, and fights them more gently and strangers more fiercely, and a relative among the attackers may save a defeated person |
-| `inventiveness` | Tinkering (time and food) for a tiny chance of inventing a technique: original breakthroughs, not learning what others know |
+| `inventiveness` | How often a sim tinkers (time and food) and, averaged with `intelligence`, the tiny chance of inventing a technique: original breakthroughs, not learning what others know |
 | `tradition` | How closely a child's views of the customs keep to their parents': at 0 they stray by up to ±0.3, at 100 not at all |
 | `dimorphism` | Expressed only in men: +0.4 strength per point. Women carry and pass it on |
 
@@ -868,6 +868,9 @@ Bondage).
 **Who leads**: priests of the tribe's faith have a say in who follows a dead chief,
 and heads mind what a claimant believes (see Leadership).
 
+A shared faith also brings people to take up their tribe's tongue sooner and
+softens foreign rule, and a different one does the opposite (see Tongues).
+
 Everything here draws from its own random stream (`World::belief_rng`).
 `--no-belief` turns all of this off.
 
@@ -1368,8 +1371,10 @@ materials when the tribe's custom allows it and their store can pay; the
 tinkerer's food debt is left alone. Whether valuing innovation pays is left for
 the simulation to answer. It is aimed
 at a random technique the sim doesn't know but could (its prerequisites known),
-and succeeds with a chance of `0.000009 × ease × (inventiveness / 50)²`. At ease 1
-and inventiveness 50, about one in two hundred and thirty of those who tinkered
+and succeeds with a chance of `0.000009 × ease × (mind / 50)²`, where mind is the
+average of inventiveness and intelligence: inventiveness alone sets how often
+someone tinkers, both together how often it comes to something. At ease 1,
+inventiveness 50 and intelligence 50, about one in two hundred and thirty of those who tinkered
 all their life get there. Four farming tribes come upon some two new things in
 150 years, so inventions arrive over centuries rather than decades.
 Animal husbandry, writing and sanitation each have their own roll, on top of the
@@ -1458,10 +1463,140 @@ women's and tribe names (Norse *-ulf*, *-hild*, *-ings*; Turkic *-temur*,
 *-gul*, *-lar*; Slavic *-omir*, *-ava*, *-ichi*...). A language takes part of
 its family's sounds and a few of its endings, so people of one tribe sound
 alike. A band that splits off takes the language with it and a sound or two
-drifts, so related tribes sound related and usually share a name ending. About
-one daughter band in 12 shifts to a neighbouring family (Norse to Finnic, Slavic
-to Turkic...), keeping some of its old sounds, so a large world ends up with
-several language groups. The report shows each tribe's family.
+drifts, so related tribes sound related and usually share a name ending. Only
+people carry a language into another family (see Tongues). With `--no-tongues`,
+about one daughter band in 12 (8%) instead shifts to a neighbouring family
+(Norse to Finnic, Slavic to Turkic...), keeping some of its old sounds. The
+report shows each tribe's family.
+
+## Tongues
+
+Everyone has a **mother tongue** (`Sim::tongue`), one of the nine families under
+Names, and every tribe has a language of its own. Founders speak their tribe's.
+Those a tribe conquers, captures or takes in bring theirs along, and until they
+give it up they are a people within a people. The code is in `src/tongue.rs`.
+
+The world also keeps how each family was last spoken by a people of its own
+(`World::dialects`): at the founding, and when a tribe is conquered, dies out,
+joins another or goes over to another tongue. A family spoken by the tribe at hand is
+taken from that tribe. One that no people has left a record of is made up
+afresh.
+
+### Birth
+
+A child of parents who speak alike, or with one parent known, takes that tongue.
+Where the parents differ:
+
+| Child of | Takes |
+| --- | --- |
+| a concubine and her owner | the father's, 75% |
+| one parent who speaks the tribe's language and one who doesn't | the tribe's side, 70% |
+| two parents who both speak other tongues | either, evenly |
+
+A child who would grow up with a foreign tongue may be **raised in the
+majority's** all the same, with a chance of
+`0.25 × (1 - min(2.5 × share, 0.8))`, where share is that of the tribe's adults
+who speak the child's tongue. It is 0.3 times that if the mother is bound, and
+1.4 times that if the mother (or, without one, the father) holds the tribe's
+faith. A child of another tongue than the tribe's is named in it.
+
+### Giving a tongue up
+
+Each month everyone born in a tribe who speaks otherwise may take up its tongue,
+except the chief and priests. Outcasts in the wild keep theirs. The chance is
+`0.25% × (1.25 - tradition/150)`, times each of these that holds:
+
+| | |
+| --- | --- |
+| younger than 25 | 2 |
+| holds the tribe's faith | 1.8 |
+| holds another faith | 0.45 |
+| among their own | `1 - min(2 × share, 0.8)` |
+| a spouse, holder of a concubine or patron speaks the tribe's | 1.6 |
+| a spouse or holder of a concubine speaks their own | 0.5 |
+| bound | 0.4 |
+| holds another faith than a chief who persecutes (see Belief) | 0.5 |
+
+The share is of adults who speak as they do, in the tribe or in their own network
+if it has at least 4 adults and the share there is higher; a child goes by their
+mother's network. A shared faith is so a **bridge**: with it people come over
+four times as fast as across a faith divide, and under a persecutor eight times.
+
+A whole tribe sometimes **shifts** instead: if the chief speaks another tongue
+than the tribe, and at least 15 adults are free and at least 65% of the free
+adults speak the chief's, the tribe's language becomes that one.
+
+### Foreign rule
+
+Someone whose tongue is not the chief's (without a chief, the tribe's) gains
+**grievance** each month of `0.03 × (0.5 + harshness)`. It is 1.6 times that if
+their faith differs from the chief's, and halved if they share it. It is halved
+again if a marriage ties them to the chief: they or the head of their network is
+married to the chief, or the two networks are allied by marriage. Outcasts feel
+none of it.
+
+People also keep to their own kind:
+
+| | |
+| --- | --- |
+| choosing a patron, or a rival network to defect to | 1.35 times the appeal if they speak alike |
+| marrying within the tribe | a woman of another tongue is passed over with a chance of `0.25 × (0.5 + the pair's mean tradition / 100)` |
+| who should lead | 0.25 more liking for a hopeful who speaks alike, 0.25 less otherwise |
+| answering a claim to the seat | resistance 0.1 less if the claimant speaks alike, 0.2 more otherwise |
+| being drawn to a captain | 1.4 times if they speak alike, 0.55 otherwise |
+| captain or patron | the captain counts 1.5 times as much if only the captain speaks as they do |
+| a captain taking the seat | 1.4 times as keen against a chief of another tongue, and 1.3 times that if of another faith |
+
+### Breaking away
+
+**Separatists.** A network head outside the ruling faction, with at least one
+follower, grievance of 0.85 or more and another tongue than the chief's thinks of
+leaving, unless they are bound, married to the chief or one of the chief's hired
+fighters, or the tribe is a band of outcasts. Those of the same tongue
+with grievance of 0.5 or more go along, if they head their own network or follow
+someone who speaks otherwise. They leave if at least 4 adults would go and 4
+stay, and most of those going (households included) speak the head's tongue,
+with the usual chance for a faction split (see Leadership), but without needing
+grievance above 1. Failing that, the network may still split off by itself in
+the usual way.
+
+**Wars of independence.** A captain with a war party (see Warbands) may rise
+against a chief of another tongue, to lead their people out rather than take the
+seat. It takes a tribe with at least two parcels, and a captain who is free to
+leave as above, is in reach of the chief (in the same camp, or with the whole
+tribe gathered) and either has grievance of 0.6 or more, or
+follows the chief while holding another faith or living under harshness of 0.6 or
+more. With them go the aggrieved of their tongue as above, and those of their
+sworn who speak it and are aggrieved (0.5) or would put their captain before
+their patron. At least 4 adults must go and 4 stay, and most of those going must
+speak the captain's tongue. The monthly chance is 2% times `0.5 + grievance` (grievance at most 2),
+times `0.5 + harshness`, times 1.5 against a chief of another faith, times their
+side's strength over the chief's (at most 2). Risings come before coups and
+challenges, at most one a month in a tribe, and `--no-challenges` or
+`--no-warbands` stops them.
+
+The captain leaves their patron and it is fought like any challenge. Winners
+found a tribe of their own, with relations to the old one 0.6 lower. A beaten
+captain who lives may be forgiven, by the usual chance after a failed challenge,
+and is otherwise driven out. When one is forgiven, the captain and those who rose
+with them go back to the patrons they had, or to the chief if they no longer can.
+
+**Revivals.** A band that parts from a tribe speaks what most of its adults do.
+If that is the old tribe's family, its language drifts a little within the
+family. If not, it takes up its own, from `World::dialects`, so a conquered
+people's language can come back generations after its last tribe fell. This
+holds for splits, won wars of independence, freedmen who found a tribe after a
+revolt, and outcasts who settle (those who split off in the wild keep the old
+speech until then).
+
+The report gives each tribe's minority tongues and totals who took up their
+tribe's tongue, who left over theirs, the risings, the shifts and the revivals.
+The CSV has `minority_share`, `mixed_tribes` (a tenth or more speak otherwise),
+`assimilated` and `ethnic_splits` columns. Chance here is drawn from a stream of
+its own (`World::tongue_rng`), apart from what is shared with the rest, such as
+contests and splits. `--no-tongues` turns it all off: nobody has a mother tongue
+of their own, everyone is named in their tribe's language, nothing above applies,
+and a daughter band's speech drifts as under Names.
 
 ## A month
 
@@ -1654,7 +1789,9 @@ How much someone would like another to lead adds up:
 
 Each free priest of the tribe's faith also has a say, and counts for up to 4 adults
 at the tribe's most devout. On top of all the above they like a hopeful of that
-faith by `1.5 × (devotion - 0.3)`, and one of another faith 0.9 less.
+faith by `1.5 × (devotion - 0.3)`, and one of another faith 0.9 less. Speech
+counts too, here and in claims, and a people under a chief of another tongue may
+leave or rise (see Tongues).
 
 Custom (`--election`) speaks for the strongest (`tournament`), the oldest
 (`elder`), the last chief's eldest child and less for the others (`hereditary`),
@@ -2089,6 +2226,10 @@ other. An employer with two fit fighters who leads no warband forms a **guard**
 of them, unless they are bound, a priest, a gang's leader or sworn to someone
 else. A sworn fighter who is let go stays with their comrades instead of seeking
 service abroad.
+
+Speech sways who swears to a captain and how keen one is to unseat a foreign
+chief, and a captain may lead their own people out in a war of independence (see
+Tongues).
 
 Warbands draw their chances from their own random stream (`World::warband_rng`).
 `--no-warbands` turns them off: nobody swears to a captain, and there is no
@@ -2699,7 +2840,9 @@ peoples and the annals. A warband is drawn as a crimson pennant beside its
 captain's camp, gold-tipped when the captain is chief, and a tribe's panel lists
 its warbands: who leads each, how many, their cohesion, raids and battles won. A
 tribe's panel also has a **Bondage** row: its slaves, the concubines among them,
-and the indentured, who work off a debt or a fine (see Bondage). A
+and the indentured, who work off a debt or a fine (see Bondage). With tongues,
+it has a **Speaks** row for the tribe's language family and a **Minority
+tongues** row with each other tongue's share of its people (see Tongues). A
 view only reads the world. A tribe's "Know how to" lists
 what at least a fifth of its adults know, and any learned craft that at least
 one adult knows. Raids, fights over land and

@@ -12,6 +12,7 @@ use crate::heirs;
 use crate::network::{self, Network};
 use crate::social::{self, Factions, kin_join_chance, kin_of};
 use crate::specialists;
+use crate::tongue;
 use crate::warbands;
 use crate::world::{ChronicleKind, World, people, person};
 use clap::ValueEnum;
@@ -133,7 +134,7 @@ const SPLIT_THRESHOLD: f32 = 1.0;
 /// Monthly chance a hopelessly outmatched, aggrieved faction leaves.
 const SPLIT_RATE: f64 = 0.05;
 /// Adults a faction needs to leave, and that must stay behind.
-const MIN_SPLIT_ADULTS: usize = 4;
+pub(crate) const MIN_SPLIT_ADULTS: usize = 4;
 /// Prestige a patron earns each month for each free client.
 const PATRON_PRESTIGE: f32 = 0.02;
 /// Free clients worth honour to a patron: roughly a household.
@@ -170,7 +171,7 @@ pub fn politics_stage(world: &mut World) {
         }
     }
     if !moved && world.cfg.challenges {
-        moved = coup_stage(world, &factions) || challenge_stage(world, &factions);
+        moved = tongue::independence_stage(world, &factions) || coup_stage(world, &factions) || challenge_stage(world, &factions);
     }
     if !moved {
         moved = tribute_stage(world, &factions);
@@ -408,7 +409,7 @@ fn resolve_claim(world: &mut World, f: &Factions, r: usize) -> bool {
             continue;
         }
         let cowed = if band.is_some() { COWED * warbands::intimidation(own, side_strength(world, f, l, l)) } else { 0.0 };
-        let resist = (RESIST_BASE + 0.5 * leader.t(Trait::Ambition) / 100.0 + 0.2 * leader.grievance - 0.6 * renown + belief::resistance(world, world.sim(claimant), leader))
+        let resist = (RESIST_BASE + 0.5 * leader.t(Trait::Ambition) / 100.0 + 0.2 * leader.grievance - 0.6 * renown + belief::resistance(world, world.sim(claimant), leader) + tongue::resistance(world, world.sim(claimant), leader))
             * (1.5 - cohesion)
             * (1.0 - cowed);
         if world.rng.gen_bool(resist.clamp(0.0, 1.0) as f64) {
@@ -917,6 +918,15 @@ fn challenge_stage(world: &mut World, f: &Factions) -> bool {
     false
 }
 
+/// What captain `i` could expect to bring against the chief, and the chief against them.
+pub(crate) fn captains_odds(world: &World, f: &Factions, i: usize, chief: usize) -> (f32, f32) {
+    let below = f.is_below(i, chief);
+    let own = side_strength(world, f, i, if below { chief } else { i });
+    // Those the captain brings along are lost to the chief.
+    let gone = if below { f.comes(world, i, chief) * f.expected[i] } else { 0.0 } + warbands::drawn_away(world, f, i, chief);
+    (own, side_strength(world, f, chief, chief) - gone)
+}
+
 /// Captains with a warband at their back weigh taking the seat, whoever they
 /// follow. The first who dares tries. Returns whether anyone's place changed.
 fn coup_stage(world: &mut World, f: &Factions) -> bool {
@@ -930,11 +940,7 @@ fn coup_stage(world: &mut World, f: &Factions) -> bool {
         if world.sim(id).sits_out || warbands::war_party(world, id).is_none() || !world.sim(chief_id).alive || !(camp::gathered(world) || camp::same(world, id, chief_id)) {
             continue;
         }
-        let below = f.is_below(i, chief);
-        let own = side_strength(world, f, i, if below { chief } else { i });
-        // Those the captain brings along are lost to the chief.
-        let gone = if below { f.comes(world, i, chief) * f.expected[i] } else { 0.0 } + warbands::drawn_away(world, f, i, chief);
-        let opposition = side_strength(world, f, chief, chief) - gone;
+        let (own, opposition) = captains_odds(world, f, i, chief);
         let chance = warbands::coup_chance(world, id, chief_id, own, opposition);
         if world.warband_rng.gen_bool(chance) {
             return challenge(world, f, chief, i);
@@ -1060,7 +1066,7 @@ pub(crate) fn replace_network_head(world: &mut World, old_head: SimId, new_head:
 }
 
 /// A forgiven challenger stays where they are, loses half their prestige and calms down.
-fn forgive_challenger(world: &mut World, challenger_id: SimId) {
+pub(crate) fn forgive_challenger(world: &mut World, challenger_id: SimId) {
     let s = world.sim_mut(challenger_id);
     s.prestige *= 0.5;
     s.grievance = 0.0;
@@ -1068,7 +1074,7 @@ fn forgive_challenger(world: &mut World, challenger_id: SimId) {
 
 /// Chance a losing challenger is forgiven by the boss: generosity, or even
 /// more for close kin, and certain if the boss somehow died in the fight.
-fn forgiveness_chance(world: &World, boss_id: SimId, challenger_id: SimId) -> f64 {
+pub(crate) fn forgiveness_chance(world: &World, boss_id: SimId, challenger_id: SimId) -> f64 {
     if !world.sim(boss_id).alive {
         return 1.0;
     }
@@ -1141,6 +1147,11 @@ fn resolve_failed_challenge(world: &mut World, f: &Factions, boss: usize, challe
     true
 }
 
+/// Monthly chance that an aggrieved faction leaves, by how it measures up to its rival.
+fn split_chance(world: &World, pressure: f32) -> f64 {
+    (SPLIT_RATE * ((1.0 - pressure.min(1.0)) * (1.5 - world.tribe.cohesion)) as f64).clamp(0.0, 1.0)
+}
+
 /// An aggrieved faction outside the ruling one presses the chief to share,
 /// and wins a concession if it is strong enough; one too weak to press or to
 /// fight may leave to found its own tribe. Without a chief, factions measure
@@ -1174,12 +1185,25 @@ fn faction_stage(world: &mut World, f: &Factions, networks: &[Network]) -> bool 
         });
         let grievance = world.sim(f.adults[r]).grievance;
         let pressure = side_strength(world, f, r, f.root[r] as usize) / rival;
-        if grievance > SPLIT_THRESHOLD
+        // People under foreign rule leave sooner, and with others who speak as they
+        // do. If those are too many or too few, the network may still leave by itself.
+        let together = tongue::separatists(world, f, r).map(|others| [vec![r], others].concat()).filter(|going| {
+            let (leave, stay) = social::split_adult_counts(world, f, going);
+            leave >= MIN_SPLIT_ADULTS && stay >= MIN_SPLIT_ADULTS
+        });
+        if let Some(going) = together {
+            if world.rng.gen_bool(split_chance(world, pressure)) {
+                for &i in &going[1..] {
+                    social::change_patron(world, f.adults[i], Some(f.adults[r]));
+                }
+                world.stats.tongues.ethnic_splits += 1;
+                social::split(world, f, &going);
+                return true;
+            }
+        } else if grievance > SPLIT_THRESHOLD
             && networks[r].size >= MIN_SPLIT_ADULTS
             && n - networks[r].size >= MIN_SPLIT_ADULTS
-            && world.rng.gen_bool(
-                (SPLIT_RATE * ((1.0 - pressure.min(1.0)) * (1.5 - world.tribe.cohesion)) as f64).clamp(0.0, 1.0),
-            )
+            && world.rng.gen_bool(split_chance(world, pressure))
         {
             social::split(world, f, &[r]);
             return true;
@@ -1258,6 +1282,7 @@ mod tests {
             warbands: false,
             bondage: false,
             castes: false,
+            tongues: false,
         };
         let mut w = World::new(cfg, 42);
         w.activate(0);

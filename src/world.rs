@@ -1,14 +1,14 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
 use crate::genes::{self, Genome, Trait};
-use crate::names::Language;
+use crate::names::{self, Language};
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sex, Sim, SimId, ages};
 use crate::violence;
 use crate::land::{Land, NO_OWNER};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{ancestors, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, specialists, urban, warbands, wild, writing};
+use crate::{ancestors, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, specialists, tongue, urban, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -31,6 +31,7 @@ const ADVANCED_STREAM: u64 = 0x5eed_ad7c;
 const WARBAND_STREAM: u64 = 0x5eed_ba2d;
 const BONDAGE_STREAM: u64 = 0x5eed_b0bd;
 const CASTE_STREAM: u64 = 0x5eed_ca57;
+const TONGUE_STREAM: u64 = 0x5eed_70e5;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -124,6 +125,9 @@ pub struct Config {
     /// Whether the learned crafts (see `tech::Tech::is_learned`) stay with a few,
     /// who pass them on to apprentices, instead of spreading like any other.
     pub castes: bool,
+    /// Whether everyone has a mother tongue, which conquered people keep for a
+    /// while and may break away over (see `tongue`).
+    pub tongues: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -251,6 +255,7 @@ impl Default for Config {
             warbands: true,
             bondage: true,
             castes: true,
+            tongues: true,
         }
     }
 }
@@ -411,6 +416,14 @@ pub struct YearSnapshot {
     pub slaves: u32,
     pub indentured: u32,
     pub concubines: u32,
+    /// Share of the people of tribes with land whose mother tongue is not their
+    /// tribe's, tribes where that is a tenth of them or more; and so far, people
+    /// who took up their tribe's tongue and peoples who left over theirs. All 0
+    /// without tongues.
+    pub minority_share: f32,
+    pub mixed_tribes: u32,
+    pub assimilated: u32,
+    pub ethnic_splits: u32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -619,6 +632,7 @@ pub struct Stats {
     pub urban: crate::urban::Tally,
     pub warbands: crate::warbands::Tally,
     pub bondage: crate::bondage::Tally,
+    pub tongues: tongue::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -984,6 +998,10 @@ pub struct World {
     pub bondage_rng: ChaCha8Rng,
     /// And for who is taken on as an apprentice, and what comes of it.
     pub caste_rng: ChaCha8Rng,
+    /// And for everything about who speaks what.
+    pub tongue_rng: ChaCha8Rng,
+    /// How each family of languages was last spoken by a people of its own.
+    pub dialects: [Option<Language>; names::FAMILY_COUNT],
     /// Everyone who is bound, in the order it happened to them.
     pub bound: Vec<SimId>,
     /// Land that has just passed to an heir, until it is settled whether anyone
@@ -1083,6 +1101,8 @@ impl World {
             warband_rng: ChaCha8Rng::seed_from_u64(seed ^ WARBAND_STREAM),
             bondage_rng: ChaCha8Rng::seed_from_u64(seed ^ BONDAGE_STREAM),
             caste_rng: ChaCha8Rng::seed_from_u64(seed ^ CASTE_STREAM),
+            tongue_rng: ChaCha8Rng::seed_from_u64(seed ^ TONGUE_STREAM),
+            dialects: Default::default(),
             bound: Vec::new(),
             estates: Vec::new(),
             faiths: Vec::new(),
@@ -1216,6 +1236,7 @@ impl World {
             tribe.faith = belief::found(self, id, tribe.customs, None);
         }
         tribe.name = self.name_tribe(&tribe.language);
+        tongue::remember(self, &tribe.language);
         // Founders are named in their tribe's language, so it stands in as the active tribe.
         std::mem::swap(&mut self.tribe, &mut tribe);
         let lactase = self.lactase_rng.gen_range(0.0..genes::FOUNDING_LACTASE);
@@ -1304,6 +1325,19 @@ impl World {
         language.tribe_name(&mut self.rng)
     }
 
+    /// A family's language as it is spoken here: by the active tribe, or failing
+    /// that by the last people of its own.
+    pub fn dialect(&mut self, family: usize) -> Language {
+        // Between tribes' turns only a placeholder is active, and speaks nothing.
+        if self.tribe.id != u32::MAX && self.tribe.language.family == family {
+            return self.tribe.language.clone();
+        }
+        if self.dialects[family].is_none() {
+            self.dialects[family] = Some(Language::of_family(family, &mut self.tongue_rng));
+        }
+        self.dialects[family].clone().expect("just made")
+    }
+
     pub fn claim(&mut self, tribe: &mut Tribe, cell: usize) {
         self.land.owner[cell] = tribe.id;
         tribe.cells.push(cell);
@@ -1348,10 +1382,16 @@ impl World {
             (Some(m), Some(f)) => [m, f].map(|p| self.sims[p as usize].lactase[crate::maths::pick(&mut self.lactase_rng, 2)]),
             _ => [false; 2],
         };
+        let mother_tongue = if self.cfg.tongues { tongue::inherited(self, mother, father) } else { 0 };
+        let name = if self.cfg.tongues && mother_tongue as usize != self.tribe.language.family {
+            self.dialect(mother_tongue as usize).person_name(female, &mut self.tongue_rng)
+        } else {
+            self.tribe.language.person_name(female, &mut self.rng)
+        };
         self.sims.push(Sim {
             id,
             lactase,
-            name: self.tribe.language.person_name(female, &mut self.rng),
+            name,
             sex: if female { Sex::Female } else { Sex::Male },
             traits,
             genome,
@@ -1429,6 +1469,7 @@ impl World {
             gift_partners: Vec::new(),
             norms,
             faith,
+            tongue: mother_tongue,
             ancestry,
             children: Vec::new(),
             carrying: None,
@@ -1606,6 +1647,7 @@ impl World {
             self.tribe.mean_ancestry = mean_ancestry;
             self.tribe.mean_kin_preference = mean_kin_preference;
             belief::tribe_month(self);
+            tongue::month(self);
             life::set_labour(self);
             politics::politics_stage(self);
             belief::reform_stage(self);
@@ -1730,7 +1772,13 @@ impl World {
                 }
                 self.claim(&mut tribe, c);
             }
-            self.relations.insert((parent_id.min(tribe.id), parent_id.max(tribe.id)), 0.0);
+            let pair = (parent_id.min(tribe.id), parent_id.max(tribe.id));
+            // Those who fought their way out are enemies already.
+            if !self.cfg.tongues || !self.relations.contains_key(&pair) {
+                self.relations.insert(pair, 0.0);
+            }
+            let spoken = self.tribes[p].language.family;
+            tongue::tell_revival(self, tribe.id, tribe.language.family, parent_id, spoken);
         }
         tribe.territory = self.land.capacity_of(&tribe.cells);
         self.tribes.push(tribe);
@@ -1818,6 +1866,10 @@ impl World {
             for &c in &t.cells {
                 self.land.owner[c] = NO_OWNER;
             }
+        }
+        if self.cfg.tongues {
+            let last: Vec<_> = self.tribes.iter().filter(|t| t.members.is_empty()).map(|t| t.language.clone()).collect();
+            last.iter().for_each(|language| tongue::remember(self, language));
         }
         let gone: Vec<u32> = self.tribes.iter().chain(&strays).filter(|t| t.members.is_empty()).map(|t| t.id).collect();
         let before = self.tribes.len();
@@ -1994,6 +2046,7 @@ impl World {
         let monuments = self.land.monument.iter().flatten().filter(|m| m.raised).count() as u32;
         let (warbands, warband_warriors, warchiefs) = warbands::count(self);
         let (slaves, indentured, concubines) = bondage::count(self);
+        let (minority_share, mixed_tribes) = tongue::count(self);
         self.stats.yearly.push(YearSnapshot {
             year: self.month / 12,
             population: n,
@@ -2063,6 +2116,10 @@ impl World {
             slaves,
             indentured,
             concubines,
+            minority_share,
+            mixed_tribes,
+            assimilated: self.stats.tongues.assimilated,
+            ethnic_splits: self.stats.tongues.ethnic_splits,
         });
         self.year_hunger = (0.0, 0.0);
     }
@@ -2122,6 +2179,7 @@ mod tests {
             warbands: false,
             bondage: false,
             castes: false,
+            tongues: false,
         };
         World::new(cfg, 5)
     }

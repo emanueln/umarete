@@ -33,6 +33,7 @@ use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social;
 use crate::specialists;
 use crate::tech::{self, Tech};
+use crate::tongue;
 use crate::urban;
 use crate::violence::{self, Cause};
 use crate::warbands;
@@ -1274,6 +1275,8 @@ pub(crate) fn revolt(world: &mut World, t: usize, bound: &[SimId]) -> bool {
             let text = format!("{} led {n} of those held by the {} in a rising, won their freedom, and founded the {}", person(leader), people(tribe), people(new));
             world.chronicle_battle(mark, ChronicleKind::War, 3, new, text, None);
             if let Some(b) = world.tribe_index(new) {
+                let [speaks, spoken] = [b, t].map(|x| world.tribes[x].language.family);
+                tongue::tell_revival(world, new, speaks, tribe, spoken);
                 belief::liberation_faith(world, b, leader_of_the_freed(world, b, leader), true);
             }
         } else {
@@ -2801,7 +2804,7 @@ mod tests {
         // in the place of food skill), but for fighters joining their employer's warband.
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
         for (seed, farming_tribes, was) in [(6, 0, 0x1032_cd27), (9, 4, 0xce38_658e)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, bondage: false, castes: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, bondage: false, castes: false, tongues: false, ..Config::default() }, seed);
             let fresh = w.bondage_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());

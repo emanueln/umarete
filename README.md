@@ -9,6 +9,8 @@ The best fighters gather warbands that drill, raid and share the spoils, and can
 their captain to the chief's seat.
 War captives become slaves, debtors and thieves work off what they owe, and some slave women
 are kept as concubines; the bound may be sold, freed, run away or revolt.
+Conquered and captured people keep their own tongue for a while, resent foreign
+rule, and may break away and bring their language back.
 Writing, metalwork, masonry, the calendar and physic stay with a few masters and their
 apprentices, who serve the whole tribe.
 Run it many times and watch which individual and cultural traits win out.
@@ -90,6 +92,10 @@ cargo run --release -- --no-warbands
 # Nobody is owned or bound for a debt or a fine: raiders' captives serve ten years, and
 # there are no concubines, slave trade, runaways or revolts
 cargo run --release -- --no-bondage
+
+# Nobody has a mother tongue of their own: no minorities, no grievance over
+# foreign rule, and no breaking away over language
+cargo run --release -- --no-tongues
 
 # Custom alone picks the next chief, nobody leaves over it, and big tribes hold
 # together as well as small ones

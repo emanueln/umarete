@@ -1256,6 +1256,7 @@ mod tests {
             warbands: false,
             bondage: false,
             castes: false,
+            tongues: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

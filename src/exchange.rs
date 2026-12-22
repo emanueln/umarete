@@ -283,6 +283,7 @@ mod tests {
             warbands: false,
             bondage: false,
             castes: false,
+            tongues: false,
         };
         let mut w = World::new(cfg, 3);
         let mut other = Tribe::new(1, ElectionMethod::Tournament);
@@ -345,6 +346,7 @@ mod tests {
             warbands: false,
             bondage: false,
             castes: false,
+            tongues: false,
         };
         let mut w = World::new(cfg, 3);
         let (a, b) = (w.tribes[0].members[0], w.tribes[0].members[1]);

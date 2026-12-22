@@ -945,7 +945,7 @@ mod tests {
         // What these worlds came to before there were settlements (at b9aef0b, inventing as rarely as now).
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
         for (seed, farming_tribes, was) in [(7, 0, 0x8316_bc98), (3, 4, 0x0952_baf5)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, ..Config::default() }, seed);
             let mut fresh = w.urban_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());

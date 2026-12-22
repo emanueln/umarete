@@ -13,6 +13,7 @@ use crate::bondage;
 use crate::genes::Trait;
 use crate::sim::{Sim, SimId};
 use crate::specialists;
+use crate::tongue;
 use crate::warbands;
 use crate::world::{Tribe, World};
 use crate::writing;
@@ -491,7 +492,7 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
         let own = f.expected[i];
         let score = |world: &World, j: usize| {
             let kin = close_kin(world.sim(id), world.sim(f.adults[j]));
-            standing(world, j) * if kin { 1.0 + 2.0 * my_kin_bias } else { 1.0 }
+            standing(world, j) * if kin { 1.0 + 2.0 * my_kin_bias } else { 1.0 } * tongue::own_kind(world, id, f.adults[j])
         };
 
         let mut options: Vec<usize> = kin_of(world, id).into_iter().filter_map(|k| f.pos_of(k)).collect();
@@ -582,7 +583,10 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     let id = world.next_tribe_id;
     world.next_tribe_id += 1;
     let mut tribe = Tribe::new(id, world.tribe.election);
-    tribe.language = world.tribe.language.drift(&mut world.rng);
+    let going: Vec<SimId> = members.iter().copied().filter(|m| leaving.contains(m)).collect();
+    let spoken = world.tribe.language.clone();
+    // Those who part in the wild go by the old speech until they have land.
+    tribe.language = if world.tribe.outcast.is_some() { tongue::daughter(world, &spoken, &[]) } else { tongue::daughter(world, &spoken, &going) };
     // The band lives by the customs its network wanted. A challenger who is not
     // a network root has no network preference entry, so use the mean
     // preference of the adults leaving.
@@ -610,7 +614,7 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     tribe.surplus = world.tribe.surplus;
     let parcels = ((world.tribe.cells.len() as f32 * share).round() as usize).max(1);
     tribe.founding = Some((world.tribe.id, parcels));
-    tribe.members = members.iter().copied().filter(|m| leaving.contains(m)).collect();
+    tribe.members = going;
     world.tribe.members.retain(|m| !leaving.contains(m));
     crate::belief::part_ways(world, &mut tribe);
 
@@ -695,6 +699,12 @@ fn departing(world: &World, f: &Factions, leaders: &[usize]) -> (HashSet<SimId>,
         }
     }
     (leaving, divorces)
+}
+
+/// Everyone in the tribe who would leave with `leaders`, in the order of its members.
+pub(crate) fn leaving(world: &World, f: &Factions, leaders: &[usize]) -> Vec<SimId> {
+    let (leaving, _) = departing(world, f, leaders);
+    world.tribe.members.iter().copied().filter(|m| leaving.contains(m)).collect()
 }
 
 /// Living adults who would leave with `leaders`, and those who would stay.
@@ -828,6 +838,7 @@ mod tests {
             warbands: false,
             bondage: false,
             castes: false,
+            tongues: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

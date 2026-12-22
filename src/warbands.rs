@@ -24,6 +24,7 @@ use crate::skills::FIGHTING;
 use crate::social::{self, Factions};
 use crate::specialists;
 use crate::tech::Artifact;
+use crate::tongue;
 use crate::world::{ChronicleKind, World, people, person};
 use rand::Rng;
 use std::collections::HashMap;
@@ -497,7 +498,8 @@ fn drawn(world: &World, id: SimId, captain: SimId, cohesion: f32, usual: f32) ->
     } else {
         1.0
     };
-    fame * (0.5 + cohesion) * (0.5 + world.tribe.customs[culture::FEROCITY]) * promise * unsettled * near * tie
+    let speech = tongue::drawn(world, s, c);
+    speech * fame * (0.5 + cohesion) * (0.5 + world.tribe.customs[culture::FEROCITY]) * promise * unsettled * near * tie
 }
 
 /// Of those not yet sworn to anyone, the few most drawn to a captain, and how much.
@@ -673,10 +675,10 @@ fn answers(world: &World, b: usize) -> f32 {
 }
 
 /// Whether someone would sooner stand by their captain than by the patron who feeds them.
-fn captain_first(world: &World, id: SimId, b: usize) -> bool {
+pub(crate) fn captain_first(world: &World, id: SimId, b: usize) -> bool {
     let band = &world.warbands[b];
     let s = world.sim(id);
-    let sworn = band.cohesion * (0.6 + 0.6 * renown(world.sim(band.captain)));
+    let sworn = band.cohesion * (0.6 + 0.6 * renown(world.sim(band.captain))) * tongue::over_patron(world, s, band.captain);
     sworn > s.t(Trait::Loyalty) / 100.0 / (1.0 + s.grievance)
 }
 
@@ -754,6 +756,7 @@ pub fn coup_chance(world: &World, i: SimId, chief: SimId, own: f32, opposition: 
     if social::close_kin(s, c) {
         drive *= 1.0 - social::kin_bias(s);
     }
+    drive *= tongue::defiance(world, s, c);
     let mut chance = COUP * drive as f64 * confidence * confidence;
     if led_by(world, chief).is_none() {
         chance *= CIVILIAN_CHIEF;
@@ -1718,8 +1721,9 @@ mod tests {
         // What these worlds came to before there were warbands (at 4378958, with intelligence
         // in the place of food skill).
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
-        for (seed, farming_tribes, was) in [(11, 0, 0xc6c6_2b76), (5, 4, 0x5b37_1354)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, warbands: false, bondage: false, castes: false, ..Config::default() }, seed);
+        // Again when intelligence came to count toward breakthroughs.
+        for (seed, farming_tribes, was) in [(11, 0, 0xc6c6_2b76), (5, 4, 0x65e6_9048)] {
+            let mut w = World::new(Config { years: 40, farming_tribes, warbands: false, bondage: false, castes: false, tongues: false, ..Config::default() }, seed);
             let fresh = w.warband_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());

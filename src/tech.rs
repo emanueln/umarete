@@ -796,10 +796,11 @@ fn share_chance(world: &World) -> f64 {
     SHARE_RATE * zeal(world) as f64
 }
 
-/// Chance that a month of tinkering at inventiveness 100 scales to four times
-/// the chance at 50.
-fn invention_chance(inv: f64, t: Tech) -> f64 {
-    (INVENT_CHANCE * t.ease() * (2.0 * inv).powi(2)).min(1.0)
+/// Chance that a month of tinkering ends in a breakthrough. It goes with the
+/// square of `mind`, the mean of inventiveness and intelligence (0 to 1):
+/// four times as likely at 100 as at 50.
+fn invention_chance(mind: f64, t: Tech) -> f64 {
+    (INVENT_CHANCE * t.ease() * (2.0 * mind).powi(2)).min(1.0)
 }
 
 /// A hungry tinkerer may draw materials from their network head's store.
@@ -842,7 +843,7 @@ fn invent(world: &mut World, id: SimId, t: Tech) {
 
 /// Someone with nothing left to work out but what has a roll of its own may
 /// spend the month on that. Draws nothing from the world's main numbers.
-fn ponder(world: &mut World, id: SimId, inv: f64, writes: bool) {
+fn ponder(world: &mut World, id: SimId, inv: f64, mind: f64, writes: bool) {
     let herds = world.cfg.husbandry && can_learn(world.sim(id).knows, Tech::Husbandry);
     let chance = tinker_chance_of(world, id, inv);
     if !(writes || herds) || !world.writing_rng.gen_bool(chance) {
@@ -852,17 +853,17 @@ fn ponder(world: &mut World, id: SimId, inv: f64, writes: bool) {
     sim.starvation += TINKER_FOOD;
     sim.tinkering = true;
     world.stats.tinkering += 1;
-    if herds && world.herd_rng.gen_bool(invention_chance(inv, Tech::Husbandry)) {
+    if herds && world.herd_rng.gen_bool(invention_chance(mind, Tech::Husbandry)) {
         invent(world, id, Tech::Husbandry);
     }
-    if writes && world.writing_rng.gen_bool(invention_chance(inv, Tech::Writing)) {
+    if writes && world.writing_rng.gen_bool(invention_chance(mind, Tech::Writing)) {
         invent(world, id, Tech::Writing);
     }
 }
 
 /// The same for whoever has only sanitation left to work out. If they already
 /// spent the month on something else, they still think of this.
-fn ponder_drains(world: &mut World, id: SimId, inv: f64) {
+fn ponder_drains(world: &mut World, id: SimId, inv: f64, mind: f64) {
     if !world.sim(id).tinkering {
         let chance = tinker_chance_of(world, id, inv);
         if !world.urban_rng.gen_bool(chance) {
@@ -873,14 +874,14 @@ fn ponder_drains(world: &mut World, id: SimId, inv: f64) {
         sim.tinkering = true;
         world.stats.tinkering += 1;
     }
-    work_out_drains(world, id, inv, 1);
+    work_out_drains(world, id, mind, 1);
 }
 
 /// Someone who tinkers this month may work out sanitation: as likely as any one
 /// of the `pool` techniques they might be working on, but drawn apart (see
 /// `World::urban_rng`).
-fn work_out_drains(world: &mut World, id: SimId, inv: f64, pool: usize) {
-    if world.urban_rng.gen_bool(invention_chance(inv, Tech::Sanitation) / pool as f64) {
+fn work_out_drains(world: &mut World, id: SimId, mind: f64, pool: usize) {
+    if world.urban_rng.gen_bool(invention_chance(mind, Tech::Sanitation) / pool as f64) {
         invent(world, id, Tech::Sanitation);
     }
 }
@@ -889,7 +890,7 @@ fn work_out_drains(world: &mut World, id: SimId, inv: f64, pool: usize) {
 /// they have the grounding for: each is as likely as if it were picked from
 /// among them and the `base_options` other techniques they might be working on.
 /// Drawn apart (see `World::advanced_rng`). Returns whether they worked it out.
-fn work_out_advanced(world: &mut World, id: SimId, inv: f64, base_options: usize) -> bool {
+fn work_out_advanced(world: &mut World, id: SimId, mind: f64, base_options: usize) -> bool {
     if !world.cfg.advanced_tech {
         return false;
     }
@@ -897,7 +898,7 @@ fn work_out_advanced(world: &mut World, id: SimId, inv: f64, base_options: usize
     let eligible: Vec<Tech> = Tech::ALL.into_iter().filter(|&t| t.is_advanced() && can_learn(known, t)).collect();
     let Some(&t) = eligible.choose(&mut world.advanced_rng) else { return false };
     let share = eligible.len() as f64 / (base_options + eligible.len()) as f64;
-    let found = world.advanced_rng.gen_bool((invention_chance(inv, t) * share).min(1.0));
+    let found = world.advanced_rng.gen_bool((invention_chance(mind, t) * share).min(1.0));
     if found {
         invent(world, id, t);
     }
@@ -906,7 +907,7 @@ fn work_out_advanced(world: &mut World, id: SimId, inv: f64, base_options: usize
 
 /// The same for whoever has none of the usual techniques left to work out. It is
 /// idle thought unless something comes of it: only then does it take up the month.
-fn ponder_advanced(world: &mut World, id: SimId, inv: f64) {
+fn ponder_advanced(world: &mut World, id: SimId, inv: f64, mind: f64) {
     if !world.cfg.advanced_tech {
         return;
     }
@@ -915,7 +916,7 @@ fn ponder_advanced(world: &mut World, id: SimId, inv: f64) {
     if !busy && !world.advanced_rng.gen_bool(chance) {
         return;
     }
-    if work_out_advanced(world, id, inv, 0) && !busy {
+    if work_out_advanced(world, id, mind, 0) && !busy {
         let sim = world.sim_mut(id);
         sim.starvation += TINKER_FOOD;
         sim.tinkering = true;
@@ -940,7 +941,10 @@ pub fn tech_stage(world: &mut World) {
             continue;
         }
         let starving = s.starvation > TINKER_RESERVE;
+        // Curiosity says how often they tinker; with wits, how often it works.
         let inv = (s.t(Trait::Inventiveness) / 100.0) as f64;
+        let intel = (s.t(Trait::Intelligence) / 100.0) as f64;
+        let mind = 0.5 * (inv + intel);
         let known = s.knows;
         // With nothing left to work out, there is nothing to tinker with.
         let options: Vec<Tech> = Tech::ALL
@@ -961,13 +965,13 @@ pub fn tech_stage(world: &mut World) {
         if options.is_empty() {
             // Without writing, whoever has only herding left never works it out.
             if world.cfg.writing && !starving {
-                ponder(world, id, inv, writes);
+                ponder(world, id, inv, mind, writes);
             }
             if drains && !starving {
-                ponder_drains(world, id, inv);
+                ponder_drains(world, id, inv, mind);
             }
             if !starving {
-                ponder_advanced(world, id, inv);
+                ponder_advanced(world, id, inv, mind);
             }
             continue;
         }
@@ -991,24 +995,24 @@ pub fn tech_stage(world: &mut World) {
         sim.tinkering = true;
         world.stats.tinkering += 1;
         let &t = options.choose(&mut world.rng).expect("checked above");
-        if world.rng.gen_bool(invention_chance(inv, t)) {
+        if world.rng.gen_bool(invention_chance(mind, t)) {
             invent(world, id, t);
         }
         // As likely as any one of the others, but drawn apart (see `World::herd_rng`).
         if world.cfg.husbandry
             && can_learn(known, Tech::Husbandry)
-            && world.herd_rng.gen_bool(invention_chance(inv, Tech::Husbandry) / options.len() as f64)
+            && world.herd_rng.gen_bool(invention_chance(mind, Tech::Husbandry) / options.len() as f64)
         {
             invent(world, id, Tech::Husbandry);
         }
         // Likewise (see `World::writing_rng`).
-        if writes && world.writing_rng.gen_bool(invention_chance(inv, Tech::Writing) / options.len() as f64) {
+        if writes && world.writing_rng.gen_bool(invention_chance(mind, Tech::Writing) / options.len() as f64) {
             invent(world, id, Tech::Writing);
         }
         if drains {
-            work_out_drains(world, id, inv, options.len());
+            work_out_drains(world, id, mind, options.len());
         }
-        work_out_advanced(world, id, inv, options.len());
+        work_out_advanced(world, id, mind, options.len());
     }
 
     // Craft one thing per month. A knower without a tool wants one before
@@ -1415,6 +1419,7 @@ mod tests {
             warbands: false,
             bondage: false,
             castes: false,
+            tongues: false,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);
@@ -1458,9 +1463,34 @@ mod tests {
     }
 
     #[test]
-    fn invention_chance_scales_with_squared_inventiveness() {
+    fn invention_chance_scales_with_the_square_of_mind() {
         assert_eq!(invention_chance(0.5, Tech::Bow), INVENT_CHANCE);
         assert_eq!(invention_chance(1.0, Tech::Bow), 4.0 * INVENT_CHANCE);
+    }
+
+    #[test]
+    fn cleverer_tinkerers_break_through_more_often_but_tinker_no_more() {
+        // Equally curious (all far beyond the usual, so that finds are common
+        // enough to count), and nothing but cordage left to find.
+        let found = |intelligence: f32| {
+            let (mut w, m) = late(40);
+            for _ in 0..2000 {
+                for &id in &m {
+                    let s = w.sim_mut(id);
+                    (s.knows, s.starvation) = (with(&Tech::ALL) & !Tech::Cordage.bit(), -1.0);
+                    // Each keeps to themself, so only finds count.
+                    [Trait::Generosity, Trait::KinPreference, Trait::Loyalty].into_iter().for_each(|t| s.traits.set(t, 0.0));
+                    s.traits.set(Trait::Inventiveness, 100.0);
+                    s.traits.set(Trait::Intelligence, intelligence);
+                }
+                tech_stage(&mut w);
+            }
+            (w.stats.tinkering as f64, w.stats.inventions[Tech::Cordage as usize] as f64)
+        };
+        let (dull, bright) = (found(900.0), found(1900.0));
+        assert!((0.97..1.03).contains(&(bright.0 / dull.0)), "{dull:?} {bright:?}");
+        // A mind of 10 against one of 5: four times the odds.
+        assert!((3.0..5.0).contains(&(bright.1 / dull.1)), "{dull:?} {bright:?}");
     }
 
     #[test]
@@ -2011,7 +2041,7 @@ mod tests {
             (w.cfg.camps, w.cfg.urbanisation, w.land.tier[HOME]) = (true, true, tier);
             for _ in 0..2000 {
                 for &id in &m {
-                    ponder_advanced(&mut w, id, GENIUS);
+                    ponder_advanced(&mut w, id, GENIUS, GENIUS);
                     let s = w.sim_mut(id);
                     assert_eq!(s.tinkering, knows(s.knows, Tech::Pottery), "it takes up the month only if something comes of it");
                     (s.knows, s.starvation, s.tinkering) = (known, -1.0, false);
@@ -2068,6 +2098,7 @@ mod tests {
                     // Each keeps to themself, so only finds count.
                     [Trait::Generosity, Trait::KinPreference, Trait::Loyalty].into_iter().for_each(|t| s.traits.set(t, 0.0));
                     s.traits.set(Trait::Inventiveness, 100.0 * GENIUS as f32);
+                    s.traits.set(Trait::Intelligence, 100.0 * GENIUS as f32);
                 }
                 tech_stage(&mut w);
             }
@@ -2481,7 +2512,7 @@ mod tests {
         // in the place of food skill).
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
         for (seed, farming_tribes, was) in [(7, 0, 0x33c0_a703), (3, 4, 0x2a59_beb1)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, advanced_tech: false, warbands: false, bondage: false, castes: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, ..Config::default() }, seed);
             let fresh = w.advanced_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());

@@ -41,6 +41,7 @@ pub mod skills;
 pub mod social;
 pub mod specialists;
 pub mod tech;
+pub mod tongue;
 pub mod tribute;
 pub mod turf;
 pub mod urban;

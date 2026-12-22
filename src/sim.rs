@@ -254,6 +254,8 @@ pub struct Sim {
     pub norms: crate::culture::Customs,
     /// The faith they hold, by its number, or 0 for none (see `belief`).
     pub faith: u32,
+    /// Their mother tongue: an index into `names::FAMILIES` (see `tongue`).
+    pub tongue: u8,
     /// Share of this sim's ancestry from each founding tribe.
     pub ancestry: [f32; crate::world::MAX_FOUNDING_TRIBES],
     /// Gift-exchange partners in other tribes, called on in hard times.
@@ -518,6 +520,7 @@ mod tests {
             gift_partners: Vec::new(),
             norms: Default::default(),
             faith: 0,
+            tongue: 0,
             ancestry: Default::default(),
             children: vec![],
             carrying: None,
@@ -639,6 +642,7 @@ mod tests {
             gift_partners: Vec::new(),
             norms: Default::default(),
             faith: 0,
+            tongue: 0,
             ancestry: Default::default(),
                 children: vec![],
                 carrying: None,

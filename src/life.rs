@@ -1,7 +1,7 @@
 //! Deaths, reproduction, mating and aging.
 
 use crate::genes::{Genome, Trait};
-use crate::{belief, bondage, crime, culture, marriage, politics, social, tech, writing};
+use crate::{belief, bondage, crime, culture, marriage, politics, social, tech, tongue, writing};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::world::World;
 use rand::Rng;
@@ -422,8 +422,8 @@ pub fn mating_stage(world: &mut World) {
         // Outside the gathering a man seldom meets women of other camps.
         let abroad = together || world.rng.gen_bool(MEET_ABROAD);
         let near = |world: &World, w: SimId| (abroad || crate::camp::same(world, man, w)) && wants_to_approach(world.sim(man), world.sim(w));
-        // People of another faith are passed over now and then.
-        let Some(pos) = (0..women.len()).find(|&i| near(world, women[i]) && belief::would_wed(world, man, women[i])) else {
+        // People of another faith or tongue are passed over now and then.
+        let Some(pos) = (0..women.len()).find(|&i| near(world, women[i]) && belief::would_wed(world, man, women[i]) && tongue::would_wed(world, man, women[i])) else {
             continue;
         };
         let woman = women[pos];
@@ -543,6 +543,7 @@ mod tests {
             warbands: false,
             bondage: false,
             castes: false,
+            tongues: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -973,6 +974,7 @@ mod tests {
             warbands: false,
             bondage: false,
             castes: false,
+            tongues: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -1035,6 +1037,7 @@ mod tests {
             warbands: false,
             bondage: false,
             castes: false,
+            tongues: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

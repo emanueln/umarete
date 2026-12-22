@@ -15,6 +15,7 @@ use crate::marriage;
 use crate::politics::{self, ElectionMethod};
 use crate::sim::{Sim, SimId};
 use crate::social::{self, Factions};
+use crate::tongue;
 use crate::warbands;
 use crate::world::{ChronicleKind, World, people, person};
 use rand::Rng;
@@ -113,6 +114,7 @@ pub fn liking(world: &World, v: &Sim, c: &Sim) -> f32 {
         }
         liking += MARTIAL * warbands::renown(c) * world.tribe.customs[culture::FEROCITY];
     }
+    liking += tongue::sympathy(world, v, c);
     let wants = |s: &Sim| culture::preference(s, world.tribe.standing.get(&s.id).copied());
     liking -= culture::GAP_GRIEVANCE * culture::gap(wants(v), wants(c));
     liking -= v.grudges.iter().filter(|g| g.against == c.id).map(|g| g.weight).fold(0.0, f32::max);

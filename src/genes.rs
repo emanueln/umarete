@@ -18,7 +18,8 @@ const MUTATION_STEP: i16 = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Trait {
-    /// Learning, lore and reckoning. Coming up with new things is `Inventiveness`.
+    /// Learning, lore and reckoning. How often one tries for something new is
+    /// `Inventiveness`; both bear on whether it works (see `tech::invention_chance`).
     Intelligence,
     Attractiveness,
     Libido,
