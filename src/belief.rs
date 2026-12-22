@@ -241,6 +241,7 @@ const TEACHINGS: [[&str; 3]; culture::COUNT] = [
     ["little care for ancestors", "respect for ancestors", "reverence for ancestors"],
     ["loose taboos", "moderate taboos", "strict taboos"],
     ["little devotion", "some devotion", "deep devotion"],
+    ["free-born children", "some children born to bondage", "hereditary bondage"],
 ];
 
 /// A view of one custom in plain words.
@@ -315,6 +316,7 @@ fn open_customs(world: &World) -> Vec<usize> {
         culture::RESTRAINT => world.cfg.restraint,
         culture::RICH_FOOD => world.cfg.nutrition,
         culture::ANCESTORS => world.cfg.ancestors,
+        culture::HEREDITARY => world.cfg.bondage,
         _ => k != culture::FAITH,
     };
     (0..culture::COUNT).filter(|&k| held(k)).collect()
@@ -1678,7 +1680,7 @@ mod tests {
                 assert!(tenets(f).all(|(k, stance)| stance == t.customs[k]));
                 let extreme = |k: usize| (t.customs[k] - 0.5).abs();
                 let mut open = open_customs(&w);
-                assert_eq!(open.len(), if on { 12 } else { 9 });
+                assert_eq!(open.len(), if on { 13 } else { 10 });
                 assert!(tenets(f).all(|(k, _)| open.contains(&k)), "nothing on customs that nobody holds: {f:?}");
                 open.sort_by(|&a, &b| extreme(b).total_cmp(&extreme(a)));
                 assert!(open[..MIN_TENETS].iter().all(|&k| f.tenets[k].is_some()));
@@ -1834,6 +1836,16 @@ mod tests {
         assert_eq!(describe_tenets(&f), "polygyny, fierce war, mercy to women, measured justice, reverence for ancestors");
         let all: std::collections::BTreeSet<&str> = TEACHINGS.iter().flatten().copied().collect();
         assert_eq!(all.len(), 3 * culture::COUNT, "each reads differently");
+        f.tenets = [None; culture::COUNT];
+        f.tenets[culture::HEREDITARY] = Some(0.9);
+        assert_eq!(describe_tenets(&f), "hereditary bondage");
+        f.tenets[culture::HEREDITARY] = Some(0.1);
+        assert_eq!(describe_tenets(&f), "free-born children");
+        let mut w = world(1, 2, Taboo::BigGame);
+        for on in [true, false] {
+            w.cfg.bondage = on;
+            assert_eq!(open_customs(&w).contains(&culture::HEREDITARY), on);
+        }
     }
 
     /// Fingerprints without any of this, taken again when intelligence took the

@@ -590,6 +590,9 @@ pub fn take_on(world: &mut World, employer: SimId, id: SimId, role: Role) {
         Role::Priest => world.stats.specialists.priests_hired += 1,
         Role::Scribe => world.stats.specialists.scribes_hired += 1,
     }
+    if role == Role::Fighter {
+        warbands::enlist(world, employer, id);
+    }
 }
 
 /// Whether someone leads thieves, a boss among them.

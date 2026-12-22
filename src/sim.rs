@@ -199,6 +199,8 @@ pub struct Sim {
     /// What binds them to whoever holds them, if anything (see `bondage`);
     /// `bound_until` and `patron` follow it.
     pub bond: Option<crate::bondage::Bond>,
+    /// How many slaves they own, as of the end of last month.
+    pub holds: u16,
     /// The man who owns her and keeps her as a concubine; and those he keeps.
     /// They are apart from `partner` and `wives`.
     pub concubine_of: Option<SimId>,
@@ -485,6 +487,7 @@ mod tests {
             bound_until: 0,
             captured_from: None,
             bond: None,
+            holds: 0,
             concubine_of: None,
             concubines: Vec::new(),
             settled_until: 0,
@@ -605,6 +608,7 @@ mod tests {
                 bound_until: 0,
                 captured_from: None,
                 bond: None,
+            holds: 0,
                 concubine_of: None,
                 concubines: Vec::new(),
                 settled_until: 0,

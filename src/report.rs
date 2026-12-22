@@ -1329,19 +1329,21 @@ fn print_crime(world: &World) {
     if world.cfg.bondage {
         let b = &s.bondage;
         println!(
-            "Bondage: {} enslaved in war, {} bound for debt, {} who sold themselves and {} held for a fine; {} taken, who bore {} born free; {} sold at home and {} abroad for {:.0} food",
+            "Bondage: {} enslaved in war, {} bound for debt, {} who sold themselves and {} held for a fine; {} taken, who bore {} born free; {} between slaves, and {} born into bondage; {} sold at home and {} abroad for {:.0} food",
             b.enslaved_war,
             b.debt_bound,
             b.self_indentured,
             b.penal_bound,
             some(b.concubines_taken as usize, "concubine"),
             if b.concubine_births == 1 { "1 child".to_string() } else { format!("{} children", b.concubine_births) },
+            some(b.slave_marriages as usize, "marriage"),
+            if b.born_bound == 1 { "1 child".to_string() } else { format!("{} children", b.born_bound) },
             b.sold_home,
             b.sold_abroad,
             b.sale_food
         );
         println!(
-            "  Freed: {} who worked off what they owed, {} set free by their holder and {} on his death as the mother of his child; {} got away home and {} into the wild, {} were caught; {}, {} of them won, {} dead",
+            "  Freed: {} who worked off what they owed, {} set free by their holder and {} on his death as the mother of his child; {} got away home and {} into the wild, {} were caught; {}, {} of them won, {} by founding a tribe, {} dead",
             b.freed_debt,
             b.freed_manumitted,
             b.freed_widowed,
@@ -1350,6 +1352,7 @@ fn print_crime(world: &World) {
             b.escapes_caught,
             some(b.revolts as usize, "revolt"),
             b.revolts_won,
+            b.revolts_freed_tribes,
             b.revolt_deaths
         );
     }

@@ -7,6 +7,8 @@
 //! catch them on it. They ask to be let in somewhere, meet others like them,
 //! and once there are enough of them, take land and become a people.
 
+use crate::ancestors;
+use crate::belief;
 use crate::camp;
 use crate::culture;
 use crate::farm;
@@ -98,7 +100,8 @@ fn companions(world: &mut World, t: usize, exile: SimId) -> Vec<SimId> {
     // Children go with their mother, or with their father if she is gone.
     for &id in &world.tribes[t].members {
         let s = world.sim(id);
-        if !s.alive || !s.is_born() || s.is_adult() || group.contains(&id) {
+        // One who is owned stays with their holder.
+        if !s.alive || !s.is_born() || s.is_adult() || s.bond.is_some() || group.contains(&id) {
             continue;
         }
         let here = |p: SimId| world.sim(p).alive && world.tribes[t].members.contains(&p);
@@ -145,6 +148,40 @@ pub(crate) fn take_to_the_wild(world: &mut World, t: usize, group: &[SimId]) {
     let (b, leader) = band.unwrap_or_else(|| (new_band(world, t), first));
     intertribal::move_household(world, t, b, group, leader);
     world.shift_relation(home, world.tribes[b].id, -DRIVEN_OUT);
+}
+
+/// People who were held in tribe `t` and rose against it take a parcel, of its land
+/// or beside it, and are a tribe from here on, the first of them leading. They live
+/// by the customs they want themselves. Returns the new tribe's id.
+pub(crate) fn found_free(world: &mut World, t: usize, group: &[SimId], cell: usize) -> u32 {
+    let home = world.tribes[t].id;
+    let wants: Vec<culture::Customs> = group.iter().map(|&id| world.sim(id)).filter(|s| s.is_adult()).map(|s| culture::preference(s, None)).collect();
+    let b = new_band(world, t);
+    world.tribes[b].outcast = None;
+    let id = world.tribes[b].id;
+    if !wants.is_empty() {
+        let mean = std::array::from_fn(|k| wants.iter().map(|w| w[k]).sum::<f32>() / wants.len() as f32);
+        culture::set(&mut world.tribes[b], mean);
+    }
+    intertribal::move_household(world, t, b, group, group[0]);
+    if world.cfg.belief {
+        world.tribes[b].faith = belief::tribe_faith(world, &world.tribes[b]);
+    }
+    let seized = world.land.owner[cell] == home;
+    world.tribes[t].cells.retain(|&c| c != cell);
+    world.land.owner[cell] = id;
+    if seized {
+        ancestors::taken(world, b, t, cell);
+        belief::taken(world, b, t, cell);
+    }
+    if world.cfg.camps {
+        for &m in group {
+            world.sim_mut(m).camp = cell;
+        }
+    }
+    become_people(world, b, home);
+    world.shift_relation(home, id, -DRIVEN_OUT);
+    id
 }
 
 /// Nobody would take them in: `exile` leaves tribe `t` for the wild, with
@@ -275,14 +312,19 @@ fn find_open_land(world: &mut World, t: usize) {
 /// longer count on anyone else's ground.
 pub fn settle(world: &mut World, t: usize) {
     let Some(outcast) = world.tribes[t].outcast.take() else { return };
+    become_people(world, t, outcast.from);
+    world.stats.outcasts_settled += 1;
+}
+
+/// People who hold land for the first time take a name, and what they own is theirs.
+fn become_people(world: &mut World, t: usize, from: u32) {
     let id = world.tribes[t].id;
     let own: Vec<usize> = (0..world.land.len()).filter(|&c| world.land.owner[c] == id).collect();
     world.tribes[t].cells = own;
     let language = world.tribes[t].language.drift(&mut world.rng);
     world.tribes[t].name = world.name_tribe(&language);
     world.tribes[t].language = language;
-    world.found_people(t, outcast.from);
-    world.stats.outcasts_settled += 1;
+    world.found_people(t, from);
 }
 
 /// Each band uses the ground around its camp, out of the way of the tribes'

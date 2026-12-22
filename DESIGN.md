@@ -869,7 +869,9 @@ While a captive is a slave, unmarried and nobody's concubine, the adult who
 answered for them at home, or a parent, can ask to buy them back. The food comes
 from the asker's network store, so its head must agree, by generosity and more
 readily for close kin. The price is what the slave would fetch (see Bondage), and
-the holder's mercy decides. A ransomed captive returns home free, owing 30% of
+the holder's mercy decides, but slaves go for a ransom at most 15% as often as
+captives serving out a term, and up to 80% less than that where custom favours
+slavery. A ransomed captive returns home free, owing 30% of
 the price to that network. Those working off a debt or a fine can't be ransomed.
 
 With `--no-bondage` a raid's captive is instead bound for 10 years, and land
@@ -1051,16 +1053,17 @@ living descendants while a sister line lives on.
 
 ## Customs and their politics
 
-A tribe has thirteen **customs**, each 0 to 1: **polygyny** (below), the **division
+A tribe has fourteen **customs**, each 0 to 1: **polygyny** (below), the **division
 of labour** by sex, **ferocity** in war, how many of a beaten enemy's
 **men**, **women** and **children** are spared, and **innovation**, the value a
 tribe puts on its clever people: zeal in tinkering and crafting, teaching
 occasions, and store-backed materials for hungry tinkerers. The eighth is
-**harshness**, how hard it punishes crime (see Crime). The other five are
+**harshness**, how hard it punishes crime (see Crime). The other six are
 described with what they belong to: **restraint** (see Enough), the **taste for
 rich food** (see What food is made of), honour for **ancestors** (see Ancestors),
-and **taboo** and **faith**, how strictly people keep what is forbidden and how
-devout they are (see Belief). Founders' customs are random.
+**taboo** and **faith**, how strictly people keep what is forbidden and how
+devout they are (see Belief), and **hereditary** bondage, how far a slave's child
+is a slave too (see Bondage). Founders' customs are random.
 
 **Ferocity** runs from hit and run (0) to a fight to the last enemy (1):
 
@@ -1124,7 +1127,9 @@ as far as she can't do her usual work (up to 0.3 at the end of pregnancy); a man
 of the enemy's women spared; whoever keeps a full store or granary wants thieves punished up
 to 0.2 harder, and a known offender up to 0.5 more gently. The old want people
 devout up to 20% more, priests 50% more, and the starving 30% less, and the
-starving want taboos kept up to 60% less. When networks compare customs, the four
+starving want taboos kept up to 60% less. Those who own slaves want bondage
+hereditary, up to 0.25 more at four slaves; the bound, and those who own nobody
+and have generosity of at least 60, want it 0.2 less. When networks compare customs, the four
 war customs and innovation weigh a quarter as much as polygyny and division,
 which touch everyday life, and the rest half as much.
 
@@ -2012,8 +2017,12 @@ to squeeze for protection.
 by its size and the captain's renown (see Rank). A captain is never anyone's
 specialist. A captain who can employ people (see Specialists) keeps up to 2
 fighters before looking for more of other kinds (a chief takes their first
-specialist as usual), choosing from their own sworn first. A sworn fighter who
-is let go stays with their comrades instead of seeking service abroad.
+specialist as usual), choosing from their own sworn first. A fighter fed by a
+captain is sworn to that captain's warband as soon as it has room, leaving any
+other. An employer with two fit fighters who leads no warband forms a **guard**
+of them, unless they are bound, a priest, a gang's leader or sworn to someone
+else. A sworn fighter who is let go stays with their comrades instead of seeking
+service abroad.
 
 Warbands draw their chances from their own random stream (`World::warband_rng`).
 `--no-warbands` turns them off: nobody swears to a captain, and there is no
@@ -2026,7 +2035,7 @@ People can be owned, or made to work off a debt or a fine. The code is in
 
 | Kind | Comes from | Ends when |
 | --- | --- | --- |
-| `Slave` | war: raids, fights over land, conquests | ransomed, freed, escaped or a revolt won |
+| `Slave` | war: raids, fights over land, conquests; or born to a slave | ransomed, freed, escaped or a revolt won |
 | `Debt` | a debt called in, or selling oneself in a famine | the debt is worked off, or after 120 months |
 | `Penal` | restitution a thief couldn't pay | the shortfall is worked off, or after 120 months |
 
@@ -2048,16 +2057,26 @@ towards `owed`, and whoever can pay all of it that way isn't bound.
 
 ### How people are bound
 
+How far custom favours slavery is `slaving = 0.5 × harshness + 0.5 × hereditary`.
+Peoples at 0.45 or more go to war for slaves.
+
 - **Raids**: every captive is the raid leader's slave. One taken back by their
-  own people is free again.
+  own people is free again. Slaving peoples bring home one for every two raiders,
+  up to 3, or 4 for a warband.
 - **Fights over land**: after winning, up to two defenders under 25 (never their
-  chief) are taken, each try succeeding with a chance of 40%, or 80% for a
-  warband. A failed try ends it.
-- **Conquest**: up to half of the adults spared are enslaved, never the chief,
-  anyone of 35 or more or anyone already bound, each with a chance of
-  `0.2 + 0.5 × harshness` (the conqueror's). They are shared in turn among the
-  conqueror and the warband captains who came. They have no home left to run to
-  or be ransomed to.
+  chief) are taken, or three under 35 by a slaving people. Each try succeeds with
+  a chance of 40%, or 80% for a warband, plus `0.4 × slaving`, at most 95%. A
+  failed try ends it.
+- **Conquest**: up to three quarters of the adults spared are enslaved, never the
+  chief, anyone of 42 or more or anyone already bound, each with a chance of
+  `0.25 + 0.55 × slaving` (the conqueror's). They are shared in turn among the
+  conqueror and the warband captains who came. Couples stay married, and go to
+  one master if both are taken. They have no home left to run to or be ransomed to.
+- **Birth**: a slave's child is born a slave of whoever holds her with the chance
+  the tribe's custom of **hereditary** bondage gives, unless she is a concubine
+  or the holder is the child's own family. A child born to it eats at the holder's
+  table, works from adulthood, has no house or home to run to, and goes where the
+  mother goes when she is sold in the tribe.
 - **Debt**: after the month's meals, someone who owes 3 food or more (2.5 where
   harshness is at least 0.6) is called in by their creditor, or else their camp's
   leader, if that is a free adult of the tribe and not family. Grain and store pay first;
@@ -2094,6 +2113,15 @@ one.
 - When he dies, is carried off or is bound himself, a concubine who has a living
   child by him, or carries one, goes free.
 
+### Marriage among slaves
+
+Slaves may marry each other. Each month an unmarried man who is a slave marries
+one of the unmarried women of his holder with a chance of 15%, or if there is none
+one held by someone else in his camp with half that. Close kin, concubines, the
+grieving and women past 38 don't. It makes nobody free, founds no household and
+allies no one. They have children as anyone does. Sold within the tribe they stay
+married; sold, ransomed or carried off to another they are parted.
+
 ### Unfree labour
 
 The bound who aren't concubines work their holder's **fields** before the
@@ -2121,58 +2149,64 @@ or after 120 months, they are free, and still the holder's client.
 ### Sale, inheritance and freedom
 
 A slave is worth 6 food up to the age of 25, falling to two thirds of that with
-age (ages counted from conception). Only adult, unmarried slaves are sold, and
-never the mother of the holder's living child.
+age (ages counted from conception). Only adults are sold, never the mother of the
+holder's living child or anyone married to someone free, and the married only
+when the holder has nobody unmarried to sell.
 
 - **At home**: a holder in need (owing 1.5 or more, starving, or heading their
   own network with less than 1.5 put by) sells with a monthly chance of 15% to
   the richest household within reach that can buy.
-- **Across the border**: a holder in need, or one with two or more slaves (who
-  won't part with a concubine for that alone), sells with a 5% chance to a
-  neighbour on terms of at least 0, never to the slave's own people. A sale warms
-  the two tribes by 0.03.
+- **Across the border**: a holder in need sells with a 5% chance to a neighbour on
+  terms of at least 0, never to the slave's own people. One with two or more
+  slaves does so with a 1% chance without need, but won't part with a concubine
+  or break up a couple for that alone. Mothers of small children aren't sold
+  abroad. A sale warms the two tribes by 0.03.
 - A buyer is a free adult who holds fewer than 8 and whose store covers the price
   plus 2, plus 1 for each already held.
 - **Manumission**: where harshness is below 0.5, a holder with generosity of at
-  least 60 frees a slave who has served 8 years, or borne them a living child,
+  least 60 frees an adult slave who has served 8 years since growing up, or borne them a living child,
   with a 2% monthly chance, and gains 2 prestige.
 
-When a holder dies or is carried off, those held pass to their eldest free child, spouse, strongest
+When a holder dies, is carried off or leaves the tribe, those left behind pass to their eldest free child, spouse, strongest
 follower or patron in the tribe who isn't close kin of the held, and go free if
-there is none. Time served counts on. If a holder leaves the tribe, those held go
-free; if a holder is bound, they pass to whoever holds the holder.
+there is none. Time served counts on. If a holder is bound, they pass to whoever holds the holder.
 
 ### Resistance
 
-**Runaways.** Each month a bound adult tries to get away with a chance of 0.3%,
-plus 3% per unit of hunger, 0.8% times harshness, 1.5% while beaten and 1% if
+**Runaways.** Each month a bound adult tries to get away with a chance of 0.15%,
+plus 3% per unit of hunger, 0.4% times harshness, 1.5% while beaten and 0.5% if
 unwatched (the holder is out of reach, sitting out, or has less than 70% of their
-combat power). It is 0.3 times that for those working something off, 0.05 times
-for anyone pregnant or with small children, and less for the loyal
+combat power). It is 0.3 times that for those working something off, 0.3 times for
+the married, 0.05 times for anyone pregnant or with small children, and less for the loyal
 (`× (1.25 - 0.5 × loyalty/100)`). They get away with a chance of
 `0.7 - 0.35 × harshness`. If caught they are beaten, or where harshness is at
 least 0.75, killed one time in five. If they get away they go home, free, if
 their people are neighbours; else into the wild as outcasts (under
 `--no-outcasts`, those with no way home don't run).
 
-**Revolts.** A tribe whose bound adults number at least 4 and at least 15% of its
-adults may see them rise. The monthly chance is 0.6% times `0.4 + 1.6 ×
-harshness`, times `1 + 3 × their mean hunger`, times their share over 15% (at most
-3), and higher without a chief (+0.5) or a war party (+0.3). Three in four join
-(one in ten of those sitting out or with small children). Their holders fight
-them, with the chief, fighters and the sworn (80% each) and other free adults by
-chance. Rebels count 1.25 times their strength. Losers die at 20% and winners at
-7%, except that where harshness is at least 0.6 and the rebels win, their holders
-die at half the harshness.
+**Revolts.** The bound of a tribe may rise once at least 4 of its bound adults are
+fit and they are at least 12% of its adults, or at least 6 where harshness is 0.6
+or more. The monthly chance is 0.3% times `0.4 + 1.6 × harshness`, times `1 + 3 ×
+their mean hunger`, times their share over 12% (at most 3), and higher without a
+chief (+0.5) or a war party (+0.3). All who are fit rise, whoever holds them.
+Their holders fight them, with the chief, fighters and the sworn (80% each) and
+other free adults by chance. Rebels count 1.25 times their strength. Losers die at
+20% and winners at 7%, except that where harshness is at least 0.6 and the rebels
+win, their holders die at half the harshness.
 
-- **Victory**: the rebels take up to 1 food each from their holders' stores and
-  are free. They go home if it is next door, and the rest into the wild together
-  as an outcast band (under `--no-outcasts` they stay, free).
+- **Victory**: the rebels, the husbands and wives held with them and their
+  children are free, and take up to 1 food each from their holders' stores. If
+  they are **12 or more** and the tribe holds a second parcel, or borders open
+  land, they seize a parcel on its edge and found a **freedmen's tribe** there,
+  with the customs they themselves want. Otherwise each family goes home if it is
+  next door, and the rest into the wild together as an outcast band (under
+  `--no-outcasts` they stay, free).
 - **Defeat**: each survivor is killed with a chance of `0.3 × harshness²`, and
   their leader certainly where harshness is at least 0.6. The rest are beaten.
 
 The report gives each tribe's slaves, concubines and indentured and totals what
-happened over the run, and the CSV has `slaves`, `indentured` and `concubines`
+happened over the run, with the marriages between slaves, those born to bondage and
+the tribes freed slaves founded, and the CSV has `slaves`, `indentured` and `concubines`
 columns. Bondage draws from its own random stream (`World::bondage_rng`).
 `--no-bondage` turns it off: nobody is owned or bound for a debt or a fine, a
 raid's captives serve 10 years, and there are no concubines, slave trade,

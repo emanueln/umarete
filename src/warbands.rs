@@ -36,6 +36,8 @@ pub const WAR_PARTY: usize = 3;
 /// Warbands in a tribe at most: one, another for each so many adults, and no more than this.
 const ADULTS_EACH: usize = 25;
 const MOST_BANDS: usize = 4;
+/// Fighters at one table that make a warband of their own.
+const GUARD: usize = 2;
 /// Share of a tribe's adults who would swear themselves to anyone.
 const MOST_SWORN: f32 = 0.3;
 
@@ -398,6 +400,11 @@ pub fn month(world: &mut World) {
     if adults.is_empty() {
         return;
     }
+    for &id in &adults {
+        if let Some(employer) = world.sim(id).retainer_of {
+            join_employer(world, employer, id);
+        }
+    }
     let usual = adults.iter().map(|&id| prowess(world, id)).sum::<f32>() / adults.len() as f32;
     for b in here(world, &adults) {
         drill(world, b);
@@ -535,6 +542,56 @@ fn swear(world: &mut World, b: usize, id: SimId) {
     // Newcomers have yet to learn how the others fight.
     band.cohesion *= (n + 0.5) / (n + 1.0);
     world.sim_mut(id).warband = Some(b as u32);
+}
+
+/// A fighter who lives at a captain's table fights in the captain's warband, if
+/// it has room, and leaves any other for it. Returns whether they do.
+fn join_employer(world: &mut World, employer: SimId, id: SimId) -> bool {
+    let Some(b) = led_by(world, employer) else { return false };
+    if of(world, id) == Some(b) {
+        return true;
+    }
+    let could = specialists::is_fighter(world.sim(id)) && fit(world, id) && led_by(world, id).is_none();
+    if !could || world.warbands[b].members.len() >= MAX_BAND {
+        return false;
+    }
+    leave(world, id);
+    swear(world, b, id);
+    true
+}
+
+/// Someone has just been hired to fight for `employer`: they join the warband
+/// the employer leads, or with another such fighter become their guard.
+pub(crate) fn enlist(world: &mut World, employer: SimId, id: SimId) {
+    if world.cfg.warbands && !join_employer(world, employer, id) {
+        form_guard(world, employer);
+    }
+}
+
+/// Someone who keeps at least two fighters at their table but leads no warband
+/// makes one of them. The tribe need not be the active one.
+pub(crate) fn form_guard(world: &mut World, employer: SimId) -> Option<usize> {
+    let leads_gang = world.sim(employer).crew.is_some_and(|c| world.crews[c as usize].leader == employer);
+    if !world.cfg.warbands || !free_to_swear(world, employer) || leads_gang || of(world, employer).is_some() {
+        return None;
+    }
+    let home = std::iter::once(&world.tribe).chain(&world.tribes).find(|t| t.members.contains(&employer))?;
+    let tribe = home.id;
+    let guards = |&id: &SimId| {
+        let s = world.sim(id);
+        id != employer && s.retainer_of == Some(employer) && specialists::is_fighter(s) && fit(world, id) && led_by(world, id).is_none()
+    };
+    let guards: Vec<SimId> = home.members.iter().copied().filter(guards).collect();
+    if home.outcast.is_some() || guards.len() < GUARD {
+        return None;
+    }
+    for &g in &guards {
+        leave(world, g);
+    }
+    let b = form(world, employer, &guards);
+    let text = format!("{} made a warband of the {} fighters who guard them, among the {}", person(employer), guards.len(), people(tribe));
+    world.chronicle(ChronicleKind::Leadership, 1, tribe, text);
+    Some(b)
 }
 
 /// A new warband of `captain` and whoever swears themselves to them.
@@ -1563,6 +1620,52 @@ mod tests {
     }
 
     // ---- Retainers ----
+
+    #[test]
+    fn hired_fighters_join_their_employers_warband_or_make_one() {
+        let (mut w, m) = world(30);
+        // A captain's fighter is sworn at once, and leaves any other warband.
+        let ours = form(&mut w, m[0], &m[1..3]);
+        let other = form(&mut w, m[5], &m[6..9]);
+        specialists::take_on(&mut w, m[0], m[6], Role::Fighter);
+        assert_eq!(of(&w, m[6]), Some(ours));
+        assert!(w.warbands[ours].members.contains(&m[6]) && !w.warbands[other].members.contains(&m[6]));
+        specialists::take_on(&mut w, m[0], m[9], Role::Smith);
+        assert_eq!(of(&w, m[9]), None, "smiths don't fight");
+        // Someone with one fighter has no warband; with two they do.
+        specialists::take_on(&mut w, m[10], m[11], Role::Fighter);
+        assert!(of(&w, m[10]).is_none() && of(&w, m[11]).is_none());
+        specialists::take_on(&mut w, m[10], m[7], Role::Fighter);
+        let guard = led_by(&w, m[10]).expect("a guard");
+        assert_eq!(w.warbands[guard].members.len(), 3);
+        assert!(comrades(&w, m[11], m[7]) && war_party(&w, m[10]) == Some(guard));
+        // Not where they are sworn to someone else, are bound, or lead thieves.
+        specialists::take_on(&mut w, m[8], m[12], Role::Fighter);
+        specialists::take_on(&mut w, m[8], m[13], Role::Fighter);
+        assert_eq!((of(&w, m[8]), of(&w, m[12])), (Some(other), None));
+        w.sim_mut(m[14]).bound_until = 100;
+        w.crews.push(crews::Crew { leader: m[17], members: vec![m[17]], founded: 0, jobs: 0, takings: 0.0, peak: 1, ended: None, run: false, dues: 0.0, bosses: 0, last: None });
+        w.sim_mut(m[17]).crew = Some(0);
+        for (boss, hired) in [(m[14], &m[15..17]), (m[17], &m[18..20])] {
+            hired.iter().for_each(|&h| specialists::take_on(&mut w, boss, h, Role::Fighter));
+            assert!(of(&w, boss).is_none() && hired.iter().all(|&h| of(&w, h).is_none()));
+        }
+        // A full warband takes nobody, and takes them once there is room.
+        let sworn: Vec<SimId> = m[20..].iter().copied().take(MAX_BAND - w.warbands[ours].members.len()).collect();
+        sworn.iter().for_each(|&x| swear(&mut w, ours, x));
+        let late = m[29];
+        assert!(of(&w, late).is_none());
+        specialists::take_on(&mut w, m[0], late, Role::Fighter);
+        assert!(of(&w, late).is_none() && w.warbands[ours].members.len() == MAX_BAND);
+        leave(&mut w, sworn[0]);
+        month(&mut w);
+        assert_eq!(of(&w, late), Some(ours));
+        // None of it without warbands.
+        let (mut w, m) = world(10);
+        w.cfg.warbands = false;
+        m[1..4].iter().for_each(|&h| specialists::take_on(&mut w, m[0], h, Role::Fighter));
+        assert!(w.warbands.is_empty() && w.sims.iter().all(|s| s.warband.is_none()));
+    }
 
     #[test]
     fn a_captain_hires_their_own_companions() {

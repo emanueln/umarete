@@ -1201,6 +1201,10 @@ impl World {
         if self.cfg.ancestors {
             tribe.customs[culture::ANCESTORS] = self.ancestor_rng.gen_range(0.0..=1.0);
         }
+        // Before their faith, which may teach something about it.
+        if self.cfg.bondage {
+            tribe.customs[culture::HEREDITARY] = self.bondage_rng.gen_range(0.0..=1.0);
+        }
         if self.cfg.belief {
             for k in [culture::TABOO, culture::FAITH] {
                 tribe.customs[k] = self.belief_rng.gen_range(0.0..=1.0);
@@ -1323,6 +1327,7 @@ impl World {
             (&[culture::RICH_FOOD], self.cfg.nutrition.then_some(&mut self.diet_rng)),
             (&[culture::ANCESTORS], self.cfg.ancestors.then_some(&mut self.ancestor_rng)),
             (&[culture::TABOO, culture::FAITH], self.cfg.belief.then_some(&mut self.belief_rng)),
+            (&[culture::HEREDITARY], self.cfg.bondage.then_some(&mut self.bondage_rng)),
         ];
         let norms = culture::inherited(&parents, culture::of(&self.tribe), traits[Trait::Tradition], &mut self.rng, own);
         let faith = if self.cfg.belief { belief::inherited(&parents, self.tribe.faith, &mut self.belief_rng) } else { belief::NO_FAITH };
@@ -1389,6 +1394,7 @@ impl World {
             bound_until: 0,
             captured_from: None,
             bond: None,
+            holds: 0,
             concubine_of: None,
             concubines: Vec::new(),
             settled_until: 0,

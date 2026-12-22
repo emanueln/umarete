@@ -1129,7 +1129,13 @@ pub(crate) fn plunder(world: &mut World, a: usize, b: usize, target: Option<usiz
     women.shuffle(&mut world.rng);
     men.shuffle(&mut world.rng);
     let month = world.month;
-    for _ in 0..(raiders / RAIDERS_PER_CAPTIVE).min(MAX_CAPTIVES) {
+    let usual = (raiders / RAIDERS_PER_CAPTIVE).min(MAX_CAPTIVES);
+    let most = if world.cfg.bondage {
+        bondage::most_captives(world, a, raiders, warbands::marches(world, leader, party).is_some(), usual)
+    } else {
+        usual
+    };
+    for _ in 0..most {
         let first_women = world.rng.gen_bool(FEMALE_CAPTIVES);
         let captive = match (first_women, women.is_empty(), men.is_empty()) {
             (_, true, true) => break,
@@ -1392,7 +1398,7 @@ pub(crate) fn ransoms(world: &mut World) {
             };
             if world.rng.gen_bool(RANSOM_OFFER * weight as f64)
                 && (head == asker || world.rng.gen_bool(social::generosity_chance(world.sim(head), world.sim(asker))))
-                && world.rng.gen_bool(social::generosity_chance(world.sim(holder), world.sim(captive)))
+                && world.rng.gen_bool(social::generosity_chance(world.sim(holder), world.sim(captive)) * bondage::takes_ransom(world, from))
                 && ransom(world, from, home, captive, asker)
             {
                 break;
@@ -1465,7 +1471,7 @@ pub(crate) fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, pa
         belief::taken(world, a, b, c);
     }
     if world.cfg.bondage {
-        bondage::conquered(world, a, &members, loser_chief, conqueror, party, customs[culture::HARSHNESS]);
+        bondage::conquered(world, a, &members, loser_chief, conqueror, party, customs);
     }
     for id in members {
         if world.sim(id).bond.is_some() {
@@ -1856,7 +1862,9 @@ pub(crate) fn household(world: &World, t: usize, adult: SimId) -> Vec<SimId> {
     }
     for &m in members {
         let s = world.sim(m);
-        if s.alive && s.is_born() && !s.is_adult() && (s.mother.is_some_and(|x| out.contains(&x)) || s.father.is_some_and(|x| out.contains(&x))) {
+        // A child who is owned goes only with whoever holds them.
+        let theirs = s.bond.is_none_or(|b| out.contains(&b.holder));
+        if theirs && s.alive && s.is_born() && !s.is_adult() && (s.mother.is_some_and(|x| out.contains(&x)) || s.father.is_some_and(|x| out.contains(&x))) {
             out.push(m);
         }
     }
@@ -2258,7 +2266,7 @@ mod tests {
         let (mild, fierce, average) = (casualties(0.0, 0.0), casualties(1.0, 1.0), casualties(0.5, 0.5));
         assert!(mild.0 < average.0 && average.0 < fierce.0);
         assert!(mild.1 < average.1 && average.1 < fierce.1);
-        assert!(resolve(&[0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], true) < resolve(&[0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], true));
+        assert!(resolve(&[0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], true) < resolve(&[0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], true));
     }
 
     #[test]
@@ -2270,7 +2278,7 @@ mod tests {
         let customs = w.tribes[1].customs;
         massacre(&mut w, 1, 0, None, &raiders, &customs);
         assert!(camp.iter().all(|&id| w.sim(id).alive), "hit and run: nobody in the camp is hunted down");
-        w.tribes[1].customs = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        w.tribes[1].customs = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let customs = w.tribes[1].customs;
         for _ in 0..30 {
             massacre(&mut w, 1, 0, None, &raiders, &customs);
@@ -2287,7 +2295,7 @@ mod tests {
         let beaten = w.tribes[0].members.clone();
         let child = beaten[0];
         w.sim_mut(child).age = 60;
-        w.tribes[1].customs = [0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        w.tribes[1].customs = [0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let customs = w.tribes[1].customs;
         absorb(&mut w, 1, 0, victors[0], &victors, &customs);
         assert!(!w.sim(child).alive, "children are not spared");
@@ -2477,7 +2485,7 @@ mod tests {
         let attacker = add_lineage_tribe(&mut w, 0, None, 0, [1.0, 0.0, 0.0, 0.0]);
         let daughter = add_lineage_tribe(&mut w, 1, Some(0), 600, [1.0, 0.0, 0.0, 0.0]);
         let stranger = add_lineage_tribe(&mut w, 2, None, 0, [0.0, 1.0, 0.0, 0.0]);
-        let base: Customs = [0.4, 0.6, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let base: Customs = [0.4, 0.6, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         w.tribes[attacker].customs = base;
         w.tribes[attacker].mean_kin_preference = 0.0;
         assert_eq!(war_customs(&w, attacker, daughter), base);
@@ -2897,7 +2905,7 @@ mod tests {
         w.month = 100;
         (w.tribes[0].chief, w.tribes[0].chief_since) = (Some(chief), 40);
         w.reigns = vec![(theirs, chief, 40, None), (ours, victors[0], 0, None)];
-        w.tribes[1].customs = [0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        w.tribes[1].customs = [0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let customs = w.tribes[1].customs;
         absorb(&mut w, 1, 0, victors[0], &victors, &customs);
         assert!(w.sim(chief).alive && w.tribes[0].chief.is_none());

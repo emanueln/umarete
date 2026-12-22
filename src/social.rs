@@ -652,6 +652,10 @@ fn departing(world: &World, f: &Factions, leaders: &[usize]) -> (HashSet<SimId>,
     }
     while let Some(a) = queue.pop() {
         for p in crate::marriage::spouses(world.sim(a)) {
+            // Slaves go where whoever holds them does, not where their spouse goes.
+            if world.sim(a).bond.is_some() && world.sim(p).bond.is_some() {
+                continue;
+            }
             if Some(p) == world.tribe.chief || !world.sim(p).alive {
                 divorces.push((a, p));
             } else if leaving.insert(p) {
@@ -669,7 +673,7 @@ fn departing(world: &World, f: &Factions, leaders: &[usize]) -> (HashSet<SimId>,
     let members = &world.tribe.members;
     for &m in members {
         let s = world.sim(m);
-        if s.is_adult() || leaving.contains(&m) {
+        if s.is_adult() || s.bond.is_some() || leaving.contains(&m) {
             continue;
         }
         let mother_here = s.mother.is_some_and(|mo| world.sim(mo).alive && members.contains(&mo));
@@ -680,6 +684,14 @@ fn departing(world: &World, f: &Factions, leaders: &[usize]) -> (HashSet<SimId>,
         };
         if goes {
             leaving.insert(m);
+        }
+    }
+    // Which may part them.
+    for &m in members {
+        for p in crate::marriage::spouses(world.sim(m)) {
+            if leaving.contains(&m) && !leaving.contains(&p) && world.sim(m).bond.is_some() && world.sim(p).bond.is_some() {
+                divorces.push((m, p));
+            }
         }
     }
     (leaving, divorces)

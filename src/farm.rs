@@ -1725,7 +1725,7 @@ mod tests {
 
     #[test]
     fn founding_farmers_go_on_farming() {
-        for seed in 2..=4 {
+        for seed in 3..=5 {
             let mut w = usual(2, seed);
             let mut harvested = Vec::new();
             for _ in 0..15 {

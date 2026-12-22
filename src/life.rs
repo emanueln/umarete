@@ -477,7 +477,8 @@ pub fn aging_stage(world: &mut World) {
                 }
             }
         }
-        if age == ages::ADULT {
+        // Nobody who is owned sets up a house of their own.
+        if age == ages::ADULT && world.sim(id).bond.is_none() {
             crate::farm::set_up_house(world, id);
             crate::herds::set_up_house(world, id);
         }
