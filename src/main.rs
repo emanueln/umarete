@@ -88,6 +88,9 @@ struct Cli {
     /// Exiles whom no tribe takes in die at once, alone. Without camps they do anyway.
     #[arg(long)]
     no_outcasts: bool,
+    /// Everyone steals alone, and outcasts don't steal from the tribes.
+    #[arg(long)]
+    no_crews: bool,
     /// Genes for drinking milk as an adult do nothing.
     #[arg(long)]
     no_lactase: bool,
@@ -153,6 +156,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         breakups: !cli.no_breakups,
         joining: !cli.no_joining,
         outcasts: !cli.no_outcasts && !cli.no_camps,
+        crews: !cli.no_crews && !cli.no_crime,
     }
 }
 

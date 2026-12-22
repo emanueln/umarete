@@ -8,6 +8,7 @@ pub mod ancestors;
 pub mod camp;
 pub mod chronicle;
 pub mod combat;
+pub mod crews;
 pub mod crime;
 pub mod culture;
 pub mod diet;

@@ -1040,6 +1040,29 @@ fn print_crime(world: &World) {
         s.executions,
         s.wrongful_executions
     );
+    if world.cfg.crews {
+        let lasted: Vec<u32> = world.crews.iter().map(|c| c.ended.unwrap_or(world.month) - c.founded).collect();
+        let n = world.crews.len().max(1) as f32;
+        println!(
+            "Crews: {} formed, {} still at it; {:.1} people at most and {:.1} years on average, and {:.1} in one in an average month. They did {} of the thefts, {:.1} hands to a job, for {:.0} food",
+            world.crews.len(),
+            world.crews.iter().filter(|c| c.ended.is_none()).count(),
+            world.crews.iter().map(|c| c.peak as f32).sum::<f32>() / n,
+            lasted.iter().sum::<u32>() as f32 / 12.0 / n,
+            s.crew_months as f32 / world.month.max(1) as f32,
+            s.crew_jobs,
+            s.crew_hands as f32 / s.crew_jobs.max(1) as f32,
+            s.crew_food
+        );
+        println!(
+            "Of those caught, {} named their mates and {} kept quiet; {} came before a judge who was one of them; {} took the leader for their patron",
+            s.crews_betrayed, s.kept_silent, s.looked_away, s.crew_sworn
+        );
+        println!(
+            "Outcasts tried to rob a camp {} times, for {:.0} food; caught {} times, {} of them killed; {} people ran off to join them",
+            s.prowls, s.prowl_food, s.prowlers_caught, s.prowlers_killed, s.ran_off
+        );
+    }
     let lives: Vec<String> = PAST
         .iter()
         .map(|&(label, of)| {

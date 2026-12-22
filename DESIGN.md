@@ -1440,6 +1440,42 @@ about 3 years). Patrons and possible spouses who aren't kin may turn them away,
 and their network lends them less. A victim denied justice, and anyone punished for something they
 didn't do, grows aggrieved, which feeds into challenges and splits.
 
+### Crews
+
+A thief after food asks people within reach to come along: their mates, followers
+and close kin, and three others. Each agrees with a chance of 2 × readiness ×
+trust × (1 - what ties them to the victim). **Readiness** adds up want, greed,
+grievance and a bad name; **trust** is highest between mates (0.4 + 0.6 ×
+loyalty), then kin and followers, and 0.15 between mere acquaintances. At most 8
+go. Tools, and animals to keep, are still stolen alone.
+
+- Together they take all they can carry, 2 months of food each, not just what
+  they lack. Each more person makes them 3% likelier to be seen, but with 3 or
+  more one keeps a lookout (12% less).
+- They and their children eat; the rest goes into the store of whoever their
+  **leader** answers to, or the leader's own. The first to bring them together
+  leads.
+- Having shared a job they are a **crew** of up to 12, and steal for gain as well as from
+  hunger. Someone who does no job for a year drops out, and a crew of one is over.
+- After a job, members with no patron, or no love for theirs, may become the
+  leader's clients (10%): a way for a thief to build a network.
+- Mates never testify against each other, and a judge who is one of them makes a
+  conviction 70% less likely.
+- One who is convicted may **name the others**, the readier the harsher the
+  tribe and the less they trust them. Those named stand trial too, and bear a
+  grudge. Nobody works with the traitor again.
+- When one is driven out, mates may share their exile (30% + 50% × loyalty).
+
+**Outcasts steal** from any tribe's camp within 3 steps, up to half of all
+months if everyone is ready. They look for the most food at the least risk, never
+from close kin. Being seen depends on the tribe's cohesion, its watch, and their
+number, as above. If seen they get nothing, and one is killed 10% to 40% of the time, by
+the tribe's ferocity. For a year after a good haul, people camped nearby may
+**run off** to join them: the aggrieved, the disgraced and the hungry, sooner if
+they have kin there, and never those with a store, fields or the chief's seat.
+
+`--no-crews` has everyone steal alone, and outcasts steal nothing from camps.
+
 ### Grudges and violence
 
 People hold **grudges** against someone in particular: a thief who got away with

@@ -918,6 +918,7 @@ mod tests {
             breakups: false,
             joining: false,
             outcasts: false,
+            crews: false,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);

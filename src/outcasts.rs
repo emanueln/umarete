@@ -55,7 +55,7 @@ fn grown(world: &World, t: usize) -> Vec<SimId> {
 
 /// Who the others follow: the chief if there is one, or the most renowned of
 /// those who answer to nobody.
-fn head(world: &World, t: usize) -> Option<SimId> {
+pub(crate) fn head(world: &World, t: usize) -> Option<SimId> {
     let adults = grown(world, t);
     world.tribes[t].chief.filter(|c| adults.contains(c)).or_else(|| {
         let free = adults.iter().copied().filter(|&id| world.sim(id).patron.is_none());
@@ -70,7 +70,7 @@ fn camp_of(world: &World, t: usize) -> Option<usize> {
 }
 
 /// Who chooses to share someone's exile: loyal spouses, close kin who care for
-/// kin, and the most loyal of their own followers, with their households.
+/// kin, mates from their crew, and the most loyal of their followers.
 fn companions(world: &mut World, t: usize, exile: SimId) -> Vec<SimId> {
     let mut group = vec![exile];
     let month = world.month;
@@ -84,6 +84,8 @@ fn companions(world: &mut World, t: usize, exile: SimId) -> Vec<SimId> {
             0.2 + 0.6 * loyal
         } else if social::close_kin(s, world.sim(exile)) {
             0.2 * social::kin_bias(s)
+        } else if crate::crews::mates(world, id, exile) {
+            0.3 + 0.5 * loyal
         } else if s.patron == Some(exile) {
             0.3 * loyal * loyal
         } else {

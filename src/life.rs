@@ -518,6 +518,7 @@ mod tests {
             breakups: false,
             joining: false,
             outcasts: false,
+            crews: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -934,6 +935,7 @@ mod tests {
             breakups: false,
             joining: false,
             outcasts: false,
+            crews: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -982,6 +984,7 @@ mod tests {
             breakups: false,
             joining: false,
             outcasts: false,
+            crews: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

@@ -221,6 +221,7 @@ mod tests {
             breakups: false,
             joining: false,
             outcasts: false,
+            crews: false,
         };
         let mut w = World::new(cfg, 5);
         for t in &mut w.tribes {

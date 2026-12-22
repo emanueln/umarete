@@ -72,6 +72,9 @@ cargo run --release -- --no-joining
 # Exiles nobody takes in die at once instead of living on in the wild
 cargo run --release -- --no-outcasts
 
+# Everyone steals alone, and outcasts don't rob camps
+cargo run --release -- --no-crews
+
 # Being able to drink milk as an adult brings nothing
 cargo run --release -- --no-lactase
 

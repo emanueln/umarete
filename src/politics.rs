@@ -1129,6 +1129,7 @@ mod tests {
             breakups: false,
             joining: false,
             outcasts: false,
+            crews: false,
         };
         let mut w = World::new(cfg, 42);
         w.activate(0);

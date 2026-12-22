@@ -459,7 +459,7 @@ pub fn change_patron(world: &mut World, id: SimId, patron: Option<SimId>) {
 }
 
 /// Following `patron` would put `id` above themselves in the chain.
-fn would_cycle(world: &World, id: SimId, patron: SimId) -> bool {
+pub(crate) fn would_cycle(world: &World, id: SimId, patron: SimId) -> bool {
     let mut p = Some(patron);
     for _ in 0..MAX_CHAIN {
         match p {
@@ -694,6 +694,7 @@ mod tests {
             breakups: false,
             joining: false,
             outcasts: false,
+            crews: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

@@ -154,6 +154,10 @@ pub struct Sim {
     /// People this sim would hurt for what they did, and attacks made on such
     /// people (see `violence`).
     pub grudges: Vec<crate::violence::Grudge>,
+    /// The crew they steal with, by its place in `World::crews`.
+    pub crew: Option<u32>,
+    /// When they last did a job with it.
+    pub last_job: u32,
     pub attacks: u16,
     /// People killed, by hand or by order.
     pub kills: u16,
@@ -421,6 +425,8 @@ mod tests {
             thefts: 0,
             convictions: 0,
             grudges: Vec::new(),
+            crew: None,
+            last_job: 0,
             attacks: 0,
             kills: 0,
             tribe: 0,
@@ -524,6 +530,8 @@ mod tests {
                 thefts: 0,
                 convictions: 0,
             grudges: Vec::new(),
+            crew: None,
+            last_job: 0,
             attacks: 0,
             kills: 0,
             tribe: 0,

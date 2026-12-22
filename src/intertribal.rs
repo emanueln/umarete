@@ -11,7 +11,7 @@ use crate::genes::Trait;
 use crate::land::NO_OWNER;
 use crate::ancestors;
 use crate::culture::{self, Customs};
-use crate::outcasts;
+use crate::{crews, outcasts};
 use crate::{exchange, farm, herds, life, marriage};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
@@ -196,6 +196,7 @@ pub fn intertribal_stage(world: &mut World) {
     emigration(world);
     join_neighbours(world);
     outcasts::month(world);
+    crews::month(world);
     for r in world.relations.values_mut() {
         *r *= RELATION_DECAY;
     }
@@ -1446,7 +1447,7 @@ fn find_sponsor(world: &mut World, b: usize) -> Option<SimId> {
 
 /// An adult, their spouses (a whole polygynous household), and the children
 /// who go with them. A chief stays behind.
-fn household(world: &World, t: usize, adult: SimId) -> Vec<SimId> {
+pub(crate) fn household(world: &World, t: usize, adult: SimId) -> Vec<SimId> {
     let members = &world.tribes[t].members;
     let mut out = vec![adult];
     let mut i = 0;
@@ -1505,6 +1506,7 @@ mod tests {
             breakups: false,
             joining: false,
             outcasts: false,
+            crews: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -1944,6 +1946,7 @@ mod tests {
             breakups: false,
             joining: false,
             outcasts: false,
+            crews: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();

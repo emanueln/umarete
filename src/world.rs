@@ -78,6 +78,8 @@ pub struct Config {
     pub joining: bool,
     /// Whether exiles nobody takes in live on in the wild (see `outcasts`). Needs camps.
     pub outcasts: bool,
+    /// Whether people steal together (see `crews`). Needs crime.
+    pub crews: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -122,6 +124,8 @@ pub struct Tribe {
     /// Set for a band of outcasts, which holds no land: its `cells` are only
     /// the ground it uses.
     pub outcast: Option<crate::outcasts::Outcast>,
+    /// Until when people talk of how well this band of outcasts lives.
+    pub fed_until: u32,
     /// The tribe's own small language, which its names are made from.
     pub language: Language,
     /// The tribe's customs (see `culture`). A daughter tribe starts with the
@@ -169,6 +173,7 @@ impl Default for Config {
             breakups: true,
             joining: true,
             outcasts: true,
+            crews: true,
         }
     }
 }
@@ -197,6 +202,7 @@ impl Tribe {
             cohesion: 0.5,
             replaced: None,
             outcast: None,
+            fed_until: 0,
             language: Language::default(),
             customs: Default::default(),
             standing: Default::default(),
@@ -462,6 +468,25 @@ pub struct Stats {
     pub outcasts_let_in: u32,
     pub outcasts_home: u32,
     pub outcasts_settled: u32,
+    /// Thefts by more than one, those who took part, and the food they took.
+    pub crew_jobs: u32,
+    pub crew_hands: u32,
+    pub crew_food: f32,
+    /// Person-months spent in a crew, and members who took its leader for patron.
+    pub crew_months: u32,
+    pub crew_sworn: u32,
+    /// Convicts who named their mates or kept quiet, and trials where the judge
+    /// was one of the crew.
+    pub crews_betrayed: u32,
+    pub kept_silent: u32,
+    pub looked_away: u32,
+    /// Outcasts' thefts from the tribes: tried, caught, killed over it, food taken.
+    pub prowls: u32,
+    pub prowlers_caught: u32,
+    pub prowlers_killed: u32,
+    pub prowl_food: f32,
+    /// People who ran off to live with outcasts.
+    pub ran_off: u32,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -833,6 +858,8 @@ pub struct World {
     pub lineage: Vec<Branch>,
     /// Bands of outcasts, by the people that drove them out.
     pub strays: std::collections::HashMap<u32, u32>,
+    /// Every thieving crew there has been.
+    pub crews: Vec<crate::crews::Crew>,
     /// The founding tribes, and the year two of their lines first shared a border.
     pub founders: Vec<Founder>,
     pub first_contact: Option<u32>,
@@ -895,6 +922,7 @@ impl World {
             exiles: Vec::new(),
             lineage: Vec::new(),
             strays: Default::default(),
+            crews: Vec::new(),
             founders: Vec::new(),
             first_contact: None,
             month: 0,
@@ -1147,6 +1175,8 @@ impl World {
             thefts: 0,
             convictions: 0,
             grudges: Vec::new(),
+            crew: None,
+            last_job: 0,
             attacks: 0,
             kills: 0,
             tribe: self.tribe.id,
@@ -1775,6 +1805,7 @@ mod tests {
             breakups: false,
             joining: false,
             outcasts: false,
+            crews: false,
         };
         World::new(cfg, 5)
     }
