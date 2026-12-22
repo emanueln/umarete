@@ -110,34 +110,53 @@ fn companions(world: &mut World, t: usize, exile: SimId) -> Vec<SimId> {
     group
 }
 
+/// A band of outcasts, other than `t`, that someone who leaves camp `at` would meet.
+fn band_near(world: &World, t: usize, at: usize) -> Option<usize> {
+    (0..world.tribes.len()).find(|&b| {
+        b != t
+            && world.tribes[b].outcast.is_some()
+            && camp_of(world, b).is_some_and(|c| at != camp::NO_CAMP && camp::distance(world, at, c) <= MEET)
+    })
+}
+
+/// Start a band for people who leave tribe `t` for the wild. It has nobody in it yet.
+fn new_band(world: &mut World, t: usize) -> usize {
+    let (home, chief, past) = (world.tribes[t].id, world.tribes[t].chief, world.tribes[t].outcast);
+    let id = world.next_tribe_id;
+    world.next_tribe_id += 1;
+    let mut tribe = Tribe::new(id, world.tribes[t].election);
+    tribe.language = world.tribes[t].language.clone();
+    tribe.customs = world.tribes[t].customs;
+    tribe.mean_ancestry = world.tribes[t].mean_ancestry;
+    tribe.mean_kin_preference = world.tribes[t].mean_kin_preference;
+    let from = past.map_or(home, |o| o.from);
+    tribe.outcast = Some(Outcast { from, judge: chief });
+    world.strays.insert(id, from);
+    world.tribes.push(tribe);
+    world.tribes.len() - 1
+}
+
+/// People who were held in tribe `t` and got away live as outcasts from here on,
+/// the first of them leading: with a band nearby, or as one of their own.
+pub(crate) fn take_to_the_wild(world: &mut World, t: usize, group: &[SimId]) {
+    let (home, first) = (world.tribes[t].id, group[0]);
+    let near = band_near(world, t, world.sim(first).camp);
+    let band = near.filter(|_| world.bondage_rng.gen_bool(FALL_IN)).and_then(|b| head(world, b).map(|h| (b, h)));
+    let (b, leader) = band.unwrap_or_else(|| (new_band(world, t), first));
+    intertribal::move_household(world, t, b, group, leader);
+    world.shift_relation(home, world.tribes[b].id, -DRIVEN_OUT);
+}
+
 /// Nobody would take them in: `exile` leaves tribe `t` for the wild, with
 /// whoever goes along, and joins a band nearby or starts one.
 pub fn cast_out(world: &mut World, t: usize, exile: SimId) {
     let (home, chief) = (world.tribes[t].id, world.tribes[t].chief);
-    let past = world.tribes[t].outcast;
     let at = world.sim(exile).camp;
     let group = companions(world, t, exile);
     farm::leave_behind(world, t, &group);
-    let near = (0..world.tribes.len()).find(|&b| {
-        b != t
-            && world.tribes[b].outcast.is_some()
-            && camp_of(world, b).is_some_and(|c| at != camp::NO_CAMP && camp::distance(world, at, c) <= MEET)
-    });
+    let near = band_near(world, t, at);
     let band = near.filter(|_| world.rng.gen_bool(FALL_IN)).and_then(|b| head(world, b).map(|h| (b, h)));
-    let (b, leader) = band.unwrap_or_else(|| {
-        let id = world.next_tribe_id;
-        world.next_tribe_id += 1;
-        let mut tribe = Tribe::new(id, world.tribes[t].election);
-        tribe.language = world.tribes[t].language.clone();
-        tribe.customs = world.tribes[t].customs;
-        tribe.mean_ancestry = world.tribes[t].mean_ancestry;
-        tribe.mean_kin_preference = world.tribes[t].mean_kin_preference;
-        let from = past.map_or(home, |o| o.from);
-        tribe.outcast = Some(Outcast { from, judge: chief });
-        world.strays.insert(id, from);
-        world.tribes.push(tribe);
-        (world.tribes.len() - 1, exile)
-    });
+    let (b, leader) = band.unwrap_or_else(|| (new_band(world, t), exile));
     // Those who followed the exile still do.
     let followed: Vec<SimId> = group.iter().copied().filter(|&id| world.sim(id).patron == Some(exile)).collect();
     intertribal::move_household(world, t, b, &group, leader);

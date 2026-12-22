@@ -331,8 +331,18 @@ pub fn build(world: &mut World, id: SimId, free: f32) -> f32 {
         return 0.0;
     }
     let s = world.sim(id);
-    let (cell, hunger) = (s.camp, s.starvation);
-    if cell == NO_CAMP || s.role.is_some() || !tech::knows(s.knows, Tech::Sanitation) || s.is_bound(world.month) || hunger > TRAIN_RESERVE {
+    if s.role.is_some() || !tech::knows(s.knows, Tech::Sanitation) || s.is_bound(world.month) || s.starvation > TRAIN_RESERVE {
+        return 0.0;
+    }
+    let affordable = (TRAIN_RESERVE - s.starvation) / TRAIN_FOOD;
+    dig(world, id, (SANITATION_SHARE * free).min(affordable))
+}
+
+/// Someone digs drains where they live for up to this long, if any are needed.
+/// Returns how long it took.
+pub(crate) fn dig(world: &mut World, id: SimId, time: f32) -> f32 {
+    let cell = world.sim(id).camp;
+    if !on(world) || cell == NO_CAMP || world.tribe.outcast.is_some() {
         return 0.0;
     }
     let (tier, has) = (tier(world, cell), world.land.sanitation[cell]);
@@ -340,8 +350,7 @@ pub fn build(world: &mut World, id: SimId, free: f32) -> f32 {
         return 0.0;
     }
     let whole = SANITATION_WORK[tier as usize] / tech::mason_pace(world, id);
-    let affordable = (TRAIN_RESERVE - hunger) / TRAIN_FOOD;
-    let time = (SANITATION_SHARE * free).min(affordable).min((1.0 - has) * whole);
+    let time = time.min((1.0 - has) * whole);
     let now = (has + time / whole).min(1.0);
     world.land.sanitation[cell] = now;
     world.sim_mut(id).starvation += TRAIN_FOOD * time;
@@ -935,7 +944,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // What these worlds came to before there were settlements (at b9aef0b, inventing as rarely as now).
         for (seed, farming_tribes, was) in [(7, 0, 0x4b1d_9787), (3, 4, 0xe8f1_e4c0)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, urbanisation: false, advanced_tech: false, warbands: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, ..Config::default() }, seed);
             let mut fresh = w.urban_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());

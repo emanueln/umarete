@@ -828,6 +828,12 @@ pub fn build(world: &mut World, id: SimId, free: f32, site: Site) -> f32 {
         let affordable = ((TRAIN_RESERVE - s.starvation) / TRAIN_FOOD).max(0.0);
         (GIVEN_TIME * world.tribe.customs[culture::FAITH] * free).min(affordable)
     };
+    raise(world, id, time, site, !priest)
+}
+
+/// Someone works on a monument for up to this long, whether or not they share
+/// the faith it is for. Returns how long it took.
+pub(crate) fn raise(world: &mut World, id: SimId, time: f32, site: Site, tiring: bool) -> f32 {
     let tribe = world.tribe.id;
     let pace = site.pace * tech::mason_pace(world, id);
     let stands = &mut world.land.monument[site.cell];
@@ -840,7 +846,7 @@ pub fn build(world: &mut World, id: SimId, free: f32, site: Site) -> f32 {
     let progress = old + time * pace / MONUMENT_WORK;
     let whole = progress >= 1.0 - 1e-4;
     *stands = Some(Monument { faith: site.faith, progress: if whole { 1.0 } else { progress }, raised: raised || whole });
-    if !priest {
+    if tiring {
         world.sim_mut(id).starvation += TRAIN_FOOD * time;
     }
     world.stats.belief.monument_work += time;
@@ -1834,7 +1840,7 @@ mod tests {
     #[test]
     fn without_belief_the_world_is_as_it_was() {
         for (seed, before) in [(7, 0x2518b102u32), (11, 0x4ac0c0b0)] {
-            let cfg = Config { years: 40, belief: false, writing: false, urbanisation: false, advanced_tech: false, warbands: false, ..Config::default() };
+            let cfg = Config { years: 40, belief: false, writing: false, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, ..Config::default() };
             let mut w = World::new(cfg, seed);
             for _ in 0..40 * 12 {
                 w.step_month();

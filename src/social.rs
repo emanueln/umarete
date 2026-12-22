@@ -9,6 +9,7 @@
 //! surplus food down. Patrons are judged by their strength, generosity,
 //! prestige, and how well their current clients are doing.
 
+use crate::bondage;
 use crate::genes::Trait;
 use crate::sim::{Sim, SimId};
 use crate::specialists;
@@ -41,6 +42,8 @@ pub fn kin_of(world: &World, id: SimId) -> Vec<SimId> {
     let s = world.sim(id);
     let mut kin: Vec<SimId> =
         s.mother.into_iter().chain(s.father).chain(s.partner).chain(s.wives.iter().copied()).chain(s.children.iter().copied()).collect();
+    // A man and the concubines he keeps.
+    kin.extend(s.concubine_of.into_iter().chain(s.concubines.iter().copied()));
     if let Some(m) = s.mother {
         kin.extend(world.sim(m).children.iter().copied().filter(|&c| c != id));
     }
@@ -60,6 +63,8 @@ pub fn close_kin(a: &Sim, b: &Sim) -> bool {
         || b.father == Some(a.id)
         || a.partner == Some(b.id)
         || b.partner == Some(a.id)
+        || a.concubine_of == Some(b.id)
+        || b.concubine_of == Some(a.id)
         || (a.mother.is_some() && a.mother == b.mother)
 }
 
@@ -221,7 +226,11 @@ impl Factions {
                 let month = world.month;
                 let s = world.sim_mut(id);
                 s.patron = None;
-                s.bound_until = s.bound_until.min(month);
+                // What becomes of someone with a holder is settled when the holder is
+                // buried, or at the end of the month (see `bondage`).
+                if s.bond.is_none() {
+                    s.bound_until = s.bound_until.min(month);
+                }
             }
         }
 
@@ -423,7 +432,8 @@ impl Factions {
             }
             for &c in self.clients(i) {
                 let c = c as usize;
-                if skip.contains(&c) {
+                // Nobody arms those they hold.
+                if skip.contains(&c) || world.sim(self.adults[c]).bond.is_some() {
                     continue;
                 }
                 let chance = turnout(world, world.sim(self.adults[c])) as f64;
@@ -648,6 +658,12 @@ fn departing(world: &World, f: &Factions, leaders: &[usize]) -> (HashSet<SimId>,
                 queue.push(p);
             }
         }
+        // Whoever they hold has no say in it.
+        for h in bondage::held_by(world, a) {
+            if world.tribe.members.contains(&h) && leaving.insert(h) {
+                queue.push(h);
+            }
+        }
     }
     // Children (and the unborn) go with their mother, or with their father if she is gone.
     let members = &world.tribe.members;
@@ -798,6 +814,7 @@ mod tests {
             urbanisation: false,
             advanced_tech: false,
             warbands: false,
+            bondage: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

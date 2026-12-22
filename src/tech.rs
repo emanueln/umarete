@@ -1226,6 +1226,7 @@ mod tests {
             urbanisation: false,
             advanced_tech: false,
             warbands: false,
+            bondage: false,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);
@@ -2288,7 +2289,7 @@ mod tests {
     fn switched_off_advanced_techniques_change_nothing() {
         // What these worlds came to before there were any (at 393bd48, inventing as rarely as now).
         for (seed, farming_tribes, was) in [(7, 0, 0x76aa_2f3d), (3, 4, 0x1ac9_9c19)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, advanced_tech: false, warbands: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, advanced_tech: false, warbands: false, bondage: false, ..Config::default() }, seed);
             let fresh = w.advanced_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());

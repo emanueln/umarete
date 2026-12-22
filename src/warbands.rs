@@ -1614,7 +1614,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // What these worlds came to before there were warbands (at 4378958).
         for (seed, farming_tribes, was) in [(11, 0, 0x8dfe_af56), (5, 4, 0x5a18_b089)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, warbands: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, warbands: false, bondage: false, ..Config::default() }, seed);
             let fresh = w.warband_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());

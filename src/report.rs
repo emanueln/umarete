@@ -2,6 +2,7 @@
 
 use crate::ancestors;
 use crate::belief;
+use crate::bondage;
 use crate::camp;
 use crate::culture;
 use crate::genes::{self, Trait};
@@ -565,6 +566,9 @@ pub fn print_run(world: &World) {
         if world.cfg.warbands {
             println!("{:<13} {}", "", warband_line(world, t));
         }
+        if world.cfg.bondage {
+            println!("{:<13} {}", "", bondage_line(world, t));
+        }
     }
 }
 
@@ -615,6 +619,26 @@ fn warband_line(world: &World, tribe: &crate::world::Tribe) -> String {
         some(warriors, "warrior"),
         100.0 * cohesion
     )
+}
+
+/// Who in a tribe is owned or working something off, and the concubines among them.
+fn bondage_line(world: &World, tribe: &crate::world::Tribe) -> String {
+    let held = || world.tribe_population(tribe).filter(|s| s.alive && s.is_born() && s.bond.is_some());
+    let slaves = held().filter(|s| bondage::is_slave(s)).count();
+    let indentured = held().count() - slaves;
+    let concubines = held().filter(|s| s.concubine_of.is_some()).count();
+    let mut parts = Vec::new();
+    if slaves > 0 {
+        let kept = if concubines > 0 { format!(" ({})", some(concubines, "concubine")) } else { String::new() };
+        parts.push(format!("{}{kept}", some(slaves, "slave")));
+    }
+    if indentured > 0 {
+        parts.push(format!("{indentured} indentured"));
+    }
+    if parts.is_empty() {
+        return "none bound".into();
+    }
+    format!("bondage: {}", parts.join(", "))
 }
 
 /// How often camps move, by how they live.
@@ -1302,6 +1326,33 @@ fn print_crime(world: &World) {
             pct(w.warchief_months, w.chief_months)
         );
     }
+    if world.cfg.bondage {
+        let b = &s.bondage;
+        println!(
+            "Bondage: {} enslaved in war, {} bound for debt, {} who sold themselves and {} held for a fine; {} taken, who bore {} born free; {} sold at home and {} abroad for {:.0} food",
+            b.enslaved_war,
+            b.debt_bound,
+            b.self_indentured,
+            b.penal_bound,
+            some(b.concubines_taken as usize, "concubine"),
+            if b.concubine_births == 1 { "1 child".to_string() } else { format!("{} children", b.concubine_births) },
+            b.sold_home,
+            b.sold_abroad,
+            b.sale_food
+        );
+        println!(
+            "  Freed: {} who worked off what they owed, {} set free by their holder and {} on his death as the mother of his child; {} got away home and {} into the wild, {} were caught; {}, {} of them won, {} dead",
+            b.freed_debt,
+            b.freed_manumitted,
+            b.freed_widowed,
+            b.escapes_home,
+            b.escapes_wild,
+            b.escapes_caught,
+            some(b.revolts as usize, "revolt"),
+            b.revolts_won,
+            b.revolt_deaths
+        );
+    }
     if world.cfg.turf {
         let t = &s.turf;
         println!(
@@ -1458,7 +1509,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     for name in skills::NAMES {
         write!(out, ",skill_{name}")?;
     }
-    write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini,priests,monuments,scribes,records_mean,titled_plots,untitled_plots,villages,towns,filth_mean,sanitation_mean,warbands,warband_warriors,warchiefs")?;
+    write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini,priests,monuments,scribes,records_mean,titled_plots,untitled_plots,villages,towns,filth_mean,sanitation_mean,warbands,warband_warriors,warchiefs,slaves,indentured,concubines")?;
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -1524,6 +1575,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             write!(out, ",{},{:.3},{},{}", y.scribes, y.records_mean, y.titled_plots, y.untitled_plots)?;
             write!(out, ",{},{},{:.3},{:.3}", y.villages, y.towns, y.filth_mean, y.sanitation_mean)?;
             write!(out, ",{},{},{}", y.warbands, y.warband_warriors, y.warchiefs)?;
+            write!(out, ",{},{},{}", y.slaves, y.indentured, y.concubines)?;
             writeln!(out)?;
         }
     }

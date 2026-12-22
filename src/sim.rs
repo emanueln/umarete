@@ -196,6 +196,13 @@ pub struct Sim {
     pub bound_until: u32,
     /// The adult and tribe a captive was taken from, for ransoms.
     pub captured_from: Option<(SimId, u32)>,
+    /// What binds them to whoever holds them, if anything (see `bondage`);
+    /// `bound_until` and `patron` follow it.
+    pub bond: Option<crate::bondage::Bond>,
+    /// The man who owns her and keeps her as a concubine; and those he keeps.
+    /// They are apart from `partner` and `wives`.
+    pub concubine_of: Option<SimId>,
+    pub concubines: Vec<SimId>,
     /// Newcomers to a tribe stay put at least until this month.
     pub settled_until: u32,
     /// Techniques this sim knows (see `tech`).
@@ -476,6 +483,9 @@ mod tests {
             immune: Vec::new(),
             bound_until: 0,
             captured_from: None,
+            bond: None,
+            concubine_of: None,
+            concubines: Vec::new(),
             settled_until: 0,
             knows: 0,
             goods: [0; tech::Artifact::COUNT],
@@ -593,6 +603,9 @@ mod tests {
             immune: Vec::new(),
                 bound_until: 0,
                 captured_from: None,
+                bond: None,
+                concubine_of: None,
+                concubines: Vec::new(),
                 settled_until: 0,
             knows: 0,
             goods: [0; tech::Artifact::COUNT],

@@ -5,6 +5,7 @@
 //! the other networks, as far as their heads will pay (see
 //! `politics::tribute_stage`), and may feed the tribe's hungry from it.
 
+use crate::bondage;
 use crate::maths::Maths;
 use crate::skills;
 use crate::genes::Trait;
@@ -239,6 +240,7 @@ pub fn food_stage(world: &mut World) {
     if world.cfg.nutrition {
         diet::meals(world, &members, &needs, &hauls);
     }
+    bondage::credit_work(world, &members, &work);
     rest::spend_free_time(world, &members, &work);
     skills::month(world, &members, &work);
     for &id in &members {
@@ -255,7 +257,7 @@ const NOT_MEMBER: u32 = u32::MAX;
 fn at_home(world: &World, members: &[SimId], index: &[u32], needs: &[f32], held: Vec<f32>) -> Vec<(usize, usize, f32)> {
     let mut shares = Vec::new();
     for (from, amount) in held.into_iter().enumerate().filter(|x| x.1 > 0.0) {
-        let family: Vec<usize> = farm::family(world, members[from])
+        let family: Vec<usize> = farm::table(world, members[from])
             .into_iter()
             .filter(|&f| index[f as usize] != NOT_MEMBER)
             .map(|f| index[f as usize] as usize)
@@ -567,6 +569,7 @@ fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
                 alloc[j] -= share;
                 alloc[*patron] += share;
                 dues[j] += share;
+                bondage::work_off(world, c.members[j], share);
             }
         }
     }
@@ -617,14 +620,16 @@ fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
         let d = c.debtor[i];
         let available = world.sim(c.members[l]).store;
         let borrower = world.sim(c.members[d]);
-        let limit = if l == d { f32::INFINITY } else { (CREDIT_LIMIT * borrower.credit * (1.0 - borrower.infamy) * trust - borrower.debt).max(0.0) };
+        // Whoever holds someone has to feed them, and lends them nothing.
+        let kept = borrower.bond.is_some();
+        let limit = if l == d || kept { f32::INFINITY } else { (CREDIT_LIMIT * borrower.credit * (1.0 - borrower.infamy) * trust - borrower.debt).max(0.0) };
         let take = deficit.min(available).min(limit);
         if take <= 0.0 {
             continue;
         }
         world.sim_mut(c.members[l]).store -= take;
         alloc[i] += take;
-        if l != d {
+        if l != d && !kept {
             world.sim_mut(c.members[d]).debt += take;
             world.stats.lent += take;
         }
@@ -811,6 +816,7 @@ mod tests {
             urbanisation: false,
             advanced_tech: false,
             warbands: false,
+            bondage: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

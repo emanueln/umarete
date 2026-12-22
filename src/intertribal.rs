@@ -5,6 +5,7 @@
 //! Each pair of tribes has a relation from -1 (hostile) to +1 (friendly).
 //! Raids sour it; marriages warm it; it drifts back towards neutral.
 
+use crate::bondage;
 use crate::maths::Maths;
 use crate::camp;
 use crate::genes::Trait;
@@ -84,7 +85,7 @@ const LOOT_CHANCE: f64 = 0.3;
 const RAIDERS_PER_CAPTIVE: usize = 4;
 const MAX_CAPTIVES: usize = 3;
 /// Captives are taken young (under 25) and bound to their captor for 10 years.
-const CAPTIVE_MAX_AGE: u32 = 300;
+pub(crate) const CAPTIVE_MAX_AGE: u32 = 300;
 /// Captives are at least old enough to forage: raiders don't carry off infants.
 const CAPTIVE_MIN_AGE: u32 = ages::FORAGING;
 /// Chance each captive taken is a girl or young woman, if there is one to take.
@@ -92,6 +93,8 @@ const FEMALE_CAPTIVES: f64 = 0.8;
 const BOND_MONTHS: u32 = 120;
 /// Food paid per month of bondage left: a fresh captive costs up to 6 food.
 const RANSOM_PER_MONTH: f32 = 0.05;
+/// Share of a slave's ransom that they owe their own network for it.
+const RANSOM_OWED: f32 = 0.3;
 /// Monthly chance an affordable ransom is offered, weighted by kinship or loyalty.
 const RANSOM_OFFER: f64 = 0.15;
 /// Relation gained when a captive is bought back from another tribe.
@@ -216,6 +219,7 @@ pub fn intertribal_stage(world: &mut World) {
     warlord_stage(world);
     tribute::month(world);
     ransoms(world);
+    bondage::abroad(world);
     intermarriage(world);
     exile(world);
     specialists::seek_service(world);
@@ -721,7 +725,7 @@ fn gathered(world: &World, t: usize) -> bool {
     world.land.season_of(&world.tribes[t].cells, world.month) > camp::FAT_SEASON
 }
 
-fn neighbours_of(world: &World, a: usize) -> Vec<usize> {
+pub(crate) fn neighbours_of(world: &World, a: usize) -> Vec<usize> {
     let near = world.land.neighbouring_tribes(&world.tribes[a].cells, world.tribes[a].id);
     near.into_iter().filter_map(|id| world.tribe_index(id)).filter(|&b| !world.tribes[b].members.is_empty()).collect()
 }
@@ -951,6 +955,11 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
                 if warband.is_some() && world.sim(leader).alive {
                     field_plunder(world, b, cell, leader, &party);
                 }
+                let taken = if world.cfg.bondage && world.sim(leader).alive {
+                    bondage::field_captives(world, a, b, &defenders, leader, &party, warband.is_some())
+                } else {
+                    0
+                };
                 world.stats.homeland_won += back as u32;
                 world.stats.homeland_lost += graves as u32;
                 let text = if back {
@@ -959,6 +968,11 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
                     format!("{led} took ground from the {attacked} where their ancestors lie, for the {attackers}")
                 } else {
                     format!("{led} won land for the {attackers} from the {attacked}")
+                };
+                let text = match taken {
+                    0 => text,
+                    1 => text + ", and took a captive",
+                    n => text + &format!(", and took {n} captives"),
                 };
                 world.chronicle_battle(mark, ChronicleKind::War, 1, my_id, text + &beside, fought);
                 outcasts::settle(world, a);
@@ -1123,10 +1137,12 @@ pub(crate) fn plunder(world: &mut World, a: usize, b: usize, target: Option<usiz
             _ => men.pop(),
         }
         .expect("one list is non-empty");
-        let respondent = world.sim(captive).patron.into_iter().chain([world.sim(captive).mother, world.sim(captive).father].into_iter().flatten()).find(|&id| {
-            let s = world.sim(id);
-            s.alive && s.is_adult() && world.tribes[b].members.contains(&id)
-        });
+        if world.cfg.bondage {
+            bondage::capture(world, b, a, captive, leader);
+            bondage::claim_captive(world, a, captive, leader, party);
+            continue;
+        }
+        let respondent = respondent(world, b, captive);
         let captured_from = respondent.map(|id| (id, world.tribes[b].id));
         herds::leave_behind(world, b, captive);
         move_sim(world, b, a, captive);
@@ -1144,6 +1160,15 @@ pub(crate) fn plunder(world: &mut World, a: usize, b: usize, target: Option<usiz
         }
     }
     driven
+}
+
+/// Who answers for someone at home in tribe `b`: their patron, or a parent.
+pub(crate) fn respondent(world: &World, b: usize, captive: SimId) -> Option<SimId> {
+    let c = world.sim(captive);
+    c.patron.into_iter().chain([c.mother, c.father].into_iter().flatten()).find(|&id| {
+        let s = world.sim(id);
+        s.alive && s.is_adult() && world.tribes[b].members.contains(&id)
+    })
 }
 
 /// Raiders carry off a share of the victims' food, as much as they can.
@@ -1276,8 +1301,12 @@ fn marry_captive(world: &mut World, a: usize, captive: SimId, leader: SimId, par
     true
 }
 
-/// The price of freedom falls as a captive's bondage runs out.
+/// The price of freedom falls as a captive's bondage runs out. For a slave, whose
+/// bondage doesn't, it is what they would fetch.
 fn ransom_price(world: &World, captive: SimId) -> f32 {
+    if bondage::is_slave(world.sim(captive)) {
+        return bondage::price(world.sim(captive));
+    }
     RANSOM_PER_MONTH * world.sim(captive).bound_until.saturating_sub(world.month) as f32
 }
 
@@ -1306,12 +1335,17 @@ fn ransom(world: &mut World, from: usize, home: usize, captive: SimId, asker: Si
     }
     world.sim_mut(payer).store -= price;
     world.sim_mut(holder).store += price;
+    let slave = bondage::is_slave(world.sim(captive));
+    if slave {
+        bondage::free(world, captive);
+    }
     move_sim(world, from, home, captive);
     let s = world.sim_mut(captive);
     s.patron = Some(asker);
     s.bound_until = 0;
-    // Moving defaults an old debt; freedom is a new debt to the network.
-    s.debt += price;
+    // Moving defaults an old debt; freedom is a new debt to the network, though
+    // nobody is bought back only to be held for all of it.
+    s.debt += if slave { price * RANSOM_OWED } else { price };
     s.captured_from = None;
     world.stats.ransoms += 1;
     world.stats.ransom_food += price;
@@ -1322,7 +1356,7 @@ fn ransom(world: &mut World, from: usize, home: usize, captive: SimId, asker: Si
 /// Bound, unmarried captives may be ransomed by whoever answered for them at
 /// home or by a parent. The food is their network's, so its head must agree
 /// too. Candidates are fixed before any of them move.
-fn ransoms(world: &mut World) {
+pub(crate) fn ransoms(world: &mut World) {
     let month = world.month;
     let candidates: Vec<(usize, SimId)> = world
         .tribes
@@ -1335,7 +1369,8 @@ fn ransoms(world: &mut World) {
                 .copied()
                 .filter(|&id| {
                     let s = &world.sims[id as usize];
-                    s.alive && s.is_bound(month) && s.captured_from.is_some() && s.partner.is_none()
+                    let kept = s.concubine_of.is_some() || s.bond.is_some_and(|b| b.kind != bondage::Kind::Slave);
+                    s.alive && s.is_bound(month) && s.captured_from.is_some() && s.partner.is_none() && !kept
                 })
                 .collect();
             bound.into_iter().map(move |id| (t, id))
@@ -1370,7 +1405,7 @@ fn ransoms(world: &mut World) {
 /// defeated men, women and children live. The survivors are absorbed: their
 /// chief and faction leaders become the conqueror's clients (vassals), nursing
 /// a grievance, and women without a husband may be taken as wives.
-fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, party: &[SimId], customs: &Customs) {
+pub(crate) fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, party: &[SimId], customs: &Customs) {
     // Tributaries in the party can save relatives too, if they lived.
     let attackers: HashSet<SimId> = world.tribes[a].members.iter().chain(party).copied().collect();
     for id in world.tribes[b].members.clone() {
@@ -1433,8 +1468,14 @@ fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, party: &[SimI
         belief::taken(world, a, b, c);
     }
     world.tribes[b].chief = None;
+    if world.cfg.bondage {
+        bondage::conquered(world, a, &members, loser_chief, conqueror, party, customs[culture::HARSHNESS]);
+    }
     for id in members {
-        if world.sim(id).is_female() && marry_captive(world, a, id, conqueror, party) {
+        if world.sim(id).bond.is_some() {
+            let holder = world.sim(id).patron.unwrap_or(conqueror);
+            bondage::claim_captive(world, a, id, holder, party);
+        } else if world.sim(id).is_female() && marry_captive(world, a, id, conqueror, party) {
             world.stats.conquest_wives += 1;
         }
     }
@@ -1443,7 +1484,7 @@ fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, party: &[SimI
 /// Move one sim (and an unborn child) from tribe `from` to tribe `to`.
 /// Ties to those left behind lapse; debts left behind are defaults. Whoever goes
 /// of their own accord settles up first (`writing::settle_up`); captives can't.
-fn move_sim(world: &mut World, from: usize, to: usize, id: SimId) {
+pub(crate) fn move_sim(world: &mut World, from: usize, to: usize, id: SimId) {
     let mut moving = vec![id];
     moving.extend(world.sim(id).carrying);
     world.tribes[from].members.retain(|m| !moving.contains(m));
@@ -1809,6 +1850,12 @@ pub(crate) fn household(world: &World, t: usize, adult: SimId) -> Vec<SimId> {
                 out.push(p);
             }
         }
+        // A man takes his concubines along.
+        for &c in &world.sim(out[i]).concubines {
+            if members.contains(&c) && !out.contains(&c) {
+                out.push(c);
+            }
+        }
         i += 1;
     }
     for &m in members {
@@ -1870,6 +1917,7 @@ mod tests {
             urbanisation: false,
             advanced_tech: false,
             warbands: false,
+            bondage: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -2321,6 +2369,7 @@ mod tests {
             urbanisation: false,
             advanced_tech: false,
             warbands: false,
+            bondage: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();

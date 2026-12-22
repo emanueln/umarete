@@ -97,10 +97,16 @@ struct Cli {
     /// calendar, physic or ironworking.
     #[arg(long)]
     no_advanced_tech: bool,
+
     /// Nobody swears themselves to a captain: no warbands, their raids, or
     /// captains who rise to be chief.
     #[arg(long)]
     no_warbands: bool,
+
+    /// Nobody is owned or bound for a debt or a fine: raiders' captives serve
+    /// ten years, and there are no concubines, slave trade, runaways or revolts
+    #[arg(long)]
+    no_bondage: bool,
     /// Big tribes hold together as well as small ones, custom alone picks the
     /// next chief from the last one's people, and nobody leaves over it.
     #[arg(long)]
@@ -198,6 +204,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         urbanisation: !cli.no_urbanisation && !cli.no_camps,
         advanced_tech: !cli.no_advanced_tech,
         warbands: !cli.no_warbands,
+        bondage: !cli.no_bondage,
         breakups: !cli.no_breakups,
         joining: !cli.no_joining,
         outcasts: !cli.no_outcasts && !cli.no_camps,
@@ -306,5 +313,11 @@ mod tests {
     fn warbands_can_be_switched_off() {
         let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).warbands;
         assert!(on(&[]) && on(&["--no-advanced-tech"]) && !on(&["--no-warbands"]));
+    }
+
+    #[test]
+    fn bondage_can_be_switched_off() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).bondage;
+        assert!(on(&[]) && on(&["--no-warbands"]) && !on(&["--no-bondage"]));
     }
 }

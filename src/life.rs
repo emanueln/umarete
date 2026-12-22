@@ -1,7 +1,7 @@
 //! Deaths, reproduction, mating and aging.
 
 use crate::genes::{Genome, Trait};
-use crate::{crime, culture, marriage, politics, social, tech, writing};
+use crate::{bondage, crime, culture, marriage, politics, social, tech, writing};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::world::World;
 use rand::Rng;
@@ -19,6 +19,7 @@ pub fn handle_deaths(world: &mut World) {
     dead.sort_by_key(|&id| std::cmp::Reverse(social::patrons_of(world, id).count()));
     for &id in &dead {
         crate::ancestors::bury(world, id);
+        bondage::died(world, id);
         let chief = world.tribe.chief == Some(id);
         let seat_heir = world.tribe.seat_heir == Some(id);
         if chief {
@@ -255,7 +256,7 @@ pub fn reproduction_stage(world: &mut World) {
         if world.rng.gen_range(1..=100) as f32 >= chance * 100.0 {
             continue;
         }
-        let father = world.sim(mother).partner.expect("fertile women have partners");
+        let father = bondage::mate(world, world.sim(mother)).expect("fertile women have partners");
         let genome = Genome::inherit(
             &world.sims[mother as usize].genome,
             &world.sims[father as usize].genome,
@@ -263,7 +264,7 @@ pub fn reproduction_stage(world: &mut World) {
             &mut world.rng,
         );
         let baby = world.add_sim(genome, Some(mother), Some(father), 0);
-        world.sim_mut(baby).rank = crate::specialists::birth_rank(world, mother, father);
+        world.sim_mut(baby).rank = crate::specialists::birth_rank(world, mother, father) * bondage::birth_share(world, mother, father);
         world.tribe.members.push(baby);
         world.sim_mut(mother).carrying = Some(baby);
         world.sim_mut(mother).children.push(baby);
@@ -278,7 +279,7 @@ fn is_fertile(world: &World, id: SimId) -> bool {
         && s.age < ages::MENOPAUSE
         && s.carrying.is_none()
         && s.starvation <= 0.0
-        && s.partner.is_some_and(|p| world.sim(p).alive)
+        && bondage::mate(world, s).is_some_and(|p| world.sim(p).alive)
         && wants_baby(world, s)
 }
 
@@ -358,7 +359,7 @@ const NURSING_FERTILITY: f32 = 0.2;
 /// brings it back.
 fn conception_chance(world: &World, mother: SimId) -> f32 {
     let m = world.sim(mother);
-    let father = world.sim(m.partner.expect("fertile women have partners"));
+    let father = world.sim(bondage::mate(world, m).expect("fertile women have partners"));
     let fertility = 0.5 + m.t(Trait::Fertility) / 100.0;
     let libido = 0.8 + 0.4 * (m.t(Trait::Libido) + father.t(Trait::Libido)) / 200.0;
     let reserves = (-m.starvation).clamp(0.0, 1.0);
@@ -397,7 +398,9 @@ pub fn mating_stage(world: &mut World) {
     let mut men: Vec<SimId> = Vec::new();
     for &id in &world.tribe.members {
         let s = world.sim(id);
-        if !s.is_adult() || s.is_grieving(month) {
+        // Those who are held don't marry as they please.
+        let held = world.cfg.bondage && (s.is_bound(month) || s.concubine_of.is_some());
+        if !s.is_adult() || s.is_grieving(month) || held {
             continue;
         }
         if s.is_female() {
@@ -458,6 +461,7 @@ pub fn aging_stage(world: &mut World) {
         let (age, mother) = (sim.age, sim.mother);
         if age == ages::BIRTH {
             world.stats.births += 1;
+            bondage::born(world, id);
             if let Some(m) = mother {
                 let way = world.sim(m).way as usize;
                 world.stats.ways[way].births += 1;
@@ -534,6 +538,7 @@ mod tests {
             urbanisation: false,
             advanced_tech: false,
             warbands: false,
+            bondage: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -962,6 +967,7 @@ mod tests {
             urbanisation: false,
             advanced_tech: false,
             warbands: false,
+            bondage: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -1022,6 +1028,7 @@ mod tests {
             urbanisation: false,
             advanced_tech: false,
             warbands: false,
+            bondage: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

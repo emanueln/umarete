@@ -397,10 +397,10 @@ pub fn is_scribe(s: &Sim) -> bool {
     s.role == Some(Role::Scribe)
 }
 
-/// Whether someone fights in wars at all: priests never do, and some sit out
-/// of all fights for now.
+/// Whether someone fights in wars at all: priests never do, nobody arms those
+/// they hold, and some sit out of all fights for now.
 pub fn goes_to_war(s: &Sim) -> bool {
-    !s.sits_out && !is_priest(s)
+    !s.sits_out && !is_priest(s) && s.bond.is_none()
 }
 
 /// Share of their time a smith's light jobs took this month. A town's customers
@@ -891,6 +891,7 @@ mod tests {
             urbanisation: false,
             advanced_tech: false,
             warbands: false,
+            bondage: false,
         }
     }
 

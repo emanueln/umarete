@@ -16,6 +16,7 @@
 //! poor ground dries out in the lean season while rich ground stays green.
 //! Animals walk, so a camp can take any number along to better pasture. So can thieves and raiders, who drive them off.
 
+use crate::bondage;
 use crate::maths::Maths;
 use crate::skills;
 use crate::camp;
@@ -337,9 +338,12 @@ fn knows_how(world: &World, adults: &[SimId]) -> bool {
 /// Animals of a kind a household would like to have: as many as it can tend,
 /// or as it takes to live off them, fewer the less it pays.
 fn wanted(world: &World, adults: &[SimId], k: usize, pressure: f32) -> f32 {
-    let hands: f32 = adults.iter().map(|&a| world.sim(a).labour * (1.0 - world.sim(a).service)).sum();
+    // Those the household holds herd too, and eat of it.
+    let workers = bondage::workers(world, adults[0]);
+    let hands: f32 = adults.iter().chain(&workers).map(|&a| world.sim(a).labour * (1.0 - world.sim(a).service)).sum();
+    let need = farm::yearly_need(world, adults) + farm::yearly_keep(world, adults[0]);
     let tended = hands * MAX_HERD_TIME / KINDS[k].labour;
-    let fed = farm::yearly_need(world, adults) / 12.0 / yields_them(world, adults, k, 0.5);
+    let fed = need / 12.0 / yields_them(world, adults, k, 0.5);
     let keen = (2.0 * payoff(world, adults, k, pressure) - 1.0).clamp(0.0, 1.0);
     tended.min(fed) * keen
 }
@@ -387,7 +391,7 @@ pub fn herd_stage(world: &mut World) {
     }
 }
 
-fn join(s: &mut Sim, herd: &Herd) {
+pub(crate) fn join(s: &mut Sim, herd: &Herd) {
     (0..SPECIES).for_each(|k| s.herd[k] += herd[k]);
 }
 
@@ -399,7 +403,7 @@ fn asks(herd: &Herd) -> f32 {
 /// How well a household looks after its herd in the time it gives it, 1 for
 /// well by people of usual experience.
 fn care(world: &World, adults: &[SimId]) -> f32 {
-    let hours: Vec<(SimId, f32)> = adults.iter().map(|&a| (a, world.sim(a).spare_time() * world.sim(a).herding)).collect();
+    let hours: Vec<(SimId, f32)> = bondage::with_workers(world, adults).iter().map(|&a| (a, world.sim(a).spare_time() * world.sim(a).herding)).collect();
     let given: f32 = hours.iter().map(|h| h.1).sum();
     let skill = if knows_how(world, adults) { 1.0 } else { UNSKILLED } * skills::together(world, &hours, skills::HERDING);
     (given / asks(&world.sim(adults[0]).herd).max(1e-6)).min(1.0) * skill
@@ -410,9 +414,19 @@ fn care(world: &World, adults: &[SimId]) -> f32 {
 fn tend(world: &mut World, adults: &[SimId]) {
     let head = adults[0];
     let herd = world.sim(head).herd;
+    // Those the household holds are sent out with the animals first.
+    let workers = bondage::workers(world, head);
+    let mut asked = asks(&herd);
+    let held: f32 = workers.iter().map(|&a| world.sim(a).home_time()).sum();
+    let sent = (asked / held.max(0.01)).min(MAX_HERD_TIME);
+    for &a in &workers {
+        let s = world.sim_mut(a);
+        s.herding = sent.min(MAX_AWAY - s.farming).max(0.0) * (1.0 - s.service);
+        asked -= s.herding * s.spare_time();
+    }
     let hands: f32 = adults.iter().map(|&a| world.sim(a).home_time()).sum();
     let farming = adults.iter().map(|&a| world.sim(a).farming).fold(0.0, f32::max);
-    let time = (asks(&herd) / hands.max(0.01)).min(MAX_HERD_TIME).min(MAX_AWAY - farming);
+    let time = (asked.max(0.0) / hands.max(0.01)).min(MAX_HERD_TIME).min(MAX_AWAY - farming);
     let shares = skills::shares(world, adults, skills::HERDING);
     for (&a, share) in adults.iter().zip(shares) {
         let s = world.sim_mut(a);
@@ -435,6 +449,7 @@ fn tend(world: &mut World, adults: &[SimId]) {
     s.wool = s.wool * (1.0 - MOTHS) + shorn;
     world.stats.wool += shorn as f64;
     learn_by_doing(world, adults);
+    bondage::learn(world, &workers, knows_how(world, adults), Tech::Husbandry, HERD_LEARN);
 }
 
 /// Spouses and children old enough to help pick up how a herd is kept.
@@ -530,8 +545,9 @@ pub fn produce(world: &mut World, members: &[SimId]) -> Vec<f32> {
             }
             let mut adults = marriage::spouses(world.sim(id));
             adults.insert(0, id);
-            adults.retain(|&a| world.sim(a).alive);
-            let family: Vec<SimId> = adults.iter().copied().chain(farm::young(world, id)).collect();
+            adults.retain(|&a| world.sim(a).alive && (a == id || world.sim(a).bond.is_none()));
+            let mut family: Vec<SimId> = adults.iter().copied().chain(farm::young(world, id)).collect();
+            family.extend(bondage::dependents(world, id).into_iter().filter(|h| !family.contains(h)).collect::<Vec<_>>());
             let hunger = family.iter().map(|&a| world.sim(a).starvation).fold(f32::MIN, f32::max);
             let mut lacking: f32 = family.iter().map(|&a| food::need(world, a)).sum();
             // Fresh milk doesn't keep: the household drinks what it can and makes
@@ -762,6 +778,7 @@ mod tests {
             urbanisation: false,
             advanced_tech: false,
             warbands: false,
+            bondage: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

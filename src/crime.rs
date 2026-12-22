@@ -833,7 +833,7 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
     // Nobody is driven out or put to death over a boundary.
     let civil = matches!(offence.deed, Deed::Land(_));
     let severity = if civil { severity.min(CIVIL) } else { severity };
-    repay(world, accused, offence);
+    let shortfall = repay(world, accused, offence);
     let month = world.month;
     let s = world.sim_mut(accused);
     s.convictions += 1;
@@ -856,6 +856,8 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
             format!("for {}", offence.deed.name())
         };
         world.kill_by(accused, DeathCause::Punishment, Some(judge), Some(context));
+    } else if crate::bondage::hold_for_fine(world, accused, offence.victim, judge, shortfall) {
+        // They work off what they couldn't pay, and that is their punishment.
     } else if severity >= EXILE && !world.sim(accused).is_bound(month) {
         if world.tribe.chief == Some(judge) {
             world.stats.exiled += 1;
@@ -878,24 +880,31 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
     }
 }
 
+/// `judge` sentences someone who did this to `victim` and was found out.
+#[cfg(test)]
+pub(crate) fn sentence(world: &mut World, thief: SimId, victim: SimId, deed: Deed, judge: SimId) {
+    punish(world, &Offence { culprit: thief, victim, deed, noticed: 1.0, exposed: 1.0 }, judge, thief);
+}
+
 /// Give back a stolen artifact or animals, or their worth in food. The convict's network
 /// pays from its store and they owe it, then they pay from their own grain and
-/// reserves. What they can't pay is lost. Food goes back where it came from:
+/// reserves. What they can't pay is lost, unless they are held for it: returns
+/// how much that is. Food goes back where it came from:
 /// the store of the victim's network, or for grain, their own granary, even
 /// when both belong to the same network.
-fn repay(world: &mut World, accused: SimId, offence: &Offence) {
+fn repay(world: &mut World, accused: SimId, offence: &Offence) -> f32 {
     let mut owed = match offence.deed {
         Deed::Food(food) | Deed::Grain(food) | Deed::Crops { food, .. } => food,
         Deed::Beating => BEATING_PRICE,
         Deed::Killing => BLOOD_PRICE,
         Deed::Land(piece) => {
             farm::pass_on(world, accused, offence.victim, piece);
-            return;
+            return 0.0;
         }
         Deed::Goods(a) if tech::has(&world.sim(accused).goods, a) => {
             world.sim_mut(accused).goods[a as usize] -= 1;
             world.sim_mut(offence.victim).goods[a as usize] += 1;
-            return;
+            return 0.0;
         }
         Deed::Goods(_) => ARTIFACT_PRICE,
         Deed::Animals { kind, n, .. } => herds::give_back(world, accused, offence.victim, kind, n),
@@ -916,7 +925,7 @@ fn repay(world: &mut World, accused: SimId, offence: &Offence) {
         if payer != accused {
             world.sim_mut(accused).debt += paid;
         }
-        repay_oneself(world, accused, owed, pay);
+        return owed - repay_oneself(world, accused, owed, pay);
     } else if to_granary && accused != payee {
         // The network's store is the victim's own: it can't pay them back, so
         // the convict owes it what they can't pay themselves.
@@ -925,6 +934,7 @@ fn repay(world: &mut World, accused: SimId, offence: &Offence) {
     } else if accused != payee {
         world.sim_mut(accused).debt += owed;
     }
+    0.0
 }
 
 /// Pay from someone's household's grain, then from their own reserves. Returns
@@ -1013,6 +1023,7 @@ mod tests {
             urbanisation: false,
             advanced_tech: false,
             warbands: false,
+            bondage: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

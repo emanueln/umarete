@@ -6,6 +6,7 @@
 
 pub mod ancestors;
 pub mod belief;
+pub mod bondage;
 pub mod bosses;
 pub mod camp;
 pub mod chronicle;

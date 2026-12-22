@@ -415,6 +415,7 @@ mod tests {
             urbanisation: false,
             advanced_tech: false,
             warbands: false,
+            bondage: false,
         };
         let mut w = World::new(cfg, 5);
         let m = w.tribes[0].members.clone();

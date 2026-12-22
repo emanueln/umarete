@@ -6,6 +6,7 @@
 //! line (the fingerprints both show can be compared). `live.sh` builds the page.
 
 use crate::belief::{self, Monument};
+use crate::bondage::{self, Kind};
 use crate::camp;
 use crate::chronicle::{KINDS, list, or_null, text};
 use crate::diet;
@@ -109,8 +110,13 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let bands: Vec<&Warband> = shown_warbands(world).filter(|b| t.members.contains(&b.captain)).collect();
     let warriors: usize = bands.iter().map(|b| sworn(world, b)).sum();
     let warchief = t.chief.is_some_and(|c| bands.iter().any(|b| b.captain == c) && warbands::led_by(world, c).is_some());
+    // Those owned, those working something off, and the women kept as concubines.
+    let held = |f: &dyn Fn(&Sim) -> bool| people.iter().filter(|s| world.cfg.bondage && f(s)).count();
+    let slaves = held(&bondage::is_slave);
+    let indentured = held(&|s| s.bond.is_some_and(|b| matches!(b.kind, Kind::Debt | Kind::Penal)));
+    let concubines = held(&|s| s.concubine_of.is_some());
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -478,6 +484,29 @@ mod tests {
                 assert!(shown.contains("\"warbands\":0,\"warriors\":0,\"warchief\":false,"), "{shown}");
                 assert!(v.contains("\"warbands\":[],"), "{v}");
             }
+        }
+    }
+
+    #[test]
+    fn a_view_tells_of_bondage_only_when_enabled() {
+        for enabled in [true, false] {
+            let mut w = World::new(Config { bondage: enabled, ..Config::default() }, 3);
+            let ids = w.tribes[0].members.clone();
+            let adults: Vec<SimId> = ids.into_iter().filter(|&id| w.sim(id).is_adult()).take(5).collect();
+            let holder = adults[0];
+            let kinds = [Kind::Slave, Kind::Slave, Kind::Debt, Kind::Penal];
+            for (&id, kind) in adults[1..].iter().zip(kinds) {
+                bondage::bind(&mut w, id, holder, kind, 1.0);
+            }
+            w.sim_mut(adults[1]).concubine_of = Some(holder);
+            w.sim_mut(holder).concubines.push(adults[1]);
+            let shown = tribe(&w, &w.tribes[0]);
+            let told = if enabled {
+                "\"slaves\":2,\"indentured\":2,\"concubines\":1,"
+            } else {
+                "\"slaves\":0,\"indentured\":0,\"concubines\":0,"
+            };
+            assert!(shown.contains(told), "{shown}");
         }
     }
 

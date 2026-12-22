@@ -7,6 +7,8 @@ chiefs through inheritance and custom, heads feed their
 networks and pay the chief tribute, or refuse it, and ambitious sims fight for the seat.
 The best fighters gather warbands that drill, raid and share the spoils, and can carry
 their captain to the chief's seat.
+War captives become slaves, debtors and thieves work off what they owe, and some slave women
+are kept as concubines; the bound may be sold, freed, run away or revolt.
 Run it many times and watch which individual and cultural traits win out.
 
 See [DESIGN.md](DESIGN.md) for how the simulation works.
@@ -79,6 +81,10 @@ cargo run --release -- --no-advanced-tech
 
 # Nobody swears themselves to a captain: no warbands, their raids, or captains who rise to be chief
 cargo run --release -- --no-warbands
+
+# Nobody is owned or bound for a debt or a fine: raiders' captives serve ten years, and
+# there are no concubines, slave trade, runaways or revolts
+cargo run --release -- --no-bondage
 
 # Custom alone picks the next chief, nobody leaves over it, and big tribes hold
 # together as well as small ones

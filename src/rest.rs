@@ -2,6 +2,7 @@
 //! month's needs and dues are covered and a few months are put by, then rest.
 //! Ground that isn't worked keeps its stocks.
 
+use crate::bondage;
 use crate::skills;
 use crate::belief;
 use crate::camp;
@@ -54,14 +55,18 @@ struct Share {
     have: f32,
     /// What a full month's foraging by all of them would bring.
     reach: f32,
+    /// The part of it that those they hold would bring.
+    held: f32,
     hungry: bool,
 }
 
 /// Who shares what `id` brings home: their network if it pools, else their
 /// household.
 pub fn sharers(world: &World, members: &[SimId], id: SimId) -> SimId {
-    let s = world.sim(id);
     let here = |p: SimId| world.sim(p).alive && members.binary_search(&p).is_ok();
+    // The bound live by their holder's household.
+    let id = world.sim(id).bond.map(|b| b.holder).filter(|&h| here(h) && camp::within_reach(world, id, h)).unwrap_or(id);
+    let s = world.sim(id);
     let id = if s.is_adult() { id } else { [s.mother, s.father].into_iter().flatten().find(|&p| here(p)).unwrap_or(id) };
     let head = camp::leader_of(world, id);
     let pooling = head != id || members.iter().any(|&m| m != id && world.sim(m).patron == Some(id) && world.sim(m).is_adult());
@@ -72,7 +77,8 @@ pub fn sharers(world: &World, members: &[SimId], id: SimId) -> SimId {
     s.partner.filter(|&p| s.is_female() && here(p)).unwrap_or(id)
 }
 
-/// The share of a month each member needs to work this month.
+/// The share of a month each member needs to work this month. Those who are held
+/// do what they can first, and their holders the rest.
 pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
     if !world.cfg.restraint {
         return vec![1.0; members.len()];
@@ -89,7 +95,11 @@ pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
         share.need += food::need(world, id) * (1.0 - s.service);
         share.have += s.store + s.grain + (-s.starvation).max(0.0);
         share.reach += s.foraged * (1.0 - s.away()) * season;
-        share.hungry |= s.starvation > 0.0;
+        if bondage::toils(s) {
+            share.held += s.foraged * (1.0 - s.away()) * season;
+        }
+        // Someone held who goes hungry works for it themself.
+        share.hungry |= s.starvation > 0.0 && !bondage::toils(s);
     }
     if world.cfg.specialists {
         let mut employers: Vec<SimId> = members.iter().filter_map(|&id| world.sim(id).retainer_of).collect();
@@ -103,14 +113,22 @@ pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
     }
     let chief = world.tribe.chief.filter(|&c| world.sim(c).alive && specialists::chiefdom_active(world));
     keys.iter()
-        .map(|&key| {
+        .zip(members)
+        .map(|(&key, &id)| {
             let share = &shares[&key];
-            if share.hungry || share.reach <= 0.0 {
+            let toils = bondage::toils(world.sim(id));
+            if share.hungry || share.reach <= 0.0 || toils && world.sim(id).starvation > 0.0 {
                 return 1.0;
             }
             let dues = chief.filter(|&c| c != key).map_or(0.0, |c| politics::tribute_rate(world.sim(c)) * world.sim(key).pays);
             let wanted = share.need * (1.0 + MARGIN) + (share.need * RESERVE - share.have) / FILL;
-            (wanted / (1.0 - dues).max(0.5) / share.reach).clamp(LEAST, 1.0)
+            let all = wanted / (1.0 - dues).max(0.5) / share.reach;
+            if share.held <= 0.0 {
+                return all.clamp(LEAST, 1.0);
+            }
+            let (asked, free) = (all * share.reach, share.reach - share.held);
+            let part = if toils { asked / share.held } else { (asked - share.held) / free.max(1e-6) };
+            part.clamp(LEAST, 1.0)
         })
         .collect()
 }
@@ -346,6 +364,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             world.stats.forager_turns += 1;
             world.stats.forager_free += free as f64;
         }
+        let free = free - bondage::toil(world, id, free, site);
         let free = site.map_or(free, |site| free - belief::build(world, id, free, site));
         let free = free - urban::build(world, id, free);
         // The sworn drill together, if there is anyone to drill with.
@@ -539,6 +558,7 @@ mod tests {
             urbanisation: false,
             advanced_tech: false,
             warbands: false,
+            bondage: false,
         };
         let mut w = World::new(cfg, 4);
         w.activate(0);

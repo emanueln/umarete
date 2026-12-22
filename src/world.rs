@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{Land, NO_OWNER};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{ancestors, belief, camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, specialists, urban, warbands, wild, writing};
+use crate::{ancestors, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, specialists, urban, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -29,6 +29,7 @@ const WRITING_STREAM: u64 = 0x5eed_c1a9;
 const URBAN_STREAM: u64 = 0x5eed_c17e;
 const ADVANCED_STREAM: u64 = 0x5eed_ad7c;
 const WARBAND_STREAM: u64 = 0x5eed_ba2d;
+const BONDAGE_STREAM: u64 = 0x5eed_b0bd;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -115,6 +116,10 @@ pub struct Config {
     /// Whether fighters swear themselves to captains, and what follows (see
     /// `warbands`).
     pub warbands: bool,
+    /// Whether people can be owned, or bound by a debt or a fine, with what
+    /// follows for work, families and peace (see `bondage`). Without it a raid's
+    /// captives are bound for ten years, and that is all.
+    pub bondage: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -240,6 +245,7 @@ impl Default for Config {
             urbanisation: true,
             advanced_tech: true,
             warbands: true,
+            bondage: true,
         }
     }
 }
@@ -395,6 +401,11 @@ pub struct YearSnapshot {
     pub warbands: u32,
     pub warband_warriors: u32,
     pub warchiefs: u32,
+    /// People owned, people working off a debt or a fine, and women kept as
+    /// concubines, who count among the owned too (see `bondage`).
+    pub slaves: u32,
+    pub indentured: u32,
+    pub concubines: u32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -602,6 +613,7 @@ pub struct Stats {
     pub writing: crate::writing::Tally,
     pub urban: crate::urban::Tally,
     pub warbands: crate::warbands::Tally,
+    pub bondage: crate::bondage::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -961,6 +973,10 @@ pub struct World {
     pub advanced_rng: ChaCha8Rng,
     /// And for everything warbands decide among themselves.
     pub warband_rng: ChaCha8Rng,
+    /// And for who is bound, sold, freed or runs away.
+    pub bondage_rng: ChaCha8Rng,
+    /// Everyone who is bound, in the order it happened to them.
+    pub bound: Vec<SimId>,
     /// Land that has just passed to an heir, until it is settled whether anyone
     /// contests it.
     pub estates: Vec<writing::Estate>,
@@ -1053,6 +1069,8 @@ impl World {
             urban_rng: ChaCha8Rng::seed_from_u64(seed ^ URBAN_STREAM),
             advanced_rng: ChaCha8Rng::seed_from_u64(seed ^ ADVANCED_STREAM),
             warband_rng: ChaCha8Rng::seed_from_u64(seed ^ WARBAND_STREAM),
+            bondage_rng: ChaCha8Rng::seed_from_u64(seed ^ BONDAGE_STREAM),
+            bound: Vec::new(),
             estates: Vec::new(),
             faiths: Vec::new(),
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
@@ -1360,6 +1378,9 @@ impl World {
             immune: Vec::new(),
             bound_until: 0,
             captured_from: None,
+            bond: None,
+            concubine_of: None,
+            concubines: Vec::new(),
             settled_until: 0,
             knows: 0,
             goods: [0; tech::Artifact::COUNT],
@@ -1570,6 +1591,7 @@ impl World {
             specialists::manage_retainers(self);
             writing::month(self);
             warbands::month(self);
+            bondage::month(self);
             tech::tech_stage(self);
             // Thieves strike before sowing, so a household plans with the grain it
             // still has, and nobody works a field after being put to death.
@@ -1580,6 +1602,7 @@ impl World {
             farm::farm_stage(self);
             herds::herd_stage(self);
             food::food_stage(self);
+            bondage::debt_stage(self);
             self.note_land();
             life::handle_deaths(self);
             life::reproduction_stage(self);
@@ -1601,6 +1624,7 @@ impl World {
         self.remove_extinct_tribes();
         // Once every tribe that parted this month has its place.
         warbands::upkeep(self);
+        bondage::upkeep(self);
         urban::month(self);
         disease::disease_stage(self);
         let adults: Vec<f32> = self.population().filter(|s| s.is_adult()).map(|s| s.starvation).collect();
@@ -1947,6 +1971,7 @@ impl World {
         let sanitation_mean = lived_in(&|c| urban::sanitation(self, c));
         let monuments = self.land.monument.iter().flatten().filter(|m| m.raised).count() as u32;
         let (warbands, warband_warriors, warchiefs) = warbands::count(self);
+        let (slaves, indentured, concubines) = bondage::count(self);
         self.stats.yearly.push(YearSnapshot {
             year: self.month / 12,
             population: n,
@@ -2013,6 +2038,9 @@ impl World {
             warbands,
             warband_warriors,
             warchiefs,
+            slaves,
+            indentured,
+            concubines,
         });
         self.year_hunger = (0.0, 0.0);
     }
@@ -2070,6 +2098,7 @@ mod tests {
             urbanisation: false,
             advanced_tech: false,
             warbands: false,
+            bondage: false,
         };
         World::new(cfg, 5)
     }

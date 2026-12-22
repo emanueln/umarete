@@ -301,9 +301,17 @@ fn settle_members(world: &mut World) {
                 world.sim_mut(id).camp = camp;
             }
     }
+    // The bound live where their holder does.
+    for id in world.bound.clone() {
+        if let Some(holder) = world.sim(id).bond.map(|b| b.holder).filter(|&h| here(world, h) && here(world, id)) {
+            let camp = world.sim(holder).camp;
+            world.sim_mut(id).camp = camp;
+        }
+    }
     for &id in &members {
         let s = world.sim(id);
         if !s.is_adult()
+            && s.bond.is_none()
             && let Some(parent) = [s.mother, s.father].into_iter().flatten().find(|&p| here(world, p)) {
                 let camp = world.sim(parent).camp;
                 world.sim_mut(id).camp = camp;
@@ -584,6 +592,7 @@ mod tests {
             urbanisation: false,
             advanced_tech: false,
             warbands: false,
+            bondage: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

@@ -473,6 +473,12 @@ old fields are wild land at once.
 Irrigation and the calendar raise yields, the plow saves field labour, pottery
 saves grain and iron tools clear more ground (see Technology).
 
+**Held labour.** A household sends the bound it holds (not concubines or
+children) to its fields first, and its own people do the rest. It counts their
+hands and what everyone it holds eats when planning, aims at 1.5 more plots for
+each worker, and can clear one more plot a year for every two of them (see
+Bondage).
+
 `--no-farming` keeps everyone foraging, for comparison.
 
 ## Herding
@@ -831,12 +837,14 @@ ambition and by the odds of winning (squared), and damped by friendship:
 - **Fight over land**: driven by crowding and by how much better the neighbour's
   best border parcel is than the tribe's own land. While open land remains, only
   a parcel at least 20% better is worth a fight. The whole band turns out, and
-  winners take the parcel. A tribe's last parcel can't be taken this way.
+  winners take the parcel, and may carry off one or two of the defenders (see
+  Bondage). A tribe's last parcel can't be taken this way.
 - **Conquest**: only for a chief, against a hostile neighbour, at 2:1 odds or
   better (the whole band against the defenders), with ambition of at least 60.
   Everyone turns out. Winners take the land, kill or spare the losers by custom
   (see Customs) and absorb the survivors, and the losing leaders become vassals (clients of the
-  conqueror) with a grievance.
+  conqueror) with a grievance. Some of the young are shared out as slaves (see
+  Bondage).
   Once a tribe has the numbers it tends to snowball: battles go by combat
   power to the power 1.5, so the bigger side wins more than its share, and a
   conqueror grows by every tribe it absorbs, until it splits apart from within.
@@ -846,30 +854,36 @@ A war leader's warband comes to war with them, captains raid on their own
 account, and a chief who leads one goes for conquest on easier terms (see
 Warbands).
 
-**Captives** are aged from about 6 (old enough to forage; raiders don't carry
-off infants) to 25, never the losing chief, and 80% of the time a girl or young
-woman if there is one. A captive is bound for 10 years: their captor is their
-patron and they can't change it, they pay half their food surplus as dues, and
-they can't lead, challenge, tinker, teach, keep gift partners, marry abroad or
-flee. They keep their genes and what they know, so captives carry techniques
-between tribes. They may marry within their new tribe, and their children are
-free. **Marriage by capture**: a captive woman of age is taken as a wife by a
-man of the war party who is single or whom custom allows another wife, the
-leader first, and is bound to her husband. Where custom is monogamous few
-raiders are free to marry, so most captive women marry later, in the usual way.
-Tribes with many wifeless men raid more (up to +0.5 on the raid drive when no
-man has a wife). When a captor dies, their captives pass to their
-eldest adult child in the tribe, else their partner, else their own patron, and
-go free if there is no heir (or the heir would be the captive's own child). A
-captive whose captor leaves the tribe goes free. After 10 years captives are
-ordinary members; only a ransom brings them home.
+**Captives** taken on a raid are aged from about 6 (old enough to forage; raiders
+don't carry off infants) to 25, never the losing chief, and 80% of the time a
+girl or young woman if there is one. A captive is their captor's **slave**, for
+good unless ransomed, freed or gone (see Bondage, which also covers captives of
+land fights and conquests). Their patron is whoever holds them and they can't
+change it, they pay half their food surplus as dues, and they can't lead,
+challenge, tinker, teach, keep gift partners, marry or move away. They keep their
+genes and what they know, so captives carry techniques between tribes. A captive
+woman of age may be taken as a concubine. Tribes with many wifeless men raid more
+(up to +0.5 on the raid drive when no man has a wife).
 
-While a captive is bound, the adult who answered for them at home, or a parent,
-can ask to buy them back. The food comes from the asker's network store, so its
-head must agree, by generosity and more readily for close kin. The price rises
-with the bondage left to serve, and the holder's mercy decides. A ransomed
-captive returns home free, owing the price to that network. A captive married to a raider
-is beyond ransom.
+While a captive is a slave, unmarried and nobody's concubine, the adult who
+answered for them at home, or a parent, can ask to buy them back. The food comes
+from the asker's network store, so its head must agree, by generosity and more
+readily for close kin. The price is what the slave would fetch (see Bondage), and
+the holder's mercy decides. A ransomed captive returns home free, owing 30% of
+the price to that network. Those working off a debt or a fine can't be ransomed.
+
+With `--no-bondage` a raid's captive is instead bound for 10 years, and land
+fights and conquests take nobody. **Marriage by capture** then applies to raids
+too: a captive woman of age is taken as a wife by a man of the war party who is
+single or whom custom allows another wife, the leader first, and is bound to her
+husband. (Conquerors may take unbound women as wives either way.) Captives may
+marry within their new tribe, and their children are free. When a captor dies,
+their captives pass to their eldest adult child in the tribe, else their partner,
+else their own patron, and go free if there is no heir (or the heir would be the
+captive's own child). A captive whose captor leaves the tribe goes free. After 10
+years captives are ordinary members; only a ransom brings them home, at a price
+that falls with the bondage left to serve and is owed in full to the asker's
+network. A captive married to a raider is beyond ransom.
 
 Defenders turn out at 30% to 80% depending on their tribe's cohesion, have a
 1.25x home advantage, and gain up to another 30% behind a full camp palisade. Battles are decided by each side's total combat power
@@ -1142,9 +1156,13 @@ choosiness, times `0.3 + 0.7 × standing`: a man of standing provides better (th
 first; a household moves, splits off and is captured as a whole marriage where
 it can be.
 
-Polygyny leaves some men without wives; they push their tribe to raid, and
-captive women can be taken as extra wives. Genes are not sex-specific, so
-selection on men (for strength, say) acts on women equally.
+Polygyny leaves some men without wives; they push their tribe to raid. Genes are
+not sex-specific, so selection on men (for strength, say) acts on women equally.
+
+Those who are held don't court or marry, though a marriage made before someone
+was bound for a debt or a fine stands. A slave woman may be kept as a
+**concubine**, which is no marriage: she counts towards neither her keeper's
+wives nor his limit on them (see Bondage).
 
 ## Technology
 
@@ -1848,7 +1866,7 @@ follows someone they hold a grudge against.
   **30%**. A chief swears to nobody, though a chief may be a captain.
 - Swearing is separate from patronage: the sworn keep their patron and eat at
   whatever table they did.
-- Priests, bound captives, members of a boss's gang and outcasts can't be sworn.
+- Priests, the bound, members of a boss's gang and outcasts can't be sworn.
   A thieving crew with no boss is no bar. The sworn may go along on a theft a
   boss orders, but don't join the gang, and captains order none themselves. One of the
   sworn who does becomes a boss, and leaves the warband.
@@ -1946,6 +1964,165 @@ Warbands draw their chances from their own random stream (`World::warband_rng`).
 `--no-warbands` turns them off: nobody swears to a captain, and there is no
 glory, battle experience, warband raid or war chief.
 
+## Bondage
+
+People can be owned, or made to work off a debt or a fine. The code is in
+`src/bondage.rs`. There are three kinds of **bond**:
+
+| Kind | Comes from | Ends when |
+| --- | --- | --- |
+| `Slave` | war: raids, fights over land, conquests | ransomed, freed, escaped or a revolt won |
+| `Debt` | a debt called in, or selling oneself in a famine | the debt is worked off, or after 120 months |
+| `Penal` | restitution a thief couldn't pay | the shortfall is worked off, or after 120 months |
+
+Whoever is bound has their holder as patron, lives in the holder's camp and can't
+do what captives can't (see Between tribes). Nobody arms them: they don't turn
+out in war or in a network's quarrels. They go along when their holder's people
+split off, and a man takes his concubines along when he moves. When someone is
+bound, their fields, grain, store and animals pass to a free spouse in the tribe,
+else to the holder; their followers and anyone they held pass to the holder; they
+leave any warband, crew or employment; and they stop keeping concubines. A
+concubine who has a living child by him, or carries one, goes free instead, and
+so does anyone who would come to be held by their own family. The bound inherit
+no fields or herds.
+
+What someone owed already is added to what they work off (`owed`) if their
+creditor becomes their holder, else it is paid from their store and grain as far
+as they go. For a debt or a fine, the store and grain they give up then count
+towards `owed`, and whoever can pay all of it that way isn't bound.
+
+### How people are bound
+
+- **Raids**: every captive is the raid leader's slave. One taken back by their
+  own people is free again.
+- **Fights over land**: after winning, up to two defenders under 25 (never their
+  chief) are taken, each try succeeding with a chance of 40%, or 80% for a
+  warband. A failed try ends it.
+- **Conquest**: up to half of the adults spared are enslaved, never the chief,
+  anyone of 35 or more or anyone already bound, each with a chance of
+  `0.2 + 0.5 × harshness` (the conqueror's). They are shared in turn among the
+  conqueror and the warband captains who came. They have no home left to run to
+  or be ransomed to.
+- **Debt**: after the month's meals, someone who owes 3 food or more (2.5 where
+  harshness is at least 0.6) is called in by their creditor, or else their camp's
+  leader, if that is a free adult of the tribe and not family. Grain and store pay first;
+  if they still owe that much, they work off the rest.
+- **Self-indenture**: someone starving (hunger above 0.65) may give themself to
+  the household within reach with the most food to spare, at least 6 beyond a
+  month's need. The monthly chance rises from 5% to 40% with hunger. They get 1.5
+  food at once and owe 2.5, or pay that in grain if they have it.
+- **Penal**: the holder is the leader of the victim's camp, else the judge, else
+  the chief (see Crime).
+
+Only the unmarried are bound for a debt, a famine or a fine, so that no household
+loses a farmer to it, and nobody already sentenced to exile is. Nor are chiefs,
+nor for debt or famine warband captains and anyone with free adult followers.
+Nobody binds their own family for any of them.
+
+### Concubines
+
+A free man may keep a slave he holds, or one claimed in war, as a **concubine**
+if she is at least 18, unmarried, nobody else's, and not his sister or close kin.
+It is a separate link from marriage, outside the polygyny limit on wives. He may
+keep `min(4, 1 + floor(2 × standing + polygyny))`, where standing is his rank
+among the tribe's men (see Marriage) and polygyny the custom, so always at least
+one.
+
+- A woman captured on a raid, on a field or in a conquest is claimed at once by
+  the war leader if he can keep her, else by another of the party who can.
+- Otherwise her holder, while she is under 38, takes her with a monthly
+  chance of `0.1 × libido/100`.
+- She has children with him as a wife would. They are born free, with 0.9 times a
+  wife's child's rank: `0.63 ×` the higher of the parents'.
+- She is never ransomed. Once she has a living child by him, or while she is
+  pregnant, she is never sold.
+- When he dies, is carried off or is bound himself, a concubine who has a living
+  child by him, or carries one, goes free.
+
+### Unfree labour
+
+The bound who aren't concubines work their holder's **fields** before the
+holder's household does, then go out with its **herds**, and pick up
+cultivation, granaries and husbandry from those they work beside (3% a month, as
+family does). The bound also do what foraging is needed before their holder's
+people do.
+
+They are then kept at **public works** with 80% of their free time: the camp's
+walls (if the holder or the chief knows fortification, and war preparation is
+on), the tribe's monument, whatever they believe, and the drains (if the holder
+or the chief knows sanitation). It costs food, and stops at the hunger limit of
+training, -0.15, or 0.1 where harshness is at least 0.75.
+
+Everyone held eats from the holder's granary and herd, concubines and the
+children they hold among them. A bound man's children eat there only if their
+mother is held there too, or is dead or gone. Whoever a holder's store feeds runs up no new
+debt.
+
+A debt or fine (`owed`) is worked off at 0.3 food for each month of work in the
+fields, with the herds or at public works, plus 0.1 for a month's foraging where
+the network pools food, and by the dues paid where it doesn't. When it is paid,
+or after 120 months, they are free, and still the holder's client.
+
+### Sale, inheritance and freedom
+
+A slave is worth 6 food up to the age of 25, falling to two thirds of that with
+age (ages counted from conception). Only adult, unmarried slaves are sold, and
+never the mother of the holder's living child.
+
+- **At home**: a holder in need (owing 1.5 or more, starving, or heading their
+  own network with less than 1.5 put by) sells with a monthly chance of 15% to
+  the richest household within reach that can buy.
+- **Across the border**: a holder in need, or one with two or more slaves (who
+  won't part with a concubine for that alone), sells with a 5% chance to a
+  neighbour on terms of at least 0, never to the slave's own people. A sale warms
+  the two tribes by 0.03.
+- A buyer is a free adult who holds fewer than 8 and whose store covers the price
+  plus 2, plus 1 for each already held.
+- **Manumission**: where harshness is below 0.5, a holder with generosity of at
+  least 60 frees a slave who has served 8 years, or borne them a living child,
+  with a 2% monthly chance, and gains 2 prestige.
+
+When a holder dies or is carried off, those held pass to their eldest free child, spouse, strongest
+follower or patron in the tribe who isn't close kin of the held, and go free if
+there is none. Time served counts on. If a holder leaves the tribe, those held go
+free; if a holder is bound, they pass to whoever holds the holder.
+
+### Resistance
+
+**Runaways.** Each month a bound adult tries to get away with a chance of 0.3%,
+plus 3% per unit of hunger, 0.8% times harshness, 1.5% while beaten and 1% if
+unwatched (the holder is out of reach, sitting out, or has less than 70% of their
+combat power). It is 0.3 times that for those working something off, 0.05 times
+for anyone pregnant or with small children, and less for the loyal
+(`× (1.25 - 0.5 × loyalty/100)`). They get away with a chance of
+`0.7 - 0.35 × harshness`. If caught they are beaten, or where harshness is at
+least 0.75, killed one time in five. If they get away they go home, free, if
+their people are neighbours; else into the wild as outcasts (under
+`--no-outcasts`, those with no way home don't run).
+
+**Revolts.** A tribe whose bound adults number at least 4 and at least 15% of its
+adults may see them rise. The monthly chance is 0.6% times `0.4 + 1.6 ×
+harshness`, times `1 + 3 × their mean hunger`, times their share over 15% (at most
+3), and higher without a chief (+0.5) or a war party (+0.3). Three in four join
+(one in ten of those sitting out or with small children). Their holders fight
+them, with the chief, fighters and the sworn (80% each) and other free adults by
+chance. Rebels count 1.25 times their strength. Losers die at 20% and winners at
+7%, except that where harshness is at least 0.6 and the rebels win, their holders
+die at half the harshness.
+
+- **Victory**: the rebels take up to 1 food each from their holders' stores and
+  are free. They go home if it is next door, and the rest into the wild together
+  as an outcast band (under `--no-outcasts` they stay, free).
+- **Defeat**: each survivor is killed with a chance of `0.3 × harshness²`, and
+  their leader certainly where harshness is at least 0.6. The rest are beaten.
+
+The report gives each tribe's slaves, concubines and indentured and totals what
+happened over the run, and the CSV has `slaves`, `indentured` and `concubines`
+columns. Bondage draws from its own random stream (`World::bondage_rng`).
+`--no-bondage` turns it off: nobody is owned or bound for a debt or a fine, a
+raid's captives serve 10 years, and there are no concubines, slave trade,
+runaways or revolts.
+
 ## Food policy and tribute
 
 Every head feeds their own network, and their genes decide how:
@@ -2026,7 +2203,8 @@ weakens as the records age. Write `r` for `records`:
   network, `r` of the debt is paid to the head of their old network, as far as
   their store and grain go. The same is collected from those who leave the tribe
   of their own accord (marriage abroad, emigration, exile, a specialist moving to
-  a new employer), but not from captives or ransomed ones. What is left is
+  a new employer), but not from captives or ransomed ones. A debtor may also be
+  held to work it off while they are still there (see Bondage). What is left is
   written off. Someone who leaves a network still owing loses credit in
   proportion to the share of the debt left unpaid, so paying most of it costs
   little (with `--no-writing`, all credit is lost).
@@ -2149,6 +2327,9 @@ with a record and softer for the judge's kin:
   leaves carries 2 months of grain per adult; its fields and the rest go to a
   relative who stays or its patron. Being thrown out of a network costs no fields;
 - from 0.9, **death**. Their close kin resent it.
+
+An unmarried thief short by 1 food or more who isn't put to death is held to work it off,
+in place of a beating or exile (**penal** bondage, see Bondage).
 
 Conviction, right or wrong, gives people a **bad name**, slowly forgotten (half gone in
 about 3 years). Patrons and possible spouses who aren't kin may turn them away,
@@ -2358,6 +2539,8 @@ JSON (`live.rs`) and draws it (`live.html`): borders, camps, fields, herds, the
 peoples and the annals. A warband is drawn as a crimson pennant beside its
 captain's camp, gold-tipped when the captain is chief, and a tribe's panel lists
 its warbands: who leads each, how many, their cohesion, raids and battles won. A
+tribe's panel also has a **Bondage** row: its slaves, the concubines among them,
+and the indentured, who work off a debt or a fine (see Bondage). A
 view only reads the world. Raids, fights over land and
 conquests are chronicled with where the attackers set out from and where they
 fell (`Battle`), so the page can show them.

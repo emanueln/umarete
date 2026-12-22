@@ -15,6 +15,7 @@
 //! share when they set up house. Whoever starves, is robbed of it all or loses
 //! their grain starts over.
 
+use crate::bondage;
 use crate::maths::Maths;
 use crate::skills;
 use crate::diet;
@@ -249,9 +250,10 @@ pub(crate) fn plot_labour(world: &World, adults: &[SimId]) -> f32 {
     if tech::any_masters(world, adults, Tech::Plow) && team() { PLOWED_LABOUR } else { PLOT_LABOUR }
 }
 
-/// Plots a household can clear in a year.
+/// Plots a household can clear in a year, with those it holds to help.
 fn clears(world: &World, adults: &[SimId]) -> u32 {
-    if tech::any_masters(world, adults, Tech::Ironworking) { CLEAR_PER_YEAR + IRON_CLEARS } else { CLEAR_PER_YEAR }
+    let own = if tech::any_masters(world, adults, Tech::Ironworking) { CLEAR_PER_YEAR + IRON_CLEARS } else { CLEAR_PER_YEAR };
+    own + bondage::workers(world, adults[0]).len() as u32 / 2
 }
 
 /// Food in a harvest from an average plot, sown with seed of this quality.
@@ -348,11 +350,13 @@ pub fn start_farming(world: &mut World, t: usize) {
 /// None for someone who belongs to another's household: a wife or a captive.
 pub fn household(world: &World, id: SimId) -> Option<Vec<SimId>> {
     let s = world.sim(id);
-    if !s.alive || !s.is_adult() || s.is_bound(world.month) || (s.is_female() && s.partner.is_some()) {
+    // Whoever is held works for another household than their spouse's.
+    let gone = |p: SimId| world.sim(p).bond.is_some();
+    if !s.alive || !s.is_adult() || s.is_bound(world.month) || (s.is_female() && s.partner.is_some_and(|p| !gone(p))) {
         return None;
     }
     let mut adults = vec![id];
-    adults.extend(marriage::spouses(s).into_iter().filter(|&p| world.sim(p).alive));
+    adults.extend(marriage::spouses(s).into_iter().filter(|&p| world.sim(p).alive && !gone(p)));
     Some(adults)
 }
 
@@ -494,7 +498,7 @@ fn dung(world: &mut World, head: SimId) {
 }
 
 /// Add fields and grain to someone's own.
-fn take_over(world: &mut World, id: SimId, fields: Vec<Field>, grain: f32, seed: f32) {
+pub(crate) fn take_over(world: &mut World, id: SimId, fields: Vec<Field>, grain: f32, seed: f32) {
     let s = world.sim_mut(id);
     add_grain(s, grain, seed);
     s.fields.extend(fields);
@@ -556,6 +560,26 @@ pub fn family(world: &World, id: SimId) -> Vec<SimId> {
         }
     }
     all
+}
+
+/// Everyone who eats from someone's granary and herd: their family, and those the
+/// household holds.
+pub fn table(world: &World, id: SimId) -> Vec<SimId> {
+    let mut all = family(world, id);
+    let held = bondage::dependents(world, id);
+    all.extend(held.into_iter().filter(|h| !all.contains(h)).collect::<Vec<_>>());
+    all
+}
+
+/// Food a household needs in a year for those it holds, its own children by
+/// them apart.
+pub fn yearly_keep(world: &World, head: SimId) -> f32 {
+    let held = bondage::dependents(world, head);
+    if held.is_empty() {
+        return 0.0;
+    }
+    let own = family(world, head);
+    held.into_iter().filter(|id| !own.contains(id)).map(|id| 12.0 * food::need(world, id)).sum()
 }
 
 /// Food a household needs in a year.
@@ -773,9 +797,13 @@ fn wanted_with(world: &World, adults: &[SimId], offered: Option<(usize, f32)>) -
     } else {
         crop(best)
     };
-    let hands: f32 = adults.iter().map(|&a| world.sim(a).labour * (1.0 - world.sim(a).service)).sum();
+    // Those they hold tend plots too, eat from them, and are put to work on more.
+    let workers = bondage::workers(world, adults[0]);
+    let hands: f32 = adults.iter().chain(&workers).map(|&a| world.sim(a).labour * (1.0 - world.sim(a).service)).sum();
+    let need = yearly_need(world, adults) + yearly_keep(world, adults[0]);
+    let extra = bondage::SURPLUS_PLOTS * workers.len() as f32;
     let most = (hands * MAX_FIELD_TIME / plot_labour(world, adults)).floor();
-    (SAFETY * yearly_need(world, adults) / each).ceil().max(kept as f32).clamp(0.0, most) as u32
+    (SAFETY * need / each + extra).ceil().max(kept as f32).clamp(0.0, most) as u32
 }
 
 /// A parcel's fertility, marked down for the walk to it from camp.
@@ -993,15 +1021,28 @@ fn work(world: &mut World, adults: &[SimId]) {
     }
     let hands: f32 = adults.iter().map(|&a| world.sim(a).home_time()).sum();
     let asked = growing as f32 * plot_labour(world, adults);
-    let time = (asked / hands.max(0.01)).min(MAX_FIELD_TIME);
+    // Those the household holds are sent to the fields first, and it does the rest.
+    let workers = bondage::workers(world, head);
+    let held: f32 = workers.iter().map(|&a| world.sim(a).home_time()).sum();
+    let sent = (asked / held.max(0.01)).min(MAX_FIELD_TIME);
+    for &a in &workers {
+        let s = world.sim_mut(a);
+        s.farming = sent * (1.0 - s.service);
+    }
+    let done = if workers.is_empty() { 0.0 } else { sent * held };
+    let time = ((asked - done).max(0.0) / hands.max(0.01)).min(MAX_FIELD_TIME);
     let shares = skills::shares(world, adults, skills::FARMING);
     for (&a, share) in adults.iter().zip(shares) {
         let s = world.sim_mut(a);
         s.farming = (time * share).min(MAX_FIELD_TIME) * (1.0 - s.service);
     }
     learn_by_doing(world, adults);
-    let given: Vec<(SimId, f32)> = adults.iter().map(|&a| (a, world.sim(a).spare_time() * world.sim(a).farming)).collect();
-    let hours = if world.cfg.skills { given.iter().map(|g| g.1).sum() } else { time * hands };
+    for t in [Tech::Cultivation, Tech::Granary] {
+        let known = adults.iter().any(|&a| tech::knows(world.sim(a).knows, t));
+        bondage::learn(world, &workers, known, t, FIELD_LEARN);
+    }
+    let given: Vec<(SimId, f32)> = adults.iter().chain(&workers).map(|&a| (a, world.sim(a).spare_time() * world.sim(a).farming)).collect();
+    let hours = if world.cfg.skills { given.iter().map(|g| g.1).sum() } else { time * hands + done };
     let care = (hours / asked).min(1.0) * skills::together(world, &given, skills::FARMING);
     let walks: Vec<f32> = world.sim(head).fields.iter().map(|f| camp::field_walk(world, f.cell)).collect();
     let yields = crop_yield_for(world, adults);
@@ -1080,7 +1121,7 @@ pub fn rations(world: &mut World, members: &[SimId]) -> Vec<f32> {
             let keeps = 1.0 - grain_spoilage(world, &adults);
             let starving = adults.iter().any(|&a| world.sim(a).starvation > EAT_SEED);
             let stocks = keeps_seed(world, &adults);
-            let family = family(world, id);
+            let family = table(world, id);
             let hungry = if family.iter().any(|&f| world.sim(f).starvation > 0.0) { family.iter().map(|&f| food::need(world, f)).sum() } else { 0.0f32 };
             let s = world.sim_mut(id);
             // Nothing is set aside for land left fallow on purpose.
@@ -1131,9 +1172,9 @@ pub fn inherit(world: &mut World, dead: SimId) {
     }
 }
 
-/// Who takes over someone's fields, among `staying`.
+/// Who takes over someone's fields, among `staying`. Nobody bound: they own nothing.
 pub fn heir(world: &World, id: SimId, staying: &[SimId]) -> Option<SimId> {
-    let here = |id: SimId| world.sim(id).alive && world.sim(id).is_adult() && staying.contains(&id);
+    let here = |id: SimId| world.sim(id).alive && world.sim(id).is_adult() && world.sim(id).bond.is_none() && staying.contains(&id);
     let d = world.sim(id);
     let partner = marriage::spouses(d).into_iter().find(|&p| here(p));
     let raising = d.children.iter().any(|&c| world.sim(c).alive && !world.sim(c).is_adult());
@@ -1211,6 +1252,7 @@ mod tests {
             urbanisation: false,
             advanced_tech: false,
             warbands: false,
+            bondage: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);
