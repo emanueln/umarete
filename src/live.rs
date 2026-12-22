@@ -184,8 +184,15 @@ thread_local! {
 /// Begin the usual world of a seed, given in two halves.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_start(low: u32, high: u32) {
+    live_start_with(low, high, 0);
+}
+
+/// The same, with `farming` of the founding tribes arriving as farmers.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_start_with(low: u32, high: u32, farming: u32) {
     let seed = (high as u64) << 32 | low as u64;
-    WORLD.with(|w| *w.borrow_mut() = Some(World::new(Config::default(), seed)));
+    let cfg = Config { farming_tribes: farming, ..Config::default() };
+    WORLD.with(|w| *w.borrow_mut() = Some(World::new(cfg, seed)));
 }
 
 /// Move on by a number of months, or until nobody is left.
@@ -325,6 +332,19 @@ mod tests {
         let (tribe, b) = battles[0];
         let shown = format!("[{},{},{},{},{},", b.aim as u8, b.from, b.at, b.against, b.won as u8);
         assert!(view(&w, 0, 0).contains(&shown), "{tribe}: {shown}");
+    }
+
+    #[test]
+    fn a_world_can_start_with_fields() {
+        for (farming, fields) in [(0, false), (2, true)] {
+            live_start_with(7, 0, farming);
+            let (month, plots) = WORLD.with(|w| {
+                let w = w.borrow();
+                let w = w.as_ref().unwrap();
+                (w.month, w.land.plots.iter().any(|&p| p > 0))
+            });
+            assert_eq!((month, plots), (0, fields), "{farming} farming tribes");
+        }
     }
 
     #[test]

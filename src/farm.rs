@@ -25,7 +25,7 @@ use crate::land::Land;
 use crate::marriage;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
-use crate::tech::{self, Tech};
+use crate::tech::{self, Artifact, Tech};
 use crate::world::{ChronicleKind, World, people, person};
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -146,6 +146,14 @@ const RESERVE_MONTHS: u32 = 2;
 const CARRIED_GRAIN: f32 = 2.0;
 /// Share of grain lost each month in a granary, against `spoilage` without.
 const GRANARY_SPOILAGE: f32 = 0.01;
+/// What each founder of a tribe that arrives farming has: plots, the soil in
+/// them, seed that generations of sowing have made better than wild, practice,
+/// and grain to eat until the harvest. Seed for bare fields comes on top.
+const FOUNDING_PLOTS: u32 = 2;
+const FOUNDING_SOIL: f32 = 0.8;
+const FOUNDING_SEED: f32 = 0.85;
+const FOUNDING_SKILL: f32 = 0.5;
+const FOUNDING_GRAIN: f32 = 6.0;
 
 /// What soil in this condition yields next to usual.
 fn condition(soil: f32) -> f32 {
@@ -219,6 +227,67 @@ pub fn keeps_seed(world: &World, adults: &[SimId]) -> bool {
 pub fn local_month(world: &World) -> u32 {
     let phase = world.land.mean_phase(&world.tribe.cells).round() as i32;
     (world.month as i32 + phase).rem_euclid(12) as u32
+}
+
+/// Months since a crop now in the ground was sown, going by the local month;
+/// none between harvest and sowing, or when it is sown this very month.
+fn standing_since(local: u32) -> Option<u32> {
+    Some((local + 12 - SOWING) % 12).filter(|age| (1..GROWING).contains(age))
+}
+
+/// Founding tribe `t` arrives as farmers of long standing: camped on its best
+/// parcel among cleared fields, with the know-how, good seed, and enough grain
+/// to last until the harvest. In the growing season the crop is in the ground
+/// already, as far along as it would be. From then on they farm or not as
+/// anyone does. Draws no random numbers.
+pub fn start_farming(world: &mut World, t: usize) {
+    const CRAFTS: [Tech; 3] = [Tech::GrindingStone, Tech::Cultivation, Tech::Granary];
+    world.activate(t);
+    let (tribe, name) = (world.tribe.id, world.tribe.name.clone());
+    let fertility = &world.land.fertility;
+    let best = world.tribe.cells.iter().copied().max_by(|&a, &b| fertility[a].total_cmp(&fertility[b]));
+    if let Some(best) = best.filter(|_| world.cfg.camps) {
+        world.tribe.camp = best;
+    }
+    let sown = standing_since(local_month(world));
+    let soil = world.cfg.soil.then_some(FOUNDING_SOIL);
+    for id in world.tribe.members.clone() {
+        let camp = world.tribe.camp;
+        let s = world.sim_mut(id);
+        s.camp = camp;
+        s.knows |= tech::with(&CRAFTS);
+        s.goods[Artifact::GrindingStone as usize] = 1;
+        if !s.is_adult() {
+            continue;
+        }
+        if world.cfg.skills {
+            world.sim_mut(id).skills[skills::FARMING] = FOUNDING_SKILL;
+        }
+        let mut left = FOUNDING_PLOTS;
+        while left > 0 {
+            // Nearest the camp and most fertile first, on to the next parcel when one is full.
+            let Some(cell) = best_open(world) else { break };
+            let plots = left.min(world.land.room(cell));
+            let mut field = Field { cell, plots, sown, growth: 0.0, seed: FOUNDING_SEED, density: 1.0, manure: 0.0, soil };
+            let month = camp::field_walk(world, cell) * field.richness() * crop_yield(world.land.fertility[cell], world.land.weather[cell]);
+            field.growth = sown.unwrap_or(0) as f32 * month / GROWING as f32;
+            world.land.plots[cell] += plots;
+            world.land.crops[cell] += field.worth();
+            world.land.tilth[cell] = soil.unwrap_or(world.land.tilth[cell]);
+            world.sim_mut(id).fields.push(field);
+            left -= plots;
+        }
+        let bare = if sown.is_none() { FOUNDING_PLOTS - left } else { 0 };
+        add_grain(world.sim_mut(id), FOUNDING_GRAIN + bare as f32 * SEED_PER_PLOT, FOUNDING_SEED);
+    }
+    world.tribe.territory = world.land.capacity_of(&world.tribe.cells);
+    // Nobody later on is the first to do what they already did.
+    for tech in CRAFTS {
+        world.chronicle_invention(tribe, tech as usize);
+        world.stats.first_invented[tech as usize].get_or_insert((0, "founders".into(), name.clone()));
+    }
+    world.stats.first_farm.get_or_insert((0, name));
+    world.activate(t);
 }
 
 /// The adults who work a household's fields: its head first, then any spouses.
@@ -912,6 +981,7 @@ mod tests {
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,
+            farming_tribes: 0,
             depletion: false,
             camps: false,
             restraint: false,
@@ -1328,5 +1398,111 @@ mod tests {
         w.sim_mut(m[0]).herd = [0.0, 0.0];
         (0..60).for_each(|_| dung(&mut w, m[0]));
         assert!(w.sim(m[0]).fields[0].richness() < 1.01, "it washes out");
+    }
+
+    /// The usual world, with some of its four founding tribes farming.
+    fn usual(farming_tribes: u32, seed: u64) -> World {
+        World::new(Config { farming_tribes, ..Config::default() }, seed)
+    }
+
+    fn farmers(w: &World, t: usize) -> usize {
+        w.tribes[t].members.iter().filter(|&&id| plots(w, id) > 0).count()
+    }
+
+    #[test]
+    fn some_founding_tribes_start_as_farmers_and_the_rest_as_ever() {
+        let (plain, w) = (usual(0, 1), usual(2, 1));
+        assert!(plain.sims.iter().all(|s| s.fields.is_empty() && s.grain == 0.0 && s.knows == 0));
+        assert!(plain.stats.first_farm.is_none() && plain.land.plots.iter().all(|&n| n == 0));
+        for (t, tribe) in w.tribes.iter().enumerate() {
+            for &id in &tribe.members {
+                let (s, before) = (w.sim(id), plain.sim(id));
+                if t < 2 {
+                    assert_eq!(plots(&w, id), FOUNDING_PLOTS);
+                    assert!([Tech::GrindingStone, Tech::Cultivation, Tech::Granary].iter().all(|&k| tech::knows(s.knows, k)));
+                    assert!(tech::has(&s.goods, Artifact::GrindingStone) && s.skills[skills::FARMING] == FOUNDING_SKILL);
+                    assert!(s.grain >= FOUNDING_GRAIN && s.seed > WILD_SEED && tribe.cells.contains(&s.camp));
+                    assert!(s.fields.iter().all(|f| w.land.owner[f.cell] == tribe.id && f.soil == Some(FOUNDING_SOIL)));
+                } else {
+                    assert_eq!(format!("{s:?}"), format!("{before:?}"), "foragers are who they would have been");
+                }
+            }
+        }
+        // Every plot is on the books, and no parcel is cleared beyond its limit.
+        let empty = w.land.room(w.land.plots.iter().position(|&n| n == 0).unwrap());
+        assert_eq!(w.land.plots.iter().sum::<u32>(), 2 * 20 * FOUNDING_PLOTS);
+        assert!(w.land.plots.iter().all(|&n| n <= empty));
+        assert_eq!(w.rng, plain.rng, "no draws");
+        let all = usual(4, 1);
+        assert!((0..4).all(|t| farmers(&all, t) == 20));
+        assert!((0..4).all(|t| farmers(&usual(9, 1), t) == 20), "no more than there are");
+    }
+
+    #[test]
+    fn nobody_starts_farming_in_a_world_without_it() {
+        let run = |farming_tribes: u32| {
+            let mut w = World::new(Config { farming: false, farming_tribes, ..Config::default() }, 1);
+            assert!(w.sims.iter().all(|s| s.fields.is_empty() && s.knows == 0));
+            (0..24).for_each(|_| w.step_month());
+            w.fingerprint()
+        };
+        assert_eq!(run(0), run(4));
+    }
+
+    #[test]
+    fn founding_farmers_arrive_in_step_with_the_seasons() {
+        assert_eq!([SOWING, 0, 5, 6, 7, 10].map(standing_since), [None, Some(1), Some(6), Some(7), None, None]);
+        let (mut growing, mut bare) = (0, 0);
+        for seed in 0..12 {
+            let mut w = usual(4, seed);
+            for t in 0..4 {
+                w.activate(t);
+                let sown = standing_since(local_month(&w));
+                for &id in &w.tribe.members {
+                    let s = w.sim(id);
+                    assert!(s.fields.iter().all(|f| f.sown == sown && (f.growth > 0.0) == sown.is_some()));
+                    let seed = if sown.is_some() { 0.0 } else { FOUNDING_PLOTS as f32 * SEED_PER_PLOT };
+                    assert!((s.grain - FOUNDING_GRAIN - seed).abs() < 1e-5);
+                }
+                if sown.is_some() { growing += 1 } else { bare += 1 }
+                w.activate(t);
+            }
+        }
+        assert!(growing > 0 && bare > 0, "{growing} {bare}");
+    }
+
+    #[test]
+    fn founding_farmers_go_on_farming() {
+        for seed in 1..=3 {
+            let mut w = usual(2, seed);
+            let mut harvested = Vec::new();
+            for _ in 0..15 {
+                let before = w.stats.crops;
+                (0..12).for_each(|_| w.step());
+                harvested.push(w.stats.crops - before);
+            }
+            assert!(harvested.iter().all(|&h| h > 50.0), "a harvest every year: {harvested:?}");
+            assert!(w.stats.seed_sown > 0.0);
+            for root in 0..2 {
+                let line: Vec<&Sim> = w.landed().filter(|t| w.root_of(t.id) == Some(root)).flat_map(|t| w.tribe_population(t)).collect();
+                let farmed = line.iter().map(|s| s.sources[diet::CROPS]).sum::<f32>() / line.len().max(1) as f32;
+                assert!(line.len() >= 20 && farmed > 0.25, "seed {seed}, line {root}: {} people, {farmed}", line.len());
+                assert!(line.iter().any(|s| !s.fields.is_empty()));
+            }
+        }
+    }
+
+    #[test]
+    fn founding_farmers_never_hold_their_fields_sacred() {
+        let mut groves = 0;
+        for seed in 0..12 {
+            let mut w = usual(4, seed);
+            w.step_month();
+            for t in &w.tribes {
+                groves += t.groves.len();
+                assert!(t.groves.iter().all(|&c| w.land.plots[c] == 0 && t.members.iter().all(|&m| w.sim(m).camp != c)));
+            }
+        }
+        assert!(groves > 0);
     }
 }

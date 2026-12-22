@@ -902,6 +902,14 @@ differ a little by chance. They start in the corners (two in opposite ones), eac
 on the best parcel there. On the default 12×12 map they meet after about ten
 years.
 
+`--farming-tribes N` makes the first N founding tribes farmers from the start,
+capped at `--tribes`; `--no-farming` turns it off. Their people know grinding
+stones, cultivation and granaries, and each has a grinding stone. Their adults
+are seasoned farmers, with domesticated seed (0.85), grain in store and cleared
+fields. The camp is settled on the tribe's most fertile parcel. The fields match
+the local season: a crop already growing if it has been sown, otherwise bare
+ground with the seed to sow it.
+
 Two measures track who wins. A founding tribe's **line** is the share of the
 living in tribes that descend from it. Its **ancestry** is its share of everyone's
 forebears: every sim carries the average of their parents' ancestry. The two come
@@ -1964,7 +1972,9 @@ the last bit. That takes two things (see `maths.rs`): `exp`, `powf`, `ln` and
 `sin` come from one library, because each system's own rounds differently, and
 places in a list are drawn as 64-bit numbers, because `usize` is 32 bits wide in a
 browser. Clippy refuses the usual functions. Both sides show a fingerprint of the
-world to compare; the page always uses the usual settings.
+world to compare. The toolbar offers **Foragers**, **Half farming** and **All
+farming** as founding tribes; all other settings are the usual ones. It starts on
+Foragers, so World 7 still matches `--seed 7`.
 
 In Chromium it runs about 30% slower than on the command line.
 

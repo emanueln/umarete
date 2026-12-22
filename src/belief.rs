@@ -994,6 +994,7 @@ mod tests {
             nutrition: false,
             disease: false,
             farming: false,
+            farming_tribes: 0,
             husbandry: false,
             skills: false,
             ancestors: false,

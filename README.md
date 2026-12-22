@@ -34,6 +34,10 @@ cargo run --release -- --capacity 3000 --grid 16 --population 50 --years 2000
 cargo run --release -- --tribes 2 --years 500
 cargo run --release -- --tribes 1 --grid 8 --capacity 300 --years 500
 
+# Start half or all founding tribes already farming
+cargo run --release -- --farming-tribes 2
+cargo run --release -- --farming-tribes 4
+
 # Which founding tribes win? 200 runs, with what the winners had in common
 cargo run --release -- --runs 200 --years 500
 

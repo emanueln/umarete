@@ -957,6 +957,7 @@ mod tests {
             mutation_rate: 0.01,
             spoilage: 1.0,
             farming: true,
+            farming_tribes: 0,
             depletion: false,
             camps: false,
             restraint: false,

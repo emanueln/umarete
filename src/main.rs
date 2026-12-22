@@ -66,6 +66,11 @@ struct Cli {
     /// Keep everyone foraging: cultivation is never invented.
     #[arg(long)]
     no_farming: bool,
+    /// Founding tribes that already farm when they arrive, with cleared fields,
+    /// good seed and grain put by; the rest start as foragers. No more than
+    /// there are tribes, and none with --no-farming.
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    farming_tribes: u32,
     /// Nobody tames animals or keeps herds.
     #[arg(long)]
     no_husbandry: bool,
@@ -159,6 +164,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         mutation_rate: cli.mutation_rate,
         spoilage: cli.spoilage,
         farming: !cli.no_farming,
+        farming_tribes: if cli.no_farming { 0 } else { cli.farming_tribes.min(cli.tribes) },
         depletion: !cli.no_depletion,
         camps: !cli.no_camps,
         restraint: !cli.no_restraint,
@@ -253,5 +259,14 @@ mod tests {
     fn the_usual_world_is_the_same_here_as_in_the_browser() {
         let cli = Cli::parse_from(["umarete"]);
         assert_eq!(config(&cli, ElectionMethod::Tournament), Config::default());
+    }
+
+    #[test]
+    fn farming_tribes_are_capped_and_need_farming() {
+        let tribes = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).farming_tribes;
+        assert_eq!(tribes(&[]), 0);
+        assert_eq!(tribes(&["--farming-tribes", "2"]), 2);
+        assert_eq!(tribes(&["--farming-tribes", "4", "--tribes", "2"]), 2);
+        assert_eq!(tribes(&["--farming-tribes", "4", "--no-farming"]), 0);
     }
 }

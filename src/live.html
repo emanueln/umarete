@@ -17,6 +17,7 @@ button,input{font:inherit;color:inherit}button{cursor:pointer}
 .btn{background:var(--ink);color:var(--bg);border:0;border-radius:4px;min-height:44px;padding:0 16px;font-weight:600}
 .soft{background:none;color:var(--ink);border:1px solid var(--rule)}
 #play{min-width:92px}
+#start{min-height:44px;border:1px solid var(--rule);border-radius:4px;background:var(--bg);color:var(--ink);font:inherit;padding:0 6px}
 #seed{width:7.5em;min-height:44px;border:1px solid var(--rule);border-radius:4px;background:var(--bg);padding:0 10px}
 .seg{display:flex;border:1px solid var(--ink);border-radius:4px;overflow:hidden}.seg button{border:0;background:none;min-height:42px;padding:0 12px}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 main{display:grid;grid-template-columns:auto minmax(320px,1fr);min-height:0}
@@ -42,7 +43,7 @@ dl{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:5px 12px;margin-to
 <button class="btn" id="play">Play</button>
 <button class="btn soft" id="month">+1 month</button><button class="btn soft" id="year">+1 year</button>
 <div class="seg" id="speed" role="group" aria-label="Speed"></div>
-<form id="new"><label for="seed">World</label><input id="seed" inputmode="numeric" autocomplete="off"><button class="btn soft">Start</button><button class="btn soft" type="button" id="any">Random</button></form>
+<form id="new"><label for="seed">World</label><input id="seed" inputmode="numeric" autocomplete="off"><select id="start" aria-label="Start as" autocomplete="off"><option value="0">Foragers</option><option value="2">Half farming</option><option value="4">All farming</option></select><button class="btn soft">Start</button><button class="btn soft" type="button" id="any">Random</button></form>
 </div>
 <main><div id="stage"><canvas id="map" role="img" aria-label="Map of the land: who holds it, their camps, fields and herds"></canvas><p id="news" hidden></p><p id="wait">Waking the world…</p></div>
 <aside><h1 class="big" id="when"></h1><p id="now"></p><svg id="pop" role="img" aria-label="Population over the years" preserveAspectRatio="none"></svg>
@@ -56,7 +57,7 @@ let x,events=0,years=0,month=0;const dec=new TextDecoder();
 function show(tag){const n=x.live_view(events,years),v=JSON.parse(dec.decode(new Uint8Array(x.memory.buffer,x.live_text(),n)));events+=v.events.length;years+=v.years.length;v.tag=tag;month=v.month;postMessage(v)}
 onmessage=async({data:d})=>{try{
  if(d.wasm)x=(await WebAssembly.instantiate(d.wasm,{})).instance.exports;
- if(d.seed!=null){const s=BigInt(d.seed);events=years=month=0;x.live_start(Number(s&0xffffffffn),Number(s>>32n))}
+ if(d.seed!=null){const s=BigInt(d.seed);events=years=month=0;x.live_start_with(Number(s&0xffffffffn),Number(s>>32n),d.farming)}
  if(d.months)x.live_run(d.months);
  if(d.year)x.live_run(12-month%12);
  if(d.budget){const t=performance.now();do x.live_run(1);while(performance.now()-t<d.budget)}
@@ -86,7 +87,7 @@ worker.onmessage=({data})=>{
  move();side()};
 const ask=m=>{busy=true;worker.postMessage({...m,tag})};
 let wasm=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0)).buffer,world='';
-function begin(seed){tag++;world=seed;v=null;log=[];pops=[];picked=cell=gang=null;places.clear();met.clear();fights=[];heists=[];robbed.clear();$('news').hidden=true;owed=0;$('seed').value=seed;$('wait').hidden=false;$('wait').textContent='Waking the world…';history.replaceState(null,'','#world='+seed);ask({seed:String(seed),wasm,months:1});wasm=null}
+function begin(seed){tag++;world=seed;v=null;log=[];pops=[];picked=cell=gang=null;places.clear();met.clear();fights=[];heists=[];robbed.clear();$('news').hidden=true;owed=0;$('seed').value=seed;$('wait').hidden=false;$('wait').textContent='Waking the world…';history.replaceState(null,'','#world='+seed);ask({seed:String(seed),farming:+$('start').value,wasm,months:1});wasm=null}
 /* controls */
 function button(){$('play').textContent=playing?'Pause':'Play'}
 const toggle=()=>{playing=!playing;owed=0;button()};
@@ -98,7 +99,8 @@ $('speed').onclick=e=>{const b=e.target.closest('button');if(!b)return;speed=+b.
 $('new').onsubmit=e=>{e.preventDefault();const s=$('seed').value.trim();if(!/^\d{1,19}$/.test(s)){$('seed').setCustomValidity('A world is a whole number, such as 42');$('seed').reportValidity();return}begin(s)};
 $('seed').oninput=()=>$('seed').setCustomValidity('');
 $('any').onclick=()=>begin(1+Math.floor(Math.random()*999999));
-addEventListener('keydown',e=>{if(e.target.closest('input,button')||e.ctrlKey||e.metaKey||e.altKey)return;if(e.key===' '){e.preventDefault();toggle()}else if(e.key==='.')skip({months:1});else if(e.key==='Escape')pick(null)});
+$('start').onchange=()=>begin(world);
+addEventListener('keydown',e=>{if(e.target.closest('input,button,select')||e.ctrlKey||e.metaKey||e.altKey)return;if(e.key===' '){e.preventDefault();toggle()}else if(e.key==='.')skip({months:1});else if(e.key==='Escape')pick(null)});
 /* the map */
 const cv=$('map'),g=cv.getContext('2d'),land=document.createElement('canvas');
 function pick(id,c=null,m=null){picked=id;cell=c;gang=m;side()}
@@ -209,7 +211,7 @@ function side(){if(!v)return;const people=v.tribes.reduce((s,t)=>s+t.people,0),s
  $('told').textContent=mob?`Annals of ${mob.boss[0]}`:t?`Annals of the ${t.name}`:'Annals';
  said=log.filter(e=>mob?boss.test(e[4]):t?e[3]===t.id||e[4].includes(t.name):e[2]>=1).slice(-60).reverse();
  $('annals').innerHTML=said.map((e,i)=>`<li class="r${e[2]}"><time>${yr(e[0])}</time><span>${e[5]?`<button data-e="${i}" title="Show it on the map">${esc(e[4])}</button>`:esc(e[4])}</span></li>`).join('')||'<li><span></span><span>Nothing worth telling yet.</span></li>';
- $('foot').textContent=`World ${world} after ${some(v.month,'month')}, fingerprint ${v.mark}. At the turn of a year the command line shows the same for the same world.`}
+ $('foot').textContent=`World ${world} after ${some(v.month,'month')}, fingerprint ${v.mark}. At the turn of a year the command line shows the same for the same world${+$('start').value?` with --farming-tribes ${$('start').value}`:''}.`}
 $('peoples').addEventListener('pointerdown',e=>{const b=e.target.closest('[data-t]');if(b&&e.button===0)pick(+b.dataset.t===picked?null:+b.dataset.t)});
 $('peoples').addEventListener('keydown',e=>{const b=e.target.closest('[data-t]');if(b&&(e.key==='Enter'||e.key===' ')){e.preventDefault();pick(+b.dataset.t===picked?null:+b.dataset.t)}});
 const pickGang=b=>{const m=v.gangs.find(m=>m.id===+b.dataset.m);if(m)m.id===gang?pick(null):pick(m.tribe,null,m.id)};

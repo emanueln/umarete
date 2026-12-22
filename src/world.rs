@@ -48,6 +48,9 @@ pub struct Config {
     pub spoilage: f32,
     /// Whether farming can be invented.
     pub farming: bool,
+    /// How many of the founding tribes arrive as farmers, with fields, seed and
+    /// grain (see `farm::start_farming`). Needs farming.
+    pub farming_tribes: u32,
     /// Whether wild food shrinks with use (see `wild`).
     pub depletion: bool,
     /// Whether tribes camp on one parcel and walk from it (see `camp`).
@@ -191,6 +194,7 @@ impl Default for Config {
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,
+            farming_tribes: 0,
             depletion: true,
             camps: true,
             restraint: true,
@@ -1056,6 +1060,11 @@ impl World {
             world.record_branch(&tribe, None);
             world.record_founder(&tribe);
             world.tribes.push(tribe);
+        }
+        if world.cfg.farming {
+            for t in 0..world.tribes.len().min(world.cfg.farming_tribes as usize) {
+                farm::start_farming(&mut world, t);
+            }
         }
         world
     }
@@ -1927,6 +1936,7 @@ mod tests {
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,
+            farming_tribes: 0,
             depletion: false,
             camps: false,
             restraint: false,
