@@ -64,9 +64,11 @@ fn tribe(world: &World, t: &Tribe) -> String {
         format!("[{},{:.2}]", o.id, world.relation(t.id, o.id))
     });
     format!(
-        "{{\"id\":{},\"outcast\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"camps\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"camps\":{}}}",
         t.id,
         t.outcast.is_some(),
+        // The tribe it pays tribute to, since when, and the food sent so far.
+        t.pays_to.map_or_else(|| "null".into(), |b| format!("[{},{},{:.0}]", b.to, b.since, b.paid)),
         if t.outcast.is_some() { text("Outcasts") } else { text(&t.name) },
         or_null(branch.map(|b| b.founded)),
         t.outcast.map(|o| o.from).or(branch.and_then(|b| b.parent)).and_then(|p| world.lineage.iter().find(|b| b.id == p)).map_or_else(|| "null".into(), |b| text(&b.name)),

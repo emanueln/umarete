@@ -86,6 +86,8 @@ pub struct Config {
     pub crackdowns: bool,
     /// Whether gangs fight each other (see `turf`). Needs bosses.
     pub turf: bool,
+    /// Whether tribes pay stronger ones for peace (see `tribute`).
+    pub tributaries: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -132,6 +134,8 @@ pub struct Tribe {
     pub outcast: Option<crate::outcasts::Outcast>,
     /// Until when people talk of how well this band of outcasts lives.
     pub fed_until: u32,
+    /// The tribe it pays tribute to (see `tribute`).
+    pub pays_to: Option<crate::tribute::Bond>,
     /// The tribe's own small language, which its names are made from.
     pub language: Language,
     /// The tribe's customs (see `culture`). A daughter tribe starts with the
@@ -183,6 +187,7 @@ impl Default for Config {
             bosses: true,
             crackdowns: true,
             turf: true,
+            tributaries: true,
         }
     }
 }
@@ -212,6 +217,7 @@ impl Tribe {
             replaced: None,
             outcast: None,
             fed_until: 0,
+            pays_to: None,
             language: Language::default(),
             customs: Default::default(),
             standing: Default::default(),
@@ -500,6 +506,7 @@ pub struct Stats {
     pub bosses: crate::bosses::Tally,
     pub crackdowns: crate::crackdown::Tally,
     pub turf: crate::turf::Tally,
+    pub tribute: crate::tribute::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -1823,6 +1830,7 @@ mod tests {
             bosses: false,
             crackdowns: false,
             turf: false,
+            tributaries: false,
         };
         World::new(cfg, 5)
     }

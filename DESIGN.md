@@ -749,6 +749,31 @@ and friendlier neighbours raid each other less. Much hunger is chronic (low
 skill, no network) rather than bad luck, and insurance does little against
 that: such sims take more than they can give back and get cut off.
 
+### Tributaries
+
+A chief about to attack a neighbour first **asks for tribute** (70%, less when
+their own people are hungry). Whether the others give in depends on the odds (from
+0.7 to 1 against them), how fierce the attackers are, how proud their own chief
+is and how well they hold together. If they refuse, the attack goes ahead. A tribe
+beaten in a raid or a fight for land may give in too, 1.5 times as readily.
+
+- **Paying:** every 6 months the tributary sends 15% of every store and granary (7% to
+  22%, by the generosity of the overlord's chief) to that chief. A tenth is lost on the way. Each payment
+  sours relations a little.
+- **Peace:** the two never attack each other, and tributaries of one overlord
+  rarely do (20%). An overlord with a chief helps to defend them: 40% of its adults within 3
+  steps come, and attackers reckon with that. It sours relations with the attacker.
+- **Chains:** an overlord may pay another in turn. A tribe under one overlord may
+  give in to another, which the first resents. Whoever conquers a tribe gets
+  its tributaries.
+- **Refusing to go on:** each month up to 5% or so, likelier with a proud chief and
+  hungry people, and never while the overlord is 3 times as strong. It sours
+  relations badly, so an attack, or a new demand, often follows.
+- It also ends if they are no longer neighbours, and often while the overlord has no chief.
+
+Outcasts neither pay nor are paid. `--no-tributaries` has tribes only raid,
+take land and conquer.
+
 ## Founding tribes
 
 A world starts with one to four founding tribes (`--tribes`, four by default) of
@@ -1643,6 +1668,7 @@ peoples and the annals. A view only reads the world. Raids, fights over land and
 conquests are chronicled with where the attackers set out from and where they
 fell (`Battle`), so the page can show them.
 
+Tribute runs along a line from the biggest camp of whoever pays to that of their overlord.
 Each gang (see Bosses) is listed with its boss, its people, those who pay it and
 the last theft it was sent on (`Job`). Only the last is kept, so when time runs fast the page shows some
 thefts, not all.

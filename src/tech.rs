@@ -922,6 +922,7 @@ mod tests {
             bosses: false,
             crackdowns: false,
             turf: false,
+            tributaries: false,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);

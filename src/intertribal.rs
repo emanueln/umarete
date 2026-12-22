@@ -11,7 +11,7 @@ use crate::genes::Trait;
 use crate::land::NO_OWNER;
 use crate::ancestors;
 use crate::culture::{self, Customs};
-use crate::{bosses, crews, outcasts, turf};
+use crate::{bosses, crews, outcasts, tribute, turf};
 use crate::{exchange, farm, herds, life, marriage};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
@@ -190,6 +190,7 @@ pub fn intertribal_stage(world: &mut World) {
             war_stage(world, a);
         }
     }
+    tribute::month(world);
     ransoms(world);
     intermarriage(world);
     exile(world);
@@ -364,7 +365,7 @@ fn tribe_fort(world: &World, t: usize) -> f32 {
 }
 
 /// Strength a tribe can expect to field in its own defence.
-fn defence(world: &World, t: usize) -> f32 {
+pub(crate) fn defence(world: &World, t: usize) -> f32 {
     let turnout = defence_turnout(world.tribes[t].cohesion) * ancestors::stand(ancestors::hold_of_camps(world, &world.tribes[t]));
     let power: f32 = world.tribes[t]
         .members
@@ -472,8 +473,9 @@ fn war_stage(world: &mut World, a: usize) {
     for (i, (&b, &motive)) in neighbours.iter().zip(&motives).enumerate() {
         let customs = attacker_customs[i];
         let resisted = resolve(&customs, false);
+        let will = will[i] * tribute::peace(world, my_id, world.tribes[b].id);
         let resisted_conquest = resolve(&customs, true);
-        let guard = defence(world, b);
+        let guard = defence(world, b) + tribute::help(world, my_id, b);
         let relation = world.relation(my_id, world.tribes[b].id);
         let odds = attack_strength / (guard * resisted).max(1.0);
         let wealth = (stores(world, b) / (world.tribes[b].members.len() as f32 + 1.0)).min(2.0);
@@ -483,7 +485,7 @@ fn war_stage(world: &mut World, a: usize) {
             * (0.3 + own_hunger + 0.5 * wealth + hostility + BACHELOR_DRIVE * bachelors) as f64
             * ((odds / 2.0).clamp(0.0, 1.0) as f64).powi(2)
             * (1.0 - relation.max(0.0)) as f64;
-        options.push((i, Attack::Raid, raid * will[i]));
+        options.push((i, Attack::Raid, raid * will));
         if let Some((cell, want)) = motive {
             // Hunting grounds are taken and held by the whole band.
             let odds = (attack_strength + own_band) / (guard * resisted).max(1.0);
@@ -492,13 +494,13 @@ fn war_stage(world: &mut World, a: usize) {
                 * want.min(1.5) as f64
                 * ((odds / 2.0).clamp(0.0, 1.0) as f64).powi(2)
                 * (1.0 - relation.max(0.0)) as f64;
-            options.push((i, Attack::Land(cell), fight * will[i]));
+            options.push((i, Attack::Land(cell), fight * will));
         }
         // A war of conquest is fought by the whole band, like a fight for land.
         let band_odds = attack_strength.max(own_band) / (guard * resisted_conquest).max(1.0);
         if is_chief && relation < 0.0 && band_odds >= CONQUEST_ODDS && world.sim(leader).t(Trait::Ambition) >= 60.0 {
             let conquest = CONQUEST_RATE * drive * (band_odds / CONQUEST_ODDS).min(2.0) as f64 * hostility as f64;
-            options.push((i, Attack::Conquest, conquest * will[i]));
+            options.push((i, Attack::Conquest, conquest * will));
         }
     }
     options.retain(|&(_, _, p)| world.rng.gen_bool(p.clamp(0.0, 1.0)));
@@ -511,6 +513,15 @@ fn war_stage(world: &mut World, a: usize) {
     let customs = attacker_customs[k];
     let (resisted, resisted_conquest) = (resolve(&customs, false), resolve(&customs, true));
     let rel = related[k];
+    let odds = attack_strength.max(own_band) / ((defence(world, b) + tribute::help(world, my_id, b)) * resisted).max(1.0);
+    world.activate(a);
+    let paid_off = tribute::demanded(world, a, b, leader, odds, own_hunger.min(1.0));
+    world.activate(a);
+    if paid_off {
+        f.release(world);
+        world.activate(a);
+        return;
+    }
     world.stats.attacks += 1;
     world.stats.attack_relatedness += rel;
     if rel > CLOSE_KIN_RELATEDNESS {
@@ -552,7 +563,7 @@ fn war_stage(world: &mut World, a: usize) {
         (Attack::Land(at), _) | (_, Some(at)) => ancestors::hold(world, &world.tribes[b], at),
         _ => ancestors::hold_of_camps(world, &world.tribes[b]),
     };
-    let defenders: Vec<SimId> = {
+    let mut defenders: Vec<SimId> = {
         let harder = if matches!(attack, Attack::Conquest) { resisted_conquest } else { resisted };
         let turnout = (defence_turnout(world.tribes[b].cohesion) * harder * ancestors::stand(hold)).min(1.0) as f64;
         let division = world.tribes[b].customs[culture::DIVISION];
@@ -569,6 +580,7 @@ fn war_stage(world: &mut World, a: usize) {
             })
             .collect()
     };
+    defenders.extend(tribute::defenders(world, my_id, b));
     let their_ferocity = defender_customs[k][culture::FEROCITY];
     let avg_power = |side: &[SimId]| {
         if side.is_empty() { 0.0 } else { side.iter().map(|&id| world.sim(id).combat_power()).sum::<f32>() / side.len() as f32 }
@@ -663,6 +675,7 @@ fn war_stage(world: &mut World, a: usize) {
             if won && world.sim(leader).alive {
                 world.stats.conquests += 1;
                 record_loss(world, a, b);
+                tribute::inherit(world, their_id, my_id);
                 absorb(world, a, b, leader, &party, &customs);
                 let text = format!("{led} of the {attackers} conquered the {attacked}");
                 world.chronicle_battle(mark, ChronicleKind::War, 3, my_id, text, fought);
@@ -673,6 +686,9 @@ fn war_stage(world: &mut World, a: usize) {
                 world.chronicle_battle(mark, ChronicleKind::War, 3, my_id, text, fought);
             }
         }
+    }
+    if won && !matches!(attack, Attack::Conquest) && world.sim(leader).alive {
+        tribute::beaten(world, a, b, odds);
     }
 }
 
@@ -863,7 +879,7 @@ fn camp_raided(world: &World, t: usize) -> Option<usize> {
 }
 
 /// The camp where most of a tribe lives.
-fn main_camp(world: &World, t: usize) -> Option<usize> {
+pub(crate) fn main_camp(world: &World, t: usize) -> Option<usize> {
     let mut people: std::collections::BTreeMap<usize, usize> = Default::default();
     for s in world.tribe_population(&world.tribes[t]).filter(|s| s.camp != camp::NO_CAMP) {
         *people.entry(s.camp).or_default() += 1;
@@ -1512,6 +1528,7 @@ mod tests {
             bosses: false,
             crackdowns: false,
             turf: false,
+            tributaries: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -1955,6 +1972,7 @@ mod tests {
             bosses: false,
             crackdowns: false,
             turf: false,
+            tributaries: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();

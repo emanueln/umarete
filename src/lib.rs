@@ -38,6 +38,7 @@ pub mod sim;
 pub mod skills;
 pub mod social;
 pub mod tech;
+pub mod tribute;
 pub mod turf;
 pub mod violence;
 pub mod wild;

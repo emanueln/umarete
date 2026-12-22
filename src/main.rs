@@ -100,6 +100,9 @@ struct Cli {
     /// Gangs leave each other alone.
     #[arg(long)]
     no_turf: bool,
+    /// Tribes don't pay tribute to stronger ones.
+    #[arg(long)]
+    no_tributaries: bool,
     /// Genes for drinking milk as an adult do nothing.
     #[arg(long)]
     no_lactase: bool,
@@ -168,6 +171,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         crews: !cli.no_crews && !cli.no_crime,
         bosses: !cli.no_bosses && !cli.no_crews && !cli.no_crime,
         crackdowns: !cli.no_crackdowns && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
+        tributaries: !cli.no_tributaries,
         turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
     }
 }
