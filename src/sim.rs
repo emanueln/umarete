@@ -158,6 +158,8 @@ pub struct Sim {
     pub crew: Option<u32>,
     /// When they last did a job with it.
     pub last_job: u32,
+    /// The gang they pay to be left alone (see `bosses`).
+    pub protector: Option<u32>,
     pub attacks: u16,
     /// People killed, by hand or by order.
     pub kills: u16,
@@ -427,6 +429,7 @@ mod tests {
             grudges: Vec::new(),
             crew: None,
             last_job: 0,
+            protector: None,
             attacks: 0,
             kills: 0,
             tribe: 0,
@@ -532,6 +535,7 @@ mod tests {
             grudges: Vec::new(),
             crew: None,
             last_job: 0,
+            protector: None,
             attacks: 0,
             kills: 0,
             tribe: 0,

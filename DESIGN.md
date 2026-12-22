@@ -1476,6 +1476,45 @@ they have kin there, and never those with a store, fields or the chief's seat.
 
 `--no-crews` has everyone steal alone, and outcasts steal nothing from camps.
 
+### Bosses
+
+Any head with 2 followers within reach may **order a theft**: monthly chance
+0.5 × (greed + 0.3 × their people's hunger + 0.2 × their worst grudge), doubled
+once they have done it before. The target is whoever keeps food outside their own
+network, preferring full stores, weak ties and people they resent. At half that
+chance they also send people to a camp of another tribe within 3 steps, less
+often the friendlier the two tribes.
+
+- **The boss stays home.** Followers go if they are loyal, ready to steal (as for
+  crews) or used to it, and without a grievance. One tied to the victim may
+  refuse, and warn them: 40% likelier to be seen.
+- **Pay:** the crew gets 20% to 80% of the food, by the boss's generosity, eaten
+  or put on as reserves. The rest goes into the store. Good pay wears down
+  grievances, bad pay adds to them.
+- **Together they are a gang**, of up to 20. It is a crew like any other (above),
+  but passes to whoever most of it answers to when the boss dies.
+- **Leaning on judges:** a boss's people are up to 60% less likely to be
+  convicted, by the boss's fighting strength next to the judge's.
+- **Given away:** a caught thief may say who sent them, the likelier the harsher
+  the tribe, the less loyal they are, and the worse their grievance. The boss
+  stands trial and the victim bears a grudge. In another tribe it sours relations
+  as well, which makes raids likelier.
+
+**Protection.** A gang of 3 may ask someone who keeps food for a share of it, the
+likelier the less generous the boss. Whether they give in depends on the strength
+of the boss's people next to the victim's network, and on the victim's pride. Those who
+refuse are beaten by one of the gang, which is judged like any attack.
+
+- Those who pay hand over about 3% of their hoard a month (1.5% to 4.5%, by the
+  boss's generosity), and sometimes resent it. The gang shares it like
+  any takings, and stays together while anyone pays.
+- The gang never robs its boss or anyone who pays. Other thieves are half as
+  likely to dare, and one blamed for it has the gang after them.
+- They stop paying when the gang ends or moves away, or when they feel strong
+  enough. Chiefs and other bosses are not asked.
+
+`--no-bosses` leaves thieves to pick their own targets.
+
 ### Grudges and violence
 
 People hold **grudges** against someone in particular: a thief who got away with

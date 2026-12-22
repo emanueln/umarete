@@ -78,6 +78,8 @@ pub enum Cause {
     Judged,
     /// Beaten, in a quarrel or a fight for power.
     Beaten,
+    /// They wouldn't pay this boss to be left alone.
+    Refused(SimId),
     /// They killed this person.
     Killed(SimId),
 }
@@ -320,7 +322,7 @@ fn side(world: &mut World, leader: SimId, foe: SimId, from: &[SimId]) -> Vec<Sim
 
 /// One person goes for another. Over blood, both bring their people and mean
 /// to kill; over anything else it is one against one.
-fn attack(world: &mut World, id: SimId, target: SimId, grudge: Grudge, ours: &[SimId], theirs: &[SimId], home: bool) {
+pub(crate) fn attack(world: &mut World, id: SimId, target: SimId, grudge: Grudge, ours: &[SimId], theirs: &[SimId], home: bool) {
     let vengeance = matches!(grudge.cause, Cause::Killed(_)) || grudge.feud.is_some();
     world.sim_mut(id).attacks += 1;
     let current = vengeance.then(|| take_up(world, id, target, grudge));
@@ -420,6 +422,7 @@ fn reason(world: &World, id: SimId, target: SimId, grudge: Grudge) -> String {
         Cause::Rustled => " over stolen animals".to_string(),
         Cause::Judged => " over an injustice".to_string(),
         Cause::Beaten => " in return for a beating".to_string(),
+        Cause::Refused(boss) => format!(", who would not pay {}", person(boss)),
         Cause::Killed(dead) => {
             let kin = relation(world, id, dead).map_or_else(String::new, |r| format!("{r} "));
             let whose = if grudge.against == target { String::new() } else { format!(", whom {} had killed", person(grudge.against)) };
@@ -721,6 +724,7 @@ mod tests {
             joining: false,
             outcasts: false,
             crews: false,
+            bosses: false,
         };
         let mut w = World::new(cfg, seed);
         w.activate(0);

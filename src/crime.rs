@@ -13,6 +13,7 @@
 //! is no such boss, a stronger victim takes back what they lost. Whoever is
 //! denied justice, or punished for nothing, bears a grudge (see `violence`).
 
+use crate::bosses;
 use crate::camp;
 use crate::crews;
 use crate::politics;
@@ -104,7 +105,7 @@ const UNFAIR: f32 = 0.3;
 const SATISFIED: f32 = 0.25;
 
 #[derive(Clone, Copy, Debug)]
-enum Deed {
+pub(crate) enum Deed {
     /// Food from the store a network head keeps.
     Food(f32),
     /// Grain from a farming household's own granary.
@@ -140,7 +141,7 @@ impl Deed {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Offence {
+pub(crate) struct Offence {
     culprit: SimId,
     victim: SimId,
     deed: Deed,
@@ -189,6 +190,7 @@ pub fn crime_stage(world: &mut World) {
             aftermath(world, &adults, &offence);
         }
     }
+    bosses::orders(world, &adults, &members);
     break_away(world);
 }
 
@@ -243,6 +245,29 @@ fn crew_job(world: &mut World, adults: &[SimId], members: &[SimId], job: &Offenc
     let keeper = camp::leader_of(world, if world.sim(leader).alive && members.binary_search(&leader).is_ok() { leader } else { party[0] });
     world.sim_mut(keeper).store += left;
     crews::boast(world, leader, party.len(), job.victim, world.tribe.id, food);
+    answer_for_job(world, adults, job, party);
+}
+
+/// People sent by a boss rob someone's store or granary. Returns the offence
+/// and the food.
+pub(crate) fn rob_on_orders(world: &mut World, party: &[SimId], victim: SimId, exposed: f32) -> (Offence, f32) {
+    let v = world.sim(victim);
+    let (there, grain) = (v.store.max(v.grain), v.grain > v.store);
+    let food = there.min(CARRY * party.len() as f32);
+    let deed = if grain { Deed::Grain(food) } else { Deed::Food(food) };
+    let noticed = (2.0 * food / there.max(0.01)).min(1.0);
+    let job = Offence { culprit: party[0], victim, deed, noticed, exposed: exposed + crews::exposure(party.len()) };
+    world.stats.thefts[harshness_band(world)] += 1;
+    (job, take(world, &job))
+}
+
+/// Whether whoever sent the thieves is convicted for it.
+pub(crate) fn charge(world: &mut World, job: &Offence, boss: SimId) -> bool {
+    accuse(world, &Offence { culprit: boss, deed: Deed::Food(0.0), ..*job }, boss, TESTIMONY) == Verdict::Convicted
+}
+
+/// One of a party may be caught and give away the rest. Returns the one caught.
+pub(crate) fn answer_for_job(world: &mut World, adults: &[SimId], job: &Offence, party: &[SimId]) -> Option<SimId> {
     // Whoever sees them makes out one of them.
     let seen = *party.choose(&mut world.rng).expect("a thief");
     let caught = aftermath(world, adults, &Offence { culprit: seen, ..*job });
@@ -255,7 +280,9 @@ fn crew_job(world: &mut World, adults: &[SimId], members: &[SimId], job: &Offenc
                 accuse(world, &Offence { culprit: other, deed: Deed::Food(0.0), ..*job }, other, TESTIMONY);
             }
         }
+        return Some(accused);
     }
+    None
 }
 
 /// Greed: ambition without generosity.
@@ -329,7 +356,7 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
                 continue;
             }
             let food = k.store.min(hunger).min(CARRY);
-            let freedom = 1.0 - bond(world, id, keeper);
+            let freedom = (1.0 - bond(world, id, keeper)) * bosses::daring(world, id, keeper);
             let appeal = food * freedom;
             if best.as_ref().is_none_or(|b| appeal > b.1) {
                 let noticed = (2.0 * food / k.store).min(1.0);
@@ -343,7 +370,7 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
                 continue;
             }
             let food = grain.min(hunger).min(CARRY);
-            let freedom = 1.0 - bond(world, id, farmer);
+            let freedom = (1.0 - bond(world, id, farmer)) * bosses::daring(world, id, farmer);
             let appeal = food * freedom;
             if best.as_ref().is_none_or(|b| appeal > b.1) {
                 let noticed = (2.0 * food / grain).min(1.0);
@@ -358,7 +385,7 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
                 continue;
             }
             let food = standing.min(hunger).min(CARRY);
-            let freedom = 1.0 - bond(world, id, farmer);
+            let freedom = (1.0 - bond(world, id, farmer)) * bosses::daring(world, id, farmer);
             let exposed = FIELD_WATCH / (1.0 + camp::steps_to(world, farmer, cell) as f32);
             let appeal = food * freedom * (1.0 - exposed);
             if best.as_ref().is_none_or(|b| appeal > b.1) {
@@ -371,7 +398,7 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
         for &x in known.iter().filter(|&&x| world.sim(x).alive) {
             let Some(herder) = herder_within_reach(world, members, id, x) else { continue };
             let Some((kind, n, food)) = herds::prey(&world.sim(herder).herd, hunger.min(CARRY)) else { continue };
-            let freedom = 1.0 - bond(world, id, herder);
+            let freedom = (1.0 - bond(world, id, herder)) * bosses::daring(world, id, herder);
             let appeal = food * freedom * (1.0 - HERD_WATCH);
             if food >= WORTHWHILE && best.as_ref().is_none_or(|b| appeal > b.1) {
                 best = Some((animal_theft(world, id, herder, kind, n, true), appeal, freedom));
@@ -383,7 +410,7 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
         drive = greed;
         for &x in known.iter().filter(|&&x| x != id && world.sim(x).alive) {
             let Some(&a) = coveted.iter().find(|&&a| tech::has(&world.sim(x).goods, a)) else { continue };
-            let freedom = 1.0 - bond(world, id, x);
+            let freedom = (1.0 - bond(world, id, x)) * bosses::daring(world, id, x);
             if best.as_ref().is_none_or(|b| freedom > b.1) {
                 best = Some((Offence { culprit: id, victim: x, deed: Deed::Goods(a), noticed: 1.0, exposed: 0.0 }, freedom, freedom));
             }
@@ -394,7 +421,7 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
             let Some(herder) = herder_within_reach(world, members, id, x) else { continue };
             let herd = world.sim(herder).herd;
             let Some(kind) = (0..herds::SPECIES).find(|&k| herd_wanted[k] > 0.0 && herd[k] >= herd_wanted[k]) else { continue };
-            let freedom = 1.0 - bond(world, id, herder);
+            let freedom = (1.0 - bond(world, id, herder)) * bosses::daring(world, id, herder);
             let appeal = freedom * (1.0 - HERD_WATCH);
             if best.as_ref().is_none_or(|b| appeal > b.1) {
                 best = Some((animal_theft(world, id, herder, kind, herd_wanted[kind], false), appeal, freedom));
@@ -615,6 +642,9 @@ fn conviction_chance(judge: &Sim, accused: &Sim, victim: &Sim, evidence: f32) ->
 fn accuse(world: &mut World, offence: &Offence, accused: SimId, evidence: f32) -> Verdict {
     world.stats.accusations += 1;
     world.stats.false_accusations += (accused != offence.culprit) as u32;
+    if !matches!(offence.deed, Deed::Beating | Deed::Killing) {
+        bosses::avenge(world, offence.victim, accused);
+    }
     let Some(judge) = judge(world, accused, offence.victim) else {
         world.stats.without_judge += 1;
         if matches!(offence.deed, Deed::Beating | Deed::Killing) {
@@ -640,6 +670,9 @@ fn accuse(world: &mut World, offence: &Offence, accused: SimId, evidence: f32) -
     if judge != offence.victim && crews::mates(world, judge, accused) {
         world.stats.looked_away += 1;
         p *= crews::LOOK_AWAY;
+    }
+    if judge != offence.victim {
+        p *= bosses::lean(world, judge, accused);
     }
     if !world.rng.gen_bool(p as f64) {
         if judge != offence.victim && world.sim(offence.victim).alive {
@@ -862,7 +895,7 @@ fn repay_oneself(world: &mut World, accused: SimId, owed: f32, pay: impl Fn(&mut
 }
 
 /// Fighting strength of everyone in someone's network.
-fn following_strength(world: &World, id: SimId) -> f32 {
+pub fn following_strength(world: &World, id: SimId) -> f32 {
     let leader = camp::leader_of(world, id);
     let division = world.tribe.customs[culture::DIVISION];
     let members = world.tribe.members.iter().copied();
@@ -915,6 +948,7 @@ mod tests {
             joining: false,
             outcasts: false,
             crews: false,
+            bosses: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

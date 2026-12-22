@@ -375,6 +375,7 @@ mod tests {
             joining: false,
             outcasts: false,
             crews: false,
+            bosses: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

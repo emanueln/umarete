@@ -5,6 +5,7 @@
 #![allow(clippy::len_without_is_empty)]
 
 pub mod ancestors;
+pub mod bosses;
 pub mod camp;
 pub mod chronicle;
 pub mod combat;

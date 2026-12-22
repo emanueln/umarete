@@ -91,6 +91,9 @@ struct Cli {
     /// Everyone steals alone, and outcasts don't steal from the tribes.
     #[arg(long)]
     no_crews: bool,
+    /// Heads of networks don't order thefts or take food for protection.
+    #[arg(long)]
+    no_bosses: bool,
     /// Genes for drinking milk as an adult do nothing.
     #[arg(long)]
     no_lactase: bool,
@@ -157,6 +160,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         joining: !cli.no_joining,
         outcasts: !cli.no_outcasts && !cli.no_camps,
         crews: !cli.no_crews && !cli.no_crime,
+        bosses: !cli.no_bosses && !cli.no_crews && !cli.no_crime,
     }
 }
 

@@ -1063,6 +1063,32 @@ fn print_crime(world: &World) {
             s.prowls, s.prowl_food, s.prowlers_caught, s.prowlers_killed, s.ran_off
         );
     }
+    if world.cfg.bosses {
+        let b = &s.bosses;
+        let gangs: Vec<_> = world.crews.iter().filter(|c| c.run).collect();
+        println!(
+            "Bosses: {} gangs, {} still going, {} people in the biggest; {} passed to a new boss. They ordered {} thefts at home and {} from other tribes ({} caught) for {:.0} food; {} victims were warned",
+            gangs.len(),
+            gangs.iter().filter(|c| c.ended.is_none()).count(),
+            gangs.iter().map(|c| c.peak).max().unwrap_or(0),
+            b.inherited,
+            b.jobs,
+            b.abroad,
+            b.caught_abroad,
+            b.food,
+            b.warned
+        );
+        println!(
+            "They asked {} people for a share: {} gave in, {} were beaten; {:.0} food paid, by {:.1} people in an average month. Their people gave them away {} times, {} convicted",
+            b.demands,
+            b.gave_in,
+            b.beaten,
+            b.dues,
+            b.paying as f32 / world.month.max(1) as f32,
+            b.named,
+            b.convicted
+        );
+    }
     let lives: Vec<String> = PAST
         .iter()
         .map(|&(label, of)| {

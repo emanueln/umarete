@@ -80,6 +80,8 @@ pub struct Config {
     pub outcasts: bool,
     /// Whether people steal together (see `crews`). Needs crime.
     pub crews: bool,
+    /// Whether heads of networks order thefts and live off others (see `bosses`). Needs crews.
+    pub bosses: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -174,6 +176,7 @@ impl Default for Config {
             joining: true,
             outcasts: true,
             crews: true,
+            bosses: true,
         }
     }
 }
@@ -487,6 +490,8 @@ pub struct Stats {
     pub prowl_food: f32,
     /// People who ran off to live with outcasts.
     pub ran_off: u32,
+    /// What bosses got up to.
+    pub bosses: crate::bosses::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -1177,6 +1182,7 @@ impl World {
             grudges: Vec::new(),
             crew: None,
             last_job: 0,
+            protector: None,
             attacks: 0,
             kills: 0,
             tribe: self.tribe.id,
@@ -1806,6 +1812,7 @@ mod tests {
             joining: false,
             outcasts: false,
             crews: false,
+            bosses: false,
         };
         World::new(cfg, 5)
     }

@@ -10,6 +10,7 @@
 //! Outcasts steal from the camps around them, and those with little to lose at
 //! home may run off to join a band that does well.
 
+use crate::bosses;
 use crate::camp;
 use crate::crime;
 use crate::culture;
@@ -34,10 +35,15 @@ pub struct Crew {
     pub takings: f32,
     pub peak: usize,
     pub ended: Option<u32>,
+    /// Whether a boss sends them out (see `bosses`), what they were paid to
+    /// leave people alone, and how many bosses they have had.
+    pub run: bool,
+    pub dues: f32,
+    pub bosses: u32,
 }
 
 /// Most people on one job, and most who can keep a crew's secrets.
-const MOST: usize = 8;
+pub const MOST: usize = 8;
 const TRUSTED: usize = 12;
 /// People besides their own followers and mates a thief would ask.
 const ASKED: usize = 3;
@@ -56,11 +62,11 @@ const SWORN: f64 = 0.1;
 /// What a judge does to the odds of a mate's conviction.
 pub const LOOK_AWAY: f32 = 0.3;
 /// How bitterly the betrayed take it.
-const BETRAYED: f32 = 0.7;
+pub const BETRAYED: f32 = 0.7;
 /// Monthly chance that a band with every reason to robs a camp nearby.
 const PROWL: f32 = 0.5;
 /// Steps a band goes to steal.
-const PROWL_REACH: usize = 3;
+pub const PROWL_REACH: usize = 3;
 /// Keepers of food a band has its eye on.
 const MARKS: usize = 6;
 /// Months of food each thief can carry.
@@ -77,7 +83,7 @@ const KNOWN: f32 = 0.05;
 /// nearby that has done well this past year.
 const RUN_OFF: f32 = 0.02;
 /// A haul worth telling of, in months of food.
-const FAMOUS: f32 = 10.0;
+pub const FAMOUS: f32 = 10.0;
 
 /// The crew someone belongs to.
 pub fn of(world: &World, id: SimId) -> Option<usize> {
@@ -108,7 +114,7 @@ fn trust(world: &World, who: SimId, thief: SimId) -> f32 {
 
 /// What makes someone ready to steal: want, greed, a grievance against those
 /// above them, and having no good name to lose.
-fn readiness(world: &World, id: SimId) -> f32 {
+pub fn readiness(world: &World, id: SimId) -> f32 {
     let s = world.sim(id);
     let want = s.starvation.max(0.0);
     want / (1.0 + want) + crime::greed(s) + 0.2 * s.grievance.min(1.0) + 0.3 * s.infamy
@@ -157,7 +163,7 @@ pub fn bond_by_job(world: &mut World, party: &[SimId], food: f32) -> SimId {
     let thief = party[0];
     let month = world.month;
     let c = of(world, thief).unwrap_or_else(|| {
-        world.crews.push(Crew { leader: thief, members: vec![thief], founded: month, jobs: 0, takings: 0.0, peak: 1, ended: None });
+        world.crews.push(Crew { leader: thief, members: vec![thief], founded: month, jobs: 0, takings: 0.0, peak: 1, ended: None, run: false, dues: 0.0, bosses: 1 });
         world.sim_mut(thief).crew = Some(world.crews.len() as u32 - 1);
         world.crews.len() - 1
     });
@@ -218,7 +224,7 @@ pub fn questioned(world: &mut World, caught: SimId, party: &[SimId]) -> Vec<SimI
     named
 }
 
-fn leave(world: &mut World, id: SimId) {
+pub fn leave(world: &mut World, id: SimId) {
     if let Some(c) = world.sim_mut(id).crew.take() {
         world.crews[c as usize].members.retain(|&m| m != id);
     }
@@ -267,6 +273,18 @@ fn upkeep(world: &mut World) {
             // The boldest takes over.
             let bold = |id: &SimId| world.sim(*id).t(Trait::Ambition) + 20.0 * social::renown(world.sim(*id));
             let next = crew.members.iter().copied().filter(|m| !gone(m)).max_by(|a, b| bold(a).total_cmp(&bold(b)).then(b.cmp(a)));
+            let next = if crew.run {
+                let left: Vec<SimId> = crew.members.iter().copied().filter(|m| !gone(m)).collect();
+                bosses::heir(world, &left)
+            } else {
+                next
+            };
+            if let Some(new) = next.filter(|_| crew.run && crew.members.len() > 2) {
+                world.stats.bosses.inherited += 1;
+                crew.bosses += 1;
+                let text = format!("{} took over the thieves of {}", person(new), person(crew.leader));
+                world.chronicle(ChronicleKind::Blood, 1, world.sim(new).tribe, text);
+            }
             crew.leader = next.unwrap_or(crew.leader);
         }
         let place = home.get(&crew.leader).copied().unwrap_or(u32::MAX);
@@ -346,30 +364,15 @@ fn prowl(world: &mut World, t: usize) {
         return;
     };
     let party: Vec<SimId> = band.iter().copied().take(MOST).collect();
-    let (us, them, spot) = (world.tribes[t].id, world.tribes[o].id, world.sim(victim).camp);
+    let (us, them) = (world.tribes[t].id, world.tribes[o].id);
     world.stats.prowls += 1;
-    let seen = crime::SEEN_BASE + crime::SEEN_COHESION * world.tribes[o].cohesion + NIGHT_WATCH * world.land.watch[spot] + exposure(party.len());
-    if world.rng.gen_bool(seen.clamp(0.0, 1.0) as f64) {
+    let killed = world.stats.deaths[DeathCause::Raid as usize];
+    let Ok(food) = break_in(world, us, o, &party, victim, 0.0) else {
         world.stats.prowlers_caught += 1;
-        world.shift_relation(us, them, -KNOWN);
-        let thief = *party.choose(&mut world.rng).expect("not empty");
-        violence::resent(world, victim, thief, 0.5, Cause::Robbed);
-        let deadly = CAUGHT_DEAD + CAUGHT_FIERCE * world.tribes[o].customs[culture::FEROCITY];
-        if world.rng.gen_bool(deadly.clamp(0.0, 1.0) as f64) {
-            let guards = grown(world, o).into_iter().filter(|&m| !world.sim(m).sits_out);
-            let guard = guards.min_by_key(|&m| (camp::steps_to(world, m, spot), m));
-            world.stats.prowlers_killed += 1;
-            world.kill_by(thief, DeathCause::Raid, guard, Some(format!("when caught stealing from the {}", people(them))));
-        }
+        world.stats.prowlers_killed += world.stats.deaths[DeathCause::Raid as usize] - killed;
         return;
-    }
-    // They take what they can carry, and eat it before the rest is put by.
-    let v = world.sim_mut(victim);
-    let hoard = if v.grain > v.store { &mut v.grain } else { &mut v.store };
-    let food = hoard.min(CARRY * party.len() as f32);
-    *hoard -= food;
+    };
     world.stats.prowl_food += food;
-    world.shift_relation(us, them, -SOURED);
     let mut left = food;
     for id in world.tribe_population(&world.tribes[t]).map(|s| s.id).collect::<Vec<_>>() {
         left = crime::eat_one(world, id, left);
@@ -381,6 +384,32 @@ fn prowl(world: &mut World, t: usize) {
     }
     world.tribes[t].fed_until = world.month + 12;
     boast(world, keeper, party.len(), victim, them, food);
+}
+
+/// A party of one tribe steals from a camp of tribe `o` by night. They take what
+/// they can carry, or get nothing if they are seen, and one of them may be
+/// killed: the one returned.
+pub fn break_in(world: &mut World, us: u32, o: usize, party: &[SimId], victim: SimId, exposed: f32) -> Result<f32, SimId> {
+    let (them, spot) = (world.tribes[o].id, world.sim(victim).camp);
+    let seen = crime::SEEN_BASE + crime::SEEN_COHESION * world.tribes[o].cohesion + NIGHT_WATCH * world.land.watch[spot] + exposure(party.len()) + exposed;
+    if world.rng.gen_bool(seen.clamp(0.0, 1.0) as f64) {
+        world.shift_relation(us, them, -KNOWN);
+        let thief = *party.choose(&mut world.rng).expect("not empty");
+        violence::resent(world, victim, thief, 0.5, Cause::Robbed);
+        let deadly = CAUGHT_DEAD + CAUGHT_FIERCE * world.tribes[o].customs[culture::FEROCITY];
+        if world.rng.gen_bool(deadly.clamp(0.0, 1.0) as f64) {
+            let guards = grown(world, o).into_iter().filter(|&m| !world.sim(m).sits_out);
+            let guard = guards.min_by_key(|&m| (camp::steps_to(world, m, spot), m));
+            world.kill_by(thief, DeathCause::Raid, guard, Some(format!("when caught stealing from the {}", people(them))));
+        }
+        return Err(thief);
+    }
+    let v = world.sim_mut(victim);
+    let hoard = if v.grain > v.store { &mut v.grain } else { &mut v.store };
+    let food = hoard.min(CARRY * party.len() as f32);
+    *hoard -= food;
+    world.shift_relation(us, them, -SOURED);
+    Ok(food)
 }
 
 /// People with a grievance, a bad name or mates among the outcasts run off to

@@ -11,7 +11,7 @@ use crate::genes::Trait;
 use crate::land::NO_OWNER;
 use crate::ancestors;
 use crate::culture::{self, Customs};
-use crate::{crews, outcasts};
+use crate::{bosses, crews, outcasts};
 use crate::{exchange, farm, herds, life, marriage};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
@@ -197,6 +197,7 @@ pub fn intertribal_stage(world: &mut World) {
     join_neighbours(world);
     outcasts::month(world);
     crews::month(world);
+    bosses::month(world);
     for r in world.relations.values_mut() {
         *r *= RELATION_DECAY;
     }
@@ -1507,6 +1508,7 @@ mod tests {
             joining: false,
             outcasts: false,
             crews: false,
+            bosses: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -1947,6 +1949,7 @@ mod tests {
             joining: false,
             outcasts: false,
             crews: false,
+            bosses: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();
