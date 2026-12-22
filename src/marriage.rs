@@ -157,6 +157,7 @@ mod tests {
             turf: false,
             tributaries: false,
             specialists: false,
+            belief: false,
         };
         let mut w = World::new(cfg, 1);
         let m = w.tribes[0].members.clone();

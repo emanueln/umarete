@@ -978,6 +978,7 @@ mod tests {
             turf: false,
             tributaries: false,
             specialists: false,
+            belief: false,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);

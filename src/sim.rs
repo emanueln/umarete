@@ -237,6 +237,8 @@ pub struct Sim {
     pub way: u8,
     /// This sim's own views of the customs (see `culture`).
     pub norms: crate::culture::Customs,
+    /// The faith they hold, by its number, or 0 for none (see `belief`).
+    pub faith: u32,
     /// Share of this sim's ancestry from each founding tribe.
     pub ancestry: [f32; crate::world::MAX_FOUNDING_TRIBES],
     /// Gift-exchange partners in other tribes, called on in hard times.
@@ -492,6 +494,7 @@ mod tests {
             sits_out: false,
             gift_partners: Vec::new(),
             norms: Default::default(),
+            faith: 0,
             ancestry: Default::default(),
             children: vec![],
             carrying: None,
@@ -605,6 +608,7 @@ mod tests {
             sits_out: false,
             gift_partners: Vec::new(),
             norms: Default::default(),
+            faith: 0,
             ancestry: Default::default(),
                 children: vec![],
                 carrying: None,

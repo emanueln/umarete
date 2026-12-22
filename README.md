@@ -62,6 +62,9 @@ cargo run --release -- --no-skills
 # The dead are forgotten: nobody is tied to where they lie
 cargo run --release -- --no-ancestors
 
+# Nothing is sacred: no faiths, taboos, rites, priests or monuments
+cargo run --release -- --no-belief
+
 # Custom alone picks the next chief, nobody leaves over it, and big tribes hold
 # together as well as small ones
 cargo run --release -- --no-breakups

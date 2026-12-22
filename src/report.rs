@@ -1,6 +1,7 @@
 //! Text reports and CSV output.
 
 use crate::ancestors;
+use crate::belief;
 use crate::camp;
 use crate::culture;
 use crate::genes::{self, Trait};
@@ -522,16 +523,31 @@ pub fn print_run(world: &World) {
         if world.cfg.specialists {
             let doing = |role| world.tribe_population(t).filter(|s| s.alive && s.role == Some(role)).count();
             println!(
-                "{:<13} {}, {:.1} food put by per person over the past year; {} and {}; inequality in stores (Gini) {:.2}",
+                "{:<13} {}, {:.1} food put by per person over the past year; {}, {} and {}; inequality in stores (Gini) {:.2}",
                 "",
                 if t.chiefdom { "a chiefdom" } else { "no chiefdom" },
                 t.surplus,
                 some(doing(Role::Smith), "smith"),
                 some(doing(Role::Fighter), "fighter"),
+                some(doing(Role::Priest), "priest"),
                 specialists::tribe_gini(world, &t.members)
             );
         }
+        if world.cfg.belief {
+            println!("{:<13} {}", "", faith_line(world, t));
+        }
     }
+}
+
+/// What a tribe holds sacred, and what stands on its land in that or another name.
+fn faith_line(world: &World, tribe: &crate::world::Tribe) -> String {
+    let faith = match world.faiths.iter().find(|f| f.id == tribe.faith) {
+        Some(f) => format!("faith keeps off {}, teaches {}", f.taboo.name(), belief::describe_tenets(f)),
+        None => "no faith".into(),
+    };
+    let monuments = tribe.cells.iter().filter(|&&c| world.land.monument[c].is_some_and(|m| m.raised)).count();
+    let groves = tribe.cells.iter().filter(|&&c| world.land.sacred[c].is_some()).count();
+    format!("{faith}; {}, {}", some(monuments, "monument"), some(groves, "sacred grove"))
 }
 
 /// How often camps move, by how they live.
@@ -794,6 +810,7 @@ pub fn print_comparison(worlds: &[World]) {
     println!("Averages over {} runs per election method:\n", worlds.len() / methods_in(worlds).len().max(1));
     print!("{:<12}{:>9}{:>8}{:>7}{:>7}{:>8}{:>10}{:>8}{:>7}{:>7}{:>6}{:>6}{:>6}{:>6}", "election", "survived", "pop", "tribes", "splits", "reign_y", "chal_won", "lifeexp", "farmed", "herded", "tech", "polyg", "div", "m/f");
     print!("{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}", "feroc", "sp_men", "sp_wom", "sp_chi", "innov", "harsh", "restr", "rich_f", "ancest");
+    print!("{:>7}{:>7}", "taboo", "faith");
     for t in Trait::ALL {
         print!("{:>7}", short(t));
     }
@@ -841,7 +858,7 @@ pub fn print_comparison(worlds: &[World]) {
         }
         println!();
     }
-    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food and ancest the honour paid to the dead (0 to 1, by population).", Tech::COUNT);
+    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food and ancest the honour paid to the dead, taboo how strictly taboos are kept and faith how devout people are (0 to 1, by population).", Tech::COUNT);
     if worlds.iter().any(|w| w.cfg.camps) {
         print_moves(worlds);
     }
@@ -1137,15 +1154,32 @@ fn print_crime(world: &World) {
             s.yearly.iter().map(|y| y.gini).sum::<f32>() / years
         );
         println!(
-            "Specialists: {} and {} taken on; {} let go when the food ran low and {} for other reasons; {} moved to serve a neighbour; {:.0} food paid to them; smiths made {} light and {} heavy goods",
+            "Specialists: {}, {} and {} taken on; {} let go when the food ran low and {} for other reasons; {} moved to serve a neighbour; {:.0} food paid to them; smiths made {} light and {} heavy goods",
             some(t.smiths_hired as usize, "smith"),
             some(t.fighters_hired as usize, "fighter"),
+            some(t.priests_hired as usize, "priest"),
             t.shock_collapses,
             t.let_go,
             t.migrated,
             t.wages,
             t.light_made,
             t.heavy_made
+        );
+    }
+    if world.cfg.belief {
+        let b = &s.belief;
+        println!(
+            "Belief: {} built, {} taken by the same faith and {} desecrated by another; {} held, {:.0} food sacrificed and {:.0} eaten at them; {} changed faith at home and {} through neighbours; {}; {} set aside",
+            some(b.monuments_built as usize, "monument"),
+            b.monuments_captured,
+            b.desecrated,
+            some(b.rituals as usize, "rite"),
+            b.offerings,
+            b.feast_food,
+            b.conversions,
+            b.spread_abroad,
+            some(b.schisms as usize, "schism"),
+            some(b.groves_set as usize, "sacred grove")
         );
     }
     if world.cfg.turf {
@@ -1304,7 +1338,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     for name in skills::NAMES {
         write!(out, ",skill_{name}")?;
     }
-    write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini")?;
+    write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini,priests,monuments")?;
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -1366,6 +1400,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             write!(out, ",{:.3},{},{:.3}", y.soil, y.resting, y.roots)?;
             write!(out, ",{:.3},{:.3},{},{},{},{:.3}", y.surplus_mean, y.surplus_max, y.chiefdoms, y.smiths, y.fighters, y.gini)?;
+            write!(out, ",{},{}", y.priests, y.monuments)?;
             writeln!(out)?;
         }
     }

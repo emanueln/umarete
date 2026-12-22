@@ -3,6 +3,7 @@
 //! Ground that isn't worked keeps its stocks.
 
 use crate::skills;
+use crate::belief;
 use crate::camp;
 use crate::culture;
 use crate::food;
@@ -35,7 +36,7 @@ const TRAIN_DECAY: f32 = 0.015;
 pub const TRAIN_FOOD: f32 = 0.12;
 /// Minimum reserves (starvation at or below this) needed to spend calories training
 /// or building heavy war gear.
-const TRAIN_RESERVE: f32 = -0.15;
+pub const TRAIN_RESERVE: f32 = -0.15;
 /// Monthly decay of an idle heavy crafting project.
 const PROJECT_DECAY: f32 = 0.02;
 /// Monthly chance a patron commissions heavy war gear for themself or a client.
@@ -135,7 +136,7 @@ fn heavy_commission_want(world: &World, payer: SimId, craft: Knowledge, pending:
     }
     world.tribe.members.iter().copied().find_map(|client| {
         let c = world.sim(client);
-        if c.patron != Some(payer) && c.retainer_of != Some(payer) || !c.alive || !c.is_adult() || c.is_bound(world.month) {
+        if c.patron != Some(payer) && c.retainer_of != Some(payer) || !c.alive || !c.is_adult() || c.is_bound(world.month) || specialists::is_priest(c) {
             return None;
         }
         Artifact::ALL.into_iter().find(|&a| missing(c, a)).map(|a| (client, a))
@@ -259,7 +260,9 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
 /// and tinkering. Adults put free time into building labor-intensive war gear
 /// they know how to make (their own, or a patron's commission), then into
 /// their camp's palisade, then into training for war (driven by threat,
-/// ferocity, ambition and loyalty), and rest the remainder.
+/// ferocity, ambition and loyalty), and rest the remainder. Before any of that,
+/// a devout people give some of it to a monument (see `belief`), and their
+/// priest all of theirs: priests make no gear or walls and never train.
 pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
     let my_id = world.tribe.id;
     let threat = world
@@ -279,16 +282,17 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
     } else {
         Vec::new()
     };
+    let site = belief::site(world);
     for (&id, &w) in members.iter().zip(work) {
         let s0 = world.sim(id);
         if !s0.alive || !s0.is_adult() {
             continue;
         }
-        let (smith, fighter) = (specialists::is_smith(s0), specialists::is_fighter(s0));
+        let (smith, fighter, priest) = (specialists::is_smith(s0), specialists::is_fighter(s0), specialists::is_priest(s0));
         // Specialists give their trade the time others spend finding food.
         let free = ((1.0 - w) * s0.working_month()).max(0.0) + specialists::trade_time(s0);
         // Those who are fed for it need nothing extra put by to work or train.
-        let reserve = if smith || fighter { 0.0 } else { TRAIN_RESERVE };
+        let reserve = if smith || fighter || priest { 0.0 } else { TRAIN_RESERVE };
         let is_farmer = !s0.fields.is_empty() || s0.partner.is_some_and(|p| !world.sim(p).fields.is_empty());
         let project = s0
             .project
@@ -298,7 +302,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
                     && (p.payer.is_none() || (world.sim(p.recipient).alive && world.tribe.members.contains(&p.recipient)))
             })
             .or_else(|| {
-                if smith || fighter {
+                if smith || fighter || priest {
                     return None;
                 }
                 Artifact::ALL
@@ -329,6 +333,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             world.stats.forager_turns += 1;
             world.stats.forager_free += free as f64;
         }
+        let free = site.map_or(free, |site| free - belief::build(world, id, free, site));
         if !world.cfg.war_prep {
             continue;
         }
@@ -389,6 +394,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             && !s.is_bound(month)
             && s.starvation <= reserve
             && !fighter
+            && !priest
             && walls
             && camp != camp::NO_CAMP
             && knows_fort
@@ -399,7 +405,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             free_left -= fort_built;
         }
         let mut trained = 0.0f32;
-        if free_left > 0.0 && !s.is_bound(month) && !s.sits_out && s.starvation <= reserve {
+        if free_left > 0.0 && !priest && !s.is_bound(month) && !s.sits_out && s.starvation <= reserve {
             let fights = culture::fights(s, division);
             let edge = (s.t(Trait::Ambition).max(s.t(Trait::Loyalty)) / 100.0).clamp(0.0, 1.0);
             let drive = if fighter { 1.0 } else { ((0.25 + 0.5 * ferocity + 0.5 * threat) * (0.4 + 0.6 * edge) * fights).clamp(0.0, 1.0) };
@@ -503,6 +509,7 @@ mod tests {
             turf: false,
             tributaries: false,
             specialists: false,
+            belief: false,
         };
         let mut w = World::new(cfg, 4);
         w.activate(0);

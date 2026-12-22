@@ -79,6 +79,8 @@ pub fn poach(world: &mut World, wild: &mut Wild, members: &[SimId], efforts: &[[
         let land = &world.land;
         let mut cells: Vec<usize> = world.tribe.cells.iter().flat_map(|&c| land.neighbours(c)).collect();
         cells.retain(|&c| land.owner[c] != own && land.owner[c] != crate::land::NO_OWNER);
+        // Holy ground is holy on either side of the border.
+        cells.retain(|&c| !crate::belief::reveres(world, &world.tribe, c));
         cells.sort_unstable();
         cells.dedup();
         cells
@@ -196,6 +198,7 @@ mod tests {
             turf: false,
             tributaries: false,
             specialists: false,
+            belief: false,
         };
         let mut w = World::new(cfg, 4);
         let mut other = Tribe::new(1, ElectionMethod::Tournament);

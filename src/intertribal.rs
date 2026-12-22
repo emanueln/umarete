@@ -10,6 +10,7 @@ use crate::camp;
 use crate::genes::Trait;
 use crate::land::NO_OWNER;
 use crate::ancestors;
+use crate::belief;
 use crate::culture::{self, Customs};
 use crate::{bosses, crews, outcasts, specialists, tribute, turf};
 use crate::{exchange, farm, herds, life, marriage};
@@ -208,6 +209,7 @@ pub fn intertribal_stage(world: &mut World) {
     crews::month(world);
     bosses::month(world);
     turf::month(world);
+    belief::spread_abroad(world);
     for r in world.relations.values_mut() {
         *r *= RELATION_DECAY;
     }
@@ -288,9 +290,10 @@ fn expand_and_shift(world: &mut World) {
         if world.month.is_multiple_of(12) && world.tribes[t].cells.len() > 1 {
             let land = &world.land;
             let cells = &world.tribes[t].cells;
-            // People hang on to the ground their dead lie in.
+            // People hang on to the ground their dead lie in, and never leave
+            // their holy places.
             let dear = |c: usize| land.worth(c) * ancestors::dearness(ancestors::hold(world, &world.tribes[t], c));
-            let worst = (0..cells.len()).filter(|&i| land.plots[cells[i]] == 0).min_by(|&a, &b| dear(cells[a]).total_cmp(&dear(cells[b])));
+            let worst = (0..cells.len()).filter(|&i| land.plots[cells[i]] == 0 && !belief::holds(world, &world.tribes[t], cells[i])).min_by(|&a, &b| dear(cells[a]).total_cmp(&dear(cells[b])));
             if let (Some(w), Some(&best)) = (worst, frontier.first())
                 && land.worth(best) > dear(cells[w]) * 1.2
             {
@@ -363,7 +366,7 @@ fn tribe_fort(world: &World, t: usize) -> f32 {
     let (mut sum, mut weight) = (0.0f32, 0.0f32);
     for &id in &world.tribes[t].members {
         let s = world.sim(id);
-        if s.alive && s.is_adult() && !s.sits_out {
+        if s.alive && s.is_adult() && specialists::goes_to_war(s) {
             let power = social::fighting_power(s, division);
             sum += camp::fort(world, s.camp) * power;
             weight += power;
@@ -379,7 +382,7 @@ pub(crate) fn defence(world: &World, t: usize) -> f32 {
         .members
         .iter()
         .map(|&id| world.sim(id))
-        .filter(|s| s.alive && s.is_adult() && !s.sits_out && !specialists::is_fighter(s))
+        .filter(|s| s.alive && s.is_adult() && specialists::goes_to_war(s) && !specialists::is_fighter(s))
         .map(|s| social::fighting_power(s, world.tribes[t].customs[culture::DIVISION]))
         .sum();
     (power * turnout + standing_fighters(world, t)) * HOME_ADVANTAGE * fort_multiplier(tribe_fort(world, t))
@@ -403,7 +406,7 @@ pub(crate) fn band(world: &World, t: usize, defence: f32) -> f32 {
 /// Strength of a leader's following and the whole `band` together. The
 /// fighters are in both, but come once.
 pub(crate) fn together(world: &World, f: &Factions, leader: usize, band: f32) -> f32 {
-    f.expected[leader] + (band - f.standing(world, leader))
+    f.at_war(world, leader) + (band - f.standing(world, leader))
 }
 
 /// Everyone defends their home; cohesion decides how many turn out.
@@ -427,13 +430,13 @@ fn resolve(attackers: &Customs, conquest: bool) -> f32 {
 
 /// The leader who could take a tribe to war: the chief, or failing that the
 /// leader of the strongest ambitious faction. A chief who sits out of fights
-/// leads no war for now.
+/// leads no war for now, and a priest never does.
 fn war_leader(world: &World, f: &Factions) -> Option<usize> {
     if let Some(c) = world.tribe.chief.and_then(|c| f.pos_of(c)) {
-        return Some(c).filter(|&c| !world.sim(f.adults[c]).sits_out);
+        return Some(c).filter(|&c| specialists::goes_to_war(world.sim(f.adults[c])));
     }
     (0..f.len())
-        .filter(|&i| !world.sim(f.adults[i]).sits_out)
+        .filter(|&i| specialists::goes_to_war(world.sim(f.adults[i])))
         .filter(|&i| f.root[i] as usize == i && world.sim(f.adults[i]).t(Trait::Ambition) > 50.0)
         .max_by(|&a, &b| f.expected[a].total_cmp(&f.expected[b]))
 }
@@ -495,7 +498,7 @@ fn war_stage(world: &mut World, a: usize) {
         m.iter().map(|&id| world.sim(id).starvation.max(0.0)).sum::<f32>() / m.len().max(1) as f32
     };
     let drive = ((world.sim(leader).t(Trait::Ambition) - 50.0) / 50.0).max(0.0) as f64;
-    let attack_strength = f.expected[leader_pos];
+    let attack_strength = f.at_war(world, leader_pos);
     // Young men without wives push for raids: captive women are wives.
     let bachelors = {
         let men: Vec<_> = f.adults.iter().map(|&id| world.sim(id)).filter(|s| !s.is_female()).collect();
@@ -588,8 +591,9 @@ fn war_stage(world: &mut World, a: usize) {
     let rallied = std::mem::take(&mut party);
     for id in rallied {
         let s = world.sim(id);
-        let certain = id == leader || !s.sits_out && specialists::is_fighter(s);
-        if certain || !s.sits_out && world.rng.gen_bool(culture::fights(world.sim(id), division) as f64) {
+        let goes = specialists::goes_to_war(s);
+        let certain = id == leader || goes && specialists::is_fighter(s);
+        if certain || goes && world.rng.gen_bool(culture::fights(world.sim(id), division) as f64) {
             party.push(id);
         }
     }
@@ -619,7 +623,7 @@ fn war_stage(world: &mut World, a: usize) {
         let turnout = (defence_turnout(world.tribes[b].cohesion) * harder * ancestors::stand(hold)).min(1.0) as f64;
         let division = world.tribes[b].customs[culture::DIVISION];
         let adults: Vec<SimId> =
-            world.tribes[b].members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult() && !world.sim(id).sits_out).collect();
+            world.tribes[b].members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult() && specialists::goes_to_war(world.sim(id))).collect();
         adults
             .into_iter()
             .filter(|&id| {
@@ -717,6 +721,7 @@ fn war_stage(world: &mut World, a: usize) {
                 world.tribes[a].cells.push(cell);
                 let graves = ancestors::claim(world, &world.tribes[b], cell) >= ROOTED;
                 ancestors::taken(world, a, b, cell);
+                belief::taken(world, a, b, cell);
                 tribute::share_spoils(world, b, &levied, party.len());
                 world.stats.homeland_won += back as u32;
                 world.stats.homeland_lost += graves as u32;
@@ -1173,7 +1178,10 @@ fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, party: &[SimI
     for &c in &cells {
         world.land.owner[c] = id;
     }
-    world.tribes[a].cells.extend(cells);
+    world.tribes[a].cells.extend(&cells);
+    for c in cells {
+        belief::taken(world, a, b, c);
+    }
     world.tribes[b].chief = None;
     for id in members {
         if world.sim(id).is_female() && marry_captive(world, a, id, conqueror, party) {
@@ -1596,6 +1604,7 @@ mod tests {
             turf: false,
             tributaries: false,
             specialists: false,
+            belief: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -1939,7 +1948,7 @@ mod tests {
         let (mild, fierce, average) = (casualties(0.0, 0.0), casualties(1.0, 1.0), casualties(0.5, 0.5));
         assert!(mild.0 < average.0 && average.0 < fierce.0);
         assert!(mild.1 < average.1 && average.1 < fierce.1);
-        assert!(resolve(&[0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], true) < resolve(&[0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], true));
+        assert!(resolve(&[0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], true) < resolve(&[0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], true));
     }
 
     #[test]
@@ -1951,7 +1960,7 @@ mod tests {
         let customs = w.tribes[1].customs;
         massacre(&mut w, 1, 0, None, &raiders, &customs);
         assert!(camp.iter().all(|&id| w.sim(id).alive), "hit and run: nobody in the camp is hunted down");
-        w.tribes[1].customs = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        w.tribes[1].customs = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let customs = w.tribes[1].customs;
         for _ in 0..30 {
             massacre(&mut w, 1, 0, None, &raiders, &customs);
@@ -1968,7 +1977,7 @@ mod tests {
         let beaten = w.tribes[0].members.clone();
         let child = beaten[0];
         w.sim_mut(child).age = 60;
-        w.tribes[1].customs = [0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        w.tribes[1].customs = [0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let customs = w.tribes[1].customs;
         absorb(&mut w, 1, 0, victors[0], &victors, &customs);
         assert!(!w.sim(child).alive, "children are not spared");
@@ -2041,6 +2050,7 @@ mod tests {
             turf: false,
             tributaries: false,
             specialists: false,
+            belief: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();
@@ -2150,7 +2160,7 @@ mod tests {
         let attacker = add_lineage_tribe(&mut w, 0, None, 0, [1.0, 0.0, 0.0, 0.0]);
         let daughter = add_lineage_tribe(&mut w, 1, Some(0), 600, [1.0, 0.0, 0.0, 0.0]);
         let stranger = add_lineage_tribe(&mut w, 2, None, 0, [0.0, 1.0, 0.0, 0.0]);
-        let base: Customs = [0.4, 0.6, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let base: Customs = [0.4, 0.6, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         w.tribes[attacker].customs = base;
         w.tribes[attacker].mean_kin_preference = 0.0;
         assert_eq!(war_customs(&w, attacker, daughter), base);
@@ -2356,6 +2366,33 @@ mod tests {
         }
         let seen = [raids, land, conquests, land_spoils, conquest_spoils, refused];
         assert!(seen.iter().all(|&n| n > 0), "{seen:?}, {lost} lost");
+    }
+
+    #[test]
+    fn no_priest_falls_in_battle() {
+        // Whoever goes to a battle may die there, on either side.
+        let mut fell = [0; 2];
+        for seed in 0..200 {
+            let mut w = overlord_and_tributary(seed, true);
+            // The chiefs lead, and every other one of the rest serves a faith.
+            for t in 0..3 {
+                let chief = w.tribes[t].chief;
+                for (i, id) in w.tribes[t].members.clone().into_iter().enumerate() {
+                    w.sim_mut(id).role = (i % 2 == 0 && Some(id) != chief).then_some(specialists::Role::Priest);
+                }
+            }
+            let priests: HashSet<SimId> = w.sims.iter().filter(|s| specialists::is_priest(s)).map(|s| s.id).collect();
+            for _ in 0..40 {
+                war_stage(&mut w, 0);
+                if w.stats.attacks > 0 {
+                    break;
+                }
+            }
+            for s in w.sims.iter().filter(|s| s.death == Some(DeathCause::Raid)) {
+                fell[priests.contains(&s.id) as usize] += 1;
+            }
+        }
+        assert!(fell[0] > 100 && fell[1] == 0, "{fell:?}");
     }
 
     #[test]

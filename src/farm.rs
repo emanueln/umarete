@@ -643,7 +643,7 @@ fn best_open(world: &World) -> Option<usize> {
         return None;
     }
     let land = &world.land;
-    world.tribe.cells.iter().copied().filter(|&c| land.room(c) > 0).max_by(|&a, &b| open_worth(world, a).total_cmp(&open_worth(world, b)))
+    world.tribe.cells.iter().copied().filter(|&c| land.room(c) > 0 && !world.tribe.groves.contains(&c)).max_by(|&a, &b| open_worth(world, a).total_cmp(&open_worth(world, b)))
 }
 
 /// Condition of the best ground left to clear on a parcel.
@@ -933,6 +933,7 @@ mod tests {
             turf: false,
             tributaries: false,
             specialists: false,
+            belief: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

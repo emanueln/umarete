@@ -606,6 +606,103 @@ back for every nine lost.
 
 `--no-ancestors` turns it off. It needs camps, so `--no-camps` does too.
 
+## Belief
+
+Everyone holds a **faith**. Each founding tribe starts with one of its own, and
+children take their parents'. If the parents differ, the more devout and higher
+in rank is the likelier to win. How devout people are, and how strictly they keep
+what is forbidden, are two more customs, **faith** and **taboo**, each 0 to 1,
+inherited and fought over like the rest (see Customs). A tribe goes by the faith
+most of its adults hold, and changes only when another has over 1.25 times as
+many, so that a tribe split down the middle does not change its mind every month.
+Its rites are held in its chief's faith, or without a chief in the tribe's.
+
+**Coming round**: each month an adult may take up the faith of their patron, of
+whoever rules, or of a priest in the tribe who serves another. At most this is
+0.4% a month for a patron or ruler, and 3 times the ruler's while a rite is fresh
+in mind, or 8 times with a priest too. People who hold with tradition and are
+devout already change less readily. Chiefs and priests never change. Those who do
+not share the ruling faith resent it, by 0.03 times their devotion a month.
+Faiths also cross borders with marriages and captives, and by preaching: a tribe
+with a priest, or with devotion of at least 0.3, now and then wins over someone in
+a neighbouring tribe that is not hostile (relation -0.1 or better), three times as
+often with a priest and more readily the better they get on. Neighbours who share
+a faith grow a little closer each month.
+
+**Schisms**: a band that splits off may break with the old faith and found its
+own: half the time if it differs by 0.3 or more from those it leaves on faith or
+taboo, and otherwise rarely, at most 5% of the time and more the more devout it
+is. A new faith forbids something else than the one it left, and both founding
+and breakaway faiths pick among the taboos fewest faiths have.
+
+**Tenets**: each faith also teaches how to live. It takes a stance on at least
+three customs and is silent on the rest. It can teach anything people hold but
+how devout to be. A founding faith takes the three customs on which its tribe is
+most extreme, and each other with a chance of 1 in 4. A breakaway faith keeps the
+old teachings, but settles on its own side the one custom it quarrelled over most
+(half the time two), and one time in four takes a stance on something more or
+drops one, never going below three. Each month an adult's own views move towards
+their faith's stances by 1% times their devotion, half as much again where the
+tribe has a priest or a finished monument of that faith. That is a weak pull:
+interests, patrons and politics go on moving views the other way. People also
+change faith up to 1.5 times as readily if they already agree with what it
+teaches, and only half as readily if they disagree with all of it.
+
+**Taboos**: every faith forbids one thing: **big game**, **small game**, **wild
+plants**, or touching a **sacred grove**. A food taboo takes up to 70% of the
+time a tribe would give that source (0.7 times the taboo custom). Only half of it
+goes to the other sources and the rest is lost, so the people bring home less and
+the forbidden stock is left standing. A tribe with a taboo custom of at least 0.3
+and four parcels or more, whose faith wants a grove, sets aside its lushest wild
+parcel that nobody camps on. Nobody there forages, burns, ploughs, grazes or
+camps, and the tribe never gives it up when it shifts its range. Its stocks grow
+back and wander next door like any others (see Wild food that runs out), so it
+feeds the land around it. A tribe keeps off at most a quarter of its parcels, or
+one of two or three. Neighbours of the same faith that keep their taboos keep off
+it too. A grove is forgotten when its land passes to another faith or is
+ploughed. People fleeing a feud stay out of one too. A band that splits off
+leaves the parent's groves and monuments behind, unless the parent has no other
+parcel left to give it.
+
+This is not restraint (see Enough), which is about how much spare land a tribe
+wants and how far apart births are spaced. A taboo is about what may be taken at
+all, hungry or not, although the starving keep it less strictly.
+
+**Rites**: every three months a tribe with devotion of at least 0.25 holds one,
+led by its priest, or failing that by its most devout; with nobody to lead it
+there is none. A rite binds only the faith it was held in. Heads of networks who
+share the faith give up to 3% of their store (times devotion, and 0.7 times that
+without a priest), never touching a month's food for their own people or their
+specialists' pay. Half is sacrificed and half eaten together, by the hungry first.
+Givers and the leader gain prestige, and the faithful let go of 5% of their
+grievance. In a tribe that holds rites they also take up to 3% of everyone's
+time, half that with a priest; a tribe that holds none pays nothing.
+
+**Monuments**: a tribe with devotion of at least 0.35 begins one where its leader
+lives, if the leader is a priest (or anyone devout where there are no
+specialists), and goes on with or mends one from 0.25. It takes 36 months of
+work, or 24 with a priest directing. Adults of the faith who live nearby give up
+to 40% of their free time, which costs food like training does, and a priest 75%.
+A tribe wants one, and another for every 60 adults. The monument stays with the
+land. It crumbles by 0.2% a month unless a tribe of its faith holds it and keeps
+it up, with a priest or with devout people close by, and three times as fast
+under another faith.
+
+What it all buys is size. A finished monument lets more people live as one: the
+60 adults anyone can know (see Leadership) become up to 120 with one finished
+monument, 135 with two, and at most 150 with more. Fresh rites, a priest and a
+monument also add up to 0.1 to cohesion for the most devout, as far as the tribe
+shares one faith. A camp forgoes up to a month's food rather than move away from
+a monument, and a tribe never drops the parcel when it shifts its range.
+
+**Conquest**: whoever shares the faith takes a tribe's monuments and groves over
+as their own. Others clear its groves and let its monuments fall, unless they
+rebuild one as theirs, which keeps half the work. Taking holy ground from the
+faith it belongs to costs up to 0.3 of the relation for a monument and as much
+again for a grove.
+
+`--no-belief` turns all of this off.
+
 ## Between tribes
 
 Every pair of tribes has a **relation** from -1 (hostile) to 1 (friendly). Raids
@@ -824,14 +921,16 @@ living descendants while a sister line lives on.
 
 ## Customs and their politics
 
-A tribe has eleven **customs**, each 0 to 1: **polygyny** (below), the **division
+A tribe has thirteen **customs**, each 0 to 1: **polygyny** (below), the **division
 of labour** by sex, **ferocity** in war, how many of a beaten enemy's
 **men**, **women** and **children** are spared, and **innovation**, the value a
 tribe puts on its clever people: zeal in tinkering and crafting, teaching
 occasions, and store-backed materials for hungry tinkerers. The eighth is
-**harshness**, how hard it punishes crime (see Crime). Three more have sections of
-their own: **restraint** (see Enough), the **taste for rich food** (see What
-food is made of) and honour for **ancestors** (see Ancestors). Founders' customs are random.
+**harshness**, how hard it punishes crime (see Crime). The other five are
+described with what they belong to: **restraint** (see Enough), the **taste for
+rich food** (see What food is made of), honour for **ancestors** (see Ancestors),
+and **taboo** and **faith**, how strictly people keep what is forbidden and how
+devout they are (see Belief). Founders' customs are random.
 
 **Ferocity** runs from hit and run (0) to a fight to the last enemy (1):
 
@@ -893,9 +992,11 @@ a strong woman wants less division of labour (0.3 less per 50 points of
 strength above 50), a weak one more; a pregnant or nursing woman wants more of it,
 as far as she can't do her usual work (up to 0.3 at the end of pregnancy); a man without a wife wants up to 0.2 more
 of the enemy's women spared; whoever keeps a full store or granary wants thieves punished up
-to 0.2 harder, and a known offender up to 0.5 more gently. When networks compare
-customs, the four war customs and innovation weigh a quarter as much as polygyny
-and division, which touch everyday life, and harshness half as much.
+to 0.2 harder, and a known offender up to 0.5 more gently. The old want people
+devout up to 20% more, priests 50% more, and the starving 30% less, and the
+starving want taboos kept up to 60% less. When networks compare customs, the four
+war customs and innovation weigh a quarter as much as polygyny and division,
+which touch everyday life, and the rest half as much.
 
 A **network's preferred customs** are its members' average wants. Each month
 the ruling network pulls the tribe's customs 1% of the way towards its own;
@@ -1375,7 +1476,8 @@ it is measured, from 0 to 1, from the tribe's own makeup:
 
 Nobody can know everyone in a big tribe, so past 60 adults (about 150 people)
 the whole is multiplied by `sqrt(60 / adults)`: a tribe four times that size has
-half the cohesion.
+half the cohesion. Monuments raise that 60, and faith adds a little on top (see
+Belief).
 
 Cohesion scales every loyalty roll (0.5x to 1.5x), how many turn out to defend
 the tribe, how hard it is for a faction to split, and how readily a leader is
@@ -1447,7 +1549,8 @@ splits.
 ### Specialists
 
 A chief, or the head of a wealthy network, can take people on who find no food of
-their own: **smiths** and **standing fighters**. Each is paid **1.15 months** of
+their own: **smiths**, **standing fighters** and, among the devout, **priests**
+(see Belief). Each is paid **1.15 months** of
 food a month (what an adult eats, and the upkeep of their tools or training), or,
 if more, what they need to eat plus the 0.12 that a full month's training costs,
 so that big fighters don't starve. The pay comes from their employer's store, or
@@ -1468,15 +1571,19 @@ someone on:
 A chief also needs their own network to have 2 months of food per person, and a
 tribe takes on at most one specialist for every 8 adults. The employer picks
 from those who camp with them: a smith first, if they have none, being the best
-hand at crafts who knows how to make something, and otherwise the strongest
-person custom lets fight. Anyone not going hungry is picked before someone who
+hand at crafts who knows how to make something; then a priest, if they have none
+and the tribe's devotion is at least 0.3, being whoever of the tribe's faith is
+most given to it; and otherwise the strongest person custom lets fight. A tribe
+with devotion of 0.6 or more looks for a priest before a smith. Anyone not going hungry is picked before someone who
 is. Nobody is taken who is chief, leads a gang, has specialists of their own, is
 sitting out of fights, is the only parent of small children, or, as a fighter,
 still has paid work to finish.
 
 An employer whose store and grain fall below **2.5 months** per specialist lets
-them go one at a time, fighters before a smith and the weakest first. So a bad
-season can empty the chief's household of them at once. A specialist is also
+them go one at a time: fighters first, the weakest before the rest, then a priest,
+then a smith, though a tribe with devotion of 0.6 or more keeps its priest to the
+last. So a bad season can empty the chief's household of them at once. A priest is
+also let go when the tribe's devotion falls below 0.2. A specialist is also
 released if either of the two dies, is taken captive or leaves the tribe, or if
 the specialist becomes chief. Whoever is released goes back to finding their own
 food (farming, herding or foraging, as their tribe does), as good at it as they
@@ -1494,7 +1601,10 @@ A smith must know how to make something and won't be taken where the employer
 already has one, and a fighter must be allowed to fight by the host's custom.
 The chance of being accepted starts at 40%, plus up to 30% for the employer's
 openness to strangers, up to 20% for the newcomer's skill, and 30% for a smith
-who brings a craft nobody in the host tribe knows.
+who brings a craft nobody in the host tribe knows. A priest asks only where
+people care for rites, tribes of their own faith first and then the most devout,
+and is 25 points likelier to be taken on there, or 25 less likely under another
+faith, judged by their devotion and rank rather than skill.
 
 Whoever is taken on moves their household over and enters service at once. Their
 fields stay with heirs at home, and their herds come along.
@@ -1511,9 +1621,16 @@ fields stay with heirs at home, and their herds come along.
   employer is in a claim or challenge, for their tribe in war, whether attacking
   or defending, and when a levy is called. In claims and challenges they don't
   also turn out for a patron.
+- A **priest** leads rites and directs work on monuments (see Belief), and gives
+  most of their free time to them. They make no gear or walls and never train.
+  They keep their faith whoever rules, preaching it if it is another, and grow in
+  rank towards 0.4. They join no war party, don't turn out to defend the tribe
+  and are not called up in a tributary's levy (`specialists::goes_to_war`),
+  though at home they still take sides in claims and challenges.
 
 `--no-specialists` turns off all three of these: a chief needs no surplus, nobody
-has rank, and everyone finds their own food.
+has rank, and everyone finds their own food. The most devout then lead rites and
+monuments in their spare time.
 
 ## Food policy and tribute
 
@@ -1832,6 +1949,15 @@ thefts, not all.
 
 A tribe's panel also shows whether it is a chiefdom and how much it has put by,
 its smiths and fighters, and how unequally food is held among its adults.
+
+A monument is drawn as a small trilithon in a corner of its parcel, faded while
+it is being built or has fallen into disrepair, and gold-capped when whole (one
+less than 5% standing isn't drawn). A sacred grove is a green ring with three
+trees. A tribe's panel counts its priests among its specialists, says what its
+faith forbids and teaches (**Faith**), and how many monuments of that faith stand
+on its land, finished or not (**Monuments**). The annals, here and in the
+chronicle, also tell of groves set aside, monuments raised, and schisms, with
+what the new faith forbids and the custom it quarrelled over.
 
 **The same seed gives the same world** in the browser and on the command line, to
 the last bit. That takes two things (see `maths.rs`): `exp`, `powf`, `ln` and

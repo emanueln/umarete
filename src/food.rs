@@ -11,7 +11,7 @@ use crate::genes::Trait;
 use crate::politics::{self, Policy};
 use crate::sim::{DeathCause, SimId, ages, base_hunger};
 use crate::rest;
-use crate::{camp, culture, diet, farm, herds, social, specialists, wild};
+use crate::{belief, camp, culture, diet, farm, herds, social, specialists, wild};
 use crate::tech::{self, Tech};
 use crate::world::World;
 use rand::Rng;
@@ -222,6 +222,7 @@ pub fn food_stage(world: &mut World) {
     };
     let mut alloc = distribute(world, &ctx, &wages);
     relieve(world, &ctx, chief, &paid, &mut alloc);
+    belief::hold_rite(world, &members, &needs, &leader, &mut alloc);
     // Prestige: under pooled policies, sims who put in more than they take are
     // seen feeding their network. (Under merit, gifts to clients count instead.)
     // Prestige fades unless renewed.
@@ -790,6 +791,7 @@ mod tests {
             turf: false,
             tributaries: false,
             specialists: false,
+            belief: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

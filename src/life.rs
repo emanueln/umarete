@@ -310,7 +310,7 @@ const NEWBORN_MONTHS: u32 = 6;
 /// Work out how far pregnancy, nursing and beatings slow each adult of the
 /// tribe this month, and whether a woman keeps out of fights.
 pub fn set_labour(world: &mut World) {
-    let after_rites = crate::ancestors::after_rites(world);
+    let after_rites = crate::ancestors::after_rites(world) * crate::belief::after_rites(world);
     for id in world.tribe.members.clone() {
         let s = world.sim(id);
         if !s.is_adult() {
@@ -525,6 +525,7 @@ mod tests {
             turf: false,
             tributaries: false,
             specialists: false,
+            belief: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -947,6 +948,7 @@ mod tests {
             turf: false,
             tributaries: false,
             specialists: false,
+            belief: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -1001,6 +1003,7 @@ mod tests {
             turf: false,
             tributaries: false,
             specialists: false,
+            belief: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

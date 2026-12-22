@@ -351,17 +351,30 @@ impl Factions {
                 return fighting_power(s, division);
             }
             // They come if everyone between their employer and `i` does.
-            let (mut j, mut comes) = (employer as usize, 1.0);
-            while j != i {
-                if self.patron[j] == NONE {
-                    return 0.0;
-                }
-                comes *= turnout(world, world.sim(self.adults[j]));
-                j = self.patron[j] as usize;
-            }
-            if s.sits_out { 0.0 } else { comes * s.combat_power() }
+            if s.sits_out { 0.0 } else { self.comes(world, employer as usize, i) * s.combat_power() }
         };
         self.fighters.iter().map(power).sum()
+    }
+
+    /// Chance that `j` and everyone between them and `i` answer a call from `i`.
+    fn comes(&self, world: &World, mut j: usize, i: usize) -> f32 {
+        let mut comes = 1.0;
+        while j != i {
+            if self.patron[j] == NONE {
+                return 0.0;
+            }
+            comes *= turnout(world, world.sim(self.adults[j]));
+            j = self.patron[j] as usize;
+        }
+        comes
+    }
+
+    /// How much `i` can expect to field against another tribe: priests back
+    /// them in quarrels at home, but go to no war.
+    pub fn at_war(&self, world: &World, i: usize) -> f32 {
+        let division = world.tribe.customs[crate::culture::DIVISION];
+        let priests = (0..self.len()).filter(|&j| j != i && specialists::is_priest(world.sim(self.adults[j])));
+        self.expected[i] - priests.map(|j| self.comes(world, j, i) * fighting_power(world.sim(self.adults[j]), division)).sum::<f32>()
     }
 
     /// `i` and everyone below them.
@@ -574,6 +587,7 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     tribe.founding = Some((world.tribe.id, parcels));
     tribe.members = members.iter().copied().filter(|m| leaving.contains(m)).collect();
     world.tribe.members.retain(|m| !leaving.contains(m));
+    crate::belief::part_ways(world, &mut tribe);
 
     // Patron ties across the new border lapse.
     for &m in &world.tribe.members.clone() {
@@ -666,6 +680,9 @@ const KIN_SATURATION: f32 = 4.0;
 ///   set of factions linked by patronage and marriage alliances;
 /// - the adults' average loyalty;
 /// - discord: grievance among faction leaders, weighted by faction size.
+///
+/// A people with a monument of their faith can be larger before they are
+/// strangers to each other, and rites and priests bind them a little more.
 pub fn cohesion(world: &World, f: &Factions) -> f32 {
     let n = f.len();
     if n == 0 {
@@ -708,8 +725,9 @@ pub fn cohesion(world: &World, f: &Factions) -> f32 {
         / n as f32;
 
     // Nobody can know everyone in a big tribe, and strangers owe each other little.
-    let known = if world.cfg.breakups { (KNOWN_ADULTS / n as f32).min(1.0).sqrt() } else { 1.0 };
-    ((0.35 * kin_density + 0.35 * integration + 0.3 * loyalty - 0.3 * discord) * known).clamp(0.0, 1.0)
+    let circle = KNOWN_ADULTS * crate::belief::gathers(world);
+    let known = if world.cfg.breakups { (circle / n as f32).min(1.0).sqrt() } else { 1.0 };
+    ((0.35 * kin_density + 0.35 * integration + 0.3 * loyalty - 0.3 * discord) * known + crate::belief::bonds(world, &f.adults)).clamp(0.0, 1.0)
 }
 
 /// Pick `k` distinct items at random (or all of them).
@@ -759,6 +777,7 @@ mod tests {
             turf: false,
             tributaries: false,
             specialists: false,
+            belief: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

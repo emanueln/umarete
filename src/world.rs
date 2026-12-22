@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{Land, NO_OWNER};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{ancestors, camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, specialists, wild};
+use crate::{ancestors, belief, camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, specialists, wild};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -24,6 +24,7 @@ const RESTRAINT_STREAM: u64 = 0x5eed_2e57;
 const ANCESTOR_STREAM: u64 = 0x5eed_dead;
 const HERD_STREAM: u64 = 0x5eed_4e2d;
 const SPECIALIST_STREAM: u64 = 0x5eed_5bec;
+const BELIEF_STREAM: u64 = 0x5eed_be11;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -92,6 +93,9 @@ pub struct Config {
     /// Whether chiefs need a surplus to lead, rank passes to children, and some
     /// people live by a craft or by arms (see `specialists`).
     pub specialists: bool,
+    /// Whether people hold faiths, with taboos, rites, priests and monuments
+    /// (see `belief`).
+    pub belief: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -147,6 +151,14 @@ pub struct Tribe {
     pub lean_months: u16,
     /// The tribe it pays tribute to (see `tribute`).
     pub pays_to: Option<crate::tribute::Bond>,
+    /// The faith most of its adults hold (0 for none), and the parcels sacred to
+    /// it that they keep off, both as of the start of the tribe's month; and the
+    /// month until which their last rite binds them, and the faith it was held
+    /// in (see `belief`).
+    pub faith: u32,
+    pub groves: Vec<usize>,
+    pub rite_until: u32,
+    pub rite_faith: u32,
     /// The tribe's own small language, which its names are made from.
     pub language: Language,
     /// The tribe's customs (see `culture`). A daughter tribe starts with the
@@ -200,6 +212,7 @@ impl Default for Config {
             turf: true,
             tributaries: true,
             specialists: true,
+            belief: true,
         }
     }
 }
@@ -233,6 +246,10 @@ impl Tribe {
             chiefdom: false,
             lean_months: 0,
             pays_to: None,
+            faith: belief::NO_FAITH,
+            groves: Vec::new(),
+            rite_until: 0,
+            rite_faith: belief::NO_FAITH,
             language: Language::default(),
             customs: Default::default(),
             standing: Default::default(),
@@ -328,6 +345,9 @@ pub struct YearSnapshot {
     /// People living by a craft, and by arms.
     pub smiths: u32,
     pub fighters: u32,
+    /// And by leading rites; and finished monuments still standing.
+    pub priests: u32,
+    pub monuments: u32,
     /// How unequally food is held inside tribes, 0 to 1, weighted by people.
     pub gini: f32,
 }
@@ -533,6 +553,7 @@ pub struct Stats {
     pub turf: crate::turf::Tally,
     pub tribute: crate::tribute::Tally,
     pub specialists: crate::specialists::Tally,
+    pub belief: crate::belief::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -882,6 +903,10 @@ pub struct World {
     pub diet_rng: ChaCha8Rng,
     /// And for views on the dead.
     pub ancestor_rng: ChaCha8Rng,
+    /// And for everything about faiths.
+    pub belief_rng: ChaCha8Rng,
+    /// Every faith there has been. Faith `n` is at `n - 1`.
+    pub faiths: Vec<belief::FaithInfo>,
     /// Draws for sickness, likewise; every sickness that has passed between
     /// people, and each time one went around.
     pub disease_rng: ChaCha8Rng,
@@ -960,6 +985,8 @@ impl World {
             specialist_rng: ChaCha8Rng::seed_from_u64(seed ^ SPECIALIST_STREAM),
             diet_rng: ChaCha8Rng::seed_from_u64(seed ^ DIET_STREAM),
             ancestor_rng: ChaCha8Rng::seed_from_u64(seed ^ ANCESTOR_STREAM),
+            belief_rng: ChaCha8Rng::seed_from_u64(seed ^ BELIEF_STREAM),
+            faiths: Vec::new(),
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             strains: Vec::new(),
@@ -1070,6 +1097,12 @@ impl World {
         }
         if self.cfg.ancestors {
             tribe.customs[culture::ANCESTORS] = self.ancestor_rng.gen_range(0.0..=1.0);
+        }
+        if self.cfg.belief {
+            for k in [culture::TABOO, culture::FAITH] {
+                tribe.customs[k] = self.belief_rng.gen_range(0.0..=1.0);
+            }
+            tribe.faith = belief::found(self, id, tribe.customs, None);
         }
         tribe.name = self.name_tribe(&tribe.language);
         // Founders are named in their tribe's language, so it stands in as the active tribe.
@@ -1183,11 +1216,13 @@ impl World {
         let parents: Vec<&Sim> = [mother, father].into_iter().flatten().map(|p| &self.sims[p as usize]).collect();
         let mut traits = genome.phenotype();
         let own = [
-            (culture::RESTRAINT, self.cfg.restraint.then_some(&mut self.restraint_rng)),
-            (culture::RICH_FOOD, self.cfg.nutrition.then_some(&mut self.diet_rng)),
-            (culture::ANCESTORS, self.cfg.ancestors.then_some(&mut self.ancestor_rng)),
+            (&[culture::RESTRAINT][..], self.cfg.restraint.then_some(&mut self.restraint_rng)),
+            (&[culture::RICH_FOOD], self.cfg.nutrition.then_some(&mut self.diet_rng)),
+            (&[culture::ANCESTORS], self.cfg.ancestors.then_some(&mut self.ancestor_rng)),
+            (&[culture::TABOO, culture::FAITH], self.cfg.belief.then_some(&mut self.belief_rng)),
         ];
         let norms = culture::inherited(&parents, culture::of(&self.tribe), traits[Trait::Tradition], &mut self.rng, own);
+        let faith = if self.cfg.belief { belief::inherited(&parents, self.tribe.faith, &mut self.belief_rng) } else { belief::NO_FAITH };
         // The unborn live off their mother.
         let diet = mother.map_or(1.0, |m| self.sims[m as usize].diet);
         let way = mother.map_or(1, |m| self.sims[m as usize].way);
@@ -1274,6 +1309,7 @@ impl World {
             sits_out: false,
             gift_partners: Vec::new(),
             norms,
+            faith,
             ancestry,
             children: Vec::new(),
             carrying: None,
@@ -1445,6 +1481,7 @@ impl World {
             let (mean_ancestry, mean_kin_preference) = self.tribe_means(&self.tribe.members);
             self.tribe.mean_ancestry = mean_ancestry;
             self.tribe.mean_kin_preference = mean_kin_preference;
+            belief::tribe_month(self);
             life::set_labour(self);
             politics::politics_stage(self);
             specialists::manage_retainers(self);
@@ -1468,6 +1505,7 @@ impl World {
         }
         intertribal::intertribal_stage(self);
         ancestors::month(self);
+        belief::month(self);
         tech::share_abroad(self);
         exchange::exchange_stage(self);
         violence::blood_stage(self);
@@ -1507,7 +1545,7 @@ impl World {
 
     /// A band that split off settles open land near its old home if there is
     /// any (migration); otherwise it carves its share out of the old territory.
-    fn settle(&mut self, mut tribe: Tribe) {
+    pub(crate) fn settle(&mut self, mut tribe: Tribe) {
         let Some((parent_id, wanted)) = tribe.founding.take() else {
             self.record_branch(&tribe, None);
             self.tribes.push(tribe);
@@ -1532,27 +1570,42 @@ impl World {
         for &c in &open {
             self.claim(&mut tribe, c);
         }
+        let mut holy = Vec::new();
         if let Some(p) = parent {
             // Carve the rest from the parent's parcels nearest the new band (or
-            // from its edge), always leaving the parent at least one.
+            // from its edge), always leaving the parent at least one. It parts
+            // with what it holds sacred only when it has nothing else to give.
             while tribe.cells.len() < wanted && self.tribes[p].cells.len() > 1 {
                 let parent_cells = &self.tribes[p].cells;
-                let pick = parent_cells
+                let sacred = |i: &usize| belief::holds(self, &self.tribes[p], parent_cells[*i]);
+                let mut choice: Vec<usize> = (0..parent_cells.len()).filter(|i| !sacred(i)).collect();
+                let no_other = choice.is_empty();
+                if no_other {
+                    choice.extend(0..parent_cells.len());
+                }
+                let beside = |i: usize, near: &dyn Fn(usize) -> bool| self.land.neighbours(parent_cells[i]).into_iter().any(near);
+                let pick = choice
                     .iter()
-                    .position(|&c| self.land.neighbours(c).iter().any(|n| tribe.cells.contains(n)))
-                    .or_else(|| {
-                        parent_cells
-                            .iter()
-                            .position(|&c| self.land.neighbours(c).iter().any(|&n| self.land.owner[n] != parent_id))
-                    })
-                    .unwrap_or(0);
+                    .copied()
+                    .find(|&i| beside(i, &|n| tribe.cells.contains(&n)))
+                    .or_else(|| choice.iter().copied().find(|&i| beside(i, &|n| self.land.owner[n] != parent_id)))
+                    .unwrap_or(choice[0]);
                 let c = self.tribes[p].cells.swap_remove(pick);
+                if no_other {
+                    holy.push(c);
+                }
                 self.claim(&mut tribe, c);
             }
             self.relations.insert((parent_id.min(tribe.id), parent_id.max(tribe.id)), 0.0);
         }
         tribe.territory = self.land.capacity_of(&tribe.cells);
         self.tribes.push(tribe);
+        let new = self.tribes.len() - 1;
+        if let Some(p) = parent.filter(|&p| self.tribes[p].faith != self.tribes[new].faith) {
+            for c in holy {
+                belief::taken(self, new, p, c);
+            }
+        }
     }
 
     /// A band of outcasts has land now, and a name: tribe `t` joins the lineage.
@@ -1787,6 +1840,8 @@ impl World {
         let chiefdoms = living.iter().filter(|x| x.0.chiefdom).count() as u32;
         let doing = |role| self.population().filter(|s| s.role == Some(role)).count() as u32;
         let (smiths, fighters) = (doing(specialists::Role::Smith), doing(specialists::Role::Fighter));
+        let priests = doing(specialists::Role::Priest);
+        let monuments = self.land.monument.iter().flatten().filter(|m| m.raised).count() as u32;
         self.stats.yearly.push(YearSnapshot {
             year: self.month / 12,
             population: n,
@@ -1839,6 +1894,8 @@ impl World {
             chiefdoms,
             smiths,
             fighters,
+            priests,
+            monuments,
             gini,
         });
         self.year_hunger = (0.0, 0.0);
@@ -1891,6 +1948,7 @@ mod tests {
             turf: false,
             tributaries: false,
             specialists: false,
+            belief: false,
         };
         World::new(cfg, 5)
     }

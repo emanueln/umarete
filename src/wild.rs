@@ -9,6 +9,7 @@
 
 use crate::maths::Maths;
 use crate::skills;
+use crate::belief;
 use crate::camp;
 use crate::culture;
 use crate::diet;
@@ -239,7 +240,7 @@ pub fn burn_stage(world: &mut World) {
         .cells
         .iter()
         .copied()
-        .filter(|&c| world.land.burned[c] == 0 && world.land.plots[c] == 0)
+        .filter(|&c| world.land.burned[c] == 0 && world.land.plots[c] == 0 && !world.tribe.groves.contains(&c))
         .collect();
     let Some(near) = targets.iter().map(|&c| nearest(world, c)).min() else { return };
     let near: Vec<usize> = targets.into_iter().filter(|&c| nearest(world, c) == near).collect();
@@ -295,18 +296,38 @@ fn split(s: &Sim, division: f32, returns: &[f32; SOURCES], worth: &[f32; SOURCES
 /// Share of their foraging someone spends on plants.
 pub fn gathers(world: &World, id: SimId) -> f32 {
     let worth = if world.cfg.nutrition { diet::wild_worth(diet::taste(world, id)) } else { [1.0; SOURCES] };
-    split(world.sim(id), world.tribe.customs[culture::DIVISION], &world.tribe.returns, &worth)[PLANTS]
+    let split = split(world.sim(id), world.tribe.customs[culture::DIVISION], &world.tribe.returns, &worth);
+    match belief::shuns(world) {
+        Some(shuns) => {
+            let split = keep_off(split, shuns);
+            split[PLANTS] / split.iter().sum::<f32>()
+        }
+        None => split[PLANTS],
+    }
+}
+
+/// What a taboo on one source leaves of how someone splits their month: they
+/// give that source less, and only part of the time goes to the others. The
+/// rest is lost to walking past what others would have taken.
+fn keep_off(split: [f32; SOURCES], (forbidden, strictness): (usize, f32)) -> [f32; SOURCES] {
+    let kept = split[forbidden] * strictness;
+    let others: f32 = (0..SOURCES).filter(|&k| k != forbidden).map(|k| split[k]).sum();
+    // Someone good for nothing else takes up the rest as most people do.
+    let (lean, others) = if others > 0.0 { (split, others) } else { (SHARE, 1.0 - SHARE[forbidden]) };
+    std::array::from_fn(|k| if k == forbidden { split[k] - kept } else { split[k] + belief::REDIRECTED * kept * lean[k] / others })
 }
 
 /// How much of their month each member puts into each source.
 fn efforts(world: &World, members: &[SimId]) -> Vec<[f32; SOURCES]> {
     let division = world.tribe.customs[culture::DIVISION];
+    let shuns = belief::shuns(world);
     members
         .iter()
         .map(|&id| {
             let s = world.sim(id);
             let worth = if world.cfg.nutrition { diet::wild_worth(diet::taste(world, id)) } else { [1.0; SOURCES] };
             let (time, able, split) = (EFFORT * s.working_month(), aptitude(s), split(s, division, &world.tribe.returns, &worth));
+            let split = shuns.map_or(split, |x| keep_off(split, x));
             std::array::from_fn(|k| time * able[k] * split[k])
         })
         .collect()
@@ -329,8 +350,12 @@ fn offer(land: &Land, wild: &Wild, c: usize, k: usize) -> f32 {
     sustainable(land, wild, c, k) * land.weather[c] * ABUNDANCE[k] * wild.stock[c][k] * (1.0 - wild.picked[c][k]) * pulse
 }
 
-/// What a parcel has to give foragers now, of everything.
+/// What a parcel has to give foragers of the active tribe now, of everything:
+/// nothing if it is sacred to them.
 pub fn standing(world: &World, c: usize) -> f32 {
+    if world.tribe.groves.contains(&c) {
+        return 0.0;
+    }
     match &world.land.wild {
         Some(wild) => (0..SOURCES).map(|k| offer(&world.land, wild, c, k)).sum(),
         None => world.land.wild_capacity(&[c]),
@@ -350,7 +375,7 @@ pub fn expected(world: &World, efforts: &[f32; SOURCES], time: f32, camp: usize,
     let cells = &world.tribe.cells;
     let season = world.land.season_of(cells, world.month);
     let Some(wild) = &world.land.wild else {
-        let offered = (world.land.wild_capacity(cells) * food::FOOD_PER_CAPACITY * season).max(0.01);
+        let offered = (world.land.wild_capacity(&belief::open_ground(&world.tribe)) * food::FOOD_PER_CAPACITY * season).max(0.01);
         return offered * taken_of(efforts[0] * time / offered);
     };
     (0..SOURCES)
@@ -360,7 +385,7 @@ pub fn expected(world: &World, efforts: &[f32; SOURCES], time: f32, camp: usize,
                 .iter()
                 .zip(pressed)
                 .map(|(&c, others)| (c, camp::pull(world, camp, c, k), others[k]))
-                .filter(|x| x.1 > 0.0)
+                .filter(|x| x.1 > 0.0 && !world.tribe.groves.contains(&x.0))
                 .map(|(c, pull, others)| {
                     let share = people as f32 * pull / (people as f32 * pull + others);
                     (offer(&world.land, wild, c, k) * season * share, pull)
@@ -409,7 +434,12 @@ pub fn harvest(world: &mut World, members: &[SimId], work: &[f32], hauls: &mut [
     // What outcasts take from ground others hold, who notice.
     let mut missed: Vec<(usize, f32)> = Vec::new();
     for k in 0..SOURCES {
-        let on_offer: Vec<(usize, f32)> = world.tribe.cells.iter().map(|&c| (c, offer(land, &wild, c, k) * season * niches)).collect();
+        let on_offer: Vec<(usize, f32)> = world
+            .tribe
+            .cells
+            .iter()
+            .map(|&c| (c, if world.tribe.groves.contains(&c) { 0.0 } else { offer(land, &wild, c, k) * season * niches }))
+            .collect();
         let worked: Vec<f32> = efforts.iter().zip(&reach).map(|(e, r)| e[k] * r).collect();
         let effort: f32 = worked.iter().sum();
         // Foragers go where a day out from their camp brings most, so the
@@ -582,6 +612,7 @@ mod tests {
             turf: false,
             tributaries: false,
             specialists: false,
+            belief: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);
@@ -661,6 +692,18 @@ mod tests {
         archer.goods[tech::Artifact::Bow as usize] = 1;
         assert!(aptitude(&archer)[BIG] > aptitude(&man)[BIG]);
         assert_eq!(aptitude(&archer)[PLANTS], aptitude(&man)[PLANTS]);
+    }
+
+    #[test]
+    fn half_the_time_a_taboo_frees_is_lost() {
+        let kept = keep_off(SHARE, (BIG, 0.7));
+        assert!((kept[BIG] - 0.3 * SHARE[BIG]).abs() < 1e-6);
+        assert!((kept.iter().sum::<f32>() - (1.0 - 0.7 * SHARE[BIG] * (1.0 - belief::REDIRECTED))).abs() < 1e-6);
+        assert!((kept[SMALL] / kept[PLANTS] - SHARE[SMALL] / SHARE[PLANTS]).abs() < 1e-5, "the rest keeps its proportions");
+        // Someone who did nothing else still finds something.
+        let only = keep_off([1.0, 0.0, 0.0], (BIG, 0.7));
+        assert!(only.iter().all(|x| *x > 0.0) && (only.iter().sum::<f32>() - 0.65).abs() < 1e-6);
+        assert_eq!(keep_off([0.0, 0.5, 0.5], (BIG, 0.7)), [0.0, 0.5, 0.5]);
     }
 
     #[test]

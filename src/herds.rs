@@ -29,7 +29,7 @@ use crate::sim::{Sim, SimId, ages};
 use crate::social;
 use crate::tech::{self, Tech};
 use crate::wild;
-use crate::world::{ChronicleKind, World, people, person};
+use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 use rand::seq::SliceRandom;
 
@@ -146,11 +146,12 @@ fn pasture(land: &Land, c: usize, k: usize) -> f32 {
     PASTURE * land.parcel_capacity * land.fertility[c].to_the(KINDS[k].soil) * land.weather[c] * land.grass[c] * open.max(0.0)
 }
 
-/// The parcels a herd grazes from a camp.
-fn range(land: &Land, cells: &[usize], camp: usize, camps: bool) -> Vec<usize> {
+/// The parcels a herd grazes from a camp: not those sacred to its owners.
+fn range(land: &Land, tribe: &Tribe, camp: usize, camps: bool) -> Vec<usize> {
     let side = land.side;
     let steps = |c: usize| (c % side).abs_diff(camp % side) + (c / side).abs_diff(camp / side);
-    cells.iter().copied().filter(|&c| !camps || camp == camp::NO_CAMP || steps(c) <= GRAZE_REACH).collect()
+    let open = tribe.cells.iter().copied().filter(|c| !tribe.groves.contains(c));
+    open.filter(|&c| !camps || camp == camp::NO_CAMP || steps(c) <= GRAZE_REACH).collect()
 }
 
 /// Work out afresh how much of each parcel's pasture herds take, and what that
@@ -171,7 +172,7 @@ pub fn survey(world: &mut World) {
             }
         }
         for (camp, herd) in by_camp {
-            let cells = range(&world.land, &tribe.cells, camp, world.cfg.camps);
+            let cells = range(&world.land, tribe, camp, world.cfg.camps);
             for (k, kind) in KINDS.iter().enumerate() {
                 let supply: f32 = cells.iter().map(|&c| pasture(&world.land, c, k)).sum();
                 if herd[k] <= 0.0 || supply <= 0.0 {
@@ -201,7 +202,7 @@ pub fn kept_by(world: &World, members: &[SimId]) -> Herd {
 
 /// What a kind of a camp's animals takes of the pasture around it, as a share.
 fn taken(world: &World, herd: &Herd, camp: usize, k: usize) -> (Vec<usize>, f32) {
-    let cells = range(&world.land, &world.tribe.cells, camp, world.cfg.camps);
+    let cells = range(&world.land, &world.tribe, camp, world.cfg.camps);
     let supply: f32 = cells.iter().map(|&c| pasture(&world.land, c, k)).sum();
     let share = if supply > 0.0 { herd[k] * KINDS[k].feed / supply } else { 0.0 };
     (cells, share)
@@ -215,13 +216,13 @@ pub fn prospect(world: &World, herd: &Herd, here: usize, there: usize) -> f32 {
         // Their own grazing goes with them; that of others stays.
         let own: Vec<_> = (0..SPECIES).filter(|&j| herd[j] > 0.0).map(|j| taken(world, herd, here, j)).collect();
         let (mut eaten, mut supply) = (0.0, 0.0);
-        for c in range(&world.land, &world.tribe.cells, there, world.cfg.camps) {
+        for c in range(&world.land, &world.tribe, there, world.cfg.camps) {
             let grass = pasture(&world.land, c, k);
             let mine: f32 = own.iter().filter(|(cells, _)| cells.contains(&c)).map(|o| o.1).sum();
             supply += grass * (0..AHEAD).map(|m| world.land.grass_season(c, world.month + m)).sum::<f32>() / AHEAD as f32;
             eaten += (world.land.grazed[c] - mine).max(0.0) * grass;
         }
-        let grass: f32 = range(&world.land, &world.tribe.cells, there, world.cfg.camps).iter().map(|&c| pasture(&world.land, c, k)).sum();
+        let grass: f32 = range(&world.land, &world.tribe, there, world.cfg.camps).iter().map(|&c| pasture(&world.land, c, k)).sum();
         let brought: f32 = (0..SPECIES).map(|j| taken(world, herd, there, j).1).sum::<f32>() * grass;
         let pressure = if supply > 0.0 { (eaten + brought) / supply } else { 10.0 };
         food += herd[k] * (growth(k, pressure) * KINDS[k].meat + milk(k, pressure));
@@ -278,7 +279,7 @@ fn pressure_now(world: &World, camp: usize, k: usize) -> f32 {
 fn pressure_with(world: &World, camp: usize, k: usize, season: impl Fn(usize) -> f32) -> f32 {
     let land = &world.land;
     let (mut eaten, mut supply) = (0.0, 0.0);
-    for c in range(land, &world.tribe.cells, camp, world.cfg.camps) {
+    for c in range(land, &world.tribe, camp, world.cfg.camps) {
         let grass = pasture(land, c, k);
         supply += grass * season(c);
         eaten += land.grazed[c] * grass;
@@ -467,7 +468,7 @@ fn start(world: &mut World, adults: &[SimId], keepers: &[SimId]) {
         ask(world, head, giver, knows, &pays);
         return;
     }
-    let near = range(&world.land, &world.tribe.cells, camp, world.cfg.camps);
+    let near = range(&world.land, &world.tribe, camp, world.cfg.camps);
     let game = match &world.land.wild {
         Some(w) => near.iter().map(|&c| w.stock[c][wild::BIG]).sum::<f32>() / near.len().max(1) as f32,
         None => 1.0,
@@ -753,6 +754,7 @@ mod tests {
             turf: false,
             tributaries: false,
             specialists: false,
+            belief: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

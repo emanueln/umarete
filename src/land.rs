@@ -7,6 +7,7 @@
 
 use crate::maths::Maths;
 use crate::ancestors::Roots;
+use crate::belief::Monument;
 use crate::farm;
 use crate::herds;
 use crate::wild::{self, Wild};
@@ -59,6 +60,10 @@ pub struct Land {
     pub fort: Vec<f32>,
     /// Whose dead lie in each parcel (see `ancestors`).
     pub roots: Vec<Vec<Roots>>,
+    /// The faith each parcel is sacred to, if any, and the monument that stands
+    /// on it, finished or not (see `belief`).
+    pub sacred: Vec<Option<u32>>,
+    pub monument: Vec<Option<Monument>>,
     /// Months of post-burn regrowth remaining on each parcel, 0 if unburned (see `wild`).
     pub burned: Vec<u32>,
     /// Share of each parcel's pasture that herds eat, over 1 when there are too
@@ -92,6 +97,8 @@ impl Land {
             poached: vec![0.0; n],
             fort: vec![0.0; n],
             roots: vec![Vec::new(); n],
+            sacred: vec![None; n],
+            monument: vec![None; n],
             burned: vec![0; n],
             grazed: vec![0.0; n],
             crowded_out: vec![[0.0; wild::SOURCES]; n],

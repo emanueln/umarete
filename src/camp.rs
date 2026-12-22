@@ -18,6 +18,7 @@
 //! mostly stay within it or close by.
 
 use crate::ancestors;
+use crate::belief;
 use crate::food;
 use crate::herds;
 use crate::marriage;
@@ -363,7 +364,7 @@ fn part(world: &mut World, camp: usize, members: &[SimId], taken: &[usize]) {
             .cells
             .iter()
             .copied()
-            .filter(|&c| clear_of(c, gap))
+            .filter(|&c| clear_of(c, gap) && !world.tribe.groves.contains(&c))
             .max_by(|&a, &b| feeds(world, a).total_cmp(&feeds(world, b)))
     });
     let Some(spot) = spot else { return };
@@ -375,14 +376,14 @@ fn part(world: &mut World, camp: usize, members: &[SimId], taken: &[usize]) {
 
 /// A family gets out of reach of someone in the tribe: to an existing camp far
 /// enough away, or if it is large enough, to a new one on the best ground
-/// there. Returns whether there was anywhere to go.
+/// there, but never to a sacred grove. Returns whether there was anywhere to go.
 pub fn flee(world: &mut World, party: &[SimId], from: SimId) -> bool {
     let danger = world.sim(from).camp;
     if !world.cfg.camps || danger == NO_CAMP {
         return false;
     }
     let pitched: Vec<usize> = camps(world).iter().map(|c| c.0).collect();
-    let spots = world.tribe.cells.iter().copied().filter(|&c| distance(world, c, danger) > REACH);
+    let spots = world.tribe.cells.iter().copied().filter(|&c| distance(world, c, danger) > REACH && !world.tribe.groves.contains(&c));
     let spots = spots.filter(|c| party.len() >= MIN_CAMP || pitched.contains(c));
     let Some(spot) = spots.max_by(|&a, &b| feeds(world, a).total_cmp(&feeds(world, b))) else { return false };
     for &id in party {
@@ -475,7 +476,7 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
     let mut held_back = false;
     for &c in &world.tribe.cells {
         let steps = distance(world, here, c);
-        if c == here || steps > RANGE || others.iter().any(|o| o.0 == c) {
+        if c == here || steps > RANGE || world.tribe.groves.contains(&c) || others.iter().any(|o| o.0 == c) {
             continue;
         }
         let there = prospect(world, c);
@@ -485,7 +486,7 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
         let gain = (there - now) * HORIZON - MOVE_TIME * steps as f32 * now.max(0.0) - lost;
         let wrench = ancestors::reluctance(world, need, here, c);
         held_back |= gain > 0.0 && gain <= wrench;
-        let gain = gain - wrench;
+        let gain = gain - wrench - belief::reluctance(world, need, here, c);
         if gain > 0.0 && best.is_none_or(|(_, g)| gain > g) {
             best = Some((c, gain));
         }
@@ -561,6 +562,7 @@ mod tests {
             turf: false,
             tributaries: false,
             specialists: false,
+            belief: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);
@@ -579,6 +581,26 @@ mod tests {
                 *stock = [0.03; wild::SOURCES];
             }
         }
+    }
+
+    #[test]
+    fn nobody_flees_into_a_sacred_grove() {
+        // Where some of a camp go to get away from someone in it.
+        let fled = |groves: Vec<usize>| {
+            let (mut w, m) = world();
+            for &id in &m {
+                let s = w.sim_mut(id);
+                (s.camp, s.age, s.partner) = (0, 300, None);
+            }
+            w.tribe.groves = groves;
+            let went = flee(&mut w, &m[1..=MIN_CAMP], m[0]);
+            (went, w.sim(m[1]).camp)
+        };
+        let (went, usual) = fled(vec![]);
+        assert!(went && usual != 0);
+        let (went, other) = fled(vec![usual]);
+        assert!(went && other != 0 && other != usual, "{usual} then {other}");
+        assert_eq!(fled((1..16).collect()), (false, 0), "there is nowhere else");
     }
 
     #[test]

@@ -5,6 +5,7 @@
 //! changes nothing in it, so a seed gives the same history as on the command
 //! line (the fingerprints both show can be compared). `live.sh` builds the page.
 
+use crate::belief::{self, Monument};
 use crate::chronicle::{KINDS, list, or_null, text};
 use crate::diet;
 use crate::herds;
@@ -67,8 +68,13 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let doing = |role| people.iter().filter(|s| s.role == Some(role)).count();
     // Without specialists nothing is kept track of, so the page has nothing to tell.
     let gini = if world.cfg.specialists { specialists::tribe_gini(world, &t.members) } else { 0.0 };
+    // The faith it goes by, if belief is on and it has one.
+    let faith = Some(t.faith).filter(|&f| world.cfg.belief && f != belief::NO_FAITH);
+    let info = faith.and_then(|f| world.faiths.iter().find(|i| i.id == f));
+    let monuments = shown_monuments(world).filter(|&(c, m)| world.land.owner[c] == t.id && Some(m.faith) == faith).count();
+    let tenets = info.map(belief::describe_tenets).filter(|s| !s.is_empty());
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"camps\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"camps\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -86,11 +92,20 @@ fn tribe(world: &World, t: &Tribe) -> String {
         t.surplus,
         doing(Role::Smith),
         doing(Role::Fighter),
+        doing(Role::Priest),
+        or_null(info.map(|i| text(i.taboo.name()))),
+        or_null(tenets.map(|s| text(&s))),
         list(ways, |n| n.to_string()),
         list(known, |k| text(k.name())),
         list(t.customs, |c| format!("{c:.2}")),
         camps(world, t)
     )
+}
+
+/// The monuments there are to see, by parcel: those of which enough stands.
+fn shown_monuments(world: &World) -> impl Iterator<Item = (usize, Monument)> + '_ {
+    let all = world.land.monument.iter().enumerate().filter(|_| world.cfg.belief);
+    all.filter_map(|(c, m)| Some((c, (*m)?))).filter(|(_, m)| m.progress >= 0.05)
 }
 
 /// The gangs at work: who leads each, who works for them and who pays them,
@@ -135,8 +150,9 @@ fn gangs(world: &World) -> String {
 /// year since those the page already has.
 pub fn view(world: &World, events: usize, years: usize) -> String {
     let cells = 0..world.land.len();
+    let groves = cells.clone().filter(|&c| world.cfg.belief && world.land.sacred[c].is_some());
     format!(
-        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},\"land\":{},\"season\":{},\"owner\":{},\"plots\":{},\"tribes\":{},\"gangs\":{},\"events\":{},\"years\":{}}}",
+        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},\"land\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"events\":{},\"years\":{}}}",
         world.seed,
         world.month,
         world.fingerprint(),
@@ -145,6 +161,9 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         list(cells, |c| format!("{:.2}", world.land.season(c, world.month))),
         list(&world.land.owner, |&o| if o == NO_OWNER { "-1".into() } else { o.to_string() }),
         list(&world.land.plots, |p| p.to_string()),
+        // A monument as `[parcel, % of it standing]`.
+        list(shown_monuments(world), |(c, m)| format!("[{c},{:.0}]", 100.0 * m.progress)),
+        list(groves, |c| c.to_string()),
         list(&world.tribes, |t| tribe(world, t)),
         gangs(world),
         list(world.chronicle.iter().skip(events), |e| {
@@ -249,6 +268,35 @@ mod tests {
         let w = World::new(Config { specialists: false, ..Config::default() }, 3);
         let shown = tribe(&w, &w.tribes[0]);
         assert!(shown.contains("\"chiefdom\":false,\"surplus\":0.0,\"smiths\":0,\"fighters\":0,\"gini\":0.00,"), "{shown}");
+    }
+
+    #[test]
+    fn a_view_tells_of_belief_only_when_there_is_any() {
+        for believing in [true, false] {
+            let mut w = World::new(Config { belief: believing, ..Config::default() }, 3);
+            let (id, faith) = (w.tribes[0].id, w.tribes[0].faith);
+            let ids = w.tribes[0].members.clone();
+            let adults: Vec<SimId> = ids.into_iter().filter(|&id| w.sim(id).is_adult()).take(2).collect();
+            specialists::take_on(&mut w, adults[0], adults[1], Role::Priest);
+            w.land.monument.fill(None);
+            w.land.sacred.fill(None);
+            w.land.owner[..3].fill(id);
+            for (c, progress) in [(0, 1.0), (1, 0.456), (2, 0.01)] {
+                w.land.monument[c] = Some(Monument { faith, progress, raised: progress >= 1.0 });
+            }
+            w.land.sacred[2] = Some(faith);
+            let (v, shown) = (view(&w, 0, 0), tribe(&w, &w.tribes[0]));
+            if believing {
+                let info = &w.faiths[faith as usize - 1];
+                let (taboo, tenets) = (text(info.taboo.name()), text(&belief::describe_tenets(info)));
+                let told = format!("\"priests\":1,\"monuments\":2,\"taboo\":{taboo},\"tenets\":{tenets},");
+                assert!(shown.contains(&told), "{shown}");
+                assert!(v.contains("\"monuments\":[[0,100],[1,46]],\"groves\":[2],"), "{v}");
+            } else {
+                assert!(shown.contains("\"monuments\":0,\"taboo\":null,\"tenets\":null,"), "{shown}");
+                assert!(v.contains("\"monuments\":[],\"groves\":[],"), "{v}");
+            }
+        }
     }
 
     #[test]

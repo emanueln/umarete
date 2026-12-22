@@ -12,11 +12,13 @@
 //! The hungry resent those above them for being so much better off.
 //!
 //! Chiefs, and heads of networks much richer than most, take people on: smiths,
-//! who make things all month, and fighters, who train and always turn out. They
+//! who make things all month, fighters, who train and always turn out, and among
+//! the devout priests, who lead rites and raise monuments (see `belief`). They
 //! find no food of their own and live on what they are paid from the store, so
 //! when it runs down they go back to foraging, or take their household to a
 //! neighbouring tribe where someone can feed them.
 
+use crate::belief;
 use crate::camp;
 use crate::culture;
 use crate::farm;
@@ -53,6 +55,8 @@ const RANK_GAIN: f32 = 1.0 / 60.0;
 const RANK_FADE: f32 = 1.0 / 240.0;
 /// The rank that wealth alone can bring; power brings all of it.
 const WEALTHY_RANK: f32 = 0.6;
+/// And serving a faith.
+const PRIEST_RANK: f32 = 0.4;
 /// Share of the higher parent's rank that a child is born with.
 pub const INHERITED_RANK: f32 = 0.7;
 /// Months of food per person from which a network can feed someone who finds
@@ -96,6 +100,9 @@ const WELCOME: f64 = 0.4;
 const WELCOME_OPEN: f64 = 0.3;
 const WELCOME_SKILL: f64 = 0.2;
 const WELCOME_CRAFT: f64 = 0.3;
+/// And for a priest of the faith most there hold; one of another faith is met
+/// with as much less.
+const WELCOME_FAITH: f64 = 0.25;
 /// Share of a month in service from which nothing is left for foraging.
 pub const ALL_MONTH: f32 = 0.99;
 /// Light jobs a smith does in a month, besides heavy work in what time is left.
@@ -108,6 +115,7 @@ const PRACTICE: f32 = 0.25;
 pub enum Role {
     Smith,
     Fighter,
+    Priest,
 }
 
 /// What came of all this, over a run.
@@ -117,6 +125,7 @@ pub struct Tally {
     pub chiefdoms_lapsed: u32,
     pub smiths_hired: u32,
     pub fighters_hired: u32,
+    pub priests_hired: u32,
     /// Specialists let go because the food ran out, and for any other reason.
     pub shock_collapses: u32,
     pub let_go: u32,
@@ -269,6 +278,7 @@ pub fn update_strata(world: &mut World) {
     for id in world.tribe.members.clone() {
         let within_reach = if chief == Some(id) { 1.0 } else if rich.contains(&id) { WEALTHY_RANK } else { 0.0 };
         let s = world.sim_mut(id);
+        let within_reach = if is_priest(s) { PRIEST_RANK.max(within_reach) } else { within_reach };
         if s.rank < within_reach {
             s.rank += RANK_GAIN * (within_reach - s.rank);
         } else if s.is_adult() {
@@ -362,6 +372,17 @@ pub fn is_smith(s: &Sim) -> bool {
     s.role == Some(Role::Smith)
 }
 
+/// Whether someone lives by leading rites (see `belief`).
+pub fn is_priest(s: &Sim) -> bool {
+    s.role == Some(Role::Priest)
+}
+
+/// Whether someone fights in wars at all: priests never do, and some sit out
+/// of all fights for now.
+pub fn goes_to_war(s: &Sim) -> bool {
+    !s.sits_out && !is_priest(s)
+}
+
 /// Time a specialist has this month for their own work, after small jobs.
 pub fn trade_time(s: &Sim) -> f32 {
     s.service * s.spare_time() * (1.0 - tech::TINKER_TIME * s.jobs as f32)
@@ -415,7 +436,9 @@ pub fn manage_retainers(world: &mut World) {
     for &id in &members {
         let s = world.sim(id);
         let (Some(_), Some(employer)) = (s.role, s.retainer_of) else { continue };
-        if s.alive && !s.is_bound(world.month) && world.tribe.chief != Some(id) && can_employ(world, &members, employer) {
+        // People who no longer care much for rites feed nobody to lead them.
+        let wanted = !is_priest(s) || belief::keeps_priests(&world.tribe);
+        if s.alive && !s.is_bound(world.month) && world.tribe.chief != Some(id) && wanted && can_employ(world, &members, employer) {
             kept.entry(employer).or_default().push(id);
         } else {
             let_go(world, id);
@@ -423,9 +446,14 @@ pub fn manage_retainers(world: &mut World) {
         }
     }
     for (&employer, retainers) in &mut kept {
-        // The least use goes first, and fighters before a smith.
+        // The least use goes first: fighters, then a priest, then a smith. The
+        // truly devout keep their priest to the last.
+        let priests = if world.tribe.customs[culture::FAITH] >= belief::DEVOUT { 3 } else { 1 };
         retainers.sort_by(|&a, &b| {
-            let use_of = |id: SimId| (is_smith(world.sim(id)), world.sim(id).combat_power());
+            let use_of = |id: SimId| match world.sim(id) {
+                s if is_priest(s) => (priests, belief::calling(s)),
+                s => (if is_smith(s) { 2 } else { 0 }, s.combat_power()),
+            };
             let (a, b) = (use_of(a), use_of(b));
             b.0.cmp(&a.0).then(b.1.total_cmp(&a.1))
         });
@@ -480,7 +508,11 @@ fn hire(world: &mut World, members: &[SimId], kept: &BTreeMap<SimId, Vec<SimId>>
             continue;
         }
         let smith = if has.iter().any(|&r| is_smith(world.sim(r))) { None } else { best_smith(world, members, employer) };
-        let chosen = smith.map(|id| (id, Role::Smith)).or_else(|| best_fighter(world, members, employer).map(|id| (id, Role::Fighter)));
+        let priest = if has.iter().any(|&r| is_priest(world.sim(r))) { None } else { best_priest(world, members, employer) };
+        let (smith, priest) = (smith.map(|id| (id, Role::Smith)), priest.map(|id| (id, Role::Priest)));
+        // The truly devout look for a priest before anyone else.
+        let first = if world.tribe.customs[culture::FAITH] >= belief::DEVOUT { priest.or(smith) } else { smith.or(priest) };
+        let chosen = first.or_else(|| best_fighter(world, members, employer).map(|id| (id, Role::Fighter)));
         let Some((id, role)) = chosen else { continue };
         take_on(world, employer, id, role);
         room -= 1;
@@ -505,6 +537,7 @@ pub fn take_on(world: &mut World, employer: SimId, id: SimId, role: Role) {
     match role {
         Role::Smith => world.stats.specialists.smiths_hired += 1,
         Role::Fighter => world.stats.specialists.fighters_hired += 1,
+        Role::Priest => world.stats.specialists.priests_hired += 1,
     }
 }
 
@@ -553,6 +586,21 @@ fn best_smith(world: &World, members: &[SimId], employer: SimId) -> Option<SimId
     skills::best(world, fed_first(world, able).into_iter(), skills::CRAFTING)
 }
 
+/// Whoever is most given to a faith, where people care for rites: one who
+/// shares the faith of those they would lead, if there is any.
+fn best_priest(world: &World, members: &[SimId], employer: SimId) -> Option<SimId> {
+    if !world.cfg.belief || !belief::wants_priests(&world.tribe) {
+        return None;
+    }
+    let able: Vec<SimId> = candidates(world, members, employer)
+        .filter(|&id| belief::called(world.sim(id)) && world.sim(id).faith == world.tribe.faith)
+        // Work begun for others is finished first.
+        .filter(|&id| world.sim(id).project.is_none_or(|p| p.payer.is_none()))
+        .collect();
+    let calling = |id: SimId| belief::calling(world.sim(id));
+    fed_first(world, able).into_iter().reduce(|a, b| if calling(b) > calling(a) { b } else { a })
+}
+
 /// The strongest whom custom lets fight.
 fn best_fighter(world: &World, members: &[SimId], employer: SimId) -> Option<SimId> {
     let division = world.tribe.customs[culture::DIVISION];
@@ -565,7 +613,8 @@ fn best_fighter(world: &World, members: &[SimId], employer: SimId) -> Option<Sim
 }
 
 /// Specialists let go this month offer their services to the neighbouring
-/// tribes, those with the most food first. Whoever is taken on brings their
+/// tribes, those with the most food first (a priest to those of their own
+/// faith, then to the most devout). Whoever is taken on brings their
 /// household along, and the rest go back to finding food at home. Runs while
 /// every tribe is in its place.
 pub fn seek_service(world: &mut World) {
@@ -593,6 +642,14 @@ pub fn seek_service(world: &mut World) {
             .filter_map(|b| opening(world, &world.tribes[b], id, role).map(|employer| (b, employer)))
             .collect();
         hosts.sort_by(|x, y| reserve(world, y.1).total_cmp(&reserve(world, x.1)));
+        if role == Role::Priest {
+            let faith = world.sim(id).faith;
+            let draw = |b: usize| (world.tribes[b].faith == faith, world.tribes[b].customs[culture::FAITH]);
+            hosts.sort_by(|x, y| {
+                let (x, y) = (draw(x.0), draw(y.0));
+                y.0.cmp(&x.0).then(y.1.total_cmp(&x.1))
+            });
+        }
         for (b, employer) in hosts {
             let chance = welcome(world, &world.tribes[b], employer, id, role);
             if world.specialist_rng.gen_bool(chance) {
@@ -618,6 +675,7 @@ fn opening(world: &World, tribe: &Tribe, id: SimId, role: Role) -> Option<SimId>
     let of_use = match role {
         Role::Smith => crafts(world, id).next().is_some(),
         Role::Fighter => culture::fights(world.sim(id), tribe.customs[culture::DIVISION]) > 0.0,
+        Role::Priest => world.cfg.belief && belief::wants_priests(tribe),
     };
     if tribe.outcast.is_some() || !of_use {
         return None;
@@ -632,21 +690,33 @@ fn opening(world: &World, tribe: &Tribe, id: SimId, role: Role) -> Option<SimId>
         .into_iter()
         .filter(|&e| {
             let theirs = || retained.iter().filter(|s| s.retainer_of == Some(e));
-            // One smith is enough for anyone.
-            can_feed_more(world, tribe, &members, e, theirs().count()) && !(role == Role::Smith && theirs().any(|s| is_smith(s)))
+            // One smith is enough for anyone, and one priest.
+            can_feed_more(world, tribe, &members, e, theirs().count()) && !(role != Role::Fighter && theirs().any(|s| s.role == Some(role)))
         })
         .reduce(|x, y| if reserve(world, y) > reserve(world, x) { y } else { x })
 }
 
 /// Chance that an employer in another tribe takes on a specialist who asks.
 fn welcome(world: &World, tribe: &Tribe, employer: SimId, id: SimId, role: Role) -> f64 {
-    let skill = world.sim(id).skills[if role == Role::Smith { skills::CRAFTING } else { skills::FIGHTING }];
+    let s = world.sim(id);
+    let skill = match role {
+        Role::Smith => s.skills[skills::CRAFTING],
+        Role::Fighter => s.skills[skills::FIGHTING],
+        // They are judged by how devout they are, and how well thought of.
+        Role::Priest => (belief::calling(s) + standing(s) / RANK_STANDING).min(1.0),
+    };
+    let creed = match role {
+        Role::Priest if s.faith == tribe.faith => WELCOME_FAITH,
+        Role::Priest => -WELCOME_FAITH,
+        _ => 0.0,
+    };
     let known = tribe.members.iter().map(|&m| world.sim(m)).filter(|s| s.alive).fold(0, |all, s| all | s.knows);
     let new_craft = role == Role::Smith && crafts(world, id).any(|a| !tech::knows(known, a.tech()));
     let chance = WELCOME
         + WELCOME_OPEN * intertribal::openness(world, employer)
         + WELCOME_SKILL * skill as f64
-        + if new_craft { WELCOME_CRAFT } else { 0.0 };
+        + if new_craft { WELCOME_CRAFT } else { 0.0 }
+        + creed;
     chance.clamp(0.0, 1.0)
 }
 
@@ -661,6 +731,7 @@ fn enter_abroad(world: &mut World, (a, b): (usize, usize), household: &[SimId], 
     let trade = match role {
         Role::Smith => "smith",
         Role::Fighter => "fighter",
+        Role::Priest => "priest",
     };
     let text = format!("{}, a {trade} of the {}, went to serve {} of the {}", person(id), people(from), person(employer), people(to));
     world.chronicle(ChronicleKind::Tribe, 1, from, text);
@@ -747,6 +818,7 @@ mod tests {
             turf: true,
             tributaries: true,
             specialists: false,
+            belief: false,
         }
     }
 

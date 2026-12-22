@@ -204,7 +204,7 @@ fn near(world: &World, t: usize, at: usize, reach: usize) -> Vec<SimId> {
     let division = world.tribes[t].customs[culture::DIVISION];
     let could = |id: &SimId| {
         let s = world.sim(*id);
-        let fit = s.alive && s.is_adult() && !s.sits_out && culture::fights(s, division) > 0.0;
+        let fit = s.alive && s.is_adult() && specialists::goes_to_war(s) && culture::fights(s, division) > 0.0;
         fit && s.camp != camp::NO_CAMP && camp::distance(world, at, s.camp) <= reach
     };
     world.tribes[t].members.iter().copied().filter(could).collect()
@@ -836,6 +836,28 @@ mod tests {
         assert!(w.tribes[1].members.iter().any(|&id| w.sim(id).is_adult()));
         assert!(call_attackers(&mut w, 0, foe, 2).is_empty());
         assert_eq!((w.stats.tribute.answered, w.stats.tribute.refused), (0, 0));
+    }
+
+    #[test]
+    fn priests_answer_no_call() {
+        for seed in 0..20 {
+            let mut w = levy_world(seed, true);
+            let (lord, foe, strong) = (w.tribes[0].id, w.tribes[2].id, defence(&w, 0));
+            let one = near(&w, 1, 2, LEVY_REACH)[0];
+            let levy = levy_help(&w, lord, strong, foe, 2);
+            for id in w.tribes[1].members.clone() {
+                w.sim_mut(id).role = (id != one).then_some(specialists::Role::Priest);
+            }
+            assert_eq!(near(&w, 1, 2, LEVY_REACH), [one]);
+            assert!(levy_help(&w, lord, strong, foe, 2) < levy);
+            let came = if seed % 2 == 0 { call_attackers(&mut w, 0, foe, 2) } else { defenders(&mut w, foe, 0, Some(0)) };
+            assert_eq!(came.iter().flat_map(|x| x.fighters.clone()).collect::<Vec<_>>(), [one]);
+            // Nor does an overlord's priest help to defend a tributary.
+            for id in w.tribes[0].members.clone() {
+                w.sim_mut(id).role = Some(specialists::Role::Priest);
+            }
+            assert!(defenders(&mut w, foe, 1, Some(0)).is_empty());
+        }
     }
 
     #[test]
