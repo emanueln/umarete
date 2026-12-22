@@ -256,26 +256,36 @@ fn keeper(world: &World, id: SimId) -> SimId {
 /// Food per person in each network of a tribe with more than one member, by
 /// whoever keeps its store, and what most people in the tribe have.
 fn networks(world: &World, tribe: &Tribe) -> (BTreeMap<SimId, f32>, f32) {
-    let mut networks: BTreeMap<SimId, (f32, u32)> = Default::default();
-    let mut keepers = Vec::new();
+    // Whose food each of them lives on, and what they put by themself.
+    let mut keepers: Vec<(SimId, f32)> = Vec::with_capacity(tribe.members.len());
     for s in world.tribe_population(tribe).filter(|s| s.alive) {
         let head = if s.is_adult() { s.id } else { s.mother.into_iter().chain(s.father).find(|&p| world.sim(p).alive).unwrap_or(s.id) };
         let keeper = keeper(world, head);
-        let network = networks.entry(keeper).or_default();
-        network.0 += s.store + s.grain;
-        network.1 += 1;
-        keepers.push(keeper);
+        keepers.push((keeper, s.store + s.grain));
     }
-    let each = |(food, n): (f32, u32)| food / n as f32;
-    let mut held: Vec<f32> = keepers.iter().map(|k| each(networks[k])).collect();
-    held.sort_unstable_by(f32::total_cmp);
-    let usual = held.get(held.len() / 2).copied().unwrap_or(0.0);
-    (networks.into_iter().filter(|x| x.1.1 > 1).map(|(k, x)| (k, each(x))).collect(), usual)
+    // Everyone's food is added up in the order of the members.
+    keepers.sort_by_key(|x| x.0);
+    let mut networks: Vec<(SimId, f32, usize)> = keepers
+        .chunk_by(|a, b| a.0 == b.0)
+        .map(|own| (own[0].0, own.iter().fold(0.0, |sum, x| sum + x.1) / own.len() as f32, own.len()))
+        .collect();
+    let shared = networks.iter().filter(|x| x.2 > 1).map(|x| (x.0, x.1)).collect();
+    // What the one in the middle has, of everybody.
+    networks.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
+    let mut before = 0;
+    let middle = networks.iter().find(|x| {
+        before += x.2;
+        before > keepers.len() / 2
+    });
+    (shared, middle.map_or(0.0, |x| x.1))
 }
 
 /// Heads of networks with much more food per person than most in the tribe have.
 fn wealthy(world: &World, tribe: &Tribe) -> Vec<SimId> {
-    let (networks, usual) = networks(world, tribe);
+    wealthy_of(world, networks(world, tribe))
+}
+
+fn wealthy_of(world: &World, (networks, usual): (BTreeMap<SimId, f32>, f32)) -> Vec<SimId> {
     let least = (WEALTHY * usual).max(WELL_OFF);
     networks.into_iter().filter(|&(k, each)| each >= least && world.sim(k).is_adult()).map(|x| x.0).collect()
 }
@@ -521,9 +531,10 @@ pub(crate) fn room(world: &World, cells: &[usize], members: &[SimId], retained: 
 /// a chief whose network does well, then the heads of wealthy networks.
 fn employers(world: &World, tribe: &Tribe) -> Vec<SimId> {
     let chief = tribe.chief.filter(|_| tribe.chiefdom);
-    let provides = |c: &SimId| networks(world, tribe).0.get(c).is_some_and(|&each| each >= WELL_OFF);
+    let networks = networks(world, tribe);
+    let provides = |c: &SimId| networks.0.get(c).is_some_and(|&each| each >= WELL_OFF);
     let mut employers: Vec<SimId> = chief.into_iter().filter(provides).collect();
-    employers.extend(wealthy(world, tribe).into_iter().filter(|&id| Some(id) != chief));
+    employers.extend(wealthy_of(world, networks).into_iter().filter(|&id| Some(id) != chief));
     employers
 }
 
@@ -855,46 +866,13 @@ mod tests {
     use super::*;
     use crate::genes::Trait;
     use crate::network;
-    use crate::politics::ElectionMethod;
     use crate::social::Factions;
     use crate::world::Config;
 
     /// Everything on but specialists. Later additions belong here switched off.
     fn before() -> Config {
         Config {
-            capacity: 675.0,
-            grid: 12,
-            founding_tribes: 4,
-            starting_population: 20,
             years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: true,
-            crime: true,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: true,
-            camps: true,
-            restraint: true,
-            war_prep: true,
-            fire: true,
-            husbandry: true,
-            nutrition: true,
-            disease: true,
-            lactase: true,
-            skills: true,
-            soil: true,
-            ancestors: true,
-            breakups: true,
-            joining: true,
-            outcasts: true,
-            crews: true,
-            bosses: true,
-            crackdowns: true,
-            turf: true,
-            tributaries: true,
             specialists: false,
             belief: false,
             writing: false,
@@ -906,6 +884,7 @@ mod tests {
             tongues: false,
             trade: false,
             bandits: false,
+            ..Config::default()
         }
     }
 

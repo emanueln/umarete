@@ -776,52 +776,7 @@ mod tests {
 
     /// Six fed adults, no spoilage, everyone their own head and keeping their food.
     fn world() -> (World, Vec<SimId>) {
-        let cfg = Config {
-            capacity: 300.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 6,
-            years: 0,
-            election: politics::ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: false,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.0,
-            farming: true,
-            farming_tribes: 0,
-            depletion: false,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { capacity: 300.0, starting_population: 6, election: politics::ElectionMethod::Tournament, spoilage: 0.0, ..Config::bare() };
         let mut w = World::new(cfg, 5);
         w.activate(0);
         let m = w.tribe.members.clone();

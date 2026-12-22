@@ -297,7 +297,7 @@ pub fn dependents(world: &World, head: SimId) -> Vec<SimId> {
     };
     let mut all: Vec<SimId> = world.bound.iter().copied().filter(fed).collect();
     for i in 0..all.len() {
-        for child in farm::young(world, all[i]).collect::<Vec<_>>() {
+        for child in farm::young(world, all[i]) {
             if !all.contains(&child) && with_us(child) {
                 all.push(child);
             }
@@ -821,8 +821,12 @@ pub fn month(world: &mut World) {
 
 /// The bound of the active tribe.
 fn held_here(world: &World) -> Vec<SimId> {
-    let here: std::collections::HashSet<SimId> = world.tribe.members.iter().copied().collect();
-    world.bound.iter().copied().filter(|id| here.contains(id) && world.sim(*id).alive && world.sim(*id).bond.is_some()).collect()
+    if world.bound.is_empty() {
+        return Vec::new();
+    }
+    let mut here = world.tribe.members.clone();
+    here.sort_unstable();
+    world.bound.iter().copied().filter(|id| world.sim(*id).alive && world.sim(*id).bond.is_some() && here.binary_search(id).is_ok()).collect()
 }
 
 fn keep_company(world: &mut World) {

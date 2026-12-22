@@ -164,57 +164,11 @@ pub fn busiest_tenth(world: &World) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::politics::ElectionMethod;
     use crate::tech::Tech;
     use crate::world::Config;
 
     fn world() -> (World, Vec<SimId>) {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 6,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: false,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: true,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: false,
-            husbandry: true,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: true,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { starting_population: 6, depletion: true, fire: false, husbandry: true, skills: true, ..Config::bare() };
         let mut w = World::new(cfg, 5);
         w.activate(0);
         let m = w.tribe.members.clone();

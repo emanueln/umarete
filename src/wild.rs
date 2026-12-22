@@ -345,11 +345,14 @@ pub fn efforts_by_source(world: &World, members: &[SimId]) -> [f32; SOURCES] {
     std::array::from_fn(|k| efforts.iter().map(|e| e[k]).sum())
 }
 
-/// Food a source on a parcel has to give this month. Burned land offers more
+/// Food each source on a parcel has to give this month. Burned land offers more
 /// of what regrows and what the fire drew in, fading as the pulse expires.
-fn offer(land: &Land, wild: &Wild, c: usize, k: usize) -> f32 {
-    let pulse = 1.0 + BURN_OFFER[k] * burn_frac(land, c);
-    sustainable(land, wild, c, k) * land.weather[c] * ABUNDANCE[k] * wild.stock[c][k] * (1.0 - wild.picked[c][k]) * pulse
+fn offers(land: &Land, wild: &Wild, c: usize) -> [f32; SOURCES] {
+    let (area, burn) = (land.wild_area(c), burn_frac(land, c));
+    std::array::from_fn(|k| {
+        let pulse = 1.0 + BURN_OFFER[k] * burn;
+        area * wild.mix[c][k] * FOOD_PER_CAPACITY * land.weather[c] * ABUNDANCE[k] * wild.stock[c][k] * (1.0 - wild.picked[c][k]) * pulse
+    })
 }
 
 /// What a parcel has to give foragers of the active tribe now, of everything:
@@ -359,7 +362,7 @@ pub fn standing(world: &World, c: usize) -> f32 {
         return 0.0;
     }
     match &world.land.wild {
-        Some(wild) => (0..SOURCES).map(|k| offer(&world.land, wild, c, k)).sum(),
+        Some(wild) => offers(&world.land, wild, c).iter().sum(),
         None => world.land.wild_capacity(&[c]),
     }
 }
@@ -370,29 +373,48 @@ pub fn pressed(world: &World, others: &[(usize, usize)]) -> Vec<[f32; SOURCES]> 
     world.tribe.cells.iter().map(|&c| std::array::from_fn(|k| on(c, k))).collect()
 }
 
+/// What the active tribe's ground has to give this month, wherever a camp stands.
+pub enum Ground {
+    /// All of it together, where wild food doesn't run out.
+    Whole(f32),
+    /// What each source offers on each of the tribe's parcels, this season; none
+    /// on those sacred to them.
+    Parcels(Vec<Option<[f32; SOURCES]>>),
+}
+
+pub fn ground(world: &World) -> Ground {
+    let cells = &world.tribe.cells;
+    let season = world.land.season_of(cells, world.month);
+    match &world.land.wild {
+        None => Ground::Whole((world.land.wild_capacity(&belief::open_ground(&world.tribe)) * food::FOOD_PER_CAPACITY * season).max(0.01)),
+        Some(wild) => {
+            let offered = |&c: &usize| (!world.tribe.groves.contains(&c)).then(|| offers(&world.land, wild, c).map(|x| x * season));
+            Ground::Parcels(cells.iter().map(offered).collect())
+        }
+    }
+}
+
 /// Wild food `people` could expect in a month from a camp on a parcel, for this
 /// much effort, getting this share of its time to foraging: from the ground in
 /// reach, less what other camps take of it (`pressed`).
-pub fn expected(world: &World, efforts: &[f32; SOURCES], time: f32, camp: usize, people: usize, pressed: &[[f32; SOURCES]]) -> f32 {
-    let cells = &world.tribe.cells;
-    let season = world.land.season_of(cells, world.month);
-    let Some(wild) = &world.land.wild else {
-        let offered = (world.land.wild_capacity(&belief::open_ground(&world.tribe)) * food::FOOD_PER_CAPACITY * season).max(0.01);
-        return offered * taken_of(efforts[0] * time / offered);
+pub fn expected(world: &World, ground: &Ground, efforts: &[f32; SOURCES], time: f32, camp: usize, people: usize, pressed: &[[f32; SOURCES]]) -> f32 {
+    let parcels = match ground {
+        Ground::Whole(offered) => return offered * taken_of(efforts[0] * time / offered),
+        Ground::Parcels(parcels) => parcels,
     };
+    let mut ours: Vec<(f32, f32)> = Vec::with_capacity(parcels.len());
     (0..SOURCES)
         .map(|k| {
             // Our share of what each parcel in reach offers, and how near it is.
-            let ours: Vec<(f32, f32)> = cells
-                .iter()
-                .zip(pressed)
-                .map(|(&c, others)| (c, camp::pull(world, camp, c, k), others[k]))
-                .filter(|x| x.1 > 0.0 && !world.tribe.groves.contains(&x.0))
-                .map(|(c, pull, others)| {
-                    let share = people as f32 * pull / (people as f32 * pull + others);
-                    (offer(&world.land, wild, c, k) * season * share, pull)
-                })
-                .collect();
+            ours.clear();
+            for ((&c, offered), others) in world.tribe.cells.iter().zip(parcels).zip(pressed) {
+                let Some(offered) = offered else { continue };
+                let pull = camp::pull(world, camp, c, k);
+                if pull > 0.0 {
+                    let share = people as f32 * pull / (people as f32 * pull + others[k]);
+                    ours.push((offered[k] * share, pull));
+                }
+            }
             let total: f32 = ours.iter().map(|(o, pull)| o * pull).sum();
             if total <= 0.0 {
                 return 0.0;
@@ -435,13 +457,12 @@ pub fn harvest(world: &mut World, members: &[SimId], work: &[f32], hauls: &mut [
     let mut returns = [0.0f32; SOURCES];
     // What outcasts take from ground others hold, who notice.
     let mut missed: Vec<(usize, f32)> = Vec::new();
+    // Taking from one source leaves the others as they were.
+    let offered: Vec<Option<[f32; SOURCES]>> =
+        world.tribe.cells.iter().map(|&c| (!world.tribe.groves.contains(&c)).then(|| offers(land, &wild, c))).collect();
     for k in 0..SOURCES {
-        let on_offer: Vec<(usize, f32)> = world
-            .tribe
-            .cells
-            .iter()
-            .map(|&c| (c, if world.tribe.groves.contains(&c) { 0.0 } else { offer(land, &wild, c, k) * season * niches }))
-            .collect();
+        let on_offer: Vec<(usize, f32)> =
+            world.tribe.cells.iter().zip(&offered).map(|(&c, o)| (c, o.map_or(0.0, |o| o[k] * season * niches))).collect();
         let worked: Vec<f32> = efforts.iter().zip(&reach).map(|(e, r)| e[k] * r).collect();
         let effort: f32 = worked.iter().sum();
         // Foragers go where a day out from their camp brings most, so the
@@ -557,7 +578,7 @@ fn stores_wild_grain(world: &World, id: SimId) -> bool {
     s.is_adult()
         && tech::knows(s.knows, Tech::GrindingStone)
         && s.fields.is_empty()
-        && marriage::spouses(s).iter().all(|&p| world.sim(p).fields.is_empty())
+        && marriage::mates(s).all(|p| world.sim(p).fields.is_empty())
         && !farm::keeps_seed(world, &[marriage::spouses(s), vec![id]].concat())
 }
 
@@ -575,57 +596,11 @@ fn balance(world: &World, members: &[SimId], efforts: &[[f32; SOURCES]]) -> f32 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::politics::ElectionMethod;
     use crate::sim::Sex;
     use crate::world::Config;
 
     fn world(people: u32) -> (World, Vec<SimId>) {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: people,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: false,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: false,
-            farming_tribes: 0,
-            depletion: true,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { starting_population: people, farming: false, depletion: true, ..Config::bare() };
         let mut w = World::new(cfg, 5);
         w.activate(0);
         let m = w.tribe.members.clone();
@@ -767,8 +742,8 @@ mod tests {
         {
             let wild = w.land.wild.as_mut().unwrap();
             wild.stock[c] = [0.4, 0.4, 0.4];
-            for n in &around {
-                wild.stock[*n] = [1.0, 1.0, 1.0];
+            for n in around {
+                wild.stock[n] = [1.0, 1.0, 1.0];
             }
         }
         assert!(apply_burn(&mut w.land, c));
@@ -869,7 +844,7 @@ mod tests {
     #[test]
     fn picked_over_ground_is_back_within_a_year() {
         let (mut w, _) = world(4);
-        let on_offer = |w: &World| offer(&w.land, w.land.wild.as_ref().unwrap(), 4, PLANTS);
+        let on_offer = |w: &World| offers(&w.land, w.land.wild.as_ref().unwrap(), 4)[PLANTS];
         w.land.wild.as_mut().unwrap().picked[4] = [0.8; SOURCES];
         let stripped = on_offer(&w);
         (0..12).for_each(|_| regrow(&mut w.land));

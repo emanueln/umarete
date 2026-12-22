@@ -666,7 +666,7 @@ pub(crate) mod tests {
         assert!((lean(&mut w, m[6], m[1]) - (1.0 - LEAN)).abs() < 1e-6, "a weak judge");
         assert_eq!(lean(&mut w, m[6], m[7]), 1.0, "an outsider has nobody");
         w.sim_mut(m[2]).patron = Some(m[1]);
-        assert_eq!(heir(&w, &w.crews[c].members[1..].to_vec()), Some(m[1]), "whom others answer to");
+        assert_eq!(heir(&w, &w.crews[c].members[1..]), Some(m[1]), "whom others answer to");
         assert!(!followers(&w, &m, m[1]).contains(&m[0]));
     }
 

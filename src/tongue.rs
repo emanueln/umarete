@@ -496,7 +496,7 @@ pub fn independence_stage(world: &mut World, f: &Factions) -> bool {
             continue;
         }
         let Some(b) = warbands::war_party(world, s.id) else { continue };
-        if !(camp::gathered(world) || camp::same(world, s.id, f.adults[chief])) {
+        if !(camp::same(world, s.id, f.adults[chief]) || camp::gathered(world)) {
             continue;
         }
         let unbeliever = same_faith(world, s.faith, faith) == Some(false);

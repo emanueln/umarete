@@ -899,7 +899,7 @@ fn challenge_stage(world: &mut World, f: &Factions) -> bool {
         let inside = f.patron[i] != social::NONE;
         let boss = if inside { Some(f.patron[i] as usize) } else { chief };
         let Some(boss) = boss.filter(|&b| b != i) else { continue };
-        if !world.sim(id).alive || !world.sim(f.adults[boss]).alive || !(camp::gathered(world) || camp::same(world, id, f.adults[boss])) {
+        if !world.sim(id).alive || !world.sim(f.adults[boss]).alive || !(camp::same(world, id, f.adults[boss]) || camp::gathered(world)) {
             continue;
         }
         // A rebel takes their own followers out of the boss's side, and loyalty
@@ -937,7 +937,7 @@ fn coup_stage(world: &mut World, f: &Factions) -> bool {
     let chief_id = f.adults[chief];
     for i in (0..f.len()).filter(|&i| i != chief) {
         let id = f.adults[i];
-        if world.sim(id).sits_out || warbands::war_party(world, id).is_none() || !world.sim(chief_id).alive || !(camp::gathered(world) || camp::same(world, id, chief_id)) {
+        if world.sim(id).sits_out || warbands::war_party(world, id).is_none() || !world.sim(chief_id).alive || !(camp::same(world, id, chief_id) || camp::gathered(world)) {
             continue;
         }
         let (own, opposition) = captains_odds(world, f, i, chief);
@@ -1240,52 +1240,7 @@ mod tests {
     use crate::world::Config;
 
     fn world(election: ElectionMethod, population: u32) -> World {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 8,
-            founding_tribes: 1,
-            starting_population: population,
-            years: 0,
-            election,
-            forced_policy: None,
-            challenges: true,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: false,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { grid: 8, starting_population: population, election, challenges: true, ..Config::bare() };
         let mut w = World::new(cfg, 42);
         w.activate(0);
         w.tribe.customs[culture::DIVISION] = 0.0;

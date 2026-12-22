@@ -210,14 +210,19 @@ fn fit(world: &World, id: SimId) -> bool {
 /// Those of a warband who can fight today and live where their captain does,
 /// the captain included. (Everyone's tribe is as of the start of the month.)
 pub fn warriors(world: &World, b: usize) -> Vec<SimId> {
+    warriors_of(world, b).collect()
+}
+
+/// The same, one by one.
+pub fn warriors_of(world: &World, b: usize) -> impl Iterator<Item = SimId> + '_ {
     let band = &world.warbands[b];
     let home = world.sim(band.captain).tribe;
-    band.members.iter().copied().filter(|&m| fit(world, m) && world.sim(m).tribe == home).collect()
+    band.members.iter().copied().filter(move |&m| world.sim(m).tribe == home && fit(world, m))
 }
 
 /// The warband someone leads, if it is enough of one to be reckoned with.
 pub fn war_party(world: &World, captain: SimId) -> Option<usize> {
-    led_by(world, captain).filter(|&b| warriors(world, b).len() >= WAR_PARTY)
+    led_by(world, captain).filter(|&b| warriors_of(world, b).count() >= WAR_PARTY)
 }
 
 /// Fighting ability as others see it: strength, skill and gear, and fame.

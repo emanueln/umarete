@@ -116,11 +116,10 @@ pub fn exchange_stage(world: &mut World) {
         }
     }
 
-    let centres: Vec<Option<(f32, f32)>> = world.tribes.iter().map(|t| world.land.centre(&t.cells)).collect();
-    let distance = |a: usize, b: usize| match (centres[a], centres[b]) {
-        (Some((ax, ay)), Some((bx, by))) => ((ax - bx).powi(2) + (ay - by).powi(2)).sqrt(),
-        _ => f32::INFINITY,
-    };
+    // How far apart each pair of tribes lives, as the month finds them.
+    let n = world.tribes.len();
+    let gaps: Vec<f32> = (0..n * n).map(|i| world.land.gap(&world.tribes[i / n].cells, &world.tribes[i % n].cells)).collect();
+    let distance = |a: usize, b: usize| gaps[a * n + b];
 
     // New partnerships: two adults of tribes within reach meet, more often
     // the closer the tribes are, and each agrees as far as they are generous.
@@ -261,52 +260,7 @@ mod tests {
 
     #[test]
     fn a_hungry_sim_is_fed_by_a_partner_abroad() {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 4,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: true,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: false,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { starting_population: 4, challenges: true, ..Config::bare() };
         let mut w = World::new(cfg, 3);
         let mut other = Tribe::new(1, ElectionMethod::Tournament);
         other.members = w.tribes[0].members.split_off(2);
@@ -360,52 +314,7 @@ mod tests {
 
     #[test]
     fn partners_repay_debts_and_tire_of_takers() {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 2,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: true,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: false,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { starting_population: 2, challenges: true, ..Config::bare() };
         let mut w = World::new(cfg, 3);
         let (a, b) = (w.tribes[0].members[0], w.tribes[0].members[1]);
         for id in [a, b] {

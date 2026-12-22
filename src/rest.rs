@@ -60,16 +60,27 @@ struct Share {
     hungry: bool,
 }
 
+/// Who shares what each of `members` brings home (see `sharers`).
+pub fn sharing(world: &World, members: &[SimId]) -> Vec<SimId> {
+    let mut sorted = members.to_vec();
+    sorted.sort_unstable();
+    let followed = |&m: &SimId| world.sim(m).patron.filter(|&p| p != m && world.sim(m).is_adult());
+    let mut leaders: Vec<SimId> = members.iter().filter_map(followed).collect();
+    leaders.sort_unstable();
+    leaders.dedup();
+    members.iter().map(|&id| sharers(world, &sorted, &leaders, id)).collect()
+}
+
 /// Who shares what `id` brings home: their network if it pools, else their
-/// household.
-pub fn sharers(world: &World, members: &[SimId], id: SimId) -> SimId {
+/// household. `leaders` are those whom any grown-up of the `members` follows.
+fn sharers(world: &World, members: &[SimId], leaders: &[SimId], id: SimId) -> SimId {
     let here = |p: SimId| world.sim(p).alive && members.binary_search(&p).is_ok();
     // The bound live by their holder's household.
     let id = world.sim(id).bond.map(|b| b.holder).filter(|&h| here(h) && camp::within_reach(world, id, h)).unwrap_or(id);
     let s = world.sim(id);
     let id = if s.is_adult() { id } else { [s.mother, s.father].into_iter().flatten().find(|&p| here(p)).unwrap_or(id) };
     let head = camp::leader_of(world, id);
-    let pooling = head != id || members.iter().any(|&m| m != id && world.sim(m).patron == Some(id) && world.sim(m).is_adult());
+    let pooling = head != id || leaders.binary_search(&id).is_ok();
     if pooling && here(head) && politics::policy_of(world, head) != Policy::Merit {
         return head;
     }
@@ -83,10 +94,8 @@ pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
     if !world.cfg.restraint {
         return vec![1.0; members.len()];
     }
-    let mut sorted = members.to_vec();
-    sorted.sort_unstable();
     let season = world.land.season_of(&world.tribe.cells, world.month);
-    let keys: Vec<SimId> = members.iter().map(|&id| sharers(world, &sorted, id)).collect();
+    let keys = sharing(world, members);
     let mut shares: std::collections::BTreeMap<SimId, Share> = Default::default();
     for (&id, &key) in members.iter().zip(&keys) {
         let s = world.sim(id);
@@ -357,7 +366,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         let camp = s0.camp;
         // Only a town has the people for real walls.
         let (fort_cap, workshop) = (urban::fort_cap(world, camp), urban::workshop(world, camp));
-        let (iron, masonry) = (tech::iron_tools(world, id), tech::mason_pace(world, id));
+        let iron = tech::iron_tools(world, id);
         let fort_now = if world.cfg.camps && camp != camp::NO_CAMP {
             world.land.fort.get(camp).copied().unwrap_or(0.0).clamp(0.0, fort_cap)
         } else {
@@ -365,7 +374,8 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         };
         let knows_fort = tech::knows(s0.knows, tech::Tech::Fortification);
         // Outcasts wall nothing in: the ground is not theirs.
-        let walls = world.cfg.camps && world.tribe.outcast.is_none();
+        let walls = world.cfg.camps && world.tribe.outcast.is_none() && knows_fort && fort_now < fort_cap;
+        let masonry = if walls { tech::mason_pace(world, id) } else { 1.0 };
         world.sim_mut(id).free_time = free;
         world.stats.free_time += free as f64;
         if is_farmer {
@@ -379,7 +389,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         let free = site.map_or(free, |site| free - belief::build(world, id, free, site));
         let free = free - urban::build(world, id, free);
         // The sworn drill together, if there is anyone to drill with.
-        let sworn = warbands::of(world, id).filter(|&b| warbands::warriors(world, b).len() >= 2);
+        let sworn = warbands::of(world, id).filter(|&b| warbands::warriors_of(world, b).count() >= 2);
         if !world.cfg.war_prep {
             continue;
         }
@@ -443,8 +453,6 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             && !clerk
             && walls
             && camp != camp::NO_CAMP
-            && knows_fort
-            && fort_now < fort_cap
         {
             let needed = urban::wall_needs(fort_now, fort_cap);
             fort_built = (free_left * FORT_SHARE).min(needed / masonry);
@@ -525,56 +533,10 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::politics::ElectionMethod;
     use crate::world::Config;
 
     fn world() -> (World, Vec<SimId>) {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 6,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: false,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: true,
-            camps: false,
-            restraint: true,
-            war_prep: true,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { starting_population: 6, depletion: true, restraint: true, war_prep: true, ..Config::bare() };
         let mut w = World::new(cfg, 4);
         w.activate(0);
         let m = w.tribe.members.clone();

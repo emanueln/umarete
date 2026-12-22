@@ -292,52 +292,7 @@ mod tests {
 
     #[test]
     fn pregnant_and_nursing_women_want_work_divided() {
-        let cfg = crate::world::Config {
-            capacity: 100.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 1,
-            years: 0,
-            election: crate::politics::ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: false,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: false,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = crate::world::Config { starting_population: 1, ..crate::world::Config::bare() };
         let mut w = World::new(cfg, 1);
         w.activate(0);
         let id = w.tribe.members[0];

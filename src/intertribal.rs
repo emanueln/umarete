@@ -53,10 +53,10 @@ const WARLORD_RATE: f32 = 0.002;
 /// Drive a warband at full cohesion adds to a chief's own.
 const WARBAND_DRIVE: f64 = 0.25;
 /// Share of the food in the nearest camp that a warband takes along from a
-/// victory in the field, the most each fighter carries, and how near it must be.
+/// victory in the field, and the most each fighter carries. The camp must be
+/// within `camp::FIELD_REACH`.
 const FIELD_SHARE: f32 = 0.2;
 const FIELD_CARRY: f32 = 1.0;
-const FIELD_REACH: usize = 2;
 /// Defenders fighting on home ground count for this much more.
 const HOME_ADVANTAGE: f32 = 1.25;
 /// Extra defending combat power at a fully palisaded camp: +30%.
@@ -384,33 +384,35 @@ fn fort_multiplier(fort: f32) -> f32 {
 /// Average palisade strength where a tribe's fighting adults are camped,
 /// weighted by their combat power.
 fn tribe_fort(world: &World, t: usize) -> f32 {
-    if !world.cfg.camps || !world.cfg.war_prep {
-        return 0.0;
-    }
+    militia(world, t).1
+}
+
+/// Strength of those in a tribe who would fight but don't live by it, and how
+/// strong the palisades are where all its fighting adults camp (see `tribe_fort`).
+fn militia(world: &World, t: usize) -> (f32, f32) {
+    let walls = world.cfg.camps && world.cfg.war_prep;
     let division = world.tribes[t].customs[culture::DIVISION];
-    let (mut sum, mut weight) = (0.0f32, 0.0f32);
-    for &id in &world.tribes[t].members {
-        let s = world.sim(id);
+    let (mut strength, mut sum, mut weight) = (0.0f32, 0.0f32, 0.0f32);
+    for s in world.tribes[t].members.iter().map(|&id| world.sim(id)) {
         if s.alive && s.is_adult() && specialists::goes_to_war(s) {
             let power = social::fighting_power(s, division);
-            sum += camp::fort(world, s.camp) * power;
-            weight += power;
+            if !specialists::is_fighter(s) {
+                strength += power * warbands::expected_bonus(world, s);
+            }
+            if walls {
+                sum += camp::fort(world, s.camp) * power;
+                weight += power;
+            }
         }
     }
-    if weight > 0.0 { sum / weight } else { 0.0 }
+    (strength, if weight > 0.0 { sum / weight } else { 0.0 })
 }
 
 /// Strength a tribe can expect to field in its own defence.
 pub(crate) fn defence(world: &World, t: usize) -> f32 {
     let turnout = defence_turnout(world.tribes[t].cohesion) * ancestors::stand(ancestors::hold_of_camps(world, &world.tribes[t]));
-    let power: f32 = world.tribes[t]
-        .members
-        .iter()
-        .map(|&id| world.sim(id))
-        .filter(|s| s.alive && s.is_adult() && specialists::goes_to_war(s) && !specialists::is_fighter(s))
-        .map(|s| social::fighting_power(s, world.tribes[t].customs[culture::DIVISION]) * warbands::expected_bonus(world, s))
-        .sum();
-    (power * turnout + standing_fighters(world, t)) * HOME_ADVANTAGE * fort_multiplier(tribe_fort(world, t))
+    let (power, fort) = militia(world, t);
+    (power * turnout + standing_fighters(world, t)) * HOME_ADVANTAGE * fort_multiplier(fort)
 }
 
 /// Strength of those in a tribe who live by fighting, who all turn out.
@@ -769,11 +771,11 @@ fn warlord_stage(world: &mut World) {
         // The tribe may have been conquered, or its chief killed, this month.
         let chief = world.tribes[a].chief.filter(|&c| world.sim(c).alive && specialists::goes_to_war(world.sim(c)));
         let Some(leader) = chief.filter(|_| !world.tribes[a].members.is_empty() && world.tribes[a].outcast.is_none()) else { continue };
-        let Some(band) = warbands::war_party(world, leader) else { continue };
         let ambition = world.sim(leader).t(Trait::Ambition);
         if ambition < WARLORD_AMBITION {
             continue;
         }
+        let Some(band) = warbands::war_party(world, leader) else { continue };
         let id = world.tribes[a].id;
         let own_defence = defence(world, a);
         let own_band = self::band(world, a, own_defence);
@@ -1221,7 +1223,7 @@ fn carry_off(world: &mut World, victims: &[SimId], leader: SimId, party: &[SimId
 /// A warband that won ground takes what it can from the camp nearest to it.
 fn field_plunder(world: &mut World, b: usize, cell: usize, leader: SimId, party: &[SimId]) {
     let camps = world.tribe_population(&world.tribes[b]).map(|s| s.camp).filter(|&c| c != camp::NO_CAMP);
-    let nearest = camps.map(|c| (camp::distance(world, cell, c), c)).min().filter(|x| x.0 <= FIELD_REACH);
+    let nearest = camps.map(|c| (camp::distance(world, cell, c), c)).min().filter(|x| x.0 <= camp::FIELD_REACH);
     if let Some((_, at)) = nearest {
         let victims = in_camp(world, b, Some(at));
         carry_off(world, &victims, leader, party, FIELD_SHARE, FIELD_CARRY);
@@ -1245,9 +1247,12 @@ fn camp_raided(world: &World, t: usize) -> Option<usize> {
 
 /// The camp where most of a tribe lives.
 pub(crate) fn main_camp(world: &World, t: usize) -> Option<usize> {
-    let mut people: std::collections::BTreeMap<usize, usize> = Default::default();
+    let mut people: Vec<(usize, usize)> = Vec::new();
     for s in world.tribe_population(&world.tribes[t]).filter(|s| s.camp != camp::NO_CAMP) {
-        *people.entry(s.camp).or_default() += 1;
+        match people.iter_mut().find(|x| x.0 == s.camp) {
+            Some(camp) => camp.1 += 1,
+            None => people.push((s.camp, 1)),
+        }
     }
     people.into_iter().max_by_key(|&(cell, n)| (n, std::cmp::Reverse(cell))).map(|x| x.0)
 }
@@ -1902,52 +1907,7 @@ mod tests {
 
     /// Two tribes of 10: tribe 0 crammed onto the best parcel, tribe 1 holding all the rest.
     fn two_tribes() -> World {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 20,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: true,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: false,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { challenges: true, ..Config::bare() };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
         let mut other = Tribe::new(1, ElectionMethod::Tournament);
@@ -2358,52 +2318,7 @@ mod tests {
     }
 
     fn lineage_world(month: u32) -> World {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 2,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: true,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: false,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { starting_population: 2, challenges: true, ..Config::bare() };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();
         w.lineage.clear();
@@ -2621,7 +2536,7 @@ mod tests {
         let (usual, want) = land_motive(&w, 0, 1).unwrap();
         let home = w.tribes[0].cells[0];
         let lost = w.land.neighbours(home).into_iter().filter(|&c| c != usual).min_by(|&a, &b| w.land.worth(a).total_cmp(&w.land.worth(b))).unwrap();
-        w.land.fertility[lost] = w.land.fertility[usual] * 0.8;
+        w.land.fertility.set(lost, w.land.fertility[usual] * 0.8);
         bury_many(&mut w, lost);
         let (cell, more) = land_motive(&w, 0, 1).unwrap();
         assert_eq!(cell, lost, "though it is poorer");

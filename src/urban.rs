@@ -167,7 +167,7 @@ pub fn month(world: &mut World) {
     if !on(world) {
         return;
     }
-    let camps = disease::camps(world);
+    let camps = camp::all_camps(world);
     if !world.cfg.disease {
         disease::waste(world, &camps);
     }

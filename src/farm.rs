@@ -199,13 +199,13 @@ pub fn overgrown(resting: &[Resting]) -> f32 {
 /// Plots on a parcel go back to the wild.
 pub fn lay_down(land: &mut Land, cell: usize, plots: u32, soil: Option<f32>) {
     let Some(soil) = soil.filter(|_| plots > 0) else { return };
-    match land.resting[cell].iter_mut().find(|r| r.months == 0 && (r.soil - soil).abs() < 0.05) {
+    land.resting.change(cell, |resting| match resting.iter_mut().find(|r| r.months == 0 && (r.soil - soil).abs() < 0.05) {
         Some(r) => {
             r.soil = (r.plots as f32 * r.soil + plots as f32 * soil) / (r.plots + plots) as f32;
             r.plots += plots;
         }
-        None => land.resting[cell].push(Resting { plots, soil, months: 0 }),
-    }
+        None => resting.push(Resting { plots, soil, months: 0 }),
+    });
 }
 
 /// The best ground left to clear on a parcel: how many plots, their soil, and
@@ -220,23 +220,28 @@ fn ground(land: &Land, cell: usize) -> (u32, f32, Option<usize>) {
     best.map_or((room, 1.0, None), |i| (room.min(land.resting[cell][i].plots), land.resting[cell][i].soil, Some(i)))
 }
 
+/// What a parcel's fertility does for its crops (see `land::Fertility`).
+pub fn fertile(fertility: f32) -> f32 {
+    fertility.to_the(CROP_FERTILITY)
+}
+
 /// What a parcel's crops yield relative to an average parcel in an average year.
-pub fn crop_yield(fertility: f32, weather: f32) -> f32 {
-    fertility.to_the(CROP_FERTILITY) * (1.0 + CROP_WEATHER * (weather - 1.0)).max(0.0)
+pub fn crop_yield(land: &Land, cell: usize, weather: f32) -> f32 {
+    land.fertility.crops(cell) * (1.0 + CROP_WEATHER * (weather - 1.0)).max(0.0)
 }
 
 /// The same for a household, by what it knows: irrigated fields yield more and
 /// suffer less in a dry year, and a calendar tells when to sow (kept by one of
 /// its own, or by whoever does in the tribe: see `tech::guided`).
-fn crop_yield_for(world: &World, adults: &[SimId]) -> impl Fn(f32, f32) -> f32 + use<> {
+fn crop_yield_for(world: &World, adults: &[SimId]) -> impl Fn(&Land, usize, f32) -> f32 + use<> {
     let irrigates = tech::any_masters(world, adults, Tech::Irrigation);
     let timed = tech::guided(world, adults, Tech::Calendar);
-    move |fertility, weather| {
+    move |land, cell, weather| {
         let mut yielded = if irrigates {
             let felt = if weather < 1.0 { 1.0 + DROUGHT_LEFT * (weather - 1.0) } else { weather };
-            IRRIGATED * crop_yield(fertility, felt)
+            IRRIGATED * crop_yield(land, cell, felt)
         } else {
-            crop_yield(fertility, weather)
+            crop_yield(land, cell, weather)
         };
         if timed {
             yielded *= WELL_TIMED;
@@ -327,7 +332,7 @@ pub fn start_farming(world: &mut World, t: usize) {
             let Some(cell) = best_open(world) else { break };
             let plots = left.min(world.land.room(cell));
             let mut field = Field { cell, plots, sown, growth: 0.0, seed: FOUNDING_SEED, density: 1.0, manure: 0.0, soil, titled: false, fallow: 0 };
-            let month = camp::field_walk(world, cell) * field.richness() * crop_yield(world.land.fertility[cell], world.land.weather[cell]);
+            let month = camp::field_walk(world, cell) * field.richness() * crop_yield(&world.land, cell, world.land.weather[cell]);
             field.growth = sown.unwrap_or(0) as f32 * month / GROWING as f32;
             world.land.plots[cell] += plots;
             world.land.crops[cell] += field.worth();
@@ -358,14 +363,14 @@ pub fn household(world: &World, id: SimId) -> Option<Vec<SimId>> {
         return None;
     }
     let mut adults = vec![id];
-    adults.extend(marriage::spouses(s).into_iter().filter(|&p| world.sim(p).alive && !gone(p)));
+    adults.extend(marriage::mates(s).filter(|&p| world.sim(p).alive && !gone(p)));
     Some(adults)
 }
 
 /// Who keeps the grain a sim lives off: themself or a spouse, if either has any.
 pub fn grain_keeper(world: &World, id: SimId) -> Option<SimId> {
     std::iter::once(id)
-        .chain(marriage::spouses(world.sim(id)))
+        .chain(marriage::mates(world.sim(id)))
         .find(|&k| world.sim(k).alive && world.sim(k).grain > 0.0)
 }
 
@@ -406,7 +411,7 @@ pub fn cut_crop(world: &mut World, farmer: SimId, cell: usize, food: f32) {
 }
 
 pub fn same_household(world: &World, a: SimId, b: SimId) -> bool {
-    a == b || marriage::spouses(world.sim(a)).contains(&b)
+    a == b || marriage::married(world.sim(a), b)
 }
 
 /// Count each parcel's cleared plots and what they yield afresh, after deaths, wars and moves.
@@ -431,11 +436,15 @@ pub fn survey(world: &mut World) {
     }
     let land = &mut world.land;
     for c in 0..land.len() {
-        for r in &mut land.resting[c] {
-            r.soil += REST * (1.0 - r.soil);
-            r.months += 1;
+        if !land.resting[c].is_empty() {
+            land.resting.change(c, |resting| {
+                for r in resting.iter_mut() {
+                    r.soil += REST * (1.0 - r.soil);
+                    r.months += 1;
+                }
+                resting.retain(|r| r.soil < 0.95 || (r.months as f32) < OVERGROWN);
+            });
         }
-        land.resting[c].retain(|r| r.soil < 0.95 || (r.months as f32) < OVERGROWN);
         // Fields whose holders died or left without giving them up.
         lay_down(land, c, before[c].saturating_sub(land.plots[c]), Some(land.tilth[c]));
         if land.plots[c] > 0 {
@@ -553,9 +562,9 @@ pub fn young<'a>(world: &'a World, head: SimId) -> impl Iterator<Item = SimId> +
 /// spouses, and the children of any of them who aren't grown.
 pub fn family(world: &World, id: SimId) -> Vec<SimId> {
     let mut all = vec![id];
-    all.extend(marriage::spouses(world.sim(id)).into_iter().filter(|&p| world.sim(p).alive));
+    all.extend(marriage::mates(world.sim(id)).filter(|&p| world.sim(p).alive));
     for i in 0..all.len() {
-        for child in young(world, all[i]).collect::<Vec<_>>() {
+        for child in young(world, all[i]) {
             if !all.contains(&child) {
                 all.push(child);
             }
@@ -568,8 +577,12 @@ pub fn family(world: &World, id: SimId) -> Vec<SimId> {
 /// household holds.
 pub fn table(world: &World, id: SimId) -> Vec<SimId> {
     let mut all = family(world, id);
-    let held = bondage::dependents(world, id);
-    all.extend(held.into_iter().filter(|h| !all.contains(h)).collect::<Vec<_>>());
+    let own = all.len();
+    for held in bondage::dependents(world, id) {
+        if !all[..own].contains(&held) {
+            all.push(held);
+        }
+    }
     all
 }
 
@@ -606,7 +619,7 @@ pub(crate) fn crop_on(world: &World, adults: &[SimId], seed: f32, cell: usize, s
     let dunged = dunged(world, adults[0], cell).min(1.0);
     let rich = if world.cfg.soil { condition(soil * LASTING * (1.0 - dunged) + DUNGED * dunged) } else { 1.0 + MANURE * dunged };
     let lost = grain_spoilage(world, adults) * 6.0;
-    let yielded = harvest_per_plot(seed) * crop_yield_for(world, adults)(world.land.fertility[cell], 1.0) * camp::field_walk(world, cell) * rich
+    let yielded = harvest_per_plot(seed) * crop_yield_for(world, adults)(&world.land, cell, 1.0) * camp::field_walk(world, cell) * rich
         * skills::prospects(world, adults, skills::FARMING);
     yielded * (1.0 - lost).max(0.0) - SEED_PER_PLOT
 }
@@ -839,11 +852,12 @@ fn clear(world: &mut World, id: SimId, mut plots: u32) {
         let (room, soil, old) = if world.cfg.soil { ground(&world.land, cell) } else { (world.land.room(cell), USUAL_SOIL, None) };
         let n = plots.min(room);
         if let Some(i) = old {
-            let resting = &mut world.land.resting[cell];
-            resting[i].plots -= n;
-            if resting[i].plots == 0 {
-                resting.remove(i);
-            }
+            world.land.resting.change(cell, |resting| {
+                resting[i].plots -= n;
+                if resting[i].plots == 0 {
+                    resting.remove(i);
+                }
+            });
         }
         let soil = world.cfg.soil.then_some(soil);
         world.land.plots[cell] += n;
@@ -1052,7 +1066,7 @@ fn work(world: &mut World, adults: &[SimId]) {
     let (mut crop, mut quality, mut dunged) = (0.0f32, 0.0f32, 0.0f32);
     for (f, walk) in world.sims[head as usize].fields.iter_mut().zip(walks) {
         let Some(age) = f.sown else { continue };
-        f.growth += care * walk * f.richness() * yields(land.fertility[f.cell], land.weather[f.cell]) / GROWING as f32;
+        f.growth += care * walk * f.richness() * yields(land, f.cell, land.weather[f.cell]) / GROWING as f32;
         if age + 1 == GROWING {
             let reaped = f.plots as f32 * harvest_per_plot(f.seed) * f.density * f.growth;
             crop += reaped;
@@ -1215,58 +1229,12 @@ pub fn leave_behind(world: &mut World, t: usize, household: &[SimId]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::politics::ElectionMethod;
     use crate::sim::Sex;
     use crate::world::Config;
 
     /// A tribe of unmarried farmers in the sowing month, short of wild food.
     fn world() -> (World, Vec<SimId>) {
-        let cfg = Config {
-            capacity: 300.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 4,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: false,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: false,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { capacity: 300.0, starting_population: 4, ..Config::bare() };
         let mut w = World::new(cfg, 5);
         w.activate(0);
         while local_month(&w) != SOWING {
@@ -1449,8 +1417,9 @@ mod tests {
         w.sim_mut(m[1]).knows |= tech::with(&[Tech::Granary]);
         rations(&mut w, &m);
         assert!(w.sim(m[1]).grain > w.sim(m[0]).grain);
-        assert_eq!(crop_yield(1.0, 1.0), 1.0);
-        assert!(crop_yield(1.0, 0.7) < 0.7);
+        w.land.fertility.fill(1.0);
+        assert_eq!(crop_yield(&w.land, 0, 1.0), 1.0);
+        assert!(crop_yield(&w.land, 0, 0.7) < 0.7);
     }
 
     #[test]

@@ -18,7 +18,12 @@ const SEEK_RATE: f64 = 0.1;
 
 /// Everyone a sim is married to.
 pub fn spouses(s: &Sim) -> Vec<SimId> {
-    s.partner.into_iter().chain(s.wives.iter().copied()).collect()
+    mates(s).collect()
+}
+
+/// The same, one by one.
+pub fn mates(s: &Sim) -> impl Iterator<Item = SimId> + '_ {
+    s.partner.into_iter().chain(s.wives.iter().copied())
 }
 
 pub fn wife_count(s: &Sim) -> usize {
@@ -117,58 +122,12 @@ pub fn accepts_cowife(standing: f32) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::politics::ElectionMethod;
     use crate::sim::Sex;
     use crate::world::Config;
 
     #[test]
     fn co_wives_are_married_and_unpaired_cleanly() {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 4,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: true,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: false,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { starting_population: 4, challenges: true, ..Config::bare() };
         let mut w = World::new(cfg, 1);
         let m = w.tribes[0].members.clone();
         let (man, a, b) = (m[0], m[1], m[2]);

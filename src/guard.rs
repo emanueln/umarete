@@ -164,59 +164,14 @@ mod tests {
 
     /// Two bands on a 4 x 4 land, the first on the left half.
     fn world() -> (World, Vec<SimId>, Vec<SimId>) {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 12,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: false,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: true,
-            camps: false,
-            restraint: true,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { starting_population: 12, depletion: true, restraint: true, ..Config::bare() };
         let mut w = World::new(cfg, 4);
         let mut other = Tribe::new(1, ElectionMethod::Tournament);
         other.members = w.tribes[0].members.split_off(6);
         w.tribes[0].cells = (0..16).filter(|c| c % 4 < 2).collect();
         other.cells = (0..16).filter(|c| c % 4 >= 2).collect();
-        for c in 0..16 {
-            w.land.owner[c] = (c % 4 >= 2) as u32;
+        for (c, o) in w.land.owner.iter_mut().enumerate() {
+            *o = (c % 4 >= 2) as u32;
         }
         w.tribes.push(other);
         let (a, b) = (w.tribes[0].members.clone(), w.tribes[1].members.clone());

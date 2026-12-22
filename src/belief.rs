@@ -2136,7 +2136,7 @@ mod tests {
             for c in 0..w.land.len() {
                 w.land.owner[c] = if c < 2 { w.tribes[0].id } else { NO_OWNER };
             }
-            w.land.fertility[cell] = 0.01;
+            w.land.fertility.set(cell, 0.01);
             if monument {
                 raise(&mut w, cell, 1);
             }

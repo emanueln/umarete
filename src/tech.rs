@@ -454,9 +454,11 @@ pub fn source_bonus(k: Knowledge, goods: &[u8; Artifact::COUNT], source: usize) 
 /// Combat bonus from the war gear and hunting weapons someone can use.
 /// Nobody fights with a bronze weapon and an iron one at once.
 pub fn combat_bonus(k: Knowledge, goods: &[u8; Artifact::COUNT]) -> f32 {
-    Artifact::ALL
-        .iter()
-        .filter(|&&a| can_use(k, a) && has(goods, a) && !superseded(goods, a, false))
+    // The rest are no use in a fight.
+    const ARMS: [Artifact; 6] =
+        [Artifact::SpearThrower, Artifact::Bow, Artifact::Shield, Artifact::Armor, Artifact::BronzeWeapon, Artifact::IronWeapon];
+    ARMS.iter()
+        .filter(|&&a| has(goods, a) && can_use(k, a) && !superseded(goods, a, false))
         .map(|&a| a.combat())
         .product()
 }
@@ -554,15 +556,25 @@ fn project(world: &World, id: SimId) -> Option<(SimId, Artifact)> {
     if !knows(s.knows, Tech::Clothing) {
         return None;
     }
-    world.tribe.members.iter().copied().find(|&child| {
+    unclothed(world, s).map(|child| (child, Artifact::Clothing))
+}
+
+/// The first of someone's children in the tribe who has no garment.
+fn unclothed(world: &World, s: &Sim) -> Option<SimId> {
+    let bare = |child: SimId| {
         let c = world.sim(child);
-        s.children.contains(&child) && c.alive && c.is_born() && !c.is_adult() && lacks(&c.goods, Artifact::Clothing)
-    }).map(|child| (child, Artifact::Clothing))
+        c.alive && c.is_born() && !c.is_adult() && lacks(&c.goods, Artifact::Clothing)
+    };
+    // Few have any, so look at the children before going through the tribe.
+    if !s.children.iter().any(|&c| bare(c)) {
+        return None;
+    }
+    world.tribe.members.iter().copied().find(|&child| s.children.contains(&child) && bare(child))
 }
 
 /// Who in someone's household keeps wool enough for a garment.
 fn wool_keeper(world: &World, id: SimId) -> Option<SimId> {
-    std::iter::once(id).chain(marriage::spouses(world.sim(id))).find(|&k| world.sim(k).alive && world.sim(k).wool >= 1.0)
+    std::iter::once(id).chain(marriage::mates(world.sim(id))).find(|&k| world.sim(k).alive && world.sim(k).wool >= 1.0)
 }
 
 /// Someone who knows sheep and has wool dresses their household in woollens: first
@@ -572,7 +584,7 @@ fn woollens(world: &World, id: SimId) -> Option<(SimId, Artifact)> {
     if !knows(s.knows, Artifact::Woollens.tech()) || wool_keeper(world, id).is_none() {
         return None;
     }
-    let family = std::iter::once(id).chain(marriage::spouses(s)).chain(s.children.iter().copied().filter(|&c| !world.sim(c).is_adult()));
+    let family = std::iter::once(id).chain(marriage::mates(s)).chain(s.children.iter().copied().filter(|&c| !world.sim(c).is_adult()));
     family
         .filter(|&f| world.sim(f).alive && world.sim(f).is_born() && world.tribe.members.contains(&f))
         .find(|&f| !has(&world.sim(f).goods, Artifact::Woollens))
@@ -607,14 +619,10 @@ fn build(world: &mut World, maker: SimId, recipient: SimId, artifact: Artifact) 
 /// knows how to use it.
 fn commission_want(world: &World, payer: SimId) -> Option<(SimId, Artifact)> {
     let s = world.sim(payer);
-    if !knows(s.knows, Tech::Clothing) {
-        let child = world.tribe.members.iter().copied().find(|&child| {
-            let c = world.sim(child);
-            s.children.contains(&child) && c.alive && c.is_born() && !c.is_adult() && lacks(&c.goods, Artifact::Clothing)
-        });
-        if let Some(child) = child {
-            return Some((child, Artifact::Clothing));
-        }
+    if !knows(s.knows, Tech::Clothing)
+        && let Some(child) = unclothed(world, s)
+    {
+        return Some((child, Artifact::Clothing));
     }
     if let Some(artifact) = Artifact::ALL.into_iter().find(|&a| !a.is_heavy() && knows(s.knows, a.tech()) && lacks(&s.goods, a)) {
         return Some((payer, artifact));
@@ -634,22 +642,28 @@ fn commission_want(world: &World, payer: SimId) -> Option<(SimId, Artifact)> {
 /// The best available knower in the commissioner's household and network, and
 /// the nearest of equals.
 /// Searching never draws, so a failed search cannot change the run's randomness.
-fn commission_builder(world: &World, payer: SimId, recipient: SimId, artifact: Artifact) -> Option<SimId> {
+/// `offered` is what anyone in the tribe can still make for others this month.
+fn commission_builder(world: &World, payer: SimId, recipient: SimId, artifact: Artifact, offered: Knowledge) -> Option<SimId> {
+    if !knows(offered, artifact.tech()) {
+        return None;
+    }
     let s = world.sim(payer);
     let qualifies = |id: SimId| {
         let c = world.sim(id);
         id != payer
             && id != recipient
-            && c.alive
-            && c.is_adult()
-            && world.tribe.members.contains(&id)
             && knows(c.knows, artifact.tech())
-            && !c.tinkering
-            // They work for those they serve, below.
-            && !specialists::is_smith(c)
+            && makes_for_others(c)
+            && world.tribe.members.contains(&id)
             && (artifact != Artifact::Woollens || wool_keeper(world, id).is_some())
     };
     skills::best(world, craftsmen(world, s).filter(|&id| qualifies(id)), skills::CRAFTING)
+}
+
+/// Whether someone could take on something for someone else this month. Smiths
+/// work for those they serve (see `smith_stage`).
+fn makes_for_others(s: &Sim) -> bool {
+    s.alive && s.is_adult() && !s.tinkering && !specialists::is_smith(s)
 }
 
 /// Whom someone would turn to for something made, nearest first: their
@@ -692,18 +706,18 @@ fn commission(world: &mut World, payer: SimId, builder: SimId, recipient: SimId,
 fn commission_stage(world: &mut World) {
     let month = world.month;
     let members = world.tribe.members.clone();
+    // Nobody learns anything here, and craftsmen only get busier.
+    let offered = members.iter().map(|&id| world.sim(id)).filter(|s| makes_for_others(s)).fold(0, |k, s| k | s.knows);
     for payer in members {
         let s = world.sim(payer);
-        if !s.alive || !s.is_adult() || s.is_bound(month) {
+        // Without the price there is no deal, whatever they want.
+        if !s.alive || !s.is_adult() || s.is_bound(month) || s.store < COMMISSION_PRICE {
             continue;
         }
-        let hire = |(recipient, artifact)| commission_builder(world, payer, recipient, artifact).map(|b| (b, recipient, artifact));
+        let hire = |(recipient, artifact)| commission_builder(world, payer, recipient, artifact, offered).map(|b| (b, recipient, artifact));
         let warm = has(&s.goods, Artifact::Woollens);
         let deal = commission_want(world, payer).and_then(hire).or_else(|| if warm { None } else { hire((payer, Artifact::Woollens)) });
         let Some((builder, recipient, artifact)) = deal else { continue };
-        if world.sim(payer).store < COMMISSION_PRICE {
-            continue;
-        }
         if world.rng.gen_bool(COMMISSION_RATE) {
             commission(world, payer, builder, recipient, artifact);
         }
@@ -719,17 +733,28 @@ fn smith_stage(world: &mut World) {
     let material = COMMISSION_PRICE - BUILDER_WAGE;
     let members = world.tribe.members.clone();
     let free = |world: &World, id: SimId| world.sim(id).alive && world.sim(id).is_adult() && !world.sim(id).is_bound(world.month);
+    // Who feeds, leads or raised whom stays as it is while they work.
+    let mut below: Option<Below> = None;
     for &smith in &members {
         let Some(employer) = world.sim(smith).retainer_of.filter(|_| specialists::is_smith(world.sim(smith)) && free(world, smith)) else {
             continue;
         };
+        let most = urban::smith_jobs(world, world.sim(smith).camp);
+        let can = light_work(world.sim(smith).knows);
+        if can.is_empty() {
+            continue;
+        }
+        let below = below.get_or_insert_with(|| Below::of(world, &members));
         let others = members.iter().copied().filter(|&p| p != employer && p != smith);
         for payer in std::iter::once(employer).chain(others) {
-            while world.sim(smith).jobs < urban::smith_jobs(world, world.sim(smith).camp)
+            if world.sim(smith).jobs >= most {
+                break;
+            }
+            while world.sim(smith).jobs < most
                 && world.sim(payer).store >= material
                 && free(world, payer)
                 && specialists::serves(world, smith, payer)
-                && let Some((recipient, artifact)) = smith_want(world, smith, payer)
+                && let Some((recipient, artifact)) = smith_want(world, &can, payer, below.under(payer, &members))
             {
                 world.sim_mut(payer).store -= material;
                 let s = world.sim_mut(smith);
@@ -743,19 +768,43 @@ fn smith_stage(world: &mut World) {
     }
 }
 
-/// Something light a smith can make for someone, their children, or those they
+/// The light things someone who knows this much can make.
+fn light_work(k: Knowledge) -> Vec<Artifact> {
+    Artifact::ALL.into_iter().filter(|a| !a.is_heavy() && knows(k, a.tech())).collect()
+}
+
+/// Whom in the tribe each person feeds, leads or raised: pairs of the one above
+/// and the place of the one below among the members, in that order.
+struct Below(Vec<u64>);
+
+impl Below {
+    fn of(world: &World, members: &[SimId]) -> Self {
+        let mut pairs = Vec::with_capacity(2 * members.len());
+        for (i, &id) in members.iter().enumerate() {
+            let s = world.sim(id);
+            if s.alive && s.is_born() {
+                let above = [s.patron, s.retainer_of, s.mother, s.father].into_iter().flatten();
+                pairs.extend(above.filter(|&a| a != id).map(|a| (a as u64) << 32 | i as u64));
+            }
+        }
+        pairs.sort_unstable();
+        pairs.dedup();
+        Below(pairs)
+    }
+
+    fn under<'a>(&'a self, above: SimId, members: &'a [SimId]) -> impl Iterator<Item = SimId> + 'a {
+        let from = self.0.partition_point(|x| x >> 32 < above as u64);
+        self.0[from..].iter().take_while(move |&x| x >> 32 == above as u64).map(|&x| members[x as u32 as usize])
+    }
+}
+
+/// Something light a smith `can` make for someone, their children, or those they
 /// feed or lead: a tool the user knows how to use, or a garment.
-fn smith_want(world: &World, smith: SimId, payer: SimId) -> Option<(SimId, Artifact)> {
-    let can = world.sim(smith).knows;
-    let below = world.tribe.members.iter().copied().filter(|&id| {
-        let s = world.sim(id);
-        let theirs = s.patron == Some(payer) || s.retainer_of == Some(payer) || s.mother == Some(payer) || s.father == Some(payer);
-        id != payer && theirs && s.alive && s.is_born()
-    });
+fn smith_want(world: &World, can: &[Artifact], payer: SimId, below: impl Iterator<Item = SimId>) -> Option<(SimId, Artifact)> {
     std::iter::once(payer).chain(below).find_map(|id| {
         let s = world.sim(id);
         let uses = |a: Artifact| a == Artifact::Clothing || s.is_adult() && knows(s.knows, a.tech());
-        Artifact::ALL.into_iter().find(|&a| !a.is_heavy() && knows(can, a.tech()) && uses(a) && lacks(&s.goods, a)).map(|a| (id, a))
+        can.iter().copied().find(|&a| uses(a) && lacks(&s.goods, a)).map(|a| (id, a))
     })
 }
 
@@ -935,6 +984,21 @@ pub fn tech_stage(world: &mut World) {
         world.sims[id as usize].jobs = 0;
     }
 
+    // What anyone could work out by tinkering, and what each takes knowing first.
+    let open: Vec<(Tech, Knowledge)> = Tech::ALL
+        .into_iter()
+        .filter(|&t| {
+            (world.cfg.farming || t != Tech::Cultivation)
+                && (world.cfg.war_prep || !t.is_war_tech())
+                && (world.cfg.camps || t != Tech::Fortification)
+                && ((world.cfg.depletion && world.cfg.fire) || t != Tech::Fire)
+                // Worked out by their own rolls, below.
+                && !matches!(t, Tech::Husbandry | Tech::Writing | Tech::Sanitation)
+                && !t.is_advanced()
+        })
+        .map(|t| (t, with(t.requires())))
+        .collect();
+    let mut options: Vec<Tech> = Vec::with_capacity(open.len());
     for &id in &members {
         let s = &world.sims[id as usize];
         if !s.alive || !s.is_adult() || s.is_bound(month) {
@@ -947,19 +1011,8 @@ pub fn tech_stage(world: &mut World) {
         let mind = 0.5 * (inv + intel);
         let known = s.knows;
         // With nothing left to work out, there is nothing to tinker with.
-        let options: Vec<Tech> = Tech::ALL
-            .into_iter()
-            .filter(|&t| {
-                can_learn(known, t)
-                    && (world.cfg.farming || t != Tech::Cultivation)
-                    && (world.cfg.war_prep || !t.is_war_tech())
-                    && (world.cfg.camps || t != Tech::Fortification)
-                    && ((world.cfg.depletion && world.cfg.fire) || t != Tech::Fire)
-                    // Worked out by their own rolls, below.
-                    && !matches!(t, Tech::Husbandry | Tech::Writing | Tech::Sanitation)
-                    && !t.is_advanced()
-            })
-            .collect();
+        options.clear();
+        options.extend(open.iter().filter(|&&(t, first)| !knows(known, t) && known & first == first).map(|x| x.0));
         let writes = writing::can_invent(world) && can_learn(known, Tech::Writing);
         let drains = can_learn(known, Tech::Sanitation) && urban::can_invent(world, world.sim(id).camp);
         if options.is_empty() {
@@ -1377,52 +1430,7 @@ mod tests {
     }
 
     fn test_world() -> World {
-        let cfg = crate::world::Config {
-            capacity: 300.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 2,
-            years: 0,
-            election: crate::politics::ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: false,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 1.0,
-            farming: true,
-            farming_tribes: 0,
-            depletion: false,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = crate::world::Config { capacity: 300.0, starting_population: 2, spoilage: 1.0, ..crate::world::Config::bare() };
         let mut world = World::new(cfg, 5);
         world.activate(0);
         let members = world.tribe.members.clone();
@@ -1758,7 +1766,7 @@ mod tests {
         world.sim_mut(builder).knows = Tech::Bow.bit();
 
         assert_eq!(commission_want(&world, patron), Some((client, Artifact::Bow)));
-        assert_eq!(commission_builder(&world, patron, client, Artifact::Bow), Some(builder));
+        assert_eq!(commission_builder(&world, patron, client, Artifact::Bow, Knowledge::MAX), Some(builder));
         commission(&mut world, patron, builder, client, Artifact::Bow);
 
         assert!(has(&world.sim(client).goods, Artifact::Bow));
@@ -1777,7 +1785,7 @@ mod tests {
         world.sim_mut(client).patron = Some(payer);
         world.sim_mut(client).knows = Tech::Bow.bit();
 
-        assert_eq!(commission_builder(&world, payer, recipient, Artifact::Bow), Some(patron));
+        assert_eq!(commission_builder(&world, payer, recipient, Artifact::Bow, Knowledge::MAX), Some(patron));
     }
 
     #[test]
@@ -1793,7 +1801,7 @@ mod tests {
         world.sim_mut(available).patron = Some(payer);
         world.sim_mut(available).knows = Tech::Bow.bit();
 
-        assert_eq!(commission_builder(&world, payer, recipient, Artifact::Bow), Some(available));
+        assert_eq!(commission_builder(&world, payer, recipient, Artifact::Bow, Knowledge::MAX), Some(available));
     }
 
     #[test]
@@ -1970,12 +1978,12 @@ mod tests {
         assert!(!lacks(&w.sim(herder).goods, Artifact::Clothing) && warmth(&w.sim(herder).goods) < CLOTHING_NEED);
         w.sim_mut(friend).patron = Some(herder);
         w.sim_mut(herder).tinkering = false;
-        assert_eq!(commission_builder(&w, friend, friend, Artifact::Woollens), Some(herder));
+        assert_eq!(commission_builder(&w, friend, friend, Artifact::Woollens, Knowledge::MAX), Some(herder));
         w.sim_mut(friend).store = 1.0;
         let before = w.sim(herder).store;
         commission(&mut w, friend, herder, friend, Artifact::Woollens);
         assert!(has(&w.sim(friend).goods, Artifact::Woollens) && w.sim(herder).store > before);
-        assert_eq!(commission_builder(&w, friend, friend, Artifact::Woollens), None, "the wool is used up");
+        assert_eq!(commission_builder(&w, friend, friend, Artifact::Woollens, Knowledge::MAX), None, "the wool is used up");
     }
 
     // ---- The advanced techniques ----

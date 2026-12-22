@@ -203,56 +203,10 @@ pub fn month(world: &mut World) {
 mod tests {
     use super::*;
     use crate::sim::DeathCause;
-    use crate::politics::ElectionMethod;
     use crate::world::Config;
 
     fn world() -> World {
-        let cfg = Config {
-            capacity: 160.0,
-            grid: 4,
-            founding_tribes: 2,
-            starting_population: 20,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: false,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: true,
-            camps: true,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: true,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { capacity: 160.0, founding_tribes: 2, depletion: true, camps: true, ancestors: true, ..Config::bare() };
         let mut w = World::new(cfg, 5);
         for t in &mut w.tribes {
             t.customs[culture::ANCESTORS] = 1.0;

@@ -41,19 +41,20 @@ const MAX_CHAIN: usize = 10_000;
 /// Living adult parents, children, siblings and partner (in any tribe).
 pub fn kin_of(world: &World, id: SimId) -> Vec<SimId> {
     let s = world.sim(id);
-    let mut kin: Vec<SimId> =
-        s.mother.into_iter().chain(s.father).chain(s.partner).chain(s.wives.iter().copied()).chain(s.children.iter().copied()).collect();
+    let here = |k: &SimId| {
+        let k = world.sim(*k);
+        k.alive && k.is_adult()
+    };
+    let mut kin: Vec<SimId> = Vec::new();
+    kin.extend([s.mother, s.father, s.partner].into_iter().flatten().filter(here));
+    kin.extend(s.wives.iter().chain(&s.children).copied().filter(here));
     // A man and the concubines he keeps.
-    kin.extend(s.concubine_of.into_iter().chain(s.concubines.iter().copied()));
+    kin.extend(s.concubine_of.iter().chain(&s.concubines).copied().filter(here));
     if let Some(m) = s.mother {
-        kin.extend(world.sim(m).children.iter().copied().filter(|&c| c != id));
+        kin.extend(world.sim(m).children.iter().copied().filter(|&c| c != id).filter(here));
     }
     kin.sort_unstable();
     kin.dedup();
-    kin.retain(|&k| {
-        let k = world.sim(k);
-        k.alive && k.is_adult()
-    });
     kin
 }
 
@@ -791,57 +792,11 @@ pub fn sample<T: Copy>(items: &[T], k: usize, rng: &mut impl Rng) -> Vec<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::politics::ElectionMethod;
     use crate::sim::ages;
     use crate::world::Config;
 
     fn world(population: u32) -> World {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 8,
-            founding_tribes: 1,
-            starting_population: population,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: true,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: false,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { grid: 8, starting_population: population, challenges: true, ..Config::bare() };
         let mut w = World::new(cfg, 3);
         w.activate(0);
         w.tribe.customs[crate::culture::DIVISION] = 0.0;

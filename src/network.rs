@@ -346,58 +346,12 @@ mod tests {
     use super::*;
     use crate::culture;
     use crate::genes::Trait;
-    use crate::politics::ElectionMethod;
     use crate::sim::Sex;
     use crate::social;
     use crate::world::Config;
 
     fn world(population: u32) -> World {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 8,
-            founding_tribes: 1,
-            starting_population: population,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: true,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: false,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { grid: 8, starting_population: population, challenges: true, ..Config::bare() };
         let mut w = World::new(cfg, 3);
         w.activate(0);
         w.tribe.customs[culture::DIVISION] = 0.0;

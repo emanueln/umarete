@@ -142,19 +142,22 @@ pub fn dungs(herd: &Herd) -> f32 {
     herd.iter().zip(&KINDS).map(|(n, k)| n * k.feed).sum::<f32>() / DUNG
 }
 
+/// What a parcel's fertility does for the pasture of each kind (see `land::Fertility`).
+pub fn fertile(fertility: f32) -> [f32; SPECIES] {
+    std::array::from_fn(|k| fertility.to_the(KINDS[k].soil))
+}
+
 /// Pasture for a kind of animal on a parcel in an average month of this year's
 /// weather, as worn as it is: cleared land gives none.
 fn pasture(land: &Land, c: usize, k: usize) -> f32 {
     let open = 1.0 - land.plots[c] as f32 * farm::WILD_PER_PLOT / land.parcel_capacity;
-    PASTURE * land.parcel_capacity * land.fertility[c].to_the(KINDS[k].soil) * land.weather[c] * land.grass[c] * open.max(0.0)
+    PASTURE * land.parcel_capacity * land.fertility.pasture(c, k) * land.weather[c] * land.grass[c] * open.max(0.0)
 }
 
 /// The parcels a herd grazes from a camp: not those sacred to its owners.
 fn range(land: &Land, tribe: &Tribe, camp: usize, camps: bool) -> Vec<usize> {
-    let side = land.side;
-    let steps = |c: usize| (c % side).abs_diff(camp % side) + (c / side).abs_diff(camp / side);
     let open = tribe.cells.iter().copied().filter(|c| !tribe.groves.contains(c));
-    open.filter(|&c| !camps || camp == camp::NO_CAMP || steps(c) <= GRAZE_REACH).collect()
+    open.filter(|&c| !camps || camp == camp::NO_CAMP || land.distance(camp, c) <= GRAZE_REACH).collect()
 }
 
 /// Work out afresh how much of each parcel's pasture herds take, and what that
@@ -206,27 +209,47 @@ pub fn kept_by(world: &World, members: &[SimId]) -> Herd {
 /// What a kind of a camp's animals takes of the pasture around it, as a share.
 fn taken(world: &World, herd: &Herd, camp: usize, k: usize) -> (Vec<usize>, f32) {
     let cells = range(&world.land, &world.tribe, camp, world.cfg.camps);
-    let supply: f32 = cells.iter().map(|&c| pasture(&world.land, c, k)).sum();
-    let share = if supply > 0.0 { herd[k] * KINDS[k].feed / supply } else { 0.0 };
+    let share = share(&world.land, herd, &cells, k);
     (cells, share)
 }
 
-/// Food a camp's herds would bring in a month, over the months ahead, if it moved from one parcel to
-/// another, less what it would lose in animals short of pasture.
-pub fn prospect(world: &World, herd: &Herd, here: usize, there: usize) -> f32 {
+/// What a kind of animal takes of the pasture on some parcels, as a share.
+fn share(land: &Land, herd: &Herd, cells: &[usize], k: usize) -> f32 {
+    let supply: f32 = cells.iter().map(|&c| pasture(land, c, k)).sum();
+    if supply > 0.0 { herd[k] * KINDS[k].feed / supply } else { 0.0 }
+}
+
+/// The parcels a camp's herd grazes, and the share of their pasture it takes in all.
+pub fn grazing(world: &World, herd: &Herd, camp: usize) -> (Vec<usize>, f32) {
+    if !has_any(herd) {
+        return (Vec::new(), 0.0);
+    }
+    let cells = range(&world.land, &world.tribe, camp, world.cfg.camps);
+    let share = (0..SPECIES).filter(|&j| herd[j] > 0.0).map(|j| share(&world.land, herd, &cells, j)).sum();
+    (cells, share)
+}
+
+/// Food a camp's herds would bring in a month, over the months ahead, if it moved to
+/// another parcel from where they do their `own` grazing now, less what it would
+/// lose in animals short of pasture.
+pub fn prospect(world: &World, herd: &Herd, own: &(Vec<usize>, f32), there: usize) -> f32 {
     let mut food = 0.0;
+    if !has_any(herd) {
+        return food;
+    }
+    let cells = range(&world.land, &world.tribe, there, world.cfg.camps);
+    let taken: f32 = (0..SPECIES).map(|j| share(&world.land, herd, &cells, j)).sum();
     for k in (0..SPECIES).filter(|&k| herd[k] > 0.0) {
-        // Their own grazing goes with them; that of others stays.
-        let own: Vec<_> = (0..SPECIES).filter(|&j| herd[j] > 0.0).map(|j| taken(world, herd, here, j)).collect();
-        let (mut eaten, mut supply) = (0.0, 0.0);
-        for c in range(&world.land, &world.tribe, there, world.cfg.camps) {
+        let (mut eaten, mut supply, mut grown) = (0.0, 0.0, 0.0f32);
+        for &c in &cells {
             let grass = pasture(&world.land, c, k);
-            let mine: f32 = own.iter().filter(|(cells, _)| cells.contains(&c)).map(|o| o.1).sum();
+            grown += grass;
+            // Their own grazing goes with them; that of others stays.
+            let mine = if own.0.contains(&c) { own.1 } else { 0.0 };
             supply += grass * (0..AHEAD).map(|m| world.land.grass_season(c, world.month + m)).sum::<f32>() / AHEAD as f32;
             eaten += (world.land.grazed[c] - mine).max(0.0) * grass;
         }
-        let grass: f32 = range(&world.land, &world.tribe, there, world.cfg.camps).iter().map(|&c| pasture(&world.land, c, k)).sum();
-        let brought: f32 = (0..SPECIES).map(|j| taken(world, herd, there, j).1).sum::<f32>() * grass;
+        let brought = taken * grown;
         let pressure = if supply > 0.0 { (eaten + brought) / supply } else { 10.0 };
         food += herd[k] * (growth(k, pressure) * KINDS[k].meat + milk(k, pressure));
     }
@@ -733,57 +756,11 @@ pub fn leave_behind(world: &mut World, t: usize, id: SimId) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::politics::ElectionMethod;
     use crate::world::Config;
 
     /// A tribe of four single adults who know how to keep animals.
     fn world() -> (World, Vec<SimId>) {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 4,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: false,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: false,
-            farming_tribes: 0,
-            depletion: true,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: false,
-            husbandry: true,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { starting_population: 4, farming: false, depletion: true, fire: false, husbandry: true, ..Config::bare() };
         let mut w = World::new(cfg, 5);
         w.activate(0);
         let m = w.tribe.members.clone();
@@ -1008,12 +985,13 @@ mod tests {
         for c in taken(&w, &herd, 0, 0).0 {
             w.land.grazed[c] = own;
         }
-        let stay = prospect(&w, &herd, 0, 0);
+        let from = |w: &World, to: usize| prospect(w, &herd, &grazing(w, &herd, 0), to);
+        let stay = from(&w, 0);
         let alone = herd[0] * yields(0, own);
         assert!((stay / alone - 1.0).abs() < 0.03, "{stay} {alone}");
         // ...but that of others is.
         w.land.grazed[0] += 3.0;
-        assert!(prospect(&w, &herd, 0, 0) < 0.5 * stay && prospect(&w, &herd, 0, 15) > 0.9 * stay);
+        assert!(from(&w, 0) < 0.5 * stay && from(&w, 15) > 0.9 * stay);
         let before = w.land.grazed[15];
         move_along(&mut w, &herd, 0, 15);
         assert!(w.land.grazed[15] > before && (w.land.grazed[0] - 3.0).abs() < 1e-4);
@@ -1039,8 +1017,8 @@ mod tests {
     #[test]
     fn rich_ground_stays_green_when_poor_ground_dries_out() {
         let (mut w, _) = world();
-        w.land.fertility[0] = 0.6;
-        w.land.fertility[1] = 1.4;
+        w.land.fertility.set(0, 0.6);
+        w.land.fertility.set(1, 1.4);
         let year = |c: usize| (0..12).map(|m| w.land.grass_season(c, m)).collect::<Vec<_>>();
         let (poor, rich) = (year(0), year(1));
         let least = |x: &[f32]| x.iter().copied().fold(f32::MAX, f32::min);

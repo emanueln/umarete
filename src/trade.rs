@@ -13,7 +13,6 @@
 use crate::bandits;
 use crate::camp::{self, NO_CAMP};
 use crate::crime;
-use crate::disease;
 use crate::farm;
 use crate::food;
 use crate::land;
@@ -526,6 +525,8 @@ pub(crate) fn keeper(world: &World, id: SimId) -> SimId {
 fn larder(world: &World, cells: &[usize], members: &[SimId]) -> Option<Larder> {
     let months = farm::months_to_harvest(world, cells) as f32;
     let mut best: Option<Larder> = None;
+    // Whose food each of them lives on, worked out once anyone has any.
+    let mut keepers: Vec<SimId> = Vec::new();
     for &keeper in members {
         let s = world.sim(keeper);
         if !s.is_adult() || s.is_bound(world.month) || s.store.max(s.grain) < LEAST {
@@ -533,8 +534,11 @@ fn larder(world: &World, cells: &[usize], members: &[SimId]) -> Option<Larder> {
         }
         let needs = |who: &mut dyn Iterator<Item = SimId>| who.map(|id| food::need(world, id)).sum::<f32>();
         let grain = if s.grain >= LEAST { s.grain - months * needs(&mut farm::table(world, keeper).into_iter()) - farm::seed_for(s) } else { 0.0 };
-        let below = |&id: &SimId| self::keeper(world, id) == keeper;
-        let store = if s.store >= LEAST { s.store - KEPT_BACK * needs(&mut members.iter().copied().filter(below)) } else { 0.0 };
+        if s.store >= LEAST && keepers.is_empty() {
+            keepers = members.iter().map(|&id| self::keeper(world, id)).collect();
+        }
+        let mut below = members.iter().zip(&keepers).filter(|x| *x.1 == keeper).map(|x| *x.0);
+        let store = if s.store >= LEAST { s.store - KEPT_BACK * needs(&mut below) } else { 0.0 };
         let spare = grain.max(store);
         if spare >= LEAST && best.is_none_or(|b| spare > b.spare) {
             best = Some(Larder { keeper, spare, grain: grain > store });
@@ -545,6 +549,9 @@ fn larder(world: &World, cells: &[usize], members: &[SimId]) -> Option<Larder> {
 
 /// Whether someone could have something they made ready to barter this month.
 fn makes(world: &World, s: &Sim, artifact: Artifact) -> bool {
+    if !tech::knows(s.knows, artifact.tech()) {
+        return false;
+    }
     let able = if artifact.is_heavy() {
         // It takes a smith months, and food for materials: one comes off the anvil now and then.
         let months = artifact.work_cost().ceil() as u32;
@@ -552,7 +559,7 @@ fn makes(world: &World, s: &Sim, artifact: Artifact) -> bool {
     } else {
         !world.cfg.skills || s.skills[skills::CRAFTING] >= SKILLED || specialists::is_smith(s)
     };
-    able && tech::knows(s.knows, artifact.tech()) && s.starvation < TOO_HUNGRY - MAKING && !travelled(world, s.id) && (artifact != Artifact::Woollens || s.wool >= 1.0)
+    able && s.starvation < TOO_HUNGRY - MAKING && !travelled(world, s.id) && (artifact != Artifact::Woollens || s.wool >= 1.0)
 }
 
 /// Whether someone has a use for something they lack.
@@ -574,12 +581,13 @@ fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> S
     let mut wanted: [Option<SimId>; Artifact::COUNT] = [None; Artifact::COUNT];
     // Nobody makes two things in a month if someone else can.
     let mut busy: Vec<SimId> = Vec::new();
+    let traders: Vec<&Sim> = people().filter(|s| s.is_adult() && !s.is_bound(world.month)).collect();
     for a in Artifact::ALL {
         let k = a as usize;
-        let trades = |s: &&Sim| s.is_adult() && !s.is_bound(world.month);
-        let extra = people().filter(trades).find(|s| s.goods[k] >= 2).map(|s| Source { owner: s.id, made: false });
+        let traders = || traders.iter().copied();
+        let extra = traders().find(|s| s.goods[k] >= 2).map(|s| Source { owner: s.id, made: false });
         goods[k] = extra.or_else(|| {
-            let mut makers = people().filter(trades).filter(|s| makes(world, s, a));
+            let mut makers = traders().filter(|s| makes(world, s, a));
             let first = makers.next()?;
             let free = std::iter::once(first).chain(makers).find(|s| !busy.contains(&s.id)).unwrap_or(first);
             busy.push(free.id);
@@ -660,7 +668,7 @@ pub fn month(world: &mut World) {
     if !on(world) {
         return;
     }
-    let camps: Vec<_> = disease::camps(world).into_iter().filter(|&(t, cell, _)| cell != NO_CAMP && world.tribes[t].outcast.is_none()).collect();
+    let camps: Vec<_> = camp::all_camps(world).into_iter().filter(|&(t, cell, _)| cell != NO_CAMP && world.tribes[t].outcast.is_none()).collect();
     find_markets(world, &camps);
     let mut stalls: Vec<Stall> = camps.into_iter().map(|(t, cell, members)| stall(world, t, cell, members)).collect();
     let mut order: Vec<usize> = (0..stalls.len()).collect();
@@ -869,6 +877,7 @@ fn feed(world: &mut World, id: SimId, camp: &[SimId], food: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::disease;
     use crate::exchange::Gift;
     use crate::land::NO_OWNER;
     use crate::sim::ages;
@@ -1094,7 +1103,7 @@ mod tests {
     fn markets_come_with_villages_and_with_roads() {
         let (mut w, a, _) = barter();
         w.cfg.urbanisation = false;
-        let camps = disease::camps(&w);
+        let camps = camp::all_camps(&w);
         find_markets(&mut w, &camps);
         assert!(w.markets.is_empty());
         w.land.road[THERE] = 1.0;

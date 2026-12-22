@@ -199,7 +199,7 @@ struct Table {
 pub fn meals(world: &mut World, members: &[SimId], needs: &[f32], hauls: &[[f32; SOURCES]]) {
     let mut sorted = members.to_vec();
     sorted.sort_unstable();
-    let keys: Vec<SimId> = members.iter().map(|&id| rest::sharers(world, &sorted, id)).collect();
+    let keys = rest::sharing(world, members);
     let mut tables: BTreeMap<SimId, Table> = Default::default();
     // People eating from each store.
     let mut stores: BTreeMap<SimId, f32> = Default::default();
@@ -290,56 +290,10 @@ fn way(sources: &[f32; SOURCES]) -> usize {
 mod tests {
     use super::*;
     use crate::genes::Trait;
-    use crate::politics::ElectionMethod;
     use crate::world::Config;
 
     fn world() -> (World, Vec<SimId>) {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 4,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: false,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: true,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: false,
-            husbandry: true,
-            nutrition: true,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { starting_population: 4, depletion: true, fire: false, husbandry: true, nutrition: true, ..Config::bare() };
         let mut w = World::new(cfg, 5);
         w.activate(0);
         let m = w.tribe.members.clone();

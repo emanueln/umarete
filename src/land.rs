@@ -45,23 +45,127 @@ const GRASS_SEASONS: f32 = 0.6;
 /// How far, in months, the lean season shifts from one end of the map to the other at most.
 const SEASON_SHIFT: f32 = 3.0;
 
+/// How fertile each parcel is, with what follows from that alone worked out
+/// beforehand. It reads like a slice, and only changes through `set` and `fill`,
+/// so the rest always keeps up.
+pub struct Fertility {
+    of: Vec<f32>,
+    /// What each parcel does for crops, and for the pasture of each kind of animal.
+    crops: Vec<f32>,
+    pasture: Vec<[f32; herds::SPECIES]>,
+}
+
+impl Fertility {
+    fn new(of: Vec<f32>) -> Self {
+        let crops = of.iter().map(|&f| farm::fertile(f)).collect();
+        let pasture = of.iter().map(|&f| herds::fertile(f)).collect();
+        Fertility { of, crops, pasture }
+    }
+
+    pub fn crops(&self, c: usize) -> f32 {
+        self.crops[c]
+    }
+
+    pub fn pasture(&self, c: usize, kind: usize) -> f32 {
+        self.pasture[c][kind]
+    }
+
+    #[cfg(test)]
+    pub fn set(&mut self, c: usize, fertility: f32) {
+        self.of[c] = fertility;
+        *self = Fertility::new(std::mem::take(&mut self.of));
+    }
+
+    #[cfg(test)]
+    pub fn fill(&mut self, fertility: f32) {
+        *self = Fertility::new(vec![fertility; self.of.len()]);
+    }
+}
+
+impl std::ops::Deref for Fertility {
+    type Target = [f32];
+    fn deref(&self) -> &[f32] {
+        &self.of
+    }
+}
+
+/// Old fields that lie resting on each parcel, and how many plots' worth of wild
+/// food they still lack in all (see `farm::overgrown`). They read like a slice, and
+/// only change through `change`, which keeps count.
+pub struct OldFields {
+    of: Vec<Vec<farm::Resting>>,
+    overgrown: Vec<f32>,
+}
+
+impl OldFields {
+    fn new(parcels: usize) -> Self {
+        OldFields { of: vec![Vec::new(); parcels], overgrown: vec![farm::overgrown(&[]); parcels] }
+    }
+
+    pub fn overgrown(&self, c: usize) -> f32 {
+        self.overgrown[c]
+    }
+
+    pub fn change<T>(&mut self, c: usize, how: impl FnOnce(&mut Vec<farm::Resting>) -> T) -> T {
+        let out = how(&mut self.of[c]);
+        self.overgrown[c] = farm::overgrown(&self.of[c]);
+        out
+    }
+}
+
+impl std::ops::Deref for OldFields {
+    type Target = [Vec<farm::Resting>];
+    fn deref(&self) -> &[Vec<farm::Resting>] {
+        &self.of
+    }
+}
+
+/// The parcels next to one: up to four.
+#[derive(Clone, Copy)]
+pub struct Around {
+    cells: [usize; 4],
+    n: usize,
+}
+
+impl std::ops::Deref for Around {
+    type Target = [usize];
+    fn deref(&self) -> &[usize] {
+        &self.cells[..self.n]
+    }
+}
+
+impl IntoIterator for Around {
+    type Item = usize;
+    type IntoIter = std::iter::Take<std::array::IntoIter<usize, 4>>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.cells.into_iter().take(self.n)
+    }
+}
+
+/// The yield of a parcel with the seasons this far off, next to its yearly average.
+fn season(phase: f32, month: u32) -> f32 {
+    let m = month as f32 + phase;
+    1.0 + SEASONS * (std::f32::consts::TAU * m / 12.0).sine()
+}
+
 pub struct Land {
     pub side: usize,
     /// Carrying capacity of an average parcel in an average year.
     pub parcel_capacity: f32,
-    pub fertility: Vec<f32>,
+    pub fertility: Fertility,
     pub weather: Vec<f32>,
     /// This year's weather anomaly (weather - 1 before clamping), carried into next year.
     anomaly: Vec<f32>,
-    /// Each parcel's offset of the seasons, in months.
+    /// Each parcel's offset of the seasons, in months, and its yield in each month.
     season_phase: Vec<f32>,
+    seasons: Vec<[f32; 12]>,
     /// Plots cleared for farming on each parcel (see `farm`).
     pub plots: Vec<u32>,
     /// People those plots would feed on average land, by the seed sown there.
     pub crops: Vec<f32>,
     /// The mean soil of those plots, and old fields that lie resting there.
     pub tilth: Vec<f32>,
-    pub resting: Vec<Vec<farm::Resting>>,
+    pub resting: OldFields,
     /// Wild food that runs out, unless that is turned off (see `wild`).
     pub wild: Option<Wild>,
     /// Chance of catching a poacher on each parcel, and food outsiders took
@@ -83,6 +187,8 @@ pub struct Land {
     /// many, and the share of each wild source they crowd out (see `herds`).
     pub grazed: Vec<f32>,
     pub crowded_out: Vec<[f32; wild::SOURCES]>,
+    /// Each parcel's column and row.
+    at: Vec<(u32, u32)>,
     /// How well each parcel's grass stands, next to ground never grazed.
     pub grass: Vec<f32>,
     /// Waste piled up on each parcel, in person-months (see `disease`).
@@ -109,14 +215,15 @@ impl Land {
         let mut land = Land {
             side,
             parcel_capacity: capacity / n as f32,
-            fertility: vec![1.0; n],
+            fertility: Fertility::new(Vec::new()),
             weather: vec![1.0; n],
             anomaly: vec![0.0; n],
             season_phase: vec![0.0; n],
+            seasons: Vec::new(),
             plots: vec![0; n],
             crops: vec![0.0; n],
             tilth: vec![1.0; n],
-            resting: vec![Vec::new(); n],
+            resting: OldFields::new(n),
             wild: None,
             watch: vec![0.0; n],
             poached: vec![0.0; n],
@@ -127,6 +234,7 @@ impl Land {
             burned: vec![0; n],
             grazed: vec![0.0; n],
             crowded_out: vec![[0.0; wild::SOURCES]; n],
+            at: (0..n).map(|c| ((c % side) as u32, (c / side) as u32)).collect(),
             grass: vec![1.0; n],
             filth: vec![0.0; n],
             sanitation: vec![0.0; n],
@@ -137,12 +245,14 @@ impl Land {
             owner: vec![NO_OWNER; n],
         };
         land.season_phase = land.regional_noise(rng).into_iter().map(|v| v * SEASON_SHIFT).collect();
-        land.fertility = land.smooth_noise(FERTILITY_SPREAD, rng);
+        land.seasons = land.season_phase.iter().map(|&phase| std::array::from_fn(|month| season(phase, month as u32))).collect();
+        let mut fertility = land.smooth_noise(FERTILITY_SPREAD, rng);
         // Normalise so the biome's total capacity matches the configured value.
-        let mean = land.fertility.iter().sum::<f32>() / n as f32;
-        for f in &mut land.fertility {
+        let mean = fertility.iter().sum::<f32>() / n as f32;
+        for f in &mut fertility {
             *f /= mean;
         }
+        land.fertility = Fertility::new(fertility);
         land
     }
 
@@ -162,7 +272,7 @@ impl Land {
 
     /// People a parcel's uncleared land feeds in an average year at its best.
     pub fn wild_area(&self, c: usize) -> f32 {
-        let wild = 1.0 - (self.plots[c] as f32 + farm::overgrown(&self.resting[c])) * farm::WILD_PER_PLOT / self.parcel_capacity;
+        let wild = 1.0 - (self.plots[c] as f32 + self.resting.overgrown(c)) * farm::WILD_PER_PLOT / self.parcel_capacity;
         self.parcel_capacity * self.fertility[c] * wild
     }
 
@@ -224,8 +334,7 @@ impl Land {
     /// This month's yield of a parcel relative to its yearly average: a fat
     /// season and a lean one, shifted by region.
     pub fn season(&self, c: usize, month: u32) -> f32 {
-        let m = (month % 12) as f32 + self.season_phase[c];
-        1.0 + SEASONS * (std::f32::consts::TAU * m / 12.0).sine()
+        self.seasons[c][(month % 12) as usize]
     }
 
     /// This month's grass on a parcel relative to its yearly average. Rich ground
@@ -237,11 +346,13 @@ impl Land {
 
     /// The season across a tribe's land, weighted by what each parcel yields.
     pub fn season_of(&self, cells: &[usize], month: u32) -> f32 {
-        let total = self.wild_capacity(cells);
-        if total <= 0.0 {
-            return 1.0;
+        let (mut total, mut now) = (0.0f32, 0.0f32);
+        for &c in cells {
+            let yielded = self.wild_yield(c);
+            total += yielded;
+            now += yielded * self.season(c, month);
         }
-        cells.iter().map(|&c| self.wild_yield(c) * self.season(c, month)).sum::<f32>() / total
+        if total <= 0.0 { 1.0 } else { now / total }
     }
 
     /// Centre of a set of parcels, in parcel coordinates.
@@ -255,21 +366,61 @@ impl Land {
         Some((x, y))
     }
 
+    /// Steps between two parcels.
+    pub fn distance(&self, a: usize, b: usize) -> usize {
+        let ((ax, ay), (bx, by)) = (self.at[a], self.at[b]);
+        (ax.abs_diff(bx) + ay.abs_diff(by)) as usize
+    }
+
+    /// How far apart two sets of parcels lie, centre to centre: infinitely far
+    /// if either is empty.
+    pub fn gap(&self, a: &[usize], b: &[usize]) -> f32 {
+        match (self.centre(a), self.centre(b)) {
+            (Some((ax, ay)), Some((bx, by))) => ((ax - bx).powi(2) + (ay - by).powi(2)).sqrt(),
+            _ => f32::INFINITY,
+        }
+    }
+
+    /// Where `n` founding tribes start, at most one to a corner: a lone one on
+    /// the most fertile parcel, several each on the best parcel near a corner
+    /// (two in opposite corners).
+    pub fn starting_parcels(&self, n: usize) -> Vec<usize> {
+        let fertility = &self.fertility;
+        let best = |cells: &mut dyn Iterator<Item = usize>| cells.max_by(|&a, &b| fertility[a].total_cmp(&fertility[b]));
+        let side = self.side;
+        if n <= 1 || side < 2 {
+            return best(&mut (0..self.len())).into_iter().collect();
+        }
+        let near = side.div_ceil(4).min(side / 2);
+        [(false, false), (true, true), (true, false), (false, true)]
+            .iter()
+            .take(n)
+            .filter_map(|&(right, bottom)| {
+                let at = |far: bool, i: usize| if far { side - 1 - i } else { i };
+                best(&mut (0..near * near).map(|i| at(bottom, i / near) * side + at(right, i % near)))
+            })
+            .collect()
+    }
+
     /// The 4 adjacent parcels (fewer at the edges).
-    pub fn neighbours(&self, c: usize) -> Vec<usize> {
+    pub fn neighbours(&self, c: usize) -> Around {
         let (x, y, s) = (c % self.side, c / self.side, self.side);
-        let mut out = Vec::with_capacity(4);
+        let mut out = Around { cells: [0; 4], n: 0 };
+        let mut push = |c: usize| {
+            out.cells[out.n] = c;
+            out.n += 1;
+        };
         if x > 0 {
-            out.push(c - 1);
+            push(c - 1);
         }
         if x + 1 < s {
-            out.push(c + 1);
+            push(c + 1);
         }
         if y > 0 {
-            out.push(c - s);
+            push(c - s);
         }
         if y + 1 < s {
-            out.push(c + s);
+            push(c + s);
         }
         out
     }
@@ -277,13 +428,13 @@ impl Land {
     /// How many people a parcel's wild food feeds this year: what is left of it
     /// after clearing and overuse.
     fn wild_yield(&self, c: usize) -> f32 {
-        let wild = 1.0 - (self.plots[c] as f32 + farm::overgrown(&self.resting[c])) * farm::WILD_PER_PLOT / self.parcel_capacity;
+        let wild = 1.0 - (self.plots[c] as f32 + self.resting.overgrown(c)) * farm::WILD_PER_PLOT / self.parcel_capacity;
         self.parcel_capacity * self.fertility[c] * self.weather[c] * wild * self.health(c)
     }
 
     /// This year's carrying capacity of a parcel: wild food, crops and herds.
     pub fn yield_of(&self, c: usize) -> f32 {
-        let crops = self.crops[c] * farm::crop_yield(self.fertility[c], self.weather[c]);
+        let crops = self.crops[c] * farm::crop_yield(self, c, self.weather[c]);
         self.wild_yield(c) + crops + herds::feeds(self, c)
     }
 
@@ -336,14 +487,16 @@ impl Land {
 
     /// Ids of tribes holding parcels next to `cells`.
     pub fn neighbouring_tribes(&self, cells: &[usize], own: u32) -> Vec<u32> {
-        let mut ids: Vec<u32> = cells
-            .iter()
-            .flat_map(|&c| self.neighbours(c))
-            .map(|n| self.owner[n])
-            .filter(|&o| o != NO_OWNER && o != own)
-            .collect();
+        let mut ids: Vec<u32> = Vec::new();
+        for &c in cells {
+            for n in self.neighbours(c) {
+                let owner = self.owner[n];
+                if owner != NO_OWNER && owner != own && !ids.contains(&owner) {
+                    ids.push(owner);
+                }
+            }
+        }
         ids.sort_unstable();
-        ids.dedup();
         ids
     }
 

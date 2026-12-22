@@ -325,7 +325,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         world.month,
         world.fingerprint(),
         world.land.side,
-        list(&world.land.fertility, |f| format!("{f:.2}")),
+        list(world.land.fertility.iter(), |f| format!("{f:.2}")),
         list(cells, |c| format!("{:.2}", world.land.season(c, world.month))),
         list(&world.land.owner, |&o| if o == NO_OWNER { "-1".into() } else { o.to_string() }),
         list(&world.land.plots, |p| p.to_string()),

@@ -53,6 +53,12 @@ pub fn handle_deaths(world: &mut World) {
         }
     }
     world.tribe.members.retain(|&id| world.sims[id as usize].alive);
+    // The dead bear no grudges, call on nobody and catch nothing. Their family
+    // ties are kept: the living go by them.
+    for &id in &dead {
+        let s = world.sim_mut(id);
+        (s.grudges, s.gift_partners, s.immune) = Default::default();
+    }
     take_in_orphans(world);
 
     let month = world.month;
@@ -501,52 +507,7 @@ mod tests {
     use std::collections::HashMap;
 
     fn world(population: u32) -> World {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 8,
-            founding_tribes: 1,
-            starting_population: population,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: false,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: false,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { grid: 8, starting_population: population, ..Config::bare() };
         let mut w = World::new(cfg, 9);
         w.activate(0);
         w.tribe.customs[culture::DIVISION] = 0.0;
@@ -934,52 +895,7 @@ mod tests {
     fn partners_are_mutual_and_exclusive() {
         // In the Python version a woman stayed in the singles list after pairing,
         // so several men could end up "partnered" with her.
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 8,
-            founding_tribes: 1,
-            starting_population: 200,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: false,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: false,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { grid: 8, starting_population: 200, ..Config::bare() };
         let mut w = World::new(cfg, 9);
         w.activate(0);
         w.tribe.customs[crate::culture::POLYGYNY] = 0.0;
@@ -999,52 +915,7 @@ mod tests {
 
     #[test]
     fn simulation_is_reproducible() {
-        let cfg = Config {
-            capacity: 60.0,
-            grid: 8,
-            founding_tribes: 1,
-            starting_population: 20,
-            years: 50,
-            election: ElectionMethod::Vote,
-            forced_policy: None,
-            challenges: true,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: false,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { capacity: 60.0, grid: 8, years: 50, election: ElectionMethod::Vote, challenges: true, ..Config::bare() };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);
             w.run();

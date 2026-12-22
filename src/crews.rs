@@ -17,6 +17,7 @@ use crate::culture;
 use crate::farm;
 use crate::genes::Trait;
 use crate::intertribal;
+use crate::outcasts::grown;
 use crate::sim::{DeathCause, SimId};
 use crate::social;
 use crate::violence::{self, Cause};
@@ -338,10 +339,6 @@ pub fn month(world: &mut World) {
             run_off(world, t);
         }
     }
-}
-
-fn grown(world: &World, t: usize) -> Vec<SimId> {
-    world.tribe_population(&world.tribes[t]).filter(|s| s.is_adult()).map(|s| s.id).collect()
 }
 
 /// A band of outcasts robs a camp within reach by night.

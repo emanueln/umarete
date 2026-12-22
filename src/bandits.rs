@@ -17,7 +17,6 @@ use crate::crews;
 use crate::crackdown;
 use crate::crime;
 use crate::culture;
-use crate::disease;
 use crate::farm;
 use crate::genes::Trait;
 use crate::herds;
@@ -479,7 +478,7 @@ pub fn month(world: &mut World) {
     if !busy && world.tribes.iter().all(|t| t.hideout.is_none()) {
         return;
     }
-    let camps: Vec<Camp> = disease::camps(world).into_iter().filter(|&(t, cell, _)| cell != NO_CAMP && world.tribes[t].outcast.is_none()).collect();
+    let camps: Vec<Camp> = camp::all_camps(world).into_iter().filter(|&(t, cell, _)| cell != NO_CAMP && world.tribes[t].outcast.is_none()).collect();
     upkeep(world, &camps);
     turn(world, &camps);
     gather(world, &camps);
@@ -1120,7 +1119,7 @@ mod tests {
     #[test]
     fn bandits_live_beside_busy_roads_between_farms() {
         let (mut w, ..) = world();
-        let spot = |w: &World| find_hideout(w, &disease::camps(w), 10, NEAR);
+        let spot = |w: &World| find_hideout(w, &camp::all_camps(w), 10, NEAR);
         let found = spot(&w).expect("somewhere to hide");
         assert!((0..w.land.len()).any(|c| camp::distance(&w, c, found) <= ROADSIDE && w.land.road[c] >= BUSY));
         assert!(![HERE, THERE].contains(&found));
@@ -1148,7 +1147,7 @@ mod tests {
                 w.sim_mut(id).camp = 18;
             }
             for _ in 0..60 {
-                let camps = disease::camps(&w).into_iter().filter(|c| w.tribes[c.0].outcast.is_none()).collect::<Vec<_>>();
+                let camps = camp::all_camps(&w).into_iter().filter(|c| w.tribes[c.0].outcast.is_none()).collect::<Vec<_>>();
                 turn(&mut w, &camps);
             }
             let lair = w.tribes[b].hideout.as_ref().map(|h| h.cell);
@@ -1191,14 +1190,14 @@ mod tests {
 
         let b = band(&mut w, &a[..3]);
         // Four steps away is too far to hear of them.
-        let camps = disease::camps(&w).into_iter().filter(|c| w.tribes[c.0].outcast.is_none()).collect::<Vec<_>>();
+        let camps = camp::all_camps(&w).into_iter().filter(|c| w.tribes[c.0].outcast.is_none()).collect::<Vec<_>>();
         for _ in 0..500 {
             recruit(&mut w, &camps);
         }
         assert_eq!(w.tribes[b].members.len(), 3);
         w.tribes[b].hideout.as_mut().unwrap().cell = 10;
         for _ in 0..1500 {
-            let camps = disease::camps(&w).into_iter().filter(|c| w.tribes[c.0].outcast.is_none()).collect::<Vec<_>>();
+            let camps = camp::all_camps(&w).into_iter().filter(|c| w.tribes[c.0].outcast.is_none()).collect::<Vec<_>>();
             recruit(&mut w, &camps);
         }
         for &id in &a[4..7] {
@@ -1221,7 +1220,7 @@ mod tests {
                 w.sim_mut(id).fields = vec![field()];
             }
             for _ in 0..100 {
-                let camps = disease::camps(&w).into_iter().filter(|c| w.tribes[c.0].outcast.is_none()).collect::<Vec<_>>();
+                let camps = camp::all_camps(&w).into_iter().filter(|c| w.tribes[c.0].outcast.is_none()).collect::<Vec<_>>();
                 gather(&mut w, &camps);
             }
             hideouts(&w).iter().map(|&t| w.tribes[t].members.len()).sum::<usize>()
@@ -1352,7 +1351,7 @@ mod tests {
         assert!(w.tribes[t].cells.iter().all(|&c| camp::distance(&w, c, LAIR) >= 2));
         assert!(w.chronicle.iter().any(|e| e.text.contains("cleared the road")));
         // They don't take it up again at once.
-        let camps = disease::camps(&w).into_iter().filter(|c| w.tribes[c.0].outcast.is_none()).collect::<Vec<_>>();
+        let camps = camp::all_camps(&w).into_iter().filter(|c| w.tribes[c.0].outcast.is_none()).collect::<Vec<_>>();
         for _ in 0..60 {
             turn(&mut w, &camps);
         }

@@ -225,7 +225,7 @@ fn data(world: &World) -> String {
         world.month,
         world.population().count(),
         world.land.side,
-        list(&world.land.fertility, |f| format!("{f:.2}")),
+        list(world.land.fertility.iter(), |f| format!("{f:.2}")),
         list(KINDS, |k| text(k.name())),
     )
 }
@@ -243,57 +243,11 @@ pub const KINDS: [ChronicleKind; 7] = [
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::politics::ElectionMethod;
     use crate::world::{Config, person};
 
     #[test]
     fn the_page_carries_everyone_it_mentions_and_cannot_be_broken_by_a_name() {
-        let cfg = Config {
-            capacity: 300.0,
-            grid: 8,
-            founding_tribes: 2,
-            starting_population: 20,
-            years: 3,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: true,
-            crime: true,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: false,
-            camps: true,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { capacity: 300.0, grid: 8, founding_tribes: 2, years: 3, challenges: true, crime: true, camps: true, ..Config::bare() };
         let mut w = World::new(cfg, 5);
         w.run();
         let (killer, dead) = (w.tribes[0].members[0], w.tribes[0].members[1]);

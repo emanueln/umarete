@@ -197,27 +197,11 @@ pub fn disease_stage(world: &mut World) {
     if !world.cfg.disease {
         return;
     }
-    let camps = camps(world);
+    let camps = camp::all_camps(world);
     everyday(world, &camps);
     spread(world, &camps);
     jump(world, &camps);
     close(world);
-}
-
-/// Every camp: whose it is (an index into `World::tribes`), where, and who lives there.
-pub fn camps(world: &World) -> Vec<(usize, usize, Vec<SimId>)> {
-    (0..world.tribes.len())
-        .flat_map(|t| {
-            let mut camps: std::collections::BTreeMap<usize, Vec<SimId>> = Default::default();
-            for &id in &world.tribes[t].members {
-                let s = world.sim(id);
-                if s.alive && s.is_born() {
-                    camps.entry(s.camp).or_default().push(id);
-                }
-            }
-            camps.into_iter().map(move |(c, m)| (t, c, m))
-        })
-        .collect()
 }
 
 /// Of the harm that waste can do at worst, how much this much does, 0 to 1.
@@ -385,56 +369,20 @@ fn close(world: &mut World) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::politics::ElectionMethod;
     use crate::world::Config;
 
     /// A tribe of 40 adults in one camp, or in ten.
     fn world(camps: usize) -> (World, Vec<SimId>) {
         let cfg = Config {
             capacity: 400.0,
-            grid: 4,
-            founding_tribes: 1,
             starting_population: 40,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: false,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
             depletion: true,
             camps: true,
-            restraint: false,
-            war_prep: false,
             fire: false,
             husbandry: true,
             nutrition: true,
             disease: true,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
+            ..Config::bare()
         };
         let mut w = World::new(cfg, 5);
         let m = w.tribes[0].members.clone();

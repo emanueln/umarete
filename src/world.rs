@@ -221,6 +221,60 @@ pub struct Tribe {
     pub mean_kin_preference: f32,
 }
 
+impl Config {
+    /// The least a test needs: one tribe of twenty on a small map, which may
+    /// farm and use fire, with everything else switched off.
+    #[cfg(test)]
+    pub(crate) fn bare() -> Self {
+        Config {
+            capacity: 100.0,
+            grid: 4,
+            founding_tribes: 1,
+            starting_population: 20,
+            years: 0,
+            election: ElectionMethod::Tournament,
+            forced_policy: None,
+            challenges: false,
+            crime: false,
+            mutation_rate: 0.01,
+            spoilage: 0.05,
+            farming: true,
+            farming_tribes: 0,
+            depletion: false,
+            camps: false,
+            restraint: false,
+            war_prep: false,
+            fire: true,
+            husbandry: false,
+            nutrition: false,
+            disease: false,
+            lactase: false,
+            soil: false,
+            skills: false,
+            ancestors: false,
+            breakups: false,
+            joining: false,
+            outcasts: false,
+            crews: false,
+            bosses: false,
+            crackdowns: false,
+            turf: false,
+            tributaries: false,
+            specialists: false,
+            belief: false,
+            writing: false,
+            urbanisation: false,
+            advanced_tech: false,
+            warbands: false,
+            bondage: false,
+            castes: false,
+            tongues: false,
+            trade: false,
+            bandits: false,
+        }
+    }
+}
+
 /// The usual world.
 impl Default for Config {
     fn default() -> Self {
@@ -1184,7 +1238,7 @@ impl World {
             work_recorded: (0.0, 0),
             cfg,
         };
-        let starts = world.starting_parcels();
+        let starts = world.land.starting_parcels((world.cfg.founding_tribes.max(1) as usize).min(MAX_FOUNDING_TRIBES));
         let mut founding = Vec::new();
         for (t, &start) in starts.iter().enumerate() {
             let mut tribe = world.found_tribe(t as u32, &founding);
@@ -1224,26 +1278,6 @@ impl World {
             }
         }
         world
-    }
-
-    /// Where the founding tribes start: a lone one on the most fertile parcel,
-    /// several each on the best parcel near a corner (two in opposite corners).
-    fn starting_parcels(&self) -> Vec<usize> {
-        let fertility = &self.land.fertility;
-        let best = |cells: &mut dyn Iterator<Item = usize>| cells.max_by(|&a, &b| fertility[a].total_cmp(&fertility[b]));
-        let side = self.cfg.grid.max(1);
-        let tribes = (self.cfg.founding_tribes.max(1) as usize).min(MAX_FOUNDING_TRIBES);
-        if tribes == 1 || side < 2 {
-            return best(&mut (0..self.land.len())).into_iter().collect();
-        }
-        let near = side.div_ceil(4).min(side / 2);
-        [(false, false), (true, true), (true, false), (false, true)][..tribes]
-            .iter()
-            .filter_map(|&(right, bottom)| {
-                let at = |far: bool, i: usize| if far { side - 1 - i } else { i };
-                best(&mut (0..near * near).map(|i| at(bottom, i / near) * side + at(right, i % near)))
-            })
-            .collect()
     }
 
     /// A founding tribe with random customs, a language family of its own and
@@ -2189,52 +2223,7 @@ mod tests {
     use super::*;
 
     fn world(founding_tribes: u32, grid: usize) -> World {
-        let cfg = Config {
-            capacity: 300.0,
-            grid,
-            founding_tribes,
-            starting_population: 20,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: true,
-            crime: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-            farming: true,
-            farming_tribes: 0,
-            depletion: false,
-            camps: false,
-            restraint: false,
-            war_prep: false,
-            fire: true,
-            husbandry: false,
-            nutrition: false,
-            disease: false,
-            lactase: false,
-            skills: false,
-            soil: false,
-            ancestors: false,
-            breakups: false,
-            joining: false,
-            outcasts: false,
-            crews: false,
-            bosses: false,
-            crackdowns: false,
-            turf: false,
-            tributaries: false,
-            specialists: false,
-            belief: false,
-            writing: false,
-            urbanisation: false,
-            advanced_tech: false,
-            warbands: false,
-            bondage: false,
-            castes: false,
-            tongues: false,
-            trade: false,
-            bandits: false,
-        };
+        let cfg = Config { capacity: 300.0, grid, founding_tribes, challenges: true, ..Config::bare() };
         World::new(cfg, 5)
     }
 
