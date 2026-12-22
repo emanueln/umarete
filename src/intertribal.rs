@@ -13,7 +13,7 @@ use crate::land::NO_OWNER;
 use crate::ancestors;
 use crate::belief;
 use crate::culture::{self, Customs};
-use crate::{bosses, crews, outcasts, specialists, tribute, turf, warbands, writing};
+use crate::{bandits, bosses, crews, outcasts, specialists, tribute, turf, warbands, writing};
 use crate::{exchange, farm, herds, life, marriage, politics};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
@@ -340,6 +340,9 @@ fn land_motive(world: &World, a: usize, b: usize) -> Option<(usize, f32)> {
     }
     let land = &world.land;
     if mine.outcast.is_some() {
+        if !bandits::would_settle(world, a) {
+            return None;
+        }
         // Enough outcasts fight for the ground they already live on.
         let grown = world.tribe_population(mine).filter(|s| s.is_adult()).count();
         let here = theirs.cells.iter().copied().filter(|c| grown >= WHOLE_BAND && mine.cells.contains(c));
@@ -1679,7 +1682,7 @@ fn join_neighbours(world: &mut World) {
     for a in 0..world.tribes.len() {
         let adults = world.tribe_population(&world.tribes[a]).filter(|s| s.is_adult()).count();
         let outcast = world.tribes[a].outcast.is_some();
-        if world.tribes[a].members.is_empty() || adults >= VIABLE || !(world.cfg.joining || outcast) {
+        if world.tribes[a].members.is_empty() || adults >= VIABLE || !(world.cfg.joining || outcast) || bandits::thriving(world, a) {
             continue;
         }
         if !world.rng.gen_bool(JOIN_RATE * (1.0 - adults as f64 / VIABLE as f64)) {
@@ -1942,6 +1945,8 @@ mod tests {
             bondage: false,
             castes: false,
             tongues: false,
+            trade: false,
+            bandits: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -2396,6 +2401,8 @@ mod tests {
             bondage: false,
             castes: false,
             tongues: false,
+            trade: false,
+            bandits: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();

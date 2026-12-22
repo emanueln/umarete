@@ -8,6 +8,7 @@
 //! and once there are enough of them, take land and become a people.
 
 use crate::ancestors;
+use crate::bandits;
 use crate::belief;
 use crate::camp;
 use crate::culture;
@@ -52,7 +53,7 @@ const DRIVEN_OUT: f32 = 0.5;
 const DEADLY: f64 = 0.3;
 const SOURED: f32 = 0.02;
 
-fn grown(world: &World, t: usize) -> Vec<SimId> {
+pub(crate) fn grown(world: &World, t: usize) -> Vec<SimId> {
     world.tribe_population(&world.tribes[t]).filter(|s| s.is_adult()).map(|s| s.id).collect()
 }
 
@@ -67,7 +68,7 @@ pub(crate) fn head(world: &World, t: usize) -> Option<SimId> {
 }
 
 /// Where a band camps.
-fn camp_of(world: &World, t: usize) -> Option<usize> {
+pub(crate) fn camp_of(world: &World, t: usize) -> Option<usize> {
     let id = head(world, t).or_else(|| world.tribe_population(&world.tribes[t]).map(|s| s.id).next())?;
     Some(world.sim(id).camp).filter(|&c| c != camp::NO_CAMP)
 }
@@ -124,7 +125,7 @@ fn band_near(world: &World, t: usize, at: usize) -> Option<usize> {
 }
 
 /// Start a band for people who leave tribe `t` for the wild. It has nobody in it yet.
-fn new_band(world: &mut World, t: usize) -> usize {
+pub(crate) fn new_band(world: &mut World, t: usize) -> usize {
     let (home, chief, past) = (world.tribes[t].id, world.tribes[t].chief, world.tribes[t].outcast);
     let id = world.next_tribe_id;
     world.next_tribe_id += 1;
@@ -241,7 +242,7 @@ pub fn month(world: &mut World) {
     }
     meet(world);
     for t in 0..world.tribes.len() {
-        if world.tribes[t].outcast.is_some() && grown(world, t).len() >= WHOLE_BAND {
+        if world.tribes[t].outcast.is_some() && grown(world, t).len() >= WHOLE_BAND && bandits::would_settle(world, t) {
             find_open_land(world, t);
         }
     }
@@ -265,7 +266,7 @@ fn forgive(world: &mut World, t: usize, outcast: Outcast) {
 fn caught(world: &mut World, t: usize) {
     let Some(at) = camp_of(world, t) else { return };
     let owner = world.land.owner[at];
-    let Some(o) = world.tribe_index(owner).filter(|&o| o != t) else { return };
+    let Some(o) = world.tribe_index(owner).filter(|&o| o != t && !bandits::shielded(world, t, owner)) else { return };
     if !world.rng.gen_bool(world.land.watch[at].clamp(0.0, 1.0) as f64) {
         return;
     }
@@ -294,6 +295,7 @@ fn meet(world: &mut World) {
             let (a, b) = if grown(world, x).len() < grown(world, y).len() { (x, y) } else { (y, x) };
             let Some(leader) = head(world, b) else { continue };
             intertribal::move_in(world, a, b, leader);
+            bandits::merged(world, a, b);
             world.stats.bands_met += 1;
         }
     }
@@ -301,7 +303,7 @@ fn meet(world: &mut World) {
 
 /// Enough of them to hold land: they settle any open ground they are on.
 /// Without any, they have to fight for it (see `intertribal`).
-fn find_open_land(world: &mut World, t: usize) {
+pub(crate) fn find_open_land(world: &mut World, t: usize) {
     let open = world.tribes[t].cells.iter().copied().filter(|&c| world.land.owner[c] == NO_OWNER);
     if let Some(c) = open.max_by(|&a, &b| world.land.worth(a).total_cmp(&world.land.worth(b))) {
         world.land.owner[c] = world.tribes[t].id;
@@ -313,6 +315,9 @@ fn find_open_land(world: &mut World, t: usize) {
 /// longer count on anyone else's ground.
 pub fn settle(world: &mut World, t: usize) {
     let Some(outcast) = world.tribes[t].outcast.take() else { return };
+    if world.tribes[t].hideout.take().is_some() {
+        world.stats.bandits.settled += 1;
+    }
     let spoken = world.tribes[t].language.family;
     become_people(world, t, outcast.from);
     let (id, speaks) = (world.tribes[t].id, world.tribes[t].language.family);
@@ -353,6 +358,12 @@ fn range(world: &mut World) {
             continue;
         }
         let Some(at) = camp_of(world, t) else { continue };
+        // Bandits stay where the road is.
+        if let Some(lair) = world.tribes[t].hideout.as_ref().map(|h| h.cell) {
+            let near = |c: usize| c == lair || camp::distance(world, lair, c) <= bandits::RANGE && clear(world, c) > 0;
+            world.tribes[t].cells = (0..world.land.len()).filter(|&c| near(c)).collect();
+            continue;
+        }
         let around: Vec<usize> = (0..world.land.len()).filter(|&c| camp::distance(world, at, c) <= RANGE).collect();
         let away = around.iter().map(|&c| clear(world, c)).max().unwrap_or(0).min(2);
         world.tribes[t].cells = around.into_iter().filter(|&c| clear(world, c) >= away).collect();

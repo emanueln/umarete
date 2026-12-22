@@ -5,6 +5,7 @@
 #![allow(clippy::len_without_is_empty)]
 
 pub mod ancestors;
+pub mod bandits;
 pub mod belief;
 pub mod bondage;
 pub mod bosses;
@@ -42,6 +43,7 @@ pub mod social;
 pub mod specialists;
 pub mod tech;
 pub mod tongue;
+pub mod trade;
 pub mod tribute;
 pub mod turf;
 pub mod urban;

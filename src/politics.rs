@@ -218,7 +218,7 @@ fn candidates(world: &World, f: &Factions) -> Vec<SimId> {
         .collect()
 }
 
-fn install_chief(world: &mut World, id: SimId) -> bool {
+pub(crate) fn install_chief(world: &mut World, id: SimId) -> bool {
     let changed = world.sim(id).patron.is_some();
     let (previous, before) = (world.tribe.chief, world.tribe.last_chief);
     // A chiefdom that fell apart remembers no last chief, but had one.
@@ -1283,6 +1283,8 @@ mod tests {
             bondage: false,
             castes: false,
             tongues: false,
+            trade: false,
+            bandits: false,
         };
         let mut w = World::new(cfg, 42);
         w.activate(0);

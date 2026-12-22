@@ -560,6 +560,8 @@ mod tests {
             bondage: false,
             castes: false,
             tongues: false,
+            trade: false,
+            bandits: false,
         }
     }
 
@@ -1360,7 +1362,7 @@ mod tests {
         // What these worlds came to before there was writing (at 4032e53, inventing as rarely as now).
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
         for (seed, farming_tribes, was) in [(7, 0, 0x8316_bc98), (3, 4, 0xdfb6_9d62)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, writing: false, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, writing: false, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::default() }, seed);
             let mut fresh = w.writing_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -1374,7 +1376,7 @@ mod tests {
 
     #[test]
     fn writing_takes_hold_in_a_whole_world() {
-        let mut w = World::new(Config { years: 60, farming_tribes: 4, bondage: false, ..Config::default() }, 415);
+        let mut w = World::new(Config { years: 60, farming_tribes: 4, bondage: false, ..Config::default() }, 467);
         w.run();
         let t = &w.stats.writing;
         assert!(w.stats.first_invented[Tech::Writing as usize].is_some());

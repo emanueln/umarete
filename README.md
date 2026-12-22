@@ -13,6 +13,8 @@ Conquered and captured people keep their own tongue for a while, resent foreign
 rule, and may break away and bring their language back.
 Writing, metalwork, masonry, the calendar and physic stay with a few masters and their
 apprentices, who serve the whole tribe.
+Camps barter food for tools, garments and wool, their porters wear tracks into roads where
+markets grow, and highwaymen lie in wait to take a toll or the whole load.
 Run it many times and watch which individual and cultural traits win out.
 
 See [DESIGN.md](DESIGN.md) for how the simulation works.
@@ -96,6 +98,12 @@ cargo run --release -- --no-bondage
 # Nobody has a mother tongue of their own: no minorities, no grievance over
 # foreign rule, and no breaking away over language
 cargo run --release -- --no-tongues
+
+# No barter, roads or markets, and whatever is carried abroad gets there by itself
+cargo run --release -- --no-trade
+
+# Nobody lies in wait along the roads
+cargo run --release -- --no-bandits
 
 # Custom alone picks the next chief, nobody leaves over it, and big tribes hold
 # together as well as small ones

@@ -904,6 +904,8 @@ mod tests {
             bondage: false,
             castes: false,
             tongues: false,
+            trade: false,
+            bandits: false,
         }
     }
 

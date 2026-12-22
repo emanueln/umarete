@@ -1104,6 +1104,13 @@ fn grain_spoilage(world: &World, adults: &[SimId]) -> f32 {
     adults.first().map_or(lost, |&a| lost * urban::grain_loss(world, world.sim(a).camp))
 }
 
+/// Months the grain of a tribe's farmers has to last, with a little kept back.
+pub(crate) fn months_to_harvest(world: &World, cells: &[usize]) -> u32 {
+    let phase = world.land.mean_phase(cells).round() as i32;
+    let local = (world.month as i32 + phase).rem_euclid(12) as u32;
+    1 + (SOWING + GROWING - 1 - local) % 12 + RESERVE_MONTHS
+}
+
 /// This month's ration from each member's own grain, spread evenly until the
 /// next harvest with a little kept back. Unless the household is starving, seed
 /// is set aside first: enough for its bare fields, or with no crop in the ground
@@ -1257,6 +1264,8 @@ mod tests {
             bondage: false,
             castes: false,
             tongues: false,
+            trade: false,
+            bandits: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

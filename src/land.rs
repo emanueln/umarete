@@ -16,6 +16,17 @@ use rand::Rng;
 
 pub const NO_OWNER: u32 = u32::MAX;
 
+/// Wear from which a parcel has a track across it, and a road, and the most
+/// there can be.
+pub const TRACK: f32 = 0.15;
+pub const ROAD: f32 = 0.5;
+pub const MOST_ROAD: f32 = 1.5;
+/// Share of the roads, and of travellers' fears, left after a month, and what is
+/// too little to speak of.
+const ROAD_LEFT: f32 = 0.98;
+const RISK_LEFT: f32 = 0.92;
+const FAINT: f32 = 0.005;
+
 /// Spread of base fertility around the mean (0.3x to 1.7x before smoothing).
 const FERTILITY_SPREAD: f32 = 0.7;
 const SMOOTHING_PASSES: usize = 2;
@@ -82,6 +93,12 @@ pub struct Land {
     pub sanitation: Vec<f32>,
     pub(crate) drained: Vec<bool>,
     pub tier: Vec<urban::Tier>,
+    /// How well trodden each parcel is, 0 to `MOST_ROAD`: from `TRACK` there is a
+    /// track across it, and from `ROAD` a road (see `trade`).
+    pub road: Vec<f32>,
+    /// How dangerous travellers hold each parcel to be, 0 to 1, for those lately
+    /// robbed there (see `bandits`).
+    pub risk: Vec<f32>,
     /// Id of the tribe holding each parcel, or NO_OWNER.
     pub owner: Vec<u32>,
 }
@@ -115,6 +132,8 @@ impl Land {
             sanitation: vec![0.0; n],
             drained: vec![false; n],
             tier: vec![urban::Tier::Camp; n],
+            road: vec![0.0; n],
+            risk: vec![0.0; n],
             owner: vec![NO_OWNER; n],
         };
         land.season_phase = land.regional_noise(rng).into_iter().map(|v| v * SEASON_SHIFT).collect();
@@ -284,6 +303,25 @@ impl Land {
 
     pub fn capacity_of(&self, cells: &[usize]) -> f32 {
         cells.iter().map(|&c| self.yield_of(c)).sum()
+    }
+
+    /// Someone's feet wear a parcel down.
+    pub fn tread(&mut self, c: usize, wear: f32) {
+        self.road[c] = (self.road[c] + wear).min(MOST_ROAD);
+    }
+
+    /// Word gets round that a parcel is dangerous.
+    pub fn alarm(&mut self, c: usize, risk: f32) {
+        self.risk[c] = (self.risk[c] + risk).min(1.0);
+    }
+
+    /// A month in which roads grow over and robberies are forgotten.
+    pub fn overgrow(&mut self) {
+        for (values, left) in [(&mut self.road, ROAD_LEFT), (&mut self.risk, RISK_LEFT)] {
+            for v in values.iter_mut().filter(|v| **v > 0.0) {
+                *v = if *v * left < FAINT { 0.0 } else { *v * left };
+            }
+        }
     }
 
     /// Unclaimed parcels bordering `cells`, best land first.

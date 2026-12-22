@@ -544,6 +544,8 @@ mod tests {
             bondage: false,
             castes: false,
             tongues: false,
+            trade: false,
+            bandits: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -975,6 +977,8 @@ mod tests {
             bondage: false,
             castes: false,
             tongues: false,
+            trade: false,
+            bandits: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -1038,6 +1042,8 @@ mod tests {
             bondage: false,
             castes: false,
             tongues: false,
+            trade: false,
+            bandits: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

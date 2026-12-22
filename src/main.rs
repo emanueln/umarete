@@ -118,6 +118,14 @@ struct Cli {
     /// minorities who speak differently, and nobody resents foreign rule for it.
     #[arg(long)]
     no_tongues: bool,
+
+    /// Camps don't barter, no roads or markets come of it, and whatever is
+    /// carried abroad gets there by itself. Without camps there is no trade.
+    #[arg(long)]
+    no_trade: bool,
+    /// Nobody lies in wait along the roads. Without trade or outcasts nobody does.
+    #[arg(long)]
+    no_bandits: bool,
     /// Big tribes hold together as well as small ones, custom alone picks the
     /// next chief from the last one's people, and nobody leaves over it.
     #[arg(long)]
@@ -218,6 +226,9 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         bondage: !cli.no_bondage,
         castes: !cli.no_castes,
         tongues: !cli.no_tongues,
+        trade: !cli.no_trade && !cli.no_camps,
+        // Outcasts need camps too.
+        bandits: !cli.no_bandits && !cli.no_trade && !cli.no_outcasts && !cli.no_camps,
         breakups: !cli.no_breakups,
         joining: !cli.no_joining,
         outcasts: !cli.no_outcasts && !cli.no_camps,
@@ -344,5 +355,16 @@ mod tests {
     fn tongues_can_be_switched_off() {
         let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).tongues;
         assert!(on(&[]) && on(&["--no-castes"]) && !on(&["--no-tongues"]));
+    }
+
+    #[test]
+    fn trade_and_bandits_can_be_switched_off() {
+        let on = |args: &[&str]| {
+            let cfg = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
+            (cfg.trade, cfg.bandits)
+        };
+        assert_eq!((on(&[]), on(&["--no-urbanisation"])), ((true, true), (true, true)));
+        assert_eq!((on(&["--no-bandits"]), on(&["--no-outcasts"])), ((true, false), (true, false)));
+        assert_eq!((on(&["--no-trade"]), on(&["--no-camps"])), ((false, false), (false, false)));
     }
 }

@@ -1723,7 +1723,7 @@ mod tests {
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
         // Again when intelligence came to count toward breakthroughs.
         for (seed, farming_tribes, was) in [(11, 0, 0xc6c6_2b76), (5, 4, 0x65e6_9048)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, warbands: false, bondage: false, castes: false, tongues: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::default() }, seed);
             let fresh = w.warband_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());

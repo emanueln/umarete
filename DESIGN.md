@@ -190,6 +190,8 @@ in place, fortify sooner and more strongly.
 
 `--no-camps` keeps each tribe together and forages its whole territory alike,
 and leaves out camp palisades, for comparison.
+Without camps there is no trade, and so no bandits either (see Trade, roads and
+markets).
 
 A camp that stays put and grows becomes a village, then a town, which changes
 how readily it splits and moves and how high its walls can go (see Settlements).
@@ -244,6 +246,9 @@ The same room counts when camps join at the gathering: together they may number
   instead of 3 and gets 20% further with heavy gear. Each town a tribe holds
   also adds one to the specialists it has the people for (see Specialists); what
   each employer can keep and feed is unchanged.
+
+A camp on a village or town parcel is also a **market**, as is one on a road
+(see Trade, roads and markets).
 
 **Waste** is the filth of Sickness. Where more than 20 people of a tribe camp
 together, each leaves `1 + (n - 20) / 30` times as much, so twice as much at 50
@@ -651,6 +656,11 @@ tribe not on bad terms a fiftieth. Captives and refugees carry it with them.
 Survivors never catch the same one again. So it burns through crowded camps and
 soon runs out of people.
 
+With trade, whoever carries something abroad or to another camp also carries
+sickness. Carriers **meet** people at the other end (see Trade, roads and
+markets), and if one of the pair is ill the other catches it with half the
+strain's usual chance (both ways). `--no-trade` leaves this out.
+
 **Who dies**: the danger is 3 times as great under 5, 0.7 times from 5 to 15 and
 twice from 40. A strong constitution halves it and a weak one adds half; a diet
 with nothing good in it multiplies it by 2.5, a month of food debt by 2, and a
@@ -1004,6 +1014,9 @@ less the more grown-ups there are to look out for each other.
 An exile holds a grudge against the chief who judged them. `--no-outcasts` has
 those nobody takes in die at once, alone; so does `--no-camps`.
 
+A band of outcasts near a busy road may take to robbing travellers, and then
+settles only once it has done well (see Bandits and highwaymen).
+
 **Famine gift exchange** (after the !Kung *hxaro*): now and then two adults of
 tribes that aren't hostile meet, and if both agree (each with a chance of their
 generosity) they become gift partners; a sim keeps at most 3. Partners can live
@@ -1011,6 +1024,9 @@ far apart: tribes up to 6 parcels apart (centre to centre) meet, at a monthly
 chance of 20% for tribes next to each other, falling off with distance (by a
 factor of e every 2.5 parcels). Food carried to a partner loses 5% per parcel
 on the way, half that if the giver knows the wheel.
+With trade, the giver has to walk the food over to the partner's camp: it goes
+as a shipment, which may meet bandits, and one that looks too risky is not sent
+at all (see Trade, roads and markets).
 Sims who marry or flee into another tribe also keep gift ties with close adult
 kin left behind, if both care to (generosity or kin preference).
 
@@ -1044,6 +1060,9 @@ beaten in a raid or a fight for land may give in too, 1.5 times as readily.
 - **Paying:** every 6 months the tributary sends 15% of every store and granary (7% to
   22%, by the generosity of the overlord's chief) to that chief. A tenth is lost on the way (half that with the wheel). Each payment
   sours relations a little.
+  With trade, porters carry it from the tributary's main camp to the overlord's
+  chief, and bandits may take a toll or the load (the tribute is still owed, so
+  the porters always go).
 - **Peace:** the two never attack each other, and tributaries of one overlord
   rarely do (20%). An overlord with a chief helps to defend them: its fighting
   adults within 3 steps of the fight each come at 40% of their usual chance, and
@@ -1288,6 +1307,12 @@ the craft to use.
 In a household, one adult who knows irrigation or the plow is enough. For the
 calendar and clearing with iron, one grown master anywhere in the tribe is
 enough (under `--no-castes`, one adult of the household).
+
+Trade adds to three of these (see Trade, roads and markets). A **wheel** master
+among those of a camp lets its porters carry 1.5 times as much and halves what
+their sales lose on the way. A **potter** there cuts that loss by another 30%.
+Where someone can **write**, or a tribe keeps records, people go further to
+barter and deal with strangers.
 
 ### Learned crafts
 
@@ -1640,6 +1665,14 @@ Then, between tribes: expansion and range shifts, raids, land fights and
 conquest (then captains' raids and war chiefs' conquests), marriages across tribes, refugees, teaching across borders, new gift
 partnerships, the hungry calling on their partners abroad, revenge across borders, and sickness. Factions that split off this month
 settle, and tribes that died out are removed.
+
+With trade, roads overgrow and fears fade at the very start of the month (see
+Trade, roads and markets). Once factions that split off have settled, bandits
+have their month, before tribes with nobody left are removed. After warbands and
+the bound are sorted out come barter between camps, then settlements and
+sickness, so that carriers can bring a sickness home. Gifts to partners,
+tribute and slave sales are carried when they happen, past whatever bandits
+are there then.
 
 ## Food
 
@@ -2368,6 +2401,9 @@ when the holder has nobody unmarried to sell.
   slaves does so with a 1% chance without need, but won't part with a concubine
   or break up a couple for that alone. Mothers of small children aren't sold
   abroad. A sale warms the two tribes by 0.03.
+  With trade, the holder has to bring the price home over the land. No sale is
+  made if that looks too dangerous, and what bandits take on the way comes out of
+  the holder's store, then grain.
 - A buyer is a free adult who holds fewer than 8 and whose store covers the price
   plus 2, plus 1 for each already held.
 - **Manumission**: where harshness is below 0.5, a holder with generosity of at
@@ -2710,6 +2746,9 @@ refuse are beaten by one of the gang, which is judged like any attack.
 - They stop paying when the gang ends or moves away, or when they feel strong
   enough. Chiefs and other bosses are not asked.
 
+A boss may also **shelter bandits** for a share of what they take, or fight
+their leader for the road (see Bandits and highwaymen).
+
 `--no-bosses` leaves thieves to pick their own targets.
 
 ### Crackdowns
@@ -2808,6 +2847,192 @@ uncommon before crops could be stolen from the field.
 
 `--no-crime` turns off theft and violence alike for experiments.
 
+## Trade, roads and markets
+
+Camps barter what they can spare for what they lack. There is no money, only food
+and what things are worth. Nothing moves by itself: someone walks over and walks
+back, the path wears into a road, and camps on roads become places to meet.
+Trade needs camps (`--no-trade` or `--no-camps` turns it off), and outcast bands
+take no part in barter. It draws from its own random stream (`World::trade_rng`).
+
+**Stalls.** A camp's buying power is one person's spare food, the largest there
+and at least 1: grain beyond what their table needs until the next harvest and
+their seed, or store beyond 2 months' food for those who live from it. What a camp
+can sell:
+
+- a **spare** (someone holds two or more of a thing), or one **made to order**. A
+  maker must know the technique, not be too hungry (food debt under 0.7) and not
+  have travelled this month, and have crafting skill of at least 0.3 or be a smith
+  (anyone with `--no-skills`). Heavy gear needs a smith, war preparation, and the
+  food for materials in their network's store, and comes off the anvil one month
+  in every `ceil(work)`. Making costs the maker 0.3 months of food and their
+  network the materials. Woollens take 1 wool.
+- **wool**: 2 at a time, from someone holding 4 or more, worth 0.6 each.
+
+A camp wants what someone there lacks and can use (heavy gear only for those who
+go to war), the payer first, and wool for someone who knows herding, has less
+than 1 and no woollens. A thing is worth `1 + 0.6 × work + materials` months of
+food, woollens 1.2.
+
+**Who goes where.** Each month, in random order, each camp looks for the best
+partner (two, if it is a market), ranking them by the worth of what could be sold
+either way, times `1 + the seller's mean hunger`, times how much they like to go
+there. Nothing under 1 food is worth a journey. It then sends someone with a
+chance of 40%, or 80% for markets and camps with a mean hunger over 0.1.
+
+- **Reach**: 4 steps, 6 for a camp that writes (someone there is literate, or
+  the tribe's records are at 0.25 or more).
+- **Liking**: `1 / (1 + 0.1 × steps)`, times 1 plus 0.3 for a market, plus, for
+  another tribe, 0.3 times any friendly relation and 0.25 for overlord and
+  tributary.
+- **Other tribes**: none below a relation of -0.2 (-0.5 between overlord and
+  tributary). People also need an introduction: a gift partner there, a relation
+  of 0.1 or more, a tribute bond, writing, or a market on a tribe not hostile
+  (0 or better).
+
+**Porters** are one for every 2 food, up to 4, from the camp: adults who are not
+sworn off fights, bound, beaten, the chief, too hungry (food debt of 1 or more)
+or already on the road this month. Whoever has something to sell goes first when
+selling, or whoever pays when buying, then the strongest. Each carries 2 food's
+worth, 3 where a wheel master lives. The dearest things are taken first, as far
+as the buyer's food and the porters go, and no one makes more than one.
+
+The buyer pays in full. The seller gets the price less what bandits take and what
+is lost on the way, eats from it and feeds spouses and children, and stores the
+rest. **Loss** is 5% for each step, halved on a full road (in proportion on a
+lesser one), halved again with the wheel and cut by 30% with pottery, at most 90%.
+Every traveller spends 0.01 months of food for each step. A deal warms the two
+tribes by 0.01, up to a relation of 0.5.
+
+**Roads.** Every traveller wears 0.012 into each parcel on the way, up to 1.5. At
+0.15 there is a **track**, at 0.5 a **road**. Wear fades by 2% a month and
+anything under 0.005 is gone. Travellers take the cheapest path: a step costs
+`1 / (1 + 1.5 × wear)`, plus 6 times the risk of the parcel entered (see below).
+
+**Markets** are camps (not of outcasts) in a village or town, or on a parcel
+with wear of 0.25 or more. Where several tribes share one, it belongs to the one
+with most people there.
+
+**Fear of the road.** Each parcel has a **risk**, raised by robberies and fading
+by 8% a month. A path's danger is `1 - Π(1 - 0.6 × risk)`. Above 0.1,
+travellers want company: up to 4, more the worse it is. Fighters and the sworn
+from their tribe camped there or next door go along, for 0.1 food each (at most a
+quarter of the load), and cut the danger to 0.4 of itself. Failing that, others
+from the camp come, which leaves 0.7. They go if `danger × 0.6 × what they carry
++ fee` is no more than they stand to gain: 0.15 of a gift's food, or for barter
+0.3 of the price. Otherwise they stay at home. Tribute, and the price of a slave
+once the sale is made, always go.
+
+**Other traffic.** Gifts to hungry partners, tribute and the price of slaves sold
+abroad travel the same way, wear the same roads and can be robbed. Barter,
+gifts, tribute and slave sales also put their carriers in contact with someone
+at the other end, which can spread sickness (see Sickness). Gifts and the price
+of a slave are carried by porters like any others, the giver or seller first if
+fit; with nobody fit to go there is no gift and no sale. Someone who dies on the
+way with a gift gets no prestige or credit for it.
+
+`World::stats.trade` counts journeys, food and goods traded, food lost, deals
+abroad and at markets, tracks and roads, detours, journeys called off or
+escorted, and sickness carried.
+
+The report gives each tribe the markets on its land and the road and track
+parcels across it, and sums up trade over the run. `--csv` adds, for every
+year, `markets` (that month's), `roads` (parcels at 0.5 wear or more) and
+`trade_trips` (so far), all 0 with trade off.
+
+## Bandits and highwaymen
+
+Outcasts near a busy road find a spot between other people's lands and live off
+whoever passes. It takes farms and full granaries to have such roads and such
+people, so foragers have few of either. Bandits need trade and outcasts:
+`--no-bandits`, `--no-trade`, `--no-outcasts` or `--no-camps` leaves the roads
+safe.
+
+**Hideouts.** A spot needs no camp on it, a parcel with wear of 0.25 or more
+within 2 steps, 8 or more cleared plots within 3, more than one holder among it
+and its neighbours (or no holder of its own) and no other hideout within 3 steps.
+The best is the one with most traffic next to it, preferring unowned and poor
+ground and little watch.
+
+- **Turning to it**: an outcast band with 2 or more who can fight, not lying low,
+  takes to the road with a 15% monthly chance if there is a spot within 3 steps.
+- **Desperate people** are adults who would go to war, short of old age, with no
+  trade, office, warband, running gang or pregnancy to hold them, and not the
+  chief or their spouse. Nor does anyone go whose household would take along a
+  chief's spouse, a warband captain or someone with a trade. Counting their
+  partner's holdings, they are: a farmer with fields but under 1 food and food
+  debt over 0.6; someone with neither fields nor food and a debt over 0.25, where
+  at least 30% of the tribe farms; or a thief with under 1 food. Keeping a herd
+  counts as having food. The ambitious and disloyal are readier.
+- **Going together**: where at least 3 in a camp are desperate (in a tribe of 15
+  adults or more), they leave with a chance of 6% times their mean need, up to 5
+  of the neediest with their households, led by the most ambitious.
+- **Joining**: each month up to 2 more from camps within 3 steps may join, while
+  the band has fewer than 18 adults, leaving at least 10 behind. The chance is
+  `5% × (0.6 + takings / 15, at most 1.6) × need`.
+
+A band uses the hideout parcel and those next to it where no tribe camps. Without a
+victim for 18 months, or with no track within 2 steps, or if someone camps on the
+spot, it moves to another within 4 steps or gives the road up. A boss goes on
+sheltering it if the new spot is still within 3 steps of the boss's camp. A band
+with only children left gives the hideout up. When two bands become one and only
+the smaller had a hideout, both camp there.
+
+**On the road.** A band within 1 step of the path looks at a load worth 1 food or
+more with a chance of 45% (70% of that between overlord and tributary). It leaves
+alone those who paid for safe passage and the tribe of the boss who shelters it,
+and needs odds (its fighting power over the travellers') of 0.9.
+
+- **Toll**: with odds of 1.2 or more, the travellers may give in, likelier the
+  worse their chances and the less ambitious the first of them. The band takes
+  20% of the food, plus up to 10% more by the leader's greed, and the travellers
+  go on.
+- **Ambush**: otherwise the band attacks, with 1.3 times its strength for
+  surprise. If it wins it takes 90% of the food, at most 3 for each surviving
+  bandit, and each thing bought may go to them too. Either way the parcel's
+  risk rises by 0.4 and its neighbours' by 0.12 (a toll: 0.08), and relations
+  sour by 0.15 (a toll: 0.03). Survivors of a lost fight bear the leader a
+  grudge, and the dead are mourned as killed by them.
+
+The food goes to the band: a sheltering boss has 20%, the bandits eat, and the
+leader keeps the rest.
+
+**Chiefs** whose camp is within 5 steps of a hideout may act. The monthly chance
+is 12% for each time their people were stopped there in the past year (up to 4),
+plus 2% if a band that has ambushed 3 times sits on or next to their land, and a
+fifth of that if their own boss shelters it. Then:
+
+- **Pay** for safe passage, `1.5 + 0.2 × adult bandits` food from the chief's own
+  store and grain, for 24 months. They do if they can afford it and either the
+  odds of a fight are under 1.2, or by chance, likelier the richer and the less
+  ambitious they are.
+- Else, at odds of 1.2 or more with 3 or more people, **clear the road**: their
+  warband, fighters and up to 8 others in all, within 5 steps. Winners take home
+  the bandits' stores and leave a fifth of the fear within 2 steps. The band
+  scatters 2 to 4 steps away and lies low for 24 months.
+
+**Bosses** (not under `--no-bosses`) with their camp within 3 steps may take a band under
+their wing, with a monthly chance of 20% times their greed: the band then pays
+them 20%, their tribe is spared and its watch looks the other way. An ambitious
+boss may instead fight the leader for the road (3% times ambition, once the band
+has stopped someone, and only if its leader can fight). The loser dies 40% of the
+time, else is beaten. A boss who wins takes the band under their wing.
+
+**Better things.** A band that has taken 15 food in all, with 10 who can fight,
+has a 10% monthly chance to aim higher. If a neighbouring people's defences are
+under 95% of its strength (sparing those who paid it and its boss's tribe), it
+may try to **take them over**, if its leader can fight, likelier with an
+ambitious one. If it wins, the leader takes the chief's seat. If it loses it keeps 30% of its takings. Otherwise it looks for open
+land to **settle**, becoming a people like any other band. Bands don't join a
+neighbour while they have taken something and stopped someone within the year.
+
+Forming a band, a first or large toll, ambushes, safe passage, clearing, shelter,
+turf fights and takeovers are chronicled. `World::stats.bandits` counts them,
+with recruits, loot, deaths and settlements.
+The report lists each band with its size, hideout parcel, takings, ambushes,
+tolls and any boss sheltering it, and sums up banditry over the run. `--csv`
+adds `bandit_bands` and `bandits_pop` for every year, 0 with bandits off.
+
 ## Chronicle
 
 `--chronicle FILE.html` writes one run as a page to read in a browser (with
@@ -2872,6 +3097,18 @@ faith forbids and teaches (**Faith**), and how many monuments of that faith stan
 on its land, finished or not (**Monuments**). The annals, here and in the
 chronicle, also tell of groves set aside, monuments raised, and schisms, with
 what the new faith forbids and the custom it quarrelled over.
+
+A thin brown path is worn by people carrying goods: dashed for a track, solid
+and thicker for a road. A striped awning beside a camp is a market, and a dark
+hooded tent low on the left of a parcel a bandit hideout. When travellers are
+stopped, crossed blades in a red ring mark a fight and a brown coin a toll (not
+when playing at the fastest speed). The **Bandits** panel, which can be folded
+away, lists each band with its leader, where it hides, its size, whether a boss
+shelters it, and its ambushes, tolls and food taken. Clicking one picks it out on
+the map and shows the annals of its leader. A tribe's card has a **Trade** row
+(markets, and parcels with a road or track) and, for bandits, a **Hideout** row.
+A parcel's description says if a road or track crosses it, whether it holds a
+market or bandits, and how often loads passed through that month.
 
 **The same seed gives the same world** in the browser and on the command line, to
 the last bit. That takes two things (see `maths.rs`): `exp`, `powf`, `ln` and

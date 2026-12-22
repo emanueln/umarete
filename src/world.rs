@@ -5,10 +5,10 @@ use crate::names::{self, Language};
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sex, Sim, SimId, ages};
 use crate::violence;
-use crate::land::{Land, NO_OWNER};
+use crate::land::{self, Land, NO_OWNER};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{ancestors, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, specialists, tongue, urban, warbands, wild, writing};
+use crate::{ancestors, bandits, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, specialists, tongue, trade, urban, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -32,6 +32,7 @@ const WARBAND_STREAM: u64 = 0x5eed_ba2d;
 const BONDAGE_STREAM: u64 = 0x5eed_b0bd;
 const CASTE_STREAM: u64 = 0x5eed_ca57;
 const TONGUE_STREAM: u64 = 0x5eed_70e5;
+const TRADE_STREAM: u64 = 0x5eed_72ad;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -128,6 +129,12 @@ pub struct Config {
     /// Whether everyone has a mother tongue, which conquered people keep for a
     /// while and may break away over (see `tongue`).
     pub tongues: bool,
+    /// Whether camps barter, over roads that their feet wear into the land, and
+    /// whoever carries anything abroad has to walk there (see `trade`). Needs camps.
+    pub trade: bool,
+    /// Whether outcasts and people with nothing to lose lie in wait along the
+    /// roads (see `bandits`). Needs trade and outcasts.
+    pub bandits: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -172,6 +179,10 @@ pub struct Tribe {
     /// Set for a band of outcasts, which holds no land: its `cells` are only
     /// the ground it uses.
     pub outcast: Option<crate::outcasts::Outcast>,
+    /// Where a band of outcasts that lives off the roads hides, and what it gets
+    /// up to there; and until when one that was driven off lies low (see `bandits`).
+    pub hideout: Option<bandits::Hideout>,
+    pub lying_low: u32,
     /// Until when people talk of how well this band of outcasts lives.
     pub fed_until: u32,
     /// Food put by per person, averaged over about a year, and whether the
@@ -256,6 +267,8 @@ impl Default for Config {
             bondage: true,
             castes: true,
             tongues: true,
+            trade: true,
+            bandits: true,
         }
     }
 }
@@ -284,6 +297,8 @@ impl Tribe {
             cohesion: 0.5,
             replaced: None,
             outcast: None,
+            hideout: None,
+            lying_low: 0,
             fed_until: 0,
             surplus: 0.0,
             chiefdom: false,
@@ -424,6 +439,14 @@ pub struct YearSnapshot {
     pub mixed_tribes: u32,
     pub assimilated: u32,
     pub ethnic_splits: u32,
+    /// Markets this month, parcels with a road, and journeys to barter so far
+    /// (see `trade`); and bands living off the roads and the people in them
+    /// (see `bandits`). All 0 when those are off.
+    pub markets: u32,
+    pub roads: u32,
+    pub trade_trips: u32,
+    pub bandit_bands: u32,
+    pub bandits_pop: u32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -633,6 +656,8 @@ pub struct Stats {
     pub warbands: crate::warbands::Tally,
     pub bondage: crate::bondage::Tally,
     pub tongues: tongue::Tally,
+    pub trade: trade::Tally,
+    pub bandits: bandits::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -1000,6 +1025,15 @@ pub struct World {
     pub caste_rng: ChaCha8Rng,
     /// And for everything about who speaks what.
     pub tongue_rng: ChaCha8Rng,
+    /// And for barter, roads and those who lie in wait along them.
+    pub trade_rng: ChaCha8Rng,
+    /// Where people met to barter this month, the stretches of road that were
+    /// travelled, and who met whom on those journeys.
+    pub markets: Vec<trade::Market>,
+    pub recent_routes: Vec<trade::RouteSegment>,
+    pub trade_contacts: Vec<(SimId, SimId)>,
+    /// Tolls and ambushes of the past year, oldest first.
+    pub recent_ambushes: Vec<bandits::AmbushEvent>,
     /// How each family of languages was last spoken by a people of its own.
     pub dialects: [Option<Language>; names::FAMILY_COUNT],
     /// Everyone who is bound, in the order it happened to them.
@@ -1102,6 +1136,11 @@ impl World {
             bondage_rng: ChaCha8Rng::seed_from_u64(seed ^ BONDAGE_STREAM),
             caste_rng: ChaCha8Rng::seed_from_u64(seed ^ CASTE_STREAM),
             tongue_rng: ChaCha8Rng::seed_from_u64(seed ^ TONGUE_STREAM),
+            trade_rng: ChaCha8Rng::seed_from_u64(seed ^ TRADE_STREAM),
+            markets: Vec::new(),
+            recent_routes: Vec::new(),
+            trade_contacts: Vec::new(),
+            recent_ambushes: Vec::new(),
             dialects: Default::default(),
             bound: Vec::new(),
             estates: Vec::new(),
@@ -1634,6 +1673,7 @@ impl World {
         herds::survey(self);
         wild::regrow(&mut self.land);
         guard::survey(self);
+        trade::dawn(self);
         for t in 0..self.tribes.len() {
             self.activate(t);
             for i in 0..self.tribe.members.len() {
@@ -1685,10 +1725,14 @@ impl World {
         for tribe in founded {
             self.settle(tribe);
         }
+        // Before those with nobody left are struck off.
+        bandits::month(self);
         self.remove_extinct_tribes();
         // Once every tribe that parted this month has its place.
         warbands::upkeep(self);
         bondage::upkeep(self);
+        // Everyone is where they will be, and carriers may bring back a sickness.
+        trade::month(self);
         urban::month(self);
         disease::disease_stage(self);
         let adults: Vec<f32> = self.population().filter(|s| s.is_adult()).map(|s| s.starvation).collect();
@@ -2047,6 +2091,9 @@ impl World {
         let (warbands, warband_warriors, warchiefs) = warbands::count(self);
         let (slaves, indentured, concubines) = bondage::count(self);
         let (minority_share, mixed_tribes) = tongue::count(self);
+        let roads = self.land.road.iter().filter(|&&r| r >= land::ROAD).count() as u32;
+        let bands = self.tribes.iter().filter(|t| t.hideout.is_some()).map(|t| self.tribe_population(t).count()).filter(|&n| n > 0);
+        let (bandit_bands, bandits_pop) = bands.fold((0, 0), |(b, p), n| (b + 1, p + n as u32));
         self.stats.yearly.push(YearSnapshot {
             year: self.month / 12,
             population: n,
@@ -2120,6 +2167,11 @@ impl World {
             mixed_tribes,
             assimilated: self.stats.tongues.assimilated,
             ethnic_splits: self.stats.tongues.ethnic_splits,
+            markets: self.markets.len() as u32,
+            roads,
+            trade_trips: self.stats.trade.trips,
+            bandit_bands,
+            bandits_pop,
         });
         self.year_hunger = (0.0, 0.0);
     }
@@ -2180,6 +2232,8 @@ mod tests {
             bondage: false,
             castes: false,
             tongues: false,
+            trade: false,
+            bandits: false,
         };
         World::new(cfg, 5)
     }

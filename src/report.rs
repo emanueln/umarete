@@ -1,6 +1,7 @@
 //! Text reports and CSV output.
 
 use crate::ancestors;
+use crate::bandits;
 use crate::belief;
 use crate::bondage;
 use crate::camp;
@@ -8,6 +9,7 @@ use crate::culture;
 use crate::genes::{self, Trait};
 use crate::diet;
 use crate::herds;
+use crate::land;
 use crate::names;
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sim, ages};
@@ -573,7 +575,56 @@ pub fn print_run(world: &World) {
         if world.cfg.tongues {
             println!("{:<13} {}", "", tongue_line(world, t));
         }
+        if world.cfg.trade {
+            println!("{:<13} {}", "", trade_line(world, t));
+        }
     }
+    // Bands of outcasts hold no land, so they are not among the tribes above.
+    if world.cfg.bandits {
+        for (t, h) in bandit_bands(world) {
+            println!("{:<13} {}", t.name, hideout_line(world, t, h));
+        }
+    }
+}
+
+/// The markets on a tribe's land this month, and the roads and tracks across it.
+fn trade_line(world: &World, tribe: &crate::world::Tribe) -> String {
+    let markets = world.markets.iter().filter(|m| tribe.cells.contains(&m.cell)).count();
+    let worn = |least: f32| tribe.cells.iter().filter(|&&c| world.land.road[c] >= least).count();
+    let roads = worn(land::ROAD);
+    format!(
+        "{}; {} and {} across its land",
+        some(markets, "market"),
+        some(roads, "road parcel"),
+        some(worn(land::TRACK) - roads, "track parcel")
+    )
+}
+
+/// The bands of outcasts with people in them who live off the roads.
+fn bandit_bands(world: &World) -> impl Iterator<Item = (&crate::world::Tribe, &bandits::Hideout)> {
+    world
+        .tribes
+        .iter()
+        .filter(|t| world.tribe_population(t).next().is_some())
+        .filter_map(|t| Some((t, t.hideout.as_ref()?)))
+}
+
+/// Where a band hides, what it has taken, and whose wing it is under.
+fn hideout_line(world: &World, tribe: &crate::world::Tribe, h: &bandits::Hideout) -> String {
+    let boss = h
+        .shelter_boss
+        .map(|c| &world.crews[c as usize])
+        .filter(|c| c.run && c.ended.is_none() && world.sim(c.leader).alive)
+        .map(|c| format!("; sheltered by {}", world.sim(c.leader).name))
+        .unwrap_or_default();
+    format!(
+        "bandits, pop {}, hiding on parcel {}; {:.0} food taken, {}, {}{boss}",
+        world.tribe_population(tribe).count(),
+        h.cell,
+        h.takings,
+        some(h.ambushes as usize, "ambush").replace("ambushs", "ambushes"),
+        some(h.tolls as usize, "toll")
+    )
 }
 
 /// A tribe's villages and towns, and the waste and drains where its people camp.
@@ -1403,6 +1454,55 @@ fn print_crime(world: &World) {
             some(t.revivals as usize, "new tribe")
         );
     }
+    if world.cfg.trade {
+        let t = &s.trade;
+        println!(
+            "Trade: {} to barter ({} abroad, {} at a market) and {} of gifts, tribute or slaves; {:.0} food paid for {} goods and {:.0} wool, {:.0} food lost on the way; at most {} and {} at once, {} with a track or better now; {} took the long way round, {} were called off and {} went escorted; {} caught sickness on the way",
+            some(t.trips as usize, "trip"),
+            t.abroad,
+            t.at_market,
+            some(t.shipments as usize, "shipment"),
+            t.food_traded,
+            t.goods_traded,
+            t.wool_traded,
+            t.food_lost,
+            some(t.markets_peak as usize, "market"),
+            some(t.roads_peak as usize, "road parcel"),
+            some(t.tracks_active as usize, "parcel"),
+            t.detours,
+            t.halted,
+            t.escorted,
+            if t.disease_carried == 1 { "1 person".to_string() } else { format!("{} people", t.disease_carried) }
+        );
+    }
+    if world.cfg.bandits {
+        let b = &s.bandits;
+        println!(
+            "Bandits: {} formed, {} still active, {} at most at once; recruits: {} for want of land, {} after a failed harvest, {} thieves; {} paid ({:.0} food); {}, {} won, {} dead, {:.0} food and {} goods looted; {} cleared, {} to clear one failed; {} bought ({:.0} food); bosses sheltered bands {} and took {:.0} food, {} over the road; {} settled on land, {} took over villages",
+            some(b.bands_formed as usize, "band"),
+            bandit_bands(world).count(),
+            b.bands_peak,
+            b.recruits_landless,
+            b.recruits_failed_harvest,
+            b.recruits_thieves,
+            some(b.tolls_paid as usize, "toll"),
+            b.toll_food,
+            some(b.ambushes as usize, "ambush").replace("ambushs", "ambushes"),
+            b.ambushes_won,
+            b.ambush_deaths,
+            b.loot_food,
+            b.loot_goods,
+            some(b.cleared as usize, "hideout"),
+            some(b.clear_failed as usize, "attempt"),
+            some(b.safe_conducts as usize, "safe-conduct"),
+            b.safe_conduct_food,
+            some(b.boss_shelters as usize, "time"),
+            b.boss_cut,
+            some(b.boss_fights as usize, "turf fight"),
+            b.settled,
+            b.takeovers
+        );
+    }
     if world.cfg.turf {
         let t = &s.turf;
         println!(
@@ -1559,7 +1659,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     for name in skills::NAMES {
         write!(out, ",skill_{name}")?;
     }
-    write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini,priests,monuments,scribes,records_mean,titled_plots,untitled_plots,villages,towns,filth_mean,sanitation_mean,warbands,warband_warriors,warchiefs,slaves,indentured,concubines,minority_share,mixed_tribes,assimilated,ethnic_splits")?;
+    write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini,priests,monuments,scribes,records_mean,titled_plots,untitled_plots,villages,towns,filth_mean,sanitation_mean,warbands,warband_warriors,warchiefs,slaves,indentured,concubines,minority_share,mixed_tribes,assimilated,ethnic_splits,markets,roads,trade_trips,bandit_bands,bandits_pop")?;
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -1627,6 +1727,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             write!(out, ",{},{},{}", y.warbands, y.warband_warriors, y.warchiefs)?;
             write!(out, ",{},{},{}", y.slaves, y.indentured, y.concubines)?;
             write!(out, ",{:.3},{},{},{}", y.minority_share, y.mixed_tribes, y.assimilated, y.ethnic_splits)?;
+            write!(out, ",{},{},{},{},{}", y.markets, y.roads, y.trade_trips, y.bandit_bands, y.bandits_pop)?;
             writeln!(out)?;
         }
     }

@@ -1420,6 +1420,8 @@ mod tests {
             bondage: false,
             castes: false,
             tongues: false,
+            trade: false,
+            bandits: false,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);
@@ -2512,7 +2514,7 @@ mod tests {
         // in the place of food skill).
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
         for (seed, farming_tribes, was) in [(7, 0, 0x33c0_a703), (3, 4, 0x2a59_beb1)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::default() }, seed);
             let fresh = w.advanced_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -2524,7 +2526,7 @@ mod tests {
     #[test]
     fn a_world_is_the_same_until_someone_works_out_an_advanced_technique() {
         // Most worlds find none in their first century; this one does early on.
-        let start = |advanced_tech| World::new(Config { years: 100, farming_tribes: 4, advanced_tech, ..Config::default() }, 177);
+        let start = |advanced_tech| World::new(Config { years: 100, farming_tribes: 4, advanced_tech, ..Config::default() }, 68);
         let (mut on, mut off) = (start(true), start(false));
         let found = |w: &World| w.stats.inventions[Tech::Pottery as usize..].iter().sum::<u32>();
         while found(&on) == 0 && on.month < 1200 {
@@ -2788,7 +2790,7 @@ mod tests {
     /// Share of the grown-ups who can write, in a world of farmers where one of
     /// them learned how early on, some decades later.
     fn literacy(castes: bool) -> (World, f32) {
-        let mut w = World::new(Config { farming_tribes: 4, castes, ..Config::default() }, 9);
+        let mut w = World::new(Config { farming_tribes: 4, castes, trade: false, bandits: false, ..Config::default() }, 9);
         (0..120).for_each(|_| w.step());
         let big = w.landed().max_by_key(|t| t.members.len()).expect("someone is left");
         let first = big.members.iter().copied().find(|&id| {

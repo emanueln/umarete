@@ -62,6 +62,8 @@ const CATCHING: std::ops::Range<f32> = 0.05..0.4;
 const OTHER_CAMP: f32 = 0.1;
 const PARTNER: f32 = 0.2;
 const NEIGHBOUR: f32 = 0.02;
+/// The same for those who met over a journey, and ate and slept under one roof.
+const TRAVELLER: f32 = 0.5;
 /// Share of their work the sick manage.
 pub const ILL_LABOUR: f32 = 0.5;
 /// Deaths that make an epidemic worth telling, and one never forgotten.
@@ -170,11 +172,11 @@ pub(crate) fn fall_ill(world: &mut World, id: SimId, base: f32, cause: DeathCaus
 }
 
 /// Someone catches a strain, unless they are ill or have had it. Whoever
-/// survives can pass it on next month.
-fn infect(world: &mut World, id: SimId, tribe: u32, strain: usize) {
+/// survives can pass it on next month. Returns whether they caught it.
+fn infect(world: &mut World, id: SimId, tribe: u32, strain: usize) -> bool {
     let s = world.sim(id);
     if !s.alive || !s.is_born() || s.sick.is_some() || s.immune.contains(&(strain as u16)) {
-        return;
+        return false;
     }
     let died = fall_ill(world, id, world.strains[strain].deadly, DeathCause::Epidemic);
     if !died {
@@ -187,6 +189,7 @@ fn infect(world: &mut World, id: SimId, tribe: u32, strain: usize) {
         o.deaths += died as u32;
         o.tribes.insert(tribe);
     }
+    true
 }
 
 /// A month of sickness everywhere. Every tribe has had its month.
@@ -307,6 +310,18 @@ fn spread(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
             }
         }
     }
+    // Carriers bring it home, or to those they barter with.
+    if world.cfg.trade {
+        for (a, b) in world.trade_contacts.clone() {
+            for (ill, other) in [(a, b), (b, a)] {
+                let Some(k) = sick.iter().find(|s| s.2 == ill).map(|s| s.3) else { continue };
+                let catching = world.strains[k].catching * TRAVELLER;
+                if world.disease_rng.gen_bool(catching.min(1.0) as f64) && infect(world, other, world.sim(other).tribe, k) {
+                    world.stats.trade.disease_carried += 1;
+                }
+            }
+        }
+    }
     for (_, _, id, _) in sick {
         world.sim_mut(id).sick = None;
     }
@@ -418,6 +433,8 @@ mod tests {
             bondage: false,
             castes: false,
             tongues: false,
+            trade: false,
+            bandits: false,
         };
         let mut w = World::new(cfg, 5);
         let m = w.tribes[0].members.clone();

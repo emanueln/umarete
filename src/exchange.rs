@@ -14,6 +14,7 @@ use crate::genes::Trait;
 use crate::sim::{Sim, SimId};
 use crate::social;
 use crate::tech::{self, Tech};
+use crate::trade;
 use crate::world::World;
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -200,12 +201,31 @@ pub fn exchange_stage(world: &mut World) {
                 let lost = if tech::masters(world, world.sim(p), Tech::Wheel) { tech::CART_LOSS * TRANSIT_LOSS } else { TRANSIT_LOSS };
                 let carried = 1.0 - lost * distance(t, theirs as usize).min(MAX_REACH);
                 let give = (world.sim(id).starvation / carried).min(spare);
+                // Whoever helps has to get there, and may think better of it.
+                let kept = if trade::on(world) {
+                    let (from, to) = (world.sim(p).camp, world.sim(id).camp);
+                    let porters = trade::porters(world, theirs as usize, from, give, Some(p));
+                    if porters.is_empty() {
+                        continue;
+                    }
+                    let passage = trade::escort_shipment(world, theirs as usize, t, from, to, &porters, give, trade::Cargo::Gift);
+                    if !passage.went {
+                        continue;
+                    }
+                    trade::meet(world, &porters, id);
+                    passage.kept
+                } else {
+                    1.0
+                };
                 world.sim_mut(p).starvation += give;
-                world.sim_mut(p).prestige += HELP_PRESTIGE;
-                world.sim_mut(id).starvation -= give * carried;
+                world.sim_mut(id).starvation -= give * carried * kept;
                 world.stats.famine_distance += distance(t, theirs as usize).min(MAX_REACH) * give;
-                add_balance(world, p, id, give);
-                add_balance(world, id, p, -give);
+                // Nothing is owed to, or thought of, someone who died on the way.
+                if world.sim(p).alive {
+                    world.sim_mut(p).prestige += HELP_PRESTIGE;
+                    add_balance(world, p, id, give);
+                    add_balance(world, id, p, -give);
+                }
                 world.stats.famine_help += 1;
                 if owed_to_asker {
                     world.stats.famine_help_returned += 1;
@@ -284,6 +304,8 @@ mod tests {
             bondage: false,
             castes: false,
             tongues: false,
+            trade: false,
+            bandits: false,
         };
         let mut w = World::new(cfg, 3);
         let mut other = Tribe::new(1, ElectionMethod::Tournament);
@@ -300,6 +322,40 @@ mod tests {
         assert!(w.index_scratch.iter().all(|&x| x == NO_TRIBE), "scratch table is reset");
         let given = -balance(w.sim(hungry), host);
         assert!(given > 0.0 && (balance(w.sim(host), hungry) - given).abs() < 1e-6, "both sides keep count");
+    }
+
+    #[test]
+    fn only_those_fit_to_travel_carry_a_gift_abroad() {
+        // A hungry one and their partner abroad, who is sworn off the road:
+        // what was given, and whether the partner got the credit.
+        let fed = |others_fit: bool| {
+            let cfg = Config { grid: 4, founding_tribes: 1, starting_population: 4, years: 0, ..Config::default() };
+            let mut w = World::new(cfg, 3);
+            let mut other = Tribe::new(1, ElectionMethod::Tournament);
+            other.members = w.tribes[0].members.split_off(2);
+            w.tribes.push(other);
+            w.tribes[1].cells = vec![1];
+            for (t, cell) in [(0, 0), (1, 1)] {
+                for id in w.tribes[t].members.clone() {
+                    let s = w.sim_mut(id);
+                    (s.age, s.camp, s.starvation, s.bond, s.sits_out) = (crate::sim::ages::ADULT + 100, cell, 0.0, None, false);
+                    s.gift_partners.clear();
+                }
+            }
+            let (hungry, host, porter) = (w.tribes[0].members[0], w.tribes[1].members[0], w.tribes[1].members[1]);
+            link(&mut w, hungry, host);
+            w.sim_mut(host).traits.set(Trait::Generosity, 100.0);
+            w.sim_mut(host).sits_out = true;
+            w.sim_mut(porter).sits_out = !others_fit;
+            w.sim_mut(hungry).starvation = 1.5;
+            w.sim_mut(host).starvation = -1.0;
+            exchange_stage(&mut w);
+            let went = w.trade_contacts.contains(&(porter, hungry));
+            assert!(!w.trade_contacts.iter().any(|c| c.0 == host), "the unfit stay at home");
+            (went, w.stats.famine_help, w.sim(hungry).starvation < 1.5)
+        };
+        assert_eq!(fed(true), (true, 1, true));
+        assert_eq!(fed(false), (false, 0, false));
     }
 
     #[test]
@@ -347,6 +403,8 @@ mod tests {
             bondage: false,
             castes: false,
             tongues: false,
+            trade: false,
+            bandits: false,
         };
         let mut w = World::new(cfg, 3);
         let (a, b) = (w.tribes[0].members[0], w.tribes[0].members[1]);

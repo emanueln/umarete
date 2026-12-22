@@ -21,6 +21,7 @@ use crate::sim::{Sim, SimId};
 use crate::social;
 use crate::specialists;
 use crate::tech::{self, Tech};
+use crate::trade;
 use crate::warbands;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
@@ -570,12 +571,25 @@ fn lost(world: &World, tribe: &Tribe) -> f32 {
     if tech::any_masters(world, &tribe.members, Tech::Wheel) { tech::CART_LOSS * LOST } else { LOST }
 }
 
+/// A few of tribe `b` carry its tribute to the chief of `l`. Returns how much of
+/// it gets past whoever lies in wait.
+fn convoy(world: &mut World, b: usize, l: usize, chief: SimId, share: f32) -> f32 {
+    let Some(from) = main_camp(world, b) else { return 1.0 };
+    let food = share * world.tribes[b].members.iter().map(|&id| world.sim(id).store + world.sim(id).grain).sum::<f32>();
+    let porters = trade::porters(world, b, from, food, None);
+    let to = world.sim(chief).camp;
+    let passage = trade::escort_shipment(world, b, l, from, to, &porters, food, trade::Cargo::Tribute);
+    trade::meet(world, &porters, chief);
+    passage.kept
+}
+
 /// A tributary sends part of what every store and granary holds to the
 /// overlord's chief.
 pub(crate) fn pay(world: &mut World, b: usize, l: usize) {
     let Some(chief) = world.tribes[l].chief else { return };
     let share = SHARE * (1.5 - world.sim(chief).t(Trait::Generosity) / 100.0);
     let arrives = 1.0 - lost(world, &world.tribes[b]);
+    let arrives = if trade::on(world) { arrives * convoy(world, b, l, chief, share) } else { arrives };
     let mut sent = 0.0;
     for id in world.tribes[b].members.clone() {
         let s = world.sim_mut(id);

@@ -34,6 +34,7 @@ use crate::social;
 use crate::specialists;
 use crate::tech::{self, Tech};
 use crate::tongue;
+use crate::trade;
 use crate::urban;
 use crate::violence::{self, Cause};
 use crate::warbands;
@@ -1088,6 +1089,28 @@ pub fn abroad_trade(world: &mut World) {
         }
         let richest = |x: &(usize, SimId), y: &(usize, SimId)| world.sim(x.1).store.total_cmp(&world.sim(y.1).store).then(y.1.cmp(&x.1));
         if let Some((b, buyer)) = offers.into_iter().max_by(richest) {
+            if trade::on(world) {
+                let (from, to) = (world.sim(holder).camp, world.sim(buyer).camp);
+                if !trade::dares(world, a, b, from, to, price) {
+                    world.stats.trade.halted += 1;
+                    continue;
+                }
+                // No sale without someone fit to fetch the price.
+                let porters = trade::porters(world, a, from, price, Some(holder));
+                if porters.is_empty() {
+                    continue;
+                }
+                sell_abroad(world, id, (a, holder), (b, buyer));
+                // The price has to be brought home.
+                let passage = trade::escort_shipment(world, a, b, from, to, &porters, price, trade::Cargo::Slaves);
+                trade::meet(world, &porters, buyer);
+                let s = world.sim_mut(holder);
+                let robbed = price * (1.0 - passage.kept);
+                let from_store = robbed.min(s.store);
+                s.store -= from_store;
+                s.grain = (s.grain - (robbed - from_store)).max(0.0);
+                continue;
+            }
             sell_abroad(world, id, (a, holder), (b, buyer));
         }
     }
@@ -2804,7 +2827,7 @@ mod tests {
         // in the place of food skill), but for fighters joining their employer's warband.
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
         for (seed, farming_tribes, was) in [(6, 0, 0x1032_cd27), (9, 4, 0xce38_658e)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, bondage: false, castes: false, tongues: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::default() }, seed);
             let fresh = w.bondage_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());

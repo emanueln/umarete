@@ -5,17 +5,20 @@
 //! changes nothing in it, so a seed gives the same history as on the command
 //! line (the fingerprints both show can be compared). `live.sh` builds the page.
 
+use crate::bandits::{AmbushEvent, Hideout};
 use crate::belief::{self, Monument};
 use crate::bondage::{self, Kind};
 use crate::camp;
 use crate::chronicle::{KINDS, list, or_null, text};
 use crate::diet;
 use crate::herds;
-use crate::land::NO_OWNER;
+use crate::land::{self, NO_OWNER};
 use crate::names::{self, FAMILY_COUNT};
+use crate::outcasts;
 use crate::sim::{Sim, SimId};
 use crate::specialists::{self, Role};
 use crate::tech::{self, Tech};
+use crate::trade;
 use crate::urban::{self, Tier};
 use crate::warbands::{self, Warband};
 use crate::world::{Config, Tribe, World};
@@ -124,7 +127,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let tongue = if world.cfg.tongues { names::family_name_of(t.language.family) } else { "" };
     let tongues = minority_tongues(world, t.language.family, &people);
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -155,8 +158,69 @@ fn tribe(world: &World, t: &Tribe) -> String {
         list(t.customs, |c| format!("{c:.2}")),
         settlements(Tier::Village),
         settlements(Tier::Town),
-        camps(world, t)
+        camps(world, t),
+        shown_markets(world).iter().filter(|m| world.land.owner[m.cell] == t.id).count(),
+        shown_roads(world).filter(|&(c, _)| world.land.owner[c] == t.id).count(),
+        or_null(shown_hideout(world, t).map(|h| format!("[{},{:.0},{},{}]", h.cell, h.takings, h.ambushes, h.tolls)))
     )
+}
+
+/// The parcels trodden into a track or a road, and how worn each is.
+fn shown_roads(world: &World) -> impl Iterator<Item = (usize, f32)> + '_ {
+    let all = world.land.road.iter().copied().enumerate().filter(|_| world.cfg.trade);
+    all.filter(|&(_, wear)| wear >= land::TRACK)
+}
+
+fn shown_markets(world: &World) -> &[trade::Market] {
+    if world.cfg.trade { &world.markets } else { &[] }
+}
+
+/// Where a band hides, if it lives off the roads and has anyone left.
+fn shown_hideout<'a>(world: &World, t: &'a Tribe) -> Option<&'a Hideout> {
+    t.hideout.as_ref().filter(|_| world.cfg.bandits && !t.members.is_empty())
+}
+
+/// Roads as `[parcel, kind (1 track, 2 road), wear]`.
+fn roads(world: &World) -> String {
+    list(shown_roads(world), |(c, wear)| format!("[{c},{},{wear:.2}]", 1 + (wear >= land::ROAD) as u8))
+}
+
+/// This month's journeys, a step each, as `[from, to, cargo, tribe, trips, value]`.
+fn routes(world: &World) -> String {
+    let all = world.recent_routes.iter().filter(|_| world.cfg.trade);
+    list(all, |r| format!("[{},{},{},{},{},{:.1}]", r.from, r.to, r.cargo as u8, r.tribe, r.trips, r.value))
+}
+
+/// This month's markets as `[parcel, tribe, people, deals, food]`.
+fn markets(world: &World) -> String {
+    list(shown_markets(world), |m| format!("[{},{},{},{},{:.1}]", m.cell, m.tribe, m.people, m.deals, m.food))
+}
+
+/// The bands that live off the roads, as `[tribe, name, leader, parcel, size,
+/// takings, ambushes, tolls, sheltered by a boss]`.
+fn hideouts(world: &World) -> String {
+    let all = world.tribes.iter().enumerate().filter_map(|(i, t)| Some((i, t, shown_hideout(world, t)?)));
+    list(all, |(i, t, h)| {
+        let name = if t.outcast.is_some() { text("Outcasts") } else { text(&t.name) };
+        let leader = outcasts::head(world, i).map(|id| text(&world.sim(id).name));
+        let size = world.tribe_population(t).count();
+        let sheltered = h.shelter_boss.is_some();
+        format!("[{},{name},{},{},{size},{:.0},{},{},{sheltered}]", t.id, or_null(leader), h.cell, h.takings, h.ambushes, h.tolls)
+    })
+}
+
+/// Travellers stopped on the road lately, as `[month, parcel, band, victims,
+/// toll, bandits won, food, deaths]`.
+fn ambushes(world: &World) -> String {
+    // A band may be gone since; an outcast band never had a name of its own.
+    let called = |id: u32| {
+        let name = world.lineage.iter().find(|b| b.id == id).map_or("Outcasts", |b| &b.name);
+        text(name)
+    };
+    let all = world.recent_ambushes.iter().filter(|_| world.cfg.bandits);
+    list(all, |&AmbushEvent { month, cell, band, victim, toll, won, food, deaths }| {
+        format!("[{month},{cell},{},{},{toll},{won},{food:.1},{deaths}]", called(band), called(victim))
+    })
 }
 
 /// The tongues some of a tribe's people speak besides its own, as `[family, %]`,
@@ -256,7 +320,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
     let cells = 0..world.land.len();
     let groves = cells.clone().filter(|&c| world.cfg.belief && world.land.sacred[c].is_some());
     format!(
-        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},\"land\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"events\":{},\"years\":{}}}",
+        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},\"land\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"events\":{},\"years\":{}}}",
         world.seed,
         world.month,
         world.fingerprint(),
@@ -271,6 +335,11 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         list(&world.tribes, |t| tribe(world, t)),
         gangs(world),
         war_bands(world),
+        roads(world),
+        routes(world),
+        markets(world),
+        hideouts(world),
+        ambushes(world),
         list(world.chronicle.iter().skip(events), |e| {
             let kind = KINDS.iter().position(|&k| k == e.kind).expect("listed");
             // A battle as `[aim, from, at, against, won, fallen]`.
@@ -508,6 +577,36 @@ mod tests {
             } else {
                 assert!(shown.contains("\"warbands\":0,\"warriors\":0,\"warchief\":false,"), "{shown}");
                 assert!(v.contains("\"warbands\":[],"), "{v}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_view_tells_of_trade_and_bandits_only_when_enabled() {
+        for enabled in [true, false] {
+            let mut w = World::new(Config { trade: enabled, bandits: enabled, ..Config::default() }, 3);
+            let (id, month) = (w.tribes[0].id, w.month);
+            w.land.road.fill(0.0);
+            w.land.owner[..2].fill(id);
+            (w.land.road[0], w.land.road[1]) = (0.2, 0.9);
+            w.recent_routes = vec![trade::RouteSegment { from: 0, to: 1, cargo: trade::Cargo::Gift, tribe: id, trips: 2, value: 3.0 }];
+            w.markets = vec![trade::Market { cell: 1, tribe: id, people: 9, deals: 4, food: 2.5 }];
+            w.tribes[0].hideout = Some(Hideout { cell: 1, takings: 7.4, ambushes: 2, tolls: 3, ..Hideout::default() });
+            let ambush = AmbushEvent { month, cell: 1, band: id, victim: id, toll: false, won: true, food: 1.5, deaths: 1 };
+            w.recent_ambushes = vec![ambush];
+            let (v, shown) = (view(&w, 0, 0), tribe(&w, &w.tribes[0]));
+            let name = text(&w.tribes[0].name);
+            if enabled {
+                let size = w.tribe_population(&w.tribes[0]).count();
+                let leader = or_null(outcasts::head(&w, 0).map(|s| text(&w.sim(s).name)));
+                assert!(shown.ends_with(",\"markets\":1,\"roads\":2,\"hideout\":[1,7,2,3]}"), "{shown}");
+                let told = format!(
+                    "\"roads\":[[0,1,0.20],[1,2,0.90]],\"routes\":[[0,1,1,{id},2,3.0]],\"markets\":[[1,{id},9,4,2.5]],\"hideouts\":[[{id},{name},{leader},1,{size},7,2,3,false]],\"ambushes\":[[{month},1,{name},{name},false,true,1.5,1]],"
+                );
+                assert!(v.contains(&told), "{v}");
+            } else {
+                assert!(shown.ends_with(",\"markets\":0,\"roads\":0,\"hideout\":null}"), "{shown}");
+                assert!(v.contains("\"roads\":[],\"routes\":[],\"markets\":[],\"hideouts\":[],\"ambushes\":[],"), "{v}");
             }
         }
     }
