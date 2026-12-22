@@ -12,6 +12,7 @@ use crate::politics::{self, Policy};
 use crate::sim::{Project, SimId};
 use crate::specialists;
 use crate::tech::{self, Artifact, Knowledge};
+use crate::urban;
 use crate::world::World;
 use rand::Rng;
 
@@ -263,7 +264,8 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
 /// ferocity, ambition and loyalty), and rest the remainder. Before any of that,
 /// a devout people give some of it to a monument (see `belief`), and their
 /// priest all of theirs: priests make no gear or walls and never train. Nor do
-/// scribes, who have the records to keep (see `writing`).
+/// scribes, who have the records to keep (see `writing`). Then those who know how
+/// give some to the drains of their settlement (see `urban`).
 pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
     let my_id = world.tribe.id;
     let threat = world
@@ -319,8 +321,10 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
                     .map(|artifact| Project { artifact, progress: 0.0, recipient: id, payer: None })
             });
         let camp = s0.camp;
+        // Only a town has the people for real walls.
+        let (fort_cap, workshop) = (urban::fort_cap(world, camp), urban::workshop(world, camp));
         let fort_now = if world.cfg.camps && camp != camp::NO_CAMP {
-            world.land.fort.get(camp).copied().unwrap_or(0.0).clamp(0.0, 1.0)
+            world.land.fort.get(camp).copied().unwrap_or(0.0).clamp(0.0, fort_cap)
         } else {
             0.0
         };
@@ -337,6 +341,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             world.stats.forager_free += free as f64;
         }
         let free = site.map_or(free, |site| free - belief::build(world, id, free, site));
+        let free = free - urban::build(world, id, free);
         if !world.cfg.war_prep {
             continue;
         }
@@ -352,7 +357,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             if free_left > 0.0 && !s.is_bound(month) && s.starvation <= reserve {
                 // The better the smith, the less time it takes.
                 let cost = artifact.work_cost();
-                let good = skills::effect(s, skills::CRAFTING);
+                let good = skills::effect(s, skills::CRAFTING) * if smith { workshop } else { 1.0 };
                 let food_per_work = artifact.food_cost() / cost;
                 let remaining = (cost - progress).max(0.0) / good;
                 let affordable = if project.payer.is_some() {
@@ -401,9 +406,9 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             && walls
             && camp != camp::NO_CAMP
             && knows_fort
-            && fort_now < 1.0
+            && fort_now < fort_cap
         {
-            let needed = (1.0 - fort_now) * camp::FORT_WORK;
+            let needed = urban::wall_needs(fort_now, fort_cap);
             fort_built = (free_left * FORT_SHARE).min(needed);
             free_left -= fort_built;
         }
@@ -448,7 +453,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             }
         }
         if fort_built > 0.0 {
-            world.land.fort[camp] = (fort_now + fort_built / camp::FORT_WORK).min(1.0);
+            world.land.fort[camp] = urban::raise_wall(fort_now, fort_built, fort_cap);
             world.stats.fort_time += fort_built as f64;
         }
         // A smith's whole month at the craft is counted in `skills::month`.
@@ -515,6 +520,7 @@ mod tests {
             specialists: false,
             belief: false,
             writing: false,
+            urbanisation: false,
         };
         let mut w = World::new(cfg, 4);
         w.activate(0);

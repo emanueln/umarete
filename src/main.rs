@@ -89,6 +89,10 @@ struct Cli {
     /// Nobody works out how to write: no scribes, ledgers or titles to land.
     #[arg(long)]
     no_writing: bool,
+    /// Camps never grow into villages and towns, and nobody digs drains.
+    /// Without camps they never do.
+    #[arg(long)]
+    no_urbanisation: bool,
     /// Big tribes hold together as well as small ones, custom alone picks the
     /// next chief from the last one's people, and nobody leaves over it.
     #[arg(long)]
@@ -183,6 +187,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         ancestors: !cli.no_ancestors && !cli.no_camps,
         belief: !cli.no_belief,
         writing: !cli.no_writing,
+        urbanisation: !cli.no_urbanisation && !cli.no_camps,
         breakups: !cli.no_breakups,
         joining: !cli.no_joining,
         outcasts: !cli.no_outcasts && !cli.no_camps,
@@ -272,5 +277,12 @@ mod tests {
         assert_eq!(tribes(&["--farming-tribes", "2"]), 2);
         assert_eq!(tribes(&["--farming-tribes", "4", "--tribes", "2"]), 2);
         assert_eq!(tribes(&["--farming-tribes", "4", "--no-farming"]), 0);
+    }
+
+    #[test]
+    fn settlements_can_be_switched_off_and_need_camps() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).urbanisation;
+        assert!(on(&[]) && on(&["--no-disease"]));
+        assert!(!on(&["--no-urbanisation"]) && !on(&["--no-camps"]));
     }
 }

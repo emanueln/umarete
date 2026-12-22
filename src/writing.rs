@@ -546,6 +546,7 @@ mod tests {
             specialists: false,
             belief: false,
             writing: true,
+            urbanisation: false,
         }
     }
 
@@ -1342,7 +1343,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // What these worlds came to before there was writing.
         for (seed, farming_tribes, was) in [(7, 0, 0x818b_0588), (3, 4, 0x7ce3_c3ab)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, writing: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, writing: false, urbanisation: false, ..Config::default() }, seed);
             let mut fresh = w.writing_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());

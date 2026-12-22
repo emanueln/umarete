@@ -388,6 +388,7 @@ mod tests {
             specialists: false,
             belief: false,
             writing: false,
+            urbanisation: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

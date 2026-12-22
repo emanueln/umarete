@@ -25,6 +25,7 @@ use crate::marriage;
 use crate::social;
 use crate::sim::SimId;
 use crate::tech::Artifact;
+use crate::urban;
 use crate::wild;
 use crate::world::World;
 use rand::Rng;
@@ -126,12 +127,13 @@ fn worked_from(world: &World, camp: usize) -> f32 {
 
 /// The share of a month's foraging a camp gets done. The land's yield already
 /// allows for ordinary walking, so a camp on evenly good ground loses nothing;
-/// one whose surroundings are worn out walks further.
+/// one whose surroundings are worn out walks further, and one that lives in its
+/// own filth looks further for clean water and is not at its best.
 pub fn time_left(world: &World, camp: usize) -> f32 {
     if camp == NO_CAMP || !world.cfg.camps {
         return 1.0;
     }
-    (worked_from(world, camp) / ORDINARY).min(1.0)
+    (worked_from(world, camp) / ORDINARY).min(1.0) * urban::foraging(world, camp)
 }
 
 /// What a camp on a parcel could expect to eat this month: wild food from the
@@ -175,12 +177,13 @@ pub fn overloaded(world: &World, members: &[SimId]) -> f32 {
     (put_by(world, members) / room.max(0.1) - 1.0).clamp(0.0, 1.0)
 }
 
-/// How strong the palisade at a camp parcel is, 0 to 1.
+/// How strong the palisade at a camp parcel is, 0 to 1, or up to 2 with the walls
+/// of a town. Walls longer than those who are left can man are no use.
 pub fn fort(world: &World, camp: usize) -> f32 {
     if !world.cfg.camps || !world.cfg.war_prep || camp == NO_CAMP {
         return 0.0;
     }
-    world.land.fort.get(camp).copied().unwrap_or(0.0).clamp(0.0, 1.0)
+    world.land.fort.get(camp).copied().unwrap_or(0.0).clamp(0.0, urban::fort_cap(world, camp))
 }
 
 /// Whether two sims live in the same camp.
@@ -343,7 +346,8 @@ fn party_of(world: &World, members: &[SimId], leader: SimId) -> Vec<SimId> {
 /// A crowded camp sends a party off to the best spot well away from the others.
 fn part(world: &mut World, camp: usize, members: &[SimId], taken: &[usize]) {
     let born = members.len() as f32;
-    if born <= feeds(world, camp) || !world.rng.gen_bool(PART_RATE) {
+    let room = urban::capacity_factor(world, camp, urban::settled(world, camp, members));
+    if born <= feeds(world, camp) * room || !world.rng.gen_bool(PART_RATE) {
         return;
     }
     let Some(head) = head_of(world, members) else { return };
@@ -408,9 +412,10 @@ fn join(world: &mut World) {
             continue;
         };
         let (other, n) = (all[k].0, all[k].1.len());
+        let room = urban::capacity_factor(world, other, urban::settled(world, other, &all[k].1));
         let fits = together
             && distance(world, camp, other) <= RANGE
-            && (members.len() + n) as f32 <= 0.8 * feeds(world, other)
+            && (members.len() + n) as f32 <= 0.8 * feeds(world, other) * room
             && !crate::violence::at_feud(world, &members, &all[k].1)
             && world.rng.gen_bool(JOIN_RATE);
         if adults >= MIN_CAMP && !fits {
@@ -436,7 +441,10 @@ pub fn camp_stage(world: &mut World) {
     }
     if world.cfg.war_prep && world.tribe.outcast.is_none() {
         for c in world.tribe.cells.clone() {
-            world.land.fort[c] = (world.land.fort[c] - FORT_DECAY).max(0.0);
+            let fort = world.land.fort[c];
+            // Only the walls of a town are stronger than a palisade, and they last.
+            let decay = if fort > 1.0 { 0.5 * FORT_DECAY } else { FORT_DECAY };
+            world.land.fort[c] = (fort - decay).max(0.0);
         }
     }
     settle_members(world);
@@ -474,13 +482,15 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
     let lost = (stored - room).max(0.0);
     let mut best: Option<(usize, f32)> = None;
     let mut held_back = false;
+    // People don't lightly leave homes, walls and drains.
+    let better = BETTER * urban::attachment(world, here);
     for &c in &world.tribe.cells {
         let steps = distance(world, here, c);
         if c == here || steps > RANGE || world.tribe.groves.contains(&c) || others.iter().any(|o| o.0 == c) {
             continue;
         }
         let there = prospect(world, c);
-        if there <= BETTER * now {
+        if there <= better * now {
             continue;
         }
         let gain = (there - now) * HORIZON - MOVE_TIME * steps as f32 * now.max(0.0) - lost;
@@ -565,6 +575,7 @@ mod tests {
             specialists: false,
             belief: false,
             writing: false,
+            urbanisation: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

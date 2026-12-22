@@ -32,6 +32,7 @@ use crate::sim::{Sim, SimId};
 use crate::skills;
 use crate::social;
 use crate::tech::{self, Artifact, Tech};
+use crate::urban;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use crate::writing;
 use rand::Rng;
@@ -110,7 +111,7 @@ const WELCOME_CRAFT: f64 = 0.3;
 const WELCOME_FAITH: f64 = 0.25;
 /// Share of a month in service from which nothing is left for foraging.
 pub const ALL_MONTH: f32 = 0.99;
-/// Light jobs a smith does in a month, besides heavy work in what time is left.
+/// Light jobs a smith does in a month (one more in a town, see `urban`), besides heavy work in what time is left.
 pub const SMITH_JOBS: u8 = 3;
 /// Share of their time in which even a smith with no orders keeps their hand in.
 const PRACTICE: f32 = 0.25;
@@ -396,9 +397,15 @@ pub fn goes_to_war(s: &Sim) -> bool {
     !s.sits_out && !is_priest(s)
 }
 
+/// Share of their time a smith's light jobs took this month. A town's customers
+/// come to the workshop, so the job more they do there takes no longer in all.
+fn light_work(s: &Sim) -> f32 {
+    tech::TINKER_TIME * s.jobs.min(SMITH_JOBS) as f32
+}
+
 /// Time a specialist has this month for their own work, after small jobs.
 pub fn trade_time(s: &Sim) -> f32 {
-    s.service * s.spare_time() * (1.0 - tech::TINKER_TIME * s.jobs as f32)
+    s.service * s.spare_time() * (1.0 - light_work(s))
 }
 
 /// Time a smith spent getting better at their craft this month: at small jobs
@@ -408,7 +415,7 @@ pub fn practice(s: &Sim) -> f32 {
         return 0.0;
     }
     let time = s.service * s.spare_time();
-    (time * tech::TINKER_TIME * s.jobs as f32 + s.crafted).max(PRACTICE * time)
+    (time * light_work(s) + s.crafted).max(PRACTICE * time)
 }
 
 /// Whether a smith makes things for someone: their employer, those who follow
@@ -491,10 +498,11 @@ fn let_go(world: &mut World, id: SimId) {
     release(world, id);
 }
 
-/// How many more specialists a tribe has the people for, if it has `retained`.
-fn room(world: &World, members: &[SimId], retained: usize) -> usize {
+/// How many more specialists a tribe has the people and the towns for, if it has
+/// `retained`. `cells` are its parcels: it need not be the active tribe.
+pub(crate) fn room(world: &World, cells: &[usize], members: &[SimId], retained: usize) -> usize {
     let adults = members.iter().filter(|&&id| world.sim(id).alive && world.sim(id).is_adult()).count();
-    (adults / ADULTS_EACH).saturating_sub(retained)
+    (adults / ADULTS_EACH + urban::towns_on(world, cells)).saturating_sub(retained)
 }
 
 /// Those in a tribe with more than enough food around them to feed specialists:
@@ -517,7 +525,7 @@ fn can_feed_more(world: &World, tribe: &Tribe, members: &[SimId], employer: SimI
 
 /// The chief and the heads of wealthy networks each take on at most one more.
 fn hire(world: &mut World, members: &[SimId], kept: &BTreeMap<SimId, Vec<SimId>>) {
-    let mut room = room(world, members, kept.values().map(Vec::len).sum());
+    let mut room = room(world, &world.tribe.cells, members, kept.values().map(Vec::len).sum());
     for employer in employers(world, &world.tribe) {
         let has = kept.get(&employer).map_or(&[][..], |r| &r[..]);
         if room == 0 || !can_feed_more(world, &world.tribe, members, employer, has.len()) || !world.specialist_rng.gen_bool(HIRE_RATE) {
@@ -717,7 +725,7 @@ fn opening(world: &World, tribe: &Tribe, id: SimId, role: Role) -> Option<SimId>
     let mut members = tribe.members.clone();
     members.sort_unstable();
     let retained: Vec<&Sim> = members.iter().map(|&m| world.sim(m)).filter(|s| s.alive && s.retainer_of.is_some()).collect();
-    if room(world, &members, retained.len()) == 0 {
+    if room(world, &tribe.cells, &members, retained.len()) == 0 {
         return None;
     }
     employers(world, tribe)
@@ -860,6 +868,7 @@ mod tests {
             specialists: false,
             belief: false,
             writing: false,
+            urbanisation: false,
         }
     }
 
@@ -1755,6 +1764,30 @@ mod tests {
             let paid = pay_retainers(&mut w, &members);
             assert!(paid[members.iter().position(|&m| m == id).expect("here")] >= WAGE);
         }
+    }
+
+    #[test]
+    fn a_neighbours_town_has_room_for_one_more() {
+        let goes = |tier| {
+            let (mut w, poor, rich) = poor_and_rich();
+            (w.cfg.camps, w.cfg.urbanisation) = (true, true);
+            for (t, members) in [&poor, &rich].into_iter().enumerate() {
+                let home = w.tribes[t].cells[0];
+                members.iter().for_each(|&id| w.sim_mut(id).camp = home);
+            }
+            let home = w.tribes[1].cells[0];
+            w.land.tier[home] = tier;
+            // As many as the tribe has the people for.
+            for &r in &rich[1..=24 / ADULTS_EACH] {
+                take_on(&mut w, rich[0], r, Role::Fighter);
+            }
+            (0..50).any(|_| {
+                lose_place(&mut w, poor[1], Role::Smith);
+                w.sim(poor[1]).retainer_of == Some(rich[0])
+            })
+        };
+        assert!(goes(urban::Tier::Town));
+        assert!(!goes(urban::Tier::Village));
     }
 
     /// Whether the skilled one never leaves, however often they try.

@@ -26,6 +26,7 @@ use crate::marriage;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
 use crate::tech::{self, Artifact, Tech};
+use crate::urban;
 use crate::world::{ChronicleKind, World, people, person};
 use crate::writing;
 use rand::Rng;
@@ -1008,13 +1009,15 @@ fn learn_by_doing(world: &mut World, adults: &[SimId]) {
 }
 
 /// Share of a household's grain lost each month: little if one of them knows
-/// how to build a granary.
+/// how to build a granary, and less in a village or town, where stores are
+/// better built and watched.
 fn grain_spoilage(world: &World, adults: &[SimId]) -> f32 {
-    if adults.iter().any(|&a| tech::knows(world.sim(a).knows, Tech::Granary)) {
+    let lost = if adults.iter().any(|&a| tech::knows(world.sim(a).knows, Tech::Granary)) {
         GRANARY_SPOILAGE.min(world.cfg.spoilage)
     } else {
         world.cfg.spoilage
-    }
+    };
+    adults.first().map_or(lost, |&a| lost * urban::grain_loss(world, world.sim(a).camp))
 }
 
 /// This month's ration from each member's own grain, spread evenly until the
@@ -1164,6 +1167,7 @@ mod tests {
             specialists: false,
             belief: false,
             writing: false,
+            urbanisation: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

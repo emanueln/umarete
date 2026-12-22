@@ -1827,7 +1827,7 @@ mod tests {
     #[test]
     fn without_belief_the_world_is_as_it_was() {
         for (seed, before) in [(7, 0x80a3fc29u32), (11, 0x4ac0c0b0)] {
-            let cfg = Config { years: 40, belief: false, writing: false, ..Config::default() };
+            let cfg = Config { years: 40, belief: false, writing: false, urbanisation: false, ..Config::default() };
             let mut w = World::new(cfg, seed);
             for _ in 0..40 * 12 {
                 w.step_month();

@@ -12,6 +12,7 @@ use crate::sim::{DeathCause, Sim, ages};
 use crate::skills;
 use crate::specialists::{self, Role};
 use crate::tech::{self, Tech};
+use crate::urban::{self, Tier};
 use crate::wild;
 use crate::violence::FeudEnd;
 use crate::world::{Ending, Founder, World};
@@ -547,10 +548,30 @@ pub fn print_run(world: &World) {
                 );
             }
         }
+        if world.cfg.urbanisation {
+            println!("{:<13} {}", "", settlement_line(world, t));
+        }
         if world.cfg.belief {
             println!("{:<13} {}", "", faith_line(world, t));
         }
     }
+}
+
+/// A tribe's villages and towns, and the waste and drains where its people camp.
+fn settlement_line(world: &World, tribe: &crate::world::Tribe) -> String {
+    let settlements = |tier| tribe.cells.iter().filter(|&&c| urban::tier(world, c) == tier).count();
+    let homes = world.tribe_population(tribe).filter(|s| s.alive && s.camp != camp::NO_CAMP);
+    let (filth, sanitation, n) = homes.fold((0.0, 0.0, 0u32), |(f, d, n), s| {
+        (f + world.land.filth[s.camp], d + urban::sanitation(world, s.camp), n + 1)
+    });
+    let people = n.max(1) as f32;
+    format!(
+        "{}, {}; filth at its camps {:.1}, sanitation {:.0}%",
+        some(settlements(Tier::Village), "village"),
+        some(settlements(Tier::Town), "town"),
+        filth / people,
+        100.0 * sanitation / people
+    )
 }
 
 /// What a tribe holds sacred, and what stands on its land in that or another name.
@@ -1181,6 +1202,20 @@ fn print_crime(world: &World) {
             t.heavy_made
         );
     }
+    if world.cfg.urbanisation {
+        let u = &s.urban;
+        let years = s.yearly.len().max(1) as f32;
+        println!(
+            "Settlements: {} and {} arose; at most {} and {} at once; drains built {}; on average filth {:.1} and sanitation {:.0}%",
+            some(u.villages_risen as usize, "village"),
+            some(u.towns_risen as usize, "town"),
+            some(u.peak_villages as usize, "village"),
+            some(u.peak_towns as usize, "town"),
+            some(u.sanitation_built as usize, "time"),
+            s.yearly.iter().map(|y| y.filth_mean).sum::<f32>() / years,
+            100.0 * s.yearly.iter().map(|y| y.sanitation_mean).sum::<f32>() / years
+        );
+    }
     if world.cfg.writing {
         let w = &s.writing;
         println!(
@@ -1372,7 +1407,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     for name in skills::NAMES {
         write!(out, ",skill_{name}")?;
     }
-    write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini,priests,monuments,scribes,records_mean,titled_plots,untitled_plots")?;
+    write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini,priests,monuments,scribes,records_mean,titled_plots,untitled_plots,villages,towns,filth_mean,sanitation_mean")?;
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -1436,6 +1471,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             write!(out, ",{:.3},{:.3},{},{},{},{:.3}", y.surplus_mean, y.surplus_max, y.chiefdoms, y.smiths, y.fighters, y.gini)?;
             write!(out, ",{},{}", y.priests, y.monuments)?;
             write!(out, ",{},{:.3},{},{}", y.scribes, y.records_mean, y.titled_plots, y.untitled_plots)?;
+            write!(out, ",{},{},{:.3},{:.3}", y.villages, y.towns, y.filth_mean, y.sanitation_mean)?;
             writeln!(out)?;
         }
     }

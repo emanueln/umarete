@@ -13,6 +13,7 @@ use crate::marriage;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
 use crate::specialists;
+use crate::urban;
 use crate::wild;
 use crate::world::World;
 use crate::writing;
@@ -38,6 +39,7 @@ pub enum Tech {
     Fire,
     Husbandry,
     Writing,
+    Sanitation,
 }
 
 /// A physical thing made with a craft, held and used one at a time.
@@ -191,7 +193,7 @@ pub fn warmth(goods: &[u8; Artifact::COUNT]) -> f32 {
 pub type Knowledge = u32;
 
 impl Tech {
-    pub const COUNT: usize = 17;
+    pub const COUNT: usize = 18;
     pub const ALL: [Tech; Tech::COUNT] = [
         Tech::Cordage,
         Tech::SpearThrower,
@@ -210,6 +212,7 @@ impl Tech {
         Tech::Fire,
         Tech::Husbandry,
         Tech::Writing,
+        Tech::Sanitation,
     ];
 
     pub fn name(self) -> &'static str {
@@ -231,6 +234,7 @@ impl Tech {
             Tech::Fire => "controlled fire",
             Tech::Husbandry => "animal husbandry",
             Tech::Writing => "writing",
+            Tech::Sanitation => "sanitation",
         }
     }
 
@@ -247,6 +251,8 @@ impl Tech {
             Tech::Husbandry => &[Tech::SpearThrower, Tech::Cordage],
             // The first thing anyone writes down is what is in store.
             Tech::Writing => &[Tech::Granary],
+            // Lined pits that keep the damp out of grain are half a drain.
+            Tech::Sanitation => &[Tech::Granary],
             _ => &[],
         }
     }
@@ -261,7 +267,7 @@ impl Tech {
             Tech::Cordage => 5.0,
             Tech::Smoking | Tech::Fire => 4.0,
             Tech::Herbalism | Tech::GrindingStone | Tech::Clothing => 3.0,
-            Tech::SpearThrower | Tech::Granary => 2.0,
+            Tech::SpearThrower | Tech::Granary | Tech::Sanitation => 2.0,
             Tech::Nets | Tech::Shield => 1.5,
             Tech::Bow | Tech::Fortification => 1.0,
             Tech::Writing => 0.7,
@@ -563,7 +569,7 @@ fn smith_stage(world: &mut World) {
         };
         let others = members.iter().copied().filter(|&p| p != employer && p != smith);
         for payer in std::iter::once(employer).chain(others) {
-            while world.sim(smith).jobs < specialists::SMITH_JOBS
+            while world.sim(smith).jobs < urban::smith_jobs(world, world.sim(smith).camp)
                 && world.sim(payer).store >= material
                 && free(world, payer)
                 && specialists::serves(world, smith, payer)
@@ -613,6 +619,11 @@ fn zeal(world: &World) -> f32 {
 /// Monthly chance to tinker at inventiveness 100; scales with its square and zeal.
 fn tinker_chance(world: &World, inventiveness: f64) -> f64 {
     (TINKER_RATE * inventiveness * inventiveness * zeal(world) as f64).min(1.0)
+}
+
+/// The same for someone in particular: people who live among many others tinker more.
+fn tinker_chance_of(world: &World, id: SimId, inventiveness: f64) -> f64 {
+    (tinker_chance(world, inventiveness) * urban::boost(world, world.sim(id).camp)).min(1.0)
 }
 
 /// Monthly chance to craft when a knower lacks a product, scaled by zeal.
@@ -677,7 +688,7 @@ fn invent(world: &mut World, id: SimId, t: Tech) {
 /// spend the month on that. Draws nothing from the world's main numbers.
 fn ponder(world: &mut World, id: SimId, inv: f64, writes: bool) {
     let herds = world.cfg.husbandry && can_learn(world.sim(id).knows, Tech::Husbandry);
-    let chance = tinker_chance(world, inv);
+    let chance = tinker_chance_of(world, id, inv);
     if !(writes || herds) || !world.writing_rng.gen_bool(chance) {
         return;
     }
@@ -690,6 +701,30 @@ fn ponder(world: &mut World, id: SimId, inv: f64, writes: bool) {
     }
     if writes && world.writing_rng.gen_bool(invention_chance(inv, Tech::Writing)) {
         invent(world, id, Tech::Writing);
+    }
+}
+
+/// The same for whoever has only sanitation left to work out. If they already
+/// spent the month on something else, they still think of this.
+fn ponder_drains(world: &mut World, id: SimId, inv: f64) {
+    if !world.sim(id).tinkering {
+        let chance = tinker_chance_of(world, id, inv);
+        if !world.urban_rng.gen_bool(chance) {
+            return;
+        }
+        let sim = world.sim_mut(id);
+        sim.starvation += TINKER_FOOD;
+        sim.tinkering = true;
+        world.stats.tinkering += 1;
+    }
+    work_out_drains(world, id, inv);
+}
+
+/// Someone who tinkers this month may work out sanitation. Drawn apart, on top
+/// of whatever else they work on (see `World::urban_rng`).
+fn work_out_drains(world: &mut World, id: SimId, inv: f64) {
+    if world.urban_rng.gen_bool(invention_chance(inv, Tech::Sanitation)) {
+        invent(world, id, Tech::Sanitation);
     }
 }
 
@@ -722,14 +757,18 @@ pub fn tech_stage(world: &mut World) {
                     && (world.cfg.camps || t != Tech::Fortification)
                     && ((world.cfg.depletion && world.cfg.fire) || t != Tech::Fire)
                     // Worked out by their own rolls, below.
-                    && !matches!(t, Tech::Husbandry | Tech::Writing)
+                    && !matches!(t, Tech::Husbandry | Tech::Writing | Tech::Sanitation)
             })
             .collect();
         let writes = writing::can_invent(world) && can_learn(known, Tech::Writing);
+        let drains = can_learn(known, Tech::Sanitation) && urban::can_invent(world, world.sim(id).camp);
         if options.is_empty() {
             // Without writing, whoever has only herding left never works it out.
             if world.cfg.writing && !starving {
                 ponder(world, id, inv, writes);
+            }
+            if drains && !starving {
+                ponder_drains(world, id, inv);
             }
             continue;
         }
@@ -739,7 +778,7 @@ pub fn tech_stage(world: &mut World) {
         if starving && sponsor.is_none() {
             continue;
         }
-        if !world.rng.gen_bool(tinker_chance(world, inv)) {
+        if !world.rng.gen_bool(tinker_chance_of(world, id, inv)) {
             continue;
         }
         if let Some(head) = sponsor {
@@ -766,6 +805,9 @@ pub fn tech_stage(world: &mut World) {
         // Drawn apart too, and on top of the others (see `World::writing_rng`).
         if writes && world.writing_rng.gen_bool(invention_chance(inv, Tech::Writing)) {
             invent(world, id, Tech::Writing);
+        }
+        if drains {
+            work_out_drains(world, id, inv);
         }
     }
 
@@ -803,7 +845,7 @@ pub fn tech_stage(world: &mut World) {
     for &id in &members {
         let s = &world.sims[id as usize];
         let bonus = if world.cfg.war_prep { 1.0 + FREE_TEACH * s.free_time as f64 } else { 1.0 };
-        let chance = (share_chance(world) * bonus).min(1.0);
+        let chance = (share_chance(world) * bonus * urban::boost(world, s.camp)).min(1.0);
         if s.knows == 0 || !s.alive || !s.is_adult() || s.is_bound(month) || !world.rng.gen_bool(chance) {
             continue;
         }
@@ -834,7 +876,7 @@ pub fn tech_stage(world: &mut World) {
         let parents: Vec<SimId> = [s.mother, s.father].into_iter().flatten().collect();
         let best_free = parents.iter().map(|&p| world.sim(p).free_time).fold(0.0f32, f32::max);
         let bonus = if world.cfg.war_prep { 1.0 + FREE_TEACH * best_free as f64 } else { 1.0 };
-        if !world.rng.gen_bool((CHILD_LEARN * bonus).min(1.0)) {
+        if !world.rng.gen_bool((CHILD_LEARN * bonus * urban::boost(world, s.camp)).min(1.0)) {
             continue;
         }
         let Some(&parent) = parents.choose(&mut world.rng) else {
@@ -1017,6 +1059,7 @@ mod tests {
             specialists: false,
             belief: false,
             writing: false,
+            urbanisation: false,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);

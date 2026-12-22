@@ -106,6 +106,9 @@ cargo run --release -- --no-lactase
 # Nobody falls ill
 cargo run --release -- --no-disease
 
+# Camps never grow into villages and towns, and nobody digs drains
+cargo run --release -- --no-urbanisation
+
 # Wild food that never runs out
 cargo run --release -- --no-depletion
 

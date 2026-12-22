@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{Land, NO_OWNER};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{ancestors, belief, camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, specialists, wild, writing};
+use crate::{ancestors, belief, camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, specialists, urban, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -26,6 +26,7 @@ const HERD_STREAM: u64 = 0x5eed_4e2d;
 const SPECIALIST_STREAM: u64 = 0x5eed_5bec;
 const BELIEF_STREAM: u64 = 0x5eed_be11;
 const WRITING_STREAM: u64 = 0x5eed_c1a9;
+const URBAN_STREAM: u64 = 0x5eed_c17e;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -103,6 +104,9 @@ pub struct Config {
     /// Whether writing can be invented, and what follows from it: scribes,
     /// ledgers and titles to land (see `writing`).
     pub writing: bool,
+    /// Whether camps grow into villages and towns, with what crowding does for
+    /// ideas and sickness, and drains against the waste (see `urban`). Needs camps.
+    pub urbanisation: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -225,6 +229,7 @@ impl Default for Config {
             specialists: true,
             belief: true,
             writing: true,
+            urbanisation: true,
         }
     }
 }
@@ -369,6 +374,13 @@ pub struct YearSnapshot {
     pub untitled_plots: u32,
     /// How unequally food is held inside tribes, 0 to 1, weighted by people.
     pub gini: f32,
+    /// Villages and towns; and the waste where people live, in person-months,
+    /// and how far they have the drains they need, 0 to 1, for the average
+    /// person in a tribe with land (see `urban`).
+    pub villages: u32,
+    pub towns: u32,
+    pub filth_mean: f32,
+    pub sanitation_mean: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -574,6 +586,7 @@ pub struct Stats {
     pub specialists: crate::specialists::Tally,
     pub belief: crate::belief::Tally,
     pub writing: crate::writing::Tally,
+    pub urban: crate::urban::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -927,6 +940,8 @@ pub struct World {
     pub belief_rng: ChaCha8Rng,
     /// And for writing, and quarrels over land.
     pub writing_rng: ChaCha8Rng,
+    /// And for working out how to keep settlements clean.
+    pub urban_rng: ChaCha8Rng,
     /// Land that has just passed to an heir, until it is settled whether anyone
     /// contests it.
     pub estates: Vec<writing::Estate>,
@@ -980,6 +995,8 @@ pub struct World {
     invented_by_tribe: std::collections::HashSet<(u32, usize)>,
     /// Tribes whose first controlled burn has been chronicled.
     burned_by_tribe: std::collections::HashSet<u32>,
+    /// Tribes whose first village and first town have been chronicled.
+    settled_by_tribe: std::collections::HashSet<(u32, urban::Tier)>,
     /// Scratch SimId -> position table, reused across stages to avoid
     /// rebuilding a hash map every month. Entries must be reset after use.
     pub index_scratch: Vec<u32>,
@@ -1012,6 +1029,7 @@ impl World {
             ancestor_rng: ChaCha8Rng::seed_from_u64(seed ^ ANCESTOR_STREAM),
             belief_rng: ChaCha8Rng::seed_from_u64(seed ^ BELIEF_STREAM),
             writing_rng: ChaCha8Rng::seed_from_u64(seed ^ WRITING_STREAM),
+            urban_rng: ChaCha8Rng::seed_from_u64(seed ^ URBAN_STREAM),
             estates: Vec::new(),
             faiths: Vec::new(),
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
@@ -1041,6 +1059,7 @@ impl World {
             reigns: Vec::new(),
             invented_by_tribe: Default::default(),
             burned_by_tribe: Default::default(),
+            settled_by_tribe: Default::default(),
             index_scratch: Vec::new(),
             year_hunger: (0.0, 0.0),
             food_recorded: (0.0, 0.0),
@@ -1379,6 +1398,11 @@ impl World {
         self.burned_by_tribe.insert(tribe)
     }
 
+    /// Whether this tribe's first settlement of a size has been chronicled yet.
+    pub fn chronicle_settlement(&mut self, tribe: u32, tier: urban::Tier) -> bool {
+        self.settled_by_tribe.insert((tribe, tier))
+    }
+
     /// The tribe a sim belongs to right now, the active one included.
     pub fn tribe_of_sim(&self, id: SimId) -> Option<u32> {
         std::iter::once(&self.tribe).chain(&self.tribes).find(|t| t.members.contains(&id)).map(|t| t.id)
@@ -1547,6 +1571,7 @@ impl World {
             self.settle(tribe);
         }
         self.remove_extinct_tribes();
+        urban::month(self);
         disease::disease_stage(self);
         let adults: Vec<f32> = self.population().filter(|s| s.is_adult()).map(|s| s.starvation).collect();
         let n = adults.len().max(1) as f32;
@@ -1881,6 +1906,15 @@ impl World {
             fields.filter(|f| f.titled == titled).map(|f| f.plots).sum::<u32>()
         };
         let (titled_plots, untitled_plots) = (plots_held(true), plots_held(false));
+        let settlements = |tier| self.landed().flat_map(|t| &t.cells).filter(|&&c| urban::tier(self, c) == tier).count() as u32;
+        let (villages, towns) = (settlements(urban::Tier::Village), settlements(urban::Tier::Town));
+        let lived_in = |f: &dyn Fn(usize) -> f32| {
+            let homes = living.iter().flat_map(|x| self.tribe_population(x.0)).filter(|s| s.camp != camp::NO_CAMP);
+            let (sum, n) = homes.fold((0.0, 0u32), |(sum, n), s| (sum + f(s.camp), n + 1));
+            sum / n.max(1) as f32
+        };
+        let filth_mean = lived_in(&|c| self.land.filth[c]);
+        let sanitation_mean = lived_in(&|c| urban::sanitation(self, c));
         let monuments = self.land.monument.iter().flatten().filter(|m| m.raised).count() as u32;
         self.stats.yearly.push(YearSnapshot {
             year: self.month / 12,
@@ -1941,6 +1975,10 @@ impl World {
             titled_plots,
             untitled_plots,
             gini,
+            villages,
+            towns,
+            filth_mean,
+            sanitation_mean,
         });
         self.year_hunger = (0.0, 0.0);
     }
@@ -1995,6 +2033,7 @@ mod tests {
             specialists: false,
             belief: false,
             writing: false,
+            urbanisation: false,
         };
         World::new(cfg, 5)
     }

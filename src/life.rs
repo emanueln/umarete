@@ -531,6 +531,7 @@ mod tests {
             specialists: false,
             belief: false,
             writing: false,
+            urbanisation: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -956,6 +957,7 @@ mod tests {
             specialists: false,
             belief: false,
             writing: false,
+            urbanisation: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -1013,6 +1015,7 @@ mod tests {
             specialists: false,
             belief: false,
             writing: false,
+            urbanisation: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

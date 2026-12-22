@@ -6,6 +6,7 @@
 //! line (the fingerprints both show can be compared). `live.sh` builds the page.
 
 use crate::belief::{self, Monument};
+use crate::camp;
 use crate::chronicle::{KINDS, list, or_null, text};
 use crate::diet;
 use crate::herds;
@@ -13,6 +14,7 @@ use crate::land::NO_OWNER;
 use crate::sim::{Sim, SimId};
 use crate::specialists::{self, Role};
 use crate::tech::{self, Tech};
+use crate::urban::{self, Tier};
 use crate::world::{Config, Tribe, World};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -35,19 +37,32 @@ fn told(world: &World, s: &str) -> String {
     out + rest
 }
 
-/// One camp as `[parcel, people, farmers, goats, cattle, palisade %, head]`.
-fn camps(world: &World, tribe: &Tribe) -> String {
+/// Who of a tribe lives on which parcel.
+fn homes<'a>(world: &'a World, tribe: &'a Tribe) -> BTreeMap<usize, Vec<&'a Sim>> {
     let mut at: BTreeMap<usize, Vec<&Sim>> = BTreeMap::new();
     for s in world.tribe_population(tribe).filter(|s| s.camp < world.land.len()) {
         at.entry(s.camp).or_default().push(s);
     }
-    list(at, |(cell, people)| {
+    at
+}
+
+/// How large the settlement a tribe has on a parcel is. Outcasts have none, even
+/// where they camp by one.
+fn settlement(world: &World, tribe: &Tribe, cell: usize) -> Tier {
+    if tribe.outcast.is_some() { Tier::Camp } else { urban::tier(world, cell) }
+}
+
+/// One camp as `[parcel, people, farmers, goats, cattle, wall %, head, tier, drains %]`.
+fn camps(world: &World, tribe: &Tribe) -> String {
+    list(homes(world, tribe), |(cell, people)| {
         let farmers = people.iter().filter(|s| diet::WAY_NAMES[s.way as usize] == "farmers").count();
         let herd = herds::kept_by(world, &people.iter().map(|s| s.id).collect::<Vec<SimId>>());
         // Somebody to tell the camp by as it moves: its eldest.
         let eldest = people.iter().max_by_key(|s| (s.age, s.id)).map(|s| s.id);
-        let fort = 100.0 * world.land.fort[cell];
-        format!("[{cell},{},{farmers},{:.0},{:.0},{fort:.0},{}]", people.len(), herd[0], herd[1], or_null(eldest))
+        let fort = 100.0 * camp::fort(world, cell);
+        let tier = settlement(world, tribe, cell) as u8;
+        let san = (urban::sanitation(world, cell) * 100.0).round() as u32;
+        format!("[{cell},{},{farmers},{:.0},{:.0},{fort:.0},{},{tier},{san}]", people.len(), herd[0], herd[1], or_null(eldest))
     })
 }
 
@@ -79,8 +94,18 @@ fn tribe(world: &World, t: &Tribe) -> String {
         let fields = people.iter().filter(|_| world.cfg.writing).flat_map(|s| &s.fields);
         fields.filter(|f| f.titled == titled).map(|f| f.plots).sum::<u32>()
     };
+    // Its villages and towns, and the waste and drains where its people live,
+    // on the average.
+    let at = homes(world, t);
+    let settlements = |tier| at.keys().filter(|&&c| settlement(world, t, c) == tier).count();
+    let lived_in = |f: &dyn Fn(usize) -> f32| {
+        let (sum, n) = at.iter().fold((0.0, 0), |(sum, n), (&c, who)| (sum + f(c) * who.len() as f32, n + who.len()));
+        sum / n.max(1) as f32
+    };
+    let filth = if world.cfg.urbanisation { lived_in(&|c| world.land.filth[c]) } else { 0.0 };
+    let sanitation = 100.0 * lived_in(&|c| urban::sanitation(world, c));
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"camps\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -107,6 +132,8 @@ fn tribe(world: &World, t: &Tribe) -> String {
         list(ways, |n| n.to_string()),
         list(known, |k| text(k.name())),
         list(t.customs, |c| format!("{c:.2}")),
+        settlements(Tier::Village),
+        settlements(Tier::Town),
         camps(world, t)
     )
 }
@@ -337,6 +364,45 @@ mod tests {
                 "\"scribes\":0,\"records\":0.00,\"titled\":0,\"untitled\":0,\"ways\":".to_string()
             };
             assert!(titled > 0 && shown.contains(&told), "{shown}");
+        }
+    }
+
+    #[test]
+    fn a_view_tells_of_settlements_only_with_urbanisation() {
+        for urbanisation in [true, false] {
+            let mut w = World::new(Config { urbanisation, ..Config::default() }, 3);
+            let ids = w.tribes[0].members.clone();
+            let (town, village) = (0, 1);
+            for (i, &id) in ids.iter().enumerate() {
+                w.sim_mut(id).camp = if i < 2 { village } else { town };
+            }
+            (w.land.tier[town], w.land.tier[village]) = (Tier::Town, Tier::Village);
+            (w.land.sanitation[town], w.land.sanitation[village]) = (0.854, 0.854);
+            (w.land.filth[town], w.land.filth[village]) = (12.4, 12.4);
+            let shown = tribe(&w, &w.tribes[0]);
+            let (told, ends) = if urbanisation {
+                ("\"villages\":1,\"towns\":1,\"filth\":12,\"sanitation\":85,\"camps\":[[0,", [",2,85]", ",1,85]"])
+            } else {
+                ("\"villages\":0,\"towns\":0,\"filth\":0,\"sanitation\":0,\"camps\":[[0,", [",0,0]", ",0,0]"])
+            };
+            assert!(shown.contains(told), "{shown}");
+            let camps = camps(&w, &w.tribes[0]);
+            let (first, second) = camps.split_once("],[").expect("two camps");
+            assert!(format!("{first}]").ends_with(ends[0]) && second.strip_suffix(']').unwrap().ends_with(ends[1]), "{camps}");
+        }
+    }
+
+    #[test]
+    fn walls_are_shown_as_far_as_they_can_be_manned() {
+        let mut w = World::new(Config::default(), 3);
+        for id in w.tribes[0].members.clone() {
+            w.sim_mut(id).camp = 0;
+        }
+        w.land.fort[0] = 2.0;
+        for (tier, wall) in [(Tier::Town, "200"), (Tier::Village, "140"), (Tier::Camp, "100")] {
+            w.land.tier[0] = tier;
+            let shown = camps(&w, &w.tribes[0]);
+            assert_eq!(shown.split(',').nth(5), Some(wall), "{shown}");
         }
     }
 

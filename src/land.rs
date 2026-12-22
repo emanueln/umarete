@@ -10,6 +10,7 @@ use crate::ancestors::Roots;
 use crate::belief::Monument;
 use crate::farm;
 use crate::herds;
+use crate::urban;
 use crate::wild::{self, Wild};
 use rand::Rng;
 
@@ -56,7 +57,8 @@ pub struct Land {
     /// from it since the watch was last set (see `guard`).
     pub watch: Vec<f32>,
     pub poached: Vec<f32>,
-    /// Strength of the camp palisade on each parcel, 0 to 1 (see `camp`).
+    /// Strength of the camp palisade on each parcel, 0 to 1, or up to 2 for the
+    /// walls of a town (see `camp`, `urban`).
     pub fort: Vec<f32>,
     /// Whose dead lie in each parcel (see `ancestors`).
     pub roots: Vec<Vec<Roots>>,
@@ -74,6 +76,12 @@ pub struct Land {
     pub grass: Vec<f32>,
     /// Waste piled up on each parcel, in person-months (see `disease`).
     pub filth: Vec<f32>,
+    /// How far each parcel has the drains, wells and latrines its settlement
+    /// needs, 0 to 1, whether that has been counted as built, and how large the
+    /// settlement is (see `urban`).
+    pub sanitation: Vec<f32>,
+    pub(crate) drained: Vec<bool>,
+    pub tier: Vec<urban::Tier>,
     /// Id of the tribe holding each parcel, or NO_OWNER.
     pub owner: Vec<u32>,
 }
@@ -104,6 +112,9 @@ impl Land {
             crowded_out: vec![[0.0; wild::SOURCES]; n],
             grass: vec![1.0; n],
             filth: vec![0.0; n],
+            sanitation: vec![0.0; n],
+            drained: vec![false; n],
+            tier: vec![urban::Tier::Camp; n],
             owner: vec![NO_OWNER; n],
         };
         land.season_phase = land.regional_noise(rng).into_iter().map(|v| v * SEASON_SHIFT).collect();

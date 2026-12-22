@@ -17,6 +17,7 @@ use crate::{exchange, farm, herds, life, marriage};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
 use crate::tech::Artifact;
+use crate::urban;
 use crate::world::{Aim, Battle, Branch, ChronicleKind, Ending, Tribe, World, people, person};
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -351,9 +352,9 @@ fn riches(s: &Sim) -> f32 {
     s.store + s.grain + herds::meat(&s.herd)
 }
 
-/// How much a camp's palisade multiplies its defenders' combat power.
+/// How much a camp's palisade, or the walls of a town, multiplies its defenders' combat power.
 fn fort_multiplier(fort: f32) -> f32 {
-    1.0 + FORT_DEFENCE * fort.clamp(0.0, 1.0)
+    1.0 + FORT_DEFENCE * fort.clamp(0.0, urban::TOWN_WALL)
 }
 
 /// Average palisade strength where a tribe's fighting adults are camped,
@@ -1618,6 +1619,7 @@ mod tests {
             specialists: false,
             belief: false,
             writing: false,
+            urbanisation: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -2066,6 +2068,7 @@ mod tests {
             specialists: false,
             belief: false,
             writing: false,
+            urbanisation: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();

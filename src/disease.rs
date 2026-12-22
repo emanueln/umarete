@@ -20,6 +20,7 @@ use crate::genes::Trait;
 use crate::herds;
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::tech;
+use crate::urban;
 use crate::world::{ChronicleKind, World, people};
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -182,7 +183,16 @@ pub fn disease_stage(world: &mut World) {
     if !world.cfg.disease {
         return;
     }
-    let camps: Vec<(usize, usize, Vec<SimId>)> = (0..world.tribes.len())
+    let camps = camps(world);
+    everyday(world, &camps);
+    spread(world, &camps);
+    jump(world, &camps);
+    close(world);
+}
+
+/// Every camp: whose it is (an index into `World::tribes`), where, and who lives there.
+pub fn camps(world: &World) -> Vec<(usize, usize, Vec<SimId>)> {
+    (0..world.tribes.len())
         .flat_map(|t| {
             let mut camps: std::collections::BTreeMap<usize, Vec<SimId>> = Default::default();
             for &id in &world.tribes[t].members {
@@ -193,27 +203,47 @@ pub fn disease_stage(world: &mut World) {
             }
             camps.into_iter().map(move |(c, m)| (t, c, m))
         })
-        .collect();
-    everyday(world, &camps);
-    spread(world, &camps);
-    jump(world, &camps);
-    close(world);
+        .collect()
+}
+
+/// Of the harm that waste can do at worst, how much this much does, 0 to 1.
+pub fn foulness(filth: f32) -> f32 {
+    filth / (filth + FILTH_HALF)
+}
+
+/// Some of last month's waste is gone.
+fn rot(world: &mut World) {
+    world.land.filth.iter_mut().for_each(|f| *f *= FILTH_LEFT);
+}
+
+/// People in a camp leave another month's waste, the more of it the more they
+/// are tied to the spot, and the closer together they live.
+fn pile_up(world: &mut World, camp: usize, members: &[SimId]) {
+    if camp != camp::NO_CAMP {
+        let more = tied(world, members) * members.len() as f32 * urban::density_waste(world, members.len());
+        world.land.filth[camp] += more;
+    }
+}
+
+/// A month of waste, where nobody falls ill of it.
+pub fn waste(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
+    rot(world);
+    for (_, camp, members) in camps {
+        pile_up(world, *camp, members);
+    }
 }
 
 /// Waste piles up, and people fall ill of it.
 fn everyday(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
-    world.land.filth.iter_mut().for_each(|f| *f *= FILTH_LEFT);
+    rot(world);
     for (_, camp, members) in camps {
-        let mut filth = 0.0;
-        if *camp != camp::NO_CAMP {
-            let more = tied(world, members) * members.len() as f32;
-            world.land.filth[*camp] += more;
-            filth = world.land.filth[*camp];
-        }
+        pile_up(world, *camp, members);
+        let filth = if *camp == camp::NO_CAMP { 0.0 } else { urban::effective_filth(world, *camp) };
+        let fatal = EVERYDAY_FATAL * urban::deadlier(world, *camp);
         let risk = EVERYDAY + FILTHY * filth / (filth + FILTH_HALF);
         for &id in members {
             if world.disease_rng.gen_bool(risk as f64) {
-                fall_ill(world, id, EVERYDAY_FATAL, DeathCause::Sickness);
+                fall_ill(world, id, fatal, DeathCause::Sickness);
             }
         }
     }
@@ -239,7 +269,8 @@ fn spread(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
             if here + near == 0.0 {
                 continue;
             }
-            let caught = 1.0 - (1.0 - catching).to_the(here) * (1.0 - catching * OTHER_CAMP).to_the(near);
+            let close = (catching * urban::contagion(world, *camp)).min(1.0);
+            let caught = 1.0 - (1.0 - close).to_the(here) * (1.0 - catching * OTHER_CAMP).to_the(near);
             let tribe = world.tribes[*t].id;
             for &id in members {
                 if world.disease_rng.gen_bool(caught as f64) {
@@ -370,6 +401,7 @@ mod tests {
             specialists: false,
             belief: false,
             writing: false,
+            urbanisation: false,
         };
         let mut w = World::new(cfg, 5);
         let m = w.tribes[0].members.clone();

@@ -191,6 +191,95 @@ in place, fortify sooner and more strongly.
 `--no-camps` keeps each tribe together and forages its whole territory alike,
 and leaves out camp palisades, for comparison.
 
+A camp that stays put and grows becomes a village, then a town, which changes
+how readily it splits and moves and how high its walls can go (see Settlements).
+
+## Settlements
+
+Nobody founds a town. A parcel's settlement is a **camp**, a **village** or a
+**town**, counted once a month after every tribe has had its turn, from everyone
+camped there, children included, of any tribe but outcasts.
+
+A camp is **settled** if at least a third of its adults live in households with
+fields or grain (their own or a partner's), or its wall is at half a palisade or
+more, or a finished monument stands on the parcel.
+
+| Change | When |
+| --- | --- |
+| camp → village | settled, with 25 people or more |
+| village → town | settled, with 50 or more |
+| town → village | fewer than 38, or no longer settled |
+| village → camp | fewer than 18, or no longer settled |
+
+It goes a step a month at most, except that with fewer than 18 people a town is
+a camp again at once. The gap between growing and shrinking keeps a settlement
+from flickering. A people's first village and first town are chronicled.
+
+**Holding together**:
+
+| | camp | settled camp | village | town |
+| --- | --- | --- | --- | --- |
+| people before some split off, next to what the ground feeds (see Camps) | 1x | 1.25x | 1.5x | 2x |
+| how much better another spot must look to move | 5% | 5% | 57.5% | 110% |
+
+The same room counts when camps join at the gathering: together they may number
+80% of it. The bar for moving is the usual 1.05 times what is at home, times 1,
+1.5 or 2.
+
+**What living together brings**:
+
+| | camp | village | town |
+| --- | --- | --- | --- |
+| chance to tinker, to teach and for a child's lesson | 1x | 1.4x | 2x |
+| strongest wall, next to a palisade | 1 | 1.4 | 2 |
+| grain lost to spoilage | 1x | 0.8x | 0.65x |
+| other stores lost | 1x | 0.85x | 0.75x |
+
+- **Walls**: past a full palisade, each further palisade's worth takes 8
+  work-months instead of 4. Defenders gain 30% per palisade, so 42% behind the
+  best village wall and 60% (1.6x) behind the best town wall. A wall stronger
+  than a palisade weathers 0.5% a month, half as fast. A settlement that shrinks
+  gets no more from its wall than its new size can man.
+- **Town workshops**: a smith in a town makes up to 4 light things a month
+  instead of 3 and gets 20% further with heavy gear. Each town a tribe holds
+  also adds one to the specialists it has the people for (see Specialists); what
+  each employer can keep and feed is unchanged.
+
+**Waste** is the filth of Sickness. Where more than 20 people of a tribe camp
+together, each leaves `1 + (n - 20) / 30` times as much, so twice as much at 50
+and the pile grows faster than the camp. Only those tied to the spot leave any.
+Fouled ground has a **foulness** of `filth / (filth + 150)`, 0 to 1, which:
+
+- raises the chance of everyday illness, by up to 6% a month as anywhere;
+- makes everyday sickness up to 1.75 times as deadly;
+- takes up to 25% of foraging, as clean water and firewood are further off.
+
+Crowding also helps epidemics: within a village someone ill passes it on 1.3
+times as readily, within a town 1.6 times.
+
+**Sanitation** (drains, wells and latrines) is a technique that needs granaries,
+thought of only by those who live in a village or town (see Technology). A
+settlement's drains run from 0 to 1. At full they take away 95% of
+the effective filth (in illness, deaths and foraging), and 70% of the extra
+spread of epidemics. The waste itself piles up as before.
+
+Those who know it give 30% of their free time, after any monument work, to the
+drains of the parcel they camp on: in a village or town, or in a camp with at
+least 60 person-months of filth. From nothing to full takes 6 work-months in a
+camp, 8 in a village and 14 in a town, and each work-month costs 0.12 food, so
+only those with 0.15 months or more in reserve dig. Specialists,
+outcasts and those sitting out fights don't. Drains silt up by 0.8% of the whole
+a month and stay on the parcel when people move on.
+
+The report gives each tribe its villages, towns, filth and sanitation, and sums
+up how many arose over the run. `--csv` adds `villages`, `towns`, `filth_mean`
+and `sanitation_mean` (the last two over people in camps).
+
+`--no-urbanisation` keeps every camp a camp: no extra room or walls, no crowding,
+no sanitation. `--no-camps` does the same. `--no-disease` leaves settlements in
+place and waste still piles up and cuts foraging, but nobody falls ill of it.
+Working out sanitation draws its own random numbers.
+
 ## Enough
 
 People don't forage all month if they needn't. Those who share food (a network
@@ -559,6 +648,9 @@ killing about 40 each. Farmers fell ill most (550 times a year per 1,000,
 against 340 for hunters), and farmers and herders died of sickness about twice
 as often as foragers. The population was no smaller for it: with fewer
 mouths to feed, fewer children starved.
+
+Villages and towns pile up waste faster, are made sicker by it, spread epidemics
+more easily and can dig drains against it (see Settlements).
 
 Left out: climate, a gene for resistance of its own, and dirt from neighbours'
 camps. Without camps nobody piles up waste. `--no-disease` turns it off.
@@ -1042,9 +1134,10 @@ selection on men (for strength, say) acts on women equally.
 
 ## Technology
 
-Techniques are known by individuals, not tribes. There are seventeen: nine at
+Techniques are known by individuals, not tribes. There are eighteen: nine at
 the hunter-gatherer level, two that make farming possible, animal husbandry, three heavy war
-crafts built over months of free time, camp fortifications and writing.
+crafts built over months of free time, camp fortifications, writing and
+sanitation.
 
 Knowing a technique is the skill to make and use its products, not the thing
 itself. The spear-thrower, bow, nets, grinding stone and sewn clothing must
@@ -1076,7 +1169,8 @@ from the land itself.
 | shield | cordage | Heavy war gear (1.5 months free time, 0.5 food): +20% combat power while held |
 | armor | sewn clothing | Heavy war gear (2.5 months free time, 0.9 food): +30% combat power while held |
 | bronze weapon | grinding stone, smoking and drying | Heavy war gear (4.0 months free time, 1.5 food): +50% combat power while held |
-| fortifications | grinding stone | A camp palisade (4.0 work-months of free time at full, no extra food): +30% defending combat power while full; weathers 1% a month |
+| fortifications | grinding stone | A camp palisade (4.0 work-months of free time at full, no extra food): +30% defending combat power while full; weathers 1% a month. Villages and towns can build higher (see Settlements) |
+| sanitation | granaries | Those who know it give free time to their settlement's drains (see Settlements). Only worked out in a village or town |
 
 **Controlled fire**: a knower with the month free may burn the nearest unfarmed,
 unburned parcel of the tribe's land to their camp, giving up a quarter of the
@@ -1107,6 +1201,9 @@ inventiveness 50, about one in thirty-five of those who tinkered all their life 
 Writing is aimed at apart from the rest: it has its own roll, on top of the others
 and at the same odds, for a tinkerer who knows granaries in a tribe that is a
 chiefdom (any tribe under `--no-specialists`).
+Sanitation too has its own roll, for a tinkerer who knows granaries and camps in
+a village or town. In a village or town people also tinker and teach more often
+(see Settlements).
 How easy a technique is roughly follows when people really came to it:
 
 | Ease | Techniques | Half of worlds had it by year |
@@ -1114,7 +1211,7 @@ How easy a technique is roughly follows when people really came to it:
 | 5 | cordage | 43, 34 |
 | 4 | smoking and drying; controlled fire | 28, 54; 39, 41 |
 | 3 | herbal medicine; grinding stone; sewn clothing | 48, 51; 71, 43; 176, 141 |
-| 2 | spear-thrower; granaries | 65, 55; 753, 869 |
+| 2 | spear-thrower; granaries; sanitation (in a settlement only) | 65, 55; 753, 869; not in these runs |
 | 1.5 | shield; nets | 179, 284; 198, 286 |
 | 1 | fortifications; bow | 435, 325; 356, 488 |
 | 0.7 | writing (in a chiefdom only) | not in these runs |
@@ -1584,7 +1681,8 @@ someone on:
 | food put by, per specialist counting the new one | 6 | 12 |
 
 A chief also needs their own network to have 2 months of food per person, and a
-tribe takes on at most one specialist for every 8 adults. The employer picks
+tribe takes on at most one specialist for every 8 adults, and one more for each
+town it holds (see Settlements). The employer picks
 from those who camp with them: a smith first, if they have none, being the best
 hand at crafts who knows how to make something; then a priest, if they have none
 and the tribe's devotion is at least 0.3, being whoever of the tribe's faith is
@@ -2070,6 +2168,11 @@ JSON (`live.rs`) and draws it (`live.html`): borders, camps, fields, herds, the
 peoples and the annals. A view only reads the world. Raids, fights over land and
 conquests are chronicled with where the attackers set out from and where they
 fell (`Battle`), so the page can show them.
+
+A village is drawn as houses round a green, a town as dense blocks round a great
+hall. Its wall is a solid ring, and a town wall past 110% of a palisade a double
+grey stone one. A teal well marks drains, from 25%, brighter from 75%. A tribe's
+card has a **Settlements** row.
 
 Tribute runs along a line from the biggest camp of whoever pays to that of their overlord.
 Each gang (see Bosses) is listed with its boss, its people, those who pay it and

@@ -13,6 +13,7 @@ use crate::sim::{DeathCause, SimId, ages, base_hunger};
 use crate::rest;
 use crate::{belief, camp, culture, diet, farm, herds, social, specialists, wild, writing};
 use crate::tech::{self, Tech};
+use crate::urban;
 use crate::world::World;
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -751,8 +752,9 @@ fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
     // tribe who know how: people smoke food together.
     let adults: Vec<_> = c.members.iter().map(|&id| world.sim(id)).filter(|s| s.is_adult()).collect();
     let share = adults.iter().filter(|s| tech::knows(s.knows, Tech::Smoking)).count() as f32 / adults.len().max(1) as f32;
-    let keeps = 1.0 - world.cfg.spoilage * (1.0 - (1.0 - tech::SMOKED_SPOILAGE) * share);
+    let lost = world.cfg.spoilage * (1.0 - (1.0 - tech::SMOKED_SPOILAGE) * share);
     for &id in c.members {
+        let keeps = 1.0 - lost * urban::store_loss(world, world.sim(id).camp);
         world.sim_mut(id).store *= keeps;
     }
 }
@@ -801,6 +803,7 @@ mod tests {
             specialists: false,
             belief: false,
             writing: false,
+            urbanisation: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);
