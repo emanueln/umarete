@@ -44,6 +44,7 @@ pub mod tribute;
 pub mod turf;
 pub mod urban;
 pub mod violence;
+pub mod warbands;
 pub mod wild;
 pub mod world;
 pub mod writing;

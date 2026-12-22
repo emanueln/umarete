@@ -287,6 +287,7 @@ mod tests {
             writing: false,
             urbanisation: false,
             advanced_tech: false,
+            warbands: false,
         };
         let mut w = World::new(cfg, 5);
         w.run();

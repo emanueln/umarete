@@ -21,6 +21,7 @@ use crate::sim::{Sim, SimId};
 use crate::social;
 use crate::specialists;
 use crate::tech::{self, Tech};
+use crate::warbands;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -216,7 +217,7 @@ fn near(world: &World, t: usize, at: usize, reach: usize) -> Vec<SimId> {
 fn strength(world: &World, t: usize, at: usize, reach: usize) -> f32 {
     let division = world.tribes[t].customs[culture::DIVISION];
     let brings = |s: &Sim| if specialists::is_fighter(s) { s.combat_power() / HELP } else { social::fighting_power(s, division) };
-    near(world, t, at, reach).into_iter().map(|id| brings(world.sim(id))).sum()
+    near(world, t, at, reach).into_iter().map(|id| brings(world.sim(id)) * warbands::expected_bonus(world, world.sim(id))).sum()
 }
 
 /// Those of them who come.
@@ -282,7 +283,8 @@ fn count(allies: &[Allies]) -> u32 {
 
 /// Fighting strength of those who came.
 pub fn power(world: &World, allies: &[Allies]) -> f32 {
-    allies.iter().flat_map(|x| &x.fighters).map(|&id| world.sim(id).combat_power()).sum()
+    let power = |x: &Allies| -> Vec<f32> { x.fighters.iter().map(|&id| world.sim(id).combat_power() * warbands::formation_bonus(world, id, &x.fighters)).collect() };
+    allies.iter().flat_map(power).sum()
 }
 
 /// Tribe `l`'s chief calls on every tributary with fighters within reach, for

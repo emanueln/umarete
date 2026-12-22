@@ -97,6 +97,10 @@ struct Cli {
     /// calendar, physic or ironworking.
     #[arg(long)]
     no_advanced_tech: bool,
+    /// Nobody swears themselves to a captain: no warbands, their raids, or
+    /// captains who rise to be chief.
+    #[arg(long)]
+    no_warbands: bool,
     /// Big tribes hold together as well as small ones, custom alone picks the
     /// next chief from the last one's people, and nobody leaves over it.
     #[arg(long)]
@@ -193,6 +197,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         writing: !cli.no_writing,
         urbanisation: !cli.no_urbanisation && !cli.no_camps,
         advanced_tech: !cli.no_advanced_tech,
+        warbands: !cli.no_warbands,
         breakups: !cli.no_breakups,
         joining: !cli.no_joining,
         outcasts: !cli.no_outcasts && !cli.no_camps,
@@ -295,5 +300,11 @@ mod tests {
     fn advanced_techniques_can_be_switched_off() {
         let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).advanced_tech;
         assert!(on(&[]) && on(&["--no-urbanisation"]) && !on(&["--no-advanced-tech"]));
+    }
+
+    #[test]
+    fn warbands_can_be_switched_off() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).warbands;
+        assert!(on(&[]) && on(&["--no-advanced-tech"]) && !on(&["--no-warbands"]));
     }
 }

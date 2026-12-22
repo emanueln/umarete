@@ -33,6 +33,7 @@ use crate::skills;
 use crate::social;
 use crate::tech::{self, Artifact, Tech};
 use crate::urban;
+use crate::warbands;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use crate::writing;
 use rand::Rng;
@@ -96,6 +97,8 @@ const HIRE_RATE: f64 = 0.25;
 const CHIEFS_RETAINERS: usize = 5;
 const HEADS_RETAINERS: usize = 1;
 const ADULTS_EACH: usize = 8;
+/// Fighters a captain wants before a second specialist of any other kind.
+const RETINUE: usize = 2;
 /// Relation below which a specialist let go does not try a neighbouring tribe.
 const HOSTILE: f32 = -0.1;
 /// Chance that someone there who could feed them takes them on, and what is
@@ -285,9 +288,12 @@ pub fn update_strata(world: &mut World) {
     let chief = world.tribe.chief.filter(|_| world.tribe.chiefdom);
     for id in world.tribe.members.clone() {
         let within_reach = if chief == Some(id) { 1.0 } else if rich.contains(&id) { WEALTHY_RANK } else { 0.0 };
+        // Leading fighters is an honour too.
+        let led = warbands::rank(world, id);
         let s = world.sim_mut(id);
         let within_reach = if is_priest(s) { PRIEST_RANK.max(within_reach) } else { within_reach };
         let within_reach = if is_scribe(s) { SCRIBE_RANK.max(within_reach) } else { within_reach };
+        let within_reach = within_reach.max(led);
         if s.rank < within_reach {
             s.rank += RANK_GAIN * (within_reach - s.rank);
         } else if s.is_adult() {
@@ -460,6 +466,8 @@ pub fn manage_retainers(world: &mut World) {
         let wanted = !is_priest(s) || belief::keeps_priests(&world.tribe);
         // Nor is there anything to write down without a chief.
         let wanted = wanted && (!is_scribe(s) || world.tribe.chiefdom);
+        // And a captain is nobody's fighter.
+        let wanted = wanted && warbands::led_by(world, id).is_none();
         if s.alive && !s.is_bound(world.month) && world.tribe.chief != Some(id) && wanted && can_employ(world, &members, employer) {
             kept.entry(employer).or_default().push(id);
         } else {
@@ -492,7 +500,9 @@ pub fn manage_retainers(world: &mut World) {
 /// where they like, they look for another one this month.
 fn let_go(world: &mut World, id: SimId) {
     let s = world.sim(id);
-    if let Some(role) = s.role.filter(|_| s.alive && !s.is_bound(world.month) && world.tribe.chief != Some(id)) {
+    // A fighter with comrades here stays with them.
+    let stays = is_fighter(s) && warbands::of(world, id).is_some();
+    if let Some(role) = s.role.filter(|_| !stays && s.alive && !s.is_bound(world.month) && world.tribe.chief != Some(id)) {
         world.seeking_work.push((world.tribe.id, id, role));
     }
     release(world, id);
@@ -538,7 +548,14 @@ fn hire(world: &mut World, members: &[SimId], kept: &BTreeMap<SimId, Vec<SimId>>
         let first = if world.tribe.customs[culture::FAITH] >= belief::DEVOUT { priest.or(smith) } else { smith.or(priest) };
         let scribe = || if has.iter().any(|&r| is_scribe(world.sim(r))) { None } else { best_scribe(world, members, employer) };
         let first = first.or_else(|| scribe().map(|id| (id, Role::Scribe)));
-        let chosen = first.or_else(|| best_fighter(world, members, employer).map(|id| (id, Role::Fighter)));
+        let fighter = || best_fighter(world, members, employer).map(|id| (id, Role::Fighter));
+        // A captain keeps some of their own people under arms before looking for
+        // more of any other kind; one who can feed but one feeds a fighter.
+        let armed = has.iter().filter(|&&r| is_fighter(world.sim(r))).count();
+        let one = world.tribe.chief != Some(employer);
+        let arms = armed < RETINUE && (one || !has.is_empty()) && warbands::led_by(world, employer).is_some();
+        let first = if arms { fighter().or(first) } else { first };
+        let chosen = first.or_else(fighter);
         let Some((id, role)) = chosen else { continue };
         take_on(world, employer, id, role);
         room -= 1;
@@ -592,6 +609,7 @@ fn eligible(world: &World, tribe: &Tribe, id: SimId) -> bool {
         && !s.is_bound(world.month)
         && tribe.chief != Some(id)
         && !leads_gang(world, id)
+        && warbands::led_by(world, id).is_none()
         && !needed()
         && !feeds_any(world, &tribe.members, id)
 }
@@ -642,14 +660,16 @@ fn best_scribe(world: &World, members: &[SimId], employer: SimId) -> Option<SimI
     fed_first(world, able).into_iter().reduce(|a, b| if learning(b) > learning(a) { b } else { a })
 }
 
-/// The strongest whom custom lets fight.
+/// The strongest whom custom lets fight, a captain's own comrades before any others.
 fn best_fighter(world: &World, members: &[SimId], employer: SimId) -> Option<SimId> {
     let division = world.tribe.customs[culture::DIVISION];
     let power = |id: SimId| social::fighting_power(world.sim(id), division);
     let able = candidates(world, members, employer)
         // Work begun for others is finished first.
         .filter(|&id| world.sim(id).project.is_none_or(|p| p.payer.is_none()) && power(id) > 0.0)
-        .collect();
+        .collect::<Vec<_>>();
+    let sworn: Vec<SimId> = able.iter().copied().filter(|&id| warbands::led_by(world, employer).is_some() && warbands::comrades(world, id, employer)).collect();
+    let able = if sworn.is_empty() { able } else { sworn };
     fed_first(world, able).into_iter().reduce(|a, b| if power(b) > power(a) { b } else { a })
 }
 
@@ -870,6 +890,7 @@ mod tests {
             writing: false,
             urbanisation: false,
             advanced_tech: false,
+            warbands: false,
         }
     }
 

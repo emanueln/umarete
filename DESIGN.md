@@ -842,6 +842,10 @@ ambition and by the odds of winning (squared), and damped by friendship:
   conqueror grows by every tribe it absorbs, until it splits apart from within.
   Daughter tribes often end up conquering their parents.
 
+A war leader's warband comes to war with them, captains raid on their own
+account, and a chief who leads one goes for conquest on easier terms (see
+Warbands).
+
 **Captives** are aged from about 6 (old enough to forage; raiders don't carry
 off infants) to 25, never the losing chief, and 80% of the time a girl or young
 woman if there is one. A captive is bound for 10 years: their captor is their
@@ -873,7 +877,8 @@ Defenders turn out at 30% to 80% depending on their tribe's cohesion, have a
 a fighter at the edge of starvation has half their strength, so a starving
 tribe is more desperate to raid but worse at it. Losers lose about 12% of
 their fighters and winners about 4%, depending on how fiercely both sides fight
-(see Customs).
+(see Customs). Comrades in a warband fight harder together, and battle leaves
+experience and glory (see Warbands).
 
 **Marriage across tribes**: neighbours that aren't too hostile exchange spouses
 now and then, if the pair would choose each other anyway. Either spouse may move.
@@ -1357,8 +1362,12 @@ Each tribe's month also has a **technology** step after politics: tinkering,
 invention, crafting, wear and teaching, so a month spent on a project shows in
 the food gathered.
 
+After politics the warbands drill, quarrel, recruit and form, and once the
+tribes that split off have settled, they lose their dead and departed and find
+new captains (see Warbands).
+
 Then, between tribes: expansion and range shifts, raids, land fights and
-conquest, marriages across tribes, refugees, teaching across borders, new gift
+conquest (then captains' raids and war chiefs' conquests), marriages across tribes, refugees, teaching across borders, new gift
 partnerships, the hungry calling on their partners abroad, revenge across borders, and sickness. Factions that split off this month
 settle, and tribes that died out are removed.
 
@@ -1463,7 +1472,8 @@ put by (see Surplus and chiefdoms). Without one, each network feeds itself and
 nobody collects tribute.
 
 **Claims**: when a chiefdom has no chief, the strongest network with at least one
-client claims the seat. Its root needs no ambition or minimum share of the
+client claims the seat, or a captain whose warband is stronger still (see
+Warbands). Its root needs no ambition or minimum share of the
 tribe's strength. Every other faction leader then decides whether to resist:
 ambition and grievance push towards resisting, while the claimant's prestige and
 the tribe's cohesion push towards accepting. Allies by marriage never resist.
@@ -1483,7 +1493,8 @@ heir takes the seat; with no heir, leadership lapses again.
 
 Next month the tribe settles who leads, if the seat heir is alive, adult, unbound
 and still a member. Besides the heir, the **hopefuls** are the dead chief's close
-kin and every ambitious leader, from any network. Each head of a network and each
+kin, every ambitious leader, from any network, and every captain with a war
+party (see Warbands). Each head of a network and each
 of their lieutenants has a favourite, and speaks for the adults who follow them
 (a lieutenant's people aren't counted again for their head). The least backed
 hopeful drops out and their backers turn to their next choice, until one is
@@ -1544,6 +1555,8 @@ Both sides rally:
   half their loyalty), bringing their own followings.
 - **Allies by marriage** turn out 70% of the time.
 - **Relatives** join by loyalty and kin preference. Sims related to both sides stay out.
+- **Warbands** turn out for their captain, even those who follow someone on the
+  other side (see Warbands).
 
 Every join chance is scaled 0.5x to 1.5x by the tribe's cohesion. Allies add +1
 to their leader's attack rolls per ~150 combat power, and the sitting chief gets
@@ -1555,8 +1568,10 @@ boss (if alive) and their other clients follow the winner, and at the head of a
 network the store and marriage alliances move too. It is the same network, so
 nobody defaults on debts. If the boss was the chief, the seat comes with it. A
 rival head from outside takes only the seat, and the old chief keeps their own
-people. Someone nobody follows can **depose** the chief but not lead: the seat
-is left empty for the strongest network to claim.
+people, as does someone who follows another. Someone nobody follows or is sworn
+to can **depose** the chief but not lead: the seat is left empty to be claimed.
+A captain may also go straight for the chief, whoever they follow (see
+Warbands).
 
 **Losing**: a surviving challenger may be forgiven: by the boss's generosity,
 more readily for close kin, and surely if the boss died. They stay where they
@@ -1676,7 +1691,8 @@ person in the middle of the tribe has in theirs, and at least 2 months' worth.
 Whatever an adult's rank is above what their position can now bring (0 for those
 who hold neither) fades by 1/240 of the excess a month. So it outlasts the seat or
 the fortune by years, but not for ever, and an ex-chief who still heads a wealthy
-network fades towards 0.6.
+network fades towards 0.6. Leading a warband also brings rank within reach (see
+Warbands).
 
 A child is born with 0.7 times the rank of whichever parent has more. Rank adds up
 to 10 points to a man's standing when it comes to wives, and makes anyone up to
@@ -1731,7 +1747,8 @@ strongest person custom lets fight. A tribe
 with devotion of 0.6 or more looks for a priest before a smith. Anyone not going hungry is picked before someone who
 is. Nobody is taken who is chief, leads a gang, has specialists of their own, is
 sitting out of fights, is the only parent of small children, or, as a fighter,
-still has paid work to finish.
+still has paid work to finish. A warband's captain is never taken on, and keeps
+fighters of their own first (see Warbands).
 
 An employer whose store and grain fall below **2.5 months** per specialist lets
 them go one at a time: fighters first, the weakest before the rest, then a priest,
@@ -1794,6 +1811,140 @@ fields stay with heirs at home, and their herds come along.
 needs no surplus, nobody has rank, and everyone finds their own food. The most
 devout then lead rites and monuments in their spare time, and those who can write
 keep the records between them.
+
+## Warbands
+
+Patrons win followers with food and bosses with fear. A **captain** wins them by
+being good at fighting. Their **warband** drills together, holds together in
+battle, raids on its own account and shares out what it takes. It doesn't make
+the captain chief, but it puts armed people at their back in every quarrel over
+the seat. The code is in `src/warbands.rs`.
+
+**Prowess and glory.** Prowess is combat power (strength, dexterity,
+constitution, age, condition, practice at fighting and arms) times
+`1 + 0.04 × glory`, counting at most 25 glory. **Glory** is won by fighting: 3 for
+a captain on the winning side of a battle, or whoever led the winning attackers,
+2 for anyone else who won, 0.5 for coming through a defeat, and 1 for winning a
+duel over who leads. It fades by 0.5% a month. **Renown** is
+`glory / (glory + 10)`.
+
+**Gathering one.** An adult may found a warband if their prowess is at least 1.15
+times the average of the tribe's adults, custom lets them fight, and they have
+ambition of at least 40, fighting skill of at least 0.25 or glory of at least 3.
+The monthly chance is
+`0.05 × (0.3 + 0.7 × ambition) × (0.5 + ferocity)`. The 6 adults most drawn to
+them are asked, each swearing with a chance of 0.35 × their pull, and at least one
+must. From then on the 3 most drawn are asked each month, at 0.05 × pull. People
+are drawn to a captain who fights well and has renown, whose warband holds
+together, and where custom is fierce; more if they fight well themselves, are
+young or have no partner or children, camp with the captain, are close kin or
+their client, and most of all if they are a fighter the captain feeds. Nobody
+follows someone they hold a grudge against.
+
+- A warband has at most **12** people, the captain included, and takes 3 (a war
+  party) to raid, to count on the seat or to bring rank.
+- A tribe has room to found one, plus one for each 25 adults, at most **4**.
+- The more of its adults are already sworn, the fewer join, falling to nobody at
+  **30%**. A chief swears to nobody, though a chief may be a captain.
+- Swearing is separate from patronage: the sworn keep their patron and eat at
+  whatever table they did.
+- Priests, bound captives, members of a boss's gang and outcasts can't be sworn.
+  A thieving crew with no boss is no bar. The sworn may go along on a theft a
+  boss orders, but don't join the gang, and captains order none themselves. One of the
+  sworn who does becomes a boss, and leaves the warband.
+
+**Holding together.** Each warband has a **cohesion** from 0 to 1, 0.3 at first,
+a little diluted by each newcomer. The sworn drill together in their free time
+(with war preparation on, and at least 2 of them fit): 0.35 more drive to train,
+and 1.25 times as much learnt. A month in which they trained or fought at least
+twice over, with nobody starving on average, adds 0.025; otherwise it loses
+0.015. Winning a battle together adds 0.12, losing one takes 0.08, and sharing
+out spoils adds 0.05. Below **0.15** the warband is falling apart, and each of
+its people but the captain leaves with a 10% monthly chance.
+
+**Command.** A captain is doubted if the warband is falling apart, their physical
+condition is below 75% of prime, or their ambition is below 30. One of the sworn
+with more than 1.2 times their prowess and ambition of at least 55 may then
+(10% a month) fight them for it. The loser leaves with a chance equal to their
+ambition, unless only two are left. A captain who dies, is taken captive, becomes
+a priest, joins a gang or leaves is followed by the sworn with the most prowess.
+When a tribe breaks up, those who went with the captain stay with them; without
+a captain, the warband is wherever most of them are. A warband of fewer than 2
+ends, and conquest breaks up those of the conquered.
+
+**In battle** (with warbands on), everyone who comes through, sworn or not,
+learns 5% of what is left to learn about fighting if their side won, 3% if it
+lost, and wins glory as above. Comrades with at least 3 of their warband together
+fight in **formation**, up to 1.35 times as strong (`1 + 0.35 × cohesion`). With
+cohesion of 0.5 or more they also cover each other, and run 85% of the usual risk
+of dying. The same counts in claims and challenges, and when anyone reckons up a
+side's strength beforehand.
+
+**Raids.** Every month a fit captain who isn't chief and has a war party at hand
+weighs each neighbour, whatever the chief thinks. Volunteers from the same camp
+may go along: 5% plus 15% × ferocity each, twice that for the young and
+unpartnered, and the captain's clients by loyalty if that is likelier. The
+chance of raiding grows with the captain's ambition and renown, the tribe's
+ferocity, cohesion, hunger, the neighbour's wealth and hostility, and how many
+men in the warband have no partner. It scales with the odds squared, holding
+nothing back from 1.5 to 1, and is damped by friendship, kinship and tribute. No
+tribute is demanded first. A winning raid goes as any other: loot, captives,
+herds and what follows.
+
+A captain is a **ring-giver**. Of the food their party carries off, half is shared
+among the sworn who were there: they eat their fill and take the rest home. The
+sworn also get first pick of the tools and garments taken, each taking what they
+have none of.
+
+**War chiefs.** A war leader with a warband calls it out: the sworn who are
+called up in war always go, and with a war party the warband adds to the strength
+reckoned and up to 0.25 (`× cohesion`) to the drive to attack. A chief with a war
+party and ambition of at least 45 also goes for **conquest** more readily: at 1.5
+to 1 instead of 2 to 1, against neighbours the tribe is no better than cool with
+(relation at most 0.1). When a party with at least 3 of one warband, captain
+included, wins a fight for land, it also carries off 20% of the food in the
+loser's nearest camp within 2 parcels, at most 1 month for each raider.
+
+**Rising to lead.** A captain with a war party has ways to the seat that others
+lack:
+
+- **Claiming an empty seat** needs no clients and no head's leave. Their
+  renown counts towards acceptance on top of prestige, the more the fiercer the
+  tribe. Comrades don't resist, and others are up to 70% less likely to, by how
+  much stronger the captain's side is.
+- **Succession**: they are a hopeful with no need of ambition or kinship. Their
+  sworn count with them instead of whoever speaks for them, if they would rather
+  have the captain lead (those with people of their own still speak for
+  themselves). Comrades like their captain 0.3 + 0.5 × cohesion more, and anyone
+  likes a captain up to 0.3 × renown × ferocity more.
+- **Taking it by force**: before ordinary challenges, a captain may challenge the
+  chief, whoever they follow, if camped with them or in the season when all camps
+  are together. The base chance is 0.4% a month, more with ambition, cohesion and
+  grievance and much more with good odds; twice as likely against a chief with no
+  warband, and 1.5 times each if the tribe pays tribute and if the captain's side
+  is stronger. Loyalty to a chief who is their patron, and kinship, hold them back.
+  It is then settled like any challenge.
+- **Winning**: a captain who beats the chief takes the seat even if nobody is
+  their client.
+
+**Rallying.** In claims, challenges and confrontations each of the sworn answers
+their captain with a chance of `0.5 + 0.45 × cohesion`, leaving the other side if
+they were on it for a patron. One torn between the two comes only if
+`cohesion × (0.6 + 0.6 × renown)` is more than `loyalty / (1 + grievance)`. A
+fighter fed by someone on the other side never does. A warband also stands by its
+captain when a thief or gang weighs how strong they are, so captains are harder
+to squeeze for protection.
+
+**Rank and fighters.** Leading a war party puts rank of 0.35 to 0.55 within reach,
+by its size and the captain's renown (see Rank). A captain is never anyone's
+specialist. A captain who can employ people (see Specialists) keeps up to 2
+fighters before looking for more of other kinds (a chief takes their first
+specialist as usual), choosing from their own sworn first. A sworn fighter who
+is let go stays with their comrades instead of seeking service abroad.
+
+Warbands draw their chances from their own random stream (`World::warband_rng`).
+`--no-warbands` turns them off: nobody swears to a captain, and there is no
+glory, battle experience, warband raid or war chief.
 
 ## Food policy and tribute
 
@@ -2049,7 +2200,8 @@ network, preferring full stores, weak ties and people they resent. At half that
 chance they also send people to a camp of another tribe within 3 steps, less
 often the friendlier the two tribes.
 
-- **The boss stays home.** Followers go if they are loyal, ready to steal (as for
+- **The boss stays home**, and warband captains don't order thefts (see
+  Warbands). Followers go if they are loyal, ready to steal (as for
   crews) or used to it, and without a grievance. One tied to the victim may
   refuse, and warn them: 40% likelier to be seen.
 - **Pay:** the crew gets 20% to 80% of the food, by the boss's generosity, eaten
@@ -2203,7 +2355,10 @@ tribes by id (`{p12}`, `{t3}`), so two people of the same name are never mixed u
 `target/live.html`, that needs no server. The world runs in a worker so that it
 never holds up drawing. After each step the page asks for a view of the world as
 JSON (`live.rs`) and draws it (`live.html`): borders, camps, fields, herds, the
-peoples and the annals. A view only reads the world. Raids, fights over land and
+peoples and the annals. A warband is drawn as a crimson pennant beside its
+captain's camp, gold-tipped when the captain is chief, and a tribe's panel lists
+its warbands: who leads each, how many, their cohesion, raids and battles won. A
+view only reads the world. Raids, fights over land and
 conquests are chronicled with where the attackers set out from and where they
 fell (`Battle`), so the page can show them.
 

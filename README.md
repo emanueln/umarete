@@ -5,6 +5,8 @@ A simulation of life, adaptation and reproduction.
 Sims carry Mendelian genes, forage, learn to farm, pair up, have children and die. Tribes choose
 chiefs through inheritance and custom, heads feed their
 networks and pay the chief tribute, or refuse it, and ambitious sims fight for the seat.
+The best fighters gather warbands that drill, raid and share the spoils, and can carry
+their captain to the chief's seat.
 Run it many times and watch which individual and cultural traits win out.
 
 See [DESIGN.md](DESIGN.md) for how the simulation works.
@@ -74,6 +76,9 @@ cargo run --release -- --no-writing
 
 # No pottery, irrigation, plow, masonry, wheel, calendar, physic or ironworking
 cargo run --release -- --no-advanced-tech
+
+# Nobody swears themselves to a captain: no warbands, their raids, or captains who rise to be chief
+cargo run --release -- --no-warbands
 
 # Custom alone picks the next chief, nobody leaves over it, and big tribes hold
 # together as well as small ones

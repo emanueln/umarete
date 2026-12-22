@@ -734,6 +734,7 @@ mod tests {
             writing: false,
             urbanisation: false,
             advanced_tech: false,
+            warbands: false,
         };
         let mut w = World::new(cfg, seed);
         w.activate(0);

@@ -533,6 +533,7 @@ mod tests {
             writing: false,
             urbanisation: false,
             advanced_tech: false,
+            warbands: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -960,6 +961,7 @@ mod tests {
             writing: false,
             urbanisation: false,
             advanced_tech: false,
+            warbands: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -1019,6 +1021,7 @@ mod tests {
             writing: false,
             urbanisation: false,
             advanced_tech: false,
+            warbands: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

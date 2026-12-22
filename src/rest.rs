@@ -13,6 +13,7 @@ use crate::sim::{Project, SimId};
 use crate::specialists;
 use crate::tech::{self, Artifact, Knowledge};
 use crate::urban;
+use crate::warbands;
 use crate::world::World;
 use rand::Rng;
 
@@ -263,7 +264,7 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
 /// and tinkering. Adults put free time into building labor-intensive war gear
 /// they know how to make (their own, or a patron's commission), then into
 /// their camp's palisade, then into training for war (driven by threat,
-/// ferocity, ambition and loyalty), and rest the remainder. Before any of that,
+/// ferocity, ambition and loyalty, and by comrades to drill with), and rest the remainder. Before any of that,
 /// a devout people give some of it to a monument (see `belief`), and their
 /// priest all of theirs: priests make no gear or walls and never train. Nor do
 /// scribes, who have the records to keep (see `writing`). Then those who know how
@@ -347,6 +348,8 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         }
         let free = site.map_or(free, |site| free - belief::build(world, id, free, site));
         let free = free - urban::build(world, id, free);
+        // The sworn drill together, if there is anyone to drill with.
+        let sworn = warbands::of(world, id).filter(|&b| warbands::warriors(world, b).len() >= 2);
         if !world.cfg.war_prep {
             continue;
         }
@@ -418,17 +421,24 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             free_left -= fort_built;
         }
         let mut trained = 0.0f32;
+        let drill_gain = if sworn.is_some() { warbands::DRILL_GAIN } else { 1.0 };
         if free_left > 0.0 && !clerk && !s.is_bound(month) && !s.sits_out && s.starvation <= reserve {
             let fights = culture::fights(s, division);
             let edge = (s.t(Trait::Ambition).max(s.t(Trait::Loyalty)) / 100.0).clamp(0.0, 1.0);
             let drive = if fighter { 1.0 } else { ((0.25 + 0.5 * ferocity + 0.5 * threat) * (0.4 + 0.6 * edge) * fights).clamp(0.0, 1.0) };
+            let drive = if sworn.is_some() { (drive + warbands::DRILL_DRIVE).min(1.0) } else { drive };
             let affordable = if fighter { free_left } else { ((TRAIN_RESERVE - s.starvation) / TRAIN_FOOD).max(0.0) };
             trained = (free_left * drive).min(affordable);
             if trained > 0.0 {
-                s.skills[crate::skills::FIGHTING] = (s.skills[crate::skills::FIGHTING] + TRAIN_GAIN * trained * (1.0 - s.skills[crate::skills::FIGHTING])).min(1.0);
+                s.skills[crate::skills::FIGHTING] = (s.skills[crate::skills::FIGHTING] + TRAIN_GAIN * drill_gain * trained * (1.0 - s.skills[crate::skills::FIGHTING])).min(1.0);
                 s.starvation += TRAIN_FOOD * trained;
             }
         }
+        if let Some(band) = sworn.filter(|_| trained > 0.0) {
+            let band = &mut world.warbands[band];
+            band.drilled = band.drilled.saturating_add(1);
+        }
+        let s = world.sim(id);
         let heavy = [Artifact::Shield, Artifact::Armor, Artifact::BronzeWeapon, Artifact::IronWeapon]
             .into_iter()
             .filter(|&a| tech::has(&s.goods, a))
@@ -528,6 +538,7 @@ mod tests {
             writing: false,
             urbanisation: false,
             advanced_tech: false,
+            warbands: false,
         };
         let mut w = World::new(cfg, 4);
         w.activate(0);

@@ -11,6 +11,7 @@ use crate::heirs;
 use crate::network::{self, Network};
 use crate::social::{self, Factions, kin_join_chance, kin_of};
 use crate::specialists;
+use crate::warbands;
 use crate::world::{ChronicleKind, World, people, person};
 use clap::ValueEnum;
 use rand::Rng;
@@ -110,6 +111,10 @@ pub const POWER_PER_ROLL_BONUS: f32 = 150.0;
 const INCUMBENCY: f32 = 2.0;
 /// Ambitious adults who size up their boss each month.
 const RIVALS: usize = 12;
+/// How far a claimant with a stronger warband cows the others, and what a
+/// captain's renown counts for in place of prestige, where war matters most.
+const COWED: f32 = 0.7;
+const MARTIAL_RENOWN: f32 = 0.5;
 /// Baseline chance another faction leader resists a claim.
 const RESIST_BASE: f32 = 0.2;
 /// Chance a faction allied by marriage turns out for its ally.
@@ -164,7 +169,7 @@ pub fn politics_stage(world: &mut World) {
         }
     }
     if !moved && world.cfg.challenges {
-        moved = challenge_stage(world, &factions);
+        moved = coup_stage(world, &factions) || challenge_stage(world, &factions);
     }
     if !moved {
         moved = tribute_stage(world, &factions);
@@ -221,13 +226,23 @@ fn install_chief(world: &mut World, id: SimId) -> bool {
     world.tribe.chief_since = world.month;
     world.tribe.concession_until = 0;
     world.sim_mut(id).patron = None;
+    // A chief swears to nobody, though a chief may be a captain.
+    if world.cfg.warbands && warbands::led_by(world, id).is_none() {
+        warbands::leave(world, id);
+    }
     if previous != Some(id) {
         world.tribe.lean_months = 0;
         world.tribe.replaced = before.filter(|&p| world.cfg.breakups && p != id);
         close_reign(world);
         world.reigns.push((world.tribe.id, id, world.month, None));
         let tribe = world.tribe.id;
+        let led = warbands::led_by(world, id).is_some();
+        world.stats.warbands.warband_chiefs += led as u32;
+        let took = || format!("{}, leading a warband, took the chief's seat of the {}", person(id), people(tribe));
         let text = match before.filter(|&p| p != id) {
+            Some(p) if led && world.sim(p).alive => format!("{} from {}", took(), person(p)),
+            Some(p) if led => format!("{} after {}", took(), person(p)),
+            None if led => took(),
             Some(p) if world.sim(p).alive => format!("{} took the chief's seat of the {} from {}", person(id), people(tribe), person(p)),
             Some(p) => format!("{} became chief of the {} after {}", person(id), people(tribe), person(p)),
             None if again => format!("{} became chief of the {}, who had been without one", person(id), people(tribe)),
@@ -342,16 +357,20 @@ fn succession(world: &mut World, f: &Factions) -> bool {
     changed
 }
 
-/// In a chiefless tribe, the strongest network with at least one client claims
-/// the seat. Whether it changes patron ties is returned.
+/// In a chiefless tribe, the strongest network with at least one client, or a
+/// captain whose warband is stronger still, claims the seat. Whether it changes patron ties is returned.
 fn claim_stage(world: &mut World, f: &Factions) -> bool {
     let mut strongest = None;
     for i in 0..f.len() {
-        if f.root[i] as usize != i || f.clients(i).is_empty() || world.sim(f.adults[i]).is_bound(world.month) {
+        // A captain needs no clients to claim it, nor anyone's leave.
+        let armed = warbands::war_party(world, f.adults[i]).is_some();
+        let heads = f.root[i] as usize == i && !f.clients(i).is_empty();
+        if !(heads || armed) || world.sim(f.adults[i]).is_bound(world.month) {
             continue;
         }
-        if strongest.is_none_or(|(_, power)| f.expected[i] > power) {
-            strongest = Some((i, f.expected[i]));
+        let power = if armed { f.expected[i] + warbands::sworn_strength(world, f, i, &[]) } else { f.expected[i] };
+        if strongest.is_none_or(|(_, most)| power > most) {
+            strongest = Some((i, power));
         }
     }
     let Some((r, _)) = strongest else { return false };
@@ -372,14 +391,25 @@ fn resolve_claim(world: &mut World, f: &Factions, r: usize) -> bool {
     // Allies by marriage back the claimant. A cohesive tribe resists less.
     let allies: Vec<SimId> = social::allies_of(world, claimant);
     let cohesion = world.tribe.cohesion;
+    // Few care to stand in the way of armed people, whose captain is known for war.
+    let band = warbands::war_party(world, claimant);
+    let renown = if band.is_some() {
+        let martial = warbands::renown(world.sim(claimant)) * (0.5 + world.tribe.customs[culture::FEROCITY]);
+        (renown + MARTIAL_RENOWN * martial).min(1.0)
+    } else {
+        renown
+    };
+    let own = side_strength(world, f, r, r);
     let mut resisters = Vec::new();
     for &l in &others {
         let leader = world.sim(f.adults[l]);
-        if allies.contains(&leader.id) {
+        if allies.contains(&leader.id) || band.is_some() && warbands::comrades(world, claimant, leader.id) {
             continue;
         }
+        let cowed = if band.is_some() { COWED * warbands::intimidation(own, side_strength(world, f, l, l)) } else { 0.0 };
         let resist = (RESIST_BASE + 0.5 * leader.t(Trait::Ambition) / 100.0 + 0.2 * leader.grievance - 0.6 * renown)
-            * (1.5 - cohesion);
+            * (1.5 - cohesion)
+            * (1.0 - cowed);
         if world.rng.gen_bool(resist.clamp(0.0, 1.0) as f64) {
             resisters.push(l);
         }
@@ -389,8 +419,7 @@ fn resolve_claim(world: &mut World, f: &Factions, r: usize) -> bool {
         return install_chief(world, claimant);
     }
 
-    let own = side_strength(world, f, r, r);
-    let opposition = resisters.iter().map(|&l| side_strength(world, f, l, l)).sum::<f32>();
+    let opposition = resisters.iter().map(|&l| side_strength(world, f, l, l) - warbands::drawn_away(world, f, r, l)).sum::<f32>();
     if own <= opposition || world.sim(claimant).sits_out {
         world.stats.claims_backed_down += 1;
         return false;
@@ -406,11 +435,19 @@ fn resolve_claim(world: &mut World, f: &Factions, r: usize) -> bool {
     let mut counter: Vec<SimId> = Vec::new();
     for &l in &resisters {
         counter.push(f.adults[l]);
-        counter.extend(f.rally(world, l, &[]));
+        // (The claimant may be a client of one of them, and brings their own people.)
+        counter.extend(f.rally(world, l, if f.root[r] as usize == r { &[] } else { std::slice::from_ref(&r) }));
     }
     // Someone's own fighter may be the one they are up against.
     claimant_side.retain(|&id| !world.sim(id).sits_out && f.pos_of(id).is_none_or(|p| !resisters.contains(&p)));
     counter.retain(|&id| !world.sim(id).sits_out && id != claimant);
+    if world.cfg.warbands {
+        let heads: Vec<SimId> = resisters.iter().map(|&l| f.adults[l]).collect();
+        warbands::rally(world, f, r, &mut claimant_side, &mut counter, &heads);
+        for &l in &resisters {
+            warbands::rally(world, f, l, &mut counter, &mut claimant_side, &[claimant]);
+        }
+    }
     if counter.is_empty() {
         // Those who object have nobody fit to fight.
         world.stats.claims_accepted += 1;
@@ -434,8 +471,8 @@ fn resolve_claim(world: &mut World, f: &Factions, r: usize) -> bool {
         .expect("at least one resister");
     let division = world.tribe.customs[culture::DIVISION];
     let bonus = |side: &[SimId], except: SimId| {
-        side.iter().filter(|&&a| a != except).map(|&a| social::fighting_power(world.sim(a), division)).sum::<f32>()
-            / POWER_PER_ROLL_BONUS
+        let power = |a: SimId| social::fighting_power(world.sim(a), division) * warbands::formation_among(world, a, side, Some(except));
+        side.iter().filter(|&&a| a != except).map(|&a| power(a)).sum::<f32>() / POWER_PER_ROLL_BONUS
     };
     let (counter_bonus, claimant_bonus) = (bonus(&counter, champion), bonus(&claimant_side, claimant));
     let resisted = combat::duel_with_backing(
@@ -447,6 +484,7 @@ fn resolve_claim(world: &mut World, f: &Factions, r: usize) -> bool {
     );
     let (loser, losers) = if resisted { (claimant, claimant_side) } else { (champion, counter) };
     let winner = if resisted { champion } else { claimant };
+    warbands::won_duel(world, winner);
     if world.rng.gen_bool(LOSER_DEATH_CHANCE) {
         world.kill_by(loser, DeathCause::Challenge, Some(winner), None);
     }
@@ -543,15 +581,18 @@ fn heir(world: &World) -> Option<SimId> {
 }
 
 /// Expected strength of a leader's side: their following, plus relatives outside
-/// the group led by `group` (neither `group` itself nor anyone below them).
+/// the group led by `group` (neither `group` itself nor anyone below them), and
+/// the warband they lead.
 fn side_strength(world: &World, f: &Factions, i: usize, group: usize) -> f32 {
     let id = f.adults[i];
-    let kin_extra: f32 = kin_of(world, id)
-        .into_iter()
-        .filter(|&k| f.pos_of(k).is_none_or(|kp| kp != group && !f.is_below(kp, group)))
-        .map(|k| kin_join_chance(world, world.sim(k)) * social::fighting_power(world.sim(k), world.tribe.customs[culture::DIVISION]))
+    let kin: Vec<SimId> =
+        kin_of(world, id).into_iter().filter(|&k| f.pos_of(k).is_none_or(|kp| kp != group && !f.is_below(kp, group))).collect();
+    let kin_extra: f32 = kin
+        .iter()
+        .map(|&k| kin_join_chance(world, world.sim(k)) * social::fighting_power(world.sim(k), world.tribe.customs[culture::DIVISION]))
         .sum();
-    f.expected[i] + kin_extra
+    let expected = f.expected[i] + kin_extra;
+    if world.cfg.warbands { expected + warbands::sworn_strength(world, f, i, &kin) } else { expected }
 }
 
 /// The outcome of a contest between two leaders, after the rally and the fight.
@@ -567,8 +608,8 @@ pub struct Contest {
 }
 
 /// Run a fight between a boss and a challenger, both positions in `f`: rally
-/// followers, co-clients through brotherhood, marriage allies and relatives,
-/// then duel and roll for deaths.
+/// followers, co-clients through brotherhood, warbands, marriage allies and
+/// relatives, then duel and roll for deaths.
 pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) -> Contest {
     let boss_id = f.adults[boss];
     let challenger_id = f.adults[challenger];
@@ -584,6 +625,10 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
     if f.patron[challenger] != social::NONE {
         for &b in f.clients(f.patron[challenger] as usize) {
             let b = b as usize;
+            // The boss may be a co-client too, when a judge takes on a head.
+            if world.cfg.warbands && b == boss {
+                continue;
+            }
             let chance = world.sim(f.adults[b]).t(Trait::Loyalty) / 100.0 * BROTHERHOOD;
             if b != challenger && !f.fights_for(b, boss) && world.rng.gen_bool(chance as f64) {
                 rebels.push(b);
@@ -600,6 +645,15 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
     }
     // Someone who keeps fighters may be up against one of them.
     challenger_allies.retain(|&a| a != boss_id);
+    if world.cfg.warbands {
+        // A rebel fed by another rebel is called on twice. Everyone fights once, on one side.
+        let mut counted: HashSet<SimId> = boss_allies.iter().copied().chain([boss_id, challenger_id]).collect();
+        challenger_allies.retain(|&a| counted.insert(a));
+        // A captain's warband comes, even those who follow someone on the other side.
+        warbands::rally(world, f, boss, &mut boss_allies, &mut challenger_allies, &[challenger_id]);
+        warbands::rally(world, f, challenger, &mut challenger_allies, &mut boss_allies, &[boss_id]);
+        rebels.retain(|&b| !boss_allies.contains(&f.adults[b]));
+    }
     // Factions allied by marriage come to their ally's aid. Alliances are
     // between network heads, so only a side led by one can call on them.
     let side_leaders = [(boss, true), (challenger, false)]
@@ -646,10 +700,12 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
         Some(boss_id)
     };
     let division = world.tribe.customs[culture::DIVISION];
-    let bonus = |allies: &[SimId]| {
-        allies.iter().map(|&a| social::fighting_power(world.sim(a), division)).sum::<f32>() / POWER_PER_ROLL_BONUS
+    let bonus = |allies: &[SimId], leader: SimId| {
+        let power = |a: SimId| social::fighting_power(world.sim(a), division) * warbands::formation_among(world, a, allies, Some(leader));
+        allies.iter().map(|&a| power(a)).sum::<f32>() / POWER_PER_ROLL_BONUS
     };
-    let (boss_bonus, challenger_bonus) = (bonus(&boss_allies) + INCUMBENCY, bonus(&challenger_allies));
+    let (boss_bonus, challenger_bonus) =
+        (bonus(&boss_allies, defender.unwrap_or(boss_id)) + INCUMBENCY, bonus(&challenger_allies, challenger_id));
 
     let lone = challenger_allies.is_empty();
     let allies = (boss_allies.len() + challenger_allies.len()) as u32;
@@ -667,6 +723,7 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
     let (loser, losing_allies) = if boss_holds { (challenger_id, challenger_allies) } else { (defender, boss_allies) };
     let duel_winner = if boss_holds { defender } else { challenger_id };
     let side_winner = if boss_holds { boss_id } else { challenger_id };
+    warbands::won_duel(world, duel_winner);
     if world.rng.gen_bool(LOSER_DEATH_CHANCE) {
         world.kill_by(loser, DeathCause::Challenge, Some(duel_winner), None);
     }
@@ -785,12 +842,14 @@ pub fn confront(world: &mut World, judge: SimId, head: SimId) -> bool {
     beaten
 }
 
-/// Whoever beat the chief takes the seat. Someone nobody follows can bring a
-/// chief down but not lead: the strongest network claims the empty seat.
+/// Whoever beat the chief takes the seat, if anyone follows them or is sworn to
+/// them. Someone nobody follows can bring a chief down but not lead: the strongest network claims the empty seat.
 fn take_seat(world: &mut World, f: &Factions, winner: usize) {
     let old_chief = world.tribe.chief;
     end_reign(world);
-    if f.patron[winner] != social::NONE || !f.clients(winner).is_empty() {
+    let captain = warbands::led_by(world, f.adults[winner]).is_some();
+    if f.patron[winner] != social::NONE || !f.clients(winner).is_empty() || captain {
+        world.stats.warbands.warband_coups += (captain && old_chief.is_some()) as u32;
         install_chief(world, f.adults[winner]);
     } else {
         world.stats.depositions += 1;
@@ -857,6 +916,32 @@ fn challenge_stage(world: &mut World, f: &Factions) -> bool {
     false
 }
 
+/// Captains with a warband at their back weigh taking the seat, whoever they
+/// follow. The first who dares tries. Returns whether anyone's place changed.
+fn coup_stage(world: &mut World, f: &Factions) -> bool {
+    if !world.cfg.warbands {
+        return false;
+    }
+    let Some(chief) = world.tribe.chief.and_then(|c| f.pos_of(c)) else { return false };
+    let chief_id = f.adults[chief];
+    for i in (0..f.len()).filter(|&i| i != chief) {
+        let id = f.adults[i];
+        if world.sim(id).sits_out || warbands::war_party(world, id).is_none() || !world.sim(chief_id).alive || !(camp::gathered(world) || camp::same(world, id, chief_id)) {
+            continue;
+        }
+        let below = f.is_below(i, chief);
+        let own = side_strength(world, f, i, if below { chief } else { i });
+        // Those the captain brings along are lost to the chief.
+        let gone = if below { f.comes(world, i, chief) * f.expected[i] } else { 0.0 } + warbands::drawn_away(world, f, i, chief);
+        let opposition = side_strength(world, f, chief, chief) - gone;
+        let chance = warbands::coup_chance(world, id, chief_id, own, opposition);
+        if world.warband_rng.gen_bool(chance) {
+            return challenge(world, f, chief, i);
+        }
+    }
+    false
+}
+
 /// `challenger` tries to take the place of their boss, by consent or in a
 /// fight. Returns whether anyone's place changed.
 fn challenge(world: &mut World, f: &Factions, boss: usize, challenger: usize) -> bool {
@@ -894,9 +979,9 @@ fn challenge(world: &mut World, f: &Factions, boss: usize, challenger: usize) ->
         }
     }
 
-    // A client takes over the boss's network. A rival from outside takes only
-    // the seat: the old chief keeps their own people.
-    let inside = f.patron[challenger] != social::NONE;
+    // A client takes over the boss's network. A rival from outside, or one who
+    // follows someone else, takes only the seat: the old chief keeps their own people.
+    let inside = f.patron[challenger] == boss as u32;
     if inside {
         replace_network_head(world, boss_id, challenger_id);
     }
@@ -1169,6 +1254,7 @@ mod tests {
             writing: false,
             urbanisation: false,
             advanced_tech: false,
+            warbands: false,
         };
         let mut w = World::new(cfg, 42);
         w.activate(0);

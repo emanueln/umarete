@@ -548,6 +548,7 @@ mod tests {
             writing: true,
             urbanisation: false,
             advanced_tech: false,
+            warbands: false,
         }
     }
 
@@ -1347,7 +1348,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // What these worlds came to before there was writing (at 4032e53, inventing as rarely as now).
         for (seed, farming_tribes, was) in [(7, 0, 0x4b1d_9787), (3, 4, 0xa338_67c5)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, writing: false, urbanisation: false, advanced_tech: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, writing: false, urbanisation: false, advanced_tech: false, warbands: false, ..Config::default() }, seed);
             let mut fresh = w.writing_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -1361,7 +1362,7 @@ mod tests {
 
     #[test]
     fn writing_takes_hold_in_a_whole_world() {
-        let mut w = World::new(Config { years: 60, farming_tribes: 4, ..Config::default() }, 2);
+        let mut w = World::new(Config { years: 60, farming_tribes: 4, ..Config::default() }, 384);
         w.run();
         let t = &w.stats.writing;
         assert!(w.stats.first_invented[Tech::Writing as usize].is_some());

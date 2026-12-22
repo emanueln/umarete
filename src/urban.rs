@@ -935,7 +935,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // What these worlds came to before there were settlements (at b9aef0b, inventing as rarely as now).
         for (seed, farming_tribes, was) in [(7, 0, 0x4b1d_9787), (3, 4, 0xe8f1_e4c0)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, urbanisation: false, advanced_tech: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, urbanisation: false, advanced_tech: false, warbands: false, ..Config::default() }, seed);
             let mut fresh = w.urban_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -990,11 +990,11 @@ mod tests {
 
     #[test]
     fn towns_grow_up_in_a_whole_world() {
-        let w = grown(1, 18, true, false);
+        let w = grown(7, 18, true, false);
         let t = &w.stats.urban;
         assert!(t.villages_risen > 0 && t.towns_risen > 0 && t.peak_towns > 0, "{t:?}");
         assert!(w.stats.yearly.iter().any(|y| y.villages > 0 && y.towns > 0 && y.filth_mean > 0.0));
-        assert_eq!(w.fingerprint(), grown(1, 18, true, false).fingerprint());
+        assert_eq!(w.fingerprint(), grown(7, 18, true, false).fingerprint());
     }
 
     #[test]

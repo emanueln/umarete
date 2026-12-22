@@ -12,6 +12,7 @@
 use crate::genes::Trait;
 use crate::sim::{Sim, SimId};
 use crate::specialists;
+use crate::warbands;
 use crate::world::{Tribe, World};
 use crate::writing;
 use rand::Rng;
@@ -272,7 +273,9 @@ impl Factions {
             }
         }
         let division = world.tribe.customs[crate::culture::DIVISION];
-        let mut expected: Vec<f32> = adults.iter().map(|&id| fighting_power(world.sim(id), division)).collect();
+        // Those who fight in a warband count for more together.
+        let own = |s: &Sim| fighting_power(s, division) * warbands::expected_bonus(world, s);
+        let mut expected: Vec<f32> = adults.iter().map(|&id| own(world.sim(id))).collect();
         let mut fighters = Vec::new();
         for (i, &id) in adults.iter().enumerate() {
             let s = world.sim(id);
@@ -283,13 +286,14 @@ impl Factions {
         }
         for &(i, employer) in &fighters {
             if !world.sim(adults[i as usize]).sits_out {
-                expected[employer as usize] += world.sim(adults[i as usize]).combat_power();
+                let s = world.sim(adults[i as usize]);
+                expected[employer as usize] += s.combat_power() * warbands::expected_bonus(world, s);
             }
         }
         for &i in order.iter().rev() {
             if patron[i] != NONE {
                 let sent = if fighters.iter().any(|x| x.0 as usize == i) {
-                    (expected[i] - fighting_power(world.sim(adults[i]), division)).max(0.0)
+                    (expected[i] - own(world.sim(adults[i]))).max(0.0)
                 } else {
                     expected[i]
                 };
@@ -348,17 +352,18 @@ impl Factions {
         let division = world.tribe.customs[crate::culture::DIVISION];
         let power = |&(fighter, employer): &(u32, u32)| {
             let s = world.sim(self.adults[fighter as usize]);
+            let together = warbands::expected_bonus(world, s);
             if fighter as usize == i {
-                return fighting_power(s, division);
+                return fighting_power(s, division) * together;
             }
             // They come if everyone between their employer and `i` does.
-            if s.sits_out { 0.0 } else { self.comes(world, employer as usize, i) * s.combat_power() }
+            if s.sits_out { 0.0 } else { self.comes(world, employer as usize, i) * s.combat_power() * together }
         };
         self.fighters.iter().map(power).sum()
     }
 
     /// Chance that `j` and everyone between them and `i` answer a call from `i`.
-    fn comes(&self, world: &World, mut j: usize, i: usize) -> f32 {
+    pub(crate) fn comes(&self, world: &World, mut j: usize, i: usize) -> f32 {
         let mut comes = 1.0;
         while j != i {
             if self.patron[j] == NONE {
@@ -792,6 +797,7 @@ mod tests {
             writing: false,
             urbanisation: false,
             advanced_tech: false,
+            warbands: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

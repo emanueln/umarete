@@ -14,6 +14,7 @@ use crate::marriage;
 use crate::politics::{self, ElectionMethod};
 use crate::sim::{Sim, SimId};
 use crate::social::{self, Factions};
+use crate::warbands;
 use crate::world::{ChronicleKind, World, people, person};
 use rand::Rng;
 
@@ -23,6 +24,11 @@ const AMBITION: f32 = 50.0;
 const CUSTOM: f32 = 0.5;
 /// What the dead chief's wish adds, for the fully loyal among their people.
 const WISH: f32 = 0.4;
+/// How much the sworn would like to see their captain lead, and what cohesion
+/// adds; and what a captain's renown adds for anyone, where war counts for most.
+const CAPTAIN: f32 = 0.3;
+const CAPTAIN_TOGETHER: f32 = 0.5;
+const MARTIAL: f32 = 0.3;
 /// Age, in months, at which custom honours an elder in full.
 const ELDER_AGE: f32 = 60.0 * 12.0;
 /// How readily the disappointed leave.
@@ -50,14 +56,16 @@ fn backers(f: &Factions) -> Vec<(usize, usize)> {
 }
 
 /// Who could lead after `last`: those named by the estate, the last chief's
-/// close kin, and every leader ambitious enough to want it.
+/// close kin, every leader ambitious enough to want it, and captains of warbands.
 fn hopefuls(world: &World, f: &Factions, last: Option<SimId>, named: SimId, backers: &[(usize, usize)]) -> Vec<SimId> {
     let mut out = vec![named];
     for &id in &f.adults {
         let s = world.sim(id);
         let kin = last.is_some_and(|l| l != id && social::close_kin(s, world.sim(l)));
         let leads = || s.t(Trait::Ambition) > AMBITION && backers.iter().any(|&(i, _)| f.adults[i] == id);
-        if id != named && !s.is_bound(world.month) && (Some(id) == last || kin || leads()) {
+        // Captains with enough people behind them need no one's leave.
+        let captain = || warbands::war_party(world, id).is_some();
+        if id != named && !s.is_bound(world.month) && (Some(id) == last || kin || leads() || captain()) {
             out.push(id);
         }
     }
@@ -98,19 +106,65 @@ pub fn liking(world: &World, v: &Sim, c: &Sim) -> f32 {
     if social::allies_of(world, social::leader_of(world, v.id)).contains(&social::leader_of(world, c.id)) {
         liking += 0.2;
     }
+    if let Some(b) = warbands::led_by(world, c.id) {
+        if warbands::comrades(world, v.id, c.id) {
+            liking += CAPTAIN + CAPTAIN_TOGETHER * world.warbands[b].cohesion;
+        }
+        liking += MARTIAL * warbands::renown(c) * world.tribe.customs[culture::FEROCITY];
+    }
     let wants = |s: &Sim| culture::preference(s, world.tribe.standing.get(&s.id).copied());
     liking -= culture::GAP_GRIEVANCE * culture::gap(wants(v), wants(c));
     liking -= v.grudges.iter().filter(|g| g.against == c.id).map(|g| g.weight).fold(0.0, f32::max);
     liking
 }
 
+/// The sworn stand behind their captain, if that is who they would rather have
+/// lead than whoever speaks for them: they count with the captain instead.
+fn speak_for_the_sworn(world: &World, f: &Factions, hopefuls: &[SimId], backers: &mut Vec<(usize, usize)>) {
+    for &captain in hopefuls {
+        let Some((b, at)) = warbands::war_party(world, captain).zip(f.pos_of(captain)) else { continue };
+        for m in warbands::warriors(world, b) {
+            let Some(mut i) = f.pos_of(m) else { continue };
+            // The nearest above them who has a say.
+            let speaker = loop {
+                if let Some(k) = backers.iter().position(|x| x.0 == i) {
+                    break Some(k);
+                }
+                if f.patron[i] == social::NONE {
+                    break None;
+                }
+                i = f.patron[i] as usize;
+            };
+            // Those with people of their own speak for themselves.
+            let own = m != captain && f.pos_of(m) == speaker.map(|k| backers[k].0);
+            if own || speaker.is_some_and(|k| backers[k].0 == at) {
+                continue;
+            }
+            if let Some(k) = speaker {
+                let patron = world.sim(f.adults[backers[k].0]);
+                if m != captain && liking(world, world.sim(m), patron) >= liking(world, world.sim(m), world.sim(captain)) {
+                    continue;
+                }
+                backers[k].1 = backers[k].1.saturating_sub(1);
+            }
+            match backers.iter_mut().find(|x| x.0 == at) {
+                Some(x) => x.1 += 1,
+                None => backers.push((at, 1)),
+            }
+        }
+    }
+}
+
 /// The tribe settles who follows the dead chief: whoever gathers the most
 /// backing. `heir` has the dead chief's network and always stands.
 pub fn succeed(world: &mut World, f: &Factions, heir: SimId) -> SimId {
     let last = world.tribe.last_chief;
-    let backers = backers(f);
+    let mut backers = backers(f);
     let hopefuls: Vec<SimId> =
         hopefuls(world, f, last, heir, &backers).into_iter().filter(|&c| world.sim(c).alive).collect();
+    if world.cfg.warbands {
+        speak_for_the_sworn(world, f, &hopefuls, &mut backers);
+    }
     let custom = customary(world, last, &hopefuls);
     let wish = last.and_then(|l| {
         let old = world.sim(l);

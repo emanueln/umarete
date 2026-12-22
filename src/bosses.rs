@@ -18,6 +18,7 @@ use crate::genes::Trait;
 use crate::sim::SimId;
 use crate::social;
 use crate::violence::{self, Cause, Grudge};
+use crate::warbands;
 use crate::world::{ChronicleKind, World, people, person};
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -190,7 +191,8 @@ fn will(world: &World, boss: SimId, men: &[SimId]) -> f32 {
 /// one of somebody else's crew.
 fn can_order(world: &World, boss: SimId) -> bool {
     let s = world.sim(boss);
-    s.alive && !s.sits_out && crews::of(world, boss).is_none_or(|c| world.crews[c].leader == boss)
+    // The captain of a warband has other things to do.
+    s.alive && !s.sits_out && warbands::led_by(world, boss).is_none() && crews::of(world, boss).is_none_or(|c| world.crews[c].leader == boss)
 }
 
 /// How much food someone keeps, in a store or a granary.
@@ -251,6 +253,12 @@ pub(crate) fn enlist(world: &mut World, boss: SimId, party: &[SimId], food: f32)
     });
     if !world.crews[c].run {
         world.crews[c].run = true;
+        // The sworn may steal with friends, but don't follow them into a gang.
+        for m in world.crews[c].members.clone() {
+            if m != boss && warbands::of(world, m).is_some() {
+                crews::leave(world, m);
+            }
+        }
         let (tribe, text) = (world.sim(boss).tribe, format!("{} began sending people out to steal", person(boss)));
         world.chronicle(ChronicleKind::Blood, 1, tribe, text);
     }
@@ -258,7 +266,8 @@ pub(crate) fn enlist(world: &mut World, boss: SimId, party: &[SimId], food: f32)
     for &id in party {
         world.sim_mut(id).last_job = month;
         world.sim_mut(id).thefts += 1;
-        if crews::of(world, id) != Some(c) && world.crews[c].members.len() < GANG {
+        // The sworn may lend a hand, but their company is their warband.
+        if crews::of(world, id) != Some(c) && world.crews[c].members.len() < GANG && warbands::of(world, id).is_none() {
             crews::leave(world, id);
             world.sim_mut(id).crew = Some(c as u32);
             world.crews[c].members.push(id);

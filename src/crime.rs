@@ -26,6 +26,7 @@ use crate::sim::{DeathCause, Sim, SimId};
 use crate::social;
 use crate::tech::{self, Artifact};
 use crate::violence::{self, Cause};
+use crate::warbands;
 use crate::world::{World, person};
 use crate::writing;
 use rand::Rng;
@@ -944,14 +945,17 @@ fn repay_oneself(world: &mut World, accused: SimId, owed: f32, pay: impl Fn(&mut
     owed - left + paid
 }
 
-/// Fighting strength of everyone in someone's network.
+/// Fighting strength of everyone in someone's network, and in the warband they lead.
 pub fn following_strength(world: &World, id: SimId) -> f32 {
     let leader = camp::leader_of(world, id);
     let division = world.tribe.customs[culture::DIVISION];
     let members = world.tribe.members.iter().copied();
+    // A captain's warband stands by them, whoever its people follow.
+    let captain = warbands::led_by(world, id).is_some();
+    let sworn = |m: SimId| captain && warbands::comrades(world, m, id) && !world.sim(m).sits_out;
     members
-        .filter(|&m| world.sim(m).alive && world.sim(m).is_adult() && camp::leader_of(world, m) == leader)
-        .map(|m| social::fighting_power(world.sim(m), division))
+        .filter(|&m| world.sim(m).alive && world.sim(m).is_adult() && (camp::leader_of(world, m) == leader || sworn(m)))
+        .map(|m| social::fighting_power(world.sim(m), division) * if captain { warbands::expected_bonus(world, world.sim(m)) } else { 1.0 })
         .sum()
 }
 
@@ -1008,6 +1012,7 @@ mod tests {
             writing: false,
             urbanisation: false,
             advanced_tech: false,
+            warbands: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

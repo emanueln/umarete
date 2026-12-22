@@ -15,6 +15,7 @@ use crate::sim::{Sim, SimId};
 use crate::specialists::{self, Role};
 use crate::tech::{self, Tech};
 use crate::urban::{self, Tier};
+use crate::warbands::{self, Warband};
 use crate::world::{Config, Tribe, World};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -104,8 +105,12 @@ fn tribe(world: &World, t: &Tribe) -> String {
     };
     let filth = if world.cfg.urbanisation { lived_in(&|c| world.land.filth[c]) } else { 0.0 };
     let sanitation = 100.0 * lived_in(&|c| urban::sanitation(world, c));
+    // Its warbands, the living people in them, and whether its chief leads one.
+    let bands: Vec<&Warband> = shown_warbands(world).filter(|b| t.members.contains(&b.captain)).collect();
+    let warriors: usize = bands.iter().map(|b| sworn(world, b)).sum();
+    let warchief = t.chief.is_some_and(|c| bands.iter().any(|b| b.captain == c) && warbands::led_by(world, c).is_some());
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -119,6 +124,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
         t.chief.map_or_else(|| "null".into(), |c| text(&world.sim(c).name)),
         t.chief_since,
         t.cohesion,
+        bands.len(),
         t.chiefdom,
         t.surplus,
         doing(Role::Smith),
@@ -182,13 +188,44 @@ fn gangs(world: &World) -> String {
     })
 }
 
+/// The warbands there are to see: those still going, under a living captain.
+fn shown_warbands(world: &World) -> impl Iterator<Item = &Warband> {
+    let all = world.warbands.iter().filter(|_| world.cfg.warbands);
+    all.filter(|b| b.ended.is_none() && world.sim(b.captain).alive)
+}
+
+/// The living people in a warband, its captain included.
+fn sworn(world: &World, band: &Warband) -> usize {
+    band.members.iter().filter(|&&m| world.sim(m).alive).count()
+}
+
+/// Each warband as `[captain, tribe, parcel of the captain's camp, size,
+/// cohesion %, raids, battles won, led by the chief]`.
+fn war_bands(world: &World) -> String {
+    let at_home = shown_warbands(world).filter_map(|b| Some((b, world.tribes.iter().find(|t| t.members.contains(&b.captain))?)));
+    list(at_home, |(b, home)| {
+        let captain = world.sim(b.captain);
+        let cell = if captain.camp < world.land.len() { captain.camp.to_string() } else { "-1".into() };
+        format!(
+            "[{},{},{cell},{},{:.0},{},{},{}]",
+            text(&captain.name),
+            home.id,
+            sworn(world, b),
+            100.0 * b.cohesion,
+            b.raids,
+            b.battles_won,
+            home.chief == Some(b.captain)
+        )
+    })
+}
+
 /// The world as it stands, with what was chronicled and the population of each
 /// year since those the page already has.
 pub fn view(world: &World, events: usize, years: usize) -> String {
     let cells = 0..world.land.len();
     let groves = cells.clone().filter(|&c| world.cfg.belief && world.land.sacred[c].is_some());
     format!(
-        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},\"land\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"events\":{},\"years\":{}}}",
+        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},\"land\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"events\":{},\"years\":{}}}",
         world.seed,
         world.month,
         world.fingerprint(),
@@ -202,6 +239,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         list(groves, |c| c.to_string()),
         list(&world.tribes, |t| tribe(world, t)),
         gangs(world),
+        war_bands(world),
         list(world.chronicle.iter().skip(events), |e| {
             let kind = KINDS.iter().position(|&k| k == e.kind).expect("listed");
             // A battle as `[aim, from, at, against, won, fallen]`.
@@ -418,6 +456,29 @@ mod tests {
             jobs += (s.matches("\"last\":[").count() > 0) as u32;
         }
         assert!(shown > 0 && paid > 0 && jobs > 0, "{shown} {paid} {jobs}");
+    }
+
+    #[test]
+    fn a_view_tells_of_warbands_only_when_enabled() {
+        for enabled in [true, false] {
+            let mut w = World::new(Config { warbands: enabled, ..Config::default() }, 3);
+            let ids = w.tribes[0].members.clone();
+            let adults: Vec<SimId> = ids.into_iter().filter(|&id| w.sim(id).is_adult()).take(3).collect();
+            let captain = adults[0];
+            let b = warbands::form(&mut w, captain, &adults[1..]);
+            (w.warbands[b].cohesion, w.warbands[b].raids, w.warbands[b].battles_won) = (0.456, 2, 1);
+            w.sim_mut(captain).camp = 0;
+            w.tribes[0].chief = Some(captain);
+            let (v, shown) = (view(&w, 0, 0), tribe(&w, &w.tribes[0]));
+            if enabled {
+                assert!(shown.contains("\"warbands\":1,\"warriors\":3,\"warchief\":true,"), "{shown}");
+                let told = format!("\"warbands\":[[{},{},0,3,46,2,1,true]],", text(&w.sim(captain).name), w.tribes[0].id);
+                assert!(v.contains(&told), "{v}");
+            } else {
+                assert!(shown.contains("\"warbands\":0,\"warriors\":0,\"warchief\":false,"), "{shown}");
+                assert!(v.contains("\"warbands\":[],"), "{v}");
+            }
+        }
     }
 
     #[test]

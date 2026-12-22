@@ -172,6 +172,12 @@ pub struct Sim {
     pub crew: Option<u32>,
     /// When they last did a job with it.
     pub last_job: u32,
+    /// The warband they are sworn to, by its place in `World::warbands`; the
+    /// renown they have won by fighting, which fades slowly; and the battles
+    /// they have come through (see `warbands`).
+    pub warband: Option<u32>,
+    pub glory: f32,
+    pub battles: u16,
     /// The gang they pay to be left alone (see `bosses`).
     pub protector: Option<u32>,
     pub attacks: u16,
@@ -457,6 +463,9 @@ mod tests {
             grudges: Vec::new(),
             crew: None,
             last_job: 0,
+            warband: None,
+            glory: 0.0,
+            battles: 0,
             protector: None,
             attacks: 0,
             kills: 0,
@@ -571,6 +580,9 @@ mod tests {
             grudges: Vec::new(),
             crew: None,
             last_job: 0,
+            warband: None,
+            glory: 0.0,
+            battles: 0,
             protector: None,
             attacks: 0,
             kills: 0,

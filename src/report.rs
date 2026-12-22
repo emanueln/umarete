@@ -13,6 +13,7 @@ use crate::skills;
 use crate::specialists::{self, Role};
 use crate::tech::{self, Tech};
 use crate::urban::{self, Tier};
+use crate::warbands;
 use crate::wild;
 use crate::violence::FeudEnd;
 use crate::world::{Ending, Founder, World};
@@ -561,6 +562,9 @@ pub fn print_run(world: &World) {
         if world.cfg.belief {
             println!("{:<13} {}", "", faith_line(world, t));
         }
+        if world.cfg.warbands {
+            println!("{:<13} {}", "", warband_line(world, t));
+        }
     }
 }
 
@@ -590,6 +594,27 @@ fn faith_line(world: &World, tribe: &crate::world::Tribe) -> String {
     let monuments = tribe.cells.iter().filter(|&&c| world.land.monument[c].is_some_and(|m| m.raised)).count();
     let groves = tribe.cells.iter().filter(|&&c| world.land.sacred[c].is_some()).count();
     format!("{faith}; {}, {}", some(monuments, "monument"), some(groves, "sacred grove"))
+}
+
+/// A tribe's warbands, and whether its chief is captain of one.
+fn warband_line(world: &World, tribe: &crate::world::Tribe) -> String {
+    let bands: Vec<_> = world.warbands.iter().filter(|b| b.ended.is_none() && world.sim(b.captain).tribe == tribe.id).collect();
+    if bands.is_empty() {
+        return "no warbands".into();
+    }
+    let warriors = bands.iter().flat_map(|b| &b.members).filter(|&&m| world.sim(m).alive).count();
+    let cohesion = bands.iter().map(|b| b.cohesion).sum::<f32>() / bands.len() as f32;
+    let chief = match tribe.chief {
+        Some(c) if warbands::led_by(world, c).is_some() => "; the chief leads a warband",
+        Some(_) => "; the chief leads no warband",
+        None => "",
+    };
+    format!(
+        "{} ({}, average cohesion {:.0}%){chief}",
+        some(bands.len(), "warband"),
+        some(warriors, "warrior"),
+        100.0 * cohesion
+    )
 }
 
 /// How often camps move, by how they live.
@@ -1261,6 +1286,22 @@ fn print_crime(world: &World) {
             some(b.groves_set as usize, "sacred grove")
         );
     }
+    if world.cfg.warbands {
+        let w = &s.warbands;
+        println!(
+            "Warbands: {} formed, {} still together, {} at most in one; {} and {} over who leads; captains led {} and warbands carried off {:.0} food; {} a captain became chief, {} by beating the one before; a warband captain ruled in {:.0}% of the months tribes had a chief",
+            w.formed,
+            world.warbands.iter().filter(|b| b.ended.is_none()).count(),
+            some(w.peak_size as usize, "warrior"),
+            some(w.captain_successions as usize, "captain succession"),
+            some(w.internal_duels as usize, "duel"),
+            some(w.warband_raids as usize, "raid"),
+            w.warband_spoils,
+            some(w.warband_chiefs as usize, "time"),
+            w.warband_coups,
+            pct(w.warchief_months, w.chief_months)
+        );
+    }
     if world.cfg.turf {
         let t = &s.turf;
         println!(
@@ -1417,7 +1458,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     for name in skills::NAMES {
         write!(out, ",skill_{name}")?;
     }
-    write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini,priests,monuments,scribes,records_mean,titled_plots,untitled_plots,villages,towns,filth_mean,sanitation_mean")?;
+    write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini,priests,monuments,scribes,records_mean,titled_plots,untitled_plots,villages,towns,filth_mean,sanitation_mean,warbands,warband_warriors,warchiefs")?;
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -1482,6 +1523,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             write!(out, ",{},{}", y.priests, y.monuments)?;
             write!(out, ",{},{:.3},{},{}", y.scribes, y.records_mean, y.titled_plots, y.untitled_plots)?;
             write!(out, ",{},{},{:.3},{:.3}", y.villages, y.towns, y.filth_mean, y.sanitation_mean)?;
+            write!(out, ",{},{},{}", y.warbands, y.warband_warriors, y.warchiefs)?;
             writeln!(out)?;
         }
     }

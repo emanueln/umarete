@@ -20,6 +20,7 @@ use crate::intertribal;
 use crate::sim::{DeathCause, SimId};
 use crate::social;
 use crate::violence::{self, Cause};
+use crate::warbands;
 use crate::world::{ChronicleKind, World, people, person};
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -182,6 +183,10 @@ pub fn bond_by_job(world: &mut World, party: &[SimId], food: f32) -> SimId {
     });
     for &id in party {
         world.sim_mut(id).last_job = month;
+        // The sworn may lend a gang a hand, but their company is their warband.
+        if world.cfg.warbands && world.crews[c].run && warbands::of(world, id).is_some() {
+            continue;
+        }
         if world.sim(id).crew.is_none() && world.crews[c].members.len() < TRUSTED {
             world.sim_mut(id).crew = Some(c as u32);
             world.crews[c].members.push(id);
