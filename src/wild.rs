@@ -19,6 +19,7 @@ use crate::guard;
 use crate::land::Land;
 use crate::marriage;
 use crate::sim::{Sim, SimId};
+use crate::specialists;
 use crate::tech::{self, Tech};
 use crate::world::World;
 use rand::Rng;
@@ -504,7 +505,10 @@ pub fn harvest(world: &mut World, members: &[SimId], work: &[f32], hauls: &mut [
     }
     for (i, &id) in members.iter().enumerate() {
         let s = world.sim_mut(id);
-        s.note_foraged((food[i] + grain[i]) / work[i], food[i] + grain[i]);
+        // Those who don't forage remember what it brought when they did.
+        if s.service < specialists::ALL_MONTH {
+            s.note_foraged((food[i] + grain[i]) / work[i], food[i] + grain[i]);
+        }
         if grain[i] > 0.0 {
             farm::add_grain(s, grain[i], farm::WILD_SEED);
             world.stats.wild_grain += grain[i] as f64;
@@ -577,6 +581,7 @@ mod tests {
             crackdowns: false,
             turf: false,
             tributaries: false,
+            specialists: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

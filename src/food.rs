@@ -11,7 +11,7 @@ use crate::genes::Trait;
 use crate::politics::{self, Policy};
 use crate::sim::{DeathCause, SimId, ages, base_hunger};
 use crate::rest;
-use crate::{camp, culture, diet, farm, herds, social, wild};
+use crate::{camp, culture, diet, farm, herds, social, specialists, wild};
 use crate::tech::{self, Tech};
 use crate::world::World;
 use rand::Rng;
@@ -122,7 +122,9 @@ pub fn food_stage(world: &mut World) {
     } else {
         let production = harvest(world, &members, &work);
         for ((&id, &amount), &w) in members.iter().zip(&production).zip(&work) {
-            world.sim_mut(id).note_foraged(amount / w, amount);
+            if world.sim(id).service < specialists::ALL_MONTH {
+                world.sim_mut(id).note_foraged(amount / w, amount);
+            }
         }
         for (haul, amount) in hauls.iter_mut().zip(&production) {
             *haul = diet::from_wild(wild::SHARE.map(|s| s * amount));
@@ -150,7 +152,7 @@ pub fn food_stage(world: &mut World) {
         production[i] += more;
         hauls[i][diet::HERDS] += more;
     }
-    let recovery: Vec<f32> = members.iter().map(|&id| (world.sim(id).starvation + 1.0).max(0.0)).collect();
+    let mut recovery: Vec<f32> = members.iter().map(|&id| (world.sim(id).starvation + 1.0).max(0.0)).collect();
 
     // Who answers for each member's borrowing: themselves, or for a child,
     // whoever raises them. Children belong to that person's network.
@@ -186,8 +188,15 @@ pub fn food_stage(world: &mut World) {
     for (i, &l) in leader.iter().enumerate() {
         groups[l].push(i);
     }
-    let chief = world.tribe.chief.map(|c| index[c as usize]).filter(|&c| c != NOT_MEMBER).map(|c| c as usize);
+    let chief = world.tribe.chief.filter(|_| specialists::chiefdom_active(world));
+    let chief = chief.map(|c| index[c as usize]).filter(|&c| c != NOT_MEMBER).map(|c| c as usize);
     let paid = collect_tribute(world, &members, &groups, chief, &mut production);
+    // Specialists have their pay before anyone shares, and get only what that
+    // leaves them short of.
+    let wages = specialists::pay_retainers(world, &members);
+    for (i, &wage) in wages.iter().enumerate().filter(|x| *x.1 > 0.0) {
+        recovery[i] = (recovery[i] - (wage - needs[i]).max(0.0)).max(0.0);
+    }
 
     // A household on its own has nothing to pool.
     let pooled: Vec<Option<Policy>> = groups
@@ -211,7 +220,7 @@ pub fn food_stage(world: &mut World) {
         groups: &groups,
         pooled: &pooled,
     };
-    let mut alloc = distribute(world, &ctx);
+    let mut alloc = distribute(world, &ctx, &wages);
     relieve(world, &ctx, chief, &paid, &mut alloc);
     // Prestige: under pooled policies, sims who put in more than they take are
     // seen feeding their network. (Under merit, gifts to clients count instead.)
@@ -323,10 +332,11 @@ fn collect_tribute(
     paid
 }
 
-/// Every network feeds its own people by its head's policy.
-fn distribute(world: &mut World, c: &Ctx) -> Vec<f32> {
+/// Every network feeds its own people by its head's policy. `wages` is what
+/// each has already been paid.
+fn distribute(world: &mut World, c: &Ctx, wages: &[f32]) -> Vec<f32> {
     let n = c.members.len();
-    let mut alloc: Vec<f32> = (0..n).map(|i| if c.pools(i) { 0.0 } else { c.production[i] }).collect();
+    let mut alloc: Vec<f32> = (0..n).map(|i| if c.pools(i) { wages[i] } else { c.production[i] + wages[i] }).collect();
     // Before food is pooled, parents hold back part of what they gathered for
     // their own dependent children, in proportion to their parental investment.
     let mut pool: Vec<f32> = vec![0.0; n];
@@ -533,6 +543,8 @@ fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
         }
     }
     let groups = client_groups(world, c);
+    // What each client's patron takes beyond what they give back.
+    let mut dues = vec![0.0f32; c.members.len()];
     // Clients with a surplus pass a share up to their patron: the patron gains
     // from their clients doing well.
     for (patron, clients) in &groups {
@@ -547,6 +559,7 @@ fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
                 };
                 alloc[j] -= share;
                 alloc[*patron] += share;
+                dues[j] += share;
             }
         }
     }
@@ -567,6 +580,7 @@ fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
             alloc[j] += give;
             alloc[patron] -= give;
             gifts[patron] += give;
+            dues[j] -= give;
             budget -= give;
             if budget <= 0.0 {
                 break;
@@ -575,6 +589,11 @@ fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
     }
     for (i, gift) in gifts.into_iter().enumerate() {
         world.sim_mut(c.members[i]).prestige += gift;
+    }
+    if world.cfg.specialists {
+        for (&id, dues) in c.members.iter().zip(dues) {
+            world.sim_mut(id).patron_taken = dues.max(0.0);
+        }
     }
     let mut order = keeping;
     order.shuffle(&mut world.rng);
@@ -770,6 +789,7 @@ mod tests {
             crackdowns: false,
             turf: false,
             tributaries: false,
+            specialists: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

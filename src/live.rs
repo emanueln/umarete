@@ -10,6 +10,7 @@ use crate::diet;
 use crate::herds;
 use crate::land::NO_OWNER;
 use crate::sim::{Sim, SimId};
+use crate::specialists::{self, Role};
 use crate::tech::{self, Tech};
 use crate::world::{Config, Tribe, World};
 use std::cell::RefCell;
@@ -63,8 +64,11 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let relations = list(world.tribes.iter().filter(|o| o.id != t.id && world.relation(t.id, o.id).abs() >= 0.05), |o| {
         format!("[{},{:.2}]", o.id, world.relation(t.id, o.id))
     });
+    let doing = |role| people.iter().filter(|s| s.role == Some(role)).count();
+    // Without specialists nothing is kept track of, so the page has nothing to tell.
+    let gini = if world.cfg.specialists { specialists::tribe_gini(world, &t.members) } else { 0.0 };
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"camps\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"camps\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -78,6 +82,10 @@ fn tribe(world: &World, t: &Tribe) -> String {
         t.chief.map_or_else(|| "null".into(), |c| text(&world.sim(c).name)),
         t.chief_since,
         t.cohesion,
+        t.chiefdom,
+        t.surplus,
+        doing(Role::Smith),
+        doing(Role::Fighter),
         list(ways, |n| n.to_string()),
         list(known, |k| text(k.name())),
         list(t.customs, |c| format!("{c:.2}")),
@@ -223,6 +231,24 @@ mod tests {
         assert_eq!(told(&w, "a {p0} of {t0}"), format!("a {} of {}", w.sim(0).name, w.lineage[0].name));
         let late = view(&w, w.chronicle.len(), w.stats.yearly.len());
         assert!(late.contains("\"events\":[]") && late.contains("\"years\":[]"), "only what is new");
+    }
+
+    #[test]
+    fn a_view_tells_of_chiefdoms_and_specialists() {
+        let mut w = World::new(Config::default(), 3);
+        let ids = w.tribes[0].members.clone();
+        let adults: Vec<SimId> = ids.into_iter().filter(|&id| w.sim(id).is_adult()).take(4).collect();
+        for (&id, role) in adults[1..].iter().zip([Role::Smith, Role::Fighter, Role::Fighter]) {
+            specialists::take_on(&mut w, adults[0], id, role);
+        }
+        (w.tribes[0].chiefdom, w.tribes[0].surplus) = (true, 3.46);
+        let gini = specialists::tribe_gini(&w, &w.tribes[0].members);
+        let shown = tribe(&w, &w.tribes[0]);
+        assert!(shown.contains(&format!("\"chiefdom\":true,\"surplus\":3.5,\"smiths\":1,\"fighters\":2,\"gini\":{gini:.2},")), "{shown}");
+
+        let w = World::new(Config { specialists: false, ..Config::default() }, 3);
+        let shown = tribe(&w, &w.tribes[0]);
+        assert!(shown.contains("\"chiefdom\":false,\"surplus\":0.0,\"smiths\":0,\"fighters\":0,\"gini\":0.00,"), "{shown}");
     }
 
     #[test]

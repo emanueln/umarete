@@ -11,6 +11,7 @@
 
 use crate::genes::Trait;
 use crate::sim::{Sim, SimId};
+use crate::specialists;
 use crate::world::{Tribe, World};
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -182,6 +183,9 @@ pub struct Factions {
     /// Combat power a sim can expect to field: their own plus each follower's,
     /// weighted by the chance the whole chain up to them turns out.
     pub expected: Vec<f32>,
+    /// Those who live by fighting, each with whoever feeds them for it (see
+    /// `specialists`). They always turn out for them, and for no other patron.
+    fighters: Vec<(u32, u32)>,
 }
 
 impl Factions {
@@ -268,9 +272,27 @@ impl Factions {
         }
         let division = world.tribe.customs[crate::culture::DIVISION];
         let mut expected: Vec<f32> = adults.iter().map(|&id| fighting_power(world.sim(id), division)).collect();
+        let mut fighters = Vec::new();
+        for (i, &id) in adults.iter().enumerate() {
+            let s = world.sim(id);
+            let Some(employer) = s.retainer_of.filter(|_| specialists::is_fighter(s)) else { continue };
+            if employer != id && pos[employer as usize] != NONE {
+                fighters.push((i as u32, pos[employer as usize]));
+            }
+        }
+        for &(i, employer) in &fighters {
+            if !world.sim(adults[i as usize]).sits_out {
+                expected[employer as usize] += world.sim(adults[i as usize]).combat_power();
+            }
+        }
         for &i in order.iter().rev() {
             if patron[i] != NONE {
-                let share = turnout(world, world.sim(adults[i])) * expected[i];
+                let sent = if fighters.iter().any(|x| x.0 as usize == i) {
+                    (expected[i] - fighting_power(world.sim(adults[i]), division)).max(0.0)
+                } else {
+                    expected[i]
+                };
+                let share = turnout(world, world.sim(adults[i])) * sent;
                 expected[patron[i] as usize] += share;
             }
         }
@@ -285,7 +307,7 @@ impl Factions {
             })
             .collect();
 
-        Factions { adults, pos, patron, client_start, client_list, root, expected }
+        Factions { adults, pos, patron, client_start, client_list, root, expected, fighters }
     }
 
     /// Hand the scratch table back, cleared.
@@ -314,6 +336,34 @@ impl Factions {
         &self.client_list[self.client_start[i] as usize..self.client_start[i + 1] as usize]
     }
 
+    /// Whether `i` is a fighter fed by `employer`.
+    pub fn fights_for(&self, i: usize, employer: usize) -> bool {
+        self.fighters.contains(&(i as u32, employer as u32))
+    }
+
+    /// How much of what `i` can expect to field is people who live by fighting:
+    /// those they feed, those their followers would bring, and they themselves.
+    pub fn standing(&self, world: &World, i: usize) -> f32 {
+        let division = world.tribe.customs[crate::culture::DIVISION];
+        let power = |&(fighter, employer): &(u32, u32)| {
+            let s = world.sim(self.adults[fighter as usize]);
+            if fighter as usize == i {
+                return fighting_power(s, division);
+            }
+            // They come if everyone between their employer and `i` does.
+            let (mut j, mut comes) = (employer as usize, 1.0);
+            while j != i {
+                if self.patron[j] == NONE {
+                    return 0.0;
+                }
+                comes *= turnout(world, world.sim(self.adults[j]));
+                j = self.patron[j] as usize;
+            }
+            if s.sits_out { 0.0 } else { comes * s.combat_power() }
+        };
+        self.fighters.iter().map(power).sum()
+    }
+
     /// `i` and everyone below them.
     pub fn following(&self, i: usize) -> Vec<usize> {
         let mut out = vec![i];
@@ -340,11 +390,18 @@ impl Factions {
 
     /// Rally a following for a fight: each client joins with a chance equal to
     /// their loyalty, and only if their own patron joined. Those in `skip` (and
-    /// those below them) won't come: they have their own side.
+    /// those below them) won't come: they have their own side. The fighters that
+    /// any of them feed always do, whoever they follow.
     pub fn rally(&self, world: &mut World, leader: usize, skip: &[usize]) -> Vec<SimId> {
         let mut allies = Vec::new();
         let mut stack = vec![leader];
         while let Some(i) = stack.pop() {
+            for &(fighter, employer) in &self.fighters {
+                let id = self.adults[fighter as usize];
+                if employer as usize == i && !skip.contains(&(fighter as usize)) && fighter as usize != leader && !world.sim(id).sits_out {
+                    allies.push(id);
+                }
+            }
             for &c in self.clients(i) {
                 let c = c as usize;
                 if skip.contains(&c) {
@@ -353,7 +410,7 @@ impl Factions {
                 let chance = turnout(world, world.sim(self.adults[c])) as f64;
                 if world.rng.gen_bool(chance.clamp(0.0, 1.0)) {
                     // Someone sitting out still sends her people.
-                    if !world.sim(self.adults[c]).sits_out {
+                    if !world.sim(self.adults[c]).sits_out && self.fighters.iter().all(|x| x.0 as usize != c) {
                         allies.push(self.adults[c]);
                     }
                     stack.push(c);
@@ -384,7 +441,7 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
         let welfare = 1.0 / (1.0 + hunger);
         // A well-stocked network store is security; an empty one is a warning.
         let reserves = 1.0 + p.store / (p.store + STORE_HALF);
-        f.expected[i] * chief_bonus * (0.5 + p.t(Trait::Generosity) / 100.0) * attention * (1.0 + renown(p)) * welfare * reserves
+        f.expected[i] * chief_bonus * (0.5 + p.t(Trait::Generosity) / 100.0) * attention * (1.0 + renown(p)) * welfare * reserves * specialists::appeal(p)
     };
     for i in 0..f.len() {
         let id = f.adults[i];
@@ -511,6 +568,8 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     };
     crate::culture::set(&mut tribe, wanted);
     tribe.name = world.name_tribe(&tribe.language);
+    // They have known the same plenty, but have yet to follow a chief of their own.
+    tribe.surplus = world.tribe.surplus;
     let parcels = ((world.tribe.cells.len() as f32 * share).round() as usize).max(1);
     tribe.founding = Some((world.tribe.id, parcels));
     tribe.members = members.iter().copied().filter(|m| leaving.contains(m)).collect();
@@ -699,6 +758,7 @@ mod tests {
             crackdowns: false,
             turf: false,
             tributaries: false,
+            specialists: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

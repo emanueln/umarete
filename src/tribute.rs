@@ -17,8 +17,9 @@ use crate::culture;
 use crate::farm;
 use crate::genes::Trait;
 use crate::intertribal::{defence, main_camp, relatedness_by_id};
-use crate::sim::SimId;
+use crate::sim::{Sim, SimId};
 use crate::social;
+use crate::specialists;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -209,10 +210,12 @@ fn near(world: &World, t: usize, at: usize, reach: usize) -> Vec<SimId> {
     world.tribes[t].members.iter().copied().filter(could).collect()
 }
 
-/// Fighting strength of all of them together.
+/// Fighting strength of all of them together, with those who live by fighting
+/// counted for more: they all come, and of the others only some.
 fn strength(world: &World, t: usize, at: usize, reach: usize) -> f32 {
     let division = world.tribes[t].customs[culture::DIVISION];
-    near(world, t, at, reach).into_iter().map(|id| social::fighting_power(world.sim(id), division)).sum()
+    let brings = |s: &Sim| if specialists::is_fighter(s) { s.combat_power() / HELP } else { social::fighting_power(s, division) };
+    near(world, t, at, reach).into_iter().map(|id| brings(world.sim(id))).sum()
 }
 
 /// Those of them who come.
@@ -220,7 +223,8 @@ fn turn_out(world: &mut World, t: usize, at: usize, reach: usize) -> Vec<SimId> 
     let division = world.tribes[t].customs[culture::DIVISION];
     let mut came = near(world, t, at, reach);
     came.retain(|&id| {
-        let chance = HELP * culture::fights(world.sim(id), division);
+        let s = world.sim(id);
+        let chance = if specialists::is_fighter(s) { 1.0 } else { HELP * culture::fights(s, division) };
         world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64)
     });
     came

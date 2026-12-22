@@ -260,6 +260,7 @@ pub fn reproduction_stage(world: &mut World) {
             &mut world.rng,
         );
         let baby = world.add_sim(genome, Some(mother), Some(father), 0);
+        world.sim_mut(baby).rank = crate::specialists::birth_rank(world, mother, father);
         world.tribe.members.push(baby);
         world.sim_mut(mother).carrying = Some(baby);
         world.sim_mut(mother).children.push(baby);
@@ -523,6 +524,7 @@ mod tests {
             crackdowns: false,
             turf: false,
             tributaries: false,
+            specialists: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -944,6 +946,7 @@ mod tests {
             crackdowns: false,
             turf: false,
             tributaries: false,
+            specialists: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -997,6 +1000,7 @@ mod tests {
             crackdowns: false,
             turf: false,
             tributaries: false,
+            specialists: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

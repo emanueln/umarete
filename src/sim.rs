@@ -137,6 +137,20 @@ pub struct Sim {
     /// Food per person taken from this head's network last month as tribute,
     /// beyond what the chief gave back.
     pub taken: f32,
+    /// Food this sim's patron took from them last month as dues, beyond what
+    /// the patron gave back.
+    pub patron_taken: f32,
+    /// Standing from holding power or wealth for long, 0 to 1, part of which
+    /// passes to children (see `specialists`).
+    pub rank: f32,
+    /// What this sim does for a living instead of finding food, the share of
+    /// the month it takes, who feeds them for it, and jobs done this month.
+    pub role: Option<crate::specialists::Role>,
+    pub service: f32,
+    pub retainer_of: Option<SimId>,
+    pub jobs: u8,
+    /// Share of this month a smith gave to heavy work.
+    pub crafted: f32,
     /// Standing earned by giving food away and feeding others. Decays slowly.
     pub prestige: f32,
     /// The mutual food store of the network this sim leads, if any.
@@ -290,9 +304,9 @@ impl Sim {
         }
     }
 
-    /// Share of this month taken up by fields and herds.
+    /// Share of this month taken up by fields and herds, or a specialist's work.
     pub fn away(&self) -> f32 {
-        self.farming + self.herding
+        self.farming + self.herding + self.service
     }
 
     /// Share of an adult's full working month this sim can forage: less for
@@ -317,6 +331,11 @@ impl Sim {
     /// and looking after a baby.
     pub fn spare_time(&self) -> f32 {
         self.labour * if self.tinkering { 1.0 - tech::TINKER_TIME } else { 1.0 }
+    }
+
+    /// The part of that time a specialist's work leaves for fields and herds.
+    pub fn home_time(&self) -> f32 {
+        self.spare_time() * (1.0 - self.service)
     }
 
     /// Physical condition multiplier: grows through childhood, peaks, then declines.
@@ -419,6 +438,13 @@ mod tests {
             ate: 0.0,
             defied: 0.0,
             taken: 0.0,
+            patron_taken: 0.0,
+            rank: 0.0,
+            role: None,
+            service: 0.0,
+            retainer_of: None,
+            jobs: 0,
+            crafted: 0.0,
             prestige: 0.0,
             store: 0.0,
             debt: 0.0,
@@ -525,6 +551,13 @@ mod tests {
                 ate: 0.0,
                 defied: 0.0,
                 taken: 0.0,
+                patron_taken: 0.0,
+                rank: 0.0,
+                role: None,
+                service: 0.0,
+                retainer_of: None,
+                jobs: 0,
+                crafted: 0.0,
                     prestige: 0.0,
                 store: 0.0,
                 debt: 0.0,

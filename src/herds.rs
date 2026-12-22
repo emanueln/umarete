@@ -334,7 +334,7 @@ fn knows_how(world: &World, adults: &[SimId]) -> bool {
 /// Animals of a kind a household would like to have: as many as it can tend,
 /// or as it takes to live off them, fewer the less it pays.
 fn wanted(world: &World, adults: &[SimId], k: usize, pressure: f32) -> f32 {
-    let hands: f32 = adults.iter().map(|&a| world.sim(a).labour).sum();
+    let hands: f32 = adults.iter().map(|&a| world.sim(a).labour * (1.0 - world.sim(a).service)).sum();
     let tended = hands * MAX_HERD_TIME / KINDS[k].labour;
     let fed = farm::yearly_need(world, adults) / 12.0 / yields_them(world, adults, k, 0.5);
     let keen = (2.0 * payoff(world, adults, k, pressure) - 1.0).clamp(0.0, 1.0);
@@ -407,13 +407,13 @@ fn care(world: &World, adults: &[SimId]) -> f32 {
 fn tend(world: &mut World, adults: &[SimId]) {
     let head = adults[0];
     let herd = world.sim(head).herd;
-    let hands: f32 = adults.iter().map(|&a| world.sim(a).spare_time()).sum();
+    let hands: f32 = adults.iter().map(|&a| world.sim(a).home_time()).sum();
     let farming = adults.iter().map(|&a| world.sim(a).farming).fold(0.0, f32::max);
     let time = (asks(&herd) / hands.max(0.01)).min(MAX_HERD_TIME).min(MAX_AWAY - farming);
     let shares = skills::shares(world, adults, skills::HERDING);
     for (&a, share) in adults.iter().zip(shares) {
         let s = world.sim_mut(a);
-        s.herding = (time * share).min(MAX_HERD_TIME).min(MAX_AWAY - s.farming);
+        s.herding = (time * share).min(MAX_HERD_TIME).min(MAX_AWAY - s.farming) * (1.0 - s.service);
     }
     let care = care(world, adults);
     let camp = world.sim(head).camp;
@@ -752,6 +752,7 @@ mod tests {
             crackdowns: false,
             turf: false,
             tributaries: false,
+            specialists: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

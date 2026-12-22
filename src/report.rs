@@ -9,6 +9,7 @@ use crate::herds;
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sim, ages};
 use crate::skills;
+use crate::specialists::{self, Role};
 use crate::tech::{self, Tech};
 use crate::wild;
 use crate::violence::FeudEnd;
@@ -22,6 +23,11 @@ fn pct(part: u32, whole: u32) -> f32 {
 
 fn mean_years(months: &[u32]) -> f32 {
     if months.is_empty() { 0.0 } else { months.iter().sum::<u32>() as f32 / months.len() as f32 / 12.0 }
+}
+
+/// So many of something, by its name for one.
+fn some(n: usize, one: &str) -> String {
+    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 
 /// Full report for a single run, in the spirit of the original.
@@ -513,6 +519,18 @@ pub fn print_run(world: &World) {
             t.alliances.len(),
             chief
         );
+        if world.cfg.specialists {
+            let doing = |role| world.tribe_population(t).filter(|s| s.alive && s.role == Some(role)).count();
+            println!(
+                "{:<13} {}, {:.1} food put by per person over the past year; {} and {}; inequality in stores (Gini) {:.2}",
+                "",
+                if t.chiefdom { "a chiefdom" } else { "no chiefdom" },
+                t.surplus,
+                some(doing(Role::Smith), "smith"),
+                some(doing(Role::Fighter), "fighter"),
+                specialists::tribe_gini(world, &t.members)
+            );
+        }
     }
 }
 
@@ -1107,6 +1125,28 @@ fn print_crime(world: &World) {
             t.answered, t.refused, t.levied_attack, t.levied_defence, t.spoils
         );
     }
+    if world.cfg.specialists {
+        let t = &s.specialists;
+        let years = s.yearly.len().max(1) as f32;
+        let (chiefdoms, tribe_years) = s.yearly.iter().fold((0, 0), |(c, n), y| (c + y.chiefdoms, n + y.tribes as u32));
+        println!(
+            "Chiefdoms: {} formed and {} fell apart; tribes lived under a chief's surplus {:.0}% of the time; inequality in stores (Gini) {:.2} on average",
+            t.chiefdoms_formed,
+            t.chiefdoms_lapsed,
+            pct(chiefdoms, tribe_years),
+            s.yearly.iter().map(|y| y.gini).sum::<f32>() / years
+        );
+        println!(
+            "Specialists: {} and {} taken on; {} let go when the food ran low and {} for other reasons; {:.0} food paid to them; smiths made {} light and {} heavy goods",
+            some(t.smiths_hired as usize, "smith"),
+            some(t.fighters_hired as usize, "fighter"),
+            t.shock_collapses,
+            t.let_go,
+            t.wages,
+            t.light_made,
+            t.heavy_made
+        );
+    }
     if world.cfg.turf {
         let t = &s.turf;
         println!(
@@ -1263,7 +1303,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     for name in skills::NAMES {
         write!(out, ",skill_{name}")?;
     }
-    write!(out, ",soil,resting,roots")?;
+    write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini")?;
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -1324,6 +1364,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 write!(out, ",{v:.3}")?;
             }
             write!(out, ",{:.3},{},{:.3}", y.soil, y.resting, y.roots)?;
+            write!(out, ",{:.3},{:.3},{},{},{},{:.3}", y.surplus_mean, y.surplus_max, y.chiefdoms, y.smiths, y.fighters, y.gini)?;
             writeln!(out)?;
         }
     }

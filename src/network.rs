@@ -19,6 +19,7 @@ use crate::culture::{self, Customs};
 use crate::genes::Trait;
 use crate::social::{self, Factions, NONE};
 use crate::sim::SimId;
+use crate::specialists;
 use crate::world::World;
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -125,10 +126,12 @@ pub fn customs_grievance(wanted: Customs, actual: Customs) -> f32 {
 /// Everyone holds the one above them to account: a client their network, an
 /// independent head the chief's rule. Grievance grows while their people go
 /// hungry, while the chief takes more from them than they get back, and while
-/// they live under customs their people dislike, and fades otherwise. The chief answers to no one.
+/// they live under customs their people dislike, and fades otherwise. The
+/// hungry also resent how much better off the one above them is. The chief answers to no one.
 pub fn update_grievance(world: &mut World, f: &Factions, networks: &[Network]) {
     let chief = world.tribe.chief;
     let tribal = culture::of(&world.tribe);
+    let held = specialists::held(world);
     for own in networks {
         let id = f.adults[own.head];
         if chief == Some(id) {
@@ -137,9 +140,11 @@ pub fn update_grievance(world: &mut World, f: &Factions, networks: &[Network]) {
         }
         let independent = own.boss.is_none();
         let customs = if independent { tribal } else { networks[f.root[own.head] as usize].customs };
+        let above = own.boss.map(|b| f.adults[b]).or(chief);
+        let unfair = specialists::resentment(world, &held, id, above, own.hunger);
         let sim = world.sim_mut(id);
         let taken = if independent && chief.is_some() { TRIBUTE_GRIEVANCE * sim.taken } else { 0.0 };
-        sim.grievance = sim.grievance * GRIEVANCE_DECAY + own.hunger + taken + customs_grievance(own.customs, customs);
+        sim.grievance = sim.grievance * GRIEVANCE_DECAY + own.hunger + taken + customs_grievance(own.customs, customs) + unfair;
     }
 }
 
@@ -379,6 +384,7 @@ mod tests {
             crackdowns: false,
             turf: false,
             tributaries: false,
+            specialists: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

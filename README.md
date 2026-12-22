@@ -87,6 +87,9 @@ cargo run --release -- --no-turf
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 
+# Chiefs need no surplus, nobody is born to rank, and everyone finds their own food
+cargo run --release -- --no-specialists
+
 # Being able to drink milk as an adult brings nothing
 cargo run --release -- --no-lactase
 

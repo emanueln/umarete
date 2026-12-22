@@ -67,7 +67,7 @@ pub fn couples_among(world: &World, ids: &[SimId]) -> Vec<(SimId, SimId)> {
 }
 
 /// A man's standing among the tribe's men, 0 (lowest) to 1 (highest): by
-/// prestige, the food store he keeps, his clients, and the chieftaincy.
+/// prestige, the food store he keeps, his clients, his rank, and the chieftaincy.
 pub fn standing(world: &World, members: &[SimId], chief: Option<SimId>) -> Vec<(SimId, f32)> {
     let men: Vec<SimId> = members
         .iter()
@@ -85,7 +85,7 @@ pub fn standing(world: &World, members: &[SimId], chief: Option<SimId>) -> Vec<(
     }
     let score = |id: SimId| {
         let s = world.sim(id);
-        s.prestige + s.store + 3.0 * *clients.get(&id).unwrap_or(&0) as f32 + if chief == Some(id) { 1e6 } else { 0.0 }
+        s.prestige + s.store + 3.0 * *clients.get(&id).unwrap_or(&0) as f32 + crate::specialists::standing(s) + if chief == Some(id) { 1e6 } else { 0.0 }
     };
     let mut ranked: Vec<(SimId, f32)> = men.iter().map(|&id| (id, score(id))).collect();
     ranked.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -156,6 +156,7 @@ mod tests {
             crackdowns: false,
             turf: false,
             tributaries: false,
+            specialists: false,
         };
         let mut w = World::new(cfg, 1);
         let m = w.tribes[0].members.clone();

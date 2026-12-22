@@ -366,6 +366,7 @@ mod tests {
             crackdowns: false,
             turf: false,
             tributaries: false,
+            specialists: false,
         };
         let mut w = World::new(cfg, 5);
         let m = w.tribes[0].members.clone();

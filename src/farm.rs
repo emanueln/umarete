@@ -626,7 +626,7 @@ fn wanted_plots(world: &World, adults: &[SimId]) -> u32 {
     } else {
         crop(best)
     };
-    let hands: f32 = adults.iter().map(|&a| world.sim(a).labour).sum();
+    let hands: f32 = adults.iter().map(|&a| world.sim(a).labour * (1.0 - world.sim(a).service)).sum();
     let most = (hands * MAX_FIELD_TIME / PLOT_LABOUR).floor();
     (SAFETY * yearly_need(world, adults) / each).ceil().max(kept as f32).clamp(0.0, most) as u32
 }
@@ -725,12 +725,13 @@ fn work(world: &mut World, adults: &[SimId]) {
     if growing == 0 {
         return;
     }
-    let hands: f32 = adults.iter().map(|&a| world.sim(a).spare_time()).sum();
+    let hands: f32 = adults.iter().map(|&a| world.sim(a).home_time()).sum();
     let asked = growing as f32 * PLOT_LABOUR;
     let time = (asked / hands.max(0.01)).min(MAX_FIELD_TIME);
     let shares = skills::shares(world, adults, skills::FARMING);
     for (&a, share) in adults.iter().zip(shares) {
-        world.sim_mut(a).farming = (time * share).min(MAX_FIELD_TIME);
+        let s = world.sim_mut(a);
+        s.farming = (time * share).min(MAX_FIELD_TIME) * (1.0 - s.service);
     }
     learn_by_doing(world, adults);
     let given: Vec<(SimId, f32)> = adults.iter().map(|&a| (a, world.sim(a).spare_time() * world.sim(a).farming)).collect();
@@ -931,6 +932,7 @@ mod tests {
             crackdowns: false,
             turf: false,
             tributaries: false,
+            specialists: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

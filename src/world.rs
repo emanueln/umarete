@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{Land, NO_OWNER};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{ancestors, camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, wild};
+use crate::{ancestors, camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, specialists, wild};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -23,6 +23,7 @@ const DIET_STREAM: u64 = 0x5eed_d1e7;
 const RESTRAINT_STREAM: u64 = 0x5eed_2e57;
 const ANCESTOR_STREAM: u64 = 0x5eed_dead;
 const HERD_STREAM: u64 = 0x5eed_4e2d;
+const SPECIALIST_STREAM: u64 = 0x5eed_5bec;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -88,6 +89,9 @@ pub struct Config {
     pub turf: bool,
     /// Whether tribes pay stronger ones for peace (see `tribute`).
     pub tributaries: bool,
+    /// Whether chiefs need a surplus to lead, rank passes to children, and some
+    /// people live by a craft or by arms (see `specialists`).
+    pub specialists: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -134,6 +138,10 @@ pub struct Tribe {
     pub outcast: Option<crate::outcasts::Outcast>,
     /// Until when people talk of how well this band of outcasts lives.
     pub fed_until: u32,
+    /// Food put by per person, averaged over about a year, and whether it is
+    /// enough for the tribe to live under a chief (see `specialists`).
+    pub surplus: f32,
+    pub chiefdom: bool,
     /// The tribe it pays tribute to (see `tribute`).
     pub pays_to: Option<crate::tribute::Bond>,
     /// The tribe's own small language, which its names are made from.
@@ -188,6 +196,7 @@ impl Default for Config {
             crackdowns: true,
             turf: true,
             tributaries: true,
+            specialists: true,
         }
     }
 }
@@ -217,6 +226,8 @@ impl Tribe {
             replaced: None,
             outcast: None,
             fed_until: 0,
+            surplus: 0.0,
+            chiefdom: false,
             pays_to: None,
             language: Language::default(),
             customs: Default::default(),
@@ -305,6 +316,16 @@ pub struct YearSnapshot {
     /// Share of married men with more than one wife, and of adult men with none.
     pub polygynous_men: f32,
     pub unmarried_men: f32,
+    /// Food put by per person: the mean over tribes weighted by people, and the
+    /// most of any tribe. How many tribes have enough of it for a chief.
+    pub surplus_mean: f32,
+    pub surplus_max: f32,
+    pub chiefdoms: u32,
+    /// People living by a craft, and by arms.
+    pub smiths: u32,
+    pub fighters: u32,
+    /// How unequally food is held inside tribes, 0 to 1, weighted by people.
+    pub gini: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -507,6 +528,7 @@ pub struct Stats {
     pub crackdowns: crate::crackdown::Tally,
     pub turf: crate::turf::Tally,
     pub tribute: crate::tribute::Tally,
+    pub specialists: crate::specialists::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -850,6 +872,8 @@ pub struct World {
     /// Draws for taming and herding, so that a run is the same with and
     /// without them until someone invents it.
     pub herd_rng: ChaCha8Rng,
+    /// Draws for taking people on as specialists, kept apart in the same way.
+    pub specialist_rng: ChaCha8Rng,
     /// Draws for the taste for rich food, kept apart in the same way.
     pub diet_rng: ChaCha8Rng,
     /// And for views on the dead.
@@ -926,6 +950,7 @@ impl World {
             rng,
             restraint_rng: ChaCha8Rng::seed_from_u64(seed ^ RESTRAINT_STREAM),
             herd_rng: ChaCha8Rng::seed_from_u64(seed ^ HERD_STREAM),
+            specialist_rng: ChaCha8Rng::seed_from_u64(seed ^ SPECIALIST_STREAM),
             diet_rng: ChaCha8Rng::seed_from_u64(seed ^ DIET_STREAM),
             ancestor_rng: ChaCha8Rng::seed_from_u64(seed ^ ANCESTOR_STREAM),
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
@@ -1187,6 +1212,13 @@ impl World {
             ate: 0.0,
             defied: 0.0,
             taken: 0.0,
+            patron_taken: 0.0,
+            rank: 0.0,
+            role: None,
+            service: 0.0,
+            retainer_of: None,
+            jobs: 0,
+            crafted: 0.0,
             prestige: 0.0,
             store: 0.0,
             debt: 0.0,
@@ -1407,6 +1439,7 @@ impl World {
             self.tribe.mean_kin_preference = mean_kin_preference;
             life::set_labour(self);
             politics::politics_stage(self);
+            specialists::manage_retainers(self);
             tech::tech_stage(self);
             // Thieves strike before sowing, so a household plans with the grain it
             // still has, and nobody works a field after being put to death.
@@ -1627,7 +1660,7 @@ impl World {
         h
     }
 
-    fn record_year(&mut self) {
+    pub(crate) fn record_year(&mut self) {
         self.note_contact();
         self.borders.push(self.land.owner.clone());
         for t in 0..self.tribes.len() {
@@ -1734,6 +1767,18 @@ impl World {
         let large: Vec<_> = counts.iter().filter(|x| x.0 >= 50).collect();
         let spread = large.iter().filter(|x| x.1 >= 2).count() as f32 / large.len().max(1) as f32;
         let largest = self.tribes.iter().max_by_key(|t| t.members.len());
+        // Outcasts and the dead live under no chief, whatever they had put by.
+        let living: Vec<(&Tribe, f32)> =
+            self.landed().map(|t| (t, self.tribe_population(t).count() as f32)).filter(|x| x.1 > 0.0).collect();
+        let by_people = |f: &dyn Fn(&Tribe) -> f32| {
+            living.iter().map(|&(t, p)| f(t) * p).sum::<f32>() / living.iter().map(|x| x.1).sum::<f32>().max(1.0)
+        };
+        let gini = by_people(&|t| specialists::tribe_gini(self, &t.members));
+        let surplus_mean = by_people(&|t| t.surplus);
+        let surplus_max = living.iter().map(|x| x.0.surplus).fold(0.0, f32::max);
+        let chiefdoms = living.iter().filter(|x| x.0.chiefdom).count() as u32;
+        let doing = |role| self.population().filter(|s| s.role == Some(role)).count() as u32;
+        let (smiths, fighters) = (doing(specialists::Role::Smith), doing(specialists::Role::Fighter));
         self.stats.yearly.push(YearSnapshot {
             year: self.month / 12,
             population: n,
@@ -1781,6 +1826,12 @@ impl World {
             strength_ratio,
             polygynous_men,
             unmarried_men,
+            surplus_mean,
+            surplus_max,
+            chiefdoms,
+            smiths,
+            fighters,
+            gini,
         });
         self.year_hunger = (0.0, 0.0);
     }
@@ -1831,6 +1882,7 @@ mod tests {
             crackdowns: false,
             turf: false,
             tributaries: false,
+            specialists: false,
         };
         World::new(cfg, 5)
     }

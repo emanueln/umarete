@@ -11,7 +11,7 @@ use crate::genes::Trait;
 use crate::land::NO_OWNER;
 use crate::ancestors;
 use crate::culture::{self, Customs};
-use crate::{bosses, crews, outcasts, tribute, turf};
+use crate::{bosses, crews, outcasts, specialists, tribute, turf};
 use crate::{exchange, farm, herds, life, marriage};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
@@ -378,10 +378,31 @@ pub(crate) fn defence(world: &World, t: usize) -> f32 {
         .members
         .iter()
         .map(|&id| world.sim(id))
-        .filter(|s| s.alive && s.is_adult() && !s.sits_out)
+        .filter(|s| s.alive && s.is_adult() && !s.sits_out && !specialists::is_fighter(s))
         .map(|s| social::fighting_power(s, world.tribes[t].customs[culture::DIVISION]))
         .sum();
-    power * turnout * HOME_ADVANTAGE * fort_multiplier(tribe_fort(world, t))
+    (power * turnout + standing_fighters(world, t)) * HOME_ADVANTAGE * fort_multiplier(tribe_fort(world, t))
+}
+
+/// Strength of those in a tribe who live by fighting, who all turn out.
+fn standing_fighters(world: &World, t: usize) -> f32 {
+    let members = world.tribes[t].members.iter().map(|&id| world.sim(id));
+    members.filter(|s| s.alive && !s.sits_out && specialists::is_fighter(s)).map(|s| s.combat_power()).sum()
+}
+
+/// Strength a whole band can expect to attack with, given its own `defence`:
+/// without its home advantage, camp walls or zeal for its own graves.
+pub(crate) fn band(world: &World, t: usize, defence: f32) -> f32 {
+    // Fighters come for their keep, not for the graves.
+    let fighters = standing_fighters(world, t);
+    let turned_out = defence / (HOME_ADVANTAGE * fort_multiplier(tribe_fort(world, t))) - fighters;
+    turned_out / ancestors::stand(ancestors::hold_of_camps(world, &world.tribes[t])) + fighters
+}
+
+/// Strength of a leader's following and the whole `band` together. The
+/// fighters are in both, but come once.
+pub(crate) fn together(world: &World, f: &Factions, leader: usize, band: f32) -> f32 {
+    f.expected[leader] + (band - f.standing(world, leader))
 }
 
 /// Everyone defends their home; cohesion decides how many turn out.
@@ -453,11 +474,7 @@ fn war_stage(world: &mut World, a: usize) {
     // Measured before `activate` swaps this tribe out of `world.tribes`.
     let motives: Vec<Option<(usize, f32)>> = neighbours.iter().map(|&b| land_motive(world, a, b)).collect();
     let own_defence = defence(world, a);
-    // A whole band that attacks takes only its own fighting strength, not its
-    // home advantage, camp walls or zeal for its own graves.
-    let own_band = own_defence
-        / (HOME_ADVANTAGE * fort_multiplier(tribe_fort(world, a)))
-        / ancestors::stand(ancestors::hold_of_camps(world, &world.tribes[a]));
+    let own_band = band(world, a, own_defence);
     let related: Vec<f32> = neighbours.iter().map(|&b| relatedness(world, a, b)).collect();
     let will: Vec<f64> = related.iter().map(|&r| will_to_attack(world.tribes[a].mean_kin_preference, r)).collect();
     let attacker_customs: Vec<Customs> = neighbours.iter().map(|&b| war_customs(world, a, b)).collect();
@@ -511,7 +528,7 @@ fn war_stage(world: &mut World, a: usize) {
         options.push((i, Attack::Raid, raid * will));
         if let Some((cell, want)) = motive {
             // Hunting grounds are taken and held by the whole band.
-            let odds = (attack_strength + own_band + levy(world, Attack::Land(cell), b)) / (guard * resisted).max(1.0);
+            let odds = (together(world, &f, leader_pos, own_band) + levy(world, Attack::Land(cell), b)) / (guard * resisted).max(1.0);
             let fight = LAND_RATE
                 * (0.5 + drive)
                 * want.min(1.5) as f64
@@ -562,14 +579,16 @@ fn war_stage(world: &mut World, a: usize) {
     if matches!(attack, Attack::Conquest | Attack::Land(_)) {
         let turnout = defence_turnout(world.tribe.cohesion) as f64;
         for &id in &f.adults {
-            if !party.contains(&id) && world.rng.gen_bool(turnout) {
+            if !party.contains(&id) && (specialists::is_fighter(world.sim(id)) || world.rng.gen_bool(turnout)) {
                 party.push(id);
             }
         }
     }
     let rallied = std::mem::take(&mut party);
     for id in rallied {
-        if id == leader || !world.sim(id).sits_out && world.rng.gen_bool(culture::fights(world.sim(id), division) as f64) {
+        let s = world.sim(id);
+        let certain = id == leader || !s.sits_out && specialists::is_fighter(s);
+        if certain || !s.sits_out && world.rng.gen_bool(culture::fights(world.sim(id), division) as f64) {
             party.push(id);
         }
     }
@@ -607,7 +626,7 @@ fn war_stage(world: &mut World, a: usize) {
                     (Some(at), from) if !together && from != camp::NO_CAMP => camp::distance(world, at, from),
                     _ => 0,
                 };
-                world.rng.gen_bool(turnout * culture::fights(world.sim(id), division) as f64 / (1.0 + steps as f64))
+                specialists::is_fighter(world.sim(id)) || world.rng.gen_bool(turnout * culture::fights(world.sim(id), division) as f64 / (1.0 + steps as f64))
             })
             .collect()
     };
@@ -1169,6 +1188,7 @@ fn move_sim(world: &mut World, from: usize, to: usize, id: SimId) {
     moving.extend(world.sim(id).carrying);
     world.tribes[from].members.retain(|m| !moving.contains(m));
     world.tribes[to].members.extend(&moving);
+    specialists::release(world, id);
     for p in marriage::spouses(world.sim(id)) {
         if !world.tribes[to].members.contains(&p) {
             marriage::unpair(world, id, p);
@@ -1574,6 +1594,7 @@ mod tests {
             crackdowns: false,
             turf: false,
             tributaries: false,
+            specialists: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -2018,6 +2039,7 @@ mod tests {
             crackdowns: false,
             turf: false,
             tributaries: false,
+            specialists: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();

@@ -9,7 +9,8 @@ use crate::food;
 use crate::genes::Trait;
 use crate::politics::{self, Policy};
 use crate::sim::{Project, SimId};
-use crate::tech::{self, Artifact};
+use crate::specialists;
+use crate::tech::{self, Artifact, Knowledge};
 use crate::world::World;
 use rand::Rng;
 
@@ -31,7 +32,7 @@ const TRAIN_GAIN: f32 = 0.15;
 /// Monthly decay of martial training when not practiced.
 const TRAIN_DECAY: f32 = 0.015;
 /// Food cost of a full month of training exertion, drawn from reserves.
-const TRAIN_FOOD: f32 = 0.12;
+pub const TRAIN_FOOD: f32 = 0.12;
 /// Minimum reserves (starvation at or below this) needed to spend calories training
 /// or building heavy war gear.
 const TRAIN_RESERVE: f32 = -0.15;
@@ -81,12 +82,23 @@ pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
     for (&id, &key) in members.iter().zip(&keys) {
         let s = world.sim(id);
         let share = shares.entry(key).or_default();
-        share.need += food::need(world, id);
+        // Those who live on another's food are counted with whoever feeds them.
+        share.need += food::need(world, id) * (1.0 - s.service);
         share.have += s.store + s.grain + (-s.starvation).max(0.0);
         share.reach += s.foraged * (1.0 - s.away()) * season;
         share.hungry |= s.starvation > 0.0;
     }
-    let chief = world.tribe.chief.filter(|&c| world.sim(c).alive);
+    if world.cfg.specialists {
+        let mut employers: Vec<SimId> = members.iter().filter_map(|&id| world.sim(id).retainer_of).collect();
+        employers.sort_unstable();
+        employers.dedup();
+        for e in employers {
+            if let Some(share) = members.iter().position(|&m| m == e).and_then(|i| shares.get_mut(&keys[i])) {
+                share.need += specialists::wage_bill(world, e);
+            }
+        }
+    }
+    let chief = world.tribe.chief.filter(|&c| world.sim(c).alive && specialists::chiefdom_active(world));
     keys.iter()
         .map(|&key| {
             let share = &shares[&key];
@@ -107,11 +119,13 @@ pub fn heavy_commission_price(artifact: Artifact) -> f32 {
 }
 
 /// Heavy war gear a patron wants built for themself, then a client: something
-/// the recipient knows how to use, lacks, and isn't already having made.
-fn heavy_commission_want(world: &World, payer: SimId, pending: &[(SimId, Artifact)]) -> Option<(SimId, Artifact)> {
+/// the recipient knows how to use, lacks, and isn't already having made, and
+/// that someone who knows `craft` could make.
+fn heavy_commission_want(world: &World, payer: SimId, craft: Knowledge, pending: &[(SimId, Artifact)]) -> Option<(SimId, Artifact)> {
     let s = world.sim(payer);
     let missing = |who: &crate::sim::Sim, a: Artifact| {
         a.is_heavy()
+            && tech::knows(craft, a.tech())
             && tech::knows(who.knows, a.tech())
             && !tech::has(&who.goods, a)
             && !pending.contains(&(who.id, a))
@@ -121,7 +135,7 @@ fn heavy_commission_want(world: &World, payer: SimId, pending: &[(SimId, Artifac
     }
     world.tribe.members.iter().copied().find_map(|client| {
         let c = world.sim(client);
-        if c.patron != Some(payer) || !c.alive || !c.is_adult() || c.is_bound(world.month) {
+        if c.patron != Some(payer) && c.retainer_of != Some(payer) || !c.alive || !c.is_adult() || c.is_bound(world.month) {
             return None;
         }
         Artifact::ALL.into_iter().find(|&a| missing(c, a)).map(|a| (client, a))
@@ -151,10 +165,41 @@ fn heavy_commission_builder(
     skills::best(world, tech::craftsmen(world, s).filter(|&id| qualifies(id)), skills::CRAFTING)
 }
 
+/// Every smith with nothing heavy on hand starts on something for someone they
+/// serve, who pays only for materials.
+fn assign_smiths(world: &mut World, members: &[SimId]) {
+    if !world.cfg.specialists {
+        return;
+    }
+    let mut pending: Vec<(SimId, Artifact)> = members.iter().filter_map(|&id| world.sim(id).project.map(|p| (p.recipient, p.artifact))).collect();
+    let month = world.month;
+    for &smith in members {
+        let s = world.sim(smith);
+        let Some(employer) = s.retainer_of.filter(|_| specialists::is_smith(s) && s.alive && !s.is_bound(month) && s.project.is_none()) else {
+            continue;
+        };
+        let orders = |payer: SimId| {
+            let p = world.sim(payer);
+            if payer == smith || !p.alive || !p.is_adult() || p.is_bound(month) || p.store <= 0.0 || !specialists::serves(world, smith, payer) {
+                return None;
+            }
+            let (recipient, artifact) = heavy_commission_want(world, payer, s.knows, &pending)?;
+            (p.store >= artifact.food_cost()).then_some((payer, recipient, artifact))
+        };
+        let others = members.iter().copied().filter(|&p| p != employer);
+        let Some((payer, recipient, artifact)) = std::iter::once(employer).chain(others).find_map(orders) else { continue };
+        world.sim_mut(payer).store -= artifact.food_cost();
+        world.stats.heavy_commission_food += artifact.food_cost();
+        world.sim_mut(smith).project = Some(Project { artifact, progress: 0.0, recipient, payer: Some(payer) });
+        pending.push((recipient, artifact));
+    }
+}
+
 /// Patrons with food to spare pay a craftsman to make heavy war gear for
 /// themselves or a client. The work is done in free time afterwards.
 fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) {
     let month = world.month;
+    assign_smiths(world, members);
     let mut available: Vec<SimId> = Vec::new();
     let mut pending: Vec<(SimId, Artifact)> = Vec::new();
     for (&id, &w) in members.iter().zip(work) {
@@ -166,7 +211,7 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
             pending.push((p.recipient, p.artifact));
             continue;
         }
-        if s.is_bound(month) || s.starvation > TRAIN_RESERVE {
+        if s.is_bound(month) || s.starvation > TRAIN_RESERVE || s.role.is_some() {
             continue;
         }
         let free = ((1.0 - w) * s.working_month()).max(0.0);
@@ -190,7 +235,7 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
         if !p.alive || !p.is_adult() || p.is_bound(month) {
             continue;
         }
-        let Some((recipient, artifact)) = heavy_commission_want(world, payer, &pending) else { continue };
+        let Some((recipient, artifact)) = heavy_commission_want(world, payer, Knowledge::MAX, &pending) else { continue };
         let price = heavy_commission_price(artifact);
         if world.sim(payer).store < price {
             continue;
@@ -239,7 +284,11 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         if !s0.alive || !s0.is_adult() {
             continue;
         }
-        let free = ((1.0 - w) * s0.working_month()).max(0.0);
+        let (smith, fighter) = (specialists::is_smith(s0), specialists::is_fighter(s0));
+        // Specialists give their trade the time others spend finding food.
+        let free = ((1.0 - w) * s0.working_month()).max(0.0) + specialists::trade_time(s0);
+        // Those who are fed for it need nothing extra put by to work or train.
+        let reserve = if smith || fighter { 0.0 } else { TRAIN_RESERVE };
         let is_farmer = !s0.fields.is_empty() || s0.partner.is_some_and(|p| !world.sim(p).fields.is_empty());
         let project = s0
             .project
@@ -249,6 +298,9 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
                     && (p.payer.is_none() || (world.sim(p.recipient).alive && world.tribe.members.contains(&p.recipient)))
             })
             .or_else(|| {
+                if smith || fighter {
+                    return None;
+                }
                 Artifact::ALL
                     .into_iter()
                     .find(|&a| {
@@ -282,13 +334,14 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         }
         let s = world.sim_mut(id);
         s.skills[crate::skills::FIGHTING] *= 1.0 - TRAIN_DECAY;
+        s.crafted = 0.0;
         let mut free_left = free;
         let mut crafted = 0.0f32;
         let mut finished: Option<(Artifact, SimId, Option<SimId>)> = None;
         if let Some(mut project) = project {
             let artifact = project.artifact;
             let mut progress = project.progress;
-            if free_left > 0.0 && !s.is_bound(month) && s.starvation <= TRAIN_RESERVE {
+            if free_left > 0.0 && !s.is_bound(month) && s.starvation <= reserve {
                 // The better the smith, the less time it takes.
                 let cost = artifact.work_cost();
                 let good = skills::effect(s, skills::CRAFTING);
@@ -302,6 +355,9 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
                 crafted = free_left.min(remaining).min(affordable);
                 progress += crafted * good;
                 free_left -= crafted;
+                if smith {
+                    s.crafted = crafted;
+                }
                 if project.payer.is_none() {
                     s.starvation += food_per_work * crafted;
                 }
@@ -331,7 +387,8 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         let mut fort_built = 0.0f32;
         if free_left > 0.0
             && !s.is_bound(month)
-            && s.starvation <= TRAIN_RESERVE
+            && s.starvation <= reserve
+            && !fighter
             && walls
             && camp != camp::NO_CAMP
             && knows_fort
@@ -342,11 +399,11 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             free_left -= fort_built;
         }
         let mut trained = 0.0f32;
-        if free_left > 0.0 && !s.is_bound(month) && !s.sits_out && s.starvation <= TRAIN_RESERVE {
+        if free_left > 0.0 && !s.is_bound(month) && !s.sits_out && s.starvation <= reserve {
             let fights = culture::fights(s, division);
             let edge = (s.t(Trait::Ambition).max(s.t(Trait::Loyalty)) / 100.0).clamp(0.0, 1.0);
-            let drive = ((0.25 + 0.5 * ferocity + 0.5 * threat) * (0.4 + 0.6 * edge) * fights).clamp(0.0, 1.0);
-            let affordable = ((TRAIN_RESERVE - s.starvation) / TRAIN_FOOD).max(0.0);
+            let drive = if fighter { 1.0 } else { ((0.25 + 0.5 * ferocity + 0.5 * threat) * (0.4 + 0.6 * edge) * fights).clamp(0.0, 1.0) };
+            let affordable = if fighter { free_left } else { ((TRAIN_RESERVE - s.starvation) / TRAIN_FOOD).max(0.0) };
             trained = (free_left * drive).min(affordable);
             if trained > 0.0 {
                 s.skills[crate::skills::FIGHTING] = (s.skills[crate::skills::FIGHTING] + TRAIN_GAIN * trained * (1.0 - s.skills[crate::skills::FIGHTING])).min(1.0);
@@ -369,6 +426,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
                 }
             }
             world.stats.goods_built += 1;
+            world.stats.specialists.heavy_made += smith as u32;
             let k = match artifact {
                 Artifact::Shield => 0,
                 Artifact::Armor => 1,
@@ -384,7 +442,10 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             world.land.fort[camp] = (fort_now + fort_built / camp::FORT_WORK).min(1.0);
             world.stats.fort_time += fort_built as f64;
         }
-        skills::practise(world, id, skills::CRAFTING, crafted);
+        // A smith's whole month at the craft is counted in `skills::month`.
+        if !smith {
+            skills::practise(world, id, skills::CRAFTING, crafted);
+        }
         world.stats.craft_time += crafted as f64;
         world.stats.train_time += trained as f64;
         if is_farmer {
@@ -441,6 +502,7 @@ mod tests {
             crackdowns: false,
             turf: false,
             tributaries: false,
+            specialists: false,
         };
         let mut w = World::new(cfg, 4);
         w.activate(0);

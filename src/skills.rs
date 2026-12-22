@@ -8,6 +8,7 @@
 
 use crate::genes::Trait;
 use crate::sim::{Sim, SimId, ages};
+use crate::specialists;
 use crate::tech;
 use crate::wild;
 use crate::world::World;
@@ -70,7 +71,7 @@ pub fn shares(world: &World, adults: &[SimId], k: usize) -> Vec<f32> {
         return vec![1.0; adults.len()];
     }
     let good: Vec<f32> = adults.iter().map(|&a| effect(world.sim(a), k).powi(LEAN)).collect();
-    let hands: Vec<f32> = adults.iter().map(|&a| world.sim(a).spare_time()).collect();
+    let hands: Vec<f32> = adults.iter().map(|&a| world.sim(a).home_time()).collect();
     let all: f32 = good.iter().zip(&hands).map(|(g, h)| g * h).sum();
     let mean = all / hands.iter().sum::<f32>().max(1e-6);
     good.iter().map(|g| if mean > 0.0 { g / mean } else { 1.0 }).collect()
@@ -135,7 +136,7 @@ pub fn month(world: &mut World, members: &[SimId], work: &[f32]) {
                 herding = f32::max(herding, grown * p.herding);
             }
         }
-        let crafting = if s.tinkering { tech::TINKER_TIME } else { 0.0 };
+        let crafting = if s.tinkering { tech::TINKER_TIME } else { 0.0 } + specialists::practice(s);
         for k in 0..FIGHTING {
             world.sim_mut(id).skills[k] *= 1.0 - FADE;
         }
@@ -201,6 +202,7 @@ mod tests {
             crackdowns: false,
             turf: false,
             tributaries: false,
+            specialists: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);
@@ -216,7 +218,7 @@ mod tests {
         let (mut w, m) = world();
         let id = m[0];
         w.sim_mut(id).skills = [0.0; COUNT];
-        let mut years = |w: &mut World, tinkering: bool| {
+        let years = |w: &mut World, tinkering: bool| {
             let before = w.sim(id).skills[CRAFTING];
             for _ in 0..60 {
                 w.sim_mut(id).tinkering = tinkering;
@@ -254,8 +256,8 @@ mod tests {
     #[test]
     fn usual_experience_works_as_well_as_before_and_masters_better() {
         let (mut w, m) = world();
-        for k in 0..COUNT {
-            w.sim_mut(m[0]).skills[k] = USUAL[k];
+        for (k, usual) in USUAL.into_iter().enumerate() {
+            w.sim_mut(m[0]).skills[k] = usual;
             assert_eq!(effect(w.sim(m[0]), k), 1.0);
         }
         w.sim_mut(m[1]).skills[FARMING] = 0.9;

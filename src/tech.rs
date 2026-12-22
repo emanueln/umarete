@@ -12,6 +12,7 @@ use crate::genes::Trait;
 use crate::marriage;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
+use crate::specialists;
 use crate::wild;
 use crate::world::World;
 use rand::Rng;
@@ -475,6 +476,8 @@ fn commission_builder(world: &World, payer: SimId, recipient: SimId, artifact: A
             && world.tribe.members.contains(&id)
             && knows(c.knows, artifact.tech())
             && !c.tinkering
+            // They work for those they serve, below.
+            && !specialists::is_smith(c)
             && (artifact != Artifact::Woollens || wool_keeper(world, id).is_some())
     };
     skills::best(world, craftsmen(world, s).filter(|&id| qualifies(id)), skills::CRAFTING)
@@ -536,6 +539,55 @@ fn commission_stage(world: &mut World) {
             commission(world, payer, builder, recipient, artifact);
         }
     }
+}
+
+/// Smiths make what those they serve are short of, several things a month. They
+/// have their keep already, so whoever orders something pays only for materials.
+fn smith_stage(world: &mut World) {
+    if !world.cfg.specialists {
+        return;
+    }
+    let material = COMMISSION_PRICE - BUILDER_WAGE;
+    let members = world.tribe.members.clone();
+    let free = |world: &World, id: SimId| world.sim(id).alive && world.sim(id).is_adult() && !world.sim(id).is_bound(world.month);
+    for &smith in &members {
+        let Some(employer) = world.sim(smith).retainer_of.filter(|_| specialists::is_smith(world.sim(smith)) && free(world, smith)) else {
+            continue;
+        };
+        let others = members.iter().copied().filter(|&p| p != employer && p != smith);
+        for payer in std::iter::once(employer).chain(others) {
+            while world.sim(smith).jobs < specialists::SMITH_JOBS
+                && world.sim(payer).store >= material
+                && free(world, payer)
+                && specialists::serves(world, smith, payer)
+                && let Some((recipient, artifact)) = smith_want(world, smith, payer)
+            {
+                world.sim_mut(payer).store -= material;
+                let s = world.sim_mut(smith);
+                s.jobs += 1;
+                s.made = s.made.saturating_add(1);
+                world.sim_mut(recipient).goods[artifact as usize] += 1;
+                world.stats.commissions += 1;
+                world.stats.specialists.light_made += 1;
+            }
+        }
+    }
+}
+
+/// Something light a smith can make for someone, their children, or those they
+/// feed or lead: a tool the user knows how to use, or a garment.
+fn smith_want(world: &World, smith: SimId, payer: SimId) -> Option<(SimId, Artifact)> {
+    let can = world.sim(smith).knows;
+    let below = world.tribe.members.iter().copied().filter(|&id| {
+        let s = world.sim(id);
+        let theirs = s.patron == Some(payer) || s.retainer_of == Some(payer) || s.mother == Some(payer) || s.father == Some(payer);
+        id != payer && theirs && s.alive && s.is_born()
+    });
+    std::iter::once(payer).chain(below).find_map(|id| {
+        let s = world.sim(id);
+        let uses = |a: Artifact| a == Artifact::Clothing || s.is_adult() && knows(s.knows, a.tech());
+        Artifact::ALL.into_iter().find(|&a| !a.is_heavy() && knows(can, a.tech()) && uses(a) && lacks(&s.goods, a)).map(|a| (id, a))
+    })
 }
 
 /// A single unit wears out; a fresh build can be unlucky enough to wear at once.
@@ -622,6 +674,7 @@ pub fn tech_stage(world: &mut World) {
     let members = world.tribe.members.clone();
     for &id in &members {
         world.sims[id as usize].tinkering = false;
+        world.sims[id as usize].jobs = 0;
     }
 
     for &id in &members {
@@ -693,6 +746,7 @@ pub fn tech_stage(world: &mut World) {
         }
     }
 
+    smith_stage(world);
     // A would-be commissioner may hire a knower who still has the month free.
     commission_stage(world);
 
@@ -923,6 +977,7 @@ mod tests {
             crackdowns: false,
             turf: false,
             tributaries: false,
+            specialists: false,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);

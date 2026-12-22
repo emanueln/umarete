@@ -287,8 +287,9 @@ from their network's store. A household weighing whether to farm or herd goes by
 adult, and beginners count on closing half the gap to usual skill.
 
 `food_skill` stays what it was: a born talent for foraging that practice adds to.
-Nobody is given a job, and nobody lives off a craft alone. `--no-skills` leaves
-only fighting to practice. Skill draws no random numbers of its own.
+Most people do a bit of everything. Only where someone has food enough to feed
+another do a few live by a craft or by arms alone (see Specialists). `--no-skills`
+leaves only fighting to practice. Skill draws no random numbers of its own.
 
 ## Farming
 
@@ -914,7 +915,7 @@ shifts with its internal politics (above).
 
 A man may have `1 + floor(custom × standing × 3)` wives, where standing is his
 rank among the tribe's men (0 lowest, 1 highest) by prestige, the food store he
-keeps, his clients, and the chieftaincy. So under a custom of 1 the top man may
+keeps, his clients, his rank (see Leadership), and the chieftaincy. So under a custom of 1 the top man may
 have 4 wives and a man of middling standing 2; under 0.3 only the top sixth of
 men may have a second. Whether an eligible married man looks for another wife
 each month depends on his traits: `0.1 × libido/100 × (0.5 + ambition/200)`, and
@@ -1206,10 +1207,11 @@ ended.
 
 ## Leadership
 
-A tribe **doesn't need a chief**. Without one, each network feeds itself
-and nobody collects tribute.
+A tribe **doesn't need a chief**, and can only have one when it has enough put
+by (see Surplus and chiefdoms). Without one, each network feeds itself and nobody
+collects tribute.
 
-**Claims**: when a tribe has no chief, the strongest network with at least one
+**Claims**: when a chiefdom has no chief, the strongest network with at least one
 client claims the seat. Its root needs no ambition or minimum share of the
 tribe's strength. Every other faction leader then decides whether to resist:
 ambition and grievance push towards resisting, while the claimant's prestige and
@@ -1336,7 +1338,9 @@ network, an independent head the chief's rule. Each month a person's grievance
 fades by 10% and grows by the mean hunger of their following (themselves
 included), by how far their people's preferred customs are from the ones they
 live under, beyond tolerance, and, for independent heads, by 0.3 per unit of food
-the chief took from each of their people last month without giving it back. The chief answers to no one. The conquered start with
+the chief took from each of their people last month without giving it back. The
+hungry, and those who pay, also resent how much better off the one above them is
+(see Rank). The chief answers to no one. The conquered start with
 a grievance of 1. It is one scale at every level: it drives challenges, makes
 lieutenants restless and turns networks against the chief.
 
@@ -1378,6 +1382,110 @@ the tribe, how hard it is for a faction to split, and how readily a leader is
 accepted. Small, kin-dense, intermarried bands score high; large tribes full of
 strangers and aggrieved factions score low. Any link with hardship or success
 has to come out of the simulation itself.
+
+### Surplus and chiefdoms
+
+A chief needs something to be chief of. Each month the simulation takes the food
+and grain put by per living member of the tribe, and folds it into an average
+over about a year (the latest month counting for 1/12). When that reaches **2.0
+months** of food the tribe becomes a chiefdom, and claims, succession, tribute
+and relief work as described here. It stays one until the average falls **below
+1.4**, so a tribe doesn't flip back and forth with every bad month. Outcast
+bands, having no land, never become chiefdoms, and a chiefdom that is driven out
+lapses. A tribe that splits off takes the average with it, but has yet to become
+a chiefdom itself.
+
+Where there is no surplus there is no seat: nobody claims it, and someone who
+beats another in a fight takes no chieftaincy with them. When a chiefdom lapses,
+the reign ends, the last chief and any heir to the seat or concession are
+forgotten (whoever leads next takes over from nobody), tribute stops, and the
+tribe goes by `merit` until it next has a chief. The networks stay as they were,
+each with its head, and the old chief goes on as one of them, keeping whomever
+they can still feed.
+
+### Rank
+
+Power and wealth held for long turn into **rank**, from 0 to 1. Each month a
+chief of a chiefdom closes 1/60 of the gap to 1, and the head of a wealthy
+network 1/60 of the gap to 0.6. A network is wealthy when it has more than one
+member, its head is grown, and its food per person is at least 1.5 times what the
+person in the middle of the tribe has in theirs, and at least 2 months' worth.
+
+Whatever an adult's rank is above what their position can now bring (0 for those
+who hold neither) fades by 1/240 of the excess a month. So it outlasts the seat or
+the fortune by years, but not for ever, and an ex-chief who still heads a wealthy
+network fades towards 0.6.
+
+A child is born with 0.7 times the rank of whichever parent has more. Rank adds up
+to 10 points to a man's standing when it comes to wives, and makes anyone up to
+a quarter more attractive as a patron.
+
+It also sours. Every month the gap between a network's head and the one above
+them (their patron, or else the chief) adds to their grievance:
+
+    0.1 × (hunger + what was taken from them) × gap
+
+where the gap is how much more food the one above has,
+`(theirs - ours) / (theirs + ours + 5)`, plus how much higher their rank is,
+neither counting if it is below nothing. The food is compared per person in the
+network each of them keeps, or for someone who keeps none, what is their own.
+Hunger is that of the head's following. What was taken is a patron's dues or the
+chief's tribute, beyond what came back. The fed who pay nothing don't mind. This
+is the same grievance as any other, so it feeds the same pressing, challenges and
+splits.
+
+### Specialists
+
+A chief, or the head of a wealthy network, can take people on who find no food of
+their own: **smiths** and **standing fighters**. Each is paid **1.15 months** of
+food a month (what an adult eats, and the upkeep of their tools or training), or,
+if more, what they need to eat plus the 0.12 that a full month's training costs,
+so that big fighters don't starve. The pay comes from their employer's store, or
+failing that their grain. It is handed over before anyone shares, gets relief or
+borrows, and they get from their network only what it leaves them short of, so
+nobody is fed twice. The employer's people count the wages among what they have
+to bring in. A specialist leaves fields and herds to the rest of the household,
+and drops whatever they were making for themselves.
+
+Each month an employer who can afford one more has a 1 in 4 chance of taking
+someone on:
+
+| | chief | other wealthy head |
+| --- | --- | --- |
+| most specialists | 5 | 1 |
+| food put by, per specialist counting the new one | 6 | 12 |
+
+A chief also needs their own network to have 2 months of food per person, and a
+tribe takes on at most one specialist for every 8 adults. The employer picks
+from those who camp with them: a smith first, if they have none, being the best
+hand at crafts who knows how to make something, and otherwise the strongest
+person custom lets fight. Anyone not going hungry is picked before someone who
+is. Nobody is taken who is chief, leads a gang, has specialists of their own, is
+sitting out of fights, is the only parent of small children, or, as a fighter,
+still has paid work to finish.
+
+An employer whose store and grain fall below **2.5 months** per specialist lets
+them go one at a time, fighters before a smith and the weakest first. They go
+back to foraging, as good at it as they were. So a bad season can empty the
+chief's household of them at once. A specialist is also released if either of the
+two dies, is taken captive or leaves the tribe, or if the specialist becomes
+chief.
+
+- A **smith** works all month at the craft. They make up to 3 light things a
+  month, tools and clothes, and work on shields, armor and bronze weapons with
+  the time left over, as long as they aren't hungry. They learn by as much of
+  this as they do, and with few orders still keep their hand in for at least a
+  quarter of their time. They serve their employer and those below them, and a
+  chief's smith serves the whole tribe. Whoever orders pays for the materials
+  only, the smith being fed already.
+- A **standing fighter** trains all month, needing nothing extra put by as long
+  as they aren't hungry. They always turn out: for their employer whenever the
+  employer is in a claim or challenge, for their tribe in war, whether attacking
+  or defending, and when a levy is called. In claims and challenges they don't
+  also turn out for a patron.
+
+`--no-specialists` turns off all three of these: a chief needs no surplus, nobody
+has rank, and everyone finds their own food.
 
 ## Food policy and tribute
 
@@ -1693,6 +1801,9 @@ Tribute runs along a line from the biggest camp of whoever pays to that of their
 Each gang (see Bosses) is listed with its boss, its people, those who pay it and
 the last theft it was sent on (`Job`). Only the last is kept, so when time runs fast the page shows some
 thefts, not all.
+
+A tribe's panel also shows whether it is a chiefdom and how much it has put by,
+its smiths and fighters, and how unequally food is held among its adults.
 
 **The same seed gives the same world** in the browser and on the command line, to
 the last bit. That takes two things (see `maths.rs`): `exp`, `powf`, `ln` and

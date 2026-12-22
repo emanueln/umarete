@@ -10,6 +10,7 @@ use crate::culture;
 use crate::heirs;
 use crate::network::{self, Network};
 use crate::social::{self, Factions, kin_join_chance, kin_of};
+use crate::specialists;
 use crate::world::{ChronicleKind, World, people, person};
 use clap::ValueEnum;
 use rand::Rng;
@@ -133,6 +134,7 @@ const PATRON_PRESTIGE: f32 = 0.02;
 const PATRON_PRESTIGE_CAP: usize = 6;
 
 pub fn politics_stage(world: &mut World) {
+    specialists::update_chiefdom(world);
     let factions = Factions::build(world);
     world.tribe.cohesion = social::cohesion(world, &factions);
     // Customs: clients take after their patrons' views, and the ruling network
@@ -146,7 +148,11 @@ pub fn politics_stage(world: &mut World) {
     // Once anyone's place changes, the snapshot is out of date and the rest of
     // the tribe's political month is skipped.
     let mut moved = world.tribe.replaced.take().is_some_and(|last| heirs::walk_out(world, &factions, last));
-    if !moved && world.tribe.chief.is_none() {
+    if !moved && world.tribe.chief.is_none() && !specialists::chiefdom_active(world) {
+        // Too little put by to live under a chief: every network minds itself.
+        world.tribe.seat_heir = None;
+        world.stats.chiefless_months += 1;
+    } else if !moved && world.tribe.chief.is_none() {
         if world.tribe.seat_heir.is_some() {
             moved = succession(world, &factions);
         }
@@ -176,6 +182,7 @@ pub fn politics_stage(world: &mut World) {
         (None, Some(chief)) => Policy::chosen_by(world.sim(chief)),
         (None, None) => Policy::Merit,
     };
+    specialists::update_strata(world);
 }
 
 /// A patron's following is their standing: every free client adds a little
@@ -207,6 +214,8 @@ fn candidates(world: &World, f: &Factions) -> Vec<SimId> {
 fn install_chief(world: &mut World, id: SimId) -> bool {
     let changed = world.sim(id).patron.is_some();
     let (previous, before) = (world.tribe.chief, world.tribe.last_chief);
+    // A chiefdom that fell apart remembers no last chief, but had one.
+    let again = before.is_none() && world.reigns.iter().any(|r| r.0 == world.tribe.id);
     world.tribe.chief = Some(id);
     world.tribe.last_chief = Some(id);
     world.tribe.chief_since = world.month;
@@ -220,6 +229,7 @@ fn install_chief(world: &mut World, id: SimId) -> bool {
         let text = match before.filter(|&p| p != id) {
             Some(p) if world.sim(p).alive => format!("{} took the chief's seat of the {} from {}", person(id), people(tribe), person(p)),
             Some(p) => format!("{} became chief of the {} after {}", person(id), people(tribe), person(p)),
+            None if again => format!("{} became chief of the {}, who had been without one", person(id), people(tribe)),
             None => format!("{} became the first chief of the {}", person(id), people(tribe)),
         };
         world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
@@ -397,8 +407,9 @@ fn resolve_claim(world: &mut World, f: &Factions, r: usize) -> bool {
         counter.push(f.adults[l]);
         counter.extend(f.rally(world, l, &[]));
     }
-    claimant_side.retain(|&id| !world.sim(id).sits_out);
-    counter.retain(|&id| !world.sim(id).sits_out);
+    // Someone's own fighter may be the one they are up against.
+    claimant_side.retain(|&id| !world.sim(id).sits_out && f.pos_of(id).is_none_or(|p| !resisters.contains(&p)));
+    counter.retain(|&id| !world.sim(id).sits_out && id != claimant);
     if counter.is_empty() {
         // Those who object have nobody fit to fight.
         world.stats.claims_accepted += 1;
@@ -573,7 +584,7 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
         for &b in f.clients(f.patron[challenger] as usize) {
             let b = b as usize;
             let chance = world.sim(f.adults[b]).t(Trait::Loyalty) / 100.0 * BROTHERHOOD;
-            if b != challenger && world.rng.gen_bool(chance as f64) {
+            if b != challenger && !f.fights_for(b, boss) && world.rng.gen_bool(chance as f64) {
                 rebels.push(b);
             }
         }
@@ -586,6 +597,8 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
         }
         challenger_allies.extend(f.rally(world, b, &[]));
     }
+    // Someone who keeps fighters may be up against one of them.
+    challenger_allies.retain(|&a| a != boss_id);
     // Factions allied by marriage come to their ally's aid. Alliances are
     // between network heads, so only a side led by one can call on them.
     let side_leaders = [(boss, true), (challenger, false)]
@@ -706,7 +719,7 @@ fn readiness_to_pay(chief: &Sim, head: &Sim, chief_side: f32, own_side: f32) -> 
 /// who is stronger fights them, and a weak one lets it go. Returns whether
 /// anyone's place changed.
 fn tribute_stage(world: &mut World, f: &Factions) -> bool {
-    let Some(chief) = world.tribe.chief.and_then(|c| f.pos_of(c)) else { return false };
+    let Some(chief) = world.tribe.chief.filter(|_| specialists::chiefdom_active(world)).and_then(|c| f.pos_of(c)) else { return false };
     let chief_id = f.adults[chief];
     if !world.sim(chief_id).alive {
         return false;
@@ -789,8 +802,12 @@ fn take_seat(world: &mut World, f: &Factions, winner: usize) {
 }
 
 /// Someone who beat the chief outside a challenge takes the seat, if anyone
-/// follows them. Returns whether they are the chief now.
+/// follows them. Where there is no chief, the tribe must put enough by to live
+/// under one. Returns whether they are the chief now.
 pub(crate) fn seat_winner(world: &mut World, winner: SimId) -> bool {
+    if world.tribe.chief.is_none() && !specialists::chiefdom_active(world) {
+        return false;
+    }
     let f = Factions::build(world);
     if let Some(w) = f.pos_of(winner) {
         take_seat(world, &f, w);
@@ -1145,6 +1162,7 @@ mod tests {
             crackdowns: false,
             turf: false,
             tributaries: false,
+            specialists: false,
         };
         let mut w = World::new(cfg, 42);
         w.activate(0);

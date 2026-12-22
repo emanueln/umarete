@@ -37,6 +37,7 @@ pub mod rest;
 pub mod sim;
 pub mod skills;
 pub mod social;
+pub mod specialists;
 pub mod tech;
 pub mod tribute;
 pub mod turf;
