@@ -299,7 +299,8 @@ impl Sim {
         self.traits[t]
     }
 
-    /// Foraging effort this month, before known techniques: food skill, with
+    /// Foraging effort this month, before known techniques: intelligence (knowing
+    /// the land and what it offers), with
     /// strength and dexterity helping with hunting (0.85x to 1.15x). A month
     /// spent tinkering takes from it, and so do late pregnancy and nursing. How much food it brings in depends on
     /// the land and on everyone else foraging it (see `food::food_stage`).
@@ -309,7 +310,7 @@ impl Sim {
         let hunting = 1.0 + hunting_weight * (0.3 * (self.t(Trait::Strength) + self.t(Trait::Dexterity)) / 200.0 - 0.15);
         let time = if self.tinkering { 1.0 - tech::TINKER_TIME } else { 1.0 };
         let time = time * (1.0 - self.away());
-        let skill = self.t(Trait::FoodSkill) / EFFORT_PER_SKILL * hunting * time * self.labour;
+        let skill = self.t(Trait::Intelligence) / EFFORT_PER_SKILL * hunting * time * self.labour;
         if self.age < ages::FORAGING {
             0.0
         } else if self.age < ages::ADULT {

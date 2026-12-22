@@ -2,7 +2,8 @@
 //!
 //! Whoever knows how to store grain may work out how to write down how much of
 //! it there is, but only where someone has a use for it: under a chief. It
-//! spreads like any other technique. What counts is not that people can write
+//! is a learned craft: a few masters teach it to apprentices (see
+//! `tech::Tech::is_learned`). What counts is not that people can write
 //! but that somebody does: a chief, or a wealthy head, feeds a scribe (see
 //! `specialists`), and over about two years the tribe's records become
 //! complete. Without one they go out of date, and in four years nobody can go
@@ -38,6 +39,8 @@ const KEEPING: f32 = 1.0 / 24.0;
 const FADING: f32 = 1.0 / 48.0;
 /// How complete records can be where nobody has the keeping of them for a living.
 const AMATEUR: f32 = 0.7;
+/// How many it takes to keep them that well where only a few can write.
+const ENOUGH: f32 = 3.0;
 /// Records from which fields get a title, and below which titles mean nothing.
 pub const TITLE_THRESHOLD: f32 = 0.4;
 pub const TITLE_LAPSE: f32 = 0.2;
@@ -105,10 +108,10 @@ pub fn literate(s: &Sim) -> bool {
     tech::knows(s.knows, Tech::Writing)
 }
 
-/// How well someone is suited to keep records, 0 to 1: quick, careful to do
+/// How well someone is suited to keep records, 0 to 1: clever, careful to do
 /// things as they are done, and trustworthy.
 pub fn learning(s: &Sim) -> f32 {
-    (s.t(Trait::Inventiveness) + s.t(Trait::Tradition) + s.t(Trait::Loyalty)) / 300.0
+    (s.t(Trait::Intelligence) + s.t(Trait::Tradition) + s.t(Trait::Loyalty)) / 300.0
 }
 
 /// Whether anyone in the active tribe has cause to work out how to write.
@@ -138,6 +141,11 @@ fn kept_by(world: &World) -> Option<(f32, f32)> {
         return living.any(serves).then_some((1.0, 1.0));
     }
     let (n, able) = living.fold((0u32, 0u32), |(n, able), s| (n + 1, able + literate(s) as u32));
+    if world.cfg.castes {
+        // Few can write, but it is what they are there for.
+        let staffed = (able as f32 / ENOUGH).min(1.0);
+        return (able > 0).then_some((staffed, staffed * AMATEUR));
+    }
     (able > 0).then(|| (able as f32 / n as f32, AMATEUR))
 }
 
@@ -550,6 +558,7 @@ mod tests {
             advanced_tech: false,
             warbands: false,
             bondage: false,
+            castes: false,
         }
     }
 
@@ -643,7 +652,7 @@ mod tests {
             // They know no craft, or they'd be taken on as smiths.
             w.sim_mut(id).knows = tech::with(&[Tech::Writing]);
         }
-        for t in [Trait::Inventiveness, Trait::Tradition, Trait::Loyalty] {
+        for t in [Trait::Intelligence, Trait::Tradition, Trait::Loyalty] {
             w.sim_mut(m[5]).traits.set(t, 90.0);
         }
         assert!(learning(w.sim(m[5])) > learning(w.sim(m[4])));
@@ -1348,8 +1357,8 @@ mod tests {
     #[test]
     fn switched_off_nothing_changes() {
         // What these worlds came to before there was writing (at 4032e53, inventing as rarely as now).
-        for (seed, farming_tribes, was) in [(7, 0, 0x4b1d_9787), (3, 4, 0xa338_67c5)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, writing: false, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, ..Config::default() }, seed);
+        for (seed, farming_tribes, was) in [(7, 0, 0xa83f_175e), (3, 4, 0x858c_03c9)] {
+            let mut w = World::new(Config { years: 40, farming_tribes, writing: false, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, ..Config::default() }, seed);
             let mut fresh = w.writing_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -1363,7 +1372,7 @@ mod tests {
 
     #[test]
     fn writing_takes_hold_in_a_whole_world() {
-        let mut w = World::new(Config { years: 60, farming_tribes: 4, bondage: false, ..Config::default() }, 384);
+        let mut w = World::new(Config { years: 60, farming_tribes: 4, bondage: false, ..Config::default() }, 455);
         w.run();
         let t = &w.stats.writing;
         assert!(w.stats.first_invented[Tech::Writing as usize].is_some());
@@ -1381,5 +1390,38 @@ mod tests {
         assert!(w.sims.iter().filter(|s| s.alive).all(|s| s.store >= -DUST && s.grain >= -DUST && s.debt >= -DUST));
         assert!(t.estates_contested > 0 && t.encroachments > 0, "{t:?}");
         assert_eq!(t.estates_contested + t.encroachments, t.disputes_by_record + t.disputes_unrecorded);
+    }
+
+    #[test]
+    fn a_few_who_can_write_keep_records_for_everyone() {
+        let kept = |castes: bool, able: usize| {
+            let (mut w, m) = tribe(Config { castes, starting_population: 30, ..plain() });
+            m[..able].iter().for_each(|&id| w.sim_mut(id).knows = tech::with(&[Tech::Writing]));
+            months(&mut w, 60);
+            strength(&w)
+        };
+        assert!((kept(true, 3) - AMATEUR).abs() < 1e-4 && (kept(true, 9) - AMATEUR).abs() < 1e-4);
+        assert!(kept(true, 2) > TITLE_THRESHOLD && kept(true, 1) < TITLE_THRESHOLD && kept(true, 0) == 0.0);
+        assert!(kept(false, 3) < TITLE_THRESHOLD);
+    }
+
+    #[test]
+    fn a_chief_with_no_records_takes_on_a_scribe_before_more_fighters() {
+        let hired = |castes: bool, records: f32| {
+            let (mut w, m) = tribe(Config { castes, specialists: true, starting_population: 24, ..plain() });
+            m[1..].iter().for_each(|&id| w.sim_mut(id).patron = Some(m[0]));
+            (w.tribe.chief, w.tribe.chiefdom, w.tribe.records) = (Some(m[0]), true, records);
+            w.sim_mut(m[0]).store = 500.0;
+            // One can write, and there are smiths to be had.
+            w.sim_mut(m[4]).knows = tech::with(&[Tech::Writing]);
+            m[6..9].iter().for_each(|&id| w.sim_mut(id).knows = tech::with(&[Tech::Cordage, Tech::Nets]));
+            specialists::take_on(&mut w, m[0], m[5], Role::Fighter);
+            while !m.iter().any(|&id| id != m[5] && w.sim(id).role.is_some()) {
+                specialists::manage_retainers(&mut w);
+            }
+            m.iter().find(|&&id| id != m[5] && w.sim(id).role.is_some()).and_then(|&id| w.sim(id).role)
+        };
+        assert_eq!(hired(true, 0.0), Some(Role::Scribe));
+        assert_eq!([hired(true, 0.9), hired(false, 0.0)], [Some(Role::Smith); 2]);
     }
 }

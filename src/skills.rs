@@ -4,7 +4,7 @@
 //!
 //! What a skill does is counted against someone of usual experience at that
 //! work, so skill changes who brings in what more than how much there is. Talent stays in the
-//! genes: `food_skill` makes a born forager, inventiveness a quick learner.
+//! genes: intelligence makes a born forager and a quick learner.
 
 use crate::genes::Trait;
 use crate::sim::{Sim, SimId, ages};
@@ -101,7 +101,7 @@ pub fn practise(world: &mut World, id: SimId, k: usize, time: f32) {
     }
     let s = world.sim(id);
     let level = s.skills[k];
-    let mut gain = GAIN[k] * time * (0.5 + s.t(Trait::Inventiveness) / 100.0);
+    let mut gain = GAIN[k] * time * (0.5 + s.t(Trait::Intelligence) / 100.0);
     if !s.is_adult() {
         let parents = [s.mother, s.father].into_iter().flatten().filter(|&p| world.sim(p).alive && world.sim(p).tribe == s.tribe);
         gain *= 1.0 + BESIDE * parents.map(|p| world.sim(p).skills[k] - level).fold(0.0, f32::max);
@@ -210,12 +210,13 @@ mod tests {
             advanced_tech: false,
             warbands: false,
             bondage: false,
+            castes: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);
         let m = w.tribe.members.clone();
         for &id in &m {
-            w.sim_mut(id).traits.set(Trait::Inventiveness, 50.0);
+            w.sim_mut(id).traits.set(Trait::Intelligence, 50.0);
         }
         (w, m)
     }
@@ -243,7 +244,7 @@ mod tests {
     #[test]
     fn quick_minds_and_children_of_the_skilled_learn_faster() {
         let (mut w, m) = world();
-        w.sim_mut(m[1]).traits.set(Trait::Inventiveness, 100.0);
+        w.sim_mut(m[1]).traits.set(Trait::Intelligence, 100.0);
         for &id in &m[..2] {
             practise(&mut w, id, FARMING, 1.0);
         }
@@ -252,7 +253,7 @@ mod tests {
             w.sim_mut(parent).skills[HERDING] = skill;
             let genome = w.sim(parent).genome.clone();
             let child = w.add_sim(genome, Some(parent), None, 120);
-            w.sim_mut(child).traits.set(Trait::Inventiveness, 50.0);
+            w.sim_mut(child).traits.set(Trait::Intelligence, 50.0);
             w.sim_mut(child).tribe = w.sim(parent).tribe;
             practise(&mut w, child, HERDING, 0.5);
             w.sim(child).skills[HERDING]

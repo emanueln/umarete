@@ -18,7 +18,8 @@ const MUTATION_STEP: i16 = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Trait {
-    FoodSkill,
+    /// Learning, lore and reckoning. Coming up with new things is `Inventiveness`.
+    Intelligence,
     Attractiveness,
     Libido,
     Strength,
@@ -40,7 +41,7 @@ pub enum Trait {
 impl Trait {
     pub const COUNT: usize = 15;
     pub const ALL: [Trait; Trait::COUNT] = [
-        Trait::FoodSkill,
+        Trait::Intelligence,
         Trait::Attractiveness,
         Trait::Libido,
         Trait::Strength,
@@ -59,7 +60,7 @@ impl Trait {
 
     pub fn name(self) -> &'static str {
         match self {
-            Trait::FoodSkill => "food_skill",
+            Trait::Intelligence => "intelligence",
             Trait::Attractiveness => "attractiveness",
             Trait::Libido => "libido",
             Trait::Strength => "strength",

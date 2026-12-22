@@ -539,6 +539,7 @@ mod tests {
             advanced_tech: false,
             warbands: false,
             bondage: false,
+            castes: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -968,6 +969,7 @@ mod tests {
             advanced_tech: false,
             warbands: false,
             bondage: false,
+            castes: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -1029,6 +1031,7 @@ mod tests {
             advanced_tech: false,
             warbands: false,
             bondage: false,
+            castes: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

@@ -1836,11 +1836,12 @@ mod tests {
         assert_eq!(all.len(), 3 * culture::COUNT, "each reads differently");
     }
 
-    /// Fingerprints of the last version without any of this (19a2c29, inventing as rarely as now).
+    /// Fingerprints without any of this, taken again when intelligence took the
+    /// place of food skill.
     #[test]
     fn without_belief_the_world_is_as_it_was() {
-        for (seed, before) in [(7, 0x2518b102u32), (11, 0x4ac0c0b0)] {
-            let cfg = Config { years: 40, belief: false, writing: false, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, ..Config::default() };
+        for (seed, before) in [(7, 0xa28c4c35u32), (11, 0x14bdb07e)] {
+            let cfg = Config { years: 40, belief: false, writing: false, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, ..Config::default() };
             let mut w = World::new(cfg, seed);
             for _ in 0..40 * 12 {
                 w.step_month();

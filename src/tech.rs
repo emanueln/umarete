@@ -5,6 +5,12 @@
 //! a technique may build its products, and may teach it, depending on their
 //! traits and who is asking. A technique that nobody alive knows is lost.
 //!
+//! The learned crafts (see `Tech::is_learned`) are not for everyone. A few in
+//! each tribe master them, and take on apprentices to follow them: their own
+//! children, the chief's circle, specialists and the clever before others (see
+//! `apprentice_stage`). Everyone gains by what those few do, and a war or a
+//! plague that kills them takes the craft with it.
+//!
 //! The advanced techniques (see `Tech::is_advanced`) are worked out by rolls of
 //! their own, on `World::advanced_rng`, so that a run is the same with and
 //! without them until someone invents one. They, and the other techniques with
@@ -131,7 +137,7 @@ impl Artifact {
         }
     }
 
-    /// Combat bonus from using this artifact, if its maker knows the craft.
+    /// Combat bonus from using this artifact, for those who can (see `can_use`).
     fn combat(self) -> f32 {
         match self {
             Artifact::SpearThrower => 1.1,
@@ -160,6 +166,11 @@ impl Artifact {
     /// to build; ordinary tools are built in a single crafting month.
     pub fn is_heavy(self) -> bool {
         matches!(self, Artifact::Shield | Artifact::Armor | Artifact::BronzeWeapon | Artifact::IronWeapon)
+    }
+
+    /// Weapons that only a smith can forge, and anyone can wield.
+    pub fn is_metal(self) -> bool {
+        matches!(self, Artifact::BronzeWeapon | Artifact::IronWeapon)
     }
 
     /// Months of full-time free work required to build a heavy artifact.
@@ -203,12 +214,16 @@ pub fn lacks(goods: &[u8; Artifact::COUNT], artifact: Artifact) -> bool {
 }
 
 /// Whether someone has no use for one of these because of something better: a
-/// bronze weapon, if they can handle an iron one and either hold one or could
-/// get it from someone who knows `craft`.
-pub fn superseded(k: Knowledge, goods: &[u8; Artifact::COUNT], artifact: Artifact, craft: Knowledge) -> bool {
-    artifact == Artifact::BronzeWeapon
-        && knows(k, Tech::Ironworking)
-        && (has(goods, Artifact::IronWeapon) || knows(craft, Tech::Ironworking))
+/// bronze weapon, if they hold an iron one or could get one.
+pub fn superseded(goods: &[u8; Artifact::COUNT], artifact: Artifact, iron_to_be_had: bool) -> bool {
+    artifact == Artifact::BronzeWeapon && (has(goods, Artifact::IronWeapon) || iron_to_be_had)
+}
+
+/// Whether someone who knows `k` could put a thing to use. A blade cuts for
+/// whoever holds it, however little they know of smelting. Everything else
+/// takes knowing the craft.
+pub fn can_use(k: Knowledge, artifact: Artifact) -> bool {
+    artifact.is_metal() || knows(k, artifact.tech())
 }
 
 /// What clothes leave of the food a body burns.
@@ -351,6 +366,12 @@ impl Tech {
         )
     }
 
+    /// Whether this is a craft of the few, which takes years at a master's side:
+    /// letters and what is built on them, metal, and building in stone.
+    pub fn is_learned(self) -> bool {
+        matches!(self, Tech::Writing | Tech::Calendar | Tech::Physic | Tech::BronzeWeapon | Tech::Ironworking | Tech::Masonry)
+    }
+
     fn bit(self) -> Knowledge {
         1 << self as u32
     }
@@ -380,10 +401,18 @@ pub fn any_masters(world: &World, people: &[SimId], t: Tech) -> bool {
     world.cfg.advanced_tech && people.iter().map(|&id| world.sim(id)).any(|s| s.is_adult() && masters(world, s, t))
 }
 
-/// How fast someone gets on with walls, monuments and drains, next to one who
-/// is no mason.
+/// Whether a household in the active tribe can go by what a master of a craft
+/// knows: one of its own `adults` or, where the learned serve everyone, anyone's
+/// in the tribe.
+pub fn guided(world: &World, adults: &[SimId], t: Tech) -> bool {
+    any_masters(world, adults, t) || world.cfg.castes && any_masters(world, &world.tribe.members, t)
+}
+
+/// How fast someone in the active tribe gets on with walls, monuments and
+/// drains, next to one who is no mason and has none to direct the work.
 pub fn mason_pace(world: &World, id: SimId) -> f32 {
-    if masters(world, world.sim(id), Tech::Masonry) { MASON_PACE } else { 1.0 }
+    let directed = || world.cfg.castes && any_masters(world, &world.tribe.members, Tech::Masonry);
+    if masters(world, world.sim(id), Tech::Masonry) || directed() { MASON_PACE } else { 1.0 }
 }
 
 /// Share of the usual decay of walls, monuments and drains among some people:
@@ -422,12 +451,12 @@ pub fn source_bonus(k: Knowledge, goods: &[u8; Artifact::COUNT], source: usize) 
     held.fold(snares, |b, a| b * (1.0 + 2.0 * (a.forage() - 1.0)))
 }
 
-/// Combat bonus from the war gear and hunting weapons someone knows how to use.
+/// Combat bonus from the war gear and hunting weapons someone can use.
 /// Nobody fights with a bronze weapon and an iron one at once.
 pub fn combat_bonus(k: Knowledge, goods: &[u8; Artifact::COUNT]) -> f32 {
     Artifact::ALL
         .iter()
-        .filter(|&&a| knows(k, a.tech()) && has(goods, a) && !superseded(k, goods, a, 0))
+        .filter(|&&a| can_use(k, a) && has(goods, a) && !superseded(goods, a, false))
         .map(|&a| a.combat())
         .product()
 }
@@ -464,6 +493,22 @@ const SHARE_RATE: f64 = 0.1;
 /// investment: some seven techniques by the time they are grown, if there are
 /// so many to learn. Much less, and what everyone knows is lost in a few generations.
 const CHILD_LEARN: f64 = 0.15;
+/// Share of a tribe's grown-ups that masters of a learned craft make sure know
+/// it, and the least of them.
+const CASTE_SHARE: f32 = 0.1;
+const CASTE_LEAST: usize = 2;
+/// Monthly chance that a master gives an apprentice a real lesson: while there
+/// are too few masters, when there is only one, and when there are enough but
+/// this one is getting on (from this age) and wants someone to follow them.
+const APPRENTICE_RATE: f64 = 0.18;
+const LONE_MASTER_RATE: f64 = 0.3;
+const SUCCESSOR_RATE: f64 = 0.08;
+const ELDERLY: u32 = 40 * 12;
+/// Youngest age at which anyone is taken on.
+const APPRENTICE_AGE: u32 = 12 * 12;
+/// How clever someone from outside a tribe's elite must be for a foreign master
+/// to teach them a learned craft.
+const PROMISING: f32 = 60.0;
 /// Monthly chance per pair of neighbouring tribes of an occasion to teach across the border.
 const ABROAD_RATE: f64 = 0.1;
 /// Relation gained when someone teaches a neighbouring tribe.
@@ -996,6 +1041,8 @@ pub fn tech_stage(world: &mut World) {
     }
 
     let together = camp::gathered(world);
+    // What nobody picks up in passing.
+    let guarded = guarded(world);
     // Adults teach when the occasion arises: half the time to a relative,
     // otherwise to whoever they happen to be with.
     for &id in &members {
@@ -1014,7 +1061,7 @@ pub fn tech_stage(world: &mut World) {
             continue;
         };
         let (bond, willing) = willingness(world, id, learner);
-        if teach(world, id, learner, willing) {
+        if teach(world, id, learner, willing, guarded) {
             world.stats.taught[bond as usize] += 1;
             if bond != Bond::Kin {
                 world.sim_mut(id).prestige += TEACH_PRESTIGE;
@@ -1043,10 +1090,146 @@ pub fn tech_stage(world: &mut World) {
             continue;
         }
         let care = 0.5 + p.t(Trait::ParentalInvestment) / 100.0;
-        if teach(world, parent, id, (care / 1.5) as f64) {
+        if teach(world, parent, id, (care / 1.5) as f64, guarded) {
             world.stats.child_learned += 1;
         }
     }
+    if world.cfg.castes {
+        apprentice_stage(world);
+    }
+}
+
+/// The crafts that are kept from casual learners.
+fn guarded(world: &World) -> Knowledge {
+    if world.cfg.castes { Tech::ALL.into_iter().filter(|t| t.is_learned()).fold(0, |k, t| k | t.bit()) } else { 0 }
+}
+
+/// How many masters of a learned craft so many grown-ups keep.
+fn caste_size(adults: usize) -> usize {
+    ((CASTE_SHARE * adults as f32).round() as usize).max(CASTE_LEAST).min(adults)
+}
+
+/// Those among some people who know a craft: the grown-ups, and everyone old
+/// enough to have learned it as an apprentice.
+fn holders(world: &World, people: &[SimId], t: Tech) -> (usize, usize) {
+    let known = people.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.age >= APPRENTICE_AGE && knows(s.knows, t));
+    known.fold((0, 0), |(grown, all), s| (grown + s.is_adult() as usize, all + 1))
+}
+
+fn grown_ups(world: &World, people: &[SimId]) -> usize {
+    people.iter().filter(|&&id| world.sim(id).alive && world.sim(id).is_adult()).count()
+}
+
+/// Masters of the learned crafts in the active tribe pass them on: each who is
+/// free and fed may teach an apprentice, as long as there are too few to follow
+/// them. Draws only from `World::caste_rng`, and only where there is a master.
+fn apprentice_stage(world: &mut World) {
+    let members = world.tribe.members.clone();
+    let wanted = caste_size(grown_ups(world, &members));
+    for t in Tech::ALL.into_iter().filter(|t| t.is_learned()) {
+        let (grown, mut all) = holders(world, &members, t);
+        if grown == 0 {
+            continue;
+        }
+        let base = if grown == 1 { LONE_MASTER_RATE } else { APPRENTICE_RATE };
+        let masters: Vec<SimId> = members.iter().copied().filter(|&id| world.sim(id).is_adult() && knows(world.sim(id).knows, t)).collect();
+        for master in masters {
+            let s = world.sim(master);
+            let kept = specialists::is_scribe(s) || specialists::is_priest(s) || specialists::is_smith(s);
+            if !s.alive || s.is_bound(world.month) || s.starvation > TINKER_RESERVE && !kept {
+                continue;
+            }
+            // Youths still learning count, or there would be too many in a few years.
+            let rate = match all {
+                n if n < wanted => base,
+                n if n == wanted && s.age >= ELDERLY => SUCCESSOR_RATE,
+                _ => continue,
+            };
+            if !world.caste_rng.gen_bool(rate) {
+                continue;
+            }
+            let Some(learner) = apprentice(world, &members, master, t) else { continue };
+            let aptitude = 0.35 + 0.55 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0;
+            if world.caste_rng.gen_bool(aptitude) {
+                world.sim_mut(learner).knows |= t.bit();
+                world.sim_mut(master).prestige += TEACH_PRESTIGE;
+                world.stats.apprenticeships += 1;
+                all += 1;
+            }
+        }
+    }
+}
+
+/// Whom a master would rather teach than anyone else in the active tribe, of all
+/// who know enough to begin.
+fn apprentice(world: &World, members: &[SimId], master: SimId, t: Tech) -> Option<SimId> {
+    let able = |id: SimId| {
+        let s = world.sim(id);
+        id != master && s.alive && s.age >= APPRENTICE_AGE && !s.is_bound(world.month) && can_learn(s.knows, t)
+    };
+    let scored = members.iter().copied().filter(|&id| able(id)).map(|id| (promise(world, members, master, id, t), id));
+    scored.reduce(|best, x| if x.0 > best.0 { x } else { best }).map(|(_, id)| id)
+}
+
+/// How much a master wants someone for an apprentice in a craft.
+fn promise(world: &World, members: &[SimId], master: SimId, id: SimId, t: Tech) -> f32 {
+    let (m, s) = (world.sim(master), world.sim(id));
+    let chief = world.tribe.chief;
+    let mut score = 2.5 * s.rank + 2.0 * s.t(Trait::Intelligence) / 100.0;
+    if s.mother == Some(master) || s.father == Some(master) || m.children.contains(&id) {
+        score += 3.0;
+    }
+    if of_the_elite(world, members, chief, id) {
+        score += 1.5;
+    }
+    if follows_trade(s, t) {
+        score += 2.0;
+    }
+    // A chief has use for people of letters close by.
+    if matches!(t, Tech::Writing | Tech::Calendar) && chief.is_some_and(|c| camp::same(world, c, id)) {
+        score += 1.0;
+    }
+    score
+        + match s.age {
+            // The young have the longest use of it.
+            a if a < 25 * 12 => 0.5,
+            a if a < 30 * 12 => 0.25,
+            _ => 0.0,
+        }
+}
+
+/// Whether someone among some people is their chief, close to the chief by
+/// blood or marriage, or the head of a network.
+fn of_the_elite(world: &World, members: &[SimId], chief: Option<SimId>, id: SimId) -> bool {
+    let s = world.sim(id);
+    let heads = || s.patron.is_none() && members.iter().any(|&m| world.sim(m).alive && world.sim(m).patron == Some(id));
+    chief.is_some_and(|c| c == id || social::close_kin(world.sim(c), s)) || heads()
+}
+
+/// Whether someone already lives by the kind of work a learned craft belongs to.
+fn follows_trade(s: &Sim, t: Tech) -> bool {
+    match t {
+        Tech::BronzeWeapon | Tech::Ironworking | Tech::Masonry => specialists::is_smith(s),
+        _ => specialists::is_scribe(s) || specialists::is_priest(s),
+    }
+}
+
+/// The learned crafts a master from elsewhere would not teach someone of tribe
+/// `b`: those it has enough masters of, and all of them unless the learner is
+/// one of its elite, lives by a trade, or is clever enough.
+fn guarded_abroad(world: &World, b: usize, learner: SimId) -> Knowledge {
+    let guarded = guarded(world);
+    if guarded == 0 {
+        return 0;
+    }
+    let (tribe, s) = (&world.tribes[b], world.sim(learner));
+    let trade = specialists::is_scribe(s) || specialists::is_priest(s) || specialists::is_smith(s);
+    if !trade && s.t(Trait::Intelligence) < PROMISING && !of_the_elite(world, &tribe.members, tribe.chief, learner) {
+        return guarded;
+    }
+    let wanted = caste_size(grown_ups(world, &tribe.members));
+    let enough = |t: &Tech| guarded & t.bit() != 0 && holders(world, &tribe.members, *t).1 >= wanted;
+    Tech::ALL.into_iter().filter(enough).fold(0, |k, t| k | t.bit())
 }
 
 /// How willing `teacher` is to show `learner` what they know, and why:
@@ -1069,15 +1252,15 @@ fn willingness(world: &World, teacher: SimId, learner: SimId) -> (Bond, f64) {
 }
 
 /// If the teacher is willing, show the learner one technique they can take
-/// in; curious learners pick it up more easily. Returns whether they learned.
-fn teach(world: &mut World, teacher: SimId, learner: SimId, willing: f64) -> bool {
+/// in, but none of those `guarded`; clever learners pick it up more easily. Returns whether they learned.
+fn teach(world: &mut World, teacher: SimId, learner: SimId, willing: f64, guarded: Knowledge) -> bool {
     if !world.rng.gen_bool(willing.clamp(0.0, 1.0)) {
         return false;
     }
-    let (known, theirs) = (world.sim(teacher).knows, world.sim(learner).knows);
+    let (known, theirs) = (world.sim(teacher).knows & !guarded, world.sim(learner).knows);
     let options: Vec<Tech> = Tech::ALL.into_iter().filter(|&t| knows(known, t) && can_learn(theirs, t)).collect();
     let Some(&t) = options.choose(&mut world.rng) else { return false };
-    let aptitude = 0.3 + 0.5 * world.sim(learner).t(Trait::Inventiveness) as f64 / 100.0;
+    let aptitude = 0.3 + 0.5 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0;
     if world.rng.gen_bool(aptitude) {
         world.sim_mut(learner).knows |= t.bit();
         true
@@ -1090,7 +1273,7 @@ fn teach(world: &mut World, teacher: SimId, learner: SimId, willing: f64) -> boo
 /// learned it.
 pub fn show(world: &mut World, teacher: SimId, learner: SimId, t: Tech) -> bool {
     let (bond, willing) = willingness(world, teacher, learner);
-    let aptitude = 0.3 + 0.5 * world.sim(learner).t(Trait::Inventiveness) as f64 / 100.0;
+    let aptitude = 0.3 + 0.5 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0;
     if !world.rng.gen_bool((willing * aptitude).clamp(0.0, 1.0)) {
         return false;
     }
@@ -1104,7 +1287,8 @@ pub fn show(world: &mut World, teacher: SimId, learner: SimId, t: Tech) -> bool 
 
 /// Teaching across borders: now and then someone meets a member of a
 /// neighbouring tribe that isn't hostile. Generous people who don't favour
-/// their own share what they know, more readily with friends.
+/// their own share what they know, more readily with friends. A learned craft
+/// goes only to those fit for it, in a tribe that is short of masters.
 pub fn share_abroad(world: &mut World) {
     let month = world.month;
     for a in 0..world.tribes.len() {
@@ -1133,7 +1317,8 @@ pub fn share_abroad(world: &mut World) {
             };
             let t = world.sim(teacher);
             let willing = t.t(Trait::Generosity) / 100.0 * (1.0 - t.t(Trait::KinPreference) / 100.0) * (0.5 + relation / 2.0);
-            if teach(world, teacher, learner, willing as f64) {
+            let guarded = guarded_abroad(world, b, learner);
+            if teach(world, teacher, learner, willing as f64, guarded) {
                 world.stats.taught[Bond::Abroad as usize] += 1;
                 world.sim_mut(teacher).prestige += TEACH_PRESTIGE;
                 world.shift_relation(my_id, their_id, TEACH_WARMTH);
@@ -1227,6 +1412,7 @@ mod tests {
             advanced_tech: false,
             warbands: false,
             bondage: false,
+            castes: false,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);
@@ -2199,7 +2385,7 @@ mod tests {
         assert_eq!(combat_bonus(smith, &goods), 1.5);
         goods[Artifact::IronWeapon as usize] = 1;
         assert_eq!(combat_bonus(smith, &goods), 1.75, "never both at once");
-        assert_eq!(combat_bonus(with(&[Tech::BronzeWeapon]), &goods), 1.5, "a looted one is no use to those who don't know iron");
+        assert_eq!(combat_bonus(0, &goods), 1.75, "it cuts as well for those who never saw a forge");
         assert!(!lacks(&goods, Artifact::BronzeWeapon));
         let iron = Artifact::IronWeapon;
         assert_eq!((iron.work_cost(), iron.food_cost(), iron.wear(), iron.is_heavy()), (5.0, 1.9, 1.0 / 180.0, true));
@@ -2226,7 +2412,7 @@ mod tests {
         assert_eq!(make(3.5, true, true), ([0; 4], None), "but not once they have iron");
         assert_eq!(make(0.0, false, false), ([0; 4], None));
 
-        // Patrons order iron too, for whoever can use it, and bronze for the rest.
+        // Patrons order iron too, and bronze where nobody works iron.
         let ordered = |client: Knowledge, maker: Knowledge| {
             let (mut w, m) = late(3);
             w.cfg.war_prep = true;
@@ -2244,7 +2430,9 @@ mod tests {
             (has(Artifact::BronzeWeapon), has(Artifact::IronWeapon))
         };
         assert_eq!(ordered(smith, smith), (0, 1));
-        assert_eq!(ordered(with(&[Tech::BronzeWeapon]), smith), (1, 0));
+        assert_eq!(ordered(0, smith), (0, 1), "whether or not they know how it is made");
+        assert_eq!(ordered(0, with(&[Tech::BronzeWeapon])), (1, 0));
+        assert_eq!(ordered(0, 0), (0, 0));
     }
 
     #[test]
@@ -2287,9 +2475,10 @@ mod tests {
 
     #[test]
     fn switched_off_advanced_techniques_change_nothing() {
-        // What these worlds came to before there were any (at 393bd48, inventing as rarely as now).
-        for (seed, farming_tribes, was) in [(7, 0, 0x76aa_2f3d), (3, 4, 0x1ac9_9c19)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, advanced_tech: false, warbands: false, bondage: false, ..Config::default() }, seed);
+        // What these worlds came to before there were any (at 393bd48, inventing as rarely as now, with intelligence
+        // in the place of food skill).
+        for (seed, farming_tribes, was) in [(7, 0, 0x69b6_4e53), (3, 4, 0x8e06_9fdf)] {
+            let mut w = World::new(Config { years: 40, farming_tribes, advanced_tech: false, warbands: false, bondage: false, castes: false, ..Config::default() }, seed);
             let fresh = w.advanced_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -2310,5 +2499,275 @@ mod tests {
             off.step();
         }
         assert!(found(&on) > 0 && on.month > 12, "found in month {}", on.month);
+    }
+
+    #[test]
+    fn intelligence_learns_and_inventiveness_invents() {
+        let set = |w: &mut World, id: SimId, wits: f32, ideas: f32| {
+            w.sim_mut(id).traits.set(Trait::Intelligence, wits);
+            w.sim_mut(id).traits.set(Trait::Inventiveness, ideas);
+        };
+        // Picking up a technique.
+        let shown = |wits: f32, ideas: f32| {
+            let (mut w, m) = late(2);
+            w.sim_mut(m[0]).traits.set(Trait::Generosity, 100.0);
+            w.sim_mut(m[0]).traits.set(Trait::KinPreference, 0.0);
+            set(&mut w, m[1], wits, ideas);
+            (0..4000).filter(|_| show(&mut w, m[0], m[1], Tech::Cordage)).count() as f32 / 4000.0
+        };
+        assert!((shown(100.0, 0.0) - 0.8).abs() < 0.03 && (shown(0.0, 100.0) - 0.3).abs() < 0.03);
+
+        let (mut w, m) = late(2);
+        w.cfg.skills = true;
+        let (clever, original) = (m[0], m[1]);
+        set(&mut w, clever, 100.0, 0.0);
+        set(&mut w, original, 0.0, 100.0);
+        // Practice, foraging, plants before game, and letters.
+        for id in [clever, original] {
+            w.sim_mut(id).skills = [0.0; skills::COUNT];
+            skills::practise(&mut w, id, skills::FARMING, 1.0);
+        }
+        assert!(close(w.sim(clever).skills[skills::FARMING], 3.0 * w.sim(original).skills[skills::FARMING]));
+        assert!(w.sim(clever).effort(0.0) > 0.0 && w.sim(original).effort(0.0) == 0.0);
+        assert!(wild::gathers(&w, clever) > wild::gathers(&w, original) + 0.1);
+        assert!(close(writing::learning(w.sim(clever)) - writing::learning(w.sim(original)), 1.0 / 3.0));
+        // But new things come to the inventive.
+        assert!(tinker_chance_of(&w, original, 1.0) > 0.0 && invention_chance(0.0, Tech::Bow) == 0.0);
+    }
+
+    /// All that the learned crafts build on, and nothing learned.
+    fn schooled() -> Knowledge {
+        Tech::ALL.into_iter().filter(|t| !t.is_learned()).fold(0, |k, t| k | t.bit())
+    }
+
+    /// Some grown-ups with all the common techniques, who talk shop all day, the
+    /// first of them a master of every learned craft, and their children.
+    fn masters_and_children(castes: bool) -> (World, Vec<SimId>, Vec<SimId>) {
+        let (mut w, m) = late(40);
+        w.cfg.castes = castes;
+        let children: Vec<SimId> = m.iter().map(|&p| child(&mut w, p, 100)).collect();
+        for &id in m.iter().chain(&children) {
+            w.sim_mut(id).knows = schooled();
+            w.sim_mut(id).traits.set(Trait::Generosity, 100.0);
+            w.sim_mut(id).traits.set(Trait::Inventiveness, 0.0);
+        }
+        w.sim_mut(m[0]).knows = with(&Tech::ALL);
+        (w, m, children)
+    }
+
+    #[test]
+    fn learned_crafts_pass_only_from_master_to_apprentice() {
+        let run = |castes: bool| {
+            let (mut w, m, children) = masters_and_children(castes);
+            // With all the time in the world to talk.
+            w.cfg.war_prep = true;
+            for _ in 0..480 {
+                m.iter().for_each(|&id| (w.sim_mut(id).starvation, w.sim_mut(id).free_time) = (-1.0, 1.0));
+                tech_stage(&mut w);
+            }
+            (w, m, children)
+        };
+        let (w, m, children) = run(true);
+        let learned = |ids: &[SimId], t: Tech| ids.iter().filter(|&&id| knows(w.sim(id).knows, t)).count();
+        for t in Tech::ALL.into_iter().filter(|t| t.is_learned()) {
+            assert_eq!(learned(&m, t), 4, "a tenth of them master {}", t.name());
+            assert_eq!(learned(&children, t), 0, "too young");
+        }
+        assert_eq!((w.stats.apprenticeships, w.stats.taught, w.stats.child_learned), (6 * 3, [0; 4], 0), "and nobody any other way");
+        assert!(w.sim(m[0]).prestige >= TEACH_PRESTIGE);
+
+        let (mut w, m, children) = run(false);
+        let able = m.iter().filter(|&&id| writing::literate(w.sim(id))).count();
+        assert!(able > 20, "{able}");
+        assert!(children.iter().any(|&id| writing::literate(w.sim(id))));
+        assert_eq!(w.stats.apprenticeships, 0);
+        assert_eq!(w.caste_rng, World::new(w.cfg.clone(), 5).caste_rng, "no draws");
+        // Everything else spreads as it always did, castes or none.
+        w.cfg.castes = true;
+        assert!(guarded(&w) & schooled() == 0 && guarded(&w) | schooled() == with(&Tech::ALL));
+    }
+
+    #[test]
+    fn masters_choose_their_own_the_great_and_the_clever() {
+        let (mut w, m, children) = masters_and_children(true);
+        let master = m[0];
+        let everyone = w.tribe.members.clone();
+        let pick = |w: &World, t: Tech| apprentice(w, &everyone, master, t);
+        assert!(pick(&w, Tech::Writing).is_some(), "with nobody special about");
+        w.sim_mut(m[5]).traits.set(Trait::Intelligence, 90.0);
+        assert_eq!(pick(&w, Tech::Writing), Some(m[5]));
+        // A chief, whose brother stands above a clever nobody.
+        w.tribe.chief = Some(m[6]);
+        w.sim_mut(m[6]).knows = with(&Tech::ALL);
+        (w.sim_mut(m[6]).mother, w.sim_mut(m[7]).mother) = (Some(children[0]), Some(children[0]));
+        assert_eq!(pick(&w, Tech::Writing), Some(m[7]));
+        // Smiths learn metal and stone, and scribes letters.
+        w.sim_mut(m[8]).role = Some(specialists::Role::Smith);
+        w.sim_mut(m[9]).role = Some(specialists::Role::Scribe);
+        w.sim_mut(m[8]).knows |= Tech::BronzeWeapon.bit();
+        w.sim_mut(m[9]).knows |= Tech::Writing.bit();
+        assert_eq!([Tech::Ironworking, Tech::Masonry, Tech::Calendar, Tech::Physic].map(|t| pick(&w, t)), [m[8], m[8], m[9], m[9]].map(Some));
+        // Before them all their own child, once old enough.
+        assert_ne!(pick(&w, Tech::Writing), Some(children[0]));
+        w.sim_mut(children[0]).age = 13 * 12;
+        assert_eq!(pick(&w, Tech::Writing), Some(children[0]));
+        w.sim_mut(children[0]).knows = 0;
+        assert_ne!(pick(&w, Tech::Writing), Some(children[0]), "who has to know what it builds on");
+        everyone.iter().filter(|&&id| id != master).for_each(|&id| w.sim_mut(id).knows = 0);
+        assert_eq!(pick(&w, Tech::Writing), None);
+    }
+
+    #[test]
+    fn the_old_train_a_successor_and_a_craft_dies_with_its_last_master() {
+        assert_eq!([1, 2, 10, 24, 40, 60, 100].map(caste_size), [1, 2, 2, 2, 4, 6, 10]);
+        let masters_after = |age: u32, bound: bool, hungry: bool| {
+            let (mut w, m, _) = masters_and_children(true);
+            for &id in &m[..4] {
+                w.sim_mut(id).knows = with(&Tech::ALL);
+                w.sim_mut(id).age = age;
+            }
+            for _ in 0..240 {
+                for &id in &m[..4] {
+                    w.sim_mut(id).starvation = if hungry { 0.0 } else { -1.0 };
+                    w.sim_mut(id).bound_until = if bound { u32::MAX } else { 0 };
+                }
+                apprentice_stage(&mut w);
+            }
+            holders(&w, &m, Tech::Writing).1
+        };
+        assert_eq!(masters_after(25 * 12, false, false), 4, "there are enough");
+        assert_eq!(masters_after(50 * 12, false, false), 5, "someone to follow them");
+        assert_eq!([masters_after(50 * 12, true, false), masters_after(50 * 12, false, true)], [4, 4]);
+
+        let (mut w, m, _) = masters_and_children(true);
+        w.sim_mut(m[0]).alive = false;
+        let fresh = w.caste_rng.clone();
+        (0..100).for_each(|_| apprentice_stage(&mut w));
+        assert!(w.stats.apprenticeships == 0 && w.caste_rng == fresh);
+    }
+
+    #[test]
+    fn a_foreign_court_learns_a_craft_it_lacks() {
+        let cfg = Config { castes: true, founding_tribes: 2, starting_population: 20, ..late(1).0.cfg };
+        let mut w = World::new(cfg, 5);
+        let theirs = w.tribes[1].members.clone();
+        for &id in &theirs {
+            w.sim_mut(id).traits.set(Trait::Intelligence, 20.0);
+            w.sim_mut(id).patron = None;
+        }
+        let all = guarded(&w);
+        assert_eq!(guarded_abroad(&w, 1, theirs[3]), all, "nobody in particular");
+        w.sim_mut(theirs[3]).traits.set(Trait::Intelligence, 80.0);
+        w.tribes[1].chief = Some(theirs[4]);
+        assert_eq!([theirs[3], theirs[4]].map(|id| guarded_abroad(&w, 1, id)), [0, 0]);
+        for &id in &theirs[..2] {
+            w.sim_mut(id).knows = with(&[Tech::Writing]);
+        }
+        assert_eq!(guarded_abroad(&w, 1, theirs[3]), with(&[Tech::Writing]), "they have enough who can write");
+        w.cfg.castes = false;
+        assert_eq!(guarded_abroad(&w, 1, theirs[5]), 0);
+    }
+
+    #[test]
+    fn a_whole_people_goes_by_what_its_masters_know() {
+        // The second of four strangers is the master, and the first works alone.
+        let harvest = |castes: bool, t: Tech| {
+            let (mut w, m) = late(4);
+            w.cfg.castes = castes;
+            w.sim_mut(m[1]).knows = with(&[t]);
+            w.sim_mut(m[0]).fields = vec![sown(1)];
+            farm::farm_stage(&mut w);
+            w.sim(m[0]).fields[0].growth
+        };
+        let plain = harvest(true, Tech::Cordage);
+        assert!(close(harvest(true, Tech::Calendar) / plain, 1.1));
+        assert_eq!([harvest(false, Tech::Calendar), harvest(true, Tech::Irrigation)], [plain; 2]);
+
+        let cleared = |castes: bool| {
+            let (mut w, m) = late(4);
+            w.cfg.castes = castes;
+            while !farm::before_sowing(&w) {
+                w.month += 1;
+            }
+            w.sim_mut(m[1]).knows = with(&[Tech::Ironworking]);
+            let s = w.sim_mut(m[0]);
+            (s.knows, s.grain, s.seed) = (with(&[Tech::GrindingStone, Tech::Cultivation]), 10.0, 0.35);
+            farm::farm_stage(&mut w);
+            w.sim(m[0]).fields.iter().map(|f| f.plots).sum::<u32>()
+        };
+        assert_eq!([cleared(false), cleared(true)], [2, 3]);
+
+        let paces = |castes: bool| {
+            let (mut w, m) = builders(false, true);
+            w.cfg.castes = castes;
+            w.sim_mut(m[1]).knows = with(&[Tech::Masonry]);
+            let site = belief::site(&w).expect("a devout people");
+            belief::build(&mut w, m[0], 0.5, site);
+            urban::build(&mut w, m[0], 0.5);
+            (w.cfg.belief, w.cfg.urbanisation, w.sim_mut(m[0]).starvation) = (false, false, -1.0);
+            rest::spend_free_time(&mut w, &m, &[0.5, 1.0, 1.0, 1.0]);
+            [w.land.fort[HOME], w.land.monument[HOME].unwrap().progress, w.land.sanitation[HOME]]
+        };
+        let (directed, alone) = (paces(true), paces(false));
+        for k in 0..3 {
+            assert!(alone[k] > 0.0 && close(directed[k] / alone[k], 1.5), "{directed:?} {alone:?}");
+        }
+    }
+
+    #[test]
+    fn a_smith_arms_warriors_who_know_nothing_of_metal() {
+        let (mut w, m) = late(4);
+        (w.cfg.war_prep, w.cfg.specialists, w.tribe.chiefdom, w.tribe.chief) = (true, true, true, Some(m[0]));
+        w.sim_mut(m[2]).patron = Some(m[0]);
+        w.sim_mut(m[1]).knows = with(&[Tech::BronzeWeapon, Tech::Ironworking]);
+        specialists::take_on(&mut w, m[0], m[1], specialists::Role::Smith);
+        let before = w.sim(m[2]).combat_power();
+        for _ in 0..40 {
+            w.sim_mut(m[0]).store = 50.0;
+            m.iter().for_each(|&id| w.sim_mut(id).starvation = -1.0);
+            rest::spend_free_time(&mut w, &m, &[1.0; 4]);
+        }
+        for id in [m[0], m[2]] {
+            assert!(has(&w.sim(id).goods, Artifact::IronWeapon) && w.sim(id).knows == 0);
+        }
+        w.sim_mut(m[2]).skills[skills::FIGHTING] = 0.0;
+        assert!(close(w.sim(m[2]).combat_power() / before, 1.75));
+    }
+
+    /// Share of the grown-ups who can write, in a world of farmers where one of
+    /// them learned how early on, some decades later.
+    fn literacy(castes: bool) -> (World, f32) {
+        let mut w = World::new(Config { farming_tribes: 4, castes, ..Config::default() }, 9);
+        (0..120).for_each(|_| w.step());
+        let big = w.landed().max_by_key(|t| t.members.len()).expect("someone is left");
+        let first = big.members.iter().copied().find(|&id| {
+            let s = w.sim(id);
+            s.is_adult() && s.age < 30 * 12 && s.bond.is_none() && knows(s.knows, Tech::Granary)
+        });
+        w.sim_mut(first.expect("farmers store grain")).knows |= Tech::Writing.bit();
+        (0..720).for_each(|_| w.step());
+        let adults: Vec<_> = w.population().filter(|s| s.is_adult()).collect();
+        let share = adults.iter().filter(|s| writing::literate(s)).count() as f32 / adults.len() as f32;
+        (w, share)
+    }
+
+    #[test]
+    fn few_can_write_where_letters_are_a_craft_and_most_where_they_are_not() {
+        let ((few, some), (many, most)) = (literacy(true), literacy(false));
+        assert!((0.02..0.17).contains(&some) && most > 0.7, "{some} {most}");
+        assert!(few.stats.apprenticeships > 10 && many.stats.apprenticeships == 0);
+        assert_eq!(many.caste_rng, World::new(many.cfg.clone(), 9).caste_rng, "no draws");
+    }
+
+    #[test]
+    fn a_world_is_the_same_with_castes_until_someone_masters_a_learned_craft() {
+        let start = |castes| World::new(Config { farming_tribes: 4, castes, ..Config::default() }, 3);
+        let (mut on, mut off) = (start(true), start(false));
+        for _ in 0..360 {
+            on.step();
+            off.step();
+        }
+        assert!(on.sims.iter().all(|s| s.knows & with(&Tech::ALL) & !schooled() == 0), "or it would be no fair comparison");
+        assert_eq!((on.fingerprint(), &on.rng, &on.caste_rng), (off.fingerprint(), &off.rng, &off.caste_rng));
     }
 }

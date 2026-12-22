@@ -140,17 +140,22 @@ pub fn heavy_commission_price(artifact: Artifact) -> f32 {
 }
 
 /// Heavy war gear a patron wants built for themself, then a client: something
-/// the recipient knows how to use, lacks, and isn't already having made, and
-/// that someone who knows `craft` could make.
-fn heavy_commission_want(world: &World, payer: SimId, craft: Knowledge, pending: &[(SimId, Artifact)]) -> Option<(SimId, Artifact)> {
+/// the recipient can use, lacks, and isn't already having made, and that there
+/// is someone to make for them.
+fn heavy_commission_want(
+    world: &World,
+    payer: SimId,
+    made_for: impl Fn(SimId, Artifact) -> bool,
+    pending: &[(SimId, Artifact)],
+) -> Option<(SimId, Artifact)> {
     let s = world.sim(payer);
     let missing = |who: &crate::sim::Sim, a: Artifact| {
         a.is_heavy()
-            && tech::knows(craft, a.tech())
-            && tech::knows(who.knows, a.tech())
+            && tech::can_use(who.knows, a)
             && !tech::has(&who.goods, a)
-            && !tech::superseded(who.knows, &who.goods, a, craft)
             && !pending.contains(&(who.id, a))
+            && made_for(who.id, a)
+            && !tech::superseded(&who.goods, a, a.is_metal() && made_for(who.id, Artifact::IronWeapon))
     };
     if let Some(a) = Artifact::ALL.into_iter().find(|&a| missing(s, a)) {
         return Some((payer, a));
@@ -205,7 +210,7 @@ fn assign_smiths(world: &mut World, members: &[SimId]) {
             if payer == smith || !p.alive || !p.is_adult() || p.is_bound(month) || p.store <= 0.0 || !specialists::serves(world, smith, payer) {
                 return None;
             }
-            let (recipient, artifact) = heavy_commission_want(world, payer, s.knows, &pending)?;
+            let (recipient, artifact) = heavy_commission_want(world, payer, |_, a| tech::knows(s.knows, a.tech()), &pending)?;
             (p.store >= artifact.food_cost()).then_some((payer, recipient, artifact))
         };
         let others = members.iter().copied().filter(|&p| p != employer);
@@ -241,7 +246,7 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
             continue;
         }
         let self_target = Artifact::ALL.into_iter().any(|a| {
-            a.is_heavy() && tech::knows(s.knows, a.tech()) && !tech::has(&s.goods, a) && !tech::superseded(s.knows, &s.goods, a, s.knows)
+            a.is_heavy() && tech::knows(s.knows, a.tech()) && !tech::has(&s.goods, a) && !tech::superseded(&s.goods, a, tech::knows(s.knows, tech::Tech::Ironworking))
         });
         if !self_target {
             available.push(id);
@@ -250,6 +255,7 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
     if available.is_empty() {
         return;
     }
+    let able = available.iter().fold(0, |k: Knowledge, &id| k | world.sim(id).knows);
     for &payer in members {
         if available.is_empty() {
             break;
@@ -258,7 +264,12 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
         if !p.alive || !p.is_adult() || p.is_bound(month) {
             continue;
         }
-        let Some((recipient, artifact)) = heavy_commission_want(world, payer, Knowledge::MAX, &pending) else { continue };
+        // Those who know a craft count on someone being free for it, but a blade
+        // is only worth asking for where there is a smith to turn to.
+        let smith_for = |recipient: SimId, a: Artifact| {
+            !a.is_metal() || tech::knows(able, a.tech()) && heavy_commission_builder(world, payer, recipient, a, &available).is_some()
+        };
+        let Some((recipient, artifact)) = heavy_commission_want(world, payer, smith_for, &pending) else { continue };
         let price = heavy_commission_price(artifact);
         if world.sim(payer).store < price {
             continue;
@@ -325,7 +336,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             .filter(|p| {
                 tech::knows(s0.knows, p.artifact.tech())
                     // Bronze already begun is dropped only once they hold iron.
-                    && (p.payer.is_some() || !tech::has(&s0.goods, p.artifact) && !tech::superseded(s0.knows, &s0.goods, p.artifact, 0))
+                    && (p.payer.is_some() || !tech::has(&s0.goods, p.artifact) && !tech::superseded(&s0.goods, p.artifact, false))
                     && (p.payer.is_none() || (world.sim(p.recipient).alive && world.tribe.members.contains(&p.recipient)))
             })
             .or_else(|| {
@@ -338,7 +349,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
                         a.is_heavy()
                             && tech::knows(s0.knows, a.tech())
                             && !tech::has(&s0.goods, a)
-                            && !tech::superseded(s0.knows, &s0.goods, a, s0.knows)
+                            && !tech::superseded(&s0.goods, a, tech::knows(s0.knows, tech::Tech::Ironworking))
                             && !pending.contains(&(id, a))
                     })
                     .map(|artifact| Project { artifact, progress: 0.0, recipient: id, payer: None })
@@ -559,6 +570,7 @@ mod tests {
             advanced_tech: false,
             warbands: false,
             bondage: false,
+            castes: false,
         };
         let mut w = World::new(cfg, 4);
         w.activate(0);

@@ -9,6 +9,8 @@ The best fighters gather warbands that drill, raid and share the spoils, and can
 their captain to the chief's seat.
 War captives become slaves, debtors and thieves work off what they owe, and some slave women
 are kept as concubines; the bound may be sold, freed, run away or revolt.
+Writing, metalwork, masonry, the calendar and physic stay with a few masters and their
+apprentices, who serve the whole tribe.
 Run it many times and watch which individual and cultural traits win out.
 
 See [DESIGN.md](DESIGN.md) for how the simulation works.
@@ -78,6 +80,9 @@ cargo run --release -- --no-writing
 
 # No pottery, irrigation, plow, masonry, wheel, calendar, physic or ironworking
 cargo run --release -- --no-advanced-tech
+
+# Writing, metalwork, masonry, the calendar and physic spread like any other technique
+cargo run --release -- --no-castes
 
 # Nobody swears themselves to a captain: no warbands, their raids, or captains who rise to be chief
 cargo run --release -- --no-warbands

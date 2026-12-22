@@ -97,6 +97,8 @@ const HIRE_RATE: f64 = 0.25;
 const CHIEFS_RETAINERS: usize = 5;
 const HEADS_RETAINERS: usize = 1;
 const ADULTS_EACH: usize = 8;
+/// Records below which a chief is in a hurry to find a scribe.
+const FEW_RECORDS: f32 = 0.5;
 /// Fighters a captain wants before a second specialist of any other kind.
 const RETINUE: usize = 2;
 /// Relation below which a specialist let go does not try a neighbouring tribe.
@@ -548,13 +550,18 @@ fn hire(world: &mut World, members: &[SimId], kept: &BTreeMap<SimId, Vec<SimId>>
         let first = if world.tribe.customs[culture::FAITH] >= belief::DEVOUT { priest.or(smith) } else { smith.or(priest) };
         let scribe = || if has.iter().any(|&r| is_scribe(world.sim(r))) { None } else { best_scribe(world, members, employer) };
         let first = first.or_else(|| scribe().map(|id| (id, Role::Scribe)));
+        // Where few can write, a chief with no records to speak of and someone to
+        // keep them takes them on second, before anyone else gets the place.
+        let lacks_records = world.cfg.castes && world.tribe.chief == Some(employer) && !has.is_empty() && world.tribe.records < FEW_RECORDS;
+        let clerk = if lacks_records { scribe().map(|id| (id, Role::Scribe)) } else { None };
+        let first = clerk.or(first);
         let fighter = || best_fighter(world, members, employer).map(|id| (id, Role::Fighter));
         // A captain keeps some of their own people under arms before looking for
         // more of any other kind; one who can feed but one feeds a fighter.
         let armed = has.iter().filter(|&&r| is_fighter(world.sim(r))).count();
         let one = world.tribe.chief != Some(employer);
         let arms = armed < RETINUE && (one || !has.is_empty()) && warbands::led_by(world, employer).is_some();
-        let first = if arms { fighter().or(first) } else { first };
+        let first = if arms && clerk.is_none() { fighter().or(first) } else { first };
         let chosen = first.or_else(fighter);
         let Some((id, role)) = chosen else { continue };
         take_on(world, employer, id, role);
@@ -892,6 +899,7 @@ mod tests {
             advanced_tech: false,
             warbands: false,
             bondage: false,
+            castes: false,
         }
     }
 
@@ -1954,8 +1962,9 @@ mod tests {
 
     #[test]
     fn switched_off_nothing_changes() {
-        // What these worlds came to before there were specialists (at 9265b89, inventing as rarely as now).
-        for (seed, was) in [(7, 0x208a_1dd4), (11, 0x3fc8_f616)] {
+        // What these worlds came to before there were specialists (at 9265b89, inventing as rarely as now, with intelligence
+        // in the place of food skill).
+        for (seed, was) in [(7, 0x01a7_aaf9), (11, 0x8a62_02e4)] {
             let mut w = World::new(Config { years: 40, ..before() }, seed);
             let mut fresh = w.specialist_rng.clone();
             w.run();

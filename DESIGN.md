@@ -15,7 +15,7 @@ Fifteen traits:
 
 | Trait | Effect |
 | --- | --- |
-| `food_skill` | Food gathered per month |
+| `intelligence` | Knowing the land and what it offers (all foraging effort, and aptitude at small game and plants); how fast practice builds skill (0.5x to 1.5x); picking up techniques from others; keeping records; being taken on as an apprentice |
 | `attractiveness` | Mate choice; appeal in votes |
 | `libido` | Lowers how picky a sim is about partners; the couple's libido raises the chance to conceive |
 | `strength` | Hunting (more food); duel damage; combat power. Costs food (metabolism) |
@@ -27,7 +27,7 @@ Fifteen traits:
 | `parental_investment` | Food held back for one's own children; spacing between births |
 | `fertility` | Chance to conceive (0.5x to 1.5x), but a faster-ageing body |
 | `kin_preference` | Favour relatives as patrons, in votes, in fights and in sharing; kin-first chiefs; less teaching of outsiders and less welcome for refugees; a kin-centred tribe attacks related tribes less, and fights them more gently and strangers more fiercely, and a relative among the attackers may save a defeated person |
-| `inventiveness` | Tinkering (time and food) for a tiny chance of inventing a technique; picking up techniques from others; how fast practice builds skill (0.5x to 1.5x) |
+| `inventiveness` | Tinkering (time and food) for a tiny chance of inventing a technique: original breakthroughs, not learning what others know |
 | `tradition` | How closely a child's views of the customs keep to their parents': at 0 they stray by up to ±0.3, at 100 not at all |
 | `dimorphism` | Expressed only in men: +0.4 strength per point. Women carry and pass it on |
 
@@ -103,8 +103,8 @@ a camp that moves to fresh ground does. Big game has only its slow stock.
 
 **Splitting the month**: everyone divides their foraging time between the three by
 the square of how well each has paid lately, times how good they are at it, times
-custom. Strength and dexterity help with big game, dexterity and food skill with
-small game, food skill with plants. Division of labour turns men towards big game
+custom. Strength and dexterity help with big game, dexterity and intelligence with
+small game, intelligence with plants. Division of labour turns men towards big game
 and women towards plants. Each tool serves one source, where it helps twice as
 much as listed under Technology: spear-throwers and bows for big game, nets and
 cordage for small game, grinding stones for plants. So better hunters and better
@@ -353,7 +353,7 @@ Everyone has a skill from 0 to 1 at **hunting, gathering, farming, herding,
 crafting, healing** and **fighting**. Fighting is built by training for war, as
 above. The others grow with the time spent on them: a full month teaches 1/60 of
 what is left to learn (1/15 for crafts and healing, which are done now and then),
-from 0.5x to 1.5x of that by inventiveness. All of them fade by 1/240 a month.
+from 0.5x to 1.5x of that by intelligence. All of them fade by 1/240 a month.
 Children learn from the age they start foraging, faster the better a parent is at
 it, and help with their parents' fields and herds. Founders start out as usual
 foragers and know nothing of the rest.
@@ -379,7 +379,7 @@ wages. A sick person with no healer at home calls the best in camp, for 0.1 food
 from their network's store. A household weighing whether to farm or herd goes by its best
 adult, and beginners count on closing half the gap to usual skill.
 
-`food_skill` stays what it was: a born talent for foraging that practice adds to.
+`intelligence` is the born talent for foraging that practice adds to.
 Most people do a bit of everything. Only where someone has food enough to feed
 another do a few live by a craft or by arms alone (see Specialists). `--no-skills`
 leaves only fighting to practice. Skill draws no random numbers of its own.
@@ -1197,25 +1197,77 @@ from the land itself.
 | cultivation | grinding stone | The household can farm (see Farming) |
 | animal husbandry | spear-thrower, cordage | The household can keep animals (see Herding) |
 | granaries | cultivation | The household's grain spoils at 1% a month |
-| writing | granaries | Those who know it can keep records, as scribes under a chief (see Writing and property). Only worked out in a chiefdom |
+| writing | granaries | Those who know it can keep records, as scribes under a chief (see Writing and property). Only worked out in a chiefdom. Learned craft |
 | shield | cordage | Heavy war gear (1.5 months free time, 0.5 food): +20% combat power while held |
 | armor | sewn clothing | Heavy war gear (2.5 months free time, 0.9 food): +30% combat power while held |
-| bronze weapon | grinding stone, smoking and drying | Heavy war gear (4.0 months free time, 1.5 food): +50% combat power while held |
+| bronze weapon | grinding stone, smoking and drying | Heavy war gear (4.0 months free time, 1.5 food): +50% combat power while held, by anyone. Learned craft |
 | fortifications | grinding stone | A camp palisade (4.0 work-months of free time at full, no extra food): +30% defending combat power while full; weathers 1% a month. Villages and towns can build higher (see Settlements) |
 | sanitation | granaries | Those who know it give free time to their settlement's drains (see Settlements). Only worked out in a village or town |
 | pottery | grinding stone, controlled fire | A household with a potter loses 30% less grain to spoilage; other stores lose up to 30% less, by the share of the tribe's adults who know it |
 | irrigation | cultivation, granaries | A household's fields yield 10% more, and a dry year harms them only 40% as much |
 | plow | cultivation, animal husbandry | A household with at least one head of cattle spends 0.15 of an adult's month on a growing plot instead of 0.25 |
-| masonry | fortifications, granaries | A mason raises walls, monuments and drains 1.5x as fast. With one among its adults, a tribe's walls, and the monuments on its land, decay half as fast; so do drains on its land or where its people camp |
+| masonry | fortifications, granaries | Learned craft. A mason raises walls, monuments and drains 1.5x as fast, and so does everyone else in a tribe with a grown mason to direct them. With one among its adults, a tribe's walls, and the monuments on its land, decay half as fast; so do drains on its land or where its people camp |
 | wheel | cordage, grinding stone | An adult who knows it can carry 4.5 months of food instead of 3. Losses on the way are halved: gifts to partners when the giver knows it, tribute and spoils when an adult of the carrying tribe does |
-| calendar | writing, granaries | A household's fields yield 10% more; fresh rites bind a tribe 25% more if one of its adults knows it |
-| physic | herbal medicine, writing | In a physician's care the danger of a sickness is x0.55 instead of x0.75, before the healer's skill. Physicians are chosen over other healers |
-| ironworking | bronze weapon, controlled fire | Iron weapons, heavy war gear (5.0 months free time, 1.9 food): +75% combat power while held. Crafting and heavy work go 25% faster, and a household can clear 3 new plots a year instead of 2 |
+| calendar | writing, granaries | Learned craft. A household's fields yield 10% more (one grown keeper in the tribe serves every household); fresh rites bind a tribe 25% more if one of its adults knows it |
+| physic | herbal medicine, writing | Learned craft. In a physician's care the danger of a sickness is x0.55 instead of x0.75, before the healer's skill. Physicians are chosen over other healers |
+| ironworking | bronze weapon, controlled fire | Learned craft. Iron weapons, heavy war gear (5.0 months free time, 1.9 food): +75% combat power while held, by anyone. Those who know it craft and do heavy work 25% faster; with one grown ironworker in the tribe every household can clear 3 new plots a year instead of 2 |
 
 An **iron weapon** replaces a bronze one: nobody gets the bonus of both, and
-someone who can work iron and holds one, or can make it, no longer builds bronze.
-In a household, one adult who knows irrigation, the plow, calendar or
-ironworking is enough.
+someone who holds iron, or can get it, no longer has bronze made. Anyone can
+wield a metal weapon, however little they know of smelting, but only someone who
+knows the craft can forge one: for themself, or on commission, so a blade is
+ordered only where there is a smith to turn to. Other gear still takes knowing
+the craft to use.
+In a household, one adult who knows irrigation or the plow is enough. For the
+calendar and clearing with iron, one grown master anywhere in the tribe is
+enough (under `--no-castes`, one adult of the household).
+
+### Learned crafts
+
+Six techniques are **learned**: writing, calendar, physic, bronze weapon,
+ironworking and masonry (`Tech::is_learned`). A few in each tribe master them,
+and a war or a plague that kills those few takes the craft with it.
+
+They are **not picked up casually**: neither adult-to-adult teaching nor parents
+teaching children passes them on. They are handed down by **apprenticeship**:
+
+- A tribe aims for masters numbering **10%** of its adults (rounded), at least 2
+  and never more than its adults. Everyone aged 12 or over who knows the craft
+  counts, youths still learning included, as long as at least one grown master
+  is left to teach.
+- Each month each grown master who is not bound, and is fed (0.3 months of food
+  in reserve, unless a scribe, priest or smith), may give a lesson: a 0.18
+  chance while the tribe is short (0.3 if there is only one grown master). When
+  it has just enough, a master of 40 or over still teaches, at 0.08, to leave a
+  successor.
+- The apprentice is taken from those of the tribe aged 12 or over, not bound, who
+  have the prerequisites, and is the one who scores highest: `2.5 × rank + 2 ×
+  intelligence / 100`, plus 3 for the master's own child, 1.5 for the elite (the
+  chief, the chief's close kin, heads of networks), 2 for one who already lives
+  by the trade (smiths for bronze, ironworking and masonry; scribes and priests
+  for the rest), 1 for living in the chief's camp (writing and calendar only),
+  and 0.5 under age 25 or 0.25 under 30.
+- The lesson takes with a chance of `0.35 + 0.55 × intelligence / 100`. The
+  master gains teaching prestige. Lessons draw their own random numbers, and the
+  report counts them.
+
+**Across borders** a learned craft goes only to someone who is of the other
+tribe's elite, a scribe, priest or smith, or has intelligence 60 or more, and
+only while that tribe has fewer than its target of masters.
+
+**The few serve everyone**, so a tribe needs no mass literacy or metallurgy:
+
+- anyone can wield a bronze or iron weapon a smith has made, or commission one;
+- a single grown master of the calendar, ironworking or masonry serves the whole
+  tribe: when to sow, iron axes for clearing, and directing the building;
+- a chief whose records are below 0.5 takes on a scribe ahead of other hires (see
+  Specialists);
+- with `--no-specialists`, three literate adults keep records as well as anyone
+  (see Writing and property).
+
+`--no-castes` lifts all of this: the six spread like any other technique, and the
+tribe-wide service, the scribe priority and the three-writer rule go with it.
+Metal weapons can still be wielded by anyone.
 
 The **advanced techniques** (pottery to ironworking above) have an invention
 roll of their own. Someone who tinkers makes one extra roll, on top of whatever
@@ -1319,7 +1371,8 @@ that isn't hostile, and teaches with a chance of `generosity × (1 -
 kin_preference)`, higher for friends. Children pick things up from their
 parents, more often the more the parent invests in them and the more free time
 their parents have. A learner takes in one
-technique per lesson, with a chance of `0.3 + 0.5 × inventiveness / 100`.
+technique per lesson, with a chance of `0.3 + 0.5 × intelligence / 100`. The
+learned crafts are left out of these lessons (see Learned crafts).
 A child has such a lesson in up to 15% of months, more with parents who have time, and so grows up
 with some seven techniques if there are that many to learn. What the parents know mostly
 lives on: about 9 in 10 adults know cordage. With a fifth as many lessons,
@@ -1396,7 +1449,7 @@ depletion each source works the same way, with its own effort and ceiling (see W
 food that runs out).
 
 Food comes from the land, with diminishing returns. Each forager puts in
-**effort**: food skill, adjusted 0.85x to 1.15x by strength and dexterity
+**effort**: intelligence, adjusted 0.85x to 1.15x by strength and dexterity
 (hunting), times the bonuses of cordage and the tools they hold and know how to
 use, less any time spent tinkering or crafting. An
 average adult puts in several times what the land gives back per head. The
@@ -1759,14 +1812,16 @@ from those who camp with them: a smith first, if they have none, being the best
 hand at crafts who knows how to make something; then a priest, if they have none
 and the tribe's devotion is at least 0.3, being whoever of the tribe's faith is
 most given to it; then a scribe, if they have none and the tribe is a chiefdom,
-being whoever can write and is best suited to it (the mean of inventiveness,
+being whoever can write and is best suited to it (the mean of intelligence,
 tradition and loyalty), with no paid work still to finish; and otherwise the
 strongest person custom lets fight. A tribe
 with devotion of 0.6 or more looks for a priest before a smith. Anyone not going hungry is picked before someone who
 is. Nobody is taken who is chief, leads a gang, has specialists of their own, is
 sitting out of fights, is the only parent of small children, or, as a fighter,
 still has paid work to finish. A warband's captain is never taken on, and keeps
-fighters of their own first (see Warbands).
+fighters of their own first (see Warbands). Unless `--no-castes`, a chief who
+already has a specialist but no scribe, and whose records are below 0.5, takes a
+scribe next if one is to be had, ahead of a smith, priest or fighter.
 
 An employer whose store and grain fall below **2.5 months** per specialist lets
 them go one at a time: fighters first, the weakest before the rest, then a priest,
@@ -2178,16 +2233,18 @@ prestige; a refusal adds to the parent's grievance as much as the child lacks.
 
 ### Writing and property
 
-Writing is a technique (see Technology): it spreads by teaching like any other,
-and is lost when nobody alive knows it. What matters is that somebody keeps
+Writing is a learned craft (see Technology): masters pass it to apprentices
+(under `--no-castes` it spreads by teaching like any other), and it is lost when
+nobody alive knows it. What matters is that somebody keeps
 records. Each tribe has `records`, from 0 (none) to 1 (complete and up to date),
 updated monthly:
 
 - With specialists, a grown **scribe** who can write, is in service and is not
   tied up adds 1/24, so records are complete after two years.
-- With `--no-specialists`, the adults who can write keep them together: a month
-  adds 1/24 times their share of the tribe's adults, up to 0.7. No chiefdom is
-  needed for the keeping.
+- With `--no-specialists`, the adults who can write keep them together. Let `s`
+  be their number / 3, at most 1: a month adds `s / 24`, up to `0.7 × s`. With
+  `--no-castes` too, a month instead adds 1/24 times their share of the tribe's
+  adults, up to 0.7. No chiefdom is needed for the keeping.
 - A month with nobody to keep them takes 1/48 off: complete records are gone in
   four years. Outcast bands keep none, and a band that splits off starts at 0.
 
@@ -2541,7 +2598,9 @@ captain's camp, gold-tipped when the captain is chief, and a tribe's panel lists
 its warbands: who leads each, how many, their cohesion, raids and battles won. A
 tribe's panel also has a **Bondage** row: its slaves, the concubines among them,
 and the indentured, who work off a debt or a fine (see Bondage). A
-view only reads the world. Raids, fights over land and
+view only reads the world. A tribe's "Know how to" lists
+what at least a fifth of its adults know, and any learned craft that at least
+one adult knows. Raids, fights over land and
 conquests are chronicled with where the attackers set out from and where they
 fell (`Battle`), so the page can show them.
 

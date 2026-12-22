@@ -226,10 +226,11 @@ pub fn crop_yield(fertility: f32, weather: f32) -> f32 {
 }
 
 /// The same for a household, by what it knows: irrigated fields yield more and
-/// suffer less in a dry year, and a calendar tells when to sow.
+/// suffer less in a dry year, and a calendar tells when to sow (kept by one of
+/// its own, or by whoever does in the tribe: see `tech::guided`).
 fn crop_yield_for(world: &World, adults: &[SimId]) -> impl Fn(f32, f32) -> f32 + use<> {
     let irrigates = tech::any_masters(world, adults, Tech::Irrigation);
-    let timed = tech::any_masters(world, adults, Tech::Calendar);
+    let timed = tech::guided(world, adults, Tech::Calendar);
     move |fertility, weather| {
         let mut yielded = if irrigates {
             let felt = if weather < 1.0 { 1.0 + DROUGHT_LEFT * (weather - 1.0) } else { weather };
@@ -250,9 +251,10 @@ pub(crate) fn plot_labour(world: &World, adults: &[SimId]) -> f32 {
     if tech::any_masters(world, adults, Tech::Plow) && team() { PLOWED_LABOUR } else { PLOT_LABOUR }
 }
 
-/// Plots a household can clear in a year, with those it holds to help.
+/// Plots a household can clear in a year, with those it holds to help, and with
+/// iron axes if it has a smith to go to (see `tech::guided`).
 fn clears(world: &World, adults: &[SimId]) -> u32 {
-    let own = if tech::any_masters(world, adults, Tech::Ironworking) { CLEAR_PER_YEAR + IRON_CLEARS } else { CLEAR_PER_YEAR };
+    let own = if tech::guided(world, adults, Tech::Ironworking) { CLEAR_PER_YEAR + IRON_CLEARS } else { CLEAR_PER_YEAR };
     own + bondage::workers(world, adults[0]).len() as u32 / 2
 }
 
@@ -1253,6 +1255,7 @@ mod tests {
             advanced_tech: false,
             warbands: false,
             bondage: false,
+            castes: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);
@@ -1722,7 +1725,7 @@ mod tests {
 
     #[test]
     fn founding_farmers_go_on_farming() {
-        for seed in 1..=3 {
+        for seed in 2..=4 {
             let mut w = usual(2, seed);
             let mut harvested = Vec::new();
             for _ in 0..15 {

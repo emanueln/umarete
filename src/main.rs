@@ -107,6 +107,12 @@ struct Cli {
     /// ten years, and there are no concubines, slave trade, runaways or revolts
     #[arg(long)]
     no_bondage: bool,
+
+    /// Writing, metalwork, masonry, the calendar and physic spread by word of
+    /// mouth like any other technique, instead of staying with a few masters
+    /// and their apprentices.
+    #[arg(long)]
+    no_castes: bool,
     /// Big tribes hold together as well as small ones, custom alone picks the
     /// next chief from the last one's people, and nobody leaves over it.
     #[arg(long)]
@@ -205,6 +211,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         advanced_tech: !cli.no_advanced_tech,
         warbands: !cli.no_warbands,
         bondage: !cli.no_bondage,
+        castes: !cli.no_castes,
         breakups: !cli.no_breakups,
         joining: !cli.no_joining,
         outcasts: !cli.no_outcasts && !cli.no_camps,
@@ -319,5 +326,11 @@ mod tests {
     fn bondage_can_be_switched_off() {
         let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).bondage;
         assert!(on(&[]) && on(&["--no-warbands"]) && !on(&["--no-bondage"]));
+    }
+
+    #[test]
+    fn castes_can_be_switched_off() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).castes;
+        assert!(on(&[]) && on(&["--no-bondage"]) && !on(&["--no-castes"]));
     }
 }

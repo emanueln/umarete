@@ -72,8 +72,12 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let people: Vec<&Sim> = world.tribe_population(t).collect();
     let adults: Vec<&&Sim> = people.iter().filter(|s| s.is_adult()).collect();
     let ways: Vec<usize> = (0..diet::WAYS).map(|w| people.iter().filter(|s| s.way as usize == w).count()).collect();
-    // What at least a fifth of the grown-ups know how to do.
-    let known = Tech::ALL.into_iter().filter(|&k| 5 * adults.iter().filter(|s| tech::knows(s.knows, k)).count() >= adults.len().max(1));
+    // What at least a fifth of the grown-ups know how to do, and any craft that
+    // is meant for a few and has a master.
+    let known = Tech::ALL.into_iter().filter(|&k| {
+        let n = adults.iter().filter(|s| tech::knows(s.knows, k)).count();
+        5 * n >= adults.len().max(1) || k.is_learned() && n > 0
+    });
     let branch = world.lineage.iter().find(|b| b.id == t.id);
     let root = world.root_of(world.known_tribe(t.id)).unwrap_or(0);
     // Peoples of one root get shades of one colour, in order of founding.
@@ -541,5 +545,15 @@ mod tests {
     fn a_seed_can_be_as_large_as_on_the_command_line() {
         live_start(5, 1);
         assert_eq!(WORLD.with(|w| w.borrow().as_ref().unwrap().seed), (1 << 32) + 5);
+    }
+
+    #[test]
+    fn a_view_tells_of_a_learned_craft_with_a_single_master() {
+        let mut w = World::new(Config::default(), 3);
+        w.sims.iter_mut().for_each(|s| s.knows = 0);
+        let id = w.tribes[0].members[0];
+        w.sim_mut(id).knows = tech::with(&[Tech::Writing, Tech::Nets]);
+        let shown = tribe(&w, &w.tribes[0]);
+        assert!(shown.contains("\"knows\":[\"writing\"]"), "{shown}");
     }
 }

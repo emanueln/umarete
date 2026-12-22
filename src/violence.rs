@@ -736,6 +736,7 @@ mod tests {
             advanced_tech: false,
             warbands: false,
             bondage: false,
+            castes: false,
         };
         let mut w = World::new(cfg, seed);
         w.activate(0);

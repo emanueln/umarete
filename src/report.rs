@@ -464,8 +464,8 @@ pub fn print_run(world: &World) {
         );
     }
     println!(
-        "Taught to kin: {}, within networks: {}, to others in the tribe: {}, to other tribes: {}; learned by children from parents: {}, by working the fields: {}",
-        s.taught[0], s.taught[1], s.taught[2], s.taught[3], s.child_learned, s.field_learned
+        "Taught to kin: {}, within networks: {}, to others in the tribe: {}, to other tribes: {}; learned by children from parents: {}, by working the fields: {}, by apprentices: {}",
+        s.taught[0], s.taught[1], s.taught[2], s.taught[3], s.child_learned, s.field_learned, s.apprenticeships
     );
 
     let total_months: u32 = s.policy_months.iter().sum();
@@ -1472,7 +1472,7 @@ fn methods_in(worlds: &[World]) -> Vec<ElectionMethod> {
 
 fn short(t: Trait) -> &'static str {
     match t {
-        Trait::FoodSkill => "food",
+        Trait::Intelligence => "intel",
         Trait::Attractiveness => "attr",
         Trait::Libido => "libido",
         Trait::Strength => "str",

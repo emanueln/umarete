@@ -30,6 +30,7 @@ const URBAN_STREAM: u64 = 0x5eed_c17e;
 const ADVANCED_STREAM: u64 = 0x5eed_ad7c;
 const WARBAND_STREAM: u64 = 0x5eed_ba2d;
 const BONDAGE_STREAM: u64 = 0x5eed_b0bd;
+const CASTE_STREAM: u64 = 0x5eed_ca57;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -120,6 +121,9 @@ pub struct Config {
     /// follows for work, families and peace (see `bondage`). Without it a raid's
     /// captives are bound for ten years, and that is all.
     pub bondage: bool,
+    /// Whether the learned crafts (see `tech::Tech::is_learned`) stay with a few,
+    /// who pass them on to apprentices, instead of spreading like any other.
+    pub castes: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -246,6 +250,7 @@ impl Default for Config {
             advanced_tech: true,
             warbands: true,
             bondage: true,
+            castes: true,
         }
     }
 }
@@ -676,6 +681,8 @@ pub struct Stats {
     /// Techniques taught, by bond (see `tech::Bond`), and picked up by children from parents.
     pub taught: [u32; 4],
     pub child_learned: u32,
+    /// Learned crafts that apprentices took over from a master.
+    pub apprenticeships: u32,
     /// Techniques picked up by working a household's fields.
     pub field_learned: u32,
     /// Food foraged and harvested over the run, plots cleared and inherited,
@@ -975,6 +982,8 @@ pub struct World {
     pub warband_rng: ChaCha8Rng,
     /// And for who is bound, sold, freed or runs away.
     pub bondage_rng: ChaCha8Rng,
+    /// And for who is taken on as an apprentice, and what comes of it.
+    pub caste_rng: ChaCha8Rng,
     /// Everyone who is bound, in the order it happened to them.
     pub bound: Vec<SimId>,
     /// Land that has just passed to an heir, until it is settled whether anyone
@@ -1070,6 +1079,7 @@ impl World {
             advanced_rng: ChaCha8Rng::seed_from_u64(seed ^ ADVANCED_STREAM),
             warband_rng: ChaCha8Rng::seed_from_u64(seed ^ WARBAND_STREAM),
             bondage_rng: ChaCha8Rng::seed_from_u64(seed ^ BONDAGE_STREAM),
+            caste_rng: ChaCha8Rng::seed_from_u64(seed ^ CASTE_STREAM),
             bound: Vec::new(),
             estates: Vec::new(),
             faiths: Vec::new(),
@@ -2099,6 +2109,7 @@ mod tests {
             advanced_tech: false,
             warbands: false,
             bondage: false,
+            castes: false,
         };
         World::new(cfg, 5)
     }

@@ -164,6 +164,7 @@ mod tests {
             advanced_tech: false,
             warbands: false,
             bondage: false,
+            castes: false,
         };
         let mut w = World::new(cfg, 1);
         let m = w.tribes[0].members.clone();

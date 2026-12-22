@@ -817,6 +817,7 @@ mod tests {
             advanced_tech: false,
             warbands: false,
             bondage: false,
+            castes: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);
@@ -847,8 +848,8 @@ mod tests {
         w.sim_mut(m[2]).patron = Some(m[1]);
         w.sim_mut(m[2]).starvation = 1.5;
         w.sim_mut(m[3]).starvation = 1.5;
-        w.sim_mut(m[2]).traits.set(Trait::FoodSkill, 0.0);
-        w.sim_mut(m[3]).traits.set(Trait::FoodSkill, 0.0);
+        w.sim_mut(m[2]).traits.set(Trait::Intelligence, 0.0);
+        w.sim_mut(m[3]).traits.set(Trait::Intelligence, 0.0);
         for &id in &m {
             w.sim_mut(id).pays = 0.0;
         }
@@ -897,7 +898,7 @@ mod tests {
         w.tribe.policy = Policy::Need;
         w.sim_mut(m[0]).traits.set(Trait::Generosity, 100.0);
         w.sim_mut(m[0]).store = 100.0;
-        w.sim_mut(m[3]).traits.set(Trait::FoodSkill, 0.0);
+        w.sim_mut(m[3]).traits.set(Trait::Intelligence, 0.0);
         w.sim_mut(m[3]).starvation = 0.5;
         w.tribe.territory = 1.0;
         food_stage(&mut w);

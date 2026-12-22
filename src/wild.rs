@@ -270,10 +270,12 @@ pub fn burn_stage(world: &mut World) {
     }
 }
 
-/// How good someone is at each source, 1 for middling ability without tools.
+/// How good someone is at each source, 1 for middling ability without tools:
+/// big game takes a strong and steady hand, small game a quick one and
+/// knowing its ways, and plants knowing what grows where and when.
 fn aptitude(s: &Sim) -> [f32; SOURCES] {
-    let [strength, dexterity, food] = [Trait::Strength, Trait::Dexterity, Trait::FoodSkill].map(|t| s.t(t));
-    let able = [strength + dexterity, dexterity + food, 2.0 * food].map(|x| 0.5 + x / 200.0);
+    let [strength, dexterity, wits] = [Trait::Strength, Trait::Dexterity, Trait::Intelligence].map(|t| s.t(t));
+    let able = [strength + dexterity, dexterity + wits, 2.0 * wits].map(|x| 0.5 + x / 200.0);
     std::array::from_fn(|k| able[k] * tech::source_bonus(s.knows, &s.goods, k) * skills::effect(s, if k == PLANTS { skills::GATHERING } else { skills::HUNTING }))
 }
 
@@ -619,6 +621,7 @@ mod tests {
             advanced_tech: false,
             warbands: false,
             bondage: false,
+            castes: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

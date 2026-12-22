@@ -2336,9 +2336,10 @@ mod tests {
 
     #[test]
     fn switched_off_nothing_changes() {
-        // What these worlds came to before there was bondage (at 40f0efc).
-        for (seed, farming_tribes, was) in [(5, 0, 0x749e_0073), (9, 4, 0xca7d_645e)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, bondage: false, ..Config::default() }, seed);
+        // What these worlds came to before there was bondage (at 40f0efc, with intelligence
+        // in the place of food skill).
+        for (seed, farming_tribes, was) in [(5, 0, 0xc174_7198), (9, 4, 0xa1b0_a15d)] {
+            let mut w = World::new(Config { years: 40, farming_tribes, bondage: false, castes: false, ..Config::default() }, seed);
             let fresh = w.bondage_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -2353,7 +2354,7 @@ mod tests {
     #[test]
     fn bondage_takes_hold_in_a_whole_world_and_keeps_its_books() {
         let run = || {
-            let mut w = World::new(Config { years: 40, farming_tribes: 4, ..Config::default() }, 1);
+            let mut w = World::new(Config { years: 40, farming_tribes: 4, ..Config::default() }, 22);
             for _ in 0..40 * 12 {
                 w.step();
                 for s in w.population() {

@@ -14,7 +14,7 @@ use crate::ancestors;
 use crate::belief;
 use crate::culture::{self, Customs};
 use crate::{bosses, crews, outcasts, specialists, tribute, turf, warbands, writing};
-use crate::{exchange, farm, herds, life, marriage};
+use crate::{exchange, farm, herds, life, marriage, politics};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
 use crate::tech::Artifact;
@@ -1435,13 +1435,10 @@ pub(crate) fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, pa
     // the unborn, and a dead chief's seat.
     world.activate(b);
     life::handle_deaths(world);
+    let loser_chief = world.tribe.chief;
+    politics::end_reign(world);
     world.activate(b);
 
-    let loser_chief = world.tribes[b].chief;
-    if loser_chief.is_some() {
-        let since = world.tribes[b].chief_since;
-        world.stats.reigns.push(world.month - since);
-    }
     let members = std::mem::take(&mut world.tribes[b].members);
     warbands::conquered(world, &members);
     let (loser_id, winner_id, month) = (world.tribes[b].id, world.tribes[a].id, world.month);
@@ -1467,7 +1464,6 @@ pub(crate) fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, pa
     for c in cells {
         belief::taken(world, a, b, c);
     }
-    world.tribes[b].chief = None;
     if world.cfg.bondage {
         bondage::conquered(world, a, &members, loser_chief, conqueror, party, customs[culture::HARSHNESS]);
     }
@@ -1918,6 +1914,7 @@ mod tests {
             advanced_tech: false,
             warbands: false,
             bondage: false,
+            castes: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -2370,6 +2367,7 @@ mod tests {
             advanced_tech: false,
             warbands: false,
             bondage: false,
+            castes: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();
@@ -2888,5 +2886,23 @@ mod tests {
         assert!(w.sim(saved).alive);
         assert_eq!(w.stats.saved_by_kin, 1);
         assert!(w.tribes[1].members.contains(&levied), "they stay in their own tribe");
+    }
+
+    #[test]
+    fn a_conquered_chief_no_longer_reigns() {
+        let mut w = two_tribes();
+        let (victors, beaten) = (w.tribes[1].members.clone(), w.tribes[0].members.clone());
+        let (theirs, ours) = (w.tribes[0].id, w.tribes[1].id);
+        let chief = *beaten.iter().find(|&&id| w.sim(id).is_female()).expect("one who is spared");
+        w.month = 100;
+        (w.tribes[0].chief, w.tribes[0].chief_since) = (Some(chief), 40);
+        w.reigns = vec![(theirs, chief, 40, None), (ours, victors[0], 0, None)];
+        w.tribes[1].customs = [0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let customs = w.tribes[1].customs;
+        absorb(&mut w, 1, 0, victors[0], &victors, &customs);
+        assert!(w.sim(chief).alive && w.tribes[0].chief.is_none());
+        assert_eq!(w.reigns, [(theirs, chief, 40, Some(100)), (ours, victors[0], 0, None)]);
+        assert_eq!(w.stats.reigns, [60]);
+        assert!(w.sim(chief).patron.is_some(), "and answers to someone now");
     }
 }
