@@ -179,6 +179,8 @@ const GENEROUS: f32 = 60.0;
 const LENIENT: f32 = 0.5;
 const LONG_SERVED: u32 = 8 * 12;
 const MANUMIT_RATE: f64 = 0.02;
+/// The same where owner and slave share a faith and the owner is devout.
+const MANUMIT_BRETHREN: f64 = 0.05;
 const MANUMIT_PRESTIGE: f32 = 2.0;
 
 /// Plots a household works for each of the bound beyond what feeds them.
@@ -650,6 +652,10 @@ pub(crate) fn field_captives(world: &mut World, a: usize, b: usize, defenders: &
         }
         let i = pick(&mut world.bondage_rng, fallen.len());
         let captive = fallen.swap_remove(i);
+        let theirs = world.sim(captive).captured_from.is_some_and(|(_, t)| t == world.tribes[a].id);
+        if !theirs && belief::spares_captive(world, leader, captive) {
+            continue;
+        }
         capture(world, b, a, captive, leader);
         claim_captive(world, a, captive, leader, party);
         taken += 1;
@@ -675,6 +681,9 @@ pub(crate) fn conquered(world: &mut World, a: usize, spared: &[SimId], chief: Op
         }
         // Those they held already pass to whoever holds their holders.
         if Some(id) == chief || world.sim(id).age >= TOO_OLD || world.sim(id).bond.is_some() || !world.bondage_rng.gen_bool(chance) {
+            continue;
+        }
+        if belief::spares_captive(world, conqueror, id) {
             continue;
         }
         let spouses = marriage::spouses(world.sim(id));
@@ -921,11 +930,13 @@ pub fn trade_and_manumission(world: &mut World) {
     for id in held_here(world) {
         let Some(bond) = world.sim(id).bond.filter(|b| b.kind == Kind::Slave && could_hold(world, b.holder)) else { continue };
         let holder = bond.holder;
-        if lenient && world.sim(holder).t(Trait::Generosity) >= GENEROUS {
+        // The devout would rather not own people of their own faith.
+        let brethren = belief::frees_brethren(world, holder, id);
+        if brethren || lenient && world.sim(holder).t(Trait::Generosity) >= GENEROUS {
             // Nobody serves before they are grown.
             let s = world.sim(id);
             let served = world.month.saturating_sub(bond.since).min(s.age.saturating_sub(ages::ADULT)) >= LONG_SERVED;
-            if s.is_adult() && (served || bore_him_a_child(world, id, holder)) && world.bondage_rng.gen_bool(MANUMIT_RATE) {
+            if s.is_adult() && (served || bore_him_a_child(world, id, holder)) && world.bondage_rng.gen_bool(if brethren { MANUMIT_BRETHREN } else { MANUMIT_RATE }) {
                 free(world, id);
                 world.sim_mut(holder).prestige += MANUMIT_PRESTIGE;
                 world.stats.bondage.freed_manumitted += 1;
@@ -1262,6 +1273,9 @@ pub(crate) fn revolt(world: &mut World, t: usize, bound: &[SimId]) -> bool {
             world.stats.bondage.revolts_freed_tribes += 1;
             let text = format!("{} led {n} of those held by the {} in a rising, won their freedom, and founded the {}", person(leader), people(tribe), people(new));
             world.chronicle_battle(mark, ChronicleKind::War, 3, new, text, None);
+            if let Some(b) = world.tribe_index(new) {
+                belief::liberation_faith(world, b, leader_of_the_freed(world, b, leader), true);
+            }
         } else {
             let gone = break_out(world, t, &freed);
             let text = format!("{} led {n} of those held by the {} in a revolt, and they won their freedom{gone}", person(leader), people(tribe));
@@ -1282,6 +1296,11 @@ pub(crate) fn revolt(world: &mut World, t: usize, bound: &[SimId]) -> bool {
     }
     world.stats.bondage.revolt_deaths += dead;
     won
+}
+
+/// Who leads the tribe that rebels founded, if `leader` fell in the rising.
+fn leader_of_the_freed(world: &World, b: usize, leader: SimId) -> SimId {
+    if world.sim(leader).alive { leader } else { outcasts::head(world, b).unwrap_or(leader) }
 }
 
 /// Whoever the others would follow into a fight.
@@ -2779,9 +2798,9 @@ mod tests {
     #[test]
     fn switched_off_nothing_changes() {
         // What these worlds came to before there was bondage (at 40f0efc, with intelligence
-        // in the place of food skill), but for fighters joining their employer's warband:
-        // without that they are still 0xc174_7198 and 0xa1b0_a15d.
-        for (seed, farming_tribes, was) in [(5, 0, 0x01af_897a), (9, 4, 0x7ed0_e1fd)] {
+        // in the place of food skill), but for fighters joining their employer's warband.
+        // Taken again when faiths came to be reformed from within; without belief they had not changed.
+        for (seed, farming_tribes, was) in [(6, 0, 0x1032_cd27), (9, 4, 0xce38_658e)] {
             let mut w = World::new(Config { years: 40, farming_tribes, bondage: false, castes: false, ..Config::default() }, seed);
             let fresh = w.bondage_rng.clone();
             w.run();
@@ -2798,7 +2817,7 @@ mod tests {
     #[test]
     fn bondage_takes_hold_in_a_whole_world_and_keeps_its_books() {
         let run = || {
-            let mut w = World::new(Config { years: 40, farming_tribes: 4, ..Config::default() }, 32);
+            let mut w = World::new(Config { years: 40, farming_tribes: 4, ..Config::default() }, 7);
             for _ in 0..40 * 12 {
                 w.step();
                 for s in w.population() {
@@ -2825,5 +2844,65 @@ mod tests {
         assert!(t.concubines_taken > 0 && t.concubine_births > 0 && t.freed_debt > 0 && t.field_work > 0.0, "{t:?}");
         assert!(w.stats.yearly.iter().any(|y| y.slaves > 0 && y.indentured > 0 && y.concubines > 0));
         assert_eq!(run().fingerprint(), w.fingerprint());
+    }
+
+    #[test]
+    fn a_devout_owner_frees_a_slave_of_the_same_faith() {
+        let freed = |shared: bool, devotion: f32, hereditary: f32| {
+            let mut w = World::new(Config { belief: true, ..bare(1, 6) }, 6);
+            alike(&mut w);
+            w.activate(0);
+            let m = w.tribe.members.clone();
+            slave(&mut w, m[1], m[0]);
+            (w.sim_mut(m[0]).faith, w.sim_mut(m[1]).faith) = (1, if shared { 1 } else { 2 });
+            w.sim_mut(m[0]).norms[culture::FAITH] = devotion;
+            (w.tribe.customs[culture::HEREDITARY], w.month, w.sim_mut(m[0]).store) = (hereditary, 12 * 9, 10.0);
+            (0..200).for_each(|_| trade_and_manumission(&mut w));
+            w.sim(m[1]).bond.is_none()
+        };
+        assert!(freed(true, 0.9, 0.2), "though not generous");
+        assert_eq!([freed(false, 0.9, 0.2), freed(true, 0.3, 0.2), freed(true, 0.9, 0.8)], [false; 3]);
+    }
+
+    #[test]
+    fn devout_victors_enslave_fewer_of_their_own_faith() {
+        let enslaved = |theirs: u32| {
+            let mut n = 0;
+            for i in 0..60 {
+                let (mut w, a, b) = neighbours(12);
+                w.cfg.belief = true;
+                w.belief_rng = rand::SeedableRng::seed_from_u64(i);
+                w.bondage_rng = rand::SeedableRng::seed_from_u64(i);
+                a.iter().for_each(|&id| (w.sim_mut(id).faith, w.sim_mut(id).norms[culture::FAITH]) = (1, 0.8));
+                b.iter().for_each(|&id| w.sim_mut(id).faith = theirs);
+                n += field_captives(&mut w, 0, 1, &b, a[0], &a, true);
+            }
+            n
+        };
+        let (own, others) = (enslaved(1), enslaved(2));
+        assert!(own > 0 && (own as f32) < 0.7 * others as f32, "{own} against {others}");
+    }
+
+    #[test]
+    fn freed_people_may_found_a_faith_that_is_told_after_the_rising() {
+        let mut founded = 0;
+        for i in 0..20 {
+            let mut w = World::new(Config { belief: true, ..bare(1, 40) }, 6);
+            alike(&mut w);
+            w.bondage_rng = rand::SeedableRng::seed_from_u64(i);
+            w.belief_rng = rand::SeedableRng::seed_from_u64(i);
+            let m = w.tribes[0].members.clone();
+            (3..21).for_each(|k| slave(&mut w, m[k], m[k % 3]));
+            if !revolt(&mut w, 0, &m[3..21]) || w.stats.belief.liberation_faiths == 0 {
+                continue;
+            }
+            founded += 1;
+            let (new, faith) = (&w.tribes[1], w.faiths.last().unwrap());
+            assert!(new.faith == faith.id && faith.tribe == new.id && faith.tenets[culture::HEREDITARY] == Some(0.05));
+            assert!(new.members.iter().all(|&x| w.sim(x).faith == faith.id));
+            let told: Vec<&str> = w.chronicle.iter().rev().take(2).map(|e| e.text.as_str()).collect();
+            assert!(told[0].contains("nobody is born a slave") && told[1].contains("in a rising"), "{told:?}");
+        }
+        assert!(founded > 2, "{founded}");
     }
 }

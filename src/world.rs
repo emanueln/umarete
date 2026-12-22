@@ -991,6 +991,9 @@ pub struct World {
     pub estates: Vec<writing::Estate>,
     /// Every faith there has been. Faith `n` is at `n - 1`.
     pub faiths: Vec<belief::FaithInfo>,
+    /// Until which month those of a faith remember that a tribe defiled what they
+    /// hold sacred, by faith and tribe.
+    pub holy_wrath: std::collections::BTreeMap<(u32, u32), u32>,
     /// Draws for sickness, likewise; every sickness that has passed between
     /// people, and each time one went around.
     pub disease_rng: ChaCha8Rng,
@@ -1083,6 +1086,7 @@ impl World {
             bound: Vec::new(),
             estates: Vec::new(),
             faiths: Vec::new(),
+            holy_wrath: Default::default(),
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             strains: Vec::new(),
@@ -1604,6 +1608,8 @@ impl World {
             belief::tribe_month(self);
             life::set_labour(self);
             politics::politics_stage(self);
+            belief::reform_stage(self);
+            belief::persecution_stage(self);
             specialists::manage_retainers(self);
             writing::month(self);
             warbands::month(self);

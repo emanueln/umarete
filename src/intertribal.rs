@@ -230,6 +230,7 @@ pub fn intertribal_stage(world: &mut World) {
     bosses::month(world);
     turf::month(world);
     belief::spread_abroad(world);
+    belief::mediate(world);
     for r in world.relations.values_mut() {
         *r *= RELATION_DECAY;
     }
@@ -500,7 +501,11 @@ fn war_stage(world: &mut World, a: usize) {
     let own_defence = defence(world, a);
     let own_band = band(world, a, own_defence);
     let related: Vec<f32> = neighbours.iter().map(|&b| relatedness(world, a, b)).collect();
-    let will: Vec<f64> = related.iter().map(|&r| will_to_attack(world.tribes[a].mean_kin_preference, r)).collect();
+    let will: Vec<f64> = related
+        .iter()
+        .zip(&neighbours)
+        .map(|(&r, &b)| will_to_attack(world.tribes[a].mean_kin_preference, r) * belief::war_drive(world, a, b))
+        .collect();
     let attacker_customs: Vec<Customs> = neighbours.iter().map(|&b| war_customs(world, a, b)).collect();
     let defender_customs: Vec<Customs> = neighbours.iter().map(|&b| war_customs(world, b, a)).collect();
 
@@ -693,7 +698,7 @@ pub(crate) fn raid_prospects(world: &World, a: usize) -> Vec<Prospect> {
                 guard: camp_guard(world, b, &war_customs(world, a, b)) + tribute::help(world, id, b),
                 wealth: (stores(world, b) / (world.tribes[b].members.len() as f32 + 1.0)).min(2.0),
                 relation: world.relation(id, their_id),
-                will: (will_to_attack(world.tribes[a].mean_kin_preference, related) * tribute::peace(world, id, their_id)) as f32,
+                will: (will_to_attack(world.tribes[a].mean_kin_preference, related) * tribute::peace(world, id, their_id) * belief::war_drive(world, a, b)) as f32,
             }
         })
         .collect()
@@ -791,7 +796,7 @@ fn warlord_stage(world: &mut World) {
             if odds < WARLORD_ODDS {
                 continue;
             }
-            let will = will_to_attack(world.tribes[a].mean_kin_preference, related) * tribute::peace(world, id, their_id);
+            let will = will_to_attack(world.tribes[a].mean_kin_preference, related) * tribute::peace(world, id, their_id) * belief::war_drive(world, a, b);
             let chance = WARLORD_RATE * (0.5 + ambition / 100.0) * (0.5 + world.warbands[band].cohesion) * (odds / WARLORD_ODDS).min(2.0) * (0.3 + (-relation).max(0.0));
             if choice.is_none() && world.warband_rng.gen_bool((chance as f64 * will).clamp(0.0, 1.0)) {
                 let their_ferocity = war_customs(world, b, a)[culture::FEROCITY];
@@ -878,7 +883,8 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
     let beside = tribute::beside(world, my_id, &levied, their_id, &helpers);
     // Everything chronicled from here on is folded into the battle.
     let mark = world.chronicle.len();
-    let won = battle(world, &party, &defenders, customs[culture::FEROCITY], their_ferocity, def_fort, "in battle");
+    let zeal = (belief::zeal(world, a, b), belief::zeal(world, b, a));
+    let won = battle(world, &party, &defenders, (customs[culture::FEROCITY], their_ferocity), zeal, def_fort, "in battle");
     tribute::served(world, my_id, &levied);
     tribute::served(world, their_id, &helpers);
     if def_fort >= 0.5 {
@@ -1006,11 +1012,13 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
 /// Attackers against defenders, both sides as a body. The chance of winning
 /// follows each side's combat power (defenders get a home advantage), and
 /// both sides take casualties, the losers far more. How bloody it gets depends
-/// on how fiercely custom has each side fight.
-pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId], att_ferocity: f32, def_ferocity: f32, def_fort: f32, context: &str) -> bool {
+/// on how fiercely custom has each side fight (`ferocity`), and `zeal` is how many
+/// times as hard each does for its faith.
+pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId], ferocity: (f32, f32), zeal: (f32, f32), def_fort: f32, context: &str) -> bool {
+    let (att_ferocity, def_ferocity) = ferocity;
     let power = |side: &[SimId]| side.iter().map(|&id| world.sim(id).combat_power() * warbands::formation_bonus(world, id, side)).sum::<f32>();
     let def_bonus = HOME_ADVANTAGE * fort_multiplier(def_fort);
-    let (att, def) = (power(attackers).to_the(1.5), (power(defenders) * def_bonus).to_the(1.5));
+    let (att, def) = ((power(attackers) * zeal.0).to_the(1.5), (power(defenders) * def_bonus * zeal.1).to_the(1.5));
     let won = def <= 0.0 || world.rng.gen_bool((att / (att + def)) as f64);
     let (losers, winners) = if won { (defenders, attackers) } else { (attackers, defenders) };
     let (lose_f, win_f) = if won { (def_ferocity, att_ferocity) } else { (att_ferocity, def_ferocity) };
@@ -1144,6 +1152,11 @@ pub(crate) fn plunder(world: &mut World, a: usize, b: usize, target: Option<usiz
         }
         .expect("one list is non-empty");
         if world.cfg.bondage {
+            // Their own people are always glad to have someone back.
+            let theirs = world.sim(captive).captured_from.is_some_and(|(_, t)| t == world.tribes[a].id);
+            if !theirs && belief::spares_captive(world, leader, captive) {
+                continue;
+            }
             bondage::capture(world, b, a, captive, leader);
             bondage::claim_captive(world, a, captive, leader, party);
             continue;
@@ -1557,7 +1570,7 @@ fn intermarriage(world: &mut World) {
             ) else {
                 continue;
             };
-            if !life::wants_to_approach(world.sim(man), world.sim(woman)) || !life::accepts(world.sim(woman), world.sim(man)) {
+            if !life::wants_to_approach(world.sim(man), world.sim(woman)) || !life::accepts(world.sim(woman), world.sim(man)) || !belief::would_wed(world, man, woman) {
                 continue;
             }
             // Either spouse may be the one to move.

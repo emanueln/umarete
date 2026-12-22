@@ -8,6 +8,7 @@
 //! good food hunt and herd where others would gather and sow. The hungry
 //! take what fills them.
 
+use crate::belief;
 use crate::camp;
 use crate::culture;
 use crate::herds;
@@ -152,6 +153,15 @@ fn worth(taste: f32, richness: f32) -> f32 {
 pub fn wild_worth(taste: f32) -> [f32; wild::SOURCES] {
     let mut worths = [worth(taste, RICHNESS[GAME]); wild::SOURCES];
     worths[wild::PLANTS] = worth(taste, RICHNESS[PLANTS]);
+    worths
+}
+
+/// The same, by someone's own taste. Nobody craves what their faith forbids.
+pub fn wild_wants(world: &World, id: SimId) -> [f32; wild::SOURCES] {
+    let mut worths = wild_worth(taste(world, id));
+    if let Some(k) = belief::forbids(world, world.sim(id)) {
+        worths[k] = worths[k].min(1.0);
+    }
     worths
 }
 

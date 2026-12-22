@@ -43,6 +43,8 @@ const DESECRATION: f32 = 0.5;
 const GRIEVANCE: f32 = 0.01;
 /// Share of working time that goes to rites where custom puts the dead first.
 pub const RITES: f32 = 0.05;
+/// Share of that which goes into the rites of a faith, where a tribe holds them.
+const FOLDED: f32 = 0.5;
 /// Share of a dead adult's food buried or feasted away there.
 const GRAVE_GOODS: f32 = 0.3;
 
@@ -101,6 +103,18 @@ pub fn dearness(hold: f32) -> f32 {
 /// Share of their time the active tribe's people have left after rites.
 pub fn after_rites(world: &World) -> f32 {
     if world.cfg.ancestors { 1.0 - RITES * world.tribe.customs[culture::ANCESTORS] } else { 1.0 }
+}
+
+/// The same after rites of faith too. A tribe that holds those remembers its dead
+/// at them, which spares it part of the time that would take by itself.
+pub fn after_all_rites(world: &World) -> f32 {
+    let left = after_rites(world);
+    if !crate::belief::holds_rites(world) {
+        return left;
+    }
+    let (dead, faith) = (1.0 - left, 1.0 - crate::belief::after_rites(world));
+    // It takes at least as long as either would alone.
+    1.0 - (dead + faith - (FOLDED * dead).min(faith))
 }
 
 /// Bury one of the active tribe's dead at their camp, with a share of what

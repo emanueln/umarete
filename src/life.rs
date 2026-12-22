@@ -1,7 +1,7 @@
 //! Deaths, reproduction, mating and aging.
 
 use crate::genes::{Genome, Trait};
-use crate::{bondage, crime, culture, marriage, politics, social, tech, writing};
+use crate::{belief, bondage, crime, culture, marriage, politics, social, tech, writing};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::world::World;
 use rand::Rng;
@@ -314,7 +314,7 @@ const NEWBORN_MONTHS: u32 = 6;
 /// Work out how far pregnancy, nursing and beatings slow each adult of the
 /// tribe this month, and whether a woman keeps out of fights.
 pub fn set_labour(world: &mut World) {
-    let after_rites = crate::ancestors::after_rites(world) * crate::belief::after_rites(world);
+    let after_rites = crate::ancestors::after_all_rites(world);
     for id in world.tribe.members.clone() {
         let s = world.sim(id);
         if !s.is_adult() {
@@ -421,7 +421,9 @@ pub fn mating_stage(world: &mut World) {
     for man in men {
         // Outside the gathering a man seldom meets women of other camps.
         let abroad = together || world.rng.gen_bool(MEET_ABROAD);
-        let Some(pos) = women.iter().position(|&w| (abroad || crate::camp::same(world, man, w)) && wants_to_approach(world.sim(man), world.sim(w))) else {
+        let near = |world: &World, w: SimId| (abroad || crate::camp::same(world, man, w)) && wants_to_approach(world.sim(man), world.sim(w));
+        // People of another faith are passed over now and then.
+        let Some(pos) = (0..women.len()).find(|&i| near(world, women[i]) && belief::would_wed(world, man, women[i])) else {
             continue;
         };
         let woman = women[pos];

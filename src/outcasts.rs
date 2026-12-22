@@ -314,6 +314,9 @@ pub fn settle(world: &mut World, t: usize) {
     let Some(outcast) = world.tribes[t].outcast.take() else { return };
     become_people(world, t, outcast.from);
     world.stats.outcasts_settled += 1;
+    if let Some(founder) = head(world, t) {
+        belief::liberation_faith(world, t, founder, false);
+    }
 }
 
 /// People who hold land for the first time take a name, and what they own is theirs.

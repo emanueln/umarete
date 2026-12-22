@@ -297,7 +297,7 @@ fn split(s: &Sim, division: f32, returns: &[f32; SOURCES], worth: &[f32; SOURCES
 
 /// Share of their foraging someone spends on plants.
 pub fn gathers(world: &World, id: SimId) -> f32 {
-    let worth = if world.cfg.nutrition { diet::wild_worth(diet::taste(world, id)) } else { [1.0; SOURCES] };
+    let worth = if world.cfg.nutrition { diet::wild_wants(world, id) } else { [1.0; SOURCES] };
     let split = split(world.sim(id), world.tribe.customs[culture::DIVISION], &world.tribe.returns, &worth);
     match belief::shuns(world) {
         Some(shuns) => {
@@ -327,7 +327,7 @@ fn efforts(world: &World, members: &[SimId]) -> Vec<[f32; SOURCES]> {
         .iter()
         .map(|&id| {
             let s = world.sim(id);
-            let worth = if world.cfg.nutrition { diet::wild_worth(diet::taste(world, id)) } else { [1.0; SOURCES] };
+            let worth = if world.cfg.nutrition { diet::wild_wants(world, id) } else { [1.0; SOURCES] };
             let (time, able, split) = (EFFORT * s.working_month(), aptitude(s), split(s, division, &world.tribe.returns, &worth));
             let split = shuns.map_or(split, |x| keep_off(split, x));
             std::array::from_fn(|k| time * able[k] * split[k])

@@ -1296,8 +1296,9 @@ fn print_crime(world: &World) {
     }
     if world.cfg.belief {
         let b = &s.belief;
+        let held: std::collections::BTreeSet<u32> = world.population().map(|s| s.faith).filter(|&f| f != belief::NO_FAITH).collect();
         println!(
-            "Belief: {} built, {} taken by the same faith and {} desecrated by another; {} held, {:.0} food sacrificed and {:.0} eaten at them; {} changed faith at home and {} through neighbours; {}; {} set aside",
+            "Belief: {} built, {} taken by the same faith and {} desecrated by another; {} held, {:.0} food sacrificed and {:.0} eaten at them; {} changed faith at home and {} through neighbours; {} by bands that left, {} from within and {} of the freed and outcast, {} still held; {} of other faiths leaned on, {} gave in; {} brokered by priests; {} set aside",
             some(b.monuments_built as usize, "monument"),
             b.monuments_captured,
             b.desecrated,
@@ -1307,6 +1308,12 @@ fn print_crime(world: &World) {
             b.conversions,
             b.spread_abroad,
             some(b.schisms as usize, "schism"),
+            some(b.reforms as usize, "reform"),
+            some(b.liberation_faiths as usize, "faith"),
+            some(held.len(), "faith"),
+            if b.persecutions == 1 { "1 person".to_string() } else { format!("{} people", b.persecutions) },
+            b.forced_conversions,
+            some(b.truces_brokered as usize, "truce"),
             some(b.groves_set as usize, "sacred grove")
         );
     }

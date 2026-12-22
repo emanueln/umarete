@@ -12,6 +12,12 @@
 //! more standing. How strictly a tribe keeps it, and how devout it is, are
 //! customs like any other (see `culture`).
 //!
+//! Faiths part ways from within, too. Devout people whom their own faith no
+//! longer speaks for may preach a new one, and those who rise from bondage or
+//! come out of the wild may found theirs. Against that, harsh and devout chiefs
+//! lean on whoever believes otherwise. People marry their own kind sooner, spare
+//! them in war and bondage, and fight hardest against those who defile what is holy.
+//!
 //! Every faith also teaches how to live: it has a view of at least three
 //! customs, and is silent on the rest. The more devout its people are, the more
 //! they come to see those its way, and it wins over most easily those who do
@@ -22,21 +28,25 @@
 //! people over years. All that is lost to finding food. What it buys is that
 //! more people can live together as one.
 
+use crate::bondage;
 use crate::camp::{self, NO_CAMP};
+use crate::crime;
 use crate::culture::{self, Customs};
 use crate::genes::Trait;
 use crate::land::NO_OWNER;
+use crate::marriage;
 use crate::maths;
 use crate::rest::{TRAIN_FOOD, TRAIN_RESERVE};
 use crate::sim::{Sim, SimId, ages};
+use crate::social;
 use crate::specialists;
 use crate::tech::{self, Tech};
 use crate::wild;
-use crate::world::{ChronicleKind, Tribe, World, people};
+use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 use rand_chacha::ChaCha8Rng;
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The number of no faith at all.
 pub const NO_FAITH: u32 = 0;
@@ -59,11 +69,17 @@ const PARCELS_PER_GROVE: usize = 4;
 const CONVERT: f32 = 0.004;
 const RITE_CONVERTS: f32 = 3.0;
 const PRIEST_CONVERTS: f32 = 8.0;
+/// How many times as readily someone comes round to a ruler or a preacher while
+/// their patron, or whoever they are married to, holds their own faith.
+const IN_COMPANY: f32 = 0.3;
 /// The same for a priest of a faith other than the tribe's own.
 const PREACH: f32 = 0.002;
 /// Monthly grievance of someone devout who lives under another faith. It builds
 /// up to ten times this.
 const FRICTION: f32 = 0.03;
+/// How many times that for someone whose own people share their faith: with a
+/// congregation behind them, they would sooner live apart.
+const CONGREGATION: f32 = 4.0;
 /// How devout a tribe without a priest must be to preach to its neighbours, the
 /// monthly chance that it wins someone over at its most devout, how many times
 /// that with a priest, and the relations below which nobody listens.
@@ -79,6 +95,95 @@ const FELLOWSHIP: f32 = 0.003;
 const SCHISM_GAP: f32 = 0.3;
 const SCHISM: f32 = 0.5;
 const VISION: f32 = 0.05;
+/// How far on average a band must be from what the faith it leaves teaches for
+/// that to be a matter of faith too, and the chance that it founds its own then.
+const TENET_GAP: f32 = 0.25;
+const TENET_SCHISM: f32 = 0.35;
+
+/// How devout someone must be to preach a new way, how aggrieved, unless their
+/// tribe is less bound together than this, and how many grown people must
+/// answer to them if they are no priest.
+const PROPHET: f32 = 0.55;
+const PROPHET_GRIEVANCE: f32 = 0.4;
+const LOOSE: f32 = 0.6;
+const HEARERS: u32 = 2;
+/// Monthly chance that they do, if they are as devout as can be and disagree
+/// with all that their faith teaches; and the least they must disagree with it.
+const REFORM: f32 = 0.07;
+const DISSENT: f32 = 0.25;
+/// Months a faith has been about before anyone breaks with it from within: those
+/// who remember its founding do not.
+const SETTLED_FAITH: u32 = 25 * 12;
+/// Chance that a reformed faith keeps the taboo it had.
+const KEEPS_TABOO: f64 = 0.5;
+/// How readily a prophet's people and family go along: anyone, and what loyalty
+/// or a care for kin adds.
+const GOES_ALONG: f32 = 0.4;
+const GOES_ALONG_LOYAL: f32 = 0.5;
+
+/// Chance that people who rose from bondage found a faith, and that outcasts who
+/// come to hold land do; and what the first teach of hereditary bondage.
+const FREED_FAITH: f64 = 0.5;
+const OUTCAST_FAITH: f64 = 0.2;
+const FREE_BORN: f32 = 0.05;
+
+/// How much less two people of different faiths, as devout as can be, take to
+/// each other.
+const ENDOGAMY: f32 = 0.55;
+
+/// How devout a chief must be, and how harsh the tribe, for people of another
+/// faith to be leaned on; the monthly chance of it at the most of both; and
+/// how harsh it must be for some to be driven out, and the chance of that.
+const PERSECUTES: f32 = 0.55;
+const PERSECUTES_HARSH: f32 = 0.5;
+const PERSECUTION: f32 = 0.08;
+const DRIVES_OUT: f32 = 0.75;
+const DRIVEN_OUT: f64 = 0.5;
+/// Share of their food that those who will not give way are fined, the least
+/// that is worth taking, and what they hold against the chief for it.
+const FINE_SHARE: f32 = 0.25;
+const LEAST_FINE: f32 = 0.5;
+const PERSECUTED: f32 = 0.35;
+
+/// How much less readily peoples of one faith attack each other if both are as
+/// devout as can be.
+const BRETHREN: f32 = 0.35;
+/// How devout a tribe must be to make holy war, how many times as readily it
+/// goes to war then and as hard it fights, how bad relations with people of
+/// another faith must be if they defiled nothing, and the months a desecration
+/// is remembered.
+const ZEALOUS: f32 = 0.45;
+const ZEAL_DRIVE: f64 = 1.35;
+const ZEAL_FIGHTS: f32 = 1.1;
+const HATED: f32 = -0.4;
+const WRATH_LASTS: u32 = 120;
+/// Monthly chance that the most devout priest makes peace between peoples of one
+/// faith, and how much that warms them.
+const MEDIATES: f32 = 0.04;
+const TRUCE: f32 = 0.15;
+
+/// How devout a captor must be to spare people of their own faith bondage, and
+/// the chance of it.
+const SPARES: f32 = 0.4;
+const SPARED: f64 = 0.5;
+/// How devout someone must be for whom they hold to take on their faith sooner,
+/// and to set free those who share it; and how many times sooner they take it on.
+const DEVOUT_HOLDER: f32 = 0.5;
+const HOUSEHOLD_CONVERTS: f32 = 1.5;
+/// How strict about hereditary bondage a tribe can be where they do.
+const FREES_BRETHREN: f32 = 0.5;
+
+/// How many adults a priest speaks for when it is settled who leads, in a tribe
+/// as devout as can be; how much they care for a hopeful's devotion, from where
+/// it counts for them; and how much they mind another faith.
+const PRIEST_VOICE: f32 = 4.0;
+const BLESSING: f32 = 1.5;
+const IMPIOUS: f32 = 0.3;
+const HERESY: f32 = 0.9;
+/// How much less heads resist a claimant with the blessing of the priests in
+/// such a tribe, and how much more they do an unbeliever.
+const ENDORSED: f32 = 0.3;
+const UNBELIEVER: f32 = 0.3;
 
 /// How many customs every faith has a view of at least, and the chance that a
 /// founding one has a view of each other custom too.
@@ -285,7 +390,16 @@ pub struct Tally {
     /// People who changed faith, within a tribe and through neighbours.
     pub conversions: u32,
     pub spread_abroad: u32,
+    /// New faiths of bands that left; of prophets who stayed; and of people who
+    /// rose from bondage or came out of the wild.
     pub schisms: u32,
+    pub reforms: u32,
+    pub liberation_faiths: u32,
+    /// People leaned on for their faith, and those of them who gave it up.
+    pub persecutions: u32,
+    pub forced_conversions: u32,
+    /// Quarrels between peoples of one faith that a priest calmed.
+    pub truces_brokered: u32,
     pub groves_set: u32,
 }
 
@@ -293,20 +407,29 @@ pub struct Tally {
 /// if `from` is given. Its taboo is one that few others have. It teaches what
 /// sets its people apart: from most, or from the active tribe if they left it.
 pub fn found(world: &mut World, tribe: u32, customs: Customs, from: Option<u32>) -> u32 {
-    let held = |t: Taboo| world.faiths.iter().filter(|f| f.taboo == t).count();
     let old = from.and_then(|f| info(world, f));
     let (old_taboo, old_tenets) = (old.map(|f| f.taboo), old.map(|f| f.tenets));
-    let open: Vec<Taboo> = Taboo::ALL.into_iter().filter(|&t| Some(t) != old_taboo).collect();
-    let fewest = open.iter().map(|&t| held(t)).min().unwrap_or(0);
-    let open: Vec<Taboo> = open.into_iter().filter(|&t| held(t) == fewest).collect();
-    let taboo = open[maths::pick(&mut world.belief_rng, open.len())];
+    let taboo = fresh_taboo(world, old_taboo);
     let tenets = match old_tenets {
         Some(old) => reformed(world, old, customs),
         None => first_tenets(world, customs),
     };
+    add(world, tribe, taboo, from, tenets)
+}
+
+fn add(world: &mut World, tribe: u32, taboo: Taboo, from: Option<u32>, tenets: Tenets) -> u32 {
     let id = world.faiths.len() as u32 + 1;
     world.faiths.push(FaithInfo { id, taboo, tribe, founded: world.month, from, tenets });
     id
+}
+
+/// One of the taboos that fewest faiths have, other than `old`.
+fn fresh_taboo(world: &mut World, old: Option<Taboo>) -> Taboo {
+    let held = |t: Taboo| world.faiths.iter().filter(|f| f.taboo == t).count();
+    let open: Vec<Taboo> = Taboo::ALL.into_iter().filter(|&t| Some(t) != old).collect();
+    let fewest = open.iter().map(|&t| held(t)).min().unwrap_or(0);
+    let open: Vec<Taboo> = open.into_iter().filter(|&t| held(t) == fewest).collect();
+    open[maths::pick(&mut world.belief_rng, open.len())]
 }
 
 /// The customs a faith can have a view of: any that people hold in this world,
@@ -366,6 +489,46 @@ fn reformed(world: &mut World, old: Tenets, customs: Customs) -> Tenets {
     tenets
 }
 
+/// How far some views are from what a faith teaches, 0 to 1. What weighs more in
+/// politics weighs more here, and each teaching counts by how far apart they are
+/// on it: people quarrel over what divides them, whatever else they agree on.
+fn dissent(views: &Customs, faith: &FaithInfo) -> f32 {
+    let (sum, all) = tenets(faith).fold((0.0f32, 0.0f32), |(sum, all), (k, stance)| {
+        let apart = (views[k] - stance).abs();
+        (sum + culture::WEIGHTS[k] * apart * apart, all + culture::WEIGHTS[k] * apart)
+    });
+    if all > 0.0 { sum / all } else { 0.0 }
+}
+
+/// How someone in the active tribe wants people to live.
+fn wants(world: &World, s: &Sim) -> Customs {
+    culture::preference(s, world.tribe.standing.get(&s.id).copied())
+}
+
+/// What a prophet teaches who breaks with `old`: their own view of all they
+/// disagree with, and what their people hold to most that it was silent on.
+fn preached(world: &World, old: &FaithInfo, prophet: SimId, network: &[SimId]) -> Tenets {
+    let own = wants(world, world.sim(prophet));
+    let people: Vec<Customs> = network.iter().map(|&id| wants(world, world.sim(id))).collect();
+    let mut views = own;
+    for (k, v) in views.iter_mut().enumerate() {
+        *v = people.iter().map(|p| p[k]).sum::<f32>() / network.len().max(1) as f32;
+    }
+    let apart = |(k, stance): (usize, f32)| (own[k] - stance).abs();
+    let worst = tenets(old).map(apart).fold(0.0f32, f32::max);
+    let mut taught = old.tenets;
+    for (k, _) in tenets(old).filter(|&t| apart(t) >= DISSENT.min(worst)) {
+        taught[k] = Some(own[k]);
+    }
+    let mut unspoken: Vec<usize> = open_customs(world).into_iter().filter(|&k| taught[k].is_none()).collect();
+    unspoken.sort_by(|&a, &b| (views[b] - 0.5).abs().total_cmp(&(views[a] - 0.5).abs()).then(a.cmp(&b)));
+    let missing = MIN_TENETS.saturating_sub(taught.iter().flatten().count()).max(1);
+    for k in unspoken.into_iter().take(missing) {
+        taught[k] = Some(views[k]);
+    }
+    taught
+}
+
 fn info(world: &World, faith: u32) -> Option<&FaithInfo> {
     faith.checked_sub(1).and_then(|i| world.faiths.get(i as usize))
 }
@@ -373,6 +536,11 @@ fn info(world: &World, faith: u32) -> Option<&FaithInfo> {
 /// What a faith forbids.
 pub fn taboo(world: &World, faith: u32) -> Option<Taboo> {
     info(world, faith).map(|f| f.taboo)
+}
+
+/// The wild food that someone's own faith forbids them.
+pub fn forbids(world: &World, s: &Sim) -> Option<usize> {
+    if world.cfg.belief { taboo(world, s.faith).and_then(Taboo::source) } else { None }
 }
 
 /// The faith a child grows up with: that of their parents, or of the one who is
@@ -547,6 +715,13 @@ fn resonance(world: &World, s: &Sim, faith: u32) -> f32 {
     if n == 0 { 1.0 } else { AGREES + (DISAGREES - AGREES) * sum / n as f32 }
 }
 
+/// How many times as readily someone listens to others than those around them:
+/// less if their patron, or whoever they are married to, holds their faith.
+fn company(world: &World, s: &Sim) -> f32 {
+    let shared = |p: SimId| world.sim(p).alive && world.sim(p).faith == s.faith;
+    if s.patron.into_iter().chain(marriage::spouses(s)).any(shared) { IN_COMPANY } else { 1.0 }
+}
+
 /// Adults of the active tribe come to see things the way their own faith
 /// teaches: the devout most, and sooner where it has a priest or a monument.
 fn teach(world: &mut World) {
@@ -590,6 +765,11 @@ fn come_round(world: &mut World) {
         .map(|&id| world.sim(id))
         .find(|s| specialists::is_priest(s) && s.alive && s.faith != ruling)
         .map(|s| (s.faith, PREACH * calling(s)));
+    // Whom people answer to who hold the same faith, and which.
+    let congregations: BTreeSet<(SimId, u32)> = {
+        let grown = world.tribe.members.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult() && s.faith != ruling);
+        grown.filter_map(|s| Some((s.patron?, s.faith))).collect()
+    };
     for id in world.tribe.members.clone() {
         let s = world.sim(id);
         if !s.alive {
@@ -602,8 +782,13 @@ fn come_round(world: &mut World) {
             }
             continue;
         }
-        let patron = s.patron.map(|p| world.sim(p)).filter(|p| p.alive).map(|p| (p.faith, CONVERT * (0.5 + 0.5 * p.norms[culture::FAITH])));
-        let ruler = Some((ruling, CONVERT * (0.5 + 0.5 * devotion) * zeal));
+        let patron = s.patron.map(|p| world.sim(p)).filter(|p| p.alive).map(|p| {
+            let owned = s.bond.is_some() && p.norms[culture::FAITH] >= DEVOUT_HOLDER;
+            (p.faith, CONVERT * (0.5 + 0.5 * p.norms[culture::FAITH]) * if owned { HOUSEHOLD_CONVERTS } else { 1.0 })
+        });
+        let company = company(world, s);
+        let ruler = Some((ruling, CONVERT * (0.5 + 0.5 * devotion) * zeal * company));
+        let preacher = preacher.map(|(faith, chance)| (faith, chance * company));
         if !specialists::is_priest(s) && world.tribe.chief != Some(id) {
             for (faith, chance) in [patron, ruler, preacher].into_iter().flatten() {
                 let s = world.sim(id);
@@ -618,10 +803,174 @@ fn come_round(world: &mut World) {
                 }
             }
         }
-        let s = world.sim_mut(id);
+        let s = world.sim(id);
         if s.faith != ruling {
-            s.grievance += FRICTION * s.norms[culture::FAITH];
+            let leads = congregations.contains(&(id, s.faith));
+            let friction = FRICTION * s.norms[culture::FAITH] * if leads { CONGREGATION } else { 1.0 };
+            world.sim_mut(id).grievance += friction;
         }
+    }
+}
+
+/// Devout people whom their tribe's faith no longer speaks for, and who are ill
+/// content or live among people who hold loosely together, may break with it and
+/// preach their own. Only priests and those with people of their own are heard.
+pub fn reform_stage(world: &mut World) {
+    if !world.cfg.belief || world.tribe.outcast.is_some() {
+        return;
+    }
+    let settled = |f: &&FaithInfo| f.from.is_none() || world.month >= f.founded + SETTLED_FAITH;
+    let Some(old) = info(world, world.tribe.faith).filter(settled).cloned() else { return };
+    let mut people: BTreeMap<SimId, u32> = Default::default();
+    for s in world.tribe.members.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult() && !s.is_bound(world.month)) {
+        if let Some(p) = s.patron {
+            *people.entry(p).or_default() += 1;
+        }
+    }
+    let loose = world.tribe.cohesion < LOOSE;
+    let prophets: Vec<(SimId, f32)> = world
+        .tribe
+        .members
+        .iter()
+        .map(|&id| world.sim(id))
+        .filter(|s| s.alive && s.is_adult() && !s.is_bound(world.month) && s.faith == old.id)
+        .filter(|s| specialists::is_priest(s) || people.get(&s.id).is_some_and(|&n| n >= HEARERS))
+        .filter(|s| s.norms[culture::FAITH] >= PROPHET && (loose || s.grievance >= PROPHET_GRIEVANCE))
+        .map(|s| (s.id, s.norms[culture::FAITH], dissent(&wants(world, s), &old)))
+        .filter(|&(.., dissent)| dissent >= DISSENT)
+        .map(|(id, devotion, dissent)| (id, REFORM * devotion * dissent))
+        .collect();
+    for (prophet, chance) in prophets {
+        if world.belief_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
+            preach(world, prophet, &old);
+            return;
+        }
+    }
+}
+
+/// `prophet` founds a faith of their own, and those of their people and family
+/// in the active tribe who are willing take it up at once.
+fn preach(world: &mut World, prophet: SimId, old: &FaithInfo) {
+    let able = |id: SimId| {
+        let s = world.sim(id);
+        id != prophet && s.alive && s.is_adult() && s.faith == old.id && !specialists::is_priest(s) && world.tribe.chief != Some(id)
+    };
+    // Each with how much they are drawn to go along.
+    let mut hearers: Vec<(SimId, f32)> = Vec::new();
+    let mut network = vec![prophet];
+    for &id in world.tribe.members.iter().filter(|&&id| able(id)) {
+        let s = world.sim(id);
+        let kin = social::close_kin(s, world.sim(prophet)).then(|| social::kin_bias(s));
+        let follows = social::patrons_of(world, id).any(|p| p == prophet).then(|| s.t(Trait::Loyalty) / 100.0);
+        network.extend(follows.map(|_| id));
+        if let Some(drawn) = kin.into_iter().chain(follows).reduce(f32::max) {
+            hearers.push((id, drawn));
+        }
+    }
+    let taught = preached(world, old, prophet, &network);
+    let taboo = if world.belief_rng.gen_bool(KEEPS_TABOO) { old.taboo } else { fresh_taboo(world, Some(old.taboo)) };
+    let tribe = world.tribe.id;
+    let new = add(world, tribe, taboo, Some(old.id), taught);
+    world.sim_mut(prophet).faith = new;
+    for (id, drawn) in hearers {
+        let chance = (GOES_ALONG + GOES_ALONG_LOYAL * drawn) * resonance(world, world.sim(id), new);
+        if world.belief_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
+            world.sim_mut(id).faith = new;
+        }
+    }
+    // They answer to nobody of the faith they left.
+    if world.sim(prophet).patron.is_some_and(|p| world.sim(p).faith != new) {
+        social::change_patron(world, prophet, None);
+    }
+    world.stats.belief.reforms += 1;
+    let text = format!("{} broke with the faith of the {} and began preaching a new way", person(prophet), people(tribe));
+    world.chronicle(ChronicleKind::Tribe, 3, tribe, text);
+}
+
+/// Tribe `t` has just come to hold land of its own, led by `founder`: people who
+/// rose from bondage (`freed`), or outcasts. They may found a faith on what they
+/// went through, and all take it up.
+pub fn liberation_faith(world: &mut World, t: usize, founder: SimId, freed: bool) {
+    if !world.cfg.belief || !world.belief_rng.gen_bool(if freed { FREED_FAITH } else { OUTCAST_FAITH }) {
+        return;
+    }
+    let (id, customs) = (world.tribes[t].id, world.tribes[t].customs);
+    let from = Some(tribe_faith(world, &world.tribes[t])).filter(|&f| f != NO_FAITH);
+    let old = from.and_then(|f| taboo(world, f));
+    let mut taught = first_tenets(world, customs);
+    if freed {
+        taught[culture::HEREDITARY] = Some(FREE_BORN);
+    }
+    let taboo = fresh_taboo(world, old);
+    let new = add(world, id, taboo, from, taught);
+    for m in world.tribes[t].members.clone() {
+        world.sim_mut(m).faith = new;
+    }
+    world.tribes[t].faith = new;
+    world.stats.belief.liberation_faiths += 1;
+    let teaches = if freed { "that nobody is born a slave" } else { "of their years in the wild" };
+    let text = format!("{} gave the {} a faith of their own, which tells {teaches}", person(founder), people(id));
+    world.chronicle(ChronicleKind::Tribe, 2, id, text);
+}
+
+/// Whether two people would still marry for all that they believe. People of one
+/// faith always would; others less, the more devout they are.
+pub fn would_wed(world: &mut World, a: SimId, b: SimId) -> bool {
+    let (x, y) = (world.sim(a), world.sim(b));
+    if !world.cfg.belief || x.faith == y.faith {
+        return true;
+    }
+    let devotion = (x.norms[culture::FAITH] + y.norms[culture::FAITH]) / 2.0;
+    world.belief_rng.gen_bool((1.0 - ENDOGAMY * devotion).clamp(0.0, 1.0) as f64)
+}
+
+/// A devout chief of a harsh people leans on someone who holds another faith. They
+/// give it up, or they pay for it and hold it against the chief; and where custom
+/// is harshest, some are driven out.
+pub fn persecution_stage(world: &mut World) {
+    if !world.cfg.belief || world.tribe.outcast.is_some() {
+        return;
+    }
+    let harshness = world.tribe.customs[culture::HARSHNESS];
+    let Some(chief) = world.tribe.chief.map(|c| world.sim(c)).filter(|c| c.alive && c.faith != NO_FAITH) else { return };
+    let (ruler, faith, devotion) = (chief.id, chief.faith, chief.norms[culture::FAITH]);
+    if devotion < PERSECUTES || harshness < PERSECUTES_HARSH {
+        return;
+    }
+    let astray = |s: &&Sim| {
+        s.alive && s.is_adult() && s.id != ruler && !s.is_bound(world.month) && s.faith != faith && s.faith != NO_FAITH && !marriage::married(s, ruler)
+    };
+    let minority: Vec<SimId> = world.tribe.members.iter().map(|&id| world.sim(id)).filter(astray).map(|s| s.id).collect();
+    if minority.is_empty() || !world.belief_rng.gen_bool((PERSECUTION * devotion * harshness).clamp(0.0, 1.0) as f64) {
+        return;
+    }
+    let id = minority[maths::pick(&mut world.belief_rng, minority.len())];
+    world.stats.belief.persecutions += 1;
+    let s = world.sim(id);
+    // Priests never change.
+    let gives_way = if specialists::is_priest(s) { 0.0 } else { (1.0 - s.norms[culture::FAITH]) * (1.0 - s.t(Trait::Tradition) / 200.0) };
+    if world.belief_rng.gen_bool(gives_way.clamp(0.0, 1.0) as f64) {
+        world.sim_mut(id).faith = faith;
+        world.stats.belief.forced_conversions += 1;
+        return;
+    }
+    world.sim_mut(id).grievance += PERSECUTED;
+    let tribe = world.tribe.id;
+    if harshness >= DRIVES_OUT && world.belief_rng.gen_bool(DRIVEN_OUT) && !world.exiles.iter().any(|x| x.0 == id) {
+        world.exiles.push((id, tribe));
+        let text = format!("{} drove {} out of the {} for keeping another faith", person(ruler), person(id), people(tribe));
+        world.chronicle(ChronicleKind::Leadership, 1, tribe, text);
+        return;
+    }
+    let s = world.sim_mut(id);
+    let fine = FINE_SHARE * (s.store + s.grain).max(0.0);
+    if fine >= LEAST_FINE {
+        s.store *= 1.0 - FINE_SHARE;
+        s.grain *= 1.0 - FINE_SHARE;
+        world.sim_mut(ruler).store += fine;
+    } else {
+        let until = world.month + 1 + crime::BEATEN_MONTHS;
+        world.sim_mut(id).beaten_until = until;
     }
 }
 
@@ -652,7 +1001,7 @@ pub fn spread_abroad(world: &mut World) {
             }
             let listener = listeners[maths::pick(&mut world.belief_rng, listeners.len())];
             let s = world.sim(listener);
-            let moved = pliant(s) * resonance(world, s, faith) * (0.5 + 0.5 * relation.max(0.0));
+            let moved = pliant(s) * resonance(world, s, faith) * company(world, s) * (0.5 + 0.5 * relation.max(0.0));
             if world.belief_rng.gen_bool(moved.clamp(0.0, 1.0) as f64) {
                 world.sim_mut(listener).faith = faith;
                 world.stats.belief.spread_abroad += 1;
@@ -675,7 +1024,14 @@ pub fn part_ways(world: &mut World, tribe: &mut Tribe) {
     let (theirs, left) = (tribe.customs, world.tribe.customs);
     let apart = |k: usize| (theirs[k] - left[k]).abs();
     let over_faith = apart(culture::FAITH).max(apart(culture::TABOO)) >= SCHISM_GAP;
-    let chance = if over_faith { SCHISM } else { VISION * tribe.customs[culture::FAITH] };
+    let over_tenets = info(world, old).is_some_and(|f| dissent(&theirs, f) >= TENET_GAP);
+    let chance = if over_faith {
+        SCHISM
+    } else if over_tenets {
+        TENET_SCHISM
+    } else {
+        VISION * tribe.customs[culture::FAITH]
+    };
     if !world.belief_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
         return;
     }
@@ -694,6 +1050,11 @@ pub fn part_ways(world: &mut World, tribe: &mut Tribe) {
     let teaches = quarrel.map_or("", |(k, stance)| teaching(k, stance));
     let text = format!("Those who left the {} broke with its faith for one of their own, which teaches {teaches} and {rule}", people(parent));
     world.chronicle(ChronicleKind::Tribe, 2, parent, text);
+}
+
+/// Whether the active tribe holds rites of its faith.
+pub fn holds_rites(world: &World) -> bool {
+    rites(world).is_some()
 }
 
 /// The faith the active tribe holds its rites in and whoever leads them, if it
@@ -917,11 +1278,16 @@ pub fn taken(world: &mut World, winner: usize, loser: usize, cell: usize) {
     let (w_id, l_id, faith, theirs) = (w.id, l.id, w.faith, l.faith);
     let (devotion, strictness) = (l.customs[culture::FAITH], l.customs[culture::TABOO]);
     let mut wrong = 0.0;
+    // The faiths that will not forget it.
+    let mut wronged = Vec::new();
     if let Some(m) = world.land.monument[cell] {
         if m.faith == faith {
             world.stats.belief.monuments_captured += m.raised as u32;
         } else {
             world.stats.belief.desecrated += m.raised as u32;
+            if m.raised {
+                wronged.push(m.faith);
+            }
             if m.faith == theirs {
                 wrong += DESECRATION * devotion * m.progress;
             }
@@ -929,12 +1295,123 @@ pub fn taken(world: &mut World, winner: usize, loser: usize, cell: usize) {
     }
     if let Some(sacred) = world.land.sacred[cell].filter(|&f| f != faith) {
         world.land.sacred[cell] = None;
+        wronged.push(sacred);
         if sacred == theirs {
             wrong += DESECRATION * strictness;
         }
     }
     if wrong > 0.0 {
         world.shift_relation(w_id, l_id, -wrong);
+    }
+    for f in wronged {
+        world.holy_wrath.insert((f, w_id), world.month + WRATH_LASTS);
+    }
+}
+
+/// Whether tribe `a` would make holy war on tribe `b`: it is devout, and they are
+/// people of another faith who defiled what its own holds sacred, or are hated.
+fn zealous(world: &World, a: usize, b: usize) -> bool {
+    let (x, y) = (&world.tribes[a], &world.tribes[b]);
+    let others = world.cfg.belief && x.faith != NO_FAITH && y.faith != NO_FAITH && x.faith != y.faith;
+    others
+        && x.customs[culture::FAITH] >= ZEALOUS
+        && (world.holy_wrath.get(&(x.faith, y.id)).is_some_and(|&until| world.month < until) || world.relation(x.id, y.id) <= HATED)
+}
+
+/// How many times as readily tribe `a` attacks tribe `b` for what each believes:
+/// less if they share a faith, and more in a holy war.
+pub fn war_drive(world: &World, a: usize, b: usize) -> f64 {
+    let (x, y) = (&world.tribes[a], &world.tribes[b]);
+    if !world.cfg.belief || x.faith == NO_FAITH {
+        1.0
+    } else if x.faith == y.faith {
+        let devotion = (x.customs[culture::FAITH] + y.customs[culture::FAITH]) / 2.0;
+        (1.0 - BRETHREN * devotion) as f64
+    } else if zealous(world, a, b) {
+        ZEAL_DRIVE
+    } else {
+        1.0
+    }
+}
+
+/// How many times as hard tribe `a` fights tribe `b` for its faith.
+pub fn zeal(world: &World, a: usize, b: usize) -> f32 {
+    if zealous(world, a, b) { ZEAL_FIGHTS } else { 1.0 }
+}
+
+/// Once a month between tribes: a priest may make peace between peoples of their
+/// faith who are at odds.
+pub fn mediate(world: &mut World) {
+    if !world.cfg.belief || !world.cfg.specialists {
+        return;
+    }
+    for a in 0..world.tribes.len() {
+        for b in a + 1..world.tribes.len() {
+            let (x, y) = (&world.tribes[a], &world.tribes[b]);
+            let (one, other, faith) = (x.id, y.id, x.faith);
+            if faith == NO_FAITH || y.faith != faith || x.outcast.is_some() || y.outcast.is_some() || world.relation(one, other) >= HOSTILE {
+                continue;
+            }
+            let Some(priest) = best_called([x, y].into_iter().filter_map(|t| priest_of(world, t, faith)).map(|id| world.sim(id))) else { continue };
+            let chance = MEDIATES * calling(world.sim(priest));
+            if world.belief_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
+                world.shift_relation(one, other, TRUCE);
+                world.stats.belief.truces_brokered += 1;
+            }
+        }
+    }
+}
+
+/// Whether a devout captor lets someone of their own faith go rather than own them.
+pub fn spares_captive(world: &mut World, captor: SimId, captive: SimId) -> bool {
+    let (c, s) = (world.sim(captor), world.sim(captive));
+    let brethren = world.cfg.belief && c.faith != NO_FAITH && c.faith == s.faith && c.norms[culture::FAITH] >= SPARES;
+    brethren && world.belief_rng.gen_bool(SPARED)
+}
+
+/// Whether a devout holder in the active tribe would sooner set free a slave who
+/// shares their faith.
+pub fn frees_brethren(world: &World, holder: SimId, slave: SimId) -> bool {
+    let (h, s) = (world.sim(holder), world.sim(slave));
+    world.cfg.belief
+        && bondage::is_slave(s)
+        && h.faith != NO_FAITH
+        && h.faith == s.faith
+        && h.norms[culture::FAITH] >= DEVOUT_HOLDER
+        && world.tribe.customs[culture::HEREDITARY] < FREES_BRETHREN
+}
+
+/// The priests of the active tribe's own faith, and how many adults each speaks
+/// for when it is settled who leads.
+pub fn voices(world: &World) -> (Vec<SimId>, usize) {
+    let tribe = &world.tribe;
+    let weight = (PRIEST_VOICE * tribe.customs[culture::FAITH]).round() as usize;
+    if !world.cfg.belief || tribe.faith == NO_FAITH || weight == 0 {
+        return (Vec::new(), 0);
+    }
+    let serves = |s: &&Sim| s.alive && specialists::is_priest(s) && !s.is_bound(world.month) && s.faith == tribe.faith;
+    (tribe.members.iter().map(|&id| world.sim(id)).filter(serves).map(|s| s.id).collect(), weight)
+}
+
+/// How much a priest of the active tribe's faith would like someone to lead for
+/// what they believe: the devout of that faith, and nobody of another.
+pub fn blessing(world: &World, hopeful: &Sim) -> f32 {
+    if hopeful.faith == world.tribe.faith { BLESSING * (hopeful.norms[culture::FAITH] - IMPIOUS) } else { -HERESY }
+}
+
+/// How much more, or less, a head in the active tribe resists a claimant to the
+/// seat for what they believe.
+pub fn resistance(world: &World, claimant: &Sim, head: &Sim) -> f32 {
+    let tribe = &world.tribe;
+    let devotion = tribe.customs[culture::FAITH];
+    if !world.cfg.belief || tribe.faith == NO_FAITH || head.faith != tribe.faith {
+        0.0
+    } else if claimant.faith != tribe.faith {
+        if devotion >= ZEALOUS { UNBELIEVER * devotion } else { 0.0 }
+    } else if claimant.norms[culture::FAITH] >= DEVOUT_HOLDER && priest_of(world, tribe, tribe.faith).is_some() {
+        -ENDORSED * devotion
+    } else {
+        0.0
     }
 }
 
@@ -962,6 +1439,8 @@ pub fn month(world: &mut World) {
             world.land.sacred[c] = None;
         }
     }
+    let (month, tribes) = (world.month, &world.tribes);
+    world.holy_wrath.retain(|&(_, offender), &mut until| month < until && tribes.iter().any(|t| t.id == offender));
     let mut friends = Vec::new();
     for t in world.tribes.iter().filter(|t| t.faith != NO_FAITH) {
         for other in world.land.neighbouring_tribes(&t.cells, t.id) {
@@ -1882,5 +2361,322 @@ mod tests {
             assert_eq!(a.fingerprint(), b.fingerprint());
             assert!(a.stats.belief.rituals > 0 && a.stats.belief.offerings > 0.0);
         }
+    }
+
+    // ---- Reform, persecution, holy war and mercy ----
+
+    fn seed(w: &mut World, seed: u64) {
+        w.belief_rng = rand::SeedableRng::seed_from_u64(seed);
+    }
+
+    /// Another faith, which teaches nothing.
+    fn other_faith(w: &mut World) -> u32 {
+        super::add(w, 9, Taboo::Plants, None, [None; culture::COUNT])
+    }
+
+    /// A tribe taught mild justice, and an aggrieved head with ten people who are
+    /// at odds with that as far as `view` says. Returns the head and the rest.
+    fn unrest(view: f32, devotion: f32, grievance: f32) -> (World, Vec<SimId>) {
+        let (mut w, m) = chiefdom(40, 0.8);
+        w.tribe.cohesion = 0.9;
+        for (k, stance) in [(culture::POLYGYNY, 0.0), (culture::HARSHNESS, 0.0), (culture::INNOVATION, 0.5)] {
+            w.faiths[0].tenets[k] = Some(stance);
+        }
+        for &id in &m {
+            let s = w.sim_mut(id);
+            (s.norms, s.mother, s.father, s.partner) = ([0.5; culture::COUNT], None, None, None);
+            (s.norms[culture::POLYGYNY], s.norms[culture::HARSHNESS]) = (0.0, 0.0);
+            s.traits.set(Trait::Loyalty, 100.0);
+        }
+        for &id in &m[2..12] {
+            (w.sim_mut(id).patron, w.sim_mut(id).norms[culture::HARSHNESS]) = (Some(m[1]), view);
+        }
+        let s = w.sim_mut(m[1]);
+        (s.norms[culture::HARSHNESS], s.norms[FAITH], s.grievance) = (view, devotion, grievance);
+        (w, m)
+    }
+
+    #[test]
+    fn a_devout_dissenter_with_people_behind_them_reforms_the_faith() {
+        let (mut w, m) = unrest(0.9, 0.9, 1.0);
+        while w.stats.belief.reforms == 0 {
+            reform_stage(&mut w);
+        }
+        let new = w.sim(m[1]).faith;
+        assert_eq!((new, w.faiths.len(), w.faiths[1].from, w.stats.belief.schisms), (2, 2, Some(1), 0));
+        let faith = &w.faiths[1];
+        assert!(count(faith) > MIN_TENETS && faith.tenets[FAITH].is_none());
+        assert!(faith.tenets[culture::HARSHNESS].unwrap() >= 0.9, "their own view of what they quarrelled over");
+        assert_eq!(faith.tenets[culture::INNOVATION], Some(0.5), "and the rest as it was");
+        let converts = m[2..12].iter().filter(|&&id| w.sim(id).faith == new).count();
+        assert!(converts > 5, "{converts}");
+        assert!(w.sim(m[0]).faith == 1 && m[12..].iter().all(|&id| w.sim(id).faith == 1), "nobody else");
+        assert_eq!(w.sim(m[1]).patron, None);
+        let news = w.chronicle.last().unwrap();
+        assert_eq!((news.rank, news.text.clone()), (3, format!("{} broke with the faith of the {} and began preaching a new way", person(m[1]), people(w.tribe.id))));
+        // Nobody breaks with a faith that young.
+        (w.tribe.faith, w.sim_mut(m[1]).norms[culture::HARSHNESS], w.sim_mut(m[1]).grievance) = (new, 0.0, 1.0);
+        let still = w.belief_rng.clone();
+        reform_stage(&mut w);
+        assert!(w.belief_rng == still);
+    }
+
+    #[test]
+    fn the_content_the_lukewarm_and_those_who_agree_reform_nothing() {
+        for (view, devotion, grievance) in [(0.9, 0.9, 0.0), (0.9, 0.5, 1.0), (0.1, 0.9, 1.0)] {
+            let (mut w, _) = unrest(view, devotion, grievance);
+            let fresh = w.belief_rng.clone();
+            reform_stage(&mut w);
+            assert!(w.belief_rng == fresh, "not so much as a chance: {view} {devotion} {grievance}");
+        }
+        // Nor anyone who has nobody to hear them, and is no priest.
+        let (mut w, m) = unrest(0.9, 0.9, 1.0);
+        m[2..12].iter().for_each(|&id| w.sim_mut(id).patron = None);
+        let fresh = w.belief_rng.clone();
+        reform_stage(&mut w);
+        assert!(w.belief_rng == fresh);
+        specialists::take_on(&mut w, m[0], m[1], Role::Priest);
+        reform_stage(&mut w);
+        assert!(w.belief_rng != fresh, "a priest is heard");
+    }
+
+    #[test]
+    fn a_band_at_odds_with_what_its_faith_teaches_may_found_its_own() {
+        let schisms = |view: f32| {
+            let split = |s: &u64| {
+                let mut w = world(1, 10, Taboo::BigGame);
+                seed(&mut w, *s);
+                w.activate(0);
+                for k in [culture::POLYGYNY, culture::FEROCITY, culture::HARSHNESS] {
+                    w.faiths[0].tenets[k] = Some(0.2);
+                }
+                let mut band = Tribe::new(7, w.tribe.election);
+                band.members = w.tribe.members.split_off(5);
+                band.customs = [view; culture::COUNT];
+                (band.customs[FAITH], band.customs[TABOO]) = (0.0, 0.0);
+                part_ways(&mut w, &mut band);
+                band.faith != 1
+            };
+            (0..100u64).filter(split).count()
+        };
+        assert!((25..45).contains(&schisms(0.8)));
+        assert_eq!(schisms(0.3), 0);
+    }
+
+    #[test]
+    fn the_freed_may_found_a_faith_of_free_born_children() {
+        let founded = |freed: bool| {
+            let born = |s: &u64| {
+                let mut w = world(1, 14, Taboo::BigGame);
+                seed(&mut w, *s);
+                w.tribes[0].customs[culture::HEREDITARY] = 0.9;
+                let founder = w.tribes[0].members[0];
+                liberation_faith(&mut w, 0, founder, freed);
+                if w.stats.belief.liberation_faiths == 0 {
+                    assert_eq!((w.faiths.len(), w.tribes[0].faith), (1, 1));
+                    return false;
+                }
+                let f = &w.faiths[1];
+                assert!(count(f) >= MIN_TENETS && f.from == Some(1) && f.taboo != Taboo::BigGame);
+                assert_eq!(f.tenets[culture::HEREDITARY] == Some(FREE_BORN), freed);
+                assert_eq!(describe_tenets(f).contains("free-born children"), freed);
+                assert!(w.tribes[0].faith == 2 && w.sims.iter().all(|s| s.faith == 2));
+                assert!(w.chronicle.last().unwrap().text.contains("a faith of their own"));
+                true
+            };
+            (0..100u64).filter(born).count()
+        };
+        let (freed, outcast) = (founded(true), founded(false));
+        assert!((38..62).contains(&freed) && (10..32).contains(&outcast), "{freed}, {outcast}");
+    }
+
+    #[test]
+    fn devout_people_seldom_marry_outside_their_faith() {
+        let weddings = |theirs: u32, devotion: f32| {
+            let mut total = 0;
+            for s in 0..40 {
+                let mut w = world(1, 20, Taboo::BigGame);
+                seed(&mut w, s);
+                w.activate(0);
+                for (i, id) in w.tribe.members.clone().into_iter().enumerate() {
+                    let s = w.sim_mut(id);
+                    (s.sex, s.partner, s.wives, s.faith) = if i % 2 == 0 { (crate::sim::Sex::Male, None, vec![], 1) } else { (crate::sim::Sex::Female, None, vec![], theirs) };
+                    (s.mother, s.father, s.norms[FAITH]) = (None, None, devotion);
+                    s.traits.set(Trait::Attractiveness, 50.0);
+                    s.traits.set(Trait::Libido, 50.0);
+                }
+                // One suit each, so that nobody can look further.
+                w.tribe.members.truncate(2);
+                w.tribe.customs[culture::POLYGYNY] = 0.0;
+                life::mating_stage(&mut w);
+                total += w.tribe.members.iter().filter(|&&id| w.sim(id).partner.is_some()).count() / 2;
+            }
+            total
+        };
+        let (own, lukewarm, devout) = (weddings(1, 1.0), weddings(2, 0.0), weddings(2, 1.0));
+        assert_eq!((own, lukewarm), (40, 40));
+        assert!((10..28).contains(&devout), "{devout} of 40");
+    }
+
+    /// A tribe with a devout chief and ten people of another faith, leaned on
+    /// for some years. Returns it and those ten.
+    fn persecuted(harshness: f32, chief: f32, theirs: f32) -> (World, Vec<SimId>) {
+        let (mut w, m) = chiefdom(40, 0.8);
+        let other = other_faith(&mut w);
+        w.tribe.customs[culture::HARSHNESS] = harshness;
+        w.sim_mut(m[0]).norms[FAITH] = chief;
+        for &id in &m[20..30] {
+            let s = w.sim_mut(id);
+            (s.faith, s.norms[FAITH], s.partner, s.store) = (other, theirs, None, 0.0);
+            s.traits.set(Trait::Tradition, 100.0 * theirs);
+        }
+        w.sim_mut(m[20]).store = 40.0;
+        for month in 0..240 {
+            w.month = month;
+            persecution_stage(&mut w);
+        }
+        (w, m[20..30].to_vec())
+    }
+
+    #[test]
+    fn a_devout_and_harsh_chief_leans_on_other_faiths() {
+        for (harshness, chief) in [(0.4, 1.0), (0.9, 0.5)] {
+            let (w, _) = persecuted(harshness, chief, 0.5);
+            assert!(w.stats.belief.persecutions == 0 && w.belief_rng == persecuted(harshness, chief, 0.5).0.belief_rng);
+        }
+        // Those who care little give in, and nobody is driven out unless custom is harshest.
+        let (w, them) = persecuted(0.6, 1.0, 0.0);
+        let t = &w.stats.belief;
+        assert!(t.persecutions > 5 && t.forced_conversions == t.persecutions && w.exiles.is_empty());
+        assert_eq!(them.iter().filter(|&&id| w.sim(id).faith == 1).count() as u32, t.forced_conversions);
+        // Those who care pay for it, and hold it against the chief.
+        let (w, them) = persecuted(0.7, 1.0, 1.0);
+        let t = &w.stats.belief;
+        assert!(t.persecutions > 5 && t.forced_conversions == 0 && w.exiles.is_empty());
+        let grievance: f32 = them.iter().map(|&id| w.sim(id).grievance).sum();
+        assert!((grievance - PERSECUTED * t.persecutions as f32).abs() < 1e-3);
+        assert!(them.iter().any(|&id| w.sim(id).beaten_until > 0));
+        let food: f32 = w.sims.iter().map(|s| s.store).sum();
+        assert!((food - 440.0).abs() < 1e-2, "a fine goes to the chief");
+        assert!(w.sims[20..30].iter().all(|s| s.faith == 2));
+        // And in the harshest tribes some are driven out.
+        let (w, them) = persecuted(0.9, 1.0, 1.0);
+        assert!(!w.exiles.is_empty() && w.exiles.iter().all(|x| them.contains(&x.0) && x.1 == w.tribe.id));
+        assert!(w.chronicle.iter().any(|e| e.text.contains("for keeping another faith")));
+    }
+
+    #[test]
+    fn one_faith_holds_back_war_and_defiled_ground_brings_it_on() {
+        let mut w = world(2, 10, Taboo::BigGame);
+        share_land(&mut w);
+        (w.tribes[0].customs[FAITH], w.tribes[1].customs[FAITH]) = (0.8, 0.4);
+        assert!((war_drive(&w, 0, 1) - (1.0 - BRETHREN * 0.6) as f64).abs() < 1e-6);
+        assert_eq!((war_drive(&w, 0, 1), zeal(&w, 0, 1)), (war_drive(&w, 1, 0), 1.0));
+        w.tribes[1].faith = other_faith(&mut w);
+        assert_eq!((war_drive(&w, 0, 1), zeal(&w, 0, 1)), (1.0, 1.0));
+        // The others take their monument.
+        let cell = w.tribes[0].cells[0];
+        raise(&mut w, cell, 1);
+        taken(&mut w, 1, 0, cell);
+        assert_eq!((war_drive(&w, 0, 1), zeal(&w, 0, 1)), (ZEAL_DRIVE, ZEAL_FIGHTS));
+        assert_eq!((war_drive(&w, 1, 0), zeal(&w, 1, 0)), (1.0, 1.0), "it is no wrong of theirs");
+        w.tribes[0].customs[FAITH] = ZEALOUS - 0.01;
+        assert_eq!(war_drive(&w, 0, 1), 1.0, "too few care");
+        w.tribes[0].customs[FAITH] = 0.8;
+        w.month = WRATH_LASTS;
+        w.relations.clear();
+        assert_eq!(war_drive(&w, 0, 1), 1.0, "it is forgotten");
+        month(&mut w);
+        assert!(w.holy_wrath.is_empty());
+        w.shift_relation(0, w.tribes[1].id, HATED);
+        assert_eq!(war_drive(&w, 0, 1), ZEAL_DRIVE, "or hatred will do");
+        w.cfg.belief = false;
+        assert_eq!((war_drive(&w, 0, 1), zeal(&w, 0, 1)), (1.0, 1.0));
+    }
+
+    #[test]
+    fn a_priest_makes_peace_between_peoples_of_their_faith() {
+        let calmed = |priest: bool, faith: u32, relation: f32| {
+            let mut w = world(2, 10, Taboo::BigGame);
+            w.cfg.specialists = true;
+            other_faith(&mut w);
+            w.tribes[1].faith = faith;
+            let id = w.tribes[0].members[1];
+            w.sim_mut(id).role = priest.then_some(Role::Priest);
+            w.shift_relation(0, 1, relation);
+            (0..60).for_each(|_| mediate(&mut w));
+            assert!((w.relation(0, 1) - relation - TRUCE * w.stats.belief.truces_brokered as f32).abs() < 1e-5);
+            w.stats.belief.truces_brokered
+        };
+        assert_eq!(calmed(true, 1, -0.2), 1, "until they are no longer at odds");
+        assert_eq!([calmed(false, 1, -0.2), calmed(true, 2, -0.2), calmed(true, 1, 0.0)], [0; 3]);
+    }
+
+    #[test]
+    fn the_devout_would_rather_not_own_their_own() {
+        let mut w = world(2, 6, Taboo::BigGame);
+        let (captor, captive) = (w.tribes[0].members[0], w.tribes[1].members[0]);
+        let spared = |w: &mut World| (0..400).filter(|_| spares_captive(w, captor, captive)).count();
+        assert!((160..240).contains(&spared(&mut w)));
+        w.sim_mut(captor).norms[FAITH] = SPARES - 0.01;
+        assert_eq!(spared(&mut w), 0);
+        w.sim_mut(captor).norms[FAITH] = 1.0;
+        w.sim_mut(captive).faith = 2;
+        assert_eq!(spared(&mut w), 0);
+    }
+
+    #[test]
+    fn heads_resist_an_unbeliever_and_accept_whom_the_priests_bless() {
+        let (mut w, m) = chiefdom(20, 0.8);
+        w.sim_mut(m[1]).norms[FAITH] = 0.9;
+        let resist = |w: &World| resistance(w, w.sim(m[1]), w.sim(m[2]));
+        assert_eq!(resist(&w), 0.0, "no priest to bless them");
+        specialists::take_on(&mut w, m[0], m[5], Role::Priest);
+        assert!(resist(&w) < -0.2);
+        w.sim_mut(m[1]).faith = 2;
+        assert!(resist(&w) > 0.2);
+        w.sim_mut(m[2]).faith = 2;
+        assert_eq!(resist(&w), 0.0, "nobody minds their own faith");
+        w.sim_mut(m[2]).faith = 1;
+        w.tribe.customs[FAITH] = 0.2;
+        assert_eq!(resist(&w), 0.0, "nor do people who care little");
+    }
+
+    #[test]
+    fn the_dead_are_remembered_at_the_rites_of_the_faith() {
+        let (mut w, _) = chiefdom(30, 0.8);
+        w.cfg.ancestors = true;
+        w.tribe.customs[culture::ANCESTORS] = 0.8;
+        let (dead, faith) = (crate::ancestors::after_rites(&w), after_rites(&w));
+        let both = crate::ancestors::after_all_rites(&w);
+        assert!(both > dead * faith + 0.01 && both < dead.min(faith), "{both}");
+        w.tribe.customs[culture::ANCESTORS] = 1.0;
+        assert!(crate::ancestors::after_all_rites(&w) <= crate::ancestors::after_rites(&w), "faith never saves time");
+        w.tribe.customs[FAITH] = 0.0;
+        assert_eq!(crate::ancestors::after_all_rites(&w), crate::ancestors::after_rites(&w), "with no rites to join, it all falls on them");
+    }
+
+    #[test]
+    fn nobody_craves_what_their_faith_forbids() {
+        let mut w = world(1, 4, Taboo::BigGame);
+        w.activate(0);
+        let id = w.tribe.members[0];
+        w.tribe.customs[culture::RICH_FOOD] = 1.0;
+        w.sim_mut(id).norms[culture::RICH_FOOD] = 1.0;
+        let wants = crate::diet::wild_wants(&w, id);
+        assert!(wants[wild::BIG] == 1.0 && wants[wild::SMALL] > 1.3);
+        w.faiths[0].taboo = Taboo::Grove;
+        assert_eq!(crate::diet::wild_wants(&w, id)[wild::BIG], wants[wild::SMALL]);
+    }
+
+    /// Everything else on, and belief off: it draws nothing and does nothing.
+    #[test]
+    fn switched_off_belief_never_draws() {
+        let mut w = World::new(Config { years: 40, farming_tribes: 4, belief: false, ..Config::default() }, 5);
+        let fresh = w.belief_rng.clone();
+        w.run();
+        assert!(w.belief_rng == fresh, "no draws");
+        assert_eq!(format!("{:?}", w.stats.belief), format!("{:?}", Tally::default()));
+        assert!(w.holy_wrath.is_empty() && w.faiths.is_empty() && w.sims.iter().all(|s| s.faith == NO_FAITH));
     }
 }

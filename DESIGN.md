@@ -614,7 +614,8 @@ is missing (all of it at 0):
 
 **The choice** is a custom, the **taste for rich food** (0 to 1), learned,
 argued over and passed on like the others. A household goes half by its own view
-and half by its tribe's custom. At 0 all food is worth the same. At 1 meat and
+and half by its tribe's custom. Nobody craves a wild food their own faith forbids
+(see Belief). At 0 all food is worth the same. At 1 meat and
 milk count for 1.6 times their amount, plants 0.82 and grain 0.58. That sways
 how people split their time between hunting and gathering, whether fields pay,
 and whether a herd does. Hunger dulls it: someone a month in debt takes whatever
@@ -692,7 +693,9 @@ is the custom times the depth of the roots there:
   relation at once and up to 0.01 a month after, and the losers count it as
   worth up to twice as much when they choose which parcel to fight for. A
   claim fades as the losers forget and the new holders bury their own.
-- **Cost**: up to 5% of everyone's working time goes to rites, and up to 30% of
+- **Cost**: up to 5% of everyone's working time goes to rites (up to half of that is
+  spared where they join the rites of a faith, though never more than those take, see
+  Belief), and up to 30% of
   a dead adult's food into the grave instead of to the heirs. People with no
   roots pay that for nothing.
 
@@ -730,8 +733,12 @@ Its rites are held in its chief's faith, or without a chief in the tribe's.
 whoever rules, or of a priest in the tribe who serves another. At most this is
 0.4% a month for a patron or ruler, and 3 times the ruler's while a rite is fresh
 in mind, or 8 times with a priest too. People who hold with tradition and are
-devout already change less readily. Chiefs and priests never change. Those who do
-not share the ruling faith resent it, by 0.03 times their devotion a month.
+devout already change less readily, and those whose patron or spouse shares their
+faith listen to a ruler or a preacher only 0.3 times as readily. A slave comes round to
+a devout holder (0.5 or more) 1.5 times as fast. Chiefs and priests never change.
+Those who do not share the ruling faith resent it, by 0.03 times their devotion a
+month, or 4 times that if they have followers of their own faith: a head with a
+congregation would sooner live apart, and often leaves with it (see Leadership).
 Faiths also cross borders with marriages and captives, and by preaching: a tribe
 with a priest, or with devotion of at least 0.3, now and then wins over someone in
 a neighbouring tribe that is not hostile (relation -0.1 or better), three times as
@@ -740,9 +747,44 @@ a faith grow a little closer each month.
 
 **Schisms**: a band that splits off may break with the old faith and found its
 own: half the time if it differs by 0.3 or more from those it leaves on faith or
-taboo, and otherwise rarely, at most 5% of the time and more the more devout it
-is. A new faith forbids something else than the one it left, and both founding
+taboo, 35% of the time if its **dissent** from what the old faith teaches is 0.25
+or more, and otherwise rarely, at most 5% of the time and more the more devout it
+is. Such a faith forbids something else than the one it left, and both founding
 and breakaway faiths pick among the taboos fewest faiths have.
+
+Dissent is how far someone's wanted customs are from their faith's tenets, 0 to 1,
+weighted by how much each custom matters in politics and by the gap itself:
+`sum(w × gap²) / sum(w × gap)`. A quarrel over one teaching counts, however much
+they agree on the rest.
+
+**Reform**: a faith can also break up from within a tribe that holds land. A priest,
+or someone with two or more free adult followers, who holds the tribe's faith may
+preach a new one if they are devout (0.55 or more), at odds with its tenets (dissent
+of 0.25 or more), and either aggrieved (0.4 or more) or in a tribe with cohesion below
+0.6. The monthly chance is `0.07 × devotion × dissent`. Few ever qualify, because the
+devout are the first to see things their faith's way. Nobody breaks with
+a breakaway faith in its first 25 years. The new faith keeps the taboo half the time,
+takes the prophet's side on every tenet they are 0.25 or more apart on, and adds what
+their network holds to most that the old one was silent on. Their followers and
+close kin take it up at once with a chance of 40%, plus half their loyalty or kin
+preference, scaled by how far they agree with it. The chief and priests don't. A
+prophet leaves a patron who keeps to the old faith.
+
+**The freed and the outcast**: when rebels who were held found a tribe (see Bondage),
+half the time they found a faith too, and outcasts who win land do so 20% of the time.
+It teaches the customs most extreme about the new tribe, and that of the freed always
+teaches **free-born children** (hereditary bondage 0.05). The whole tribe takes it up.
+
+**Marrying within the faith**: two people of different faiths pass each other over
+with a chance of 0.55 times their mean devotion, at home and across borders.
+
+**Persecution**: a chief with devotion of 0.55 or more, where harshness is at least
+0.5, leans on people of another faith: each month, with a chance of `0.08 × devotion ×
+harshness`, on one free adult who is not their spouse. They give in with a chance of
+`(1 - devotion) × (1 - tradition / 200)`, but priests never do. Otherwise they gain
+0.35 grievance and lose a quarter of their food to the chief, or are beaten if they
+have less than 2 months of food. Where harshness is 0.75 or more, half of those who
+hold out are driven out instead, like any exile.
 
 **Tenets**: each faith also teaches how to live. It takes a stance on at least
 three customs and is silent on the rest. It can teach anything people hold but
@@ -808,8 +850,25 @@ a monument, and a tribe never drops the parcel when it shifts its range.
 as their own. Others clear its groves and let its monuments fall, unless they
 rebuild one as theirs, which keeps half the work. Taking holy ground from the
 faith it belongs to costs up to 0.3 of the relation for a monument and as much
-again for a grove.
+again for a grove. The faith it belongs to remembers it against that tribe for 10
+years.
 
+**War and peace**: a tribe attacks another of its own faith less readily, by up to
+35% at the mean devotion of the two. A tribe with devotion of at least 0.45 makes
+**holy war** on people of another faith who defiled what its own holds sacred, or
+with whom relations are -0.4 or worse: it attacks 1.35 times as readily and fights
+as if 10% stronger, whether it attacks or defends. Where two peoples of one faith
+are at odds (relation below -0.1), the most devout of their priests may make peace:
+a chance of up to 4% a month to warm them by 0.15.
+
+**Bondage**: a captor with devotion of 0.4 or more lets half of those of their own
+faith go instead of enslaving them, and a devout holder frees them sooner (see
+Bondage).
+
+**Who leads**: priests of the tribe's faith have a say in who follows a dead chief,
+and heads mind what a claimant believes (see Leadership).
+
+Everything here draws from its own random stream (`World::belief_rng`).
 `--no-belief` turns all of this off.
 
 ## Between tribes
@@ -1244,7 +1303,7 @@ teaching children passes them on. They are handed down by **apprenticeship**:
   in reserve, unless a scribe, priest or smith), may give a lesson: a 0.18
   chance while the tribe is short (0.3 if there is only one grown master). When
   it has just enough, a master of 40 or over still teaches, at 0.08, to leave a
-  successor.
+  successor. All of these are multiplied by `0.75 + 0.5 × innovation`, the custom.
 - The apprentice is taken from those of the tribe aged 12 or over, not bound, who
   have the prerequisites, and is the one who scores highest: `2.5 × rank + 2 ×
   intelligence / 100`, plus 3 for the master's own child, 1.5 for the elite (the
@@ -1552,7 +1611,10 @@ client claims the seat, or a captain whose warband is stronger still (see
 Warbands). Its root needs no ambition or minimum share of the
 tribe's strength. Every other faction leader then decides whether to resist:
 ambition and grievance push towards resisting, while the claimant's prestige and
-the tribe's cohesion push towards accepting. Allies by marriage never resist.
+the tribe's cohesion push towards accepting. Allies by marriage never resist. Heads
+who hold the tribe's faith resist less, by up to 0.3 times its devotion, if the
+claimant is devout in it and it has a priest, and as much more if the claimant holds
+another faith and the tribe's devotion is at least 0.45.
 
 - If nobody resists, the claimant leads **by consent**.
 - If some resist, the claimant first compares their side's expected strength
@@ -1589,6 +1651,10 @@ How much someone would like another to lead adds up:
 | a grudge | minus its weight, up to 1 |
 | the dead chief's own favourite | 0.4 × loyalty, among the dead chief's people |
 | what custom calls for | up to 0.5 |
+
+Each free priest of the tribe's faith also has a say, and counts for up to 4 adults
+at the tribe's most devout. On top of all the above they like a hopeful of that
+faith by `1.5 × (devotion - 0.3)`, and one of another faith 0.9 less.
 
 Custom (`--election`) speaks for the strongest (`tournament`), the oldest
 (`elder`), the last chief's eldest child and less for the others (`hereditary`),
@@ -2165,7 +2231,9 @@ when the holder has nobody unmarried to sell.
   plus 2, plus 1 for each already held.
 - **Manumission**: where harshness is below 0.5, a holder with generosity of at
   least 60 frees an adult slave who has served 8 years since growing up, or borne them a living child,
-  with a 2% monthly chance, and gains 2 prestige.
+  with a 2% monthly chance, and gains 2 prestige. A devout holder (0.5 or more), where
+  hereditary bondage is below 0.5, does so for a slave of their own faith at 5%,
+  however generous they are and however harsh the tribe.
 
 When a holder dies, is carried off or leaves the tribe, those left behind pass to their eldest free child, spouse, strongest
 follower or patron in the tribe who isn't close kin of the held, and go free if

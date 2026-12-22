@@ -8,6 +8,7 @@
 //! less than their favourite may leave, taking their following along and
 //! drawing in others, from any network, who feel the same.
 
+use crate::belief;
 use crate::culture;
 use crate::genes::Trait;
 use crate::marriage;
@@ -171,7 +172,7 @@ pub fn succeed(world: &mut World, f: &Factions, heir: SimId) -> SimId {
         let best = |&a: &SimId, &b: &SimId| liking(world, old, world.sim(a)).total_cmp(&liking(world, old, world.sim(b)));
         hopefuls.iter().copied().filter(|&c| c != l).max_by(best)
     });
-    let views: Vec<Vec<f32>> = backers
+    let mut views: Vec<Vec<f32>> = backers
         .iter()
         .map(|&(i, _)| {
             let v = world.sim(f.adults[i]);
@@ -187,7 +188,14 @@ pub fn succeed(world: &mut World, f: &Factions, heir: SimId) -> SimId {
                 .collect()
         })
         .collect();
-    let people_behind: Vec<usize> = backers.iter().map(|b| b.1).collect();
+    let mut people_behind: Vec<usize> = backers.iter().map(|b| b.1).collect();
+    // Priests speak for the faithful, and mind most what a hopeful believes.
+    let (priests, weight) = belief::voices(world);
+    for p in priests.into_iter().map(|p| world.sim(p)) {
+        let view = |(&c, &custom): (&SimId, &f32)| liking(world, p, world.sim(c)) + CUSTOM * custom + belief::blessing(world, world.sim(c));
+        views.push(hopefuls.iter().zip(&custom).map(view).collect());
+        people_behind.push(weight);
+    }
     let Some((won, behind, rival)) = most_backed(&views, &people_behind, hopefuls.len()) else { return heir };
     let winner = hopefuls[won];
     if let Some((r, against)) = rival {
@@ -472,5 +480,30 @@ mod tests {
         assert!(broke > 20, "{broke} of 40");
         assert!(drawn > 0, "some of the chief's own people went too");
         assert_eq!(hated(&[10, 5]).0, 0, "too few to break up");
+    }
+
+    #[test]
+    fn priests_speak_for_a_devout_hopeful_of_their_faith_and_against_a_heretic() {
+        // Two outsiders with as many people each; the heretic is the more generous.
+        let settled = |priest: bool, belief: bool| {
+            let (mut w, h) = world(&[4, 10, 10]);
+            (w.cfg.belief, w.tribe.faith, w.tribe.customs[culture::FAITH]) = (belief, 1, 1.0);
+            for s in &mut w.sims {
+                s.faith = 1;
+            }
+            for id in [h[1], h[2]] {
+                w.sim_mut(id).traits.set(Trait::Ambition, 90.0);
+            }
+            w.sim_mut(h[2]).traits.set(Trait::Generosity, 100.0);
+            w.sim_mut(h[2]).faith = 2;
+            w.sim_mut(h[1]).norms[culture::FAITH] = 0.9;
+            // The heir's own people would rather have neither.
+            let p = w.tribe.members[1];
+            w.sim_mut(p).role = priest.then_some(crate::specialists::Role::Priest);
+            w.sim_mut(p).norms[culture::FAITH] = 0.9;
+            let won = succeed_in(&mut w, h[0]);
+            if won == h[1] { "devout" } else if won == h[2] { "heretic" } else { "heir" }
+        };
+        assert_eq!([settled(false, true), settled(true, true), settled(true, false)], ["heretic", "devout", "heretic"]);
     }
 }

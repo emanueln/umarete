@@ -1126,6 +1126,8 @@ fn grown_ups(world: &World, people: &[SimId]) -> usize {
 fn apprentice_stage(world: &mut World) {
     let members = world.tribe.members.clone();
     let wanted = caste_size(grown_ups(world, &members));
+    // Peoples who value clever ways teach them more readily.
+    let zeal = 0.75 + 0.5 * world.tribe.customs[culture::INNOVATION] as f64;
     for t in Tech::ALL.into_iter().filter(|t| t.is_learned()) {
         let (grown, mut all) = holders(world, &members, t);
         if grown == 0 {
@@ -1145,7 +1147,7 @@ fn apprentice_stage(world: &mut World) {
                 n if n == wanted && s.age >= ELDERLY => SUCCESSOR_RATE,
                 _ => continue,
             };
-            if !world.caste_rng.gen_bool(rate) {
+            if !world.caste_rng.gen_bool((rate * zeal).clamp(0.0, 1.0)) {
                 continue;
             }
             let Some(learner) = apprentice(world, &members, master, t) else { continue };
@@ -2477,7 +2479,8 @@ mod tests {
     fn switched_off_advanced_techniques_change_nothing() {
         // What these worlds came to before there were any (at 393bd48, inventing as rarely as now, with intelligence
         // in the place of food skill).
-        for (seed, farming_tribes, was) in [(7, 0, 0x69b6_4e53), (3, 4, 0x8e06_9fdf)] {
+        // Taken again when faiths came to be reformed from within; without belief they had not changed.
+        for (seed, farming_tribes, was) in [(7, 0, 0x33c0_a703), (3, 4, 0x2a59_beb1)] {
             let mut w = World::new(Config { years: 40, farming_tribes, advanced_tech: false, warbands: false, bondage: false, castes: false, ..Config::default() }, seed);
             let fresh = w.advanced_rng.clone();
             w.run();
@@ -2644,6 +2647,23 @@ mod tests {
         let fresh = w.caste_rng.clone();
         (0..100).for_each(|_| apprentice_stage(&mut w));
         assert!(w.stats.apprenticeships == 0 && w.caste_rng == fresh);
+    }
+
+    #[test]
+    fn peoples_who_value_invention_teach_sooner() {
+        let lessons = |innovation: f32| {
+            (0..40u64)
+                .map(|seed| {
+                    let (mut w, ..) = masters_and_children(true);
+                    w.caste_rng = rand::SeedableRng::seed_from_u64(seed);
+                    w.tribe.customs[culture::INNOVATION] = innovation;
+                    (0..3).for_each(|_| apprentice_stage(&mut w));
+                    w.stats.apprenticeships
+                })
+                .sum::<u32>()
+        };
+        let (old_ways, new_ways) = (lessons(0.0), lessons(1.0));
+        assert!(new_ways as f32 > 1.15 * old_ways as f32, "{old_ways} then {new_ways}");
     }
 
     #[test]
