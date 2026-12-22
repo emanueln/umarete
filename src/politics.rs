@@ -222,6 +222,7 @@ fn install_chief(world: &mut World, id: SimId) -> bool {
     world.tribe.concession_until = 0;
     world.sim_mut(id).patron = None;
     if previous != Some(id) {
+        world.tribe.lean_months = 0;
         world.tribe.replaced = before.filter(|&p| world.cfg.breakups && p != id);
         close_reign(world);
         world.reigns.push((world.tribe.id, id, world.month, None));

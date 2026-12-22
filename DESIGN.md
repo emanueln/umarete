@@ -1207,9 +1207,9 @@ ended.
 
 ## Leadership
 
-A tribe **doesn't need a chief**, and can only have one when it has enough put
-by (see Surplus and chiefdoms). Without one, each network feeds itself and nobody
-collects tribute.
+A tribe **doesn't need a chief**, and only comes to have one once it has enough
+put by (see Surplus and chiefdoms). Without one, each network feeds itself and
+nobody collects tribute.
 
 **Claims**: when a chiefdom has no chief, the strongest network with at least one
 client claims the seat. Its root needs no ambition or minimum share of the
@@ -1388,20 +1388,30 @@ has to come out of the simulation itself.
 A chief needs something to be chief of. Each month the simulation takes the food
 and grain put by per living member of the tribe, and folds it into an average
 over about a year (the latest month counting for 1/12). When that reaches **2.0
-months** of food the tribe becomes a chiefdom, and claims, succession, tribute
-and relief work as described here. It stays one until the average falls **below
-1.4**, so a tribe doesn't flip back and forth with every bad month. Outcast
-bands, having no land, never become chiefdoms, and a chiefdom that is driven out
-lapses. A tribe that splits off takes the average with it, but has yet to become
-a chiefdom itself.
+months** of food a tribe with land becomes a chiefdom, and claims, succession,
+tribute and relief work as described here. A tribe that splits off takes the
+average with it, but has yet to become a chiefdom itself.
 
-Where there is no surplus there is no seat: nobody claims it, and someone who
-beats another in a fight takes no chieftaincy with them. When a chiefdom lapses,
-the reign ends, the last chief and any heir to the seat or concession are
-forgotten (whoever leads next takes over from nobody), tribute stops, and the
-tribe goes by `merit` until it next has a chief. The networks stay as they were,
-each with its head, and the old chief goes on as one of them, keeping whomever
-they can still feed.
+A living chief doesn't lose the seat just because the average dips **below 1.4**.
+What happens then depends on how firm their hold is. A chiefdom is
+**entrenched** if the chief's rank is at least 0.5, or anyone in the tribe holds
+a field on its land or keeps animals. An entrenched chief stays, and famine
+reaches them through lost retainers, falling tribute and rising grievance. A
+mobile band with a chief of low rank, and no fields or herds, drifts away only
+after **24 lean months in a row** (two years) below 1.4. One month at 1.4 or more,
+or one in which the chiefdom is entrenched, starts the count again.
+
+An empty seat is different: if it is empty while the average is below 1.4, the
+chiefdom lapses at once and nobody takes the seat. Outcast bands, having no land,
+never become chiefdoms, and a chiefdom that is driven out lapses.
+
+Without a chiefdom there is no seat: nobody claims it, and someone who beats
+another in a fight takes no chieftaincy with them. When a chiefdom lapses, the
+reign ends, the last chief and any heir to the seat or concession are forgotten
+(whoever leads next takes over from nobody), tribute stops, and the tribe goes by
+`merit` until it next has a chief. The networks stay as they were, each with its
+head, and the old chief goes on as one of them, keeping whomever they can still
+feed.
 
 ### Rank
 
@@ -1465,11 +1475,29 @@ sitting out of fights, is the only parent of small children, or, as a fighter,
 still has paid work to finish.
 
 An employer whose store and grain fall below **2.5 months** per specialist lets
-them go one at a time, fighters before a smith and the weakest first. They go
-back to foraging, as good at it as they were. So a bad season can empty the
-chief's household of them at once. A specialist is also released if either of the
-two dies, is taken captive or leaves the tribe, or if the specialist becomes
-chief.
+them go one at a time, fighters before a smith and the weakest first. So a bad
+season can empty the chief's household of them at once. A specialist is also
+released if either of the two dies, is taken captive or leaves the tribe, or if
+the specialist becomes chief. Whoever is released goes back to finding their own
+food (farming, herding or foraging, as their tribe does), as good at it as they
+were, unless they find a place abroad.
+
+**Seeking service abroad**: a specialist let go for want of food, or through the
+loss of their employer, may look for work next door that same month. They must
+still be free to be hired and past the 5 years a move ties them down for, and no
+one in their household (their spouses and children) may be married to the chief,
+or, apart from themselves, be a specialist, employ one or lead a gang. They try
+the neighbouring tribes that hold land and are not hostile (relation -0.1 or
+better), richest first, asking in each the eligible employer with the most food.
+That employer needs room and surplus by the same rules as for their own people.
+A smith must know how to make something and won't be taken where the employer
+already has one, and a fighter must be allowed to fight by the host's custom.
+The chance of being accepted starts at 40%, plus up to 30% for the employer's
+openness to strangers, up to 20% for the newcomer's skill, and 30% for a smith
+who brings a craft nobody in the host tribe knows.
+
+Whoever is taken on moves their household over and enters service at once. Their
+fields stay with heirs at home, and their herds come along.
 
 - A **smith** works all month at the craft. They make up to 3 light things a
   month, tools and clothes, and work on shields, armor and bronze weapons with

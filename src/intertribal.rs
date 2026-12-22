@@ -201,6 +201,7 @@ pub fn intertribal_stage(world: &mut World) {
     ransoms(world);
     intermarriage(world);
     exile(world);
+    specialists::seek_service(world);
     emigration(world);
     join_neighbours(world);
     outcasts::month(world);
@@ -1494,7 +1495,7 @@ fn exile(world: &mut World) {
 }
 
 /// Whether a sim would take in strangers: generous, and not partial to kin.
-fn openness(world: &World, id: SimId) -> f64 {
+pub(crate) fn openness(world: &World, id: SimId) -> f64 {
     let s = world.sim(id);
     (s.t(Trait::Generosity) / 100.0 * (1.0 - s.t(Trait::KinPreference) / 100.0)) as f64
 }

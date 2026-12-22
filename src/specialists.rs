@@ -1,8 +1,11 @@
 //! Surplus, rank, and people who live by something other than finding food.
 //!
-//! Only a tribe that has had enough put by for a while lives under a chief who
-//! can ask for tribute. When its stores run down it falls apart into networks
-//! with a head each, until it does better.
+//! Only a tribe that has had enough put by for a while comes to live under a
+//! chief who can ask for tribute. When its stores run down, nobody takes a seat
+//! that falls empty, and wanderers drift away from a chief in a few years. A
+//! chief of high rank, or of people with fields or herds to hold them, stays
+//! until someone brings them down. Without a chief the tribe falls apart into
+//! networks with a head each, until it does better.
 //!
 //! Whoever holds power or wealth for long gains rank, which fades slowly and
 //! passes in part to their children. It helps men marry and draws followers.
@@ -11,25 +14,35 @@
 //! Chiefs, and heads of networks much richer than most, take people on: smiths,
 //! who make things all month, and fighters, who train and always turn out. They
 //! find no food of their own and live on what they are paid from the store, so
-//! when it runs down they go back to foraging.
+//! when it runs down they go back to foraging, or take their household to a
+//! neighbouring tribe where someone can feed them.
 
 use crate::camp;
 use crate::culture;
+use crate::farm;
 use crate::food;
+use crate::herds;
+use crate::intertribal;
 use crate::politics::{self, Policy};
 use crate::rest;
 use crate::sim::{Sim, SimId};
 use crate::skills;
 use crate::social;
 use crate::tech::{self, Artifact};
-use crate::world::{ChronicleKind, World, people, person};
+use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 use std::collections::BTreeMap;
 
 /// Months of food put by per person, averaged over a year, from which a tribe
-/// comes to live under a chief, and below which it no longer does.
+/// comes to live under a chief, and below which nobody takes an empty seat and
+/// a chief may lose their people.
 pub const CHIEFDOM_FORM: f32 = 2.0;
 pub const CHIEFDOM_LAPSE: f32 = 1.4;
+/// Months in a row below that after which people drift away from a chief who is
+/// not entrenched.
+pub const BIG_MAN_LAPSE: u16 = 24;
+/// Rank from which a chief's hold on the tribe outlasts any want.
+pub const ENTRENCHED_RANK: f32 = 0.5;
 /// Weight of the latest month in that average.
 const SURPLUS_WEIGHT: f32 = 1.0 / 12.0;
 
@@ -74,6 +87,15 @@ const HIRE_RATE: f64 = 0.25;
 const CHIEFS_RETAINERS: usize = 5;
 const HEADS_RETAINERS: usize = 1;
 const ADULTS_EACH: usize = 8;
+/// Relation below which a specialist let go does not try a neighbouring tribe.
+const HOSTILE: f32 = -0.1;
+/// Chance that someone there who could feed them takes them on, and what is
+/// added to it for a host as open to strangers as can be, for all the skill
+/// there is, and for a smith who can make what nobody in the tribe can.
+const WELCOME: f64 = 0.4;
+const WELCOME_OPEN: f64 = 0.3;
+const WELCOME_SKILL: f64 = 0.2;
+const WELCOME_CRAFT: f64 = 0.3;
 /// Share of a month in service from which nothing is left for foraging.
 pub const ALL_MONTH: f32 = 0.99;
 /// Light jobs a smith does in a month, besides heavy work in what time is left.
@@ -98,6 +120,9 @@ pub struct Tally {
     /// Specialists let go because the food ran out, and for any other reason.
     pub shock_collapses: u32,
     pub let_go: u32,
+    /// Those let go who were taken on in a neighbouring tribe, counted among
+    /// the hired too.
+    pub migrated: u32,
     /// Food paid to specialists.
     pub wages: f32,
     /// Light and heavy goods made by smiths.
@@ -105,20 +130,34 @@ pub struct Tally {
     pub heavy_made: u32,
 }
 
-/// Whether the active tribe puts enough by to live under a chief.
+/// Whether the active tribe is one that lives under a chief, even if the seat
+/// is empty for now.
 pub fn chiefdom_active(world: &World) -> bool {
     !world.cfg.specialists || world.tribe.chiefdom
 }
 
-/// See how much food the active tribe has put by, and whether it still lives
-/// under a chief.
+/// Whether anyone in the active tribe works fields on its land or keeps animals.
+fn settled(world: &World) -> bool {
+    let tribe = &world.tribe;
+    let works = |s: &Sim| s.fields.iter().any(|f| f.plots > 0 && world.land.owner[f.cell] == tribe.id);
+    world.tribe_population(tribe).any(|s| s.alive && (works(s) || herds::has_any(&s.herd)))
+}
+
+/// Whether want alone does not cost a chief their people: they have the rank to
+/// be obeyed anyway, or the tribe has fields or herds it cannot walk away from.
+fn entrenched(world: &World, chief: SimId) -> bool {
+    world.sim(chief).rank >= ENTRENCHED_RANK || settled(world)
+}
+
+/// See how much food the active tribe has put by, and whether it comes to live
+/// under a chief or no longer does.
 pub fn update_chiefdom(world: &mut World) {
     if !world.cfg.specialists {
         return;
     }
     let held: Vec<f32> = world.tribe_population(&world.tribe).filter(|s| s.alive).map(|s| s.store + s.grain).collect();
     if held.is_empty() {
-        world.tribe.chiefdom = false;
+        (world.tribe.chiefdom, world.tribe.lean_months) = (false, 0);
         return;
     }
     let now = held.iter().sum::<f32>() / held.len() as f32;
@@ -128,32 +167,62 @@ pub fn update_chiefdom(world: &mut World) {
     let (id, surplus) = (tribe.id, tribe.surplus);
     // Outcasts have no land to hold a chiefdom on.
     let wild = tribe.outcast.is_some();
-    if !tribe.chiefdom && !wild && surplus >= CHIEFDOM_FORM {
-        tribe.chiefdom = true;
-        world.stats.specialists.chiefdoms_formed += 1;
-        let text = format!("The {} had enough put by to live under a chief", people(id));
-        world.chronicle(ChronicleKind::Leadership, 1, id, text);
-    } else if tribe.chiefdom && (wild || surplus < CHIEFDOM_LAPSE) {
-        tribe.chiefdom = false;
-        tribe.seat_heir = None;
-        world.stats.specialists.chiefdoms_lapsed += 1;
-        let chief = world.tribe.chief;
-        politics::end_reign(world);
-        // Whoever leads next takes over from nobody.
-        world.tribe.last_chief = None;
-        world.tribe.policy = Policy::Merit;
-        world.tribe.concession_until = 0;
-        for m in world.tribe.members.clone() {
-            // What they were born with.
-            (world.sim_mut(m).pays, world.sim_mut(m).taken) = (1.0, 0.0);
+    if !tribe.chiefdom {
+        if !wild && surplus >= CHIEFDOM_FORM {
+            tribe.chiefdom = true;
+            world.stats.specialists.chiefdoms_formed += 1;
+            let text = format!("The {} had enough put by to live under a chief", people(id));
+            world.chronicle(ChronicleKind::Leadership, 1, id, text);
         }
-        let (rank, text) = match chief {
-            _ if wild => (1, format!("Out in the wild, the {} lived under no chief", people(id))),
-            Some(c) => (2, format!("With little left in store, the {} no longer followed their chief, {}", people(id), person(c))),
+        return;
+    }
+    if wild {
+        lapse(world, 1, format!("Out in the wild, the {} lived under no chief", people(id)));
+        return;
+    }
+    if surplus >= CHIEFDOM_LAPSE {
+        tribe.lean_months = 0;
+        return;
+    }
+    let Some(chief) = tribe.chief else {
+        // Runs before anyone can succeed to the seat or claim it.
+        let (rank, text) = match tribe.last_chief {
+            Some(c) => (2, format!("With {} gone and little in store, nobody took the seat of the {}", person(c), people(id))),
             None => (1, format!("The {} had too little left in store to live under a chief", people(id))),
         };
-        world.chronicle(ChronicleKind::Leadership, rank, id, text);
+        lapse(world, rank, text);
+        return;
+    };
+    // A chief killed in a battle is cleared in `handle_deaths` later this month;
+    // let the vacancy path handle the empty seat next month.
+    if !world.sim(chief).alive {
+        return;
     }
+    if entrenched(world, chief) {
+        world.tribe.lean_months = 0;
+        return;
+    }
+    world.tribe.lean_months += 1;
+    if world.tribe.lean_months >= BIG_MAN_LAPSE {
+        lapse(world, 2, format!("After two lean years, the {} drifted away from their chief, {}", people(id), person(chief)));
+    }
+}
+
+/// The active tribe no longer lives under a chief, for the reason told in `text`.
+fn lapse(world: &mut World, rank: u8, text: String) {
+    world.stats.specialists.chiefdoms_lapsed += 1;
+    politics::end_reign(world);
+    let tribe = &mut world.tribe;
+    (tribe.chiefdom, tribe.lean_months) = (false, 0);
+    // Whoever leads next takes over from nobody.
+    (tribe.seat_heir, tribe.last_chief) = (None, None);
+    (tribe.policy, tribe.concession_until) = (Policy::Merit, 0);
+    let id = tribe.id;
+    for m in world.tribe.members.clone() {
+        // What they were born with.
+        (world.sim_mut(m).pays, world.sim_mut(m).taken) = (1.0, 0.0);
+    }
+    world.chronicle(ChronicleKind::Leadership, rank, id, text);
 }
 
 /// Whoever keeps the store someone eats from: the furthest up their patrons who
@@ -162,12 +231,12 @@ fn keeper(world: &World, id: SimId) -> SimId {
     social::patrons_of(world, id).take_while(|&p| p != id && world.sim(p).alive && camp::same(world, id, p)).last().unwrap_or(id)
 }
 
-/// Food per person in each network of the active tribe with more than one
-/// member, by whoever keeps its store, and what most people in the tribe have.
-fn networks(world: &World) -> (BTreeMap<SimId, f32>, f32) {
+/// Food per person in each network of a tribe with more than one member, by
+/// whoever keeps its store, and what most people in the tribe have.
+fn networks(world: &World, tribe: &Tribe) -> (BTreeMap<SimId, f32>, f32) {
     let mut networks: BTreeMap<SimId, (f32, u32)> = Default::default();
     let mut keepers = Vec::new();
-    for s in world.tribe_population(&world.tribe).filter(|s| s.alive) {
+    for s in world.tribe_population(tribe).filter(|s| s.alive) {
         let head = if s.is_adult() { s.id } else { s.mother.into_iter().chain(s.father).find(|&p| world.sim(p).alive).unwrap_or(s.id) };
         let keeper = keeper(world, head);
         let network = networks.entry(keeper).or_default();
@@ -183,8 +252,8 @@ fn networks(world: &World) -> (BTreeMap<SimId, f32>, f32) {
 }
 
 /// Heads of networks with much more food per person than most in the tribe have.
-fn wealthy(world: &World) -> Vec<SimId> {
-    let (networks, usual) = networks(world);
+fn wealthy(world: &World, tribe: &Tribe) -> Vec<SimId> {
+    let (networks, usual) = networks(world, tribe);
     let least = (WEALTHY * usual).max(WELL_OFF);
     networks.into_iter().filter(|&(k, each)| each >= least && world.sim(k).is_adult()).map(|x| x.0).collect()
 }
@@ -195,7 +264,7 @@ pub fn update_strata(world: &mut World) {
     if !world.cfg.specialists {
         return;
     }
-    let rich = wealthy(world);
+    let rich = wealthy(world, &world.tribe);
     let chief = world.tribe.chief.filter(|_| world.tribe.chiefdom);
     for id in world.tribe.members.clone() {
         let within_reach = if chief == Some(id) { 1.0 } else if rich.contains(&id) { WEALTHY_RANK } else { 0.0 };
@@ -268,7 +337,7 @@ pub fn tribe_gini(world: &World, members: &[SimId]) -> f32 {
 /// Food per person in every network of the active tribe, by whoever keeps its
 /// store. Empty without specialists, where nobody compares.
 pub fn held(world: &World) -> BTreeMap<SimId, f32> {
-    if world.cfg.specialists { networks(world).0 } else { BTreeMap::new() }
+    if world.cfg.specialists { networks(world, &world.tribe).0 } else { BTreeMap::new() }
 }
 
 /// What a hungry head, or one whose food is taken, holds against whoever is
@@ -327,7 +396,7 @@ fn reserve(world: &World, id: SimId) -> f32 {
     s.store + s.grain
 }
 
-/// Someone who could feed others in the active tribe: free, and with a living of
+/// Someone who could feed others in their tribe: free, and with a living of
 /// their own. `members` is sorted.
 fn can_employ(world: &World, members: &[SimId], id: SimId) -> bool {
     let s = world.sim(id);
@@ -349,7 +418,7 @@ pub fn manage_retainers(world: &mut World) {
         if s.alive && !s.is_bound(world.month) && world.tribe.chief != Some(id) && can_employ(world, &members, employer) {
             kept.entry(employer).or_default().push(id);
         } else {
-            release(world, id);
+            let_go(world, id);
             world.stats.specialists.let_go += 1;
         }
     }
@@ -361,30 +430,53 @@ pub fn manage_retainers(world: &mut World) {
             b.0.cmp(&a.0).then(b.1.total_cmp(&a.1))
         });
         while !retainers.is_empty() && reserve(world, employer) < DISMISS_RESERVE * retainers.len() as f32 {
-            release(world, retainers.pop().expect("not empty"));
+            let_go(world, retainers.pop().expect("not empty"));
             world.stats.specialists.shock_collapses += 1;
         }
     }
     hire(world, &members, &kept);
 }
 
+/// A specialist of the active tribe loses their place. If they are free to go
+/// where they like, they look for another one this month.
+fn let_go(world: &mut World, id: SimId) {
+    let s = world.sim(id);
+    if let Some(role) = s.role.filter(|_| s.alive && !s.is_bound(world.month) && world.tribe.chief != Some(id)) {
+        world.seeking_work.push((world.tribe.id, id, role));
+    }
+    release(world, id);
+}
+
+/// How many more specialists a tribe has the people for, if it has `retained`.
+fn room(world: &World, members: &[SimId], retained: usize) -> usize {
+    let adults = members.iter().filter(|&&id| world.sim(id).alive && world.sim(id).is_adult()).count();
+    (adults / ADULTS_EACH).saturating_sub(retained)
+}
+
+/// Those in a tribe with more than enough food around them to feed specialists:
+/// a chief whose network does well, then the heads of wealthy networks.
+fn employers(world: &World, tribe: &Tribe) -> Vec<SimId> {
+    let chief = tribe.chief.filter(|_| tribe.chiefdom);
+    let provides = |c: &SimId| networks(world, tribe).0.get(c).is_some_and(|&each| each >= WELL_OFF);
+    let mut employers: Vec<SimId> = chief.into_iter().filter(provides).collect();
+    employers.extend(wealthy(world, tribe).into_iter().filter(|&id| Some(id) != chief));
+    employers
+}
+
+/// Whether an employer who feeds `has` specialists can feed another. `members`
+/// is sorted.
+fn can_feed_more(world: &World, tribe: &Tribe, members: &[SimId], employer: SimId, has: usize) -> bool {
+    let chief = tribe.chiefdom && tribe.chief == Some(employer);
+    let (most, each) = if chief { (CHIEFS_RETAINERS, HIRE_RESERVE) } else { (HEADS_RETAINERS, HEADS_RESERVE) };
+    has < most && can_employ(world, members, employer) && reserve(world, employer) >= each * (has + 1) as f32
+}
+
 /// The chief and the heads of wealthy networks each take on at most one more.
 fn hire(world: &mut World, members: &[SimId], kept: &BTreeMap<SimId, Vec<SimId>>) {
-    let adults = members.iter().filter(|&&id| world.sim(id).alive && world.sim(id).is_adult()).count();
-    let mut room = (adults / ADULTS_EACH).saturating_sub(kept.values().map(Vec::len).sum());
-    let chief = world.tribe.chief.filter(|_| world.tribe.chiefdom);
-    let provides = |c: &SimId| networks(world).0.get(c).is_some_and(|&each| each >= WELL_OFF);
-    let mut employers: Vec<SimId> = chief.into_iter().filter(provides).collect();
-    employers.extend(wealthy(world).into_iter().filter(|&id| Some(id) != chief));
-    for employer in employers {
+    let mut room = room(world, members, kept.values().map(Vec::len).sum());
+    for employer in employers(world, &world.tribe) {
         let has = kept.get(&employer).map_or(&[][..], |r| &r[..]);
-        let (most, each) = if chief == Some(employer) { (CHIEFS_RETAINERS, HIRE_RESERVE) } else { (HEADS_RETAINERS, HEADS_RESERVE) };
-        if room == 0
-            || has.len() >= most
-            || !can_employ(world, members, employer)
-            || reserve(world, employer) < each * (has.len() + 1) as f32
-            || !world.specialist_rng.gen_bool(HIRE_RATE)
-        {
+        if room == 0 || !can_feed_more(world, &world.tribe, members, employer, has.len()) || !world.specialist_rng.gen_bool(HIRE_RATE) {
             continue;
         }
         let smith = if has.iter().any(|&r| is_smith(world.sim(r))) { None } else { best_smith(world, members, employer) };
@@ -416,31 +508,48 @@ pub fn take_on(world: &mut World, employer: SimId, id: SimId, role: Role) {
     }
 }
 
-/// Whether someone could give up finding food to work for `employer`.
-fn eligible(world: &World, members: &[SimId], employer: SimId, id: SimId) -> bool {
+/// Whether someone leads thieves, a boss among them.
+fn leads_gang(world: &World, id: SimId) -> bool {
+    world.sim(id).crew.is_some_and(|c| world.crews[c as usize].leader == id)
+}
+
+/// Whether any of `members` lives at someone's table.
+fn feeds_any(world: &World, members: &[SimId], id: SimId) -> bool {
+    members.iter().any(|&m| world.sim(m).retainer_of == Some(id))
+}
+
+/// Whether someone in a tribe could give up finding food to work for another.
+fn eligible(world: &World, tribe: &Tribe, id: SimId) -> bool {
     let s = world.sim(id);
-    let leads_gang = s.crew.is_some_and(|c| world.crews[c as usize].leader == id);
     // Nobody leaves small children without anyone to find them food.
     let alone = s.partner.is_none_or(|p| !world.sim(p).alive);
     let needed = || alone && s.children.iter().map(|&c| world.sim(c)).any(|c| c.alive && c.is_born() && !c.is_adult());
-    id != employer
-        && s.alive
+    s.alive
         && s.is_adult()
         && !s.sits_out
         && s.role.is_none()
         && s.retainer_of.is_none()
         && !s.is_bound(world.month)
-        && world.tribe.chief != Some(id)
-        && !leads_gang
-        && camp::same(world, employer, id)
+        && tribe.chief != Some(id)
+        && !leads_gang(world, id)
         && !needed()
-        && !members.iter().any(|&m| world.sim(m).retainer_of == Some(id))
+        && !feeds_any(world, &tribe.members, id)
+}
+
+/// Those in the active tribe who could work for `employer`, who camp with them.
+fn candidates(world: &World, members: &[SimId], employer: SimId) -> impl Iterator<Item = SimId> {
+    members.iter().copied().filter(move |&id| id != employer && camp::same(world, employer, id) && eligible(world, &world.tribe, id))
+}
+
+/// Everything someone knows how to make.
+fn crafts(world: &World, id: SimId) -> impl Iterator<Item = Artifact> {
+    let knows = world.sim(id).knows;
+    Artifact::ALL.into_iter().filter(move |a| tech::knows(knows, a.tech()))
 }
 
 /// The best hand at crafts who knows how to make something.
 fn best_smith(world: &World, members: &[SimId], employer: SimId) -> Option<SimId> {
-    let makes = |id: SimId| Artifact::ALL.into_iter().any(|a| tech::knows(world.sim(id).knows, a.tech()));
-    let able = members.iter().copied().filter(|&id| eligible(world, members, employer, id) && makes(id)).collect();
+    let able = candidates(world, members, employer).filter(|&id| crafts(world, id).next().is_some()).collect();
     skills::best(world, fed_first(world, able).into_iter(), skills::CRAFTING)
 }
 
@@ -448,14 +557,113 @@ fn best_smith(world: &World, members: &[SimId], employer: SimId) -> Option<SimId
 fn best_fighter(world: &World, members: &[SimId], employer: SimId) -> Option<SimId> {
     let division = world.tribe.customs[culture::DIVISION];
     let power = |id: SimId| social::fighting_power(world.sim(id), division);
-    let able = members
-        .iter()
-        .copied()
-        .filter(|&id| eligible(world, members, employer, id))
+    let able = candidates(world, members, employer)
         // Work begun for others is finished first.
         .filter(|&id| world.sim(id).project.is_none_or(|p| p.payer.is_none()) && power(id) > 0.0)
         .collect();
     fed_first(world, able).into_iter().reduce(|a, b| if power(b) > power(a) { b } else { a })
+}
+
+/// Specialists let go this month offer their services to the neighbouring
+/// tribes, those with the most food first. Whoever is taken on brings their
+/// household along, and the rest go back to finding food at home. Runs while
+/// every tribe is in its place.
+pub fn seek_service(world: &mut World) {
+    if !world.cfg.specialists {
+        return;
+    }
+    for (from, id, role) in std::mem::take(&mut world.seeking_work) {
+        // They may have died, been carried off, left or found work since.
+        let Some(a) = world.tribe_index(from) else { continue };
+        let tribe = &world.tribes[a];
+        let paid_work = world.sim(id).project.as_ref().is_some_and(|p| p.payer.is_some());
+        if !tribe.members.contains(&id) || world.month < world.sim(id).settled_until || paid_work || !eligible(world, tribe, id) {
+            continue;
+        }
+        let household = intertribal::household(world, a, id);
+        if ties_at_home(world, tribe, id, &household) {
+            continue;
+        }
+        let mut hosts: Vec<(usize, SimId)> = world
+            .land
+            .neighbouring_tribes(&tribe.cells, from)
+            .into_iter()
+            .filter(|&to| world.relation(from, to) >= HOSTILE)
+            .filter_map(|to| world.tribe_index(to))
+            .filter_map(|b| opening(world, &world.tribes[b], id, role).map(|employer| (b, employer)))
+            .collect();
+        hosts.sort_by(|x, y| reserve(world, y.1).total_cmp(&reserve(world, x.1)));
+        for (b, employer) in hosts {
+            let chance = welcome(world, &world.tribes[b], employer, id, role);
+            if world.specialist_rng.gen_bool(chance) {
+                enter_abroad(world, (a, b), &household, employer, role);
+                break;
+            }
+        }
+    }
+}
+
+/// Whether a specialist's household has someone who won't leave: a chief, whom
+/// `household` leaves out, someone who lives at another's table or feeds others
+/// at their own, or who leads a gang.
+fn ties_at_home(world: &World, tribe: &Tribe, id: SimId, household: &[SimId]) -> bool {
+    let weds_chief = |h: SimId| crate::marriage::spouses(world.sim(h)).into_iter().any(|p| tribe.chief == Some(p));
+    let stays = |h: SimId| h != id && (world.sim(h).role.is_some() || feeds_any(world, &tribe.members, h) || leads_gang(world, h));
+    household.iter().any(|&h| weds_chief(h) || stays(h))
+}
+
+/// Who in a tribe that holds land could take on a stranger, by the same rules
+/// as for their own people: of several, the one with the most food.
+fn opening(world: &World, tribe: &Tribe, id: SimId, role: Role) -> Option<SimId> {
+    let of_use = match role {
+        Role::Smith => crafts(world, id).next().is_some(),
+        Role::Fighter => culture::fights(world.sim(id), tribe.customs[culture::DIVISION]) > 0.0,
+    };
+    if tribe.outcast.is_some() || !of_use {
+        return None;
+    }
+    let mut members = tribe.members.clone();
+    members.sort_unstable();
+    let retained: Vec<&Sim> = members.iter().map(|&m| world.sim(m)).filter(|s| s.alive && s.retainer_of.is_some()).collect();
+    if room(world, &members, retained.len()) == 0 {
+        return None;
+    }
+    employers(world, tribe)
+        .into_iter()
+        .filter(|&e| {
+            let theirs = || retained.iter().filter(|s| s.retainer_of == Some(e));
+            // One smith is enough for anyone.
+            can_feed_more(world, tribe, &members, e, theirs().count()) && !(role == Role::Smith && theirs().any(|s| is_smith(s)))
+        })
+        .reduce(|x, y| if reserve(world, y) > reserve(world, x) { y } else { x })
+}
+
+/// Chance that an employer in another tribe takes on a specialist who asks.
+fn welcome(world: &World, tribe: &Tribe, employer: SimId, id: SimId, role: Role) -> f64 {
+    let skill = world.sim(id).skills[if role == Role::Smith { skills::CRAFTING } else { skills::FIGHTING }];
+    let known = tribe.members.iter().map(|&m| world.sim(m)).filter(|s| s.alive).fold(0, |all, s| all | s.knows);
+    let new_craft = role == Role::Smith && crafts(world, id).any(|a| !tech::knows(known, a.tech()));
+    let chance = WELCOME
+        + WELCOME_OPEN * intertribal::openness(world, employer)
+        + WELCOME_SKILL * skill as f64
+        + if new_craft { WELCOME_CRAFT } else { 0.0 };
+    chance.clamp(0.0, 1.0)
+}
+
+/// The first of `household` goes to serve someone in another tribe (`a` to `b`)
+/// and the rest come along. Their fields stay with whoever would inherit them.
+fn enter_abroad(world: &mut World, (a, b): (usize, usize), household: &[SimId], employer: SimId, role: Role) {
+    let (id, from, to) = (household[0], world.tribes[a].id, world.tribes[b].id);
+    farm::leave_behind(world, a, household);
+    intertribal::move_household(world, a, b, household, employer);
+    take_on(world, employer, id, role);
+    world.stats.specialists.migrated += 1;
+    let trade = match role {
+        Role::Smith => "smith",
+        Role::Fighter => "fighter",
+    };
+    let text = format!("{}, a {trade} of the {}, went to serve {} of the {}", person(id), people(from), person(employer), people(to));
+    world.chronicle(ChronicleKind::Tribe, 1, from, text);
 }
 
 /// What someone is paid a month: more if they are big enough to need it.
@@ -619,7 +827,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lasting_surplus_makes_a_chiefdom_and_want_ends_it() {
+    fn a_lasting_surplus_makes_a_chiefdom_and_lasting_want_ends_it() {
         let (mut w, m) = world(12);
         w.month = 1;
         follow(&mut w, &m[1..6], m[0]);
@@ -643,7 +851,13 @@ mod tests {
         politics::politics_stage(&mut w);
         assert!(w.tribe.chief.is_some());
 
-        for _ in 0..12 {
+        // Nor does a year of want cost a chief the seat, but some more does.
+        for month in 0..12 + BIG_MAN_LAPSE {
+            assert!(month >= 12 || w.tribe.chief.is_some(), "{month}");
+            for &id in &m {
+                // Nobody stays in the seat long enough to be sure of it.
+                w.sim_mut(id).rank = 0.0;
+            }
             stock(&mut w, 0.0);
             politics::politics_stage(&mut w);
             w.month += 1;
@@ -657,6 +871,122 @@ mod tests {
         let paid = w.stats.tribute_paid;
         food::food_stage(&mut w);
         assert_eq!(w.stats.tribute_paid, paid);
+    }
+
+    /// A tribe with nothing in store under a chief of no rank, of whom it has
+    /// long had one.
+    fn poor_chiefdom() -> (World, Vec<SimId>) {
+        let (mut w, m) = world(12);
+        w.month = 100;
+        follow(&mut w, &m[1..6], m[0]);
+        (w.tribe.chief, w.tribe.last_chief, w.tribe.chief_since) = (Some(m[0]), Some(m[0]), 50);
+        w.reigns.push((w.tribe.id, m[0], 50, None));
+        (w.tribe.chiefdom, w.tribe.surplus) = (true, 0.0);
+        stock(&mut w, 0.0);
+        (w, m)
+    }
+
+    fn a_field(cell: usize) -> crate::farm::Field {
+        crate::farm::Field { cell, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None }
+    }
+
+    #[test]
+    fn nobody_takes_an_empty_seat_in_want() {
+        for heir in [false, true] {
+            for lean in [true, false] {
+                let (mut w, m) = poor_chiefdom();
+                // Not even someone with rank, or among people with fields.
+                w.sim_mut(m[1]).rank = 1.0;
+                w.sim_mut(m[1]).fields = vec![a_field(w.tribe.cells[0])];
+                w.sim_mut(m[2]).taken = 1.0;
+                (w.tribe.lean_months, w.tribe.concession_until, w.tribe.policy) = (5, 200, Policy::Equal);
+                politics::end_reign(&mut w);
+                w.tribe.seat_heir = heir.then_some(m[1]);
+                if !lean {
+                    w.tribe.surplus = 1.1 * CHIEFDOM_LAPSE;
+                    stock(&mut w, 1.1 * CHIEFDOM_LAPSE);
+                    politics::politics_stage(&mut w);
+                    assert!(w.tribe.chiefdom && w.stats.specialists.chiefdoms_lapsed == 0);
+                    assert_eq!(w.stats.successions + w.stats.claims, 1, "with enough in store the seat is filled as ever");
+                    assert_eq!(w.tribe.lean_months, 0);
+                    continue;
+                }
+                politics::politics_stage(&mut w);
+                let t = &w.tribe;
+                assert!(!t.chiefdom && t.chief.is_none() && t.seat_heir.is_none() && t.last_chief.is_none());
+                assert_eq!((t.lean_months, t.concession_until, t.policy), (0, 0, Policy::Merit));
+                assert_eq!((w.sim(m[2]).pays, w.sim(m[2]).taken), (1.0, 0.0));
+                assert_eq!((w.stats.successions, w.stats.claims, w.stats.specialists.chiefdoms_lapsed), (0, 0, 1));
+                let news = w.chronicle.iter().find(|e| e.text.contains("nobody took the seat")).expect("news");
+                assert!(news.text.starts_with(&format!("With {} gone and little in store", person(m[0]))), "{}", news.text);
+            }
+        }
+        // A seat nobody ever sat in is not missed.
+        let (mut w, _) = poor_chiefdom();
+        (w.tribe.chief, w.tribe.last_chief) = (None, None);
+        update_chiefdom(&mut w);
+        assert!(!w.tribe.chiefdom);
+        assert!(w.chronicle.last().expect("news").text.contains("too little left in store to live under a chief"));
+    }
+
+    #[test]
+    fn an_entrenched_chief_outlasts_famine_but_their_specialists_do_not() {
+        type Hold = fn(&mut World, &[SimId]);
+        let holds: [(&str, Hold); 3] = [
+            ("rank", |w, m| w.sim_mut(m[0]).rank = ENTRENCHED_RANK),
+            ("fields", |w, m| w.sim_mut(m[7]).fields = vec![a_field(w.tribe.cells[0])]),
+            ("herds", |w, m| w.sim_mut(m[7]).herd[0] = 3.0),
+        ];
+        for (what, hold) in holds {
+            let (mut w, m) = poor_chiefdom();
+            hold(&mut w, &m);
+            take_on(&mut w, m[0], m[8], Role::Smith);
+            take_on(&mut w, m[0], m[9], Role::Fighter);
+            w.tribe.lean_months = BIG_MAN_LAPSE - 1;
+            for _ in 0..5 * BIG_MAN_LAPSE {
+                update_chiefdom(&mut w);
+                manage_retainers(&mut w);
+                w.month += 1;
+                assert!(w.tribe.chiefdom && w.tribe.chief == Some(m[0]) && w.tribe.lean_months == 0, "{what}");
+            }
+            assert!(w.sim(m[8]).role.is_none() && w.sim(m[9]).role.is_none(), "{what}");
+            assert_eq!((w.stats.specialists.shock_collapses, w.stats.specialists.chiefdoms_lapsed), (2, 0), "{what}");
+            // Once they are gone, so is the chiefdom.
+            politics::end_reign(&mut w);
+            update_chiefdom(&mut w);
+            assert!(!w.tribe.chiefdom, "{what}");
+        }
+    }
+
+    #[test]
+    fn wanderers_drift_away_from_a_chief_after_two_lean_years() {
+        let (mut w, m) = poor_chiefdom();
+        // Fields on another people's land hold nobody here.
+        let lost = w.tribe.cells[0];
+        w.land.owner[lost] = w.tribe.id + 1;
+        w.sim_mut(m[3]).fields = vec![a_field(lost)];
+        w.sim_mut(m[0]).rank = 0.9 * ENTRENCHED_RANK;
+        let lean = |w: &mut World, months: u16| {
+            for _ in 0..months {
+                w.tribe.surplus = 0.0;
+                update_chiefdom(w);
+                w.month += 1;
+            }
+        };
+        lean(&mut w, BIG_MAN_LAPSE - 1);
+        assert!(w.tribe.chiefdom && w.tribe.chief == Some(m[0]) && w.tribe.lean_months == BIG_MAN_LAPSE - 1);
+        // One better month and they start counting again.
+        w.tribe.surplus = 2.0 * CHIEFDOM_LAPSE;
+        update_chiefdom(&mut w);
+        assert_eq!(w.tribe.lean_months, 0);
+        lean(&mut w, BIG_MAN_LAPSE - 1);
+        assert!(w.tribe.chief == Some(m[0]) && w.stats.specialists.chiefdoms_lapsed == 0);
+        lean(&mut w, 1);
+        assert!(!w.tribe.chiefdom && w.tribe.chief.is_none() && w.tribe.last_chief.is_none() && w.tribe.lean_months == 0);
+        assert_eq!((w.stats.specialists.chiefdoms_lapsed, w.stats.reigns.len()), (1, 1));
+        assert!(w.reigns.iter().all(|r| r.3.is_some()));
+        let text = &w.chronicle.last().expect("news").text;
+        assert!(text.starts_with("After two lean years, the ") && text.ends_with(&person(m[0])), "{text}");
     }
 
     #[test]
@@ -829,6 +1159,7 @@ mod tests {
         follow(&mut w, &m[1..4], m[0]);
         (w.tribe.chief, w.tribe.last_chief) = (Some(m[0]), Some(m[0]));
         (w.tribe.chiefdom, w.tribe.surplus) = (true, 0.0);
+        w.tribe.lean_months = BIG_MAN_LAPSE - 1;
         w.reigns.push((w.tribe.id, m[0], 0, None));
         update_chiefdom(&mut w);
         assert!(!w.tribe.chiefdom && w.tribe.chief.is_none() && w.tribe.last_chief.is_none());
@@ -1214,6 +1545,244 @@ mod tests {
         assert_eq!(w.sim(m[2]).patron_taken, 0.0);
     }
 
+    const SMITHING: Tech = Tech::GrindingStone;
+
+    /// A tribe whose chief has nothing left, next to one whose chief has plenty
+    /// and will take in anyone of use. The first of the poor knows a craft that
+    /// nobody else does and is as good at it, and at fighting, as can be.
+    fn poor_and_rich() -> (World, Vec<SimId>, Vec<SimId>) {
+        let cfg = Config { founding_tribes: 2, starting_population: 24, ..world(4).0.cfg };
+        let mut w = World::new(cfg, 6);
+        for c in 0..w.land.len() {
+            w.land.owner[c] = w.tribes[c / (w.land.len() / 2)].id;
+        }
+        for t in 0..2 {
+            let id = w.tribes[t].id;
+            w.tribes[t].cells = (0..w.land.len()).filter(|&c| w.land.owner[c] == id).collect();
+            w.tribes[t].customs[culture::DIVISION] = 0.0;
+            let m = w.tribes[t].members.clone();
+            for &m in &m {
+                let s = w.sim_mut(m);
+                (s.starvation, s.age, s.store, s.grain, s.knows) = (-1.0, 300, 0.0, 0.0, 0);
+            }
+            follow(&mut w, &m[1..], m[0]);
+            (w.tribes[t].chief, w.tribes[t].chiefdom) = (Some(m[0]), true);
+        }
+        let (poor, rich) = (w.tribes[0].members.clone(), w.tribes[1].members.clone());
+        let host = w.sim_mut(rich[0]);
+        host.store = 500.0;
+        host.traits.set(Trait::Generosity, 100.0);
+        host.traits.set(Trait::KinPreference, 0.0);
+        let s = w.sim_mut(poor[1]);
+        s.knows = tech::with(&[SMITHING]);
+        (s.skills[skills::CRAFTING], s.skills[skills::FIGHTING]) = (1.0, 1.0);
+        (w, poor, rich)
+    }
+
+    /// The poor chief takes someone on, cannot keep them, and they look around.
+    fn lose_place(w: &mut World, id: SimId, role: Role) {
+        w.activate(0);
+        let chief = w.tribe.chief.expect("a chief");
+        take_on(w, chief, id, role);
+        manage_retainers(w);
+        w.activate(0);
+        assert!(w.sim(id).role.is_none() && w.seeking_work.contains(&(w.tribes[0].id, id, role)));
+        seek_service(w);
+        assert!(w.seeking_work.is_empty());
+    }
+
+    #[test]
+    fn a_specialist_let_go_takes_their_household_to_a_rich_neighbour() {
+        for role in [Role::Smith, Role::Fighter] {
+            let (mut w, poor, rich) = poor_and_rich();
+            let id = poor[1];
+            let spouse = poor[2..].iter().copied().find(|&p| w.sim(p).is_female() != w.sim(id).is_female()).expect("someone");
+            let (man, wife) = if w.sim(id).is_female() { (spouse, id) } else { (id, spouse) };
+            crate::marriage::marry(&mut w, man, wife);
+            let genome = w.sim(id).genome.clone();
+            let child = w.add_sim(genome, Some(wife), Some(man), 100);
+            w.tribes[0].members.push(child);
+            for p in [man, wife] {
+                w.sim_mut(p).children = vec![child];
+            }
+            w.sim_mut(id).fields = vec![a_field(w.tribes[0].cells[0])];
+            let mut tries = 0;
+            while w.sim(id).role.is_none() {
+                lose_place(&mut w, id, role);
+                tries += 1;
+                assert!(tries < 50, "{role:?}");
+            }
+            assert!(role == Role::Fighter || tries == 1, "nobody turns away a master of a craft they lack");
+            for p in [id, spouse, child] {
+                assert!(w.tribes[1].members.contains(&p) && !w.tribes[0].members.contains(&p));
+                assert_eq!(w.sim(p).settled_until, w.month + 60);
+            }
+            assert_eq!((w.tribes[0].members.len(), w.tribes[1].members.len()), (22, 27));
+            let s = w.sim(id);
+            assert_eq!((s.role, s.retainer_of, s.service), (Some(role), Some(rich[0]), 1.0));
+            assert_eq!((s.patron, s.farming, s.herding), (Some(rich[0]), 0.0, 0.0));
+            assert_eq!((s.knows, s.skills[skills::CRAFTING]), (tech::with(&[SMITHING]), 1.0));
+            assert!(crate::marriage::married(s, spouse) && crate::marriage::married(w.sim(spouse), id));
+            assert!(s.fields.is_empty() && w.sim(poor[0]).fields.len() == 1, "the land stays with those at home");
+            assert_eq!(w.stats.specialists.migrated, 1);
+            let (from, to) = (people(w.tribes[0].id), people(w.tribes[1].id));
+            let trade = if role == Role::Smith { "smith" } else { "fighter" };
+            let news = w.chronicle.last().expect("news");
+            assert_eq!(news.text, format!("{}, a {trade} of the {from}, went to serve {} of the {to}", person(id), person(rich[0])));
+            assert_eq!((news.kind, news.rank), (ChronicleKind::Tribe, 1));
+
+            // They keep their place there, and are paid for it.
+            w.activate(1);
+            let members = w.tribe.members.clone();
+            for &m in &members {
+                w.sims[m as usize].tribe = w.tribe.id;
+            }
+            manage_retainers(&mut w);
+            assert_eq!(w.sim(id).role, Some(role));
+            let paid = pay_retainers(&mut w, &members);
+            assert!(paid[members.iter().position(|&m| m == id).expect("here")] >= WAGE);
+        }
+    }
+
+    /// Whether the skilled one never leaves, however often they try.
+    fn stays_home(what: &str, role: Role, set: impl Fn(&mut World, &[SimId], &[SimId])) {
+        let (mut w, poor, rich) = poor_and_rich();
+        set(&mut w, &poor, &rich);
+        let here = w.tribes[0].members.len();
+        for _ in 0..100 {
+            lose_place(&mut w, poor[1], role);
+            let s = w.sim(poor[1]);
+            assert!(s.role.is_none() && s.retainer_of.is_none() && s.service == 0.0 && s.working_month() > 0.0, "{what}");
+        }
+        assert_eq!((w.tribes[0].members.len(), w.stats.specialists.migrated), (here, 0), "{what}");
+    }
+
+    #[test]
+    fn a_specialist_goes_only_where_they_are_wanted() {
+        for role in [Role::Smith, Role::Fighter] {
+            stays_home("hostile", role, |w, _, _| w.shift_relation(w.tribes[0].id, w.tribes[1].id, 2.0 * HOSTILE));
+            stays_home("poor", role, |w, _, rich| w.sim_mut(rich[0]).store = 0.9 * HIRE_RESERVE);
+            stays_home("much of it promised", role, |w, _, rich| {
+                take_on(w, rich[0], rich[1], Role::Fighter);
+                w.sim_mut(rich[0]).store = 1.9 * HIRE_RESERVE;
+            });
+            stays_home("full", role, |w, _, rich| {
+                for &r in &rich[1..=24 / ADULTS_EACH] {
+                    take_on(w, rich[0], r, Role::Fighter);
+                }
+            });
+            stays_home("only a head, who has one", role, |w, _, rich| {
+                (w.tribes[1].chief, w.tribes[1].chiefdom) = (None, false);
+                take_on(w, rich[0], rich[1], Role::Fighter);
+            });
+            stays_home("outcasts", role, |w, _, _| w.tribes[1].outcast = Some(crate::outcasts::Outcast { from: 99, judge: None }));
+            stays_home("not next door", role, |w, _, _| w.land.owner.fill(w.tribes[0].id));
+            stays_home("just came", role, |w, poor, _| w.sim_mut(poor[1]).settled_until = 1);
+        }
+        stays_home("has a smith", Role::Smith, |w, _, rich| take_on(w, rich[0], rich[1], Role::Smith));
+        stays_home("knows no craft", Role::Smith, |w, poor, _| w.sim_mut(poor[1]).knows = 0);
+        stays_home("only men fight", Role::Fighter, |w, poor, _| {
+            w.sim_mut(poor[1]).sex = crate::sim::Sex::Female;
+            w.tribes[1].customs[culture::DIVISION] = 1.0;
+        });
+    }
+
+    #[test]
+    fn nobody_leaves_with_someone_who_has_a_place_at_home() {
+        fn wed(w: &mut World, poor: &[SimId], spouse: SimId) {
+            (w.sim_mut(poor[1]).sex, w.sim_mut(spouse).sex) = (crate::sim::Sex::Female, crate::sim::Sex::Male);
+            crate::marriage::marry(w, spouse, poor[1]);
+        }
+        stays_home("chief", Role::Smith, |w, poor, _| wed(w, poor, poor[0]));
+        // Someone at home still has the means to keep one.
+        let feed = |w: &mut World, poor: &[SimId]| (w.sim_mut(poor[4]).store, w.sim_mut(poor[4]).patron) = (50.0, None);
+        stays_home("a fighter", Role::Smith, |w, poor, _| {
+            wed(w, poor, poor[2]);
+            feed(w, poor);
+            take_on(w, poor[4], poor[2], Role::Fighter);
+        });
+        stays_home("feeds a fighter", Role::Smith, |w, poor, _| {
+            wed(w, poor, poor[4]);
+            feed(w, poor);
+            take_on(w, poor[4], poor[2], Role::Fighter);
+        });
+        // A husband's other wife counts too.
+        stays_home("a fighting wife", Role::Smith, |w, poor, _| {
+            wed(w, poor, poor[2]);
+            w.sim_mut(poor[3]).sex = crate::sim::Sex::Female;
+            crate::marriage::marry(w, poor[2], poor[3]);
+            feed(w, poor);
+            take_on(w, poor[4], poor[3], Role::Fighter);
+        });
+        let gang = |w: &mut World, boss: SimId| {
+            let (members, takings, dues) = (vec![boss], 0.0, 0.0);
+            w.crews.push(crate::crews::Crew { leader: boss, members, founded: 0, jobs: 0, takings, peak: 1, ended: None, run: true, dues, bosses: 1, last: None });
+            w.sim_mut(boss).crew = Some(w.crews.len() as u32 - 1);
+        };
+        stays_home("a boss", Role::Smith, |w, poor, _| {
+            wed(w, poor, poor[2]);
+            gang(w, poor[2]);
+        });
+        stays_home("is a boss", Role::Fighter, |w, poor, _| gang(w, poor[1]));
+    }
+
+    #[test]
+    fn only_the_free_look_for_another_place() {
+        type Fate = fn(&mut World, SimId, SimId);
+        let fates: [(&str, bool, Fate); 5] = [
+            ("their employer died", true, |w, e, _| w.sim_mut(e).alive = false),
+            ("their employer was carried off", true, |w, e, _| w.sim_mut(e).bound_until = 100),
+            ("they died", false, |w, _, id| w.sim_mut(id).alive = false),
+            ("they were carried off", false, |w, _, id| w.sim_mut(id).bound_until = 100),
+            ("they became chief", false, |w, _, id| w.tribe.chief = Some(id)),
+        ];
+        for (what, looks, fate) in fates {
+            let (mut w, m) = world(12);
+            w.sim_mut(m[0]).store = 100.0;
+            take_on(&mut w, m[0], m[1], Role::Smith);
+            fate(&mut w, m[0], m[1]);
+            manage_retainers(&mut w);
+            let queue = if looks { vec![(w.tribe.id, m[1], Role::Smith)] } else { vec![] };
+            assert_eq!(w.seeking_work, queue, "{what}");
+        }
+
+        // Whoever finds a place at home again, or dies, goes nowhere.
+        for dies in [false, true] {
+            let (mut w, poor, _) = poor_and_rich();
+            w.seeking_work.push((w.tribes[0].id, poor[1], Role::Smith));
+            if dies {
+                w.sim_mut(poor[1]).alive = false;
+            } else {
+                take_on(&mut w, poor[0], poor[1], Role::Fighter);
+            }
+            seek_service(&mut w);
+            assert!(w.tribes[0].members.contains(&poor[1]) && w.seeking_work.is_empty());
+        }
+        // And without specialists there is nobody to look, nor any draw.
+        let (mut w, poor, _) = poor_and_rich();
+        w.cfg.specialists = false;
+        w.seeking_work.push((w.tribes[0].id, poor[1], Role::Smith));
+        let before = w.specialist_rng.clone();
+        seek_service(&mut w);
+        assert!(w.tribes[0].members.contains(&poor[1]) && w.seeking_work.len() == 1 && w.specialist_rng == before);
+    }
+
+    #[test]
+    fn hosts_want_skill_and_crafts_they_lack() {
+        let (mut w, poor, rich) = poor_and_rich();
+        let id = poor[1];
+        let chance = |w: &World, role| welcome(w, &w.tribes[1], rich[0], id, role);
+        let master = chance(&w, Role::Smith);
+        w.sim_mut(rich[5]).knows = tech::with(&[SMITHING]);
+        let known = chance(&w, Role::Smith);
+        assert!(master > known && (known - chance(&w, Role::Fighter)).abs() < 1e-9);
+        w.sim_mut(id).skills[skills::CRAFTING] = 0.2;
+        let clumsy = chance(&w, Role::Smith);
+        w.sim_mut(rich[0]).traits.set(Trait::KinPreference, 100.0);
+        let closed = chance(&w, Role::Smith);
+        assert!(known > clumsy && clumsy > closed && closed >= WELCOME);
+    }
+
     #[test]
     fn switched_off_nothing_changes() {
         // What these worlds came to before there were specialists.
@@ -1223,14 +1792,15 @@ mod tests {
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
             assert_eq!(w.specialist_rng.gen_range(0..u64::MAX), fresh.gen_range(0..u64::MAX), "no draws");
+            assert!(w.seeking_work.is_empty() && w.stats.specialists.migrated == 0);
             assert!(w.sims.iter().all(|s| s.rank == 0.0 && s.patron_taken == 0.0 && s.role.is_none() && s.service == 0.0 && s.jobs == 0));
-            assert!(w.tribes.iter().all(|t| !t.chiefdom && t.surplus == 0.0));
+            assert!(w.tribes.iter().all(|t| !t.chiefdom && t.surplus == 0.0 && t.lean_months == 0));
         }
     }
 
     #[test]
     fn chiefdoms_and_specialists_come_and_go_in_a_whole_world() {
-        let mut w = World::new(Config { years: 60, specialists: true, ..before() }, 2);
+        let mut w = World::new(Config { years: 60, specialists: true, ..before() }, 4);
         for _ in 0..12 * w.cfg.years {
             w.step();
             assert!(w.landed().all(|t| t.chiefdom || t.chief.is_none()), "no chief without a surplus");
@@ -1238,10 +1808,16 @@ mod tests {
                 assert!(s.foraged.is_finite() && s.starvation.is_finite() && s.store >= -1e-3 && s.grain >= -1e-3);
                 assert_eq!(s.role.is_some(), s.retainer_of.is_some());
             }
+            assert!(w.seeking_work.is_empty(), "nobody looks for longer than a month");
+            let mut all: Vec<SimId> = w.tribes.iter().flat_map(|t| t.members.iter().copied()).collect();
+            all.sort_unstable();
+            assert!(all.windows(2).all(|x| x[0] != x[1]), "nobody lives in two places");
         }
         let t = &w.stats.specialists;
         assert!(t.chiefdoms_formed > 0 && t.chiefdoms_lapsed > 0, "{t:?}");
         assert!(t.smiths_hired + t.fighters_hired > 0 && t.shock_collapses > 0 && t.wages > 0.0, "{t:?}");
+        assert!(t.migrated > 0 && t.migrated <= t.let_go + t.shock_collapses, "{t:?}");
+        assert_eq!(t.migrated as usize, w.chronicle.iter().filter(|e| e.text.contains(" went to serve ")).count());
         let y = w.stats.yearly.iter();
         assert!(y.clone().any(|y| y.chiefdoms > 0) && y.clone().any(|y| y.fighters + y.smiths > 0) && y.clone().all(|y| (0.0..=1.0).contains(&y.gini)));
     }

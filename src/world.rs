@@ -138,10 +138,13 @@ pub struct Tribe {
     pub outcast: Option<crate::outcasts::Outcast>,
     /// Until when people talk of how well this band of outcasts lives.
     pub fed_until: u32,
-    /// Food put by per person, averaged over about a year, and whether it is
-    /// enough for the tribe to live under a chief (see `specialists`).
+    /// Food put by per person, averaged over about a year, and whether the
+    /// tribe lives under a chief (see `specialists`).
     pub surplus: f32,
     pub chiefdom: bool,
+    /// Months in a row that a chief with no lasting hold on the tribe has had
+    /// too little put by.
+    pub lean_months: u16,
     /// The tribe it pays tribute to (see `tribute`).
     pub pays_to: Option<crate::tribute::Bond>,
     /// The tribe's own small language, which its names are made from.
@@ -228,6 +231,7 @@ impl Tribe {
             fed_until: 0,
             surplus: 0.0,
             chiefdom: false,
+            lean_months: 0,
             pays_to: None,
             language: Language::default(),
             customs: Default::default(),
@@ -898,6 +902,9 @@ pub struct World {
     pub next_tribe_id: u32,
     /// People a chief drove out this month, with their old tribe's id.
     pub exiles: Vec<(SimId, u32)>,
+    /// Specialists let go this month who may find a place in another tribe,
+    /// with the tribe they were let go in and what they did there.
+    pub(crate) seeking_work: Vec<(u32, SimId, specialists::Role)>,
     /// Every tribe ever founded, in order of founding.
     pub lineage: Vec<Branch>,
     /// Bands of outcasts, by the people that drove them out.
@@ -965,6 +972,7 @@ impl World {
             new_tribes: Vec::new(),
             next_tribe_id: 1,
             exiles: Vec::new(),
+            seeking_work: Vec::new(),
             lineage: Vec::new(),
             strays: Default::default(),
             crews: Vec::new(),

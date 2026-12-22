@@ -1130,18 +1130,19 @@ fn print_crime(world: &World) {
         let years = s.yearly.len().max(1) as f32;
         let (chiefdoms, tribe_years) = s.yearly.iter().fold((0, 0), |(c, n), y| (c + y.chiefdoms, n + y.tribes as u32));
         println!(
-            "Chiefdoms: {} formed and {} fell apart; tribes lived under a chief's surplus {:.0}% of the time; inequality in stores (Gini) {:.2} on average",
+            "Chiefdoms: {} formed and {} fell apart; tribes lived as chiefdoms {:.0}% of the time; inequality in stores (Gini) {:.2} on average",
             t.chiefdoms_formed,
             t.chiefdoms_lapsed,
             pct(chiefdoms, tribe_years),
             s.yearly.iter().map(|y| y.gini).sum::<f32>() / years
         );
         println!(
-            "Specialists: {} and {} taken on; {} let go when the food ran low and {} for other reasons; {:.0} food paid to them; smiths made {} light and {} heavy goods",
+            "Specialists: {} and {} taken on; {} let go when the food ran low and {} for other reasons; {} moved to serve a neighbour; {:.0} food paid to them; smiths made {} light and {} heavy goods",
             some(t.smiths_hired as usize, "smith"),
             some(t.fighters_hired as usize, "fighter"),
             t.shock_collapses,
             t.let_go,
+            t.migrated,
             t.wages,
             t.light_made,
             t.heavy_made
