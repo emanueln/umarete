@@ -11,6 +11,7 @@ use crate::genes::Trait;
 use crate::land::NO_OWNER;
 use crate::ancestors;
 use crate::culture::{self, Customs};
+use crate::outcasts;
 use crate::{exchange, farm, herds, life, marriage};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
@@ -94,6 +95,8 @@ const EMIGRATION_HUNGER: f32 = 1.0;
 const EMIGRATION_RATE: f64 = 0.05;
 /// Adults a band needs to get by on its own: about 20 people.
 const VIABLE: usize = 8;
+/// Adults a band of outcasts needs to take land and hold it: about 30 people.
+pub const WHOLE_BAND: usize = 12;
 /// Monthly chance a band asks to join a neighbour, when hardly anyone is left.
 const JOIN_RATE: f64 = 0.1;
 /// A refuge must be at most this crowded relative to home.
@@ -191,9 +194,8 @@ pub fn intertribal_stage(world: &mut World) {
     intermarriage(world);
     exile(world);
     emigration(world);
-    if world.cfg.joining {
-        join_neighbours(world);
-    }
+    join_neighbours(world);
+    outcasts::month(world);
     for r in world.relations.values_mut() {
         *r *= RELATION_DECAY;
     }
@@ -258,6 +260,9 @@ fn record_loss(world: &mut World, winner: usize, loser: usize) {
 /// abandon its poorest parcel, if nobody farms it, for better open land beside its range.
 fn expand_and_shift(world: &mut World) {
     for t in 0..world.tribes.len() {
+        if world.tribes[t].outcast.is_some() {
+            continue;
+        }
         let territory = world.land.capacity_of(&world.tribes[t].cells);
         let crowded = born_count(world, t) as f32 > crowded_at(&world.tribes[t]) * territory;
         let frontier = world.land.open_frontier(&world.tribes[t].cells);
@@ -297,6 +302,12 @@ fn land_motive(world: &World, a: usize, b: usize) -> Option<(usize, f32)> {
         return None;
     }
     let land = &world.land;
+    if mine.outcast.is_some() {
+        // Enough outcasts fight for the ground they already live on.
+        let grown = world.tribe_population(mine).filter(|s| s.is_adult()).count();
+        let here = theirs.cells.iter().copied().filter(|c| grown >= WHOLE_BAND && mine.cells.contains(c));
+        return here.max_by(|&x, &y| land.worth(x).total_cmp(&land.worth(y))).map(|c| (c, 1.0));
+    }
     // Ground their own dead lie in is worth more to them than its yield.
     let worth = |c: usize| land.worth(c) * ancestors::dearness(ancestors::claim(world, mine, c));
     let cell = theirs
@@ -639,6 +650,7 @@ fn war_stage(world: &mut World, a: usize) {
                     format!("{led} won land for the {attackers} from the {attacked}")
                 };
                 world.chronicle_battle(mark, ChronicleKind::War, 1, my_id, text, fought);
+                outcasts::settle(world, a);
             } else if !won {
                 let text = format!("{led} led the {attackers} against the {attacked} for land and lost");
                 world.chronicle_battle(mark, ChronicleKind::War, 1, my_id, text, fought);
@@ -651,6 +663,7 @@ fn war_stage(world: &mut World, a: usize) {
                 absorb(world, a, b, leader, &party, &customs);
                 let text = format!("{led} of the {attackers} conquered the {attacked}");
                 world.chronicle_battle(mark, ChronicleKind::War, 3, my_id, text, fought);
+                outcasts::settle(world, a);
             } else {
                 world.stats.conquests_failed += 1;
                 let text = format!("{led} of the {attackers} tried to conquer the {attacked} and failed");
@@ -1228,7 +1241,7 @@ fn emigration(world: &mut World) {
 
 /// A household moves to another tribe together, its adults as clients of
 /// whoever sponsors them there.
-fn move_household(world: &mut World, a: usize, b: usize, household: &[SimId], sponsor: SimId) {
+pub(crate) fn move_household(world: &mut World, a: usize, b: usize, household: &[SimId], sponsor: SimId) {
     let couples = marriage::couples_among(world, household);
     for &id in household {
         move_sim(world, a, b, id);
@@ -1243,7 +1256,7 @@ fn move_household(world: &mut World, a: usize, b: usize, household: &[SimId], sp
         }
     }
     for &id in household {
-        if world.sims[id as usize].is_adult() {
+        if id != sponsor && world.sims[id as usize].is_adult() {
             social::change_patron(world, id, Some(sponsor));
         }
     }
@@ -1251,10 +1264,13 @@ fn move_household(world: &mut World, a: usize, b: usize, household: &[SimId], sp
 
 /// A band too small to go on asks its neighbours to take it in, closest
 /// relatives and best friends first. It brings its land and its dead along.
+/// Outcasts ask too, though not those who drove them out while the chief who
+/// did still leads.
 fn join_neighbours(world: &mut World) {
     for a in 0..world.tribes.len() {
         let adults = world.tribe_population(&world.tribes[a]).filter(|s| s.is_adult()).count();
-        if world.tribes[a].members.is_empty() || adults >= VIABLE {
+        let outcast = world.tribes[a].outcast.is_some();
+        if world.tribes[a].members.is_empty() || adults >= VIABLE || !(world.cfg.joining || outcast) {
             continue;
         }
         if !world.rng.gen_bool(JOIN_RATE * (1.0 - adults as f64 / VIABLE as f64)) {
@@ -1303,11 +1319,10 @@ fn welcome(world: &mut World, a: usize, b: usize) -> Option<SimId> {
     Some(sponsor)
 }
 
-/// The whole of band `a` becomes part of tribe `b`, its leaders as clients of
-/// whoever spoke for them.
-fn take_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
-    let (from, to, month) = (world.tribes[a].id, world.tribes[b].id, world.month);
-    let n = world.tribe_population(&world.tribes[a]).count();
+/// The whole of band `a` moves in with tribe `b`, its leaders as clients of
+/// whoever spoke for them. What was theirs stays behind.
+pub(crate) fn move_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
+    let (from, month) = (world.tribes[a].id, world.month);
     if world.tribes[a].chief.take().is_some() {
         let since = world.tribes[a].chief_since;
         world.stats.reigns.push(month - since);
@@ -1324,6 +1339,26 @@ fn take_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
         world.sim_mut(id).settled_until = month + SETTLE_MONTHS;
     }
     world.tribes[b].members.extend(members);
+}
+
+/// Tribe `b` takes in band `a`, with its land and its dead if it had any.
+fn take_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
+    let (from, to, month) = (world.tribes[a].id, world.tribes[b].id, world.month);
+    let n = world.tribe_population(&world.tribes[a]).count();
+    let outcast = world.tribes[a].outcast;
+    move_in(world, a, b, sponsor);
+    if let Some(outcast) = outcast {
+        world.stats.outcasts_let_in += n as u32;
+        let who = if n == 1 { "An outcast".to_string() } else { format!("{n} outcasts") };
+        let text = if outcast.from == to {
+            world.stats.outcasts_home += n as u32;
+            format!("{who} came home to the {}", people(to))
+        } else {
+            format!("{who}, driven out by the {}, found a home among the {}", people(outcast.from), people(to))
+        };
+        world.chronicle(ChronicleKind::Tribe, 1, to, text);
+        return;
+    }
     let cells = std::mem::take(&mut world.tribes[a].cells);
     for &c in &cells {
         world.land.owner[c] = to;
@@ -1340,8 +1375,8 @@ fn take_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
 }
 
 /// People driven out by their chief look for a neighbouring tribe that will
-/// take in their household. If none will, the family stays and the exile dies
-/// alone.
+/// take in their household. If none will, they go into the wild (see
+/// `outcasts`); without that, the family stays and the exile dies alone.
 fn exile(world: &mut World) {
     for (id, tribe) in std::mem::take(&mut world.exiles) {
         // They may have died, been carried off or left since.
@@ -1364,6 +1399,8 @@ fn exile(world: &mut World) {
             farm::leave_behind(world, a, &household);
             move_household(world, a, b, &household, sponsor);
             world.stats.exiles_taken_in += 1;
+        } else if world.cfg.outcasts {
+            outcasts::cast_out(world, a, id);
         } else {
             let possessive = if world.sim(id).is_female() { "her" } else { "his" };
             world.kill_by(id, DeathCause::Punishment, None, Some(format!("alone in exile, driven out by {possessive} own people")));
@@ -1467,6 +1504,7 @@ mod tests {
             ancestors: false,
             breakups: false,
             joining: false,
+            outcasts: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -1905,6 +1943,7 @@ mod tests {
             ancestors: false,
             breakups: false,
             joining: false,
+            outcasts: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();
@@ -1937,6 +1976,7 @@ mod tests {
     #[test]
     fn a_failing_band_joins_its_relatives_with_its_land_and_dead() {
         let mut w = lineage_world(600);
+        w.cfg.joining = true;
         let host = add_lineage_tribe(&mut w, 0, None, 0, [1.0, 0.0, 0.0, 0.0]);
         let band = add_lineage_tribe(&mut w, 1, Some(0), 600, [1.0, 0.0, 0.0, 0.0]);
         let g = w.sims[0].genome.clone();

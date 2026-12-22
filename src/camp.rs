@@ -433,7 +433,7 @@ pub fn camp_stage(world: &mut World) {
     for &id in &world.tribe.members.clone() {
         world.sim_mut(id).moving = 0.0;
     }
-    if world.cfg.war_prep {
+    if world.cfg.war_prep && world.tribe.outcast.is_none() {
         for c in world.tribe.cells.clone() {
             world.land.fort[c] = (world.land.fort[c] - FORT_DECAY).max(0.0);
         }
@@ -554,6 +554,7 @@ mod tests {
             ancestors: false,
             breakups: false,
             joining: false,
+            outcasts: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

@@ -48,6 +48,9 @@ pub fn survey(world: &mut World) {
     }
     world.land.watch.fill(0.0);
     for t in 0..world.tribes.len() {
+        if world.tribes[t].outcast.is_some() {
+            continue;
+        }
         let cells = world.tribes[t].cells.clone();
         let lost: f32 = cells.iter().map(|&c| std::mem::take(&mut world.land.poached[c])).sum();
         let adults: Vec<SimId> =
@@ -186,6 +189,7 @@ mod tests {
             ancestors: false,
             breakups: false,
             joining: false,
+            outcasts: false,
         };
         let mut w = World::new(cfg, 4);
         let mut other = Tribe::new(1, ElectionMethod::Tournament);

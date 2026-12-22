@@ -917,6 +917,7 @@ mod tests {
             ancestors: false,
             breakups: false,
             joining: false,
+            outcasts: false,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);

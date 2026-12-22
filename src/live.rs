@@ -25,7 +25,7 @@ fn told(world: &World, s: &str) -> String {
         let (kind, id) = rest[at + 1..end].split_at(1);
         match (kind, id.parse::<u32>()) {
             ("p", Ok(id)) => out.push_str(&world.sim(id).name),
-            ("t", Ok(id)) => out.push_str(world.lineage.iter().find(|b| b.id == id).map_or("a lost people", |b| &b.name)),
+            ("t", Ok(id)) => out.push_str(world.lineage.iter().find(|b| b.id == id).map_or("outcasts", |b| &b.name)),
             _ => out.push_str(&rest[at..=end]),
         }
         rest = &rest[end + 1..];
@@ -56,7 +56,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     // What at least a fifth of the grown-ups know how to do.
     let known = Tech::ALL.into_iter().filter(|&k| 5 * adults.iter().filter(|s| tech::knows(s.knows, k)).count() >= adults.len().max(1));
     let branch = world.lineage.iter().find(|b| b.id == t.id);
-    let root = branch.map_or(0, |b| b.root);
+    let root = world.root_of(world.known_tribe(t.id)).unwrap_or(0);
     // Peoples of one root get shades of one colour, in order of founding.
     let shade = world.lineage.iter().filter(|b| b.root == root && b.id < t.id).count();
     let hungry = adults.iter().filter(|s| s.starvation > 0.0).count();
@@ -64,11 +64,12 @@ fn tribe(world: &World, t: &Tribe) -> String {
         format!("[{},{:.2}]", o.id, world.relation(t.id, o.id))
     });
     format!(
-        "{{\"id\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"camps\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"camps\":{}}}",
         t.id,
-        text(&t.name),
+        t.outcast.is_some(),
+        if t.outcast.is_some() { text("Outcasts") } else { text(&t.name) },
         or_null(branch.map(|b| b.founded)),
-        branch.and_then(|b| b.parent).and_then(|p| world.lineage.iter().find(|b| b.id == p)).map_or_else(|| "null".into(), |b| text(&b.name)),
+        t.outcast.map(|o| o.from).or(branch.and_then(|b| b.parent)).and_then(|p| world.lineage.iter().find(|b| b.id == p)).map_or_else(|| "null".into(), |b| text(&b.name)),
         people.len(),
         adults.len(),
         branch.map_or(people.len(), |b| b.peak.max(people.len())),
@@ -175,7 +176,7 @@ mod tests {
         w.run();
         let v = view(&w, 0, 0);
         assert!(!v.contains("{p") && !v.contains("{t") && !w.chronicle.is_empty());
-        for t in &w.tribes {
+        for t in w.landed() {
             assert!(v.contains(&text(&t.name)));
         }
         assert_eq!(told(&w, "a {p0} of {t0}"), format!("a {} of {}", w.sim(0).name, w.lineage[0].name));

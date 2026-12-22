@@ -69,7 +69,7 @@ const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const SPEEDS=[['Slow',2],['1 year/s',12],['5 years/s',60],['Fastest',0]];
 const WAYS=['hunting','gathering','farming','herding'];
 const ROOTS=[[47,111,179],[224,99,45],[20,140,110],[190,60,140]];
-const colour=(t,a=1)=>{const f=[0,.34,-.28,.55,.17,-.45][t.shade%6],m=f>0?255:0,k=Math.abs(f);return `rgba(${ROOTS[t.root%4].map(c=>Math.round(c+(m-c)*k)).join()},${a})`};
+const colour=(t,a=1)=>{if(t.outcast)return `rgba(120,116,108,${a})`;const f=[0,.34,-.28,.55,.17,-.45][t.shade%6],m=f>0?255:0,k=Math.abs(f);return `rgba(${ROOTS[t.root%4].map(c=>Math.round(c+(m-c)*k)).join()},${a})`};
 let v=null,log=[],pops=[],picked=null,cell=null,playing=false,speed=+(SPEEDS[+localStorage.speed]?localStorage.speed:0),busy=true,owed=0,last=0,tag=0,places=new Map(),painted='',fights=[],met=new Map(),said=[],newsUntil=0;
 const worker=new Worker(URL.createObjectURL(new Blob([$('worker').textContent],{type:'text/javascript'})));
 const fail=m=>{$('wait').hidden=false;$('wait').textContent=m;playing=false;button()};
@@ -150,10 +150,10 @@ function paint(dt){const S=v.side,W=cv.width,u=W/S,fast=speed>1&&playing;
  return moving}
 /* the side */
 const yr=m=>Math.floor(m/12)+1;
-function side(){if(!v)return;const people=v.tribes.reduce((s,t)=>s+t.people,0),big=[...v.tribes].sort((a,b)=>b.people-a.people),most=big[0]?.people||1;
+function side(){if(!v)return;const people=v.tribes.reduce((s,t)=>s+t.people,0),stray=v.tribes.filter(t=>t.outcast).reduce((s,t)=>s+t.people,0),big=v.tribes.filter(t=>!t.outcast).sort((a,b)=>b.people-a.people),most=big[0]?.people||1;
  if(picked!=null&&!v.tribes.some(t=>t.id===picked))picked=null;
  $('when').textContent=`Year ${num(yr(v.month))}, month ${v.month%12+1}`;
- $('now').textContent=people?`${some(people,'person','people')} in ${some(big.length,'tribe')}`:'Nobody is left.';
+ $('now').textContent=people?`${some(people,'person','people')} in ${some(big.length,'tribe')}${stray?`, ${num(stray)} of them ${stray===1?'an outcast':'outcasts'} in the wild`:''}`:'Nobody is left.';
  const top=Math.max(1,...pops),n=pops.length;$('pop').setAttribute('viewBox',`0 0 ${Math.max(1,n-1)} 100`);$('pop').innerHTML=n>1?`<path fill="var(--mute)" opacity=".55" d="M0 100L${pops.map((p,i)=>`${i} ${(100-p/top*96).toFixed(1)}`).join('L')}L${n-1} 100Z"/>`:'';
  const t=v.tribes.find(t=>t.id===picked),row=(k,x)=>x?`<dt>${k}</dt><dd>${x}</dd>`:'',name=id=>esc(v.tribes.find(o=>o.id===id)?.name??'');
  const ground=cell==null?'':`${v.owner[cell]<0?'Nobody’s land. ':''}${v.land[cell]>1.15?'Rich':v.land[cell]<.85?'Poor':'Ordinary'} ground${v.plots[cell]?`, ${some(v.plots[cell],'plot')} of fields`:', no fields'}`;

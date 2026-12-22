@@ -208,7 +208,7 @@ fn damage_escaped(world: &mut World, cell: usize) {
 /// unfarmed, unburned parcel of the tribe's land to their camp. It costs the
 /// quarter-month of tinkering time, and one burn in ten escapes to a neighbour.
 pub fn burn_stage(world: &mut World) {
-    if !world.cfg.fire || !world.cfg.depletion || world.land.wild.is_none() {
+    if !world.cfg.fire || !world.cfg.depletion || world.land.wild.is_none() || world.tribe.outcast.is_some() {
         return;
     }
     let month = world.month;
@@ -405,6 +405,8 @@ pub fn harvest(world: &mut World, members: &[SimId], work: &[f32], hauls: &mut [
     let mut food = vec![0.0f32; members.len()];
     let mut grain = vec![0.0f32; members.len()];
     let mut returns = [0.0f32; SOURCES];
+    // What outcasts take from ground others hold, who notice.
+    let mut missed: Vec<(usize, f32)> = Vec::new();
     for k in 0..SOURCES {
         let on_offer: Vec<(usize, f32)> = world.tribe.cells.iter().map(|&c| (c, offer(land, &wild, c, k) * season * niches)).collect();
         let worked: Vec<f32> = efforts.iter().zip(&reach).map(|(e, r)| e[k] * r).collect();
@@ -470,6 +472,9 @@ pub fn harvest(world: &mut World, members: &[SimId], work: &[f32], hauls: &mut [
             if whole > 0.0 {
                 wild.stock[c][k] = (wild.stock[c][k] - taken / whole).max(0.0);
             }
+            if world.tribe.outcast.is_some() {
+                missed.push((c, *taken));
+            }
         }
         for (i, e) in efforts.iter().enumerate() {
             let g = group[i];
@@ -492,6 +497,11 @@ pub fn harvest(world: &mut World, members: &[SimId], work: &[f32], hauls: &mut [
         diet::note_wild(world.sim_mut(members[i]), haul);
     }
     world.land.wild = Some(wild);
+    for (c, food) in missed {
+        if world.land.owner[c] != crate::land::NO_OWNER {
+            world.land.poached[c] += food;
+        }
+    }
     for (i, &id) in members.iter().enumerate() {
         let s = world.sim_mut(id);
         s.note_foraged((food[i] + grain[i]) / work[i], food[i] + grain[i]);
@@ -561,6 +571,7 @@ mod tests {
             ancestors: false,
             breakups: false,
             joining: false,
+            outcasts: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

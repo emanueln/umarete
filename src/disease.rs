@@ -360,6 +360,7 @@ mod tests {
             ancestors: false,
             breakups: false,
             joining: false,
+            outcasts: false,
         };
         let mut w = World::new(cfg, 5);
         let m = w.tribes[0].members.clone();

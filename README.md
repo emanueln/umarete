@@ -69,6 +69,9 @@ cargo run --release -- --no-breakups
 # Bands too small to go on never join a neighbour
 cargo run --release -- --no-joining
 
+# Exiles nobody takes in die at once instead of living on in the wild
+cargo run --release -- --no-outcasts
+
 # Being able to drink milk as an adult brings nothing
 cargo run --release -- --no-lactase
 

@@ -75,6 +75,29 @@ fn cause(c: DeathCause) -> &'static str {
     }
 }
 
+/// Bands of outcasts that never became a people have no name to print.
+fn named(world: &World, s: &str) -> String {
+    let mut out = String::new();
+    for (i, part) in s.split("{t").enumerate() {
+        if i == 0 {
+            out.push_str(part);
+            continue;
+        }
+        let id = part.split('}').next().and_then(|id| id.parse().ok());
+        match id {
+            Some(id) if world.root_of(id).is_none() => {
+                out.push_str("outcasts");
+                out.push_str(part.split_once('}').map_or("", |x| x.1));
+            }
+            _ => {
+                out.push_str("{t");
+                out.push_str(part);
+            }
+        }
+    }
+    out
+}
+
 fn data(world: &World) -> String {
     let tribes = list(&world.lineage, |b| {
         let (end, how, by) = match b.ended {
@@ -117,8 +140,8 @@ fn data(world: &World) -> String {
             e.month,
             known(e.kind),
             e.rank,
-            e.tribe,
-            text(&e.text),
+            world.known_tribe(e.tribe),
+            text(&named(world, &e.text)),
             list(&e.fallen, |id| id.to_string()),
             or_null(e.feud)
         )
@@ -139,8 +162,8 @@ fn data(world: &World) -> String {
             text(how),
             f.sides[0],
             f.sides[1],
-            f.tribes[0],
-            f.tribes[1],
+            world.known_tribe(f.tribes[0]),
+            world.known_tribe(f.tribes[1]),
             or_null(f.over),
             f.deaths[0],
             f.deaths[1],
@@ -149,7 +172,7 @@ fn data(world: &World) -> String {
         )
     });
 
-    let reigns = list(&world.reigns, |&(tribe, chief, from, to)| format!("[{tribe},{chief},{from},{}]", or_null(to)));
+    let reigns = list(world.reigns.iter().filter(|r| world.root_of(r.0).is_some()), |&(tribe, chief, from, to)| format!("[{tribe},{chief},{from},{}]", or_null(to)));
 
     // Everyone the page mentions, and their close family by name.
     let mut cast: BTreeSet<SimId> = BTreeSet::new();
@@ -189,7 +212,7 @@ fn data(world: &World) -> String {
             s.death.map_or_else(|| "null".into(), |c| text(cause(c))),
             or_null(s.mother),
             or_null(s.father),
-            s.tribe,
+            world.known_tribe(s.tribe),
             s.kills,
             raised(id),
             list(kids, |c| c.to_string())
@@ -252,6 +275,7 @@ mod tests {
             ancestors: false,
             breakups: false,
             joining: false,
+            outcasts: false,
         };
         let mut w = World::new(cfg, 5);
         w.run();

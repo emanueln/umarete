@@ -266,7 +266,8 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             0.0
         };
         let knows_fort = tech::knows(s0.knows, tech::Tech::Fortification);
-        let camps_on = world.cfg.camps;
+        // Outcasts wall nothing in: the ground is not theirs.
+        let walls = world.cfg.camps && world.tribe.outcast.is_none();
         world.sim_mut(id).free_time = free;
         world.stats.free_time += free as f64;
         if is_farmer {
@@ -331,7 +332,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         if free_left > 0.0
             && !s.is_bound(month)
             && s.starvation <= TRAIN_RESERVE
-            && camps_on
+            && walls
             && camp != camp::NO_CAMP
             && knows_fort
             && fort_now < 1.0
@@ -434,6 +435,7 @@ mod tests {
             ancestors: false,
             breakups: false,
             joining: false,
+            outcasts: false,
         };
         let mut w = World::new(cfg, 4);
         w.activate(0);

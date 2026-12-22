@@ -220,6 +220,7 @@ mod tests {
             ancestors: true,
             breakups: false,
             joining: false,
+            outcasts: false,
         };
         let mut w = World::new(cfg, 5);
         for t in &mut w.tribes {

@@ -27,6 +27,7 @@ pub mod marriage;
 pub mod maths;
 pub mod names;
 pub mod network;
+pub mod outcasts;
 pub mod politics;
 pub mod report;
 pub mod rest;

@@ -696,6 +696,30 @@ whole band moves over with its land and its dead, its leaders as clients of
 whoever spoke for them, still followed by their own people. `--no-joining`
 turns this off.
 
+**Outcasts**: someone their chief drives out, and no neighbour will take in, goes
+into the wild between the tribes. Others may choose to go along: spouses (0.2 +
+0.6 × loyalty), close kin (0.2 × kin preference) and their own clients (0.3 ×
+loyalty²), with the children in their care. If a band of outcasts camps within 3
+steps they usually fall in with it (70%); otherwise they start one.
+
+A band eats, ages, quarrels, raids and takes revenge like any tribe, but holds
+no land. It lives off ground within 2 steps of its camp, at least 2 steps from
+any tribe's camp where it can, in competition with whoever holds it, and can't
+farm it. The holders count what is taken as poached, so they set more guards, and
+catch a band camping there as often as they watch the spot. Up to 30% of the time, by their
+ferocity, they kill someone. The wild itself claims 1.5% of loners a month, and
+less the more grown-ups there are to look out for each other.
+
+- Bands within 3 steps of each other **join up** (30% a month), unless they are at feud.
+- A band of fewer than 8 adults asks to be **let in** somewhere, as a failing band
+  does. Those who drove it out are on bad terms with it, but once someone else
+  leads there, it may ask to come **home**.
+- With 12 adults or more it **becomes a people**: it settles open land in its
+  range, or else fights for some of the ground it lives on.
+
+An exile holds a grudge against the chief who judged them. `--no-outcasts` has
+those nobody takes in die at once, alone; so does `--no-camps`.
+
 **Famine gift exchange** (after the !Kung *hxaro*): now and then two adults of
 tribes that aren't hostile meet, and if both agree (each with a chance of their
 generosity) they become gift partners; a sim keeps at most 3. Partners can live
@@ -1406,7 +1430,7 @@ with a record and softer for the judge's kin:
 - from 0.35, a **beating**: 30% less work for 3 months, and a 2% chance of death;
 - from 0.65, **exile**. A patron throws them out of the network. A chief throws them out of
   the tribe: a neighbouring tribe may take in their household, as it would
-  refugees; if none does, they die alone and their family stays. A household that
+  refugees; if none does, they become outcasts (see Outcasts). A household that
   leaves carries 2 months of grain per adult; its fields and the rest go to a
   relative who stays or its patron. Being thrown out of a network costs no fields;
 - from 0.9, **death**. Their close kin resent it.

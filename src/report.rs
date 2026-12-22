@@ -32,7 +32,7 @@ pub fn print_run(world: &World) {
 
     println!("============================");
     println!("{} years have passed ({} election, seed {}).", world.month / 12, world.cfg.election.name(), world.seed);
-    println!("There are {} sims still alive, in {} tribe(s).", living.len(), world.tribes.len());
+    println!("There are {} sims still alive, in {} tribe(s).", living.len(), world.landed().count());
     println!("There are {} dead sims. {} births.", dead, s.births);
 
     println!("--------AVERAGE AGE----------");
@@ -166,6 +166,19 @@ pub fn print_run(world: &World) {
         s.contested_successions, s.chiefs_refused, s.drawn_away
     );
     println!("Failing bands that joined a neighbour: {} ({} people)", s.bands_joined, s.joiners);
+    let wild: usize = world.tribes.iter().filter(|t| t.outcast.is_some()).map(|t| world.tribe_population(t).count()).sum();
+    println!(
+        "Outcasts: {} exiles went into the wild with {} who chose to go along ({:.1} living there in an average month, {wild} now); {} lost to the wild, caught on others' land {} times, {} bands met; {} people let in somewhere, {} of them at home; {} bands took land and became a people",
+        s.cast_out_alone,
+        s.shared_exile,
+        s.outcast_months as f32 / world.month.max(1) as f32,
+        s.lost_in_the_wild,
+        s.outcasts_caught,
+        s.bands_met,
+        s.outcasts_let_in,
+        s.outcasts_home,
+        s.outcasts_settled
+    );
     println!(
         "Presses on bosses: {} tried ({} gave in, {} bought off, {} refused)",
         s.presses, s.presses_gave_in, s.presses_bought_off, s.presses_refused
@@ -448,7 +461,7 @@ pub fn print_run(world: &World) {
 
     println!("--------TRIBES---------------");
     let parcels = world.land.len() as f32;
-    let mut tribes: Vec<_> = world.tribes.iter().collect();
+    let mut tribes: Vec<_> = world.landed().collect();
     tribes.sort_by_key(|t| std::cmp::Reverse(t.members.len()));
     for t in tribes {
         let pop = world.tribe_population(t).count();
@@ -775,7 +788,7 @@ pub fn print_comparison(worlds: &[World]) {
         let reigns: Vec<u32> = runs.iter().flat_map(|w| w.all_reigns()).collect();
         let (chal, won) = runs.iter().fold((0, 0), |(c, s), w| (c + w.stats.challenges, s + w.stats.successful_challenges));
         let (life, deaths) = runs.iter().fold((0u64, 0u32), |(l, d), w| (l + w.stats.lifespan_total, d + w.stats.born_deaths));
-        let tribes = runs.iter().map(|w| w.tribes.len() as f32).sum::<f32>() / n;
+        let tribes = runs.iter().map(|w| w.landed().count() as f32).sum::<f32>() / n;
         let splits = runs.iter().map(|w| w.stats.splits as f32).sum::<f32>() / n;
         let finals: Vec<_> = alive.iter().filter_map(|w| w.stats.yearly.last()).collect();
         let techs = finals.iter().map(|y| y.techs).sum::<f32>() / finals.len().max(1) as f32;
@@ -1353,7 +1366,7 @@ fn print_lineage(world: &World) {
     println!(
         "Tribes ever: {}; living {}, died out {}, conquered {}, wiped out {}. Branches cut off: {} (taking {} tribes with them)",
         lineage.len(),
-        world.tribes.len(),
+        world.landed().count(),
         died,
         conquered,
         world.stats.tribes_wiped_out,

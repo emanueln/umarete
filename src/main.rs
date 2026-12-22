@@ -85,6 +85,9 @@ struct Cli {
     /// Bands too small to go on never join a neighbour.
     #[arg(long)]
     no_joining: bool,
+    /// Exiles whom no tribe takes in die at once, alone. Without camps they do anyway.
+    #[arg(long)]
+    no_outcasts: bool,
     /// Genes for drinking milk as an adult do nothing.
     #[arg(long)]
     no_lactase: bool,
@@ -149,6 +152,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         ancestors: !cli.no_ancestors && !cli.no_camps,
         breakups: !cli.no_breakups,
         joining: !cli.no_joining,
+        outcasts: !cli.no_outcasts && !cli.no_camps,
     }
 }
 

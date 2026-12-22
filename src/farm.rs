@@ -638,6 +638,10 @@ fn near_fertility(world: &World, cell: usize) -> f32 {
 
 /// The most fertile parcel of the tribe near camp with land left to clear.
 fn best_open(world: &World) -> Option<usize> {
+    // Outcasts hold no ground to clear.
+    if world.tribe.outcast.is_some() {
+        return None;
+    }
     let land = &world.land;
     world.tribe.cells.iter().copied().filter(|&c| land.room(c) > 0).max_by(|&a, &b| open_worth(world, a).total_cmp(&open_worth(world, b)))
 }
@@ -921,6 +925,7 @@ mod tests {
             ancestors: false,
             breakups: false,
             joining: false,
+            outcasts: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

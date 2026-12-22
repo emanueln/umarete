@@ -76,6 +76,8 @@ pub struct Config {
     pub breakups: bool,
     /// Whether a band too small to go on may join a neighbour.
     pub joining: bool,
+    /// Whether exiles nobody takes in live on in the wild (see `outcasts`). Needs camps.
+    pub outcasts: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -117,6 +119,9 @@ pub struct Tribe {
     /// The chief someone new took over from last month, if the tribe has yet
     /// to show whether it follows them (see `heirs`).
     pub replaced: Option<SimId>,
+    /// Set for a band of outcasts, which holds no land: its `cells` are only
+    /// the ground it uses.
+    pub outcast: Option<crate::outcasts::Outcast>,
     /// The tribe's own small language, which its names are made from.
     pub language: Language,
     /// The tribe's customs (see `culture`). A daughter tribe starts with the
@@ -163,6 +168,7 @@ impl Default for Config {
             ancestors: true,
             breakups: true,
             joining: true,
+            outcasts: true,
         }
     }
 }
@@ -190,6 +196,7 @@ impl Tribe {
             alliances: Vec::new(),
             cohesion: 0.5,
             replaced: None,
+            outcast: None,
             language: Language::default(),
             customs: Default::default(),
             standing: Default::default(),
@@ -442,6 +449,19 @@ pub struct Stats {
     /// Failing bands that joined a neighbour, and their people.
     pub bands_joined: u32,
     pub joiners: u32,
+    /// Exiles who went into the wild, and those who chose to go with them.
+    pub cast_out_alone: u32,
+    pub shared_exile: u32,
+    /// Person-months lived as outcasts, and what became of them: lost to the
+    /// wild, caught by whoever held the land, bands that met, people let in
+    /// somewhere, of those at home, and bands that became a people.
+    pub outcast_months: u32,
+    pub lost_in_the_wild: u32,
+    pub outcasts_caught: u32,
+    pub bands_met: u32,
+    pub outcasts_let_in: u32,
+    pub outcasts_home: u32,
+    pub outcasts_settled: u32,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -811,6 +831,8 @@ pub struct World {
     pub exiles: Vec<(SimId, u32)>,
     /// Every tribe ever founded, in order of founding.
     pub lineage: Vec<Branch>,
+    /// Bands of outcasts, by the people that drove them out.
+    pub strays: std::collections::HashMap<u32, u32>,
     /// The founding tribes, and the year two of their lines first shared a border.
     pub founders: Vec<Founder>,
     pub first_contact: Option<u32>,
@@ -872,6 +894,7 @@ impl World {
             next_tribe_id: 1,
             exiles: Vec::new(),
             lineage: Vec::new(),
+            strays: Default::default(),
             founders: Vec::new(),
             first_contact: None,
             month: 0,
@@ -1398,9 +1421,17 @@ impl World {
             self.tribes.push(tribe);
             return;
         };
+        let parent = self.tribe_index(parent_id);
+        if let Some(outcast) = parent.and_then(|p| self.tribes[p].outcast) {
+            // Outcasts who part have no land to share out.
+            tribe.outcast = Some(outcast);
+            tribe.cells = parent.map(|p| self.tribes[p].cells.clone()).unwrap_or_default();
+            self.strays.insert(tribe.id, outcast.from);
+            self.tribes.push(tribe);
+            return;
+        }
         self.record_branch(&tribe, Some(parent_id));
         ancestors::share(self, parent_id, tribe.id);
-        let parent = self.tribe_index(parent_id);
         let near: Vec<usize> = parent.map(|p| self.tribes[p].cells.clone()).unwrap_or_default();
         let open = self.land.open_land_near(&near, wanted);
         if open.len() == wanted {
@@ -1432,9 +1463,32 @@ impl World {
         self.tribes.push(tribe);
     }
 
+    /// A band of outcasts has land now, and a name: tribe `t` joins the lineage.
+    pub fn found_people(&mut self, t: usize, from: u32) {
+        let tribe = std::mem::replace(&mut self.tribes[t], Tribe::new(u32::MAX, self.cfg.election));
+        self.record_branch(&tribe, Some(from));
+        let n = self.tribe_population(&tribe).count();
+        let text = format!("{n} outcasts, once of the {}, became the {}", people(from), people(tribe.id));
+        self.chronicle.last_mut().expect("just added").text = text;
+        self.tribes[t] = tribe;
+    }
+
+    /// The tribe an event belongs to: for a band of outcasts that never became
+    /// a people, those who drove it out.
+    pub fn known_tribe(&self, id: u32) -> u32 {
+        if self.root_of(id).is_some() { id } else { self.strays.get(&id).copied().unwrap_or(id) }
+    }
+
+    /// The tribes that hold land: all but the bands of outcasts.
+    pub fn landed(&self) -> impl Iterator<Item = &Tribe> {
+        self.tribes.iter().filter(|t| t.outcast.is_none())
+    }
+
     fn record_branch(&mut self, tribe: &Tribe, parent: Option<u32>) {
         let root = parent.and_then(|p| self.root_of(p)).unwrap_or(tribe.id as usize);
-        self.lineage.push(Branch {
+        // A band of outcasts has had its id for a while.
+        let at = self.lineage.partition_point(|b| b.id < tribe.id);
+        self.lineage.insert(at, Branch {
             root,
             id: tribe.id,
             name: tribe.name.clone(),
@@ -1460,7 +1514,6 @@ impl World {
 
     /// An empty tribe's land returns to the wild, open to anyone.
     fn remove_extinct_tribes(&mut self) {
-        let before = self.tribes.len();
         let month = self.month;
         for t in 0..self.tribes.len() {
             let (id, n) = (self.tribes[t].id, self.tribes[t].members.len());
@@ -1480,12 +1533,15 @@ impl World {
                 self.chronicle(ChronicleKind::Tribe, 3, id, text);
             }
         }
+        // Bands of outcasts leave no land and no name behind.
+        let strays: Vec<Tribe> = self.tribes.extract_if(.., |t| t.outcast.is_some() && t.members.is_empty()).collect();
         for t in self.tribes.iter().filter(|t| t.members.is_empty()) {
             for &c in &t.cells {
                 self.land.owner[c] = NO_OWNER;
             }
         }
-        let gone: Vec<u32> = self.tribes.iter().filter(|t| t.members.is_empty()).map(|t| t.id).collect();
+        let gone: Vec<u32> = self.tribes.iter().chain(&strays).filter(|t| t.members.is_empty()).map(|t| t.id).collect();
+        let before = self.tribes.len();
         self.tribes.retain(|t| !t.members.is_empty());
         self.relations.retain(|(a, b), _| !gone.contains(a) && !gone.contains(b));
         self.stats.tribes_extinct += (before - self.tribes.len()) as u32;
@@ -1543,7 +1599,7 @@ impl World {
         let adults: Vec<_> = self.population().filter(|s| s.is_adult()).collect();
         let techs = adults.iter().map(|s| s.knows.count_ones()).sum::<u32>() as f32 / adults.len().max(1) as f32;
         let (hungry, well_fed) = (self.year_hunger.0 / 12.0, self.year_hunger.1 / 12.0);
-        let capacity: f32 = self.tribes.iter().map(|t| self.land.capacity_of(&t.cells)).sum();
+        let capacity: f32 = self.landed().map(|t| self.land.capacity_of(&t.cells)).sum();
         let crowding = n as f32 / capacity.max(1.0);
         let pops: Vec<f32> = self.tribes.iter().map(|t| self.tribe_population(t).count() as f32).collect();
         let weighted = |f: &dyn Fn(&Tribe) -> f32| {
@@ -1580,13 +1636,13 @@ impl World {
         let seed = sown.iter().map(|x| x.1).sum::<f32>() / sown.iter().map(|x| x.0).sum::<f32>().max(1.0);
         let mut stocks = [1.0; wild::SOURCES];
         if let Some(w) = &self.land.wild {
-            let held: Vec<usize> = self.tribes.iter().flat_map(|t| t.cells.iter().copied()).collect();
+            let held: Vec<usize> = self.landed().flat_map(|t| t.cells.iter().copied()).collect();
             stocks = std::array::from_fn(|k| held.iter().map(|&c| w.stock[c][k]).sum::<f32>() / held.len().max(1) as f32);
         }
         let food = (wild + crops + herds_food) / 12.0 / n.max(1) as f32;
         let work = ((self.stats.worked - self.work_recorded.0) / (self.stats.adult_turns - self.work_recorded.1).max(1) as f64) as f32;
         self.work_recorded = (self.stats.worked, self.stats.adult_turns);
-        let held: f32 = self.tribes.iter().flat_map(|t| &t.cells).map(|&c| self.land.fertility[c] * self.land.parcel_capacity).sum();
+        let held: f32 = self.landed().flat_map(|t| &t.cells).map(|&c| self.land.fertility[c] * self.land.parcel_capacity).sum();
         let density = n as f32 / held.max(1.0);
         let restraint_on = |rich: bool| {
             let (mut sum, mut people) = (0.0f32, 0.0f32);
@@ -1611,11 +1667,10 @@ impl World {
         self.food_recorded = (self.stats.foraged, self.stats.crops);
         self.herds_recorded = from_herds;
         let all_moves = self.stats.camp_moves[0] + self.stats.camp_moves[1];
-        let moves = (all_moves - self.moves_recorded) as f32 / self.tribes.len().max(1) as f32;
+        let moves = (all_moves - self.moves_recorded) as f32 / self.landed().count().max(1) as f32;
         self.moves_recorded = all_moves;
         let counts: Vec<(usize, usize)> = self
-            .tribes
-            .iter()
+            .landed()
             .map(|t| {
                 let mut camps: Vec<usize> = t.members.iter().map(|&id| self.sim(id)).filter(|s| s.alive && s.is_born()).map(|s| s.camp).collect();
                 let people = camps.len();
@@ -1645,7 +1700,7 @@ impl World {
             soil: farm::soil_of(self.population().flat_map(|s| &s.fields)),
             resting: self.land.resting.iter().flatten().map(|r| r.plots).sum(),
             roots: self.population().map(|s| ancestors::depth(self, s.tribe, s.camp)).sum::<f32>() / n.max(1) as f32,
-            tribes: self.tribes.len(),
+            tribes: self.landed().count(),
             food_store: self.sims.iter().filter(|s| s.alive).map(|s| s.store).sum(),
             policy: largest.map(|t| t.policy).unwrap_or(Policy::Merit),
             trait_means,
@@ -1719,6 +1774,7 @@ mod tests {
             ancestors: false,
             breakups: false,
             joining: false,
+            outcasts: false,
         };
         World::new(cfg, 5)
     }
