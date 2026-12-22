@@ -6,15 +6,22 @@
 //! In return the two leave each other alone, and the overlord's people help to
 //! defend it. It stops paying when it no longer fears them, and lives with
 //! what comes of that. An overlord may pay tribute to another in turn.
+//!
+//! An overlord's chief calls on those who pay them, too: when attacked, and
+//! when leading the whole band to war for land or conquest, though not on a
+//! raid. A tributary may refuse, which ends the bond. Those who come get a
+//! small share of what is won, and resent the fighting done for others.
 
 use crate::camp;
 use crate::culture;
 use crate::farm;
 use crate::genes::Trait;
-use crate::intertribal::{defence, main_camp};
+use crate::intertribal::{defence, main_camp, relatedness_by_id};
 use crate::sim::SimId;
-use crate::world::{ChronicleKind, World, people, person};
+use crate::social;
+use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
+use rand::seq::SliceRandom;
 
 /// Whom a tribe pays, and since when.
 #[derive(Clone, Copy, Debug)]
@@ -58,6 +65,27 @@ const HELP: f32 = 0.4;
 /// someone's tributary with them.
 const MEDDLING: f32 = 0.2;
 const POACHED: f32 = 0.3;
+/// Steps a tributary's people go to join their overlord's attack.
+const LEVY_REACH: usize = 4;
+/// Chance that a tributary of middling ambition, with nothing to fear and no
+/// grudge or hunger, refuses to fight strangers for its overlord. Dying for
+/// someone is worse than paying them, so it takes more fear than `NEVER`
+/// to have no choice.
+const REFUSE: f32 = 0.15;
+const NEVER_FIGHT: f32 = 6.0;
+/// How much a grudge against the overlord adds to that, and friendship and
+/// kinship with those they would fight.
+const GRUDGE: f32 = 0.5;
+const FRIENDS: f32 = 2.0;
+const KIN: f32 = 2.0;
+/// How far fighting for an overlord sours a tributary on it, and how much
+/// further if none of its fighters come back.
+const LEVIED: f32 = 0.05;
+const BLED: f32 = 0.5;
+/// Share of a beaten people's food that would go to tributaries if they had
+/// done all the fighting, and the most each of their fighters carries home.
+const SPOILS: f32 = 0.35;
+const CARRY: f32 = 1.5;
 
 /// What came of tribute, over a run.
 #[derive(Clone, Debug, Default)]
@@ -77,8 +105,23 @@ pub struct Tally {
     /// Attacks in which an overlord's people came to help, and how many did.
     pub defended: u32,
     pub helpers: u32,
+    /// Calls to fight for an overlord that tributaries answered, and refused.
+    pub answered: u32,
+    pub refused: u32,
+    /// Their people who fought in an overlord's attacks, and in its defence.
+    pub levied_attack: u32,
+    pub levied_defence: u32,
+    /// Food they took home from an overlord's victories, before losses on the way.
+    pub spoils: f32,
     /// Most tribes that paid one overlord at a time, directly or not.
     pub most: u32,
+}
+
+/// People of one tribe who fight beside another.
+#[derive(Clone, Debug)]
+pub struct Allies {
+    pub tribe: u32,
+    pub fighters: Vec<SimId>,
 }
 
 fn lord_of(world: &World, id: u32) -> Option<u32> {
@@ -111,45 +154,257 @@ pub fn peace(world: &World, a: u32, b: u32) -> f64 {
     }
 }
 
-/// Fighting strength tribe `b`'s overlord can be expected to add against `foe`.
+/// Fighting strength that tribe `b`'s overlord and tributaries can be expected
+/// to add against `foe`. Safe to ask while `foe` is the active tribe.
 pub fn help(world: &World, foe: u32, b: usize) -> f32 {
-    let Some((l, at)) = protector(world, foe, b) else { return 0.0 };
-    let division = world.tribes[l].customs[culture::DIVISION];
-    HELP * near(world, l, at).into_iter().map(|id| crate::social::fighting_power(world.sim(id), division)).sum::<f32>()
+    if !world.cfg.tributaries {
+        return 0.0;
+    }
+    let Some(at) = main_camp(world, b) else { return 0.0 };
+    let lord = protector(world, foe, b).map_or(0.0, |l| HELP * strength(world, l, at, HELP_REACH));
+    let led = living_chief(world, &world.tribes[b]).is_some();
+    let levy = if led { expected(world, world.tribes[b].id, defence(world, b), foe, at, HELP_REACH) } else { 0.0 };
+    lord + levy
 }
 
-/// The overlord who would defend tribe `b`, and the camp to be defended.
-fn protector(world: &World, foe: u32, b: usize) -> Option<(usize, usize)> {
+/// Fighting strength the tributaries of `lord` can be expected to add to an
+/// attack on `foe` at parcel `at`. The overlord may be the active tribe, so it
+/// goes by its id and its strength in defence.
+pub fn levy_help(world: &World, lord: u32, lord_defence: f32, foe: u32, at: usize) -> f32 {
+    if world.cfg.tributaries { expected(world, lord, lord_defence, foe, at, LEVY_REACH) } else { 0.0 }
+}
+
+fn expected(world: &World, lord: u32, lord_defence: f32, foe: u32, at: usize, reach: usize) -> f32 {
+    let obeying = |&t: &usize| (1.0 - refusal(world, t, lord, lord_defence, foe)) * strength(world, t, at, reach);
+    HELP * tributaries(world, lord, foe).iter().map(obeying).sum::<f32>()
+}
+
+/// Those who pay `lord` directly, other than `foe`.
+fn tributaries(world: &World, lord: u32, foe: u32) -> Vec<usize> {
+    let pays = |t: &Tribe| t.id != foe && t.id != lord && t.pays_to.is_some_and(|b| b.to == lord);
+    (0..world.tribes.len()).filter(|&t| pays(&world.tribes[t])).collect()
+}
+
+/// A tribe's chief, unless they fell since anyone last looked.
+fn living_chief(world: &World, tribe: &Tribe) -> Option<SimId> {
+    tribe.chief.filter(|&c| world.sim(c).alive)
+}
+
+/// The overlord who would defend tribe `b`.
+fn protector(world: &World, foe: u32, b: usize) -> Option<usize> {
     let lord = world.cfg.tributaries.then_some(world.tribes[b].pays_to?.to).filter(|&l| l != foe)?;
     let l = world.tribe_index(lord)?;
-    Some((l, main_camp(world, b)?)).filter(|_| world.tribes[l].chief.is_some())
+    world.tribes[l].chief.is_some().then_some(l)
 }
 
-/// Those of a tribe who could be at a camp in time to defend it.
-fn near(world: &World, t: usize, at: usize) -> Vec<SimId> {
+/// Those of a tribe whom custom lets fight, and who could be at a parcel in
+/// time to do it there.
+fn near(world: &World, t: usize, at: usize, reach: usize) -> Vec<SimId> {
+    let division = world.tribes[t].customs[culture::DIVISION];
     let could = |id: &SimId| {
         let s = world.sim(*id);
-        s.alive && s.is_adult() && !s.sits_out && s.camp != camp::NO_CAMP && camp::distance(world, at, s.camp) <= HELP_REACH
+        let fit = s.alive && s.is_adult() && !s.sits_out && culture::fights(s, division) > 0.0;
+        fit && s.camp != camp::NO_CAMP && camp::distance(world, at, s.camp) <= reach
     };
     world.tribes[t].members.iter().copied().filter(could).collect()
 }
 
-/// The overlord's people who come to defend tribe `b` against `foe`.
-pub fn defenders(world: &mut World, foe: u32, b: usize) -> Vec<SimId> {
-    let Some((l, at)) = protector(world, foe, b) else { return Vec::new() };
-    let division = world.tribes[l].customs[culture::DIVISION];
-    let mut came = near(world, l, at);
+/// Fighting strength of all of them together.
+fn strength(world: &World, t: usize, at: usize, reach: usize) -> f32 {
+    let division = world.tribes[t].customs[culture::DIVISION];
+    near(world, t, at, reach).into_iter().map(|id| social::fighting_power(world.sim(id), division)).sum()
+}
+
+/// Those of them who come.
+fn turn_out(world: &mut World, t: usize, at: usize, reach: usize) -> Vec<SimId> {
+    let division = world.tribes[t].customs[culture::DIVISION];
+    let mut came = near(world, t, at, reach);
     came.retain(|&id| {
         let chance = HELP * culture::fights(world.sim(id), division);
         world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64)
     });
-    if !came.is_empty() {
-        world.stats.tribute.defended += 1;
-        world.stats.tribute.helpers += came.len() as u32;
-        let lord = world.tribes[l].id;
-        world.shift_relation(lord, foe, -MEDDLING);
-    }
     came
+}
+
+/// Those a tribe sends when called: whoever turns out, or else one of them,
+/// so that it never answers without sending anybody.
+fn send(world: &mut World, t: usize, at: usize, reach: usize) -> Vec<SimId> {
+    let came = turn_out(world, t, at, reach);
+    if !came.is_empty() {
+        return came;
+    }
+    let division = world.tribes[t].customs[culture::DIVISION];
+    let able: Vec<(SimId, f32)> = near(world, t, at, reach).into_iter().map(|id| (id, culture::fights(world.sim(id), division))).collect();
+    able.choose_weighted(&mut world.rng, |x| x.1).ok().map(|x| x.0).into_iter().collect()
+}
+
+/// Who comes to defend tribe `b` against `foe` in a fight at parcel `at`: its
+/// overlord's people, and those of its tributaries. All tribes must be in
+/// their places.
+pub fn defenders(world: &mut World, foe: u32, b: usize, at: Option<usize>) -> Vec<Allies> {
+    let mut allies = Vec::new();
+    let Some(at) = at.filter(|_| world.cfg.tributaries) else { return allies };
+    if let Some(l) = protector(world, foe, b) {
+        let fighters = turn_out(world, l, at, HELP_REACH);
+        if !fighters.is_empty() {
+            world.stats.tribute.defended += 1;
+            world.stats.tribute.helpers += fighters.len() as u32;
+            let tribe = world.tribes[l].id;
+            world.shift_relation(tribe, foe, -MEDDLING);
+            allies.push(Allies { tribe, fighters });
+        }
+    }
+    let levied = call(world, b, foe, at, true);
+    world.stats.tribute.levied_defence += count(&levied);
+    allies.extend(levied);
+    allies
+}
+
+/// Tribe `a`'s chief calls on its tributaries for an attack on `foe` at parcel
+/// `at`. All tribes must be in their places.
+pub fn call_attackers(world: &mut World, a: usize, foe: u32, at: usize) -> Vec<Allies> {
+    if !world.cfg.tributaries {
+        return Vec::new();
+    }
+    let levied = call(world, a, foe, at, false);
+    world.stats.tribute.levied_attack += count(&levied);
+    levied
+}
+
+fn count(allies: &[Allies]) -> u32 {
+    allies.iter().map(|x| x.fighters.len() as u32).sum()
+}
+
+/// Fighting strength of those who came.
+pub fn power(world: &World, allies: &[Allies]) -> f32 {
+    allies.iter().flat_map(|x| &x.fighters).map(|&id| world.sim(id).combat_power()).sum()
+}
+
+/// Tribe `l`'s chief calls on every tributary with fighters within reach, for
+/// an attack or in its defence. Whoever refuses pays no longer.
+fn call(world: &mut World, l: usize, foe: u32, at: usize, defending: bool) -> Vec<Allies> {
+    if living_chief(world, &world.tribes[l]).is_none() {
+        return Vec::new();
+    }
+    let lord = world.tribes[l].id;
+    let reach = if defending { HELP_REACH } else { LEVY_REACH };
+    let mut allies = Vec::new();
+    for t in tributaries(world, lord, foe) {
+        if near(world, t, at, reach).is_empty() {
+            continue;
+        }
+        let refuses = refusal(world, t, lord, defence(world, l), foe);
+        if world.rng.gen_bool(refuses as f64) {
+            world.stats.tribute.refused += 1;
+            let (who, foe, lords) = (speaker(world, t), people(foe), people(lord));
+            let what = if defending { format!("help the {lords} against the {foe}") } else { format!("fight the {foe} for the {lords}") };
+            let text = format!("{who} refused to {what}, and stopped paying the {lords} tribute");
+            break_free(world, t, lord, text);
+            continue;
+        }
+        world.stats.tribute.answered += 1;
+        let fighters = send(world, t, at, reach);
+        let tribe = world.tribes[t].id;
+        world.shift_relation(tribe, foe, -MEDDLING);
+        allies.push(Allies { tribe, fighters });
+    }
+    allies
+}
+
+/// Chance that tributary `t` refuses to fight `foe` for its overlord: the
+/// prouder its chief, the hungrier its people, the more they resent the
+/// overlord, the closer they are to the foe as friends or kin, and the less
+/// they have to fear. Safe to ask while `foe` is the active tribe.
+fn refusal(world: &World, t: usize, lord: u32, lord_defence: f32, foe: u32) -> f32 {
+    let id = world.tribes[t].id;
+    let resentment = (-world.relation(id, lord)).max(0.0);
+    let friendship = world.relation(id, foe).max(0.0);
+    let kinship = relatedness_by_id(world, id, foe);
+    let reasons = 1.0 + hunger(world, t) + GRUDGE * resentment + FRIENDS * friendship + KIN * kinship;
+    let chance = REFUSE * (0.5 + pride(world, t)) * reasons * daring(world, t, lord_defence, NEVER_FIGHT);
+    chance.clamp(0.0, 1.0)
+}
+
+/// Tributaries resent having fought for `lord`, the more of them fell. To be
+/// called right after the battle.
+pub fn served(world: &mut World, lord: u32, allies: &[Allies]) {
+    for x in allies {
+        // An overlord who came to help owes nobody anything.
+        if lord_of(world, x.tribe) != Some(lord) {
+            continue;
+        }
+        let fell = x.fighters.iter().filter(|&&id| !world.sim(id).alive).count() as f32 / x.fighters.len() as f32;
+        world.shift_relation(x.tribe, lord, -(LEVIED + BLED * fell));
+    }
+}
+
+/// Tributaries who fought in a victory over tribe `b` take home a small part
+/// of its food, by how many of the `party` were theirs. Only those who live
+/// carry anything. It goes to their chief, or else to the fighters themselves.
+pub fn share_spoils(world: &mut World, b: usize, allies: &[Allies], party: usize) {
+    let victims = world.tribes[b].members.clone();
+    let available: f32 = victims.iter().map(|&id| world.sim(id).store + world.sim(id).grain).sum();
+    if available <= 0.0 {
+        return;
+    }
+    let mut portions: Vec<(Vec<SimId>, f32)> = Vec::new();
+    for x in allies {
+        let living: Vec<SimId> = x.fighters.iter().copied().filter(|&id| world.sim(id).alive).collect();
+        let part = x.fighters.len() as f32 / party.max(1) as f32;
+        let take = (available * SPOILS * part).min(CARRY * living.len() as f32);
+        let chief = world.tribe_index(x.tribe).and_then(|t| living_chief(world, &world.tribes[t]));
+        if take > 0.0 {
+            portions.push((chief.map_or(living, |c| vec![c]), take / available));
+        }
+    }
+    for id in victims {
+        let (store, grain, seed) = (world.sim(id).store, world.sim(id).grain, world.sim(id).seed);
+        for (to, share) in &portions {
+            let s = world.sim_mut(id);
+            s.store -= store * share;
+            s.grain -= grain * share;
+            world.stats.tribute.spoils += (store + grain) * share;
+            let each = share * (1.0 - LOST) / to.len() as f32;
+            for &who in to {
+                let keeper = social::leader_of(world, who);
+                world.sim_mut(keeper).store += store * each;
+                if grain > 0.0 {
+                    farm::add_grain(world.sim_mut(who), grain * each, seed);
+                }
+            }
+        }
+    }
+}
+
+/// Tribes in a sentence, after its first "the": "A, the B and the C".
+fn listed(tribes: &[u32]) -> String {
+    let names: Vec<String> = tribes.iter().map(|&t| people(t)).collect();
+    match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and the {last}", rest.join(", the ")),
+        _ => names.concat(),
+    }
+}
+
+/// What the chronicle adds about those who fought beside either side. To be
+/// asked before the battle changes who pays whom.
+pub fn beside(world: &World, attacker: u32, attacking: &[Allies], defender: u32, defending: &[Allies]) -> String {
+    let mut text = String::new();
+    if !attacking.is_empty() {
+        let who: Vec<u32> = attacking.iter().map(|x| x.tribe).collect();
+        text += &format!(". The {} fought for the {}", listed(&who), people(attacker));
+    }
+    if !defending.is_empty() {
+        let above = lord_of(world, defender);
+        let (lords, others): (Vec<u32>, Vec<u32>) = defending.iter().map(|x| x.tribe).partition(|&t| Some(t) == above);
+        let target = people(defender);
+        let note = match (lords.is_empty(), others.is_empty()) {
+            (true, _) => format!("The {} helped to defend the {target}", listed(&others)),
+            (false, true) => format!("The {}, overlords of the {target}, helped to defend them", listed(&lords)),
+            (false, false) => format!("The {}, overlords of the {target}, helped to defend them, as did the {}", listed(&lords), listed(&others)),
+        };
+        text += &format!(". {note}");
+    }
+    text
 }
 
 /// How likely a tribe is to give in to one that has such odds against it: the
@@ -211,14 +466,16 @@ fn bind(world: &mut World, a: usize, b: usize, why: &str) {
     world.chronicle(ChronicleKind::War, 2, id, text);
 }
 
-/// A people was conquered: those who paid it pay the conquerors now.
+/// A people was conquered: those who paid it pay the conquerors now, unless
+/// the conquerors pay them, directly or not.
 pub fn inherit(world: &mut World, from: u32, to: u32) {
+    let above = lords(world, to);
     for t in &mut world.tribes {
         if let Some(b) = t.pays_to.as_mut().filter(|b| b.to == from) {
             b.to = to;
-        }
-        if t.id == to && t.pays_to.is_some_and(|b| b.to == to) {
-            t.pays_to = None;
+            if t.id == to || above.contains(&t.id) {
+                t.pays_to = None;
+            }
         }
     }
 }
@@ -255,22 +512,47 @@ pub fn month(world: &mut World) {
     world.stats.tribute.most = world.stats.tribute.most.max(most);
 }
 
+/// How proud a tribe's chief is, 0 to 1. Without one it is meeker than most.
+fn pride(world: &World, t: usize) -> f32 {
+    world.tribes[t].chief.map_or(0.3, |c| world.sim(c).t(Trait::Ambition) / 100.0)
+}
+
+/// How hungry a tribe is on average, 0 to 1.
+fn hunger(world: &World, t: usize) -> f32 {
+    let m = &world.tribes[t].members;
+    m.iter().map(|&id| world.sim(id).starvation.clamp(0.0, 1.0)).sum::<f32>() / m.len().max(1) as f32
+}
+
+/// How far tribe `t` dares to cross an overlord of such strength: 1 with
+/// nothing to fear, 0 from `never` times its own.
+fn daring(world: &World, t: usize, lord_defence: f32, never: f32) -> f32 {
+    (1.0 - lord_defence / defence(world, t).max(1.0) / never).max(0.0)
+}
+
+/// Who speaks for a tribe: its chief, if it has one.
+fn speaker(world: &World, t: usize) -> String {
+    let id = world.tribes[t].id;
+    living_chief(world, &world.tribes[t]).map_or_else(|| format!("The {}", people(id)), |c| format!("{} of the {}", person(c), people(id)))
+}
+
+/// Tribe `t` openly ends its bond, and makes an enemy of its overlord.
+fn break_free(world: &mut World, t: usize, lord: u32, text: String) {
+    let id = world.tribes[t].id;
+    world.tribes[t].pays_to = None;
+    world.shift_relation(id, lord, -DEFIED);
+    world.chronicle(ChronicleKind::War, 2, id, text);
+}
+
 /// Whether a tributary refuses to pay from now on.
 fn defies(world: &mut World, b: usize, l: usize) -> bool {
-    let ratio = defence(world, l) / defence(world, b).max(1.0);
-    let t = &world.tribes[b];
-    let pride = t.chief.map_or(0.3, |c| world.sim(c).t(Trait::Ambition) / 100.0);
-    let hunger = t.members.iter().map(|&id| world.sim(id).starvation.clamp(0.0, 1.0)).sum::<f32>() / t.members.len().max(1) as f32;
-    let chance = DEFY * (0.5 + pride) * (1.0 + hunger) * (1.0 - ratio / NEVER).max(0.0);
+    let chance = DEFY * (0.5 + pride(world, b)) * (1.0 + hunger(world, b)) * daring(world, b, defence(world, l), NEVER);
     if !world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
         return false;
     }
-    let (id, lord) = (world.tribes[b].id, world.tribes[l].id);
-    let who = world.tribes[b].chief.map_or_else(|| format!("The {}", people(id)), |c| format!("{} of the {}", person(c), people(id)));
-    world.tribes[b].pays_to = None;
+    let lord = world.tribes[l].id;
     world.stats.tribute.defied += 1;
-    world.shift_relation(id, lord, -DEFIED);
-    world.chronicle(ChronicleKind::War, 2, id, format!("{who} refused to pay the {} tribute any longer", people(lord)));
+    let text = format!("{} refused to pay the {} tribute any longer", speaker(world, b), people(lord));
+    break_free(world, b, lord, text);
     true
 }
 
@@ -369,11 +651,12 @@ mod tests {
         assert_eq!(help(&w, foe, 1), 0.0);
         bind(&mut w, 0, 1, "");
         assert!(help(&w, foe, 1) > 0.0);
-        let came = defenders(&mut w, foe, 1);
-        assert!(!came.is_empty() && came.iter().all(|id| w.tribes[0].members.contains(id)));
+        let came = defenders(&mut w, foe, 1, Some(1));
+        assert_eq!((came.len(), came[0].tribe), (1, w.tribes[0].id));
+        assert!(!came[0].fighters.is_empty() && came[0].fighters.iter().all(|id| w.tribes[0].members.contains(id)));
         let lord = w.tribes[0].id;
         assert!(w.relation(lord, foe) < 0.0);
-        assert!(defenders(&mut w, lord, 1).is_empty(), "not against themselves");
+        assert!(defenders(&mut w, lord, 1, Some(1)).is_empty(), "not against themselves");
     }
 
     #[test]
@@ -391,5 +674,288 @@ mod tests {
         }
         assert_eq!(weak, 0);
         assert!(strong > 0);
+    }
+
+    /// Tribe 0 is the overlord of tribe 1, and everyone camps close together.
+    /// The overlord is far too strong to be refused, or hardly there at all.
+    fn levy_world(seed: u64, feared: bool) -> World {
+        let mut w = world(seed);
+        for t in 0..3 {
+            for id in w.tribes[t].members.clone() {
+                w.sim_mut(id).camp = t;
+                w.sim_mut(id).sits_out = false;
+            }
+        }
+        bind(&mut w, 0, 1, "");
+        let few = if feared { 1 } else { 0 };
+        let chief = w.tribes[few].chief.unwrap();
+        let others: Vec<SimId> = w.tribes[few].members.iter().copied().filter(|&id| id != chief && w.sim(id).is_adult()).take(2).collect();
+        w.tribes[few].members.retain(|m| *m == chief || feared && others.contains(m));
+        w
+    }
+
+    #[test]
+    fn tributaries_fight_for_a_feared_overlord() {
+        let (mut attacked, mut defended) = (0, 0);
+        for seed in 0..40 {
+            let mut w = levy_world(seed, true);
+            let (lord, vassal, foe) = (w.tribes[0].id, w.tribes[1].id, w.tribes[2].id);
+            // Nothing makes them refuse someone that much stronger.
+            assert!(defence(&w, 0) >= NEVER_FIGHT * defence(&w, 1));
+            w.shift_relation(lord, vassal, -1.0);
+            w.shift_relation(vassal, foe, 1.0);
+            assert_eq!(refusal(&w, 1, lord, defence(&w, 0), foe), 0.0);
+            let strong = defence(&w, 0);
+            let expected = levy_help(&w, lord, strong, foe, 2);
+            assert!(expected > 0.0 && help(&w, foe, 0) > 0.0);
+            // It can be asked while the overlord is the active tribe.
+            w.activate(0);
+            assert_eq!(levy_help(&w, lord, strong, foe, 2), expected);
+            w.activate(0);
+            for defending in [false, true] {
+                let came = if defending { defenders(&mut w, foe, 0, Some(0)) } else { call_attackers(&mut w, 0, foe, 2) };
+                assert!(came.iter().all(|x| x.tribe == vassal && x.fighters.iter().all(|id| w.tribes[1].members.contains(id))));
+                *(if defending { &mut defended } else { &mut attacked }) += count(&came);
+                assert!(count(&came) > 0 && w.relation(vassal, foe) < 1.0);
+            }
+            assert_eq!((w.stats.tribute.answered, w.stats.tribute.refused), (2, 0));
+            assert!(w.tribes[1].pays_to.is_some());
+            assert_eq!((w.stats.tribute.defended, w.stats.tribute.helpers), (0, 0), "those count overlords");
+        }
+        assert!(attacked > 0 && defended > 0);
+    }
+
+    #[test]
+    fn a_call_refused_ends_the_bond() {
+        let mut refused = 0;
+        for seed in 0..60 {
+            let mut w = levy_world(seed, false);
+            let (lord, vassal, foe) = (w.tribes[0].id, w.tribes[1].id, w.tribes[2].id);
+            let before = w.chronicle.len();
+            if seed % 2 == 0 {
+                call_attackers(&mut w, 0, foe, 2);
+            } else {
+                defenders(&mut w, foe, 0, Some(0));
+            }
+            assert_eq!(w.stats.tribute.refused + w.stats.tribute.answered, 1);
+            assert_eq!(w.tribes[1].pays_to.is_none(), w.stats.tribute.refused == 1);
+            if w.stats.tribute.refused == 1 {
+                refused += 1;
+                assert_eq!(w.relation(lord, vassal), -DEFIED);
+                assert_eq!(w.chronicle.len(), before + 1);
+                let e = w.chronicle.last().unwrap();
+                assert!(e.rank == 2 && e.tribe == vassal && e.kind == ChronicleKind::War);
+                let (who, foe_name, lord_name) = (speaker(&w, 1), people(foe), people(lord));
+                let what = if seed % 2 == 0 { format!("fight the {foe_name} for the {lord_name}") } else { format!("help the {lord_name} against the {foe_name}") };
+                assert_eq!(e.text, format!("{who} refused to {what}, and stopped paying the {lord_name} tribute"));
+                assert_eq!(count(&call_attackers(&mut w, 0, foe, 2)), 0, "nobody is left to call");
+            }
+        }
+        assert!((3..57).contains(&refused), "{refused}");
+    }
+
+    #[test]
+    fn pride_hunger_grudges_and_friends_make_refusal_likelier() {
+        let mut w = levy_world(1, false);
+        let (lord, vassal, foe) = (w.tribes[0].id, w.tribes[1].id, w.tribes[2].id);
+        let chance = |w: &World| refusal(w, 1, lord, defence(w, 0), foe);
+        let mut last = chance(&w);
+        let mut grew = |w: &World| {
+            let now = chance(w);
+            assert!(now > last, "{now} after {last}");
+            last = now;
+        };
+        let chief = w.tribes[1].chief.unwrap();
+        w.sim_mut(chief).traits.set(Trait::Ambition, 70.0);
+        grew(&w);
+        for id in w.tribes[1].members.clone() {
+            w.sim_mut(id).starvation = 0.2;
+        }
+        grew(&w);
+        w.shift_relation(lord, vassal, -0.2);
+        grew(&w);
+        w.shift_relation(vassal, foe, 0.2);
+        grew(&w);
+    }
+
+    #[test]
+    fn kin_of_the_foe_are_likelier_to_refuse() {
+        let mut w = levy_world(1, false);
+        let (lord, vassal, foe) = (w.tribes[0].id, w.tribes[1].id, w.tribes[2].id);
+        let strong = defence(&w, 0);
+        let mut ancestry = w.tribes[2].mean_ancestry;
+        ancestry.fill(0.0);
+        ancestry[0] = 1.0;
+        w.tribes[2].mean_ancestry = ancestry;
+        ancestry.rotate_right(1);
+        w.tribes[1].mean_ancestry = ancestry;
+        assert_eq!(relatedness_by_id(&w, vassal, foe), 0.0);
+        let (strangers, levy, guard) = (refusal(&w, 1, lord, strong, foe), levy_help(&w, lord, strong, foe, 2), help(&w, foe, 0));
+        w.tribes[1].mean_ancestry = w.tribes[2].mean_ancestry;
+        let kinship = relatedness_by_id(&w, vassal, foe);
+        assert!(kinship > 0.0);
+        let kin = refusal(&w, 1, lord, strong, foe);
+        assert!((kin / strangers - (1.0 + KIN * kinship)).abs() < 1e-4, "{kin} {strangers}");
+        let (kin_levy, kin_guard) = (levy_help(&w, lord, strong, foe, 2), help(&w, foe, 0));
+        assert!(kin_levy < levy && kin_guard < guard);
+        // The foe is the active tribe when it weighs up who would come.
+        w.activate(2);
+        assert!(w.tribe_index(foe).is_none());
+        assert_eq!(relatedness_by_id(&w, vassal, foe), kinship);
+        assert_eq!((refusal(&w, 1, lord, strong, foe), help(&w, foe, 0)), (kin, kin_guard));
+    }
+
+    #[test]
+    fn whoever_answers_a_call_sends_somebody() {
+        let mut alone = 0;
+        for seed in 0..60 {
+            let mut w = levy_world(seed, true);
+            // Only one of them can fight at all, and usually wouldn't turn out.
+            let one = near(&w, 1, 2, LEVY_REACH)[0];
+            for id in w.tribes[1].members.clone() {
+                w.sim_mut(id).sits_out = id != one;
+            }
+            let foe = w.tribes[2].id;
+            let came = if seed % 2 == 0 { call_attackers(&mut w, 0, foe, 2) } else { defenders(&mut w, foe, 0, Some(0)) };
+            let t = &w.stats.tribute;
+            assert_eq!((t.answered, t.refused, t.levied_attack + t.levied_defence), (1, 0, 1));
+            assert_eq!(came.iter().map(|x| x.fighters.clone()).collect::<Vec<_>>(), [vec![one]]);
+            assert!(w.relation(w.tribes[1].id, foe) < 0.0);
+            alone += turn_out(&mut w, 1, 2, LEVY_REACH).is_empty() as u32;
+        }
+        assert!(alone > 0);
+        // Nobody asks people of whom custom lets none fight.
+        let mut w = levy_world(1, true);
+        w.tribes[1].customs[culture::DIVISION] = 1.0;
+        let (women, foe) = (w.tribes[1].members.iter().copied().filter(|&id| w.sim(id).is_female()).collect::<Vec<_>>(), w.tribes[2].id);
+        w.tribes[1].members = women;
+        assert!(w.tribes[1].members.iter().any(|&id| w.sim(id).is_adult()));
+        assert!(call_attackers(&mut w, 0, foe, 2).is_empty());
+        assert_eq!((w.stats.tribute.answered, w.stats.tribute.refused), (0, 0));
+    }
+
+    #[test]
+    fn the_chronicle_lists_allies_and_tells_overlords_from_tributaries() {
+        let mut w = world(8);
+        let allies = |ids: &[u32]| ids.iter().map(|&tribe| Allies { tribe, fighters: vec![0] }).collect::<Vec<_>>();
+        let (a, b) = (w.tribes[0].id, w.tribes[1].id);
+        let (x, y) = (people(a), people(b));
+        assert_eq!(beside(&w, a, &[], b, &[]), "");
+        assert_eq!(beside(&w, a, &allies(&[7]), b, &[]), format!(". The {{t7}} fought for the {x}"));
+        assert_eq!(beside(&w, a, &allies(&[7, 8]), b, &[]), format!(". The {{t7}} and the {{t8}} fought for the {x}"));
+        assert_eq!(beside(&w, a, &allies(&[7, 8, 9]), b, &[]), format!(". The {{t7}}, the {{t8}} and the {{t9}} fought for the {x}"));
+        assert_eq!(beside(&w, a, &[], b, &allies(&[7, 8, 9])), format!(". The {{t7}}, the {{t8}} and the {{t9}} helped to defend the {y}"));
+        w.tribes[1].pays_to = Some(Bond { to: 7, since: 0, paid: 0.0 });
+        assert_eq!(beside(&w, a, &[], b, &allies(&[7])), format!(". The {{t7}}, overlords of the {y}, helped to defend them"));
+        assert_eq!(
+            beside(&w, a, &[], b, &allies(&[7, 8])),
+            format!(". The {{t7}}, overlords of the {y}, helped to defend them, as did the {{t8}}")
+        );
+        assert_eq!(beside(&w, a, &[], b, &allies(&[8])), format!(". The {{t8}} helped to defend the {y}"));
+    }
+
+    #[test]
+    fn nobody_is_called_out_of_reach_or_without_camps_a_chief_or_tributaries() {
+        type Change = fn(&mut World);
+        let far: Change = |w| {
+            for id in w.tribes[1].members.clone() {
+                w.sim_mut(id).camp = w.land.len() - 1;
+            }
+        };
+        let campless: Change = |w| {
+            w.cfg.camps = false;
+            for s in &mut w.sims {
+                s.camp = camp::NO_CAMP;
+            }
+        };
+        let no_tributaries: Change = |w| w.cfg.tributaries = false;
+        let leaderless: Change = |w| w.tribes[0].chief = None;
+        for (change, estimated) in [(far, true), (campless, true), (no_tributaries, true), (leaderless, false)] {
+            let mut w = levy_world(3, false);
+            change(&mut w);
+            let (lord, foe, rng, events) = (w.tribes[0].id, w.tribes[2].id, w.rng.clone(), w.chronicle.len());
+            assert_eq!(help(&w, foe, 0), 0.0);
+            // Only a chief leading a war asks for the other estimate at all.
+            assert!(!estimated || levy_help(&w, lord, defence(&w, 0), foe, 2) == 0.0);
+            assert!(call_attackers(&mut w, 0, foe, 2).is_empty() && defenders(&mut w, foe, 0, Some(0)).is_empty());
+            assert_eq!((w.stats.tribute.answered, w.stats.tribute.refused), (0, 0));
+            assert!(w.rng == rng && w.chronicle.len() == events && w.tribes[1].pays_to.is_some());
+        }
+    }
+
+    #[test]
+    fn nobody_fights_on_both_sides() {
+        let mut w = levy_world(4, true);
+        let (lord, vassal, foe) = (w.tribes[0].id, w.tribes[1].id, w.tribes[2].id);
+        assert!(call_attackers(&mut w, 0, vassal, 1).is_empty(), "a tributary isn't called against itself");
+        assert!(defenders(&mut w, vassal, 0, Some(0)).is_empty());
+        // Tribe 0 pays tribe 2 as well: both of its neighbours come to defend it.
+        bind(&mut w, 2, 0, "");
+        let mut seen = std::collections::HashSet::new();
+        for x in defenders(&mut w, u32::MAX - 1, 0, Some(0)) {
+            assert!(x.tribe != lord && (x.tribe == vassal || x.tribe == foe));
+            assert!(x.fighters.into_iter().all(|id| seen.insert(id)));
+        }
+        assert!(!seen.is_empty());
+    }
+
+    #[test]
+    fn the_fallen_sour_a_tributary_on_its_overlord() {
+        let mut w = levy_world(5, true);
+        let (lord, vassal, other) = (w.tribes[0].id, w.tribes[1].id, w.tribes[2].id);
+        let fighters: Vec<SimId> = w.tribes[1].members[..2].to_vec();
+        let helpers = Allies { tribe: other, fighters: vec![w.tribes[2].members[0]] };
+        let allies = [Allies { tribe: vassal, fighters: fighters.clone() }, helpers];
+        served(&mut w, lord, &allies);
+        assert!((w.relation(lord, vassal) + LEVIED).abs() < 1e-6);
+        assert_eq!(w.relation(lord, other), 0.0, "only tributaries mind");
+        w.kill(fighters[0], crate::sim::DeathCause::Raid);
+        served(&mut w, lord, &allies);
+        assert!((w.relation(lord, vassal) + 2.0 * LEVIED + 0.5 * BLED).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_small_share_of_the_spoils_goes_home() {
+        for leaderless in [false, true] {
+            let mut w = levy_world(6, true);
+            for s in &mut w.sims {
+                (s.store, s.grain, s.patron) = (0.0, 0.0, None);
+            }
+            let (from, chief) = (w.tribes[2].members[0], w.tribes[1].chief.unwrap());
+            (w.sim_mut(from).store, w.sim_mut(from).grain) = (6.0, 4.0);
+            let fighters: Vec<SimId> = w.tribes[1].members.iter().copied().filter(|&id| id != chief).take(2).collect();
+            if leaderless {
+                w.kill(chief, crate::sim::DeathCause::Raid);
+            }
+            let allies = [Allies { tribe: w.tribes[1].id, fighters: fighters.clone() }];
+            share_spoils(&mut w, 2, &allies, 8);
+            // A quarter of the party.
+            let taken = 10.0 * SPOILS * 0.25;
+            assert!((w.stats.tribute.spoils - taken).abs() < 1e-4);
+            assert!((w.sim(from).store + w.sim(from).grain - 10.0 + taken).abs() < 1e-4);
+            let to = if leaderless { fighters.clone() } else { vec![chief] };
+            for &id in &to {
+                let part = taken * (1.0 - LOST) / to.len() as f32;
+                assert!((w.sim(id).store - 0.6 * part).abs() < 1e-4 && (w.sim(id).grain - 0.4 * part).abs() < 1e-4);
+            }
+            // They carry only so much, and the dead nothing.
+            w.sim_mut(from).store = 1000.0;
+            w.kill(fighters[0], crate::sim::DeathCause::Raid);
+            w.stats.tribute.spoils = 0.0;
+            share_spoils(&mut w, 2, &allies, 2);
+            assert!((w.stats.tribute.spoils - CARRY).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn conquest_never_makes_a_circle_of_tributaries() {
+        let mut w = world(7);
+        let (a, b, c) = (w.tribes[0].id, w.tribes[1].id, w.tribes[2].id);
+        // a pays b, and b pays c. When a conquers c, b can't pay a.
+        bind(&mut w, 1, 0, "");
+        bind(&mut w, 2, 1, "");
+        inherit(&mut w, c, a);
+        assert!(w.tribes[1].pays_to.is_none());
+        assert_eq!(lords(&w, a), [b]);
     }
 }

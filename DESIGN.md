@@ -761,18 +761,39 @@ beaten in a raid or a fight for land may give in too, 1.5 times as readily.
   22%, by the generosity of the overlord's chief) to that chief. A tenth is lost on the way. Each payment
   sours relations a little.
 - **Peace:** the two never attack each other, and tributaries of one overlord
-  rarely do (20%). An overlord with a chief helps to defend them: 40% of its adults within 3
-  steps come, and attackers reckon with that. It sours relations with the attacker.
-- **Chains:** an overlord may pay another in turn. A tribe under one overlord may
-  give in to another, which the first resents. Whoever conquers a tribe gets
-  its tributaries.
+  rarely do (20%). An overlord with a chief helps to defend them: its fighting
+  adults within 3 steps of the fight each come at 40% of their usual chance, and
+  attackers reckon with that. It sours relations with the attacker.
+- **Calling tributaries:** an overlord's chief calls on those who pay them
+  directly. In defence, against any attack, a tributary is called if it has
+  fighting adults within 3 steps of the camp or ground fought over. When the
+  chief leads the whole band to war for land or conquest, not on a raid, it needs
+  them within 4 steps of the ground or camp attacked. Each comes at 40% of their
+  usual chance, and at least one always does. Attackers and overlords reckon with
+  the levies they can expect when they weigh an attack, and when they ask for tribute.
+- **Refusing the call:** about 15%, likelier with a proud chief, hungry people, a
+  grudge against the overlord, or friendship or kinship with the foe. It grows
+  less likely the stronger the overlord is, and nobody refuses one 6 times as
+  strong: dying for someone is worse than paying them. Refusing ends the bond and
+  sours relations as badly as refusing to pay.
+- **Cost and spoils:** those who come make an enemy of the foe, and resent the
+  overlord a little for calling and much more the larger the share of their
+  fighters killed. After a fight for land or a conquest is won, they take a
+  little of the loser's food: 35% of it times their share of the war party, at
+  most 1.5 food for each fighter who survived. A tenth is lost on the way to their
+  chief or, without one, to the fighters.
+- **Chains:** an overlord may pay another in turn, and calls only on those who pay
+  it directly. A tribe under one overlord may give in to another, which the first
+  resents. Whoever conquers a tribe gets its tributaries, though bonds that would
+  make a loop are dropped.
 - **Refusing to go on:** each month up to 5% or so, likelier with a proud chief and
   hungry people, and never while the overlord is 3 times as strong. It sours
   relations badly, so an attack, or a new demand, often follows.
 - It also ends if they are no longer neighbours, and often while the overlord has no chief.
 
-Outcasts neither pay nor are paid. `--no-tributaries` has tribes only raid,
-take land and conquer.
+Outcasts neither pay nor are paid. Without camps (`--no-camps`) tribute is still
+paid, but nobody is within reach to defend or be called. `--no-tributaries` has
+tribes only raid, take land and conquer.
 
 ## Founding tribes
 

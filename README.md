@@ -84,7 +84,7 @@ cargo run --release -- --no-crackdowns
 # Gangs leave each other alone
 cargo run --release -- --no-turf
 
-# No tribe pays another for peace
+# No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 
 # Being able to drink milk as an adult brings nothing

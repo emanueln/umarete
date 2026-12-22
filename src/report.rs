@@ -1102,6 +1102,10 @@ fn print_crime(world: &World) {
             "Tribute between tribes: {} demands before an attack, {} gave in, and {} more after they were beaten ({} had paid someone else); {:.0} food sent in {:.0} tribe-years; {} refused to go on, {} slipped away; overlords helped to defend one {} times with {} people; {} paid one overlord at most",
             t.asked, t.gave_in, t.after_defeat, t.changed_hands, t.food, t.months as f32 / 12.0, t.defied, t.slipped_away, t.defended, t.helpers, t.most
         );
+        println!(
+            "  Calls to fight for an overlord: {} answered, {} refused; {} people sent to attack and {} to defend, {:.0} food in spoils",
+            t.answered, t.refused, t.levied_attack, t.levied_defence, t.spoils
+        );
     }
     if world.cfg.turf {
         let t = &s.turf;
