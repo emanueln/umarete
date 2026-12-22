@@ -83,12 +83,50 @@ fn tribe(world: &World, t: &Tribe) -> String {
     )
 }
 
+/// The gangs at work: who leads each, who works for them and who pays them,
+/// people as `[name, parcel of their camp]`, and the last theft they were sent
+/// on as `[month, from, at, food, caught]`.
+fn gangs(world: &World) -> String {
+    let lives = |id: SimId| world.sim(id).alive;
+    let who = |id: SimId| {
+        let s = world.sim(id);
+        format!("[{},{}]", text(&s.name), if s.camp < world.land.len() { s.camp.to_string() } else { "-1".into() })
+    };
+    let mut paying: BTreeMap<usize, Vec<SimId>> = BTreeMap::new();
+    for s in world.population() {
+        if let Some(c) = s.protector {
+            paying.entry(c as usize).or_default().push(s.id);
+        }
+    }
+    let at_work = world.crews.iter().enumerate().filter(|(_, c)| c.run && c.ended.is_none() && lives(c.leader)).filter_map(|(i, c)| {
+        let home = world.tribes.iter().find(|t| t.members.contains(&c.leader))?;
+        let men: Vec<SimId> = c.members.iter().copied().filter(|&m| m != c.leader && lives(m)).collect();
+        (!men.is_empty()).then_some((i, c, home, men))
+    });
+    list(at_work, |(i, c, home, men)| {
+        let last = c.last.filter(|j| j.from < world.land.len() && j.at < world.land.len());
+        format!(
+            "{{\"id\":{i},\"tribe\":{},\"boss\":{},\"chief\":{},\"men\":{},\"payers\":{},\"since\":{},\"bosses\":{},\"stolen\":{:.0},\"dues\":{:.0},\"last\":{}}}",
+            home.id,
+            who(c.leader),
+            home.chief == Some(c.leader),
+            list(men, who),
+            list(paying.get(&i).cloned().unwrap_or_default(), who),
+            c.founded,
+            c.bosses,
+            c.takings,
+            c.dues,
+            or_null(last.map(|j| format!("[{},{},{},{:.0},{}]", j.month, j.from, j.at, j.food, j.caught as u8)))
+        )
+    })
+}
+
 /// The world as it stands, with what was chronicled and the population of each
 /// year since those the page already has.
 pub fn view(world: &World, events: usize, years: usize) -> String {
     let cells = 0..world.land.len();
     format!(
-        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},\"land\":{},\"season\":{},\"owner\":{},\"plots\":{},\"tribes\":{},\"events\":{},\"years\":{}}}",
+        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},\"land\":{},\"season\":{},\"owner\":{},\"plots\":{},\"tribes\":{},\"gangs\":{},\"events\":{},\"years\":{}}}",
         world.seed,
         world.month,
         world.fingerprint(),
@@ -98,6 +136,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         list(&world.land.owner, |&o| if o == NO_OWNER { "-1".into() } else { o.to_string() }),
         list(&world.land.plots, |p| p.to_string()),
         list(&world.tribes, |t| tribe(world, t)),
+        gangs(world),
         list(world.chronicle.iter().skip(events), |e| {
             let kind = KINDS.iter().position(|&k| k == e.kind).expect("listed");
             // A battle as `[aim, from, at, against, won, fallen]`.
@@ -182,6 +221,20 @@ mod tests {
         assert_eq!(told(&w, "a {p0} of {t0}"), format!("a {} of {}", w.sim(0).name, w.lineage[0].name));
         let late = view(&w, w.chronicle.len(), w.stats.yearly.len());
         assert!(late.contains("\"events\":[]") && late.contains("\"years\":[]"), "only what is new");
+    }
+
+    #[test]
+    fn gangs_are_shown_with_their_people_and_those_who_pay() {
+        let mut w = World::new(Config { years: 60, ..Config::default() }, 7);
+        let (mut shown, mut paid, mut jobs) = (0, 0, 0);
+        for _ in 0..720 {
+            w.step();
+            let s = gangs(&w);
+            shown += s.matches("\"boss\"").count();
+            paid += (s.matches("\"payers\":[[").count() > 0) as u32;
+            jobs += (s.matches("\"last\":[").count() > 0) as u32;
+        }
+        assert!(shown > 0 && paid > 0 && jobs > 0, "{shown} {paid} {jobs}");
     }
 
     #[test]

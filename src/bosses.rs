@@ -11,7 +11,7 @@
 //! pay are looked after, and those who refuse are beaten.
 
 use crate::camp;
-use crate::crews::{self, Crew};
+use crate::crews::{self, Crew, Job};
 use crate::crime;
 use crate::culture;
 use crate::genes::Trait;
@@ -240,7 +240,7 @@ fn send(world: &mut World, boss: SimId, men: &[SimId], victim: SimId) -> (Vec<Si
 fn enlist(world: &mut World, boss: SimId, party: &[SimId], food: f32) -> usize {
     let month = world.month;
     let c = crews::of(world, boss).unwrap_or_else(|| {
-        world.crews.push(Crew { leader: boss, members: vec![boss], founded: month, jobs: 0, takings: 0.0, peak: 1, ended: None, run: false, dues: 0.0, bosses: 1 });
+        world.crews.push(Crew { leader: boss, members: vec![boss], founded: month, jobs: 0, takings: 0.0, peak: 1, ended: None, run: false, dues: 0.0, bosses: 1, last: None });
         world.sim_mut(boss).crew = Some(world.crews.len() as u32 - 1);
         world.crews.len() - 1
     });
@@ -354,9 +354,10 @@ fn rob(world: &mut World, adults: &[SimId], boss: SimId, men: &[SimId], victim: 
         world.stats.bosses.warned += 1;
         violence::resent(world, victim, boss, SENT / 2.0, Cause::Robbed);
     }
-    let tribe = world.tribe.id;
+    let (tribe, from, at) = (world.tribe.id, world.sim(boss).camp, world.sim(victim).camp);
     let (job, food) = crime::rob_on_orders(world, &party, victim, if warned { WARNED } else { 0.0 });
-    enlist(world, boss, &party, food);
+    let c = enlist(world, boss, &party, food);
+    world.crews[c].last = Some(Job { month: world.month, from, at, food, caught: false });
     world.stats.bosses.food += food;
     pay(world, boss, &party, food);
     if food >= crews::FAMOUS {
@@ -364,6 +365,9 @@ fn rob(world: &mut World, adults: &[SimId], boss: SimId, men: &[SimId], victim: 
         world.chronicle(ChronicleKind::Blood, 1, tribe, text);
     }
     let Some(caught) = crime::answer_for_job(world, adults, &job, &party) else { return };
+    if let Some(last) = &mut world.crews[c].last {
+        last.caught = true;
+    }
     let harsh = world.tribe.customs[culture::HARSHNESS];
     if world.sim(boss).alive && gives_away(world, caught, boss, harsh) {
         let text = format!("{}, caught stealing, said {} had sent them", person(caught), person(boss));
@@ -504,11 +508,14 @@ fn rob_abroad(world: &mut World, t: usize, boss: SimId, men: &[SimId]) {
         return;
     }
     let them = world.tribes[o].id;
+    let there = world.sim(victim).camp;
+    let job = Job { month: world.month, from: at, at: there, food: 0.0, caught: false };
     world.stats.bosses.abroad += 1;
     world.stats.bosses.warned += warned as u32;
     match crews::break_in(world, us, o, &party, victim, if warned { WARNED } else { 0.0 }) {
         Ok(food) => {
-            enlist(world, boss, &party, food);
+            let c = enlist(world, boss, &party, food);
+            world.crews[c].last = Some(Job { food, ..job });
             world.stats.bosses.food += food;
             pay(world, boss, &party, food);
             if food >= crews::FAMOUS {
@@ -517,7 +524,8 @@ fn rob_abroad(world: &mut World, t: usize, boss: SimId, men: &[SimId]) {
             }
         }
         Err(caught) => {
-            enlist(world, boss, &party, 0.0);
+            let c = enlist(world, boss, &party, 0.0);
+            world.crews[c].last = Some(Job { caught: true, ..job });
             world.stats.bosses.caught_abroad += 1;
             let harsh = world.tribes[o].customs[culture::HARSHNESS];
             if gives_away(world, caught, boss, harsh) {

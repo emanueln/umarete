@@ -40,6 +40,19 @@ pub struct Crew {
     pub run: bool,
     pub dues: f32,
     pub bosses: u32,
+    /// The last theft they were sent on.
+    pub last: Option<Job>,
+}
+
+/// A theft a boss ordered, for whoever watches (see `live`).
+#[derive(Clone, Copy, Debug)]
+pub struct Job {
+    pub month: u32,
+    /// The camps they set out from and robbed.
+    pub from: usize,
+    pub at: usize,
+    pub food: f32,
+    pub caught: bool,
 }
 
 /// Most people on one job, and most who can keep a crew's secrets.
@@ -163,7 +176,7 @@ pub fn bond_by_job(world: &mut World, party: &[SimId], food: f32) -> SimId {
     let thief = party[0];
     let month = world.month;
     let c = of(world, thief).unwrap_or_else(|| {
-        world.crews.push(Crew { leader: thief, members: vec![thief], founded: month, jobs: 0, takings: 0.0, peak: 1, ended: None, run: false, dues: 0.0, bosses: 1 });
+        world.crews.push(Crew { leader: thief, members: vec![thief], founded: month, jobs: 0, takings: 0.0, peak: 1, ended: None, run: false, dues: 0.0, bosses: 1, last: None });
         world.sim_mut(thief).crew = Some(world.crews.len() as u32 - 1);
         world.crews.len() - 1
     });

@@ -1599,6 +1599,10 @@ peoples and the annals. A view only reads the world. Raids, fights over land and
 conquests are chronicled with where the attackers set out from and where they
 fell (`Battle`), so the page can show them.
 
+Each gang (see Bosses) is listed with its boss, its people, those who pay it and
+the last theft it was sent on (`Job`). Only the last is kept, so when time runs fast the page shows some
+thefts, not all.
+
 **The same seed gives the same world** in the browser and on the command line, to
 the last bit. That takes two things (see `maths.rs`): `exp`, `powf`, `ln` and
 `sin` come from one library, because each system's own rounds differently, and
