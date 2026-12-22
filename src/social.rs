@@ -696,6 +696,8 @@ mod tests {
             outcasts: false,
             crews: false,
             bosses: false,
+            crackdowns: false,
+            turf: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

@@ -78,6 +78,12 @@ cargo run --release -- --no-crews
 # Heads of networks don't order thefts or take food for protection
 cargo run --release -- --no-bosses
 
+# Nobody bands together against a boss
+cargo run --release -- --no-crackdowns
+
+# Gangs leave each other alone
+cargo run --release -- --no-turf
+
 # Being able to drink milk as an adult brings nothing
 cargo run --release -- --no-lactase
 

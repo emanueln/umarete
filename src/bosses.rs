@@ -24,7 +24,7 @@ use rand::seq::SliceRandom;
 
 /// Followers a head needs within reach to send any out, and most in a gang.
 const FOLLOWING: usize = 2;
-const GANG: usize = 20;
+pub(crate) const GANG: usize = 20;
 /// Monthly chance that a head with every reason to orders a theft, and how
 /// much readier one is whose people have done it before.
 const ORDER: f32 = 0.5;
@@ -92,6 +92,11 @@ pub struct Tally {
 /// The gang someone leads, if they send others out to steal.
 fn gang_of(world: &World, boss: SimId) -> Option<usize> {
     crews::of(world, boss).filter(|&c| world.crews[c].run && world.crews[c].leader == boss)
+}
+
+/// The gangs led by any of these people.
+pub(crate) fn gangs(world: &World, adults: &[SimId]) -> Vec<usize> {
+    adults.iter().filter_map(|&id| gang_of(world, id)).collect()
 }
 
 /// The gang someone pays to be left alone.
@@ -237,7 +242,7 @@ fn send(world: &mut World, boss: SimId, men: &[SimId], victim: SimId) -> (Vec<Si
 }
 
 /// The boss and those they sent are a gang from now on.
-fn enlist(world: &mut World, boss: SimId, party: &[SimId], food: f32) -> usize {
+pub(crate) fn enlist(world: &mut World, boss: SimId, party: &[SimId], food: f32) -> usize {
     let month = world.month;
     let c = crews::of(world, boss).unwrap_or_else(|| {
         world.crews.push(Crew { leader: boss, members: vec![boss], founded: month, jobs: 0, takings: 0.0, peak: 1, ended: None, run: false, dues: 0.0, bosses: 1, last: None });
@@ -546,14 +551,14 @@ pub fn heir(world: &World, members: &[SimId]) -> Option<SimId> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::sim::ages;
     use crate::world::Config;
 
     /// A tribe of `n` unrelated adults in one camp. The first is a grasping
     /// boss, the next four are their loyal followers, the last keeps food.
-    fn world(n: u32, seed: u64) -> (World, Vec<SimId>) {
+    pub(crate) fn world(n: u32, seed: u64) -> (World, Vec<SimId>) {
         let cfg = Config { grid: 8, founding_tribes: 1, starting_population: n, ..Config::default() };
         let mut w = World::new(cfg, 42);
         w.rng = rand::SeedableRng::seed_from_u64(seed);

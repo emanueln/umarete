@@ -1515,6 +1515,50 @@ refuse are beaten by one of the gang, which is judged like any attack.
 
 `--no-bosses` leaves thieves to pick their own targets.
 
+### Crackdowns
+
+Those a boss had robbed, squeezed or beaten hold a grudge, if they know who was
+behind it. Each month someone may **call people together** against the boss (up to
+30%, by how much they want to and how good the odds are, and never at worse than
+0.7 to 1):
+
+- **The chief**, the more people are wronged, the more generous the chief, and the
+  stronger the gang is next to them. A chief the boss answers to, who gets a cut,
+  is 70% less keen.
+- **Anyone with a grudge** of their own, above all when the chief is the boss.
+
+People come for a grudge, for the chief's word (more in a close-knit tribe), or
+for a patron or relative who calls. The gang, the boss's other followers and close kin
+stand by the boss, out of loyalty worn down by grievance. It is fought as a
+duel with both sides' backing. A boss outnumbered 2 to 1 may give in.
+
+- **If the boss loses**, the gang ends, nobody pays it any more, and half the boss's food
+  goes to those they wronged. By the tribe's harshness and their bad name, the boss
+  is beaten, driven out (and may live on as an outcast, with their people), or put
+  to death. One who was chief loses the seat to whoever led the crackdown.
+- **If the gang holds**, whoever led it is beaten or killed (15%). An ambitious boss
+  takes the seat of a chief who tried.
+
+`--no-crackdowns` leaves bosses to the ordinary judges.
+
+### Turf wars
+
+Each month a gang may go for the boss of another within 3 steps, in its own tribe
+or the next: up to 30%, by the boss's greed, how many who pay the rival could
+be made to pay them, any grudge, and the odds (never below 0.8 to 1). Close kin
+don't, nor bosses of whom one answers to the other. The boss sends their people, led
+by the strongest.
+
+- **If they win**, those near them in the tribe who paid the rival now pay them,
+  and the others are free. The rival is killed (40%), bows to them and brings the gang along
+  (the less ambitious, and only within a tribe), or is left with a grudge. A dead
+  boss's people remember who sent the killers, so the next boss may strike back.
+- **If they fail**, some who pay them stop (30% each).
+- A killing within a tribe is judged like any other. A fight between tribes sours
+  relations.
+
+`--no-turf` has gangs leave each other alone.
+
 ### Grudges and violence
 
 People hold **grudges** against someone in particular: a thief who got away with

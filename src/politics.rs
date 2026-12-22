@@ -788,6 +788,17 @@ fn take_seat(world: &mut World, f: &Factions, winner: usize) {
     }
 }
 
+/// Someone who beat the chief outside a challenge takes the seat, if anyone
+/// follows them. Returns whether they are the chief now.
+pub(crate) fn seat_winner(world: &mut World, winner: SimId) -> bool {
+    let f = Factions::build(world);
+    if let Some(w) = f.pos_of(winner) {
+        take_seat(world, &f, w);
+    }
+    f.release(world);
+    world.tribe.chief == Some(winner)
+}
+
 fn ambition_drive(ambition: f32) -> f64 {
     ((ambition - AMBITION_THRESHOLD) / (100.0 - AMBITION_THRESHOLD)) as f64
 }
@@ -1131,6 +1142,8 @@ mod tests {
             outcasts: false,
             crews: false,
             bosses: false,
+            crackdowns: false,
+            turf: false,
         };
         let mut w = World::new(cfg, 42);
         w.activate(0);

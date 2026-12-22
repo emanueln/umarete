@@ -1089,6 +1089,20 @@ fn print_crime(world: &World) {
             b.convicted
         );
     }
+    if world.cfg.crackdowns {
+        let k = &s.crackdowns;
+        println!(
+            "Crackdowns on gangs: {} ({} led by the chief, {} against a chief), {} broke one up, {} of them without a fight; {} bosses put to death, {} driven out, {} let off with a beating; {} bosses who held out became chief; {} others died",
+            k.called, k.by_chief, k.against_chief, k.won, k.gave_in, k.killed, k.driven_out, k.let_off, k.seized, k.fallen
+        );
+    }
+    if world.cfg.turf {
+        let t = &s.turf;
+        println!(
+            "Turf wars: {} fights, {} of them between tribes, {} won by whoever began it; {} bosses killed, {} bowed to the winner and brought {} people; {} who paid changed hands; {} others died",
+            t.fights, t.abroad, t.won, t.killed, t.bowed, t.swallowed, t.taken, t.fallen
+        );
+    }
     let lives: Vec<String> = PAST
         .iter()
         .map(|&(label, of)| {

@@ -94,6 +94,12 @@ struct Cli {
     /// Heads of networks don't order thefts or take food for protection.
     #[arg(long)]
     no_bosses: bool,
+    /// Nobody bands together against a boss.
+    #[arg(long)]
+    no_crackdowns: bool,
+    /// Gangs leave each other alone.
+    #[arg(long)]
+    no_turf: bool,
     /// Genes for drinking milk as an adult do nothing.
     #[arg(long)]
     no_lactase: bool,
@@ -161,6 +167,8 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         outcasts: !cli.no_outcasts && !cli.no_camps,
         crews: !cli.no_crews && !cli.no_crime,
         bosses: !cli.no_bosses && !cli.no_crews && !cli.no_crime,
+        crackdowns: !cli.no_crackdowns && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
+        turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
     }
 }
 

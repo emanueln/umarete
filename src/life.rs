@@ -520,6 +520,8 @@ mod tests {
             outcasts: false,
             crews: false,
             bosses: false,
+            crackdowns: false,
+            turf: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -938,6 +940,8 @@ mod tests {
             outcasts: false,
             crews: false,
             bosses: false,
+            crackdowns: false,
+            turf: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -988,6 +992,8 @@ mod tests {
             outcasts: false,
             crews: false,
             bosses: false,
+            crackdowns: false,
+            turf: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

@@ -15,6 +15,7 @@
 
 use crate::bosses;
 use crate::camp;
+use crate::crackdown;
 use crate::crews;
 use crate::politics;
 use crate::culture;
@@ -191,6 +192,7 @@ pub fn crime_stage(world: &mut World) {
         }
     }
     bosses::orders(world, &adults, &members);
+    crackdown::month(world, &adults);
     break_away(world);
 }
 
@@ -949,6 +951,8 @@ mod tests {
             outcasts: false,
             crews: false,
             bosses: false,
+            crackdowns: false,
+            turf: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

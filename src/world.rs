@@ -82,6 +82,10 @@ pub struct Config {
     pub crews: bool,
     /// Whether heads of networks order thefts and live off others (see `bosses`). Needs crews.
     pub bosses: bool,
+    /// Whether people band together against a boss (see `crackdown`). Needs bosses.
+    pub crackdowns: bool,
+    /// Whether gangs fight each other (see `turf`). Needs bosses.
+    pub turf: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -177,6 +181,8 @@ impl Default for Config {
             outcasts: true,
             crews: true,
             bosses: true,
+            crackdowns: true,
+            turf: true,
         }
     }
 }
@@ -492,6 +498,8 @@ pub struct Stats {
     pub ran_off: u32,
     /// What bosses got up to.
     pub bosses: crate::bosses::Tally,
+    pub crackdowns: crate::crackdown::Tally,
+    pub turf: crate::turf::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -1813,6 +1821,8 @@ mod tests {
             outcasts: false,
             crews: false,
             bosses: false,
+            crackdowns: false,
+            turf: false,
         };
         World::new(cfg, 5)
     }
