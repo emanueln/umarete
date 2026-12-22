@@ -12,7 +12,7 @@ use crate::land::NO_OWNER;
 use crate::ancestors;
 use crate::belief;
 use crate::culture::{self, Customs};
-use crate::{bosses, crews, outcasts, specialists, tribute, turf};
+use crate::{bosses, crews, outcasts, specialists, tribute, turf, writing};
 use crate::{exchange, farm, herds, life, marriage};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
@@ -862,7 +862,7 @@ fn massacre(world: &mut World, a: usize, b: usize, target: Option<usize>, party:
 /// granary, where it can serve as seed; goods are
 /// shared among the surviving raiders, and captives become the leader's bound clients.
 /// Returns the animals driven off.
-fn plunder(world: &mut World, a: usize, b: usize, target: Option<usize>, leader: SimId, party: &[SimId]) -> herds::Herd {
+pub(crate) fn plunder(world: &mut World, a: usize, b: usize, target: Option<usize>, leader: SimId, party: &[SimId]) -> herds::Herd {
     let raiders = party.iter().filter(|&&id| world.sim(id).alive).count();
     let victims = in_camp(world, b, target);
     let available: f32 = victims.iter().map(|&id| world.sim(id).store + world.sim(id).grain).sum();
@@ -1179,6 +1179,7 @@ fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, party: &[SimI
         world.land.owner[c] = id;
     }
     world.tribes[a].cells.extend(&cells);
+    writing::void_titles(world, &members);
     for c in cells {
         belief::taken(world, a, b, c);
     }
@@ -1191,7 +1192,8 @@ fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, party: &[SimI
 }
 
 /// Move one sim (and an unborn child) from tribe `from` to tribe `to`.
-/// Ties to those left behind lapse; debts left behind are defaults.
+/// Ties to those left behind lapse; debts left behind are defaults. Whoever goes
+/// of their own accord settles up first (`writing::settle_up`); captives can't.
 fn move_sim(world: &mut World, from: usize, to: usize, id: SimId) {
     let mut moving = vec![id];
     moving.extend(world.sim(id).carrying);
@@ -1268,9 +1270,11 @@ fn intermarriage(world: &mut World) {
             }
             // Either spouse may be the one to move.
             if world.rng.gen_bool(0.5) {
+                writing::settle_up(world, women_from, woman);
                 move_sim(world, women_from, men_from, woman);
                 exchange::keep_ties(world, woman, women_from);
             } else {
+                writing::settle_up(world, men_from, man);
                 move_sim(world, men_from, women_from, man);
                 exchange::keep_ties(world, man, men_from);
             }
@@ -1336,6 +1340,10 @@ fn emigration(world: &mut World) {
 /// whoever sponsors them there.
 pub(crate) fn move_household(world: &mut World, a: usize, b: usize, household: &[SimId], sponsor: SimId) {
     let couples = marriage::couples_among(world, household);
+    // While they still all answer to whoever they owe.
+    for &id in household {
+        writing::settle_up(world, a, id);
+    }
     for &id in household {
         move_sim(world, a, b, id);
     }
@@ -1456,6 +1464,9 @@ fn take_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
     for &c in &cells {
         world.land.owner[c] = to;
     }
+    // What the joiners had written down means nothing here.
+    let holders: Vec<SimId> = world.tribes[b].members.iter().copied().filter(|&m| world.sim(m).fields.iter().any(|f| cells.contains(&f.cell))).collect();
+    writing::void_titles(world, &holders);
     world.tribes[b].cells.extend(cells);
     ancestors::merge(world, from, to);
     if let Some(branch) = world.branch_mut(from) {
@@ -1606,6 +1617,7 @@ mod tests {
             tributaries: false,
             specialists: false,
             belief: false,
+            writing: false,
         };
         let mut w = World::new(cfg, 7);
         let home = w.tribes[0].cells[0];
@@ -2053,6 +2065,7 @@ mod tests {
             tributaries: false,
             specialists: false,
             belief: false,
+            writing: false,
         };
         let mut w = World::new(cfg, 11);
         w.tribes.clear();

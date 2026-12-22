@@ -15,6 +15,7 @@ use crate::social;
 use crate::specialists;
 use crate::wild;
 use crate::world::World;
+use crate::writing;
 use rand::Rng;
 use rand::seq::SliceRandom;
 
@@ -36,6 +37,7 @@ pub enum Tech {
     Fortification,
     Fire,
     Husbandry,
+    Writing,
 }
 
 /// A physical thing made with a craft, held and used one at a time.
@@ -186,10 +188,10 @@ pub fn warmth(goods: &[u8; Artifact::COUNT]) -> f32 {
 }
 
 /// The set of techniques a sim knows, one bit per `Tech`.
-pub type Knowledge = u16;
+pub type Knowledge = u32;
 
 impl Tech {
-    pub const COUNT: usize = 16;
+    pub const COUNT: usize = 17;
     pub const ALL: [Tech; Tech::COUNT] = [
         Tech::Cordage,
         Tech::SpearThrower,
@@ -207,6 +209,7 @@ impl Tech {
         Tech::Fortification,
         Tech::Fire,
         Tech::Husbandry,
+        Tech::Writing,
     ];
 
     pub fn name(self) -> &'static str {
@@ -227,6 +230,7 @@ impl Tech {
             Tech::Fortification => "fortifications",
             Tech::Fire => "controlled fire",
             Tech::Husbandry => "animal husbandry",
+            Tech::Writing => "writing",
         }
     }
 
@@ -241,6 +245,8 @@ impl Tech {
             Tech::BronzeWeapon => &[Tech::GrindingStone, Tech::Smoking],
             Tech::Fortification => &[Tech::GrindingStone],
             Tech::Husbandry => &[Tech::SpearThrower, Tech::Cordage],
+            // The first thing anyone writes down is what is in store.
+            Tech::Writing => &[Tech::Granary],
             _ => &[],
         }
     }
@@ -258,6 +264,7 @@ impl Tech {
             Tech::SpearThrower | Tech::Granary => 2.0,
             Tech::Nets | Tech::Shield => 1.5,
             Tech::Bow | Tech::Fortification => 1.0,
+            Tech::Writing => 0.7,
             Tech::Cultivation | Tech::Husbandry | Tech::Armor => 0.5,
             Tech::BronzeWeapon => 0.15,
         }
@@ -269,7 +276,7 @@ impl Tech {
     }
 
     fn bit(self) -> Knowledge {
-        1 << self as u16
+        1 << self as u32
     }
 }
 
@@ -666,6 +673,26 @@ fn invent(world: &mut World, id: SimId, t: Tech) {
     }
 }
 
+/// Someone with nothing left to work out but what has a roll of its own may
+/// spend the month on that. Draws nothing from the world's main numbers.
+fn ponder(world: &mut World, id: SimId, inv: f64, writes: bool) {
+    let herds = world.cfg.husbandry && can_learn(world.sim(id).knows, Tech::Husbandry);
+    let chance = tinker_chance(world, inv);
+    if !(writes || herds) || !world.writing_rng.gen_bool(chance) {
+        return;
+    }
+    let sim = world.sim_mut(id);
+    sim.starvation += TINKER_FOOD;
+    sim.tinkering = true;
+    world.stats.tinkering += 1;
+    if herds && world.herd_rng.gen_bool(invention_chance(inv, Tech::Husbandry)) {
+        invent(world, id, Tech::Husbandry);
+    }
+    if writes && world.writing_rng.gen_bool(invention_chance(inv, Tech::Writing)) {
+        invent(world, id, Tech::Writing);
+    }
+}
+
 /// Tinkering, invention, crafting, wear and teaching within the active tribe.
 /// Runs before the food stage, so a month spent on a project shows up in what
 /// the sim gathers.
@@ -694,11 +721,16 @@ pub fn tech_stage(world: &mut World) {
                     && (world.cfg.war_prep || !t.is_war_tech())
                     && (world.cfg.camps || t != Tech::Fortification)
                     && ((world.cfg.depletion && world.cfg.fire) || t != Tech::Fire)
-                    // Worked out by its own roll, below.
-                    && t != Tech::Husbandry
+                    // Worked out by their own rolls, below.
+                    && !matches!(t, Tech::Husbandry | Tech::Writing)
             })
             .collect();
+        let writes = writing::can_invent(world) && can_learn(known, Tech::Writing);
         if options.is_empty() {
+            // Without writing, whoever has only herding left never works it out.
+            if world.cfg.writing && !starving {
+                ponder(world, id, inv, writes);
+            }
             continue;
         }
         // A hungry tinkerer may be sponsored by their network's store: the
@@ -730,6 +762,10 @@ pub fn tech_stage(world: &mut World) {
             && world.herd_rng.gen_bool(invention_chance(inv, Tech::Husbandry) / options.len() as f64)
         {
             invent(world, id, Tech::Husbandry);
+        }
+        // Drawn apart too, and on top of the others (see `World::writing_rng`).
+        if writes && world.writing_rng.gen_bool(invention_chance(inv, Tech::Writing)) {
+            invent(world, id, Tech::Writing);
         }
     }
 
@@ -980,6 +1016,7 @@ mod tests {
             tributaries: false,
             specialists: false,
             belief: false,
+            writing: false,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);

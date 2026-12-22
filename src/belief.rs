@@ -814,7 +814,8 @@ pub fn site(world: &World) -> Option<Site> {
 /// priest, most of it. Returns how much.
 pub fn build(world: &mut World, id: SimId, free: f32, site: Site) -> f32 {
     let s = world.sim(id);
-    let (priest, serves) = (specialists::is_priest(s), specialists::is_smith(s) || specialists::is_fighter(s));
+    let priest = specialists::is_priest(s);
+    let serves = specialists::is_smith(s) || specialists::is_fighter(s) || specialists::is_scribe(s);
     if free <= 0.0 || serves || s.faith != site.faith || s.is_bound(world.month) || !camp::near_parcel(world, id, site.cell) {
         return 0.0;
     }
@@ -1826,7 +1827,7 @@ mod tests {
     #[test]
     fn without_belief_the_world_is_as_it_was() {
         for (seed, before) in [(7, 0x80a3fc29u32), (11, 0x4ac0c0b0)] {
-            let cfg = Config { years: 40, belief: false, ..Config::default() };
+            let cfg = Config { years: 40, belief: false, writing: false, ..Config::default() };
             let mut w = World::new(cfg, seed);
             for _ in 0..40 * 12 {
                 w.step_month();

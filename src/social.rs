@@ -13,6 +13,7 @@ use crate::genes::Trait;
 use crate::sim::{Sim, SimId};
 use crate::specialists;
 use crate::world::{Tribe, World};
+use crate::writing;
 use rand::Rng;
 use rand::seq::SliceRandom;
 use std::collections::HashSet;
@@ -514,12 +515,21 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
 pub fn change_patron(world: &mut World, id: SimId, patron: Option<SimId>) {
     let old_leader = leader_of(world, id);
     let was_leader = old_leader == id;
+    let creditor = writing::creditor(world, id);
     world.sim_mut(id).patron = patron;
     let new_leader = leader_of(world, id);
-    let sim = world.sim_mut(id);
-    if !was_leader && new_leader != old_leader && sim.debt > 0.0 {
+    if !was_leader && new_leader != old_leader && world.sim(id).debt > 0.0 {
+        let owed = world.sim(id).debt;
+        writing::recover(world, id, creditor.or(Some(old_leader)));
+        let written = world.cfg.writing;
+        let sim = world.sim_mut(id);
         let lost = std::mem::take(&mut sim.debt);
-        sim.credit = 0.0;
+        // Whoever pays some of it is trusted that much more than one who pays none.
+        if !written {
+            sim.credit = 0.0;
+        } else if lost > writing::DUST {
+            sim.credit *= 1.0 - lost / owed;
+        }
         world.stats.defaulted += lost;
     }
     if was_leader && new_leader != id {
@@ -779,6 +789,7 @@ mod tests {
             tributaries: false,
             specialists: false,
             belief: false,
+            writing: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);

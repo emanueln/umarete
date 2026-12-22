@@ -73,8 +73,14 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let info = faith.and_then(|f| world.faiths.iter().find(|i| i.id == f));
     let monuments = shown_monuments(world).filter(|&(c, m)| world.land.owner[c] == t.id && Some(m.faith) == faith).count();
     let tenets = info.map(belief::describe_tenets).filter(|s| !s.is_empty());
+    // Likewise without writing: no scribes, no records, and no plots to tell apart.
+    let records = if world.cfg.writing { t.records } else { 0.0 };
+    let plots = |titled: bool| {
+        let fields = people.iter().filter(|_| world.cfg.writing).flat_map(|s| &s.fields);
+        fields.filter(|f| f.titled == titled).map(|f| f.plots).sum::<u32>()
+    };
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"camps\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"camps\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -95,6 +101,9 @@ fn tribe(world: &World, t: &Tribe) -> String {
         doing(Role::Priest),
         or_null(info.map(|i| text(i.taboo.name()))),
         or_null(tenets.map(|s| text(&s))),
+        doing(Role::Scribe),
+        plots(true),
+        plots(false),
         list(ways, |n| n.to_string()),
         list(known, |k| text(k.name())),
         list(t.customs, |c| format!("{c:.2}")),
@@ -303,6 +312,31 @@ mod tests {
                 assert!(shown.contains("\"monuments\":0,\"taboo\":null,\"tenets\":null,"), "{shown}");
                 assert!(v.contains("\"monuments\":[],\"groves\":[],"), "{v}");
             }
+        }
+    }
+
+    #[test]
+    fn a_view_tells_of_scribes_records_and_titles() {
+        for writing in [true, false] {
+            let mut w = World::new(Config { writing, farming_tribes: 1, ..Config::default() }, 3);
+            let t = w.tribes.iter().position(|t| t.members.iter().any(|&id| !w.sim(id).fields.is_empty())).unwrap();
+            let ids = w.tribes[t].members.clone();
+            let adults: Vec<SimId> = ids.iter().copied().filter(|&id| w.sim(id).is_adult()).take(2).collect();
+            if writing {
+                specialists::take_on(&mut w, adults[0], adults[1], Role::Scribe);
+            }
+            w.tribes[t].records = 0.854;
+            let holder = *ids.iter().find(|&&id| !w.sim(id).fields.is_empty()).unwrap();
+            let titled = w.sim(holder).fields[0].plots;
+            w.sim_mut(holder).fields[0].titled = true;
+            let all: u32 = ids.iter().flat_map(|&id| &w.sim(id).fields).map(|f| f.plots).sum();
+            let shown = tribe(&w, &w.tribes[t]);
+            let told = if writing {
+                format!("\"scribes\":1,\"records\":0.85,\"titled\":{titled},\"untitled\":{},\"ways\":", all - titled)
+            } else {
+                "\"scribes\":0,\"records\":0.00,\"titled\":0,\"untitled\":0,\"ways\":".to_string()
+            };
+            assert!(titled > 0 && shown.contains(&told), "{shown}");
         }
     }
 

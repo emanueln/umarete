@@ -11,7 +11,7 @@ use crate::genes::Trait;
 use crate::politics::{self, Policy};
 use crate::sim::{DeathCause, SimId, ages, base_hunger};
 use crate::rest;
-use crate::{belief, camp, culture, diet, farm, herds, social, specialists, wild};
+use crate::{belief, camp, culture, diet, farm, herds, social, specialists, wild, writing};
 use crate::tech::{self, Tech};
 use crate::world::World;
 use rand::Rng;
@@ -320,7 +320,9 @@ fn collect_tribute(
         }
         // The further off a camp is, the harder it is to collect from.
         let away = camp::apart(world, members[chief], members[l]).saturating_sub(1);
-        let share = world.sim(members[l]).pays / (1.0 + FAR_TRIBUTE * away as f32);
+        // Less so where it is written down who owes what.
+        let far = FAR_TRIBUTE * (1.0 - writing::REACH * writing::strength(world));
+        let share = world.sim(members[l]).pays / (1.0 + far * away as f32);
         for &i in group {
             let asked = production[i] * rate;
             world.stats.tribute_asked += asked;
@@ -328,6 +330,9 @@ fn collect_tribute(
             paid[l] += asked * share;
         }
         world.stats.tribute_paid += paid[l];
+        for &i in group {
+            paid[l] += writing::land_fee(world, members[i], members[l]);
+        }
     }
     world.sim_mut(members[chief]).store += paid.iter().sum::<f32>();
     paid
@@ -600,6 +605,8 @@ fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
     order.shuffle(&mut world.rng);
     // Network members still short borrow from their network's mutual store, as
     // far as their credit allows. The leader, as its keeper, draws freely.
+    // People lend more when it is written down.
+    let trust = 1.0 + writing::TRUST * writing::strength(world);
     for i in order {
         let deficit = c.needs[i] - alloc[i];
         let l = c.leader[i];
@@ -609,7 +616,7 @@ fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
         let d = c.debtor[i];
         let available = world.sim(c.members[l]).store;
         let borrower = world.sim(c.members[d]);
-        let limit = if l == d { f32::INFINITY } else { (CREDIT_LIMIT * borrower.credit * (1.0 - borrower.infamy) - borrower.debt).max(0.0) };
+        let limit = if l == d { f32::INFINITY } else { (CREDIT_LIMIT * borrower.credit * (1.0 - borrower.infamy) * trust - borrower.debt).max(0.0) };
         let take = deficit.min(available).min(limit);
         if take <= 0.0 {
             continue;
@@ -793,6 +800,7 @@ mod tests {
             tributaries: false,
             specialists: false,
             belief: false,
+            writing: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

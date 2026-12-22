@@ -27,6 +27,7 @@ use crate::social;
 use crate::tech::{self, Artifact};
 use crate::violence::{self, Cause};
 use crate::world::{World, person};
+use crate::writing;
 use rand::Rng;
 use rand::seq::SliceRandom;
 
@@ -46,6 +47,10 @@ pub(crate) const SEEN_BASE: f32 = 0.15;
 pub(crate) const SEEN_COHESION: f32 = 0.45;
 /// How convincing a witness is, and a victim's mere suspicion.
 const TESTIMONY: f32 = 0.9;
+/// And how convincing it is that the records say so, or just their word against
+/// the other's, in a quarrel over land.
+pub(crate) const DOCUMENT: f32 = 0.95;
+pub(crate) const WORD: f32 = 0.5;
 const SUSPICION: f32 = 0.3;
 /// How much a full record of offences adds to the doubt about the accused.
 const RECORD: f32 = 0.5;
@@ -76,6 +81,8 @@ const RECORD_SEVERITY: f32 = 0.2;
 const BEATING: f32 = 0.35;
 const EXILE: f32 = 0.65;
 const DEATH: f32 = 0.9;
+/// Most severe sentence in a quarrel over land.
+const CIVIL: f32 = 0.6;
 /// How long a beating slows someone's work, in months, and how much work they manage.
 pub const BEATEN_MONTHS: u32 = 3;
 pub const BEATEN_LABOUR: f32 = 0.7;
@@ -118,6 +125,8 @@ pub(crate) enum Deed {
     Goods(Artifact),
     Beating,
     Killing,
+    /// These very plots of another household's, claimed as their own (see `writing`).
+    Land(farm::Field),
 }
 
 impl Deed {
@@ -130,6 +139,7 @@ impl Deed {
             Deed::Animals { .. } => "stealing animals",
             Deed::Beating => "beating someone",
             Deed::Killing => "murder",
+            Deed::Land(_) => "taking another's field",
         }
     }
 }
@@ -193,6 +203,7 @@ pub fn crime_stage(world: &mut World) {
     }
     bosses::orders(world, &adults, &members);
     crackdown::month(world, &adults);
+    writing::disputes(world, &adults);
     break_away(world);
 }
 
@@ -261,6 +272,20 @@ pub(crate) fn rob_on_orders(world: &mut World, party: &[SimId], victim: SimId, e
     let job = Offence { culprit: party[0], victim, deed, noticed, exposed: exposed + crews::exposure(party.len()) };
     world.stats.thefts[harshness_band(world)] += 1;
     (job, take(world, &job))
+}
+
+/// Someone takes a piece of a field from whoever works it and says it is
+/// theirs. Returns how it is judged and whether the holder has it back. With a
+/// `document` to show, the holder is believed, and who the judge is close to
+/// counts for less the closer that is to 1.
+pub(crate) fn dispute(world: &mut World, claimant: SimId, holder: SimId, piece: farm::Field, document: Option<f32>) -> (Verdict, bool) {
+    let offence = Offence { culprit: claimant, victim: holder, deed: Deed::Land(piece), noticed: 1.0, exposed: 0.0 };
+    let held = |world: &World| world.sim(holder).fields.iter().filter(|f| f.cell == piece.cell).map(|f| f.plots).sum::<u32>();
+    let before = held(world);
+    take(world, &offence);
+    let evidence = if document.is_some() { DOCUMENT } else { WORD };
+    let verdict = accuse_with(world, &offence, claimant, evidence, 1.0 - document.unwrap_or(0.0));
+    (verdict, held(world) == before)
 }
 
 /// Whether whoever sent the thieves is convicted for it.
@@ -499,6 +524,10 @@ fn take(world: &mut World, offence: &Offence) -> f32 {
             world.stats.goods_thefts += 1;
             0.0
         }
+        Deed::Land(piece) => {
+            farm::pass_on(world, offence.victim, offence.culprit, piece);
+            0.0
+        }
         Deed::Beating | Deed::Killing => unreachable!("not a theft"),
     }
 }
@@ -627,8 +656,9 @@ pub fn judge(world: &World, accused: SimId, victim: SimId) -> Option<SimId> {
 
 /// Chance a judge finds the accused guilty. A bad name counts against them.
 /// Judges go easy on their kin and believe their kin's accusations; one who is
-/// the victim is less fair the less generous they are.
-fn conviction_chance(judge: &Sim, accused: &Sim, victim: &Sim, evidence: f32) -> f32 {
+/// the victim is less fair the less generous they are. How far they can favour
+/// the accused is `partial`.
+fn conviction_chance(judge: &Sim, accused: &Sim, victim: &Sim, evidence: f32, partial: f32) -> f32 {
     let mut p = evidence + (1.0 - evidence) * RECORD * accused.infamy;
     if judge.id == victim.id {
         p += (1.0 - p) * (1.0 - judge.t(Trait::Generosity) / 100.0) * 0.5;
@@ -636,15 +666,25 @@ fn conviction_chance(judge: &Sim, accused: &Sim, victim: &Sim, evidence: f32) ->
         p += (1.0 - p) * social::kin_bias(judge) * 0.5;
     }
     if social::close_kin(judge, accused) {
-        p *= 1.0 - social::kin_bias(judge);
+        p *= swayed(1.0 - social::kin_bias(judge), partial);
     }
     p.clamp(0.0, 1.0)
 }
 
+/// What is left of a chance once someone has a hold on the judge that would
+/// leave `share` of it, if that counts only in part.
+fn swayed(share: f32, partial: f32) -> f32 {
+    if partial >= 1.0 { share } else { 1.0 - (1.0 - share) * partial }
+}
+
 fn accuse(world: &mut World, offence: &Offence, accused: SimId, evidence: f32) -> Verdict {
+    accuse_with(world, offence, accused, evidence, 1.0)
+}
+
+fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f32, partial: f32) -> Verdict {
     world.stats.accusations += 1;
     world.stats.false_accusations += (accused != offence.culprit) as u32;
-    if !matches!(offence.deed, Deed::Beating | Deed::Killing) {
+    if !matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Land(_)) {
         bosses::avenge(world, offence.victim, accused);
     }
     let Some(judge) = judge(world, accused, offence.victim) else {
@@ -668,13 +708,13 @@ fn accuse(world: &mut World, offence: &Offence, accused: SimId, evidence: f32) -
     } else {
         world.stats.judged_by_patron += 1;
     }
-    let mut p = conviction_chance(world.sim(judge), world.sim(accused), world.sim(offence.victim), evidence);
+    let mut p = conviction_chance(world.sim(judge), world.sim(accused), world.sim(offence.victim), evidence, partial);
     if judge != offence.victim && crews::mates(world, judge, accused) {
         world.stats.looked_away += 1;
-        p *= crews::LOOK_AWAY;
+        p *= swayed(crews::LOOK_AWAY, partial);
     }
     if judge != offence.victim {
-        p *= bosses::lean(world, judge, accused);
+        p *= swayed(bosses::lean(world, judge, accused), partial);
     }
     if !world.rng.gen_bool(p as f64) {
         if judge != offence.victim && world.sim(offence.victim).alive {
@@ -717,7 +757,8 @@ fn set_aside(world: &mut World, judge: SimId, accused: SimId, severity: f32) -> 
     let h = world.sim(head);
     let defies = DEFY
         * (1.0 - 0.5 * h.t(Trait::Loyalty) / 100.0)
-        * (1.0 + 0.25 * camp::apart(world, judge, accused) as f32)
+        // Word of what was written down carries further.
+        * (1.0 + 0.25 * (1.0 - writing::ORDER * writing::strength(world)) * camp::apart(world, judge, accused) as f32)
         * (own / other.max(1.0)).min(1.5)
         * (0.5 + h.grievance.min(1.0));
     if !world.rng.gen_bool(defies.clamp(0.0, 1.0) as f64) {
@@ -788,6 +829,9 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
     let deed = if matches!(offence.deed, Deed::Killing) { KILLING_SEVERITY } else { 0.0 };
     let custom = (world.tribe.customs[culture::HARSHNESS] + deed) * (1.0 - 0.5 * kin) + RECORD_SEVERITY * a.infamy;
     let severity = custom + world.rng.gen_range(-LEEWAY..=LEEWAY);
+    // Nobody is driven out or put to death over a boundary.
+    let civil = matches!(offence.deed, Deed::Land(_));
+    let severity = if civil { severity.min(CIVIL) } else { severity };
     repay(world, accused, offence);
     let month = world.month;
     let s = world.sim_mut(accused);
@@ -822,7 +866,7 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
     } else if severity >= BEATING {
         world.stats.beatings += 1;
         world.sim_mut(accused).beaten_until = month + 1 + BEATEN_MONTHS;
-        if world.rng.gen_bool(BEATING_DEATH) {
+        if !civil && world.rng.gen_bool(BEATING_DEATH) {
             world.kill_by(accused, DeathCause::Punishment, Some(judge), None);
             let (j, a) = (person(judge), person(accused));
             let innocent = if accused != offence.culprit { ", which they hadn't done" } else { "" };
@@ -843,6 +887,10 @@ fn repay(world: &mut World, accused: SimId, offence: &Offence) {
         Deed::Food(food) | Deed::Grain(food) | Deed::Crops { food, .. } => food,
         Deed::Beating => BEATING_PRICE,
         Deed::Killing => BLOOD_PRICE,
+        Deed::Land(piece) => {
+            farm::pass_on(world, accused, offence.victim, piece);
+            return;
+        }
         Deed::Goods(a) if tech::has(&world.sim(accused).goods, a) => {
             world.sim_mut(accused).goods[a as usize] -= 1;
             world.sim_mut(offence.victim).goods[a as usize] += 1;
@@ -957,6 +1005,7 @@ mod tests {
             tributaries: false,
             specialists: false,
             belief: false,
+            writing: false,
         };
         let mut w = World::new(cfg, 3);
         w.activate(0);
@@ -1075,11 +1124,11 @@ mod tests {
     #[test]
     fn a_judge_favours_kin() {
         let (mut w, m) = world();
-        let fair = conviction_chance(w.sim(m[0]), w.sim(m[1]), w.sim(m[2]), TESTIMONY);
+        let fair = conviction_chance(w.sim(m[0]), w.sim(m[1]), w.sim(m[2]), TESTIMONY, 1.0);
         assert!((fair - TESTIMONY).abs() < 1e-6);
         w.sim_mut(m[1]).mother = Some(m[0]);
-        assert!(conviction_chance(w.sim(m[0]), w.sim(m[1]), w.sim(m[2]), TESTIMONY) < fair);
-        assert!(conviction_chance(w.sim(m[0]), w.sim(m[2]), w.sim(m[1]), TESTIMONY) > fair);
+        assert!(conviction_chance(w.sim(m[0]), w.sim(m[1]), w.sim(m[2]), TESTIMONY, 1.0) < fair);
+        assert!(conviction_chance(w.sim(m[0]), w.sim(m[2]), w.sim(m[1]), TESTIMONY, 1.0) > fair);
     }
 
     #[test]
@@ -1171,7 +1220,7 @@ mod tests {
     fn a_ripening_crop_can_be_robbed_and_is_paid_back() {
         let (mut w, m) = world();
         let cell = w.tribe.cells[0];
-        let field = |sown| farm::Field { cell, plots: 4, sown: Some(sown), growth: 0.8, seed: 1.0, density: 1.0, manure: 0.0, soil: None };
+        let field = |sown| farm::Field { cell, plots: 4, sown: Some(sown), growth: 0.8, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 };
         w.sim_mut(m[0]).starvation = 3.0;
         let mut members = m.clone();
         members.sort_unstable();
@@ -1229,7 +1278,7 @@ mod tests {
         let (mut w, m) = world();
         w.cfg.camps = true;
         w.tribe.customs[culture::HARSHNESS] = 0.5;
-        let field = farm::Field { cell: 0, plots: 4, sown: Some(7), growth: 0.8, seed: 1.0, density: 1.0, manure: 0.0, soil: None };
+        let field = farm::Field { cell: 0, plots: 4, sown: Some(7), growth: 0.8, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 };
         w.sim_mut(m[0]).starvation = 3.0;
         w.sim_mut(m[0]).camp = 0;
         w.sim_mut(m[1]).fields = vec![field];
@@ -1276,7 +1325,7 @@ mod tests {
         w.sim_mut(m[2]).patron = Some(m[0]);
         w.tribe.customs[culture::HARSHNESS] = 0.77;
         let cell = w.tribe.cells[0];
-        w.sim_mut(m[1]).fields = vec![farm::Field { cell, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None }];
+        w.sim_mut(m[1]).fields = vec![farm::Field { cell, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 }];
         w.sim_mut(m[1]).grain = 3.0;
         while w.stats.cast_out == 0 {
             w.sim_mut(m[1]).infamy = 0.0;

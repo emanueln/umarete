@@ -229,6 +229,7 @@ mod tests {
             tributaries: false,
             specialists: false,
             belief: false,
+            writing: false,
         };
         let mut w = World::new(cfg, 5);
         for t in &mut w.tribes {

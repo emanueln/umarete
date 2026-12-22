@@ -262,7 +262,8 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
 /// their camp's palisade, then into training for war (driven by threat,
 /// ferocity, ambition and loyalty), and rest the remainder. Before any of that,
 /// a devout people give some of it to a monument (see `belief`), and their
-/// priest all of theirs: priests make no gear or walls and never train.
+/// priest all of theirs: priests make no gear or walls and never train. Nor do
+/// scribes, who have the records to keep (see `writing`).
 pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
     let my_id = world.tribe.id;
     let threat = world
@@ -288,11 +289,13 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         if !s0.alive || !s0.is_adult() {
             continue;
         }
-        let (smith, fighter, priest) = (specialists::is_smith(s0), specialists::is_fighter(s0), specialists::is_priest(s0));
+        let (smith, fighter) = (specialists::is_smith(s0), specialists::is_fighter(s0));
+        // Priests and scribes work with neither tools nor arms.
+        let clerk = specialists::is_priest(s0) || specialists::is_scribe(s0);
         // Specialists give their trade the time others spend finding food.
         let free = ((1.0 - w) * s0.working_month()).max(0.0) + specialists::trade_time(s0);
         // Those who are fed for it need nothing extra put by to work or train.
-        let reserve = if smith || fighter || priest { 0.0 } else { TRAIN_RESERVE };
+        let reserve = if smith || fighter || clerk { 0.0 } else { TRAIN_RESERVE };
         let is_farmer = !s0.fields.is_empty() || s0.partner.is_some_and(|p| !world.sim(p).fields.is_empty());
         let project = s0
             .project
@@ -302,7 +305,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
                     && (p.payer.is_none() || (world.sim(p.recipient).alive && world.tribe.members.contains(&p.recipient)))
             })
             .or_else(|| {
-                if smith || fighter || priest {
+                if smith || fighter || clerk {
                     return None;
                 }
                 Artifact::ALL
@@ -394,7 +397,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             && !s.is_bound(month)
             && s.starvation <= reserve
             && !fighter
-            && !priest
+            && !clerk
             && walls
             && camp != camp::NO_CAMP
             && knows_fort
@@ -405,7 +408,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             free_left -= fort_built;
         }
         let mut trained = 0.0f32;
-        if free_left > 0.0 && !priest && !s.is_bound(month) && !s.sits_out && s.starvation <= reserve {
+        if free_left > 0.0 && !clerk && !s.is_bound(month) && !s.sits_out && s.starvation <= reserve {
             let fights = culture::fights(s, division);
             let edge = (s.t(Trait::Ambition).max(s.t(Trait::Loyalty)) / 100.0).clamp(0.0, 1.0);
             let drive = if fighter { 1.0 } else { ((0.25 + 0.5 * ferocity + 0.5 * threat) * (0.4 + 0.6 * edge) * fights).clamp(0.0, 1.0) };
@@ -511,6 +514,7 @@ mod tests {
             tributaries: false,
             specialists: false,
             belief: false,
+            writing: false,
         };
         let mut w = World::new(cfg, 4);
         w.activate(0);

@@ -13,7 +13,8 @@
 //!
 //! Chiefs, and heads of networks much richer than most, take people on: smiths,
 //! who make things all month, fighters, who train and always turn out, and among
-//! the devout priests, who lead rites and raise monuments (see `belief`). They
+//! the devout priests, who lead rites and raise monuments (see `belief`). Under a
+//! chief, those who can write keep the records as scribes (see `writing`). They
 //! find no food of their own and live on what they are paid from the store, so
 //! when it runs down they go back to foraging, or take their household to a
 //! neighbouring tribe where someone can feed them.
@@ -30,8 +31,9 @@ use crate::rest;
 use crate::sim::{Sim, SimId};
 use crate::skills;
 use crate::social;
-use crate::tech::{self, Artifact};
+use crate::tech::{self, Artifact, Tech};
 use crate::world::{ChronicleKind, Tribe, World, people, person};
+use crate::writing;
 use rand::Rng;
 use std::collections::BTreeMap;
 
@@ -57,6 +59,8 @@ const RANK_FADE: f32 = 1.0 / 240.0;
 const WEALTHY_RANK: f32 = 0.6;
 /// And serving a faith.
 const PRIEST_RANK: f32 = 0.4;
+/// And keeping the records.
+const SCRIBE_RANK: f32 = 0.4;
 /// Share of the higher parent's rank that a child is born with.
 pub const INHERITED_RANK: f32 = 0.7;
 /// Months of food per person from which a network can feed someone who finds
@@ -95,7 +99,8 @@ const ADULTS_EACH: usize = 8;
 const HOSTILE: f32 = -0.1;
 /// Chance that someone there who could feed them takes them on, and what is
 /// added to it for a host as open to strangers as can be, for all the skill
-/// there is, and for a smith who can make what nobody in the tribe can.
+/// there is, and for a smith who can make what nobody in the tribe can, or a
+/// scribe where nobody can write.
 const WELCOME: f64 = 0.4;
 const WELCOME_OPEN: f64 = 0.3;
 const WELCOME_SKILL: f64 = 0.2;
@@ -116,6 +121,7 @@ pub enum Role {
     Smith,
     Fighter,
     Priest,
+    Scribe,
 }
 
 /// What came of all this, over a run.
@@ -126,6 +132,7 @@ pub struct Tally {
     pub smiths_hired: u32,
     pub fighters_hired: u32,
     pub priests_hired: u32,
+    pub scribes_hired: u32,
     /// Specialists let go because the food ran out, and for any other reason.
     pub shock_collapses: u32,
     pub let_go: u32,
@@ -279,6 +286,7 @@ pub fn update_strata(world: &mut World) {
         let within_reach = if chief == Some(id) { 1.0 } else if rich.contains(&id) { WEALTHY_RANK } else { 0.0 };
         let s = world.sim_mut(id);
         let within_reach = if is_priest(s) { PRIEST_RANK.max(within_reach) } else { within_reach };
+        let within_reach = if is_scribe(s) { SCRIBE_RANK.max(within_reach) } else { within_reach };
         if s.rank < within_reach {
             s.rank += RANK_GAIN * (within_reach - s.rank);
         } else if s.is_adult() {
@@ -377,6 +385,11 @@ pub fn is_priest(s: &Sim) -> bool {
     s.role == Some(Role::Priest)
 }
 
+/// Whether someone lives by keeping the records (see `writing`).
+pub fn is_scribe(s: &Sim) -> bool {
+    s.role == Some(Role::Scribe)
+}
+
 /// Whether someone fights in wars at all: priests never do, and some sit out
 /// of all fights for now.
 pub fn goes_to_war(s: &Sim) -> bool {
@@ -438,6 +451,8 @@ pub fn manage_retainers(world: &mut World) {
         let (Some(_), Some(employer)) = (s.role, s.retainer_of) else { continue };
         // People who no longer care much for rites feed nobody to lead them.
         let wanted = !is_priest(s) || belief::keeps_priests(&world.tribe);
+        // Nor is there anything to write down without a chief.
+        let wanted = wanted && (!is_scribe(s) || world.tribe.chiefdom);
         if s.alive && !s.is_bound(world.month) && world.tribe.chief != Some(id) && wanted && can_employ(world, &members, employer) {
             kept.entry(employer).or_default().push(id);
         } else {
@@ -446,13 +461,14 @@ pub fn manage_retainers(world: &mut World) {
         }
     }
     for (&employer, retainers) in &mut kept {
-        // The least use goes first: fighters, then a priest, then a smith. The
-        // truly devout keep their priest to the last.
-        let priests = if world.tribe.customs[culture::FAITH] >= belief::DEVOUT { 3 } else { 1 };
+        // The least use goes first: fighters, then a priest, then a scribe, then
+        // a smith. The truly devout keep their priest to the last.
+        let priests = if world.tribe.customs[culture::FAITH] >= belief::DEVOUT { 4 } else { 1 };
         retainers.sort_by(|&a, &b| {
             let use_of = |id: SimId| match world.sim(id) {
                 s if is_priest(s) => (priests, belief::calling(s)),
-                s => (if is_smith(s) { 2 } else { 0 }, s.combat_power()),
+                s if is_scribe(s) => (2, writing::learning(s)),
+                s => (if is_smith(s) { 3 } else { 0 }, s.combat_power()),
             };
             let (a, b) = (use_of(a), use_of(b));
             b.0.cmp(&a.0).then(b.1.total_cmp(&a.1))
@@ -512,6 +528,8 @@ fn hire(world: &mut World, members: &[SimId], kept: &BTreeMap<SimId, Vec<SimId>>
         let (smith, priest) = (smith.map(|id| (id, Role::Smith)), priest.map(|id| (id, Role::Priest)));
         // The truly devout look for a priest before anyone else.
         let first = if world.tribe.customs[culture::FAITH] >= belief::DEVOUT { priest.or(smith) } else { smith.or(priest) };
+        let scribe = || if has.iter().any(|&r| is_scribe(world.sim(r))) { None } else { best_scribe(world, members, employer) };
+        let first = first.or_else(|| scribe().map(|id| (id, Role::Scribe)));
         let chosen = first.or_else(|| best_fighter(world, members, employer).map(|id| (id, Role::Fighter)));
         let Some((id, role)) = chosen else { continue };
         take_on(world, employer, id, role);
@@ -538,6 +556,7 @@ pub fn take_on(world: &mut World, employer: SimId, id: SimId, role: Role) {
         Role::Smith => world.stats.specialists.smiths_hired += 1,
         Role::Fighter => world.stats.specialists.fighters_hired += 1,
         Role::Priest => world.stats.specialists.priests_hired += 1,
+        Role::Scribe => world.stats.specialists.scribes_hired += 1,
     }
 }
 
@@ -599,6 +618,20 @@ fn best_priest(world: &World, members: &[SimId], employer: SimId) -> Option<SimI
         .collect();
     let calling = |id: SimId| belief::calling(world.sim(id));
     fed_first(world, able).into_iter().reduce(|a, b| if calling(b) > calling(a) { b } else { a })
+}
+
+/// Whoever is best suited to keep the records, of those who can write. Only a
+/// chief's people have any to keep.
+fn best_scribe(world: &World, members: &[SimId], employer: SimId) -> Option<SimId> {
+    if !world.cfg.writing || !world.tribe.chiefdom {
+        return None;
+    }
+    let able: Vec<SimId> = candidates(world, members, employer)
+        // Work begun for others is finished first.
+        .filter(|&id| writing::literate(world.sim(id)) && world.sim(id).project.is_none_or(|p| p.payer.is_none()))
+        .collect();
+    let learning = |id: SimId| writing::learning(world.sim(id));
+    fed_first(world, able).into_iter().reduce(|a, b| if learning(b) > learning(a) { b } else { a })
 }
 
 /// The strongest whom custom lets fight.
@@ -676,6 +709,7 @@ fn opening(world: &World, tribe: &Tribe, id: SimId, role: Role) -> Option<SimId>
         Role::Smith => crafts(world, id).next().is_some(),
         Role::Fighter => culture::fights(world.sim(id), tribe.customs[culture::DIVISION]) > 0.0,
         Role::Priest => world.cfg.belief && belief::wants_priests(tribe),
+        Role::Scribe => world.cfg.writing && tribe.chiefdom && writing::literate(world.sim(id)),
     };
     if tribe.outcast.is_some() || !of_use {
         return None;
@@ -690,7 +724,7 @@ fn opening(world: &World, tribe: &Tribe, id: SimId, role: Role) -> Option<SimId>
         .into_iter()
         .filter(|&e| {
             let theirs = || retained.iter().filter(|s| s.retainer_of == Some(e));
-            // One smith is enough for anyone, and one priest.
+            // One smith is enough for anyone, and one priest, and one scribe.
             can_feed_more(world, tribe, &members, e, theirs().count()) && !(role != Role::Fighter && theirs().any(|s| s.role == Some(role)))
         })
         .reduce(|x, y| if reserve(world, y) > reserve(world, x) { y } else { x })
@@ -704,6 +738,7 @@ fn welcome(world: &World, tribe: &Tribe, employer: SimId, id: SimId, role: Role)
         Role::Fighter => s.skills[skills::FIGHTING],
         // They are judged by how devout they are, and how well thought of.
         Role::Priest => (belief::calling(s) + standing(s) / RANK_STANDING).min(1.0),
+        Role::Scribe => writing::learning(s),
     };
     let creed = match role {
         Role::Priest if s.faith == tribe.faith => WELCOME_FAITH,
@@ -711,7 +746,11 @@ fn welcome(world: &World, tribe: &Tribe, employer: SimId, id: SimId, role: Role)
         _ => 0.0,
     };
     let known = tribe.members.iter().map(|&m| world.sim(m)).filter(|s| s.alive).fold(0, |all, s| all | s.knows);
-    let new_craft = role == Role::Smith && crafts(world, id).any(|a| !tech::knows(known, a.tech()));
+    let new_craft = match role {
+        Role::Smith => crafts(world, id).any(|a| !tech::knows(known, a.tech())),
+        Role::Scribe => !tech::knows(known, Tech::Writing),
+        _ => false,
+    };
     let chance = WELCOME
         + WELCOME_OPEN * intertribal::openness(world, employer)
         + WELCOME_SKILL * skill as f64
@@ -732,6 +771,7 @@ fn enter_abroad(world: &mut World, (a, b): (usize, usize), household: &[SimId], 
         Role::Smith => "smith",
         Role::Fighter => "fighter",
         Role::Priest => "priest",
+        Role::Scribe => "scribe",
     };
     let text = format!("{}, a {trade} of the {}, went to serve {} of the {}", person(id), people(from), person(employer), people(to));
     world.chronicle(ChronicleKind::Tribe, 1, from, text);
@@ -779,7 +819,6 @@ mod tests {
     use crate::network;
     use crate::politics::ElectionMethod;
     use crate::social::Factions;
-    use crate::tech::Tech;
     use crate::world::Config;
 
     /// Everything on but specialists. Later additions belong here switched off.
@@ -820,6 +859,7 @@ mod tests {
             tributaries: true,
             specialists: false,
             belief: false,
+            writing: false,
         }
     }
 
@@ -960,7 +1000,7 @@ mod tests {
     }
 
     fn a_field(cell: usize) -> crate::farm::Field {
-        crate::farm::Field { cell, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None }
+        crate::farm::Field { cell, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 }
     }
 
     #[test]

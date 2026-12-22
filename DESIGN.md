@@ -341,7 +341,9 @@ grain off along with the stores, to their leader's own granary.
 
 **Fields belong to the household** that works them. When their holder dies they
 go, with the grain, to the partner if there are children still to raise, else to
-the eldest adult child, the partner, or the patron. Plots on land that changes
+the eldest adult child, the partner, or the patron. Where the tribe keeps records,
+a field has a title: it can lie fallow for one sowing season without being lost,
+and be sold for food (see Writing and property). Plots on land that changes
 hands, or that their holder moves away from, go back to the wild. A tribe doesn't
 abandon a farmed parcel when it shifts its range, and what its fields yield
 counts towards how many people its land feeds.
@@ -1040,9 +1042,9 @@ selection on men (for strength, say) acts on women equally.
 
 ## Technology
 
-Techniques are known by individuals, not tribes. There are sixteen: nine at
+Techniques are known by individuals, not tribes. There are seventeen: nine at
 the hunter-gatherer level, two that make farming possible, animal husbandry, three heavy war
-crafts built over months of free time, and camp fortifications.
+crafts built over months of free time, camp fortifications and writing.
 
 Knowing a technique is the skill to make and use its products, not the thing
 itself. The spear-thrower, bow, nets, grinding stone and sewn clothing must
@@ -1070,6 +1072,7 @@ from the land itself.
 | cultivation | grinding stone | The household can farm (see Farming) |
 | animal husbandry | spear-thrower, cordage | The household can keep animals (see Herding) |
 | granaries | cultivation | The household's grain spoils at 1% a month |
+| writing | granaries | Those who know it can keep records, as scribes under a chief (see Writing and property). Only worked out in a chiefdom |
 | shield | cordage | Heavy war gear (1.5 months free time, 0.5 food): +20% combat power while held |
 | armor | sewn clothing | Heavy war gear (2.5 months free time, 0.9 food): +30% combat power while held |
 | bronze weapon | grinding stone, smoking and drying | Heavy war gear (4.0 months free time, 1.5 food): +50% combat power while held |
@@ -1101,6 +1104,9 @@ the simulation to answer. It is aimed
 at a random technique the sim doesn't know but could (its prerequisites known),
 and succeeds with a chance of `0.00006 × ease × (inventiveness / 50)²`. At ease 1 and
 inventiveness 50, about one in thirty-five of those who tinkered all their life get there.
+Writing is aimed at apart from the rest: it has its own roll, on top of the others
+and at the same odds, for a tinkerer who knows granaries in a tribe that is a
+chiefdom (any tribe under `--no-specialists`).
 How easy a technique is roughly follows when people really came to it:
 
 | Ease | Techniques | Half of worlds had it by year |
@@ -1111,6 +1117,7 @@ How easy a technique is roughly follows when people really came to it:
 | 2 | spear-thrower; granaries | 65, 55; 753, 869 |
 | 1.5 | shield; nets | 179, 284; 198, 286 |
 | 1 | fortifications; bow | 435, 325; 356, 488 |
+| 0.7 | writing (in a chiefdom only) | not in these runs |
 | 0.5 | cultivation; animal husbandry; armor | 420, 594; 379, 601; 665, 746 |
 | 0.15 | bronze weapon | never in 1,000, 936 |
 
@@ -1557,8 +1564,8 @@ splits.
 ### Specialists
 
 A chief, or the head of a wealthy network, can take people on who find no food of
-their own: **smiths**, **standing fighters** and, among the devout, **priests**
-(see Belief). Each is paid **1.15 months** of
+their own: **smiths**, **standing fighters**, among the devout **priests**
+(see Belief) and, in a chiefdom, **scribes** (see Writing and property). Each is paid **1.15 months** of
 food a month (what an adult eats, and the upkeep of their tools or training), or,
 if more, what they need to eat plus the 0.12 that a full month's training costs,
 so that big fighters don't starve. The pay comes from their employer's store, or
@@ -1581,7 +1588,10 @@ tribe takes on at most one specialist for every 8 adults. The employer picks
 from those who camp with them: a smith first, if they have none, being the best
 hand at crafts who knows how to make something; then a priest, if they have none
 and the tribe's devotion is at least 0.3, being whoever of the tribe's faith is
-most given to it; and otherwise the strongest person custom lets fight. A tribe
+most given to it; then a scribe, if they have none and the tribe is a chiefdom,
+being whoever can write and is best suited to it (the mean of inventiveness,
+tradition and loyalty), with no paid work still to finish; and otherwise the
+strongest person custom lets fight. A tribe
 with devotion of 0.6 or more looks for a priest before a smith. Anyone not going hungry is picked before someone who
 is. Nobody is taken who is chief, leads a gang, has specialists of their own, is
 sitting out of fights, is the only parent of small children, or, as a fighter,
@@ -1589,9 +1599,10 @@ still has paid work to finish.
 
 An employer whose store and grain fall below **2.5 months** per specialist lets
 them go one at a time: fighters first, the weakest before the rest, then a priest,
-then a smith, though a tribe with devotion of 0.6 or more keeps its priest to the
+then a scribe, then a smith, though a tribe with devotion of 0.6 or more keeps its priest to the
 last. So a bad season can empty the chief's household of them at once. A priest is
-also let go when the tribe's devotion falls below 0.2. A specialist is also
+also let go when the tribe's devotion falls below 0.2, and a scribe when the
+tribe is no longer a chiefdom. A specialist is also
 released if either of the two dies, is taken captive or leaves the tribe, or if
 the specialist becomes chief. Whoever is released goes back to finding their own
 food (farming, herding or foraging, as their tribe does), as good at it as they
@@ -1607,9 +1618,12 @@ better), richest first, asking in each the eligible employer with the most food.
 That employer needs room and surplus by the same rules as for their own people.
 A smith must know how to make something and won't be taken where the employer
 already has one, and a fighter must be allowed to fight by the host's custom.
+A scribe needs a host that is a chiefdom and an employer without one already,
+and takes their literacy with them, as anyone who moves takes what they know.
 The chance of being accepted starts at 40%, plus up to 30% for the employer's
-openness to strangers, up to 20% for the newcomer's skill, and 30% for a smith
-who brings a craft nobody in the host tribe knows. A priest asks only where
+openness to strangers, up to 20% for the newcomer's skill (for a scribe, how
+suited they are), and 30% for a smith
+who brings a craft nobody in the host tribe knows, or a scribe where nobody can write. A priest asks only where
 people care for rites, tribes of their own faith first and then the most devout,
 and is 25 points likelier to be taken on there, or 25 less likely under another
 faith, judged by their devotion and rank rather than skill.
@@ -1635,10 +1649,15 @@ fields stay with heirs at home, and their herds come along.
   rank towards 0.4. They join no war party, don't turn out to defend the tribe
   and are not called up in a tributary's levy (`specialists::goes_to_war`),
   though at home they still take sides in claims and challenges.
+- A **scribe** keeps the records (see Writing and property). Like a priest they
+  make no gear or walls and never train, and they build no monuments. Like a
+  smith they turn out to fight as anyone does, with no duty beyond that. They grow
+  in rank towards 0.4.
 
-`--no-specialists` turns off all three of these: a chief needs no surplus, nobody
-has rank, and everyone finds their own food. The most devout then lead rites and
-monuments in their spare time.
+`--no-specialists` turns off surplus chiefdoms, rank and specialists: a chief
+needs no surplus, nobody has rank, and everyone finds their own food. The most
+devout then lead rites and monuments in their spare time, and those who can write
+keep the records between them.
 
 ## Food policy and tribute
 
@@ -1693,10 +1712,112 @@ prestige; a refusal adds to the parent's grievance as much as the child lacks.
 
 `--policy` forces one policy on every head for experiments.
 
+### Writing and property
+
+Writing is a technique (see Technology): it spreads by teaching like any other,
+and is lost when nobody alive knows it. What matters is that somebody keeps
+records. Each tribe has `records`, from 0 (none) to 1 (complete and up to date),
+updated monthly:
+
+- With specialists, a grown **scribe** who can write, is in service and is not
+  tied up adds 1/24, so records are complete after two years.
+- With `--no-specialists`, the adults who can write keep them together: a month
+  adds 1/24 times their share of the tribe's adults, up to 0.7. No chiefdom is
+  needed for the keeping.
+- A month with nobody to keep them takes 1/48 off: complete records are gone in
+  four years. Outcast bands keep none, and a band that splits off starts at 0.
+
+So losing the scribes, or every knower, does not end things at once: what follows
+weakens as the records age. Write `r` for `records`:
+
+- **Far camps**: tribute lost to distance (see Camps) shrinks, the 0.1 per parcel
+  beyond the first becoming `0.1 × (1 - 0.75 r)`. Distance also adds less to the chance that a
+  head defies a judge: 25% per step becomes `25% × (1 - 0.5 r)`.
+- **Credit**: the limit on borrowing from a network's store is multiplied by
+  `1 + 0.6 r`.
+- **Debts**: when a debtor dies, before anyone inherits, or leaves for another
+  network, `r` of the debt is paid to the head of their old network, as far as
+  their store and grain go. The same is collected from those who leave the tribe
+  of their own accord (marriage abroad, emigration, exile, a specialist moving to
+  a new employer), but not from captives or ransomed ones. What is left is
+  written off. Someone who leaves a network still owing loses credit in
+  proportion to the share of the debt left unpaid, so paying most of it costs
+  little (with `--no-writing`, all credit is lost).
+
+**Titles**: in a month when records are kept and stand at 0.4 or more, every
+field in use on the tribe's land gets a title. Below 0.4 no new titles are given
+but old ones stand, and below 0.2 all lapse. They are also void when the tribe is
+conquered, and on land brought over by a tribe that joins another: what their
+records said means nothing there.
+
+- A titled field can lie **fallow** for one sowing season and still be the
+  household's (one without a title goes back to the wild at once). Left bare a
+  second season running, it goes too. A fallow field grows nothing and no seed is
+  set aside for it. A household shifting off worn ground leaves its fallow titled
+  fields where they are.
+- **Sales**: while records stand at 0.4 or more, at each of the two sowing months
+  a household that is hungry, without enough to eat this month, or owes 1.5 or
+  more may sell unsown titled plots, at 3 food a plot. It offers only as many as
+  cover what it lacks or owes (at least one), and at most 2 a month across all
+  buyers. A buyer is the richest household head in the tribe who would work more
+  land, can reach it, and can pay while keeping their seed and 4 months of food;
+  they take no more plots than they want and can pay for. The money first clears
+  the seller's debt, unless their family is hungry. A tribe's first sale and
+  sales of 2 plots are chronicled.
+- **Land tax**: when tribute is collected, a member of another head's network
+  with titled plots also pays the chief 0.5% per titled plot (at most 5%) of what
+  they hold beyond 6 months of food and their seed, times the share of tribute
+  their head pays. A hungry family pays nothing. As with tribute, the chief's own
+  network pays none.
+
+- **Disputes** over fields go before a judge, where a title is documentary proof
+  (see Crime).
+
+For both, the food a network head keeps back (4 months to buy, 6 untaxed) covers
+everyone who eats from their store, not just their family.
+
+`--no-writing` turns all of it off: nobody works writing out, and there are no
+scribes, records, titles, sales, land tax or land disputes.
+
 ## Crime
 
 Two things are crimes: **theft**, and hurting or killing someone over a
-**grudge**. There is no gene for either.
+**grudge**. There is no gene for either. Quarrels over land also go before a
+judge (below).
+
+### Land disputes
+
+Someone may claim a plot of a field that another household works. Claimants are
+household heads who know cultivation and work fields of their own, and the plot
+must be near where they camp. There are two motives:
+
+- **Inheritance**: when a farmer's land passes to an heir, it is noted, and at
+  the next crime stage the dead's close kin who farm nearby, outside the heir's
+  household, may claim one of the plots the heir got (base chance 30%). At most
+  one of them goes through with it.
+- **Encroachment**: once a year, before sowing, a farmer may claim a
+  neighbour's plot that is at least 1.2 times better for them than both their
+  own worst plot and the best open ground (base chance 10%).
+
+The base chance is multiplied by twice the claimant's ambition (as a share of
+100), and held back by any bond with the holder and by how little they dare cross
+them (see Bosses). Land disputes need both writing and crime: `--no-writing` or
+`--no-crime` stops them.
+
+The claimant takes the plot, and the holder takes the matter to the judge. With
+no title, it is one word against another: the evidence convinces 50% of the time,
+and favouritism counts in full. With a title, and records at 0.4 or more (`r`),
+the claim is made only `1 - 0.5 r` times as often,
+the evidence convinces 95% of the time, and the judge's ties to the accused, as
+kin, crew mate or through their boss, count only `1 - r` as much. A conviction
+gives the holder back the very plot that was taken. The sentence is at most 0.6,
+so nobody is exiled or put to death over a boundary, and a beating then kills
+nobody.
+
+Nobody judges a chief, title or no title: if the chief is the claimant, the
+holder gets the plot back only if their side is the stronger. A chief who is the
+holder judges the case themself. Strength also decides between households with no
+boss in common.
 
 ### Theft
 
@@ -1956,7 +2077,9 @@ the last theft it was sent on (`Job`). Only the last is kept, so when time runs 
 thefts, not all.
 
 A tribe's panel also shows whether it is a chiefdom and how much it has put by,
-its smiths and fighters, and how unequally food is held among its adults.
+its smiths, fighters and scribes, how complete its records are, how many plots are
+held with and without a title (see Writing and property), and how unequally food
+is held among its adults.
 
 A monument is drawn as a small trilithon in a corner of its parcel, faded while
 it is being built or has fallen into disrepair, and gold-capped when whole (one

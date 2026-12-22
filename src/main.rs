@@ -86,6 +86,9 @@ struct Cli {
     /// Nothing is sacred: no faiths, taboos, rites, priests or monuments.
     #[arg(long)]
     no_belief: bool,
+    /// Nobody works out how to write: no scribes, ledgers or titles to land.
+    #[arg(long)]
+    no_writing: bool,
     /// Big tribes hold together as well as small ones, custom alone picks the
     /// next chief from the last one's people, and nobody leaves over it.
     #[arg(long)]
@@ -179,6 +182,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         // The dead lie at the camps.
         ancestors: !cli.no_ancestors && !cli.no_camps,
         belief: !cli.no_belief,
+        writing: !cli.no_writing,
         breakups: !cli.no_breakups,
         joining: !cli.no_joining,
         outcasts: !cli.no_outcasts && !cli.no_camps,

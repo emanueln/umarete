@@ -27,6 +27,7 @@ use crate::sim::{Sim, SimId, ages};
 use crate::social;
 use crate::tech::{self, Artifact, Tech};
 use crate::world::{ChronicleKind, World, people, person};
+use crate::writing;
 use rand::Rng;
 use rand::seq::SliceRandom;
 
@@ -48,6 +49,10 @@ pub struct Field {
     pub manure: f32,
     /// Condition of its soil, from 0 worn out to 1 fresh, if that counts.
     pub soil: Option<f32>,
+    /// Whether the tribe's records say whose it is (see `writing`).
+    pub titled: bool,
+    /// Sowing seasons in a row it has been left bare, where anyone keeps count.
+    pub fallow: u8,
 }
 
 /// Old fields on a parcel, going back to the wild.
@@ -70,8 +75,14 @@ impl Field {
     }
 
     /// People it would feed on average land in an average year, as last sown.
+    /// One left fallow feeds nobody.
     pub fn worth(&self) -> f32 {
-        self.plots as f32 * self.seed * self.density * self.richness()
+        if self.fallow > 0 { 0.0 } else { self.plots as f32 * self.seed * self.density * self.richness() }
+    }
+
+    /// Whether two pieces on one parcel are the same but for their size.
+    pub(crate) fn matches(&self, other: &Field) -> bool {
+        Field { plots: other.plots, ..*self } == *other
     }
 }
 
@@ -144,6 +155,9 @@ const FIELD_LEARN: f64 = 0.03;
 const RESERVE_MONTHS: u32 = 2;
 /// Months of food each adult of a household driven out can carry.
 const CARRIED_GRAIN: f32 = 2.0;
+/// Seasons in a row for which a field with a title may lie bare before it goes
+/// back to the wild. One without goes at once.
+const FALLOW_KEPT: u8 = 1;
 /// Share of grain lost each month in a granary, against `spoilage` without.
 const GRANARY_SPOILAGE: f32 = 0.01;
 /// What each founder of a tribe that arrives farming has: plots, the soil in
@@ -268,7 +282,7 @@ pub fn start_farming(world: &mut World, t: usize) {
             // Nearest the camp and most fertile first, on to the next parcel when one is full.
             let Some(cell) = best_open(world) else { break };
             let plots = left.min(world.land.room(cell));
-            let mut field = Field { cell, plots, sown, growth: 0.0, seed: FOUNDING_SEED, density: 1.0, manure: 0.0, soil };
+            let mut field = Field { cell, plots, sown, growth: 0.0, seed: FOUNDING_SEED, density: 1.0, manure: 0.0, soil, titled: false, fallow: 0 };
             let month = camp::field_walk(world, cell) * field.richness() * crop_yield(world.land.fertility[cell], world.land.weather[cell]);
             field.growth = sown.unwrap_or(0) as f32 * month / GROWING as f32;
             world.land.plots[cell] += plots;
@@ -399,6 +413,10 @@ pub fn farm_stage(world: &mut World) {
         }
         world.sim_mut(id).farming = 0.0;
     }
+    let last = local == (SOWING + 1) % 12;
+    if local == SOWING || last {
+        writing::land_market(world);
+    }
     for &id in &members {
         let Some(adults) = household(world, id) else { continue };
         world.tribe.camp = world.sim(id).camp;
@@ -408,10 +426,13 @@ pub fn farm_stage(world: &mut World) {
             let grain = std::mem::take(&mut world.sim_mut(p).grain);
             take_over(world, id, fields, grain, world.sim(p).seed);
         }
-        if (local == SOWING || local == (SOWING + 1) % 12) && world.sim(id).fields.iter().all(|f| f.sown.is_none()) {
+        if (local == SOWING || last) && world.sim(id).fields.iter().all(|f| f.sown.is_none()) {
             ask_a_farmer(world, &adults, &members);
             seek_seed(world, &adults, &members);
             plan(world, &adults, local != SOWING);
+        }
+        if last {
+            count_fallow(world, id);
         }
         work(world, &adults);
         dung(world, id);
@@ -544,22 +565,33 @@ pub fn add_grain(s: &mut Sim, grain: f32, seed: f32) {
 
 /// Decide how much to farm this year, then clear or give up land and sow.
 /// Fields a household has no seed for by the `last` month of sowing are given up.
+/// Those it has a title to lie bare for a season instead.
 fn plan(world: &mut World, adults: &[SimId], last: bool) {
+    let mut bare = Vec::new();
+    decide(world, adults, last, &mut bare);
+    world.sim_mut(adults[0]).fields.extend(bare);
+}
+
+/// `bare` gets the fields to leave unsown.
+fn decide(world: &mut World, adults: &[SimId], last: bool, bare: &mut Vec<Field>) {
     let head = adults[0];
-    let moved = if world.cfg.soil { shift(world, adults) } else { 0 };
+    let moved = if world.cfg.soil { shift(world, adults, bare) } else { 0 };
     let held: u32 = world.sim(head).fields.iter().map(|f| f.plots).sum();
     let wanted = wanted_plots(world, adults);
     if wanted < held {
-        abandon(world, head, held - wanted);
+        abandon(world, head, held - wanted, bare);
     } else {
         let spare = (seed_at_hand(world, adults) as u32).saturating_sub(held);
         clear(world, head, (wanted - held).min(CLEAR_PER_YEAR - moved).min(spare));
     }
     if !sow(world, adults) {
         if last {
-            abandon(world, head, u32::MAX);
+            abandon(world, head, u32::MAX, bare);
         }
         return;
+    }
+    if holds_title(world.sim(head)) {
+        tidy(&mut world.sim_mut(head).fields);
     }
     if world.stats.first_farm.is_none() {
         world.stats.first_farm = Some((world.month / 12, world.tribe.name.clone()));
@@ -570,8 +602,9 @@ fn plan(world: &mut World, adults: &[SimId], last: bool) {
 }
 
 /// Leave the most worn plots for better ground, if there is any in reach.
-/// Returns how many: no more than can be cleared in a year.
-fn shift(world: &mut World, adults: &[SimId]) -> u32 {
+/// Returns how many: no more than can be cleared in a year. Those with a title
+/// are kept to lie `bare`, and one that lies so already is left alone.
+fn shift(world: &mut World, adults: &[SimId], bare: &mut Vec<Field>) -> u32 {
     let head = adults[0];
     let seed = seed_of(world.sim(head));
     for f in &world.sims[head as usize].fields {
@@ -584,7 +617,7 @@ fn shift(world: &mut World, adults: &[SimId]) -> u32 {
         let there = crop_on(world, adults, seed, cell, soil);
         let crop = |f: &Field| crop_on(world, adults, seed, f.cell, f.soil.unwrap_or(USUAL_SOIL));
         let fields = &world.sim(head).fields;
-        let Some((worst, here)) = fields.iter().enumerate().map(|(i, f)| (i, crop(f))).min_by(|a, b| a.1.total_cmp(&b.1)) else { break };
+        let Some((worst, here)) = fields.iter().enumerate().filter(|(_, f)| f.fallow == 0).map(|(i, f)| (i, crop(f))).min_by(|a, b| a.1.total_cmp(&b.1)) else { break };
         if there <= BETTER * here.max(0.0) {
             break;
         }
@@ -593,7 +626,7 @@ fn shift(world: &mut World, adults: &[SimId]) -> u32 {
         world.stats.plots_moved[dunged as usize] += n;
         // Clear first, so as not to take the same ground back.
         clear(world, head, n);
-        give_up(world, head, worst, n);
+        leave(world, head, worst, n, bare);
         moved += n;
     }
     moved
@@ -636,7 +669,7 @@ fn sow(world: &mut World, adults: &[SimId]) -> bool {
     let seed = (own * quality + gathered * WILD_SEED) / sown;
     world.stats.seed_sown += sown as f64;
     for f in &mut world.sim_mut(head).fields {
-        (f.sown, f.growth, f.seed, f.density) = (Some(0), 0.0, seed, sown / needed);
+        (f.sown, f.growth, f.seed, f.density, f.fallow) = (Some(0), 0.0, seed, sown / needed, 0);
     }
     true
 }
@@ -673,6 +706,11 @@ fn seek_seed(world: &mut World, adults: &[SimId], members: &[SimId]) {
 /// the place of, enough to grow all it needs, and never fewer than those it
 /// holds that still pay. No more than its adults can tend.
 fn wanted_plots(world: &World, adults: &[SimId]) -> u32 {
+    wanted_with(world, adults, None)
+}
+
+/// The same, if they could also have a plot of the soil given on a parcel.
+fn wanted_with(world: &World, adults: &[SimId], offered: Option<(usize, f32)>) -> u32 {
     if !knows_how(world, adults) {
         return 0;
     }
@@ -680,7 +718,7 @@ fn wanted_plots(world: &World, adults: &[SimId]) -> u32 {
     // Land they already work, or else the best they could clear.
     let good = |x: &(usize, f32)| near_fertility(world, x.0) * condition(x.1);
     let spots = head.fields.iter().map(|f| (f.cell, f.soil.unwrap_or(USUAL_SOIL)));
-    let best = spots.chain(best_open(world).map(|c| (c, open_soil(world, c)))).max_by(|a, b| good(a).total_cmp(&good(b)));
+    let best = spots.chain(best_open(world).map(|c| (c, open_soil(world, c)))).chain(offered).max_by(|a, b| good(a).total_cmp(&good(b)));
     let Some(best) = best else { return 0 };
     let crop = |(cell, soil): (usize, f32)| crop_on(world, adults, seed_of(head), cell, soil);
     if !pays(world, adults, crop(best)) {
@@ -744,21 +782,138 @@ fn clear(world: &mut World, id: SimId, mut plots: u32) {
         world.stats.plots_cleared += n;
         plots -= n;
         let fields = &mut world.sim_mut(id).fields;
-        // Worn plots are kept apart from fresh ones.
-        let alike = |f: &Field| f.soil.zip(soil).is_none_or(|(a, b)| (a - b).abs() < 0.1);
+        // Worn plots are kept apart from fresh ones, and those with a title from
+        // those without.
+        let alike = |f: &Field| !f.titled && f.fallow == 0 && f.soil.zip(soil).is_none_or(|(a, b)| (a - b).abs() < 0.1);
         match fields.iter_mut().find(|f| f.cell == cell && f.sown.is_none() && alike(f)) {
             Some(f) => {
                 f.soil = f.soil.zip(soil).map(|(a, b)| (a * f.plots as f32 + b * n as f32) / (f.plots + n) as f32);
                 f.manure *= f.plots as f32 / (f.plots + n) as f32;
                 f.plots += n;
             }
-            None => fields.push(Field { cell, plots: n, sown: None, growth: 0.0, seed, density: 1.0, manure: 0.0, soil }),
+            None => fields.push(Field { cell, plots: n, sown: None, growth: 0.0, seed, density: 1.0, manure: 0.0, soil, titled: false, fallow: 0 }),
         }
     }
 }
 
-/// Let plots go back to the wild, the poorest first.
-fn abandon(world: &mut World, id: SimId, mut plots: u32) {
+/// How many more plots a household would work if it could have some of this field,
+/// looking from where its head camps.
+pub(crate) fn short_of(world: &mut World, id: SimId, field: &Field) -> u32 {
+    let Some(adults) = household(world, id) else { return 0 };
+    let home = world.sim(id).camp;
+    let camp = std::mem::replace(&mut world.tribe.camp, home);
+    let within = camp::field_walk(world, field.cell) > 0.0;
+    let wanted = if within { wanted_with(world, &adults, Some((field.cell, field.soil.unwrap_or(USUAL_SOIL)))) } else { 0 };
+    world.tribe.camp = camp;
+    wanted.saturating_sub(world.sim(id).fields.iter().map(|f| f.plots).sum())
+}
+
+/// Those of some fields that are clearly better, for a farmer, than both the
+/// worst plot they have and the best ground they could clear.
+pub(crate) fn prime(world: &mut World, id: SimId, fields: &[(SimId, Field)]) -> Vec<(SimId, Field)> {
+    let Some(adults) = household(world, id) else { return Vec::new() };
+    let home = world.sim(id).camp;
+    let camp = std::mem::replace(&mut world.tribe.camp, home);
+    let seed = seed_of(world.sim(id));
+    let crop = |f: &Field| crop_on(world, &adults, seed, f.cell, f.soil.unwrap_or(USUAL_SOIL));
+    let own = world.sim(id).fields.iter().map(crop).min_by(f32::total_cmp);
+    let better = own.map_or(Vec::new(), |own| {
+        let open = best_open(world).map_or(0.0, |c| crop_on(world, &adults, seed, c, open_soil(world, c)));
+        let bar = BETTER * own.max(open).max(0.0);
+        fields.iter().copied().filter(|(_, f)| crop(f) > bar).collect()
+    });
+    world.tribe.camp = camp;
+    better
+}
+
+/// Whether the active tribe is about to sow.
+pub(crate) fn before_sowing(world: &World) -> bool {
+    local_month(world) == SOWING
+}
+
+/// Food it takes to sow a household's fields.
+pub(crate) fn seed_for(s: &Sim) -> f32 {
+    s.fields.iter().map(|f| f.plots as f32 * SEED_PER_PLOT).sum()
+}
+
+/// Take some plots out of someone's field, still cleared and as they are.
+pub(crate) fn carve(world: &mut World, id: SimId, field: usize, plots: u32) -> Field {
+    let fields = &mut world.sim_mut(id).fields;
+    let piece = Field { plots: plots.min(fields[field].plots), ..fields[field] };
+    fields[field].plots -= piece.plots;
+    if fields[field].plots == 0 {
+        fields.remove(field);
+    }
+    piece
+}
+
+/// Someone gets plots as they are, next to any just like them that they have.
+pub(crate) fn hand_over(world: &mut World, id: SimId, piece: Field) {
+    let fields = &mut world.sim_mut(id).fields;
+    match fields.iter_mut().find(|f| f.cell == piece.cell && f.matches(&piece)) {
+        Some(f) => f.plots += piece.plots,
+        None => fields.push(piece),
+    }
+}
+
+/// These very plots change hands, if `from` has them.
+pub(crate) fn pass_on(world: &mut World, from: SimId, to: SimId, piece: Field) {
+    if let Some(field) = world.sim(from).fields.iter().position(|f| f.matches(&piece)) {
+        let piece = carve(world, from, field, piece.plots);
+        hand_over(world, to, piece);
+    }
+}
+
+/// Whether someone holds any land by title.
+fn holds_title(s: &Sim) -> bool {
+    s.fields.iter().any(|f| f.titled)
+}
+
+/// Freshly sown pieces of one parcel, alike in title and soil, become one field.
+fn tidy(fields: &mut Vec<Field>) {
+    let mut whole: Vec<Field> = Vec::with_capacity(fields.len());
+    for f in fields.drain(..) {
+        let near = |a: Option<f32>, b: Option<f32>| a.zip(b).is_none_or(|(a, b)| (a - b).abs() < 0.1);
+        match whole.iter_mut().find(|w| w.cell == f.cell && w.titled == f.titled && w.sown == f.sown && near(w.soil, f.soil)) {
+            Some(w) => {
+                let all = (w.plots + f.plots) as f32;
+                let mean = |a: f32, b: f32| (a * w.plots as f32 + b * f.plots as f32) / all;
+                (w.soil, w.manure) = (w.soil.zip(f.soil).map(|(a, b)| mean(a, b)), mean(w.manure, f.manure));
+                w.plots += f.plots;
+            }
+            None => whole.push(f),
+        }
+    }
+    *fields = whole;
+}
+
+/// Sowing is over: count another season for a household's fields left bare, and
+/// let go of those with a title that have been so for too long.
+fn count_fallow(world: &mut World, id: SimId) {
+    if !holds_title(world.sim(id)) {
+        return;
+    }
+    for f in world.sim_mut(id).fields.iter_mut().filter(|f| f.sown.is_none()) {
+        f.fallow = f.fallow.saturating_add(1);
+    }
+    while let Some(i) = world.sim(id).fields.iter().position(|f| f.titled && f.sown.is_none() && f.fallow > FALLOW_KEPT) {
+        give_up(world, id, i, world.sim(id).fields[i].plots);
+    }
+}
+
+/// Stop working some plots of one field. They go back to the wild, unless
+/// there is a title to them: then they are put with those to lie `bare`.
+fn leave(world: &mut World, id: SimId, field: usize, plots: u32, bare: &mut Vec<Field>) {
+    let f = world.sim(id).fields[field];
+    if f.titled && f.fallow <= FALLOW_KEPT {
+        bare.push(carve(world, id, field, plots));
+    } else {
+        give_up(world, id, field, plots);
+    }
+}
+
+/// Stop working plots, the poorest first (see `leave`).
+fn abandon(world: &mut World, id: SimId, mut plots: u32, bare: &mut Vec<Field>) {
     let mut fields = std::mem::take(&mut world.sim_mut(id).fields);
     let good = |f: &Field| world.land.fertility[f.cell] * f.soil.map_or(1.0, condition);
     fields.sort_by(|a, b| good(b).total_cmp(&good(a)));
@@ -766,7 +921,7 @@ fn abandon(world: &mut World, id: SimId, mut plots: u32) {
     while plots > 0 {
         let Some(last) = world.sim(id).fields.len().checked_sub(1) else { break };
         let n = plots.min(world.sim(id).fields[last].plots);
-        give_up(world, id, last, n);
+        leave(world, id, last, n, bare);
         plots -= n;
     }
 }
@@ -779,7 +934,9 @@ fn give_up(world: &mut World, id: SimId, field: usize, plots: u32) {
     let land = &mut world.land;
     land.plots[f.cell] = land.plots[f.cell].saturating_sub(plots);
     let crops = &mut land.crops[f.cell];
-    *crops = (*crops - plots as f32 * f.seed * f.density * f.richness()).max(0.0);
+    if f.fallow == 0 {
+        *crops = (*crops - plots as f32 * f.seed * f.density * f.richness()).max(0.0);
+    }
     lay_down(land, f.cell, plots, f.soil);
     if f.plots == 0 {
         world.sim_mut(id).fields.remove(field);
@@ -882,7 +1039,8 @@ pub fn rations(world: &mut World, members: &[SimId]) -> Vec<f32> {
             let family = family(world, id);
             let hungry = if family.iter().any(|&f| world.sim(f).starvation > 0.0) { family.iter().map(|&f| food::need(world, f)).sum() } else { 0.0f32 };
             let s = world.sim_mut(id);
-            let bare: u32 = s.fields.iter().filter(|f| f.sown.is_none()).map(|f| f.plots).sum();
+            // Nothing is set aside for land left fallow on purpose.
+            let bare: u32 = s.fields.iter().filter(|f| f.sown.is_none() && !(f.titled && f.fallow > 0)).map(|f| f.plots).sum();
             let stock = if stocks && s.fields.iter().all(|f| f.sown.is_none()) { SEED_STOCK } else { 0.0 };
             let seed = if starving { 0.0 } else { (bare as f32 * SEED_PER_PLOT).max(stock) };
             // A hungry family opens the granary.
@@ -924,6 +1082,7 @@ pub fn inherit(world: &mut World, dead: SimId) {
     let staying = world.tribe.members.clone();
     if let Some(heir) = heir(world, dead, &staying) {
         world.stats.plots_inherited += fields.iter().map(|f| f.plots).sum::<u32>();
+        writing::note_estate(world, dead, heir, &fields);
         take_over(world, heir, fields, grain, world.sim(dead).seed);
     }
 }
@@ -1004,6 +1163,7 @@ mod tests {
             tributaries: false,
             specialists: false,
             belief: false,
+            writing: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);
@@ -1106,7 +1266,7 @@ mod tests {
         let held = plots(&w, m[0]);
         clear(&mut w, m[1], 1);
         assert_eq!(plots(&w, m[1]), 0, "no land left");
-        abandon(&mut w, m[0], held);
+        abandon(&mut w, m[0], held, &mut Vec::new());
         assert_eq!(w.land.wild_capacity(&cells), wild);
         assert!(w.sim(m[0]).fields.is_empty());
     }
@@ -1325,7 +1485,7 @@ mod tests {
         w.cfg.soil = true;
         let cell = w.tribe.cells[0];
         w.tribe.camp = cell;
-        let field = Field { cell, plots: 2, sown: Some(0), growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: Some(1.0) };
+        let field = Field { cell, plots: 2, sown: Some(0), growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: Some(1.0), titled: false, fallow: 0 };
         let mut after = |field: Field, herd: f32, years: u32| {
             w.sim_mut(m[0]).herd[0] = herd;
             w.sim_mut(m[0]).fields = vec![field];
@@ -1356,9 +1516,9 @@ mod tests {
         clear(&mut w, head, 2);
         let cell = w.sim(head).fields[0].cell;
         assert_eq!(w.sim(head).fields[0].soil, Some(1.0), "new ground is fresh");
-        assert_eq!(shift(&mut w, &[head]), 0, "nothing better to be had");
+        assert_eq!(shift(&mut w, &[head], &mut Vec::new()), 0, "nothing better to be had");
         w.sim_mut(head).fields[0].soil = Some(0.1);
-        assert_eq!(shift(&mut w, &[head]), 2);
+        assert_eq!(shift(&mut w, &[head], &mut Vec::new()), 2);
         assert_eq!(plots(&w, head), 2);
         assert!(soil_of(w.sim(head).fields.iter()) > 0.9);
         assert_eq!(w.land.resting[cell], vec![Resting { plots: 2, soil: 0.1, months: 0 }]);
@@ -1382,7 +1542,7 @@ mod tests {
         let cell = 0;
         w.sim_mut(m[0]).camp = cell;
         w.tribe.camp = cell;
-        let field = Field { cell, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None };
+        let field = Field { cell, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 };
         w.sim_mut(m[0]).fields = vec![field];
         let plain = crop_on(&w, &[m[0]], 1.0, cell, USUAL_SOIL);
         dung(&mut w, m[0]);

@@ -502,7 +502,7 @@ pub fn print_run(world: &World) {
         let customs: Vec<String> =
             (0..culture::COUNT).map(|k| format!("{} {:.2} ({:.2})", culture::NAMES[k], t.customs[k], views[k])).collect();
         let customs = customs.join("  ");
-        let known = t.members.iter().fold(0u16, |k, &id| if world.sim(id).alive { k | world.sim(id).knows } else { k });
+        let known = t.members.iter().fold(0u32, |k, &id| if world.sim(id).alive { k | world.sim(id).knows } else { k });
         println!(
             "{:<13} {:<10} pop {:>5}  land {:>2} parcels ({:>3.0}%) cap {:>5.0}  cohesion {:.2}  {}  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
             t.name,
@@ -523,15 +523,29 @@ pub fn print_run(world: &World) {
         if world.cfg.specialists {
             let doing = |role| world.tribe_population(t).filter(|s| s.alive && s.role == Some(role)).count();
             println!(
-                "{:<13} {}, {:.1} food put by per person over the past year; {}, {} and {}; inequality in stores (Gini) {:.2}",
+                "{:<13} {}, {:.1} food put by per person over the past year; {}, {}, {} and {}; inequality in stores (Gini) {:.2}",
                 "",
                 if t.chiefdom { "a chiefdom" } else { "no chiefdom" },
                 t.surplus,
                 some(doing(Role::Smith), "smith"),
                 some(doing(Role::Fighter), "fighter"),
                 some(doing(Role::Priest), "priest"),
+                some(doing(Role::Scribe), "scribe"),
                 specialists::tribe_gini(world, &t.members)
             );
+        }
+        if world.cfg.writing {
+            let fields = || world.tribe_population(t).filter(|s| s.alive).flat_map(|s| &s.fields);
+            let plots = |titled: bool| fields().filter(|f| f.titled == titled).map(|f| f.plots).sum::<u32>();
+            let (titled, untitled) = (plots(true), plots(false));
+            if t.records > 0.0 || titled + untitled > 0 {
+                println!(
+                    "{:<13} records {:.0}%; {titled} titled and {untitled} untitled plot{}",
+                    "",
+                    100.0 * t.records,
+                    if untitled == 1 { "" } else { "s" }
+                );
+            }
         }
         if world.cfg.belief {
             println!("{:<13} {}", "", faith_line(world, t));
@@ -1154,16 +1168,36 @@ fn print_crime(world: &World) {
             s.yearly.iter().map(|y| y.gini).sum::<f32>() / years
         );
         println!(
-            "Specialists: {}, {} and {} taken on; {} let go when the food ran low and {} for other reasons; {} moved to serve a neighbour; {:.0} food paid to them; smiths made {} light and {} heavy goods",
+            "Specialists: {}, {}, {} and {} taken on; {} let go when the food ran low and {} for other reasons; {} moved to serve a neighbour; {:.0} food paid to them; smiths made {} light and {} heavy goods",
             some(t.smiths_hired as usize, "smith"),
             some(t.fighters_hired as usize, "fighter"),
             some(t.priests_hired as usize, "priest"),
+            some(t.scribes_hired as usize, "scribe"),
             t.shock_collapses,
             t.let_go,
             t.migrated,
             t.wages,
             t.light_made,
             t.heavy_made
+        );
+    }
+    if world.cfg.writing {
+        let w = &s.writing;
+        println!(
+            "Writing: {} recorded and {} lapsed; {} of {} for {:.0} food; land disputes ({} over estates, {} encroachments): {} over recorded holdings ({} upheld) and {} over unrecorded ({} upheld); {:.0} food of debt recovered and {:.0} paid in land tax",
+            some(w.titles_recorded as usize, "title"),
+            w.titles_lapsed,
+            some(w.sales as usize, "land sale"),
+            some(w.plots_sold as usize, "plot"),
+            w.sale_food,
+            w.estates_contested,
+            w.encroachments,
+            w.disputes_by_record,
+            w.upheld_by_record,
+            w.disputes_unrecorded,
+            w.upheld_unrecorded,
+            w.debt_recovered,
+            w.land_tax
         );
     }
     if world.cfg.belief {
@@ -1338,7 +1372,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     for name in skills::NAMES {
         write!(out, ",skill_{name}")?;
     }
-    write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini,priests,monuments")?;
+    write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini,priests,monuments,scribes,records_mean,titled_plots,untitled_plots")?;
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -1401,6 +1435,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             write!(out, ",{:.3},{},{:.3}", y.soil, y.resting, y.roots)?;
             write!(out, ",{:.3},{:.3},{},{},{},{:.3}", y.surplus_mean, y.surplus_max, y.chiefdoms, y.smiths, y.fighters, y.gini)?;
             write!(out, ",{},{}", y.priests, y.monuments)?;
+            write!(out, ",{},{:.3},{},{}", y.scribes, y.records_mean, y.titled_plots, y.untitled_plots)?;
             writeln!(out)?;
         }
     }

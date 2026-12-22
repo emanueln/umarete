@@ -1,7 +1,7 @@
 //! Deaths, reproduction, mating and aging.
 
 use crate::genes::{Genome, Trait};
-use crate::{crime, culture, marriage, politics, social, tech};
+use crate::{crime, culture, marriage, politics, social, tech, writing};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::world::World;
 use rand::Rng;
@@ -25,6 +25,9 @@ pub fn handle_deaths(world: &mut World) {
             politics::chief_died(world);
         }
         // Every head's strongest client inherits their network, a chief's included.
+        // Whatever is written down that they owed is paid before anyone inherits.
+        let creditor = writing::creditor(world, id);
+        writing::recover(world, id, creditor);
         let debt = world.sim(id).debt;
         let heir = network_heir(world, id);
         if let Some(heir) = heir {
@@ -527,6 +530,7 @@ mod tests {
             tributaries: false,
             specialists: false,
             belief: false,
+            writing: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -951,6 +955,7 @@ mod tests {
             tributaries: false,
             specialists: false,
             belief: false,
+            writing: false,
         };
         let mut w = World::new(cfg, 9);
         w.activate(0);
@@ -1007,6 +1012,7 @@ mod tests {
             tributaries: false,
             specialists: false,
             belief: false,
+            writing: false,
         };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);

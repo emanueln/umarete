@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{Land, NO_OWNER};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{ancestors, belief, camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, specialists, wild};
+use crate::{ancestors, belief, camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, specialists, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -25,6 +25,7 @@ const ANCESTOR_STREAM: u64 = 0x5eed_dead;
 const HERD_STREAM: u64 = 0x5eed_4e2d;
 const SPECIALIST_STREAM: u64 = 0x5eed_5bec;
 const BELIEF_STREAM: u64 = 0x5eed_be11;
+const WRITING_STREAM: u64 = 0x5eed_c1a9;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -99,6 +100,9 @@ pub struct Config {
     /// Whether people hold faiths, with taboos, rites, priests and monuments
     /// (see `belief`).
     pub belief: bool,
+    /// Whether writing can be invented, and what follows from it: scribes,
+    /// ledgers and titles to land (see `writing`).
+    pub writing: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -162,6 +166,9 @@ pub struct Tribe {
     pub groves: Vec<usize>,
     pub rite_until: u32,
     pub rite_faith: u32,
+    /// How complete and up to date the tribe's written records are, 0 to 1
+    /// (see `writing`). Bands that split off start without any.
+    pub records: f32,
     /// The tribe's own small language, which its names are made from.
     pub language: Language,
     /// The tribe's customs (see `culture`). A daughter tribe starts with the
@@ -217,6 +224,7 @@ impl Default for Config {
             tributaries: true,
             specialists: true,
             belief: true,
+            writing: true,
         }
     }
 }
@@ -254,6 +262,7 @@ impl Tribe {
             groves: Vec::new(),
             rite_until: 0,
             rite_faith: belief::NO_FAITH,
+            records: 0.0,
             language: Language::default(),
             customs: Default::default(),
             standing: Default::default(),
@@ -352,6 +361,12 @@ pub struct YearSnapshot {
     /// And by leading rites; and finished monuments still standing.
     pub priests: u32,
     pub monuments: u32,
+    /// People living by keeping records, how complete those are (the mean over
+    /// tribes weighted by people), and plots held with and without a title.
+    pub scribes: u32,
+    pub records_mean: f32,
+    pub titled_plots: u32,
+    pub untitled_plots: u32,
     /// How unequally food is held inside tribes, 0 to 1, weighted by people.
     pub gini: f32,
 }
@@ -558,6 +573,7 @@ pub struct Stats {
     pub tribute: crate::tribute::Tally,
     pub specialists: crate::specialists::Tally,
     pub belief: crate::belief::Tally,
+    pub writing: crate::writing::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -909,6 +925,11 @@ pub struct World {
     pub ancestor_rng: ChaCha8Rng,
     /// And for everything about faiths.
     pub belief_rng: ChaCha8Rng,
+    /// And for writing, and quarrels over land.
+    pub writing_rng: ChaCha8Rng,
+    /// Land that has just passed to an heir, until it is settled whether anyone
+    /// contests it.
+    pub estates: Vec<writing::Estate>,
     /// Every faith there has been. Faith `n` is at `n - 1`.
     pub faiths: Vec<belief::FaithInfo>,
     /// Draws for sickness, likewise; every sickness that has passed between
@@ -990,6 +1011,8 @@ impl World {
             diet_rng: ChaCha8Rng::seed_from_u64(seed ^ DIET_STREAM),
             ancestor_rng: ChaCha8Rng::seed_from_u64(seed ^ ANCESTOR_STREAM),
             belief_rng: ChaCha8Rng::seed_from_u64(seed ^ BELIEF_STREAM),
+            writing_rng: ChaCha8Rng::seed_from_u64(seed ^ WRITING_STREAM),
+            estates: Vec::new(),
             faiths: Vec::new(),
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
@@ -1494,6 +1517,7 @@ impl World {
             life::set_labour(self);
             politics::politics_stage(self);
             specialists::manage_retainers(self);
+            writing::month(self);
             tech::tech_stage(self);
             // Thieves strike before sowing, so a household plans with the grain it
             // still has, and nobody works a field after being put to death.
@@ -1850,6 +1874,13 @@ impl World {
         let doing = |role| self.population().filter(|s| s.role == Some(role)).count() as u32;
         let (smiths, fighters) = (doing(specialists::Role::Smith), doing(specialists::Role::Fighter));
         let priests = doing(specialists::Role::Priest);
+        let scribes = doing(specialists::Role::Scribe);
+        let records_mean = by_people(&|t| t.records);
+        let plots_held = |titled: bool| {
+            let fields = living.iter().flat_map(|x| self.tribe_population(x.0)).flat_map(|s| &s.fields);
+            fields.filter(|f| f.titled == titled).map(|f| f.plots).sum::<u32>()
+        };
+        let (titled_plots, untitled_plots) = (plots_held(true), plots_held(false));
         let monuments = self.land.monument.iter().flatten().filter(|m| m.raised).count() as u32;
         self.stats.yearly.push(YearSnapshot {
             year: self.month / 12,
@@ -1905,6 +1936,10 @@ impl World {
             fighters,
             priests,
             monuments,
+            scribes,
+            records_mean,
+            titled_plots,
+            untitled_plots,
             gini,
         });
         self.year_hunger = (0.0, 0.0);
@@ -1959,6 +1994,7 @@ mod tests {
             tributaries: false,
             specialists: false,
             belief: false,
+            writing: false,
         };
         World::new(cfg, 5)
     }
