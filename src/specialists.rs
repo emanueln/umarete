@@ -869,6 +869,7 @@ mod tests {
             belief: false,
             writing: false,
             urbanisation: false,
+            advanced_tech: false,
         }
     }
 
@@ -1931,8 +1932,8 @@ mod tests {
 
     #[test]
     fn switched_off_nothing_changes() {
-        // What these worlds came to before there were specialists.
-        for (seed, was) in [(7, 0x8cf6_b076), (11, 0x3543_d7dc)] {
+        // What these worlds came to before there were specialists (at 9265b89, inventing as rarely as now).
+        for (seed, was) in [(7, 0x208a_1dd4), (11, 0x3fc8_f616)] {
             let mut w = World::new(Config { years: 40, ..before() }, seed);
             let mut fresh = w.specialist_rng.clone();
             w.run();

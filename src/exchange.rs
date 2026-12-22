@@ -13,6 +13,7 @@ use crate::maths::Maths;
 use crate::genes::Trait;
 use crate::sim::{Sim, SimId};
 use crate::social;
+use crate::tech::{self, Tech};
 use crate::world::World;
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -196,7 +197,8 @@ pub fn exchange_stage(world: &mut World) {
                     world.stats.gift_partnerships_broken += 1;
                     continue;
                 }
-                let carried = 1.0 - TRANSIT_LOSS * distance(t, theirs as usize).min(MAX_REACH);
+                let lost = if tech::masters(world, world.sim(p), Tech::Wheel) { tech::CART_LOSS * TRANSIT_LOSS } else { TRANSIT_LOSS };
+                let carried = 1.0 - lost * distance(t, theirs as usize).min(MAX_REACH);
                 let give = (world.sim(id).starvation / carried).min(spare);
                 world.sim_mut(p).starvation += give;
                 world.sim_mut(p).prestige += HELP_PRESTIGE;
@@ -277,6 +279,7 @@ mod tests {
             belief: false,
             writing: false,
             urbanisation: false,
+            advanced_tech: false,
         };
         let mut w = World::new(cfg, 3);
         let mut other = Tribe::new(1, ElectionMethod::Tournament);
@@ -335,6 +338,7 @@ mod tests {
             belief: false,
             writing: false,
             urbanisation: false,
+            advanced_tech: false,
         };
         let mut w = World::new(cfg, 3);
         let (a, b) = (w.tribes[0].members[0], w.tribes[0].members[1]);

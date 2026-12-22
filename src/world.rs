@@ -27,6 +27,7 @@ const SPECIALIST_STREAM: u64 = 0x5eed_5bec;
 const BELIEF_STREAM: u64 = 0x5eed_be11;
 const WRITING_STREAM: u64 = 0x5eed_c1a9;
 const URBAN_STREAM: u64 = 0x5eed_c17e;
+const ADVANCED_STREAM: u64 = 0x5eed_ad7c;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -107,6 +108,9 @@ pub struct Config {
     /// Whether camps grow into villages and towns, with what crowding does for
     /// ideas and sickness, and drains against the waste (see `urban`). Needs camps.
     pub urbanisation: bool,
+    /// Whether pottery, irrigation, the plow, masonry, the wheel, the calendar,
+    /// physic and ironworking can be invented (see `tech::Tech::is_advanced`).
+    pub advanced_tech: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -230,6 +234,7 @@ impl Default for Config {
             belief: true,
             writing: true,
             urbanisation: true,
+            advanced_tech: true,
         }
     }
 }
@@ -695,8 +700,8 @@ pub struct Stats {
     pub fort_time: f64,
     pub fort_battles: u32,
     pub fort_defender_wins: u32,
-    /// Heavy war gear completed over the run.
-    pub heavy_built: [u32; 3],
+    /// Heavy war gear completed over the run: shields, armor, bronze and iron weapons.
+    pub heavy_built: [u32; 4],
     /// Land fights and conquests where one side farmed more: [more_farming_won, less_farming_won].
     pub farm_war: [u32; 2],
     /// All battles (raids, land fights, conquests) where farmer share differed by >= 20%:
@@ -942,6 +947,8 @@ pub struct World {
     pub writing_rng: ChaCha8Rng,
     /// And for working out how to keep settlements clean.
     pub urban_rng: ChaCha8Rng,
+    /// And for working out the advanced techniques.
+    pub advanced_rng: ChaCha8Rng,
     /// Land that has just passed to an heir, until it is settled whether anyone
     /// contests it.
     pub estates: Vec<writing::Estate>,
@@ -1030,6 +1037,7 @@ impl World {
             belief_rng: ChaCha8Rng::seed_from_u64(seed ^ BELIEF_STREAM),
             writing_rng: ChaCha8Rng::seed_from_u64(seed ^ WRITING_STREAM),
             urban_rng: ChaCha8Rng::seed_from_u64(seed ^ URBAN_STREAM),
+            advanced_rng: ChaCha8Rng::seed_from_u64(seed ^ ADVANCED_STREAM),
             estates: Vec::new(),
             faiths: Vec::new(),
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
@@ -2034,6 +2042,7 @@ mod tests {
             belief: false,
             writing: false,
             urbanisation: false,
+            advanced_tech: false,
         };
         World::new(cfg, 5)
     }

@@ -34,6 +34,8 @@ use rand::Rng;
 use rand::seq::SliceRandom;
 
 pub const SPECIES: usize = 2;
+/// The kind that can draw a plow.
+pub const CATTLE: usize = 1;
 pub const NAMES: [&str; SPECIES] = ["goats and sheep", "cattle"];
 /// Head of each kind a household keeps. Fractions stand for young animals.
 pub type Herd = [f32; SPECIES];
@@ -758,6 +760,7 @@ mod tests {
             belief: false,
             writing: false,
             urbanisation: false,
+            advanced_tech: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

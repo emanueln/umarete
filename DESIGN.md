@@ -280,6 +280,10 @@ no sanitation. `--no-camps` does the same. `--no-disease` leaves settlements in
 place and waste still piles up and cuts foraging, but nobody falls ill of it.
 Working out sanitation draws its own random numbers.
 
+Settlements are also engines of invention, since people there tinker more often.
+The boost doesn't count again in the odds of working anything out. Masons make
+walls and drains quicker to build and slower to decay (see Technology).
+
 ## Enough
 
 People don't forage all month if they needn't. Those who share food (a network
@@ -466,6 +470,9 @@ The 0.6 was picked so that wear by itself made farming neither more nor less com
 `--no-soil` turns it off: fields never wear out, dung adds up to 50%, and
 old fields are wild land at once.
 
+Irrigation and the calendar raise yields, the plow saves field labour, pottery
+saves grain and iron tools clear more ground (see Technology).
+
 `--no-farming` keeps everyone foraging, for comparison.
 
 ## Herding
@@ -641,7 +648,9 @@ soon runs out of people.
 twice from 40. A strong constitution halves it and a weak one adds half; a diet
 with nothing good in it multiplies it by 2.5, a month of food debt by 2, and a
 healer near by 0.75. Whoever falls ill does half their work the next month and
-stays out of fights.
+stays out of fights. A healer who knows physic does better than 0.75 (see
+Technology), and a household whose own healer doesn't may still send for one
+who does, for the usual fee.
 
 In 48 runs of 300 years, 2.7 epidemics a century reached 10 people or more,
 killing about 40 each. Farmers fell ill most (550 times a year per 1,000,
@@ -918,7 +927,7 @@ generosity) they become gift partners; a sim keeps at most 3. Partners can live
 far apart: tribes up to 6 parcels apart (centre to centre) meet, at a monthly
 chance of 20% for tribes next to each other, falling off with distance (by a
 factor of e every 2.5 parcels). Food carried to a partner loses 5% per parcel
-on the way.
+on the way, half that if the giver knows the wheel.
 Sims who marry or flee into another tribe also keep gift ties with close adult
 kin left behind, if both care to (generosity or kin preference).
 
@@ -950,7 +959,7 @@ is and how well they hold together. If they refuse, the attack goes ahead. A tri
 beaten in a raid or a fight for land may give in too, 1.5 times as readily.
 
 - **Paying:** every 6 months the tributary sends 15% of every store and granary (7% to
-  22%, by the generosity of the overlord's chief) to that chief. A tenth is lost on the way. Each payment
+  22%, by the generosity of the overlord's chief) to that chief. A tenth is lost on the way (half that with the wheel). Each payment
   sours relations a little.
 - **Peace:** the two never attack each other, and tributaries of one overlord
   rarely do (20%). An overlord with a chief helps to defend them: its fighting
@@ -1134,10 +1143,10 @@ selection on men (for strength, say) acts on women equally.
 
 ## Technology
 
-Techniques are known by individuals, not tribes. There are eighteen: nine at
+Techniques are known by individuals, not tribes. There are 26: nine at
 the hunter-gatherer level, two that make farming possible, animal husbandry, three heavy war
-crafts built over months of free time, camp fortifications, writing and
-sanitation.
+crafts built over months of free time, camp fortifications, writing,
+sanitation and eight advanced techniques that build on these.
 
 Knowing a technique is the skill to make and use its products, not the thing
 itself. The spear-thrower, bow, nets, grinding stone and sewn clothing must
@@ -1171,6 +1180,30 @@ from the land itself.
 | bronze weapon | grinding stone, smoking and drying | Heavy war gear (4.0 months free time, 1.5 food): +50% combat power while held |
 | fortifications | grinding stone | A camp palisade (4.0 work-months of free time at full, no extra food): +30% defending combat power while full; weathers 1% a month. Villages and towns can build higher (see Settlements) |
 | sanitation | granaries | Those who know it give free time to their settlement's drains (see Settlements). Only worked out in a village or town |
+| pottery | grinding stone, controlled fire | A household with a potter loses 30% less grain to spoilage; other stores lose up to 30% less, by the share of the tribe's adults who know it |
+| irrigation | cultivation, granaries | A household's fields yield 10% more, and a dry year harms them only 40% as much |
+| plow | cultivation, animal husbandry | A household with at least one head of cattle spends 0.15 of an adult's month on a growing plot instead of 0.25 |
+| masonry | fortifications, granaries | A mason raises walls, monuments and drains 1.5x as fast. With one among its adults, a tribe's walls, and the monuments on its land, decay half as fast; so do drains on its land or where its people camp |
+| wheel | cordage, grinding stone | An adult who knows it can carry 4.5 months of food instead of 3. Losses on the way are halved: gifts to partners when the giver knows it, tribute and spoils when an adult of the carrying tribe does |
+| calendar | writing, granaries | A household's fields yield 10% more; fresh rites bind a tribe 25% more if one of its adults knows it |
+| physic | herbal medicine, writing | In a physician's care the danger of a sickness is x0.55 instead of x0.75, before the healer's skill. Physicians are chosen over other healers |
+| ironworking | bronze weapon, controlled fire | Iron weapons, heavy war gear (5.0 months free time, 1.9 food): +75% combat power while held. Crafting and heavy work go 25% faster, and a household can clear 3 new plots a year instead of 2 |
+
+An **iron weapon** replaces a bronze one: nobody gets the bonus of both, and
+someone who can work iron and holds one, or can make it, no longer builds bronze.
+In a household, one adult who knows irrigation, the plow, calendar or
+ironworking is enough.
+
+The **advanced techniques** (pottery to ironworking above) have an invention
+roll of their own. Someone who tinkers makes one extra roll, on top of whatever
+else they work on, for any of those whose prerequisites they know: each is as
+likely as if it were picked from among them and the ordinary techniques the
+tinkerer might be working on. Settlements raise only how often people tinker
+(1.4x in a village, 2x in a town; see Settlements), not the odds of the roll.
+Someone with none of the ordinary techniques left to work out spends the month
+and its materials only if something comes of it. These rolls draw their own
+random numbers, so a run is the same with and without them until someone invents
+one. `--no-advanced-tech` leaves all eight out.
 
 **Controlled fire**: a knower with the month free may burn the nearest unfarmed,
 unburned parcel of the tribe's land to their camp, giving up a quarter of the
@@ -1196,34 +1229,39 @@ materials when the tribe's custom allows it and their store can pay; the
 tinkerer's food debt is left alone. Whether valuing innovation pays is left for
 the simulation to answer. It is aimed
 at a random technique the sim doesn't know but could (its prerequisites known),
-and succeeds with a chance of `0.00006 × ease × (inventiveness / 50)²`. At ease 1 and
-inventiveness 50, about one in thirty-five of those who tinkered all their life get there.
-Writing is aimed at apart from the rest: it has its own roll, on top of the others
-and at the same odds, for a tinkerer who knows granaries in a tribe that is a
-chiefdom (any tribe under `--no-specialists`).
-Sanitation too has its own roll, for a tinkerer who knows granaries and camps in
-a village or town. In a village or town people also tinker and teach more often
-(see Settlements).
+and succeeds with a chance of `0.000009 × ease × (inventiveness / 50)²`. At ease 1
+and inventiveness 50, about one in two hundred and thirty of those who tinkered
+all their life get there. Four farming tribes come upon some two new things in
+150 years, so inventions arrive over centuries rather than decades.
+Animal husbandry, writing and sanitation each have their own roll, on top of the
+others, and like the advanced techniques are thinned by the pool: the chance is
+divided by the number of ordinary techniques the tinkerer might be working on
+(undivided when none are left). Writing needs granaries and a tribe that is a
+chiefdom (any tribe under `--no-specialists`); sanitation needs granaries and a
+camp in a village or town. In a village or town people also tinker and teach
+more often (see Settlements).
 How easy a technique is roughly follows when people really came to it:
 
-| Ease | Techniques | Half of worlds had it by year |
-| --- | --- | --- |
-| 5 | cordage | 43, 34 |
-| 4 | smoking and drying; controlled fire | 28, 54; 39, 41 |
-| 3 | herbal medicine; grinding stone; sewn clothing | 48, 51; 71, 43; 176, 141 |
-| 2 | spear-thrower; granaries; sanitation (in a settlement only) | 65, 55; 753, 869; not in these runs |
-| 1.5 | shield; nets | 179, 284; 198, 286 |
-| 1 | fortifications; bow | 435, 325; 356, 488 |
-| 0.7 | writing (in a chiefdom only) | not in these runs |
-| 0.5 | cultivation; animal husbandry; armor | 420, 594; 379, 601; 665, 746 |
-| 0.15 | bronze weapon | never in 1,000, 936 |
+| Ease | Techniques |
+| --- | --- |
+| 5 | cordage |
+| 4 | smoking and drying; controlled fire |
+| 3 | herbal medicine; grinding stone; sewn clothing |
+| 2 | spear-thrower; granaries |
+| 1.5 | shield; nets |
+| 1.2 | pottery |
+| 1 | fortifications; bow |
+| 0.8 | sanitation (in a settlement only); irrigation; wheel; masonry |
+| 0.7 | writing (in a chiefdom only) |
+| 0.6 | plow; calendar; physic |
+| 0.5 | cultivation; animal husbandry; armor |
+| 0.4 | ironworking |
+| 0.15 | bronze weapon |
 
-(Two sets of 24 runs of 1,000 years, to show how much is luck. What a technique
-builds on has to come first, so granaries are late though they are easy.) Of the 48 worlds 39
-found cultivation and 26 bronze, and 31 got more than a twentieth of their food from
-fields at the end.
-Figures elsewhere in this document from long runs are from when inventing
-was ten times as likely, so farming began far sooner in them. An inventor gains prestige. The first person
+What a technique builds on has to come first, so granaries are late though they
+are easy. Figures elsewhere in this document from long runs are from when
+inventing was far more likely (up to some seventy times), so farming began far
+sooner in them. An inventor gains prestige. The first person
 to invent each technique, and their tribe, are recorded in the report.
 
 **Crafting**: after tinkering, an adult with at least 0.3 months of food in
@@ -1236,12 +1274,12 @@ thing themselves may hire someone who can: a commissioner pays from their
 store, the craftsman spends the month and takes a wage in food, and the good
 goes to the commissioner's unclothed child, themselves, or a client who knows
 the craft. Patrons can thus arm and dress their households, and a skill pays
-even before its own tools are made. Heavy war gear (shields, armor and bronze
-weapons) is not built in a single crafting month: it is worked on over months
+even before its own tools are made. Heavy war gear (shields, armor, bronze and
+iron weapons) is not built in a single crafting month: it is worked on over months
 of free time, either by the holder or on a patron's commission (see Enough).
 Goods wear out monthly: tools
 have a 1/72 chance per unit, garments 1/36, shields and armor 1/120, and bronze
-weapons 1/180, and are replaced as needed.
+and iron weapons 1/180, and are replaced as needed.
 
 **Teaching** depends on the knower's traits and who is asking. Each month a
 knower has a `10% × zeal` chance of an occasion to teach, scaled up by

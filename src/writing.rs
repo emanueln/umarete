@@ -547,6 +547,7 @@ mod tests {
             belief: false,
             writing: true,
             urbanisation: false,
+            advanced_tech: false,
         }
     }
 
@@ -602,7 +603,10 @@ mod tests {
                 for &id in &m {
                     let s = w.sim_mut(id);
                     (s.knows, s.starvation) = (s.knows | known, -1.0);
-                    s.traits.set(Trait::Inventiveness, 100.0);
+                    // Beyond anyone real, or it would take them too long, and
+                    // keeping it to themselves.
+                    [Trait::Generosity, Trait::KinPreference, Trait::Loyalty].into_iter().for_each(|t| s.traits.set(t, 0.0));
+                    s.traits.set(Trait::Inventiveness, 1000.0);
                 }
                 tech::tech_stage(&mut w);
                 if m.iter().any(|&id| literate(w.sim(id))) {
@@ -1341,9 +1345,9 @@ mod tests {
 
     #[test]
     fn switched_off_nothing_changes() {
-        // What these worlds came to before there was writing.
-        for (seed, farming_tribes, was) in [(7, 0, 0x818b_0588), (3, 4, 0x7ce3_c3ab)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, writing: false, urbanisation: false, ..Config::default() }, seed);
+        // What these worlds came to before there was writing (at 4032e53, inventing as rarely as now).
+        for (seed, farming_tribes, was) in [(7, 0, 0x4b1d_9787), (3, 4, 0xa338_67c5)] {
+            let mut w = World::new(Config { years: 40, farming_tribes, writing: false, urbanisation: false, advanced_tech: false, ..Config::default() }, seed);
             let mut fresh = w.writing_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());

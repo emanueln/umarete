@@ -161,6 +161,7 @@ mod tests {
             belief: false,
             writing: false,
             urbanisation: false,
+            advanced_tech: false,
         };
         let mut w = World::new(cfg, 1);
         let m = w.tribes[0].members.clone();

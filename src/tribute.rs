@@ -20,6 +20,7 @@ use crate::intertribal::{defence, main_camp, relatedness_by_id};
 use crate::sim::{Sim, SimId};
 use crate::social;
 use crate::specialists;
+use crate::tech::{self, Tech};
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -351,24 +352,26 @@ pub fn share_spoils(world: &mut World, b: usize, allies: &[Allies], party: usize
     if available <= 0.0 {
         return;
     }
-    let mut portions: Vec<(Vec<SimId>, f32)> = Vec::new();
+    let mut portions: Vec<(Vec<SimId>, f32, f32)> = Vec::new();
     for x in allies {
         let living: Vec<SimId> = x.fighters.iter().copied().filter(|&id| world.sim(id).alive).collect();
         let part = x.fighters.len() as f32 / party.max(1) as f32;
         let take = (available * SPOILS * part).min(CARRY * living.len() as f32);
-        let chief = world.tribe_index(x.tribe).and_then(|t| living_chief(world, &world.tribes[t]));
+        let carriers = world.tribe_index(x.tribe).map(|t| &world.tribes[t]);
+        let chief = carriers.and_then(|t| living_chief(world, t));
+        let arrives = 1.0 - carriers.map_or(LOST, |t| lost(world, t));
         if take > 0.0 {
-            portions.push((chief.map_or(living, |c| vec![c]), take / available));
+            portions.push((chief.map_or(living, |c| vec![c]), take / available, arrives));
         }
     }
     for id in victims {
         let (store, grain, seed) = (world.sim(id).store, world.sim(id).grain, world.sim(id).seed);
-        for (to, share) in &portions {
+        for (to, share, arrives) in &portions {
             let s = world.sim_mut(id);
             s.store -= store * share;
             s.grain -= grain * share;
             world.stats.tribute.spoils += (store + grain) * share;
-            let each = share * (1.0 - LOST) / to.len() as f32;
+            let each = share * arrives / to.len() as f32;
             for &who in to {
                 let keeper = social::leader_of(world, who);
                 world.sim_mut(keeper).store += store * each;
@@ -560,11 +563,17 @@ fn defies(world: &mut World, b: usize, l: usize) -> bool {
     true
 }
 
+/// Share of the food a tribe carries abroad that is lost on the way: less in carts.
+fn lost(world: &World, tribe: &Tribe) -> f32 {
+    if tech::any_masters(world, &tribe.members, Tech::Wheel) { tech::CART_LOSS * LOST } else { LOST }
+}
+
 /// A tributary sends part of what every store and granary holds to the
 /// overlord's chief.
-fn pay(world: &mut World, b: usize, l: usize) {
+pub(crate) fn pay(world: &mut World, b: usize, l: usize) {
     let Some(chief) = world.tribes[l].chief else { return };
     let share = SHARE * (1.5 - world.sim(chief).t(Trait::Generosity) / 100.0);
+    let arrives = 1.0 - lost(world, &world.tribes[b]);
     let mut sent = 0.0;
     for id in world.tribes[b].members.clone() {
         let s = world.sim_mut(id);
@@ -573,9 +582,9 @@ fn pay(world: &mut World, b: usize, l: usize) {
         s.grain -= grain;
         sent += food + grain;
         let c = world.sim_mut(chief);
-        c.store += food * (1.0 - LOST);
+        c.store += food * arrives;
         if grain > 0.0 {
-            farm::add_grain(c, grain * (1.0 - LOST), seed);
+            farm::add_grain(c, grain * arrives, seed);
         }
     }
     if let Some(bond) = &mut world.tribes[b].pays_to {

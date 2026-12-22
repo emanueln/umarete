@@ -140,10 +140,19 @@ const GROWING: u32 = 8;
 const SOWING: u32 = 11;
 /// Share of an adult's month a growing plot takes.
 const PLOT_LABOUR: f32 = 0.25;
+/// The same with a plow, and cattle to draw it.
+const PLOWED_LABOUR: f32 = 0.15;
+/// What irrigation leaves of the harm a dry year does, and how much more it and
+/// a calendar to sow by each bring in any year.
+const DROUGHT_LEFT: f32 = 0.4;
+const IRRIGATED: f32 = 1.1;
+const WELL_TIMED: f32 = 1.1;
 /// Most of a month anyone spends in the fields.
 const MAX_FIELD_TIME: f32 = 0.75;
 /// Plots a household can clear in a year on top of what it has.
 const CLEAR_PER_YEAR: u32 = 2;
+/// How many more they clear with iron tools.
+const IRON_CLEARS: u32 = 1;
 /// How much more than its needs a household aims for, against bad years.
 const SAFETY: f32 = 1.2;
 /// Crops must beat foraging by this much per hour of work to be worth it.
@@ -213,6 +222,36 @@ fn ground(land: &Land, cell: usize) -> (u32, f32, Option<usize>) {
 /// What a parcel's crops yield relative to an average parcel in an average year.
 pub fn crop_yield(fertility: f32, weather: f32) -> f32 {
     fertility.to_the(CROP_FERTILITY) * (1.0 + CROP_WEATHER * (weather - 1.0)).max(0.0)
+}
+
+/// The same for a household, by what it knows: irrigated fields yield more and
+/// suffer less in a dry year, and a calendar tells when to sow.
+fn crop_yield_for(world: &World, adults: &[SimId]) -> impl Fn(f32, f32) -> f32 + use<> {
+    let irrigates = tech::any_masters(world, adults, Tech::Irrigation);
+    let timed = tech::any_masters(world, adults, Tech::Calendar);
+    move |fertility, weather| {
+        let mut yielded = if irrigates {
+            let felt = if weather < 1.0 { 1.0 + DROUGHT_LEFT * (weather - 1.0) } else { weather };
+            IRRIGATED * crop_yield(fertility, felt)
+        } else {
+            crop_yield(fertility, weather)
+        };
+        if timed {
+            yielded *= WELL_TIMED;
+        }
+        yielded
+    }
+}
+
+/// Share of an adult's month a growing plot takes a household.
+pub(crate) fn plot_labour(world: &World, adults: &[SimId]) -> f32 {
+    let team = || adults.iter().any(|&a| world.sim(a).herd[herds::CATTLE] >= 1.0);
+    if tech::any_masters(world, adults, Tech::Plow) && team() { PLOWED_LABOUR } else { PLOT_LABOUR }
+}
+
+/// Plots a household can clear in a year.
+fn clears(world: &World, adults: &[SimId]) -> u32 {
+    if tech::any_masters(world, adults, Tech::Ironworking) { CLEAR_PER_YEAR + IRON_CLEARS } else { CLEAR_PER_YEAR }
 }
 
 /// Food in a harvest from an average plot, sown with seed of this quality.
@@ -537,11 +576,11 @@ fn dunged(world: &World, head: SimId, cell: usize) -> f32 {
 
 /// Food a plot on a parcel would add in a year to a household sowing this
 /// seed, after its seed and losses in store, with its soil in this condition.
-fn crop_on(world: &World, adults: &[SimId], seed: f32, cell: usize, soil: f32) -> f32 {
+pub(crate) fn crop_on(world: &World, adults: &[SimId], seed: f32, cell: usize, soil: f32) -> f32 {
     let dunged = dunged(world, adults[0], cell).min(1.0);
     let rich = if world.cfg.soil { condition(soil * LASTING * (1.0 - dunged) + DUNGED * dunged) } else { 1.0 + MANURE * dunged };
     let lost = grain_spoilage(world, adults) * 6.0;
-    let yielded = harvest_per_plot(seed) * crop_yield(world.land.fertility[cell], 1.0) * camp::field_walk(world, cell) * rich
+    let yielded = harvest_per_plot(seed) * crop_yield_for(world, adults)(world.land.fertility[cell], 1.0) * camp::field_walk(world, cell) * rich
         * skills::prospects(world, adults, skills::FARMING);
     yielded * (1.0 - lost).max(0.0) - SEED_PER_PLOT
 }
@@ -552,7 +591,7 @@ fn crop_on(world: &World, adults: &[SimId], seed: f32, cell: usize, soil: f32) -
 fn pays(world: &World, adults: &[SimId], crop: f32) -> bool {
     let per_month = adults.iter().map(|&a| world.sim(a).brought).sum::<f32>() / adults.len() as f32;
     let worth = diet::next_to_foraging(world, adults, diet::CROPS);
-    crop * worth > PLOT_LABOUR * GROWING as f32 * per_month * WORTHWHILE
+    crop * worth > plot_labour(world, adults) * GROWING as f32 * per_month * WORTHWHILE
 }
 
 /// Put grain of some quality into someone's granary, mixing with what is there.
@@ -583,7 +622,7 @@ fn decide(world: &mut World, adults: &[SimId], last: bool, bare: &mut Vec<Field>
         abandon(world, head, held - wanted, bare);
     } else {
         let spare = (seed_at_hand(world, adults) as u32).saturating_sub(held);
-        clear(world, head, (wanted - held).min(CLEAR_PER_YEAR - moved).min(spare));
+        clear(world, head, (wanted - held).min(clears(world, adults) - moved).min(spare));
     }
     if !sow(world, adults) {
         if last {
@@ -611,8 +650,8 @@ fn shift(world: &mut World, adults: &[SimId], bare: &mut Vec<Field>) -> u32 {
     for f in &world.sims[head as usize].fields {
         world.stats.plots_planned[f.dunged() as usize] += f.plots;
     }
-    let mut moved = 0;
-    while moved < CLEAR_PER_YEAR {
+    let (mut moved, most) = (0, clears(world, adults));
+    while moved < most {
         let Some(cell) = best_open(world) else { break };
         let (room, soil, _) = ground(&world.land, cell);
         let there = crop_on(world, adults, seed, cell, soil);
@@ -622,7 +661,7 @@ fn shift(world: &mut World, adults: &[SimId], bare: &mut Vec<Field>) -> u32 {
         if there <= BETTER * here.max(0.0) {
             break;
         }
-        let n = room.min(CLEAR_PER_YEAR - moved).min(fields[worst].plots);
+        let n = room.min(most - moved).min(fields[worst].plots);
         let dunged = world.sim(head).fields[worst].dunged();
         world.stats.plots_moved[dunged as usize] += n;
         // Clear first, so as not to take the same ground back.
@@ -735,7 +774,7 @@ fn wanted_with(world: &World, adults: &[SimId], offered: Option<(usize, f32)>) -
         crop(best)
     };
     let hands: f32 = adults.iter().map(|&a| world.sim(a).labour * (1.0 - world.sim(a).service)).sum();
-    let most = (hands * MAX_FIELD_TIME / PLOT_LABOUR).floor();
+    let most = (hands * MAX_FIELD_TIME / plot_labour(world, adults)).floor();
     (SAFETY * yearly_need(world, adults) / each).ceil().max(kept as f32).clamp(0.0, most) as u32
 }
 
@@ -953,7 +992,7 @@ fn work(world: &mut World, adults: &[SimId]) {
         return;
     }
     let hands: f32 = adults.iter().map(|&a| world.sim(a).home_time()).sum();
-    let asked = growing as f32 * PLOT_LABOUR;
+    let asked = growing as f32 * plot_labour(world, adults);
     let time = (asked / hands.max(0.01)).min(MAX_FIELD_TIME);
     let shares = skills::shares(world, adults, skills::FARMING);
     for (&a, share) in adults.iter().zip(shares) {
@@ -965,11 +1004,12 @@ fn work(world: &mut World, adults: &[SimId]) {
     let hours = if world.cfg.skills { given.iter().map(|g| g.1).sum() } else { time * hands };
     let care = (hours / asked).min(1.0) * skills::together(world, &given, skills::FARMING);
     let walks: Vec<f32> = world.sim(head).fields.iter().map(|f| camp::field_walk(world, f.cell)).collect();
+    let yields = crop_yield_for(world, adults);
     let land = &world.land;
     let (mut crop, mut quality, mut dunged) = (0.0f32, 0.0f32, 0.0f32);
     for (f, walk) in world.sims[head as usize].fields.iter_mut().zip(walks) {
         let Some(age) = f.sown else { continue };
-        f.growth += care * walk * f.richness() * crop_yield(land.fertility[f.cell], land.weather[f.cell]) / GROWING as f32;
+        f.growth += care * walk * f.richness() * yields(land.fertility[f.cell], land.weather[f.cell]) / GROWING as f32;
         if age + 1 == GROWING {
             let reaped = f.plots as f32 * harvest_per_plot(f.seed) * f.density * f.growth;
             crop += reaped;
@@ -1009,14 +1049,15 @@ fn learn_by_doing(world: &mut World, adults: &[SimId]) {
 }
 
 /// Share of a household's grain lost each month: little if one of them knows
-/// how to build a granary, and less in a village or town, where stores are
-/// better built and watched.
+/// how to build a granary, less if one makes pots to seal it in, and less in a
+/// village or town, where stores are better built and watched.
 fn grain_spoilage(world: &World, adults: &[SimId]) -> f32 {
     let lost = if adults.iter().any(|&a| tech::knows(world.sim(a).knows, Tech::Granary)) {
         GRANARY_SPOILAGE.min(world.cfg.spoilage)
     } else {
         world.cfg.spoilage
     };
+    let lost = if tech::any_masters(world, adults, Tech::Pottery) { lost * (1.0 - tech::POTTERY_SAVES) } else { lost };
     adults.first().map_or(lost, |&a| lost * urban::grain_loss(world, world.sim(a).camp))
 }
 
@@ -1168,6 +1209,7 @@ mod tests {
             belief: false,
             writing: false,
             urbanisation: false,
+            advanced_tech: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

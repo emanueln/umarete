@@ -24,7 +24,7 @@ use crate::herds;
 use crate::marriage;
 use crate::social;
 use crate::sim::SimId;
-use crate::tech::Artifact;
+use crate::tech::{self, Artifact, Tech};
 use crate::urban;
 use crate::wild;
 use crate::world::World;
@@ -66,6 +66,8 @@ pub const FAT_SEASON: f32 = 1.15;
 /// Food each adult can carry, and the room a tool or garment takes of it.
 const CARRY: f32 = 3.0;
 const GOODS_ROOM: f32 = 0.25;
+/// Food an adult who can build a cart takes along.
+const CARTED: f32 = 4.5;
 /// Work-months of free time needed to raise a full palisade at a camp.
 pub const FORT_WORK: f32 = 4.0;
 /// Share of a full palisade that weathers away each month.
@@ -161,7 +163,10 @@ fn room(world: &World, members: &[SimId]) -> f32 {
         .iter()
         .map(|&id| world.sim(id))
         .filter(|s| s.alive && s.is_adult())
-        .map(|s| CARRY - GOODS_ROOM * Artifact::ALL.iter().map(|&a| s.goods[a as usize] as f32).sum::<f32>())
+        .map(|s| {
+            let carry = if tech::masters(world, s, Tech::Wheel) { CARTED } else { CARRY };
+            carry - GOODS_ROOM * Artifact::ALL.iter().map(|&a| s.goods[a as usize] as f32).sum::<f32>()
+        })
         .sum::<f32>()
         .max(0.0)
 }
@@ -440,11 +445,12 @@ pub fn camp_stage(world: &mut World) {
         world.sim_mut(id).moving = 0.0;
     }
     if world.cfg.war_prep && world.tribe.outcast.is_none() {
+        let kept = tech::mason_decay(world, &world.tribe.members);
         for c in world.tribe.cells.clone() {
             let fort = world.land.fort[c];
             // Only the walls of a town are stronger than a palisade, and they last.
             let decay = if fort > 1.0 { 0.5 * FORT_DECAY } else { FORT_DECAY };
-            world.land.fort[c] = (fort - decay).max(0.0);
+            world.land.fort[c] = (fort - decay * kept).max(0.0);
         }
     }
     settle_members(world);
@@ -576,6 +582,7 @@ mod tests {
             belief: false,
             writing: false,
             urbanisation: false,
+            advanced_tech: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

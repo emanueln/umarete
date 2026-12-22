@@ -182,8 +182,12 @@ pub fn month(world: &mut World) {
             here.1.extend(members);
         }
     }
+    // Masons see to the drains where their tribe lives, and on its land.
+    let masons: Vec<u32> = world.tribes.iter().filter(|t| tech::any_masters(world, &t.members, Tech::Masonry)).map(|t| t.id).collect();
     for (cell, (tribe, members)) in people_at.into_iter().enumerate() {
-        let left = (world.land.sanitation[cell] - SANITATION_DECAY).max(0.0);
+        let tended = masons.contains(&world.land.owner[cell]) || !members.is_empty() && masons.contains(&tribe);
+        let decay = if tended { tech::MASON_DECAY * SANITATION_DECAY } else { SANITATION_DECAY };
+        let left = (world.land.sanitation[cell] - decay).max(0.0);
         world.land.sanitation[cell] = left;
         world.land.drained[cell] &= left >= SILTED;
         let was = world.land.tier[cell];
@@ -335,7 +339,7 @@ pub fn build(world: &mut World, id: SimId, free: f32) -> f32 {
     if has >= 1.0 || tier == Tier::Camp && world.land.filth[cell] < FOUL_CAMP {
         return 0.0;
     }
-    let whole = SANITATION_WORK[tier as usize];
+    let whole = SANITATION_WORK[tier as usize] / tech::mason_pace(world, id);
     let affordable = (TRAIN_RESERVE - hunger) / TRAIN_FOOD;
     let time = (SANITATION_SHARE * free).min(affordable).min((1.0 - has) * whole);
     let now = (has + time / whole).min(1.0);
@@ -575,7 +579,10 @@ mod tests {
                 for &id in &m {
                     let s = w.sim_mut(id);
                     (s.knows, s.starvation) = (known, -1.0);
-                    s.traits.set(Trait::Inventiveness, 100.0);
+                    // Beyond anyone real, or it would take them too long, and
+                    // keeping it to themselves.
+                    [Trait::Generosity, Trait::KinPreference, Trait::Loyalty].into_iter().for_each(|t| s.traits.set(t, 0.0));
+                    s.traits.set(Trait::Inventiveness, 1000.0);
                 }
                 tech::tech_stage(&mut w);
                 m.iter().any(|&id| tech::knows(w.sim(id).knows, Tech::Sanitation))
@@ -926,9 +933,9 @@ mod tests {
 
     #[test]
     fn switched_off_nothing_changes() {
-        // What these worlds came to before there were settlements.
-        for (seed, farming_tribes, was) in [(7, 0, 0x818b_0588), (3, 4, 0x4c4c_c591)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, urbanisation: false, ..Config::default() }, seed);
+        // What these worlds came to before there were settlements (at b9aef0b, inventing as rarely as now).
+        for (seed, farming_tribes, was) in [(7, 0, 0x4b1d_9787), (3, 4, 0xe8f1_e4c0)] {
+            let mut w = World::new(Config { years: 40, farming_tribes, urbanisation: false, advanced_tech: false, ..Config::default() }, seed);
             let mut fresh = w.urban_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -966,8 +973,12 @@ mod tests {
     }
 
     /// A world of farmers after some years, with everything checked each month.
-    fn grown(seed: u64, years: u32, disease: bool) -> World {
+    /// Its founders may know how to dig drains: few worlds work it out so soon.
+    fn grown(seed: u64, years: u32, disease: bool, drains: bool) -> World {
         let mut w = World::new(Config { years, farming_tribes: 4, disease, ..Config::default() }, seed);
+        if drains {
+            w.sims.iter_mut().for_each(|s| s.knows |= tech::with(&[Tech::Sanitation]));
+        }
         for _ in 0..12 * years {
             w.step();
             assert!(w.land.sanitation.iter().all(|s| (0.0..=1.0).contains(s)) && w.land.fort.iter().all(|f| (0.0..=TOWN_WALL).contains(f)));
@@ -979,17 +990,16 @@ mod tests {
 
     #[test]
     fn towns_grow_up_in_a_whole_world() {
-        let w = grown(1, 18, true);
+        let w = grown(1, 18, true, false);
         let t = &w.stats.urban;
         assert!(t.villages_risen > 0 && t.towns_risen > 0 && t.peak_towns > 0, "{t:?}");
         assert!(w.stats.yearly.iter().any(|y| y.villages > 0 && y.towns > 0 && y.filth_mean > 0.0));
-        assert_eq!(w.fingerprint(), grown(1, 18, true).fingerprint());
+        assert_eq!(w.fingerprint(), grown(1, 18, true, false).fingerprint());
     }
 
     #[test]
     fn drains_are_dug_in_a_whole_world_without_disease() {
-        let w = grown(3, 25, false);
-        assert!(w.stats.first_invented[Tech::Sanitation as usize].is_some());
+        let w = grown(3, 25, false, true);
         assert!(w.stats.urban.sanitation_built > 0 && w.stats.urban.sanitation_work > 0.0);
         assert!(w.stats.yearly.iter().any(|y| y.filth_mean > 0.0 && y.sanitation_mean > 0.25));
         assert_eq!(w.stats.deaths[crate::sim::DeathCause::Sickness as usize], 0);

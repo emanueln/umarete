@@ -19,7 +19,7 @@ use crate::diet;
 use crate::genes::Trait;
 use crate::herds;
 use crate::sim::{DeathCause, Sim, SimId, ages};
-use crate::tech;
+use crate::tech::{self, Tech};
 use crate::urban;
 use crate::world::{ChronicleKind, World, people};
 use rand::Rng;
@@ -43,6 +43,8 @@ const POOR_DIET: f32 = 1.5;
 const HUNGER: f32 = 1.0;
 /// How much of the danger is left with a healer near.
 const NURSED: f64 = 0.75;
+/// The same in the care of a physician.
+const PHYSIC_NURSED: f64 = 0.55;
 /// Food a healer is paid for looking after someone of another household.
 const FEE: f32 = 0.1;
 /// Monthly chance that a new sickness jumps to someone, for each month of meat
@@ -97,7 +99,7 @@ fn tied(world: &World, members: &[SimId]) -> f32 {
 }
 
 /// Chance that a sickness which kills `base` of middling adults kills this person.
-fn danger(world: &World, s: &Sim, base: f32, healer: Option<SimId>) -> f32 {
+pub(crate) fn danger(world: &World, s: &Sim, base: f32, healer: Option<SimId>) -> f32 {
     let age = match s.age {
         a if a < ages::BIRTH + 60 => SMALL_CHILD,
         a if a < ages::ADULT => CHILD,
@@ -107,19 +109,22 @@ fn danger(world: &World, s: &Sim, base: f32, healer: Option<SimId>) -> f32 {
     let frail = 1.5 - s.t(Trait::Constitution) / 100.0;
     let fare = 1.0 + POOR_DIET * (1.0 - diet::nourished(s.diet));
     let hunger = 1.0 + HUNGER * s.starvation.clamp(0.0, 1.0);
-    let care = tech::healed(world, healer, NURSED) as f32;
+    let physic = healer.is_some_and(|h| tech::masters(world, world.sim(h), Tech::Physic));
+    let care = tech::healed(world, healer, if physic { PHYSIC_NURSED } else { NURSED }) as f32;
     (base * age * frail * fare * hunger * care).min(0.9)
 }
 
 /// Where skill counts, a household without a healer calls the best in their
-/// camp, if the store they live from can pay.
-fn call_healer(world: &World, s: &Sim) -> Option<SimId> {
+/// camp, if the store they live from can pay. One with a healer of its own
+/// (`has_healer`) calls only a physician.
+fn call_healer(world: &World, s: &Sim, has_healer: bool) -> Option<SimId> {
     if !world.cfg.skills || world.sim(payer(world, s)).store < FEE {
         return None;
     }
     let tribe = world.tribe_index(s.tribe)?;
-    let heals = |h: &Sim| h.alive && h.is_adult() && h.camp == s.camp && h.id != s.id && tech::knows(h.knows, tech::Tech::Herbalism);
-    skills::best(world, world.tribes[tribe].members.iter().copied().filter(|&h| heals(world.sim(h))), skills::HEALING)
+    let heals = |h: &Sim| h.alive && h.is_adult() && h.camp == s.camp && h.id != s.id && tech::knows(h.knows, Tech::Herbalism);
+    let wanted = |h: &Sim| heals(h) && (!has_healer || tech::masters(world, h, Tech::Physic));
+    tech::best_healer(world, world.tribes[tribe].members.iter().copied().filter(|&h| wanted(world.sim(h))))
 }
 
 /// Whose store someone lives from: that of their network, or for a child their parent's.
@@ -137,12 +142,18 @@ fn pay(world: &mut World, patient: SimId, healer: SimId) {
 }
 
 /// Someone falls ill: they get little done next month, or die. Returns whether they died.
-fn fall_ill(world: &mut World, id: SimId, base: f32, cause: DeathCause) -> bool {
+pub(crate) fn fall_ill(world: &mut World, id: SimId, base: f32, cause: DeathCause) -> bool {
     let s = world.sim(id);
-    let healer = tech::healer_near(world, s).or_else(|| call_healer(world, s));
+    let near = tech::healer_near(world, s);
+    // Whoever has a healer at home may still send for a physician.
+    let called = match near {
+        Some(h) if !world.cfg.advanced_tech || tech::masters(world, world.sim(h), Tech::Physic) => None,
+        _ => call_healer(world, s, near.is_some()),
+    };
+    let healer = called.or(near);
     let danger = danger(world, s, base, healer);
     if let Some(h) = healer {
-        if tech::healer_near(world, s).is_none() {
+        if called.is_some() {
             pay(world, id, h);
         }
         skills::nurse(world, h);
@@ -402,6 +413,7 @@ mod tests {
             belief: false,
             writing: false,
             urbanisation: false,
+            advanced_tech: false,
         };
         let mut w = World::new(cfg, 5);
         let m = w.tribes[0].members.clone();

@@ -30,6 +30,7 @@ use crate::maths;
 use crate::rest::{TRAIN_FOOD, TRAIN_RESERVE};
 use crate::sim::{Sim, SimId, ages};
 use crate::specialists;
+use crate::tech::{self, Tech};
 use crate::wild;
 use crate::world::{ChronicleKind, Tribe, World, people};
 use rand::Rng;
@@ -155,6 +156,8 @@ const MOST: f32 = 1.5;
 /// the parts of it that need fresh rites, a priest and a monument.
 const BONDS: f32 = 0.1;
 const BY_RITES: f32 = 0.4;
+/// How much more rites do on days a calendar keeps.
+const ON_THE_DAY: f32 = 1.25;
 const BY_PRIEST: f32 = 0.3;
 const BY_MONUMENT: f32 = 0.3;
 /// Months of food the most devout would forgo to stay by a monument.
@@ -826,14 +829,15 @@ pub fn build(world: &mut World, id: SimId, free: f32, site: Site) -> f32 {
         (GIVEN_TIME * world.tribe.customs[culture::FAITH] * free).min(affordable)
     };
     let tribe = world.tribe.id;
+    let pace = site.pace * tech::mason_pace(world, id);
     let stands = &mut world.land.monument[site.cell];
     let old = stands.map_or(0.0, |m| if m.faith == site.faith { m.progress } else { REDEDICATED * m.progress });
     let raised = stands.is_some_and(|m| m.faith == site.faith && m.raised);
-    let time = time.min((1.0 - old).max(0.0) * MONUMENT_WORK / site.pace);
+    let time = time.min((1.0 - old).max(0.0) * MONUMENT_WORK / pace);
     if time <= 0.0 {
         return 0.0;
     }
-    let progress = old + time * site.pace / MONUMENT_WORK;
+    let progress = old + time * pace / MONUMENT_WORK;
     let whole = progress >= 1.0 - 1e-4;
     *stands = Some(Monument { faith: site.faith, progress: if whole { 1.0 } else { progress }, raised: raised || whole });
     if !priest {
@@ -872,7 +876,8 @@ pub fn bonds(world: &World, adults: &[SimId]) -> f32 {
         return 0.0;
     }
     let shared = adults.iter().filter(|&&id| world.sim(id).faith == tribe.faith).count() as f32 / adults.len() as f32;
-    let rites = if rite_fresh(world, tribe.faith) { BY_RITES } else { 0.0 };
+    let on_time = if tech::any_masters(world, adults, Tech::Calendar) { ON_THE_DAY } else { 1.0 };
+    let rites = if rite_fresh(world, tribe.faith) { BY_RITES * on_time } else { 0.0 };
     let priest = if priest_of(world, tribe, tribe.faith).is_some() { BY_PRIEST } else { 0.0 };
     BONDS * tribe.customs[culture::FAITH] * shared * (rites + priest + BY_MONUMENT * strength(world, tribe).min(1.0))
 }
@@ -927,7 +932,8 @@ pub fn taken(world: &mut World, winner: usize, loser: usize, cell: usize) {
 
 /// Once a month between tribes: monuments nobody looks after crumble, sooner
 /// among people of another faith; groves are forgotten with the faith that kept
-/// them; and neighbours who share a faith grow closer.
+/// them; and neighbours who share a faith grow closer. Where there are masons
+/// about, what is left crumbles more slowly.
 pub fn month(world: &mut World) {
     if !world.cfg.belief {
         return;
@@ -938,7 +944,8 @@ pub fn month(world: &mut World) {
         if let Some(mut m) = world.land.monument[c] {
             let foreign = holder.is_some_and(|t| t.faith != m.faith);
             if !holder.is_some_and(|t| looks_after(world, t, m.faith, c)) {
-                m.progress -= CRUMBLE * if foreign { DEFACED } else { 1.0 };
+                let mended = holder.map_or(1.0, |t| tech::mason_decay(world, &t.members));
+                m.progress -= mended * CRUMBLE * if foreign { DEFACED } else { 1.0 };
                 world.land.monument[c] = Some(m).filter(|m| m.progress > 0.0);
             }
         }
@@ -1823,11 +1830,11 @@ mod tests {
         assert_eq!(all.len(), 3 * culture::COUNT, "each reads differently");
     }
 
-    /// Fingerprints of the last version without any of this.
+    /// Fingerprints of the last version without any of this (19a2c29, inventing as rarely as now).
     #[test]
     fn without_belief_the_world_is_as_it_was() {
-        for (seed, before) in [(7, 0x80a3fc29u32), (11, 0x4ac0c0b0)] {
-            let cfg = Config { years: 40, belief: false, writing: false, urbanisation: false, ..Config::default() };
+        for (seed, before) in [(7, 0x2518b102u32), (11, 0x4ac0c0b0)] {
+            let cfg = Config { years: 40, belief: false, writing: false, urbanisation: false, advanced_tech: false, ..Config::default() };
             let mut w = World::new(cfg, seed);
             for _ in 0..40 * 12 {
                 w.step_month();

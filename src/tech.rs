@@ -4,6 +4,12 @@
 //! food tinkering for a very small chance of inventing something; whoever knows
 //! a technique may build its products, and may teach it, depending on their
 //! traits and who is asking. A technique that nobody alive knows is lost.
+//!
+//! The advanced techniques (see `Tech::is_advanced`) are worked out by rolls of
+//! their own, on `World::advanced_rng`, so that a run is the same with and
+//! without them until someone invents one. They, and the other techniques with
+//! rolls of their own, are no likelier for it: each is as likely as if it were
+//! picked from among everything there is to work out.
 
 use crate::skills;
 use crate::camp;
@@ -40,6 +46,14 @@ pub enum Tech {
     Husbandry,
     Writing,
     Sanitation,
+    Pottery,
+    Irrigation,
+    Plow,
+    Masonry,
+    Wheel,
+    Calendar,
+    Physic,
+    Ironworking,
 }
 
 /// A physical thing made with a craft, held and used one at a time.
@@ -55,10 +69,12 @@ pub enum Artifact {
     BronzeWeapon,
     /// A garment woven from wool, warmer than one sewn from hides.
     Woollens,
+    /// Better than bronze, for those who can work it.
+    IronWeapon,
 }
 
 impl Artifact {
-    pub const COUNT: usize = 9;
+    pub const COUNT: usize = 10;
     pub const ALL: [Artifact; Artifact::COUNT] = [
         Artifact::SpearThrower,
         Artifact::Bow,
@@ -69,6 +85,7 @@ impl Artifact {
         Artifact::Armor,
         Artifact::BronzeWeapon,
         Artifact::Woollens,
+        Artifact::IronWeapon,
     ];
 
     pub fn name(self) -> &'static str {
@@ -82,6 +99,7 @@ impl Artifact {
             Artifact::Armor => "armor",
             Artifact::BronzeWeapon => "bronze weapons",
             Artifact::Woollens => "woollens",
+            Artifact::IronWeapon => "iron weapons",
         }
     }
 
@@ -98,6 +116,7 @@ impl Artifact {
             Artifact::Shield => Tech::Shield,
             Artifact::Armor => Tech::Armor,
             Artifact::BronzeWeapon => Tech::BronzeWeapon,
+            Artifact::IronWeapon => Tech::Ironworking,
         }
     }
 
@@ -108,7 +127,7 @@ impl Artifact {
             Artifact::Bow => 1.08,
             Artifact::Nets => 1.08,
             Artifact::GrindingStone => 1.06,
-            Artifact::Clothing | Artifact::Woollens | Artifact::Shield | Artifact::Armor | Artifact::BronzeWeapon => 1.0,
+            Artifact::Clothing | Artifact::Woollens | Artifact::Shield | Artifact::Armor | Artifact::BronzeWeapon | Artifact::IronWeapon => 1.0,
         }
     }
 
@@ -120,18 +139,19 @@ impl Artifact {
             Artifact::Shield => 1.2,
             Artifact::Armor => 1.3,
             Artifact::BronzeWeapon => 1.5,
+            Artifact::IronWeapon => 1.75,
             _ => 1.0,
         }
     }
 
     /// Monthly chance a unit wears out: tools last about six years,
-    /// garments about three, shields and armor about ten, bronze weapons
-    /// about fifteen.
+    /// garments about three, shields and armor about ten, bronze and iron
+    /// weapons about fifteen.
     fn wear(self) -> f64 {
         match self {
             Artifact::Clothing | Artifact::Woollens => 1.0 / 36.0,
             Artifact::Shield | Artifact::Armor => 1.0 / 120.0,
-            Artifact::BronzeWeapon => 1.0 / 180.0,
+            Artifact::BronzeWeapon | Artifact::IronWeapon => 1.0 / 180.0,
             _ => 1.0 / 72.0,
         }
     }
@@ -139,7 +159,7 @@ impl Artifact {
     /// Heavy war gear takes multiple months of free time and surplus food
     /// to build; ordinary tools are built in a single crafting month.
     pub fn is_heavy(self) -> bool {
-        matches!(self, Artifact::Shield | Artifact::Armor | Artifact::BronzeWeapon)
+        matches!(self, Artifact::Shield | Artifact::Armor | Artifact::BronzeWeapon | Artifact::IronWeapon)
     }
 
     /// Months of full-time free work required to build a heavy artifact.
@@ -148,6 +168,7 @@ impl Artifact {
             Artifact::Shield => 1.5,
             Artifact::Armor => 2.5,
             Artifact::BronzeWeapon => 4.0,
+            Artifact::IronWeapon => 5.0,
             _ => 0.0,
         }
     }
@@ -158,6 +179,7 @@ impl Artifact {
             Artifact::Shield => 0.5,
             Artifact::Armor => 0.9,
             Artifact::BronzeWeapon => 1.5,
+            Artifact::IronWeapon => 1.9,
             _ => 0.0,
         }
     }
@@ -169,13 +191,24 @@ pub fn has(goods: &[u8; Artifact::COUNT], artifact: Artifact) -> bool {
 }
 
 /// Whether someone could use an artifact they don't have. Woollens do for a
-/// garment of hides, but are made only where there is wool (see `woollens`).
+/// garment of hides, but are made only where there is wool (see `woollens`), and
+/// iron does for bronze.
 pub fn lacks(goods: &[u8; Artifact::COUNT], artifact: Artifact) -> bool {
     match artifact {
         Artifact::Woollens => false,
         Artifact::Clothing => !has(goods, Artifact::Clothing) && !has(goods, Artifact::Woollens),
+        Artifact::BronzeWeapon => !has(goods, Artifact::BronzeWeapon) && !has(goods, Artifact::IronWeapon),
         _ => !has(goods, artifact),
     }
+}
+
+/// Whether someone has no use for one of these because of something better: a
+/// bronze weapon, if they can handle an iron one and either hold one or could
+/// get it from someone who knows `craft`.
+pub fn superseded(k: Knowledge, goods: &[u8; Artifact::COUNT], artifact: Artifact, craft: Knowledge) -> bool {
+    artifact == Artifact::BronzeWeapon
+        && knows(k, Tech::Ironworking)
+        && (has(goods, Artifact::IronWeapon) || knows(craft, Tech::Ironworking))
 }
 
 /// What clothes leave of the food a body burns.
@@ -193,7 +226,7 @@ pub fn warmth(goods: &[u8; Artifact::COUNT]) -> f32 {
 pub type Knowledge = u32;
 
 impl Tech {
-    pub const COUNT: usize = 18;
+    pub const COUNT: usize = 26;
     pub const ALL: [Tech; Tech::COUNT] = [
         Tech::Cordage,
         Tech::SpearThrower,
@@ -213,6 +246,14 @@ impl Tech {
         Tech::Husbandry,
         Tech::Writing,
         Tech::Sanitation,
+        Tech::Pottery,
+        Tech::Irrigation,
+        Tech::Plow,
+        Tech::Masonry,
+        Tech::Wheel,
+        Tech::Calendar,
+        Tech::Physic,
+        Tech::Ironworking,
     ];
 
     pub fn name(self) -> &'static str {
@@ -235,6 +276,14 @@ impl Tech {
             Tech::Husbandry => "animal husbandry",
             Tech::Writing => "writing",
             Tech::Sanitation => "sanitation",
+            Tech::Pottery => "pottery",
+            Tech::Irrigation => "irrigation",
+            Tech::Plow => "plow",
+            Tech::Masonry => "masonry",
+            Tech::Wheel => "wheel",
+            Tech::Calendar => "calendar",
+            Tech::Physic => "physic",
+            Tech::Ironworking => "ironworking",
         }
     }
 
@@ -253,6 +302,14 @@ impl Tech {
             Tech::Writing => &[Tech::Granary],
             // Lined pits that keep the damp out of grain are half a drain.
             Tech::Sanitation => &[Tech::Granary],
+            Tech::Pottery => &[Tech::GrindingStone, Tech::Fire],
+            Tech::Irrigation => &[Tech::Cultivation, Tech::Granary],
+            Tech::Plow => &[Tech::Cultivation, Tech::Husbandry],
+            Tech::Masonry => &[Tech::Fortification, Tech::Granary],
+            Tech::Wheel => &[Tech::Cordage, Tech::GrindingStone],
+            Tech::Calendar => &[Tech::Writing, Tech::Granary],
+            Tech::Physic => &[Tech::Herbalism, Tech::Writing],
+            Tech::Ironworking => &[Tech::BronzeWeapon, Tech::Fire],
             _ => &[],
         }
     }
@@ -267,11 +324,15 @@ impl Tech {
             Tech::Cordage => 5.0,
             Tech::Smoking | Tech::Fire => 4.0,
             Tech::Herbalism | Tech::GrindingStone | Tech::Clothing => 3.0,
-            Tech::SpearThrower | Tech::Granary | Tech::Sanitation => 2.0,
+            Tech::SpearThrower | Tech::Granary => 2.0,
             Tech::Nets | Tech::Shield => 1.5,
+            Tech::Pottery => 1.2,
             Tech::Bow | Tech::Fortification => 1.0,
+            Tech::Sanitation | Tech::Irrigation | Tech::Wheel | Tech::Masonry => 0.8,
             Tech::Writing => 0.7,
+            Tech::Plow | Tech::Calendar | Tech::Physic => 0.6,
             Tech::Cultivation | Tech::Husbandry | Tech::Armor => 0.5,
+            Tech::Ironworking => 0.4,
             Tech::BronzeWeapon => 0.15,
         }
     }
@@ -279,6 +340,15 @@ impl Tech {
     /// Whether this technique is labor-intensive war gear gated by `--no-war-prep`.
     pub fn is_war_tech(self) -> bool {
         matches!(self, Tech::Shield | Tech::Armor | Tech::BronzeWeapon | Tech::Fortification)
+    }
+
+    /// Whether this is one of the later techniques switched off by
+    /// `--no-advanced-tech`, which have rolls of their own.
+    pub fn is_advanced(self) -> bool {
+        matches!(
+            self,
+            Tech::Pottery | Tech::Irrigation | Tech::Plow | Tech::Masonry | Tech::Wheel | Tech::Calendar | Tech::Physic | Tech::Ironworking
+        )
     }
 
     fn bit(self) -> Knowledge {
@@ -298,6 +368,33 @@ pub fn knows(k: Knowledge, t: Tech) -> bool {
 /// Not known yet, but everything it builds on is.
 pub fn can_learn(k: Knowledge, t: Tech) -> bool {
     !knows(k, t) && t.requires().iter().all(|&r| knows(k, r))
+}
+
+/// Whether someone has mastered an advanced technique, where there are any.
+pub fn masters(world: &World, s: &Sim, t: Tech) -> bool {
+    world.cfg.advanced_tech && s.alive && knows(s.knows, t)
+}
+
+/// Whether any grown-up among some people has mastered an advanced technique.
+pub fn any_masters(world: &World, people: &[SimId], t: Tech) -> bool {
+    world.cfg.advanced_tech && people.iter().map(|&id| world.sim(id)).any(|s| s.is_adult() && masters(world, s, t))
+}
+
+/// How fast someone gets on with walls, monuments and drains, next to one who
+/// is no mason.
+pub fn mason_pace(world: &World, id: SimId) -> f32 {
+    if masters(world, world.sim(id), Tech::Masonry) { MASON_PACE } else { 1.0 }
+}
+
+/// Share of the usual decay of walls, monuments and drains among some people:
+/// less with a mason to see to them.
+pub fn mason_decay(world: &World, people: &[SimId]) -> f32 {
+    if any_masters(world, people, Tech::Masonry) { MASON_DECAY } else { 1.0 }
+}
+
+/// How fast someone makes things, next to one without iron tools.
+pub fn iron_tools(world: &World, id: SimId) -> f32 {
+    if masters(world, world.sim(id), Tech::Ironworking) { IRON_TOOLS } else { 1.0 }
 }
 
 /// Foraging bonus from cordage knowledge and tools the sim knows how to use.
@@ -325,10 +422,12 @@ pub fn source_bonus(k: Knowledge, goods: &[u8; Artifact::COUNT], source: usize) 
     held.fold(snares, |b, a| b * (1.0 + 2.0 * (a.forage() - 1.0)))
 }
 
+/// Combat bonus from the war gear and hunting weapons someone knows how to use.
+/// Nobody fights with a bronze weapon and an iron one at once.
 pub fn combat_bonus(k: Knowledge, goods: &[u8; Artifact::COUNT]) -> f32 {
     Artifact::ALL
         .iter()
-        .filter(|&&a| knows(k, a.tech()) && has(goods, a))
+        .filter(|&&a| knows(k, a.tech()) && has(goods, a) && !superseded(k, goods, a, 0))
         .map(|&a| a.combat())
         .product()
 }
@@ -352,9 +451,10 @@ const TINKER_RESERVE: f32 = -0.3;
 /// Monthly chance to tinker at inventiveness 100; scales with its square.
 const TINKER_RATE: f64 = 0.5;
 /// Chance that a month of tinkering at inventiveness 50 works out something
-/// as hard as the bow (see `Tech::ease`): about one in thirty-five who tinkered
-/// all their life do. Scales with the square of inventiveness.
-const INVENT_CHANCE: f64 = 6e-5;
+/// as hard as the bow (see `Tech::ease`): about one in two hundred and thirty
+/// who tinkered all their life do. Scales with the square of inventiveness.
+/// Four farming tribes come upon some two new things in 150 years.
+const INVENT_CHANCE: f64 = 9e-6;
 /// Prestige for an invention, and for teaching anyone outside the family.
 const INVENT_PRESTIGE: f32 = 5.0;
 const TEACH_PRESTIGE: f32 = 1.0;
@@ -376,6 +476,17 @@ pub const SMOKED_SPOILAGE: f32 = 0.5;
 /// Sewn clothing cuts the food a body burns.
 pub const CLOTHING_NEED: f32 = 0.93;
 pub const WOOLLENS_NEED: f32 = 0.89;
+/// Share of the usual losses that sealed pots prevent, in stores where everyone
+/// makes them and in the granary of a household that does.
+pub const POTTERY_SAVES: f32 = 0.3;
+/// How much faster a mason builds, and what is left of the usual decay where
+/// there is one.
+const MASON_PACE: f32 = 1.5;
+pub const MASON_DECAY: f32 = 0.5;
+/// What carts leave of the usual losses on the way.
+pub const CART_LOSS: f32 = 0.5;
+/// How much faster people make things with iron tools.
+const IRON_TOOLS: f32 = 1.25;
 
 /// Who taught whom, for the stats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -671,7 +782,7 @@ fn invent(world: &mut World, id: SimId, t: Tech) {
     let tribe = world.tribe.id;
     if world.chronicle_invention(tribe, t as usize) {
         let what = match t.name() {
-            n @ ("bow" | "spear-thrower" | "grinding stone" | "shield" | "bronze weapon") => format!("the {n}"),
+            n @ ("bow" | "spear-thrower" | "grinding stone" | "shield" | "bronze weapon" | "plow" | "wheel" | "calendar") => format!("the {n}"),
             n => n.to_string(),
         };
         let (who, whose) = (crate::world::person(id), crate::world::people(tribe));
@@ -717,14 +828,53 @@ fn ponder_drains(world: &mut World, id: SimId, inv: f64) {
         sim.tinkering = true;
         world.stats.tinkering += 1;
     }
-    work_out_drains(world, id, inv);
+    work_out_drains(world, id, inv, 1);
 }
 
-/// Someone who tinkers this month may work out sanitation. Drawn apart, on top
-/// of whatever else they work on (see `World::urban_rng`).
-fn work_out_drains(world: &mut World, id: SimId, inv: f64) {
-    if world.urban_rng.gen_bool(invention_chance(inv, Tech::Sanitation)) {
+/// Someone who tinkers this month may work out sanitation: as likely as any one
+/// of the `pool` techniques they might be working on, but drawn apart (see
+/// `World::urban_rng`).
+fn work_out_drains(world: &mut World, id: SimId, inv: f64, pool: usize) {
+    if world.urban_rng.gen_bool(invention_chance(inv, Tech::Sanitation) / pool as f64) {
         invent(world, id, Tech::Sanitation);
+    }
+}
+
+/// Someone who tinkers this month may work out one of the advanced techniques
+/// they have the grounding for: each is as likely as if it were picked from
+/// among them and the `base_options` other techniques they might be working on.
+/// Drawn apart (see `World::advanced_rng`). Returns whether they worked it out.
+fn work_out_advanced(world: &mut World, id: SimId, inv: f64, base_options: usize) -> bool {
+    if !world.cfg.advanced_tech {
+        return false;
+    }
+    let known = world.sim(id).knows;
+    let eligible: Vec<Tech> = Tech::ALL.into_iter().filter(|&t| t.is_advanced() && can_learn(known, t)).collect();
+    let Some(&t) = eligible.choose(&mut world.advanced_rng) else { return false };
+    let share = eligible.len() as f64 / (base_options + eligible.len()) as f64;
+    let found = world.advanced_rng.gen_bool((invention_chance(inv, t) * share).min(1.0));
+    if found {
+        invent(world, id, t);
+    }
+    found
+}
+
+/// The same for whoever has none of the usual techniques left to work out. It is
+/// idle thought unless something comes of it: only then does it take up the month.
+fn ponder_advanced(world: &mut World, id: SimId, inv: f64) {
+    if !world.cfg.advanced_tech {
+        return;
+    }
+    let busy = world.sim(id).tinkering;
+    let chance = tinker_chance_of(world, id, inv);
+    if !busy && !world.advanced_rng.gen_bool(chance) {
+        return;
+    }
+    if work_out_advanced(world, id, inv, 0) && !busy {
+        let sim = world.sim_mut(id);
+        sim.starvation += TINKER_FOOD;
+        sim.tinkering = true;
+        world.stats.tinkering += 1;
     }
 }
 
@@ -758,6 +908,7 @@ pub fn tech_stage(world: &mut World) {
                     && ((world.cfg.depletion && world.cfg.fire) || t != Tech::Fire)
                     // Worked out by their own rolls, below.
                     && !matches!(t, Tech::Husbandry | Tech::Writing | Tech::Sanitation)
+                    && !t.is_advanced()
             })
             .collect();
         let writes = writing::can_invent(world) && can_learn(known, Tech::Writing);
@@ -769,6 +920,9 @@ pub fn tech_stage(world: &mut World) {
             }
             if drains && !starving {
                 ponder_drains(world, id, inv);
+            }
+            if !starving {
+                ponder_advanced(world, id, inv);
             }
             continue;
         }
@@ -802,13 +956,14 @@ pub fn tech_stage(world: &mut World) {
         {
             invent(world, id, Tech::Husbandry);
         }
-        // Drawn apart too, and on top of the others (see `World::writing_rng`).
-        if writes && world.writing_rng.gen_bool(invention_chance(inv, Tech::Writing)) {
+        // Likewise (see `World::writing_rng`).
+        if writes && world.writing_rng.gen_bool(invention_chance(inv, Tech::Writing) / options.len() as f64) {
             invent(world, id, Tech::Writing);
         }
         if drains {
-            work_out_drains(world, id, inv);
+            work_out_drains(world, id, inv, options.len());
         }
+        work_out_advanced(world, id, inv, options.len());
     }
 
     // Craft one thing per month. A knower without a tool wants one before
@@ -819,7 +974,8 @@ pub fn tech_stage(world: &mut World) {
             continue;
         }
         let Some((recipient, artifact)) = woollens(world, id).or_else(|| project(world, id)) else { continue };
-        if world.rng.gen_bool((craft_chance(world) * skills::effect(world.sim(id), skills::CRAFTING) as f64).min(1.0)) {
+        let chance = craft_chance(world) * skills::effect(world.sim(id), skills::CRAFTING) as f64 * iron_tools(world, id) as f64;
+        if world.rng.gen_bool(chance.min(1.0)) {
             build(world, id, recipient, artifact);
         }
     }
@@ -990,7 +1146,14 @@ pub fn share_abroad(world: &mut World) {
 /// their partner or a parent.
 pub fn healer_near(world: &World, s: &Sim) -> Option<SimId> {
     let heals = |id: &SimId| world.sim(*id).alive && knows(world.sim(*id).knows, Tech::Herbalism);
-    skills::best(world, [Some(s.id), s.partner, s.mother, s.father].into_iter().flatten().filter(heals), skills::HEALING)
+    best_healer(world, [Some(s.id), s.partner, s.mother, s.father].into_iter().flatten().filter(heals))
+}
+
+/// The best of some healers: a physician if there is one, however practised the
+/// others are with herbs.
+pub fn best_healer(world: &World, healers: impl Iterator<Item = SimId> + Clone) -> Option<SimId> {
+    let physicians = healers.clone().filter(|&h| masters(world, world.sim(h), Tech::Physic));
+    skills::best(world, physicians, skills::HEALING).or_else(|| skills::best(world, healers, skills::HEALING))
 }
 
 /// What is left of a danger in a healer's care, when one of usual experience leaves `usual` of it.
@@ -1001,6 +1164,7 @@ pub fn healed(world: &World, healer: Option<SimId>, usual: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::herds;
     use rand::RngCore;
 
     #[test]
@@ -1060,6 +1224,7 @@ mod tests {
             belief: false,
             writing: false,
             urbanisation: false,
+            advanced_tech: false,
         };
         let mut world = World::new(cfg, 5);
         world.activate(0);
@@ -1298,7 +1463,7 @@ mod tests {
     fn artifacts_name_their_products_and_crafts() {
         assert_eq!(
             Artifact::ALL.map(Artifact::name),
-            ["spear-throwers", "bows", "nets", "grinding stones", "garments", "shields", "armor", "bronze weapons", "woollens"]
+            ["spear-throwers", "bows", "nets", "grinding stones", "garments", "shields", "armor", "bronze weapons", "woollens", "iron weapons"]
         );
         assert_eq!(
             Artifact::ALL.map(Artifact::tech),
@@ -1312,6 +1477,7 @@ mod tests {
                 Tech::Armor,
                 Tech::BronzeWeapon,
                 Tech::Husbandry,
+                Tech::Ironworking,
             ]
         );
     }
@@ -1588,5 +1754,559 @@ mod tests {
         commission(&mut w, friend, herder, friend, Artifact::Woollens);
         assert!(has(&w.sim(friend).goods, Artifact::Woollens) && w.sim(herder).store > before);
         assert_eq!(commission_builder(&w, friend, friend, Artifact::Woollens), None, "the wool is used up");
+    }
+
+    // ---- The advanced techniques ----
+
+    use crate::belief::{self, Monument};
+    use crate::exchange::{self, Gift};
+    use crate::tribute::{self, Allies};
+    use crate::urban::Tier;
+    use crate::world::Config;
+    use crate::{disease, farm, food, rest};
+
+    const HOME: usize = 5;
+
+    /// Some well-fed grown-ups with no ties, all camped on one parcel of the
+    /// whole land, which is theirs. Next to nothing but the advanced techniques
+    /// is switched on.
+    fn late(n: u32) -> (World, Vec<SimId>) {
+        let cfg = Config { advanced_tech: true, starting_population: n, spoilage: 0.05, ..test_world().cfg };
+        let mut w = World::new(cfg, 5);
+        w.tribes[0].cells = (0..w.land.len()).collect();
+        w.land.owner.fill(w.tribes[0].id);
+        w.land.fertility.fill(1.0);
+        w.land.weather.fill(1.0);
+        w.activate(0);
+        w.tribe.customs = [0.5; culture::COUNT];
+        let m = w.tribe.members.clone();
+        for &id in &m {
+            let s = w.sim_mut(id);
+            Trait::ALL.into_iter().for_each(|t| s.traits.set(t, 50.0));
+            s.traits.set(Trait::Inventiveness, 0.0);
+            (s.partner, s.patron, s.mother, s.father) = (None, None, None, None);
+            (s.camp, s.age, s.starvation, s.foraged, s.brought) = (HOME, 300, -1.0, 3.0, 0.1);
+        }
+        (w, m)
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-3 * b.abs().max(1.0)
+    }
+
+    #[test]
+    fn advanced_techniques_come_after_the_others_and_build_on_them() {
+        let advanced: Vec<Tech> = Tech::ALL.into_iter().filter(|t| t.is_advanced()).collect();
+        assert_eq!(advanced, Tech::ALL[18..]);
+        let names = ["pottery", "irrigation", "plow", "masonry", "wheel", "calendar", "physic", "ironworking"];
+        assert_eq!(advanced.iter().map(|t| t.name()).collect::<Vec<_>>(), names);
+        assert_eq!(advanced.iter().map(|t| t.ease()).collect::<Vec<_>>(), [1.2, 0.8, 0.6, 0.8, 0.8, 0.6, 0.6, 0.4]);
+        for (i, t) in Tech::ALL.into_iter().enumerate() {
+            assert_eq!(t as usize, i);
+            assert!(!t.is_advanced() || !t.is_war_tech() && !t.requires().is_empty() && t.requires().iter().all(|r| !r.is_advanced()));
+        }
+        assert!(can_learn(with(&[Tech::GrindingStone, Tech::Fire]), Tech::Pottery));
+        assert!(!can_learn(with(&[Tech::Cultivation]), Tech::Plow));
+    }
+
+    /// So inventive that something comes of it often enough to count.
+    const GENIUS: f64 = 30.0;
+
+    #[test]
+    fn towns_think_about_advanced_techniques_more_but_get_no_further_with_each_thought() {
+        // Nothing but pottery is left to find.
+        let known = with(&Tech::ALL) & !Tech::Pottery.bit();
+        let found = |tier| {
+            let (mut w, m) = late(40);
+            (w.cfg.camps, w.cfg.urbanisation, w.land.tier[HOME]) = (true, true, tier);
+            for _ in 0..2000 {
+                for &id in &m {
+                    ponder_advanced(&mut w, id, GENIUS);
+                    let s = w.sim_mut(id);
+                    assert_eq!(s.tinkering, knows(s.knows, Tech::Pottery), "it takes up the month only if something comes of it");
+                    (s.knows, s.starvation, s.tinkering) = (known, -1.0, false);
+                }
+            }
+            (tinker_chance_of(&w, m[0], 0.5), w.stats.inventions[Tech::Pottery as usize] as f64)
+        };
+        let [camp, village, town] = [Tier::Camp, Tier::Village, Tier::Town].map(found);
+        assert!((village.0 / camp.0 - 1.4).abs() < 1e-9 && (town.0 / camp.0 - 2.0).abs() < 1e-9, "{camp:?} {village:?} {town:?}");
+        assert!([village, town].iter().all(|t| (0.9..1.1).contains(&(t.1 / camp.1))) && camp.1 > 1000.0, "{camp:?} {village:?} {town:?}");
+    }
+
+    #[test]
+    fn techniques_with_their_own_rolls_are_as_likely_as_if_picked_from_among_all() {
+        // Pottery and the wheel are open to them, and nothing else advanced.
+        let known = with(&[Tech::Cordage, Tech::GrindingStone, Tech::Fire]);
+        let tries = 80_000;
+        let found = |t: Tech, others: usize| {
+            let (mut w, m) = late(1);
+            for _ in 0..tries {
+                w.sim_mut(m[0]).knows = known;
+                match t {
+                    Tech::Sanitation => work_out_drains(&mut w, m[0], GENIUS, others),
+                    _ => _ = work_out_advanced(&mut w, m[0], GENIUS, others),
+                }
+            }
+            w.stats.inventions[t as usize] as f64 / tries as f64 / invention_chance(GENIUS, t)
+        };
+        for (t, others, share) in [
+            (Tech::Pottery, 0, 1.0 / 2.0),
+            (Tech::Pottery, 6, 1.0 / 8.0),
+            (Tech::Wheel, 0, 1.0 / 2.0),
+            (Tech::Wheel, 6, 1.0 / 8.0),
+            (Tech::Sanitation, 1, 1.0),
+            (Tech::Sanitation, 5, 1.0 / 5.0),
+        ] {
+            let was = found(t, others);
+            assert!((0.8..1.2).contains(&(was / share)), "{} among {others}: {was} for {share}", t.name());
+        }
+    }
+
+    #[test]
+    fn writing_is_worked_out_less_often_the_more_else_there_is_to_work_out() {
+        // With this many others left to find, by the usual ways.
+        let found = |others: &[Tech]| {
+            let (mut w, m) = late(40);
+            (w.cfg.writing, w.cfg.specialists, w.cfg.advanced_tech) = (true, true, false);
+            (w.tribe.chiefdom, w.tribe.chief) = (true, Some(m[0]));
+            let known = with(&Tech::ALL) & !Tech::Writing.bit() & !with(others);
+            for _ in 0..1000 {
+                for &id in &m {
+                    let s = w.sim_mut(id);
+                    (s.knows, s.starvation) = (known, -1.0);
+                    // Each keeps to themself, so only finds count.
+                    [Trait::Generosity, Trait::KinPreference, Trait::Loyalty].into_iter().for_each(|t| s.traits.set(t, 0.0));
+                    s.traits.set(Trait::Inventiveness, 100.0 * GENIUS as f32);
+                }
+                tech_stage(&mut w);
+            }
+            w.stats.inventions[Tech::Writing as usize] as f64
+        };
+        let (one, four) = (found(&[Tech::Smoking]), found(&[Tech::Smoking, Tech::Herbalism, Tech::Nets, Tech::Bow]));
+        assert!(one > 500.0 && (3.2..4.8).contains(&(one / four)), "{one} {four}");
+    }
+
+    #[test]
+    fn thinking_about_advanced_techniques_leaves_the_other_odds_alone() {
+        let all = with(&Tech::ALL);
+        let base = Tech::ALL.into_iter().filter(|t| !t.is_advanced()).fold(0, |k, t| k | t.bit());
+        // Much still to work out, and then nothing but the advanced techniques.
+        for known in [with(&[Tech::Cordage, Tech::GrindingStone, Tech::Fire]), base] {
+            let run = |on: bool, known: Knowledge, starvation: f32| {
+                let (mut w, m) = late(6);
+                w.cfg.advanced_tech = on;
+                for _ in 0..300 {
+                    for &id in &m {
+                        (w.sim_mut(id).knows, w.sim_mut(id).starvation) = (known, starvation);
+                        w.sim_mut(id).traits.set(Trait::Inventiveness, 60.0);
+                    }
+                    tech_stage(&mut w);
+                }
+                assert_eq!(w.stats.inventions[Tech::Pottery as usize..], [0; 8], "or it would be no fair comparison");
+                w
+            };
+            let (on, off) = (run(true, known, -1.0), run(false, known, -1.0));
+            assert_eq!((&on.rng, on.stats.tinkering, on.stats.goods_built), (&off.rng, off.stats.tinkering, off.stats.goods_built));
+            assert_eq!((&on.herd_rng, &on.writing_rng, &on.urban_rng), (&off.herd_rng, &off.writing_rng, &off.urban_rng));
+            assert_ne!(on.advanced_rng, off.advanced_rng, "but they were thought of");
+            assert_eq!(off.advanced_rng, World::new(off.cfg.clone(), 5).advanced_rng);
+            // The hungry have no mind for it, and nobody pays them to.
+            if known == base {
+                assert_eq!(run(true, known, 0.5).advanced_rng, off.advanced_rng);
+            }
+        }
+        let (mut w, m) = late(1);
+        w.sim_mut(m[0]).knows = all;
+        assert!(!work_out_advanced(&mut w, m[0], 1.0, 0), "nothing left");
+    }
+
+    /// Share of each kind of store lost in a month: of what the heads of
+    /// households keep, and of grain, where `n` of six know `known`.
+    fn spoilt(n: usize, known: Knowledge, change: &dyn Fn(&mut World)) -> (f32, f32) {
+        let (mut w, m) = late(6);
+        change(&mut w);
+        for (i, &id) in m.iter().enumerate() {
+            let s = w.sim_mut(id);
+            (s.knows, s.grain) = (if i < n { known } else { 0 }, 100.0);
+        }
+        let eaten = farm::rations(&mut w, &m)[0];
+        let grain = (100.0 - eaten - w.sim(m[0]).grain) / (100.0 - eaten);
+        for &id in &m {
+            (w.sim_mut(id).grain, w.sim_mut(id).store) = (0.0, 1e5);
+        }
+        food::food_stage(&mut w);
+        let store = m.iter().map(|&id| w.sim(id).store).sum::<f32>();
+        // What they gathered this month is next to nothing.
+        (1.0 - store / 6e5, grain)
+    }
+
+    #[test]
+    fn pottery_keeps_stores_and_grain() {
+        let pots = with(&[Tech::Pottery]);
+        let near = |a: (f32, f32), b: (f32, f32)| assert!((a.0 - b.0).abs() < 2e-4 && (a.1 - b.1).abs() < 2e-4, "{a:?} {b:?}");
+        near(spoilt(0, pots, &|_| ()), (0.05, 0.05));
+        near(spoilt(6, pots, &|_| ()), (0.05 * 0.7, 0.05 * 0.7));
+        near(spoilt(3, pots, &|_| ()), (0.05 * 0.85, 0.05 * 0.7));
+        near(spoilt(6, pots | with(&[Tech::Granary, Tech::Smoking]), &|_| ()), (0.025 * 0.7, 0.01 * 0.7));
+        let town = |w: &mut World| (w.cfg.camps, w.cfg.urbanisation, w.land.tier[HOME]) = (true, true, Tier::Town);
+        near(spoilt(6, pots, &town), (0.05 * 0.75 * 0.7, 0.05 * 0.65 * 0.7));
+        near(spoilt(6, pots, &|w| w.cfg.advanced_tech = false), (0.05, 0.05));
+    }
+
+    fn sown(plots: u32) -> farm::Field {
+        farm::Field { cell: HOME, plots, sown: Some(0), growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 }
+    }
+
+    /// How far a crop comes in a month, and what a household reckons a plot yields.
+    fn growth(known: &[Tech], weather: f32, on: bool) -> (f32, f32) {
+        let (mut w, m) = late(1);
+        w.cfg.advanced_tech = on;
+        w.land.weather.fill(weather);
+        w.sim_mut(m[0]).knows = with(known);
+        w.sim_mut(m[0]).fields = vec![sown(1)];
+        let plan = |seed: f32| farm::crop_on(&w, &m, seed, HOME, 0.6);
+        // Seed for the next year comes off either.
+        let expected = plan(1.0) - plan(0.5);
+        farm::farm_stage(&mut w);
+        (w.sim(m[0]).fields[0].growth, expected)
+    }
+
+    #[test]
+    fn irrigation_yields_more_and_cushions_drought() {
+        let by = |weather, on| {
+            let (with, without) = (growth(&[Tech::Irrigation], weather, on), growth(&[], weather, on));
+            (with.0 / without.0, with.1 / without.1)
+        };
+        let (usual, wet, dry) = (by(1.0, true), by(1.2, true), by(0.6, true));
+        assert!(close(usual.0, 1.1) && close(wet.0, 1.1), "{usual:?} {wet:?}");
+        // Rain at 0.6 leaves 0.4 of a crop, or 0.76 where only 0.4 of the lack is felt.
+        assert!(close(dry.0, 1.1 * 0.76 / 0.4), "{dry:?}");
+        assert!([usual, wet, dry].iter().all(|x| close(x.1, 1.1)), "and people reckon with it");
+        assert_eq!(by(0.6, false), (1.0, 1.0));
+    }
+
+    #[test]
+    fn a_plow_needs_cattle_and_lets_a_household_work_more_land() {
+        let farmer = |plow: bool, herd: herds::Herd, on: bool| {
+            let (mut w, m) = late(1);
+            w.cfg.advanced_tech = on;
+            let s = w.sim_mut(m[0]);
+            (s.knows, s.herd) = (with(&[Tech::GrindingStone, Tech::Cultivation]) | if plow { Tech::Plow.bit() } else { 0 }, herd);
+            (s.grain, s.seed) = (10.0, 0.35);
+            let wants = farm::short_of(&mut w, m[0], &sown(1));
+            w.sim_mut(m[0]).fields = vec![sown(3)];
+            farm::farm_stage(&mut w);
+            (farm::plot_labour(&w, &m), wants, w.sim(m[0]).farming)
+        };
+        let (plowed, by_hand) = (farmer(true, [0.0, 1.0], true), farmer(false, [0.0, 1.0], true));
+        assert_eq!((plowed.0, plowed.1), (0.15, 5));
+        assert_eq!((by_hand.0, by_hand.1), (0.25, 3));
+        assert!(close(plowed.2 / by_hand.2, 0.6), "{plowed:?} {by_hand:?}");
+        for (plow, herd, on) in [(true, [0.0, 0.0], true), (true, [9.0, 0.9], true), (true, [0.0, 5.0], false)] {
+            assert_eq!(farmer(plow, herd, on).0, 0.25, "{herd:?}");
+        }
+        // One of a couple may know how and the other keep the cattle.
+        let (mut w, m) = late(2);
+        w.sim_mut(m[0]).knows = with(&[Tech::Plow]);
+        w.sim_mut(m[1]).herd = [0.0, 2.0];
+        assert_eq!([farm::plot_labour(&w, &m), farm::plot_labour(&w, &m[..1])], [0.15, 0.25]);
+    }
+
+    /// A place where people build walls, drains and monuments.
+    fn builders(mason: bool, on: bool) -> (World, Vec<SimId>) {
+        let (mut w, m) = late(4);
+        (w.cfg.camps, w.cfg.war_prep, w.cfg.urbanisation, w.cfg.belief, w.cfg.advanced_tech) = (true, true, true, true, on);
+        w.land.tier[HOME] = Tier::Town;
+        w.tribe.faith = 1;
+        w.tribe.customs[culture::FAITH] = 1.0;
+        for &id in &m {
+            w.sim_mut(id).faith = 1;
+            w.sim_mut(id).norms[culture::FAITH] = 1.0;
+        }
+        w.sim_mut(m[0]).knows = with(&[Tech::Fortification, Tech::Sanitation]) | if mason { Tech::Masonry.bit() } else { 0 };
+        (w, m)
+    }
+
+    #[test]
+    fn masons_build_faster_and_what_they_built_lasts() {
+        let built = |mason, on| {
+            let (mut w, m) = builders(mason, on);
+            let site = belief::site(&w).expect("a devout people");
+            belief::build(&mut w, m[0], 0.5, site);
+            urban::build(&mut w, m[0], 0.5);
+            w.cfg.belief = false;
+            w.cfg.urbanisation = false;
+            w.sim_mut(m[0]).starvation = -1.0;
+            rest::spend_free_time(&mut w, &m, &[0.5, 1.0, 1.0, 1.0]);
+            [w.land.fort[HOME], w.land.monument[HOME].unwrap().progress, w.land.sanitation[HOME]]
+        };
+        let (mason, plain) = (built(true, true), built(false, true));
+        for k in 0..3 {
+            assert!(plain[k] > 0.0 && close(mason[k] / plain[k], 1.5), "{mason:?} {plain:?}");
+        }
+        assert_eq!(built(true, false), plain);
+        // A whole wall takes them less time, and is no higher.
+        let whole = |mason| {
+            let (mut w, m) = builders(mason, true);
+            (w.cfg.belief, w.cfg.urbanisation) = (false, false);
+            for _ in 0..40 {
+                w.sim_mut(m[0]).starvation = -1.0;
+                rest::spend_free_time(&mut w, &m, &[0.2, 1.0, 1.0, 1.0]);
+            }
+            assert!(close(w.land.fort[HOME], 1.0));
+            w.stats.fort_time as f32
+        };
+        assert!(close(whole(true) * 1.5, whole(false)));
+
+        let lost = |mason, on| {
+            let (mut w, _) = builders(mason, on);
+            // Another people's monument, that nobody here looks after.
+            let left = Monument { faith: 2, progress: 0.8, raised: true };
+            (w.land.fort[HOME], w.land.sanitation[HOME], w.land.monument[HOME]) = (0.8, 0.8, Some(left));
+            camp::camp_stage(&mut w);
+            w.activate(0);
+            belief::month(&mut w);
+            urban::month(&mut w);
+            [w.land.fort[HOME], w.land.monument[HOME].unwrap().progress, w.land.sanitation[HOME]].map(|x| 0.8 - x)
+        };
+        let (mason, plain) = (lost(true, true), lost(false, true));
+        for k in 0..3 {
+            assert!(plain[k] > 0.0 && (mason[k] / plain[k] - 0.5).abs() < 1e-2, "{mason:?} {plain:?}");
+        }
+        assert_eq!(lost(true, false), plain);
+    }
+
+    #[test]
+    fn carts_carry_more_and_lose_less_on_the_way() {
+        let (mut w, m) = late(1);
+        w.sim_mut(m[0]).store = 5.0;
+        let mut over = |known, on| {
+            (w.sim_mut(m[0]).knows, w.cfg.advanced_tech) = (known, on);
+            camp::overloaded(&w, &m)
+        };
+        let wheel = with(&[Tech::Wheel]);
+        assert!(close(over(0, true), 5.0 / 3.0 - 1.0) && close(over(wheel, true), 5.0 / 4.5 - 1.0) && close(over(wheel, false), 5.0 / 3.0 - 1.0));
+
+        // Two peoples, one with carts: what arrives of tribute, of spoils and of a gift.
+        let arrives = |known, on| {
+            let cfg = Config { founding_tribes: 2, starting_population: 6, advanced_tech: on, ..test_world().cfg };
+            let mut w = World::new(cfg, 5);
+            for s in &mut w.sims {
+                (s.store, s.starvation, s.patron, s.age) = (0.0, 0.0, None, 300);
+            }
+            let (a, b) = (w.tribes[0].members.clone(), w.tribes[1].members.clone());
+            w.sim_mut(b[1]).knows = known;
+            (w.tribes[0].chief, w.tribes[1].chief) = (Some(a[0]), Some(b[0]));
+            w.sim_mut(b[0]).store = 100.0;
+            tribute::pay(&mut w, 1, 0);
+            let tribute = w.sim(a[0]).store / (100.0 - w.sim(b[0]).store);
+
+            (w.sim_mut(a[0]).store, w.sim_mut(b[0]).store) = (100.0, 0.0);
+            let fighters = b[2..5].to_vec();
+            let allies = [Allies { tribe: w.tribes[1].id, fighters }];
+            tribute::share_spoils(&mut w, 0, &allies, 6);
+            let spoils = w.sim(b[0]).store / (100.0 - w.sim(a[0]).store);
+
+            // Now whoever has the cart is the one asked for help.
+            let (hungry, host) = (a[2], b[1]);
+            w.sim_mut(hungry).gift_partners = vec![Gift { partner: host, balance: 0.0 }];
+            w.sim_mut(host).gift_partners = vec![Gift { partner: hungry, balance: 0.0 }];
+            w.sim_mut(host).traits.set(Trait::Generosity, 100.0);
+            (w.sim_mut(hungry).starvation, w.sim_mut(host).starvation) = (1.5, -1.0);
+            exchange::exchange_stage(&mut w);
+            [tribute, spoils, (1.5 - w.sim(hungry).starvation) / (w.sim(host).starvation + 1.0)].map(|x| 1.0 - x)
+        };
+        let (carts, none) = (arrives(wheel, true), arrives(0, true));
+        assert!((none[0] - 0.1).abs() < 1e-4 && (none[1] - 0.1).abs() < 1e-4 && none[2] > 0.04, "{none:?}");
+        for k in 0..3 {
+            assert!((carts[k] / none[k] - 0.5).abs() < 1e-2, "{carts:?} {none:?}");
+        }
+        assert_eq!(arrives(wheel, false), none);
+    }
+
+    #[test]
+    fn a_calendar_times_the_sowing_and_the_rites() {
+        let (dated, plain) = (growth(&[Tech::Calendar], 0.8, true), growth(&[], 0.8, true));
+        assert!(close(dated.0 / plain.0, 1.1) && close(dated.1 / plain.1, 1.1), "{dated:?} {plain:?}");
+        assert!(close(growth(&[Tech::Calendar, Tech::Irrigation], 1.0, true).0 / growth(&[], 1.0, true).0, 1.21));
+        assert_eq!(growth(&[Tech::Calendar], 0.8, false), plain);
+
+        let bound = |known, on, rite| {
+            let (mut w, m) = late(4);
+            (w.cfg.belief, w.cfg.advanced_tech, w.tribe.faith) = (true, on, 1);
+            m.iter().for_each(|&id| w.sim_mut(id).faith = 1);
+            if rite {
+                (w.tribe.rite_until, w.tribe.rite_faith) = (w.month + 1, 1);
+            }
+            w.sim_mut(m[2]).knows = known;
+            belief::bonds(&w, &m)
+        };
+        let calendar = with(&[Tech::Calendar]);
+        assert!(bound(0, true, true) > 0.0 && close(bound(calendar, true, true) / bound(0, true, true), 1.25));
+        assert_eq!(bound(calendar, false, true), bound(0, true, true));
+        assert_eq!(bound(calendar, true, false), 0.0, "without rites it does nothing for them");
+    }
+
+    #[test]
+    fn physicians_save_more_and_are_sent_for_first() {
+        let herbs = with(&[Tech::Herbalism]);
+        let physic = herbs | with(&[Tech::Physic]);
+        let (mut w, m) = late(3);
+        let (patient, partner, mother) = (m[0], m[1], m[2]);
+        w.sim_mut(partner).knows = physic;
+        let danger = |w: &World, healer| disease::danger(w, w.sim(patient), 0.1, healer);
+        let (none, cared) = (danger(&w, None), danger(&w, Some(partner)));
+        assert!(close(cared / none, 0.55), "{cared} {none}");
+        w.cfg.advanced_tech = false;
+        assert!(close(danger(&w, Some(partner)) / none, 0.75));
+
+        // However good the herbalist is.
+        w.cfg.skills = true;
+        w.sim_mut(mother).knows = herbs;
+        w.sim_mut(mother).skills[skills::HEALING] = 0.9;
+        (w.sim_mut(patient).partner, w.sim_mut(patient).mother) = (Some(partner), Some(mother));
+        assert_eq!(healer_near(&w, w.sim(patient)), Some(mother));
+        w.cfg.advanced_tech = true;
+        assert_eq!(healer_near(&w, w.sim(patient)), Some(partner));
+        w.sim_mut(partner).alive = false;
+        assert_eq!(healer_near(&w, w.sim(patient)), Some(mother));
+
+        // Someone who knows only herbs sends for a physician in their camp, for a fee.
+        let paid = |own: Knowledge, theirs: Knowledge, on: bool, skills: bool| {
+            let (mut w, m) = late(3);
+            (w.cfg.advanced_tech, w.cfg.skills) = (on, skills);
+            (w.sim_mut(m[0]).knows, w.sim_mut(m[1]).knows, w.sim_mut(m[0]).store) = (own, theirs, 1.0);
+            // Sickness goes around once every tribe has had its month.
+            w.activate(0);
+            disease::fall_ill(&mut w, m[0], 0.0, crate::sim::DeathCause::Sickness);
+            assert_eq!(w.sim(m[0]).store < 1.0, w.stats.healers_paid == 1);
+            w.stats.healers_paid
+        };
+        assert_eq!(paid(herbs, physic, true, true), 1);
+        assert_eq!([paid(herbs, herbs, true, true), paid(physic, physic, true, true)], [0, 0], "no need");
+        assert_eq!([paid(herbs, physic, false, true), paid(herbs, physic, true, false)], [0, 0]);
+        assert_eq!([paid(0, physic, true, true), paid(0, herbs, true, true), paid(0, physic, false, true)], [1, 1, 1], "as ever");
+    }
+
+    #[test]
+    fn iron_takes_the_place_of_bronze() {
+        let smith = with(&[Tech::BronzeWeapon, Tech::Ironworking]);
+        let mut goods = [0; Artifact::COUNT];
+        goods[Artifact::BronzeWeapon as usize] = 1;
+        assert_eq!(combat_bonus(smith, &goods), 1.5);
+        goods[Artifact::IronWeapon as usize] = 1;
+        assert_eq!(combat_bonus(smith, &goods), 1.75, "never both at once");
+        assert_eq!(combat_bonus(with(&[Tech::BronzeWeapon]), &goods), 1.5, "a looted one is no use to those who don't know iron");
+        assert!(!lacks(&goods, Artifact::BronzeWeapon));
+        let iron = Artifact::IronWeapon;
+        assert_eq!((iron.work_cost(), iron.food_cost(), iron.wear(), iron.is_heavy()), (5.0, 1.9, 1.0 / 180.0, true));
+
+        // Left to themselves, those who know both make iron.
+        let work = [0.2, 1.0, 1.0];
+        let make = |bronze_begun: f32, holds_iron: bool, war_prep: bool| {
+            let (mut w, m) = late(3);
+            w.cfg.war_prep = war_prep;
+            w.sim_mut(m[0]).knows = smith;
+            w.sim_mut(m[0]).goods[Artifact::IronWeapon as usize] = holds_iron as u8;
+            if bronze_begun > 0.0 {
+                let begun = crate::sim::Project { artifact: Artifact::BronzeWeapon, progress: bronze_begun, recipient: m[0], payer: None };
+                w.sim_mut(m[0]).project = Some(begun);
+            }
+            for _ in 0..6 {
+                w.sim_mut(m[0]).starvation = -1.0;
+                rest::spend_free_time(&mut w, &m, &work);
+            }
+            (w.stats.heavy_built, w.sim(m[0]).project.map(|p| p.artifact))
+        };
+        assert_eq!(make(0.0, false, true), ([0, 0, 0, 1], None));
+        assert_eq!(make(3.5, false, true), ([0, 0, 1, 1], None), "bronze nearly done is finished first");
+        assert_eq!(make(3.5, true, true), ([0; 4], None), "but not once they have iron");
+        assert_eq!(make(0.0, false, false), ([0; 4], None));
+
+        // Patrons order iron too, for whoever can use it, and bronze for the rest.
+        let ordered = |client: Knowledge, maker: Knowledge| {
+            let (mut w, m) = late(3);
+            w.cfg.war_prep = true;
+            let (payer, client_id, builder) = (m[0], m[1], m[2]);
+            (w.sim_mut(payer).store, w.sim_mut(client_id).patron, w.sim_mut(builder).patron) = (50.0, Some(payer), Some(payer));
+            (w.sim_mut(client_id).knows, w.sim_mut(builder).knows) = (client, maker);
+            w.sim_mut(builder).goods = [1; Artifact::COUNT];
+            for _ in 0..200 {
+                for &id in &m {
+                    w.sim_mut(id).starvation = -1.0;
+                }
+                rest::spend_free_time(&mut w, &m, &[1.0, 1.0, 0.2]);
+            }
+            let has = |a: Artifact| w.sim(client_id).goods[a as usize];
+            (has(Artifact::BronzeWeapon), has(Artifact::IronWeapon))
+        };
+        assert_eq!(ordered(smith, smith), (0, 1));
+        assert_eq!(ordered(with(&[Tech::BronzeWeapon]), smith), (1, 0));
+    }
+
+    #[test]
+    fn iron_tools_speed_up_crafts_and_clearing() {
+        let iron = with(&[Tech::Ironworking]);
+        let made = |known: Knowledge, on: bool| {
+            let (mut w, m) = late(6);
+            (w.cfg.war_prep, w.cfg.advanced_tech) = (true, on);
+            for _ in 0..3000 {
+                for &id in &m {
+                    let s = w.sim_mut(id);
+                    (s.knows, s.goods, s.starvation) = (known | Tech::Nets.bit(), [0; Artifact::COUNT], -1.0);
+                }
+                tech_stage(&mut w);
+            }
+            let light = w.stats.goods_built as f32;
+            w.sim_mut(m[0]).knows = known | Tech::Shield.bit();
+            (w.sim_mut(m[0]).starvation, w.sim_mut(m[0]).tinkering) = (-1.0, false);
+            rest::spend_free_time(&mut w, &m, &[0.5, 1.0, 1.0, 1.0, 1.0, 1.0]);
+            (light, w.sim(m[0]).project.expect("not done yet").progress)
+        };
+        let (with_iron, without) = (made(iron, true), made(0, true));
+        assert!((with_iron.0 / without.0 - 1.25).abs() < 0.07, "{with_iron:?} {without:?}");
+        assert!(close(with_iron.1 / without.1, 1.25), "{with_iron:?} {without:?}");
+        assert_eq!(made(iron, false), without);
+
+        let cleared = |known: Knowledge, on: bool| {
+            let (mut w, m) = late(1);
+            w.cfg.advanced_tech = on;
+            while !farm::before_sowing(&w) {
+                w.month += 1;
+            }
+            let s = w.sim_mut(m[0]);
+            (s.knows, s.grain, s.seed) = (known | with(&[Tech::GrindingStone, Tech::Cultivation]), 10.0, 0.35);
+            farm::farm_stage(&mut w);
+            w.sim(m[0]).fields.iter().map(|f| f.plots).sum::<u32>()
+        };
+        assert_eq!([cleared(0, true), cleared(iron, true), cleared(iron, false)], [2, 3, 2]);
+    }
+
+    #[test]
+    fn switched_off_advanced_techniques_change_nothing() {
+        // What these worlds came to before there were any (at 393bd48, inventing as rarely as now).
+        for (seed, farming_tribes, was) in [(7, 0, 0x76aa_2f3d), (3, 4, 0x1ac9_9c19)] {
+            let mut w = World::new(Config { years: 40, farming_tribes, advanced_tech: false, ..Config::default() }, seed);
+            let fresh = w.advanced_rng.clone();
+            w.run();
+            assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
+            assert_eq!(w.advanced_rng, fresh, "no draws");
+            assert!(w.sims.iter().all(|s| s.knows >> Tech::Pottery as u32 == 0 && !has(&s.goods, Artifact::IronWeapon)));
+        }
+    }
+
+    #[test]
+    fn a_world_is_the_same_until_someone_works_out_an_advanced_technique() {
+        // Most worlds find none in their first century; this one does early on.
+        let start = |advanced_tech| World::new(Config { years: 100, farming_tribes: 4, advanced_tech, ..Config::default() }, 177);
+        let (mut on, mut off) = (start(true), start(false));
+        let found = |w: &World| w.stats.inventions[Tech::Pottery as usize..].iter().sum::<u32>();
+        while found(&on) == 0 && on.month < 1200 {
+            assert_eq!((on.fingerprint(), &on.rng), (off.fingerprint(), &off.rng), "month {}", on.month);
+            on.step();
+            off.step();
+        }
+        assert!(found(&on) > 0 && on.month > 12, "found in month {}", on.month);
     }
 }

@@ -93,6 +93,10 @@ struct Cli {
     /// Without camps they never do.
     #[arg(long)]
     no_urbanisation: bool,
+    /// Nobody works out pottery, irrigation, the plow, masonry, the wheel, the
+    /// calendar, physic or ironworking.
+    #[arg(long)]
+    no_advanced_tech: bool,
     /// Big tribes hold together as well as small ones, custom alone picks the
     /// next chief from the last one's people, and nobody leaves over it.
     #[arg(long)]
@@ -188,6 +192,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         belief: !cli.no_belief,
         writing: !cli.no_writing,
         urbanisation: !cli.no_urbanisation && !cli.no_camps,
+        advanced_tech: !cli.no_advanced_tech,
         breakups: !cli.no_breakups,
         joining: !cli.no_joining,
         outcasts: !cli.no_outcasts && !cli.no_camps,
@@ -284,5 +289,11 @@ mod tests {
         let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).urbanisation;
         assert!(on(&[]) && on(&["--no-disease"]));
         assert!(!on(&["--no-urbanisation"]) && !on(&["--no-camps"]));
+    }
+
+    #[test]
+    fn advanced_techniques_can_be_switched_off() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).advanced_tech;
+        assert!(on(&[]) && on(&["--no-urbanisation"]) && !on(&["--no-advanced-tech"]));
     }
 }

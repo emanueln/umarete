@@ -130,6 +130,7 @@ fn heavy_commission_want(world: &World, payer: SimId, craft: Knowledge, pending:
             && tech::knows(craft, a.tech())
             && tech::knows(who.knows, a.tech())
             && !tech::has(&who.goods, a)
+            && !tech::superseded(who.knows, &who.goods, a, craft)
             && !pending.contains(&(who.id, a))
     };
     if let Some(a) = Artifact::ALL.into_iter().find(|&a| missing(s, a)) {
@@ -220,8 +221,9 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
         if free <= 0.0 {
             continue;
         }
-        let self_target =
-            Artifact::ALL.into_iter().any(|a| a.is_heavy() && tech::knows(s.knows, a.tech()) && !tech::has(&s.goods, a));
+        let self_target = Artifact::ALL.into_iter().any(|a| {
+            a.is_heavy() && tech::knows(s.knows, a.tech()) && !tech::has(&s.goods, a) && !tech::superseded(s.knows, &s.goods, a, s.knows)
+        });
         if !self_target {
             available.push(id);
         }
@@ -303,7 +305,8 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             .project
             .filter(|p| {
                 tech::knows(s0.knows, p.artifact.tech())
-                    && (p.payer.is_some() || !tech::has(&s0.goods, p.artifact))
+                    // Bronze already begun is dropped only once they hold iron.
+                    && (p.payer.is_some() || !tech::has(&s0.goods, p.artifact) && !tech::superseded(s0.knows, &s0.goods, p.artifact, 0))
                     && (p.payer.is_none() || (world.sim(p.recipient).alive && world.tribe.members.contains(&p.recipient)))
             })
             .or_else(|| {
@@ -316,6 +319,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
                         a.is_heavy()
                             && tech::knows(s0.knows, a.tech())
                             && !tech::has(&s0.goods, a)
+                            && !tech::superseded(s0.knows, &s0.goods, a, s0.knows)
                             && !pending.contains(&(id, a))
                     })
                     .map(|artifact| Project { artifact, progress: 0.0, recipient: id, payer: None })
@@ -323,6 +327,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         let camp = s0.camp;
         // Only a town has the people for real walls.
         let (fort_cap, workshop) = (urban::fort_cap(world, camp), urban::workshop(world, camp));
+        let (iron, masonry) = (tech::iron_tools(world, id), tech::mason_pace(world, id));
         let fort_now = if world.cfg.camps && camp != camp::NO_CAMP {
             world.land.fort.get(camp).copied().unwrap_or(0.0).clamp(0.0, fort_cap)
         } else {
@@ -357,7 +362,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             if free_left > 0.0 && !s.is_bound(month) && s.starvation <= reserve {
                 // The better the smith, the less time it takes.
                 let cost = artifact.work_cost();
-                let good = skills::effect(s, skills::CRAFTING) * if smith { workshop } else { 1.0 };
+                let good = skills::effect(s, skills::CRAFTING) * if smith { workshop } else { 1.0 } * iron;
                 let food_per_work = artifact.food_cost() / cost;
                 let remaining = (cost - progress).max(0.0) / good;
                 let affordable = if project.payer.is_some() {
@@ -409,7 +414,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             && fort_now < fort_cap
         {
             let needed = urban::wall_needs(fort_now, fort_cap);
-            fort_built = (free_left * FORT_SHARE).min(needed);
+            fort_built = (free_left * FORT_SHARE).min(needed / masonry);
             free_left -= fort_built;
         }
         let mut trained = 0.0f32;
@@ -424,7 +429,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
                 s.starvation += TRAIN_FOOD * trained;
             }
         }
-        let heavy = [Artifact::Shield, Artifact::Armor, Artifact::BronzeWeapon]
+        let heavy = [Artifact::Shield, Artifact::Armor, Artifact::BronzeWeapon, Artifact::IronWeapon]
             .into_iter()
             .filter(|&a| tech::has(&s.goods, a))
             .count() as u64;
@@ -444,6 +449,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             let k = match artifact {
                 Artifact::Shield => 0,
                 Artifact::Armor => 1,
+                Artifact::IronWeapon => 3,
                 _ => 2,
             };
             world.stats.heavy_built[k] += 1;
@@ -453,7 +459,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             }
         }
         if fort_built > 0.0 {
-            world.land.fort[camp] = urban::raise_wall(fort_now, fort_built, fort_cap);
+            world.land.fort[camp] = urban::raise_wall(fort_now, fort_built * masonry, fort_cap);
             world.stats.fort_time += fort_built as f64;
         }
         // A smith's whole month at the craft is counted in `skills::month`.
@@ -521,6 +527,7 @@ mod tests {
             belief: false,
             writing: false,
             urbanisation: false,
+            advanced_tech: false,
         };
         let mut w = World::new(cfg, 4);
         w.activate(0);

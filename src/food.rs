@@ -752,7 +752,12 @@ fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
     // tribe who know how: people smoke food together.
     let adults: Vec<_> = c.members.iter().map(|&id| world.sim(id)).filter(|s| s.is_adult()).collect();
     let share = adults.iter().filter(|s| tech::knows(s.knows, Tech::Smoking)).count() as f32 / adults.len().max(1) as f32;
-    let lost = world.cfg.spoilage * (1.0 - (1.0 - tech::SMOKED_SPOILAGE) * share);
+    let mut lost = world.cfg.spoilage * (1.0 - (1.0 - tech::SMOKED_SPOILAGE) * share);
+    if world.cfg.advanced_tech {
+        // So it does in sealed pots, by how many can make them.
+        let potters = adults.iter().filter(|s| tech::knows(s.knows, Tech::Pottery)).count() as f32 / adults.len().max(1) as f32;
+        lost *= 1.0 - tech::POTTERY_SAVES * potters;
+    }
     for &id in c.members {
         let keeps = 1.0 - lost * urban::store_loss(world, world.sim(id).camp);
         world.sim_mut(id).store *= keeps;
@@ -804,6 +809,7 @@ mod tests {
             belief: false,
             writing: false,
             urbanisation: false,
+            advanced_tech: false,
         };
         let mut w = World::new(cfg, 5);
         w.activate(0);

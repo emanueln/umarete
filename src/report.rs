@@ -32,6 +32,11 @@ fn some(n: usize, one: &str) -> String {
     format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 
+/// The iron weapons' part of a heavy gear count, left out without the later techniques.
+fn iron_built(advanced_tech: bool, built: u32) -> String {
+    if advanced_tech { format!(", {built} iron weapons") } else { String::new() }
+}
+
 /// Full report for a single run, in the spirit of the original.
 pub fn print_run(world: &World) {
     let s = &world.stats;
@@ -322,7 +327,7 @@ pub fn print_run(world: &World) {
             );
         }
         println!(
-            "War prep: farmers {:.0}% free ({:.1}% crafting, {:.1}% training, {:.2} heavy gear each) vs foragers {:.0}% free ({:.1}% crafting, {:.1}% training, {:.2} heavy gear each); built {} shields, {} armor, {} bronze weapons",
+            "War prep: farmers {:.0}% free ({:.1}% crafting, {:.1}% training, {:.2} heavy gear each) vs foragers {:.0}% free ({:.1}% crafting, {:.1}% training, {:.2} heavy gear each); built {} shields, {} armor, {} bronze weapons{}",
             100.0 * s.farmer_free / s.farmer_turns.max(1) as f64,
             100.0 * s.farmer_craft / s.farmer_turns.max(1) as f64,
             100.0 * s.farmer_train / s.farmer_turns.max(1) as f64,
@@ -332,6 +337,7 @@ pub fn print_run(world: &World) {
             100.0 * s.forager_train / s.forager_turns.max(1) as f64,
             s.forager_heavy as f64 / s.forager_turns.max(1) as f64,
             s.heavy_built[0], s.heavy_built[1], s.heavy_built[2],
+            iron_built(world.cfg.advanced_tech, s.heavy_built[3]),
         );
         let [bw, bl] = s.farm_battles;
         let bn = (bw + bl).max(1) as f64;
@@ -424,6 +430,7 @@ pub fn print_run(world: &World) {
     );
     let held: Vec<String> = tech::Artifact::ALL
         .iter()
+        .filter(|&&a| world.cfg.advanced_tech || a != tech::Artifact::IronWeapon)
         .map(|&a| format!("{} {}", living.iter().map(|s| s.goods[a as usize] as u32).sum::<u32>(), a.name()))
         .collect();
     println!(
@@ -434,7 +441,7 @@ pub fn print_run(world: &World) {
     );
     println!("Commissions: {} goods made for payers ({} food in wages)", s.commissions, s.commission_wages);
     println!("{:<20}{:>9}{:>14}{:>8}  first invented", "technique", "invented", "adults know", "tribes");
-    for t in Tech::ALL {
+    for t in Tech::ALL.into_iter().filter(|t| world.cfg.advanced_tech || !t.is_advanced()) {
         let knowers = adults.iter().filter(|s| tech::knows(s.knows, t)).count() as u32;
         let tribes = world
             .tribes
@@ -893,7 +900,9 @@ pub fn print_comparison(worlds: &[World]) {
         }
         println!();
     }
-    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food and ancest the honour paid to the dead, taboo how strictly taboos are kept and faith how devout people are (0 to 1, by population).", Tech::COUNT);
+    let advanced = worlds.iter().any(|w| w.cfg.advanced_tech);
+    let techs = Tech::ALL.into_iter().filter(|t| advanced || !t.is_advanced()).count();
+    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food and ancest the honour paid to the dead, taboo how strictly taboos are kept and faith how devout people are (0 to 1, by population).", techs);
     if worlds.iter().any(|w| w.cfg.camps) {
         print_moves(worlds);
     }
@@ -966,7 +975,7 @@ pub fn print_comparison(worlds: &[World]) {
     let bn = (bw + bl).max(1) as f64;
     let (ft, gt) = (sumu64(&|s| s.farmer_turns).max(1) as f64, sumu64(&|s| s.forager_turns).max(1) as f64);
     println!(
-        "War & farming: land fights/conquests won by more-farming side {fw} of {} ({:.0}%); all battles (>=20% gap) {bw} of {} ({:.0}%), avg fighter power {:.0} vs {:.0}; built {} shields, {} armor, {} bronze weapons; heavy commissions {} self / {} clients",
+        "War & farming: land fights/conquests won by more-farming side {fw} of {} ({:.0}%); all battles (>=20% gap) {bw} of {} ({:.0}%), avg fighter power {:.0} vs {:.0}; built {} shields, {} armor, {} bronze weapons{}; heavy commissions {} self / {} clients",
         fw + fl,
         pct(fw, fw + fl),
         bw + bl,
@@ -976,6 +985,7 @@ pub fn print_comparison(worlds: &[World]) {
         sum(&|s| s.heavy_built[0]),
         sum(&|s| s.heavy_built[1]),
         sum(&|s| s.heavy_built[2]),
+        iron_built(worlds.iter().any(|w| w.cfg.advanced_tech), sum(&|s| s.heavy_built[3])),
         sum(&|s| s.heavy_commissions[0]),
         sum(&|s| s.heavy_commissions[1]),
     );

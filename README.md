@@ -72,6 +72,9 @@ cargo run --release -- --no-belief
 # Nobody works out how to write: no scribes, ledgers or titles to land
 cargo run --release -- --no-writing
 
+# No pottery, irrigation, plow, masonry, wheel, calendar, physic or ironworking
+cargo run --release -- --no-advanced-tech
+
 # Custom alone picks the next chief, nobody leaves over it, and big tribes hold
 # together as well as small ones
 cargo run --release -- --no-breakups
