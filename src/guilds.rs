@@ -36,6 +36,7 @@ use crate::intertribal;
 use crate::marriage;
 use crate::mining;
 use crate::nobility;
+use crate::pricefix;
 use crate::sim::{Sim, SimId};
 use crate::skills;
 use crate::slavers;
@@ -1032,6 +1033,9 @@ fn buy_food(world: &mut World, g: usize, cell: usize, wanted: f32) -> f32 {
     };
     let spare = world.sim(seller).store - 2.0 * food::need(world, seller);
     let price = trade::going(world, cell).grain;
+    if pricefix::cap(world, cell).is_some() {
+        return pricefix::guild_buy_food(world, g, seller, cell, wanted, spare, price);
+    }
     let food = wanted.min(coffer / price).min(spare).max(0.0);
     let coin = (food * price).min(coffer);
     world.guilds[g].coffer -= coin;

@@ -10,6 +10,7 @@
 
 use crate::market;
 use crate::coin;
+use crate::pricefix;
 use crate::reputation;
 use crate::speculation;
 use crate::statecraft;
@@ -544,9 +545,11 @@ fn prices(world: &World) -> String {
     let tail = |c: usize, p: &trade::Prices| {
         let hoarded = if speculation::on(world) { speculation::hoarded_at(world, c) } else { 0.0 };
         let has_hoard = hoarded >= 0.05;
+        let cap = pricefix::cap(world, c).map(|cap| cap * p.coin);
+        let has_cap = cap.is_some();
         let worth = if coin::dear(world) {
             format!(",{:.2}", p.coin)
-        } else if market::on(world) || has_hoard {
+        } else if market::on(world) || has_hoard || has_cap {
             ",0".into()
         } else {
             String::new()
@@ -555,13 +558,20 @@ fn prices(world: &World) -> String {
             let [dear, cheap] = market::extremes(world, c);
             let told = |all: Vec<(usize, f32)>| all.iter().map(|&(k, r)| format!("{} {r:.1}×", market::name(k))).collect::<Vec<_>>().join(", ");
             format!(",\"{}\",\"{}\"", told(dear), told(cheap))
-        } else if has_hoard {
+        } else if has_hoard || has_cap {
             ",\"\",\"\"".into()
         } else {
             String::new()
         };
-        let grain = if has_hoard { format!(",{hoarded:.1}") } else { String::new() };
-        format!("{worth}{wares}{grain}")
+        let grain = if has_hoard {
+            format!(",{hoarded:.1}")
+        } else if has_cap {
+            ",0".into()
+        } else {
+            String::new()
+        };
+        let cap_str = cap.map_or_else(String::new, |v| format!(",{v:.2}"));
+        format!("{worth}{wares}{grain}{cap_str}")
     };
     list(all, |(&c, p)| format!("[{c},{:.2},{:.2},{:.2}{}]", p.grain, p.goods, p.slave, tail(c, p)))
 }
@@ -978,6 +988,14 @@ mod tests {
                 let name = text(&w.sim(master).name);
                 let told = format!("\"guilds\":[[0,2,{name},{id},0,3,7.5,2,1.2]],\"prices\":[[0,1.50,0.75,1.00,1.00,\"\",\"\"]],");
                 assert!(v.contains(&told), "{v}");
+                // When a grain price cap is decreed on that market, it appears after hoarded grain.
+                w.land.owner[0] = id;
+                w.price_caps.insert(id, pricefix::Decree { by: master, cap: 1.1, cap_usual: 1.1, since: 0, min_months: 6, calm_months: 0, dry_months: 0, legal_sold: 0.0, chief_sold: 0.0, held_back: 0.0, sly_sold: 0.0, fed_buyers: 0, short_buyers: 0, seizures: 0 });
+                assert!(view(&w, 0, 0).contains("\"prices\":[[0,1.50,0.75,1.00,1.00,\"\",\"\",0,1.10]],"));
+                w.cfg.price_fixing = false;
+                assert!(view(&w, 0, 0).contains("\"prices\":[[0,1.50,0.75,1.00,1.00,\"\",\"\"]],"));
+                w.cfg.price_fixing = true;
+                w.price_caps.clear();
                 assert!(shown.contains("\"coinage\""), "{shown}");
                 // Where nobody knows coins there is no price to tell of.
                 w.sims.iter_mut().for_each(|s| s.knows = 0);

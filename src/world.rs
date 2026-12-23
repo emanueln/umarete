@@ -17,6 +17,7 @@ use crate::distinct;
 use crate::ships;
 use crate::cloth;
 use crate::coin;
+use crate::pricefix;
 use crate::nomads;
 use crate::better_farming;
 use crate::earthworks;
@@ -85,6 +86,7 @@ const AFFAIRS_STREAM: u64 = 0x5eed_1a5e;
 const IMITATION_STREAM: u64 = 0x5eed_c0b1;
 const PHYSIQUE_STREAM: u64 = 0x5eed_b0d7;
 const DIGESTION_STREAM: u64 = 0x5eed_9a57;
+const PRICEFIX_STREAM: u64 = 0x5eed_c495;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -347,6 +349,8 @@ pub struct Config {
     /// Whether kin go together for whoever has killed too many who came for them alone, or
     /// think better of it (see `avengers`). Needs crime.
     pub feud_parties: bool,
+    /// Whether chiefs may fix the price of grain at their markets in a famine (see `pricefix`).
+    pub price_fixing: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -577,6 +581,7 @@ impl Config {
             speculation: false,
             density: false,
             feud_parties: false,
+            price_fixing: false,
         }
     }
 }
@@ -601,7 +606,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, ..self }
     }
 }
 
@@ -707,6 +712,7 @@ impl Default for Config {
             speculation: true,
             density: true,
             feud_parties: true,
+            price_fixing: true,
         }
     }
 }
@@ -1082,6 +1088,12 @@ pub struct YearSnapshot {
     pub arms: arms::Stock,
     /// Walls of stone, and towns shut in (see `sieges`).
     pub sieges: sieges::Stock,
+    /// Active grain price caps now, decrees so far, and grain held back, sold on the sly or seized (see `pricefix`).
+    pub price_caps: u32,
+    pub price_decrees: u32,
+    pub grain_held_back: f32,
+    pub grain_sly: f32,
+    pub grain_seized: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1320,6 +1332,7 @@ pub struct Stats {
     pub market: market::Tally,
     pub interest: interest::Tally,
     pub speculation: speculation::Tally,
+    pub pricefix: pricefix::Tally,
     pub statecraft: statecraft::Tally,
     pub companies: companies::Tally,
     pub piracy: piracy::Tally,
@@ -1828,6 +1841,8 @@ pub struct World {
     pub physique_rng: ChaCha8Rng,
     /// Draws for how people take starch and beer.
     pub digestion_rng: ChaCha8Rng,
+    /// Draws for grain price decrees, sly sales and seizures (see `pricefix`).
+    pub pricefix_rng: ChaCha8Rng,
     pub strains: Vec<disease::Strain>,
     pub outbreaks: Vec<disease::Outbreak>,
     /// Everyone there has ever been. This and what tribes, land, crews and warbands there are
@@ -1882,6 +1897,10 @@ pub struct World {
     /// Grain bought to sell when it is dear, and what grain has gone for at each market (see `speculation`).
     pub hoards: Vec<speculation::Hoard>,
     pub grain_past: std::collections::BTreeMap<usize, speculation::Past>,
+    /// Standing grain price caps, by tribe id (see `pricefix`).
+    pub price_caps: std::collections::BTreeMap<u32, pricefix::Decree>,
+    /// Starvation deaths this month by tribe id, cleared at the end of each month (see `pricefix`).
+    pub(crate) starved_this_month: std::collections::BTreeMap<u32, u32>,
     /// The founding tribes, and the year two of their lines first shared a border.
     pub founders: Vec<Founder>,
     pub first_contact: Option<u32>,
@@ -2027,6 +2046,7 @@ impl World {
             imitation_rng: ChaCha8Rng::seed_from_u64(seed ^ IMITATION_STREAM),
             physique_rng: ChaCha8Rng::seed_from_u64(seed ^ PHYSIQUE_STREAM),
             digestion_rng: ChaCha8Rng::seed_from_u64(seed ^ DIGESTION_STREAM),
+            pricefix_rng: ChaCha8Rng::seed_from_u64(seed ^ PRICEFIX_STREAM),
             strains: Vec::new(),
             outbreaks: Vec::new(),
             sims: Vec::new().into(),
@@ -2050,6 +2070,8 @@ impl World {
             credit: Default::default(),
             hoards: Vec::new(),
             grain_past: Default::default(),
+            price_caps: Default::default(),
+            starved_this_month: Default::default(),
             founders: Vec::new(),
             first_contact: None,
             month: 0,
@@ -2600,6 +2622,7 @@ impl World {
         sim.died = self.month;
         self.stats.deaths[cause as usize] += 1;
         lessons::died(self, id, cause);
+        pricefix::died(self, id, cause);
         let sim = &mut self.sims[id as usize];
         if sim.is_born() {
             self.stats.born_deaths += 1;
@@ -2834,6 +2857,7 @@ impl World {
         trade::month(self);
         interest::markets(self);
         speculation::month(self);
+        pricefix::month(self);
         piracy::month(self);
         urban::month(self);
         urban::weather_mills(self);
@@ -3425,6 +3449,11 @@ impl World {
             letters: letters::of_all(self),
             arms: arms::of_all(self),
             sieges: sieges::of_all(self),
+            price_caps: pricefix::active_count(self),
+            price_decrees: self.stats.pricefix.decrees,
+            grain_held_back: self.stats.pricefix.held_back,
+            grain_sly: self.stats.pricefix.sly_sold,
+            grain_seized: self.stats.pricefix.seized,
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,

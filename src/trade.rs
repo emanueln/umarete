@@ -16,6 +16,7 @@
 
 use crate::market;
 use crate::coin;
+use crate::pricefix;
 use crate::reputation;
 use crate::statecraft;
 use crate::piracy;
@@ -758,7 +759,13 @@ fn set_prices(world: &mut World, stalls: &[Stall]) {
 /// What things go for between two camps, where the second is the place they meet:
 /// the usual unless one of them reckons in coin.
 fn quote(world: &World, from: &Stall, to: &Stall) -> Prices {
-    if from.coined || to.coined { going(world, to.cell) } else { Prices::USUAL }
+    if from.coined || to.coined {
+        let mut p = going(world, to.cell);
+        p.grain = pricefix::legal(world, to.cell, p.grain);
+        p
+    } else {
+        Prices::USUAL
+    }
 }
 
 /// What things go for at a place in coin, which is less where coins are scarce. Slaves go by
@@ -1356,8 +1363,9 @@ fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize) -> Opt
             if let Some(larder) = sells.larder.filter(|l| !l.herd) {
                 let wanted = buys.members.len() as f32 * (LARDER_FILL + buys.hunger);
                 let carried = LOAD * MOST_PORTERS as f32 * stalls[home].haul() * hold;
-                let food = larder.spare.min(budget / here.grain).min(carried).min(wanted).min((purse + credit) / there.grain);
-                consider(Wares::Grain { larder, food }, food * here.grain, food * (1.0 - lost) * there.grain);
+                let (buy_p, sell_p) = pricefix::caravan_prices(world, house, sells.cell, buys.cell, here.grain, there.grain);
+                let food = larder.spare.min(budget / buy_p).min(carried).min(wanted).min((purse + credit) / sell_p);
+                consider(Wares::Grain { larder, food }, food * buy_p, food * (1.0 - lost) * sell_p);
             }
             let (mut cost, mut price, mut makers, mut forged, mut sold) = (0.0, 0.0, Vec::new(), Vec::new(), mining::NO_ORE);
             let mut items: Vec<Item> = Vec::new();
@@ -1568,13 +1576,14 @@ fn buy_and_deliver(world: &mut World, stalls: &[Stall], house: u32, v: &Venture,
     match &v.wares {
         Wares::Grain { larder, food } => {
             let food = food * left;
-            take_from(world, *larder, food);
-            world.sim_mut(larder.keeper).coin += food * here.grain;
-            world.stats.guilds.coin_traded += food * here.grain;
             let arrived = food * passage.kept * (1.0 - lost);
+            let (buy_p, sell_p, arrived) = pricefix::caravan_grain(world, house, seller.cell, buyer.cell, larder.keeper, food, arrived, here.grain, there.grain);
+            take_from(world, *larder, food);
+            world.sim_mut(larder.keeper).coin += food * buy_p;
+            world.stats.guilds.coin_traded += food * buy_p;
             world.stats.trade.food_lost += food * passage.kept * lost;
             feed(world, v.buyer, &buyer.members, arrived);
-            arrived * there.grain
+            arrived * sell_p
         }
         Wares::Goods(items) => {
             let (mut money, mut due) = (v.cost * left, 0.0);

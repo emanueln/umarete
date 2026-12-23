@@ -282,6 +282,9 @@ cargo run --release -- --no-interest-rates
 # Nobody buys grain when it is cheap to sell it when it is dear: no hoards or granary riots
 cargo run --release -- --no-speculation
 
+# Chiefs never fix the price of grain at their markets
+cargo run --release -- --no-price-fixing
+
 # The land stays as empty as it used to: old sicknesses never get milder and fields take up more room
 cargo run --release -- --no-density
 
