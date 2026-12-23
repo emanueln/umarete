@@ -115,7 +115,7 @@ pub struct Tally {
 }
 
 /// Whether there are settlements at all: they grow out of camps.
-fn on(world: &World) -> bool {
+pub(crate) fn on(world: &World) -> bool {
     world.cfg.urbanisation && world.cfg.camps
 }
 

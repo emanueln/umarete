@@ -342,6 +342,8 @@ mod tests {
         let found = |known: &[Tech], curved: bool, skill: f32| {
             let (mut w, m) = world(curved);
             w.tribe.resources[Deposit::Iron as usize] = 1.0;
+            // How the ages pace it is another matter.
+            w.cfg.tech_eras = false;
             put(&mut w, m[0], FE);
             w.sim_mut(m[0]).goods[FE as usize] = 20;
             let mut n = 0;

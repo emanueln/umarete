@@ -210,6 +210,9 @@ cargo run --release -- --no-blight
 # No long droughts, floods, sunless years, earthquakes or wildfires
 cargo run --release -- --no-disasters
 
+# No ages: people may come to iron before pottery, or before they farm
+cargo run --release -- --no-tech-eras
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 

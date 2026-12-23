@@ -21,6 +21,7 @@
 //!
 //! Everything here draws from `World::guild_rng`.
 
+use crate::eras;
 use crate::camp::{self, NO_CAMP};
 use crate::combat;
 use crate::culture;
@@ -1074,7 +1075,7 @@ fn correspond(world: &mut World, g: usize) {
             continue;
         }
         for &(learner, home) in &at {
-            if !tech::can_learn(world.sim(learner).knows, t) {
+            if !tech::can_learn(world.sim(learner).knows, t) || tech::knows(eras::beyond(world, &world.tribes[home]), t) {
                 continue;
             }
             let Some(&(teacher, theirs)) = at.iter().find(|&&(m, there)| there != home && tech::knows(world.sim(m).knows, t)) else { continue };

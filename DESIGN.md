@@ -2058,6 +2058,45 @@ warms relations.
 Captives, spouses and refugees carry what they know to their new tribe. A
 technique that nobody alive knows is lost, which happens to small bands.
 
+### Ages
+
+Every technique belongs to an age (`eras.rs`), and builds on nothing from a later one:
+
+| Age | Known by | Techniques |
+| --- | --- | --- |
+| **Stone** | | cordage, spear-thrower, bow, nets, grinding stone, smoking and drying, herbal medicine, sewn clothing, controlled fire, boats |
+| **Neolithic** | cultivation or animal husbandry | those, granaries, pottery, brewing, saltmaking, fortifications, shield, armor |
+| **Copper** | copperworking | that, horsemanship, wheel, irrigation, plow, masonry, sanitation, writing |
+| **Bronze** | bronze weapon | that, chariotry, coinage, calendar, physic |
+| **Iron** | ironworking | that, steelworking, water mill |
+
+Nobody works out anything of an age before their people know half of the one before it.
+From there it comes the more easily the more of it they have: at half at a twentieth of
+the usual chance, and from 90% on unhindered. What counts is what the grown-ups of a
+people know **between them**, and only what they could know: a people far from any water
+isn't held back for want of boats, nor a world without war for want of shields. Outcasts
+are held to the same.
+
+**Neighbours** still teach each other, and so do scribes of the same order. But a people
+needs a quarter of the age before to make anything of it, so bronze doesn't spread to
+hunters. Whoever moves in brings along what they know, and a people is not of the Iron
+Age for having taken in a smith.
+
+How easy each technique is (above) is also multiplied by a pace of its own, from 0.02 for the
+bronze weapon to 20 for cultivation, for each age to last some centuries. Without ages
+the first bronze came in year 29 on average, iron in year 83, and pottery only in 362;
+worlds that began without farmers had iron before fields. With them, in worlds that
+begin with four farming peoples, copper comes in about year 250, bronze between 350 and 650 and iron
+between 700 and 900. Where everybody begins as a hunter, half the worlds have fields within 600 years and the
+others don't, and no metal comes before them.
+
+A people lives in the latest age it knows the mark of and has a quarter of the one before.
+If its last smith dies it falls back. The annals tell when a people enters an age for the first time,
+and who was first of all. The report has the year each age began, how long peoples
+spent in each and how many live in it now; the CSV has `latest_era` and how many people live
+in each age, and the live view shows a people's. `--no-tech-eras` turns all of it off: the
+same worlds as before there were ages.
+
 ## Names
 
 Every tribe speaks its own small generated language, drawn from one of nine

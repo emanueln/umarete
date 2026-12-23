@@ -2,6 +2,7 @@
 
 use crate::crops::{self, Crop};
 use crate::disasters::{self, Kind};
+use crate::eras::{self, Era};
 use crate::imitation;
 use crate::ancestors;
 use crate::bandits;
@@ -96,6 +97,7 @@ pub fn print_run(world: &World) {
     print_pits(std::slice::from_ref(world));
     print_crops(std::slice::from_ref(world));
     print_disasters(std::slice::from_ref(world));
+    print_eras(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -1540,6 +1542,40 @@ fn print_affairs(worlds: &[World]) {
     );
 }
 
+/// When each age began, how long peoples spent in it, and who lives in which.
+fn print_eras(worlds: &[World]) {
+    let of: Vec<&World> = worlds.iter().filter(|w| w.cfg.tech_eras).collect();
+    if of.is_empty() {
+        return;
+    }
+    let began: Vec<String> = Era::ALL[1..]
+        .iter()
+        .map(|&e| {
+            let mut years: Vec<u32> = of.iter().filter_map(|w| w.stats.eras.first[e as usize].as_ref()).map(|f| f.0).collect();
+            years.sort_unstable();
+            match (years.len(), worlds) {
+                (0, _) => format!("{} never", e.name()),
+                (_, [w]) => format!("{} in year {}, with the {}", e.name(), years[0], w.stats.eras.first[e as usize].as_ref().expect("just seen").1),
+                (n, _) => format!("{} in year {} (middle of {n} worlds)", e.name(), years[n / 2]),
+            }
+        })
+        .collect();
+    let spent: Vec<String> = Era::ALL
+        .iter()
+        .filter_map(|&e| {
+            let sum = |f: &dyn Fn(&eras::Tally) -> u32| of.iter().map(|w| f(&w.stats.eras)).sum::<u32>();
+            let through = sum(&|t| t.through[e as usize]);
+            (through > 0).then(|| format!("{} {:.0} years ({through})", e.name(), sum(&|t| t.years[e as usize]) as f32 / through as f32))
+        })
+        .collect();
+    let mut tribes = [0; eras::ERAS];
+    for w in &of {
+        tribes.iter_mut().zip(eras::spread(w).0).for_each(|(sum, n)| *sum += n);
+    }
+    let live: Vec<String> = Era::ALL.iter().map(|&e| format!("{} {}", tribes[e as usize], e.name())).collect();
+    println!("Ages began: {}. Peoples that went on to the next spent in the {}. Peoples now: {}", began.join("; "), if spent.is_empty() { "one before: none did".into() } else { spent.join(", ") }, live.join(", "));
+}
+
 /// What struck, and who was still there after it.
 fn print_disasters(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.disasters) {
@@ -1766,6 +1802,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_pits(worlds);
     print_crops(worlds);
     print_disasters(worlds);
+    print_eras(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2510,6 +2547,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if struck {
         write!(out, ",drought,disasters,disaster_deaths,remembered")?;
     }
+    let aged = worlds.iter().any(|w| w.cfg.tech_eras);
+    if aged {
+        write!(out, ",latest_era,stone_age,neolithic,copper_age,bronze_age,iron_age")?;
+    }
     let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
@@ -2636,6 +2677,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if struck {
                 write!(out, ",{:.3},{},{},{:.3}", y.drought, y.disasters, y.disaster_deaths, y.remembered)?;
+            }
+            if aged {
+                let [stone, neolithic, copper, bronze, iron] = y.by_era;
+                write!(out, ",{},{stone},{neolithic},{copper},{bronze},{iron}", y.latest_era)?;
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;

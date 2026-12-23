@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{affairs, ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{affairs, ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -233,6 +233,9 @@ pub struct Config {
     /// Whether long droughts, floods, sunless years, earthquakes and wildfires strike (see
     /// `disasters`).
     pub disasters: bool,
+    /// Whether techniques belong to ages, each open only to those who know most of the one
+    /// before, and come about five times as fast as they did (see `eras`).
+    pub tech_eras: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -335,6 +338,12 @@ pub struct Tribe {
     /// wonder what they did wrong (see `disasters`).
     pub memory: f32,
     pub shaken_until: u32,
+    /// The age it lives in, the latest it ever reached and when it did, and how likely it
+    /// is to work out something of each, next to a people with all it takes (see `eras`).
+    pub era: eras::Era,
+    pub reached: eras::Era,
+    pub reached_at: u32,
+    pub gates: [f64; eras::ERAS],
 }
 
 impl Config {
@@ -414,6 +423,7 @@ impl Config {
             crop_diversity: false,
             blight: false,
             disasters: false,
+            tech_eras: false,
         }
     }
 }
@@ -438,7 +448,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, ..self }
     }
 }
 
@@ -517,6 +527,7 @@ impl Default for Config {
             crop_diversity: true,
             blight: true,
             disasters: true,
+            tech_eras: true,
         }
     }
 }
@@ -570,6 +581,10 @@ impl Tribe {
             lessons: lessons::Lessons::default(),
             memory: 0.0,
             shaken_until: 0,
+            era: eras::Era::Stone,
+            reached: eras::Era::Stone,
+            reached_at: 0,
+            gates: [1.0; eras::ERAS],
         }
     }
 }
@@ -824,6 +839,9 @@ pub struct YearSnapshot {
     pub disasters: u32,
     pub disaster_deaths: u32,
     pub remembered: f32,
+    /// People of each age, and the latest age any people lives in (see `eras`).
+    pub by_era: [u32; eras::ERAS],
+    pub latest_era: u32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1055,6 +1073,7 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub eras: eras::Tally,
     pub disasters: disasters::Tally,
     pub crop_kinds: crops::Tally,
     pub pits: pits::Tally,
@@ -2301,6 +2320,7 @@ impl World {
             guilds::month(self);
             bondage::month(self);
             nobility::month(self);
+            eras::month(self);
             tech::tech_stage(self);
             // Thieves strike before sowing, so a household plans with the grain it
             // still has, and nobody works a field after being put to death.
@@ -2591,6 +2611,7 @@ impl World {
         }
         let founder_shares = self.founder_shares();
         let (warmth, hardiness, ill_suited) = climate::of_all(self);
+        let (_, by_era) = eras::spread(self);
         let (drought, disasters, disaster_deaths, remembered) = disasters::of_all(self);
         let [endurance, thrift, starch, tolerance] = [Gene::Endurance, Gene::Thrift, Gene::Starch, Gene::Tolerance].map(|g| genes::mean(self.population(), g));
         let (views_within, views_between) = if self.cfg.imitation { imitation::spread(self) } else { (0.0, 0.0) };
@@ -2905,6 +2926,8 @@ impl World {
             disasters,
             disaster_deaths,
             remembered,
+            by_era,
+            latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,
             potted,

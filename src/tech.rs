@@ -17,6 +17,7 @@
 //! rolls of their own, are no likelier for it: each is as likely as if it were
 //! picked from among everything there is to work out.
 
+use crate::eras::{self, Era};
 use crate::imitation;
 use crate::skills;
 use crate::brewing;
@@ -518,6 +519,17 @@ impl Tech {
     /// Whether this belongs to horses and is left out when `--no-horses` is set.
     pub fn needs_horses(self) -> bool {
         matches!(self, Tech::Horsemanship | Tech::Chariotry)
+    }
+
+    /// The age it belongs to (see `eras`): never an earlier one than anything it builds on.
+    pub fn era(self) -> Era {
+        match self {
+            Tech::Cordage | Tech::SpearThrower | Tech::Bow | Tech::Nets | Tech::Fire | Tech::Smoking | Tech::Herbalism | Tech::Clothing | Tech::GrindingStone | Tech::Boats => Era::Stone,
+            Tech::Cultivation | Tech::Granary | Tech::Husbandry | Tech::Pottery | Tech::Fortification | Tech::Shield | Tech::Armor | Tech::Saltmaking | Tech::Brewing => Era::Neolithic,
+            Tech::Copperworking | Tech::Wheel | Tech::Plow | Tech::Irrigation | Tech::Masonry | Tech::Sanitation | Tech::Horsemanship | Tech::Writing => Era::Copper,
+            Tech::BronzeWeapon | Tech::Calendar | Tech::Physic | Tech::Chariotry | Tech::Coinage => Era::Bronze,
+            Tech::Ironworking | Tech::WaterMill | Tech::Steelworking => Era::Iron,
+        }
     }
 
     fn bit(self) -> Knowledge {
@@ -1064,6 +1076,12 @@ fn invention_chance(mind: f64, t: Tech) -> f64 {
     (INVENT_CHANCE * t.ease() * (2.0 * mind).powi(2)).min(1.0)
 }
 
+/// The same for someone of the active tribe, by the age it lives in and how far it has
+/// come (see `eras`).
+fn chance_of(world: &World, mind: f64, t: Tech) -> f64 {
+    (invention_chance(mind, t) * eras::factor(world, t)).min(1.0)
+}
+
 /// How much likelier people of the active tribe who camp somewhere are to work out
 /// boats: most on a coast, and not at all away from any water. Those without a camp
 /// know the water if there is any on their land.
@@ -1173,7 +1191,7 @@ pub(crate) fn invent(world: &mut World, id: SimId, t: Tech) {
 /// Someone with nothing left to work out but what has a roll of its own may
 /// spend the month on that. Draws nothing from the world's main numbers.
 fn ponder(world: &mut World, id: SimId, inv: f64, mind: f64, writes: bool) {
-    let herds = world.cfg.husbandry && can_learn(world.sim(id).knows, Tech::Husbandry);
+    let herds = world.cfg.husbandry && can_learn(world.sim(id).knows, Tech::Husbandry) && eras::open(world, Tech::Husbandry);
     let chance = tinker_chance_of(world, id, inv);
     if !(writes || herds) || !world.writing_rng.gen_bool(chance) {
         return;
@@ -1182,10 +1200,10 @@ fn ponder(world: &mut World, id: SimId, inv: f64, mind: f64, writes: bool) {
     sim.starvation += TINKER_FOOD;
     sim.tinkering = true;
     world.stats.tinkering += 1;
-    if herds && world.herd_rng.gen_bool(invention_chance(mind, Tech::Husbandry)) {
+    if herds && world.herd_rng.gen_bool(chance_of(world, mind, Tech::Husbandry)) {
         invent(world, id, Tech::Husbandry);
     }
-    if writes && world.writing_rng.gen_bool(invention_chance(mind, Tech::Writing)) {
+    if writes && world.writing_rng.gen_bool(chance_of(world, mind, Tech::Writing)) {
         invent(world, id, Tech::Writing);
     }
 }
@@ -1210,7 +1228,7 @@ fn ponder_drains(world: &mut World, id: SimId, inv: f64, mind: f64) {
 /// of the `pool` techniques they might be working on, but drawn apart (see
 /// `World::urban_rng`).
 fn work_out_drains(world: &mut World, id: SimId, mind: f64, pool: usize) {
-    if world.urban_rng.gen_bool(invention_chance(mind, Tech::Sanitation) / pool as f64) {
+    if world.urban_rng.gen_bool(chance_of(world, mind, Tech::Sanitation) / pool as f64) {
         invent(world, id, Tech::Sanitation);
     }
 }
@@ -1224,11 +1242,11 @@ fn work_out_advanced(world: &mut World, id: SimId, mind: f64, base_options: usiz
         return false;
     }
     let known = world.sim(id).knows;
-    let eligible: Vec<Tech> = Tech::ALL.into_iter().filter(|&t| t.is_advanced() && (world.cfg.terrain || !t.needs_water()) && can_learn(known, t)).collect();
+    let eligible: Vec<Tech> = Tech::ALL.into_iter().filter(|&t| t.is_advanced() && (world.cfg.terrain || !t.needs_water()) && can_learn(known, t) && eras::open(world, t)).collect();
     let Some(&t) = eligible.choose(&mut world.advanced_rng) else { return false };
     let share = eligible.len() as f64 / (base_options + eligible.len()) as f64;
     let suited = suited(world, id, t);
-    let found = world.advanced_rng.gen_bool((invention_chance(mind, t) * share * suited).min(1.0));
+    let found = world.advanced_rng.gen_bool((chance_of(world, mind, t) * share * suited).min(1.0));
     if found {
         invent(world, id, t);
     }
@@ -1283,7 +1301,7 @@ fn work_out_coinage(world: &mut World, members: &[SimId]) {
         }
         let inv = (s.t(Trait::Inventiveness) / 100.0) as f64;
         let mind = 0.5 * (inv + (s.t(Trait::Intelligence) / 100.0) as f64);
-        let chance = tinker_chance_of(world, id, inv) * invention_chance(mind, Tech::Coinage) * use_for_it;
+        let chance = tinker_chance_of(world, id, inv) * chance_of(world, mind, Tech::Coinage) * use_for_it;
         if !world.guild_rng.gen_bool(chance.min(1.0)) {
             continue;
         }
@@ -1310,7 +1328,7 @@ fn work_out_beer(world: &mut World, members: &[SimId]) {
         }
         let inv = (s.t(Trait::Inventiveness) / 100.0) as f64;
         let mind = 0.5 * (inv + (s.t(Trait::Intelligence) / 100.0) as f64);
-        let chance = tinker_chance_of(world, id, inv) * invention_chance(mind, Tech::Brewing) * taverns::use_for(world, id);
+        let chance = tinker_chance_of(world, id, inv) * chance_of(world, mind, Tech::Brewing) * taverns::use_for(world, id);
         if chance <= 0.0 || !world.vice_rng.gen_bool(chance.min(1.0)) {
             continue;
         }
@@ -1347,7 +1365,7 @@ pub(crate) fn work_out_metals(world: &mut World, members: &[SimId]) {
             let mind = 0.5 * (inv + (s.t(Trait::Intelligence) / 100.0) as f64);
             // Steel comes to those with the best hands for iron.
             let hands = if t == Tech::Steelworking { skills::effect(s, skills::CRAFTING) as f64 } else { 1.0 };
-            let chance = tinker_chance_of(world, id, inv) * invention_chance(mind, t) * use_for_it * hands;
+            let chance = tinker_chance_of(world, id, inv) * chance_of(world, mind, t) * use_for_it * hands;
             if !world.mining_rng.gen_bool(chance.min(1.0)) {
                 continue;
             }
@@ -1416,7 +1434,7 @@ fn work_out_horses(world: &mut World, members: &[SimId]) {
             }
             let inv = (s.t(Trait::Inventiveness) / 100.0) as f64;
             let mind = 0.5 * (inv + (s.t(Trait::Intelligence) / 100.0) as f64);
-            let chance = tinker_chance_of(world, id, inv) * invention_chance(mind, t) * use_for_it;
+            let chance = tinker_chance_of(world, id, inv) * chance_of(world, mind, t) * use_for_it;
             if !world.horses_rng.gen_bool(chance.min(1.0)) {
                 continue;
             }
@@ -1456,6 +1474,7 @@ pub fn tech_stage(world: &mut World) {
                 && !(mines && t == Tech::BronzeWeapon)
                 && !t.is_advanced()
                 && (world.cfg.terrain || !t.needs_water())
+                && eras::open(world, t)
         })
         .map(|t| (t, with(t.requires())))
         .collect();
@@ -1474,8 +1493,8 @@ pub fn tech_stage(world: &mut World) {
         // With nothing left to work out, there is nothing to tinker with.
         options.clear();
         options.extend(open.iter().filter(|&&(t, first)| !knows(known, t) && known & first == first).map(|x| x.0));
-        let writes = writing::can_invent(world) && can_learn(known, Tech::Writing);
-        let drains = can_learn(known, Tech::Sanitation) && urban::can_invent(world, world.sim(id).camp);
+        let writes = writing::can_invent(world) && can_learn(known, Tech::Writing) && eras::open(world, Tech::Writing);
+        let drains = can_learn(known, Tech::Sanitation) && urban::can_invent(world, world.sim(id).camp) && eras::open(world, Tech::Sanitation);
         if options.is_empty() {
             // Without writing, whoever has only herding left never works it out.
             if world.cfg.writing && !starving {
@@ -1510,18 +1529,18 @@ pub fn tech_stage(world: &mut World) {
         world.stats.tinkering += 1;
         let &t = options.choose(&mut world.rng).expect("checked above");
         let place = suited(world, id, t);
-        if world.rng.gen_bool((invention_chance(mind, t) * place).min(1.0)) {
+        if world.rng.gen_bool((chance_of(world, mind, t) * place).min(1.0)) {
             invent(world, id, t);
         }
         // As likely as any one of the others, but drawn apart (see `World::herd_rng`).
         if world.cfg.husbandry
             && can_learn(known, Tech::Husbandry)
-            && world.herd_rng.gen_bool(invention_chance(mind, Tech::Husbandry) / options.len() as f64)
+            && world.herd_rng.gen_bool(chance_of(world, mind, Tech::Husbandry) / options.len() as f64)
         {
             invent(world, id, Tech::Husbandry);
         }
         // Likewise (see `World::writing_rng`).
-        if writes && world.writing_rng.gen_bool(invention_chance(mind, Tech::Writing) / options.len() as f64) {
+        if writes && world.writing_rng.gen_bool(chance_of(world, mind, Tech::Writing) / options.len() as f64) {
             invent(world, id, Tech::Writing);
         }
         if drains {
@@ -1863,7 +1882,7 @@ pub fn share_abroad(world: &mut World) {
             };
             let t = world.sim(teacher);
             let willing = t.t(Trait::Generosity) / 100.0 * (1.0 - t.t(Trait::KinPreference) / 100.0) * (0.5 + relation / 2.0);
-            let guarded = guarded_abroad(world, b, learner);
+            let guarded = guarded_abroad(world, b, learner) | eras::beyond(world, &world.tribes[b]);
             if teach(world, teacher, learner, willing as f64, guarded) {
                 world.stats.taught[Bond::Abroad as usize] += 1;
                 world.sim_mut(teacher).prestige += TEACH_PRESTIGE;

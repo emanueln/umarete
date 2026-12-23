@@ -26,6 +26,7 @@ pub mod digestion;
 pub mod disasters;
 pub mod disease;
 pub mod dunning;
+pub mod eras;
 pub mod exchange;
 pub mod farm;
 pub mod food;
