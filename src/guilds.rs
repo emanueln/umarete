@@ -255,7 +255,8 @@ pub fn on(world: &World) -> bool {
 
 /// Whether anyone grown in a tribe knows how to make coins and what they are worth.
 pub fn tribe_has_coinage(world: &World, tribe: &Tribe) -> bool {
-    on(world) && tribe.members.iter().map(|&id| world.sim(id)).any(|s| s.alive && s.is_adult() && tech::knows(s.knows, Tech::Coinage))
+    let known = || tribe.members.iter().map(|&id| world.sim(id)).any(|s| s.alive && s.is_adult() && tech::knows(s.knows, Tech::Coinage));
+    on(world) && if std::ptr::eq(tribe, &*world.tribe) { world.kept.ours(world, |x| &mut x.coinage, known) } else { known() }
 }
 
 /// The same for the tribe someone lives in, active or not.

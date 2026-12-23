@@ -434,12 +434,15 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId,
     // The desperate take all they lack.
     let (truly, hunger) = (hunger, if desperate > 0.0 { hunger.max(gain) } else { gain });
     let want = desperate.max(gain);
+    if hunger <= 0.0 && greed <= 0.0 {
+        return None;
+    }
     // Metal cuts for anyone, but nobody dreams of a blade that nobody has.
     let mut heard_of = |a: Artifact| tech::knows(s.knows, a.tech()) || tech::has(about.goods(world, adults), a);
     let coveted: Vec<Artifact> =
         Artifact::ALL.into_iter().filter(|&a| tech::can_use(s.knows, a) && tech::lacks(world, &s.goods, a) && heard_of(a) && tools::wanted(world, s, a)).collect();
     let herd_wanted = if greed > 0.0 { herds::covets(world, id) } else { Default::default() };
-    if hunger <= 0.0 && (greed <= 0.0 || coveted.is_empty() && !herds::has_any(&herd_wanted)) {
+    if hunger <= 0.0 && coveted.is_empty() && !herds::has_any(&herd_wanted) {
         return None;
     }
     let known = social::sample(about.near(world, adults, id), MARKS, &mut world.rng);

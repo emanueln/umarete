@@ -37,7 +37,7 @@ use crate::vice;
 use crate::violence::{self, Cause};
 use crate::world::{ChronicleKind, World, person};
 use rand::Rng;
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 
 /// Monthly chance that the most ruthless, with everything to gain and nothing to
@@ -173,8 +173,9 @@ struct Known {
     following: HashMap<SimId, usize>,
     /// Those with a purse worth killing for.
     rich: Vec<SimId>,
-    /// Who would come after the chief, once anyone has asked.
-    next: OnceCell<Option<SimId>>,
+    /// Everyone below each head, and who would come after those heads anyone has asked about.
+    ranks: OnceCell<social::Ranks>,
+    heirs: RefCell<HashMap<SimId, Option<SimId>>>,
 }
 
 impl Known {
@@ -183,7 +184,16 @@ impl Known {
         for p in adults.iter().filter_map(|&m| world.sim(m).patron) {
             *following.entry(p).or_default() += 1;
         }
-        Known { following, rich: adults.iter().copied().filter(|&x| world.sim(x).coin >= LEAST_PURSE).collect(), next: OnceCell::new() }
+        Known { following, rich: adults.iter().copied().filter(|&x| world.sim(x).coin >= LEAST_PURSE).collect(), ranks: OnceCell::new(), heirs: Default::default() }
+    }
+
+    /// Who would come after a head (see `life::network_heir`).
+    fn heir(&self, world: &World, head: SimId) -> Option<SimId> {
+        *self.heirs.borrow_mut().entry(head).or_insert_with(|| {
+            let living = world.tribe.members.iter().copied().filter(|&m| world.sim(m).alive);
+            let ranks = self.ranks.get_or_init(|| social::Ranks::new(world, living));
+            life::heir_among(world, ranks.under(head).iter().copied())
+        })
     }
 }
 
@@ -210,7 +220,7 @@ fn scheme(world: &mut World, adults: &[SimId], id: SimId, known: &Known) -> Opti
                 continue;
             }
             // Followers have a store, families a granary and a purse.
-            let heir = if s.patron == Some(x) && life::network_heir(world, x) == Some(id) { Some(id) } else { eldest(world, x).or(world.sim(x).partner) };
+            let heir = if s.patron == Some(x) && known.heir(world, x) == Some(id) { Some(id) } else { eldest(world, x).or(world.sim(x).partner) };
             if heir == Some(id) {
                 weigh(x, Motive::Estate, OWN_FAMILY * worth / (worth + ESTATE), cold, false);
             }
@@ -220,7 +230,7 @@ fn scheme(world: &mut World, adults: &[SimId], id: SimId, known: &Known) -> Opti
         let leads = climbs && follow(id) >= FOLLOWING;
         if let Some(chief) = world.tribe.chief.filter(|&c| climbs && within(c)) {
             // Nobody follows someone who leads nobody, unless they are next in line.
-            let next = *known.next.get_or_init(|| life::network_heir(world, chief)) == Some(id);
+            let next = known.heir(world, chief) == Some(id);
             if next || leads {
                 let worth = SEAT * (0.5 + 0.5 * s.grievance.min(1.0)) * if next { 1.5 } else { 1.0 };
                 weigh(chief, Motive::Seat, worth, cold, could_pay && (boss || outmatched(chief)));
@@ -232,8 +242,8 @@ fn scheme(world: &mut World, adults: &[SimId], id: SimId, known: &Known) -> Opti
             let ours = trade(id);
             let rival = |&x: &SimId| {
                 world.tribe.chief != Some(x)
-                    && within(x)
                     && (ours.is_some() && trade(x) == ours || boss && bosses::gang_of(world, x).is_some() || leads && world.sim(x).patron.is_none() && follow(x) >= follow(id))
+                    && within(x)
             };
             let known = |x: SimId| s.grudges.iter().filter(|g| g.against == x).map(|g| g.weight).fold(0.0, f32::max);
             let all = if ours.is_some() || boss || leads { adults } else { &[] };

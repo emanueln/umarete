@@ -132,6 +132,11 @@ fn followers(world: &World, adults: &[SimId], head: SimId) -> Vec<SimId> {
     adults.iter().copied().filter(|&x| world.sim(x).alive && below(x)).collect()
 }
 
+/// The same from ranks drawn up beforehand.
+fn below(world: &World, ranks: &social::Ranks, head: SimId) -> Vec<SimId> {
+    ranks.under(head).iter().map(|x| x.0).filter(|&x| x != head && world.sim(x).alive).collect()
+}
+
 /// Fighting strength of someone and everyone below them.
 fn might(world: &World, adults: &[SimId], head: SimId) -> f32 {
     let division = world.tribe.customs[culture::DIVISION];
@@ -400,21 +405,28 @@ pub fn orders(world: &mut World, adults: &[SimId], members: &[SimId]) {
     let mut heads: Vec<SimId> = adults.iter().filter_map(|&id| world.sim(id).patron).collect();
     heads.sort_unstable();
     heads.dedup();
+    // Who follows whom and who has any food to take, until somebody goes through with something.
+    let mut known: Option<(social::Ranks, Vec<SimId>)> = None;
+    let look = |world: &World| {
+        let stocked = adults.iter().copied().filter(|&v| world.sim(v).alive && hoard(world, v) >= WORTHWHILE);
+        (social::Ranks::new(world, adults.iter().copied()), stocked.collect())
+    };
     for boss in heads {
         if members.binary_search(&boss).is_err() || !can_order(world, boss) {
             continue;
         }
-        let below = followers(world, adults, boss);
+        let (ranks, stocked) = known.get_or_insert_with(|| look(world));
+        let below = below(world, ranks, boss);
         let men: Vec<SimId> = below.iter().copied().filter(|&m| camp::within_reach(world, boss, m)).collect();
         let gang = gang_of(world, boss);
         if men.len() < FOLLOWING || gang.is_none() && !would_found(world, boss, &men) {
             continue;
         }
         // Everyone who keeps food, outside the boss's own network, and doesn't pay.
-        let marks: Vec<SimId> = adults
+        let marks: Vec<SimId> = stocked
             .iter()
             .copied()
-            .filter(|&v| v != boss && world.sim(v).alive && hoard(world, v) >= WORTHWHILE && camp::within_reach(world, boss, v))
+            .filter(|&v| v != boss && camp::within_reach(world, boss, v))
             .filter(|&v| !below.contains(&v) && !social::close_kin(world.sim(boss), world.sim(v)))
             .filter(|&v| gang.is_none() || (paid_by(world, v) != gang && crews::of(world, v) != gang))
             .collect();
@@ -428,10 +440,13 @@ pub fn orders(world: &mut World, adults: &[SimId], members: &[SimId]) {
             // Robbing someone under another boss's protection takes nerve.
             if world.rng.gen_bool(daring(world, boss, victim) as f64) {
                 rob(world, adults, boss, &men, victim);
+                known = None;
             }
         }
-        if let Some(c) = gang_of(world, boss) {
-            demand(world, adults, c, &marks);
+        if let Some(c) = gang_of(world, boss)
+            && demand(world, adults, c, &marks)
+        {
+            known = None;
         }
     }
     collect(world, adults);
@@ -473,27 +488,27 @@ fn rob(world: &mut World, adults: &[SimId], boss: SimId, men: &[SimId], victim: 
 }
 
 /// A gang asks someone for a share of their food every month, and beats them
-/// up if they refuse.
-fn demand(world: &mut World, adults: &[SimId], c: usize, marks: &[SimId]) {
+/// up if they refuse. Returns whether it came to that.
+fn demand(world: &mut World, adults: &[SimId], c: usize, marks: &[SimId]) -> bool {
     let boss = world.crews[c].leader;
     if world.crews[c].members.len() < ENFORCERS || !world.sim(boss).alive {
-        return;
+        return false;
     }
     let chance = DEMAND * (1.0 - world.sim(boss).t(Trait::Generosity) / 100.0);
     // Nobody already paying someone else is asked, nor another boss.
     let free: Vec<SimId> =
         marks.iter().copied().filter(|&v| world.sim(v).alive && world.sim(v).protector.is_none() && gang_of(world, v).is_none() && world.tribe.chief != Some(v)).collect();
     if free.is_empty() || !world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
-        return;
+        return false;
     }
-    let Some(victim) = choose_mark(world, boss, &free) else { return };
+    let Some(victim) = choose_mark(world, boss, &free) else { return false };
     world.stats.bosses.demands += 1;
     if world.rng.gen_bool(fear_of(world, adults, boss, victim) as f64) {
         world.stats.bosses.gave_in += 1;
         world.sim_mut(victim).protector = Some(c as u32);
         let text = format!("{} began paying {} to be left alone", person(victim), person(boss));
         world.chronicle(ChronicleKind::Blood, 1, world.tribe.id, text);
-        return;
+        return false;
     }
     if let Some(man) = enforcer(world, c, victim).filter(|&m| m != boss) {
         world.stats.bosses.beaten += 1;
@@ -501,7 +516,9 @@ fn demand(world: &mut World, adults: &[SimId], c: usize, marks: &[SimId]) {
         let grudge = Grudge { against: victim, weight: AFFRONT, cause: Cause::Refused(boss), feud: None };
         violence::attack(world, man, victim, grudge, adults, adults, true);
         violence::resent(world, victim, boss, SENT / 2.0, Cause::Beaten);
+        return true;
     }
+    false
 }
 
 /// How likely someone is to give in: the stronger the boss's people are next to
@@ -567,11 +584,13 @@ pub fn month(world: &mut World) {
         let mut heads: Vec<SimId> = adults.iter().filter_map(|&id| world.sim(id).patron).collect();
         heads.sort_unstable();
         heads.dedup();
+        let mut ranks: Option<social::Ranks> = None;
         for boss in heads {
-            if !adults.contains(&boss) || !can_order(world, boss) || world.sim(boss).camp == camp::NO_CAMP {
+            if world.sim(boss).camp == camp::NO_CAMP || !can_order(world, boss) || !adults.contains(&boss) {
                 continue;
             }
-            let men: Vec<SimId> = followers(world, &adults, boss).into_iter().filter(|&m| camp::within_reach(world, boss, m)).collect();
+            let ranks_now = ranks.get_or_insert_with(|| social::Ranks::new(world, adults.iter().copied()));
+            let men: Vec<SimId> = below(world, ranks_now, boss).into_iter().filter(|&m| camp::within_reach(world, boss, m)).collect();
             if men.len() < FOLLOWING || gang_of(world, boss).is_none() && !would_found(world, boss, &men) {
                 continue;
             }
@@ -580,6 +599,7 @@ pub fn month(world: &mut World) {
                 continue;
             }
             rob_abroad(world, t, boss, &men);
+            ranks = None;
         }
     }
 }

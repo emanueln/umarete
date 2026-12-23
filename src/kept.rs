@@ -34,6 +34,7 @@ pub(crate) struct OfTribe {
     pub(crate) main_camp: Option<Option<usize>>,
     pub(crate) raided: Option<Option<usize>>,
     pub(crate) fighters: Option<Arc<[Fighter]>>,
+    pub(crate) sails: Option<bool>,
 }
 
 #[derive(Default)]
@@ -45,9 +46,21 @@ struct Known {
     related: HashMap<(u32, u32), f32>,
 }
 
+/// What is known of the active tribe while nothing changes, which is what most of a month's
+/// questions about it come to: everyone in it asks the same.
+#[derive(Default)]
+pub(crate) struct OfOurs {
+    /// Whether they have a priest of their faith.
+    pub(crate) priest: Option<bool>,
+    pub(crate) sails: Option<bool>,
+    pub(crate) coinage: Option<bool>,
+}
+
 #[derive(Default)]
 pub(crate) struct Kept {
     known: RefCell<Known>,
+    /// With how many changes there had been, and whose it is.
+    ours: RefCell<((u64, u32), OfOurs)>,
 }
 
 impl Kept {
@@ -84,6 +97,28 @@ impl Kept {
             all.tribes[t] = (id, OfTribe::default());
         }
         *what(&mut all.tribes[t].1) = Some(new.clone());
+        new
+    }
+
+    /// Something about the active tribe.
+    pub(crate) fn ours<T: Copy + PartialEq + std::fmt::Debug>(&self, world: &World, what: impl Fn(&mut OfOurs) -> &mut Option<T>, ask: impl Fn() -> T) -> T {
+        if !world.is_stepping() {
+            return ask();
+        }
+        let at = (world.changes() + world.tribe.changes(), world.tribe.id);
+        let known = {
+            let mut kept = self.ours.borrow_mut();
+            if kept.0 != at {
+                *kept = (at, OfOurs::default());
+            }
+            *what(&mut kept.1)
+        };
+        if let Some(known) = known {
+            debug_assert_eq!(known, ask(), "something about the {} was not kept up to date", world.tribe.name);
+            return known;
+        }
+        let new = ask();
+        *what(&mut self.ours.borrow_mut().1) = Some(new);
         new
     }
 
