@@ -23,6 +23,7 @@
 //!
 //! Everything here draws from `World::letters_rng`.
 
+use crate::arms;
 use crate::belief;
 use crate::bondage::{self, Kind};
 use crate::camp::NO_CAMP;
@@ -162,8 +163,8 @@ fn library<'a>(world: &'a World, tribe: &Tribe) -> Option<&'a Library> {
 }
 
 /// What the learned crafts are that can be written down.
-fn learned() -> Knowledge {
-    Tech::ALL.into_iter().filter(|t| t.is_learned()).fold(0, |k, t| k | tech::with(&[t]))
+fn learned(world: &World) -> Knowledge {
+    Tech::ALL.into_iter().filter(|t| t.is_learned() && (!t.is_arms() || arms::on(world))).fold(0, |k, t| k | tech::with(&[t]))
 }
 
 /// What is known among the grown-ups of a tribe.
@@ -196,7 +197,7 @@ fn keep_library(world: &mut World, scribe: Option<SimId>, records: f32) {
     let Some(l) = world.libraries.iter().position(|l| l.tribe == id) else {
         if let Some(scribe) = scribe.filter(|_| records >= TO_KEEP) {
             let cell = world.sim(scribe).camp;
-            if cell != NO_CAMP && urban::tier(world, cell) >= Tier::Village && known(world, &world.tribe) & learned() != 0 && world.letters_rng.gen_bool(FOUNDED) {
+            if cell != NO_CAMP && urban::tier(world, cell) >= Tier::Village && known(world, &world.tribe) & learned(world) != 0 && world.letters_rng.gen_bool(FOUNDED) {
                 found(world, cell);
             }
         }
@@ -254,7 +255,7 @@ pub(crate) fn by_the_book(world: &World, t: Tech) -> f64 {
 
 /// How much more ideas people have who camp by a library.
 pub(crate) fn well_read(world: &World, cell: usize) -> f64 {
-    world.libraries.iter().filter(|l| l.cell == cell && l.tribe == world.tribe.id).map(|l| 1.0 + WELL_READ * l.holds.count_ones() as f64 / learned().count_ones() as f64).fold(1.0, f64::max)
+    world.libraries.iter().filter(|l| l.cell == cell && l.tribe == world.tribe.id).map(|l| 1.0 + WELL_READ * l.holds.count_ones() as f64 / learned(world).count_ones() as f64).fold(1.0, f64::max)
 }
 
 /// Raiders of tribe `a` have the run of a camp of tribe `b`'s. What becomes of any scrolls

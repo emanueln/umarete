@@ -263,6 +263,9 @@ struct Cli {
     /// debts struck off or annals.
     #[arg(long)]
     no_letters: bool,
+    /// No composite bows, armor of bronze or mail, cavalry or siege engines.
+    #[arg(long)]
+    no_arms: bool,
     /// The land is a flat grid of squares, without seas, rivers, mountains or
     /// boats.
     #[arg(long)]
@@ -416,6 +419,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         distinct: !cli.no_distinct,
         civic: !cli.no_civic,
         letters: !cli.no_letters,
+        arms: !cli.no_arms,
         turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
     }
 }
@@ -590,13 +594,13 @@ mod tests {
     fn bodies_and_minds_can_be_switched_off() {
         let on = |args: &[&str]| {
             let c = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
-            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming, c.nomads, c.cloth, c.ships, c.distinct, c.civic, c.letters]
+            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming, c.nomads, c.cloth, c.ships, c.distinct, c.civic, c.letters, c.arms]
         };
-        assert_eq!(on(&[]), [true; 20]);
-        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming", "--no-nomads", "--no-cloth", "--no-ships", "--no-distinct", "--no-civic", "--no-letters"].into_iter().enumerate() {
+        assert_eq!(on(&[]), [true; 21]);
+        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming", "--no-nomads", "--no-cloth", "--no-ships", "--no-distinct", "--no-civic", "--no-letters", "--no-arms"].into_iter().enumerate() {
             assert_eq!(on(&[flag]), std::array::from_fn(|i| i != k), "{flag}");
         }
-        assert_eq!(on(&["--no-nutrition"]), [true, true, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
+        assert_eq!(on(&["--no-nutrition"]), [true, true, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
     }
 
     #[test]

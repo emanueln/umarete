@@ -17,6 +17,7 @@
 //! rolls of their own, are no likelier for it: each is as likely as if it were
 //! picked from among everything there is to work out.
 
+use crate::arms;
 use crate::letters;
 use crate::civic;
 use crate::ships;
@@ -112,6 +113,12 @@ pub enum Tech {
     Bureaucracy,
     PavedRoads,
     Aqueducts,
+    /// A short bow of wood, horn and sinew (see `arms`).
+    CompositeBow,
+    BronzeArmor,
+    /// Riders with bits and saddles, who hold together in a charge.
+    Cavalry,
+    Siegecraft,
 }
 
 /// A physical thing made with a craft, held and used one at a time.
@@ -143,10 +150,14 @@ pub enum Artifact {
     BronzeTools,
     IronTools,
     SteelTools,
+    /// Better than a plain bow, and armor of metal (see `arms`).
+    CompositeBow,
+    BronzeArmor,
+    Mail,
 }
 
 impl Artifact {
-    pub const COUNT: usize = 17;
+    pub const COUNT: usize = 20;
     pub const ALL: [Artifact; Artifact::COUNT] = [
         Artifact::SpearThrower,
         Artifact::Bow,
@@ -165,6 +176,9 @@ impl Artifact {
         Artifact::BronzeTools,
         Artifact::IronTools,
         Artifact::SteelTools,
+        Artifact::CompositeBow,
+        Artifact::BronzeArmor,
+        Artifact::Mail,
     ];
 
     pub fn name(self) -> &'static str {
@@ -186,6 +200,9 @@ impl Artifact {
             Artifact::BronzeTools => "bronze tools",
             Artifact::IronTools => "iron tools",
             Artifact::SteelTools => "steel tools",
+            Artifact::CompositeBow => "composite bows",
+            Artifact::BronzeArmor => "suits of bronze armor",
+            Artifact::Mail => "coats of mail",
         }
     }
 
@@ -206,6 +223,9 @@ impl Artifact {
             Artifact::CopperWeapon => Tech::Copperworking,
             Artifact::Chariot => Tech::Chariotry,
             Artifact::SteelWeapon => Tech::Steelworking,
+            Artifact::CompositeBow => Tech::CompositeBow,
+            // Whoever fits plates to a body can fit rings, if somebody draws the wire.
+            Artifact::BronzeArmor | Artifact::Mail => Tech::BronzeArmor,
             Artifact::CopperTools | Artifact::BronzeTools | Artifact::IronTools | Artifact::SteelTools => tools::tier(self).expect("a tool").tech,
         }
     }
@@ -219,6 +239,8 @@ impl Artifact {
             Artifact::GrindingStone => 1.06,
             Artifact::Clothing | Artifact::Woollens | Artifact::Shield | Artifact::Armor | Artifact::CopperWeapon | Artifact::BronzeWeapon | Artifact::IronWeapon | Artifact::Chariot | Artifact::SteelWeapon => 1.0,
             Artifact::CopperTools | Artifact::BronzeTools | Artifact::IronTools | Artifact::SteelTools => 1.0,
+            // It hunts as well as any (see `in_hand`).
+            Artifact::CompositeBow | Artifact::BronzeArmor | Artifact::Mail => 1.0,
         }
     }
 
@@ -233,6 +255,9 @@ impl Artifact {
             Artifact::CopperWeapon => 1.3,
             Artifact::BronzeWeapon => 1.5,
             Artifact::IronWeapon | Artifact::SteelWeapon => 1.75,
+            Artifact::CompositeBow => arms::BOW,
+            Artifact::BronzeArmor => arms::PLATE,
+            Artifact::Mail => arms::MAIL,
             _ => 1.0,
         }
     }
@@ -246,7 +271,9 @@ impl Artifact {
             Artifact::Shield | Artifact::Armor | Artifact::Chariot => 1.0 / 120.0,
             Artifact::BronzeWeapon | Artifact::IronWeapon => 1.0 / 180.0,
             Artifact::CopperWeapon => 1.0 / 96.0,
-            Artifact::SteelWeapon => 1.0 / 240.0,
+            Artifact::SteelWeapon | Artifact::BronzeArmor => 1.0 / 240.0,
+            Artifact::CompositeBow => 1.0 / 120.0,
+            Artifact::Mail => 1.0 / 150.0,
             a if a.is_tool() => tools::tier(a).map_or(0.0, |t| 1.0 / t.lasts),
             _ => 1.0 / 72.0,
         }
@@ -265,7 +292,7 @@ impl Artifact {
     /// to build, and metal tools go the same way; ordinary tools are built in a
     /// single crafting month.
     pub fn is_heavy(self) -> bool {
-        matches!(self, Artifact::Shield | Artifact::Armor | Artifact::Chariot) || self.is_metal() || self.is_tool()
+        matches!(self, Artifact::Shield | Artifact::Armor | Artifact::Chariot | Artifact::CompositeBow | Artifact::BronzeArmor | Artifact::Mail) || self.is_metal() || self.is_tool()
     }
 
     /// Weapons that only a smith can forge, and anyone can wield.
@@ -281,12 +308,12 @@ impl Artifact {
     /// Whether it takes someone who has mastered a craft of the few, and so is only
     /// worth asking for where there is one.
     pub fn takes_master(self) -> bool {
-        self.is_metal() || self == Artifact::Chariot || self.is_tool()
+        matches!(self, Artifact::Chariot | Artifact::CompositeBow | Artifact::BronzeArmor | Artifact::Mail) || self.is_metal() || self.is_tool()
     }
 
     /// Whether metal goes into it where metal takes ore (see `mining`).
     pub fn takes_ore(self) -> bool {
-        self.takes_master()
+        self.takes_master() && self != Artifact::CompositeBow
     }
 
     /// Months of full-time free work required to build a heavy artifact.
@@ -300,6 +327,9 @@ impl Artifact {
             Artifact::IronWeapon => 5.0,
             Artifact::Chariot => 6.0,
             Artifact::SteelWeapon => 3.0,
+            Artifact::CompositeBow => 4.0,
+            Artifact::BronzeArmor => 8.0,
+            Artifact::Mail => 5.0,
             _ => tools::tier(self).map_or(0.0, |t| t.work),
         }
     }
@@ -315,6 +345,9 @@ impl Artifact {
             Artifact::IronWeapon => 1.9,
             Artifact::Chariot => 2.0,
             Artifact::SteelWeapon => 1.2,
+            Artifact::CompositeBow => 1.2,
+            Artifact::BronzeArmor => 2.6,
+            Artifact::Mail => 1.6,
             _ => tools::tier(self).map_or(0.0, |t| t.food),
         }
     }
@@ -339,6 +372,12 @@ pub fn lacks(world: &World, goods: &[u8; Artifact::COUNT], artifact: Artifact) -
 /// Weapons, or tools, that make another one useless to whoever holds them: those of
 /// every metal above it (see `steel::ladder` and `tools::TIERS`).
 fn better(world: &World, artifact: Artifact) -> &'static [Artifact] {
+    match artifact {
+        Artifact::Bow => return &[Artifact::CompositeBow],
+        Artifact::Armor => return &[Artifact::Mail, Artifact::BronzeArmor],
+        Artifact::Mail => return &[Artifact::BronzeArmor],
+        _ => {}
+    }
     let ladder = steel::ladder(world);
     ladder.iter().position(|&a| a == artifact).map_or_else(|| tools::better(artifact), |place| &ladder[place + 1..])
 }
@@ -353,7 +392,17 @@ pub fn superseded(world: &World, goods: &[u8; Artifact::COUNT], artifact: Artifa
 /// whoever holds it, however little they know of smelting. Everything else
 /// takes knowing the craft, but for a chariot, which takes knowing horses.
 pub fn can_use(k: Knowledge, artifact: Artifact) -> bool {
-    artifact.is_metal() || artifact.is_tool() || knows(k, if artifact == Artifact::Chariot { Tech::Horsemanship } else { artifact.tech() })
+    let takes = match artifact {
+        Artifact::Chariot => Tech::Horsemanship,
+        Artifact::CompositeBow => Tech::Bow,
+        a => a.tech(),
+    };
+    artifact.is_metal() || artifact.is_tool() || matches!(artifact, Artifact::BronzeArmor | Artifact::Mail) || knows(k, takes)
+}
+
+/// Whether someone has a tool to find food with, or something that does as well.
+fn in_hand(goods: &[u8; Artifact::COUNT], artifact: Artifact) -> bool {
+    has(goods, artifact) || artifact == Artifact::Bow && has(goods, Artifact::CompositeBow)
 }
 
 /// What clothes leave of the food a body burns.
@@ -371,7 +420,7 @@ pub fn warmth(goods: &[u8; Artifact::COUNT]) -> f32 {
 pub type Knowledge = u64;
 
 impl Tech {
-    pub const COUNT: usize = 49;
+    pub const COUNT: usize = 53;
     pub const ALL: [Tech; Tech::COUNT] = [
         Tech::Cordage,
         Tech::SpearThrower,
@@ -422,6 +471,10 @@ impl Tech {
         Tech::Bureaucracy,
         Tech::PavedRoads,
         Tech::Aqueducts,
+        Tech::CompositeBow,
+        Tech::BronzeArmor,
+        Tech::Cavalry,
+        Tech::Siegecraft,
     ];
 
     pub fn name(self) -> &'static str {
@@ -475,6 +528,10 @@ impl Tech {
             Tech::Bureaucracy => "bureaucracy",
             Tech::PavedRoads => "paved roads",
             Tech::Aqueducts => "aqueducts",
+            Tech::CompositeBow => "composite bow",
+            Tech::BronzeArmor => "bronze armor",
+            Tech::Cavalry => "cavalry",
+            Tech::Siegecraft => "siegecraft",
         }
     }
 
@@ -521,6 +578,11 @@ impl Tech {
             Tech::Bureaucracy => &[Tech::WrittenLaw, Tech::Weights],
             Tech::PavedRoads => &[Tech::Masonry],
             Tech::Aqueducts => &[Tech::Masonry, Tech::Sanitation],
+            Tech::CompositeBow => &[Tech::Bow, Tech::Husbandry],
+            Tech::BronzeArmor => &[Tech::Armor, Tech::BronzeWeapon],
+            // Somebody else may be the smith (see `arms::use_for`).
+            Tech::Cavalry => &[Tech::Horsemanship],
+            Tech::Siegecraft => &[Tech::Masonry, Tech::Wheel],
             _ => &[],
         }
     }
@@ -545,8 +607,8 @@ impl Tech {
             Tech::Sanitation | Tech::Irrigation | Tech::Wheel | Tech::Masonry | Tech::Sailing | Tech::Kilns | Tech::Weights => 0.8,
             Tech::Writing => 0.7,
             Tech::Plow | Tech::Calendar | Tech::Physic | Tech::WaterMill | Tech::CropRotation | Tech::Dyeing | Tech::Shipbuilding | Tech::WrittenLaw => 0.6,
-            Tech::Cultivation | Tech::Husbandry | Tech::Armor => 0.5,
-            Tech::Ironworking | Tech::HeavyPlow | Tech::Alphabet | Tech::Bureaucracy | Tech::PavedRoads | Tech::Aqueducts => 0.4,
+            Tech::Cultivation | Tech::Husbandry | Tech::Armor | Tech::CompositeBow => 0.5,
+            Tech::Ironworking | Tech::HeavyPlow | Tech::Alphabet | Tech::Bureaucracy | Tech::PavedRoads | Tech::Aqueducts | Tech::BronzeArmor | Tech::Cavalry | Tech::Siegecraft => 0.4,
             Tech::Steelworking => 0.3,
             Tech::BronzeWeapon => 0.15,
         }
@@ -578,6 +640,12 @@ impl Tech {
     pub fn is_learned(self) -> bool {
         matches!(self, Tech::Writing | Tech::Calendar | Tech::Physic | Tech::BronzeWeapon | Tech::Ironworking | Tech::Masonry | Tech::Copperworking | Tech::Chariotry | Tech::Steelworking | Tech::HeavyPlow)
             || self.is_civic() && !matches!(self, Tech::Kilns | Tech::Weights)
+            || self.is_arms()
+    }
+
+    /// Whether it is one of the later ways to fight (see `arms`).
+    pub fn is_arms(self) -> bool {
+        arms::TECHS.contains(&self)
     }
 
     /// Whether it is one of those that towns and states are built with (see `civic`).
@@ -587,7 +655,7 @@ impl Tech {
 
     /// Whether this belongs to horses and is left out when `--no-horses` is set.
     pub fn needs_horses(self) -> bool {
-        matches!(self, Tech::Horsemanship | Tech::Chariotry)
+        matches!(self, Tech::Horsemanship | Tech::Chariotry | Tech::Cavalry)
     }
 
     /// The age it belongs to (see `eras`): never an earlier one than anything it builds on.
@@ -596,8 +664,8 @@ impl Tech {
             Tech::Cordage | Tech::SpearThrower | Tech::Bow | Tech::Nets | Tech::Fire | Tech::Smoking | Tech::Herbalism | Tech::Clothing | Tech::GrindingStone | Tech::Boats => Era::Stone,
             Tech::Cultivation | Tech::Granary | Tech::Husbandry | Tech::Pottery | Tech::Fortification | Tech::Shield | Tech::Armor | Tech::Saltmaking | Tech::Brewing | Tech::Dairying | Tech::Weaving => Era::Neolithic,
             Tech::Copperworking | Tech::Wheel | Tech::Plow | Tech::Irrigation | Tech::Masonry | Tech::Sanitation | Tech::Horsemanship | Tech::Writing | Tech::Sailing | Tech::Kilns | Tech::Weights => Era::Copper,
-            Tech::BronzeWeapon | Tech::Calendar | Tech::Physic | Tech::Chariotry | Tech::Coinage | Tech::CropRotation | Tech::Dyeing | Tech::Shipbuilding | Tech::WrittenLaw => Era::Bronze,
-            Tech::Ironworking | Tech::WaterMill | Tech::Steelworking | Tech::HeavyPlow | Tech::Alphabet | Tech::Bureaucracy | Tech::PavedRoads | Tech::Aqueducts => Era::Iron,
+            Tech::BronzeWeapon | Tech::Calendar | Tech::Physic | Tech::Chariotry | Tech::Coinage | Tech::CropRotation | Tech::Dyeing | Tech::Shipbuilding | Tech::WrittenLaw | Tech::CompositeBow | Tech::BronzeArmor => Era::Bronze,
+            Tech::Ironworking | Tech::WaterMill | Tech::Steelworking | Tech::HeavyPlow | Tech::Alphabet | Tech::Bureaucracy | Tech::PavedRoads | Tech::Aqueducts | Tech::Cavalry | Tech::Siegecraft => Era::Iron,
         }
     }
 
@@ -692,7 +760,7 @@ pub fn forage_bonus(k: Knowledge, goods: &[u8; Artifact::COUNT]) -> f32 {
     cordage
         * Artifact::ALL
             .iter()
-            .filter(|&&a| knows(k, a.tech()) && has(goods, a))
+            .filter(|&&a| knows(k, a.tech()) && in_hand(goods, a))
             .map(|&a| a.forage())
             .product::<f32>()
 }
@@ -707,7 +775,7 @@ pub fn source_bonus(k: Knowledge, goods: &[u8; Artifact::COUNT], source: usize) 
         wild::SMALL => &[Artifact::Nets],
         _ => &[Artifact::GrindingStone],
     };
-    let held = tools.iter().filter(|&&a| knows(k, a.tech()) && has(goods, a));
+    let held = tools.iter().filter(|&&a| knows(k, a.tech()) && in_hand(goods, a));
     held.fold(snares, |b, a| b * (1.0 + 2.0 * (a.forage() - 1.0)))
 }
 
@@ -715,8 +783,19 @@ pub fn source_bonus(k: Knowledge, goods: &[u8; Artifact::COUNT], source: usize) 
 /// Nobody fights with weapons of two metals at once.
 pub fn combat_bonus(world: &World, k: Knowledge, goods: &[u8; Artifact::COUNT]) -> f32 {
     // The rest are no use in a fight.
-    const ARMS: [Artifact; 8] =
-        [Artifact::SpearThrower, Artifact::Bow, Artifact::Shield, Artifact::Armor, Artifact::CopperWeapon, Artifact::BronzeWeapon, Artifact::IronWeapon, Artifact::SteelWeapon];
+    const ARMS: [Artifact; 11] = [
+        Artifact::SpearThrower,
+        Artifact::Bow,
+        Artifact::Shield,
+        Artifact::Armor,
+        Artifact::CopperWeapon,
+        Artifact::BronzeWeapon,
+        Artifact::IronWeapon,
+        Artifact::SteelWeapon,
+        Artifact::CompositeBow,
+        Artifact::BronzeArmor,
+        Artifact::Mail,
+    ];
     ARMS.iter()
         .filter(|&&a| has(goods, a) && can_use(k, a) && !superseded(world, goods, a, |_| false))
         .map(|&a| a.combat(world))
@@ -1573,6 +1652,7 @@ pub fn tech_stage(world: &mut World) {
                 // Worked out by their own rolls, below.
                 && !matches!(t, Tech::Husbandry | Tech::Writing | Tech::Sanitation | Tech::Coinage | Tech::Copperworking | Tech::Saltmaking | Tech::Steelworking | Tech::Brewing | Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow | Tech::Weaving | Tech::Dyeing | Tech::Sailing | Tech::Shipbuilding)
                 && !t.is_civic()
+                && !t.is_arms()
                 && !t.needs_horses()
                 && !(mines && t == Tech::BronzeWeapon)
                 && !t.is_advanced()
@@ -1673,6 +1753,11 @@ pub fn tech_stage(world: &mut World) {
     if civic::on(world) {
         for t in civic::TECHS {
             work_out_for_use(world, &members, t, civic::use_for, |w| &mut w.civic_rng);
+        }
+    }
+    if arms::on(world) {
+        for t in arms::TECHS {
+            work_out_for_use(world, &members, t, arms::use_for, |w| &mut w.arms_rng);
         }
     }
 
@@ -1787,6 +1872,7 @@ fn caste_target(world: &World, tribe: &Tribe, t: Tech) -> usize {
         Tech::WrittenLaw | Tech::Bureaucracy => serving(Role::Scribe) + serving(Role::Priest),
         Tech::Alphabet => serving(Role::Scribe) + serving(Role::Priest) + civic::readers(tribe, adults),
         Tech::Physic => serving(Role::Priest) + adults / PATIENTS,
+        _ if t.is_arms() => arms::trade(world, tribe, t),
         Tech::Calendar => serving(Role::Priest) + serving(Role::Scribe),
         _ => 0,
     };
@@ -1901,7 +1987,8 @@ fn of_the_elite(world: &World, members: &[SimId], chief: Option<SimId>, id: SimI
 /// Whether someone already lives by the kind of work a learned craft belongs to.
 fn follows_trade(s: &Sim, t: Tech) -> bool {
     match t {
-        Tech::Copperworking | Tech::BronzeWeapon | Tech::Ironworking | Tech::Masonry | Tech::Steelworking | Tech::HeavyPlow | Tech::PavedRoads | Tech::Aqueducts => specialists::is_smith(s),
+        Tech::Copperworking | Tech::BronzeWeapon | Tech::Ironworking | Tech::Masonry | Tech::Steelworking | Tech::HeavyPlow | Tech::PavedRoads | Tech::Aqueducts | Tech::CompositeBow | Tech::BronzeArmor | Tech::Siegecraft => specialists::is_smith(s),
+        Tech::Cavalry => specialists::is_fighter(s),
         Tech::Physic => specialists::is_priest(s),
         _ => specialists::is_scribe(s) || specialists::is_priest(s),
     }
@@ -2327,7 +2414,7 @@ mod tests {
     fn artifacts_name_their_products_and_crafts() {
         assert_eq!(
             Artifact::ALL.map(Artifact::name),
-            ["spear-throwers", "bows", "nets", "grinding stones", "garments", "shields", "armor", "bronze weapons", "woollens", "iron weapons", "copper weapons", "chariots", "steel weapons", "copper tools", "bronze tools", "iron tools", "steel tools"]
+            ["spear-throwers", "bows", "nets", "grinding stones", "garments", "shields", "armor", "bronze weapons", "woollens", "iron weapons", "copper weapons", "chariots", "steel weapons", "copper tools", "bronze tools", "iron tools", "steel tools", "composite bows", "suits of bronze armor", "coats of mail"]
         );
         assert_eq!(
             Artifact::ALL.map(Artifact::tech),
@@ -2349,6 +2436,9 @@ mod tests {
                 Tech::BronzeWeapon,
                 Tech::Ironworking,
                 Tech::Steelworking,
+                Tech::CompositeBow,
+                Tech::BronzeArmor,
+                Tech::BronzeArmor,
             ]
         );
     }

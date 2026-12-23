@@ -243,6 +243,9 @@ cargo run --release -- --no-civic
 # Writing is for ledgers: no libraries, scripture, treaties, counts of heads or annals
 cargo run --release -- --no-letters
 
+# No composite bows, armor of bronze or mail, cavalry or siege engines
+cargo run --release -- --no-arms
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 

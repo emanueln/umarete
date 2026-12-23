@@ -14,6 +14,7 @@
 //! things go for depends on the market: food is dear where people starve, and
 //! tools where nobody makes them. Merchant houses live off the difference.
 
+use crate::arms;
 use crate::letters;
 use crate::civic;
 use crate::ships::{self, Hull};
@@ -876,7 +877,8 @@ fn wants(world: &World, s: &Sim, artifact: Artifact) -> bool {
         // Nobody has heard of it where metal takes no ore.
         Artifact::CopperWeapon if !mining::on(world) => false,
         Artifact::SteelWeapon | Artifact::SteelTools if !steel::heard_of(world) => false,
-        Artifact::Chariot if herds::stable(world, s.id).is_none() => false,
+        Artifact::CompositeBow | Artifact::BronzeArmor | Artifact::Mail if !arms::heard_of(world, artifact) => false,
+        Artifact::Chariot if herds::stable(world, s.id).is_none() || !arms::drives(world, s.id) => false,
         a if a.is_tool() => s.is_adult() && tools::wanted(world, s, a),
         Artifact::Clothing => tech::lacks(world, &s.goods, artifact),
         Artifact::Woollens => !tech::has(&s.goods, artifact),

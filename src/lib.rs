@@ -7,6 +7,7 @@
 pub mod affairs;
 pub mod ancestors;
 pub mod bandits;
+pub mod arms;
 pub mod belief;
 pub mod better_farming;
 pub mod bondage;

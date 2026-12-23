@@ -2,6 +2,7 @@
 //! month's needs and dues are covered and a few months are put by, then rest.
 //! Ground that isn't worked keeps its stocks.
 
+use crate::arms;
 use crate::civic;
 use crate::ships;
 use crate::cloth;
@@ -174,7 +175,7 @@ fn heavy_commission_want(
     pending: &[(SimId, Artifact)],
 ) -> Option<(SimId, Artifact)> {
     let s = world.sim(payer);
-    let too_dear = |who: SimId, a: Artifact| who != payer && steel::too_dear(world, a, || made_for(who, Artifact::IronWeapon));
+    let too_dear = |who: SimId, a: Artifact| who != payer && steel::too_dear(world, a, || made_for(who, Artifact::IronWeapon)) || arms::too_dear(world, payer, who, a);
     let missing = |who: &crate::sim::Sim, a: Artifact| {
         a.is_heavy()
             && tech::can_use(who.knows, a)
@@ -339,7 +340,7 @@ fn can_make(world: &World, id: SimId, artifact: Artifact) -> bool {
 
 /// Whether someone has the horses to draw something, if it takes any.
 fn has_team(world: &World, id: SimId, artifact: Artifact) -> bool {
-    artifact != Artifact::Chariot || herds::stable(world, id).is_some()
+    artifact != Artifact::Chariot || arms::drives(world, id) && herds::stable(world, id).is_some()
 }
 
 /// Allocate each living adult's unallocated free time after foraging, farming
@@ -561,6 +562,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             world.stats.specialists.heavy_made += smith as u32;
             mining::forged(world, artifact);
             tools::forged(world, id, artifact);
+            arms::made(world, artifact);
             world.stats.nobility.chariots_built += (artifact == Artifact::Chariot) as u32;
             let k = match artifact {
                 Artifact::Shield => Some(0),

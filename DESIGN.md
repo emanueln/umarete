@@ -4292,6 +4292,32 @@ The report has the lines `Scrolls:` and `Treaties:`, `--csv` adds `libraries`, `
 people's library, whom it has sworn peace with, and when it was last counted. `--no-letters` turns all of it off, and so does `--no-writing`. Rolls are on a stream of their own
 (`World::letters_rng`).
 
+### Composite bows, armor of metal, cavalry and engines
+
+Four learned crafts of the Bronze and Iron Ages (`arms.rs`):
+
+| | Age | Builds on | Comes to |
+| --- | --- | --- | --- |
+| Composite bow | Bronze | bow, husbandry | herders, most of all nomads and those with horses |
+| Bronze armor | Bronze | armor, bronze weapons | smiths who have cast ten blades or more |
+| Cavalry | Iron | horsemanship | peoples with horses and somebody who forges bits |
+| Siegecraft | Iron | masonry, wheel | masons whose people work iron |
+
+A **composite bow** is worth 30% in a fight, where a plain one is worth 15%, and another 15% from a horse or a chariot. It takes 4 months
+and no metal, and hunts as well as the plain one, which nobody makes any more who can have it. **Bronze armor** is worth 55%, where leather is
+worth 30%. It takes 8 months and as much metal as two swords, so a patron orders it for themself, for nobles and for their own sworn.
+**Mail** (45%, 5 months, no tin) comes with it to those who work iron, and goes to any client. Anyone can wear either.
+
+**Cavalry**: riders fight 1.75 times as hard on open ground, 1.5 times in hills and 1.05 times anywhere else, where chariots make 1.65, 1.25 and 0.9 and
+untrained riders 1.35, 1.2 and 1. A people that has it builds no more chariots. **Engines** leave 40% of what a wall is worth
+to a people that is to be conquered, if twelve or more come to use them. They play no part in raids.
+
+In world 8, the furthest along of eight after 700 years, 23 of its peoples had cavalry, whose side won 350 of 421 battles, 20 had engines, and
+1,660 coats of mail had been made against 197 suits of bronze. In the others people had composite bows at the most, or no bronze yet.
+
+The report has a line `War gear:`, `--csv` adds `composite_bows`, `bronze_armor`, `mail`, `cavalry` and `engines`, and the live view says what a people goes to war with.
+`--no-arms` turns all of it off, and so do `--no-advanced-tech` and `--no-war-prep`. Rolls are on a stream of their own (`World::arms_rng`).
+
 ### Tolls and smuggling
 
 Where a track or road crosses the land of a chiefdom, its chief asks a **toll** of

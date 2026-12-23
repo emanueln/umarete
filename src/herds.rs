@@ -21,6 +21,7 @@
 //! what they can do with them: fight from their backs or from a chariot (see
 //! `mounts`), raid further afield, and carry more to market (see `trade`).
 
+use crate::arms;
 use crate::nomads;
 use crate::better_farming;
 use crate::bondage;
@@ -887,6 +888,8 @@ pub enum Mount {
     Foot,
     Horse,
     Chariot,
+    /// Trained to charge together (see `arms`).
+    Cavalry,
 }
 
 /// Whose horses someone could ride: their own household's, their parents', their
@@ -926,7 +929,7 @@ pub fn mounts(world: &World, side: &[SimId]) -> Vec<Mount> {
             let Some(owner) = owner else { return Mount::Foot };
             let horses = left.entry(owner).or_insert(world.sim(owner).herd[HORSES]);
             *horses -= 1.0;
-            if tech::has(&s.goods, Artifact::Chariot) { Mount::Chariot } else { Mount::Horse }
+            arms::mounted(world, id, if tech::has(&s.goods, Artifact::Chariot) { Mount::Chariot } else { Mount::Horse })
         })
         .collect()
 }
@@ -939,6 +942,9 @@ pub fn charge(mount: Mount, ground: Terrain) -> f32 {
         (Mount::Horse, Hills) => 1.20,
         (Mount::Chariot, Plains | Desert) => 1.65,
         (Mount::Chariot, Hills) => 1.25,
+        (Mount::Cavalry, Plains | Desert) => 1.75,
+        (Mount::Cavalry, Hills) => 1.50,
+        (Mount::Cavalry, _) => 1.05,
         // There is no driving between trees.
         (Mount::Chariot, _) => 0.90,
         _ => 1.0,

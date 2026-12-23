@@ -5,6 +5,7 @@
 //! Each pair of tribes has a relation from -1 (hostile) to +1 (friendly).
 //! Raids sour it; marriages warm it; it drifts back towards neutral.
 
+use crate::arms;
 use crate::letters;
 use crate::ships::{self, Hull};
 use crate::nomads;
@@ -405,6 +406,17 @@ fn fort_multiplier(fort: f32) -> f32 {
     1.0 + FORT_DEFENCE * fort.clamp(0.0, urban::TOWN_WALL)
 }
 
+/// What is left of the strength of a tribe's walls when tribe `a` comes to conquer it, with
+/// engines if it has any (see `arms`).
+fn breach(world: &World, a: usize, b: usize) -> f32 {
+    let left = arms::walls_against(world, a, world.tribes[a].members.len() / 2);
+    if left == 1.0 {
+        return 1.0;
+    }
+    let fort = tribe_fort(world, b);
+    fort_multiplier(fort * left) / fort_multiplier(fort)
+}
+
 /// Average palisade strength where a tribe's fighting adults are camped,
 /// weighted by their combat power.
 fn tribe_fort(world: &World, t: usize) -> f32 {
@@ -589,6 +601,7 @@ fn war_stage(world: &mut World, a: usize) {
     let rivers: Vec<(f32, f32)> =
         neighbours.iter().zip(&motives).map(|(&b, m)| (river_line(world, a, main_camp(world, b)), river_line(world, a, m.map(|m| m.0)))).collect();
     let related: Vec<f32> = neighbours.iter().map(|&b| relatedness(world, a, b)).collect();
+    let breached: Vec<f32> = neighbours.iter().map(|&b| breach(world, a, b)).collect();
     let (boats, home) = (tech::has_boats(world, a), muster_ground(world, a));
     let driven = nomads::driven(world, &world.tribes[a]);
     let will: Vec<f64> = related
@@ -663,7 +676,7 @@ fn war_stage(world: &mut World, a: usize) {
             options.push((i, Attack::Land(cell), fight * will));
         }
         // A war of conquest is fought by the whole band, like a fight for land.
-        let band_odds = (attack_strength.max(own_band) + levy(world, Attack::Conquest, b)) / (guard * resisted_conquest).max(1.0);
+        let band_odds = (attack_strength.max(own_band) + levy(world, Attack::Conquest, b)) / (guard * breached[i] * resisted_conquest).max(1.0);
         if i < near && is_chief && relation < 0.0 && band_odds >= CONQUEST_ODDS && world.sim(leader).t(Trait::Ambition) >= 60.0 {
             let conquest = CONQUEST_RATE * drive * (band_odds / CONQUEST_ODDS).min(2.0) as f64 * hostility as f64;
             options.push((i, Attack::Conquest, conquest * will));
@@ -688,7 +701,8 @@ fn war_stage(world: &mut World, a: usize) {
         ours: attack_strength.max(own_band),
         theirs: match attack {
             Attack::Land(cell) => defence_at(world, b, cell) * rivers[k].1,
-            _ => defence(world, b) * rivers[k].0,
+            Attack::Conquest => defence(world, b) * rivers[k].0 * breached[k],
+            Attack::Raid => defence(world, b) * rivers[k].0,
         },
         resisted: resolve(&attacker_customs[k], false),
     };
@@ -917,7 +931,7 @@ fn warlord_stage(world: &mut World) {
                 continue;
             }
             let customs = war_customs(world, a, b);
-            let (theirs, related) = (defence(world, b) * rivers[&b], relatedness(world, a, b));
+            let (theirs, related) = (defence(world, b) * rivers[&b] * breach(world, a, b), relatedness(world, a, b));
             let levied = main_camp(world, b).map_or(0.0, |at| tribute::levy_help(world, id, own_defence, their_id, at));
             let odds = (ours + levied) / ((theirs + tribute::help(world, id, b)) * resolve(&customs, true)).max(1.0);
             if odds < WARLORD_ODDS {
@@ -1017,8 +1031,10 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
     let (ap, dp) = (avg_power(&party), avg_power(&defenders));
     let def_fort = match attack {
         Attack::Raid => target.map_or(0.0, |c| camp::fort(world, c)),
-        _ => tribe_fort(world, b),
+        Attack::Land(_) => tribe_fort(world, b),
+        Attack::Conquest => tribe_fort(world, b),
     };
+    let engines = if matches!(attack, Attack::Conquest) && def_fort > 0.0 { arms::walls_against(world, a, party.len()) } else { 1.0 };
     // The attacker was swapped back into `tribes[a]` above, so the active tribe is the placeholder.
     let (attackers, attacked, led) = (people(world.tribes[a].id), people(world.tribes[b].id), person(leader));
     let beside = tribute::beside(world, my_id, &levied, their_id, &helpers) + &letters::breach(world, a, b);
@@ -1028,8 +1044,9 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
     let [ours, theirs] = rode_down(world, (&party, &defenders), herds::ground(world, battlefield));
     let far = !world.neighbouring_tribes(&world.tribes[a].cells, my_id).contains(&their_id);
     world.stats.nobility.far_raids += (world.cfg.horses && far) as u32;
-    let won = battle(world, &party, &defenders, (customs[culture::FEROCITY], their_ferocity), zeal, (def_fort, battlefield.map_or(1.0, |c| world.land.high_ground(c)) * river_line(world, a, battlefield), battlefield), "in battle");
+    let won = battle(world, &party, &defenders, (customs[culture::FEROCITY], their_ferocity), zeal, (def_fort * engines, battlefield.map_or(1.0, |c| world.land.high_ground(c)) * river_line(world, a, battlefield), battlefield), "in battle");
     let beside = beside + if won { &ours } else { &theirs };
+    let beside = if engines < 1.0 { arms::at_the_wall(world, won).to_string() + &beside } else { beside };
     mercenaries::served(world, &hired, won);
     mercenaries::served(world, &paid_to_defend, !won);
     let party = own;
@@ -1179,18 +1196,23 @@ pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId]
     let field = herds::ground(world, at);
     let (ridden, ridden_by) = (herds::mounts(world, attackers), herds::mounts(world, defenders));
     let power = |side: &[SimId], mounts: &[Mount]| {
-        let each = |(&id, &mount): (&SimId, &Mount)| world.sim(id).combat_power(world) * warbands::formation_bonus(world, id, side) * herds::charge(mount, field) * physique::after_march(world, id, at);
+        let each = |(&id, &mount): (&SimId, &Mount)| world.sim(id).combat_power(world) * warbands::formation_bonus(world, id, side) * herds::charge(mount, field) * arms::mounted_archer(world, id, mount) * physique::after_march(world, id, at);
         side.iter().zip(mounts).map(each).sum::<f32>()
     };
     let def_bonus = HOME_ADVANTAGE * fort_multiplier(def_fort) * ground;
     let (att, def) = ((power(attackers, &ridden) * zeal.0).to_the(1.5), (power(defenders, &ridden_by) * def_bonus * zeal.1).to_the(1.5));
     let won = def <= 0.0 || world.rng.gen_bool((att / (att + def)) as f64);
     let any = |mount: Mount| ridden.contains(&mount) || ridden_by.contains(&mount);
-    world.stats.nobility.mounted_battles += (any(Mount::Horse) || any(Mount::Chariot)) as u32;
+    world.stats.nobility.mounted_battles += (any(Mount::Horse) || any(Mount::Chariot) || any(Mount::Cavalry)) as u32;
+    if any(Mount::Cavalry) {
+        world.stats.arms.charges += 1;
+        world.stats.arms.charges_won += (if won { &ridden } else { &ridden_by }).contains(&Mount::Cavalry) as u32;
+    }
     world.stats.nobility.chariot_battles += any(Mount::Chariot) as u32;
     // What the beaten fell to, if it was that.
     let fell = match vanguard(if won { &ridden } else { &ridden_by }, field) {
         Some(Mount::Chariot) => format!("{context}, run down by chariots"),
+        Some(Mount::Cavalry) => format!("{context}, cut down by cavalry"),
         Some(_) => format!("{context}, ridden down by horsemen"),
         None => context.to_string(),
     };
@@ -1215,9 +1237,12 @@ pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId]
 /// it: chariots where there is any number of them.
 fn vanguard(mounts: &[Mount], field: Terrain) -> Option<Mount> {
     let share = |m: Mount| mounts.iter().filter(|&&x| x == m).count() as f32 / mounts.len().max(1) as f32;
-    let (horse, chariot) = (share(Mount::Horse), share(Mount::Chariot));
-    if horse + chariot < herds::RIDERS {
+    let (horse, chariot, cavalry) = (share(Mount::Horse), share(Mount::Chariot), share(Mount::Cavalry));
+    if horse + chariot + cavalry < herds::RIDERS {
         return None;
+    }
+    if cavalry > horse + chariot {
+        return Some(Mount::Cavalry);
     }
     let most = if 3.0 * chariot >= horse { Mount::Chariot } else { Mount::Horse };
     (herds::charge(most, field) > 1.0).then_some(most)
@@ -1227,6 +1252,7 @@ fn vanguard(mounts: &[Mount], field: Terrain) -> Option<Mount> {
 fn rode_down(world: &World, (party, defenders): (&[SimId], &[SimId]), field: Terrain) -> [String; 2] {
     [party, defenders].map(|side| match vanguard(&herds::mounts(world, side), field) {
         Some(Mount::Chariot) => ", as chariots broke the line".to_string(),
+        Some(Mount::Cavalry) => ", as cavalry broke the line".to_string(),
         Some(_) => ", as horsemen rode down those who ran".to_string(),
         None => String::new(),
     })

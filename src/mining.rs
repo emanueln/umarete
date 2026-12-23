@@ -17,6 +17,7 @@
 //! fire or no wood ever runs out: there metal takes work and food alone, as it
 //! does with `--no-mining`. Everything here draws from `World::mining_rng`.
 
+use crate::arms;
 use crate::civic;
 use crate::bondage::{self, Kind};
 use crate::camp::{self, NO_CAMP};
@@ -470,6 +471,9 @@ fn recipe(world: &World, artifact: Artifact) -> (Ores, f32) {
         Artifact::CopperWeapon => ([1.0, 0.0, 0.0, 0.0, 0.0], COPPER_FUEL),
         Artifact::BronzeWeapon => ([0.8, 0.25, 0.0, 0.0, 0.0], BRONZE_FUEL),
         Artifact::IronWeapon => ([0.0, 0.0, 1.0, 0.0, 0.0], IRON_FUEL),
+        // As much as goes into two blades, or a good one and a half.
+        Artifact::BronzeArmor => ([1.6, 0.5, 0.0, 0.0, 0.0], 2.0 * BRONZE_FUEL),
+        Artifact::Mail => ([0.0, 0.0, 0.8, 0.0, 0.0], steel::BLOOMERY_FUEL),
         // Hubs, nails and the bits of the horses.
         Artifact::Chariot => ([0.6, 0.0, 0.0, 0.0, 0.0], CHARIOT_FUEL),
         _ => tools::tier(artifact).map_or((NO_ORE, 0.0), |t| (t.ore, t.fuel)),
@@ -486,6 +490,9 @@ pub fn can_forge(world: &World, t: Option<usize>, camp: usize, things: &[Artifac
 /// Whether a tribe has the ore for `things` on top of `sold` lots being shipped
 /// in the same deal, plus the wood by a camp to smelt the forged items.
 pub(crate) fn can_commit(world: &World, t: Option<usize>, camp: usize, things: &[Artifact], sold: &Ores) -> bool {
+    if !things.iter().all(|&a| arms::can_work(world, t, a)) {
+        return false;
+    }
     if !on(world) || (things.iter().all(|a| !a.takes_ore()) && *sold == NO_ORE) {
         return true;
     }

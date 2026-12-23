@@ -1,5 +1,6 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
+use crate::arms;
 use crate::letters;
 use crate::civic;
 use crate::distinct;
@@ -50,6 +51,7 @@ const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
+const ARMS_STREAM: u64 = 0x5eed_a295;
 const LETTERS_STREAM: u64 = 0x5eed_5c01;
 const CIVIC_STREAM: u64 = 0x5eed_c171;
 const DISTINCT_STREAM: u64 = 0x5eed_d1ff;
@@ -281,6 +283,9 @@ pub struct Config {
     /// Whether peoples that write keep libraries, scripture, treaties and a history (see
     /// `letters`). Needs writing.
     pub letters: bool,
+    /// Whether people come to composite bows, armor of metal, cavalry and siege engines (see
+    /// `arms`). Needs the advanced techniques and war gear.
+    pub arms: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -379,6 +384,8 @@ pub struct Tribe {
     pub practice: [f32; Tech::COUNT],
     /// Its kilns, weights, law and clerks, and what it paves next (see `civic`).
     pub arts: civic::Arts,
+    /// Whether it fights with cavalry and siege engines (see `arms`).
+    pub arsenal: arms::Arsenal,
     /// How long it has kept records, and when it was last counted (see `letters`).
     pub annals: letters::Annals,
     /// What it has been through under each way of sharing food (see `lessons`).
@@ -489,6 +496,7 @@ impl Config {
             distinct: false,
             civic: false,
             letters: false,
+            arms: false,
         }
     }
 }
@@ -513,7 +521,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, ..self }
     }
 }
 
@@ -603,6 +611,7 @@ impl Default for Config {
             distinct: true,
             civic: true,
             letters: true,
+            arms: true,
         }
     }
 }
@@ -654,6 +663,7 @@ impl Tribe {
             comfort: climate::MILD,
             practice: [0.0; Tech::COUNT],
             arts: civic::Arts::default(),
+            arsenal: arms::Arsenal::default(),
             annals: letters::Annals::default(),
             lessons: lessons::Lessons::default(),
             memory: 0.0,
@@ -943,6 +953,8 @@ pub struct YearSnapshot {
     pub civic: civic::Stock,
     /// Libraries, treaties and scriptures (see `letters`).
     pub letters: letters::Stock,
+    /// Composite bows, armor of metal, and peoples with cavalry and engines (see `arms`).
+    pub arms: arms::Stock,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1174,6 +1186,7 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub arms: arms::Tally,
     pub letters: letters::Tally,
     pub civic: civic::Tally,
     pub distinct: distinct::Tally,
@@ -1615,6 +1628,8 @@ pub struct World {
     pub lactase_rng: ChaCha8Rng,
     /// Draws for what climate people are made for, and for endurance and thrift.
     pub climate_rng: ChaCha8Rng,
+    /// Who works out better ways to fight (see `arms`).
+    pub arms_rng: ChaCha8Rng,
     /// What people write down, and what becomes of it (see `letters`).
     pub letters_rng: ChaCha8Rng,
     /// Who has the law written down, and who works out what towns are built with (see `civic`).
@@ -1790,6 +1805,7 @@ impl World {
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
+            arms_rng: ChaCha8Rng::seed_from_u64(seed ^ ARMS_STREAM),
             letters_rng: ChaCha8Rng::seed_from_u64(seed ^ LETTERS_STREAM),
             civic_rng: ChaCha8Rng::seed_from_u64(seed ^ CIVIC_STREAM),
             distinct_rng: ChaCha8Rng::seed_from_u64(seed ^ DISTINCT_STREAM),
@@ -2482,6 +2498,7 @@ impl World {
             specialists::manage_retainers(self);
             writing::month(self);
             letters::tribe_month(self);
+            arms::month(self);
             warbands::month(self);
             guilds::month(self);
             bondage::month(self);
@@ -3119,6 +3136,7 @@ impl World {
             ships: ships::of_all(self),
             civic: civic::of_all(self),
             letters: letters::of_all(self),
+            arms: arms::of_all(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,
