@@ -2,6 +2,8 @@
 //! coalitions, factions pressing the chief or splitting off, and the chief's
 //! choice of how food is distributed.
 
+use crate::lessons;
+use crate::imitation;
 use crate::belief;
 use crate::camp;
 use crate::combat;
@@ -51,9 +53,10 @@ impl ElectionMethod {
 }
 
 /// How the chief shares out food. See `food.rs` for the mechanics.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ValueEnum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, ValueEnum)]
 pub enum Policy {
     /// Keep what you gather; family and the store cover shortfalls. Also used with no chief.
+    #[default]
     Merit,
     /// Pool everything and share it in proportion to need.
     Equal,
@@ -149,6 +152,7 @@ pub fn politics_stage(world: &mut World) {
     // Customs: clients take after their patrons' views, and the ruling network
     // (or, without a chief, the consensus) pulls the tribe's customs its way.
     culture::conform(world);
+    imitation::month(world);
     let networks = network::networks(world, &factions);
     culture::update_customs(world, &factions, &networks);
     grant_patron_prestige(world, &factions);
@@ -184,11 +188,12 @@ pub fn politics_stage(world: &mut World) {
     }
     factions.release(world);
 
+    lessons::month(world);
     let conceded = world.month < world.tribe.concession_until;
     world.tribe.policy = match (world.cfg.forced_policy, world.tribe.chief) {
         (Some(p), _) => p,
         (None, Some(_)) if conceded => Policy::Equal,
-        (None, Some(chief)) => Policy::chosen_by(world.sim(chief)),
+        (None, Some(chief)) => lessons::choice(world, chief),
         (None, None) => Policy::Merit,
     };
     specialists::update_strata(world);
@@ -300,6 +305,7 @@ pub fn chief_died(world: &mut World) {
             Some(DeathCause::OldAge) => "died of old age",
             Some(DeathCause::MineAccident) => "was killed in a mine",
             Some(DeathCause::Murder) => "was murdered",
+            Some(DeathCause::Disaster) => "was killed in a disaster",
             None => "died",
         };
         let text = format!("{}, chief of the {}, {cause} after {reign} in power", person(chief), people(tribe));
@@ -795,10 +801,10 @@ fn tribute_stage(world: &mut World, f: &Factions) -> bool {
         return false;
     }
     let chief_side = side_strength(world, f, chief, chief);
-    let mut defiant = Vec::new();
+    let (mut defiant, mut defied) = (Vec::new(), 0);
     let heads = |i: usize| f.root[i] as usize == i || world.cfg.camps && camp::leader_of(world, f.adults[i]) == f.adults[i];
     let heads: Vec<usize> = (0..f.len()).filter(|&i| i != chief && heads(i)).collect();
-    for i in heads {
+    for &i in &heads {
         let id = f.adults[i];
         if !world.sim(id).alive {
             continue;
@@ -809,12 +815,14 @@ fn tribute_stage(world: &mut World, f: &Factions) -> bool {
         world.stats.tribute_months += 1;
         if pays < DEFIANCE {
             world.stats.tribute_defied += 1;
+            defied += 1;
             // Nobody picks a fight with a woman about to give birth.
             if !world.sim(id).sits_out {
                 defiant.push((i, own_side));
             }
         }
     }
+    lessons::defied(world, heads.len(), defied);
     let Some(&(head, own_side)) = defiant.choose(&mut world.rng) else { return false };
     let nerve = world.sim(chief_id).t(Trait::Ambition) as f64 / 100.0;
     if !world.cfg.challenges || !world.rng.gen_bool(CONFRONT_RATE * nerve) {
@@ -966,6 +974,7 @@ fn challenge(world: &mut World, f: &Factions, boss: usize, challenger: usize) ->
     let for_seat = world.tribe.chief == Some(boss_id);
     if for_seat {
         world.stats.challenges += 1;
+        lessons::challenged(world);
     } else {
         world.stats.takeovers += 1;
     }

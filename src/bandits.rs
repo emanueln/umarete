@@ -1232,7 +1232,7 @@ mod tests {
     }
 
     fn field() -> Field {
-        Field { cell: 2, plots: 1, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 }
+        Field { cell: 2, plots: 1, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() }
     }
 
     /// These people of the first tribe live beside the road as bandits: their

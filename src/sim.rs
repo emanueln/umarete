@@ -3,7 +3,8 @@
 use crate::maths::Maths;
 use crate::diet;
 use crate::farm::Field;
-use crate::genes::{Genome, Trait, Traits};
+use crate::physique;
+use crate::genes::{Genome, Makeup, Trait, Traits};
 use crate::tech::{self, Knowledge};
 use crate::world::World;
 
@@ -57,10 +58,11 @@ pub enum DeathCause {
     Epidemic,
     MineAccident,
     Murder,
+    Disaster,
 }
 
 impl DeathCause {
-    pub const COUNT: usize = 15;
+    pub const COUNT: usize = 16;
     pub const ALL: [DeathCause; DeathCause::COUNT] = [
         DeathCause::Starvation,
         DeathCause::ChildhoodStarvation,
@@ -77,6 +79,7 @@ impl DeathCause {
         DeathCause::Epidemic,
         DeathCause::MineAccident,
         DeathCause::Murder,
+        DeathCause::Disaster,
     ];
 
     pub fn label(self) -> &'static str {
@@ -96,6 +99,7 @@ impl DeathCause {
             DeathCause::Epidemic => "Deaths in epidemics",
             DeathCause::MineAccident => "Killed in mine collapses",
             DeathCause::Murder => "Murdered for gain",
+            DeathCause::Disaster => "Killed by floods, fires and earthquakes",
         }
     }
 }
@@ -120,6 +124,8 @@ pub struct Sim {
     pub traits: Traits,
     /// Whether each copy of the gene for drinking milk as an adult works (see `genes::digests_milk`).
     pub lactase: [bool; 2],
+    /// The climate it is made for, its endurance, and how sparing it is with food.
+    pub makeup: Makeup,
     pub mother: Option<SimId>,
     pub father: Option<SimId>,
     /// A woman's husband; a man's first wife.
@@ -263,6 +269,12 @@ pub struct Sim {
     pub herd: crate::herds::Herd,
     /// How good that grain is as seed: people an average plot of it feeds.
     pub seed: f32,
+    /// How good their seed of tubers and pulses is, 0 without any, and what shares of
+    /// their grain are really those (see `crops`).
+    pub strains: [f32; crate::crops::KINDS - 1],
+    pub larder: [f32; crate::crops::KINDS - 1],
+    /// How well they remember a blight, 0 to 1.
+    pub blighted: f32,
     /// What a full month of foraging has brought this sim lately.
     pub foraged: f32,
     /// What foraging did bring in, rest and watch included: what time in the
@@ -290,6 +302,14 @@ pub struct Sim {
     /// Gift-exchange partners in other tribes, called on in hard times.
     pub gift_partners: Vec<crate::exchange::Gift>,
     pub children: Vec<SimId>,
+    /// Who fathered this sim, whoever takes them for his, and whom they are seeing
+    /// besides their husband or wife, since when (see `affairs`).
+    pub sire: Option<SimId>,
+    pub lover: Option<(SimId, u32)>,
+    /// Pits they keep food in, or left some in, and how much the pots around it hold
+    /// (see `pits`).
+    pub pits: Vec<crate::pits::Pit>,
+    pub pots: f32,
     /// Share of their usual foraging someone pregnant, nursing or beaten
     /// manages this month (see `life::set_labour`); 1 for everyone else.
     pub labour: f32,
@@ -401,15 +421,15 @@ impl Sim {
     }
 
     /// Bigger, tougher bodies burn more food: 0.8x to 1.2x base hunger, and less
-    /// for those who grew up small on poor food.
+    /// for those who grew up small on poor food, and for sparing bodies.
     pub fn metabolism(&self) -> f32 {
-        (0.8 + 0.4 * (self.t(Trait::Strength) + self.t(Trait::Constitution)) / 200.0) * diet::appetite(self)
+        (0.8 + 0.4 * (self.t(Trait::Strength) + self.t(Trait::Constitution)) / 200.0) * diet::appetite(self) * physique::burns(self)
     }
 
     /// Food debt a sim survives: 2 to 4 months of food, by constitution, and
-    /// less for those who live on poor food.
+    /// less for those who live on poor food. Some bodies store fat better than others.
     pub fn starvation_limit(&self) -> f32 {
-        (2.0 + 2.0 * self.t(Trait::Constitution) / 100.0) * diet::fat(self)
+        (2.0 + 2.0 * self.t(Trait::Constitution) / 100.0) * diet::fat(self) * physique::fat(self)
     }
 
     /// Monthly chance of dying of old age. Rises exponentially from 40,
@@ -474,6 +494,7 @@ mod tests {
             sex: Sex::Male,
             traits: genome.phenotype(),
             lactase: [false; 2],
+            makeup: Makeup::default(),
             genome,
             mother: None,
             father: None,
@@ -562,6 +583,13 @@ mod tests {
             tongue: 0,
             ancestry: Default::default(),
             children: vec![],
+            lover: None,
+            strains: Default::default(),
+            larder: Default::default(),
+            blighted: 0.0,
+            pits: Vec::new(),
+            pots: 0.0,
+            sire: None,
             carrying: None,
             age: ages::ADULT,
             alive: true,
@@ -606,6 +634,7 @@ mod tests {
                 sex: Sex::Male,
                 traits: genome.phenotype(),
                 lactase: [false; 2],
+                makeup: Makeup::default(),
                 genome,
                 mother: None,
                 father: None,
@@ -694,6 +723,13 @@ mod tests {
             tongue: 0,
             ancestry: Default::default(),
                 children: vec![],
+            lover: None,
+            strains: Default::default(),
+            larder: Default::default(),
+            blighted: 0.0,
+            pits: Vec::new(),
+            pots: 0.0,
+            sire: None,
                 carrying: None,
                 age: ages::ADULT,
                 alive: true,

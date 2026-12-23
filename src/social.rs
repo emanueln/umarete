@@ -584,6 +584,7 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     let id = world.next_tribe_id;
     world.next_tribe_id += 1;
     let mut tribe = Tribe::new(id, world.tribe.election);
+    (tribe.memory, tribe.shaken_until) = (world.tribe.memory, world.tribe.shaken_until);
     let going: Vec<SimId> = members.iter().copied().filter(|m| leaving.contains(m)).collect();
     let spoken = world.tribe.language.clone();
     // Those who part in the wild go by the old speech until they have land.
@@ -613,6 +614,7 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     tribe.name = world.name_tribe(&tribe.language);
     // They have known the same plenty, but have yet to follow a chief of their own.
     tribe.surplus = world.tribe.surplus;
+    tribe.lessons = crate::lessons::taken_along(world);
     let parcels = ((world.tribe.cells.len() as f32 * share).round() as usize).max(1);
     tribe.founding = Some((world.tribe.id, parcels));
     tribe.members = going;

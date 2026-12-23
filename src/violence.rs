@@ -91,8 +91,10 @@ pub enum Cause {
     /// They never paid what they owed, never did what they were paid for, or took
     /// everything over a debt.
     Unpaid,
-    /// Their husband or wife paid for another's company.
+    /// Their husband or wife paid for another's company, or took up with someone.
     Betrayed,
+    /// They took up with their husband or wife.
+    Affair,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -437,7 +439,7 @@ fn reason(world: &World, id: SimId, target: SimId, grudge: Grudge) -> String {
         Cause::Carried(who) => format!(" for carrying off {}", person(who)),
         Cause::Cheated => " over a game".to_string(),
         Cause::Unpaid => " over a debt".to_string(),
-        Cause::Betrayed => " out of jealousy".to_string(),
+        Cause::Betrayed | Cause::Affair => " out of jealousy".to_string(),
         Cause::Refused(boss) => format!(", who would not pay {}", person(boss)),
         Cause::Killed(dead) => {
             let kin = relation(world, id, dead).map_or_else(String::new, |r| format!("{r} "));

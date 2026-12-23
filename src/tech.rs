@@ -17,9 +17,11 @@
 //! rolls of their own, are no likelier for it: each is as likely as if it were
 //! picked from among everything there is to work out.
 
+use crate::imitation;
 use crate::skills;
 use crate::brewing;
 use crate::camp;
+use crate::climate;
 use crate::culture;
 use crate::genes::Trait;
 use crate::guilds;
@@ -1038,7 +1040,7 @@ fn tinker_chance(world: &World, inventiveness: f64) -> f64 {
 
 /// The same for someone in particular: people who live among many others tinker more.
 fn tinker_chance_of(world: &World, id: SimId, inventiveness: f64) -> f64 {
-    (tinker_chance(world, inventiveness) * urban::boost(world, world.sim(id).camp)).min(1.0)
+    (tinker_chance(world, inventiveness) * urban::boost(world, world.sim(id).camp) * imitation::original(world, world.sim(id))).min(1.0)
 }
 
 /// Monthly chance to craft when a knower lacks a product, scaled by zeal.
@@ -1121,13 +1123,13 @@ pub fn dressed_warmly(world: &World, tribe: &Tribe) -> bool {
 /// What a tribe has to go after new ground with.
 pub fn outfit(world: &World, tribe: &Tribe) -> Outfit {
     if !world.cfg.terrain {
-        return Outfit { boats: false, warm: true, farms: false };
+        return Outfit { boats: false, warm: true, farms: false, comfort: climate::sought(world, tribe) };
     }
     let adults = || world.tribe_population(tribe).filter(|s| s.is_adult());
     let tilling = adults().filter(|s| !s.fields.is_empty()).count();
     // Fields are in the name of whoever heads the household.
     let farms = tilling as f32 >= TILLING * adults().count().max(1) as f32;
-    Outfit { boats: sails(world, tribe), warm: dressed_warmly(world, tribe), farms }
+    Outfit { boats: sails(world, tribe), warm: dressed_warmly(world, tribe), farms, comfort: climate::sought(world, tribe) }
 }
 
 /// A hungry tinkerer may draw materials from their network head's store.
@@ -1804,8 +1806,8 @@ fn teach(world: &mut World, teacher: SimId, learner: SimId, willing: f64, guarde
     let (known, theirs) = (world.sim(teacher).knows & !guarded, world.sim(learner).knows);
     let options: Vec<Tech> = Tech::ALL.into_iter().filter(|&t| knows(known, t) && can_learn(theirs, t)).collect();
     let Some(&t) = options.choose(&mut world.rng) else { return false };
-    let aptitude = 0.3 + 0.5 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0;
-    if world.rng.gen_bool(aptitude) {
+    let aptitude = (0.3 + 0.5 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0) * imitation::takes_up(world, learner, t);
+    if world.rng.gen_bool(aptitude.min(1.0)) {
         world.sim_mut(learner).knows |= t.bit();
         true
     } else {
@@ -1817,7 +1819,7 @@ fn teach(world: &mut World, teacher: SimId, learner: SimId, willing: f64, guarde
 /// learned it.
 pub fn show(world: &mut World, teacher: SimId, learner: SimId, t: Tech) -> bool {
     let (bond, willing) = willingness(world, teacher, learner);
-    let aptitude = 0.3 + 0.5 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0;
+    let aptitude = (0.3 + 0.5 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0) * imitation::takes_up(world, learner, t);
     if !world.rng.gen_bool((willing * aptitude).clamp(0.0, 1.0)) {
         return false;
     }
@@ -2679,7 +2681,7 @@ mod tests {
     }
 
     fn sown(plots: u32) -> farm::Field {
-        farm::Field { cell: HOME, plots, sown: Some(0), growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 }
+        farm::Field { cell: HOME, plots, sown: Some(0), growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() }
     }
 
     /// How far a crop comes in a month, and what a household reckons a plot yields.

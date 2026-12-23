@@ -13,6 +13,7 @@
 //! is no such boss, a stronger victim takes back what they lost. Whoever is
 //! denied justice, or punished for nothing, bears a grudge (see `violence`).
 
+use crate::pits;
 use crate::bosses;
 use crate::camp;
 use crate::crackdown;
@@ -136,6 +137,8 @@ pub(crate) enum Deed {
     Goods(Artifact),
     Beating,
     Killing,
+    /// Taking up with the victim's husband or wife (see `affairs`).
+    Adultery,
     /// Trying to murder someone who lived.
     Attempt,
     /// Carrying someone off, or trying to.
@@ -156,6 +159,7 @@ impl Deed {
             Deed::Animals { .. } => "stealing animals",
             Deed::Beating => "beating someone",
             Deed::Killing => "murder",
+            Deed::Adultery => "adultery",
             Deed::Attempt => "trying to murder someone",
             Deed::Abduction => "carrying someone off",
             Deed::Skimmed(_) => "robbing the chief",
@@ -415,21 +419,29 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
             if keeper == id || !k.alive || !camp::within_reach(world, id, keeper) || members.binary_search(&keeper).is_err() || k.store < WORTHWHILE {
                 continue;
             }
-            let food = k.store.min(hunger).min(CARRY);
+            let there = k.store * pits::sees(world, id, keeper);
+            if there < WORTHWHILE {
+                continue;
+            }
+            let food = there.min(hunger).min(CARRY);
             let freedom = (1.0 - bond(world, id, keeper)) * bosses::daring(world, id, keeper);
             let appeal = food * freedom;
             if best.as_ref().is_none_or(|b| appeal > b.1) {
-                let noticed = (2.0 * food / k.store).min(1.0);
+                let noticed = (2.0 * food / world.sim(keeper).store).min(1.0);
                 best = Some((Offence { culprit: id, victim: keeper, deed: Deed::Food(food), noticed, exposed: 0.0 }, appeal, freedom));
             }
         }
-        for &x in known.iter().filter(|&&x| world.sim(x).alive) {
-            let Some(farmer) = farm::grain_keeper(world, x) else { continue };
+        for &x in &known {
+            let Some(farmer) = farm::grain_keeper(world, x).filter(|_| world.sim(x).alive) else { continue };
             let grain = world.sim(farmer).grain;
             if farm::same_household(world, farmer, id) || !camp::within_reach(world, id, farmer) || members.binary_search(&farmer).is_err() || grain < WORTHWHILE {
                 continue;
             }
-            let food = grain.min(hunger).min(CARRY);
+            let there = grain * pits::sees(world, id, farmer);
+            if there < WORTHWHILE {
+                continue;
+            }
+            let food = there.min(hunger).min(CARRY);
             let freedom = (1.0 - bond(world, id, farmer)) * bosses::daring(world, id, farmer);
             let appeal = food * freedom;
             if best.as_ref().is_none_or(|b| appeal > b.1) {
@@ -561,7 +573,7 @@ fn take(world: &mut World, offence: &Offence) -> f32 {
             farm::pass_on(world, offence.victim, offence.culprit, piece);
             0.0
         }
-        Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Skimmed(_) => unreachable!("not a theft"),
+        Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery | Deed::Skimmed(_) => unreachable!("not a theft"),
     }
 }
 
@@ -692,7 +704,7 @@ fn aftermath(world: &mut World, adults: &[SimId], offence: &Offence) -> Option<(
 
 /// Chance a witness keeps quiet: for a relative by kin preference, for a
 /// patron by loyalty.
-fn hush_chance(world: &World, witness: SimId, thief: SimId) -> f32 {
+pub(crate) fn hush_chance(world: &World, witness: SimId, thief: SimId) -> f32 {
     let (w, t) = (world.sim(witness), world.sim(thief));
     let kin = if social::close_kin(w, t) { social::kin_bias(w) } else { 0.0 };
     let below = social::patrons_of(world, witness).any(|p| p == thief);
@@ -764,12 +776,12 @@ fn accuse(world: &mut World, offence: &Offence, accused: SimId, evidence: f32) -
 fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f32, partial: f32) -> Verdict {
     world.stats.accusations += 1;
     world.stats.false_accusations += (accused != offence.culprit) as u32;
-    if !matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Land(_)) {
+    if !matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery | Deed::Land(_)) {
         bosses::avenge(world, offence.victim, accused);
     }
     let Some(judge) = judge(world, accused, offence.victim) else {
         world.stats.without_judge += 1;
-        if matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction) {
+        if matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery) {
             return Verdict::NoJudge;
         }
         // Nobody to judge: the victim takes back what they lost if they can.
@@ -799,7 +811,7 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
     if !world.rng.gen_bool(p as f64) {
         if judge != offence.victim && world.sim(offence.victim).alive {
             world.sim_mut(offence.victim).grievance += INJUSTICE;
-            if !matches!(offence.deed, Deed::Beating | Deed::Attempt | Deed::Abduction) {
+            if !matches!(offence.deed, Deed::Beating | Deed::Attempt | Deed::Abduction | Deed::Adultery) {
                 violence::resent(world, offence.victim, accused, UNPUNISHED, offence.deed.cause());
             }
             if social::close_kin(world.sim(judge), world.sim(accused)) {
@@ -980,7 +992,7 @@ pub(crate) fn sentence(world: &mut World, thief: SimId, victim: SimId, deed: Dee
 fn repay(world: &mut World, accused: SimId, offence: &Offence) -> f32 {
     let mut owed = match offence.deed {
         Deed::Food(food) | Deed::Grain(food) | Deed::Crops { food, .. } | Deed::Skimmed(food) => food,
-        Deed::Beating | Deed::Attempt | Deed::Abduction => BEATING_PRICE,
+        Deed::Beating | Deed::Attempt | Deed::Abduction | Deed::Adultery => BEATING_PRICE,
         Deed::Killing => BLOOD_PRICE,
         Deed::Land(piece) => {
             farm::pass_on(world, accused, offence.victim, piece);
@@ -1302,7 +1314,7 @@ mod tests {
     fn a_ripening_crop_can_be_robbed_and_is_paid_back() {
         let (mut w, m) = world();
         let cell = w.tribe.cells[0];
-        let field = |sown| farm::Field { cell, plots: 4, sown: Some(sown), growth: 0.8, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 };
+        let field = |sown| farm::Field { cell, plots: 4, sown: Some(sown), growth: 0.8, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() };
         w.sim_mut(m[0]).starvation = 3.0;
         let mut members = m.clone();
         members.sort_unstable();
@@ -1362,7 +1374,7 @@ mod tests {
         let (mut w, m) = world();
         w.cfg.camps = true;
         w.tribe.customs[culture::HARSHNESS] = 0.5;
-        let field = farm::Field { cell: 0, plots: 4, sown: Some(7), growth: 0.8, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 };
+        let field = farm::Field { cell: 0, plots: 4, sown: Some(7), growth: 0.8, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() };
         w.sim_mut(m[0]).starvation = 3.0;
         w.sim_mut(m[0]).camp = 0;
         w.sim_mut(m[1]).fields = vec![field];
@@ -1409,7 +1421,7 @@ mod tests {
         w.sim_mut(m[2]).patron = Some(m[0]);
         w.tribe.customs[culture::HARSHNESS] = 0.77;
         let cell = w.tribe.cells[0];
-        w.sim_mut(m[1]).fields = vec![farm::Field { cell, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 }];
+        w.sim_mut(m[1]).fields = vec![farm::Field { cell, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() }];
         w.sim_mut(m[1]).grain = 3.0;
         while w.stats.cast_out == 0 {
             w.sim_mut(m[1]).infamy = 0.0;

@@ -189,6 +189,40 @@ struct Cli {
     /// faith forbids it.
     #[arg(long)]
     no_brewing: bool,
+    /// It is as warm in the north as in the south, everybody is made for it alike, and
+    /// children cost as much to raise anywhere.
+    #[arg(long)]
+    no_climate: bool,
+    /// Nobody can keep going longer than others or is more sparing with food, and
+    /// heavy work takes no more food than an idle month.
+    #[arg(long)]
+    no_physique: bool,
+    /// Everybody gets as much out of grain and takes beer as well as everybody else.
+    /// Without nutrition they do anyway.
+    #[arg(long)]
+    no_dietary_genes: bool,
+    /// People take their views from their parents and whoever they follow, never from
+    /// the others they live with.
+    #[arg(long)]
+    no_imitation: bool,
+    /// Chiefs share out food as they were born to, however badly it goes.
+    #[arg(long)]
+    no_lessons: bool,
+    /// Everybody is faithful, marriages last, and every child is its father's.
+    #[arg(long)]
+    no_affairs: bool,
+    /// Nobody keeps food underground, and pots are as good as knowing how to make them.
+    #[arg(long)]
+    no_pits: bool,
+    /// Farmers grow nothing but grain.
+    #[arg(long)]
+    no_crop_diversity: bool,
+    /// Crops never fall to blight.
+    #[arg(long)]
+    no_blight: bool,
+    /// No long droughts, floods, sunless years, earthquakes or wildfires.
+    #[arg(long)]
+    no_disasters: bool,
     /// The land is a flat grid of squares, without seas, rivers, mountains or
     /// boats.
     #[arg(long)]
@@ -321,6 +355,16 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         mercenaries: !cli.no_mercenaries && !cli.no_crews && !cli.no_crime && !cli.no_camps,
         embezzlement: !cli.no_embezzlement && !cli.no_crime,
         brewing: !cli.no_brewing && !cli.no_advanced_tech,
+        climate: !cli.no_climate,
+        physique: !cli.no_physique,
+        dietary_genes: !cli.no_dietary_genes && !cli.no_nutrition,
+        imitation: !cli.no_imitation,
+        lessons: !cli.no_lessons,
+        affairs: !cli.no_affairs,
+        pits: !cli.no_pits,
+        crop_diversity: !cli.no_crop_diversity,
+        blight: !cli.no_blight,
+        disasters: !cli.no_disasters,
         turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
     }
 }
@@ -489,6 +533,19 @@ mod tests {
         for (k, flag) in ["--no-murder", "--no-kidnapping", "--no-gambling", "--no-prostitution", "--no-slavers", "--no-tolls", "--no-mercenaries", "--no-embezzlement", "--no-brewing"].into_iter().enumerate() {
             assert_eq!(on(&[flag]), std::array::from_fn(|i| i != k), "{flag}");
         }
+    }
+
+    #[test]
+    fn bodies_and_minds_can_be_switched_off() {
+        let on = |args: &[&str]| {
+            let c = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
+            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters]
+        };
+        assert_eq!(on(&[]), [true; 10]);
+        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters"].into_iter().enumerate() {
+            assert_eq!(on(&[flag]), std::array::from_fn(|i| i != k), "{flag}");
+        }
+        assert_eq!(on(&["--no-nutrition"]), [true, true, false, true, true, true, true, true, true, true]);
     }
 
     #[test]

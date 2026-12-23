@@ -559,7 +559,7 @@ mod tests {
     }
 
     fn field(w: &mut World, id: SimId, cell: usize, plots: u32, titled: bool) {
-        let f = Field { cell, plots, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled, fallow: 0 };
+        let f = Field { cell, plots, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled, fallow: 0, kind: Default::default() };
         w.sim_mut(id).fields.push(f);
         w.land.plots[cell] += plots;
     }

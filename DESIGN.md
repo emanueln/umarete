@@ -31,7 +31,23 @@ Fifteen traits:
 | `tradition` | How closely a child's views of the customs keep to their parents': at 0 they stray by up to ±0.3, at 100 not at all |
 | `dimorphism` | Expressed only in men: +0.4 strength per point. Women carry and pass it on |
 
-Apart from these, a single gene decides who can drink milk as an adult (see Herding).
+Apart from these, a single gene decides who can drink milk as an adult (see Herding),
+and some more traits lie outside the genome, so that they can draw their own random
+numbers and be switched off without a trace. They are made up and handed down the
+same way (`genes::Polygene`), and everyone is a middling 50 where they are off:
+
+| Trait | Effect |
+| --- | --- |
+| `hardiness` | The climate a body is made for: 26 °C over the year at 0, 14 at 50, 2 at 100. Far from it people eat more, have fewer children and die of sickness more (see Warm and cold country) |
+| `endurance` | Less time lost to walking, more big game, more done in a field, less food burnt on heavy work, and fresher after a march, with no more strength in a fight. Starves sooner (see What bodies can do) |
+| `thrift` | Burns less food and survives more food debt, but conceives less readily and likes it warmer (see What bodies can do) |
+| `starch` | How much someone gets out of grain (see What guts are made for) |
+| `tolerance` | How well someone takes beer (see What guts are made for) |
+| `conformity` | Taking after most people around, at 100, or whoever does best, at 0 (see Taking after others) |
+| `fidelity` | Staying with whoever one married: fewer affairs, and marriages that last (see Affairs and doubtful fathers) |
+
+The report has the mean of each among the founders of every people and in the tribes
+that descend from it.
 
 Each trait is controlled by 4 genes with two alleles each (one from each parent).
 The trait value is the sum of the alleles, scaled to 0–100. A child gets one
@@ -59,7 +75,8 @@ Terrain, hex map and rivers), or with `--no-terrain` plain squares. Each parcel 
 so the average parcel of land is 1) and each year a **weather** factor. Weather comes
 in regions about 4 parcels across: each year draws a regional anomaly of up to
 ±35% (a coarse random field, interpolated) plus ±10% local noise, and 40% of
-last year's anomaly carries over, so droughts can last several years. Nearby
+last year's anomaly carries over, so dry years can follow each other (for droughts that
+last much longer see Disasters). Nearby
 parcels share their good and bad years; distant regions mostly don't. A parcel feeds `fertility × weather × capacity / parcels` people
 that year, and a tribe's territory is the sum over the parcels it holds, so
 food really does come from the land. `--capacity` is what the whole grid feeds
@@ -180,7 +197,8 @@ mainland are first in touch this way, the annals record that the founding lines
 have met.
 
 **The mountains are cold.** Someone camped there with no garment eats 1.18x as
-much (`MOUNTAIN_COLD`). Unless 40% of a tribe's adults are clothed, mountain
+much (`MOUNTAIN_COLD`), or by how far they are made for the cold where the climate
+matters (see Warm and cold country). Unless 40% of a tribe's adults are clothed, mountain
 ground looks a quarter as good to it for claims and camps. A tribe also weighs
 how good new ground is for crops once those with fields to their name number at
 least 20% of its adults.
@@ -200,6 +218,98 @@ person-months of mountain cold, and bridges and mills built. The report has a
 **Terrain** section (the living by the ground they camp on, with its area,
 density and ways of life, riverbanks and islands besides) and a summary line with
 the map's size and these counts, and the bridges standing and mills working.
+
+## Warm and cold country
+
+**How warm it is** (`climate.rs`). The top of the map is north. Every parcel has a
+temperature over the year (`Land::warmth`): 14 °C in the middle row, 8 less in the
+northernmost and 8 more in the southernmost, plus some smoothed noise. A coast feels
+three quarters of that. On top, mountains are 6 colder, hills 2 colder and deserts 4
+hotter. The seasons swing 3% further for every degree colder than 14 and less where
+it is warmer, between 0.6 and 1.4 of the usual ±30%, about the same yearly average.
+It changes nothing about what land yields over a year.
+
+**What suits people.** `hardiness` puts what suits someone between 26 and 2 °C.
+Nobody feels the first 2 degrees off, and a garment makes up for 5 more of cold,
+though for no heat. A child is dressed if its mother is. For every degree beyond that:
+
+- they eat 2.5% more, up to 30% (`BURDEN`)
+- a woman is 3% less likely to conceive, down to half (`BARREN`)
+- a sickness is 12% likelier to kill them (`FRAIL`)
+
+This replaces the fixed cost of living in the mountains without warm clothes.
+
+**Children** lose heat faster whatever they are made for. Until they are grown up they eat
+2.5% more for every degree their country is colder than 14 °C (5 degrees less if
+dressed), and 1% for every degree hotter than 22. That is reckoned apart from what
+doesn't suit them (`climate::Toll`), and grown-ups pay none of it.
+
+**Founders** are made for the parcel their people start on, give or take 25 points,
+and children get their genes from both parents. In tests, peoples made for 20 °C
+who are moved to 8 °C come out about 6 points hardier after 250 years, and those who
+stay put don't change.
+
+**Where people go.** A tribe looking for new ground, or a camp for somewhere to move,
+values a parcel less the worse it suits its average grown-up (`Land::shelter`), down
+to a little under half. Those made for the cold don't mind the mountains even
+without clothes.
+
+The report says how far founders and the living are made for the cold, what it cost
+in food, and how those in the coldest and the warmest country differ. The live view
+gives a parcel's temperature. The CSV has `warmth`, `hardiness` and `ill_suited`
+(degrees off, beyond what is not felt), averaged over the living, and `climate_food`
+so far. `--no-climate` turns all of it off: the same worlds as before there was any.
+
+## Disasters
+
+An ordinary bad year passes. Now and then something larger strikes (`disasters.rs`):
+
+| | How often | Where | What it does |
+| --- | --- | --- | --- |
+| **Long drought** | once in 200 years | a circle over a fifth to nearly half of the map's width each way from its middle | takes 35 to 65% of what grows in the middle and less towards the edge, for 5 to 30 years |
+| **Volcanic winter** | once in 500 years | everywhere | takes 35 to 60% of what grows, half of that the next year and a quarter the year after |
+| **Flood** | up to 0.4% a month for each parcel by a river, in the wettest year | along the river | takes up to 90% of the crops, half of the stores and a quarter of the animals; wrecks bridges and mills, drowns people |
+| **Wildfire** | up to 0.12% a month for each parcel of grass, 1.4 times that for woods, in the driest year | plains and forest | takes 80% of the crops, a quarter of the stores and half a palisade; the ground regrows as after any fire (see Wild food that runs out) |
+| **Earthquake** | once in 110 years | 12 times as likely in mountains and 6 times in hills as elsewhere | ruins walls, drains, mills, monuments, bridges and mines; kills people |
+
+**Droughts** are laid over the year's weather, so everything that goes by weather feels
+them: crops, pasture, plants and game. Each year of one is 0.55 to 1.25 times as bad as
+the next. Rivers run lower every year it lasts, by up to a fifth. Ditches keep 60% of the
+harm of a dry year off a field, but only as long as there is water in them: after six
+years or so in the middle of a drought they keep off next to nothing. Half of what is
+missing comes back in each year after it. Against a dim sun ditches don't help at all.
+
+**Floods** come when the year is more than 10% better than usual, and run on to the next
+parcel along the river with up to 60%. How high they rise decides what they take. The
+lower half of them leave **silt**, which makes good a quarter of what is wrong with the
+soil. **Wildfires** need a year 25% worse than usual. They spread to the next parcel by
+how dry it is, seldom over a river, and not to ground that has burned lately.
+**Earthquakes** are mostly weak. A strong one is felt six parcels away. Where it is worst
+12% of the people of a town die, 4% of those of a village and hardly anyone in a camp, and
+up to 30% of those who are down a mine there.
+
+**What people do about it** is what they do about hunger from any other cause: they move,
+steal, raid, run up debts, stop paying tribute, turn on their chief, split up or die out.
+Two things are added. A people that was struck **remembers** it, by how bad it was, and
+its daughter peoples do too. It aims for up to twice the food put by (see Enough), sows
+up to 25% more and keeps back up to two more months of grain. Half of that is gone after 20 years.
+And for two years people ask what they did wrong: prophets are heard even where
+the tribe holds together well, and three times as often.
+
+Over 40 worlds of 250 years, 91% of the peoples caught in a long drought with more put by
+than most were still there at its end, and 58% of the others; 86% of those with somewhere to
+go, and 65% of those without. About as many people live in the first 200 years with
+disasters as without. Worlds that fill up feel them more: over 1,500 years seven worlds held about
+17% fewer people than the same ones without, and as many of them went hungry. Each had some 7
+long droughts, 3 sunless years and 13 earthquakes, and none of them died out.
+
+The annals name the peoples a drought finds in its way and tell when it is over. The live
+view tints land in a drought, hangs a haze over a year without a summer and marks what
+was struck. The report counts all of it and tells how peoples caught in a drought fared,
+by whether they had more put by than most and whether there was open land within four parcels where it was less than half as bad. The CSV has
+`drought` (share of what grows that is lost to drought and a dim sun, over all land),
+`disasters` and `disaster_deaths` so far, and `remembered`. `--no-disasters` turns all of
+it off: the same worlds as before there were any.
 
 ## Wild food that runs out
 
@@ -602,6 +712,60 @@ The 0.6 was picked so that wear by itself made farming neither more nor less com
 `--no-soil` turns it off: fields never wear out, dung adds up to 50%, and
 old fields are wild land at once.
 
+### Crops and blight
+
+Fields are sown with one of three kinds of crop (`crops.rs`). What is said of yields
+above goes for grain:
+
+| | Grain | Tubers | Pulses |
+| --- | --- | --- | --- |
+| Food from a plot, from seed as good | 1 | 1.05 | 0.65 |
+| Yield goes by fertility to the power | 1.5 | 1.0 | 1.2 |
+| A dry year cuts it, next to wild food | 1.5x | 1.0x | 1.2x |
+| Labour | 1 | 1.2 | 0.9 |
+| Taken out of the soil | 1 | 1.1 | 0.2 |
+| Spoils in store | 1x | 3x | 0.8x |
+| Months to the harvest | 8 | 8 | 6 |
+| Can be eaten before it, by thieves as well | 2 months | 4 months | 1 month |
+| Catches blight | 1x | 1.5x | 0.6x |
+
+So tubers are for poor soil and dry country, and pulses rest a worn field and help over
+the last months before the harvest. Pulses also count in the diet as other plants do
+rather than as grain (see What food is made of). All of it goes into the same granary,
+which remembers how much of it is which.
+
+Seed is kept and gets better **by kind**. A kind that isn't sown for a year loses 10% of
+what makes it better than wild. A people that arrives farming has good grain, and tubers
+and pulses with 60% each, a little less good. Others get seed of a kind they lack or
+have poorer from kin, gift partners and others in the tribe, or by marriage and
+inheritance, and the inventive now and then try out a wild one.
+
+Each year a household gives most of its land to the kind that would bring it most for its
+work, on its soil and from its seed. It keeps 12 to 20% for others that do nearly as
+well, up to 60% when it remembers a blight. Pulses go on its most worn fields and tubers
+on the poorest ground. After 200 years a little over half of all fields are under grain.
+
+**Blight** lives on one kind of crop. Each month that crops stand, it breaks out on a
+parcel with a chance of up to 4.5%:
+
+`4.5% × kind × share² × √closeness × wet`
+
+where `share` is how much of what grows on and around the parcel is of that kind,
+`closeness` how much of its arable ground is under it, and `wet` goes from 0.25 in a
+dry year to 1 in a wet one. It spreads to the same crop on the parcels around with up to 35% a
+month. It takes 35 to 95% of the crop there, less where other crops grow: a quarter of
+that where there is hardly any of it. A household loses the same share of 45% of what made its
+seed of that kind better than wild, unless it has other fields of it.
+
+So one that grows a single kind loses about 40% of all it had sown when blight comes, and
+it may take a generation to breed its seed back, while one with several loses about 20%, and has blight
+less often. Over 20 worlds of 200 years blight leaves about 14% fewer people than without it, but
+only half as many where everybody grows nothing but grain. A people that loses 40% or more has it in its chronicle. Blight has nothing
+to do with human sickness, and leaves wild food alone.
+
+`--no-crop-diversity` leaves only grain, `--no-blight` takes the blight away, and both
+together make farming what it was with one crop.
+
 Irrigation and the calendar raise yields, the plow saves field labour, pottery
 saves grain (see Technology). Metal tools bring in more of it, clear more ground
 a year and make heavy forest soil worth sowing (see Metal tools).
@@ -829,6 +993,36 @@ herders about 8 and 11 more on the hoof.
 Poor food also makes sickness deadlier (see Sickness). Left out: vitamins, and
 hard-won tastes, as when people copy a tribe that looks healthier. `--no-nutrition` turns
 it all off.
+
+### What guts are made for
+
+Milk has a gene of its own (see Herding). Two more decide what people get out of the
+rest (`digestion.rs`). Founders of a people are much alike in both, and get little
+out of either: a people averages 15 to 45 of 100 for `starch` and 10 to 50 for
+`tolerance`, and its founders lie within 25 of that.
+
+**Starch.** What someone gets out of it is `s × (2 − s)` for `s` from 0 to 1, so each
+bit more brings less, and it is all measured against 0.3, which eats and thrives as
+people did without this. It counts for the share of someone's food, over about a
+year, that is grain, and a fifth of what they gather. On nothing but grain, those who
+get most out of it eat 12% less than those who get least, and it is richer to them by
+0.45 (it is 0.15 to everybody, and 0.5 is enough). Small children who get little out
+of what they are fed are up to 1.8 times as likely to die of it, and those who get
+most down to a quarter as likely. Being made for starch costs up to 4% more food
+whatever people eat, which is wasted on hunters and herders.
+
+In twenty worlds of 200 years `starch` went from 30 to 39 on average, up in 18 of them. Among
+farmers those who grow up are made for it more than those who were born, and among
+foragers they aren't.
+
+**Beer.** An evening in a tavern feeds those who take it best 1.6 times as much as
+others and those who take it worst 0.4 times. But it becomes a habit twice as fast for
+the first. The others may be ill after it: up to 6% of the time, and 5 times that for
+those who can't stay away, and with sickness on now and then one dies.
+
+The CSV has `starch` (and `starch_farmers`, among those who live by farming) and
+`tolerance`, averaged over the living. `--no-dietary-genes` turns both off, and so does
+`--no-nutrition`.
 
 ## Sickness
 
@@ -1428,6 +1622,33 @@ the chief (if its grievance is more about customs than food, a successful press
 moves each custom up to 0.2 its way), its leader is readier to **challenge**,
 and it may **split off**: a band that leaves lives by the customs its network wanted.
 
+### Taking after others
+
+Views are learned from parents once, and from whoever one follows all along. On top of
+that people copy those they live with (`imitation.rs`), so that culture spreads faster
+than genes do. How they go about it is a gene, `conformity`, which founders have any
+measure of.
+
+Every three months everyone over 5 looks at the people of their tribe in their camp,
+if there are 4 or more. They move up to 2% of the way towards what most hold, which
+is the view in the middle, by their conformity; and up to 1.5% towards the most
+esteemed of them, by what they lack of it. A chief counts for one and a half times
+their prestige in that. People under 25 move twice as fast. So a view that more than half hold
+ends up the only one, a few great people can bring everyone round to theirs, and
+captives, refugees and spouses from elsewhere turn into locals.
+
+With techniques, the most conformist are 1.5 times as quick to take up one that
+everybody knows and half as quick with one that nobody does, and the least conformist
+the other way round. They try things out for themselves 0.8 to 1.2 times as often.
+
+Over ten worlds of 200 years views came to differ by 0.04 between people of a tribe,
+against 0.06 without this, and by 0.13 between tribes, against 0.16. Neither end of
+`conformity` wins: it stays about where it started.
+
+The report says how much was copied from whom, and the CSV has `conformity`,
+`views_within` and `views_between` tribes (standard deviations, over all customs).
+`--no-imitation` turns it off.
+
 ## Hierarchy, nobility and egalitarianism
 
 The **hierarchy** custom runs from 0 (all free folk are equal) to 1 (blood is
@@ -1521,6 +1742,51 @@ was bound for a debt or a fine stands. A slave woman may be kept as a
 **concubine**, which is no marriage: she counts towards neither her keeper's
 wives nor his limit on them (see Bondage).
 
+### Affairs and doubtful fathers
+
+Not all marriages are happy (`affairs.rs`). Each month someone married looks around
+with a chance of up to 13%, by the square of what they lack in fidelity and by their
+libido, and may take up with somebody who takes to them as they would for a marriage:
+grown (18 or over), free to choose, living nearby, and no kin. The married agree the
+less readily the more faithful they are, and a man of standing is agreed to more. An
+affair cools after a year or two, sooner among the more faithful.
+
+A married woman's child conceived meanwhile is her lover's 55% of the time. It has his
+genes and descent (`Sim::sire`). Her husband takes it for his (`Sim::father`), and so do
+its family and whoever follows him, and it has rank and house from him. About 4 or 5% of
+children come out that way, from 1% in faithful worlds to 10%. An unmarried woman may have a
+married man's child, which has no father until they marry.
+
+An affair may be **seen** by whoever lives with either of them. Kin and followers may
+keep it quiet, as with a theft (see Crime). Otherwise it is out, and gives both of them
+a bad name, which counts against them when they look for someone to marry. The wronged
+husband or wife (a wife the less, the more wives custom allows)
+
+- holds a grudge against both, which may end in blows or worse;
+- may take the other man or woman to the nearest boss both of them answer to, the less
+  generous the readier. Custom sets the sentence as for a beating. With nobody to
+  judge, or an acquittal, the grudge is the bitterer, and may start a feud;
+- ends the marriage, unless they forgive it: 45% do, up to 85% of the generous, and 20%
+  more with small children. Lovers who are both free then marry.
+
+The jealous now and then see an affair where there is none, with the same results.
+Couples with nobody to raise may also just part, up to 2% a month for two people with
+no fidelity at all.
+
+A husband who has been deceived **looks at the children again**. He doubts any of hers
+a little, those conceived during the affair much more, and one of five or more that looks
+like somebody else (which it only does if it is somebody else's) more still. Somebody
+may also remark on that when nothing else came out. He acts on that doubt from 20% of
+the time to always, the more he favours kin, rightly or wrongly. A child he disowns is
+no kin of his any more: he neither feeds it nor leaves it anything, and it can't follow
+him as chief. More than half of those disowned are the man's own.
+
+So kin-first chiefs, who gain most from feeding and promoting their family, also lose
+most: what they give to another man's child is wasted on it, and they disown more of
+their own. Unfaithful men father children others raise, but are beaten, fined and
+driven out for it. On average fidelity stays about where it started. `--no-affairs`
+turns all of this off.
+
 ## Technology
 
 Techniques are known by individuals, not tribes (each person's `Knowledge` is a
@@ -1566,8 +1832,8 @@ from the land itself.
 | bronze weapon | grinding stone, smoking and drying | Heavy war gear (4.0 months free time, 1.5 food): +50% combat power while held, by anyone. Learned craft |
 | fortifications | grinding stone | A camp palisade (4.0 work-months of free time at full, no extra food): +30% defending combat power while full; weathers 1% a month. Villages and towns can build higher (see Settlements) |
 | sanitation | granaries | Those who know it give free time to their settlement's drains (see Settlements). Only worked out in a village or town |
-| pottery | grinding stone, controlled fire | A household with a potter loses 30% less grain to spoilage; other stores lose up to 30% less, by the share of the tribe's adults who know it |
-| irrigation | cultivation, granaries | A household's fields yield 10% more, and a dry year harms them only 40% as much |
+| pottery | grinding stone, controlled fire | Potters make pots, in which 40% less spoils, as much as they hold (see Pits and pots) |
+| irrigation | cultivation, granaries | A household's fields yield 10% more, and a dry year harms them only 40% as much, more in a long drought (see Disasters) |
 | plow | cultivation, animal husbandry | A household with at least one head of cattle spends 0.15 of an adult's month on a growing plot instead of 0.25 |
 | masonry | fortifications, granaries | Learned craft. A mason raises walls, monuments and drains 1.5x as fast, and so does everyone else in a tribe with a grown mason to direct them. With one among its adults, a tribe's walls, and the monuments on its land, decay half as fast; so do drains on its land or where its people camp |
 | wheel | cordage, grinding stone | An adult who knows it can carry 4.5 months of food instead of 3. Losses on the way are halved: gifts to partners when the giver knows it, tribute and spoils when an adult of the carrying tribe does |
@@ -2016,6 +2282,8 @@ Monthly need is base hunger times metabolism, which
 ranges from 0.8 to 1.2 with strength and constitution: big, tough bodies cost
 food. Children forage partially and infants not at all. Starvation accumulates
 as food debt; above 2 to 4 months of food, depending on constitution, the sim dies.
+Need also goes up where the climate doesn't suit someone, and for children in cold
+country (see Warm and cold country). Heavy work is charged apart (next section).
 
 Eating more than you need rebuilds reserves (down to -1). Anything beyond that
 first repays your debts to your network, then goes into your **network's store**,
@@ -2024,6 +2292,73 @@ tribe has no store apart from these: the chief's store is the tribe's, and
 tribute goes into it. Someone who joins a
 network brings their food along. Stores spoil at `--spoilage` per month, half as
 fast in a month the tribe has salt enough (see Mining, metallurgy and salt).
+
+### Pits and pots
+
+Food put by is in the store of whoever leads people, and grain in the granary of the
+household that grew it. How it keeps depends on what it is kept in (`pits.rs`).
+
+**Pits.** Someone with more than 2 months of food lying about (a month's food for one
+person) digs a pit for it, at 6% of what it holds in work. A pit takes up to 24 and
+somebody has up to 3. Sealed with clay it lets in no air: 80% less of what is in it
+spoils, on top of whatever granaries, smoke and salt save. A few things can happen to it:
+
+- it falls in, on average after 14 years;
+- it fills with water in a year at least 15% better than usual, with up to 5% a month in
+  the wettest, twice that by a river. Up to 90% of what was in it rots;
+- a thief comes across it. What is underground can't be stolen by those who don't know
+  where it is: 20% of strangers do, and 60% of those who live off it. Raiders find it 35%
+  of the time, and otherwise carry off only what is above the ground.
+
+A pit can't be moved. A camp that moves on leaves in its pits what it can't carry, which
+makes it readier to go, and digs it out again if it comes back. Meanwhile it spoils
+slowly, and if others camp there they find it with 6% a month.
+
+**Pots.** Whoever knows pottery makes pots for 0.4 months of food a month, for their own
+granary first and then for the store they live off, as long as there is food without a
+place in either. In pots, 40% less spoils. 2.5% of them crack in a month, and a third
+break whenever people move, so they are mostly for those who stay put. A potter can keep
+up about 16 months of food's worth.
+
+Pits keep about 3% as much food from spoiling as people eat. With `--no-pits` nobody
+digs, and pottery cuts what spoils by 30% by who knows it, with no pots to fill or break.
+Salt halves losses wherever it is had (see Salt).
+
+### What bodies can do
+
+**Heavy work takes food** (`physique.rs`). Need covers an ordinary month of
+gathering, and everybody's is 2% lower than without this. On top of it, work takes
+food out of people's reserves by the share of the month they give to it, as training
+(0.12 a month) and tinkering, building and heavy gear (0.15) already do. Those are
+not charged again.
+
+| Work | Food for a whole month of it |
+| --- | --- |
+| gathering, small game | none |
+| hunting big game | 0.05 |
+| herds | 0.03 |
+| fields | 0.10 |
+| mines | 0.15 |
+| palisades and walls | 0.15 |
+
+This is about food. The time the same work takes is still lost to foraging, as
+before.
+
+**Endurance** goes from 0 to 100, and each effect is nothing at 50. From one end to
+the other, people lose 1.25x to 0.75x as much time to walking, bring in 0.9x to 1.1x the big game, get 0.92x
+to 1.08x as much done in a field, so they give it less time, and burn 1.2x to 0.8x as
+much on heavy work. Fighters lose up to 4% of their strength for every step from
+their camp to a battle, up to 6 steps: all of that at 0, none at 100. It does nothing
+in a duel or a fight at home. The lean survive 5% less food debt, and those without
+endurance 5% more.
+
+**Thrift** makes bodies burn 1.04x to 0.96x as much, survive 0.9x to 1.1x the food
+debt, conceive 1.1x to 0.9x as readily, and like it 1.5 °C cooler to 1.5 °C warmer.
+In tests it goes up about 6 points in 200 years where food is short and doesn't keep,
+and stays where it was where there is plenty.
+
+Founders start with any amount of either. The CSV has `endurance` and `thrift`,
+averaged over the living, and `work_food` so far. `--no-physique` turns it all off.
 
 ## Patronage and factions
 
@@ -2829,6 +3164,35 @@ children. It is a trade-off between many children and well-fed ones, and between
 family and network. A household with one adult has nothing to pool. An orphan
 belongs to the network of their eldest adult relative in the tribe. One with no
 relatives is taken in by their late parents' patron, or else by the chief.
+
+**Learning what works** (`lessons.rs`): the table is only where a chief starts from.
+Every year a people remembers how it went under the way it lived by: how hungry
+everybody was, with those who starved counting for much more, how the chief's kin
+fared, and how often the chief was defied or challenged for the seat. Each is measured
+against a usual year. A way nobody has tried is expected to bring a usual year, and one
+that has been tried counts for as much as it was, the more so the more years of it are
+remembered. What is remembered loses 7% of its worth a year.
+
+A chief weighs the three by their own genes, as shares of one:
+
+| What went badly | Minded by |
+| --- | --- |
+| Everybody's hunger | the generous |
+| Their kin's hunger | those who favour kin |
+| Challenges and defiance | the ambitious |
+
+Any way but the one they lean to has half a usual year against it. After two years of
+one way, a chief changes to another that looks better by at least a fifth of a usual
+year, up to four fifths for the most traditional. A new chief does what looks best to
+them from the start, knowing what their people have been through, and so does the first
+chief of a band that left. A concession to a faction is no choice of theirs, but the
+people lives under equal shares for a while, and that teaches as well. Heads who are
+not chief go on as they were born to.
+
+Usually years under `need` and `equal` are the least hungry and `kin-first` treats the
+chief's kin best, while `merit` does worst by everybody. So chiefs who hold to `merit`
+are the first to give it up. `--no-lessons` turns this off, and a policy forced with
+`--policy` leaves nothing to learn.
 
 **Tribute**: the chief asks every other head for a share of their network's
 harvest: from nothing up to 30%, the more ambitious and less generous the chief.

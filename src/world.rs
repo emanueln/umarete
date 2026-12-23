@@ -1,14 +1,14 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
-use crate::genes::{self, Genome, Trait};
+use crate::genes::{self, Gene, Genome, Trait};
 use crate::names::{self, Language};
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sex, Sim, SimId, ages};
 use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
-use crate::tech;
+use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{ancestors, bandits, belief, bondage, brewing, camp, court, crime, culture, diet, disease, dunning, exchange, farm, food, guilds, herds, intertribal, kidnap, life, mercenaries, mining, murder, nobility, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{affairs, ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -40,6 +40,14 @@ const HORSES_STREAM: u64 = 0x5eed_4025;
 const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
+const CLIMATE_STREAM: u64 = 0x5eed_c01d;
+const DISASTERS_STREAM: u64 = 0x5eed_d154;
+const CROPS_STREAM: u64 = 0x5eed_c409;
+const PITS_STREAM: u64 = 0x5eed_9175;
+const AFFAIRS_STREAM: u64 = 0x5eed_1a5e;
+const IMITATION_STREAM: u64 = 0x5eed_c0b1;
+const PHYSIQUE_STREAM: u64 = 0x5eed_b0d7;
+const DIGESTION_STREAM: u64 = 0x5eed_9a57;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -196,6 +204,35 @@ pub struct Config {
     /// Whether people brew beer and drink it in taverns (see `taverns`). Comes to
     /// nothing without advanced techniques.
     pub brewing: bool,
+    /// Whether it is colder in the north and up in the mountains, and warmer in the
+    /// south, and people are made for one or the other (see `climate`).
+    pub climate: bool,
+    /// Whether people differ in how long they can keep going and how sparing their
+    /// bodies are with food, and heavy work takes more of it (see `physique`).
+    pub physique: bool,
+    /// Whether people differ in how much they get out of grain and how well they take
+    /// beer (see `digestion`). Needs nutrition.
+    pub dietary_genes: bool,
+    /// Whether people take after those they live with, some after what most of them hold
+    /// and some after whoever does best (see `imitation`).
+    pub imitation: bool,
+    /// Whether chiefs change how food is shared out by how it went, instead of always
+    /// doing as they were born to (see `lessons`).
+    pub lessons: bool,
+    /// Whether people differ in how faithful they are, marriages break, and a child's
+    /// father may be another man than its mother's husband (see `affairs`).
+    pub affairs: bool,
+    /// Whether food is kept in pits in the ground and in pots that hold only so much and
+    /// break (see `pits`), instead of keeping better the more people know how to make pots.
+    pub pits: bool,
+    /// Whether farmers grow tubers and pulses besides grain (see `crops`). Without, every
+    /// field is sown with grain.
+    pub crop_diversity: bool,
+    /// Whether blight strikes crops, the more of one kind stand together (see `crops`).
+    pub blight: bool,
+    /// Whether long droughts, floods, sunless years, earthquakes and wildfires strike (see
+    /// `disasters`).
+    pub disasters: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -285,6 +322,19 @@ pub struct Tribe {
     /// Mean kin preference (0..1) of the tribe's living adults. Cached at the
     /// start of the tribe's month for war customs.
     pub mean_kin_preference: f32,
+    /// How warm its land is on average, and what would suit its grown-ups best, in
+    /// degrees (see `climate`). Cached likewise.
+    pub warmth: f32,
+    pub comfort: f32,
+    /// Share of its grown-ups who know each technique, as they see it around them (see
+    /// `imitation`).
+    pub practice: [f32; Tech::COUNT],
+    /// What it has been through under each way of sharing food (see `lessons`).
+    pub lessons: lessons::Lessons,
+    /// How well it remembers the last disaster, 0 to 1, and the month until which people
+    /// wonder what they did wrong (see `disasters`).
+    pub memory: f32,
+    pub shaken_until: u32,
 }
 
 impl Config {
@@ -354,23 +404,41 @@ impl Config {
             mercenaries: false,
             embezzlement: false,
             brewing: false,
+            climate: false,
+            physique: false,
+            dietary_genes: false,
+            imitation: false,
+            lessons: false,
+            affairs: false,
+            pits: false,
+            crop_diversity: false,
+            blight: false,
+            disasters: false,
         }
     }
 }
 
 impl Config {
     /// The usual world on a map of plain squares, which many tests lay out by hand,
-    /// with no horses on all those plains and nobody born above anyone else.
+    /// with no horses on all those plains, nobody born above anyone else, and one
+    /// climate and one kind of body for all.
     #[cfg(test)]
     pub(crate) fn flat() -> Self {
-        Config { terrain: false, grid: 12, horses: false, hierarchy: false, ..Config::default() }
+        Config { terrain: false, grid: 12, horses: false, hierarchy: false, ..Config::default().plain() }
     }
 
-    /// The same without any of what goes on in the shadows, or in taverns: worlds as
-    /// they were before there was any.
+    /// The same without any of what goes on in the shadows, or in taverns, and with
+    /// one climate and one kind of body for all: worlds as they were before.
     #[cfg(test)]
     pub(crate) fn lawful(self) -> Self {
-        Config { murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, tolls: false, mercenaries: false, embezzlement: false, brewing: false, ..self }
+        Config { murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, tolls: false, mercenaries: false, embezzlement: false, brewing: false, ..self.plain() }
+    }
+
+    /// The same with one climate and one kind of body for all, for tests that count on
+    /// what happens in a world they know.
+    #[cfg(test)]
+    pub(crate) fn plain(self) -> Self {
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, ..self }
     }
 }
 
@@ -439,6 +507,16 @@ impl Default for Config {
             mercenaries: true,
             embezzlement: true,
             brewing: true,
+            climate: true,
+            physique: true,
+            dietary_genes: true,
+            imitation: true,
+            lessons: true,
+            affairs: true,
+            pits: true,
+            crop_diversity: true,
+            blight: true,
+            disasters: true,
         }
     }
 }
@@ -486,6 +564,12 @@ impl Tribe {
             standing: Default::default(),
             mean_ancestry: [0.0; MAX_FOUNDING_TRIBES],
             mean_kin_preference: 0.0,
+            warmth: climate::MILD,
+            comfort: climate::MILD,
+            practice: [0.0; Tech::COUNT],
+            lessons: lessons::Lessons::default(),
+            memory: 0.0,
+            shaken_until: 0,
         }
     }
 }
@@ -690,6 +774,56 @@ pub struct YearSnapshot {
     pub feasts: u32,
     pub tavern_loans: f32,
     pub owed_to_taverns: f32,
+    /// How warm it is where people live, in degrees, how far most are made for the
+    /// cold, and how many degrees they are from what suits them, on average; and the
+    /// food burnt on that, and on keeping children warm, so far (see `climate`).
+    pub warmth: f32,
+    pub hardiness: f32,
+    pub ill_suited: f32,
+    pub climate_food: f32,
+    /// How long people keep going and how sparing their bodies are, on average, and
+    /// food burnt on heavy work so far (see `physique`).
+    pub endurance: f32,
+    pub thrift: f32,
+    pub work_food: f32,
+    /// How much people get out of starch, and those who live by farming, and how well
+    /// people take beer, on average (see `digestion`).
+    pub starch: f32,
+    pub starch_farmers: f32,
+    pub tolerance: f32,
+    /// How far people go along with what most do, on average, and how far apart views
+    /// are inside a tribe and between tribes (see `imitation`).
+    pub conformity: f32,
+    pub views_within: f32,
+    pub views_between: f32,
+    /// How many times a chief has changed how food is shared out so far, and what share
+    /// of their time chiefs went against their nature in it (see `lessons`).
+    pub sharing_changes: u32,
+    pub against_nature: f32,
+    /// How faithful people are by nature, affairs going on, the share of children whose
+    /// father isn't who he thinks he is, and marriages broken and children disowned so
+    /// far (see `affairs`).
+    pub fidelity: f32,
+    pub lovers: u32,
+    pub not_his: f32,
+    pub broken_marriages: u32,
+    pub disowned: u32,
+    /// Pits people keep food in, and the shares of all the food put by that are in them
+    /// and in pots (see `pits`).
+    pub storage_pits: u32,
+    pub underground: f32,
+    pub potted: f32,
+    /// Shares of all fields under grain, tubers and pulses, and parcels struck by blight
+    /// so far (see `crops`).
+    pub crop_shares: [f32; crops::KINDS],
+    pub blighted: u32,
+    /// Share of what grows on all land that drought and a dim sun took this year,
+    /// disasters so far and those they killed there and then, and how well people
+    /// remember one, 0 to 1 (see `disasters`).
+    pub drought: f32,
+    pub disasters: u32,
+    pub disaster_deaths: u32,
+    pub remembered: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -920,6 +1054,15 @@ pub struct Stats {
     pub court: court::Tally,
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
+    pub climate: climate::Tally,
+    pub disasters: disasters::Tally,
+    pub crop_kinds: crops::Tally,
+    pub pits: pits::Tally,
+    pub affairs: affairs::Tally,
+    pub lessons: lessons::Tally,
+    pub imitation: imitation::Tally,
+    pub physique: physique::Tally,
+    pub digestion: digestion::Tally,
     pub tabs: tabs::Tally,
     pub dunning: dunning::Tally,
     /// Network-months of networks with at least two adults.
@@ -1147,6 +1290,8 @@ pub struct Founder {
     pub family: &'static str,
     pub customs: culture::Customs,
     pub trait_means: [f32; Trait::COUNT],
+    /// The same for traits outside the genome.
+    pub gene_means: [f32; Gene::COUNT],
 }
 
 /// What sort of moment a chronicle event records, for filtering the page.
@@ -1162,7 +1307,7 @@ pub enum ChronicleKind {
     /// Tribes founded, split and ended.
     Tribe,
     War,
-    /// Epidemics.
+    /// Epidemics, blight and disasters.
     Sickness,
 }
 
@@ -1331,6 +1476,25 @@ pub struct World {
     pub disease_rng: ChaCha8Rng,
     /// Draws for who can drink milk, likewise.
     pub lactase_rng: ChaCha8Rng,
+    /// Draws for what climate people are made for, and for endurance and thrift.
+    pub climate_rng: ChaCha8Rng,
+    /// Draws for disasters.
+    pub disasters_rng: ChaCha8Rng,
+    /// Droughts and what else hangs over the world, or struck lately.
+    pub skies: disasters::Skies,
+    /// Draws for what is sown, and for blight.
+    pub crops_rng: ChaCha8Rng,
+    /// Where blight is, or was this season.
+    pub blights: Vec<crops::Blight>,
+    /// Draws for what becomes of food in the ground.
+    pub pits_rng: ChaCha8Rng,
+    /// Draws for fidelity, affairs, and what comes of them.
+    pub affairs_rng: ChaCha8Rng,
+    /// Draws for how far people go along with others.
+    pub imitation_rng: ChaCha8Rng,
+    pub physique_rng: ChaCha8Rng,
+    /// Draws for how people take starch and beer.
+    pub digestion_rng: ChaCha8Rng,
     pub strains: Vec<disease::Strain>,
     pub outbreaks: Vec<disease::Outbreak>,
     pub sims: Vec<Sim>,
@@ -1423,6 +1587,10 @@ impl World {
             // Its own random numbers, so that the rest of the world starts out the same.
             land.stock_wild(&mut ChaCha8Rng::seed_from_u64(seed ^ WILD_STREAM));
         }
+        let mut climate_rng = ChaCha8Rng::seed_from_u64(seed ^ CLIMATE_STREAM);
+        if cfg.climate {
+            land.set_climate(&mut climate_rng);
+        }
         let mut world = World {
             seed,
             rng,
@@ -1465,6 +1633,16 @@ impl World {
             holy_wrath: Default::default(),
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
+            climate_rng,
+            disasters_rng: ChaCha8Rng::seed_from_u64(seed ^ DISASTERS_STREAM),
+            skies: Default::default(),
+            crops_rng: ChaCha8Rng::seed_from_u64(seed ^ CROPS_STREAM),
+            blights: Vec::new(),
+            pits_rng: ChaCha8Rng::seed_from_u64(seed ^ PITS_STREAM),
+            affairs_rng: ChaCha8Rng::seed_from_u64(seed ^ AFFAIRS_STREAM),
+            imitation_rng: ChaCha8Rng::seed_from_u64(seed ^ IMITATION_STREAM),
+            physique_rng: ChaCha8Rng::seed_from_u64(seed ^ PHYSIQUE_STREAM),
+            digestion_rng: ChaCha8Rng::seed_from_u64(seed ^ DIGESTION_STREAM),
             strains: Vec::new(),
             outbreaks: Vec::new(),
             sims: Vec::new(),
@@ -1510,12 +1688,17 @@ impl World {
         for (t, &start) in starts.iter().enumerate() {
             let mut tribe = world.found_tribe(t as u32, &founding);
             world.claim(&mut tribe, start);
+            climate::found(&mut world, &tribe.members, start);
+            physique::found(&mut world, &tribe.members);
+            digestion::found(&mut world, &tribe.members);
+            imitation::found(&mut world, &tribe.members);
+            affairs::found(&mut world, &tribe.members);
             founding.push(tribe);
         }
         // Each settles enough land around its first parcel to feed itself with
         // room to spare, taking turns so that none is boxed in by the order.
         let wanted = world.cfg.starting_population as f32 * 1.5;
-        let bare = Outfit { boats: false, warm: false, farms: false };
+        let bare = Outfit { boats: false, warm: false, farms: false, comfort: None };
         loop {
             let mut claimed = false;
             for tribe in &mut founding {
@@ -1536,6 +1719,7 @@ impl World {
             let (mean_ancestry, mean_kin_preference) = world.tribe_means(&tribe.members);
             tribe.mean_ancestry = mean_ancestry;
             tribe.mean_kin_preference = mean_kin_preference;
+            climate::measure(&world, &mut tribe);
             world.record_branch(&tribe, None);
             world.record_founder(&tribe);
             world.tribes.push(tribe);
@@ -1603,6 +1787,7 @@ impl World {
             family: tribe.language.family_name(),
             customs: tribe.customs,
             trait_means,
+            gene_means: Gene::ALL.map(|g| genes::mean(tribe.members.iter().map(|&id| self.sim(id)), g)),
         });
     }
 
@@ -1800,12 +1985,20 @@ impl World {
         self.sims.push(Sim {
             id,
             lactase,
+            makeup: genes::Makeup::default(),
             name,
             sex: if female { Sex::Female } else { Sex::Male },
             traits,
             genome,
             mother,
             father,
+            sire: father,
+            lover: None,
+            strains: Default::default(),
+            larder: Default::default(),
+            blighted: 0.0,
+            pits: Vec::new(),
+            pots: 0.0,
             partner: None,
             wives: Vec::new(),
             patron: None,
@@ -1952,6 +2145,8 @@ impl World {
         sim.death = Some(cause);
         sim.died = self.month;
         self.stats.deaths[cause as usize] += 1;
+        lessons::died(self, id, cause);
+        let sim = &mut self.sims[id as usize];
         if sim.is_born() {
             self.stats.born_deaths += 1;
             let way = &mut self.stats.ways[sim.way as usize];
@@ -2008,6 +2203,31 @@ impl World {
         self.tribes.is_empty()
     }
 
+    /// Whether a trait outside the genome counts for anything.
+    pub fn counts(&self, gene: Gene) -> bool {
+        match gene {
+            Gene::Hardiness => self.cfg.climate,
+            Gene::Endurance | Gene::Thrift => self.cfg.physique,
+            Gene::Starch | Gene::Tolerance => self.cfg.dietary_genes,
+            Gene::Conformity => self.cfg.imitation,
+            Gene::Fidelity => self.cfg.affairs,
+        }
+    }
+
+    /// The random numbers a trait outside the genome is drawn from, unless what it is
+    /// for is switched off.
+    pub(crate) fn draws_for(&mut self, gene: Gene) -> Option<&mut ChaCha8Rng> {
+        let counts = self.counts(gene);
+        let rng = match gene {
+            Gene::Hardiness => &mut self.climate_rng,
+            Gene::Endurance | Gene::Thrift => &mut self.physique_rng,
+            Gene::Starch | Gene::Tolerance => &mut self.digestion_rng,
+            Gene::Conformity => &mut self.imitation_rng,
+            Gene::Fidelity => &mut self.affairs_rng,
+        };
+        counts.then_some(rng)
+    }
+
     /// Make tribe `t` the active one (used by tests and stages).
     pub fn activate(&mut self, t: usize) {
         std::mem::swap(&mut self.tribe, &mut self.tribes[t]);
@@ -2048,6 +2268,7 @@ impl World {
     pub fn step_month(&mut self) {
         if self.month.is_multiple_of(12) {
             self.land.new_year(&mut self.rng);
+            disasters::new_year(self);
         }
         farm::survey(self);
         herds::survey(self);
@@ -2067,6 +2288,7 @@ impl World {
             let (mean_ancestry, mean_kin_preference) = self.tribe_means(&self.tribe.members);
             self.tribe.mean_ancestry = mean_ancestry;
             self.tribe.mean_kin_preference = mean_kin_preference;
+            climate::month(self);
             belief::tribe_month(self);
             tongue::month(self);
             life::set_labour(self);
@@ -2086,6 +2308,7 @@ impl World {
             violence::violence_stage(self);
             murder::month(self);
             vice::month(self);
+            affairs::month(self);
             court::month(self);
             camp::camp_stage(self);
             wild::burn_stage(self);
@@ -2093,6 +2316,7 @@ impl World {
             farm::farm_stage(self);
             herds::herd_stage(self);
             food::food_stage(self);
+            pits::month(self);
             bondage::debt_stage(self);
             self.note_land();
             life::handle_deaths(self);
@@ -2102,6 +2326,7 @@ impl World {
             life::handle_deaths(self);
             self.activate(t);
         }
+        crops::month(self);
         intertribal::intertribal_stage(self);
         ancestors::month(self);
         belief::month(self);
@@ -2116,6 +2341,7 @@ impl World {
         bandits::month(self);
         kidnap::month(self);
         slavers::month(self);
+        disasters::month(self);
         self.remove_extinct_tribes();
         // Once every tribe that parted this month has its place.
         nobility::dissent(self);
@@ -2364,6 +2590,13 @@ impl World {
             }
         }
         let founder_shares = self.founder_shares();
+        let (warmth, hardiness, ill_suited) = climate::of_all(self);
+        let (drought, disasters, disaster_deaths, remembered) = disasters::of_all(self);
+        let [endurance, thrift, starch, tolerance] = [Gene::Endurance, Gene::Thrift, Gene::Starch, Gene::Tolerance].map(|g| genes::mean(self.population(), g));
+        let (views_within, views_between) = if self.cfg.imitation { imitation::spread(self) } else { (0.0, 0.0) };
+        let (storage_pits, underground, potted) = if self.cfg.pits { pits::now(self) } else { (0, 0.0, 0.0) };
+        let (lovers, not_his) = if self.cfg.affairs { affairs::now(self) } else { (0, 0.0) };
+        let starch_farmers = genes::mean(self.population().filter(|s| s.way == digestion::FARMERS), Gene::Starch);
         let mut sums = [0.0f32; Trait::COUNT];
         let mut n = 0usize;
         for sim in self.population() {
@@ -2649,6 +2882,35 @@ impl World {
             embezzled: self.stats.court.taken,
             taverns: vice::kept(self, vice::Trade::Tavern),
             evenings: self.stats.taverns.evenings,
+            warmth,
+            hardiness,
+            ill_suited,
+            climate_food: (self.stats.climate.ill_suited + self.stats.climate.children) as f32,
+            endurance,
+            thrift,
+            starch,
+            starch_farmers,
+            tolerance,
+            conformity: genes::mean(self.population(), Gene::Conformity),
+            views_within,
+            views_between,
+            fidelity: genes::mean(self.population(), Gene::Fidelity),
+            lovers,
+            not_his,
+            broken_marriages: self.stats.affairs.left + self.stats.affairs.drifted,
+            disowned: self.stats.affairs.disowned + self.stats.affairs.disowned_own,
+            crop_shares: crops::shares(self),
+            blighted: self.stats.crop_kinds.struck.iter().sum(),
+            drought,
+            disasters,
+            disaster_deaths,
+            remembered,
+            storage_pits,
+            underground,
+            potted,
+            sharing_changes: self.stats.lessons.changes.iter().sum(),
+            against_nature: self.stats.lessons.against_nature as f32 / self.stats.lessons.months.max(1) as f32,
+            work_food: self.stats.physique.food() as f32,
             feasts: self.stats.brewing.feasts,
             tavern_loans: self.stats.tabs.lent,
             owed_to_taverns: self.tabs.iter().fold(0.0, |all, t| all + t.owed),

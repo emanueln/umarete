@@ -17,11 +17,12 @@
 //! camp shares food among its own, and raids, thefts, matches and teaching
 //! mostly stay within it or close by.
 
+use crate::pits;
 use crate::ancestors;
 use crate::belief;
 use crate::food;
 use crate::herds;
-use crate::land::{self, Terrain, UNREACHABLE};
+use crate::land::UNREACHABLE;
 use crate::marriage;
 use crate::social;
 use crate::sim::SimId;
@@ -83,12 +84,6 @@ pub fn distance(world: &World, a: usize, b: usize) -> usize {
 /// if they have `boats`, when that is shorter.
 fn journey(world: &World, a: usize, b: usize, boats: bool) -> usize {
     if boats { world.land.boat_distance(a, b) } else { distance(world, a, b) }
-}
-
-/// How a parcel strikes the active tribe as somewhere to live: 1 anywhere but in
-/// the mountains, for people who aren't `warm`.
-fn shelter(world: &World, c: usize, warm: bool) -> f32 {
-    if !warm && world.land.terrain[c] == Terrain::Mountain { land::TOO_COLD } else { 1.0 }
 }
 
 /// How much walking from a camp leaves of the time spent on a parcel.
@@ -454,7 +449,7 @@ fn part(world: &mut World, camp: usize, members: &[SimId], taken: &[usize]) {
         .max_by_key(|p| p.len());
     let Some(party) = party else { return };
     let outfit = tech::outfit(world, &world.tribe);
-    let good = |c: usize| feeds(world, c) * shelter(world, c, outfit.warm);
+    let good = |c: usize| feeds(world, c) * world.land.shelter(c, outfit);
     let clear_of = |c: usize, gap: usize| taken.iter().all(|&t| distance(world, c, t) >= gap);
     let spot = [2, 1].into_iter().find_map(|gap| {
         world
@@ -484,7 +479,7 @@ pub fn flee(world: &mut World, party: &[SimId], from: SimId) -> bool {
     let spots = world.tribe.cells.iter().copied().filter(|&c| distance(world, c, danger) > REACH && !world.tribe.groves.contains(&c));
     let spots = spots.filter(|c| party.len() >= MIN_CAMP || pitched.contains(c));
     let outfit = tech::outfit(world, &world.tribe);
-    let good = |c: usize| feeds(world, c) * shelter(world, c, outfit.warm);
+    let good = |c: usize| feeds(world, c) * world.land.shelter(c, outfit);
     let spots = spots.filter(|&c| journey(world, danger, c, outfit.boats) < UNREACHABLE);
     let Some(spot) = spots.max_by(|&a, &b| good(a).total_cmp(&good(b))) else { return false };
     for &id in party {
@@ -579,7 +574,7 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
     };
     let now = prospect(world, here);
     let (stored, room) = (put_by(world, members), room(world, members) + herds::packs(&herd));
-    let lost = (stored - room).max(0.0);
+    let lost = (stored - room - pits::could_leave(world, members)).max(0.0);
     let mut best: Option<(usize, f32)> = None;
     let mut held_back = false;
     // People don't lightly leave homes, walls and drains.
@@ -590,7 +585,7 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
         if c == here || steps > RANGE || world.tribe.groves.contains(&c) || others.iter().any(|o| o.0 == c) {
             continue;
         }
-        let there = prospect(world, c) * shelter(world, c, outfit.warm);
+        let there = prospect(world, c) * world.land.shelter(c, outfit);
         if there <= better * now {
             continue;
         }
@@ -622,6 +617,7 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
     let moving = (MOVE_TIME * journey(world, here, to, outfit.boats) as f32).min(0.6);
     let keep = if stored > room { room / stored } else { 1.0 };
     world.stats.left_behind += (stored - room).max(0.0) as f64;
+    pits::leave(world, members, keep);
     for &id in members {
         let s = world.sim_mut(id);
         (s.camp, s.moving) = (to, moving);
@@ -682,7 +678,7 @@ mod tests {
     fn nobody_follows_a_tie_over_water_without_boats() {
         let (mut w, m) = world();
         let mut map = crate::terrain::tests::strait();
-        map[0] = Terrain::Plains;
+        map[0] = crate::land::Terrain::Plains;
         crate::terrain::tests::lay(&mut w, map);
         // Land on both sides of the strait; one man and his household on each.
         w.tribe.cells = vec![1, 5, 6];
@@ -738,7 +734,7 @@ mod tests {
             pitch(&mut w, 5);
             w.land.parcel_capacity = 2.0;
             if plots > 0 {
-                let field = crate::farm::Field { cell: 5, plots, sown: Some(1), growth: 0.0, seed: 1.2, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 };
+                let field = crate::farm::Field { cell: 5, plots, sown: Some(1), growth: 0.0, seed: 1.2, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() };
                 w.sim_mut(m[0]).fields = vec![field];
             }
             let mut moves = 0;
@@ -862,7 +858,7 @@ mod tests {
     fn fields_hold_a_camp_nearby() {
         let (mut w, m) = world();
         exhaust(&mut w, |_| true);
-        let field = crate::farm::Field { cell: 0, plots: 60, sown: Some(1), growth: 0.0, seed: 1.2, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 };
+        let field = crate::farm::Field { cell: 0, plots: 60, sown: Some(1), growth: 0.0, seed: 1.2, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() };
         w.sim_mut(m[0]).fields = vec![field];
         let efforts = wild::efforts_by_source(&w, &m);
         let alone = vec![[0.0; wild::SOURCES]; 16];

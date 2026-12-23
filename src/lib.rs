@@ -4,6 +4,7 @@
 
 #![allow(clippy::len_without_is_empty)]
 
+pub mod affairs;
 pub mod ancestors;
 pub mod bandits;
 pub mod belief;
@@ -12,13 +13,17 @@ pub mod brewing;
 pub mod bosses;
 pub mod camp;
 pub mod chronicle;
+pub mod climate;
 pub mod combat;
 pub mod court;
 pub mod crackdown;
 pub mod crews;
 pub mod crime;
+pub mod crops;
 pub mod culture;
 pub mod diet;
+pub mod digestion;
+pub mod disasters;
 pub mod disease;
 pub mod dunning;
 pub mod exchange;
@@ -29,9 +34,11 @@ pub mod guard;
 pub mod guilds;
 pub mod heirs;
 pub mod herds;
+pub mod imitation;
 pub mod intertribal;
 pub mod kidnap;
 pub mod land;
+pub mod lessons;
 pub mod life;
 pub mod live;
 pub mod marriage;
@@ -43,6 +50,8 @@ pub mod names;
 pub mod network;
 pub mod nobility;
 pub mod outcasts;
+pub mod physique;
+pub mod pits;
 pub mod politics;
 pub mod report;
 pub mod rest;

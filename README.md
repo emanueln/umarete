@@ -181,6 +181,35 @@ cargo run --release -- --no-slavers --no-tolls --no-mercenaries --no-embezzlemen
 # No beer: no taverns or credit from their keepers, and no feasts (also off with --no-advanced-tech)
 cargo run --release -- --no-brewing
 
+# As warm in the north as in the south, and everybody made for it alike
+cargo run --release -- --no-climate
+
+# Nobody keeps going longer or is more sparing with food than others, and heavy work
+# takes no extra food
+cargo run --release -- --no-physique
+
+# Everybody gets as much out of grain, and takes beer as well (also off with --no-nutrition)
+cargo run --release -- --no-dietary-genes
+
+# People copy nobody's views but their parents' and their patron's
+cargo run --release -- --no-imitation
+
+# Chiefs share out food as they were born to, however badly it goes
+cargo run --release -- --no-lessons
+
+# Everybody is faithful, marriages last, and every child is its father's
+cargo run --release -- --no-affairs
+
+# Nobody keeps food underground, and pots hold as much as anyone likes
+cargo run --release -- --no-pits
+
+# Farmers grow nothing but grain, or crops never fall to blight
+cargo run --release -- --no-crop-diversity
+cargo run --release -- --no-blight
+
+# No long droughts, floods, sunless years, earthquakes or wildfires
+cargo run --release -- --no-disasters
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 

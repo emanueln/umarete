@@ -9,6 +9,7 @@
 use crate::maths::Maths;
 use crate::ancestors::Roots;
 use crate::belief::Monument;
+use crate::climate;
 use crate::farm;
 use crate::herds;
 use crate::terrain;
@@ -41,7 +42,7 @@ const WEATHER_PERSISTENCE: f32 = 0.4;
 /// Weather regions are about this many parcels across.
 const REGION_SIZE: f32 = 4.0;
 /// Swing of the seasons: the land yields 1 ± this through the year.
-const SEASONS: f32 = 0.3;
+pub(crate) const SEASONS: f32 = 0.3;
 /// The same for grass on average ground.
 const GRASS_SEASONS: f32 = 0.6;
 /// How far, in months, the lean season shifts from one end of the map to the other at most.
@@ -113,11 +114,13 @@ impl Terrain {
 
 /// What a people that looks for new ground has for it: boats, and clothes for
 /// the mountains; and whether it is after fields as much as wild food.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Outfit {
     pub boats: bool,
     pub warm: bool,
     pub farms: bool,
+    /// How warm they like it, if that is to matter (see `climate`).
+    pub comfort: Option<f32>,
 }
 
 /// The hex over one of the six sides of another, unless that is off the map. Rows
@@ -304,10 +307,11 @@ impl IntoIterator for Around {
     }
 }
 
-/// The yield of a parcel with the seasons this far off, next to its yearly average.
-fn season(phase: f32, month: u32) -> f32 {
+/// The yield of a parcel with the seasons this far off, and swinging this far, next
+/// to its yearly average.
+fn season(phase: f32, swing: f32, month: u32) -> f32 {
     let m = month as f32 + phase;
-    1.0 + SEASONS * (std::f32::consts::TAU * m / 12.0).sine()
+    1.0 + swing * (std::f32::consts::TAU * m / 12.0).sine()
 }
 
 pub struct Land {
@@ -342,11 +346,19 @@ pub struct Land {
     pub parcel_capacity: f32,
     pub fertility: Fertility,
     pub weather: Vec<f32>,
+    /// How low rivers run at each parcel after years of drought, 0 to 1, and how much of
+    /// what grows a dim sun takes this year (see `disasters`).
+    pub river_low: Vec<f32>,
+    pub dim: f32,
     /// This year's weather anomaly (weather - 1 before clamping), carried into next year.
     anomaly: Vec<f32>,
     /// Each parcel's offset of the seasons, in months, and its yield in each month.
     season_phase: Vec<f32>,
     seasons: Vec<[f32; 12]>,
+    /// How far the seasons swing on each parcel, and how warm it is there over the
+    /// year, in degrees. Empty where one climate does for all (see `climate`).
+    season_swing: Vec<f32>,
+    pub warmth: Vec<f32>,
     /// Plots cleared for farming on each parcel (see `farm`).
     pub plots: Vec<u32>,
     /// People those plots would feed on average land, by the seed sown there.
@@ -445,9 +457,13 @@ impl Land {
             parcel_capacity: capacity / dry.max(1) as f32,
             fertility: Fertility::new(Vec::new(), Vec::new(), Vec::new()),
             weather: vec![1.0; n],
+            river_low: vec![0.0; n],
+            dim: 0.0,
             anomaly: vec![0.0; n],
             season_phase: vec![0.0; n],
             seasons: Vec::new(),
+            season_swing: vec![SEASONS; n],
+            warmth: Vec::new(),
             plots: vec![0; n],
             crops: vec![0.0; n],
             tilth: vec![1.0; n],
@@ -484,7 +500,7 @@ impl Land {
             land.mark_river(a, b);
         }
         land.season_phase = land.regional_noise(rng).into_iter().map(|v| v * SEASON_SHIFT).collect();
-        land.seasons = land.season_phase.iter().map(|&phase| std::array::from_fn(|month| season(phase, month as u32))).collect();
+        land.set_seasons();
         let mut fertility = land.smooth_noise(FERTILITY_SPREAD, rng);
         for (f, _) in fertility.iter_mut().zip(&terrain).filter(|x| *x.1 == Terrain::Sea) {
             *f = 0.0;
@@ -501,6 +517,24 @@ impl Land {
         let banks = (0..n).map(|c| land.has_river(c)).collect();
         land.fertility = Fertility::new(fertility, terrain, banks);
         land
+    }
+
+    /// Work out each parcel's yield month by month.
+    fn set_seasons(&mut self) {
+        self.seasons = self.season_phase.iter().zip(&self.season_swing).map(|(&phase, &swing)| std::array::from_fn(|month| season(phase, swing, month as u32))).collect();
+    }
+
+    /// Make it colder in the north and up in the mountains than in the south (see
+    /// `climate`), with seasons that swing further where it is cold.
+    pub fn set_climate(&mut self, rng: &mut impl Rng) {
+        self.warmth = climate::lie_of(self, rng);
+        self.season_swing = self.warmth.iter().map(|&w| climate::swing(w)).collect();
+        self.set_seasons();
+    }
+
+    /// Row and number of rows of a parcel, from the north.
+    pub(crate) fn row(&self, c: usize) -> (usize, usize) {
+        (self.at[c].1 as usize, self.side)
     }
 
     /// Work out what follows from where the sea is.
@@ -714,9 +748,19 @@ impl Land {
         self.fertility[c] * self.lushness(c) * self.health(c)
     }
 
+    /// How bearable a parcel is to live on: 1 where nothing is the matter, and little
+    /// up in the mountains for people with nothing warm to wear, unless they are made
+    /// for it.
+    pub(crate) fn shelter(&self, c: usize, outfit: Outfit) -> f32 {
+        let suits = outfit.comfort.filter(|_| !self.warmth.is_empty()).map(|comfort| climate::suits(self.warmth[c], comfort, outfit.warm));
+        let hardened = suits.is_some_and(|s| s >= 1.0);
+        let cold = if self.terrain[c] == Terrain::Mountain && !outfit.warm && !hardened { TOO_COLD } else { 1.0 };
+        suits.map_or(cold, |s| s * cold)
+    }
+
     /// How a parcel strikes people who look for new ground.
     pub(crate) fn appeal(&self, c: usize, outfit: Outfit) -> f32 {
-        let cold = if self.terrain[c] == Terrain::Mountain && !outfit.warm { TOO_COLD } else { 1.0 };
+        let cold = self.shelter(c, outfit);
         let fields = if outfit.farms { (1.0 + self.fertility.tillage[c]) / 2.0 } else { 1.0 };
         self.worth(c) * cold * fields
     }
@@ -817,7 +861,7 @@ impl Land {
     pub fn grass_season(&self, c: usize, month: u32) -> f32 {
         // Mountain meadows are for the summer.
         let swing = if self.terrain[c] == Terrain::Mountain { 0.9 } else { (GRASS_SEASONS * (2.0 - self.fertility[c])).clamp(SEASONS, 0.9) };
-        1.0 + (self.season(c, month) - 1.0) / SEASONS * swing
+        1.0 + (self.season(c, month) - 1.0) / self.season_swing[c] * swing
     }
 
     /// The season across a tribe's land, weighted by what each parcel yields.

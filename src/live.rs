@@ -280,6 +280,19 @@ fn mines(world: &World) -> String {
     })
 }
 
+/// Share of what grows on each parcel that drought takes this year, if there is one
+/// anywhere, what a dim sun takes everywhere, and what struck lately as `[kind, month,
+/// how hard, parcels]`.
+fn disasters(world: &World) -> String {
+    let dry = 0..if world.skies.droughts.is_empty() { 0 } else { world.land.len() };
+    format!(
+        "\"drought\":{},\"dim\":{:.2},\"disasters\":{}",
+        list(dry, |c| format!("{:.2}", crate::disasters::dryness(world, c))),
+        world.land.dim,
+        list(&world.skies.events, |e| format!("[{},{},{:.2},{}]", e.kind as u8, e.month, e.strength, list(&e.cells, |c| c.to_string())))
+    )
+}
+
 /// The parcels trodden into a track or a road, and how worn each is.
 fn shown_roads(world: &World) -> impl Iterator<Item = (usize, f32)> + '_ {
     let all = world.land.road.iter().copied().enumerate().filter(|_| world.cfg.trade);
@@ -492,13 +505,15 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
     let cells = 0..world.land.len();
     let groves = cells.clone().filter(|&c| world.cfg.belief && world.land.sacred[c].is_some());
     format!(
-        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"mines\":{},\"noble_houses\":{},\"chariot_camps\":{},\"events\":{},\"years\":{}}}",
+        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"warmth\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"mines\":{},{},\"noble_houses\":{},\"chariot_camps\":{},\"events\":{},\"years\":{}}}",
         world.seed,
         world.month,
         world.fingerprint(),
         world.land.side,
         geography(world),
         list(world.land.fertility.iter(), |f| format!("{f:.2}")),
+        // Empty where one climate does for all.
+        list(&world.land.warmth, |w| format!("{w:.0}")),
         list(cells, |c| format!("{:.2}", world.land.season(c, world.month))),
         list(&world.land.owner, |&o| if o == NO_OWNER { "-1".into() } else { o.to_string() }),
         list(&world.land.plots, |p| p.to_string()),
@@ -516,6 +531,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         hideouts(world),
         ambushes(world),
         mines(world),
+        disasters(world),
         noble_houses(world),
         chariot_camps(world),
         list(world.chronicle.iter().skip(events), |e| {
@@ -897,6 +913,19 @@ mod tests {
                 assert!(v.contains("\"roads\":[],\"routes\":[],\"markets\":[],\"hideouts\":[],\"ambushes\":[],"), "{v}");
             }
         }
+    }
+
+    #[test]
+    fn a_view_shows_droughts_and_what_struck_lately() {
+        use crate::disasters::{Drought, Event, Kind};
+        let mut w = World::new(Config::default(), 3);
+        w.skies = Default::default();
+        assert!(view(&w, 0, 0).contains("\"drought\":[],\"dim\":0.00,\"disasters\":[],"));
+        w.skies.droughts.push(Drought { centre: 0, radius: 2.0, depth: 0.5, since: 0, until: 60, year: 1.0, caught: Vec::new() });
+        w.skies.events.push(Event { kind: Kind::Quake, month: 3, cells: vec![4, 5], strength: 0.5 });
+        w.land.dim = 0.25;
+        let v = view(&w, 0, 0);
+        assert!(v.contains("\"drought\":[0.50,0.3") && v.contains("\"dim\":0.25,\"disasters\":[[4,3,0.50,[4,5]]],"), "{v}");
     }
 
     #[test]

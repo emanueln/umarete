@@ -1,14 +1,19 @@
 //! Text reports and CSV output.
 
+use crate::crops::{self, Crop};
+use crate::disasters::{self, Kind};
+use crate::imitation;
 use crate::ancestors;
 use crate::bandits;
 use crate::belief;
 use crate::bondage;
 use crate::camp;
+use crate::climate;
 use crate::culture;
-use crate::genes::{self, Trait};
+use crate::genes::{self, Gene, Trait};
 use crate::guilds::{self, GuildKind};
 use crate::diet;
+use crate::digestion;
 use crate::herds;
 use crate::kidnap;
 use crate::land::{self, Terrain};
@@ -83,6 +88,14 @@ pub fn print_run(world: &World) {
         }
         println!("(dimorphism is carried by both sexes but expressed only in men, as extra strength)");
     }
+    print_makeup(std::slice::from_ref(world));
+    print_digestion(std::slice::from_ref(world));
+    print_imitation(std::slice::from_ref(world));
+    print_lessons(std::slice::from_ref(world));
+    print_affairs(std::slice::from_ref(world));
+    print_pits(std::slice::from_ref(world));
+    print_crops(std::slice::from_ref(world));
+    print_disasters(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -100,7 +113,7 @@ pub fn print_run(world: &World) {
     }
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
-        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world))) {
+        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters)) {
             println!("{}: {}", cause.label(), s.deaths[cause as usize]);
         }
     }
@@ -1396,6 +1409,268 @@ fn print_lactase(worlds: &[World]) {
     );
 }
 
+/// What climate people are made for, how long they keep going and how sparing they
+/// are with food, at the start and now, over whole runs.
+fn print_makeup(worlds: &[World]) {
+    let mean = |people: &mut dyn Iterator<Item = &Sim>, of: &dyn Fn(&Sim) -> f32| {
+        let (n, sum) = people.fold((0, 0.0), |(n, sum), s| (n + 1, sum + of(s)));
+        sum / n.max(1) as f32
+    };
+    let founders = || worlds.iter().flat_map(|w| &w.sims).filter(|s| s.mother.is_none());
+    let living = || worlds.iter().flat_map(|w| w.population());
+    let sum = |f: &dyn Fn(&World) -> f64| worlds.iter().map(f).sum::<f64>();
+    let eaten = sum(&|w| w.stats.foraged + w.stats.crops).max(1.0);
+    if worlds.iter().any(|w| w.cfg.climate) {
+        println!(
+            "Climate: made for the cold {:.0} of 100 among founders, {:.0} now. It cost {:.0} food where people were not made for it ({:.1}% of what was foraged and grown) and {:.0} to keep children warm ({:.1}%)",
+            mean(&mut founders(), &|s| s.makeup.of(Gene::Hardiness)),
+            mean(&mut living(), &|s| s.makeup.of(Gene::Hardiness)),
+            sum(&|w| w.stats.climate.ill_suited),
+            100.0 * sum(&|w| w.stats.climate.ill_suited) / eaten,
+            sum(&|w| w.stats.climate.children),
+            100.0 * sum(&|w| w.stats.climate.children) / eaten
+        );
+        let ends: Vec<_> = worlds.iter().filter_map(climate::ends).collect();
+        if !ends.is_empty() {
+            let of = |end: usize| {
+                let n = ends.len() as f32;
+                (ends.iter().map(|e| e[end].0).sum::<f32>() / n, ends.iter().map(|e| e[end].1).sum::<f32>() / n)
+            };
+            let (cold, warm) = (of(0), of(1));
+            println!(
+                "The third of people in the coldest country, {:.0} degrees over the year: {:.0}; the third in the warmest, {:.0} degrees: {:.0}",
+                cold.0, cold.1, warm.0, warm.1
+            );
+        }
+    }
+    if worlds.iter().any(|w| w.cfg.physique) {
+        println!(
+            "Endurance {:.0} among founders, {:.0} now; thrift {:.0} and {:.0}",
+            mean(&mut founders(), &|s| s.makeup.of(Gene::Endurance)),
+            mean(&mut living(), &|s| s.makeup.of(Gene::Endurance)),
+            mean(&mut founders(), &|s| s.makeup.of(Gene::Thrift)),
+            mean(&mut living(), &|s| s.makeup.of(Gene::Thrift))
+        );
+        println!(
+            "Food burnt on heavy work: {:.0} on hunting big game, {:.0} in the fields, {:.0} with herds, {:.0} in mines and {:.0} on walls ({:.1}% of what was foraged and grown)",
+            sum(&|w| w.stats.physique.hunting),
+            sum(&|w| w.stats.physique.fields),
+            sum(&|w| w.stats.physique.herds),
+            sum(&|w| w.stats.physique.mines),
+            sum(&|w| w.stats.physique.walls),
+            100.0 * sum(&|w| w.stats.physique.food()) / eaten
+        );
+    }
+}
+
+/// How people take starch and beer, at the start and now, over whole runs.
+fn print_digestion(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.dietary_genes) {
+        return;
+    }
+    let founders = || worlds.iter().flat_map(|w| &w.sims).filter(|s| s.mother.is_none());
+    let living = |farming: bool| worlds.iter().flat_map(move |w| w.population().filter(move |s| (s.way == digestion::FARMERS) == farming));
+    let everyone = || worlds.iter().flat_map(|w| w.population());
+    let sum = |f: &dyn Fn(&World) -> f64| worlds.iter().map(f).sum::<f64>();
+    println!(
+        "Made for starch {:.0} of 100 among founders; now {:.0} among farmers and {:.0} among the rest, which spared {:.0} food. Takes beer well: {:.0} among founders, {:.0} now; it made {:.0} ill, and {:.0} died",
+        genes::mean(founders(), Gene::Starch),
+        genes::mean(living(true), Gene::Starch),
+        genes::mean(living(false), Gene::Starch),
+        sum(&|w| w.stats.digestion.starch),
+        genes::mean(founders(), Gene::Tolerance),
+        genes::mean(everyone(), Gene::Tolerance),
+        sum(&|w| w.stats.digestion.ill as f64),
+        sum(&|w| w.stats.digestion.died as f64)
+    );
+}
+
+/// Who people took their views from, and how far apart they are, over whole runs.
+fn print_imitation(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.imitation) {
+        return;
+    }
+    let founders = || worlds.iter().flat_map(|w| &w.sims).filter(|s| s.mother.is_none());
+    let sum = |f: &dyn Fn(&World) -> f64| worlds.iter().map(f).sum::<f64>();
+    let spreads: Vec<(f32, f32)> = worlds.iter().filter(|w| !w.is_extinct()).map(imitation::spread).collect();
+    let n = spreads.len().max(1) as f32;
+    let moved = sum(&|w| w.stats.imitation.majority + w.stats.imitation.model).max(1e-9);
+    println!(
+        "Going along with others: {:.0} of 100 among founders, {:.0} now. Of what people copied from those they live with, {:.0}% was what most held and {:.0}% what the most esteemed did. Views differ by {:.2} within a tribe and {:.2} between tribes",
+        genes::mean(founders(), Gene::Conformity),
+        genes::mean(worlds.iter().flat_map(|w| w.population()), Gene::Conformity),
+        100.0 * sum(&|w| w.stats.imitation.majority) / moved,
+        100.0 * sum(&|w| w.stats.imitation.model) / moved,
+        spreads.iter().map(|x| x.0).sum::<f32>() / n,
+        spreads.iter().map(|x| x.1).sum::<f32>() / n
+    );
+}
+
+/// Affairs, broken marriages, and children whose father isn't who he thinks he is.
+fn print_affairs(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.affairs) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&crate::affairs::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.affairs)).sum::<u32>();
+    let founders = || worlds.iter().flat_map(|w| &w.sims).filter(|s| s.mother.is_none());
+    println!(
+        "Fidelity: {:.0} of 100 among founders, {:.0} now. Affairs: {}, of which {} came out, {} more were seen and hushed up, and {} imagined. Brought before a judge {} times: {} guilty ({} of nothing), {} with nobody to judge. Marriages broken over it: {}, that ended by themselves: {}; lovers wed: {}",
+        genes::mean(founders(), Gene::Fidelity),
+        genes::mean(worlds.iter().flat_map(|w| w.population()), Gene::Fidelity),
+        sum(&|t| t.begun),
+        sum(&|t| t.out),
+        sum(&|t| t.hushed),
+        sum(&|t| t.imagined),
+        sum(&|t| t.tried),
+        sum(&|t| t.guilty),
+        sum(&|t| t.wronged),
+        sum(&|t| t.no_judge),
+        sum(&|t| t.left),
+        sum(&|t| t.drifted),
+        sum(&|t| t.wed)
+    );
+    println!(
+        "Married women's children by a lover: {} of {} ({:.1}%). Disowned: {} who were another's and {} who were the man's own, {} of them by chiefs",
+        sum(&|t| t.by_lover),
+        sum(&|t| t.conceived),
+        pct(sum(&|t| t.by_lover), sum(&|t| t.conceived)),
+        sum(&|t| t.disowned),
+        sum(&|t| t.disowned_own),
+        sum(&|t| t.by_chiefs)
+    );
+}
+
+/// What struck, and who was still there after it.
+fn print_disasters(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.disasters) {
+        return;
+    }
+    let count = |f: &dyn Fn(&disasters::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.disasters)).sum::<u32>();
+    let sum = |f: &dyn Fn(&disasters::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.disasters)).sum::<f64>();
+    let kinds: Vec<String> = Kind::ALL
+        .iter()
+        .map(|&k| {
+            let i = k as usize;
+            let dead = count(&|t| t.dead[i]);
+            let killed = if dead > 0 { format!(", {dead} killed") } else { String::new() };
+            format!("{} {} ({} on people{killed})", count(&|t| t.struck[i]), k.name(), count(&|t| t.on_people[i]))
+        })
+        .collect();
+    println!(
+        "Disasters: {}. Droughts lasted {} years in all. Lost to the rest: {:.0} months of food, the crops of {:.0} plots, {:.0} animals and {} bridges. Prophets heard after one: {}",
+        kinds.join(", "),
+        count(&|t| t.dry_years),
+        sum(&|t| t.food),
+        sum(&|t| t.plots),
+        sum(&|t| t.animals),
+        count(&|t| t.bridges),
+        count(&|t| t.prophets)
+    );
+    let fared = |of: &dyn Fn(usize, usize) -> bool| {
+        let over = |f: &dyn Fn(&disasters::Tally, usize, usize) -> f64| (0..2).flat_map(|i| (0..2).map(move |j| (i, j))).filter(|&(i, j)| of(i, j)).map(|(i, j)| sum(&|t| f(t, i, j))).sum::<f64>();
+        let n = over(&|t, i, j| t.caught[i][j] as f64);
+        format!("{n:.0}, {:.0}% lasted, with {:.0}% of their people", 100.0 * over(&|t, i, j| t.lasted[i][j] as f64) / n.max(1.0), 100.0 * over(&|t, i, j| t.left[i][j]) / n.max(1.0))
+    };
+    println!(
+        "Peoples caught in a drought, with more put by than most: {}; with less: {}; with open land near where it was half as bad: {}; without: {}",
+        fared(&|i, _| i == 1),
+        fared(&|i, _| i == 0),
+        fared(&|_, j| j == 1),
+        fared(&|_, j| j == 0)
+    );
+}
+
+/// What was sown, and what blight took.
+fn print_crops(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.crop_diversity || w.cfg.blight) {
+        return;
+    }
+    let count = |f: &dyn Fn(&crops::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.crop_kinds)).sum::<u32>();
+    let food = |f: &dyn Fn(&crops::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.crop_kinds)).sum::<f64>();
+    let (sown, reaped) = (count(&|t| t.sown.iter().sum()), food(&|t| t.reaped.iter().sum()));
+    let kinds: Vec<String> = Crop::ALL
+        .iter()
+        .map(|&k| {
+            let i = k as usize;
+            let (plots, got, lost) = (count(&|t| t.sown[i]), food(&|t| t.reaped[i]), food(&|t| t.lost[i]));
+            format!(
+                "{} {:.0}% of plots and {:.0}% of the harvest, {} outbreaks took {:.1}%",
+                k.name(),
+                pct(plots, sown),
+                100.0 * got / reaped.max(1.0),
+                count(&|t| t.struck[i]),
+                100.0 * lost / (got + lost).max(1.0)
+            )
+        })
+        .collect();
+    let each = |i: usize| 100.0 * food(&|t| t.share[i]) / count(&|t| t.hit[i]).max(1) as f64;
+    println!(
+        "Crops: {}. Blight spread {} times and ruined a people's year {} times. A household it hit lost {:.0}% of what it had sown if that was all of one kind, {:.0}% if not. Seed of other crops given: {}, wild ones tried: {}",
+        kinds.join("; "),
+        count(&|t| t.spread),
+        count(&|t| t.disasters),
+        each(0),
+        each(1),
+        count(&|t| t.gifts),
+        count(&|t| t.tried)
+    );
+}
+
+/// Food in the ground and in pots, and what became of it.
+fn print_pits(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.pits) {
+        return;
+    }
+    let count = |f: &dyn Fn(&crate::pits::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.pits)).sum::<u32>();
+    let food = |f: &dyn Fn(&crate::pits::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.pits)).sum::<f64>();
+    println!(
+        "Storage pits: {} dug, {} fell in and {} filled with water, where {:.0} food rotted. They kept {:.0} from spoiling, and pots {:.0}. Left in them by those who moved on: {:.0}, dug out again {:.0}, found by others {:.0}. Raiders found {} of {} and thieves {} of {}. Pots made for {:.0} food, for {:.0} broken",
+        count(&|t| t.dug),
+        count(&|t| t.fell_in),
+        count(&|t| t.flooded),
+        food(&|t| t.rotted),
+        food(&|t| t.kept[0]),
+        food(&|t| t.kept[1]),
+        food(&|t| t.left),
+        food(&|t| t.back),
+        food(&|t| t.found),
+        count(&|t| t.raiders[0]),
+        count(&|t| t.raiders[0] + t.raiders[1]),
+        count(&|t| t.thieves[0]),
+        count(&|t| t.thieves[0] + t.thieves[1]),
+        food(&|t| t.pots),
+        food(&|t| t.broken)
+    );
+}
+
+/// How ways of sharing food turned out, and what chiefs made of it.
+fn print_lessons(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.lessons) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&crate::lessons::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.lessons)).sum::<f64>();
+    let over: [f64; 3] = std::array::from_fn(|k| sum(&|t| t.changes[k] as f64));
+    println!(
+        "Chiefs changed how food is shared {:.0} times: {:.0} over everybody's hunger, {:.0} over their kin's, {:.0} for being stood up to. {:.0} came to the seat knowing better than to do as they leaned. {:.0}% of their time was spent against their nature",
+        over.iter().sum::<f64>(),
+        over[0],
+        over[1],
+        over[2],
+        sum(&|t| t.forewarned as f64),
+        100.0 * sum(&|t| t.against_nature as f64) / sum(&|t| t.months as f64).max(1.0)
+    );
+    let ways: Vec<String> = Policy::ALL
+        .iter()
+        .map(|&p| {
+            let p = p as usize;
+            let years = sum(&|t| t.years[p] as f64);
+            let like = |k: usize| sum(&|t| t.like[p][k]) / years.max(1.0);
+            format!("{} {years:.0} years, {:.2} {:.2} {:.2}, taken up {:.0} times", Policy::ALL[p].name(), like(0), like(1), like(2), sum(&|t| t.to[p] as f64))
+        })
+        .collect();
+    println!("Years under each way, and how bad they were for everybody's hunger, the chief's kin's and the chief's seat: {}", ways.join("; "));
+}
+
 /// Number of factions with at least two adults, and the size of the largest.
 fn faction_sizes(world: &World, tribe: &crate::world::Tribe) -> (usize, usize) {
     let mut sizes: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
@@ -1483,6 +1758,14 @@ pub fn print_comparison(worlds: &[World]) {
         print_wool_and_dung(worlds);
         print_lactase(worlds);
     }
+    print_makeup(worlds);
+    print_digestion(worlds);
+    print_imitation(worlds);
+    print_lessons(worlds);
+    print_affairs(worlds);
+    print_pits(worlds);
+    print_crops(worlds);
+    print_disasters(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2196,6 +2479,41 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if shady {
         write!(out, ",murders,kidnapped,hostages,staked,gaming_houses,company_workers,slaver_guilds,tolls,smuggled,hired_bands,embezzled,taverns,evenings,feasts,tavern_loans,owed_to_taverns")?;
     }
+    let (varied, bodily) = (worlds.iter().any(|w| w.cfg.climate), worlds.iter().any(|w| w.cfg.physique));
+    if varied {
+        write!(out, ",warmth,hardiness,ill_suited,climate_food")?;
+    }
+    if bodily {
+        write!(out, ",endurance,thrift,work_food")?;
+    }
+    let copies = worlds.iter().any(|w| w.cfg.imitation);
+    if copies {
+        write!(out, ",conformity,views_within,views_between")?;
+    }
+    let learns = worlds.iter().any(|w| w.cfg.lessons);
+    if learns {
+        write!(out, ",sharing_changes,against_nature")?;
+    }
+    let strays = worlds.iter().any(|w| w.cfg.affairs);
+    if strays {
+        write!(out, ",fidelity,lovers,not_his,broken_marriages,disowned")?;
+    }
+    let digs = worlds.iter().any(|w| w.cfg.pits);
+    if digs {
+        write!(out, ",storage_pits,underground,potted")?;
+    }
+    let grows = worlds.iter().any(|w| w.cfg.crop_diversity || w.cfg.blight);
+    if grows {
+        write!(out, ",grain_share,tuber_share,pulse_share,blighted")?;
+    }
+    let struck = worlds.iter().any(|w| w.cfg.disasters);
+    if struck {
+        write!(out, ",drought,disasters,disaster_deaths,remembered")?;
+    }
+    let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
+    if digests {
+        write!(out, ",starch,starch_farmers,tolerance")?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -2294,6 +2612,34 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 write!(out, ",{},{},{},{:.1},{},{},{}", y.murders, y.kidnapped, y.hostages, y.staked, y.gaming_houses, y.company_workers, y.slaver_guilds)?;
                 write!(out, ",{:.1},{},{},{:.1},{},{},{},{:.1},{:.1}", y.tolls, y.smuggled, y.hired_bands, y.embezzled, y.taverns, y.evenings, y.feasts, y.tavern_loans, y.owed_to_taverns)?;
             }
+            if varied {
+                write!(out, ",{:.2},{:.2},{:.3},{:.1}", y.warmth, y.hardiness, y.ill_suited, y.climate_food)?;
+            }
+            if bodily {
+                write!(out, ",{:.2},{:.2},{:.1}", y.endurance, y.thrift, y.work_food)?;
+            }
+            if copies {
+                write!(out, ",{:.2},{:.4},{:.4}", y.conformity, y.views_within, y.views_between)?;
+            }
+            if learns {
+                write!(out, ",{},{:.3}", y.sharing_changes, y.against_nature)?;
+            }
+            if strays {
+                write!(out, ",{:.2},{},{:.4},{},{}", y.fidelity, y.lovers, y.not_his, y.broken_marriages, y.disowned)?;
+            }
+            if digs {
+                write!(out, ",{},{:.3},{:.3}", y.storage_pits, y.underground, y.potted)?;
+            }
+            if grows {
+                let [grain, tubers, pulses] = y.crop_shares;
+                write!(out, ",{grain:.3},{tubers:.3},{pulses:.3},{}", y.blighted)?;
+            }
+            if struck {
+                write!(out, ",{:.3},{},{},{:.3}", y.drought, y.disasters, y.disaster_deaths, y.remembered)?;
+            }
+            if digests {
+                write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;
+            }
             writeln!(out)?;
         }
     }
@@ -2314,6 +2660,17 @@ fn print_founders(world: &World) {
     for (f, (line, blood)) in world.founders.iter().zip(world.founder_shares()) {
         let customs: Vec<String> = culture::NAMES[..customs_held(world.cfg.hierarchy)].iter().zip(f.customs).map(|(n, v)| format!("{n} {v:.2}")).collect();
         println!("{:<13} {:<10} line {:>3.0}%  ancestry {:>3.0}%  {}", f.name, f.family, 100.0 * line, 100.0 * blood, customs.join("  "));
+    }
+    let genes: Vec<Gene> = Gene::ALL.into_iter().filter(|&g| world.counts(g)).collect();
+    if genes.is_empty() {
+        return;
+    }
+    println!("What their bodies were made for at the start, and are in its line of tribes now:");
+    for (root, f) in world.founders.iter().enumerate() {
+        let line = || world.tribes.iter().filter(move |t| world.root_of(t.id) == Some(root)).flat_map(|t| world.tribe_population(t));
+        let any = line().next().is_some();
+        let told: Vec<String> = genes.iter().map(|&g| format!("{} {:.0}{}", g.name(), f.gene_means[g as usize], if any { format!(" > {:.0}", genes::mean(line(), g)) } else { String::new() })).collect();
+        println!("{:<13} {}", f.name, told.join("  "));
     }
 }
 
@@ -2367,6 +2724,9 @@ fn print_winners(worlds: &[World]) {
     }
     for t in Trait::ALL {
         row(t.name(), &|f| f.trait_means[t as usize]);
+    }
+    for g in Gene::ALL.into_iter().filter(|&g| worlds.iter().any(|w| w.counts(g))) {
+        row(g.name(), &|f| f.gene_means[g as usize]);
     }
 }
 

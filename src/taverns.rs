@@ -22,6 +22,7 @@ use crate::brewing;
 use crate::camp;
 use crate::crime;
 use crate::culture;
+use crate::digestion;
 use crate::genes::Trait;
 use crate::sim::SimId;
 use crate::social;
@@ -147,16 +148,20 @@ fn serve(world: &mut World, adults: &[SimId], h: usize, there: &[SimId]) {
         world.sim_mut(keeper).beer -= MALT;
         let paid = if pays { crime::pay(world, id, keeper, COSTS) } else { 0.0 };
         vice::earned(world, h, paid);
+        let (feeds, habit) = digestion::beer(world, world.sim(id));
         let s = world.sim_mut(id);
         let restless = (1.0 + RESTLESS * (s.t(Trait::Ambition) - s.t(Trait::Tradition))).clamp(0.3, 3.0);
-        s.thirst += HABIT * restless * (1.0 - s.thirst);
+        s.thirst += HABIT * restless * habit * (1.0 - s.thirst);
         s.grievance = (s.grievance - CHEERS).max(0.0);
-        s.starvation = (s.starvation - NOURISHES).max(s.starvation.min(-1.0));
+        s.starvation = (s.starvation - NOURISHES * feeds).max(s.starvation.min(-1.0));
         let tally = &mut world.stats.taverns;
         tally.evenings += 1;
         tally.on_credit += !pays as u32;
         tally.paid += paid;
         guests.push(id);
+    }
+    for &id in &guests {
+        digestion::morning_after(world, id);
     }
     guests.shuffle(&mut world.vice_rng);
     let ferocity = world.tribe.customs[culture::FEROCITY];

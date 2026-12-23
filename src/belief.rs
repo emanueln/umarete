@@ -28,6 +28,7 @@
 //! people over years. All that is lost to finding food. What it buys is that
 //! more people can live together as one.
 
+use crate::disasters;
 use crate::bondage;
 use crate::brewing;
 use crate::camp::{self, NO_CAMP};
@@ -851,7 +852,9 @@ pub fn reform_stage(world: &mut World) {
             *people.entry(p).or_default() += 1;
         }
     }
-    let loose = world.tribe.cohesion < LOOSE;
+    // After a disaster people ask what they did wrong.
+    let shaken = disasters::shaken(world);
+    let loose = world.tribe.cohesion < LOOSE || shaken.is_some();
     let prophets: Vec<(SimId, f32)> = world
         .tribe
         .members
@@ -862,10 +865,11 @@ pub fn reform_stage(world: &mut World) {
         .filter(|s| s.norms[culture::FAITH] >= PROPHET && (loose || s.grievance >= PROPHET_GRIEVANCE))
         .map(|s| (s.id, s.norms[culture::FAITH], dissent(&wants(world, s), &old)))
         .filter(|&(.., dissent)| dissent >= DISSENT)
-        .map(|(id, devotion, dissent)| (id, REFORM * devotion * dissent))
+        .map(|(id, devotion, dissent)| (id, REFORM * devotion * dissent * shaken.unwrap_or(1.0)))
         .collect();
     for (prophet, chance) in prophets {
         if world.belief_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
+            world.stats.disasters.prophets += shaken.is_some() as u32;
             preach(world, prophet, &old);
             return;
         }
