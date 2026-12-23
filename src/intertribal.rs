@@ -17,6 +17,7 @@ use crate::belief;
 use crate::culture::{self, Customs};
 use crate::{bandits, bosses, crews, outcasts, specialists, tribute, turf, warbands, writing};
 use crate::{exchange, farm, herds, life, marriage, mining, politics};
+use crate::mercenaries;
 use crate::nobility;
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
@@ -942,6 +943,10 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
         _ => Vec::new(),
     };
     party.extend(levied.iter().flat_map(|x| &x.fighters));
+    // Those who fight for pay have no part in what is carried off.
+    let own = party.clone();
+    let hired = mercenaries::hire(world, a, leader, their_id, Some(plan.odds(tribute::power(world, &levied), 0.0)), &party);
+    party.extend(hired.iter().flat_map(|x| &x.fighters));
 
     // A raid falls on one camp, the best stocked. Those camped elsewhere may
     // hear of it too late.
@@ -975,8 +980,17 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
     };
     let helpers = tribute::defenders(world, my_id, b, battlefield);
     // Whoever refused to come, on either side, frightens nobody.
-    let actual_odds = plan.odds(tribute::power(world, &levied), tribute::power(world, &helpers));
+    let actual_odds = plan.odds(tribute::power(world, &levied) + tribute::power(world, hired.as_slice()), tribute::power(world, &helpers));
     defenders.extend(helpers.iter().flat_map(|x| &x.fighters));
+    // A raid is over before anyone could be sent for.
+    let paid_to_defend = match world.tribes[b].chief {
+        Some(chief) if !matches!(attack, Attack::Raid) => {
+            let taken: Vec<SimId> = party.iter().chain(&defenders).copied().collect();
+            mercenaries::hire(world, b, chief, my_id, None, &taken)
+        }
+        _ => None,
+    };
+    defenders.extend(paid_to_defend.iter().flat_map(|x| &x.fighters));
     let avg_power = |side: &[SimId]| {
         if side.is_empty() { 0.0 } else { side.iter().map(|&id| world.sim(id).combat_power(world)).sum::<f32>() / side.len() as f32 }
     };
@@ -996,6 +1010,9 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
     world.stats.nobility.far_raids += (world.cfg.horses && far) as u32;
     let won = battle(world, &party, &defenders, (customs[culture::FEROCITY], their_ferocity), zeal, (def_fort, battlefield.map_or(1.0, |c| world.land.high_ground(c)) * river_line(world, a, battlefield), battlefield), "in battle");
     let beside = beside + if won { &ours } else { &theirs };
+    mercenaries::served(world, &hired, won);
+    mercenaries::served(world, &paid_to_defend, !won);
+    let party = own;
     tribute::served(world, my_id, &levied);
     tribute::served(world, their_id, &helpers);
     if def_fort >= 0.5 {

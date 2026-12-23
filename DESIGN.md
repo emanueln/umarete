@@ -1005,7 +1005,8 @@ change faith up to 1.5 times as readily if they already agree with what it
 teaches, and only half as readily if they disagree with all of it.
 
 **Taboos**: every faith forbids one thing: **big game**, **small game**, **wild
-plants**, or touching a **sacred grove**. A food taboo takes up to 70% of the
+plants**, touching a **sacred grove**, or, once there is any, **beer** (see Beer, taverns
+and credit). A food taboo takes up to 70% of the
 time a tribe would give that source (0.7 times the taboo custom). Only half of it
 goes to the other sources and the rest is lost, so the people bring home less and
 the forbidden stock is left standing. A tribe with a taboo custom of at least 0.3
@@ -1523,10 +1524,10 @@ wives nor his limit on them (see Bondage).
 ## Technology
 
 Techniques are known by individuals, not tribes (each person's `Knowledge` is a
-`u64`, one bit per technique). There are 34: nine at
+`u64`, one bit per technique). There are 35: nine at
 the hunter-gatherer level, two that make farming possible, animal husbandry, three heavy war
 crafts built over months of free time, camp fortifications, writing,
-sanitation, boats, coinage, copperworking, saltmaking, horsemanship, chariotry
+sanitation, boats, coinage, brewing, copperworking, saltmaking, horsemanship, chariotry
 and nine advanced techniques that build on these. Boats and the water mill exist only on a terrain
 map, coinage only with guilds on, and copperworking and saltmaking only with
 mining on (see Mining, metallurgy and salt), the two horse crafts only with
@@ -1576,6 +1577,7 @@ from the land itself.
 | boats | | Crosses straits of 1 or 2 parcels once enough of the tribe knows it, and goes faster along rivers. Worked out only on a coast (3x as likely) or by a river (see Terrain, hex map and rivers) |
 | water mill | wheel, grinding stone | Advanced, not a learned craft; 1.5x as likely to be worked out by someone camped on a river. A mill built on a riverbank saves field labour and adds grain (see Terrain, hex map and rivers) |
 | coinage | | Coins to pay with. Worked out only in a tribe with a market, sooner with writing, metalwork and silver or copper in hand (see Coinage, guilds and merchant houses) |
+| brewing | cultivation, pottery | Beer from grain to spare, for taverns, feasts and trade (see Beer, taverns and credit). Worked out only by those with grain, soon after they have pots |
 | copperworking | grinding stone, controlled fire | Copper and tin can be mined, and silver. Copper weapons (`CopperWeapon`), heavy war gear (2.5 months free time, 0.9 food): +30% combat power while held, by anyone. Learned craft |
 | saltmaking | controlled fire | Salt can be dug or panned; salted food keeps (see Mining, metallurgy and salt) |
 | horsemanship | animal husbandry | The sim can ride, and use a chariot. Households catch wild horses and riders fight mounted (see Horses and chariots) |
@@ -2934,8 +2936,8 @@ scribes, records, titles, sales, land tax or land disputes.
 
 ## Crime
 
-Two things are crimes: **theft**, and hurting or killing someone over a
-**grudge**. There is no gene for either. Quarrels over land also go before a
+Two things are the oldest crimes: **theft**, and hurting or killing someone over a
+**grudge**. Murder, kidnapping, fraud at games and theft at court came later (below). There is no gene for either. Quarrels over land also go before a
 judge (below).
 
 ### Land disputes
@@ -3160,6 +3162,91 @@ by the strongest.
 
 `--no-turf` has gangs leave each other alone.
 
+### Murder
+
+Violence (below) is between people who hate each other. **Murder** (`murder.rs`) is
+done in secret for what there is to gain, and is much rarer: with everything to gain
+and nothing to hold them back, someone tries in 3% of months. What may tempt them:
+
+- an **inheritance** of 4 months of food or more that would come to them, family
+  thought of only 0.3 times as readily as others;
+- the **chief's seat**, for someone of ambition 65 or more who is next in line or
+  leads 2 others;
+- a **purse** of 2 coin or more;
+- a **debt**, from a game or at a tavern (below);
+- a **grudge** of 0.45 or more against someone they couldn't beat;
+- a **rival**: another master of the same trade, another boss, another head as strong.
+
+Greed drives it (or, for a debt or a grudge, ruthlessness of at least 0.3), and kinship,
+loyalty and the fear of being caught hold it back. Whoever can pay 2 months of food may
+**have it done** over a grudge, a rival or the chief's seat, and is 5 times as ready to
+as to do it themselves. They go to a crime boss, who keeps 60% and sends one
+of the gang, or to anyone hard enough.
+
+It works 65% of the time, 15% more often with **poison** (which takes physic, or
+herbal medicine and healing skill of 0.35), and 8% less for each guard, down to 32%
+less. When it fails the victim knows who came, and may kill them. When it works, people
+ask **who gained by it**, and may well blame the wrong one. A hired killer who is
+caught may give away who sent them, and a boss who paid. `--no-murder` turns it off.
+
+### Kidnapping
+
+A gang of 2 besides its boss, or a band of outcasts or bandits, may carry someone off
+(`kidnap.rs`), up to 15% of months by their leader's greed and their hunger.
+
+- **For a ransom**: a child from 5 up, a spouse or a sibling of someone with 5 months
+  of food or coin or more, at home or in a tribe nearby. They ask for 40% of what the
+  family has, at most 10, and 10% less each month. The family pays sooner the more
+  they care, or gathers people and fights to free them. After 5 months someone nobody
+  paid for is let go, sold or, if grown, now and then killed.
+- **To sell**: someone poorer, always outside their own people, at 0.7 of the usual
+  price: to slavers, a house of company, or a household whose customs allow it.
+
+Only grown people are sold or killed; children are let go. Being seen at it is
+likelier than for theft, and between tribes it sours relations. `--no-kidnapping`
+turns it off. Kidnappings need crews or outcasts, and sales need bondage.
+
+### Games
+
+In a village, at a market, or where 12 grown people have gathered, people **play** for
+food and coin (`vice.rs`). They keep 3 months back, and one more for each young child.
+Playing makes a **habit** of it (`Sim::habit`), faster for the ambitious who care
+little for tradition, and it fades by 4% a month. From 0.4 on someone also plays on
+**credit**, up to 4 months of food. After 6 months whoever they owe has them bound to
+work it off (from 1.5, see Bondage) or beaten. The grasping cheat, and are sometimes
+caught at it. Someone who has lost everything steals more readily.
+
+A gang boss, or anyone grasping with 3 months of food put by, may open a **gaming
+house**, which keeps 10% of the stakes. `--no-gambling` turns games off.
+
+### Company
+
+Once a tribe has coins, grown people with nothing may **sell their company** to those
+with something to spare, for 0.25 months of food each time. Nobody under eighteen has
+any part in it, on either side. It feeds them, but it costs them their name where
+custom is harsh and may get them whipped or beaten there, passes sickness on and leads
+to children whose father nobody can name. A spouse who finds out bears a grudge.
+Selling company stands or falls with coins for now (`vice::has_company`).
+
+A **house of company** keeps 30% or more of the fee and is safer than the lane. Its
+keeper may buy slaves and put them to work there, for nothing: they hate the keeper
+more each month, and run when they can. Under harsh customs a chief has houses shut
+and fines the keeper 40% of what they have; other chiefs take 10% of what comes in.
+A house with a gang behind it is shut half as often. `--no-prostitution` turns this off.
+
+### Thieves at court
+
+Whoever lives off a chief is near all the chief has: scribes, priests, smiths and
+fighters, and the grown family at the same hearth (`court.rs`). The grasping and the
+aggrieved help themselves to up to 5% of it at a time, and at most 1.5, if the chief
+has 4 or more. The likeliest does so in 10% of months. Scribes do so more, and hide it.
+
+What someone has taken adds up, and the more it is, the likelier it **comes out**:
+sooner to a clever chief or one with an honest scribe. Some hear of it in time and flee
+the tribe with what they have (35%). Otherwise the chief has someone tried for all of it
+at once, a quarter of the time the wrong one. The guilty lose their office and are
+sentenced harder than a common thief. `--no-embezzlement` turns it off.
+
 ### Grudges and violence
 
 People hold **grudges** against someone in particular: a thief who got away with
@@ -3220,6 +3307,77 @@ under a chief and 0.13 without one, though time without a chief is rare. People 
 ever attacked someone raised fewer children than those who never did (3.4 against 3.6).
 
 `--no-crime` turns off theft and violence alike for experiments.
+
+The report has a line each for `Murders:`, `Kidnappings:`, `Games:`, `Company for sale:`
+and `Thieves at court:`, and `--csv` adds `murders`, `kidnapped`, `hostages`, `staked`,
+`gaming_houses`, `company_houses`, `company_workers` and `embezzled`. All of this,
+slavers, tolls, mercenaries and beer included, draws from one stream of its own
+(`World::vice_rng`), so that switching all of it off gives the worlds there were
+before it.
+
+## Beer, taverns and credit
+
+### Beer
+
+Whoever knows cultivation and pottery and has grain to spare soon finds out how to
+**brew** (`Tech::Brewing`, `brewing.rs`). Beer is made of grain nobody needs: what a
+household has beyond 3 months and its seed, or a head has in store beyond 3 months for
+all who live from it. It is worth 1.7 times the grain, and 3% goes sour each month. In
+each camp one person who can brew keeps 1.5 to sell. Keepers of taverns and chiefs who have
+none buy it from other camps, one month's grain at a time, and merchant houses carry
+it like ore.
+
+**Feasts.** In the 4 months after the harvest a chief with beer enough (0.06 for each
+of at least 8 guests) may have everyone in to drink, once a year. Guests lose 0.12 of
+grievance and 30% of any grudge against the chief, and up to 2 friendly tribes who are
+asked think better of them (0.04). Only a chief of ambition 65 or more feasts when a
+quarter of the people's food is lacking, and the hungry hold it against them.
+
+**Faith.** Once anyone in the world brews, a new or reformed faith may forbid beer
+(`Taboo::Drink`, see Belief). Its people drink 40% less, up to not at all as the
+taboo custom rises. They don't brew or keep taverns, their chiefs shut taverns and
+give no feasts, and each year they think up to 0.05 less of neighbours who drink.
+
+### Taverns
+
+In a village, at a market or at a gathering, someone who can brew, has 5 months of
+grain and could count on 8 guests may open a **tavern** (`taverns.rs`). Each month 20% of
+grown people come by, and more the more they have come to need it (`Sim::thirst`). They
+pay 0.08 months of food for beer from 0.05 of grain. It takes 0.04 off their grievances,
+and guests who sit together often drink on an old grudge (20% less of it). Now and then
+they fight instead. Someone who drinks as hard as can be does 25% less work. A tavern
+makes games and company in the place 1.25 times as common, and its keeper is the first
+to open a back room for either. Harsh chiefs shut taverns only a fifth as often as
+other houses.
+
+### The innkeeper's credit
+
+A tavern's keeper has grain in the house and knows everybody, so a village borrows
+there (`tabs.rs`). A network feeds its own on credit (see Food) and merchant houses
+sell to the rich on it, but the innkeeper lends to anybody.
+
+- **What for**: a drink, up to 0.6 in all; up to 1 month of food at a time for a
+  household that has run out; and up to 1.6 of seed in the month before sowing.
+- **How much**: up to 1.5 months of food and 0.6 for each plot, as far as 5, times
+  their good name (infamy, loyalty), and half as much again if the keeper can write.
+- **At what price**: a quarter on top, and 20% more for every year. Kin pay neither.
+
+Debtors pay whatever grain they have beyond a month's food and their seed, so mostly
+at the harvest, and that is what the keeper brews from next. After 15 months:
+
+1. their **patron** pays for them out of the store, and is owed it instead;
+2. the keeper takes a **plot** for every 3 owed, from 1.5 on, but never their last;
+3. someone who still owes 2 or more is **bound** to work it off (see Bondage), unless
+   the chief of a tribe of equals lets them off;
+4. after 36 months the keeper gives up, tells everyone (0.15 infamy) and bears a grudge.
+
+A widow or widower owes what the dead owed, and a keeper's eldest or spouse collects
+what the dead was due. A debtor who can't pay may see to it that the keeper is dead
+(see Murder).
+
+`--no-brewing` turns off all of this. The report has the lines `Taverns:`, `Tabs:` and
+`Beer:`, and `--csv` adds `taverns`, `evenings`, `feasts`, `tavern_loans` (so far) and
+`owed_to_taverns` (now).
 
 ## Trade, roads and markets
 
@@ -3312,6 +3470,23 @@ at the other end, which can spread sickness (see Sickness). Gifts and the price
 of a slave are carried by porters like any others, the giver or seller first if
 fit; with nobody fit to go there is no gift and no sale. Someone who dies on the
 way with a gift gets no prestige or credit for it.
+
+### Tolls and smuggling
+
+Where a track or road crosses the land of a chiefdom, its chief asks a **toll** of
+barter and merchandise (`tolls.rs`): 3% to 15% of the food, goods and coin, the more
+the less generous the chief is. Friends pay less, those tied by tribute nothing, and
+gifts, tribute and slaves pass free. A load that no longer pays stays at home, so a
+dear road is walked less and grows over.
+
+The grasping would rather **smuggle**: they leave the road, which tires them (0.02
+months of food), and are likelier to when a gang whose boss lives there shows them the
+way for 30% of what they save. The chief's people catch 12% of them, more in a
+close-knit tribe with a watch and fighters, and half as many with a guide. They lose
+half of what they carry and some of their name, and are beaten where custom is harsh.
+
+`--no-tolls` turns it off. The report has a `Tolls:` line, and `--csv` adds `tolls` and
+`smuggled`.
 
 `World::stats.trade` counts journeys, food and goods traded, food lost, deals
 abroad and at markets, tracks and roads, detours, journeys called off or
@@ -3484,6 +3659,19 @@ debtor is of another tribe.
 
 A house with under 1 coin asks each member for another 60% of theirs; if chest
 and loans still come to less than 1, it has a 5% monthly chance to disband.
+
+### Slavers
+
+In a market town with coins, where custom favours slavery (0.45 or more) and few hold
+that all are equal, those who own people or are grasping enough may found a **slavers'
+guild** (`slavers.rs`), with 1 coin or more. They buy people from owners in need, from
+gangs and from bandits, at 0.7 of the usual price, and hunt for others in tribes within 6
+steps that are no friends of theirs, with up to 3 hired hands: 2 at most are caught at
+a time, and one of the hunters who are seen may be killed. They sell up to 6 people at
+1.2 times the usual price, or 1.4 to a house of company, and share out 30% of it. The
+people they have to sell are the master's slaves like any other, and may run or rise.
+A guild is broken up when customs turn (below 0.35). `--no-slavers` turns it off; the
+report has a `Slavers:` line and `--csv` adds `slaver_guilds`.
 
 ### All guilds
 
@@ -3928,6 +4116,15 @@ ambitious one. If it wins, the leader takes the chief's seat. If it loses it kee
 land to **settle**, becoming a people like any other band. Bands don't join a
 neighbour while they have taken something and stopped someone within the year.
 
+**For hire.** Whoever leads an attack on another tribe, and a chief defending land,
+may pay a band of 3 or more within 6 steps, or a gang at home, to fight on their side
+(`mercenaries.rs`): 0.5 and 0.3 for each of them, in coin or food, if they have twice
+that. An attacker does so up to 60% of the time, less the better the odds, a defender
+40%. **Mercenaries** fight and die like anyone, but take no captives or land. The most
+grasping leaders take the pay and stay away 20% of the time, which costs them their
+name. Those they fought hold it against the band. `--no-mercenaries` turns it off. The
+report has a `Mercenaries:` line and `--csv` adds `hired_bands`.
+
 Forming a band, a first or large toll, ambushes, safe passage, clearing, shelter,
 turf fights and takeovers are chronicled. `World::stats.bandits` counts them,
 with recruits, loot, deaths and settlements.
@@ -4019,7 +4216,9 @@ stopped, crossed blades in a red ring mark a fight and a brown coin a toll (not
 when playing at the fastest speed). The **Bandits** panel, which can be folded
 away, lists each band with its leader, where it hides, its size, whether a boss
 shelters it, and its ambushes, tolls and food taken. Clicking one picks it out on
-the map and shows the annals of its leader. A tribe's card has a **Trade** row
+the map and shows the annals of its leader. A tribe's card has a **Vices** row (houses
+and people who sell their company), **Held for ransom**, **Taverns** with what people owe
+their keepers, **Tolls** in a year, a **Trade** row
 (markets, and parcels with a road or track) and, for bandits, a **Hideout** row.
 A parcel's description says if a road or track crosses it, whether it holds a
 market or bandits, and how often loads passed through that month.

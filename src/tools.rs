@@ -387,7 +387,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // What these worlds came to before anyone had metal tools (at 5221805).
         for (farming_tribes, was) in [(0, 0x277e_f49b_u32), (4, 0x9308_8db5)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, metal_tools: false, steel: false, lasting_metal: false, murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, ..Config::default() }, 5);
+            let mut w = World::new(Config { years: 40, farming_tribes, metal_tools: false, steel: false, lasting_metal: false, ..Config::default().lawful() }, 5);
             let untouched = w.tools_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "{farming_tribes} farming tribes: {:08x}", w.fingerprint());
@@ -670,7 +670,7 @@ mod tests {
             w.run();
             w
         };
-        let w = run();
+        let (w, again) = rayon::join(run, run);
         let t = &w.stats.tools;
         let held = count(w.population());
         for k in 0..TIERS.len() {
@@ -681,13 +681,12 @@ mod tests {
         assert!(equipped(&w)[0] > 0.1, "ordinary farmers have them");
         let last = w.stats.yearly.last().unwrap();
         assert_eq!((last.tools_forged, last.tools_held, last.tooled), (t.forged, held, equipped(&w)));
-        let again = run();
         assert_eq!((w.fingerprint(), t), (again.fingerprint(), &again.stats.tools));
     }
 
     #[test]
     fn steel_goes_into_tools_as_well_once_someone_works_it_out() {
-        let mut w = World::new(Config { years: 105, farming_tribes: 4, murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, ..Config::default() }, 16);
+        let mut w = World::new(Config { years: 105, farming_tribes: 4, ..Config::default().lawful() }, 16);
         w.run();
         let found = w.stats.first_invented[Tech::Steelworking as usize].as_ref().expect("steel by now").0;
         let years = &w.stats.yearly;

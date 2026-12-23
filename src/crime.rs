@@ -104,6 +104,8 @@ const BEATING_PRICE: f32 = 1.0;
 pub const BLOOD_PRICE: f32 = 6.0;
 /// How much harder than custom a killing is punished than a theft.
 const KILLING_SEVERITY: f32 = 0.25;
+/// The same for robbing a chief whose bread one eats.
+const TREACHERY: f32 = 0.1;
 /// Extra chance of being seen robbing a field right by its owner's camp. It
 /// falls with every step between the two.
 const FIELD_WATCH: f32 = 0.4;
@@ -138,6 +140,8 @@ pub(crate) enum Deed {
     Attempt,
     /// Carrying someone off, or trying to.
     Abduction,
+    /// So much food's worth out of a chief's store, a little at a time (see `court`).
+    Skimmed(f32),
     /// These very plots of another household's, claimed as their own (see `writing`).
     Land(farm::Field),
 }
@@ -154,6 +158,7 @@ impl Deed {
             Deed::Killing => "murder",
             Deed::Attempt => "trying to murder someone",
             Deed::Abduction => "carrying someone off",
+            Deed::Skimmed(_) => "robbing the chief",
             Deed::Land(_) => "taking another's field",
         }
     }
@@ -556,7 +561,7 @@ fn take(world: &mut World, offence: &Offence) -> f32 {
             farm::pass_on(world, offence.victim, offence.culprit, piece);
             0.0
         }
-        Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction => unreachable!("not a theft"),
+        Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Skimmed(_) => unreachable!("not a theft"),
     }
 }
 
@@ -653,6 +658,11 @@ pub(crate) fn pay(world: &mut World, from: SimId, to: SimId, sum: f32) -> f32 {
 /// Someone who was caught at it, or given away, answers for what they did.
 pub(crate) fn denounce(world: &mut World, culprit: SimId, victim: SimId, deed: Deed) -> Verdict {
     accuse(world, &Offence { culprit, victim, deed, noticed: 1.0, exposed: 0.0 }, culprit, TESTIMONY)
+}
+
+/// Someone is accused of what `culprit` did, on no more than suspicion.
+pub(crate) fn suspected(world: &mut World, culprit: SimId, accused: SimId, victim: SimId, deed: Deed) -> Verdict {
+    accuse(world, &Offence { culprit, victim, deed, noticed: 1.0, exposed: 0.0 }, accused, SUSPICION)
 }
 
 /// A witness may name the thief. Otherwise a victim who misses something may
@@ -896,7 +906,13 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
     world.stats.wrongful_convictions += (accused != offence.culprit) as u32;
     let (j, a) = (world.sim(judge), world.sim(accused));
     let kin = if social::close_kin(j, a) { social::kin_bias(j) } else { 0.0 };
-    let deed = if matches!(offence.deed, Deed::Killing | Deed::Attempt | Deed::Abduction) { KILLING_SEVERITY } else { 0.0 };
+    let deed = if matches!(offence.deed, Deed::Killing | Deed::Attempt | Deed::Abduction) {
+        KILLING_SEVERITY
+    } else if matches!(offence.deed, Deed::Skimmed(_)) {
+        TREACHERY
+    } else {
+        0.0
+    };
     let custom = (world.tribe.customs[culture::HARSHNESS] + deed) * (1.0 - 0.5 * kin) + RECORD_SEVERITY * a.infamy;
     let severity = custom + world.rng.gen_range(-LEEWAY..=LEEWAY);
     // Nobody is driven out or put to death over a boundary.
@@ -963,7 +979,7 @@ pub(crate) fn sentence(world: &mut World, thief: SimId, victim: SimId, deed: Dee
 /// when both belong to the same network.
 fn repay(world: &mut World, accused: SimId, offence: &Offence) -> f32 {
     let mut owed = match offence.deed {
-        Deed::Food(food) | Deed::Grain(food) | Deed::Crops { food, .. } => food,
+        Deed::Food(food) | Deed::Grain(food) | Deed::Crops { food, .. } | Deed::Skimmed(food) => food,
         Deed::Beating | Deed::Attempt | Deed::Abduction => BEATING_PRICE,
         Deed::Killing => BLOOD_PRICE,
         Deed::Land(piece) => {

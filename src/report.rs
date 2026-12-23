@@ -462,7 +462,7 @@ pub fn print_run(world: &World) {
     );
     println!("Commissions: {} goods made for payers ({} food in wages)", s.commissions, s.commission_wages);
     println!("{:<20}{:>9}{:>14}{:>8}  first invented", "technique", "invented", "adults know", "tribes");
-    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water()) && (world.cfg.guilds || t != Tech::Coinage) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || crate::mining::on(world)) && (world.cfg.horses || !t.needs_horses()) && (t != Tech::Steelworking || steel::on(world))) {
+    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water()) && (world.cfg.guilds || t != Tech::Coinage) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || crate::mining::on(world)) && (world.cfg.horses || !t.needs_horses()) && (t != Tech::Steelworking || steel::on(world)) && (t != Tech::Brewing || crate::brewing::on(world))) {
         let knowers = adults.iter().filter(|s| tech::knows(s.knows, t)).count() as u32;
         let tribes = world
             .tribes
@@ -785,6 +785,51 @@ fn underworld(world: &World) {
             t.sold,
             t.sales,
             t.to_houses
+        );
+    }
+    if crate::brewing::on(world) {
+        let t = &s.taverns;
+        println!(
+            "Taverns: {} opened, {} shut by a chief, {} now; {} months of evenings, {} of them on credit, paid {:.0} food; {} brawls, {} quarrels made up",
+            v.opened[2],
+            v.shut[2],
+            now(vice::Trade::Tavern),
+            t.evenings,
+            t.on_credit,
+            t.paid,
+            t.brawls,
+            t.made_up
+        );
+        let t = &s.tabs;
+        println!(
+            "Tabs: innkeepers lent {:.0} food, {} times to the hungry and {} times as seed, and got {:.0} back, {:.0} of it from the debtors' patrons; for what people couldn't pay they took {} plots and {} people, {} more were let off, and {} tabs for {:.0} food were never paid; one was owed {:.0}",
+            t.lent, t.meals, t.seed, t.repaid, t.vouched, t.plots, t.bound, t.let_off, t.written_off, t.lost, t.most
+        );
+        let t = &s.brewing;
+        println!(
+            "Beer: {:.0} food was brewed and {:.0} of it sold abroad; chiefs gave {} feasts to {} guests, {} of them in lean years, and asked {} chiefs of friends",
+            t.brewed, t.sold, t.feasts, t.guests, t.lean, t.friends
+        );
+    }
+    if crate::tolls::on(world) {
+        let t = &s.tolls;
+        println!(
+            "Tolls: {} chiefs took {:.0} food from {} journeys; {} went around them ({} with a gang's help, for {:.0} food) and saved {:.0} food, {} were caught and lost {:.0}",
+            t.chiefs, t.taken, t.paid, t.smuggled, t.guided, t.cuts, t.saved, t.caught, t.seized
+        );
+    }
+    if crate::mercenaries::on(world) {
+        let t = &s.mercenaries;
+        println!(
+            "Mercenaries: bands were hired {} times to attack and {} to defend, {} of them gangs from home, for {:.0} food; {} fighters came, {} died, and their side won {} times; {} took the pay and never came",
+            t.attacks, t.defences, t.gangs, t.pay, t.fighters, t.dead, t.won, t.betrayals
+        );
+    }
+    if crate::court::on(world) {
+        let t = &s.court;
+        println!(
+            "Thieves at court: {} people stole from their chief, {} times and {:.0} food in all; it came out {} times: {} were convicted, {} fled, {} got off, and {} times someone else paid for it",
+            t.thieves, t.times, t.taken, t.found_out, t.convicted, t.fled, t.let_off, t.framed
         );
     }
 }
@@ -1427,7 +1472,7 @@ pub fn print_comparison(worlds: &[World]) {
     }
     let advanced = worlds.iter().any(|w| w.cfg.advanced_tech);
     let sea = worlds.iter().any(|w| w.cfg.terrain);
-    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water()) && (t != Tech::Coinage || worlds.iter().any(|w| w.cfg.guilds)) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || worlds.iter().any(crate::mining::on)) && (!t.needs_horses() || worlds.iter().any(|w| w.cfg.horses)) && (t != Tech::Steelworking || worlds.iter().any(steel::on))).count();
+    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water()) && (t != Tech::Coinage || worlds.iter().any(|w| w.cfg.guilds)) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || worlds.iter().any(crate::mining::on)) && (!t.needs_horses() || worlds.iter().any(|w| w.cfg.horses)) && (t != Tech::Steelworking || worlds.iter().any(steel::on)) && (t != Tech::Brewing || worlds.iter().any(crate::brewing::on))).count();
     println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food and ancest the honour paid to the dead, taboo how strictly taboos are kept and faith how devout people are (0 to 1, by population).", techs);
     if worlds.iter().any(|w| w.cfg.camps) {
         print_moves(worlds);
@@ -2147,7 +2192,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     }
     let shady = worlds.iter().any(|w| w.cfg.murder || w.cfg.kidnapping || w.cfg.gambling || w.cfg.prostitution || w.cfg.slavers);
     if shady {
-        write!(out, ",murders,kidnapped,hostages,staked,gaming_houses,company_houses,company_workers,slaver_guilds")?;
+        write!(out, ",murders,kidnapped,hostages,staked,gaming_houses,company_houses,company_workers,slaver_guilds,tolls,smuggled,hired_bands,embezzled,taverns,evenings,feasts,tavern_loans,owed_to_taverns")?;
     }
     writeln!(out)?;
     for w in worlds {
@@ -2245,6 +2290,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if shady {
                 write!(out, ",{},{},{},{:.1},{},{},{},{}", y.murders, y.kidnapped, y.hostages, y.staked, y.gaming_houses, y.company_houses, y.company_workers, y.slaver_guilds)?;
+                write!(out, ",{:.1},{},{},{:.1},{},{},{},{:.1},{:.1}", y.tolls, y.smuggled, y.hired_bands, y.embezzled, y.taverns, y.evenings, y.feasts, y.tavern_loans, y.owed_to_taverns)?;
             }
             writeln!(out)?;
         }

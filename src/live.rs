@@ -24,6 +24,7 @@ use crate::sim::{Sim, SimId};
 use crate::specialists::{self, Role};
 use crate::steel;
 use crate::tech::{self, Artifact, Tech};
+use crate::tolls;
 use crate::tools;
 use crate::trade;
 use crate::urban::{self, Tier};
@@ -93,6 +94,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
             && (world.cfg.horses || !k.needs_horses())
             && (world.cfg.mining || !matches!(k, Tech::Copperworking | Tech::Saltmaking))
             && (steel::on(world) || k != Tech::Steelworking)
+            && (world.cfg.brewing || k != Tech::Brewing)
             && (5 * n >= adults.len().max(1) || k.is_learned() && n > 0)
     });
     let branch = world.lineage.iter().find(|b| b.id == t.id);
@@ -157,8 +159,9 @@ fn tribe(world: &World, t: &Tribe) -> String {
     // What the tribe speaks, and who in it speaks otherwise.
     let tongue = if world.cfg.tongues { names::family_name_of(t.language.family) } else { "" };
     let tongues = minority_tongues(world, t.language.family, &people);
+    let shady = format!("[{},{},{},{}]", kept(vice::Trade::Gaming), kept(vice::Trade::Company), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"resources\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1},\"resources\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -200,10 +203,21 @@ fn tribe(world: &World, t: &Tribe) -> String {
         // Metal tools, the worst first, as `[metal, sets]` for those there are any of.
         list(tools::TIERS.iter().zip(tools::count(people.iter().copied())).filter(|x| tools::on(world) && x.1 > 0), |(tier, n)| format!("[{},{n}]", text(tier.name))),
         // Houses for games and for company, people who sell theirs, and those held for a ransom.
-        format!("[{},{},{},{}]", kept(vice::Trade::Gaming), kept(vice::Trade::Company), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id)),
+        shady,
+        // Taverns, those who owe their keepers, and how much, in months of food.
+        inns(world, t),
+        // What the chief takes in tolls in a year.
+        tolls::yearly(world, t.id),
         // Ore and salt put by, as `[copper, tin, iron, silver, salt]`.
         list(t.resources.iter().filter(|_| world.cfg.mining), |r| format!("{r:.1}"))
     )
+}
+
+/// Taverns in a tribe, as `[houses, people who owe their keepers, months of food owed]`.
+fn inns(world: &World, t: &Tribe) -> String {
+    let houses = world.houses.iter().filter(|h| h.closed.is_none() && h.tribe == t.id && h.trade == vice::Trade::Tavern).count();
+    let tabs: Vec<&crate::tabs::Tab> = world.tabs.iter().filter(|x| world.sim(x.keeper).tribe == t.id).collect();
+    format!("[{houses},{},{:.0}]", tabs.len(), tabs.iter().map(|x| x.owed).fold(0.0f32, |a, b| a + b))
 }
 
 /// The horses these people keep and the chariots they have, none where horses
@@ -1031,5 +1045,17 @@ mod tests {
         w.sim_mut(id).knows = tech::with(&[Tech::Writing, Tech::Nets]);
         let shown = tribe(&w, &w.tribes[0]);
         assert!(shown.contains("\"knows\":[\"writing\"]"), "{shown}");
+    }
+
+    #[test]
+    fn a_people_shows_its_taverns_and_tolls() {
+        use crate::{tabs::Tab, vice::{House, Trade}};
+        let mut w = World::new(Config { years: 1, ..Config::default() }, 3);
+        let (id, m) = (w.tribes[0].id, w.tribes[0].members.clone());
+        assert!(tribe(&w, &w.tribes[0]).contains("\"inns\":[0,0,0],\"tolls\":0.0,"));
+        w.houses.push(House { trade: Trade::Tavern, keeper: m[0], tribe: id, cell: 0, opened: 0, closed: None, takings: 0.0, last: 0 });
+        w.tabs = vec![Tab { debtor: m[1], keeper: m[0], owed: 2.0, since: 0 }, Tab { debtor: m[2], keeper: m[0], owed: 1.0, since: 0 }];
+        w.toll_takings.insert(id, 7.0);
+        assert!(tribe(&w, &w.tribes[0]).contains("\"inns\":[1,2,3],\"tolls\":7.0,"));
     }
 }

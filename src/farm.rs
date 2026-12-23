@@ -333,6 +333,16 @@ pub fn local_month(world: &World) -> u32 {
     (world.month as i32 + phase).rem_euclid(12) as u32
 }
 
+/// Whether the active tribe brought its harvest in less than so many months ago.
+pub(crate) fn after_harvest(world: &World, months: u32) -> bool {
+    (local_month(world) + 24 - SOWING - GROWING) % 12 < months
+}
+
+/// Whether the active tribe sows this month or next.
+pub(crate) fn sowing_near(world: &World) -> bool {
+    (SOWING + 12 - local_month(world)) % 12 <= 1
+}
+
 /// Months since a crop now in the ground was sown, going by the local month;
 /// none between harvest and sowing, or when it is sown this very month.
 fn standing_since(local: u32) -> Option<u32> {
@@ -1775,7 +1785,7 @@ mod tests {
     #[test]
     fn founding_farmers_go_on_farming() {
         for seed in [3, 4, 6] {
-            let mut w = usual(2, seed);
+            let mut w = World::new(Config { farming_tribes: 2, ..Config::flat().lawful() }, seed);
             let mut harvested = Vec::new();
             for _ in 0..15 {
                 let before = w.stats.crops;

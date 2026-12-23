@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech;
 use crate::guard;
-use crate::{ancestors, bandits, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, guilds, herds, intertribal, kidnap, life, mining, murder, nobility, politics, slavers, specialists, steel, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{ancestors, bandits, belief, bondage, brewing, camp, court, crime, culture, diet, disease, exchange, farm, food, guilds, herds, intertribal, kidnap, life, mercenaries, mining, murder, nobility, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -185,6 +185,17 @@ pub struct Config {
     /// Whether there are guilds that buy, hunt and sell slaves (see `slavers`).
     /// Needs bondage and guilds.
     pub slavers: bool,
+    /// Whether chiefs take a toll of the trade over their land, and some smuggle past
+    /// them (see `tolls`). Needs trade.
+    pub tolls: bool,
+    /// Whether bandits, outcasts and gangs can be paid to fight in other people's
+    /// wars (see `mercenaries`). Needs crews.
+    pub mercenaries: bool,
+    /// Whether those at a chief's court steal from them (see `court`). Needs crime.
+    pub embezzlement: bool,
+    /// Whether people brew beer and drink it in taverns (see `taverns`). Comes to
+    /// nothing without advanced techniques.
+    pub brewing: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -339,6 +350,10 @@ impl Config {
             gambling: false,
             prostitution: false,
             slavers: false,
+            tolls: false,
+            mercenaries: false,
+            embezzlement: false,
+            brewing: false,
         }
     }
 }
@@ -349,6 +364,13 @@ impl Config {
     #[cfg(test)]
     pub(crate) fn flat() -> Self {
         Config { terrain: false, grid: 12, horses: false, hierarchy: false, ..Config::default() }
+    }
+
+    /// The same without any of what goes on in the shadows, or in taverns: worlds as
+    /// they were before there was any.
+    #[cfg(test)]
+    pub(crate) fn lawful(self) -> Self {
+        Config { murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, tolls: false, mercenaries: false, embezzlement: false, brewing: false, ..self }
     }
 }
 
@@ -413,6 +435,10 @@ impl Default for Config {
             gambling: true,
             prostitution: true,
             slavers: true,
+            tolls: true,
+            mercenaries: true,
+            embezzlement: true,
+            brewing: true,
         }
     }
 }
@@ -651,6 +677,20 @@ pub struct YearSnapshot {
     pub company_houses: u32,
     pub company_workers: u32,
     pub slaver_guilds: u32,
+    /// So far: food's worth taken in tolls, journeys that smuggled past one, times a
+    /// band was hired to fight, and food's worth stolen from chiefs by their court.
+    pub tolls: f32,
+    pub smuggled: u32,
+    pub hired_bands: u32,
+    pub embezzled: f32,
+    /// Taverns now, and evenings spent in them so far.
+    pub taverns: u32,
+    pub evenings: u32,
+    /// Feasts and food lent by those who keep taverns so far, and what they are owed
+    /// now.
+    pub feasts: u32,
+    pub tavern_loans: f32,
+    pub owed_to_taverns: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -875,6 +915,13 @@ pub struct Stats {
     pub kidnap: kidnap::Tally,
     pub vice: vice::Tally,
     pub slavers: slavers::Tally,
+    /// Tolls and smugglers, bands for hire, and thieves at court.
+    pub tolls: tolls::Tally,
+    pub mercenaries: mercenaries::Tally,
+    pub court: court::Tally,
+    pub taverns: taverns::Tally,
+    pub brewing: brewing::Tally,
+    pub tabs: tabs::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -1316,6 +1363,14 @@ pub struct World {
     pub hostages: Vec<kidnap::Hostage>,
     /// Every gaming house and house of company there has been.
     pub houses: Vec<vice::House>,
+    /// About what each tribe's chief took in tolls over the last year, and what those
+    /// at court have had of a chief without anyone knowing.
+    pub toll_takings: std::collections::BTreeMap<u32, f32>,
+    pub skimmed: std::collections::BTreeMap<SimId, court::Skim>,
+    /// When each tribe last had a feast (see `brewing`), and what people owe those who
+    /// keep taverns (see `tabs`).
+    pub feasts: std::collections::BTreeMap<u32, u32>,
+    pub tabs: Vec<tabs::Tab>,
     /// Every noble house there has been.
     pub noble_houses: Vec<nobility::NobleHouse>,
     /// What things go for at each market, next to what they usually do.
@@ -1394,6 +1449,10 @@ impl World {
             vice_rng: ChaCha8Rng::seed_from_u64(seed ^ VICE_STREAM),
             hostages: Vec::new(),
             houses: Vec::new(),
+            toll_takings: Default::default(),
+            skimmed: Default::default(),
+            feasts: Default::default(),
+            tabs: Vec::new(),
             met_at_sea: Vec::new(),
             markets: Vec::new(),
             recent_routes: Vec::new(),
@@ -1809,6 +1868,8 @@ impl World {
             habit: 0.0,
             marker: None,
             sells_company: false,
+            thirst: 0.0,
+            beer: 0.0,
             project: None,
             fields: Vec::new(),
             grain: 0.0,
@@ -2025,6 +2086,7 @@ impl World {
             violence::violence_stage(self);
             murder::month(self);
             vice::month(self);
+            court::month(self);
             camp::camp_stage(self);
             wild::burn_stage(self);
             mining::month(self);
@@ -2053,6 +2115,7 @@ impl World {
         // Before those with nobody left are struck off.
         bandits::month(self);
         kidnap::month(self);
+        slavers::month(self);
         self.remove_extinct_tribes();
         // Once every tribe that parted this month has its place.
         nobility::dissent(self);
@@ -2060,7 +2123,9 @@ impl World {
         guilds::upkeep(self);
         bondage::upkeep(self);
         nobility::upkeep(self);
-        slavers::month(self);
+        court::upkeep(self);
+        brewing::upkeep(self);
+        tolls::month(self);
         // Everyone is where they will be, and carriers may bring back a sickness.
         trade::month(self);
         urban::month(self);
@@ -2579,6 +2644,15 @@ impl World {
             company_houses: vice::kept(self, vice::Trade::Company),
             company_workers: self.population().filter(|s| s.sells_company).count() as u32,
             slaver_guilds,
+            tolls: self.stats.tolls.taken,
+            smuggled: self.stats.tolls.smuggled,
+            hired_bands: self.stats.mercenaries.attacks + self.stats.mercenaries.defences,
+            embezzled: self.stats.court.taken,
+            taverns: vice::kept(self, vice::Trade::Tavern),
+            evenings: self.stats.taverns.evenings,
+            feasts: self.stats.brewing.feasts,
+            tavern_loans: self.stats.tabs.lent,
+            owed_to_taverns: self.tabs.iter().fold(0.0, |all, t| all + t.owed),
         });
         self.year_hunger = (0.0, 0.0);
     }

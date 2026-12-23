@@ -18,6 +18,7 @@
 //! picked from among everything there is to work out.
 
 use crate::skills;
+use crate::brewing;
 use crate::camp;
 use crate::culture;
 use crate::genes::Trait;
@@ -30,6 +31,7 @@ use crate::sim::{Sim, SimId, ages};
 use crate::social;
 use crate::specialists::{self, Role};
 use crate::steel;
+use crate::taverns;
 use crate::tools;
 use crate::trade;
 use crate::urban;
@@ -83,6 +85,8 @@ pub enum Tech {
     Chariotry,
     /// Baking iron in charcoal and quenching it, which makes steel (see `steel`).
     Steelworking,
+    /// Beer out of wet grain (see `taverns`).
+    Brewing,
 }
 
 /// A physical thing made with a craft, held and used one at a time.
@@ -342,7 +346,7 @@ pub fn warmth(goods: &[u8; Artifact::COUNT]) -> f32 {
 pub type Knowledge = u64;
 
 impl Tech {
-    pub const COUNT: usize = 34;
+    pub const COUNT: usize = 35;
     pub const ALL: [Tech; Tech::COUNT] = [
         Tech::Cordage,
         Tech::SpearThrower,
@@ -378,6 +382,7 @@ impl Tech {
         Tech::Horsemanship,
         Tech::Chariotry,
         Tech::Steelworking,
+        Tech::Brewing,
     ];
 
     pub fn name(self) -> &'static str {
@@ -416,6 +421,7 @@ impl Tech {
             Tech::Horsemanship => "horsemanship",
             Tech::Chariotry => "chariotry",
             Tech::Steelworking => "steelworking",
+            Tech::Brewing => "brewing",
         }
     }
 
@@ -448,6 +454,7 @@ impl Tech {
             Tech::Horsemanship => &[Tech::Husbandry],
             Tech::Chariotry => &[Tech::Horsemanship, Tech::Wheel],
             Tech::Steelworking => &[Tech::Ironworking],
+            Tech::Brewing => &[Tech::Cultivation, Tech::Pottery],
             _ => &[],
         }
     }
@@ -467,7 +474,7 @@ impl Tech {
             Tech::Saltmaking => 1.5,
             Tech::Horsemanship => 1.0,
             Tech::Chariotry => 0.8,
-            Tech::Pottery => 1.2,
+            Tech::Pottery | Tech::Brewing => 1.2,
             Tech::Bow | Tech::Fortification | Tech::Coinage | Tech::Copperworking => 1.0,
             Tech::Sanitation | Tech::Irrigation | Tech::Wheel | Tech::Masonry => 0.8,
             Tech::Writing => 0.7,
@@ -1287,6 +1294,33 @@ fn work_out_coinage(world: &mut World, members: &[SimId]) {
     }
 }
 
+/// Beer comes to those with pots and grain to spare. Rolls of its own, on
+/// `World::vice_rng`, which like coins take up the month only if something comes of
+/// them.
+fn work_out_beer(world: &mut World, members: &[SimId]) {
+    if !brewing::on(world) || !world.cfg.advanced_tech {
+        return;
+    }
+    for &id in members {
+        let s = world.sim(id);
+        if !s.alive || !s.is_adult() || s.is_bound(world.month) || s.starvation > TINKER_RESERVE || !can_learn(s.knows, Tech::Brewing) {
+            continue;
+        }
+        let inv = (s.t(Trait::Inventiveness) / 100.0) as f64;
+        let mind = 0.5 * (inv + (s.t(Trait::Intelligence) / 100.0) as f64);
+        let chance = tinker_chance_of(world, id, inv) * invention_chance(mind, Tech::Brewing) * taverns::use_for(world, id);
+        if chance <= 0.0 || !world.vice_rng.gen_bool(chance.min(1.0)) {
+            continue;
+        }
+        if !world.sim(id).tinkering {
+            let s = world.sim_mut(id);
+            (s.starvation, s.tinkering) = (s.starvation + TINKER_FOOD, true);
+            world.stats.tinkering += 1;
+        }
+        invent(world, id, Tech::Brewing);
+    }
+}
+
 /// What people dig for, and how to smelt it, comes to those who live by the ore
 /// and have a use for it (see `mining::use_for`). Rolls of its own, on
 /// `World::mining_rng`, which like coins take up the month only if something
@@ -1415,7 +1449,7 @@ pub fn tech_stage(world: &mut World) {
                 && (world.cfg.camps || t != Tech::Fortification)
                 && ((world.cfg.depletion && world.cfg.fire) || t != Tech::Fire)
                 // Worked out by their own rolls, below.
-                && !matches!(t, Tech::Husbandry | Tech::Writing | Tech::Sanitation | Tech::Coinage | Tech::Copperworking | Tech::Saltmaking | Tech::Steelworking)
+                && !matches!(t, Tech::Husbandry | Tech::Writing | Tech::Sanitation | Tech::Coinage | Tech::Copperworking | Tech::Saltmaking | Tech::Steelworking | Tech::Brewing)
                 && !t.needs_horses()
                 && !(mines && t == Tech::BronzeWeapon)
                 && !t.is_advanced()
@@ -1496,6 +1530,7 @@ pub fn tech_stage(world: &mut World) {
     work_out_coinage(world, &members);
     work_out_metals(world, &members);
     work_out_horses(world, &members);
+    work_out_beer(world, &members);
 
     // Craft one thing per month. A knower without a tool wants one before
     // anything else; equipped parents then clothe their children.
@@ -2983,7 +3018,7 @@ mod tests {
         // Taken again when crime came to be rarer; without crime they had not changed.
         // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
         for (seed, farming_tribes, was) in [(7, 0, 0xbed5_f009), (3, 4, 0x036f_17e5)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, guilds: false, murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, ..Config::flat() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, guilds: false, ..Config::flat().lawful() }, seed);
             let fresh = w.advanced_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -2995,7 +3030,7 @@ mod tests {
     #[test]
     fn a_world_is_the_same_until_someone_works_out_an_advanced_technique() {
         // Most worlds find none in their first century; this one does early on.
-        let start = |advanced_tech| World::new(Config { years: 100, farming_tribes: 4, advanced_tech, ..Config::flat() }, 68);
+        let start = |advanced_tech| World::new(Config { years: 100, farming_tribes: 4, advanced_tech, ..Config::flat().lawful() }, 68);
         let (mut on, mut off) = (start(true), start(false));
         let found = |w: &World| w.stats.inventions[Tech::Pottery as usize..].iter().sum::<u32>();
         while found(&on) == 0 && on.month < 1200 {
@@ -3304,7 +3339,7 @@ mod tests {
     /// Share of the grown-ups who can write, in a world of farmers where one of
     /// them learned how early on, some decades later.
     fn literacy(castes: bool) -> (World, f32) {
-        let mut w = World::new(Config { farming_tribes: 4, castes, trade: false, bandits: false, guilds: false, ..Config::flat() }, 1);
+        let mut w = World::new(Config { farming_tribes: 4, castes, trade: false, bandits: false, guilds: false, ..Config::flat().lawful() }, 1);
         (0..120).for_each(|_| w.step());
         let big = w.landed().max_by_key(|t| t.members.len()).expect("someone is left");
         let first = big.members.iter().copied().find(|&id| {

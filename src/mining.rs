@@ -1055,7 +1055,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // From before there was anything in the ground, foraging and farming.
         for (farming_tribes, was) in [(0, 0x454b908b), (4, 0xd15df4bc)] {
-            let cfg = Config { years: 40, farming_tribes, mining: false, horses: false, hierarchy: false, murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, ..Config::default() };
+            let cfg = Config { years: 40, farming_tribes, mining: false, horses: false, hierarchy: false, ..Config::default().lawful() };
             let untouched = World::new(cfg.clone(), 5).mining_rng;
             let mut w = World::new(cfg, 5);
             w.run();
@@ -1512,7 +1512,7 @@ mod tests {
             }
             w
         };
-        let w = run();
+        let (w, again) = rayon::join(run, run);
         let t = &w.stats.mining;
         assert!(t.copper_weapons > 0 && t.salted_months > 0 && t.charcoal_burned > 0.0, "{t:?}");
         assert!(t.opened[CU] > 0 && t.mined[CU] >= t.copper_weapons as f32 && t.slave_months + t.free_months > 0.0, "{t:?}");
@@ -1520,7 +1520,6 @@ mod tests {
         for m in &w.land.mines {
             assert!(m.reserves >= 0.0 && m.exhausted == (m.reserves <= 0.0));
         }
-        let again = run();
         assert_eq!((w.fingerprint(), t), (again.fingerprint(), &again.stats.mining));
     }
 }

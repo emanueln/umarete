@@ -359,6 +359,7 @@ mod tests {
         for &id in a.iter().chain(&b) {
             let s = w.sim_mut(id);
             (s.mother, s.father, s.children, s.carrying, s.sits_out) = (None, None, Vec::new(), None, false);
+            s.sex = crate::sim::Sex::Male;
         }
         w.activate(0);
         let g = guilds::form(&mut w, GuildKind::Slaver, a[0], &a[1..5]);
@@ -400,9 +401,10 @@ mod tests {
         let (mut w, a, b) = world(3, 20.0);
         let (slave, owner, rich) = (b[0], a[6], a[7]);
         bondage::capture(&mut w, 1, 0, slave, owner);
+        w.sim_mut(slave).tribe = w.tribes[0].id;
         w.sim_mut(owner).starvation = 0.5;
         (0..50).for_each(|_| buy(&mut w, 0, 0));
-        assert!(w.sim(slave).bond.map(|b| b.holder) == Some(a[0]) && w.stats.slavers.bought == 1);
+        assert_eq!((w.sim(slave).bond.map(|b| b.holder), w.stats.slavers.bought), (Some(a[0]), 1));
         let cost = 20.0 - w.guilds[0].coffer;
         assert!(cost > 0.0 && (w.sim(owner).coin - cost).abs() < 1e-4);
         w.sim_mut(owner).starvation = 0.0;

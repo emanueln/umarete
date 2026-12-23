@@ -30,6 +30,7 @@ use crate::sim::{DeathCause, SimId};
 use crate::skills;
 use crate::social;
 use crate::specialists;
+use crate::tabs;
 use crate::tech::{self, Tech};
 use crate::violence::{self, Cause};
 use crate::world::{ChronicleKind, World, person};
@@ -218,6 +219,9 @@ fn scheme(world: &mut World, adults: &[SimId], id: SimId) -> Option<Plan> {
     if let Some(m) = s.marker.filter(|m| within(m.to)) {
         weigh(m.to, Motive::Debt, m.owed / (m.owed + DEBT), cold.max(DRIVEN), false);
     }
+    if let Some((keeper, owed)) = tabs::owes(world, id).filter(|t| within(t.0)) {
+        weigh(keeper, Motive::Debt, owed / (owed + DEBT), cold.max(DRIVEN), false);
+    }
     // Whoever thinks they can win goes for them openly (see `violence`).
     let foe = s.grudges.iter().filter(|g| g.weight >= BITTER && within(g.against)).max_by(|a, b| a.weight.total_cmp(&b.weight));
     if let Some(g) = foe.filter(|g| could_pay && outmatched(g.against)) {
@@ -360,8 +364,17 @@ fn attempt(world: &mut World, adults: &[SimId], id: SimId, plan: &Plan) {
             format!("{k} {how} {v} for their purse")
         }
         Motive::Debt => {
-            let owed = world.sim_mut(killer).marker.take().map_or(0.0, |m| m.owed);
-            format!("{k} {how} {v}, to whom they owed {owed:.1} months of food from a game")
+            match world.sim(killer).marker.filter(|m| m.to == victim) {
+                Some(m) => {
+                    world.sim_mut(killer).marker = None;
+                    format!("{k} {how} {v}, to whom they owed {:.1} months of food from a game", m.owed)
+                }
+                None => {
+                    let owed = tabs::owes(world, killer).map_or(0.0, |t| t.1);
+                    tabs::wipe(world, killer, victim);
+                    format!("{k} {how} {v}, who kept the tavern where they owed {owed:.1} months of food")
+                }
+            }
         }
         Motive::Grudge => format!("{k} {how} {v}, whom {} hated and couldn't beat", person(id)),
         Motive::Rival => format!("{k} {how} {v}, a rival of {}", person(id)),
@@ -538,6 +551,7 @@ mod tests {
         // Not without anyone to send.
         let (mut w, m) = world(12, 1);
         w.sim_mut(m[0]).traits.set(Trait::Ambition, 50.0);
+        w.sim_mut(m[0]).traits.set(Trait::Generosity, 50.0);
         assert!(hireling(&w, &m, payer, foe).is_none_or(|h| h.1.is_none()));
     }
 

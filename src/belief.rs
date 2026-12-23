@@ -29,6 +29,7 @@
 //! more people can live together as one.
 
 use crate::bondage;
+use crate::brewing;
 use crate::camp::{self, NO_CAMP};
 use crate::crime;
 use crate::culture::{self, Customs};
@@ -58,6 +59,8 @@ const CLEARLY_MORE: f32 = 1.25;
 /// Share of the work on a forbidden source given up where the taboo is kept as
 /// strictly as can be, and the share of that which goes to other food instead.
 const FORGONE: f32 = 0.7;
+/// And how far those keep off beer whose faith forbids it, however loose they are.
+const KEEPS_DRY: f32 = 0.4;
 pub const REDIRECTED: f32 = 0.5;
 /// How strictly a tribe must keep its taboos to have a sacred grove, and the
 /// parcels it needs to spare one for each.
@@ -280,10 +283,12 @@ pub enum Taboo {
     Plants,
     /// To touch anything in a sacred grove.
     Grove,
+    /// Beer (see `brewing`). Nobody thinks to forbid it before anyone brews it.
+    Drink,
 }
 
 impl Taboo {
-    pub const ALL: [Taboo; 4] = [Taboo::BigGame, Taboo::SmallGame, Taboo::Plants, Taboo::Grove];
+    pub const ALL: [Taboo; 5] = [Taboo::BigGame, Taboo::SmallGame, Taboo::Plants, Taboo::Grove, Taboo::Drink];
 
     /// The wild food it makes people leave alone.
     pub fn source(self) -> Option<usize> {
@@ -291,7 +296,7 @@ impl Taboo {
             Taboo::BigGame => Some(wild::BIG),
             Taboo::SmallGame => Some(wild::SMALL),
             Taboo::Plants => Some(wild::PLANTS),
-            Taboo::Grove => None,
+            Taboo::Grove | Taboo::Drink => None,
         }
     }
 
@@ -301,6 +306,7 @@ impl Taboo {
             Taboo::SmallGame => "small game",
             Taboo::Plants => "wild plants",
             Taboo::Grove => "sacred groves",
+            Taboo::Drink => "beer",
         }
     }
 
@@ -311,6 +317,7 @@ impl Taboo {
             Taboo::SmallGame => "forbids small game",
             Taboo::Plants => "forbids wild plants",
             Taboo::Grove => "keeps sacred groves untouched",
+            Taboo::Drink => "forbids beer",
         }
     }
 }
@@ -430,7 +437,8 @@ fn add(world: &mut World, tribe: u32, taboo: Taboo, from: Option<u32>, tenets: T
 /// One of the taboos that fewest faiths have, other than `old`.
 fn fresh_taboo(world: &mut World, old: Option<Taboo>) -> Taboo {
     let held = |t: Taboo| world.faiths.iter().filter(|f| f.taboo == t).count();
-    let open: Vec<Taboo> = Taboo::ALL.into_iter().filter(|&t| Some(t) != old).collect();
+    let brewed = brewing::on(world) && world.stats.inventions[Tech::Brewing as usize] > 0;
+    let open: Vec<Taboo> = Taboo::ALL.into_iter().filter(|&t| Some(t) != old && (t != Taboo::Drink || brewed)).collect();
     let fewest = open.iter().map(|&t| held(t)).min().unwrap_or(0);
     let open: Vec<Taboo> = open.into_iter().filter(|&t| held(t) == fewest).collect();
     open[maths::pick(&mut world.belief_rng, open.len())]
@@ -704,6 +712,17 @@ pub fn shuns(world: &World) -> Option<(usize, f32)> {
     }
     let strictness = FORGONE * world.tribe.customs[culture::TABOO];
     taboo(world, world.tribe.faith).and_then(Taboo::source).filter(|_| strictness > 0.0).map(|k| (k, strictness))
+}
+
+/// How strictly someone in the active tribe keeps off beer, 0 to 1.
+pub(crate) fn dry(world: &World, s: &Sim) -> f32 {
+    let forbids = world.cfg.belief && brewing::on(world) && taboo(world, s.faith) == Some(Taboo::Drink);
+    if forbids { KEEPS_DRY + (1.0 - KEEPS_DRY) * world.tribe.customs[culture::TABOO] } else { 0.0 }
+}
+
+/// How strictly a tribe whose faith forbids beer goes by it.
+pub(crate) fn sober(world: &World, tribe: &Tribe) -> f32 {
+    if world.cfg.belief && taboo(world, tribe.faith) == Some(Taboo::Drink) { tribe.customs[culture::TABOO] } else { 0.0 }
 }
 
 /// How easily someone changes faith: 1 for someone who holds with nothing, and
@@ -2317,7 +2336,7 @@ mod tests {
     #[test]
     fn what_a_faith_forbids_reads_as_plain_words() {
         let rules = Taboo::ALL.map(Taboo::rule);
-        assert_eq!(rules, ["forbids big game", "forbids small game", "forbids wild plants", "keeps sacred groves untouched"]);
+        assert_eq!(rules, ["forbids big game", "forbids small game", "forbids wild plants", "keeps sacred groves untouched", "forbids beer"]);
     }
 
     #[test]
@@ -2349,7 +2368,7 @@ mod tests {
         // Taken again when crime came to be rarer; without crime they had not changed.
         // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
         for (seed, before) in [(7, 0xf9d20f0du32), (11, 0xd83a7367)] {
-            let cfg = Config { years: 40, belief: false, writing: false, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, guilds: false, murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, ..Config::flat() };
+            let cfg = Config { years: 40, belief: false, writing: false, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, guilds: false, ..Config::flat().lawful() };
             let mut w = World::new(cfg, seed);
             for _ in 0..40 * 12 {
                 w.step_month();

@@ -174,7 +174,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // From before there was any steel: foraging, farming, and with iron in use.
         for (seed, farming_tribes, was) in [(5, 0, 0x277ef49b), (5, 4, 0x93088db5), (12, 4, 0x8ee8ecc3)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, steel: false, metal_tools: false, lasting_metal: false, murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, steel: false, metal_tools: false, lasting_metal: false, ..Config::default().lawful() }, seed);
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}, {farming_tribes} farming tribes");
             assert_eq!((w.stats.inventions[Tech::Steelworking as usize], w.stats.mining.steel_weapons), (0, 0));
@@ -367,11 +367,11 @@ mod tests {
     #[test]
     fn the_metals_follow_one_another() {
         let run = || {
-            let mut w = World::new(Config { years: 105, farming_tribes: 4, murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, ..Config::default() }, 16);
+            let mut w = World::new(Config { years: 105, farming_tribes: 4, ..Config::default().lawful() }, 16);
             w.run();
             w
         };
-        let w = run();
+        let (w, again) = rayon::join(run, run);
         let first = METALS.map(|a| w.stats.first_invented[a.tech() as usize].as_ref().expect("all of them by now").0);
         assert!(first.is_sorted(), "{first:?}");
         let made = w.stats.mining.weapons();
@@ -381,7 +381,7 @@ mod tests {
         }
         let last = w.stats.yearly.last().unwrap();
         assert_eq!((last.metal_forged, (last.metal_held, last.armed)), (made, held(&w)));
-        assert_eq!(w.fingerprint(), run().fingerprint());
+        assert_eq!(w.fingerprint(), again.fingerprint());
     }
 
     #[test]

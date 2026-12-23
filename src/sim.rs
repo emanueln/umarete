@@ -183,6 +183,10 @@ pub struct Sim {
     pub habit: f32,
     pub marker: Option<crate::vice::Marker>,
     pub sells_company: bool,
+    /// How hard they drink, 0 to 1 (see `taverns`).
+    pub thirst: f32,
+    /// Beer they have in jars, in months of the grain that went into it.
+    pub beer: f32,
     /// The crew they steal with, by its place in `World::crews`.
     pub crew: Option<u32>,
     /// When they last did a job with it.
@@ -535,6 +539,8 @@ mod tests {
             habit: 0.0,
             marker: None,
             sells_company: false,
+            thirst: 0.0,
+            beer: 0.0,
             project: None,
             fields: Vec::new(),
             grain: 0.0,
@@ -665,6 +671,8 @@ mod tests {
             habit: 0.0,
             marker: None,
             sells_company: false,
+            thirst: 0.0,
+            beer: 0.0,
             project: None,
             fields: Vec::new(),
             grain: 0.0,

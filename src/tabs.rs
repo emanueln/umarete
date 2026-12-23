@@ -1,0 +1,476 @@
+//! What people owe the innkeeper.
+//!
+//! Whoever keeps a tavern has grain in the house, and everybody comes by. So it is
+//! there that a village borrows: a drink when there is nothing to pay for it with,
+//! food when the store is empty before the harvest, seed to sow. The keeper chalks it
+//! up on a **tab**, more freely for those of good name and with land to lose, and
+//! more freely still if they can keep accounts in writing. They want a quarter more
+//! back, and a fifth on top for each year it stands, though not of their kin.
+//!
+//! It falls due at the harvest. Whoever has grain then pays with that, which is what
+//! next year's beer is brewed from. After more than a year the keeper goes to whoever
+//! the debtor follows, who pays if they can and is owed it instead. Failing that they lose
+//! a field over it, or if they have none to spare works it off in the keeper's house
+//! (see `bondage`). Where neither can be done the keeper writes it off in the end,
+//! and tells everybody. A tab outlives both: the widowed owe it, and a keeper's
+//! children collect it. Some would rather see the keeper dead (see `murder`).
+//!
+//! Draws from `World::vice_rng` only through `bondage` and `nobility`, which have
+//! their own.
+
+use crate::bondage;
+use crate::brewing;
+use crate::camp;
+use crate::crime;
+use crate::farm;
+use crate::genes::Trait;
+use crate::marriage;
+use crate::nobility;
+use crate::sim::SimId;
+use crate::social;
+use crate::violence::{self, Cause};
+use crate::world::{ChronicleKind, World, people, person};
+use crate::writing;
+
+/// What comes on top of a loan at once, and for each year it stands.
+const MARKUP: f32 = 0.25;
+const YEARLY: f32 = 0.2;
+/// Food and drink that someone of good name can owe, how much more for each plot they
+/// have up to so many, and how much more those who can write dare to lend.
+const LIMIT: f32 = 1.5;
+const PER_PLOT: f32 = 0.6;
+const PLOTS: u32 = 5;
+const ACCOUNTS: f32 = 1.5;
+/// Drink anyone can owe for.
+const ON_THE_SLATE: f32 = 0.6;
+/// Food lent at a time, seed at most, and least worth lending.
+const LOAN: f32 = 1.0;
+const SEED: f32 = 1.6;
+const LEAST: f32 = 0.1;
+/// Hunger from which a household asks, and what it has left by then.
+const HUNGRY: f32 = 0.2;
+const EMPTY: f32 = 0.5;
+/// Food people keep when they pay, for everyone at their table.
+const MONTHS_KEPT: f32 = 1.0;
+/// Months after which a tab is overdue and written off, and what is owed from which
+/// it is worth taking a field, or someone, for it.
+const TERM: u32 = 15;
+const WRITTEN_OFF: u32 = 36;
+const TAKES_LAND: f32 = 1.5;
+const TAKES_THEM: f32 = 2.0;
+/// Bad name of those who never paid, and how the keeper feels about it.
+const DISGRACE: f32 = 0.15;
+const UNPAID: f32 = 0.3;
+/// How a debtor feels about whoever took their field.
+const TAKEN: f32 = 0.35;
+/// What a keeper is owed in all from which people talk about it.
+const MIGHTY: f32 = 15.0;
+
+/// What someone owes a tavern keeper.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tab {
+    pub debtor: SimId,
+    pub keeper: SimId,
+    /// In months of food, interest and all.
+    pub owed: f32,
+    /// When it was last clear.
+    pub since: u32,
+}
+
+/// What came of it, over a run. Sums are in months of food.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tally {
+    /// Loans of food and of seed, what was lent in all with the drink, and paid back.
+    pub meals: u32,
+    pub seed: u32,
+    pub lent: f32,
+    pub repaid: f32,
+    /// What patrons paid of that for those who follow them.
+    pub vouched: f32,
+    /// Plots taken for a tab, people bound for one, those a chief let off, and tabs
+    /// written off and what they came to.
+    pub plots: u32,
+    pub bound: u32,
+    pub let_off: u32,
+    pub written_off: u32,
+    pub lost: f32,
+    /// Most that one keeper was ever owed.
+    pub most: f32,
+}
+
+/// The keeper someone owes most, and how much.
+pub(crate) fn owes(world: &World, id: SimId) -> Option<(SimId, f32)> {
+    world.tabs.iter().filter(|t| t.debtor == id).max_by(|a, b| a.owed.total_cmp(&b.owed).then(b.keeper.cmp(&a.keeper))).map(|t| (t.keeper, t.owed))
+}
+
+/// What a keeper is owed in all.
+pub(crate) fn owed_to(world: &World, keeper: SimId) -> f32 {
+    world.tabs.iter().filter(|t| t.keeper == keeper).map(|t| t.owed).sum()
+}
+
+/// Someone no longer owes a keeper anything.
+pub(crate) fn wipe(world: &mut World, debtor: SimId, keeper: SimId) {
+    world.tabs.retain(|t| (t.debtor, t.keeper) != (debtor, keeper));
+}
+
+fn owing(world: &World, debtor: SimId, keeper: SimId) -> f32 {
+    world.tabs.iter().find(|t| (t.debtor, t.keeper) == (debtor, keeper)).map_or(0.0, |t| t.owed)
+}
+
+/// Most a keeper would let someone owe them in all.
+fn limit(world: &World, keeper: SimId, id: SimId) -> f32 {
+    let s = world.sim(id);
+    let name = (1.0 - s.infamy).clamp(0.0, 1.0) * (0.5 + s.t(Trait::Loyalty) / 100.0);
+    let plots: u32 = s.fields.iter().map(|f| f.plots).sum();
+    let accounts = if world.cfg.writing && writing::literate(world.sim(keeper)) { ACCOUNTS } else { 1.0 };
+    (LIMIT + PER_PLOT * plots.min(PLOTS) as f32) * name * accounts
+}
+
+/// Chalk something up, with what comes on top.
+fn chalk_up(world: &mut World, debtor: SimId, keeper: SimId, sum: f32) {
+    let kin = social::close_kin(world.sim(debtor), world.sim(keeper));
+    let owed = sum * if kin { 1.0 } else { 1.0 + MARKUP };
+    let before = owed_to(world, keeper);
+    let month = world.month;
+    match world.tabs.iter_mut().find(|t| (t.debtor, t.keeper) == (debtor, keeper)) {
+        Some(t) => t.owed += owed,
+        None => world.tabs.push(Tab { debtor, keeper, owed, since: month }),
+    }
+    let tally = &mut world.stats.tabs;
+    tally.lent += sum;
+    tally.most = tally.most.max(before + owed);
+    if before < MIGHTY && before + owed >= MIGHTY {
+        let debtors = world.tabs.iter().filter(|t| t.keeper == keeper).count();
+        let tribe = world.tribe.id;
+        world.chronicle(ChronicleKind::Leadership, 0, tribe, format!("{debtors} of the {} owed {}, who keeps a tavern, {:.0} months of food between them", people(tribe), person(keeper), before + owed));
+    }
+}
+
+/// Whether a keeper lets someone drink who can't pay for it, and if so, chalks it up.
+pub(crate) fn drinks(world: &mut World, id: SimId, keeper: SimId, cost: f32) -> bool {
+    let owed = owing(world, id, keeper) + (1.0 + MARKUP) * cost;
+    if world.sim(id).bond.is_some() || owed > ON_THE_SLATE.min(limit(world, keeper, id)) {
+        return false;
+    }
+    chalk_up(world, id, keeper, cost);
+    true
+}
+
+/// Food changes hands: out of a keeper's grain, and the store they keep for others.
+fn part_with(world: &mut World, keeper: SimId, food: f32) {
+    let (grain, _) = brewing::spare(world, keeper);
+    let s = world.sim_mut(keeper);
+    let from_grain = food.min(grain);
+    s.grain -= from_grain;
+    s.store -= food - from_grain;
+}
+
+/// Households near a tavern that are short of food or of seed ask its keeper.
+pub(crate) fn lend(world: &mut World, keeper: SimId, there: &[SimId]) {
+    let sowing = farm::sowing_near(world);
+    for &id in there {
+        let s = world.sim(id);
+        if id == keeper || !s.alive || s.bond.is_some() || farm::household(world, id).is_none() || farm::same_household(world, id, keeper) {
+            continue;
+        }
+        let has = crime::wealth(world, id);
+        let hungry = has < EMPTY && farm::family(world, id).into_iter().any(|f| world.sim(f).starvation > HUNGRY);
+        let bare = if sowing && s.fields.iter().any(|f| f.sown.is_none()) { (farm::seed_for(s) - s.grain).clamp(0.0, SEED) } else { 0.0 };
+        let wants = if hungry { LOAN } else { bare };
+        if wants < LEAST {
+            continue;
+        }
+        let (grain, store) = brewing::spare(world, keeper);
+        let could = (limit(world, keeper, id) - owing(world, id, keeper)).max(0.0) / (1.0 + MARKUP);
+        let food = wants.min(grain + store).min(could);
+        if food < LEAST {
+            continue;
+        }
+        let seed = world.sim(keeper).seed;
+        part_with(world, keeper, food);
+        chalk_up(world, id, keeper, food);
+        let mut left = food;
+        if hungry {
+            for f in farm::family(world, id) {
+                left = crime::eat_one(world, f, left);
+            }
+            world.stats.tabs.meals += 1;
+        } else {
+            world.stats.tabs.seed += 1;
+        }
+        farm::add_grain(world.sim_mut(id), left, seed);
+    }
+}
+
+/// Whoever comes into a keeper's tabs: their eldest here, or whom they were married to.
+fn successor(world: &World, keeper: SimId) -> Option<SimId> {
+    let here = |&c: &SimId| world.sim(c).alive && world.sim(c).is_adult() && world.sim(c).tribe == world.tribe.id && world.sim(c).bond.is_none();
+    let s = world.sim(keeper);
+    s.children.iter().copied().filter(here).max_by_key(|&c| (world.sim(c).age, std::cmp::Reverse(c))).or_else(|| marriage::mates(s).find(here))
+}
+
+/// People of the active tribe pay what they can of their tabs, and keepers see to those
+/// that are long overdue.
+pub(crate) fn month(world: &mut World, adults: &[SimId]) {
+    if world.tabs.is_empty() {
+        return;
+    }
+    let here = |id: SimId| adults.binary_search(&id).is_ok();
+    let mut left: Vec<Tab> = Vec::with_capacity(world.tabs.len());
+    for mut t in std::mem::take(&mut world.tabs) {
+        let ours = |world: &World, id: SimId| here(id) || world.sim(id).tribe == world.tribe.id;
+        if !ours(world, t.keeper) {
+            // Whoever collects it isn't here. Their own tribe sees to it.
+            left.push(t);
+            continue;
+        }
+        if !world.sim(t.keeper).alive {
+            let Some(heir) = successor(world, t.keeper).filter(|&h| h != t.debtor) else { continue };
+            t.keeper = heir;
+        }
+        if !world.sim(t.debtor).alive {
+            let widowed = marriage::mates(world.sim(t.debtor)).find(|&m| here(m) && world.sim(m).alive && m != t.keeper);
+            match widowed {
+                Some(widowed) => t.debtor = widowed,
+                None => {
+                    lose(world, t);
+                    continue;
+                }
+            }
+        }
+        if !here(t.debtor) {
+            // They have gone off to live elsewhere, and won't be back to pay.
+            lose(world, t);
+            continue;
+        }
+        if let Some(t) = collect(world, t) {
+            left.push(t);
+        }
+    }
+    // One tab each, however they came by it.
+    left.sort_by_key(|t| (t.keeper, t.debtor, t.since));
+    left.dedup_by(|b, a| {
+        let same = (a.keeper, a.debtor) == (b.keeper, b.debtor);
+        if same {
+            a.owed += b.owed;
+        }
+        same
+    });
+    world.tabs = left;
+}
+
+fn lose(world: &mut World, t: Tab) {
+    world.stats.tabs.written_off += 1;
+    world.stats.tabs.lost += t.owed;
+}
+
+/// Someone pays what they can. Returns what is left of their tab.
+fn collect(world: &mut World, mut t: Tab) -> Option<Tab> {
+    let (id, keeper) = (t.debtor, t.keeper);
+    let age = world.month - t.since;
+    if age > 0 && age.is_multiple_of(12) && !social::close_kin(world.sim(id), world.sim(keeper)) {
+        t.owed *= 1.0 + YEARLY;
+    }
+    // Grain goes into the keeper's bins, to be brewed.
+    let s = world.sim(id);
+    let keeps = MONTHS_KEPT * writing::need_of_all(world, id);
+    let free = s.grain - keeps - farm::seed_for(s);
+    let grain = t.owed.min(free).max(0.0);
+    let seed = s.seed;
+    world.sim_mut(id).grain -= grain;
+    farm::add_grain(world.sim_mut(keeper), grain, seed);
+    let s = world.sim(id);
+    let rest = (t.owed - grain).min(s.coin + (s.store - keeps).max(0.0)).max(0.0);
+    let paid = grain + if rest > 0.0 { crime::pay(world, id, keeper, rest) } else { 0.0 };
+    t.owed -= paid;
+    world.stats.tabs.repaid += paid;
+    if t.owed <= 0.01 {
+        return None;
+    }
+    if age < TERM || world.sim(keeper).is_bound(world.month) || world.sim(id).bond.is_some() {
+        return Some(t);
+    }
+    vouched(world, &mut t);
+    if t.owed <= 0.01 {
+        return None;
+    }
+    if t.owed >= TAKES_LAND && farm::household(world, keeper).is_some() {
+        take_land(world, &mut t);
+        if t.owed <= 0.01 {
+            return None;
+        }
+    }
+    let bindable = world.cfg.bondage && t.owed >= TAKES_THEM && bondage::could_be_bound(world, id) && bondage::could_hold(world, keeper) && !bondage::family(world, id, keeper);
+    if bindable {
+        if nobility::lets_off(world) {
+            world.stats.tabs.let_off += 1;
+            world.stats.tabs.lost += t.owed;
+            return None;
+        }
+        if bondage::bind(world, id, keeper, bondage::Kind::Debt, t.owed) {
+            world.stats.tabs.bound += 1;
+            let text = format!("{} could not pay {:.1} months of food owed at the tavern of {}, and was bound to work it off", person(id), t.owed, person(keeper));
+            world.chronicle(ChronicleKind::Blood, 0, world.tribe.id, text);
+        }
+        return None;
+    }
+    if age >= WRITTEN_OFF {
+        lose(world, t);
+        let s = world.sim_mut(id);
+        s.infamy += DISGRACE * (1.0 - s.infamy);
+        violence::resent(world, keeper, id, UNPAID, Cause::Unpaid);
+        return None;
+    }
+    Some(t)
+}
+
+/// Whoever someone follows answers for them, out of the store they keep for their
+/// people if there is enough in it, and is owed it instead.
+fn vouched(world: &mut World, t: &mut Tab) {
+    let patron = camp::leader_of(world, t.debtor);
+    if patron == t.debtor || patron == t.keeper || !world.sim(patron).alive {
+        return;
+    }
+    let paid = t.owed.min(brewing::spare(world, patron).1);
+    if paid <= 0.0 {
+        return;
+    }
+    world.sim_mut(patron).store -= paid;
+    world.sim_mut(t.debtor).debt += paid;
+    let seed = world.sim(t.keeper).seed;
+    farm::add_grain(world.sim_mut(t.keeper), paid, seed);
+    t.owed -= paid;
+    world.stats.tabs.repaid += paid;
+    world.stats.tabs.vouched += paid;
+}
+
+/// A keeper takes a plot for every so much they are owed, but never someone's last.
+fn take_land(world: &mut World, t: &mut Tab) {
+    let mut taken = 0;
+    while t.owed >= TAKES_LAND && world.sim(t.debtor).fields.iter().map(|f| f.plots).sum::<u32>() > 1 {
+        // What stands on it goes with it, so rather a bare one.
+        let fields = &world.sim(t.debtor).fields;
+        let Some(k) = (0..fields.len()).min_by_key(|&k| (fields[k].sown.is_some(), k)) else { break };
+        let piece = farm::carve(world, t.debtor, k, 1);
+        farm::hand_over(world, t.keeper, piece);
+        t.owed = (t.owed - writing::SALE_PRICE).max(0.0);
+        taken += 1;
+    }
+    if taken > 0 {
+        world.stats.tabs.plots += taken;
+        violence::resent(world, t.debtor, t.keeper, TAKEN, Cause::Unpaid);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bosses::tests::world as tribe;
+    use crate::sim::Sex;
+
+    /// A tribe of eight households of one; the second keeps a tavern and has plenty.
+    fn world() -> (World, Vec<SimId>) {
+        let (mut w, m) = tribe(8, 1);
+        for &id in &m {
+            let s = w.sim_mut(id);
+            (s.store, s.grain, s.coin, s.patron, s.sits_out, s.starvation, s.infamy) = (0.0, 0.0, 0.0, None, false, 0.0, 0.0);
+            (s.sex, s.age, s.mother, s.father, s.partner) = (Sex::Male, 30 * 12, None, None, None);
+            s.fields.clear();
+            s.traits.set(Trait::Loyalty, 50.0);
+        }
+        w.tribe.customs[crate::culture::HIERARCHY] = 1.0;
+        w.sim_mut(m[1]).grain = 30.0;
+        (w, m)
+    }
+
+    fn field(plots: u32) -> farm::Field {
+        farm::Field { cell: 0, plots, sown: Some(1), growth: 1.0, seed: 0.3, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 }
+    }
+
+    #[test]
+    fn the_hungry_borrow_and_pay_with_the_harvest() {
+        let (mut w, m) = world();
+        w.sim_mut(m[2]).starvation = 0.6;
+        lend(&mut w, m[1], &m);
+        assert_eq!(w.tabs, [Tab { debtor: m[2], keeper: m[1], owed: LOAN * (1.0 + MARKUP), since: w.month }]);
+        assert!(w.sim(m[2]).starvation < 1e-4 && (w.sim(m[2]).grain - 0.4).abs() < 1e-4 && w.sim(m[1]).grain == 29.0);
+        month(&mut w, &m);
+        assert_eq!(w.tabs.len(), 1, "they have nothing yet");
+        w.sim_mut(m[2]).grain = 12.0;
+        month(&mut w, &m);
+        assert!(w.tabs.is_empty() && (w.sim(m[1]).grain - 29.0 - LOAN * (1.0 + MARKUP)).abs() < 1e-3);
+        assert!((w.stats.tabs.repaid - LOAN * (1.0 + MARKUP)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_keeper_lends_more_to_those_with_land_and_a_good_name() {
+        let (mut w, m) = world();
+        let plain = limit(&w, m[1], m[2]);
+        w.sim_mut(m[3]).fields.push(field(4));
+        w.sim_mut(m[4]).infamy = 0.8;
+        assert!(limit(&w, m[1], m[3]) > 2.0 * plain && limit(&w, m[1], m[4]) < 0.5 * plain);
+        w.cfg.writing = true;
+        w.sim_mut(m[1]).knows |= crate::tech::with(&[crate::tech::Tech::Writing]);
+        assert_eq!(limit(&w, m[1], m[2]), plain * ACCOUNTS);
+        // Nobody drinks on credit for ever.
+        let drunk = (0..50).filter(|_| drinks(&mut w, m[2], m[1], 0.08)).count();
+        assert!(drunk == 6 && owes(&w, m[2]).is_some_and(|t| t.0 == m[1] && t.1 <= ON_THE_SLATE));
+        // A keeper with nothing to spare lends nothing.
+        w.sim_mut(m[1]).grain = 3.0;
+        w.sim_mut(m[5]).starvation = 0.9;
+        lend(&mut w, m[1], &m);
+        assert_eq!((w.tabs.len(), w.stats.tabs.meals), (1, 0));
+    }
+
+    #[test]
+    fn whoever_never_pays_loses_their_land_and_then_their_freedom() {
+        let (mut w, m) = world();
+        w.sim_mut(m[2]).fields.push(field(3));
+        w.tabs.push(Tab { debtor: m[2], keeper: m[1], owed: 7.9, since: 0 });
+        w.month = TERM - 1;
+        month(&mut w, &m);
+        assert_eq!((w.stats.tabs.plots, w.tabs[0].owed), (0, 7.9), "not yet");
+        w.month = TERM;
+        month(&mut w, &m);
+        assert_eq!((w.stats.tabs.plots, w.sim(m[1]).fields[0].plots, w.sim(m[2]).fields[0].plots), (2, 2, 1));
+        assert!((w.tabs[0].owed - 1.9).abs() < 1e-3 && w.sim(m[2]).grudges.iter().any(|g| g.against == m[1]));
+        let bound = |bondage: bool| {
+            let (mut w, m) = world();
+            (w.cfg.bondage, w.cfg.hierarchy) = (bondage, false);
+            w.tabs.push(Tab { debtor: m[2], keeper: m[1], owed: 4.0, since: 0 });
+            w.month = WRITTEN_OFF + 1;
+            month(&mut w, &m);
+            assert!(w.tabs.is_empty());
+            (w.sim(m[2]).bond.is_some_and(|b| b.holder == m[1]), w.stats.tabs.bound, w.stats.tabs.written_off, w.sim(m[2]).infamy > 0.0)
+        };
+        assert_eq!((bound(true), bound(false)), ((true, 1, 0, false), (false, 0, 1, true)));
+    }
+
+    #[test]
+    fn a_patron_answers_for_those_who_follow_them() {
+        let (mut w, m) = world();
+        w.sim_mut(m[2]).patron = Some(m[3]);
+        w.sim_mut(m[3]).store = 20.0;
+        w.tabs.push(Tab { debtor: m[2], keeper: m[1], owed: 2.0, since: 0 });
+        w.month = TERM - 1;
+        month(&mut w, &m);
+        assert_eq!((w.tabs.len(), w.sim(m[2]).debt), (1, 0.0));
+        w.month = TERM;
+        month(&mut w, &m);
+        assert_eq!((w.tabs.len(), w.sim(m[2]).debt, w.sim(m[3]).store, w.stats.tabs.vouched), (0, 2.0, 18.0, 2.0));
+    }
+
+    #[test]
+    fn a_tab_outlives_them_both() {
+        let (mut w, m) = world();
+        w.tabs = vec![Tab { debtor: m[2], keeper: m[1], owed: 1.0, since: 0 }, Tab { debtor: m[2], keeper: m[3], owed: 1.0, since: 0 }];
+        (w.sim_mut(m[1]).children, w.sim_mut(m[2]).partner, w.sim_mut(m[4]).partner) = (vec![m[3]], Some(m[4]), Some(m[2]));
+        (w.sim_mut(m[1]).alive, w.sim_mut(m[2]).alive) = (false, false);
+        w.month = 1;
+        month(&mut w, &m);
+        assert_eq!(w.tabs, [Tab { debtor: m[4], keeper: m[3], owed: 2.0, since: 0 }]);
+        w.sim_mut(m[3]).alive = false;
+        month(&mut w, &m);
+        assert!(w.tabs.is_empty(), "nobody is left to collect it");
+    }
+}

@@ -15,6 +15,7 @@
 //! tools where nobody makes them. Merchant houses live off the difference.
 
 use crate::bandits;
+use crate::brewing;
 use crate::camp::{self, NO_CAMP};
 use crate::crime;
 use crate::farm;
@@ -29,6 +30,7 @@ use crate::skills;
 use crate::specialists;
 use crate::steel;
 use crate::tech::{self, Artifact, Tech};
+use crate::tolls;
 use crate::tools;
 use crate::urban::{self, Tier};
 use crate::warbands;
@@ -536,7 +538,8 @@ fn plan(world: &World, trip: &Trip, paying: &[usize]) -> Option<Plan> {
             danger *= if along.is_empty() { 1.0 } else { TOGETHER };
         }
     }
-    let risked = danger * FEARED_LOSS * (trip.food + trip.goods + trip.coin) + fee;
+    let toll = if trip.gain.is_some() { tolls::expected(world, &path, world.tribes[trip.tribes.0].id, trip.cargo) } else { 0.0 };
+    let risked = (danger * FEARED_LOSS + toll) * (trip.food + trip.goods + trip.coin) + fee;
     let goes = trip.gain.is_none_or(|gain| risked <= gain);
     Some(Plan { path, escorts: along, fee, goes })
 }
@@ -600,8 +603,10 @@ fn travel(world: &mut World, trip: &Trip) -> (Passage, Vec<usize>) {
     }
     let after_fee = if trip.food > 0.0 { 1.0 - plan.fee / trip.food } else { 1.0 };
     let load = bandits::Load { food: trip.food * after_fee, goods: trip.goods, coin: trip.coin, house: trip.house };
+    let (left, coin_left) = tolls::pass(world, &path, a, &party, load, trip.cargo);
+    let load = bandits::Load { food: load.food * left, coin: load.coin * coin_left, ..load };
     let met = bandits::waylay(world, &path, (a, b), &party, load);
-    (Passage { went: true, kept: after_fee * met.kept, looted: met.looted, robbed_by: met.robbed_by, coin_kept: met.coin_kept }, path)
+    (Passage { went: true, kept: after_fee * left * met.kept, looted: met.looted, robbed_by: met.robbed_by, coin_kept: coin_left * met.coin_kept }, path)
 }
 
 fn note_route(world: &mut World, path: &[usize], cargo: Cargo, tribe: u32, value: f32) {
@@ -745,6 +750,9 @@ struct Stall {
     wants: [Option<SimId>; Artifact::COUNT],
     wool: Option<SimId>,
     wants_wool: Option<SimId>,
+    /// Who has beer to sell, and who would buy it.
+    beer: Option<SimId>,
+    wants_beer: Option<SimId>,
     /// Ore and salt the tribe has to sell, what it keeps back, who here sells it, and what it is short of.
     ores: Ores,
     ore_kept: Ores,
@@ -899,6 +907,8 @@ fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> S
         hunger: people().map(|s| s.starvation.clamp(0.0, 1.0)).sum::<f32>() / members.len().max(1) as f32,
         wool: people().filter(|s| !s.is_bound(world.month)).find(|s| s.wool >= 2.0 * WOOL).map(|s| s.id),
         wants_wool: people().find(weaves).map(|s| s.id),
+        beer: brewing::sells(world, &members),
+        wants_beer: brewing::buys(world, &members),
         market: is_market(world, cell),
         wheel: tech::any_masters(world, &members, Tech::Wheel),
         horses: herds::kept_by(world, &members)[herds::HORSES] >= 1.0,
@@ -982,7 +992,8 @@ fn worth(world: &World, sells: &Stall, buys: &Stall, prices: Prices) -> f32 {
     let ore: f32 = bullion(world, sells, buys, food + coin).iter().map(|x| x.price(world)).sum();
     let goods: f32 = Artifact::ALL.iter().filter(|&&a| sells.goods[a as usize].is_some() && buys.wants[a as usize].is_some()).map(|&a| price(world, a)).sum();
     let wool = if sells.wool.is_some() && buys.wants_wool.is_some() { WOOL * WOOL_PRICE } else { 0.0 };
-    let most = (food * prices.grain + coin).min((goods + wool + ore) * prices.goods);
+    let beer = if sells.beer.is_some() && buys.wants_beer.is_some() { brewing::LOT * brewing::PRICE } else { 0.0 };
+    let most = (food * prices.grain + coin).min((goods + wool + ore + beer) * prices.goods);
     if most < LEAST { 0.0 } else { most * (1.0 + sells.hunger) }
 }
 
@@ -1110,7 +1121,8 @@ fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize) -> Opt
             let (mut cost, mut price, mut makers, mut forged, mut sold) = (0.0, 0.0, Vec::new(), Vec::new(), mining::NO_ORE);
             let mut items: Vec<Item> = Vec::new();
             let things = Artifact::ALL.iter().filter_map(|&a| Some(Item::Thing(a, sells.goods[a as usize]?, buys.wants[a as usize]?)));
-            for item in things.chain(bullion(world, sells, buys, budget.min(purse + credit))) {
+            let beer = sells.beer.zip(buys.wants_beer).map(|(owner, who)| Item::Beer(owner, who));
+            for item in things.chain(beer).chain(bullion(world, sells, buys, budget.min(purse + credit))) {
                 let (asked, paid) = (item.asked(world) * here.goods, item.paid(world) * there.goods);
                 let made = item.made();
                 if items.len() < MOST_WARES
@@ -1438,6 +1450,7 @@ fn find_markets(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
 enum Item {
     Thing(Artifact, Source, SimId),
     Wool(SimId, SimId),
+    Beer(SimId, SimId),
     /// Ore or salt that one tribe sells another, whoever sees to it.
     Ore { kind: Deposit, amount: f32, tribes: (usize, usize), seller: SimId },
 }
@@ -1447,17 +1460,23 @@ impl Item {
         match self {
             Item::Thing(a, ..) => price(world, a),
             Item::Wool(..) => WOOL * WOOL_PRICE,
+            Item::Beer(..) => brewing::LOT * brewing::PRICE,
             Item::Ore { kind, amount, .. } => amount * mining::price(kind),
         }
     }
 
+    /// Whether it is what merchants live off: cheap where it comes from, dear elsewhere.
+    fn in_bulk(self) -> bool {
+        matches!(self, Item::Ore { .. } | Item::Beer(..))
+    }
+
     /// What a merchant house pays for it, and what it gets.
     fn asked(self, world: &World) -> f32 {
-        self.price(world) * if matches!(self, Item::Ore { .. }) { BULLION_ASKED } else { 1.0 }
+        self.price(world) * if self.in_bulk() { BULLION_ASKED } else { 1.0 }
     }
 
     fn paid(self, world: &World) -> f32 {
-        self.price(world) * if matches!(self, Item::Ore { .. }) { BULLION_PAID } else { 1.0 }
+        self.price(world) * if self.in_bulk() { BULLION_PAID } else { 1.0 }
     }
 
     /// The thing someone has to make first, if they do.
@@ -1471,7 +1490,7 @@ impl Item {
     fn seller(self) -> SimId {
         match self {
             Item::Thing(_, source, _) => source.owner,
-            Item::Wool(owner, _) => owner,
+            Item::Wool(owner, _) | Item::Beer(owner, _) => owner,
             Item::Ore { seller, .. } => seller,
         }
     }
@@ -1493,6 +1512,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     // The dearest first, as far as the food and the porters go.
     let mut items: Vec<Item> = Artifact::ALL.iter().filter_map(|&a| Some(Item::Thing(a, seller.goods[a as usize]?, buyer.wants[a as usize]?))).collect();
     items.extend(seller.wool.zip(buyer.wants_wool).map(|(owner, who)| Item::Wool(owner, who)));
+    items.extend(seller.beer.zip(buyer.wants_beer).map(|(owner, who)| Item::Beer(owner, who)));
     items.extend(bullion(world, seller, buyer, spare + purse));
     items.sort_by(|x, y| y.price(world).total_cmp(&x.price(world)));
     let carried = LOAD * party.len() as f32 * from.haul();
@@ -1633,6 +1653,15 @@ fn hand_over(world: &mut World, from: &Stall, item: Item, passage: &Passage) -> 
                 world.stats.trade.wool_traded += WOOL;
             }
         }
+        Item::Beer(owner, recipient) => {
+            let s = world.sim_mut(owner);
+            s.beer = (s.beer - brewing::LOT).max(0.0);
+            // Robbers drink it on the spot.
+            if robber.is_none() {
+                world.sim_mut(recipient).beer += brewing::LOT;
+                world.stats.brewing.sold += brewing::LOT;
+            }
+        }
         Item::Ore { kind, amount, tribes, .. } => mining::ship(world, kind, amount, tribes, robber),
     }
     robber.is_none()
@@ -1710,6 +1739,23 @@ mod tests {
                 break;
             }
         }
+    }
+
+    #[test]
+    fn beer_goes_to_a_chief_with_nobody_to_brew_it() {
+        let (mut w, a, b) = world();
+        w.cfg.brewing = true;
+        w.sim_mut(a[1]).beer = 1.5;
+        assert_eq!((brewing::sells(&w, &a), brewing::buys(&w, &b)), (Some(a[1]), None), "nobody has heard of it");
+        w.stats.inventions[Tech::Brewing as usize] = 1;
+        w.tribes[1].chief = Some(b[2]);
+        w.sim_mut(b[0]).store = 30.0;
+        let stalls = [stall(&w, 0, HERE, a.clone()), stall(&w, 1, THERE, b.clone())];
+        assert!(deal(&mut w, &stalls[0], &stalls[1], true));
+        assert_eq!((w.sim(a[1]).beer, w.sim(b[2]).beer, w.stats.brewing.sold), (0.5, brewing::LOT, brewing::LOT));
+        assert!(w.sim(b[0]).store < 30.0 - brewing::LOT, "it is worth more than the grain");
+        w.cfg.brewing = false;
+        assert_eq!((brewing::sells(&w, &a), brewing::buys(&w, &b)), (None, None));
     }
 
     #[test]
@@ -2000,7 +2046,7 @@ mod tests {
         // Taken again when crime came to be rarer; without crime they had not changed.
         // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
         for (seed, farming_tribes, was) in [(3, 0, 0x135f_996e), (8, 4, 0x9c6e_02ed)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, trade: false, bandits: false, guilds: false, murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, ..Config::flat() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, trade: false, bandits: false, guilds: false, ..Config::flat().lawful() }, seed);
             let fresh = w.trade_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());

@@ -1737,7 +1737,7 @@ mod tests {
         // Taken again when crime came to be rarer; without crime they had not changed.
         // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
         for (seed, farming_tribes, was) in [(11, 0, 0x0000_43a1), (5, 4, 0x02df_330c)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, guilds: false, murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, ..Config::flat() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, guilds: false, ..Config::flat().lawful() }, seed);
             let fresh = w.warband_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -1764,7 +1764,8 @@ mod tests {
             assert!((2..=MAX_BAND).contains(&band.members.len()) && band.members.contains(&band.captain));
             assert!((0.0..=1.0).contains(&band.cohesion));
             let home = w.landed().find(|t| t.members.contains(&band.captain)).expect("captains live somewhere");
-            for m in &band.members {
+            // Whoever fell on the road this month is struck off with the next.
+            for m in band.members.iter().filter(|&&m| w.sim(m).alive) {
                 assert!(home.members.contains(m) && free_to_swear(&w, *m) && w.sim(*m).warband == Some(b as u32));
             }
         }

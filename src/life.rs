@@ -365,6 +365,9 @@ pub fn set_labour(world: &mut World) {
         if s.sells_company {
             labour *= crate::vice::COMPANY_LABOUR;
         }
+        if s.thirst > 0.0 {
+            labour *= crate::taverns::labour(s.thirst);
+        }
         if crate::kidnap::held(world, id) {
             labour *= crate::kidnap::HELD_LABOUR;
             sits_out = true;

@@ -88,6 +88,9 @@ pub enum Cause {
     Carried(SimId),
     /// They cheated at a game, or never paid what they lost.
     Cheated,
+    /// They never paid what they owed, never did what they were paid for, or took
+    /// everything over a debt.
+    Unpaid,
     /// Their husband or wife paid for another's company.
     Betrayed,
 }
@@ -433,6 +436,7 @@ fn reason(world: &World, id: SimId, target: SimId, grudge: Grudge) -> String {
         Cause::Attempt => ", who had tried to murder them".to_string(),
         Cause::Carried(who) => format!(" for carrying off {}", person(who)),
         Cause::Cheated => " over a game".to_string(),
+        Cause::Unpaid => " over a debt".to_string(),
         Cause::Betrayed => " out of jealousy".to_string(),
         Cause::Refused(boss) => format!(", who would not pay {}", person(boss)),
         Cause::Killed(dead) => {

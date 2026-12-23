@@ -169,6 +169,18 @@ cargo run --release -- --no-crackdowns
 # Gangs leave each other alone
 cargo run --release -- --no-turf
 
+# No murder for gain, no kidnapping for ransom or sale (also off with --no-crime)
+cargo run --release -- --no-murder --no-kidnapping
+
+# No games for stakes, and no company for sale (also off with --no-crime)
+cargo run --release -- --no-gambling --no-prostitution
+
+# No slavers' guilds, no tolls or smuggling, no hired bands, and nobody steals at court
+cargo run --release -- --no-slavers --no-tolls --no-mercenaries --no-embezzlement
+
+# No beer: no taverns or credit from their keepers, and no feasts (also off with --no-advanced-tech)
+cargo run --release -- --no-brewing
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 
