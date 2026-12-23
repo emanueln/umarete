@@ -208,6 +208,9 @@ struct Cli {
     /// Chiefs share out food as they were born to, however badly it goes.
     #[arg(long)]
     no_lessons: bool,
+    /// Everybody is faithful, marriages last, and every child is its father's.
+    #[arg(long)]
+    no_affairs: bool,
     /// The land is a flat grid of squares, without seas, rivers, mountains or
     /// boats.
     #[arg(long)]
@@ -345,6 +348,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         dietary_genes: !cli.no_dietary_genes && !cli.no_nutrition,
         imitation: !cli.no_imitation,
         lessons: !cli.no_lessons,
+        affairs: !cli.no_affairs,
         turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
     }
 }
@@ -519,13 +523,13 @@ mod tests {
     fn bodies_and_minds_can_be_switched_off() {
         let on = |args: &[&str]| {
             let c = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
-            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons]
+            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs]
         };
-        assert_eq!(on(&[]), [true; 5]);
-        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons"].into_iter().enumerate() {
+        assert_eq!(on(&[]), [true; 6]);
+        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs"].into_iter().enumerate() {
             assert_eq!(on(&[flag]), std::array::from_fn(|i| i != k), "{flag}");
         }
-        assert_eq!(on(&["--no-nutrition"]), [true, true, false, true, true]);
+        assert_eq!(on(&["--no-nutrition"]), [true, true, false, true, true, true]);
     }
 
     #[test]

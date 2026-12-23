@@ -136,6 +136,8 @@ pub(crate) enum Deed {
     Goods(Artifact),
     Beating,
     Killing,
+    /// Taking up with the victim's husband or wife (see `affairs`).
+    Adultery,
     /// Trying to murder someone who lived.
     Attempt,
     /// Carrying someone off, or trying to.
@@ -156,6 +158,7 @@ impl Deed {
             Deed::Animals { .. } => "stealing animals",
             Deed::Beating => "beating someone",
             Deed::Killing => "murder",
+            Deed::Adultery => "adultery",
             Deed::Attempt => "trying to murder someone",
             Deed::Abduction => "carrying someone off",
             Deed::Skimmed(_) => "robbing the chief",
@@ -561,7 +564,7 @@ fn take(world: &mut World, offence: &Offence) -> f32 {
             farm::pass_on(world, offence.victim, offence.culprit, piece);
             0.0
         }
-        Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Skimmed(_) => unreachable!("not a theft"),
+        Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery | Deed::Skimmed(_) => unreachable!("not a theft"),
     }
 }
 
@@ -692,7 +695,7 @@ fn aftermath(world: &mut World, adults: &[SimId], offence: &Offence) -> Option<(
 
 /// Chance a witness keeps quiet: for a relative by kin preference, for a
 /// patron by loyalty.
-fn hush_chance(world: &World, witness: SimId, thief: SimId) -> f32 {
+pub(crate) fn hush_chance(world: &World, witness: SimId, thief: SimId) -> f32 {
     let (w, t) = (world.sim(witness), world.sim(thief));
     let kin = if social::close_kin(w, t) { social::kin_bias(w) } else { 0.0 };
     let below = social::patrons_of(world, witness).any(|p| p == thief);
@@ -764,12 +767,12 @@ fn accuse(world: &mut World, offence: &Offence, accused: SimId, evidence: f32) -
 fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f32, partial: f32) -> Verdict {
     world.stats.accusations += 1;
     world.stats.false_accusations += (accused != offence.culprit) as u32;
-    if !matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Land(_)) {
+    if !matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery | Deed::Land(_)) {
         bosses::avenge(world, offence.victim, accused);
     }
     let Some(judge) = judge(world, accused, offence.victim) else {
         world.stats.without_judge += 1;
-        if matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction) {
+        if matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery) {
             return Verdict::NoJudge;
         }
         // Nobody to judge: the victim takes back what they lost if they can.
@@ -799,7 +802,7 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
     if !world.rng.gen_bool(p as f64) {
         if judge != offence.victim && world.sim(offence.victim).alive {
             world.sim_mut(offence.victim).grievance += INJUSTICE;
-            if !matches!(offence.deed, Deed::Beating | Deed::Attempt | Deed::Abduction) {
+            if !matches!(offence.deed, Deed::Beating | Deed::Attempt | Deed::Abduction | Deed::Adultery) {
                 violence::resent(world, offence.victim, accused, UNPUNISHED, offence.deed.cause());
             }
             if social::close_kin(world.sim(judge), world.sim(accused)) {
@@ -980,7 +983,7 @@ pub(crate) fn sentence(world: &mut World, thief: SimId, victim: SimId, deed: Dee
 fn repay(world: &mut World, accused: SimId, offence: &Offence) -> f32 {
     let mut owed = match offence.deed {
         Deed::Food(food) | Deed::Grain(food) | Deed::Crops { food, .. } | Deed::Skimmed(food) => food,
-        Deed::Beating | Deed::Attempt | Deed::Abduction => BEATING_PRICE,
+        Deed::Beating | Deed::Attempt | Deed::Abduction | Deed::Adultery => BEATING_PRICE,
         Deed::Killing => BLOOD_PRICE,
         Deed::Land(piece) => {
             farm::pass_on(world, accused, offence.victim, piece);

@@ -293,6 +293,10 @@ pub struct Sim {
     /// Gift-exchange partners in other tribes, called on in hard times.
     pub gift_partners: Vec<crate::exchange::Gift>,
     pub children: Vec<SimId>,
+    /// Who fathered this sim, whoever takes them for his, and whom they are seeing
+    /// besides their husband or wife, since when (see `affairs`).
+    pub sire: Option<SimId>,
+    pub lover: Option<(SimId, u32)>,
     /// Share of their usual foraging someone pregnant, nursing or beaten
     /// manages this month (see `life::set_labour`); 1 for everyone else.
     pub labour: f32,
@@ -566,6 +570,8 @@ mod tests {
             tongue: 0,
             ancestry: Default::default(),
             children: vec![],
+            lover: None,
+            sire: None,
             carrying: None,
             age: ages::ADULT,
             alive: true,
@@ -699,6 +705,8 @@ mod tests {
             tongue: 0,
             ancestry: Default::default(),
                 children: vec![],
+            lover: None,
+            sire: None,
                 carrying: None,
                 age: ages::ADULT,
                 alive: true,

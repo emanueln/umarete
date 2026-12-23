@@ -1,5 +1,6 @@
 //! Deaths, reproduction, mating and aging.
 
+use crate::affairs;
 use crate::genes::{self, Genome, Trait};
 use crate::{belief, bondage, climate, crime, culture, guilds, marriage, nobility, physique, politics, social, tech, tongue, writing};
 use crate::sim::{DeathCause, Sim, SimId, ages};
@@ -265,22 +266,32 @@ pub fn reproduction_stage(world: &mut World) {
             continue;
         }
         let father = bondage::mate(world, world.sim(mother)).expect("fertile women have partners");
-        conceive(world, mother, father, true);
+        let sire = affairs::sire(world, mother, father);
+        conceive_by(world, mother, Some(father), sire);
     }
 }
 
 /// A woman of the active tribe is with child. Unless the father is `known`, nobody
 /// can say who he was, the child least of all.
 pub(crate) fn conceive(world: &mut World, mother: SimId, father: SimId, known: bool) {
+    conceive_by(world, mother, known.then_some(father), father);
+}
+
+/// The same for a child by `sire` whom `father` takes for his, if anybody does.
+fn conceive_by(world: &mut World, mother: SimId, father: Option<SimId>, sire: SimId) {
     let genome = Genome::inherit(
         &world.sims[mother as usize].genome,
-        &world.sims[father as usize].genome,
+        &world.sims[sire as usize].genome,
         world.cfg.mutation_rate,
         &mut world.rng,
     );
-    let baby = world.add_sim(genome, Some(mother), known.then_some(father), 0);
-    genes::inherit(world, baby, mother, father);
-    if known {
+    let baby = world.add_sim(genome, Some(mother), father, 0);
+    genes::inherit(world, baby, mother, sire);
+    world.sim_mut(baby).sire = Some(sire);
+    if let Some(father) = father {
+        if father != sire {
+            affairs::begotten(world, baby, mother, sire);
+        }
         world.sim_mut(baby).rank = crate::specialists::birth_rank(world, mother, father) * bondage::birth_share(world, mother, father);
         world.sim_mut(father).children.push(baby);
     }

@@ -44,6 +44,7 @@ same way (`genes::Polygene`), and everyone is a middling 50 where they are off:
 | `starch` | How much someone gets out of grain (see What guts are made for) |
 | `tolerance` | How well someone takes beer (see What guts are made for) |
 | `conformity` | Taking after most people around, at 100, or whoever does best, at 0 (see Taking after others) |
+| `fidelity` | Staying with whoever one married: fewer affairs, and marriages that last (see Affairs and doubtful fathers) |
 
 The report has the mean of each among the founders of every people and in the tribes
 that descend from it.
@@ -1634,6 +1635,51 @@ Those who are held don't court or marry, though a marriage made before someone
 was bound for a debt or a fine stands. A slave woman may be kept as a
 **concubine**, which is no marriage: she counts towards neither her keeper's
 wives nor his limit on them (see Bondage).
+
+### Affairs and doubtful fathers
+
+Not all marriages are happy (`affairs.rs`). Each month someone married looks around
+with a chance of up to 13%, by the square of what they lack in fidelity and by their
+libido, and may take up with somebody who takes to them as they would for a marriage:
+grown (18 or over), free to choose, living nearby, and no kin. The married agree the
+less readily the more faithful they are, and a man of standing is agreed to more. An
+affair cools after a year or two, sooner among the more faithful.
+
+A married woman's child conceived meanwhile is her lover's 55% of the time. It has his
+genes and descent (`Sim::sire`). Her husband takes it for his (`Sim::father`), and so do
+its family and whoever follows him, and it has rank and house from him. About 4 or 5% of
+children come out that way, from 1% in faithful worlds to 10%. An unmarried woman may have a
+married man's child, which has no father until they marry.
+
+An affair may be **seen** by whoever lives with either of them. Kin and followers may
+keep it quiet, as with a theft (see Crime). Otherwise it is out, and gives both of them
+a bad name, which counts against them when they look for someone to marry. The wronged
+husband or wife (a wife the less, the more wives custom allows)
+
+- holds a grudge against both, which may end in blows or worse;
+- may take the other man or woman to the nearest boss both of them answer to, the less
+  generous the readier. Custom sets the sentence as for a beating. With nobody to
+  judge, or an acquittal, the grudge is the bitterer, and may start a feud;
+- ends the marriage, unless they forgive it: 45% do, up to 85% of the generous, and 20%
+  more with small children. Lovers who are both free then marry.
+
+The jealous now and then see an affair where there is none, with the same results.
+Couples with nobody to raise may also just part, up to 2% a month for two people with
+no fidelity at all.
+
+A husband who has been deceived **looks at the children again**. He doubts any of hers
+a little, those conceived during the affair much more, and one of five or more that looks
+like somebody else (which it only does if it is somebody else's) more still. Somebody
+may also remark on that when nothing else came out. He acts on that doubt from 20% of
+the time to always, the more he favours kin, rightly or wrongly. A child he disowns is
+no kin of his any more: he neither feeds it nor leaves it anything, and it can't follow
+him as chief. More than half of those disowned are the man's own.
+
+So kin-first chiefs, who gain most from feeding and promoting their family, also lose
+most: what they give to another man's child is wasted on it, and they disown more of
+their own. Unfaithful men father children others raise, but are beaten, fined and
+driven out for it. On average fidelity stays about where it started. `--no-affairs`
+turns all of this off.
 
 ## Technology
 

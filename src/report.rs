@@ -90,6 +90,7 @@ pub fn print_run(world: &World) {
     print_digestion(std::slice::from_ref(world));
     print_imitation(std::slice::from_ref(world));
     print_lessons(std::slice::from_ref(world));
+    print_affairs(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -1500,6 +1501,40 @@ fn print_imitation(worlds: &[World]) {
     );
 }
 
+/// Affairs, broken marriages, and children whose father isn't who he thinks he is.
+fn print_affairs(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.affairs) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&crate::affairs::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.affairs)).sum::<u32>();
+    let founders = || worlds.iter().flat_map(|w| &w.sims).filter(|s| s.mother.is_none());
+    println!(
+        "Fidelity: {:.0} of 100 among founders, {:.0} now. Affairs: {}, of which {} came out, {} more were seen and hushed up, and {} imagined. Brought before a judge {} times: {} guilty ({} of nothing), {} with nobody to judge. Marriages broken over it: {}, that ended by themselves: {}; lovers wed: {}",
+        genes::mean(founders(), Gene::Fidelity),
+        genes::mean(worlds.iter().flat_map(|w| w.population()), Gene::Fidelity),
+        sum(&|t| t.begun),
+        sum(&|t| t.out),
+        sum(&|t| t.hushed),
+        sum(&|t| t.imagined),
+        sum(&|t| t.tried),
+        sum(&|t| t.guilty),
+        sum(&|t| t.wronged),
+        sum(&|t| t.no_judge),
+        sum(&|t| t.left),
+        sum(&|t| t.drifted),
+        sum(&|t| t.wed)
+    );
+    println!(
+        "Married women's children by a lover: {} of {} ({:.1}%). Disowned: {} who were another's and {} who were the man's own, {} of them by chiefs",
+        sum(&|t| t.by_lover),
+        sum(&|t| t.conceived),
+        pct(sum(&|t| t.by_lover), sum(&|t| t.conceived)),
+        sum(&|t| t.disowned),
+        sum(&|t| t.disowned_own),
+        sum(&|t| t.by_chiefs)
+    );
+}
+
 /// How ways of sharing food turned out, and what chiefs made of it.
 fn print_lessons(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.lessons) {
@@ -1619,6 +1654,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_digestion(worlds);
     print_imitation(worlds);
     print_lessons(worlds);
+    print_affairs(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2347,6 +2383,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if learns {
         write!(out, ",sharing_changes,against_nature")?;
     }
+    let strays = worlds.iter().any(|w| w.cfg.affairs);
+    if strays {
+        write!(out, ",fidelity,lovers,not_his,broken_marriages,disowned")?;
+    }
     let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
@@ -2460,6 +2500,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if learns {
                 write!(out, ",{},{:.3}", y.sharing_changes, y.against_nature)?;
+            }
+            if strays {
+                write!(out, ",{:.2},{},{:.4},{},{}", y.fidelity, y.lovers, y.not_his, y.broken_marriages, y.disowned)?;
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;
