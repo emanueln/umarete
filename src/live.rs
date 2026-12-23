@@ -5,6 +5,7 @@
 //! changes nothing in it, so a seed gives the same history as on the command
 //! line (the fingerprints both show can be compared). `live.sh` builds the page.
 
+use crate::nomads;
 use crate::better_farming;
 use crate::earthworks;
 use crate::homes;
@@ -165,7 +166,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let tongues = minority_tongues(world, t.language.family, &people);
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"era\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1},\"resources\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"era\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1},\"resources\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -185,6 +186,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
         text(tongue),
         t.chiefdom,
         or_null((world.cfg.tech_eras && t.outcast.is_none()).then(|| text(t.era.name()))),
+        or_null(nomads::on(world).then_some(t.nomads as u8)),
         or_null(better_farming::on(world).then(|| better_farming::of(world, std::iter::once(t)).orchards).map(|n| format!("{n:.0}"))),
         or_null(earthworks::on(world).then(|| earthworks::of(world, t.cells.iter().copied())).map(|[_, watered, _, levelled]| format!("[{watered:.0},{levelled:.0}]"))),
         or_null(homes::on(world).then(|| homes::of_tribe(world, t)).map(|(n, great)| format!("[{},{},{},{great}]", n[0], n[1], n[2]))),
@@ -488,13 +490,13 @@ fn prices(world: &World) -> String {
 /// The lie of the land, parcel by parcel: whether they are hexes, how wide and
 /// large each is, its terrain (as `Terrain` is numbered), the sides a river runs
 /// along and those bridged (a bit each, as `Land::side_between` counts them), how
-/// far a water mill stands and whether it is on an island. Plain squares have no
+/// far a water mill stands and whether it is on an island, and which are steppe. Plain squares have no
 /// terrain to tell of, only their size.
 fn geography(world: &World) -> String {
     let land = &world.land;
     let cells = || 0..if world.cfg.terrain { land.len() } else { 0 };
     format!(
-        "\"hex\":{},\"parcel_meters\":{:.1},\"parcel_km2\":{:.2},\"terrain\":{},\"rivers\":{},\"bridges\":{},\"mills\":{},\"islands\":{}",
+        "\"hex\":{},\"parcel_meters\":{:.1},\"parcel_km2\":{:.2},\"terrain\":{},\"rivers\":{},\"bridges\":{},\"mills\":{},\"islands\":{},\"steppe\":{}",
         land.hex,
         land.parcel_meters,
         land.parcel_km2(),
@@ -504,6 +506,7 @@ fn geography(world: &World) -> String {
         // Cut off, not rounded, so that a mill short of whole never reads as one.
         list(cells(), |c| format!("{:.2}", (land.mill[c] * 100.0).floor() / 100.0)),
         list(cells(), |c| (land.island[c] as u8).to_string()),
+        list(cells().filter(|&c| land.fertility.is_steppe(c)), |c| c.to_string()),
     )
 }
 
@@ -667,11 +670,11 @@ mod tests {
         (w.tribes[0].chiefdom, w.tribes[0].surplus) = (true, 3.46);
         let gini = specialists::tribe_gini(&w, &w.tribes[0].members);
         let shown = tribe(&w, &w.tribes[0]);
-        assert!(shown.contains(&format!("\"chiefdom\":true,\"era\":\"Stone Age\",\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":3.5,\"smiths\":1,\"fighters\":2,\"gini\":{gini:.2},")), "{shown}");
+        assert!(shown.contains(&format!("\"chiefdom\":true,\"era\":\"Stone Age\",\"nomads\":0,\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":3.5,\"smiths\":1,\"fighters\":2,\"gini\":{gini:.2},")), "{shown}");
 
         let w = World::new(Config { specialists: false, ..Config::default() }, 3);
         let shown = tribe(&w, &w.tribes[0]);
-        assert!(shown.contains("\"chiefdom\":false,\"era\":\"Stone Age\",\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":0.0,\"smiths\":0,\"fighters\":0,\"gini\":0.00,"), "{shown}");
+        assert!(shown.contains("\"chiefdom\":false,\"era\":\"Stone Age\",\"nomads\":0,\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":0.0,\"smiths\":0,\"fighters\":0,\"gini\":0.00,"), "{shown}");
     }
 
     #[test]

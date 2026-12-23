@@ -66,6 +66,9 @@ cargo run --release -- --tribes 1 --grid 8 --capacity 300 --years 500
 cargo run --release -- --farming-tribes 2
 cargo run --release -- --farming-tribes 4
 
+# Two founding tribes that farm and two that arrive with their herds
+cargo run --release -- --farming-tribes 2 --pastoral-tribes 2
+
 # Which founding tribes win? 200 runs, with what the winners had in common
 cargo run --release -- --runs 200 --years 500
 
@@ -221,6 +224,9 @@ cargo run --release -- --no-earthworks
 
 # Nobody makes cheese, changes crops, plants orchards or forges heavy plows
 cargo run --release -- --no-better-farming
+
+# No steppe, and nobody who roams it
+cargo run --release -- --no-nomads
 
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries

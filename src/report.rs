@@ -1,5 +1,6 @@
 //! Text reports and CSV output.
 
+use crate::nomads;
 use crate::better_farming;
 use crate::earthworks;
 use crate::homes;
@@ -104,6 +105,7 @@ pub fn print_run(world: &World) {
     print_homes(std::slice::from_ref(world));
     print_earthworks(std::slice::from_ref(world));
     print_better_farming(std::slice::from_ref(world));
+    print_nomads(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -1673,6 +1675,30 @@ fn print_better_farming(worlds: &[World]) {
     );
 }
 
+/// Peoples of the steppe, and what they had of their neighbours.
+fn print_nomads(worlds: &[World]) {
+    if !worlds.iter().any(nomads::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&nomads::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.nomads)).sum::<f64>();
+    let now = worlds.iter().map(nomads::count).fold([0; 3], |sum, n| std::array::from_fn(|k| sum[k] + n[k]));
+    println!(
+        "Nomads: {} peoples now, {} people in {} camps; peoples took to it {:.0} times and settled down {:.0} times. They raided {:.0} times, {:.0} of them for want of grass, and won {:.0}; sold {:.0} goats and sheep, {:.0} cattle and {:.0} horses, and paid for {:.0} food's worth in animals",
+        now[0],
+        now[1],
+        now[2],
+        sum(&|t| t.took_up as f64),
+        sum(&|t| t.settled as f64),
+        sum(&|t| t.raids as f64),
+        sum(&|t| t.parched as f64),
+        sum(&|t| t.won as f64),
+        sum(&|t| t.sold[0]),
+        sum(&|t| t.sold[1]),
+        sum(&|t| t.sold[2]),
+        sum(&|t| t.paid)
+    );
+}
+
 /// What struck, and who was still there after it.
 fn print_disasters(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.disasters) {
@@ -1903,6 +1929,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_homes(worlds);
     print_earthworks(worlds);
     print_better_farming(worlds);
+    print_nomads(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2663,6 +2690,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if farms_better {
         write!(out, ",dairies,rotated,heavy_plows,orchards")?;
     }
+    let roams = worlds.iter().any(nomads::on);
+    if roams {
+        write!(out, ",nomad_tribes,nomads,nomad_camps")?;
+    }
     let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
@@ -2804,6 +2835,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if farms_better {
                 let f = &y.farming;
                 write!(out, ",{:.3},{:.3},{:.3},{:.1}", f.dairies, f.rotated, f.heavy, f.orchards)?;
+            }
+            if roams {
+                write!(out, ",{},{},{}", y.nomads[0], y.nomads[1], y.nomads[2])?;
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;

@@ -53,6 +53,7 @@ pub mod murder;
 pub mod names;
 pub mod network;
 pub mod nobility;
+pub mod nomads;
 pub mod outcasts;
 pub mod physique;
 pub mod pits;

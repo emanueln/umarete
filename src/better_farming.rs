@@ -17,7 +17,8 @@
 //! hills like beer.
 //!
 //! **The heavy plow.** A smith who knows it can put an iron share on a plow, and two oxen
-//! draw it through ground that breaks others: the clay of a forest, and river banks.
+//! draw it through ground that breaks others: the clay of a forest, the
+//! sod of the steppe, and river banks.
 //!
 //! Draws from `World::better_farming_rng`.
 
@@ -79,9 +80,10 @@ const PRESSED: f32 = 0.5;
 const WINE: f32 = 1.3;
 const CELLAR: f32 = 4.0;
 
-/// What the heavy plow does for crops in a forest and by a river, plots more it clears in
+/// What the heavy plow does for crops in a forest, on the steppe and by a river, plots more it clears in
 /// a year, the cattle that draw it, and work left next to a light one.
 const CLAY: f32 = 1.3;
+const TURF: f32 = 1.6;
 const BANKS: f32 = 1.1;
 const BREAKS: u32 = 1;
 const TEAM: f32 = 2.0;
@@ -222,7 +224,13 @@ pub(crate) fn clean(turned: f32) -> f32 {
 
 /// How much better crops do on a parcel's ground for a plow that turns it over.
 fn breaks(land: &Land, cell: usize) -> f32 {
-    let clay = if land.terrain[cell] == Terrain::Forest { CLAY } else { 1.0 };
+    let clay = if land.terrain[cell] == Terrain::Forest {
+        CLAY
+    } else if land.fertility.is_steppe(cell) {
+        TURF
+    } else {
+        1.0
+    };
     if land.has_river(cell) && land.terrain[cell] != Terrain::Desert { clay * BANKS } else { clay }
 }
 

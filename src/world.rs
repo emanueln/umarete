@@ -1,5 +1,6 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
+use crate::nomads;
 use crate::better_farming;
 use crate::earthworks;
 use crate::homes;
@@ -79,6 +80,8 @@ pub struct Config {
     /// How many of the founding tribes arrive as farmers, with fields, seed and
     /// grain (see `farm::start_farming`). Needs farming.
     pub farming_tribes: u32,
+    /// How many arrive with herds instead (see `nomads::start_herding`). Needs nomads.
+    pub pastoral_tribes: u32,
     /// Whether wild food shrinks with use (see `wild`).
     pub depletion: bool,
     /// Whether tribes camp on one parcel and walk from it (see `camp`).
@@ -250,6 +253,9 @@ pub struct Config {
     /// Whether people work out how to make cheese, change crops, plant orchards and forge
     /// heavy plows (see `better_farming`). Without, milk keeps by itself.
     pub better_farming: bool,
+    /// Whether peoples who live by their herds roam the steppe with them, and trade and
+    /// raid for the rest (see `nomads`). Needs husbandry and camps.
+    pub nomads: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -360,6 +366,10 @@ pub struct Tribe {
     pub gates: [f64; eras::ERAS],
     /// Houses that want work this month: where they are and whose (see `homes`).
     pub sites: Vec<(u32, SimId)>,
+    /// Whether it lives by its herds and goes where the grass is, and how far along it is
+    /// from one to the other, 0 to 1 (see `nomads`).
+    pub nomads: bool,
+    pub roams: f32,
 }
 
 impl Config {
@@ -381,6 +391,7 @@ impl Config {
             spoilage: 0.05,
             farming: true,
             farming_tribes: 0,
+            pastoral_tribes: 0,
             depletion: false,
             camps: false,
             restraint: false,
@@ -443,6 +454,7 @@ impl Config {
             homes: false,
             earthworks: false,
             better_farming: false,
+            nomads: false,
         }
     }
 }
@@ -467,7 +479,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, ..self }
     }
 }
 
@@ -488,6 +500,7 @@ impl Default for Config {
             spoilage: 0.05,
             farming: true,
             farming_tribes: 0,
+            pastoral_tribes: 0,
             depletion: true,
             camps: true,
             restraint: true,
@@ -550,6 +563,7 @@ impl Default for Config {
             homes: true,
             earthworks: true,
             better_farming: true,
+            nomads: true,
         }
     }
 }
@@ -608,6 +622,8 @@ impl Tribe {
             reached_at: 0,
             gates: [1.0; eras::ERAS],
             sites: Vec::new(),
+            nomads: false,
+            roams: 0.0,
         }
     }
 }
@@ -876,6 +892,8 @@ pub struct YearSnapshot {
     pub terraced: f32,
     /// Who makes cheese, changes crops, plows deep and grows trees (see `better_farming`).
     pub farming: better_farming::Stock,
+    /// Nomad peoples, how many they are, and their camps (see `nomads`).
+    pub nomads: [u32; 3],
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1107,6 +1125,7 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub nomads: nomads::Tally,
     pub better_farming: better_farming::Tally,
     pub earthworks: earthworks::Tally,
     pub homes: homes::Tally,
@@ -1651,6 +1670,7 @@ impl World {
         if cfg.climate {
             land.set_climate(&mut climate_rng);
         }
+        nomads::dry_out(&cfg, &mut land);
         let mut world = World {
             seed,
             rng,
@@ -1790,6 +1810,13 @@ impl World {
         if world.cfg.farming {
             for t in 0..world.tribes.len().min(world.cfg.farming_tribes as usize) {
                 farm::start_farming(&mut world, t);
+            }
+        }
+        if nomads::on(&world) {
+            // Those who sow come first, and the rest are as they would be.
+            let sowing = if world.cfg.farming { world.cfg.farming_tribes as usize } else { 0 };
+            for t in (sowing..world.tribes.len()).take(world.cfg.pastoral_tribes as usize) {
+                nomads::start_herding(&mut world, t);
             }
         }
         world
@@ -2386,6 +2413,7 @@ impl World {
             homes::month(self);
             earthworks::month(self);
             better_farming::month(self);
+            nomads::month(self);
             wild::burn_stage(self);
             mining::month(self);
             farm::farm_stage(self);
@@ -2992,6 +3020,7 @@ impl World {
             watered: watered / plots.max(1.0),
             terraced: terraced / sloping.max(1.0),
             farming: better_farming::of(self, self.tribes.iter()),
+            nomads: nomads::count(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,

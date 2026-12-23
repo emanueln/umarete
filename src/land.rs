@@ -6,6 +6,7 @@
 //! also comes earlier or later from region to region. A tribe's carrying
 //! capacity is the sum of its parcels' yields.
 
+use crate::nomads;
 use crate::maths::Maths;
 use crate::ancestors::Roots;
 use crate::belief::Monument;
@@ -174,13 +175,16 @@ pub struct Fertility {
     /// runs along it, to work this out again.
     terrain: Vec<Terrain>,
     banks: Vec<bool>,
+    /// Which parcels are dry grassland (see `nomads`). Empty where nobody asks.
+    steppe: Vec<bool>,
 }
 
 impl Fertility {
-    fn new(of: Vec<f32>, terrain: Vec<Terrain>, banks: Vec<bool>) -> Self {
+    fn new(of: Vec<f32>, terrain: Vec<Terrain>, banks: Vec<bool>, steppe: Vec<bool>) -> Self {
+        let dry = |c: usize| steppe.get(c).is_some_and(|&d| d);
         let ground = |c: usize| terrain.get(c).copied();
         let wet = |c: usize| banks.get(c).is_some_and(|&b| b);
-        let tillage: Vec<f32> = (0..of.len()).map(|c| ground(c).map_or(1.0, |t| farm::tillage(t, wet(c)))).collect();
+        let tillage: Vec<f32> = (0..of.len()).map(|c| ground(c).map_or(1.0, |t| farm::tillage(t, wet(c))) * if dry(c) { nomads::SOD } else { 1.0 }).collect();
         let crops = of.iter().zip(&tillage).map(|(&f, t)| farm::fertile(f) * t * if terrain.is_empty() { 1.0 } else { HEX_HARVEST }).collect();
         let pasture = of
             .iter()
@@ -188,7 +192,7 @@ impl Fertility {
             .map(|(c, &f)| {
                 let grass = ground(c).map_or([1.0; herds::SPECIES], herds::grazing_on);
                 let base = herds::fertile(f);
-                std::array::from_fn(|k| base[k] * grass[k])
+                std::array::from_fn(|k| base[k] * grass[k] * if dry(c) { nomads::GRASS[k] } else { 1.0 })
             })
             .collect();
         Fertility {
@@ -198,7 +202,19 @@ impl Fertility {
             tillage,
             terrain,
             banks,
+            steppe,
         }
+    }
+
+    /// Whether a parcel is dry grassland.
+    pub fn is_steppe(&self, c: usize) -> bool {
+        self.steppe.get(c).is_some_and(|&d| d)
+    }
+
+    /// These parcels are, and no others.
+    pub(crate) fn dry_out(&mut self, steppe: Vec<bool>) {
+        self.steppe = steppe;
+        self.renew();
     }
 
     /// A river comes to run along a parcel.
@@ -211,7 +227,7 @@ impl Fertility {
 
     fn renew(&mut self) {
         let take = std::mem::take::<Vec<f32>>;
-        *self = Fertility::new(take(&mut self.of), std::mem::take(&mut self.terrain), std::mem::take(&mut self.banks));
+        *self = Fertility::new(take(&mut self.of), std::mem::take(&mut self.terrain), std::mem::take(&mut self.banks), std::mem::take(&mut self.steppe));
     }
 
     /// How good a parcel is for fields.
@@ -457,7 +473,7 @@ impl Land {
             river_edge: vec![0; n],
             bridge_edge: vec![0; n],
             parcel_capacity: capacity / dry.max(1) as f32,
-            fertility: Fertility::new(Vec::new(), Vec::new(), Vec::new()),
+            fertility: Fertility::new(Vec::new(), Vec::new(), Vec::new(), Vec::new()),
             weather: vec![1.0; n],
             river_low: vec![0.0; n],
             works: Default::default(),
@@ -518,7 +534,7 @@ impl Land {
             *f /= mean;
         }
         let banks = (0..n).map(|c| land.has_river(c)).collect();
-        land.fertility = Fertility::new(fertility, terrain, banks);
+        land.fertility = Fertility::new(fertility, terrain, banks, Vec::new());
         land
     }
 
@@ -1080,7 +1096,7 @@ impl Land {
     }
 
     /// Whether nobody holds a parcel and somebody could.
-    fn is_free(&self, c: usize) -> bool {
+    pub(crate) fn is_free(&self, c: usize) -> bool {
         self.owner[c] == NO_OWNER && !self.is_sea(c)
     }
 

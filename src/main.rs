@@ -72,6 +72,9 @@ struct Cli {
     /// there are tribes, and none with --no-farming.
     #[arg(long, value_name = "N", default_value_t = 0)]
     farming_tribes: u32,
+    /// Founding tribes that arrive with herds to live off, after those that farm.
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    pastoral_tribes: u32,
     /// Nobody tames animals or keeps herds.
     #[arg(long)]
     no_husbandry: bool,
@@ -238,6 +241,10 @@ struct Cli {
     /// and milk keeps by itself.
     #[arg(long)]
     no_better_farming: bool,
+    /// Herders live like everybody else: none of them roams further, trades in animals
+    /// or raids for want of grass.
+    #[arg(long)]
+    no_nomads: bool,
     /// The land is a flat grid of squares, without seas, rivers, mountains or
     /// boats.
     #[arg(long)]
@@ -321,6 +328,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         spoilage: cli.spoilage,
         farming: !cli.no_farming,
         farming_tribes: if cli.no_farming { 0 } else { cli.farming_tribes.min(cli.tribes) },
+        pastoral_tribes: cli.pastoral_tribes.min(cli.tribes),
         depletion: !cli.no_depletion,
         camps: !cli.no_camps,
         restraint: !cli.no_restraint,
@@ -384,6 +392,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         homes: !cli.no_homes,
         earthworks: !cli.no_earthworks,
         better_farming: !cli.no_better_farming,
+        nomads: !cli.no_nomads,
         turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
     }
 }
@@ -558,13 +567,13 @@ mod tests {
     fn bodies_and_minds_can_be_switched_off() {
         let on = |args: &[&str]| {
             let c = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
-            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming]
+            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming, c.nomads]
         };
-        assert_eq!(on(&[]), [true; 14]);
-        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming"].into_iter().enumerate() {
+        assert_eq!(on(&[]), [true; 15]);
+        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming", "--no-nomads"].into_iter().enumerate() {
             assert_eq!(on(&[flag]), std::array::from_fn(|i| i != k), "{flag}");
         }
-        assert_eq!(on(&["--no-nutrition"]), [true, true, false, true, true, true, true, true, true, true, true, true, true, true]);
+        assert_eq!(on(&["--no-nutrition"]), [true, true, false, true, true, true, true, true, true, true, true, true, true, true, true]);
     }
 
     #[test]

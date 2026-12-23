@@ -5,6 +5,7 @@
 //! Each pair of tribes has a relation from -1 (hostile) to +1 (friendly).
 //! Raids sour it; marriages warm it; it drifts back towards neutral.
 
+use crate::nomads;
 use crate::homes;
 use crate::pits;
 use crate::bondage;
@@ -583,6 +584,7 @@ fn war_stage(world: &mut World, a: usize) {
         neighbours.iter().zip(&motives).map(|(&b, m)| (river_line(world, a, main_camp(world, b)), river_line(world, a, m.map(|m| m.0)))).collect();
     let related: Vec<f32> = neighbours.iter().map(|&b| relatedness(world, a, b)).collect();
     let (boats, home) = (tech::has_boats(world, a), muster_ground(world, a));
+    let driven = nomads::driven(world, &world.tribes[a]);
     let will: Vec<f64> = related
         .iter()
         .zip(&neighbours)
@@ -642,7 +644,7 @@ fn war_stage(world: &mut World, a: usize) {
             * (0.3 + own_hunger + 0.5 * wealth + hostility + BACHELOR_DRIVE * bachelors) as f64
             * ((odds / 2.0).clamp(0.0, 1.0) as f64).powi(2)
             * (1.0 - relation.max(0.0)) as f64;
-        options.push((i, Attack::Raid, raid * will));
+        options.push((i, Attack::Raid, raid * will * driven as f64));
         if let Some((cell, want)) = motive {
             // Hunting grounds are taken and held by the whole band.
             let guard = defence_at(world, b, cell) * rivers[i].1 + help;
@@ -779,7 +781,7 @@ const RIDE: usize = 2;
 /// The tribes beyond `near` that people of tribe `a` can only raid on horseback.
 fn ridden_to(world: &World, a: usize, near: &[usize]) -> Vec<usize> {
     let ours = &world.tribes[a].cells;
-    let close = |b: usize| world.tribes[b].cells.iter().any(|&c| ours.iter().any(|&o| world.land.distance(o, c) <= 1 + RIDE));
+    let close = |b: usize| world.tribes[b].cells.iter().any(|&c| ours.iter().any(|&o| world.land.distance(o, c) <= 1 + RIDE + nomads::rides(&world.tribes[a])));
     (0..world.tribes.len()).filter(|&b| b != a && !near.contains(&b) && world.tribes[b].outcast.is_none() && !world.tribes[b].members.is_empty() && close(b)).collect()
 }
 
@@ -1026,6 +1028,8 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
     record_farm_battle(world, a, b, ap, dp, won);
     let led_raid = if warband.is_some() {
         format!("{led} led a warband of the {attackers} in a raid on the {attacked}")
+    } else if world.tribes[a].nomads && herds::riding(world, &party) >= herds::RIDERS {
+        format!("{led} led the riders of the {attackers} out of the steppe on a raid on the {attacked}")
     } else {
         format!("{led} led the {attackers} in a raid on the {attacked}")
     };
@@ -1043,6 +1047,7 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
     match attack {
         Attack::Raid => {
             world.stats.raids += 1;
+            nomads::raided(world, a, won);
             if let Some(band) = warband {
                 world.stats.warbands.warband_raids += 1;
                 world.warbands[band].raids += 1;

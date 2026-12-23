@@ -21,6 +21,7 @@
 //! what they can do with them: fight from their backs or from a chariot (see
 //! `mounts`), raid further afield, and carry more to market (see `trade`).
 
+use crate::nomads;
 use crate::better_farming;
 use crate::bondage;
 use crate::maths::Maths;
@@ -175,6 +176,11 @@ pub fn packs(herd: &Herd) -> f32 {
     herd.iter().zip(&KINDS).map(|(n, k)| n * k.pack).sum()
 }
 
+/// Animals of a kind it takes to start a herd.
+pub(crate) fn to_start(k: usize) -> f32 {
+    KINDS[k].start
+}
+
 /// Plots a herd's dung keeps rich.
 pub fn dungs(herd: &Herd) -> f32 {
     herd.iter().zip(&KINDS).map(|(n, k)| n * k.feed).sum::<f32>() / DUNG
@@ -209,7 +215,13 @@ fn pasture(land: &Land, c: usize, k: usize) -> f32 {
 /// The parcels a herd grazes from a camp: not those sacred to its owners.
 fn range(land: &Land, tribe: &Tribe, camp: usize, camps: bool) -> Vec<usize> {
     let open = tribe.cells.iter().copied().filter(|c| !tribe.groves.contains(c));
-    open.filter(|&c| !camps || camp == camp::NO_CAMP || land.distance(camp, c) <= GRAZE_REACH).collect()
+    let reach = GRAZE_REACH + nomads::wander(tribe);
+    let mut cells: Vec<usize> = open.filter(|&c| !camps || camp == camp::NO_CAMP || land.distance(camp, c) <= reach).collect();
+    if reach > GRAZE_REACH && camps && camp != camp::NO_CAMP {
+        // And whatever nobody holds.
+        cells.extend((0..land.len()).filter(|&c| land.is_free(c) && land.distance(camp, c) <= reach));
+    }
+    cells
 }
 
 /// Work out afresh how much of each parcel's pasture herds take, and what that
@@ -601,7 +613,7 @@ fn start(world: &mut World, adults: &[SimId], keepers: &[SimId]) {
         Some(w) => near.iter().map(|&c| w.stock[c][wild::BIG]).sum::<f32>() / near.len().max(1) as f32,
         None => 1.0,
     };
-    if !knows || !world.herd_rng.gen_bool(TAME_RATE * game as f64) {
+    if !knows || !world.herd_rng.gen_bool((TAME_RATE * game as f64 * nomads::plenty(world, &near)).min(1.0)) {
         return;
     }
     // Whichever come their way, sooner those that do better here.

@@ -15,6 +15,7 @@
 //! share when they set up house. Whoever starves, is robbed of it all or loses
 //! their grain starts over.
 
+use crate::nomads;
 use crate::better_farming;
 use crate::earthworks;
 use crate::disasters;
@@ -715,7 +716,7 @@ pub(crate) fn crop_on(world: &World, adults: &[SimId], seed: f32, cell: usize, s
 /// better it likes that. Cleaning the ditches and mending the walls there takes time too
 /// (see `earthworks`).
 fn pays(world: &World, adults: &[SimId], cell: usize, crop: f32) -> bool {
-    beats(world, adults, crop, plot_labour(world, adults) * GROWING as f32 + earthworks::upkeep(world, cell))
+    beats(world, adults, crop / nomads::stoops(world), plot_labour(world, adults) * GROWING as f32 + earthworks::upkeep(world, cell))
 }
 
 /// Whether so much more of a crop is worth so many months of a household's time.

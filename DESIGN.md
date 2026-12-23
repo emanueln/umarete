@@ -893,11 +893,11 @@ it has four. Wine is sold, drunk and shipped as beer is (see Beer). Trees go to 
 inherits, and are lost when nobody has lived near them for five years.
 
 **The heavy plow** is forged by a smith, for anyone in the tribe who plows and has two head
-of cattle to draw it. Crops then do 1.3 times as well in forests and 1.1 times by a river (but
+of cattle to draw it. Crops then do 1.3 times as well in forests, 1.6 times on the steppe (see Nomads) and 1.1 times by a river (but
 not in a desert), it clears one more plot a year, and plowing takes 10% less time.
 
 In worlds of 800 years (four farming peoples) dairying comes some decades after the first herds, and
-four in five households with animals make cheese from then on. Three worlds of eight have crop rotation, from
+four in five households with animals make cheese from then on. Half of the worlds have crop rotation, from
 year 500 to 700, and within a few decades 90% of land there is farmed by it. The heavy plow is rare: iron comes too late. Peoples that know dairying and rotation from the start are about 11%
 more numerous after 200 years (12 worlds) than those that know dairying alone. In
 comparison with worlds where milk keeps by itself, people are a little fewer until
@@ -1036,6 +1036,53 @@ keeping animals while the loss of game falls on everyone.
 
 `--no-husbandry` turns it off. Taming draws its own random numbers, so runs with
 and without it are the same until someone invents it.
+
+### Nomads
+
+Some peoples live by their herds and go where the grass is (`nomads.rs`).
+
+**The steppe.** Plains and hills away from any river or coast, where at least 40% of the
+ground around is just as dry (deserts count), are steppe: about a fifth of the land. Crops yield 45% there of what they
+would elsewhere, 72% under a heavy plow (see Better farming), and there is half as much
+grass again (80% more for horses). Where all the land around a camp is steppe, someone
+who knows how to tame animals catches them three times as soon.
+
+**Becoming nomads.** A people that has 2.2 food in animals or more to each person, and no more than
+a quarter of a plot, becomes one after some two years. It stays one while it
+has at least 0.8 food in animals and no more than 0.45 plots, and gives it up a year and a half after that is no longer so.
+Outcasts never are.
+
+| | Nomads | Others |
+| --- | --- | --- |
+| Herds graze | their own and unclaimed land within 2 steps of camp | their own within 1 |
+| A camp goes in a month | up to 5 steps | up to 3 |
+| Time to break camp and walk | 40% | 100% |
+| What animals carry | 1.5 times as much | |
+| To take up a field, it must bring | twice as much | |
+| Riders raid over land beyond the next parcel | up to 4 steps | up to 2 |
+| Drive to raid | up to 3 times, the less grass there is | |
+
+**Trade.** A nomad with more than twice as many animals as start a herd parts with half of what is over. They sell
+them on the hoof, for 1.2 times the food on them and 2.5 times for a horse, to anyone who knows how to keep them and has fewer than three times what it takes to start. And
+where others pay for tools, weapons and garments with grain, they pay with goats, sheep and cattle.
+Animals walk, so nobody has to carry them. Robbers drive them off.
+
+So where fields and steppe meet people trade in good years. In a dry one the
+nomads' herds go hungry first, and their riders come instead.
+
+In worlds that begin with four farming peoples, two in three have had nomads within 250 years,
+mostly one or two peoples of 20 to 160 at a time. Over 700
+years all of eight such worlds had some, in 15 to 295 of the years and at most 219 people at once, and in none of them were
+there any left at the end: herds do well for a while on open grass, and then the fields come.
+How many people live in a world is about what it was (1,140 against 1,200 a year).
+`--pastoral-tribes N` makes N of the founding peoples arrive as nomads, after those that arrive as farmers: each adult
+has 12 goats and sheep, 1 head of cattle and with horses on somewhat less than one of those, knows how to
+keep and milk them, and they camp on their best pasture. They last some two centuries on average before they settle, are
+conquered or die out.
+
+The report counts nomads, their raids and sales, the CSV has `nomad_tribes`, `nomads` (people) and
+`nomad_camps`, and the live view shows the steppe and which peoples are nomads. `--no-nomads` turns
+all of it off, the steppe with it. It draws no random numbers.
 
 ## Horses and chariots
 
@@ -1988,7 +2035,7 @@ from the land itself.
 | brewing | cultivation, pottery | Beer from grain to spare, for taverns, feasts and trade (see Beer, taverns and credit). Worked out only by those with grain, soon after they have pots |
 | dairying | animal husbandry | The household makes cheese of its milk (see Better farming). Worked out only by those with animals and granaries or pots |
 | crop rotation | cultivation | The household changes crops and plants orchards (see Better farming). Worked out only by those with fields where someone knows irrigation or keeps a calendar, the sooner the more worn their soil |
-| heavy plow | plow, ironworking | Learned craft. Households that plow with two head of cattle do better on heavy ground (see Better farming). Worked out only where people farm forests or river banks |
+| heavy plow | plow, ironworking | Learned craft. Households that plow with two head of cattle do better on heavy ground (see Better farming). Worked out only where people farm forests, steppe or river banks |
 | copperworking | grinding stone, controlled fire | Copper and tin can be mined, and silver. Copper weapons (`CopperWeapon`), heavy war gear (2.5 months free time, 0.9 food): +30% combat power while held, by anyone. Learned craft |
 | saltmaking | controlled fire | Salt can be dug or panned; salted food keeps (see Mining, metallurgy and salt) |
 | horsemanship | animal husbandry | The sim can ride, and use a chariot. Households catch wild horses and riders fight mounted (see Horses and chariots) |
