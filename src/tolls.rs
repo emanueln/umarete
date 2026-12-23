@@ -16,6 +16,7 @@
 //! Gifts, tribute and slaves on their way to a buyer pass free. Everything here draws
 //! from `World::vice_rng`.
 
+use crate::letters;
 use crate::bandits::Load;
 use crate::crime;
 use crate::culture;
@@ -104,7 +105,7 @@ fn rate(world: &World, t: usize, chief: SimId, sender: u32) -> f32 {
         return 0.0;
     }
     let greed = 1.0 - world.sim(chief).t(Trait::Generosity) / 100.0;
-    (LEAST + GREEDY * greed) * (1.0 - world.relation(id, sender).clamp(0.0, 1.0))
+    (LEAST + GREEDY * greed) * (1.0 - world.relation(id, sender).clamp(0.0, 1.0)) * letters::toll(world, id, sender)
 }
 
 /// Every chief whose people stand by this path, in order, and where they do.

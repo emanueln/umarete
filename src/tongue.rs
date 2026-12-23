@@ -19,6 +19,7 @@
 //! foreign chief's people come to outnumber the rest, the tribe goes over to
 //! theirs instead.
 
+use crate::letters;
 use crate::belief::{self, NO_FAITH};
 use crate::camp;
 use crate::culture;
@@ -285,7 +286,7 @@ impl Company {
 fn yielding(world: &World, company: &Company, id: SimId) -> f32 {
     let s = world.sim(id);
     let target = world.tribe.language.family as u8;
-    let mut chance = BASE * (1.25 - s.t(Trait::Tradition) / 150.0);
+    let mut chance = BASE * (1.25 - s.t(Trait::Tradition) / 150.0) * letters::reads_own(world, s);
     if s.age < YOUNG {
         chance *= YOUTH;
     }

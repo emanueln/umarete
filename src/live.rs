@@ -5,6 +5,7 @@
 //! changes nothing in it, so a seed gives the same history as on the command
 //! line (the fingerprints both show can be compared). `live.sh` builds the page.
 
+use crate::letters;
 use crate::civic;
 use crate::distinct;
 use crate::ships;
@@ -167,13 +168,14 @@ fn tribe(world: &World, t: &Tribe) -> String {
             "mixed"
         }
     });
+    let (scrolls, sworn) = letters::shown(world, t);
     let nobles = shown_houses(world).filter(|h| h.tribe == t.id).count();
     // What the tribe speaks, and who in it speaks otherwise.
     let tongue = if world.cfg.tongues { names::family_name_of(t.language.family) } else { "" };
     let tongues = minority_tongues(world, t.language.family, &people);
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1},\"resources\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"scrolls\":{},\"peace\":{},\"counted\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1},\"resources\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -196,6 +198,11 @@ fn tribe(world: &World, t: &Tribe) -> String {
         // Who had the law written down, and when.
         or_null(t.arts.law.map(|l| format!("[{},{}]", text(&world.sim(l.by).name), l.since))),
         t.arts.clerks,
+        // Crafts described in its library, and where that is; whom it has sworn peace with, since
+        // when; and when it was last counted, and how many there were.
+        or_null(scrolls.map(|(cell, crafts)| format!("[{cell},{crafts}]"))),
+        list(sworn, |(them, since)| format!("[{them},{since}]")),
+        or_null(t.annals.counted.map(|(at, n)| format!("[{at},{n}]"))),
         or_null(ships::on(world).then(|| ships::of(world, Some(t.id))).map(|n| format!("[{},{},{}]", n[0], n[1], n[2]))),
         or_null(cloth::on(world).then(|| cloth::of(world, std::iter::once(t))).map(|(share, fine)| format!("[{:.0},{fine}]", 100.0 * share))),
         or_null(nomads::on(world).then_some(t.nomads as u8)),
@@ -700,11 +707,11 @@ mod tests {
         (w.tribes[0].chiefdom, w.tribes[0].surplus) = (true, 3.46);
         let gini = specialists::tribe_gini(&w, &w.tribes[0].members);
         let shown = tribe(&w, &w.tribes[0]);
-        assert!(shown.contains(&format!("\"chiefdom\":true,\"era\":\"Stone Age\",\"law\":null,\"clerks\":false,\"ships\":[0,0,0],\"cloth\":[0,0],\"nomads\":0,\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":3.5,\"smiths\":1,\"fighters\":2,\"gini\":{gini:.2},")), "{shown}");
+        assert!(shown.contains(&format!("\"chiefdom\":true,\"era\":\"Stone Age\",\"law\":null,\"clerks\":false,\"scrolls\":null,\"peace\":[],\"counted\":null,\"ships\":[0,0,0],\"cloth\":[0,0],\"nomads\":0,\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":3.5,\"smiths\":1,\"fighters\":2,\"gini\":{gini:.2},")), "{shown}");
 
         let w = World::new(Config { specialists: false, ..Config::default() }, 3);
         let shown = tribe(&w, &w.tribes[0]);
-        assert!(shown.contains("\"chiefdom\":false,\"era\":\"Stone Age\",\"law\":null,\"clerks\":false,\"ships\":[0,0,0],\"cloth\":[0,0],\"nomads\":0,\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":0.0,\"smiths\":0,\"fighters\":0,\"gini\":0.00,"), "{shown}");
+        assert!(shown.contains("\"chiefdom\":false,\"era\":\"Stone Age\",\"law\":null,\"clerks\":false,\"scrolls\":null,\"peace\":[],\"counted\":null,\"ships\":[0,0,0],\"cloth\":[0,0],\"nomads\":0,\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":0.0,\"smiths\":0,\"fighters\":0,\"gini\":0.00,"), "{shown}");
     }
 
     #[test]

@@ -17,6 +17,7 @@
 //! rolls of their own, are no likelier for it: each is as likely as if it were
 //! picked from among everything there is to work out.
 
+use crate::letters;
 use crate::civic;
 use crate::ships;
 use crate::cloth;
@@ -1121,7 +1122,7 @@ fn tinker_chance(world: &World, inventiveness: f64) -> f64 {
 
 /// The same for someone in particular: people who live among many others tinker more.
 fn tinker_chance_of(world: &World, id: SimId, inventiveness: f64) -> f64 {
-    (tinker_chance(world, inventiveness) * urban::boost(world, world.sim(id).camp) * imitation::original(world, world.sim(id))).min(1.0)
+    (tinker_chance(world, inventiveness) * urban::boost(world, world.sim(id).camp) * imitation::original(world, world.sim(id)) * letters::well_read(world, world.sim(id).camp)).min(1.0)
 }
 
 /// Monthly chance to craft when a knower lacks a product, scaled by zeal.
@@ -1840,7 +1841,7 @@ fn apprentice_stage(world: &mut World) {
             let Some(learner) = apprentice(world, &members, master, t) else { continue };
             let aptitude = 0.35 + 0.55 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0;
             let aptitude = if t == Tech::Writing { (aptitude * civic::abc(world)).min(1.0) } else { aptitude };
-            if world.caste_rng.gen_bool(aptitude) {
+            if world.caste_rng.gen_bool((aptitude * letters::by_the_book(world, t)).min(1.0)) {
                 world.sim_mut(learner).knows |= t.bit();
                 world.sim_mut(master).prestige += TEACH_PRESTIGE;
                 world.stats.apprenticeships += 1;

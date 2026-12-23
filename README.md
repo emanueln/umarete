@@ -240,6 +240,9 @@ cargo run --release -- --no-ships
 # No kilns, weights, written law, alphabet, clerks, paved roads or aqueducts
 cargo run --release -- --no-civic
 
+# Writing is for ledgers: no libraries, scripture, treaties, counts of heads or annals
+cargo run --release -- --no-letters
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 

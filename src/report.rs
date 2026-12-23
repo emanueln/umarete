@@ -1,5 +1,6 @@
 //! Text reports and CSV output.
 
+use crate::letters;
 use crate::civic;
 use crate::distinct;
 use crate::ships;
@@ -114,6 +115,7 @@ pub fn print_run(world: &World) {
     print_cloth(std::slice::from_ref(world));
     print_ships(std::slice::from_ref(world));
     print_civic(std::slice::from_ref(world));
+    print_letters(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -1802,6 +1804,39 @@ fn print_civic(worlds: &[World]) {
     );
 }
 
+/// What was written down, and what became of it, over whole runs.
+fn print_letters(worlds: &[World]) {
+    if !worlds.iter().any(letters::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&letters::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.letters)).sum::<f64>();
+    let now: Vec<letters::Stock> = worlds.iter().map(letters::of_all).collect();
+    let all = |f: fn(&letters::Stock) -> u32| now.iter().map(f).sum::<u32>();
+    println!(
+        "Scrolls: {} libraries now of {:.0} started; {:.0} burned, {:.0} were carried off and {:.0} rotted. {:.0} crafts were written down and {:.0} read up again after they were lost. {} of {:.0} faiths with a scripture have followers, and traders won over {:.0} people to theirs",
+        all(|s| s.libraries),
+        sum(&|t| t.libraries as f64),
+        sum(&|t| t.burned as f64),
+        sum(&|t| t.looted as f64),
+        sum(&|t| t.rotted as f64),
+        sum(&|t| t.copied as f64),
+        sum(&|t| t.revived as f64),
+        all(|s| s.scriptures),
+        sum(&|t| t.scriptures as f64),
+        sum(&|t| t.on_the_road as f64)
+    );
+    println!(
+        "Treaties: {} in force of {:.0} sworn; {:.0} were broken and {:.0} outlived both who swore them. Clerks counted heads {:.0} times, and new chiefs struck off debts {:.0} times, {:.0} months of food",
+        all(|s| s.treaties),
+        sum(&|t| t.treaties as f64),
+        sum(&|t| t.broken as f64),
+        sum(&|t| t.outlived as f64),
+        sum(&|t| t.counts as f64),
+        sum(&|t| t.jubilees as f64),
+        sum(&|t| t.forgiven)
+    );
+}
+
 /// What struck, and who was still there after it.
 fn print_disasters(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.disasters) {
@@ -2037,6 +2072,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_cloth(worlds);
     print_ships(worlds);
     print_civic(worlds);
+    print_letters(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2813,6 +2849,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if civil {
         write!(out, ",written_laws,clerks,paved,aqueducts")?;
     }
+    let scrolls = worlds.iter().any(letters::on);
+    if scrolls {
+        write!(out, ",libraries,treaties,scriptures")?;
+    }
     let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
@@ -2966,6 +3006,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if civil {
                 write!(out, ",{},{},{},{}", y.civic.laws, y.civic.clerks, y.civic.paved, y.civic.aqueducts)?;
+            }
+            if scrolls {
+                write!(out, ",{},{},{}", y.letters.libraries, y.letters.treaties, y.letters.scriptures)?;
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;

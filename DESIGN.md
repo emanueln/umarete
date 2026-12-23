@@ -4260,6 +4260,38 @@ The report has a line `Law and stone:`, `--csv` adds `written_laws`, `clerks`, `
 view draws paved roads in grey stone and aqueducts as a row of arches, and says whose law a people lives by. `--no-civic` turns all of it off, and so does
 `--no-advanced-tech`. Rolls are on a stream of their own (`World::civic_rng`).
 
+### Libraries, scripture and treaties
+
+What a people that writes does with it beyond keeping accounts (`letters.rs`).
+
+**Libraries.** In a village or town with a scribe and records of 0.4, what the masters of the learned crafts know is written
+down, a craft at a time (8% a month). Apprentices learn what is in it 1.3 times as readily, and those who camp by it have up to
+30% more ideas. When the last master of a craft dies, the cleverest of those who read and know what it builds on finds out again how it was
+done, with a chance of 3% a month. Raiders who read take the scrolls along (70%), others burn them, the fiercer the
+likelier. Where records fall below 0.1 they rot. The scrolls of a people that is gone go to whoever has its land and can read.
+
+**Scripture.** A priest or scribe writes down what the faith teaches. People leave such a faith half as readily, it shapes them
+1.4 times as much, and devout traders win over some of those they deal with. Whoever breaks with it and can read has a book of
+their own from the start.
+
+**Treaties.** Two chiefs who get on, both with records of 0.3, swear peace. It takes away 75% of the will to attack,
+relations cool no further than 0.15, and tolls between them are halved. It holds when both are dead, until somebody marches:
+that costs them 0.3 with the other side and 0.1 with everyone else who has sworn a peace. Tribute under a written pact is owed
+even while the overlord has no chief.
+
+**Ruling by the book.** Clerks count people, slaves and plots every ten years, and thieves at court are found
+out 1.5 times as soon. In their first three years, a chief under written law may strike off what people owe, the likelier the more generous: tabs, debts and debt bondage. Lenders hold it against the chief.
+Records kept for 20 years are a history: whoever is close kin to the last chief finds more followers. Those who read, or
+follow someone who does, give up their tongue half as readily.
+
+In eight worlds of 700 years seven came to write. They swore 40 to 291 treaties, of which 7 to 85 were broken and
+three in four outlived both who swore them, and had 9 to 16 libraries at the end of 24 to 121 started. Up to 29 crafts were read up again. Worlds are as
+populous as without (2,210 people in the last 50 years against 2,050, which is luck).
+
+The report has the lines `Scrolls:` and `Treaties:`, `--csv` adds `libraries`, `treaties` and `scriptures`, and the live view shows a
+people's library, whom it has sworn peace with, and when it was last counted. `--no-letters` turns all of it off, and so does `--no-writing`. Rolls are on a stream of their own
+(`World::letters_rng`).
+
 ### Tolls and smuggling
 
 Where a track or road crosses the land of a chiefdom, its chief asks a **toll** of

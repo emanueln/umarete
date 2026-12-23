@@ -8,6 +8,7 @@
 //! less than their favourite may leave, taking their following along and
 //! drawing in others, from any network, who feel the same.
 
+use crate::letters;
 use crate::belief;
 use crate::culture;
 use crate::genes::Trait;
@@ -120,6 +121,7 @@ pub fn liking(world: &World, v: &Sim, c: &Sim) -> f32 {
     }
     liking += tongue::sympathy(world, v, c);
     liking += nobility::deference(world, v, c);
+    liking += letters::old_blood(world, c);
     let wants = |s: &Sim| culture::preference(s, world.tribe.standing.get(&s.id).copied());
     liking -= culture::GAP_GRIEVANCE * culture::gap(wants(v), wants(c));
     liking -= v.grudges.iter().filter(|g| g.against == c.id).map(|g| g.weight).fold(0.0, f32::max);

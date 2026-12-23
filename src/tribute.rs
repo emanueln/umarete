@@ -12,6 +12,7 @@
 //! raid. A tributary may refuse, which ends the bond. Those who come get a
 //! small share of what is won, and resent the fighting done for others.
 
+use crate::letters;
 use crate::camp;
 use crate::culture;
 use crate::farm;
@@ -501,7 +502,7 @@ pub fn month(world: &mut World) {
         let id = world.tribes[b].id;
         let near = |world: &World| world.neighbouring_tribes(&world.tribes[b].cells, id).contains(&bond.to);
         let lord = world.tribe_index(bond.to).filter(|&l| world.tribes[l].outcast.is_none() && !world.tribes[l].members.is_empty() && near(world));
-        let leaderless = lord.is_some_and(|l| world.tribes[l].chief.is_none());
+        let leaderless = lord.is_some_and(|l| world.tribes[l].chief.is_none() && !letters::pact(world, l, b));
         let Some(l) = lord.filter(|_| !leaderless || !world.rng.gen_bool(LEADERLESS)) else {
             world.tribes[b].pays_to = None;
             world.stats.tribute.slipped_away += 1;

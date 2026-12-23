@@ -14,6 +14,7 @@
 //! things go for depends on the market: food is dear where people starve, and
 //! tools where nobody makes them. Merchant houses live off the difference.
 
+use crate::letters;
 use crate::civic;
 use crate::ships::{self, Hull};
 use crate::cloth;
@@ -673,6 +674,7 @@ pub(crate) fn meet(world: &mut World, carriers: &[SimId], host: SimId) {
             world.trade_contacts.push((c, host));
         }
     }
+    letters::on_the_road(world, carriers, host);
 }
 
 // ---- Barter ----

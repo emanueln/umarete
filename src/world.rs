@@ -1,5 +1,6 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
+use crate::letters;
 use crate::civic;
 use crate::distinct;
 use crate::ships;
@@ -49,6 +50,7 @@ const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
+const LETTERS_STREAM: u64 = 0x5eed_5c01;
 const CIVIC_STREAM: u64 = 0x5eed_c171;
 const DISTINCT_STREAM: u64 = 0x5eed_d1ff;
 const SHIPS_STREAM: u64 = 0x5eed_5417;
@@ -276,6 +278,9 @@ pub struct Config {
     /// Whether people come to kilns, weights, written law, the alphabet, clerks, paved
     /// roads and aqueducts (see `civic`). Needs the advanced techniques.
     pub civic: bool,
+    /// Whether peoples that write keep libraries, scripture, treaties and a history (see
+    /// `letters`). Needs writing.
+    pub letters: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -374,6 +379,8 @@ pub struct Tribe {
     pub practice: [f32; Tech::COUNT],
     /// Its kilns, weights, law and clerks, and what it paves next (see `civic`).
     pub arts: civic::Arts,
+    /// How long it has kept records, and when it was last counted (see `letters`).
+    pub annals: letters::Annals,
     /// What it has been through under each way of sharing food (see `lessons`).
     pub lessons: lessons::Lessons,
     /// How well it remembers the last disaster, 0 to 1, and the month until which people
@@ -481,6 +488,7 @@ impl Config {
             ships: false,
             distinct: false,
             civic: false,
+            letters: false,
         }
     }
 }
@@ -505,7 +513,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, ..self }
     }
 }
 
@@ -594,6 +602,7 @@ impl Default for Config {
             ships: true,
             distinct: true,
             civic: true,
+            letters: true,
         }
     }
 }
@@ -645,6 +654,7 @@ impl Tribe {
             comfort: climate::MILD,
             practice: [0.0; Tech::COUNT],
             arts: civic::Arts::default(),
+            annals: letters::Annals::default(),
             lessons: lessons::Lessons::default(),
             memory: 0.0,
             shaken_until: 0,
@@ -931,6 +941,8 @@ pub struct YearSnapshot {
     pub ships: [u32; ships::HULLS],
     /// Peoples under written law and run by clerks, paved parcels and aqueducts (see `civic`).
     pub civic: civic::Stock,
+    /// Libraries, treaties and scriptures (see `letters`).
+    pub letters: letters::Stock,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1162,6 +1174,7 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub letters: letters::Tally,
     pub civic: civic::Tally,
     pub distinct: distinct::Tally,
     pub ships: ships::Tally,
@@ -1572,6 +1585,10 @@ pub struct World {
     /// travelled, and who met whom on those journeys.
     pub markets: Vec<trade::Market>,
     pub recent_routes: Vec<trade::RouteSegment>,
+    /// What has been written down and where, and the peace that peoples have sworn (see
+    /// `letters`).
+    pub libraries: Vec<letters::Library>,
+    pub treaties: Vec<letters::Treaty>,
     /// Every ship afloat or on the stocks, and which coasts lie open to each other over the
     /// sea (see `ships`). Empty where there are none to build.
     pub ships: Vec<ships::Ship>,
@@ -1598,6 +1615,8 @@ pub struct World {
     pub lactase_rng: ChaCha8Rng,
     /// Draws for what climate people are made for, and for endurance and thrift.
     pub climate_rng: ChaCha8Rng,
+    /// What people write down, and what becomes of it (see `letters`).
+    pub letters_rng: ChaCha8Rng,
     /// Who has the law written down, and who works out what towns are built with (see `civic`).
     pub civic_rng: ChaCha8Rng,
     /// What bent people are born with, and what peoples make a point of (see `distinct`).
@@ -1757,6 +1776,8 @@ impl World {
             met_at_sea: Vec::new(),
             markets: Vec::new(),
             recent_routes: Vec::new(),
+            libraries: Vec::new(),
+            treaties: Vec::new(),
             ships: Vec::new(),
             lanes: if ships::able(&cfg) { ships::lanes(&land) } else { Vec::new() },
             trade_contacts: Vec::new(),
@@ -1769,6 +1790,7 @@ impl World {
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
+            letters_rng: ChaCha8Rng::seed_from_u64(seed ^ LETTERS_STREAM),
             civic_rng: ChaCha8Rng::seed_from_u64(seed ^ CIVIC_STREAM),
             distinct_rng: ChaCha8Rng::seed_from_u64(seed ^ DISTINCT_STREAM),
             ships_rng: ChaCha8Rng::seed_from_u64(seed ^ SHIPS_STREAM),
@@ -2459,6 +2481,7 @@ impl World {
             belief::persecution_stage(self);
             specialists::manage_retainers(self);
             writing::month(self);
+            letters::tribe_month(self);
             warbands::month(self);
             guilds::month(self);
             bondage::month(self);
@@ -2497,6 +2520,7 @@ impl World {
         crops::month(self);
         distinct::month(self);
         civic::weather(self);
+        letters::month(self);
         intertribal::intertribal_stage(self);
         ancestors::month(self);
         belief::month(self);
@@ -3094,6 +3118,7 @@ impl World {
             cloth: cloth::of(self, self.tribes.iter()),
             ships: ships::of_all(self),
             civic: civic::of_all(self),
+            letters: letters::of_all(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,
