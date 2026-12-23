@@ -799,8 +799,8 @@ fn underworld(world: &World) {
         );
         let t = &s.tabs;
         println!(
-            "Tabs: innkeepers lent {:.0} food, {} times to the hungry and {} times as seed, and got {:.0} back, {:.0} of it from the debtors' patrons; for what people couldn't pay they took {} plots and {} people, {} more were let off, and {} tabs for {:.0} food were never paid; one was owed {:.0}",
-            t.lent, t.meals, t.seed, t.repaid, t.vouched, t.plots, t.bound, t.let_off, t.written_off, t.lost, t.most
+            "Tabs: innkeepers sold {:.0} food for coin and lent {:.0}, to the hungry {} times and as seed {} times; they put {:.0} interest on it and got {:.0} back, {:.0} of it from the debtors' patrons; for what people couldn't pay they took {} plots and {} people, {} more were let off, and {} tabs for {:.0} food were never paid; one was owed {:.0}",
+            t.sold, t.lent, t.meals, t.seed, t.interest, t.repaid, t.vouched, t.plots, t.bound, t.let_off, t.written_off, t.lost, t.most
         );
         let t = &s.dunning;
         println!(

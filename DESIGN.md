@@ -3363,10 +3363,12 @@ there (`tabs.rs`). A network feeds its own on credit (see Food) and merchant hou
 sell to the rich on it, but the innkeeper lends to anybody.
 
 - **What for**: a drink, up to 0.6 in all; up to 1 month of food at a time for a
-  household that has run out; and up to 1.6 of seed in the month before sowing.
+  household that has run out; and up to 1.6 of seed in the month before sowing. Those
+  with coin buy the food and seed with it, and owe only what it doesn't cover.
 - **How much**: up to 1.5 months of food and 0.6 for each plot, as far as 5, times
   their good name (infamy, loyalty), and half as much again if the keeper can write.
-- **At what price**: a quarter on top, and 20% more for every year. Kin pay neither.
+- **At what interest**: a quarter on top at once, and 20% more on all that is owed for
+  every year. Kin pay neither, and coin buys food for what it is worth.
 
 Debtors pay whatever grain they have beyond a month's food and their seed, so mostly
 at the harvest, and that is what the keeper brews from next. After 15 months:
