@@ -264,6 +264,9 @@ cargo run --release -- --no-reputation
 # The land stays as empty as it used to: old sicknesses never get milder and fields take up more room
 cargo run --release -- --no-density
 
+# Avengers keep coming for a killer one at a time, however many have died of it
+cargo run --release -- --no-feud-parties
+
 # A small, quick world with parcels of the usual size
 cargo run --release -- --grid 6 --across 32 --capacity 75 --tribes 2
 

@@ -290,6 +290,9 @@ struct Cli {
     /// Neolithic and after.
     #[arg(long)]
     no_density: bool,
+    /// Avengers keep coming one at a time, however many have died of it.
+    #[arg(long)]
+    no_feud_parties: bool,
     /// The land is a flat grid of squares, without seas, rivers, mountains or
     /// boats.
     #[arg(long)]
@@ -450,6 +453,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         statecraft: !cli.no_statecraft,
         reputation: !cli.no_reputation,
         density: !cli.no_density,
+        feud_parties: !cli.no_feud_parties && !cli.no_crime,
         across_km: cli.across,
         turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
     }
@@ -611,12 +615,12 @@ mod tests {
     fn vices_and_worse_crimes_can_be_switched_off() {
         let on = |args: &[&str]| {
             let c = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
-            [c.murder, c.kidnapping, c.gambling, c.prostitution, c.slavers, c.tolls, c.mercenaries, c.embezzlement, c.brewing]
+            [c.murder, c.kidnapping, c.gambling, c.prostitution, c.slavers, c.tolls, c.mercenaries, c.embezzlement, c.brewing, c.feud_parties]
         };
-        assert_eq!(on(&[]), [true; 9]);
-        assert_eq!(on(&["--no-crime"]), [false, false, false, false, true, true, false, false, true]);
-        assert_eq!(on(&["--no-trade"]), [true, true, true, true, false, false, true, true, true]);
-        for (k, flag) in ["--no-murder", "--no-kidnapping", "--no-gambling", "--no-prostitution", "--no-slavers", "--no-tolls", "--no-mercenaries", "--no-embezzlement", "--no-brewing"].into_iter().enumerate() {
+        assert_eq!(on(&[]), [true; 10]);
+        assert_eq!(on(&["--no-crime"]), [false, false, false, false, true, true, false, false, true, false]);
+        assert_eq!(on(&["--no-trade"]), [true, true, true, true, false, false, true, true, true, true]);
+        for (k, flag) in ["--no-murder", "--no-kidnapping", "--no-gambling", "--no-prostitution", "--no-slavers", "--no-tolls", "--no-mercenaries", "--no-embezzlement", "--no-brewing", "--no-feud-parties"].into_iter().enumerate() {
             assert_eq!(on(&[flag]), std::array::from_fn(|i| i != k), "{flag}");
         }
     }

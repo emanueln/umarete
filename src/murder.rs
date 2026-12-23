@@ -344,6 +344,17 @@ fn hireling(world: &World, adults: &[SimId], payer: SimId, victim: SimId) -> Opt
     strongest(&mut loose).map(|k| (k, None))
 }
 
+/// Someone who hates `victim` and can't get at them has them seen to, if they can pay for it and
+/// there is anybody who would. Whether it was tried.
+pub(crate) fn have_done(world: &mut World, adults: &[SimId], id: SimId, victim: SimId) -> bool {
+    let could_pay = bosses::gang_of(world, id).is_some() || crime::wealth(world, id) >= 2.0 * PRICE;
+    if !on(world) || !could_pay || hireling(world, adults, id, victim).is_none() {
+        return false;
+    }
+    attempt(world, adults, id, &Plan { victim, motive: Motive::Grudge, pull: 1.0, hired: true });
+    true
+}
+
 /// Someone tries to murder `victim`, or has it tried.
 fn attempt(world: &mut World, adults: &[SimId], id: SimId, plan: &Plan) {
     let Plan { victim, motive, hired, .. } = *plan;

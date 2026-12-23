@@ -4011,6 +4011,41 @@ slavers, tolls, mercenaries and beer included, draws from one stream of its own
 (`World::vice_rng`), so that switching all of it off gives the worlds there were
 before it.
 
+### Avengers who go together
+
+Going for a killer alone is held in honour, and it is how every feud begins. But a strong man with people around him could kill hundreds who came for him one at a time. So avengers learn (`avengers.rs`). Each feud keeps count of those of either side who
+fell going for the other, and everybody knows how many avengers someone has killed in any feud (`World::felled`). When the larger of the two reaches someone's patience, they **don't go alone** any more. Patience is 1, and up to 3 more for ambition and
+tradition, 1 for high birth and 1 for being 40 or older: 2 or 3 dead for most people, and 6 for the proudest.
+
+Then they **call the kin together**: whoever mourns the same dead or is in the same feud (1.2 times what it weighs on them), close kin, cousins, uncles and aunts (0.6 of what closer kin do), clients of theirs or of the other mourners (0.5 of loyalty), gift partners (0.4), and
+warband and gang fellows (0.7). At most 24 come along, and nobody tied to the other side. They reckon with whoever would stand by the target: kin, clients and sworn fellows, half as readily if they live in another camp, and guards 90% of the time. They need 1.1 times the strength of those, less
+0.6 for the proudest, and look round once more at who really turned up.
+
+If they go, it is settled like other fights between groups: the strongest of the party against the target, with everyone else behind them. If the party wins, the target is killed 75% of the time. Everyone else on either side falls with a chance of 20% times the other side's share of the
+strength there, twice that on the side that loses. The chronicle tells it as one event: *7 of the kin of X came for Y and the 3 who stood by them, and killed Y; one of those who came fell*. The one who struck the blow is judged for it. The dead on both sides are mourned, so a feud can go on from there.
+
+If they are **too few**, they look for another way, and don't go:
+
+1. a judge both sides answer to ends the feud, 40% of the time in the most cohesive tribe;
+2. the target's household pays blood money, up to 60% of the time for the most generous and sooner under a written law, with half its store at most if more is owed;
+3. they pay for a murder (see Murder), 30% of the time for the humblest if they can afford it and somebody will;
+4. else they wait, and the grudge loses a fifth each time.
+
+Over 400 years, in 16 small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`) and 2 full-size ones with 4 farming tribes:
+
+| | small, without | small, with | full size, without | full size, with |
+| --- | --- | --- | --- | --- |
+| most avengers killed by one person | 74 | 6 | 164 and 73 | 6 and 5 |
+| people who killed 10 of them or more | 48 | 0 | 17 and 13 | 0 and 0 |
+| violent deaths a year per 1,000 people | 2.7 | 2.5 | 2.9 and 2.4 | 2.7 and 1.9 |
+| deaths in feuds, likewise | 4.2 | 3.8 | 3.9 and 3.3 | 3.5 and 2.6 |
+| people in the end | 804 | 952 | 9,245 and 9,971 | 9,786 and 9,291 |
+
+(Deaths in feuds count the one each began with, however that came about.) In the small worlds 431 parties of 7 went, at most 18 people, and won 334 times: 249 of those they came for died, 265 beside them and 259 avengers. 3,454 avengers still fell alone, never many to the same person. Someone had too few to go 1,987 times,
+of which a judge ended 15, blood money 27 and a hired killer took on 33. Feuds end as they did: 42% by a shared boss, 41% forgotten, 12% by moving apart and 5% by blood money. The small worlds' populations differ by chance far more than that (204 to 1,407 without).
+
+The report has a line `Avengers:`, and `--csv` adds `avengers_fell_alone`, `avenging_parties` and `avengers_waited` (all so far). `--no-feud-parties` turns it off, and so does `--no-crime`. Rolls are on `World::feud_rng`, but for trials and murders.
+
 ## Beer, taverns and credit
 
 ### Beer

@@ -2869,6 +2869,26 @@ fn print_violence(world: &World) {
             rate(0)
         );
     }
+    if world.cfg.feud_parties && world.cfg.crime {
+        let a = &s.avengers;
+        println!(
+            "Avengers: {} fell going for someone alone, and nobody killed more than {} of them. {} parties of {:.1} people (at most {}) went instead: {} won, killing {} they came for and {} beside them, and {} avengers fell. {} times there were too few to go: a judge ended it {} times, blood money {}, {} had it done for pay, and {} waited",
+            a.fell_alone,
+            world.felled.values().max().unwrap_or(&0),
+            a.parties,
+            a.people as f32 / a.parties.max(1) as f32,
+            a.largest,
+            a.won,
+            a.killed,
+            a.beside,
+            a.fell_together,
+            a.too_few,
+            a.judged,
+            a.paid,
+            a.hired,
+            a.waited
+        );
+    }
     println!("To get out of a feud, {} families moved camp and {} left their tribe", s.feud_moves, s.feud_splits);
     let lives: Vec<String> = TEMPERS
         .iter()
@@ -2993,6 +3013,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     let shady = worlds.iter().any(|w| w.cfg.murder || w.cfg.kidnapping || w.cfg.gambling || w.cfg.prostitution || w.cfg.slavers);
     if shady {
         write!(out, ",murders,kidnapped,hostages,staked,gaming_houses,company_workers,slaver_guilds,tolls,smuggled,hired_bands,embezzled,taverns,evenings,feasts,tavern_loans,owed_to_taverns")?;
+    }
+    let feuding = worlds.iter().any(|w| w.cfg.feud_parties);
+    if feuding {
+        write!(out, ",avengers_fell_alone,avenging_parties,avengers_waited")?;
     }
     let (varied, bodily) = (worlds.iter().any(|w| w.cfg.climate), worlds.iter().any(|w| w.cfg.physique));
     if varied {
@@ -3173,6 +3197,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if shady {
                 write!(out, ",{},{},{},{:.1},{},{},{}", y.murders, y.kidnapped, y.hostages, y.staked, y.gaming_houses, y.company_workers, y.slaver_guilds)?;
                 write!(out, ",{:.1},{},{},{:.1},{},{},{},{:.1},{:.1}", y.tolls, y.smuggled, y.hired_bands, y.embezzled, y.taverns, y.evenings, y.feasts, y.tavern_loans, y.owed_to_taverns)?;
+            }
+            if feuding {
+                write!(out, ",{},{},{}", y.fell_alone, y.avenging_parties, y.avengers_waited)?;
             }
             if varied {
                 write!(out, ",{:.2},{:.2},{:.3},{:.1}", y.warmth, y.hardiness, y.ill_suited, y.climate_food)?;
