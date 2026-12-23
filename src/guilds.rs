@@ -41,6 +41,7 @@ use crate::skills;
 use crate::slavers;
 use crate::social;
 use crate::specialists;
+use crate::speculation;
 use crate::tech::{self, Artifact, Tech};
 use crate::trade;
 use crate::urban::{self, Tier};
@@ -478,10 +479,11 @@ pub(crate) fn disband(world: &mut World, g: usize) {
     let month = world.month;
     let guild = &mut world.guilds[g];
     guild.ended = Some(month);
-    let (coin, food) = (std::mem::take(&mut guild.coffer), std::mem::take(&mut guild.larder));
+    let (coin, mut food) = (std::mem::take(&mut guild.coffer), std::mem::take(&mut guild.larder));
     let bad: f32 = std::mem::take(&mut guild.loans).iter().map(|l| l.owed).sum();
     let (tribe, master) = (guild.tribe, guild.master);
     world.stats.guilds.bad_debts += bad;
+    food += speculation::wind_up(world, g);
     let chief = std::iter::once(&*world.tribe).chain(&world.tribes).find(|t| t.id == tribe).and_then(|t| t.chief);
     let heirs = if left.is_empty() { [Some(master), chief].into_iter().flatten().find(|&x| world.sim(x).alive).into_iter().collect() } else { left };
     let heirs = if heirs.is_empty() && coin::estates(world) { coin::next_of_kin(world, master) } else { heirs };
@@ -1145,10 +1147,10 @@ pub(crate) fn houses(world: &World) -> Vec<u32> {
     world.guilds.iter().enumerate().filter(|(_, g)| there(g)).map(|(i, _)| i as u32).collect()
 }
 
-/// What a house has, and is owed.
+/// What a house has, grain and all, and is owed.
 pub(crate) fn wealth(world: &World, house: u32) -> f32 {
     let g = &world.guilds[house as usize];
-    g.coffer + g.loans.iter().map(|l| l.owed).sum::<f32>()
+    g.coffer + g.loans.iter().map(|l| l.owed).sum::<f32>() + speculation::worth(world, house)
 }
 
 /// How much a house would let someone owe it, besides what they do already.

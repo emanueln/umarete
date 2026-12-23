@@ -11,6 +11,7 @@
 use crate::market;
 use crate::coin;
 use crate::reputation;
+use crate::speculation;
 use crate::statecraft;
 use crate::sieges;
 use crate::piracy;
@@ -512,7 +513,7 @@ fn shown_guilds(world: &World) -> impl Iterator<Item = (usize, &Guild)> {
 }
 
 /// Each guild as `[id, kind (0 craft, 1 scribal, 2 merchant, 3 slavers), master, tribe,
-/// parcel of the master's camp, size, coffer, deals, profit]`.
+/// parcel of the master's camp, size, coffer, deals, profit]` (and hoarded grain when any).
 fn guild_list(world: &World) -> String {
     list(shown_guilds(world), |(i, g)| {
         let kind = match g.kind {
@@ -523,13 +524,15 @@ fn guild_list(world: &World) -> String {
         };
         let cell = if g.cell < world.land.len() { g.cell.to_string() } else { "-1".into() };
         let master = text(&world.sim(g.master).name);
-        format!("[{i},{kind},{master},{},{cell},{},{:.1},{},{:.1}]", g.tribe, g.members.len(), g.coffer, g.deals, g.profit)
+        let hoard = if speculation::on(world) { speculation::hoard(world, i) } else { 0.0 };
+        let grain = if hoard >= 0.05 { format!(",{hoard:.1}") } else { String::new() };
+        format!("[{i},{kind},{master},{},{cell},{},{:.1},{},{:.1}{grain}]", g.tribe, g.members.len(), g.coffer, g.deals, g.profit)
     })
 }
 
 /// What things go for at each market, next to the usual, as `[parcel, grain,
-/// goods, slaves]`, what a coin buys, and what is dearest and cheapest there
-/// (see `market`). Only coins make them differ, so a market is left out unless
+/// goods, slaves]`, what a coin buys, what is dearest and cheapest there
+/// (see `market`), and any hoarded grain (see `speculation`). Only coins make them differ, so a market is left out unless
 /// its people or their neighbours know them.
 fn prices(world: &World) -> String {
     let coined = |t: usize| guilds::tribe_has_coinage(world, &world.tribes[t]);
@@ -538,21 +541,29 @@ fn prices(world: &World) -> String {
         here.into_iter().any(|t| coined(t) || intertribal::neighbours_of(world, t).into_iter().any(coined))
     };
     let all = world.prices.iter().filter(|&(&c, _)| guilds::on(world) && reckons(c));
-    let worth = |p: &trade::Prices| {
-        if coin::dear(world) {
+    let tail = |c: usize, p: &trade::Prices| {
+        let hoarded = if speculation::on(world) { speculation::hoarded_at(world, c) } else { 0.0 };
+        let has_hoard = hoarded >= 0.05;
+        let worth = if coin::dear(world) {
             format!(",{:.2}", p.coin)
-        } else if market::on(world) {
+        } else if market::on(world) || has_hoard {
             ",0".into()
         } else {
             String::new()
-        }
+        };
+        let wares = if market::on(world) {
+            let [dear, cheap] = market::extremes(world, c);
+            let told = |all: Vec<(usize, f32)>| all.iter().map(|&(k, r)| format!("{} {r:.1}×", market::name(k))).collect::<Vec<_>>().join(", ");
+            format!(",\"{}\",\"{}\"", told(dear), told(cheap))
+        } else if has_hoard {
+            ",\"\",\"\"".into()
+        } else {
+            String::new()
+        };
+        let grain = if has_hoard { format!(",{hoarded:.1}") } else { String::new() };
+        format!("{worth}{wares}{grain}")
     };
-    let wares = |c: usize| {
-        let [dear, cheap] = market::extremes(world, c);
-        let told = |all: Vec<(usize, f32)>| all.iter().map(|&(k, r)| format!("{} {r:.1}×", market::name(k))).collect::<Vec<_>>().join(", ");
-        if market::on(world) { format!(",\"{}\",\"{}\"", told(dear), told(cheap)) } else { String::new() }
-    };
-    list(all, |(&c, p)| format!("[{c},{:.2},{:.2},{:.2}{}{}]", p.grain, p.goods, p.slave, worth(p), wares(c)))
+    list(all, |(&c, p)| format!("[{c},{:.2},{:.2},{:.2}{}]", p.grain, p.goods, p.slave, tail(c, p)))
 }
 
 /// What a safe loan costs in a year at each market whose people know coins, in the hundred, as
@@ -975,6 +986,45 @@ mod tests {
                 assert!(shown.contains("\"guilds\":0,\"coin\":0,"), "{shown}");
                 assert!(v.contains("\"guilds\":[],\"prices\":[],"), "{v}");
                 assert!(!shown.contains("\"coinage\""), "{shown}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_view_tells_of_hoards_only_when_speculation_is_on() {
+        for enabled in [true, false] {
+            let mut w = World::new(Config { guilds: true, speculation: enabled, ..Config::default() }, 3);
+            w.sims.iter_mut().for_each(|s| (s.coin, s.knows) = (0.0, tech::with(&[Tech::Coinage])));
+            let (id, ids) = (w.tribes[0].id, w.tribes[0].members.clone());
+            let master = ids[0];
+            w.sim_mut(master).camp = 0;
+            w.guilds.push(Guild {
+                kind: GuildKind::Merchant,
+                master,
+                members: ids[..3].to_vec(),
+                tribe: id,
+                cell: 0,
+                coffer: 7.5,
+                larder: 0.0,
+                founded: 0,
+                ended: None,
+                peak: 3,
+                masters: 1,
+                deals: 2,
+                profit: 1.25,
+                strike_until: 0,
+                loans: Vec::new(),
+            });
+            w.hoards.push(speculation::Hoard { owner: speculation::Owner::House(0), cell: 0, tribe: id, food: 12.5, paid: 8.0, made: 0.0, hunch: 0.0, windfall: 0.0, told: 0 });
+            w.prices.insert(0, trade::Prices { grain: 1.5, goods: 0.75, slave: 1.0, coin: 1.0 });
+            w.markets = vec![trade::Market { cell: 0, tribe: id, people: 9, deals: 0, food: 0.0 }];
+            let (v, name) = (view(&w, 0, 0), text(&w.sim(master).name));
+            if enabled {
+                let told = format!("\"guilds\":[[0,2,{name},{id},0,3,7.5,2,1.2,12.5]],\"prices\":[[0,1.50,0.75,1.00,1.00,\"\",\"\",12.5]],");
+                assert!(v.contains(&told), "{v}");
+            } else {
+                let told = format!("\"guilds\":[[0,2,{name},{id},0,3,7.5,2,1.2]],\"prices\":[[0,1.50,0.75,1.00,1.00,\"\",\"\"]],");
+                assert!(v.contains(&told), "{v}");
             }
         }
     }

@@ -279,6 +279,9 @@ cargo run --release -- --no-real-prices
 # Innkeepers want the same of everyone who borrows, merchant houses want nothing for waiting, and nobody lends coin to a neighbour
 cargo run --release -- --no-interest-rates
 
+# Nobody buys grain when it is cheap to sell it when it is dear: no hoards or granary riots
+cargo run --release -- --no-speculation
+
 # The land stays as empty as it used to: old sicknesses never get milder and fields take up more room
 cargo run --release -- --no-density
 

@@ -95,6 +95,8 @@ pub enum Cause {
     Unpaid,
     /// They asked too much for a loan, or took a field over one (see `interest`).
     Usury,
+    /// They kept grain back while others starved (see `speculation`).
+    Hoarded,
     /// Their husband or wife paid for another's company, or took up with someone.
     Betrayed,
     /// They took up with their husband or wife.
@@ -475,6 +477,7 @@ fn reason(world: &World, id: SimId, target: SimId, grudge: Grudge) -> String {
         Cause::Cheated => " over a game".to_string(),
         Cause::Unpaid => " over a debt".to_string(),
         Cause::Usury => " over what they had asked for a loan".to_string(),
+        Cause::Hoarded => ", who had kept back grain while others starved".to_string(),
         Cause::Betrayed | Cause::Affair => " out of jealousy".to_string(),
         Cause::Refused(boss) => format!(", who would not pay {}", person(boss)),
         Cause::Killed(dead) => {

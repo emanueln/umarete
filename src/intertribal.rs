@@ -1624,6 +1624,7 @@ pub(crate) fn carry_off(world: &mut World, victims: &[SimId], leader: SimId, par
         warbands::give_rings(world, leader, keeper, party, food.max(0.0), take - food.max(0.0));
     }
     guilds::loot(world, victims, leader, party, share);
+    crate::speculation::plundered(world, victims, social::leader_of(world, leader), raiders, share);
     homes::torched(world, victims, world.sim(leader).tribe);
 }
 

@@ -190,7 +190,7 @@ const CARRIED_GRAIN: f32 = 2.0;
 /// back to the wild. One without goes at once.
 const FALLOW_KEPT: u8 = 1;
 /// Share of grain lost each month in a granary, against `spoilage` without.
-const GRANARY_SPOILAGE: f32 = 0.01;
+pub(crate) const GRANARY_SPOILAGE: f32 = 0.01;
 /// What each founder of a tribe that arrives farming has: plots, the soil in
 /// them, seed that generations of sowing have made better than wild, practice,
 /// and grain to eat until the harvest. Seed for bare fields comes on top.

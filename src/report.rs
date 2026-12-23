@@ -4,6 +4,7 @@ use crate::interest::{self, Lender};
 use crate::market;
 use crate::coin;
 use crate::reputation;
+use crate::speculation;
 use crate::statecraft;
 use crate::companies;
 use crate::piracy;
@@ -134,6 +135,7 @@ pub fn print_run(world: &World) {
     print_purses(std::slice::from_ref(world));
     print_wares(std::slice::from_ref(world));
     print_interest(std::slice::from_ref(world));
+    print_speculation(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -2113,6 +2115,50 @@ fn print_interest(worlds: &[World]) {
     }
 }
 
+/// Grain bought to sell when it was dear, and what came of it.
+fn print_speculation(worlds: &[World]) {
+    if !worlds.iter().any(speculation::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&speculation::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.speculation)).sum::<f64>();
+    let each = |f: &dyn Fn(&speculation::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.speculation)).sum::<u32>();
+    let most = worlds.iter().map(|w| w.stats.speculation.most).fold(0.0f32, f32::max);
+    let bought = sum(&|t| t.bought);
+    let sold = sum(&|t| t.sold);
+    if bought == 0.0 && sold == 0.0 {
+        println!("Hoards: none");
+        return;
+    }
+    println!(
+        "Hoards: {bought:.0} months of grain bought for {:.0} coin and {sold:.0} sold for {:.0} ({:.0} while dear, {:.0} to the hungry, {:.0} taken abroad); {:.0} given away and {:.0} eaten by their own (largest {most:.0})",
+        sum(&|t| t.spent),
+        sum(&|t| t.earned),
+        sum(&|t| t.when_dear),
+        sum(&|t| t.to_hungry),
+        sum(&|t| t.abroad),
+        sum(&|t| t.given),
+        sum(&|t| t.own)
+    );
+    println!(
+        "  {:.0} spoiled, {:.0} stolen ({} thefts), {:.0} carried off in {}/{} granary riots ({} killed), {:.0} raided, {:.0} burned or lost on the road, {:.0} left to others; {} hoards ended in gain ({:.0} coin) and {} in loss ({:.0} coin), {} hungry-months of hatred",
+        sum(&|t| t.spoiled),
+        sum(&|t| t.stolen),
+        each(&|t| t.thefts),
+        sum(&|t| t.broken),
+        each(&|t| t.opened),
+        each(&|t| t.riots),
+        each(&|t| t.dead),
+        sum(&|t| t.raided),
+        sum(&|t| t.burned),
+        sum(&|t| t.left) + sum(&|t| t.seized),
+        each(&|t| t.gained.0),
+        sum(&|t| t.gained.1),
+        each(&|t| t.lost.0),
+        -sum(&|t| t.lost.1),
+        each(&|t| t.hated)
+    );
+}
+
 /// Who was honest and who wasn't, and what it got them, over whole runs.
 fn print_reputation(worlds: &[World]) {
     if !worlds.iter().any(reputation::on) {
@@ -2401,6 +2447,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_purses(worlds);
     print_wares(worlds);
     print_interest(worlds);
+    print_speculation(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -3113,6 +3160,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if named {
         write!(out, ",frauds,frauds_found,complaints,boycotts,expelled,defaults,house_name")?;
     }
+    let hoards = worlds.iter().any(speculation::on);
+    if hoards {
+        write!(out, ",hoards,hoarded,grain_bought,grain_sold,grain_riots")?;
+    }
     let mined = worlds.iter().any(|w| w.cfg.mining);
     if mined {
         write!(out, ",active_mines,copper_mined,tin_mined,iron_mined,silver_mined,salt_mined,mine_deaths")?;
@@ -3306,6 +3357,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if named {
                 write!(out, ",{},{},{},{},{},{},{:.3}", y.frauds, y.frauds_found, y.complaints, y.boycotts, y.expelled, y.defaults, y.house_name)?;
+            }
+            if hoards {
+                write!(out, ",{},{:.1},{:.1},{:.1},{}", y.hoards, y.hoarded, y.grain_bought, y.grain_sold, y.grain_riots)?;
             }
             if mined {
                 write!(out, ",{},{:.2},{:.2},{:.2},{:.2},{:.2},{}", y.active_mines, y.copper_mined, y.tin_mined, y.iron_mined, y.silver_mined, y.salt_mined, y.mine_deaths)?;
