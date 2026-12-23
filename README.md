@@ -258,6 +258,9 @@ cargo run --release -- --no-companies
 # Only chiefs: no kings, councils, merchant republics, temples or leagues, and no governors, royal marriages or hostages
 cargo run --release -- --no-statecraft
 
+# Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
+cargo run --release -- --no-reputation
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 

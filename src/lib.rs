@@ -66,6 +66,7 @@ pub mod piracy;
 pub mod pits;
 pub mod politics;
 pub mod report;
+pub mod reputation;
 pub mod rest;
 pub mod ships;
 pub mod sieges;

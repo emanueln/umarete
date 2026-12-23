@@ -5,6 +5,7 @@
 //! Each pair of tribes has a relation from -1 (hostile) to +1 (friendly).
 //! Raids sour it; marriages warm it; it drifts back towards neutral.
 
+use crate::reputation;
 use crate::statecraft;
 use crate::companies;
 use crate::piracy;
@@ -236,6 +237,7 @@ pub fn intertribal_stage(world: &mut World) {
     companies::month(world);
     tribute::month(world);
     statecraft::month(world);
+    reputation::month(world);
     ransoms(world);
     bondage::abroad(world);
     intermarriage(world);

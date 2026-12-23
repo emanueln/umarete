@@ -19,6 +19,7 @@
 //! Draws from `World::vice_rng` only through `bondage` and `nobility`, which have
 //! their own.
 
+use crate::reputation;
 use crate::bondage;
 use crate::brewing;
 use crate::camp;
@@ -139,7 +140,7 @@ fn limit(world: &World, keeper: SimId, id: SimId) -> f32 {
     let name = (1.0 - s.infamy).clamp(0.0, 1.0) * (0.5 + s.t(Trait::Loyalty) / 100.0);
     let plots: u32 = s.fields.iter().map(|f| f.plots).sum();
     let accounts = if world.cfg.writing && writing::literate(world.sim(keeper)) { ACCOUNTS } else { 1.0 };
-    (LIMIT + PER_PLOT * plots.min(PLOTS) as f32) * name * accounts
+    (LIMIT + PER_PLOT * plots.min(PLOTS) as f32) * name * accounts * reputation::trusted(world, world.tribe.id, id)
 }
 
 /// Chalk something up, with what comes on top.
@@ -306,6 +307,7 @@ fn collect(world: &mut World, mut t: Tab) -> Option<Tab> {
     let months = if has_to { SPARED } else { MONTHS_KEPT };
     settle(world, &mut t, months);
     if t.owed <= NOTHING {
+        reputation::paid_back(world, world.tribe.id, id);
         return None;
     }
     if age < TERM || world.sim(keeper).is_bound(world.month) || world.sim(id).bond.is_some() {
@@ -337,6 +339,7 @@ fn collect(world: &mut World, mut t: Tab) -> Option<Tab> {
     }
     if age >= WRITTEN_OFF {
         lose(world, t);
+        reputation::defaulted(world, world.tribe.id, id);
         let s = world.sim_mut(id);
         s.infamy += DISGRACE * (1.0 - s.infamy);
         violence::resent(world, keeper, id, UNPAID, Cause::Unpaid);

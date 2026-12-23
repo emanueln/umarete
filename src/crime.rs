@@ -13,6 +13,7 @@
 //! is no such boss, a stronger victim takes back what they lost. Whoever is
 //! denied justice, or punished for nothing, bears a grudge (see `violence`).
 
+use crate::reputation;
 use crate::statecraft;
 use crate::civic;
 use crate::pits;
@@ -723,7 +724,7 @@ fn suspect(world: &mut World, adults: &[SimId], victim: SimId) -> Option<SimId> 
         .filter(|&x| x != victim && world.sim(x).alive && camp::within_reach(world, victim, x))
         .map(|x| {
             let s = world.sim(x);
-            (x, (SUSPECT_BASE + s.starvation.max(0.0) + s.infamy) * (1.0 - bond(world, victim, x)))
+            (x, (SUSPECT_BASE + s.starvation.max(0.0) + s.infamy) * (1.0 - bond(world, victim, x)) * reputation::suspicion(world, x))
         })
         .collect();
     suspects.choose_weighted(&mut world.rng, |s| s.1).ok().map(|s| s.0)
@@ -940,6 +941,7 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
     let s = world.sim_mut(accused);
     s.convictions += 1;
     s.infamy += DISGRACE * (1.0 - s.infamy);
+    reputation::convicted(world, accused);
     wronged(world, accused, offence);
     // What was taken goes back either way; a punishment can be set aside.
     if severity >= BEATING && set_aside(world, judge, accused, severity) {

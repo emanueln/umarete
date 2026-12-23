@@ -5,6 +5,7 @@
 //! changes nothing in it, so a seed gives the same history as on the command
 //! line (the fingerprints both show can be compared). `live.sh` builds the page.
 
+use crate::reputation;
 use crate::statecraft;
 use crate::sieges;
 use crate::piracy;
@@ -562,7 +563,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
     let cells = 0..world.land.len();
     let groves = cells.clone().filter(|&c| world.cfg.belief && world.land.sacred[c].is_some());
     format!(
-        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"warmth\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"fleet\":{},\"sieges\":{},\"companies\":{},\"afloat\":{},\"rule\":{},\"ties\":{},\"alliances\":{},\"mines\":{},{},\"noble_houses\":{},\"chariot_camps\":{},\"events\":{},\"years\":{}}}",
+        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"warmth\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"fleet\":{},\"sieges\":{},\"companies\":{},\"afloat\":{},\"rule\":{},\"ties\":{},\"alliances\":{},\"names\":{},\"mines\":{},{},\"noble_houses\":{},\"chariot_camps\":{},\"events\":{},\"years\":{}}}",
         world.seed,
         world.month,
         world.fingerprint(),
@@ -608,6 +609,12 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         list(&world.ties, |t| format!("[{},{},{},{},{},{}]", t.kind == statecraft::Bond::Marriage, t.between[0], t.between[1], text(&world.sim(t.who[0]).name), text(&world.sim(t.who[1]).name), t.since)),
         // Leagues of peoples, as `[those in it, against, since]`.
         list(&world.alliances, |l| format!("[{},{},{}]", list(&l.members, |m| m.to_string()), l.against, l.since)),
+        // Those with a name worth telling of, as `[guild or null, who, tribe, their name at home, deals, times caught,
+        // complaints written down, messengers scorned, what they passed off, peoples who buy nothing from them, whether they are alive]`.
+        list(reputation::notable(world), |(guild, who, tribe, home, n)| {
+            let (guild, alive) = (guild.map_or("null".to_string(), |g| g.to_string()), world.sim(who).alive);
+            format!("[{guild},{},{tribe},{home:.2},{},{},{},{},{},{},{alive}]", text(&world.sim(who).name), n.deals, n.caught, n.complaints, n.scorned, text(n.wares), n.shunned_by.len())
+        }),
         mines(world),
         disasters(world),
         noble_houses(world),

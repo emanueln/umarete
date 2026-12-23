@@ -21,6 +21,7 @@
 //!
 //! Everything here draws from `World::guild_rng`.
 
+use crate::reputation;
 use crate::cloth;
 use crate::eras;
 use crate::camp::{self, NO_CAMP};
@@ -1148,7 +1149,7 @@ pub(crate) fn credit(world: &World, house: u32, id: SimId) -> f32 {
         return 0.0;
     }
     let owes: f32 = g.loans.iter().filter(|l| l.debtor == id).map(|l| l.owed).sum();
-    ((LENDS * g.coffer).min(MOST_LENT) - owes).max(0.0)
+    ((LENDS * g.coffer).min(MOST_LENT) * reputation::trusted(world, g.tribe, id) - owes).max(0.0)
 }
 
 /// Someone pays a house for what they got, as far as their coin goes, and owes it
@@ -1214,6 +1215,7 @@ fn collect_debts(world: &mut World, g: usize) {
             world.stats.guilds.coin_traded += coin;
         }
         if loan.owed <= 1e-3 {
+            reputation::paid_back(world, world.guilds[g].tribe, loan.debtor);
             continue;
         }
         if world.sim(loan.debtor).alive && month < loan.since + LOAN_MONTHS {
@@ -1223,6 +1225,9 @@ fn collect_debts(world: &mut World, g: usize) {
         world.stats.guilds.bad_debts += loan.owed;
         world.guilds[g].profit -= loan.owed;
         let (ours, theirs) = (world.guilds[g].tribe, world.sim(loan.debtor).tribe);
+        if world.sim(loan.debtor).alive {
+            reputation::defaulted(world, ours, loan.debtor);
+        }
         if ours != theirs {
             world.shift_relation(ours, theirs, -BAD_DEBT);
         }

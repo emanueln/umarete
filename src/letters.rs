@@ -23,6 +23,7 @@
 //!
 //! Everything here draws from `World::letters_rng`.
 
+use crate::reputation;
 use crate::arms;
 use crate::belief;
 use crate::bondage::{self, Kind};
@@ -385,6 +386,7 @@ pub(crate) fn breach(world: &mut World, a: usize, b: usize) -> String {
     let t = world.treaties.remove(i);
     world.stats.letters.broken += 1;
     world.shift_relation(id, them, -BROKEN);
+    reputation::broke_its_word(world, id);
     // Word gets round among all who go by such things.
     let others: Vec<u32> = world.treaties.iter().flat_map(|t| t.between).filter(|&x| x != id && x != them).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
     for x in others {
@@ -447,7 +449,7 @@ pub(crate) fn month(world: &mut World) {
                 continue;
             }
             let relation = world.relation(id, them);
-            if relation < TO_SWEAR || !world.letters_rng.gen_bool((SWORN * relation).clamp(0.0, 1.0) as f64) {
+            if relation < TO_SWEAR || !world.letters_rng.gen_bool((SWORN * relation * reputation::good_faith(world, id, them)).clamp(0.0, 1.0) as f64) {
                 continue;
             }
             swear(world, a, b);

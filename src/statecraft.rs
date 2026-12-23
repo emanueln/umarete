@@ -30,6 +30,7 @@
 //! With `--no-statecraft` there are only chiefs, tribute and treaties, as before. Rolls are on
 //! `World::statecraft_rng`.
 
+use crate::reputation;
 use crate::belief;
 use crate::camp::{self, NO_CAMP};
 use crate::culture;
@@ -1079,6 +1080,7 @@ pub(crate) fn breach(world: &mut World, a: usize, b: usize) -> String {
     for m in world.alliances.iter().filter(|l| l.members.contains(&them)).flat_map(|l| l.members.clone()).collect::<Vec<_>>() {
         world.shift_relation(id, m, -0.3);
     }
+    reputation::broke_its_word(world, id);
     ". They had sworn to stand together".into()
 }
 

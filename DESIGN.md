@@ -4407,6 +4407,47 @@ a small load, for a low toll, or past a watched road.
 `--no-tolls` turns it off. The report has a `Tolls:` line, and `--csv` adds `tolls` and
 `smuggled`.
 
+### Names, bad wares and written complaints
+
+Whoever sells something has a **name** (`reputation.rs`), from -1 to 1, and a different one with each people. So have craft guilds and merchant houses, whoever is in them, and whole peoples. What someone is thought of is their own name, and 0.35 times what
+theirs leaves open of that of their guild. Someone nobody has heard of counts for half of their guild's.
+
+A sound deal adds 0.01 for each month of food in it, 0.03 at most, and less the better the name is already. **Bad wares** are passed off by those whose ambition their generosity doesn't hold back: up to one deal in five by the most grasping. They do it more when they
+have nothing left, 0.6 times as often in a guild, half as often where both peoples weigh things alike, and less with a good name to lose. A merchant house lives off the difference and minds neither guild nor scales: five times as often. The buyer is out by 35% of the price, which the seller keeps.
+Innkeepers water their beer in the same way.
+
+A buyer finds out 45% of the time, or 85% if they know metal or can weigh what they got. They send to have it made good. Whether the seller does depends on greed, generosity, wealth and shame. If they don't, that is a grudge, and two in five send the messenger away **with contempt** as well.
+A chief both live under makes them pay half the time. If anyone of the buyer's people can write, and there was a third of a month of food or more in it or their messenger was scorned, it is **written down** and read out among the seller's people. Complaints are counted for ever. Whoever has four is notorious.
+
+| | Cost to a name |
+| --- | --- |
+| Caught, and made it good | 0.05 |
+| Caught, and a chief made them | 0.2 |
+| Brushed it off | 0.35 |
+| and scorned the messenger | 0.15 more |
+| The complaint is read out at home | 0.12 there |
+| A debt to a house or tavern never paid | 0.25, and 0.09 for whoever they follow |
+| Found guilty of a crime, rightly or not | 0.15 |
+| A people broke a treaty or league | 0.5, with everyone |
+
+**Word travels** with trade. Each time a caravan or party comes home from another people, 5% of the way to 0.8 of whatever is said more strongly there takes hold, 5% more with a tavern in either place and 5% more if both keep records. Names fade by half in 14 years. An eldest child gets half of a dead
+parent's. A house keeps its name when its master dies.
+
+What a name does:
+
+- Below -0.45 with a people nobody there buys from them, **a boycott**, until it is above -0.25 again. Nobody drinks at such a tavern.
+- A house gets up to 15% more or less for its wares.
+- Houses and innkeepers lend up to 1.5 times as much to someone with a good name, less to those with a bad one, and 0.7 times as much to strangers.
+- It counts when people choose who leads them, and in whom they suspect of a theft.
+- Peoples who broke their word find it harder to swear peace with anyone.
+- Guilds fine members whose name at home is below -0.2 a third of their coin, and throw out those with three complaints or caught six times.
+
+In eight worlds of 700 years, 18,384 of 3.2 million deals were crooked, one in 180. 12,099 were found out: 5,839 made good, 397 on a chief's word, and 5,154 brushed off, two in five with contempt. 1,173 complaints were written down, up to seven against one person. There were 1,590 boycotts, and guilds threw out 235. Merchant houses with a good name
+made 0.29 on each of 1,417 caravans, and those with a bad one 0.12 on each of 115. Population was much the same with it as without.
+
+The report has a line `Names:`. `--csv` adds `frauds`, `frauds_found`, `complaints`, `boycotts`, `expelled`, `defaults` (all so far) and `house_name` (the mean of merchant houses). The live view says what is said of each guild and house, and who among a people is known for bad wares. `--no-reputation` turns it off.
+Rolls are on `World::reputation_rng`. Left out: noble houses with a name of their own, names in marriage and in choosing a patron, and slander.
+
 `World::stats.trade` counts journeys, food and goods traded, food lost, deals
 abroad and at markets, tracks and roads, detours, journeys called off or
 escorted, and sickness carried.

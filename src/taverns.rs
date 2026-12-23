@@ -17,6 +17,7 @@
 //!
 //! Everything here draws from `World::vice_rng`, but for fights.
 
+use crate::reputation;
 use crate::belief;
 use crate::brewing;
 use crate::camp;
@@ -128,6 +129,9 @@ fn open(world: &mut World, cell: usize, there: &[SimId]) {
 
 fn serve(world: &mut World, adults: &[SimId], h: usize, there: &[SimId]) {
     let keeper = world.houses[h].keeper;
+    if reputation::shunned(world, world.tribe.id, keeper, None) {
+        return;
+    }
     let mut guests: Vec<SimId> = Vec::new();
     for &id in there {
         if id == keeper || !world.sim(id).alive || world.sim(id).is_bound(world.month) || !vice::of_age(world.sim(id)) {
@@ -160,6 +164,7 @@ fn serve(world: &mut World, adults: &[SimId], h: usize, there: &[SimId]) {
         tally.paid += paid;
         guests.push(id);
     }
+    reputation::poured(world, keeper, &guests, (MALT, NOURISHES));
     for &id in &guests {
         digestion::morning_after(world, id);
     }

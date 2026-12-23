@@ -1,5 +1,6 @@
 //! Text reports and CSV output.
 
+use crate::reputation;
 use crate::statecraft;
 use crate::companies;
 use crate::piracy;
@@ -126,6 +127,7 @@ pub fn print_run(world: &World) {
     print_piracy(std::slice::from_ref(world));
     print_companies(std::slice::from_ref(world));
     print_statecraft(std::slice::from_ref(world));
+    print_reputation(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -1993,6 +1995,46 @@ fn print_statecraft(worlds: &[World]) {
     );
 }
 
+/// Who was honest and who wasn't, and what it got them, over whole runs.
+fn print_reputation(worlds: &[World]) {
+    if !worlds.iter().any(reputation::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&reputation::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.reputation)).sum::<f64>();
+    let each = |f: &dyn Fn(&reputation::Tally) -> u32| sum(&|t| f(t) as f64);
+    println!(
+        "Names: {:.0} deals, in {:.0} of which the buyer was cheated ({:.0} by merchant houses), out of {:.0} months of food in all; the beer was watered on {:.0} evenings. {:.0} times it was found out: {:.0} times it was made good, {:.0} times a chief made them, and {:.0} times they brushed it off, {:.0} of them with contempt",
+        each(&|t| t.deals),
+        each(&|t| t.cheated),
+        each(&|t| t.by_houses),
+        sum(&|t| t.kept),
+        each(&|t| t.watered),
+        each(&|t| t.found),
+        each(&|t| t.made_good),
+        each(&|t| t.ordered),
+        each(&|t| t.brushed_off),
+        each(&|t| t.scorned)
+    );
+    let mean = |x: &dyn Fn(&reputation::Tally) -> (u32, f64)| sum(&|t| x(t).1) / each(&|t| x(t).0).max(1.0);
+    let told = |w: &World| {
+        let (who, house, wares) = w.stats.reputation.worst?;
+        Some(format!(" (at most {} against one: {}{}, for {wares})", w.stats.reputation.most, w.sim(who).name, if house { ", head of a merchant house" } else { "" }))
+    };
+    let worst = worlds.iter().max_by_key(|w| w.stats.reputation.most).and_then(told).unwrap_or_default();
+    println!(
+        "  {:.0} complaints were written down{worst}; {:.0} times a people stopped buying from someone, guilds fined {:.0} and threw out {:.0}, and {:.0} never paid their debts. {:.0} caravans of houses with a good name made {:.2} each, and {:.0} of those with a bad one {:.2}",
+        each(&|t| t.complaints),
+        each(&|t| t.boycotts),
+        each(&|t| t.fined),
+        each(&|t| t.expelled),
+        each(&|t| t.defaults),
+        each(&|t| t.good.0),
+        mean(&|t| t.good),
+        each(&|t| t.bad.0),
+        mean(&|t| t.bad)
+    );
+}
+
 /// What struck, and who was still there after it.
 fn print_disasters(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.disasters) {
@@ -2234,6 +2276,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_piracy(worlds);
     print_companies(worlds);
     print_statecraft(worlds);
+    print_reputation(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2920,6 +2963,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if coined {
         write!(out, ",craft_guilds,scribal_orders,merchant_houses,guild_members,coin,coin_tribes")?;
     }
+    let named = worlds.iter().any(|w| w.cfg.reputation);
+    if named {
+        write!(out, ",frauds,frauds_found,complaints,boycotts,expelled,defaults,house_name")?;
+    }
     let mined = worlds.iter().any(|w| w.cfg.mining);
     if mined {
         write!(out, ",active_mines,copper_mined,tin_mined,iron_mined,silver_mined,salt_mined,mine_deaths")?;
@@ -3098,6 +3145,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             write!(out, ",{},{}", y.bridges, y.mills)?;
             if coined {
                 write!(out, ",{},{},{},{},{:.3},{}", y.craft_guilds, y.scribal_orders, y.merchant_houses, y.guild_members, y.coin, y.coin_tribes)?;
+            }
+            if named {
+                write!(out, ",{},{},{},{},{},{},{:.3}", y.frauds, y.frauds_found, y.complaints, y.boycotts, y.expelled, y.defaults, y.house_name)?;
             }
             if mined {
                 write!(out, ",{},{:.2},{:.2},{:.2},{:.2},{:.2},{}", y.active_mines, y.copper_mined, y.tin_mined, y.iron_mined, y.silver_mined, y.salt_mined, y.mine_deaths)?;
