@@ -2,6 +2,11 @@
 //! month's needs and dues are covered and a few months are put by, then rest.
 //! Ground that isn't worked keeps its stocks.
 
+use crate::ships;
+use crate::cloth;
+use crate::better_farming;
+use crate::earthworks;
+use crate::homes;
 use crate::disasters;
 use crate::bondage;
 use crate::skills;
@@ -345,7 +350,9 @@ fn has_team(world: &World, id: SimId, artifact: Artifact) -> bool {
 /// priest all of theirs: priests make no gear or walls and never train. Nor do
 /// scribes, who have the records to keep (see `writing`). Then those who know how
 /// give some to the drains of their settlement, and those who live by a river to its
-/// water mill (see `urban`).
+/// water mill (see `urban`), and people see to their
+/// ditches (see `earthworks`), build their houses (see `homes`) and plant trees (see
+/// `better_farming`).
 pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
     let my_id = world.tribe.id;
     let threat = world
@@ -429,6 +436,11 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         let free = site.map_or(free, |site| free - belief::build(world, id, free, site));
         let free = free - urban::build(world, id, free);
         let free = free - urban::build_mill(world, id, free);
+        let free = free - earthworks::build(world, id, free);
+        let free = free - homes::build(world, id, free);
+        let free = free - better_farming::build(world, id, free);
+        let free = free - cloth::build(world, id, free);
+        let free = free - ships::build(world, id, free);
         // The sworn drill together, if there is anyone to drill with.
         let sworn = warbands::of(world, id).filter(|&b| warbands::warriors_of(world, b).count() >= 2);
         if !forges {

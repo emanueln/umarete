@@ -12,6 +12,7 @@
 //! kinds it finds less to live on. A household that grew nothing else is left with
 //! little to eat and poor seed. Those who have seen it hedge more afterwards.
 
+use crate::better_farming;
 use crate::farm::{self, Field, WILD_SEED};
 use crate::land::Land;
 use crate::sim::{Sim, SimId};
@@ -264,14 +265,15 @@ fn mix(world: &World, head: SimId, fertility: f32, soil: f32) -> [f32; KINDS] {
         quality(s, k) * p.yields * stored / p.labour * fertility.max(0.05).to_the(p.fertility - farm::CROP_FERTILITY)
     });
     let best = (0..KINDS).max_by(|&a, &b| worth[a].total_cmp(&worth[b]).then(b.cmp(&a))).expect("three");
-    let hedge = (HEDGE + AFRAID * s.blighted + CLEVER * s.t(Trait::Intelligence).clamp(0.0, 100.0) / 100.0).min(0.6);
+    let (turned, to_pulses) = better_farming::rests(world, head, soil);
+    let hedge = (HEDGE + turned + AFRAID * s.blighted + CLEVER * s.t(Trait::Intelligence).clamp(0.0, 100.0) / 100.0).min(0.6);
     let mut others: [f32; KINDS] = std::array::from_fn(|k| {
         if k == best || worth[k] <= 0.0 {
             return 0.0;
         }
         // Nobody gives up much to plants hardly worth growing yet.
         let next = worth[k] / worth[best];
-        let rests = if Crop::ALL[k] == Crop::Pulses { 1.0 + ROTATION * (1.0 - soil) } else { 1.0 };
+        let rests = if Crop::ALL[k] == Crop::Pulses { (1.0 + ROTATION * (1.0 - soil)) * to_pulses } else { 1.0 };
         next * next * rests
     });
     let all: f32 = others.iter().sum();
@@ -388,19 +390,26 @@ pub(crate) fn seek(world: &mut World, head: SimId, members: &[SimId]) {
 /// Plots of each kind that stand on a parcel, and on it and those around it.
 struct Standing {
     on: Vec<[f32; KINDS]>,
+    /// Plots on it of people who change crops from year to year.
+    turned: Vec<f32>,
 }
 
 impl Standing {
     fn new(world: &World) -> Self {
         let mut on = vec![[0.0; KINDS]; world.land.len()];
+        let mut turned = vec![0.0; world.land.len()];
         for t in &world.tribes {
             for s in t.members.iter().map(|&id| world.sim(id)).filter(|s| s.alive) {
+                let turns = !s.fields.is_empty() && better_farming::turns(world, &[s.id]);
                 for f in s.fields.iter().filter(|f| f.sown.is_some()) {
+                    if turns {
+                        turned[f.cell] += f.plots as f32 * f.density;
+                    }
                     on[f.cell][f.kind as usize] += f.plots as f32 * f.density;
                 }
             }
         }
-        Standing { on }
+        Standing { on, turned }
     }
 
     /// The share of what grows on and around a parcel that is of this kind, and how
@@ -446,7 +455,8 @@ pub(crate) fn month(world: &mut World) {
             let near = world.blights.iter().any(|b| b.kind == kind && month - b.month <= 1 && world.land.neighbours(cell).into_iter().any(|n| n == b.cell as usize));
             let by_itself = breaks_out(kind, share, close, wet);
             let caught = if near { SPREADS * share * (DRY + (1.0 - DRY) * wet) } else { 0.0 };
-            if !world.crops_rng.gen_bool((by_itself + caught).clamp(0.0, 1.0) as f64) {
+            let clean = better_farming::clean(standing.turned[cell] / standing.on[cell].iter().sum::<f32>());
+            if !world.crops_rng.gen_bool(((by_itself + caught) * clean).clamp(0.0, 1.0) as f64) {
                 continue;
             }
             let luck = world.crops_rng.gen_range(0.0..=1.0);

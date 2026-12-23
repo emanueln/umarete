@@ -524,6 +524,56 @@ Settlements are also engines of invention, since people there tinker more often.
 The boost doesn't count again in the odds of working anything out. Masons make
 walls and drains quicker to build and slower to decay (see Technology).
 
+### Houses
+
+People who have settled down (see above) build houses (`homes.rs`):
+
+| | Takes | Shelters | Falls down untended in |
+| --- | --- | --- | --- |
+| **hut** of wattle and daub | nothing but hands | 40% | 5 years |
+| **house of timber or mudbrick** | someone who knows fortifications or pottery | 75% | 17 years |
+| **house of stone** | a mason | 100% | 44 years |
+
+For six people that is 1, 4 and 12 months of work. A **household** lives together: a couple, their
+children, those they own, and grown sons and daughters until they marry or have a house
+themselves. It gives 40% of its free time to building and mending, better builders and guildsmen getting on
+faster. With two months of food to spare, in store or in coin, it also
+**hires neighbours**, who give half of theirs for 0.7 months of food per month of work, and their guild has its dues
+of it. Those with four months put by pay for better than they know how to build. Chiefs
+and nobles with that much, and anyone with 14, build two and a half times as large: from room for 12 on
+that is a **great house**, which adds to its owner's name.
+
+**A roof** counts for what the house shelters, its condition and whether there is room
+for everyone. At best it makes up for 6 degrees of cold (see Warm and cold country),
+takes 30% off the danger of a sickness to small children and the old and 10% to
+others, and 15% off the danger of old age. But a house can't be moved, so what it is worth
+counts against leaving a camp, and an empty one falls down three times as fast.
+
+**Who has it.** Houses go to whoever inherits the fields. Someone with more of them than
+they live in sells to a household without one that can pay, or else lets it for 2% of what it
+is worth a month. Where nobody keeps records, people without a house also just move into one,
+soonest if its owner lives elsewhere.
+
+**Fire.** A hearth sets a house alight about once in 550 years, four times as often in the
+driest. From there it goes to the others, the more of them stand close: with ten in one
+place each hut catches with a chance of about a quarter, timber less and stone hardly ever. Wells
+and drains take off up to 40%. Those who lose their house lose 40% of what was in it, and some
+of them their lives. **Raiders** set fire to the houses they plunder three times in ten, half
+that behind a wall. What earthquakes, floods and wildfires do to stores they do to houses
+half again as hard.
+
+Over 500 years in five worlds 80% of people lived in a house. For most of that time they
+were huts and later on mostly timber; a stone house takes a mason and years of
+wages, and only one world in five had any by then. More than half the work was done for a wage. Fires from a
+hearth took five to nine houses each and 36 at most. About 10% fewer people lived in those worlds than in the same ones
+without houses: fewer children die, but the work takes food, and people stay longer
+where the land around them has little left.
+
+The report counts houses built, sold, let, taken, burned and fallen down. The CSV has `housed` (the share of
+people with a roof), `roof` (how good it is) and the number of `huts`, `timber_houses` and
+`stone_houses`; the live view shows them for each people. `--no-homes` turns it all off: the
+same worlds as before there were houses.
+
 ## Enough
 
 People don't forage all month if they needn't. Those who share food (a network
@@ -712,6 +762,48 @@ The 0.6 was picked so that wear by itself made farming neither more nor less com
 `--no-soil` turns it off: fields never wear out, dung adds up to 50%, and
 old fields are wild land at once.
 
+### Ditches and terraces
+
+Knowing how to lead water isn't enough: somebody has to dig (`earthworks.rs`). Ditches and
+terraces belong to a parcel, and serve as many of its plots as they were dug for, whoever
+works them.
+
+| | Takes, a plot | Falls in | Does |
+| --- | --- | --- | --- |
+| **ditches** (someone in the tribe knows irrigation) | 2 months | 2% a month | up to 25% more in any year, and up to 70% of the harm of a dry one kept off |
+| **terraces** (irrigation or masonry) | 5 months | 0.5% a month | 40% more in hills, 3.5 times as much in mountains, and no more soil lost than on the flat |
+
+By a river ditches do all of that, next to a parcel with one 70% of it, and elsewhere, where
+there is only rain to catch, a quarter. In a desert near a river water is worth
+160% instead of 25%. After years of drought a river has little to give (see Disasters).
+
+**Slopes** lose soil: a crop wears out the ground 1.4 times as fast in hills and twice as fast in mountains, less the
+more of it is terraced.
+
+**Nobody is told to dig.** Each month a household weighs what more ditches or terraces would add to its
+harvest against the time to make them, spread over ten years, and to keep them up. It goes by
+how far the last years there fell short of a usual one, so people dig sooner where it
+has been dry. Whoever thinks it worth it gives 40% of their free time, a quarter
+faster where there is a chiefdom to call people together. The time to keep up what is there counts
+when a household asks whether a field pays at all: 0.48 months a year for a
+watered plot, 0.3 for a terraced one.
+
+Untended ditches are gone after some six years, terraces after 27. When terraces slide,
+half the soil of the fields goes with them. Floods wash ditches out as far as they
+do the crops, and earthquakes bring down up to 60% of the terraces.
+
+In worlds of 500 years (seeds 1–5) some 1,400 people live at the end with earthworks and 1,160 without,
+though that differs more from world to world than with them. Irrigation comes around year 350, and spreads fast once it does: a century later 80–95% of all plots
+that can be watered by a river or from one next door are, and most fields on slopes are
+terraced. In one world in three nobody has led water anywhere after 800 years, though people who build in stone
+may terrace all the same. Where there are ditches, about one parcel is lost to silt for each that is
+still in use, mostly after its people have moved on.
+
+The annals tell of the first of each, and of those that are lost. The report counts the work,
+the parcels and what is left; the CSV has `watered` (the share of all plots) and `terraced`
+(of those on slopes), and the live view shows them for each people. With `--no-earthworks`
+irrigation takes no digging and slopes keep their soil: the same worlds as before.
+
 ### Crops and blight
 
 Fields are sown with one of three kinds of crop (`crops.rs`). What is said of yields
@@ -766,6 +858,55 @@ to do with human sickness, and leaves wild food alone.
 `--no-crop-diversity` leaves only grain, `--no-blight` takes the blight away, and both
 together make farming what it was with one crop.
 
+### Better farming
+
+Three techniques come after the first fields and herds (`better_farming.rs`).
+
+**Dairying.** Without it a household has the good only of the milk it can drink fresh, and
+60% of the rest, which has gone sour. So herding pays them less, and the gene for milk matters
+more: someone who has it gets 2.3 times as much out of milk as someone who hasn't, and only
+1.4 times once there is cheese. Those who make cheese also put 80% of what milk is above
+an average month's by while the grass is green, and eat it when there is too little. It
+loses 2% a month. Hungry people keep none.
+
+**Crop rotation.** A household that knows it sets up to 30% more of its land aside for other
+crops than its best, and most of that for pulses, the more the more worn its soil. A crop
+of pulses then puts back a quarter of what is missing from the soil instead of taking a little out. Where
+everybody changes crops blight breaks out and spreads half as often.
+
+**Orchards** are planted by the same people, in their free time: three months of work for a plot and no
+more than three plots to a household, on a parcel it has fields on. The trees bear nothing for three years
+and in full after eight.
+
+| Ground | Trees | Fruit |
+| --- | --- | --- |
+| hills | vines and olives | 1.3 |
+| desert, by a river | date palms | 1.3 |
+| plains | fruit trees | 0.9 |
+| forest | fruit trees | 0.7 |
+| mountains | fruit trees | 0.5 |
+
+That is times 1.6 food from a plot each year. A dry year harms trees half as much as wild
+food. The fruit comes in two months after the grain and is kept with it, dried or pressed.
+A household that can brew, and whose faith allows it, makes **wine** of half: 1.3 jars from each food, until
+it has four. Wine is sold, drunk and shipped as beer is (see Beer). Trees go to whoever
+inherits, and are lost when nobody has lived near them for five years.
+
+**The heavy plow** is forged by a smith, for anyone in the tribe who plows and has two head
+of cattle to draw it. Crops then do 1.3 times as well in forests, 1.6 times on the steppe (see Nomads) and 1.1 times by a river (but
+not in a desert), it clears one more plot a year, and plowing takes 10% less time.
+
+In worlds of 800 years (four farming peoples) dairying comes some decades after the first herds, and
+four in five households with animals make cheese from then on. Half of the worlds have crop rotation, from
+year 500 to 700, and within a few decades 90% of land there is farmed by it. The heavy plow is rare: iron comes too late. Peoples that know dairying and rotation from the start are about 11%
+more numerous after 200 years (12 worlds) than those that know dairying alone. In
+comparison with worlds where milk keeps by itself, people are a little fewer until
+they learn to make cheese.
+
+The report has how much of each there is, the CSV `dairies` (share of households with animals
+that make cheese), `rotated`, `heavy_plows` (shares of all plots) and `orchards` (plots). `--no-better-farming`
+leaves all of it out, and milk keeps for everyone. It draws its own random numbers.
+
 Irrigation and the calendar raise yields, the plow saves field labour, pottery
 saves grain (see Technology). Metal tools bring in more of it, clear more ground
 a year and make heavy forest soil worth sowing (see Metal tools).
@@ -811,7 +952,8 @@ season and then dries out.
 **Milk** is counted per animal in the herd, males and young included. It falls
 off as pasture runs short, before the herd itself does, and most comes in the fat
 season. A herd nobody has time for gives none. Everyone can
-live on it alike as cheese or yoghurt, but that loses the milk's sugar.
+live on it alike as cheese or yoghurt, but that loses the milk's sugar, and takes knowing
+how to make it (see Better farming).
 
 **Drinking milk**: most people stop digesting fresh milk after about 5. One gene
 keeps the ability for life, and a single working copy is enough. Those who can
@@ -830,7 +972,7 @@ this in when it weighs what a field would bring.
 
 **Wool**: each goat or sheep gives 0.004 garments' worth a month (20 a garment
 each year); early flocks had little wool. 2% a month is lost to moths.
-Anyone who knows husbandry, and so cordage, can spin and weave it: they dress
+Anyone who knows how to weave (see Cloth), or with `--no-cloth` anyone who knows husbandry, makes clothes of it: they dress
 themself, their spouses and their children in **woollens**, which cut food need
 by 11% against 7% for sewn hides and cost no other materials. What is left can
 be woven for someone in their network, who pays as for other commissions, with
@@ -894,6 +1036,87 @@ keeping animals while the loss of game falls on everyone.
 
 `--no-husbandry` turns it off. Taming draws its own random numbers, so runs with
 and without it are the same until someone invents it.
+
+### Nomads
+
+Some peoples live by their herds and go where the grass is (`nomads.rs`).
+
+**The steppe.** Plains and hills away from any river or coast, where at least 40% of the
+ground around is just as dry (deserts count), are steppe: about a fifth of the land. Crops yield 45% there of what they
+would elsewhere, 72% under a heavy plow (see Better farming), and there is half as much
+grass again (80% more for horses). Where all the land around a camp is steppe, someone
+who knows how to tame animals catches them three times as soon.
+
+**Becoming nomads.** A people that has 2.2 food in animals or more to each person, and no more than
+a quarter of a plot, becomes one after some two years. It stays one while it
+has at least 0.8 food in animals and no more than 0.45 plots, and gives it up a year and a half after that is no longer so.
+Outcasts never are.
+
+| | Nomads | Others |
+| --- | --- | --- |
+| Herds graze | their own and unclaimed land within 2 steps of camp | their own within 1 |
+| A camp goes in a month | up to 5 steps | up to 3 |
+| Time to break camp and walk | 40% | 100% |
+| What animals carry | 1.5 times as much | |
+| To take up a field, it must bring | twice as much | |
+| Riders raid over land beyond the next parcel | up to 4 steps | up to 2 |
+| Drive to raid | up to 3 times, the less grass there is | |
+
+**Trade.** A nomad with more than twice as many animals as start a herd parts with half of what is over. They sell
+them on the hoof, for 1.2 times the food on them and 2.5 times for a horse, to anyone who knows how to keep them and has fewer than three times what it takes to start. And
+where others pay for tools, weapons and garments with grain, they pay with goats, sheep and cattle.
+Animals walk, so nobody has to carry them. Robbers drive them off.
+
+So where fields and steppe meet people trade in good years. In a dry one the
+nomads' herds go hungry first, and their riders come instead.
+
+In worlds that begin with four farming peoples, two in three have had nomads within 250 years,
+mostly one or two peoples of 20 to 160 at a time. Over 700
+years all of eight such worlds had some, in 15 to 295 of the years and at most 219 people at once, and in none of them were
+there any left at the end: herds do well for a while on open grass, and then the fields come.
+How many people live in a world is about what it was (1,140 against 1,200 a year).
+`--pastoral-tribes N` makes N of the founding peoples arrive as nomads, after those that arrive as farmers: each adult
+has 12 goats and sheep, 1 head of cattle and with horses on somewhat less than one of those, knows how to
+keep and milk them, and they camp on their best pasture. They last some two centuries on average before they settle, are
+conquered or die out.
+
+The report counts nomads, their raids and sales, the CSV has `nomad_tribes`, `nomads` (people) and
+`nomad_camps`, and the live view shows the steppe and which peoples are nomads. `--no-nomads` turns
+all of it off, the steppe with it. It draws no random numbers.
+
+### Cloth
+
+Weaving is a craft of its own (`cloth.rs`, `Tech::Weaving`): wool without a weaver keeps nobody
+warm. It is of the first farmers' age. Nomads who found a people know it already.
+
+**Flax.** A household where someone weaves grows flax among the grain: 0.2 garments' worth
+for each plot a year, at the harvest, for 0.15 of food that would have grown there. It is
+kept and used like wool. 2% a month of either, and of cloth, is lost to moths.
+
+**Weaving.** People dress their own first. Once everybody in the household has
+something woven to wear, they give up to 30% of their free time to the loom and make
+**bolts** to sell, about three in a month of nothing else, faster with skill and in a guild. They stop at 3 bolts.
+
+**Dyeing** (`Tech::Dyeing`) is of the Bronze Age. A dyer turns one plain bolt a month into a dyed one, two on
+a coast, where there are sea snails for purple, for 0.2 of food each. It is worth 3 of food
+instead of 1.3. Nobody is any warmer for it, but the chief, nobles, priests, the highest in rank and those with 4 coins or more want up to
+2 lots of **finery**, which wears out in some five years. Those who wear it earn 0.05
+of prestige a month for each. Their heirs have it after them.
+
+**Trade.** A plain bolt becomes a garment for whoever has none woven, and
+a dyed one finery. Cloth takes up a quarter of the room of other goods of its worth, and merchant
+houses carry it like ore and beer (see Merchant houses). Weavers count as craftsmen, and pay
+their guild its dues on what they sell.
+
+In eight worlds of 700 years with four farming peoples somebody wove within the first century or so, and from then on
+a quarter to a half of all people went in cloth. Their looms made 5,000 to 18,000 bolts, more than half of
+which went to other camps. Dyeing comes only to those that get as far as bronze, three of these, and there
+30 to 80 people went in finery in the end. Worlds are about as populous as without (1,170 people a year against
+1,140).
+
+The report has a line `Cloth:`, `--csv` adds `in_cloth` (share of people) and `in_finery`
+(people), and the live view shows both for each people. `--no-cloth` turns all of it off, and whoever
+knows sheep makes woollens. Rolls are on a stream of their own (`World::cloth_rng`).
 
 ## Horses and chariots
 
@@ -1790,11 +2013,11 @@ turns all of this off.
 ## Technology
 
 Techniques are known by individuals, not tribes (each person's `Knowledge` is a
-`u64`, one bit per technique). There are 35: nine at
+`u64`, one bit per technique). There are 42: nine at
 the hunter-gatherer level, two that make farming possible, animal husbandry, three heavy war
 crafts built over months of free time, camp fortifications, writing,
-sanitation, boats, coinage, brewing, copperworking, saltmaking, horsemanship, chariotry
-and nine advanced techniques that build on these. Boats and the water mill exist only on a terrain
+sanitation, boats, coinage, brewing, dairying, crop rotation, the heavy plow, weaving, dyeing, sailing, shipbuilding, copperworking, saltmaking, horsemanship, chariotry
+and nine advanced techniques that build on these. Boats, sailing, shipbuilding and the water mill exist only on a terrain
 map, coinage only with guilds on, and copperworking and saltmaking only with
 mining on (see Mining, metallurgy and salt), the two horse crafts only with
 horses on (see Horses and chariots), and steelworking only where iron starts out
@@ -1833,7 +2056,7 @@ from the land itself.
 | fortifications | grinding stone | A camp palisade (4.0 work-months of free time at full, no extra food): +30% defending combat power while full; weathers 1% a month. Villages and towns can build higher (see Settlements) |
 | sanitation | granaries | Those who know it give free time to their settlement's drains (see Settlements). Only worked out in a village or town |
 | pottery | grinding stone, controlled fire | Potters make pots, in which 40% less spoils, as much as they hold (see Pits and pots) |
-| irrigation | cultivation, granaries | A household's fields yield 10% more, and a dry year harms them only 40% as much, more in a long drought (see Disasters) |
+| irrigation | cultivation, granaries | Ditches can be dug to the fields (see Ditches and terraces). With `--no-earthworks`, a household's fields yield 10% more, and a dry year harms them only 40% as much, more in a long drought (see Disasters) |
 | plow | cultivation, animal husbandry | A household with at least one head of cattle spends 0.15 of an adult's month on a growing plot instead of 0.25 |
 | masonry | fortifications, granaries | Learned craft. A mason raises walls, monuments and drains 1.5x as fast, and so does everyone else in a tribe with a grown mason to direct them. With one among its adults, a tribe's walls, and the monuments on its land, decay half as fast; so do drains on its land or where its people camp |
 | wheel | cordage, grinding stone | An adult who knows it can carry 4.5 months of food instead of 3. Losses on the way are halved: gifts to partners when the giver knows it, tribute and spoils when an adult of the carrying tribe does |
@@ -1844,6 +2067,13 @@ from the land itself.
 | water mill | wheel, grinding stone | Advanced, not a learned craft; 1.5x as likely to be worked out by someone camped on a river. A mill built on a riverbank saves field labour and adds grain (see Terrain, hex map and rivers) |
 | coinage | | Coins to pay with. Worked out only in a tribe with a market, sooner with writing, metalwork and silver or copper in hand (see Coinage, guilds and merchant houses) |
 | brewing | cultivation, pottery | Beer from grain to spare, for taverns, feasts and trade (see Beer, taverns and credit). Worked out only by those with grain, soon after they have pots |
+| dairying | animal husbandry | The household makes cheese of its milk (see Better farming). Worked out only by those with animals and granaries or pots |
+| crop rotation | cultivation | The household changes crops and plants orchards (see Better farming). Worked out only by those with fields where someone knows irrigation or keeps a calendar, the sooner the more worn their soil |
+| heavy plow | plow, ironworking | Learned craft. Households that plow with two head of cattle do better on heavy ground (see Better farming). Worked out only where people farm forests, steppe or river banks |
+| weaving | cordage, sewn clothing | Woollens and linen, and bolts of cloth to sell (see Cloth). Worked out soonest by those with wool, then by those with fields |
+| dyeing | weaving, pottery | Dyed cloth for people of standing (see Cloth). Worked out only by those with cloth to dye, twice as soon on a coast |
+| sailing | boats, weaving | Boats with a sail (see Ships). Worked out only by those who camp by the sea |
+| shipbuilding | sailing, wheel | Merchantmen and galleys (see Ships). Worked out only by the sea, among people who have sails and someone who works bronze |
 | copperworking | grinding stone, controlled fire | Copper and tin can be mined, and silver. Copper weapons (`CopperWeapon`), heavy war gear (2.5 months free time, 0.9 food): +30% combat power while held, by anyone. Learned craft |
 | saltmaking | controlled fire | Salt can be dug or panned; salted food keeps (see Mining, metallurgy and salt) |
 | horsemanship | animal husbandry | The sim can ride, and use a chariot. Households catch wild horses and riders fight mounted (see Horses and chariots) |
@@ -1859,8 +2089,8 @@ wield a metal weapon, however little they know of smelting, but only someone who
 knows the craft can forge one: for themself, or on commission, so a blade is
 ordered only where there is a smith to turn to. Other gear still takes knowing
 the craft to use, except a chariot, which takes knowing horsemanship.
-In a household, one adult who knows irrigation or the plow is enough. For the
-calendar and clearing with iron, one grown master anywhere in the tribe is
+In a household, one adult who knows irrigation, the plow, dairying or crop rotation is enough. For the
+calendar, the heavy plow and clearing with iron, one grown master anywhere in the tribe is
 enough (under `--no-castes`, one adult of the household). What knowing iron does for
 clearing and for crafts holds only where nobody makes metal tools: with them, it
 takes having some (see Metal tools).
@@ -1993,13 +2223,13 @@ How easy a technique is roughly follows when people really came to it:
 | 3 | herbal medicine; grinding stone; sewn clothing |
 | 2 | spear-thrower; granaries |
 | 1.5 | shield; nets; saltmaking |
-| 1.2 | pottery |
+| 1.2 | pottery; dairying; weaving |
 | 1 | fortifications; bow; copperworking; horsemanship |
-| 0.8 | sanitation (in a settlement only); irrigation; wheel; masonry; chariotry |
+| 0.8 | sanitation (in a settlement only); irrigation; wheel; masonry; chariotry; sailing |
 | 0.7 | writing (in a chiefdom only) |
-| 0.6 | plow; calendar; physic |
+| 0.6 | plow; calendar; physic; crop rotation; dyeing; shipbuilding |
 | 0.5 | cultivation; animal husbandry; armor |
-| 0.4 | ironworking |
+| 0.4 | ironworking; heavy plow |
 | 0.3 | steelworking (where iron is worked only) |
 | 0.15 | bronze weapon |
 
@@ -2057,6 +2287,45 @@ warms relations.
 
 Captives, spouses and refugees carry what they know to their new tribe. A
 technique that nobody alive knows is lost, which happens to small bands.
+
+### Ages
+
+Every technique belongs to an age (`eras.rs`), and builds on nothing from a later one:
+
+| Age | Known by | Techniques |
+| --- | --- | --- |
+| **Stone** | | cordage, spear-thrower, bow, nets, grinding stone, smoking and drying, herbal medicine, sewn clothing, controlled fire, boats |
+| **Neolithic** | cultivation or animal husbandry | those, granaries, pottery, brewing, dairying, weaving, saltmaking, fortifications, shield, armor |
+| **Copper** | copperworking | that, horsemanship, wheel, irrigation, plow, masonry, sanitation, writing, sailing |
+| **Bronze** | bronze weapon | that, chariotry, coinage, calendar, physic, crop rotation, dyeing, shipbuilding |
+| **Iron** | ironworking | that, steelworking, water mill, heavy plow |
+
+Nobody works out anything of an age before their people know half of the one before it.
+From there it comes the more easily the more of it they have: at half at a twentieth of
+the usual chance, and from 90% on unhindered. What counts is what the grown-ups of a
+people know **between them**, and only what they could know: a people far from any water
+isn't held back for want of boats, nor a world without war for want of shields. Outcasts
+are held to the same.
+
+**Neighbours** still teach each other, and so do scribes of the same order. But a people
+needs a quarter of the age before to make anything of it, so bronze doesn't spread to
+hunters. Whoever moves in brings along what they know, and a people is not of the Iron
+Age for having taken in a smith.
+
+How easy each technique is (above) is also multiplied by a pace of its own, from 0.02 for the
+bronze weapon to 20 for cultivation, for each age to last some centuries. Without ages
+the first bronze came in year 29 on average, iron in year 83, and pottery only in 362;
+worlds that began without farmers had iron before fields. With them, in worlds that
+begin with four farming peoples, copper comes in about year 250, bronze between 350 and 650 and iron
+between 700 and 900. Where everybody begins as a hunter, half the worlds have fields within 600 years and the
+others don't, and no metal comes before them.
+
+A people lives in the latest age it knows the mark of and has a quarter of the one before.
+If its last smith dies it falls back. The annals tell when a people enters an age for the first time,
+and who was first of all. The report has the year each age began, how long peoples
+spent in each and how many live in it now; the CSV has `latest_era` and how many people live
+in each age, and the live view shows a people's. `--no-tech-eras` turns all of it off: the
+same worlds as before there were ages.
 
 ## Names
 
@@ -3801,9 +4070,10 @@ can sell:
   in every `ceil(work)`. Making costs the maker 0.3 months of food and their
   network the materials. Woollens take 1 wool.
 - **wool**: 2 at a time, from someone holding 4 or more, worth 0.6 each.
+- **cloth**: a bolt at a time, plain or dyed (see Cloth).
 
 A camp wants what someone there lacks and can use (heavy gear only for those who
-go to war), the payer first, and wool for someone who knows herding, has less
+go to war), the payer first, and wool for someone who can weave, has less
 than 1 and no woollens. A thing is worth `1 + 0.6 × work + materials` months of
 food, woollens 1.2.
 
@@ -3864,6 +4134,55 @@ at the other end, which can spread sickness (see Sickness). Gifts and the price
 of a slave are carried by porters like any others, the giver or seller first if
 fit; with nobody fit to go there is no gift and no sale. Someone who dies on the
 way with a gift gets no prestige or credit for it.
+
+### Ships
+
+Boats are a matter of knowing how: a tribe where enough people do crosses two parcels of sea at a time,
+with what they could have carried on foot. Sails and ships are things (`ships.rs`,
+`World::ships`). They lie at a camp on the coast and belong to its people, or to a
+merchant house there.
+
+| | Boat with a sail | Merchantman | Galley |
+| --- | --- | --- | --- |
+| Takes someone who knows | sailing | shipbuilding | shipbuilding |
+| Months of free time to build | 1.5 | 8 | 10 |
+| Bolts of cloth | 1 | 3 | 2 |
+| Timber, in parcels of woods | 0.1 | 0.4 | 0.5 |
+| Crosses, parcels of open sea | 5 | 12 | 12 |
+| Holds, next to what its people could carry | 3 times | 8 times | no goods |
+| Lasts, years | 12 | 25 | 20 |
+
+**Building.** Where two grown people in a camp on the coast know how to sail, they lay a keel with a 15% monthly
+chance, if they have the cloth and the timber, one at a time. Everyone there who sails gives it up to 40% of their
+free time. They want a boat with a sail for every 6 of them, up to 3. A merchant house with 10 coins pays 5 for a
+merchantman of its own, and a people builds one for every 80 of them besides. A chief of
+ambition 60 or more, or with an enemy, has a galley built where they camp, up to one for every 60 people. The first boat with a sail in a place comes before all
+of these, and galleys after merchantmen.
+
+**Trade.** Whoever has a ship at either end deals with any coast it can cross to, however far that is
+on foot, as if a parcel of sea were half a step. That goes for barter, merchant houses, gifts, tribute and slaves.
+They pass no tolls or highwaymen out there, a merchantman takes twice as many kinds of
+wares, and a parcel of sea spoils 30% of what a step on land would.
+
+**Storms.** Each parcel of sea sinks a boat with a sail with a chance of 0.12%, a merchantman half as often, and
+2.5 times as often in the lean half of the year. 30% of the load is saved, and each on board drowns with
+a chance of 35%.
+
+**Far coasts.** A crowded people also settles beaches that it can sail to, if they are better than anything next door.
+And one with a galley raids camps on coasts it can row to, or a step inland, like riders do on land. It doesn't take land there.
+
+A ship whose people move goes along if it can. Otherwise whoever camps there next
+has it, and without anyone it rots five times as fast. There are no pirates yet.
+
+Eight worlds of 700 years, picked from those that come to work bronze, set their first sail in year 220 to 500,
+and six of them built ships from year 340 to 530 on. There merchantmen made 70 to 2,000 voyages and galleys
+3 to 28 raids, and up to 30 ships went down. Hardly anyone settles
+where only a sail goes, one parcel in two or three worlds: islands lie within reach of a paddle.
+Worlds are about as populous as without ships (1,370 people a year against 1,280, within what luck does).
+
+The report has a line `Ships:`, `--csv` adds `sailing_boats`, `merchantmen` and `galleys` afloat, and the live
+view draws them at anchor and under way. `--no-ships` turns all of it off, and so do `--no-cloth`,
+`--no-camps` and `--no-terrain`. Rolls are on a stream of their own (`World::ships_rng`).
 
 ### Tolls and smuggling
 
@@ -3968,7 +4287,7 @@ Coin adds to what travellers risk on the road but not to what porters must carry
 
 ### Craft guilds
 
-A **craftsman** knows a craft that makes things (or masonry), is a smith or has
+A **craftsman** knows a craft that makes things (or masonry, or weaving), is a smith or has
 crafting skill of 0.35 or more (only smiths under `--no-skills`), and is neither
 a priest nor a scribe. Where 2 or more without a guild camp together in a village
 or town that has no guild of their tribe, they form one with a 4% monthly chance.

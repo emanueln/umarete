@@ -15,6 +15,9 @@
 //! share when they set up house. Whoever starves, is robbed of it all or loses
 //! their grain starts over.
 
+use crate::nomads;
+use crate::better_farming;
+use crate::earthworks;
 use crate::disasters;
 use crate::pits;
 use crate::crops::{self, Crop};
@@ -268,9 +271,11 @@ pub fn crop_yield(land: &Land, cell: usize, weather: f32) -> f32 {
 /// its own, or by whoever does in the tribe: see `tech::guided`). Metal tools make
 /// something of heavy ground.
 pub(crate) fn crop_yield_for(world: &World, adults: &[SimId]) -> impl Fn(&Land, usize, f32) -> f32 + use<> {
-    let irrigates = tech::any_masters(world, adults, Tech::Irrigation);
+    // Where water has to be led to the fields, knowing how is not enough.
+    let irrigates = !earthworks::on(world) && tech::any_masters(world, adults, Tech::Irrigation);
     let timed = tech::guided(world, adults, Tech::Calendar);
     let edge = tools::at_hand(world, adults[0]);
+    let heavy = better_farming::heavy_plow(world, adults);
     move |land, cell, weather| {
         let mut yielded = if irrigates {
             // Ditches bring less, the lower rivers run.
@@ -278,19 +283,19 @@ pub(crate) fn crop_yield_for(world: &World, adults: &[SimId]) -> impl Fn(&Land, 
             let felt = if weather < 1.0 { 1.0 + left * (weather - 1.0) } else { weather };
             IRRIGATED * crop_yield(land, cell, felt)
         } else {
-            crop_yield(land, cell, weather)
+            crop_yield(land, cell, weather) * earthworks::helps(land, cell, weather)
         };
         if timed {
             yielded *= WELL_TIMED;
         }
-        yielded * edge.on_ground(land.terrain[cell])
+        yielded * edge.on_ground(land.terrain[cell]) * better_farming::turned_over(land, cell, heavy)
     }
 }
 
 /// Share of an adult's month a growing plot takes a household.
 pub(crate) fn plot_labour(world: &World, adults: &[SimId]) -> f32 {
     let team = || adults.iter().any(|&a| world.sim(a).herd[herds::CATTLE] >= 1.0);
-    let by_hand = if tech::any_masters(world, adults, Tech::Plow) && team() { PLOWED_LABOUR } else { PLOT_LABOUR };
+    let by_hand = if tech::any_masters(world, adults, Tech::Plow) && team() { PLOWED_LABOUR * better_farming::effort(world, adults) } else { PLOT_LABOUR };
     if at_mill(world, adults) { MILLED_LABOUR * by_hand } else { by_hand }
 }
 
@@ -309,7 +314,7 @@ fn milled(world: &World, adults: &[SimId]) -> f32 {
 /// does have where they are made of metal (see `tools`).
 fn clears(world: &World, adults: &[SimId]) -> u32 {
     let own = if tools::on(world) { CLEAR_PER_YEAR + tools::at_hand(world, adults[0]).clears } else if tech::guided(world, adults, Tech::Ironworking) { CLEAR_PER_YEAR + IRON_CLEARS } else { CLEAR_PER_YEAR };
-    own + bondage::workers(world, adults[0]).len() as u32 / 2
+    own + better_farming::clears(world, adults) + bondage::workers(world, adults[0]).len() as u32 / 2
 }
 
 /// Food in a harvest from an average plot, sown with seed of this quality.
@@ -574,11 +579,15 @@ pub fn farm_stage(world: &mut World) {
 /// dung build it up. What dung there is washes out without them.
 fn dung(world: &mut World, head: SimId) {
     let fed: Vec<f32> = world.sim(head).fields.iter().map(|f| dunged(world, head, f.cell).min(1.0)).collect();
-    for (f, fed) in world.sim_mut(head).fields.iter_mut().zip(fed) {
+    let plowed_in = better_farming::plowed_in(world, head);
+    let land = &world.land;
+    for (f, fed) in world.sims[head as usize].fields.iter_mut().zip(fed) {
         f.manure += DUNGING * (fed - f.manure);
         if let Some(soil) = &mut f.soil {
             // The month of the harvest is over, so a crop is in the ground for one less.
-            let taken = if f.sown.is_some() { CROPPING * f.kind.wears() / (f.kind.grows() - 1) as f32 * *soil } else { -REST * (1.0 - *soil) };
+            let taken = if let Some(share) = plowed_in.filter(|_| f.kind == Crop::Pulses && f.sown.is_some()) {
+                -share / (f.kind.grows() - 1) as f32 * (1.0 - *soil)
+            } else if f.sown.is_some() { CROPPING * f.kind.wears() * earthworks::washes(land, f.cell) / (f.kind.grows() - 1) as f32 * *soil } else { -REST * (1.0 - *soil) };
             *soil += DUNGING * fed * (1.0 - *soil) - taken;
         }
     }
@@ -612,7 +621,7 @@ fn ask_a_farmer(world: &mut World, adults: &[SimId], members: &[SimId]) {
     for farmer in asked {
         // Judged by what the farmer sows, on the best land they could clear.
         let seed = world.sim(farmer).fields.iter().map(|f| f.seed).fold(crops::best_seed(world, world.sim(head)), f32::max);
-        if best_open(world, head).is_none_or(|cell| !pays(world, adults, crop_on(world, adults, seed, cell, open_soil(world, cell)))) {
+        if best_open(world, head).is_none_or(|cell| !pays(world, adults, cell, crop_on(world, adults, seed, cell, open_soil(world, cell)))) {
             return;
         }
         if tech::show(world, farmer, head, Tech::Cultivation) {
@@ -695,7 +704,7 @@ pub(crate) fn crop_on(world: &World, adults: &[SimId], seed: f32, cell: usize, s
     let dunged = dunged(world, adults[0], cell).min(1.0);
     let rich = if world.cfg.soil { condition(soil * LASTING * (1.0 - dunged) + DUNGED * dunged) } else { 1.0 + MANURE * dunged };
     let lost = grain_spoilage(world, adults) * 6.0;
-    let yielded = harvest_per_plot(seed) * crop_yield_for(world, adults)(&world.land, cell, 1.0) * camp::field_walk(world, cell) * rich
+    let yielded = harvest_per_plot(seed) * crop_yield_for(world, adults)(&world.land, cell, 1.0) * camp::field_walk(world, cell) * rich * earthworks::relief(world, cell)
         * skills::prospects(world, adults, skills::FARMING)
         * milled(world, adults)
         * tools::at_hand(world, adults[0]).harvest;
@@ -704,11 +713,17 @@ pub(crate) fn crop_on(world: &World, adults: &[SimId], seed: f32, cell: usize, s
 
 /// Whether a plot bringing `crop` beats the food that tending it takes away:
 /// what the household's foraging has actually been bringing in, and how much
-/// better it likes that.
-fn pays(world: &World, adults: &[SimId], crop: f32) -> bool {
+/// better it likes that. Cleaning the ditches and mending the walls there takes time too
+/// (see `earthworks`).
+fn pays(world: &World, adults: &[SimId], cell: usize, crop: f32) -> bool {
+    beats(world, adults, crop / nomads::stoops(world), plot_labour(world, adults) * GROWING as f32 + earthworks::upkeep(world, cell))
+}
+
+/// Whether so much more of a crop is worth so many months of a household's time.
+pub(crate) fn beats(world: &World, adults: &[SimId], crop: f32, time: f32) -> bool {
     let per_month = adults.iter().map(|&a| world.sim(a).brought).sum::<f32>() / adults.len() as f32;
     let worth = diet::next_to_foraging(world, adults, diet::CROPS);
-    crop * worth > plot_labour(world, adults) * GROWING as f32 * per_month * WORTHWHILE
+    crop * worth > time * per_month * WORTHWHILE
 }
 
 /// Put grain of some quality into someone's granary, mixing with what is there.
@@ -883,11 +898,11 @@ fn wanted_with(world: &World, adults: &[SimId], offered: Option<(usize, f32)>) -
     let best = spots.chain(best_open(world, adults[0]).map(|c| (c, open_soil(world, c)))).chain(offered).max_by(|a, b| good(a).total_cmp(&good(b)));
     let Some(best) = best else { return 0 };
     let crop = |(cell, soil): (usize, f32)| crop_on(world, adults, crops::best_seed(world, head), cell, soil);
-    if !pays(world, adults, crop(best)) {
+    if !pays(world, adults, best.0, crop(best)) {
         return 0;
     }
     let field = |f: &Field| crop((f.cell, f.soil.unwrap_or(USUAL_SOIL)));
-    let kept: u32 = head.fields.iter().filter(|f| pays(world, adults, field(f))).map(|f| f.plots).sum();
+    let kept: u32 = head.fields.iter().filter(|f| pays(world, adults, f.cell, field(f))).map(|f| f.plots).sum();
     // Worn fields take more plots to live off.
     let held: u32 = head.fields.iter().map(|f| f.plots).sum();
     let each = if world.cfg.soil && held > 0 {

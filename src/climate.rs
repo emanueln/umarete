@@ -9,6 +9,7 @@
 //! country they start in, and what their descendants are made for is up to
 //! selection.
 
+use crate::homes;
 use crate::genes::{self, Gene, MIDDLING};
 use crate::land::{Land, SEASONS, Terrain};
 use crate::physique;
@@ -108,10 +109,10 @@ pub fn comfort(s: &Sim) -> f32 {
 }
 
 /// How many degrees too cold (below 0) or too hot it is somewhere for someone,
-/// beyond what they don't feel.
-fn off(warmth: f32, comfort: f32, warm: bool) -> f32 {
+/// beyond what they don't feel. A roof makes up for some of the cold.
+fn off(warmth: f32, comfort: f32, warm: bool, roof: f32) -> f32 {
     let felt = warmth - comfort;
-    if felt < 0.0 { (felt + BAND + if warm { CLOTHES } else { 0.0 }).min(0.0) } else { (felt - BAND).max(0.0) }
+    if felt < 0.0 { (felt + BAND + if warm { CLOTHES } else { 0.0 } + roof).min(0.0) } else { (felt - BAND).max(0.0) }
 }
 
 /// How much more people eat this many degrees from what suits them.
@@ -121,7 +122,7 @@ fn burden(off: f32) -> f32 {
 
 /// How a country strikes people looking for somewhere to live: 1 if it suits them.
 pub(crate) fn suits(warmth: f32, comfort: f32, warm: bool) -> f32 {
-    1.0 / (1.0 + DISLIKE * burden(off(warmth, comfort, warm)))
+    1.0 / (1.0 + DISLIKE * burden(off(warmth, comfort, warm, 0.0)))
 }
 
 /// What a tribe looks for in new country, if it matters.
@@ -145,7 +146,7 @@ fn dressed(world: &World, s: &Sim) -> bool {
 
 /// How many degrees off from what suits them someone lives.
 pub fn ill_suited(world: &World, s: &Sim) -> f32 {
-    if world.cfg.climate { off(around(world, s), comfort(s), dressed(world, s)) } else { 0.0 }
+    if world.cfg.climate { off(around(world, s), comfort(s), dressed(world, s), homes::warmth(s)) } else { 0.0 }
 }
 
 /// How much likelier a sickness is to kill someone who lives where it doesn't suit
@@ -166,12 +167,12 @@ pub fn toll(world: &World, s: &Sim) -> Toll {
     }
     let (warmth, warm) = (around(world, s), dressed(world, s));
     let child = if s.age < ages::ADULT {
-        let cold = (CHILLY - warmth - if warm { CLOTHES } else { 0.0 }).max(0.0);
+        let cold = (CHILLY - warmth - if warm { CLOTHES } else { 0.0 } - homes::warmth(s)).max(0.0);
         CHILD_COLD * cold + CHILD_HEAT * (warmth - SULTRY).max(0.0)
     } else {
         0.0
     };
-    Toll { ill_suited: burden(off(warmth, comfort(s), warm)), child }
+    Toll { ill_suited: burden(off(warmth, comfort(s), warm, homes::warmth(s))), child }
 }
 
 /// Count what the climate has the active tribe eat this month.

@@ -23,14 +23,14 @@ Early iron is worse than bronze but cheap, so it arms the many while the great k
 bronze, until some smith works out steel.
 Smiths make tools of copper, bronze and iron for farmers, miners and builders, which
 bring in more grain and ore, open up heavy forest ground, and wear out.
-Camps barter food for tools, garments and wool, their porters wear tracks into roads where
+Camps barter food for tools, garments, wool and cloth, their porters wear tracks into roads where
 markets grow, and highwaymen lie in wait to take a toll or the whole load.
 In time coins are struck and each market has its own prices; craftsmen form guilds, scribes
 orders that reach across borders, and the rich merchant houses that buy cheap and sell dear.
 The land is a hex map about the size of Cyprus, with plains, forest, hills,
 mountains, desert and sea, rivers along the hex edges and an island or two across
-a strait. People invent boats to cross it, build bridges over the rivers and water
-mills beside them.
+a strait. People invent boats to cross it, then sails and ships, build bridges over the
+rivers and water mills beside them.
 Run it many times and watch which individual and cultural traits win out.
 
 See [DESIGN.md](DESIGN.md) for how the simulation works.
@@ -65,6 +65,9 @@ cargo run --release -- --tribes 1 --grid 8 --capacity 300 --years 500
 # Start half or all founding tribes already farming
 cargo run --release -- --farming-tribes 2
 cargo run --release -- --farming-tribes 4
+
+# Two founding tribes that farm and two that arrive with their herds
+cargo run --release -- --farming-tribes 2 --pastoral-tribes 2
 
 # Which founding tribes win? 200 runs, with what the winners had in common
 cargo run --release -- --runs 200 --years 500
@@ -209,6 +212,27 @@ cargo run --release -- --no-blight
 
 # No long droughts, floods, sunless years, earthquakes or wildfires
 cargo run --release -- --no-disasters
+
+# No ages: people may come to iron before pottery, or before they farm
+cargo run --release -- --no-tech-eras
+
+# Nobody builds a house: everyone lives in tents and shelters
+cargo run --release -- --no-homes
+
+# Irrigation without digging a ditch, and fields on slopes that keep their soil
+cargo run --release -- --no-earthworks
+
+# Nobody makes cheese, changes crops, plants orchards or forges heavy plows
+cargo run --release -- --no-better-farming
+
+# No steppe, and nobody who roams it
+cargo run --release -- --no-nomads
+
+# Whoever knows sheep makes woollens, and nobody weaves or dyes cloth to sell
+cargo run --release -- --no-cloth
+
+# Boats and nothing better: no sails, merchantmen or galleys
+cargo run --release -- --no-ships
 
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries

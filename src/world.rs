@@ -1,5 +1,11 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
+use crate::ships;
+use crate::cloth;
+use crate::nomads;
+use crate::better_farming;
+use crate::earthworks;
+use crate::homes;
 use crate::genes::{self, Gene, Genome, Trait};
 use crate::names::{self, Language};
 use crate::politics::{ElectionMethod, Policy};
@@ -8,7 +14,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{affairs, ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{affairs, ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -41,6 +47,10 @@ const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
+const SHIPS_STREAM: u64 = 0x5eed_5417;
+const CLOTH_STREAM: u64 = 0x5eed_c107;
+const BETTER_FARMING_STREAM: u64 = 0x5eed_da1e;
+const HOMES_STREAM: u64 = 0x5eed_0f7e;
 const DISASTERS_STREAM: u64 = 0x5eed_d154;
 const CROPS_STREAM: u64 = 0x5eed_c409;
 const PITS_STREAM: u64 = 0x5eed_9175;
@@ -74,6 +84,8 @@ pub struct Config {
     /// How many of the founding tribes arrive as farmers, with fields, seed and
     /// grain (see `farm::start_farming`). Needs farming.
     pub farming_tribes: u32,
+    /// How many arrive with herds instead (see `nomads::start_herding`). Needs nomads.
+    pub pastoral_tribes: u32,
     /// Whether wild food shrinks with use (see `wild`).
     pub depletion: bool,
     /// Whether tribes camp on one parcel and walk from it (see `camp`).
@@ -233,6 +245,27 @@ pub struct Config {
     /// Whether long droughts, floods, sunless years, earthquakes and wildfires strike (see
     /// `disasters`).
     pub disasters: bool,
+    /// Whether techniques belong to ages, each open only to those who know most of the one
+    /// before, and come about five times as fast as they did (see `eras`).
+    pub tech_eras: bool,
+    /// Whether people who settle down build houses, live in them, leave, sell and let
+    /// them, and lose them to fire (see `homes`).
+    pub homes: bool,
+    /// Whether ditches and terraces have to be dug and kept up, and slopes lose their soil
+    /// (see `earthworks`). Without, whoever knows irrigation has it for nothing.
+    pub earthworks: bool,
+    /// Whether people work out how to make cheese, change crops, plant orchards and forge
+    /// heavy plows (see `better_farming`). Without, milk keeps by itself.
+    pub better_farming: bool,
+    /// Whether peoples who live by their herds roam the steppe with them, and trade and
+    /// raid for the rest (see `nomads`). Needs husbandry and camps.
+    pub nomads: bool,
+    /// Whether weaving is a craft of its own, flax is grown, and cloth is woven, dyed and
+    /// traded (see `cloth`). Without, whoever knows sheep makes woollens.
+    pub cloth: bool,
+    /// Whether people work out sails and build ships (see `ships`). Needs terrain, camps
+    /// and cloth. Without, boats are all there is.
+    pub ships: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -335,6 +368,18 @@ pub struct Tribe {
     /// wonder what they did wrong (see `disasters`).
     pub memory: f32,
     pub shaken_until: u32,
+    /// The age it lives in, the latest it ever reached and when it did, and how likely it
+    /// is to work out something of each, next to a people with all it takes (see `eras`).
+    pub era: eras::Era,
+    pub reached: eras::Era,
+    pub reached_at: u32,
+    pub gates: [f64; eras::ERAS],
+    /// Houses that want work this month: where they are and whose (see `homes`).
+    pub sites: Vec<(u32, SimId)>,
+    /// Whether it lives by its herds and goes where the grass is, and how far along it is
+    /// from one to the other, 0 to 1 (see `nomads`).
+    pub nomads: bool,
+    pub roams: f32,
 }
 
 impl Config {
@@ -356,6 +401,7 @@ impl Config {
             spoilage: 0.05,
             farming: true,
             farming_tribes: 0,
+            pastoral_tribes: 0,
             depletion: false,
             camps: false,
             restraint: false,
@@ -414,6 +460,13 @@ impl Config {
             crop_diversity: false,
             blight: false,
             disasters: false,
+            tech_eras: false,
+            homes: false,
+            earthworks: false,
+            better_farming: false,
+            nomads: false,
+            cloth: false,
+            ships: false,
         }
     }
 }
@@ -438,7 +491,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, ..self }
     }
 }
 
@@ -459,6 +512,7 @@ impl Default for Config {
             spoilage: 0.05,
             farming: true,
             farming_tribes: 0,
+            pastoral_tribes: 0,
             depletion: true,
             camps: true,
             restraint: true,
@@ -517,6 +571,13 @@ impl Default for Config {
             crop_diversity: true,
             blight: true,
             disasters: true,
+            tech_eras: true,
+            homes: true,
+            earthworks: true,
+            better_farming: true,
+            nomads: true,
+            cloth: true,
+            ships: true,
         }
     }
 }
@@ -570,6 +631,13 @@ impl Tribe {
             lessons: lessons::Lessons::default(),
             memory: 0.0,
             shaken_until: 0,
+            era: eras::Era::Stone,
+            reached: eras::Era::Stone,
+            reached_at: 0,
+            gates: [1.0; eras::ERAS],
+            sites: Vec::new(),
+            nomads: false,
+            roams: 0.0,
         }
     }
 }
@@ -824,6 +892,26 @@ pub struct YearSnapshot {
     pub disasters: u32,
     pub disaster_deaths: u32,
     pub remembered: f32,
+    /// People of each age, and the latest age any people lives in (see `eras`).
+    pub by_era: [u32; eras::ERAS],
+    pub latest_era: u32,
+    /// Share of people with a roof over their heads, how well it shelters them, 0 to 1, and
+    /// the houses of each make (see `homes`).
+    pub housed: f32,
+    pub roof: f32,
+    pub houses: [u32; homes::MAKES],
+    /// Share of all plots that ditches water, and of those on slopes that are terraced
+    /// (see `earthworks`).
+    pub watered: f32,
+    pub terraced: f32,
+    /// Who makes cheese, changes crops, plows deep and grows trees (see `better_farming`).
+    pub farming: better_farming::Stock,
+    /// Nomad peoples, how many they are, and their camps (see `nomads`).
+    pub nomads: [u32; 3],
+    /// Share of people dressed in cloth, and how many go in finery (see `cloth`).
+    pub cloth: (f32, u32),
+    /// Ships afloat, by hull (see `ships`).
+    pub ships: [u32; ships::HULLS],
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1055,6 +1143,13 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub ships: ships::Tally,
+    pub cloth: cloth::Tally,
+    pub nomads: nomads::Tally,
+    pub better_farming: better_farming::Tally,
+    pub earthworks: earthworks::Tally,
+    pub homes: homes::Tally,
+    pub eras: eras::Tally,
     pub disasters: disasters::Tally,
     pub crop_kinds: crops::Tally,
     pub pits: pits::Tally,
@@ -1456,6 +1551,10 @@ pub struct World {
     /// travelled, and who met whom on those journeys.
     pub markets: Vec<trade::Market>,
     pub recent_routes: Vec<trade::RouteSegment>,
+    /// Every ship afloat or on the stocks, and which coasts lie open to each other over the
+    /// sea (see `ships`). Empty where there are none to build.
+    pub ships: Vec<ships::Ship>,
+    pub(crate) lanes: Vec<Vec<(usize, u8)>>,
     pub trade_contacts: Vec<(SimId, SimId)>,
     /// Tolls and ambushes of the past year, oldest first.
     pub recent_ambushes: Vec<bandits::AmbushEvent>,
@@ -1478,6 +1577,14 @@ pub struct World {
     pub lactase_rng: ChaCha8Rng,
     /// Draws for what climate people are made for, and for endurance and thrift.
     pub climate_rng: ChaCha8Rng,
+    /// What comes of ships, on the stocks and at sea (see `ships`).
+    pub ships_rng: ChaCha8Rng,
+    /// Who works out weaving and dyeing (see `cloth`).
+    pub cloth_rng: ChaCha8Rng,
+    /// Cheese, orchards and what else makes for better farming (see `better_farming`).
+    pub better_farming_rng: ChaCha8Rng,
+    /// Houses: who builds, who moves in, and what burns (see `homes`).
+    pub homes_rng: ChaCha8Rng,
     /// Draws for disasters.
     pub disasters_rng: ChaCha8Rng,
     /// Droughts and what else hangs over the world, or struck lately.
@@ -1591,6 +1698,7 @@ impl World {
         if cfg.climate {
             land.set_climate(&mut climate_rng);
         }
+        nomads::dry_out(&cfg, &mut land);
         let mut world = World {
             seed,
             rng,
@@ -1624,6 +1732,8 @@ impl World {
             met_at_sea: Vec::new(),
             markets: Vec::new(),
             recent_routes: Vec::new(),
+            ships: Vec::new(),
+            lanes: if ships::able(&cfg) { ships::lanes(&land) } else { Vec::new() },
             trade_contacts: Vec::new(),
             recent_ambushes: Vec::new(),
             dialects: Default::default(),
@@ -1634,6 +1744,10 @@ impl World {
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
+            ships_rng: ChaCha8Rng::seed_from_u64(seed ^ SHIPS_STREAM),
+            cloth_rng: ChaCha8Rng::seed_from_u64(seed ^ CLOTH_STREAM),
+            better_farming_rng: ChaCha8Rng::seed_from_u64(seed ^ BETTER_FARMING_STREAM),
+            homes_rng: ChaCha8Rng::seed_from_u64(seed ^ HOMES_STREAM),
             disasters_rng: ChaCha8Rng::seed_from_u64(seed ^ DISASTERS_STREAM),
             skies: Default::default(),
             crops_rng: ChaCha8Rng::seed_from_u64(seed ^ CROPS_STREAM),
@@ -1724,9 +1838,17 @@ impl World {
             world.record_founder(&tribe);
             world.tribes.push(tribe);
         }
+        earthworks::break_ground(&mut world);
         if world.cfg.farming {
             for t in 0..world.tribes.len().min(world.cfg.farming_tribes as usize) {
                 farm::start_farming(&mut world, t);
+            }
+        }
+        if nomads::on(&world) {
+            // Those who sow come first, and the rest are as they would be.
+            let sowing = if world.cfg.farming { world.cfg.farming_tribes as usize } else { 0 };
+            for t in (sowing..world.tribes.len()).take(world.cfg.pastoral_tribes as usize) {
+                nomads::start_herding(&mut world, t);
             }
         }
         world
@@ -1999,6 +2121,15 @@ impl World {
             blighted: 0.0,
             pits: Vec::new(),
             pots: 0.0,
+            homes: Vec::new(),
+            hearth: None,
+            roof: 0.0,
+            digs: None,
+            cheese: 0.0,
+            cloth: [0.0; 2],
+            finery: 0.0,
+            grove: None,
+            plants: None,
             partner: None,
             wives: Vec::new(),
             patron: None,
@@ -2269,6 +2400,7 @@ impl World {
         if self.month.is_multiple_of(12) {
             self.land.new_year(&mut self.rng);
             disasters::new_year(self);
+            earthworks::new_year(self);
         }
         farm::survey(self);
         herds::survey(self);
@@ -2301,6 +2433,7 @@ impl World {
             guilds::month(self);
             bondage::month(self);
             nobility::month(self);
+            eras::month(self);
             tech::tech_stage(self);
             // Thieves strike before sowing, so a household plans with the grain it
             // still has, and nobody works a field after being put to death.
@@ -2311,6 +2444,11 @@ impl World {
             affairs::month(self);
             court::month(self);
             camp::camp_stage(self);
+            homes::month(self);
+            earthworks::month(self);
+            better_farming::month(self);
+            cloth::month(self);
+            nomads::month(self);
             wild::burn_stage(self);
             mining::month(self);
             farm::farm_stage(self);
@@ -2353,9 +2491,12 @@ impl World {
         brewing::upkeep(self);
         tolls::month(self);
         // Everyone is where they will be, and carriers may bring back a sickness.
+        ships::month(self);
         trade::month(self);
         urban::month(self);
         urban::weather_mills(self);
+        homes::fires(self);
+        earthworks::weather(self);
         disease::disease_stage(self);
         let adults: Vec<f32> = self.population().filter(|s| s.is_adult()).map(|s| s.starvation).collect();
         let n = adults.len().max(1) as f32;
@@ -2591,6 +2732,9 @@ impl World {
         }
         let founder_shares = self.founder_shares();
         let (warmth, hardiness, ill_suited) = climate::of_all(self);
+        let (_, by_era) = eras::spread(self);
+        let [plots, watered, sloping, terraced] = earthworks::of(self, 0..self.land.len());
+        let homes::Stock { housed, roof, houses } = homes::of_all(self);
         let (drought, disasters, disaster_deaths, remembered) = disasters::of_all(self);
         let [endurance, thrift, starch, tolerance] = [Gene::Endurance, Gene::Thrift, Gene::Starch, Gene::Tolerance].map(|g| genes::mean(self.population(), g));
         let (views_within, views_between) = if self.cfg.imitation { imitation::spread(self) } else { (0.0, 0.0) };
@@ -2905,6 +3049,17 @@ impl World {
             disasters,
             disaster_deaths,
             remembered,
+            by_era,
+            housed,
+            roof,
+            houses,
+            watered: watered / plots.max(1.0),
+            terraced: terraced / sloping.max(1.0),
+            farming: better_farming::of(self, self.tribes.iter()),
+            nomads: nomads::count(self),
+            cloth: cloth::of(self, self.tribes.iter()),
+            ships: ships::of_all(self),
+            latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,
             potted,

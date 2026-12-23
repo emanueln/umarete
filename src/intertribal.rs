@@ -5,6 +5,9 @@
 //! Each pair of tribes has a relation from -1 (hostile) to +1 (friendly).
 //! Raids sour it; marriages warm it; it drifts back towards neutral.
 
+use crate::ships::{self, Hull};
+use crate::nomads;
+use crate::homes;
 use crate::pits;
 use crate::bondage;
 use crate::maths::Maths;
@@ -299,6 +302,7 @@ fn record_loss(world: &mut World, winner: usize, loser: usize) {
 
 /// Someone who claims a parcel that nobody could have walked to has crossed the sea.
 fn note_claim(world: &mut World, t: usize, cell: usize) {
+    ships::note_landing(world, t, cell);
     world.stats.terrain.sea_crossings += !world.land.joined(&world.tribes[t].cells, &[cell]) as u32;
 }
 
@@ -312,7 +316,8 @@ pub(crate) fn expand_and_shift(world: &mut World) {
         let territory = world.land.capacity_of(&world.tribes[t].cells);
         let crowded = born_count(world, t) as f32 > crowded_at(&world.tribes[t]) * territory;
         let outfit = tech::outfit(world, &world.tribes[t]);
-        let frontier = world.land.open_frontier(&world.tribes[t].cells, outfit);
+        let mut frontier = world.land.open_frontier(&world.tribes[t].cells, outfit);
+        ships::landings(world, t, outfit, &mut frontier);
         if crowded && !frontier.is_empty() && world.rng.gen_bool(EXPAND_RATE) {
             note_claim(world, t, frontier[0]);
             let mut tribe = std::mem::replace(&mut world.tribes[t], crate::world::Tribe::new(u32::MAX, world.cfg.election));
@@ -568,6 +573,7 @@ fn war_stage(world: &mut World, a: usize) {
             neighbours.extend(ridden_to(world, a, &neighbours));
         }
     }
+    neighbours.extend(rowed_to(world, a, &neighbours));
     if neighbours.is_empty() {
         return;
     }
@@ -582,6 +588,7 @@ fn war_stage(world: &mut World, a: usize) {
         neighbours.iter().zip(&motives).map(|(&b, m)| (river_line(world, a, main_camp(world, b)), river_line(world, a, m.map(|m| m.0)))).collect();
     let related: Vec<f32> = neighbours.iter().map(|&b| relatedness(world, a, b)).collect();
     let (boats, home) = (tech::has_boats(world, a), muster_ground(world, a));
+    let driven = nomads::driven(world, &world.tribes[a]);
     let will: Vec<f64> = related
         .iter()
         .zip(&neighbours)
@@ -641,7 +648,7 @@ fn war_stage(world: &mut World, a: usize) {
             * (0.3 + own_hunger + 0.5 * wealth + hostility + BACHELOR_DRIVE * bachelors) as f64
             * ((odds / 2.0).clamp(0.0, 1.0) as f64).powi(2)
             * (1.0 - relation.max(0.0)) as f64;
-        options.push((i, Attack::Raid, raid * will));
+        options.push((i, Attack::Raid, raid * will * driven as f64));
         if let Some((cell, want)) = motive {
             // Hunting grounds are taken and held by the whole band.
             let guard = defence_at(world, b, cell) * rivers[i].1 + help;
@@ -778,8 +785,17 @@ const RIDE: usize = 2;
 /// The tribes beyond `near` that people of tribe `a` can only raid on horseback.
 fn ridden_to(world: &World, a: usize, near: &[usize]) -> Vec<usize> {
     let ours = &world.tribes[a].cells;
-    let close = |b: usize| world.tribes[b].cells.iter().any(|&c| ours.iter().any(|&o| world.land.distance(o, c) <= 1 + RIDE));
+    let close = |b: usize| world.tribes[b].cells.iter().any(|&c| ours.iter().any(|&o| world.land.distance(o, c) <= 1 + RIDE + nomads::rides(&world.tribes[a])));
     (0..world.tribes.len()).filter(|&b| b != a && !near.contains(&b) && world.tribes[b].outcast.is_none() && !world.tribes[b].members.is_empty() && close(b)).collect()
+}
+
+/// The tribes beyond `near` that people of tribe `a` can only raid in a galley.
+fn rowed_to(world: &World, a: usize, near: &[usize]) -> Vec<usize> {
+    if ships::of(world, Some(world.tribes[a].id))[Hull::Galley as usize] == 0 {
+        return Vec::new();
+    }
+    let ashore = |b: usize| camp_raided(world, b).or_else(|| main_camp(world, b)).is_some_and(|c| ships::by_galley(world, a, c));
+    (0..world.tribes.len()).filter(|&b| b != a && !near.contains(&b) && world.tribes[b].outcast.is_none() && !world.tribes[b].members.is_empty() && ashore(b)).collect()
 }
 
 /// What raiders from tribe `a` could expect of each neighbour, and with `riders` of
@@ -790,6 +806,7 @@ pub(crate) fn raid_prospects(world: &World, a: usize, riders: bool) -> Vec<Prosp
     if riders {
         within.extend(ridden_to(world, a, &within));
     }
+    within.extend(rowed_to(world, a, &within));
     within
         .into_iter()
         .map(|b| {
@@ -1023,8 +1040,14 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
         }
     }
     record_farm_battle(world, a, b, ap, dp, won);
+    let rowed = matches!(attack, Attack::Raid) && target.is_some_and(|c| ships::by_galley(world, a, c)) && !neighbours_of(world, a).contains(&b);
+    world.stats.ships.raids += rowed as u32;
     let led_raid = if warband.is_some() {
         format!("{led} led a warband of the {attackers} in a raid on the {attacked}")
+    } else if rowed {
+        format!("{led} led the galleys of the {attackers} over the sea in a raid on the {attacked}")
+    } else if world.tribes[a].nomads && herds::riding(world, &party) >= herds::RIDERS {
+        format!("{led} led the riders of the {attackers} out of the steppe on a raid on the {attacked}")
     } else {
         format!("{led} led the {attackers} in a raid on the {attacked}")
     };
@@ -1042,6 +1065,7 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
     match attack {
         Attack::Raid => {
             world.stats.raids += 1;
+            nomads::raided(world, a, won);
             if let Some(band) = warband {
                 world.stats.warbands.warband_raids += 1;
                 world.warbands[band].raids += 1;
@@ -1387,6 +1411,7 @@ fn carry_off(world: &mut World, victims: &[SimId], leader: SimId, party: &[SimId
         warbands::give_rings(world, leader, keeper, party, food.max(0.0), take - food.max(0.0));
     }
     guilds::loot(world, victims, leader, party, share);
+    homes::torched(world, victims, world.sim(leader).tribe);
 }
 
 /// A warband that won ground takes what it can from the camp nearest to it.

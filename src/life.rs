@@ -1,5 +1,8 @@
 //! Deaths, reproduction, mating and aging.
 
+use crate::cloth;
+use crate::better_farming;
+use crate::homes;
 use crate::pits;
 use crate::affairs;
 use crate::genes::{self, Genome, Trait};
@@ -45,6 +48,9 @@ pub fn handle_deaths(world: &mut World) {
         world.stats.defaulted += debt;
         crate::farm::inherit(world, id);
         crate::herds::inherit(world, id);
+        homes::inherit(world, id);
+        better_farming::inherit(world, id);
+        cloth::inherit(world, id);
         // An unborn child dies with its mother.
         if let Some(fetus) = world.sim(id).carrying {
             world.kill(fetus, DeathCause::MotherDied);
@@ -541,7 +547,7 @@ pub fn aging_stage(world: &mut World) {
             crate::herds::set_up_house(world, id);
         }
         let sim = world.sim(id);
-        let risk = sim.old_age_risk() * if sim.age >= ages::SENESCENCE { tech::healed(world, tech::healer_near(world, sim), tech::HERBAL_AGEING) } else { 1.0 };
+        let risk = sim.old_age_risk() * if sim.age >= ages::SENESCENCE { tech::healed(world, tech::healer_near(world, sim), tech::HERBAL_AGEING) } else { 1.0 } * homes::eases_age(sim);
         if risk > 0.0 && world.rng.gen_bool(risk) {
             world.kill(id, DeathCause::OldAge);
         }

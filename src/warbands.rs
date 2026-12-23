@@ -11,6 +11,7 @@
 //! empty, when the tribe settles who follows a dead chief, and when the captain
 //! decides that whoever sits in it should not.
 
+use crate::nomads;
 use crate::camp;
 use crate::combat;
 use crate::crews;
@@ -856,12 +857,13 @@ fn raid_options(world: &World, a: usize, b: usize, men: &[SimId], others: &[(Sim
     let strength = strength * (1.0 + RIDERS_EDGE * riding);
     let ferocity = world.tribes[a].customs[culture::FEROCITY];
     let drive = (0.35 * c.t(Trait::Ambition) / 100.0 + 0.35 * ferocity + 0.3 * band.cohesion) * (0.7 + 0.6 * renown(c));
+    let driven = nomads::driven(world, &world.tribes[a]);
     intertribal::raid_prospects(world, a, riding >= herds::RIDERS)
         .into_iter()
         .map(|p| {
             let odds = (strength / p.guard.max(1.0) / GOOD_ODDS).min(1.0);
             let motive = 0.3 + hunger + 0.5 * p.wealth + (-p.relation).max(0.0) + BACHELORS * single;
-            (p.tribe, RAID * drive * motive * odds * odds * (1.0 - p.relation.max(0.0)) * p.will)
+            (p.tribe, RAID * drive * driven * motive * odds * odds * (1.0 - p.relation.max(0.0)) * p.will)
         })
         .collect()
 }

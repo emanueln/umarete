@@ -17,6 +17,8 @@
 //! camp shares food among its own, and raids, thefts, matches and teaching
 //! mostly stay within it or close by.
 
+use crate::nomads;
+use crate::homes;
 use crate::pits;
 use crate::ancestors;
 use crate::belief;
@@ -573,8 +575,10 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
         outlook.prospect(world, c).min(ENOUGH * need) + herds::prospect(world, &herd, &grazing, c)
     };
     let now = prospect(world, here);
-    let (stored, room) = (put_by(world, members), room(world, members) + herds::packs(&herd));
-    let lost = (stored - room - pits::could_leave(world, members)).max(0.0);
+    let (further, tents, wagons) = nomads::march(world);
+    let (stored, room) = (put_by(world, members), room(world, members) + wagons * herds::packs(&herd));
+    // Houses stay where they are.
+    let lost = (stored - room - pits::could_leave(world, members)).max(0.0) + homes::worth(world, members, here);
     let mut best: Option<(usize, f32)> = None;
     let mut held_back = false;
     // People don't lightly leave homes, walls and drains.
@@ -582,14 +586,14 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
     let outfit = tech::outfit(world, &world.tribe);
     for &c in &world.tribe.cells {
         let steps = journey(world, here, c, outfit.boats);
-        if c == here || steps > RANGE || world.tribe.groves.contains(&c) || others.iter().any(|o| o.0 == c) {
+        if c == here || steps > RANGE + further || world.tribe.groves.contains(&c) || others.iter().any(|o| o.0 == c) {
             continue;
         }
         let there = prospect(world, c) * world.land.shelter(c, outfit);
         if there <= better * now {
             continue;
         }
-        let gain = (there - now) * HORIZON - MOVE_TIME * steps as f32 * now.max(0.0) - lost;
+        let gain = (there - now) * HORIZON - tents * MOVE_TIME * steps as f32 * now.max(0.0) - lost;
         let wrench = ancestors::reluctance(world, need, here, c);
         held_back |= gain > 0.0 && gain <= wrench;
         let gain = gain - wrench - belief::reluctance(world, need, here, c);
@@ -614,7 +618,7 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
     };
     world.stats.camp_moves[rich] += 1;
     world.stats.camp_kinds[kind].1 += 1;
-    let moving = (MOVE_TIME * journey(world, here, to, outfit.boats) as f32).min(0.6);
+    let moving = (tents * MOVE_TIME * journey(world, here, to, outfit.boats) as f32).min(0.6);
     let keep = if stored > room { room / stored } else { 1.0 };
     world.stats.left_behind += (stored - room).max(0.0) as f64;
     pits::leave(world, members, keep);

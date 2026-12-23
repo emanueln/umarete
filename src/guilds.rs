@@ -21,6 +21,8 @@
 //!
 //! Everything here draws from `World::guild_rng`.
 
+use crate::cloth;
+use crate::eras;
 use crate::camp::{self, NO_CAMP};
 use crate::combat;
 use crate::culture;
@@ -640,7 +642,7 @@ pub fn month(world: &mut World) {
 /// Whether someone makes things for a living, or well enough to.
 fn is_craftsman(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
-    let knows = || tech::knows(s.knows, Tech::Masonry) || Artifact::ALL.into_iter().any(|a| tech::knows(s.knows, a.tech()));
+    let knows = || tech::knows(s.knows, Tech::Masonry) || cloth::on(world) && tech::knows(s.knows, Tech::Weaving) || Artifact::ALL.into_iter().any(|a| tech::knows(s.knows, a.tech()));
     !specialists::is_priest(s) && !specialists::is_scribe(s) && (specialists::is_smith(s) || world.cfg.skills && s.skills[skills::CRAFTING] >= SKILLED) && knows()
 }
 
@@ -1074,7 +1076,7 @@ fn correspond(world: &mut World, g: usize) {
             continue;
         }
         for &(learner, home) in &at {
-            if !tech::can_learn(world.sim(learner).knows, t) {
+            if !tech::can_learn(world.sim(learner).knows, t) || tech::knows(eras::beyond(world, &world.tribes[home]), t) {
                 continue;
             }
             let Some(&(teacher, theirs)) = at.iter().find(|&&(m, there)| there != home && tech::knows(world.sim(m).knows, t)) else { continue };

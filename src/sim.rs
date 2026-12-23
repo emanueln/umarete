@@ -59,10 +59,11 @@ pub enum DeathCause {
     MineAccident,
     Murder,
     Disaster,
+    Drowned,
 }
 
 impl DeathCause {
-    pub const COUNT: usize = 16;
+    pub const COUNT: usize = 17;
     pub const ALL: [DeathCause; DeathCause::COUNT] = [
         DeathCause::Starvation,
         DeathCause::ChildhoodStarvation,
@@ -80,6 +81,7 @@ impl DeathCause {
         DeathCause::MineAccident,
         DeathCause::Murder,
         DeathCause::Disaster,
+        DeathCause::Drowned,
     ];
 
     pub fn label(self) -> &'static str {
@@ -100,6 +102,7 @@ impl DeathCause {
             DeathCause::MineAccident => "Killed in mine collapses",
             DeathCause::Murder => "Murdered for gain",
             DeathCause::Disaster => "Killed by floods, fires and earthquakes",
+            DeathCause::Drowned => "Drowned at sea",
         }
     }
 }
@@ -310,6 +313,22 @@ pub struct Sim {
     /// (see `pits`).
     pub pits: Vec<crate::pits::Pit>,
     pub pots: f32,
+    /// Houses they own, whose they live in, and how well it shelters them this month, from
+    /// 0 for no roof at all to 1 (see `homes`).
+    pub homes: Vec<crate::homes::Home>,
+    pub hearth: Option<SimId>,
+    pub roof: f32,
+    /// The ditches or terraces their household is working on (see `earthworks`).
+    pub digs: Option<(u32, crate::earthworks::Work)>,
+    /// Food in cheese they have put by, their trees, and the parcel their household is
+    /// planting more on, with whose they will be (see `better_farming`).
+    pub cheese: f32,
+    /// Bolts of cloth they have to sell, plain and dyed, and the finery they wear (see
+    /// `cloth`).
+    pub cloth: [f32; 2],
+    pub finery: f32,
+    pub grove: Option<crate::better_farming::Grove>,
+    pub plants: Option<(u32, SimId)>,
     /// Share of their usual foraging someone pregnant, nursing or beaten
     /// manages this month (see `life::set_labour`); 1 for everyone else.
     pub labour: f32,
@@ -589,6 +608,15 @@ mod tests {
             blighted: 0.0,
             pits: Vec::new(),
             pots: 0.0,
+            homes: Vec::new(),
+            hearth: None,
+            roof: 0.0,
+            digs: None,
+            cheese: 0.0,
+            cloth: [0.0; 2],
+            finery: 0.0,
+            grove: None,
+            plants: None,
             sire: None,
             carrying: None,
             age: ages::ADULT,
@@ -729,6 +757,15 @@ mod tests {
             blighted: 0.0,
             pits: Vec::new(),
             pots: 0.0,
+            homes: Vec::new(),
+            hearth: None,
+            roof: 0.0,
+            digs: None,
+            cheese: 0.0,
+            cloth: [0.0; 2],
+            finery: 0.0,
+            grove: None,
+            plants: None,
             sire: None,
                 carrying: None,
                 age: ages::ADULT,

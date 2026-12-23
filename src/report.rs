@@ -1,7 +1,14 @@
 //! Text reports and CSV output.
 
+use crate::ships;
+use crate::cloth;
+use crate::nomads;
+use crate::better_farming;
+use crate::earthworks;
+use crate::homes;
 use crate::crops::{self, Crop};
 use crate::disasters::{self, Kind};
+use crate::eras::{self, Era};
 use crate::imitation;
 use crate::ancestors;
 use crate::bandits;
@@ -96,6 +103,13 @@ pub fn print_run(world: &World) {
     print_pits(std::slice::from_ref(world));
     print_crops(std::slice::from_ref(world));
     print_disasters(std::slice::from_ref(world));
+    print_eras(std::slice::from_ref(world));
+    print_homes(std::slice::from_ref(world));
+    print_earthworks(std::slice::from_ref(world));
+    print_better_farming(std::slice::from_ref(world));
+    print_nomads(std::slice::from_ref(world));
+    print_cloth(std::slice::from_ref(world));
+    print_ships(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -113,7 +127,7 @@ pub fn print_run(world: &World) {
     }
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
-        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters)) {
+        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters) && (c != DeathCause::Drowned || ships::on(world))) {
             println!("{}: {}", cause.label(), s.deaths[cause as usize]);
         }
     }
@@ -475,7 +489,7 @@ pub fn print_run(world: &World) {
     );
     println!("Commissions: {} goods made for payers ({} food in wages)", s.commissions, s.commission_wages);
     println!("{:<20}{:>9}{:>14}{:>8}  first invented", "technique", "invented", "adults know", "tribes");
-    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water()) && (world.cfg.guilds || t != Tech::Coinage) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || crate::mining::on(world)) && (world.cfg.horses || !t.needs_horses()) && (t != Tech::Steelworking || steel::on(world)) && (t != Tech::Brewing || crate::brewing::on(world))) {
+    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water()) && (world.cfg.guilds || t != Tech::Coinage) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || crate::mining::on(world)) && (world.cfg.horses || !t.needs_horses()) && (t != Tech::Steelworking || steel::on(world)) && (t != Tech::Brewing || crate::brewing::on(world)) && (!matches!(t, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow) || better_farming::on(world)) && (!matches!(t, Tech::Weaving | Tech::Dyeing) || cloth::on(world)) && (!matches!(t, Tech::Sailing | Tech::Shipbuilding) || ships::on(world))) {
         let knowers = adults.iter().filter(|s| tech::knows(s.knows, t)).count() as u32;
         let tribes = world
             .tribes
@@ -1540,6 +1554,202 @@ fn print_affairs(worlds: &[World]) {
     );
 }
 
+/// When each age began, how long peoples spent in it, and who lives in which.
+fn print_eras(worlds: &[World]) {
+    let of: Vec<&World> = worlds.iter().filter(|w| w.cfg.tech_eras).collect();
+    if of.is_empty() {
+        return;
+    }
+    let began: Vec<String> = Era::ALL[1..]
+        .iter()
+        .map(|&e| {
+            let mut years: Vec<u32> = of.iter().filter_map(|w| w.stats.eras.first[e as usize].as_ref()).map(|f| f.0).collect();
+            years.sort_unstable();
+            match (years.len(), worlds) {
+                (0, _) => format!("{} never", e.name()),
+                (_, [w]) => format!("{} in year {}, with the {}", e.name(), years[0], w.stats.eras.first[e as usize].as_ref().expect("just seen").1),
+                (n, _) => format!("{} in year {} (middle of {n} worlds)", e.name(), years[n / 2]),
+            }
+        })
+        .collect();
+    let spent: Vec<String> = Era::ALL
+        .iter()
+        .filter_map(|&e| {
+            let sum = |f: &dyn Fn(&eras::Tally) -> u32| of.iter().map(|w| f(&w.stats.eras)).sum::<u32>();
+            let through = sum(&|t| t.through[e as usize]);
+            (through > 0).then(|| format!("{} {:.0} years ({through})", e.name(), sum(&|t| t.years[e as usize]) as f32 / through as f32))
+        })
+        .collect();
+    let mut tribes = [0; eras::ERAS];
+    for w in &of {
+        tribes.iter_mut().zip(eras::spread(w).0).for_each(|(sum, n)| *sum += n);
+    }
+    let live: Vec<String> = Era::ALL.iter().map(|&e| format!("{} {}", tribes[e as usize], e.name())).collect();
+    println!("Ages began: {}. Peoples that went on to the next spent in the {}. Peoples now: {}", began.join("; "), if spent.is_empty() { "one before: none did".into() } else { spent.join(", ") }, live.join(", "));
+}
+
+/// The houses people built, and what became of them.
+fn print_homes(worlds: &[World]) {
+    if !worlds.iter().any(homes::on) {
+        return;
+    }
+    let count = |f: &dyn Fn(&homes::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.homes)).sum::<u32>();
+    let sum = |f: &dyn Fn(&homes::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.homes)).sum::<f64>();
+    let living: Vec<homes::Stock> = worlds.iter().filter(|w| !w.is_extinct()).map(homes::of_all).collect();
+    let mean = |f: &dyn Fn(&homes::Stock) -> f32| living.iter().map(f).sum::<f32>() / living.len().max(1) as f32;
+    let made: Vec<String> = homes::Make::ALL
+        .iter()
+        .map(|&m| {
+            let i = m as usize;
+            format!("{} {}s ({} now)", count(&|t| t.built[i]), m.name(), living.iter().map(|x| x.houses[i]).sum::<u32>())
+        })
+        .collect();
+    println!(
+        "Houses: {} built, {} of them great ones, in {:.0} months of work, {:.0} of it hired for {:.0} food. {:.0}% of people live in one, which shelters them {:.0}% as well as can be",
+        made.join(", "),
+        count(&|t| t.great),
+        sum(&|t| t.work),
+        sum(&|t| t.hired),
+        sum(&|t| t.wages),
+        100.0 * mean(&|x| x.housed),
+        100.0 * mean(&|x| x.roof)
+    );
+    println!(
+        "Houses that changed hands: {} left to heirs, {} sold for {:.0} food, {} taken by whoever moved in; let for {} household-months at {:.0}. {} fell down. {} fires from a hearth burned {} and {} lit by raiders burned {}, {} at most in one; {} died in them",
+        count(&|t| t.inherited),
+        count(&|t| t.sold),
+        sum(&|t| t.paid),
+        count(&|t| t.taken),
+        count(&|t| t.let_out),
+        sum(&|t| t.rent),
+        count(&|t| t.ruined),
+        count(&|t| t.fires[0]),
+        count(&|t| t.burned[0]),
+        count(&|t| t.fires[1]),
+        count(&|t| t.burned[1]),
+        worlds.iter().map(|w| w.stats.homes.worst).max().unwrap_or(0),
+        count(&|t| t.dead)
+    );
+}
+
+/// What people dug for their fields, and what fell in again.
+fn print_earthworks(worlds: &[World]) {
+    if !worlds.iter().any(earthworks::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&earthworks::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.earthworks)).sum::<f64>();
+    let mut plots = [0.0; 4];
+    for w in worlds {
+        plots.iter_mut().zip(earthworks::of(w, 0..w.land.len())).for_each(|(sum, n)| *sum += n);
+    }
+    println!(
+        "Ditches: {:.0} months of work, parcels watered {:.0} times and lost to silt {:.0}; {:.0}% of plots have water led to them now. Terraces: {:.0} months, slopes levelled {:.0} times and slid down {:.0}; {:.0}% of the {:.0} plots on slopes have them now",
+        sum(&|t| t.work[0]),
+        sum(&|t| t.made[0] as f64),
+        sum(&|t| t.lost[0] as f64),
+        100.0 * plots[1] / plots[0].max(1.0),
+        sum(&|t| t.work[1]),
+        sum(&|t| t.made[1] as f64),
+        sum(&|t| t.lost[1] as f64),
+        100.0 * plots[3] / plots[2].max(1.0),
+        plots[2]
+    );
+}
+
+/// Cheese, changing crops, trees and heavy plows.
+fn print_better_farming(worlds: &[World]) {
+    if !worlds.iter().any(better_farming::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&better_farming::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.better_farming)).sum::<f64>();
+    let living: Vec<better_farming::Stock> = worlds.iter().filter(|w| !w.is_extinct()).map(|w| better_farming::of(w, w.tribes.iter())).collect();
+    let mean = |f: &dyn Fn(&better_farming::Stock) -> f32| living.iter().map(f).sum::<f32>() / living.len().max(1) as f32;
+    println!(
+        "Dairying: {:.0}% of households with animals make cheese now, which kept {:.0} food from going sour and put {:.0} by. Crop rotation: {:.0}% of plots are farmed by people who change crops. Orchards: {:.0} plots now, of {:.0} planted, {:.0} lots gone wild; {:.0} food in fruit and {:.0} jars of wine. Heavy plows work {:.0}% of plots",
+        100.0 * mean(&|s| s.dairies),
+        sum(&|t| t.cheese),
+        sum(&|t| t.put_by),
+        100.0 * mean(&|s| s.rotated),
+        mean(&|s| s.orchards),
+        sum(&|t| t.planted),
+        sum(&|t| t.lost as f64),
+        sum(&|t| t.fruit),
+        sum(&|t| t.wine),
+        100.0 * mean(&|s| s.heavy)
+    );
+}
+
+/// Peoples of the steppe, and what they had of their neighbours.
+fn print_nomads(worlds: &[World]) {
+    if !worlds.iter().any(nomads::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&nomads::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.nomads)).sum::<f64>();
+    let now = worlds.iter().map(nomads::count).fold([0; 3], |sum, n| std::array::from_fn(|k| sum[k] + n[k]));
+    println!(
+        "Nomads: {} peoples now, {} people in {} camps; peoples took to it {:.0} times and settled down {:.0} times. They raided {:.0} times, {:.0} of them for want of grass, and won {:.0}; sold {:.0} goats and sheep, {:.0} cattle and {:.0} horses, and paid for {:.0} food's worth in animals",
+        now[0],
+        now[1],
+        now[2],
+        sum(&|t| t.took_up as f64),
+        sum(&|t| t.settled as f64),
+        sum(&|t| t.raids as f64),
+        sum(&|t| t.parched as f64),
+        sum(&|t| t.won as f64),
+        sum(&|t| t.sold[0]),
+        sum(&|t| t.sold[1]),
+        sum(&|t| t.sold[2]),
+        sum(&|t| t.paid)
+    );
+}
+
+/// What was woven, where it went, and who wears it.
+fn print_cloth(worlds: &[World]) {
+    if !worlds.iter().any(cloth::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&cloth::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.cloth)).sum::<f64>();
+    let living: Vec<(f32, u32)> = worlds.iter().filter(|w| !w.is_extinct()).map(|w| cloth::of(w, w.tribes.iter())).collect();
+    println!(
+        "Cloth: {:.0} bolts woven and {:.0} dyed, with flax for {:.0}; {:.0} plain and {:.0} dyed went to other camps, and {:.0} dyed were worn or sold at home. {:.0}% of people are dressed in cloth now, and {} go in finery",
+        sum(&|t| t.woven),
+        sum(&|t| t.dyed),
+        sum(&|t| t.flax),
+        sum(&|t| t.traded[0] as f64),
+        sum(&|t| t.traded[1] as f64),
+        sum(&|t| t.at_home as f64),
+        100.0 * living.iter().map(|c| c.0).sum::<f32>() / living.len().max(1) as f32,
+        living.iter().map(|c| c.1).sum::<u32>()
+    );
+}
+
+/// What floats, what it carried, and what went down.
+fn print_ships(worlds: &[World]) {
+    if !worlds.iter().any(ships::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&ships::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.ships)).sum::<f64>();
+    let now = worlds.iter().map(ships::of_all).fold([0; ships::HULLS], |sum, n| std::array::from_fn(|k| sum[k] + n[k]));
+    let each = |f: &dyn Fn(&ships::Tally) -> [u32; ships::HULLS]| std::array::from_fn::<f64, { ships::HULLS }, _>(|k| sum(&|t| f(t)[k] as f64));
+    let (built, voyages) = (each(&|t| t.built), each(&|t| t.voyages));
+    println!(
+        "Ships: {} boats with a sail, {} merchantmen and {} galleys now, of {:.0}, {:.0} and {:.0} built. Boats with a sail made {:.0} voyages and merchantmen {:.0}, with {:.0} food's worth in all; {:.0} ships went down and {:.0} people with them. {:.0} parcels were settled that nobody could have paddled to, and galleys made {:.0} raids over the sea",
+        now[0],
+        now[1],
+        now[2],
+        built[0],
+        built[1],
+        built[2],
+        voyages[0],
+        voyages[1],
+        sum(&|t| t.carried),
+        sum(&|t| t.wrecks as f64),
+        sum(&|t| t.drowned as f64),
+        sum(&|t| t.settled as f64),
+        sum(&|t| t.raids as f64)
+    );
+}
+
 /// What struck, and who was still there after it.
 fn print_disasters(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.disasters) {
@@ -1749,7 +1959,7 @@ pub fn print_comparison(worlds: &[World]) {
     }
     let advanced = worlds.iter().any(|w| w.cfg.advanced_tech);
     let sea = worlds.iter().any(|w| w.cfg.terrain);
-    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water()) && (t != Tech::Coinage || worlds.iter().any(|w| w.cfg.guilds)) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || worlds.iter().any(crate::mining::on)) && (!t.needs_horses() || worlds.iter().any(|w| w.cfg.horses)) && (t != Tech::Steelworking || worlds.iter().any(steel::on)) && (t != Tech::Brewing || worlds.iter().any(crate::brewing::on))).count();
+    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water()) && (t != Tech::Coinage || worlds.iter().any(|w| w.cfg.guilds)) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || worlds.iter().any(crate::mining::on)) && (!t.needs_horses() || worlds.iter().any(|w| w.cfg.horses)) && (t != Tech::Steelworking || worlds.iter().any(steel::on)) && (t != Tech::Brewing || worlds.iter().any(crate::brewing::on)) && (!matches!(t, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow) || worlds.iter().any(better_farming::on)) && (!matches!(t, Tech::Weaving | Tech::Dyeing) || worlds.iter().any(cloth::on)) && (!matches!(t, Tech::Sailing | Tech::Shipbuilding) || worlds.iter().any(ships::on))).count();
     println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food and ancest the honour paid to the dead, taboo how strictly taboos are kept and faith how devout people are (0 to 1, by population).", techs);
     if worlds.iter().any(|w| w.cfg.camps) {
         print_moves(worlds);
@@ -1766,6 +1976,13 @@ pub fn print_comparison(worlds: &[World]) {
     print_pits(worlds);
     print_crops(worlds);
     print_disasters(worlds);
+    print_eras(worlds);
+    print_homes(worlds);
+    print_earthworks(worlds);
+    print_better_farming(worlds);
+    print_nomads(worlds);
+    print_cloth(worlds);
+    print_ships(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2510,6 +2727,34 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if struck {
         write!(out, ",drought,disasters,disaster_deaths,remembered")?;
     }
+    let aged = worlds.iter().any(|w| w.cfg.tech_eras);
+    if aged {
+        write!(out, ",latest_era,stone_age,neolithic,copper_age,bronze_age,iron_age")?;
+    }
+    let housed = worlds.iter().any(homes::on);
+    if housed {
+        write!(out, ",housed,roof,huts,timber_houses,stone_houses")?;
+    }
+    let dug = worlds.iter().any(earthworks::on);
+    if dug {
+        write!(out, ",watered,terraced")?;
+    }
+    let farms_better = worlds.iter().any(better_farming::on);
+    if farms_better {
+        write!(out, ",dairies,rotated,heavy_plows,orchards")?;
+    }
+    let roams = worlds.iter().any(nomads::on);
+    if roams {
+        write!(out, ",nomad_tribes,nomads,nomad_camps")?;
+    }
+    let weaves = worlds.iter().any(cloth::on);
+    if weaves {
+        write!(out, ",in_cloth,in_finery")?;
+    }
+    let sails = worlds.iter().any(ships::on);
+    if sails {
+        write!(out, ",sailing_boats,merchantmen,galleys")?;
+    }
     let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
@@ -2636,6 +2881,30 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if struck {
                 write!(out, ",{:.3},{},{},{:.3}", y.drought, y.disasters, y.disaster_deaths, y.remembered)?;
+            }
+            if aged {
+                let [stone, neolithic, copper, bronze, iron] = y.by_era;
+                write!(out, ",{},{stone},{neolithic},{copper},{bronze},{iron}", y.latest_era)?;
+            }
+            if housed {
+                let [huts, timber, stone] = y.houses;
+                write!(out, ",{:.3},{:.3},{huts},{timber},{stone}", y.housed, y.roof)?;
+            }
+            if dug {
+                write!(out, ",{:.3},{:.3}", y.watered, y.terraced)?;
+            }
+            if farms_better {
+                let f = &y.farming;
+                write!(out, ",{:.3},{:.3},{:.3},{:.1}", f.dairies, f.rotated, f.heavy, f.orchards)?;
+            }
+            if roams {
+                write!(out, ",{},{},{}", y.nomads[0], y.nomads[1], y.nomads[2])?;
+            }
+            if weaves {
+                write!(out, ",{:.3},{}", y.cloth.0, y.cloth.1)?;
+            }
+            if sails {
+                write!(out, ",{},{},{}", y.ships[0], y.ships[1], y.ships[2])?;
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;

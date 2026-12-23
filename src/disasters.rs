@@ -11,6 +11,8 @@
 //! that, by way of everything else there is. Only two things are added: a people that was
 //! struck puts more by for a generation, and is quicker to listen to a prophet.
 
+use crate::earthworks;
+use crate::homes;
 use crate::camp::NO_CAMP;
 use crate::land::{Land, NO_OWNER, Terrain};
 use crate::sim::{DeathCause, Sim, SimId};
@@ -554,6 +556,7 @@ fn quake(world: &mut World, centre: usize, strength: f32) {
         land.fort[cell] *= 1.0 - 0.8 * f;
         land.sanitation[cell] *= 1.0 - 0.7 * f;
         land.mill[cell] *= 1.0 - 0.7 * f;
+        earthworks::struck(land, cell, 0.3 * f, 0.6 * f);
         if let Some(m) = &mut land.monument[cell] {
             m.progress *= 1.0 - 0.7 * f;
         }
@@ -632,6 +635,9 @@ fn strike(world: &mut World, kind: Kind, blows: &[Blow]) -> Vec<Loss> {
     let mut on: Vec<Option<Blow>> = vec![None; world.land.len()];
     for b in blows {
         on[b.cell] = Some(*b);
+        if b.wet {
+            earthworks::struck(&mut world.land, b.cell, b.crops, 0.2 * b.crops);
+        }
         if b.silt > 0.0 {
             world.land.resting.change(b.cell, |old| old.iter_mut().for_each(|o| o.soil += b.silt * (1.0 - o.soil)));
         }
@@ -665,6 +671,9 @@ fn strike(world: &mut World, kind: Kind, blows: &[Blow]) -> Vec<Loss> {
                     loss.food += b.crops * p.left;
                     (p.left, p.size) = (p.left * (1.0 - b.crops), p.size * (1.0 - b.crops));
                 }
+            }
+            for b in blows {
+                homes::struck(s, b.cell, b.stores);
             }
             let Some(b) = here else { continue };
             loss.there += 1;
