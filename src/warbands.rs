@@ -585,7 +585,7 @@ pub(crate) fn form_guard(world: &mut World, employer: SimId) -> Option<usize> {
     if !world.cfg.warbands || !free_to_swear(world, employer) || leads_gang || of(world, employer).is_some() {
         return None;
     }
-    let home = std::iter::once(&world.tribe).chain(&world.tribes).find(|t| t.members.contains(&employer))?;
+    let home = std::iter::once(&*world.tribe).chain(&world.tribes).find(|t| t.members.contains(&employer))?;
     let tribe = home.id;
     let guards = |&id: &SimId| {
         let s = world.sim(id);

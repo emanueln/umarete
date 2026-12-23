@@ -88,7 +88,7 @@ fn harvest(world: &World, members: &[SimId], work: &[f32]) -> Vec<f32> {
     if total <= 0.0 {
         return vec![0.0; members.len()];
     }
-    let season = world.land.season_of(&world.tribe.cells, world.month);
+    let season = world.kept.season(world);
     // Where men hunt and women gather, the band draws on two food niches at
     // once: the more work is divided and the more evenly men and women put in
     // effort, the more the land yields.
@@ -173,7 +173,9 @@ pub fn food_stage(world: &mut World) {
     }
     let rations = farm::rations(world, &members);
     let farms: Vec<bool> = members.iter().map(|&id| !world.sim(id).fields.is_empty()).collect();
-    for (i, from, ration) in at_home(world, &members, &index, &needs, rations) {
+    // Who eats from whose granary and herd, for those who have either.
+    let mut tables: Vec<Option<Vec<usize>>> = vec![None; members.len()];
+    for (i, from, ration) in at_home(world, &members, &index, &needs, rations, &mut tables) {
         production[i] += ration;
         // Pulses feed people as other plants do.
         let pulses = if farms[from] { ration * crops::pulses(world, members[from]) } else { 0.0 };
@@ -181,7 +183,7 @@ pub fn food_stage(world: &mut World) {
         hauls[i][diet::PLANTS] += pulses;
     }
     let from_herds = herds::produce(world, &members);
-    for (i, _, more) in at_home(world, &members, &index, &needs, from_herds) {
+    for (i, _, more) in at_home(world, &members, &index, &needs, from_herds, &mut tables) {
         production[i] += more;
         hauls[i][diet::HERDS] += more;
     }
@@ -284,15 +286,14 @@ const NOT_MEMBER: u32 = u32::MAX;
 
 /// What a household has from its granary and its animals feeds all of it, as much as
 /// each needs. `held` is what each member's own stock gives this month; returns who
-/// gets it, from whom, and how much.
-fn at_home(world: &World, members: &[SimId], index: &[u32], needs: &[f32], held: Vec<f32>) -> Vec<(usize, usize, f32)> {
+/// gets it, from whom, and how much. `tables` are those it has been asked for before.
+fn at_home(world: &World, members: &[SimId], index: &[u32], needs: &[f32], held: Vec<f32>, tables: &mut [Option<Vec<usize>>]) -> Vec<(usize, usize, f32)> {
     let mut shares = Vec::new();
     for (from, amount) in held.into_iter().enumerate().filter(|x| x.1 > 0.0) {
-        let family: Vec<usize> = farm::table(world, members[from])
-            .into_iter()
-            .filter(|&f| index[f as usize] != NOT_MEMBER)
-            .map(|f| index[f as usize] as usize)
-            .collect();
+        let family = tables[from].get_or_insert_with(|| {
+            let table = farm::table(world, members[from]).into_iter().map(|f| index[f as usize]);
+            table.filter(|&i| i != NOT_MEMBER).map(|i| i as usize).collect()
+        });
         let all: f32 = family.iter().map(|&i| needs[i]).sum();
         shares.extend(family.iter().map(|&i| (i, from, amount * needs[i] / all)));
     }
@@ -994,7 +995,7 @@ mod tests {
         let mut index = vec![NOT_MEMBER; w.sims.len()];
         members.iter().enumerate().for_each(|(i, &id)| index[id as usize] = i as u32);
         let needs = [1.0, 1.0, 1.0, 0.5];
-        let got = at_home(&w, &members, &index, &needs, vec![5.0, 0.0, 0.0, 0.0]);
+        let got = at_home(&w, &members, &index, &needs, vec![5.0, 0.0, 0.0, 0.0], &mut vec![None; members.len()]);
         let of = |i: usize| got.iter().filter(|g| g.0 == i).map(|g| g.2).sum::<f32>();
         assert_eq!([of(0), of(1), of(2), of(3)], [2.0, 2.0, 0.0, 1.0]);
     }

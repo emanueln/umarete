@@ -418,9 +418,10 @@ fn hand_over(world: &mut World, from: SimId, to: SimId, h: &Home) {
 /// The best house a household knows how to have built where it lives: by one of its own,
 /// or by anyone it could pay.
 fn best_known(world: &World, house: &[SimId], hires: bool) -> Make {
-    let near = if hires { &world.tribe.members } else { house };
-    let known = |t: Tech| near.iter().any(|&id| world.sim(id).alive && world.sim(id).is_adult() && tech::knows(world.sim(id).knows, t));
-    if tech::any_masters(world, &world.tribe.members, Tech::Masonry) && (hires || known(Tech::Masonry)) {
+    let ours = || house.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult()).fold(0, |all, s| all | s.knows);
+    let near = if hires { world.lore() } else { ours() };
+    let known = |t: Tech| tech::knows(near, t);
+    if tech::tribe_masters(world, Tech::Masonry) && (hires || known(Tech::Masonry)) {
         Make::Stone
     } else if known(Tech::Fortification) || known(Tech::Pottery) {
         // Whoever can raise a palisade can put up a frame, and who bakes clay makes bricks.
@@ -898,7 +899,7 @@ mod tests {
                 w.sim_mut(id).homes = vec![home(make, 6.0); 1];
             }
             w.land.weather[HERE] = 0.0;
-            w.tribes[0] = w.tribe.clone();
+            w.tribes[0] = Tribe::clone(&w.tribe);
             let (mut fires, mut burned) = (0, 0);
             for _ in 0..30000 {
                 fires_and_rebuild(&mut w, &m, make);
@@ -930,7 +931,7 @@ mod tests {
                     w.sim_mut(id).homes = vec![home(Make::Hut, 6.0)];
                     w.sim_mut(id).store = 1.0;
                 }
-                w.tribes[0] = w.tribe.clone();
+                w.tribes[0] = Tribe::clone(&w.tribe);
                 torched(&mut w, &m, 7);
                 n += w.stats.homes.burned[1];
             }

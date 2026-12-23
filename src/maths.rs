@@ -26,8 +26,10 @@ impl Maths for f32 {
     fn sine(self) -> f32 {
         libm::sinf(self)
     }
+    #[inline]
     fn to_the(self, power: f32) -> f32 {
-        libm::powf(self, power)
+        // What `powf` gives too, a good while later.
+        if power == 2.0 { self * self } else { libm::powf(self, power) }
     }
 }
 

@@ -49,7 +49,7 @@ use crate::writing;
 use rand::Rng;
 use rand::seq::SliceRandom;
 use std::cmp::{Ordering, Reverse};
-use std::collections::{BTreeSet, BinaryHeap};
+use std::collections::BinaryHeap;
 
 /// Monthly chance that a camp with something to barter sends someone, and that a
 /// hungry one or a market does.
@@ -472,11 +472,15 @@ pub(crate) fn porters(world: &World, t: usize, camp: usize, food: f32, first: Op
         let s = world.sim(id);
         s.camp == camp && fit(world, s) && tribe.chief != Some(id) && !travelled(world, id)
     };
-    let mut who: Vec<SimId> = tribe.members.iter().copied().filter(can).collect();
-    let power = |id: SimId| world.sim(id).combat_power(world);
-    who.sort_by(|&x, &y| (first == Some(y)).cmp(&(first == Some(x))).then(power(y).total_cmp(&power(x))).then(x.cmp(&y)));
-    who.truncate(((food / LOAD).ceil() as usize).clamp(1, MOST_PORTERS));
-    who
+    strongest(world, tribe.members.iter().copied().filter(can), first, ((food / LOAD).ceil() as usize).clamp(1, MOST_PORTERS))
+}
+
+/// The `n` strongest of some people, after `first` if they are among them.
+fn strongest(world: &World, people: impl Iterator<Item = SimId>, first: Option<SimId>, n: usize) -> Vec<SimId> {
+    let mut who: Vec<(bool, f32, SimId)> = people.map(|id| (first == Some(id), world.sim(id).combat_power(world), id)).collect();
+    who.sort_unstable_by(|x, y| y.0.cmp(&x.0).then(y.1.total_cmp(&x.1)).then(x.2.cmp(&y.2)));
+    who.truncate(n);
+    who.into_iter().map(|x| x.2).collect()
 }
 
 /// Fighters by trade, and the sworn, who could go along from a camp or next to it.
@@ -486,10 +490,7 @@ fn escorts(world: &World, t: usize, camp: usize, party: &[SimId], wanted: usize)
         let armed = specialists::is_fighter(s) || warbands::of(world, id).is_some();
         armed && s.camp != NO_CAMP && camp::distance(world, s.camp, camp) <= 1 && fit(world, s) && !party.contains(&id) && world.tribes[t].chief != Some(id)
     };
-    let mut who: Vec<SimId> = world.tribes[t].members.iter().copied().filter(can).collect();
-    who.sort_by(|&x, &y| world.sim(y).combat_power(world).total_cmp(&world.sim(x).combat_power(world)).then(x.cmp(&y)));
-    who.truncate(wanted);
-    who
+    strongest(world, world.tribes[t].members.iter().copied().filter(can), None, wanted)
 }
 
 /// People from the same camp who come along so that nobody goes alone.
@@ -839,28 +840,41 @@ pub(crate) fn keeper(world: &World, id: SimId) -> SimId {
 }
 
 fn larder(world: &World, cells: &[usize], members: &[SimId]) -> Option<Larder> {
-    let months = farm::months_to_harvest(world, cells) as f32;
-    let mut best: Option<Larder> = None;
+    // Nobody can spare more than they have, so those with most are asked first, and the
+    // rest only for as long as one of them might come out ahead.
+    let has = |s: &Sim| s.store.max(s.grain);
+    let could = |s: &Sim| s.is_adult() && !s.is_bound(world.month) && has(s) >= LEAST;
+    let mut all: Vec<(f32, usize)> = members.iter().enumerate().map(|(i, &id)| (i, world.sim(id))).filter(|x| could(x.1)).map(|(i, s)| (has(s), i)).collect();
+    all.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut months: Option<f32> = None;
+    let mut best: Option<(usize, Larder)> = None;
     // Whose food each of them lives on, worked out once anyone has any.
     let mut keepers: Vec<SimId> = Vec::new();
-    for &keeper in members {
-        let s = world.sim(keeper);
-        if !s.is_adult() || s.is_bound(world.month) || s.store.max(s.grain) < LEAST {
-            continue;
+    for (most, i) in all {
+        if best.is_some_and(|b| most < b.1.spare) {
+            break;
         }
+        let keeper = members[i];
+        let s = world.sim(keeper);
         let needs = |who: &mut dyn Iterator<Item = SimId>| who.map(|id| food::need(world, id)).sum::<f32>();
-        let grain = if s.grain >= LEAST { s.grain - months * needs(&mut farm::table(world, keeper).into_iter()) - farm::seed_for(s) } else { 0.0 };
+        let grain = if s.grain >= LEAST {
+            let months = *months.get_or_insert_with(|| farm::months_to_harvest(world, cells) as f32);
+            s.grain - months * needs(&mut farm::table(world, keeper).into_iter()) - farm::seed_for(s)
+        } else {
+            0.0
+        };
         if s.store >= LEAST && keepers.is_empty() {
             keepers = members.iter().map(|&id| self::keeper(world, id)).collect();
         }
         let mut below = members.iter().zip(&keepers).filter(|x| *x.1 == keeper).map(|x| *x.0);
         let store = if s.store >= LEAST { s.store - KEPT_BACK * needs(&mut below) } else { 0.0 };
         let spare = grain.max(store);
-        if spare >= LEAST && best.is_none_or(|b| spare > b.spare) {
-            best = Some(Larder { keeper, spare, grain: grain > store, herd: false });
+        // The first of equals.
+        if spare >= LEAST && best.is_none_or(|(at, b)| spare > b.spare || spare == b.spare && i < at) {
+            best = Some((i, Larder { keeper, spare, grain: grain > store, herd: false }));
         }
     }
-    best
+    best.map(|b| b.1)
 }
 
 /// Whether someone could have something they made ready to barter this month.
@@ -878,18 +892,59 @@ fn makes(world: &World, s: &Sim, artifact: Artifact) -> bool {
     able && s.starvation < TOO_HUNGRY - MAKING && !travelled(world, s.id) && (artifact != Artifact::Woollens || s.wool >= 1.0)
 }
 
+/// Whether anyone anywhere knows that there is such a thing.
+fn heard_of(world: &World, artifact: Artifact) -> bool {
+    match artifact {
+        // Nobody has heard of it where metal takes no ore.
+        Artifact::CopperWeapon => mining::on(world),
+        Artifact::SteelWeapon | Artifact::SteelTools => steel::heard_of(world),
+        Artifact::CompositeBow | Artifact::BronzeArmor | Artifact::Mail => arms::heard_of(world, artifact),
+        _ => true,
+    }
+}
+
 /// Whether someone has a use for something they lack.
 fn wants(world: &World, s: &Sim, artifact: Artifact) -> bool {
     match artifact {
-        // Nobody has heard of it where metal takes no ore.
-        Artifact::CopperWeapon if !mining::on(world) => false,
-        Artifact::SteelWeapon | Artifact::SteelTools if !steel::heard_of(world) => false,
-        Artifact::CompositeBow | Artifact::BronzeArmor | Artifact::Mail if !arms::heard_of(world, artifact) => false,
+        a if !heard_of(world, a) => false,
         Artifact::Chariot if herds::stable(world, s.id).is_none() || !arms::drives(world, s.id) => false,
         a if a.is_tool() => s.is_adult() && tools::wanted(world, s, a),
         Artifact::Clothing => tech::lacks(world, &s.goods, artifact),
         Artifact::Woollens => !tech::has(&s.goods, artifact),
         _ => s.is_adult() && tech::lacks(world, &s.goods, artifact) && tech::can_use(s.knows, artifact) && (!artifact.is_heavy() || specialists::goes_to_war(s)),
+    }
+}
+
+/// What there is to know of someone at a glance, for whoever goes through a camp for every
+/// thing there is.
+struct Glance {
+    /// The things they have, and those they have more than one of, by bit.
+    has: u32,
+    more: u32,
+    knows: tech::Knowledge,
+    adult: bool,
+    /// Whether they can sell anything, make anything for sale, or ask for anything.
+    trades: bool,
+    makes: bool,
+    asks: bool,
+}
+
+impl Glance {
+    fn at(world: &World, s: &Sim) -> Self {
+        let (mut has, mut more) = (0, 0);
+        for (k, &n) in s.goods.iter().enumerate() {
+            has |= ((n >= 1) as u32) << k;
+            more |= ((n >= 2) as u32) << k;
+        }
+        let trades = s.is_adult() && !s.is_bound(world.month);
+        let skilled = !world.cfg.skills || s.skills[skills::CRAFTING] >= SKILLED || specialists::is_smith(s);
+        Glance { has, more, knows: s.knows, adult: s.is_adult(), trades, makes: trades && skilled, asks: s.bond.is_none() }
+    }
+
+    /// Whether they might want something, which `wants` settles.
+    fn might_want(&self, artifact: Artifact, does: u32) -> bool {
+        let garment = matches!(artifact, Artifact::Clothing | Artifact::Woollens);
+        self.asks && self.has & does == 0 && (garment || self.adult && tech::can_use(self.knows, artifact))
     }
 }
 
@@ -904,7 +959,7 @@ fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> S
     members.retain(|&id| world.sim(id).alive);
     let people = || members.iter().map(|&id| world.sim(id));
     let larder = larder(world, &world.tribes[tribe].cells, &members).or_else(|| nomads::purse(world, &world.tribes[tribe], &members).map(|(keeper, spare)| Larder { keeper, spare, grain: false, herd: true }));
-    let coined = guilds::tribe_has_coinage(world, &world.tribes[tribe]);
+    let coined = world.kept.tribe(world, tribe, |x| &mut x.coinage, || guilds::tribe_has_coinage(world, &world.tribes[tribe]));
     let purse = if guilds::on(world) { fattest(world, &members, None) } else { None };
     // Those with neither food nor coin have to do without.
     let payer = larder.map(|l| l.keeper).or(purse.map(|p| p.0));
@@ -912,28 +967,39 @@ fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> S
     let mut wanted: [Option<SimId>; Artifact::COUNT] = [None; Artifact::COUNT];
     // Nobody makes two things in a month if someone else can.
     let mut busy: Vec<SimId> = Vec::new();
-    let traders: Vec<&Sim> = people().filter(|s| s.is_adult() && !s.is_bound(world.month)).collect();
+    let seen: Vec<Glance> = people().map(|s| Glance::at(world, s)).collect();
+    let everyone = || members.iter().copied().zip(&seen);
+    let craftspeople = seen.iter().filter(|g| g.makes).fold(0, |all, g| all | g.knows);
+    let plenty = seen.iter().filter(|g| g.trades).fold(0, |all, g| all | g.more);
     for a in Artifact::ALL {
         let k = a as usize;
-        let traders = || traders.iter().copied();
-        let extra = traders().find(|s| s.goods[k] >= 2).map(|s| Source { owner: s.id, made: false });
-        goods[k] = extra.or_else(|| {
-            if !mining::can_forge(world, Some(tribe), cell, &[a]) {
+        let extra = if plenty >> k & 1 == 0 { None } else { everyone().find(|(_, g)| g.trades && g.more >> k & 1 != 0) };
+        goods[k] = extra.map(|(owner, _)| Source { owner, made: false }).or_else(|| {
+            let craft = cloth::craft(world, a);
+            if !tech::knows(craftspeople, craft) || !mining::can_forge(world, Some(tribe), cell, &[a]) {
                 return None;
             }
-            let mut makers = traders().filter(|s| makes(world, s, a));
+            let mut makers = everyone().filter(|(id, g)| g.makes && tech::knows(g.knows, craft) && makes(world, world.sim(*id), a)).map(|x| x.0);
             let first = makers.next()?;
-            let free = std::iter::once(first).chain(makers).find(|s| !busy.contains(&s.id)).unwrap_or(first);
-            busy.push(free.id);
-            Some(Source { owner: free.id, made: true })
+            let owner = std::iter::once(first).chain(makers).find(|id| !busy.contains(id)).unwrap_or(first);
+            busy.push(owner);
+            Some(Source { owner, made: true })
         });
+        let Some(payer) = payer.filter(|_| heard_of(world, a)) else { continue };
         // Whoever pays comes first.
-        wanted[k] = payer.filter(|&p| wants(world, world.sim(p), a)).or_else(|| people().find(|s| payer.is_some() && s.bond.is_none() && wants(world, s, a)).map(|s| s.id));
+        wanted[k] = if wants(world, world.sim(payer), a) {
+            Some(payer)
+        } else {
+            let does = tech::instead(world, a);
+            everyone().find(|(id, g)| g.might_want(a, does) && wants(world, world.sim(*id), a)).map(|x| x.0)
+        };
     }
     let mut partners: Vec<u32> = people().flat_map(|s| &s.gift_partners).map(|g| world.sim(g.partner)).filter(|p| p.alive).map(|p| p.tribe).collect();
     partners.sort_unstable();
     partners.dedup();
     let weaves = |s: &&Sim| s.is_adult() && !s.is_bound(world.month) && tech::knows(s.knows, cloth::craft(world, Artifact::Woollens)) && s.wool < 1.0 && !tech::has(&s.goods, Artifact::Woollens);
+    let grown = seen.iter().filter(|g| g.adult).fold(0, |all, g| all | g.knows);
+    let mastered = |t: Tech| world.cfg.advanced_tech && tech::knows(grown, t);
     let (ores, ore_wants) = mining::dealings(world, tribe);
     let ore_kept = std::array::from_fn(|k| (world.tribes[tribe].resources[k] - ores[k]).max(0.0));
     // The chief sells what is the tribe's, or whoever has most say where the chief isn't.
@@ -960,9 +1026,9 @@ fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> S
         // Worked out only where there is anyone to sell them.
         wants_beasts: std::array::from_fn(|k| payer.filter(|&p| world.tribes.iter().any(|t| t.nomads) && nomads::would_keep(world, p, k))),
         market: is_market(world, cell),
-        wheel: tech::any_masters(world, &members, Tech::Wheel),
+        wheel: mastered(Tech::Wheel),
         horses: herds::kept_by(world, &members)[herds::HORSES] >= 1.0,
-        pottery: tech::any_masters(world, &members, Tech::Pottery),
+        pottery: mastered(Tech::Pottery),
         writes: world.cfg.writing && (world.tribes[tribe].records >= RECORDS || people().any(|s| s.is_adult() && writing::literate(s))),
         boats: tech::has_boats(world, tribe),
         coined,
@@ -988,8 +1054,16 @@ pub(crate) fn markets_of(world: &World, tribe: &Tribe) -> usize {
     if !on(world) || tribe.outcast.is_some() {
         return 0;
     }
-    let camps: BTreeSet<usize> = tribe.members.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.camp != NO_CAMP).map(|s| s.camp).collect();
-    camps.into_iter().filter(|&c| is_market(world, c)).count()
+    let count = || {
+        let mut camps: Vec<usize> = Vec::new();
+        for s in tribe.members.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.camp != NO_CAMP) {
+            if !camps.contains(&s.camp) {
+                camps.push(s.camp);
+            }
+        }
+        camps.into_iter().filter(|&c| is_market(world, c)).count()
+    };
+    if std::ptr::eq(tribe, &*world.tribe) { world.kept.ours(world, |x| &mut x.markets, count) } else { count() }
 }
 
 /// Whether tribes are overlord and tributary.
@@ -1043,7 +1117,7 @@ fn worth(world: &World, sells: &Stall, buys: &Stall, prices: Prices) -> f32 {
     }
     let ore: f32 = bullion(world, sells, buys, food + coin).iter().map(|x| x.price(world)).sum();
     let theirs = world.tribes[buys.tribe].id;
-    let goods: f32 = Artifact::ALL.iter().filter(|&&a| sells.goods[a as usize].is_some_and(|s| !reputation::shunned(world, theirs, s.owner, None)) && buys.wants[a as usize].is_some()).map(|&a| price(world, a)).sum();
+    let goods: f32 = Artifact::ALL.iter().filter(|&&a| buys.wants[a as usize].is_some() && sells.goods[a as usize].is_some_and(|s| !reputation::shunned(world, theirs, s.owner, None))).map(|&a| price(world, a)).sum();
     let wool = if sells.wool.is_some() && buys.wants_wool.is_some() { WOOL * WOOL_PRICE } else { 0.0 };
     let beer = if sells.beer.is_some() && buys.wants_beer.is_some() { brewing::LOT * brewing::PRICE } else { 0.0 };
     let cloth: f32 = drapery(sells, buys).map(|x| x.price(world)).sum();
@@ -1091,13 +1165,18 @@ pub fn month(world: &mut World) {
         let eager = stalls[i].market || stalls[i].hunger > 0.1;
         for _ in 0..1 + stalls[i].market as usize {
             let mut best: Option<(usize, bool, f32)> = None;
-            for j in 0..stalls.len() {
-                let prices = quote(world, &stalls[i], &stalls[j]);
-                let (selling, buying) = (worth(world, &stalls[i], &stalls[j], prices), worth(world, &stalls[j], &stalls[i], prices));
-                if j == i || selling.max(buying) <= 0.0 {
+            for j in (0..stalls.len()).filter(|&j| j != i) {
+                // Most camps are too far off, or no friends.
+                let drawn = affinity(world, &stalls[i], &stalls[j], None);
+                if drawn <= 0.0 {
                     continue;
                 }
-                let pull = selling.max(buying) * affinity(world, &stalls[i], &stalls[j], None);
+                let prices = quote(world, &stalls[i], &stalls[j]);
+                let (selling, buying) = (worth(world, &stalls[i], &stalls[j], prices), worth(world, &stalls[j], &stalls[i], prices));
+                if selling.max(buying) <= 0.0 {
+                    continue;
+                }
+                let pull = selling.max(buying) * drawn;
                 if pull > best.map_or(0.0, |b| b.2) {
                     best = Some((j, selling >= buying, pull));
                 }

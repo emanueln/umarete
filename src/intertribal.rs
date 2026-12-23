@@ -5,6 +5,7 @@
 //! Each pair of tribes has a relation from -1 (hostile) to +1 (friendly).
 //! Raids sour it; marriages warm it; it drifts back towards neutral.
 
+use crate::kept::Fighter;
 use crate::reputation;
 use crate::statecraft;
 use crate::companies;
@@ -157,13 +158,17 @@ fn relatedness(world: &World, a: usize, b: usize) -> f32 {
 /// Relatedness of two tribes by id, also while one of them is the active
 /// tribe and so not in its place. Tribes that are gone are strangers.
 pub(crate) fn relatedness_by_id(world: &World, a: u32, b: u32) -> f32 {
-    let find = |id: u32| world.tribes.iter().chain([&world.tribe]).find(|t| t.id == id);
+    let find = |id: u32| world.tribes.iter().chain([&*world.tribe]).find(|t| t.id == id);
     find(a).zip(find(b)).map_or(0.0, |(a, b)| relatedness_of(world, a, b))
 }
 
 /// Relatedness of two tribes, 0 (strangers) to 1: mostly how recently their
 /// lines split, and partly how much founding ancestry they share.
 fn relatedness_of(world: &World, a: &Tribe, b: &Tribe) -> f32 {
+    world.kept.related(world, (a.id, b.id), || work_out_relatedness(world, a, b))
+}
+
+fn work_out_relatedness(world: &World, a: &Tribe, b: &Tribe) -> f32 {
     let (id_a, id_b) = (a.id, b.id);
     let shared: f32 = a.mean_ancestry.iter().zip(b.mean_ancestry).map(|(&x, y)| x.min(y)).sum();
     let descent = if branch(world, id_a).is_none() || branch(world, id_b).is_none() {
@@ -403,7 +408,7 @@ fn land_motive(world: &World, a: usize, b: usize) -> Option<(usize, f32)> {
 /// Food a raid could carry off: everything its networks and farmers have stored,
 /// and the animals it keeps.
 fn stores(world: &World, t: usize) -> f32 {
-    world.tribes[t].members.iter().map(|&id| riches(world.sim(id))).sum::<f32>()
+    world.kept.tribe(world, t, |k| &mut k.stores, || world.tribes[t].members.iter().map(|&id| riches(world.sim(id))).sum::<f32>())
 }
 
 fn riches(s: &Sim) -> f32 {
@@ -440,28 +445,50 @@ fn tribe_fort(world: &World, t: usize) -> f32 {
 /// strong the palisades are where all its fighting adults camp (see `tribe_fort`).
 fn militia(world: &World, t: usize) -> (f32, f32) {
     let walls = world.cfg.camps && world.cfg.war_prep;
-    let division = world.tribes[t].customs[culture::DIVISION];
-    let (mut strength, mut sum, mut weight) = (0.0f32, 0.0f32, 0.0f32);
-    for s in world.tribes[t].members.iter().map(|&id| world.sim(id)) {
-        if s.alive && s.is_adult() && specialists::goes_to_war(s) {
-            let power = social::fighting_power(world, s, division);
-            if !specialists::is_fighter(s) {
-                strength += power * warbands::expected_bonus(world, s);
+    world.kept.tribe(world, t, |k| &mut k.militia, || {
+        let (mut strength, mut sum, mut weight) = (0.0f32, 0.0f32, 0.0f32);
+        for f in fighters(world, t).iter().filter(|f| f.alive) {
+            let power = f.power * f.fights;
+            if !f.paid {
+                strength += power * f.bonus;
             }
             if walls {
-                sum += camp::fort(world, s.camp) * power;
+                sum += camp::fort(world, f.camp) * power;
                 weight += power;
             }
         }
-    }
-    (strength, if weight > 0.0 { sum / weight } else { 0.0 })
+        (strength, if weight > 0.0 { sum / weight } else { 0.0 })
+    })
+}
+
+/// The adults of a tribe who go to war, in member order, and what each brings. Those who
+/// died this month are still among them.
+pub(crate) fn fighters(world: &World, t: usize) -> std::sync::Arc<[Fighter]> {
+    world.kept.tribe(world, t, |k| &mut k.fighters, || {
+        let division = world.tribes[t].customs[culture::DIVISION];
+        let people = world.tribes[t].members.iter().map(|&id| world.sim(id)).filter(|s| s.is_adult() && specialists::goes_to_war(s));
+        let brings = |s: &Sim| Fighter {
+            alive: s.alive,
+            camp: s.camp,
+            paid: specialists::is_fighter(s),
+            fights: culture::fights(s, division),
+            power: s.combat_power(world),
+            bonus: warbands::expected_bonus(world, s),
+        };
+        people.map(brings).collect()
+    })
 }
 
 /// Strength a tribe can expect to field in its own defence.
 pub(crate) fn defence(world: &World, t: usize) -> f32 {
-    let turnout = defence_turnout(world.tribes[t].cohesion) * ancestors::stand(ancestors::hold_of_camps(world, &world.tribes[t]));
+    let turnout = defence_turnout(world.tribes[t].cohesion) * ancestors::stand(hold_of_camps(world, t));
     let (power, fort) = militia(world, t);
     (power * turnout + standing_fighters(world, t)) * HOME_ADVANTAGE * fort_multiplier(fort) * home_ground(world, t)
+}
+
+/// How strongly a tribe is held by where its dead lie.
+fn hold_of_camps(world: &World, t: usize) -> f32 {
+    world.kept.tribe(world, t, |k| &mut k.hold, || ancestors::hold_of_camps(world, &world.tribes[t]))
 }
 
 /// How much the lie of the land around its main camp helps a tribe defend itself.
@@ -487,8 +514,10 @@ pub(crate) fn river_line(world: &World, a: usize, target: Option<usize>) -> f32 
 
 /// Strength of those in a tribe who live by fighting, who all turn out.
 fn standing_fighters(world: &World, t: usize) -> f32 {
-    let members = world.tribes[t].members.iter().map(|&id| world.sim(id));
-    members.filter(|s| s.alive && !s.sits_out && specialists::is_fighter(s)).map(|s| s.combat_power(world) * warbands::expected_bonus(world, s)).sum()
+    world.kept.tribe(world, t, |k| &mut k.standing, || {
+        let members = world.tribes[t].members.iter().map(|&id| world.sim(id));
+        members.filter(|s| s.alive && !s.sits_out && specialists::is_fighter(s)).map(|s| s.combat_power(world) * warbands::expected_bonus(world, s)).sum()
+    })
 }
 
 /// Strength a whole band can expect to attack with, given its own `defence`:
@@ -497,7 +526,7 @@ pub(crate) fn band(world: &World, t: usize, defence: f32) -> f32 {
     // Fighters come for their keep, not for the graves.
     let fighters = standing_fighters(world, t);
     let turned_out = defence / (HOME_ADVANTAGE * fort_multiplier(tribe_fort(world, t)) * home_ground(world, t)) - fighters;
-    turned_out / ancestors::stand(ancestors::hold_of_camps(world, &world.tribes[t])) + fighters
+    turned_out / ancestors::stand(hold_of_camps(world, t)) + fighters
 }
 
 /// Strength of a leader's following and the whole `band` together. The
@@ -873,20 +902,22 @@ pub(crate) fn raid_prospects(world: &World, a: usize, riders: bool) -> Vec<Prosp
 fn camp_guard(world: &World, a: usize, b: usize, attackers: &Customs) -> f32 {
     let target = camp_raided(world, b);
     let turnout = raid_turnout(world, b, target, attackers);
-    let division = world.tribes[b].customs[culture::DIVISION];
     let near = target.filter(|_| !gathered(world, b));
-    let brings = |s: &Sim| {
-        let steps = near.filter(|_| s.camp != camp::NO_CAMP).map_or(0, |at| camp::distance(world, at, s.camp));
-        let comes = if specialists::is_fighter(s) { 1.0 } else { turnout * culture::fights(s, division) / (1.0 + steps as f32) };
-        comes * s.combat_power(world) * warbands::expected_bonus(world, s)
+    // People camp together, so the last way is mostly the next one's too.
+    let mut last = (camp::NO_CAMP, 0);
+    let brings = |f: &Fighter| {
+        if f.camp != last.0 {
+            last = (f.camp, near.filter(|_| f.camp != camp::NO_CAMP).map_or(0, |at| camp::distance(world, at, f.camp)));
+        }
+        let comes = if f.paid { 1.0 } else { turnout * f.fights / (1.0 + last.1 as f32) };
+        comes * f.power * f.bonus
     };
-    let fighters = world.tribe_population(&world.tribes[b]).filter(|s| s.is_adult() && specialists::goes_to_war(s));
-    fighters.map(brings).sum::<f32>() * HOME_ADVANTAGE * fort_multiplier(target.map_or(0.0, |c| camp::fort(world, c))) * target.map_or(1.0, |c| world.land.high_ground(c)) * river_line(world, a, target)
+    fighters(world, b).iter().map(brings).sum::<f32>() * HOME_ADVANTAGE * fort_multiplier(target.map_or(0.0, |c| camp::fort(world, c))) * target.map_or(1.0, |c| world.land.high_ground(c)) * river_line(world, a, target)
 }
 
 /// Share of a tribe who turn out against raiders, at the camp they fall on.
 fn raid_turnout(world: &World, b: usize, target: Option<usize>, attackers: &Customs) -> f32 {
-    let hold = target.map_or_else(|| ancestors::hold_of_camps(world, &world.tribes[b]), |at| ancestors::hold(world, &world.tribes[b], at));
+    let hold = target.map_or_else(|| hold_of_camps(world, b), |at| ancestors::hold(world, &world.tribes[b], at));
     (defence_turnout(world.tribes[b].cohesion) * resolve(attackers, false) * ancestors::stand(hold)).min(1.0)
 }
 
@@ -1121,7 +1152,7 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
     // People stand their ground where their dead lie.
     let hold = match (attack, target) {
         (Attack::Land(at), _) | (_, Some(at)) => ancestors::hold(world, &world.tribes[b], at),
-        _ => ancestors::hold_of_camps(world, &world.tribes[b]),
+        _ => hold_of_camps(world, b),
     };
     let mut defenders: Vec<SimId> = {
         let harder = if matches!(attack, Attack::Conquest) { resisted_conquest } else { resisted };
@@ -1613,26 +1644,30 @@ fn camp_raided(world: &World, t: usize) -> Option<usize> {
     if !world.cfg.camps {
         return None;
     }
-    let mut stored: std::collections::BTreeMap<usize, f32> = Default::default();
-    for &id in &world.tribes[t].members {
-        let s = world.sim(id);
-        if s.alive && s.is_born() && s.camp != camp::NO_CAMP {
-            *stored.entry(s.camp).or_default() += riches(s);
+    world.kept.tribe(world, t, |k| &mut k.raided, || {
+        let mut stored: std::collections::BTreeMap<usize, f32> = Default::default();
+        for &id in &world.tribes[t].members {
+            let s = world.sim(id);
+            if s.alive && s.is_born() && s.camp != camp::NO_CAMP {
+                *stored.entry(s.camp).or_default() += riches(s);
+            }
         }
-    }
-    stored.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))).map(|x| x.0)
+        stored.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))).map(|x| x.0)
+    })
 }
 
 /// The camp where most of a tribe lives.
 pub(crate) fn main_camp(world: &World, t: usize) -> Option<usize> {
-    let mut people: Vec<(usize, usize)> = Vec::new();
-    for s in world.tribe_population(&world.tribes[t]).filter(|s| s.camp != camp::NO_CAMP) {
-        match people.iter_mut().find(|x| x.0 == s.camp) {
-            Some(camp) => camp.1 += 1,
-            None => people.push((s.camp, 1)),
+    world.kept.tribe(world, t, |k| &mut k.main_camp, || {
+        let mut people: Vec<(usize, usize)> = Vec::new();
+        for s in world.tribe_population(&world.tribes[t]).filter(|s| s.camp != camp::NO_CAMP) {
+            match people.iter_mut().find(|x| x.0 == s.camp) {
+                Some(camp) => camp.1 += 1,
+                None => people.push((s.camp, 1)),
+            }
         }
-    }
-    people.into_iter().max_by_key(|&(cell, n)| (n, std::cmp::Reverse(cell))).map(|x| x.0)
+        people.into_iter().max_by_key(|&(cell, n)| (n, std::cmp::Reverse(cell))).map(|x| x.0)
+    })
 }
 
 /// Members of a tribe in one camp, or all of them.
@@ -2926,7 +2961,8 @@ mod tests {
         let (usual, want) = land_motive(&w, 0, 1).unwrap();
         let home = w.tribes[0].cells[0];
         let lost = w.land.neighbours(home).into_iter().filter(|&c| c != usual).min_by(|&a, &b| w.land.worth(a).total_cmp(&w.land.worth(b))).unwrap();
-        w.land.fertility.set(lost, w.land.fertility[usual] * 0.8);
+        let poor = w.land.fertility[usual] * 0.8;
+        w.land.fertility.set(lost, poor);
         bury_many(&mut w, lost);
         let (cell, more) = land_motive(&w, 0, 1).unwrap();
         assert_eq!(cell, lost, "though it is poorer");

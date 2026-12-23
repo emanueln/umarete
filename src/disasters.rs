@@ -778,7 +778,7 @@ mod tests {
     /// east of the column it is in.
     fn world(seed: u64) -> (World, Vec<SimId>) {
         let mut w = World::new(Config { disasters: true, soil: true, grid: SIDE, ..Config::bare() }, seed);
-        w.land = Land::on(SIDE, 1000.0, vec![Terrain::Plains; SIDE * SIDE], &mut ChaCha8Rng::seed_from_u64(1));
+        *w.land = Land::on(SIDE, 1000.0, vec![Terrain::Plains; SIDE * SIDE], &mut ChaCha8Rng::seed_from_u64(1));
         w.land.stock_wild(&mut ChaCha8Rng::seed_from_u64(2));
         w.land.weather.fill(1.0);
         for r in 0..SIDE {

@@ -255,13 +255,14 @@ pub fn on(world: &World) -> bool {
 
 /// Whether anyone grown in a tribe knows how to make coins and what they are worth.
 pub fn tribe_has_coinage(world: &World, tribe: &Tribe) -> bool {
-    on(world) && tribe.members.iter().map(|&id| world.sim(id)).any(|s| s.alive && s.is_adult() && tech::knows(s.knows, Tech::Coinage))
+    let known = || tribe.members.iter().map(|&id| world.sim(id)).any(|s| s.alive && s.is_adult() && tech::knows(s.knows, Tech::Coinage));
+    on(world) && if std::ptr::eq(tribe, &*world.tribe) { world.kept.ours(world, |x| &mut x.coinage, known) } else { known() }
 }
 
 /// The same for the tribe someone lives in, active or not.
 pub(crate) fn reckons_in_coin(world: &World, id: SimId) -> bool {
     let home = world.sim(id).tribe;
-    std::iter::once(&world.tribe).chain(&world.tribes).find(|t| t.id == home).is_some_and(|t| tribe_has_coinage(world, t))
+    std::iter::once(&*world.tribe).chain(&world.tribes).find(|t| t.id == home).is_some_and(|t| tribe_has_coinage(world, t))
 }
 
 /// The coin someone could pay their neighbours with: none where nobody takes it.
@@ -475,7 +476,7 @@ pub(crate) fn disband(world: &mut World, g: usize) {
     let bad: f32 = std::mem::take(&mut guild.loans).iter().map(|l| l.owed).sum();
     let (tribe, master) = (guild.tribe, guild.master);
     world.stats.guilds.bad_debts += bad;
-    let chief = std::iter::once(&world.tribe).chain(&world.tribes).find(|t| t.id == tribe).and_then(|t| t.chief);
+    let chief = std::iter::once(&*world.tribe).chain(&world.tribes).find(|t| t.id == tribe).and_then(|t| t.chief);
     let heirs = if left.is_empty() { [Some(master), chief].into_iter().flatten().find(|&x| world.sim(x).alive).into_iter().collect() } else { left };
     if heirs.is_empty() {
         world.stats.guilds.coin_buried += coin;
@@ -1085,7 +1086,7 @@ fn correspond(world: &mut World, g: usize) {
                 continue;
             }
             let new = !world.tribes[home].members.iter().any(|&m| world.sim(m).alive && tech::knows(world.sim(m).knows, t));
-            world.sim_mut(learner).knows |= tech::with(&[t]);
+            world.learn(learner, tech::with(&[t]));
             world.stats.guilds.order_shares += 1;
             world.guilds[g].deals += 1;
             if new {

@@ -1450,7 +1450,7 @@ pub fn resistance(world: &World, claimant: &Sim, head: &Sim) -> f32 {
         0.0
     } else if claimant.faith != tribe.faith {
         if devotion >= ZEALOUS { UNBELIEVER * devotion } else { 0.0 }
-    } else if claimant.norms[culture::FAITH] >= DEVOUT_HOLDER && priest_of(world, tribe, tribe.faith).is_some() {
+    } else if claimant.norms[culture::FAITH] >= DEVOUT_HOLDER && world.kept.ours(world, |x| &mut x.priest, || priest_of(world, tribe, tribe.faith).is_some()) {
         -ENDORSED * devotion
     } else {
         0.0

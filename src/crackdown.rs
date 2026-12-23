@@ -100,24 +100,53 @@ fn fit(world: &World, leader: SimId, x: SimId) -> bool {
     s.alive && !s.sits_out && !s.is_bound(world.month) && camp::within_reach(world, leader, x)
 }
 
-/// Those who would stand by a boss: the gang, their other followers and close kin.
+/// Those who would stand by a boss against anyone who is nothing to them: the gang, their
+/// other followers and close kin, with the chance that each does and the strength they have.
+pub(crate) struct Backers {
+    alone: f32,
+    who: Vec<(SimId, f32, f32)>,
+}
+
+impl Backers {
+    pub(crate) fn of(world: &World, adults: &[SimId], c: usize) -> Self {
+        let boss = world.crews[c].leader;
+        let division = world.tribe.customs[culture::DIVISION];
+        let power = |x: SimId| social::fighting_power(world, world.sim(x), division);
+        let stands = |x: SimId| {
+            let s = world.sim(x);
+            if x == boss || !fit(world, boss, x) {
+                return None;
+            }
+            let gang = crews::of(world, x) == Some(c);
+            let kin = social::close_kin(s, world.sim(boss));
+            if !(gang || kin || social::patrons_of(world, x).any(|p| p == boss)) {
+                return None;
+            }
+            let loyal = (s.t(Trait::Loyalty) / 100.0 + if gang { 0.2 } else { 0.0 }) / (1.0 + s.grievance);
+            let family = if kin { social::kin_join_chance(world, s) } else { 0.0 };
+            Some((x, loyal.max(family).min(1.0), power(x)))
+        };
+        Backers { alone: power(boss), who: adults.iter().filter_map(|&x| stands(x)).collect() }
+    }
+
+    /// Those of them who would stand by the boss against one foe.
+    fn against<'a>(&'a self, world: &'a World, foe: SimId) -> impl Iterator<Item = &'a (SimId, f32, f32)> + 'a {
+        self.who.iter().filter(move |x| x.0 != foe && !social::close_kin(world.sim(x.0), world.sim(foe)))
+    }
+
+    /// What they and the boss can be expected to bring against one foe.
+    pub(crate) fn strength(&self, world: &World, foe: SimId) -> f32 {
+        self.alone + self.against(world, foe).map(|x| x.1 * x.2).sum::<f32>()
+    }
+
+    pub(crate) fn side(&self, world: &World, foe: SimId) -> Side {
+        Side { who: self.against(world, foe).map(|x| (x.0, x.1)).collect(), strength: self.strength(world, foe) }
+    }
+}
+
+/// Those who would stand by a boss against someone.
 pub(crate) fn guard(world: &World, adults: &[SimId], c: usize, foe: SimId) -> Side {
-    let boss = world.crews[c].leader;
-    let stands = |x: SimId| {
-        let s = world.sim(x);
-        if x == boss || x == foe || !fit(world, boss, x) || social::close_kin(s, world.sim(foe)) {
-            return None;
-        }
-        let gang = crews::of(world, x) == Some(c);
-        let kin = social::close_kin(s, world.sim(boss));
-        if !(gang || kin || social::patrons_of(world, x).any(|p| p == boss)) {
-            return None;
-        }
-        let loyal = (s.t(Trait::Loyalty) / 100.0 + if gang { 0.2 } else { 0.0 }) / (1.0 + s.grievance);
-        let family = if kin { social::kin_join_chance(world, s) } else { 0.0 };
-        Some((x, loyal.max(family).min(1.0)))
-    };
-    Side::of(world, boss, adults.iter().filter_map(|&x| stands(x)).collect())
+    Backers::of(world, adults, c).side(world, foe)
 }
 
 /// Those who would come if `caller` called them against a boss.
@@ -171,9 +200,13 @@ pub fn month(world: &mut World, adults: &[SimId]) {
         callers.sort_unstable();
         callers.dedup();
         callers.retain(|&x| crews::of(world, x) != Some(c) && fit(world, boss, x) && !social::close_kin(world.sim(x), world.sim(boss)));
+        if callers.is_empty() {
+            continue;
+        }
+        let backers = Backers::of(world, &adults, c);
         for caller in callers {
             let ours = posse(world, &adults, c, caller);
-            let theirs = guard(world, &adults, c, caller);
+            let theirs = backers.side(world, caller);
             let odds = ours.strength / theirs.strength.max(1.0);
             if odds < NERVE {
                 continue;

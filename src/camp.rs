@@ -116,6 +116,24 @@ pub fn pull(world: &World, camp: usize, cell: usize, source: usize) -> f32 {
     pull.get(distance(world, camp, cell)).copied().unwrap_or(0.0)
 }
 
+/// The same for every source at once.
+pub fn pulls(world: &World, camp: usize, cell: usize) -> [f32; wild::SOURCES] {
+    if camp == NO_CAMP || !world.cfg.camps {
+        return [1.0; wild::SOURCES];
+    }
+    let steps = distance(world, camp, cell);
+    let at = |pull: &[f32; 4]| pull.get(steps).copied().unwrap_or(0.0);
+    let (hunt, gather) = (at(&HUNT_PULL), at(&PULL));
+    std::array::from_fn(|k| if k == wild::BIG { hunt } else { gather })
+}
+
+/// The places in the active tribe's list of the parcels that foragers go to from a camp,
+/// and how readily for each source.
+pub fn in_reach(world: &World, camp: usize) -> Vec<(usize, [f32; wild::SOURCES])> {
+    let pulls = world.tribe.cells.iter().enumerate().map(|(i, &c)| (i, pulls(world, camp, c)));
+    pulls.filter(|x| x.1.iter().any(|&p| p > 0.0)).collect()
+}
+
 /// How much of the work on a field gets done, walking to it from the camp.
 /// Fields close by cost nothing.
 pub fn field_walk(world: &World, cell: usize) -> f32 {
@@ -123,13 +141,13 @@ pub fn field_walk(world: &World, cell: usize) -> f32 {
 }
 
 /// The share of their time that foragers from a camp have left after walking
-/// to the ground in reach, going where the food is.
-fn worked_from(world: &World, camp: usize, standing: impl Fn(usize) -> f32) -> f32 {
+/// to the ground in reach, going where the food is: so many parcels, how readily
+/// they go there and what stands on each.
+fn worked_from(world: &World, camp: usize, ground: impl Iterator<Item = (usize, f32, f32)>) -> f32 {
     let (mut near, mut walked) = (0.0f32, 0.0f32);
-    for (i, &c) in world.tribe.cells.iter().enumerate() {
-        let y = pull(world, camp, c, wild::PLANTS);
-        if y > 0.0 {
-            let y = y * standing(i);
+    for (c, pull, standing) in ground {
+        if pull > 0.0 {
+            let y = pull * standing;
             near += y;
             walked += y * walk_from(world, camp, c, 0);
         }
@@ -142,40 +160,51 @@ fn worked_from(world: &World, camp: usize, standing: impl Fn(usize) -> f32) -> f
 /// one whose surroundings are worn out walks further, and one that lives in its
 /// own filth looks further for clean water and is not at its best.
 pub fn time_left(world: &World, camp: usize) -> f32 {
-    time_with(world, camp, |i| wild::standing(world, world.tribe.cells[i]))
+    let pulled = world.tribe.cells.iter().map(|&c| (c, pull(world, camp, c, wild::PLANTS))).filter(|x| x.1 > 0.0);
+    time_with(world, camp, pulled.map(|(c, pull)| (c, pull, wild::standing(world, c))))
 }
 
-/// The same, given what stands on each of the tribe's parcels, by their place in its list.
-fn time_with(world: &World, camp: usize, standing: impl Fn(usize) -> f32) -> f32 {
+/// The same, given the parcels in reach (see `worked_from`).
+fn time_with(world: &World, camp: usize, ground: impl Iterator<Item = (usize, f32, f32)>) -> f32 {
     if camp == NO_CAMP || !world.cfg.camps {
         return 1.0;
     }
-    (worked_from(world, camp, standing) / ORDINARY).min(1.0) * urban::foraging(world, camp)
+    (worked_from(world, camp, ground) / ORDINARY).min(1.0) * urban::foraging(world, camp)
+}
+
+/// What the active tribe's parcels have to offer this month, to any of its camps.
+struct Country {
+    ground: wild::Ground,
+    /// What stands on each of them.
+    standing: Vec<f32>,
+}
+
+impl Country {
+    fn of(world: &World) -> Self {
+        Country { ground: wild::ground(world), standing: world.tribe.cells.iter().map(|&c| wild::standing(world, c)).collect() }
+    }
 }
 
 /// What a camp has to go by when it weighs one parcel against another: all that
 /// is the same wherever it stands.
-struct Outlook {
+struct Outlook<'a> {
+    country: &'a Country,
     people: usize,
     efforts: [f32; wild::SOURCES],
     /// How hard the tribe's other camps press on each of its parcels.
     pressed: Vec<[f32; wild::SOURCES]>,
-    ground: wild::Ground,
-    /// What stands on each of the tribe's parcels.
-    standing: Vec<f32>,
     /// The parcel of each of the camp's fields, and what it brings in a year.
     fields: Vec<(usize, f32)>,
 }
 
-impl Outlook {
-    fn new(world: &World, members: &[SimId], efforts: [f32; wild::SOURCES], pressed: Vec<[f32; wild::SOURCES]>) -> Self {
+impl<'a> Outlook<'a> {
+    fn new(world: &World, country: &'a Country, members: &[SimId], efforts: [f32; wild::SOURCES], pressed: Vec<[f32; wild::SOURCES]>) -> Self {
         let fields = members.iter().flat_map(|&id| &world.sim(id).fields);
         Outlook {
+            country,
             people: members.len(),
             efforts,
             pressed,
-            ground: wild::ground(world),
-            standing: world.tribe.cells.iter().map(|&c| wild::standing(world, c)).collect(),
             fields: fields.map(|f| (f.cell, f.worth() * crate::farm::crop_yield(&world.land, f.cell, 1.0))).collect(),
         }
     }
@@ -184,8 +213,9 @@ impl Outlook {
     /// ground in reach, shared with the tribe's other camps, and the share of the
     /// harvest its fields bring.
     fn prospect(&self, world: &World, camp: usize) -> f32 {
-        let time = time_with(world, camp, |i| self.standing[i]);
-        let wild = wild::expected(world, &self.ground, &self.efforts, time, camp, self.people, &self.pressed);
+        let near = in_reach(world, camp);
+        let time = time_with(world, camp, near.iter().map(|&(i, pulls)| (world.tribe.cells[i], pulls[wild::PLANTS], self.country.standing[i])));
+        let wild = wild::expected(&self.country.ground, &self.efforts, time, self.people, &near, &self.pressed);
         wild + self.crops(world, camp)
     }
 
@@ -257,7 +287,7 @@ pub fn near_parcel(world: &World, id: SimId, cell: usize) -> bool {
 
 /// Whether the whole tribe is together this month, as it is in good seasons.
 pub fn gathered(world: &World) -> bool {
-    !world.cfg.camps || world.land.season_of(&world.tribe.cells, world.month) > FAT_SEASON
+    !world.cfg.camps || world.kept.season(world) > FAT_SEASON
 }
 
 /// The furthest up someone's patrons who camps with them: whose food they
@@ -323,14 +353,19 @@ pub fn head_of(world: &World, members: &[SimId]) -> Option<SimId> {
 /// their parents or the chief.
 fn settle_members(world: &mut World) {
     let members = world.tribe.members.clone();
-    let held = |world: &World, id: SimId| world.tribe.cells.contains(&world.sim(id).camp);
-    let here = |world: &World, id: SimId| world.sim(id).alive && world.tribe.members.contains(&id);
+    let mut ours = vec![false; world.land.len()];
+    world.tribe.cells.iter().for_each(|&c| ours[c] = true);
+    let held = |world: &World, id: SimId| ours.get(world.sim(id).camp) == Some(&true);
+    // Everyone's camp until now, in the order of their ids.
+    let mut was: Vec<(SimId, usize)> = members.iter().map(|&id| (id, world.sim(id).camp)).collect();
+    was.sort_unstable();
+    let place = |id: SimId| was.binary_search_by_key(&id, |x| x.0).ok();
+    let here = |world: &World, id: SimId| world.sim(id).alive && place(id).is_some();
     // Nobody follows a tie over water their tribe can't cross, unless there is
     // none of its land on their side of it: then they were ferried over to it.
     let boats = tech::sails(world, &world.tribe);
-    let was: std::collections::BTreeMap<SimId, usize> = members.iter().map(|&id| (id, world.sim(id).camp)).collect();
     let reach = |world: &World, id: SimId, to: usize| {
-        let from = was[&id];
+        let from = place(id).map_or(NO_CAMP, |i| was[i].1);
         let near = |c: usize| journey(world, from, c, boats) < UNREACHABLE;
         from == NO_CAMP || to == NO_CAMP || near(to) || !world.tribe.cells.iter().any(|&c| near(c))
     };
@@ -556,25 +591,33 @@ pub fn camp_stage(world: &mut World) {
         }
         settle_members(world);
     }
-    for (camp, members) in camps(world) {
-        move_camp(world, camp, &members);
+    let all = camps(world);
+    let mut pitched: Vec<(usize, usize)> = all.iter().map(|x| (x.0, x.1.len())).collect();
+    let country = Country::of(world);
+    for (camp, members) in all {
+        if let Some(to) = move_camp(world, &country, camp, &members, &pitched) {
+            // Nobody pitches camp where others are.
+            pitched.iter_mut().filter(|x| x.0 == camp).for_each(|x| x.0 = to);
+            pitched.sort_unstable();
+        }
     }
 }
 
-/// Whether one camp stays where it is, and if not, where it goes.
-fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
+/// Whether one camp stays where it is, and if not, where it goes. `pitched` are all the
+/// camps of the tribe, and how many people are in each.
+fn move_camp(world: &mut World, country: &Country, here: usize, members: &[SimId], pitched: &[(usize, usize)]) -> Option<usize> {
     if here == NO_CAMP {
-        return;
+        return None;
     }
-    let others: Vec<(usize, usize)> = camps(world).iter().filter(|x| x.0 != here).map(|x| (x.0, x.1.len())).collect();
-    let outlook = Outlook::new(world, members, wild::efforts_by_source(world, members), wild::pressed(world, &others));
+    let others: Vec<(usize, usize)> = pitched.iter().copied().filter(|x| x.0 != here).collect();
+    let outlook = Outlook::new(world, country, members, wild::efforts_by_source(world, members), wild::pressed(world, &others));
     let need: f32 = members.iter().map(|&id| food::need(world, id)).sum();
     let herd = herds::kept_by(world, members);
-    let grazing = herds::grazing(world, &herd, here);
+    let grazing = herds::Grazing::from(world, &herd, here);
     let prospect = |world: &World, c: usize| {
         // Animals are savings that don't spoil: their owners seek good pasture
         // however much else there is to eat.
-        outlook.prospect(world, c).min(ENOUGH * need) + herds::prospect(world, &herd, &grazing, c)
+        outlook.prospect(world, c).min(ENOUGH * need) + grazing.prospect(world, c)
     };
     let now = prospect(world, here);
     let (further, tents, wagons) = nomads::march(world);
@@ -616,7 +659,7 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
     world.stats.camp_kinds[kind].0 += 1;
     let Some((to, _)) = best else {
         world.stats.stayed_by_graves += held_back as u32;
-        return;
+        return None;
     };
     world.stats.camp_moves[rich] += 1;
     world.stats.camp_kinds[kind].1 += 1;
@@ -631,6 +674,7 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
         s.grain *= keep;
     }
     herds::move_along(world, &herd, here, to);
+    Some(to)
 }
 
 #[cfg(test)]
@@ -658,6 +702,12 @@ mod tests {
                 *stock = [0.03; wild::SOURCES];
             }
         }
+    }
+
+    fn move_on(w: &mut World, here: usize, members: &[SimId]) {
+        let pitched: Vec<(usize, usize)> = camps(w).iter().map(|x| (x.0, x.1.len())).collect();
+        let country = Country::of(w);
+        move_camp(w, &country, here, members, &pitched);
     }
 
     #[test]
@@ -725,7 +775,7 @@ mod tests {
     fn a_camp_expects_food_from_the_ground_in_reach_less_what_others_take() {
         let (mut w, m) = world();
         let efforts = wild::efforts_by_source(&w, &m);
-        let at = |w: &World, c: usize, others: &[(usize, usize)]| Outlook::new(w, &m, efforts, wild::pressed(w, others)).prospect(w, c);
+        let at = |w: &World, c: usize, others: &[(usize, usize)]| Outlook::new(w, &Country::of(w), &m, efforts, wild::pressed(w, others)).prospect(w, c);
         assert!(at(&w, 5, &[]) > at(&w, 0, &[]), "a corner has less around it");
         assert!(at(&w, 5, &[]) > at(&w, 5, &[(6, 20)]), "neighbours take their share");
         let before = at(&w, 0, &[]);
@@ -747,7 +797,7 @@ mod tests {
             for month in 0..24 {
                 w.month = month;
                 let here = band_camp(&w);
-                move_camp(&mut w, here, &m);
+                move_on(&mut w, here, &m);
                 moves += (band_camp(&w) != here) as u32;
                 wild::harvest(&mut w, &m, &vec![1.0; m.len()], &mut vec![Default::default(); m.len()]);
                 wild::regrow(&mut w.land);
@@ -775,12 +825,12 @@ mod tests {
         let (mut w, m) = world();
         pitch(&mut w, 5);
         for _ in 0..24 {
-            move_camp(&mut w, 5, &m);
+            move_on(&mut w, 5, &m);
         }
         assert_eq!(band_camp(&w), 5, "there is plenty to eat");
         w.land.parcel_capacity = 2.0;
         exhaust(&mut w, |c| c % 4 < 2);
-        move_camp(&mut w, 5, &m);
+        move_on(&mut w, 5, &m);
         assert!(band_camp(&w) % 4 >= 2 && w.sim(m[0]).moving > 0.0, "to fresh land, {}", band_camp(&w));
     }
 
@@ -799,7 +849,7 @@ mod tests {
             for &c in graves {
                 w.land.roots[c].push(ancestors::Roots { tribe: w.tribe.id, dead: 200.0 });
             }
-            move_camp(&mut w, 5, &m);
+            move_on(&mut w, 5, &m);
             (band_camp(&w), w.stats.stayed_by_graves)
         };
         assert_ne!(after(1.0, &[], 0.08).0, 5, "without graves they go where the food is");
@@ -818,7 +868,7 @@ mod tests {
             for c in (0..16).filter(|c| c % 4 < 2) {
                 w.land.grazed[c] = grazed;
             }
-            move_camp(&mut w, 5, &m);
+            move_on(&mut w, 5, &m);
             (band_camp(&w), w.sim(m[0]).herd[0], w.stats.camp_kinds[3].1)
         };
         assert_eq!(after(2.0, 0.0).0, 5, "nothing to gain without animals");
@@ -838,7 +888,7 @@ mod tests {
             w.sim_mut(m[0]).herd = [herd, 0.0, 0.0];
             let carried = room(&w, &m);
             w.sim_mut(m[0]).grain = carried + 5.0;
-            move_camp(&mut w, 5, &m);
+            move_on(&mut w, 5, &m);
             assert_ne!(band_camp(&w), 5);
             w.sim(m[0]).grain - carried
         };
@@ -853,10 +903,10 @@ mod tests {
         exhaust(&mut w, |c| c % 4 < 2);
         pitch(&mut w, 0);
         w.sim_mut(m[0]).grain = 10_000.0;
-        move_camp(&mut w, 0, &m);
+        move_on(&mut w, 0, &m);
         assert_eq!(band_camp(&w), 0, "too much to leave behind");
         w.sim_mut(m[0]).grain = room(&w, &m) + 1.0;
-        move_camp(&mut w, 0, &m);
+        move_on(&mut w, 0, &m);
         assert!(band_camp(&w) != 0 && w.sim(m[0]).grain <= room(&w, &m) + 1e-3 && w.stats.left_behind > 0.9);
     }
 
@@ -868,7 +918,8 @@ mod tests {
         w.sim_mut(m[0]).fields = vec![field];
         let efforts = wild::efforts_by_source(&w, &m);
         let alone = vec![[0.0; wild::SOURCES]; 16];
-        let outlook = Outlook::new(&w, &m, efforts, alone);
+        let country = Country::of(&w);
+        let outlook = Outlook::new(&w, &country, &m, efforts, alone);
         assert!(outlook.prospect(&w, 0) > outlook.prospect(&w, 15));
     }
 

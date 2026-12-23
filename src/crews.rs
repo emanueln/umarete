@@ -445,11 +445,14 @@ fn run_off(world: &mut World, t: usize) {
             if s.camp == camp::NO_CAMP || camp::distance(world, at, s.camp) > PROWL_REACH || s.is_bound(month) || month < s.settled_until {
                 continue;
             }
-            let leads = s.store > 0.0 || !s.fields.is_empty() || world.tribes[o].chief == Some(id);
+            // Those with something of their own to leave stay.
+            if s.store > 0.0 || !s.fields.is_empty() || world.tribes[o].chief == Some(id) {
+                continue;
+            }
             let tie = world.tribes[t].members.iter().any(|&m| social::close_kin(s, world.sim(m)));
             let pull = 0.5 * s.grievance.min(2.0) + s.infamy + s.starvation.clamp(0.0, 1.0) + if tie { 0.5 } else { 0.0 };
             let chance = RUN_OFF * pull * (1.0 - 0.7 * s.t(Trait::Loyalty) / 100.0);
-            if leads || pull < 0.5 || !world.tribes[o].members.contains(&id) || !world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
+            if pull < 0.5 || !world.tribes[o].members.contains(&id) || !world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
                 continue;
             }
             let Some(head) = crate::outcasts::head(world, t) else { return };

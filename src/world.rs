@@ -5,6 +5,8 @@ use crate::reputation;
 use crate::statecraft;
 use crate::companies;
 use crate::piracy;
+use crate::kept;
+use crate::watched::Watched;
 use crate::sieges;
 use crate::arms;
 use crate::letters;
@@ -1692,6 +1694,7 @@ pub struct World {
     pub dialects: [Option<Language>; names::FAMILY_COUNT],
     /// Everyone who is bound, in the order it happened to them.
     pub bound: Vec<SimId>,
+    pub(crate) holdings: bondage::Holdings,
     /// Land that has just passed to an heir, until it is settled whether anyone
     /// contests it.
     pub estates: Vec<writing::Estate>,
@@ -1752,12 +1755,14 @@ pub struct World {
     pub digestion_rng: ChaCha8Rng,
     pub strains: Vec<disease::Strain>,
     pub outbreaks: Vec<disease::Outbreak>,
-    pub sims: Vec<Sim>,
+    /// Everyone there has ever been. This and what tribes, land, crews and warbands there are
+    /// count their changes, for what is worked out from them (see `kept`).
+    pub sims: Watched<Vec<Sim>>,
     /// The tribe being stepped. Stages operate on it; between steps it is an
     /// empty placeholder and every tribe lives in `tribes`.
-    pub tribe: Tribe,
-    pub tribes: Vec<Tribe>,
-    pub land: Land,
+    pub tribe: Watched<Tribe>,
+    pub tribes: Watched<Vec<Tribe>>,
+    pub land: Watched<Land>,
     /// Relations between pairs of tribes (by id, smaller first): -1 hostile to +1 friendly.
     pub relations: HashMap<(u32, u32), f32>,
     /// Tribes founded this month, added once every tribe has been stepped.
@@ -1773,9 +1778,9 @@ pub struct World {
     /// Bands of outcasts, by the people that drove them out.
     pub strays: std::collections::HashMap<u32, u32>,
     /// Every thieving crew there has been.
-    pub crews: Vec<crate::crews::Crew>,
+    pub crews: Watched<Vec<crate::crews::Crew>>,
     /// Every warband there has been.
-    pub warbands: Vec<crate::warbands::Warband>,
+    pub warbands: Watched<Vec<crate::warbands::Warband>>,
     /// Every guild, order and merchant house there has been.
     pub guilds: Vec<guilds::Guild>,
     /// People held for a ransom right now.
@@ -1818,6 +1823,12 @@ pub struct World {
     /// Scratch SimId -> position table, reused across stages to avoid
     /// rebuilding a hash map every month. Entries must be reset after use.
     pub index_scratch: Vec<u32>,
+    /// What the active tribe is known to know (see `World::lore`), and whether a month is under way.
+    lore: std::cell::Cell<Option<tech::Knowledge>>,
+    stepping: bool,
+    /// What each tribe amounts to in a war, and how often `tribe` had been changed when it was last swapped.
+    pub(crate) kept: kept::Kept,
+    swapped_at: u64,
     /// Sums over this year's months of the share of adults hungry and well fed.
     year_hunger: (f32, f32),
     /// Food foraged and harvested up to the last yearly record.
@@ -1899,6 +1910,7 @@ impl World {
             recent_ambushes: Vec::new(),
             dialects: Default::default(),
             bound: Vec::new(),
+            holdings: Default::default(),
             estates: Vec::new(),
             faiths: Vec::new(),
             holy_wrath: Default::default(),
@@ -1929,10 +1941,10 @@ impl World {
             digestion_rng: ChaCha8Rng::seed_from_u64(seed ^ DIGESTION_STREAM),
             strains: Vec::new(),
             outbreaks: Vec::new(),
-            sims: Vec::new(),
-            tribe: Tribe::new(u32::MAX, cfg.election),
-            tribes: Vec::new(),
-            land,
+            sims: Vec::new().into(),
+            tribe: Tribe::new(u32::MAX, cfg.election).into(),
+            tribes: Vec::new().into(),
+            land: land.into(),
             relations: HashMap::new(),
             new_tribes: Vec::new(),
             next_tribe_id: 1,
@@ -1940,8 +1952,8 @@ impl World {
             seeking_work: Vec::new(),
             lineage: Vec::new(),
             strays: Default::default(),
-            crews: Vec::new(),
-            warbands: Vec::new(),
+            crews: Vec::new().into(),
+            warbands: Vec::new().into(),
             guilds: Vec::new(),
             noble_houses: Vec::new(),
             prices: Default::default(),
@@ -1958,6 +1970,10 @@ impl World {
             burned_by_tribe: Default::default(),
             settled_by_tribe: Default::default(),
             index_scratch: Vec::new(),
+            lore: Default::default(),
+            stepping: false,
+            kept: Default::default(),
+            swapped_at: 0,
             year_hunger: (0.0, 0.0),
             food_recorded: (0.0, 0.0),
             herds_recorded: (0.0, 0.0),
@@ -2058,7 +2074,7 @@ impl World {
         tribe.name = self.name_tribe(&tribe.language);
         tongue::remember(self, &tribe.language);
         // Founders are named in their tribe's language, so it stands in as the active tribe.
-        std::mem::swap(&mut self.tribe, &mut tribe);
+        std::mem::swap(&mut *self.tribe, &mut tribe);
         let lactase = self.lactase_rng.gen_range(0.0..genes::FOUNDING_LACTASE);
         for _ in 0..self.cfg.starting_population {
             let genome = Genome::founder(&mut self.rng);
@@ -2067,7 +2083,7 @@ impl World {
             self.sims[sim as usize].lactase = std::array::from_fn(|_| self.lactase_rng.gen_bool(lactase));
             self.tribe.members.push(sim);
         }
-        std::mem::swap(&mut self.tribe, &mut tribe);
+        std::mem::swap(&mut *self.tribe, &mut tribe);
         tribe
     }
 
@@ -2111,7 +2127,7 @@ impl World {
 
     /// The tribe with an id, wherever it is right now.
     fn tribe_by_id(&self, id: u32) -> Option<&Tribe> {
-        std::iter::once(&self.tribe).chain(&self.tribes).find(|t| t.id == id)
+        std::iter::once(&*self.tribe).chain(&self.tribes).find(|t| t.id == id)
     }
 
     /// Ids of tribes holding parcels next to `cells`, which tribe `own` holds or
@@ -2201,7 +2217,7 @@ impl World {
     pub fn name_tribe(&mut self, language: &Language) -> String {
         for _ in 0..20 {
             let name = language.tribe_name(&mut self.rng);
-            let taken = self.tribes.iter().chain(&self.new_tribes).chain([&self.tribe]).any(|t| t.name == name);
+            let taken = self.tribes.iter().chain(&self.new_tribes).chain([&*self.tribe]).any(|t| t.name == name);
             if !taken {
                 return name;
             }
@@ -2406,6 +2422,46 @@ impl World {
         &mut self.sims[id as usize]
     }
 
+    /// Whether a month is under way.
+    pub(crate) fn is_stepping(&self) -> bool {
+        self.stepping
+    }
+
+    /// How often anything has changed that `kept` goes by.
+    pub(crate) fn changes(&self) -> u64 {
+        self.sims.changes() + self.tribes.changes() + self.land.changes() + self.crews.changes() + self.warbands.changes() + self.month as u64
+    }
+
+    /// Someone learns something.
+    pub fn learn(&mut self, id: SimId, what: tech::Knowledge) {
+        self.lore.set(None);
+        self.sims[id as usize].knows |= what;
+    }
+
+    /// Someone grew up in the active tribe, or left it.
+    pub(crate) fn forget_lore(&mut self) {
+        self.lore.set(None);
+    }
+
+    /// What the living grown-ups of the active tribe know between them. It is asked for
+    /// every plot anyone weighs up, so it is kept until someone in the tribe learns
+    /// something, dies, grows up or leaves.
+    pub fn lore(&self) -> tech::Knowledge {
+        let ask = || self.tribe.members.iter().map(|&id| self.sim(id)).filter(|s| s.alive && s.is_adult()).fold(0, |all, s| all | s.knows);
+        match self.lore.get() {
+            Some(lore) => {
+                debug_assert_eq!(lore, ask(), "what the {} know was not kept up to date", self.tribe.name);
+                lore
+            }
+            None => {
+                let lore = ask();
+                // Only kept during a month: anything may be changed between them.
+                self.lore.set(self.stepping.then_some(lore));
+                lore
+            }
+        }
+    }
+
     /// Record a notable moment for the chronicle page.
     pub fn chronicle(&mut self, kind: ChronicleKind, rank: u8, tribe: u32, text: String) {
         self.chronicle.push(ChronicleEvent { month: self.month, kind, rank, tribe, text, fallen: Vec::new(), feud: None, battle: None });
@@ -2429,7 +2485,7 @@ impl World {
 
     /// The tribe a sim belongs to right now, the active one included.
     pub fn tribe_of_sim(&self, id: SimId) -> Option<u32> {
-        std::iter::once(&self.tribe).chain(&self.tribes).find(|t| t.members.contains(&id)).map(|t| t.id)
+        std::iter::once(&*self.tribe).chain(&self.tribes).find(|t| t.members.contains(&id)).map(|t| t.id)
     }
 
     pub fn kill(&mut self, id: SimId, cause: DeathCause) {
@@ -2444,6 +2500,7 @@ impl World {
         if !sim.alive {
             return;
         }
+        self.lore.set(None);
         sim.alive = false;
         sim.death = Some(cause);
         sim.died = self.month;
@@ -2533,7 +2590,13 @@ impl World {
 
     /// Make tribe `t` the active one (used by tests and stages).
     pub fn activate(&mut self, t: usize) {
-        std::mem::swap(&mut self.tribe, &mut self.tribes[t]);
+        self.lore.set(None);
+        // Tribes come out and go back without counting as changed, unless something was in between.
+        if self.tribe.changes() != self.swapped_at {
+            self.swapped_at = self.tribe.changes();
+            self.tribes.touch();
+        }
+        std::mem::swap(self.tribe.quietly(), &mut self.tribes.quietly()[t]);
     }
 
     /// Mean ancestry and mean adult kin preference (0..1) of the living, born
@@ -2569,6 +2632,8 @@ impl World {
     }
 
     pub fn step_month(&mut self) {
+        self.stepping = true;
+        bondage::count_held(self);
         if self.month.is_multiple_of(12) {
             self.land.new_year(&mut self.rng);
             disasters::new_year(self);
@@ -2682,6 +2747,8 @@ impl World {
         self.year_hunger.0 += adults.iter().filter(|&&x| x > 0.0).count() as f32 / n;
         self.year_hunger.1 += adults.iter().filter(|&&x| x <= -0.9).count() as f32 / n;
         self.month += 1;
+        self.lore.set(None);
+        self.stepping = false;
     }
 
     /// Record how the active tribe fared this month, by how much land each of

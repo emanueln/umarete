@@ -5308,6 +5308,51 @@ runs in parallel. With the defaults (capacity 300, an 8×8 grid), 50 runs per
 election method for 500 years take a few seconds. A 3,000-capacity world on a
 16×16 grid for 2,000 years (about 3,300 alive in ~150 small tribes) takes about 50 seconds.
 
+Most stages ask something about everybody of everybody, so the cost of a month used to
+grow with the square of a tribe. What keeps that down, without changing any world:
+
+- **What is worked out once for a stage.** Who follows whom (`social::Ranks`,
+  `social::Clients`), who would stand by a boss (`turf::Known`), what buyers have and want
+  (`trade::Glance`), what the land offers the camps (`camp::Country`), what herds go by
+  (`herds::Grazing`) and who holds whom (`bondage::Holdings`) are drawn up by the stage
+  that asks, or as the month begins, and handed down.
+- **What is kept until something changes.** People, tribes, land, crews and warbands sit in
+  `Watched`, which counts every `&mut` anyone takes. `kept` holds what each tribe amounts to
+  in a war, its main camp, stores and hunger, its season, markets, sails and coinage, and
+  drops it as soon as the count moves. So nobody has to remember to clear anything. With
+  debug assertions, as in `cargo test`, every kept value is worked out again when it is
+  used and compared, so one that went stale stops the run.
+- **The cheap question first**, where neither draws random numbers, and the dear one only
+  for whoever is left.
+
+What is kept must come out the same to the last bit, so sums are still added up in the
+same order, and lists that a random draw goes through keep theirs. The fingerprint, the
+output and the `--csv` file are the same as the old build's for all 17 worlds compared.
+
+Old and new build in turn on a Ryzen 5 7600, one core each: seconds of processor time (the
+better of two runs, with other work going on beside them) and billions of instructions,
+which other work doesn't disturb. All but the first with `--farming-tribes 4`:
+
+| People, mean (most) | Switches | Seconds | | Instructions | |
+|---|---|---|---|---|---|
+| 320 (500) | `--seed 3 --years 300` | 11.6 → 8.8 | 1.3× | 88 → 64 | 1.4× |
+| 750 (1,600) | `--seed 2 --years 300` | 28.3 → 18.2 | 1.6× | 211 → 131 | 1.6× |
+| 2,600 (3,100) | `--seed 3 --years 60 --capacity 6000 --population 400` | 21.5 → 13.4 | 1.6× | 159 → 80 | 2.0× |
+| 3,100 (4,200) | `--seed 3 --years 60 --capacity 9000 --population 600 --grid 24` | 25.2 → 13.7 | 1.8× | 223 → 105 | 2.1× |
+| 8,500 (10,500) | `--seed 3 --years 25 --capacity 20000 --population 1500 --grid 24` | 58.7 → 15.2 | 3.9× | 703 → 123 | 5.7× |
+| 7,500 (8,300) | the same for 3 years, while tribes are still huge | 32.8 → 2.4 | 13× | 441 → 20 | 22× |
+
+What went was mostly the part that grew with the square of a tribe, so the gain depends on
+how big tribes are more than on how many people there are: a crowd that has split into a
+hundred tribes gains less than the same crowd in ten. What is left is spread thin. Food, trade
+and war take some 15% of a month each, and no single function takes 5%. It waits for memory
+more than it used to, which is why seconds fell by less than instructions.
+
+Tried without gain: link-time optimisation across all crates, `panic = "abort"`, putting the
+most used fields of `Sim` next to each other, and huge memory pages (2–4%). Months are not
+split over threads, because tribes take their turns one after the other and draw from the
+same streams; `--runs` is what uses more cores.
+
 ## Ideas not built yet
 
 Tracked as [GitHub issues](https://github.com/emanueln/umarete/issues).

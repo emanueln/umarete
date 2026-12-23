@@ -24,7 +24,8 @@ use crate::mining;
 use crate::nobility;
 use crate::physique;
 use crate::politics::{self, Policy};
-use crate::sim::{Project, SimId};
+use crate::sim::{Project, Sim, SimId};
+use crate::social::Clients;
 use crate::specialists;
 use crate::steel;
 use crate::tech::{self, Artifact, Knowledge};
@@ -87,6 +88,15 @@ pub fn sharing(world: &World, members: &[SimId]) -> Vec<SimId> {
     members.iter().map(|&id| sharers(world, &sorted, &leaders, id)).collect()
 }
 
+/// The different ones among some people in order, and which of them each is.
+pub(crate) fn places(keys: &[SimId]) -> (Vec<SimId>, Vec<usize>) {
+    let mut sorted = keys.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let places = keys.iter().map(|k| sorted.binary_search(k).unwrap_or(0)).collect();
+    (sorted, places)
+}
+
 /// Who shares what `id` brings home: their network if it pools, else their
 /// household. `leaders` are those whom any grown-up of the `members` follows.
 fn sharers(world: &World, members: &[SimId], leaders: &[SimId], id: SimId) -> SimId {
@@ -110,13 +120,14 @@ pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
     if !world.cfg.restraint {
         return vec![1.0; members.len()];
     }
-    let season = world.land.season_of(&world.tribe.cells, world.month);
+    let season = world.kept.season(world);
     let keys = sharing(world, members);
     let reserve = RESERVE * disasters::caution(world);
-    let mut shares: std::collections::BTreeMap<SimId, Share> = Default::default();
-    for (&id, &key) in members.iter().zip(&keys) {
+    let (sharers, places) = places(&keys);
+    let mut shares: Vec<Share> = sharers.iter().map(|_| Share::default()).collect();
+    for (&id, &at) in members.iter().zip(&places) {
         let s = world.sim(id);
-        let share = shares.entry(key).or_default();
+        let share = &mut shares[at];
         // Those who live on another's food are counted with whoever feeds them.
         share.need += food::need(world, id) * (1.0 - s.service);
         share.have += s.store + s.grain + (-s.starvation).max(0.0);
@@ -132,16 +143,17 @@ pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
         employers.sort_unstable();
         employers.dedup();
         for e in employers {
-            if let Some(share) = members.iter().position(|&m| m == e).and_then(|i| shares.get_mut(&keys[i])) {
-                share.need += specialists::wage_bill(world, e);
+            if let Some(i) = members.iter().position(|&m| m == e) {
+                shares[places[i]].need += specialists::wage_bill(world, e);
             }
         }
     }
     let chief = world.tribe.chief.filter(|&c| world.sim(c).alive && specialists::chiefdom_active(world));
-    keys.iter()
+    places
+        .iter()
         .zip(members)
-        .map(|(&key, &id)| {
-            let share = &shares[&key];
+        .map(|(&at, &id)| {
+            let (key, share) = (sharers[at], &shares[at]);
             let toils = bondage::toils(world.sim(id));
             if share.hungry || share.reach <= 0.0 || toils && world.sim(id).starvation > 0.0 {
                 return 1.0;
@@ -165,6 +177,13 @@ pub fn heavy_commission_price(world: &World, artifact: Artifact) -> f32 {
     artifact.food_cost(world) + HEAVY_WAGE_PER_MONTH * artifact.work_cost(world)
 }
 
+/// Everyone in the active tribe whom someone might have gear made for, by whom they follow or work for.
+fn served(world: &World) -> Clients {
+    let could = |c: &&Sim| c.alive && c.is_adult() && !c.is_bound(world.month) && !specialists::is_priest(c);
+    let people = world.tribe.members.iter().map(|&id| world.sim(id)).filter(|c| c.patron.or(c.retainer_of).is_some()).filter(could);
+    Clients::new(people.flat_map(|c| [c.patron, c.retainer_of.filter(|&p| c.patron != Some(p))].into_iter().flatten().map(|p| (p, c.id))))
+}
+
 /// Heavy war gear, or metal tools, a patron wants built for themself, then a client: something
 /// the recipient can use, lacks, and isn't already having made, and that there
 /// is someone to make for them. Others get iron where it is cheaper than bronze
@@ -172,6 +191,7 @@ pub fn heavy_commission_price(world: &World, artifact: Artifact) -> f32 {
 fn heavy_commission_want(
     world: &World,
     payer: SimId,
+    clients: &Clients,
     made_for: impl Fn(SimId, Artifact) -> bool,
     pending: &[(SimId, Artifact)],
 ) -> Option<(SimId, Artifact)> {
@@ -192,11 +212,8 @@ fn heavy_commission_want(
     if let Some(a) = tools::first().find(|&a| missing(s, a)) {
         return Some((payer, a));
     }
-    world.tribe.members.iter().copied().find_map(|client| {
+    clients.of(payer).find_map(|client| {
         let c = world.sim(client);
-        if c.patron != Some(payer) && c.retainer_of != Some(payer) || !c.alive || !c.is_adult() || c.is_bound(world.month) || specialists::is_priest(c) {
-            return None;
-        }
         tools::first().find(|&a| missing(c, a)).map(|a| (client, a))
     })
 }
@@ -210,8 +227,8 @@ fn heavy_commission_builder(
     recipient: SimId,
     artifact: Artifact,
     available: &[SimId],
+    followers: &Clients,
 ) -> Option<SimId> {
-    let s = world.sim(payer);
     let qualifies = |id: SimId| {
         let c = world.sim(id);
         available.contains(&id)
@@ -222,13 +239,13 @@ fn heavy_commission_builder(
             && tech::knows(c.knows, artifact.tech())
             && !guilds::on_strike(world, id)
     };
-    skills::best(world, tech::craftsmen(world, s).filter(|&id| qualifies(id)), skills::CRAFTING)
+    tech::craftsman(world, world.sim(payer), followers, qualifies)
 }
 
 /// Every smith with nothing heavy on hand starts on something for someone they
 /// serve, who pays only for materials. Tools they make between other jobs (see
 /// `tools::smith_stage`).
-fn assign_smiths(world: &mut World, members: &[SimId]) {
+fn assign_smiths(world: &mut World, members: &[SimId], clients: &Clients) {
     if !world.cfg.specialists {
         return;
     }
@@ -244,7 +261,7 @@ fn assign_smiths(world: &mut World, members: &[SimId]) {
             if payer == smith || !p.alive || !p.is_adult() || p.is_bound(month) || p.store <= 0.0 || !specialists::serves(world, smith, payer) {
                 return None;
             }
-            let (recipient, artifact) = heavy_commission_want(world, payer, |_, a| !a.is_tool() && tech::knows(s.knows, a.tech()) && steel::affords(world, a, a.food_cost(world), p.store) && mining::can_forge(world, None, s.camp, &[a]), &pending)?;
+            let (recipient, artifact) = heavy_commission_want(world, payer, clients, |_, a| !a.is_tool() && tech::knows(s.knows, a.tech()) && steel::affords(world, a, a.food_cost(world), p.store) && mining::can_forge(world, None, s.camp, &[a]), &pending)?;
             (p.store >= artifact.food_cost(world)).then_some((payer, recipient, artifact))
         };
         let (camp, others) = (s.camp, members.iter().copied().filter(|&p| p != employer));
@@ -262,7 +279,8 @@ fn assign_smiths(world: &mut World, members: &[SimId]) {
 /// themselves or a client. The work is done in free time afterwards.
 fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) {
     let month = world.month;
-    assign_smiths(world, members);
+    let (clients, followers) = (served(world), Clients::of_tribe(world));
+    assign_smiths(world, members, &clients);
     let mut available: Vec<SimId> = Vec::new();
     let mut pending: Vec<(SimId, Artifact)> = Vec::new();
     for (&id, &w) in members.iter().zip(work) {
@@ -303,14 +321,14 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
         // Those who know a craft count on someone being free for it, but a blade
         // is only worth asking for where there is a smith to turn to.
         let smith_for = |recipient: SimId, a: Artifact| {
-            !a.takes_master() || tech::knows(able, a.tech()) && steel::affords(world, a, heavy_commission_price(world, a), p.store) && mining::can_forge(world, None, p.camp, &[a]) && heavy_commission_builder(world, payer, recipient, a, &available).is_some()
+            !a.takes_master() || tech::knows(able, a.tech()) && steel::affords(world, a, heavy_commission_price(world, a), p.store) && mining::can_forge(world, None, p.camp, &[a]) && heavy_commission_builder(world, payer, recipient, a, &available, &followers).is_some()
         };
-        let Some((recipient, artifact)) = heavy_commission_want(world, payer, smith_for, &pending) else { continue };
+        let Some((recipient, artifact)) = heavy_commission_want(world, payer, &clients, smith_for, &pending) else { continue };
         let price = heavy_commission_price(world, artifact);
         if world.sim(payer).store < price {
             continue;
         }
-        let Some(builder) = heavy_commission_builder(world, payer, recipient, artifact, &available) else { continue };
+        let Some(builder) = heavy_commission_builder(world, payer, recipient, artifact, &available, &followers) else { continue };
         let rng = if artifact.is_tool() { &mut world.tools_rng } else { &mut world.rng };
         if !rng.gen_bool(HEAVY_COMMISSION_RATE) {
             continue;
