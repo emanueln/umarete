@@ -4650,6 +4650,60 @@ spare food. A seller takes coin, unless their camp's mean hunger is over 0.05 or
 they are hungry themself, in which case they take food as long as there is any.
 Coin adds to what travellers risk on the road but not to what porters must carry.
 
+### Grain price caps
+
+When a dearth drives grain to at least 1.2× its usual price at a coined people's
+markets and mean hunger there reaches 0.12, their chief may decree a ceiling on
+what anyone may ask for grain at those markets (`pricefix.rs`, `Config::price_fixing`).
+Generous, ambitious and harsh chiefs decree caps most readily, pushed on by the
+hunger and grievance at their markets; kingships (1.3×) and temples (1.2×) lean
+into them, while merchant republics (0.05×) and chiefs who head a merchant house
+(0.08×) hardly ever do. The ceiling runs from 50% to 92% of the going price
+depending on the chief's temper, stays on the books for at least 6 to 18 months,
+and is lifted slowly: only after 6 calm months once the dearth has passed (10% a
+month, twice as fast under a new chief) or 6 months of empty stalls (8% a month,
+slower for stubborn or harsh chiefs; 25% a month under merchant rule).
+
+Nothing in the code scripts shortages; they emerge from what sellers and houses
+do. A private seller compares the legal cap with what grain would fetch at home
+or at an uncapped market within 6 steps (at 85% for haulage), and puts
+`(cap / expected)^elasticity` of their spare store on the legal stall, where
+`elasticity` runs from 0.6 for the generous and loyal up to 3.8 for the greedy.
+A chief who decreed the cap sells from their own granary at the legal price
+(`35% + 65% × generosity` of their spare store). Once the legal stalls run dry,
+hungry buyers with coin either go without or buy from a seller's held-back stock
+**on the sly** at a risk-marked-up price above the free market. Selling above
+the cap risks being caught (3% base plus cohesion, clerks, scribes, governors,
+the chief's presence and up to 4 retainer fighters, scaled by harshness, up to
+65%): whoever is caught loses the deal plus 40% of their remaining withheld
+stock to the chief's store, suffers infamy and grievance, and is beaten where
+custom is 0.45 or harsher. Merchant houses reckon on the legal cap when
+importing into a capped market (unless a greedy, daring master smuggles grain in
+at half-load seizure risk), and may buy grain above the cap in a capped market
+to carry abroad to uncapped ones.
+
+The hungry welcome a decree at first (lower grievance, small prestige for the
+chief) and sour when stalls stand bare; grain holders and merchant houses resent
+a binding cap from the start. Measured across 400-year full-size runs
+(`--farming-tribes 4`) and 700-year small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`):
+
+| World | Decrees (lifted, avg mo) | Sold at cap (by chiefs) | Held back | Sly | Carried abroad | Caught (seized, beaten) | Dearth deaths / 1,000 person-mo (uncapped vs capped vs chief's store) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Small, seed 3 (700 y) | 154 (59, 33) | 7,815 (2,419) | 3,618 | 50 | 3,004 | 14 (37, 2) | 19.49 vs 26.54 vs 26.31 |
+| Small, seed 4 (700 y) | 108 (37, 33) | 6,176 (1,793) | 1,989 | 132 | 2,924 | 22 (33, 0) | 13.22 vs 26.77 vs 26.85 |
+| Full, seed 6 (400 y) | 476 (218, 25) | 10,771 (2,756) | 11,248 | 63 | 1,032 | 41 (63, 33) | 17.47 vs 21.45 vs 20.60 |
+| Full, seed 8 (400 y) | 689 (248, 28) | 22,273 (4,885) | 12,526 | 146 | 2,583 | 98 (139, 62) | 19.10 vs 21.82 vs 19.49 |
+
+Capped dearths see higher starvation overall — partly because chiefs are likelier
+to decree caps during steeper dearths, and partly because sellers withhold grain
+and merchant houses stop importing or carry grain abroad. Where chiefs sell from
+a full granary of their own at the cap, dearth mortality drops back toward the
+uncapped rate. All rolls draw from `World::pricefix_rng`. The report prints a
+`Price caps:` line, the CSV adds five columns (`price_caps`, `price_decrees`,
+`grain_held_back`, `grain_sly`, `grain_seized`), and the live view appends the
+active cap to a market's prices only when one is in force. `--no-price-fixing`
+turns it off completely, leaving worlds byte-identical to without it.
+
 ### Craft guilds
 
 A **craftsman** knows a craft that makes things (or masonry, or weaving), is a smith or has

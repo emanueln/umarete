@@ -9,6 +9,7 @@
 //! and no world. `live.sh` builds the page.
 
 use crate::coin;
+use crate::pricefix;
 use crate::reputation;
 use crate::statecraft;
 use crate::sieges;
@@ -536,7 +537,14 @@ fn prices(world: &World) -> String {
     };
     let all = world.prices.iter().filter(|&(&c, _)| guilds::on(world) && reckons(c));
     let worth = |p: &trade::Prices| if coin::dear(world) { format!(",{:.2}", p.coin) } else { String::new() };
-    list(all, |(c, p)| format!("[{c},{:.2},{:.2},{:.2}{}]", p.grain, p.goods, p.slave, worth(p)))
+    let cap_of = |c: usize, p: &trade::Prices| match pricefix::cap(world, c) {
+        Some(cap) => {
+            let pad = if coin::dear(world) { "" } else { ",0" };
+            format!("{pad},{:.2}", cap * p.coin)
+        }
+        None => String::new(),
+    };
+    list(all, |(c, p)| format!("[{c},{:.2},{:.2},{:.2}{}{}]", p.grain, p.goods, p.slave, worth(p), cap_of(*c, p)))
 }
 
 /// The lie of the land, parcel by parcel: whether they are hexes, how wide and
@@ -940,6 +948,14 @@ mod tests {
                 let name = text(&w.sim(master).name);
                 let told = format!("\"guilds\":[[0,2,{name},{id},0,3,7.5,2,1.2]],\"prices\":[[0,1.50,0.75,1.00,1.00]],");
                 assert!(v.contains(&told), "{v}");
+                // When a grain price cap is decreed on that market, it appears as the sixth entry.
+                w.land.owner[0] = id;
+                w.price_caps.insert(id, pricefix::Decree { by: master, cap: 1.1, cap_usual: 1.1, since: 0, min_months: 6, calm_months: 0, dry_months: 0, legal_sold: 0.0, chief_sold: 0.0, held_back: 0.0, sly_sold: 0.0, fed_buyers: 0, short_buyers: 0, seizures: 0 });
+                assert!(view(&w, 0, 0).contains("\"prices\":[[0,1.50,0.75,1.00,1.00,1.10]],"));
+                w.cfg.price_fixing = false;
+                assert!(view(&w, 0, 0).contains("\"prices\":[[0,1.50,0.75,1.00,1.00]],"));
+                w.cfg.price_fixing = true;
+                w.price_caps.clear();
                 assert!(shown.contains("\"coinage\""), "{shown}");
                 // Where nobody knows coins there is no price to tell of.
                 w.sims.iter_mut().for_each(|s| s.knows = 0);

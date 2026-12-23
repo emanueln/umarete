@@ -25,6 +25,7 @@ use crate::camp;
 use crate::food;
 use crate::guilds::{self, GuildKind};
 use crate::marriage;
+use crate::pricefix;
 use crate::sim::SimId;
 use crate::tabs;
 use crate::trade;
@@ -40,8 +41,8 @@ pub(crate) const WANTS_FOOD: f32 = 0.2;
 const PARTS_WITH: f32 = 0.5;
 const CHIEF_KEEPS: f32 = 1.0;
 /// Hunger from which people buy bread, and months of their own food that nobody sells.
-const BUYS_BREAD: f32 = 0.1;
-const NOT_FOR_SALE: f32 = 2.0;
+pub(crate) const BUYS_BREAD: f32 = 0.1;
+pub(crate) const NOT_FOR_SALE: f32 = 2.0;
 /// Coin for each of its people that a guild keeps in its chest, the share of the rest that
 /// it gives out in a month, and how many parts of it the master has.
 const CHEST: f32 = 0.3;
@@ -199,7 +200,7 @@ pub(crate) fn at_the_door(world: &World, id: SimId) -> f32 {
 // ---- What people take ----
 
 /// What a month of food goes for where someone lives.
-fn price(world: &World, id: SimId) -> f32 {
+pub(crate) fn price(world: &World, id: SimId) -> f32 {
     trade::going(world, world.sim(id).camp).grain.max(0.1)
 }
 
@@ -241,6 +242,9 @@ pub(crate) fn chip_in(world: &mut World, there: &[SimId], sum: f32) {
 pub(crate) fn bread(world: &mut World) {
     if !first(world) {
         return;
+    }
+    if pricefix::capped_tribe(world, world.tribe.id) {
+        return pricefix::bread(world);
     }
     let mut sellers: BTreeMap<usize, SimId> = BTreeMap::new();
     let hungry = |s: &crate::sim::Sim| s.alive && s.starvation > BUYS_BREAD && s.bond.is_none();

@@ -270,6 +270,9 @@ cargo run --release -- --no-coin-first
 # A coin is worth the same everywhere, however few of them there are
 cargo run --release -- --no-dear-coin
 
+# Chiefs never fix the price of grain at their markets
+cargo run --release -- --no-price-fixing
+
 # The land stays as empty as it used to: old sicknesses never get milder and fields take up more room
 cargo run --release -- --no-density
 

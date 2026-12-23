@@ -1,6 +1,7 @@
 //! Text reports and CSV output.
 
 use crate::coin;
+use crate::pricefix;
 use crate::reputation;
 use crate::statecraft;
 use crate::companies;
@@ -130,6 +131,7 @@ pub fn print_run(world: &World) {
     print_statecraft(std::slice::from_ref(world));
     print_reputation(std::slice::from_ref(world));
     print_purses(std::slice::from_ref(world));
+    print_pricefix(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -2028,6 +2030,56 @@ fn print_purses(worlds: &[World]) {
     }
 }
 
+/// Grain price caps decreed by chiefs in dearths, and what became of them.
+fn print_pricefix(worlds: &[World]) {
+    if !worlds.iter().any(pricefix::on) {
+        return;
+    }
+    let each = |f: &dyn Fn(&pricefix::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.pricefix) as u64).sum::<u64>();
+    let sum = |f: &dyn Fn(&pricefix::Tally) -> f32| worlds.iter().map(|w| f(&w.stats.pricefix) as f64).sum::<f64>();
+    let decrees = each(&|t| t.decrees);
+    let lifted = each(&|t| t.lifted);
+    let months = each(&|t| t.months);
+    let active: u32 = worlds.iter().map(pricefix::active_count).sum();
+    let avg_dur = if decrees > 0 { months as f64 / decrees as f64 } else { 0.0 };
+    println!(
+        "Price caps: {decrees} decreed ({lifted} lifted, {active} now, {avg_dur:.0} months on average); {:.0} months of grain sold at the cap ({:.0} from chiefs' stores), {:.0} held back, {:.0} sold on the sly and {:.0} carried abroad; {} caught ({:.0} seized, {} beaten); buyers {} legal, {} sly, {} empty-handed",
+        sum(&|t| t.legal_sold),
+        sum(&|t| t.chief_sold),
+        sum(&|t| t.held_back),
+        sum(&|t| t.sly_sold),
+        sum(&|t| t.carried_abroad),
+        each(&|t| t.caught),
+        sum(&|t| t.seized),
+        each(&|t| t.beatings),
+        each(&|t| t.buyers_legal),
+        each(&|t| t.buyers_sly),
+        each(&|t| t.buyers_empty),
+    );
+    let dm0 = each(&|t| t.dearth_months[0]);
+    let dm1 = each(&|t| t.dearth_months[1]);
+    if dm0 > 0 || dm1 > 0 {
+        let rate = |k: usize| {
+            let pop: u64 = worlds.iter().map(|w| w.stats.pricefix.dearth_people[k]).sum();
+            let deaths = each(&|t| t.dearth_deaths[k]);
+            if pop > 0 { 1000.0 * deaths as f64 / pop as f64 } else { 0.0 }
+        };
+        let gran_pop: u64 = worlds.iter().map(|w| w.stats.pricefix.granary_people).sum();
+        let gran_deaths = each(&|t| t.granary_deaths);
+        let gran_m = each(&|t| t.granary_months);
+        let gran = if gran_m > 0 && gran_pop > 0 {
+            format!("; {:.2}/1,000 in {gran_m} capped dearth-months where the chief sold from their own store", 1000.0 * gran_deaths as f64 / gran_pop as f64)
+        } else {
+            String::new()
+        };
+        println!(
+            "  Starvation in dearths: {:.2}/1,000 person-months without a cap ({dm0} tribe-months) vs {:.2}/1,000 under a cap ({dm1} tribe-months){gran}",
+            rate(0),
+            rate(1)
+        );
+    }
+}
+
 /// Who was honest and who wasn't, and what it got them, over whole runs.
 fn print_reputation(worlds: &[World]) {
     if !worlds.iter().any(reputation::on) {
@@ -2311,6 +2363,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_statecraft(worlds);
     print_reputation(worlds);
     print_purses(worlds);
+    print_pricefix(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -3131,6 +3184,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
     }
+    let capped = worlds.iter().any(pricefix::on);
+    if capped {
+        write!(out, ",price_caps,price_decrees,grain_held_back,grain_sly,grain_seized")?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3298,6 +3355,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;
+            }
+            if capped {
+                write!(out, ",{},{},{:.1},{:.1},{:.1}", y.price_caps, y.price_decrees, y.grain_held_back, y.grain_sly, y.grain_seized)?;
             }
             writeln!(out)?;
         }

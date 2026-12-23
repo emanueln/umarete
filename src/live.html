@@ -241,7 +241,7 @@ const HOUSES=['craft guild','scribal order','merchant house','slavers’ guild']
 const deeds=([,kind,,,,,,deals,profit])=>[deals&&(kind===2?some(deals,'journey'):kind===1?some(deals,'lesson')+' shared':some(deals,'deal')),kind>1&&deals&&`${profit<0?'lost':'made'} ${coins(Math.abs(profit))}`].filter(Boolean).join(', ');
 /* Who has their seat on a parcel, and what things go for at its market. */
 function seats(c){const here=w.guilds.filter(h=>h[4]===c).map(([,kind,master,,,size])=>`${esc(master)}’s ${HOUSES[kind]} (${some(size,'member')})`),price=w.prices.find(p=>p[0]===c);
- return (here.length?`. Seat of ${here.join(', ')}`:'')+(price?`. Prices next to the usual: grain ${price[1].toFixed(2)}×, goods ${price[2].toFixed(2)}×, slaves ${price[3].toFixed(2)}×`+(price[4]?`. A coin buys ${price[4].toFixed(1)}× as much as usual`:''):'')}
+ return (here.length?`. Seat of ${here.join(', ')}`:'')+(price?`. Prices next to the usual: grain ${price[1].toFixed(2)}×${price[5]?` (capped at ${price[5].toFixed(2)}×)`:''}, goods ${price[2].toFixed(2)}×, slaves ${price[3].toFixed(2)}×`+(price[4]?`. A coin buys ${price[4].toFixed(1)}× as much as usual`:''):'')}
 /* A tribe's guilds, counted and told one by one, and all the coin it holds. */
 /* What is said of a guild or house, or of someone who sells things. */
 const repute=n=>[n[3]>=.6?'a very good name':n[3]>=.2?'a good name':n[3]<=-.45?'a ruined name':n[3]<=-.15?'a bad name':'',n[6]?some(n[6],'written complaint')+(n[7]?`, ${some(n[7],'messenger')} scorned`:''):'',n[9]?some(n[9],'people')+(n[9]===1?' buys':' buy')+' nothing from them':''].filter(Boolean).join(', '),named=g=>{const n=w.names.find(n=>n[0]===g);return n?repute(n):''};
