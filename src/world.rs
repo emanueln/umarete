@@ -27,7 +27,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{affairs, ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{affairs, ancestors, avengers, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -61,6 +61,7 @@ const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
 const REPUTATION_STREAM: u64 = 0x5eed_9e90;
+const FEUD_STREAM: u64 = 0x5eed_fe0d;
 const STATECRAFT_STREAM: u64 = 0x5eed_57a7;
 const COMPANIES_STREAM: u64 = 0x5eed_c09a;
 const PIRACY_STREAM: u64 = 0x5eed_9a1e;
@@ -326,6 +327,9 @@ pub struct Config {
     /// Whether the land gets about as full as it was in every age: old sicknesses grow milder, fewer small
     /// children die, and fields take up less room and bring in more (see `density`).
     pub density: bool,
+    /// Whether kin go together for whoever has killed too many who came for them alone, or
+    /// think better of it (see `avengers`). Needs crime.
+    pub feud_parties: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -550,6 +554,7 @@ impl Config {
             estates: false,
             coin_first: false,
             density: false,
+            feud_parties: false,
         }
     }
 }
@@ -574,7 +579,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, feud_parties: false, ..self }
     }
 }
 
@@ -674,6 +679,7 @@ impl Default for Config {
             estates: true,
             coin_first: true,
             density: true,
+            feud_parties: true,
         }
     }
 }
@@ -952,6 +958,10 @@ pub struct YearSnapshot {
     pub feasts: u32,
     pub tavern_loans: f32,
     pub owed_to_taverns: f32,
+    /// Avengers who fell going alone, parties of them, and times too few came, so far (see `avengers`).
+    pub fell_alone: u32,
+    pub avenging_parties: u32,
+    pub avengers_waited: u32,
     /// How warm it is where people live, in degrees, how far most are made for the
     /// cold, and how many degrees they are from what suits them, on average; and the
     /// food burnt on that, and on keeping children warm, so far (see `climate`).
@@ -1251,6 +1261,8 @@ pub struct Stats {
     pub tools: tools::Tally,
     /// Murders for gain, people carried off, vices and the slavers' trade.
     pub murder: murder::Tally,
+    /// Kin who went together to avenge someone, and those who thought better of it.
+    pub avengers: avengers::Tally,
     pub kidnap: kidnap::Tally,
     pub vice: vice::Tally,
     pub slavers: slavers::Tally,
@@ -1724,6 +1736,8 @@ pub struct World {
     pub climate_rng: ChaCha8Rng,
     /// Who cheats, who finds out and what comes of it (see `reputation`).
     pub reputation_rng: ChaCha8Rng,
+    /// Who comes along to avenge someone, and how it goes (see `avengers`).
+    pub feud_rng: ChaCha8Rng,
     /// Who rules how, and who swears what to whom (see `statecraft`).
     pub statecraft_rng: ChaCha8Rng,
     /// Who takes a company into their pay, and what it does without (see `companies`).
@@ -1822,6 +1836,8 @@ pub struct World {
     /// fought right now, with the side that struck.
     pub feuds: Vec<violence::Feud>,
     pub feud_now: Option<(usize, usize)>,
+    /// How many who came for them over blood each has killed.
+    pub felled: std::collections::BTreeMap<SimId, u32>,
     /// Every reign: the tribe, the chief, and the months it began and ended.
     pub reigns: Vec<(u32, SimId, u32, Option<u32>)>,
     /// Who held each parcel at the end of each year.
@@ -1930,6 +1946,7 @@ impl World {
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
             reputation_rng: ChaCha8Rng::seed_from_u64(seed ^ REPUTATION_STREAM),
+            feud_rng: ChaCha8Rng::seed_from_u64(seed ^ FEUD_STREAM),
             statecraft_rng: ChaCha8Rng::seed_from_u64(seed ^ STATECRAFT_STREAM),
             companies_rng: ChaCha8Rng::seed_from_u64(seed ^ COMPANIES_STREAM),
             piracy_rng: ChaCha8Rng::seed_from_u64(seed ^ PIRACY_STREAM),
@@ -1976,6 +1993,7 @@ impl World {
             chronicle: Vec::new(),
             feuds: Vec::new(),
             feud_now: None,
+            felled: Default::default(),
             borders: Vec::new(),
             reigns: Vec::new(),
             invented_by_tribe: Default::default(),
@@ -3339,6 +3357,9 @@ impl World {
             work_food: self.stats.physique.food() as f32,
             feasts: self.stats.brewing.feasts,
             tavern_loans: self.stats.tabs.lent,
+            fell_alone: self.stats.avengers.fell_alone,
+            avenging_parties: self.stats.avengers.parties,
+            avengers_waited: self.stats.avengers.waited,
             owed_to_taverns: self.tabs.iter().fold(0.0, |all, t| all + t.owed),
         });
         self.year_hunger = (0.0, 0.0);
