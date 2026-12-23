@@ -6,11 +6,16 @@
 //! one thinks again. The proud, the old and the highborn take longer to.
 //!
 //! From then on they call the kin together: everybody who mourns the same dead, cousins,
-//! clients, friends and warband fellows. They reckon up who would stand by the other
-//! side, guards and sworn men too, and go only if enough of them turn up. If not, they
-//! ask a judge to end it, or the other side for blood money, or pay somebody to see to
-//! it in the dark. If there is nothing for it they wait, and it weighs on them less
-//! with every month they do.
+//! clients, friends and warband fellows. They reckon up who they can see would stand by
+//! the other side, kin, guards and sworn men, and go only if enough of them turn up. If
+//! not, they ask a judge to end it, or the other side for blood money, or pay somebody
+//! to see to it in the dark. If there is nothing for it they wait, and it weighs on them
+//! less with every month they do.
+//!
+//! The other side knows by then that they are hunted. When an armed party shows up, more
+//! turn out than could be seen: cousins, friends, their own people in the feud and their
+//! clients, and the whole camp if the party came from outside it. Each side puts its
+//! strongest in front.
 //!
 //! Everything here draws from `World::feud_rng`, but for trials and murders.
 
@@ -53,6 +58,9 @@ const COUSIN: f32 = 0.6;
 const CLIENT: f32 = 0.5;
 const FRIEND: f32 = 0.4;
 const SWORN: f32 = 0.7;
+/// How readily those of the same camp turn out when a party comes from outside it, next
+/// to how loyal they are.
+const NEIGHBOUR: f32 = 0.2;
 /// Chance that a guard is there, and how much less often those are who live in another camp.
 const ON_GUARD: f32 = 0.9;
 const ELSEWHERE: f32 = 0.5;
@@ -83,6 +91,9 @@ pub struct Tally {
     pub won: u32,
     pub people: u32,
     pub largest: u32,
+    /// Everybody who stood against them, those they came for included, and the most at once.
+    pub stood: u32,
+    pub most_stood: u32,
     /// Those they came for who were killed, and others who fell beside them.
     pub killed: u32,
     pub beside: u32,
@@ -190,14 +201,16 @@ fn likeliest(mut side: Side) -> Side {
     side
 }
 
+/// How much the blood of one side of a feud, or a death at `against`'s hands, weighs on someone.
+fn weighs(world: &World, x: SimId, against: Option<SimId>, side: Option<(usize, usize)>) -> f32 {
+    let same = |g: &&Grudge| violence::over_blood(g) && (against == Some(g.against) || g.feud.is_some() && g.feud == side);
+    world.sim(x).grudges.iter().filter(same).map(|g| g.weight).fold(0.0, f32::max)
+}
+
 /// Those someone could call on to go for `target`.
 fn callable(world: &World, id: SimId, target: SimId, grudge: &Grudge, from: &[SimId], w: Ways) -> Side {
-    let ours = grudge.feud;
     // How much it weighs on someone themselves.
-    let mourns = |x: SimId| {
-        let same = |g: &&Grudge| violence::over_blood(g) && (g.against == grudge.against || g.feud.is_some() && g.feud == ours);
-        world.sim(x).grudges.iter().filter(same).map(|g| g.weight).fold(0.0, f32::max)
-    };
+    let mourns = |x: SimId| weighs(world, x, Some(grudge.against), grudge.feud);
     let comes = |x: SimId| {
         let s = world.sim(x);
         let loyal = s.t(Trait::Loyalty) / 100.0 * w.solidarity;
@@ -217,13 +230,54 @@ fn callable(world: &World, id: SimId, target: SimId, grudge: &Grudge, from: &[Si
     likeliest(able(world, id, target, from, w).into_iter().map(comes).collect())
 }
 
-/// Those who would stand by someone when avengers come for them.
+/// Those who can be seen to stand by someone when avengers come for them.
 fn guarded(world: &World, target: SimId, id: SimId, from: &[SimId], w: Ways) -> Side {
     let stands = |x: SimId| {
         let near = if camp::same(world, x, target) { 1.0 } else { ELSEWHERE };
         (x, (near * stands_by(world, x, target, w)).min(1.0))
     };
     likeliest(able(world, target, id, from, w).into_iter().map(stands).collect())
+}
+
+/// Those who do turn out when the avengers `party` comes for `target`: whoever could be seen
+/// to stand by them, and, once blood has made them wary, whoever the alarm brings.
+fn rallied(world: &World, target: SimId, party: &[SimId], grudge: &Grudge, from: &[SimId], w: Ways) -> Side {
+    let id = party[0];
+    let feud = grudge.feud.filter(|&(f, _)| world.feuds[f].ended.is_none());
+    let wary = feud.is_some() || world.felled.contains_key(&target);
+    // Their own side of the feud, and whether the party is from outside the camp.
+    let theirs = feud.map(|(f, s)| (f, 1 - s));
+    let outside = !camp::same(world, id, target);
+    let mourns = |x: SimId| weighs(world, x, None, theirs);
+    let comes = |x: SimId| {
+        let s = world.sim(x);
+        let near = if camp::same(world, x, target) { 1.0 } else { ELSEWHERE };
+        let mut chance = stands_by(world, x, target, w);
+        if wary {
+            let loyal = s.t(Trait::Loyalty) / 100.0 * w.solidarity;
+            let mut alarm = MOURNS * mourns(x);
+            if cousins(world, x, target) {
+                alarm = alarm.max(COUSIN * loyal * (0.25 + 0.75 * social::kin_bias(s)));
+            }
+            if s.gift_partners.iter().any(|g| g.partner == target) {
+                alarm = alarm.max(FRIEND * loyal);
+            }
+            if s.patron.is_some_and(|p| p != id && world.sim(p).alive && mourns(p) > 0.0) {
+                alarm = alarm.max(CLIENT * loyal);
+            }
+            if outside && camp::same(world, x, target) {
+                alarm = alarm.max(NEIGHBOUR * loyal);
+            }
+            chance = chance.max(alarm * (1.0 - crime::bond(world, x, id)));
+        }
+        (x, (near * chance).min(1.0))
+    };
+    // Nobody stands against their own kin, or against those they mourn with.
+    let torn = |x: SimId| {
+        party.iter().any(|&p| p == x || social::close_kin(world.sim(x), world.sim(p)))
+            || weighs(world, x, Some(target), grudge.feud) > 0.0
+    };
+    likeliest(able(world, target, id, from, w).into_iter().filter(|&x| !torn(x)).map(comes).collect())
 }
 
 fn power(world: &World, x: SimId, w: Ways) -> f32 {
@@ -251,8 +305,9 @@ pub(crate) fn call(world: &mut World, id: SimId, target: SimId, grudge: Grudge, 
         // They look round at who came.
         let all = world.sim(id).combat_power(world) + with.iter().map(|&x| power(world, x, w)).sum::<f32>();
         if !with.is_empty() && all >= least * against {
-            let beside = turn_up(world, &guard);
-            fight(world, (id, target, grudge), (&with, w), (&beside, v), ours, home);
+            let party: Vec<SimId> = std::iter::once(id).chain(with.iter().copied()).collect();
+            let beside = turn_up(world, &rallied(world, target, &party, &grudge, theirs, v));
+            fight(world, (id, target, grudge), (&party, w), (&beside, v), ours, home);
             return true;
         }
     }
@@ -261,21 +316,21 @@ pub(crate) fn call(world: &mut World, id: SimId, target: SimId, grudge: Grudge, 
 }
 
 /// A party goes for `target`, and whoever stands by them.
-fn fight(world: &mut World, (id, target, grudge): (SimId, SimId, Grudge), (with, w): (&[SimId], Ways), (beside, v): (&[SimId], Ways), adults: &[SimId], home: bool) {
-    let party: Vec<SimId> = std::iter::once(id).chain(with.iter().copied()).collect();
+fn fight(world: &mut World, (id, target, grudge): (SimId, SimId, Grudge), (party, w): (&[SimId], Ways), (beside, v): (&[SimId], Ways), adults: &[SimId], home: bool) {
     let (f, s) = violence::take_up(world, id, target, grudge);
-    for &x in &party {
+    for &x in party {
         world.sim_mut(x).attacks += 1;
     }
-    // The strongest goes first.
+    // The strongest of each side goes first.
+    let defenders: Vec<SimId> = std::iter::once(target).chain(beside.iter().copied()).collect();
+    let held_by = |x: SimId| if x == target { world.sim(x).combat_power(world) } else { power(world, x, v) };
     let man = party.iter().copied().max_by(|&x, &y| power(world, x, w).total_cmp(&power(world, y, w)).then(y.cmp(&x))).unwrap_or(id);
-    let (own, other) = (
-        party.iter().filter(|&&x| x != man).map(|&x| power(world, x, w)).sum::<f32>(),
-        beside.iter().map(|&x| power(world, x, v)).sum::<f32>(),
-    );
+    let champion = defenders.iter().copied().max_by(|&x, &y| held_by(x).total_cmp(&held_by(y)).then(y.cmp(&x))).unwrap_or(target);
+    let (strength, first) = (defenders.iter().map(|&x| held_by(x)).sum::<f32>(), held_by(champion));
+    let own = party.iter().filter(|&&x| x != man).map(|&x| power(world, x, w)).sum::<f32>();
     let roll = |power: f32| power / politics::POWER_PER_ROLL_BONUS;
-    let held = combat::duel_with_backing(&world.sims[target as usize], roll(other), &world.sims[man as usize], roll(own), &mut world.feud_rng);
-    let (own, other) = (own + power(world, man, w), other + world.sim(target).combat_power(world));
+    let held = combat::duel_with_backing(&world.sims[champion as usize], roll(strength - first), &world.sims[man as usize], roll(own), &mut world.feud_rng);
+    let (own, other) = (own + power(world, man, w), strength);
     let risk = |against: f32, lost: bool| (BLOODY * against / (own + other).max(1.0) * if lost { ROUTED } else { 1.0 }) as f64;
     let (our_risk, their_risk) = (risk(other, held), risk(own, !held));
 
@@ -284,7 +339,6 @@ fn fight(world: &mut World, (id, target, grudge): (SimId, SimId, Grudge), (with,
     let dead_ours: Vec<SimId> = party.iter().copied().filter(|_| world.feud_rng.gen_bool(our_risk)).collect();
     let dead_theirs: Vec<SimId> = beside.iter().copied().filter(|_| world.feud_rng.gen_bool(their_risk)).collect();
     // Whoever is killed was killed by someone on the other side, and their kin know by whom.
-    let defenders: Vec<SimId> = std::iter::once(target).chain(beside.iter().copied()).collect();
     world.feud_now = Some((f, 1 - s));
     for &x in &dead_ours {
         let by = defenders[maths::pick(&mut world.feud_rng, defenders.len())];
@@ -304,6 +358,9 @@ fn fight(world: &mut World, (id, target, grudge): (SimId, SimId, Grudge), (with,
     } else if !held {
         world.sim_mut(target).beaten_until = world.month + 1 + crime::BEATEN_MONTHS;
         violence::resent(world, target, hand, violence::BEATEN, Cause::Beaten);
+        if champion != target && world.sim(champion).alive {
+            world.sim_mut(champion).beaten_until = world.month + 1 + crime::BEATEN_MONTHS;
+        }
     } else if world.sim(man).alive {
         world.sim_mut(man).beaten_until = world.month + 1 + crime::BEATEN_MONTHS;
     }
@@ -314,12 +371,15 @@ fn fight(world: &mut World, (id, target, grudge): (SimId, SimId, Grudge), (with,
     t.won += !held as u32;
     t.people += party.len() as u32;
     t.largest = t.largest.max(party.len() as u32);
+    t.stood += 1 + beside.len() as u32;
+    t.most_stood = t.most_stood.max(1 + beside.len() as u32);
     t.killed += killed as u32;
     t.beside += dead_theirs.len() as u32;
     t.fell_together += dead_ours.len() as u32;
 
     let whose = if let Cause::Killed(d) = grudge.cause { d } else { world.feuds[f].sides[s] };
-    let text = told((party.len(), dead_ours.len()), whose, target, (beside.len(), dead_theirs.len()), held, killed);
+    let front = (champion != target).then_some(champion);
+    let text = told((party.len(), dead_ours.len()), whose, target, (beside.len(), dead_theirs.len(), front), held, killed);
     let tribe = world.sim(id).tribe;
     let rank = if killed || !dead_ours.is_empty() || !dead_theirs.is_empty() { 2 } else { 1 };
     world.chronicle_battle(mark, ChronicleKind::Feud, rank, tribe, text, None);
@@ -327,7 +387,7 @@ fn fight(world: &mut World, (id, target, grudge): (SimId, SimId, Grudge), (with,
 
     if !held {
         // Everyone who came has had their share of it.
-        for &x in &party {
+        for &x in party {
             for g in world.sim_mut(x).grudges.iter_mut().filter(|g| g.against == grudge.against) {
                 g.weight *= if killed { 0.0 } else { violence::VENTED };
             }
@@ -340,13 +400,15 @@ fn fight(world: &mut World, (id, target, grudge): (SimId, SimId, Grudge), (with,
 }
 
 /// How the chronicle tells of it.
-fn told((came, fell): (usize, usize), whose: SimId, target: SimId, (beside, beside_fell): (usize, usize), held: bool, killed: bool) -> String {
+fn told((came, fell): (usize, usize), whose: SimId, target: SimId, (beside, beside_fell, front): (usize, usize, Option<SimId>), held: bool, killed: bool) -> String {
     let y = person(target);
     let count = |n: usize| if n == 1 { "one".to_string() } else { n.to_string() };
     let mut text = format!("{came} of the kin of {} came for {y}", person(whose));
+    let led = front.map_or_else(String::new, |c| format!(", {} in front", person(c)));
     text += &match (held, beside) {
         (true, 0) => ", who fought them off alone".to_string(),
-        (true, n) => format!(", who fought them off with {} more", count(n)),
+        (true, n) if n + 1 >= came => format!(", but {} had turned out to stand by them{led}, and beat them off", count(n)),
+        (true, n) => format!(", who fought them off with {} more{led}", count(n)),
         (false, 0) if killed => " and killed them".to_string(),
         (false, n) if killed => format!(" and the {} who stood by them, and killed {y}", count(n)),
         (false, 0) => " and left them beaten".to_string(),
@@ -555,5 +617,88 @@ mod tests {
         // Half of what there is, though more is owed.
         let (how, store, _) = ended(false);
         assert_eq!((how, store), (FeudEnd::Paid, 10.0));
+    }
+
+    #[test]
+    fn the_hunted_have_more_round_them_than_can_be_seen() {
+        let (mut w, m, _) = wronged(1, true, 0.9);
+        w.cfg.camps = true;
+        for &x in &m {
+            w.sim_mut(x).camp = 0;
+        }
+        // A cousin of the target's, a gift partner and a neighbour who is nothing to them.
+        let (cousin, friend, neighbour) = (m[11], m[12], m[13]);
+        (w.sim_mut(m[1]).mother, w.sim_mut(cousin).mother) = (Some(m[14]), Some(m[15]));
+        (w.sim_mut(m[14]).mother, w.sim_mut(m[15]).mother) = (Some(m[16]), Some(m[16]));
+        w.sim_mut(friend).gift_partners.push(crate::exchange::Gift { partner: m[1], balance: 0.0 });
+        let v = ways(&w, m[1]);
+        let turns_out = |w: &World, g: &Grudge| -> Vec<SimId> { rallied(w, m[1], &[m[0], m[3]], g, &m, v).iter().map(|x| x.0).collect() };
+        let g = w.sim(m[0]).grudges[0];
+        let quiet = turns_out(&w, &g);
+        assert!(![cousin, friend, neighbour].iter().any(|x| quiet.contains(x)), "{quiet:?}");
+        // Once somebody has fallen going for them, they are on their guard.
+        w.felled.insert(m[1], 2);
+        let wary = turns_out(&w, &g);
+        assert!(wary.contains(&cousin) && wary.contains(&friend) && !wary.contains(&neighbour), "{wary:?}");
+        // Neighbours turn out too when the party comes from another camp.
+        w.sim_mut(m[0]).camp = 1;
+        let outside = turns_out(&w, &g);
+        assert!(outside.contains(&neighbour), "{outside:?}");
+        // Nobody stands against their own party or those they mourn with, but the other side of the feud does.
+        assert!(![m[0], m[3], m[4]].iter().any(|x| outside.contains(x)), "{outside:?}");
+        w.felled.clear();
+        let (f, _) = violence::take_up(&mut w, m[0], m[1], g);
+        violence::resent(&mut w, m[17], m[0], 0.9, Cause::Beaten);
+        w.sim_mut(m[17]).grudges[0].feud = Some((f, 1));
+        let g = w.sim(m[0]).grudges[0];
+        assert!(turns_out(&w, &g).contains(&m[17]));
+        // Avengers only reckon with those they can see.
+        let seen = guarded(&w, m[1], m[0], &m, v);
+        assert!(![cousin, friend, neighbour, m[17]].iter().any(|&x| seen.iter().any(|s| s.0 == x && s.1 > 0.0)), "{seen:?}");
+    }
+
+    #[test]
+    fn the_strongest_of_those_standing_by_goes_in_front() {
+        let mut told = 0;
+        for seed in 0..40 {
+            let (mut w, m, g) = wronged(seed, true, 0.9);
+            let guard = m[10];
+            (w.sim_mut(guard).retainer_of, w.sim_mut(guard).role) = (Some(m[1]), Some(specialists::Role::Fighter));
+            for t in [Trait::Strength, Trait::Dexterity, Trait::Constitution] {
+                w.sim_mut(guard).traits.set(t, 100.0);
+            }
+            if call(&mut w, m[0], m[1], g, &m, &m, true) {
+                let here = w.chronicle.iter().find(|e| e.text.contains("of the kin of")).expect("told");
+                told += here.text.contains(&format!("{} in front", person(guard))) as u32;
+            }
+        }
+        assert!(told > 10, "{told}");
+    }
+
+    #[test]
+    fn a_camp_that_is_roused_beats_off_more_of_them() {
+        // The mourners come from the target's own camp, or from the next one over.
+        let won = |outsiders: bool| {
+            let (mut won, mut parties) = (0, 0);
+            for seed in 0..200 {
+                let (mut w, m, g) = wronged(seed, true, 0.9);
+                w.cfg.camps = true;
+                for (i, &x) in m.iter().enumerate() {
+                    w.sim_mut(x).camp = (outsiders && (i == 0 || (3..9).contains(&i))) as usize;
+                }
+                w.felled.insert(m[1], 2);
+                // A close-knit people: the neighbours don't look the other way.
+                w.tribe.cohesion = 1.0;
+                for &x in &m[9..] {
+                    w.sim_mut(x).traits.set(Trait::Loyalty, 100.0);
+                }
+                call(&mut w, m[0], m[1], g, &m, &m, true);
+                won += w.stats.avengers.won;
+                parties += w.stats.avengers.parties;
+            }
+            won as f32 / parties.max(1) as f32
+        };
+        let (at_home, abroad) = (won(false), won(true));
+        assert!(at_home > 0.75 && abroad < at_home - 0.2 && abroad > 0.2, "{at_home} {abroad}");
     }
 }
