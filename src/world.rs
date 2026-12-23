@@ -1,5 +1,6 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
+use crate::market;
 use crate::density;
 use crate::reputation;
 use crate::statecraft;
@@ -326,6 +327,8 @@ pub struct Config {
     pub coin_first: bool,
     /// Whether a coin buys more where there are few of them, which draws merchants there (see `coin`).
     pub dear_coin: bool,
+    /// Whether each kind of thing has a price of its own at each market, by who wants it and who has it (see `market`).
+    pub real_prices: bool,
     /// Whether the land gets about as full as it was in every age: old sicknesses grow milder, fewer small
     /// children die, and fields take up less room and bring in more (see `density`).
     pub density: bool,
@@ -556,6 +559,7 @@ impl Config {
             estates: false,
             coin_first: false,
             dear_coin: false,
+            real_prices: false,
             density: false,
             feud_parties: false,
         }
@@ -582,7 +586,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, feud_parties: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, feud_parties: false, ..self }
     }
 }
 
@@ -682,6 +686,7 @@ impl Default for Config {
             estates: true,
             coin_first: true,
             dear_coin: true,
+            real_prices: true,
             density: true,
             feud_parties: true,
         }
@@ -1279,6 +1284,7 @@ pub struct Stats {
     pub climate: climate::Tally,
     pub reputation: reputation::Tally,
     pub coin: coin::Tally,
+    pub market: market::Tally,
     pub statecraft: statecraft::Tally,
     pub companies: companies::Tally,
     pub piracy: piracy::Tally,
@@ -1829,6 +1835,9 @@ pub struct World {
     pub noble_houses: Vec<nobility::NobleHouse>,
     /// What things go for at each market, next to what they usually do.
     pub prices: std::collections::BTreeMap<usize, trade::Prices>,
+    /// What each kind of thing goes for at each market, and the market each camp goes by (see `market`).
+    pub rates: std::collections::BTreeMap<usize, market::Rates>,
+    pub market_of: std::collections::BTreeMap<usize, usize>,
     /// The founding tribes, and the year two of their lines first shared a border.
     pub founders: Vec<Founder>,
     pub first_contact: Option<u32>,
@@ -1990,6 +1999,8 @@ impl World {
             guilds: Vec::new(),
             noble_houses: Vec::new(),
             prices: Default::default(),
+            rates: Default::default(),
+            market_of: Default::default(),
             founders: Vec::new(),
             first_contact: None,
             month: 0,

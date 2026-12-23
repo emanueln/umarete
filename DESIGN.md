@@ -4627,6 +4627,34 @@ reckoned at a coin for a month of food.
 The live view tells what a coin buys at each market, and the report where it buys most and least.
 `--no-dear-coin` turns it off.
 
+### What each kind of thing goes for
+
+With `Config::real_prices` each kind of thing has a price of its own at each market (`market`): what people make,
+wool, beer, plain and dyed cloth, each kind of animal, and ore and salt. It is a rate on what the thing usually
+costs, which is what it takes to make (`trade::price` and its like). Camps go by the prices of the nearest market
+within 4 steps, and by the usual ones where there is none.
+
+Nobody works out what the rate ought to be. Each month, with `W` the camps of a market that want a thing and don't
+have it and `H` those that have it to sell:
+
+`rate = (rate + 0.02 × (1 - rate)) × (1 + 0.12 × (W - H) / max(W + H, 1))`, between 0.3 and 4
+
+What nobody has ever brought to any market has no price to move. The rest is what people do about it:
+
+- **Buyers** do without what goes for more than `1 + ambition / 100 + 1.5 × min(means / 20, 1)` times the usual,
+  `means` being the spare food and the coin of whoever pays. Then they no longer count as wanting it, which is what
+  keeps it from getting dearer.
+- **Makers** make what gains most for each month's work first, and nothing that fetches less than its food and 0.35
+  for each month of work (one at least). Then nobody has it to sell, and it gets dearer again.
+- **Masters** of the crafts that are handed down (`tech::caste_target`) want as many to follow them as their wares
+  are dear: 0.5 to 2.5 times as many.
+- **Merchant houses** pay what a thing goes for where they buy it and get what it goes for where they sell it. The
+  fixed 0.8 and 1.3 on ore, beer and cloth are gone, and so is the one price for all goods below (it stays at 1).
+  A house looks for the two places furthest apart, and what it brings makes them less so.
+
+It makes no rolls. The report tells what is dearest and cheapest and how much that differs from market to market,
+and the live view the same for each market. `--no-real-prices` turns it off.
+
 ### Prices
 
 Each market keeps three prices next to the usual (1.0): **grain**, **goods** and

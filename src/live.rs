@@ -8,6 +8,7 @@
 //! (`chronicle::data`), and `--chronicle` writes that same page with a history in it
 //! and no world. `live.sh` builds the page.
 
+use crate::market;
 use crate::coin;
 use crate::reputation;
 use crate::statecraft;
@@ -526,7 +527,8 @@ fn guild_list(world: &World) -> String {
 }
 
 /// What things go for at each market, next to the usual, as `[parcel, grain,
-/// goods, slaves]`. Only coins make them differ, so a market is left out unless
+/// goods, slaves]`, what a coin buys, and what is dearest and cheapest there
+/// (see `market`). Only coins make them differ, so a market is left out unless
 /// its people or their neighbours know them.
 fn prices(world: &World) -> String {
     let coined = |t: usize| guilds::tribe_has_coinage(world, &world.tribes[t]);
@@ -535,8 +537,21 @@ fn prices(world: &World) -> String {
         here.into_iter().any(|t| coined(t) || intertribal::neighbours_of(world, t).into_iter().any(coined))
     };
     let all = world.prices.iter().filter(|&(&c, _)| guilds::on(world) && reckons(c));
-    let worth = |p: &trade::Prices| if coin::dear(world) { format!(",{:.2}", p.coin) } else { String::new() };
-    list(all, |(c, p)| format!("[{c},{:.2},{:.2},{:.2}{}]", p.grain, p.goods, p.slave, worth(p)))
+    let worth = |p: &trade::Prices| {
+        if coin::dear(world) {
+            format!(",{:.2}", p.coin)
+        } else if market::on(world) {
+            ",0".into()
+        } else {
+            String::new()
+        }
+    };
+    let wares = |c: usize| {
+        let [dear, cheap] = market::extremes(world, c);
+        let told = |all: Vec<(usize, f32)>| all.iter().map(|&(k, r)| format!("{} {r:.1}×", market::name(k))).collect::<Vec<_>>().join(", ");
+        if market::on(world) { format!(",\"{}\",\"{}\"", told(dear), told(cheap)) } else { String::new() }
+    };
+    list(all, |(&c, p)| format!("[{c},{:.2},{:.2},{:.2}{}{}]", p.grain, p.goods, p.slave, worth(p), wares(c)))
 }
 
 /// The lie of the land, parcel by parcel: whether they are hexes, how wide and
@@ -872,9 +887,9 @@ mod tests {
 
     #[test]
     fn gangs_are_shown_with_their_people_and_those_who_pay() {
-        let mut w = World::new(Config { years: 60, ..Config::default() }, 7);
+        let mut w = World::new(Config { years: 80, ..Config::default() }, 7);
         let (mut shown, mut paid, mut jobs) = (0, 0, 0);
-        for _ in 0..720 {
+        for _ in 0..960 {
             w.step();
             let s = gangs(&w);
             shown += s.matches("\"boss\"").count();
@@ -938,7 +953,7 @@ mod tests {
             if enabled {
                 assert!(shown.contains("\"guilds\":1,\"coin\":12,"), "{shown}");
                 let name = text(&w.sim(master).name);
-                let told = format!("\"guilds\":[[0,2,{name},{id},0,3,7.5,2,1.2]],\"prices\":[[0,1.50,0.75,1.00,1.00]],");
+                let told = format!("\"guilds\":[[0,2,{name},{id},0,3,7.5,2,1.2]],\"prices\":[[0,1.50,0.75,1.00,1.00,\"\",\"\"]],");
                 assert!(v.contains(&told), "{v}");
                 assert!(shown.contains("\"coinage\""), "{shown}");
                 // Where nobody knows coins there is no price to tell of.

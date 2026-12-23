@@ -17,6 +17,7 @@
 //! rolls of their own, are no likelier for it: each is as likely as if it were
 //! picked from among everything there is to work out.
 
+use crate::market;
 use crate::arms;
 use crate::letters;
 use crate::civic;
@@ -1895,6 +1896,8 @@ fn caste_target(world: &World, tribe: &Tribe, t: Tech) -> usize {
         Tech::Calendar => serving(Role::Priest) + serving(Role::Scribe),
         _ => 0,
     };
+    // More where its wares are dear.
+    let work = ((((CASTE_LEAST + work) as f32) * market::drawn_to(world, &tribe.members, t)).round() as usize).saturating_sub(CASTE_LEAST);
     let lettered = if tribe.arts.alphabet { civic::LETTERED } else { LETTERED_SHARE };
     let most = if matches!(t, Tech::Writing | Tech::Alphabet) { (lettered * adults as f32).round() as usize } else { adults };
     // An order sees to it that what its people know has one more to know it.

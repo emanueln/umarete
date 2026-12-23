@@ -1,5 +1,6 @@
 //! Text reports and CSV output.
 
+use crate::market;
 use crate::coin;
 use crate::reputation;
 use crate::statecraft;
@@ -130,6 +131,7 @@ pub fn print_run(world: &World) {
     print_statecraft(std::slice::from_ref(world));
     print_reputation(std::slice::from_ref(world));
     print_purses(std::slice::from_ref(world));
+    print_wares(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -2028,6 +2030,30 @@ fn print_purses(worlds: &[World]) {
     }
 }
 
+/// What is dearest and cheapest at the end, next to the usual, and what differs most from one
+/// market to another.
+fn print_wares(worlds: &[World]) {
+    if !worlds.iter().any(market::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&market::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.market) as u64).sum::<u64>();
+    println!("Prices: people went without something {} times as it was too dear, and wouldn't make something {} times for what it would fetch", sum(&|t| t.too_dear), sum(&|t| t.not_worth_it));
+    for w in worlds.iter().filter(|w| market::on(w) && !w.rates.is_empty()) {
+        // The mean, the least and the most each goes for, but for what nobody ever trades in.
+        let mut all: Vec<(f32, f32, f32, usize)> = (0..market::WARES)
+            .map(|k| {
+                let at = || w.rates.values().map(|r| r[k]);
+                (at().sum::<f32>() / w.rates.len() as f32, at().fold(f32::MAX, f32::min), at().fold(0.0, f32::max), k)
+            })
+            .filter(|x| x.2 > 1.05 || x.1 < 0.95)
+            .collect();
+        all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let told = |x: &(f32, f32, f32, usize)| format!("{} {:.1} ({:.1} to {:.1})", market::name(x.3), x.0, x.1, x.2);
+        let list = |xs: Vec<&(f32, f32, f32, usize)>| xs.into_iter().map(told).collect::<Vec<_>>().join(", ");
+        println!("  Next to the usual, dearest at {} markets: {}; cheapest: {}", w.rates.len(), list(all.iter().take(5).collect()), list(all.iter().rev().take(5).collect()));
+    }
+}
+
 /// Who was honest and who wasn't, and what it got them, over whole runs.
 fn print_reputation(worlds: &[World]) {
     if !worlds.iter().any(reputation::on) {
@@ -2311,6 +2337,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_statecraft(worlds);
     print_reputation(worlds);
     print_purses(worlds);
+    print_wares(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);

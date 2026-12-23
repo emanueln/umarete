@@ -58,6 +58,7 @@ pub mod live;
 pub mod marriage;
 pub mod maths;
 pub mod mercenaries;
+pub mod market;
 pub mod mining;
 pub mod murder;
 pub mod names;
