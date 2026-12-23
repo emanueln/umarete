@@ -181,7 +181,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let tongues = minority_tongues(world, t.language.family, &people);
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"scrolls\":{},\"peace\":{},\"counted\":{},\"war\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1},\"resources\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"scrolls\":{},\"peace\":{},\"counted\":{},\"war\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1},\"faith\":{},\"resources\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -249,6 +249,8 @@ fn tribe(world: &World, t: &Tribe) -> String {
         inns(world, t),
         // What the chief takes in tolls in a year.
         tolls::yearly(world, t.id),
+        // Its faith, as `[id, who first held it]`, for the map of faiths.
+        or_null(info.map(|i| format!("[{},{}]", i.id, text(world.lineage.iter().find(|b| b.id == i.tribe).map_or("outcasts", |b| &b.name))))),
         // Ore and salt put by, as `[copper, tin, iron, silver, salt]`.
         list(t.resources.iter().filter(|_| world.cfg.mining), |r| format!("{r:.1}"))
     )
@@ -772,9 +774,11 @@ mod tests {
                 let (taboo, tenets) = (text(info.taboo.name()), text(&belief::describe_tenets(info)));
                 let told = format!("\"priests\":1,\"monuments\":2,\"taboo\":{taboo},\"tenets\":{tenets},");
                 assert!(shown.contains(&told), "{shown}");
+                assert!(shown.contains(&format!("\"faith\":[{faith},{}],", text(&w.lineage[0].name))), "{shown}");
                 assert!(v.contains("\"monuments\":[[0,100],[1,46]],\"groves\":[2],"), "{v}");
             } else {
                 assert!(shown.contains("\"monuments\":0,\"taboo\":null,\"tenets\":null,"), "{shown}");
+                assert!(shown.contains("\"faith\":null,"), "{shown}");
                 assert!(v.contains("\"monuments\":[],\"groves\":[],"), "{v}");
             }
         }
