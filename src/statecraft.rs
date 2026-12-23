@@ -978,6 +978,7 @@ fn leagues(world: &mut World) {
     let lives = |world: &World, id: u32| world.tribe_index(id).filter(|&t| !world.tribes[t].members.is_empty());
     let mut kept = Vec::new();
     for mut l in std::mem::take(&mut world.alliances) {
+        let sworn = l.members.clone();
         l.members.retain(|&m| lives(world, m).is_some());
         // Whoever has fallen out with another, or pays whom they swore against, leaves.
         let all = l.members.clone();
@@ -989,6 +990,8 @@ fn leagues(world: &mut World) {
         let reason = lives(world, l.against).is_some() || world.month < l.since + OUTLIVES * 12;
         if l.members.len() < 2 || !reason {
             world.stats.statecraft.dissolved += 1;
+            // There may be nobody left of any of them.
+            let all = if all.is_empty() { sworn } else { all };
             world.chronicle(ChronicleKind::Leadership, 1, all[0], format!("The league of the {} came to an end after {}", listed(&all), years(world.month - l.since)));
             continue;
         }
@@ -1309,5 +1312,17 @@ mod tests {
         assert!(!breach(&mut w, 1, 0).is_empty() && !allied(&w, x, y) && w.relation(x, y) < 0.0);
         leagues(&mut w);
         assert!(w.alliances.is_empty() && w.stats.statecraft.dissolved == 1);
+    }
+
+    #[test]
+    fn a_league_ends_when_all_who_swore_to_it_are_gone() {
+        let (mut w, a, b) = world(10, 3);
+        w.activate(0);
+        let ids = [w.tribes[0].id, w.tribes[1].id];
+        w.alliances = vec![Alliance { members: ids.to_vec(), against: 99, since: 0 }];
+        a.iter().chain(&b).for_each(|&m| w.sim_mut(m).alive = false);
+        w.tribes.iter_mut().for_each(|t| t.members.clear());
+        leagues(&mut w);
+        assert!(w.alliances.is_empty() && told(&w, "came to an end"));
     }
 }
