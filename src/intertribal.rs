@@ -410,7 +410,7 @@ fn militia(world: &World, t: usize) -> (f32, f32) {
     let (mut strength, mut sum, mut weight) = (0.0f32, 0.0f32, 0.0f32);
     for s in world.tribes[t].members.iter().map(|&id| world.sim(id)) {
         if s.alive && s.is_adult() && specialists::goes_to_war(s) {
-            let power = social::fighting_power(s, division);
+            let power = social::fighting_power(world, s, division);
             if !specialists::is_fighter(s) {
                 strength += power * warbands::expected_bonus(world, s);
             }
@@ -454,7 +454,7 @@ pub(crate) fn river_line(world: &World, a: usize, target: Option<usize>) -> f32 
 /// Strength of those in a tribe who live by fighting, who all turn out.
 fn standing_fighters(world: &World, t: usize) -> f32 {
     let members = world.tribes[t].members.iter().map(|&id| world.sim(id));
-    members.filter(|s| s.alive && !s.sits_out && specialists::is_fighter(s)).map(|s| s.combat_power() * warbands::expected_bonus(world, s)).sum()
+    members.filter(|s| s.alive && !s.sits_out && specialists::is_fighter(s)).map(|s| s.combat_power(world) * warbands::expected_bonus(world, s)).sum()
 }
 
 /// Strength a whole band can expect to attack with, given its own `defence`:
@@ -813,7 +813,7 @@ fn camp_guard(world: &World, a: usize, b: usize, attackers: &Customs) -> f32 {
     let brings = |s: &Sim| {
         let steps = near.filter(|_| s.camp != camp::NO_CAMP).map_or(0, |at| camp::distance(world, at, s.camp));
         let comes = if specialists::is_fighter(s) { 1.0 } else { turnout * culture::fights(s, division) / (1.0 + steps as f32) };
-        comes * s.combat_power() * warbands::expected_bonus(world, s)
+        comes * s.combat_power(world) * warbands::expected_bonus(world, s)
     };
     let fighters = world.tribe_population(&world.tribes[b]).filter(|s| s.is_adult() && specialists::goes_to_war(s));
     fighters.map(brings).sum::<f32>() * HOME_ADVANTAGE * fort_multiplier(target.map_or(0.0, |c| camp::fort(world, c))) * target.map_or(1.0, |c| world.land.high_ground(c)) * river_line(world, a, target)
@@ -848,7 +848,7 @@ pub(crate) fn warband_raid(world: &mut World, a: usize, b: usize, captain: SimId
         customs,
         their_ferocity: war_customs(world, b, a)[culture::FEROCITY],
         related: relatedness(world, a, b),
-        ours: party.iter().map(|&id| world.sim(id).combat_power() * warbands::formation_bonus(world, id, &party)).sum(),
+        ours: party.iter().map(|&id| world.sim(id).combat_power(world) * warbands::formation_bonus(world, id, &party)).sum(),
         // This reckons with how hard they resist already.
         theirs: camp_guard(world, a, b, &customs),
         resisted: 1.0,
@@ -978,7 +978,7 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
     let actual_odds = plan.odds(tribute::power(world, &levied), tribute::power(world, &helpers));
     defenders.extend(helpers.iter().flat_map(|x| &x.fighters));
     let avg_power = |side: &[SimId]| {
-        if side.is_empty() { 0.0 } else { side.iter().map(|&id| world.sim(id).combat_power()).sum::<f32>() / side.len() as f32 }
+        if side.is_empty() { 0.0 } else { side.iter().map(|&id| world.sim(id).combat_power(world)).sum::<f32>() / side.len() as f32 }
     };
     let (ap, dp) = (avg_power(&party), avg_power(&defenders));
     let def_fort = match attack {
@@ -1132,7 +1132,7 @@ pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId]
     let field = herds::ground(world, at);
     let (ridden, ridden_by) = (herds::mounts(world, attackers), herds::mounts(world, defenders));
     let power = |side: &[SimId], mounts: &[Mount]| {
-        let each = |(&id, &mount): (&SimId, &Mount)| world.sim(id).combat_power() * warbands::formation_bonus(world, id, side) * herds::charge(mount, field);
+        let each = |(&id, &mount): (&SimId, &Mount)| world.sim(id).combat_power(world) * warbands::formation_bonus(world, id, side) * herds::charge(mount, field);
         side.iter().zip(mounts).map(each).sum::<f32>()
     };
     let def_bonus = HOME_ADVANTAGE * fort_multiplier(def_fort) * ground;
@@ -1689,7 +1689,7 @@ pub(crate) fn move_sim(world: &mut World, from: usize, to: usize, id: SimId) {
         .iter()
         .copied()
         .filter(|&m| world.sim(m).alive && world.sim(m).is_adult() && world.sim(m).patron == Some(id))
-        .max_by(|&x, &y| world.sim(x).combat_power().total_cmp(&world.sim(y).combat_power()));
+        .max_by(|&x, &y| world.sim(x).combat_power(world).total_cmp(&world.sim(y).combat_power(world)));
     if let Some(successor) = successor {
         let store = std::mem::take(&mut world.sim_mut(id).store);
         world.sim_mut(successor).store += store;

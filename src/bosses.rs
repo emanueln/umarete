@@ -134,7 +134,7 @@ fn followers(world: &World, adults: &[SimId], head: SimId) -> Vec<SimId> {
 /// Fighting strength of someone and everyone below them.
 fn might(world: &World, adults: &[SimId], head: SimId) -> f32 {
     let division = world.tribe.customs[culture::DIVISION];
-    followers(world, adults, head).into_iter().chain([head]).map(|m| social::fighting_power(world.sim(m), division)).sum()
+    followers(world, adults, head).into_iter().chain([head]).map(|m| social::fighting_power(world, world.sim(m), division)).sum()
 }
 
 fn grown(world: &World, members: &[SimId]) -> Vec<SimId> {
@@ -179,7 +179,7 @@ fn enforcer(world: &World, c: usize, target: SimId) -> Option<SimId> {
     };
     let men = world.crews[c].members.iter().copied().filter(fit);
     men.max_by(|&a, &b| {
-        let power = |x: SimId| world.sim(x).combat_power();
+        let power = |x: SimId| world.sim(x).combat_power(world);
         (a != boss).cmp(&(b != boss)).then(power(a).total_cmp(&power(b))).then(b.cmp(&a))
     })
 }

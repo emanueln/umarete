@@ -21,6 +21,7 @@ use crate::nobility::{self, NobleHouse};
 use crate::outcasts;
 use crate::sim::{Sim, SimId};
 use crate::specialists::{self, Role};
+use crate::steel;
 use crate::tech::{self, Artifact, Tech};
 use crate::trade;
 use crate::urban::{self, Tier};
@@ -88,6 +89,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
         (k != Tech::Coinage || world.cfg.guilds)
             && (world.cfg.horses || !k.needs_horses())
             && (world.cfg.mining || !matches!(k, Tech::Copperworking | Tech::Saltmaking))
+            && (steel::on(world) || k != Tech::Steelworking)
             && (5 * n >= adults.len().max(1) || k.is_learned() && n > 0)
     });
     let branch = world.lineage.iter().find(|b| b.id == t.id);
@@ -152,7 +154,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let tongue = if world.cfg.tongues { names::family_name_of(t.language.family) } else { "" };
     let tongues = minority_tongues(world, t.language.family, &people);
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"resources\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"resources\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -189,6 +191,8 @@ fn tribe(world: &World, t: &Tribe) -> String {
         shown_markets(world).iter().filter(|m| world.land.owner[m.cell] == t.id).count(),
         shown_roads(world).filter(|&(c, _)| world.land.owner[c] == t.id).count(),
         or_null(shown_hideout(world, t).map(|h| format!("[{},{:.0},{},{}]", h.cell, h.takings, h.ambushes, h.tolls))),
+        // Weapons people hold, as `[copper, bronze, iron, steel]`.
+        list(steel::METALS.iter().filter(|_| steel::on(world)), |&m| people.iter().map(|s| s.goods[m as usize] as u32).sum::<u32>().to_string()),
         // Ore and salt put by, as `[copper, tin, iron, silver, salt]`.
         list(t.resources.iter().filter(|_| world.cfg.mining), |r| format!("{r:.1}"))
     )
@@ -893,6 +897,20 @@ mod tests {
                 assert!(v.contains("\"mines\":[],"), "{v}");
                 assert!(shown.ends_with(",\"resources\":[]}"), "{shown}");
             }
+        }
+    }
+
+    #[test]
+    fn a_view_tells_of_arms_and_steel_only_when_enabled() {
+        for enabled in [true, false] {
+            let mut w = World::new(Config { steel: enabled, ..Config::default() }, 3);
+            let id = w.tribes[0].members[0];
+            w.sims.iter_mut().for_each(|s| s.knows = tech::with(&[Tech::Steelworking]));
+            w.sim_mut(id).goods[Artifact::IronWeapon as usize] = 2;
+            w.sim_mut(id).goods[Artifact::SteelWeapon as usize] = 1;
+            let shown = tribe(&w, &w.tribes[0]);
+            assert_eq!(shown.contains("\"steelworking\""), enabled, "{shown}");
+            assert!(shown.contains(if enabled { ",\"arms\":[0,0,2,1]," } else { ",\"arms\":[]," }), "{shown}");
         }
     }
 

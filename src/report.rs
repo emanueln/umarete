@@ -18,6 +18,7 @@ use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sim, ages};
 use crate::skills;
 use crate::specialists::{self, Role};
+use crate::steel;
 use crate::tech::{self, Tech};
 use crate::urban::{self, Tier};
 use crate::warbands;
@@ -445,7 +446,7 @@ pub fn print_run(world: &World) {
     );
     let held: Vec<String> = tech::Artifact::ALL
         .iter()
-        .filter(|&&a| (world.cfg.advanced_tech || a != tech::Artifact::IronWeapon) && (a != tech::Artifact::CopperWeapon || crate::mining::on(world)) && (a != tech::Artifact::Chariot || world.cfg.horses))
+        .filter(|&&a| (world.cfg.advanced_tech || a != tech::Artifact::IronWeapon) && (a != tech::Artifact::CopperWeapon || crate::mining::on(world)) && (a != tech::Artifact::Chariot || world.cfg.horses) && (a != tech::Artifact::SteelWeapon || steel::on(world)))
         .map(|&a| format!("{} {}", living.iter().map(|s| s.goods[a as usize] as u32).sum::<u32>(), a.name()))
         .collect();
     println!(
@@ -456,7 +457,7 @@ pub fn print_run(world: &World) {
     );
     println!("Commissions: {} goods made for payers ({} food in wages)", s.commissions, s.commission_wages);
     println!("{:<20}{:>9}{:>14}{:>8}  first invented", "technique", "invented", "adults know", "tribes");
-    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water()) && (world.cfg.guilds || t != Tech::Coinage) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || crate::mining::on(world)) && (world.cfg.horses || !t.needs_horses())) {
+    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water()) && (world.cfg.guilds || t != Tech::Coinage) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || crate::mining::on(world)) && (world.cfg.horses || !t.needs_horses()) && (t != Tech::Steelworking || steel::on(world))) {
         let knowers = adults.iter().filter(|s| tech::knows(s.knows, t)).count() as u32;
         let tribes = world
             .tribes
@@ -765,6 +766,19 @@ fn mining_line(world: &World) -> String {
         some(t.collapses as usize, "collapse"),
         some(t.salted_months as usize, "tribe-month")
     )
+}
+
+/// How the metals followed one another: when each first went into a weapon, how
+/// many were made, and who holds them now.
+fn arms_line(world: &World) -> String {
+    let (held, armed) = steel::held(world);
+    let first = world.stats.steel.first_forged;
+    let made = world.stats.mining.weapons();
+    let each = (0..steel::METALS.len()).map(|k| {
+        let name = steel::METALS[k].name();
+        first[k].map_or_else(|| format!("no {name}"), |year| format!("{} {name} from year {year} on, {} held now", made[k], held[k]))
+    });
+    format!("Arms: {}; {:.0}% of the grown-ups hold one", each.collect::<Vec<_>>().join("; "), 100.0 * armed)
 }
 
 /// The bands of outcasts with people in them who live off the roads.
@@ -1275,7 +1289,7 @@ pub fn print_comparison(worlds: &[World]) {
     }
     let advanced = worlds.iter().any(|w| w.cfg.advanced_tech);
     let sea = worlds.iter().any(|w| w.cfg.terrain);
-    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water()) && (t != Tech::Coinage || worlds.iter().any(|w| w.cfg.guilds)) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || worlds.iter().any(crate::mining::on)) && (!t.needs_horses() || worlds.iter().any(|w| w.cfg.horses))).count();
+    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water()) && (t != Tech::Coinage || worlds.iter().any(|w| w.cfg.guilds)) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || worlds.iter().any(crate::mining::on)) && (!t.needs_horses() || worlds.iter().any(|w| w.cfg.horses)) && (t != Tech::Steelworking || worlds.iter().any(steel::on))).count();
     println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food and ancest the honour paid to the dead, taboo how strictly taboos are kept and faith how devout people are (0 to 1, by population).", techs);
     if worlds.iter().any(|w| w.cfg.camps) {
         print_moves(worlds);
@@ -1796,6 +1810,9 @@ fn print_crime(world: &World) {
     if mining::on(world) {
         println!("{}", mining_line(world));
     }
+    if steel::on(world) {
+        println!("{}", arms_line(world));
+    }
     if world.cfg.turf {
         let t = &s.turf;
         println!(
@@ -1975,6 +1992,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if ranked {
         write!(out, ",noble_houses,nobles,mean_hierarchy,egalitarian_tribes,aristocratic_tribes")?;
     }
+    let steeled = worlds.iter().any(|w| w.cfg.steel);
+    if steeled {
+        write!(out, ",copper_forged,bronze_forged,iron_forged,steel_forged,copper_held,bronze_held,iron_held,steel_held,armed")?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -2056,6 +2077,12 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if ranked {
                 write!(out, ",{},{},{:.3},{},{}", y.noble_houses, y.nobles, y.mean_hierarchy, y.egalitarian_tribes, y.aristocratic_tribes)?;
+            }
+            if steeled {
+                for n in y.metal_forged.iter().chain(&y.metal_held) {
+                    write!(out, ",{n}")?;
+                }
+                write!(out, ",{:.3}", y.armed)?;
             }
             writeln!(out)?;
         }

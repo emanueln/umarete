@@ -1522,14 +1522,15 @@ wives nor his limit on them (see Bondage).
 ## Technology
 
 Techniques are known by individuals, not tribes (each person's `Knowledge` is a
-`u64`, one bit per technique). There are 33: nine at
+`u64`, one bit per technique). There are 34: nine at
 the hunter-gatherer level, two that make farming possible, animal husbandry, three heavy war
 crafts built over months of free time, camp fortifications, writing,
 sanitation, boats, coinage, copperworking, saltmaking, horsemanship, chariotry
 and nine advanced techniques that build on these. Boats and the water mill exist only on a terrain
 map, coinage only with guilds on, and copperworking and saltmaking only with
-mining on (see Mining, metallurgy and salt), and the two horse crafts only with
-horses on (see Horses and chariots).
+mining on (see Mining, metallurgy and salt), the two horse crafts only with
+horses on (see Horses and chariots), and steelworking only where iron starts out
+worse than bronze (see Iron and steel).
 
 Knowing a technique is the skill to make and use its products, not the thing
 itself. The spear-thrower, bow, nets, grinding stone and sewn clothing must
@@ -1570,7 +1571,7 @@ from the land itself.
 | wheel | cordage, grinding stone | An adult who knows it can carry 4.5 months of food instead of 3. Losses on the way are halved: gifts to partners when the giver knows it, tribute and spoils when an adult of the carrying tribe does |
 | calendar | writing, granaries | Learned craft. A household's fields yield 10% more (one grown keeper in the tribe serves every household); fresh rites bind a tribe 25% more if one of its adults knows it |
 | physic | herbal medicine, writing | Learned craft. In a physician's care the danger of a sickness is x0.55 instead of x0.75, before the healer's skill. Physicians are chosen over other healers |
-| ironworking | bronze weapon, controlled fire | Learned craft. Iron weapons, heavy war gear (5.0 months free time, 1.9 food): +75% combat power while held, by anyone. Those who know it craft and do heavy work 25% faster; with one grown ironworker in the tribe every household can clear 3 new plots a year instead of 2 |
+| ironworking | bronze weapon, controlled fire | Learned craft. Iron weapons, heavy war gear (5.0 months free time, 1.9 food): +75% combat power while held, by anyone. Those who know it craft and do heavy work 25% faster; with one grown ironworker in the tribe every household can clear 3 new plots a year instead of 2. With mining on, unless `--no-steel`, the weapons are cheaper but worse than bronze (see Iron and steel) |
 | boats | | Crosses straits of 1 or 2 parcels once enough of the tribe knows it, and goes faster along rivers. Worked out only on a coast (3x as likely) or by a river (see Terrain, hex map and rivers) |
 | water mill | wheel, grinding stone | Advanced, not a learned craft; 1.5x as likely to be worked out by someone camped on a river. A mill built on a riverbank saves field labour and adds grain (see Terrain, hex map and rivers) |
 | coinage | | Coins to pay with. Worked out only in a tribe with a market, sooner with writing, metalwork and silver or copper in hand (see Coinage, guilds and merchant houses) |
@@ -1578,9 +1579,11 @@ from the land itself.
 | saltmaking | controlled fire | Salt can be dug or panned; salted food keeps (see Mining, metallurgy and salt) |
 | horsemanship | animal husbandry | The sim can ride, and use a chariot. Households catch wild horses and riders fight mounted (see Horses and chariots) |
 | chariotry | horsemanship, wheel | Learned craft. Chariots (`Artifact::Chariot`), heavy war gear (6.0 months free time, 2.0 food), for those with a horse to draw them (see Horses and chariots) |
+| steelworking | ironworking | Learned craft. Steel weapons (`SteelWeapon`), heavy war gear (3.0 months free time, 1.2 food): +75% combat power while held, by anyone (see Iron and steel) |
 
-Metal weapons come in three grades. An **iron weapon** replaces a bronze one,
-and either replaces a copper one: nobody gets the bonus of two, and someone who
+Metal weapons come in grades, and one of a better metal replaces any of a worse:
+from the worst, copper, iron, bronze and steel, or copper, bronze and iron where
+there is no steel (`steel::ladder`). Nobody gets the bonus of two, and someone who
 holds a better metal, or can get it, no longer has a worse one made. With mining
 on, each also takes ore and charcoal (see Mining, metallurgy and salt). Anyone can
 wield a metal weapon, however little they know of smelting, but only someone who
@@ -1599,8 +1602,8 @@ barter and deal with strangers.
 
 ### Learned crafts
 
-Eight techniques are **learned**: writing, calendar, physic, copperworking,
-bronze weapon, ironworking, masonry and chariotry (`Tech::is_learned`). A few in each tribe master them,
+Nine techniques are **learned**: writing, calendar, physic, copperworking,
+bronze weapon, ironworking, steelworking, masonry and chariotry (`Tech::is_learned`). A few in each tribe master them,
 and a war or a plague that kills those few takes the craft with it.
 
 They are **not picked up casually**: neither adult-to-adult teaching nor parents
@@ -1613,7 +1616,7 @@ teaching children passes them on. They are handed down by **apprenticeship**:
   | craft | masters aimed for |
   | --- | --- |
   | writing | 2 + scribes + priests + titled plots / 50 + markets / 2, but at most 6% of its adults (rounded), or 2 if that is more |
-  | copperworking, bronze weapon, ironworking, chariotry | 2 + smiths |
+  | copperworking, bronze weapon, ironworking, steelworking, chariotry | 2 + smiths |
   | masonry | 2 + villages and towns on its land |
   | physic | 2 + priests + adults / 80 |
   | calendar | 2 + priests + scribes |
@@ -1633,7 +1636,7 @@ teaching children passes them on. They are handed down by **apprenticeship**:
   have the prerequisites, and is the one who scores highest: `2.5 × rank + 2 ×
   intelligence / 100`, plus 3 for the master's own child, 1.5 for the elite (the
   chief, the chief's close kin, heads of networks), 3 for one who already lives
-  by the trade (smiths for copper, bronze, ironworking and masonry; scribes and priests
+  by the trade (smiths for copper, bronze, ironworking, steel and masonry; scribes and priests
   for writing and the calendar; priests for physic), 1 for living in the chief's camp (writing and calendar only),
   and 0.5 under age 25 or 0.25 under 30.
 - The lesson takes with a chance of `0.35 + 0.55 × intelligence / 100`. The
@@ -1654,7 +1657,7 @@ only while that tribe has fewer than its target of masters.
 - with `--no-specialists`, three literate adults keep records as well as anyone
   (see Writing and property).
 
-`--no-castes` lifts all of this: the eight spread like any other technique, and the
+`--no-castes` lifts all of this: the nine spread like any other technique, and the
 tribe-wide service, the scribe priority and the three-writer rule go with it.
 Metal weapons can still be wielded by anyone.
 
@@ -1670,7 +1673,7 @@ random numbers, so a run is the same with and without them until someone invents
 one. `--no-advanced-tech` leaves all eight out.
 
 **Horsemanship and chariotry** are left out of the ordinary rolls and have their
-own (see Horses and chariots).
+own (see Horses and chariots), and so is **steelworking** (see Working it out).
 
 **Controlled fire**: a knower with the month free may burn the nearest unfarmed,
 unburned parcel of the tribe's land to their camp, giving up a quarter of the
@@ -1725,6 +1728,7 @@ How easy a technique is roughly follows when people really came to it:
 | 0.6 | plow; calendar; physic |
 | 0.5 | cultivation; animal husbandry; armor |
 | 0.4 | ironworking |
+| 0.3 | steelworking (where iron is worked only) |
 | 0.15 | bronze weapon |
 
 What a technique builds on has to come first, so granaries are late though they
@@ -1750,7 +1754,8 @@ of free time, either by the holder or on a patron's commission (see Enough).
 Goods wear out monthly: tools
 have a 1/72 chance per unit, garments 1/36, shields, armor and chariots 1/120,
 copper weapons 1/96, and bronze
-and iron weapons 1/180, and are replaced as needed.
+and iron weapons 1/180, and are replaced as needed. Early iron and steel wear
+otherwise (see Iron and steel).
 
 **Teaching** depends on the knower's traits and who is asking. Each month a
 knower has a `10% × zeal` chance of an occasion to teach, scaled up by
@@ -3430,7 +3435,7 @@ more.
 - **Letters.** Each month a member has a 3% chance, for each craft they could
   learn, to learn it from a member living in another tribe, whatever the
   relations between the two and even at war. This covers writing, calendar,
-  physic, masonry, bronze weapons and ironworking.
+  physic, masonry, bronze weapons, ironworking and steelworking.
 - **Keeping crafts.** A tribe with a member who knows one of these counts one
   more unit of work for it (see Learned crafts), within the usual limits.
 - **Patronage.** A chief who isn't hungry gives the order in their tribe 0.1 coin
@@ -3610,11 +3615,13 @@ around the camp where it is made:
 | --- | --- | --- | --- | --- | --- |
 | `CopperWeapon` | 1 copper | 0.03 | 2.5 months, 0.9 | x1.3 | 1/96 |
 | `BronzeWeapon` | 0.8 copper + 0.25 tin | 0.08 | 4 months, 1.5 | x1.5 | 1/180 |
-| `IronWeapon` | 1 iron | 0.20 | 5 months, 1.9 | x1.75 | 1/140, it rusts (1/180 without mining) |
+| `IronWeapon` | 0.5 iron | 0.12 | 2.5 months, 1.0 | x1.4 | 1/110, it rusts |
+| `SteelWeapon` | 0.5 iron | 0.16 | 3 months, 1.2 | x1.75 | 1/240 |
+| `IronWeapon`, `--no-steel` | 1 iron | 0.20 | 5 months, 1.9 | x1.75 | 1/140 (1/180 without mining) |
 
 So the road runs from **copper** (one ore, little fuel) to **bronze** (copper and
 the much rarer tin, which most tribes must get from others) to **iron** (common
-ore, but a great deal of fuel). No ore or no wood, no weapon, and none is ordered.
+ore, but more fuel) and **steel** (more again). No ore or no wood, no weapon, and none is ordered.
 The ore and charcoal are spent when work on a weapon begins, or when one made to
 order for barter is handed over. A chariot takes them the same way, 0.6 copper
 and 0.04 charcoal, for its hubs, nails and bits (see Horses and chariots).
@@ -3625,6 +3632,44 @@ tribe's own or nobody's, forest first, never from sacred groves, and never below
 0.15 of the stock (`wild.stock[PLANTS]`). Those woods are also the wild plants
 people gather, so smelting costs food until they grow back. A parcel burned down
 to 0.3 or less counts as **stripped** until it is back to 0.5.
+
+### Iron and steel
+
+Iron did not win by being better. The code is in `src/steel.rs`; it needs mining
+and advanced techniques, and `--no-steel` turns it off: then iron is better than
+bronze from the first, and dearer, nobody works out steel, and a run is the same
+as one from before there was any.
+
+- **Early iron** is worse than bronze and rusts, but a blade takes less work and
+  food than one of bronze, half a measure of ore and no tin. Iron lies in thick
+  beds close to the surface: a month's digging brings up twice as much of it as of
+  copper (0.5 instead of 0.25).
+- **Who gets what.** Whoever makes a weapon for themself makes the best that there
+  is ore for, so a smith without tin settles for iron. A patron has bronze made
+  for themself, but iron for their people wherever there is iron to be had, and
+  makes do with iron too if they can't pay for bronze. Nobody who holds bronze
+  takes iron, at the forge or at the market. So tin-rich chiefs carry bronze while
+  their followers, and whole peoples without tin, are armed with iron.
+- **Steelworking**, baking iron in charcoal and quenching it, is worked out by
+  smiths who already know iron (see Working it out). Steel costs little more than
+  iron and less than bronze, beats both and outlasts them, so from then on nobody
+  there casts bronze blades or forges plain iron ones.
+
+In 24 runs with four farming tribes (12 of 300 years and 12 of 200) iron was worked
+out some 27 years after bronze, in year 75 at the median, and steel some 95 years
+after iron; 20 runs came to steel, but only 2 of them within a century. From year
+100 to 150 smiths forged six times as many iron weapons as bronze ones, and in the
+last 25 of 300 years steel made up nearly two thirds of all they forged, and bronze
+4%. Where iron was known and steel not yet, 19% of the heads of networks in tribes
+with tin held bronze and 6% of the other free grown-ups; without tin, 8% and 1%. By
+year 300, 55% of the grown-ups held a metal weapon, against 16% with `--no-steel`,
+where a want of iron ore holds the smiths back.
+
+The report has an `Arms:` line: when each metal was first forged, how many of each
+were made and are held, and by how many. `--csv` adds `copper_forged`,
+`bronze_forged`, `iron_forged` and `steel_forged` (so far in the run),
+`copper_held`, `bronze_held`, `iron_held`, `steel_held` and `armed` (the share of
+the grown-ups who hold any).
 
 ### Working it out
 
@@ -3638,11 +3683,15 @@ usual chance of invention, multiplied by:
 | saltmaking (salt) | x60 | x20 |
 | controlled fire (copper) | x12 | x5 |
 | ironworking (iron) | x120 | |
+| steelworking (iron) | x40, less with few iron weapons about | |
 
 With copperworking or saltmaking known in the tribe, smoking is x15. With mining
 on, **bronze** is only worked out by this roll, and only in a tribe that already
 knows copperworking: x45, or x450 where it has copper, and 2.5 times that again
 with tin held or near. Its prerequisites are as in the table under Technology.
+**Steel** takes years at the anvil: the x40 is for a tribe with 20 iron weapons or
+more and falls in step with them, to nothing with none, and it comes sooner to
+the better craftsman (the usual effect of skill, see Skill).
 
 ### Coin from metal
 
@@ -3836,7 +3885,8 @@ tongues** row with each other tongue's share of its people (see Tongues). With m
 crystals for salt) while untouched, a badge with a pickaxe once opened, faded and
 crossed when worked out. Pointing at it or picking the parcel tells what it is,
 how much of its reserves is left, its depth and how many dig there, free and
-bound. A tribe's card tells of its opened mines and its stock of ore and salt, and
+bound. A tribe's card tells of its opened mines and its stock of ore and salt, of
+the metal weapons its people hold (unless `--no-steel`), and
 the annals of mines opened, run dry and fallen in (see Mining, metallurgy and salt). A
 view only reads the world. A tribe's "Know how to" lists
 what at least a fifth of its adults know, and any learned craft that at least

@@ -230,7 +230,7 @@ pub fn war_party(world: &World, captain: SimId) -> Option<usize> {
 /// Fighting ability as others see it: strength, skill and gear, and fame.
 pub fn prowess(world: &World, id: SimId) -> f32 {
     let s = world.sim(id);
-    s.combat_power() * (1.0 + GLORY_PROWESS * s.glory.min(GLORY_CAP))
+    s.combat_power(world) * (1.0 + GLORY_PROWESS * s.glory.min(GLORY_CAP))
 }
 
 /// Glory as a 0..1 renown score.
@@ -495,7 +495,7 @@ fn drawn(world: &World, id: SimId, captain: SimId, cohesion: f32, usual: f32) ->
         return 0.0;
     }
     let fame = (prowess(world, captain) / usual.max(1.0)).clamp(0.5, 2.0) * (1.0 + renown(c));
-    let promise = (0.5 + 0.5 * s.combat_power() / usual.max(1.0)).min(1.5) * culture::fights(s, world.tribe.customs[culture::DIVISION]);
+    let promise = (0.5 + 0.5 * s.combat_power(world) / usual.max(1.0)).min(1.5) * culture::fights(s, world.tribe.customs[culture::DIVISION]);
     let unsettled = if s.age > ages::PEAK_END { 0.4 } else if s.partner.is_none() && s.children.is_empty() { 1.6 } else { 1.0 };
     let near = if camp::same(world, id, captain) { 1.0 } else { 0.25 };
     let tie = if specialists::is_fighter(s) && s.retainer_of == Some(captain) {
@@ -706,7 +706,7 @@ pub fn sworn_strength(world: &World, f: &Factions, i: usize, kin: &[SimId]) -> f
         let s = world.sim(m);
         let follows = if f.is_below(p, i) { f.comes(world, p, i) } else { 0.0 };
         let family = if kin.contains(&m) { social::kin_join_chance(world, s) } else { 0.0 };
-        Some((turnout - follows.max(family)).max(0.0) * social::fighting_power(s, division) * expected_bonus(world, s))
+        Some((turnout - follows.max(family)).max(0.0) * social::fighting_power(world, s, division) * expected_bonus(world, s))
     };
     world.warbands[b].members.iter().filter_map(brings).sum()
 }
@@ -718,7 +718,7 @@ pub fn drawn_away(world: &World, f: &Factions, i: usize, foe: usize) -> f32 {
     let lost = |&m: &SimId| {
         let p = f.pos_of(m).filter(|&p| p != i && fit(world, m) && fed_by(world, m).is_none() && f.is_below(p, foe) && !f.is_below(p, i))?;
         let s = world.sim(m);
-        captain_first(world, m, b).then(|| answers(world, b) * f.comes(world, p, foe) * social::fighting_power(s, division) * expected_bonus(world, s))
+        captain_first(world, m, b).then(|| answers(world, b) * f.comes(world, p, foe) * social::fighting_power(world, s, division) * expected_bonus(world, s))
     };
     world.warbands[b].members.iter().filter_map(lost).sum()
 }
@@ -850,7 +850,7 @@ fn raid_options(world: &World, a: usize, b: usize, men: &[SimId], others: &[(Sim
     let mean = |f: &dyn Fn(&Sim) -> f32| men.iter().map(|&m| f(world.sim(m))).sum::<f32>() / men.len() as f32;
     let hunger = mean(&|s| s.starvation.max(0.0));
     let single = mean(&|s| (!s.is_female() && s.partner.is_none()) as u8 as f32);
-    let power = |id: SimId| world.sim(id).combat_power();
+    let power = |id: SimId| world.sim(id).combat_power(world);
     let strength = men.iter().map(|&m| power(m) * formation_bonus(world, m, men)).sum::<f32>() + others.iter().map(|&(id, p)| p * power(id)).sum::<f32>();
     let riding = herds::riding(world, men);
     let strength = strength * (1.0 + RIDERS_EDGE * riding);

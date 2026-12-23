@@ -127,7 +127,7 @@ fn network_heir(world: &World, dead: SimId) -> Option<SimId> {
             below = patron;
         }
         if reaches_dead {
-            *strength.entry(below).or_default() += social::fighting_power(sim, division);
+            *strength.entry(below).or_default() += social::fighting_power(world, sim, division);
             if below == m {
                 let s = world.sim(m);
                 if s.is_adult() && !s.is_bound(month) {

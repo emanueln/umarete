@@ -285,7 +285,7 @@ fn able(world: &World, id: SimId) -> bool {
 }
 
 fn power(world: &World, side: &[SimId]) -> f32 {
-    side.iter().map(|&id| world.sim(id).combat_power() * warbands::formation_bonus(world, id, side)).sum()
+    side.iter().map(|&id| world.sim(id).combat_power(world) * warbands::formation_bonus(world, id, side)).sum()
 }
 
 fn prosperous(world: &World, t: usize) -> bool {
@@ -352,7 +352,7 @@ pub(crate) fn take_goods(world: &mut World, band: u32, artifact: Artifact) {
     let Some(t) = world.tribe_index(band) else { return };
     let who = fit(world, t);
     let k = artifact as usize;
-    let Some(id) = who.iter().copied().find(|&id| crate::tech::lacks(&world.sim(id).goods, artifact)).or(who.first().copied()) else { return };
+    let Some(id) = who.iter().copied().find(|&id| crate::tech::lacks(world, &world.sim(id).goods, artifact)).or(who.first().copied()) else { return };
     let g = &mut world.sim_mut(id).goods[k];
     *g = g.saturating_add(1);
     world.stats.bandits.loot_goods += 1;
@@ -908,7 +908,7 @@ fn posse(world: &World, t: usize, at: usize) -> Vec<SimId> {
     party.extend(tribe.members.iter().copied().filter(|&m| specialists::is_fighter(world.sim(m)) && can(m) && !world.sims[m as usize].is_bound(world.month)).filter(|m| !party.contains(m)).collect::<Vec<_>>());
     if party.len() < POSSE {
         let division = tribe.customs[culture::DIVISION];
-        let brings = |id: SimId| world.sim(id).combat_power() * culture::fights(world.sim(id), division);
+        let brings = |id: SimId| world.sim(id).combat_power(world) * culture::fights(world.sim(id), division);
         let mut others: Vec<SimId> = tribe.members.iter().copied().filter(|&m| can(m) && !party.contains(&m) && brings(m) > 0.0).collect();
         others.sort_by(|&x, &y| brings(y).total_cmp(&brings(x)).then(x.cmp(&y)));
         others.truncate(POSSE - party.len());

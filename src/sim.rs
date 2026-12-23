@@ -5,6 +5,7 @@ use crate::diet;
 use crate::farm::Field;
 use crate::genes::{Genome, Trait, Traits};
 use crate::tech::{self, Knowledge};
+use crate::world::World;
 
 /// Sims are stored in one `Vec` and referenced by index; ids are never reused.
 pub type SimId = u32;
@@ -424,9 +425,9 @@ impl Sim {
         self.t(t) * self.condition()
     }
 
-    pub fn combat_power(&self) -> f32 {
+    pub fn combat_power(&self, world: &World) -> f32 {
         (self.combat_stat(Trait::Strength) + self.combat_stat(Trait::Dexterity) + self.combat_stat(Trait::Constitution))
-            * tech::combat_bonus(self.knows, &self.goods)
+            * tech::combat_bonus(world, self.knows, &self.goods)
             * (1.0 + crate::rest::TRAIN_BONUS * self.skills[crate::skills::FIGHTING])
             * self.fed()
             * diet::build(self)

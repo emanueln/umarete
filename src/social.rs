@@ -103,8 +103,8 @@ pub fn kin_join_chance(world: &World, relative: &Sim) -> f32 {
 
 /// What a sim can be expected to add in a fight: their combat power, as far
 /// as custom lets them fight (see `culture::fights`).
-pub fn fighting_power(sim: &Sim, division: f32) -> f32 {
-    sim.combat_power() * crate::culture::fights(sim, division)
+pub fn fighting_power(world: &World, sim: &Sim, division: f32) -> f32 {
+    sim.combat_power(world) * crate::culture::fights(sim, division)
 }
 
 /// Chance a client turns out for their patron.
@@ -285,7 +285,7 @@ impl Factions {
         }
         let division = world.tribe.customs[crate::culture::DIVISION];
         // Those who fight in a warband count for more together.
-        let own = |s: &Sim| fighting_power(s, division) * warbands::expected_bonus(world, s);
+        let own = |s: &Sim| fighting_power(world, s, division) * warbands::expected_bonus(world, s);
         let mut expected: Vec<f32> = adults.iter().map(|&id| own(world.sim(id))).collect();
         let mut fighters = Vec::new();
         for (i, &id) in adults.iter().enumerate() {
@@ -298,7 +298,7 @@ impl Factions {
         for &(i, employer) in &fighters {
             if !world.sim(adults[i as usize]).sits_out {
                 let s = world.sim(adults[i as usize]);
-                expected[employer as usize] += s.combat_power() * warbands::expected_bonus(world, s);
+                expected[employer as usize] += s.combat_power(world) * warbands::expected_bonus(world, s);
             }
         }
         for &i in order.iter().rev() {
@@ -365,10 +365,10 @@ impl Factions {
             let s = world.sim(self.adults[fighter as usize]);
             let together = warbands::expected_bonus(world, s);
             if fighter as usize == i {
-                return fighting_power(s, division) * together;
+                return fighting_power(world, s, division) * together;
             }
             // They come if everyone between their employer and `i` does.
-            if s.sits_out { 0.0 } else { self.comes(world, employer as usize, i) * s.combat_power() * together }
+            if s.sits_out { 0.0 } else { self.comes(world, employer as usize, i) * s.combat_power(world) * together }
         };
         self.fighters.iter().map(power).sum()
     }
@@ -391,7 +391,7 @@ impl Factions {
     pub fn at_war(&self, world: &World, i: usize) -> f32 {
         let division = world.tribe.customs[crate::culture::DIVISION];
         let priests = (0..self.len()).filter(|&j| j != i && specialists::is_priest(world.sim(self.adults[j])));
-        self.expected[i] - priests.map(|j| self.comes(world, j, i) * fighting_power(world.sim(self.adults[j]), division)).sum::<f32>()
+        self.expected[i] - priests.map(|j| self.comes(world, j, i) * fighting_power(world, world.sim(self.adults[j]), division)).sum::<f32>()
     }
 
     /// `i` and everyone below them.
@@ -816,7 +816,7 @@ mod tests {
         assert_eq!(f.root[p3] as usize, p3);
         assert!(f.is_below(p2, p0));
         assert_eq!(f.following(p0).len(), 3);
-        assert!(f.expected[p0] > w.sim(m[0]).combat_power());
+        assert!(f.expected[p0] > w.sim(m[0]).combat_power(&w));
         assert!(f.expected[p0] > f.expected[p1]);
         f.release(&mut w);
         assert!(would_cycle(&w, m[0], m[2]), "m0 following m2 would make a loop");

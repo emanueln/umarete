@@ -344,7 +344,7 @@ mod tests {
         };
         let (meat, grain) = (grow(&mut w, m[0], HERDS), grow(&mut w, m[1], CROPS));
         assert!(meat > 0.99 && grain < 0.6, "{meat} {grain}");
-        assert!(w.sim(m[1]).combat_power() < 0.9 * w.sim(m[0]).combat_power());
+        assert!(w.sim(m[1]).combat_power(&w) < 0.9 * w.sim(m[0]).combat_power(&w));
         assert!(w.sim(m[1]).metabolism() < w.sim(m[0]).metabolism(), "but they need less");
     }
 

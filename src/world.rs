@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech;
 use crate::guard;
-use crate::{ancestors, bandits, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, guilds, herds, intertribal, life, mining, nobility, politics, specialists, tongue, trade, urban, warbands, wild, writing};
+use crate::{ancestors, bandits, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, guilds, herds, intertribal, life, mining, nobility, politics, specialists, steel, tongue, trade, urban, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -157,6 +157,10 @@ pub struct Config {
     /// follows: noble houses here, and tribes of equals there (see `nobility`).
     /// Needs specialists.
     pub hierarchy: bool,
+    /// Whether iron starts out worse than bronze, but cheaper, and is only bettered
+    /// once someone works out steel (see `steel`). Needs mining and advanced
+    /// techniques.
+    pub steel: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -303,6 +307,7 @@ impl Config {
             mining: false,
             horses: false,
             hierarchy: false,
+            steel: false,
         }
     }
 }
@@ -369,6 +374,7 @@ impl Default for Config {
             mining: true,
             horses: true,
             hierarchy: true,
+            steel: true,
         }
     }
 }
@@ -586,6 +592,11 @@ pub struct YearSnapshot {
     pub mean_hierarchy: f32,
     pub egalitarian_tribes: u32,
     pub aristocratic_tribes: u32,
+    /// Weapons of each of `steel::METALS` made over the run so far, and held now,
+    /// and the share of the grown-ups who hold any.
+    pub metal_forged: [u32; 4],
+    pub metal_held: [u32; 4],
+    pub armed: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -800,6 +811,7 @@ pub struct Stats {
     pub terrain: crate::terrain::Tally,
     pub guilds: guilds::Tally,
     pub mining: mining::Tally,
+    pub steel: steel::Tally,
     /// What came of horses, and of rank by blood (see `herds`, `nobility`).
     pub nobility: nobility::Tally,
     /// Network-months of networks with at least two adults.
@@ -2365,7 +2377,11 @@ impl World {
             if self.cfg.hierarchy { nobility::count(self) } else { (0.0, 0, 0) };
         let noble_houses = self.noble_houses.iter().filter(|h| h.ended.is_none()).count() as u32;
         let nobles = self.population().filter(|s| s.noble_house.is_some()).count() as u32;
+        let (metal_held, armed) = steel::held(self);
         self.stats.yearly.push(YearSnapshot {
+            metal_forged: self.stats.mining.weapons(),
+            metal_held,
+            armed,
             year: self.month / 12,
             population: n,
             area_km2,

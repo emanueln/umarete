@@ -145,6 +145,11 @@ struct Cli {
     /// noble houses. Without rank (see --no-specialists) there are none either.
     #[arg(long)]
     no_hierarchy: bool,
+    /// Iron is better than bronze as soon as anyone can work it, and dearer, and
+    /// nobody works out steel. Without mining or advanced techniques nobody does
+    /// either.
+    #[arg(long)]
+    no_steel: bool,
     /// The land is a flat grid of squares, without seas, rivers, mountains or
     /// boats.
     #[arg(long)]
@@ -265,6 +270,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         mining: !cli.no_mining,
         horses: !cli.no_horses && !cli.no_husbandry,
         hierarchy: !cli.no_hierarchy && !cli.no_specialists,
+        steel: !cli.no_steel && !cli.no_mining && !cli.no_advanced_tech,
         turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
     }
 }
@@ -406,6 +412,13 @@ mod tests {
     fn mining_can_be_switched_off() {
         let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).mining;
         assert!(on(&[]) && on(&["--no-guilds"]) && !on(&["--no-mining"]));
+    }
+
+    #[test]
+    fn steel_can_be_switched_off_and_needs_mining_and_advanced_techniques() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).steel;
+        assert!(on(&[]) && on(&["--no-horses"]) && !on(&["--no-steel"]));
+        assert!(!on(&["--no-mining"]) && !on(&["--no-advanced-tech"]));
     }
 
     #[test]

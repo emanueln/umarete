@@ -100,7 +100,7 @@ fn harvest(world: &World, members: &[SimId], work: &[f32]) -> Vec<f32> {
 pub fn freezes(world: &World, s: &Sim) -> bool {
     world.cfg.terrain
         && world.land.terrain.get(s.camp) == Some(&Terrain::Mountain)
-        && tech::lacks(&s.goods, Artifact::Clothing)
+        && tech::lacks(world, &s.goods, Artifact::Clothing)
 }
 
 /// What a sim needs to eat this month: base hunger scaled by metabolism. A

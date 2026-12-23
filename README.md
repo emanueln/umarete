@@ -19,6 +19,8 @@ apprentices, who serve the whole tribe.
 Copper, tin, iron, silver and salt lie in a few places and run out; smelting strips the
 woods for charcoal, coins are struck from real metal and salt keeps food. Slaves and
 convicts are sent down the mines first, where shafts fall in and drive them to run or revolt.
+Early iron is worse than bronze but cheap, so it arms the many while the great keep their
+bronze, until some smith works out steel.
 Camps barter food for tools, garments and wool, their porters wear tracks into roads where
 markets grow, and highwaymen lie in wait to take a toll or the whole load.
 In time coins are struck and each market has its own prices; craftsmen form guilds, scribes
@@ -133,6 +135,9 @@ cargo run --release -- --no-guilds
 
 # No ore, charcoal or salt and nobody down a mine: metal takes only work and food
 cargo run --release -- --no-mining
+
+# Iron beats bronze from the first day, at a higher price, and nobody works out steel
+cargo run --release -- --no-steel
 
 # Custom alone picks the next chief, nobody leaves over it, and big tribes hold
 # together as well as small ones

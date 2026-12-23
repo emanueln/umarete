@@ -478,11 +478,11 @@ fn resolve_claim(world: &mut World, f: &Factions, r: usize) -> bool {
     // The strongest resister fights the claimant, backed by everyone else who resisted.
     let champion = *counter
         .iter()
-        .max_by(|&&a, &&b| world.sim(a).combat_power().total_cmp(&world.sim(b).combat_power()))
+        .max_by(|&&a, &&b| world.sim(a).combat_power(world).total_cmp(&world.sim(b).combat_power(world)))
         .expect("at least one resister");
     let division = world.tribe.customs[culture::DIVISION];
     let bonus = |side: &[SimId], except: SimId| {
-        let power = |a: SimId| social::fighting_power(world.sim(a), division) * warbands::formation_among(world, a, side, Some(except));
+        let power = |a: SimId| social::fighting_power(world, world.sim(a), division) * warbands::formation_among(world, a, side, Some(except));
         side.iter().filter(|&&a| a != except).map(|&a| power(a)).sum::<f32>() / POWER_PER_ROLL_BONUS
     };
     let (counter_bonus, claimant_bonus) = (bonus(&counter, champion), bonus(&claimant_side, claimant));
@@ -600,7 +600,7 @@ fn side_strength(world: &World, f: &Factions, i: usize, group: usize) -> f32 {
         kin_of(world, id).into_iter().filter(|&k| f.pos_of(k).is_none_or(|kp| kp != group && !f.is_below(kp, group))).collect();
     let kin_extra: f32 = kin
         .iter()
-        .map(|&k| kin_join_chance(world, world.sim(k)) * social::fighting_power(world.sim(k), world.tribe.customs[culture::DIVISION]))
+        .map(|&k| kin_join_chance(world, world.sim(k)) * social::fighting_power(world, world.sim(k), world.tribe.customs[culture::DIVISION]))
         .sum();
     let expected = f.expected[i] + kin_extra;
     if world.cfg.warbands { expected + warbands::sworn_strength(world, f, i, &kin) } else { expected }
@@ -704,7 +704,7 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
     // gives way if nobody came.
     let defender = if world.sim(boss_id).sits_out {
         let strongest = |&(_, &a): &(usize, &SimId), &(_, &b): &(usize, &SimId)| {
-            world.sim(a).combat_power().total_cmp(&world.sim(b).combat_power())
+            world.sim(a).combat_power(world).total_cmp(&world.sim(b).combat_power(world))
         };
         boss_allies.iter().enumerate().max_by(strongest).map(|(i, _)| i).map(|i| boss_allies.swap_remove(i))
     } else {
@@ -712,7 +712,7 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
     };
     let division = world.tribe.customs[culture::DIVISION];
     let bonus = |allies: &[SimId], leader: SimId| {
-        let power = |a: SimId| social::fighting_power(world.sim(a), division) * warbands::formation_among(world, a, allies, Some(leader));
+        let power = |a: SimId| social::fighting_power(world, world.sim(a), division) * warbands::formation_among(world, a, allies, Some(leader));
         allies.iter().map(|&a| power(a)).sum::<f32>() / POWER_PER_ROLL_BONUS
     };
     let (boss_bonus, challenger_bonus) =
@@ -1270,8 +1270,8 @@ mod tests {
     fn strongest_usually_wins_tournament() {
         let mut w = world(ElectionMethod::Tournament, 16);
         let contenders = w.tribe.members.clone();
-        let strongest = *contenders.iter().max_by(|&&a, &&b| w.sim(a).combat_power().total_cmp(&w.sim(b).combat_power())).unwrap();
-        let weakest = *contenders.iter().min_by(|&&a, &&b| w.sim(a).combat_power().total_cmp(&w.sim(b).combat_power())).unwrap();
+        let strongest = *contenders.iter().max_by(|&&a, &&b| w.sim(a).combat_power(&w).total_cmp(&w.sim(b).combat_power(&w))).unwrap();
+        let weakest = *contenders.iter().min_by(|&&a, &&b| w.sim(a).combat_power(&w).total_cmp(&w.sim(b).combat_power(&w))).unwrap();
         let (mut strong_wins, mut weak_wins) = (0, 0);
         for _ in 0..500 {
             let winner = tournament(&mut w, contenders.clone()).unwrap();

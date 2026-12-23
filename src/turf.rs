@@ -136,7 +136,7 @@ fn fight(world: &mut World, a: Gang, b: Gang) {
     let with = guard(world, a.adults, a.crew, theirs).turn_up(world);
     let against = guard(world, b.adults, b.crew, ours).turn_up(world);
     // The strongest leads them; the boss goes only if nobody else will.
-    let man = with.iter().copied().max_by(|&x, &y| world.sim(x).combat_power().total_cmp(&world.sim(y).combat_power()).then(y.cmp(&x))).unwrap_or(ours);
+    let man = with.iter().copied().max_by(|&x, &y| world.sim(x).combat_power(world).total_cmp(&world.sim(y).combat_power(world)).then(y.cmp(&x))).unwrap_or(ours);
     let rest: Vec<SimId> = with.iter().copied().filter(|&x| x != man).collect();
     world.stats.turf.fights += 1;
     if abroad {

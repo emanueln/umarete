@@ -1177,7 +1177,7 @@ pub(crate) fn urge_to_run(world: &World, t: usize, id: SimId) -> f32 {
     let s = world.sim(id);
     let Some(bond) = s.bond else { return 0.0 };
     let h = world.sim(bond.holder);
-    let unwatched = !camp::within_reach(world, id, bond.holder) || h.sits_out || h.combat_power() < 0.7 * s.combat_power();
+    let unwatched = !camp::within_reach(world, id, bond.holder) || h.sits_out || h.combat_power(world) < 0.7 * s.combat_power(world);
     let urge = RUN_RATE
         + RUN_HUNGER * s.starvation.max(0.0)
         + RUN_HARSH * world.tribes[t].customs[culture::HARSHNESS]
@@ -1320,7 +1320,7 @@ pub(crate) fn revolt(world: &mut World, t: usize, bound: &[SimId]) -> bool {
             guards.push(id);
         }
     }
-    let power = |side: &[SimId]| side.iter().map(|&id| world.sim(id).combat_power() * warbands::formation_bonus(world, id, side)).sum::<f32>();
+    let power = |side: &[SimId]| side.iter().map(|&id| world.sim(id).combat_power(world) * warbands::formation_bonus(world, id, side)).sum::<f32>();
     let (ours, theirs) = ((power(&rebels) * DESPERATION).to_the(1.5), power(&guards).to_the(1.5));
     let won = theirs <= 0.0 || world.bondage_rng.gen_bool((ours / (ours + theirs)).clamp(0.0, 1.0) as f64);
     world.stats.bondage.revolts += 1;
@@ -1342,7 +1342,7 @@ pub(crate) fn revolt(world: &mut World, t: usize, bound: &[SimId]) -> bool {
     rebels.retain(|&id| world.sim(id).alive);
     if won {
         world.stats.bondage.revolts_won += 1;
-        rebels.sort_by(|&a, &b| world.sim(b).combat_power().total_cmp(&world.sim(a).combat_power()).then(a.cmp(&b)));
+        rebels.sort_by(|&a, &b| world.sim(b).combat_power(world).total_cmp(&world.sim(a).combat_power(world)).then(a.cmp(&b)));
         let freed = with_families(world, t, &rebels, bound);
         let n = freed.iter().filter(|&&id| world.sim(id).bond.is_some() || bound.contains(&id)).count();
         take_food(world, &freed, &masters);
@@ -1388,7 +1388,7 @@ fn leader_of_the_freed(world: &World, b: usize, leader: SimId) -> SimId {
 
 /// Whoever the others would follow into a fight.
 fn boldest(world: &World, rebels: &[SimId]) -> SimId {
-    let bold = |id: SimId| world.sim(id).combat_power() * (0.5 + world.sim(id).t(Trait::Ambition) / 100.0);
+    let bold = |id: SimId| world.sim(id).combat_power(world) * (0.5 + world.sim(id).t(Trait::Ambition) / 100.0);
     rebels.iter().copied().max_by(|&a, &b| bold(a).total_cmp(&bold(b)).then(b.cmp(&a))).expect("there are rebels")
 }
 
@@ -1564,7 +1564,7 @@ fn pass_on(world: &mut World, dead: SimId, members: &[SimId]) {
     heirs.sort_by_key(|&c| (std::cmp::Reverse(world.sim(c).age), c));
     heirs.extend(marriage::spouses(d).into_iter().filter(|&p| here(world, p)));
     let followers = members.iter().copied().filter(|&m| world.sim(m).patron == Some(dead) && here(world, m));
-    heirs.extend(followers.max_by(|&a, &b| world.sim(a).combat_power().total_cmp(&world.sim(b).combat_power()).then(b.cmp(&a))));
+    heirs.extend(followers.max_by(|&a, &b| world.sim(a).combat_power(world).total_cmp(&world.sim(b).combat_power(world)).then(b.cmp(&a))));
     heirs.extend(d.patron.filter(|&p| here(world, p)));
     // Those who went along with someone still alive are still theirs.
     for id in held_by(world, dead).filter(|id| members.contains(id)).collect::<Vec<_>>() {

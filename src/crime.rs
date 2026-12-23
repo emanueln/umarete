@@ -384,7 +384,7 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
     // Metal cuts for anyone, but nobody dreams of a blade that nobody has.
     let about = |a: Artifact| tech::knows(s.knows, a.tech()) || adults.iter().any(|&x| tech::has(&world.sim(x).goods, a));
     let coveted: Vec<Artifact> =
-        Artifact::ALL.into_iter().filter(|&a| tech::can_use(s.knows, a) && tech::lacks(&s.goods, a) && about(a)).collect();
+        Artifact::ALL.into_iter().filter(|&a| tech::can_use(s.knows, a) && tech::lacks(world, &s.goods, a) && about(a)).collect();
     let herd_wanted = if greed > 0.0 { herds::covets(world, id) } else { Default::default() };
     if hunger <= 0.0 && (greed <= 0.0 || coveted.is_empty() && !herds::has_any(&herd_wanted)) {
         return None;
@@ -770,7 +770,7 @@ fn set_aside(world: &mut World, judge: SimId, accused: SimId, severity: f32) -> 
     let Some(head) = camp::head_of(world, &theirs).filter(|&h| h != judge) else { return false };
     let strength = |world: &World, camp: &[SimId]| {
         let adults = camp.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult());
-        adults.map(|s| social::fighting_power(s, world.tribe.customs[culture::DIVISION])).sum::<f32>()
+        adults.map(|s| social::fighting_power(world, s, world.tribe.customs[culture::DIVISION])).sum::<f32>()
     };
     let (own, other) = (strength(world, &theirs), strength(world, &camp_of(world, judge)));
     let h = world.sim(head);
@@ -983,7 +983,7 @@ pub fn following_strength(world: &World, id: SimId) -> f32 {
     let sworn = |m: SimId| captain && warbands::comrades(world, m, id) && !world.sim(m).sits_out;
     members
         .filter(|&m| world.sim(m).alive && world.sim(m).is_adult() && (camp::leader_of(world, m) == leader || sworn(m)))
-        .map(|m| social::fighting_power(world.sim(m), division) * if captain { warbands::expected_bonus(world, world.sim(m)) } else { 1.0 })
+        .map(|m| social::fighting_power(world, world.sim(m), division) * if captain { warbands::expected_bonus(world, world.sim(m)) } else { 1.0 })
         .sum()
 }
 

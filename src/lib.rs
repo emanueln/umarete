@@ -44,6 +44,7 @@ pub mod sim;
 pub mod skills;
 pub mod social;
 pub mod specialists;
+pub mod steel;
 pub mod tech;
 pub mod terrain;
 pub mod tongue;

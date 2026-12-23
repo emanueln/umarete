@@ -523,7 +523,7 @@ pub fn manage_retainers(world: &mut World) {
             let use_of = |id: SimId| match world.sim(id) {
                 s if is_priest(s) => (priests, belief::calling(s)),
                 s if is_scribe(s) => (2, writing::learning(s)),
-                s => (if is_smith(s) { 3 } else { 0 }, s.combat_power()),
+                s => (if is_smith(s) { 3 } else { 0 }, s.combat_power(world)),
             };
             let (a, b) = (use_of(a), use_of(b));
             b.0.cmp(&a.0).then(b.1.total_cmp(&a.1))
@@ -764,7 +764,7 @@ fn best_scribe(world: &World, members: &[SimId], employer: SimId) -> Option<SimI
 /// The strongest whom custom lets fight, a captain's own comrades before any others.
 fn best_fighter(world: &World, members: &[SimId], employer: SimId) -> Option<SimId> {
     let division = world.tribe.customs[culture::DIVISION];
-    let power = |id: SimId| social::fighting_power(world.sim(id), division);
+    let power = |id: SimId| social::fighting_power(world, world.sim(id), division);
     let able = candidates(world, members, employer)
         // Work begun for others is finished first.
         .filter(|&id| world.sim(id).project.is_none_or(|p| p.payer.is_none()) && power(id) > 0.0)
@@ -1426,7 +1426,7 @@ mod tests {
         let (own, sum, naive) = strength(&mut w);
         assert_eq!(sum.to_bits(), naive.to_bits(), "without fighters nothing is different");
         // One fed by the leader, and one by a follower who may not come.
-        let power = |w: &World, id: SimId| w.sim(id).combat_power();
+        let power = |w: &World, id: SimId| w.sim(id).combat_power(w);
         take_on(&mut w, m[0], m[8], Role::Fighter);
         let (with_one, sum_one, naive_one) = strength(&mut w);
         let p = power(&w, m[8]);
@@ -1503,8 +1503,8 @@ mod tests {
         assert!(is_smith(w.sim(m[4])), "the best of those who know a craft");
         let fighters: Vec<SimId> = m.iter().copied().filter(|&id| is_fighter(w.sim(id))).collect();
         assert_eq!(fighters.len(), 30 / ADULTS_EACH - 1);
-        let weakest = fighters.iter().map(|&id| w.sim(id).combat_power()).fold(f32::MAX, f32::min);
-        let others = m[1..].iter().filter(|&&id| w.sim(id).role.is_none()).map(|&id| w.sim(id).combat_power()).fold(0.0, f32::max);
+        let weakest = fighters.iter().map(|&id| w.sim(id).combat_power(&w)).fold(f32::MAX, f32::min);
+        let others = m[1..].iter().filter(|&&id| w.sim(id).role.is_none()).map(|&id| w.sim(id).combat_power(&w)).fold(0.0, f32::max);
         assert!(weakest > others, "fighters are the strongest: {weakest} {others}");
     }
 
@@ -1774,20 +1774,20 @@ mod tests {
             w.sim_mut(id).traits.set(Trait::Loyalty, 0.0);
         }
         take_on(&mut w, employer, fighter, Role::Fighter);
-        let before = w.sim(fighter).combat_power();
+        let before = w.sim(fighter).combat_power(&w);
         // Others work all month, as they do without restraint.
         for _ in 0..24 {
             w.sim_mut(fighter).starvation = 0.0;
             rest::spend_free_time(&mut w, &m, &vec![1.0; m.len()]);
         }
-        assert!(w.sim(fighter).skills[skills::FIGHTING] > 0.8 && w.sim(fighter).combat_power() > 1.3 * before);
+        assert!(w.sim(fighter).skills[skills::FIGHTING] > 0.8 && w.sim(fighter).combat_power(&w) > 1.3 * before);
         assert_eq!(w.sim(m[3]).skills[skills::FIGHTING], 0.0);
 
         let f = Factions::build(&mut w);
         let at = |id: SimId| f.pos_of(id).expect("an adult");
         assert!(f.fights_for(at(fighter), at(employer)));
-        let alone = social::fighting_power(w.sim(employer), 0.0);
-        assert!((f.expected[at(employer)] - alone - w.sim(fighter).combat_power()).abs() < 1e-3);
+        let alone = social::fighting_power(&w, w.sim(employer), 0.0);
+        assert!((f.expected[at(employer)] - alone - w.sim(fighter).combat_power(&w)).abs() < 1e-3);
         for _ in 0..50 {
             assert_eq!(f.rally(&mut w, at(employer), &[]), [fighter]);
             assert!(!f.rally(&mut w, at(rival), &[]).contains(&fighter), "not even for their patron");

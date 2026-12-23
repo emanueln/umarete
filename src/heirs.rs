@@ -79,13 +79,13 @@ fn hopefuls(world: &World, f: &Factions, last: Option<SimId>, named: SimId, back
 
 /// What the tribe's custom says for each hopeful, 0 to 1.
 fn customary(world: &World, last: Option<SimId>, hopefuls: &[SimId]) -> Vec<f32> {
-    let strongest = hopefuls.iter().map(|&c| world.sim(c).combat_power()).fold(1.0f32, f32::max);
+    let strongest = hopefuls.iter().map(|&c| world.sim(c).combat_power(world)).fold(1.0f32, f32::max);
     let child = |c: SimId| last.is_some_and(|l| world.sim(l).children.contains(&c));
     let eldest = hopefuls.iter().copied().filter(|&c| child(c)).max_by_key(|&c| world.sim(c).age);
     hopefuls
         .iter()
         .map(|&c| match world.tribe.election {
-            ElectionMethod::Tournament => world.sim(c).combat_power() / strongest,
+            ElectionMethod::Tournament => world.sim(c).combat_power(world) / strongest,
             ElectionMethod::Elder => (world.sim(c).age as f32 / ELDER_AGE).min(1.0),
             // Equals look for the best of them, whoever their parents were.
             ElectionMethod::Hereditary if Some(c) == eldest => nobility::hereditary(world),

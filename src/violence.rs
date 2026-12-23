@@ -293,7 +293,7 @@ fn blood(g: &Grudge) -> f32 {
 /// Monthly chance someone acts on a grudge, before what holds them back.
 fn urge(world: &World, id: SimId, target: SimId, weight: f32) -> f32 {
     let (s, f) = (world.sim(id), world.sim(target));
-    let (own, other) = (s.combat_power(), f.combat_power());
+    let (own, other) = (s.combat_power(world), f.combat_power(world));
     let nerve = 2.0 * own / (own + other).max(1.0);
     RATE * weight * (0.5 + s.t(Trait::Ambition) / 100.0) * nerve
 }
@@ -329,7 +329,7 @@ pub(crate) fn attack(world: &mut World, id: SimId, target: SimId, grudge: Grudge
     let (with, against) = if vengeance { (side(world, id, target, ours), side(world, target, id, theirs)) } else { (vec![], vec![]) };
     let division = world.tribe.customs[culture::DIVISION];
     let bonus = |x: &[SimId]| {
-        x.iter().map(|&a| social::fighting_power(world.sim(a), division)).sum::<f32>() / politics::POWER_PER_ROLL_BONUS
+        x.iter().map(|&a| social::fighting_power(world, world.sim(a), division)).sum::<f32>() / politics::POWER_PER_ROLL_BONUS
     };
     let (own, other) = (bonus(&with), bonus(&against));
     let held = combat::duel_with_backing(&world.sims[target as usize], other, &world.sims[id as usize], own, &mut world.rng);
@@ -566,7 +566,7 @@ fn get_away(world: &mut World, adults: &[SimId]) {
             tried.push(f);
             let (ours, theirs) = (family(world, id, foe, adults), family(world, foe, id, adults));
             let division = world.tribe.customs[culture::DIVISION];
-            let power = |x: &[SimId]| x.iter().map(|&a| social::fighting_power(world.sim(a), division)).sum::<f32>();
+            let power = |x: &[SimId]| x.iter().map(|&a| social::fighting_power(world, world.sim(a), division)).sum::<f32>();
             let (own, other) = (power(&ours), power(&theirs));
             let (weaker, from, party) = if own <= other { (id, foe, ours) } else { (foe, id, theirs) };
             // Nobody drives out the chief's own family.

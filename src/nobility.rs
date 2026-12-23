@@ -1172,7 +1172,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // What these worlds came to before there were horses or nobles (at 848b421).
         for (farming_tribes, was) in [(0, 0xf760_19fe_u32), (4, 0xb525_f71a)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, horses: false, hierarchy: false, ..Config::default() }, 5);
+            let mut w = World::new(Config { years: 40, farming_tribes, horses: false, hierarchy: false, steel: false, ..Config::default() }, 5);
             let (horses, nobility) = (w.horses_rng.clone(), w.nobility_rng.clone());
             w.run();
             assert_eq!(w.fingerprint(), was, "{farming_tribes} farming tribes: {:08x}", w.fingerprint());

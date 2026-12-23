@@ -78,7 +78,7 @@ pub(crate) struct Side {
 impl Side {
     pub(crate) fn of(world: &World, leader: SimId, who: Vec<(SimId, f32)>) -> Side {
         let division = world.tribe.customs[culture::DIVISION];
-        let power = |x: SimId| social::fighting_power(world.sim(x), division);
+        let power = |x: SimId| social::fighting_power(world, world.sim(x), division);
         let strength = power(leader) + who.iter().map(|&(x, p)| p * power(x)).sum::<f32>();
         Side { who, strength }
     }
@@ -237,7 +237,7 @@ fn march(world: &mut World, adults: &[SimId], c: usize, caller: SimId, ours: &Si
 /// What people bring to a duel fought by their leader.
 pub(crate) fn backing(world: &World, side: &[SimId]) -> f32 {
     let division = world.tribe.customs[culture::DIVISION];
-    side.iter().map(|&x| social::fighting_power(world.sim(x), division)).sum::<f32>() / politics::POWER_PER_ROLL_BONUS
+    side.iter().map(|&x| social::fighting_power(world, world.sim(x), division)).sum::<f32>() / politics::POWER_PER_ROLL_BONUS
 }
 
 fn losses(world: &mut World, losers: &[SimId], winner: SimId) {

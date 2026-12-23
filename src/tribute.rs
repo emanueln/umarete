@@ -218,7 +218,7 @@ fn near(world: &World, t: usize, at: usize, reach: usize) -> Vec<SimId> {
 /// counted for more: they all come, and of the others only some.
 fn strength(world: &World, t: usize, at: usize, reach: usize) -> f32 {
     let division = world.tribes[t].customs[culture::DIVISION];
-    let brings = |s: &Sim| if specialists::is_fighter(s) { s.combat_power() / HELP } else { social::fighting_power(s, division) };
+    let brings = |s: &Sim| if specialists::is_fighter(s) { s.combat_power(world) / HELP } else { social::fighting_power(world, s, division) };
     near(world, t, at, reach).into_iter().map(|id| brings(world.sim(id)) * warbands::expected_bonus(world, world.sim(id))).sum()
 }
 
@@ -285,7 +285,7 @@ fn count(allies: &[Allies]) -> u32 {
 
 /// Fighting strength of those who came.
 pub fn power(world: &World, allies: &[Allies]) -> f32 {
-    let power = |x: &Allies| -> Vec<f32> { x.fighters.iter().map(|&id| world.sim(id).combat_power() * warbands::formation_bonus(world, id, &x.fighters)).collect() };
+    let power = |x: &Allies| -> Vec<f32> { x.fighters.iter().map(|&id| world.sim(id).combat_power(world) * warbands::formation_bonus(world, id, &x.fighters)).collect() };
     allies.iter().flat_map(power).sum()
 }
 

@@ -21,6 +21,7 @@ use crate::camp::{self, NO_CAMP};
 use crate::guilds;
 use crate::land::{Land, NO_OWNER, Terrain};
 use crate::sim::{DeathCause, Sim, SimId};
+use crate::steel;
 use crate::tech::{self, Artifact, Knowledge, Tech};
 use crate::wild;
 use crate::world::{ChronicleKind, Tribe, World, people};
@@ -113,10 +114,18 @@ pub struct Tally {
     pub copper_weapons: u32,
     pub bronze_weapons: u32,
     pub iron_weapons: u32,
+    pub steel_weapons: u32,
     pub silver_coins_minted: f32,
     pub copper_coins_minted: f32,
     /// Tribe-months with salt enough for all the food.
     pub salted_months: u32,
+}
+
+impl Tally {
+    /// Weapons made of each of `steel::METALS`.
+    pub fn weapons(&self) -> [u32; 4] {
+        [self.copper_weapons, self.bronze_weapons, self.iron_weapons, self.steel_weapons]
+    }
 }
 
 /// Parcels of the usual map, which the numbers of deposits below are for.
@@ -333,6 +342,7 @@ pub(crate) fn use_for(world: &World, t: Tech) -> f64 {
         }
         // On top of its chance as one of the advanced techniques.
         Tech::Ironworking if near(Deposit::Iron) == Near::Ours => 120.0,
+        Tech::Steelworking => steel::use_for(world, near(Deposit::Iron) == Near::Ours),
         _ => 0.0,
     }
 }
@@ -408,8 +418,10 @@ fn burn(world: &mut World, t: Option<usize>, camp: usize, charcoal: f32) {
 // ---- The forge ----
 
 /// The ore and the charcoal a weapon takes.
-fn recipe(artifact: Artifact) -> (Ores, f32) {
+fn recipe(world: &World, artifact: Artifact) -> (Ores, f32) {
     match artifact {
+        _ if steel::is_bloomery(world, artifact) => ([0.0, 0.0, steel::IRON_NEEDED, 0.0, 0.0], steel::BLOOMERY_FUEL),
+        Artifact::SteelWeapon => ([0.0, 0.0, steel::IRON_NEEDED, 0.0, 0.0], steel::STEEL_FUEL),
         Artifact::CopperWeapon => ([1.0, 0.0, 0.0, 0.0, 0.0], COPPER_FUEL),
         Artifact::BronzeWeapon => ([0.8, 0.25, 0.0, 0.0, 0.0], BRONZE_FUEL),
         Artifact::IronWeapon => ([0.0, 0.0, 1.0, 0.0, 0.0], IRON_FUEL),
@@ -434,7 +446,7 @@ pub(crate) fn can_commit(world: &World, t: Option<usize>, camp: usize, things: &
     }
     let (mut ore, mut charcoal) = (*sold, 0.0);
     for &a in things {
-        let (each, fuel) = recipe(a);
+        let (each, fuel) = recipe(world, a);
         for (sum, x) in ore.iter_mut().zip(each) {
             *sum += x;
         }
@@ -450,7 +462,7 @@ pub fn smelt(world: &mut World, t: Option<usize>, camp: usize, artifact: Artifac
     if !on(world) || !artifact.takes_ore() {
         return;
     }
-    let (ore, charcoal) = recipe(artifact);
+    let (ore, charcoal) = recipe(world, artifact);
     for (have, need) in tribe_at_mut(world, t).resources.iter_mut().zip(ore) {
         *have = (*have - need).max(0.0);
     }
@@ -460,12 +472,14 @@ pub fn smelt(world: &mut World, t: Option<usize>, camp: usize, artifact: Artifac
 /// A weapon is finished.
 pub fn forged(world: &mut World, artifact: Artifact) {
     let on = on(world);
+    steel::forged(world, artifact);
     let t = &mut world.stats.mining;
     match artifact {
         _ if !on => {}
         Artifact::CopperWeapon => t.copper_weapons += 1,
         Artifact::BronzeWeapon => t.bronze_weapons += 1,
         Artifact::IronWeapon => t.iron_weapons += 1,
+        Artifact::SteelWeapon => t.steel_weapons += 1,
         _ => {}
     }
 }
@@ -709,20 +723,21 @@ fn dig(world: &mut World) {
     for m in ours {
         let Mine { cell, kind, .. } = world.land.mines[m];
         let k = kind as usize;
+        let yields = YIELD[k] * steel::richness(world, kind);
         let near = |world: &World, id: SimId| world.sim(id).camp == NO_CAMP || camp::distance(world, world.sim(id).camp, cell) <= REACH;
         // How many more it takes to have so many times what they want.
         let hands = |world: &World, times: f32, time: f32| {
             let short = times * want[k] - world.tribe.resources[k];
-            ((short / (YIELD[k] * time)).ceil().max(0.0) as usize).min(MOST_MINERS)
+            ((short / (yields * time)).ceil().max(0.0) as usize).min(MOST_MINERS)
         };
         let wanted = hands(world, DRIVEN, BOUND_TIME);
         let crew = pick(world, &mut bound, wanted, near);
         let slaves = crew.len();
         let mut crew: Vec<(SimId, bool)> = crew.into_iter().map(|id| (id, true)).collect();
-        let done = slaves as f32 * BOUND_TIME * YIELD[k];
+        let done = slaves as f32 * BOUND_TIME * yields;
         let short = want[k] - world.tribe.resources[k] - done;
         if short > 0.0 {
-            let most = ((short / (YIELD[k] * FREE_TIME)).ceil() as usize).min(MOST_MINERS - slaves.min(MOST_MINERS)).min(jobs);
+            let most = ((short / (yields * FREE_TIME)).ceil() as usize).min(MOST_MINERS - slaves.min(MOST_MINERS)).min(jobs);
             for id in pick(world, &mut free, most, near) {
                 match paymaster(world).filter(|&p| p != id) {
                     Some(payer) => pay(world, payer, id),
@@ -788,8 +803,9 @@ fn work(world: &mut World, m: usize, crew: &[(SimId, bool)], masons: bool) {
             world.stats.mining.free_months += time;
         }
     }
+    let yields = YIELD[k] * steel::richness(world, kind);
     let mine = &mut world.land.mines[m];
-    let dug = (hours * YIELD[k]).min(mine.reserves);
+    let dug = (hours * yields).min(mine.reserves);
     mine.reserves -= dug;
     mine.last_yield = dug;
     mine.depth += if rock { hours * DEEPER } else { 0.0 };
@@ -930,9 +946,10 @@ mod tests {
     const WOODS: usize = 26;
 
     /// Two tribes of fed grown-ups who know nothing yet and hold a few parcels
-    /// each. There is nothing in the ground but what a test puts there.
+    /// each. There is nothing in the ground but what a test puts there, and iron is
+    /// as good as it ever gets (see `steel`).
     fn world() -> (World, Vec<SimId>, Vec<SimId>) {
-        let cfg = Config { grid: 8, founding_tribes: 2, starting_population: 24, ..Config::default() };
+        let cfg = Config { grid: 8, founding_tribes: 2, starting_population: 24, steel: false, ..Config::default() };
         let mut w = World::new(cfg, 42);
         let mut terrain = vec![Terrain::Plains; 64];
         terrain[WOODS] = Terrain::Forest;

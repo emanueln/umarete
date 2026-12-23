@@ -105,7 +105,7 @@ const STRIKE_SHAME: f32 = 1.0;
 /// who lives in a different tribe.
 const LETTERS: f64 = 0.03;
 /// What the people of an order teach each other.
-const SHARED: [Tech; 7] = [Tech::Writing, Tech::Calendar, Tech::Physic, Tech::Masonry, Tech::BronzeWeapon, Tech::Ironworking, Tech::Copperworking];
+const SHARED: [Tech; 8] = [Tech::Writing, Tech::Calendar, Tech::Physic, Tech::Masonry, Tech::BronzeWeapon, Tech::Ironworking, Tech::Copperworking, Tech::Steelworking];
 
 /// Coin it takes to found a merchant house, others it takes, and the share of
 /// their own coin that people put into one.
@@ -1296,7 +1296,7 @@ fn confront_bosses(world: &mut World, g: usize) {
             continue;
         }
         let fit = |&id: &SimId| world.sim(id).alive && world.sim(id).tribe == tribe && !world.sim(id).sits_out && world.month >= world.sim(id).beaten_until;
-        let power = |id: SimId| world.sim(id).combat_power();
+        let power = |id: SimId| world.sim(id).combat_power(world);
         let champion = world.guilds[g].members.iter().copied().filter(fit).reduce(|x, y| if power(y) > power(x) { y } else { x });
         let Some(champion) = champion.filter(|&x| x != boss) else { continue };
         let won = combat::duel(&world.sims[champion as usize], &world.sims[boss as usize], &mut world.guild_rng);
