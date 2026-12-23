@@ -4082,11 +4082,13 @@ fell going for the other, and everybody knows how many avengers someone has kill
 tradition, 1 for high birth and 1 for being 40 or older: 2 or 3 dead for most people, and 6 for the proudest.
 
 Then they **call the kin together**: whoever mourns the same dead or is in the same feud (1.2 times what it weighs on them), close kin, cousins, uncles and aunts (0.6 of what closer kin do), clients of theirs or of the other mourners (0.5 of loyalty), gift partners (0.4), and
-warband and gang fellows (0.7). At most 24 come along, and nobody tied to the other side. They reckon with whoever would stand by the target: kin, clients and sworn fellows, half as readily if they live in another camp, and guards 90% of the time. They need 1.1 times the strength of those, less
+warband and gang fellows (0.7). At most 24 come along, and nobody tied to the other side. They reckon with whoever **can be seen** to stand by the target: close kin, clients and sworn fellows, half as readily if they live in another camp, and guards 90% of the time. They need 1.1 times the strength of those, less
 0.6 for the proudest, and look round once more at who really turned up.
 
-If they go, it is settled like other fights between groups: the strongest of the party against the target, with everyone else behind them. If the party wins, the target is killed 75% of the time. Everyone else on either side falls with a chance of 20% times the other side's share of the
-strength there, twice that on the side that loses. The chronicle tells it as one event: *7 of the kin of X came for Y and the 3 who stood by them, and killed Y; one of those who came fell*. The one who struck the blow is judged for it. The dead on both sides are mourned, so a feud can go on from there.
+**The hunted know it.** Once there is a feud or an avenger has died going for them, more turn out than could be seen: cousins, gift partners, those on their own side of the feud (1.2 times what it weighs on them) and their clients, and, if the party comes from outside the camp, the neighbours (0.2 of loyalty). As with the kin who can be seen, those of another camp come half as readily. At most 24 turn out, and nobody stands against their own kin or against those they mourn with. Avengers can't reckon with any of this, so whoever goes for somebody well connected, or into another camp, may walk into more than they brought.
+
+If they go, it is settled like other fights between groups: the strongest of each side in front, with everyone else behind them. So a strong guard or brother steps in front of a weak target. If the party wins, the target is killed 75% of the time, and whoever stood in front of them is left beaten. Everyone else on either side falls with a chance of 20% times the other side's share of the
+strength there, twice that on the side that loses. The chronicle tells it as one event: *7 of the kin of X came for Y, but 10 had turned out to stand by them, Z in front, and beat them off; one of those who came fell*. The one who struck the blow is judged for it. The dead on both sides are mourned, so a feud can go on from there.
 
 If they are **too few**, they look for another way, and don't go:
 
@@ -4095,18 +4097,23 @@ If they are **too few**, they look for another way, and don't go:
 3. they pay for a murder (see Murder), 30% of the time for the humblest if they can afford it and somebody will;
 4. else they wait, and the grudge loses a fifth each time.
 
-Over 400 years, in 16 small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`) and 2 full-size ones with 4 farming tribes:
+Without any of this (`--no-feud-parties`), one person could kill 74 who came for them in a small world, and 164 in a full-size one. With parties but only the kin who could be seen standing by the target, the parties won 8 times in 10. With the rally, they win about half the time, though nothing sets the odds. Measured before and after the rally, over 700 years in 8 small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`, seeds 1 to 8) and 400 years in 2 full-size ones with 4 farming tribes (seeds 6 and 8):
 
-| | small, without | small, with | full size, without | full size, with |
+| | small, before | small, after | full size, before | full size, after |
 | --- | --- | --- | --- | --- |
-| most avengers killed by one person | 74 | 6 | 164 and 73 | 6 and 5 |
-| people who killed 10 of them or more | 48 | 0 | 17 and 13 | 0 and 0 |
-| violent deaths a year per 1,000 people | 2.7 | 2.5 | 2.9 and 2.4 | 2.7 and 1.9 |
-| deaths in feuds, likewise | 4.2 | 3.8 | 3.9 and 3.3 | 3.5 and 2.6 |
-| people in the end | 804 | 952 | 9,245 and 9,971 | 9,786 and 9,291 |
+| parties | 1,019 | 1,360 | 318 | 393 |
+| in each, on average (most) | 7.1 (18) | 7.1 (22) | 5.2 (14) | 5.7 (16) |
+| standing against each, the target too | 3.6 (17) | 7.0 (22) | 3.0 (11) | 5.3 (16) |
+| won by the party | 83% | 50% | 77% | 54% |
+| killed: those they came for | 623 | 510 | 184 | 157 |
+| killed: others standing by them | 538 | 1,062 | 126 | 208 |
+| killed: avengers in parties | 565 | 1,370 | 148 | 308 |
+| killed: avengers alone | 5,790 | 5,362 | 3,979 | 3,309 |
+| most avengers killed by one person | 9 | 8 | 6 | 6 |
+| violent deaths over a grudge, all told | 15,352 | 15,270 | 10,935 | 9,845 |
+| people in the end | 20,888 | 17,849 | 34,187 | 29,334 |
 
-(Deaths in feuds count the one each began with, however that came about.) In the small worlds 431 parties of 7 went, at most 18 people, and won 334 times: 249 of those they came for died, 265 beside them and 259 avengers. 3,454 avengers still fell alone, never many to the same person. Someone had too few to go 1,987 times,
-of which a judge ended 15, blood money 27 and a hired killer took on 33. Feuds end as they did: 42% by a shared boss, 41% forgotten, 12% by moving apart and 5% by blood money. The small worlds' populations differ by chance far more than that (204 to 1,407 without).
+A fight now costs both sides more, yet in all no more die over grudges. Fewer people were left at the end of these runs, though single worlds differ by far more than that (the small ones end with anywhere from 307 to 4,422).
 
 The report has a line `Avengers:`, and `--csv` adds `avengers_fell_alone`, `avenging_parties` and `avengers_waited` (all so far). `--no-feud-parties` turns it off, and so does `--no-crime`. Rolls are on `World::feud_rng`, but for trials and murders.
 

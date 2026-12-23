@@ -2937,12 +2937,14 @@ fn print_violence(world: &World) {
     if world.cfg.feud_parties && world.cfg.crime {
         let a = &s.avengers;
         println!(
-            "Avengers: {} fell going for someone alone, and nobody killed more than {} of them. {} parties of {:.1} people (at most {}) went instead: {} won, killing {} they came for and {} beside them, and {} avengers fell. {} times there were too few to go: a judge ended it {} times, blood money {}, {} had it done for pay, and {} waited",
+            "Avengers: {} fell going for someone alone, and nobody killed more than {} of them. {} parties of {:.1} people (at most {}) went instead, against {:.1} who stood against each (at most {}): {} won, killing {} they came for and {} beside them, and {} avengers fell. {} times there were too few to go: a judge ended it {} times, blood money {}, {} had it done for pay, and {} waited",
             a.fell_alone,
             world.felled.values().max().unwrap_or(&0),
             a.parties,
             a.people as f32 / a.parties.max(1) as f32,
             a.largest,
+            a.stood as f32 / a.parties.max(1) as f32,
+            a.most_stood,
             a.won,
             a.killed,
             a.beside,
