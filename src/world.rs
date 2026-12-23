@@ -166,6 +166,9 @@ pub struct Config {
     /// fields, mines and building (see `tools`), instead of being the better for
     /// knowing iron. Needs mining.
     pub metal_tools: bool,
+    /// Whether worn-out metal is melted down, and poor ore is still dug once the best
+    /// of a mine is gone (see `mining`), so that metal never runs out. Needs mining.
+    pub lasting_metal: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -314,6 +317,7 @@ impl Config {
             hierarchy: false,
             steel: false,
             metal_tools: false,
+            lasting_metal: false,
         }
     }
 }
@@ -382,6 +386,7 @@ impl Default for Config {
             hierarchy: true,
             steel: true,
             metal_tools: true,
+            lasting_metal: true,
         }
     }
 }

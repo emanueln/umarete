@@ -144,6 +144,9 @@ cargo run --release -- --no-steel
 # No metal tools: knowing iron is as good as having any (also off with --no-mining)
 cargo run --release -- --no-metal-tools
 
+# Mines run out for good and worn-out weapons are lost, so in the end there is no metal
+cargo run --release -- --no-lasting-metal
+
 # Custom alone picks the next chief, nobody leaves over it, and big tribes hold
 # together as well as small ones
 cargo run --release -- --no-breakups

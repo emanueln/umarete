@@ -387,7 +387,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // What these worlds came to before anyone had metal tools (at 5221805).
         for (farming_tribes, was) in [(0, 0x277e_f49b_u32), (4, 0x9308_8db5)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, metal_tools: false, steel: false, ..Config::default() }, 5);
+            let mut w = World::new(Config { years: 40, farming_tribes, metal_tools: false, steel: false, lasting_metal: false, ..Config::default() }, 5);
             let untouched = w.tools_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "{farming_tribes} farming tribes: {:08x}", w.fingerprint());

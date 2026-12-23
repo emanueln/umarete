@@ -154,6 +154,10 @@ struct Cli {
     /// having them. Without mining there are none either.
     #[arg(long)]
     no_metal_tools: bool,
+    /// A mine is empty for good when the best of it is gone, and worn-out weapons are
+    /// lost, so that metal runs out in the end.
+    #[arg(long)]
+    no_lasting_metal: bool,
     /// The land is a flat grid of squares, without seas, rivers, mountains or
     /// boats.
     #[arg(long)]
@@ -276,6 +280,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         hierarchy: !cli.no_hierarchy && !cli.no_specialists,
         steel: !cli.no_steel && !cli.no_mining && !cli.no_advanced_tech,
         metal_tools: !cli.no_metal_tools && !cli.no_mining,
+        lasting_metal: !cli.no_lasting_metal && !cli.no_mining,
         turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
     }
 }
@@ -424,6 +429,12 @@ mod tests {
         let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).steel;
         assert!(on(&[]) && on(&["--no-horses"]) && !on(&["--no-steel"]));
         assert!(!on(&["--no-mining"]) && !on(&["--no-advanced-tech"]));
+    }
+
+    #[test]
+    fn lasting_metal_can_be_switched_off_and_needs_mining() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).lasting_metal;
+        assert!(on(&[]) && on(&["--no-metal-tools"]) && !on(&["--no-lasting-metal"]) && !on(&["--no-mining"]));
     }
 
     #[test]

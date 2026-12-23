@@ -3559,8 +3559,19 @@ random numbers (`World::mining_rng`).
 The numbers are for the usual map of 324 parcels and scale with its size, at
 least one of each where there is ground for it. Salt on a flat coast is got from
 **pans**; everything else takes **shafts** through rock, which get 0.03 m deeper
-for each full month dug. Reserves are finite: a mine that has given up all it
-held is exhausted for good.
+for each full month dug. Reserves are finite: once a mine has given up all
+it held it is exhausted, and gives a fifth as much for the same work (`POOR`), but for
+ever and without getting any deeper. With `--no-lasting-metal` it gives nothing more.
+
+Metal comes back, too: of a weapon or a chariot that wears out, 60% of the ore it took
+goes to the tribe's stock again (`SCRAP`). Tools take only what is missing as it is (see
+Metal tools), and return nothing. So metal is plentiful while the best mines last, and
+dear after, but there is always some. `--no-lasting-metal` rules this out as well, and is
+the same as a run from before.
+
+Over five worlds of 1500 years, 16% to 39% of grown-ups had a metal weapon in the
+last 50 years, and after year 500 it never fell below 2%. With `--no-lasting-metal`,
+one of two worlds had practically none for 248 of those years.
 
 Each tribe keeps a stock of the five (`Tribe::resources`). Who holds the parcel
 works it, if the tribe's adults know how: copperworking for copper and tin,
@@ -3747,7 +3758,8 @@ come and get:
 
 The report gives each tribe its mines at work and its stock, and sums up the run
 in a `Mining:` line: what was opened, dug, traded, looted, forged, burned and
-minted, miner-months and deaths. `--csv` adds `active_mines`, `copper_mined`,
+minted, miner-months and deaths, and how much of the ore was poor or melted down again.
+`--csv` adds `active_mines`, `copper_mined`,
 `tin_mined`, `iron_mined`, `silver_mined`, `salt_mined` and `mine_deaths` if any
 run has mining on.
 

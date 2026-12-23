@@ -712,7 +712,7 @@ fn guild_line(world: &World, tribe: &crate::world::Tribe) -> String {
 /// The mines on a tribe's land that were worked this month, and the ore and salt
 /// it has put by. `None` if it has neither a mine that was ever opened nor any stock.
 fn mine_line(world: &World, tribe: &crate::world::Tribe) -> Option<String> {
-    let held: Vec<_> = world.land.mines.iter().filter(|m| m.opened.is_some() && !m.exhausted && world.land.owner[m.cell] == tribe.id).collect();
+    let held: Vec<_> = world.land.mines.iter().filter(|m| m.opened.is_some() && (!m.exhausted || mining::lasts(world) && m.miners + m.slaves > 0) && world.land.owner[m.cell] == tribe.id).collect();
     let mines: Vec<String> = Deposit::ALL
         .into_iter()
         .filter_map(|kind| {
@@ -771,7 +771,7 @@ fn mining_line(world: &World) -> String {
         t.free_deaths,
         some(t.collapses as usize, "collapse"),
         some(t.salted_months as usize, "tribe-month")
-    )
+    ) + &if mining::lasts(world) { format!("; {} of it poor ore, and {} melted down again", ores(t.poor), ores(t.scrapped)) } else { String::new() }
 }
 
 /// How the metals followed one another: when each first went into a weapon, how

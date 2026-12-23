@@ -4,13 +4,14 @@
 //! under some dry ones and along flat coasts. Whoever holds the land and knows
 //! how to work what is there sends people to dig. Slaves go first, and convicts;
 //! free people only for a wage, and only while the tribe is short of something.
-//! Shafts get deeper and more dangerous, and one day there is nothing left.
+//! Shafts get deeper and more dangerous, and one day there is nothing left but poor
+//! ore, which people go on scraping out for what little it gives.
 //!
 //! Every metal weapon takes ore and charcoal, and so does every coin. The
 //! charcoal comes from the woods around the forge, which are a tribe's nuts and
 //! berries too. Salt keeps food from spoiling. Few peoples have everything they
 //! need under their own feet: the rest comes by trade (see `trade`), as tribute,
-//! or on the backs of raiders.
+//! or on the backs of raiders. What wears out is melted down again.
 //!
 //! None of it is there on a map of plain squares, or where nobody can light a
 //! fire or no wood ever runs out: there metal takes work and food alone, as it
@@ -79,6 +80,8 @@ pub struct Mine {
     pub reserves: f32,
     /// The month people first worked it.
     pub opened: Option<u32>,
+    /// Whether the best of it is gone, and there is nothing but poor ore left, if that
+    /// is any use (see `lasts`).
     pub exhausted: bool,
     /// How deep the shafts go by now, in metres.
     pub depth: f32,
@@ -102,6 +105,9 @@ pub struct Tally {
     pub mined: Ores,
     pub traded: Ores,
     pub looted: Ores,
+    /// Of what was dug, how much was poor ore, and what came back out of worn-out metal.
+    pub poor: Ores,
+    pub scrapped: Ores,
     /// Charcoal burned, in woods stripped bare, and the months parcels have lain stripped.
     pub charcoal_burned: f32,
     pub deforested_months: u32,
@@ -140,6 +146,10 @@ const TIN_COUNTRY: usize = 4;
 
 /// What someone gets out in a month of nothing else.
 const YIELD: Ores = [0.25, 0.15, 0.25, 0.04, 1.5];
+/// Share of that where there is only poor ore left.
+const POOR: f32 = 0.2;
+/// Share of the metal in a weapon or a chariot that is left when it is worn out.
+const SCRAP: f32 = 0.6;
 /// Metres of shaft each such month adds.
 const DEEPER: f32 = 0.03;
 /// Steps from camp within which people go to work a mine, and the most at one.
@@ -230,6 +240,21 @@ pub fn on(world: &World) -> bool {
     cfg.mining && cfg.terrain && cfg.fire && cfg.depletion
 }
 
+/// Whether there is always some metal to be had in this world.
+pub fn lasts(world: &World) -> bool {
+    world.cfg.lasting_metal && on(world)
+}
+
+/// Whether there is anything to be got out of a mine.
+fn gives(world: &World, m: &Mine) -> bool {
+    !m.exhausted || lasts(world)
+}
+
+/// What someone gets out of a mine in a month of nothing else, by hand.
+fn yields(world: &World, m: &Mine) -> f32 {
+    YIELD[m.kind as usize] * steel::richness(world, m.kind) * if m.exhausted { POOR } else { 1.0 }
+}
+
 /// A tribe by its place in `World::tribes`, or the active one.
 fn tribe_at(world: &World, t: Option<usize>) -> &Tribe {
     t.map_or(&world.tribe, |t| &world.tribes[t])
@@ -305,7 +330,7 @@ pub fn dawn(world: &mut World) {
 pub(crate) fn use_for(world: &World, t: Tech) -> f64 {
     let tribe = &world.tribe;
     let near = |kind: Deposit| {
-        let there = || world.land.mines.iter().filter(move |m| m.kind == kind && !m.exhausted);
+        let there = || world.land.mines.iter().filter(move |m| m.kind == kind && gives(world, m));
         if tribe.resources[kind as usize] > 0.0 || there().any(|m| world.land.owner[m.cell] == tribe.id) {
             Near::Ours
         } else if there().any(|m| tribe.cells.iter().any(|&c| world.land.hex_distance(c, m.cell) <= 2)) {
@@ -468,6 +493,18 @@ pub fn smelt(world: &mut World, t: Option<usize>, camp: usize, artifact: Artifac
         *have = (*have - need).max(0.0);
     }
     burn(world, t, camp, charcoal);
+}
+
+/// Someone of the active tribe has worn a thing out. What is left of the metal goes
+/// to the smiths again. (Tools take only what is missing as it is: see `tools`.)
+pub(crate) fn scrap(world: &mut World, artifact: Artifact) {
+    if !lasts(world) || artifact.is_tool() {
+        return;
+    }
+    for (k, ore) in recipe(world, artifact).0.into_iter().enumerate() {
+        world.tribe.resources[k] += SCRAP * ore;
+        world.stats.mining.scrapped[k] += SCRAP * ore;
+    }
 }
 
 /// A weapon is finished.
@@ -700,7 +737,7 @@ fn paymaster(world: &World) -> Option<SimId> {
 /// The active tribe works what it has in reach, starting with what it is shortest of.
 fn dig(world: &mut World) {
     let id = world.tribe.id;
-    let ours: Vec<usize> = (0..world.land.mines.len()).filter(|&m| !world.land.mines[m].exhausted && world.land.owner[world.land.mines[m].cell] == id).collect();
+    let ours: Vec<usize> = (0..world.land.mines.len()).filter(|&m| gives(world, &world.land.mines[m]) && world.land.owner[world.land.mines[m].cell] == id).collect();
     if ours.is_empty() {
         return;
     }
@@ -728,7 +765,7 @@ fn dig(world: &mut World) {
     for m in ours {
         let Mine { cell, kind, .. } = world.land.mines[m];
         let k = kind as usize;
-        let yields = YIELD[k] * steel::richness(world, kind);
+        let yields = yields(world, &world.land.mines[m]);
         let near = |world: &World, id: SimId| world.sim(id).camp == NO_CAMP || camp::distance(world, world.sim(id).camp, cell) <= REACH;
         // How many more it takes to have so many times what they want.
         let hands = |world: &World, times: f32, time: f32| {
@@ -810,18 +847,24 @@ fn work(world: &mut World, m: usize, crew: &[(SimId, bool)], masons: bool) {
             world.stats.mining.free_months += time;
         }
     }
-    let yields = YIELD[k] * steel::richness(world, kind);
+    let yields = yields(world, &world.land.mines[m]);
     let mine = &mut world.land.mines[m];
-    let (dug, by_hand) = ((worth * yields).min(mine.reserves), (hours * yields).min(mine.reserves));
-    mine.reserves -= dug;
+    // Of poor ore there is no end, and it takes no deeper shafts.
+    let poor = mine.exhausted;
+    let left = if poor { f32::INFINITY } else { mine.reserves };
+    let (dug, by_hand) = ((worth * yields).min(left), (hours * yields).min(left));
+    if !poor {
+        mine.reserves -= dug;
+    }
     mine.last_yield = dug;
-    mine.depth += if rock { hours * DEEPER } else { 0.0 };
+    mine.depth += if rock && !poor { hours * DEEPER } else { 0.0 };
     mine.slaves = crew.iter().filter(|c| c.1).count() as u16;
     mine.miners = crew.len() as u16 - mine.slaves;
-    let empty = mine.reserves <= 0.0;
-    mine.exhausted = empty;
+    let empty = !poor && mine.reserves <= 0.0;
+    mine.exhausted |= empty;
     world.tribe.resources[k] += dug;
     world.stats.mining.mined[k] += dug;
+    world.stats.mining.poor[k] += if poor { dug } else { 0.0 };
     world.stats.tools.ore += (dug - by_hand) as f64;
     if rock {
         collapse(world, m, crew, masons);
@@ -1285,8 +1328,38 @@ mod tests {
         w.land.mines[0].reserves = 0.01;
         month(&mut w);
         assert!(w.land.mines[0].exhausted && w.stats.mining.exhausted == 1 && told(&w, "ran dry") == 1);
+        w.cfg.lasting_metal = false;
         month(&mut w);
         assert!(a.iter().all(|&id| w.sim(id).mining == 0.0));
+        // Unless they make do with the poor ore: a fifth as much, no deeper, for ever.
+        w.cfg.lasting_metal = true;
+        let depth = w.land.mines[0].depth;
+        for _ in 0..3 {
+            w.tribe.resources = NO_ORE;
+            month(&mut w);
+            let m = &w.land.mines[0];
+            let hours = m.slaves as f32 * BOUND_TIME + m.miners as f32 * FREE_TIME;
+            assert!(hours > 0.0 && (m.last_yield - POOR * YIELD[m.kind as usize] * hours).abs() < 1e-5, "{m:?}");
+            assert!(m.exhausted && m.depth == depth);
+        }
+        assert!(w.stats.mining.exhausted == 1 && told(&w, "ran dry") == 1 && w.stats.mining.poor[w.land.mines[0].kind as usize] > 0.0);
+    }
+
+    #[test]
+    fn worn_out_weapons_are_melted_down_but_tools_are_not() {
+        let left = |lasting_metal: bool, a: Artifact| {
+            let (mut w, ..) = world();
+            w.cfg.lasting_metal = lasting_metal;
+            w.tribe.resources = NO_ORE;
+            scrap(&mut w, a);
+            assert_eq!(w.tribe.resources, w.stats.mining.scrapped);
+            w.tribe.resources
+        };
+        assert_eq!(left(true, Artifact::BronzeWeapon), [0.8 * SCRAP, 0.25 * SCRAP, 0.0, 0.0, 0.0]);
+        assert_eq!(left(true, Artifact::Chariot)[0], 0.6 * SCRAP);
+        for (lasting, a) in [(false, Artifact::BronzeWeapon), (true, Artifact::IronTools), (true, Artifact::Bow)] {
+            assert_eq!(left(lasting, a), NO_ORE);
+        }
     }
 
     #[test]
