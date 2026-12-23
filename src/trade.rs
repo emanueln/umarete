@@ -703,10 +703,12 @@ pub struct Prices {
     pub grain: f32,
     pub goods: f32,
     pub slave: f32,
+    /// How much more or less a coin buys there: the scarcer coins are, the more.
+    pub coin: f32,
 }
 
 impl Prices {
-    pub const USUAL: Prices = Prices { grain: 1.0, goods: 1.0, slave: 1.0 };
+    pub const USUAL: Prices = Prices { grain: 1.0, goods: 1.0, slave: 1.0, coin: 1.0 };
 }
 
 impl Default for Prices {
@@ -724,6 +726,8 @@ fn set_prices(world: &mut World, stalls: &[Stall]) {
     }
     let mut prices = std::collections::BTreeMap::new();
     for m in &world.markets {
+        let there = stalls.iter().filter(|s| s.cell == m.cell).flat_map(|s| &s.members);
+        let coin = coin::worth(world, there.copied());
         let (mut people, mut hungry, mut spare, mut lacking, mut idle) = (0.0, 0.0, 0.0, 0.0f32, 0.0f32);
         for s in stalls.iter().filter(|s| s.cell == m.cell) {
             people += s.members.len() as f32;
@@ -740,10 +744,11 @@ fn set_prices(world: &mut World, stalls: &[Stall]) {
             grain: (1.0 + FAMINE_PRICE * hunger - GLUT * plenty).clamp(0.6, 2.5),
             goods: (1.0 + SCARCE * lacking - IDLE_STOCK * idle).clamp(0.7, 2.0),
             slave: (1.0 + HANDS_WANTED * plenty - FAMINE_PRICE * hunger).clamp(0.7, 1.8),
+            coin,
         };
         let old = world.prices.get(&m.cell).copied().unwrap_or_default();
         let step = |old: f32, new: f32| STICKY * old + (1.0 - STICKY) * new;
-        let now = Prices { grain: step(old.grain, target.grain), goods: step(old.goods, target.goods), slave: step(old.slave, target.slave) };
+        let now = Prices { grain: step(old.grain, target.grain), goods: step(old.goods, target.goods), slave: step(old.slave, target.slave), coin: if coin::dear(world) { step(old.coin, target.coin) } else { 1.0 } };
         prices.insert(m.cell, now);
     }
     world.prices = prices;
@@ -755,9 +760,11 @@ fn quote(world: &World, from: &Stall, to: &Stall) -> Prices {
     if from.coined || to.coined { going(world, to.cell) } else { Prices::USUAL }
 }
 
-/// What things go for at a place.
+/// What things go for at a place in coin, which is less where coins are scarce. Slaves go by
+/// what they can do.
 pub(crate) fn going(world: &World, cell: usize) -> Prices {
-    world.prices.get(&cell).copied().unwrap_or_default()
+    let p = world.prices.get(&cell).copied().unwrap_or_default();
+    Prices { grain: p.grain / p.coin, goods: p.goods / p.coin, ..p }
 }
 
 /// Food someone could part with, and whether it is grain.
@@ -951,7 +958,9 @@ impl Glance {
 
 /// Those of some people who have coin to spend.
 pub(crate) fn moneyed<'a>(world: &'a World, members: &'a [SimId]) -> impl Iterator<Item = &'a Sim> + 'a {
-    members.iter().map(|&id| world.sim(id)).filter(|s| s.coin >= SMALL_CHANGE && s.alive && s.is_adult() && !s.is_bound(world.month))
+    // Where coins are scarce even a few of them are worth taking to market.
+    let least = SMALL_CHANGE / members.first().map_or(1.0, |&m| going(world, world.sim(m).camp).coin);
+    members.iter().map(|&id| world.sim(id)).filter(move |s| s.coin >= least && s.alive && s.is_adult() && !s.is_bound(world.month))
 }
 
 /// Who has most coin among some people, and how much, leaving out those of a guild.
@@ -1258,7 +1267,7 @@ fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize) -> Opt
             let (here, there) = (going(world, sells.cell), going_for(world, buys, house));
             let steps = ship.map_or(camp::distance(world, sells.cell, buys.cell) as f32, |s| ships::DRY_HOLD * s.2 as f32);
             let lost = (TRANSIT_LOSS * steps).min(0.5);
-            let least = LEAST_PROFIT * civic::margin(world, sells.tribe, buys.tribe);
+            let least = LEAST_PROFIT * civic::margin(world, sells.tribe, buys.tribe) / going(world, stalls[home].cell).coin;
             let mut consider = |wares: Wares, cost: f32, price: f32| {
                 let profit = price - cost;
                 if cost > 0.0 && profit >= least && best.as_ref().is_none_or(|b| profit > b.profit) {

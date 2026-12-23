@@ -1743,6 +1743,33 @@ pub(crate) mod tests {
         assert_eq!(w.stats.guilds.arbitrage_trips, 0);
     }
 
+    /// Two peoples with as much to eat as each other, of whom only the first has coins.
+    #[test]
+    fn a_merchant_house_brings_coin_to_those_who_have_little() {
+        let run = |dear: bool| {
+            let (mut w, a, b) = world(12);
+            w.cfg.dear_coin = dear;
+            teach(&mut w, a[0], &[Tech::Coinage]);
+            teach(&mut w, b[0], &[Tech::Coinage]);
+            w.shift_relation(w.tribes[0].id, w.tribes[1].id, 0.5);
+            (w.sim_mut(a[0]).store, w.sim_mut(b[0]).store) = (60.0, 60.0);
+            (w.sim_mut(a[1]).coin, w.sim_mut(b[1]).coin) = (40.0, 0.6);
+            let g = guild(&mut w, 0, GuildKind::Merchant, &a[3..6]);
+            w.guilds[g].coffer = 12.0;
+            let before = coin(&w);
+            for _ in 0..24 {
+                market_month(&mut w);
+            }
+            assert!(close(coin(&w), before));
+            let has: f32 = b.iter().map(|&id| w.sim(id).coin).sum();
+            (w.guilds[g].deals, w.guilds[g].profit, has)
+        };
+        let (deals, profit, has) = run(true);
+        assert!(deals > 0 && profit > 0.0 && has > 2.0, "{deals} {profit} {has}");
+        let (deals, _, has) = run(false);
+        assert!(deals == 0 && has < 1.0, "nothing is cheaper there: {deals} {has}");
+    }
+
     #[test]
     fn a_merchant_house_brings_tin_to_those_who_make_bronze() {
         let run = |bronze: bool| {

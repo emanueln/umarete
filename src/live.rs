@@ -8,6 +8,7 @@
 //! (`chronicle::data`), and `--chronicle` writes that same page with a history in it
 //! and no world. `live.sh` builds the page.
 
+use crate::coin;
 use crate::reputation;
 use crate::statecraft;
 use crate::sieges;
@@ -534,7 +535,8 @@ fn prices(world: &World) -> String {
         here.into_iter().any(|t| coined(t) || intertribal::neighbours_of(world, t).into_iter().any(coined))
     };
     let all = world.prices.iter().filter(|&(&c, _)| guilds::on(world) && reckons(c));
-    list(all, |(c, p)| format!("[{c},{:.2},{:.2},{:.2}]", p.grain, p.goods, p.slave))
+    let worth = |p: &trade::Prices| if coin::dear(world) { format!(",{:.2}", p.coin) } else { String::new() };
+    list(all, |(c, p)| format!("[{c},{:.2},{:.2},{:.2}{}]", p.grain, p.goods, p.slave, worth(p)))
 }
 
 /// The lie of the land, parcel by parcel: whether they are hexes, how wide and
@@ -930,13 +932,13 @@ mod tests {
                 strike_until: 0,
                 loans: Vec::new(),
             });
-            w.prices.insert(0, trade::Prices { grain: 1.5, goods: 0.75, slave: 1.0 });
+            w.prices.insert(0, trade::Prices { grain: 1.5, goods: 0.75, slave: 1.0, coin: 1.0 });
             w.markets = vec![trade::Market { cell: 0, tribe: id, people: 9, deals: 0, food: 0.0 }];
             let (v, shown) = (view(&w, 0, 0), tribe(&w, &w.tribes[0]));
             if enabled {
                 assert!(shown.contains("\"guilds\":1,\"coin\":12,"), "{shown}");
                 let name = text(&w.sim(master).name);
-                let told = format!("\"guilds\":[[0,2,{name},{id},0,3,7.5,2,1.2]],\"prices\":[[0,1.50,0.75,1.00]],");
+                let told = format!("\"guilds\":[[0,2,{name},{id},0,3,7.5,2,1.2]],\"prices\":[[0,1.50,0.75,1.00,1.00]],");
                 assert!(v.contains(&told), "{v}");
                 assert!(shown.contains("\"coinage\""), "{shown}");
                 // Where nobody knows coins there is no price to tell of.

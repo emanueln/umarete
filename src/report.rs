@@ -2014,6 +2014,18 @@ fn print_purses(worlds: &[World]) {
         sum(&|t| t.bread),
         sum(&|t| t.shared_out)
     );
+    // Where a coin goes furthest now, and where least.
+    for w in worlds.iter().filter(|w| coin::dear(w)) {
+        let known = |m: &crate::trade::Market| {
+            let t = w.tribe_index(m.tribe).map(|t| &w.tribes[t]).filter(|t| guilds::tribe_has_coinage(w, t))?;
+            Some((w.prices.get(&m.cell)?.coin, t.name.as_str()))
+        };
+        let mut all: Vec<(f32, &str)> = w.markets.iter().filter_map(known).collect();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if let (Some(low), Some(high)) = (all.first(), all.last()) {
+            println!("  A coin buys {:.1} months of food where the {} trade and {:.1} where the {} do", high.0, high.1, low.0, low.1);
+        }
+    }
 }
 
 /// Who was honest and who wasn't, and what it got them, over whole runs.

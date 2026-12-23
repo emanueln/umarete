@@ -19,6 +19,7 @@
 //! Draws from `World::vice_rng` only through `bondage` and `nobility`, which have
 //! their own.
 
+use crate::coin;
 use crate::reputation;
 use crate::bondage;
 use crate::brewing;
@@ -206,13 +207,14 @@ pub(crate) fn lend(world: &mut World, keeper: SimId, there: &[SimId]) {
         }
         let (grain, store) = brewing::spare(world, keeper);
         let could = (limit(world, keeper, id) - owing(world, id, keeper)).max(0.0) / (1.0 + MARKUP);
-        let food = wants.min(grain + store).min(could + guilds::purse(world, id));
+        let price = coin::at_the_door(world, keeper);
+        let food = wants.min(grain + store).min(could + guilds::purse(world, id) / price);
         if food < LEAST {
             continue;
         }
         let seed = world.sim(keeper).seed;
         part_with(world, keeper, food);
-        let paid = guilds::settle(world, id, keeper, food);
+        let paid = guilds::settle(world, id, keeper, food * price) / price;
         world.stats.tabs.sold += paid;
         if food > paid {
             chalk_up(world, id, keeper, food - paid);

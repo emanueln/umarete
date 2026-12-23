@@ -14,7 +14,12 @@
 //! The hungry buy bread with what is in their purse, or their parents'. Craft guilds and
 //! orders share out what their chests hold beyond what they need, and masters get most.
 //!
-//! No rolls are made here. `--no-estates` and `--no-coin-first` leave things as they were.
+//! **What a coin is worth.** The fewer coins there are for each head at a market, the more one of
+//! them buys there, and so the less everything goes for. Merchants buy where that is little and sell
+//! where it is much, and so bring coins to those who have few and goods to those who have many.
+//!
+//! No rolls are made here. `--no-estates`, `--no-coin-first` and `--no-dear-coin` leave things as
+//! they were.
 
 use crate::camp;
 use crate::food;
@@ -42,9 +47,19 @@ const NOT_FOR_SALE: f32 = 2.0;
 const CHEST: f32 = 0.3;
 const GIVES_OUT: f32 = 0.3;
 const MASTERS_PARTS: f32 = 3.0;
+/// The same for a merchant house, which needs most of what it has to buy with.
+const STOCK: f32 = 8.0;
+const PAYS_OUT: f32 = 0.1;
 /// Coin an employer has to have to give their people some, and how much each gets a month.
 pub(crate) const PAYS_FROM: f32 = 1.0;
 pub(crate) const PAYS: f32 = 0.15;
+
+/// Coin for each grown head at a market with which one is worth a month of food, what is added
+/// so that the first few coins aren't priceless, and the least and most one is ever worth.
+const ENOUGH: f32 = 0.3;
+const A_FEW: f32 = 0.02;
+const LEAST_WORTH: f32 = 0.5;
+const MOST_WORTH: f32 = 4.0;
 
 /// What came of it, over a run, in months of food.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -155,6 +170,32 @@ pub(crate) fn inherit(world: &mut World, dead: SimId, heir: Option<SimId>, coin:
     world.sim_mut(last).coin += left;
 }
 
+// ---- What a coin is worth ----
+
+pub(crate) fn dear(world: &World) -> bool {
+    world.cfg.dear_coin && guilds::on(world)
+}
+
+/// What a coin buys among some people next to the usual, by how many they have between them.
+/// What lies in the chests of guilds doesn't count: nobody sees it.
+pub(crate) fn worth(world: &World, there: impl Iterator<Item = SimId>) -> f32 {
+    if !dear(world) {
+        return 1.0;
+    }
+    let (mut coin, mut heads) = (0.0, 0);
+    for s in there.map(|id| world.sim(id)).filter(|s| s.alive) {
+        coin += s.coin;
+        heads += s.is_adult() as u32;
+    }
+    (ENOUGH / (coin / heads.max(1) as f32 + A_FEW)).sqrt().clamp(LEAST_WORTH, MOST_WORTH)
+}
+
+/// What a month of food costs someone who pays for it in coin at a door or a gate and not at a
+/// market: a coin, unless coins are worth more or less there.
+pub(crate) fn at_the_door(world: &World, id: SimId) -> f32 {
+    if dear(world) { price(world, id) } else { 1.0 }
+}
+
 // ---- What people take ----
 
 /// What a month of food goes for where someone lives.
@@ -237,13 +278,18 @@ pub(crate) fn bread(world: &mut World) {
     }
 }
 
-/// A craft guild or an order gives its people some of what it doesn't need.
+/// A guild, an order or a house gives its people some of what it doesn't need.
 pub(crate) fn share_out(world: &mut World, g: usize) {
-    if !first(world) || !matches!(world.guilds[g].kind, GuildKind::Craft | GuildKind::Scribal) {
+    if !first(world) {
         return;
     }
     let guild = &world.guilds[g];
-    let extra = GIVES_OUT * (guild.coffer - CHEST * guild.members.len() as f32);
+    let (keeps, gives) = match guild.kind {
+        GuildKind::Craft | GuildKind::Scribal => (CHEST, GIVES_OUT),
+        GuildKind::Merchant => (STOCK, PAYS_OUT),
+        GuildKind::Slaver => return,
+    };
+    let extra = gives * (guild.coffer - keeps * guild.members.len() as f32);
     let (master, members) = (guild.master, guild.members.clone());
     if extra <= 0.0 || members.is_empty() {
         return;
@@ -420,6 +466,34 @@ mod tests {
     }
 
     #[test]
+    fn a_coin_buys_more_where_there_are_few() {
+        let (mut w, a, _) = world(10);
+        let of = |w: &World| worth(w, a.iter().copied());
+        assert_eq!(of(&w), 1.0, "unless it is switched on");
+        w.cfg.dear_coin = true;
+        let mut last = f32::INFINITY;
+        for each in [0.0, 0.02, 0.1, 0.28, 1.0, 50.0] {
+            for &id in &a {
+                w.sim_mut(id).coin = each;
+            }
+            let now = of(&w);
+            assert!(now < last && (LEAST_WORTH..=MOST_WORTH).contains(&now), "{each}: {now}");
+            assert!(each != 0.28 || close(now, 1.0));
+            last = now;
+        }
+        // And so the hungry get more bread for one.
+        w.sim_mut(a[0]).store = 40.0;
+        (w.sim_mut(a[1]).coin, w.sim_mut(a[1]).starvation) = (0.1, 0.5);
+        let cell = w.sim(a[0]).camp;
+        w.prices.insert(cell, trade::Prices { coin: 4.0, ..Default::default() });
+        for &id in &a[2..] {
+            w.sim_mut(id).coin = 0.0;
+        }
+        bread(&mut w);
+        assert!(close(w.sim(a[1]).starvation, 0.1) && w.sim(a[1]).coin.abs() < 1e-6);
+    }
+
+    #[test]
     fn everyone_with_coin_puts_in_for_what_a_camp_buys() {
         let (mut w, a, _) = world(6);
         for (&id, coin) in a.iter().zip([6.0, 3.0, 1.0, 0.0]) {
@@ -440,5 +514,10 @@ mod tests {
         w.guilds[g].coffer = 0.9;
         share_out(&mut w, g);
         assert_eq!(w.guilds[g].coffer, 0.9, "it keeps something for hard times");
+        // A house keeps more, to buy with.
+        let g = guilds::form(&mut w, GuildKind::Merchant, a[3], &[a[4]]);
+        w.guilds[g].coffer = 56.0;
+        share_out(&mut w, g);
+        assert!(close(w.guilds[g].coffer, 52.0) && close(w.sim(a[3]).coin, 3.0) && close(w.sim(a[4]).coin, 1.0));
     }
 }

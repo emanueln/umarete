@@ -4603,10 +4603,29 @@ food, so little changed hands. Now (`Config::coin_first`):
 - **Bread.** Those hungrier than 0.1 buy food at the price of grain from whoever has most at their camp, for coin
   of their own or, for a child, their parents'. Nobody sells their last two months.
 - **Guilds.** A craft guild or an order keeps 0.3 coin for each member and shares out 30% of the rest each month,
-  three parts to the master and one to each of the others.
+  three parts to the master and one to each of the others. A merchant house keeps 8 for each and
+  pays out 10% of the rest: without that, houses had 60% and 71% of all coin in two worlds.
 - **Pay.** Whoever has 1 coin or more gives a specialist who has been fed 0.15 a month (0.05 from 2 coin before).
 
 No rolls are made. The report has a line `Purses:`. `--no-coin-first` turns it off.
+
+### What a coin is worth
+
+Each market has a price for coin next to those for grain, goods and slaves (`Prices::coin`, `Config::dear_coin`).
+With `h` the coin in purses for each grown head of those who camp there (not what lies in the chests of guilds):
+
+`target = sqrt(0.3 / (h + 0.02))`, between 0.5 and 4, and the price moves 30% of the way there each month.
+
+What grain and goods go for in coin is divided by it (`trade::going`). So where there are few coins one of them
+buys more, and everything is cheap for whoever comes with some. No rule sends merchants there: `best_venture`
+already looks for where to buy cheaply and sell dearly, so houses take coin to those who have few and goods to
+those who have many, until there is little left to gain. The least profit they go for is divided by it as well, and
+so is the coin someone must have to go to market with it (0.5). Bread, tolls and what taverns sell for coin go by
+it. Barter doesn't change, as food and goods move together. Debts, wages, ransoms, slaves and stakes are still
+reckoned at a coin for a month of food.
+
+The live view tells what a coin buys at each market, and the report where it buys most and least.
+`--no-dear-coin` turns it off.
 
 ### Prices
 
