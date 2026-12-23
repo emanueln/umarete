@@ -1,5 +1,6 @@
 //! Text reports and CSV output.
 
+use crate::crops::{self, Crop};
 use crate::imitation;
 use crate::ancestors;
 use crate::bandits;
@@ -92,6 +93,7 @@ pub fn print_run(world: &World) {
     print_lessons(std::slice::from_ref(world));
     print_affairs(std::slice::from_ref(world));
     print_pits(std::slice::from_ref(world));
+    print_crops(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -1536,6 +1538,42 @@ fn print_affairs(worlds: &[World]) {
     );
 }
 
+/// What was sown, and what blight took.
+fn print_crops(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.crop_diversity || w.cfg.blight) {
+        return;
+    }
+    let count = |f: &dyn Fn(&crops::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.crop_kinds)).sum::<u32>();
+    let food = |f: &dyn Fn(&crops::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.crop_kinds)).sum::<f64>();
+    let (sown, reaped) = (count(&|t| t.sown.iter().sum()), food(&|t| t.reaped.iter().sum()));
+    let kinds: Vec<String> = Crop::ALL
+        .iter()
+        .map(|&k| {
+            let i = k as usize;
+            let (plots, got, lost) = (count(&|t| t.sown[i]), food(&|t| t.reaped[i]), food(&|t| t.lost[i]));
+            format!(
+                "{} {:.0}% of plots and {:.0}% of the harvest, {} outbreaks took {:.1}%",
+                k.name(),
+                pct(plots, sown),
+                100.0 * got / reaped.max(1.0),
+                count(&|t| t.struck[i]),
+                100.0 * lost / (got + lost).max(1.0)
+            )
+        })
+        .collect();
+    let each = |i: usize| 100.0 * food(&|t| t.share[i]) / count(&|t| t.hit[i]).max(1) as f64;
+    println!(
+        "Crops: {}. Blight spread {} times and ruined a people's year {} times. A household it hit lost {:.0}% of what it had sown if that was all of one kind, {:.0}% if not. Seed of other crops given: {}, wild ones tried: {}",
+        kinds.join("; "),
+        count(&|t| t.spread),
+        count(&|t| t.disasters),
+        each(0),
+        each(1),
+        count(&|t| t.gifts),
+        count(&|t| t.tried)
+    );
+}
+
 /// Food in the ground and in pots, and what became of it.
 fn print_pits(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.pits) {
@@ -1684,6 +1722,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_lessons(worlds);
     print_affairs(worlds);
     print_pits(worlds);
+    print_crops(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2420,6 +2459,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if digs {
         write!(out, ",storage_pits,underground,potted")?;
     }
+    let grows = worlds.iter().any(|w| w.cfg.crop_diversity || w.cfg.blight);
+    if grows {
+        write!(out, ",grain_share,tuber_share,pulse_share,blighted")?;
+    }
     let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
@@ -2539,6 +2582,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if digs {
                 write!(out, ",{},{:.3},{:.3}", y.storage_pits, y.underground, y.potted)?;
+            }
+            if grows {
+                let [grain, tubers, pulses] = y.crop_shares;
+                write!(out, ",{grain:.3},{tubers:.3},{pulses:.3},{}", y.blighted)?;
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;

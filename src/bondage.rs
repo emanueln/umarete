@@ -2154,7 +2154,7 @@ mod tests {
             if married {
                 marriage::marry(&mut w, m[1], m[2]);
             }
-            let field = farm::Field { cell: w.tribe.cells[0], plots: 3, sown: None, growth: 0.0, seed: 0.3, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 };
+            let field = farm::Field { cell: w.tribe.cells[0], plots: 3, sown: None, growth: 0.0, seed: 0.3, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() };
             w.sim_mut(m[1]).fields.push(field);
             bind(&mut w, m[1], m[0], Kind::Debt, 3.0);
             assert!(w.sim(m[1]).fields.is_empty());
@@ -2414,7 +2414,7 @@ mod tests {
         w.cfg.farming = true;
         let cell = w.tribe.cells[0];
         w.sim_mut(m[0]).knows |= tech::with(&[Tech::Cultivation]);
-        w.sim_mut(m[0]).fields.push(farm::Field { cell, plots: 5, sown: Some(1), growth: 0.0, seed: 0.3, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 });
+        w.sim_mut(m[0]).fields.push(farm::Field { cell, plots: 5, sown: Some(1), growth: 0.0, seed: 0.3, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() });
         if held {
             slave(&mut w, m[1], m[0]);
             slave(&mut w, m[2], m[0]);

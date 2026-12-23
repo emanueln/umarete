@@ -783,7 +783,7 @@ mod tests {
         assert!((w.sim(m[0]).grain + food[0] - food[1]).abs() < 0.05, "stored, not extra");
         assert_eq!(w.sim(m[0]).seed, farm::WILD_SEED);
         // A farmer doesn't mix it with their seed.
-        let field = farm::Field { cell: 0, plots: 1, sown: Some(1), growth: 0.0, seed: 0.8, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 };
+        let field = farm::Field { cell: 0, plots: 1, sown: Some(1), growth: 0.0, seed: 0.8, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() };
         w.sim_mut(m[0]).fields = vec![field];
         w.sim_mut(m[0]).seed = 0.8;
         harvest(&mut w, &m, &vec![1.0; m.len()], &mut vec![[0.0; diet::SOURCES]; m.len()]);
@@ -836,7 +836,7 @@ mod tests {
     fn an_escaped_fire_destroys_fields_and_half_a_palisade() {
         let (mut w, m) = world(4);
         let c = w.land.neighbours(w.tribe.cells[0])[0];
-        let field = farm::Field { cell: c, plots: 2, sown: Some(1), growth: 0.0, seed: 0.8, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 };
+        let field = farm::Field { cell: c, plots: 2, sown: Some(1), growth: 0.0, seed: 0.8, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() };
         w.sim_mut(m[0]).fields = vec![field];
         (w.land.plots[c], w.land.crops[c], w.land.fort[c]) = (2, 1.6, 1.0);
         damage_escaped(&mut w, c);

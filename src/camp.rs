@@ -734,7 +734,7 @@ mod tests {
             pitch(&mut w, 5);
             w.land.parcel_capacity = 2.0;
             if plots > 0 {
-                let field = crate::farm::Field { cell: 5, plots, sown: Some(1), growth: 0.0, seed: 1.2, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 };
+                let field = crate::farm::Field { cell: 5, plots, sown: Some(1), growth: 0.0, seed: 1.2, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() };
                 w.sim_mut(m[0]).fields = vec![field];
             }
             let mut moves = 0;
@@ -858,7 +858,7 @@ mod tests {
     fn fields_hold_a_camp_nearby() {
         let (mut w, m) = world();
         exhaust(&mut w, |_| true);
-        let field = crate::farm::Field { cell: 0, plots: 60, sown: Some(1), growth: 0.0, seed: 1.2, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 };
+        let field = crate::farm::Field { cell: 0, plots: 60, sown: Some(1), growth: 0.0, seed: 1.2, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() };
         w.sim_mut(m[0]).fields = vec![field];
         let efforts = wild::efforts_by_source(&w, &m);
         let alone = vec![[0.0; wild::SOURCES]; 16];

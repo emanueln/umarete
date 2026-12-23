@@ -203,6 +203,10 @@ cargo run --release -- --no-affairs
 # Nobody keeps food underground, and pots hold as much as anyone likes
 cargo run --release -- --no-pits
 
+# Farmers grow nothing but grain, or crops never fall to blight
+cargo run --release -- --no-crop-diversity
+cargo run --release -- --no-blight
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 

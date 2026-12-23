@@ -5,6 +5,7 @@
 //! the other networks, as far as their heads will pay (see
 //! `politics::tribute_stage`), and may feed the tribe's hungry from it.
 
+use crate::crops;
 use crate::pits;
 use crate::bondage;
 use crate::maths::Maths;
@@ -173,7 +174,10 @@ pub fn food_stage(world: &mut World) {
     let farms: Vec<bool> = members.iter().map(|&id| !world.sim(id).fields.is_empty()).collect();
     for (i, from, ration) in at_home(world, &members, &index, &needs, rations) {
         production[i] += ration;
-        hauls[i][if farms[from] { diet::CROPS } else { diet::WILD_GRAIN }] += ration;
+        // Pulses feed people as other plants do.
+        let pulses = if farms[from] { ration * crops::pulses(world, members[from]) } else { 0.0 };
+        hauls[i][if farms[from] { diet::CROPS } else { diet::WILD_GRAIN }] += ration - pulses;
+        hauls[i][diet::PLANTS] += pulses;
     }
     let from_herds = herds::produce(world, &members);
     for (i, _, more) in at_home(world, &members, &index, &needs, from_herds) {

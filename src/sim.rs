@@ -266,6 +266,12 @@ pub struct Sim {
     pub herd: crate::herds::Herd,
     /// How good that grain is as seed: people an average plot of it feeds.
     pub seed: f32,
+    /// How good their seed of tubers and pulses is, 0 without any, and what shares of
+    /// their grain are really those (see `crops`).
+    pub strains: [f32; crate::crops::KINDS - 1],
+    pub larder: [f32; crate::crops::KINDS - 1],
+    /// How well they remember a blight, 0 to 1.
+    pub blighted: f32,
     /// What a full month of foraging has brought this sim lately.
     pub foraged: f32,
     /// What foraging did bring in, rest and watch included: what time in the
@@ -575,6 +581,9 @@ mod tests {
             ancestry: Default::default(),
             children: vec![],
             lover: None,
+            strains: Default::default(),
+            larder: Default::default(),
+            blighted: 0.0,
             pits: Vec::new(),
             pots: 0.0,
             sire: None,
@@ -712,6 +721,9 @@ mod tests {
             ancestry: Default::default(),
                 children: vec![],
             lover: None,
+            strains: Default::default(),
+            larder: Default::default(),
+            blighted: 0.0,
             pits: Vec::new(),
             pots: 0.0,
             sire: None,

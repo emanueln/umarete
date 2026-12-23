@@ -19,6 +19,7 @@ pub mod court;
 pub mod crackdown;
 pub mod crews;
 pub mod crime;
+pub mod crops;
 pub mod culture;
 pub mod diet;
 pub mod digestion;

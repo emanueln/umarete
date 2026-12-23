@@ -372,7 +372,7 @@ mod tests {
     }
 
     fn field(cell: usize) -> Field {
-        Field { cell, plots: 2, sown: None, growth: 0.0, seed: 0.8, density: 1.0, manure: 0.0, soil: Some(0.8), titled: false, fallow: 0 }
+        Field { cell, plots: 2, sown: None, growth: 0.0, seed: 0.8, density: 1.0, manure: 0.0, soil: Some(0.8), titled: false, fallow: 0, kind: Default::default() }
     }
 
     /// Someone who lives by the forge, fed by the chief.

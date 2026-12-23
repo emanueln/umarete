@@ -660,6 +660,60 @@ The 0.6 was picked so that wear by itself made farming neither more nor less com
 `--no-soil` turns it off: fields never wear out, dung adds up to 50%, and
 old fields are wild land at once.
 
+### Crops and blight
+
+Fields are sown with one of three kinds of crop (`crops.rs`). What is said of yields
+above goes for grain:
+
+| | Grain | Tubers | Pulses |
+| --- | --- | --- | --- |
+| Food from a plot, from seed as good | 1 | 1.05 | 0.65 |
+| Yield goes by fertility to the power | 1.5 | 1.0 | 1.2 |
+| A dry year cuts it, next to wild food | 1.5x | 1.0x | 1.2x |
+| Labour | 1 | 1.2 | 0.9 |
+| Taken out of the soil | 1 | 1.1 | 0.2 |
+| Spoils in store | 1x | 3x | 0.8x |
+| Months to the harvest | 8 | 8 | 6 |
+| Can be eaten before it, by thieves as well | 2 months | 4 months | 1 month |
+| Catches blight | 1x | 1.5x | 0.6x |
+
+So tubers are for poor soil and dry country, and pulses rest a worn field and help over
+the last months before the harvest. Pulses also count in the diet as other plants do
+rather than as grain (see What food is made of). All of it goes into the same granary,
+which remembers how much of it is which.
+
+Seed is kept and gets better **by kind**. A kind that isn't sown for a year loses 10% of
+what makes it better than wild. A people that arrives farming has good grain, and tubers
+and pulses with 60% each, a little less good. Others get seed of a kind they lack or
+have poorer from kin, gift partners and others in the tribe, or by marriage and
+inheritance, and the inventive now and then try out a wild one.
+
+Each year a household gives most of its land to the kind that would bring it most for its
+work, on its soil and from its seed. It keeps 12 to 20% for others that do nearly as
+well, up to 60% when it remembers a blight. Pulses go on its most worn fields and tubers
+on the poorest ground. After 200 years a little over half of all fields are under grain.
+
+**Blight** lives on one kind of crop. Each month that crops stand, it breaks out on a
+parcel with a chance of up to 4.5%:
+
+`4.5% × kind × share² × √closeness × wet`
+
+where `share` is how much of what grows on and around the parcel is of that kind,
+`closeness` how much of its arable ground is under it, and `wet` goes from 0.25 in a
+dry year to 1 in a wet one. It spreads to the same crop on the parcels around with up to 35% a
+month. It takes 35 to 95% of the crop there, less where other crops grow: a quarter of
+that where there is hardly any of it. A household loses the same share of 45% of what made its
+seed of that kind better than wild, unless it has other fields of it.
+
+So one that grows a single kind loses about 40% of all it had sown when blight comes, and
+it may take a generation to breed its seed back, while one with several loses about 20%, and has blight
+less often. Over 20 worlds of 200 years blight leaves about 14% fewer people than without it, but
+only half as many where everybody grows nothing but grain. A people that loses 40% or more has it in its chronicle. Blight has nothing
+to do with human sickness, and leaves wild food alone.
+
+`--no-crop-diversity` leaves only grain, `--no-blight` takes the blight away, and both
+together make farming what it was with one crop.
+
 Irrigation and the calendar raise yields, the plow saves field labour, pottery
 saves grain (see Technology). Metal tools bring in more of it, clear more ground
 a year and make heavy forest soil worth sowing (see Metal tools).

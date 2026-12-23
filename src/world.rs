@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{affairs, ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, culture, diet, digestion, disease, dunning, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{affairs, ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disease, dunning, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -41,6 +41,7 @@ const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
+const CROPS_STREAM: u64 = 0x5eed_c409;
 const PITS_STREAM: u64 = 0x5eed_9175;
 const AFFAIRS_STREAM: u64 = 0x5eed_1a5e;
 const IMITATION_STREAM: u64 = 0x5eed_c0b1;
@@ -223,6 +224,11 @@ pub struct Config {
     /// Whether food is kept in pits in the ground and in pots that hold only so much and
     /// break (see `pits`), instead of keeping better the more people know how to make pots.
     pub pits: bool,
+    /// Whether farmers grow tubers and pulses besides grain (see `crops`). Without, every
+    /// field is sown with grain.
+    pub crop_diversity: bool,
+    /// Whether blight strikes crops, the more of one kind stand together (see `crops`).
+    pub blight: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -397,6 +403,8 @@ impl Config {
             lessons: false,
             affairs: false,
             pits: false,
+            crop_diversity: false,
+            blight: false,
         }
     }
 }
@@ -421,7 +429,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, ..self }
     }
 }
 
@@ -497,6 +505,8 @@ impl Default for Config {
             lessons: true,
             affairs: true,
             pits: true,
+            crop_diversity: true,
+            blight: true,
         }
     }
 }
@@ -791,6 +801,10 @@ pub struct YearSnapshot {
     pub storage_pits: u32,
     pub underground: f32,
     pub potted: f32,
+    /// Shares of all fields under grain, tubers and pulses, and parcels struck by blight
+    /// so far (see `crops`).
+    pub crop_shares: [f32; crops::KINDS],
+    pub blighted: u32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1022,6 +1036,7 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub crop_kinds: crops::Tally,
     pub pits: pits::Tally,
     pub affairs: affairs::Tally,
     pub lessons: lessons::Tally,
@@ -1443,6 +1458,10 @@ pub struct World {
     pub lactase_rng: ChaCha8Rng,
     /// Draws for what climate people are made for, and for endurance and thrift.
     pub climate_rng: ChaCha8Rng,
+    /// Draws for what is sown, and for blight.
+    pub crops_rng: ChaCha8Rng,
+    /// Where blight is, or was this season.
+    pub blights: Vec<crops::Blight>,
     /// Draws for what becomes of food in the ground.
     pub pits_rng: ChaCha8Rng,
     /// Draws for fidelity, affairs, and what comes of them.
@@ -1591,6 +1610,8 @@ impl World {
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
+            crops_rng: ChaCha8Rng::seed_from_u64(seed ^ CROPS_STREAM),
+            blights: Vec::new(),
             pits_rng: ChaCha8Rng::seed_from_u64(seed ^ PITS_STREAM),
             affairs_rng: ChaCha8Rng::seed_from_u64(seed ^ AFFAIRS_STREAM),
             imitation_rng: ChaCha8Rng::seed_from_u64(seed ^ IMITATION_STREAM),
@@ -1947,6 +1968,9 @@ impl World {
             father,
             sire: father,
             lover: None,
+            strains: Default::default(),
+            larder: Default::default(),
+            blighted: 0.0,
             pits: Vec::new(),
             pots: 0.0,
             partner: None,
@@ -2275,6 +2299,7 @@ impl World {
             life::handle_deaths(self);
             self.activate(t);
         }
+        crops::month(self);
         intertribal::intertribal_stage(self);
         ancestors::month(self);
         belief::month(self);
@@ -2845,6 +2870,8 @@ impl World {
             not_his,
             broken_marriages: self.stats.affairs.left + self.stats.affairs.drifted,
             disowned: self.stats.affairs.disowned + self.stats.affairs.disowned_own,
+            crop_shares: crops::shares(self),
+            blighted: self.stats.crop_kinds.struck.iter().sum(),
             storage_pits,
             underground,
             potted,

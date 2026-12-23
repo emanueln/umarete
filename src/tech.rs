@@ -2681,7 +2681,7 @@ mod tests {
     }
 
     fn sown(plots: u32) -> farm::Field {
-        farm::Field { cell: HOME, plots, sown: Some(0), growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 }
+        farm::Field { cell: HOME, plots, sown: Some(0), growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() }
     }
 
     /// How far a crop comes in a month, and what a household reckons a plot yields.
