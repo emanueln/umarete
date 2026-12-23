@@ -63,8 +63,10 @@ const DISGRACE: f32 = 0.15;
 const UNPAID: f32 = 0.3;
 /// How a debtor feels about whoever took their field.
 const TAKEN: f32 = 0.35;
-/// What a keeper is owed in all from which people talk about it.
+/// What a keeper is owed in all from which people talk about it, and by how much the
+/// next has to better that.
 const MIGHTY: f32 = 15.0;
+const MORE: f32 = 5.0;
 
 /// What someone owes a tavern keeper.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -136,13 +138,17 @@ fn chalk_up(world: &mut World, debtor: SimId, keeper: SimId, sum: f32) {
         Some(t) => t.owed += owed,
         None => world.tabs.push(Tab { debtor, keeper, owed, since: month }),
     }
+    let owed = before + owed;
     let tally = &mut world.stats.tabs;
+    let record = tally.most;
     tally.lent += sum;
-    tally.most = tally.most.max(before + owed);
-    if before < MIGHTY && before + owed >= MIGHTY {
+    tally.most = record.max(owed);
+    // Told of once, and again when somebody is owed a good deal more than that.
+    if owed >= MIGHTY && (record / MORE).floor() < (owed / MORE).floor() {
         let debtors = world.tabs.iter().filter(|t| t.keeper == keeper).count();
         let tribe = world.tribe.id;
-        world.chronicle(ChronicleKind::Leadership, 0, tribe, format!("{debtors} of the {} owed {}, who keeps a tavern, {:.0} months of food between them", people(tribe), person(keeper), before + owed));
+        let text = format!("{debtors} of the {} owed {}, who kept a tavern, {owed:.0} months of food between them, more than any innkeeper had been owed before", people(tribe), person(keeper));
+        world.chronicle(ChronicleKind::Leadership, 1, tribe, text);
     }
 }
 
@@ -415,6 +421,12 @@ mod tests {
         // Nobody drinks on credit for ever.
         let drunk = (0..50).filter(|_| drinks(&mut w, m[2], m[1], 0.08)).count();
         assert!(drunk == 6 && owes(&w, m[2]).is_some_and(|t| t.0 == m[1] && t.1 <= ON_THE_SLATE));
+        // The most anyone was ever owed is worth telling of, but not every month.
+        for _ in 0..3 {
+            chalk_up(&mut w, m[6], m[7], 13.0);
+            wipe(&mut w, m[6], m[7]);
+        }
+        assert_eq!(w.chronicle.iter().filter(|e| e.text.contains("kept a tavern")).count(), 1);
         // A keeper with nothing to spare lends nothing.
         w.sim_mut(m[1]).grain = 3.0;
         w.sim_mut(m[5]).starvation = 0.9;
