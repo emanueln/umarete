@@ -17,6 +17,7 @@
 //! rolls of their own, are no likelier for it: each is as likely as if it were
 //! picked from among everything there is to work out.
 
+use crate::ships;
 use crate::cloth;
 use crate::better_farming;
 use crate::eras::{self, Era};
@@ -98,6 +99,8 @@ pub enum Tech {
     HeavyPlow,
     Weaving,
     Dyeing,
+    Sailing,
+    Shipbuilding,
 }
 
 /// A physical thing made with a craft, held and used one at a time.
@@ -357,7 +360,7 @@ pub fn warmth(goods: &[u8; Artifact::COUNT]) -> f32 {
 pub type Knowledge = u64;
 
 impl Tech {
-    pub const COUNT: usize = 40;
+    pub const COUNT: usize = 42;
     pub const ALL: [Tech; Tech::COUNT] = [
         Tech::Cordage,
         Tech::SpearThrower,
@@ -399,6 +402,8 @@ impl Tech {
         Tech::HeavyPlow,
         Tech::Weaving,
         Tech::Dyeing,
+        Tech::Sailing,
+        Tech::Shipbuilding,
     ];
 
     pub fn name(self) -> &'static str {
@@ -443,6 +448,8 @@ impl Tech {
             Tech::HeavyPlow => "heavy plow",
             Tech::Weaving => "weaving",
             Tech::Dyeing => "dyeing",
+            Tech::Sailing => "sailing",
+            Tech::Shipbuilding => "shipbuilding",
         }
     }
 
@@ -481,6 +488,8 @@ impl Tech {
             Tech::HeavyPlow => &[Tech::Plow, Tech::Ironworking],
             Tech::Weaving => &[Tech::Cordage, Tech::Clothing],
             Tech::Dyeing => &[Tech::Weaving, Tech::Pottery],
+            Tech::Sailing => &[Tech::Boats, Tech::Weaving],
+            Tech::Shipbuilding => &[Tech::Sailing, Tech::Wheel],
             _ => &[],
         }
     }
@@ -502,9 +511,9 @@ impl Tech {
             Tech::Chariotry => 0.8,
             Tech::Pottery | Tech::Brewing | Tech::Dairying | Tech::Weaving => 1.2,
             Tech::Bow | Tech::Fortification | Tech::Coinage | Tech::Copperworking => 1.0,
-            Tech::Sanitation | Tech::Irrigation | Tech::Wheel | Tech::Masonry => 0.8,
+            Tech::Sanitation | Tech::Irrigation | Tech::Wheel | Tech::Masonry | Tech::Sailing => 0.8,
             Tech::Writing => 0.7,
-            Tech::Plow | Tech::Calendar | Tech::Physic | Tech::WaterMill | Tech::CropRotation | Tech::Dyeing => 0.6,
+            Tech::Plow | Tech::Calendar | Tech::Physic | Tech::WaterMill | Tech::CropRotation | Tech::Dyeing | Tech::Shipbuilding => 0.6,
             Tech::Cultivation | Tech::Husbandry | Tech::Armor => 0.5,
             Tech::Ironworking | Tech::HeavyPlow => 0.4,
             Tech::Steelworking => 0.3,
@@ -530,7 +539,7 @@ impl Tech {
     /// Whether this can be worked out in such a world only if it has terrain: there
     /// is no water on a map of plain squares.
     pub fn needs_water(self) -> bool {
-        matches!(self, Tech::Boats | Tech::WaterMill)
+        matches!(self, Tech::Boats | Tech::WaterMill | Tech::Sailing | Tech::Shipbuilding)
     }
 
     /// Whether this is a craft of the few, which takes years at a master's side:
@@ -549,8 +558,8 @@ impl Tech {
         match self {
             Tech::Cordage | Tech::SpearThrower | Tech::Bow | Tech::Nets | Tech::Fire | Tech::Smoking | Tech::Herbalism | Tech::Clothing | Tech::GrindingStone | Tech::Boats => Era::Stone,
             Tech::Cultivation | Tech::Granary | Tech::Husbandry | Tech::Pottery | Tech::Fortification | Tech::Shield | Tech::Armor | Tech::Saltmaking | Tech::Brewing | Tech::Dairying | Tech::Weaving => Era::Neolithic,
-            Tech::Copperworking | Tech::Wheel | Tech::Plow | Tech::Irrigation | Tech::Masonry | Tech::Sanitation | Tech::Horsemanship | Tech::Writing => Era::Copper,
-            Tech::BronzeWeapon | Tech::Calendar | Tech::Physic | Tech::Chariotry | Tech::Coinage | Tech::CropRotation | Tech::Dyeing => Era::Bronze,
+            Tech::Copperworking | Tech::Wheel | Tech::Plow | Tech::Irrigation | Tech::Masonry | Tech::Sanitation | Tech::Horsemanship | Tech::Writing | Tech::Sailing => Era::Copper,
+            Tech::BronzeWeapon | Tech::Calendar | Tech::Physic | Tech::Chariotry | Tech::Coinage | Tech::CropRotation | Tech::Dyeing | Tech::Shipbuilding => Era::Bronze,
             Tech::Ironworking | Tech::WaterMill | Tech::Steelworking | Tech::HeavyPlow => Era::Iron,
         }
     }
@@ -1525,7 +1534,7 @@ pub fn tech_stage(world: &mut World) {
                 && (world.cfg.camps || t != Tech::Fortification)
                 && ((world.cfg.depletion && world.cfg.fire) || t != Tech::Fire)
                 // Worked out by their own rolls, below.
-                && !matches!(t, Tech::Husbandry | Tech::Writing | Tech::Sanitation | Tech::Coinage | Tech::Copperworking | Tech::Saltmaking | Tech::Steelworking | Tech::Brewing | Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow | Tech::Weaving | Tech::Dyeing)
+                && !matches!(t, Tech::Husbandry | Tech::Writing | Tech::Sanitation | Tech::Coinage | Tech::Copperworking | Tech::Saltmaking | Tech::Steelworking | Tech::Brewing | Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow | Tech::Weaving | Tech::Dyeing | Tech::Sailing | Tech::Shipbuilding)
                 && !t.needs_horses()
                 && !(mines && t == Tech::BronzeWeapon)
                 && !t.is_advanced()
@@ -1616,6 +1625,11 @@ pub fn tech_stage(world: &mut World) {
     if cloth::on(world) {
         for t in [Tech::Weaving, Tech::Dyeing] {
             work_out_for_use(world, &members, t, cloth::use_for, |w| &mut w.cloth_rng);
+        }
+    }
+    if ships::on(world) {
+        for t in [Tech::Sailing, Tech::Shipbuilding] {
+            work_out_for_use(world, &members, t, ships::use_for, |w| &mut w.ships_rng);
         }
     }
 

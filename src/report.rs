@@ -1,5 +1,6 @@
 //! Text reports and CSV output.
 
+use crate::ships;
 use crate::cloth;
 use crate::nomads;
 use crate::better_farming;
@@ -108,6 +109,7 @@ pub fn print_run(world: &World) {
     print_better_farming(std::slice::from_ref(world));
     print_nomads(std::slice::from_ref(world));
     print_cloth(std::slice::from_ref(world));
+    print_ships(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -125,7 +127,7 @@ pub fn print_run(world: &World) {
     }
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
-        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters)) {
+        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters) && (c != DeathCause::Drowned || ships::on(world))) {
             println!("{}: {}", cause.label(), s.deaths[cause as usize]);
         }
     }
@@ -487,7 +489,7 @@ pub fn print_run(world: &World) {
     );
     println!("Commissions: {} goods made for payers ({} food in wages)", s.commissions, s.commission_wages);
     println!("{:<20}{:>9}{:>14}{:>8}  first invented", "technique", "invented", "adults know", "tribes");
-    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water()) && (world.cfg.guilds || t != Tech::Coinage) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || crate::mining::on(world)) && (world.cfg.horses || !t.needs_horses()) && (t != Tech::Steelworking || steel::on(world)) && (t != Tech::Brewing || crate::brewing::on(world)) && (!matches!(t, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow) || better_farming::on(world)) && (!matches!(t, Tech::Weaving | Tech::Dyeing) || cloth::on(world))) {
+    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water()) && (world.cfg.guilds || t != Tech::Coinage) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || crate::mining::on(world)) && (world.cfg.horses || !t.needs_horses()) && (t != Tech::Steelworking || steel::on(world)) && (t != Tech::Brewing || crate::brewing::on(world)) && (!matches!(t, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow) || better_farming::on(world)) && (!matches!(t, Tech::Weaving | Tech::Dyeing) || cloth::on(world)) && (!matches!(t, Tech::Sailing | Tech::Shipbuilding) || ships::on(world))) {
         let knowers = adults.iter().filter(|s| tech::knows(s.knows, t)).count() as u32;
         let tribes = world
             .tribes
@@ -1721,6 +1723,33 @@ fn print_cloth(worlds: &[World]) {
     );
 }
 
+/// What floats, what it carried, and what went down.
+fn print_ships(worlds: &[World]) {
+    if !worlds.iter().any(ships::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&ships::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.ships)).sum::<f64>();
+    let now = worlds.iter().map(ships::of_all).fold([0; ships::HULLS], |sum, n| std::array::from_fn(|k| sum[k] + n[k]));
+    let each = |f: &dyn Fn(&ships::Tally) -> [u32; ships::HULLS]| std::array::from_fn::<f64, { ships::HULLS }, _>(|k| sum(&|t| f(t)[k] as f64));
+    let (built, voyages) = (each(&|t| t.built), each(&|t| t.voyages));
+    println!(
+        "Ships: {} boats with a sail, {} merchantmen and {} galleys now, of {:.0}, {:.0} and {:.0} built. Boats with a sail made {:.0} voyages and merchantmen {:.0}, with {:.0} food's worth in all; {:.0} ships went down and {:.0} people with them. {:.0} parcels were settled that nobody could have paddled to, and galleys made {:.0} raids over the sea",
+        now[0],
+        now[1],
+        now[2],
+        built[0],
+        built[1],
+        built[2],
+        voyages[0],
+        voyages[1],
+        sum(&|t| t.carried),
+        sum(&|t| t.wrecks as f64),
+        sum(&|t| t.drowned as f64),
+        sum(&|t| t.settled as f64),
+        sum(&|t| t.raids as f64)
+    );
+}
+
 /// What struck, and who was still there after it.
 fn print_disasters(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.disasters) {
@@ -1930,7 +1959,7 @@ pub fn print_comparison(worlds: &[World]) {
     }
     let advanced = worlds.iter().any(|w| w.cfg.advanced_tech);
     let sea = worlds.iter().any(|w| w.cfg.terrain);
-    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water()) && (t != Tech::Coinage || worlds.iter().any(|w| w.cfg.guilds)) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || worlds.iter().any(crate::mining::on)) && (!t.needs_horses() || worlds.iter().any(|w| w.cfg.horses)) && (t != Tech::Steelworking || worlds.iter().any(steel::on)) && (t != Tech::Brewing || worlds.iter().any(crate::brewing::on)) && (!matches!(t, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow) || worlds.iter().any(better_farming::on)) && (!matches!(t, Tech::Weaving | Tech::Dyeing) || worlds.iter().any(cloth::on))).count();
+    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water()) && (t != Tech::Coinage || worlds.iter().any(|w| w.cfg.guilds)) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || worlds.iter().any(crate::mining::on)) && (!t.needs_horses() || worlds.iter().any(|w| w.cfg.horses)) && (t != Tech::Steelworking || worlds.iter().any(steel::on)) && (t != Tech::Brewing || worlds.iter().any(crate::brewing::on)) && (!matches!(t, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow) || worlds.iter().any(better_farming::on)) && (!matches!(t, Tech::Weaving | Tech::Dyeing) || worlds.iter().any(cloth::on)) && (!matches!(t, Tech::Sailing | Tech::Shipbuilding) || worlds.iter().any(ships::on))).count();
     println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food and ancest the honour paid to the dead, taboo how strictly taboos are kept and faith how devout people are (0 to 1, by population).", techs);
     if worlds.iter().any(|w| w.cfg.camps) {
         print_moves(worlds);
@@ -1953,6 +1982,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_better_farming(worlds);
     print_nomads(worlds);
     print_cloth(worlds);
+    print_ships(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2721,6 +2751,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if weaves {
         write!(out, ",in_cloth,in_finery")?;
     }
+    let sails = worlds.iter().any(ships::on);
+    if sails {
+        write!(out, ",sailing_boats,merchantmen,galleys")?;
+    }
     let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
@@ -2868,6 +2902,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if weaves {
                 write!(out, ",{:.3},{}", y.cloth.0, y.cloth.1)?;
+            }
+            if sails {
+                write!(out, ",{},{},{}", y.ships[0], y.ships[1], y.ships[2])?;
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;

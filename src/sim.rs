@@ -59,10 +59,11 @@ pub enum DeathCause {
     MineAccident,
     Murder,
     Disaster,
+    Drowned,
 }
 
 impl DeathCause {
-    pub const COUNT: usize = 16;
+    pub const COUNT: usize = 17;
     pub const ALL: [DeathCause; DeathCause::COUNT] = [
         DeathCause::Starvation,
         DeathCause::ChildhoodStarvation,
@@ -80,6 +81,7 @@ impl DeathCause {
         DeathCause::MineAccident,
         DeathCause::Murder,
         DeathCause::Disaster,
+        DeathCause::Drowned,
     ];
 
     pub fn label(self) -> &'static str {
@@ -100,6 +102,7 @@ impl DeathCause {
             DeathCause::MineAccident => "Killed in mine collapses",
             DeathCause::Murder => "Murdered for gain",
             DeathCause::Disaster => "Killed by floods, fires and earthquakes",
+            DeathCause::Drowned => "Drowned at sea",
         }
     }
 }

@@ -1,5 +1,6 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
+use crate::ships;
 use crate::cloth;
 use crate::nomads;
 use crate::better_farming;
@@ -46,6 +47,7 @@ const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
+const SHIPS_STREAM: u64 = 0x5eed_5417;
 const CLOTH_STREAM: u64 = 0x5eed_c107;
 const BETTER_FARMING_STREAM: u64 = 0x5eed_da1e;
 const HOMES_STREAM: u64 = 0x5eed_0f7e;
@@ -261,6 +263,9 @@ pub struct Config {
     /// Whether weaving is a craft of its own, flax is grown, and cloth is woven, dyed and
     /// traded (see `cloth`). Without, whoever knows sheep makes woollens.
     pub cloth: bool,
+    /// Whether people work out sails and build ships (see `ships`). Needs terrain, camps
+    /// and cloth. Without, boats are all there is.
+    pub ships: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -461,6 +466,7 @@ impl Config {
             better_farming: false,
             nomads: false,
             cloth: false,
+            ships: false,
         }
     }
 }
@@ -485,7 +491,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, ..self }
     }
 }
 
@@ -571,6 +577,7 @@ impl Default for Config {
             better_farming: true,
             nomads: true,
             cloth: true,
+            ships: true,
         }
     }
 }
@@ -903,6 +910,8 @@ pub struct YearSnapshot {
     pub nomads: [u32; 3],
     /// Share of people dressed in cloth, and how many go in finery (see `cloth`).
     pub cloth: (f32, u32),
+    /// Ships afloat, by hull (see `ships`).
+    pub ships: [u32; ships::HULLS],
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1134,6 +1143,7 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub ships: ships::Tally,
     pub cloth: cloth::Tally,
     pub nomads: nomads::Tally,
     pub better_farming: better_farming::Tally,
@@ -1541,6 +1551,10 @@ pub struct World {
     /// travelled, and who met whom on those journeys.
     pub markets: Vec<trade::Market>,
     pub recent_routes: Vec<trade::RouteSegment>,
+    /// Every ship afloat or on the stocks, and which coasts lie open to each other over the
+    /// sea (see `ships`). Empty where there are none to build.
+    pub ships: Vec<ships::Ship>,
+    pub(crate) lanes: Vec<Vec<(usize, u8)>>,
     pub trade_contacts: Vec<(SimId, SimId)>,
     /// Tolls and ambushes of the past year, oldest first.
     pub recent_ambushes: Vec<bandits::AmbushEvent>,
@@ -1563,6 +1577,8 @@ pub struct World {
     pub lactase_rng: ChaCha8Rng,
     /// Draws for what climate people are made for, and for endurance and thrift.
     pub climate_rng: ChaCha8Rng,
+    /// What comes of ships, on the stocks and at sea (see `ships`).
+    pub ships_rng: ChaCha8Rng,
     /// Who works out weaving and dyeing (see `cloth`).
     pub cloth_rng: ChaCha8Rng,
     /// Cheese, orchards and what else makes for better farming (see `better_farming`).
@@ -1716,6 +1732,8 @@ impl World {
             met_at_sea: Vec::new(),
             markets: Vec::new(),
             recent_routes: Vec::new(),
+            ships: Vec::new(),
+            lanes: if ships::able(&cfg) { ships::lanes(&land) } else { Vec::new() },
             trade_contacts: Vec::new(),
             recent_ambushes: Vec::new(),
             dialects: Default::default(),
@@ -1726,6 +1744,7 @@ impl World {
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
+            ships_rng: ChaCha8Rng::seed_from_u64(seed ^ SHIPS_STREAM),
             cloth_rng: ChaCha8Rng::seed_from_u64(seed ^ CLOTH_STREAM),
             better_farming_rng: ChaCha8Rng::seed_from_u64(seed ^ BETTER_FARMING_STREAM),
             homes_rng: ChaCha8Rng::seed_from_u64(seed ^ HOMES_STREAM),
@@ -2472,6 +2491,7 @@ impl World {
         brewing::upkeep(self);
         tolls::month(self);
         // Everyone is where they will be, and carriers may bring back a sickness.
+        ships::month(self);
         trade::month(self);
         urban::month(self);
         urban::weather_mills(self);
@@ -3038,6 +3058,7 @@ impl World {
             farming: better_farming::of(self, self.tribes.iter()),
             nomads: nomads::count(self),
             cloth: cloth::of(self, self.tribes.iter()),
+            ships: ships::of_all(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,

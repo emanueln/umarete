@@ -5,6 +5,7 @@
 //! Each pair of tribes has a relation from -1 (hostile) to +1 (friendly).
 //! Raids sour it; marriages warm it; it drifts back towards neutral.
 
+use crate::ships::{self, Hull};
 use crate::nomads;
 use crate::homes;
 use crate::pits;
@@ -301,6 +302,7 @@ fn record_loss(world: &mut World, winner: usize, loser: usize) {
 
 /// Someone who claims a parcel that nobody could have walked to has crossed the sea.
 fn note_claim(world: &mut World, t: usize, cell: usize) {
+    ships::note_landing(world, t, cell);
     world.stats.terrain.sea_crossings += !world.land.joined(&world.tribes[t].cells, &[cell]) as u32;
 }
 
@@ -314,7 +316,8 @@ pub(crate) fn expand_and_shift(world: &mut World) {
         let territory = world.land.capacity_of(&world.tribes[t].cells);
         let crowded = born_count(world, t) as f32 > crowded_at(&world.tribes[t]) * territory;
         let outfit = tech::outfit(world, &world.tribes[t]);
-        let frontier = world.land.open_frontier(&world.tribes[t].cells, outfit);
+        let mut frontier = world.land.open_frontier(&world.tribes[t].cells, outfit);
+        ships::landings(world, t, outfit, &mut frontier);
         if crowded && !frontier.is_empty() && world.rng.gen_bool(EXPAND_RATE) {
             note_claim(world, t, frontier[0]);
             let mut tribe = std::mem::replace(&mut world.tribes[t], crate::world::Tribe::new(u32::MAX, world.cfg.election));
@@ -570,6 +573,7 @@ fn war_stage(world: &mut World, a: usize) {
             neighbours.extend(ridden_to(world, a, &neighbours));
         }
     }
+    neighbours.extend(rowed_to(world, a, &neighbours));
     if neighbours.is_empty() {
         return;
     }
@@ -785,6 +789,15 @@ fn ridden_to(world: &World, a: usize, near: &[usize]) -> Vec<usize> {
     (0..world.tribes.len()).filter(|&b| b != a && !near.contains(&b) && world.tribes[b].outcast.is_none() && !world.tribes[b].members.is_empty() && close(b)).collect()
 }
 
+/// The tribes beyond `near` that people of tribe `a` can only raid in a galley.
+fn rowed_to(world: &World, a: usize, near: &[usize]) -> Vec<usize> {
+    if ships::of(world, Some(world.tribes[a].id))[Hull::Galley as usize] == 0 {
+        return Vec::new();
+    }
+    let ashore = |b: usize| camp_raided(world, b).or_else(|| main_camp(world, b)).is_some_and(|c| ships::by_galley(world, a, c));
+    (0..world.tribes.len()).filter(|&b| b != a && !near.contains(&b) && world.tribes[b].outcast.is_none() && !world.tribes[b].members.is_empty() && ashore(b)).collect()
+}
+
 /// What raiders from tribe `a` could expect of each neighbour, and with `riders` of
 /// those a little further off.
 pub(crate) fn raid_prospects(world: &World, a: usize, riders: bool) -> Vec<Prospect> {
@@ -793,6 +806,7 @@ pub(crate) fn raid_prospects(world: &World, a: usize, riders: bool) -> Vec<Prosp
     if riders {
         within.extend(ridden_to(world, a, &within));
     }
+    within.extend(rowed_to(world, a, &within));
     within
         .into_iter()
         .map(|b| {
@@ -1026,8 +1040,12 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
         }
     }
     record_farm_battle(world, a, b, ap, dp, won);
+    let rowed = matches!(attack, Attack::Raid) && target.is_some_and(|c| ships::by_galley(world, a, c)) && !neighbours_of(world, a).contains(&b);
+    world.stats.ships.raids += rowed as u32;
     let led_raid = if warband.is_some() {
         format!("{led} led a warband of the {attackers} in a raid on the {attacked}")
+    } else if rowed {
+        format!("{led} led the galleys of the {attackers} over the sea in a raid on the {attacked}")
     } else if world.tribes[a].nomads && herds::riding(world, &party) >= herds::RIDERS {
         format!("{led} led the riders of the {attackers} out of the steppe on a raid on the {attacked}")
     } else {

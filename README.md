@@ -23,14 +23,14 @@ Early iron is worse than bronze but cheap, so it arms the many while the great k
 bronze, until some smith works out steel.
 Smiths make tools of copper, bronze and iron for farmers, miners and builders, which
 bring in more grain and ore, open up heavy forest ground, and wear out.
-Camps barter food for tools, garments and wool, their porters wear tracks into roads where
+Camps barter food for tools, garments, wool and cloth, their porters wear tracks into roads where
 markets grow, and highwaymen lie in wait to take a toll or the whole load.
 In time coins are struck and each market has its own prices; craftsmen form guilds, scribes
 orders that reach across borders, and the rich merchant houses that buy cheap and sell dear.
 The land is a hex map about the size of Cyprus, with plains, forest, hills,
 mountains, desert and sea, rivers along the hex edges and an island or two across
-a strait. People invent boats to cross it, build bridges over the rivers and water
-mills beside them.
+a strait. People invent boats to cross it, then sails and ships, build bridges over the
+rivers and water mills beside them.
 Run it many times and watch which individual and cultural traits win out.
 
 See [DESIGN.md](DESIGN.md) for how the simulation works.
@@ -230,6 +230,9 @@ cargo run --release -- --no-nomads
 
 # Whoever knows sheep makes woollens, and nobody weaves or dyes cloth to sell
 cargo run --release -- --no-cloth
+
+# Boats and nothing better: no sails, merchantmen or galleys
+cargo run --release -- --no-ships
 
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries

@@ -61,6 +61,7 @@ pub mod pits;
 pub mod politics;
 pub mod report;
 pub mod rest;
+pub mod ships;
 pub mod sim;
 pub mod skills;
 pub mod slavers;

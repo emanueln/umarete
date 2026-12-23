@@ -5,6 +5,7 @@
 //! changes nothing in it, so a seed gives the same history as on the command
 //! line (the fingerprints both show can be compared). `live.sh` builds the page.
 
+use crate::ships;
 use crate::cloth;
 use crate::nomads;
 use crate::better_farming;
@@ -102,6 +103,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
             && (world.cfg.brewing || k != Tech::Brewing)
             && (better_farming::on(world) || !matches!(k, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow))
             && (cloth::on(world) || !matches!(k, Tech::Weaving | Tech::Dyeing))
+            && (ships::on(world) || !matches!(k, Tech::Sailing | Tech::Shipbuilding))
             && (5 * n >= adults.len().max(1) || k.is_learned() && n > 0)
     });
     let branch = world.lineage.iter().find(|b| b.id == t.id);
@@ -168,7 +170,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let tongues = minority_tongues(world, t.language.family, &people);
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"era\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1},\"resources\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"era\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1},\"resources\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -188,6 +190,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
         text(tongue),
         t.chiefdom,
         or_null((world.cfg.tech_eras && t.outcast.is_none()).then(|| text(t.era.name()))),
+        or_null(ships::on(world).then(|| ships::of(world, Some(t.id))).map(|n| format!("[{},{},{}]", n[0], n[1], n[2]))),
         or_null(cloth::on(world).then(|| cloth::of(world, std::iter::once(t))).map(|(share, fine)| format!("[{:.0},{fine}]", 100.0 * share))),
         or_null(nomads::on(world).then_some(t.nomads as u8)),
         or_null(better_farming::on(world).then(|| better_farming::of(world, std::iter::once(t)).orchards).map(|n| format!("{n:.0}"))),
@@ -326,10 +329,24 @@ fn roads(world: &World) -> String {
     list(shown_roads(world), |(c, wear)| format!("[{c},{},{wear:.2}]", 1 + (wear >= land::ROAD) as u8))
 }
 
-/// This month's journeys, a step each, as `[from, to, cargo, tribe, trips, value]`.
+/// This month's journeys, a step each, as `[from, to, cargo, tribe, trips, value]`, and the
+/// hull after that if anyone went by ship.
 fn routes(world: &World) -> String {
     let all = world.recent_routes.iter().filter(|_| world.cfg.trade);
-    list(all, |r| format!("[{},{},{},{},{},{:.1}]", r.from, r.to, r.cargo as u8, r.tribe, r.trips, r.value))
+    list(all, |r| {
+        let hull = r.hull.map_or(String::new(), |h| format!(",{}", h as u8));
+        format!("[{},{},{},{},{},{:.1}{hull}]", r.from, r.to, r.cargo as u8, r.tribe, r.trips, r.value)
+    })
+}
+
+/// Ships as `[parcel, tribe, sailing boats, merchantmen, galleys, on the stocks]`, for each place
+/// where a tribe has any.
+fn fleet(world: &World) -> String {
+    let mut ports: std::collections::BTreeMap<(usize, u32), [u32; ships::HULLS + 1]> = Default::default();
+    for s in &world.ships {
+        ports.entry((s.home, s.tribe)).or_default()[if s.floats() { s.hull as usize } else { ships::HULLS }] += 1;
+    }
+    list(ports, |((home, tribe), [sails, traders, galleys, building])| format!("[{home},{tribe},{sails},{traders},{galleys},{building}]"))
 }
 
 /// This month's markets as `[parcel, tribe, people, deals, food]`.
@@ -519,7 +536,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
     let cells = 0..world.land.len();
     let groves = cells.clone().filter(|&c| world.cfg.belief && world.land.sacred[c].is_some());
     format!(
-        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"warmth\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"mines\":{},{},\"noble_houses\":{},\"chariot_camps\":{},\"events\":{},\"years\":{}}}",
+        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"warmth\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"fleet\":{},\"mines\":{},{},\"noble_houses\":{},\"chariot_camps\":{},\"events\":{},\"years\":{}}}",
         world.seed,
         world.month,
         world.fingerprint(),
@@ -544,6 +561,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         markets(world),
         hideouts(world),
         ambushes(world),
+        fleet(world),
         mines(world),
         disasters(world),
         noble_houses(world),
@@ -673,11 +691,11 @@ mod tests {
         (w.tribes[0].chiefdom, w.tribes[0].surplus) = (true, 3.46);
         let gini = specialists::tribe_gini(&w, &w.tribes[0].members);
         let shown = tribe(&w, &w.tribes[0]);
-        assert!(shown.contains(&format!("\"chiefdom\":true,\"era\":\"Stone Age\",\"cloth\":[0,0],\"nomads\":0,\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":3.5,\"smiths\":1,\"fighters\":2,\"gini\":{gini:.2},")), "{shown}");
+        assert!(shown.contains(&format!("\"chiefdom\":true,\"era\":\"Stone Age\",\"ships\":[0,0,0],\"cloth\":[0,0],\"nomads\":0,\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":3.5,\"smiths\":1,\"fighters\":2,\"gini\":{gini:.2},")), "{shown}");
 
         let w = World::new(Config { specialists: false, ..Config::default() }, 3);
         let shown = tribe(&w, &w.tribes[0]);
-        assert!(shown.contains("\"chiefdom\":false,\"era\":\"Stone Age\",\"cloth\":[0,0],\"nomads\":0,\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":0.0,\"smiths\":0,\"fighters\":0,\"gini\":0.00,"), "{shown}");
+        assert!(shown.contains("\"chiefdom\":false,\"era\":\"Stone Age\",\"ships\":[0,0,0],\"cloth\":[0,0],\"nomads\":0,\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":0.0,\"smiths\":0,\"fighters\":0,\"gini\":0.00,"), "{shown}");
     }
 
     #[test]
@@ -907,7 +925,7 @@ mod tests {
             w.land.road.fill(0.0);
             w.land.owner[..2].fill(id);
             (w.land.road[0], w.land.road[1]) = (0.2, 0.9);
-            w.recent_routes = vec![trade::RouteSegment { from: 0, to: 1, cargo: trade::Cargo::Gift, tribe: id, trips: 2, value: 3.0 }];
+            w.recent_routes = vec![trade::RouteSegment { from: 0, to: 1, cargo: trade::Cargo::Gift, tribe: id, trips: 2, value: 3.0, hull: None }];
             w.markets = vec![trade::Market { cell: 1, tribe: id, people: 9, deals: 4, food: 2.5 }];
             w.tribes[0].hideout = Some(Hideout { cell: 1, takings: 7.4, ambushes: 2, tolls: 3, ..Hideout::default() });
             let ambush = AmbushEvent { month, cell: 1, band: id, victim: id, toll: false, won: true, food: 1.5, deaths: 1 };

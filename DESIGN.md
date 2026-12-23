@@ -1110,7 +1110,7 @@ their guild its dues on what they sell.
 
 In eight worlds of 700 years with four farming peoples somebody wove within the first century or so, and from then on
 a quarter to a half of all people went in cloth. Their looms made 5,000 to 18,000 bolts, more than half of
-which went to other camps. Dyeing came only to the three that got as far as bronze, and there
+which went to other camps. Dyeing comes only to those that get as far as bronze, three of these, and there
 30 to 80 people went in finery in the end. Worlds are about as populous as without (1,170 people a year against
 1,140).
 
@@ -2013,11 +2013,11 @@ turns all of this off.
 ## Technology
 
 Techniques are known by individuals, not tribes (each person's `Knowledge` is a
-`u64`, one bit per technique). There are 40: nine at
+`u64`, one bit per technique). There are 42: nine at
 the hunter-gatherer level, two that make farming possible, animal husbandry, three heavy war
 crafts built over months of free time, camp fortifications, writing,
-sanitation, boats, coinage, brewing, dairying, crop rotation, the heavy plow, weaving, dyeing, copperworking, saltmaking, horsemanship, chariotry
-and nine advanced techniques that build on these. Boats and the water mill exist only on a terrain
+sanitation, boats, coinage, brewing, dairying, crop rotation, the heavy plow, weaving, dyeing, sailing, shipbuilding, copperworking, saltmaking, horsemanship, chariotry
+and nine advanced techniques that build on these. Boats, sailing, shipbuilding and the water mill exist only on a terrain
 map, coinage only with guilds on, and copperworking and saltmaking only with
 mining on (see Mining, metallurgy and salt), the two horse crafts only with
 horses on (see Horses and chariots), and steelworking only where iron starts out
@@ -2072,6 +2072,8 @@ from the land itself.
 | heavy plow | plow, ironworking | Learned craft. Households that plow with two head of cattle do better on heavy ground (see Better farming). Worked out only where people farm forests, steppe or river banks |
 | weaving | cordage, sewn clothing | Woollens and linen, and bolts of cloth to sell (see Cloth). Worked out soonest by those with wool, then by those with fields |
 | dyeing | weaving, pottery | Dyed cloth for people of standing (see Cloth). Worked out only by those with cloth to dye, twice as soon on a coast |
+| sailing | boats, weaving | Boats with a sail (see Ships). Worked out only by those who camp by the sea |
+| shipbuilding | sailing, wheel | Merchantmen and galleys (see Ships). Worked out only by the sea, among people who have sails and someone who works bronze |
 | copperworking | grinding stone, controlled fire | Copper and tin can be mined, and silver. Copper weapons (`CopperWeapon`), heavy war gear (2.5 months free time, 0.9 food): +30% combat power while held, by anyone. Learned craft |
 | saltmaking | controlled fire | Salt can be dug or panned; salted food keeps (see Mining, metallurgy and salt) |
 | horsemanship | animal husbandry | The sim can ride, and use a chariot. Households catch wild horses and riders fight mounted (see Horses and chariots) |
@@ -2223,9 +2225,9 @@ How easy a technique is roughly follows when people really came to it:
 | 1.5 | shield; nets; saltmaking |
 | 1.2 | pottery; dairying; weaving |
 | 1 | fortifications; bow; copperworking; horsemanship |
-| 0.8 | sanitation (in a settlement only); irrigation; wheel; masonry; chariotry |
+| 0.8 | sanitation (in a settlement only); irrigation; wheel; masonry; chariotry; sailing |
 | 0.7 | writing (in a chiefdom only) |
-| 0.6 | plow; calendar; physic; crop rotation; dyeing |
+| 0.6 | plow; calendar; physic; crop rotation; dyeing; shipbuilding |
 | 0.5 | cultivation; animal husbandry; armor |
 | 0.4 | ironworking; heavy plow |
 | 0.3 | steelworking (where iron is worked only) |
@@ -2294,8 +2296,8 @@ Every technique belongs to an age (`eras.rs`), and builds on nothing from a late
 | --- | --- | --- |
 | **Stone** | | cordage, spear-thrower, bow, nets, grinding stone, smoking and drying, herbal medicine, sewn clothing, controlled fire, boats |
 | **Neolithic** | cultivation or animal husbandry | those, granaries, pottery, brewing, dairying, weaving, saltmaking, fortifications, shield, armor |
-| **Copper** | copperworking | that, horsemanship, wheel, irrigation, plow, masonry, sanitation, writing |
-| **Bronze** | bronze weapon | that, chariotry, coinage, calendar, physic, crop rotation, dyeing |
+| **Copper** | copperworking | that, horsemanship, wheel, irrigation, plow, masonry, sanitation, writing, sailing |
+| **Bronze** | bronze weapon | that, chariotry, coinage, calendar, physic, crop rotation, dyeing, shipbuilding |
 | **Iron** | ironworking | that, steelworking, water mill, heavy plow |
 
 Nobody works out anything of an age before their people know half of the one before it.
@@ -4132,6 +4134,55 @@ at the other end, which can spread sickness (see Sickness). Gifts and the price
 of a slave are carried by porters like any others, the giver or seller first if
 fit; with nobody fit to go there is no gift and no sale. Someone who dies on the
 way with a gift gets no prestige or credit for it.
+
+### Ships
+
+Boats are a matter of knowing how: a tribe where enough people do crosses two parcels of sea at a time,
+with what they could have carried on foot. Sails and ships are things (`ships.rs`,
+`World::ships`). They lie at a camp on the coast and belong to its people, or to a
+merchant house there.
+
+| | Boat with a sail | Merchantman | Galley |
+| --- | --- | --- | --- |
+| Takes someone who knows | sailing | shipbuilding | shipbuilding |
+| Months of free time to build | 1.5 | 8 | 10 |
+| Bolts of cloth | 1 | 3 | 2 |
+| Timber, in parcels of woods | 0.1 | 0.4 | 0.5 |
+| Crosses, parcels of open sea | 5 | 12 | 12 |
+| Holds, next to what its people could carry | 3 times | 8 times | no goods |
+| Lasts, years | 12 | 25 | 20 |
+
+**Building.** Where two grown people in a camp on the coast know how to sail, they lay a keel with a 15% monthly
+chance, if they have the cloth and the timber, one at a time. Everyone there who sails gives it up to 40% of their
+free time. They want a boat with a sail for every 6 of them, up to 3. A merchant house with 10 coins pays 5 for a
+merchantman of its own, and a people builds one for every 80 of them besides. A chief of
+ambition 60 or more, or with an enemy, has a galley built where they camp, up to one for every 60 people. The first boat with a sail in a place comes before all
+of these, and galleys after merchantmen.
+
+**Trade.** Whoever has a ship at either end deals with any coast it can cross to, however far that is
+on foot, as if a parcel of sea were half a step. That goes for barter, merchant houses, gifts, tribute and slaves.
+They pass no tolls or highwaymen out there, a merchantman takes twice as many kinds of
+wares, and a parcel of sea spoils 30% of what a step on land would.
+
+**Storms.** Each parcel of sea sinks a boat with a sail with a chance of 0.12%, a merchantman half as often, and
+2.5 times as often in the lean half of the year. 30% of the load is saved, and each on board drowns with
+a chance of 35%.
+
+**Far coasts.** A crowded people also settles beaches that it can sail to, if they are better than anything next door.
+And one with a galley raids camps on coasts it can row to, or a step inland, like riders do on land. It doesn't take land there.
+
+A ship whose people move goes along if it can. Otherwise whoever camps there next
+has it, and without anyone it rots five times as fast. There are no pirates yet.
+
+Eight worlds of 700 years, picked from those that come to work bronze, set their first sail in year 220 to 500,
+and six of them built ships from year 340 to 530 on. There merchantmen made 70 to 2,000 voyages and galleys
+3 to 28 raids, and up to 30 ships went down. Hardly anyone settles
+where only a sail goes, one parcel in two or three worlds: islands lie within reach of a paddle.
+Worlds are about as populous as without ships (1,370 people a year against 1,280, within what luck does).
+
+The report has a line `Ships:`, `--csv` adds `sailing_boats`, `merchantmen` and `galleys` afloat, and the live
+view draws them at anchor and under way. `--no-ships` turns all of it off, and so do `--no-cloth`,
+`--no-camps` and `--no-terrain`. Rolls are on a stream of their own (`World::ships_rng`).
 
 ### Tolls and smuggling
 

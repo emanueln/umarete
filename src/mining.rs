@@ -423,13 +423,18 @@ fn fuel(world: &World, t: Option<usize>, camp: usize) -> f32 {
 
 /// They cut and burn it.
 fn burn(world: &mut World, t: Option<usize>, camp: usize, charcoal: f32) {
-    let mut left = charcoal;
+    world.stats.mining.charcoal_burned += cut(world, t, camp, charcoal);
+}
+
+/// They cut as much of it as there is. Returns how much that was.
+fn cut(world: &mut World, t: Option<usize>, camp: usize, wood: f32) -> f32 {
+    let mut left = wood;
     for c in woods(world, tribe_at(world, t), camp) {
         if left <= 0.0 {
             break;
         }
         let dense = density(world, c);
-        let Some(wild) = &mut world.land.wild else { return };
+        let Some(wild) = &mut world.land.wild else { break };
         let stock = &mut wild.stock[c][wild::PLANTS];
         let cut = (left / dense).min(*stock - FLOOR);
         *stock -= cut;
@@ -438,7 +443,20 @@ fn burn(world: &mut World, t: Option<usize>, camp: usize, charcoal: f32) {
             world.land.stripped[c] = true;
         }
     }
-    world.stats.mining.charcoal_burned += charcoal - left.max(0.0);
+    wood - left.max(0.0)
+}
+
+/// People of tribe `t` fell timber around a camp, as much as is asked for in parcels of
+/// woods, if there is that much. Where no wood runs out there always is.
+pub(crate) fn fell(world: &mut World, t: usize, camp: usize, timber: f32) -> bool {
+    if world.land.wild.is_none() {
+        return true;
+    }
+    if fuel(world, Some(t), camp) < timber {
+        return false;
+    }
+    cut(world, Some(t), camp, timber);
+    true
 }
 
 // ---- The forge ----

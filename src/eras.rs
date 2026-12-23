@@ -14,6 +14,7 @@
 //! Neighbours still teach each other, but only a people with a quarter of the age before
 //! can make anything of it. Someone who moves takes along what they know.
 
+use crate::ships;
 use crate::cloth;
 use crate::better_farming;
 use crate::brewing;
@@ -97,7 +98,9 @@ fn pace(t: Tech) -> f64 {
         Tech::Ironworking => 0.2,
         Tech::WaterMill => 2.0,
         Tech::Steelworking => 0.2,
-        Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow | Tech::Weaving | Tech::Dyeing => 1.0,
+        Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow | Tech::Weaving => 1.0,
+        Tech::Sailing => 2.0,
+        Tech::Dyeing | Tech::Shipbuilding => 4.0,
         // The rest are of the Stone Age.
         _ => 6.0,
     }
@@ -126,6 +129,7 @@ fn allowed(world: &World, t: Tech) -> bool {
             Tech::CropRotation => better_farming::on(world) && cfg.farming,
             Tech::HeavyPlow => better_farming::on(world),
             Tech::Weaving | Tech::Dyeing => cloth::on(world),
+            Tech::Sailing | Tech::Shipbuilding => ships::on(world),
             _ => true,
         }
 }
@@ -143,12 +147,15 @@ fn knowable(world: &World) -> Knowledge {
     }
 }
 
-/// What a people could know where it lives: boats take water, and riding open country.
+/// What a people could know where it lives: boats take water, ships the sea, and riding open country.
 fn within_reach(world: &World, tribe: &Tribe) -> Knowledge {
     let mut k = knowable(world);
     let land = &world.land;
     if !tribe.cells.iter().any(|&c| land.is_coastal(c) || land.has_river(c)) {
         k &= !tech::with(&[Tech::Boats, Tech::WaterMill]);
+    }
+    if !tribe.cells.iter().any(|&c| land.is_coastal(c)) {
+        k &= !tech::with(&[Tech::Sailing, Tech::Shipbuilding]);
     }
     if !tribe.cells.iter().any(|&c| matches!(land.terrain[c], Terrain::Plains | Terrain::Hills)) {
         k &= !tech::with(&[Tech::Horsemanship, Tech::Chariotry]);
