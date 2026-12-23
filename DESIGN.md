@@ -4364,11 +4364,13 @@ the less generous the chief is. Friends pay less, those tied by tribute nothing,
 gifts, tribute and slaves pass free. A load that no longer pays stays at home, so a
 dear road is walked less and grows over.
 
-The grasping would rather **smuggle**: they leave the road, which tires them (0.02
-months of food), and are likelier to when a gang whose boss lives there shows them the
-way for 30% of what they save. The chief's people catch 12% of them, more in a
-close-knit tribe with a watch and fighters, and half as many with a guide. They lose
-half of what they carry and some of their name, and are beaten where custom is harsh.
+Where the toll is 8% or more, the grasping may rather **smuggle**: they leave the road,
+which tires them (0.02 months of food each), and are likelier to when a gang whose boss lives
+there shows them the way for 30% of what they save. The chief's people catch 2% of them, up
+to 23% in a close-knit tribe with a watch and fighters, and half as many with a guide. Those lose
+half of what they carry and some of their name, and are beaten where custom is harsh. So people
+reckon it up first, and only go where they can expect to be 2% of the load better off: not with
+a small load, for a low toll, or past a watched road.
 
 `--no-tolls` turns it off. The report has a `Tolls:` line, and `--csv` adds `tolls` and
 `smuggled`.

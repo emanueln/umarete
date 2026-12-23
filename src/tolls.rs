@@ -8,10 +8,12 @@
 //! roads are used less: a load that no longer pays stays at home (see `trade`), the
 //! grass grows over the track, and then there is nothing left to stand by.
 //!
-//! The grasping would rather go by night. Smugglers leave the road, which takes them
-//! longer, and a gang whose boss lives there will show them the way for a cut. If the
-//! chief's people catch them they lose half of what they carry, are beaten where
-//! custom is harsh, and their name suffers.
+//! Where a chief asks a lot, the grasping would rather go by night. Smugglers leave the
+//! road, which takes them longer, and a gang whose boss lives there will show them the way
+//! for a cut. If the chief's people catch them they lose half of what they carry, are beaten
+//! where custom is harsh, and their name suffers. So nobody does it who doesn't
+//! reckon to come out ahead: they weigh the toll against the odds of being caught there, and small
+//! loads, low tolls and well-watched roads aren't worth it.
 //!
 //! Gifts, tribute and slaves on their way to a buyer pass free. Everything here draws
 //! from `World::vice_rng`.
@@ -38,7 +40,10 @@ const WORTHWHILE: f32 = 0.02;
 const LOAD: f32 = 0.3;
 /// How a toll is taken by those who pay it.
 const SOURED: f32 = 0.002;
-/// Chance that honest people smuggle where a tenth is asked, what the most
+/// A toll that is worth going around, and the share of a load there has to be in it for them, all told.
+const DEAR: f32 = 0.08;
+const PAYS: f32 = 0.02;
+/// Chance that honest people smuggle for twice that, what the most
 /// grasping add, how much more anyone does with a guide, and how much of it the fear of
 /// the harshest customs leaves.
 const TEMPTED: f32 = 0.03;
@@ -49,10 +54,10 @@ const AFRAID: f32 = 0.5;
 const DETOUR: f32 = 0.02;
 /// Chance of being caught at it, what a tribe that keeps together, a watch and each
 /// of the chief's fighters add, and what a guide leaves of it.
-const CAUGHT: f32 = 0.12;
-const CLOSE_KNIT: f32 = 0.2;
-const WATCHED: f32 = 0.3;
-const FIGHTER: f32 = 0.04;
+const CAUGHT: f32 = 0.02;
+const CLOSE_KNIT: f32 = 0.05;
+const WATCHED: f32 = 0.12;
+const FIGHTER: f32 = 0.01;
 const MOST_FIGHTERS: usize = 4;
 const BY_HIDDEN_WAYS: f32 = 0.5;
 /// Share of a load they lose then, what a guide has of what they save, and what it
@@ -181,8 +186,14 @@ pub(crate) fn pass(world: &mut World, path: &[usize], sender: u32, party: &[SimI
         let (tribe, harsh) = (world.tribes[gate.tribe].id, world.tribes[gate.tribe].customs[culture::HARSHNESS]);
         let guide = guide(world, gate.tribe);
         let grasping = crime::greed(world.sim(head)) / crime::GREED;
-        let tempted = (TEMPTED + GRASPING * grasping) * (gate.rate / 0.1).min(1.5) * (1.0 - AFRAID * harsh) * if guide.is_some() { GUIDED } else { 1.0 };
-        let smuggles = world.cfg.crime && world.vice_rng.gen_bool(tempted.clamp(0.0, 0.95) as f64);
+        let guards = world.tribes[gate.tribe].members.iter().filter(|&&m| world.sim(m).retainer_of == Some(gate.chief) && specialists::is_fighter(world.sim(m))).count();
+        let seen = CAUGHT + CLOSE_KNIT * world.tribes[gate.tribe].cohesion + WATCHED * world.land.watch[gate.cell] + FIGHTER * guards.min(MOST_FIGHTERS) as f32;
+        let seen = (seen * if guide.is_some() { BY_HIDDEN_WAYS } else { 1.0 }).clamp(0.0, 1.0);
+        // What they reckon to gain by it, as a share of the load.
+        let whole = food + coin + goods;
+        let gain = gate.rate * (1.0 - if guide.is_some() { CUT } else { 0.0 }) * (1.0 - seen) - seen * (SEIZED - gate.rate) - DETOUR * party.len() as f32 / whole;
+        let tempted = (TEMPTED + GRASPING * grasping) * (gain / (2.0 * PAYS)).min(1.5) * (1.0 - AFRAID * harsh) * if guide.is_some() { GUIDED } else { 1.0 };
+        let smuggles = world.cfg.crime && gate.rate >= DEAR && gain >= PAYS && world.vice_rng.gen_bool(tempted.clamp(0.0, 0.95) as f64);
         if !smuggles {
             let due = (goods * gate.rate).min(coffer);
             if let Some(g) = load.house {
@@ -200,10 +211,7 @@ pub(crate) fn pass(world: &mut World, path: &[usize], sender: u32, party: &[SimI
         for &id in party {
             world.sim_mut(id).starvation += DETOUR;
         }
-        let guards = world.tribes[gate.tribe].members.iter().filter(|&&m| world.sim(m).retainer_of == Some(gate.chief) && specialists::is_fighter(world.sim(m))).count();
-        let seen = CAUGHT + CLOSE_KNIT * world.tribes[gate.tribe].cohesion + WATCHED * world.land.watch[gate.cell] + FIGHTER * guards.min(MOST_FIGHTERS) as f32;
-        let seen = seen * if guide.is_some() { BY_HIDDEN_WAYS } else { 1.0 };
-        if world.vice_rng.gen_bool(seen.clamp(0.0, 1.0) as f64) {
+        if world.vice_rng.gen_bool(seen as f64) {
             let fine = (goods * SEIZED).min(coffer);
             if let Some(g) = load.house {
                 world.guilds[g as usize].coffer -= fine;
@@ -341,7 +349,30 @@ mod tests {
                 assert!(kept == 1.0 && t.saved > 0.0);
             }
         }
-        assert!(honest < 25 && smuggled > 60 && (5..smuggled / 2).contains(&caught), "{honest} {smuggled} {caught}");
+        assert!(honest < 25 && smuggled > 60 && (1..smuggled / 5).contains(&caught), "{honest} {smuggled} {caught}");
+    }
+
+    #[test]
+    fn nobody_smuggles_unless_it_pays() {
+        let tried = |set: &dyn Fn(&mut World, SimId), food: f32| -> (u32, f32) {
+            let (mut n, mut gain) = (0, 0.0);
+            for seed in 0..300 {
+                let (mut w, a, b) = world(seed);
+                let us = w.tribes[0].id;
+                w.sim_mut(a[0]).traits.set(Trait::Ambition, 100.0);
+                w.sim_mut(a[0]).traits.set(Trait::Generosity, 0.0);
+                set(&mut w, b[0]);
+                pass(&mut w, &PATH, us, &a[..2], load(food, 0.0), Cargo::Barter);
+                n += w.stats.tolls.smuggled;
+                gain += w.stats.tolls.saved - w.stats.tolls.seized;
+            }
+            (n, gain)
+        };
+        let (n, gain) = tried(&|_, _| (), 10.0);
+        assert!(n > 100 && gain > 0.0, "a high toll: {n} {gain}");
+        assert_eq!(tried(&|w, chief| w.sim_mut(chief).traits.set(Trait::Generosity, 70.0), 10.0).0, 0, "a low toll");
+        assert_eq!(tried(&|_, _| (), 0.32).0, 0, "hardly anything to carry");
+        assert_eq!(tried(&|w, _| w.land.watch.fill(2.0), 10.0).0, 0, "a watched road");
     }
 
     #[test]

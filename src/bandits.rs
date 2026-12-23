@@ -1742,8 +1742,9 @@ mod tests {
         let (x, y) = (&farmers.stats.bandits, &foragers.stats.bandits);
         assert!(x.bands_formed >= 3 && x.tolls_paid + x.ambushes > 3, "{x:?}");
         assert!(y.bandit_months * 20 < x.bandit_months, "{y:?}");
-        // Switched off, there is trade and nobody to fear.
-        let calm = run(40, 4, false);
+        // Switched off, there is trade and nobody to fear. (A toll can make a journey not worth it.)
+        let mut calm = World::new(Config { years: 40, farming_tribes: 4, bandits: false, tolls: false, ..Config::flat() }, 1);
+        calm.run();
         assert_eq!(calm.stats.bandits, Tally::default());
         assert!(calm.stats.trade.trips > 0 && calm.stats.trade.halted == 0 && calm.land.risk.iter().all(|&r| r == 0.0));
     }

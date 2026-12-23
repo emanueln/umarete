@@ -648,15 +648,19 @@ pub(crate) mod tests {
     #[test]
     fn a_whole_world_takes_to_the_sea() {
         let cfg = Config { founding_tribes: 4, farming_tribes: 4, cloth: true, ships: true, ..Config::default().plain() };
-        let mut w = World::new(cfg, 3);
-        // It takes some centuries for anyone to work it out by themselves.
-        for s in &mut w.sims {
-            s.knows |= tech::with(&[Tech::Boats, Tech::Clothing, Tech::Cordage, Tech::Weaving, Tech::Sailing]);
-        }
-        while w.month < 12 * 60 && !w.is_extinct() && w.stats.ships.voyages[0] == 0 {
-            w.step();
-        }
-        let t = &w.stats.ships;
-        assert!(t.built[0] > 0 && t.voyages[0] > 0, "{t:?} by year {}", w.month / 12);
+        // Now and then nobody on a coast has anybody to sail to.
+        let sails = |seed: u64| {
+            let mut w = World::new(cfg.clone(), seed);
+            // It takes some centuries for anyone to work it out by themselves.
+            for s in &mut w.sims {
+                s.knows |= tech::with(&[Tech::Boats, Tech::Clothing, Tech::Cordage, Tech::Weaving, Tech::Sailing]);
+            }
+            while w.month < 12 * 60 && !w.is_extinct() && w.stats.ships.voyages[0] == 0 {
+                w.step();
+            }
+            assert!(w.stats.ships.built[0] > 0, "{seed}: {:?} by year {}", w.stats.ships, w.month / 12);
+            w.stats.ships.voyages[0] > 0
+        };
+        assert!((4..7).filter(|&s| sails(s)).count() >= 2);
     }
 }

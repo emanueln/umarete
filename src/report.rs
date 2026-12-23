@@ -861,8 +861,8 @@ fn underworld(world: &World) {
     if crate::tolls::on(world) {
         let t = &s.tolls;
         println!(
-            "Tolls: {} chiefs took {:.0} food from {} journeys; {} went around them ({} with a gang's help, for {:.0} food) and saved {:.0} food, {} were caught and lost {:.0}",
-            t.chiefs, t.taken, t.paid, t.smuggled, t.guided, t.cuts, t.saved, t.caught, t.seized
+            "Tolls: {} chiefs took {:.0} food from {} journeys; {} went around them ({} with a gang's help, for {:.0} food) and saved {:.0} food, {} were caught and lost {:.0}: {:+.0} for all of them together",
+            t.chiefs, t.taken, t.paid, t.smuggled, t.guided, t.cuts, t.saved, t.caught, t.seized, t.saved - t.cuts - t.seized
         );
     }
     if crate::mercenaries::on(world) {
