@@ -26,6 +26,9 @@ const WORN: f32 = 0.7;
 const MILDEST: f32 = 0.004;
 /// How often they jump from animals, how many everyday sickness kills, and how many small children poor food does.
 const JUMPS: f32 = 0.3;
+/// Land in km² on which herds pass on that much. What starts somewhere goes round a whole map, so on a wider one it would
+/// come as often for each herd and reach everyone: it goes by how thick the herds stand, not by how many there are.
+const AROUND: f32 = 700.0;
 const EASED: f32 = 0.5;
 const FARE: f32 = 0.4;
 /// What the wild has to offer.
@@ -55,7 +58,8 @@ pub(crate) fn back_again(world: &mut World, strain: usize) {
 }
 
 pub(crate) fn jumps(world: &World) -> f32 {
-    factor(world, JUMPS)
+    let km2 = (0..world.land.len()).filter(|&c| !world.land.is_sea(c)).count() as f32 * world.land.parcel_km2();
+    factor(world, JUMPS * (AROUND / km2).min(1.0))
 }
 
 pub(crate) fn everyday(world: &World) -> f32 {

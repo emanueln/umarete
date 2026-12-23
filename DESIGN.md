@@ -1298,6 +1298,8 @@ Worlds used to hold 0.10 people per km² in the Neolithic, 0.18 in the Copper Ag
 a herd, half of them new to everyone, so epidemics alone held them down: even when each killed 0.4 times as many, as many died of them, for there were more. `density.rs` changes that:
 
 - The next sickness is one people have met before with a chance of n in n + 4, where n is how many they have met, instead of half the time. Each time one is back it is 0.7 times as deadly, down to 0.4%. They jump from herds 0.3 times as often.
+- What starts somewhere goes round the whole map, so on a map twice as wide four times as many sicknesses would reach
+  everyone. How often they jump from herds goes by how thick the herds stand: past 700 km² of land, as much less often as there is more of it.
 - Everyday sickness kills 0.5 times as many, and a poor diet 0.4 times as many small children.
 - Mothers who live off fields alone wait 1.4 times as long for the next child, custom aside, and the rest as far as they do.
 - The wild has 1.6 times as much to offer on maps with terrain, where foragers were too few as well.

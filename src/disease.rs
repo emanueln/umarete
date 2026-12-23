@@ -317,11 +317,12 @@ fn spread(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
 
 /// Now and then someone catches something from an animal.
 fn jump(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
+    let jumps = density::jumps(world);
     for (t, _, members) in camps {
         let tribe = world.tribes[*t].id;
         for &id in members {
             let s = world.sim(id);
-            let herds = FROM_HERDS * density::jumps(world) * herds::meat(&s.herd);
+            let herds = FROM_HERDS * jumps * herds::meat(&s.herd);
             let game = if s.is_adult() && s.sources[diet::GAME] > 1.0 / 3.0 { FROM_GAME } else { 0.0 };
             if herds + game <= 0.0 || !world.disease_rng.gen_bool((herds + game).min(1.0) as f64) {
                 continue;
