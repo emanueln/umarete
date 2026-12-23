@@ -187,6 +187,9 @@ pub struct Sim {
     /// The guild, order or merchant house they belong to, by its place in
     /// `World::guilds`.
     pub guild: Option<u32>,
+    /// The noble house they belong to, by its place in `World::noble_houses`
+    /// (see `nobility`).
+    pub noble_house: Option<u32>,
     /// The gang they pay to be left alone (see `bosses`).
     pub protector: Option<u32>,
     pub attacks: u16,
@@ -491,6 +494,7 @@ mod tests {
             last_job: 0,
             warband: None,
             guild: None,
+            noble_house: None,
             glory: 0.0,
             battles: 0,
             protector: None,
@@ -522,7 +526,7 @@ mod tests {
             project: None,
             fields: Vec::new(),
             grain: 0.0,
-            herd: [0.0; 2],
+            herd: [0.0; crate::herds::SPECIES],
             seed: 0.0,
             foraged: 0.0,
             brought: 0.0,
@@ -617,6 +621,7 @@ mod tests {
             last_job: 0,
             warband: None,
             guild: None,
+            noble_house: None,
             glory: 0.0,
             battles: 0,
             protector: None,
@@ -648,7 +653,7 @@ mod tests {
             project: None,
             fields: Vec::new(),
             grain: 0.0,
-            herd: [0.0; 2],
+            herd: [0.0; crate::herds::SPECIES],
             seed: 0.0,
             foraged: 0.0,
             brought: 0.0,

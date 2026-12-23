@@ -170,6 +170,7 @@ const REMEMBERED: u32 = 6;
 /// Ore a weapon takes, and the wood for the charcoal, as shares of a parcel's
 /// woods in full leaf.
 const COPPER_FUEL: f32 = 0.03;
+const CHARIOT_FUEL: f32 = 0.04;
 const BRONZE_FUEL: f32 = 0.08;
 const IRON_FUEL: f32 = 0.20;
 /// The same for each measure of silver or copper struck into coins.
@@ -412,6 +413,8 @@ fn recipe(artifact: Artifact) -> (Ores, f32) {
         Artifact::CopperWeapon => ([1.0, 0.0, 0.0, 0.0, 0.0], COPPER_FUEL),
         Artifact::BronzeWeapon => ([0.8, 0.25, 0.0, 0.0, 0.0], BRONZE_FUEL),
         Artifact::IronWeapon => ([0.0, 0.0, 1.0, 0.0, 0.0], IRON_FUEL),
+        // Hubs, nails and the bits of the horses.
+        Artifact::Chariot => ([0.6, 0.0, 0.0, 0.0, 0.0], CHARIOT_FUEL),
         _ => (NO_ORE, 0.0),
     }
 }
@@ -426,7 +429,7 @@ pub fn can_forge(world: &World, t: Option<usize>, camp: usize, things: &[Artifac
 /// Whether a tribe has the ore for `things` on top of `sold` lots being shipped
 /// in the same deal, plus the wood by a camp to smelt the forged items.
 pub(crate) fn can_commit(world: &World, t: Option<usize>, camp: usize, things: &[Artifact], sold: &Ores) -> bool {
-    if !on(world) || (things.iter().all(|a| !a.is_metal()) && *sold == NO_ORE) {
+    if !on(world) || (things.iter().all(|a| !a.takes_ore()) && *sold == NO_ORE) {
         return true;
     }
     let (mut ore, mut charcoal) = (*sold, 0.0);
@@ -444,7 +447,7 @@ pub(crate) fn can_commit(world: &World, t: Option<usize>, camp: usize, things: &
 /// The ore for something is smelted, over charcoal from around a camp. Whoever
 /// asks for it has made sure that they can (see `can_forge`).
 pub fn smelt(world: &mut World, t: Option<usize>, camp: usize, artifact: Artifact) {
-    if !on(world) || !artifact.is_metal() {
+    if !on(world) || !artifact.takes_ore() {
         return;
     }
     let (ore, charcoal) = recipe(artifact);
@@ -984,7 +987,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // From before there was anything in the ground, foraging and farming.
         for (farming_tribes, was) in [(0, 0x454b908b), (4, 0x86131697)] {
-            let cfg = Config { years: 40, farming_tribes, mining: false, ..Config::default() };
+            let cfg = Config { years: 40, farming_tribes, mining: false, horses: false, hierarchy: false, ..Config::default() };
             let untouched = World::new(cfg.clone(), 5).mining_rng;
             let mut w = World::new(cfg, 5);
             w.run();

@@ -781,7 +781,7 @@ pub fn cohesion(world: &World, f: &Factions) -> f32 {
     // Nobody can know everyone in a big tribe, and strangers owe each other little.
     let circle = KNOWN_ADULTS * crate::belief::gathers(world);
     let known = if world.cfg.breakups { (circle / n as f32).min(1.0).sqrt() } else { 1.0 };
-    ((0.35 * kin_density + 0.35 * integration + 0.3 * loyalty - 0.3 * discord) * known + crate::belief::bonds(world, &f.adults)).clamp(0.0, 1.0)
+    (((0.35 * kin_density + 0.35 * integration + 0.3 * loyalty - 0.3 * discord) * known + crate::belief::bonds(world, &f.adults)) * crate::nobility::together(world, &world.tribe)).clamp(0.0, 1.0)
 }
 
 /// Pick `k` distinct items at random (or all of them).

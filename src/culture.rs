@@ -3,7 +3,8 @@
 //! A tribe has customs (how far men may take several wives; how far work is
 //! split by sex; how fiercely it makes war; whom it spares; how much it values
 //! clever people, how much it honours its dead, how strictly it keeps its taboos,
-//! how devout it is and whether the children of slaves are slaves), each 0 to 1. Every sim holds their own view of each custom,
+//! how devout it is, whether the children of slaves are slaves, and how far some
+//! are born above others), each 0 to 1. Every sim holds their own view of each custom,
 //! learned from their parents, drawn towards their patron's over time and bent
 //! by self-interest. A patronage network's preferred customs are its members'
 //! average view. The ruling network pulls the tribe's customs its way; without
@@ -19,7 +20,7 @@ use crate::world::{Tribe, World};
 use rand::Rng;
 use rand_chacha::ChaCha8Rng;
 
-pub const COUNT: usize = 14;
+pub const COUNT: usize = 15;
 /// How far custom accepts a man taking more than one wife, 0 (strict monogamy) to 1.
 pub const POLYGYNY: usize = 0;
 /// How far work is split by sex, 0 (not at all) to 1: who fights, who hunts
@@ -56,12 +57,16 @@ pub const FAITH: usize = 12;
 /// that one born to a slave is bound at birth (see `bondage`). Only held where
 /// `--no-bondage` is off.
 pub const HEREDITARY: usize = 13;
+/// How far people hold that some are born above others, 0 (all free folk are
+/// equal) to 1 (blood is everything; see `nobility`). Only held where
+/// `--no-hierarchy` is off.
+pub const HIERARCHY: usize = 14;
 
 /// How much each custom matters in the tribe's politics. Marriage and work are
 /// everyday matters; the treatment of enemies seldom comes up.
-pub const WEIGHTS: Customs = [1.0, 1.0, 0.25, 0.25, 0.25, 0.25, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
+pub const WEIGHTS: Customs = [1.0, 1.0, 0.25, 0.25, 0.25, 0.25, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
 /// Names for reports and CSV columns.
-pub const NAMES: [&str; COUNT] = ["polygyny", "division", "ferocity", "spare_men", "spare_women", "spare_children", "innovation", "harshness", "restraint", "rich_food", "ancestors", "taboo", "faith", "hereditary"];
+pub const NAMES: [&str; COUNT] = ["polygyny", "division", "ferocity", "spare_men", "spare_women", "spare_children", "innovation", "harshness", "restraint", "rich_food", "ancestors", "taboo", "faith", "hereditary", "hierarchy"];
 
 /// A set of views on each custom, or a tribe's customs.
 pub type Customs = [f32; COUNT];
@@ -139,7 +144,7 @@ fn clamp(c: Customs) -> Customs {
 /// further their views may stray from their parents'.
 /// The later customs draw on streams of their own (`own`), so that
 /// without it (none) every other draw stays as it was.
-pub fn inherited(parents: &[&Sim], tribe: Customs, tradition: f32, rng: &mut impl Rng, own: [(&[usize], Option<&mut ChaCha8Rng>); 5]) -> Customs {
+pub fn inherited(parents: &[&Sim], tribe: Customs, tradition: f32, rng: &mut impl Rng, own: [(&[usize], Option<&mut ChaCha8Rng>); 6]) -> Customs {
     let mut views = tribe;
     let spread = if parents.is_empty() { FOUNDER_SPREAD } else { MAX_STRAY * (1.0 - tradition / 100.0).clamp(0.0, 1.0) };
     if !parents.is_empty() {
@@ -176,7 +181,8 @@ const MOTHER_INTEREST: f32 = 0.6;
 /// store wants thieves punished harder; a known offender, more gently. Those
 /// who eat poorly want better. The old and those with fields to pass on want the
 /// dead honoured; the hungry have other cares, and break taboos. Those who own
-/// slaves want to own their children; the bound and the generous do not.
+/// slaves want to own their children; the bound and the generous do not. Those on
+/// top hold with rank, and those at the bottom don't.
 pub fn preference(sim: &Sim, standing: Option<f32>) -> Customs {
     let mut p = sim.norms;
     let owned = sim.store + sim.grain + crate::herds::meat(&sim.herd);
@@ -196,6 +202,7 @@ pub fn preference(sim: &Sim, standing: Option<f32>) -> Customs {
     } else if sim.bond.is_some() || sim.t(Trait::Generosity) >= MILD {
         p[HEREDITARY] -= MILD_INTEREST;
     }
+    p[HIERARCHY] *= crate::nobility::interest(sim);
     if sim.is_female() {
         p[DIVISION] -= STRENGTH_INTEREST * (sim.t(Trait::Strength) - 50.0) / 50.0;
         p[DIVISION] += MOTHER_INTEREST * (1.0 - sim.labour);
@@ -340,9 +347,9 @@ mod tests {
 
     #[test]
     fn concessions_and_gaps() {
-        let (a, b) = ([0.2, 0.9, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.5, 0.4, 1.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        let (a, b) = ([0.2, 0.9, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.5, 0.4, 1.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         assert!((gap(a, b) - 1.05).abs() < 1e-6, "war customs weigh a quarter as much");
-        let next = towards(a, [0.8, 0.85, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        let next = towards(a, [0.8, 0.85, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         assert!((next[0] - 0.4).abs() < 1e-6, "at most one step");
         assert!((next[1] - 0.85).abs() < 1e-6, "no further than wanted");
     }

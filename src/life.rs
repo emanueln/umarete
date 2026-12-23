@@ -1,7 +1,7 @@
 //! Deaths, reproduction, mating and aging.
 
 use crate::genes::{Genome, Trait};
-use crate::{belief, bondage, crime, culture, guilds, marriage, politics, social, tech, tongue, writing};
+use crate::{belief, bondage, crime, culture, guilds, marriage, nobility, politics, social, tech, tongue, writing};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::world::World;
 use rand::Rng;
@@ -431,18 +431,22 @@ pub fn mating_stage(world: &mut World) {
         let abroad = together || world.rng.gen_bool(MEET_ABROAD);
         let near = |world: &World, w: SimId| (abroad || crate::camp::same(world, man, w)) && wants_to_approach(world.sim(man), world.sim(w));
         // People of another faith or tongue are passed over now and then.
-        let Some(pos) = (0..women.len()).find(|&i| near(world, women[i]) && belief::would_wed(world, man, women[i]) && tongue::would_wed(world, man, women[i])) else {
+        // Nobles look among their own first, whatever anyone looks like.
+        let peer = nobility::match_for(world, man, &women);
+        let some = |world: &mut World, w: SimId| near(world, w) && belief::would_wed(world, man, w) && tongue::would_wed(world, man, w) && nobility::would_wed(world, man, w);
+        let Some(pos) = peer.or_else(|| (0..women.len()).find(|&i| some(world, women[i]))) else {
             continue;
         };
         let woman = women[pos];
         let cowife = world.sim(man).partner.is_some();
-        let agrees = accepts(world.sim(woman), world.sim(man))
+        let agrees = (peer.is_some() || accepts(world.sim(woman), world.sim(man)))
             && !crime::shuns(world, woman, man)
             && !crime::shuns(world, man, woman)
             && (!cowife || world.rng.gen_bool(marriage::accepts_cowife(standing.get(&man).copied().unwrap_or(0.0))));
         if agrees {
             women.swap_remove(pos);
             marriage::marry(world, man, woman);
+            nobility::wed(world, man, woman);
             if cowife {
                 world.stats.co_wives += 1;
                 let n = marriage::wife_count(world.sim(man)) as u32;
@@ -472,6 +476,7 @@ pub fn aging_stage(world: &mut World) {
         if age == ages::BIRTH {
             world.stats.births += 1;
             bondage::born(world, id);
+            nobility::born(world, id);
             if let Some(m) = mother {
                 let way = world.sim(m).way as usize;
                 world.stats.ways[way].births += 1;

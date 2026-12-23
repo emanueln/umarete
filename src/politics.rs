@@ -7,6 +7,7 @@ use crate::camp;
 use crate::combat;
 use crate::genes::Trait;
 use crate::guilds;
+use crate::nobility;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::culture;
 use crate::heirs;
@@ -95,7 +96,7 @@ impl Policy {
 
 const AMBITION_THRESHOLD: f32 = 50.0;
 /// Share of other networks' harvest the greediest chief asks for.
-const MAX_TRIBUTE: f32 = 0.3;
+pub(crate) const MAX_TRIBUTE: f32 = 0.3;
 /// A head who pays less than this share of what is asked defies the chief.
 const DEFIANCE: f32 = 0.5;
 /// Monthly chance a maximally ambitious chief takes up one head's defiance.
@@ -253,6 +254,7 @@ pub(crate) fn install_chief(world: &mut World, id: SimId) -> bool {
         };
         world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
         guilds::took_seat(world, id);
+        nobility::took_seat(world, id);
     }
     changed
 }
@@ -416,7 +418,7 @@ fn resolve_claim(world: &mut World, f: &Factions, r: usize) -> bool {
             continue;
         }
         let cowed = if band.is_some() { COWED * warbands::intimidation(own, side_strength(world, f, l, l)) } else { 0.0 };
-        let resist = (RESIST_BASE + 0.5 * leader.t(Trait::Ambition) / 100.0 + 0.2 * leader.grievance - 0.6 * renown + belief::resistance(world, world.sim(claimant), leader) + tongue::resistance(world, world.sim(claimant), leader) + guilds::resistance(world, world.sim(claimant), leader))
+        let resist = (RESIST_BASE + 0.5 * leader.t(Trait::Ambition) / 100.0 + 0.2 * leader.grievance - 0.6 * renown + belief::resistance(world, world.sim(claimant), leader) + tongue::resistance(world, world.sim(claimant), leader) + guilds::resistance(world, world.sim(claimant), leader) + nobility::resistance(world, world.sim(claimant), leader))
             * (1.5 - cohesion)
             * (1.0 - cowed);
         if world.rng.gen_bool(resist.clamp(0.0, 1.0) as f64) {
@@ -918,7 +920,7 @@ fn challenge_stage(world: &mut World, f: &Factions) -> bool {
         let sim = world.sim(id);
         let freedom = if inside { 1.0 - sim.t(Trait::Loyalty) / 100.0 } else { 1.0 };
         let drive = ambition_drive(sim.t(Trait::Ambition)) * (1.0 + sim.grievance as f64) * freedom as f64;
-        if world.rng.gen_bool(challenge_probability(drive, confidence)) {
+        if world.rng.gen_bool(challenge_probability(drive * nobility::quiet(world, &world.tribe) as f64, confidence)) {
             return challenge(world, f, boss, i);
         }
     }

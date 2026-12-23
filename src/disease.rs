@@ -466,7 +466,7 @@ mod tests {
     #[test]
     fn herds_bring_sickness_and_the_sick_work_less() {
         let (mut w, m) = world(1);
-        w.sim_mut(m[0]).herd = [1e6, 0.0];
+        w.sim_mut(m[0]).herd = [1e6, 0.0, 0.0];
         disease_stage(&mut w);
         assert!(w.outbreaks[0].from_herds && w.outbreaks[0].origin == w.tribes[0].id);
         w.month += 1;

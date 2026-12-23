@@ -10,6 +10,7 @@ use crate::maths::Maths;
 use crate::skills;
 use crate::genes::Trait;
 use crate::land::Terrain;
+use crate::nobility;
 use crate::politics::{self, Policy};
 use crate::sim::{DeathCause, Sim, SimId, ages, base_hunger};
 use crate::rest;
@@ -332,7 +333,7 @@ fn collect_tribute(
 ) -> Vec<f32> {
     let mut paid = vec![0.0f32; members.len()];
     let Some(chief) = chief else { return paid };
-    let rate = politics::tribute_rate(world.sim(members[chief]));
+    let rate = politics::tribute_rate(world.sim(members[chief])) * nobility::tribute_asked(world);
     for (l, group) in groups.iter().enumerate() {
         if l == chief || group.is_empty() {
             continue;

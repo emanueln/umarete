@@ -5,6 +5,9 @@ A simulation of life, adaptation and reproduction.
 Sims carry Mendelian genes, forage, learn to farm, pair up, have children and die. Tribes choose
 chiefs through inheritance and custom, heads feed their
 networks and pay the chief tribute, or refuse it, and ambitious sims fight for the seat.
+Where horses run, people tame them to ride, to draw chariots and to carry loads.
+Some tribes come to have noble houses that marry one another and lead; others are
+societies of equals that pull overbearing chiefs down and shelter runaways.
 The best fighters gather warbands that drill, raid and share the spoils, and can carry
 their captain to the chief's seat.
 War captives become slaves, debtors and thieves work off what they owe, and some slave women
@@ -77,6 +80,12 @@ cargo run --release -- --runs 50 --no-crime
 cargo run --release -- --no-farming
 cargo run --release -- --no-fire
 cargo run --release -- --no-husbandry
+
+# No horses: no riders, chariots or pack horses (also off with --no-husbandry)
+cargo run --release -- --no-horses
+
+# No views on rank of birth: no noble houses or tribes of equals (also off with --no-specialists)
+cargo run --release -- --no-hierarchy
 
 # Food is only an amount: no difference between living on meat and on grain
 cargo run --release -- --no-nutrition

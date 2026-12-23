@@ -30,6 +30,7 @@ use crate::genes::Trait;
 use crate::intertribal;
 use crate::marriage;
 use crate::mining;
+use crate::nobility;
 use crate::sim::{Sim, SimId};
 use crate::skills;
 use crate::social;
@@ -850,7 +851,7 @@ fn unrest(world: &World, g: usize, tribe: &Tribe) -> f32 {
     let n = guild.members.len().max(1) as f32;
     let mean = |of: &dyn Fn(&Sim) -> f32| guild.members.iter().map(|&m| of(world.sim(m)).clamp(0.0, 1.0)).sum::<f32>() / n;
     let c = world.sim(chief);
-    0.7 * harshness(c, tribe) + 0.4 * mean(&|s| s.grievance) + 0.3 * mean(&|s| s.starvation) - 0.2 * c.t(Trait::Generosity) / 100.0
+    0.7 * harshness(c, tribe) + 0.4 * mean(&|s| s.grievance) + 0.3 * mean(&|s| s.starvation) - 0.2 * c.t(Trait::Generosity) / 100.0 + nobility::unrest(world, tribe, guild.master)
 }
 
 /// A guild that has had enough of the chief stops work. When it is over a chief
@@ -892,7 +893,12 @@ fn leave_town(world: &mut World, g: usize) {
         return;
     }
     let from = world.tribes[a].id;
-    for b in intertribal::neighbours_of(world, a) {
+    let mut near = intertribal::neighbours_of(world, a);
+    // Those who are fed up with their betters try people who have none first.
+    if let Some(haven) = nobility::haven_among(world, a, &near) {
+        near.sort_by_key(|&b| b != haven);
+    }
+    for b in near {
         let to = world.tribes[b].id;
         if world.tribes[b].outcast.is_some() || world.relation(from, to) < 0.0 {
             continue;
@@ -928,6 +934,7 @@ fn migrate(world: &mut World, g: usize, a: usize, b: usize, town: usize, sponsor
     if moved == 0 {
         return;
     }
+    nobility::arrived(world, a, b, moved);
     let (from, to, master) = (world.tribes[a].id, world.tribes[b].id, world.guilds[g].master);
     let guild = &mut world.guilds[g];
     (guild.tribe, guild.cell, guild.strike_until) = (to, town, 0);
@@ -1384,7 +1391,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // From before there were any coins or guilds.
         for (seed, was) in [(2, 2117373659), (5, 4031468315)] {
-            let cfg = Config { years: 40, farming_tribes: 4, guilds: false, mining: false, ..Config::default() };
+            let cfg = Config { years: 40, farming_tribes: 4, guilds: false, mining: false, horses: false, hierarchy: false, ..Config::default() };
             let untouched = World::new(cfg.clone(), seed).guild_rng;
             let mut w = World::new(cfg, seed);
             w.run();
@@ -1408,7 +1415,7 @@ mod tests {
     #[test]
     fn a_whole_world_strikes_coins_and_loses_none() {
         let run = || {
-            let mut w = World::new(Config { years: 40, farming_tribes: 4, mining: false, ..Config::default() }, 54);
+            let mut w = World::new(Config { years: 40, farming_tribes: 4, mining: false, horses: false, hierarchy: false, ..Config::default() }, 54);
             while w.month < 40 * 12 {
                 w.step();
                 for (g, guild) in w.guilds.iter().enumerate() {

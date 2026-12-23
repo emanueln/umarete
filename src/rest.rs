@@ -10,7 +10,9 @@ use crate::culture;
 use crate::food;
 use crate::genes::Trait;
 use crate::guilds;
+use crate::herds;
 use crate::mining;
+use crate::nobility;
 use crate::politics::{self, Policy};
 use crate::sim::{Project, SimId};
 use crate::specialists;
@@ -131,7 +133,7 @@ pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
             if share.hungry || share.reach <= 0.0 || toils && world.sim(id).starvation > 0.0 {
                 return 1.0;
             }
-            let dues = chief.filter(|&c| c != key).map_or(0.0, |c| politics::tribute_rate(world.sim(c)) * world.sim(key).pays);
+            let dues = chief.filter(|&c| c != key).map_or(0.0, |c| politics::tribute_rate(world.sim(c)) * nobility::tribute_asked(world) * world.sim(key).pays);
             let wanted = share.need * (1.0 + MARGIN) + (share.need * RESERVE - share.have) / FILL;
             let all = wanted / (1.0 - dues).max(0.5) / share.reach;
             if share.held <= 0.0 {
@@ -163,6 +165,7 @@ fn heavy_commission_want(
     let missing = |who: &crate::sim::Sim, a: Artifact| {
         a.is_heavy()
             && tech::can_use(who.knows, a)
+            && has_team(world, who.id, a)
             && !tech::has(&who.goods, a)
             && !pending.contains(&(who.id, a))
             && made_for(who.id, a)
@@ -281,7 +284,7 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
         // Those who know a craft count on someone being free for it, but a blade
         // is only worth asking for where there is a smith to turn to.
         let smith_for = |recipient: SimId, a: Artifact| {
-            !a.is_metal() || tech::knows(able, a.tech()) && mining::can_forge(world, None, p.camp, &[a]) && heavy_commission_builder(world, payer, recipient, a, &available).is_some()
+            !a.takes_master() || tech::knows(able, a.tech()) && mining::can_forge(world, None, p.camp, &[a]) && heavy_commission_builder(world, payer, recipient, a, &available).is_some()
         };
         let Some((recipient, artifact)) = heavy_commission_want(world, payer, smith_for, &pending) else { continue };
         let price = heavy_commission_price(artifact);
@@ -309,7 +312,12 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
 /// metal, the ore and the charcoal (see `mining`).
 fn can_make(world: &World, id: SimId, artifact: Artifact) -> bool {
     let s = world.sim(id);
-    tech::knows(s.knows, artifact.tech()) && mining::can_forge(world, None, s.camp, &[artifact])
+    tech::knows(s.knows, artifact.tech()) && has_team(world, id, artifact) && mining::can_forge(world, None, s.camp, &[artifact])
+}
+
+/// Whether someone has the horses to draw something, if it takes any.
+fn has_team(world: &World, id: SimId, artifact: Artifact) -> bool {
+    artifact != Artifact::Chariot || herds::stable(world, id).is_some()
 }
 
 /// Allocate each living adult's unallocated free time after foraging, farming
@@ -519,6 +527,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             world.stats.goods_built += 1;
             world.stats.specialists.heavy_made += smith as u32;
             mining::forged(world, artifact);
+            world.stats.nobility.chariots_built += (artifact == Artifact::Chariot) as u32;
             let k = match artifact {
                 Artifact::Shield => Some(0),
                 Artifact::Armor => Some(1),
@@ -774,6 +783,30 @@ mod tests {
         spend_free_time(&mut w, &m, &vec![0.2; m.len()]);
         assert_eq!(w.land.fort[camp], 0.0);
         assert_eq!(w.stats.fort_time, 0.0);
+    }
+
+    #[test]
+    fn chariots_take_the_craft_a_horse_and_metal() {
+        let built = |crafty: bool, horse: bool, copper: Option<f32>| {
+            let (mut w, m) = world();
+            (w.cfg.horses, w.cfg.advanced_tech, w.cfg.mining) = (true, true, copper.is_some());
+            (w.cfg.terrain, w.cfg.fire) = (true, true);
+            w.tribe.resources[crate::mining::Deposit::Copper as usize] = copper.unwrap_or(0.0);
+            w.sim_mut(m[0]).knows = tech::with(&[tech::Tech::Horsemanship]) | if crafty { tech::with(&[tech::Tech::Chariotry]) } else { 0 };
+            w.sim_mut(m[0]).herd[herds::HORSES] = if horse { 2.0 } else { 0.0 };
+            for _ in 0..40 {
+                m.iter().for_each(|&id| w.sim_mut(id).starvation = -1.0);
+                spend_free_time(&mut w, &m, &[0.2; 6]);
+            }
+            let goods = w.sim(m[0]).goods[Artifact::Chariot as usize];
+            assert_eq!(w.stats.nobility.chariots_built, goods as u32);
+            (goods, w.tribe.resources[crate::mining::Deposit::Copper as usize])
+        };
+        assert_eq!(built(true, true, None).0, 1);
+        assert_eq!((built(false, true, None).0, built(true, false, None).0), (0, 0));
+        assert_eq!(built(true, true, Some(0.5)), (0, 0.5), "too little copper");
+        let (made, left) = built(true, true, Some(1.0));
+        assert!(made == 1 && (left - 0.4).abs() < 1e-5, "{left} left");
     }
 
     #[test]

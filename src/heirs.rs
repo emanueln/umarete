@@ -13,6 +13,7 @@ use crate::culture;
 use crate::genes::Trait;
 use crate::guilds;
 use crate::marriage;
+use crate::nobility;
 use crate::politics::{self, ElectionMethod};
 use crate::sim::{Sim, SimId};
 use crate::social::{self, Factions};
@@ -86,8 +87,9 @@ fn customary(world: &World, last: Option<SimId>, hopefuls: &[SimId]) -> Vec<f32>
         .map(|&c| match world.tribe.election {
             ElectionMethod::Tournament => world.sim(c).combat_power() / strongest,
             ElectionMethod::Elder => (world.sim(c).age as f32 / ELDER_AGE).min(1.0),
-            ElectionMethod::Hereditary if Some(c) == eldest => 1.0,
-            ElectionMethod::Hereditary if child(c) => 0.5,
+            // Equals look for the best of them, whoever their parents were.
+            ElectionMethod::Hereditary if Some(c) == eldest => nobility::hereditary(world),
+            ElectionMethod::Hereditary if child(c) => 0.5 * nobility::hereditary(world),
             ElectionMethod::Hereditary => 0.0,
             // Every voice counts for itself; nothing else is laid down.
             ElectionMethod::Vote => 0.0,
@@ -117,6 +119,7 @@ pub fn liking(world: &World, v: &Sim, c: &Sim) -> f32 {
         liking += MARTIAL * warbands::renown(c) * world.tribe.customs[culture::FEROCITY];
     }
     liking += tongue::sympathy(world, v, c);
+    liking += nobility::deference(world, v, c);
     let wants = |s: &Sim| culture::preference(s, world.tribe.standing.get(&s.id).copied());
     liking -= culture::GAP_GRIEVANCE * culture::gap(wants(v), wants(c));
     liking -= v.grudges.iter().filter(|g| g.against == c.id).map(|g| g.weight).fold(0.0, f32::max);

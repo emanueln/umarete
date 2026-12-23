@@ -812,7 +812,7 @@ mod tests {
             let (mut w, m) = world();
             pitch(&mut w, 5);
             w.land.parcel_capacity = 2.0;
-            w.sim_mut(m[0]).herd = [herd, 0.0];
+            w.sim_mut(m[0]).herd = [herd, 0.0, 0.0];
             for c in (0..16).filter(|c| c % 4 < 2) {
                 w.land.grazed[c] = grazed;
             }
@@ -833,7 +833,7 @@ mod tests {
             pitch(&mut w, 5);
             w.land.parcel_capacity = 2.0;
             exhaust(&mut w, |c| c % 4 < 2);
-            w.sim_mut(m[0]).herd = [herd, 0.0];
+            w.sim_mut(m[0]).herd = [herd, 0.0, 0.0];
             let carried = room(&w, &m);
             w.sim_mut(m[0]).grain = carried + 5.0;
             move_camp(&mut w, 5, &m);

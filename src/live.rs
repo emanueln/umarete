@@ -10,16 +10,18 @@ use crate::belief::{self, Monument};
 use crate::bondage::{self, Kind};
 use crate::camp;
 use crate::chronicle::{KINDS, list, or_null, text};
+use crate::culture::{self, HIERARCHY};
 use crate::diet;
 use crate::guilds::{self, Guild, GuildKind};
 use crate::herds;
 use crate::intertribal;
 use crate::land::{self, NO_OWNER};
 use crate::names::{self, FAMILY_COUNT};
+use crate::nobility::{self, NobleHouse};
 use crate::outcasts;
 use crate::sim::{Sim, SimId};
 use crate::specialists::{self, Role};
-use crate::tech::{self, Tech};
+use crate::tech::{self, Artifact, Tech};
 use crate::trade;
 use crate::urban::{self, Tier};
 use crate::warbands::{self, Warband};
@@ -84,6 +86,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
         let n = adults.iter().filter(|s| tech::knows(s.knows, k)).count();
         // Without mining nobody has ore or salt to work.
         (k != Tech::Coinage || world.cfg.guilds)
+            && (world.cfg.horses || !k.needs_horses())
             && (world.cfg.mining || !matches!(k, Tech::Copperworking | Tech::Saltmaking))
             && (5 * n >= adults.len().max(1) || k.is_learned() && n > 0)
     });
@@ -132,11 +135,24 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let slaves = held(&bondage::is_slave);
     let indentured = held(&|s| s.bond.is_some_and(|b| matches!(b.kind, Kind::Debt | Kind::Penal)));
     let concubines = held(&|s| s.concubine_of.is_some());
+    // Its horses and chariots, what it holds of rank, and its noble houses.
+    let (horses, chariots) = stables(world, people.iter().copied());
+    let held_rank = world.cfg.hierarchy.then_some(t.customs[HIERARCHY]);
+    let order = held_rank.map(|h| {
+        if h <= nobility::EGALITARIAN {
+            "egalitarian"
+        } else if h >= nobility::ARISTOCRATIC {
+            "aristocratic"
+        } else {
+            "mixed"
+        }
+    });
+    let nobles = shown_houses(world).filter(|h| h.tribe == t.id).count();
     // What the tribe speaks, and who in it speaks otherwise.
     let tongue = if world.cfg.tongues { names::family_name_of(t.language.family) } else { "" };
     let tongues = minority_tongues(world, t.language.family, &people);
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"resources\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"resources\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -151,6 +167,8 @@ fn tribe(world: &World, t: &Tribe) -> String {
         t.chief_since,
         t.cohesion,
         bands.len(),
+        or_null(held_rank.map(|h| format!("{h:.2}"))),
+        or_null(order.map(text)),
         text(tongue),
         t.chiefdom,
         t.surplus,
@@ -164,7 +182,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
         plots(false),
         list(ways, |n| n.to_string()),
         list(known, |k| text(k.name())),
-        list(t.customs, |c| format!("{c:.2}")),
+        list(t.customs.into_iter().take(if world.cfg.hierarchy { culture::COUNT } else { HIERARCHY }), |c| format!("{c:.2}")),
         settlements(Tier::Village),
         settlements(Tier::Town),
         camps(world, t),
@@ -174,6 +192,50 @@ fn tribe(world: &World, t: &Tribe) -> String {
         // Ore and salt put by, as `[copper, tin, iron, silver, salt]`.
         list(t.resources.iter().filter(|_| world.cfg.mining), |r| format!("{r:.1}"))
     )
+}
+
+/// The horses these people keep and the chariots they have, none where horses
+/// are not to be had.
+fn stables<'a>(world: &World, people: impl Iterator<Item = &'a Sim>) -> (u32, u32) {
+    let (horses, chariots) = people.filter(|_| world.cfg.horses).fold((0.0, 0), |(h, c), s| {
+        (h + s.herd[herds::HORSES], c + s.goods[Artifact::Chariot as usize] as u32)
+    });
+    (horses as u32, chariots)
+}
+
+/// The camps with chariots, as `[parcel, tribe, chariots]`.
+fn chariot_camps(world: &World) -> String {
+    let all = world.tribes.iter().flat_map(|t| {
+        let at = homes(world, t).into_iter().map(move |(cell, people)| (cell, t.id, stables(world, people.into_iter()).1));
+        at.filter(|&(_, _, chariots)| chariots > 0)
+    });
+    list(all, |(cell, tribe, chariots)| format!("[{cell},{tribe},{chariots}]"))
+}
+
+/// The noble houses there are now.
+fn shown_houses(world: &World) -> impl Iterator<Item = &NobleHouse> {
+    let all = world.noble_houses.iter().filter(|_| world.cfg.hierarchy);
+    all.filter(|h| h.ended.is_none())
+}
+
+/// Each noble house as `[id, name, tribe, head, members, horses, chariots,
+/// chiefs, parcel of the head's camp]`.
+fn noble_houses(world: &World) -> String {
+    list(shown_houses(world), |h| {
+        let head = world.sim(h.head);
+        let cell = if head.camp < world.land.len() { head.camp.to_string() } else { "-1".into() };
+        format!(
+            "[{},{},{},{},{},{},{},{},{cell}]",
+            h.id,
+            text(&h.name),
+            h.tribe,
+            text(&head.name),
+            h.members.len(),
+            h.horses,
+            h.chariots,
+            h.chiefs
+        )
+    })
 }
 
 /// The deposits as `[parcel, kind (as `Deposit` is numbered), opened, exhausted,
@@ -403,7 +465,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
     let cells = 0..world.land.len();
     let groves = cells.clone().filter(|&c| world.cfg.belief && world.land.sacred[c].is_some());
     format!(
-        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"mines\":{},\"events\":{},\"years\":{}}}",
+        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"mines\":{},\"noble_houses\":{},\"chariot_camps\":{},\"events\":{},\"years\":{}}}",
         world.seed,
         world.month,
         world.fingerprint(),
@@ -427,6 +489,8 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         hideouts(world),
         ambushes(world),
         mines(world),
+        noble_houses(world),
+        chariot_camps(world),
         list(world.chronicle.iter().skip(events), |e| {
             let kind = KINDS.iter().position(|&k| k == e.kind).expect("listed");
             // A battle as `[aim, from, at, against, won, fallen]`.
@@ -730,6 +794,50 @@ mod tests {
                 assert!(shown.contains("\"guilds\":0,\"coin\":0,"), "{shown}");
                 assert!(v.contains("\"guilds\":[],\"prices\":[],"), "{v}");
                 assert!(!shown.contains("\"coinage\""), "{shown}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_view_tells_of_horses_and_nobility_only_when_enabled() {
+        for enabled in [true, false] {
+            let mut w = World::new(Config { horses: enabled, hierarchy: enabled, ..Config::default() }, 3);
+            let ids = w.tribes[0].members.clone();
+            let id = w.tribes[0].id;
+            let head = *ids.iter().find(|&&i| w.sim(i).is_adult()).unwrap();
+            let skills = tech::with(&[Tech::Horsemanship, Tech::Chariotry]);
+            for &i in &ids {
+                let s = w.sim_mut(i);
+                (s.knows, s.camp, s.herd[herds::HORSES], s.goods[Artifact::Chariot as usize]) = (skills, 0, 0.0, 0);
+            }
+            (w.sim_mut(head).herd[herds::HORSES], w.sim_mut(head).goods[Artifact::Chariot as usize]) = (18.5, 3);
+            w.tribes[0].customs[HIERARCHY] = 0.8;
+            w.noble_houses.push(NobleHouse {
+                id: 0,
+                name: "Ash".into(),
+                founder: head,
+                head,
+                tribe: id,
+                founded: 0,
+                ended: None,
+                members: vec![head],
+                horses: 18,
+                chariots: 3,
+                chiefs: 2,
+                peak: 1,
+            });
+            let (v, shown) = (view(&w, 0, 0), tribe(&w, &w.tribes[0]));
+            let knows = shown.contains("\"horsemanship\"") && shown.contains("\"chariotry\"");
+            assert_eq!(knows, enabled, "{shown}");
+            let customs = shown.split_once("\"customs\":[").unwrap().1.split_once(']').unwrap().0;
+            assert_eq!(customs.split(',').count(), if enabled { culture::COUNT } else { HIERARCHY }, "{shown}");
+            if enabled {
+                assert!(shown.contains("\"horses\":18,\"chariots\":3,\"hierarchy\":0.80,\"order\":\"aristocratic\",\"noble_houses\":1,"), "{shown}");
+                let told = format!("\"noble_houses\":[[0,\"Ash\",{id},{},1,18,3,2,0]],\"chariot_camps\":[[0,{id},3]],", text(&w.sim(head).name));
+                assert!(v.contains(&told), "{v}");
+            } else {
+                assert!(shown.contains("\"horses\":0,\"chariots\":0,\"hierarchy\":null,\"order\":null,\"noble_houses\":0,"), "{shown}");
+                assert!(v.contains("\"noble_houses\":[],\"chariot_camps\":[],"), "{v}");
             }
         }
     }

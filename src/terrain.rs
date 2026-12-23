@@ -683,7 +683,7 @@ pub(crate) mod tests {
     fn nobody_ends_up_in_the_sea_or_across_it_without_boats() {
         // Boats come early to the first of these, and never to the second.
         for (seed, boats) in [(70, true), (2, false)] {
-            let mut w = World::new(Config { years: 40, farming_tribes: 4, mining: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes: 4, mining: false, horses: false, hierarchy: false, ..Config::default() }, seed);
             while w.month < 480 {
                 w.step();
                 assert!(w.population().all(|s| s.camp >= w.land.len() || w.land.is_passable(s.camp)), "seed {seed}: a camp in the sea");
@@ -851,7 +851,7 @@ pub(crate) mod tests {
         w.land.set_river_edge(4, 5);
         assert_eq!(line(&w), 1.25);
         let id = w.tribes[1].id;
-        let guard = |w: &World| intertribal::raid_prospects(w, 0).into_iter().find(|p| w.tribes[p.tribe].id == id).expect("next door").guard;
+        let guard = |w: &World| intertribal::raid_prospects(w, 0, false).into_iter().find(|p| w.tribes[p.tribe].id == id).expect("next door").guard;
         let wading = guard(&w);
         w.land.set_bridge_edge(4, 5, true);
         assert_eq!(line(&w), 1.0);
@@ -877,7 +877,7 @@ pub(crate) mod tests {
             let ground = w.land.high_ground(4) * intertribal::river_line(&w, 0, Some(4));
             let mut won = 0;
             for _ in 0..4000 {
-                won += intertribal::battle(&mut w, &a, &b, (0.5, 0.5), (1.0, 1.0), (0.0, ground), "a test") as u32;
+                won += intertribal::battle(&mut w, &a, &b, (0.5, 0.5), (1.0, 1.0), (0.0, ground, None), "a test") as u32;
                 for &id in a.iter().chain(&b) {
                     w.sim_mut(id).alive = true;
                 }

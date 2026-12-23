@@ -476,7 +476,7 @@ fn ambush(world: &mut World, t: usize, cell: usize, sender: u32, leader: SimId, 
     let wary = world.tribe_index(sender).map_or(0.5, |s| world.tribes[s].customs[culture::FEROCITY]);
     let mark = world.chronicle.len();
     // They choose the ground, so it is no help to those they fall on.
-    let won = intertribal::battle(world, band, party, (fierce, wary), (SURPRISE, 1.0), (0.0, 1.0), "in an ambush on the road");
+    let won = intertribal::battle(world, band, party, (fierce, wary), (SURPRISE, 1.0), (0.0, 1.0, Some(cell)), "in an ambush on the road");
     let fallen: Vec<SimId> = party.iter().copied().filter(|&p| !world.sim(p).alive).collect();
     let lost = band.iter().filter(|&&b| !world.sim(b).alive).count();
     // Everyone knows whose doing it was.
@@ -1064,7 +1064,7 @@ fn clear(world: &mut World, t: usize, b: usize, chief: SimId, party: &[SimId]) {
     let ferocity = (world.tribes[t].customs[culture::FEROCITY], world.tribes[b].customs[culture::FEROCITY]);
     let mark = world.chronicle.len();
     let ground = world.land.high_ground(lair) * intertribal::river_line(world, t, Some(lair));
-    let won = intertribal::battle(world, party, &band, ferocity, (1.0, 1.0), (0.0, ground), "in a fight with bandits");
+    let won = intertribal::battle(world, party, &band, ferocity, (1.0, 1.0), (0.0, ground, Some(lair)), "in a fight with bandits");
     world.shift_relation(id, them, -SOURED);
     let (x, y) = (person(chief), person(leader));
     if !won {
@@ -1162,7 +1162,7 @@ fn take_over(world: &mut World, t: usize, b: usize, leader: SimId) {
     let (id, them) = (world.tribes[t].id, world.tribes[b].id);
     let customs = world.tribes[t].customs;
     let home = intertribal::main_camp(world, b);
-    let walls = (home.map_or(0.0, |c| camp::fort(world, c)), home.map_or(1.0, |c| world.land.high_ground(c)) * intertribal::river_line(world, t, home));
+    let walls = (home.map_or(0.0, |c| camp::fort(world, c)), home.map_or(1.0, |c| world.land.high_ground(c)) * intertribal::river_line(world, t, home), home);
     let mark = world.chronicle.len();
     let ferocity = (customs[culture::FEROCITY], world.tribes[b].customs[culture::FEROCITY]);
     let won = intertribal::battle(world, &party, &defenders, ferocity, (1.0, 1.0), walls, "when bandits fell on their village");
@@ -1691,7 +1691,7 @@ mod tests {
         w.tribes[0].chief = Some(y);
         assert!(!willing(&w));
         w.tribes[0].chief = None;
-        w.sim_mut(y).herd = [3.0, 0.0];
+        w.sim_mut(y).herd = [3.0, 0.0, 0.0];
         assert!(!willing(&w), "herders are not destitute");
     }
 

@@ -15,6 +15,11 @@
 //! Grass wears down where herds stay and takes a year or so to come back, and
 //! poor ground dries out in the lean season while rich ground stays green.
 //! Animals walk, so a camp can take any number along to better pasture. So can thieves and raiders, who drive them off.
+//!
+//! Horses come last, on `World::horses_rng`: they breed slowly and eat a lot, and
+//! nobody keeps them who doesn't know how to ride. Those who do keep a few for
+//! what they can do with them: fight from their backs or from a chariot (see
+//! `mounts`), raid further afield, and carry more to market (see `trade`).
 
 use crate::bondage;
 use crate::maths::Maths;
@@ -26,18 +31,24 @@ use crate::food;
 use crate::genes::digests_milk;
 use crate::land::{Land, Terrain};
 use crate::marriage;
+use crate::nobility;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
-use crate::tech::{self, Tech};
+use crate::tech::{self, Artifact, Tech};
+use crate::warbands;
 use crate::wild;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 use rand::seq::SliceRandom;
 
-pub const SPECIES: usize = 2;
+pub const SPECIES: usize = 3;
+/// Kinds there are where nobody tames horses.
+const WITHOUT_HORSES: usize = 2;
 /// The kind that can draw a plow.
 pub const CATTLE: usize = 1;
-pub const NAMES: [&str; SPECIES] = ["goats and sheep", "cattle"];
+/// The kind to ride (see `mounts`).
+pub const HORSES: usize = 2;
+pub const NAMES: [&str; SPECIES] = ["goats and sheep", "cattle", "horses"];
 /// Head of each kind a household keeps. Fractions stand for young animals.
 pub type Herd = [f32; SPECIES];
 
@@ -69,6 +80,7 @@ struct Kind {
 const KINDS: [Kind; SPECIES] = [
     Kind { meat: 0.5, milk: 0.016, growth: 0.03, feed: 1.0, soil: 0.3, labour: 0.007, crowds: [0.4, 0.1, 0.3], wool: 0.004, pack: 0.1, start: 8.0 },
     Kind { meat: 4.0, milk: 0.06, growth: 0.018, feed: 6.0, soil: 1.0, labour: 0.028, crowds: [0.8, 0.1, 0.1], wool: 0.0, pack: 1.0, start: 3.0 },
+    Kind { meat: 3.5, milk: 0.03, growth: 0.016, feed: 7.0, soil: 0.7, labour: 0.032, crowds: [0.7, 0.1, 0.1], wool: 0.0, pack: 2.5, start: 2.0 },
 ];
 
 /// Pasture, in goats, that must pass through animals penned on a plot at night to dung it well.
@@ -123,6 +135,31 @@ const DRIVEN: f32 = 0.5;
 /// Meat on the animals one raider can drive home.
 const DRIVE: f32 = 5.0;
 
+/// How much more a horse is worth keeping to those who can ride it than the food
+/// in it, and to nobles, whom people look up to for it.
+const TO_RIDE: f32 = 2.2;
+const TO_SHOW: f32 = 1.5;
+/// Horses a household has a use for: those who ride, and nobles.
+const STRING: f32 = 6.0;
+const STABLE: f32 = 14.0;
+/// Monthly chance that a household which could gain by it catches wild horses in
+/// open country, or asks for some; and that someone who only knows other animals
+/// sees how it's done while trying to.
+const BREAK_IN: f64 = 0.006;
+const ASK_HORSES: f64 = 0.06;
+const FIRST_RIDER: f64 = 0.02;
+/// How much sooner nobles do.
+const NOBLE_ZEAL: f64 = 2.5;
+/// How much of the lean season horses feel, who paw the snow off the grass, and how
+/// likely one left alone is to stray, next to other animals: they keep together and
+/// run from wolves.
+const PAWS: f32 = 0.4;
+const BOLTS: f32 = 0.2;
+/// Monthly chance someone living with horses learns to ride.
+const RIDE_LEARN: f64 = 0.04;
+/// Share of a war party that has to be mounted for it to count as one of riders.
+pub const RIDERS: f32 = 0.3;
+
 pub fn has_any(herd: &Herd) -> bool {
     herd.iter().any(|&n| n > 0.0)
 }
@@ -152,11 +189,12 @@ pub fn fertile(fertility: f32) -> [f32; SPECIES] {
 /// scrub that goats live on and cattle don't.
 pub fn grazing_on(terrain: Terrain) -> [f32; SPECIES] {
     match terrain {
-        Terrain::Plains | Terrain::Hills => [1.2, 1.2],
-        Terrain::Mountain => [1.1, 1.1],
-        Terrain::Desert => [1.3, 0.5],
-        Terrain::Forest => [1.0, 1.0],
-        Terrain::Sea => [0.0, 0.0],
+        Terrain::Plains => [1.2, 1.2, 1.4],
+        Terrain::Hills => [1.2, 1.2, 1.1],
+        Terrain::Mountain => [1.1, 1.1, 0.4],
+        Terrain::Desert => [1.3, 0.5, 0.6],
+        Terrain::Forest => [1.0, 1.0, 0.6],
+        Terrain::Sea => [0.0; SPECIES],
     }
 }
 
@@ -312,7 +350,8 @@ fn pressure(world: &World, camp: usize, k: usize) -> f32 {
 
 /// The same with this month's grass.
 fn pressure_now(world: &World, camp: usize, k: usize) -> f32 {
-    pressure_with(world, camp, k, |c| world.land.grass_season(c, world.month))
+    let swing = if k == HORSES { PAWS } else { 1.0 };
+    pressure_with(world, camp, k, |c| 1.0 + (world.land.grass_season(c, world.month) - 1.0) * swing)
 }
 
 fn pressure_with(world: &World, camp: usize, k: usize, season: impl Fn(usize) -> f32) -> f32 {
@@ -334,7 +373,8 @@ fn growth(k: usize, pressure: f32) -> f32 {
 /// What a month of herding brings, next to a month of foraging: above 1, it pays.
 fn payoff(world: &World, adults: &[SimId], k: usize, pressure: f32) -> f32 {
     let foraging = adults.iter().map(|&a| world.sim(a).brought).sum::<f32>() / adults.len() as f32;
-    yields_them(world, adults, k, pressure) / KINDS[k].labour / foraging.max(0.05) * diet::next_to_foraging(world, adults, diet::HERDS)
+    let worth = yields_them(world, adults, k, pressure) / KINDS[k].labour / foraging.max(0.05) * diet::next_to_foraging(world, adults, diet::HERDS);
+    if k == HORSES { worth * to_ride(world, adults) } else { worth }
 }
 
 /// Share of a household's food that goes to people past weaning who can drink
@@ -381,7 +421,28 @@ fn wanted(world: &World, adults: &[SimId], k: usize, pressure: f32) -> f32 {
     let tended = hands * MAX_HERD_TIME / KINDS[k].labour;
     let fed = need / 12.0 / yields_them(world, adults, k, 0.5);
     let keen = (2.0 * payoff(world, adults, k, pressure) - 1.0).clamp(0.0, 1.0);
+    if k == HORSES {
+        // They are no larder: a few to ride will do.
+        let most = if adults.iter().any(|&a| nobility::noble(world, a)) { STABLE } else { STRING };
+        return tended.min(most) * keen;
+    }
     tended.min(fed) * keen
+}
+
+/// How much more than for their meat and milk a household keeps horses for.
+fn to_ride(world: &World, adults: &[SimId]) -> f32 {
+    if !adults.iter().any(|&a| rides(world.sim(a))) {
+        1.0
+    } else if adults.iter().any(|&a| nobility::noble(world, a)) {
+        TO_RIDE * TO_SHOW
+    } else {
+        TO_RIDE
+    }
+}
+
+/// Whether someone knows how to ride.
+fn rides(s: &Sim) -> bool {
+    tech::knows(s.knows, Tech::Horsemanship)
 }
 
 /// A month of herding in the active tribe: herds breed or starve, and
@@ -415,8 +476,11 @@ pub fn herd_stage(world: &mut World) {
         if has_any(&world.sim(id).herd) {
             tend(world, &adults);
         }
-        if (0..SPECIES).all(|k| world.sim(id).herd[k] < SMALL * KINDS[k].start) {
+        if (0..WITHOUT_HORSES).all(|k| world.sim(id).herd[k] < SMALL * KINDS[k].start) {
             start(world, &adults, &keepers);
+        }
+        if world.cfg.horses && world.sim(id).herd[HORSES] < KINDS[HORSES].start {
+            start_horses(world, &adults, &keepers);
         }
     }
     // Nobody looks after the animals of someone held captive.
@@ -476,7 +540,8 @@ fn tend(world: &mut World, adults: &[SimId]) {
         }
         let change = growth(k, pressure_now(world, camp, k));
         world.stats.starved_animals[k] += (herd[k] * -change).max(0.0) as f64;
-        let left = herd[k] * (1.0 + change - STRAY * (1.0 - care).max(0.0));
+        let strays = if k == HORSES { STRAY * BOLTS } else { STRAY };
+        let left = herd[k] * (1.0 + change - strays * (1.0 - care).max(0.0));
         // A last animal alone is no herd.
         world.sim_mut(head).herd[k] = if left < 1.0 { 0.0 } else { left };
     }
@@ -499,6 +564,11 @@ fn learn_by_doing(world: &mut World, adults: &[SimId]) {
             world.sim_mut(id).knows |= tech::with(&[Tech::Husbandry]);
             world.stats.field_learned += 1;
         }
+        let mounts = world.cfg.horses && world.sim(adults[0]).herd[HORSES] >= 1.0 && adults.iter().any(|&a| rides(world.sim(a)));
+        if mounts && tech::can_learn(world.sim(id).knows, Tech::Horsemanship) && world.horses_rng.gen_bool(RIDE_LEARN) {
+            world.sim_mut(id).knows |= tech::with(&[Tech::Horsemanship]);
+            world.stats.field_learned += 1;
+        }
     }
 }
 
@@ -511,7 +581,8 @@ fn start(world: &mut World, adults: &[SimId], keepers: &[SimId]) {
     if !knows && keepers.is_empty() {
         return;
     }
-    let pays: [f32; SPECIES] = std::array::from_fn(|k| payoff(world, adults, k, pressure(world, camp, k)));
+    // Horses are another matter (see `start_horses`).
+    let pays: [f32; SPECIES] = std::array::from_fn(|k| if k == HORSES { 0.0 } else { payoff(world, adults, k, pressure(world, camp, k)) });
     if !pays.iter().any(|&p| p > WORTHWHILE) {
         return;
     }
@@ -537,6 +608,77 @@ fn start(world: &mut World, adults: &[SimId], keepers: &[SimId]) {
         world.stats.first_herd = Some((world.month / 12, world.tribe.name.clone()));
         let tribe = world.tribe.id;
         let text = format!("{} of the {} tamed the first {} anyone ever kept", person(head), people(tribe), NAMES[k]);
+        world.chronicle(ChronicleKind::Discovery, 3, tribe, text);
+    }
+}
+
+/// Share of the ground around someone's camp where wild horses run: plains and hills.
+fn horse_country(world: &World, camp: usize) -> f32 {
+    let near = range(&world.land, &world.tribe, camp, world.cfg.camps);
+    let open = near.iter().filter(|&&c| matches!(world.land.terrain[c], Terrain::Plains | Terrain::Hills)).count();
+    open as f32 / near.len().max(1) as f32
+}
+
+/// How much likelier people of the active tribe are to work out how to ride, for
+/// living in open country; and whether any of them keep horses already.
+pub(crate) fn use_for_horses(world: &World, id: SimId) -> f32 {
+    horse_country(world, world.sim(id).camp)
+}
+
+/// A household that knows its way around animals gets hold of horses: a pair or so
+/// from a relative or friend, or caught wild where the country is open. The first
+/// to try may have to find out for themselves how it's done.
+fn start_horses(world: &mut World, adults: &[SimId], keepers: &[SimId]) {
+    let head = adults[0];
+    if !knows_how(world, adults) {
+        return;
+    }
+    let camp = world.sim(head).camp;
+    let rider = adults.iter().any(|&a| rides(world.sim(a)));
+    let zeal = if adults.iter().any(|&a| nobility::noble(world, a)) { NOBLE_ZEAL } else { 1.0 };
+    if rider && payoff(world, adults, HORSES, pressure(world, camp, HORSES)) <= WORTHWHILE {
+        return;
+    }
+    let spare = |world: &World, g: SimId| world.sim(g).herd[HORSES] >= 2.0 * KINDS[HORSES].start + 1.0 && !farm::same_household(world, g, head) && camp::within_reach(world, head, g);
+    let givers: Vec<SimId> = keepers.iter().copied().filter(|&g| world.sim(g).alive && spare(world, g)).collect();
+    if !givers.is_empty() && world.horses_rng.gen_bool((ASK_HORSES * zeal).min(1.0)) {
+        let giver = givers[crate::maths::pick(&mut world.horses_rng, givers.len())];
+        if !world.horses_rng.gen_bool(social::generosity_chance(world.sim(giver), world.sim(head)).clamp(0.0, 1.0)) {
+            return;
+        }
+        if !rider {
+            if !rides(world.sim(giver)) {
+                return;
+            }
+            world.sim_mut(head).knows |= tech::with(&[Tech::Horsemanship]);
+            world.stats.field_learned += 1;
+        }
+        let n = KINDS[HORSES].start;
+        let g = world.sim_mut(giver);
+        g.herd[HORSES] -= n;
+        g.prestige += n * KINDS[HORSES].meat;
+        world.sim_mut(head).herd[HORSES] += n;
+        world.stats.herds_given += 1;
+        return;
+    }
+    let country = horse_country(world, camp) as f64;
+    if country <= 0.0 || !world.horses_rng.gen_bool((BREAK_IN * country * zeal).min(1.0)) {
+        return;
+    }
+    if !rider {
+        if !world.horses_rng.gen_bool(FIRST_RIDER) {
+            return;
+        }
+        let Some(&learner) = adults.iter().find(|&&a| tech::can_learn(world.sim(a).knows, Tech::Horsemanship)) else { return };
+        tech::invent(world, learner, Tech::Horsemanship);
+    }
+    world.sim_mut(head).herd[HORSES] += KINDS[HORSES].start;
+    world.stats.nobility.horses_tamed += KINDS[HORSES].start as u32;
+    world.stats.herds_tamed += 1;
+    if world.stats.nobility.first_horses.is_none() {
+        world.stats.nobility.first_horses = Some(world.month);
+        let tribe = world.tribe.id;
+        let text = format!("{} of the {} tamed the first horses anyone ever kept", person(head), people(tribe));
         world.chronicle(ChronicleKind::Discovery, 3, tribe, text);
     }
 }
@@ -653,6 +795,9 @@ pub fn covets(world: &World, id: SimId) -> Herd {
     let Some(adults) = farm::household(world, id) else { return [0.0; SPECIES] };
     let (own, camp) = (keeper(world, id).map_or([0.0; SPECIES], |k| world.sim(k).herd), world.sim(id).camp);
     std::array::from_fn(|k| {
+        if k == HORSES && !(world.cfg.horses && rides(world.sim(id))) {
+            return 0.0;
+        }
         let n = (DRIVEN * KINDS[k].start).ceil();
         let small = own[k] < SMALL * KINDS[k].start;
         if small && wanted(world, &adults, k, pressure(world, camp, k)) >= own[k] + n { n } else { 0.0 }
@@ -710,6 +855,85 @@ pub fn plunder(world: &mut World, victims: &[SimId], party: &[SimId], leader: Si
     world.sim_mut(leader).prestige += meat(&driven) * 0.25;
     world.stats.herd_raids += 1;
     driven
+}
+
+// ---- On horseback ----
+
+/// How someone goes into a fight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mount {
+    Foot,
+    Horse,
+    Chariot,
+}
+
+/// Whose horses someone could ride: their own household's, their parents', their
+/// captain's, or those of the noble they follow.
+pub fn stable(world: &World, id: SimId) -> Option<SimId> {
+    if !world.cfg.horses {
+        return None;
+    }
+    let s = world.sim(id);
+    let has = |k: &SimId| world.sim(*k).alive && world.sim(*k).tribe == s.tribe && world.sim(*k).herd[HORSES] >= 1.0;
+    let family = std::iter::once(id).chain(marriage::spouses(s)).chain(s.father).chain(s.mother);
+    let captain = warbands::of(world, id).map(|b| world.warbands[b].captain);
+    let lord = s.patron.filter(|&p| nobility::noble(world, p));
+    family.chain(captain).chain(lord).find(has)
+}
+
+/// How each of one side goes into a fight: as many ride as know how and there are
+/// horses for, and those of them who have a chariot drive it.
+pub fn mounts(world: &World, side: &[SimId]) -> Vec<Mount> {
+    if !world.cfg.horses {
+        return vec![Mount::Foot; side.len()];
+    }
+    let mut left: std::collections::BTreeMap<SimId, f32> = Default::default();
+    side.iter()
+        .map(|&id| {
+            let s = world.sim(id);
+            if !s.is_adult() || !rides(s) {
+                return Mount::Foot;
+            }
+            let family = std::iter::once(id).chain(marriage::spouses(s)).chain(s.father).chain(s.mother);
+            let captain = warbands::of(world, id).map(|b| world.warbands[b].captain);
+            let lord = s.patron.filter(|&p| nobility::noble(world, p));
+            let owner = family.chain(captain).chain(lord).find(|&k| {
+                let o = world.sim(k);
+                o.alive && o.tribe == s.tribe && left.get(&k).copied().unwrap_or(o.herd[HORSES]) >= 1.0
+            });
+            let Some(owner) = owner else { return Mount::Foot };
+            let horses = left.entry(owner).or_insert(world.sim(owner).herd[HORSES]);
+            *horses -= 1.0;
+            if tech::has(&s.goods, Artifact::Chariot) { Mount::Chariot } else { Mount::Horse }
+        })
+        .collect()
+}
+
+/// How much harder someone fights for what they ride, by the ground.
+pub fn charge(mount: Mount, ground: Terrain) -> f32 {
+    use Terrain::*;
+    match (mount, ground) {
+        (Mount::Horse, Plains | Desert) => 1.35,
+        (Mount::Horse, Hills) => 1.20,
+        (Mount::Chariot, Plains | Desert) => 1.65,
+        (Mount::Chariot, Hills) => 1.25,
+        // There is no driving between trees.
+        (Mount::Chariot, _) => 0.90,
+        _ => 1.0,
+    }
+}
+
+/// The ground a fight is on: open, if nobody knows where.
+pub fn ground(world: &World, at: Option<usize>) -> Terrain {
+    at.and_then(|c| world.land.terrain.get(c).copied()).unwrap_or(Terrain::Plains)
+}
+
+/// Share of a party that rides or drives.
+pub fn riding(world: &World, side: &[SimId]) -> f32 {
+    if !world.cfg.horses || side.is_empty() {
+        return 0.0;
+    }
+    mounts(world, side).iter().filter(|&&m| m != Mount::Foot).count() as f32 / side.len() as f32
 }
 
 /// Animals in words, if there are any to speak of.
@@ -825,6 +1049,73 @@ mod tests {
         graze(&mut w);
         herd_stage(&mut w);
         assert!(w.sim(m[0]).herd[0] < 2.9 * most && w.stats.starved_animals[0] > 0.0);
+    }
+
+    #[test]
+    fn horses_breed_slower_than_goats_and_only_on_open_ground() {
+        let kept = |terrain: Terrain| {
+            let (mut w, m) = world();
+            w.cfg.horses = true;
+            w.land.terrain.fill(terrain);
+            // Nobody else starts a herd of their own.
+            m[1..].iter().for_each(|&id| w.sim_mut(id).knows = 0);
+            w.sim_mut(m[0]).knows |= tech::with(&[Tech::Horsemanship]);
+            w.sim_mut(m[0]).herd[HORSES] = 3.0;
+            after(&mut w, m[0], 10);
+            (w.sim(m[0]).herd[HORSES], w.stats.nobility.horses_tamed)
+        };
+        let (left, tamed) = kept(Terrain::Plains);
+        assert!(left >= 5.0 && tamed == 0, "{left}, {tamed} caught");
+        assert!(kept(Terrain::Mountain).0 < left);
+        assert!(KINDS[HORSES].growth < KINDS[0].growth);
+        let grass = |t: Terrain| grazing_on(t)[HORSES];
+        assert_eq!([Terrain::Plains, Terrain::Hills, Terrain::Forest, Terrain::Desert].map(grass), [1.4, 1.1, 0.6, 0.6]);
+    }
+
+    #[test]
+    fn wild_horses_are_caught_in_open_country_once_someone_works_out_how() {
+        let caught = |horses: bool, terrain: Terrain| {
+            let (mut w, m) = world();
+            w.cfg.horses = horses;
+            w.land.terrain.fill(terrain);
+            w.sim_mut(m[0]).knows |= tech::with(&[Tech::Horsemanship]);
+            let fresh = w.horses_rng.clone();
+            for _ in 0..12 * 60 {
+                graze(&mut w);
+                herd_stage(&mut w);
+                w.month += 1;
+            }
+            assert!(horses || w.horses_rng == fresh);
+            w.stats.nobility.horses_tamed
+        };
+        assert!(caught(true, Terrain::Plains) > 0);
+        assert_eq!((caught(true, Terrain::Forest), caught(false, Terrain::Plains)), (0, 0));
+    }
+
+    #[test]
+    fn as_many_ride_as_know_how_and_have_a_horse() {
+        let (mut w, m) = world();
+        w.cfg.horses = true;
+        let [rider, wife, client, other] = m[..] else { panic!("four of them") };
+        for &id in &m {
+            (w.sim_mut(id).partner, w.sim_mut(id).patron, w.sim_mut(id).age) = (None, None, 400);
+            w.sim_mut(id).knows |= tech::with(&[Tech::Horsemanship]);
+        }
+        (w.sim_mut(rider).partner, w.sim_mut(wife).partner) = (Some(wife), Some(rider));
+        w.sim_mut(client).patron = Some(rider);
+        w.sim_mut(rider).herd[HORSES] = 2.0;
+        assert_eq!(mounts(&w, &m), [Mount::Horse, Mount::Horse, Mount::Foot, Mount::Foot], "the household's own");
+        assert_eq!(riding(&w, &m), 0.5);
+        w.sim_mut(rider).goods[Artifact::Chariot as usize] = 1;
+        w.sim_mut(wife).knows = 0;
+        assert_eq!(mounts(&w, &m)[..2], [Mount::Chariot, Mount::Foot]);
+        // A noble's followers ride the noble's horses.
+        w.cfg.hierarchy = true;
+        w.activate(0);
+        crate::nobility::found(&mut w, rider);
+        assert_eq!(mounts(&w, &[rider, client, other]), [Mount::Chariot, Mount::Horse, Mount::Foot]);
+        w.cfg.horses = false;
+        assert!(mounts(&w, &m).iter().all(|&x| x == Mount::Foot));
     }
 
     #[test]
@@ -971,7 +1262,7 @@ mod tests {
         let (mut w, m) = world();
         w.sim_mut(m[0]).children = vec![m[1]];
         w.sim_mut(m[1]).mother = Some(m[0]);
-        w.sim_mut(m[0]).herd = [100.0, 0.0];
+        w.sim_mut(m[0]).herd = [100.0, 0.0, 0.0];
         set_up_house(&mut w, m[1]);
         assert_eq!((w.sim(m[0]).herd[0], w.sim(m[1]).herd[0]), (75.0, 25.0));
         w.kill(m[0], crate::sim::DeathCause::OldAge);
@@ -991,7 +1282,7 @@ mod tests {
         w.land.fertility.fill(1.0);
         w.land.weather.fill(1.0);
         w.land.grazed.fill(0.0);
-        w.sim_mut(m[0]).herd = [100.0, 0.0];
+        w.sim_mut(m[0]).herd = [100.0, 0.0, 0.0];
         let herd = kept_by(&w, &m);
         // Its own grazing around camp 0 is no reason to leave...
         let (_, own) = taken(&w, &herd, 0, 0);
@@ -1042,7 +1333,7 @@ mod tests {
     #[test]
     fn raiders_drive_off_what_they_can_handle_and_share_it_with_other_herders() {
         let (mut w, m) = world();
-        w.sim_mut(m[0]).herd = [1000.0, 0.0];
+        w.sim_mut(m[0]).herd = [1000.0, 0.0, 0.0];
         w.sim_mut(m[2]).knows = 0;
         let driven = plunder(&mut w, &m[..1], &m[1..], m[1], 0.5);
         assert!((meat(&driven) - 3.0 * DRIVE).abs() < 1e-3);
@@ -1050,14 +1341,14 @@ mod tests {
         assert_eq!(w.sim(m[2]).herd[0], 0.0, "doesn't know how to keep them");
         assert!((w.sim(m[1]).herd[0] + w.sim(m[3]).herd[0] - driven[0]).abs() < 1e-3 && w.sim(m[3]).herd[0] > 0.0);
         // Never more than their share of a small herd.
-        w.sim_mut(m[0]).herd = [20.0, 0.0];
+        w.sim_mut(m[0]).herd = [20.0, 0.0, 0.0];
         assert!((plunder(&mut w, &m[..1], &m[1..], m[1], 0.5)[0] - 10.0).abs() < 1e-3);
     }
 
     #[test]
     fn someone_killed_this_month_slaughters_nothing() {
         let (mut w, m) = world();
-        w.sim_mut(m[0]).herd = [50.0, 0.0];
+        w.sim_mut(m[0]).herd = [50.0, 0.0, 0.0];
         w.kill(m[0], crate::sim::DeathCause::OldAge);
         assert_eq!(produce(&mut w, &m), vec![0.0; 4]);
     }
@@ -1088,7 +1379,7 @@ mod tests {
             (0..12).for_each(|_| tend(&mut w, &[m[0]]));
             w.sim(m[0]).wool
         };
-        assert!((1.0..2.0).contains(&shorn([30.0, 0.0])), "{}", shorn([30.0, 0.0]));
-        assert_eq!(shorn([0.0, 5.0]), 0.0);
+        assert!((1.0..2.0).contains(&shorn([30.0, 0.0, 0.0])), "{}", shorn([30.0, 0.0, 0.0]));
+        assert_eq!(shorn([0.0, 5.0, 0.0]), 0.0);
     }
 }

@@ -6,9 +6,9 @@ use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sex, Sim, SimId, ages};
 use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
-use crate::tech::{self, Tech};
+use crate::tech;
 use crate::guard;
-use crate::{ancestors, bandits, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, guilds, herds, intertribal, life, mining, politics, specialists, tongue, trade, urban, warbands, wild, writing};
+use crate::{ancestors, bandits, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, guilds, herds, intertribal, life, mining, nobility, politics, specialists, tongue, trade, urban, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -36,6 +36,8 @@ const TRADE_STREAM: u64 = 0x5eed_72ad;
 const TERRAIN_STREAM: u64 = 0x5eed_7e44;
 const GUILD_STREAM: u64 = 0x5eed_901d;
 const MINING_STREAM: u64 = 0x5eed_c0b7;
+const HORSES_STREAM: u64 = 0x5eed_4025;
+const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -148,6 +150,13 @@ pub struct Config {
     /// that keeps are made from, and what digging it takes (see `mining`). Needs
     /// terrain, fire and wild food that runs out.
     pub mining: bool,
+    /// Whether horses can be tamed, to ride, to carry and to draw chariots (see
+    /// `herds`). Needs husbandry.
+    pub horses: bool,
+    /// Whether peoples differ in how far some are born above others, and what
+    /// follows: noble houses here, and tribes of equals there (see `nobility`).
+    /// Needs specialists.
+    pub hierarchy: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -292,15 +301,18 @@ impl Config {
             terrain: false,
             guilds: false,
             mining: false,
+            horses: false,
+            hierarchy: false,
         }
     }
 }
 
 impl Config {
-    /// The usual world on a map of plain squares, which many tests lay out by hand.
+    /// The usual world on a map of plain squares, which many tests lay out by hand,
+    /// with no horses on all those plains and nobody born above anyone else.
     #[cfg(test)]
     pub(crate) fn flat() -> Self {
-        Config { terrain: false, grid: 12, ..Config::default() }
+        Config { terrain: false, grid: 12, horses: false, hierarchy: false, ..Config::default() }
     }
 }
 
@@ -355,6 +367,8 @@ impl Default for Config {
             terrain: true,
             guilds: true,
             mining: true,
+            horses: true,
+            hierarchy: true,
         }
     }
 }
@@ -562,6 +576,16 @@ pub struct YearSnapshot {
     pub silver_mined: f32,
     pub salt_mined: f32,
     pub mine_deaths: u32,
+    /// Chariots people have (the horses are in `herds`). Then the noble houses there
+    /// are and the living who belong to one, the custom of rank averaged over
+    /// tribes, and how many hold all equal or go by blood (see `nobility`). All 0
+    /// where there are no horses, or no views on rank.
+    pub chariots: u32,
+    pub noble_houses: u32,
+    pub nobles: u32,
+    pub mean_hierarchy: f32,
+    pub egalitarian_tribes: u32,
+    pub aristocratic_tribes: u32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -776,6 +800,8 @@ pub struct Stats {
     pub terrain: crate::terrain::Tally,
     pub guilds: guilds::Tally,
     pub mining: mining::Tally,
+    /// What came of horses, and of rank by blood (see `herds`, `nobility`).
+    pub nobility: nobility::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -832,9 +858,9 @@ pub struct Stats {
     pub most_wives: u32,
     /// Sim-months spent tinkering, inventions per technique, and the year each was first invented.
     pub tinkering: u32,
-    pub inventions: [u32; Tech::COUNT],
+    pub inventions: tech::PerTech<u32>,
     /// For each technique, its first invention: (year, inventor, tribe).
-    pub first_invented: [Option<(u32, String, String)>; Tech::COUNT],
+    pub first_invented: tech::PerTech<Option<(u32, String, String)>>,
     /// Techniques taught, by bond (see `tech::Bond`), and picked up by children from parents.
     pub taught: [u32; 4],
     pub child_learned: u32,
@@ -1151,6 +1177,10 @@ pub struct World {
     pub guild_rng: ChaCha8Rng,
     /// And for what lies in the ground, who learns to use it, and who dies getting it out.
     pub mining_rng: ChaCha8Rng,
+    /// And for whoever tames, rides, trades and fights with horses.
+    pub horses_rng: ChaCha8Rng,
+    /// And for views on rank, and everything noble houses do.
+    pub nobility_rng: ChaCha8Rng,
     /// Founding lines that have met across a strait.
     met_at_sea: Vec<(usize, usize)>,
     /// Where people met to barter this month, the stretches of road that were
@@ -1205,6 +1235,8 @@ pub struct World {
     pub warbands: Vec<crate::warbands::Warband>,
     /// Every guild, order and merchant house there has been.
     pub guilds: Vec<guilds::Guild>,
+    /// Every noble house there has been.
+    pub noble_houses: Vec<nobility::NobleHouse>,
     /// What things go for at each market, next to what they usually do.
     pub prices: std::collections::BTreeMap<usize, trade::Prices>,
     /// The founding tribes, and the year two of their lines first shared a border.
@@ -1275,6 +1307,8 @@ impl World {
             terrain_rng,
             guild_rng: ChaCha8Rng::seed_from_u64(seed ^ GUILD_STREAM),
             mining_rng: ChaCha8Rng::seed_from_u64(seed ^ MINING_STREAM),
+            horses_rng: ChaCha8Rng::seed_from_u64(seed ^ HORSES_STREAM),
+            nobility_rng: ChaCha8Rng::seed_from_u64(seed ^ NOBILITY_STREAM),
             met_at_sea: Vec::new(),
             markets: Vec::new(),
             recent_routes: Vec::new(),
@@ -1303,6 +1337,7 @@ impl World {
             crews: Vec::new(),
             warbands: Vec::new(),
             guilds: Vec::new(),
+            noble_houses: Vec::new(),
             prices: Default::default(),
             founders: Vec::new(),
             first_contact: None,
@@ -1390,6 +1425,9 @@ impl World {
         // Before their faith, which may teach something about it.
         if self.cfg.bondage {
             tribe.customs[culture::HEREDITARY] = self.bondage_rng.gen_range(0.0..=1.0);
+        }
+        if self.cfg.hierarchy {
+            tribe.customs[culture::HIERARCHY] = self.nobility_rng.gen_range(0.0..=1.0);
         }
         if self.cfg.belief {
             for k in [culture::TABOO, culture::FAITH] {
@@ -1591,6 +1629,7 @@ impl World {
             (&[culture::ANCESTORS], self.cfg.ancestors.then_some(&mut self.ancestor_rng)),
             (&[culture::TABOO, culture::FAITH], self.cfg.belief.then_some(&mut self.belief_rng)),
             (&[culture::HEREDITARY], self.cfg.bondage.then_some(&mut self.bondage_rng)),
+            (&[culture::HIERARCHY], self.cfg.hierarchy.then_some(&mut self.nobility_rng)),
         ];
         let norms = culture::inherited(&parents, culture::of(&self.tribe), traits[Trait::Tradition], &mut self.rng, own);
         let faith = if self.cfg.belief { belief::inherited(&parents, self.tribe.faith, &mut self.belief_rng) } else { belief::NO_FAITH };
@@ -1652,6 +1691,7 @@ impl World {
             last_job: 0,
             warband: None,
             guild: None,
+            noble_house: None,
             glory: 0.0,
             battles: 0,
             protector: None,
@@ -1888,6 +1928,7 @@ impl World {
             warbands::month(self);
             guilds::month(self);
             bondage::month(self);
+            nobility::month(self);
             tech::tech_stage(self);
             // Thieves strike before sowing, so a household plans with the grain it
             // still has, and nobody works a field after being put to death.
@@ -1922,9 +1963,11 @@ impl World {
         bandits::month(self);
         self.remove_extinct_tribes();
         // Once every tribe that parted this month has its place.
+        nobility::dissent(self);
         warbands::upkeep(self);
         guilds::upkeep(self);
         bondage::upkeep(self);
+        nobility::upkeep(self);
         // Everyone is where they will be, and carriers may bring back a sickness.
         trade::month(self);
         urban::month(self);
@@ -2316,6 +2359,12 @@ impl World {
             bridges = self.land.bridge_edge.iter().map(|e| e.count_ones()).sum::<u32>() / 2;
             mills = (0..self.land.len()).filter(|&c| urban::mill_runs(self, c)).count() as u32;
         }
+        let chariots = self.population().map(|s| s.goods[tech::Artifact::Chariot as usize] as u32).sum();
+        // With no views on rank, every tribe would pass for one of equals.
+        let (mean_hierarchy, egalitarian_tribes, aristocratic_tribes) =
+            if self.cfg.hierarchy { nobility::count(self) } else { (0.0, 0, 0) };
+        let noble_houses = self.noble_houses.iter().filter(|h| h.ended.is_none()).count() as u32;
+        let nobles = self.population().filter(|s| s.noble_house.is_some()).count() as u32;
         self.stats.yearly.push(YearSnapshot {
             year: self.month / 12,
             population: n,
@@ -2414,6 +2463,12 @@ impl World {
             silver_mined,
             salt_mined,
             mine_deaths,
+            chariots,
+            noble_houses,
+            nobles,
+            mean_hierarchy,
+            egalitarian_tribes,
+            aristocratic_tribes,
         });
         self.year_hunger = (0.0, 0.0);
     }

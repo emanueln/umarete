@@ -10,12 +10,14 @@ use crate::maths::Maths;
 use crate::camp;
 use crate::guilds;
 use crate::genes::Trait;
-use crate::land::{NO_OWNER, Outfit};
+use crate::herds::Mount;
+use crate::land::{NO_OWNER, Outfit, Terrain};
 use crate::ancestors;
 use crate::belief;
 use crate::culture::{self, Customs};
 use crate::{bandits, bosses, crews, outcasts, specialists, tribute, turf, warbands, writing};
 use crate::{exchange, farm, herds, life, marriage, mining, politics};
+use crate::nobility;
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
 use crate::tech::{self, Artifact};
@@ -551,18 +553,26 @@ fn defence_at(world: &World, b: usize, cell: usize) -> f32 {
 /// relations hold it back. Conquest takes a chief, enmity and crushing odds.
 fn war_stage(world: &mut World, a: usize) {
     let my_id = world.tribes[a].id;
-    let neighbours: Vec<usize> = world
+    let mut neighbours: Vec<usize> = world
         .neighbouring_tribes(&world.tribes[a].cells, my_id)
         .into_iter()
         .filter_map(|id| world.tribe_index(id))
         .filter(|&b| !world.tribes[b].members.is_empty() && world.can_reach(a, b))
         .collect();
+    let near = neighbours.len();
+    if world.cfg.horses {
+        let fighters: Vec<SimId> = world.tribes[a].members.iter().copied().filter(|&id| world.sim(id).is_adult() && specialists::goes_to_war(world.sim(id))).collect();
+        if herds::riding(world, &fighters) >= herds::RIDERS {
+            neighbours.extend(ridden_to(world, a, &neighbours));
+        }
+    }
     if neighbours.is_empty() {
         return;
     }
 
     // Measured before `activate` swaps this tribe out of `world.tribes`.
-    let motives: Vec<Option<(usize, f32)>> = neighbours.iter().map(|&b| land_motive(world, a, b)).collect();
+    // Those too far to walk to are only good for a raid.
+    let motives: Vec<Option<(usize, f32)>> = neighbours.iter().enumerate().map(|(i, &b)| if i < near { land_motive(world, a, b) } else { None }).collect();
     let own_defence = defence(world, a);
     let own_band = band(world, a, own_defence);
     // How much a river in the way helps each at home, and on the land wanted of it.
@@ -643,7 +653,7 @@ fn war_stage(world: &mut World, a: usize) {
         }
         // A war of conquest is fought by the whole band, like a fight for land.
         let band_odds = (attack_strength.max(own_band) + levy(world, Attack::Conquest, b)) / (guard * resisted_conquest).max(1.0);
-        if is_chief && relation < 0.0 && band_odds >= CONQUEST_ODDS && world.sim(leader).t(Trait::Ambition) >= 60.0 {
+        if i < near && is_chief && relation < 0.0 && band_odds >= CONQUEST_ODDS && world.sim(leader).t(Trait::Ambition) >= 60.0 {
             let conquest = CONQUEST_RATE * drive * (band_odds / CONQUEST_ODDS).min(2.0) as f64 * hostility as f64;
             options.push((i, Attack::Conquest, conquest * will));
         }
@@ -760,10 +770,25 @@ pub(crate) struct Prospect {
     pub(crate) will: f32,
 }
 
-/// What raiders from tribe `a` could expect of each neighbour.
-pub(crate) fn raid_prospects(world: &World, a: usize) -> Vec<Prospect> {
+/// Steps over land beyond the next parcel that riders go to raid.
+const RIDE: usize = 2;
+
+/// The tribes beyond `near` that people of tribe `a` can only raid on horseback.
+fn ridden_to(world: &World, a: usize, near: &[usize]) -> Vec<usize> {
+    let ours = &world.tribes[a].cells;
+    let close = |b: usize| world.tribes[b].cells.iter().any(|&c| ours.iter().any(|&o| world.land.distance(o, c) <= 1 + RIDE));
+    (0..world.tribes.len()).filter(|&b| b != a && !near.contains(&b) && world.tribes[b].outcast.is_none() && !world.tribes[b].members.is_empty() && close(b)).collect()
+}
+
+/// What raiders from tribe `a` could expect of each neighbour, and with `riders` of
+/// those a little further off.
+pub(crate) fn raid_prospects(world: &World, a: usize, riders: bool) -> Vec<Prospect> {
     let id = world.tribes[a].id;
-    neighbours_of(world, a)
+    let mut within = neighbours_of(world, a);
+    if riders {
+        within.extend(ridden_to(world, a, &within));
+    }
+    within
         .into_iter()
         .map(|b| {
             let related = relatedness(world, a, b);
@@ -966,7 +991,11 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
     // Everything chronicled from here on is folded into the battle.
     let mark = world.chronicle.len();
     let zeal = (belief::zeal(world, a, b), belief::zeal(world, b, a));
-    let won = battle(world, &party, &defenders, (customs[culture::FEROCITY], their_ferocity), zeal, (def_fort, battlefield.map_or(1.0, |c| world.land.high_ground(c)) * river_line(world, a, battlefield)), "in battle");
+    let [ours, theirs] = rode_down(world, (&party, &defenders), herds::ground(world, battlefield));
+    let far = !world.neighbouring_tribes(&world.tribes[a].cells, my_id).contains(&their_id);
+    world.stats.nobility.far_raids += (world.cfg.horses && far) as u32;
+    let won = battle(world, &party, &defenders, (customs[culture::FEROCITY], their_ferocity), zeal, (def_fort, battlefield.map_or(1.0, |c| world.land.high_ground(c)) * river_line(world, a, battlefield), battlefield), "in battle");
+    let beside = beside + if won { &ours } else { &theirs };
     tribute::served(world, my_id, &levied);
     tribute::served(world, their_id, &helpers);
     if def_fort >= 0.5 {
@@ -1098,18 +1127,32 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
 /// times as hard each does for its faith. Defenders also fight better behind a
 /// palisade and on good `ground`: high up, or over a river (see `Land::high_ground`
 /// and `Land::river_line`).
-pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId], ferocity: (f32, f32), zeal: (f32, f32), (def_fort, ground): (f32, f32), context: &str) -> bool {
+pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId], ferocity: (f32, f32), zeal: (f32, f32), (def_fort, ground, at): (f32, f32, Option<usize>), context: &str) -> bool {
     let (att_ferocity, def_ferocity) = ferocity;
-    let power = |side: &[SimId]| side.iter().map(|&id| world.sim(id).combat_power() * warbands::formation_bonus(world, id, side)).sum::<f32>();
+    let field = herds::ground(world, at);
+    let (ridden, ridden_by) = (herds::mounts(world, attackers), herds::mounts(world, defenders));
+    let power = |side: &[SimId], mounts: &[Mount]| {
+        let each = |(&id, &mount): (&SimId, &Mount)| world.sim(id).combat_power() * warbands::formation_bonus(world, id, side) * herds::charge(mount, field);
+        side.iter().zip(mounts).map(each).sum::<f32>()
+    };
     let def_bonus = HOME_ADVANTAGE * fort_multiplier(def_fort) * ground;
-    let (att, def) = ((power(attackers) * zeal.0).to_the(1.5), (power(defenders) * def_bonus * zeal.1).to_the(1.5));
+    let (att, def) = ((power(attackers, &ridden) * zeal.0).to_the(1.5), (power(defenders, &ridden_by) * def_bonus * zeal.1).to_the(1.5));
     let won = def <= 0.0 || world.rng.gen_bool((att / (att + def)) as f64);
+    let any = |mount: Mount| ridden.contains(&mount) || ridden_by.contains(&mount);
+    world.stats.nobility.mounted_battles += (any(Mount::Horse) || any(Mount::Chariot)) as u32;
+    world.stats.nobility.chariot_battles += any(Mount::Chariot) as u32;
+    // What the beaten fell to, if it was that.
+    let fell = match vanguard(if won { &ridden } else { &ridden_by }, field) {
+        Some(Mount::Chariot) => format!("{context}, run down by chariots"),
+        Some(_) => format!("{context}, ridden down by horsemen"),
+        None => context.to_string(),
+    };
     let (losers, winners) = if won { (defenders, attackers) } else { (attackers, defenders) };
     let (lose_f, win_f) = if won { (def_ferocity, att_ferocity) } else { (att_ferocity, def_ferocity) };
     let (loser_deaths, winner_deaths) = casualties(win_f, lose_f);
     for &id in losers {
         if world.rng.gen_bool(loser_deaths * warbands::cover(world, id, losers)) {
-            world.kill_by(id, DeathCause::Raid, None, Some(context.to_string()));
+            world.kill_by(id, DeathCause::Raid, None, Some(fell.clone()));
         }
     }
     for &id in winners {
@@ -1119,6 +1162,27 @@ pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId]
     }
     warbands::after_battle(world, attackers, defenders, won);
     won
+}
+
+/// What a side makes its charge with, if enough of it is mounted and the ground lets
+/// it: chariots where there is any number of them.
+fn vanguard(mounts: &[Mount], field: Terrain) -> Option<Mount> {
+    let share = |m: Mount| mounts.iter().filter(|&&x| x == m).count() as f32 / mounts.len().max(1) as f32;
+    let (horse, chariot) = (share(Mount::Horse), share(Mount::Chariot));
+    if horse + chariot < herds::RIDERS {
+        return None;
+    }
+    let most = if 3.0 * chariot >= horse { Mount::Chariot } else { Mount::Horse };
+    (herds::charge(most, field) > 1.0).then_some(most)
+}
+
+/// How a mounted charge settled a battle, to end its story with.
+fn rode_down(world: &World, (party, defenders): (&[SimId], &[SimId]), field: Terrain) -> [String; 2] {
+    [party, defenders].map(|side| match vanguard(&herds::mounts(world, side), field) {
+        Some(Mount::Chariot) => ", as chariots broke the line".to_string(),
+        Some(_) => ", as horsemen rode down those who ran".to_string(),
+        None => String::new(),
+    })
 }
 
 /// Chance of death for each fighter on the losing and on the winning side.
@@ -1200,7 +1264,9 @@ fn massacre(world: &mut World, a: usize, b: usize, target: Option<usize>, party:
 pub(crate) fn plunder(world: &mut World, a: usize, b: usize, target: Option<usize>, leader: SimId, party: &[SimId]) -> herds::Herd {
     let raiders = party.iter().filter(|&&id| world.sim(id).alive).count();
     let victims = in_camp(world, b, target);
-    carry_off(world, &victims, leader, party, LOOT_SHARE, LOOT_PER_RAIDER);
+    // Horses carry it home, and catch up with those who run.
+    let fast = herds::riding(world, &party.iter().copied().filter(|&id| world.sim(id).alive).collect::<Vec<_>>());
+    carry_off(world, &victims, leader, party, LOOT_SHARE + 0.15 * fast, LOOT_PER_RAIDER * (1.0 + 0.5 * fast));
     mining::loot(world, (b, a), raiders, LOOT_SHARE);
 
     let driven = herds::plunder(world, &victims, party, leader, LOOT_SHARE);
@@ -1228,7 +1294,7 @@ pub(crate) fn plunder(world: &mut World, a: usize, b: usize, target: Option<usiz
     } else {
         usual
     };
-    for _ in 0..most {
+    for _ in 0..most + (fast >= herds::RIDERS && raiders >= RAIDERS_PER_CAPTIVE) as usize {
         let first_women = world.rng.gen_bool(FEMALE_CAPTIVES);
         let captive = match (first_women, women.is_empty(), men.is_empty()) {
             (_, true, true) => break,
@@ -1728,12 +1794,14 @@ fn emigration(world: &mut World) {
                 continue;
             }
             let b = *refuges.choose(&mut world.rng).expect("non-empty");
+            let b = nobility::haven_among(world, a, &refuges).unwrap_or(b);
             let Some(sponsor) = find_sponsor(world, b) else {
                 world.stats.refused += 1;
                 continue;
             };
             let household = household(world, a, adult);
             world.stats.emigrants += household.len() as u32;
+            nobility::arrived(world, a, b, household.len());
             move_household(world, a, b, &household, sponsor);
         }
     }
@@ -1895,6 +1963,11 @@ fn exile(world: &mut World) {
         }
         let mut hosts = world.neighbouring_tribes(&world.tribes[a].cells, tribe);
         hosts.shuffle(&mut world.rng);
+        let near: Vec<usize> = hosts.iter().filter_map(|&h| world.tribe_index(h)).collect();
+        // They have had enough of being told what to do.
+        if let Some(haven) = nobility::haven_among(world, a, &near).map(|b| world.tribes[b].id) {
+            hosts.sort_by_key(|&h| h != haven);
+        }
         let mut home = None;
         for host in hosts {
             let Some(b) = world.tribe_index(host) else { continue };
@@ -1906,6 +1979,7 @@ fn exile(world: &mut World) {
         if let Some((b, sponsor)) = home {
             let household = household(world, a, id);
             farm::leave_behind(world, a, &household);
+            nobility::arrived(world, a, b, household.len());
             move_household(world, a, b, &household, sponsor);
             world.stats.exiles_taken_in += 1;
         } else if world.cfg.outcasts {
@@ -2270,7 +2344,7 @@ mod tests {
         let mut w = two_tribes();
         let (victims, raiders) = (w.tribes[0].members.clone(), w.tribes[1].members.clone());
         let poor = stores(&w, 0);
-        w.sim_mut(victims[0]).herd = [40.0, 0.0];
+        w.sim_mut(victims[0]).herd = [40.0, 0.0, 0.0];
         assert!((stores(&w, 0) - poor - 20.0).abs() < 1e-3);
         let driven = plunder(&mut w, 1, 0, None, raiders[0], &raiders);
         assert_eq!((driven[0], w.sim(victims[0]).herd[0], w.sim(raiders[0]).herd[0]), (20.0, 20.0, 20.0));
@@ -2337,7 +2411,7 @@ mod tests {
         let (mild, fierce, average) = (casualties(0.0, 0.0), casualties(1.0, 1.0), casualties(0.5, 0.5));
         assert!(mild.0 < average.0 && average.0 < fierce.0);
         assert!(mild.1 < average.1 && average.1 < fierce.1);
-        assert!(resolve(&[0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], true) < resolve(&[0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], true));
+        assert!(resolve(&[0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], true) < resolve(&[0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], true));
     }
 
     #[test]
@@ -2349,7 +2423,7 @@ mod tests {
         let customs = w.tribes[1].customs;
         massacre(&mut w, 1, 0, None, &raiders, &customs);
         assert!(camp.iter().all(|&id| w.sim(id).alive), "hit and run: nobody in the camp is hunted down");
-        w.tribes[1].customs = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        w.tribes[1].customs = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let customs = w.tribes[1].customs;
         for _ in 0..30 {
             massacre(&mut w, 1, 0, None, &raiders, &customs);
@@ -2366,7 +2440,7 @@ mod tests {
         let beaten = w.tribes[0].members.clone();
         let child = beaten[0];
         w.sim_mut(child).age = 60;
-        w.tribes[1].customs = [0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        w.tribes[1].customs = [0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let customs = w.tribes[1].customs;
         absorb(&mut w, 1, 0, victors[0], &victors, &customs);
         assert!(!w.sim(child).alive, "children are not spared");
@@ -2514,7 +2588,7 @@ mod tests {
         let attacker = add_lineage_tribe(&mut w, 0, None, 0, [1.0, 0.0, 0.0, 0.0]);
         let daughter = add_lineage_tribe(&mut w, 1, Some(0), 600, [1.0, 0.0, 0.0, 0.0]);
         let stranger = add_lineage_tribe(&mut w, 2, None, 0, [0.0, 1.0, 0.0, 0.0]);
-        let base: Customs = [0.4, 0.6, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let base: Customs = [0.4, 0.6, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         w.tribes[attacker].customs = base;
         w.tribes[attacker].mean_kin_preference = 0.0;
         assert_eq!(war_customs(&w, attacker, daughter), base);
@@ -2934,7 +3008,7 @@ mod tests {
         w.month = 100;
         (w.tribes[0].chief, w.tribes[0].chief_since) = (Some(chief), 40);
         w.reigns = vec![(theirs, chief, 40, None), (ours, victors[0], 0, None)];
-        w.tribes[1].customs = [0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        w.tribes[1].customs = [0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let customs = w.tribes[1].customs;
         absorb(&mut w, 1, 0, victors[0], &victors, &customs);
         assert!(w.sim(chief).alive && w.tribes[0].chief.is_none());

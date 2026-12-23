@@ -35,6 +35,7 @@ pub mod maths;
 pub mod mining;
 pub mod names;
 pub mod network;
+pub mod nobility;
 pub mod outcasts;
 pub mod politics;
 pub mod report;

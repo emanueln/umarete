@@ -615,8 +615,8 @@ Bondage).
 
 ## Herding
 
-A household that knows **animal husbandry** can keep **goats and sheep** or
-**cattle**. The animals belong to the household, camp where it camps, and graze
+A household that knows **animal husbandry** can keep **goats and sheep**,
+**cattle** or **horses** (see Horses and chariots). The animals belong to the household, camp where it camps, and graze
 the tribe's land at and next to it. They give milk, meat, dung, and wool from
 goats and sheep.
 
@@ -624,6 +624,7 @@ goats and sheep.
 | --- | --- | --- | --- | --- | --- |
 | goats and sheep | 0.5 | 0.016 | 3% | 1 | 0.7% |
 | cattle | 4 | 0.06 | 1.8% | 6 | 2.8% |
+| horses | 3.5 | 0.03 | 1.6% | 7 | 3.2% |
 
 **Ground**: on a terrain map the kind of ground also changes the pasture (see
 Terrain, hex map and rivers).
@@ -728,6 +729,68 @@ keeping animals while the loss of game falls on everyone.
 
 `--no-husbandry` turns it off. Taming draws its own random numbers, so runs with
 and without it are the same until someone invents it.
+
+## Horses and chariots
+
+Horses are the third kind of animal. They are no larder but a means to fight,
+raid and carry. The code is in `src/herds.rs`.
+
+**Keeping them.** Horses breed more slowly than goats or cattle and eat more (see
+the table under Herding). Good ground for them is the plains (pasture x1.4) and
+hills (x1.1), poor the desert and forest (x0.6) and the mountains (x0.4). They
+paw the snow off the grass, so they feel only 0.4 of the seasonal swing, and one
+left unwatched strays a fifth as often as other animals. A household that can
+ride counts a horse as worth 2.2 times its food when weighing whether it pays,
+and a noble household 3.3 times. It wants at most 6, a noble one 14.
+
+**Getting them.** A household needs someone who knows husbandry. Those with a
+rider, if horses would pay, may, each month, ask another keeper who can spare some (6%), who agrees as
+they are generous, or catch wild horses (0.6% times the share of the ground
+around camp that is plains or hills). Nobles try 2.5 times as eagerly. A
+household gets 2. One with no rider can be given horses by someone who rides,
+who shows them how, or, very rarely (a further 2% on a catch), works it out
+while catching them. Spouses and children over 6 in a household with horses and a
+rider learn to ride at 4% a month.
+
+**Working it out.** Horsemanship and chariotry can also be invented, by their own
+rolls on the horse stream (`World::horses_rng`), far likelier in open country.
+People there also work out cordage, the spear-thrower, husbandry and the wheel
+more often. Chariotry also needs advanced techniques and war preparation (neither switched
+off) and horses already in the tribe, and is likelier where copper or bronze is worked.
+
+**Chariots** are heavy war gear: 6 months of free time and 2 food, worn out at
+1/120 a month. They need a horse to draw them. Where mining is on each also takes
+0.6 copper and 0.04 of charcoal (see Mining, metallurgy and salt). Building one
+takes chariotry; using one takes only horsemanship, so they can be bartered or
+commissioned from a smith.
+
+**Riding into a fight.** An adult who knows horsemanship rides if there is a
+horse for them: their household's, their parents', their captain's, or that of
+the noble they follow. Each horse carries one. A rider who owns a chariot drives
+it. Each mounted fighter's combat power is multiplied by the ground:
+
+| Ground | Rider | Chariot |
+| --- | --- | --- |
+| plains, desert | x1.35 | x1.65 |
+| hills | x1.20 | x1.25 |
+| forest, mountains | x1.00 | x0.90 |
+
+Where the ground is unknown it counts as plains. When at least 30% of the winning
+side is mounted on ground that favours them, the dead are recorded as ridden down
+by horsemen, or run down by chariots.
+
+**Raiding further.** A war party of which at least 30% rides can raid tribes
+within 3 hex steps of its own land, not only neighbours (never outcasts). Those
+further tribes can only be raided, not fought over land or conquered. Captains
+reckon their strength up to 30% higher for their riders. Loot grows with the
+share riding: up to 65% of stores instead of 50% and 4.5 food per raider instead
+of 3, and a party at least 30% mounted and 4 strong may take one captive more.
+
+**Pack horses.** A camp with a horse carries 1.35 times as much to market, on top
+of the wheel, and can go 2 steps further over land (see Trade, roads and
+markets). Horses also carry 2.5 food each when a camp moves.
+
+`--no-horses` turns all of this off, and `--no-husbandry` does too.
 
 ## What food is made of
 
@@ -928,7 +991,8 @@ hold out are driven out instead, like any exile.
 
 **Tenets**: each faith also teaches how to live. It takes a stance on at least
 three customs and is silent on the rest. It can teach anything people hold but
-how devout to be. A founding faith takes the three customs on which its tribe is
+how devout to be, and that includes equal standing or the honour of noble blood
+(see Hierarchy, nobility and egalitarianism). A founding faith takes the three customs on which its tribe is
 most extreme, and each other with a chance of 1 in 4. A breakaway faith keeps the
 old teachings, but settles on its own side the one custom it quarrelled over most
 (half the time two), and one time in four takes a stance on something more or
@@ -1267,17 +1331,19 @@ living descendants while a sister line lives on.
 
 ## Customs and their politics
 
-A tribe has fourteen **customs**, each 0 to 1: **polygyny** (below), the **division
+A tribe has fifteen **customs** (`culture::COUNT = 15`), each 0 to 1: **polygyny** (below), the **division
 of labour** by sex, **ferocity** in war, how many of a beaten enemy's
 **men**, **women** and **children** are spared, and **innovation**, the value a
 tribe puts on its clever people: zeal in tinkering and crafting, teaching
 occasions, and store-backed materials for hungry tinkerers. The eighth is
-**harshness**, how hard it punishes crime (see Crime). The other six are
+**harshness**, how hard it punishes crime (see Crime). The other seven are
 described with what they belong to: **restraint** (see Enough), the **taste for
 rich food** (see What food is made of), honour for **ancestors** (see Ancestors),
 **taboo** and **faith**, how strictly people keep what is forbidden and how
 devout they are (see Belief), and **hereditary** bondage, how far a slave's child
-is a slave too (see Bondage). Founders' customs are random.
+is a slave too (see Bondage), and **hierarchy**, how far some are held to be born
+above others (see Hierarchy, nobility and egalitarianism). Founders' customs are
+random.
 
 **Ferocity** runs from hit and run (0) to a fight to the last enemy (1):
 
@@ -1343,7 +1409,8 @@ to 0.2 harder, and a known offender up to 0.5 more gently. The old want people
 devout up to 20% more, priests 50% more, and the starving 30% less, and the
 starving want taboos kept up to 60% less. Those who own slaves want bondage
 hereditary, up to 0.25 more at four slaves; the bound, and those who own nobody
-and have generosity of at least 60, want it 0.2 less. When networks compare customs, the four
+and have generosity of at least 60, want it 0.2 less. Views on hierarchy are
+scaled by one's place in life (see Hierarchy, nobility and egalitarianism). When networks compare customs, the four
 war customs and innovation weigh a quarter as much as polygyny and division,
 which touch everyday life, and the rest half as much.
 
@@ -1356,6 +1423,73 @@ that each month. That grievance works like any other: the network may **press**
 the chief (if its grievance is more about customs than food, a successful press
 moves each custom up to 0.2 its way), its leader is readier to **challenge**,
 and it may **split off**: a band that leaves lives by the customs its network wanted.
+
+## Hierarchy, nobility and egalitarianism
+
+The **hierarchy** custom runs from 0 (all free folk are equal) to 1 (blood is
+everything). From 0.55 a tribe is **aristocratic**; at 0.35 or less it is one of
+**equals**; in between, nothing below applies. The effects grow the further a
+tribe is past its threshold. The code is in `src/nobility.rs`.
+
+**Views.** A person's wanted level is their view times their interest: more with
+rank, slaves, horses or a chariot and noble blood, less when hungry or landless,
+and only 0.4 of it for the bound. A chiefdom with slaves, horses and plenty
+drifts slowly towards more (at most 0.15% of the remaining way a month). A new or
+breakaway faith takes a side with a chance of 20%, teaching either equal standing
+(0.08) or honour to the blood of the highborn (0.92); the faith of freed slaves
+teaches 0.10.
+
+**Noble houses** form in aristocratic tribes. A free adult with rank of 0.55, or
+of 0.35 who is chief, captain or owns a horse or chariot, may found one (1.5% a
+month times `0.5 + aristocracy`, doubled with horses), while there are fewer
+houses than `1 + adults / 18`. The founder's children there join, and later
+children belong to their father's house or else their mother's. A house whose
+members hold horses or chariots is one of **equites**, nobles on horseback.
+
+- **Rank.** A noble can reach a rank of up to 0.45 (equites 0.6) for blood alone,
+  loses rank at 0.35 of the usual pace, and passes on 1.25 times as much to a
+  child. Equites gain 0.05 prestige a month.
+- **Endogamy.** A noble man looks for a noble woman first, and she doesn't turn
+  him down for his looks. A match between noble and commoner is refused with a
+  chance of up to 85%.
+- **Office.** People would sooner have a noble lead, nobles more so, and heads
+  resist a noble claimant less. Nobles found warbands up to 1.8x as readily and
+  are up to 1.3x as likely to be taken as priests.
+- **Friction.** A commoner following a noble gives them 1% of their grain above 3
+  a month, and resents it. Where nobles hold the chief's seat or captaincies,
+  other heads grow aggrieved, twice as fast if they lead a guild or merchant
+  house; such people also dislike a noble for chief, and their guilds are more
+  restless. The bitterest commoner may come to blows with a noble: the loser is
+  laid up, or dies (15%), and if the commoner wins and both live, the tribe
+  thinks a little less of blood. Aggrieved heads may also leave for a tribe of
+  equals.
+
+A house ends when its last member dies or is bound. In a tribe that has become
+one of equals it is forgotten with a chance of 1 in 60 a month.
+
+**Equals.**
+
+- **Levelling checks.** A chief who takes much tribute, is harsh and stands high
+  may be called to account: they share alike for a year and lose rank and
+  prestige, or, if unbearable, are put down from the seat.
+- **Little rises.** Ordinary people reach at most half the usual rank at the
+  extreme, rank fades up to 2.5 times as fast, little is inherited, people of rank
+  are less liked as leaders, and hereditary succession counts for up to 70% less.
+- **Holding together.** Cohesion is up to 12% higher, coups, challenges and slave
+  revolts up to 40% rarer, and chiefs ask up to 40% less tribute.
+- **Resisting slavery.** A tribe lets its own off being bound for a debt or a
+  fine, or selling themselves, with a chance of up to 70%. Freed slaves who found
+  a tribe start with hierarchy and hereditary bondage at 0.10 or lower: a
+  freedmen's republic.
+- **Sanctuary.** Runaway slaves with no way home can find refuge with a tribe of
+  equals next door or one further on, ahead of taking to the wild. Exiles,
+  hungry emigrants and guilds leaving town who have one within reach usually try
+  it first.
+
+Views and noble houses draw from their own stream (`World::nobility_rng`).
+`--no-hierarchy` turns it all off, and `--no-specialists` does too, since there
+is then no rank. With it and `--no-horses` both set, a run is the same as before
+either existed.
 
 ## Marriage
 
@@ -1385,13 +1519,15 @@ wives nor his limit on them (see Bondage).
 
 ## Technology
 
-Techniques are known by individuals, not tribes. There are 31: nine at
+Techniques are known by individuals, not tribes (each person's `Knowledge` is a
+`u64`, one bit per technique). There are 33: nine at
 the hunter-gatherer level, two that make farming possible, animal husbandry, three heavy war
 crafts built over months of free time, camp fortifications, writing,
-sanitation, boats, coinage, copperworking, saltmaking and nine advanced
-techniques that build on these. Boats and the water mill exist only on a terrain
+sanitation, boats, coinage, copperworking, saltmaking, horsemanship, chariotry
+and nine advanced techniques that build on these. Boats and the water mill exist only on a terrain
 map, coinage only with guilds on, and copperworking and saltmaking only with
-mining on (see Mining, metallurgy and salt).
+mining on (see Mining, metallurgy and salt), and the two horse crafts only with
+horses on (see Horses and chariots).
 
 Knowing a technique is the skill to make and use its products, not the thing
 itself. The spear-thrower, bow, nets, grinding stone and sewn clothing must
@@ -1438,6 +1574,8 @@ from the land itself.
 | coinage | | Coins to pay with. Worked out only in a tribe with a market, sooner with writing, metalwork and silver or copper in hand (see Coinage, guilds and merchant houses) |
 | copperworking | grinding stone, controlled fire | Copper and tin can be mined, and silver. Copper weapons (`CopperWeapon`), heavy war gear (2.5 months free time, 0.9 food): +30% combat power while held, by anyone. Learned craft |
 | saltmaking | controlled fire | Salt can be dug or panned; salted food keeps (see Mining, metallurgy and salt) |
+| horsemanship | animal husbandry | The sim can ride, and use a chariot. Households catch wild horses and riders fight mounted (see Horses and chariots) |
+| chariotry | horsemanship, wheel | Learned craft. Chariots (`Artifact::Chariot`), heavy war gear (6.0 months free time, 2.0 food), for those with a horse to draw them (see Horses and chariots) |
 
 Metal weapons come in three grades. An **iron weapon** replaces a bronze one,
 and either replaces a copper one: nobody gets the bonus of two, and someone who
@@ -1446,7 +1584,7 @@ on, each also takes ore and charcoal (see Mining, metallurgy and salt). Anyone c
 wield a metal weapon, however little they know of smelting, but only someone who
 knows the craft can forge one: for themself, or on commission, so a blade is
 ordered only where there is a smith to turn to. Other gear still takes knowing
-the craft to use.
+the craft to use, except a chariot, which takes knowing horsemanship.
 In a household, one adult who knows irrigation or the plow is enough. For the
 calendar and clearing with iron, one grown master anywhere in the tribe is
 enough (under `--no-castes`, one adult of the household).
@@ -1459,8 +1597,8 @@ barter and deal with strangers.
 
 ### Learned crafts
 
-Seven techniques are **learned**: writing, calendar, physic, copperworking,
-bronze weapon, ironworking and masonry (`Tech::is_learned`). A few in each tribe master them,
+Eight techniques are **learned**: writing, calendar, physic, copperworking,
+bronze weapon, ironworking, masonry and chariotry (`Tech::is_learned`). A few in each tribe master them,
 and a war or a plague that kills those few takes the craft with it.
 
 They are **not picked up casually**: neither adult-to-adult teaching nor parents
@@ -1473,7 +1611,7 @@ teaching children passes them on. They are handed down by **apprenticeship**:
   | craft | masters aimed for |
   | --- | --- |
   | writing | 2 + scribes + priests + titled plots / 50 + markets / 2, but at most 6% of its adults (rounded), or 2 if that is more |
-  | copperworking, bronze weapon, ironworking | 2 + smiths |
+  | copperworking, bronze weapon, ironworking, chariotry | 2 + smiths |
   | masonry | 2 + villages and towns on its land |
   | physic | 2 + priests + adults / 80 |
   | calendar | 2 + priests + scribes |
@@ -1514,7 +1652,7 @@ only while that tribe has fewer than its target of masters.
 - with `--no-specialists`, three literate adults keep records as well as anyone
   (see Writing and property).
 
-`--no-castes` lifts all of this: the seven spread like any other technique, and the
+`--no-castes` lifts all of this: the eight spread like any other technique, and the
 tribe-wide service, the scribe priority and the three-writer rule go with it.
 Metal weapons can still be wielded by anyone.
 
@@ -1528,6 +1666,9 @@ Someone with none of the ordinary techniques left to work out spends the month
 and its materials only if something comes of it. These rolls draw their own
 random numbers, so a run is the same with and without them until someone invents
 one. `--no-advanced-tech` leaves all eight out.
+
+**Horsemanship and chariotry** are left out of the ordinary rolls and have their
+own (see Horses and chariots).
 
 **Controlled fire**: a knower with the month free may burn the nearest unfarmed,
 unburned parcel of the tribe's land to their camp, giving up a quarter of the
@@ -1576,8 +1717,8 @@ How easy a technique is roughly follows when people really came to it:
 | 2 | spear-thrower; granaries |
 | 1.5 | shield; nets; saltmaking |
 | 1.2 | pottery |
-| 1 | fortifications; bow; copperworking |
-| 0.8 | sanitation (in a settlement only); irrigation; wheel; masonry |
+| 1 | fortifications; bow; copperworking; horsemanship |
+| 0.8 | sanitation (in a settlement only); irrigation; wheel; masonry; chariotry |
 | 0.7 | writing (in a chiefdom only) |
 | 0.6 | plow; calendar; physic |
 | 0.5 | cultivation; animal husbandry; armor |
@@ -1599,12 +1740,14 @@ the first child of theirs in the tribe who lacks one. Those who cannot make a
 thing themselves may hire someone who can: a commissioner pays from their
 store, the craftsman spends the month and takes a wage in food, and the good
 goes to the commissioner's unclothed child, themselves, or a client who knows
-the craft. Patrons can thus arm and dress their households, and a skill pays
-even before its own tools are made. Heavy war gear (shields, armor, bronze and
-iron weapons) is not built in a single crafting month: it is worked on over months
+the craft. A chariot is only asked for by or for someone with a horse to draw it,
+and only built by someone who has one too. Patrons can thus arm and dress their households, and a skill pays
+even before its own tools are made. Heavy war gear (shields, armor, metal
+weapons and chariots) is not built in a single crafting month: it is worked on over months
 of free time, either by the holder or on a patron's commission (see Enough).
 Goods wear out monthly: tools
-have a 1/72 chance per unit, garments 1/36, shields and armor 1/120, and bronze
+have a 1/72 chance per unit, garments 1/36, shields, armor and chariots 1/120,
+copper weapons 1/96, and bronze
 and iron weapons 1/180, and are replaced as needed.
 
 **Teaching** depends on the knower's traits and who is asking. Each month a
@@ -2636,7 +2779,8 @@ win, their holders die at half the harshness.
   children are free, and take up to 1 food each from their holders' stores. If
   they are **12 or more** and the tribe holds a second parcel, or borders open
   land, they seize a parcel on its edge and found a **freedmen's tribe** there,
-  with the customs they themselves want. Otherwise each family goes home if it is
+  with the customs they themselves want, but sworn to equality (see Hierarchy,
+nobility and egalitarianism). Otherwise each family goes home if it is
   next door, and the rest into the wild together as an outcast band (under
   `--no-outcasts` they stay, free).
 - **Defeat**: each survivor is killed with a chance of `0.3 × harshness²`, and
@@ -2649,6 +2793,9 @@ columns. Bondage draws from its own random stream (`World::bondage_rng`).
 `--no-bondage` turns it off: nobody is owned or bound for a debt or a fine, a
 raid's captives serve 10 years, and there are no concubines, slave trade,
 runaways or revolts.
+
+Tribes of equals bind fewer of their own, see fewer revolts and take in runaways
+(see Hierarchy, nobility and egalitarianism).
 
 ## Food policy and tribute
 
@@ -3103,7 +3250,8 @@ there. Nothing under 1 food is worth a journey. It then sends someone with a
 chance of 40%, or 80% for markets and camps with a mean hunger over 0.1.
 
 - **Reach**: 4 steps, 6 for a camp that writes (someone there is literate, or
-  the tribe's records are at 0.25 or more).
+  the tribe's records are at 0.25 or more), and 2 more over land for a camp with
+  a horse (see Horses and chariots).
 - **Liking**: `1 / (1 + 0.1 × steps)`, times 1 plus 0.3 for a market, plus, for
   another tribe, 0.3 times any friendly relation and 0.25 for overlord and
   tributary.
@@ -3116,7 +3264,7 @@ chance of 40%, or 80% for markets and camps with a mean hunger over 0.1.
 sworn off fights, bound, beaten, the chief, too hungry (food debt of 1 or more)
 or already on the road this month. Whoever has something to sell goes first when
 selling, or whoever pays when buying, then the strongest. Each carries 2 food's
-worth, 3 where a wheel master lives. The dearest things are taken first, as far
+worth, 3 where a wheel master lives, and 1.35 times that with pack horses. The dearest things are taken first, as far
 as the buyer's food and the porters go, and no one makes more than one.
 
 The buyer pays in full. The seller gets the price less what bandits take and what
@@ -3259,7 +3407,9 @@ or town that has no guild of their tribe, they form one with a 4% monthly chance
   4 years after a strike ends. Strikers take no commissions, and retained smiths
   among them make nothing. The chief loses 1 prestige. When it ends, with a
   chance equal to the chief's generosity, the members' grievance drops to 30%.
-  A chief who is in the guild has no trouble with it.
+  A chief who is in the guild has no trouble with it. Nobles in power add to the
+  unrest of a guild whose master is not one of them, and merchant and guild heads
+  resent them (see Hierarchy, nobility and egalitarianism).
 - **Leaving town.** In the 12 months after a strike, while unrest is still 0.5
   or more, a guild has a 15% monthly chance to move to a village or town of a
   neighbouring tribe that is not hostile (relation 0 or better), if someone
@@ -3464,7 +3614,8 @@ So the road runs from **copper** (one ore, little fuel) to **bronze** (copper an
 the much rarer tin, which most tribes must get from others) to **iron** (common
 ore, but a great deal of fuel). No ore or no wood, no weapon, and none is ordered.
 The ore and charcoal are spent when work on a weapon begins, or when one made to
-order for barter is handed over.
+order for barter is handed over. A chariot takes them the same way, 0.6 copper
+and 0.04 charcoal, for its hubs, nails and bits (see Horses and chariots).
 
 Charcoal is measured in shares of a parcel's woods in full leaf; a forest gives
 1.5 times as much. It is cut on the camp's parcel and its neighbours, where the
@@ -3687,7 +3838,10 @@ bound. A tribe's card tells of its opened mines and its stock of ore and salt, a
 the annals of mines opened, run dry and fallen in (see Mining, metallurgy and salt). A
 view only reads the world. A tribe's "Know how to" lists
 what at least a fifth of its adults know, and any learned craft that at least
-one adult knows. Raids, fights over land and
+one adult knows. With `--no-horses` the horse crafts are not listed, and with
+`--no-hierarchy` the hierarchy custom is left out. The annals also tell of noble
+houses founded and ended, commoners' fights with nobles, chiefs levelled by their
+equals and people finding refuge among them. Raids, fights over land and
 conquests are chronicled with where the attackers set out from and where they
 fell (`Battle`), so the page can show them.
 

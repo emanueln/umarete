@@ -27,6 +27,7 @@ use crate::food;
 use crate::guilds;
 use crate::herds;
 use crate::intertribal;
+use crate::nobility;
 use crate::politics::{self, Policy};
 use crate::rest;
 use crate::sim::{Sim, SimId};
@@ -326,15 +327,17 @@ pub fn update_strata(world: &mut World) {
         let within_reach = if chief == Some(id) { 1.0 } else if rich.contains(&id) { WEALTHY_RANK } else { 0.0 };
         // Leading fighters is an honour too.
         let led = warbands::rank(world, id);
-        let s = world.sim_mut(id);
+        let s = world.sim(id);
         let within_reach = if is_priest(s) { PRIEST_RANK.max(within_reach) } else { within_reach };
         let within_reach = if is_scribe(s) { SCRIBE_RANK.max(within_reach) } else { within_reach };
-        let within_reach = within_reach.max(led);
+        // As far as their people let anyone rise, or for their blood.
+        let (within_reach, fading) = nobility::standing(world, id, within_reach.max(led));
+        let s = world.sim_mut(id);
         if s.rank < within_reach {
             s.rank += RANK_GAIN * (within_reach - s.rank);
         } else if s.is_adult() {
             // A child has nothing to lose it by yet.
-            s.rank -= RANK_FADE * (s.rank - within_reach);
+            s.rank -= RANK_FADE * fading * (s.rank - within_reach);
         }
     }
 }
@@ -344,7 +347,7 @@ pub fn birth_rank(world: &World, mother: SimId, father: SimId) -> f32 {
     if !world.cfg.specialists {
         return 0.0;
     }
-    (INHERITED_RANK * world.sim(mother).rank.max(world.sim(father).rank)).clamp(0.0, 1.0)
+    (INHERITED_RANK * world.sim(mother).rank.max(world.sim(father).rank) * nobility::birthright(world, mother, father)).clamp(0.0, 1.0)
 }
 
 /// What rank adds to a man's standing among men.
@@ -740,7 +743,7 @@ fn best_priest(world: &World, members: &[SimId], employer: SimId) -> Option<SimI
         // Work begun for others is finished first.
         .filter(|&id| world.sim(id).project.is_none_or(|p| p.payer.is_none()))
         .collect();
-    let calling = |id: SimId| belief::calling(world.sim(id));
+    let calling = |id: SimId| belief::calling(world.sim(id)) * nobility::ordained(world, id);
     fed_first(world, able).into_iter().reduce(|a, b| if calling(b) > calling(a) { b } else { a })
 }
 

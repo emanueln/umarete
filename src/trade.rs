@@ -19,6 +19,7 @@ use crate::camp::{self, NO_CAMP};
 use crate::crime;
 use crate::farm;
 use crate::food;
+use crate::herds;
 use crate::guilds;
 use crate::land::{self, Land, NO_OWNER, Terrain};
 use crate::marriage;
@@ -44,6 +45,8 @@ const EAGER_RATE: f64 = 0.8;
 /// and tallies vouch for strangers.
 const REACH: usize = 4;
 const WRITTEN_REACH: usize = 2;
+/// And further with horses to carry for them, over land.
+const MOUNTED_REACH: usize = 2;
 /// Tribes this hostile don't barter, and those this friendly do without anyone
 /// to introduce them.
 const HOSTILE: f32 = -0.2;
@@ -64,6 +67,8 @@ const KEPT_BACK: f32 = 2.0;
 const LEAST: f32 = 1.0;
 /// Food a porter carries, how much more with a cart, and most porters on a journey.
 const LOAD: f32 = 2.0;
+/// How much more a party carries with pack horses.
+const PACK_HORSES: f32 = 1.35;
 const CARTED: f32 = 1.5;
 const MOST_PORTERS: usize = 4;
 /// Share of the food lost for each step, and how much of that a full road saves.
@@ -745,6 +750,8 @@ struct Stall {
     ore_wants: Ores,
     market: bool,
     wheel: bool,
+    /// Whether anyone here has a horse to carry for them.
+    horses: bool,
     pottery: bool,
     writes: bool,
     boats: bool,
@@ -753,6 +760,14 @@ struct Stall {
     purse: Option<(SimId, f32)>,
     /// Tribes where someone here has a gift partner.
     partners: Vec<u32>,
+}
+
+impl Stall {
+    /// How much more each of its people gets along on the road, with carts and horses.
+    fn haul(&self) -> f32 {
+        let carts = if self.wheel { CARTED } else { 1.0 };
+        if self.horses { carts * PACK_HORSES } else { carts }
+    }
 }
 
 /// Who keeps the food someone lives on in their camp: the head of their network there.
@@ -814,6 +829,7 @@ fn wants(world: &World, s: &Sim, artifact: Artifact) -> bool {
     match artifact {
         // Nobody has heard of it where metal takes no ore.
         Artifact::CopperWeapon if !mining::on(world) => false,
+        Artifact::Chariot if herds::stable(world, s.id).is_none() => false,
         Artifact::Clothing => tech::lacks(&s.goods, artifact),
         Artifact::Woollens => !tech::has(&s.goods, artifact),
         _ => s.is_adult() && tech::lacks(&s.goods, artifact) && tech::can_use(s.knows, artifact) && (!artifact.is_heavy() || specialists::goes_to_war(s)),
@@ -881,6 +897,7 @@ fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> S
         wants_wool: people().find(weaves).map(|s| s.id),
         market: is_market(world, cell),
         wheel: tech::any_masters(world, &members, Tech::Wheel),
+        horses: herds::kept_by(world, &members)[herds::HORSES] >= 1.0,
         pottery: tech::any_masters(world, &members, Tech::Pottery),
         writes: world.cfg.writing && (world.tribes[tribe].records >= RECORDS || people().any(|s| s.is_adult() && writing::literate(s))),
         boats: tech::has_boats(world, tribe),
@@ -921,7 +938,10 @@ pub(crate) fn bound_by_tribute(world: &World, a: u32, b: u32) -> bool {
 fn affinity(world: &World, from: &Stall, to: &Stall) -> f32 {
     let walk = camp::distance(world, from.cell, to.cell);
     let steps = if from.boats { walk.min(world.land.hex_distance(from.cell, to.cell)) } else { walk };
-    if from.cell == to.cell || steps > REACH + if from.writes { WRITTEN_REACH } else { 0 } {
+    let reach = REACH + if from.writes { WRITTEN_REACH } else { 0 };
+    // Horses go no further over water than anyone.
+    let ridden = from.horses && walk <= reach + MOUNTED_REACH;
+    if from.cell == to.cell || steps > reach && !ridden {
         return 0.0;
     }
     let near = 1.0 / (1.0 + FAR * steps as f32);
@@ -1079,7 +1099,7 @@ fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize) -> Opt
             };
             if let Some(larder) = sells.larder {
                 let wanted = buys.members.len() as f32 * (LARDER_FILL + buys.hunger);
-                let carried = LOAD * MOST_PORTERS as f32 * if stalls[home].wheel { CARTED } else { 1.0 };
+                let carried = LOAD * MOST_PORTERS as f32 * stalls[home].haul();
                 let food = larder.spare.min(budget / here.grain).min(carried).min(wanted).min((purse + credit) / there.grain);
                 consider(Wares::Grain { larder, food }, food * here.grain, food * (1.0 - lost) * there.grain);
             }
@@ -1120,7 +1140,7 @@ fn enough_ore(world: &World, sells: &Stall, forged: &mut Vec<Artifact>, sold: &m
             can
         }
         _ => {
-            let Some(a) = item.made().filter(|a| a.is_metal()) else { return true };
+            let Some(a) = item.made().filter(|a| a.takes_ore()) else { return true };
             forged.push(a);
             let can = mining::can_commit(world, Some(sells.tribe), sells.cell, forged, sold);
             if !can {
@@ -1258,6 +1278,7 @@ fn caravan(world: &mut World, stalls: &[Stall], house: u32, home: usize, v: &Ven
     if a != b && world.relation(a, b) < WARM_ENOUGH {
         world.shift_relation(a, b, WARMTH);
     }
+    world.stats.nobility.caravans += base.horses as u32;
     guilds::reckon(world, house, guilds::wealth(world, house) - before, DIVIDEND);
     true
 }
@@ -1469,7 +1490,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     items.extend(seller.wool.zip(buyer.wants_wool).map(|(owner, who)| Item::Wool(owner, who)));
     items.extend(bullion(world, seller, buyer, spare + purse));
     items.sort_by(|x, y| y.price().total_cmp(&x.price()));
-    let carried = LOAD * party.len() as f32 * if from.wheel { CARTED } else { 1.0 };
+    let carried = LOAD * party.len() as f32 * from.haul();
     let (mut food, mut coin, mut goods, mut makers, mut forged, mut sold) = (0.0, 0.0, 0.0, Vec::new(), Vec::new(), mining::NO_ORE);
     let eats = |seller_hunger: f32, s: &Sim| seller_hunger > WOULD_EAT || s.starvation > 0.0;
     // The food and the coin that each of them goes for.
@@ -1529,6 +1550,8 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     let t = &mut world.stats.trade;
     t.trips += 1;
     t.food_traded += food;
+    world.stats.nobility.caravans += from.horses as u32;
+    let t = &mut world.stats.trade;
     t.food_lost += food * passage.kept * lost;
     t.abroad += abroad as u32;
     if let Some(m) = world.markets.iter_mut().find(|m| m.cell == to.cell) {
@@ -1679,6 +1702,23 @@ mod tests {
                 break;
             }
         }
+    }
+
+    #[test]
+    fn pack_horses_carry_more_and_go_further() {
+        let (mut w, a, b) = world();
+        let stalls = |w: &World| (stall(w, 0, HERE, a.clone()), stall(w, 1, HERE + 6, b.clone()));
+        let (from, to) = stalls(&w);
+        assert!(!from.horses && from.haul() == 1.0);
+        w.relations.insert((w.tribes[0].id, w.tribes[1].id), 0.8);
+        let on_foot = affinity(&w, &from, &to);
+        w.sim_mut(a[0]).herd[herds::HORSES] = 1.0;
+        let (from, to) = stalls(&w);
+        assert!((from.haul() - 1.35).abs() < 1e-6 && !to.horses);
+        assert_eq!(on_foot, 0.0, "too far to walk");
+        assert_eq!(camp::distance(&w, HERE, HERE + 6), REACH + MOUNTED_REACH);
+        assert!(affinity(&w, &from, &to) > 0.0);
+        assert_eq!(affinity(&w, &to, &from), 0.0, "for those who have horses");
     }
 
     #[test]

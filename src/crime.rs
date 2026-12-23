@@ -1258,7 +1258,7 @@ mod tests {
     fn the_hungry_steal_animals_to_eat_and_herders_to_keep() {
         let (mut w, m) = world();
         w.cfg.husbandry = true;
-        w.sim_mut(m[1]).herd = [40.0, 0.0];
+        w.sim_mut(m[1]).herd = [40.0, 0.0, 0.0];
         w.sim_mut(m[0]).starvation = 1.2;
         let mut members = m.clone();
         members.sort_unstable();

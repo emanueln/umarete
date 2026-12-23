@@ -137,6 +137,14 @@ struct Cli {
     /// food that runs out there is none of it either.
     #[arg(long)]
     no_mining: bool,
+    /// Nobody tames horses: no riders, chariots or pack horses. Without herds there
+    /// are none either.
+    #[arg(long)]
+    no_horses: bool,
+    /// Nobody has a view of how far some are born above others, and there are no
+    /// noble houses. Without rank (see --no-specialists) there are none either.
+    #[arg(long)]
+    no_hierarchy: bool,
     /// The land is a flat grid of squares, without seas, rivers, mountains or
     /// boats.
     #[arg(long)]
@@ -255,6 +263,8 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         terrain: !cli.no_terrain,
         guilds: !cli.no_guilds && !cli.no_trade && !cli.no_camps,
         mining: !cli.no_mining,
+        horses: !cli.no_horses && !cli.no_husbandry,
+        hierarchy: !cli.no_hierarchy && !cli.no_specialists,
         turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
     }
 }
@@ -396,6 +406,16 @@ mod tests {
     fn mining_can_be_switched_off() {
         let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).mining;
         assert!(on(&[]) && on(&["--no-guilds"]) && !on(&["--no-mining"]));
+    }
+
+    #[test]
+    fn horses_and_hierarchy_can_be_switched_off() {
+        let on = |args: &[&str]| {
+            let cfg = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
+            (cfg.horses, cfg.hierarchy)
+        };
+        assert_eq!([on(&[]), on(&["--no-horses"]), on(&["--no-hierarchy"])], [(true, true), (false, true), (true, false)]);
+        assert_eq!([on(&["--no-husbandry"]), on(&["--no-specialists"])], [(false, true), (true, false)], "nor without what they build on");
     }
 
     #[test]

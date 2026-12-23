@@ -1659,15 +1659,15 @@ mod tests {
         let plain = crop_on(&w, &[m[0]], 1.0, cell, USUAL_SOIL);
         dung(&mut w, m[0]);
         assert_eq!(w.sim(m[0]).fields[0].manure, 0.0);
-        w.sim_mut(m[0]).herd = [20.0, 0.0];
+        w.sim_mut(m[0]).herd = [20.0, 0.0, 0.0];
         assert!(crop_on(&w, &[m[0]], 1.0, cell, USUAL_SOIL) > 1.1 * plain, "and people reckon with it");
         (0..60).for_each(|_| dung(&mut w, m[0]));
         let half = w.sim(m[0]).fields[0].richness();
         assert!((half - (1.0 + MANURE / 2.0)).abs() < 0.02, "20 goats do for half of 2 plots: {half}");
-        w.sim_mut(m[0]).herd = [0.0, 40.0];
+        w.sim_mut(m[0]).herd = [0.0, 40.0, 0.0];
         (0..60).for_each(|_| dung(&mut w, m[0]));
         assert!((w.sim(m[0]).fields[0].richness() - 1.0 - MANURE).abs() < 0.02, "no more than so much");
-        w.sim_mut(m[0]).herd = [0.0, 0.0];
+        w.sim_mut(m[0]).herd = [0.0, 0.0, 0.0];
         (0..60).for_each(|_| dung(&mut w, m[0]));
         assert!(w.sim(m[0]).fields[0].richness() < 1.01, "it washes out");
     }

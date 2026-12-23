@@ -17,8 +17,10 @@ use crate::crews;
 use crate::culture;
 use crate::farm;
 use crate::genes::Trait;
+use crate::herds;
 use crate::intertribal;
 use crate::maths::pick;
+use crate::nobility;
 use crate::sim::{Sim, SimId, ages};
 use crate::skills::FIGHTING;
 use crate::social::{self, Factions};
@@ -641,7 +643,7 @@ fn found(world: &mut World, adults: &[SimId], usual: f32) {
         if of(world, id).is_some() || !fit(world, id) || !driven || culture::fights(s, division) <= 0.0 || prowess(world, id) < STANDS_OUT * usual {
             continue;
         }
-        let chance = FOUND * (0.3 + 0.7 * s.t(Trait::Ambition) / 100.0) * (0.5 + world.tribe.customs[culture::FEROCITY]) * unsworn(world, adults);
+        let chance = FOUND * (0.3 + 0.7 * s.t(Trait::Ambition) / 100.0) * (0.5 + world.tribe.customs[culture::FEROCITY]) * unsworn(world, adults) * nobility::commands(world, id);
         if !world.warband_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
             continue;
         }
@@ -761,7 +763,7 @@ pub fn coup_chance(world: &World, i: SimId, chief: SimId, own: f32, opposition: 
     if social::close_kin(s, c) {
         drive *= 1.0 - social::kin_bias(s);
     }
-    drive *= tongue::defiance(world, s, c);
+    drive *= tongue::defiance(world, s, c) * nobility::quiet(world, &world.tribe);
     let mut chance = COUP * drive as f64 * confidence * confidence;
     if led_by(world, chief).is_none() {
         chance *= CIVILIAN_CHIEF;
@@ -838,6 +840,9 @@ fn volunteers(world: &World, a: usize, captain: SimId) -> Vec<(SimId, f32)> {
     out
 }
 
+/// How much more of a fight riders reckon to put up, on the ground they would choose.
+const RIDERS_EDGE: f32 = 0.3;
+
 /// Chance that a captain raids each neighbour this month.
 fn raid_options(world: &World, a: usize, b: usize, men: &[SimId], others: &[(SimId, f32)]) -> Vec<(usize, f32)> {
     let band = &world.warbands[b];
@@ -847,9 +852,11 @@ fn raid_options(world: &World, a: usize, b: usize, men: &[SimId], others: &[(Sim
     let single = mean(&|s| (!s.is_female() && s.partner.is_none()) as u8 as f32);
     let power = |id: SimId| world.sim(id).combat_power();
     let strength = men.iter().map(|&m| power(m) * formation_bonus(world, m, men)).sum::<f32>() + others.iter().map(|&(id, p)| p * power(id)).sum::<f32>();
+    let riding = herds::riding(world, men);
+    let strength = strength * (1.0 + RIDERS_EDGE * riding);
     let ferocity = world.tribes[a].customs[culture::FEROCITY];
     let drive = (0.35 * c.t(Trait::Ambition) / 100.0 + 0.35 * ferocity + 0.3 * band.cohesion) * (0.7 + 0.6 * renown(c));
-    intertribal::raid_prospects(world, a)
+    intertribal::raid_prospects(world, a, riding >= herds::RIDERS)
         .into_iter()
         .map(|p| {
             let odds = (strength / p.guard.max(1.0) / GOOD_ODDS).min(1.0);
@@ -1321,7 +1328,7 @@ mod tests {
                     form(&mut w, a[0], &a[1..]);
                     w.warbands[0].cohesion = 1.0;
                 }
-                won += intertribal::battle(&mut w, &a, &b, (0.5, 0.5), (1.0, 1.0), (0.0, 1.0), "a test") as u32;
+                won += intertribal::battle(&mut w, &a, &b, (0.5, 0.5), (1.0, 1.0), (0.0, 1.0, None), "a test") as u32;
                 fell += a.iter().filter(|&&id| !w.sim(id).alive).count();
             }
             (won, fell)

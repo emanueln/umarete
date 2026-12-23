@@ -31,6 +31,7 @@ use crate::maths::{Maths, pick};
 use crate::mining;
 use crate::outcasts;
 use crate::rest;
+use crate::nobility;
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social;
 use crate::specialists;
@@ -752,10 +753,10 @@ pub fn debt_stage(world: &mut World) {
         if !s.alive || s.debt < limit && s.starvation <= DESPERATE || !could_be_bound(world, id) {
             continue;
         }
-        if world.sim(id).debt >= limit {
+        if world.sim(id).debt >= limit && !nobility::lets_off(world) {
             call_in(world, id, limit);
         }
-        if world.sim(id).bond.is_none() && world.sim(id).starvation > DESPERATE {
+        if world.sim(id).bond.is_none() && world.sim(id).starvation > DESPERATE && !nobility::lets_off(world) {
             sell_oneself(world, id);
         }
     }
@@ -813,6 +814,9 @@ pub(crate) fn hold_for_fine(world: &mut World, thief: SimId, victim: SimId, judg
     }
     let could = |&h: &SimId| h != thief && could_hold(world, h) && world.tribe.members.contains(&h) && !family(world, thief, h);
     let Some(holder) = [camp::leader_of(world, victim), judge].into_iter().chain(world.tribe.chief).find(could) else { return false };
+    if nobility::lets_off(world) {
+        return false;
+    }
     let bound = bind(world, thief, holder, Kind::Penal, shortfall);
     world.stats.bondage.penal_bound += bound as u32;
     bound
@@ -1210,7 +1214,8 @@ fn runaways(world: &mut World) {
 pub(crate) fn run_away(world: &mut World, t: usize, id: SimId) {
     let Some(bond) = world.sim(id).bond else { return };
     let home = way_home(world, t, id);
-    if home.is_none() && !world.cfg.outcasts {
+    let refuge = if home.is_none() { nobility::sanctuary(world, t) } else { None };
+    if home.is_none() && refuge.is_none() && !world.cfg.outcasts {
         return;
     }
     let harsh = world.tribes[t].customs[culture::HARSHNESS];
@@ -1228,6 +1233,16 @@ pub(crate) fn run_away(world: &mut World, t: usize, id: SimId) {
         go_home(world, t, b, &[id]);
         world.stats.bondage.escapes_home += 1;
         let text = format!("{}, a captive of the {}, got away and came home to the {}", person(id), people(tribe), people(world.tribes[b].id));
+        world.chronicle(ChronicleKind::Tribe, 1, world.tribes[b].id, text);
+    } else if let Some(b) = refuge {
+        free(world, id);
+        nobility::arrived(world, t, b, 1);
+        intertribal::move_sim(world, t, b, id);
+        let host = nobility::host(world, b).filter(|&h| h != id);
+        follow(world, id, host);
+        let fallback = world.tribes[b].members.iter().map(|&m| world.sim(m).camp).find(|&c| c != camp::NO_CAMP).or_else(|| world.tribes[b].cells.first().copied()).unwrap_or(world.sim(id).camp);
+        world.sim_mut(id).camp = host.map_or(fallback, |h| world.sim(h).camp);
+        let text = format!("{}, who was held by the {}, got away and found refuge among the {}, where all stand equal", person(id), people(tribe), people(world.tribes[b].id));
         world.chronicle(ChronicleKind::Tribe, 1, world.tribes[b].id, text);
     } else {
         free(world, id);
@@ -1277,7 +1292,7 @@ pub(crate) fn revolt_chance(world: &World, t: usize) -> Option<(f32, Vec<SimId>)
     let guarded = adults.iter().any(|&id| warbands::war_party(world, id).is_some());
     let weak = 1.0 + if led { 0.0 } else { 0.5 } + if guarded { 0.0 } else { 0.3 };
     let mined = bound.iter().filter(|&&id| mining::sent_down(world, world.sim(id))).count() as f32 / bound.len() as f32;
-    let chance = REVOLT_RATE * (0.4 + 1.6 * harsh) * (1.0 + 3.0 * hunger) * share.min(3.0) * weak * (1.0 + REVOLT_MINED * mined);
+    let chance = REVOLT_RATE * (0.4 + 1.6 * harsh) * (1.0 + 3.0 * hunger) * share.min(3.0) * weak * (1.0 + REVOLT_MINED * mined) * nobility::quiet(world, &world.tribes[t]);
     Some((chance.clamp(0.0, 1.0), bound))
 }
 
@@ -1341,6 +1356,7 @@ pub(crate) fn revolt(world: &mut World, t: usize, bound: &[SimId]) -> bool {
             if let Some(b) = world.tribe_index(new) {
                 let [speaks, spoken] = [b, t].map(|x| world.tribes[x].language.family);
                 tongue::tell_revival(world, new, speaks, tribe, spoken);
+                nobility::freed(world, b);
                 belief::liberation_faith(world, b, leader_of_the_freed(world, b, leader), true);
             }
         } else {
@@ -2662,6 +2678,8 @@ mod tests {
                 w.sim_mut(x).norms[culture::HEREDITARY] = 0.0;
             }
             w.tribes[0].customs[culture::HEREDITARY] = 1.0;
+            w.cfg.hierarchy = true;
+            w.tribes[0].customs[culture::HIERARCHY] = 0.9;
             for _ in 0..i {
                 w.bondage_rng.gen_range(0..2u32);
             }
@@ -2674,6 +2692,7 @@ mod tests {
             assert_eq!((w.stats.bondage.revolts_won, w.stats.bondage.revolts_freed_tribes, w.tribes.len()), (1, 1, 2));
             let (old, new) = (&w.tribes[0], &w.tribes[1]);
             assert!(new.outcast.is_none() && new.members.len() >= FREE_PEOPLE && new.customs[culture::HEREDITARY] < 0.1);
+            assert!(new.customs[culture::HIERARCHY] <= 0.15 && old.customs[culture::HIERARCHY] > 0.8, "and nobody is above another among them");
             assert!(new.cells.len() == 1 && old.cells.len() == land - 1 && !old.cells.contains(&new.cells[0]) && w.land.owner[new.cells[0]] == new.id);
             assert!(new.members.iter().all(|&x| w.sim(x).bond.is_none() && w.sim(x).bound_until == 0 && !old.members.contains(&x)));
             assert!([m[3], m[4], c].iter().all(|x| new.members.contains(x)) && w.sim(m[3]).partner == Some(m[4]));

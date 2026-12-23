@@ -37,6 +37,7 @@ use crate::land::NO_OWNER;
 use crate::marriage;
 use crate::maths;
 use crate::rest::{TRAIN_FOOD, TRAIN_RESERVE};
+use crate::nobility;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
 use crate::specialists;
@@ -347,6 +348,7 @@ const TEACHINGS: [[&str; 3]; culture::COUNT] = [
     ["loose taboos", "moderate taboos", "strict taboos"],
     ["little devotion", "some devotion", "deep devotion"],
     ["free-born children", "some children born to bondage", "hereditary bondage"],
+    ["equal standing for all free folk", "modest differences of birth", "honour to the blood of the highborn"],
 ];
 
 /// A view of one custom in plain words.
@@ -414,6 +416,8 @@ pub fn found(world: &mut World, tribe: u32, customs: Customs, from: Option<u32>)
         Some(old) => reformed(world, old, customs),
         None => first_tenets(world, customs),
     };
+    let mut tenets = tenets;
+    nobility::take_a_view(world, &mut tenets, customs[culture::HIERARCHY]);
     add(world, tribe, taboo, from, tenets)
 }
 
@@ -440,6 +444,7 @@ fn open_customs(world: &World) -> Vec<usize> {
         culture::RICH_FOOD => world.cfg.nutrition,
         culture::ANCESTORS => world.cfg.ancestors,
         culture::HEREDITARY => world.cfg.bondage,
+        culture::HIERARCHY => world.cfg.hierarchy,
         _ => k != culture::FAITH,
     };
     (0..culture::COUNT).filter(|&k| held(k)).collect()
@@ -867,7 +872,8 @@ fn preach(world: &mut World, prophet: SimId, old: &FaithInfo) {
             hearers.push((id, drawn));
         }
     }
-    let taught = preached(world, old, prophet, &network);
+    let mut taught = preached(world, old, prophet, &network);
+    nobility::take_a_view(world, &mut taught, world.sim(prophet).norms[culture::HIERARCHY]);
     let taboo = if world.belief_rng.gen_bool(KEEPS_TABOO) { old.taboo } else { fresh_taboo(world, Some(old.taboo)) };
     let tribe = world.tribe.id;
     let new = add(world, tribe, taboo, Some(old.id), taught);
@@ -883,7 +889,7 @@ fn preach(world: &mut World, prophet: SimId, old: &FaithInfo) {
         social::change_patron(world, prophet, None);
     }
     world.stats.belief.reforms += 1;
-    let text = format!("{} broke with the faith of the {} and began preaching a new way", person(prophet), people(tribe));
+    let text = format!("{} broke with the faith of the {} and began preaching a new way{}", person(prophet), people(tribe), nobility::teaching(world, new));
     world.chronicle(ChronicleKind::Tribe, 3, tribe, text);
 }
 
@@ -900,6 +906,11 @@ pub fn liberation_faith(world: &mut World, t: usize, founder: SimId, freed: bool
     let mut taught = first_tenets(world, customs);
     if freed {
         taught[culture::HEREDITARY] = Some(FREE_BORN);
+        if world.cfg.hierarchy {
+            taught[culture::HIERARCHY] = Some(nobility::FREED);
+        }
+    } else {
+        nobility::take_a_view(world, &mut taught, customs[culture::HIERARCHY]);
     }
     let taboo = fresh_taboo(world, old);
     let new = add(world, id, taboo, from, taught);
@@ -909,7 +920,7 @@ pub fn liberation_faith(world: &mut World, t: usize, founder: SimId, freed: bool
     world.tribes[t].faith = new;
     world.stats.belief.liberation_faiths += 1;
     let teaches = if freed { "that nobody is born a slave" } else { "of their years in the wild" };
-    let text = format!("{} gave the {} a faith of their own, which tells {teaches}", person(founder), people(id));
+    let text = format!("{} gave the {} a faith of their own, which tells {teaches}{}", person(founder), people(id), nobility::teaching(world, new).replace(", which", " and"));
     world.chronicle(ChronicleKind::Tribe, 2, id, text);
 }
 
