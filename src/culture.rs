@@ -2,7 +2,9 @@
 //!
 //! A tribe has customs (how far men may take several wives; how far work is
 //! split by sex; how fiercely it makes war; whom it spares; how much it values
-//! clever people), each 0 to 1. Every sim holds their own view of each custom,
+//! clever people, how much it honours its dead, how strictly it keeps its taboos,
+//! how devout it is, whether the children of slaves are slaves, and how far some
+//! are born above others), each 0 to 1. Every sim holds their own view of each custom,
 //! learned from their parents, drawn towards their patron's over time and bent
 //! by self-interest. A patronage network's preferred customs are its members'
 //! average view. The ruling network pulls the tribe's customs its way; without
@@ -16,8 +18,9 @@ use crate::sim::Sim;
 use crate::social::Factions;
 use crate::world::{Tribe, World};
 use rand::Rng;
+use rand_chacha::ChaCha8Rng;
 
-pub const COUNT: usize = 7;
+pub const COUNT: usize = 15;
 /// How far custom accepts a man taking more than one wife, 0 (strict monogamy) to 1.
 pub const POLYGYNY: usize = 0;
 /// How far work is split by sex, 0 (not at all) to 1: who fights, who hunts
@@ -33,12 +36,37 @@ pub const SPARE_CHILDREN: usize = 5;
 /// How much a tribe values its clever people: zeal in tinkering and crafting,
 /// teaching occasions, and store-backed materials for hungry tinkerers.
 pub const INNOVATION: usize = 6;
+/// How hard a tribe punishes crime: 0 lets it go, 1 kills for it (see `crime`).
+pub const HARSHNESS: usize = 7;
+/// How much spare land a tribe wants, and how far apart it spaces its births:
+/// 0 fills the land it has. Only held where `--no-restraint` is off.
+pub const RESTRAINT: usize = 8;
+/// How much people care for good food over plenty of it (see `diet`): at 1
+/// they would sooner hunt and herd, at 0 all food is alike. Only held where
+/// `--no-nutrition` is off.
+pub const RICH_FOOD: usize = 9;
+/// How much a tribe honours its dead, and the ground they lie in (see
+/// `ancestors`). Only held where `--no-ancestors` is off.
+pub const ANCESTORS: usize = 10;
+/// How strictly a tribe keeps off what its faith forbids it, and how much it
+/// gives to rites, priests and monuments (see `belief`). Only held where
+/// `--no-belief` is off.
+pub const TABOO: usize = 11;
+pub const FAITH: usize = 12;
+/// How readily a tribe holds that a slave's child is a slave too: the chance
+/// that one born to a slave is bound at birth (see `bondage`). Only held where
+/// `--no-bondage` is off.
+pub const HEREDITARY: usize = 13;
+/// How far people hold that some are born above others, 0 (all free folk are
+/// equal) to 1 (blood is everything; see `nobility`). Only held where
+/// `--no-hierarchy` is off.
+pub const HIERARCHY: usize = 14;
 
 /// How much each custom matters in the tribe's politics. Marriage and work are
 /// everyday matters; the treatment of enemies seldom comes up.
-const WEIGHTS: Customs = [1.0, 1.0, 0.25, 0.25, 0.25, 0.25, 0.25];
+pub const WEIGHTS: Customs = [1.0, 1.0, 0.25, 0.25, 0.25, 0.25, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
 /// Names for reports and CSV columns.
-pub const NAMES: [&str; COUNT] = ["polygyny", "division", "ferocity", "spare_men", "spare_women", "spare_children", "innovation"];
+pub const NAMES: [&str; COUNT] = ["polygyny", "division", "ferocity", "spare_men", "spare_women", "spare_children", "innovation", "harshness", "restraint", "rich_food", "ancestors", "taboo", "faith", "hereditary", "hierarchy"];
 
 /// A set of views on each custom, or a tribe's customs.
 pub type Customs = [f32; COUNT];
@@ -54,6 +82,35 @@ const CONFORMITY: f32 = 0.01;
 /// view of the division of labour.
 const STANDING_INTEREST: f32 = 0.3;
 const STRENGTH_INTEREST: f32 = 0.3;
+/// How much harsher people are who have a store or granary to lose, and how much milder
+/// those with a full record of offences.
+const OWNER_INTEREST: f32 = 0.2;
+const OFFENDER_INTEREST: f32 = 0.5;
+/// Store at which half of that interest shows.
+const OWNER_HALF: f32 = 5.0;
+/// How much more those who live on poor food want better.
+const POOR_FARE_INTEREST: f32 = 0.3;
+/// How much more the old, who will be ancestors soon, want the dead honoured,
+/// and those with fields to pass on; and how much less the hungry do.
+const ELDER_INTEREST: f32 = 0.4;
+const HEIRLOOM_INTEREST: f32 = 0.2;
+const HUNGRY_INTEREST: f32 = 0.5;
+/// How much more priests want their people devout, and the old; and how much
+/// less the hungry care for that, and for what is forbidden.
+const PRIEST_INTEREST: f32 = 0.5;
+const PIOUS_OLD_AGE: f32 = 0.2;
+const FAMINE_DOUBTS: f32 = 0.3;
+const FAMINE_BREAKS: f32 = 0.6;
+/// How much more those who own slaves want their children to be slaves as well,
+/// and how many they own when that shows in full; and how much less the bound
+/// want it, and those who own nobody and are this generous.
+const SLAVER_INTEREST: f32 = 0.25;
+const SLAVER_FULL: f32 = 4.0;
+const MILD_INTEREST: f32 = 0.2;
+const MILD: f32 = 60.0;
+/// Age in months from which that shows, and until it shows in full.
+const ELDER: f32 = 40.0 * 12.0;
+const ELDER_SPAN: f32 = 25.0 * 12.0;
 /// How much more a man without a wife wants the enemy's women spared.
 const BACHELOR_INTEREST: f32 = 0.2;
 /// Monthly pull of the ruling network on customs, and of consensus without a chief.
@@ -85,7 +142,9 @@ fn clamp(c: Customs) -> Customs {
 /// A newborn's views: their parents' average, or for founders their tribe's
 /// customs, with some noise. The less traditional the child (0..100), the
 /// further their views may stray from their parents'.
-pub fn inherited(parents: &[&Sim], tribe: Customs, tradition: f32, rng: &mut impl Rng) -> Customs {
+/// The later customs draw on streams of their own (`own`), so that
+/// without it (none) every other draw stays as it was.
+pub fn inherited(parents: &[&Sim], tribe: Customs, tradition: f32, rng: &mut impl Rng, own: [(&[usize], Option<&mut ChaCha8Rng>); 6]) -> Customs {
     let mut views = tribe;
     let spread = if parents.is_empty() { FOUNDER_SPREAD } else { MAX_STRAY * (1.0 - tradition / 100.0).clamp(0.0, 1.0) };
     if !parents.is_empty() {
@@ -93,7 +152,21 @@ pub fn inherited(parents: &[&Sim], tribe: Customs, tradition: f32, rng: &mut imp
             *v = parents.iter().map(|p| p.norms[k]).sum::<f32>() / parents.len() as f32;
         }
     }
-    clamp(views.map(|v| if spread > 0.0 { v + rng.gen_range(-spread..=spread) } else { v }))
+    if spread > 0.0 {
+        for v in &mut views[..RESTRAINT] {
+            *v += rng.gen_range(-spread..=spread);
+        }
+    }
+    for (customs, mut stream) in own {
+        for &custom in customs {
+            match &mut stream {
+                Some(own) if spread > 0.0 => views[custom] += own.gen_range(-spread..=spread),
+                Some(_) => {}
+                None => views[custom] = 0.0,
+            }
+        }
+    }
+    clamp(views)
 }
 
 /// How much more division of labour a woman wants per share of her usual work
@@ -104,9 +177,32 @@ const MOTHER_INTEREST: f32 = 0.6;
 /// A man of high standing gains from polygyny, a low one loses wives to it;
 /// a strong woman loses by being kept from hunting and fighting; one slowed by
 /// pregnancy or a baby gains when men take on the heavy work; a man without
-/// a wife may find one among the enemy's women if they live.
+/// a wife may find one among the enemy's women if they live. Whoever keeps a
+/// store wants thieves punished harder; a known offender, more gently. Those
+/// who eat poorly want better. The old and those with fields to pass on want the
+/// dead honoured; the hungry have other cares, and break taboos. Those who own
+/// slaves want to own their children; the bound and the generous do not. Those on
+/// top hold with rank, and those at the bottom don't.
 pub fn preference(sim: &Sim, standing: Option<f32>) -> Customs {
     let mut p = sim.norms;
+    let owned = sim.store + sim.grain + crate::herds::meat(&sim.herd);
+    p[HARSHNESS] += OWNER_INTEREST * owned / (owned + OWNER_HALF) - OFFENDER_INTEREST * sim.infamy;
+    p[RICH_FOOD] += POOR_FARE_INTEREST * (1.0 - crate::diet::nourished(sim.diet));
+    // In proportion: whoever cares nothing for the dead has no such reasons.
+    let (old, hungry) = (((sim.age as f32 - ELDER) / ELDER_SPAN).clamp(0.0, 1.0), sim.starvation.clamp(0.0, 1.0));
+    p[ANCESTORS] *= 1.0 + ELDER_INTEREST * old
+        + if sim.fields.is_empty() { 0.0 } else { HEIRLOOM_INTEREST }
+        - HUNGRY_INTEREST * hungry;
+    p[TABOO] *= 1.0 - FAMINE_BREAKS * hungry;
+    p[FAITH] *= 1.0 + PIOUS_OLD_AGE * old - FAMINE_DOUBTS * hungry
+        + if crate::specialists::is_priest(sim) { PRIEST_INTEREST } else { 0.0 };
+    // Where nobody is owned, everyone's view of it is 0 and stays there.
+    if sim.holds > 0 {
+        p[HEREDITARY] += SLAVER_INTEREST * (sim.holds as f32 / SLAVER_FULL).min(1.0);
+    } else if sim.bond.is_some() || sim.t(Trait::Generosity) >= MILD {
+        p[HEREDITARY] -= MILD_INTEREST;
+    }
+    p[HIERARCHY] *= crate::nobility::interest(sim);
     if sim.is_female() {
         p[DIVISION] -= STRENGTH_INTEREST * (sim.t(Trait::Strength) - 50.0) / 50.0;
         p[DIVISION] += MOTHER_INTEREST * (1.0 - sim.labour);
@@ -203,18 +299,7 @@ mod tests {
 
     #[test]
     fn pregnant_and_nursing_women_want_work_divided() {
-        let cfg = crate::world::Config {
-            capacity: 100.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 1,
-            years: 0,
-            election: crate::politics::ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-        };
+        let cfg = crate::world::Config { starting_population: 1, ..crate::world::Config::bare() };
         let mut w = World::new(cfg, 1);
         w.activate(0);
         let id = w.tribe.members[0];
@@ -230,10 +315,41 @@ mod tests {
     }
 
     #[test]
+    fn owners_want_hereditary_bondage_and_the_bound_and_the_generous_do_not() {
+        let cfg = crate::world::Config { founding_tribes: 4, starting_population: 10, years: 0, ..Default::default() };
+        let w = World::new(cfg.clone(), 1);
+        let held: Vec<f32> = w.tribes.iter().map(|t| t.customs[HEREDITARY]).collect();
+        assert!(held.iter().all(|v| (0.0..=1.0).contains(v)) && held.iter().any(|&v| v != held[0]));
+        let mut s = w.sims[0].clone();
+        s.norms = [0.5; COUNT];
+        s.traits.set(Trait::Generosity, 40.0);
+        let wants = |s: &Sim| preference(s, None)[HEREDITARY];
+        assert_eq!(wants(&s), 0.5);
+        s.holds = 1;
+        let one = wants(&s);
+        s.holds = 4;
+        let four = wants(&s);
+        s.holds = 40;
+        assert!(0.5 < one && one < four && (four - 0.75).abs() < 1e-6 && wants(&s) == four);
+        s.traits.set(Trait::Generosity, 90.0);
+        assert_eq!(wants(&s), four, "whatever they are like");
+        s.holds = 0;
+        assert!((wants(&s) - 0.3).abs() < 1e-6);
+        s.traits.set(Trait::Generosity, 40.0);
+        s.bond = Some(crate::bondage::Bond { kind: crate::bondage::Kind::Slave, holder: 1, owed: 0.0, since: 0 });
+        assert!((wants(&s) - 0.3).abs() < 1e-6);
+        // Nobody has a view of it where nobody is owned.
+        let off = World::new(crate::world::Config { bondage: false, ..cfg }, 1);
+        assert!(off.tribes.iter().all(|t| t.customs[HEREDITARY] == 0.0));
+        assert!(off.sims.iter().all(|s| s.norms[HEREDITARY] == 0.0 && wants(s) == 0.0));
+        assert!(off.faiths.iter().all(|f| f.tenets[HEREDITARY].is_none()));
+    }
+
+    #[test]
     fn concessions_and_gaps() {
-        let (a, b) = ([0.2, 0.9, 0.0, 0.5, 0.5, 0.5, 0.5], [0.5, 0.4, 1.0, 0.5, 0.5, 0.5, 0.5]);
+        let (a, b) = ([0.2, 0.9, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.5, 0.4, 1.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         assert!((gap(a, b) - 1.05).abs() < 1e-6, "war customs weigh a quarter as much");
-        let next = towards(a, [0.8, 0.85, 0.0, 0.5, 0.5, 0.5, 0.5]);
+        let next = towards(a, [0.8, 0.85, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         assert!((next[0] - 0.4).abs() < 1e-6, "at most one step");
         assert!((next[1] - 0.85).abs() < 1e-6, "no further than wanted");
     }

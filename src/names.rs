@@ -4,8 +4,10 @@
 //! Greek). A language takes part of its family's sounds and a few of its name
 //! endings; its members' names and the tribe's own name are made from it, so
 //! people of one tribe sound alike. A band that splits off takes the language
-//! with it and it drifts a little, so related tribes sound related; now and
-//! then a daughter band's speech shifts to a neighbouring family.
+//! with it and it drifts a little, so related tribes sound related. Only its
+//! people can carry it further than that (see `tongue`); where nobody keeps
+//! track of who speaks what, a daughter band's speech shifts to a neighbouring
+//! family now and then.
 
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -35,7 +37,10 @@ const KARTVELIAN: usize = 6;
 const BASQUE: usize = 7;
 const GREEK: usize = 8;
 
-pub const FAMILIES: [Family; 9] = [
+/// How many families there are.
+pub const FAMILY_COUNT: usize = 9;
+
+pub const FAMILIES: [Family; FAMILY_COUNT] = [
     Family {
         name: "Norse",
         onsets: &["b", "d", "f", "g", "h", "k", "l", "m", "n", "r", "s", "t", "th", "v", "sk", "st", "br", "fr", "gr", "hr", "thr", "sv", "bj"],
@@ -146,6 +151,15 @@ pub const FAMILIES: [Family; 9] = [
     },
 ];
 
+/// What a family of languages is called.
+pub fn family_name_of(family: usize) -> &'static str {
+    FAMILIES[family].name
+}
+
+/// Chance that a daughter band's speech shifts to a neighbouring family, where
+/// nobody keeps track of who speaks what (see `tongue`).
+const SHIFTS: f64 = 0.08;
+
 #[derive(Clone, Debug)]
 pub struct Language {
     /// Index into `FAMILIES`.
@@ -214,7 +228,7 @@ fn join(stem: &str, end: &str, link: &str) -> String {
 
 impl Language {
     pub fn random(rng: &mut impl Rng) -> Self {
-        Language::of_family(rng.gen_range(0..FAMILIES.len()), rng)
+        Language::of_family(crate::maths::pick(rng, FAMILIES.len()), rng)
     }
 
     /// A language from a family not in `taken`, while there are any left.
@@ -229,7 +243,7 @@ impl Language {
         }
     }
 
-    fn of_family(family: usize, rng: &mut impl Rng) -> Self {
+    pub(crate) fn of_family(family: usize, rng: &mut impl Rng) -> Self {
         let f = &FAMILIES[family];
         Language {
             family,
@@ -248,8 +262,13 @@ impl Language {
     /// family, sometimes a name ending; rarely the band's speech shifts to a
     /// neighbouring family, keeping its old tribe-name ending for a while.
     pub fn drift(&self, rng: &mut impl Rng) -> Self {
+        self.drift_with(SHIFTS, rng)
+    }
+
+    /// The same, with this chance that it shifts to a neighbouring family.
+    pub fn drift_with(&self, shift: f64, rng: &mut impl Rng) -> Self {
         let f = &FAMILIES[self.family];
-        if rng.gen_bool(0.08) {
+        if rng.gen_bool(shift) {
             let new_family = *f.neighbours.choose(rng).expect("families have neighbours");
             let mut lang = Language::of_family(new_family, rng);
             let kept = (self.onsets.len() / 2).max(1);
@@ -266,7 +285,7 @@ impl Language {
         fn swap(list: &mut Vec<&'static str>, pool: &'static [&'static str], rng: &mut impl Rng) {
             let new = *pool.choose(rng).expect("non-empty");
             if !list.contains(&new) && !list.is_empty() {
-                let i = rng.gen_range(0..list.len());
+                let i = crate::maths::pick(rng, list.len());
                 list[i] = new;
             }
         }
@@ -333,7 +352,7 @@ impl Language {
 
     pub fn tribe_name(&self, rng: &mut impl Rng) -> String {
         loop {
-            let stem = self.stem(rng.gen_range(1..=2), rng);
+            let stem = self.stem(1 + crate::maths::pick(rng, 2), rng);
             let name = join(&stem, self.tribe_end, self.link(rng));
             if (4..=13).contains(&name.len()) {
                 return capitalize(&name);
@@ -342,7 +361,7 @@ impl Language {
     }
 
     pub fn family_name(&self) -> &'static str {
-        FAMILIES[self.family].name
+        family_name_of(self.family)
     }
 }
 

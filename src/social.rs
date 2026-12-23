@@ -9,9 +9,14 @@
 //! surplus food down. Patrons are judged by their strength, generosity,
 //! prestige, and how well their current clients are doing.
 
+use crate::bondage;
 use crate::genes::Trait;
 use crate::sim::{Sim, SimId};
+use crate::specialists;
+use crate::tongue;
+use crate::warbands;
 use crate::world::{Tribe, World};
+use crate::writing;
 use rand::Rng;
 use rand::seq::SliceRandom;
 use std::collections::HashSet;
@@ -36,17 +41,20 @@ const MAX_CHAIN: usize = 10_000;
 /// Living adult parents, children, siblings and partner (in any tribe).
 pub fn kin_of(world: &World, id: SimId) -> Vec<SimId> {
     let s = world.sim(id);
-    let mut kin: Vec<SimId> =
-        s.mother.into_iter().chain(s.father).chain(s.partner).chain(s.wives.iter().copied()).chain(s.children.iter().copied()).collect();
+    let here = |k: &SimId| {
+        let k = world.sim(*k);
+        k.alive && k.is_adult()
+    };
+    let mut kin: Vec<SimId> = Vec::new();
+    kin.extend([s.mother, s.father, s.partner].into_iter().flatten().filter(here));
+    kin.extend(s.wives.iter().chain(&s.children).copied().filter(here));
+    // A man and the concubines he keeps.
+    kin.extend(s.concubine_of.iter().chain(&s.concubines).copied().filter(here));
     if let Some(m) = s.mother {
-        kin.extend(world.sim(m).children.iter().copied().filter(|&c| c != id));
+        kin.extend(world.sim(m).children.iter().copied().filter(|&c| c != id).filter(here));
     }
     kin.sort_unstable();
     kin.dedup();
-    kin.retain(|&k| {
-        let k = world.sim(k);
-        k.alive && k.is_adult()
-    });
     kin
 }
 
@@ -57,6 +65,8 @@ pub fn close_kin(a: &Sim, b: &Sim) -> bool {
         || b.father == Some(a.id)
         || a.partner == Some(b.id)
         || b.partner == Some(a.id)
+        || a.concubine_of == Some(b.id)
+        || b.concubine_of == Some(a.id)
         || (a.mother.is_some() && a.mother == b.mother)
 }
 
@@ -93,8 +103,8 @@ pub fn kin_join_chance(world: &World, relative: &Sim) -> f32 {
 
 /// What a sim can be expected to add in a fight: their combat power, as far
 /// as custom lets them fight (see `culture::fights`).
-pub fn fighting_power(sim: &Sim, division: f32) -> f32 {
-    sim.combat_power() * crate::culture::fights(sim, division)
+pub fn fighting_power(world: &World, sim: &Sim, division: f32) -> f32 {
+    sim.combat_power(world) * crate::culture::fights(sim, division)
 }
 
 /// Chance a client turns out for their patron.
@@ -182,6 +192,9 @@ pub struct Factions {
     /// Combat power a sim can expect to field: their own plus each follower's,
     /// weighted by the chance the whole chain up to them turns out.
     pub expected: Vec<f32>,
+    /// Those who live by fighting, each with whoever feeds them for it (see
+    /// `specialists`). They always turn out for them, and for no other patron.
+    fighters: Vec<(u32, u32)>,
 }
 
 impl Factions {
@@ -215,7 +228,11 @@ impl Factions {
                 let month = world.month;
                 let s = world.sim_mut(id);
                 s.patron = None;
-                s.bound_until = s.bound_until.min(month);
+                // What becomes of someone with a holder is settled when the holder is
+                // buried, or at the end of the month (see `bondage`).
+                if s.bond.is_none() {
+                    s.bound_until = s.bound_until.min(month);
+                }
             }
         }
 
@@ -267,10 +284,31 @@ impl Factions {
             }
         }
         let division = world.tribe.customs[crate::culture::DIVISION];
-        let mut expected: Vec<f32> = adults.iter().map(|&id| fighting_power(world.sim(id), division)).collect();
+        // Those who fight in a warband count for more together.
+        let own = |s: &Sim| fighting_power(world, s, division) * warbands::expected_bonus(world, s);
+        let mut expected: Vec<f32> = adults.iter().map(|&id| own(world.sim(id))).collect();
+        let mut fighters = Vec::new();
+        for (i, &id) in adults.iter().enumerate() {
+            let s = world.sim(id);
+            let Some(employer) = s.retainer_of.filter(|_| specialists::is_fighter(s)) else { continue };
+            if employer != id && pos[employer as usize] != NONE {
+                fighters.push((i as u32, pos[employer as usize]));
+            }
+        }
+        for &(i, employer) in &fighters {
+            if !world.sim(adults[i as usize]).sits_out {
+                let s = world.sim(adults[i as usize]);
+                expected[employer as usize] += s.combat_power(world) * warbands::expected_bonus(world, s);
+            }
+        }
         for &i in order.iter().rev() {
             if patron[i] != NONE {
-                let share = turnout(world, world.sim(adults[i])) * expected[i];
+                let sent = if fighters.iter().any(|x| x.0 as usize == i) {
+                    (expected[i] - own(world.sim(adults[i]))).max(0.0)
+                } else {
+                    expected[i]
+                };
+                let share = turnout(world, world.sim(adults[i])) * sent;
                 expected[patron[i] as usize] += share;
             }
         }
@@ -285,7 +323,7 @@ impl Factions {
             })
             .collect();
 
-        Factions { adults, pos, patron, client_start, client_list, root, expected }
+        Factions { adults, pos, patron, client_start, client_list, root, expected, fighters }
     }
 
     /// Hand the scratch table back, cleared.
@@ -314,6 +352,48 @@ impl Factions {
         &self.client_list[self.client_start[i] as usize..self.client_start[i + 1] as usize]
     }
 
+    /// Whether `i` is a fighter fed by `employer`.
+    pub fn fights_for(&self, i: usize, employer: usize) -> bool {
+        self.fighters.contains(&(i as u32, employer as u32))
+    }
+
+    /// How much of what `i` can expect to field is people who live by fighting:
+    /// those they feed, those their followers would bring, and they themselves.
+    pub fn standing(&self, world: &World, i: usize) -> f32 {
+        let division = world.tribe.customs[crate::culture::DIVISION];
+        let power = |&(fighter, employer): &(u32, u32)| {
+            let s = world.sim(self.adults[fighter as usize]);
+            let together = warbands::expected_bonus(world, s);
+            if fighter as usize == i {
+                return fighting_power(world, s, division) * together;
+            }
+            // They come if everyone between their employer and `i` does.
+            if s.sits_out { 0.0 } else { self.comes(world, employer as usize, i) * s.combat_power(world) * together }
+        };
+        self.fighters.iter().map(power).sum()
+    }
+
+    /// Chance that `j` and everyone between them and `i` answer a call from `i`.
+    pub(crate) fn comes(&self, world: &World, mut j: usize, i: usize) -> f32 {
+        let mut comes = 1.0;
+        while j != i {
+            if self.patron[j] == NONE {
+                return 0.0;
+            }
+            comes *= turnout(world, world.sim(self.adults[j]));
+            j = self.patron[j] as usize;
+        }
+        comes
+    }
+
+    /// How much `i` can expect to field against another tribe: priests back
+    /// them in quarrels at home, but go to no war.
+    pub fn at_war(&self, world: &World, i: usize) -> f32 {
+        let division = world.tribe.customs[crate::culture::DIVISION];
+        let priests = (0..self.len()).filter(|&j| j != i && specialists::is_priest(world.sim(self.adults[j])));
+        self.expected[i] - priests.map(|j| self.comes(world, j, i) * fighting_power(world, world.sim(self.adults[j]), division)).sum::<f32>()
+    }
+
     /// `i` and everyone below them.
     pub fn following(&self, i: usize) -> Vec<usize> {
         let mut out = vec![i];
@@ -340,20 +420,28 @@ impl Factions {
 
     /// Rally a following for a fight: each client joins with a chance equal to
     /// their loyalty, and only if their own patron joined. Those in `skip` (and
-    /// those below them) won't come: they have their own side.
+    /// those below them) won't come: they have their own side. The fighters that
+    /// any of them feed always do, whoever they follow.
     pub fn rally(&self, world: &mut World, leader: usize, skip: &[usize]) -> Vec<SimId> {
         let mut allies = Vec::new();
         let mut stack = vec![leader];
         while let Some(i) = stack.pop() {
+            for &(fighter, employer) in &self.fighters {
+                let id = self.adults[fighter as usize];
+                if employer as usize == i && !skip.contains(&(fighter as usize)) && fighter as usize != leader && !world.sim(id).sits_out {
+                    allies.push(id);
+                }
+            }
             for &c in self.clients(i) {
                 let c = c as usize;
-                if skip.contains(&c) {
+                // Nobody arms those they hold.
+                if skip.contains(&c) || world.sim(self.adults[c]).bond.is_some() {
                     continue;
                 }
                 let chance = turnout(world, world.sim(self.adults[c])) as f64;
                 if world.rng.gen_bool(chance.clamp(0.0, 1.0)) {
                     // Someone sitting out still sends her people.
-                    if !world.sim(self.adults[c]).sits_out {
+                    if !world.sim(self.adults[c]).sits_out && self.fighters.iter().all(|x| x.0 as usize != c) {
                         allies.push(self.adults[c]);
                     }
                     stack.push(c);
@@ -384,7 +472,7 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
         let welfare = 1.0 / (1.0 + hunger);
         // A well-stocked network store is security; an empty one is a warning.
         let reserves = 1.0 + p.store / (p.store + STORE_HALF);
-        f.expected[i] * chief_bonus * (0.5 + p.t(Trait::Generosity) / 100.0) * attention * (1.0 + renown(p)) * welfare * reserves
+        f.expected[i] * chief_bonus * (0.5 + p.t(Trait::Generosity) / 100.0) * attention * (1.0 + renown(p)) * welfare * reserves * specialists::appeal(p)
     };
     for i in 0..f.len() {
         let id = f.adults[i];
@@ -405,12 +493,12 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
         let own = f.expected[i];
         let score = |world: &World, j: usize| {
             let kin = close_kin(world.sim(id), world.sim(f.adults[j]));
-            standing(world, j) * if kin { 1.0 + 2.0 * my_kin_bias } else { 1.0 }
+            standing(world, j) * if kin { 1.0 + 2.0 * my_kin_bias } else { 1.0 } * tongue::own_kind(world, id, f.adults[j])
         };
 
         let mut options: Vec<usize> = kin_of(world, id).into_iter().filter_map(|k| f.pos_of(k)).collect();
         for _ in 0..ACQUAINTANCES {
-            options.push(world.rng.gen_range(0..f.len()));
+            options.push(crate::maths::pick(&mut world.rng, f.len()));
         }
         let current = my_patron.and_then(|p| f.pos_of(p));
         let stickiness = 1.0 + my_loyalty / 100.0;
@@ -420,7 +508,7 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
                 continue;
             }
             let s = score(world, j);
-            if best.is_none_or(|(_, b)| s > b) {
+            if best.is_none_or(|(_, b)| s > b) && !crate::crime::shuns(world, f.adults[j], id) {
                 best = Some((j, s));
             }
         }
@@ -444,12 +532,21 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
 pub fn change_patron(world: &mut World, id: SimId, patron: Option<SimId>) {
     let old_leader = leader_of(world, id);
     let was_leader = old_leader == id;
+    let creditor = writing::creditor(world, id);
     world.sim_mut(id).patron = patron;
     let new_leader = leader_of(world, id);
-    let sim = world.sim_mut(id);
-    if !was_leader && new_leader != old_leader && sim.debt > 0.0 {
+    if !was_leader && new_leader != old_leader && world.sim(id).debt > 0.0 {
+        let owed = world.sim(id).debt;
+        writing::recover(world, id, creditor.or(Some(old_leader)));
+        let written = world.cfg.writing;
+        let sim = world.sim_mut(id);
         let lost = std::mem::take(&mut sim.debt);
-        sim.credit = 0.0;
+        // Whoever pays some of it is trusted that much more than one who pays none.
+        if !written {
+            sim.credit = 0.0;
+        } else if lost > writing::DUST {
+            sim.credit *= 1.0 - lost / owed;
+        }
         world.stats.defaulted += lost;
     }
     if was_leader && new_leader != id {
@@ -459,7 +556,7 @@ pub fn change_patron(world: &mut World, id: SimId, patron: Option<SimId>) {
 }
 
 /// Following `patron` would put `id` above themselves in the chain.
-fn would_cycle(world: &World, id: SimId, patron: SimId) -> bool {
+pub(crate) fn would_cycle(world: &World, id: SimId, patron: SimId) -> bool {
     let mut p = Some(patron);
     for _ in 0..MAX_CHAIN {
         match p {
@@ -487,7 +584,10 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     let id = world.next_tribe_id;
     world.next_tribe_id += 1;
     let mut tribe = Tribe::new(id, world.tribe.election);
-    tribe.language = world.tribe.language.drift(&mut world.rng);
+    let going: Vec<SimId> = members.iter().copied().filter(|m| leaving.contains(m)).collect();
+    let spoken = world.tribe.language.clone();
+    // Those who part in the wild go by the old speech until they have land.
+    tribe.language = if world.tribe.outcast.is_some() { tongue::daughter(world, &spoken, &[]) } else { tongue::daughter(world, &spoken, &going) };
     // The band lives by the customs its network wanted. A challenger who is not
     // a network root has no network preference entry, so use the mean
     // preference of the adults leaving.
@@ -511,10 +611,13 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     };
     crate::culture::set(&mut tribe, wanted);
     tribe.name = world.name_tribe(&tribe.language);
+    // They have known the same plenty, but have yet to follow a chief of their own.
+    tribe.surplus = world.tribe.surplus;
     let parcels = ((world.tribe.cells.len() as f32 * share).round() as usize).max(1);
     tribe.founding = Some((world.tribe.id, parcels));
-    tribe.members = members.iter().copied().filter(|m| leaving.contains(m)).collect();
+    tribe.members = going;
     world.tribe.members.retain(|m| !leaving.contains(m));
+    crate::belief::part_ways(world, &mut tribe);
 
     // Patron ties across the new border lapse.
     for &m in &world.tribe.members.clone() {
@@ -554,10 +657,20 @@ fn departing(world: &World, f: &Factions, leaders: &[usize]) -> (HashSet<SimId>,
     }
     while let Some(a) = queue.pop() {
         for p in crate::marriage::spouses(world.sim(a)) {
+            // Slaves go where whoever holds them does, not where their spouse goes.
+            if world.sim(a).bond.is_some() && world.sim(p).bond.is_some() {
+                continue;
+            }
             if Some(p) == world.tribe.chief || !world.sim(p).alive {
                 divorces.push((a, p));
             } else if leaving.insert(p) {
                 queue.push(p);
+            }
+        }
+        // Whoever they hold has no say in it.
+        for h in bondage::held_by(world, a) {
+            if world.tribe.members.contains(&h) && leaving.insert(h) {
+                queue.push(h);
             }
         }
     }
@@ -565,7 +678,7 @@ fn departing(world: &World, f: &Factions, leaders: &[usize]) -> (HashSet<SimId>,
     let members = &world.tribe.members;
     for &m in members {
         let s = world.sim(m);
-        if s.is_adult() || leaving.contains(&m) {
+        if s.is_adult() || s.bond.is_some() || leaving.contains(&m) {
             continue;
         }
         let mother_here = s.mother.is_some_and(|mo| world.sim(mo).alive && members.contains(&mo));
@@ -578,7 +691,21 @@ fn departing(world: &World, f: &Factions, leaders: &[usize]) -> (HashSet<SimId>,
             leaving.insert(m);
         }
     }
+    // Which may part them.
+    for &m in members {
+        for p in crate::marriage::spouses(world.sim(m)) {
+            if leaving.contains(&m) && !leaving.contains(&p) && world.sim(m).bond.is_some() && world.sim(p).bond.is_some() {
+                divorces.push((m, p));
+            }
+        }
+    }
     (leaving, divorces)
+}
+
+/// Everyone in the tribe who would leave with `leaders`, in the order of its members.
+pub(crate) fn leaving(world: &World, f: &Factions, leaders: &[usize]) -> Vec<SimId> {
+    let (leaving, _) = departing(world, f, leaders);
+    world.tribe.members.iter().copied().filter(|m| leaving.contains(m)).collect()
 }
 
 /// Living adults who would leave with `leaders`, and those who would stay.
@@ -594,6 +721,9 @@ pub fn split_adult_counts(world: &World, f: &Factions, leaders: &[usize]) -> (us
     (leave, stay)
 }
 
+/// Adults who can all know one another: a tribe of about 150, children included.
+const KNOWN_ADULTS: f32 = 60.0;
+
 /// Close relatives a sim needs in the tribe to count as fully embedded in kin.
 const KIN_SATURATION: f32 = 4.0;
 
@@ -604,6 +734,9 @@ const KIN_SATURATION: f32 = 4.0;
 ///   set of factions linked by patronage and marriage alliances;
 /// - the adults' average loyalty;
 /// - discord: grievance among faction leaders, weighted by faction size.
+///
+/// A people with a monument of their faith can be larger before they are
+/// strangers to each other, and rites and priests bind them a little more.
 pub fn cohesion(world: &World, f: &Factions) -> f32 {
     let n = f.len();
     if n == 0 {
@@ -645,7 +778,10 @@ pub fn cohesion(world: &World, f: &Factions) -> f32 {
         .sum::<f32>()
         / n as f32;
 
-    (0.35 * kin_density + 0.35 * integration + 0.3 * loyalty - 0.3 * discord).clamp(0.0, 1.0)
+    // Nobody can know everyone in a big tribe, and strangers owe each other little.
+    let circle = KNOWN_ADULTS * crate::belief::gathers(world);
+    let known = if world.cfg.breakups { (circle / n as f32).min(1.0).sqrt() } else { 1.0 };
+    (((0.35 * kin_density + 0.35 * integration + 0.3 * loyalty - 0.3 * discord) * known + crate::belief::bonds(world, &f.adults)) * crate::nobility::together(world, &world.tribe)).clamp(0.0, 1.0)
 }
 
 /// Pick `k` distinct items at random (or all of them).
@@ -656,23 +792,11 @@ pub fn sample<T: Copy>(items: &[T], k: usize, rng: &mut impl Rng) -> Vec<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::politics::ElectionMethod;
     use crate::sim::ages;
     use crate::world::Config;
 
     fn world(population: u32) -> World {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 8,
-            founding_tribes: 1,
-            starting_population: population,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: true,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-        };
+        let cfg = Config { grid: 8, starting_population: population, challenges: true, ..Config::bare() };
         let mut w = World::new(cfg, 3);
         w.activate(0);
         w.tribe.customs[crate::culture::DIVISION] = 0.0;
@@ -692,7 +816,7 @@ mod tests {
         assert_eq!(f.root[p3] as usize, p3);
         assert!(f.is_below(p2, p0));
         assert_eq!(f.following(p0).len(), 3);
-        assert!(f.expected[p0] > w.sim(m[0]).combat_power());
+        assert!(f.expected[p0] > w.sim(m[0]).combat_power(&w));
         assert!(f.expected[p0] > f.expected[p1]);
         f.release(&mut w);
         assert!(would_cycle(&w, m[0], m[2]), "m0 following m2 would make a loop");

@@ -15,7 +15,7 @@ Fifteen traits:
 
 | Trait | Effect |
 | --- | --- |
-| `food_skill` | Food gathered per month |
+| `intelligence` | Knowing the land and what it offers (all foraging effort, and aptitude at small game and plants); how fast practice builds skill (0.5x to 1.5x); picking up techniques from others; keeping records; being taken on as an apprentice; with `inventiveness`, the odds that tinkering ends in a breakthrough |
 | `attractiveness` | Mate choice; appeal in votes |
 | `libido` | Lowers how picky a sim is about partners; the couple's libido raises the chance to conceive |
 | `strength` | Hunting (more food); duel damage; combat power. Costs food (metabolism) |
@@ -27,9 +27,11 @@ Fifteen traits:
 | `parental_investment` | Food held back for one's own children; spacing between births |
 | `fertility` | Chance to conceive (0.5x to 1.5x), but a faster-ageing body |
 | `kin_preference` | Favour relatives as patrons, in votes, in fights and in sharing; kin-first chiefs; less teaching of outsiders and less welcome for refugees; a kin-centred tribe attacks related tribes less, and fights them more gently and strangers more fiercely, and a relative among the attackers may save a defeated person |
-| `inventiveness` | Tinkering (time and food) for a tiny chance of inventing a technique; picking up techniques from others |
+| `inventiveness` | How often a sim tinkers (time and food) and, averaged with `intelligence`, the tiny chance of inventing a technique: original breakthroughs, not learning what others know |
 | `tradition` | How closely a child's views of the customs keep to their parents': at 0 they stray by up to ±0.3, at 100 not at all |
 | `dimorphism` | Expressed only in men: +0.4 strength per point. Women carry and pass it on |
+
+Apart from these, a single gene decides who can drink milk as an adult (see Herding).
 
 Each trait is controlled by 4 genes with two alleles each (one from each parent).
 The trait value is the sum of the alleles, scaled to 0–100. A child gets one
@@ -47,13 +49,14 @@ The Python version gave children the *average* of their parents' genes. That
 blending wipes out variation within a few generations, which is why every sim
 ended up with identical stats. Mendelian inheritance keeps variation alive.
 
-## Hunter-gatherers on a land grid
+## A land grid
 
-The model is pitched at hunter-gatherer bands for now; agriculture comes later.
+Everyone starts out as a hunter-gatherer; farming has to be invented (see Farming).
 
-The land is a `--grid` × `--grid` square of parcels. Each parcel has a
+The land is `--grid` × `--grid` parcels: hexes with terrain on them (see
+Terrain, hex map and rivers), or with `--no-terrain` plain squares. Each parcel has a
 **fertility** (smoothed noise, so good and poor land come in patches, normalised
-so the average parcel is 1) and each year a **weather** factor. Weather comes
+so the average parcel of land is 1) and each year a **weather** factor. Weather comes
 in regions about 4 parcels across: each year draws a regional anomaly of up to
 ±35% (a coarse random field, interpolated) plus ±10% local noise, and 40% of
 last year's anomaly carries over, so droughts can last several years. Nearby
@@ -74,6 +77,1009 @@ Each founding tribe settles a fertile parcel and enough land around it to feed
   its numbers. Relations between the two start at neutral.
 - A tribe that dies out leaves its parcels open.
 
+## Terrain, hex map and rivers
+
+**The grid.** By default the map is `--grid` × `--grid` pointy-top hexes, odd
+rows shifted half a hex to the right (odd-r), 18 to a side if not given. It is
+96,000 m across, about the size of Cyprus, so a hex is `96,000 / grid` metres
+wide (`parcel_meters`; 5.3 km at 18) and covers `width² × 0.866` km² (about
+24.6). Each has six neighbours. Steps between parcels (`Land::distance`) are the
+shortest way over land (`land_dist`): the sea is out of reach, and so is
+anything on the far side of it. `hex_distance` is the count as the crow flies.
+`--no-terrain` gives the flat map of squares from before, 12 × 12 if `--grid` is
+not given, with no sea, rivers, mountains, boats or water mills.
+
+**Making a map** (`terrain.rs`) draws from its own random stream
+(`TERRAIN_STREAM`). The sea covers about 23% of the map. Of the land about 10%
+is mountain, 10% desert, 14% hills, 22.5% forest and the rest plains. A ridge
+with a pass or two of hills crosses the middle of the mainland, the desert lies
+in its rain shadow, and woods grow in clusters. A map 12 to 15 to a side has one
+island in a corner, and one of 16 or more has one or two, each of at least 16
+parcels, behind a strait one parcel wide and here and there two. Smaller maps
+have none. Up to 100 maps are tried for one with every share
+within 2.1 points, 9% to 17% of the land on a river, and no land cut off but the
+islands; maps under 12 take the first.
+
+**Capacity.** `--capacity` is shared over the land alone: the sea has no
+fertility, wild food or grass. Riverbanks are 1.1x as fertile, before fertility
+is normalised to average 1 over the land. Wild food is rescaled too, so the kind
+of ground moves it around without changing the map's total. Crops and pasture
+are not rescaled.
+
+| Ground | Wild food: big game / small game and fish / plants | Crops | Pasture: goats / cattle | Step | Defence |
+| --- | --- | --- | --- | --- | --- |
+| plains | 1 / 1 / 1 | 1.15 | 1.2 / 1.2 | 1 | 1 |
+| forest | 1.35 / 1 / 1.3 | 0.85 | 1 / 1 | 1 | 1 |
+| hills | 1.1 / 1 / 0.85 | 0.75 | 1.2 / 1.2 | 1.2 | 1.15 |
+| mountain | 0.85 / 0.85 / 0.4 | 0.2 | 1.1 / 1.1 | 1.8 | 1.3 |
+| desert | 0.45 / 0.45 / 0.3 | 0.25 (0.85 on a river) | 1.3 / 0.5 | 1.6 | 1 |
+| sea | none | none | none | 1.2, in boats only | |
+
+The wild food figures are multipliers on the parcel's mix before rescaling.
+Small game and fish are 1.4x as plentiful on a coast, or else 1.35x on a river.
+Wild grain is 1.4x as likely to rank among the quarter of land parcels that have
+it on a river, or else 1.2x on the plains. Grass in the mountains swings ±90%
+with the seasons.
+
+**Farming** is more intensive than on squares. A plot takes the place of a
+quarter as much wild food (`HEX_PER_PLOT`: 0.0625 people, not 0.25) and yields
+1.3x as much (`HEX_HARVEST`). Up to 75% of a plains hex can be cleared, and of a
+forest, hills or desert hex on a river; elsewhere 60%.
+
+**Rivers** run along the edges between hexes, not through them (`river_edge`),
+from the hills or mountains down to the sea: one on the mainland, or with a 75%
+chance two on a map of 16 or more. A parcel with a river on any side is a
+riverbank:
+
+- it is 1.1x as fertile, and its crops yield another 1.45x (a desert there
+  counts as 0.85 first);
+- it has more fish (above), and only 85% of the waste left there stays;
+- a step along the bank costs at most 0.65, or 0.55 with boats, and a load loses
+  0.75x as much;
+- wading across adds 0.45 to a step and makes a load lose 1.25x as much;
+- defenders are 1.25x as strong (`RIVER_LINE`) if every shortest way to them
+  ends by wading. A bridge or a way round by dry land or sea takes this away.
+
+**Bridges** (`bridge_edge`) need trade to be on. Each month a tribe with a grown
+member who knows fortifications, or with a mason, looks for the busiest river
+edge by its land that has at least a track on one bank and no bridge on either
+(two tracks before one), among those for which three fit, unstarved adults are
+camped within 2 steps. They build it with a 6% chance (9% with a mason), at 0.2 months of food each. A step over a
+bridge costs at most 0.85 and loses the usual amount. A bridge on land nobody
+owns, with little wear on both banks (under 0.05), falls with a chance of 1 in
+60 a month, half that if a tribe with a mason holds land beside it.
+
+**Water mills** take the advanced technique of the same name (see Technology),
+so `--no-advanced-tech` or `--no-camps` leaves them out. Someone camped on a
+riverbank whose tribe knows how gives up to 30% of their free time to the mill
+there, if they are fed well enough to train and are not a specialist, bound or
+an outcast. It takes 8 work-months (fewer with a mason), at the same food cost
+per month as training. A finished mill takes 0.05 of a month to keep up. It
+stops as soon as a month passes without that, and loses 0.008 a month (half on
+land of a tribe with a mason) until seen to; below 0.25, finishing it again
+counts as building a new one. A household camped by a working mill needs 0.75x
+the labour for its plots and gets 1.2x the grain.
+
+**Boats** are a technique that only exists on a terrain map. A tribe **sails**
+when at least 2 of its adults, and at least 15% of them, know it. With boats,
+people cross 1 or 2 parcels of sea from coast to coast (`sea_links`), to another
+landmass or a long way round: they claim land there (rated 0.8x), trade, raid,
+fight and intermarry, and camps count the way over water if it is shorter. No
+way by boat, for goods or for camps (`boat_distance`), crosses more than 2
+parcels of sea in a row. Tribes facing each other across a strait are neighbours
+if either sails. Trade, attacks and claims need boats of one's own; tribute owed
+over the sea waits for them. But either side's boats ferry people: when one
+sails, migrants, brides, exiles and specialists cross to or from the other. A
+war party also needs boats if there is sea between the camp its leader sets out
+from and where it strikes, whatever other land the tribe holds. In a tribe
+without boats nobody moves camp over the water to follow a patron, spouse, holder
+or parent, except a child with its mother, or someone ferried to a tribe that
+has no land on their side. Sickness passes between gift partners in tribes on
+opposite shores only while one of the two sails. When an island people and the
+mainland are first in touch this way, the annals record that the founding lines
+have met.
+
+**The mountains are cold.** Someone camped there with no garment eats 1.18x as
+much (`MOUNTAIN_COLD`). Unless 40% of a tribe's adults are clothed, mountain
+ground looks a quarter as good to it for claims and camps. A tribe also weighs
+how good new ground is for crops once those with fields to their name number at
+least 20% of its adults.
+
+**High ground.** Defenders fight 1.15x as well in the hills and 1.3x in the
+mountains, on top of home advantage, palisades and any river line. In a fight
+for one parcel it is that parcel's ground that counts. Those caught
+in an ambush get no such help.
+
+**Founding.** Tribes never start on sea or mountain, and in a desert only by a
+river. They take good ground far apart, and with three or more tribes one starts
+on an island that has at least 16 parcels, if there is one.
+
+`World::stats.terrain` counts journeys, attacks, claims, settling bands and
+freed peoples that went over the sea, first contacts and the year of the first,
+person-months of mountain cold, and bridges and mills built. The report has a
+**Terrain** section (the living by the ground they camp on, with its area,
+density and ways of life, riverbanks and islands besides) and a summary line with
+the map's size and these counts, and the bridges standing and mills working.
+
+## Wild food that runs out
+
+A parcel's wild food is made up of **big game**, **small game and fish**, and
+**plants**, about 30%, 25% and 45% on average, in a mix that varies from place to place. Each
+source has a stock, from 0 to 1, that shrinks with what is taken and grows back:
+
+| Source | Growth a month when scarce | On offer when untouched |
+| --- | --- | --- |
+| big game | 2.5% | 3.5x what it can keep giving |
+| small game and fish | 8% | 9x |
+| plants | 20% | 8x |
+
+A stock yields the most when about half full, and then what a parcel gives adds up to its
+`fertility x weather` as above. Taken below that, it gives less for years:
+plants recover in a couple of years, herds in decades. 1% of the difference between
+neighbouring parcels wanders across each month. A tribe on
+depleted land counts as more crowded, and range shifts, claims and fights over
+land go by what a parcel is worth now.
+
+**Picked over**: the ripe plants and small game around a camp run out within
+weeks, long before the stocks do. Taking a whole month's offer from a parcel
+strips it, a part strips that much of what was left, and 15% of what is missing
+is back each month. So people never find the full 8 or 9 times day to day, but
+a camp that moves to fresh ground does. Big game has only its slow stock.
+
+**Splitting the month**: everyone divides their foraging time between the three by
+the square of how well each has paid lately, times how good they are at it, times
+custom. Strength and dexterity help with big game, dexterity and intelligence with
+small game, intelligence with plants. Division of labour turns men towards big game
+and women towards plants. Each tool serves one source, where it helps twice as
+much as listed under Technology: spear-throwers and bows for big game, nets and
+cordage for small game, grinding stones for plants. So better hunters and better
+weapons bring in more, until the herds are gone.
+
+**Wild grain** grows on a quarter of the parcels and makes up half the plant food
+there. In the three months it is ripe, adults who know the grinding stone put it in their own
+granary, where it lasts like harvested grain (see Farming) and can serve as wild
+seed. Farming households eat theirs fresh, to keep it out of their seed.
+
+`--no-depletion` turns all this off: the land then yields the same however hard it is
+foraged, as described under Food.
+
+## Camps
+
+A tribe lives in one or more camps, each on one of its parcels. Everyone
+belongs to one: children camp with whoever raises them, wives with their
+husbands, and a newcomer with their patron, parents or the chief.
+
+**Foraging**: people live off the ground around their own camp. A parcel is
+about 5 km across (8 km with `--no-terrain`), so gatherers and trappers work mostly the one they camp on
+(a parcel 1 step out draws them 0.3 times as much, 2 steps 0.05 times, further
+not at all), while hunters stay out overnight and range up to 3 steps (0.7, 0.4
+and 0.2 times). The ground around a camp is soon picked over, and camps near each other
+get in each other's way.
+
+**Walking** costs time. The land's yield already allows for ordinary walking,
+so a camp on evenly good ground loses nothing. One whose surroundings are worn
+out loses the difference. A field more than 2 steps from camp gets less tending
+the further it is.
+
+**Splitting**: a camp with more people than the ground at and next to it feeds
+may split (20% a month outside the good season). A lieutenant leads their
+followers, spouses and if need be close kin, at most half the adults, to a spot
+away from the other camps. They stay in the tribe with the same patron.
+
+**Gathering**: in the fat season the tribe gathers. Camps that fit on one
+parcel's ground may join, and people of different camps meet freely. Any time
+of year, a camp of fewer than 3 adults joins the nearest one.
+
+**Moving**: once a month a camp's head compares what it can expect to eat here,
+wild food in reach, less what the tribe's other camps take of it, and crops,
+with parcels up to 3 steps away that no other camp is on.
+It moves if another looks at least 5% better and the gain over six months beats
+what moving costs: 7% of a month's foraging (2 days) for each step, and whatever food
+and grain people can't carry (3 each, less room for their goods). A camp that
+can expect 1.3 times what it needs doesn't look further. Nobody decides to
+settle. Plenty, nearby fields and large stores each make moving not worth it.
+In 48 runs of 300 years foraging camps move about 1.3 times a year, those
+with a few fields 0.6 times, and those that get over half their food from
+fields once in 20 years or more. Moving keeps about as many people alive as
+foraging the whole territory evenly did, and leaves more wild food standing.
+
+**Distance**:
+
+- A camp shares food among its own: each follows the furthest of their patrons
+  who camps with them, and the chief's relief reaches the chief's camp.
+- Tribute is harder to collect the further off a camp is (divided by 1.1 for
+  each step past the first).
+- A raid falls on one camp, the best stocked, animals included. Outside the good season those
+  elsewhere turn out less, the further off the fewer.
+- Thieves, witnesses, suspects and teachers are found within 2 steps. Matches
+  are mostly within a camp (a man meets women elsewhere 10% of months), and
+  outside the good season so are challenges to a boss.
+- Patrons can be chosen anywhere in the tribe, and farmers anywhere are asked
+  for advice and seed: people met at the gathering.
+
+**The chief's reach**: the chief judges people in every camp. When a punishment
+(beating, exile or death) comes from another camp, the head of the accused's
+camp may set it aside, more readily when far off, strong or aggrieved. What was
+taken goes back regardless. The judge may fight it out, if ambitious enough and
+stronger. A head who has set aside enough of the chief's word lately (about
+three beatings' worth) takes the camp out of the tribe as a new one, if at
+least 4 adults go and 4 stay.
+
+**Fortifications**: a camp whose people know fortifications can raise a
+palisade on its parcel in free time. At full strength it adds 30% to the
+defending fighters' power when their camp is raided, and in fights over land
+or conquests according to where the defenders are camped. A camp that moves
+leaves its palisade behind on the old parcel, and the wall weathers away
+without upkeep. Farming camps, with more free time and fields that hold them
+in place, fortify sooner and more strongly.
+
+`--no-camps` keeps each tribe together and forages its whole territory alike,
+and leaves out camp palisades, for comparison.
+Without camps there is no trade, and so no bandits either (see Trade, roads and
+markets).
+
+A camp that stays put and grows becomes a village, then a town, which changes
+how readily it splits and moves and how high its walls can go (see Settlements).
+
+## Settlements
+
+Nobody founds a town. A parcel's settlement is a **camp**, a **village** or a
+**town**, counted once a month after every tribe has had its turn, from everyone
+camped there, children included, of any tribe but outcasts.
+
+A camp is **settled** if at least a third of its adults live in households with
+fields or grain (their own or a partner's), or its wall is at half a palisade or
+more, or a finished monument stands on the parcel.
+
+| Change | When |
+| --- | --- |
+| camp → village | settled, with 25 people or more |
+| village → town | settled, with 50 or more |
+| town → village | fewer than 38, or no longer settled |
+| village → camp | fewer than 18, or no longer settled |
+
+It goes a step a month at most, except that with fewer than 18 people a town is
+a camp again at once. The gap between growing and shrinking keeps a settlement
+from flickering. A people's first village and first town are chronicled.
+
+**Holding together**:
+
+| | camp | settled camp | village | town |
+| --- | --- | --- | --- | --- |
+| people before some split off, next to what the ground feeds (see Camps) | 1x | 1.25x | 1.5x | 2x |
+| how much better another spot must look to move | 5% | 5% | 57.5% | 110% |
+
+The same room counts when camps join at the gathering: together they may number
+80% of it. The bar for moving is the usual 1.05 times what is at home, times 1,
+1.5 or 2.
+
+**What living together brings**:
+
+| | camp | village | town |
+| --- | --- | --- | --- |
+| chance to tinker, to teach and for a child's lesson | 1x | 1.4x | 2x |
+| strongest wall, next to a palisade | 1 | 1.4 | 2 |
+| grain lost to spoilage | 1x | 0.8x | 0.65x |
+| other stores lost | 1x | 0.85x | 0.75x |
+
+- **Walls**: past a full palisade, each further palisade's worth takes 8
+  work-months instead of 4. Defenders gain 30% per palisade, so 42% behind the
+  best village wall and 60% (1.6x) behind the best town wall. A wall stronger
+  than a palisade weathers 0.5% a month, half as fast. A settlement that shrinks
+  gets no more from its wall than its new size can man.
+- **Town workshops**: a smith in a town makes up to 4 light things a month
+  instead of 3 and gets 20% further with heavy gear. Each town a tribe holds
+  also adds one to the specialists it has the people for (see Specialists); what
+  each employer can keep and feed is unchanged.
+
+A camp on a village or town parcel is also a **market**, as is one on a road
+(see Trade, roads and markets).
+
+**Waste** is the filth of Sickness. Where more than 20 people of a tribe camp
+together, each leaves `1 + (n - 20) / 30` times as much, so twice as much at 50
+and the pile grows faster than the camp. Only those tied to the spot leave any.
+Fouled ground has a **foulness** of `filth / (filth + 150)`, 0 to 1, which:
+
+- raises the chance of everyday illness, by up to 6% a month as anywhere;
+- makes everyday sickness up to 1.75 times as deadly;
+- takes up to 25% of foraging, as clean water and firewood are further off.
+
+Crowding also helps epidemics: within a village someone ill passes it on 1.3
+times as readily, within a town 1.6 times.
+
+**Sanitation** (drains, wells and latrines) is a technique that needs granaries,
+thought of only by those who live in a village or town (see Technology). A
+settlement's drains run from 0 to 1. At full they take away 95% of
+the effective filth (in illness, deaths and foraging), and 70% of the extra
+spread of epidemics. The waste itself piles up as before.
+
+Those who know it give 30% of their free time, after any monument work, to the
+drains of the parcel they camp on: in a village or town, or in a camp with at
+least 60 person-months of filth. From nothing to full takes 6 work-months in a
+camp, 8 in a village and 14 in a town, and each work-month costs 0.12 food, so
+only those with 0.15 months or more in reserve dig. Specialists,
+outcasts and those sitting out fights don't. Drains silt up by 0.8% of the whole
+a month and stay on the parcel when people move on.
+
+The report gives each tribe its villages, towns, filth and sanitation, and sums
+up how many arose over the run. `--csv` adds `villages`, `towns`, `filth_mean`
+and `sanitation_mean` (the last two over people in camps).
+
+`--no-urbanisation` keeps every camp a camp: no extra room or walls, no crowding,
+no sanitation. `--no-camps` does the same. `--no-disease` leaves settlements in
+place and waste still piles up and cuts foraging, but nobody falls ill of it.
+Working out sanitation draws its own random numbers.
+
+Settlements are also engines of invention, since people there tinker more often.
+The boost doesn't count again in the odds of working anything out. Masons make
+walls and drains quicker to build and slower to decay (see Technology).
+
+## Enough
+
+People don't forage all month if they needn't. Those who share food (a network
+where it pools its food, otherwise a household) aim for this month's needs and a
+fifth more, plus a third of whatever they are short of having four months put by
+(less if they have more), grossed up for tribute. Each works the share of the
+month that would bring that in, at what a full month has lately yielded them in
+this season, and never less than a fifth. Anyone hungry, and they all work the
+whole month. Ground that isn't worked keeps its stocks.
+
+What is remembered as foraged is what a full month would have brought, so
+resting isn't taken for want when deciding whether to farm.
+
+**Restraint** is a custom like the others, 0 to 1: held by each person, passed
+on with some drift, pulled about by patrons and the ruling network, and argued
+over. A restrained tribe wants spare land: it counts itself crowded, when
+claiming open land or fighting for a neighbour's, from 80% of what its land
+feeds at no restraint down to 40% at full. It also puts up to 2 more years
+between births. Once all the land is claimed, only fighting can add to a
+tribe's share.
+
+**Poaching**: a hungry adult may forage on a neighbouring tribe's parcel within
+3 steps of camp, more readily the hungrier they are, the fuller the parcel is
+next to home and the thinner its watch. The trip takes half the month, and what
+they bring back comes out of that parcel's stock.
+
+**Guarding**: a tribe that loses food to outsiders gives some of its foraging
+time to watching, up to a fifth, and stands down as the losses stop. The watch
+on a parcel is thinner the more parcels each adult has to cover and the further
+it is from a camp. A poacher who is caught is driven off with nothing, sometimes
+dies in the fight (more where the tribe is fierce), and relations sour. Friendly
+tribes and close kin are let in. Nobody takes revenge. Poaching needs wild food
+that runs out, so `--no-depletion` has none.
+
+`--no-restraint` keeps everyone working all month, leaves the custom out and
+keeps people on their own land.
+
+**Free time and war**: after foraging, farming and tinkering, whatever share of
+the month an adult has left is free time. Adults with at least 0.15 months in
+reserve put it first into building any heavy war gear they know how to make
+(shields, armor, bronze weapons; see Technology), drawing the food cost from
+reserves as they work. An unfinished project paused when busy or hungry fades
+by 2% a month. **Patron commissions** of heavy gear work like those for tools:
+an adult with food to spare can pay a craftsman in their household or network
+from their store to build a shield, suit of armor or bronze weapon for them
+or for a client who knows how to use it. The price covers materials, upkeep
+and a wage of 0.1 food per work-month; the craftsman spends free time on the
+commission instead of their own gear, and the finished item goes to its
+recipient. Any free time left goes into the camp's **palisade**: an adult who
+knows fortifications gives half of it to raising the wall on their camp parcel
+until it is full (4 work-months), and the wall weathers away by 1% a month.
+Then **training for war** (driven by
+the tribe's ferocity, the hostility of its neighbours, the adult's ambition or
+loyalty, and whether custom has them fight), costing 0.12 food per full month
+of practice. Training builds martial skill (0 to 1), adding up to 80% combat
+power and +3 on duel rolls, and fades by 1.5% a month without practice. Adults
+and parents with free time also pass on techniques more often (up to 4x as
+often with a full month free), which keeps later crafts alive.
+
+`--no-war-prep` leaves out the heavy war technologies and fortifications,
+patron commissions of heavy gear, training for war and free-time teaching, for
+comparison.
+
+## Skill
+
+Everyone has a skill from 0 to 1 at **hunting, gathering, farming, herding,
+crafting, healing** and **fighting**. Fighting is built by training for war, as
+above. The others grow with the time spent on them: a full month teaches 1/60 of
+what is left to learn (1/15 for crafts and healing, which are done now and then),
+from 0.5x to 1.5x of that by intelligence. All of them fade by 1/240 a month.
+Children learn from the age they start foraging, faster the better a parent is at
+it, and help with their parents' fields and herds. Founders start out as usual
+foragers and know nothing of the rest.
+
+What skill does is counted against the **usual** skill of those who do the work,
+measured over runs, so it changes who brings in what and not how much there is:
+
+| Skill | Usual | From novice to master |
+| --- | --- | --- |
+| hunting | 0.58 | 0.65x to 1.25x effort on game |
+| gathering | 0.51 | 0.69x to 1.29x effort on plants |
+| farming | 0.42 | 0.79x to 1.29x harvest |
+| herding | 0.32 | 0.87x to 1.27x milk and wool; fewer strays, up to usual care |
+| crafting | 0.32 | 0.74x to 1.54x chance to finish something, speed on heavy gear, wages; less material wasted |
+| healing | 0.22 | 0.78x to 1.78x of the danger a healer takes away |
+
+**Who does what**: foragers lean to what they are good at, next to what custom
+asks. In a household, those better at farming or herding spend more of the time it takes (by the
+4th power of how well they do it). Whoever wants something made asks the best
+craftsman among their patron, clients, parents, children and those who follow the
+same patron; the price is fixed, but the better the craftsman, the more of it is
+wages. A sick person with no healer at home calls the best in camp, for 0.1 food
+from their network's store. A household weighing whether to farm or herd goes by its best
+adult, and beginners count on closing half the gap to usual skill.
+
+`intelligence` is the born talent for foraging that practice adds to.
+Most people do a bit of everything. Only where someone has food enough to feed
+another do a few live by a craft or by arms alone (see Specialists). `--no-skills`
+leaves only fighting to practice. Skill draws no random numbers of its own.
+
+## Farming
+
+A household that knows **cultivation** may clear plots on its tribe's land. An
+average plot costs the wild food of 0.25 people. Sown with wild seed it feeds 0.3 in
+an average year; with the best seed, 1.2.
+Up to 60% of a parcel can be cleared. (On a terrain map plots, yields, the
+cleared share and the effect of the ground differ, and a water mill helps: see
+Terrain, hex map and rivers.) Crops need good soil and good weather more
+than wild food does: yield goes by fertility to the power 1.5, and a dry year
+cuts crops 1.5 times as deep.
+
+**Whether to farm** is each household's own choice, made once a year before
+sowing. It weighs what a plot would bring against the food its time in the fields
+would cost, judged by what the household's foraging has actually been bringing in:
+time it rests or stands watch costs no food. If the plot comes out ahead, it aims
+to grow 1.2 times all it needs, short or not, clearing at most 2 new ones a year.
+If not, it clears nothing. A household that has plots keeps them for as long as
+they pay. Farming spreads from where land is crowded and fertile.
+
+**The farming year** runs 8 months from sowing, so that the harvest comes in just
+before the local lean season. A growing plot takes a quarter of one adult's
+month, taken out of foraging, up to three quarters of anyone's time. Neglected
+crops (a new baby, tinkering, a death) yield less.
+
+**Seed**: sowing a plot takes 0.8 food in seed, out of the household's own grain.
+Households without grain gather wild seed out of what they can spare from their reserves,
+so the hungriest can't start. Short of seed, a household sows thinly and reaps
+less, and one that finds none by the end of sowing gives its fields up. Before
+rationing, seed is set aside: enough for bare fields, or, with no crop in the
+ground, two plots' worth of any seed better than wild, even in years nothing is
+sown. It is kept dry, so it doesn't spoil, and is eaten only if one of the adults
+is more than a month's food in debt. A son or daughter who comes of age takes
+the same amount (at most half of what there is) from a parent's household.
+
+Seed gets better by being sown and saved: each harvest moves its quality 1.5% of
+the way to the best. The quality belongs to the grain, so it passes on with it, mixing by
+weight: to a spouse, an heir, a raider. Before sowing, a farmer may also ask a
+relative, a gift partner or someone in the tribe for a share of better seed, which they give as
+they are generous. A household whose grain is all eaten or stolen starts over
+with wild seed. So early farming pays only on fertile, crowded land; where it
+takes hold it grows over the centuries.
+
+**Grain** goes into the household's own granary, not the network's store. It is
+eaten in even monthly rations until the next harvest, with a little kept back.
+If any of the family is hungry, they take all they need from it. The ration, like
+the milk and meat of a herd, is split between the household's adults and children by need. It
+joins what each gathered that month, so it is shared, taxed and stored like any other food. Grain spoils like other stores (`--spoilage`), or at
+1% a month where someone in the household knows **granaries**. Raiders carry
+grain off along with the stores, to their leader's own granary.
+
+**Fields belong to the household** that works them. When their holder dies they
+go, with the grain, to the partner if there are children still to raise, else to
+the eldest adult child, the partner, or the patron. Where the tribe keeps records,
+a field has a title: it can lie fallow for one sowing season without being lost,
+and be sold for food (see Writing and property). Plots on land that changes
+hands, or that their holder moves away from, go back to the wild. A tribe doesn't
+abandon a farmed parcel when it shifts its range, and what its fields yield
+counts towards how many people its land feeds.
+
+**Learning**: spouses and children over 6 pick up what the household knows by
+working alongside (3% a month). Before sowing, a household that would gain by
+farming, sowing that farmer's seed, asks up to three of the tribe's farmers a month to show
+them, who agree as with any teaching (see Technology). They are shown how to grind
+the grain too.
+
+**More people**: grain feeds small children, and nobody has to carry them from camp
+to camp. So the larger the share of a mother's food that comes from fields, the sooner
+she weans a baby and wants another: up to twice as soon where all of it does. The
+custom of restraint, which spaces births to spare the wild, counts for less by the
+same share. Farmers eat worse, fall ill more and lose more small children, but have
+enough more of them to outgrow foragers. Over 1,000 years farming comes to about three
+quarters of all food, and numbers double.
+
+**Soil** wears out. Each plot has a condition from 1 (fresh) to 0 (worn out),
+and yields 1.32x to 0.52x by it; the yields above are those of soil at 0.6. A
+crop takes 20% of what is left, a year of rest gives back 10% of what is
+missing, and enough dung (see Herding) keeps a plot cropped every year at about
+0.8. Households judge a plot by how it will do over the next four crops. Before
+sowing they leave up to 2 of their most worn plots a year for ground that would bring 1.2
+times as much. That counts towards the 2 new plots a year.
+
+Old fields rest where they are, whoever worked them, and stay as worn as they were left
+until they recover. They take 5 years to grow wild food like the land
+around them. People clear ground never farmed first, then the old field that has recovered best.
+The 0.6 was picked so that wear by itself made farming neither more nor less common.
+`--no-soil` turns it off: fields never wear out, dung adds up to 50%, and
+old fields are wild land at once.
+
+Irrigation and the calendar raise yields, the plow saves field labour, pottery
+saves grain (see Technology). Metal tools bring in more of it, clear more ground
+a year and make heavy forest soil worth sowing (see Metal tools).
+
+**Held labour.** A household sends the bound it holds (not concubines or
+children) to its fields first, and its own people do the rest. It counts their
+hands and what everyone it holds eats when planning, aims at 1.5 more plots for
+each worker, and can clear one more plot a year for every two of them (see
+Bondage).
+
+`--no-farming` keeps everyone foraging, for comparison.
+
+## Herding
+
+A household that knows **animal husbandry** can keep **goats and sheep**,
+**cattle** or **horses** (see Horses and chariots). The animals belong to the household, camp where it camps, and graze
+the tribe's land at and next to it. They give milk, meat, dung, and wool from
+goats and sheep.
+
+| Kind | Food in one | Milk a month, at most | Growth a month, at most | Pasture, in goats | Share of an adult's month |
+| --- | --- | --- | --- | --- | --- |
+| goats and sheep | 0.5 | 0.016 | 3% | 1 | 0.7% |
+| cattle | 4 | 0.06 | 1.8% | 6 | 2.8% |
+| horses | 3.5 | 0.03 | 1.6% | 7 | 3.2% |
+
+**Ground**: on a terrain map the kind of ground also changes the pasture (see
+Terrain, hex map and rivers).
+
+**Pasture**: an average parcel has grass for 90 goats per person its wild food
+feeds, less in a dry year and none on cleared plots. Cattle
+need good soil (pasture goes by fertility); goats hardly mind (fertility^0.3). A
+herd grows in proportion to the pasture left over. Short of pasture, it loses
+10% a month for each herd's worth it lacks, so a drought can kill animals the
+land fed the year before.
+
+**Grass wears down** where herds stay: ground grazed to the full loses 10% of its
+grass a month, and worn ground regrows 10% of what is missing. A herd that never
+leaves can live on about half of what fresh ground would feed. Grass also swings
+more with the **seasons** than other food: ±60% on average ground, ±30% on the
+richest, which holds water, and up to ±90% on poor ground, which is lush for a
+season and then dries out.
+
+**Milk** is counted per animal in the herd, males and young included. It falls
+off as pasture runs short, before the herd itself does, and most comes in the fat
+season. A herd nobody has time for gives none. Everyone can
+live on it alike as cheese or yoghurt, but that loses the milk's sugar.
+
+**Drinking milk**: most people stop digesting fresh milk after about 5. One gene
+keeps the ability for life, and a single working copy is enough. Those who can
+get 40% more food out of the milk they drink. Fresh milk doesn't keep, so only
+the household that owns the animals drinks it, each member in proportion to what
+they need. Such a household counts on that when it weighs herding, so herding pays
+it more. Founding tribes start with 0–10% working copies. The gene costs nothing
+and doesn't mutate, so without herds only chance moves it. `--no-lactase` makes it
+do nothing, though it is still inherited. It draws its own random numbers.
+
+**Dung**: a household pens its animals on its fields at night, if they are within
+2 steps of camp. The animals that eat 20 goats' pasture (20 goats, or 3 or 4 head
+of cattle) keep one plot rich: each month dung makes up 1/12 of what its soil lacks, which
+outweighs what crops take out (see Farming). A household counts
+this in when it weighs what a field would bring.
+
+**Wool**: each goat or sheep gives 0.004 garments' worth a month (20 a garment
+each year); early flocks had little wool. 2% a month is lost to moths.
+Anyone who knows husbandry, and so cordage, can spin and weave it: they dress
+themself, their spouses and their children in **woollens**, which cut food need
+by 11% against 7% for sewn hides and cost no other materials. What is left can
+be woven for someone in their network, who pays as for other commissions, with
+0.2 food of it for whoever kept the sheep. Wool does not count when a household
+weighs whether to herd.
+
+**Competition**: what herds eat, wild food loses. On fully grazed land goats
+hold back big game by 40%, small game by 10% and plants by 30%; cattle hold back
+big game by 80% and the others by 10%. What the herds' milk and increase feed counts
+towards how many people the land feeds.
+
+**Starting**: a household checks whether a month of herding would bring 1.1
+times what a month of foraging does. If so, it may tame a few wild animals (4% a
+month at most, less where big game is scarce) or ask a herder of the tribe for
+some, who agrees as they are generous and shows them how if need be. Small herds
+are added to in the same ways. Spouses and children over 6 pick the technique up
+by helping (3% a month).
+
+**Eating**: a household wants as many animals as it can tend (at most half its
+time) or as would feed it, fewer the less herding pays. It lives off the milk, eats the increase of a
+herd that size, and little from a smaller one. When hungry it slaughters more,
+but bears a food debt of up to a month to spare a small herd, and keeps enough to
+breed from until it owes more than that. Milk and meat are shared, taxed and stored
+like anything else brought home.
+
+**Passing on**: a wife's animals join her husband's. A child coming of age gets a
+quarter of a parent's herd if that is enough to start one. The dead's animals go
+to whoever would take their fields, and so do those of someone carried off.
+Refugees and bands that split off take theirs along.
+
+**Moving**: a camp choosing where to go counts what its herds would bring in at
+each spot, given the grass others' herds leave there, less the animals it would
+lose where there is too little, over the next 6 months. That matters to it even
+with plenty to eat, since animals are savings that don't spoil. Animals walk, and
+carry stores: 0.1 food for each goat and 1 for each head of cattle, on average
+over the herd. Camps with herds move about as often as foragers, who also have
+to follow their food.
+
+**Theft**: someone hungry may take as many animals as it takes to still their
+hunger (up to 2 months of food) and slaughter them; what is left over goes into
+their network's store. Someone greedy who knows how to keep animals, and wants
+more than they have, may drive off half as many as start a herd to add to their
+own. A thief with animals is seen 30% more often, and an owner misses them for
+sure once a fifth of the herd is gone. A convict gives back animals from their
+own herd, or their worth in food. An owner who gets no justice bears a grudge,
+which can end in blood (see Crime).
+
+**Raids**: animals count towards what makes a neighbour or a camp worth raiding.
+Raiders drive off up to half of a camp's animals, at most 5 food in meat (10
+goats) each. The leader gets a share, and so do those raiders who know how to
+keep animals or have some already.
+
+Dung ties herding to farming: over 96 runs of 300 years, paired with the same
+runs without wool and dung, about twice as much land is farmed, while population
+and herding stay about the same. A quarter of plots are dunged at the end, and
+people wear woollens mostly where someone keeps sheep.
+
+The pressure this is meant to create: poor land becomes worth more to those who
+can graze it, at the cost of the hunters sharing it. Each household gains by
+keeping animals while the loss of game falls on everyone.
+
+`--no-husbandry` turns it off. Taming draws its own random numbers, so runs with
+and without it are the same until someone invents it.
+
+## Horses and chariots
+
+Horses are the third kind of animal. They are no larder but a means to fight,
+raid and carry. The code is in `src/herds.rs`.
+
+**Keeping them.** Horses breed more slowly than goats or cattle and eat more (see
+the table under Herding). Good ground for them is the plains (pasture x1.4) and
+hills (x1.1), poor the desert and forest (x0.6) and the mountains (x0.4). They
+paw the snow off the grass, so they feel only 0.4 of the seasonal swing, and one
+left unwatched strays a fifth as often as other animals. A household that can
+ride counts a horse as worth 2.2 times its food when weighing whether it pays,
+and a noble household 3.3 times. It wants at most 6, a noble one 14.
+
+**Getting them.** A household needs someone who knows husbandry. Those with a
+rider, if horses would pay, may, each month, ask another keeper who can spare some (6%), who agrees as
+they are generous, or catch wild horses (0.6% times the share of the ground
+around camp that is plains or hills). Nobles try 2.5 times as eagerly. A
+household gets 2. One with no rider can be given horses by someone who rides,
+who shows them how, or, very rarely (a further 2% on a catch), works it out
+while catching them. Spouses and children over 6 in a household with horses and a
+rider learn to ride at 4% a month.
+
+**Working it out.** Horsemanship and chariotry can also be invented, by their own
+rolls on the horse stream (`World::horses_rng`), far likelier in open country.
+People there also work out cordage, the spear-thrower, husbandry and the wheel
+more often. Chariotry also needs advanced techniques and war preparation (neither switched
+off) and horses already in the tribe, and is likelier where copper or bronze is worked.
+
+**Chariots** are heavy war gear: 6 months of free time and 2 food, worn out at
+1/120 a month. They need a horse to draw them. Where mining is on each also takes
+0.6 copper and 0.04 of charcoal (see Mining, metallurgy and salt). Building one
+takes chariotry; using one takes only horsemanship, so they can be bartered or
+commissioned from a smith.
+
+**Riding into a fight.** An adult who knows horsemanship rides if there is a
+horse for them: their household's, their parents', their captain's, or that of
+the noble they follow. Each horse carries one. A rider who owns a chariot drives
+it. Each mounted fighter's combat power is multiplied by the ground:
+
+| Ground | Rider | Chariot |
+| --- | --- | --- |
+| plains, desert | x1.35 | x1.65 |
+| hills | x1.20 | x1.25 |
+| forest, mountains | x1.00 | x0.90 |
+
+Where the ground is unknown it counts as plains. When at least 30% of the winning
+side is mounted on ground that favours them, the dead are recorded as ridden down
+by horsemen, or run down by chariots.
+
+**Raiding further.** A war party of which at least 30% rides can raid tribes
+within 3 hex steps of its own land, not only neighbours (never outcasts). Those
+further tribes can only be raided, not fought over land or conquered. Captains
+reckon their strength up to 30% higher for their riders. Loot grows with the
+share riding: up to 65% of stores instead of 50% and 4.5 food per raider instead
+of 3, and a party at least 30% mounted and 4 strong may take one captive more.
+
+**Pack horses.** A camp with a horse carries 1.35 times as much to market, on top
+of the wheel, and can go 2 steps further over land (see Trade, roads and
+markets). Horses also carry 2.5 food each when a camp moves.
+
+`--no-horses` turns all of this off, and `--no-husbandry` does too.
+
+## What food is made of
+
+Food differs in how much **protein and fat** it holds, next to meat: game, fish,
+milk and meat from herds 1, wild plants 0.35, wild grain and crops 0.15. People
+who share food eat alike: first what came in this month, then what is in store.
+A store remembers how rich its food is, except that food that is stolen, given
+away or paid as tribute counts as what the taker already had.
+
+**The body** follows the diet of the last 2 years or so. A diet of 0.5 or more
+wants for nothing; more does no further good. Below that, in proportion to what
+is missing (all of it at 0):
+
+- up to twice the risk of dying of old age and in childbirth;
+- up to 30% less food debt survived in a famine;
+- up to 1% a month of children under 5 die;
+- children grow up smaller: up to 30% weaker in a fight, for good, though they
+  also need up to 15% less food.
+
+**The choice** is a custom, the **taste for rich food** (0 to 1), learned,
+argued over and passed on like the others. A household goes half by its own view
+and half by its tribe's custom. Nobody craves a wild food their own faith forbids
+(see Belief). At 0 all food is worth the same. At 1 meat and
+milk count for 1.6 times their amount, plants 0.82 and grain 0.58. That sways
+how people split their time between hunting and gathering, whether fields pay,
+and whether a herd does. Hunger dulls it: someone a month in debt takes whatever
+fills them. People who eat poorly want the custom to value good food more.
+
+The report compares **ways of life**: farmers and herders get a third of their
+household's food or more from fields or herds, hunters more from game than from
+plants, and gatherers the rest. In 48 runs of 300 years, foragers had about 2
+months of food in store per person, farmers about 7 and 3 more of grain, and
+herders about 8 and 11 more on the hoof.
+
+Poor food also makes sickness deadlier (see Sickness). Left out: vitamins, and
+hard-won tastes, as when people copy a tribe that looks healthier. `--no-nutrition` turns
+it all off.
+
+## Sickness
+
+**Everyday sickness** comes of living in one's own dirt. A camp is tied to its
+spot as far as its people farm, or its stores go beyond what it can carry (fully
+at twice as much). Others shift their huts within the parcel and leave the mess
+behind. Each person tied down adds a month's waste to the parcel, and a tenth of
+what is there goes away each month. Everyone has a 1% chance of falling ill each
+month, plus up to 6% for the filth (half of that at 150 person-months). It
+kills 1% of middling adults who catch it.
+
+**Epidemics** jump from animals: a chance of 8 in a million a month for each month
+of meat on the hoof someone keeps, and 3 in a million for people who live off
+game. Half are sicknesses people have met before. Each new one kills 2% to 20%
+of middling adults, and someone ill passes it to each person in their camp with
+a chance of 5% to 40%, for a month. People in other camps of the tribe catch it
+a tenth as easily, gift partners abroad a fifth, and someone from each neighbouring
+tribe not on bad terms a fiftieth. Captives and refugees carry it with them.
+Survivors never catch the same one again. So it burns through crowded camps and
+soon runs out of people.
+
+With trade, whoever carries something abroad or to another camp also carries
+sickness. Carriers **meet** people at the other end (see Trade, roads and
+markets), and if one of the pair is ill the other catches it with half the
+strain's usual chance (both ways). `--no-trade` leaves this out.
+
+**Who dies**: the danger is 3 times as great under 5, 0.7 times from 5 to 15 and
+twice from 40. A strong constitution halves it and a weak one adds half; a diet
+with nothing good in it multiplies it by 2.5, a month of food debt by 2, and a
+healer near by 0.75. Whoever falls ill does half their work the next month and
+stays out of fights. A healer who knows physic does better than 0.75 (see
+Technology), and a household whose own healer doesn't may still send for one
+who does, for the usual fee.
+
+In 48 runs of 300 years, 2.7 epidemics a century reached 10 people or more,
+killing about 40 each. Farmers fell ill most (550 times a year per 1,000,
+against 340 for hunters), and farmers and herders died of sickness about twice
+as often as foragers. The population was no smaller for it: with fewer
+mouths to feed, fewer children starved.
+
+Villages and towns pile up waste faster, are made sicker by it, spread epidemics
+more easily and can dig drains against it (see Settlements).
+
+Left out: climate, a gene for resistance of its own, and dirt from neighbours'
+camps. Without camps nobody piles up waste. `--no-disease` turns it off.
+
+## Ancestors
+
+The dead are buried where their camp stands, and the ground they lie in comes to
+hold the living. Each burial (a child counts 0.3) gives the tribe **roots** in
+that parcel. They fade by 0.1% a month, so two thirds are forgotten in about 80
+years. Roots of 20 burials hold a tribe half as much as any could:
+`depth = burials / (burials + 20)`.
+
+How much that matters is the **ancestors** custom, 0 to 1. It is inherited,
+passed on by patrons and fought over like the rest (see Customs). The **hold** of a parcel
+is the custom times the depth of the roots there:
+
+- **Defence**: up to 50% more people turn out to defend ground that holds them.
+  Attackers know this and weigh their odds by it.
+- **Staying**: a camp forgoes up to 2 months of food rather than leave its dead,
+  less if they also lie where it would go. A band that shifts its range counts
+  land that holds it as worth up to twice as much.
+- **Lost ground**: a tribe has a **claim** to a parcel others hold as far as its
+  roots there go deeper than theirs. Taking such ground costs up to 0.5 of the
+  relation at once and up to 0.01 a month after, and the losers count it as
+  worth up to twice as much when they choose which parcel to fight for. A
+  claim fades as the losers forget and the new holders bury their own.
+- **Cost**: up to 5% of everyone's working time goes to rites (up to half of that is
+  spared where they join the rites of a faith, though never more than those take, see
+  Belief), and up to 30% of
+  a dead adult's food into the grave instead of to the heirs. People with no
+  roots pay that for nothing.
+
+A band that splits off shares its parent's dead, so neither has a claim on the
+other's land at first. It does have one on whoever conquers the parent.
+
+The old want the dead honoured up to 40% more than their own view, people with fields 20%
+more, and the starving up to 50% less.
+
+This is not restraint, which is about how much spare land a tribe wants. It is
+about which land, and what people will bear to keep it.
+
+In 24 pairs of 1,000-year runs with and without it, population (+27 ± 54) and
+the farmed share (-4 ± 5 points) ended the same within chance. The founding
+tribes' custom had no clear link to whose line lasted, in those or in 96 runs of 200
+years. From world to world the custom went from 0.58 down to 0.28, or from 0.51
+up to 0.87. Farming camps have only slightly deeper roots (about 50 of 100 against 43): they
+move seldom, but do move once their soil is worn out. About one parcel is won
+back for every nine lost.
+
+`--no-ancestors` turns it off. It needs camps, so `--no-camps` does too.
+
+## Belief
+
+Everyone holds a **faith**. Each founding tribe starts with one of its own, and
+children take their parents'. If the parents differ, the more devout and higher
+in rank is the likelier to win. How devout people are, and how strictly they keep
+what is forbidden, are two more customs, **faith** and **taboo**, each 0 to 1,
+inherited and fought over like the rest (see Customs). A tribe goes by the faith
+most of its adults hold, and changes only when another has over 1.25 times as
+many, so that a tribe split down the middle does not change its mind every month.
+Its rites are held in its chief's faith, or without a chief in the tribe's.
+
+**Coming round**: each month an adult may take up the faith of their patron, of
+whoever rules, or of a priest in the tribe who serves another. At most this is
+0.4% a month for a patron or ruler, and 3 times the ruler's while a rite is fresh
+in mind, or 8 times with a priest too. People who hold with tradition and are
+devout already change less readily, and those whose patron or spouse shares their
+faith listen to a ruler or a preacher only 0.3 times as readily. A slave comes round to
+a devout holder (0.5 or more) 1.5 times as fast. Chiefs and priests never change.
+Those who do not share the ruling faith resent it, by 0.03 times their devotion a
+month, or 4 times that if they have followers of their own faith: a head with a
+congregation would sooner live apart, and often leaves with it (see Leadership).
+Faiths also cross borders with marriages and captives, and by preaching: a tribe
+with a priest, or with devotion of at least 0.3, now and then wins over someone in
+a neighbouring tribe that is not hostile (relation -0.1 or better), three times as
+often with a priest and more readily the better they get on. Neighbours who share
+a faith grow a little closer each month.
+
+**Schisms**: a band that splits off may break with the old faith and found its
+own: half the time if it differs by 0.3 or more from those it leaves on faith or
+taboo, 35% of the time if its **dissent** from what the old faith teaches is 0.25
+or more, and otherwise rarely, at most 5% of the time and more the more devout it
+is. Such a faith forbids something else than the one it left, and both founding
+and breakaway faiths pick among the taboos fewest faiths have.
+
+Dissent is how far someone's wanted customs are from their faith's tenets, 0 to 1,
+weighted by how much each custom matters in politics and by the gap itself:
+`sum(w × gap²) / sum(w × gap)`. A quarrel over one teaching counts, however much
+they agree on the rest.
+
+**Reform**: a faith can also break up from within a tribe that holds land. A priest,
+or someone with two or more free adult followers, who holds the tribe's faith may
+preach a new one if they are devout (0.55 or more), at odds with its tenets (dissent
+of 0.25 or more), and either aggrieved (0.4 or more) or in a tribe with cohesion below
+0.6. The monthly chance is `0.07 × devotion × dissent`. Few ever qualify, because the
+devout are the first to see things their faith's way. Nobody breaks with
+a breakaway faith in its first 25 years. The new faith keeps the taboo half the time,
+takes the prophet's side on every tenet they are 0.25 or more apart on, and adds what
+their network holds to most that the old one was silent on. Their followers and
+close kin take it up at once with a chance of 40%, plus half their loyalty or kin
+preference, scaled by how far they agree with it. The chief and priests don't. A
+prophet leaves a patron who keeps to the old faith.
+
+**The freed and the outcast**: when rebels who were held found a tribe (see Bondage),
+half the time they found a faith too, and outcasts who win land do so 20% of the time.
+It teaches the customs most extreme about the new tribe, and that of the freed always
+teaches **free-born children** (hereditary bondage 0.05). The whole tribe takes it up.
+
+**Marrying within the faith**: two people of different faiths pass each other over
+with a chance of 0.55 times their mean devotion, at home and across borders.
+
+**Persecution**: a chief with devotion of 0.55 or more, where harshness is at least
+0.5, leans on people of another faith: each month, with a chance of `0.08 × devotion ×
+harshness`, on one free adult who is not their spouse. They give in with a chance of
+`(1 - devotion) × (1 - tradition / 200)`, but priests never do. Otherwise they gain
+0.35 grievance and lose a quarter of their food to the chief, or are beaten if they
+have less than 2 months of food. Where harshness is 0.75 or more, half of those who
+hold out are driven out instead, like any exile.
+
+**Tenets**: each faith also teaches how to live. It takes a stance on at least
+three customs and is silent on the rest. It can teach anything people hold but
+how devout to be, and that includes equal standing or the honour of noble blood
+(see Hierarchy, nobility and egalitarianism). A founding faith takes the three customs on which its tribe is
+most extreme, and each other with a chance of 1 in 4. A breakaway faith keeps the
+old teachings, but settles on its own side the one custom it quarrelled over most
+(half the time two), and one time in four takes a stance on something more or
+drops one, never going below three. Each month an adult's own views move towards
+their faith's stances by 1% times their devotion, half as much again where the
+tribe has a priest or a finished monument of that faith. That is a weak pull:
+interests, patrons and politics go on moving views the other way. People also
+change faith up to 1.5 times as readily if they already agree with what it
+teaches, and only half as readily if they disagree with all of it.
+
+**Taboos**: every faith forbids one thing: **big game**, **small game**, **wild
+plants**, touching a **sacred grove**, or, once there is any, **beer** (see Beer, taverns
+and credit). A food taboo takes up to 70% of the
+time a tribe would give that source (0.7 times the taboo custom). Only half of it
+goes to the other sources and the rest is lost, so the people bring home less and
+the forbidden stock is left standing. A tribe with a taboo custom of at least 0.3
+and four parcels or more, whose faith wants a grove, sets aside its lushest wild
+parcel that nobody camps on. Nobody there forages, burns, ploughs, grazes or
+camps, and the tribe never gives it up when it shifts its range. Its stocks grow
+back and wander next door like any others (see Wild food that runs out), so it
+feeds the land around it. A tribe keeps off at most a quarter of its parcels, or
+one of two or three. Neighbours of the same faith that keep their taboos keep off
+it too. A grove is forgotten when its land passes to another faith or is
+ploughed. People fleeing a feud stay out of one too. A band that splits off
+leaves the parent's groves and monuments behind, unless the parent has no other
+parcel left to give it.
+
+This is not restraint (see Enough), which is about how much spare land a tribe
+wants and how far apart births are spaced. A taboo is about what may be taken at
+all, hungry or not, although the starving keep it less strictly.
+
+**Rites**: every three months a tribe with devotion of at least 0.25 holds one,
+led by its priest, or failing that by its most devout; with nobody to lead it
+there is none. A rite binds only the faith it was held in. Heads of networks who
+share the faith give up to 3% of their store (times devotion, and 0.7 times that
+without a priest), never touching a month's food for their own people or their
+specialists' pay. Half is sacrificed and half eaten together, by the hungry first.
+Givers and the leader gain prestige, and the faithful let go of 5% of their
+grievance. In a tribe that holds rites they also take up to 3% of everyone's
+time, half that with a priest; a tribe that holds none pays nothing.
+
+**Monuments**: a tribe with devotion of at least 0.35 begins one where its leader
+lives, if the leader is a priest (or anyone devout where there are no
+specialists), and goes on with or mends one from 0.25. It takes 36 months of
+work, or 24 with a priest directing. Adults of the faith who live nearby give up
+to 40% of their free time, which costs food like training does, and a priest 75%.
+A tribe wants one, and another for every 60 adults. The monument stays with the
+land. It crumbles by 0.2% a month unless a tribe of its faith holds it and keeps
+it up, with a priest or with devout people close by, and three times as fast
+under another faith.
+
+What it all buys is size. A finished monument lets more people live as one: the
+60 adults anyone can know (see Leadership) become up to 120 with one finished
+monument, 135 with two, and at most 150 with more. Fresh rites, a priest and a
+monument also add up to 0.1 to cohesion for the most devout, as far as the tribe
+shares one faith. A camp forgoes up to a month's food rather than move away from
+a monument, and a tribe never drops the parcel when it shifts its range.
+
+**Conquest**: whoever shares the faith takes a tribe's monuments and groves over
+as their own. Others clear its groves and let its monuments fall, unless they
+rebuild one as theirs, which keeps half the work. Taking holy ground from the
+faith it belongs to costs up to 0.3 of the relation for a monument and as much
+again for a grove. The faith it belongs to remembers it against that tribe for 10
+years.
+
+**War and peace**: a tribe attacks another of its own faith less readily, by up to
+35% at the mean devotion of the two. A tribe with devotion of at least 0.45 makes
+**holy war** on people of another faith who defiled what its own holds sacred, or
+with whom relations are -0.4 or worse: it attacks 1.35 times as readily and fights
+as if 10% stronger, whether it attacks or defends. Where two peoples of one faith
+are at odds (relation below -0.1), the most devout of their priests may make peace:
+a chance of up to 4% a month to warm them by 0.15.
+
+**Bondage**: a captor with devotion of 0.4 or more lets half of those of their own
+faith go instead of enslaving them, and a devout holder frees them sooner (see
+Bondage).
+
+**Who leads**: priests of the tribe's faith have a say in who follows a dead chief,
+and heads mind what a claimant believes (see Leadership).
+
+A shared faith also brings people to take up their tribe's tongue sooner and
+softens foreign rule, and a different one does the opposite (see Tongues).
+
+Everything here draws from its own random stream (`World::belief_rng`).
+`--no-belief` turns all of this off.
+
 ## Between tribes
 
 Every pair of tribes has a **relation** from -1 (hostile) to 1 (friendly). Raids
@@ -88,58 +1094,77 @@ up at once, one is picked at random), so a strong pull to raid one neighbour
 doesn't crowd out a war against another. All of the chances are scaled by the leader's
 ambition and by the odds of winning (squared), and damped by friendship:
 
-- **Raid**: driven by hunger at home, the neighbour's food stores and hostility.
+- **Raid**: driven by hunger at home, the neighbour's food stores and herds, and
+  hostility.
   The leader and their rallied following fight the defenders. Winners carry off
   half the neighbour's stores (up to 3 food per raider), which go into the
   leader's network store, and take up to 3 young **captives**, one per 4 raiders
   (see below). Raiders also carry off tools and garments, taking about a third
-  of what the losers hold and sharing it among the war party.
+  of what the losers hold and sharing it among the war party, and drive off
+  animals (see Herding).
 - **Fight over land**: driven by crowding and by how much better the neighbour's
   best border parcel is than the tribe's own land. While open land remains, only
   a parcel at least 20% better is worth a fight. The whole band turns out, and
-  winners take the parcel. A tribe's last parcel can't be taken this way.
+  winners take the parcel, and may carry off one or two of the defenders (see
+  Bondage). A tribe's last parcel can't be taken this way.
 - **Conquest**: only for a chief, against a hostile neighbour, at 2:1 odds or
   better (the whole band against the defenders), with ambition of at least 60.
   Everyone turns out. Winners take the land, kill or spare the losers by custom
   (see Customs) and absorb the survivors, and the losing leaders become vassals (clients of the
-  conqueror) with a grievance.
+  conqueror) with a grievance. Some of the young are shared out as slaves (see
+  Bondage).
   Once a tribe has the numbers it tends to snowball: battles go by combat
   power to the power 1.5, so the bigger side wins more than its share, and a
   conqueror grows by every tribe it absorbs, until it splits apart from within.
   Daughter tribes often end up conquering their parents.
 
-**Captives** are aged from about 6 (old enough to forage; raiders don't carry
-off infants) to 25, never the losing chief, and 80% of the time a girl or young
-woman if there is one. A captive is bound for 10 years: their captor is their
-patron and they can't change it, they pay half their food surplus as dues, and
-they can't lead, challenge, tinker, teach, keep gift partners, marry abroad or
-flee. They keep their genes and what they know, so captives carry techniques
-between tribes. They may marry within their new tribe, and their children are
-free. **Marriage by capture**: a captive woman of age is taken as a wife by a
-man of the war party who is single or whom custom allows another wife, the
-leader first, and is bound to her husband. Where custom is monogamous few
-raiders are free to marry, so most captive women marry later, in the usual way.
-Tribes with many wifeless men raid more (up to +0.5 on the raid drive when no
-man has a wife). When a captor dies, their captives pass to their
-eldest adult child in the tribe, else their partner, else their own patron, and
-go free if there is no heir (or the heir would be the captive's own child). A
-captive whose captor leaves the tribe goes free. After 10 years captives are
-ordinary members; only a ransom brings them home.
+A war leader's warband comes to war with them, captains raid on their own
+account, and a chief who leads one goes for conquest on easier terms (see
+Warbands).
 
-While a captive is bound, the adult who answered for them at home, or a parent,
-can ask to buy them back. The food comes from the asker's network store, so its
-head must agree, by generosity and more readily for close kin. The price rises
-with the bondage left to serve, and the holder's mercy decides. A ransomed
-captive returns home free, owing the price to that network. A captive married to a raider
-is beyond ransom.
+**Captives** taken on a raid are aged from about 6 (old enough to forage; raiders
+don't carry off infants) to 25, never the losing chief, and 80% of the time a
+girl or young woman if there is one. A captive is their captor's **slave**, for
+good unless ransomed, freed or gone (see Bondage, which also covers captives of
+land fights and conquests). Their patron is whoever holds them and they can't
+change it, they pay half their food surplus as dues, and they can't lead,
+challenge, tinker, teach, keep gift partners, marry or move away. They keep their
+genes and what they know, so captives carry techniques between tribes. A captive
+woman of age may be taken as a concubine. Tribes with many wifeless men raid more
+(up to +0.5 on the raid drive when no man has a wife).
 
-Defenders turn out at 30% to 80% depending on their tribe's cohesion, and have a
-1.25x home advantage. Battles are decided by each side's total combat power
+While a captive is a slave, unmarried and nobody's concubine, the adult who
+answered for them at home, or a parent, can ask to buy them back. The food comes
+from the asker's network store, so its head must agree, by generosity and more
+readily for close kin. The price is what the slave would fetch (see Bondage), and
+the holder's mercy decides, but slaves go for a ransom at most 15% as often as
+captives serving out a term, and up to 80% less than that where custom favours
+slavery. A ransomed captive returns home free, owing 30% of
+the price to that network. Those working off a debt or a fine can't be ransomed.
+
+With `--no-bondage` a raid's captive is instead bound for 10 years, and land
+fights and conquests take nobody. **Marriage by capture** then applies to raids
+too: a captive woman of age is taken as a wife by a man of the war party who is
+single or whom custom allows another wife, the leader first, and is bound to her
+husband. (Conquerors may take unbound women as wives either way.) Captives may
+marry within their new tribe, and their children are free. When a captor dies,
+their captives pass to their eldest adult child in the tribe, else their partner,
+else their own patron, and go free if there is no heir (or the heir would be the
+captive's own child). A captive whose captor leaves the tribe goes free. After 10
+years captives are ordinary members; only a ransom brings them home, at a price
+that falls with the bondage left to serve and is owed in full to the asker's
+network. A captive married to a raider is beyond ransom.
+
+Defenders turn out at 30% to 80% depending on their tribe's cohesion, have a
+1.25x home advantage, and gain up to another 30% behind a full camp palisade. Battles are decided by each side's total combat power
 (strength, dexterity, constitution, age, weapons) raised to 1.5. Hunger weakens:
 a fighter at the edge of starvation has half their strength, so a starving
 tribe is more desperate to raid but worse at it. Losers lose about 12% of
 their fighters and winners about 4%, depending on how fiercely both sides fight
-(see Customs).
+(see Customs). Comrades in a warband fight harder together, and battle leaves
+experience and glory (see Warbands). On a terrain map, hills, mountains and
+rivers help defenders, and attacks over the sea need boats (see Terrain, hex map
+and rivers).
 
 **Marriage across tribes**: neighbours that aren't too hostile exchange spouses
 now and then, if the pair would choose each other anyway. Either spouse may move.
@@ -154,13 +1179,52 @@ households that ask; a generous, outward-looking one takes most; a clannish one
 almost none. The sponsor becomes the newcomers' patron. Anyone who moves stays
 put for at least 5 years.
 
+**Failing bands**: a band with fewer than 8 adults (about 20 people) can hardly
+hold its land or feed itself. Each month it may ask its neighbours on fair terms
+to take it in, up to a 10% chance when hardly anyone is left, starting with its closest relatives and best
+friends. Someone there must speak for them and the chief agree, as for refugees,
+but relatives are far more welcome, above all where people care for kin. The
+whole band moves over with its land and its dead, its leaders as clients of
+whoever spoke for them, still followed by their own people. `--no-joining`
+turns this off.
+
+**Outcasts**: someone their chief drives out, and no neighbour will take in, goes
+into the wild between the tribes. Others may choose to go along: spouses (0.2 +
+0.6 × loyalty), close kin (0.2 × kin preference) and their own clients (0.3 ×
+loyalty²), with the children in their care. If a band of outcasts camps within 3
+steps they usually fall in with it (70%); otherwise they start one.
+
+A band eats, ages, quarrels, raids and takes revenge like any tribe, but holds
+no land. It lives off ground within 2 steps of its camp, at least 2 steps from
+any tribe's camp where it can, in competition with whoever holds it, and can't
+farm it. The holders count what is taken as poached, so they set more guards, and
+catch a band camping there as often as they watch the spot. Up to 30% of the time, by their
+ferocity, they kill someone. The wild itself claims 1.5% of loners a month, and
+less the more grown-ups there are to look out for each other.
+
+- Bands within 3 steps of each other **join up** (30% a month), unless they are at feud.
+- A band of fewer than 8 adults asks to be **let in** somewhere, as a failing band
+  does. Those who drove it out are on bad terms with it, but once someone else
+  leads there, it may ask to come **home**.
+- With 12 adults or more it **becomes a people**: it settles open land in its
+  range, or else fights for some of the ground it lives on.
+
+An exile holds a grudge against the chief who judged them. `--no-outcasts` has
+those nobody takes in die at once, alone; so does `--no-camps`.
+
+A band of outcasts near a busy road may take to robbing travellers, and then
+settles only once it has done well (see Bandits and highwaymen).
+
 **Famine gift exchange** (after the !Kung *hxaro*): now and then two adults of
 tribes that aren't hostile meet, and if both agree (each with a chance of their
 generosity) they become gift partners; a sim keeps at most 3. Partners can live
 far apart: tribes up to 6 parcels apart (centre to centre) meet, at a monthly
 chance of 20% for tribes next to each other, falling off with distance (by a
 factor of e every 2.5 parcels). Food carried to a partner loses 5% per parcel
-on the way.
+on the way, half that if the giver knows the wheel.
+With trade, the giver has to walk the food over to the partner's camp: it goes
+as a shipment, which may meet bandits, and one that looks too risky is not sent
+at all (see Trade, roads and markets).
 Sims who marry or flee into another tribe also keep gift ties with close adult
 kin left behind, if both care to (generosity or kin preference).
 
@@ -183,14 +1247,74 @@ and friendlier neighbours raid each other less. Much hunger is chronic (low
 skill, no network) rather than bad luck, and insurance does little against
 that: such sims take more than they can give back and get cut off.
 
+### Tributaries
+
+A chief about to attack a neighbour first **asks for tribute** (70%, less when
+their own people are hungry). Whether the others give in depends on the odds (from
+0.7 to 1 against them), how fierce the attackers are, how proud their own chief
+is and how well they hold together. If they refuse, the attack goes ahead. A tribe
+beaten in a raid or a fight for land may give in too, 1.5 times as readily.
+
+- **Paying:** every 6 months the tributary sends 15% of every store and granary (7% to
+  22%, by the generosity of the overlord's chief) to that chief. A tenth is lost on the way (half that with the wheel). Each payment
+  sours relations a little.
+  With trade, porters carry it from the tributary's main camp to the overlord's
+  chief, and bandits may take a toll or the load (the tribute is still owed, so
+  the porters always go).
+- **Peace:** the two never attack each other, and tributaries of one overlord
+  rarely do (20%). An overlord with a chief helps to defend them: its fighting
+  adults within 3 steps of the fight each come at 40% of their usual chance, and
+  attackers reckon with that. It sours relations with the attacker.
+- **Calling tributaries:** an overlord's chief calls on those who pay them
+  directly. In defence, against any attack, a tributary is called if it has
+  fighting adults within 3 steps of the camp or ground fought over. When the
+  chief leads the whole band to war for land or conquest, not on a raid, it needs
+  them within 4 steps of the ground or camp attacked. Each comes at 40% of their
+  usual chance, and at least one always does. Attackers and overlords reckon with
+  the levies they can expect when they weigh an attack, and when they ask for tribute.
+- **Refusing the call:** about 15%, likelier with a proud chief, hungry people, a
+  grudge against the overlord, or friendship or kinship with the foe. It grows
+  less likely the stronger the overlord is, and nobody refuses one 6 times as
+  strong: dying for someone is worse than paying them. Refusing ends the bond and
+  sours relations as badly as refusing to pay.
+- **Cost and spoils:** those who come make an enemy of the foe, and resent the
+  overlord a little for calling and much more the larger the share of their
+  fighters killed. After a fight for land or a conquest is won, they take a
+  little of the loser's food: 35% of it times their share of the war party, at
+  most 1.5 food for each fighter who survived. A tenth is lost on the way to their
+  chief or, without one, to the fighters.
+- **Chains:** an overlord may pay another in turn, and calls only on those who pay
+  it directly. A tribe under one overlord may give in to another, which the first
+  resents. Whoever conquers a tribe gets its tributaries, though bonds that would
+  make a loop are dropped.
+- **Refusing to go on:** each month up to 5% or so, likelier with a proud chief and
+  hungry people, and never while the overlord is 3 times as strong. It sours
+  relations badly, so an attack, or a new demand, often follows.
+- It also ends if they are no longer neighbours, and often while the overlord has no chief.
+
+Outcasts neither pay nor are paid. Without camps (`--no-camps`) tribute is still
+paid, but nobody is within reach to defend or be called. `--no-tributaries` has
+tribes only raid, take land and conquer.
+
 ## Founding tribes
 
 A world starts with one to four founding tribes (`--tribes`, four by default) of
 20 young adults each (`--population`). Each has its own language family and its
 own random customs; their genes are random draws from the same pool, so tribes
-differ a little by chance. They start in the corners (two in opposite ones), each
-on the best parcel there. On the default 12×12 map they meet after about ten
-years.
+differ a little by chance. On a terrain map they start on good ground far apart
+(see Terrain, hex map and rivers). With `--no-terrain` they start in the corners
+(two in opposite ones), each on the best parcel there, and on its default 12×12
+map they meet after about ten years.
+
+`--farming-tribes N` makes the first N founding tribes farmers from the start,
+capped at `--tribes`; `--no-farming` turns it off. Their people start with all
+Paleolithic crafts unlocked — cordage, spear-throwers, bows, nets, grinding
+stones, smoking and drying, herbal medicine, sewn clothing, and (unless
+`--no-fire`) controlled fire — alongside cultivation and granaries, and each
+carries a grinding stone. Their adults are seasoned farmers, with domesticated
+seed (0.85), grain in store and cleared fields. The camp is settled on the
+tribe's most fertile parcel. The fields match the local season: a crop already
+growing if it has been sown, otherwise bare ground with the seed to sow it.
 
 Two measures track who wins. A founding tribe's **line** is the share of the
 living in tribes that descend from it. Its **ancestry** is its share of everyone's
@@ -211,12 +1335,19 @@ living descendants while a sister line lives on.
 
 ## Customs and their politics
 
-A tribe has seven **customs**, each 0 to 1: **polygyny** (below), the **division
+A tribe has fifteen **customs** (`culture::COUNT = 15`), each 0 to 1: **polygyny** (below), the **division
 of labour** by sex, **ferocity** in war, how many of a beaten enemy's
 **men**, **women** and **children** are spared, and **innovation**, the value a
 tribe puts on its clever people: zeal in tinkering and crafting, teaching
-occasions, and store-backed materials for hungry tinkerers. Founders' customs
-are random.
+occasions, and store-backed materials for hungry tinkerers. The eighth is
+**harshness**, how hard it punishes crime (see Crime). The other seven are
+described with what they belong to: **restraint** (see Enough), the **taste for
+rich food** (see What food is made of), honour for **ancestors** (see Ancestors),
+**taboo** and **faith**, how strictly people keep what is forbidden and how
+devout they are (see Belief), and **hereditary** bondage, how far a slave's child
+is a slave too (see Bondage), and **hierarchy**, how far some are held to be born
+above others (see Hierarchy, nobility and egalitarianism). Founders' customs are
+random.
 
 **Ferocity** runs from hit and run (0) to a fight to the last enemy (1):
 
@@ -277,8 +1408,15 @@ Marriage) wants up to 0.3 more polygyny, a man of low standing up to 0.3 less;
 a strong woman wants less division of labour (0.3 less per 50 points of
 strength above 50), a weak one more; a pregnant or nursing woman wants more of it,
 as far as she can't do her usual work (up to 0.3 at the end of pregnancy); a man without a wife wants up to 0.2 more
-of the enemy's women spared. When networks compare customs, the four war customs
-weigh a quarter as much as polygyny and division, which touch everyday life.
+of the enemy's women spared; whoever keeps a full store or granary wants thieves punished up
+to 0.2 harder, and a known offender up to 0.5 more gently. The old want people
+devout up to 20% more, priests 50% more, and the starving 30% less, and the
+starving want taboos kept up to 60% less. Those who own slaves want bondage
+hereditary, up to 0.25 more at four slaves; the bound, and those who own nobody
+and have generosity of at least 60, want it 0.2 less. Views on hierarchy are
+scaled by one's place in life (see Hierarchy, nobility and egalitarianism). When networks compare customs, the four
+war customs and innovation weigh a quarter as much as polygyny and division,
+which touch everyday life, and the rest half as much.
 
 A **network's preferred customs** are its members' average wants. Each month
 the ruling network pulls the tribe's customs 1% of the way towards its own;
@@ -290,6 +1428,73 @@ the chief (if its grievance is more about customs than food, a successful press
 moves each custom up to 0.2 its way), its leader is readier to **challenge**,
 and it may **split off**: a band that leaves lives by the customs its network wanted.
 
+## Hierarchy, nobility and egalitarianism
+
+The **hierarchy** custom runs from 0 (all free folk are equal) to 1 (blood is
+everything). From 0.55 a tribe is **aristocratic**; at 0.35 or less it is one of
+**equals**; in between, nothing below applies. The effects grow the further a
+tribe is past its threshold. The code is in `src/nobility.rs`.
+
+**Views.** A person's wanted level is their view times their interest: more with
+rank, slaves, horses or a chariot and noble blood, less when hungry or landless,
+and only 0.4 of it for the bound. A chiefdom with slaves, horses and plenty
+drifts slowly towards more (at most 0.15% of the remaining way a month). A new or
+breakaway faith takes a side with a chance of 20%, teaching either equal standing
+(0.08) or honour to the blood of the highborn (0.92); the faith of freed slaves
+teaches 0.10.
+
+**Noble houses** form in aristocratic tribes. A free adult with rank of 0.55, or
+of 0.35 who is chief, captain or owns a horse or chariot, may found one (1.5% a
+month times `0.5 + aristocracy`, doubled with horses), while there are fewer
+houses than `1 + adults / 18`. The founder's children there join, and later
+children belong to their father's house or else their mother's. A house whose
+members hold horses or chariots is one of **equites**, nobles on horseback.
+
+- **Rank.** A noble can reach a rank of up to 0.45 (equites 0.6) for blood alone,
+  loses rank at 0.35 of the usual pace, and passes on 1.25 times as much to a
+  child. Equites gain 0.05 prestige a month.
+- **Endogamy.** A noble man looks for a noble woman first, and she doesn't turn
+  him down for his looks. A match between noble and commoner is refused with a
+  chance of up to 85%.
+- **Office.** People would sooner have a noble lead, nobles more so, and heads
+  resist a noble claimant less. Nobles found warbands up to 1.8x as readily and
+  are up to 1.3x as likely to be taken as priests.
+- **Friction.** A commoner following a noble gives them 1% of their grain above 3
+  a month, and resents it. Where nobles hold the chief's seat or captaincies,
+  other heads grow aggrieved, twice as fast if they lead a guild or merchant
+  house; such people also dislike a noble for chief, and their guilds are more
+  restless. The bitterest commoner may come to blows with a noble: the loser is
+  laid up, or dies (15%), and if the commoner wins and both live, the tribe
+  thinks a little less of blood. Aggrieved heads may also leave for a tribe of
+  equals.
+
+A house ends when its last member dies or is bound. In a tribe that has become
+one of equals it is forgotten with a chance of 1 in 60 a month.
+
+**Equals.**
+
+- **Levelling checks.** A chief who takes much tribute, is harsh and stands high
+  may be called to account: they share alike for a year and lose rank and
+  prestige, or, if unbearable, are put down from the seat.
+- **Little rises.** Ordinary people reach at most half the usual rank at the
+  extreme, rank fades up to 2.5 times as fast, little is inherited, people of rank
+  are less liked as leaders, and hereditary succession counts for up to 70% less.
+- **Holding together.** Cohesion is up to 12% higher, coups, challenges and slave
+  revolts up to 40% rarer, and chiefs ask up to 40% less tribute.
+- **Resisting slavery.** A tribe lets its own off being bound for a debt or a
+  fine, or selling themselves, with a chance of up to 70%. Freed slaves who found
+  a tribe start with hierarchy and hereditary bondage at 0.10 or lower: a
+  freedmen's republic.
+- **Sanctuary.** Runaway slaves with no way home can find refuge with a tribe of
+  equals next door or one further on, ahead of taking to the wild. Exiles,
+  hungry emigrants and guilds leaving town who have one within reach usually try
+  it first.
+
+Views and noble houses draw from their own stream (`World::nobility_rng`).
+`--no-hierarchy` turns it all off, and `--no-specialists` does too, since there
+is then no rank. With it and `--no-horses` both set, a run is the same as before
+either existed.
+
 ## Marriage
 
 A woman has at most one husband. Whether a man may have more than one wife is
@@ -298,7 +1503,7 @@ shifts with its internal politics (above).
 
 A man may have `1 + floor(custom × standing × 3)` wives, where standing is his
 rank among the tribe's men (0 lowest, 1 highest) by prestige, the food store he
-keeps, his clients, and the chieftaincy. So under a custom of 1 the top man may
+keeps, his clients, his rank (see Leadership), and the chieftaincy. So under a custom of 1 the top man may
 have 4 wives and a man of middling standing 2; under 0.3 only the top sixth of
 men may have a second. Whether an eligible married man looks for another wife
 each month depends on his traits: `0.1 × libido/100 × (0.5 + ambition/200)`, and
@@ -308,14 +1513,26 @@ choosiness, times `0.3 + 0.7 × standing`: a man of standing provides better (th
 first; a household moves, splits off and is captured as a whole marriage where
 it can be.
 
-Polygyny leaves some men without wives; they push their tribe to raid, and
-captive women can be taken as extra wives. Genes are not sex-specific, so
-selection on men (for strength, say) acts on women equally.
+Polygyny leaves some men without wives; they push their tribe to raid. Genes are
+not sex-specific, so selection on men (for strength, say) acts on women equally.
+
+Those who are held don't court or marry, though a marriage made before someone
+was bound for a debt or a fine stands. A slave woman may be kept as a
+**concubine**, which is no marriage: she counts towards neither her keeper's
+wives nor his limit on them (see Bondage).
 
 ## Technology
 
-Techniques are known by individuals, not tribes. There are eight, at the
-hunter-gatherer level:
+Techniques are known by individuals, not tribes (each person's `Knowledge` is a
+`u64`, one bit per technique). There are 35: nine at
+the hunter-gatherer level, two that make farming possible, animal husbandry, three heavy war
+crafts built over months of free time, camp fortifications, writing,
+sanitation, boats, coinage, brewing, copperworking, saltmaking, horsemanship, chariotry
+and nine advanced techniques that build on these. Boats and the water mill exist only on a terrain
+map, coinage only with guilds on, and copperworking and saltmaking only with
+mining on (see Mining, metallurgy and salt), the two horse crafts only with
+horses on (see Horses and chariots), and steelworking only where iron starts out
+worse than bronze (see Iron and steel).
 
 Knowing a technique is the skill to make and use its products, not the thing
 itself. The spear-thrower, bow, nets, grinding stone and sewn clothing must
@@ -325,8 +1542,9 @@ for life. Parents build garments for their children. Cordage, smoking and
 herbalism are skills without objects.
 
 Food bonuses raise the share of the harvest a forager gets with their tools —
-and nothing else: the land yields what it yields, and skill takes a bigger
-slice of it.
+and nothing else: skill takes a bigger slice of what wild land yields, and may
+leave less for later. Only controlled fire (below), farming and herding get more food
+from the land itself.
 
 | Technique | Needs | Effect of knowledge and, where needed, its product |
 | --- | --- | --- |
@@ -337,7 +1555,143 @@ slice of it.
 | grinding stone | | While held: +6% food |
 | smoking and drying | | Stored food spoils more slowly the more of the tribe's adults know it, down to half the rate |
 | herbal medicine | | If the sim, their partner or a parent knows it: childbirth risk x0.6, old-age risk x0.8 |
-| sewn clothing | cordage | Food need x0.93 while a garment is held |
+| sewn clothing | cordage | Food need x0.93 while a garment is held (woollens x0.89, see Herding) |
+| controlled fire | | Burn a parcel: scorches its stocks, then faster regrowth and richer offers for 9 months (see below) |
+| cultivation | grinding stone | The household can farm (see Farming) |
+| animal husbandry | spear-thrower, cordage | The household can keep animals (see Herding) |
+| granaries | cultivation | The household's grain spoils at 1% a month |
+| writing | granaries | Those who know it can keep records, as scribes under a chief (see Writing and property). Only worked out in a chiefdom. Learned craft |
+| shield | cordage | Heavy war gear (1.5 months free time, 0.5 food): +20% combat power while held |
+| armor | sewn clothing | Heavy war gear (2.5 months free time, 0.9 food): +30% combat power while held |
+| bronze weapon | grinding stone, smoking and drying | Heavy war gear (4.0 months free time, 1.5 food): +50% combat power while held, by anyone. Learned craft |
+| fortifications | grinding stone | A camp palisade (4.0 work-months of free time at full, no extra food): +30% defending combat power while full; weathers 1% a month. Villages and towns can build higher (see Settlements) |
+| sanitation | granaries | Those who know it give free time to their settlement's drains (see Settlements). Only worked out in a village or town |
+| pottery | grinding stone, controlled fire | A household with a potter loses 30% less grain to spoilage; other stores lose up to 30% less, by the share of the tribe's adults who know it |
+| irrigation | cultivation, granaries | A household's fields yield 10% more, and a dry year harms them only 40% as much |
+| plow | cultivation, animal husbandry | A household with at least one head of cattle spends 0.15 of an adult's month on a growing plot instead of 0.25 |
+| masonry | fortifications, granaries | Learned craft. A mason raises walls, monuments and drains 1.5x as fast, and so does everyone else in a tribe with a grown mason to direct them. With one among its adults, a tribe's walls, and the monuments on its land, decay half as fast; so do drains on its land or where its people camp |
+| wheel | cordage, grinding stone | An adult who knows it can carry 4.5 months of food instead of 3. Losses on the way are halved: gifts to partners when the giver knows it, tribute and spoils when an adult of the carrying tribe does |
+| calendar | writing, granaries | Learned craft. A household's fields yield 10% more (one grown keeper in the tribe serves every household); fresh rites bind a tribe 25% more if one of its adults knows it |
+| physic | herbal medicine, writing | Learned craft. In a physician's care the danger of a sickness is x0.55 instead of x0.75, before the healer's skill. Physicians are chosen over other healers |
+| ironworking | bronze weapon, controlled fire | Learned craft. Iron weapons, heavy war gear (5.0 months free time, 1.9 food): +75% combat power while held, by anyone. Those who know it craft and do heavy work 25% faster; with one grown ironworker in the tribe every household can clear 3 new plots a year instead of 2. With mining on, unless `--no-steel`, the weapons are cheaper but worse than bronze (see Iron and steel) |
+| boats | | Crosses straits of 1 or 2 parcels once enough of the tribe knows it, and goes faster along rivers. Worked out only on a coast (3x as likely) or by a river (see Terrain, hex map and rivers) |
+| water mill | wheel, grinding stone | Advanced, not a learned craft; 1.5x as likely to be worked out by someone camped on a river. A mill built on a riverbank saves field labour and adds grain (see Terrain, hex map and rivers) |
+| coinage | | Coins to pay with. Worked out only in a tribe with a market, sooner with writing, metalwork and silver or copper in hand (see Coinage, guilds and merchant houses) |
+| brewing | cultivation, pottery | Beer from grain to spare, for taverns, feasts and trade (see Beer, taverns and credit). Worked out only by those with grain, soon after they have pots |
+| copperworking | grinding stone, controlled fire | Copper and tin can be mined, and silver. Copper weapons (`CopperWeapon`), heavy war gear (2.5 months free time, 0.9 food): +30% combat power while held, by anyone. Learned craft |
+| saltmaking | controlled fire | Salt can be dug or panned; salted food keeps (see Mining, metallurgy and salt) |
+| horsemanship | animal husbandry | The sim can ride, and use a chariot. Households catch wild horses and riders fight mounted (see Horses and chariots) |
+| chariotry | horsemanship, wheel | Learned craft. Chariots (`Artifact::Chariot`), heavy war gear (6.0 months free time, 2.0 food), for those with a horse to draw them (see Horses and chariots) |
+| steelworking | ironworking | Learned craft. Steel weapons (`SteelWeapon`), heavy war gear (3.0 months free time, 1.2 food): +75% combat power while held, by anyone (see Iron and steel) |
+
+Metal weapons come in grades, and one of a better metal replaces any of a worse:
+from the worst, copper, iron, bronze and steel, or copper, bronze and iron where
+there is no steel (`steel::ladder`). Nobody gets the bonus of two, and someone who
+holds a better metal, or can get it, no longer has a worse one made. With mining
+on, each also takes ore and charcoal (see Mining, metallurgy and salt). Anyone can
+wield a metal weapon, however little they know of smelting, but only someone who
+knows the craft can forge one: for themself, or on commission, so a blade is
+ordered only where there is a smith to turn to. Other gear still takes knowing
+the craft to use, except a chariot, which takes knowing horsemanship.
+In a household, one adult who knows irrigation or the plow is enough. For the
+calendar and clearing with iron, one grown master anywhere in the tribe is
+enough (under `--no-castes`, one adult of the household). What knowing iron does for
+clearing and for crafts holds only where nobody makes metal tools: with them, it
+takes having some (see Metal tools).
+
+Trade adds to three of these (see Trade, roads and markets). A **wheel** master
+among those of a camp lets its porters carry 1.5 times as much and halves what
+their sales lose on the way. A **potter** there cuts that loss by another 30%.
+Where someone can **write**, or a tribe keeps records, people go further to
+barter and deal with strangers.
+
+### Learned crafts
+
+Nine techniques are **learned**: writing, calendar, physic, copperworking,
+bronze weapon, ironworking, steelworking, masonry and chariotry (`Tech::is_learned`). A few in each tribe master them,
+and a war or a plague that kills those few takes the craft with it.
+
+They are **not picked up casually**: neither adult-to-adult teaching nor parents
+teaching children passes them on. They are handed down by **apprenticeship**:
+
+- A tribe aims for as many masters as it has work for (`tech::caste_target`), and
+  never more than its adults. That is always at least 2, a master and someone to
+  follow them, so that one death doesn't end a craft:
+
+  | craft | masters aimed for |
+  | --- | --- |
+  | writing | 2 + scribes + priests + titled plots / 50 + markets / 2, but at most 6% of its adults (rounded), or 2 if that is more |
+  | copperworking, bronze weapon, ironworking, steelworking, chariotry | 2 + smiths |
+  | masonry | 2 + villages and towns on its land |
+  | physic | 2 + priests + adults / 80 |
+  | calendar | 2 + priests + scribes |
+
+  Divisions round down. Specialists count whoever employs them, unless they are
+  bound, and a market is a camp of the tribe in a village or town, or on a good
+  road (see Trade, roads and markets). So 200 adults with one scribe and no
+  titles want 3 who can write.
+- Everyone aged 12 or over who knows the craft counts, youths still learning
+  included, as long as at least one grown master is left to teach.
+- Each month each grown master who is not bound, and is fed (0.3 months of food
+  in reserve, unless a scribe, priest or smith), may give a lesson: a 0.18
+  chance while the tribe is short (0.3 if there is only one grown master). When
+  it has just enough, a master of 40 or over still teaches, at 0.08, to leave a
+  successor. All of these are multiplied by `0.75 + 0.5 × innovation`, the custom.
+- The apprentice is taken from those of the tribe aged 12 or over, not bound, who
+  have the prerequisites, and is the one who scores highest: `2.5 × rank + 2 ×
+  intelligence / 100`, plus 3 for the master's own child, 1.5 for the elite (the
+  chief, the chief's close kin, heads of networks), 3 for one who already lives
+  by the trade (smiths for copper, bronze, ironworking, steel and masonry; scribes and priests
+  for writing and the calendar; priests for physic), 1 for living in the chief's camp (writing and calendar only),
+  and 0.5 under age 25 or 0.25 under 30.
+- The lesson takes with a chance of `0.35 + 0.55 × intelligence / 100`. The
+  master gains teaching prestige. Lessons draw their own random numbers, and the
+  report counts them.
+
+**Across borders** a learned craft goes only to someone who is of the other
+tribe's elite, a scribe, priest or smith, or has intelligence 60 or more, and
+only while that tribe has fewer than its target of masters.
+
+**The few serve everyone**, so a tribe needs no mass literacy or metallurgy:
+
+- anyone can wield a metal weapon a smith has made, or commission one;
+- a single grown master of the calendar, ironworking or masonry serves the whole
+  tribe: when to sow, iron axes for clearing (with `--no-metal-tools`), and directing
+  the building;
+- a chief whose records are below 0.5 takes on a scribe ahead of other hires (see
+  Specialists);
+- with `--no-specialists`, three literate adults keep records as well as anyone
+  (see Writing and property).
+
+`--no-castes` lifts all of this: the nine spread like any other technique, and the
+tribe-wide service, the scribe priority and the three-writer rule go with it.
+Metal weapons can still be wielded by anyone.
+
+The **advanced techniques** (pottery to ironworking above) have an invention
+roll of their own. Someone who tinkers makes one extra roll, on top of whatever
+else they work on, for any of those whose prerequisites they know: each is as
+likely as if it were picked from among them and the ordinary techniques the
+tinkerer might be working on. Settlements raise only how often people tinker
+(1.4x in a village, 2x in a town; see Settlements), not the odds of the roll.
+Someone with none of the ordinary techniques left to work out spends the month
+and its materials only if something comes of it. These rolls draw their own
+random numbers, so a run is the same with and without them until someone invents
+one. `--no-advanced-tech` leaves all eight out.
+
+**Horsemanship and chariotry** are left out of the ordinary rolls and have their
+own (see Horses and chariots), and so is **steelworking** (see Working it out).
+
+**Controlled fire**: a knower with the month free may burn the nearest unfarmed,
+unburned parcel of the tribe's land to their camp, giving up a quarter of the
+month's foraging. The fire scorches what stands (plants to a quarter, small
+game to half, big game driven to three quarters), then for 9 months the parcel
+regrows faster — plants twice as fast, small game half again — big game wanders
+in, and offers run up to 60% (plants), 40% (small game) and 20% (big game)
+above their stocks, fading as the pulse expires. One burn in ten escapes to a
+neighbouring parcel, destroying any fields there and half its palisade, and
+souring relations if it is another tribe's. Fire needs wild food that runs out:
+with `--no-depletion` it cannot be invented and never burns. `--no-fire` turns
+it off on its own.
 
 **Invention**: each month a well-fed adult (with at least 0.3 months of food in
 reserve) may tinker, with a chance of `0.5 × (inventiveness / 100)² × zeal`,
@@ -351,8 +1705,42 @@ materials when the tribe's custom allows it and their store can pay; the
 tinkerer's food debt is left alone. Whether valuing innovation pays is left for
 the simulation to answer. It is aimed
 at a random technique the sim doesn't know but could (its prerequisites known),
-and succeeds with a chance of `0.001 × (inventiveness / 50)²`: roughly once in
-a lifetime of tinkering at inventiveness 50. An inventor gains prestige. The first person
+and succeeds with a chance of `0.000009 × ease × (mind / 50)²`, where mind is the
+average of inventiveness and intelligence: inventiveness alone sets how often
+someone tinkers, both together how often it comes to something. At ease 1,
+inventiveness 50 and intelligence 50, about one in two hundred and thirty of those who tinkered
+all their life get there. Four farming tribes come upon some two new things in
+150 years, so inventions arrive over centuries rather than decades.
+Animal husbandry, writing and sanitation each have their own roll, on top of the
+others, and like the advanced techniques are thinned by the pool: the chance is
+divided by the number of ordinary techniques the tinkerer might be working on
+(undivided when none are left). Writing needs granaries and a tribe that is a
+chiefdom (any tribe under `--no-specialists`); sanitation needs granaries and a
+camp in a village or town. In a village or town people also tinker and teach
+more often (see Settlements).
+How easy a technique is roughly follows when people really came to it:
+
+| Ease | Techniques |
+| --- | --- |
+| 5 | cordage |
+| 4 | smoking and drying; controlled fire |
+| 3 | herbal medicine; grinding stone; sewn clothing |
+| 2 | spear-thrower; granaries |
+| 1.5 | shield; nets; saltmaking |
+| 1.2 | pottery |
+| 1 | fortifications; bow; copperworking; horsemanship |
+| 0.8 | sanitation (in a settlement only); irrigation; wheel; masonry; chariotry |
+| 0.7 | writing (in a chiefdom only) |
+| 0.6 | plow; calendar; physic |
+| 0.5 | cultivation; animal husbandry; armor |
+| 0.4 | ironworking |
+| 0.3 | steelworking (where iron is worked only) |
+| 0.15 | bronze weapon |
+
+What a technique builds on has to come first, so granaries are late though they
+are easy. Figures elsewhere in this document from long runs are from when
+inventing was far more likely (up to some seventy times), so farming began far
+sooner in them. An inventor gains prestige. The first person
 to invent each technique, and their tribe, are recorded in the report.
 
 **Crafting**: after tinkering, an adult with at least 0.3 months of food in
@@ -364,13 +1752,22 @@ the first child of theirs in the tribe who lacks one. Those who cannot make a
 thing themselves may hire someone who can: a commissioner pays from their
 store, the craftsman spends the month and takes a wage in food, and the good
 goes to the commissioner's unclothed child, themselves, or a client who knows
-the craft. Patrons can thus arm and dress their households, and a skill pays
-even before its own tools are made. Goods wear out monthly: tools have a 1/72
-chance per unit, garments 1/36, and are replaced as needed.
+the craft. A chariot is only asked for by or for someone with a horse to draw it,
+and only built by someone who has one too. Patrons can thus arm and dress their households, and a skill pays
+even before its own tools are made. Heavy war gear (shields, armor, metal
+weapons and chariots) is not built in a single crafting month: it is worked on over months
+of free time, either by the holder or on a patron's commission (see Enough). Metal
+tools go the same way, but for those a smith makes (see Metal tools).
+Goods wear out monthly: tools
+have a 1/72 chance per unit, garments 1/36, shields, armor and chariots 1/120,
+copper weapons 1/96, and bronze
+and iron weapons 1/180, and are replaced as needed. Early iron and steel wear
+otherwise (see Iron and steel).
 
 **Teaching** depends on the knower's traits and who is asking. Each month a
-knower has a `10% × zeal` chance of an occasion to teach: half the time with a
-relative, otherwise with anyone in the tribe. They are willing:
+knower has a `10% × zeal` chance of an occasion to teach, scaled up by
+`1 + 3 × free_time` (unless `--no-war-prep`): half the time with a relative,
+otherwise with anyone in the tribe. They are willing:
 
 - with close kin: as far as they are generous or favour kin, whichever is more;
 - with their own patron: as far as they are loyal;
@@ -380,8 +1777,15 @@ relative, otherwise with anyone in the tribe. They are willing:
 Across borders, now and then a knower meets an adult of a neighbouring tribe
 that isn't hostile, and teaches with a chance of `generosity × (1 -
 kin_preference)`, higher for friends. Children pick things up from their
-parents, more often the more the parent invests in them. A learner takes in one
-technique per lesson, with a chance of `0.3 + 0.5 × inventiveness / 100`.
+parents, more often the more the parent invests in them and the more free time
+their parents have. A learner takes in one
+technique per lesson, with a chance of `0.3 + 0.5 × intelligence / 100`. The
+learned crafts are left out of these lessons (see Learned crafts).
+A child has such a lesson in up to 15% of months, more with parents who have time, and so grows up
+with some seven techniques if there are that many to learn. What the parents know mostly
+lives on: about 9 in 10 adults know cordage. With a fifth as many lessons,
+half did, and techniques that build on others, like the bow, died out within two
+centuries even where everyone had known them.
 Teaching anyone outside the family earns prestige, and teaching another tribe
 warms relations.
 
@@ -398,10 +1802,140 @@ women's and tribe names (Norse *-ulf*, *-hild*, *-ings*; Turkic *-temur*,
 *-gul*, *-lar*; Slavic *-omir*, *-ava*, *-ichi*...). A language takes part of
 its family's sounds and a few of its endings, so people of one tribe sound
 alike. A band that splits off takes the language with it and a sound or two
-drifts, so related tribes sound related and usually share a name ending. About
-one daughter band in 12 shifts to a neighbouring family (Norse to Finnic, Slavic
-to Turkic...), keeping some of its old sounds, so a large world ends up with
-several language groups. The report shows each tribe's family.
+drifts, so related tribes sound related and usually share a name ending. Only
+people carry a language into another family (see Tongues). With `--no-tongues`,
+about one daughter band in 12 (8%) instead shifts to a neighbouring family
+(Norse to Finnic, Slavic to Turkic...), keeping some of its old sounds. The
+report shows each tribe's family.
+
+## Tongues
+
+Everyone has a **mother tongue** (`Sim::tongue`), one of the nine families under
+Names, and every tribe has a language of its own. Founders speak their tribe's.
+Those a tribe conquers, captures or takes in bring theirs along, and until they
+give it up they are a people within a people. The code is in `src/tongue.rs`.
+
+The world also keeps how each family was last spoken by a people of its own
+(`World::dialects`): at the founding, and when a tribe is conquered, dies out,
+joins another or goes over to another tongue. A family spoken by the tribe at hand is
+taken from that tribe. One that no people has left a record of is made up
+afresh.
+
+### Birth
+
+A child of parents who speak alike, or with one parent known, takes that tongue.
+Where the parents differ:
+
+| Child of | Takes |
+| --- | --- |
+| a concubine and her owner | the father's, 75% |
+| one parent who speaks the tribe's language and one who doesn't | the tribe's side, 70% |
+| two parents who both speak other tongues | either, evenly |
+
+A child who would grow up with a foreign tongue may be **raised in the
+majority's** all the same, with a chance of
+`0.25 × (1 - min(2.5 × share, 0.8))`, where share is that of the tribe's adults
+who speak the child's tongue. It is 0.3 times that if the mother is bound, and
+1.4 times that if the mother (or, without one, the father) holds the tribe's
+faith. A child of another tongue than the tribe's is named in it.
+
+### Giving a tongue up
+
+Each month everyone born in a tribe who speaks otherwise may take up its tongue,
+except the chief and priests. Outcasts in the wild keep theirs. The chance is
+`0.25% × (1.25 - tradition/150)`, times each of these that holds:
+
+| | |
+| --- | --- |
+| younger than 25 | 2 |
+| holds the tribe's faith | 1.8 |
+| holds another faith | 0.45 |
+| among their own | `1 - min(2 × share, 0.8)` |
+| a spouse, holder of a concubine or patron speaks the tribe's | 1.6 |
+| a spouse or holder of a concubine speaks their own | 0.5 |
+| bound | 0.4 |
+| holds another faith than a chief who persecutes (see Belief) | 0.5 |
+
+The share is of adults who speak as they do, in the tribe or in their own network
+if it has at least 4 adults and the share there is higher; a child goes by their
+mother's network. A shared faith is so a **bridge**: with it people come over
+four times as fast as across a faith divide, and under a persecutor eight times.
+
+A whole tribe sometimes **shifts** instead: if the chief speaks another tongue
+than the tribe, and at least 15 adults are free and at least 65% of the free
+adults speak the chief's, the tribe's language becomes that one.
+
+### Foreign rule
+
+Someone whose tongue is not the chief's (without a chief, the tribe's) gains
+**grievance** each month of `0.03 × (0.5 + harshness)`. It is 1.6 times that if
+their faith differs from the chief's, and halved if they share it. It is halved
+again if a marriage ties them to the chief: they or the head of their network is
+married to the chief, or the two networks are allied by marriage. Outcasts feel
+none of it.
+
+People also keep to their own kind:
+
+| | |
+| --- | --- |
+| choosing a patron, or a rival network to defect to | 1.35 times the appeal if they speak alike |
+| marrying within the tribe | a woman of another tongue is passed over with a chance of `0.25 × (0.5 + the pair's mean tradition / 100)` |
+| who should lead | 0.25 more liking for a hopeful who speaks alike, 0.25 less otherwise |
+| answering a claim to the seat | resistance 0.1 less if the claimant speaks alike, 0.2 more otherwise |
+| being drawn to a captain | 1.4 times if they speak alike, 0.55 otherwise |
+| captain or patron | the captain counts 1.5 times as much if only the captain speaks as they do |
+| a captain taking the seat | 1.4 times as keen against a chief of another tongue, and 1.3 times that if of another faith |
+
+### Breaking away
+
+**Separatists.** A network head outside the ruling faction, with at least one
+follower, grievance of 0.85 or more and another tongue than the chief's thinks of
+leaving, unless they are bound, married to the chief or one of the chief's hired
+fighters, or the tribe is a band of outcasts. Those of the same tongue
+with grievance of 0.5 or more go along, if they head their own network or follow
+someone who speaks otherwise. They leave if at least 4 adults would go and 4
+stay, and most of those going (households included) speak the head's tongue,
+with the usual chance for a faction split (see Leadership), but without needing
+grievance above 1. Failing that, the network may still split off by itself in
+the usual way.
+
+**Wars of independence.** A captain with a war party (see Warbands) may rise
+against a chief of another tongue, to lead their people out rather than take the
+seat. It takes a tribe with at least two parcels, and a captain who is free to
+leave as above, is in reach of the chief (in the same camp, or with the whole
+tribe gathered) and either has grievance of 0.6 or more, or
+follows the chief while holding another faith or living under harshness of 0.6 or
+more. With them go the aggrieved of their tongue as above, and those of their
+sworn who speak it and are aggrieved (0.5) or would put their captain before
+their patron. At least 4 adults must go and 4 stay, and most of those going must
+speak the captain's tongue. The monthly chance is 2% times `0.5 + grievance` (grievance at most 2),
+times `0.5 + harshness`, times 1.5 against a chief of another faith, times their
+side's strength over the chief's (at most 2). Risings come before coups and
+challenges, at most one a month in a tribe, and `--no-challenges` or
+`--no-warbands` stops them.
+
+The captain leaves their patron and it is fought like any challenge. Winners
+found a tribe of their own, with relations to the old one 0.6 lower. A beaten
+captain who lives may be forgiven, by the usual chance after a failed challenge,
+and is otherwise driven out. When one is forgiven, the captain and those who rose
+with them go back to the patrons they had, or to the chief if they no longer can.
+
+**Revivals.** A band that parts from a tribe speaks what most of its adults do.
+If that is the old tribe's family, its language drifts a little within the
+family. If not, it takes up its own, from `World::dialects`, so a conquered
+people's language can come back generations after its last tribe fell. This
+holds for splits, won wars of independence, freedmen who found a tribe after a
+revolt, and outcasts who settle (those who split off in the wild keep the old
+speech until then).
+
+The report gives each tribe's minority tongues and totals who took up their
+tribe's tongue, who left over theirs, the risings, the shifts and the revivals.
+The CSV has `minority_share`, `mixed_tribes` (a tenth or more speak otherwise),
+`assimilated` and `ethnic_splits` columns. Chance here is drawn from a stream of
+its own (`World::tongue_rng`), apart from what is shared with the rest, such as
+contests and splits. `--no-tongues` turns it all off: nobody has a mother tongue
+of their own, everyone is named in their tribe's language, nothing above applies,
+and a daughter band's speech drifts as under Names.
 
 ## A month
 
@@ -410,13 +1944,13 @@ At the start of each year the weather changes. Then, for each tribe:
 1. **Politics**: succession or claims for leadership if there is no chief,
    challenges if there is one; factions press their grievances or split off;
    heads decide what tribute to pay the chief; some adults reconsider their patron.
-2. **Food**: everyone forages, the chief collects tribute, each network shares its
+2. **Food**: fields are sown, tended or harvested, herds are looked after, everyone forages, the chief collects tribute, each network shares its
    food by its head's policy, the chief may feed the hungry, and the starving die.
 3. **Deaths**: the dead are removed. Unborn children die with their mothers, and
    widowed partners grieve for 6 months.
 4. **Reproduction**: partnered, fed, fertile women may conceive. The chance scales
    with how full a woman's reserves are, so births slow down when food is short,
-   and is a fifth as high while she nurses a baby, for 2 years after a birth. A
+   and is a fifth as high while she nurses a baby, for 2 years after a birth (less on grain, see Farming). A
    mother who loses her baby can soon conceive again.
    Pregnancy and nursing also slow a woman's **foraging**: from 1/6 less three
    months before the birth to half in the last month, then 20% less just after
@@ -430,19 +1964,38 @@ At the start of each year the weather changes. Then, for each tribe:
 6. **Aging**: everyone ages a month, births happen, and the old may die.
 7. **Deaths** again.
 
+Between politics and food people may **steal** or attack someone they resent, and
+the accused are judged (see Crime). That comes before farm work, so a household sows with the grain it still has.
+
 Each tribe's month also has a **technology** step after politics: tinkering,
 invention, crafting, wear and teaching, so a month spent on a project shows in
 the food gathered.
 
+After politics the warbands drill, quarrel, recruit and form, and once the
+tribes that split off have settled, they lose their dead and departed and find
+new captains (see Warbands).
+
 Then, between tribes: expansion and range shifts, raids, land fights and
-conquest, marriages across tribes, refugees, teaching across borders, new gift
-partnerships, and the hungry calling on their partners abroad. Factions that split off this month
+conquest (then captains' raids and war chiefs' conquests), marriages across tribes, refugees, teaching across borders, new gift
+partnerships, the hungry calling on their partners abroad, revenge across borders, and sickness. Factions that split off this month
 settle, and tribes that died out are removed.
+
+With trade, roads overgrow and fears fade at the very start of the month (see
+Trade, roads and markets). Once factions that split off have settled, bandits
+have their month, before tribes with nobody left are removed. After warbands and
+the bound are sorted out come barter between camps, then settlements and
+sickness, so that carriers can bring a sickness home. Gifts to partners,
+tribute and slave sales are carried when they happen, past whatever bandits
+are there then.
 
 ## Food
 
+This is how foraging works when wild food never runs out (`--no-depletion`); with
+depletion each source works the same way, with its own effort and ceiling (see Wild
+food that runs out).
+
 Food comes from the land, with diminishing returns. Each forager puts in
-**effort**: food skill, adjusted 0.85x to 1.15x by strength and dexterity
+**effort**: intelligence, adjusted 0.85x to 1.15x by strength and dexterity
 (hunting), times the bonuses of cordage and the tools they hold and know how to
 use, less any time spent tinkering or crafting. An
 average adult puts in several times what the land gives back per head. The
@@ -469,7 +2022,8 @@ first repays your debts to your network, then goes into your **network's store**
 kept by its head. If you follow no one and lead no one, you keep your own. The
 tribe has no store apart from these: the chief's store is the tribe's, and
 tribute goes into it. Someone who joins a
-network brings their food along. Stores spoil at `--spoilage` per month.
+network brings their food along. Stores spoil at `--spoilage` per month, half as
+fast in a month the tribe has salt enough (see Mining, metallurgy and salt).
 
 ## Patronage and factions
 
@@ -506,7 +2060,8 @@ belong to a parent's network.
   the tribe if they have none.
 - **Prestige** comes from gifts to clients, and under pooled policies from putting
   in more than you take. It fades by 2% a month. A patron's prestige grows a
-  little each month for every free client, up to a household's worth.
+  little each month for every free client, up to a household's worth, and more
+  for every specialist they keep (see Specialists).
 - **Marriage alliances**: a marriage between two factions allies their leaders.
   Allies back each other in claims and challenges. An alliance lasts while both
   are still independent faction leaders.
@@ -531,14 +2086,19 @@ ended.
 
 ## Leadership
 
-A tribe **doesn't need a chief**. Without one, each network feeds itself
-and nobody collects tribute.
+A tribe **doesn't need a chief**, and only comes to have one once it has enough
+put by (see Surplus and chiefdoms). Without one, each network feeds itself and
+nobody collects tribute.
 
-**Claims**: when a tribe has no chief, the strongest network with at least one
-client claims the seat. Its root needs no ambition or minimum share of the
+**Claims**: when a chiefdom has no chief, the strongest network with at least one
+client claims the seat, or a captain whose warband is stronger still (see
+Warbands). Its root needs no ambition or minimum share of the
 tribe's strength. Every other faction leader then decides whether to resist:
 ambition and grievance push towards resisting, while the claimant's prestige and
-the tribe's cohesion push towards accepting. Allies by marriage never resist.
+the tribe's cohesion push towards accepting. Allies by marriage never resist. Heads
+who hold the tribe's faith resist less, by up to 0.3 times its devotion, if the
+claimant is devout in it and it has a priest, and as much more if the claimant holds
+another faith and the tribe's devotion is at least 0.45.
 
 - If nobody resists, the claimant leads **by consent**.
 - If some resist, the claimant first compares their side's expected strength
@@ -553,10 +2113,46 @@ estate and network at once, and becomes the **seat heir**. With no eligible
 client, leadership lapses. If the seat heir dies before confirmation, their own
 heir takes the seat; with no heir, leadership lapses again.
 
-Next month the tribe confirms the seat heir if they are alive, adult, unbound and
-still a member. The heir always stands. The other candidates are ambitious,
-unbound members of the network they head. The tribe's custom (`--election`) picks
-the chief, and the choice cannot fail.
+Next month the tribe settles who leads, if the seat heir is alive, adult, unbound
+and still a member. Besides the heir, the **hopefuls** are the dead chief's close
+kin, every ambitious leader, from any network, every captain with a war
+party (see Warbands) and every patrician head of a merchant house. Guild masters
+have a voice as well, and a patrician may claim an empty seat (see Coinage,
+guilds and merchant houses). Each head of a network and each
+of their lieutenants has a favourite, and speaks for the adults who follow them
+(a lieutenant's people aren't counted again for their head). The least backed
+hopeful drops out and their backers turn to their next choice, until one is
+left: the one with the **most backing** leads.
+
+How much someone would like another to lead adds up:
+
+| | |
+| --- | --- |
+| themselves | 0.5 + ambition, and nothing else |
+| renown, generosity, looks | up to 0.4, 0.2 and 0.1 |
+| close kin | 0.2, plus 0.4 × kin preference |
+| their patron or one of their own people | 0.3 × loyalty |
+| a network allied by marriage | 0.2 |
+| wanting other customs | minus, as for grievance |
+| a grudge | minus its weight, up to 1 |
+| the dead chief's own favourite | 0.4 × loyalty, among the dead chief's people |
+| what custom calls for | up to 0.5 |
+
+Each free priest of the tribe's faith also has a say, and counts for up to 4 adults
+at the tribe's most devout. On top of all the above they like a hopeful of that
+faith by `1.5 × (devotion - 0.3)`, and one of another faith 0.9 less. Speech
+counts too, here and in claims, and a people under a chief of another tongue may
+leave or rise (see Tongues).
+
+Custom (`--election`) speaks for the strongest (`tournament`), the oldest
+(`elder`), the last chief's eldest child and less for the others (`hereditary`),
+or nobody (`vote`). A winner from the dead chief's network takes it over; one
+from another takes only the seat, and the heir keeps the network.
+
+`--no-breakups` turns off all of this, walking out over a new chief (see below)
+and the effect of size on cohesion. Then custom alone decides: the other
+candidates are ambitious, unbound members of the heir's network, and the choice
+cannot fail.
 
 | Custom | Successor |
 | --- | --- |
@@ -589,6 +2185,8 @@ Both sides rally:
   half their loyalty), bringing their own followings.
 - **Allies by marriage** turn out 70% of the time.
 - **Relatives** join by loyalty and kin preference. Sims related to both sides stay out.
+- **Warbands** turn out for their captain, even those who follow someone on the
+  other side (see Warbands).
 
 Every join chance is scaled 0.5x to 1.5x by the tribe's cohesion. Allies add +1
 to their leader's attack rolls per ~150 combat power, and the sitting chief gets
@@ -600,8 +2198,10 @@ boss (if alive) and their other clients follow the winner, and at the head of a
 network the store and marriage alliances move too. It is the same network, so
 nobody defaults on debts. If the boss was the chief, the seat comes with it. A
 rival head from outside takes only the seat, and the old chief keeps their own
-people. Someone nobody follows can **depose** the chief but not lead: the seat
-is left empty for the strongest network to claim.
+people, as does someone who follows another. Someone nobody follows or is sworn
+to can **depose** the chief but not lead: the seat is left empty to be claimed.
+A captain may also go straight for the chief, whoever they follow (see
+Warbands).
 
 **Losing**: a surviving challenger may be forgiven: by the boss's generosity,
 more readily for close kin, and surely if the boss died. They stay where they
@@ -634,7 +2234,9 @@ network, an independent head the chief's rule. Each month a person's grievance
 fades by 10% and grows by the mean hunger of their following (themselves
 included), by how far their people's preferred customs are from the ones they
 live under, beyond tolerance, and, for independent heads, by 0.3 per unit of food
-the chief took from each of their people last month without giving it back. The chief answers to no one. The conquered start with
+the chief took from each of their people last month without giving it back. The
+hungry, and those who pay, also resent how much better off the one above them is
+(see Rank). The chief answers to no one. The conquered start with
 a grievance of 1. It is one scale at every level: it drives challenges, makes
 lieutenants restless and turns networks against the chief.
 
@@ -642,6 +2244,20 @@ An aggrieved network outside the ruling one **presses** the chief to share, and
 if strong enough wins a 2-year concession (equal sharing). One too weak to press
 or fight may **split off** as a new tribe, taking its households and its own
 store. Without a chief, networks measure themselves against the strongest other.
+
+**A new chief** has to be followed. The month after someone new takes the seat, by
+succession, claim or challenge, every leader and passed-over hopeful weighs them
+against their own favourite (a deposed chief counts among the hopefuls). The
+chance to walk out is
+
+    (1 - cohesion)² × (1.5 - loyalty) × (0.5 + ambition) × (liking for favourite - liking for chief)
+
+Those who go gather behind the favourite with the most backing among them, or
+else the strongest of them. Then word goes round: anyone else, whichever network
+they are in, the chief's own included, may come along if they would rather have
+that leader than the new chief, the more so if aggrieved, and brings whoever
+follows them. They found a new tribe if at least 12 adults (about 30 people) go
+and as many stay; otherwise they put up with it.
 
 **Cohesion** (Ibn Khaldun's asabiyyah) is not set or nudged directly. Each month
 it is measured, from 0 to 1, from the tribe's own makeup:
@@ -653,11 +2269,547 @@ it is measured, from 0 to 1, from the tribe's own makeup:
 - 30%: the members' mean **loyalty** gene;
 - minus 30% for **discord**, the mean grievance of the networks people belong to.
 
+Nobody can know everyone in a big tribe, so past 60 adults (about 150 people)
+the whole is multiplied by `sqrt(60 / adults)`: a tribe four times that size has
+half the cohesion. Monuments raise that 60, and faith adds a little on top (see
+Belief).
+
 Cohesion scales every loyalty roll (0.5x to 1.5x), how many turn out to defend
 the tribe, how hard it is for a faction to split, and how readily a leader is
 accepted. Small, kin-dense, intermarried bands score high; large tribes full of
 strangers and aggrieved factions score low. Any link with hardship or success
 has to come out of the simulation itself.
+
+### Surplus and chiefdoms
+
+A chief needs something to be chief of. Each month the simulation takes the food
+and grain put by per living member of the tribe, and folds it into an average
+over about a year (the latest month counting for 1/12). When that reaches **2.0
+months** of food a tribe with land becomes a chiefdom, and claims, succession,
+tribute and relief work as described here. A tribe that splits off takes the
+average with it, but has yet to become a chiefdom itself.
+
+A living chief doesn't lose the seat just because the average dips **below 1.4**.
+What happens then depends on how firm their hold is. A chiefdom is
+**entrenched** if the chief's rank is at least 0.5, or anyone in the tribe holds
+a field on its land or keeps animals. An entrenched chief stays, and famine
+reaches them through lost retainers, falling tribute and rising grievance. A
+mobile band with a chief of low rank, and no fields or herds, drifts away only
+after **24 lean months in a row** (two years) below 1.4. One month at 1.4 or more,
+or one in which the chiefdom is entrenched, starts the count again.
+
+An empty seat is different: if it is empty while the average is below 1.4, the
+chiefdom lapses at once and nobody takes the seat. Outcast bands, having no land,
+never become chiefdoms, and a chiefdom that is driven out lapses.
+
+Without a chiefdom there is no seat: nobody claims it, and someone who beats
+another in a fight takes no chieftaincy with them. When a chiefdom lapses, the
+reign ends, the last chief and any heir to the seat or concession are forgotten
+(whoever leads next takes over from nobody), tribute stops, and the tribe goes by
+`merit` until it next has a chief. The networks stay as they were, each with its
+head, and the old chief goes on as one of them, keeping whomever they can still
+feed.
+
+### Rank
+
+Power and wealth held for long turn into **rank**, from 0 to 1. Each month a
+chief of a chiefdom closes 1/60 of the gap to 1, and the head of a wealthy
+network 1/60 of the gap to 0.6. A network is wealthy when it has more than one
+member, its head is grown, and its food per person is at least 1.5 times what the
+person in the middle of the tribe has in theirs, and at least 2 months' worth.
+
+Whatever an adult's rank is above what their position can now bring (0 for those
+who hold neither) fades by 1/240 of the excess a month. So it outlasts the seat or
+the fortune by years, but not for ever, and an ex-chief who still heads a wealthy
+network fades towards 0.6. Leading a warband also brings rank within reach (see
+Warbands).
+
+A child is born with 0.7 times the rank of whichever parent has more. Rank adds up
+to 10 points to a man's standing when it comes to wives, and makes anyone up to
+a quarter more attractive as a patron.
+
+It also sours. Every month the gap between a network's head and the one above
+them (their patron, or else the chief) adds to their grievance:
+
+    0.1 × (hunger + what was taken from them) × gap
+
+where the gap is how much more food the one above has,
+`(theirs - ours) / (theirs + ours + 5)`, plus how much higher their rank is,
+neither counting if it is below nothing. The food is compared per person in the
+network each of them keeps, or for someone who keeps none, what is their own.
+Hunger is that of the head's following. What was taken is a patron's dues or the
+chief's tribute, beyond what came back. The fed who pay nothing don't mind. This
+is the same grievance as any other, so it feeds the same pressing, challenges and
+splits.
+
+### Specialists
+
+A chief, or the head of a wealthy network, can take people on who find no food of
+their own: **smiths**, **standing fighters**, among the devout **priests**
+(see Belief) and, in a chiefdom, **scribes** (see Writing and property). Each is paid **1.15 months** of
+food a month (what an adult eats, and the upkeep of their tools or training), or,
+if more, what they need to eat plus the 0.12 that a full month's training costs,
+so that big fighters don't starve. The pay comes from their employer's store, or
+failing that their grain. It is handed over before anyone shares, gets relief or
+borrows, and they get from their network only what it leaves them short of, so
+nobody is fed twice. The employer's people count the wages among what they have
+to bring in. An employer with coin may add a little of it, and a retained smith
+pays guild dues and stops work when the guild strikes (see Coinage, guilds and
+merchant houses). A specialist leaves fields and herds to the rest of the household,
+and drops whatever they were making for themselves.
+
+Each month an employer who can afford one more has a 1 in 4 chance of taking
+someone on:
+
+| | chief | other wealthy head |
+| --- | --- | --- |
+| most specialists | 5 | 1 |
+| food put by, per specialist counting the new one | 6 | 12 |
+
+A chief also needs their own network to have 2 months of food per person, and a
+tribe takes on at most one specialist for every 8 adults, and one more for each
+town it holds (see Settlements). The employer picks
+from those who camp with them: a smith first, if they have none, being the best
+hand at crafts who knows how to make something; then a priest, if they have none
+and the tribe's devotion is at least 0.3, being whoever of the tribe's faith is
+most given to it; then a scribe, if they have none and the tribe is a chiefdom,
+being whoever can write and is best suited to it (the mean of intelligence,
+tradition and loyalty), with no paid work still to finish; and otherwise the
+strongest person custom lets fight. A tribe
+with devotion of 0.6 or more looks for a priest before a smith. Anyone not going hungry is picked before someone who
+is. Nobody is taken who is chief, leads a gang, has specialists of their own, is
+sitting out of fights, is the only parent of small children, or, as a fighter,
+still has paid work to finish. A warband's captain is never taken on, and keeps
+fighters of their own first (see Warbands). Unless `--no-castes`, a chief who
+already has a specialist but no scribe, and whose records are below 0.5, takes a
+scribe next if one is to be had, ahead of a smith, priest or fighter.
+
+One smith, priest or scribe is enough for almost anyone. Only a chief of a
+chiefdom takes on a **second priest or scribe**, never a third, and only with 9
+months of food put by per specialist, counting the new one, and work for them:
+
+- a second priest: 2 finished monuments on the tribe's land, or 100 adults of
+  its faith;
+- a second scribe: 80 plots worked by its people, titled or not, or 100 adults
+  and records of at least 0.5.
+
+They come after the first of each kind and before fighters beyond those a
+captain wants, a priest before a scribe. The same goes for one from abroad.
+
+An employer whose store and grain fall below **2.5 months** per specialist lets
+them go one at a time: a second scribe or priest first, then fighters, the weakest before the rest, then a priest,
+then a scribe, then a smith, though a tribe with devotion of 0.6 or more keeps its priest to the
+last. So a bad season can empty the chief's household of them at once. A priest is
+also let go when the tribe's devotion falls below 0.2, and a scribe when the
+tribe is no longer a chiefdom. A specialist is also
+released if either of the two dies, is taken captive or leaves the tribe, or if
+the specialist becomes chief. Whoever is released goes back to finding their own
+food (farming, herding or foraging, as their tribe does), as good at it as they
+were, unless they find a place abroad.
+
+**Seeking service abroad**: a specialist let go for want of food, or through the
+loss of their employer, may look for work next door that same month. They must
+still be free to be hired and past the 5 years a move ties them down for, and no
+one in their household (their spouses and children) may be married to the chief,
+or, apart from themselves, be a specialist, employ one or lead a gang. They try
+the neighbouring tribes that hold land and are not hostile (relation -0.1 or
+better), richest first, asking in each the eligible employer with the most food.
+That employer needs room and surplus by the same rules as for their own people.
+A smith must know how to make something and won't be taken where the employer
+already has one, and a fighter must be allowed to fight by the host's custom.
+A scribe needs a host that is a chiefdom and an employer without one already, or
+with use for a second, and takes their literacy with them, as anyone who moves takes what they know.
+The chance of being accepted starts at 40%, plus up to 30% for the employer's
+openness to strangers, up to 20% for the newcomer's skill (for a scribe, how
+suited they are), and 30% for a smith
+who brings a craft nobody in the host tribe knows, or a scribe where nobody can write. A priest asks only where
+people care for rites, tribes of their own faith first and then the most devout,
+and is 25 points likelier to be taken on there, or 25 less likely under another
+faith, judged by their devotion and rank rather than skill.
+
+Whoever is taken on moves their household over and enters service at once. Their
+fields stay with heirs at home, and their herds come along.
+
+- A **smith** works all month at the craft. They make up to 3 light things a
+  month, tools and clothes, and work on shields, armor and bronze weapons with
+  the time left over, as long as they aren't hungry. They learn by as much of
+  this as they do, and with few orders still keep their hand in for at least a
+  quarter of their time. They serve their employer and those below them, and a
+  chief's smith serves the whole tribe. Whoever orders pays for the materials
+  only, the smith being fed already.
+- A **standing fighter** trains all month, needing nothing extra put by as long
+  as they aren't hungry. They always turn out: for their employer whenever the
+  employer is in a claim or challenge, for their tribe in war, whether attacking
+  or defending, and when a levy is called. In claims and challenges they don't
+  also turn out for a patron.
+- A **priest** leads rites and directs work on monuments (see Belief), and gives
+  most of their free time to them. They make no gear or walls and never train.
+  They keep their faith whoever rules, preaching it if it is another, and grow in
+  rank towards 0.4. They join no war party, don't turn out to defend the tribe
+  and are not called up in a tributary's levy (`specialists::goes_to_war`),
+  though at home they still take sides in claims and challenges.
+- A **scribe** keeps the records (see Writing and property). Like a priest they
+  make no gear or walls and never train, and they build no monuments. Like a
+  smith they turn out to fight as anyone does, with no duty beyond that. They grow
+  in rank towards 0.4.
+
+**Court prestige**: a large and learned court is something to be seen with. Each
+month every specialist adds to their employer's prestige, which fades by 2% a
+month like any other (see Patronage and factions):
+
+| | a month | in the long run |
+| --- | --- | --- |
+| priest | 0.18 | 9 |
+| scribe | 0.15 | 7.5 |
+| smith | 0.10 | 5 |
+| fighter | 0.06 | 3 |
+
+The report's line on specialists gives the total.
+
+`--no-specialists` turns off surplus chiefdoms, rank, specialists and the prestige
+of keeping them: a chief needs no surplus, nobody has rank, and everyone finds their own food. The most
+devout then lead rites and monuments in their spare time, and those who can write
+keep the records between them.
+
+## Warbands
+
+Patrons win followers with food and bosses with fear. A **captain** wins them by
+being good at fighting. Their **warband** drills together, holds together in
+battle, raids on its own account and shares out what it takes. It doesn't make
+the captain chief, but it puts armed people at their back in every quarrel over
+the seat. The code is in `src/warbands.rs`.
+
+**Prowess and glory.** Prowess is combat power (strength, dexterity,
+constitution, age, condition, practice at fighting and arms) times
+`1 + 0.04 × glory`, counting at most 25 glory. **Glory** is won by fighting: 3 for
+a captain on the winning side of a battle, or whoever led the winning attackers,
+2 for anyone else who won, 0.5 for coming through a defeat, and 1 for winning a
+duel over who leads. It fades by 0.5% a month. **Renown** is
+`glory / (glory + 10)`.
+
+**Gathering one.** An adult may found a warband if their prowess is at least 1.15
+times the average of the tribe's adults, custom lets them fight, and they have
+ambition of at least 40, fighting skill of at least 0.25 or glory of at least 3.
+The monthly chance is
+`0.05 × (0.3 + 0.7 × ambition) × (0.5 + ferocity)`. The 6 adults most drawn to
+them are asked, each swearing with a chance of 0.35 × their pull, and at least one
+must. From then on the 3 most drawn are asked each month, at 0.05 × pull. People
+are drawn to a captain who fights well and has renown, whose warband holds
+together, and where custom is fierce; more if they fight well themselves, are
+young or have no partner or children, camp with the captain, are close kin or
+their client, and most of all if they are a fighter the captain feeds. Nobody
+follows someone they hold a grudge against.
+
+- A warband has at most **12** people, the captain included, and takes 3 (a war
+  party) to raid, to count on the seat or to bring rank.
+- A tribe has room to found one, plus one for each 25 adults, at most **4**.
+- The more of its adults are already sworn, the fewer join, falling to nobody at
+  **30%**. A chief swears to nobody, though a chief may be a captain.
+- Swearing is separate from patronage: the sworn keep their patron and eat at
+  whatever table they did.
+- Priests, the bound, members of a boss's gang and outcasts can't be sworn.
+  A thieving crew with no boss is no bar. The sworn may go along on a theft a
+  boss orders, but don't join the gang, and captains order none themselves. One of the
+  sworn who does becomes a boss, and leaves the warband.
+
+**Holding together.** Each warband has a **cohesion** from 0 to 1, 0.3 at first,
+a little diluted by each newcomer. The sworn drill together in their free time
+(with war preparation on, and at least 2 of them fit): 0.35 more drive to train,
+and 1.25 times as much learnt. A month in which they trained or fought at least
+twice over, with nobody starving on average, adds 0.025; otherwise it loses
+0.015. Winning a battle together adds 0.12, losing one takes 0.08, and sharing
+out spoils adds 0.05. Below **0.15** the warband is falling apart, and each of
+its people but the captain leaves with a 10% monthly chance.
+
+**Command.** A captain is doubted if the warband is falling apart, their physical
+condition is below 75% of prime, or their ambition is below 30. One of the sworn
+with more than 1.2 times their prowess and ambition of at least 55 may then
+(10% a month) fight them for it. The loser leaves with a chance equal to their
+ambition, unless only two are left. A captain who dies, is taken captive, becomes
+a priest, joins a gang or leaves is followed by the sworn with the most prowess.
+When a tribe breaks up, those who went with the captain stay with them; without
+a captain, the warband is wherever most of them are. A warband of fewer than 2
+ends, and conquest breaks up those of the conquered.
+
+**In battle** (with warbands on), everyone who comes through, sworn or not,
+learns 5% of what is left to learn about fighting if their side won, 3% if it
+lost, and wins glory as above. Comrades with at least 3 of their warband together
+fight in **formation**, up to 1.35 times as strong (`1 + 0.35 × cohesion`). With
+cohesion of 0.5 or more they also cover each other, and run 85% of the usual risk
+of dying. The same counts in claims and challenges, and when anyone reckons up a
+side's strength beforehand.
+
+**Raids.** Every month a fit captain who isn't chief and has a war party at hand
+weighs each neighbour, whatever the chief thinks. Volunteers from the same camp
+may go along: 5% plus 15% × ferocity each, twice that for the young and
+unpartnered, and the captain's clients by loyalty if that is likelier. The
+chance of raiding grows with the captain's ambition and renown, the tribe's
+ferocity, cohesion, hunger, the neighbour's wealth and hostility, and how many
+men in the warband have no partner. It scales with the odds squared, holding
+nothing back from 1.5 to 1, and is damped by friendship, kinship and tribute. No
+tribute is demanded first. A winning raid goes as any other: loot, captives,
+herds and what follows.
+
+A captain is a **ring-giver**. Of the food their party carries off, half is shared
+among the sworn who were there: they eat their fill and take the rest home. The
+sworn also get first pick of the tools and garments taken, each taking what they
+have none of.
+
+**War chiefs.** A war leader with a warband calls it out: the sworn who are
+called up in war always go, and with a war party the warband adds to the strength
+reckoned and up to 0.25 (`× cohesion`) to the drive to attack. A chief with a war
+party and ambition of at least 45 also goes for **conquest** more readily: at 1.5
+to 1 instead of 2 to 1, against neighbours the tribe is no better than cool with
+(relation at most 0.1). When a party with at least 3 of one warband, captain
+included, wins a fight for land, it also carries off 20% of the food in the
+loser's nearest camp within 2 parcels, at most 1 month for each raider.
+
+**Rising to lead.** A captain with a war party has ways to the seat that others
+lack:
+
+- **Claiming an empty seat** needs no clients and no head's leave. Their
+  renown counts towards acceptance on top of prestige, the more the fiercer the
+  tribe. Comrades don't resist, and others are up to 70% less likely to, by how
+  much stronger the captain's side is.
+- **Succession**: they are a hopeful with no need of ambition or kinship. Their
+  sworn count with them instead of whoever speaks for them, if they would rather
+  have the captain lead (those with people of their own still speak for
+  themselves). Comrades like their captain 0.3 + 0.5 × cohesion more, and anyone
+  likes a captain up to 0.3 × renown × ferocity more.
+- **Taking it by force**: before ordinary challenges, a captain may challenge the
+  chief, whoever they follow, if camped with them or in the season when all camps
+  are together. The base chance is 0.4% a month, more with ambition, cohesion and
+  grievance and much more with good odds; twice as likely against a chief with no
+  warband, and 1.5 times each if the tribe pays tribute and if the captain's side
+  is stronger. Loyalty to a chief who is their patron, and kinship, hold them back.
+  It is then settled like any challenge.
+- **Winning**: a captain who beats the chief takes the seat even if nobody is
+  their client.
+
+**Rallying.** In claims, challenges and confrontations each of the sworn answers
+their captain with a chance of `0.5 + 0.45 × cohesion`, leaving the other side if
+they were on it for a patron. One torn between the two comes only if
+`cohesion × (0.6 + 0.6 × renown)` is more than `loyalty / (1 + grievance)`. A
+fighter fed by someone on the other side never does. A warband also stands by its
+captain when a thief or gang weighs how strong they are, so captains are harder
+to squeeze for protection.
+
+**Rank and fighters.** Leading a war party puts rank of 0.35 to 0.55 within reach,
+by its size and the captain's renown (see Rank). A captain is never anyone's
+specialist. A captain who can employ people (see Specialists) keeps up to 2
+fighters before looking for more of other kinds (a chief takes their first
+specialist as usual), choosing from their own sworn first. A fighter fed by a
+captain is sworn to that captain's warband as soon as it has room, leaving any
+other. An employer with two fit fighters who leads no warband forms a **guard**
+of them, unless they are bound, a priest, a gang's leader or sworn to someone
+else. A sworn fighter who is let go stays with their comrades instead of seeking
+service abroad.
+
+Speech sways who swears to a captain and how keen one is to unseat a foreign
+chief, and a captain may lead their own people out in a war of independence (see
+Tongues).
+
+Warbands draw their chances from their own random stream (`World::warband_rng`).
+`--no-warbands` turns them off: nobody swears to a captain, and there is no
+glory, battle experience, warband raid or war chief.
+
+## Bondage
+
+People can be owned, or made to work off a debt or a fine. The code is in
+`src/bondage.rs`. There are three kinds of **bond**:
+
+| Kind | Comes from | Ends when |
+| --- | --- | --- |
+| `Slave` | war: raids, fights over land, conquests; or born to a slave | ransomed, freed, escaped or a revolt won |
+| `Debt` | a debt called in, or selling oneself in a famine | the debt is worked off, or after 120 months |
+| `Penal` | restitution a thief couldn't pay | the shortfall is worked off, or after 120 months |
+
+Whoever is bound has their holder as patron, lives in the holder's camp and can't
+do what captives can't (see Between tribes). Nobody arms them: they don't turn
+out in war or in a network's quarrels. They go along when their holder's people
+split off, and a man takes his concubines along when he moves. When someone is
+bound, their fields, grain, store and animals pass to a free spouse in the tribe,
+else to the holder; their followers and anyone they held pass to the holder; they
+leave any warband, crew or employment; and they stop keeping concubines. A
+concubine who has a living child by him, or carries one, goes free instead, and
+so does anyone who would come to be held by their own family. The bound inherit
+no fields or herds.
+
+What someone owed already is added to what they work off (`owed`) if their
+creditor becomes their holder, else it is paid from their store and grain as far
+as they go. For a debt or a fine, the store and grain they give up then count
+towards `owed`, and whoever can pay all of it that way isn't bound.
+
+### How people are bound
+
+How far custom favours slavery is `slaving = 0.5 × harshness + 0.5 × hereditary`.
+Peoples at 0.45 or more go to war for slaves.
+
+- **Raids**: every captive is the raid leader's slave. One taken back by their
+  own people is free again. Slaving peoples bring home one for every two raiders,
+  up to 3, or 4 for a warband.
+- **Fights over land**: after winning, up to two defenders under 25 (never their
+  chief) are taken, or three under 35 by a slaving people. Each try succeeds with
+  a chance of 40%, or 80% for a warband, plus `0.4 × slaving`, at most 95%. A
+  failed try ends it.
+- **Conquest**: up to three quarters of the adults spared are enslaved, never the
+  chief, anyone of 42 or more or anyone already bound, each with a chance of
+  `0.25 + 0.55 × slaving` (the conqueror's). They are shared in turn among the
+  conqueror and the warband captains who came. Couples stay married, and go to
+  one master if both are taken. They have no home left to run to or be ransomed to.
+- **Birth**: a slave's child is born a slave of whoever holds her with the chance
+  the tribe's custom of **hereditary** bondage gives, unless she is a concubine
+  or the holder is the child's own family. A child born to it eats at the holder's
+  table, works from adulthood, has no house or home to run to, and goes where the
+  mother goes when she is sold in the tribe.
+- **Debt**: after the month's meals, someone who owes 3 food or more (2.5 where
+  harshness is at least 0.6) is called in by their creditor, or else their camp's
+  leader, if that is a free adult of the tribe and not family. Grain and store pay first;
+  if they still owe that much, they work off the rest.
+- **Self-indenture**: someone starving (hunger above 0.65) may give themself to
+  the household within reach with the most food to spare, at least 6 beyond a
+  month's need. The monthly chance rises from 5% to 40% with hunger. They get 1.5
+  food at once and owe 2.5, or pay that in grain if they have it.
+- **Penal**: the holder is the leader of the victim's camp, else the judge, else
+  the chief (see Crime).
+
+Only the unmarried are bound for a debt, a famine or a fine, so that no household
+loses a farmer to it, and nobody already sentenced to exile is. Nor are chiefs,
+nor for debt or famine warband captains and anyone with free adult followers.
+Nobody binds their own family for any of them.
+
+### Concubines
+
+A free man may keep a slave he holds, or one claimed in war, as a **concubine**
+if she is at least 18, unmarried, nobody else's, and not his sister or close kin.
+It is a separate link from marriage, outside the polygyny limit on wives. He may
+keep `min(4, 1 + floor(2 × standing + polygyny))`, where standing is his rank
+among the tribe's men (see Marriage) and polygyny the custom, so always at least
+one.
+
+- A woman captured on a raid, on a field or in a conquest is claimed at once by
+  the war leader if he can keep her, else by another of the party who can.
+- Otherwise her holder, while she is under 38, takes her with a monthly
+  chance of `0.1 × libido/100`.
+- She has children with him as a wife would. They are born free, with 0.9 times a
+  wife's child's rank: `0.63 ×` the higher of the parents'.
+- She is never ransomed. Once she has a living child by him, or while she is
+  pregnant, she is never sold.
+- When he dies, is carried off or is bound himself, a concubine who has a living
+  child by him, or carries one, goes free.
+
+### Marriage among slaves
+
+Slaves may marry each other. Each month an unmarried man who is a slave marries
+one of the unmarried women of his holder with a chance of 15%, or if there is none
+one held by someone else in his camp with half that. Close kin, concubines, the
+grieving and women past 38 don't. It makes nobody free, founds no household and
+allies no one. They have children as anyone does. Sold within the tribe they stay
+married; sold, ransomed or carried off to another they are parted.
+
+### Unfree labour
+
+The bound who aren't concubines work their holder's **fields** before the
+holder's household does, then go out with its **herds**, and pick up
+cultivation, granaries and husbandry from those they work beside (3% a month, as
+family does). The bound also do what foraging is needed before their holder's
+people do.
+
+Where their holder is the chief or rich and the tribe has a mine to work, they
+are sent down it before anything else, for half the month (see Mining, metallurgy
+and salt). Slaves and convicts go before debtors, and some die there.
+
+They are then kept at **public works** with 80% of their free time: the camp's
+walls (if the holder or the chief knows fortification, and war preparation is
+on), the tribe's monument, whatever they believe, and the drains (if the holder
+or the chief knows sanitation). It costs food, and stops at the hunger limit of
+training, -0.15, or 0.1 where harshness is at least 0.75.
+
+Everyone held eats from the holder's granary and herd, concubines and the
+children they hold among them. A bound man's children eat there only if their
+mother is held there too, or is dead or gone. Whoever a holder's store feeds runs up no new
+debt.
+
+A debt or fine (`owed`) is worked off at 0.3 food for each month of work in the
+fields, with the herds, down a mine or at public works, plus 0.1 for a month's foraging where
+the network pools food, and by the dues paid where it doesn't. When it is paid,
+or after 120 months, they are free, and still the holder's client.
+
+### Sale, inheritance and freedom
+
+A slave is worth 6 food up to the age of 25, falling to two thirds of that with
+age (ages counted from conception). Only adults are sold, never the mother of the
+holder's living child or anyone married to someone free, and the married only
+when the holder has nobody unmarried to sell.
+
+- **At home**: a holder in need (owing 1.5 or more, starving, or heading their
+  own network with less than 1.5 put by) sells with a monthly chance of 15% to
+  the richest household within reach that can buy.
+- **Across the border**: a holder in need sells with a 5% chance to a neighbour on
+  terms of at least 0, never to the slave's own people. One with two or more
+  slaves does so with a 1% chance without need, but won't part with a concubine
+  or break up a couple for that alone. Mothers of small children aren't sold
+  abroad. A sale warms the two tribes by 0.03.
+  With trade, the holder has to bring the price home over the land. No sale is
+  made if that looks too dangerous, and what bandits take on the way comes out of
+  the holder's store, then grain.
+- A buyer is a free adult who holds fewer than 8 and whose store covers the price
+  plus 2, plus 1 for each already held.
+- **Manumission**: where harshness is below 0.5, a holder with generosity of at
+  least 60 frees an adult slave who has served 8 years since growing up, or borne them a living child,
+  with a 2% monthly chance, and gains 2 prestige. A devout holder (0.5 or more), where
+  hereditary bondage is below 0.5, does so for a slave of their own faith at 5%,
+  however generous they are and however harsh the tribe.
+
+When a holder dies, is carried off or leaves the tribe, those left behind pass to their eldest free child, spouse, strongest
+follower or patron in the tribe who isn't close kin of the held, and go free if
+there is none. Time served counts on. If a holder is bound, they pass to whoever holds the holder.
+
+### Resistance
+
+**Runaways.** Each month a bound adult tries to get away with a chance of 0.15%,
+plus 3% per unit of hunger, 0.4% times harshness, 1.5% while beaten and 0.5% if
+unwatched (the holder is out of reach, sitting out, or has less than 70% of their
+combat power), plus 0.8% for six months after being sent down a mine. It is 0.3 times that for those working something off, 0.3 times for
+the married, 0.05 times for anyone pregnant or with small children, and less for the loyal
+(`× (1.25 - 0.5 × loyalty/100)`). They get away with a chance of
+`0.7 - 0.35 × harshness`. If caught they are beaten, or where harshness is at
+least 0.75, killed one time in five. If they get away they go home, free, if
+their people are neighbours; else into the wild as outcasts (under
+`--no-outcasts`, those with no way home don't run).
+
+**Revolts.** The bound of a tribe may rise once at least 4 of its bound adults are
+fit and they are at least 12% of its adults, or at least 6 where harshness is 0.6
+or more. The monthly chance is 0.3% times `0.4 + 1.6 × harshness`, times `1 + 3 ×
+their mean hunger`, times their share over 12% (at most 3), and higher without a
+chief (+0.5) or a war party (+0.3). It is also multiplied by `1 + 1.5 ×` the
+share of the bound lately down a mine. All who are fit rise, whoever holds them.
+Their holders fight them, with the chief, fighters and the sworn (80% each) and
+other free adults by chance. Rebels count 1.25 times their strength. Losers die at
+20% and winners at 7%, except that where harshness is at least 0.6 and the rebels
+win, their holders die at half the harshness.
+
+- **Victory**: the rebels, the husbands and wives held with them and their
+  children are free, and take up to 1 food each from their holders' stores. If
+  they are **12 or more** and the tribe holds a second parcel, or borders open
+  land, they seize a parcel on its edge and found a **freedmen's tribe** there,
+  with the customs they themselves want, but sworn to equality (see Hierarchy,
+nobility and egalitarianism). Otherwise each family goes home if it is
+  next door, and the rest into the wild together as an outcast band (under
+  `--no-outcasts` they stay, free).
+- **Defeat**: each survivor is killed with a chance of `0.3 × harshness²`, and
+  their leader certainly where harshness is at least 0.6. The rest are beaten.
+
+The report gives each tribe's slaves, concubines and indentured and totals what
+happened over the run, with the marriages between slaves, those born to bondage and
+the tribes freed slaves founded, and the CSV has `slaves`, `indentured` and `concubines`
+columns. Bondage draws from its own random stream (`World::bondage_rng`).
+`--no-bondage` turns it off: nobody is owned or bound for a debt or a fine, a
+raid's captives serve 10 years, and there are no concubines, slave trade,
+runaways or revolts.
+
+Tribes of equals bind fewer of their own, see fewer revolts and take in runaways
+(see Hierarchy, nobility and egalitarianism).
 
 ## Food policy and tribute
 
@@ -711,6 +2863,1412 @@ then from their own food and reserves, but never go hungry over it. Giving earns
 prestige; a refusal adds to the parent's grievance as much as the child lacks.
 
 `--policy` forces one policy on every head for experiments.
+
+### Writing and property
+
+Writing is a learned craft (see Technology): masters pass it to apprentices
+(under `--no-castes` it spreads by teaching like any other), and it is lost when
+nobody alive knows it. What matters is that somebody keeps
+records. Each tribe has `records`, from 0 (none) to 1 (complete and up to date),
+updated monthly:
+
+- With specialists, a grown **scribe** who can write, is in service and is not
+  tied up adds 1/24, so records are complete after two years.
+- With `--no-specialists`, the adults who can write keep them together. Let `s`
+  be their number / 3, at most 1: a month adds `s / 24`, up to `0.7 × s`. With
+  `--no-castes` too, a month instead adds 1/24 times their share of the tribe's
+  adults, up to 0.7. No chiefdom is needed for the keeping.
+- A month with nobody to keep them takes 1/48 off: complete records are gone in
+  four years. Outcast bands keep none, and a band that splits off starts at 0.
+
+So losing the scribes, or every knower, does not end things at once: what follows
+weakens as the records age. Write `r` for `records`:
+
+- **Far camps**: tribute lost to distance (see Camps) shrinks, the 0.1 per parcel
+  beyond the first becoming `0.1 × (1 - 0.75 r)`. Distance also adds less to the chance that a
+  head defies a judge: 25% per step becomes `25% × (1 - 0.5 r)`.
+- **Credit**: the limit on borrowing from a network's store is multiplied by
+  `1 + 0.6 r`.
+- **Debts**: when a debtor dies, before anyone inherits, or leaves for another
+  network, `r` of the debt is paid to the head of their old network, as far as
+  their store and grain go. The same is collected from those who leave the tribe
+  of their own accord (marriage abroad, emigration, exile, a specialist moving to
+  a new employer), but not from captives or ransomed ones. A debtor may also be
+  held to work it off while they are still there (see Bondage). What is left is
+  written off. Someone who leaves a network still owing loses credit in
+  proportion to the share of the debt left unpaid, so paying most of it costs
+  little (with `--no-writing`, all credit is lost).
+
+**Titles**: in a month when records are kept and stand at 0.4 or more, every
+field in use on the tribe's land gets a title. Below 0.4 no new titles are given
+but old ones stand, and below 0.2 all lapse. They are also void when the tribe is
+conquered, and on land brought over by a tribe that joins another: what their
+records said means nothing there.
+
+- A titled field can lie **fallow** for one sowing season and still be the
+  household's (one without a title goes back to the wild at once). Left bare a
+  second season running, it goes too. A fallow field grows nothing and no seed is
+  set aside for it. A household shifting off worn ground leaves its fallow titled
+  fields where they are.
+- **Sales**: while records stand at 0.4 or more, at each of the two sowing months
+  a household that is hungry, without enough to eat this month, or owes 1.5 or
+  more may sell unsown titled plots, at 3 food a plot. It offers only as many as
+  cover what it lacks or owes (at least one), and at most 2 a month across all
+  buyers. A buyer is the richest household head in the tribe who would work more
+  land, can reach it, and can pay while keeping their seed and 4 months of food;
+  they take no more plots than they want and can pay for. The money first clears
+  the seller's debt, unless their family is hungry. A tribe's first sale and
+  sales of 2 plots are chronicled.
+- **Land tax**: when tribute is collected, a member of another head's network
+  with titled plots also pays the chief 0.5% per titled plot (at most 5%) of what
+  they hold beyond 6 months of food and their seed, times the share of tribute
+  their head pays. A hungry family pays nothing. As with tribute, the chief's own
+  network pays none.
+
+- **Disputes** over fields go before a judge, where a title is documentary proof
+  (see Crime).
+
+For both, the food a network head keeps back (4 months to buy, 6 untaxed) covers
+everyone who eats from their store, not just their family.
+
+`--no-writing` turns all of it off: nobody works writing out, and there are no
+scribes, records, titles, sales, land tax or land disputes.
+
+## Crime
+
+Two things are the oldest crimes: **theft**, and hurting or killing someone over a
+**grudge**. Murder, kidnapping, fraud at games and theft at court came later (below). There is no gene for either. Quarrels over land also go before a
+judge (below).
+
+### Land disputes
+
+Someone may claim a plot of a field that another household works. Claimants are
+household heads who know cultivation and work fields of their own, and the plot
+must be near where they camp. There are two motives:
+
+- **Inheritance**: when a farmer's land passes to an heir, it is noted, and at
+  the next crime stage the dead's close kin who farm nearby, outside the heir's
+  household, may claim one of the plots the heir got (base chance 30%). At most
+  one of them goes through with it.
+- **Encroachment**: once a year, before sowing, a farmer may claim a
+  neighbour's plot that is at least 1.2 times better for them than both their
+  own worst plot and the best open ground (base chance 10%).
+
+The base chance is multiplied by twice the claimant's ambition (as a share of
+100), and held back by any bond with the holder and by how little they dare cross
+them (see Bosses). Land disputes need both writing and crime: `--no-writing` or
+`--no-crime` stops them.
+
+The claimant takes the plot, and the holder takes the matter to the judge. With
+no title, it is one word against another: the evidence convinces 50% of the time,
+and favouritism counts in full. With a title, and records at 0.4 or more (`r`),
+the claim is made only `1 - 0.5 r` times as often,
+the evidence convinces 95% of the time, and the judge's ties to the accused, as
+kin, crew mate or through their boss, count only `1 - r` as much. A conviction
+gives the holder back the very plot that was taken. The sentence is at most 0.6,
+so nobody is exiled or put to death over a boundary, and a beating then kills
+nobody.
+
+Nobody judges a chief, title or no title: if the chief is the claimant, the
+holder gets the plot back only if their side is the stronger. A chief who is the
+holder judges the case themself. Strength also decides between households with no
+boss in common.
+
+### Theft
+
+**Motive**: hunger, their own or their children's (as far as they invest in
+them), drives people to take up to 2 months of food from the store of a network
+head, theirs or that of someone they know, or from a farming household's granary,
+and to eat it at once. Someone puts up with being 0.8 months of food short; only hunger
+beyond that drives them (`ENDURED`), and then they take all they lack. Stolen grain is the
+household's loss, not their head's. **Greed** drives them to take a tool or garment they
+know how to use. It is ambition × (1 - generosity), each 0 to 1, times 0.4 (`GREED`), and
+counts as none at all up to 0.3 (`ORDINARY`): someone middling in both (0.25) is
+not greedy, and someone at 70 and 30 (0.49) is.
+With the strongest motive and nothing to hold them back, someone steals in 10% of
+months (`THEFT_RATE`).
+Animals are stolen for either reason (see Herding).
+A crop in its last 2 months before the harvest can be cut in the field, by anyone
+who camps within reach of it; the household's harvest is that much smaller, and
+what is paid back goes to its granary. The nearer the owner camps to the field,
+the likelier the thief is seen (up to 40% more).
+Loyalty holds people back from robbing their own network, less so when they are
+aggrieved, and kin preference from robbing close kin. So does fear: the chance
+of being seen times how harshly the tribe punishes, though the starving care less.
+
+**Getting caught**: a theft is seen with a chance of 15% to 60%, by the tribe's
+cohesion. A witness may keep quiet for close kin (by kin preference) or for a
+patron (by loyalty). If nobody speaks up, a victim who misses something may
+**accuse whoever they suspect**: most likely the hungry and people with a bad
+name, less so their own kin and people. They may be wrong.
+
+**The judge** is the nearest boss above the accused whom the victim answers to as
+well: a shared patron, or else the chief. That can be the victim, when someone robs their
+own patron. A witness convinces them 90% of the time and mere suspicion 30%, more for
+someone with a record. Judges go easy on close kin and believe kin who accuse others;
+one who is the victim is readier to convict, the less generous they are. Nobody
+judges a chief. **Without a judge**, the victim takes back what they lost if their
+network is stronger.
+
+**The sentence** follows custom (harshness, give or take 0.2), harder for people
+with a record and softer for the judge's kin:
+
+- the convict always pays back: from their network's store, which they then owe,
+  then from their own grain and reserves. Grain goes back to the household it was
+  stolen from;
+- from 0.35, a **beating**: 30% less work for 3 months, and a 2% chance of death;
+- from 0.65, **exile**. A patron throws them out of the network. A chief throws them out of
+  the tribe: a neighbouring tribe may take in their household, as it would
+  refugees; if none does, they become outcasts (see Outcasts). A household that
+  leaves carries 2 months of grain per adult; its fields and the rest go to a
+  relative who stays or its patron. Being thrown out of a network costs no fields;
+- from 0.9, **death**. Their close kin resent it.
+
+An unmarried thief short by 1 food or more who isn't put to death is held to work it off,
+in place of a beating or exile (**penal** bondage, see Bondage).
+
+Conviction, right or wrong, gives people a **bad name**, slowly forgotten (half gone in
+about 3 years). Patrons and possible spouses who aren't kin may turn them away,
+and their network lends them less. A victim denied justice, and anyone punished for something they
+didn't do, grows aggrieved, which feeds into challenges and splits.
+
+### Crews
+
+A thief after food asks people within reach to come along: their mates, followers
+and close kin, and three others. Each agrees with a chance of 2 × readiness ×
+trust × (1 - what ties them to the victim). **Readiness** adds up want (hunger beyond
+0.8 months, as above), greed, grievance and a bad name; **trust** is highest between mates (0.4 + 0.6 ×
+loyalty), then kin and followers, and 0.15 between mere acquaintances. At most 8
+go. Tools, and animals to keep, are still stolen alone.
+
+- Together they take all they can carry, 2 months of food each, not just what
+  they lack. Each more person makes them 3% likelier to be seen, but with 3 or
+  more one keeps a lookout (12% less).
+- They and their children eat; the rest goes into the store of whoever their
+  **leader** answers to, or the leader's own. The first to bring them together
+  leads.
+- Having shared a job they are a **crew** of up to 12, and steal for gain as well as from
+  hunger. Someone who does no job for a year drops out, and a crew of one is over.
+- After a job, members with no patron, or no love for theirs, may become the
+  leader's clients (10%): a way for a thief to build a network.
+- Mates never testify against each other, and a judge who is one of them makes a
+  conviction 70% less likely.
+- One who is convicted may **name the others**, the readier the harsher the
+  tribe and the less they trust them. Those named stand trial too, and bear a
+  grudge. Nobody works with the traitor again.
+- When one is driven out, mates may share their exile (30% + 50% × loyalty).
+
+**Outcasts steal** from any tribe's camp within 3 steps, up to half of all
+months if everyone is ready, for which any hunger counts. They look for the most food at the least risk, never
+from close kin. Being seen depends on the tribe's cohesion, its watch, and their
+number, as above. If seen they get nothing, and one is killed 10% to 40% of the time, by
+the tribe's ferocity. For a year after a good haul, people camped nearby may
+**run off** to join them: the aggrieved, the disgraced and the hungry, sooner if
+they have kin there, and never those with a store, fields or the chief's seat.
+
+`--no-crews` has everyone steal alone, and outcasts steal nothing from camps.
+
+### Bosses
+
+Any head with 2 followers within reach may **order a theft**: monthly chance
+0.2 × (greed + 0.3 × their people's hunger + 0.2 × their worst grudge), doubled
+once they run a gang. The target is whoever keeps food outside their own
+network, preferring full stores, weak ties and people they resent. At half that
+chance they also send people to a camp of another tribe within 3 steps, less
+often the friendlier the two tribes.
+
+- **Who starts a gang:** someone with greed (above), a theft to their name, a grudge
+  of 0.5 or more, or followers 0.4 months of food short on average. Never a sitting
+  chief, a priest or a scribe. A boss who becomes chief, by a crackdown or
+  otherwise, keeps the gang, and so does one who takes up an office.
+- **The boss stays home**, and warband captains don't order thefts (see
+  Warbands). Followers go if they are loyal, ready to steal (as for
+  crews) or used to it, and without a grievance. One tied to the victim may
+  refuse, and warn them: 40% likelier to be seen.
+- **Pay:** the crew gets 20% to 80% of the food, by the boss's generosity, eaten
+  or put on as reserves. The rest goes into the store. Good pay wears down
+  grievances, bad pay adds to them.
+- **Together they are a gang**, of up to 20. It is a crew like any other (above),
+  but passes to whoever most of it answers to when the boss dies.
+- **Leaning on judges:** a boss's people are up to 60% less likely to be
+  convicted, by the boss's fighting strength next to the judge's.
+- **Given away:** a caught thief may say who sent them, the likelier the harsher
+  the tribe, the less loyal they are, and the worse their grievance. The boss
+  stands trial and the victim bears a grudge. In another tribe it sours relations
+  as well, which makes raids likelier.
+
+**Protection.** A gang of 3 may ask someone who keeps food for a share of it, the
+likelier the less generous the boss. Whether they give in depends on the strength
+of the boss's people next to the victim's network, and on the victim's pride. Those who
+refuse are beaten by one of the gang, which is judged like any attack.
+
+- Those who pay hand over about 3% of their hoard a month (1.5% to 4.5%, by the
+  boss's generosity), and sometimes resent it. The gang shares it like
+  any takings, and stays together while anyone pays.
+- The gang never robs its boss or anyone who pays. Other thieves are half as
+  likely to dare, and one blamed for it has the gang after them.
+- They stop paying when the gang ends or moves away, or when they feel strong
+  enough. Chiefs and other bosses are not asked.
+
+Guild members are harder to scare (threats get 60% as far), and a guild may pay
+off or fight a boss its members pay (see Coinage, guilds and merchant houses).
+
+A boss may also **shelter bandits** for a share of what they take, or fight
+their leader for the road (see Bandits and highwaymen).
+
+`--no-bosses` leaves thieves to pick their own targets.
+
+### Crackdowns
+
+Those a boss had robbed, squeezed or beaten hold a grudge, if they know who was
+behind it. Each month someone may **call people together** against the boss (up to
+30%, by how much they want to and how good the odds are, and never at worse than
+0.7 to 1):
+
+- **The chief**, the more people are wronged, the more generous the chief, and the
+  stronger the gang is next to them. A chief the boss answers to, who gets a cut,
+  is 70% less keen.
+- **Anyone with a grudge** of their own, above all when the chief is the boss.
+
+People come for a grudge, for the chief's word (more in a close-knit tribe), or
+for a patron or relative who calls. The gang, the boss's other followers and close kin
+stand by the boss, out of loyalty worn down by grievance. It is fought as a
+duel with both sides' backing. A boss outnumbered 2 to 1 may give in.
+
+- **If the boss loses**, the gang ends, nobody pays it any more, and half the boss's food
+  goes to those they wronged. By the tribe's harshness and their bad name, the boss
+  is beaten, driven out (and may live on as an outcast, with their people), or put
+  to death. One who was chief loses the seat to whoever led the crackdown.
+- **If the gang holds**, whoever led it is beaten or killed (15%). An ambitious boss
+  takes the seat of a chief who tried.
+
+`--no-crackdowns` leaves bosses to the ordinary judges.
+
+### Turf wars
+
+Each month a gang may go for the boss of another within 3 steps, in its own tribe
+or the next: up to 30%, by the boss's greed, how many who pay the rival could
+be made to pay them, any grudge, and the odds (never below 0.8 to 1). Close kin
+don't, nor bosses of whom one answers to the other. The boss sends their people, led
+by the strongest.
+
+- **If they win**, those near them in the tribe who paid the rival now pay them,
+  and the others are free. The rival is killed (40%), bows to them and brings the gang along
+  (the less ambitious, and only within a tribe), or is left with a grudge. A dead
+  boss's people remember who sent the killers, so the next boss may strike back.
+- **If they fail**, some who pay them stop (30% each).
+- A killing within a tribe is judged like any other. A fight between tribes sours
+  relations.
+
+`--no-turf` has gangs leave each other alone.
+
+### Murder
+
+Violence (below) is between people who hate each other. **Murder** (`murder.rs`) is
+done in secret for what there is to gain, and is much rarer: with everything to gain
+and nothing to hold them back, someone tries in 3% of months. What may tempt them:
+
+- an **inheritance** of 4 months of food or more that would come to them, family
+  thought of only 0.3 times as readily as others;
+- the **chief's seat**, for someone of ambition 65 or more who is next in line or
+  leads 2 others;
+- a **purse** of 2 coin or more;
+- a **debt** of 1 month of food or more, from a game or at a tavern (below);
+- a **grudge** of 0.45 or more against someone they couldn't beat;
+- a **rival**: another master of the same trade, another boss, another head as strong.
+
+Greed drives it (or, for a debt or a grudge, ruthlessness of at least 0.3), and kinship,
+loyalty and the fear of being caught hold it back. Whoever can pay 2 months of food may
+**have it done** over a grudge, a rival or the chief's seat, and is 5 times as ready to
+as to do it themselves. They go to a crime boss, who keeps 60% and sends one
+of the gang, or to anyone hard enough.
+
+It works 65% of the time, 15% more often with **poison** (which takes physic, or
+herbal medicine and healing skill of 0.35), and 8% less for each guard, down to 32%
+less. When it fails the victim knows who came, and may kill them. When it works, people
+ask **who gained by it**, and may well blame the wrong one. A hired killer who is
+caught may give away who sent them, and a boss who paid. `--no-murder` turns it off.
+
+### Kidnapping
+
+A gang of 2 besides its boss, or a band of outcasts or bandits, may carry someone off
+(`kidnap.rs`), up to 15% of months by their leader's greed and their hunger.
+
+- **For a ransom**: a child from 5 up, a spouse or a sibling of someone with 5 months
+  of food or coin or more, at home or in a tribe nearby. They ask for 40% of what the
+  family has, at most 10, and 10% less each month. The family pays sooner the more
+  they care, or gathers people and fights to free them. After 5 months someone nobody
+  paid for is let go, sold or, if grown, now and then killed.
+- **To sell**: someone poorer, always outside their own people, at 0.7 of the usual
+  price: to slavers, an innkeeper who sells company, or a household whose customs allow it.
+
+Only grown people are sold or killed; children are let go. Being seen at it is
+likelier than for theft, and between tribes it sours relations. `--no-kidnapping`
+turns it off. Kidnappings need crews or outcasts, and sales need bondage.
+
+### Games
+
+In a village, at a market, or where 12 grown people have gathered, people **play** for
+food and coin (`vice.rs`). They keep 3 months back, and one more for each young child.
+Playing makes a **habit** of it (`Sim::habit`), faster for the ambitious who care
+little for tradition, and it fades by 4% a month. From 0.4 on someone also plays on
+**credit**, up to 4 months of food. After 6 months whoever they owe has them bound to
+work it off (from 1.5, see Bondage) or beaten. The grasping cheat, and are sometimes
+caught at it. Someone who has lost everything steals more readily.
+
+A gang boss, or anyone grasping with 3 months of food put by, may open a **gaming
+house**, which keeps 10% of the stakes. `--no-gambling` turns games off.
+
+### Company
+
+Once a tribe has coins, grown people with nothing may **sell their company** to those
+with something to spare, for 0.25 months of food each time. Nobody under eighteen has
+any part in it, on either side. It feeds them, but it costs them their name where
+custom is harsh and may get them whipped or beaten there, passes sickness on and leads
+to children whose father nobody can name. A spouse who finds out bears a grudge.
+Selling company stands or falls with coins for now (`vice::has_company`).
+
+**Taverns** (see Beer, taverns and credit) are brothels as well: one house, one keeper.
+Wherever there is a tavern and the tribe has coins, company is sold in it, and the
+innkeeper keeps 30% or more of the fee. It is safer there than in the lane, which is
+where it is sold when a place has no tavern. An innkeeper may buy slaves and put them to
+work there, for nothing: they hate the keeper more each month, and run when they can.
+
+Under harsh customs a chief has houses of either kind shut and fines the keeper 40% of
+what they have; other chiefs take 10% of what comes in. Next to a house for games, a
+tavern that sells company is shut 0.4 times as often and one that only sells beer 0.2
+times. A keeper who leads a gang has that halved. `--no-prostitution` leaves
+taverns with only beer to sell.
+
+### Thieves at court
+
+Whoever lives off a chief is near all the chief has: scribes, priests, smiths and
+fighters, and the grown family at the same hearth (`court.rs`). The grasping and the
+aggrieved help themselves to up to 5% of it at a time, and at most 1.5, if the chief
+has 4 or more. The likeliest does so in 10% of months. Scribes do so more, and hide it.
+
+What someone has taken adds up, and the more it is, the likelier it **comes out**:
+sooner to a clever chief or one with an honest scribe. Some hear of it in time and flee
+the tribe with what they have (35%). Otherwise the chief has someone tried for all of it
+at once, a quarter of the time the wrong one. The guilty lose their office and are
+sentenced harder than a common thief. `--no-embezzlement` turns it off.
+
+### Grudges and violence
+
+People hold **grudges** against someone in particular: a thief who got away with
+it, whoever had them punished for nothing or denied them justice, whoever beat
+them, and above all whoever killed a relative, as far as they prefer kin. Children
+remember too, and can act once grown. A grudge halves in about 4 years, or
+sooner if the two live out of each other's reach.
+
+Each month someone may **attack** the person they resent most in their tribe.
+Ambition and hunger make it likelier, and a relative's death 2.5 times as likely
+as anything else. Kinship, loyalty to their own network, being the weaker one,
+and the judge (chance of being seen times harshness) hold them back. Pregnant women
+and new mothers neither attack nor are attacked. It is settled as a duel: the loser is beaten,
+and dies 6% of the time, or 40% when it was about blood.
+
+An attack is **judged** like a theft, by the same boss and with the same
+favouritism. It is noisier, so likelier seen. If nobody speaks up after a killing, the
+dead's kin accuse whoever bore them a grudge, who may be innocent; some killings are
+never solved. The price is 1 month of food for a beating and 6 for a life, and a killing is
+punished more harshly than a theft (0.25 more). Seeing it punished takes most of a grudge away.
+
+### Feuds
+
+Revenge for blood brings both families in: close kin by loyalty and kin
+preference, and clients by loyalty. Nobody related to both sides joins. If the
+killer is out of reach, a relative of theirs may do. Those hurt or bereaved can strike back
+in turn, and once they do it counts as a **feud**. Revenge also crosses borders,
+where nobody can judge it and where it sours relations: the kin of a poacher killed on a
+neighbour's land may go after whoever stood watch.
+
+A feud ends when a boss both sides answer to makes them stop (likelier in a
+cohesive tribe), when the side that took more lives pays for them (likelier if generous, and
+if its store allows), when the two sides end up out of each other's reach, or when the
+grudges have worn off.
+
+The **weaker family may get out of the way** (up to 6% a month, by the gravity of the
+grudge and how outmatched they are; twice that once both sides have struck, half if
+there is a boss who could still settle it). Close kin, clients and spouses go together,
+but never the chief's own family. They first move to a camp out of the
+other's reach. If there is nowhere to go, or they end up within reach again, they leave to found a tribe
+of their own, if at least 4 adults go and 4 stay. Camps with a feud between them don't join up in the
+good season unless one is too small to stand alone.
+
+How common crime is, on the usual map (12 runs of 150 years, 4 of 300):
+
+| | 4 farming tribes, 150 | 300 | foragers, 150 | 300 |
+|---|---|---|---|---|
+| reached 45 and never stole | 81% | 70% | 38% | 31% |
+| thefts a year per 100 adults | 0.6 | 1.0 | 2.8 | 3.3 |
+| gangs in a run | 15 | 59 | 18 | 44 |
+| crackdowns in a run | 6 | 28 | 4 | 8 |
+
+Foragers go hungry far more often, so more of them steal.
+
+Over 24 runs of 200 years, people in mild tribes attacked someone 0.72 times a
+year per 100 adults, against 0.52 in harsh ones. Feuds began 0.22 times a year per 1,000 adults
+under a chief and 0.13 without one, though time without a chief is rare. People who
+ever attacked someone raised fewer children than those who never did (3.4 against 3.6).
+
+`--no-crime` turns off theft and violence alike for experiments.
+
+The report has a line each for `Murders:`, `Kidnappings:`, `Games:`, `Company for sale:`
+and `Thieves at court:`, and `--csv` adds `murders`, `kidnapped`, `hostages`, `staked`,
+`gaming_houses`, `company_workers` and `embezzled`. All of this,
+slavers, tolls, mercenaries and beer included, draws from one stream of its own
+(`World::vice_rng`), so that switching all of it off gives the worlds there were
+before it.
+
+## Beer, taverns and credit
+
+### Beer
+
+Whoever knows cultivation and pottery and has grain to spare soon finds out how to
+**brew** (`Tech::Brewing`, `brewing.rs`). Beer is made of grain nobody needs: what a
+household has beyond 3 months and its seed, or a head has in store beyond 3 months for
+all who live from it. It is worth 1.7 times the grain, and 3% goes sour each month. In
+each camp one person who can brew keeps 1.5 to sell. Keepers of taverns and chiefs who have
+none buy it from other camps, one month's grain at a time, and merchant houses carry
+it like ore.
+
+**Feasts.** In the 4 months after the harvest a chief with beer enough (0.06 for each
+of at least 8 guests) may have everyone in to drink, once a year. Guests lose 0.12 of
+grievance and 30% of any grudge against the chief, and up to 2 friendly tribes who are
+asked think better of them (0.04). Only a chief of ambition 65 or more feasts when a
+quarter of the people's food is lacking, and the hungry hold it against them.
+
+**Faith.** Once anyone in the world brews, a new or reformed faith may forbid beer
+(`Taboo::Drink`, see Belief). Its people drink 40% less, up to not at all as the
+taboo custom rises. They don't brew or keep taverns, their chiefs shut taverns and
+give no feasts, and each year they think up to 0.05 less of neighbours who drink.
+
+### Taverns
+
+In a village, at a market or at a gathering, someone who can brew, has 5 months of
+grain and could count on 8 guests may open a **tavern** (`taverns.rs`). Each month 20% of
+grown people come by, and more the more they have come to need it (`Sim::thirst`). They
+pay 0.08 months of food for beer from 0.05 of grain. It takes 0.04 off their grievances,
+and guests who sit together often drink on an old grudge (20% less of it). Now and then
+they fight instead. Someone who drinks as hard as can be does 25% less work. A tavern
+makes games and company in the place 1.25 times as common, and its keeper is the first
+after a gang boss to open a house for games. Once the tribe has coins the tavern is where
+company is sold (see Company).
+
+### The innkeeper's credit
+
+A tavern's keeper has grain in the house and knows everybody, so a village borrows
+there (`tabs.rs`). A network feeds its own on credit (see Food) and merchant houses
+sell to the rich on it, but the innkeeper lends to anybody.
+
+- **What for**: a drink, up to 0.6 in all; up to 1 month of food at a time for a
+  household that has run out; and up to 1.6 of seed in the month before sowing.
+- **How much**: up to 1.5 months of food and 0.6 for each plot, as far as 5, times
+  their good name (infamy, loyalty), and half as much again if the keeper can write.
+- **At what price**: a quarter on top, and 20% more for every year. Kin pay neither.
+
+Debtors pay whatever grain they have beyond a month's food and their seed, so mostly
+at the harvest, and that is what the keeper brews from next. After 15 months:
+
+1. their **patron** pays for them out of the store, and is owed it instead;
+2. the keeper takes a **plot** for every 3 owed, from 1.5 on, but never their last;
+3. someone who still owes 2 or more is **bound** to work it off (see Bondage), unless
+   the chief of a tribe of equals lets them off;
+4. after 36 months the keeper gives up, tells everyone (0.15 infamy) and bears a grudge.
+
+A widow or widower owes what the dead owed, and a keeper's eldest or spouse collects
+what the dead was due. A debtor who can't pay may see to it that the keeper is dead
+(see Murder).
+
+### Who stands behind an innkeeper
+
+Someone half the village owes needs backing, both to be paid and to stay alive
+(`dunning.rs`). From 6 months on a debt of 0.5 or more is called in, unless it is kin's:
+
+- **By a judge.** The keeper takes the debtor before the nearest head they both follow, or
+  the chief (25% of months), who finds for the keeper 90% of the time, less for their own
+  kin, if they are sore at the keeper, or if their faith forbids beer. The debtor pays
+  all but 0.3 months of food a head and their seed, whoever they follow pays the rest
+  if they can, and the judge has a tenth. From then on **everybody knows of the debt**. It
+  would be owed to the keeper's heirs just the same, so nobody kills to be rid of it.
+- **By a gang.** A keeper who is owed 2.5 or more in all may pay a boss for protection, at
+  the usual dues (see Bosses). If there is no gang about, a grasping head gathers one for
+  the pay, or the keeper arms their own followers. The grasping do this at once; others
+  only when there is no chief, the judge sent them away, or a year has gone by and the
+  debtor still hasn't paid. The gang calls on late debtors in 30% of months. The
+  frightened pay as they would a judge, and the gang keeps a quarter; the others are beaten
+  and resent it. With a gang behind them a keeper is 0.35 times as tempting to murder over a
+  debt, and has the equal of 2 guards at the door.
+
+When an innkeeper is murdered, those who owed them are among the first suspects.
+
+`--no-brewing` turns off all of this. The report has the lines `Taverns:`, `Tabs:`,
+`Debts:` and `Beer:`, and `--csv` adds `taverns`, `evenings`, `feasts`, `tavern_loans` (so far) and
+`owed_to_taverns` (now).
+
+## Trade, roads and markets
+
+Camps barter what they can spare for what they lack. Until coins are worked out
+there is no money, only food and what things are worth; after that buyers pay in
+coin too, prices differ from market to market, and merchant houses trade on the
+difference (see Coinage, guilds and merchant houses). Nothing moves by itself: someone walks over and walks
+back, the path wears into a road, and camps on roads become places to meet.
+Trade needs camps (`--no-trade` or `--no-camps` turns it off), and outcast bands
+take no part in barter. It draws from its own random stream (`World::trade_rng`).
+Ore, bullion and salt are bartered and robbed like other loads, and salt cuts what
+is lost on the way (see Mining, metallurgy and salt).
+On a terrain map the ground, rivers, bridges and boats change what a step costs
+and what is lost on it; the figures below are for flat, dry ground (see Terrain,
+hex map and rivers).
+
+**Stalls.** A camp's buying power is one person's spare food, the largest there
+and at least 1: grain beyond what their table needs until the next harvest and
+their seed, or store beyond 2 months' food for those who live from it. What a camp
+can sell:
+
+- a **spare** (someone holds two or more of a thing), or one **made to order**. A
+  maker must know the technique, not be too hungry (food debt under 0.7) and not
+  have travelled this month, and have crafting skill of at least 0.3 or be a smith
+  (anyone with `--no-skills`). Heavy gear needs a smith, war preparation, and the
+  food for materials in their network's store, and comes off the anvil one month
+  in every `ceil(work)`. Making costs the maker 0.3 months of food and their
+  network the materials. Woollens take 1 wool.
+- **wool**: 2 at a time, from someone holding 4 or more, worth 0.6 each.
+
+A camp wants what someone there lacks and can use (heavy gear only for those who
+go to war), the payer first, and wool for someone who knows herding, has less
+than 1 and no woollens. A thing is worth `1 + 0.6 × work + materials` months of
+food, woollens 1.2.
+
+**Who goes where.** Each month, in random order, each camp looks for the best
+partner (two, if it is a market), ranking them by the worth of what could be sold
+either way, times `1 + the seller's mean hunger`, times how much they like to go
+there. Nothing under 1 food is worth a journey. It then sends someone with a
+chance of 40%, or 80% for markets and camps with a mean hunger over 0.1.
+
+- **Reach**: 4 steps, 6 for a camp that writes (someone there is literate, or
+  the tribe's records are at 0.25 or more), and 2 more over land for a camp with
+  a horse (see Horses and chariots).
+- **Liking**: `1 / (1 + 0.1 × steps)`, times 1 plus 0.3 for a market, plus, for
+  another tribe, 0.3 times any friendly relation and 0.25 for overlord and
+  tributary.
+- **Other tribes**: none below a relation of -0.2 (-0.5 between overlord and
+  tributary). People also need an introduction: a gift partner there, a relation
+  of 0.1 or more, a tribute bond, writing, or a market on a tribe not hostile
+  (0 or better).
+
+**Porters** are one for every 2 food, up to 4, from the camp: adults who are not
+sworn off fights, bound, beaten, the chief, too hungry (food debt of 1 or more)
+or already on the road this month. Whoever has something to sell goes first when
+selling, or whoever pays when buying, then the strongest. Each carries 2 food's
+worth, 3 where a wheel master lives, and 1.35 times that with pack horses. The dearest things are taken first, as far
+as the buyer's food and the porters go, and no one makes more than one.
+
+The buyer pays in full. The seller gets the price less what bandits take and what
+is lost on the way, eats from it and feeds spouses and children, and stores the
+rest. **Loss** is 5% for each step, halved on a full road (in proportion on a
+lesser one), halved again with the wheel and cut by 30% with pottery, at most 90%.
+Every traveller spends 0.01 months of food for each step. A deal warms the two
+tribes by 0.01, up to a relation of 0.5.
+
+**Roads.** Every traveller wears 0.012 into each parcel on the way, up to 1.5. At
+0.15 there is a **track**, at 0.5 a **road**. Wear fades by 2% a month and
+anything under 0.005 is gone. Travellers take the cheapest path: a step costs
+`1 / (1 + 1.5 × wear)`, plus 6 times the risk of the parcel entered (see below).
+
+**Markets** are camps (not of outcasts) in a village or town, or on a parcel
+with wear of 0.25 or more. Where several tribes share one, it belongs to the one
+with most people there.
+
+**Fear of the road.** Each parcel has a **risk**, raised by robberies and fading
+by 8% a month. A path's danger is `1 - Π(1 - 0.6 × risk)`. Above 0.1,
+travellers want company: up to 4, more the worse it is. Fighters and the sworn
+from their tribe camped there or next door go along, for 0.1 food each (at most a
+quarter of the load), and cut the danger to 0.4 of itself. Failing that, others
+from the camp come, which leaves 0.7. They go if `danger × 0.6 × what they carry
++ fee` is no more than they stand to gain: 0.15 of a gift's food, or for barter
+0.3 of the price. Otherwise they stay at home. Tribute, and the price of a slave
+once the sale is made, always go.
+
+**Other traffic.** Gifts to hungry partners, tribute and the price of slaves sold
+abroad travel the same way, wear the same roads and can be robbed. Barter,
+gifts, tribute and slave sales also put their carriers in contact with someone
+at the other end, which can spread sickness (see Sickness). Gifts and the price
+of a slave are carried by porters like any others, the giver or seller first if
+fit; with nobody fit to go there is no gift and no sale. Someone who dies on the
+way with a gift gets no prestige or credit for it.
+
+### Tolls and smuggling
+
+Where a track or road crosses the land of a chiefdom, its chief asks a **toll** of
+barter and merchandise (`tolls.rs`): 3% to 15% of the food, goods and coin, the more
+the less generous the chief is. Friends pay less, those tied by tribute nothing, and
+gifts, tribute and slaves pass free. A load that no longer pays stays at home, so a
+dear road is walked less and grows over.
+
+The grasping would rather **smuggle**: they leave the road, which tires them (0.02
+months of food), and are likelier to when a gang whose boss lives there shows them the
+way for 30% of what they save. The chief's people catch 12% of them, more in a
+close-knit tribe with a watch and fighters, and half as many with a guide. They lose
+half of what they carry and some of their name, and are beaten where custom is harsh.
+
+`--no-tolls` turns it off. The report has a `Tolls:` line, and `--csv` adds `tolls` and
+`smuggled`.
+
+`World::stats.trade` counts journeys, food and goods traded, food lost, deals
+abroad and at markets, tracks and roads, detours, journeys called off or
+escorted, and sickness carried.
+
+The report gives each tribe the markets on its land and the road and track
+parcels across it, and sums up trade over the run. `--csv` adds, for every
+year, `markets` (that month's), `roads` (parcels at 0.5 wear or more) and
+`trade_trips` (so far), all 0 with trade off. For terrain it adds `area_km2`
+(held by tribes), `density_km2`, `pop_island`, `pop_river`, `boat_adults`,
+`bridges` and `mills` (standing and working), all 0 with `--no-terrain`. The
+report's technique table lists boats and water mills only on a terrain map, and
+coinage only with guilds on.
+
+## Coinage, guilds and merchant houses
+
+`guilds.rs` adds coins and three kinds of association. All of it needs trade:
+`--no-guilds`, `--no-trade` or `--no-camps` turns it off (`guilds::on`). Every
+roll described here comes from a stream of its own (`World::guild_rng`).
+
+### Coins
+
+**Coinage** (`Tech::Coinage`, bit 28) needs no other technique and is not a
+learned craft. It is worked out by a roll of its own, only in a tribe with a
+market, by an adult who doesn't know it, is not bound and has a food debt of -0.3
+or lower (that much in reserve). The monthly chance is the chance of tinkering,
+times `9e-6 × (2 × mind)²` (mind is the mean of inventiveness and intelligence,
+ease 1.0), times the tribe's number of market camps, times 2.5 if one of its
+adults can write and 1.5 if one knows copperworking, bronze weapons or
+ironworking, times 3 if the tribe holds silver or 2 if only copper. It takes up
+the month (0.15 food of tinkering) only if something comes of it. After that it
+spreads like any ordinary technique. A tribe **uses coin** once one of its adults
+knows it.
+
+`Sim::coin` is each sim's own money, counted in months of food. It doesn't spoil,
+weighs nothing and can't be eaten.
+
+- **Minting.** With mining on, coin is struck from silver and copper with
+  charcoal, and there is none without them (see Mining, metallurgy and salt).
+  Without it, an adult of a coin-using tribe with a store of 6 or more, under 12
+  coin, not hungry and not bound, turns 10% of their store beyond 5 months' needs
+  of everyone who lives off it into coin each month, up to 12 coin. The food is
+  gone (it paid for the metal and the work).
+- **Inheritance** is personal: coin goes to the heir themself, not to whoever
+  leads them. With no heir it goes to the chief. Where the dead leave a living
+  spouse or other children in their tribe, the heir or chief has half and those
+  share the other half evenly (all of it with neither heir nor chief). With
+  nobody at all it is buried.
+- **Force.** Raiders take the same share of their victims' coin as of their food,
+  with no limit on what they can carry, and that share of the chest of any guild
+  whose master is among the victims. The raiding party shares it, the leader
+  taking a double share. A sim who is
+  bound loses their coin along with their other property.
+- **Paying.** Coin changes hands only if the payer's or the receiver's tribe uses
+  it. The chief's land fee is taken in coin as far as the payer's purse goes.
+  Debts that food doesn't cover, at collection or at a sale's settlement, come
+  out of the purse. Land, slaves and ransoms can be bought with coin; a hungry
+  seller takes coin only for what the buyer's spare food won't cover. A builder
+  who isn't hungry takes their wage for a commission in coin if the payer has it.
+  An employer with 2 coin or more gives a specialist who was paid in full and
+  isn't hungry 0.05 coin a month on top.
+
+### Prices
+
+Each market keeps three prices next to the usual (1.0): **grain**, **goods** and
+**slave** (`trade::Prices`). Each month they move 30% of the way to their target
+(`0.7 × last + 0.3 × target`). With `hunger` the mean hunger of the people in the
+camps there, `plenty` their spare food per head (at most 1), `lacking` the kinds
+of goods wanted and not offered and `idle` those offered and not wanted (summed
+over the camps there):
+
+| price | target | between |
+| --- | --- | --- |
+| grain | `1 + 2 × hunger - 0.4 × plenty` | 0.6 and 2.5 |
+| goods | `1 + 0.15 × lacking - 0.08 × idle` | 0.7 and 2.0 |
+| slave | `1 + 0.5 × plenty - 2 × hunger` | 0.7 and 1.8 |
+
+In barter, the prices of the camp walked to apply if either side's tribe uses
+coin, and the usual prices otherwise. A slave's price is multiplied by the index
+where their holder camps, if the holder's tribe uses coin. A camp's buyer may pay
+with the purse of whoever has most coin there (at least 0.5), as well as with
+spare food. A seller takes coin, unless their camp's mean hunger is over 0.05 or
+they are hungry themself, in which case they take food as long as there is any.
+Coin adds to what travellers risk on the road but not to what porters must carry.
+
+### Craft guilds
+
+A **craftsman** knows a craft that makes things (or masonry), is a smith or has
+crafting skill of 0.35 or more (only smiths under `--no-skills`), and is neither
+a priest nor a scribe. Where 2 or more without a guild camp together in a village
+or town that has no guild of their tribe, they form one with a 4% monthly chance.
+
+- **Members** are free adults outside any gang, at most 12. Each month with 12%
+  chance the best craftsman on the parcel joins.
+- **Dues** are 15% of what a member earns: on wages, on goods sold in barter or
+  to a merchant house, and on the materials of a retained smith's order. Coin
+  goes to the chest, food to the larder.
+- Members make things **15% faster**. A master craftsman of any kind of guild
+  favours its members as apprentices (+1.5 to their score) and members' children
+  (+1.0).
+- **Strikes.** A guild's unrest is `0.7 × the chief's harshness + 0.4 × mean
+  grievance + 0.3 × mean hunger - 0.2 × the chief's generosity`, where harshness
+  is half the chief's norm and half the tribe's custom. From 0.5 it stops work
+  with a monthly chance of `0.04 × unrest / 0.5`, for 3 months, at most once in
+  4 years after a strike ends. Strikers take no commissions, and retained smiths
+  among them make nothing. The chief loses 1 prestige. When it ends, with a
+  chance equal to the chief's generosity, the members' grievance drops to 30%.
+  A chief who is in the guild has no trouble with it. Nobles in power add to the
+  unrest of a guild whose master is not one of them, and merchant and guild heads
+  resent them (see Hierarchy, nobility and egalitarianism).
+- **Leaving town.** In the 12 months after a strike, while unrest is still 0.5
+  or more, a guild has a 15% monthly chance to move to a village or town of a
+  neighbouring tribe that is not hostile (relation 0 or better), if someone
+  there will sponsor them. Members take their households and leave their fields,
+  and anyone in those households who is in another guild leaves it.
+
+### Scribal orders
+
+Where a tribe can write, 2 or more adults who are literate, scribes or priests
+may found an **order** (3% a month), if none of the tribe's adults is in one. Its
+master must be literate. It has up to 16 people and takes in the literate at home
+(12% a month). From each neighbouring tribe where it has no member yet it also
+takes, with a 4% monthly chance, the most learned adult, or failing that one with intelligence of 70 or
+more.
+
+- **Letters.** Each month a member has a 3% chance, for each craft they could
+  learn, to learn it from a member living in another tribe, whatever the
+  relations between the two and even at war. This covers writing, calendar,
+  physic, masonry, bronze weapons, ironworking and steelworking.
+- **Keeping crafts.** A tribe with a member who knows one of these counts one
+  more unit of work for it (see Learned crafts), within the usual limits.
+- **Patronage.** A chief who isn't hungry gives the order in their tribe 0.1 coin
+  a month, if they have 1 or more, else 0.1 food from a store of 5 or more.
+
+### Merchant houses
+
+At a market of a coin-using tribe with no house of that tribe, someone with 2
+coin or more who can rely on 2 or more others there (close kin or their clients)
+founds a **house** with a 6% monthly chance, the richest first. Up to 6 partners
+join at the start and 12 people in all (nobody already in a guild), later ones with a 12% monthly chance, and
+each puts 60% of their coin into the chest.
+
+**Arbitrage.** Each month a house tries for a caravan with a 60% chance. It
+spends up to 70% of its chest (at least 0.5) on grain, or on up to 4 goods, at
+one camp's prices and sells at another's: one end is its own, the other within
+trading reach. It goes only for a reckoned profit of 0.2 or more, after 5% loss a
+step on grain (at most 50% in the reckoning). The buyer is the richest at the far
+end outside the house, or else whoever holds the food. The house's members, or
+its camp's porters with the master first, carry the load and can be waylaid. Up
+to 2 fighters or sworn warriors camped there or next door are hired as guards for
+0.1 coin each. 30% of a journey's profit is shared equally among the members. A
+house that passes 25 profit in all is chronicled as having made a fortune. A
+journey's profit is what the house is worth after it less before, so guards and
+safe conduct count against it. A caravan is its own tribe's people both ways,
+with their boats and safe conduct.
+
+**Safe conduct.** Before setting out, a house with at least 2.5 times the price
+in its chest pays each band within 1 step of the road `0.4 × (1.5 + 0.2 ×
+adult bandits)` coin. Its own caravans then pass that band for 24 months. It
+pays only for a journey it would set out on, reckoning no danger from bands that
+let it by. A boss who shelters a band has a 20% share of coin paid to it, by a
+house or a chief.
+
+**Credit.** A buyer away from the house's camp who is short of coin may owe the
+rest: up to 30% of the chest and at most 3, less what they owe already. Someone
+of another tribe gets credit only at a relation of 0.1 or better. Debtors repay
+in coin, then in food beyond 3 months' needs. A debt left after 24 months, or by
+someone who dies owing it, is written off, and sours relations by 0.05 if the
+debtor is of another tribe.
+
+A house with under 1 coin asks each member for another 60% of theirs; if chest
+and loans still come to less than 1, it has a 5% monthly chance to disband.
+
+### Slavers
+
+In a market town with coins, where custom favours slavery (0.45 or more) and few hold
+that all are equal, those who own people or are grasping enough may found a **slavers'
+guild** (`slavers.rs`), with 1 coin or more. They buy people from owners in need, from
+gangs and from bandits, at 0.7 of the usual price, and hunt for others in tribes within 6
+steps that are no friends of theirs, with up to 3 hired hands: 2 at most are caught at
+a time, and one of the hunters who are seen may be killed. They sell up to 6 people at
+1.2 times the usual price, or 1.4 to an innkeeper who sells company, and share out 30% of it. The
+people they have to sell are the master's slaves like any other, and may run or rise.
+A guild is broken up when customs turn (below 0.35). `--no-slavers` turns it off; the
+report has a `Slavers:` line and `--csv` adds `slaver_guilds`.
+
+### All guilds
+
+Once a month a guild drops members who are dead, bound, in a gang or cast out,
+and, unless it is an order, those in another tribe than its master; they take
+nothing with them. A captain can't lead one, and a chief only a merchant house.
+When a master goes, the best craftsman (a smith counts for more), the cleverest
+who can write, or the richest (close kin of the old head first) follows. With
+fewer than 2 members or nobody to lead, it **disbands**: those left share the
+chest and larder, and its loans are bad debts. Conquest breaks up the losers'
+craft guilds and houses, but not orders. Captives and the enslaved leave their
+guild.
+
+**Feeding their own.** The larder loses 3% a month. A guild feeds hungry members
+(food debt over 0.1) who live in its tribe from it, then buys what is still short
+with coin from the food holder with the largest store on its parcel. Food beyond
+1 month per member is shared out.
+
+**Political voices.** When a successor is confirmed, each guild master speaks for
+up to 6 members present, besides the heads of networks. To their liking of a
+hopeful they add 0.6 for one of their own guild, and subtract `0.8 × (the
+hopeful's harshness norm - 0.5)`. When a claimant asks the heads to accept them,
+a head in the same guild resists 0.3 less, and one in another guild `0.6 × (the
+claimant's harshness norm - 0.5)` more.
+
+**Patricians.** The head of a house whose chest and own coin come to 8 or more,
+at a market, is a hopeful at a succession and may claim an empty seat with no
+clients, their strength counted 1.3 times. Every head then resists them 0.2 less.
+A head of a house who becomes chief keeps the house, and is hailed a merchant
+prince if it is that rich.
+
+**Against gang bosses.** A boss's threats get only 60% as far with a guild member
+(see Bosses). For each member who pays a boss of the tribe for protection, the
+guild has an 8% monthly chance to act. With coin in use and 1.2 or more in the
+chest, it pays the boss 0.6 and the member stops paying. Otherwise its best
+fighter duels the boss: the loser is laid up for 2 months and resents the winner,
+and if the guild's fighter wins, the member stops paying.
+
+Founding, a change of master in a guild that once had 4, strikes, migrations,
+crafts new to a tribe through an order, fortunes, safe conduct, merchant princes
+and fights with bosses are chronicled. `World::stats.guilds` counts coin minted,
+traded, looted and buried, guilds formed, journeys and profits, guards, loans and
+bad debts, dues, aid, strikes, migrations, lessons within orders, passages,
+patrician chiefs and clashes with bosses.
+
+With guilds on, the report gives each tribe a line on the guilds whose masters
+live there, their members and coffers, and the coin its people hold. It sums up
+the run in two lines, `Guilds:` and `Money:`. `--csv` adds six columns for every
+year, only if some run has guilds on: `craft_guilds`, `scribal_orders`,
+`merchant_houses`, `guild_members`, `coin` (in purses and chests) and
+`coin_tribes` (tribes using coin).
+
+## Mining, metallurgy and salt
+
+Metal, coin and well-kept food come out of the ground. The code is in
+`src/mining.rs`. It needs a terrain map, controlled fire and wild food that runs
+out: with `--no-terrain`, `--no-fire`, `--no-depletion` or `--no-mining` there are
+no deposits, ore, charcoal or salt, copperworking and saltmaking are never worked
+out, and bronze, iron and coins take work and food alone. A run with
+`--no-mining` is the same as one from before mining existed. Mining draws its own
+random numbers (`World::mining_rng`).
+
+### Deposits
+
+| Deposit | How many | Where | Reserves | Dug in a full month |
+| --- | --- | --- | --- | --- |
+| copper | 10 to 14 | hills and mountains | 400 to 1400 | 0.25 |
+| tin | 3 to 5 | hills and mountains, all within 4 steps of each other if there is room | 200 to 800 | 0.15 |
+| iron | 12 to 16 | hills and mountains | 400 to 1400 | 0.25 |
+| silver | 3 to 5 | hills and mountains | 35 to 140 | 0.04 |
+| salt | 6 to 10 | desert, hills, and coasts other than mountains | 3000 to 9000 | 1.5 |
+
+The numbers are for the usual map of 324 parcels and scale with its size, at
+least one of each where there is ground for it. Salt on a flat coast is got from
+**pans**; everything else takes **shafts** through rock, which get 0.03 m deeper
+for each full month dug. Reserves are finite: once a mine has given up all
+it held it is exhausted, and gives a fifth as much for the same work (`POOR`), but for
+ever and without getting any deeper. With `--no-lasting-metal` it gives nothing more.
+
+Metal comes back, too: of a weapon or a chariot that wears out, 60% of the ore it took
+goes to the tribe's stock again (`SCRAP`). Tools take only what is missing as it is (see
+Metal tools), and return nothing. So metal is plentiful while the best mines last, and
+dear after, but there is always some. `--no-lasting-metal` rules this out as well, and is
+the same as a run from before.
+
+Over five worlds of 1500 years, 16% to 39% of grown-ups had a metal weapon in the
+last 50 years, and after year 500 it never fell below 2%. With `--no-lasting-metal`,
+one of two worlds had practically none for 248 of those years.
+
+Each tribe keeps a stock of the five (`Tribe::resources`). Who holds the parcel
+works it, if the tribe's adults know how: copperworking for copper and tin,
+copperworking or coinage for silver, ironworking for iron, saltmaking for salt.
+Outcasts don't dig.
+
+### Who goes down
+
+Each month, after camps move and before farming, a tribe works the mines it can,
+the one it is shortest of first. It wants:
+
+| Stock | Wanted, if a grown member knows the use |
+| --- | --- |
+| copper | 3 + 0.2 per adult (copperworking or bronze) |
+| tin | 1 + 0.06 per adult (bronze) |
+| iron | 3 + 0.2 per adult (ironworking) |
+| silver | 2 + 0.05 per adult (coinage) |
+| salt | a year's supply, 0.015 a head a month (always) |
+
+With metal tools it also wants the ore for half a set per adult of each metal it can
+work (see Metal tools).
+
+Free people dig towards 1.4 times that (to have some to sell), and never towards
+less than 2 + 0.02 per adult of any ore or salt, so a tribe mines even what only
+others can use. The bound are driven on to 2.5 times the free target. At most 6
+go to a mine, and only from camps within 3 steps.
+
+- **The bound go first**, for half of each month (see Bondage): those whose
+  holder is the chief or has 6 food or more put by, slaves and convicts ahead of
+  debtors. The month counts towards what they owe, at 0.3 food for a full month
+  of work.
+- **Free miners** fill what is left, for a quarter of the month, up to 8% of the
+  tribe's adults, the poorest first. Those with 6 food or more, the chief and
+  anyone tinkering stay away. The chief, or failing that the richest, pays each
+  0.35 food (in coin if they have it). Where nobody can pay, two go unpaid.
+
+Only adults under 50 who are fit can be sent: not specialists, concubines, anyone
+carrying a child, sitting out, beaten, ill or with a hunger of 0.6 or more. Time
+down the mine comes out of foraging, fields and herds.
+
+### Accidents
+
+Each worker in a shaft risks death: `0.0006 × time × (1 + depth / 20 m)`, where
+time is 0.25 for the free and, for the bound, 0.5 × 1.6 (they are sent where
+nobody else will go). A tribe with a grown mason shores up its shafts, and the
+risk is x0.65. When someone is killed, each of the others on the crew dies too
+with a chance of 0.2 (0.32 if bound). Salt pans have no roof. Deaths are counted
+as mine collapses, and a collapse that takes several is chronicled, as are the
+first opening of each mine and its exhaustion.
+
+For six months after a spell underground, someone bound is likelier to run, and a
+tribe's bound likelier to rise (see Bondage).
+
+### Charcoal and the forge
+
+Every metal weapon takes ore from the tribe's stock and charcoal from the woods
+around the camp where it is made:
+
+| Weapon | Ore | Charcoal | Work, food | Combat | Monthly wear |
+| --- | --- | --- | --- | --- | --- |
+| `CopperWeapon` | 1 copper | 0.03 | 2.5 months, 0.9 | x1.3 | 1/96 |
+| `BronzeWeapon` | 0.8 copper + 0.25 tin | 0.08 | 4 months, 1.5 | x1.5 | 1/180 |
+| `IronWeapon` | 0.5 iron | 0.12 | 2.5 months, 1.0 | x1.4 | 1/110, it rusts |
+| `SteelWeapon` | 0.5 iron | 0.16 | 3 months, 1.2 | x1.75 | 1/240 |
+| `IronWeapon`, `--no-steel` | 1 iron | 0.20 | 5 months, 1.9 | x1.75 | 1/140 (1/180 without mining) |
+
+So the road runs from **copper** (one ore, little fuel) to **bronze** (copper and
+the much rarer tin, which most tribes must get from others) to **iron** (common
+ore, but more fuel) and **steel** (more again). No ore or no wood, no weapon, and none is ordered.
+The ore and charcoal are spent when work on a weapon begins, or when one made to
+order for barter is handed over. A chariot takes them the same way, 0.6 copper
+and 0.04 charcoal, for its hubs, nails and bits (see Horses and chariots).
+
+Charcoal is measured in shares of a parcel's woods in full leaf; a forest gives
+1.5 times as much. It is cut on the camp's parcel and its neighbours, where the
+tribe's own or nobody's, forest first, never from sacred groves, and never below
+0.15 of the stock (`wild.stock[PLANTS]`). Those woods are also the wild plants
+people gather, so smelting costs food until they grow back. A parcel burned down
+to 0.3 or less counts as **stripped** until it is back to 0.5.
+
+### Iron and steel
+
+Iron did not win by being better. The code is in `src/steel.rs`; it needs mining
+and advanced techniques, and `--no-steel` turns it off: then iron is better than
+bronze from the first, and dearer, nobody works out steel, and a run is the same
+as one from before there was any.
+
+- **Early iron** is worse than bronze and rusts, but a blade takes less work and
+  food than one of bronze, half a measure of ore and no tin. Iron lies in thick
+  beds close to the surface: a month's digging brings up twice as much of it as of
+  copper (0.5 instead of 0.25).
+- **Who gets what.** Whoever makes a weapon for themself makes the best that there
+  is ore for, so a smith without tin settles for iron. A patron has bronze made
+  for themself, but iron for their people wherever there is iron to be had, and
+  makes do with iron too if they can't pay for bronze. Nobody who holds bronze
+  takes iron, at the forge or at the market. So tin-rich chiefs carry bronze while
+  their followers, and whole peoples without tin, are armed with iron.
+- **Steelworking**, baking iron in charcoal and quenching it, is worked out by
+  smiths who already know iron (see Working it out). Steel costs little more than
+  iron and less than bronze, beats both and outlasts them, so from then on nobody
+  there casts bronze blades or forges plain iron ones.
+
+In 24 runs with four farming tribes (12 of 300 years and 12 of 200) iron was worked
+out some 27 years after bronze, in year 75 at the median, and steel some 95 years
+after iron; 20 runs came to steel, but only 2 of them within a century. From year
+100 to 150 smiths forged six times as many iron weapons as bronze ones, and in the
+last 25 of 300 years steel made up nearly two thirds of all they forged, and bronze
+4%. Where iron was known and steel not yet, 19% of the heads of networks in tribes
+with tin held bronze and 6% of the other free grown-ups; without tin, 8% and 1%. By
+year 300, 55% of the grown-ups held a metal weapon, against 16% with `--no-steel`,
+where a want of iron ore holds the smiths back.
+
+The report has an `Arms:` line: when each metal was first forged, how many of each
+were made and are held, and by how many. `--csv` adds `copper_forged`,
+`bronze_forged`, `iron_forged` and `steel_forged` (so far in the run),
+`copper_held`, `bronze_held`, `iron_held`, `steel_held` and `armed` (the share of
+the grown-ups who hold any).
+
+### Working it out
+
+Those who live near the ore come to it sooner. A fed adult who has what it
+builds on makes an extra roll each month, their chance of tinkering times the
+usual chance of invention, multiplied by:
+
+| Technique | Its ore on its land or in stock | Within 2 steps of the tribe's land |
+| --- | --- | --- |
+| copperworking (copper) | x90 | x35 |
+| saltmaking (salt) | x60 | x20 |
+| controlled fire (copper) | x12 | x5 |
+| ironworking (iron) | x120 | |
+| steelworking (iron) | x40, less with few iron weapons about | |
+
+With copperworking or saltmaking known in the tribe, smoking is x15. With mining
+on, **bronze** is only worked out by this roll, and only in a tribe that already
+knows copperworking: x45, or x450 where it has copper, and 2.5 times that again
+with tin held or near. Its prerequisites are as in the table under Technology.
+**Steel** takes years at the anvil: the x40 is for a tribe with 20 iron weapons and
+sets of tools or more and falls in step with them, to nothing with none, and it comes sooner to
+the better craftsman (the usual effect of skill, see Skill).
+
+### Coin from metal
+
+With mining on, coin is struck from silver and copper, not turned from food into
+thin air (see Coinage, guilds and merchant houses):
+
+- a measure of **silver** makes 8 coin and takes 0.06 charcoal; a measure of
+  **copper** makes only 1.5 (petty coin) and takes 0.02. All of it is the same
+  `Sim::coin`.
+- Silver is used first. Copper is struck only when there is no silver, or less
+  than 0.5 coin a head among the adults, and 40% of what the tribe wants is left
+  for the smiths.
+- The chief has up to 4 coin a month struck. Others with a store of 6 or more
+  have coin struck for them and pay the chief 0.5 food for each coin, spending at
+  most 10% of their spare store a month. Nobody goes past 12 coin, and no metal
+  or wood means no coin however much food there is.
+
+A tribe holding silver is three times as likely to think of coinage, one holding
+only copper twice.
+
+### Salt
+
+A tribe with enough salt for every head (0.015 each a month) uses it up and is
+**salted** that month; with less, none is used. Salted tribes lose half as much
+food and grain to spoilage, on top of granaries, pottery and smoking, and their
+barter and caravans lose only 0.65 as much on the road.
+
+### Trade, raids and tribute
+
+Ore, bullion and salt are physical stock, and what one tribe has the others must
+come and get:
+
+- **Barter.** A tribe is short of what it has less than 0.45 of its want of, and
+  sells what it has beyond half its want (at least 0.2). A lot is worth at most 4
+  food or half what the buyers have. Prices per measure, in food: copper 1.2,
+  tin 4, iron 1, silver 6, salt 2.5. The chief, or failing that whoever ranks
+  highest at the camp, sells it. Merchant houses buy at 0.8 of the price and sell
+  at 1.3. A smith makes metal to order only if the ore and charcoal are there.
+- **Robbery and war.** Bandits keep what they take from a load. Raiders carry off
+  half a tribe's stock, at most 2 measures each; a warband that wins a field takes
+  up to a fifth from the losers on the same terms. A conqueror gets it all.
+- **Tribute** includes the same share of the stock as of the stores. A band that
+  splits off takes its part by numbers, and a tribe that moves in with another
+  brings its own.
+
+The report gives each tribe its mines at work and its stock, and sums up the run
+in a `Mining:` line: what was opened, dug, traded, looted, forged, burned and
+minted, miner-months and deaths, and how much of the ore was poor or melted down again.
+`--csv` adds `active_mines`, `copper_mined`,
+`tin_mined`, `iron_mined`, `silver_mined`, `salt_mined` and `mine_deaths` if any
+run has mining on.
+
+## Metal tools
+
+Smiths work for farmers and miners as well as for warriors. The code is in
+`src/tools.rs`, and all that a metal is good for as a tool is one row of `TIERS`
+there. It needs mining: with `--no-metal-tools`, or anything that rules mining out,
+nobody makes any, and a run is the same as one from before they existed. What is
+rolled for tools alone (wear, looting, commissions) draws from `World::tools_rng`.
+
+One **set** of tools (sickle and plowshare, pick, axe and chisel) serves a
+household. It takes the same craft as a weapon of that metal, and ore and charcoal:
+
+| Set | Craft | Ore | Charcoal | Work, food | Lasts, on average |
+| --- | --- | --- | --- | --- | --- |
+| `CopperTools` | copperworking | 0.2 copper | 0.01 | 0.6 months, 0.2 | 5 years |
+| `BronzeTools` | bronze weapon | 0.16 copper + 0.05 tin | 0.02 | 0.8 months, 0.3 | 8 years |
+| `IronTools` | ironworking | 0.2 iron | 0.05 | 1 month, 0.4 | 10 years |
+| `SteelTools` | steelworking | 0.2 iron | 0.065 | 1 month, 0.4 | 15 years |
+
+The ore is what is missing when old tools are cast or forged anew. A set of a better
+metal takes the place of a worse one. Tools are no weapons and add nothing in a
+fight, and anyone can use them. Iron tools beat bronze ones from the first day, though
+early iron weapons don't: a plowshare wants mass more than an edge. Steel tools come
+with steel (see Working it out), so there are none with `--no-steel`.
+
+Next to stone and wood, whoever has a set at hand gets:
+
+| | Copper | Bronze | Iron | Steel |
+| --- | --- | --- | --- | --- |
+| grain from the same field | x1.03 | x1.07 | x1.12 | x1.15 |
+| crops on heavy ground (forest), on top of that | x1.03 | x1.10 | x1.30 | x1.40 |
+| plots cleared a year, besides 2 | +0 | +1 | +2 | +2 |
+| ore dug in the same time, in rock | x1.10 | x1.25 | x1.50 | x1.70 |
+| walls, monuments, drains, mills, and the chance to bridge a river | x1.05 | x1.15 | x1.30 | x1.40 |
+| pace of crafts and of heavy gear, chariots too | x1.05 | x1.12 | x1.25 | x1.35 |
+
+So with iron a forest (0.85) bears as well as the plains (1.15) do without, and
+households that have it weigh that when they choose where to clear and whether to
+farm at all. Copper cuts wood hardly better than stone. Knowing ironworking no longer
+speeds up crafts by 25% or clears a plot more by itself. The pace of building
+multiplies a mason's.
+
+**Who has them.** A spouse's set is as good as one's own, and those a household holds
+are put to work with its tools. A set is wanted by whoever has fields, went down a
+mine this month or sent someone bound there, and by smiths, masons and members of
+craft guilds, if their household has none or a worse one. It comes before any weapon.
+
+**Who makes them.**
+
+- **Smiths** make them between other jobs, 2 things a month in all (3 in a town):
+  for themself first, then their employer, then everyone they serve, always of the
+  best metal there is ore and wood for. Whoever it is for, or whoever they follow,
+  pays the food it takes, and a guild has its dues on it.
+- Anyone else who knows the craft makes a set for themself, or for a patron who asks,
+  in their **free time**, like heavy war gear, and with `--no-war-prep` too.
+- At **market** and through **merchant houses** they are sold like any other goods, for
+  1 + 0.6 for each month of work + the food they take. Raiders and thieves take them too,
+  and heirs get them.
+
+**What it comes to.** Over 18 worlds of 200 years with four farming tribes, some 3,700 sets
+are forged in each, against 1,900 metal weapons, and most wear out before the end; three
+in five farming households and three in four miners have one in the second half. There are
+about as many people as with `--no-metal-tools` (1,269 against 1,189) and as many weapons
+(1,857 against 1,943), from half as much copper again and two fifths more iron. Steel
+comes somewhat later (by year 200 in 10 worlds, against 15), since smiths see to tools first.
+
+The report gives each tribe its sets, and sums up the run in a `Metal tools:` line:
+forged, worn out, sold and held by metal, who has them, and the grain and ore there
+would not have been without them. `--csv` adds `copper_tools_forged`,
+`copper_tools_held`, the same for bronze, iron and steel, `tooled_farmers` and `tooled_miners`
+(shares with a set at hand) if any run has them.
+
+## Bandits and highwaymen
+
+Outcasts near a busy road find a spot between other people's lands and live off
+whoever passes. It takes farms and full granaries to have such roads and such
+people, so foragers have few of either. Bandits need trade and outcasts:
+`--no-bandits`, `--no-trade`, `--no-outcasts` or `--no-camps` leaves the roads
+safe.
+
+**Hideouts.** A spot needs no camp on it, a parcel with wear of 0.25 or more
+within 2 steps, 8 or more cleared plots within 3, more than one holder among it
+and its neighbours (or no holder of its own) and no other hideout within 3 steps.
+The best is the one with most traffic next to it, preferring unowned and poor
+ground and little watch.
+
+- **Turning to it**: an outcast band with 2 or more who can fight, not lying low,
+  takes to the road with a 15% monthly chance if there is a spot within 3 steps.
+- **Desperate people** are adults who would go to war, short of old age, with no
+  trade, office, warband, running gang or pregnancy to hold them, and not the
+  chief or their spouse. Nor does anyone go whose household would take along a
+  chief's spouse, a warband captain or someone with a trade. Counting their
+  partner's holdings, they are: a farmer with fields but under 1 food and food
+  debt over 0.6; someone with neither fields nor food and a debt over 0.25, where
+  at least 30% of the tribe farms; or a thief with under 1 food. Keeping a herd
+  counts as having food. The ambitious and disloyal are readier.
+- **Going together**: where at least 3 in a camp are desperate (in a tribe of 15
+  adults or more), they leave with a chance of 6% times their mean need, up to 5
+  of the neediest with their households, led by the most ambitious.
+- **Joining**: each month up to 2 more from camps within 3 steps may join, while
+  the band has fewer than 18 adults, leaving at least 10 behind. The chance is
+  `5% × (0.6 + takings / 15, at most 1.6) × need`.
+
+A band uses the hideout parcel and those next to it where no tribe camps. Without a
+victim for 18 months, or with no track within 2 steps, or if someone camps on the
+spot, it moves to another within 4 steps or gives the road up. A boss goes on
+sheltering it if the new spot is still within 3 steps of the boss's camp. A band
+with only children left gives the hideout up. When two bands become one and only
+the smaller had a hideout, both camp there.
+
+**On the road.** A band within 1 step of the path looks at a load worth 1 food or
+more with a chance of 45% (70% of that between overlord and tributary). It leaves
+alone those who paid for safe passage and the tribe of the boss who shelters it,
+and needs odds (its fighting power over the travellers') of 0.9.
+
+- **Toll**: with odds of 1.2 or more, the travellers may give in, likelier the
+  worse their chances and the less ambitious the first of them. The band takes
+  20% of the food, plus up to 10% more by the leader's greed, and the travellers
+  go on.
+- **Ambush**: otherwise the band attacks, with 1.3 times its strength for
+  surprise. If it wins it takes 90% of the food, at most 3 for each surviving
+  bandit, and each thing bought may go to them too. Either way the parcel's
+  risk rises by 0.4 and its neighbours' by 0.12 (a toll: 0.08), and relations
+  sour by 0.15 (a toll: 0.03). Survivors of a lost fight bear the leader a
+  grudge, and the dead are mourned as killed by them.
+
+The food goes to the band: a sheltering boss has 20%, the bandits eat, and the
+leader keeps the rest.
+
+**Coin** on a load counts towards the 1 it takes to be worth stopping, and makes
+a band likelier to notice it: up to 1.8x, at 6 coin or more. A toll takes the
+same share of it as of the food, and a successful ambush 90%, however much there
+is. The boss has 20% and the band's head the rest. A chief may pay for safe
+passage with coin first, and clearing a road brings the bandits' coin to the
+chief. Merchant houses buy safe conduct of their own (see Coinage, guilds and
+merchant houses).
+
+**Chiefs** whose camp is within 5 steps of a hideout may act. The monthly chance
+is 12% for each time their people were stopped there in the past year (up to 4),
+plus 2% if a band that has ambushed 3 times sits on or next to their land, and a
+fifth of that if their own boss shelters it. Then:
+
+- **Pay** for safe passage, `1.5 + 0.2 × adult bandits` food from the chief's own
+  store and grain, for 24 months. They do if they can afford it and either the
+  odds of a fight are under 1.2, or by chance, likelier the richer and the less
+  ambitious they are.
+- Else, at odds of 1.2 or more with 3 or more people, **clear the road**: their
+  warband, fighters and up to 8 others in all, within 5 steps. Winners take home
+  the bandits' stores and leave a fifth of the fear within 2 steps. The band
+  scatters 2 to 4 steps away and lies low for 24 months.
+
+**Bosses** (not under `--no-bosses`) with their camp within 3 steps may take a band under
+their wing, with a monthly chance of 35% times how ungenerous they are: the band then pays
+them 20%, their tribe is spared and its watch looks the other way. An ambitious
+boss may instead fight the leader for the road (3% times ambition, once the band
+has stopped someone, and only if its leader can fight). The loser dies 40% of the
+time, else is beaten. A boss who wins takes the band under their wing.
+
+**Better things.** A band that has taken 15 food in all, with 10 who can fight,
+has a 10% monthly chance to aim higher. If a neighbouring people's defences are
+under 95% of its strength (sparing those who paid it and its boss's tribe), it
+may try to **take them over**, if its leader can fight, likelier with an
+ambitious one. If it wins, the leader takes the chief's seat. If it loses it keeps 30% of its takings. Otherwise it looks for open
+land to **settle**, becoming a people like any other band. Bands don't join a
+neighbour while they have taken something and stopped someone within the year.
+
+**For hire.** Whoever leads an attack on another tribe, and a chief defending land,
+may pay a band of 3 or more within 6 steps, or a gang at home, to fight on their side
+(`mercenaries.rs`): 0.5 and 0.3 for each of them, in coin or food, if they have twice
+that. An attacker does so up to 60% of the time, less the better the odds, a defender
+40%. **Mercenaries** fight and die like anyone, but take no captives or land. The most
+grasping leaders take the pay and stay away 20% of the time, which costs them their
+name. Those they fought hold it against the band. `--no-mercenaries` turns it off. The
+report has a `Mercenaries:` line and `--csv` adds `hired_bands`.
+
+Forming a band, a first or large toll, ambushes, safe passage, clearing, shelter,
+turf fights and takeovers are chronicled. `World::stats.bandits` counts them,
+with recruits, loot, deaths and settlements.
+The report lists each band with its size, hideout parcel, takings, ambushes,
+tolls and any boss sheltering it, and sums up banditry over the run. `--csv`
+adds `bandit_bands` and `bandits_pop` for every year, 0 with bandits off.
+
+## Chronicle
+
+`--chronicle FILE.html` writes one run as a page to read in a browser (with
+several runs, one file each, named by seed). It is a single file; only its
+typeface comes from the web, and it reads fine without. It has:
+
+- **the peoples through time**: everyone alive, by tribe, in the colour of the
+  founding tribe they descend from, with daughter tribes beside their parents;
+- **the land** in any year: who held which parcel, how many they were and who led
+  them (on a terrain map, hexes with their biomes and rivers, and a scale bar;
+  otherwise squares). Drag along the chart, use the slider, or let it play;
+- **the annals**, in chapters. *Turning points* are what shaped the world: tribes
+  founded, conquered and ended, first inventions, feuds, long reigns. *Tribal
+  affairs* adds successions, raids and revenge, and *everything* adds the rest.
+  They can be searched and narrowed to one tribe or one kind of event. A battle is one entry
+  that lists its dead, and exiles who died alone are counted per chapter;
+- the deadliest **feuds**, blow by blow;
+- **lives that stood out**, and **every tribe** that ever was with its lifespan.
+
+Every name opens that person's or tribe's own page. Texts refer to people and
+tribes by id (`{p12}`, `{t3}`), so two people of the same name are never mixed up.
+`src/chronicle.rs` gathers the data and `src/chronicle.html` draws it.
+
+## Live view
+
+`live.sh` compiles the simulation to WebAssembly and puts it in one page,
+`target/live.html`, that needs no server. The world runs in a worker so that it
+never holds up drawing. After each step the page asks for a view of the world as
+JSON (`live.rs`) and draws it (`live.html`): borders, camps, fields, herds, the
+peoples and the annals. On a terrain map the parcels are hexes with their biomes,
+rivers, bridges and water mills, over a scale bar; otherwise they are a grid of
+squares. A warband is drawn as a crimson pennant beside its
+captain's camp, gold-tipped when the captain is chief, and a tribe's panel lists
+its warbands: who leads each, how many, their cohesion, raids and battles won. A
+tribe's panel also has a **Bondage** row: its slaves, the concubines among them,
+and the indentured, who work off a debt or a fine (see Bondage). With tongues,
+it has a **Speaks** row for the tribe's language family and a **Minority
+tongues** row with each other tongue's share of its people (see Tongues). With mining on, each deposit is marked on its parcel: a small gem (a cluster of
+crystals for salt) while untouched, a badge with a pickaxe once opened, faded and
+crossed when worked out. Pointing at it or picking the parcel tells what it is,
+how much of its reserves is left, its depth and how many dig there, free and
+bound. A tribe's card tells of its opened mines, its stock of ore and salt, its sets
+of metal tools and the metal weapons its people hold (unless `--no-steel`), and
+the annals of mines opened, run dry and fallen in (see Mining, metallurgy and salt). A
+view only reads the world. A tribe's "Know how to" lists
+what at least a fifth of its adults know, and any learned craft that at least
+one adult knows. With `--no-horses` the horse crafts are not listed, and with
+`--no-hierarchy` the hierarchy custom is left out. The annals also tell of noble
+houses founded and ended, commoners' fights with nobles, chiefs levelled by their
+equals and people finding refuge among them. Raids, fights over land and
+conquests are chronicled with where the attackers set out from and where they
+fell (`Battle`), so the page can show them.
+
+A village is drawn as houses round a green, a town as dense blocks round a great
+hall. Its wall is a solid ring, and a town wall past 110% of a palisade a double
+grey stone one. A teal well marks drains, from 25%, brighter from 75%. A tribe's
+card has a **Settlements** row.
+
+Tribute runs along a line from the biggest camp of whoever pays to that of their overlord.
+Each gang (see Bosses) is listed with its boss, its people, those who pay it and
+the last theft it was sent on (`Job`). Only the last is kept, so when time runs fast the page shows some
+thefts, not all.
+
+A tribe's panel also shows whether it is a chiefdom and how much it has put by,
+its smiths, fighters and scribes, how complete its records are, how many plots are
+held with and without a title (see Writing and property), and how unequally food
+is held among its adults.
+
+A monument is drawn as a small trilithon in a corner of its parcel, faded while
+it is being built or has fallen into disrepair, and gold-capped when whole (one
+less than 5% standing isn't drawn). A sacred grove is a green ring with three
+trees. A tribe's panel counts its priests among its specialists, says what its
+faith forbids and teaches (**Faith**), and how many monuments of that faith stand
+on its land, finished or not (**Monuments**). The annals, here and in the
+chronicle, also tell of groves set aside, monuments raised, and schisms, with
+what the new faith forbids and the custom it quarrelled over.
+
+A thin brown path is worn by people carrying goods: dashed for a track, solid
+and thicker for a road. A striped awning beside a camp is a market, and a dark
+hooded tent low on the left of a parcel a bandit hideout. When travellers are
+stopped, crossed blades in a red ring mark a fight and a brown coin a toll (not
+when playing at the fastest speed). The **Bandits** panel, which can be folded
+away, lists each band with its leader, where it hides, its size, whether a boss
+shelters it, and its ambushes, tolls and food taken. Clicking one picks it out on
+the map and shows the annals of its leader. A tribe's card has a **Vices** row (gaming
+houses and people who sell their company), **Held for ransom**, **Taverns** with what people owe
+their keepers, **Tolls** in a year, a **Trade** row
+(markets, and parcels with a road or track) and, for bandits, a **Hideout** row.
+A parcel's description says if a road or track crosses it, whether it holds a
+market or bandits, and how often loads passed through that month.
+
+Small marks above a camp show which guilds have their master there: a gold
+diamond with scales for a merchant house, a grey square with an anvil for a
+craft guild, and a cream scroll for an order of scribes. The **Guilds & houses**
+panel, which can be folded away, lists each with its master, tribe, parcel,
+members, chest and deeds; clicking one picks out its tribe and parcel. A tribe's
+card has a **Guilds** row, with all the coin it holds, and a parcel's description
+names the guilds seated there and the prices at its market.
+
+**The same seed gives the same world** in the browser and on the command line, to
+the last bit. That takes two things (see `maths.rs`): `exp`, `powf`, `ln` and
+`sin` come from one library, because each system's own rounds differently, and
+places in a list are drawn as 64-bit numbers, because `usize` is 32 bits wide in a
+browser. Clippy refuses the usual functions. Both sides show a fingerprint of the
+world to compare. The toolbar offers **Foragers**, **Half farming** and **All
+farming** as founding tribes; all other settings are the usual ones. It starts on
+Foragers, so World 7 still matches `--seed 7`.
+
+In Chromium it runs about 30% slower than on the command line.
 
 ## Performance
 

@@ -2,9 +2,35 @@
 
 A simulation of life, adaptation and reproduction.
 
-Sims carry Mendelian genes, forage, pair up, have children and die. Tribes choose
+Sims carry Mendelian genes, forage, learn to farm, pair up, have children and die. Tribes choose
 chiefs through inheritance and custom, heads feed their
 networks and pay the chief tribute, or refuse it, and ambitious sims fight for the seat.
+Where horses run, people tame them to ride, to draw chariots and to carry loads.
+Some tribes come to have noble houses that marry one another and lead; others are
+societies of equals that pull overbearing chiefs down and shelter runaways.
+The best fighters gather warbands that drill, raid and share the spoils, and can carry
+their captain to the chief's seat.
+War captives become slaves, debtors and thieves work off what they owe, and some slave women
+are kept as concubines; the bound may be sold, freed, run away or revolt.
+Conquered and captured people keep their own tongue for a while, resent foreign
+rule, and may break away and bring their language back.
+Writing, metalwork, masonry, the calendar and physic stay with a few masters and their
+apprentices, who serve the whole tribe.
+Copper, tin, iron, silver and salt lie in a few places and run out; smelting strips the
+woods for charcoal, coins are struck from real metal and salt keeps food. Slaves and
+convicts are sent down the mines first, where shafts fall in and drive them to run or revolt.
+Early iron is worse than bronze but cheap, so it arms the many while the great keep their
+bronze, until some smith works out steel.
+Smiths make tools of copper, bronze and iron for farmers, miners and builders, which
+bring in more grain and ore, open up heavy forest ground, and wear out.
+Camps barter food for tools, garments and wool, their porters wear tracks into roads where
+markets grow, and highwaymen lie in wait to take a toll or the whole load.
+In time coins are struck and each market has its own prices; craftsmen form guilds, scribes
+orders that reach across borders, and the rich merchant houses that buy cheap and sell dear.
+The land is a hex map about the size of Cyprus, with plains, forest, hills,
+mountains, desert and sea, rivers along the hex edges and an island or two across
+a strait. People invent boats to cross it, build bridges over the rivers and water
+mills beside them.
 Run it many times and watch which individual and cultural traits win out.
 
 See [DESIGN.md](DESIGN.md) for how the simulation works.
@@ -22,7 +48,7 @@ Otherwise install it with [rustup](https://rustup.rs).
 cargo run --release
 ```
 
-This starts four founding tribes of 20 hunter-gatherers, each with its own language and customs, in the corners of a 12×12 grid of land, runs 100 years and prints a report. Useful options:
+This starts four founding tribes of 20 hunter-gatherers, each with its own language and customs, far apart on an 18×18 hex map, runs 100 years and prints a report. Useful options:
 
 ```
 cargo run --release -- --help
@@ -30,9 +56,15 @@ cargo run --release -- --help
 # A bigger world for longer
 cargo run --release -- --capacity 3000 --grid 16 --population 50 --years 2000
 
-# Two founding tribes in opposite corners, or a single one
+# The land is --grid parcels to a side (18, or 12 with --no-terrain)
+
+# Two founding tribes far apart, or a single one
 cargo run --release -- --tribes 2 --years 500
 cargo run --release -- --tribes 1 --grid 8 --capacity 300 --years 500
+
+# Start half or all founding tribes already farming
+cargo run --release -- --farming-tribes 2
+cargo run --release -- --farming-tribes 4
 
 # Which founding tribes win? 200 runs, with what the winners had in common
 cargo run --release -- --runs 200 --years 500
@@ -40,9 +72,150 @@ cargo run --release -- --runs 200 --years 500
 # Compare every election method, 100 runs each (in parallel), saving yearly data
 cargo run --release -- --election all --runs 100 --years 500 --csv runs.csv
 
-# Experiments: force a food policy, turn off challenges
+# Write the run as a history to read in a browser: peoples through time, a map, annals, feuds and lives
+cargo run --release -- --years 500 --chronicle chronicle.html
+
+# A flat grid of squares: no seas, rivers, mountains, boats or water mills
+cargo run --release -- --no-terrain
+
+# Experiments: force a food policy, turn off challenges or theft, or keep everyone foraging
 cargo run --release -- --policy need --no-challenges
+cargo run --release -- --runs 50 --no-crime
+cargo run --release -- --no-farming
+cargo run --release -- --no-fire
+cargo run --release -- --no-husbandry
+
+# No horses: no riders, chariots or pack horses (also off with --no-husbandry)
+cargo run --release -- --no-horses
+
+# No views on rank of birth: no noble houses or tribes of equals (also off with --no-specialists)
+cargo run --release -- --no-hierarchy
+
+# Food is only an amount: no difference between living on meat and on grain
+cargo run --release -- --no-nutrition
+
+# Fields that never wear out
+cargo run --release -- --no-soil
+
+# Nobody gets better at their work by doing it
+cargo run --release -- --no-skills
+
+# The dead are forgotten: nobody is tied to where they lie
+cargo run --release -- --no-ancestors
+
+# Nothing is sacred: no faiths, taboos, rites, priests or monuments
+cargo run --release -- --no-belief
+
+# Nobody works out how to write: no scribes, ledgers or titles to land
+cargo run --release -- --no-writing
+
+# No pottery, irrigation, plow, masonry, wheel, calendar, physic or ironworking
+cargo run --release -- --no-advanced-tech
+
+# Writing, metalwork, masonry, the calendar and physic spread like any other technique
+cargo run --release -- --no-castes
+
+# Nobody swears themselves to a captain: no warbands, their raids, or captains who rise to be chief
+cargo run --release -- --no-warbands
+
+# Nobody is owned or bound for a debt or a fine: raiders' captives serve ten years, and
+# there are no concubines, slave trade, runaways or revolts
+cargo run --release -- --no-bondage
+
+# Nobody has a mother tongue of their own: no minorities, no grievance over
+# foreign rule, and no breaking away over language
+cargo run --release -- --no-tongues
+
+# No barter, roads or markets, and whatever is carried abroad gets there by itself
+cargo run --release -- --no-trade
+
+# Nobody lies in wait along the roads
+cargo run --release -- --no-bandits
+
+# No coins or local prices, and no craft guilds, scribal orders or merchant houses
+cargo run --release -- --no-guilds
+
+# No ore, charcoal or salt and nobody down a mine: metal takes only work and food
+cargo run --release -- --no-mining
+
+# Iron beats bronze from the first day, at a higher price, and nobody works out steel
+cargo run --release -- --no-steel
+
+# No metal tools: knowing iron is as good as having any (also off with --no-mining)
+cargo run --release -- --no-metal-tools
+
+# Mines run out for good and worn-out weapons are lost, so in the end there is no metal
+cargo run --release -- --no-lasting-metal
+
+# Custom alone picks the next chief, nobody leaves over it, and big tribes hold
+# together as well as small ones
+cargo run --release -- --no-breakups
+
+# Bands too small to go on never join a neighbour
+cargo run --release -- --no-joining
+
+# Exiles nobody takes in die at once instead of living on in the wild
+cargo run --release -- --no-outcasts
+
+# Everyone steals alone, and outcasts don't rob camps
+cargo run --release -- --no-crews
+
+# Heads of networks don't order thefts or take food for protection
+cargo run --release -- --no-bosses
+
+# Nobody bands together against a boss
+cargo run --release -- --no-crackdowns
+
+# Gangs leave each other alone
+cargo run --release -- --no-turf
+
+# No murder for gain, no kidnapping for ransom or sale (also off with --no-crime)
+cargo run --release -- --no-murder --no-kidnapping
+
+# No games for stakes, and no company for sale in taverns or elsewhere (also off with --no-crime)
+cargo run --release -- --no-gambling --no-prostitution
+
+# No slavers' guilds, no tolls or smuggling, no hired bands, and nobody steals at court
+cargo run --release -- --no-slavers --no-tolls --no-mercenaries --no-embezzlement
+
+# No beer: no taverns or credit from their keepers, and no feasts (also off with --no-advanced-tech)
+cargo run --release -- --no-brewing
+
+# No tribe pays another for peace, or fights for it
+cargo run --release -- --no-tributaries
+
+# Chiefs need no surplus, nobody is born to rank, and everyone finds their own food
+cargo run --release -- --no-specialists
+
+# Being able to drink milk as an adult brings nothing
+cargo run --release -- --no-lactase
+
+# Nobody falls ill
+cargo run --release -- --no-disease
+
+# Camps never grow into villages and towns, and nobody digs drains
+cargo run --release -- --no-urbanisation
+
+# Wild food that never runs out
+cargo run --release -- --no-depletion
+
+# People work all month however much they have
+cargo run --release -- --no-restraint
+
+# Keep each tribe together, foraging all its land alike, instead of in camps
+cargo run --release -- --no-camps
 ```
+
+## Watch it live
+
+```sh
+rustup target add wasm32-unknown-unknown   # once
+./live.sh                                  # writes target/live.html
+```
+
+Open `target/live.html` in a browser: the simulation runs inside the page. Play,
+pause, step or change speed, and click a people or a parcel to see more. World 7
+there is the same world as `--seed 7` here with the usual settings.
 
 Runs are reproducible: the same `--seed` gives the same result.
 

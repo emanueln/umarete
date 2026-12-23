@@ -5,16 +5,25 @@
 //! the other networks, as far as their heads will pay (see
 //! `politics::tribute_stage`), and may feed the tribe's hungry from it.
 
+use crate::bondage;
+use crate::maths::Maths;
+use crate::skills;
 use crate::genes::Trait;
+use crate::land::Terrain;
+use crate::nobility;
 use crate::politics::{self, Policy};
-use crate::sim::{DeathCause, SimId, ages, base_hunger};
-use crate::{culture, social};
-use crate::tech::{self, Tech};
+use crate::sim::{DeathCause, Sim, SimId, ages, base_hunger};
+use crate::rest;
+use crate::{belief, camp, culture, diet, farm, herds, mining, social, specialists, wild, writing};
+use crate::tech::{self, Artifact, Tech};
+use crate::urban;
 use crate::world::World;
 use rand::Rng;
 use rand::seq::SliceRandom;
 use std::collections::HashSet;
 
+/// How much more people eat to keep warm in the mountains without warm clothes.
+const MOUNTAIN_COLD: f32 = 1.18;
 /// Fraction of kin's food need a kin-first head additionally wastes on status, scaled by ambition.
 const FEASTING: f32 = 0.25;
 
@@ -35,24 +44,41 @@ const POOLED_PRESTIGE: f32 = 0.5;
 const MAX_WITHHELD: f32 = 0.5;
 /// Least share of their store a chief who has given in to a faction shares out.
 const CONCEDED_RELIEF: f32 = 0.5;
+/// How much each step between a camp and the chief's puts off paying tribute.
+const FAR_TRIBUTE: f32 = 0.1;
 /// Food a unit of carrying capacity yields per month: about what the average
 /// member (children included) eats, so a tribe's territory is how many people
 /// its land feeds.
-const FOOD_PER_CAPACITY: f32 = 0.85;
+pub const FOOD_PER_CAPACITY: f32 = 0.85;
 
-/// What each member gathers. The land gives diminishing returns: the harvest
+/// How much work each member puts into foraging, tools and all.
+pub fn effort(world: &World, members: &[SimId]) -> Vec<f32> {
+    let division = world.tribe.customs[culture::DIVISION];
+    members
+        .iter()
+        .map(|&id| {
+            let s = world.sim(id);
+            s.effort(culture::hunting_weight(s, division)) * tech::forage_bonus(s.knows, &s.goods)
+                * (skills::effect(s, skills::HUNTING) + skills::effect(s, skills::GATHERING)) / 2.0
+        })
+        .collect()
+}
+
+/// What each member gathers where wild food never runs out (see `wild` for
+/// where it does). The land gives diminishing returns: the harvest
 /// approaches the land's yield as effort grows, so more or better foragers
 /// mostly take a bigger share rather than more food in total. Techniques
 /// raise a forager's effort: a bigger share of the same harvest, not more
 /// food in total.
-fn harvest(world: &World, members: &[SimId]) -> Vec<f32> {
+fn harvest(world: &World, members: &[SimId], work: &[f32]) -> Vec<f32> {
     let division = world.tribe.customs[culture::DIVISION];
-    let raw: Vec<f32> =
-        members.iter().map(|&id| world.sim(id).effort(culture::hunting_weight(world.sim(id), division))).collect();
-    let effort: Vec<f32> = members
+    let (group, camps) = camp::grouped(world, members);
+    let time: Vec<f32> = camps.iter().map(|&c| camp::time_left(world, c)).collect();
+    let effort: Vec<f32> = effort(world, members)
         .iter()
-        .zip(&raw)
-        .map(|(&id, e)| e * tech::forage_bonus(world.sim(id).knows, &world.sim(id).goods))
+        .zip(members.iter().zip(&group))
+        .zip(work)
+        .map(|((e, (&id, &g)), &w)| e * w * time[g] * (1.0 - world.sim(id).moving))
         .collect();
     let total: f32 = effort.iter().sum();
     if total <= 0.0 {
@@ -66,8 +92,15 @@ fn harvest(world: &World, members: &[SimId]) -> Vec<f32> {
     let balance = 1.0 - ((2.0 * by_men - total) / total).abs();
     let niches = 1.0 + culture::COMPLEMENTARITY * division * balance;
     let ceiling = (world.tribe.territory * FOOD_PER_CAPACITY * season * niches).max(0.01);
-    let gathered = ceiling * (1.0 - (-total / ceiling).exp());
+    let gathered = ceiling * (1.0 - (-total / ceiling).e_to());
     effort.iter().map(|e| e * gathered / total).collect()
+}
+
+/// Whether someone lives in the mountains with nothing warm to wear.
+pub fn freezes(world: &World, s: &Sim) -> bool {
+    world.cfg.terrain
+        && world.land.terrain.get(s.camp) == Some(&Terrain::Mountain)
+        && tech::lacks(world, &s.goods, Artifact::Clothing)
 }
 
 /// What a sim needs to eat this month: base hunger scaled by metabolism. A
@@ -75,8 +108,9 @@ fn harvest(world: &World, members: &[SimId]) -> Vec<f32> {
 pub fn need(world: &World, id: SimId) -> f32 {
     let sim = world.sim(id);
     let mut need = base_hunger(sim.age) * sim.metabolism();
-    if tech::has(&sim.goods, tech::Artifact::Clothing) {
-        need *= tech::CLOTHING_NEED;
+    need *= tech::warmth(&sim.goods);
+    if freezes(world, sim) {
+        need *= MOUNTAIN_COLD;
     }
     if let Some(fetus) = sim.carrying {
         let fetus = world.sim(fetus);
@@ -91,8 +125,34 @@ pub fn food_stage(world: &mut World) {
         return;
     }
     let needs: Vec<f32> = members.iter().map(|&id| need(world, id)).collect();
-    let mut production = harvest(world, &members);
-    let recovery: Vec<f32> = members.iter().map(|&id| (world.sim(id).starvation + 1.0).max(0.0)).collect();
+    if world.cfg.terrain {
+        world.stats.terrain.mountain_cold_months += members.iter().filter(|&&id| world.sim(id).alive && freezes(world, world.sim(id))).count() as u32;
+    }
+    let work = rest::work(world, &members);
+    for (&id, &w) in members.iter().zip(&work) {
+        if world.sim(id).is_adult() {
+            world.stats.worked += w as f64;
+            world.stats.adult_turns += 1;
+        }
+    }
+    let mut hauls = vec![[0.0f32; diet::SOURCES]; members.len()];
+    let mut production = if world.cfg.depletion {
+        wild::harvest(world, &members, &work, &mut hauls)
+    } else {
+        let production = harvest(world, &members, &work);
+        for ((&id, &amount), &w) in members.iter().zip(&production).zip(&work) {
+            if world.sim(id).service < specialists::ALL_MONTH {
+                world.sim_mut(id).note_foraged(amount / w, amount);
+            }
+        }
+        for (haul, amount) in hauls.iter_mut().zip(&production) {
+            *haul = diet::from_wild(wild::SHARE.map(|s| s * amount));
+        }
+        production
+    };
+    for &amount in &production {
+        world.stats.foraged += amount as f64;
+    }
     // Dense SimId -> member position table, reused across months to avoid
     // rebuilding a hash map every month (that was most of the runtime).
     let mut index = std::mem::take(&mut world.index_scratch);
@@ -100,6 +160,18 @@ pub fn food_stage(world: &mut World) {
     for (i, &id) in members.iter().enumerate() {
         index[id as usize] = i as u32;
     }
+    let rations = farm::rations(world, &members);
+    let farms: Vec<bool> = members.iter().map(|&id| !world.sim(id).fields.is_empty()).collect();
+    for (i, from, ration) in at_home(world, &members, &index, &needs, rations) {
+        production[i] += ration;
+        hauls[i][if farms[from] { diet::CROPS } else { diet::WILD_GRAIN }] += ration;
+    }
+    let from_herds = herds::produce(world, &members);
+    for (i, _, more) in at_home(world, &members, &index, &needs, from_herds) {
+        production[i] += more;
+        hauls[i][diet::HERDS] += more;
+    }
+    let mut recovery: Vec<f32> = members.iter().map(|&id| (world.sim(id).starvation + 1.0).max(0.0)).collect();
 
     // Who answers for each member's borrowing: themselves, or for a child,
     // whoever raises them. Children belong to that person's network.
@@ -117,7 +189,7 @@ pub fn food_stage(world: &mut World) {
     let leader: Vec<usize> = debtor
         .iter()
         .enumerate()
-        .map(|(i, &d)| match index[social::leader_of(world, members[d]) as usize] {
+        .map(|(i, &d)| match index[camp::leader_of(world, members[d]) as usize] {
             NOT_MEMBER => i,
             j => j as usize,
         })
@@ -135,8 +207,15 @@ pub fn food_stage(world: &mut World) {
     for (i, &l) in leader.iter().enumerate() {
         groups[l].push(i);
     }
-    let chief = world.tribe.chief.map(|c| index[c as usize]).filter(|&c| c != NOT_MEMBER).map(|c| c as usize);
+    let chief = world.tribe.chief.filter(|_| specialists::chiefdom_active(world));
+    let chief = chief.map(|c| index[c as usize]).filter(|&c| c != NOT_MEMBER).map(|c| c as usize);
     let paid = collect_tribute(world, &members, &groups, chief, &mut production);
+    // Specialists have their pay before anyone shares, and get only what that
+    // leaves them short of.
+    let wages = specialists::pay_retainers(world, &members);
+    for (i, &wage) in wages.iter().enumerate().filter(|x| *x.1 > 0.0) {
+        recovery[i] = (recovery[i] - (wage - needs[i]).max(0.0)).max(0.0);
+    }
 
     // A household on its own has nothing to pool.
     let pooled: Vec<Option<Policy>> = groups
@@ -160,8 +239,9 @@ pub fn food_stage(world: &mut World) {
         groups: &groups,
         pooled: &pooled,
     };
-    let mut alloc = distribute(world, &ctx);
+    let mut alloc = distribute(world, &ctx, &wages);
     relieve(world, &ctx, chief, &paid, &mut alloc);
+    belief::hold_rite(world, &members, &needs, &leader, &mut alloc);
     // Prestige: under pooled policies, sims who put in more than they take are
     // seen feeding their network. (Under merit, gifts to clients count instead.)
     // Prestige fades unless renewed.
@@ -174,6 +254,12 @@ pub fn food_stage(world: &mut World) {
     }
     beg(world, &ctx, &mut alloc);
     eat(world, &ctx, &alloc);
+    if world.cfg.nutrition {
+        diet::meals(world, &members, &needs, &hauls);
+    }
+    bondage::credit_work(world, &members, &work);
+    rest::spend_free_time(world, &members, &work);
+    skills::month(world, &members, &work);
     for &id in &members {
         index[id as usize] = NOT_MEMBER;
     }
@@ -181,6 +267,23 @@ pub fn food_stage(world: &mut World) {
 }
 
 const NOT_MEMBER: u32 = u32::MAX;
+
+/// What a household has from its granary and its animals feeds all of it, as much as
+/// each needs. `held` is what each member's own stock gives this month; returns who
+/// gets it, from whom, and how much.
+fn at_home(world: &World, members: &[SimId], index: &[u32], needs: &[f32], held: Vec<f32>) -> Vec<(usize, usize, f32)> {
+    let mut shares = Vec::new();
+    for (from, amount) in held.into_iter().enumerate().filter(|x| x.1 > 0.0) {
+        let family: Vec<usize> = farm::table(world, members[from])
+            .into_iter()
+            .filter(|&f| index[f as usize] != NOT_MEMBER)
+            .map(|f| index[f as usize] as usize)
+            .collect();
+        let all: f32 = family.iter().map(|&i| needs[i]).sum();
+        shares.extend(family.iter().map(|&i| (i, from, amount * needs[i] / all)));
+    }
+    shares
+}
 
 /// Who raises a child: their mother or father if they are in the tribe, else
 /// their eldest adult relative there. A child with neither may follow a patron,
@@ -230,12 +333,16 @@ fn collect_tribute(
 ) -> Vec<f32> {
     let mut paid = vec![0.0f32; members.len()];
     let Some(chief) = chief else { return paid };
-    let rate = politics::tribute_rate(world.sim(members[chief]));
+    let rate = politics::tribute_rate(world.sim(members[chief])) * nobility::tribute_asked(world);
     for (l, group) in groups.iter().enumerate() {
         if l == chief || group.is_empty() {
             continue;
         }
-        let share = world.sim(members[l]).pays;
+        // The further off a camp is, the harder it is to collect from.
+        let away = camp::apart(world, members[chief], members[l]).saturating_sub(1);
+        // Less so where it is written down who owes what.
+        let far = FAR_TRIBUTE * (1.0 - writing::REACH * writing::strength(world));
+        let share = world.sim(members[l]).pays / (1.0 + far * away as f32);
         for &i in group {
             let asked = production[i] * rate;
             world.stats.tribute_asked += asked;
@@ -243,15 +350,19 @@ fn collect_tribute(
             paid[l] += asked * share;
         }
         world.stats.tribute_paid += paid[l];
+        for &i in group {
+            paid[l] += writing::land_fee(world, members[i], members[l]);
+        }
     }
     world.sim_mut(members[chief]).store += paid.iter().sum::<f32>();
     paid
 }
 
-/// Every network feeds its own people by its head's policy.
-fn distribute(world: &mut World, c: &Ctx) -> Vec<f32> {
+/// Every network feeds its own people by its head's policy. `wages` is what
+/// each has already been paid.
+fn distribute(world: &mut World, c: &Ctx, wages: &[f32]) -> Vec<f32> {
     let n = c.members.len();
-    let mut alloc: Vec<f32> = (0..n).map(|i| if c.pools(i) { 0.0 } else { c.production[i] }).collect();
+    let mut alloc: Vec<f32> = (0..n).map(|i| if c.pools(i) { wages[i] } else { c.production[i] + wages[i] }).collect();
     // Before food is pooled, parents hold back part of what they gathered for
     // their own dependent children, in proportion to their parental investment.
     let mut pool: Vec<f32> = vec![0.0; n];
@@ -286,7 +397,7 @@ fn relieve(world: &mut World, c: &Ctx, chief: Option<usize>, paid: &[f32], alloc
         let policy = world.tribe.policy;
         let kin = if policy == Policy::KinFirst { network_kin(world, id) } else { HashSet::new() };
         let mut hungry: Vec<usize> = (0..c.members.len())
-            .filter(|&i| c.leader[i] != chief && alloc[i] < c.needs[i])
+            .filter(|&i| c.leader[i] != chief && alloc[i] < c.needs[i] && camp::same(world, id, c.members[i]))
             .filter(|&i| policy != Policy::KinFirst || kin.contains(&c.members[i]))
             .collect();
         let mut share = world.sim(id).t(Trait::Generosity) / 100.0;
@@ -415,7 +526,7 @@ fn beg(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
         for patron in patrons {
             let missing = short(world, alloc, i);
             // Fed, or the end of the chain in this tribe.
-            if missing <= 0.0 || !world.sim(patron).alive || c.index[patron as usize] == NOT_MEMBER {
+            if missing <= 0.0 || !world.sim(patron).alive || c.index[patron as usize] == NOT_MEMBER || !camp::same(world, asker, patron) {
                 break;
             }
             let p = c.index[patron as usize] as usize;
@@ -458,6 +569,8 @@ fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
         }
     }
     let groups = client_groups(world, c);
+    // What each client's patron takes beyond what they give back.
+    let mut dues = vec![0.0f32; c.members.len()];
     // Clients with a surplus pass a share up to their patron: the patron gains
     // from their clients doing well.
     for (patron, clients) in &groups {
@@ -472,6 +585,8 @@ fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
                 };
                 alloc[j] -= share;
                 alloc[*patron] += share;
+                dues[j] += share;
+                bondage::work_off(world, c.members[j], share);
             }
         }
     }
@@ -492,6 +607,7 @@ fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
             alloc[j] += give;
             alloc[patron] -= give;
             gifts[patron] += give;
+            dues[j] -= give;
             budget -= give;
             if budget <= 0.0 {
                 break;
@@ -501,10 +617,17 @@ fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
     for (i, gift) in gifts.into_iter().enumerate() {
         world.sim_mut(c.members[i]).prestige += gift;
     }
+    if world.cfg.specialists {
+        for (&id, dues) in c.members.iter().zip(dues) {
+            world.sim_mut(id).patron_taken = dues.max(0.0);
+        }
+    }
     let mut order = keeping;
     order.shuffle(&mut world.rng);
     // Network members still short borrow from their network's mutual store, as
     // far as their credit allows. The leader, as its keeper, draws freely.
+    // People lend more when it is written down.
+    let trust = 1.0 + writing::TRUST * writing::strength(world);
     for i in order {
         let deficit = c.needs[i] - alloc[i];
         let l = c.leader[i];
@@ -514,14 +637,16 @@ fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
         let d = c.debtor[i];
         let available = world.sim(c.members[l]).store;
         let borrower = world.sim(c.members[d]);
-        let limit = if l == d { f32::INFINITY } else { (CREDIT_LIMIT * borrower.credit - borrower.debt).max(0.0) };
+        // Whoever holds someone has to feed them, and lends them nothing.
+        let kept = borrower.bond.is_some();
+        let limit = if l == d || kept { f32::INFINITY } else { (CREDIT_LIMIT * borrower.credit * (1.0 - borrower.infamy) * trust - borrower.debt).max(0.0) };
         let take = deficit.min(available).min(limit);
         if take <= 0.0 {
             continue;
         }
         world.sim_mut(c.members[l]).store -= take;
         alloc[i] += take;
-        if l != d {
+        if l != d && !kept {
             world.sim_mut(c.members[d]).debt += take;
             world.stats.lent += take;
         }
@@ -621,6 +746,7 @@ fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
     for (i, &id) in c.members.iter().enumerate() {
         let diff = alloc[i] - c.needs[i];
         let sim = world.sim_mut(id);
+        sim.ate = alloc[i];
         sim.starvation -= diff;
         if sim.starvation > sim.starvation_limit() {
             starved.push((id, sim.age));
@@ -648,8 +774,17 @@ fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
     // tribe who know how: people smoke food together.
     let adults: Vec<_> = c.members.iter().map(|&id| world.sim(id)).filter(|s| s.is_adult()).collect();
     let share = adults.iter().filter(|s| tech::knows(s.knows, Tech::Smoking)).count() as f32 / adults.len().max(1) as f32;
-    let keeps = 1.0 - world.cfg.spoilage * (1.0 - (1.0 - tech::SMOKED_SPOILAGE) * share);
+    let mut lost = world.cfg.spoilage * (1.0 - (1.0 - tech::SMOKED_SPOILAGE) * share);
+    if world.cfg.advanced_tech {
+        // So it does in sealed pots, by how many can make them.
+        let potters = adults.iter().filter(|s| tech::knows(s.knows, Tech::Pottery)).count() as f32 / adults.len().max(1) as f32;
+        lost *= 1.0 - tech::POTTERY_SAVES * potters;
+    }
+    if world.tribe.salted {
+        lost *= mining::SALTED_SPOILAGE;
+    }
     for &id in c.members {
+        let keeps = 1.0 - lost * urban::store_loss(world, world.sim(id).camp);
         world.sim_mut(id).store *= keeps;
     }
 }
@@ -661,18 +796,7 @@ mod tests {
 
     /// Six fed adults, no spoilage, everyone their own head and keeping their food.
     fn world() -> (World, Vec<SimId>) {
-        let cfg = Config {
-            capacity: 300.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 6,
-            years: 0,
-            election: politics::ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: false,
-            mutation_rate: 0.01,
-            spoilage: 0.0,
-        };
+        let cfg = Config { capacity: 300.0, starting_population: 6, election: politics::ElectionMethod::Tournament, spoilage: 0.0, ..Config::bare() };
         let mut w = World::new(cfg, 5);
         w.activate(0);
         let m = w.tribe.members.clone();
@@ -702,8 +826,8 @@ mod tests {
         w.sim_mut(m[2]).patron = Some(m[1]);
         w.sim_mut(m[2]).starvation = 1.5;
         w.sim_mut(m[3]).starvation = 1.5;
-        w.sim_mut(m[2]).traits.set(Trait::FoodSkill, 0.0);
-        w.sim_mut(m[3]).traits.set(Trait::FoodSkill, 0.0);
+        w.sim_mut(m[2]).traits.set(Trait::Intelligence, 0.0);
+        w.sim_mut(m[3]).traits.set(Trait::Intelligence, 0.0);
         for &id in &m {
             w.sim_mut(id).pays = 0.0;
         }
@@ -752,7 +876,7 @@ mod tests {
         w.tribe.policy = Policy::Need;
         w.sim_mut(m[0]).traits.set(Trait::Generosity, 100.0);
         w.sim_mut(m[0]).store = 100.0;
-        w.sim_mut(m[3]).traits.set(Trait::FoodSkill, 0.0);
+        w.sim_mut(m[3]).traits.set(Trait::Intelligence, 0.0);
         w.sim_mut(m[3]).starvation = 0.5;
         w.tribe.territory = 1.0;
         food_stage(&mut w);
@@ -841,6 +965,25 @@ mod tests {
     }
 
     #[test]
+    fn a_granary_feeds_the_whole_household() {
+        let (mut w, m) = world();
+        let (husband, wife, stranger) = (m[0], m[1], m[2]);
+        w.sim_mut(husband).partner = Some(wife);
+        w.sim_mut(wife).partner = Some(husband);
+        let genome = w.sim(wife).genome.clone();
+        let child = w.add_sim(genome, Some(wife), Some(husband), ages::FORAGING);
+        w.sim_mut(wife).children.push(child);
+        w.sim_mut(husband).children.push(child);
+        let members = vec![husband, wife, stranger, child];
+        let mut index = vec![NOT_MEMBER; w.sims.len()];
+        members.iter().enumerate().for_each(|(i, &id)| index[id as usize] = i as u32);
+        let needs = [1.0, 1.0, 1.0, 0.5];
+        let got = at_home(&w, &members, &index, &needs, vec![5.0, 0.0, 0.0, 0.0]);
+        let of = |i: usize| got.iter().filter(|g| g.0 == i).map(|g| g.2).sum::<f32>();
+        assert_eq!([of(0), of(1), of(2), of(3)], [2.0, 2.0, 0.0, 1.0]);
+    }
+
+    #[test]
     fn sharing_food_neither_makes_nor_loses_any() {
         for policy in [Policy::Merit, Policy::Equal, Policy::Need, Policy::KinFirst] {
             let (mut w, m) = world();
@@ -853,7 +996,7 @@ mod tests {
             w.sim_mut(m[4]).starvation = 0.8;
             let living: Vec<SimId> = m.iter().copied().filter(|&id| w.sim(id).is_born()).collect();
             let eaten: f32 = living.iter().map(|&id| need(&w, id)).sum();
-            let gathered: f32 = harvest(&w, &living).iter().sum();
+            let gathered: f32 = harvest(&w, &living, &vec![1.0; living.len()]).iter().sum();
             let before = all_food(&w);
             food_stage(&mut w);
             let after = all_food(&w);

@@ -18,7 +18,12 @@ const SEEK_RATE: f64 = 0.1;
 
 /// Everyone a sim is married to.
 pub fn spouses(s: &Sim) -> Vec<SimId> {
-    s.partner.into_iter().chain(s.wives.iter().copied()).collect()
+    mates(s).collect()
+}
+
+/// The same, one by one.
+pub fn mates(s: &Sim) -> impl Iterator<Item = SimId> + '_ {
+    s.partner.into_iter().chain(s.wives.iter().copied())
 }
 
 pub fn wife_count(s: &Sim) -> usize {
@@ -67,7 +72,7 @@ pub fn couples_among(world: &World, ids: &[SimId]) -> Vec<(SimId, SimId)> {
 }
 
 /// A man's standing among the tribe's men, 0 (lowest) to 1 (highest): by
-/// prestige, the food store he keeps, his clients, and the chieftaincy.
+/// prestige, the food store he keeps, his clients, his rank, and the chieftaincy.
 pub fn standing(world: &World, members: &[SimId], chief: Option<SimId>) -> Vec<(SimId, f32)> {
     let men: Vec<SimId> = members
         .iter()
@@ -85,7 +90,7 @@ pub fn standing(world: &World, members: &[SimId], chief: Option<SimId>) -> Vec<(
     }
     let score = |id: SimId| {
         let s = world.sim(id);
-        s.prestige + s.store + 3.0 * *clients.get(&id).unwrap_or(&0) as f32 + if chief == Some(id) { 1e6 } else { 0.0 }
+        s.prestige + s.store + 3.0 * *clients.get(&id).unwrap_or(&0) as f32 + crate::specialists::standing(s) + if chief == Some(id) { 1e6 } else { 0.0 }
     };
     let mut ranked: Vec<(SimId, f32)> = men.iter().map(|&id| (id, score(id))).collect();
     ranked.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -117,24 +122,12 @@ pub fn accepts_cowife(standing: f32) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::politics::ElectionMethod;
     use crate::sim::Sex;
     use crate::world::Config;
 
     #[test]
     fn co_wives_are_married_and_unpaired_cleanly() {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 4,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: true,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-        };
+        let cfg = Config { starting_population: 4, challenges: true, ..Config::bare() };
         let mut w = World::new(cfg, 1);
         let m = w.tribes[0].members.clone();
         let (man, a, b) = (m[0], m[1], m[2]);

@@ -1,31 +1,14 @@
 //! umarete: a simulation of life, adaptation and reproduction.
 
-mod combat;
-mod culture;
-mod exchange;
-mod food;
-mod genes;
-mod intertribal;
-mod land;
-mod life;
-mod marriage;
-mod names;
-mod network;
-mod politics;
-mod report;
-mod sim;
-mod social;
-mod tech;
-mod world;
-
 use clap::{Parser, ValueEnum};
-use politics::{ElectionMethod, Policy};
+use umarete::politics::{ElectionMethod, Policy};
 use rayon::prelude::*;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::PathBuf;
 use std::time::Instant;
-use world::{Config, World};
+use umarete::world::{self, Config, World};
+use umarete::{chronicle, report};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum ElectionArg {
@@ -43,9 +26,10 @@ struct Cli {
     /// Carrying capacity of the whole biome in an average year.
     #[arg(long, default_value_t = 675.0)]
     capacity: f32,
-    /// The land is a grid x grid square of parcels of varying fertility.
-    #[arg(long, default_value_t = 12)]
-    grid: usize,
+    /// The land is grid x grid parcels of varying fertility: 18 to a side if not
+    /// given, or 12 with --no-terrain.
+    #[arg(long)]
+    grid: Option<usize>,
     /// Founding tribes, each with its own language and customs, starting in
     /// different corners of the land (1 starts on the best parcel instead).
     #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u32).range(1..=world::MAX_FOUNDING_TRIBES as i64))]
@@ -71,15 +55,274 @@ struct Cli {
     /// Disable challenges to the chief.
     #[arg(long)]
     no_challenges: bool,
+    /// Nobody steals, or attacks anyone over a grudge.
+    #[arg(long)]
+    no_crime: bool,
     /// Per-allele mutation chance at conception.
     #[arg(long, default_value_t = 0.01)]
     mutation_rate: f64,
     /// Share of the food store that spoils each month.
     #[arg(long, default_value_t = 0.05)]
     spoilage: f32,
+    /// Keep everyone foraging: cultivation is never invented.
+    #[arg(long)]
+    no_farming: bool,
+    /// Founding tribes that already farm when they arrive, with cleared fields,
+    /// good seed and grain put by; the rest start as foragers. No more than
+    /// there are tribes, and none with --no-farming.
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    farming_tribes: u32,
+    /// Nobody tames animals or keeps herds.
+    #[arg(long)]
+    no_husbandry: bool,
+    /// Fields never wear out.
+    #[arg(long)]
+    no_soil: bool,
+    /// Nobody gets better at anything but fighting by doing it.
+    #[arg(long)]
+    no_skills: bool,
+    /// The dead are buried and forgotten: nobody is tied to where they lie.
+    #[arg(long)]
+    no_ancestors: bool,
+    /// Nothing is sacred: no faiths, taboos, rites, priests or monuments.
+    #[arg(long)]
+    no_belief: bool,
+    /// Nobody works out how to write: no scribes, ledgers or titles to land.
+    #[arg(long)]
+    no_writing: bool,
+    /// Camps never grow into villages and towns, and nobody digs drains.
+    /// Without camps they never do.
+    #[arg(long)]
+    no_urbanisation: bool,
+    /// Nobody works out pottery, irrigation, the plow, masonry, the wheel, the
+    /// calendar, physic or ironworking.
+    #[arg(long)]
+    no_advanced_tech: bool,
+
+    /// Nobody swears themselves to a captain: no warbands, their raids, or
+    /// captains who rise to be chief.
+    #[arg(long)]
+    no_warbands: bool,
+
+    /// Nobody is owned or bound for a debt or a fine: raiders' captives serve
+    /// ten years, and there are no concubines, slave trade, runaways or revolts
+    #[arg(long)]
+    no_bondage: bool,
+
+    /// Writing, metalwork, masonry, the calendar and physic spread by word of
+    /// mouth like any other technique, instead of staying with a few masters
+    /// and their apprentices.
+    #[arg(long)]
+    no_castes: bool,
+
+    /// Nobody has a mother tongue of their own: conquered peoples leave no
+    /// minorities who speak differently, and nobody resents foreign rule for it.
+    #[arg(long)]
+    no_tongues: bool,
+
+    /// Camps don't barter, no roads or markets come of it, and whatever is
+    /// carried abroad gets there by itself. Without camps there is no trade.
+    #[arg(long)]
+    no_trade: bool,
+    /// Nobody lies in wait along the roads. Without trade or outcasts nobody does.
+    #[arg(long)]
+    no_bandits: bool,
+    /// Nobody works out coins, prices are the same at every market, and there are
+    /// no craft guilds, orders of scribes or merchant houses. Without trade there
+    /// are none either.
+    #[arg(long)]
+    no_guilds: bool,
+    /// Metal takes no ore or charcoal, coins are struck from food put by, and there
+    /// is no salt, no copper and nobody down a mine. Without terrain, fire or wild
+    /// food that runs out there is none of it either.
+    #[arg(long)]
+    no_mining: bool,
+    /// Nobody tames horses: no riders, chariots or pack horses. Without herds there
+    /// are none either.
+    #[arg(long)]
+    no_horses: bool,
+    /// Nobody has a view of how far some are born above others, and there are no
+    /// noble houses. Without rank (see --no-specialists) there are none either.
+    #[arg(long)]
+    no_hierarchy: bool,
+    /// Iron is better than bronze as soon as anyone can work it, and dearer, and
+    /// nobody works out steel. Without mining or advanced techniques nobody does
+    /// either.
+    #[arg(long)]
+    no_steel: bool,
+    /// Nobody makes tools of metal, and knowing how to work iron is as good as
+    /// having them. Without mining there are none either.
+    #[arg(long)]
+    no_metal_tools: bool,
+    /// A mine is empty for good when the best of it is gone, and worn-out weapons are
+    /// lost, so that metal runs out in the end.
+    #[arg(long)]
+    no_lasting_metal: bool,
+    /// Nobody is murdered for what they have or the place they hold. People still
+    /// kill over grudges.
+    #[arg(long)]
+    no_murder: bool,
+    /// Nobody is carried off for a ransom or to be sold.
+    #[arg(long)]
+    no_kidnapping: bool,
+    /// Nobody plays for stakes.
+    #[arg(long)]
+    no_gambling: bool,
+    /// Nobody sells their company, so taverns have only beer to offer.
+    #[arg(long)]
+    no_prostitution: bool,
+    /// There are no guilds of slavers. Without bondage or guilds there are none
+    /// either.
+    #[arg(long)]
+    no_slavers: bool,
+    /// Chiefs take no toll of the trade over their land, and nobody smuggles. Without
+    /// trade there are none either.
+    #[arg(long)]
+    no_tolls: bool,
+    /// Bandits and gangs don't fight for pay. Without crews there is nobody to hire.
+    #[arg(long)]
+    no_mercenaries: bool,
+    /// Nobody at court steals from the chief.
+    #[arg(long)]
+    no_embezzlement: bool,
+    /// Nobody brews beer: no taverns or credit from their keepers, no feasts, and no
+    /// faith forbids it.
+    #[arg(long)]
+    no_brewing: bool,
+    /// The land is a flat grid of squares, without seas, rivers, mountains or
+    /// boats.
+    #[arg(long)]
+    no_terrain: bool,
+    /// Big tribes hold together as well as small ones, custom alone picks the
+    /// next chief from the last one's people, and nobody leaves over it.
+    #[arg(long)]
+    no_breakups: bool,
+    /// Bands too small to go on never join a neighbour.
+    #[arg(long)]
+    no_joining: bool,
+    /// Exiles whom no tribe takes in die at once, alone. Without camps they do anyway.
+    #[arg(long)]
+    no_outcasts: bool,
+    /// Everyone steals alone, and outcasts don't steal from the tribes.
+    #[arg(long)]
+    no_crews: bool,
+    /// Heads of networks don't order thefts or take food for protection.
+    #[arg(long)]
+    no_bosses: bool,
+    /// Nobody bands together against a boss.
+    #[arg(long)]
+    no_crackdowns: bool,
+    /// Gangs leave each other alone.
+    #[arg(long)]
+    no_turf: bool,
+    /// Tribes don't pay tribute to stronger ones.
+    #[arg(long)]
+    no_tributaries: bool,
+    /// Chiefs need no surplus to lead, nobody is born to rank, and nobody lives
+    /// by a craft or by arms alone.
+    #[arg(long)]
+    no_specialists: bool,
+    /// Genes for drinking milk as an adult do nothing.
+    #[arg(long)]
+    no_lactase: bool,
+    /// Nobody falls ill.
+    #[arg(long)]
+    no_disease: bool,
+    /// Food is food: what it is made of matters to nobody's health or choices.
+    #[arg(long)]
+    no_nutrition: bool,
+    /// Nobody works out how to burn land under control.
+    #[arg(long)]
+    no_fire: bool,
+    /// Wild food never runs out, however hard the land is foraged.
+    #[arg(long)]
+    no_depletion: bool,
+    /// Tribes forage all their land alike instead of camping on one parcel.
+    #[arg(long)]
+    no_camps: bool,
+    /// People forage all month however much they have, and hold no more land
+    /// than they need.
+    #[arg(long)]
+    no_restraint: bool,
+    /// No free-time war training, labor-intensive war gear, its commissions
+    /// or camp fortifications.
+    #[arg(long)]
+    no_war_prep: bool,
     /// Write the yearly time series of every run to this CSV file.
     #[arg(long)]
     csv: Option<PathBuf>,
+    /// Write the run as a history to read in a browser: a chart of the peoples,
+    /// a map, annals, feuds and lives. With several runs, one file per run.
+    #[arg(long)]
+    chronicle: Option<PathBuf>,
+}
+
+fn config(cli: &Cli, election: ElectionMethod) -> Config {
+    Config {
+        capacity: cli.capacity,
+        grid: cli.grid.unwrap_or(if cli.no_terrain { 12 } else { 18 }),
+        founding_tribes: cli.tribes,
+        starting_population: cli.population,
+        years: cli.years,
+        election,
+        forced_policy: cli.policy,
+        challenges: !cli.no_challenges,
+        crime: !cli.no_crime,
+        mutation_rate: cli.mutation_rate,
+        spoilage: cli.spoilage,
+        farming: !cli.no_farming,
+        farming_tribes: if cli.no_farming { 0 } else { cli.farming_tribes.min(cli.tribes) },
+        depletion: !cli.no_depletion,
+        camps: !cli.no_camps,
+        restraint: !cli.no_restraint,
+        war_prep: !cli.no_war_prep,
+        fire: !cli.no_fire,
+        husbandry: !cli.no_husbandry,
+        nutrition: !cli.no_nutrition,
+        disease: !cli.no_disease,
+        lactase: !cli.no_lactase,
+        skills: !cli.no_skills,
+        soil: !cli.no_soil,
+        // The dead lie at the camps.
+        ancestors: !cli.no_ancestors && !cli.no_camps,
+        belief: !cli.no_belief,
+        writing: !cli.no_writing,
+        urbanisation: !cli.no_urbanisation && !cli.no_camps,
+        advanced_tech: !cli.no_advanced_tech,
+        warbands: !cli.no_warbands,
+        bondage: !cli.no_bondage,
+        castes: !cli.no_castes,
+        tongues: !cli.no_tongues,
+        trade: !cli.no_trade && !cli.no_camps,
+        // Outcasts need camps too.
+        bandits: !cli.no_bandits && !cli.no_trade && !cli.no_outcasts && !cli.no_camps,
+        breakups: !cli.no_breakups,
+        joining: !cli.no_joining,
+        outcasts: !cli.no_outcasts && !cli.no_camps,
+        crews: !cli.no_crews && !cli.no_crime,
+        bosses: !cli.no_bosses && !cli.no_crews && !cli.no_crime,
+        crackdowns: !cli.no_crackdowns && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
+        tributaries: !cli.no_tributaries,
+        specialists: !cli.no_specialists,
+        terrain: !cli.no_terrain,
+        guilds: !cli.no_guilds && !cli.no_trade && !cli.no_camps,
+        mining: !cli.no_mining,
+        horses: !cli.no_horses && !cli.no_husbandry,
+        hierarchy: !cli.no_hierarchy && !cli.no_specialists,
+        steel: !cli.no_steel && !cli.no_mining && !cli.no_advanced_tech,
+        metal_tools: !cli.no_metal_tools && !cli.no_mining,
+        lasting_metal: !cli.no_lasting_metal && !cli.no_mining,
+        murder: !cli.no_murder && !cli.no_crime,
+        kidnapping: !cli.no_kidnapping && !cli.no_crime,
+        gambling: !cli.no_gambling && !cli.no_crime,
+        prostitution: !cli.no_prostitution && !cli.no_crime,
+        slavers: !cli.no_slavers && !cli.no_bondage && !cli.no_guilds && !cli.no_trade && !cli.no_camps,
+        tolls: !cli.no_tolls && !cli.no_trade && !cli.no_camps,
+        mercenaries: !cli.no_mercenaries && !cli.no_crews && !cli.no_crime && !cli.no_camps,
+        embezzlement: !cli.no_embezzlement && !cli.no_crime,
+        brewing: !cli.no_brewing && !cli.no_advanced_tech,
+        turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
+    }
 }
 
 fn main() -> std::io::Result<()> {
@@ -95,18 +338,7 @@ fn main() -> std::io::Result<()> {
     let jobs: Vec<(Config, u64)> = methods
         .iter()
         .flat_map(|&election| {
-            let cfg = Config {
-                capacity: cli.capacity,
-                grid: cli.grid,
-                founding_tribes: cli.tribes,
-                starting_population: cli.population,
-                years: cli.years,
-                election,
-                forced_policy: cli.policy,
-                challenges: !cli.no_challenges,
-                mutation_rate: cli.mutation_rate,
-                spoilage: cli.spoilage,
-            };
+            let cfg = config(&cli, election);
             (0..cli.runs as u64).map(move |i| (cfg.clone(), cli.seed + i))
         })
         .collect();
@@ -129,11 +361,160 @@ fn main() -> std::io::Result<()> {
     }
     let sim_count: usize = worlds.iter().map(|w| w.sims.len()).sum();
     eprintln!("\n{} run(s), {} sims total, in {:.2?}", worlds.len(), sim_count, elapsed);
+    if let [world] = &worlds[..] {
+        eprintln!("Fingerprint of world {} after {} months: {:08x}", world.seed, world.month, world.fingerprint());
+    }
 
     if let Some(path) = cli.csv {
         let mut out = BufWriter::new(File::create(&path)?);
         report::write_csv(&worlds, &mut out)?;
         eprintln!("Wrote yearly time series to {}", path.display());
     }
+    if let Some(path) = &cli.chronicle {
+        for world in &worlds {
+            let out_path = if worlds.len() == 1 {
+                path.clone()
+            } else {
+                let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("chronicle");
+                path.with_file_name(format!("{stem}-{}.html", world.seed))
+            };
+            chronicle::write(world, &out_path)?;
+            eprintln!("Wrote chronicle ({} events) to {}", world.chronicle.len(), out_path.display());
+        }
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_usual_world_is_the_same_here_as_in_the_browser() {
+        let cli = Cli::parse_from(["umarete"]);
+        assert_eq!(config(&cli, ElectionMethod::Tournament), Config::default());
+    }
+
+    #[test]
+    fn farming_tribes_are_capped_and_need_farming() {
+        let tribes = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).farming_tribes;
+        assert_eq!(tribes(&[]), 0);
+        assert_eq!(tribes(&["--farming-tribes", "2"]), 2);
+        assert_eq!(tribes(&["--farming-tribes", "4", "--tribes", "2"]), 2);
+        assert_eq!(tribes(&["--farming-tribes", "4", "--no-farming"]), 0);
+    }
+
+    #[test]
+    fn settlements_can_be_switched_off_and_need_camps() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).urbanisation;
+        assert!(on(&[]) && on(&["--no-disease"]));
+        assert!(!on(&["--no-urbanisation"]) && !on(&["--no-camps"]));
+    }
+
+    #[test]
+    fn advanced_techniques_can_be_switched_off() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).advanced_tech;
+        assert!(on(&[]) && on(&["--no-urbanisation"]) && !on(&["--no-advanced-tech"]));
+    }
+
+    #[test]
+    fn warbands_can_be_switched_off() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).warbands;
+        assert!(on(&[]) && on(&["--no-advanced-tech"]) && !on(&["--no-warbands"]));
+    }
+
+    #[test]
+    fn bondage_can_be_switched_off() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).bondage;
+        assert!(on(&[]) && on(&["--no-warbands"]) && !on(&["--no-bondage"]));
+    }
+
+    #[test]
+    fn castes_can_be_switched_off() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).castes;
+        assert!(on(&[]) && on(&["--no-bondage"]) && !on(&["--no-castes"]));
+    }
+
+    #[test]
+    fn tongues_can_be_switched_off() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).tongues;
+        assert!(on(&[]) && on(&["--no-castes"]) && !on(&["--no-tongues"]));
+    }
+
+    #[test]
+    fn terrain_can_be_switched_off_and_sets_the_size_of_the_map() {
+        let on = |args: &[&str]| {
+            let cfg = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
+            (cfg.terrain, cfg.grid)
+        };
+        assert_eq!((on(&[]), on(&["--no-terrain"])), ((true, 18), (false, 12)));
+        assert_eq!((on(&["--grid", "14"]), on(&["--no-terrain", "--grid", "14"])), ((true, 14), (false, 14)));
+    }
+
+    #[test]
+    fn guilds_can_be_switched_off_and_need_trade() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).guilds;
+        assert!(on(&[]) && on(&["--no-bandits"]) && on(&["--no-urbanisation"]));
+        assert!(!on(&["--no-guilds"]) && !on(&["--no-trade"]) && !on(&["--no-camps"]));
+    }
+
+    #[test]
+    fn mining_can_be_switched_off() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).mining;
+        assert!(on(&[]) && on(&["--no-guilds"]) && !on(&["--no-mining"]));
+    }
+
+    #[test]
+    fn steel_can_be_switched_off_and_needs_mining_and_advanced_techniques() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).steel;
+        assert!(on(&[]) && on(&["--no-horses"]) && !on(&["--no-steel"]));
+        assert!(!on(&["--no-mining"]) && !on(&["--no-advanced-tech"]));
+    }
+
+    #[test]
+    fn lasting_metal_can_be_switched_off_and_needs_mining() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).lasting_metal;
+        assert!(on(&[]) && on(&["--no-metal-tools"]) && !on(&["--no-lasting-metal"]) && !on(&["--no-mining"]));
+    }
+
+    #[test]
+    fn vices_and_worse_crimes_can_be_switched_off() {
+        let on = |args: &[&str]| {
+            let c = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
+            [c.murder, c.kidnapping, c.gambling, c.prostitution, c.slavers, c.tolls, c.mercenaries, c.embezzlement, c.brewing]
+        };
+        assert_eq!(on(&[]), [true; 9]);
+        assert_eq!(on(&["--no-crime"]), [false, false, false, false, true, true, false, false, true]);
+        assert_eq!(on(&["--no-trade"]), [true, true, true, true, false, false, true, true, true]);
+        for (k, flag) in ["--no-murder", "--no-kidnapping", "--no-gambling", "--no-prostitution", "--no-slavers", "--no-tolls", "--no-mercenaries", "--no-embezzlement", "--no-brewing"].into_iter().enumerate() {
+            assert_eq!(on(&[flag]), std::array::from_fn(|i| i != k), "{flag}");
+        }
+    }
+
+    #[test]
+    fn metal_tools_can_be_switched_off_and_need_mining() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).metal_tools;
+        assert!(on(&[]) && on(&["--no-horses"]) && !on(&["--no-metal-tools"]) && !on(&["--no-mining"]));
+    }
+
+    #[test]
+    fn horses_and_hierarchy_can_be_switched_off() {
+        let on = |args: &[&str]| {
+            let cfg = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
+            (cfg.horses, cfg.hierarchy)
+        };
+        assert_eq!([on(&[]), on(&["--no-horses"]), on(&["--no-hierarchy"])], [(true, true), (false, true), (true, false)]);
+        assert_eq!([on(&["--no-husbandry"]), on(&["--no-specialists"])], [(false, true), (true, false)], "nor without what they build on");
+    }
+
+    #[test]
+    fn trade_and_bandits_can_be_switched_off() {
+        let on = |args: &[&str]| {
+            let cfg = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
+            (cfg.trade, cfg.bandits)
+        };
+        assert_eq!((on(&[]), on(&["--no-urbanisation"])), ((true, true), (true, true)));
+        assert_eq!((on(&["--no-bandits"]), on(&["--no-outcasts"])), ((true, false), (true, false)));
+        assert_eq!((on(&["--no-trade"]), on(&["--no-camps"])), ((false, false), (false, false)));
+    }
 }

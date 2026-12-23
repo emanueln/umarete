@@ -1,11 +1,36 @@
 //! Text reports and CSV output.
 
+use crate::ancestors;
+use crate::bandits;
+use crate::belief;
+use crate::bondage;
+use crate::camp;
 use crate::culture;
-use crate::genes::Trait;
+use crate::genes::{self, Trait};
+use crate::guilds::{self, GuildKind};
+use crate::diet;
+use crate::herds;
+use crate::kidnap;
+use crate::land::{self, Terrain};
+use crate::mining::{self, Deposit};
+use crate::murder;
+use crate::names;
+use crate::nobility;
 use crate::politics::{ElectionMethod, Policy};
-use crate::sim::{DeathCause, Sim};
+use crate::sim::{DeathCause, Sim, ages};
+use crate::skills;
+use crate::slavers;
+use crate::specialists::{self, Role};
+use crate::steel;
 use crate::tech::{self, Tech};
+use crate::tools;
+use crate::urban::{self, Tier};
+use crate::warbands;
+use crate::wild;
+use crate::vice;
+use crate::violence::FeudEnd;
 use crate::world::{Ending, Founder, World};
+use std::collections::BTreeMap;
 use std::io::{self, Write};
 
 fn pct(part: u32, whole: u32) -> f32 {
@@ -16,6 +41,16 @@ fn mean_years(months: &[u32]) -> f32 {
     if months.is_empty() { 0.0 } else { months.iter().sum::<u32>() as f32 / months.len() as f32 / 12.0 }
 }
 
+/// So many of something, by its name for one.
+fn some(n: usize, one: &str) -> String {
+    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
+}
+
+/// The iron weapons' part of a heavy gear count, left out without the later techniques.
+fn iron_built(advanced_tech: bool, built: u32) -> String {
+    if advanced_tech { format!(", {built} iron weapons") } else { String::new() }
+}
+
 /// Full report for a single run, in the spirit of the original.
 pub fn print_run(world: &World) {
     let s = &world.stats;
@@ -24,7 +59,7 @@ pub fn print_run(world: &World) {
 
     println!("============================");
     println!("{} years have passed ({} election, seed {}).", world.month / 12, world.cfg.election.name(), world.seed);
-    println!("There are {} sims still alive, in {} tribe(s).", living.len(), world.tribes.len());
+    println!("There are {} sims still alive, in {} tribe(s).", living.len(), world.landed().count());
     println!("There are {} dead sims. {} births.", dead, s.births);
 
     println!("--------AVERAGE AGE----------");
@@ -65,7 +100,7 @@ pub fn print_run(world: &World) {
     }
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
-        for cause in DeathCause::ALL {
+        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world))) {
             println!("{}: {}", cause.label(), s.deaths[cause as usize]);
         }
     }
@@ -154,12 +189,32 @@ pub fn print_run(world: &World) {
         s.takeovers_forgiven, s.takeovers_thrown_out, s.challenges_forgiven, s.challenges_thrown_out, s.exile_tribes
     );
     println!(
+        "Heirs: {} successions contested to the last; {} new chiefs refused, drawing {} more leaders and households away with those who left",
+        s.contested_successions, s.chiefs_refused, s.drawn_away
+    );
+    println!("Failing bands that joined a neighbour: {} ({} people)", s.bands_joined, s.joiners);
+    let wild: usize = world.tribes.iter().filter(|t| t.outcast.is_some()).map(|t| world.tribe_population(t).count()).sum();
+    println!(
+        "Outcasts: {} exiles went into the wild with {} who chose to go along ({:.1} living there in an average month, {wild} now); {} lost to the wild, caught on others' land {} times, {} bands met; {} people let in somewhere, {} of them at home; {} bands took land and became a people",
+        s.cast_out_alone,
+        s.shared_exile,
+        s.outcast_months as f32 / world.month.max(1) as f32,
+        s.lost_in_the_wild,
+        s.outcasts_caught,
+        s.bands_met,
+        s.outcasts_let_in,
+        s.outcasts_home,
+        s.outcasts_settled
+    );
+    println!(
         "Presses on bosses: {} tried ({} gave in, {} bought off, {} refused)",
         s.presses, s.presses_gave_in, s.presses_bought_off, s.presses_refused
     );
     println!("Inheritances: {} networks passed to their strongest client", s.inheritances);
     println!("Patron prestige accrued: {:.1}", s.patron_prestige);
     println!("Ransoms: {} captives bought back for {:.1} food", s.ransoms, s.ransom_food);
+
+    print_crime(world);
 
     println!("--------BETWEEN TRIBES-------");
     println!("Land claimed by expanding tribes: {} parcels", s.expansions);
@@ -230,6 +285,163 @@ pub fn print_run(world: &World) {
         "Women who married as a co-wife over the run: {} (most wives any man had at once: {})",
         s.co_wives, s.most_wives
     );
+    if let (Some(wild), Some(last)) = (&world.land.wild, s.yearly.last()) {
+        println!("--------WILD FOOD------------");
+        let total = s.wild_food.iter().sum::<f64>().max(1.0);
+        let held = |c: &usize| world.land.owner[*c] != crate::land::NO_OWNER;
+        let parcels: Vec<usize> = (0..world.land.len()).filter(held).collect();
+        for (k, name) in wild::NAMES.iter().enumerate() {
+            let low = parcels.iter().filter(|&&c| wild.stock[c][k] < 0.25).count() as u32;
+            println!(
+                "{:<20} {:>3.0}% of wild food over the run; stocks at {:>3.0}% now, below a quarter on {:.0}% of the land held",
+                name,
+                100.0 * s.wild_food[k] / total,
+                100.0 * last.stocks[k],
+                pct(low, parcels.len() as u32)
+            );
+        }
+        println!("Wild grain put into granaries: {:.0}", s.wild_grain);
+        println!("Parcels burned under control: {} ({} escapes)", s.fires_set, s.fires_escaped);
+    }
+    if world.cfg.camps {
+        println!("--------CAMPS----------------");
+        let stay = |k: usize| s.camp_months[k] as f32 / 12.0 / s.camp_moves[k].max(1) as f32;
+        println!(
+            "Camps moved {} times, staying {:.1} years at a time on rich parcels and {:.1} on poor ones; {:.0} food left behind for want of hands to carry it",
+            s.camp_moves[0] + s.camp_moves[1],
+            stay(1),
+            stay(0),
+            s.left_behind
+        );
+        print_moves(std::slice::from_ref(world));
+        if let Some(last) = s.yearly.last() {
+            println!("Camps split {} times and joined {} times; a tribe has {:.1} camps now, and {:.0}% of tribes of 50 or more have several", s.camp_partings, s.camp_joinings, last.camps, 100.0 * last.spread);
+        }
+        println!("Camp heads defied {} judgments from another camp, {} were beaten down for it, and {} camps left to be tribes of their own", s.judgments_defied, s.defiance_crushed, s.camps_left);
+    }
+    if world.cfg.restraint {
+        println!("Adults spent {:.0}% of their foraging time at it, and rested the rest", 100.0 * s.worked / s.adult_turns.max(1) as f64);
+    }
+    if world.cfg.war_prep {
+        let [fw, fl] = s.farm_war;
+        println!(
+            "Heavy commissions: {} for patrons themselves, {} for clients ({} food paid from stores)",
+            s.heavy_commissions[0], s.heavy_commissions[1], s.heavy_commission_food
+        );
+        if world.cfg.camps {
+            let (camps, fortified, mean, on_farm, elsewhere) = camp_forts(world);
+            println!(
+                "Fortifications: {fortified}/{camps} camps palisaded (avg {mean:.2}); farming camps avg {on_farm:.2} vs {elsewhere:.2} elsewhere; {:.1}% of adult-months on walls (farmers {:.1}%, foragers {:.1}%); defenders behind half-built or better walls won {} of {} battles ({:.0}%)",
+                100.0 * s.fort_time / s.adult_turns.max(1) as f64,
+                100.0 * s.farmer_fort / s.farmer_turns.max(1) as f64,
+                100.0 * s.forager_fort / s.forager_turns.max(1) as f64,
+                s.fort_defender_wins,
+                s.fort_battles,
+                pct(s.fort_defender_wins, s.fort_battles)
+            );
+        }
+        println!(
+            "War prep: farmers {:.0}% free ({:.1}% crafting, {:.1}% training, {:.2} heavy gear each) vs foragers {:.0}% free ({:.1}% crafting, {:.1}% training, {:.2} heavy gear each); built {} shields, {} armor, {} bronze weapons{}",
+            100.0 * s.farmer_free / s.farmer_turns.max(1) as f64,
+            100.0 * s.farmer_craft / s.farmer_turns.max(1) as f64,
+            100.0 * s.farmer_train / s.farmer_turns.max(1) as f64,
+            s.farmer_heavy as f64 / s.farmer_turns.max(1) as f64,
+            100.0 * s.forager_free / s.forager_turns.max(1) as f64,
+            100.0 * s.forager_craft / s.forager_turns.max(1) as f64,
+            100.0 * s.forager_train / s.forager_turns.max(1) as f64,
+            s.forager_heavy as f64 / s.forager_turns.max(1) as f64,
+            s.heavy_built[0], s.heavy_built[1], s.heavy_built[2],
+            iron_built(world.cfg.advanced_tech, s.heavy_built[3]),
+        );
+        let [bw, bl] = s.farm_battles;
+        let bn = (bw + bl).max(1) as f64;
+        println!(
+            "Battles (>=20% farming gap): more-farming side won {} of {} ({:.0}%), avg fighter power {:.0} vs {:.0}",
+            bw,
+            bw + bl,
+            pct(bw, bw + bl),
+            s.farm_power[0] / bn,
+            s.farm_power[1] / bn
+        );
+        println!(
+            "Land fights and conquests between tribes differing in farming: more-farming side won {} of {} ({:.0}%)",
+            fw,
+            fw + fl,
+            pct(fw, fw + fl)
+        );
+    } else if s.farm_war[0] + s.farm_war[1] > 0 {
+        let [fw, fl] = s.farm_war;
+        let [bw, bl] = s.farm_battles;
+        let bn = (bw + bl).max(1) as f64;
+        println!(
+            "Battles (>=20% farming gap): more-farming side won {} of {} ({:.0}%), avg fighter power {:.0} vs {:.0}",
+            bw,
+            bw + bl,
+            pct(bw, bw + bl),
+            s.farm_power[0] / bn,
+            s.farm_power[1] / bn
+        );
+        println!(
+            "Land fights and conquests between tribes differing in farming: more-farming side won {} of {} ({:.0}%)",
+            fw,
+            fw + fl,
+            pct(fw, fw + fl)
+        );
+    }
+    if world.cfg.restraint {
+        println!(
+            "Poaching: {} trips onto a neighbour's land, {} of them let in, {} caught ({} died of it); {:.0} food brought back",
+            s.poach_trips, s.let_in, s.poachers_caught, s.poachers_killed, s.poached
+        );
+    }
+    println!("--------FARMING--------------");
+    match &s.first_farm {
+        Some((year, tribe)) => println!("First field sown in year {year}, by the {tribe}."),
+        None => println!("Nobody has farmed."),
+    }
+    if let (Some(last), Some(_)) = (s.yearly.last(), &s.first_farm) {
+        let mut held: Vec<u32> = living.iter().map(|s| s.fields.iter().map(|f| f.plots).sum()).filter(|&n| n > 0).collect();
+        held.sort_unstable();
+        println!(
+            "Last year: {:.0}% of food was farmed and {:.0}% of adults lived off fields; {} households hold {} plots (median {}, most {}), {:.0} food in their granaries",
+            100.0 * last.farmed,
+            100.0 * last.farmers,
+            held.len(),
+            held.iter().sum::<u32>(),
+            held.get(held.len() / 2).copied().unwrap_or(0),
+            held.last().copied().unwrap_or(0),
+            living.iter().map(|s| s.grain).sum::<f32>()
+        );
+        println!("Over the run: {:.0} food harvested and {:.0} foraged; {:.0} sown again; {} plots cleared, {} passed to an heir", s.crops, s.foraged, s.seed_sown, s.plots_cleared, s.plots_inherited);
+        println!(
+            "Seed: an average plot feeds {:.2} people now, against {:.2} from wild seed; better seed was given away {} times",
+            last.seed,
+            crate::farm::WILD_SEED,
+            s.seed_gifts
+        );
+    }
+    print_soil(std::slice::from_ref(world));
+    if world.cfg.husbandry {
+        print_herds(world);
+        if world.cfg.horses {
+            println!("{}", horses_line(world));
+        }
+    }
+    println!("--------SKILLS---------------");
+    print_skills(std::slice::from_ref(world));
+    print_ancestors(std::slice::from_ref(world));
+    if world.cfg.disease {
+        println!("--------SICKNESS-------------");
+        print_epidemics(std::slice::from_ref(world));
+    }
+    if world.cfg.nutrition {
+        println!("--------WAYS OF LIFE---------");
+        print_ways(std::slice::from_ref(world));
+    }
+    if world.cfg.terrain {
+        println!("--------TERRAIN--------------");
+        print_terrain(world);
+    }
     println!("--------TECHNOLOGY-----------");
     let adults: Vec<&&Sim> = living.iter().filter(|s| s.is_adult()).collect();
     println!(
@@ -239,6 +451,7 @@ pub fn print_run(world: &World) {
     );
     let held: Vec<String> = tech::Artifact::ALL
         .iter()
+        .filter(|&&a| (world.cfg.advanced_tech || a != tech::Artifact::IronWeapon) && (a != tech::Artifact::CopperWeapon || crate::mining::on(world)) && (a != tech::Artifact::Chariot || world.cfg.horses) && (a != tech::Artifact::SteelWeapon || steel::on(world)) && (!a.is_tool() || tools::on(world)) && (a != tech::Artifact::SteelTools || steel::on(world)))
         .map(|&a| format!("{} {}", living.iter().map(|s| s.goods[a as usize] as u32).sum::<u32>(), a.name()))
         .collect();
     println!(
@@ -249,7 +462,7 @@ pub fn print_run(world: &World) {
     );
     println!("Commissions: {} goods made for payers ({} food in wages)", s.commissions, s.commission_wages);
     println!("{:<20}{:>9}{:>14}{:>8}  first invented", "technique", "invented", "adults know", "tribes");
-    for t in Tech::ALL {
+    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water()) && (world.cfg.guilds || t != Tech::Coinage) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || crate::mining::on(world)) && (world.cfg.horses || !t.needs_horses()) && (t != Tech::Steelworking || steel::on(world)) && (t != Tech::Brewing || crate::brewing::on(world))) {
         let knowers = adults.iter().filter(|s| tech::knows(s.knows, t)).count() as u32;
         let tribes = world
             .tribes
@@ -270,8 +483,8 @@ pub fn print_run(world: &World) {
         );
     }
     println!(
-        "Taught to kin: {}, within networks: {}, to others in the tribe: {}, to other tribes: {}; learned by children from parents: {}",
-        s.taught[0], s.taught[1], s.taught[2], s.taught[3], s.child_learned
+        "Taught to kin: {}, within networks: {}, to others in the tribe: {}, to other tribes: {}; learned by children from parents: {}, by working the fields: {}, by apprentices: {}",
+        s.taught[0], s.taught[1], s.taught[2], s.taught[3], s.child_learned, s.field_learned, s.apprenticeships
     );
 
     let total_months: u32 = s.policy_months.iter().sum();
@@ -284,7 +497,7 @@ pub fn print_run(world: &World) {
 
     println!("--------TRIBES---------------");
     let parcels = world.land.len() as f32;
-    let mut tribes: Vec<_> = world.tribes.iter().collect();
+    let mut tribes: Vec<_> = world.landed().collect();
     tribes.sort_by_key(|t| std::cmp::Reverse(t.members.len()));
     for t in tribes {
         let pop = world.tribe_population(t).count();
@@ -316,11 +529,17 @@ pub fn print_run(world: &World) {
             });
         // Custom, then the members' average view of it.
         let customs: Vec<String> =
-            (0..culture::COUNT).map(|k| format!("{} {:.2} ({:.2})", culture::NAMES[k], t.customs[k], views[k])).collect();
+            (0..customs_held(world.cfg.hierarchy)).map(|k| format!("{} {:.2} ({:.2})", culture::NAMES[k], t.customs[k], views[k])).collect();
         let customs = customs.join("  ");
-        let known = t.members.iter().fold(0u16, |k, &id| if world.sim(id).alive { k | world.sim(id).knows } else { k });
+        let known = t.members.iter().fold(0, |k: tech::Knowledge, &id| if world.sim(id).alive { k | world.sim(id).knows } else { k });
+        let scale = if world.cfg.terrain && !t.cells.is_empty() {
+            let area = t.cells.len() as f32 * world.land.parcel_km2();
+            format!(" ({area:.0} km², {:.2}/km²)", pop as f32 / area)
+        } else {
+            String::new()
+        };
         println!(
-            "{:<13} {:<10} pop {:>5}  land {:>2} parcels ({:>3.0}%) cap {:>5.0}  cohesion {:.2}  {}  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
+            "{:<13} {:<10} pop {:>5}  land {:>2} parcels ({:>3.0}%){scale} cap {:>5.0}  cohesion {:.2}  {}  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
             t.name,
             t.language.family_name(),
             pop,
@@ -336,7 +555,845 @@ pub fn print_run(world: &World) {
             t.alliances.len(),
             chief
         );
+        if world.cfg.specialists {
+            let doing = |role| world.tribe_population(t).filter(|s| s.alive && s.role == Some(role)).count();
+            println!(
+                "{:<13} {}, {:.1} food put by per person over the past year; {}, {}, {} and {}; inequality in stores (Gini) {:.2}",
+                "",
+                if t.chiefdom { "a chiefdom" } else { "no chiefdom" },
+                t.surplus,
+                some(doing(Role::Smith), "smith"),
+                some(doing(Role::Fighter), "fighter"),
+                some(doing(Role::Priest), "priest"),
+                some(doing(Role::Scribe), "scribe"),
+                specialists::tribe_gini(world, &t.members)
+            );
+        }
+        if world.cfg.writing {
+            let fields = || world.tribe_population(t).filter(|s| s.alive).flat_map(|s| &s.fields);
+            let plots = |titled: bool| fields().filter(|f| f.titled == titled).map(|f| f.plots).sum::<u32>();
+            let (titled, untitled) = (plots(true), plots(false));
+            if t.records > 0.0 || titled + untitled > 0 {
+                println!(
+                    "{:<13} records {:.0}%; {titled} titled and {untitled} untitled plot{}",
+                    "",
+                    100.0 * t.records,
+                    if untitled == 1 { "" } else { "s" }
+                );
+            }
+        }
+        if world.cfg.urbanisation {
+            println!("{:<13} {}", "", settlement_line(world, t));
+        }
+        if world.cfg.belief {
+            println!("{:<13} {}", "", faith_line(world, t));
+        }
+        if let Some(line) = rank_line(world, t) {
+            println!("{:<13} {line}", "");
+        }
+        if world.cfg.warbands {
+            println!("{:<13} {}", "", warband_line(world, t));
+        }
+        if world.cfg.bondage {
+            println!("{:<13} {}", "", bondage_line(world, t));
+        }
+        if world.cfg.tongues {
+            println!("{:<13} {}", "", tongue_line(world, t));
+        }
+        if world.cfg.trade {
+            println!("{:<13} {}", "", trade_line(world, t));
+        }
+        if guilds::on(world) {
+            println!("{:<13} {}", "", guild_line(world, t));
+        }
+        if mining::on(world)
+            && let Some(line) = mine_line(world, t)
+        {
+            println!("{:<13} {line}", "");
+        }
+        if tools::on(world)
+            && let Some(line) = tribe_tools_line(world, t)
+        {
+            println!("{:<13} {line}", "");
+        }
     }
+    // Bands of outcasts hold no land, so they are not among the tribes above.
+    if world.cfg.bandits {
+        for (t, h) in bandit_bands(world) {
+            println!("{:<13} {}", t.name, hideout_line(world, t, h));
+        }
+    }
+}
+
+/// Where the living camp, by the ground there, and how thick they are on it. The
+/// last two rows overlap the others.
+fn print_terrain(world: &World) {
+    let land = &world.land;
+    let living: Vec<&Sim> = world.population().collect();
+    let ways = world.cfg.nutrition;
+    print!("{:<11}{:>7}{:>6}{:>10}{:>10}", "", "people", "%", "area km²", "per km²");
+    if ways {
+        for name in diet::WAY_NAMES {
+            print!("{name:>11}");
+        }
+    }
+    println!();
+    let row = |name: &str, on: &dyn Fn(usize) -> bool| {
+        let area = (0..land.len()).filter(|&c| on(c)).count() as f32 * land.parcel_km2();
+        let here: Vec<&&Sim> = living.iter().filter(|s| s.camp != camp::NO_CAMP && on(s.camp)).collect();
+        print!(
+            "{name:<11}{:>7}{:>5.0}%{area:>10.0}{:>10.2}",
+            here.len(),
+            pct(here.len() as u32, living.len() as u32),
+            if area > 0.0 { here.len() as f32 / area } else { 0.0 }
+        );
+        if ways {
+            for way in 0..diet::WAYS {
+                print!("{:>11}", here.iter().filter(|s| s.way as usize == way).count());
+            }
+        }
+        println!();
+    };
+    for ground in Terrain::ALL.into_iter().filter(|&g| g != Terrain::Sea) {
+        row(ground.name(), &|c| land.terrain[c] == ground);
+    }
+    row("riverbank", &|c| land.has_river(c));
+    row("island", &|c| land.is_island(c));
+}
+
+/// What came of the lie of the land, and what people have built on it.
+fn terrain_line(world: &World) -> String {
+    let land = &world.land;
+    let t = &world.stats.terrain;
+    let dry = (0..land.len()).filter(|&c| !land.is_sea(c)).count();
+    let contact = t.first_contact_year.map(|y| format!(", island and mainland first met in year {y}")).unwrap_or_default();
+    let standing = land.bridge_edge.iter().map(|e| e.count_ones()).sum::<u32>() / 2;
+    let working = (0..land.len()).filter(|&c| urban::mill_runs(world, c)).count();
+    format!(
+        "Terrain: a map of {:.0} km² ({:.0} km² of it land); {}{contact}; {} built, {standing} standing; {} built, {working} working; {} in the mountains without warm clothes",
+        land.len() as f32 * land.parcel_km2(),
+        dry as f32 * land.parcel_km2(),
+        some(t.sea_crossings as usize, "sea crossing"),
+        some(t.bridges_built as usize, "bridge"),
+        some(t.mills_built as usize, "water mill"),
+        some(t.mountain_cold_months as usize, "person-month")
+    )
+}
+
+/// The markets on a tribe's land this month, and the roads and tracks across it.
+fn trade_line(world: &World, tribe: &crate::world::Tribe) -> String {
+    let markets = world.markets.iter().filter(|m| tribe.cells.contains(&m.cell)).count();
+    let worn = |least: f32| tribe.cells.iter().filter(|&&c| world.land.road[c] >= least).count();
+    let roads = worn(land::ROAD);
+    format!(
+        "{}; {} and {} across its land",
+        some(markets, "market"),
+        some(roads, "road parcel"),
+        some(worn(land::TRACK) - roads, "track parcel")
+    )
+}
+
+/// Murders for gain, people carried off, vices, and the trade in slaves.
+fn underworld(world: &World) {
+    let s = &world.stats;
+    if murder::on(world) {
+        let m = &s.murder;
+        let why: Vec<String> = murder::MOTIVE_NAMES.iter().zip(m.done).filter(|x| x.1 > 0).map(|(name, n)| format!("{n} {name}")).collect();
+        println!(
+            "Murders: {} of {} tries came off{}; {} by poison, {} of chiefs. {} tries were by someone sent or paid to, {} of them from a gang. {} murderers died trying; the right one was convicted of {}, someone else of {}, and {} were never solved; {} who were behind one were given away",
+            m.done.iter().sum::<u32>(),
+            m.tried,
+            if why.is_empty() { String::new() } else { format!(" ({})", why.join(", ")) },
+            m.poisoned,
+            m.chiefs,
+            m.hired,
+            m.by_gangs,
+            m.killed_in_defence,
+            m.solved,
+            m.wrong,
+            m.unsolved,
+            m.given_away
+        );
+    }
+    if kidnap::on(world) {
+        let k = &s.kidnap;
+        println!(
+            "Kidnappings: {} held for a ransom, {} of them children and {} by outcasts, and {} carried off to be sold; {} tries were seen. {} were ransomed for {:.0} food, {} freed by their people ({} beaten off), {} got away, {} let go, {} sold and {} killed; {} still held. People sold went for {:.0} food",
+            k.taken,
+            k.children,
+            k.by_bands,
+            k.snatched,
+            k.seen,
+            k.ransomed,
+            k.ransom,
+            k.rescued,
+            k.beaten_off,
+            k.fled,
+            k.let_go,
+            k.sold,
+            k.killed,
+            world.hostages.len(),
+            k.price
+        );
+    }
+    let v = &s.vice;
+    let now = |trade| vice::kept(world, trade);
+    if world.cfg.gambling && world.cfg.crime {
+        println!(
+            "Games: {} played for {:.0} food; {} cheats caught, {} people ruined, {} beaten and {} bound for what they owed; {} houses opened, {} shut by a chief, {} now",
+            v.games,
+            v.staked,
+            v.cheats,
+            v.ruined,
+            v.beaten,
+            v.bound,
+            v.opened[0],
+            v.shut[0],
+            now(vice::Trade::Gaming)
+        );
+    }
+    if world.cfg.prostitution && world.cfg.crime {
+        println!(
+            "Company for sale: {} people took it up and {} slaves were made to ({} bought for it), {} do now; {} visits paid {:.0} food, {:.0} of it kept by innkeepers; {} children born of it, {} sicknesses caught, {} hurt by a client, {} whipped",
+            v.took_up,
+            v.put_to_it + v.bought,
+            v.bought,
+            world.population().filter(|x| x.sells_company).count(),
+            v.visits,
+            v.paid,
+            v.kept_by_houses,
+            v.children,
+            v.infected,
+            v.hurt,
+            v.whipped
+        );
+    }
+    if slavers::on(world) {
+        let t = &s.slavers;
+        let active = guilds::count(world).0[GuildKind::Slaver as usize];
+        println!(
+            "Slavers: {} formed ({active} still active, {} outlawed); they bought {} people, caught {} in {} hunts ({} hunters killed) and sold {} for {:.0} food, {} of them to innkeepers",
+            some(s.guilds.slaver_formed as usize, "guild"),
+            t.outlawed,
+            t.bought,
+            t.caught,
+            t.hunts,
+            t.lost,
+            t.sold,
+            t.sales,
+            t.to_taverns
+        );
+    }
+    if crate::brewing::on(world) {
+        let t = &s.taverns;
+        println!(
+            "Taverns: {} opened, {} shut by a chief, {} now; {} months of evenings, {} of them on credit, paid {:.0} food; {} brawls, {} quarrels made up",
+            v.opened[1],
+            v.shut[1],
+            now(vice::Trade::Tavern),
+            t.evenings,
+            t.on_credit,
+            t.paid,
+            t.brawls,
+            t.made_up
+        );
+        let t = &s.tabs;
+        println!(
+            "Tabs: innkeepers lent {:.0} food, {} times to the hungry and {} times as seed, and got {:.0} back, {:.0} of it from the debtors' patrons; for what people couldn't pay they took {} plots and {} people, {} more were let off, and {} tabs for {:.0} food were never paid; one was owed {:.0}",
+            t.lent, t.meals, t.seed, t.repaid, t.vouched, t.plots, t.bound, t.let_off, t.written_off, t.lost, t.most
+        );
+        let t = &s.dunning;
+        println!(
+            "Debts: {} innkeepers took on a gang and {} used their own people, who called on debtors {} times, got {:.0} food out of them and gave {} a beating; {} debtors were taken before a judge, and {} told to pay, {:.0} food at once",
+            t.hired, t.own, t.calls, t.wrung, t.beaten, t.pleas, t.granted, t.ordered
+        );
+        let t = &s.brewing;
+        println!(
+            "Beer: {:.0} food was brewed and {:.0} of it sold abroad; chiefs gave {} feasts to {} guests, {} of them in lean years, and asked {} chiefs of friends",
+            t.brewed, t.sold, t.feasts, t.guests, t.lean, t.friends
+        );
+    }
+    if crate::tolls::on(world) {
+        let t = &s.tolls;
+        println!(
+            "Tolls: {} chiefs took {:.0} food from {} journeys; {} went around them ({} with a gang's help, for {:.0} food) and saved {:.0} food, {} were caught and lost {:.0}",
+            t.chiefs, t.taken, t.paid, t.smuggled, t.guided, t.cuts, t.saved, t.caught, t.seized
+        );
+    }
+    if crate::mercenaries::on(world) {
+        let t = &s.mercenaries;
+        println!(
+            "Mercenaries: bands were hired {} times to attack and {} to defend, {} of them gangs from home, for {:.0} food; {} fighters came, {} died, and their side won {} times; {} took the pay and never came",
+            t.attacks, t.defences, t.gangs, t.pay, t.fighters, t.dead, t.won, t.betrayals
+        );
+    }
+    if crate::court::on(world) {
+        let t = &s.court;
+        println!(
+            "Thieves at court: {} people stole from their chief, {} times and {:.0} food in all; it came out {} times: {} were convicted, {} fled, {} got off, and {} times someone else paid for it",
+            t.thieves, t.times, t.taken, t.found_out, t.convicted, t.fled, t.let_off, t.framed
+        );
+    }
+}
+
+/// The guilds, orders and houses whose masters live in a tribe, and the coin its people hold.
+fn guild_line(world: &World, tribe: &crate::world::Tribe) -> String {
+    let seated: Vec<_> = world.guilds.iter().filter(|g| g.ended.is_none() && g.tribe == tribe.id).collect();
+    let coin: f32 = world.tribe_population(tribe).filter(|s| s.alive).map(|s| s.coin).sum();
+    let guilds = if seated.is_empty() {
+        "no guilds".to_string()
+    } else {
+        let kind = |k| seated.iter().filter(|g| g.kind == k).count();
+        format!(
+            "{} craft, {} scribal, {} merchant ({}, {:.1} coin in coffers)",
+            kind(GuildKind::Craft),
+            kind(GuildKind::Scribal),
+            kind(GuildKind::Merchant),
+            some(seated.iter().map(|g| g.members.len()).sum(), "member"),
+            seated.iter().map(|g| g.coffer).sum::<f32>()
+        )
+    };
+    let slavers = seated.iter().filter(|g| g.kind == GuildKind::Slaver).count();
+    let guilds = if slavers > 0 { format!("{guilds}, {} of slavers among them", some(slavers, "guild")) } else { guilds };
+    if coin < 0.05 { guilds } else { format!("{guilds}; its people hold {coin:.1} coin") }
+}
+
+/// The mines on a tribe's land that were worked this month, and the ore and salt
+/// it has put by. `None` if it has neither a mine that was ever opened nor any stock.
+fn mine_line(world: &World, tribe: &crate::world::Tribe) -> Option<String> {
+    let held: Vec<_> = world.land.mines.iter().filter(|m| m.opened.is_some() && (!m.exhausted || mining::lasts(world) && m.miners + m.slaves > 0) && world.land.owner[m.cell] == tribe.id).collect();
+    let mines: Vec<String> = Deposit::ALL
+        .into_iter()
+        .filter_map(|kind| {
+            let n = held.iter().filter(|m| m.kind == kind && m.miners + m.slaves > 0).count();
+            (n > 0).then(|| format!("{n} {}", kind.name()))
+        })
+        .collect();
+    let stock: Vec<String> = Deposit::ALL
+        .into_iter()
+        .zip(["Cu", "Sn", "Fe", "Ag", "salt"])
+        .filter_map(|(kind, short)| {
+            let have = tribe.resources[kind as usize];
+            (have >= 0.05).then(|| if have < 1.0 { format!("{have:.1} {short}") } else { format!("{have:.0} {short}") })
+        })
+        .collect();
+    if held.is_empty() && stock.is_empty() {
+        return None;
+    }
+    let mines = if mines.is_empty() { "none worked".to_string() } else { mines.join(", ") };
+    let stock = if stock.is_empty() { "nothing".to_string() } else { stock.join(", ") };
+    Some(format!("mines: {mines}; stock: {stock}"))
+}
+
+/// Ore and salt, by name, leaving out what there is none of.
+fn ores(amounts: mining::Ores) -> String {
+    let each: Vec<String> = Deposit::ALL
+        .into_iter()
+        .filter(|&k| amounts[k as usize] >= 0.5)
+        .map(|k| format!("{:.0} {}", amounts[k as usize], k.name()))
+        .collect();
+    if each.is_empty() { "nothing".to_string() } else { each.join(", ") }
+}
+
+/// What was dug, what was made of it, and what it cost.
+fn mining_line(world: &World) -> String {
+    let t = &world.stats.mining;
+    let active = world.land.mines.iter().filter(|m| m.miners + m.slaves > 0).count();
+    let opened: u32 = t.opened.iter().sum();
+    format!(
+        "Mining: {} opened of {} there were ({active} worked now, {} exhausted); dug {}; traded {}; looted {}; {}, {} and {} forged, {:.0} woods' worth of charcoal burned; {:.0} silver and {:.0} copper coin minted; {:.0} bound and {:.0} free miner-months, {} bound and {} free killed, {} of several at once; {} salted",
+        some(opened as usize, "mine"),
+        some(t.placed.iter().sum::<u32>() as usize, "deposit"),
+        t.exhausted,
+        ores(t.mined),
+        ores(t.traded),
+        ores(t.looted),
+        some(t.copper_weapons as usize, "copper weapon"),
+        some(t.bronze_weapons as usize, "bronze weapon"),
+        some(t.iron_weapons as usize, "iron weapon"),
+        t.charcoal_burned,
+        t.silver_coins_minted,
+        t.copper_coins_minted,
+        t.slave_months,
+        t.free_months,
+        t.bound_deaths,
+        t.free_deaths,
+        some(t.collapses as usize, "collapse"),
+        some(t.salted_months as usize, "tribe-month")
+    ) + &if mining::lasts(world) { format!("; {} of it poor ore, and {} melted down again", ores(t.poor), ores(t.scrapped)) } else { String::new() }
+}
+
+/// How the metals followed one another: when each first went into a weapon, how
+/// many were made, and who holds them now.
+fn arms_line(world: &World) -> String {
+    let (held, armed) = steel::held(world);
+    let first = world.stats.steel.first_forged;
+    let made = world.stats.mining.weapons();
+    let each = (0..steel::METALS.len()).map(|k| {
+        let name = steel::METALS[k].name();
+        first[k].map_or_else(|| format!("no {name}"), |year| format!("{} {name} from year {year} on, {} held now", made[k], held[k]))
+    });
+    format!("Arms: {}; {:.0}% of the grown-ups hold one", each.collect::<Vec<_>>().join("; "), 100.0 * armed)
+}
+
+/// So many of each tier of tools, leaving out those there are none of.
+fn sets(n: tools::PerTier) -> String {
+    let each: Vec<String> = tools::TIERS.iter().zip(n).filter(|x| x.1 > 0).map(|(t, n)| format!("{n} {}", t.name)).collect();
+    if each.is_empty() { "none".to_string() } else { each.join(", ") }
+}
+
+/// Metal tools made over the run, who has them, and what they were good for.
+fn tools_line(world: &World) -> String {
+    let t = &world.stats.tools;
+    let [farmers, miners] = tools::equipped(world);
+    format!(
+        "Metal tools: {} forged ({} by smiths), {} worn out and {} sold; held now: {}, by {:.0}% of farming households and {:.0}% of miners; {:.0} food more from the fields and {:.0} ore more from the mines",
+        sets(t.forged),
+        t.by_smiths,
+        sets(t.worn),
+        sets(t.sold),
+        sets(tools::count(world.population())),
+        100.0 * farmers,
+        100.0 * miners,
+        t.grain,
+        t.ore
+    )
+}
+
+/// The metal tools a tribe has, if any.
+fn tribe_tools_line(world: &World, tribe: &crate::world::Tribe) -> Option<String> {
+    let held = tools::count(world.tribe_population(tribe));
+    (held.iter().sum::<u32>() > 0).then(|| format!("metal tools: {}", sets(held)))
+}
+
+/// The bands of outcasts with people in them who live off the roads.
+fn bandit_bands(world: &World) -> impl Iterator<Item = (&crate::world::Tribe, &bandits::Hideout)> {
+    world
+        .tribes
+        .iter()
+        .filter(|t| world.tribe_population(t).next().is_some())
+        .filter_map(|t| Some((t, t.hideout.as_ref()?)))
+}
+
+/// Where a band hides, what it has taken, and whose wing it is under.
+fn hideout_line(world: &World, tribe: &crate::world::Tribe, h: &bandits::Hideout) -> String {
+    let boss = h
+        .shelter_boss
+        .map(|c| &world.crews[c as usize])
+        .filter(|c| c.run && c.ended.is_none() && world.sim(c.leader).alive)
+        .map(|c| format!("; sheltered by {}", world.sim(c.leader).name))
+        .unwrap_or_default();
+    let ground = if world.cfg.terrain { format!(" ({})", world.land.terrain[h.cell].name()) } else { String::new() };
+    format!(
+        "bandits, pop {}, hiding on parcel {}{ground}; {:.0} food taken, {}, {}{boss}",
+        world.tribe_population(tribe).count(),
+        h.cell,
+        h.takings,
+        some(h.ambushes as usize, "ambush").replace("ambushs", "ambushes"),
+        some(h.tolls as usize, "toll")
+    )
+}
+
+/// A tribe's villages and towns, and the waste and drains where its people camp.
+fn settlement_line(world: &World, tribe: &crate::world::Tribe) -> String {
+    let settlements = |tier| tribe.cells.iter().filter(|&&c| urban::tier(world, c) == tier).count();
+    let homes = world.tribe_population(tribe).filter(|s| s.alive && s.camp != camp::NO_CAMP);
+    let (filth, sanitation, n) = homes.fold((0.0, 0.0, 0u32), |(f, d, n), s| {
+        (f + world.land.filth[s.camp], d + urban::sanitation(world, s.camp), n + 1)
+    });
+    let people = n.max(1) as f32;
+    format!(
+        "{}, {}; filth at its camps {:.1}, sanitation {:.0}%",
+        some(settlements(Tier::Village), "village"),
+        some(settlements(Tier::Town), "town"),
+        filth / people,
+        100.0 * sanitation / people
+    )
+}
+
+/// What a tribe holds sacred, and what stands on its land in that or another name.
+fn faith_line(world: &World, tribe: &crate::world::Tribe) -> String {
+    let faith = match world.faiths.iter().find(|f| f.id == tribe.faith) {
+        Some(f) => format!("faith keeps off {}, teaches {}", f.taboo.name(), belief::describe_tenets(f)),
+        None => "no faith".into(),
+    };
+    let monuments = tribe.cells.iter().filter(|&&c| world.land.monument[c].is_some_and(|m| m.raised)).count();
+    let groves = tribe.cells.iter().filter(|&&c| world.land.sacred[c].is_some()).count();
+    format!("{faith}; {}, {}", some(monuments, "monument"), some(groves, "sacred grove"))
+}
+
+/// A tribe's warbands, and whether its chief is captain of one.
+fn warband_line(world: &World, tribe: &crate::world::Tribe) -> String {
+    let bands: Vec<_> = world.warbands.iter().filter(|b| b.ended.is_none() && world.sim(b.captain).tribe == tribe.id).collect();
+    if bands.is_empty() {
+        return "no warbands".into();
+    }
+    let warriors = bands.iter().flat_map(|b| &b.members).filter(|&&m| world.sim(m).alive).count();
+    let cohesion = bands.iter().map(|b| b.cohesion).sum::<f32>() / bands.len() as f32;
+    let chief = match tribe.chief {
+        Some(c) if warbands::led_by(world, c).is_some() => "; the chief leads a warband",
+        Some(_) => "; the chief leads no warband",
+        None => "",
+    };
+    format!(
+        "{} ({}, average cohesion {:.0}%){chief}",
+        some(bands.len(), "warband"),
+        some(warriors, "warrior"),
+        100.0 * cohesion
+    )
+}
+
+/// What a tribe holds of rank and the noble houses in it, and what it has in its
+/// stables. Nothing to say where there is neither.
+fn rank_line(world: &World, tribe: &crate::world::Tribe) -> Option<String> {
+    let mut parts = Vec::new();
+    if world.cfg.hierarchy {
+        let held = tribe.customs[culture::HIERARCHY];
+        let order = if held >= nobility::ARISTOCRATIC {
+            "aristocratic"
+        } else if held <= nobility::EGALITARIAN {
+            "egalitarian"
+        } else {
+            "mixed"
+        };
+        let houses: Vec<_> = world.noble_houses.iter().filter(|h| h.ended.is_none() && h.tribe == tribe.id).collect();
+        let mut part = format!("{order} ({held:.2})");
+        if !houses.is_empty() {
+            part += &format!(", {}", some(houses.len(), "noble house"));
+            let equites = houses.iter().filter(|h| h.equites()).count();
+            if equites > 0 {
+                part += &format!(" ({equites} equites)");
+            }
+        }
+        parts.push(part);
+    }
+    if world.cfg.horses {
+        let horses = world.tribe_population(tribe).filter(|s| s.alive).map(|s| s.herd[herds::HORSES]).sum::<f32>() as usize;
+        let chariots: usize = world.tribe_population(tribe).filter(|s| s.alive).map(|s| s.goods[tech::Artifact::Chariot as usize] as usize).sum();
+        if horses + chariots > 0 {
+            parts.push(format!("{}, {}", some(horses, "horse"), some(chariots, "chariot")));
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("; "))
+}
+
+/// What came of horses over the run.
+fn horses_line(world: &World) -> String {
+    let t = &world.stats.nobility;
+    let Some(first) = t.first_horses else {
+        return "Horses: nobody tamed any".into();
+    };
+    format!(
+        "Horses: {} caught wild (the first in year {}), {} alive at most and {:.0} now; {} built; {} ridden into, {} with chariots; {} further off than anyone could walk; {} with horses to carry the load",
+        t.horses_tamed,
+        first / 12,
+        t.horses_peak,
+        world.population().map(|s| s.herd[herds::HORSES]).sum::<f32>().floor(),
+        some(t.chariots_built as usize, "chariot"),
+        some(t.mounted_battles as usize, "battle"),
+        t.chariot_battles,
+        some(t.far_raids as usize, "raid"),
+        some(t.caravans as usize, "trading journey")
+    )
+}
+
+/// What came of rank by blood over the run.
+fn nobility_line(world: &World) -> String {
+    let t = &world.stats.nobility;
+    let mounted = if world.cfg.horses { format!(", {} of them on horseback", t.equites) } else { String::new() };
+    let nobles = world.population().filter(|s| s.noble_house.is_some() && s.is_adult()).count();
+    format!(
+        "Nobility: {} founded ({} now, {} ended), with {} living in them{mounted}; {} between nobles, {} a noble took the chief's seat; tribes were aristocratic for {} tribe-months and egalitarian for {}; equals called a chief to account {} and put {} down; {} between commoners and nobles; {} found refuge among equals",
+        some(t.houses_formed as usize, "noble house"),
+        t.houses_active,
+        t.houses_extinct,
+        some(nobles, "grown noble"),
+        some(t.noble_marriages as usize, "marriage"),
+        some(t.noble_chiefs as usize, "time"),
+        t.aristocratic_months,
+        t.egalitarian_months,
+        some(t.leveled as usize, "time"),
+        t.depositions,
+        some(t.clashes as usize, "fight"),
+        if t.sanctuary == 1 { "1 person".to_string() } else { format!("{} people", t.sanctuary) }
+    )
+}
+
+/// Who in a tribe is owned or working something off, and the concubines among them.
+fn bondage_line(world: &World, tribe: &crate::world::Tribe) -> String {
+    let held = || world.tribe_population(tribe).filter(|s| s.alive && s.is_born() && s.bond.is_some());
+    let slaves = held().filter(|s| bondage::is_slave(s)).count();
+    let indentured = held().count() - slaves;
+    let concubines = held().filter(|s| s.concubine_of.is_some()).count();
+    let mut parts = Vec::new();
+    if slaves > 0 {
+        let kept = if concubines > 0 { format!(" ({})", some(concubines, "concubine")) } else { String::new() };
+        parts.push(format!("{}{kept}", some(slaves, "slave")));
+    }
+    if indentured > 0 {
+        parts.push(format!("{indentured} indentured"));
+    }
+    if parts.is_empty() {
+        return "none bound".into();
+    }
+    format!("bondage: {}", parts.join(", "))
+}
+
+/// What those in a tribe who do not speak its language speak instead.
+fn tongue_line(world: &World, tribe: &crate::world::Tribe) -> String {
+    let mut speakers = [0u32; names::FAMILY_COUNT];
+    for s in world.tribe_population(tribe).filter(|s| s.alive && s.is_born()) {
+        speakers[s.tongue as usize] += 1;
+    }
+    let all = speakers.iter().sum();
+    let mut minorities: Vec<(usize, u32)> = speakers.into_iter().enumerate().filter(|&(f, n)| n > 0 && f != tribe.language.family).collect();
+    if minorities.is_empty() {
+        return "one tongue".into();
+    }
+    minorities.sort_by_key(|&(_, n)| std::cmp::Reverse(n));
+    let parts: Vec<String> = minorities
+        .into_iter()
+        .map(|(f, n)| {
+            let share = pct(n, all);
+            let share = if share < 0.5 { "<1".to_string() } else { format!("{share:.0}") };
+            format!("{share}% {}", names::family_name_of(f))
+        })
+        .collect();
+    format!("minority tongues: {}", parts.join(", "))
+}
+
+/// How often camps move, by how they live.
+fn print_moves(worlds: &[World]) {
+    let kinds: Vec<String> = ["foraging camps", "camps with a few fields", "camps living off fields", "camps with herds"]
+        .iter()
+        .enumerate()
+        .filter_map(|(k, name)| {
+            let sum = |f: fn(&(u32, u32)) -> u32| worlds.iter().map(|w| f(&w.stats.camp_kinds[k])).sum::<u32>() as f32;
+            let (months, moves) = (sum(|x| x.0), sum(|x| x.1));
+            (months > 0.0).then(|| format!("{name} {:.2} times a year", 12.0 * moves / months))
+        })
+        .collect();
+    println!("How often camps move: {}", kinds.join(", "));
+}
+
+/// Epidemics over whole runs.
+fn print_epidemics(worlds: &[World]) {
+    let all: Vec<_> = worlds.iter().flat_map(|w| &w.outbreaks).collect();
+    let spread: Vec<_> = all.iter().filter(|o| o.cases >= 10).collect();
+    let years = worlds.iter().map(|w| w.month).sum::<u32>() as f32 / 12.0;
+    let deaths = |c: DeathCause| worlds.iter().map(|w| w.stats.deaths[c as usize]).sum::<u32>();
+    println!("Died of everyday sickness: {}; in epidemics: {}", deaths(DeathCause::Sickness), deaths(DeathCause::Epidemic));
+    println!(
+        "A sickness jumped from animals {} times ({} from herds); {} times it reached 10 people or more, {:.1} a century",
+        all.len(),
+        all.iter().filter(|o| o.from_herds).count(),
+        spread.len(),
+        100.0 * spread.len() as f32 / years.max(1.0)
+    );
+    if let Some(worst) = all.iter().max_by_key(|o| o.deaths).filter(|o| o.deaths > 0) {
+        let n = spread.len().max(1) as f32;
+        println!(
+            "Those lasted {:.0} months on average, reached {:.1} tribes and killed {:.0} of {:.0} who caught them; the worst killed {} in {} tribes",
+            spread.iter().map(|o| o.end.unwrap_or(o.start) - o.start + 1).sum::<u32>() as f32 / n,
+            spread.iter().map(|o| o.tribes.len()).sum::<usize>() as f32 / n,
+            spread.iter().map(|o| o.deaths).sum::<u32>() as f32 / n,
+            spread.iter().map(|o| o.cases).sum::<u32>() as f32 / n,
+            worst.deaths,
+            worst.tribes.len()
+        );
+    }
+}
+
+/// How people fared by how they got their food, over whole runs.
+fn print_ways(worlds: &[World]) {
+    let mut ways = [diet::Way::default(); diet::WAYS];
+    for w in worlds {
+        ways.iter_mut().zip(&w.stats.ways).for_each(|(sum, w)| sum.add(w));
+    }
+    let everyone: f64 = ways.iter().map(|w| w.months).sum();
+    println!(
+        "{:<11}{:>7}{:>9}{:>8}{:>8}{:>8}{:>9}{:>9}{:>8}{:>11}{:>11}{:>8}{:>7}{:>10}",
+        "", "people", "stores", "grain", "herds", "body", "hungry", "diet", "size", "child dth", "adult dth", "births", "ill", "sick dth"
+    );
+    for (name, w) in diet::WAY_NAMES.iter().zip(&ways) {
+        if w.months < 1.0 {
+            continue;
+        }
+        let each = |x: f64| x / w.months;
+        let yearly = |n: u32, months: f64| 12_000.0 * n as f64 / months.max(1.0);
+        println!(
+            "{name:<11}{:>6.0}%{:>9.1}{:>8.1}{:>8.1}{:>8.1}{:>8.0}%{:>8.0}%{:>7.0}%{:>11.1}{:>11.1}{:>8.0}{:>7.0}{:>10.1}",
+            100.0 * w.months / everyone,
+            each(w.store),
+            each(w.grain),
+            each(w.hoof),
+            each(w.body),
+            100.0 * each(w.hungry),
+            100.0 * each(w.nourished),
+            100.0 * w.stature / w.adult_months.max(1.0),
+            yearly(w.child_deaths, w.child_months),
+            yearly(w.adult_deaths, w.adult_months),
+            yearly(w.births, w.fertile_months),
+            yearly(w.ill, w.months),
+            yearly(w.sick_deaths, w.months)
+        );
+    }
+    println!("Stores (their network's), grain, meat on the hoof and fat are in months of food per person; diet is how well it keeps them and size how adults grew, next to people who never lack rich food; deaths, births, bouts of illness and deaths of them are per 1,000 a year (births: of women who could bear). Farmers and herders get a third of their food or more that way; hunters eat more game than plants.");
+}
+
+fn print_herds(world: &World) {
+    let s = &world.stats;
+    println!("--------HERDING--------------");
+    let species = if world.cfg.horses { herds::SPECIES } else { herds::HORSES };
+    let Some((year, tribe)) = &s.first_herd else {
+        println!("Nobody has kept animals.");
+        return;
+    };
+    println!("First herd tamed in year {year}, by the {tribe}.");
+    let Some(last) = s.yearly.last() else { return };
+    let kept: Vec<String> = herds::NAMES[..species].iter().zip(last.herds).map(|(name, n)| format!("{n:.0} {name}")).collect();
+    let keepers = world.population().filter(|s| herds::has_any(&s.herd)).count();
+    println!(
+        "Last year: {:.0}% of food came from herds ({:.0}% was milk) and {:.0}% of adults lived with one; {} households keep {}",
+        100.0 * last.herded,
+        100.0 * last.milked,
+        100.0 * last.herders,
+        keepers,
+        kept.join(if world.cfg.horses { ", " } else { " and " })
+    );
+    println!(
+        "Over the run: {} herds tamed, {} started with a gift, {} passed to an heir",
+        s.herds_tamed, s.herds_given, s.herds_inherited
+    );
+    let raided: Vec<String> = herds::NAMES[..species].iter().zip(s.animals_raided).map(|(name, n)| format!("{n:.0} {name}")).collect();
+    let raided = raided.join(if world.cfg.horses { ", " } else { " and " });
+    println!("{} raids drove off {raided}; thieves took {:.0} animals", s.herd_raids, s.animals_stolen);
+    for (k, name) in herds::NAMES[..species].iter().enumerate() {
+        println!(
+            "  {name}: {:.0} food in milk; {:.0} slaughtered for {:.0} food, {:.0} lost for want of pasture",
+            s.milk[k], s.slaughtered[k], s.meat[k], s.starved_animals[k]
+        );
+    }
+    print_wool_and_dung(std::slice::from_ref(world));
+    print_lactase(std::slice::from_ref(world));
+}
+
+/// What herds bring besides food, over whole runs.
+fn print_wool_and_dung(worlds: &[World]) {
+    let sum = |f: fn(&World) -> f64| worlds.iter().map(f).sum::<f64>();
+    let dunged = worlds.iter().flat_map(|w| w.population()).flat_map(|s| &s.fields).filter(|f| f.dunged()).map(|f| f.plots).sum::<u32>();
+    let plots = worlds.iter().flat_map(|w| w.population()).flat_map(|s| &s.fields).map(|f| f.plots).sum::<u32>();
+    // Where soil wears out, dung keeps it up instead (see `print_soil`).
+    let added = 100.0 * sum(|w| w.stats.manured) / sum(|w| w.stats.crops).max(1e-9);
+    let added = if worlds.iter().any(|w| w.cfg.soil) { String::new() } else { format!("Dung added {added:.1}% to all harvests, and ") };
+    println!(
+        "{added}{dunged} of {plots} plots are dunged now; wool was shorn for {:.0} garments and {:.0} were made, worn by {:.0}% of people now",
+        sum(|w| w.stats.wool),
+        sum(|w| w.stats.woollens as f64),
+        100.0 * sum(|w| w.population().filter(|s| tech::has(&s.goods, tech::Artifact::Woollens)).count() as f64)
+            / sum(|w| w.population().count() as f64).max(1.0)
+    );
+}
+
+/// How good people are at each kind of work, over whole runs.
+fn print_skills(worlds: &[World]) {
+    let tenth = worlds.iter().map(skills::busiest_tenth).sum::<f32>() / worlds.len().max(1) as f32;
+    println!("The busiest tenth of living craftsmen made {:.0}% of their goods", 100.0 * tenth);
+    if !worlds.iter().any(|w| w.cfg.skills) {
+        return;
+    }
+    println!("Healers were paid to nurse others {} times", worlds.iter().map(|w| w.stats.healers_paid).sum::<u32>());
+    println!("Skill, 0 to 100, of adults now (\"at work\": of those who did the work over the run, by time spent):");
+    println!("{:<12}{:>9}{:>9}{:>9}{:>9}{:>9}{:>12}{:>9}", "", "17-25", "25-35", "35-50", "50+", "all", "best tenth", "at work");
+    for (k, name) in skills::NAMES.iter().enumerate() {
+        let at = |from: u32, to: u32| {
+            let mut xs: Vec<f32> = worlds.iter().flat_map(|w| w.population()).filter(|s| s.age >= from && s.age < to).map(|s| s.skills[k]).collect();
+            xs.sort_unstable_by(|a, b| b.total_cmp(a));
+            xs
+        };
+        let mean = |xs: &[f32]| 100.0 * xs.iter().sum::<f32>() / xs.len().max(1) as f32;
+        print!("{name:<12}");
+        for (from, to) in [(ages::ADULT, 309), (309, 429), (429, 609), (609, u32::MAX), (ages::ADULT, u32::MAX)] {
+            print!("{:>9.0}", mean(&at(from, to)));
+        }
+        let all = at(ages::ADULT, u32::MAX);
+        print!("{:>12.0}", mean(&all[..all.len().div_ceil(10)]));
+        let (time, done): (f64, f64) = worlds.iter().map(|w| w.stats.practice[k]).fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
+        if time > 0.0 { println!("{:>9.0}", 100.0 * done / time) } else { println!("{:>9}", "-") }
+    }
+}
+
+/// How worn the fields are, over whole runs.
+fn print_soil(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.soil && w.stats.first_farm.is_some()) {
+        return;
+    }
+    let fields = |dunged: bool| worlds.iter().flat_map(|w| w.population()).flat_map(|s| &s.fields).filter(move |f| f.dunged() == dunged);
+    let left = |k: usize| {
+        let sum = |f: fn(&World) -> [u32; 2]| worlds.iter().map(|w| f(w)[k] as f64).sum::<f64>();
+        100.0 * sum(|w| w.stats.plots_moved) / sum(|w| w.stats.plots_planned).max(1.0)
+    };
+    let plots = |dunged: bool| fields(dunged).map(|f| f.plots).sum::<u32>();
+    println!(
+        "Soil, 0 worn out to 100 fresh: {:.0} in {} plots without dung, {:.0} in {} with it. {} old plots lie resting. Each year {:.0}% of plots without dung were left for better ground, and {:.0}% of those with it",
+        100.0 * crate::farm::soil_of(fields(false)),
+        plots(false),
+        100.0 * crate::farm::soil_of(fields(true)),
+        plots(true),
+        worlds.iter().flat_map(|w| w.land.resting.iter().flatten()).map(|r| r.plots).sum::<u32>(),
+        left(0),
+        left(1)
+    );
+}
+
+/// How deep people's roots go, and what the dead made them do.
+fn print_ancestors(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.ancestors && w.cfg.camps) {
+        return;
+    }
+    // Whether each camp lives mostly off fields, and how deep its roots go.
+    let mut camps: Vec<(bool, f32)> = Vec::new();
+    for w in worlds {
+        for t in &w.tribes {
+            let mut at: BTreeMap<usize, (u32, u32)> = BTreeMap::new();
+            for s in w.tribe_population(t) {
+                let c = at.entry(s.camp).or_default();
+                c.0 += 1;
+                c.1 += (diet::WAY_NAMES[s.way as usize] == "farmers") as u32;
+            }
+            camps.extend(at.iter().map(|(&cell, &(n, farmers))| (2 * farmers > n, ancestors::depth(w, t.id, cell))));
+        }
+    }
+    let roots = |farming: bool| {
+        let of: Vec<f32> = camps.iter().filter(|c| c.0 == farming).map(|c| c.1).collect();
+        format!("{:.0} at {} camps", 100.0 * of.iter().sum::<f32>() / of.len().max(1) as f32, of.len())
+    };
+    let sum = |f: &dyn Fn(&World) -> f64| worlds.iter().map(f).sum::<f64>();
+    println!(
+        "Ancestors: roots, 0 none to 100 as deep as they go: {} living mostly off fields, {} living otherwise. In {:.1}% of months a camp stayed only for its graves; {:.0} food was buried. Ancestral ground was taken {} times and won back {} times",
+        roots(true),
+        roots(false),
+        100.0 * sum(&|w| w.stats.stayed_by_graves as f64) / sum(&|w| w.stats.camp_months.iter().sum::<u32>() as f64).max(1.0),
+        sum(&|w| w.stats.grave_goods),
+        sum(&|w| w.stats.homeland_lost as f64),
+        sum(&|w| w.stats.homeland_won as f64)
+    );
+}
+
+/// Who can drink milk as an adult, at the start and now, over whole runs.
+fn print_lactase(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.lactase) {
+        return;
+    }
+    let founders = || worlds.iter().flat_map(|w| &w.sims).filter(|s| s.mother.is_none());
+    let living = |herding: bool| worlds.iter().flat_map(move |w| w.population().filter(move |s| herds::lives_with_herd(w, s) == herding));
+    println!(
+        "Able to drink milk all their lives: {:.0}% of founders; now {:.0}% of people with a herd and {:.0}% of the rest. Drinking it fresh added {:.0} food",
+        100.0 * genes::carriers(founders()),
+        100.0 * genes::carriers(living(true)),
+        100.0 * genes::carriers(living(false)),
+        worlds.iter().map(|w| w.stats.fresh_milk).sum::<f64>()
+    );
 }
 
 /// Number of factions with at least two adults, and the size of the largest.
@@ -365,8 +1422,9 @@ fn faction_sizes(world: &World, tribe: &crate::world::Tribe) -> (usize, usize) {
 /// One row per election method, averaged over its runs.
 pub fn print_comparison(worlds: &[World]) {
     println!("Averages over {} runs per election method:\n", worlds.len() / methods_in(worlds).len().max(1));
-    print!("{:<12}{:>9}{:>8}{:>7}{:>7}{:>8}{:>10}{:>8}{:>6}{:>6}{:>6}{:>6}", "election", "survived", "pop", "tribes", "splits", "reign_y", "chal_won", "lifeexp", "tech", "polyg", "div", "m/f");
-    print!("{:>7}{:>7}{:>7}{:>7}{:>7}", "feroc", "sp_men", "sp_wom", "sp_chi", "innov");
+    print!("{:<12}{:>9}{:>8}{:>7}{:>7}{:>8}{:>10}{:>8}{:>7}{:>7}{:>6}{:>6}{:>6}{:>6}", "election", "survived", "pop", "tribes", "splits", "reign_y", "chal_won", "lifeexp", "farmed", "herded", "tech", "polyg", "div", "m/f");
+    print!("{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}", "feroc", "sp_men", "sp_wom", "sp_chi", "innov", "harsh", "restr", "rich_f", "ancest");
+    print!("{:>7}{:>7}", "taboo", "faith");
     for t in Trait::ALL {
         print!("{:>7}", short(t));
     }
@@ -379,14 +1437,14 @@ pub fn print_comparison(worlds: &[World]) {
         let reigns: Vec<u32> = runs.iter().flat_map(|w| w.all_reigns()).collect();
         let (chal, won) = runs.iter().fold((0, 0), |(c, s), w| (c + w.stats.challenges, s + w.stats.successful_challenges));
         let (life, deaths) = runs.iter().fold((0u64, 0u32), |(l, d), w| (l + w.stats.lifespan_total, d + w.stats.born_deaths));
-        let tribes = runs.iter().map(|w| w.tribes.len() as f32).sum::<f32>() / n;
+        let tribes = runs.iter().map(|w| w.landed().count() as f32).sum::<f32>() / n;
         let splits = runs.iter().map(|w| w.stats.splits as f32).sum::<f32>() / n;
         let finals: Vec<_> = alive.iter().filter_map(|w| w.stats.yearly.last()).collect();
         let techs = finals.iter().map(|y| y.techs).sum::<f32>() / finals.len().max(1) as f32;
         let mean = |f: &dyn Fn(&&crate::world::YearSnapshot) -> f32| finals.iter().map(f).sum::<f32>() / finals.len().max(1) as f32;
         let (polyg, div, ratio) = (mean(&|y| y.customs[culture::POLYGYNY]), mean(&|y| y.customs[culture::DIVISION]), mean(&|y| y.strength_ratio));
         print!(
-            "{:<12}{:>8.0}%{:>8.1}{:>7.1}{:>7.1}{:>8.1}{:>9.0}%{:>8.1}{:>6.1}{:>6.2}{:>6.2}{:>6.2}",
+            "{:<12}{:>8.0}%{:>8.1}{:>7.1}{:>7.1}{:>8.1}{:>9.0}%{:>8.1}{:>6.0}%{:>6.0}%{:>6.1}{:>6.2}{:>6.2}{:>6.2}",
             method.name(),
             100.0 * alive.len() as f32 / n,
             pop,
@@ -395,12 +1453,14 @@ pub fn print_comparison(worlds: &[World]) {
             mean_years(&reigns),
             pct(won, chal),
             if deaths > 0 { life as f32 / deaths as f32 / 12.0 } else { 0.0 },
+            100.0 * mean(&|y| y.farmed),
+            100.0 * mean(&|y| y.herded),
             techs,
             polyg,
             div,
             ratio
         );
-        for k in culture::FEROCITY..culture::COUNT {
+        for k in culture::FEROCITY..customs_held(worlds.iter().any(|w| w.cfg.hierarchy)) {
             print!("{:>7.2}", mean(&|y| y.customs[k]));
         }
         for t in Trait::ALL {
@@ -412,7 +1472,28 @@ pub fn print_comparison(worlds: &[World]) {
         }
         println!();
     }
-    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); tech is techniques known per adult (of 8); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, and innov is the innovation custom (0 to 1, by population).");
+    let advanced = worlds.iter().any(|w| w.cfg.advanced_tech);
+    let sea = worlds.iter().any(|w| w.cfg.terrain);
+    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water()) && (t != Tech::Coinage || worlds.iter().any(|w| w.cfg.guilds)) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || worlds.iter().any(crate::mining::on)) && (!t.needs_horses() || worlds.iter().any(|w| w.cfg.horses)) && (t != Tech::Steelworking || worlds.iter().any(steel::on)) && (t != Tech::Brewing || worlds.iter().any(crate::brewing::on))).count();
+    println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food and ancest the honour paid to the dead, taboo how strictly taboos are kept and faith how devout people are (0 to 1, by population).", techs);
+    if worlds.iter().any(|w| w.cfg.camps) {
+        print_moves(worlds);
+    }
+    if worlds.iter().any(|w| w.stats.first_herd.is_some()) {
+        print_wool_and_dung(worlds);
+        print_lactase(worlds);
+    }
+    print_soil(worlds);
+    print_skills(worlds);
+    print_ancestors(worlds);
+    if worlds.iter().any(|w| w.cfg.disease) {
+        println!("Sickness:");
+        print_epidemics(worlds);
+    }
+    if worlds.iter().any(|w| w.cfg.nutrition) {
+        println!("Ways of life:");
+        print_ways(worlds);
+    }
     println!("Policy mix (share of months):");
     for method in methods_in(worlds) {
         let mut months = [0u32; Policy::COUNT];
@@ -425,7 +1506,613 @@ pub fn print_comparison(worlds: &[World]) {
         let mix: Vec<String> = Policy::ALL.iter().map(|p| format!("{} {:.0}%", p.name(), pct(months[*p as usize], total))).collect();
         println!("  {:<12}{}", method.name(), mix.join(", "));
     }
+    let sum = |f: &dyn Fn(&crate::world::Stats) -> u32| worlds.iter().map(|w| f(&w.stats)).sum::<u32>();
+    let convictions = sum(&|s| s.convictions);
+    println!(
+        "Crime: {:.1} thefts a year per 100 adults; {:.0}% ended in a conviction, {:.0}% of convictions wrongful",
+        thefts_per_100(sum(&|s| s.food_thefts + s.goods_thefts), sum(&|s| s.adult_months.iter().sum())),
+        pct(convictions, sum(&|s| s.food_thefts + s.goods_thefts)),
+        pct(sum(&|s| s.wrongful_convictions), convictions)
+    );
+    let rates = [0, 1, 2].map(|k| thefts_per_100(sum(&|s| s.thefts[k]), sum(&|s| s.adult_months[k])));
+    println!("Thefts a year per 100 adults in mild tribes {:.1}, middling {:.1}, harsh {:.1}", rates[0], rates[1], rates[2]);
+    let by_band = |f: &dyn Fn(&crate::world::Stats, usize) -> u32| {
+        [0, 1, 2].map(|k| thefts_per_100(sum(&|s| f(s, k)), sum(&|s| s.adult_months[k])))
+    };
+    let (attacks, killings) = (by_band(&|s, k| s.attacks_at_home[k]), by_band(&|s, k| s.killings[k]));
+    println!(
+        "Attacks over a grudge a year per 100 adults in mild tribes {:.2}, middling {:.2}, harsh {:.2}; killings {:.3}, {:.3}, {:.3}",
+        attacks[0], attacks[1], attacks[2], killings[0], killings[1], killings[2]
+    );
+    let feuds = |chiefless: bool| {
+        let began = worlds.iter().flat_map(|w| &w.feuds).filter(|f| f.answered() && f.chiefless == chiefless).count();
+        let years = worlds.iter().map(|w| w.stats.chief_months[!chiefless as usize]).sum::<u64>() as f32 / 12_000.0;
+        began as f32 / years.max(0.001)
+    };
+    println!("Feuds begun a year per 1,000 adults: {:.2} under a chief, {:.2} without one", feuds(false), feuds(true));
+    let tempers: Vec<String> = TEMPERS
+        .iter()
+        .map(|&(label, of)| {
+            let (n, kids) = family_size(worlds, of);
+            format!("{label} {kids:.2} ({n:.0})")
+        })
+        .collect();
+    println!("Children who grew up, by whether they ever attacked anyone: {}", tempers.join(", "));
+    let lives: Vec<(f32, f32)> = PAST.iter().map(|&(_, of)| family_size(worlds, of)).collect();
+    let lives: Vec<String> = PAST.iter().zip(lives).map(|((label, _), (n, kids))| format!("{label} {kids:.2} ({n:.0})")).collect();
+    println!("Children who grew up, for people who reached {SETTLED_AGE}: {}", lives.join(", "));
+    let sum64 = |f: &dyn Fn(&crate::world::Stats) -> f64| worlds.iter().map(|w| f(&w.stats)).sum::<f64>();
+    let sumu64 = |f: &dyn Fn(&crate::world::Stats) -> u64| worlds.iter().map(|w| f(&w.stats)).sum::<u64>();
+    let (fw, fl) = (sum(&|s| s.farm_war[0]), sum(&|s| s.farm_war[1]));
+    let (bw, bl) = (sum(&|s| s.farm_battles[0]), sum(&|s| s.farm_battles[1]));
+    let bn = (bw + bl).max(1) as f64;
+    let (ft, gt) = (sumu64(&|s| s.farmer_turns).max(1) as f64, sumu64(&|s| s.forager_turns).max(1) as f64);
+    println!(
+        "War & farming: land fights/conquests won by more-farming side {fw} of {} ({:.0}%); all battles (>=20% gap) {bw} of {} ({:.0}%), avg fighter power {:.0} vs {:.0}; built {} shields, {} armor, {} bronze weapons{}; heavy commissions {} self / {} clients",
+        fw + fl,
+        pct(fw, fw + fl),
+        bw + bl,
+        pct(bw, bw + bl),
+        sum64(&|s| s.farm_power[0]) / bn,
+        sum64(&|s| s.farm_power[1]) / bn,
+        sum(&|s| s.heavy_built[0]),
+        sum(&|s| s.heavy_built[1]),
+        sum(&|s| s.heavy_built[2]),
+        iron_built(worlds.iter().any(|w| w.cfg.advanced_tech), sum(&|s| s.heavy_built[3])),
+        sum(&|s| s.heavy_commissions[0]),
+        sum(&|s| s.heavy_commissions[1]),
+    );
+    println!(
+        "Free time: farmers {:.1}% free ({:.2}% craft, {:.2}% train, {:.2}% palisades, {:.3} heavy gear) vs foragers {:.1}% free ({:.2}% craft, {:.2}% train, {:.2}% palisades, {:.3} heavy gear)",
+        100.0 * sum64(&|s| s.farmer_free) / ft,
+        100.0 * sum64(&|s| s.farmer_craft) / ft,
+        100.0 * sum64(&|s| s.farmer_train) / ft,
+        100.0 * sum64(&|s| s.farmer_fort) / ft,
+        sumu64(&|s| s.farmer_heavy) as f64 / ft,
+        100.0 * sum64(&|s| s.forager_free) / gt,
+        100.0 * sum64(&|s| s.forager_craft) / gt,
+        100.0 * sum64(&|s| s.forager_train) / gt,
+        100.0 * sum64(&|s| s.forager_fort) / gt,
+        sumu64(&|s| s.forager_heavy) as f64 / gt,
+    );
+    let fort_battles = sum(&|s| s.fort_battles);
+    let fort_wins = sum(&|s| s.fort_defender_wins);
+    let (mut forts, mut fortified, mut fort_sum, mut fort_farm, mut farm_n, mut fort_other, mut other_n) = (0u32, 0u32, 0.0f32, 0.0f32, 0u32, 0.0f32, 0u32);
+    for w in worlds {
+        let (c, f, m, farm, other) = camp_forts(w);
+        forts += c as u32;
+        fortified += f as u32;
+        fort_sum += m * c as f32;
+        // Recover farm/other averages by weighting their counts only where present.
+        let (nf, no) = camp_kinds(w);
+        fort_farm += farm * nf as f32;
+        farm_n += nf as u32;
+        fort_other += other * no as f32;
+        other_n += no as u32;
+    }
+    println!(
+        "Fortifications: {fortified}/{forts} camps palisaded (avg {:.2}); farming camps avg {:.2} vs {:.2} elsewhere; defenders behind half-built or better walls won {fort_wins} of {fort_battles} battles ({:.0}%)",
+        fort_sum / forts.max(1) as f32,
+        fort_farm / farm_n.max(1) as f32,
+        fort_other / other_n.max(1) as f32,
+        pct(fort_wins, fort_battles)
+    );
     print_winners(worlds);
+}
+
+/// Occupied camps, how many are at least half palisaded, average palisade
+/// strength, and averages at camps whose adults farm and at the rest.
+fn camp_forts(world: &World) -> (usize, usize, f32, f32, f32) {
+    let mut camps: std::collections::BTreeMap<usize, bool> = Default::default();
+    for t in &world.tribes {
+        for &id in &t.members {
+            let s = world.sim(id);
+            if !s.alive || !s.is_born() || s.camp == camp::NO_CAMP {
+                continue;
+            }
+            let farming = s.is_adult() && (!s.fields.is_empty() || s.partner.is_some_and(|p| !world.sim(p).fields.is_empty()));
+            *camps.entry(s.camp).or_insert(false) |= farming;
+        }
+    }
+    let (mut fortified, mut sum, mut farm, mut farm_n, mut other, mut other_n) = (0usize, 0.0f32, 0.0f32, 0usize, 0.0f32, 0usize);
+    for (&c, &is_farm) in &camps {
+        let f = camp::fort(world, c);
+        sum += f;
+        if f >= 0.5 {
+            fortified += 1;
+        }
+        if is_farm {
+            farm += f;
+            farm_n += 1;
+        } else {
+            other += f;
+            other_n += 1;
+        }
+    }
+    let n = camps.len();
+    (n, fortified, sum / n.max(1) as f32, farm / farm_n.max(1) as f32, other / other_n.max(1) as f32)
+}
+
+/// Number of farming and non-farming occupied camps.
+fn camp_kinds(world: &World) -> (usize, usize) {
+    let mut camps: std::collections::BTreeMap<usize, bool> = Default::default();
+    for t in &world.tribes {
+        for &id in &t.members {
+            let s = world.sim(id);
+            if !s.alive || !s.is_born() || s.camp == camp::NO_CAMP {
+                continue;
+            }
+            let farming = s.is_adult() && (!s.fields.is_empty() || s.partner.is_some_and(|p| !world.sim(p).fields.is_empty()));
+            *camps.entry(s.camp).or_insert(false) |= farming;
+        }
+    }
+    camps.values().fold((0, 0), |(f, o), &farm| if farm { (f + 1, o) } else { (f, o + 1) })
+}
+
+fn thefts_per_100(thefts: u32, adult_months: u32) -> f32 {
+    1200.0 * thefts as f32 / adult_months.max(1) as f32
+}
+
+fn print_crime(world: &World) {
+    let s = &world.stats;
+    let thefts = s.food_thefts + s.goods_thefts;
+    println!("--------CRIME----------------");
+    println!(
+        "Thefts: {} of food ({:.0} in all; {} from granaries, {:.0} of grain; {} from fields before the harvest, {:.0} of crops; {} of animals, {:.0} head), {} of tools and clothes; {:.1} a year per 100 adults",
+        s.food_thefts,
+        s.food_stolen,
+        s.grain_thefts,
+        s.grain_stolen,
+        s.crop_thefts,
+        s.crops_stolen,
+        s.animal_thefts,
+        s.animals_stolen,
+        s.goods_thefts,
+        thefts_per_100(thefts, s.adult_months.iter().sum())
+    );
+    println!("Seen by someone: {:.0}%; the witness kept quiet in {:.0}% of those", pct(s.thefts_seen, thefts), pct(s.thefts_hushed_up, s.thefts_seen));
+    println!(
+        "Accusations: {} ({:.0}% false); judged by a patron {}, by a chief {}, by nobody {} (the victim took it back {} times)",
+        s.accusations,
+        pct(s.false_accusations, s.accusations),
+        s.judged_by_patron,
+        s.judged_by_chief,
+        s.without_judge,
+        s.taken_back
+    );
+    println!(
+        "Convictions: {} ({:.0}% wrongful); {:.0} food paid back, {} beaten, {} thrown out of a network, {} exiled ({} taken in elsewhere, {} died alone), {} executed ({} of them innocent)",
+        s.convictions,
+        pct(s.wrongful_convictions, s.convictions),
+        s.restitution,
+        s.beatings,
+        s.cast_out,
+        s.exiled,
+        s.exiles_taken_in,
+        s.exiles_lost,
+        s.executions,
+        s.wrongful_executions
+    );
+    if world.cfg.crews {
+        let lasted: Vec<u32> = world.crews.iter().map(|c| c.ended.unwrap_or(world.month) - c.founded).collect();
+        let n = world.crews.len().max(1) as f32;
+        println!(
+            "Crews: {} formed, {} still at it; {:.1} people at most and {:.1} years on average, and {:.1} in one in an average month. They did {} of the thefts, {:.1} hands to a job, for {:.0} food",
+            world.crews.len(),
+            world.crews.iter().filter(|c| c.ended.is_none()).count(),
+            world.crews.iter().map(|c| c.peak as f32).sum::<f32>() / n,
+            lasted.iter().sum::<u32>() as f32 / 12.0 / n,
+            s.crew_months as f32 / world.month.max(1) as f32,
+            s.crew_jobs,
+            s.crew_hands as f32 / s.crew_jobs.max(1) as f32,
+            s.crew_food
+        );
+        println!(
+            "Of those caught, {} named their mates and {} kept quiet; {} came before a judge who was one of them; {} took the leader for their patron",
+            s.crews_betrayed, s.kept_silent, s.looked_away, s.crew_sworn
+        );
+        println!(
+            "Outcasts tried to rob a camp {} times, for {:.0} food; caught {} times, {} of them killed; {} people ran off to join them",
+            s.prowls, s.prowl_food, s.prowlers_caught, s.prowlers_killed, s.ran_off
+        );
+    }
+    if world.cfg.bosses {
+        let b = &s.bosses;
+        let gangs: Vec<_> = world.crews.iter().filter(|c| c.run).collect();
+        println!(
+            "Bosses: {} gangs, {} still going, {} people in the biggest; {} passed to a new boss. They ordered {} thefts at home and {} from other tribes ({} caught) for {:.0} food; {} victims were warned",
+            gangs.len(),
+            gangs.iter().filter(|c| c.ended.is_none()).count(),
+            gangs.iter().map(|c| c.peak).max().unwrap_or(0),
+            b.inherited,
+            b.jobs,
+            b.abroad,
+            b.caught_abroad,
+            b.food,
+            b.warned
+        );
+        println!(
+            "They asked {} people for a share: {} gave in, {} were beaten; {:.0} food paid, by {:.1} people in an average month. Their people gave them away {} times, {} convicted",
+            b.demands,
+            b.gave_in,
+            b.beaten,
+            b.dues,
+            b.paying as f32 / world.month.max(1) as f32,
+            b.named,
+            b.convicted
+        );
+    }
+    underworld(world);
+    if world.cfg.crackdowns {
+        let k = &s.crackdowns;
+        println!(
+            "Crackdowns on gangs: {} ({} led by the chief, {} against a chief), {} broke one up, {} of them without a fight; {} bosses put to death, {} driven out, {} let off with a beating; {} bosses who held out became chief; {} others died",
+            k.called, k.by_chief, k.against_chief, k.won, k.gave_in, k.killed, k.driven_out, k.let_off, k.seized, k.fallen
+        );
+    }
+    if world.cfg.tributaries {
+        let t = &s.tribute;
+        println!(
+            "Tribute between tribes: {} demands before an attack, {} gave in, and {} more after they were beaten ({} had paid someone else); {:.0} food sent in {:.0} tribe-years; {} refused to go on, {} slipped away; overlords helped to defend one {} times with {} people; {} paid one overlord at most",
+            t.asked, t.gave_in, t.after_defeat, t.changed_hands, t.food, t.months as f32 / 12.0, t.defied, t.slipped_away, t.defended, t.helpers, t.most
+        );
+        println!(
+            "  Calls to fight for an overlord: {} answered, {} refused; {} people sent to attack and {} to defend, {:.0} food in spoils",
+            t.answered, t.refused, t.levied_attack, t.levied_defence, t.spoils
+        );
+    }
+    if world.cfg.specialists {
+        let t = &s.specialists;
+        let years = s.yearly.len().max(1) as f32;
+        let (chiefdoms, tribe_years) = s.yearly.iter().fold((0, 0), |(c, n), y| (c + y.chiefdoms, n + y.tribes as u32));
+        println!(
+            "Chiefdoms: {} formed and {} fell apart; tribes lived as chiefdoms {:.0}% of the time; inequality in stores (Gini) {:.2} on average",
+            t.chiefdoms_formed,
+            t.chiefdoms_lapsed,
+            pct(chiefdoms, tribe_years),
+            s.yearly.iter().map(|y| y.gini).sum::<f32>() / years
+        );
+        println!(
+            "Specialists: {}, {}, {} and {} taken on; {} let go when the food ran low and {} for other reasons; {} moved to serve a neighbour; {:.0} food paid to them; smiths made {} light and {} heavy goods; {:.0} prestige to those who keep them",
+            some(t.smiths_hired as usize, "smith"),
+            some(t.fighters_hired as usize, "fighter"),
+            some(t.priests_hired as usize, "priest"),
+            some(t.scribes_hired as usize, "scribe"),
+            t.shock_collapses,
+            t.let_go,
+            t.migrated,
+            t.wages,
+            t.light_made,
+            t.heavy_made,
+            t.court_prestige
+        );
+    }
+    if world.cfg.hierarchy && world.cfg.specialists {
+        println!("{}", nobility_line(world));
+    }
+    if world.cfg.urbanisation {
+        let u = &s.urban;
+        let years = s.yearly.len().max(1) as f32;
+        println!(
+            "Settlements: {} and {} arose; at most {} and {} at once; drains built {}; on average filth {:.1} and sanitation {:.0}%",
+            some(u.villages_risen as usize, "village"),
+            some(u.towns_risen as usize, "town"),
+            some(u.peak_villages as usize, "village"),
+            some(u.peak_towns as usize, "town"),
+            some(u.sanitation_built as usize, "time"),
+            s.yearly.iter().map(|y| y.filth_mean).sum::<f32>() / years,
+            100.0 * s.yearly.iter().map(|y| y.sanitation_mean).sum::<f32>() / years
+        );
+    }
+    if world.cfg.writing {
+        let w = &s.writing;
+        println!(
+            "Writing: {} recorded and {} lapsed; {} of {} for {:.0} food; land disputes ({} over estates, {} encroachments): {} over recorded holdings ({} upheld) and {} over unrecorded ({} upheld); {:.0} food of debt recovered and {:.0} paid in land tax",
+            some(w.titles_recorded as usize, "title"),
+            w.titles_lapsed,
+            some(w.sales as usize, "land sale"),
+            some(w.plots_sold as usize, "plot"),
+            w.sale_food,
+            w.estates_contested,
+            w.encroachments,
+            w.disputes_by_record,
+            w.upheld_by_record,
+            w.disputes_unrecorded,
+            w.upheld_unrecorded,
+            w.debt_recovered,
+            w.land_tax
+        );
+    }
+    if world.cfg.belief {
+        let b = &s.belief;
+        let held: std::collections::BTreeSet<u32> = world.population().map(|s| s.faith).filter(|&f| f != belief::NO_FAITH).collect();
+        println!(
+            "Belief: {} built, {} taken by the same faith and {} desecrated by another; {} held, {:.0} food sacrificed and {:.0} eaten at them; {} changed faith at home and {} through neighbours; {} by bands that left, {} from within and {} of the freed and outcast, {} still held; {} of other faiths leaned on, {} gave in; {} brokered by priests; {} set aside",
+            some(b.monuments_built as usize, "monument"),
+            b.monuments_captured,
+            b.desecrated,
+            some(b.rituals as usize, "rite"),
+            b.offerings,
+            b.feast_food,
+            b.conversions,
+            b.spread_abroad,
+            some(b.schisms as usize, "schism"),
+            some(b.reforms as usize, "reform"),
+            some(b.liberation_faiths as usize, "faith"),
+            some(held.len(), "faith"),
+            if b.persecutions == 1 { "1 person".to_string() } else { format!("{} people", b.persecutions) },
+            b.forced_conversions,
+            some(b.truces_brokered as usize, "truce"),
+            some(b.groves_set as usize, "sacred grove")
+        );
+    }
+    if world.cfg.warbands {
+        let w = &s.warbands;
+        println!(
+            "Warbands: {} formed, {} still together, {} at most in one; {} and {} over who leads; captains led {} and warbands carried off {:.0} food; {} a captain became chief, {} by beating the one before; a warband captain ruled in {:.0}% of the months tribes had a chief",
+            w.formed,
+            world.warbands.iter().filter(|b| b.ended.is_none()).count(),
+            some(w.peak_size as usize, "warrior"),
+            some(w.captain_successions as usize, "captain succession"),
+            some(w.internal_duels as usize, "duel"),
+            some(w.warband_raids as usize, "raid"),
+            w.warband_spoils,
+            some(w.warband_chiefs as usize, "time"),
+            w.warband_coups,
+            pct(w.warchief_months, w.chief_months)
+        );
+    }
+    if guilds::on(world) {
+        let g = &s.guilds;
+        let ([craft, scribal, merchant, _], members) = guilds::count(world);
+        println!(
+            "Guilds: {} formed ({craft} still active), {} ({scribal} still active) and {} ({merchant} still active), {} in them now; {:.0} paid in dues and {:.0} food given to their hungry; {}, {}; {} learned across borders within an order; {} hired, {} bought from bandits; {} of a house became chief; {} with bosses",
+            some(g.craft_formed as usize, "craft guild"),
+            some(g.scribal_formed as usize, "scribal order"),
+            some(g.merchant_formed as usize, "merchant house"),
+            if members == 1 { "1 person".to_string() } else { format!("{members} people") },
+            g.guild_dues,
+            g.aid,
+            some(g.strikes as usize, "strike"),
+            some(g.migrations as usize, "walkout"),
+            some(g.order_shares as usize, "craft"),
+            some(g.guards_hired as usize, "guard"),
+            some(g.house_passages as usize, "safe passage"),
+            some(g.patrician_chiefs as usize, "head"),
+            some(g.boss_clashes as usize, "clash").replace("clashs", "clashes")
+        );
+    }
+    if world.cfg.bondage {
+        let b = &s.bondage;
+        println!(
+            "Bondage: {} enslaved in war, {} bound for debt, {} who sold themselves and {} held for a fine; {} taken, who bore {} born free; {} between slaves, and {} born into bondage; {} sold at home and {} abroad for {:.0} food",
+            b.enslaved_war,
+            b.debt_bound,
+            b.self_indentured,
+            b.penal_bound,
+            some(b.concubines_taken as usize, "concubine"),
+            if b.concubine_births == 1 { "1 child".to_string() } else { format!("{} children", b.concubine_births) },
+            some(b.slave_marriages as usize, "marriage"),
+            if b.born_bound == 1 { "1 child".to_string() } else { format!("{} children", b.born_bound) },
+            b.sold_home,
+            b.sold_abroad,
+            b.sale_food
+        );
+        println!(
+            "  Freed: {} who worked off what they owed, {} set free by their holder and {} on his death as the mother of his child; {} got away home and {} into the wild, {} were caught; {}, {} of them won, {} by founding a tribe, {} dead",
+            b.freed_debt,
+            b.freed_manumitted,
+            b.freed_widowed,
+            b.escapes_home,
+            b.escapes_wild,
+            b.escapes_caught,
+            some(b.revolts as usize, "revolt"),
+            b.revolts_won,
+            b.revolts_freed_tribes,
+            b.revolt_deaths
+        );
+    }
+    if world.cfg.tongues {
+        let t = &s.tongues;
+        println!(
+            "Tongues: {} took up their tribe's tongue and {} of foreign speech grew up with it; {} left over their speech; {}, {} of them won; {} went over to their chief's tongue and {} took up another than the one they came from",
+            if t.assimilated == 1 { "1 person".to_string() } else { format!("{} people", t.assimilated) },
+            if t.raised_in_majority == 1 { "1 child".to_string() } else { format!("{} children", t.raised_in_majority) },
+            if t.ethnic_splits == 1 { "1 people".to_string() } else { format!("{} peoples", t.ethnic_splits) },
+            some(t.uprisings as usize, "uprising"),
+            t.uprisings_won,
+            some(t.language_shifts as usize, "tribe"),
+            some(t.revivals as usize, "new tribe")
+        );
+    }
+    if world.cfg.trade {
+        let t = &s.trade;
+        println!(
+            "Trade: {} to barter ({} abroad, {} at a market) and {} of gifts, tribute or slaves; {:.0} food paid for {} goods and {:.0} wool, {:.0} food lost on the way; at most {} and {} at once, {} with a track or better now; {} took the long way round, {} were called off and {} went escorted; {} caught sickness on the way",
+            some(t.trips as usize, "trip"),
+            t.abroad,
+            t.at_market,
+            some(t.shipments as usize, "shipment"),
+            t.food_traded,
+            t.goods_traded,
+            t.wool_traded,
+            t.food_lost,
+            some(t.markets_peak as usize, "market"),
+            some(t.roads_peak as usize, "road parcel"),
+            some(t.tracks_active as usize, "parcel"),
+            t.detours,
+            t.halted,
+            t.escorted,
+            if t.disease_carried == 1 { "1 person".to_string() } else { format!("{} people", t.disease_carried) }
+        );
+    }
+    if guilds::on(world) {
+        let g = &s.guilds;
+        let (coin, coin_tribes) = guilds::money(world);
+        println!(
+            "Money: {:.0} coin minted, {:.0} changed hands, {:.0} taken by force, {:.0} buried with the heirless; {} by merchant houses, {:.0} profit; {:.0} lent and {:.0} never repaid; {coin:.0} in circulation now, among {}",
+            g.coin_minted,
+            g.coin_traded,
+            g.coin_looted,
+            g.coin_buried,
+            some(g.arbitrage_trips as usize, "trading journey"),
+            g.arbitrage_profit,
+            g.lent,
+            g.bad_debts,
+            some(coin_tribes as usize, "tribe")
+        );
+    }
+    if world.cfg.bandits {
+        let b = &s.bandits;
+        println!(
+            "Bandits: {} formed, {} still active, {} at most at once; recruits: {} for want of land, {} after a failed harvest, {} thieves; {} paid ({:.0} food); {}, {} won, {} dead, {:.0} food and {} goods looted; {} cleared, {} to clear one failed; {} bought ({:.0} food); bosses sheltered bands {} and took {:.0} food, {} over the road; {} settled on land, {} took over villages",
+            some(b.bands_formed as usize, "band"),
+            bandit_bands(world).count(),
+            b.bands_peak,
+            b.recruits_landless,
+            b.recruits_failed_harvest,
+            b.recruits_thieves,
+            some(b.tolls_paid as usize, "toll"),
+            b.toll_food,
+            some(b.ambushes as usize, "ambush").replace("ambushs", "ambushes"),
+            b.ambushes_won,
+            b.ambush_deaths,
+            b.loot_food,
+            b.loot_goods,
+            some(b.cleared as usize, "hideout"),
+            some(b.clear_failed as usize, "attempt"),
+            some(b.safe_conducts as usize, "safe-conduct"),
+            b.safe_conduct_food,
+            some(b.boss_shelters as usize, "time"),
+            b.boss_cut,
+            some(b.boss_fights as usize, "turf fight"),
+            b.settled,
+            b.takeovers
+        );
+    }
+    if world.cfg.terrain {
+        println!("{}", terrain_line(world));
+    }
+    if mining::on(world) {
+        println!("{}", mining_line(world));
+    }
+    if steel::on(world) {
+        println!("{}", arms_line(world));
+    }
+    if tools::on(world) {
+        println!("{}", tools_line(world));
+    }
+    if world.cfg.turf {
+        let t = &s.turf;
+        println!(
+            "Turf wars: {} fights, {} of them between tribes, {} won by whoever began it; {} bosses killed, {} bowed to the winner and brought {} people; {} who paid changed hands; {} others died",
+            t.fights, t.abroad, t.won, t.killed, t.bowed, t.swallowed, t.taken, t.fallen
+        );
+    }
+    let lives: Vec<String> = PAST
+        .iter()
+        .map(|&(label, of)| {
+            let (n, kids) = family_size(std::slice::from_ref(world), of);
+            format!("{label} {kids:.2} ({n:.0} people)")
+        })
+        .collect();
+    println!("Children who grew up, for people who reached {SETTLED_AGE}: {}", lives.join(", "));
+    print_violence(world);
+}
+
+/// Attacks and killings over grudges, and the feuds they grew into.
+fn print_violence(world: &World) {
+    let s = &world.stats;
+    let bands = ["mild", "middling", "harsh"];
+    let by_band: Vec<String> = (0..3)
+        .filter(|&b| s.adult_months[b] > 0)
+        .map(|b| {
+            format!(
+                "{} in {} tribes ({:.1} and {:.2} a year per 100 adults)",
+                s.killings[b],
+                bands[b],
+                thefts_per_100(s.attacks_at_home[b], s.adult_months[b]),
+                thefts_per_100(s.killings[b], s.adult_months[b])
+            )
+        })
+        .collect();
+    println!(
+        "Attacks over a grudge: {} inside tribes, {} across borders; {} of them were revenge for blood",
+        s.attacks_at_home.iter().sum::<u32>(),
+        s.attacks_abroad,
+        s.vengeance
+    );
+    println!(
+        "Killed in them: {}, and {} across borders; nobody was ever blamed for {}",
+        by_band.join(", "),
+        s.killings_abroad,
+        s.unsolved
+    );
+    let feuds: Vec<_> = world.feuds.iter().filter(|f| f.answered()).collect();
+    if !feuds.is_empty() {
+        let n = feuds.len() as f32;
+        let years = feuds.iter().map(|f| f.ended.map_or(world.month, |e| e.0) - f.started).sum::<u32>() as f32 / 12.0 / n;
+        let deaths: Vec<u32> = feuds.iter().map(|f| f.deaths.iter().sum()).collect();
+        let ended = |how: fn(FeudEnd) -> bool| feuds.iter().filter(|f| f.ended.is_some_and(|e| how(e.1))).count();
+        let rate = |chief: usize| {
+            let began = feuds.iter().filter(|f| f.chiefless != (chief == 1)).count();
+            began as f32 / (s.chief_months[chief].max(1) as f32 / 12.0 / 1000.0)
+        };
+        println!(
+            "Feuds: {} acts of revenge were answered and became one, lasting {years:.1} years and costing {:.1} lives on average (most: {}); {} between tribes",
+            feuds.len(),
+            deaths.iter().sum::<u32>() as f32 / n,
+            deaths.iter().max().unwrap_or(&0),
+            feuds.iter().filter(|f| f.tribes[0] != f.tribes[1]).count()
+        );
+        println!(
+            "They ended by a shared boss {}, by blood money {}, by moving apart {}, by being forgotten {}; begun per 1,000 adults a year {:.2} under a chief, {:.2} without one",
+            ended(|e| matches!(e, FeudEnd::Settled(_))),
+            ended(|e| e == FeudEnd::Paid),
+            ended(|e| e == FeudEnd::Apart),
+            ended(|e| e == FeudEnd::Faded),
+            rate(1),
+            rate(0)
+        );
+    }
+    println!("To get out of a feud, {} families moved camp and {} left their tribe", s.feud_moves, s.feud_splits);
+    let lives: Vec<String> = TEMPERS
+        .iter()
+        .map(|&(label, of)| {
+            let (n, kids) = family_size(std::slice::from_ref(world), of);
+            format!("{label} {kids:.2} ({n:.0} people)")
+        })
+        .collect();
+    println!("Children who grew up, by whether they ever attacked anyone: {}", lives.join(", "));
+}
+
+const TEMPERS: [Past; 2] = [("never", |s| s.attacks == 0), ("did", |s| s.attacks > 0)];
+
+/// Age in years by which most people have had their children. Families are
+/// compared only among those who reached it, since a long life gives more
+/// time both to steal and to raise children.
+const SETTLED_AGE: u32 = 45;
+
+/// A label and who it covers.
+type Past = (&'static str, fn(&Sim) -> bool);
+
+const PAST: [Past; 3] = [
+    ("never stole", |s| s.thefts == 0),
+    ("stole unpunished", |s| s.thefts > 0 && s.convictions == 0),
+    ("stole and were convicted", |s| s.thefts > 0 && s.convictions > 0),
+];
+
+/// How many people of a kind died past `SETTLED_AGE`, and how many of their
+/// children grew up on average.
+fn family_size(worlds: &[World], of: fn(&Sim) -> bool) -> (f32, f32) {
+    let (mut people, mut grown) = (0u32, 0usize);
+    for w in worlds {
+        for s in w.sims.iter().filter(|s| !s.alive && s.age >= SETTLED_AGE * 12 && of(s)) {
+            people += 1;
+            grown += s.children.iter().filter(|&&c| w.sim(c).is_adult()).count();
+        }
+    }
+    (people as f32, grown as f32 / people.max(1) as f32)
 }
 
 fn methods_in(worlds: &[World]) -> Vec<ElectionMethod> {
@@ -434,7 +2121,7 @@ fn methods_in(worlds: &[World]) -> Vec<ElectionMethod> {
 
 fn short(t: Trait) -> &'static str {
     match t {
-        Trait::FoodSkill => "food",
+        Trait::Intelligence => "intel",
         Trait::Attractiveness => "attr",
         Trait::Libido => "libido",
         Trait::Strength => "str",
@@ -452,10 +2139,16 @@ fn short(t: Trait) -> &'static str {
     }
 }
 
+/// How many of the customs there are to tell of: the last is on rank.
+fn customs_held(hierarchy: bool) -> usize {
+    if hierarchy { culture::COUNT } else { culture::HIERARCHY }
+}
+
 /// Yearly time series for every run, for analysis in Python, R, a spreadsheet...
 pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
-    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,strength_ratio,polygynous_men,unmarried_men")?;
-    for name in culture::NAMES {
+    write!(out, "election,seed,year,population,tribes,food_store,policy,techs,hungry,well_fed,crowding,strength_ratio,polygynous_men,unmarried_men,farmed,farmers,seed_quality,big_game,small_game,plants,moves,camps,large_in_several,work,food_per_head,density,restraint_rich,restraint_poor,from_restrained,from_unrestrained,guard,poached,food_sparse,hungry_sparse,stock_sparse,food_crowded,hungry_crowded,stock_crowded")?;
+    let held = customs_held(worlds.iter().any(|w| w.cfg.hierarchy));
+    for name in &culture::NAMES[..held] {
         write!(out, ",{name}")?;
     }
     for t in Trait::ALL {
@@ -465,12 +2158,50 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     for k in 1..=founders {
         write!(out, ",line_{k},ancestry_{k}")?;
     }
+    for name in ["herded", "milked", "herders", "goats", "cattle", "nourished", "stature", "sick_deaths", "epidemic_deaths", "lactase", "lactase_herders"] {
+        write!(out, ",{name}")?;
+    }
+    for name in skills::NAMES {
+        write!(out, ",skill_{name}")?;
+    }
+    write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini,priests,monuments,scribes,records_mean,titled_plots,untitled_plots,villages,towns,filth_mean,sanitation_mean,warbands,warband_warriors,warchiefs,slaves,indentured,concubines,minority_share,mixed_tribes,assimilated,ethnic_splits,markets,roads,trade_trips,bandit_bands,bandits_pop,area_km2,density_km2,pop_island,pop_river,boat_adults,bridges,mills")?;
+    let coined = worlds.iter().any(|w| w.cfg.guilds);
+    if coined {
+        write!(out, ",craft_guilds,scribal_orders,merchant_houses,guild_members,coin,coin_tribes")?;
+    }
+    let mined = worlds.iter().any(|w| w.cfg.mining);
+    if mined {
+        write!(out, ",active_mines,copper_mined,tin_mined,iron_mined,silver_mined,salt_mined,mine_deaths")?;
+    }
+    let mounted = worlds.iter().any(|w| w.cfg.horses);
+    if mounted {
+        write!(out, ",horses,chariots")?;
+    }
+    let ranked = worlds.iter().any(|w| w.cfg.hierarchy);
+    if ranked {
+        write!(out, ",noble_houses,nobles,mean_hierarchy,egalitarian_tribes,aristocratic_tribes")?;
+    }
+    let steeled = worlds.iter().any(|w| w.cfg.steel);
+    if steeled {
+        write!(out, ",copper_forged,bronze_forged,iron_forged,steel_forged,copper_held,bronze_held,iron_held,steel_held,armed")?;
+    }
+    let tooled = worlds.iter().any(|w| w.cfg.metal_tools);
+    if tooled {
+        for t in tools::TIERS {
+            write!(out, ",{0}_tools_forged,{0}_tools_held", t.name)?;
+        }
+        write!(out, ",tooled_farmers,tooled_miners")?;
+    }
+    let shady = worlds.iter().any(|w| w.cfg.murder || w.cfg.kidnapping || w.cfg.gambling || w.cfg.prostitution || w.cfg.slavers);
+    if shady {
+        write!(out, ",murders,kidnapped,hostages,staked,gaming_houses,company_workers,slaver_guilds,tolls,smuggled,hired_bands,embezzled,taverns,evenings,feasts,tavern_loans,owed_to_taverns")?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
             write!(
                 out,
-                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
+                "{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
                 w.cfg.election.name(),
                 w.seed,
                 y.year,
@@ -484,9 +2215,33 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 y.crowding,
                 y.strength_ratio,
                 y.polygynous_men,
-                y.unmarried_men
+                y.unmarried_men,
+                y.farmed,
+                y.farmers,
+                y.seed,
+                y.stocks[0],
+                y.stocks[1],
+                y.stocks[2],
+                y.moves,
+                y.camps,
+                y.spread,
+                y.work,
+                y.food,
+                y.density,
+                y.restraint_rich,
+                y.restraint_poor,
+                y.from_restrained,
+                y.from_unrestrained,
+                y.guard,
+                y.poached,
+                y.by_land[0][0],
+                y.by_land[0][1],
+                y.by_land[0][2],
+                y.by_land[1][0],
+                y.by_land[1][1],
+                y.by_land[1][2]
             )?;
-            for v in y.customs {
+            for v in &y.customs[..held] {
                 write!(out, ",{v:.3}")?;
             }
             for m in y.trait_means {
@@ -495,6 +2250,49 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             for k in 0..founders {
                 let (line, blood) = y.founder_shares.get(k).copied().unwrap_or((0.0, 0.0));
                 write!(out, ",{line:.3},{blood:.3}")?;
+            }
+            write!(out, ",{:.3},{:.3},{:.3},{:.1},{:.1},{:.3},{:.3},{},{},{:.3},{:.3}", y.herded, y.milked, y.herders, y.herds[0], y.herds[1], y.nourished, y.stature, y.sick_deaths, y.epidemic_deaths, y.lactase, y.lactase_herders)?;
+            for v in y.skills {
+                write!(out, ",{v:.3}")?;
+            }
+            write!(out, ",{:.3},{},{:.3}", y.soil, y.resting, y.roots)?;
+            write!(out, ",{:.3},{:.3},{},{},{},{:.3}", y.surplus_mean, y.surplus_max, y.chiefdoms, y.smiths, y.fighters, y.gini)?;
+            write!(out, ",{},{}", y.priests, y.monuments)?;
+            write!(out, ",{},{:.3},{},{}", y.scribes, y.records_mean, y.titled_plots, y.untitled_plots)?;
+            write!(out, ",{},{},{:.3},{:.3}", y.villages, y.towns, y.filth_mean, y.sanitation_mean)?;
+            write!(out, ",{},{},{}", y.warbands, y.warband_warriors, y.warchiefs)?;
+            write!(out, ",{},{},{}", y.slaves, y.indentured, y.concubines)?;
+            write!(out, ",{:.3},{},{},{}", y.minority_share, y.mixed_tribes, y.assimilated, y.ethnic_splits)?;
+            write!(out, ",{},{},{},{},{}", y.markets, y.roads, y.trade_trips, y.bandit_bands, y.bandits_pop)?;
+            write!(out, ",{:.1},{:.3},{},{},{}", y.area_km2, y.density_km2, y.pop_island, y.pop_river, y.boat_adults)?;
+            write!(out, ",{},{}", y.bridges, y.mills)?;
+            if coined {
+                write!(out, ",{},{},{},{},{:.3},{}", y.craft_guilds, y.scribal_orders, y.merchant_houses, y.guild_members, y.coin, y.coin_tribes)?;
+            }
+            if mined {
+                write!(out, ",{},{:.2},{:.2},{:.2},{:.2},{:.2},{}", y.active_mines, y.copper_mined, y.tin_mined, y.iron_mined, y.silver_mined, y.salt_mined, y.mine_deaths)?;
+            }
+            if mounted {
+                write!(out, ",{:.1},{}", y.herds[herds::HORSES], y.chariots)?;
+            }
+            if ranked {
+                write!(out, ",{},{},{:.3},{},{}", y.noble_houses, y.nobles, y.mean_hierarchy, y.egalitarian_tribes, y.aristocratic_tribes)?;
+            }
+            if steeled {
+                for n in y.metal_forged.iter().chain(&y.metal_held) {
+                    write!(out, ",{n}")?;
+                }
+                write!(out, ",{:.3}", y.armed)?;
+            }
+            if tooled {
+                for (forged, held) in y.tools_forged.iter().zip(y.tools_held) {
+                    write!(out, ",{forged},{held}")?;
+                }
+                write!(out, ",{:.3},{:.3}", y.tooled[0], y.tooled[1])?;
+            }
+            if shady {
+                write!(out, ",{},{},{},{:.1},{},{},{}", y.murders, y.kidnapped, y.hostages, y.staked, y.gaming_houses, y.company_workers, y.slaver_guilds)?;
+                write!(out, ",{:.1},{},{},{:.1},{},{},{},{:.1},{:.1}", y.tolls, y.smuggled, y.hired_bands, y.embezzled, y.taverns, y.evenings, y.feasts, y.tavern_loans, y.owed_to_taverns)?;
             }
             writeln!(out)?;
         }
@@ -514,7 +2312,7 @@ fn print_founders(world: &World) {
     }
     println!("Living in its line of tribes, share of everyone's ancestry, and the customs it started with:");
     for (f, (line, blood)) in world.founders.iter().zip(world.founder_shares()) {
-        let customs: Vec<String> = culture::NAMES.iter().zip(f.customs).map(|(n, v)| format!("{n} {v:.2}")).collect();
+        let customs: Vec<String> = culture::NAMES[..customs_held(world.cfg.hierarchy)].iter().zip(f.customs).map(|(n, v)| format!("{n} {v:.2}")).collect();
         println!("{:<13} {:<10} line {:>3.0}%  ancestry {:>3.0}%  {}", f.name, f.family, 100.0 * line, 100.0 * blood, customs.join("  "));
     }
 }
@@ -564,7 +2362,7 @@ fn print_winners(worlds: &[World]) {
         let (line, blood) = (correlate(value, |x| x.0), correlate(value, |x| x.1));
         println!("{name:<20}{line:>+9.2}{}{blood:>+9.2}{}", mark(line), mark(blood));
     };
-    for (k, name) in culture::NAMES.iter().enumerate() {
+    for (k, name) in culture::NAMES[..customs_held(worlds.iter().any(|w| w.cfg.hierarchy))].iter().enumerate() {
         row(name, &|f| f.customs[k]);
     }
     for t in Trait::ALL {
@@ -612,7 +2410,7 @@ fn print_lineage(world: &World) {
     println!(
         "Tribes ever: {}; living {}, died out {}, conquered {}, wiped out {}. Branches cut off: {} (taking {} tribes with them)",
         lineage.len(),
-        world.tribes.len(),
+        world.landed().count(),
         died,
         conquered,
         world.stats.tribes_wiped_out,
@@ -650,6 +2448,7 @@ impl Tree<'_> {
                 let how = match how {
                     Ending::DiedOut => "died out".to_string(),
                     Ending::Conquered(by) => format!("conquered by {}", name(by)),
+                    Ending::Joined(by) => format!("joined {}", name(by)),
                     Ending::WipedOut(by) => format!("wiped out by {}", name(by)),
                 };
                 format!("{how} in year {}", m / 12)

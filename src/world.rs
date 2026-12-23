@@ -1,12 +1,14 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
-use crate::genes::{Genome, Trait};
-use crate::names::Language;
+use crate::genes::{self, Genome, Trait};
+use crate::names::{self, Language};
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sex, Sim, SimId, ages};
-use crate::land::{Land, NO_OWNER};
-use crate::tech::{self, Tech};
-use crate::{culture, exchange, food, intertribal, life, politics};
+use crate::violence;
+use crate::land::{self, Land, NO_OWNER, Outfit};
+use crate::tech;
+use crate::guard;
+use crate::{ancestors, bandits, belief, bondage, brewing, camp, court, crime, culture, diet, disease, dunning, exchange, farm, food, guilds, herds, intertribal, kidnap, life, mercenaries, mining, murder, nobility, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -14,12 +16,36 @@ use rand_chacha::ChaCha8Rng;
 
 /// One founding tribe per corner of the land at most.
 pub const MAX_FOUNDING_TRIBES: usize = 4;
+const WILD_STREAM: u64 = 0x5eed_1a4d;
+const DISEASE_STREAM: u64 = 0x5eed_111e;
+const LACTASE_STREAM: u64 = 0x5eed_3111;
+const DIET_STREAM: u64 = 0x5eed_d1e7;
+const RESTRAINT_STREAM: u64 = 0x5eed_2e57;
+const ANCESTOR_STREAM: u64 = 0x5eed_dead;
+const HERD_STREAM: u64 = 0x5eed_4e2d;
+const SPECIALIST_STREAM: u64 = 0x5eed_5bec;
+const BELIEF_STREAM: u64 = 0x5eed_be11;
+const WRITING_STREAM: u64 = 0x5eed_c1a9;
+const URBAN_STREAM: u64 = 0x5eed_c17e;
+const ADVANCED_STREAM: u64 = 0x5eed_ad7c;
+const WARBAND_STREAM: u64 = 0x5eed_ba2d;
+const BONDAGE_STREAM: u64 = 0x5eed_b0bd;
+const CASTE_STREAM: u64 = 0x5eed_ca57;
+const TONGUE_STREAM: u64 = 0x5eed_70e5;
+const TRADE_STREAM: u64 = 0x5eed_72ad;
+const TERRAIN_STREAM: u64 = 0x5eed_7e44;
+const GUILD_STREAM: u64 = 0x5eed_901d;
+const MINING_STREAM: u64 = 0x5eed_c0b7;
+const HORSES_STREAM: u64 = 0x5eed_4025;
+const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
+const TOOLS_STREAM: u64 = 0x5eed_7001;
+const VICE_STREAM: u64 = 0x5eed_71ce;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     /// Carrying capacity of the whole biome in an average year.
     pub capacity: f32,
-    /// The land is a `grid` x `grid` square of parcels.
+    /// The land is `grid` x `grid` parcels.
     pub grid: usize,
     pub founding_tribes: u32,
     /// Founding sims in each founding tribe.
@@ -30,9 +56,146 @@ pub struct Config {
     /// Force a distribution policy instead of letting the chief decide.
     pub forced_policy: Option<Policy>,
     pub challenges: bool,
+    /// Whether people steal (see `crime`).
+    pub crime: bool,
     pub mutation_rate: f64,
     /// Fraction of the communal food store that rots each month.
     pub spoilage: f32,
+    /// Whether farming can be invented.
+    pub farming: bool,
+    /// How many of the founding tribes arrive as farmers, with fields, seed and
+    /// grain (see `farm::start_farming`). Needs farming.
+    pub farming_tribes: u32,
+    /// Whether wild food shrinks with use (see `wild`).
+    pub depletion: bool,
+    /// Whether tribes camp on one parcel and walk from it (see `camp`).
+    pub camps: bool,
+    /// Whether people stop when they have enough, and what follows (see `rest`).
+    pub restraint: bool,
+    /// Whether people train for war in their free time and can invent/build
+    /// labor-intensive war gear (see `rest`, `tech`).
+    pub war_prep: bool,
+    /// Whether controlled fire can be invented (see `wild`).
+    pub fire: bool,
+    /// Whether animals can be tamed and herded (see `herds`).
+    pub husbandry: bool,
+    /// Whether it matters how rich food is, and not just how much (see `diet`).
+    pub nutrition: bool,
+    /// Whether people fall ill (see `disease`).
+    pub disease: bool,
+    /// Whether adults who can digest milk get more out of it (see `herds`).
+    pub lactase: bool,
+    /// Whether cropping wears out the soil (see `farm`).
+    pub soil: bool,
+    /// Whether practice makes people better at their work (see `skills`).
+    pub skills: bool,
+    /// Whether the dead matter to the living (see `ancestors`).
+    pub ancestors: bool,
+    /// Whether big tribes hold together less well, every leader has a favourite
+    /// to be the next chief, and those who don't get theirs may leave (see `heirs`).
+    pub breakups: bool,
+    /// Whether a band too small to go on may join a neighbour.
+    pub joining: bool,
+    /// Whether exiles nobody takes in live on in the wild (see `outcasts`). Needs camps.
+    pub outcasts: bool,
+    /// Whether people steal together (see `crews`). Needs crime.
+    pub crews: bool,
+    /// Whether heads of networks order thefts and live off others (see `bosses`). Needs crews.
+    pub bosses: bool,
+    /// Whether people band together against a boss (see `crackdown`). Needs bosses.
+    pub crackdowns: bool,
+    /// Whether gangs fight each other (see `turf`). Needs bosses.
+    pub turf: bool,
+    /// Whether tribes pay stronger ones for peace (see `tribute`).
+    pub tributaries: bool,
+    /// Whether chiefs need a surplus to lead, rank passes to children, and some
+    /// people live by a craft or by arms (see `specialists`).
+    pub specialists: bool,
+    /// Whether people hold faiths, with taboos, rites, priests and monuments
+    /// (see `belief`).
+    pub belief: bool,
+    /// Whether writing can be invented, and what follows from it: scribes,
+    /// ledgers and titles to land (see `writing`).
+    pub writing: bool,
+    /// Whether camps grow into villages and towns, with what crowding does for
+    /// ideas and sickness, and drains against the waste (see `urban`). Needs camps.
+    pub urbanisation: bool,
+    /// Whether pottery, irrigation, the plow, masonry, the wheel, the calendar,
+    /// physic and ironworking can be invented (see `tech::Tech::is_advanced`).
+    pub advanced_tech: bool,
+    /// Whether fighters swear themselves to captains, and what follows (see
+    /// `warbands`).
+    pub warbands: bool,
+    /// Whether people can be owned, or bound by a debt or a fine, with what
+    /// follows for work, families and peace (see `bondage`). Without it a raid's
+    /// captives are bound for ten years, and that is all.
+    pub bondage: bool,
+    /// Whether the learned crafts (see `tech::Tech::is_learned`) stay with a few,
+    /// who pass them on to apprentices, instead of spreading like any other.
+    pub castes: bool,
+    /// Whether everyone has a mother tongue, which conquered people keep for a
+    /// while and may break away over (see `tongue`).
+    pub tongues: bool,
+    /// Whether camps barter, over roads that their feet wear into the land, and
+    /// whoever carries anything abroad has to walk there (see `trade`). Needs camps.
+    pub trade: bool,
+    /// Whether outcasts and people with nothing to lose lie in wait along the
+    /// roads (see `bandits`). Needs trade and outcasts.
+    pub bandits: bool,
+    /// Whether the map is one of hexes with seas, rivers, mountains and so on
+    /// (see `terrain`), or of plain squares; and whether boats can be invented.
+    pub terrain: bool,
+    /// Whether coins can be invented, prices differ from market to market, and
+    /// craftsmen, scribes and merchants band together (see `guilds`). Needs trade.
+    pub guilds: bool,
+    /// Whether there is ore and salt in the ground, which metal, coins and a store
+    /// that keeps are made from, and what digging it takes (see `mining`). Needs
+    /// terrain, fire and wild food that runs out.
+    pub mining: bool,
+    /// Whether horses can be tamed, to ride, to carry and to draw chariots (see
+    /// `herds`). Needs husbandry.
+    pub horses: bool,
+    /// Whether peoples differ in how far some are born above others, and what
+    /// follows: noble houses here, and tribes of equals there (see `nobility`).
+    /// Needs specialists.
+    pub hierarchy: bool,
+    /// Whether iron starts out worse than bronze, but cheaper, and is only bettered
+    /// once someone works out steel (see `steel`). Needs mining and advanced
+    /// techniques.
+    pub steel: bool,
+    /// Whether people work with tools of metal that wear out, and what follows for
+    /// fields, mines and building (see `tools`), instead of being the better for
+    /// knowing iron. Needs mining.
+    pub metal_tools: bool,
+    /// Whether worn-out metal is melted down, and poor ore is still dug once the best
+    /// of a mine is gone (see `mining`), so that metal never runs out. Needs mining.
+    pub lasting_metal: bool,
+    /// Whether some kill in secret for what they stand to gain, or pay someone to
+    /// (see `murder`). Needs crime.
+    pub murder: bool,
+    /// Whether gangs and bandits carry people off for a ransom, or to sell them
+    /// (see `kidnap`). Needs crime.
+    pub kidnapping: bool,
+    /// Whether people play for stakes, some can't stop, and gaming houses live off
+    /// them (see `vice`). Needs crime.
+    pub gambling: bool,
+    /// Whether grown people in want sell their company in villages and towns, and
+    /// taverns are brothels as well (see `vice`). Needs crime.
+    pub prostitution: bool,
+    /// Whether there are guilds that buy, hunt and sell slaves (see `slavers`).
+    /// Needs bondage and guilds.
+    pub slavers: bool,
+    /// Whether chiefs take a toll of the trade over their land, and some smuggle past
+    /// them (see `tolls`). Needs trade.
+    pub tolls: bool,
+    /// Whether bandits, outcasts and gangs can be paid to fight in other people's
+    /// wars (see `mercenaries`). Needs crews.
+    pub mercenaries: bool,
+    /// Whether those at a chief's court steal from them (see `court`). Needs crime.
+    pub embezzlement: bool,
+    /// Whether people brew beer and drink it in taverns (see `taverns`). Comes to
+    /// nothing without advanced techniques.
+    pub brewing: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -45,8 +208,16 @@ pub struct Tribe {
     pub founding: Option<(u32, usize)>,
     /// Living members, including the unborn.
     pub members: Vec<SimId>,
-    /// This year's carrying capacity of the tribe's land.
+    /// How many people the wild food on the tribe's land feeds this year.
     pub territory: f32,
+    /// Share of its foraging time the tribe gives to watching its land.
+    pub guard: f32,
+    /// Camp heads who have set aside enough of the chief's word to leave.
+    pub breakaway: Vec<SimId>,
+    /// The camp whose walking times apply to what is being worked out now.
+    pub camp: usize,
+    /// What an hour of work has brought in lately from each wild source.
+    pub returns: [f32; wild::SOURCES],
     /// How a successor is picked when a chief dies and leaves an heir.
     pub election: ElectionMethod,
     pub chief: Option<SimId>,
@@ -63,6 +234,43 @@ pub struct Tribe {
     /// Group solidarity (Ibn Khaldun's asabiyyah), 0..1, measured each month
     /// from the tribe's social structure (see `social::cohesion`).
     pub cohesion: f32,
+    /// The chief someone new took over from last month, if the tribe has yet
+    /// to show whether it follows them (see `heirs`).
+    pub replaced: Option<SimId>,
+    /// Set for a band of outcasts, which holds no land: its `cells` are only
+    /// the ground it uses.
+    pub outcast: Option<crate::outcasts::Outcast>,
+    /// Where a band of outcasts that lives off the roads hides, and what it gets
+    /// up to there; and until when one that was driven off lies low (see `bandits`).
+    pub hideout: Option<bandits::Hideout>,
+    pub lying_low: u32,
+    /// Until when people talk of how well this band of outcasts lives.
+    pub fed_until: u32,
+    /// Food put by per person, averaged over about a year, and whether the
+    /// tribe lives under a chief (see `specialists`).
+    pub surplus: f32,
+    pub chiefdom: bool,
+    /// Months in a row that a chief with no lasting hold on the tribe has had
+    /// too little put by.
+    pub lean_months: u16,
+    /// The tribe it pays tribute to (see `tribute`).
+    pub pays_to: Option<crate::tribute::Bond>,
+    /// The faith most of its adults hold (0 for none), and the parcels sacred to
+    /// it that they keep off, both as of the start of the tribe's month; and the
+    /// month until which their last rite binds them, and the faith it was held
+    /// in (see `belief`).
+    pub faith: u32,
+    pub groves: Vec<usize>,
+    pub rite_until: u32,
+    pub rite_faith: u32,
+    /// How complete and up to date the tribe's written records are, 0 to 1
+    /// (see `writing`). Bands that split off start without any.
+    pub records: f32,
+    /// Copper, tin, iron, silver and salt the tribe has put by, by
+    /// `mining::Deposit`; and whether it had salt enough for its food this month
+    /// (see `mining`).
+    pub resources: mining::Ores,
+    pub salted: bool,
     /// The tribe's own small language, which its names are made from.
     pub language: Language,
     /// The tribe's customs (see `culture`). A daughter tribe starts with the
@@ -79,6 +287,162 @@ pub struct Tribe {
     pub mean_kin_preference: f32,
 }
 
+impl Config {
+    /// The least a test needs: one tribe of twenty on a small map, which may
+    /// farm and use fire, with everything else switched off.
+    #[cfg(test)]
+    pub(crate) fn bare() -> Self {
+        Config {
+            capacity: 100.0,
+            grid: 4,
+            founding_tribes: 1,
+            starting_population: 20,
+            years: 0,
+            election: ElectionMethod::Tournament,
+            forced_policy: None,
+            challenges: false,
+            crime: false,
+            mutation_rate: 0.01,
+            spoilage: 0.05,
+            farming: true,
+            farming_tribes: 0,
+            depletion: false,
+            camps: false,
+            restraint: false,
+            war_prep: false,
+            fire: true,
+            husbandry: false,
+            nutrition: false,
+            disease: false,
+            lactase: false,
+            soil: false,
+            skills: false,
+            ancestors: false,
+            breakups: false,
+            joining: false,
+            outcasts: false,
+            crews: false,
+            bosses: false,
+            crackdowns: false,
+            turf: false,
+            tributaries: false,
+            specialists: false,
+            belief: false,
+            writing: false,
+            urbanisation: false,
+            advanced_tech: false,
+            warbands: false,
+            bondage: false,
+            castes: false,
+            tongues: false,
+            trade: false,
+            bandits: false,
+            terrain: false,
+            guilds: false,
+            mining: false,
+            horses: false,
+            hierarchy: false,
+            steel: false,
+            metal_tools: false,
+            lasting_metal: false,
+            murder: false,
+            kidnapping: false,
+            gambling: false,
+            prostitution: false,
+            slavers: false,
+            tolls: false,
+            mercenaries: false,
+            embezzlement: false,
+            brewing: false,
+        }
+    }
+}
+
+impl Config {
+    /// The usual world on a map of plain squares, which many tests lay out by hand,
+    /// with no horses on all those plains and nobody born above anyone else.
+    #[cfg(test)]
+    pub(crate) fn flat() -> Self {
+        Config { terrain: false, grid: 12, horses: false, hierarchy: false, ..Config::default() }
+    }
+
+    /// The same without any of what goes on in the shadows, or in taverns: worlds as
+    /// they were before there was any.
+    #[cfg(test)]
+    pub(crate) fn lawful(self) -> Self {
+        Config { murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, tolls: false, mercenaries: false, embezzlement: false, brewing: false, ..self }
+    }
+}
+
+/// The usual world.
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            capacity: 675.0,
+            grid: 18,
+            founding_tribes: 4,
+            starting_population: 20,
+            years: 100,
+            election: ElectionMethod::Tournament,
+            forced_policy: None,
+            challenges: true,
+            crime: true,
+            mutation_rate: 0.01,
+            spoilage: 0.05,
+            farming: true,
+            farming_tribes: 0,
+            depletion: true,
+            camps: true,
+            restraint: true,
+            war_prep: true,
+            fire: true,
+            husbandry: true,
+            nutrition: true,
+            disease: true,
+            lactase: true,
+            skills: true,
+            soil: true,
+            ancestors: true,
+            breakups: true,
+            joining: true,
+            outcasts: true,
+            crews: true,
+            bosses: true,
+            crackdowns: true,
+            turf: true,
+            tributaries: true,
+            specialists: true,
+            belief: true,
+            writing: true,
+            urbanisation: true,
+            advanced_tech: true,
+            warbands: true,
+            bondage: true,
+            castes: true,
+            tongues: true,
+            trade: true,
+            bandits: true,
+            terrain: true,
+            guilds: true,
+            mining: true,
+            horses: true,
+            hierarchy: true,
+            steel: true,
+            metal_tools: true,
+            lasting_metal: true,
+            murder: true,
+            kidnapping: true,
+            gambling: true,
+            prostitution: true,
+            slavers: true,
+            tolls: true,
+            mercenaries: true,
+            embezzlement: true,
+            brewing: true,
+        }
+    }
+}
+
 impl Tribe {
     pub fn new(id: u32, election: ElectionMethod) -> Self {
         Tribe {
@@ -88,6 +452,10 @@ impl Tribe {
             founding: None,
             members: Vec::new(),
             territory: 0.0,
+            guard: 0.0,
+            breakaway: Vec::new(),
+            camp: camp::NO_CAMP,
+            returns: [1.0; wild::SOURCES],
             election,
             chief: None,
             chief_since: 0,
@@ -97,6 +465,22 @@ impl Tribe {
             seat_heir: None,
             alliances: Vec::new(),
             cohesion: 0.5,
+            replaced: None,
+            outcast: None,
+            hideout: None,
+            lying_low: 0,
+            fed_until: 0,
+            surplus: 0.0,
+            chiefdom: false,
+            lean_months: 0,
+            pays_to: None,
+            faith: belief::NO_FAITH,
+            groves: Vec::new(),
+            rite_until: 0,
+            rite_faith: belief::NO_FAITH,
+            records: 0.0,
+            resources: mining::NO_ORE,
+            salted: false,
             language: Language::default(),
             customs: Default::default(),
             standing: Default::default(),
@@ -110,6 +494,16 @@ impl Tribe {
 pub struct YearSnapshot {
     pub year: u32,
     pub population: usize,
+    /// Square kilometres the tribes hold, and people to each of them; the living
+    /// who camp on an island and by a river, adults who know how to build boats,
+    /// and the bridges and water mills that stand. All 0 where terrain is off.
+    pub area_km2: f32,
+    pub density_km2: f32,
+    pub pop_island: u32,
+    pub pop_river: u32,
+    pub boat_adults: u32,
+    pub bridges: u32,
+    pub mills: u32,
     pub tribes: usize,
     pub food_store: f32,
     /// Policy of the largest tribe.
@@ -117,6 +511,59 @@ pub struct YearSnapshot {
     pub trait_means: [f32; Trait::COUNT],
     /// Each founding tribe's share of the living, by tribe line and by ancestry (see `World::founder_shares`).
     pub founder_shares: Vec<(f32, f32)>,
+    /// Share of the year's food that was farmed, and of adults working fields.
+    pub farmed: f32,
+    pub farmers: f32,
+    /// Camp moves this year, per tribe.
+    pub moves: f32,
+    /// Camps per tribe, and share of tribes of 50 or more with several.
+    pub camps: f32,
+    pub spread: f32,
+    /// Share of the month adults worked at foraging, food per person per
+    /// month, and people per unit of capacity of the land held.
+    pub work: f32,
+    pub food: f32,
+    pub density: f32,
+    /// Restraint of tribes on better and on poorer land than average, and
+    /// fights and conquests so far lost by the more and the less restrained.
+    pub restraint_rich: f32,
+    pub restraint_poor: f32,
+    /// Share of foraging time on watch, averaged over people, and of the
+    /// year's wild food taken on other tribes' land.
+    pub guard: f32,
+    pub poached: f32,
+    /// Food per person-month, share of adults hungry, and wild food left, in
+    /// tribes with much land per person and with little.
+    pub by_land: [[f32; 3]; 2],
+    pub from_restrained: u32,
+    pub from_unrestrained: u32,
+    /// Animals of each kind kept, share of the year's food from them and that
+    /// was their milk, and of adults in households with a herd.
+    pub herds: herds::Herd,
+    pub herded: f32,
+    pub milked: f32,
+    /// Share of people born able to drink milk all their lives, and of those in
+    /// households with a herd.
+    pub lactase: f32,
+    pub lactase_herders: f32,
+    /// How skilled adults are at each kind of work, on average.
+    pub skills: crate::skills::Skills,
+    /// Mean condition of the soil in fields, and plots of old fields at rest.
+    pub soil: f32,
+    pub resting: u32,
+    /// How deep people's roots go in the ground they camp on, on average.
+    pub roots: f32,
+    pub herders: f32,
+    /// Deaths of everyday sickness and in epidemics so far. How well people's diets keep them, and how tall adults grew, next to
+    /// people who never lacked good food.
+    pub sick_deaths: u32,
+    pub epidemic_deaths: u32,
+    pub nourished: f32,
+    pub stature: f32,
+    /// Quality of the seed in the fields, per plot; 0 with no fields.
+    pub seed: f32,
+    /// How full each wild source is on land that tribes hold.
+    pub stocks: [f32; wild::SOURCES],
     /// Techniques known per adult, on average.
     pub techs: f32,
     /// Share of adults in food debt, and share with full reserves, averaged over the year's months.
@@ -131,6 +578,118 @@ pub struct YearSnapshot {
     /// Share of married men with more than one wife, and of adult men with none.
     pub polygynous_men: f32,
     pub unmarried_men: f32,
+    /// Food put by per person: the mean over tribes weighted by people, and the
+    /// most of any tribe. How many tribes have enough of it for a chief.
+    pub surplus_mean: f32,
+    pub surplus_max: f32,
+    pub chiefdoms: u32,
+    /// People living by a craft, and by arms.
+    pub smiths: u32,
+    pub fighters: u32,
+    /// And by leading rites; and finished monuments still standing.
+    pub priests: u32,
+    pub monuments: u32,
+    /// People living by keeping records, how complete those are (the mean over
+    /// tribes weighted by people), and plots held with and without a title.
+    pub scribes: u32,
+    pub records_mean: f32,
+    pub titled_plots: u32,
+    pub untitled_plots: u32,
+    /// How unequally food is held inside tribes, 0 to 1, weighted by people.
+    pub gini: f32,
+    /// Villages and towns; and the waste where people live, in person-months,
+    /// and how far they have the drains they need, 0 to 1, for the average
+    /// person in a tribe with land (see `urban`).
+    pub villages: u32,
+    pub towns: u32,
+    pub filth_mean: f32,
+    pub sanitation_mean: f32,
+    /// Warbands, the people sworn to them, and tribes whose chief leads one.
+    pub warbands: u32,
+    pub warband_warriors: u32,
+    pub warchiefs: u32,
+    /// People owned, people working off a debt or a fine, and women kept as
+    /// concubines, who count among the owned too (see `bondage`).
+    pub slaves: u32,
+    pub indentured: u32,
+    pub concubines: u32,
+    /// Share of the people of tribes with land whose mother tongue is not their
+    /// tribe's, tribes where that is a tenth of them or more; and so far, people
+    /// who took up their tribe's tongue and peoples who left over theirs. All 0
+    /// without tongues.
+    pub minority_share: f32,
+    pub mixed_tribes: u32,
+    pub assimilated: u32,
+    pub ethnic_splits: u32,
+    /// Markets this month, parcels with a road, and journeys to barter so far
+    /// (see `trade`); and bands living off the roads and the people in them
+    /// (see `bandits`). All 0 when those are off.
+    pub markets: u32,
+    pub roads: u32,
+    pub trade_trips: u32,
+    pub bandit_bands: u32,
+    pub bandits_pop: u32,
+    /// Craft guilds, orders of scribes and merchant houses, the people in them,
+    /// the coin people and guilds hold, and tribes that use it (see `guilds`).
+    pub craft_guilds: u32,
+    pub scribal_orders: u32,
+    pub merchant_houses: u32,
+    pub guild_members: u32,
+    pub coin: f32,
+    pub coin_tribes: u32,
+    /// Mines worked this month; ore and salt dug so far, and deaths in the
+    /// mines so far (see `mining`). All 0 without mining.
+    pub active_mines: u32,
+    pub copper_mined: f32,
+    pub tin_mined: f32,
+    pub iron_mined: f32,
+    pub silver_mined: f32,
+    pub salt_mined: f32,
+    pub mine_deaths: u32,
+    /// Chariots people have (the horses are in `herds`). Then the noble houses there
+    /// are and the living who belong to one, the custom of rank averaged over
+    /// tribes, and how many hold all equal or go by blood (see `nobility`). All 0
+    /// where there are no horses, or no views on rank.
+    pub chariots: u32,
+    pub noble_houses: u32,
+    pub nobles: u32,
+    pub mean_hierarchy: f32,
+    pub egalitarian_tribes: u32,
+    pub aristocratic_tribes: u32,
+    /// Weapons of each of `steel::METALS` made over the run so far, and held now,
+    /// and the share of the grown-ups who hold any.
+    pub metal_forged: [u32; 4],
+    pub metal_held: [u32; 4],
+    pub armed: f32,
+    /// Sets of metal tools made so far and held now, by tier (see `tools`), and the
+    /// share of farming households, and of miners, with any at hand.
+    pub tools_forged: tools::PerTier,
+    pub tools_held: tools::PerTier,
+    pub tooled: [f32; 2],
+    /// Murders and kidnappings so far, people held for a ransom now, food's worth
+    /// staked at games so far, houses kept for games, and people who sell their
+    /// company.
+    pub murders: u32,
+    pub kidnapped: u32,
+    pub hostages: u32,
+    pub staked: f32,
+    pub gaming_houses: u32,
+    pub company_workers: u32,
+    pub slaver_guilds: u32,
+    /// So far: food's worth taken in tolls, journeys that smuggled past one, times a
+    /// band was hired to fight, and food's worth stolen from chiefs by their court.
+    pub tolls: f32,
+    pub smuggled: u32,
+    pub hired_bands: u32,
+    pub embezzled: f32,
+    /// Taverns now, and evenings spent in them so far.
+    pub taverns: u32,
+    pub evenings: u32,
+    /// Feasts and food lent by those who keep taverns so far, and what they are owed
+    /// now.
+    pub feasts: u32,
+    pub tavern_loans: f32,
+    pub owed_to_taverns: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -196,6 +755,57 @@ pub struct Stats {
     /// Food lent from network stores, and lost to defaults.
     pub lent: f32,
     pub defaulted: f32,
+    /// Adult-months and thefts, by how harshly the tribe punishes: mild, middling, harsh.
+    pub adult_months: [u32; 3],
+    pub thefts: [u32; 3],
+    /// Thefts of food from a store, the food taken, and thefts of artifacts.
+    pub food_thefts: u32,
+    pub food_stolen: f32,
+    /// Of those, grain from a household's granary.
+    pub grain_thefts: u32,
+    pub grain_stolen: f32,
+    /// And crops cut in the field before the harvest.
+    pub crop_thefts: u32,
+    pub crops_stolen: f32,
+    /// Attacks over a grudge inside a tribe and the lives they took, by how
+    /// harshly the tribe punishes; and across tribes.
+    pub attacks_at_home: [u32; 3],
+    pub killings: [u32; 3],
+    pub attacks_abroad: u32,
+    pub killings_abroad: u32,
+    /// Those attacks that were revenge for blood, and killings nobody was
+    /// ever accused of.
+    pub vengeance: u32,
+    /// Families that moved camp, and that left the tribe, to get out of a feud.
+    pub feud_moves: u32,
+    pub feud_splits: u32,
+    pub unsolved: u32,
+    /// Adult-months in tribes without and with a chief.
+    pub chief_months: [u64; 2],
+    pub goods_thefts: u32,
+    /// Thefts someone saw, and of those, the ones they kept quiet about.
+    pub thefts_seen: u32,
+    pub thefts_hushed_up: u32,
+    /// Accusations, those against someone innocent, and who judged them.
+    pub accusations: u32,
+    pub false_accusations: u32,
+    pub judged_by_patron: u32,
+    pub judged_by_chief: u32,
+    pub without_judge: u32,
+    /// Times a stronger victim without a judge took back what they had lost.
+    pub taken_back: u32,
+    pub convictions: u32,
+    pub wrongful_convictions: u32,
+    /// Sentences beyond paying back, and the food paid back.
+    pub beatings: u32,
+    pub cast_out: u32,
+    pub exiled: u32,
+    pub executions: u32,
+    pub wrongful_executions: u32,
+    pub restitution: f32,
+    /// Exiles another tribe took in, and those who died alone.
+    pub exiles_taken_in: u32,
+    pub exiles_lost: u32,
     /// Marriages that allied two factions.
     pub alliances_formed: u32,
     /// Factions that left to found their own tribe.
@@ -236,6 +846,82 @@ pub struct Stats {
     pub challenges_thrown_out: u32,
     /// New tribes founded by challengers thrown out at the chief level.
     pub exile_tribes: u32,
+    /// Successions with a rival who had backing to the last.
+    pub contested_successions: u32,
+    /// New chiefs whom some refused, leaving to found a new tribe, and leaders
+    /// and households from other networks drawn along with them.
+    pub chiefs_refused: u32,
+    pub drawn_away: u32,
+    /// Failing bands that joined a neighbour, and their people.
+    pub bands_joined: u32,
+    pub joiners: u32,
+    /// Exiles who went into the wild, and those who chose to go with them.
+    pub cast_out_alone: u32,
+    pub shared_exile: u32,
+    /// Person-months lived as outcasts, and what became of them: lost to the
+    /// wild, caught by whoever held the land, bands that met, people let in
+    /// somewhere, of those at home, and bands that became a people.
+    pub outcast_months: u32,
+    pub lost_in_the_wild: u32,
+    pub outcasts_caught: u32,
+    pub bands_met: u32,
+    pub outcasts_let_in: u32,
+    pub outcasts_home: u32,
+    pub outcasts_settled: u32,
+    /// Thefts by more than one, those who took part, and the food they took.
+    pub crew_jobs: u32,
+    pub crew_hands: u32,
+    pub crew_food: f32,
+    /// Person-months spent in a crew, and members who took its leader for patron.
+    pub crew_months: u32,
+    pub crew_sworn: u32,
+    /// Convicts who named their mates or kept quiet, and trials where the judge
+    /// was one of the crew.
+    pub crews_betrayed: u32,
+    pub kept_silent: u32,
+    pub looked_away: u32,
+    /// Outcasts' thefts from the tribes: tried, caught, killed over it, food taken.
+    pub prowls: u32,
+    pub prowlers_caught: u32,
+    pub prowlers_killed: u32,
+    pub prowl_food: f32,
+    /// People who ran off to live with outcasts.
+    pub ran_off: u32,
+    /// What bosses got up to.
+    pub bosses: crate::bosses::Tally,
+    pub crackdowns: crate::crackdown::Tally,
+    pub turf: crate::turf::Tally,
+    pub tribute: crate::tribute::Tally,
+    pub specialists: crate::specialists::Tally,
+    pub belief: crate::belief::Tally,
+    pub writing: crate::writing::Tally,
+    pub urban: crate::urban::Tally,
+    pub warbands: crate::warbands::Tally,
+    pub bondage: crate::bondage::Tally,
+    pub tongues: tongue::Tally,
+    pub trade: trade::Tally,
+    pub bandits: bandits::Tally,
+    pub terrain: crate::terrain::Tally,
+    pub guilds: guilds::Tally,
+    pub mining: mining::Tally,
+    pub steel: steel::Tally,
+    /// What came of horses, and of rank by blood (see `herds`, `nobility`).
+    pub nobility: nobility::Tally,
+    /// Metal tools made, worn out and sold (see `tools`).
+    pub tools: tools::Tally,
+    /// Murders for gain, people carried off, vices and the slavers' trade.
+    pub murder: murder::Tally,
+    pub kidnap: kidnap::Tally,
+    pub vice: vice::Tally,
+    pub slavers: slavers::Tally,
+    /// Tolls and smugglers, bands for hire, and thieves at court.
+    pub tolls: tolls::Tally,
+    pub mercenaries: mercenaries::Tally,
+    pub court: court::Tally,
+    pub taverns: taverns::Tally,
+    pub brewing: brewing::Tally,
+    pub tabs: tabs::Tally,
+    pub dunning: dunning::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -292,12 +978,136 @@ pub struct Stats {
     pub most_wives: u32,
     /// Sim-months spent tinkering, inventions per technique, and the year each was first invented.
     pub tinkering: u32,
-    pub inventions: [u32; Tech::COUNT],
+    pub inventions: tech::PerTech<u32>,
     /// For each technique, its first invention: (year, inventor, tribe).
-    pub first_invented: [Option<(u32, String, String)>; Tech::COUNT],
+    pub first_invented: tech::PerTech<Option<(u32, String, String)>>,
     /// Techniques taught, by bond (see `tech::Bond`), and picked up by children from parents.
     pub taught: [u32; 4],
     pub child_learned: u32,
+    /// Learned crafts that apprentices took over from a master.
+    pub apprenticeships: u32,
+    /// Techniques picked up by working a household's fields.
+    pub field_learned: u32,
+    /// Food foraged and harvested over the run, plots cleared and inherited,
+    /// and the first tribe to sow a field, with the year.
+    pub foraged: f64,
+    /// Months camps have spent on poor and on rich land, moves made from each,
+    /// and food left behind for want of hands to carry it.
+    pub camp_months: [u32; 2],
+    pub camp_moves: [u32; 2],
+    pub left_behind: f64,
+    /// Months of foraging time the adults have taken, and adult months.
+    pub worked: f64,
+    pub adult_turns: u64,
+    /// Trips onto a neighbour's land, those let in, caught and killed, and
+    /// food brought back.
+    pub poach_trips: u32,
+    pub let_in: u32,
+    pub poachers_caught: u32,
+    pub poachers_killed: u32,
+    pub poached: f64,
+    /// For tribes with much land per person and with little: person-months,
+    /// food brought in, adults hungry and adult-months, and wild food left.
+    pub by_land: [[f64; 5]; 2],
+    /// Share of their time adults had free after foraging and farming, and how
+    /// much went into heavy war crafting and training for war (overall, and for
+    /// farmers vs foragers).
+    pub free_time: f64,
+    pub craft_time: f64,
+    pub train_time: f64,
+    pub farmer_turns: u64,
+    pub farmer_free: f64,
+    pub farmer_craft: f64,
+    pub farmer_train: f64,
+    pub farmer_fort: f64,
+    pub farmer_heavy: u64,
+    pub forager_turns: u64,
+    pub forager_free: f64,
+    pub forager_craft: f64,
+    pub forager_train: f64,
+    pub forager_fort: f64,
+    pub forager_heavy: u64,
+    /// Work-months spent on camp palisades, and battles where defenders had a
+    /// half-built or better palisade and won.
+    pub fort_time: f64,
+    pub fort_battles: u32,
+    pub fort_defender_wins: u32,
+    /// Heavy war gear completed over the run: shields, armor, bronze and iron weapons.
+    pub heavy_built: [u32; 4],
+    /// Land fights and conquests where one side farmed more: [more_farming_won, less_farming_won].
+    pub farm_war: [u32; 2],
+    /// All battles (raids, land fights, conquests) where farmer share differed by >= 20%:
+    /// [more_farming_won, less_farming_won].
+    pub farm_battles: [u32; 2],
+    /// Equal-numbered combat power sum in those battles: [more_farming_avg_power, less_farming_avg_power].
+    pub farm_power: [f64; 2],
+    /// Parcels won in fights and tribes conquered, by whether the losers were
+    /// the more restrained.
+    pub from_restrained: u32,
+    pub from_unrestrained: u32,
+    /// Times a camp split, and times one joined another.
+    pub camp_partings: u32,
+    pub camp_joinings: u32,
+    /// Months in which a camp stayed only for its dead; food that went into
+    /// graves; parcels taken from people with a claim to them, and won back.
+    pub stayed_by_graves: u32,
+    pub grave_goods: f64,
+    pub homeland_lost: u32,
+    pub homeland_won: u32,
+    /// Judgments a camp head defied, defiance beaten down, and camps that left.
+    pub judgments_defied: u32,
+    pub defiance_crushed: u32,
+    pub camps_left: u32,
+    /// Controlled burns set, and of those the ones that escaped to a neighbour.
+    pub fires_set: u32,
+    pub fires_escaped: u32,
+    /// Food taken from each wild source, and wild grain stored.
+    pub wild_food: [f64; wild::SOURCES],
+    pub wild_grain: f64,
+    pub crops: f64,
+    /// Grain sown, and times someone was given better seed.
+    pub seed_sown: f64,
+    pub seed_gifts: u32,
+    /// Animals slaughtered and lost for want of pasture, and the meat and milk, by kind.
+    pub slaughtered: [f64; herds::SPECIES],
+    pub starved_animals: [f64; herds::SPECIES],
+    pub meat: [f64; herds::SPECIES],
+    pub milk: [f64; herds::SPECIES],
+    /// The part of that milk that only those who can drink it fresh got.
+    pub fresh_milk: f64,
+    /// Time spent on each kind of work, and that times the skill of who did it.
+    /// Plots households had at sowing time, over the years, and how many of them they gave up for better
+    /// ground elsewhere: without dung, and with it.
+    pub plots_planned: [u32; 2],
+    pub plots_moved: [u32; 2],
+    pub practice: [(f64, f64); crate::skills::COUNT],
+    /// Times a healer from outside the household was paid.
+    pub healers_paid: u32,
+    /// Crops that dung added, and garments' worth of wool shorn.
+    pub manured: f64,
+    pub wool: f64,
+    pub woollens: u32,
+    /// Herds started by taming wild animals or with a gift, and those that
+    /// passed to an heir; and the first tribe to keep one, with the year.
+    pub herds_tamed: u32,
+    pub herds_given: u32,
+    pub herds_inherited: u32,
+    /// Animals stolen from their own people, and driven off in raids, with how
+    /// many raids brought some home.
+    pub animal_thefts: u32,
+    /// How people fared by how they got their food (see `diet`).
+    pub ways: [diet::Way; diet::WAYS],
+    pub animals_stolen: f32,
+    pub animals_raided: [f64; herds::SPECIES],
+    pub herd_raids: u32,
+    /// Months spent by camps that only forage, have a few fields, get over half
+    /// their food from fields, or have more than a month of meat on the hoof,
+    /// and how often they moved.
+    pub camp_kinds: [(u32, u32); 4],
+    pub first_herd: Option<(u32, String)>,
+    pub plots_cleared: u32,
+    pub plots_inherited: u32,
+    pub first_farm: Option<(u32, String)>,
     /// Artifacts made over the run, and units worn out with use.
     pub goods_built: u32,
     pub goods_worn: u32,
@@ -308,6 +1118,10 @@ pub struct Stats {
     /// Artifacts commissioned from craftsmen, and food paid to them in wages.
     pub commissions: u32,
     pub commission_wages: f32,
+    /// Heavy war artifacts commissioned by patrons for themselves and for
+    /// clients, and food paid from patrons' stores for them.
+    pub heavy_commissions: [u32; 2],
+    pub heavy_commission_food: f32,
     /// Gift partnerships formed across tribes, broken by a refusal to help,
     /// and the times (and food) a partner fed someone hungry.
     pub gift_partnerships: u32,
@@ -335,11 +1149,93 @@ pub struct Founder {
     pub trait_means: [f32; Trait::COUNT],
 }
 
+/// What sort of moment a chronicle event records, for filtering the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChronicleKind {
+    Leadership,
+    /// Killings, executions and exile inside a tribe.
+    Blood,
+    /// Vendettas, and how they ended.
+    Feud,
+    /// Inventions and other firsts.
+    Discovery,
+    /// Tribes founded, split and ended.
+    Tribe,
+    War,
+    /// Epidemics.
+    Sickness,
+}
+
+impl ChronicleKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            ChronicleKind::Leadership => "Chiefs",
+            ChronicleKind::Blood => "Killings",
+            ChronicleKind::Feud => "Feuds",
+            ChronicleKind::Discovery => "Discoveries",
+            ChronicleKind::Tribe => "Peoples",
+            ChronicleKind::War => "War",
+            ChronicleKind::Sickness => "Sickness",
+        }
+    }
+}
+
+/// What a tribe attacks another for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Aim {
+    Raid,
+    Land,
+    Conquest,
+}
+
+/// Where a battle was fought, for the map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Battle {
+    pub aim: Aim,
+    /// The parcel the attackers set out from, and the one they fell on.
+    pub from: usize,
+    pub at: usize,
+    pub against: u32,
+    pub won: bool,
+}
+
+/// One notable moment of the run.
+#[derive(Clone, Debug)]
+pub struct ChronicleEvent {
+    pub month: u32,
+    pub kind: ChronicleKind,
+    /// How much it matters: 3 shaped the world, 2 a tribe, 1 a
+    /// family, and 0 is only counted.
+    pub rank: u8,
+    /// The tribe it belongs to.
+    pub tribe: u32,
+    /// What happened. People and tribes appear as `{p12}` and `{t3}` (see
+    /// `person` and `people`), never by name: many share one.
+    pub text: String,
+    /// Those who fell, when a fight cost several lives.
+    pub fallen: Vec<SimId>,
+    /// The feud it was part of (an index into `World::feuds`).
+    pub feud: Option<usize>,
+    /// The battle it tells of, if it is known where that was.
+    pub battle: Option<Battle>,
+}
+
+/// How a chronicle text refers to someone, and to a tribe.
+pub fn person(id: SimId) -> String {
+    format!("{{p{id}}}")
+}
+
+pub fn people(tribe: u32) -> String {
+    format!("{{t{tribe}}}")
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum Ending {
     DiedOut,
     /// Conquered by this tribe: its land and any survivors taken over.
     Conquered(u32),
+    /// Too few to go on, they joined this tribe.
+    Joined(u32),
     /// Killed to the last member in a raid by this tribe.
     WipedOut(u32),
 }
@@ -358,12 +1254,85 @@ pub struct Branch {
     pub peak: usize,
     /// When it ended (month), and how.
     pub ended: Option<(u32, Ending)>,
+    /// People at the end of each year it lived through, from its first.
+    pub history: Vec<u32>,
 }
 
 pub struct World {
     pub cfg: Config,
     pub seed: u64,
     pub rng: ChaCha8Rng,
+    /// Draws for the restraint custom, kept apart from the rest.
+    pub restraint_rng: ChaCha8Rng,
+    /// Draws for taming and herding, so that a run is the same with and
+    /// without them until someone invents it.
+    pub herd_rng: ChaCha8Rng,
+    /// Draws for taking people on as specialists, kept apart in the same way.
+    pub specialist_rng: ChaCha8Rng,
+    /// Draws for the taste for rich food, kept apart in the same way.
+    pub diet_rng: ChaCha8Rng,
+    /// And for views on the dead.
+    pub ancestor_rng: ChaCha8Rng,
+    /// And for everything about faiths.
+    pub belief_rng: ChaCha8Rng,
+    /// And for writing, and quarrels over land.
+    pub writing_rng: ChaCha8Rng,
+    /// And for working out how to keep settlements clean.
+    pub urban_rng: ChaCha8Rng,
+    /// And for working out the advanced techniques.
+    pub advanced_rng: ChaCha8Rng,
+    /// And for everything warbands decide among themselves.
+    pub warband_rng: ChaCha8Rng,
+    /// And for who is bound, sold, freed or runs away.
+    pub bondage_rng: ChaCha8Rng,
+    /// And for who is taken on as an apprentice, and what comes of it.
+    pub caste_rng: ChaCha8Rng,
+    /// And for everything about who speaks what.
+    pub tongue_rng: ChaCha8Rng,
+    /// And for barter, roads and those who lie in wait along them.
+    pub trade_rng: ChaCha8Rng,
+    /// And for the lie of the land.
+    pub terrain_rng: ChaCha8Rng,
+    /// And for working out coins, and everything guilds and merchants decide.
+    pub guild_rng: ChaCha8Rng,
+    /// And for what lies in the ground, who learns to use it, and who dies getting it out.
+    pub mining_rng: ChaCha8Rng,
+    /// And for whoever tames, rides, trades and fights with horses.
+    pub horses_rng: ChaCha8Rng,
+    /// And for views on rank, and everything noble houses do.
+    pub nobility_rng: ChaCha8Rng,
+    /// And for who gets metal tools, and when they wear out or are carried off.
+    pub tools_rng: ChaCha8Rng,
+    /// And for murders, kidnappings, games and what else goes on after dark.
+    pub vice_rng: ChaCha8Rng,
+    /// Founding lines that have met across a strait.
+    met_at_sea: Vec<(usize, usize)>,
+    /// Where people met to barter this month, the stretches of road that were
+    /// travelled, and who met whom on those journeys.
+    pub markets: Vec<trade::Market>,
+    pub recent_routes: Vec<trade::RouteSegment>,
+    pub trade_contacts: Vec<(SimId, SimId)>,
+    /// Tolls and ambushes of the past year, oldest first.
+    pub recent_ambushes: Vec<bandits::AmbushEvent>,
+    /// How each family of languages was last spoken by a people of its own.
+    pub dialects: [Option<Language>; names::FAMILY_COUNT],
+    /// Everyone who is bound, in the order it happened to them.
+    pub bound: Vec<SimId>,
+    /// Land that has just passed to an heir, until it is settled whether anyone
+    /// contests it.
+    pub estates: Vec<writing::Estate>,
+    /// Every faith there has been. Faith `n` is at `n - 1`.
+    pub faiths: Vec<belief::FaithInfo>,
+    /// Until which month those of a faith remember that a tribe defiled what they
+    /// hold sacred, by faith and tribe.
+    pub holy_wrath: std::collections::BTreeMap<(u32, u32), u32>,
+    /// Draws for sickness, likewise; every sickness that has passed between
+    /// people, and each time one went around.
+    pub disease_rng: ChaCha8Rng,
+    /// Draws for who can drink milk, likewise.
+    pub lactase_rng: ChaCha8Rng,
+    pub strains: Vec<disease::Strain>,
+    pub outbreaks: Vec<disease::Outbreak>,
     pub sims: Vec<Sim>,
     /// The tribe being stepped. Stages operate on it; between steps it is an
     /// empty placeholder and every tribe lives in `tribes`.
@@ -375,27 +1344,129 @@ pub struct World {
     /// Tribes founded this month, added once every tribe has been stepped.
     pub new_tribes: Vec<Tribe>,
     pub next_tribe_id: u32,
+    /// People a chief drove out this month, with their old tribe's id.
+    pub exiles: Vec<(SimId, u32)>,
+    /// Specialists let go this month who may find a place in another tribe,
+    /// with the tribe they were let go in and what they did there.
+    pub(crate) seeking_work: Vec<(u32, SimId, specialists::Role)>,
     /// Every tribe ever founded, in order of founding.
     pub lineage: Vec<Branch>,
+    /// Bands of outcasts, by the people that drove them out.
+    pub strays: std::collections::HashMap<u32, u32>,
+    /// Every thieving crew there has been.
+    pub crews: Vec<crate::crews::Crew>,
+    /// Every warband there has been.
+    pub warbands: Vec<crate::warbands::Warband>,
+    /// Every guild, order and merchant house there has been.
+    pub guilds: Vec<guilds::Guild>,
+    /// People held for a ransom right now.
+    pub hostages: Vec<kidnap::Hostage>,
+    /// Every gaming house and tavern there has been.
+    pub houses: Vec<vice::House>,
+    /// About what each tribe's chief took in tolls over the last year, and what those
+    /// at court have had of a chief without anyone knowing.
+    pub toll_takings: std::collections::BTreeMap<u32, f32>,
+    pub skimmed: std::collections::BTreeMap<SimId, court::Skim>,
+    /// When each tribe last had a feast (see `brewing`), and what people owe those who
+    /// keep taverns (see `tabs`).
+    pub feasts: std::collections::BTreeMap<u32, u32>,
+    pub tabs: Vec<tabs::Tab>,
+    /// Every noble house there has been.
+    pub noble_houses: Vec<nobility::NobleHouse>,
+    /// What things go for at each market, next to what they usually do.
+    pub prices: std::collections::BTreeMap<usize, trade::Prices>,
     /// The founding tribes, and the year two of their lines first shared a border.
     pub founders: Vec<Founder>,
     pub first_contact: Option<u32>,
     pub month: u32,
     pub stats: Stats,
+    /// Notable events of the run, in the order they happened (see `report::write_chronicle`).
+    pub chronicle: Vec<ChronicleEvent>,
+    /// Blood feuds, in the order they began (see `violence`), and the one being
+    /// fought right now, with the side that struck.
+    pub feuds: Vec<violence::Feud>,
+    pub feud_now: Option<(usize, usize)>,
+    /// Every reign: the tribe, the chief, and the months it began and ended.
+    pub reigns: Vec<(u32, SimId, u32, Option<u32>)>,
+    /// Who held each parcel at the end of each year.
+    pub borders: Vec<Vec<u32>>,
+    /// (tribe, technique) pairs already chronicled as that tribe's first invention.
+    invented_by_tribe: std::collections::HashSet<(u32, usize)>,
+    /// Tribes whose first controlled burn has been chronicled.
+    burned_by_tribe: std::collections::HashSet<u32>,
+    /// Tribes whose first village and first town have been chronicled.
+    settled_by_tribe: std::collections::HashSet<(u32, urban::Tier)>,
     /// Scratch SimId -> position table, reused across stages to avoid
     /// rebuilding a hash map every month. Entries must be reset after use.
     pub index_scratch: Vec<u32>,
     /// Sums over this year's months of the share of adults hungry and well fed.
     year_hunger: (f32, f32),
+    /// Food foraged and harvested up to the last yearly record.
+    food_recorded: (f64, f64),
+    herds_recorded: (f64, f64),
+    /// Camp moves counted up to the last yearly snapshot.
+    moves_recorded: u32,
+    land_recorded: (f64, [[f64; 5]; 2]),
+    work_recorded: (f64, u64),
 }
 
 impl World {
     pub fn new(cfg: Config, seed: u64) -> Self {
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
-        let land = Land::new(cfg.grid.max(1), cfg.capacity, &mut rng);
+        let mut terrain_rng = ChaCha8Rng::seed_from_u64(seed ^ TERRAIN_STREAM);
+        let mut land = if cfg.terrain {
+            Land::with_terrain(cfg.grid.max(1), cfg.capacity, &mut rng, &mut terrain_rng)
+        } else {
+            Land::new(cfg.grid.max(1), cfg.capacity, &mut rng)
+        };
+        if cfg.depletion {
+            // Its own random numbers, so that the rest of the world starts out the same.
+            land.stock_wild(&mut ChaCha8Rng::seed_from_u64(seed ^ WILD_STREAM));
+        }
         let mut world = World {
             seed,
             rng,
+            restraint_rng: ChaCha8Rng::seed_from_u64(seed ^ RESTRAINT_STREAM),
+            herd_rng: ChaCha8Rng::seed_from_u64(seed ^ HERD_STREAM),
+            specialist_rng: ChaCha8Rng::seed_from_u64(seed ^ SPECIALIST_STREAM),
+            diet_rng: ChaCha8Rng::seed_from_u64(seed ^ DIET_STREAM),
+            ancestor_rng: ChaCha8Rng::seed_from_u64(seed ^ ANCESTOR_STREAM),
+            belief_rng: ChaCha8Rng::seed_from_u64(seed ^ BELIEF_STREAM),
+            writing_rng: ChaCha8Rng::seed_from_u64(seed ^ WRITING_STREAM),
+            urban_rng: ChaCha8Rng::seed_from_u64(seed ^ URBAN_STREAM),
+            advanced_rng: ChaCha8Rng::seed_from_u64(seed ^ ADVANCED_STREAM),
+            warband_rng: ChaCha8Rng::seed_from_u64(seed ^ WARBAND_STREAM),
+            bondage_rng: ChaCha8Rng::seed_from_u64(seed ^ BONDAGE_STREAM),
+            caste_rng: ChaCha8Rng::seed_from_u64(seed ^ CASTE_STREAM),
+            tongue_rng: ChaCha8Rng::seed_from_u64(seed ^ TONGUE_STREAM),
+            trade_rng: ChaCha8Rng::seed_from_u64(seed ^ TRADE_STREAM),
+            terrain_rng,
+            guild_rng: ChaCha8Rng::seed_from_u64(seed ^ GUILD_STREAM),
+            mining_rng: ChaCha8Rng::seed_from_u64(seed ^ MINING_STREAM),
+            horses_rng: ChaCha8Rng::seed_from_u64(seed ^ HORSES_STREAM),
+            nobility_rng: ChaCha8Rng::seed_from_u64(seed ^ NOBILITY_STREAM),
+            tools_rng: ChaCha8Rng::seed_from_u64(seed ^ TOOLS_STREAM),
+            vice_rng: ChaCha8Rng::seed_from_u64(seed ^ VICE_STREAM),
+            hostages: Vec::new(),
+            houses: Vec::new(),
+            toll_takings: Default::default(),
+            skimmed: Default::default(),
+            feasts: Default::default(),
+            tabs: Vec::new(),
+            met_at_sea: Vec::new(),
+            markets: Vec::new(),
+            recent_routes: Vec::new(),
+            trade_contacts: Vec::new(),
+            recent_ambushes: Vec::new(),
+            dialects: Default::default(),
+            bound: Vec::new(),
+            estates: Vec::new(),
+            faiths: Vec::new(),
+            holy_wrath: Default::default(),
+            disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
+            lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
+            strains: Vec::new(),
+            outbreaks: Vec::new(),
             sims: Vec::new(),
             tribe: Tribe::new(u32::MAX, cfg.election),
             tribes: Vec::new(),
@@ -403,16 +1474,38 @@ impl World {
             relations: HashMap::new(),
             new_tribes: Vec::new(),
             next_tribe_id: 1,
+            exiles: Vec::new(),
+            seeking_work: Vec::new(),
             lineage: Vec::new(),
+            strays: Default::default(),
+            crews: Vec::new(),
+            warbands: Vec::new(),
+            guilds: Vec::new(),
+            noble_houses: Vec::new(),
+            prices: Default::default(),
             founders: Vec::new(),
             first_contact: None,
             month: 0,
             stats: Stats::default(),
+            chronicle: Vec::new(),
+            feuds: Vec::new(),
+            feud_now: None,
+            borders: Vec::new(),
+            reigns: Vec::new(),
+            invented_by_tribe: Default::default(),
+            burned_by_tribe: Default::default(),
+            settled_by_tribe: Default::default(),
             index_scratch: Vec::new(),
             year_hunger: (0.0, 0.0),
+            food_recorded: (0.0, 0.0),
+            herds_recorded: (0.0, 0.0),
+            moves_recorded: 0,
+            land_recorded: (0.0, [[0.0; 5]; 2]),
+            work_recorded: (0.0, 0),
             cfg,
         };
-        let starts = world.starting_parcels();
+        mining::lay_down(&mut world);
+        let starts = world.land.starting_parcels((world.cfg.founding_tribes.max(1) as usize).min(MAX_FOUNDING_TRIBES));
         let mut founding = Vec::new();
         for (t, &start) in starts.iter().enumerate() {
             let mut tribe = world.found_tribe(t as u32, &founding);
@@ -422,11 +1515,12 @@ impl World {
         // Each settles enough land around its first parcel to feed itself with
         // room to spare, taking turns so that none is boxed in by the order.
         let wanted = world.cfg.starting_population as f32 * 1.5;
+        let bare = Outfit { boats: false, warm: false, farms: false };
         loop {
             let mut claimed = false;
             for tribe in &mut founding {
                 if world.land.capacity_of(&tribe.cells) < wanted
-                    && let Some(&next) = world.land.open_frontier(&tribe.cells).first()
+                    && let Some(&next) = world.land.open_frontier(&tribe.cells, bare).first()
                 {
                     world.claim(tribe, next);
                     claimed = true;
@@ -446,27 +1540,12 @@ impl World {
             world.record_founder(&tribe);
             world.tribes.push(tribe);
         }
-        world
-    }
-
-    /// Where the founding tribes start: a lone one on the most fertile parcel,
-    /// several each on the best parcel near a corner (two in opposite corners).
-    fn starting_parcels(&self) -> Vec<usize> {
-        let fertility = &self.land.fertility;
-        let best = |cells: &mut dyn Iterator<Item = usize>| cells.max_by(|&a, &b| fertility[a].total_cmp(&fertility[b]));
-        let side = self.cfg.grid.max(1);
-        let tribes = (self.cfg.founding_tribes.max(1) as usize).min(MAX_FOUNDING_TRIBES);
-        if tribes == 1 || side < 2 {
-            return best(&mut (0..self.land.len())).into_iter().collect();
+        if world.cfg.farming {
+            for t in 0..world.tribes.len().min(world.cfg.farming_tribes as usize) {
+                farm::start_farming(&mut world, t);
+            }
         }
-        let near = side.div_ceil(4).min(side / 2);
-        [(false, false), (true, true), (true, false), (false, true)][..tribes]
-            .iter()
-            .filter_map(|&(right, bottom)| {
-                let at = |far: bool, i: usize| if far { side - 1 - i } else { i };
-                best(&mut (0..near * near).map(|i| at(bottom, i / near) * side + at(right, i % near)))
-            })
-            .collect()
+        world
     }
 
     /// A founding tribe with random customs, a language family of its own and
@@ -475,14 +1554,41 @@ impl World {
         let mut tribe = Tribe::new(id, self.cfg.election);
         let taken: Vec<usize> = others.iter().map(|t| t.language.family).collect();
         tribe.language = Language::random_other(&taken, &mut self.rng);
-        tribe.customs = std::array::from_fn(|_| self.rng.gen_range(0.0..=1.0));
+        for v in &mut tribe.customs[..culture::RESTRAINT] {
+            *v = self.rng.gen_range(0.0..=1.0);
+        }
+        if self.cfg.restraint {
+            tribe.customs[culture::RESTRAINT] = self.restraint_rng.gen_range(0.0..=1.0);
+        }
+        if self.cfg.nutrition {
+            tribe.customs[culture::RICH_FOOD] = self.diet_rng.gen_range(0.0..=1.0);
+        }
+        if self.cfg.ancestors {
+            tribe.customs[culture::ANCESTORS] = self.ancestor_rng.gen_range(0.0..=1.0);
+        }
+        // Before their faith, which may teach something about it.
+        if self.cfg.bondage {
+            tribe.customs[culture::HEREDITARY] = self.bondage_rng.gen_range(0.0..=1.0);
+        }
+        if self.cfg.hierarchy {
+            tribe.customs[culture::HIERARCHY] = self.nobility_rng.gen_range(0.0..=1.0);
+        }
+        if self.cfg.belief {
+            for k in [culture::TABOO, culture::FAITH] {
+                tribe.customs[k] = self.belief_rng.gen_range(0.0..=1.0);
+            }
+            tribe.faith = belief::found(self, id, tribe.customs, None);
+        }
         tribe.name = self.name_tribe(&tribe.language);
+        tongue::remember(self, &tribe.language);
         // Founders are named in their tribe's language, so it stands in as the active tribe.
         std::mem::swap(&mut self.tribe, &mut tribe);
+        let lactase = self.lactase_rng.gen_range(0.0..genes::FOUNDING_LACTASE);
         for _ in 0..self.cfg.starting_population {
             let genome = Genome::founder(&mut self.rng);
             let sim = self.add_sim(genome, None, None, ages::ADULT);
             self.sims[sim as usize].ancestry[id as usize] = 1.0;
+            self.sims[sim as usize].lactase = std::array::from_fn(|_| self.lactase_rng.gen_bool(lactase));
             self.tribe.members.push(sim);
         }
         std::mem::swap(&mut self.tribe, &mut tribe);
@@ -526,17 +1632,91 @@ impl World {
         shares.into_iter().map(|(line, blood)| (line / n.max(1.0), blood / n.max(1.0))).collect()
     }
 
+    /// The tribe with an id, wherever it is right now.
+    fn tribe_by_id(&self, id: u32) -> Option<&Tribe> {
+        std::iter::once(&self.tribe).chain(&self.tribes).find(|t| t.id == id)
+    }
+
+    /// Ids of tribes holding parcels next to `cells`, which tribe `own` holds or
+    /// uses; and those across a strait, if either side has boats to cross it.
+    pub fn neighbouring_tribes(&self, cells: &[usize], own: u32) -> Vec<u32> {
+        let mut ids = self.land.neighbouring_tribes(cells, own);
+        if !self.cfg.terrain {
+            return ids;
+        }
+        let mut over_sea: Vec<u32> = cells.iter().flat_map(|&c| &self.land.sea_links[c]).map(|&(c, _)| self.land.owner[c]).collect();
+        over_sea.sort_unstable();
+        over_sea.dedup();
+        over_sea.retain(|&o| o != NO_OWNER && o != own && !ids.contains(&o));
+        if over_sea.is_empty() {
+            return ids;
+        }
+        let sails = |id: u32| self.tribe_by_id(id).is_some_and(|t| tech::sails(self, t));
+        let ours = sails(own);
+        ids.extend(over_sea.into_iter().filter(|&o| ours || sails(o)));
+        ids.sort_unstable();
+        ids
+    }
+
+    /// Whether people of tribe `a` can get to tribe `b`: on foot, or in boats of
+    /// their own. Both go by their places in `tribes`.
+    pub(crate) fn can_reach(&self, a: usize, b: usize) -> bool {
+        self.land.joined(&self.tribes[a].cells, &self.tribes[b].cells) || tech::has_boats(self, a)
+    }
+
+    /// Whether either can get to the other.
+    pub(crate) fn in_touch(&self, a: usize, b: usize) -> bool {
+        self.can_reach(a, b) || tech::has_boats(self, b)
+    }
+
+    /// Note founding lines that meet across a strait for the first time, one of
+    /// them on an island and the other on the mainland.
+    fn note_landfall(&mut self) {
+        if !self.cfg.terrain {
+            return;
+        }
+        let mut met = Vec::new();
+        for t in self.landed().filter(|t| !t.cells.is_empty() && t.cells.iter().all(|&c| self.land.is_island(c))) {
+            for other in self.neighbouring_tribes(&t.cells, t.id) {
+                let mainland = self.tribe_by_id(other).is_some_and(|o| o.cells.iter().any(|&c| !self.land.is_island(c)));
+                let (Some(x), Some(y)) = (self.root_of(t.id), self.root_of(other)) else { continue };
+                let pair = (x.min(y), x.max(y));
+                if x != y && mainland && !self.met_at_sea.contains(&pair) && met.iter().all(|m: &(_, _, _)| m.2 != pair) {
+                    met.push((t.id, other, pair));
+                }
+            }
+        }
+        for (islanders, others, pair) in met {
+            self.met_at_sea.push(pair);
+            self.stats.terrain.first_contacts += 1;
+            let first = self.stats.terrain.first_contact_year.is_none();
+            self.stats.terrain.first_contact_year.get_or_insert(self.month / 12);
+            let text = format!("Boats crossed the strait, and the {} of the island and the {} met", people(islanders), people(others));
+            self.chronicle(ChronicleKind::Discovery, if first { 3 } else { 2 }, islanders, text);
+        }
+    }
+
     /// Note the first year two founding lines hold land side by side.
     fn note_contact(&mut self) {
         if self.first_contact.is_some() || self.founders.len() < 2 {
             return;
         }
-        let met = self.tribes.iter().any(|t| {
+        let mut met: Option<(u32, u32)> = None;
+        for t in &self.tribes {
             let root = self.root_of(t.id);
-            self.land.neighbouring_tribes(&t.cells, t.id).into_iter().any(|o| self.root_of(o) != root)
-        });
-        if met {
+            if let Some(&other) = self
+                .neighbouring_tribes(&t.cells, t.id)
+                .iter()
+                .find(|&&o| self.root_of(o) != root)
+            {
+                met = Some((t.id, other));
+                break;
+            }
+        }
+        if let Some((a, b)) = met {
             self.first_contact = Some(self.month / 12);
+            let text = format!("The {} and the {} met: two founding lines on one border", people(a), people(b));
+            self.chronicle(ChronicleKind::Tribe, 3, a, text);
         }
     }
 
@@ -550,6 +1730,19 @@ impl World {
             }
         }
         language.tribe_name(&mut self.rng)
+    }
+
+    /// A family's language as it is spoken here: by the active tribe, or failing
+    /// that by the last people of its own.
+    pub fn dialect(&mut self, family: usize) -> Language {
+        // Between tribes' turns only a placeholder is active, and speaks nothing.
+        if self.tribe.id != u32::MAX && self.tribe.language.family == family {
+            return self.tribe.language.clone();
+        }
+        if self.dialects[family].is_none() {
+            self.dialects[family] = Some(Language::of_family(family, &mut self.tongue_rng));
+        }
+        self.dialects[family].clone().expect("just made")
     }
 
     pub fn claim(&mut self, tribe: &mut Tribe, cell: usize) {
@@ -574,15 +1767,40 @@ impl World {
         let id = self.sims.len() as SimId;
         let parents: Vec<&Sim> = [mother, father].into_iter().flatten().map(|p| &self.sims[p as usize]).collect();
         let mut traits = genome.phenotype();
-        let norms = culture::inherited(&parents, culture::of(&self.tribe), traits[Trait::Tradition], &mut self.rng);
+        let own = [
+            (&[culture::RESTRAINT][..], self.cfg.restraint.then_some(&mut self.restraint_rng)),
+            (&[culture::RICH_FOOD], self.cfg.nutrition.then_some(&mut self.diet_rng)),
+            (&[culture::ANCESTORS], self.cfg.ancestors.then_some(&mut self.ancestor_rng)),
+            (&[culture::TABOO, culture::FAITH], self.cfg.belief.then_some(&mut self.belief_rng)),
+            (&[culture::HEREDITARY], self.cfg.bondage.then_some(&mut self.bondage_rng)),
+            (&[culture::HIERARCHY], self.cfg.hierarchy.then_some(&mut self.nobility_rng)),
+        ];
+        let norms = culture::inherited(&parents, culture::of(&self.tribe), traits[Trait::Tradition], &mut self.rng, own);
+        let faith = if self.cfg.belief { belief::inherited(&parents, self.tribe.faith, &mut self.belief_rng) } else { belief::NO_FAITH };
+        // The unborn live off their mother.
+        let diet = mother.map_or(1.0, |m| self.sims[m as usize].diet);
+        let way = mother.map_or(1, |m| self.sims[m as usize].way);
+        let sources = mother.map_or([0.0; diet::SOURCES], |m| self.sims[m as usize].sources);
         let ancestry = std::array::from_fn(|k| {
             parents.iter().map(|p| p.ancestry[k]).sum::<f32>() / parents.len().max(1) as f32
         });
         let female = self.rng.gen_bool(0.5);
         traits.express_sex(female);
+        let lactase = match (mother, father) {
+            (Some(m), Some(f)) => [m, f].map(|p| self.sims[p as usize].lactase[crate::maths::pick(&mut self.lactase_rng, 2)]),
+            (Some(m), None) => [self.sims[m as usize].lactase[crate::maths::pick(&mut self.lactase_rng, 2)], false],
+            _ => [false; 2],
+        };
+        let mother_tongue = if self.cfg.tongues { tongue::inherited(self, mother, father) } else { 0 };
+        let name = if self.cfg.tongues && mother_tongue as usize != self.tribe.language.family {
+            self.dialect(mother_tongue as usize).person_name(female, &mut self.tongue_rng)
+        } else {
+            self.tribe.language.person_name(female, &mut self.rng)
+        };
         self.sims.push(Sim {
             id,
-            name: self.tribe.language.person_name(female, &mut self.rng),
+            lactase,
+            name,
             sex: if female { Sex::Female } else { Sex::Male },
             traits,
             genome,
@@ -593,27 +1811,91 @@ impl World {
             patron: None,
             grievance: 0.0,
             pays: 1.0,
+            camp: camp::NO_CAMP,
+            moving: 0.0,
+            ate: 0.0,
+            defied: 0.0,
             taken: 0.0,
+            patron_taken: 0.0,
+            rank: 0.0,
+            role: None,
+            service: 0.0,
+            retainer_of: None,
+            jobs: 0,
+            crafted: 0.0,
             prestige: 0.0,
             store: 0.0,
+            coin: 0.0,
             debt: 0.0,
             credit: 0.5,
+            infamy: 0.0,
+            thefts: 0,
+            convictions: 0,
+            grudges: Vec::new(),
+            crew: None,
+            last_job: 0,
+            warband: None,
+            guild: None,
+            noble_house: None,
+            glory: 0.0,
+            battles: 0,
+            protector: None,
+            attacks: 0,
+            kills: 0,
+            tribe: self.tribe.id,
+            beaten_until: 0,
+            ill_until: 0,
+            sick: None,
+            immune: Vec::new(),
             bound_until: 0,
             captured_from: None,
+            bond: None,
+            holds: 0,
+            concubine_of: None,
+            concubines: Vec::new(),
             settled_until: 0,
             knows: 0,
             goods: [0; tech::Artifact::COUNT],
+            wool: 0.0,
             tinkering: false,
+            farming: 0.0,
+            herding: 0.0,
+            mining: 0.0,
+            mined_until: 0,
+            free_time: 0.0,
+            skills: crate::skills::at_first(self.cfg.skills, age),
+            made: 0,
+            habit: 0.0,
+            marker: None,
+            sells_company: false,
+            thirst: 0.0,
+            beer: 0.0,
+            project: None,
+            fields: Vec::new(),
+            grain: 0.0,
+            herd: [0.0; herds::SPECIES],
+            seed: 0.0,
+            foraged: 0.0,
+            brought: 0.0,
+            wild_fare: diet::ENOUGH,
+            store_fare: diet::ENOUGH,
+            diet,
+            stature: 1.0,
+            sources,
+            way,
             labour: 1.0,
             sits_out: false,
             gift_partners: Vec::new(),
             norms,
+            faith,
+            tongue: mother_tongue,
             ancestry,
             children: Vec::new(),
             carrying: None,
             age,
             alive: true,
             death: None,
+            died: 0,
             starvation: 0.0,
             grieving_until: 0,
         });
@@ -628,18 +1910,88 @@ impl World {
         &mut self.sims[id as usize]
     }
 
+    /// Record a notable moment for the chronicle page.
+    pub fn chronicle(&mut self, kind: ChronicleKind, rank: u8, tribe: u32, text: String) {
+        self.chronicle.push(ChronicleEvent { month: self.month, kind, rank, tribe, text, fallen: Vec::new(), feud: None, battle: None });
+    }
+
+    /// Whether this tribe's invention of a technique is chronicled as its first.
+    /// Returns true the first time each (tribe, technique) is asked about.
+    pub fn chronicle_invention(&mut self, tribe: u32, tech: usize) -> bool {
+        self.invented_by_tribe.insert((tribe, tech))
+    }
+
+    /// Whether this tribe's first controlled burn has been chronicled yet.
+    pub fn chronicle_first_burn(&mut self, tribe: u32) -> bool {
+        self.burned_by_tribe.insert(tribe)
+    }
+
+    /// Whether this tribe's first settlement of a size has been chronicled yet.
+    pub fn chronicle_settlement(&mut self, tribe: u32, tier: urban::Tier) -> bool {
+        self.settled_by_tribe.insert((tribe, tier))
+    }
+
+    /// The tribe a sim belongs to right now, the active one included.
+    pub fn tribe_of_sim(&self, id: SimId) -> Option<u32> {
+        std::iter::once(&self.tribe).chain(&self.tribes).find(|t| t.members.contains(&id)).map(|t| t.id)
+    }
+
     pub fn kill(&mut self, id: SimId, cause: DeathCause) {
+        self.kill_by(id, cause, None, None);
+    }
+
+    /// Kill a sim, naming who did it when the death is a violent or punished
+    /// one: those deaths are chronicled. `context` finishes the sentence "X
+    /// killed Y ..." with the occasion. The dead's kin hold it against the killer.
+    pub fn kill_by(&mut self, id: SimId, cause: DeathCause, killer: Option<SimId>, context: Option<String>) {
         let sim = &mut self.sims[id as usize];
         if !sim.alive {
             return;
         }
         sim.alive = false;
         sim.death = Some(cause);
+        sim.died = self.month;
         self.stats.deaths[cause as usize] += 1;
         if sim.is_born() {
             self.stats.born_deaths += 1;
+            let way = &mut self.stats.ways[sim.way as usize];
+            if sim.is_adult() {
+                way.adult_deaths += 1;
+            } else {
+                way.child_deaths += 1;
+            }
             self.stats.lifespan_total += sim.age as u64;
         }
+        let tail = context.map_or_else(String::new, |c| format!(" {c}"));
+        let dead = person(id);
+        let (kind, text) = match (cause, killer.map(person)) {
+            (DeathCause::Challenge, Some(k)) => (ChronicleKind::Blood, format!("{k} killed {dead} in a fight over who leads{tail}")),
+            (DeathCause::Challenge, None) => (ChronicleKind::Blood, format!("{dead} died in a fight over who leads{tail}")),
+            (DeathCause::Punishment, Some(k)) => (ChronicleKind::Blood, format!("{k} had {dead} put to death{tail}")),
+            (DeathCause::Punishment, None) => (ChronicleKind::Blood, format!("{dead} died{tail}")),
+            (DeathCause::Violence | DeathCause::Murder, Some(k)) => (ChronicleKind::Blood, format!("{k} killed {dead}{tail}")),
+            (DeathCause::Violence | DeathCause::Murder, None) => (ChronicleKind::Blood, format!("{dead} was found killed{tail}")),
+            (DeathCause::Raid | DeathCause::Massacre, Some(k)) => (ChronicleKind::War, format!("{k} killed {dead}{tail}")),
+            (DeathCause::Raid | DeathCause::Massacre, None) => (ChronicleKind::War, format!("{dead} was killed{tail}")),
+            _ => return,
+        };
+        let tribe = self.tribe_of_sim(id).unwrap_or(self.tribe.id);
+        // Exiles who find no home are many, and die unseen.
+        let rank = (cause != DeathCause::Punishment || killer.is_some()) as u8;
+        self.chronicle(kind, rank, tribe, text);
+        self.chronicle.last_mut().expect("just added").fallen.push(id);
+        if let Some(k) = killer {
+            self.sim_mut(k).kills += 1;
+            violence::mourn(self, id, k, cause);
+        }
+    }
+
+    /// Fold the deaths chronicled since `mark` into the event that follows them.
+    pub fn chronicle_battle(&mut self, mark: usize, kind: ChronicleKind, rank: u8, tribe: u32, text: String, battle: Option<Battle>) {
+        let fallen = self.chronicle.drain(mark..).flat_map(|e| e.fallen).collect();
+        self.chronicle(kind, rank, tribe, text);
+        let event = self.chronicle.last_mut().expect("just added");
+        (event.fallen, event.battle) = (fallen, battle);
     }
 
     /// Living, born members of a tribe.
@@ -697,18 +2049,52 @@ impl World {
         if self.month.is_multiple_of(12) {
             self.land.new_year(&mut self.rng);
         }
+        farm::survey(self);
+        herds::survey(self);
+        wild::regrow(&mut self.land);
+        guard::survey(self);
+        trade::dawn(self);
+        mining::dawn(self);
         for t in 0..self.tribes.len() {
             self.activate(t);
-            self.tribe.territory = self.land.capacity_of(&self.tribe.cells);
+            for i in 0..self.tribe.members.len() {
+                let id = self.tribe.members[i];
+                self.sims[id as usize].tribe = self.tribe.id;
+            }
+            self.tribe.territory = self.land.wild_capacity(&self.tribe.cells);
             self.tribe.standing =
                 crate::marriage::standing(self, &self.tribe.members, self.tribe.chief).into_iter().collect();
             let (mean_ancestry, mean_kin_preference) = self.tribe_means(&self.tribe.members);
             self.tribe.mean_ancestry = mean_ancestry;
             self.tribe.mean_kin_preference = mean_kin_preference;
-            life::ease_mothers(self);
+            belief::tribe_month(self);
+            tongue::month(self);
+            life::set_labour(self);
             politics::politics_stage(self);
+            belief::reform_stage(self);
+            belief::persecution_stage(self);
+            specialists::manage_retainers(self);
+            writing::month(self);
+            warbands::month(self);
+            guilds::month(self);
+            bondage::month(self);
+            nobility::month(self);
             tech::tech_stage(self);
+            // Thieves strike before sowing, so a household plans with the grain it
+            // still has, and nobody works a field after being put to death.
+            crime::crime_stage(self);
+            violence::violence_stage(self);
+            murder::month(self);
+            vice::month(self);
+            court::month(self);
+            camp::camp_stage(self);
+            wild::burn_stage(self);
+            mining::month(self);
+            farm::farm_stage(self);
+            herds::herd_stage(self);
             food::food_stage(self);
+            bondage::debt_stage(self);
+            self.note_land();
             life::handle_deaths(self);
             life::reproduction_stage(self);
             life::mating_stage(self);
@@ -717,13 +2103,34 @@ impl World {
             self.activate(t);
         }
         intertribal::intertribal_stage(self);
+        ancestors::month(self);
+        belief::month(self);
         tech::share_abroad(self);
         exchange::exchange_stage(self);
+        violence::blood_stage(self);
         let founded = std::mem::take(&mut self.new_tribes);
         for tribe in founded {
             self.settle(tribe);
         }
+        // Before those with nobody left are struck off.
+        bandits::month(self);
+        kidnap::month(self);
+        slavers::month(self);
         self.remove_extinct_tribes();
+        // Once every tribe that parted this month has its place.
+        nobility::dissent(self);
+        warbands::upkeep(self);
+        guilds::upkeep(self);
+        bondage::upkeep(self);
+        nobility::upkeep(self);
+        court::upkeep(self);
+        brewing::upkeep(self);
+        tolls::month(self);
+        // Everyone is where they will be, and carriers may bring back a sickness.
+        trade::month(self);
+        urban::month(self);
+        urban::weather_mills(self);
+        disease::disease_stage(self);
         let adults: Vec<f32> = self.population().filter(|s| s.is_adult()).map(|s| s.starvation).collect();
         let n = adults.len().max(1) as f32;
         self.year_hunger.0 += adults.iter().filter(|&&x| x > 0.0).count() as f32 / n;
@@ -731,50 +2138,129 @@ impl World {
         self.month += 1;
     }
 
+    /// Record how the active tribe fared this month, by how much land each of
+    /// its people has: under 0.7 people per unit of capacity, or over 0.9.
+    fn note_land(&mut self) {
+        let held: f32 = self.tribe.cells.iter().map(|&c| self.land.fertility[c] * self.land.parcel_capacity).sum();
+        let born: Vec<&Sim> = self.tribe.members.iter().map(|&id| self.sim(id)).filter(|s| s.alive && s.is_born()).collect();
+        let crowding = born.len() as f32 / held.max(0.01);
+        let band = match crowding {
+            c if c < 0.7 => 0,
+            c if c > 0.9 => 1,
+            _ => return,
+        };
+        let adults = born.iter().filter(|s| s.is_adult()).count() as f64;
+        let hungry = born.iter().filter(|s| s.is_adult() && s.starvation > 0.0).count() as f64;
+        let food: f64 = born.iter().map(|s| s.ate as f64).sum();
+        let left: f32 = self.tribe.cells.iter().map(|&c| self.land.health(c)).sum::<f32>() / self.tribe.cells.len().max(1) as f32;
+        let n = born.len() as f64;
+        for (sum, x) in self.stats.by_land[band].iter_mut().zip([n, food, hungry, adults, left as f64 * n]) {
+            *sum += x;
+        }
+    }
+
     /// A band that split off settles open land near its old home if there is
     /// any (migration); otherwise it carves its share out of the old territory.
-    fn settle(&mut self, mut tribe: Tribe) {
+    pub(crate) fn settle(&mut self, mut tribe: Tribe) {
         let Some((parent_id, wanted)) = tribe.founding.take() else {
             self.record_branch(&tribe, None);
             self.tribes.push(tribe);
             return;
         };
-        self.record_branch(&tribe, Some(parent_id));
         let parent = self.tribe_index(parent_id);
+        if let Some(outcast) = parent.and_then(|p| self.tribes[p].outcast) {
+            // Outcasts who part have no land to share out.
+            tribe.outcast = Some(outcast);
+            tribe.cells = parent.map(|p| self.tribes[p].cells.clone()).unwrap_or_default();
+            self.strays.insert(tribe.id, outcast.from);
+            self.tribes.push(tribe);
+            return;
+        }
+        self.record_branch(&tribe, Some(parent_id));
+        mining::share_out(self, parent, &mut tribe);
+        ancestors::share(self, parent_id, tribe.id);
         let near: Vec<usize> = parent.map(|p| self.tribes[p].cells.clone()).unwrap_or_default();
-        let open = self.land.open_land_near(&near, wanted);
+        let outfit = parent.map_or(tech::outfit(self, &tribe), |p| tech::outfit(self, &self.tribes[p]));
+        let open = self.land.open_land_near(&near, wanted, outfit);
         if open.len() == wanted {
             self.stats.migrations += 1;
         }
         for &c in &open {
             self.claim(&mut tribe, c);
         }
+        let mut holy = Vec::new();
         if let Some(p) = parent {
             // Carve the rest from the parent's parcels nearest the new band (or
-            // from its edge), always leaving the parent at least one.
+            // from its edge), always leaving the parent at least one. It parts
+            // with what it holds sacred only when it has nothing else to give.
             while tribe.cells.len() < wanted && self.tribes[p].cells.len() > 1 {
                 let parent_cells = &self.tribes[p].cells;
-                let pick = parent_cells
+                let sacred = |i: &usize| belief::holds(self, &self.tribes[p], parent_cells[*i]);
+                let mut choice: Vec<usize> = (0..parent_cells.len()).filter(|i| !sacred(i)).collect();
+                let no_other = choice.is_empty();
+                if no_other {
+                    choice.extend(0..parent_cells.len());
+                }
+                let beside = |i: usize, near: &dyn Fn(usize) -> bool| self.land.neighbours(parent_cells[i]).into_iter().any(near);
+                let pick = choice
                     .iter()
-                    .position(|&c| self.land.neighbours(c).iter().any(|n| tribe.cells.contains(n)))
-                    .or_else(|| {
-                        parent_cells
-                            .iter()
-                            .position(|&c| self.land.neighbours(c).iter().any(|&n| self.land.owner[n] != parent_id))
-                    })
-                    .unwrap_or(0);
+                    .copied()
+                    .find(|&i| beside(i, &|n| tribe.cells.contains(&n)))
+                    .or_else(|| choice.iter().copied().find(|&i| beside(i, &|n| self.land.owner[n] != parent_id)))
+                    .unwrap_or(choice[0]);
                 let c = self.tribes[p].cells.swap_remove(pick);
+                if no_other {
+                    holy.push(c);
+                }
                 self.claim(&mut tribe, c);
             }
-            self.relations.insert((parent_id.min(tribe.id), parent_id.max(tribe.id)), 0.0);
+            let pair = (parent_id.min(tribe.id), parent_id.max(tribe.id));
+            // Those who fought their way out are enemies already.
+            if !self.cfg.tongues || !self.relations.contains_key(&pair) {
+                self.relations.insert(pair, 0.0);
+            }
+            let spoken = self.tribes[p].language.family;
+            tongue::tell_revival(self, tribe.id, tribe.language.family, parent_id, spoken);
+        }
+        if !near.is_empty() && !tribe.cells.is_empty() && !self.land.joined(&near, &tribe.cells) {
+            self.stats.terrain.sea_crossings += 1;
         }
         tribe.territory = self.land.capacity_of(&tribe.cells);
         self.tribes.push(tribe);
+        let new = self.tribes.len() - 1;
+        if let Some(p) = parent.filter(|&p| self.tribes[p].faith != self.tribes[new].faith) {
+            for c in holy {
+                belief::taken(self, new, p, c);
+            }
+        }
+    }
+
+    /// A band of outcasts has land now, and a name: tribe `t` joins the lineage.
+    pub fn found_people(&mut self, t: usize, from: u32) {
+        let tribe = std::mem::replace(&mut self.tribes[t], Tribe::new(u32::MAX, self.cfg.election));
+        self.record_branch(&tribe, Some(from));
+        let n = self.tribe_population(&tribe).count();
+        let text = format!("{n} outcasts, once of the {}, became the {}", people(from), people(tribe.id));
+        self.chronicle.last_mut().expect("just added").text = text;
+        self.tribes[t] = tribe;
+    }
+
+    /// The tribe an event belongs to: for a band of outcasts that never became
+    /// a people, those who drove it out.
+    pub fn known_tribe(&self, id: u32) -> u32 {
+        if self.root_of(id).is_some() { id } else { self.strays.get(&id).copied().unwrap_or(id) }
+    }
+
+    /// The tribes that hold land: all but the bands of outcasts.
+    pub fn landed(&self) -> impl Iterator<Item = &Tribe> {
+        self.tribes.iter().filter(|t| t.outcast.is_none())
     }
 
     fn record_branch(&mut self, tribe: &Tribe, parent: Option<u32>) {
         let root = parent.and_then(|p| self.root_of(p)).unwrap_or(tribe.id as usize);
-        self.lineage.push(Branch {
+        // A band of outcasts has had its id for a while.
+        let at = self.lineage.partition_point(|b| b.id < tribe.id);
+        self.lineage.insert(at, Branch {
             root,
             id: tribe.id,
             name: tribe.name.clone(),
@@ -783,7 +2269,14 @@ impl World {
             founders: tribe.members.len(),
             peak: tribe.members.len(),
             ended: None,
+            history: Vec::new(),
         });
+        let (this, n) = (people(tribe.id), tribe.members.len());
+        let text = match parent {
+            Some(p) => format!("{n} people left the {} and became the {this}", people(p)),
+            None => format!("The {this} came to this land, {n} strong"),
+        };
+        self.chronicle(ChronicleKind::Tribe, 3, tribe.id, text);
     }
 
     pub fn branch_mut(&mut self, id: u32) -> Option<&mut Branch> {
@@ -793,42 +2286,83 @@ impl World {
 
     /// An empty tribe's land returns to the wild, open to anyone.
     fn remove_extinct_tribes(&mut self) {
-        let before = self.tribes.len();
         let month = self.month;
         for t in 0..self.tribes.len() {
             let (id, n) = (self.tribes[t].id, self.tribes[t].members.len());
-            if let Some(b) = self.branch_mut(id) {
-                b.peak = b.peak.max(n);
-                if n == 0 && b.ended.is_none() {
-                    b.ended = Some((month, Ending::DiedOut));
-                }
+            let died_out = {
+                let b = self.branch_mut(id);
+                b.and_then(|b| {
+                    b.peak = b.peak.max(n);
+                    if n == 0 && b.ended.is_none() {
+                        b.ended = Some((month, Ending::DiedOut));
+                        Some(format!("The {} died out. They had once been {}", people(id), b.peak))
+                    } else {
+                        None
+                    }
+                })
+            };
+            if let Some(text) = died_out {
+                self.chronicle(ChronicleKind::Tribe, 3, id, text);
             }
         }
+        // Bands of outcasts leave no land and no name behind.
+        let strays: Vec<Tribe> = self.tribes.extract_if(.., |t| t.outcast.is_some() && t.members.is_empty()).collect();
         for t in self.tribes.iter().filter(|t| t.members.is_empty()) {
             for &c in &t.cells {
                 self.land.owner[c] = NO_OWNER;
             }
         }
-        let gone: Vec<u32> = self.tribes.iter().filter(|t| t.members.is_empty()).map(|t| t.id).collect();
+        if self.cfg.tongues {
+            let last: Vec<_> = self.tribes.iter().filter(|t| t.members.is_empty()).map(|t| t.language.clone()).collect();
+            last.iter().for_each(|language| tongue::remember(self, language));
+        }
+        let gone: Vec<u32> = self.tribes.iter().chain(&strays).filter(|t| t.members.is_empty()).map(|t| t.id).collect();
+        let before = self.tribes.len();
         self.tribes.retain(|t| !t.members.is_empty());
         self.relations.retain(|(a, b), _| !gone.contains(a) && !gone.contains(b));
         self.stats.tribes_extinct += (before - self.tribes.len()) as u32;
     }
 
     pub fn run(&mut self) {
-        for _ in 0..self.cfg.years {
-            for _ in 0..12 {
-                self.step_month();
-            }
-            self.record_year();
-            if self.is_extinct() {
+        for _ in 0..12 * self.cfg.years {
+            self.step();
+            if self.month.is_multiple_of(12) && self.is_extinct() {
                 break;
             }
         }
     }
 
-    fn record_year(&mut self) {
+    /// One month, and the record of the year if it was the last.
+    pub fn step(&mut self) {
+        self.step_month();
+        if self.month.is_multiple_of(12) {
+            self.record_year();
+        }
+    }
+
+    /// A number that differs between any two worlds not in exactly the same
+    /// state, near enough: to check that one seed gives one world everywhere.
+    pub fn fingerprint(&self) -> u32 {
+        let mut h = self.month;
+        for s in self.population() {
+            for v in [s.id, s.age, s.camp as u32, s.store.to_bits(), s.starvation.to_bits()] {
+                h = (h ^ v).wrapping_mul(0x0100_0193);
+            }
+        }
+        h
+    }
+
+    pub(crate) fn record_year(&mut self) {
         self.note_contact();
+        self.note_landfall();
+        self.borders.push(self.land.owner.clone());
+        for t in 0..self.tribes.len() {
+            let n = self.tribe_population(&self.tribes[t]).count() as u32;
+            let id = self.tribes[t].id;
+            if let Some(b) = self.branch_mut(id) {
+                b.history.push(n);
+            }
+        }
         let founder_shares = self.founder_shares();
         let mut sums = [0.0f32; Trait::COUNT];
         let mut n = 0usize;
@@ -842,7 +2376,7 @@ impl World {
         let adults: Vec<_> = self.population().filter(|s| s.is_adult()).collect();
         let techs = adults.iter().map(|s| s.knows.count_ones()).sum::<u32>() as f32 / adults.len().max(1) as f32;
         let (hungry, well_fed) = (self.year_hunger.0 / 12.0, self.year_hunger.1 / 12.0);
-        let capacity: f32 = self.tribes.iter().map(|t| self.land.capacity_of(&t.cells)).sum();
+        let capacity: f32 = self.landed().map(|t| self.land.capacity_of(&t.cells)).sum();
         let crowding = n as f32 / capacity.max(1.0);
         let pops: Vec<f32> = self.tribes.iter().map(|t| self.tribe_population(t).count() as f32).collect();
         let weighted = |f: &dyn Fn(&Tribe) -> f32| {
@@ -854,19 +2388,193 @@ impl World {
             xs.iter().sum::<f32>() / xs.len().max(1) as f32
         };
         let strength_ratio = mean_strength(false) / mean_strength(true).max(1.0);
+        let stature = adults.iter().map(|s| s.stature).sum::<f32>() / adults.len().max(1) as f32;
+        let skills = std::array::from_fn(|k| adults.iter().map(|s| s.skills[k]).sum::<f32>() / adults.len().max(1) as f32);
         let men: Vec<_> = adults.iter().filter(|s| !s.is_female()).collect();
         let married: Vec<_> = men.iter().filter(|s| s.partner.is_some()).collect();
         let polygynous_men = married.iter().filter(|s| !s.wives.is_empty()).count() as f32 / married.len().max(1) as f32;
         let unmarried_men = (men.len() - married.len()) as f32 / men.len().max(1) as f32;
+        let farmers = adults.iter().filter(|s| !s.fields.is_empty() || s.partner.is_some_and(|p| !self.sim(p).fields.is_empty())).count();
+        let farmers = farmers as f32 / adults.len().max(1) as f32;
+        let wild = (self.stats.foraged - self.food_recorded.0) as f32;
+        let crops = (self.stats.crops - self.food_recorded.1) as f32;
+        let from_herds: (f64, f64) = (self.stats.meat.iter().sum(), self.stats.milk.iter().sum());
+        let milk = (from_herds.1 - self.herds_recorded.1) as f32;
+        let herds_food = (from_herds.0 - self.herds_recorded.0) as f32 + milk;
+        let farmed = crops / (wild + crops + herds_food).max(1.0);
+        let herded = herds_food / (wild + crops + herds_food).max(1.0);
+        let milked = milk / (wild + crops + herds_food).max(1.0);
+        let keeps = |s: &Sim| herds::has_any(&s.herd);
+        let herders = adults.iter().filter(|s| keeps(s) || s.partner.is_some_and(|p| keeps(self.sim(p)))).count();
+        let herders = herders as f32 / adults.len().max(1) as f32;
+        let herds = std::array::from_fn(|k| self.population().map(|s| s.herd[k]).sum());
+        let sown: Vec<(f32, f32)> =
+            self.population().flat_map(|s| &s.fields).map(|f| (f.plots as f32, f.plots as f32 * f.seed)).collect();
+        let seed = sown.iter().map(|x| x.1).sum::<f32>() / sown.iter().map(|x| x.0).sum::<f32>().max(1.0);
+        let mut stocks = [1.0; wild::SOURCES];
+        if let Some(w) = &self.land.wild {
+            let held: Vec<usize> = self.landed().flat_map(|t| t.cells.iter().copied()).collect();
+            stocks = std::array::from_fn(|k| held.iter().map(|&c| w.stock[c][k]).sum::<f32>() / held.len().max(1) as f32);
+        }
+        let food = (wild + crops + herds_food) / 12.0 / n.max(1) as f32;
+        let work = ((self.stats.worked - self.work_recorded.0) / (self.stats.adult_turns - self.work_recorded.1).max(1) as f64) as f32;
+        self.work_recorded = (self.stats.worked, self.stats.adult_turns);
+        let held: f32 = self.landed().flat_map(|t| &t.cells).map(|&c| self.land.fertility[c] * self.land.parcel_capacity).sum();
+        let density = n as f32 / held.max(1.0);
+        let restraint_on = |rich: bool| {
+            let (mut sum, mut people) = (0.0f32, 0.0f32);
+            for t in &self.tribes {
+                let fertility = t.cells.iter().map(|&c| self.land.fertility[c]).sum::<f32>() / t.cells.len().max(1) as f32;
+                if (fertility >= 1.0) == rich {
+                    sum += t.customs[culture::RESTRAINT] * t.members.len() as f32;
+                    people += t.members.len() as f32;
+                }
+            }
+            sum / people.max(1.0)
+        };
+        let (restraint_rich, restraint_poor) = (restraint_on(true), restraint_on(false));
+        let guard = self.tribes.iter().map(|t| t.guard * t.members.len() as f32).sum::<f32>()
+            / self.tribes.iter().map(|t| t.members.len()).sum::<usize>().max(1) as f32;
+        let poached = ((self.stats.poached - self.land_recorded.0) as f32 / wild.max(1.0)).min(1.0);
+        let by_land = std::array::from_fn(|b| {
+            let [people, food, hungry, adults, left]: [f64; 5] = std::array::from_fn(|k| self.stats.by_land[b][k] - self.land_recorded.1[b][k]);
+            [(food / people.max(1.0)) as f32, (hungry / adults.max(1.0)) as f32, (left / people.max(1.0)) as f32]
+        });
+        self.land_recorded = (self.stats.poached, self.stats.by_land);
+        self.food_recorded = (self.stats.foraged, self.stats.crops);
+        self.herds_recorded = from_herds;
+        let all_moves = self.stats.camp_moves[0] + self.stats.camp_moves[1];
+        let moves = (all_moves - self.moves_recorded) as f32 / self.landed().count().max(1) as f32;
+        self.moves_recorded = all_moves;
+        let counts: Vec<(usize, usize)> = self
+            .landed()
+            .map(|t| {
+                let mut camps: Vec<usize> = t.members.iter().map(|&id| self.sim(id)).filter(|s| s.alive && s.is_born()).map(|s| s.camp).collect();
+                let people = camps.len();
+                camps.sort_unstable();
+                camps.dedup();
+                (people, camps.len())
+            })
+            .collect();
+        let camps = counts.iter().map(|x| x.1).sum::<usize>() as f32 / counts.len().max(1) as f32;
+        let large: Vec<_> = counts.iter().filter(|x| x.0 >= 50).collect();
+        let spread = large.iter().filter(|x| x.1 >= 2).count() as f32 / large.len().max(1) as f32;
         let largest = self.tribes.iter().max_by_key(|t| t.members.len());
+        // Outcasts and the dead live under no chief, whatever they had put by.
+        let living: Vec<(&Tribe, f32)> =
+            self.landed().map(|t| (t, self.tribe_population(t).count() as f32)).filter(|x| x.1 > 0.0).collect();
+        let by_people = |f: &dyn Fn(&Tribe) -> f32| {
+            living.iter().map(|&(t, p)| f(t) * p).sum::<f32>() / living.iter().map(|x| x.1).sum::<f32>().max(1.0)
+        };
+        let gini = by_people(&|t| specialists::tribe_gini(self, &t.members));
+        let surplus_mean = by_people(&|t| t.surplus);
+        let surplus_max = living.iter().map(|x| x.0.surplus).fold(0.0, f32::max);
+        let chiefdoms = living.iter().filter(|x| x.0.chiefdom).count() as u32;
+        let doing = |role| self.population().filter(|s| s.role == Some(role)).count() as u32;
+        let (smiths, fighters) = (doing(specialists::Role::Smith), doing(specialists::Role::Fighter));
+        let priests = doing(specialists::Role::Priest);
+        let scribes = doing(specialists::Role::Scribe);
+        let records_mean = by_people(&|t| t.records);
+        let plots_held = |titled: bool| {
+            let fields = living.iter().flat_map(|x| self.tribe_population(x.0)).flat_map(|s| &s.fields);
+            fields.filter(|f| f.titled == titled).map(|f| f.plots).sum::<u32>()
+        };
+        let (titled_plots, untitled_plots) = (plots_held(true), plots_held(false));
+        let settlements = |tier| self.landed().flat_map(|t| &t.cells).filter(|&&c| urban::tier(self, c) == tier).count() as u32;
+        let (villages, towns) = (settlements(urban::Tier::Village), settlements(urban::Tier::Town));
+        let lived_in = |f: &dyn Fn(usize) -> f32| {
+            let homes = living.iter().flat_map(|x| self.tribe_population(x.0)).filter(|s| s.camp != camp::NO_CAMP);
+            let (sum, n) = homes.fold((0.0, 0u32), |(sum, n), s| (sum + f(s.camp), n + 1));
+            sum / n.max(1) as f32
+        };
+        let filth_mean = lived_in(&|c| self.land.filth[c]);
+        let sanitation_mean = lived_in(&|c| urban::sanitation(self, c));
+        let monuments = self.land.monument.iter().flatten().filter(|m| m.raised).count() as u32;
+        let (warbands, warband_warriors, warchiefs) = warbands::count(self);
+        let (slaves, indentured, concubines) = bondage::count(self);
+        let (minority_share, mixed_tribes) = tongue::count(self);
+        let roads = self.land.road.iter().filter(|&&r| r >= land::ROAD).count() as u32;
+        let bands = self.tribes.iter().filter(|t| t.hideout.is_some()).map(|t| self.tribe_population(t).count()).filter(|&n| n > 0);
+        let (bandit_bands, bandits_pop) = bands.fold((0, 0), |(b, p), n| (b + 1, p + n as u32));
+        let ([craft_guilds, scribal_orders, merchant_houses, slaver_guilds], guild_members) = guilds::count(self);
+        let (coin, coin_tribes) = guilds::money(self);
+        let active_mines = self.land.mines.iter().filter(|m| m.miners + m.slaves > 0).count() as u32;
+        let [copper_mined, tin_mined, iron_mined, silver_mined, salt_mined] = self.stats.mining.mined;
+        let mine_deaths = self.stats.mining.bound_deaths + self.stats.mining.free_deaths;
+        let (mut area_km2, mut density_km2) = (0.0, 0.0);
+        let (mut pop_island, mut pop_river, mut boat_adults, mut bridges, mut mills) = (0, 0, 0, 0, 0);
+        if self.cfg.terrain {
+            area_km2 = self.landed().map(|t| t.cells.len()).sum::<usize>() as f32 * self.land.parcel_km2();
+            density_km2 = if area_km2 > 0.0 { n as f32 / area_km2 } else { 0.0 };
+            for s in self.population() {
+                if s.camp != camp::NO_CAMP {
+                    pop_island += self.land.is_island(s.camp) as u32;
+                    pop_river += self.land.has_river(s.camp) as u32;
+                }
+                boat_adults += (s.is_adult() && tech::knows(s.knows, tech::Tech::Boats)) as u32;
+            }
+            // Each bridge is marked on the parcels at both of its ends.
+            bridges = self.land.bridge_edge.iter().map(|e| e.count_ones()).sum::<u32>() / 2;
+            mills = (0..self.land.len()).filter(|&c| urban::mill_runs(self, c)).count() as u32;
+        }
+        let chariots = self.population().map(|s| s.goods[tech::Artifact::Chariot as usize] as u32).sum();
+        // With no views on rank, every tribe would pass for one of equals.
+        let (mean_hierarchy, egalitarian_tribes, aristocratic_tribes) =
+            if self.cfg.hierarchy { nobility::count(self) } else { (0.0, 0, 0) };
+        let noble_houses = self.noble_houses.iter().filter(|h| h.ended.is_none()).count() as u32;
+        let nobles = self.population().filter(|s| s.noble_house.is_some()).count() as u32;
+        let (metal_held, armed) = steel::held(self);
+        let tools_held = tools::count(self.population());
+        let tooled = if tools::on(self) { tools::equipped(self) } else { [0.0; 2] };
         self.stats.yearly.push(YearSnapshot {
+            metal_forged: self.stats.mining.weapons(),
+            metal_held,
+            armed,
             year: self.month / 12,
             population: n,
-            tribes: self.tribes.len(),
+            area_km2,
+            density_km2,
+            pop_island,
+            pop_river,
+            boat_adults,
+            bridges,
+            mills,
+            herds,
+            herded,
+            milked,
+            lactase: genes::carriers(self.population()),
+            lactase_herders: genes::carriers(self.population().filter(|s| herds::lives_with_herd(self, s))),
+            herders,
+            sick_deaths: self.stats.deaths[DeathCause::Sickness as usize],
+            epidemic_deaths: self.stats.deaths[DeathCause::Epidemic as usize],
+            nourished: self.population().map(|s| diet::nourished(s.diet)).sum::<f32>() / n.max(1) as f32,
+            stature,
+            skills,
+            soil: farm::soil_of(self.population().flat_map(|s| &s.fields)),
+            resting: self.land.resting.iter().flatten().map(|r| r.plots).sum(),
+            roots: self.population().map(|s| ancestors::depth(self, s.tribe, s.camp)).sum::<f32>() / n.max(1) as f32,
+            tribes: self.landed().count(),
             food_store: self.sims.iter().filter(|s| s.alive).map(|s| s.store).sum(),
             policy: largest.map(|t| t.policy).unwrap_or(Policy::Merit),
             trait_means,
             founder_shares,
+            farmed,
+            farmers,
+            seed,
+            stocks,
+            moves,
+            camps,
+            spread,
+            work,
+            food,
+            density,
+            restraint_rich,
+            restraint_poor,
+            from_restrained: self.stats.from_restrained,
+            from_unrestrained: self.stats.from_unrestrained,
+            guard,
+            poached,
+            by_land,
             techs,
             hungry,
             well_fed,
@@ -875,6 +2583,75 @@ impl World {
             strength_ratio,
             polygynous_men,
             unmarried_men,
+            surplus_mean,
+            surplus_max,
+            chiefdoms,
+            smiths,
+            fighters,
+            priests,
+            monuments,
+            scribes,
+            records_mean,
+            titled_plots,
+            untitled_plots,
+            gini,
+            villages,
+            towns,
+            filth_mean,
+            sanitation_mean,
+            warbands,
+            warband_warriors,
+            warchiefs,
+            slaves,
+            indentured,
+            concubines,
+            minority_share,
+            mixed_tribes,
+            assimilated: self.stats.tongues.assimilated,
+            ethnic_splits: self.stats.tongues.ethnic_splits,
+            markets: self.markets.len() as u32,
+            roads,
+            trade_trips: self.stats.trade.trips,
+            bandit_bands,
+            bandits_pop,
+            craft_guilds,
+            scribal_orders,
+            merchant_houses,
+            guild_members,
+            coin,
+            coin_tribes,
+            active_mines,
+            copper_mined,
+            tin_mined,
+            iron_mined,
+            silver_mined,
+            salt_mined,
+            mine_deaths,
+            chariots,
+            noble_houses,
+            nobles,
+            mean_hierarchy,
+            egalitarian_tribes,
+            aristocratic_tribes,
+            tools_forged: self.stats.tools.forged,
+            tools_held,
+            tooled,
+            murders: self.stats.deaths[DeathCause::Murder as usize],
+            kidnapped: self.stats.kidnap.taken + self.stats.kidnap.snatched,
+            hostages: self.hostages.len() as u32,
+            staked: self.stats.vice.staked,
+            gaming_houses: vice::kept(self, vice::Trade::Gaming),
+            company_workers: self.population().filter(|s| s.sells_company).count() as u32,
+            slaver_guilds,
+            tolls: self.stats.tolls.taken,
+            smuggled: self.stats.tolls.smuggled,
+            hired_bands: self.stats.mercenaries.attacks + self.stats.mercenaries.defences,
+            embezzled: self.stats.court.taken,
+            taverns: vice::kept(self, vice::Trade::Tavern),
+            evenings: self.stats.taverns.evenings,
+            feasts: self.stats.brewing.feasts,
+            tavern_loans: self.stats.tabs.lent,
+            owed_to_taverns: self.tabs.iter().fold(0.0, |all, t| all + t.owed),
         });
         self.year_hunger = (0.0, 0.0);
     }
@@ -892,18 +2669,7 @@ mod tests {
     use super::*;
 
     fn world(founding_tribes: u32, grid: usize) -> World {
-        let cfg = Config {
-            capacity: 300.0,
-            grid,
-            founding_tribes,
-            starting_population: 20,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: true,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-        };
+        let cfg = Config { capacity: 300.0, grid, founding_tribes, challenges: true, ..Config::bare() };
         World::new(cfg, 5)
     }
 
@@ -941,5 +2707,27 @@ mod tests {
         let local = w.tribes[0].members[0];
         let child = w.add_sim(g, Some(local), Some(mover), 0);
         assert_eq!(w.sims[child as usize].ancestry, [0.5, 0.5, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn the_chronicle_names_killers_and_folds_a_battles_dead_into_it() {
+        let mut w = world(2, 8);
+        // One arrival per founding tribe, at month 0.
+        assert_eq!(w.chronicle.iter().filter(|e| e.kind == ChronicleKind::Tribe).count(), 2);
+        w.activate(0);
+        let m = w.tribe.members.clone();
+        w.kill_by(m[1], DeathCause::Challenge, Some(m[0]), None);
+        let ev = w.chronicle.last().expect("a death");
+        assert_eq!((ev.kind, &ev.fallen[..]), (ChronicleKind::Blood, &m[1..2]));
+        assert!(ev.text.starts_with(&format!("{} killed {}", person(m[0]), person(m[1]))), "{}", ev.text);
+        // Dying of old age is nobody's news.
+        let before = w.chronicle.len();
+        w.kill(m[2], DeathCause::OldAge);
+        assert_eq!(w.chronicle.len(), before);
+        w.kill_by(m[3], DeathCause::Raid, None, None);
+        w.kill_by(m[4], DeathCause::Raid, None, None);
+        w.chronicle_battle(before, ChronicleKind::War, 2, 0, "A battle".into(), None);
+        assert_eq!(w.chronicle.len(), before + 1);
+        assert_eq!(w.chronicle[before].fallen, &m[3..5]);
     }
 }

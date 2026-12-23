@@ -9,9 +9,12 @@
 //! partner less and less willing, and a refusal ends the pact. Sims who marry
 //! or flee into another tribe keep ties with the close kin they left behind.
 
+use crate::maths::Maths;
 use crate::genes::Trait;
 use crate::sim::{Sim, SimId};
 use crate::social;
+use crate::tech::{self, Tech};
+use crate::trade;
 use crate::world::World;
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -76,7 +79,7 @@ pub fn willingness(helper: &Sim, asker: &Sim) -> f64 {
         base = base.max(0.5 + helper.t(Trait::KinPreference) / 200.0);
     }
     let owed = balance(helper, asker.id);
-    let w = if owed < 0.0 { base + (1.0 - base) * (1.0 - (owed / TRUST).exp()) } else { base * (-owed / TRUST).exp() };
+    let w = if owed < 0.0 { base + (1.0 - base) * (1.0 - (owed / TRUST).e_to()) } else { base * (-owed / TRUST).e_to() };
     w as f64
 }
 
@@ -113,11 +116,12 @@ pub fn exchange_stage(world: &mut World) {
         }
     }
 
-    let centres: Vec<Option<(f32, f32)>> = world.tribes.iter().map(|t| world.land.centre(&t.cells)).collect();
-    let distance = |a: usize, b: usize| match (centres[a], centres[b]) {
-        (Some((ax, ay)), Some((bx, by))) => ((ax - bx).powi(2) + (ay - by).powi(2)).sqrt(),
-        _ => f32::INFINITY,
-    };
+    // How far apart each pair of tribes lives, as the month finds them.
+    let n = world.tribes.len();
+    let gaps: Vec<f32> = (0..n * n).map(|i| world.land.gap(&world.tribes[i / n].cells, &world.tribes[i % n].cells)).collect();
+    let distance = |a: usize, b: usize| gaps[a * n + b];
+    // Those with sea between them only meet if one of them can cross it.
+    let cut_off: Vec<bool> = (0..n * n).map(|i| world.cfg.terrain && i / n != i % n && !world.in_touch(i / n, i % n)).collect();
 
     // New partnerships: two adults of tribes within reach meet, more often
     // the closer the tribes are, and each agrees as far as they are generous.
@@ -125,11 +129,11 @@ pub fn exchange_stage(world: &mut World) {
         let my_id = world.tribes[a].id;
         for b in a + 1..world.tribes.len() {
             let d = distance(a, b);
-            if d > MAX_REACH {
+            if d > MAX_REACH || cut_off[a * n + b] {
                 continue;
             }
             let their_id = world.tribes[b].id;
-            let meet = MEET_RATE * (-(d - 1.0).max(0.0) / REACH).exp() as f64;
+            let meet = MEET_RATE * (-(d - 1.0).max(0.0) / REACH).e_to() as f64;
             if world.relation(my_id, their_id) < MIN_RELATION || !world.rng.gen_bool(meet) {
                 continue;
             }
@@ -181,7 +185,7 @@ pub fn exchange_stage(world: &mut World) {
                     unlink(world, id, p);
                     continue;
                 }
-                if theirs == NO_TRIBE || theirs as usize == t {
+                if theirs == NO_TRIBE || theirs as usize == t || cut_off[t * n + theirs as usize] {
                     continue;
                 }
                 let spare = (-partner.starvation).max(0.0);
@@ -195,14 +199,34 @@ pub fn exchange_stage(world: &mut World) {
                     world.stats.gift_partnerships_broken += 1;
                     continue;
                 }
-                let carried = 1.0 - TRANSIT_LOSS * distance(t, theirs as usize).min(MAX_REACH);
+                let lost = if tech::masters(world, world.sim(p), Tech::Wheel) { tech::CART_LOSS * TRANSIT_LOSS } else { TRANSIT_LOSS };
+                let carried = 1.0 - lost * distance(t, theirs as usize).min(MAX_REACH);
                 let give = (world.sim(id).starvation / carried).min(spare);
+                // Whoever helps has to get there, and may think better of it.
+                let kept = if trade::on(world) {
+                    let (from, to) = (world.sim(p).camp, world.sim(id).camp);
+                    let porters = trade::porters(world, theirs as usize, from, give, Some(p));
+                    if porters.is_empty() {
+                        continue;
+                    }
+                    let passage = trade::escort_shipment(world, theirs as usize, t, from, to, &porters, give, trade::Cargo::Gift);
+                    if !passage.went {
+                        continue;
+                    }
+                    trade::meet(world, &porters, id);
+                    passage.kept
+                } else {
+                    1.0
+                };
                 world.sim_mut(p).starvation += give;
-                world.sim_mut(p).prestige += HELP_PRESTIGE;
-                world.sim_mut(id).starvation -= give * carried;
+                world.sim_mut(id).starvation -= give * carried * kept;
                 world.stats.famine_distance += distance(t, theirs as usize).min(MAX_REACH) * give;
-                add_balance(world, p, id, give);
-                add_balance(world, id, p, -give);
+                // Nothing is owed to, or thought of, someone who died on the way.
+                if world.sim(p).alive {
+                    world.sim_mut(p).prestige += HELP_PRESTIGE;
+                    add_balance(world, p, id, give);
+                    add_balance(world, id, p, -give);
+                }
                 world.stats.famine_help += 1;
                 if owed_to_asker {
                     world.stats.famine_help_returned += 1;
@@ -238,18 +262,7 @@ mod tests {
 
     #[test]
     fn a_hungry_sim_is_fed_by_a_partner_abroad() {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 4,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: true,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-        };
+        let cfg = Config { starting_population: 4, challenges: true, ..Config::bare() };
         let mut w = World::new(cfg, 3);
         let mut other = Tribe::new(1, ElectionMethod::Tournament);
         other.members = w.tribes[0].members.split_off(2);
@@ -268,19 +281,42 @@ mod tests {
     }
 
     #[test]
-    fn partners_repay_debts_and_tire_of_takers() {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 4,
-            founding_tribes: 1,
-            starting_population: 2,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: true,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
+    fn only_those_fit_to_travel_carry_a_gift_abroad() {
+        // A hungry one and their partner abroad, who is sworn off the road:
+        // what was given, and whether the partner got the credit.
+        let fed = |others_fit: bool| {
+            let cfg = Config { grid: 4, founding_tribes: 1, starting_population: 4, years: 0, ..Config::flat() };
+            let mut w = World::new(cfg, 3);
+            let mut other = Tribe::new(1, ElectionMethod::Tournament);
+            other.members = w.tribes[0].members.split_off(2);
+            w.tribes.push(other);
+            w.tribes[1].cells = vec![1];
+            for (t, cell) in [(0, 0), (1, 1)] {
+                for id in w.tribes[t].members.clone() {
+                    let s = w.sim_mut(id);
+                    (s.age, s.camp, s.starvation, s.bond, s.sits_out) = (crate::sim::ages::ADULT + 100, cell, 0.0, None, false);
+                    s.gift_partners.clear();
+                }
+            }
+            let (hungry, host, porter) = (w.tribes[0].members[0], w.tribes[1].members[0], w.tribes[1].members[1]);
+            link(&mut w, hungry, host);
+            w.sim_mut(host).traits.set(Trait::Generosity, 100.0);
+            w.sim_mut(host).sits_out = true;
+            w.sim_mut(porter).sits_out = !others_fit;
+            w.sim_mut(hungry).starvation = 1.5;
+            w.sim_mut(host).starvation = -1.0;
+            exchange_stage(&mut w);
+            let went = w.trade_contacts.contains(&(porter, hungry));
+            assert!(!w.trade_contacts.iter().any(|c| c.0 == host), "the unfit stay at home");
+            (went, w.stats.famine_help, w.sim(hungry).starvation < 1.5)
         };
+        assert_eq!(fed(true), (true, 1, true));
+        assert_eq!(fed(false), (false, 0, false));
+    }
+
+    #[test]
+    fn partners_repay_debts_and_tire_of_takers() {
+        let cfg = Config { starting_population: 2, challenges: true, ..Config::bare() };
         let mut w = World::new(cfg, 3);
         let (a, b) = (w.tribes[0].members[0], w.tribes[0].members[1]);
         for id in [a, b] {

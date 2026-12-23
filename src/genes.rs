@@ -18,7 +18,9 @@ const MUTATION_STEP: i16 = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Trait {
-    FoodSkill,
+    /// Learning, lore and reckoning. How often one tries for something new is
+    /// `Inventiveness`; both bear on whether it works (see `tech::invention_chance`).
+    Intelligence,
     Attractiveness,
     Libido,
     Strength,
@@ -40,7 +42,7 @@ pub enum Trait {
 impl Trait {
     pub const COUNT: usize = 15;
     pub const ALL: [Trait; Trait::COUNT] = [
-        Trait::FoodSkill,
+        Trait::Intelligence,
         Trait::Attractiveness,
         Trait::Libido,
         Trait::Strength,
@@ -59,7 +61,7 @@ impl Trait {
 
     pub fn name(self) -> &'static str {
         match self {
-            Trait::FoodSkill => "food_skill",
+            Trait::Intelligence => "intelligence",
             Trait::Attractiveness => "attractiveness",
             Trait::Libido => "libido",
             Trait::Strength => "strength",
@@ -146,8 +148,8 @@ impl Genome {
         let mut alleles = [[[0u8; 2]; LOCI]; Trait::COUNT];
         for t in 0..Trait::COUNT {
             for l in 0..LOCI {
-                let from_mother = mother.alleles[t][l][rng.gen_range(0..2)];
-                let from_father = father.alleles[t][l][rng.gen_range(0..2)];
+                let from_mother = mother.alleles[t][l][crate::maths::pick(rng, 2)];
+                let from_father = father.alleles[t][l][crate::maths::pick(rng, 2)];
                 alleles[t][l] = [
                     mutate(from_mother, mutation_rate, rng),
                     mutate(from_father, mutation_rate, rng),
@@ -165,6 +167,26 @@ impl Genome {
         }
         Traits(values)
     }
+}
+
+/// Highest share of working copies of the lactase gene in a founding tribe:
+/// rare before anyone kept animals, and commoner in some tribes than others.
+pub const FOUNDING_LACTASE: f64 = 0.1;
+
+/// Most mammals stop digesting milk once weaned. One gene keeps that ability
+/// going, and a single copy is enough.
+pub fn digests_milk(copies: [bool; 2]) -> bool {
+    copies[0] || copies[1]
+}
+
+/// Share of people who can drink milk all their lives.
+pub fn carriers<'a>(people: impl Iterator<Item = &'a crate::sim::Sim>) -> f32 {
+    let (mut n, mut can) = (0, 0);
+    for s in people {
+        n += 1;
+        can += digests_milk(s.lactase) as u32;
+    }
+    can as f32 / n.max(1) as f32
 }
 
 fn mutate(allele: u8, rate: f64, rng: &mut impl Rng) -> u8 {

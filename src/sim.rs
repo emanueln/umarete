@@ -1,7 +1,11 @@
 //! Individual sims. All ages are in months.
 
+use crate::maths::Maths;
+use crate::diet;
+use crate::farm::Field;
 use crate::genes::{Genome, Trait, Traits};
 use crate::tech::{self, Knowledge};
+use crate::world::World;
 
 /// Sims are stored in one `Vec` and referenced by index; ids are never reused.
 pub type SimId = u32;
@@ -46,10 +50,17 @@ pub enum DeathCause {
     Childbirth,
     Raid,
     Massacre,
+    Punishment,
+    Violence,
+    PoorFood,
+    Sickness,
+    Epidemic,
+    MineAccident,
+    Murder,
 }
 
 impl DeathCause {
-    pub const COUNT: usize = 8;
+    pub const COUNT: usize = 15;
     pub const ALL: [DeathCause; DeathCause::COUNT] = [
         DeathCause::Starvation,
         DeathCause::ChildhoodStarvation,
@@ -59,6 +70,13 @@ impl DeathCause {
         DeathCause::Childbirth,
         DeathCause::Raid,
         DeathCause::Massacre,
+        DeathCause::Punishment,
+        DeathCause::Violence,
+        DeathCause::PoorFood,
+        DeathCause::Sickness,
+        DeathCause::Epidemic,
+        DeathCause::MineAccident,
+        DeathCause::Murder,
     ];
 
     pub fn label(self) -> &'static str {
@@ -71,8 +89,26 @@ impl DeathCause {
             DeathCause::Childbirth => "Deaths in childbirth",
             DeathCause::Raid => "Deaths in raids and wars",
             DeathCause::Massacre => "Killed after defeat",
+            DeathCause::Punishment => "Punished to death",
+            DeathCause::Violence => "Killed over a grudge",
+            DeathCause::PoorFood => "Small children weakened by poor food",
+            DeathCause::Sickness => "Deaths of everyday sickness",
+            DeathCause::Epidemic => "Deaths in epidemics",
+            DeathCause::MineAccident => "Killed in mine collapses",
+            DeathCause::Murder => "Murdered for gain",
         }
     }
+}
+
+/// A heavy war artifact being worked on in free time, and for whom.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Project {
+    pub artifact: tech::Artifact,
+    pub progress: f32,
+    /// Who gets the finished item.
+    pub recipient: SimId,
+    /// The patron paying for it, or none if the builder is making it for themself.
+    pub payer: Option<SimId>,
 }
 
 #[derive(Clone, Debug)]
@@ -82,6 +118,8 @@ pub struct Sim {
     pub sex: Sex,
     pub genome: Genome,
     pub traits: Traits,
+    /// Whether each copy of the gene for drinking milk as an adult works (see `genes::digests_milk`).
+    pub lactase: [bool; 2],
     pub mother: Option<SimId>,
     pub father: Option<SimId>,
     /// A woman's husband; a man's first wife.
@@ -90,6 +128,14 @@ pub struct Sim {
     pub wives: Vec<SimId>,
     /// The sim this one follows: gets food and protection, gives loyalty.
     pub patron: Option<SimId>,
+    /// The parcel this sim camps on, and the share of this month lost moving
+    /// (see `camp`).
+    /// Food this sim had this month.
+    pub ate: f32,
+    pub camp: usize,
+    pub moving: f32,
+    /// How much of the chief's word this sim's camp has lately set aside.
+    pub defied: f32,
     /// Discontent of this sim and their following with the one above them: their
     /// patron's network, or the chief if they are independent (see `lieutenants`).
     pub grievance: f32,
@@ -98,35 +144,154 @@ pub struct Sim {
     /// Food per person taken from this head's network last month as tribute,
     /// beyond what the chief gave back.
     pub taken: f32,
+    /// Food this sim's patron took from them last month as dues, beyond what
+    /// the patron gave back.
+    pub patron_taken: f32,
+    /// Standing from holding power or wealth for long, 0 to 1, part of which
+    /// passes to children (see `specialists`).
+    pub rank: f32,
+    /// What this sim does for a living instead of finding food, the share of
+    /// the month it takes, who feeds them for it, and jobs done this month.
+    pub role: Option<crate::specialists::Role>,
+    pub service: f32,
+    pub retainer_of: Option<SimId>,
+    pub jobs: u8,
+    /// Share of this month a smith gave to heavy work.
+    pub crafted: f32,
     /// Standing earned by giving food away and feeding others. Decays slowly.
     pub prestige: f32,
     /// The mutual food store of the network this sim leads, if any.
     pub store: f32,
+    /// Coins of their own, worth so many months of food. They don't go off, and
+    /// nobody can eat them (see `guilds`).
+    pub coin: f32,
     /// Food borrowed from the network store and not yet repaid.
     pub debt: f32,
     /// How far the network trusts this sim to repay (0..1).
     pub credit: f32,
+    /// How bad this sim's name is, 0 to 1: grows with convictions, just or
+    /// not, and is slowly forgotten (see `crime`).
+    pub infamy: f32,
+    /// Thefts committed, and convictions, over a lifetime.
+    pub thefts: u16,
+    pub convictions: u16,
+    /// People this sim would hurt for what they did, and attacks made on such
+    /// people (see `violence`).
+    pub grudges: Vec<crate::violence::Grudge>,
+    /// How hard it is for them to leave a game alone, 0 to 1; what they owe from
+    /// one; and whether they live by selling their company (see `vice`).
+    pub habit: f32,
+    pub marker: Option<crate::vice::Marker>,
+    pub sells_company: bool,
+    /// How hard they drink, 0 to 1 (see `taverns`).
+    pub thirst: f32,
+    /// Beer they have in jars, in months of the grain that went into it.
+    pub beer: f32,
+    /// The crew they steal with, by its place in `World::crews`.
+    pub crew: Option<u32>,
+    /// When they last did a job with it.
+    pub last_job: u32,
+    /// The warband they are sworn to, by its place in `World::warbands`; the
+    /// renown they have won by fighting, which fades slowly; and the battles
+    /// they have come through (see `warbands`).
+    pub warband: Option<u32>,
+    pub glory: f32,
+    pub battles: u16,
+    /// The guild, order or merchant house they belong to, by its place in
+    /// `World::guilds`.
+    pub guild: Option<u32>,
+    /// The noble house they belong to, by its place in `World::noble_houses`
+    /// (see `nobility`).
+    pub noble_house: Option<u32>,
+    /// The gang they pay to be left alone (see `bosses`).
+    pub protector: Option<u32>,
+    pub attacks: u16,
+    /// People killed, by hand or by order.
+    pub kills: u16,
+    /// The tribe they last lived in.
+    pub tribe: u32,
+    /// Hurt by a beating, and slower at work, until this month.
+    pub beaten_until: u32,
+    /// Ill, and good for little, until this month; the sickness they can pass
+    /// on now, and those they have had (see `disease`).
+    pub ill_until: u32,
+    pub sick: Option<u16>,
+    pub immune: Vec<u16>,
     /// A captive is bound to their captor as a client until this month.
     pub bound_until: u32,
     /// The adult and tribe a captive was taken from, for ransoms.
     pub captured_from: Option<(SimId, u32)>,
+    /// What binds them to whoever holds them, if anything (see `bondage`);
+    /// `bound_until` and `patron` follow it.
+    pub bond: Option<crate::bondage::Bond>,
+    /// How many slaves they own, as of the end of last month.
+    pub holds: u16,
+    /// The man who owns her and keeps her as a concubine; and those he keeps.
+    /// They are apart from `partner` and `wives`.
+    pub concubine_of: Option<SimId>,
+    pub concubines: Vec<SimId>,
     /// Newcomers to a tribe stay put at least until this month.
     pub settled_until: u32,
     /// Techniques this sim knows (see `tech`).
     pub knows: Knowledge,
     /// Things this sim holds, counted by artifact (see `tech::Artifact`).
     pub goods: [u8; tech::Artifact::COUNT],
+    /// Wool in store, in garments.
+    pub wool: f32,
     /// Spending part of this month tinkering or crafting instead of foraging.
     pub tinkering: bool,
+    /// Share of this month spent working fields (see `farm`).
+    pub farming: f32,
+    /// Share of this month spent looking after a herd (see `herds`).
+    pub herding: f32,
+    /// Share of this month spent down a mine or at the salt pans, and until when
+    /// that weighs on someone who is made to (see `mining`).
+    pub mining: f32,
+    pub mined_until: u32,
+    /// Share of this month left free after foraging and farming (see `rest`).
+    pub free_time: f32,
+    /// How good they are at each kind of work, 0..1 (see `skills`; for fighting, `rest`).
+    pub skills: crate::skills::Skills,
+    /// Goods they have made.
+    pub made: u16,
+    /// In-progress heavy war artifact (see `rest`, `tech`).
+    pub project: Option<Project>,
+    /// Fields this sim's household works, and the grain they brought in.
+    pub fields: Vec<Field>,
+    pub grain: f32,
+    /// Animals this sim's household keeps.
+    pub herd: crate::herds::Herd,
+    /// How good that grain is as seed: people an average plot of it feeds.
+    pub seed: f32,
+    /// What a full month of foraging has brought this sim lately.
+    pub foraged: f32,
+    /// What foraging did bring in, rest and watch included: what time in the
+    /// fields takes away.
+    pub brought: f32,
+    /// How rich in protein and fat the food they forage is, and that in the
+    /// store they keep; and their own diet, over a couple of years (see `diet`).
+    pub wild_fare: f32,
+    pub store_fare: f32,
+    pub diet: f32,
+    /// How well they grew on what they ate as a child, 0 to 1.
+    pub stature: f32,
+    /// Share of their household's food from each source this past year, and
+    /// the way of life that makes.
+    pub sources: [f32; crate::diet::SOURCES],
+    pub way: u8,
     /// This sim's own views of the customs (see `culture`).
     pub norms: crate::culture::Customs,
+    /// The faith they hold, by its number, or 0 for none (see `belief`).
+    pub faith: u32,
+    /// Their mother tongue: an index into `names::FAMILIES` (see `tongue`).
+    pub tongue: u8,
     /// Share of this sim's ancestry from each founding tribe.
     pub ancestry: [f32; crate::world::MAX_FOUNDING_TRIBES],
     /// Gift-exchange partners in other tribes, called on in hard times.
     pub gift_partners: Vec<crate::exchange::Gift>,
     pub children: Vec<SimId>,
-    /// Share of her usual foraging a pregnant or nursing woman manages this
-    /// month (see `life::ease_mothers`); 1 for everyone else.
+    /// Share of their usual foraging someone pregnant, nursing or beaten
+    /// manages this month (see `life::set_labour`); 1 for everyone else.
     pub labour: f32,
     /// Heavily pregnant, or with a newborn: she stays out of fights.
     pub sits_out: bool,
@@ -135,6 +300,8 @@ pub struct Sim {
     pub age: u32,
     pub alive: bool,
     pub death: Option<DeathCause>,
+    /// The month they died in.
+    pub died: u32,
     /// Positive = food debt; dies above `starvation_limit()`. Negative (down to -1) = reserves.
     pub starvation: f32,
     pub grieving_until: u32,
@@ -165,7 +332,8 @@ impl Sim {
         self.traits[t]
     }
 
-    /// Foraging effort this month, before known techniques: food skill, with
+    /// Foraging effort this month, before known techniques: intelligence (knowing
+    /// the land and what it offers), with
     /// strength and dexterity helping with hunting (0.85x to 1.15x). A month
     /// spent tinkering takes from it, and so do late pregnancy and nursing. How much food it brings in depends on
     /// the land and on everyone else foraging it (see `food::food_stage`).
@@ -174,7 +342,8 @@ impl Sim {
     pub fn effort(&self, hunting_weight: f32) -> f32 {
         let hunting = 1.0 + hunting_weight * (0.3 * (self.t(Trait::Strength) + self.t(Trait::Dexterity)) / 200.0 - 0.15);
         let time = if self.tinkering { 1.0 - tech::TINKER_TIME } else { 1.0 };
-        let skill = self.t(Trait::FoodSkill) / EFFORT_PER_SKILL * hunting * time * self.labour;
+        let time = time * (1.0 - self.away());
+        let skill = self.t(Trait::Intelligence) / EFFORT_PER_SKILL * hunting * time * self.labour;
         if self.age < ages::FORAGING {
             0.0
         } else if self.age < ages::ADULT {
@@ -182,6 +351,40 @@ impl Sim {
         } else {
             skill
         }
+    }
+
+    /// Share of this month taken up by fields, herds and mines, or a specialist's work.
+    pub fn away(&self) -> f32 {
+        self.farming + self.herding + self.service + self.mining
+    }
+
+    /// Share of an adult's full working month this sim can forage: less for
+    /// children, and for anyone taken up by fields, a herd, tinkering or a baby.
+    pub fn working_month(&self) -> f32 {
+        let grown = self.age.saturating_sub(ages::FORAGING) as f32 / (ages::ADULT - ages::FORAGING) as f32;
+        grown.min(1.0) * self.spare_time() * (1.0 - self.away())
+    }
+
+    /// Remember what foraging brings, as running averages of about a year:
+    /// `full` is what a month without rest or watch would have, `brought` what
+    /// did come in. Both are what a month out of the fields would bring.
+    pub fn note_foraged(&mut self, full: f32, brought: f32) {
+        let out = (1.0 - self.away()).max(0.25);
+        for (average, amount) in [(&mut self.foraged, full), (&mut self.brought, brought)] {
+            let amount = amount / out;
+            *average = if *average == 0.0 { amount } else { *average + (amount - *average) / 12.0 };
+        }
+    }
+
+    /// Share of a month's work this sim can put into fields, after tinkering
+    /// and looking after a baby.
+    pub fn spare_time(&self) -> f32 {
+        self.labour * if self.tinkering { 1.0 - tech::TINKER_TIME } else { 1.0 }
+    }
+
+    /// The part of that time a specialist's work, or a mine, leaves for fields and herds.
+    pub fn home_time(&self) -> f32 {
+        self.spare_time() * (1.0 - self.service) * (1.0 - self.mining)
     }
 
     /// Physical condition multiplier: grows through childhood, peaks, then declines.
@@ -197,14 +400,16 @@ impl Sim {
         }
     }
 
-    /// Bigger, tougher bodies burn more food: 0.8x to 1.2x base hunger.
+    /// Bigger, tougher bodies burn more food: 0.8x to 1.2x base hunger, and less
+    /// for those who grew up small on poor food.
     pub fn metabolism(&self) -> f32 {
-        0.8 + 0.4 * (self.t(Trait::Strength) + self.t(Trait::Constitution)) / 200.0
+        (0.8 + 0.4 * (self.t(Trait::Strength) + self.t(Trait::Constitution)) / 200.0) * diet::appetite(self)
     }
 
-    /// Food debt a sim survives: 2 to 4 months of food, by constitution.
+    /// Food debt a sim survives: 2 to 4 months of food, by constitution, and
+    /// less for those who live on poor food.
     pub fn starvation_limit(&self) -> f32 {
-        2.0 + 2.0 * self.t(Trait::Constitution) / 100.0
+        (2.0 + 2.0 * self.t(Trait::Constitution) / 100.0) * diet::fat(self)
     }
 
     /// Monthly chance of dying of old age. Rises exponentially from 40,
@@ -220,22 +425,24 @@ impl Sim {
         let years_past = (self.age - ages::SENESCENCE) as f64 / 12.0;
         let frailty = 1.5 - self.t(Trait::Constitution) as f64 / 100.0;
         let fertility_cost = 0.75 + 0.5 * self.t(Trait::Fertility) as f64 / 100.0;
-        (0.0005 * (years_past / 5.0).exp() * frailty * fertility_cost).min(1.0)
+        (0.0005 * (years_past / 5.0).e_to() * frailty * fertility_cost * diet::frailty(self)).min(1.0)
     }
 
     /// Chance of dying while giving birth, lowered by constitution.
     pub fn childbirth_risk(&self) -> f64 {
-        0.02 * (1.5 - self.t(Trait::Constitution) as f64 / 100.0)
+        0.02 * (1.5 - self.t(Trait::Constitution) as f64 / 100.0) * diet::frailty(self)
     }
 
     pub fn combat_stat(&self, t: Trait) -> f32 {
         self.t(t) * self.condition()
     }
 
-    pub fn combat_power(&self) -> f32 {
+    pub fn combat_power(&self, world: &World) -> f32 {
         (self.combat_stat(Trait::Strength) + self.combat_stat(Trait::Dexterity) + self.combat_stat(Trait::Constitution))
-            * tech::combat_bonus(self.knows, &self.goods)
+            * tech::combat_bonus(world, self.knows, &self.goods)
+            * (1.0 + crate::rest::TRAIN_BONUS * self.skills[crate::skills::FIGHTING])
             * self.fed()
+            * diet::build(self)
     }
 
     /// A hungry body is a weak one: down to half strength at the edge of starvation.
@@ -266,6 +473,7 @@ mod tests {
             name: "Test".into(),
             sex: Sex::Male,
             traits: genome.phenotype(),
+            lactase: [false; 2],
             genome,
             mother: None,
             father: None,
@@ -274,27 +482,91 @@ mod tests {
             patron: None,
             grievance: 0.0,
             pays: 1.0,
+            camp: crate::camp::NO_CAMP,
+            moving: 0.0,
+            ate: 0.0,
+            defied: 0.0,
             taken: 0.0,
+            patron_taken: 0.0,
+            rank: 0.0,
+            role: None,
+            service: 0.0,
+            retainer_of: None,
+            jobs: 0,
+            crafted: 0.0,
             prestige: 0.0,
             store: 0.0,
+            coin: 0.0,
             debt: 0.0,
             credit: 0.5,
+            infamy: 0.0,
+            thefts: 0,
+            convictions: 0,
+            grudges: Vec::new(),
+            crew: None,
+            last_job: 0,
+            warband: None,
+            guild: None,
+            noble_house: None,
+            glory: 0.0,
+            battles: 0,
+            protector: None,
+            attacks: 0,
+            kills: 0,
+            tribe: 0,
+            beaten_until: 0,
+            ill_until: 0,
+            sick: None,
+            immune: Vec::new(),
             bound_until: 0,
             captured_from: None,
+            bond: None,
+            holds: 0,
+            concubine_of: None,
+            concubines: Vec::new(),
             settled_until: 0,
             knows: 0,
             goods: [0; tech::Artifact::COUNT],
+            wool: 0.0,
             tinkering: false,
+            farming: 0.0,
+            herding: 0.0,
+            mining: 0.0,
+            mined_until: 0,
+            free_time: 0.0,
+            skills: [0.0; crate::skills::COUNT],
+            made: 0,
+            habit: 0.0,
+            marker: None,
+            sells_company: false,
+            thirst: 0.0,
+            beer: 0.0,
+            project: None,
+            fields: Vec::new(),
+            grain: 0.0,
+            herd: [0.0; crate::herds::SPECIES],
+            seed: 0.0,
+            foraged: 0.0,
+            brought: 0.0,
+            wild_fare: crate::diet::ENOUGH,
+            store_fare: crate::diet::ENOUGH,
+            diet: 1.0,
+            stature: 1.0,
+            sources: [0.0; crate::diet::SOURCES],
+            way: 0,
             labour: 1.0,
             sits_out: false,
             gift_partners: Vec::new(),
             norms: Default::default(),
+            faith: 0,
+            tongue: 0,
             ancestry: Default::default(),
             children: vec![],
             carrying: None,
             age: ages::ADULT,
             alive: true,
             death: None,
+            died: 0,
             starvation: 0.0,
             grieving_until: 0,
         }
@@ -333,6 +605,7 @@ mod tests {
                 name: "Test".into(),
                 sex: Sex::Male,
                 traits: genome.phenotype(),
+                lactase: [false; 2],
                 genome,
                 mother: None,
                 father: None,
@@ -341,27 +614,91 @@ mod tests {
                 patron: None,
                 grievance: 0.0,
                 pays: 1.0,
+                camp: crate::camp::NO_CAMP,
+                moving: 0.0,
+                ate: 0.0,
+                defied: 0.0,
                 taken: 0.0,
+                patron_taken: 0.0,
+                rank: 0.0,
+                role: None,
+                service: 0.0,
+                retainer_of: None,
+                jobs: 0,
+                crafted: 0.0,
                     prestige: 0.0,
                 store: 0.0,
+                coin: 0.0,
                 debt: 0.0,
                 credit: 0.5,
+                infamy: 0.0,
+                thefts: 0,
+                convictions: 0,
+            grudges: Vec::new(),
+            crew: None,
+            last_job: 0,
+            warband: None,
+            guild: None,
+            noble_house: None,
+            glory: 0.0,
+            battles: 0,
+            protector: None,
+            attacks: 0,
+            kills: 0,
+            tribe: 0,
+                beaten_until: 0,
+            ill_until: 0,
+            sick: None,
+            immune: Vec::new(),
                 bound_until: 0,
                 captured_from: None,
+                bond: None,
+            holds: 0,
+                concubine_of: None,
+                concubines: Vec::new(),
                 settled_until: 0,
             knows: 0,
             goods: [0; tech::Artifact::COUNT],
+            wool: 0.0,
             tinkering: false,
+            farming: 0.0,
+            herding: 0.0,
+            mining: 0.0,
+            mined_until: 0,
+            free_time: 0.0,
+            skills: [0.0; crate::skills::COUNT],
+            made: 0,
+            habit: 0.0,
+            marker: None,
+            sells_company: false,
+            thirst: 0.0,
+            beer: 0.0,
+            project: None,
+            fields: Vec::new(),
+            grain: 0.0,
+            herd: [0.0; crate::herds::SPECIES],
+            seed: 0.0,
+            foraged: 0.0,
+            brought: 0.0,
+            wild_fare: crate::diet::ENOUGH,
+            store_fare: crate::diet::ENOUGH,
+            diet: 1.0,
+            stature: 1.0,
+            sources: [0.0; crate::diet::SOURCES],
+            way: 0,
             labour: 1.0,
             sits_out: false,
             gift_partners: Vec::new(),
             norms: Default::default(),
+            faith: 0,
+            tongue: 0,
             ancestry: Default::default(),
                 children: vec![],
                 carrying: None,
                 age: ages::ADULT,
                 alive: true,
                 death: None,
+            died: 0,
                 starvation: 0.0,
                 grieving_until: 0,
             };

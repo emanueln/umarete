@@ -1,7 +1,7 @@
 //! Deaths, reproduction, mating and aging.
 
 use crate::genes::{Genome, Trait};
-use crate::{culture, marriage, politics, social, tech};
+use crate::{belief, bondage, crime, culture, guilds, marriage, nobility, politics, social, tech, tongue, writing};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::world::World;
 use rand::Rng;
@@ -18,12 +18,17 @@ pub fn handle_deaths(world: &mut World) {
     // client's heir has already stepped up and can inherit from the head.
     dead.sort_by_key(|&id| std::cmp::Reverse(social::patrons_of(world, id).count()));
     for &id in &dead {
+        crate::ancestors::bury(world, id);
+        bondage::died(world, id);
         let chief = world.tribe.chief == Some(id);
         let seat_heir = world.tribe.seat_heir == Some(id);
         if chief {
             politics::chief_died(world);
         }
         // Every head's strongest client inherits their network, a chief's included.
+        // Whatever is written down that they owed is paid before anyone inherits.
+        let creditor = writing::creditor(world, id);
+        writing::recover(world, id, creditor);
         let debt = world.sim(id).debt;
         let heir = network_heir(world, id);
         if let Some(heir) = heir {
@@ -36,6 +41,8 @@ pub fn handle_deaths(world: &mut World) {
             }
         }
         world.stats.defaulted += debt;
+        crate::farm::inherit(world, id);
+        crate::herds::inherit(world, id);
         // An unborn child dies with its mother.
         if let Some(fetus) = world.sim(id).carrying {
             world.kill(fetus, DeathCause::MotherDied);
@@ -46,6 +53,12 @@ pub fn handle_deaths(world: &mut World) {
         }
     }
     world.tribe.members.retain(|&id| world.sims[id as usize].alive);
+    // The dead bear no grudges, call on nobody and catch nothing. Their family
+    // ties are kept: the living go by them.
+    for &id in &dead {
+        let s = world.sim_mut(id);
+        (s.grudges, s.gift_partners, s.immune) = Default::default();
+    }
     take_in_orphans(world);
 
     let month = world.month;
@@ -92,7 +105,7 @@ fn take_in_orphans(world: &mut World) {
 
 /// The strongest live, adult, unbound client of a dead network head, counting
 /// each client's own fighting power and that of everyone below them.
-fn network_heir(world: &World, dead: SimId) -> Option<SimId> {
+pub(crate) fn network_heir(world: &World, dead: SimId) -> Option<SimId> {
     let month = world.month;
     let division = world.tribe.customs[culture::DIVISION];
     let mut strength: HashMap<SimId, f32> = HashMap::new();
@@ -114,7 +127,7 @@ fn network_heir(world: &World, dead: SimId) -> Option<SimId> {
             below = patron;
         }
         if reaches_dead {
-            *strength.entry(below).or_default() += social::fighting_power(sim, division);
+            *strength.entry(below).or_default() += social::fighting_power(world, sim, division);
             if below == m {
                 let s = world.sim(m);
                 if s.is_adult() && !s.is_bound(month) {
@@ -140,6 +153,7 @@ fn inherit_estate(world: &mut World, dead: SimId, heir: SimId) {
     let old_patron = world.sim(dead).patron;
     let store = std::mem::take(&mut world.sim_mut(dead).store);
     let goods = std::mem::take(&mut world.sim_mut(dead).goods);
+    guilds::bequeath(world, dead, Some(heir));
     let heir_sim = world.sim_mut(heir);
     heir_sim.patron = old_patron;
     heir_sim.store += store;
@@ -214,7 +228,7 @@ fn pass_on_captives(world: &mut World, dead: SimId) {
 fn pass_on_goods(world: &mut World, dead: SimId) {
     let store = std::mem::take(&mut world.sim_mut(dead).store);
     let goods = std::mem::take(&mut world.sim_mut(dead).goods);
-    if store <= 0.0 && goods.iter().all(|&units| units == 0) {
+    if store <= 0.0 && goods.iter().all(|&units| units == 0) && world.sim(dead).coin <= 0.0 {
         return;
     }
     let in_tribe = |world: &World, id: SimId| {
@@ -226,6 +240,7 @@ fn pass_on_goods(world: &mut World, dead: SimId) {
     heirs.sort_by_key(|&c| std::cmp::Reverse(world.sim(c).age));
     heirs.extend(d.partner.filter(|&p| in_tribe(world, p)));
     heirs.extend(d.patron.filter(|&p| in_tribe(world, p)));
+    guilds::bequeath(world, dead, heirs.first().copied());
     let Some(&heir) = heirs.first() else {
         // With nobody left to take them, the goods are buried with the dead and
         // the food goes to the chief, if there is one.
@@ -249,19 +264,35 @@ pub fn reproduction_stage(world: &mut World) {
         if world.rng.gen_range(1..=100) as f32 >= chance * 100.0 {
             continue;
         }
-        let father = world.sim(mother).partner.expect("fertile women have partners");
-        let genome = Genome::inherit(
-            &world.sims[mother as usize].genome,
-            &world.sims[father as usize].genome,
-            world.cfg.mutation_rate,
-            &mut world.rng,
-        );
-        let baby = world.add_sim(genome, Some(mother), Some(father), 0);
-        world.tribe.members.push(baby);
-        world.sim_mut(mother).carrying = Some(baby);
-        world.sim_mut(mother).children.push(baby);
+        let father = bondage::mate(world, world.sim(mother)).expect("fertile women have partners");
+        conceive(world, mother, father, true);
+    }
+}
+
+/// A woman of the active tribe is with child. Unless the father is `known`, nobody
+/// can say who he was, the child least of all.
+pub(crate) fn conceive(world: &mut World, mother: SimId, father: SimId, known: bool) {
+    let genome = Genome::inherit(
+        &world.sims[mother as usize].genome,
+        &world.sims[father as usize].genome,
+        world.cfg.mutation_rate,
+        &mut world.rng,
+    );
+    let baby = world.add_sim(genome, Some(mother), known.then_some(father), 0);
+    if known {
+        world.sim_mut(baby).rank = crate::specialists::birth_rank(world, mother, father) * bondage::birth_share(world, mother, father);
         world.sim_mut(father).children.push(baby);
     }
+    world.tribe.members.push(baby);
+    world.sim_mut(mother).carrying = Some(baby);
+    world.sim_mut(mother).children.push(baby);
+}
+
+/// Monthly chance that a woman who has no husband conceives by this man.
+pub(crate) fn chance_by(world: &World, mother: SimId, father: SimId) -> f32 {
+    let m = world.sim(mother);
+    let could = m.is_female() && m.is_adult() && m.age < ages::MENOPAUSE && m.carrying.is_none() && m.starvation <= 0.0;
+    if could { chance_with(world, mother, father) } else { 0.0 }
 }
 
 fn is_fertile(world: &World, id: SimId) -> bool {
@@ -271,17 +302,22 @@ fn is_fertile(world: &World, id: SimId) -> bool {
         && s.age < ages::MENOPAUSE
         && s.carrying.is_none()
         && s.starvation <= 0.0
-        && s.partner.is_some_and(|p| world.sim(p).alive)
+        && bondage::mate(world, s).is_some_and(|p| world.sim(p).alive)
         && wants_baby(world, s)
 }
 
 /// Longest wait between children, for a mother with maximal parental investment.
 const MAX_BIRTH_SPACING: f32 = 36.0;
+/// Months more that the most restrained custom puts between births.
+const RESTRAINED_SPACING: f32 = 24.0;
 
 /// Don't try for a baby if one of your children is starving. Mothers with high
 /// parental investment also wait longer before having another child.
 fn wants_baby(world: &World, mother: &Sim) -> bool {
-    let spacing = mother.t(Trait::ParentalInvestment) / 100.0 * MAX_BIRTH_SPACING;
+    // Restraint guards the wild food, which matters less to those who live off fields.
+    let grain = mother.sources[crate::diet::CROPS];
+    let custom = world.tribe.customs[crate::culture::RESTRAINT] * RESTRAINED_SPACING * (1.0 - grain);
+    let spacing = mother.t(Trait::ParentalInvestment) / 100.0 * MAX_BIRTH_SPACING * (1.0 - PORRIDGE * grain) + custom;
     mother.children.iter().all(|&c| {
         let child = world.sim(c);
         !child.alive || child.is_adult() || (child.starvation <= 0.0 && child.age as f32 >= spacing)
@@ -298,24 +334,43 @@ const NURSING_LABOUR: f32 = 0.8;
 /// Months after a birth in which a mother stays out of fights.
 const NEWBORN_MONTHS: u32 = 6;
 
-/// Work out how far pregnancy and nursing slow each woman of the tribe this
-/// month, and whether she keeps out of fights.
-pub fn ease_mothers(world: &mut World) {
+/// Work out how far pregnancy, nursing and beatings slow each adult of the
+/// tribe this month, and whether a woman keeps out of fights.
+pub fn set_labour(world: &mut World) {
+    let after_rites = crate::ancestors::after_all_rites(world);
     for id in world.tribe.members.clone() {
         let s = world.sim(id);
-        if !s.is_female() || !s.is_adult() {
+        if !s.is_adult() {
             continue;
         }
-        let (mut labour, mut sits_out) = (1.0f32, false);
+        let (mut labour, mut sits_out) = (after_rites, false);
         if let Some(fetus) = s.carrying {
             let late = (world.sim(fetus).age + 1 + LATE_PREGNANCY).saturating_sub(ages::BIRTH);
-            labour = 1.0 - (1.0 - BIRTH_LABOUR) * late as f32 / LATE_PREGNANCY as f32;
+            labour *= 1.0 - (1.0 - BIRTH_LABOUR) * late as f32 / LATE_PREGNANCY as f32;
             sits_out = late > 0;
         }
         let baby = s.children.iter().map(|&c| world.sim(c)).filter(|c| c.alive && c.is_born()).map(|c| c.age - ages::BIRTH).min();
-        if let Some(months) = baby.filter(|&m| m < NURSING_MONTHS) {
+        // Fathers don't nurse.
+        if let Some(months) = baby.filter(|&m| s.is_female() && m < NURSING_MONTHS) {
             labour *= NURSING_LABOUR + (1.0 - NURSING_LABOUR) * months as f32 / NURSING_MONTHS as f32;
             sits_out |= months < NEWBORN_MONTHS;
+        }
+        if world.month < s.beaten_until {
+            labour *= crime::BEATEN_LABOUR;
+        }
+        if world.month < s.ill_until {
+            labour *= crate::disease::ILL_LABOUR;
+            sits_out = true;
+        }
+        if s.sells_company {
+            labour *= crate::vice::COMPANY_LABOUR;
+        }
+        if s.thirst > 0.0 {
+            labour *= crate::taverns::labour(s.thirst);
+        }
+        if crate::kidnap::held(world, id) {
+            labour *= crate::kidnap::HELD_LABOUR;
+            sits_out = true;
         }
         let s = world.sim_mut(id);
         s.labour = labour;
@@ -325,6 +380,9 @@ pub fn ease_mothers(world: &mut World) {
 
 /// How long a mother nurses each baby, in months from birth.
 const NURSING_MONTHS: u32 = 24;
+/// How much sooner babies are weaned, and the next is wanted, where all food is
+/// grain: porridge feeds them, and nobody carries them from camp to camp.
+const PORRIDGE: f32 = 0.5;
 /// Chance of conceiving while nursing, relative to otherwise.
 const NURSING_FERTILITY: f32 = 0.2;
 
@@ -333,14 +391,19 @@ const NURSING_FERTILITY: f32 = 0.2;
 /// full her reserves are. Nursing a baby all but stops it; losing the baby
 /// brings it back.
 fn conception_chance(world: &World, mother: SimId) -> f32 {
-    let m = world.sim(mother);
-    let father = world.sim(m.partner.expect("fertile women have partners"));
+    let father = bondage::mate(world, world.sim(mother)).expect("fertile women have partners");
+    chance_with(world, mother, father)
+}
+
+fn chance_with(world: &World, mother: SimId, father: SimId) -> f32 {
+    let (m, father) = (world.sim(mother), world.sim(father));
     let fertility = 0.5 + m.t(Trait::Fertility) / 100.0;
     let libido = 0.8 + 0.4 * (m.t(Trait::Libido) + father.t(Trait::Libido)) / 200.0;
     let reserves = (-m.starvation).clamp(0.0, 1.0);
+    let nursed = NURSING_MONTHS as f32 * (1.0 - PORRIDGE * m.sources[crate::diet::CROPS]);
     let nursing = m.children.iter().any(|&c| {
         let child = world.sim(c);
-        child.alive && child.is_born() && child.age < ages::BIRTH + NURSING_MONTHS
+        child.alive && child.is_born() && ((child.age - ages::BIRTH) as f32) < nursed
     });
     let nursing = if nursing { NURSING_FERTILITY } else { 1.0 };
     (age_fertility(m.age) * fertility * libido * reserves * nursing).min(1.0)
@@ -361,6 +424,9 @@ fn age_fertility(age: u32) -> f32 {
 /// Single men court single women they find attractive enough. Where custom
 /// allows, married men of standing may court another wife; she weighs his
 /// standing as well as her taste.
+/// Monthly chance a man meets women of other camps outside the gathering.
+const MEET_ABROAD: f64 = 0.1;
+
 pub fn mating_stage(world: &mut World) {
     let month = world.month;
     let polygyny = world.tribe.customs[crate::culture::POLYGYNY];
@@ -369,7 +435,9 @@ pub fn mating_stage(world: &mut World) {
     let mut men: Vec<SimId> = Vec::new();
     for &id in &world.tribe.members {
         let s = world.sim(id);
-        if !s.is_adult() || s.is_grieving(month) {
+        // Those who are held don't marry as they please.
+        let held = world.cfg.bondage && (s.is_bound(month) || s.concubine_of.is_some());
+        if !s.is_adult() || s.is_grieving(month) || held {
             continue;
         }
         if s.is_female() {
@@ -386,17 +454,28 @@ pub fn mating_stage(world: &mut World) {
     men.shuffle(&mut world.rng);
     women.shuffle(&mut world.rng);
 
+    let together = crate::camp::gathered(world);
     for man in men {
-        let Some(pos) = women.iter().position(|&w| wants_to_approach(world.sim(man), world.sim(w))) else {
+        // Outside the gathering a man seldom meets women of other camps.
+        let abroad = together || world.rng.gen_bool(MEET_ABROAD);
+        let near = |world: &World, w: SimId| (abroad || crate::camp::same(world, man, w)) && wants_to_approach(world.sim(man), world.sim(w));
+        // People of another faith or tongue are passed over now and then.
+        // Nobles look among their own first, whatever anyone looks like.
+        let peer = nobility::match_for(world, man, &women);
+        let some = |world: &mut World, w: SimId| near(world, w) && belief::would_wed(world, man, w) && tongue::would_wed(world, man, w) && nobility::would_wed(world, man, w);
+        let Some(pos) = peer.or_else(|| (0..women.len()).find(|&i| some(world, women[i]))) else {
             continue;
         };
         let woman = women[pos];
         let cowife = world.sim(man).partner.is_some();
-        let agrees = accepts(world.sim(woman), world.sim(man))
+        let agrees = (peer.is_some() || accepts(world.sim(woman), world.sim(man)))
+            && !crime::shuns(world, woman, man)
+            && !crime::shuns(world, man, woman)
             && (!cowife || world.rng.gen_bool(marriage::accepts_cowife(standing.get(&man).copied().unwrap_or(0.0))));
         if agrees {
             women.swap_remove(pos);
             marriage::marry(world, man, woman);
+            nobility::wed(world, man, woman);
             if cowife {
                 world.stats.co_wives += 1;
                 let n = marriage::wife_count(world.sim(man)) as u32;
@@ -425,18 +504,30 @@ pub fn aging_stage(world: &mut World) {
         let (age, mother) = (sim.age, sim.mother);
         if age == ages::BIRTH {
             world.stats.births += 1;
+            bondage::born(world, id);
+            nobility::born(world, id);
             if let Some(m) = mother {
+                let way = world.sim(m).way as usize;
+                world.stats.ways[way].births += 1;
                 world.sim_mut(m).carrying = None;
                 let mother = world.sim(m);
-                let care = if tech::healer_near(world, mother) { tech::HERBAL_CHILDBIRTH } else { 1.0 };
-                let risk = mother.childbirth_risk() * care;
+                let healer = tech::healer_near(world, mother);
+                let risk = mother.childbirth_risk() * tech::healed(world, healer, tech::HERBAL_CHILDBIRTH);
+                if let Some(h) = healer {
+                    crate::skills::nurse(world, h);
+                }
                 if world.rng.gen_bool(risk) {
                     world.kill(m, DeathCause::Childbirth);
                 }
             }
         }
+        // Nobody who is owned sets up a house of their own.
+        if age == ages::ADULT && world.sim(id).bond.is_none() {
+            crate::farm::set_up_house(world, id);
+            crate::herds::set_up_house(world, id);
+        }
         let sim = world.sim(id);
-        let risk = sim.old_age_risk() * if sim.age >= ages::SENESCENCE && tech::healer_near(world, sim) { tech::HERBAL_AGEING } else { 1.0 };
+        let risk = sim.old_age_risk() * if sim.age >= ages::SENESCENCE { tech::healed(world, tech::healer_near(world, sim), tech::HERBAL_AGEING) } else { 1.0 };
         if risk > 0.0 && world.rng.gen_bool(risk) {
             world.kill(id, DeathCause::OldAge);
         }
@@ -452,18 +543,7 @@ mod tests {
     use std::collections::HashMap;
 
     fn world(population: u32) -> World {
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 8,
-            founding_tribes: 1,
-            starting_population: population,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-        };
+        let cfg = Config { grid: 8, starting_population: population, ..Config::bare() };
         let mut w = World::new(cfg, 9);
         w.activate(0);
         w.tribe.customs[culture::DIVISION] = 0.0;
@@ -474,6 +554,23 @@ mod tests {
         w.sim_mut(id).traits.set(Trait::Strength, power);
         w.sim_mut(id).traits.set(Trait::Dexterity, power);
         w.sim_mut(id).traits.set(Trait::Constitution, power);
+    }
+
+    #[test]
+    fn restrained_custom_spaces_births_further_apart() {
+        let mut w = world(2);
+        let (mother, child) = (w.tribe.members[0], w.tribe.members[1]);
+        w.sim_mut(mother).children = vec![child];
+        w.sim_mut(mother).traits.set(Trait::ParentalInvestment, 0.0);
+        let c = w.sim_mut(child);
+        (c.age, c.starvation) = (ages::BIRTH + 12, 0.0);
+        assert!(wants_baby(&w, w.sim(mother)));
+        w.tribe.customs[crate::culture::RESTRAINT] = 1.0;
+        w.sim_mut(child).age = 18;
+        assert!(!wants_baby(&w, w.sim(mother)));
+        // Those who live on grain don't need to spare the wild.
+        w.sim_mut(mother).sources[crate::diet::CROPS] = 1.0;
+        assert!(wants_baby(&w, w.sim(mother)));
     }
 
     #[test]
@@ -652,7 +749,7 @@ mod tests {
             if age >= ages::BIRTH {
                 w.sim_mut(m[0]).carrying = None;
             }
-            ease_mothers(&mut w);
+            set_labour(&mut w);
             (w.sim(m[0]).labour, w.sim(m[0]).sits_out)
         };
         assert_eq!(at(0), (1.0, false));
@@ -668,6 +765,25 @@ mod tests {
         let usual = w.sim(m[0]).effort(1.0);
         w.sim_mut(m[0]).labour = 0.5;
         assert!((w.sim(m[0]).effort(1.0) - 0.5 * usual).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_baby_does_not_slow_the_father() {
+        let mut w = world(2);
+        let m = w.tribe.members.clone();
+        let genome = w.sim(m[0]).genome.clone();
+        let baby = w.add_sim(genome, Some(m[0]), Some(m[1]), ages::BIRTH);
+        w.tribe.members.push(baby);
+        for (id, sex) in [(m[0], crate::sim::Sex::Female), (m[1], crate::sim::Sex::Male)] {
+            w.sim_mut(id).sex = sex;
+            w.sim_mut(id).children = vec![baby];
+        }
+        set_labour(&mut w);
+        assert!(w.sim(m[0]).labour < 1.0 && w.sim(m[0]).sits_out);
+        assert_eq!((w.sim(m[1]).labour, w.sim(m[1]).sits_out), (1.0, false));
+        w.sim_mut(m[1]).beaten_until = w.month + 1;
+        set_labour(&mut w);
+        assert_eq!(w.sim(m[1]).labour, crime::BEATEN_LABOUR);
     }
 
     #[test]
@@ -815,18 +931,7 @@ mod tests {
     fn partners_are_mutual_and_exclusive() {
         // In the Python version a woman stayed in the singles list after pairing,
         // so several men could end up "partnered" with her.
-        let cfg = Config {
-            capacity: 100.0,
-            grid: 8,
-            founding_tribes: 1,
-            starting_population: 200,
-            years: 0,
-            election: ElectionMethod::Tournament,
-            forced_policy: None,
-            challenges: false,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-        };
+        let cfg = Config { grid: 8, starting_population: 200, ..Config::bare() };
         let mut w = World::new(cfg, 9);
         w.activate(0);
         w.tribe.customs[crate::culture::POLYGYNY] = 0.0;
@@ -846,18 +951,7 @@ mod tests {
 
     #[test]
     fn simulation_is_reproducible() {
-        let cfg = Config {
-            capacity: 60.0,
-            grid: 8,
-            founding_tribes: 1,
-            starting_population: 20,
-            years: 50,
-            election: ElectionMethod::Vote,
-            forced_policy: None,
-            challenges: true,
-            mutation_rate: 0.01,
-            spoilage: 0.05,
-        };
+        let cfg = Config { capacity: 60.0, grid: 8, years: 50, election: ElectionMethod::Vote, challenges: true, ..Config::bare() };
         let run = |seed| {
             let mut w = World::new(cfg.clone(), seed);
             w.run();
