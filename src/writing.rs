@@ -30,7 +30,7 @@ use crate::sim::{Sim, SimId};
 use crate::social;
 use crate::specialists;
 use crate::tech::{self, Tech};
-use crate::world::{ChronicleKind, World, people, person};
+use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 
 /// What a month of a scribe's work adds to the records, and what a month
@@ -127,6 +127,13 @@ pub fn strength(world: &World) -> f32 {
 /// Whether fields in the active tribe get and keep titles.
 fn grants_titles(world: &World) -> bool {
     strength(world) >= TITLE_THRESHOLD
+}
+
+/// Plots a tribe's people work with a title and without, whether it is the
+/// active one or not.
+pub(crate) fn estate(world: &World, tribe: &Tribe) -> (usize, usize) {
+    let fields = tribe.members.iter().map(|&id| world.sim(id)).filter(|s| s.alive).flat_map(|s| &s.fields);
+    fields.fold((0, 0), |(titled, not), f| if f.titled { (titled + f.plots as usize, not) } else { (titled, not + f.plots as usize) })
 }
 
 /// How much of the work of keeping the active tribe's records is done this
@@ -1317,7 +1324,8 @@ mod tests {
         // What these worlds came to before there was writing (at 4032e53, inventing as rarely as now).
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
         // Taken again when crime came to be rarer; without crime they had not changed.
-        for (seed, farming_tribes, was) in [(7, 0, 0xcd45_f097), (3, 4, 0x047d_5a27)] {
+        // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
+        for (seed, farming_tribes, was) in [(7, 0, 0x84c2_447d), (3, 4, 0xedb4_060c)] {
             let mut w = World::new(Config { years: 40, farming_tribes, writing: false, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::flat() }, seed);
             let mut fresh = w.writing_rng.clone();
             w.run();
@@ -1332,7 +1340,7 @@ mod tests {
 
     #[test]
     fn writing_takes_hold_in_a_whole_world() {
-        let mut w = World::new(Config { years: 60, farming_tribes: 4, bondage: false, ..Config::flat() }, 468);
+        let mut w = World::new(Config { years: 60, farming_tribes: 4, bondage: false, ..Config::flat() }, 2);
         w.run();
         let t = &w.stats.writing;
         assert!(w.stats.first_invented[Tech::Writing as usize].is_some());

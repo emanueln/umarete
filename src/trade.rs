@@ -23,12 +23,12 @@ use crate::specialists;
 use crate::tech::{self, Artifact, Tech};
 use crate::urban::{self, Tier};
 use crate::warbands;
-use crate::world::{ChronicleKind, World, people};
+use crate::world::{ChronicleKind, Tribe, World, people};
 use crate::writing;
 use rand::Rng;
 use rand::seq::SliceRandom;
 use std::cmp::{Ordering, Reverse};
-use std::collections::BinaryHeap;
+use std::collections::{BTreeSet, BinaryHeap};
 
 /// Monthly chance that a camp with something to barter sends someone, and that a
 /// hungry one or a market does.
@@ -733,6 +733,16 @@ fn is_market(world: &World, cell: usize) -> bool {
     urban::tier(world, cell) >= Tier::Village || world.land.road[cell] >= MARKET_ROAD
 }
 
+/// Camps of a tribe where people come to barter. `World::markets` is empty until
+/// the month's barter, so this looks at the places themselves.
+pub(crate) fn markets_of(world: &World, tribe: &Tribe) -> usize {
+    if !on(world) || tribe.outcast.is_some() {
+        return 0;
+    }
+    let camps: BTreeSet<usize> = tribe.members.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.camp != NO_CAMP).map(|s| s.camp).collect();
+    camps.into_iter().filter(|&c| is_market(world, c)).count()
+}
+
 /// Whether tribes are overlord and tributary.
 pub(crate) fn bound_by_tribute(world: &World, a: u32, b: u32) -> bool {
     let pays = |x: u32, y: u32| world.tribes.iter().find(|t| t.id == x).and_then(|t| t.pays_to).is_some_and(|bond| bond.to == y);
@@ -1403,7 +1413,8 @@ mod tests {
     fn switched_off_nothing_changes() {
         // What these worlds came to before there was trade (at f6ea5f8).
         // Taken again when crime came to be rarer; without crime they had not changed.
-        for (seed, farming_tribes, was) in [(3, 0, 0x3969_a5c4), (8, 4, 0xc9bf_f165)] {
+        // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
+        for (seed, farming_tribes, was) in [(3, 0, 0x135f_996e), (8, 4, 0x0a2c_9036)] {
             let mut w = World::new(Config { years: 40, farming_tribes, trade: false, bandits: false, ..Config::flat() }, seed);
             let fresh = w.trade_rng.clone();
             w.run();

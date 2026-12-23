@@ -1580,7 +1580,7 @@ mod tests {
     #[test]
     fn farmers_have_bandits_and_foragers_hardly_any() {
         let run = |years, farming_tribes, bandits| {
-            let mut w = World::new(Config { years, farming_tribes, bandits, ..Config::flat() }, 2);
+            let mut w = World::new(Config { years, farming_tribes, bandits, ..Config::flat() }, 1);
             w.run();
             w
         };

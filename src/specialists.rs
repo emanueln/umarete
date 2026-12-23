@@ -84,6 +84,8 @@ const PLENTY: f32 = 5.0;
 /// Food an employer has per person they keep when they take another on, and
 /// below which they let one go.
 pub const HIRE_RESERVE: f32 = 6.0;
+/// And before a second priest or scribe, whom only a chief has work for.
+const SECOND_RESERVE: f32 = 9.0;
 /// What a head who gets no tribute needs before that: about a year's pay.
 const HEADS_RESERVE: f32 = 12.0;
 pub const DISMISS_RESERVE: f32 = 2.5;
@@ -99,6 +101,13 @@ const HEADS_RETAINERS: usize = 1;
 const ADULTS_EACH: usize = 8;
 /// Records below which a chief is in a hurry to find a scribe.
 const FEW_RECORDS: f32 = 0.5;
+/// Work for a second priest: monuments on the tribe's land, or grown-ups of its
+/// faith; and for a second scribe: plots its people work, or grown-ups of a tribe
+/// that has records to keep.
+const PRIESTS_MONUMENTS: usize = 2;
+const PRIESTS_FLOCK: usize = 100;
+const SCRIBES_PLOTS: usize = 80;
+const SCRIBES_PEOPLE: usize = 100;
 /// Fighters a captain wants before a second specialist of any other kind.
 const RETINUE: usize = 2;
 /// Relation below which a specialist let go does not try a neighbouring tribe.
@@ -130,6 +139,18 @@ pub enum Role {
     Scribe,
 }
 
+impl Role {
+    /// Prestige an employer gains each month by having one at court.
+    fn court_prestige(self) -> f32 {
+        match self {
+            Role::Priest => 0.18,
+            Role::Scribe => 0.15,
+            Role::Smith => 0.1,
+            Role::Fighter => 0.06,
+        }
+    }
+}
+
 /// What came of all this, over a run.
 #[derive(Clone, Debug, Default)]
 pub struct Tally {
@@ -150,6 +171,8 @@ pub struct Tally {
     /// Light and heavy goods made by smiths.
     pub light_made: u32,
     pub heavy_made: u32,
+    /// Prestige employers gained by those they keep.
+    pub court_prestige: f64,
 }
 
 /// Whether the active tribe is one that lives under a chief, even if the seat
@@ -489,7 +512,8 @@ pub fn manage_retainers(world: &mut World) {
     }
     for (&employer, retainers) in &mut kept {
         // The least use goes first: fighters, then a priest, then a scribe, then
-        // a smith. The truly devout keep their priest to the last.
+        // a smith. The truly devout keep their priest to the last. Before any of
+        // them go the priest and scribe there are already better ones of.
         let priests = if world.tribe.customs[culture::FAITH] >= belief::DEVOUT { 4 } else { 1 };
         retainers.sort_by(|&a, &b| {
             let use_of = |id: SimId| match world.sim(id) {
@@ -500,12 +524,57 @@ pub fn manage_retainers(world: &mut World) {
             let (a, b) = (use_of(a), use_of(b));
             b.0.cmp(&a.0).then(b.1.total_cmp(&a.1))
         });
+        for is_one in [is_priest, is_scribe] {
+            let spare = retainers.iter().enumerate().filter(|x| is_one(world.sim(*x.1))).map(|x| x.0).nth(1);
+            if let Some(i) = spare {
+                let id = retainers.remove(i);
+                retainers.push(id);
+            }
+        }
         while !retainers.is_empty() && reserve(world, employer) < DISMISS_RESERVE * retainers.len() as f32 {
             let_go(world, retainers.pop().expect("not empty"));
             world.stats.specialists.shock_collapses += 1;
         }
     }
     hire(world, &members, &kept);
+    hold_court(world);
+}
+
+/// Those who feed specialists are looked up to for the court they keep.
+fn hold_court(world: &mut World) {
+    for id in world.tribe.members.clone() {
+        let s = world.sim(id);
+        let (Some(role), Some(employer), true) = (s.role, s.retainer_of, s.alive) else { continue };
+        let gain = role.court_prestige();
+        world.sim_mut(employer).prestige += gain;
+        world.stats.specialists.court_prestige += gain as f64;
+    }
+}
+
+/// Whether an employer who feeds `has` specialists, `same` of them of a kind,
+/// has a use for another of that kind, whose keep they can afford. One smith,
+/// priest or scribe is enough for anyone but a rich chief with a great deal for
+/// the last two to do.
+fn has_use(world: &World, tribe: &Tribe, employer: SimId, role: Role, (has, same): (usize, usize)) -> bool {
+    if role == Role::Fighter || same == 0 {
+        return true;
+    }
+    let chief = tribe.chiefdom && tribe.chief == Some(employer);
+    if same > 1 || !chief || reserve(world, employer) < SECOND_RESERVE * (has + 1) as f32 {
+        return false;
+    }
+    let adults = || tribe.members.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult());
+    match role {
+        Role::Priest => {
+            let monuments = tribe.cells.iter().filter(|&&c| world.land.monument[c].as_ref().is_some_and(|m| m.raised)).count();
+            monuments >= PRIESTS_MONUMENTS || adults().filter(|s| s.faith == tribe.faith).count() >= PRIESTS_FLOCK
+        }
+        Role::Scribe => {
+            let (titled, untitled) = writing::estate(world, tribe);
+            titled + untitled >= SCRIBES_PLOTS || tribe.records >= FEW_RECORDS && adults().count() >= SCRIBES_PEOPLE
+        }
+        _ => false,
+    }
 }
 
 /// A specialist of the active tribe loses their place. If they are free to go
@@ -554,12 +623,13 @@ fn hire(world: &mut World, members: &[SimId], kept: &BTreeMap<SimId, Vec<SimId>>
         if room == 0 || !can_feed_more(world, &world.tribe, members, employer, has.len()) || !world.specialist_rng.gen_bool(HIRE_RATE) {
             continue;
         }
-        let smith = if has.iter().any(|&r| is_smith(world.sim(r))) { None } else { best_smith(world, members, employer) };
-        let priest = if has.iter().any(|&r| is_priest(world.sim(r))) { None } else { best_priest(world, members, employer) };
+        let of = |role: Role| has.iter().filter(|&&r| world.sim(r).role == Some(role)).count();
+        let smith = if of(Role::Smith) > 0 { None } else { best_smith(world, members, employer) };
+        let priest = if of(Role::Priest) > 0 { None } else { best_priest(world, members, employer) };
         let (smith, priest) = (smith.map(|id| (id, Role::Smith)), priest.map(|id| (id, Role::Priest)));
         // The truly devout look for a priest before anyone else.
         let first = if world.tribe.customs[culture::FAITH] >= belief::DEVOUT { priest.or(smith) } else { smith.or(priest) };
-        let scribe = || if has.iter().any(|&r| is_scribe(world.sim(r))) { None } else { best_scribe(world, members, employer) };
+        let scribe = || if of(Role::Scribe) > 0 { None } else { best_scribe(world, members, employer) };
         let first = first.or_else(|| scribe().map(|id| (id, Role::Scribe)));
         // Where few can write, a chief with no records to speak of and someone to
         // keep them takes them on second, before anyone else gets the place.
@@ -569,11 +639,17 @@ fn hire(world: &mut World, members: &[SimId], kept: &BTreeMap<SimId, Vec<SimId>>
         let fighter = || best_fighter(world, members, employer).map(|id| (id, Role::Fighter));
         // A captain keeps some of their own people under arms before looking for
         // more of any other kind; one who can feed but one feeds a fighter.
-        let armed = has.iter().filter(|&&r| is_fighter(world.sim(r))).count();
+        let armed = of(Role::Fighter);
         let one = world.tribe.chief != Some(employer);
         let arms = armed < RETINUE && (one || !has.is_empty()) && warbands::led_by(world, employer).is_some();
         let first = if arms && clerk.is_none() { fighter().or(first) } else { first };
-        let chosen = first.or_else(fighter);
+        // One of each will do before a second priest, and then a second scribe.
+        let second = |role: Role| of(role) > 0 && has_use(world, &world.tribe, employer, role, (has.len(), of(role)));
+        let another = || {
+            let priest = second(Role::Priest).then(|| best_priest(world, members, employer)).flatten().map(|id| (id, Role::Priest));
+            priest.or_else(|| second(Role::Scribe).then(|| best_scribe(world, members, employer)).flatten().map(|id| (id, Role::Scribe)))
+        };
+        let chosen = first.or_else(another).or_else(fighter);
         let Some((id, role)) = chosen else { continue };
         take_on(world, employer, id, role);
         room -= 1;
@@ -772,8 +848,8 @@ fn opening(world: &World, tribe: &Tribe, id: SimId, role: Role) -> Option<SimId>
         .into_iter()
         .filter(|&e| {
             let theirs = || retained.iter().filter(|s| s.retainer_of == Some(e));
-            // One smith is enough for anyone, and one priest, and one scribe.
-            can_feed_more(world, tribe, &members, e, theirs().count()) && !(role != Role::Fighter && theirs().any(|s| s.role == Some(role)))
+            let counts = (theirs().count(), theirs().filter(|s| s.role == Some(role)).count());
+            can_feed_more(world, tribe, &members, e, counts.0) && has_use(world, tribe, e, role, counts)
         })
         .reduce(|x, y| if reserve(world, y) > reserve(world, x) { y } else { x })
 }
@@ -1421,6 +1497,88 @@ mod tests {
         let weakest = fighters.iter().map(|&id| w.sim(id).combat_power()).fold(f32::MAX, f32::min);
         let others = m[1..].iter().filter(|&&id| w.sim(id).role.is_none()).map(|&id| w.sim(id).combat_power()).fold(0.0, f32::max);
         assert!(weakest > others, "fighters are the strongest: {weakest} {others}");
+    }
+
+    #[test]
+    fn a_court_makes_its_keeper_looked_up_to() {
+        let gains = |role: Role| {
+            let (mut w, m) = world(12);
+            w.sim_mut(m[0]).store = 100.0;
+            w.tribe.customs[culture::FAITH] = 1.0;
+            (w.tribe.chief, w.tribe.chiefdom) = (Some(m[0]), true);
+            take_on(&mut w, m[0], m[1], role);
+            hold_court(&mut w);
+            assert!(m[1..].iter().all(|&id| w.sim(id).prestige == 0.0));
+            assert!((w.stats.specialists.court_prestige - w.sim(m[0]).prestige as f64).abs() < 1e-6);
+            // Every month, for as long as they are kept.
+            manage_retainers(&mut w);
+            let kept = w.stats.specialists.court_prestige;
+            assert!(kept > 1.9 * role.court_prestige() as f64);
+            w.sim_mut(m[1]).alive = false;
+            hold_court(&mut w);
+            assert_eq!(w.stats.specialists.court_prestige, kept);
+            role.court_prestige()
+        };
+        let [priest, scribe, smith, fighter] = [Role::Priest, Role::Scribe, Role::Smith, Role::Fighter].map(gains);
+        assert!(priest > scribe && scribe > smith && smith > fighter && fighter > 0.0);
+
+        let (mut w, m) = world(12);
+        w.cfg.specialists = false;
+        w.sim_mut(m[0]).store = 500.0;
+        (0..50).for_each(|_| manage_retainers(&mut w));
+        assert!(w.stats.specialists.court_prestige == 0.0 && m.iter().all(|&id| w.sim(id).prestige == 0.0));
+    }
+
+    /// Priests and scribes at the table of a chief with so much food, after some
+    /// years, where everyone is devout, can write, and works so many plots.
+    fn learned_court(people: u32, store: f32, plots: u32, monuments: usize) -> (World, Vec<SimId>, [usize; 2]) {
+        let (mut w, m) = world(people);
+        (w.cfg.belief, w.cfg.writing) = (true, true);
+        follow(&mut w, &m[1..], m[0]);
+        (w.tribe.chief, w.tribe.chiefdom, w.tribe.records) = (Some(m[0]), true, 1.0);
+        (w.tribe.faith, w.tribe.customs[culture::FAITH]) = (1, 0.5);
+        for &id in &m {
+            let s = w.sim_mut(id);
+            (s.faith, s.norms[culture::FAITH], s.knows) = (1, 0.9, tech::with(&[Tech::Writing]));
+        }
+        w.sim_mut(m[0]).fields = vec![crate::farm::Field { plots, ..a_field(w.tribe.cells[0]) }];
+        for &c in &w.tribe.cells[..monuments] {
+            w.land.monument[c] = Some(belief::Monument { faith: 1, progress: 1.0, raised: true });
+        }
+        w.sim_mut(m[0]).store = store;
+        (0..200).for_each(|_| manage_retainers(&mut w));
+        let kept = [Role::Priest, Role::Scribe].map(|r| m.iter().filter(|&&id| w.sim(id).role == Some(r)).count());
+        (w, m, kept)
+    }
+
+    #[test]
+    fn only_a_rich_chief_with_much_for_them_to_do_keeps_two_priests_or_scribes() {
+        let court = |people, store, plots, monuments| learned_court(people, store, plots, monuments).2;
+        assert_eq!(court(60, 1000.0, 2, 0), [1, 1], "a small people, however rich");
+        assert_eq!(court(60, 1000.0, SCRIBES_PLOTS as u32, 0), [1, 2], "much land");
+        assert_eq!(court(60, 1000.0, 2, PRIESTS_MONUMENTS), [2, 1], "monuments");
+        assert_eq!(court(120, 1000.0, 2, 0), [2, 2], "many people");
+
+        let (mut w, m, _) = learned_court(120, 1000.0, 2, 0);
+        // Each kind has a use only while there is ample food, and no more than two.
+        let has = |w: &World, n| has_use(w, &w.tribe, m[0], Role::Scribe, (4, n));
+        assert!(has(&w, 0) && has(&w, 1) && !has(&w, 2) && !has_use(&w, &w.tribe, m[0], Role::Smith, (1, 1)));
+        w.sim_mut(m[0]).store = 0.99 * SECOND_RESERVE * 5.0;
+        assert!(has(&w, 0) && !has(&w, 1));
+
+        // The second of each is the first to go when it runs short, before a fighter.
+        let roles = |w: &World| {
+            let mut roles: Vec<u8> = m.iter().filter_map(|&id| w.sim(id).role).map(|r| r as u8).collect();
+            roles.sort_unstable();
+            roles
+        };
+        let (fighter, priest, scribe) = (Role::Fighter as u8, Role::Priest as u8, Role::Scribe as u8);
+        assert_eq!(roles(&w), [fighter, priest, priest, scribe, scribe]);
+        for left in [vec![fighter, priest, priest, scribe], vec![fighter, priest, scribe], vec![priest, scribe]] {
+            w.sim_mut(m[0]).store = left.len() as f32 * DISMISS_RESERVE;
+            manage_retainers(&mut w);
+            assert_eq!(roles(&w), left);
+        }
     }
 
     #[test]

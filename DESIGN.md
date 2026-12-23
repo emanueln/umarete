@@ -1459,10 +1459,24 @@ and a war or a plague that kills those few takes the craft with it.
 They are **not picked up casually**: neither adult-to-adult teaching nor parents
 teaching children passes them on. They are handed down by **apprenticeship**:
 
-- A tribe aims for masters numbering **10%** of its adults (rounded), at least 2
-  and never more than its adults. Everyone aged 12 or over who knows the craft
-  counts, youths still learning included, as long as at least one grown master
-  is left to teach.
+- A tribe aims for as many masters as it has work for (`tech::caste_target`), and
+  never more than its adults. That is always at least 2, a master and someone to
+  follow them, so that one death doesn't end a craft:
+
+  | craft | masters aimed for |
+  | --- | --- |
+  | writing | 2 + scribes + priests + titled plots / 50 + markets / 2, but at most 6% of its adults (rounded), or 2 if that is more |
+  | bronze weapon, ironworking | 2 + smiths |
+  | masonry | 2 + villages and towns on its land |
+  | physic | 2 + priests + adults / 80 |
+  | calendar | 2 + priests + scribes |
+
+  Divisions round down. Specialists count whoever employs them, unless they are
+  bound, and a market is a camp of the tribe in a village or town, or on a good
+  road (see Trade, roads and markets). So 200 adults with one scribe and no
+  titles want 3 who can write.
+- Everyone aged 12 or over who knows the craft counts, youths still learning
+  included, as long as at least one grown master is left to teach.
 - Each month each grown master who is not bound, and is fed (0.3 months of food
   in reserve, unless a scribe, priest or smith), may give a lesson: a 0.18
   chance while the tribe is short (0.3 if there is only one grown master). When
@@ -1471,9 +1485,9 @@ teaching children passes them on. They are handed down by **apprenticeship**:
 - The apprentice is taken from those of the tribe aged 12 or over, not bound, who
   have the prerequisites, and is the one who scores highest: `2.5 × rank + 2 ×
   intelligence / 100`, plus 3 for the master's own child, 1.5 for the elite (the
-  chief, the chief's close kin, heads of networks), 2 for one who already lives
+  chief, the chief's close kin, heads of networks), 3 for one who already lives
   by the trade (smiths for bronze, ironworking and masonry; scribes and priests
-  for the rest), 1 for living in the chief's camp (writing and calendar only),
+  for writing and the calendar; priests for physic), 1 for living in the chief's camp (writing and calendar only),
   and 0.5 under age 25 or 0.25 under 30.
 - The lesson takes with a chance of `0.35 + 0.55 × intelligence / 100`. The
   master gains teaching prestige. Lessons draw their own random numbers, and the
@@ -1881,7 +1895,8 @@ belong to a parent's network.
   the tribe if they have none.
 - **Prestige** comes from gifts to clients, and under pooled policies from putting
   in more than you take. It fades by 2% a month. A patron's prestige grows a
-  little each month for every free client, up to a household's worth.
+  little each month for every free client, up to a household's worth, and more
+  for every specialist they keep (see Specialists).
 - **Marriage alliances**: a marriage between two factions allies their leaders.
   Allies back each other in claims and challenges. An alliance lasts while both
   are still independent faction leaders.
@@ -2200,8 +2215,20 @@ fighters of their own first (see Warbands). Unless `--no-castes`, a chief who
 already has a specialist but no scribe, and whose records are below 0.5, takes a
 scribe next if one is to be had, ahead of a smith, priest or fighter.
 
+One smith, priest or scribe is enough for almost anyone. Only a chief of a
+chiefdom takes on a **second priest or scribe**, never a third, and only with 9
+months of food put by per specialist, counting the new one, and work for them:
+
+- a second priest: 2 finished monuments on the tribe's land, or 100 adults of
+  its faith;
+- a second scribe: 80 plots worked by its people, titled or not, or 100 adults
+  and records of at least 0.5.
+
+They come after the first of each kind and before fighters beyond those a
+captain wants, a priest before a scribe. The same goes for one from abroad.
+
 An employer whose store and grain fall below **2.5 months** per specialist lets
-them go one at a time: fighters first, the weakest before the rest, then a priest,
+them go one at a time: a second scribe or priest first, then fighters, the weakest before the rest, then a priest,
 then a scribe, then a smith, though a tribe with devotion of 0.6 or more keeps its priest to the
 last. So a bad season can empty the chief's household of them at once. A priest is
 also let go when the tribe's devotion falls below 0.2, and a scribe when the
@@ -2221,8 +2248,8 @@ better), richest first, asking in each the eligible employer with the most food.
 That employer needs room and surplus by the same rules as for their own people.
 A smith must know how to make something and won't be taken where the employer
 already has one, and a fighter must be allowed to fight by the host's custom.
-A scribe needs a host that is a chiefdom and an employer without one already,
-and takes their literacy with them, as anyone who moves takes what they know.
+A scribe needs a host that is a chiefdom and an employer without one already, or
+with use for a second, and takes their literacy with them, as anyone who moves takes what they know.
 The chance of being accepted starts at 40%, plus up to 30% for the employer's
 openness to strangers, up to 20% for the newcomer's skill (for a scribe, how
 suited they are), and 30% for a smith
@@ -2257,8 +2284,21 @@ fields stay with heirs at home, and their herds come along.
   smith they turn out to fight as anyone does, with no duty beyond that. They grow
   in rank towards 0.4.
 
-`--no-specialists` turns off surplus chiefdoms, rank and specialists: a chief
-needs no surplus, nobody has rank, and everyone finds their own food. The most
+**Court prestige**: a large and learned court is something to be seen with. Each
+month every specialist adds to their employer's prestige, which fades by 2% a
+month like any other (see Patronage and factions):
+
+| | a month | in the long run |
+| --- | --- | --- |
+| priest | 0.18 | 9 |
+| scribe | 0.15 | 7.5 |
+| smith | 0.10 | 5 |
+| fighter | 0.06 | 3 |
+
+The report's line on specialists gives the total.
+
+`--no-specialists` turns off surplus chiefdoms, rank, specialists and the prestige
+of keeping them: a chief needs no surplus, nobody has rank, and everyone finds their own food. The most
 devout then lead rites and monuments in their spare time, and those who can write
 keep the records between them.
 

@@ -2336,7 +2336,8 @@ mod tests {
     #[test]
     fn without_belief_the_world_is_as_it_was() {
         // Taken again when crime came to be rarer; without crime they had not changed.
-        for (seed, before) in [(7, 0xc9593c25u32), (11, 0xf57e36ba)] {
+        // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
+        for (seed, before) in [(7, 0xf9d20f0du32), (11, 0xd83a7367)] {
             let cfg = Config { years: 40, belief: false, writing: false, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::flat() };
             let mut w = World::new(cfg, seed);
             for _ in 0..40 * 12 {

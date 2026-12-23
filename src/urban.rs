@@ -286,6 +286,11 @@ pub fn towns_on(world: &World, cells: &[usize]) -> usize {
     cells.iter().filter(|&&c| shared(world, c) == Tier::Town).count()
 }
 
+/// Villages and towns on a tribe's parcels, which need not be the active one.
+pub fn settlements_on(world: &World, cells: &[usize]) -> usize {
+    cells.iter().filter(|&&c| tier(world, c) != Tier::Camp).count()
+}
+
 /// Share of the usual losses of grain, and of other stores, in a settlement.
 pub fn grain_loss(world: &World, cell: usize) -> f32 {
     [1.0, 0.8, 0.65][shared(world, cell) as usize]
@@ -1029,7 +1034,8 @@ mod tests {
         // What these worlds came to before there were settlements (at b9aef0b, inventing as rarely as now).
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
         // Taken again when crime came to be rarer; without crime they had not changed.
-        for (seed, farming_tribes, was) in [(7, 0, 0xcd45_f097), (3, 4, 0x95ac_572d)] {
+        // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
+        for (seed, farming_tribes, was) in [(7, 0, 0x84c2_447d), (3, 4, 0xb51b_2b01)] {
             let mut w = World::new(Config { years: 40, farming_tribes, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::flat() }, seed);
             let mut fresh = w.urban_rng.clone();
             w.run();

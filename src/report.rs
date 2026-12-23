@@ -1393,7 +1393,7 @@ fn print_crime(world: &World) {
             s.yearly.iter().map(|y| y.gini).sum::<f32>() / years
         );
         println!(
-            "Specialists: {}, {}, {} and {} taken on; {} let go when the food ran low and {} for other reasons; {} moved to serve a neighbour; {:.0} food paid to them; smiths made {} light and {} heavy goods",
+            "Specialists: {}, {}, {} and {} taken on; {} let go when the food ran low and {} for other reasons; {} moved to serve a neighbour; {:.0} food paid to them; smiths made {} light and {} heavy goods; {:.0} prestige to those who keep them",
             some(t.smiths_hired as usize, "smith"),
             some(t.fighters_hired as usize, "fighter"),
             some(t.priests_hired as usize, "priest"),
@@ -1403,7 +1403,8 @@ fn print_crime(world: &World) {
             t.migrated,
             t.wages,
             t.light_made,
-            t.heavy_made
+            t.heavy_made,
+            t.court_prestige
         );
     }
     if world.cfg.urbanisation {

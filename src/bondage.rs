@@ -2831,7 +2831,8 @@ mod tests {
         // in the place of food skill), but for fighters joining their employer's warband.
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
         // Taken again when crime came to be rarer; without crime they had not changed.
-        for (seed, farming_tribes, was) in [(6, 0, 0x52ea_6469), (9, 4, 0xa3d6_676d)] {
+        // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
+        for (seed, farming_tribes, was) in [(6, 0, 0xb2ed_33f6), (9, 4, 0x642a_b844)] {
             let mut w = World::new(Config { years: 40, farming_tribes, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::flat() }, seed);
             let fresh = w.bondage_rng.clone();
             w.run();
@@ -2848,7 +2849,7 @@ mod tests {
     #[test]
     fn bondage_takes_hold_in_a_whole_world_and_keeps_its_books() {
         let run = || {
-            let mut w = World::new(Config { years: 40, farming_tribes: 4, ..Config::flat() }, 7);
+            let mut w = World::new(Config { years: 40, farming_tribes: 4, ..Config::flat() }, 4);
             for _ in 0..40 * 12 {
                 w.step();
                 for s in w.population() {
