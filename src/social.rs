@@ -620,6 +620,7 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     tribe.founding = Some((world.tribe.id, parcels));
     tribe.members = going;
     world.tribe.members.retain(|m| !leaving.contains(m));
+    world.forget_lore();
     crate::belief::part_ways(world, &mut tribe);
 
     // Patron ties across the new border lapse.

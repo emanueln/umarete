@@ -789,7 +789,7 @@ fn dig(world: &mut World) {
     let (mut bound, mut free) = (driven(world), hired(world));
     let mut jobs = (FREE_SHARE * adults as f32).ceil() as usize;
     let mut unpaid = UNPAID;
-    let masons = tech::any_masters(world, &world.tribe.members, Tech::Masonry);
+    let masons = tech::tribe_masters(world, Tech::Masonry);
     for m in ours {
         let Mine { cell, kind, .. } = world.land.mines[m];
         let k = kind as usize;

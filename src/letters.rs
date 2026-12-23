@@ -241,7 +241,7 @@ fn read_up(world: &mut World, lost: &[Tech]) {
     for &t in lost {
         let able = world.tribe_population(&world.tribe).filter(|s| s.alive && s.is_adult() && !s.is_bound(world.month) && writing::literate(s) && tech::can_learn(s.knows, t));
         let Some(reader) = able.max_by(|a, b| a.t(Trait::Intelligence).total_cmp(&b.t(Trait::Intelligence)).then(b.id.cmp(&a.id))).map(|s| s.id) else { continue };
-        world.sim_mut(reader).knows |= tech::with(&[t]);
+        world.learn(reader, tech::with(&[t]));
         world.sim_mut(reader).prestige += 2.0;
         world.stats.letters.revived += 1;
         world.chronicle(ChronicleKind::Discovery, 2, id, format!("{} found out from the old scrolls of the {} how {} was done, which nobody alive could tell them", person(reader), people(id), t.name()));

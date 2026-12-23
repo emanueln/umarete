@@ -578,12 +578,12 @@ fn learn_by_doing(world: &mut World, adults: &[SimId]) {
     let children: Vec<SimId> = farm::young(world, adults[0]).filter(|&c| world.sim(c).age >= ages::FORAGING).collect();
     for id in adults.iter().copied().chain(children) {
         if tech::can_learn(world.sim(id).knows, Tech::Husbandry) && world.herd_rng.gen_bool(HERD_LEARN) {
-            world.sim_mut(id).knows |= tech::with(&[Tech::Husbandry]);
+            world.learn(id, tech::with(&[Tech::Husbandry]));
             world.stats.field_learned += 1;
         }
         let mounts = world.cfg.horses && world.sim(adults[0]).herd[HORSES] >= 1.0 && adults.iter().any(|&a| rides(world.sim(a)));
         if mounts && tech::can_learn(world.sim(id).knows, Tech::Horsemanship) && world.horses_rng.gen_bool(RIDE_LEARN) {
-            world.sim_mut(id).knows |= tech::with(&[Tech::Horsemanship]);
+            world.learn(id, tech::with(&[Tech::Horsemanship]));
             world.stats.field_learned += 1;
         }
     }
@@ -667,7 +667,7 @@ fn start_horses(world: &mut World, adults: &[SimId], keepers: &[SimId]) {
             if !rides(world.sim(giver)) {
                 return;
             }
-            world.sim_mut(head).knows |= tech::with(&[Tech::Horsemanship]);
+            world.learn(head, tech::with(&[Tech::Horsemanship]));
             world.stats.field_learned += 1;
         }
         let n = KINDS[HORSES].start;

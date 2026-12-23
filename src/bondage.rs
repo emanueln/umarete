@@ -1034,7 +1034,7 @@ pub(crate) fn settle_price(world: &mut World, buyer: SimId, seller: SimId, price
 pub fn learn(world: &mut World, workers: &[SimId], known: bool, t: Tech, chance: f64) {
     for &id in workers.iter().filter(|_| known) {
         if tech::can_learn(world.sim(id).knows, t) && world.bondage_rng.gen_bool(chance) {
-            world.sim_mut(id).knows |= tech::with(&[t]);
+            world.learn(id, tech::with(&[t]));
             world.stats.field_learned += 1;
         }
     }

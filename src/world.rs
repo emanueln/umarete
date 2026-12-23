@@ -1808,6 +1808,9 @@ pub struct World {
     /// Scratch SimId -> position table, reused across stages to avoid
     /// rebuilding a hash map every month. Entries must be reset after use.
     pub index_scratch: Vec<u32>,
+    /// What the active tribe is known to know (see `World::lore`), and whether a month is under way.
+    lore: std::cell::Cell<Option<tech::Knowledge>>,
+    stepping: bool,
     /// Sums over this year's months of the share of adults hungry and well fed.
     year_hunger: (f32, f32),
     /// Food foraged and harvested up to the last yearly record.
@@ -1944,6 +1947,8 @@ impl World {
             burned_by_tribe: Default::default(),
             settled_by_tribe: Default::default(),
             index_scratch: Vec::new(),
+            lore: Default::default(),
+            stepping: false,
             year_hunger: (0.0, 0.0),
             food_recorded: (0.0, 0.0),
             herds_recorded: (0.0, 0.0),
@@ -2392,6 +2397,36 @@ impl World {
         &mut self.sims[id as usize]
     }
 
+    /// Someone learns something.
+    pub fn learn(&mut self, id: SimId, what: tech::Knowledge) {
+        self.lore.set(None);
+        self.sims[id as usize].knows |= what;
+    }
+
+    /// Someone grew up in the active tribe, or left it.
+    pub(crate) fn forget_lore(&mut self) {
+        self.lore.set(None);
+    }
+
+    /// What the living grown-ups of the active tribe know between them. It is asked for
+    /// every plot anyone weighs up, so it is kept until someone in the tribe learns
+    /// something, dies, grows up or leaves.
+    pub fn lore(&self) -> tech::Knowledge {
+        let ask = || self.tribe.members.iter().map(|&id| self.sim(id)).filter(|s| s.alive && s.is_adult()).fold(0, |all, s| all | s.knows);
+        match self.lore.get() {
+            Some(lore) => {
+                debug_assert_eq!(lore, ask(), "what the {} know was not kept up to date", self.tribe.name);
+                lore
+            }
+            None => {
+                let lore = ask();
+                // Only kept during a month: anything may be changed between them.
+                self.lore.set(self.stepping.then_some(lore));
+                lore
+            }
+        }
+    }
+
     /// Record a notable moment for the chronicle page.
     pub fn chronicle(&mut self, kind: ChronicleKind, rank: u8, tribe: u32, text: String) {
         self.chronicle.push(ChronicleEvent { month: self.month, kind, rank, tribe, text, fallen: Vec::new(), feud: None, battle: None });
@@ -2430,6 +2465,7 @@ impl World {
         if !sim.alive {
             return;
         }
+        self.lore.set(None);
         sim.alive = false;
         sim.death = Some(cause);
         sim.died = self.month;
@@ -2519,6 +2555,7 @@ impl World {
 
     /// Make tribe `t` the active one (used by tests and stages).
     pub fn activate(&mut self, t: usize) {
+        self.lore.set(None);
         std::mem::swap(&mut self.tribe, &mut self.tribes[t]);
     }
 
@@ -2555,6 +2592,7 @@ impl World {
     }
 
     pub fn step_month(&mut self) {
+        self.stepping = true;
         if self.month.is_multiple_of(12) {
             self.land.new_year(&mut self.rng);
             disasters::new_year(self);
@@ -2668,6 +2706,8 @@ impl World {
         self.year_hunger.0 += adults.iter().filter(|&&x| x > 0.0).count() as f32 / n;
         self.year_hunger.1 += adults.iter().filter(|&&x| x <= -0.9).count() as f32 / n;
         self.month += 1;
+        self.lore.set(None);
+        self.stepping = false;
     }
 
     /// Record how the active tribe fared this month, by how much land each of

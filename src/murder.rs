@@ -37,6 +37,8 @@ use crate::vice;
 use crate::violence::{self, Cause};
 use crate::world::{ChronicleKind, World, person};
 use rand::Rng;
+use std::cell::OnceCell;
+use std::collections::HashMap;
 
 /// Monthly chance that the most ruthless, with everything to gain and nothing to
 /// hold them back, try it.
@@ -164,8 +166,29 @@ fn gainers(world: &World, victim: SimId) -> Vec<SimId> {
     all
 }
 
+/// What anyone who thinks of murder knows of the others, which stays as it is until somebody
+/// goes through with it.
+struct Known {
+    /// How many adults follow each of those whom any do.
+    following: HashMap<SimId, usize>,
+    /// Those with a purse worth killing for.
+    rich: Vec<SimId>,
+    /// Who would come after the chief, once anyone has asked.
+    next: OnceCell<Option<SimId>>,
+}
+
+impl Known {
+    fn new(world: &World, adults: &[SimId]) -> Self {
+        let mut following = HashMap::new();
+        for p in adults.iter().filter_map(|&m| world.sim(m).patron) {
+            *following.entry(p).or_default() += 1;
+        }
+        Known { following, rich: adults.iter().copied().filter(|&x| world.sim(x).coin >= LEAST_PURSE).collect(), next: OnceCell::new() }
+    }
+}
+
 /// The murder someone could be tempted to most.
-fn scheme(world: &mut World, adults: &[SimId], id: SimId) -> Option<Plan> {
+fn scheme(world: &mut World, adults: &[SimId], id: SimId, known: &Known) -> Option<Plan> {
     let s = world.sim(id);
     if !s.alive || s.sits_out || s.is_bound(world.month) {
         return None;
@@ -193,11 +216,11 @@ fn scheme(world: &mut World, adults: &[SimId], id: SimId) -> Option<Plan> {
             }
         }
         let climbs = s.t(Trait::Ambition) >= CLIMBER;
-        let follow = |x: SimId| adults.iter().filter(|&&m| world.sim(m).patron == Some(x)).count();
+        let follow = |x: SimId| known.following.get(&x).copied().unwrap_or(0);
         let leads = climbs && follow(id) >= FOLLOWING;
         if let Some(chief) = world.tribe.chief.filter(|&c| climbs && within(c)) {
             // Nobody follows someone who leads nobody, unless they are next in line.
-            let next = life::network_heir(world, chief) == Some(id);
+            let next = *known.next.get_or_init(|| life::network_heir(world, chief)) == Some(id);
             if next || leads {
                 let worth = SEAT * (0.5 + 0.5 * s.grievance.min(1.0)) * if next { 1.5 } else { 1.0 };
                 weigh(chief, Motive::Seat, worth, cold, could_pay && (boss || outmatched(chief)));
@@ -208,12 +231,13 @@ fn scheme(world: &mut World, adults: &[SimId], id: SimId) -> Option<Plan> {
             let trade = |x: SimId| guilds::led_by(world, x).map(|g| world.guilds[g].kind).filter(|&k| k != GuildKind::Scribal);
             let ours = trade(id);
             let rival = |&x: &SimId| {
-                within(x)
-                    && world.tribe.chief != Some(x)
+                world.tribe.chief != Some(x)
+                    && within(x)
                     && (ours.is_some() && trade(x) == ours || boss && bosses::gang_of(world, x).is_some() || leads && world.sim(x).patron.is_none() && follow(x) >= follow(id))
             };
             let known = |x: SimId| s.grudges.iter().filter(|g| g.against == x).map(|g| g.weight).fold(0.0, f32::max);
-            let rival = adults.iter().copied().filter(rival).max_by(|&a, &b| known(a).total_cmp(&known(b)).then(follow(a).cmp(&follow(b))).then(b.cmp(&a)));
+            let all = if ours.is_some() || boss || leads { adults } else { &[] };
+            let rival = all.iter().copied().filter(rival).max_by(|&a, &b| known(a).total_cmp(&known(b)).then(follow(a).cmp(&follow(b))).then(b.cmp(&a)));
             if let Some(x) = rival {
                 weigh(x, Motive::Rival, RIVAL * (1.0 + known(x)), cold, true);
             }
@@ -232,7 +256,7 @@ fn scheme(world: &mut World, adults: &[SimId], id: SimId) -> Option<Plan> {
         weigh(g.against, Motive::Grudge, g.weight, cold.max(DRIVEN), true);
     }
     if cold > 0.0 && guilds::on(world) {
-        let rich: Vec<SimId> = adults.iter().copied().filter(|&x| world.sim(x).coin >= LEAST_PURSE && within(x) && !social::close_kin(s, world.sim(x))).collect();
+        let rich: Vec<SimId> = known.rich.iter().copied().filter(|&x| within(x) && !social::close_kin(s, world.sim(x))).collect();
         for x in social::sample(&rich, MARKS, &mut world.vice_rng) {
             let coin = world.sim(x).coin;
             let pull = coin / (coin + PURSE) * cold * (1.0 - crime::bond(world, id, x));
@@ -250,11 +274,13 @@ pub fn month(world: &mut World) {
     let mut adults: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult()).collect();
     adults.sort_unstable();
     let fear = crime::seen_chance(world) * world.tribe.customs[culture::HARSHNESS];
+    let mut known = Known::new(world, &adults);
     for &id in &adults {
-        let Some(plan) = scheme(world, &adults, id) else { continue };
+        let Some(plan) = scheme(world, &adults, id, &known) else { continue };
         let ready = if plan.hired { AT_ARMS_LENGTH } else { 1.0 };
         if world.vice_rng.gen_bool((RATE * ready * plan.pull * (1.0 - 0.5 * fear)).clamp(0.0, 1.0) as f64) {
             attempt(world, &adults, id, &plan);
+            known = Known::new(world, &adults);
         }
     }
 }
@@ -509,6 +535,11 @@ mod tests {
         Plan { victim, motive, pull: 1.0, hired }
     }
 
+    fn scheme_of(w: &mut World, adults: &[SimId], id: SimId) -> Option<Plan> {
+        let known = Known::new(w, adults);
+        scheme(w, adults, id, &known)
+    }
+
     #[test]
     fn only_the_grasping_think_of_an_inheritance() {
         let (mut w, m) = world(8, 1);
@@ -517,14 +548,14 @@ mod tests {
         w.sim_mut(rich).children = vec![heir];
         w.sim_mut(heir).traits.set(Trait::KinPreference, 10.0);
         w.sim_mut(rich).grain = 30.0;
-        assert!(scheme(&mut w, &m, heir).is_none(), "someone ordinary has no such thoughts");
+        assert!(scheme_of(&mut w, &m, heir).is_none(), "someone ordinary has no such thoughts");
         w.sim_mut(heir).traits.set(Trait::Ambition, 95.0);
         w.sim_mut(heir).traits.set(Trait::Generosity, 5.0);
-        let p = scheme(&mut w, &m, heir).expect("a scheme");
+        let p = scheme_of(&mut w, &m, heir).expect("a scheme");
         assert_eq!((p.victim, p.motive), (rich, Motive::Estate));
         let cold = p.pull;
         w.sim_mut(heir).traits.set(Trait::KinPreference, 100.0);
-        assert!(scheme(&mut w, &m, heir).is_none_or(|p| p.pull < 0.2 * cold), "nor does someone who loves their mother");
+        assert!(scheme_of(&mut w, &m, heir).is_none_or(|p| p.pull < 0.2 * cold), "nor does someone who loves their mother");
     }
 
     #[test]
@@ -535,7 +566,7 @@ mod tests {
         w.sim_mut(payer).store = 10.0;
         w.sim_mut(payer).traits.set(Trait::Strength, 10.0);
         violence::resent(&mut w, payer, foe, 0.9, Cause::Beaten);
-        let p = scheme(&mut w, &m, payer).expect("a scheme");
+        let p = scheme_of(&mut w, &m, payer).expect("a scheme");
         assert_eq!((p.victim, p.motive, p.hired), (foe, Motive::Grudge, true));
         let (killer, gang) = hireling(&w, &m, payer, foe).expect("someone to do it");
         assert!(gang == Some(m[0]) && bosses::gang_of(&w, m[0]) == Some(c) && m[1..5].contains(&killer), "the boss stays home");
@@ -606,7 +637,7 @@ mod tests {
     fn a_debt_dies_with_whoever_it_was_owed_to() {
         let (mut w, m) = world(8, 1);
         w.sim_mut(m[5]).marker = Some(Marker { to: m[6], owed: 6.0, since: 0 });
-        let p = scheme(&mut w, &m, m[5]).expect("a scheme");
+        let p = scheme_of(&mut w, &m, m[5]).expect("a scheme");
         assert_eq!((p.victim, p.motive), (m[6], Motive::Debt));
         while w.sim(m[6]).alive && w.sim(m[5]).alive {
             attempt(&mut w, &m, m[5], &p);
@@ -625,16 +656,16 @@ mod tests {
             (w, m, c)
         };
         let (mut w, m, c) = new(1);
-        let p = scheme(&mut w, &m, m[7]).expect("a scheme");
+        let p = scheme_of(&mut w, &m, m[7]).expect("a scheme");
         assert_eq!((p.victim, p.motive), (m[6], Motive::Debt));
         w.tabs[0].owed = 0.5;
-        assert!(scheme(&mut w, &m, m[7]).is_none(), "nobody kills for the price of a few beers");
+        assert!(scheme_of(&mut w, &m, m[7]).is_none(), "nobody kills for the price of a few beers");
         w.tabs[0].owed = 4.0;
         w.sim_mut(m[6]).protector = Some(c as u32);
-        let guarded = scheme(&mut w, &m, m[7]).expect("a scheme").pull;
+        let guarded = scheme_of(&mut w, &m, m[7]).expect("a scheme").pull;
         assert!((guarded - dunning::DARES * p.pull).abs() < 1e-5);
         w.tabs[0].word = Some(true);
-        assert!(scheme(&mut w, &m, m[7]).is_none(), "everybody knows, so it would be owed all the same");
+        assert!(scheme_of(&mut w, &m, m[7]).is_none(), "everybody knows, so it would be owed all the same");
         // The men at the door stop some of those who try, and debtors are suspected.
         let killed = |paid: bool| {
             times(200, |seed| {

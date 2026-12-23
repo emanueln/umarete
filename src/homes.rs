@@ -418,9 +418,10 @@ fn hand_over(world: &mut World, from: SimId, to: SimId, h: &Home) {
 /// The best house a household knows how to have built where it lives: by one of its own,
 /// or by anyone it could pay.
 fn best_known(world: &World, house: &[SimId], hires: bool) -> Make {
-    let near = if hires { &world.tribe.members } else { house };
-    let known = |t: Tech| near.iter().any(|&id| world.sim(id).alive && world.sim(id).is_adult() && tech::knows(world.sim(id).knows, t));
-    if tech::any_masters(world, &world.tribe.members, Tech::Masonry) && (hires || known(Tech::Masonry)) {
+    let ours = || house.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult()).fold(0, |all, s| all | s.knows);
+    let near = if hires { world.lore() } else { ours() };
+    let known = |t: Tech| tech::knows(near, t);
+    if tech::tribe_masters(world, Tech::Masonry) && (hires || known(Tech::Masonry)) {
         Make::Stone
     } else if known(Tech::Fortification) || known(Tech::Pottery) {
         // Whoever can raise a palisade can put up a frame, and who bakes clay makes bricks.

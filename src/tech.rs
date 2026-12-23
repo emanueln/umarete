@@ -727,14 +727,19 @@ pub fn any_masters(world: &World, people: &[SimId], t: Tech) -> bool {
 /// knows: one of its own `adults` or, where the learned serve everyone, anyone's
 /// in the tribe.
 pub fn guided(world: &World, adults: &[SimId], t: Tech) -> bool {
-    any_masters(world, adults, t) || world.cfg.castes && any_masters(world, &world.tribe.members, t)
+    any_masters(world, adults, t) || world.cfg.castes && tribe_masters(world, t)
+}
+
+/// The same as `any_masters` for the whole of the active tribe.
+pub fn tribe_masters(world: &World, t: Tech) -> bool {
+    world.cfg.advanced_tech && knows(world.lore(), t)
 }
 
 /// How fast someone in the active tribe gets on with walls, monuments and
 /// drains, next to one who is no mason and has none to direct the work: with the
 /// tools they have at hand.
 pub fn mason_pace(world: &World, id: SimId) -> f32 {
-    let directed = || world.cfg.castes && any_masters(world, &world.tribe.members, Tech::Masonry);
+    let directed = || world.cfg.castes && tribe_masters(world, Tech::Masonry);
     let skilled = if masters(world, world.sim(id), Tech::Masonry) || directed() { MASON_PACE } else { 1.0 };
     skilled * tools::at_hand(world, id).builds
 }
@@ -1312,9 +1317,8 @@ fn sponsorship(world: &mut World, id: SimId) -> Option<SimId> {
 
 /// Someone works out a technique for themself.
 pub(crate) fn invent(world: &mut World, id: SimId, t: Tech) {
-    let sim = world.sim_mut(id);
-    sim.knows |= t.bit();
-    sim.prestige += INVENT_PRESTIGE;
+    world.learn(id, t.bit());
+    world.sim_mut(id).prestige += INVENT_PRESTIGE;
     world.stats.inventions[t as usize] += 1;
     let first_anywhere = world.stats.first_invented[t as usize].is_none();
     let who = world.sim(id).name.clone();
@@ -1928,7 +1932,7 @@ fn apprentice_stage(world: &mut World) {
             let aptitude = 0.35 + 0.55 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0;
             let aptitude = if t == Tech::Writing { (aptitude * civic::abc(world)).min(1.0) } else { aptitude };
             if world.caste_rng.gen_bool((aptitude * letters::by_the_book(world, t)).min(1.0)) {
-                world.sim_mut(learner).knows |= t.bit();
+                world.learn(learner, t.bit());
                 world.sim_mut(master).prestige += TEACH_PRESTIGE;
                 world.stats.apprenticeships += 1;
                 all += 1;
@@ -2041,7 +2045,7 @@ fn teach(world: &mut World, teacher: SimId, learner: SimId, willing: f64, guarde
     let Some(&t) = options.choose(&mut world.rng) else { return false };
     let aptitude = (0.3 + 0.5 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0) * imitation::takes_up(world, learner, t);
     if world.rng.gen_bool(aptitude.min(1.0)) {
-        world.sim_mut(learner).knows |= t.bit();
+        world.learn(learner, t.bit());
         true
     } else {
         false
@@ -2056,7 +2060,7 @@ pub fn show(world: &mut World, teacher: SimId, learner: SimId, t: Tech) -> bool 
     if !world.rng.gen_bool((willing * aptitude).clamp(0.0, 1.0)) {
         return false;
     }
-    world.sim_mut(learner).knows |= t.bit();
+    world.learn(learner, t.bit());
     world.stats.taught[bond as usize] += 1;
     if bond != Bond::Kin {
         world.sim_mut(teacher).prestige += TEACH_PRESTIGE;

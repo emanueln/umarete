@@ -409,7 +409,7 @@ pub fn build_mill(world: &mut World, id: SimId, free: f32) -> f32 {
         return 0.0;
     }
     let s = world.sim(id);
-    if s.role.is_some() || s.is_bound(world.month) || s.starvation > TRAIN_RESERVE || !tech::any_masters(world, &world.tribe.members, Tech::WaterMill) {
+    if s.role.is_some() || s.is_bound(world.month) || s.starvation > TRAIN_RESERVE || !tech::tribe_masters(world, Tech::WaterMill) {
         return 0.0;
     }
     let (has, able) = (world.land.mill[cell], free.min((TRAIN_RESERVE - s.starvation) / TRAIN_FOOD));

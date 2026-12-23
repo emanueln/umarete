@@ -519,6 +519,7 @@ pub fn accepts(woman: &Sim, man: &Sim) -> bool {
 pub fn aging_stage(world: &mut World) {
     let members = world.tribe.members.clone();
     for id in members {
+        world.forget_lore();
         let sim = world.sim_mut(id);
         sim.age += 1;
         let (age, mother) = (sim.age, sim.mother);

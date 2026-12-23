@@ -625,7 +625,7 @@ fn ask_a_farmer(world: &mut World, adults: &[SimId], members: &[SimId]) {
             return;
         }
         if tech::show(world, farmer, head, Tech::Cultivation) {
-            world.sim_mut(head).knows |= tech::with(Tech::Cultivation.requires());
+            world.learn(head, tech::with(Tech::Cultivation.requires()));
             return;
         }
     }
@@ -701,14 +701,20 @@ fn dunged(world: &World, head: SimId, cell: usize) -> f32 {
 /// Food a plot on a parcel would add in a year to a household sowing this
 /// seed, after its seed and losses in store, with its soil in this condition.
 pub(crate) fn crop_on(world: &World, adults: &[SimId], seed: f32, cell: usize, soil: f32) -> f32 {
-    let dunged = dunged(world, adults[0], cell).min(1.0);
-    let rich = if world.cfg.soil { condition(soil * LASTING * (1.0 - dunged) + DUNGED * dunged) } else { 1.0 + MANURE * dunged };
+    crops_on(world, adults, seed)(cell, soil)
+}
+
+/// The same for any number of plots, with what is the same for all of them worked out once.
+pub(crate) fn crops_on<'a>(world: &'a World, adults: &'a [SimId], seed: f32) -> impl Fn(usize, f32) -> f32 + 'a {
     let lost = grain_spoilage(world, adults) * 6.0;
-    let yielded = harvest_per_plot(seed) * crop_yield_for(world, adults)(&world.land, cell, 1.0) * camp::field_walk(world, cell) * rich * earthworks::relief(world, cell)
-        * skills::prospects(world, adults, skills::FARMING)
-        * milled(world, adults)
-        * tools::at_hand(world, adults[0]).harvest;
-    yielded * (1.0 - lost).max(0.0) - SEED_PER_PLOT
+    let (per_plot, yields) = (harvest_per_plot(seed), crop_yield_for(world, adults));
+    let (skill, milled, harvest) = (skills::prospects(world, adults, skills::FARMING), milled(world, adults), tools::at_hand(world, adults[0]).harvest);
+    move |cell, soil| {
+        let dunged = dunged(world, adults[0], cell).min(1.0);
+        let rich = if world.cfg.soil { condition(soil * LASTING * (1.0 - dunged) + DUNGED * dunged) } else { 1.0 + MANURE * dunged };
+        let yielded = per_plot * yields(&world.land, cell, 1.0) * camp::field_walk(world, cell) * rich * earthworks::relief(world, cell) * skill * milled * harvest;
+        yielded * (1.0 - lost).max(0.0) - SEED_PER_PLOT
+    }
 }
 
 /// Whether a plot bringing `crop` beats the food that tending it takes away:
@@ -786,14 +792,16 @@ fn shift(world: &mut World, adults: &[SimId], bare: &mut Vec<Field>) -> u32 {
     while moved < most {
         let Some(cell) = best_open(world, head) else { break };
         let (room, soil, _) = ground(&world.land, cell);
-        let there = crop_on(world, adults, seed, cell, soil);
-        let crop = |f: &Field| crop_on(world, adults, seed, f.cell, f.soil.unwrap_or(USUAL_SOIL));
+        let on = crops_on(world, adults, seed);
+        let there = on(cell, soil);
+        let crop = |f: &Field| on(f.cell, f.soil.unwrap_or(USUAL_SOIL));
         let fields = &world.sim(head).fields;
         let Some((worst, here)) = fields.iter().enumerate().filter(|(_, f)| f.fallow == 0).map(|(i, f)| (i, crop(f))).min_by(|a, b| a.1.total_cmp(&b.1)) else { break };
         if there <= BETTER * here.max(0.0) {
             break;
         }
         let n = room.min(most - moved).min(fields[worst].plots);
+        drop(on);
         let dunged = world.sim(head).fields[worst].dunged();
         world.stats.plots_moved[dunged as usize] += n;
         // Clear first, so as not to take the same ground back.
@@ -897,7 +905,8 @@ fn wanted_with(world: &World, adults: &[SimId], offered: Option<(usize, f32)>) -
     let spots = head.fields.iter().map(|f| (f.cell, f.soil.unwrap_or(USUAL_SOIL)));
     let best = spots.chain(best_open(world, adults[0]).map(|c| (c, open_soil(world, c)))).chain(offered).max_by(|a, b| good(a).total_cmp(&good(b)));
     let Some(best) = best else { return 0 };
-    let crop = |(cell, soil): (usize, f32)| crop_on(world, adults, crops::best_seed(world, head), cell, soil);
+    let on = crops_on(world, adults, crops::best_seed(world, head));
+    let crop = |(cell, soil): (usize, f32)| on(cell, soil);
     if !pays(world, adults, best.0, crop(best)) {
         return 0;
     }
@@ -999,13 +1008,15 @@ pub(crate) fn prime(world: &mut World, id: SimId, fields: &[(SimId, Field)]) -> 
     let home = world.sim(id).camp;
     let camp = std::mem::replace(&mut world.tribe.camp, home);
     let seed = crops::best_seed(world, world.sim(id));
-    let crop = |f: &Field| crop_on(world, &adults, seed, f.cell, f.soil.unwrap_or(USUAL_SOIL));
+    let on = crops_on(world, &adults, seed);
+    let crop = |f: &Field| on(f.cell, f.soil.unwrap_or(USUAL_SOIL));
     let own = world.sim(id).fields.iter().map(crop).min_by(f32::total_cmp);
     let better = own.map_or(Vec::new(), |own| {
-        let open = best_open(world, id).map_or(0.0, |c| crop_on(world, &adults, seed, c, open_soil(world, c)));
+        let open = best_open(world, id).map_or(0.0, |c| on(c, open_soil(world, c)));
         let bar = BETTER * own.max(open).max(0.0);
         fields.iter().copied().filter(|(_, f)| crop(f) > bar).collect()
     });
+    drop(on);
     world.tribe.camp = camp;
     better
 }
@@ -1219,7 +1230,7 @@ fn learn_by_doing(world: &mut World, adults: &[SimId]) {
         }
         for &id in &helpers {
             if tech::can_learn(world.sim(id).knows, t) && world.rng.gen_bool(FIELD_LEARN) {
-                world.sim_mut(id).knows |= tech::with(&[t]);
+                world.learn(id, tech::with(&[t]));
                 world.stats.field_learned += 1;
             }
         }

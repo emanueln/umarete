@@ -153,7 +153,7 @@ pub(crate) fn allowed(world: &World, t: Tech) -> bool {
 }
 
 fn anyone(world: &World, t: Tech) -> bool {
-    tech::any_masters(world, &world.tribe.members, t)
+    tech::tribe_masters(world, t)
 }
 
 /// How much sooner than by the usual chance someone would work a technique out: kilns come to

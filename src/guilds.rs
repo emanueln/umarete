@@ -1085,7 +1085,7 @@ fn correspond(world: &mut World, g: usize) {
                 continue;
             }
             let new = !world.tribes[home].members.iter().any(|&m| world.sim(m).alive && tech::knows(world.sim(m).knows, t));
-            world.sim_mut(learner).knows |= tech::with(&[t]);
+            world.learn(learner, tech::with(&[t]));
             world.stats.guilds.order_shares += 1;
             world.guilds[g].deals += 1;
             if new {

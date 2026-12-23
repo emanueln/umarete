@@ -282,7 +282,7 @@ pub(crate) fn use_for(world: &World, id: SimId, t: Tech) -> f64 {
 
 /// Whether anyone in the active tribe works bronze, where that is something to know.
 fn has_smith(world: &World) -> bool {
-    !world.cfg.war_prep || tech::any_masters(world, &world.tribe.members, Tech::BronzeWeapon)
+    !world.cfg.war_prep || tech::tribe_masters(world, Tech::BronzeWeapon)
 }
 
 /// A month of the world's ships: they rot, change hands, and new keels are laid. All

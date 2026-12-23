@@ -175,7 +175,7 @@ pub(crate) fn build(world: &mut World, id: SimId, free: f32) -> f32 {
     if cell == NO_CAMP || s.role.is_some() || s.is_bound(world.month) || s.starvation > TRAIN_RESERVE || world.land.wall[cell] >= 1.0 {
         return 0.0;
     }
-    if urban::tier(world, cell) != Tier::Town || world.land.fort[cell] < 1.0 || !tech::any_masters(world, &world.tribe.members, Tech::Masonry) {
+    if urban::tier(world, cell) != Tier::Town || world.land.fort[cell] < 1.0 || !tech::tribe_masters(world, Tech::Masonry) {
         return 0.0;
     }
     let (has, whole) = (world.land.wall[cell], WORK / tech::mason_pace(world, id));
