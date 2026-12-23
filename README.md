@@ -200,6 +200,9 @@ cargo run --release -- --no-lessons
 # Everybody is faithful, marriages last, and every child is its father's
 cargo run --release -- --no-affairs
 
+# Nobody keeps food underground, and pots hold as much as anyone likes
+cargo run --release -- --no-pits
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 

@@ -15,6 +15,7 @@
 //! share when they set up house. Whoever starves, is robbed of it all or loses
 //! their grain starts over.
 
+use crate::pits;
 use crate::bondage;
 use crate::maths::Maths;
 use crate::skills;
@@ -1196,7 +1197,7 @@ pub(crate) fn grain_spoilage(world: &World, adults: &[SimId]) -> f32 {
     } else {
         world.cfg.spoilage
     };
-    let lost = if tech::any_masters(world, adults, Tech::Pottery) { lost * (1.0 - tech::POTTERY_SAVES) } else { lost };
+    let lost = if !world.cfg.pits && tech::any_masters(world, adults, Tech::Pottery) { lost * (1.0 - tech::POTTERY_SAVES) } else { lost };
     let lost = if world.tribe.salted { lost * mining::SALTED_SPOILAGE } else { lost };
     adults.first().map_or(lost, |&a| lost * urban::grain_loss(world, world.sim(a).camp))
 }
@@ -1224,7 +1225,9 @@ pub fn rations(world: &mut World, members: &[SimId]) -> Vec<f32> {
             }
             let mut adults = marriage::spouses(world.sim(id));
             adults.push(id);
-            let keeps = 1.0 - grain_spoilage(world, &adults);
+            let lost = grain_spoilage(world, &adults);
+            pits::kept(world, id, lost * world.sim(id).grain);
+            let keeps = 1.0 - lost * pits::spoils(world, id);
             let starving = adults.iter().any(|&a| world.sim(a).starvation > EAT_SEED);
             let stocks = keeps_seed(world, &adults);
             let family = table(world, id);
@@ -1275,6 +1278,7 @@ pub fn inherit(world: &mut World, dead: SimId) {
         world.stats.plots_inherited += fields.iter().map(|f| f.plots).sum::<u32>();
         writing::note_estate(world, dead, heir, &fields);
         take_over(world, heir, fields, grain, world.sim(dead).seed);
+        pits::pass_on(world, dead, heir);
     }
 }
 

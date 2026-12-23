@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{affairs, ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, culture, diet, digestion, disease, dunning, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{affairs, ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, culture, diet, digestion, disease, dunning, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -41,6 +41,7 @@ const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
+const PITS_STREAM: u64 = 0x5eed_9175;
 const AFFAIRS_STREAM: u64 = 0x5eed_1a5e;
 const IMITATION_STREAM: u64 = 0x5eed_c0b1;
 const PHYSIQUE_STREAM: u64 = 0x5eed_b0d7;
@@ -219,6 +220,9 @@ pub struct Config {
     /// Whether people differ in how faithful they are, marriages break, and a child's
     /// father may be another man than its mother's husband (see `affairs`).
     pub affairs: bool,
+    /// Whether food is kept in pits in the ground and in pots that hold only so much and
+    /// break (see `pits`), instead of keeping better the more people know how to make pots.
+    pub pits: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -392,6 +396,7 @@ impl Config {
             imitation: false,
             lessons: false,
             affairs: false,
+            pits: false,
         }
     }
 }
@@ -416,7 +421,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, ..self }
     }
 }
 
@@ -491,6 +496,7 @@ impl Default for Config {
             imitation: true,
             lessons: true,
             affairs: true,
+            pits: true,
         }
     }
 }
@@ -780,6 +786,11 @@ pub struct YearSnapshot {
     pub not_his: f32,
     pub broken_marriages: u32,
     pub disowned: u32,
+    /// Pits people keep food in, and the shares of all the food put by that are in them
+    /// and in pots (see `pits`).
+    pub storage_pits: u32,
+    pub underground: f32,
+    pub potted: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1011,6 +1022,7 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub pits: pits::Tally,
     pub affairs: affairs::Tally,
     pub lessons: lessons::Tally,
     pub imitation: imitation::Tally,
@@ -1431,6 +1443,8 @@ pub struct World {
     pub lactase_rng: ChaCha8Rng,
     /// Draws for what climate people are made for, and for endurance and thrift.
     pub climate_rng: ChaCha8Rng,
+    /// Draws for what becomes of food in the ground.
+    pub pits_rng: ChaCha8Rng,
     /// Draws for fidelity, affairs, and what comes of them.
     pub affairs_rng: ChaCha8Rng,
     /// Draws for how far people go along with others.
@@ -1577,6 +1591,7 @@ impl World {
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
+            pits_rng: ChaCha8Rng::seed_from_u64(seed ^ PITS_STREAM),
             affairs_rng: ChaCha8Rng::seed_from_u64(seed ^ AFFAIRS_STREAM),
             imitation_rng: ChaCha8Rng::seed_from_u64(seed ^ IMITATION_STREAM),
             physique_rng: ChaCha8Rng::seed_from_u64(seed ^ PHYSIQUE_STREAM),
@@ -1932,6 +1947,8 @@ impl World {
             father,
             sire: father,
             lover: None,
+            pits: Vec::new(),
+            pots: 0.0,
             partner: None,
             wives: Vec::new(),
             patron: None,
@@ -2248,6 +2265,7 @@ impl World {
             farm::farm_stage(self);
             herds::herd_stage(self);
             food::food_stage(self);
+            pits::month(self);
             bondage::debt_stage(self);
             self.note_land();
             life::handle_deaths(self);
@@ -2522,6 +2540,7 @@ impl World {
         let (warmth, hardiness, ill_suited) = climate::of_all(self);
         let [endurance, thrift, starch, tolerance] = [Gene::Endurance, Gene::Thrift, Gene::Starch, Gene::Tolerance].map(|g| genes::mean(self.population(), g));
         let (views_within, views_between) = if self.cfg.imitation { imitation::spread(self) } else { (0.0, 0.0) };
+        let (storage_pits, underground, potted) = if self.cfg.pits { pits::now(self) } else { (0, 0.0, 0.0) };
         let (lovers, not_his) = if self.cfg.affairs { affairs::now(self) } else { (0, 0.0) };
         let starch_farmers = genes::mean(self.population().filter(|s| s.way == digestion::FARMERS), Gene::Starch);
         let mut sums = [0.0f32; Trait::COUNT];
@@ -2826,6 +2845,9 @@ impl World {
             not_his,
             broken_marriages: self.stats.affairs.left + self.stats.affairs.drifted,
             disowned: self.stats.affairs.disowned + self.stats.affairs.disowned_own,
+            storage_pits,
+            underground,
+            potted,
             sharing_changes: self.stats.lessons.changes.iter().sum(),
             against_nature: self.stats.lessons.against_nature as f32 / self.stats.lessons.months.max(1) as f32,
             work_food: self.stats.physique.food() as f32,

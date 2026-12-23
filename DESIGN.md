@@ -1726,7 +1726,7 @@ from the land itself.
 | bronze weapon | grinding stone, smoking and drying | Heavy war gear (4.0 months free time, 1.5 food): +50% combat power while held, by anyone. Learned craft |
 | fortifications | grinding stone | A camp palisade (4.0 work-months of free time at full, no extra food): +30% defending combat power while full; weathers 1% a month. Villages and towns can build higher (see Settlements) |
 | sanitation | granaries | Those who know it give free time to their settlement's drains (see Settlements). Only worked out in a village or town |
-| pottery | grinding stone, controlled fire | A household with a potter loses 30% less grain to spoilage; other stores lose up to 30% less, by the share of the tribe's adults who know it |
+| pottery | grinding stone, controlled fire | Potters make pots, in which 40% less spoils, as much as they hold (see Pits and pots) |
 | irrigation | cultivation, granaries | A household's fields yield 10% more, and a dry year harms them only 40% as much |
 | plow | cultivation, animal husbandry | A household with at least one head of cattle spends 0.15 of an adult's month on a growing plot instead of 0.25 |
 | masonry | fortifications, granaries | Learned craft. A mason raises walls, monuments and drains 1.5x as fast, and so does everyone else in a tribe with a grown mason to direct them. With one among its adults, a tribe's walls, and the monuments on its land, decay half as fast; so do drains on its land or where its people camp |
@@ -2186,6 +2186,37 @@ tribe has no store apart from these: the chief's store is the tribe's, and
 tribute goes into it. Someone who joins a
 network brings their food along. Stores spoil at `--spoilage` per month, half as
 fast in a month the tribe has salt enough (see Mining, metallurgy and salt).
+
+### Pits and pots
+
+Food put by is in the store of whoever leads people, and grain in the granary of the
+household that grew it. How it keeps depends on what it is kept in (`pits.rs`).
+
+**Pits.** Someone with more than 2 months of food lying about (a month's food for one
+person) digs a pit for it, at 6% of what it holds in work. A pit takes up to 24 and
+somebody has up to 3. Sealed with clay it lets in no air: 80% less of what is in it
+spoils, on top of whatever granaries, smoke and salt save. A few things can happen to it:
+
+- it falls in, on average after 14 years;
+- it fills with water in a year at least 15% better than usual, with up to 5% a month in
+  the wettest, twice that by a river. Up to 90% of what was in it rots;
+- a thief comes across it. What is underground can't be stolen by those who don't know
+  where it is: 20% of strangers do, and 60% of those who live off it. Raiders find it 35%
+  of the time, and otherwise carry off only what is above the ground.
+
+A pit can't be moved. A camp that moves on leaves in its pits what it can't carry, which
+makes it readier to go, and digs it out again if it comes back. Meanwhile it spoils
+slowly, and if others camp there they find it with 6% a month.
+
+**Pots.** Whoever knows pottery makes pots for 0.4 months of food a month, for their own
+granary first and then for the store they live off, as long as there is food without a
+place in either. In pots, 40% less spoils. 2.5% of them crack in a month, and a third
+break whenever people move, so they are mostly for those who stay put. A potter can keep
+up about 16 months of food's worth.
+
+Pits keep about 3% as much food from spoiling as people eat. With `--no-pits` nobody
+digs, and pottery cuts what spoils by 30% by who knows it, with no pots to fill or break.
+Salt halves losses wherever it is had (see Salt).
 
 ### What bodies can do
 

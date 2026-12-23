@@ -297,6 +297,10 @@ pub struct Sim {
     /// besides their husband or wife, since when (see `affairs`).
     pub sire: Option<SimId>,
     pub lover: Option<(SimId, u32)>,
+    /// Pits they keep food in, or left some in, and how much the pots around it hold
+    /// (see `pits`).
+    pub pits: Vec<crate::pits::Pit>,
+    pub pots: f32,
     /// Share of their usual foraging someone pregnant, nursing or beaten
     /// manages this month (see `life::set_labour`); 1 for everyone else.
     pub labour: f32,
@@ -571,6 +575,8 @@ mod tests {
             ancestry: Default::default(),
             children: vec![],
             lover: None,
+            pits: Vec::new(),
+            pots: 0.0,
             sire: None,
             carrying: None,
             age: ages::ADULT,
@@ -706,6 +712,8 @@ mod tests {
             ancestry: Default::default(),
                 children: vec![],
             lover: None,
+            pits: Vec::new(),
+            pots: 0.0,
             sire: None,
                 carrying: None,
                 age: ages::ADULT,

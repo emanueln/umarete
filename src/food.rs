@@ -5,6 +5,7 @@
 //! the other networks, as far as their heads will pay (see
 //! `politics::tribute_stage`), and may feed the tribe's hungry from it.
 
+use crate::pits;
 use crate::bondage;
 use crate::maths::Maths;
 use crate::skills;
@@ -783,7 +784,7 @@ fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
     let adults: Vec<_> = c.members.iter().map(|&id| world.sim(id)).filter(|s| s.is_adult()).collect();
     let share = adults.iter().filter(|s| tech::knows(s.knows, Tech::Smoking)).count() as f32 / adults.len().max(1) as f32;
     let mut lost = world.cfg.spoilage * (1.0 - (1.0 - tech::SMOKED_SPOILAGE) * share);
-    if world.cfg.advanced_tech {
+    if world.cfg.advanced_tech && !world.cfg.pits {
         // So it does in sealed pots, by how many can make them.
         let potters = adults.iter().filter(|s| tech::knows(s.knows, Tech::Pottery)).count() as f32 / adults.len().max(1) as f32;
         lost *= 1.0 - tech::POTTERY_SAVES * potters;
@@ -792,7 +793,9 @@ fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
         lost *= mining::SALTED_SPOILAGE;
     }
     for &id in c.members {
-        let keeps = 1.0 - lost * urban::store_loss(world, world.sim(id).camp);
+        let lost = lost * urban::store_loss(world, world.sim(id).camp);
+        pits::kept(world, id, lost * world.sim(id).store.max(0.0));
+        let keeps = 1.0 - lost * pits::spoils(world, id);
         world.sim_mut(id).store *= keeps;
     }
 }

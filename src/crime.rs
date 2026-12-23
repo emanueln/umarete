@@ -13,6 +13,7 @@
 //! is no such boss, a stronger victim takes back what they lost. Whoever is
 //! denied justice, or punished for nothing, bears a grudge (see `violence`).
 
+use crate::pits;
 use crate::bosses;
 use crate::camp;
 use crate::crackdown;
@@ -418,21 +419,29 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
             if keeper == id || !k.alive || !camp::within_reach(world, id, keeper) || members.binary_search(&keeper).is_err() || k.store < WORTHWHILE {
                 continue;
             }
-            let food = k.store.min(hunger).min(CARRY);
+            let there = k.store * pits::sees(world, id, keeper);
+            if there < WORTHWHILE {
+                continue;
+            }
+            let food = there.min(hunger).min(CARRY);
             let freedom = (1.0 - bond(world, id, keeper)) * bosses::daring(world, id, keeper);
             let appeal = food * freedom;
             if best.as_ref().is_none_or(|b| appeal > b.1) {
-                let noticed = (2.0 * food / k.store).min(1.0);
+                let noticed = (2.0 * food / world.sim(keeper).store).min(1.0);
                 best = Some((Offence { culprit: id, victim: keeper, deed: Deed::Food(food), noticed, exposed: 0.0 }, appeal, freedom));
             }
         }
-        for &x in known.iter().filter(|&&x| world.sim(x).alive) {
-            let Some(farmer) = farm::grain_keeper(world, x) else { continue };
+        for &x in &known {
+            let Some(farmer) = farm::grain_keeper(world, x).filter(|_| world.sim(x).alive) else { continue };
             let grain = world.sim(farmer).grain;
             if farm::same_household(world, farmer, id) || !camp::within_reach(world, id, farmer) || members.binary_search(&farmer).is_err() || grain < WORTHWHILE {
                 continue;
             }
-            let food = grain.min(hunger).min(CARRY);
+            let there = grain * pits::sees(world, id, farmer);
+            if there < WORTHWHILE {
+                continue;
+            }
+            let food = there.min(hunger).min(CARRY);
             let freedom = (1.0 - bond(world, id, farmer)) * bosses::daring(world, id, farmer);
             let appeal = food * freedom;
             if best.as_ref().is_none_or(|b| appeal > b.1) {

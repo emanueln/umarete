@@ -5,6 +5,7 @@
 //! Each pair of tribes has a relation from -1 (hostile) to +1 (friendly).
 //! Raids sour it; marriages warm it; it drifts back towards neutral.
 
+use crate::pits;
 use crate::bondage;
 use crate::maths::Maths;
 use crate::camp;
@@ -1363,12 +1364,15 @@ pub(crate) fn respondent(world: &World, b: usize, captive: SimId) -> Option<SimI
 /// their coin, which weighs nothing.
 fn carry_off(world: &mut World, victims: &[SimId], leader: SimId, party: &[SimId], share: f32, each: f32) {
     let raiders = party.iter().filter(|&&id| world.sim(id).alive).count();
-    let available: f32 = victims.iter().map(|&id| world.sim(id).store + world.sim(id).grain).sum();
+    // What is in the ground is safe if they don't find it.
+    let open: Vec<f32> = victims.iter().map(|&id| pits::raided(world, id)).collect();
+    let available: f32 = victims.iter().zip(&open).map(|(&id, open)| (world.sim(id).store + world.sim(id).grain) * open).sum();
     let take = (available * share).min(raiders as f32 * each);
     if available > 0.0 && take > 0.0 {
         let fraction = take / available;
         let mut food = take;
-        for &id in victims {
+        for (&id, open) in victims.iter().zip(&open) {
+            let fraction = fraction * open;
             let s = world.sim_mut(id);
             let (grain, seed) = (s.grain * fraction, s.seed);
             food -= grain;

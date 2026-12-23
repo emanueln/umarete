@@ -91,6 +91,7 @@ pub fn print_run(world: &World) {
     print_imitation(std::slice::from_ref(world));
     print_lessons(std::slice::from_ref(world));
     print_affairs(std::slice::from_ref(world));
+    print_pits(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -1535,6 +1536,33 @@ fn print_affairs(worlds: &[World]) {
     );
 }
 
+/// Food in the ground and in pots, and what became of it.
+fn print_pits(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.pits) {
+        return;
+    }
+    let count = |f: &dyn Fn(&crate::pits::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.pits)).sum::<u32>();
+    let food = |f: &dyn Fn(&crate::pits::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.pits)).sum::<f64>();
+    println!(
+        "Storage pits: {} dug, {} fell in and {} filled with water, where {:.0} food rotted. They kept {:.0} from spoiling, and pots {:.0}. Left in them by those who moved on: {:.0}, dug out again {:.0}, found by others {:.0}. Raiders found {} of {} and thieves {} of {}. Pots made for {:.0} food, for {:.0} broken",
+        count(&|t| t.dug),
+        count(&|t| t.fell_in),
+        count(&|t| t.flooded),
+        food(&|t| t.rotted),
+        food(&|t| t.kept[0]),
+        food(&|t| t.kept[1]),
+        food(&|t| t.left),
+        food(&|t| t.back),
+        food(&|t| t.found),
+        count(&|t| t.raiders[0]),
+        count(&|t| t.raiders[0] + t.raiders[1]),
+        count(&|t| t.thieves[0]),
+        count(&|t| t.thieves[0] + t.thieves[1]),
+        food(&|t| t.pots),
+        food(&|t| t.broken)
+    );
+}
+
 /// How ways of sharing food turned out, and what chiefs made of it.
 fn print_lessons(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.lessons) {
@@ -1655,6 +1683,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_imitation(worlds);
     print_lessons(worlds);
     print_affairs(worlds);
+    print_pits(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2387,6 +2416,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if strays {
         write!(out, ",fidelity,lovers,not_his,broken_marriages,disowned")?;
     }
+    let digs = worlds.iter().any(|w| w.cfg.pits);
+    if digs {
+        write!(out, ",storage_pits,underground,potted")?;
+    }
     let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
@@ -2503,6 +2536,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if strays {
                 write!(out, ",{:.2},{},{:.4},{},{}", y.fidelity, y.lovers, y.not_his, y.broken_marriages, y.disowned)?;
+            }
+            if digs {
+                write!(out, ",{},{:.3},{:.3}", y.storage_pits, y.underground, y.potted)?;
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;

@@ -17,6 +17,7 @@
 //! camp shares food among its own, and raids, thefts, matches and teaching
 //! mostly stay within it or close by.
 
+use crate::pits;
 use crate::ancestors;
 use crate::belief;
 use crate::food;
@@ -573,7 +574,7 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
     };
     let now = prospect(world, here);
     let (stored, room) = (put_by(world, members), room(world, members) + herds::packs(&herd));
-    let lost = (stored - room).max(0.0);
+    let lost = (stored - room - pits::could_leave(world, members)).max(0.0);
     let mut best: Option<(usize, f32)> = None;
     let mut held_back = false;
     // People don't lightly leave homes, walls and drains.
@@ -616,6 +617,7 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
     let moving = (MOVE_TIME * journey(world, here, to, outfit.boats) as f32).min(0.6);
     let keep = if stored > room { room / stored } else { 1.0 };
     world.stats.left_behind += (stored - room).max(0.0) as f64;
+    pits::leave(world, members, keep);
     for &id in members {
         let s = world.sim_mut(id);
         (s.camp, s.moving) = (to, moving);

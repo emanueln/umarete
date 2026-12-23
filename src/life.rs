@@ -1,5 +1,6 @@
 //! Deaths, reproduction, mating and aging.
 
+use crate::pits;
 use crate::affairs;
 use crate::genes::{self, Genome, Trait};
 use crate::{belief, bondage, climate, crime, culture, guilds, marriage, nobility, physique, politics, social, tech, tongue, writing};
@@ -173,6 +174,7 @@ fn inherit_estate(world: &mut World, dead: SimId, heir: SimId) {
         world.sim_mut(client).patron = Some(heir);
     }
     social::transfer_alliances(world, dead, heir);
+    pits::pass_on(world, dead, heir);
     world.stats.inheritances += 1;
 }
 
