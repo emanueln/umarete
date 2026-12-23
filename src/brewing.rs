@@ -191,7 +191,10 @@ fn feast(world: &mut World, adults: &[SimId]) {
             s.grudges.iter_mut().filter(|x| x.against == chief).for_each(|x| x.weight *= FORGIVES);
         }
     }
-    let friends: Vec<u32> = world.relations.iter().filter(|&(&(a, b), &r)| r >= FRIENDS && (a == tribe || b == tribe)).map(|(&(a, b), _)| if a == tribe { b } else { a }).take(2).collect();
+    // The best of them, in an order that is the same every time.
+    let mut friends: Vec<(u32, f32)> = world.relations.iter().filter(|&(&(a, b), &r)| r >= FRIENDS && (a == tribe || b == tribe)).map(|(&(a, b), &r)| (if a == tribe { b } else { a }, r)).collect();
+    friends.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    let friends: Vec<u32> = friends.into_iter().map(|f| f.0).take(2).collect();
     for &f in &friends {
         world.shift_relation(tribe, f, HOSPITALITY);
     }
