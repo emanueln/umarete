@@ -368,6 +368,22 @@ fn settle(world: &mut World, t: &mut Tab, months: f32) -> f32 {
     paid
 }
 
+/// Tavern keepers whom someone dead owed have it out of what they left. Returns how much that was.
+pub(crate) fn from_estate(world: &mut World, dead: SimId) -> f32 {
+    let mut paid = 0.0;
+    for k in 0..world.tabs.len() {
+        let mut t = world.tabs[k];
+        if t.debtor == dead && t.keeper != dead && world.sim(t.keeper).alive {
+            paid += settle(world, &mut t, 0.0);
+            world.tabs[k] = t;
+        }
+    }
+    if paid > 0.0 {
+        world.tabs.retain(|t| t.debtor != dead || t.owed > NOTHING);
+    }
+    paid
+}
+
 /// Someone is made to pay a keeper all they can, and whoever they follow to pay the
 /// rest. Returns how much that was.
 pub(crate) fn squeeze(world: &mut World, debtor: SimId, keeper: SimId) -> f32 {

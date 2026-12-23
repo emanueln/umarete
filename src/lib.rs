@@ -18,6 +18,7 @@ pub mod chronicle;
 pub mod civic;
 pub mod climate;
 pub mod cloth;
+pub mod coin;
 pub mod combat;
 pub mod companies;
 pub mod court;

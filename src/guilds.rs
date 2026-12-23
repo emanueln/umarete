@@ -26,6 +26,7 @@ use crate::cloth;
 use crate::eras;
 use crate::camp::{self, NO_CAMP};
 use crate::combat;
+use crate::coin;
 use crate::culture;
 use crate::farm;
 use crate::food;
@@ -326,8 +327,9 @@ fn mint(world: &mut World, adults: &[SimId]) {
 
 /// An employer who has coin enough gives a specialist who has been fed some of it.
 pub fn stipend(world: &mut World, employer: SimId, id: SimId) {
-    if world.sim(employer).coin >= OPEN_HANDED && world.sim(id).starvation <= 0.0 {
-        settle(world, employer, id, STIPEND);
+    let (from, pay) = if coin::first(world) { (coin::PAYS_FROM, coin::PAYS) } else { (OPEN_HANDED, STIPEND) };
+    if world.sim(employer).coin >= from && world.sim(id).starvation <= 0.0 {
+        settle(world, employer, id, pay);
     }
 }
 
@@ -339,6 +341,9 @@ pub fn bequeath(world: &mut World, dead: SimId, heir: Option<SimId>) {
     let coin = std::mem::take(&mut world.sim_mut(dead).coin);
     if coin <= 0.0 {
         return;
+    }
+    if coin::estates(world) {
+        return coin::inherit(world, dead, heir, coin);
     }
     let first = heir.or(world.tribe.chief).filter(|&h| h != dead && world.sim(h).alive);
     let d = world.sim(dead);
@@ -478,6 +483,7 @@ pub(crate) fn disband(world: &mut World, g: usize) {
     world.stats.guilds.bad_debts += bad;
     let chief = std::iter::once(&*world.tribe).chain(&world.tribes).find(|t| t.id == tribe).and_then(|t| t.chief);
     let heirs = if left.is_empty() { [Some(master), chief].into_iter().flatten().find(|&x| world.sim(x).alive).into_iter().collect() } else { left };
+    let heirs = if heirs.is_empty() && coin::estates(world) { coin::next_of_kin(world, master) } else { heirs };
     if heirs.is_empty() {
         world.stats.guilds.coin_buried += coin;
     }
@@ -600,6 +606,7 @@ pub fn month(world: &mut World) {
     let coins = tribe_has_coinage(world, &world.tribe);
     if coins {
         mint(world, &adults);
+        coin::bread(world);
     }
     for g in active(world, world.tribe.id).collect::<Vec<_>>() {
         match world.guilds[g].kind {
@@ -621,6 +628,7 @@ pub fn month(world: &mut World) {
         }
         if world.guilds[g].ended.is_none() {
             aid(world, g);
+            coin::share_out(world, g);
             confront_bosses(world, g);
         }
     }
@@ -1195,6 +1203,32 @@ pub(crate) fn reckon(world: &mut World, house: u32, profit: f32, dividend: f32) 
         let text = format!("The merchant house of {} among the {} had made a fortune on the road", person(master), people(tribe));
         world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
     }
+}
+
+/// Houses that someone dead owed have it out of what they left. Returns how much that was.
+pub(crate) fn from_estate(world: &mut World, dead: SimId) -> f32 {
+    let mut paid = 0.0;
+    for g in 0..world.guilds.len() {
+        if world.guilds[g].ended.is_some() {
+            continue;
+        }
+        let Some(k) = world.guilds[g].loans.iter().position(|l| l.debtor == dead) else { continue };
+        let owed = world.guilds[g].loans[k].owed;
+        let s = world.sim_mut(dead);
+        let coin = owed.min(s.coin).max(0.0);
+        let food = (owed - coin).min(s.store).max(0.0);
+        s.coin -= coin;
+        s.store -= food;
+        let guild = &mut world.guilds[g];
+        guild.coffer += coin;
+        guild.larder += food;
+        guild.loans[k].owed -= coin + food;
+        if guild.loans[k].owed <= 1e-3 {
+            guild.loans.remove(k);
+        }
+        paid += coin + food;
+    }
+    paid
 }
 
 /// Those who owe a house pay it back when they can, in coin or in food, and are

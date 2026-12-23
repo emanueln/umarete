@@ -12,6 +12,7 @@
 //! raid. A tributary may refuse, which ends the bond. Those who come get a
 //! small share of what is won, and resent the fighting done for others.
 
+use crate::coin;
 use crate::statecraft;
 use crate::letters;
 use crate::camp;
@@ -623,6 +624,13 @@ pub(crate) fn pay(world: &mut World, b: usize, l: usize) {
     let arrives = arrives * kept;
     mining::pay_tribute(world, (b, l), share, kept, robbed_by);
     let mut sent = 0.0;
+    let mut share = share;
+    if let Some(payer) = world.tribes[b].chief.filter(|_| coin::first(world)) {
+        // Their chief pays what they can of it in coin.
+        let due: f32 = share * world.tribes[b].members.iter().map(|&id| world.sim(id).store + world.sim(id).grain).sum::<f32>();
+        sent = coin::instead(world, payer, chief, due);
+        share *= 1.0 - sent / due.max(1e-6);
+    }
     for id in world.tribes[b].members.clone() {
         let s = world.sim_mut(id);
         let (food, grain, seed) = (s.store * share, s.grain * share, s.seed);

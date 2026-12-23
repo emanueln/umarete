@@ -5,6 +5,7 @@
 //! the other networks, as far as their heads will pay (see
 //! `politics::tribute_stage`), and may feed the tribe's hungry from it.
 
+use crate::coin;
 use crate::civic;
 use crate::crops;
 use crate::pits;
@@ -349,6 +350,7 @@ fn collect_tribute(
     let mut paid = vec![0.0f32; members.len()];
     let Some(chief) = chief else { return paid };
     let rate = politics::tribute_rate(world.sim(members[chief])) * nobility::tribute_asked(world);
+    let mut in_coin = 0.0;
     for (l, group) in groups.iter().enumerate() {
         if l == chief || group.is_empty() {
             continue;
@@ -365,11 +367,19 @@ fn collect_tribute(
             paid[l] += asked * share;
         }
         world.stats.tribute_paid += paid[l];
+        // Coin will do as well, and they keep the food.
+        let kept = coin::instead(world, members[l], members[chief], paid[l]);
+        if kept > 0.0 {
+            for &i in group {
+                production[i] += production[i] * rate * share / (1.0 - rate * share) * kept / paid[l];
+            }
+            in_coin += kept;
+        }
         for &i in group {
             paid[l] += writing::land_fee(world, members[i], members[l]);
         }
     }
-    world.sim_mut(members[chief]).store += paid.iter().sum::<f32>();
+    world.sim_mut(members[chief]).store += paid.iter().sum::<f32>() - in_coin;
     paid
 }
 

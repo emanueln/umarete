@@ -18,6 +18,7 @@
 //! Gifts, tribute and slaves on their way to a buyer pass free. Everything here draws
 //! from `World::vice_rng`.
 
+use crate::coin;
 use crate::statecraft;
 use crate::letters;
 use crate::bandits::Load;
@@ -199,6 +200,32 @@ pub(crate) fn pass(world: &mut World, path: &[usize], sender: u32, party: &[SimI
             let due = (goods * gate.rate).min(coffer);
             if let Some(g) = load.house {
                 world.guilds[g as usize].coffer -= due;
+            }
+            if coin::first(world) {
+                // Chiefs would rather have coin: what there is in the load, and then in a purse.
+                let toll = (food + coin) * gate.rate;
+                let from_load = toll.min(coin);
+                let own = match load.house {
+                    Some(g) => {
+                        let own = (toll - from_load).min(coffer - due).max(0.0);
+                        world.guilds[g as usize].coffer -= own;
+                        own
+                    }
+                    None => (toll - from_load).min(world.sim(head).coin).max(0.0),
+                };
+                if load.house.is_none() {
+                    world.sim_mut(head).coin -= own;
+                }
+                let in_food = toll - from_load - own;
+                takes(world, &gate, in_food, from_load + own + due);
+                world.stats.guilds.coin_traded += from_load + own + due;
+                world.stats.coin.tolls += from_load + own + due;
+                world.stats.tolls.paid += 1;
+                world.stats.tolls.taken += toll + due;
+                world.shift_relation(tribe, sender, -SOURED);
+                kept *= if food > 0.0 { 1.0 - in_food / food } else { 1.0 };
+                coin_kept *= if coin > 0.0 { 1.0 - from_load / coin } else { 1.0 };
+                continue;
             }
             takes(world, &gate, food * gate.rate, coin * gate.rate + due);
             world.stats.tolls.paid += 1;

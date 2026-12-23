@@ -1,5 +1,6 @@
 //! Deaths, reproduction, mating and aging.
 
+use crate::coin;
 use crate::density;
 use crate::cloth;
 use crate::better_farming;
@@ -35,6 +36,7 @@ pub fn handle_deaths(world: &mut World) {
         // Whatever is written down that they owed is paid before anyone inherits.
         let creditor = writing::creditor(world, id);
         writing::recover(world, id, creditor);
+        coin::pay_off(world, id);
         let debt = world.sim(id).debt;
         let heir = network_heir(world, id);
         if let Some(heir) = heir {

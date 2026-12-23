@@ -14,6 +14,7 @@ use crate::civic;
 use crate::distinct;
 use crate::ships;
 use crate::cloth;
+use crate::coin;
 use crate::nomads;
 use crate::better_farming;
 use crate::earthworks;
@@ -316,6 +317,12 @@ pub struct Config {
     /// Whether sellers have a name for sound or bad wares, which travels, and whether they
     /// can cheat at all (see `reputation`).
     pub reputation: bool,
+    /// Whether whoever the dead owed is paid before their coin goes to their next of kin, however
+    /// distant, or their chief (see `coin`).
+    pub estates: bool,
+    /// Whether people would rather have coin than food, chiefs among them, buy bread with it and
+    /// share out what their guilds don't need (see `coin`).
+    pub coin_first: bool,
     /// Whether the land gets about as full as it was in every age: old sicknesses grow milder, fewer small
     /// children die, and fields take up less room and bring in more (see `density`).
     pub density: bool,
@@ -540,6 +547,8 @@ impl Config {
             companies: false,
             statecraft: false,
             reputation: false,
+            estates: false,
+            coin_first: false,
             density: false,
         }
     }
@@ -565,7 +574,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, ..self }
     }
 }
 
@@ -662,6 +671,8 @@ impl Default for Config {
             companies: true,
             statecraft: true,
             reputation: true,
+            estates: true,
+            coin_first: true,
             density: true,
         }
     }
@@ -1251,6 +1262,7 @@ pub struct Stats {
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
     pub reputation: reputation::Tally,
+    pub coin: coin::Tally,
     pub statecraft: statecraft::Tally,
     pub companies: companies::Tally,
     pub piracy: piracy::Tally,

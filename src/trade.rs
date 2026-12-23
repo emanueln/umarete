@@ -14,6 +14,7 @@
 //! things go for depends on the market: food is dear where people starve, and
 //! tools where nobody makes them. Merchant houses live off the difference.
 
+use crate::coin;
 use crate::reputation;
 use crate::statecraft;
 use crate::piracy;
@@ -948,10 +949,14 @@ impl Glance {
     }
 }
 
+/// Those of some people who have coin to spend.
+pub(crate) fn moneyed<'a>(world: &'a World, members: &'a [SimId]) -> impl Iterator<Item = &'a Sim> + 'a {
+    members.iter().map(|&id| world.sim(id)).filter(|s| s.coin >= SMALL_CHANGE && s.alive && s.is_adult() && !s.is_bound(world.month))
+}
+
 /// Who has most coin among some people, and how much, leaving out those of a guild.
 fn fattest(world: &World, members: &[SimId], but: Option<u32>) -> Option<(SimId, f32)> {
-    let rich = members.iter().map(|&id| world.sim(id)).filter(|s| s.coin >= SMALL_CHANGE && s.alive && s.is_adult() && !s.is_bound(world.month));
-    rich.filter(|s| but.is_none() || s.guild != but).max_by(|x, y| x.coin.total_cmp(&y.coin).then(y.id.cmp(&x.id))).map(|s| (s.id, s.coin))
+    moneyed(world, members).filter(|s| but.is_none() || s.guild != but).max_by(|x, y| x.coin.total_cmp(&y.coin).then(y.id.cmp(&x.id))).map(|s| (s.id, s.coin))
 }
 
 /// See what a camp has and wants.
@@ -961,6 +966,7 @@ fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> S
     let larder = larder(world, &world.tribes[tribe].cells, &members).or_else(|| nomads::purse(world, &world.tribes[tribe], &members).map(|(keeper, spare)| Larder { keeper, spare, grain: false, herd: true }));
     let coined = world.kept.tribe(world, tribe, |x| &mut x.coinage, || guilds::tribe_has_coinage(world, &world.tribes[tribe]));
     let purse = if guilds::on(world) { fattest(world, &members, None) } else { None };
+    let purse = if coin::first(world) { purse.map(|(who, _)| (who, moneyed(world, &members).map(|s| s.coin).sum())) } else { purse };
     // Those with neither food nor coin have to do without.
     let payer = larder.map(|l| l.keeper).or(purse.map(|p| p.0));
     let mut goods: [Option<Source>; Artifact::COUNT] = [None; Artifact::COUNT];
@@ -1726,7 +1732,8 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     let hold = ships::at_hand(world, from.tribe, from.cell, to.cell, None).map_or(1.0, |s| s.1.load());
     let carried = LOAD * party.len() as f32 * from.haul() * hold;
     let (mut food, mut coin, mut goods, mut makers, mut forged, mut sold) = (0.0, 0.0, 0.0, Vec::new(), Vec::new(), mining::NO_ORE);
-    let eats = |seller_hunger: f32, s: &Sim| seller_hunger > WOULD_EAT || s.starvation > 0.0;
+    let (theirs, own) = if coin::first(world) { (coin::WANTS_FOOD, coin::WANTS_FOOD) } else { (WOULD_EAT, 0.0) };
+    let eats = |seller_hunger: f32, s: &Sim| seller_hunger > theirs || s.starvation > own;
     // The food and the coin that each of them goes for.
     let mut paid: Vec<(f32, f32)> = Vec::new();
     items.retain(|item| {
@@ -1768,7 +1775,9 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     if let Some(larder) = buyer.larder {
         take_from(world, larder, food);
     }
-    if let Some((rich, _)) = buyer.purse.filter(|_| coin > 0.0) {
+    if coin > 0.0 && coin::first(world) {
+        coin::chip_in(world, &buyer.members, coin);
+    } else if let Some((rich, _)) = buyer.purse.filter(|_| coin > 0.0) {
         world.sim_mut(rich).coin -= coin;
         world.stats.guilds.coin_traded += coin;
     }
