@@ -216,6 +216,9 @@ cargo run --release -- --no-tech-eras
 # Nobody builds a house: everyone lives in tents and shelters
 cargo run --release -- --no-homes
 
+# Irrigation without digging a ditch, and fields on slopes that keep their soil
+cargo run --release -- --no-earthworks
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 

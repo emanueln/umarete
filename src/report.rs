@@ -1,5 +1,6 @@
 //! Text reports and CSV output.
 
+use crate::earthworks;
 use crate::homes;
 use crate::crops::{self, Crop};
 use crate::disasters::{self, Kind};
@@ -100,6 +101,7 @@ pub fn print_run(world: &World) {
     print_disasters(std::slice::from_ref(world));
     print_eras(std::slice::from_ref(world));
     print_homes(std::slice::from_ref(world));
+    print_earthworks(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -1622,6 +1624,30 @@ fn print_homes(worlds: &[World]) {
     );
 }
 
+/// What people dug for their fields, and what fell in again.
+fn print_earthworks(worlds: &[World]) {
+    if !worlds.iter().any(earthworks::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&earthworks::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.earthworks)).sum::<f64>();
+    let mut plots = [0.0; 4];
+    for w in worlds {
+        plots.iter_mut().zip(earthworks::of(w, 0..w.land.len())).for_each(|(sum, n)| *sum += n);
+    }
+    println!(
+        "Ditches: {:.0} months of work, parcels watered {:.0} times and lost to silt {:.0}; {:.0}% of plots have water led to them now. Terraces: {:.0} months, slopes levelled {:.0} times and slid down {:.0}; {:.0}% of the {:.0} plots on slopes have them now",
+        sum(&|t| t.work[0]),
+        sum(&|t| t.made[0] as f64),
+        sum(&|t| t.lost[0] as f64),
+        100.0 * plots[1] / plots[0].max(1.0),
+        sum(&|t| t.work[1]),
+        sum(&|t| t.made[1] as f64),
+        sum(&|t| t.lost[1] as f64),
+        100.0 * plots[3] / plots[2].max(1.0),
+        plots[2]
+    );
+}
+
 /// What struck, and who was still there after it.
 fn print_disasters(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.disasters) {
@@ -1850,6 +1876,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_disasters(worlds);
     print_eras(worlds);
     print_homes(worlds);
+    print_earthworks(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2602,6 +2629,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if housed {
         write!(out, ",housed,roof,huts,timber_houses,stone_houses")?;
     }
+    let dug = worlds.iter().any(earthworks::on);
+    if dug {
+        write!(out, ",watered,terraced")?;
+    }
     let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
@@ -2736,6 +2767,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if housed {
                 let [huts, timber, stone] = y.houses;
                 write!(out, ",{:.3},{:.3},{huts},{timber},{stone}", y.housed, y.roof)?;
+            }
+            if dug {
+                write!(out, ",{:.3},{:.3}", y.watered, y.terraced)?;
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;

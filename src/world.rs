@@ -1,5 +1,6 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
+use crate::earthworks;
 use crate::homes;
 use crate::genes::{self, Gene, Genome, Trait};
 use crate::names::{self, Language};
@@ -241,6 +242,9 @@ pub struct Config {
     /// Whether people who settle down build houses, live in them, leave, sell and let
     /// them, and lose them to fire (see `homes`).
     pub homes: bool,
+    /// Whether ditches and terraces have to be dug and kept up, and slopes lose their soil
+    /// (see `earthworks`). Without, whoever knows irrigation has it for nothing.
+    pub earthworks: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -432,6 +436,7 @@ impl Config {
             disasters: false,
             tech_eras: false,
             homes: false,
+            earthworks: false,
         }
     }
 }
@@ -456,7 +461,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, ..self }
     }
 }
 
@@ -537,6 +542,7 @@ impl Default for Config {
             disasters: true,
             tech_eras: true,
             homes: true,
+            earthworks: true,
         }
     }
 }
@@ -857,6 +863,10 @@ pub struct YearSnapshot {
     pub housed: f32,
     pub roof: f32,
     pub houses: [u32; homes::MAKES],
+    /// Share of all plots that ditches water, and of those on slopes that are terraced
+    /// (see `earthworks`).
+    pub watered: f32,
+    pub terraced: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1088,6 +1098,7 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub earthworks: earthworks::Tally,
     pub homes: homes::Tally,
     pub eras: eras::Tally,
     pub disasters: disasters::Tally,
@@ -1762,6 +1773,7 @@ impl World {
             world.record_founder(&tribe);
             world.tribes.push(tribe);
         }
+        earthworks::break_ground(&mut world);
         if world.cfg.farming {
             for t in 0..world.tribes.len().min(world.cfg.farming_tribes as usize) {
                 farm::start_farming(&mut world, t);
@@ -2040,6 +2052,7 @@ impl World {
             homes: Vec::new(),
             hearth: None,
             roof: 0.0,
+            digs: None,
             partner: None,
             wives: Vec::new(),
             patron: None,
@@ -2310,6 +2323,7 @@ impl World {
         if self.month.is_multiple_of(12) {
             self.land.new_year(&mut self.rng);
             disasters::new_year(self);
+            earthworks::new_year(self);
         }
         farm::survey(self);
         herds::survey(self);
@@ -2354,6 +2368,7 @@ impl World {
             court::month(self);
             camp::camp_stage(self);
             homes::month(self);
+            earthworks::month(self);
             wild::burn_stage(self);
             mining::month(self);
             farm::farm_stage(self);
@@ -2400,6 +2415,7 @@ impl World {
         urban::month(self);
         urban::weather_mills(self);
         homes::fires(self);
+        earthworks::weather(self);
         disease::disease_stage(self);
         let adults: Vec<f32> = self.population().filter(|s| s.is_adult()).map(|s| s.starvation).collect();
         let n = adults.len().max(1) as f32;
@@ -2636,6 +2652,7 @@ impl World {
         let founder_shares = self.founder_shares();
         let (warmth, hardiness, ill_suited) = climate::of_all(self);
         let (_, by_era) = eras::spread(self);
+        let [plots, watered, sloping, terraced] = earthworks::of(self, 0..self.land.len());
         let homes::Stock { housed, roof, houses } = homes::of_all(self);
         let (drought, disasters, disaster_deaths, remembered) = disasters::of_all(self);
         let [endurance, thrift, starch, tolerance] = [Gene::Endurance, Gene::Thrift, Gene::Starch, Gene::Tolerance].map(|g| genes::mean(self.population(), g));
@@ -2955,6 +2972,8 @@ impl World {
             housed,
             roof,
             houses,
+            watered: watered / plots.max(1.0),
+            terraced: terraced / sloping.max(1.0),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,

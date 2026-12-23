@@ -762,6 +762,48 @@ The 0.6 was picked so that wear by itself made farming neither more nor less com
 `--no-soil` turns it off: fields never wear out, dung adds up to 50%, and
 old fields are wild land at once.
 
+### Ditches and terraces
+
+Knowing how to lead water isn't enough: somebody has to dig (`earthworks.rs`). Ditches and
+terraces belong to a parcel, and serve as many of its plots as they were dug for, whoever
+works them.
+
+| | Takes, a plot | Falls in | Does |
+| --- | --- | --- | --- |
+| **ditches** (someone in the tribe knows irrigation) | 2 months | 2% a month | up to 25% more in any year, and up to 70% of the harm of a dry one kept off |
+| **terraces** (irrigation or masonry) | 5 months | 0.5% a month | 40% more in hills, 3.5 times as much in mountains, and no more soil lost than on the flat |
+
+By a river ditches do all of that, next to a parcel with one 70% of it, and elsewhere, where
+there is only rain to catch, a quarter. In a desert near a river water is worth
+160% instead of 25%. After years of drought a river has little to give (see Disasters).
+
+**Slopes** lose soil: a crop wears out the ground 1.4 times as fast in hills and twice as fast in mountains, less the
+more of it is terraced.
+
+**Nobody is told to dig.** Each month a household weighs what more ditches or terraces would add to its
+harvest against the time to make them, spread over ten years, and to keep them up. It goes by
+how far the last years there fell short of a usual one, so people dig sooner where it
+has been dry. Whoever thinks it worth it gives 40% of their free time, a quarter
+faster where there is a chiefdom to call people together. The time to keep up what is there counts
+when a household asks whether a field pays at all: 0.48 months a year for a
+watered plot, 0.3 for a terraced one.
+
+Untended ditches are gone after some six years, terraces after 27. When terraces slide,
+half the soil of the fields goes with them. Floods wash ditches out as far as they
+do the crops, and earthquakes bring down up to 60% of the terraces.
+
+In worlds of 500 years (seeds 1–5) some 1,400 people live at the end with earthworks and 1,160 without,
+though that differs more from world to world than with them. Irrigation comes around year 350, and spreads fast once it does: a century later 80–95% of all plots
+that can be watered by a river or from one next door are, and most fields on slopes are
+terraced. In one world in three nobody works it out before year 700, or people have only masonry and terrace
+without ditches. Where there are ditches, about one parcel is lost to silt for each that is
+still in use, mostly after its people have moved on.
+
+The annals tell of the first of each, and of those that are lost. The report counts the work,
+the parcels and what is left; the CSV has `watered` (the share of all plots) and `terraced`
+(of those on slopes), and the live view shows them for each people. With `--no-earthworks`
+irrigation takes no digging and slopes keep their soil: the same worlds as before.
+
 ### Crops and blight
 
 Fields are sown with one of three kinds of crop (`crops.rs`). What is said of yields
@@ -1883,7 +1925,7 @@ from the land itself.
 | fortifications | grinding stone | A camp palisade (4.0 work-months of free time at full, no extra food): +30% defending combat power while full; weathers 1% a month. Villages and towns can build higher (see Settlements) |
 | sanitation | granaries | Those who know it give free time to their settlement's drains (see Settlements). Only worked out in a village or town |
 | pottery | grinding stone, controlled fire | Potters make pots, in which 40% less spoils, as much as they hold (see Pits and pots) |
-| irrigation | cultivation, granaries | A household's fields yield 10% more, and a dry year harms them only 40% as much, more in a long drought (see Disasters) |
+| irrigation | cultivation, granaries | Ditches can be dug to the fields (see Ditches and terraces). With `--no-earthworks`, a household's fields yield 10% more, and a dry year harms them only 40% as much, more in a long drought (see Disasters) |
 | plow | cultivation, animal husbandry | A household with at least one head of cattle spends 0.15 of an adult's month on a growing plot instead of 0.25 |
 | masonry | fortifications, granaries | Learned craft. A mason raises walls, monuments and drains 1.5x as fast, and so does everyone else in a tribe with a grown mason to direct them. With one among its adults, a tribe's walls, and the monuments on its land, decay half as fast; so do drains on its land or where its people camp |
 | wheel | cordage, grinding stone | An adult who knows it can carry 4.5 months of food instead of 3. Losses on the way are halved: gifts to partners when the giver knows it, tribute and spoils when an adult of the carrying tribe does |

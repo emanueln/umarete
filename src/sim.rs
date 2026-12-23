@@ -315,6 +315,8 @@ pub struct Sim {
     pub homes: Vec<crate::homes::Home>,
     pub hearth: Option<SimId>,
     pub roof: f32,
+    /// The ditches or terraces their household is working on (see `earthworks`).
+    pub digs: Option<(u32, crate::earthworks::Work)>,
     /// Share of their usual foraging someone pregnant, nursing or beaten
     /// manages this month (see `life::set_labour`); 1 for everyone else.
     pub labour: f32,
@@ -597,6 +599,7 @@ mod tests {
             homes: Vec::new(),
             hearth: None,
             roof: 0.0,
+            digs: None,
             sire: None,
             carrying: None,
             age: ages::ADULT,
@@ -740,6 +743,7 @@ mod tests {
             homes: Vec::new(),
             hearth: None,
             roof: 0.0,
+            digs: None,
             sire: None,
                 carrying: None,
                 age: ages::ADULT,
