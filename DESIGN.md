@@ -5094,36 +5094,72 @@ adds `bandit_bands` and `bandits_pop` for every year, 0 with bandits off.
 
 ## Chronicle
 
-`--chronicle FILE.html` writes one run as a page to read in a browser (with
-several runs, one file each, named by seed). It is a single file; only its
-typeface comes from the web, and it reads fine without. It has:
+The chronicle and the live view are one page with two tabs, **Map** and **Chronicle**.
+Live, a world runs in it; `--chronicle FILE.html` writes the same page with one finished
+run in it (with several runs, one file each, named by seed), and then it opens on the
+chronicle and has no world to start or run on. Either way it is a single file that needs
+nothing else, no network and no server. The Chronicle tab has:
 
 - **the peoples through time**: everyone alive, by tribe, in the colour of the
   founding tribe they descend from, with daughter tribes beside their parents;
-- **the land** in any year: who held which parcel, how many they were and who led
-  them (on a terrain map, hexes with their biomes and rivers, and a scale bar;
-  otherwise squares). Drag along the chart, use the slider, or let it play;
+- **the land** in any year: the map itself, how many each people were and who led
+  them. Drag along the chart or the line of years, or let it play;
 - **the annals**, in chapters. *Turning points* are what shaped the world: tribes
   founded, conquered and ended, first inventions, feuds, long reigns. *Tribal
   affairs* adds successions, raids and revenge, and *everything* adds the rest.
   They can be searched and narrowed to one tribe or one kind of event. A battle is one entry
-  that lists its dead, and exiles who died alone are counted per chapter;
+  that lists its dead, and exiles who died alone are counted per chapter. Any entry can be
+  shown on the map: a battle on the parcel where it was fought, anything else on
+  the land of the people it is about, in the year it happened;
 - the deadliest **feuds**, blow by blow;
 - **lives that stood out**, and **every tribe** that ever was with its lifespan.
 
-Every name opens that person's or tribe's own page. Texts refer to people and
+Every name opens that person's or tribe's own page, and a parcel's page tells who held
+it, and when. Texts refer to people and
 tribes by id (`{p12}`, `{t3}`), so two people of the same name are never mixed up.
-`src/chronicle.rs` gathers the data and `src/chronicle.html` draws it.
+
+`chronicle::data` gathers it as JSON. The file has it written in (`render`), next to a
+`live::view` of the world at the end, so the Map tab can show the last year in
+full. A running world hands it over only when someone asks for it (`live_chronicle`): on turning
+to the tab, on pausing or stepping there, or on looking back. While the world runs on, the
+page says how far the chronicle was written and offers to bring it up to date,
+so that nothing moves under a reader. Long annals are put on the page some hundreds of entries at a time.
 
 ## Live view
 
-`live.sh` compiles the simulation to WebAssembly and puts it in one page,
+`live.sh` compiles the simulation to WebAssembly and puts it in the page `src/live.html`, as
 `target/live.html`, that needs no server. The world runs in a worker so that it
 never holds up drawing. After each step the page asks for a view of the world as
-JSON (`live.rs`) and draws it (`live.html`): borders, camps, fields, herds, the
+JSON (`live.rs`) and draws it: borders, camps, fields, herds, the
 peoples and the annals. On a terrain map the parcels are hexes with their biomes,
 rivers, bridges and water mills, over a scale bar; otherwise they are a grid of
-squares. A warband is drawn as a crimson pennant beside its
+squares.
+
+**How the page is put together.** `src/live.html` is the only source. It has two slots:
+`/*WASM*/`, which `live.sh` fills with a world to run, and `/*DATA*/null`, which
+`chronicle.rs` fills with a finished history; whichever is filled decides what it is. What is hidden in
+a finished history is marked `class="live"`. In the script `now` is the latest view, `w` the
+one looked at (now, or a year gone by) and `v` the same with only the layers
+that are on. The map is drawn from `v`, in one place, `drawMap`. There is one map: it moves to whichever tab is open.
+
+**Time** runs along the foot of both tabs. The right end of the line of years is the present;
+anywhere else looks back, and **Play** then goes through the past at the chosen speed, with its battles, until it
+reaches the present, where a living world goes on by itself. Of the past the page knows
+whose land it was, how many each people were and who led them, not where they camped, so camps, fields and
+roads are drawn only for the present. Years are counted from 1 everywhere on the page.
+
+**The layers** of the map are Terrain, Politics, Faiths, Tongues, Trade & Roads and Population
+Density. What is on is kept in one object, `layers`, and remembered. The first two and trade take marks away when
+switched off. Faiths, Tongues and Population Density paint each people's land by what it believes,
+speaks, or how many live on a km², one at a time, with a key under the map; what a people
+believed and spoke is known only for the present.
+
+**Picking** a people, parcel, person or entry in the annals holds for both tabs, and is kept in the address, as are the
+world, how it began (`#world=3&herding=4`) and the tab, so the browser's back button works. The map can be walked with the arrow
+keys, which read out each parcel. The lists beside the map, the parts of a
+people's card and the legend fold away, and stay as they were left.
+
+A warband is drawn as a crimson pennant beside its
 captain's camp, gold-tipped when the captain is chief, and a tribe's panel lists
 its warbands: who leads each, how many, their cohesion, raids and battles won. A
 tribe's panel also has a **Bondage** row: its slaves, the concubines among them,
@@ -5196,8 +5232,9 @@ the last bit. That takes two things (see `maths.rs`): `exp`, `powf`, `ln` and
 `sin` come from one library, because each system's own rounds differently, and
 places in a list are drawn as 64-bit numbers, because `usize` is 32 bits wide in a
 browser. Clippy refuses the usual functions. Both sides show a fingerprint of the
-world to compare. The toolbar offers **Foragers**, **Half farming** and **All
-farming** as founding tribes; all other settings are the usual ones. It starts on
+world to compare. The toolbar offers **Foragers**, **Half farming**, **All
+farming**, **Half herding**, **All herding** and **Farmers and herders** as founding
+tribes (`--farming-tribes` and `--pastoral-tribes`); all other settings are the usual ones. It starts on
 Foragers, so World 7 still matches `--seed 7`.
 
 In Chromium it runs about 30% slower than on the command line.

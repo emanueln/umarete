@@ -75,7 +75,7 @@ cargo run --release -- --runs 200 --years 500
 # Compare every election method, 100 runs each (in parallel), saving yearly data
 cargo run --release -- --election all --runs 100 --years 500 --csv runs.csv
 
-# Write the run as a history to read in a browser: peoples through time, a map, annals, feuds and lives
+# Write the run as a history to read in a browser: a map to replay year by year, peoples through time, annals, feuds and lives
 cargo run --release -- --years 500 --chronicle chronicle.html
 
 # A flat grid of squares: no seas, rivers, mountains, boats or water mills
@@ -294,8 +294,13 @@ rustup target add wasm32-unknown-unknown   # once
 ```
 
 Open `target/live.html` in a browser: the simulation runs inside the page. Play,
-pause, step or change speed, and click a people or a parcel to see more. World 7
-there is the same world as `--seed 7` here with the usual settings.
+pause, step or change speed, and click a people or a parcel to see more. The **Chronicle**
+tab tells the history of the world so far, and dragging along the line of years at the foot of
+the page looks back at it. World 7
+there is the same world as `--seed 7` here with the usual settings, and the list beside it starts a
+world with farmers or herders instead.
+
+`--chronicle FILE.html` writes the same page for a finished run, with nothing to build first.
 
 Runs are reproducible: the same `--seed` gives the same result.
 
