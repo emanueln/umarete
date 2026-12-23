@@ -2,6 +2,7 @@
 //! month's needs and dues are covered and a few months are put by, then rest.
 //! Ground that isn't worked keeps its stocks.
 
+use crate::civic;
 use crate::ships;
 use crate::cloth;
 use crate::better_farming;
@@ -441,6 +442,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         let free = free - better_farming::build(world, id, free);
         let free = free - cloth::build(world, id, free);
         let free = free - ships::build(world, id, free);
+        let free = free - civic::build(world, id, free);
         // The sworn drill together, if there is anyone to drill with.
         let sworn = warbands::of(world, id).filter(|&b| warbands::warriors_of(world, b).count() >= 2);
         if !forges {

@@ -429,6 +429,10 @@ pub struct Land {
     /// How well trodden each parcel is, 0 to `MOST_ROAD`: from `TRACK` there is a
     /// track across it, and from `ROAD` a road (see `trade`).
     pub road: Vec<f32>,
+    /// How far each parcel is paved with stone, and how far there is an aqueduct to it, 0 to
+    /// 1 (see `civic`).
+    pub paved: Vec<f32>,
+    pub aqueduct: Vec<f32>,
     /// How dangerous travellers hold each parcel to be, 0 to 1, for those lately
     /// robbed there (see `bandits`).
     pub risk: Vec<f32>,
@@ -509,6 +513,8 @@ impl Land {
             milled: vec![false; n],
             mill_kept: vec![false; n],
             road: vec![0.0; n],
+            paved: vec![0.0; n],
+            aqueduct: vec![0.0; n],
             risk: vec![0.0; n],
             owner: vec![NO_OWNER; n],
         };
@@ -1092,6 +1098,10 @@ impl Land {
             for v in values.iter_mut().filter(|v| **v > 0.0) {
                 *v = if *v * left < FAINT { 0.0 } else { *v * left };
             }
+        }
+        // Nothing grows between the stones.
+        for (road, &paved) in self.road.iter_mut().zip(&self.paved).filter(|x| *x.1 > 0.0) {
+            *road = road.max(paved);
         }
     }
 

@@ -5,6 +5,7 @@
 //! the other networks, as far as their heads will pay (see
 //! `politics::tribute_stage`), and may feed the tribe's hungry from it.
 
+use crate::civic;
 use crate::crops;
 use crate::pits;
 use crate::bondage;
@@ -354,7 +355,7 @@ fn collect_tribute(
         // The further off a camp is, the harder it is to collect from.
         let away = camp::apart(world, members[chief], members[l]).saturating_sub(1);
         // Less so where it is written down who owes what.
-        let far = FAR_TRIBUTE * (1.0 - writing::REACH * writing::strength(world));
+        let far = FAR_TRIBUTE * (1.0 - writing::REACH * writing::strength(world)) * civic::far(world);
         let share = world.sim(members[l]).pays / (1.0 + far * away as f32);
         for &i in group {
             let asked = production[i] * rate;

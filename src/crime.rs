@@ -13,6 +13,7 @@
 //! is no such boss, a stronger victim takes back what they lost. Whoever is
 //! denied justice, or punished for nothing, bears a grudge (see `violence`).
 
+use crate::civic;
 use crate::pits;
 use crate::bosses;
 use crate::camp;
@@ -774,6 +775,7 @@ fn accuse(world: &mut World, offence: &Offence, accused: SimId, evidence: f32) -
 }
 
 fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f32, partial: f32) -> Verdict {
+    let partial = partial * civic::partial(world);
     world.stats.accusations += 1;
     world.stats.false_accusations += (accused != offence.culprit) as u32;
     if !matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery | Deed::Land(_)) {
@@ -800,7 +802,8 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
     } else {
         world.stats.judged_by_patron += 1;
     }
-    let mut p = conviction_chance(world.sim(judge), world.sim(accused), world.sim(offence.victim), evidence, partial);
+    let mut p = conviction_chance(world.sim(judge), world.sim(accused), world.sim(offence.victim), evidence, partial) * civic::proof(world, evidence);
+    world.stats.civic.heard += world.tribe.arts.law.is_some() as u32;
     if judge != offence.victim && crews::mates(world, judge, accused) {
         world.stats.looked_away += 1;
         p *= swayed(crews::LOOK_AWAY, partial);
@@ -810,7 +813,7 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
     }
     if !world.rng.gen_bool(p as f64) {
         if judge != offence.victim && world.sim(offence.victim).alive {
-            world.sim_mut(offence.victim).grievance += INJUSTICE;
+            world.sim_mut(offence.victim).grievance += INJUSTICE * civic::rancour(world);
             if !matches!(offence.deed, Deed::Beating | Deed::Attempt | Deed::Abduction | Deed::Adultery) {
                 violence::resent(world, offence.victim, accused, UNPUNISHED, offence.deed.cause());
             }
@@ -904,7 +907,7 @@ fn break_away(world: &mut World) {
 /// against whoever accused them.
 fn wronged(world: &mut World, accused: SimId, offence: &Offence) {
     if accused != offence.culprit {
-        world.sim_mut(accused).grievance += INJUSTICE;
+        world.sim_mut(accused).grievance += INJUSTICE * civic::rancour(world);
         if world.sim(offence.victim).alive {
             violence::resent(world, accused, offence.victim, UNPUNISHED, Cause::Judged);
         }
@@ -926,7 +929,7 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
         0.0
     };
     let custom = (world.tribe.customs[culture::HARSHNESS] + deed) * (1.0 - 0.5 * kin) + RECORD_SEVERITY * a.infamy;
-    let severity = custom + world.rng.gen_range(-LEEWAY..=LEEWAY);
+    let severity = custom + world.rng.gen_range(-LEEWAY..=LEEWAY) * civic::leeway(world);
     // Nobody is driven out or put to death over a boundary.
     let civil = matches!(offence.deed, Deed::Land(_));
     let severity = if civil { severity.min(CIVIL) } else { severity };

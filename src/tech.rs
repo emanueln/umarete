@@ -17,6 +17,7 @@
 //! rolls of their own, are no likelier for it: each is as likely as if it were
 //! picked from among everything there is to work out.
 
+use crate::civic;
 use crate::ships;
 use crate::cloth;
 use crate::better_farming;
@@ -101,6 +102,15 @@ pub enum Tech {
     Dyeing,
     Sailing,
     Shipbuilding,
+    /// Ovens hotter than any hearth, and the brick that comes out of them (see `civic`).
+    Kilns,
+    Weights,
+    WrittenLaw,
+    /// A letter for every sound, and few enough of them to learn in a winter.
+    Alphabet,
+    Bureaucracy,
+    PavedRoads,
+    Aqueducts,
 }
 
 /// A physical thing made with a craft, held and used one at a time.
@@ -360,7 +370,7 @@ pub fn warmth(goods: &[u8; Artifact::COUNT]) -> f32 {
 pub type Knowledge = u64;
 
 impl Tech {
-    pub const COUNT: usize = 42;
+    pub const COUNT: usize = 49;
     pub const ALL: [Tech; Tech::COUNT] = [
         Tech::Cordage,
         Tech::SpearThrower,
@@ -404,6 +414,13 @@ impl Tech {
         Tech::Dyeing,
         Tech::Sailing,
         Tech::Shipbuilding,
+        Tech::Kilns,
+        Tech::Weights,
+        Tech::WrittenLaw,
+        Tech::Alphabet,
+        Tech::Bureaucracy,
+        Tech::PavedRoads,
+        Tech::Aqueducts,
     ];
 
     pub fn name(self) -> &'static str {
@@ -450,6 +467,13 @@ impl Tech {
             Tech::Dyeing => "dyeing",
             Tech::Sailing => "sailing",
             Tech::Shipbuilding => "shipbuilding",
+            Tech::Kilns => "kilns",
+            Tech::Weights => "weights and measures",
+            Tech::WrittenLaw => "written law",
+            Tech::Alphabet => "the alphabet",
+            Tech::Bureaucracy => "bureaucracy",
+            Tech::PavedRoads => "paved roads",
+            Tech::Aqueducts => "aqueducts",
         }
     }
 
@@ -490,6 +514,12 @@ impl Tech {
             Tech::Dyeing => &[Tech::Weaving, Tech::Pottery],
             Tech::Sailing => &[Tech::Boats, Tech::Weaving],
             Tech::Shipbuilding => &[Tech::Sailing, Tech::Wheel],
+            Tech::Kilns => &[Tech::Pottery, Tech::Fire],
+            Tech::Weights => &[Tech::Granary],
+            Tech::WrittenLaw | Tech::Alphabet => &[Tech::Writing],
+            Tech::Bureaucracy => &[Tech::WrittenLaw, Tech::Weights],
+            Tech::PavedRoads => &[Tech::Masonry],
+            Tech::Aqueducts => &[Tech::Masonry, Tech::Sanitation],
             _ => &[],
         }
     }
@@ -511,11 +541,11 @@ impl Tech {
             Tech::Chariotry => 0.8,
             Tech::Pottery | Tech::Brewing | Tech::Dairying | Tech::Weaving => 1.2,
             Tech::Bow | Tech::Fortification | Tech::Coinage | Tech::Copperworking => 1.0,
-            Tech::Sanitation | Tech::Irrigation | Tech::Wheel | Tech::Masonry | Tech::Sailing => 0.8,
+            Tech::Sanitation | Tech::Irrigation | Tech::Wheel | Tech::Masonry | Tech::Sailing | Tech::Kilns | Tech::Weights => 0.8,
             Tech::Writing => 0.7,
-            Tech::Plow | Tech::Calendar | Tech::Physic | Tech::WaterMill | Tech::CropRotation | Tech::Dyeing | Tech::Shipbuilding => 0.6,
+            Tech::Plow | Tech::Calendar | Tech::Physic | Tech::WaterMill | Tech::CropRotation | Tech::Dyeing | Tech::Shipbuilding | Tech::WrittenLaw => 0.6,
             Tech::Cultivation | Tech::Husbandry | Tech::Armor => 0.5,
-            Tech::Ironworking | Tech::HeavyPlow => 0.4,
+            Tech::Ironworking | Tech::HeavyPlow | Tech::Alphabet | Tech::Bureaucracy | Tech::PavedRoads | Tech::Aqueducts => 0.4,
             Tech::Steelworking => 0.3,
             Tech::BronzeWeapon => 0.15,
         }
@@ -546,6 +576,12 @@ impl Tech {
     /// letters and what is built on them, metal, and building in stone.
     pub fn is_learned(self) -> bool {
         matches!(self, Tech::Writing | Tech::Calendar | Tech::Physic | Tech::BronzeWeapon | Tech::Ironworking | Tech::Masonry | Tech::Copperworking | Tech::Chariotry | Tech::Steelworking | Tech::HeavyPlow)
+            || self.is_civic() && !matches!(self, Tech::Kilns | Tech::Weights)
+    }
+
+    /// Whether it is one of those that towns and states are built with (see `civic`).
+    pub fn is_civic(self) -> bool {
+        civic::TECHS.contains(&self)
     }
 
     /// Whether this belongs to horses and is left out when `--no-horses` is set.
@@ -558,9 +594,9 @@ impl Tech {
         match self {
             Tech::Cordage | Tech::SpearThrower | Tech::Bow | Tech::Nets | Tech::Fire | Tech::Smoking | Tech::Herbalism | Tech::Clothing | Tech::GrindingStone | Tech::Boats => Era::Stone,
             Tech::Cultivation | Tech::Granary | Tech::Husbandry | Tech::Pottery | Tech::Fortification | Tech::Shield | Tech::Armor | Tech::Saltmaking | Tech::Brewing | Tech::Dairying | Tech::Weaving => Era::Neolithic,
-            Tech::Copperworking | Tech::Wheel | Tech::Plow | Tech::Irrigation | Tech::Masonry | Tech::Sanitation | Tech::Horsemanship | Tech::Writing | Tech::Sailing => Era::Copper,
-            Tech::BronzeWeapon | Tech::Calendar | Tech::Physic | Tech::Chariotry | Tech::Coinage | Tech::CropRotation | Tech::Dyeing | Tech::Shipbuilding => Era::Bronze,
-            Tech::Ironworking | Tech::WaterMill | Tech::Steelworking | Tech::HeavyPlow => Era::Iron,
+            Tech::Copperworking | Tech::Wheel | Tech::Plow | Tech::Irrigation | Tech::Masonry | Tech::Sanitation | Tech::Horsemanship | Tech::Writing | Tech::Sailing | Tech::Kilns | Tech::Weights => Era::Copper,
+            Tech::BronzeWeapon | Tech::Calendar | Tech::Physic | Tech::Chariotry | Tech::Coinage | Tech::CropRotation | Tech::Dyeing | Tech::Shipbuilding | Tech::WrittenLaw => Era::Bronze,
+            Tech::Ironworking | Tech::WaterMill | Tech::Steelworking | Tech::HeavyPlow | Tech::Alphabet | Tech::Bureaucracy | Tech::PavedRoads | Tech::Aqueducts => Era::Iron,
         }
     }
 
@@ -1316,7 +1352,7 @@ pub(crate) fn use_for_coins(world: &World, members: &[SimId]) -> f64 {
     let known = members.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult()).fold(0, |k, s| k | s.knows);
     let letters = if knows(known, Tech::Writing) { COINS_WITH_LETTERS } else { 1.0 };
     let metal = if [Tech::BronzeWeapon, Tech::Ironworking, Tech::Copperworking].iter().any(|&t| knows(known, t)) { COINS_WITH_METAL } else { 1.0 };
-    markets as f64 * letters * metal * mining::coin_metal(world)
+    markets as f64 * letters * metal * mining::coin_metal(world) * civic::by_weight(world)
 }
 
 /// Where people come to market, someone may think of paying with pieces of metal
@@ -1430,7 +1466,7 @@ pub(crate) fn work_out_metals(world: &mut World, members: &[SimId]) {
             let mind = 0.5 * (inv + (s.t(Trait::Intelligence) / 100.0) as f64);
             // Steel comes to those with the best hands for iron.
             let hands = if t == Tech::Steelworking { skills::effect(s, skills::CRAFTING) as f64 } else { 1.0 };
-            let chance = tinker_chance_of(world, id, inv) * chance_of(world, mind, t) * use_for_it * hands;
+            let chance = tinker_chance_of(world, id, inv) * chance_of(world, mind, t) * use_for_it * hands * civic::hot_fire(world);
             if !world.mining_rng.gen_bool(chance.min(1.0)) {
                 continue;
             }
@@ -1535,6 +1571,7 @@ pub fn tech_stage(world: &mut World) {
                 && ((world.cfg.depletion && world.cfg.fire) || t != Tech::Fire)
                 // Worked out by their own rolls, below.
                 && !matches!(t, Tech::Husbandry | Tech::Writing | Tech::Sanitation | Tech::Coinage | Tech::Copperworking | Tech::Saltmaking | Tech::Steelworking | Tech::Brewing | Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow | Tech::Weaving | Tech::Dyeing | Tech::Sailing | Tech::Shipbuilding)
+                && !t.is_civic()
                 && !t.needs_horses()
                 && !(mines && t == Tech::BronzeWeapon)
                 && !t.is_advanced()
@@ -1630,6 +1667,11 @@ pub fn tech_stage(world: &mut World) {
     if ships::on(world) {
         for t in [Tech::Sailing, Tech::Shipbuilding] {
             work_out_for_use(world, &members, t, ships::use_for, |w| &mut w.ships_rng);
+        }
+    }
+    if civic::on(world) {
+        for t in civic::TECHS {
+            work_out_for_use(world, &members, t, civic::use_for, |w| &mut w.civic_rng);
         }
     }
 
@@ -1737,15 +1779,18 @@ fn caste_target(world: &World, tribe: &Tribe, t: Tech) -> usize {
     let work = match t {
         Tech::Writing => {
             let (titled, _) = writing::estate(world, tribe);
-            serving(Role::Scribe) + serving(Role::Priest) + titled / PLOTS_A_CLERK + trade::markets_of(world, tribe) / MARKETS_A_CLERK
+            serving(Role::Scribe) + serving(Role::Priest) + titled / PLOTS_A_CLERK + trade::markets_of(world, tribe) / MARKETS_A_CLERK + civic::readers(tribe, adults)
         }
         Tech::Copperworking | Tech::BronzeWeapon | Tech::Ironworking | Tech::Chariotry | Tech::Steelworking | Tech::HeavyPlow => serving(Role::Smith),
-        Tech::Masonry => urban::settlements_on(world, &tribe.cells),
+        Tech::Masonry | Tech::PavedRoads | Tech::Aqueducts => urban::settlements_on(world, &tribe.cells),
+        Tech::WrittenLaw | Tech::Bureaucracy => serving(Role::Scribe) + serving(Role::Priest),
+        Tech::Alphabet => serving(Role::Scribe) + serving(Role::Priest) + civic::readers(tribe, adults),
         Tech::Physic => serving(Role::Priest) + adults / PATIENTS,
         Tech::Calendar => serving(Role::Priest) + serving(Role::Scribe),
         _ => 0,
     };
-    let most = if t == Tech::Writing { (LETTERED_SHARE * adults as f32).round() as usize } else { adults };
+    let lettered = if tribe.arts.alphabet { civic::LETTERED } else { LETTERED_SHARE };
+    let most = if matches!(t, Tech::Writing | Tech::Alphabet) { (lettered * adults as f32).round() as usize } else { adults };
     // An order sees to it that what its people know has one more to know it.
     let work = work + guilds::kept_by_order(world, tribe, t) as usize;
     (CASTE_LEAST + work).min(most.max(CASTE_LEAST)).min(adults)
@@ -1794,6 +1839,7 @@ fn apprentice_stage(world: &mut World) {
             }
             let Some(learner) = apprentice(world, &members, master, t) else { continue };
             let aptitude = 0.35 + 0.55 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0;
+            let aptitude = if t == Tech::Writing { (aptitude * civic::abc(world)).min(1.0) } else { aptitude };
             if world.caste_rng.gen_bool(aptitude) {
                 world.sim_mut(learner).knows |= t.bit();
                 world.sim_mut(master).prestige += TEACH_PRESTIGE;
@@ -1854,7 +1900,7 @@ fn of_the_elite(world: &World, members: &[SimId], chief: Option<SimId>, id: SimI
 /// Whether someone already lives by the kind of work a learned craft belongs to.
 fn follows_trade(s: &Sim, t: Tech) -> bool {
     match t {
-        Tech::Copperworking | Tech::BronzeWeapon | Tech::Ironworking | Tech::Masonry | Tech::Steelworking | Tech::HeavyPlow => specialists::is_smith(s),
+        Tech::Copperworking | Tech::BronzeWeapon | Tech::Ironworking | Tech::Masonry | Tech::Steelworking | Tech::HeavyPlow | Tech::PavedRoads | Tech::Aqueducts => specialists::is_smith(s),
         Tech::Physic => specialists::is_priest(s),
         _ => specialists::is_scribe(s) || specialists::is_priest(s),
     }

@@ -5,6 +5,7 @@
 //! changes nothing in it, so a seed gives the same history as on the command
 //! line (the fingerprints both show can be compared). `live.sh` builds the page.
 
+use crate::civic;
 use crate::distinct;
 use crate::ships;
 use crate::cloth;
@@ -105,6 +106,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
             && (better_farming::on(world) || !matches!(k, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow))
             && (cloth::on(world) || !matches!(k, Tech::Weaving | Tech::Dyeing))
             && (ships::on(world) || !matches!(k, Tech::Sailing | Tech::Shipbuilding))
+            && (civic::on(world) || !k.is_civic())
             && (5 * n >= adults.len().max(1) || k.is_learned() && n > 0)
     });
     let branch = world.lineage.iter().find(|b| b.id == t.id);
@@ -171,7 +173,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let tongues = minority_tongues(world, t.language.family, &people);
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"era\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1},\"resources\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1},\"resources\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -191,6 +193,9 @@ fn tribe(world: &World, t: &Tribe) -> String {
         text(tongue),
         t.chiefdom,
         or_null((world.cfg.tech_eras && t.outcast.is_none()).then(|| text(t.era.name()))),
+        // Who had the law written down, and when.
+        or_null(t.arts.law.map(|l| format!("[{},{}]", text(&world.sim(l.by).name), l.since))),
+        t.arts.clerks,
         or_null(ships::on(world).then(|| ships::of(world, Some(t.id))).map(|n| format!("[{},{},{}]", n[0], n[1], n[2]))),
         or_null(cloth::on(world).then(|| cloth::of(world, std::iter::once(t))).map(|(share, fine)| format!("[{:.0},{fine}]", 100.0 * share))),
         or_null(nomads::on(world).then_some(t.nomads as u8)),
@@ -326,9 +331,9 @@ fn shown_hideout<'a>(world: &World, t: &'a Tribe) -> Option<&'a Hideout> {
     t.hideout.as_ref().filter(|_| world.cfg.bandits && !t.members.is_empty())
 }
 
-/// Roads as `[parcel, kind (1 track, 2 road), wear]`.
+/// Roads as `[parcel, kind (1 track, 2 road, 3 paved with stone), wear]`.
 fn roads(world: &World) -> String {
-    list(shown_roads(world), |(c, wear)| format!("[{c},{},{wear:.2}]", 1 + (wear >= land::ROAD) as u8))
+    list(shown_roads(world), |(c, wear)| format!("[{c},{},{wear:.2}]", 1 + (wear >= land::ROAD) as u8 + (world.land.paved[c] >= 1.0) as u8))
 }
 
 /// This month's journeys, a step each, as `[from, to, cargo, tribe, trips, value]`, and the
@@ -512,13 +517,13 @@ fn prices(world: &World) -> String {
 /// The lie of the land, parcel by parcel: whether they are hexes, how wide and
 /// large each is, its terrain (as `Terrain` is numbered), the sides a river runs
 /// along and those bridged (a bit each, as `Land::side_between` counts them), how
-/// far a water mill stands and whether it is on an island, and which are steppe. Plain squares have no
+/// far a water mill stands, the towns with an aqueduct, and whether it is on an island, and which are steppe. Plain squares have no
 /// terrain to tell of, only their size.
 fn geography(world: &World) -> String {
     let land = &world.land;
     let cells = || 0..if world.cfg.terrain { land.len() } else { 0 };
     format!(
-        "\"hex\":{},\"parcel_meters\":{:.1},\"parcel_km2\":{:.2},\"terrain\":{},\"rivers\":{},\"bridges\":{},\"mills\":{},\"islands\":{},\"steppe\":{}",
+        "\"hex\":{},\"parcel_meters\":{:.1},\"parcel_km2\":{:.2},\"terrain\":{},\"rivers\":{},\"bridges\":{},\"mills\":{},\"aqueducts\":{},\"islands\":{},\"steppe\":{}",
         land.hex,
         land.parcel_meters,
         land.parcel_km2(),
@@ -527,6 +532,8 @@ fn geography(world: &World) -> String {
         list(cells(), |c| land.bridge_edge[c].to_string()),
         // Cut off, not rounded, so that a mill short of whole never reads as one.
         list(cells(), |c| format!("{:.2}", (land.mill[c] * 100.0).floor() / 100.0)),
+        // Only those that carry water.
+        list(cells().filter(|&c| land.aqueduct[c] >= 1.0), |c| c.to_string()),
         list(cells(), |c| (land.island[c] as u8).to_string()),
         list(cells().filter(|&c| land.fertility.is_steppe(c)), |c| c.to_string()),
     )
@@ -677,7 +684,7 @@ mod tests {
                 w.land.mill[0] = 0.999;
                 assert!(view(&w, 0, 0).contains("\"mills\":[0.99,"));
             } else {
-                assert!(v.contains("\"terrain\":[],\"rivers\":[],\"bridges\":[],\"mills\":[],\"islands\":[],"), "{v}");
+                assert!(v.contains("\"terrain\":[],\"rivers\":[],\"bridges\":[],\"mills\":[],\"aqueducts\":[],\"islands\":[],"), "{v}");
             }
         }
     }
@@ -693,11 +700,11 @@ mod tests {
         (w.tribes[0].chiefdom, w.tribes[0].surplus) = (true, 3.46);
         let gini = specialists::tribe_gini(&w, &w.tribes[0].members);
         let shown = tribe(&w, &w.tribes[0]);
-        assert!(shown.contains(&format!("\"chiefdom\":true,\"era\":\"Stone Age\",\"ships\":[0,0,0],\"cloth\":[0,0],\"nomads\":0,\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":3.5,\"smiths\":1,\"fighters\":2,\"gini\":{gini:.2},")), "{shown}");
+        assert!(shown.contains(&format!("\"chiefdom\":true,\"era\":\"Stone Age\",\"law\":null,\"clerks\":false,\"ships\":[0,0,0],\"cloth\":[0,0],\"nomads\":0,\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":3.5,\"smiths\":1,\"fighters\":2,\"gini\":{gini:.2},")), "{shown}");
 
         let w = World::new(Config { specialists: false, ..Config::default() }, 3);
         let shown = tribe(&w, &w.tribes[0]);
-        assert!(shown.contains("\"chiefdom\":false,\"era\":\"Stone Age\",\"ships\":[0,0,0],\"cloth\":[0,0],\"nomads\":0,\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":0.0,\"smiths\":0,\"fighters\":0,\"gini\":0.00,"), "{shown}");
+        assert!(shown.contains("\"chiefdom\":false,\"era\":\"Stone Age\",\"law\":null,\"clerks\":false,\"ships\":[0,0,0],\"cloth\":[0,0],\"nomads\":0,\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":0.0,\"smiths\":0,\"fighters\":0,\"gini\":0.00,"), "{shown}");
     }
 
     #[test]

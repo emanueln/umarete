@@ -17,6 +17,7 @@
 //! Waste itself is `Land::filth` (see `disease`). Working out sanitation draws
 //! from `World::urban_rng`; nothing else here draws at all.
 
+use crate::civic;
 use crate::camp::{self, NO_CAMP};
 use crate::disease;
 use crate::rest::{TRAIN_FOOD, TRAIN_RESERVE};
@@ -235,7 +236,7 @@ fn risen(world: &mut World, tribe: u32, tier: Tier) {
 /// before some leave. `settled` says whether it is (see `settled`).
 pub fn capacity_factor(world: &World, cell: usize, settled: bool) -> f32 {
     match tier(world, cell) {
-        Tier::Town => TOWN_ROOM,
+        Tier::Town => TOWN_ROOM * civic::room(world, cell),
         Tier::Village => VILLAGE_ROOM,
         Tier::Camp if settled && on(world) => SETTLED_ROOM,
         Tier::Camp => 1.0,
@@ -313,7 +314,8 @@ pub fn effective_filth(world: &World, cell: usize) -> f32 {
 
 /// Share of the waste people leave on a parcel that stays there: less by a river.
 pub fn rinsed(world: &World, cell: usize) -> f32 {
-    if world.land.has_river(cell) { RINSED } else { 1.0 }
+    let flushed = civic::flushed(world, cell);
+    if world.land.has_river(cell) { RINSED * flushed } else { flushed }
 }
 
 /// How foul it is to live on a parcel, 0 to 1.
@@ -371,7 +373,7 @@ pub(crate) fn dig(world: &mut World, id: SimId, time: f32) -> f32 {
     if has >= 1.0 || tier == Tier::Camp && world.land.filth[cell] < FOUL_CAMP {
         return 0.0;
     }
-    let whole = SANITATION_WORK[tier as usize] / tech::mason_pace(world, id);
+    let whole = SANITATION_WORK[tier as usize] / (tech::mason_pace(world, id) * civic::lined(world));
     let time = time.min((1.0 - has) * whole);
     let now = (has + time / whole).min(1.0);
     world.land.sanitation[cell] = now;

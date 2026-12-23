@@ -12,6 +12,7 @@
 //! steps in, they move out of each other's reach, or the memory fades. The weaker
 //! family may move away on purpose: to another camp, or out of the tribe.
 
+use crate::civic;
 use crate::camp;
 use crate::combat;
 use crate::crime::{self, Verdict};
@@ -523,7 +524,7 @@ fn make_peace(world: &mut World, adults: &[SimId]) {
             tried.push(f);
             let boss = crime::judge(world, id, g.against).filter(|&b| b != id && b != g.against);
             if let Some(boss) = boss
-                && world.rng.gen_bool((MEDIATION * world.tribe.cohesion).clamp(0.0, 1.0) as f64)
+                && world.rng.gen_bool((MEDIATION * world.tribe.cohesion * civic::summoned(world)).clamp(0.0, 1.0) as f64)
             {
                 world.sim_mut(boss).prestige += 1.0;
                 end(world, f, FeudEnd::Settled(boss));
@@ -536,11 +537,12 @@ fn make_peace(world: &mut World, adults: &[SimId]) {
             if owed <= 0.0 || payer == payee || world.sim(payer).store < owed {
                 continue;
             }
-            let willing = BLOOD_MONEY * world.sim(g.against).t(Trait::Generosity) / 100.0 * 2.0;
+            let willing = BLOOD_MONEY * world.sim(g.against).t(Trait::Generosity) / 100.0 * 2.0 * civic::wergild(world);
             if world.rng.gen_bool(willing.clamp(0.0, 1.0) as f64) {
                 world.sim_mut(payer).store -= owed;
                 world.sim_mut(payee).store += owed;
                 world.sim_mut(g.against).debt += if payer == g.against { 0.0 } else { owed };
+                world.stats.civic.settled += world.tribe.arts.law.is_some() as u32;
                 end(world, f, FeudEnd::Paid);
             }
         }

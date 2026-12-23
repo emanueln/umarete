@@ -2,6 +2,7 @@
 //! coalitions, factions pressing the chief or splitting off, and the chief's
 //! choice of how food is distributed.
 
+use crate::civic;
 use crate::lessons;
 use crate::imitation;
 use crate::belief;
@@ -1169,7 +1170,7 @@ fn resolve_failed_challenge(world: &mut World, f: &Factions, boss: usize, challe
 
 /// Monthly chance that an aggrieved faction leaves, by how it measures up to its rival.
 fn split_chance(world: &World, pressure: f32) -> f64 {
-    (SPLIT_RATE * ((1.0 - pressure.min(1.0)) * (1.5 - world.tribe.cohesion)) as f64).clamp(0.0, 1.0)
+    (SPLIT_RATE * ((1.0 - pressure.min(1.0)) * (1.5 - world.tribe.cohesion) * civic::held_together(world)) as f64).clamp(0.0, 1.0)
 }
 
 /// An aggrieved faction outside the ruling one presses the chief to share,

@@ -19,6 +19,7 @@
 //!
 //! Everything here draws from `World::writing_rng`.
 
+use crate::civic;
 use crate::bosses;
 use crate::camp;
 use crate::crime;
@@ -273,7 +274,7 @@ pub fn land_fee(world: &mut World, id: SimId, head: SimId) -> f32 {
         return 0.0;
     }
     let over = s.store + s.grain - UNTAXED * need_of_all(world, id) - farm::seed_for(s);
-    let fee = over.max(0.0) * (LAND_TAX * plots as f32).min(MOST_TAXED) * world.sim(head).pays;
+    let fee = over.max(0.0) * (LAND_TAX * plots as f32).min(MOST_TAXED) * world.sim(head).pays * civic::assessed(world);
     let coin = world.tribe.chief.map_or(0.0, |chief| guilds::settle(world, id, chief, fee));
     pay(world, id, fee - coin);
     world.stats.writing.land_tax += fee;

@@ -16,6 +16,7 @@
 //!
 //! Everything here draws from `World::homes_rng`.
 
+use crate::civic;
 use crate::camp::{self, NO_CAMP};
 use crate::disasters;
 use crate::food;
@@ -309,7 +310,7 @@ pub(crate) fn month(world: &mut World) {
 
 /// Houses wear, and fall down if nobody mends them. Someone has to live in one for that.
 fn weather(world: &mut World, members: &[SimId]) {
-    let kept = tech::mason_decay(world, &world.tribe.members);
+    let (kept, brick) = (tech::mason_decay(world, &world.tribe.members), civic::brick(world));
     let month = world.month;
     for &id in members {
         let s = world.sim_mut(id);
@@ -320,7 +321,7 @@ fn weather(world: &mut World, members: &[SimId]) {
         let before = s.homes.len();
         s.homes.retain_mut(|h| {
             let lived_in = h.cell as usize == camp && !bound;
-            h.state -= WEAR[h.make as usize] * if lived_in { 1.0 } else { EMPTY } * if h.make == Make::Stone { kept } else { 1.0 };
+            h.state -= WEAR[h.make as usize] * if lived_in { 1.0 } else { EMPTY } * if h.make == Make::Stone { kept } else { 1.0 } * if h.make == Make::Hut { 1.0 } else { brick };
             h.hires = false;
             h.state >= RUIN && (h.stands() || lived_in)
         });

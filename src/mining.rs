@@ -17,6 +17,7 @@
 //! fire or no wood ever runs out: there metal takes work and food alone, as it
 //! does with `--no-mining`. Everything here draws from `World::mining_rng`.
 
+use crate::civic;
 use crate::bondage::{self, Kind};
 use crate::camp::{self, NO_CAMP};
 use crate::guilds;
@@ -496,6 +497,7 @@ pub(crate) fn can_commit(world: &World, t: Option<usize>, camp: usize, things: &
         }
         charcoal += fuel;
     }
+    charcoal *= civic::draught(tribe_at(world, t));
     let stock = &tribe_at(world, t).resources;
     ore.iter().zip(stock).all(|(&need, &have)| need <= have + 1e-5) && (charcoal <= 0.0 || fuel(world, t, camp) >= charcoal)
 }
@@ -507,6 +509,7 @@ pub fn smelt(world: &mut World, t: Option<usize>, camp: usize, artifact: Artifac
         return;
     }
     let (ore, charcoal) = recipe(world, artifact);
+    let charcoal = charcoal * civic::draught(tribe_at(world, t));
     for (have, need) in tribe_at_mut(world, t).resources.iter_mut().zip(ore) {
         *have = (*have - need).max(0.0);
     }

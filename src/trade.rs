@@ -14,6 +14,7 @@
 //! things go for depends on the market: food is dear where people starve, and
 //! tools where nobody makes them. Merchant houses live off the difference.
 
+use crate::civic;
 use crate::ships::{self, Hull};
 use crate::cloth;
 use crate::nomads;
@@ -336,7 +337,7 @@ fn stride(land: &Land, from: usize, to: usize, boats: bool, hull: Option<Hull>) 
         Some(_) if land.is_sea(to) => ships::BEFORE_THE_WIND,
         _ => footing(land.terrain[to], boats)?,
     };
-    let worn = 1.0 + EASIER * land.road[to].min(land::MOST_ROAD);
+    let worn = 1.0 + EASIER * land.road[to].min(land::MOST_ROAD) + civic::PAVED * land.paved[to];
     Some(match way(land, from, to) {
         Way::Dry => ground / worn,
         Way::Bridge => ground.min(BY_BRIDGE) / worn,
@@ -437,7 +438,7 @@ fn transit_loss(world: &World, path: &[usize], wheel: bool, pottery: bool, hull:
             Way::Ford => FORD_LOSS,
             Way::Dry | Way::Bridge => 1.0,
         };
-        TRANSIT_LOSS * (1.0 - ROAD_SAVES * world.land.road[step[1]].min(1.0)) * river
+        TRANSIT_LOSS * (1.0 - ROAD_SAVES * world.land.road[step[1]].min(1.0)) * civic::smooth(world.land.paved[step[1]]) * river
     });
     let carts = if wheel { tech::CART_LOSS } else { 1.0 };
     let pots = if pottery { 1.0 - tech::POTTERY_SAVES } else { 1.0 };
@@ -1090,7 +1091,7 @@ pub fn month(world: &mut World) {
                 }
             }
             let Some((j, sells, _)) = best else { break };
-            if !world.trade_rng.gen_bool(if eager { EAGER_RATE } else { TRADE_RATE }) || !deal(world, &stalls[i], &stalls[j], sells) {
+            if !world.trade_rng.gen_bool((if eager { EAGER_RATE } else { TRADE_RATE } * civic::fair_measure(world, stalls[i].tribe, stalls[j].tribe)).min(1.0)) || !deal(world, &stalls[i], &stalls[j], sells) {
                 break;
             }
             restock(world, &mut stalls, [i, j]);
@@ -1157,9 +1158,10 @@ fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize) -> Opt
             let (here, there) = (going(world, sells.cell), going(world, buys.cell));
             let steps = ship.map_or(camp::distance(world, sells.cell, buys.cell) as f32, |s| ships::DRY_HOLD * s.2 as f32);
             let lost = (TRANSIT_LOSS * steps).min(0.5);
+            let least = LEAST_PROFIT * civic::margin(world, sells.tribe, buys.tribe);
             let mut consider = |wares: Wares, cost: f32, price: f32| {
                 let profit = price - cost;
-                if cost > 0.0 && profit >= LEAST_PROFIT && best.as_ref().is_none_or(|b| profit > b.profit) {
+                if cost > 0.0 && profit >= least && best.as_ref().is_none_or(|b| profit > b.profit) {
                     best = Some(Venture { from, to, wares, buyer, cost, profit });
                 }
             };

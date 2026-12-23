@@ -4211,6 +4211,55 @@ The report has a line `Ships:`, `--csv` adds `sailing_boats`, `merchantmen` and 
 view draws them at anchor and under way. `--no-ships` turns all of it off, and so do `--no-cloth`,
 `--no-camps` and `--no-terrain`. Rolls are on a stream of their own (`World::ships_rng`).
 
+### Kilns, law and stone
+
+What towns and states are built with (`civic.rs`), seven techniques in all:
+
+| | Age | Builds on | Comes to |
+| --- | --- | --- | --- |
+| Kilns | Copper | pottery, fire | anyone, sooner in a village or town |
+| Weights and measures | Copper | granaries | peoples with markets |
+| Written law | Bronze | writing | people of letters under a chief |
+| The alphabet | Iron | writing | people of letters |
+| Bureaucracy | Iron | written law, weights | those under a chief, 60 or more, who keep records |
+| Paved roads | Iron | masonry | masons with a road to pave and iron for picks |
+| Aqueducts | Iron | masonry, sanitation | masons in a village or town, with iron |
+
+All but the first two are learned crafts, which pass from masters to apprentices.
+
+**Kilns.** Smiths need 30% less charcoal, and find out 1.5 times as soon what fire does to ore. Houses other than
+huts wear 40% more slowly, and drains are dug 1.3 times as fast.
+
+**Weights and measures.** Where both sides go by them, people come to deal 1.3 times as often, and
+a merchant house sets out for 30% less gain. Coins are thought of 1.5 times as soon.
+
+**Written law.** The chief of a chiefdom with records of 0.4 has the law written down, with a chance of 4% a month.
+From then on a judge can favour a relative or a friend by only 40% of what they would, sentences stray
+40% as far from custom, someone accused on suspicion alone is convicted half as
+often, and those who lose hold it against others 40% less. Blood money ends feuds five times as readily, and a shared boss 1.5 times.
+The next chief is bound by it as well. When records fall below 0.1 it is forgotten, with a chance of 1 in 120 a month.
+
+**The alphabet.** Up to 15% of the grown-ups learn to write instead of 6%, and apprentices learn it 1.4 times as easily.
+
+**Clerks.** A chief with records of 0.4 and somebody who knows how to run things has them run by clerks. Distance costs
+40% as much when tribute is collected, titled land brings 1.5 times as much, and a faction is 40% less likely
+to leave. They also see to it that the chief feeds whoever works on roads and aqueducts, if there is enough put by.
+
+**Paved roads.** One parcel at a time, the most travelled road is paved, by people who camp within two steps,
+with up to 30% of their free time: 5 months of work. It never grows over, is a good deal faster, and saves
+40% of what else goes to waste on the way.
+
+**Aqueducts.** 40 months of work bring water to a town. 35% more people can live there, and 40% less of their waste stays. Without
+a mason on the land, both go to ruin in 20 years.
+
+In eight worlds of 700 years five came to write. In four of them law was written down by the
+year 390 to 424, and three of those ended with 9 to 16 peoples under a written law, 7 to 14 run by clerks, 150 to 220 parcels paved and
+23 to 99 towns with an aqueduct. Worlds are as populous as without (1,340 people a year against 1,290).
+
+The report has a line `Law and stone:`, `--csv` adds `written_laws`, `clerks`, `paved` and `aqueducts`, and the live
+view draws paved roads in grey stone and aqueducts as a row of arches, and says whose law a people lives by. `--no-civic` turns all of it off, and so does
+`--no-advanced-tech`. Rolls are on a stream of their own (`World::civic_rng`).
+
 ### Tolls and smuggling
 
 Where a track or road crosses the land of a chiefdom, its chief asks a **toll** of

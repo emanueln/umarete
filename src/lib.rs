@@ -14,6 +14,7 @@ pub mod brewing;
 pub mod bosses;
 pub mod camp;
 pub mod chronicle;
+pub mod civic;
 pub mod climate;
 pub mod cloth;
 pub mod combat;
