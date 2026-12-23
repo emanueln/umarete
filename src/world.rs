@@ -6,9 +6,9 @@ use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sex, Sim, SimId, ages};
 use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
-use crate::tech;
+use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, culture, diet, digestion, disease, dunning, exchange, farm, food, guilds, herds, intertribal, kidnap, life, mercenaries, mining, murder, nobility, physique, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, culture, diet, digestion, disease, dunning, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, life, mercenaries, mining, murder, nobility, physique, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -41,6 +41,7 @@ const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
+const IMITATION_STREAM: u64 = 0x5eed_c0b1;
 const PHYSIQUE_STREAM: u64 = 0x5eed_b0d7;
 const DIGESTION_STREAM: u64 = 0x5eed_9a57;
 
@@ -208,6 +209,9 @@ pub struct Config {
     /// Whether people differ in how much they get out of grain and how well they take
     /// beer (see `digestion`). Needs nutrition.
     pub dietary_genes: bool,
+    /// Whether people take after those they live with, some after what most of them hold
+    /// and some after whoever does best (see `imitation`).
+    pub imitation: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -301,6 +305,9 @@ pub struct Tribe {
     /// degrees (see `climate`). Cached likewise.
     pub warmth: f32,
     pub comfort: f32,
+    /// Share of its grown-ups who know each technique, as they see it around them (see
+    /// `imitation`).
+    pub practice: [f32; Tech::COUNT],
 }
 
 impl Config {
@@ -373,6 +380,7 @@ impl Config {
             climate: false,
             physique: false,
             dietary_genes: false,
+            imitation: false,
         }
     }
 }
@@ -397,7 +405,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, ..self }
     }
 }
 
@@ -469,6 +477,7 @@ impl Default for Config {
             climate: true,
             physique: true,
             dietary_genes: true,
+            imitation: true,
         }
     }
 }
@@ -518,6 +527,7 @@ impl Tribe {
             mean_kin_preference: 0.0,
             warmth: climate::MILD,
             comfort: climate::MILD,
+            practice: [0.0; Tech::COUNT],
         }
     }
 }
@@ -739,6 +749,11 @@ pub struct YearSnapshot {
     pub starch: f32,
     pub starch_farmers: f32,
     pub tolerance: f32,
+    /// How far people go along with what most do, on average, and how far apart views
+    /// are inside a tribe and between tribes (see `imitation`).
+    pub conformity: f32,
+    pub views_within: f32,
+    pub views_between: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -970,6 +985,7 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub imitation: imitation::Tally,
     pub physique: physique::Tally,
     pub digestion: digestion::Tally,
     pub tabs: tabs::Tally,
@@ -1387,6 +1403,8 @@ pub struct World {
     pub lactase_rng: ChaCha8Rng,
     /// Draws for what climate people are made for, and for endurance and thrift.
     pub climate_rng: ChaCha8Rng,
+    /// Draws for how far people go along with others.
+    pub imitation_rng: ChaCha8Rng,
     pub physique_rng: ChaCha8Rng,
     /// Draws for how people take starch and beer.
     pub digestion_rng: ChaCha8Rng,
@@ -1529,6 +1547,7 @@ impl World {
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
+            imitation_rng: ChaCha8Rng::seed_from_u64(seed ^ IMITATION_STREAM),
             physique_rng: ChaCha8Rng::seed_from_u64(seed ^ PHYSIQUE_STREAM),
             digestion_rng: ChaCha8Rng::seed_from_u64(seed ^ DIGESTION_STREAM),
             strains: Vec::new(),
@@ -1579,6 +1598,7 @@ impl World {
             climate::found(&mut world, &tribe.members, start);
             physique::found(&mut world, &tribe.members);
             digestion::found(&mut world, &tribe.members);
+            imitation::found(&mut world, &tribe.members);
             founding.push(tribe);
         }
         // Each settles enough land around its first parcel to feed itself with
@@ -2086,6 +2106,7 @@ impl World {
             Gene::Hardiness => self.cfg.climate,
             Gene::Endurance | Gene::Thrift => self.cfg.physique,
             Gene::Starch | Gene::Tolerance => self.cfg.dietary_genes,
+            Gene::Conformity => self.cfg.imitation,
         }
     }
 
@@ -2097,6 +2118,7 @@ impl World {
             Gene::Hardiness => &mut self.climate_rng,
             Gene::Endurance | Gene::Thrift => &mut self.physique_rng,
             Gene::Starch | Gene::Tolerance => &mut self.digestion_rng,
+            Gene::Conformity => &mut self.imitation_rng,
         };
         counts.then_some(rng)
     }
@@ -2460,6 +2482,7 @@ impl World {
         let founder_shares = self.founder_shares();
         let (warmth, hardiness, ill_suited) = climate::of_all(self);
         let [endurance, thrift, starch, tolerance] = [Gene::Endurance, Gene::Thrift, Gene::Starch, Gene::Tolerance].map(|g| genes::mean(self.population(), g));
+        let (views_within, views_between) = if self.cfg.imitation { imitation::spread(self) } else { (0.0, 0.0) };
         let starch_farmers = genes::mean(self.population().filter(|s| s.way == digestion::FARMERS), Gene::Starch);
         let mut sums = [0.0f32; Trait::COUNT];
         let mut n = 0usize;
@@ -2755,6 +2778,9 @@ impl World {
             starch,
             starch_farmers,
             tolerance,
+            conformity: genes::mean(self.population(), Gene::Conformity),
+            views_within,
+            views_between,
             work_food: self.stats.physique.food() as f32,
             feasts: self.stats.brewing.feasts,
             tavern_loans: self.stats.tabs.lent,

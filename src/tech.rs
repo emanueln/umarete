@@ -17,6 +17,7 @@
 //! rolls of their own, are no likelier for it: each is as likely as if it were
 //! picked from among everything there is to work out.
 
+use crate::imitation;
 use crate::skills;
 use crate::brewing;
 use crate::camp;
@@ -1039,7 +1040,7 @@ fn tinker_chance(world: &World, inventiveness: f64) -> f64 {
 
 /// The same for someone in particular: people who live among many others tinker more.
 fn tinker_chance_of(world: &World, id: SimId, inventiveness: f64) -> f64 {
-    (tinker_chance(world, inventiveness) * urban::boost(world, world.sim(id).camp)).min(1.0)
+    (tinker_chance(world, inventiveness) * urban::boost(world, world.sim(id).camp) * imitation::original(world, world.sim(id))).min(1.0)
 }
 
 /// Monthly chance to craft when a knower lacks a product, scaled by zeal.
@@ -1805,8 +1806,8 @@ fn teach(world: &mut World, teacher: SimId, learner: SimId, willing: f64, guarde
     let (known, theirs) = (world.sim(teacher).knows & !guarded, world.sim(learner).knows);
     let options: Vec<Tech> = Tech::ALL.into_iter().filter(|&t| knows(known, t) && can_learn(theirs, t)).collect();
     let Some(&t) = options.choose(&mut world.rng) else { return false };
-    let aptitude = 0.3 + 0.5 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0;
-    if world.rng.gen_bool(aptitude) {
+    let aptitude = (0.3 + 0.5 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0) * imitation::takes_up(world, learner, t);
+    if world.rng.gen_bool(aptitude.min(1.0)) {
         world.sim_mut(learner).knows |= t.bit();
         true
     } else {
@@ -1818,7 +1819,7 @@ fn teach(world: &mut World, teacher: SimId, learner: SimId, willing: f64, guarde
 /// learned it.
 pub fn show(world: &mut World, teacher: SimId, learner: SimId, t: Tech) -> bool {
     let (bond, willing) = willingness(world, teacher, learner);
-    let aptitude = 0.3 + 0.5 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0;
+    let aptitude = (0.3 + 0.5 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0) * imitation::takes_up(world, learner, t);
     if !world.rng.gen_bool((willing * aptitude).clamp(0.0, 1.0)) {
         return false;
     }

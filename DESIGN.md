@@ -43,6 +43,7 @@ same way (`genes::Polygene`), and everyone is a middling 50 where they are off:
 | `thrift` | Burns less food and survives more food debt, but conceives less readily and likes it warmer (see What bodies can do) |
 | `starch` | How much someone gets out of grain (see What guts are made for) |
 | `tolerance` | How well someone takes beer (see What guts are made for) |
+| `conformity` | Taking after most people around, at 100, or whoever does best, at 0 (see Taking after others) |
 
 The report has the mean of each among the founders of every people and in the tribes
 that descend from it.
@@ -1513,6 +1514,33 @@ that each month. That grievance works like any other: the network may **press**
 the chief (if its grievance is more about customs than food, a successful press
 moves each custom up to 0.2 its way), its leader is readier to **challenge**,
 and it may **split off**: a band that leaves lives by the customs its network wanted.
+
+### Taking after others
+
+Views are learned from parents once, and from whoever one follows all along. On top of
+that people copy those they live with (`imitation.rs`), so that culture spreads faster
+than genes do. How they go about it is a gene, `conformity`, which founders have any
+measure of.
+
+Every three months everyone over 5 looks at the people of their tribe in their camp,
+if there are 4 or more. They move up to 2% of the way towards what most hold, which
+is the view in the middle, by their conformity; and up to 1.5% towards the most
+esteemed of them, by what they lack of it. A chief counts for one and a half times
+their prestige in that. People under 25 move twice as fast. So a view that more than half hold
+ends up the only one, a few great people can bring everyone round to theirs, and
+captives, refugees and spouses from elsewhere turn into locals.
+
+With techniques, the most conformist are 1.5 times as quick to take up one that
+everybody knows and half as quick with one that nobody does, and the least conformist
+the other way round. They try things out for themselves 0.8 to 1.2 times as often.
+
+Over ten worlds of 200 years views came to differ by 0.04 between people of a tribe,
+against 0.06 without this, and by 0.13 between tribes, against 0.16. Neither end of
+`conformity` wins: it stays about where it started.
+
+The report says how much was copied from whom, and the CSV has `conformity`,
+`views_within` and `views_between` tribes (standard deviations, over all customs).
+`--no-imitation` turns it off.
 
 ## Hierarchy, nobility and egalitarianism
 

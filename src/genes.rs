@@ -231,11 +231,13 @@ pub enum Gene {
     /// `digestion`).
     Starch,
     Tolerance,
+    /// How far someone goes along with what most people do (see `imitation`).
+    Conformity,
 }
 
 impl Gene {
-    pub const COUNT: usize = 5;
-    pub const ALL: [Gene; Gene::COUNT] = [Gene::Hardiness, Gene::Endurance, Gene::Thrift, Gene::Starch, Gene::Tolerance];
+    pub const COUNT: usize = 6;
+    pub const ALL: [Gene; Gene::COUNT] = [Gene::Hardiness, Gene::Endurance, Gene::Thrift, Gene::Starch, Gene::Tolerance, Gene::Conformity];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -244,6 +246,7 @@ impl Gene {
             Gene::Thrift => "thrift",
             Gene::Starch => "starch",
             Gene::Tolerance => "tolerance",
+            Gene::Conformity => "conformity",
         }
     }
 }

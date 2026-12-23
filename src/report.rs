@@ -1,5 +1,6 @@
 //! Text reports and CSV output.
 
+use crate::imitation;
 use crate::ancestors;
 use crate::bandits;
 use crate::belief;
@@ -87,6 +88,7 @@ pub fn print_run(world: &World) {
     }
     print_makeup(std::slice::from_ref(world));
     print_digestion(std::slice::from_ref(world));
+    print_imitation(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -1476,6 +1478,27 @@ fn print_digestion(worlds: &[World]) {
     );
 }
 
+/// Who people took their views from, and how far apart they are, over whole runs.
+fn print_imitation(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.imitation) {
+        return;
+    }
+    let founders = || worlds.iter().flat_map(|w| &w.sims).filter(|s| s.mother.is_none());
+    let sum = |f: &dyn Fn(&World) -> f64| worlds.iter().map(f).sum::<f64>();
+    let spreads: Vec<(f32, f32)> = worlds.iter().filter(|w| !w.is_extinct()).map(imitation::spread).collect();
+    let n = spreads.len().max(1) as f32;
+    let moved = sum(&|w| w.stats.imitation.majority + w.stats.imitation.model).max(1e-9);
+    println!(
+        "Going along with others: {:.0} of 100 among founders, {:.0} now. Of what people copied from those they live with, {:.0}% was what most held and {:.0}% what the most esteemed did. Views differ by {:.2} within a tribe and {:.2} between tribes",
+        genes::mean(founders(), Gene::Conformity),
+        genes::mean(worlds.iter().flat_map(|w| w.population()), Gene::Conformity),
+        100.0 * sum(&|w| w.stats.imitation.majority) / moved,
+        100.0 * sum(&|w| w.stats.imitation.model) / moved,
+        spreads.iter().map(|x| x.0).sum::<f32>() / n,
+        spreads.iter().map(|x| x.1).sum::<f32>() / n
+    );
+}
+
 /// Number of factions with at least two adults, and the size of the largest.
 fn faction_sizes(world: &World, tribe: &crate::world::Tribe) -> (usize, usize) {
     let mut sizes: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
@@ -1565,6 +1588,7 @@ pub fn print_comparison(worlds: &[World]) {
     }
     print_makeup(worlds);
     print_digestion(worlds);
+    print_imitation(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2285,6 +2309,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if bodily {
         write!(out, ",endurance,thrift,work_food")?;
     }
+    let copies = worlds.iter().any(|w| w.cfg.imitation);
+    if copies {
+        write!(out, ",conformity,views_within,views_between")?;
+    }
     let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
@@ -2392,6 +2420,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if bodily {
                 write!(out, ",{:.2},{:.2},{:.1}", y.endurance, y.thrift, y.work_food)?;
+            }
+            if copies {
+                write!(out, ",{:.2},{:.4},{:.4}", y.conformity, y.views_within, y.views_between)?;
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;

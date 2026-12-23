@@ -2,6 +2,7 @@
 //! coalitions, factions pressing the chief or splitting off, and the chief's
 //! choice of how food is distributed.
 
+use crate::imitation;
 use crate::belief;
 use crate::camp;
 use crate::combat;
@@ -149,6 +150,7 @@ pub fn politics_stage(world: &mut World) {
     // Customs: clients take after their patrons' views, and the ruling network
     // (or, without a chief, the consensus) pulls the tribe's customs its way.
     culture::conform(world);
+    imitation::month(world);
     let networks = network::networks(world, &factions);
     culture::update_customs(world, &factions, &networks);
     grant_patron_prestige(world, &factions);
