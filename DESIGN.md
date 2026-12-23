@@ -4312,8 +4312,9 @@ worth 30%. It takes 8 months and as much metal as two swords, so a patron orders
 untrained riders 1.35, 1.2 and 1. A people that has it builds no more chariots. **Engines** leave 40% of what a wall is worth
 to a people that is to be conquered, if twelve or more come to use them. They play no part in raids.
 
-In world 8, the furthest along of eight after 700 years, 23 of its peoples had cavalry, whose side won 350 of 421 battles, 20 had engines, and
-1,660 coats of mail had been made against 197 suits of bronze. In the others people had composite bows at the most, or no bronze yet.
+In three of eight worlds of 700 years people came to cavalry, 23 to 33 peoples in each at the end, and the side that had it won 83 to 86% of its
+battles. In two they came to engines as well, which were brought before a wall 23 times and broke it 20 times. In the furthest along (world 8) 1,660
+coats of mail had been made against 197 suits of bronze; in no other more than 80. Three worlds never came to so much as a composite bow.
 
 The report has a line `War gear:`, `--csv` adds `composite_bows`, `bronze_armor`, `mail`, `cavalry` and `engines`, and the live view says what a people goes to war with.
 `--no-arms` turns all of it off, and so do `--no-advanced-tech` and `--no-war-prep`. Rolls are on a stream of their own (`World::arms_rng`).
