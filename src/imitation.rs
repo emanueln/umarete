@@ -12,6 +12,7 @@
 //! does and slower with what hardly anyone does, and they try fewer things of their
 //! own (see `tech`).
 
+use crate::distinct;
 use crate::camp;
 use crate::culture::{self, Customs};
 use crate::genes::{self, Gene};
@@ -90,7 +91,9 @@ pub(crate) fn month(world: &mut World) {
             let with_best = if id == best { 0.0 } else { quick * WITH_THE_BEST * (1.0 - conformity) };
             let (mut majority, mut model) = (0.0, 0.0);
             for k in 0..culture::COUNT {
-                let (a, b) = (with_most * (most[k] - s.norms[k]), with_best * (example[k] - s.norms[k]));
+                let own = distinct::bent(s, k);
+                let aim = |others: f32| if own == 0.0 { others } else { (others + own).clamp(0.0, 1.0) };
+                let (a, b) = (with_most * (aim(most[k]) - s.norms[k]), with_best * (aim(example[k]) - s.norms[k]));
                 s.norms[k] += a + b;
                 majority += a.abs();
                 model += b.abs();

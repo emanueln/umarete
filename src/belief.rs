@@ -360,7 +360,7 @@ const TEACHINGS: [[&str; 3]; culture::COUNT] = [
 ];
 
 /// A view of one custom in plain words.
-fn teaching(custom: usize, stance: f32) -> &'static str {
+pub(crate) fn teaching(custom: usize, stance: f32) -> &'static str {
     TEACHINGS[custom][if stance < 1.0 / 3.0 { 0 } else if stance <= 2.0 / 3.0 { 1 } else { 2 }]
 }
 

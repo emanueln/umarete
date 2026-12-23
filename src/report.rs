@@ -1,5 +1,6 @@
 //! Text reports and CSV output.
 
+use crate::distinct;
 use crate::ships;
 use crate::cloth;
 use crate::nomads;
@@ -107,6 +108,7 @@ pub fn print_run(world: &World) {
     print_homes(std::slice::from_ref(world));
     print_earthworks(std::slice::from_ref(world));
     print_better_farming(std::slice::from_ref(world));
+    print_distinct(std::slice::from_ref(world));
     print_nomads(std::slice::from_ref(world));
     print_cloth(std::slice::from_ref(world));
     print_ships(std::slice::from_ref(world));
@@ -582,6 +584,10 @@ pub fn print_run(world: &World) {
             t.alliances.len(),
             chief
         );
+        let known_for = distinct::known_for(world, t);
+        if !known_for.is_empty() {
+            println!("{:<13} known for {}", "", distinct::in_words(known_for.into_iter()));
+        }
         if world.cfg.specialists {
             let doing = |role| world.tribe_population(t).filter(|s| s.alive && s.role == Some(role)).count();
             println!(
@@ -1520,6 +1526,25 @@ fn print_imitation(worlds: &[World]) {
     );
 }
 
+/// What keeps people from thinking alike, over whole runs.
+fn print_distinct(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.distinct) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&distinct::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.distinct)).sum::<f64>();
+    let peoples: Vec<bool> = worlds.iter().flat_map(|w| w.landed().map(|t| !distinct::known_for(w, t).is_empty())).collect();
+    println!(
+        "Standing apart: {} bands made a point of living unlike those they left, by {:.2} in all each; peoples made more of what sets them apart from a neighbour {} times, by {:.3}. {} of {} peoples are known for something, and {:.0}% of people see some custom very differently from their tribe",
+        sum(&|t| t.parted as f64),
+        sum(&|t| t.broke) / sum(&|t| t.parted as f64).max(1.0),
+        sum(&|t| t.contrasts as f64),
+        sum(&|t| t.apart) / sum(&|t| t.contrasts as f64).max(1.0),
+        peoples.iter().filter(|&&k| k).count(),
+        peoples.len(),
+        100.0 * worlds.iter().map(distinct::odd_ones).sum::<f32>() / worlds.len().max(1) as f32
+    );
+}
+
 /// Affairs, broken marriages, and children whose father isn't who he thinks he is.
 fn print_affairs(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.affairs) {
@@ -1980,6 +2005,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_homes(worlds);
     print_earthworks(worlds);
     print_better_farming(worlds);
+    print_distinct(worlds);
     print_nomads(worlds);
     print_cloth(worlds);
     print_ships(worlds);

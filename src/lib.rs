@@ -27,6 +27,7 @@ pub mod diet;
 pub mod digestion;
 pub mod disasters;
 pub mod disease;
+pub mod distinct;
 pub mod dunning;
 pub mod earthworks;
 pub mod eras;

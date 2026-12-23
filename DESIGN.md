@@ -1872,6 +1872,33 @@ The report says how much was copied from whom, and the CSV has `conformity`,
 `views_within` and `views_between` tribes (standard deviations, over all customs).
 `--no-imitation` turns it off.
 
+### What sets a people apart
+
+Left at that, everybody ends up alike. Over 700 years the difference between tribes fell from 0.24 to 0.006,
+as little as between two people of one tribe. Three things keep people apart (`distinct.rs`):
+
+**A mind of their own.** Everyone is born with a bent on each custom, up to 0.2 either way. When they copy others
+they go to what those hold and their bent on top, all of it for the least conformist and half for the most. So
+copying never quite wears it away, and when a chief has an odd view, others take it up.
+
+**Parting.** A band that gets land of its own, whether it split off, was cast out or rose against its masters,
+makes a point of living otherwise. It takes the three customs on which it is furthest from those it left, where
+there is room to go further, with some chance in it, and moves another 0.25 the same way. All of its people come along.
+
+**Neighbours.** Once a year a people looks at the neighbour it gets on with worst. If they are not friends (a
+relation under 0.3), it moves up to 0.02 away from them on the three customs where they are most unlike already, the more
+the worse they get on. It leaves a custom be once they are 0.45 apart.
+
+A people is **known for** up to three customs on which it is 0.2 or more from the average of the others,
+and firmly on one side.
+
+In the same eight worlds of 700 years, peoples now stay 0.18 apart from year 200 to the end, and people within a tribe 0.08. In the last
+year 141 of 157 peoples were known for something. Worlds are about as populous (1,290 people a year against 1,540, within
+what luck does), with fewer aristocracies and less mercy to beaten men, which everyone used to end up with.
+
+The report has a line `Standing apart:` and says what each people is known for, and so does the live view. `--no-distinct` turns
+it off. Rolls are on a stream of their own (`World::distinct_rng`).
+
 ## Hierarchy, nobility and egalitarianism
 
 The **hierarchy** custom runs from 0 (all free folk are equal) to 1 (blood is

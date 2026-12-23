@@ -1,5 +1,6 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
+use crate::distinct;
 use crate::ships;
 use crate::cloth;
 use crate::nomads;
@@ -47,6 +48,7 @@ const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
+const DISTINCT_STREAM: u64 = 0x5eed_d1ff;
 const SHIPS_STREAM: u64 = 0x5eed_5417;
 const CLOTH_STREAM: u64 = 0x5eed_c107;
 const BETTER_FARMING_STREAM: u64 = 0x5eed_da1e;
@@ -266,6 +268,9 @@ pub struct Config {
     /// Whether people work out sails and build ships (see `ships`). Needs terrain, camps
     /// and cloth. Without, boats are all there is.
     pub ships: bool,
+    /// Whether people keep a mind of their own, and peoples set themselves apart from
+    /// each other (see `distinct`).
+    pub distinct: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -467,6 +472,7 @@ impl Config {
             nomads: false,
             cloth: false,
             ships: false,
+            distinct: false,
         }
     }
 }
@@ -491,7 +497,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, ..self }
     }
 }
 
@@ -578,6 +584,7 @@ impl Default for Config {
             nomads: true,
             cloth: true,
             ships: true,
+            distinct: true,
         }
     }
 }
@@ -1143,6 +1150,7 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub distinct: distinct::Tally,
     pub ships: ships::Tally,
     pub cloth: cloth::Tally,
     pub nomads: nomads::Tally,
@@ -1577,6 +1585,8 @@ pub struct World {
     pub lactase_rng: ChaCha8Rng,
     /// Draws for what climate people are made for, and for endurance and thrift.
     pub climate_rng: ChaCha8Rng,
+    /// What bent people are born with, and what peoples make a point of (see `distinct`).
+    pub distinct_rng: ChaCha8Rng,
     /// What comes of ships, on the stocks and at sea (see `ships`).
     pub ships_rng: ChaCha8Rng,
     /// Who works out weaving and dyeing (see `cloth`).
@@ -1744,6 +1754,7 @@ impl World {
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
+            distinct_rng: ChaCha8Rng::seed_from_u64(seed ^ DISTINCT_STREAM),
             ships_rng: ChaCha8Rng::seed_from_u64(seed ^ SHIPS_STREAM),
             cloth_rng: ChaCha8Rng::seed_from_u64(seed ^ CLOTH_STREAM),
             better_farming_rng: ChaCha8Rng::seed_from_u64(seed ^ BETTER_FARMING_STREAM),
@@ -2072,6 +2083,7 @@ impl World {
 
     pub fn add_sim(&mut self, genome: Genome, mother: Option<SimId>, father: Option<SimId>, age: u32) -> SimId {
         let id = self.sims.len() as SimId;
+        let bent = distinct::born(self);
         let parents: Vec<&Sim> = [mother, father].into_iter().flatten().map(|p| &self.sims[p as usize]).collect();
         let mut traits = genome.phenotype();
         let own = [
@@ -2211,6 +2223,7 @@ impl World {
             sits_out: false,
             gift_partners: Vec::new(),
             norms,
+            bent,
             faith,
             tongue: mother_tongue,
             ancestry,
@@ -2465,6 +2478,7 @@ impl World {
             self.activate(t);
         }
         crops::month(self);
+        distinct::month(self);
         intertribal::intertribal_stage(self);
         ancestors::month(self);
         belief::month(self);
@@ -2544,6 +2558,7 @@ impl World {
             return;
         }
         self.record_branch(&tribe, Some(parent_id));
+        distinct::part(self, &mut tribe, parent_id);
         mining::share_out(self, parent, &mut tribe);
         ancestors::share(self, parent_id, tribe.id);
         let near: Vec<usize> = parent.map(|p| self.tribes[p].cells.clone()).unwrap_or_default();
@@ -2604,11 +2619,12 @@ impl World {
 
     /// A band of outcasts has land now, and a name: tribe `t` joins the lineage.
     pub fn found_people(&mut self, t: usize, from: u32) {
-        let tribe = std::mem::replace(&mut self.tribes[t], Tribe::new(u32::MAX, self.cfg.election));
+        let mut tribe = std::mem::replace(&mut self.tribes[t], Tribe::new(u32::MAX, self.cfg.election));
         self.record_branch(&tribe, Some(from));
         let n = self.tribe_population(&tribe).count();
         let text = format!("{n} outcasts, once of the {}, became the {}", people(from), people(tribe.id));
         self.chronicle.last_mut().expect("just added").text = text;
+        distinct::part(self, &mut tribe, from);
         self.tribes[t] = tribe;
     }
 
