@@ -7,9 +7,10 @@ use crate::bondage;
 use crate::camp;
 use crate::climate;
 use crate::culture;
-use crate::genes::{self, Trait};
+use crate::genes::{self, Gene, Trait};
 use crate::guilds::{self, GuildKind};
 use crate::diet;
+use crate::digestion;
 use crate::herds;
 use crate::kidnap;
 use crate::land::{self, Terrain};
@@ -85,6 +86,7 @@ pub fn print_run(world: &World) {
         println!("(dimorphism is carried by both sexes but expressed only in men, as extra strength)");
     }
     print_makeup(std::slice::from_ref(world));
+    print_digestion(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -1412,8 +1414,8 @@ fn print_makeup(worlds: &[World]) {
     if worlds.iter().any(|w| w.cfg.climate) {
         println!(
             "Climate: made for the cold {:.0} of 100 among founders, {:.0} now. It cost {:.0} food where people were not made for it ({:.1}% of what was foraged and grown) and {:.0} to keep children warm ({:.1}%)",
-            mean(&mut founders(), &|s| s.makeup.hardiness),
-            mean(&mut living(), &|s| s.makeup.hardiness),
+            mean(&mut founders(), &|s| s.makeup.of(Gene::Hardiness)),
+            mean(&mut living(), &|s| s.makeup.of(Gene::Hardiness)),
             sum(&|w| w.stats.climate.ill_suited),
             100.0 * sum(&|w| w.stats.climate.ill_suited) / eaten,
             sum(&|w| w.stats.climate.children),
@@ -1435,10 +1437,10 @@ fn print_makeup(worlds: &[World]) {
     if worlds.iter().any(|w| w.cfg.physique) {
         println!(
             "Endurance {:.0} among founders, {:.0} now; thrift {:.0} and {:.0}",
-            mean(&mut founders(), &|s| s.makeup.endurance),
-            mean(&mut living(), &|s| s.makeup.endurance),
-            mean(&mut founders(), &|s| s.makeup.thrift),
-            mean(&mut living(), &|s| s.makeup.thrift)
+            mean(&mut founders(), &|s| s.makeup.of(Gene::Endurance)),
+            mean(&mut living(), &|s| s.makeup.of(Gene::Endurance)),
+            mean(&mut founders(), &|s| s.makeup.of(Gene::Thrift)),
+            mean(&mut living(), &|s| s.makeup.of(Gene::Thrift))
         );
         println!(
             "Food burnt on heavy work: {:.0} on hunting big game, {:.0} in the fields, {:.0} with herds, {:.0} in mines and {:.0} on walls ({:.1}% of what was foraged and grown)",
@@ -1450,6 +1452,28 @@ fn print_makeup(worlds: &[World]) {
             100.0 * sum(&|w| w.stats.physique.food()) / eaten
         );
     }
+}
+
+/// How people take starch and beer, at the start and now, over whole runs.
+fn print_digestion(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.dietary_genes) {
+        return;
+    }
+    let founders = || worlds.iter().flat_map(|w| &w.sims).filter(|s| s.mother.is_none());
+    let living = |farming: bool| worlds.iter().flat_map(move |w| w.population().filter(move |s| (s.way == digestion::FARMERS) == farming));
+    let everyone = || worlds.iter().flat_map(|w| w.population());
+    let sum = |f: &dyn Fn(&World) -> f64| worlds.iter().map(f).sum::<f64>();
+    println!(
+        "Made for starch {:.0} of 100 among founders; now {:.0} among farmers and {:.0} among the rest, which spared {:.0} food. Takes beer well: {:.0} among founders, {:.0} now; it made {:.0} ill, and {:.0} died",
+        genes::mean(founders(), Gene::Starch),
+        genes::mean(living(true), Gene::Starch),
+        genes::mean(living(false), Gene::Starch),
+        sum(&|w| w.stats.digestion.starch),
+        genes::mean(founders(), Gene::Tolerance),
+        genes::mean(everyone(), Gene::Tolerance),
+        sum(&|w| w.stats.digestion.ill as f64),
+        sum(&|w| w.stats.digestion.died as f64)
+    );
 }
 
 /// Number of factions with at least two adults, and the size of the largest.
@@ -1540,6 +1564,7 @@ pub fn print_comparison(worlds: &[World]) {
         print_lactase(worlds);
     }
     print_makeup(worlds);
+    print_digestion(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2260,6 +2285,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if bodily {
         write!(out, ",endurance,thrift,work_food")?;
     }
+    let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
+    if digests {
+        write!(out, ",starch,starch_farmers,tolerance")?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -2364,6 +2393,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if bodily {
                 write!(out, ",{:.2},{:.2},{:.1}", y.endurance, y.thrift, y.work_food)?;
             }
+            if digests {
+                write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;
+            }
             writeln!(out)?;
         }
     }
@@ -2384,6 +2416,17 @@ fn print_founders(world: &World) {
     for (f, (line, blood)) in world.founders.iter().zip(world.founder_shares()) {
         let customs: Vec<String> = culture::NAMES[..customs_held(world.cfg.hierarchy)].iter().zip(f.customs).map(|(n, v)| format!("{n} {v:.2}")).collect();
         println!("{:<13} {:<10} line {:>3.0}%  ancestry {:>3.0}%  {}", f.name, f.family, 100.0 * line, 100.0 * blood, customs.join("  "));
+    }
+    let genes: Vec<Gene> = Gene::ALL.into_iter().filter(|&g| world.counts(g)).collect();
+    if genes.is_empty() {
+        return;
+    }
+    println!("What their bodies were made for at the start, and are in its line of tribes now:");
+    for (root, f) in world.founders.iter().enumerate() {
+        let line = || world.tribes.iter().filter(move |t| world.root_of(t.id) == Some(root)).flat_map(|t| world.tribe_population(t));
+        let any = line().next().is_some();
+        let told: Vec<String> = genes.iter().map(|&g| format!("{} {:.0}{}", g.name(), f.gene_means[g as usize], if any { format!(" > {:.0}", genes::mean(line(), g)) } else { String::new() })).collect();
+        println!("{:<13} {}", f.name, told.join("  "));
     }
 }
 
@@ -2437,6 +2480,9 @@ fn print_winners(worlds: &[World]) {
     }
     for t in Trait::ALL {
         row(t.name(), &|f| f.trait_means[t as usize]);
+    }
+    for g in Gene::ALL.into_iter().filter(|&g| worlds.iter().any(|w| w.counts(g))) {
+        row(g.name(), &|f| f.gene_means[g as usize]);
     }
 }
 

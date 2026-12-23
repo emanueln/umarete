@@ -197,6 +197,10 @@ struct Cli {
     /// heavy work takes no more food than an idle month.
     #[arg(long)]
     no_physique: bool,
+    /// Everybody gets as much out of grain and takes beer as well as everybody else.
+    /// Without nutrition they do anyway.
+    #[arg(long)]
+    no_dietary_genes: bool,
     /// The land is a flat grid of squares, without seas, rivers, mountains or
     /// boats.
     #[arg(long)]
@@ -331,6 +335,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         brewing: !cli.no_brewing && !cli.no_advanced_tech,
         climate: !cli.no_climate,
         physique: !cli.no_physique,
+        dietary_genes: !cli.no_dietary_genes && !cli.no_nutrition,
         turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
     }
 }
@@ -505,9 +510,9 @@ mod tests {
     fn climate_and_physique_can_be_switched_off() {
         let on = |args: &[&str]| {
             let c = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
-            (c.climate, c.physique)
+            (c.climate, c.physique, c.dietary_genes)
         };
-        assert_eq!([on(&[]), on(&["--no-climate"]), on(&["--no-physique"])], [(true, true), (false, true), (true, false)]);
+        assert_eq!([on(&[]), on(&["--no-climate"]), on(&["--no-physique"]), on(&["--no-dietary-genes"]), on(&["--no-nutrition"])], [(true, true, true), (false, true, true), (true, false, true), (true, true, false), (true, true, false)]);
     }
 
     #[test]

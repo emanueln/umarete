@@ -188,6 +188,9 @@ cargo run --release -- --no-climate
 # takes no extra food
 cargo run --release -- --no-physique
 
+# Everybody gets as much out of grain, and takes beer as well (also off with --no-nutrition)
+cargo run --release -- --no-dietary-genes
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 

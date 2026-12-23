@@ -1052,7 +1052,7 @@ mod tests {
     #[test]
     fn a_whole_world_has_its_vices_and_keeps_its_books() {
         let run = || {
-            let mut w = World::new(crate::world::Config { years: 60, farming_tribes: 4, ..Default::default() }, 1);
+            let mut w = World::new(crate::world::Config { years: 60, farming_tribes: 4, ..Default::default() }.plain(), 1);
             // They start with coins and beer, which takes most worlds longer than this.
             let known = crate::tech::with(&[crate::tech::Tech::Coinage, crate::tech::Tech::Pottery, crate::tech::Tech::Brewing]);
             w.sims.iter_mut().for_each(|s| s.knows |= known);

@@ -1,6 +1,6 @@
 //! Deaths, reproduction, mating and aging.
 
-use crate::genes::{Genome, Trait};
+use crate::genes::{self, Genome, Trait};
 use crate::{belief, bondage, climate, crime, culture, guilds, marriage, nobility, physique, politics, social, tech, tongue, writing};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::world::World;
@@ -279,8 +279,7 @@ pub(crate) fn conceive(world: &mut World, mother: SimId, father: SimId, known: b
         &mut world.rng,
     );
     let baby = world.add_sim(genome, Some(mother), known.then_some(father), 0);
-    climate::inherit(world, baby, mother, father);
-    physique::inherit(world, baby, mother, father);
+    genes::inherit(world, baby, mother, father);
     if known {
         world.sim_mut(baby).rank = crate::specialists::birth_rank(world, mother, father) * bondage::birth_share(world, mother, father);
         world.sim_mut(father).children.push(baby);

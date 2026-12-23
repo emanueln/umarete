@@ -11,6 +11,7 @@
 use crate::belief;
 use crate::camp;
 use crate::culture;
+use crate::digestion;
 use crate::herds;
 use crate::rest;
 use crate::sim::{DeathCause, Sim, SimId, ages};
@@ -238,9 +239,10 @@ pub fn meals(world: &mut World, members: &[SimId], needs: &[f32], hauls: &[[f32;
         let t = &tables[&keys[i]];
         let store = world.sim(heads[i]).store / stores[&heads[i]];
         let total: f32 = t.haul.iter().sum();
+        let richer = digestion::richer(world, world.sim(id));
         let s = world.sim_mut(id);
         if let Some(q) = meals[&keys[i]] {
-            s.diet += (q - s.diet) / MEMORY;
+            s.diet += ((q + richer).max(0.0) - s.diet) / MEMORY;
         }
         if !s.is_adult() {
             s.stature += (nourished(s.diet) - s.stature) / s.age.max(1) as f32;
@@ -269,7 +271,7 @@ pub fn meals(world: &mut World, members: &[SimId], needs: &[f32], hauls: &[[f32;
         let w = s.way as usize;
         world.stats.ways[w].add(&sums);
         let s = world.sim(id);
-        let risk = WEAKLING_DEATHS * (1.0 - nourished(s.diet));
+        let risk = WEAKLING_DEATHS * (1.0 - nourished(s.diet)) * digestion::weakly(world, s);
         if s.age < SMALL_CHILD && risk > 0.0 && world.diet_rng.gen_bool(risk as f64) {
             world.kill(id, DeathCause::PoorFood);
         }

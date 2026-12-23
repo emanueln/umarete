@@ -1,6 +1,6 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
-use crate::genes::{self, Genome, Trait};
+use crate::genes::{self, Gene, Genome, Trait};
 use crate::names::{self, Language};
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sex, Sim, SimId, ages};
@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech;
 use crate::guard;
-use crate::{ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, culture, diet, disease, dunning, exchange, farm, food, guilds, herds, intertribal, kidnap, life, mercenaries, mining, murder, nobility, physique, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, culture, diet, digestion, disease, dunning, exchange, farm, food, guilds, herds, intertribal, kidnap, life, mercenaries, mining, murder, nobility, physique, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -42,6 +42,7 @@ const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
 const PHYSIQUE_STREAM: u64 = 0x5eed_b0d7;
+const DIGESTION_STREAM: u64 = 0x5eed_9a57;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -204,6 +205,9 @@ pub struct Config {
     /// Whether people differ in how long they can keep going and how sparing their
     /// bodies are with food, and heavy work takes more of it (see `physique`).
     pub physique: bool,
+    /// Whether people differ in how much they get out of grain and how well they take
+    /// beer (see `digestion`). Needs nutrition.
+    pub dietary_genes: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -368,6 +372,7 @@ impl Config {
             brewing: false,
             climate: false,
             physique: false,
+            dietary_genes: false,
         }
     }
 }
@@ -378,14 +383,21 @@ impl Config {
     /// climate and one kind of body for all.
     #[cfg(test)]
     pub(crate) fn flat() -> Self {
-        Config { terrain: false, grid: 12, horses: false, hierarchy: false, climate: false, physique: false, ..Config::default() }
+        Config { terrain: false, grid: 12, horses: false, hierarchy: false, ..Config::default().plain() }
     }
 
     /// The same without any of what goes on in the shadows, or in taverns, and with
     /// one climate and one kind of body for all: worlds as they were before.
     #[cfg(test)]
     pub(crate) fn lawful(self) -> Self {
-        Config { murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, tolls: false, mercenaries: false, embezzlement: false, brewing: false, climate: false, physique: false, ..self }
+        Config { murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, tolls: false, mercenaries: false, embezzlement: false, brewing: false, ..self.plain() }
+    }
+
+    /// The same with one climate and one kind of body for all, for tests that count on
+    /// what happens in a world they know.
+    #[cfg(test)]
+    pub(crate) fn plain(self) -> Self {
+        Config { climate: false, physique: false, dietary_genes: false, ..self }
     }
 }
 
@@ -456,6 +468,7 @@ impl Default for Config {
             brewing: true,
             climate: true,
             physique: true,
+            dietary_genes: true,
         }
     }
 }
@@ -721,6 +734,11 @@ pub struct YearSnapshot {
     pub endurance: f32,
     pub thrift: f32,
     pub work_food: f32,
+    /// How much people get out of starch, and those who live by farming, and how well
+    /// people take beer, on average (see `digestion`).
+    pub starch: f32,
+    pub starch_farmers: f32,
+    pub tolerance: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -953,6 +971,7 @@ pub struct Stats {
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
     pub physique: physique::Tally,
+    pub digestion: digestion::Tally,
     pub tabs: tabs::Tally,
     pub dunning: dunning::Tally,
     /// Network-months of networks with at least two adults.
@@ -1180,6 +1199,8 @@ pub struct Founder {
     pub family: &'static str,
     pub customs: culture::Customs,
     pub trait_means: [f32; Trait::COUNT],
+    /// The same for traits outside the genome.
+    pub gene_means: [f32; Gene::COUNT],
 }
 
 /// What sort of moment a chronicle event records, for filtering the page.
@@ -1367,6 +1388,8 @@ pub struct World {
     /// Draws for what climate people are made for, and for endurance and thrift.
     pub climate_rng: ChaCha8Rng,
     pub physique_rng: ChaCha8Rng,
+    /// Draws for how people take starch and beer.
+    pub digestion_rng: ChaCha8Rng,
     pub strains: Vec<disease::Strain>,
     pub outbreaks: Vec<disease::Outbreak>,
     pub sims: Vec<Sim>,
@@ -1507,6 +1530,7 @@ impl World {
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
             physique_rng: ChaCha8Rng::seed_from_u64(seed ^ PHYSIQUE_STREAM),
+            digestion_rng: ChaCha8Rng::seed_from_u64(seed ^ DIGESTION_STREAM),
             strains: Vec::new(),
             outbreaks: Vec::new(),
             sims: Vec::new(),
@@ -1554,6 +1578,7 @@ impl World {
             world.claim(&mut tribe, start);
             climate::found(&mut world, &tribe.members, start);
             physique::found(&mut world, &tribe.members);
+            digestion::found(&mut world, &tribe.members);
             founding.push(tribe);
         }
         // Each settles enough land around its first parcel to feed itself with
@@ -1648,6 +1673,7 @@ impl World {
             family: tribe.language.family_name(),
             customs: tribe.customs,
             trait_means,
+            gene_means: Gene::ALL.map(|g| genes::mean(tribe.members.iter().map(|&id| self.sim(id)), g)),
         });
     }
 
@@ -2054,6 +2080,27 @@ impl World {
         self.tribes.is_empty()
     }
 
+    /// Whether a trait outside the genome counts for anything.
+    pub fn counts(&self, gene: Gene) -> bool {
+        match gene {
+            Gene::Hardiness => self.cfg.climate,
+            Gene::Endurance | Gene::Thrift => self.cfg.physique,
+            Gene::Starch | Gene::Tolerance => self.cfg.dietary_genes,
+        }
+    }
+
+    /// The random numbers a trait outside the genome is drawn from, unless what it is
+    /// for is switched off.
+    pub(crate) fn draws_for(&mut self, gene: Gene) -> Option<&mut ChaCha8Rng> {
+        let counts = self.counts(gene);
+        let rng = match gene {
+            Gene::Hardiness => &mut self.climate_rng,
+            Gene::Endurance | Gene::Thrift => &mut self.physique_rng,
+            Gene::Starch | Gene::Tolerance => &mut self.digestion_rng,
+        };
+        counts.then_some(rng)
+    }
+
     /// Make tribe `t` the active one (used by tests and stages).
     pub fn activate(&mut self, t: usize) {
         std::mem::swap(&mut self.tribe, &mut self.tribes[t]);
@@ -2412,7 +2459,8 @@ impl World {
         }
         let founder_shares = self.founder_shares();
         let (warmth, hardiness, ill_suited) = climate::of_all(self);
-        let (endurance, thrift) = physique::of_all(self);
+        let [endurance, thrift, starch, tolerance] = [Gene::Endurance, Gene::Thrift, Gene::Starch, Gene::Tolerance].map(|g| genes::mean(self.population(), g));
+        let starch_farmers = genes::mean(self.population().filter(|s| s.way == digestion::FARMERS), Gene::Starch);
         let mut sums = [0.0f32; Trait::COUNT];
         let mut n = 0usize;
         for sim in self.population() {
@@ -2704,6 +2752,9 @@ impl World {
             climate_food: (self.stats.climate.ill_suited + self.stats.climate.children) as f32,
             endurance,
             thrift,
+            starch,
+            starch_farmers,
+            tolerance,
             work_food: self.stats.physique.food() as f32,
             feasts: self.stats.brewing.feasts,
             tavern_loans: self.stats.tabs.lent,

@@ -14,7 +14,7 @@ use crate::nobility;
 use crate::politics::{self, Policy};
 use crate::sim::{DeathCause, Sim, SimId, ages, base_hunger};
 use crate::rest;
-use crate::{belief, camp, climate, culture, diet, farm, herds, mining, physique, social, specialists, wild, writing};
+use crate::{belief, camp, climate, culture, diet, digestion, farm, herds, mining, physique, social, specialists, wild, writing};
 use crate::tech::{self, Artifact, Tech};
 use crate::urban;
 use crate::world::World;
@@ -109,7 +109,7 @@ pub fn freezes(world: &World, s: &Sim) -> bool {
 /// pregnant woman also eats for the unborn child.
 pub fn need(world: &World, id: SimId) -> f32 {
     let sim = world.sim(id);
-    let mut need = base_hunger(sim.age) * sim.metabolism() * physique::at_rest(world);
+    let mut need = base_hunger(sim.age) * sim.metabolism() * physique::at_rest(world) * digestion::appetite(world, sim);
     need *= tech::warmth(&sim.goods);
     if world.cfg.climate {
         let toll = climate::toll(world, sim);
@@ -134,6 +134,7 @@ pub fn food_stage(world: &mut World) {
         world.stats.terrain.mountain_cold_months += members.iter().filter(|&&id| world.sim(id).alive && freezes(world, world.sim(id))).count() as u32;
     }
     climate::tally(world, &members);
+    digestion::tally(world, &members, &needs);
     let work = rest::work(world, &members);
     for (&id, &w) in members.iter().zip(&work) {
         if world.sim(id).is_adult() {

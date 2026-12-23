@@ -13,7 +13,7 @@
 //! (see `rest`, `tech`), and are counted there.
 
 use crate::camp;
-use crate::genes::{Makeup, MIDDLING, Polygene};
+use crate::genes::{self, Gene, MIDDLING};
 use crate::land::UNREACHABLE;
 use crate::sim::{Sim, SimId};
 use crate::world::World;
@@ -79,43 +79,43 @@ pub fn at_rest(world: &World) -> f32 {
 
 /// How much of what others burn someone's body gets by on.
 pub fn burns(s: &Sim) -> f32 {
-    over(s.makeup.thrift, -SPARING)
+    over(s.makeup.of(Gene::Thrift), -SPARING)
 }
 
 /// How much food debt someone survives, next to others.
 pub fn fat(s: &Sim) -> f32 {
-    over(s.makeup.thrift, FAT) * over(s.makeup.endurance, -LEAN)
+    over(s.makeup.of(Gene::Thrift), FAT) * over(s.makeup.of(Gene::Endurance), -LEAN)
 }
 
 /// How readily a woman conceives, next to others.
 pub fn conceives(s: &Sim) -> f32 {
-    over(s.makeup.thrift, -BARREN)
+    over(s.makeup.of(Gene::Thrift), -BARREN)
 }
 
 /// How many degrees warmer than others someone likes it.
 pub fn chill(s: &Sim) -> f32 {
-    CHILL * (s.makeup.thrift - MIDDLING) / 100.0
+    CHILL * (s.makeup.of(Gene::Thrift) - MIDDLING) / 100.0
 }
 
 /// How much more big game someone brings in for being able to keep after it.
 pub fn chase(s: &Sim) -> f32 {
-    over(s.makeup.endurance, CHASE)
+    over(s.makeup.of(Gene::Endurance), CHASE)
 }
 
 /// How much more someone gets done in a field.
 pub fn toil(s: &Sim) -> f32 {
-    over(s.makeup.endurance, TOIL)
+    over(s.makeup.of(Gene::Endurance), TOIL)
 }
 
 /// Share of a month's foraging someone gets done, where walking leaves others
 /// `time` of it.
 pub fn reach(world: &World, s: &Sim, time: f32) -> f32 {
-    if world.cfg.physique { 1.0 - (1.0 - time) * over(s.makeup.endurance, -LEGS) } else { time }
+    if world.cfg.physique { 1.0 - (1.0 - time) * over(s.makeup.of(Gene::Endurance), -LEGS) } else { time }
 }
 
 /// Food a share of a month of some heavy work takes out of someone.
 pub fn cost(s: &Sim, work: f32, time: f32) -> f32 {
-    work * time * over(s.makeup.endurance, -EASE)
+    work * time * over(s.makeup.of(Gene::Endurance), -EASE)
 }
 
 /// What a march to a battlefield leaves of someone's strength.
@@ -127,7 +127,7 @@ pub fn after_march(world: &World, id: SimId, to: Option<usize>) -> f32 {
     };
     // Over the sea they are rowed there.
     let steps = if steps >= UNREACHABLE { 0 } else { steps.min(FAR) };
-    1.0 - WEARY * steps as f32 * (1.0 - s.makeup.endurance / 100.0)
+    1.0 - WEARY * steps as f32 * (1.0 - s.makeup.of(Gene::Endurance) / 100.0)
 }
 
 /// Someone gave this share of the month to big game.
@@ -162,53 +162,31 @@ pub(crate) fn exert(world: &mut World, members: &[SimId]) {
     }
 }
 
-const BOTH: [usize; 2] = [Makeup::ENDURANCE, Makeup::THRIFT];
-
 /// Founders have any endurance and any thrift, like most other traits.
 pub(crate) fn found(world: &mut World, members: &[SimId]) {
     if !world.cfg.physique {
         return;
     }
     for &id in members {
-        for which in BOTH {
+        for gene in [Gene::Endurance, Gene::Thrift] {
             let target = world.physique_rng.gen_range(1.0..=100.0);
-            let genes = Polygene::founder(target, &mut world.physique_rng);
-            world.sim_mut(id).makeup.set(which, genes);
+            genes::found(world, id, gene, target);
         }
     }
-}
-
-/// A child gets both from both parents.
-pub(crate) fn inherit(world: &mut World, child: SimId, mother: SimId, father: SimId) {
-    if !world.cfg.physique {
-        return;
-    }
-    for which in BOTH {
-        let [m, f] = [mother, father].map(|p| world.sim(p).makeup.genes(which));
-        let genes = Polygene::inherit(m, f, world.cfg.mutation_rate, &mut world.physique_rng);
-        world.sim_mut(child).makeup.set(which, genes);
-    }
-}
-
-/// Mean endurance and thrift of the living.
-pub fn of_all(world: &World) -> (f32, f32) {
-    let mut sums = (0.0, 0.0);
-    let mut n = 0.0f32;
-    for s in world.population() {
-        sums = (sums.0 + s.makeup.endurance, sums.1 + s.makeup.thrift);
-        n += 1.0;
-    }
-    if n > 0.0 { (sums.0 / n, sums.1 / n) } else { (MIDDLING, MIDDLING) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::food;
-    use crate::genes::Trait;
+    use crate::genes::{Makeup, Trait};
     use crate::wild::BIG;
     use crate::world::Config;
     use crate::{farm, intertribal, wild};
+
+    fn thrift(w: &World) -> f32 {
+        genes::mean(w.population(), Gene::Thrift)
+    }
 
     /// The only tribe, which is the active one: well-fed grown-ups who are all alike.
     fn world(cfg: Config) -> (World, Vec<SimId>) {
@@ -236,7 +214,8 @@ mod tests {
     #[test]
     fn those_with_endurance_get_more_done_and_fight_no_better() {
         let (mut w, m) = world(Config { depletion: true, ..Config::bare() });
-        (w.sim_mut(m[0]).makeup.endurance, w.sim_mut(m[1]).makeup.endurance) = (90.0, 10.0);
+        w.sim_mut(m[0]).makeup.put(Gene::Endurance, 90.0);
+        w.sim_mut(m[1]).makeup.put(Gene::Endurance, 10.0);
         let [keen, slack] = [m[0], m[1]].map(|id| w.sim(id));
         assert_eq!(keen.combat_power(&w), slack.combat_power(&w));
         assert_eq!(keen.combat_stat(Trait::Strength), slack.combat_stat(Trait::Strength));
@@ -253,7 +232,8 @@ mod tests {
     #[test]
     fn a_long_march_tires_those_without_endurance_most() {
         let (mut w, m) = world(Config { grid: 8, camps: true, ..Config::bare() });
-        (w.sim_mut(m[0]).makeup.endurance, w.sim_mut(m[1]).makeup.endurance) = (90.0, 10.0);
+        w.sim_mut(m[0]).makeup.put(Gene::Endurance, 90.0);
+        w.sim_mut(m[1]).makeup.put(Gene::Endurance, 10.0);
         for &id in &m[..2] {
             w.sim_mut(id).camp = 0;
         }
@@ -274,7 +254,7 @@ mod tests {
                     w.rng = rand::SeedableRng::seed_from_u64(i);
                     let (far, near) = m.split_at(10);
                     for &id in &m {
-                        w.sim_mut(id).makeup.endurance = endurance;
+                        w.sim_mut(id).makeup.put(Gene::Endurance, endurance);
                         w.sim_mut(id).camp = if far.contains(&id) { 0 } else { 6 };
                     }
                     intertribal::battle(&mut w, far, near, (0.5, 0.5), (1.0, 1.0), (0.0, 1.0, Some(6)), "a test")
@@ -321,7 +301,7 @@ mod tests {
         let time = |endurance: f32| {
             let (mut w, m) = world(Config::bare());
             let s = w.sim_mut(m[0]);
-            s.makeup.endurance = endurance;
+            s.makeup.put(Gene::Endurance, endurance);
             (s.knows, s.starvation, s.foraged, s.brought, s.grain, s.seed) = (crate::tech::with(&[crate::tech::Tech::Cultivation]), 0.5, 0.5, 0.5, 3.0, 1.0);
             for _ in 0..12 {
                 farm::farm_stage(&mut w);
@@ -339,7 +319,8 @@ mod tests {
     #[test]
     fn sparing_bodies_get_by_on_less_and_have_fewer_children() {
         let (mut w, m) = world(Config::bare());
-        (w.sim_mut(m[0]).makeup.thrift, w.sim_mut(m[1]).makeup.thrift) = (100.0, 0.0);
+        w.sim_mut(m[0]).makeup.put(Gene::Thrift, 100.0);
+        w.sim_mut(m[1]).makeup.put(Gene::Thrift, 0.0);
         let [thrifty, not] = [m[0], m[1]].map(|id| w.sim(id));
         assert!(food::need(&w, m[0]) < 0.95 * food::need(&w, m[1]));
         assert!(thrifty.starvation_limit() > 1.15 * not.starvation_limit());
@@ -352,9 +333,9 @@ mod tests {
         let change = |cfg: &dyn Fn() -> Config, runs: u64| {
             let one = |seed: u64| {
                 let mut w = World::new(Config { physique: true, farming: false, ..cfg() }, seed);
-                let before = of_all(&w).1;
+                let before = thrift(&w);
                 w.run();
-                (of_all(&w).1 - before, of_all(&w).1)
+                (thrift(&w) - before, thrift(&w))
             };
             let all: Vec<(f32, f32)> = (0..runs).map(one).collect();
             (all.iter().map(|x| x.0).sum::<f32>() / runs as f32, all.iter().map(|x| x.1).fold(0.0, f32::max))

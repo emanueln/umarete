@@ -9,7 +9,7 @@
 //! country they start in, and what their descendants are made for is up to
 //! selection.
 
-use crate::genes::{Makeup, Polygene, MIDDLING};
+use crate::genes::{self, Gene, MIDDLING};
 use crate::land::{Land, SEASONS, Terrain};
 use crate::physique;
 use crate::sim::{Sim, SimId, ages, base_hunger};
@@ -104,7 +104,7 @@ fn likes(hardiness: f32) -> f32 {
 
 /// How warm someone likes it. Sparing bodies give off less heat.
 pub fn comfort(s: &Sim) -> f32 {
-    likes(s.makeup.hardiness) + physique::chill(s)
+    likes(s.makeup.of(Gene::Hardiness)) + physique::chill(s)
 }
 
 /// How many degrees too cold (below 0) or too hot it is somewhere for someone,
@@ -195,17 +195,7 @@ pub(crate) fn found(world: &mut World, members: &[SimId], start: usize) {
     let fits = 100.0 * (HOTTEST - world.land.warmth[start]) / (HOTTEST - COLDEST);
     for &id in members {
         let target = fits + world.climate_rng.gen_range(-FOUNDERS_DIFFER..=FOUNDERS_DIFFER);
-        let genes = Polygene::founder(target.clamp(0.0, 100.0), &mut world.climate_rng);
-        world.sim_mut(id).makeup.set(Makeup::HARDINESS, genes);
-    }
-}
-
-/// A child gets its genes for the climate from both parents.
-pub(crate) fn inherit(world: &mut World, child: SimId, mother: SimId, father: SimId) {
-    if world.cfg.climate {
-        let [m, f] = [mother, father].map(|p| world.sim(p).makeup.genes(Makeup::HARDINESS));
-        let genes = Polygene::inherit(m, f, world.cfg.mutation_rate, &mut world.climate_rng);
-        world.sim_mut(child).makeup.set(Makeup::HARDINESS, genes);
+        genes::found(world, id, Gene::Hardiness, target);
     }
 }
 
@@ -238,7 +228,7 @@ pub fn of_all(world: &World) -> (f32, f32, f32) {
     let mut sums = (0.0, 0.0, 0.0);
     let mut n = 0.0f32;
     for s in world.population().filter(|_| world.cfg.climate) {
-        sums = (sums.0 + around(world, s), sums.1 + s.makeup.hardiness, sums.2 + ill_suited(world, s).abs());
+        sums = (sums.0 + around(world, s), sums.1 + s.makeup.of(Gene::Hardiness), sums.2 + ill_suited(world, s).abs());
         n += 1.0;
     }
     if n > 0.0 { (sums.0 / n, sums.1 / n, sums.2 / n) } else { (MILD, MIDDLING, 0.0) }
@@ -247,7 +237,7 @@ pub fn of_all(world: &World) -> (f32, f32, f32) {
 /// How far people of the coldest and the warmest third of the living are made for
 /// the cold, and how warm it is there: `[(warmth, hardiness); 2]`.
 pub fn ends(world: &World) -> Option<[(f32, f32); 2]> {
-    let mut all: Vec<(f32, f32)> = world.population().map(|s| (around(world, s), s.makeup.hardiness)).collect();
+    let mut all: Vec<(f32, f32)> = world.population().map(|s| (around(world, s), s.makeup.of(Gene::Hardiness))).collect();
     if !world.cfg.climate || all.len() < 6 {
         return None;
     }
@@ -265,7 +255,7 @@ mod tests {
     use crate::world::Config;
 
     fn made_for(w: &mut World, id: SimId, hardiness: f32) {
-        w.sim_mut(id).makeup.hardiness = hardiness;
+        w.sim_mut(id).makeup.put(Gene::Hardiness, hardiness);
     }
 
     /// One tribe on land that is all this warm, whose grown-ups are middling and
@@ -371,9 +361,9 @@ mod tests {
             assert!((mean - warmth).abs() < 3.0, "{mean} at {warmth} degrees");
             let genome = Genome::founder(&mut w.rng);
             let child = w.add_sim(genome, Some(m[0]), Some(m[1]), 0);
-            assert_eq!(w.sim(child).makeup.hardiness, MIDDLING);
-            inherit(&mut w, child, m[0], m[1]);
-            let [a, b, c] = [m[0], m[1], child].map(|id| w.sim(id).makeup.hardiness);
+            assert_eq!(w.sim(child).makeup.of(Gene::Hardiness), MIDDLING);
+            genes::inherit(&mut w, child, m[0], m[1]);
+            let [a, b, c] = [m[0], m[1], child].map(|id| w.sim(id).makeup.of(Gene::Hardiness));
             assert!(c > a.min(b) - 12.0 && c < a.max(b) + 12.0 && c != MIDDLING);
         }
     }

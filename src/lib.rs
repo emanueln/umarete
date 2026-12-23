@@ -20,6 +20,7 @@ pub mod crews;
 pub mod crime;
 pub mod culture;
 pub mod diet;
+pub mod digestion;
 pub mod disease;
 pub mod dunning;
 pub mod exchange;

@@ -7,6 +7,8 @@
 //! version did), variation is preserved across generations and selection has
 //! something to act on.
 
+use crate::sim::SimId;
+use crate::world::World;
 use rand::Rng;
 use std::ops::Index;
 
@@ -215,37 +217,92 @@ impl Polygene {
     }
 }
 
-/// How someone's body is made to live: the climate it is made for (see `climate`),
-/// how long it can keep going, and how sparing it is with food (see `physique`).
-/// Each from 0 to 100, and middling for everybody where the feature is off.
+/// Traits kept outside the genome, each belonging to a feature that can be switched
+/// off (see `World::draws_for`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gene {
+    /// The climate a body is made for, from the heat to the cold (see `climate`).
+    Hardiness,
+    /// How long someone can keep going, and how sparing their body is with food (see
+    /// `physique`).
+    Endurance,
+    Thrift,
+    /// How much someone gets out of grain and tubers, and how well they take beer (see
+    /// `digestion`).
+    Starch,
+    Tolerance,
+}
+
+impl Gene {
+    pub const COUNT: usize = 5;
+    pub const ALL: [Gene; Gene::COUNT] = [Gene::Hardiness, Gene::Endurance, Gene::Thrift, Gene::Starch, Gene::Tolerance];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Gene::Hardiness => "hardiness",
+            Gene::Endurance => "endurance",
+            Gene::Thrift => "thrift",
+            Gene::Starch => "starch",
+            Gene::Tolerance => "tolerance",
+        }
+    }
+}
+
+/// Someone's genes for those, and what they come to, from 0 to 100: middling for
+/// everybody where the feature is off.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Makeup {
-    genes: [Polygene; 3],
-    /// From made for the heat to made for the cold.
-    pub hardiness: f32,
-    pub endurance: f32,
-    pub thrift: f32,
+    genes: [Polygene; Gene::COUNT],
+    values: [f32; Gene::COUNT],
 }
 
 impl Default for Makeup {
     fn default() -> Self {
-        Makeup { genes: [Polygene::default(); 3], hardiness: MIDDLING, endurance: MIDDLING, thrift: MIDDLING }
+        Makeup { genes: [Polygene::default(); Gene::COUNT], values: [MIDDLING; Gene::COUNT] }
     }
 }
 
 impl Makeup {
-    pub const HARDINESS: usize = 0;
-    pub const ENDURANCE: usize = 1;
-    pub const THRIFT: usize = 2;
-
-    pub fn genes(&self, which: usize) -> Polygene {
-        self.genes[which]
+    pub fn of(&self, gene: Gene) -> f32 {
+        self.values[gene as usize]
     }
 
-    pub fn set(&mut self, which: usize, genes: Polygene) {
-        self.genes[which] = genes;
-        *[&mut self.hardiness, &mut self.endurance, &mut self.thrift][which] = genes.value();
+    pub fn set(&mut self, gene: Gene, genes: Polygene) {
+        self.genes[gene as usize] = genes;
+        self.values[gene as usize] = genes.value();
     }
+
+    /// Make someone come out at some value, whatever their genes.
+    #[cfg(test)]
+    pub fn put(&mut self, gene: Gene, value: f32) {
+        self.values[gene as usize] = value;
+    }
+}
+
+/// A founder comes out near `target` for a gene, if it is one that counts.
+pub(crate) fn found(world: &mut World, id: SimId, gene: Gene, target: f32) {
+    if let Some(rng) = world.draws_for(gene) {
+        let genes = Polygene::founder(target.clamp(0.0, 100.0), rng);
+        world.sim_mut(id).makeup.set(gene, genes);
+    }
+}
+
+/// A child gets its genes for each trait outside the genome from both parents.
+pub(crate) fn inherit(world: &mut World, child: SimId, mother: SimId, father: SimId) {
+    let rate = world.cfg.mutation_rate;
+    for gene in Gene::ALL {
+        let [m, f] = [mother, father].map(|p| world.sim(p).makeup.genes[gene as usize]);
+        if let Some(rng) = world.draws_for(gene) {
+            let genes = Polygene::inherit(m, f, rate, rng);
+            world.sim_mut(child).makeup.set(gene, genes);
+        }
+    }
+}
+
+/// What people come out at for a gene, on average.
+pub fn mean<'a>(people: impl Iterator<Item = &'a crate::sim::Sim>, gene: Gene) -> f32 {
+    let (n, sum) = people.fold((0, 0.0), |(n, sum), s| (n + 1, sum + s.makeup.of(gene)));
+    if n > 0 { sum / n as f32 } else { MIDDLING }
 }
 
 /// Highest share of working copies of the lactase gene in a founding tribe:

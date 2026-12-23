@@ -32,7 +32,7 @@ Fifteen traits:
 | `dimorphism` | Expressed only in men: +0.4 strength per point. Women carry and pass it on |
 
 Apart from these, a single gene decides who can drink milk as an adult (see Herding),
-and three more traits lie outside the genome, so that they can draw their own random
+and some more traits lie outside the genome, so that they can draw their own random
 numbers and be switched off without a trace. They are made up and handed down the
 same way (`genes::Polygene`), and everyone is a middling 50 where they are off:
 
@@ -41,6 +41,11 @@ same way (`genes::Polygene`), and everyone is a middling 50 where they are off:
 | `hardiness` | The climate a body is made for: 26 °C over the year at 0, 14 at 50, 2 at 100. Far from it people eat more, have fewer children and die of sickness more (see Warm and cold country) |
 | `endurance` | Less time lost to walking, more big game, more done in a field, less food burnt on heavy work, and fresher after a march, with no more strength in a fight. Starves sooner (see What bodies can do) |
 | `thrift` | Burns less food and survives more food debt, but conceives less readily and likes it warmer (see What bodies can do) |
+| `starch` | How much someone gets out of grain (see What guts are made for) |
+| `tolerance` | How well someone takes beer (see What guts are made for) |
+
+The report has the mean of each among the founders of every people and in the tribes
+that descend from it.
 
 Each trait is controlled by 4 genes with two alleles each (one from each parent).
 The trait value is the sum of the alleles, scaled to 0–100. A child gets one
@@ -880,6 +885,36 @@ herders about 8 and 11 more on the hoof.
 Poor food also makes sickness deadlier (see Sickness). Left out: vitamins, and
 hard-won tastes, as when people copy a tribe that looks healthier. `--no-nutrition` turns
 it all off.
+
+### What guts are made for
+
+Milk has a gene of its own (see Herding). Two more decide what people get out of the
+rest (`digestion.rs`). Founders of a people are much alike in both, and get little
+out of either: a people averages 15 to 45 of 100 for `starch` and 10 to 50 for
+`tolerance`, and its founders lie within 25 of that.
+
+**Starch.** What someone gets out of it is `s × (2 − s)` for `s` from 0 to 1, so each
+bit more brings less, and it is all measured against 0.3, which eats and thrives as
+people did without this. It counts for the share of someone's food, over about a
+year, that is grain, and a fifth of what they gather. On nothing but grain, those who
+get most out of it eat 12% less than those who get least, and it is richer to them by
+0.45 (it is 0.15 to everybody, and 0.5 is enough). Small children who get little out
+of what they are fed are up to 1.8 times as likely to die of it, and those who get
+most down to a quarter as likely. Being made for starch costs up to 4% more food
+whatever people eat, which is wasted on hunters and herders.
+
+In twenty worlds of 200 years `starch` went from 30 to 39 on average, up in 18 of them. Among
+farmers those who grow up are made for it more than those who were born, and among
+foragers they aren't.
+
+**Beer.** An evening in a tavern feeds those who take it best 1.6 times as much as
+others and those who take it worst 0.4 times. But it becomes a habit twice as fast for
+the first. The others may be ill after it: up to 6% of the time, and 5 times that for
+those who can't stay away, and with sickness on now and then one dies.
+
+The CSV has `starch` (and `starch_farmers`, among those who live by farming) and
+`tolerance`, averaged over the living. `--no-dietary-genes` turns both off, and so does
+`--no-nutrition`.
 
 ## Sickness
 
