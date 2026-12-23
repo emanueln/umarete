@@ -35,6 +35,7 @@ pub(crate) struct OfTribe {
     pub(crate) raided: Option<Option<usize>>,
     pub(crate) fighters: Option<Arc<[Fighter]>>,
     pub(crate) sails: Option<bool>,
+    pub(crate) coinage: Option<bool>,
 }
 
 #[derive(Default)]
@@ -52,6 +53,7 @@ struct Known {
 pub(crate) struct OfOurs {
     /// Whether they have a priest of their faith.
     pub(crate) priest: Option<bool>,
+    pub(crate) markets: Option<usize>,
     pub(crate) sails: Option<bool>,
     pub(crate) coinage: Option<bool>,
 }

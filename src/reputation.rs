@@ -36,7 +36,6 @@ use crate::violence::{self, Cause};
 use crate::world::{ChronicleKind, World, people, person};
 use crate::writing;
 use rand::Rng;
-use std::collections::BTreeMap;
 
 /// Deals below this, in months of food, are nothing to talk about.
 const SMALL: f32 = 0.15;
@@ -143,11 +142,44 @@ pub enum Who {
     People(u32),
 }
 
+/// What each people says of someone. Few ever have a name with more than a handful, and
+/// everyone's is gone through whenever two peoples meet, so it is a list, by people.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Said(Vec<(u32, f32)>);
+
+impl Said {
+    pub fn get(&self, tribe: u32) -> Option<f32> {
+        self.0.iter().find(|x| x.0 == tribe).map(|x| x.1)
+    }
+
+    /// What a people says, nothing so far if it is new to them.
+    fn entry(&mut self, tribe: u32) -> &mut f32 {
+        let at = self.0.partition_point(|x| x.0 < tribe);
+        if self.0.get(at).is_none_or(|x| x.0 != tribe) {
+            self.0.insert(at, (tribe, 0.0));
+        }
+        &mut self.0[at].1
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// All that is said, in the order of the ids of those who say it.
+    pub fn values(&self) -> impl Iterator<Item = &f32> {
+        self.0.iter().map(|x| &x.1)
+    }
+}
+
 /// What is known of someone.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Name {
     /// By the people who say so, from -1 to 1.
-    pub said: BTreeMap<u32, f32>,
+    pub said: Said,
     pub deals: u32,
     /// Times they were found out, complaints that were written down, and messengers sent away.
     pub caught: u32,
@@ -197,7 +229,7 @@ pub fn on(world: &World) -> bool {
 
 /// What a people has heard of someone, if anything.
 fn heard(world: &World, tribe: u32, who: Who) -> Option<f32> {
-    world.names.get(&who).and_then(|n| n.said.get(&tribe)).copied()
+    world.names.get(&who).and_then(|n| n.said.get(tribe))
 }
 
 /// What a people thinks of someone, -1 to 1: by their own name and by that of the guild they are in.
@@ -219,7 +251,7 @@ fn note(world: &mut World, tribe: u32, who: Who, by: f32) {
     let month = world.month;
     let n = world.names.entry(who).or_default();
     n.last = month;
-    let x = n.said.entry(tribe).or_insert(0.0);
+    let x = n.said.entry(tribe);
     // The better or worse it is already, the less there is to add.
     *x = (*x + by * if *x * by > 0.0 { 1.0 - x.abs() } else { 1.0 }).clamp(-1.0, 1.0);
 }
@@ -483,7 +515,7 @@ fn complain(world: &mut World, (seller, house, ours): (SimId, Option<u32>, u32),
 fn shun(world: &mut World, seller: SimId, house: Option<u32>, tribe: u32) {
     for who in [house.map(Who::Guild), Some(Who::Person(seller))].into_iter().flatten() {
         let n = world.names.entry(who).or_default();
-        if n.said.get(&tribe).is_some_and(|&x| x <= SHUNNED) && !n.shunned_by.contains(&tribe) {
+        if n.said.get(tribe).is_some_and(|x| x <= SHUNNED) && !n.shunned_by.contains(&tribe) {
             n.shunned_by.push(tribe);
             let wares = n.wares;
             world.stats.reputation.boycotts += 1;
@@ -546,14 +578,14 @@ pub(crate) fn talk(world: &mut World, a: usize, b: usize) {
     let told = TOLD + if inns { OVER_BEER } else { 0.0 } + if letters { BY_LETTER } else { 0.0 };
     let (a, b) = (world.tribes[a].id, world.tribes[b].id);
     for n in world.names.values_mut() {
-        let (x, y) = (n.said.get(&a).copied().unwrap_or(0.0), n.said.get(&b).copied().unwrap_or(0.0));
+        let (x, y) = (n.said.get(a).unwrap_or(0.0), n.said.get(b).unwrap_or(0.0));
         if x == 0.0 && y == 0.0 {
             continue;
         }
         // The stronger opinion wins the other over, by a little.
         let (from, to, there) = if x.abs() >= y.abs() { (x, y, b) } else { (y, x, a) };
         if (RETOLD * from).abs() > to.abs() || from * to < 0.0 {
-            n.said.insert(there, to + told * (RETOLD * from - to));
+            *n.said.entry(there) = to + told * (RETOLD * from - to);
         }
     }
 }
@@ -567,12 +599,12 @@ pub(crate) fn month(world: &mut World) {
     pass_on(world);
     let lives: std::collections::BTreeSet<u32> = world.tribes.iter().filter(|t| !t.members.is_empty()).map(|t| t.id).collect();
     for n in world.names.values_mut() {
-        n.said.retain(|t, x| {
+        n.said.0.retain_mut(|(t, x)| {
             *x *= 1.0 - FORGOTTEN;
             lives.contains(t) && x.abs() >= NOTHING
         });
         let said = &n.said;
-        n.shunned_by.retain(|t| said.get(t).is_some_and(|&x| x <= TAKEN_BACK));
+        n.shunned_by.retain(|t| said.get(*t).is_some_and(|x| x <= TAKEN_BACK));
     }
     fame(world);
     // Those nobody says anything about any more are gone, unless there are letters about them.
@@ -596,7 +628,7 @@ fn pass_on(world: &mut World) {
         let Who::Person(id) = who else { continue };
         let heir = world.sim(id).children.iter().copied().filter(|&c| world.sim(c).alive && world.sim(c).is_adult()).max_by_key(|&c| (world.sim(c).age, std::cmp::Reverse(c)));
         let Some(heir) = heir else { continue };
-        for (tribe, x) in said {
+        for (tribe, x) in said.0 {
             if (INHERITED * x).abs() >= 2.0 * NOTHING {
                 note(world, tribe, Who::Person(heir), INHERITED * x);
             }
@@ -613,7 +645,7 @@ fn guilds_see_to_it(world: &mut World) {
         }
         let (tribe, master) = (guild.tribe, guild.master);
         for m in guild.members.clone() {
-            let Some(n) = world.names.get(&Who::Person(m)).filter(|n| m != master && n.caught > 0 && n.said.get(&tribe).is_some_and(|&x| x <= DISGRACE)) else { continue };
+            let Some(n) = world.names.get(&Who::Person(m)).filter(|n| m != master && n.caught > 0 && n.said.get(tribe).is_some_and(|x| x <= DISGRACE)) else { continue };
             let (once_too_often, wares) = (n.complaints >= THROWN_OUT || n.caught >= CAUGHT_OUT, n.wares);
             if !world.reputation_rng.gen_bool(FINES) {
                 continue;
@@ -682,7 +714,7 @@ pub(crate) fn notable(world: &World) -> Vec<(Option<u32>, SimId, u32, f32, &Name
                 Who::Person(p) if n.complaints > 0 || world.sim(p).alive && !n.shunned_by.is_empty() => (None, p, world.sim(p).tribe),
                 _ => return None,
             };
-            Some((guild, id, tribe, n.said.get(&tribe).copied().unwrap_or(0.0), n))
+            Some((guild, id, tribe, n.said.get(tribe).unwrap_or(0.0), n))
         })
         .collect();
     all.sort_by_key(|x| (std::cmp::Reverse((x.4.complaints, x.4.caught)), x.1));

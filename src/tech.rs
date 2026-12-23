@@ -382,6 +382,15 @@ fn better(world: &World, artifact: Artifact) -> &'static [Artifact] {
     ladder.iter().position(|&a| a == artifact).map_or_else(|| tools::better(artifact), |place| &ladder[place + 1..])
 }
 
+/// The things that leave whoever has them with no use for one of these, itself among them, by bit.
+pub(crate) fn instead(world: &World, artifact: Artifact) -> u32 {
+    let does = match artifact {
+        Artifact::Clothing => &[Artifact::Woollens],
+        a => better(world, a),
+    };
+    does.iter().fold(1 << artifact as usize, |all, &b| all | 1 << b as usize)
+}
+
 /// Whether someone has no use for one of these because of something better: a
 /// weapon or tools of a worse metal, if they hold one of a better or it is `to_be_had`.
 pub fn superseded(world: &World, goods: &[u8; Artifact::COUNT], artifact: Artifact, to_be_had: impl Fn(Artifact) -> bool) -> bool {
