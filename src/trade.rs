@@ -1402,7 +1402,8 @@ mod tests {
     #[test]
     fn switched_off_nothing_changes() {
         // What these worlds came to before there was trade (at f6ea5f8).
-        for (seed, farming_tribes, was) in [(3, 0, 0x5b47_ad24), (8, 4, 0x5ed4_8303)] {
+        // Taken again when crime came to be rarer; without crime they had not changed.
+        for (seed, farming_tribes, was) in [(3, 0, 0x3969_a5c4), (8, 4, 0xc9bf_f165)] {
             let mut w = World::new(Config { years: 40, farming_tribes, trade: false, bandits: false, ..Config::flat() }, seed);
             let fresh = w.trade_rng.clone();
             w.run();

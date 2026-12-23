@@ -2761,8 +2761,14 @@ boss in common.
 **Motive**: hunger, their own or their children's (as far as they invest in
 them), drives people to take up to 2 months of food from the store of a network
 head, theirs or that of someone they know, or from a farming household's granary,
-and to eat it at once. Stolen grain is the household's loss, not their head's. Greed (ambition
-without generosity) drives them to take a tool or garment they know how to use.
+and to eat it at once. Someone puts up with being 0.8 months of food short; only hunger
+beyond that drives them (`ENDURED`), and then they take all they lack. Stolen grain is the
+household's loss, not their head's. **Greed** drives them to take a tool or garment they
+know how to use. It is ambition × (1 - generosity), each 0 to 1, times 0.4 (`GREED`), and
+counts as none at all up to 0.3 (`ORDINARY`): someone middling in both (0.25) is
+not greedy, and someone at 70 and 30 (0.49) is.
+With the strongest motive and nothing to hold them back, someone steals in 10% of
+months (`THEFT_RATE`).
 Animals are stolen for either reason (see Herding).
 A crop in its last 2 months before the harvest can be cut in the field, by anyone
 who camps within reach of it; the household's harvest is that much smaller, and
@@ -2812,8 +2818,8 @@ didn't do, grows aggrieved, which feeds into challenges and splits.
 
 A thief after food asks people within reach to come along: their mates, followers
 and close kin, and three others. Each agrees with a chance of 2 × readiness ×
-trust × (1 - what ties them to the victim). **Readiness** adds up want, greed,
-grievance and a bad name; **trust** is highest between mates (0.4 + 0.6 ×
+trust × (1 - what ties them to the victim). **Readiness** adds up want (hunger beyond
+0.8 months, as above), greed, grievance and a bad name; **trust** is highest between mates (0.4 + 0.6 ×
 loyalty), then kin and followers, and 0.15 between mere acquaintances. At most 8
 go. Tools, and animals to keep, are still stolen alone.
 
@@ -2835,7 +2841,7 @@ go. Tools, and animals to keep, are still stolen alone.
 - When one is driven out, mates may share their exile (30% + 50% × loyalty).
 
 **Outcasts steal** from any tribe's camp within 3 steps, up to half of all
-months if everyone is ready. They look for the most food at the least risk, never
+months if everyone is ready, for which any hunger counts. They look for the most food at the least risk, never
 from close kin. Being seen depends on the tribe's cohesion, its watch, and their
 number, as above. If seen they get nothing, and one is killed 10% to 40% of the time, by
 the tribe's ferocity. For a year after a good haul, people camped nearby may
@@ -2847,12 +2853,16 @@ they have kin there, and never those with a store, fields or the chief's seat.
 ### Bosses
 
 Any head with 2 followers within reach may **order a theft**: monthly chance
-0.5 × (greed + 0.3 × their people's hunger + 0.2 × their worst grudge), doubled
-once they have done it before. The target is whoever keeps food outside their own
+0.2 × (greed + 0.3 × their people's hunger + 0.2 × their worst grudge), doubled
+once they run a gang. The target is whoever keeps food outside their own
 network, preferring full stores, weak ties and people they resent. At half that
 chance they also send people to a camp of another tribe within 3 steps, less
 often the friendlier the two tribes.
 
+- **Who starts a gang:** someone with greed (above), a theft to their name, a grudge
+  of 0.5 or more, or followers 0.4 months of food short on average. Never a sitting
+  chief, a priest or a scribe. A boss who becomes chief, by a crackdown or
+  otherwise, keeps the gang, and so does one who takes up an office.
 - **The boss stays home**, and warband captains don't order thefts (see
   Warbands). Followers go if they are loyal, ready to steal (as for
   crews) or used to it, and without a grievance. One tied to the victim may
@@ -2974,12 +2984,21 @@ other's reach. If there is nowhere to go, or they end up within reach again, the
 of their own, if at least 4 adults go and 4 stay. Camps with a feud between them don't join up in the
 good season unless one is too small to stand alone.
 
-Over 24 runs of 200 years, people in mild tribes attacked someone 3.2 times a
-year per 100 adults, against 0.7 in harsh ones. Feuds began 0.23 times a year per 1,000 adults
-under a chief and 0.37 without one, though time without a chief is rare. People who
-ever attacked someone raised fewer children than those who never did (4.1 against 5.2).
-Farming is less common with crime than without it (17% of food against 24%), but it was just as
-uncommon before crops could be stolen from the field.
+How common crime is, on the usual map (12 runs of 150 years, 4 of 300):
+
+| | 4 farming tribes, 150 | 300 | foragers, 150 | 300 |
+|---|---|---|---|---|
+| reached 45 and never stole | 81% | 70% | 38% | 31% |
+| thefts a year per 100 adults | 0.6 | 1.0 | 2.8 | 3.3 |
+| gangs in a run | 15 | 59 | 18 | 44 |
+| crackdowns in a run | 6 | 28 | 4 | 8 |
+
+Foragers go hungry far more often, so more of them steal.
+
+Over 24 runs of 200 years, people in mild tribes attacked someone 0.72 times a
+year per 100 adults, against 0.52 in harsh ones. Feuds began 0.22 times a year per 1,000 adults
+under a chief and 0.13 without one, though time without a chief is rare. People who
+ever attacked someone raised fewer children than those who never did (3.4 against 3.6).
 
 `--no-crime` turns off theft and violence alike for experiments.
 
@@ -3154,7 +3173,7 @@ fifth of that if their own boss shelters it. Then:
   scatters 2 to 4 steps away and lies low for 24 months.
 
 **Bosses** (not under `--no-bosses`) with their camp within 3 steps may take a band under
-their wing, with a monthly chance of 20% times their greed: the band then pays
+their wing, with a monthly chance of 35% times how ungenerous they are: the band then pays
 them 20%, their tribe is spared and its watch looks the other way. An ambitious
 boss may instead fight the leader for the road (3% times ambition, once the band
 has stopped someone, and only if its leader can fight). The loser dies 40% of the

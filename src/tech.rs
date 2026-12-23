@@ -2622,7 +2622,8 @@ mod tests {
         // What these worlds came to before there were any (at 393bd48, inventing as rarely as now, with intelligence
         // in the place of food skill).
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
-        for (seed, farming_tribes, was) in [(7, 0, 0x33c0_a703), (3, 4, 0x2a59_beb1)] {
+        // Taken again when crime came to be rarer; without crime they had not changed.
+        for (seed, farming_tribes, was) in [(7, 0, 0x7f1e_6e26), (3, 4, 0xebe5_94b8)] {
             let mut w = World::new(Config { years: 40, farming_tribes, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::flat() }, seed);
             let fresh = w.advanced_rng.clone();
             w.run();
@@ -2635,7 +2636,7 @@ mod tests {
     #[test]
     fn a_world_is_the_same_until_someone_works_out_an_advanced_technique() {
         // Most worlds find none in their first century; this one does early on.
-        let start = |advanced_tech| World::new(Config { years: 100, farming_tribes: 4, advanced_tech, ..Config::flat() }, 68);
+        let start = |advanced_tech| World::new(Config { years: 100, farming_tribes: 4, advanced_tech, ..Config::flat() }, 53);
         let (mut on, mut off) = (start(true), start(false));
         let found = |w: &World| w.stats.inventions[Tech::Pottery as usize..].iter().sum::<u32>();
         while found(&on) == 0 && on.month < 1200 {

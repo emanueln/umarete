@@ -1246,7 +1246,8 @@ mod tests {
     /// numbers are those that `--no-terrain --years 40` prints.
     #[test]
     fn switched_off_nothing_changes() {
-        for (seed, farming_tribes, fingerprint) in [(2, 0, 0xa1fe_7546), (2, 4, 0xdbcf_65a5)] {
+        // Taken again when crime came to be rarer; without crime they had not changed.
+        for (seed, farming_tribes, fingerprint) in [(2, 0, 0x0cd3_629a), (2, 4, 0x2da0_c173)] {
             let mut w = World::new(Config { years: 40, farming_tribes, ..Config::flat() }, seed);
             let untouched = w.terrain_rng.clone();
             w.run();

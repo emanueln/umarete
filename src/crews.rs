@@ -127,11 +127,14 @@ fn trust(world: &World, who: SimId, thief: SimId) -> f32 {
     trust
 }
 
-/// What makes someone ready to steal: want, greed, a grievance against those
+/// What makes someone ready to steal: real want, greed, a grievance against those
 /// above them, and having no good name to lose.
 pub fn readiness(world: &World, id: SimId) -> f32 {
+    ready(world, id, crime::desperation(world.sim(id).starvation))
+}
+
+fn ready(world: &World, id: SimId, want: f32) -> f32 {
     let s = world.sim(id);
-    let want = s.starvation.max(0.0);
     want / (1.0 + want) + crime::greed(s) + 0.2 * s.grievance.min(1.0) + 0.3 * s.infamy
 }
 
@@ -347,7 +350,8 @@ fn prowl(world: &mut World, t: usize) {
     if band.is_empty() {
         return;
     }
-    let ready = band.iter().map(|&id| readiness(world, id)).sum::<f32>() / band.len() as f32;
+    // With no neighbours to answer to, any hunger will do.
+    let ready = band.iter().map(|&id| ready(world, id, world.sim(id).starvation.max(0.0))).sum::<f32>() / band.len() as f32;
     if !world.rng.gen_bool((PROWL * ready).clamp(0.0, 1.0) as f64) {
         return;
     }

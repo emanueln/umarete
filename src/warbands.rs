@@ -1727,7 +1727,8 @@ mod tests {
         // in the place of food skill).
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
         // Again when intelligence came to count toward breakthroughs.
-        for (seed, farming_tribes, was) in [(11, 0, 0xc6c6_2b76), (5, 4, 0x65e6_9048)] {
+        // Taken again when crime came to be rarer; without crime they had not changed.
+        for (seed, farming_tribes, was) in [(11, 0, 0x4d41_1720), (5, 4, 0xde65_2b74)] {
             let mut w = World::new(Config { years: 40, farming_tribes, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::flat() }, seed);
             let fresh = w.warband_rng.clone();
             w.run();

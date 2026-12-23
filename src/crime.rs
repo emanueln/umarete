@@ -1,7 +1,7 @@
 //! Crime and judgement: theft here, violence in `violence`, and one bench for both.
 //!
-//! Nobody is born a thief. Hunger, their own or their children's, drives people
-//! to take food from someone's store, granary or ripening field; greed (ambition without generosity) to
+//! Nobody is born a thief, and most never steal. Real hunger, their own or their children's, drives people
+//! to take food from someone's store, granary or ripening field; greed (more ambition than generosity) to
 //! take a tool or garment they could use, or a few animals for a herd of their own. Loyalty, kinship and the fear of
 //! being caught hold them back.
 //!
@@ -34,9 +34,14 @@ use rand::seq::SliceRandom;
 
 /// Monthly chance that someone with the strongest motive and nothing to hold
 /// them back steals.
-const THEFT_RATE: f32 = 0.25;
+const THEFT_RATE: f32 = 0.10;
+/// Months of food someone can go short before they would steal over it.
+const ENDURED: f32 = 0.8;
 /// How strong greed is as a motive, next to starvation.
-const GREED: f32 = 0.3;
+const GREED: f32 = 0.4;
+/// Ambition times the lack of generosity, each 0 to 1, that is no more than
+/// anyone's. Someone middling in both, at 0.25, is not greedy.
+const ORDINARY: f32 = 0.3;
 /// People whose belongings a would-be thief knows about.
 const MARKS: usize = 4;
 /// Most food one thief carries off, in months of food.
@@ -313,9 +318,16 @@ pub(crate) fn answer_for_job(world: &mut World, adults: &[SimId], job: &Offence,
     None
 }
 
-/// Greed: ambition without generosity.
+/// Greed: ambition without generosity, beyond what is ordinary. Most people
+/// have none, and the worst have `GREED`.
 pub fn greed(s: &Sim) -> f32 {
-    GREED * s.t(Trait::Ambition) / 100.0 * (1.0 - s.t(Trait::Generosity) / 100.0)
+    let grasping = s.t(Trait::Ambition) / 100.0 * (1.0 - s.t(Trait::Generosity) / 100.0);
+    if grasping > ORDINARY { GREED * grasping } else { 0.0 }
+}
+
+/// The part of someone's hunger that would drive them to steal.
+pub fn desperation(hunger: f32) -> f32 {
+    (hunger - ENDURED).max(0.0)
 }
 
 /// The active tribe's place among mild (0), middling (1) and harsh (2) tribes.
@@ -364,7 +376,11 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
     let s = world.sim(id);
     let greed = greed(s);
     // Those with a crew steal food for gain too.
-    let (truly, hunger) = (hunger, if s.crew.is_some() { hunger.max(greed) } else { hunger });
+    let gain = if s.crew.is_some() { greed } else { 0.0 };
+    let desperate = desperation(hunger);
+    // The desperate take all they lack.
+    let (truly, hunger) = (hunger, if desperate > 0.0 { hunger.max(gain) } else { gain });
+    let want = desperate.max(gain);
     // Metal cuts for anyone, but nobody dreams of a blade that nobody has.
     let about = |a: Artifact| tech::knows(s.knows, a.tech()) || adults.iter().any(|&x| tech::has(&world.sim(x).goods, a));
     let coveted: Vec<Artifact> =
@@ -435,7 +451,7 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
             }
         }
     }
-    let mut drive = hunger / (1.0 + hunger);
+    let mut drive = want / (1.0 + want);
     if best.is_none() {
         drive = greed;
         for &x in known.iter().filter(|&&x| x != id && world.sim(x).alive) {
@@ -1066,6 +1082,27 @@ mod tests {
     }
 
     #[test]
+    fn only_the_greedy_or_desperate_steal() {
+        let (mut w, m) = world();
+        w.sim_mut(m[1]).store = 10.0;
+        w.sim_mut(m[1]).goods = [1; Artifact::COUNT];
+        w.sim_mut(m[0]).knows = !0;
+        let nature = |w: &mut World, ambition, generosity| {
+            w.sim_mut(m[0]).traits.set(Trait::Ambition, ambition);
+            w.sim_mut(m[0]).traits.set(Trait::Generosity, generosity);
+            greed(w.sim(m[0]))
+        };
+        assert_eq!(nature(&mut w, 50.0, 50.0), 0.0);
+        assert_eq!(chance(&mut w, &m), 0.0, "someone ordinary and well fed");
+        w.sim_mut(m[0]).starvation = ENDURED;
+        assert_eq!(chance(&mut w, &m), 0.0, "or only a little hungry");
+        w.sim_mut(m[0]).starvation = 0.0;
+        assert!(nature(&mut w, 70.0, 30.0) > 0.1);
+        assert!(chance(&mut w, &m) > 0.0, "the greedy want what others have");
+        assert!(nature(&mut w, 100.0, 0.0) <= GREED);
+    }
+
+    #[test]
     fn stolen_food_feeds_the_thief_then_their_children() {
         let (mut w, m) = world();
         let genome = w.sim(m[0]).genome.clone();
@@ -1230,7 +1267,9 @@ mod tests {
         steal(&mut w, &members, &offence);
         assert_eq!((w.sim(m[1]).herd[0], w.sim(m[0]).starvation), (37.0, 0.0));
         assert!((w.sim(m[0]).store - 0.3).abs() < 1e-5, "the rest is kept");
-        // One who eats well steals only to have a herd, and knowing how to keep it.
+        // One who eats well steals only out of greed, to have a herd, and knowing how to keep it.
+        w.sim_mut(m[0]).traits.set(Trait::Ambition, 70.0);
+        w.sim_mut(m[0]).traits.set(Trait::Generosity, 30.0);
         w.sim_mut(m[0]).brought = 0.5;
         assert!(temptation(&mut w, &[m[1]], &members, m[0]).is_none());
         w.sim_mut(m[0]).knows |= tech::with(&[tech::Tech::Husbandry]);

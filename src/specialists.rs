@@ -1949,7 +1949,8 @@ mod tests {
         // What these worlds came to before there were specialists (at 9265b89, inventing as rarely as now, with intelligence
         // in the place of food skill).
         // Taken again when intelligence came to count toward breakthroughs.
-        for (seed, was) in [(7, 0x82d4_6aad), (11, 0x8a62_02e4)] {
+        // Taken again when crime came to be rarer; without crime they had not changed.
+        for (seed, was) in [(7, 0xdb6b_5d29), (11, 0x53cd_814b)] {
             let mut w = World::new(Config { years: 40, ..before() }, seed);
             let mut fresh = w.specialist_rng.clone();
             w.run();

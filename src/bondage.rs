@@ -2830,7 +2830,8 @@ mod tests {
         // What these worlds came to before there was bondage (at 40f0efc, with intelligence
         // in the place of food skill), but for fighters joining their employer's warband.
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
-        for (seed, farming_tribes, was) in [(6, 0, 0x1032_cd27), (9, 4, 0xce38_658e)] {
+        // Taken again when crime came to be rarer; without crime they had not changed.
+        for (seed, farming_tribes, was) in [(6, 0, 0x52ea_6469), (9, 4, 0xa3d6_676d)] {
             let mut w = World::new(Config { years: 40, farming_tribes, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::flat() }, seed);
             let fresh = w.bondage_rng.clone();
             w.run();

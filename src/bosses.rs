@@ -17,6 +17,7 @@ use crate::culture;
 use crate::genes::Trait;
 use crate::sim::SimId;
 use crate::social;
+use crate::specialists;
 use crate::violence::{self, Cause, Grudge};
 use crate::warbands;
 use crate::world::{ChronicleKind, World, people, person};
@@ -28,8 +29,12 @@ const FOLLOWING: usize = 2;
 pub(crate) const GANG: usize = 20;
 /// Monthly chance that a head with every reason to orders a theft, and how
 /// much readier one is whose people have done it before.
-const ORDER: f32 = 0.5;
+const ORDER: f32 = 0.2;
 const HABIT: f32 = 2.0;
+/// How bad a grudge, or how hungry their people, before someone with neither
+/// greed nor a past as a thief would start a gang.
+const RESENTFUL: f32 = 0.5;
+const FAMISHED: f32 = 0.4;
 /// The same against a camp of another tribe.
 const ABROAD: f32 = 0.5;
 /// Added to the chance of being seen when the victim has been warned.
@@ -180,11 +185,31 @@ fn enforcer(world: &World, c: usize, target: SimId) -> Option<SimId> {
 
 /// How badly a head wants to send people out to steal, 0 to 1 a month.
 fn will(world: &World, boss: SimId, men: &[SimId]) -> f32 {
-    let s = world.sim(boss);
-    let hungry = men.iter().map(|&m| world.sim(m).starvation.clamp(0.0, 1.0)).sum::<f32>() / men.len().max(1) as f32;
-    let sore = s.grudges.iter().map(|g| g.weight).fold(0.0, f32::max);
     let habit = if gang_of(world, boss).is_some() { HABIT } else { 1.0 };
-    ORDER * habit * (crime::greed(s) + 0.3 * hungry + 0.2 * sore)
+    ORDER * habit * (crime::greed(world.sim(boss)) + 0.3 * hungry(world, men) + 0.2 * sorest(world, boss))
+}
+
+/// How hungry people are on average, 0 to 1.
+fn hungry(world: &World, men: &[SimId]) -> f32 {
+    men.iter().map(|&m| world.sim(m).starvation.clamp(0.0, 1.0)).sum::<f32>() / men.len().max(1) as f32
+}
+
+/// Someone's worst grudge.
+fn sorest(world: &World, id: SimId) -> f32 {
+    world.sim(id).grudges.iter().map(|g| g.weight).fold(0.0, f32::max)
+}
+
+/// Whether a head who runs no gang is the kind to start one: greedy, a thief
+/// already, bitter, or with hungry people to feed. Chiefs, priests and scribes
+/// live by their office, though a boss who comes to one keeps the gang.
+fn would_found(world: &World, boss: SimId, men: &[SimId]) -> bool {
+    let s = world.sim(boss);
+    // The active tribe is not among the others.
+    let chief = world.tribes.iter().chain([&world.tribe]).any(|t| t.chief == Some(boss));
+    if chief || specialists::is_priest(s) || specialists::is_scribe(s) {
+        return false;
+    }
+    crime::greed(s) > 0.0 || s.thefts > 0 || sorest(world, boss) >= RESENTFUL || hungry(world, men) >= FAMISHED
 }
 
 /// Whether someone is in a position to send others out: not laid up, and not
@@ -327,11 +352,11 @@ pub fn orders(world: &mut World, adults: &[SimId], members: &[SimId]) {
         }
         let below = followers(world, adults, boss);
         let men: Vec<SimId> = below.iter().copied().filter(|&m| camp::within_reach(world, boss, m)).collect();
-        if men.len() < FOLLOWING {
+        let gang = gang_of(world, boss);
+        if men.len() < FOLLOWING || gang.is_none() && !would_found(world, boss, &men) {
             continue;
         }
         // Everyone who keeps food, outside the boss's own network, and doesn't pay.
-        let gang = gang_of(world, boss);
         let marks: Vec<SimId> = adults
             .iter()
             .copied()
@@ -493,8 +518,11 @@ pub fn month(world: &mut World) {
                 continue;
             }
             let men: Vec<SimId> = followers(world, &adults, boss).into_iter().filter(|&m| camp::within_reach(world, boss, m)).collect();
+            if men.len() < FOLLOWING || gang_of(world, boss).is_none() && !would_found(world, boss, &men) {
+                continue;
+            }
             let chance = ABROAD * will(world, boss, &men);
-            if men.len() < FOLLOWING || !world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
+            if !world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
                 continue;
             }
             rob_abroad(world, t, boss, &men);
@@ -609,6 +637,68 @@ pub(crate) mod tests {
             assert!(w.stats.bosses.food > 0.0);
         }
         assert!(robbed > 20, "{robbed} of 60");
+    }
+
+    #[test]
+    fn only_the_grasping_or_driven_start_gangs_and_no_sitting_chief() {
+        let (mut w, m) = world(8, 1);
+        let men = m[1..5].to_vec();
+        assert!(would_found(&w, m[0], &men), "greed");
+        // The same person in office is not the kind, in the active tribe or out of it.
+        w.tribe.chief = Some(m[0]);
+        assert!(!would_found(&w, m[0], &men));
+        w.activate(0);
+        assert!(!would_found(&w, m[0], &men));
+        w.activate(0);
+        w.tribe.chief = None;
+        w.sim_mut(m[0]).role = Some(specialists::Role::Scribe);
+        assert!(!would_found(&w, m[0], &men));
+        w.sim_mut(m[0]).role = None;
+        // Someone ordinary needs a reason.
+        w.sim_mut(m[0]).traits.set(Trait::Ambition, 50.0);
+        w.sim_mut(m[0]).traits.set(Trait::Generosity, 50.0);
+        assert!(!would_found(&w, m[0], &men));
+        w.sim_mut(m[0]).thefts = 1;
+        assert!(would_found(&w, m[0], &men), "a thief already");
+        w.sim_mut(m[0]).thefts = 0;
+        for &x in &men {
+            w.sim_mut(x).starvation = FAMISHED;
+        }
+        assert!(would_found(&w, m[0], &men), "hungry people");
+        for &x in &men {
+            w.sim_mut(x).starvation = 0.0;
+        }
+        violence::resent(&mut w, m[0], m[7], 0.6, Cause::Robbed);
+        assert!(would_found(&w, m[0], &men), "a grudge");
+    }
+
+    #[test]
+    fn an_ordinary_chief_starts_no_gang_but_a_boss_who_becomes_chief_keeps_theirs() {
+        let months = |ordinary: bool, gang: bool| {
+            let (mut w, m) = world(8, 3);
+            if ordinary {
+                w.sim_mut(m[0]).traits.set(Trait::Ambition, 50.0);
+                w.sim_mut(m[0]).traits.set(Trait::Generosity, 50.0);
+            }
+            if gang {
+                enlist(&mut w, m[0], &m[1..5], 0.0);
+            }
+            w.tribe.chief = Some(m[0]);
+            for _ in 0..200 {
+                w.sim_mut(m[7]).store = 20.0;
+                // They bear no grudges and never go hungry.
+                for &x in &m {
+                    w.sim_mut(x).grudges.clear();
+                    w.sim_mut(x).starvation = 0.0;
+                }
+                orders(&mut w, &m, &m);
+            }
+            (gang_of(&w, m[0]).is_some(), w.stats.bosses.jobs)
+        };
+        assert_eq!(months(true, false), (false, 0));
+        assert_eq!(months(false, false), (false, 0), "nor does a greedy one");
+        let (kept, jobs) = months(false, true);
+        assert!(kept && jobs > 0, "{jobs} jobs");
     }
 
     #[test]

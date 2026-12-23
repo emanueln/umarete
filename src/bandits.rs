@@ -129,7 +129,7 @@ const CLEARED_RISK: f32 = 0.2;
 
 /// Monthly chance that a greedy boss nearby offers shelter, and that an
 /// ambitious one fights for the road; and the boss's share.
-const SHELTER: f32 = 0.20;
+const SHELTER: f32 = 0.35;
 const TURF: f32 = 0.03;
 const CUT: f32 = 0.2;
 const KILLED: f64 = 0.4;
