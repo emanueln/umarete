@@ -31,8 +31,7 @@ a.p,a.t{color:inherit;text-decoration-color:var(--rule);text-decoration-thicknes
 .key{display:flex;flex-wrap:wrap;gap:6px 22px;padding-top:12px;font-size:15px;color:var(--mute)}.key span{display:flex;align-items:center;gap:8px}.key b{color:var(--ink);font-weight:600}
 /* the land */
 .land{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);margin-top:22px;align-items:start}
-#map{width:100%;aspect-ratio:1;display:block;max-width:620px}#map rect{shape-rendering:crispEdges}#map text{font:700 .52px "Barlow Condensed","Arial Narrow",sans-serif;fill:var(--on);text-anchor:middle;pointer-events:none}#map line{stroke:var(--bg);stroke-width:.09;stroke-linecap:square}
-#map [data-t]{cursor:pointer}
+#map{width:100%;aspect-ratio:1;display:block;max-width:620px}#map{cursor:pointer}
 .scrub{display:flex;gap:14px;align-items:center;max-width:620px;margin-top:14px}.scrub input{flex:1;accent-color:var(--ink);height:44px}
 .btn{background:var(--ink);color:var(--bg);border:0;border-radius:4px;min-height:44px;padding:0 18px;font-weight:600}
 #roster{list-style:none;margin:14px 0 0;padding:0}#roster li{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 3em;gap:4px 12px;align-items:center;padding:7px 0;border-top:1px solid var(--rule)}
@@ -71,7 +70,7 @@ details{color:var(--mute);font-size:15px}summary{cursor:pointer;color:var(--bloo
 <div id="river" role="img" aria-label="Population of every people through time"><div id="tip"></div></div>
 <div class="in key" id="key"></div>
 <section id="land"><div class="in"><h2 id="when"></h2><p class="note">Drag along the chart above or the slider below to move through time. Every people and person has a page of their own: click a name.</p>
-<div class="land"><div><svg id="map" role="img" aria-label="Who held which land"></svg><div class="scrub"><button class="btn" id="play">Play</button><input type="range" id="year" min="1" aria-label="Year"></div></div><div><h3 id="count"></h3><ol id="roster"></ol></div></div></div></section>
+<div class="land"><div><canvas id="map" role="img" aria-label="Map of who held which land"></canvas><div class="scrub"><button class="btn" id="play">Play</button><input type="range" id="year" min="1" aria-label="Year"></div></div><div><h3 id="count"></h3><ol id="roster"></ol></div></div></div></section>
 <section id="annals"><div class="in"><h2>The annals</h2>
 <div class="tools"><div class="seg" id="level"><button data-l="3">Turning points</button><button data-l="2">Tribal affairs</button><button data-l="0">Everything</button></div>
 <select id="kind" aria-label="Kind of event"><option value="">All matters</option></select><select id="tribe" aria-label="People"><option value="">All peoples</option></select><input id="q" type="search" placeholder="Search a name or a word" aria-label="Search the annals"></div>
@@ -80,6 +79,9 @@ details{color:var(--mute);font-size:15px}summary{cursor:pointer;color:var(--bloo
 <section id="lives"><div class="in"><h2>Lives that stood out</h2><div id="records"></div></div></section>
 <section id="peoples"><div class="in"><h2>All the peoples</h2><p class="note">Each bar is a people's life, from the split that made it to its end. A people that split off is set in under the one it left.</p><div id="tree"></div></div></section>
 <aside id="who" hidden tabindex="-1" aria-label="Details"></aside>
+<script>
+/*MAP*/
+</script>
 <script>{
 const D=/*DATA*/null;
 const $=i=>document.getElementById(i),yr=m=>Math.max(0,Math.floor(m/12)),E=D.months/12,NY=D.borders.length;
@@ -138,43 +140,19 @@ const yearAt=e=>Math.min(NY,Math.max(1,Math.round((e.clientX-svg.getBoundingClie
 
 // The map, rebuilt from what changed each year.
 const grids=[];{let g=D.fertility.map(()=>-1);for(const b of D.borders){g=[...g];for(let i=0;i<b.length;i+=2)g[b[i]]=b[i+1];grids.push(g)}}
-const S=D.side,fmax=Math.max(...D.fertility);$('map').setAttribute('viewBox',`0 0 ${S} ${S}`);
-function map(){const g=grids[Y-1];if(!g)return;let o='',l='';const at=new Map;
- g.forEach((t,c)=>{const cx=c%S,cy=c/S|0;o+=t<0?`<rect x="${cx}" y="${cy}" width="1.01" height="1.01" fill="color-mix(in oklab,var(--mute) ${Math.round(8+22*D.fertility[c]/fmax)}%,var(--bg))"/>`:`<rect data-t="${t}" x="${cx}" y="${cy}" width="1.01" height="1.01" fill="${T.get(t).c}"${picked!=null&&picked!==t?' opacity=".35"':''}/>`;
-  if(t>=0){const a=at.get(t)||[];a.push([cx,cy]);at.set(t,a)}
-  if(cx<S-1&&g[c+1]!==t)l+=`<line x1="${cx+1}" x2="${cx+1}" y1="${cy}" y2="${cy+1}"/>`;if(cy<S-1&&g[c+S]!==t)l+=`<line x1="${cx}" x2="${cx+1}" y1="${cy+1}" y2="${cy+1}"/>`});
- // Name a people across its longest run of land that the word fits on.
- for(const [t,cells] of at){const n=T.get(t).name,need=n.length*.235+.2,own=new Set(cells.map(([a,b])=>a+b*S));let best=null;for(const [a,b] of cells){if(a&&own.has(a-1+b*S))continue;let e=a;while(e<S&&own.has(e+b*S))e++;const mid=cells.reduce((s,c)=>s+c[1],0)/cells.length,score=(e-a)-Math.abs(b-mid)*.3;if(e-a>=need&&(!best||score>best.s))best={s:score,x:(a+e)/2,y:b}}
-  if(best)l+=`<text x="${best.x}" y="${best.y+.68}">${esc(n)}</text>`}
- $('map').innerHTML=o+l}
-$('map').onclick=e=>{const t=e.target.dataset.t;if(t)location.hash='t-'+t};
+const cv=$('map'),land={seed:D.seed,side:D.side,hex:false,land:D.fertility};
 /*HEX*/
-// A map of hexes: pointy side up, odd rows half a hex to the right, and side i of
-// a hex runs from corner i to the next, numbered as in land.rs.
-if(D.hex){const R=1/Math.sqrt(3),ROW=Math.sqrt(3)/2,N=S*S,WIDE=S+.5,TALL=(S-1)*ROW+2*R,km=D.parcel_meters/1000;
- const EVEN=[[0,-1],[1,0],[0,1],[-1,1],[-1,0],[-1,-1]],ODD=[[1,-1],[1,0],[1,1],[0,1],[-1,0],[0,-1]];
- const across=(c,i)=>{const r=c/S|0,[dx,dy]=(r%2?ODD:EVEN)[i],x=c%S+dx,y=r+dy;return x>=0&&y>=0&&x<S&&y<S?y*S+x:-1};
- const mid=c=>{const r=c/S|0;return [c%S+.5+.5*(r%2),R+r*ROW]},CORNERS=[[0,-R],[.5,-R/2],[.5,R/2],[0,R],[-.5,R/2],[-.5,-R/2]];
- const corners=c=>{const [x,y]=mid(c);return CORNERS.map(([a,b])=>[+(x+a).toFixed(3),+(y+b).toFixed(3)])},edge=(c,i)=>{const p=corners(c);return `M${p[i]}L${p[(i+1)%6]}`};
- const BIOME=['#b9c27c','#5c8752','#a89762','#8c8a86','#ddc58a','#3f6f9f'];
- const ground=Array.from({length:N},(_,c)=>{const t=D.terrain[c],fill=t?BIOME[t]:`color-mix(in oklab,#8fae58 ${Math.round(100*D.fertility[c]/fmax)}%,#d5c690)`;return `<polygon points="${corners(c).join(' ')}" fill="${fill}" stroke="${fill}" stroke-width=".03"/>`}).join('');
- let rivers='';D.rivers.forEach((m,c)=>{for(let i=0;i<6;i++)if(m>>i&1&&!(across(c,i)>=0&&across(c,i)<c))rivers+=edge(c,i)});
- const line=(d,col,w)=>`<path d="${d}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" pointer-events="none"/>`;
- // Two equal lengths, a round number of kilometres, at most a quarter of the map.
- let far=1;{const most=WIDE*km/8;for(let p=1;p<=most;p*=10)for(const k of [1,2,5])if(k*p<=most)far=k*p}
- const bar=()=>{const w=far/km,y=TALL+.35,say=(x,s)=>`<text x="${x}" y="${y+.85}" style="fill:var(--ink)">${s}</text>`;
-  return [0,1].map(i=>`<rect x="${.5+i*w}" y="${y}" width="${w}" height=".2" style="fill:var(${i?'--bg':'--ink'});stroke:var(--ink);stroke-width:.04"/>`).join('')+say(.5,0)+say(.5+w,far)+say(.5+2*w,`${2*far} km`)};
- $('map').setAttribute('viewBox',`-.05 -.05 ${WIDE+.1} ${TALL+1.45}`);
- map=()=>{const g=grids[Y-1];if(!g)return;let o='',borders='',names='';const at=new Map;
-  g.forEach((t,c)=>{if(t<0||D.terrain[c]===5)return;o+=`<polygon data-t="${t}" points="${corners(c).join(' ')}" fill="${T.get(t).c}" fill-opacity="${picked==null?.6:picked===t?.85:.2}"/>`;
-   (at.get(t)||at.set(t,[]).get(t)).push(c);
-   for(let i=0;i<6;i++){const n=across(c,i);if(n<0||g[n]!==t&&(g[n]<0||n>c))borders+=edge(c,i)}});
-  // Name a people across its longest run of land that the word fits on.
-  for(const [t,cells] of at){const n=T.get(t).name,need=n.length*.235+.2,own=new Set(cells),mean=cells.reduce((s,c)=>s+(c/S|0),0)/cells.length;let best=null;
-   for(const c of cells){const x=c%S;if(x&&own.has(c-1))continue;let e=x;while(e<S&&own.has(c-x+e))e++;const score=e-x-Math.abs((c/S|0)-mean)*.3;if(e-x>=need&&(!best||score>best.score))best={score,x:(mid(c)[0]+mid(c-x+e-1)[0])/2,y:mid(c)[1]+.18}}
-   if(best)names+=`<text x="${best.x}" y="${best.y}" style="paint-order:stroke;stroke:#fff;stroke-width:.14px;fill:#17191c">${esc(n)}</text>`}
-  $('map').innerHTML=ground+o+line(rivers,'#3c7eb8',.17)+line(borders,'#23211b',.08)+names+bar()}}
+if(D.hex)Object.assign(land,{hex:true,parcel_meters:D.parcel_meters,terrain:D.terrain,rivers:D.rivers});
 /*END HEX*/
+// The colours of the chart, as a canvas can use them: worked out by the page, and again when it turns dark or light.
+const probe=document.body.appendChild(document.createElement('i'));probe.hidden=true;let solid=new Map;const pigment=t=>{let c=solid.get(t.id);if(!c){probe.style.color=T.get(t.id).c;solid.set(t.id,c=getComputedStyle(probe).color)}return c};
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{solid=new Map;map(true)});
+let view=null,drawn=0,due=0,anew=false;
+function map(force){anew||=force===true;if(due)return;due=requestAnimationFrame(()=>{due=0;const force=anew;anew=false;const owner=grids[Y-1];if(!owner)return;
+ if(drawn!==Y||!view){drawn=Y;view={...land,owner,tribes:D.tribes.filter(t=>popAt(t,Y)>0||owner.includes(t.id)).map(t=>({id:t.id,name:t.name,people:popAt(t,Y)}))}}
+ if(atlas.fit(cv)&&atlas(cv.getContext('2d'),view,{picked,colour:pigment,force}))map()})}
+atlas.hold(cv,{scrolls:true,changed:map,pick:c=>{const t=c<0?-1:grids[Y-1]?.[c];if(t>=0)location.hash='t-'+t}});
+new ResizeObserver(()=>map(true)).observe(cv);
 function go(y){Y=y;cursor();map();$('year').value=y;$('year').setAttribute('aria-valuetext','Year '+y);$('when').textContent=`The land in year ${y}`;
  const here=D.tribes.map(t=>[t,popAt(t,y)]).filter(a=>a[1]>0).sort((a,b)=>b[1]-a[1]),m=Math.max(1,here[0]?.[1]||1);
  $('count').textContent=here.length?`${some(total(y),'person','people')} in ${some(here.length,'people','peoples')}`:'Nobody';

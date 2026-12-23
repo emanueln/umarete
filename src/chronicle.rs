@@ -12,6 +12,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 const PAGE: &str = include_str!("chronicle.html");
+/// The drawing of the map, which the live view shares, and where it goes in the page.
+const MAP: (&str, &str) = ("/*MAP*/", include_str!("map.js"));
 /// Where the data goes in the page.
 const SLOT: &str = "/*DATA*/null";
 /// How many of the most violent and most fruitful people the page knows about,
@@ -33,7 +35,7 @@ fn render(world: &World) -> String {
     {
         page.replace_range(from..to + HEX.1.len(), "");
     }
-    page.replacen(SLOT, &data(world), 1)
+    page.replacen(MAP.0, MAP.1, 1).replacen(SLOT, &data(world), 1)
 }
 
 /// The lie of a land of hexes, as more fields of the data. Plain squares add none.
@@ -284,7 +286,7 @@ mod tests {
         w.kill_by(dead, DeathCause::Violence, Some(killer), None);
         assert_eq!(mentioned(&w.chronicle.last().expect("a death").text).collect::<Vec<_>>(), [killer, dead]);
         let page = render(&w);
-        assert!(!page.contains(SLOT));
+        assert!(!page.contains(SLOT) && !page.contains(MAP.0) && page.contains(MAP.1));
         assert_eq!(page.matches("</script>").count(), PAGE.matches("</script>").count());
         let d = data(&w);
         assert!(d.contains(&format!("{} killed {}", person(killer), person(dead))));
