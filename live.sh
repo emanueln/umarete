@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 cargo build --release --lib --target wasm32-unknown-unknown
 out=target/live.html
 {
-    sed '/\/\*WASM\*\//,$d' src/live.html
+    sed -e '/\/\*WASM\*\//,$d' -e '/^\/\*MAP\*\/$/{r src/map.js' -e 'd}' src/live.html
     printf 'const WASM="'
     base64 < target/wasm32-unknown-unknown/release/umarete.wasm | tr -d '\n'
     printf '";\n'

@@ -14,6 +14,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 const PAGE: &str = include_str!("live.html");
+/// The drawing of the map, and where it goes in the page.
+const MAP: (&str, &str) = ("/*MAP*/", include_str!("map.js"));
 /// Where the data goes in the page. Without any it runs a world of its own.
 const SLOT: &str = "/*DATA*/null";
 /// How many of the most violent and most fruitful people the page knows about,
@@ -28,7 +30,7 @@ pub fn write(world: &World, path: &Path) -> std::io::Result<()> {
 /// events and the years, which the history has).
 fn render(world: &World) -> String {
     let end = crate::live::view(world, world.chronicle.len(), world.stats.yearly.len());
-    PAGE.replacen(SLOT, &format!("{{\"chronicle\":{},\"view\":{end}}}", data(world)), 1)
+    PAGE.replacen(MAP.0, MAP.1, 1).replacen(SLOT, &format!("{{\"chronicle\":{},\"view\":{end}}}", data(world)), 1)
 }
 
 /// The lie of a land of hexes, as more fields of the data. Plain squares add none.
@@ -288,7 +290,7 @@ mod tests {
         w.kill_by(dead, DeathCause::Violence, Some(killer), None);
         assert_eq!(mentioned(&w.chronicle.last().expect("a death").text).collect::<Vec<_>>(), [killer, dead]);
         let page = render(&w);
-        assert!(!page.contains(SLOT));
+        assert!(!page.contains(SLOT) && !page.contains(MAP.0) && page.contains(MAP.1));
         assert_eq!(page.matches("</script>").count(), PAGE.matches("</script>").count());
         let d = data(&w);
         assert!(d.contains(&format!("{} killed {}", person(killer), person(dead))));

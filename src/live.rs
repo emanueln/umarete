@@ -202,7 +202,8 @@ fn tribe(world: &World, t: &Tribe) -> String {
         or_null(held_rank.map(|h| format!("{h:.2}"))),
         or_null(order.map(text)),
         text(tongue),
-        or_null(faith),
+        // Its faith, as `[id, who first held it]`, for the map of faiths.
+        or_null(info.map(|i| format!("[{},{}]", i.id, text(world.lineage.iter().find(|b| b.id == i.tribe).map_or("outcasts", |b| &b.name))))),
         t.chiefdom,
         or_null((world.cfg.tech_eras && t.outcast.is_none()).then(|| text(t.era.name()))),
         // Who had the law written down, and when.
@@ -793,9 +794,11 @@ mod tests {
                 let (taboo, tenets) = (text(info.taboo.name()), text(&belief::describe_tenets(info)));
                 let told = format!("\"priests\":1,\"monuments\":2,\"taboo\":{taboo},\"tenets\":{tenets},");
                 assert!(shown.contains(&told), "{shown}");
+                assert!(shown.contains(&format!("\"faith\":[{faith},{}],", text(&w.lineage[0].name))), "{shown}");
                 assert!(v.contains("\"monuments\":[[0,100],[1,46]],\"groves\":[2],"), "{v}");
             } else {
                 assert!(shown.contains("\"monuments\":0,\"taboo\":null,\"tenets\":null,"), "{shown}");
+                assert!(shown.contains("\"faith\":null,"), "{shown}");
                 assert!(v.contains("\"monuments\":[],\"groves\":[],"), "{v}");
             }
         }

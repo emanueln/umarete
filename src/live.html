@@ -50,7 +50,7 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 .bars button{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 3em;gap:12px;align-items:center}.bars b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bars i{display:block;height:9px;border-radius:0 3px 3px 0;min-width:3px}.bars button>span{text-align:right;font-size:14px;color:var(--ink)}
 .year{display:grid;grid-template-columns:2.8em minmax(0,1fr);gap:12px;padding:4px 0}.year time{color:var(--red);text-align:right;font-size:13px;line-height:1.85}.year.r3{font-weight:600}.year button{font:inherit;border:0;background:none;padding:0;text-align:left;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-decoration-thickness:1px;text-underline-offset:3px}.year button:hover{text-decoration-color:currentColor}
 .tag{font:600 12px var(--sans);border:1px solid var(--rule);border-radius:3px;padding:0 6px;margin-left:6px;white-space:nowrap}
-#key h3{font-size:16px;font-style:italic;margin:14px 0 4px}#key ul{columns:16em auto;column-gap:24px}#key li{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;padding:4px 0;break-inside:avoid;font-size:15px;line-height:1.35}#key svg{width:26px;height:26px}#key small{display:block;color:var(--mute);font:13px/1.4 var(--sans)}#key>p{color:var(--mute);font-size:15px}
+#key h3{font-size:16px;font-style:italic;margin:14px 0 4px}#key ul{columns:16em auto;column-gap:24px}#key li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;padding:4px 0;break-inside:avoid;font-size:15px;line-height:1.35}#key svg,#key canvas{width:32px;height:32px}#key small{display:block;color:var(--mute);font:13px/1.4 var(--sans)}#key>p{color:var(--mute);font-size:15px}
 #foot{color:var(--mute);font:13px/1.5 var(--sans);margin-top:22px}
 /* time, below both */
 #time{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px 20px;align-items:center;padding:9px 20px;border-top:1px solid var(--rule)}
@@ -135,6 +135,9 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 <div id="line"><svg id="pop" aria-hidden="true" preserveAspectRatio="none"></svg><input type="range" id="at" min="1" max="1" value="1" aria-label="Year"><i id="hand"></i></div>
 <div id="clock"></div></footer>
 <p id="heard" class="sr" aria-live="polite"></p>
+<script>
+/*MAP*/
+</script>
 <script id="worker" type="text/plain">
 let x,events=0,years=0,month=0;const dec=new TextDecoder();
 const read=n=>new Uint8Array(x.memory.buffer,x.live_text(),n);
@@ -160,44 +163,30 @@ const recall=(k,d)=>{try{return JSON.parse(localStorage['umarete.'+k])??d}catch{
 /* Months a second, and years a second when the past is played; the last goes as fast as it can. */
 const SPEEDS=[['Slow',2],['1 year/s',12],['5 years/s',60],['Fastest',0]],PAST=[.5,1,5,30];
 const WAYS=['hunting','gathering','farming','herding'];
-const ROOTS=[[47,111,179],[224,99,45],[20,140,110],[190,60,140]];
-/* A people's colour: the hue of the founding people it comes from, or what a layer of the map paints it with. */
-const colour=(t,a=1)=>{if(t.tint)return `rgba(${t.tint.join()},${a<1?Math.min(1,a*2.1):1})`;if(t.outcast)return `rgba(120,116,108,${a})`;const f=[0,.34,-.28,.55,.17,-.45][t.shade%6],m=f>0?255:0,k=Math.abs(f);return `rgba(${ROOTS[t.root%4].map(c=>Math.round(c+(m-c)*k)).join()},${a})`};
-/* The latest view of the world is `now`; `w` is the one being looked at, now or in a year gone by, and `v` the same with only the layers that are on, for the map to draw. `Y` is the year looked back at, or null; `D` is the chronicle, once it has been asked for. */
-let now=null,w=null,v=null,Y=null,D=null,tab='map';
+/* A people's colour, in the lists as on the map. */
+const colour=atlas.colour;
+/* The latest view of the world is `now`; `w` is the one being looked at, now or in a year gone by, `Y` is the year looked back at, or null; `D` is the chronicle, once it has been asked for. */
+let now=null,w=null,Y=null,D=null,tab='map';
 /* What is picked, for both views: a people, a parcel, a gang, a person, an entry in the annals. */
 let picked=null,cell=null,gang=null,person=null,entry=null;
-let log=[],heard=0,pops=[],playing=false,speed=SPEEDS[recall('speed',LIVE?0:2)]?recall('speed',LIVE?0:2):0,busy=true,owed=0,frac=0,last=0,tag=0,places=new Map(),fights=[],heists=[],strikes=[],struck=new Set(),robbed=new Map(),met=new Map(),said=[],newsUntil=0;
+let log=[],heard=0,pops=[],playing=false,speed=SPEEDS[recall('speed',LIVE?0:2)]?recall('speed',LIVE?0:2):0,busy=true,owed=0,frac=0,last=0,tag=0,fights=[],heists=[],strikes=[],struck=new Set(),robbed=new Map(),met=new Map(),said=[],newsUntil=0;
 /* a year is counted from 1, everywhere */
 const yr=m=>Math.floor(m/12)+1,ends=()=>Math.max(1,Math.ceil(now.month/12)),past=()=>Y!=null&&!!D&&D.borders.length>=Y;
 
-/* THE LAYERS OF THE MAP. `layers` is what the reader has switched on, and goes to the map drawing as it is. Three of them paint each people's land by something other than who they are, so only one of those is on at a time. */
-const LAYERS=[['terrain','Terrain'],['politics','Politics'],['faiths','Faiths'],['tongues','Tongues'],['trade','Trade & Roads'],['density','Population Density']],PAINTS=['faiths','tongues','density'];
-const layers={terrain:true,politics:true,faiths:false,tongues:false,trade:true,density:false,...recall('layers',{})};
-const CROWD=[.03,.1,.3,1,3],HEAT=[[250,236,190],[246,205,132],[236,160,86],[213,105,66],[163,54,58],[96,24,52]];
-const HUES=[[196,72,52],[52,112,176],[222,164,40],[62,138,86],[136,84,164],[36,156,160],[214,118,160],[126,96,60],[108,122,42],[84,88,120],[240,128,64],[150,190,220]];let hues=new Map();
-const hue=k=>{if(!hues.has(k))hues.set(k,HUES[hues.size%HUES.length]);return hues.get(k)};
-const crowded=n=>{const i=CROWD.findIndex(x=>n<x);return i<0?CROWD.length:i};
-const holds=(x,t)=>x.owner.reduce((n,o)=>n+(o===t.id),0);
-/* why a people is painted as it is on this layer: a word for the key, and a colour */
-const painted=(k,t,x)=>{if(k==='density'){const n=holds(x,t);return n?['',HEAT[crowded(t.people/(n*x.parcel_km2))]]:null}
- const id=k==='faiths'?t.faith:t.tongue;return id?[k==='faiths'?faithTold(t):t.tongue,hue(k+id),id]:null};
+/* THE LAYERS OF THE MAP. `layers` is what the reader has switched on, and goes to the map drawing as it is. Two of them wash the land in colours that say something other than whose it is, so only one of those is on at a time. */
+const WASH=['faiths','tongues'];
+const layers={...atlas.SHOWN,...recall('layers',{})};
 const faithTold=t=>t.taboo==='sacred groves'?'Keeps sacred groves':`Leaves ${t.taboo} alone`;
-function lens(x){const o={...x},none=k=>k.forEach(k=>o[k]=[]),paint=PAINTS.find(k=>layers[k]);
- if(!layers.terrain){o.terrain=x.terrain.map(t=>t===5?5:0);o.land=x.land.map(()=>1);none(['steppe','mines','drought','disasters']);o.dim=0}
- if(!layers.trade){none(['roads','routes','markets','fleet','guilds','hideouts','aqueducts']);o.bridges=x.bridges.map(()=>0);o.mills=x.mills.map(()=>0)}
- if(!layers.politics){none(['rule','sieges','warbands','noble_houses','chariot_camps','gangs']);if(!paint)o.owner=x.owner.map(()=>-1)}
- if(paint||!layers.politics)o.tribes=x.tribes.map(t=>({...t,...(paint&&{tint:painted(paint,t,x)?.[1]||[150,148,140]}),...(!layers.politics&&{name:'',lord:null})}));
- return o}
 /* What the colours stand for, when they don't stand for peoples. */
-function tints(){const k=PAINTS.find(k=>layers[k]);$('tints').hidden=!k||!w;if(!k||!w)return;const chip=(c,s)=>`<span><i class="dot" style="--c:rgb(${c})"></i>${s}</span>`;
- if(k==='density')return put($('tints'),'<span>People to a km²:</span>'+HEAT.map((c,i)=>chip(c,i===0?`under ${CROWD[0]}`:i===CROWD.length?`${CROWD[i-1]} and more`:`${CROWD[i-1]} to ${CROWD[i]}`)).join(''));
- if(past())return put($('tints'),`<span>${k==='faiths'?'What a people believed':'What a people spoke'} is only known for the present.</span>`);
- const by=new Map();for(const t of w.tribes.filter(t=>!t.outcast)){const p=painted(k,t,w);if(p){const e=by.get(p[2])||[p,[]];by.set(p[2],e);e[1].push(esc(t.name))}}
- put($('tints'),[...by.values()].map(([p,l])=>chip(p[1],`${esc(p[0])}: ${l.join(', ')}`)).join('')||'<span>Nobody here has any to show.</span>')}
-function switches(){$('layers').innerHTML=LAYERS.map(([k,n])=>`<button data-layer="${k}" aria-pressed="${!!layers[k]}">${esc(n)}</button>`).join('')}
-$('layers').onclick=e=>{const k=e.target.closest('[data-layer]')?.dataset.layer;if(!k)return;layers[k]=!layers[k];if(layers[k]&&PAINTS.includes(k))for(const o of PAINTS)if(o!==k)layers[o]=false;keep('layers',layers);
- for(const b of $('layers').children)b.setAttribute('aria-pressed',!!layers[b.dataset.layer]);baked='';render()};
+function tints(){const k=WASH.find(k=>layers[k]);$('tints').hidden=!w||!k&&!layers.density;if($('tints').hidden)return;const said=[];
+ if(layers.density)said.push(past()?'<span>Where people lived is only known for the present.</span>':'<span><i class="dot" style="--c:#5c100a"></i>Two people</span>');
+ if(k&&past())said.push(`<span>${k==='faiths'?'What a people believed':'What a people spoke'} is only known for the present.</span>`);
+ else if(k){const by=new Map(),of=new Map(atlas.key(w,k).map(([n,c,id])=>[id,[n,c]]));for(const t of w.tribes.filter(t=>!t.outcast)){const id=k==='faiths'?t.faith?.[0]:t.tongue;if(!of.has(id))continue;const e=by.get(id)||[k==='faiths'?faithTold(t):t.tongue,[]];by.set(id,e);e[1].push(esc(t.name))}
+  said.push([...by].map(([id,[told,l]])=>`<span><i class="dot" style="--c:${of.get(id)[1]}"></i>${esc(told)}: ${l.join(', ')}</span>`).join('')||'<span>Nobody here has any to show.</span>')}
+ put($('tints'),said.join(''))}
+function switches(){$('layers').innerHTML=atlas.LAYERS.map(([k,n])=>`<button data-layer="${k}" aria-pressed="${!!layers[k]}">${esc(n)}</button>`).join('')}
+$('layers').onclick=e=>{const k=e.target.closest('[data-layer]')?.dataset.layer;if(!k)return;layers[k]=!layers[k];if(layers[k]&&WASH.includes(k))for(const o of WASH)if(o!==k)layers[o]=false;keep('layers',layers);
+ for(const b of $('layers').children)b.setAttribute('aria-pressed',!!layers[b.dataset.layer]);render()};
 
 /* THE WORLD. It runs in a worker; a finished history has none. */
 const worker=LIVE&&new Worker(URL.createObjectURL(new Blob([$('worker').textContent],{type:'text/javascript'})));
@@ -221,7 +210,7 @@ const ask=m=>{busy=true;worker.postMessage({...m,tag})};
 let waiting=[];
 function want(then,years){if(!LIVE||D&&(years?D.borders.length>=years:D.months===now?.month))return then();waiting.push(then);if(waiting.length===1)worker.postMessage({chronicle:true,tag})}
 let wasm=LIVE?Uint8Array.from(atob(WASM),c=>c.charCodeAt(0)).buffer:null,world='',founders=[0,0];
-function begin(seed,start){tag++;world=seed;founders=start;now=w=v=Y=D=null;log=[];heard=0;pops=[];waiting=[];picked=cell=gang=person=entry=null;hues=new Map();places.clear();met.clear();fights=[];heists=[];strikes=[];struck.clear();robbed.clear();$('news').hidden=true;owed=frac=0;$('seed').value=seed;$('start').value=start.join();$('mark').textContent=`World ${seed}`;document.title=`World ${seed}: a living world`;$('wait').hidden=false;$('wait').textContent='Waking the world…';$('card').hidden=true;ask({seed:String(seed),farming:start[0],herding:start[1],wasm,months:1});wasm=null;address();if(tab==='chronicle')want(tell)}
+function begin(seed,start){tag++;world=seed;founders=start;now=w=Y=D=null;log=[];heard=0;pops=[];waiting=[];picked=cell=gang=person=entry=null;met.clear();fights=[];heists=[];strikes=[];struck.clear();robbed.clear();$('news').hidden=true;owed=frac=0;$('seed').value=seed;$('start').value=start.join();$('mark').textContent=`World ${seed}`;document.title=`World ${seed}: a living world`;$('wait').hidden=false;$('wait').textContent='Waking the world…';$('card').hidden=true;ask({seed:String(seed),farming:start[0],herding:start[1],wasm,months:1});wasm=null;address();if(tab==='chronicle')want(tell)}
 /* Put something on the page only when it changed, so that nothing is swapped out under a click, and keep the focus where it was. */
 const laid=new WeakMap();
 function put(el,html){if(laid.get(el)===html)return;laid.set(el,html);const f=el.contains(document.activeElement)&&document.activeElement,key=f&&[...f.attributes].filter(a=>a.name.startsWith('data-')&&a.name!=='data-on').map(a=>`[${a.name}="${CSS.escape(a.value)}"]`).join('');el.innerHTML=html;if(key)el.querySelector(key)?.focus({preventScroll:true})}
@@ -234,244 +223,20 @@ function press(el,what,then){let down=null;
  el.addEventListener('click',e=>{const b=e.target.closest(what);if(!b)return;if(b.tagName==='SUMMARY')e.preventDefault();if(e.detail===0&&!e.pointerType)then(b)})}
 
 /* the map */
-const cv=$('map'),g=cv.getContext('2d'),land=document.createElement('canvas'),water=document.createElement('canvas');
-/* The shape of the map, hexes or squares: hexes stand pointy side up with the odd rows half a hex to the right, and side i of a parcel runs from corner i to the next and faces neighbour i, as in land.rs. u is the width of a parcel. */
-const EVEN=[[0,-1],[1,0],[0,1],[-1,1],[-1,0],[-1,-1]],ODD=[[1,-1],[1,0],[1,1],[0,1],[-1,0],[0,-1]],SQUARE=[[0,-1],[1,0],[0,1],[-1,0]];
-function geometry(S,hex,u=1){const R=u/Math.sqrt(3),row=u*Math.sqrt(3)/2,h=u/2;
- const shape=hex?[[0,-R],[h,-R/2],[h,R/2],[0,R],[-h,R/2],[-h,-R/2]]:[[-h,-h],[h,-h],[h,h],[-h,h]];
- const mid=c=>{const x=c%S,y=Math.floor(c/S);return hex?[(x+.5+.5*(y%2))*u,R+y*row]:[(x+.5)*u,(y+.5)*u]};
- const corners=(c,k=1)=>{const [x,y]=mid(c);return shape.map(([a,b])=>[x+a*k,y+b*k])};
- const across=(c,i)=>{const r=Math.floor(c/S),[dx,dy]=(hex?r%2?ODD:EVEN:SQUARE)[i],x=c%S+dx,y=r+dy;return x>=0&&y>=0&&x<S&&y<S?y*S+x:-1};
- const edge=(c,i,k)=>{const p=corners(c,k);return [p[i],p[(i+1)%p.length]]};
- const path=(ctx,c,k=1)=>{ctx.beginPath();for(const [x,y] of corners(c,k))ctx.lineTo(x,y);ctx.closePath()};
- /* the parcel under a point, or -1 */
- const at=(X,Y)=>{for(let c=0;c<S*S;c++){const [x,y]=mid(c),dx=Math.abs(X-x),dy=Math.abs(Y-y);if(dx<=h&&dy<=(hex?R-dx/Math.sqrt(3):h))return c}return -1};
- return {u,hex,sides:shape.length,mid,corners,across,edge,path,at,w:hex?(S+.5)*u:S*u,h:hex?(S-1)*row+2*R:S*u}}
-let G=null,origin=[0,0],baked='';
-const parcelAt=e=>{const r=cv.getBoundingClientRect(),d=Math.min(r.width,r.height),k=cv.width/d;return G.at((e.clientX-r.left-(r.width-d)/2)*k-origin[0],(e.clientY-r.top-(r.height-d)/2)*k-origin[1])};
-/* Camps glide to where they are now; the eldest tells which is which. */
-function move(){const next=new Map(),unit=geometry(v.side,v.hex);for(const t of v.tribes)for(const [c,n,farm,goats,cattle,fort,who,tier,san] of t.camps){const [x,y]=unit.mid(c),old=places.get(who);next.set(who,{t,n,farm,goats,cattle,fort,tier,san,x,y,px:old&&!still?old.px:x,py:old&&!still?old.py:y})}places=next}
+const cv=$('map'),g=cv.getContext('2d');
 /* A battle: the party marches out, they clash, raiders go home. The faster time runs, the shorter it lasts. */
 const LASTS=[3600,2400,1000,600];
 function fight(e,again){const quick=playing&&!again,ms=quick?LASTS[speed]:LASTS[0];if(fights.length>40)fights.shift();fights.push({e,b:e[5],start:performance.now(),ms,march:!still&&!(quick&&speed===3)});
- if(again||!playing||speed<2){$('news').textContent=e[4];$('news').className=Math.max(e[5][1],e[5][2])>=v.side*(v.side-3)?'up':'';$('news').hidden=false;newsUntil=performance.now()+ms+1400}}
-function battles(now,u,S){fights=fights.filter(f=>now-f.start<f.ms);
- for(const f of fights){const [aim,from,at,,won]=f.b,q=(now-f.start)/f.ms,[ax,ay]=G.mid(from),[bx,by]=G.mid(at),us=met.get(f.e[3]),them=met.get(f.b[3]),mine=us?colour(us):'#17191c',theirs=them?colour(them):'#17191c';
-  const clash=f.march?.42:0,home=f.march&&aim===0?.68:1,far=Math.hypot(bx-ax,by-ay)||1,nx=(bx-ax)/far,ny=(by-ay)/far;
-  if(f.march&&far>1){g.setLineDash([u*.07,u*.09]);g.lineWidth=u*.035;g.strokeStyle='rgba(23,25,28,.7)';const k=Math.min(1,q/clash);g.beginPath();g.moveTo(ax,ay);g.lineTo(ax+(bx-ax)*k,ay+(by-ay)*k);g.stroke();g.setLineDash([])}
-  if(f.march&&(q<clash||q>home)){const back=q>home,k=back?1-(q-home)/(1-home):q/clash,n=back&&!won?3:6,dir=back?-1:1;
-   for(let i=0;i<n;i++){const row=Math.floor(i/3),side=(i%3-1)*u*.11,X=ax+(bx-ax)*k-nx*dir*row*u*.13-ny*side,Y=ay+(by-ay)*k-ny*dir*row*u*.13+nx*side+Math.sin(now/70+i)*u*.012;g.beginPath();g.arc(X,Y,u*.05,0,7);g.fillStyle=mine;g.lineWidth=u*.018;g.strokeStyle='#17191c';g.fill();g.stroke();if(back&&won){g.beginPath();g.arc(X,Y-u*.065,u*.032,0,7);g.fillStyle='#ffd84a';g.fill();g.stroke()}}}
-  if(q>=clash){const c=(q-clash)/(1-clash),fade=Math.max(0,1-Math.max(0,c-.55)/.45),pop=Math.min(1,c*7);g.globalAlpha=fade;
-   if(aim>0&&won){g.lineWidth=u*.09;g.strokeStyle=mine;const w=u*(aim===2?1.5:.95)*pop;g.strokeRect(bx-w/2,by-w/2,w,w)}
-   g.beginPath();for(let i=0;i<20;i++){const r=u*(i%2?.2:.34)*pop*(aim===2?1.3:1),a=i*Math.PI/10+.1;g.lineTo(bx+Math.cos(a)*r,by+Math.sin(a)*r)}g.closePath();g.fillStyle='#ffd84a';g.strokeStyle='#17191c';g.lineWidth=u*.03;g.fill();g.stroke();
-   /* crossed spears, the winner's on top */
-   const s=u*.27*pop*(aim===2?1.3:1),spear=(d,col)=>{const line=(w,k)=>{g.lineWidth=w;g.strokeStyle=k;g.beginPath();g.moveTo(bx-d*s*.75,by+s*.75);g.lineTo(bx+d*s*.75,by-s*.75);g.stroke()};line(u*.1,'#17191c');line(u*.055,col);g.beginPath();g.moveTo(bx+d*s,by-s);g.lineTo(bx+d*s*.62,by-s*.86);g.lineTo(bx+d*s*.86,by-s*.62);g.closePath();g.fillStyle='#fff';g.strokeStyle='#17191c';g.lineWidth=u*.02;g.fill();g.stroke()};
-   won?(spear(-1,theirs),spear(1,mine)):(spear(1,mine),spear(-1,theirs));g.globalAlpha=1}}}
-/* A boss: a black mask. */
-function mask(X,Y,r){g.beginPath();g.moveTo(X-r,Y-r*.45);g.quadraticCurveTo(X,Y-r*.05,X+r,Y-r*.45);g.quadraticCurveTo(X+r*1.05,Y+r*.6,X+r*.45,Y+r*.55);g.quadraticCurveTo(X+r*.15,Y+r*.5,X,Y+r*.15);g.quadraticCurveTo(X-r*.15,Y+r*.5,X-r*.45,Y+r*.55);g.quadraticCurveTo(X-r*1.05,Y+r*.6,X-r,Y-r*.45);g.closePath();g.lineJoin='round';g.lineWidth=r*.5;g.strokeStyle='#fff';g.stroke();g.fillStyle='#17191c';g.fill();g.fillStyle='#fff';for(const d of [-1,1]){g.beginPath();g.ellipse(X+d*r*.45,Y+r*.05,r*.24,r*.15,d*.2,0,7);g.fill()}}
-/* Where a camp is drawn right now, even as it moves. */
-/* how a people is ruled, over the home of whoever does: a crown, a bench of nobles, a coin, a temple or a ring of camps */
-function thrones(u,S){for(const [id,way,,cell] of v.rule){if(cell<0||cell>=S*S)continue;const [x,y]=campAt(cell,u,S),X=x-u*.25,Y=y-u*.3,r=u*.13;g.globalAlpha=picked!=null&&picked!==id?.35:1;g.lineJoin='round';g.lineWidth=Math.max(1,u*.018);g.strokeStyle='#1d1a15';g.fillStyle='#f2c230';g.beginPath();if(way===1){g.moveTo(X-r,Y+r*.6);g.lineTo(X-r,Y-r*.5);g.lineTo(X-r*.45,Y);g.lineTo(X,Y-r*.8);g.lineTo(X+r*.45,Y);g.lineTo(X+r,Y-r*.5);g.lineTo(X+r,Y+r*.6);g.closePath()}else if(way===2){for(const d of [-1,0,1]){g.moveTo(X+d*r*.8+r*.36,Y-r*.2);g.arc(X+d*r*.8,Y-r*.2,r*.36,0,7)}g.rect(X-r*1.2,Y+r*.25,r*2.4,r*.4)}else if(way===3){g.arc(X,Y,r*.8,0,7);g.moveTo(X+r*.4,Y);g.arc(X,Y,r*.4,0,7)}else if(way===4){g.moveTo(X-r,Y-r*.2);g.lineTo(X,Y-r*.9);g.lineTo(X+r,Y-r*.2);g.closePath();for(const d of [-.75,-.12,.5])g.rect(X+d*r,Y-r*.2,r*.25,r*.75);g.rect(X-r,Y+r*.55,r*2,r*.25)}else for(let i=0;i<5;i++){const a=i/5*6.283-1.57,A=X+Math.cos(a)*r*.75,B=Y+Math.sin(a)*r*.75;g.moveTo(A+r*.27,B);g.arc(A,B,r*.27,0,7)}g.fill();g.stroke()}g.globalAlpha=1}
-/* a host round the walls of a town: tents in its colour, and a fire */
-function hosts(u,S){for(const [c,by,on,n] of v.sieges){const [x,y]=campAt(c,u,S),t=v.tribes.find(t=>t.id===by),k=Math.max(7,Math.min(16,Math.round(n/4))),R=u*.43,r=u*.045;g.globalAlpha=picked!=null&&picked!==by&&picked!==on?.35:1;g.lineWidth=Math.max(1,u*.012);g.strokeStyle='#1d1a15';for(let i=0;i<k;i++){const a=i/k*6.283,X=x+Math.cos(a)*R,Y=y+Math.sin(a)*R;g.beginPath();g.moveTo(X,Y-r);g.lineTo(X+r,Y+r*.75);g.lineTo(X-r,Y+r*.75);g.closePath();g.fillStyle=t?colour(t):'#888';g.fill();g.stroke()}g.beginPath();g.arc(x,y,R*.86,0,7);g.setLineDash([u*.05,u*.04]);g.lineWidth=u*.022;g.strokeStyle='#c8321e';g.stroke();g.setLineDash([])}g.globalAlpha=1}
-function campAt(c,u,S){const [x,y]=geometry(S,v.hex).mid(c);for(const p of places.values())if(p.x===x&&p.y===y)return [p.px*u,p.py*u];return [x*u,y*u]}
-function mobs(now,u,S){const m=v.gangs.find(m=>m.id===gang);
- if(m){const [X,Y]=campAt(m.boss[1],u,S),at=l=>[...new Set(l.map(p=>p[1]))].filter(c=>c>=0);
-  if(m.boss[1]>=0)for(const [cells,col,dash] of [[at(m.men),'#17191c',[]],[at(m.payers),'#ffd84a',[u*.08,u*.07]]])for(const c of cells){const [x,y]=campAt(c,u,S);if(c!==m.boss[1])for(const [w,k,d] of [[.075,'#fff',[]],[.04,col==='#ffd84a'?'#8a6200':col,dash]]){g.setLineDash(d);g.lineWidth=u*w;g.strokeStyle=k;g.beginPath();g.moveTo(X,Y);g.lineTo(x,y);g.stroke()}g.setLineDash([])}
-  /* a coin for each who pays, a black dot for each who works for the boss */
-  const count=new Map();for(const [l,k] of [[m.men,0],[m.payers,1]])for(const [,c] of l)if(c>=0){const q=count.get(c)||[0,0];q[k]++;count.set(c,q)}
-  for(const [c,q] of count){const [x,y]=campAt(c,u,S);q.forEach((n,k)=>{for(let i=0;i<n;i++){g.beginPath();g.arc(x+(i%7-3)*u*.1,y+u*(k?.34:-.36)+(k?1:-1)*Math.floor(i/7)*u*.1,u*.042,0,7);g.fillStyle=k?'#ffd84a':'#17191c';g.strokeStyle=k?'#17191c':'#fff';g.lineWidth=u*.016;g.fill();g.stroke()}})}}
- for(const q of v.gangs)if(q.boss[1]>=0){const [X,Y]=campAt(q.boss[1],u,S),twins=v.gangs.filter(o=>o.boss[1]===q.boss[1]&&o.id<q.id).length;g.globalAlpha=gang!=null?(q.id===gang?1:.25):picked!=null&&picked!==q.tribe?.35:1;mask(X+u*.27,Y-u*.2+twins*u*.17,u*(q.id===gang?.17:.115+.004*Math.min(12,q.men.length)));g.globalAlpha=1}
- heists=heists.filter(h=>now-h.start<h.ms);
- for(const h of heists){const [,from,at,food,caught]=h.j,q=(now-h.start)/h.ms,[ax,ay]=campAt(from,u,S),[bx,by]=campAt(at,u,S),near=from===at,fade=Math.min(1,(1-q)*5);g.globalAlpha=fade;
-  const out=q<.45,k=still?1:out?q/.45:q<.55?1:1-(q-.55)/.45;
-  if(!near){g.lineWidth=u*.022;g.strokeStyle='#17191c';g.beginPath();g.moveTo(ax,ay);g.lineTo(bx,by);g.stroke()}
-  if(!out&&caught){g.lineWidth=u*.07;g.strokeStyle='#fff';for(const [w,c] of [[.1,'#fff'],[.055,'#b3142d']]){g.lineWidth=u*w;g.strokeStyle=c;g.beginPath();g.moveTo(bx-u*.12,by-u*.12);g.lineTo(bx+u*.12,by+u*.12);g.moveTo(bx+u*.12,by-u*.12);g.lineTo(bx-u*.12,by+u*.12);g.stroke()}}
-  for(let i=0;i<3;i++){const a=now/500+i*2.1,X=near?ax+Math.cos(a)*u*.26:ax+(bx-ax)*k+(i-1)*u*.09,Y=near?ay+Math.sin(a)*u*.26:ay+(by-ay)*k+(i%2)*u*.06;g.beginPath();g.arc(X,Y,u*.04,0,7);g.fillStyle='#17191c';g.strokeStyle='#fff';g.lineWidth=u*.014;g.fill();g.stroke();if(!out&&food>0){g.beginPath();g.arc(X,Y-u*.055,u*.032,0,7);g.fillStyle='#ffd84a';g.strokeStyle='#17191c';g.fill();g.stroke()}}
-  g.globalAlpha=1}}
-/* Paths worn between neighbouring parcels: dashed tracks, solid roads. */
-function roads(u,S){const kind=new Map(v.roads.map(r=>[r[0],r[1]])),at=c=>{const [x,y]=G.mid(c);return [x+(rnd(c*5+1)-.5)*.24*u,y+(rnd(c*7+2)-.5)*.24*u]},tracks=[],paved=[],stone=[];
- for(const [c,k] of kind){const [x,y]=at(c),near=Array.from({length:G.sides},(_,i)=>G.across(c,i)).filter(n=>kind.has(n));
-  for(const n of near.filter(n=>n>c)){const w=Math.min(k,kind.get(n));(w>2?stone:w>1?paved:tracks).push([x,y,...at(n)])}
-  /* a worn parcel on its own still shows */
-  if(!near.length)(k>2?stone:k>1?paved:tracks).push([x-u*.3,y+u*.06,x+u*.3,y-u*.06])}
- g.lineCap='round';
- for(const [lines,w,col,dash] of [[tracks,.085,'rgba(255,240,210,.55)',[]],[paved,.13,'rgba(255,240,210,.7)',[]],[tracks,.04,'#7a4a22',[u*.07,u*.08]],[paved,.075,'#7a4a22',[]],[stone,.17,'#4c4a46',[]],[stone,.115,'#d8d4c8',[]],[stone,.115,'#8d897e',[u*.03,u*.07]]]){g.setLineDash(dash);g.lineWidth=u*w;g.strokeStyle=col;g.beginPath();for(const [ax,ay,bx,by] of lines){g.moveTo(ax,ay);g.lineTo(bx,by)}g.stroke()}
- g.setLineDash([])}
-/* Ships: under way along the sea lanes, over a wake, and at anchor off the camps they belong to. One square sail on a boat, a broad hull and a striped sail on a merchantman, a low hull with oars and a red sail on a galley. */
-function vessel(x,y,s,hull,col){g.save();g.translate(x,y);g.scale(s,s);g.lineJoin='round';g.lineCap='round';g.lineWidth=.07;g.strokeStyle='#17191c';
- const w=[.42,.6,.72][hull],h=[.16,.26,.16][hull];
- if(hull===2){g.beginPath();for(let i=-3;i<=3;i++){g.moveTo(i*.16,0);g.lineTo(i*.16-.1,.3)}g.stroke()}
- g.beginPath();g.moveTo(-w,-.06);g.quadraticCurveTo(-w*.7,h,0,h);g.quadraticCurveTo(w*.7,h,w,-.12);g.closePath();g.fillStyle='#7a4a22';g.fill();g.stroke();
- g.beginPath();g.moveTo(0,-.02);g.lineTo(0,-.78);g.stroke();
- const a=[.24,.32,.26][hull];g.beginPath();g.rect(-a,-.72,2*a,.5);g.fillStyle=hull===2?'#c0392b':'#fff8e8';g.fill();if(hull===1){g.fillStyle=col;for(const d of [-.6,.2])g.fillRect(d*a,-.72,.4*a,.5)}g.stroke();
- if(hull!==1){g.fillStyle=col;g.fillRect(0,-.92,.2,.12)}g.restore()}
-function fleet(u){const of=id=>{const t=v.tribes.find(t=>t.id===id);return t?colour(t):'#888'},open=(a,b)=>v.terrain[a]===5||v.terrain[b]===5,lanes=v.routes.filter(r=>r[6]!=null&&open(r[0],r[1]));if(!lanes.length&&!v.fleet.length)return;
- g.lineCap='round';g.setLineDash([u*.05,u*.09]);g.lineWidth=u*.035;g.strokeStyle='rgba(255,255,255,.8)';g.beginPath();for(const [a,b] of lanes){g.moveTo(...G.mid(a));g.lineTo(...G.mid(b))}g.stroke();g.setLineDash([]);
- /* one ship to every few steps, where the lane is all sea */
- const seen=new Set;for(const [a,b,,tribe,,,hull] of lanes){if(v.terrain[a]!==5||seen.has(a)||seen.has(b))continue;for(const c of [a,b]){seen.add(c);for(let i=0;i<G.sides;i++)seen.add(G.across(c,i))}const [x,y]=G.mid(a);g.globalAlpha=picked!=null&&picked!==tribe?.35:1;vessel(x,y,u*.42,hull,of(tribe))}
- for(const [c,tribe,...n] of v.fleet){let i=0;while(i<G.sides&&v.terrain[G.across(c,i)]!==5)i++;if(i===G.sides)continue;const [x,y]=G.mid(c),[X,Y]=G.mid(G.across(c,i));g.globalAlpha=picked!=null&&picked!==tribe?.35:1;
-  n.slice(0,3).map((k,h)=>[k,h]).filter(k=>k[0]).forEach(([,h],j)=>vessel(x+(X-x)*.62+(j-.5)*u*.2,y+(Y-y)*.62+j*u*.12,u*.3,h,of(tribe)))}
- g.globalAlpha=1}
-/* A market: a striped awning on two posts, beside the camp where people barter. */
-function stalls(u,S){for(const [c,tribe] of v.markets){const [x,y]=campAt(c,u,S),X=x+u*.29,Y=y+u*.24,w=u*.26,h=u*.09;g.globalAlpha=picked!=null&&picked!==tribe?.35:1;g.lineJoin='round';
- g.fillStyle='#3b2714';for(const d of [-.4,.4])g.fillRect(X+d*w-u*.012,Y,u*.024,u*.12);
- for(let i=0;i<4;i++){const a=X-w/2+i*w/4;g.fillStyle=i%2?'#fff8e8':'#2f6fb3';g.fillRect(a,Y-h/2,w/4,h);g.beginPath();g.arc(a+w/8,Y+h/2,w/8,0,Math.PI);g.fill()}
- g.lineWidth=u*.016;g.strokeStyle='#17191c';g.strokeRect(X-w/2,Y-h/2,w,h);g.globalAlpha=1}}
-/* Those banded together, above the camp of their master: a gold diamond with scales for a merchant house, a grey square with an anvil for a craft guild, a cream scroll for an order of scribes. */
-const HOUSES=['craft guild','scribal order','merchant house','slavers’ guild'];
-function crests(u,S){const at=new Map();for(const [,kind,,tribe,c] of v.guilds){if(c<0)continue;const k=at.get(c)||new Map();at.set(c,k);k.set(kind,(k.get(kind)||false)||tribe===picked)}
- for(const [c,kinds] of at){const [x,y]=campAt(c,u,S);[...kinds].sort((a,b)=>a[0]-b[0]).forEach(([kind,mine],i)=>{const X=x+u*.18*(i-(kinds.size-1)/2),Y=y-u*.4,r=u*.075;g.globalAlpha=gang!=null?.25:picked!=null&&!mine?.35:1;g.lineJoin=g.lineCap='round';
-  const shape=pts=>{g.beginPath();for(const [a,b] of pts)g.lineTo(X+a*r,Y+b*r);g.closePath()},edged=fill=>{g.lineWidth=u*.04;g.strokeStyle='#fff';g.stroke();g.fillStyle=fill;g.fill();g.lineWidth=u*.014;g.strokeStyle='#17191c';g.stroke()},strokes=(w,lines)=>{g.beginPath();for(const [a,b,c,d] of lines){g.moveTo(X+a*r,Y+b*r);g.lineTo(X+c*r,Y+d*r)}g.lineWidth=u*w;g.strokeStyle='#17191c';g.stroke()};
-  if(kind===2){shape([[0,-1.25],[1.25,0],[0,1.25],[-1.25,0]]);edged('#f0bd3a');strokes(.013,[[0,-.6,0,.6],[-.6,-.3,.6,-.3],[-.3,.6,.3,.6]]);for(const d of [-.6,.6]){g.beginPath();g.arc(X+d*r,Y+r*.05,r*.24,0,Math.PI);g.fillStyle='#17191c';g.fill()}}
-  else if(kind===0){shape([[-1,-1],[1,-1],[1,1],[-1,1]]);edged('#aab4bd');shape([[-.8,-.45],[.75,-.45],[.75,-.05],[.3,.05],[.25,.35],[.55,.65],[-.45,.65],[-.15,.35],[-.2,.05]]);g.fillStyle='#17191c';g.fill()}
-  else if(kind===3){shape([[-1,-1],[1,-1],[1,1],[-1,1]]);edged('#8c3b32');for(const d of [-.35,.35]){g.beginPath();g.arc(X+d*r,Y,r*.45,0,2*Math.PI);g.lineWidth=u*.016;g.strokeStyle='#fff';g.stroke()}}
-  else{shape([[-.8,-1],[.8,-1],[.8,1],[-.8,1]]);edged('#fff2cf');strokes(.026,[[-1,-1,1,-1],[-1,1,1,1]]);strokes(.012,[[-.4,-.4,.4,-.4],[-.4,0,.4,0],[-.4,.4,.15,.4]])}
-  g.globalAlpha=1})}}
-/* Lords of horses: a purple shield, high on the left of the camp, at the seat of a noble house that keeps horses or chariots, or wherever there are chariots, which put a gold wheel on it. */
-function shields(u,S){const at=new Map(),mark=(c,tribe,wheel)=>{const k=at.get(c)||{wheel:false,mine:false};at.set(c,k);k.wheel||=wheel;k.mine||=tribe===picked};
- for(const [,,tribe,,,horses,chariots,,c] of v.noble_houses)if(c>=0&&(horses||chariots))mark(c,tribe,chariots>0);
- for(const [c,tribe] of v.chariot_camps)mark(c,tribe,true);
- for(const [c,{wheel,mine}] of at){const [x,y]=campAt(c,u,S),X=x-u*.33,Y=y-u*.3,r=u*.065;g.globalAlpha=gang!=null?.25:picked!=null&&!mine?.35:1;g.lineJoin='round';
-  g.beginPath();g.moveTo(X-r,Y-r);g.lineTo(X+r,Y-r);g.lineTo(X+r,Y);g.quadraticCurveTo(X+r*.8,Y+r*.8,X,Y+r*1.25);g.quadraticCurveTo(X-r*.8,Y+r*.8,X-r,Y);g.closePath();g.lineWidth=u*.035;g.strokeStyle='#fff';g.stroke();g.fillStyle='#6b3fa0';g.fill();g.lineWidth=u*.012;g.strokeStyle='#17191c';g.stroke();
-  if(wheel){g.strokeStyle='#ffd84a';g.lineWidth=u*.014;g.beginPath();g.arc(X,Y,r*.55,0,7);for(let i=0;i<4;i++){const a=i*Math.PI/4;g.moveTo(X-Math.cos(a)*r*.55,Y-Math.sin(a)*r*.55);g.lineTo(X+Math.cos(a)*r*.55,Y+Math.sin(a)*r*.55)}g.stroke()}
-  g.globalAlpha=1}}
-/* A bandit hideout: a dark hooded tent with eyes in the door, low on the left of its parcel. */
-function dens(u,S){for(const [tribe,,,c] of v.hideouts){const [x,y]=G.mid(c),X=x-u*(v.hex?.24:.3),Y=y+u*(v.hex?.25:.28),r=u*.16;g.globalAlpha=picked!=null&&picked!==tribe?.35:1;g.lineJoin='round';
- g.beginPath();g.moveTo(X-r,Y+r*.7);g.quadraticCurveTo(X-r*.55,Y-r*.7,X+r*.25,Y-r);g.quadraticCurveTo(X+r*.6,Y-r*.2,X+r,Y+r*.7);g.closePath();g.lineWidth=u*.05;g.strokeStyle='#fff';g.stroke();g.fillStyle='#33264a';g.fill();
- g.beginPath();g.moveTo(X-r*.45,Y+r*.7);g.quadraticCurveTo(X,Y-r*.6,X+r*.45,Y+r*.7);g.closePath();g.fillStyle='#0b0910';g.fill();
- g.fillStyle='#ffd84a';for(const d of [-.15,.15]){g.beginPath();g.arc(X+d*r,Y+r*.3,u*.013,0,7);g.fill()}g.globalAlpha=1}}
-/* Travellers stopped on the road: crossed blades for a fight, a coin for a toll. */
-function waylaid(now,u,S){strikes=strikes.filter(a=>now-a.start<a.ms);
- for(const a of strikes){const q=(now-a.start)/a.ms,[X,Y]=G.mid(a.c),r=u*.19*(still?1:Math.min(1,.5+q*4)),col=a.toll?'#7a4a22':'#b3142d';g.globalAlpha=Math.min(1,(1-q)*3);g.lineCap=g.lineJoin='round';
-  if(!still){const w=(q*3)%1,all=g.globalAlpha;g.globalAlpha=all*(1-w);g.beginPath();g.arc(X,Y,r*(1+w*1.6),0,7);g.lineWidth=u*.04;g.strokeStyle=col;g.stroke();g.globalAlpha=all}
-  g.beginPath();g.arc(X,Y,r*1.25,0,7);g.fillStyle='#fff';g.fill();g.lineWidth=u*.045;g.strokeStyle=col;g.stroke();
-  if(a.toll){g.beginPath();g.arc(X,Y,r*.65,0,7);g.fillStyle='#c98b45';g.fill();g.lineWidth=u*.025;g.strokeStyle='#17191c';g.stroke()}
-  else for(const d of [-1,1]){const line=(ax,ay,bx,by,w)=>{g.lineWidth=u*w;g.strokeStyle='#17191c';g.beginPath();g.moveTo(X+d*ax*r,Y+ay*r);g.lineTo(X+d*bx*r,Y+by*r);g.stroke()};line(-.65,.65,.7,-.7,.045);line(-.6,.2,-.2,.6,.045)}
-  g.globalAlpha=1}}
-/* What lies in the ground, high on the right of its parcel: a small gem while untouched, a badge with a pickaxe once opened, faded and crossed when worked out. */
-const ORES=['copper','tin','iron','silver','salt'],ORE_FILL=['#c8622a','#5872b0','#3a434e','#f2f5f8','#c4efec'];
+ if(again||!playing||speed<2){$('news').textContent=e[4];$('news').className=Math.max(e[5][1],e[5][2])>=now.side*(now.side-3)?'up':'';$('news').hidden=false;newsUntil=performance.now()+ms+1400}}
+
+/* What lies in the ground, and how it stands. */
+const ORES=['copper','tin','iron','silver','salt'];
 const depositName=m=>m[1]===4?m[7]?'Rock salt':'Salt pan':`${ORES[m[1]][0].toUpperCase()+ORES[m[1]].slice(1)} vein`;
 const depositTold=([cell,kind,opened,done,left,miners,slaves,rock,depth])=>`${depositName([cell,kind,opened,done,left,miners,slaves,rock])}: ${done?(miners+slaves?'only poor ore left, still dug':'worked out'):opened?'active mine':'unworked'}, ${left}% of the reserves left${rock?`, ${depth} m deep`:''}, ${some(miners,'miner')}, ${num(slaves)} bound`;
-function diggings(u){for(const [c,kind,opened,done] of v.mines){const [x,y]=G.mid(c),X=x+u*.27,Y=y-u*(v.hex?.22:.28),dim=picked!=null&&picked!==v.owner[c];g.globalAlpha=(dim?.4:1)*(done?.55:1);g.lineJoin=g.lineCap='round';
-  const shape=pts=>{g.beginPath();for(const [a,b] of pts)g.lineTo(X+a*u,Y+b*u);g.closePath()},edged=fill=>{g.lineWidth=u*.045;g.strokeStyle='#fff';g.stroke();g.fillStyle=fill;g.fill();g.lineWidth=u*.018;g.strokeStyle='#17191c';g.stroke()},line=(w,col,pts)=>{g.beginPath();for(const [a,b] of pts)g.lineTo(X+a*u,Y+b*u);g.lineWidth=u*w;g.strokeStyle=col;g.stroke()};
-  if(!opened&&!done){if(kind===4)for(const [dx,dy] of [[-.07,0],[.005,0],[-.032,-.07]]){shape([[dx,dy],[dx+.068,dy],[dx+.068,dy+.065],[dx,dy+.065]]);edged(ORE_FILL[4])}else{shape([[0,-.085],[.072,0],[0,.085],[-.072,0]]);edged(ORE_FILL[kind])}continue}
-  g.beginPath();g.arc(X,Y,u*.13,0,7);edged(done?'#9a9a94':ORE_FILL[kind]);
-  if(done){g.beginPath();g.arc(X,Y,u*.13,0,7);g.lineWidth=u*.035;g.strokeStyle=ORE_FILL[kind];g.stroke();g.globalAlpha=dim?.4:.85;for(const d of [-1,1]){line(.06,'#fff',[[-.085*d,-.085],[.085*d,.085]]);line(.03,'#17191c',[[-.085*d,-.085],[.085*d,.085]])}}
-  else{const ink=kind>=3?'#17191c':'#fff';line(.028,ink,[[-.055,.072],[.038,-.028]]);g.beginPath();g.moveTo(X-u*.048,Y-u*.062);g.quadraticCurveTo(X+u*.07,Y-u*.068,X+u*.072,Y+u*.048);g.lineWidth=u*.032;g.strokeStyle=ink;g.stroke()}}
- g.globalAlpha=1}
-/* A warband: a crimson pennant on a bronze-tipped pole beside its captain's camp, gold-tipped when the captain is chief. */
-function banners(u,S){const seen=new Map();
- for(const [,tribe,c,,,,,chief] of v.warbands){if(c<0)continue;const [x,y]=campAt(c,u,S),k=seen.get(c)||0;seen.set(c,k+1);const X=x-u*(.3+.11*k),Y=y+u*.1;
-  g.globalAlpha=gang!=null?.25:picked!=null&&picked!==tribe?.35:1;g.lineJoin=g.lineCap='round';
-  for(const [w,col] of [[.055,'#fff'],[.026,'#17191c']]){g.lineWidth=u*w;g.strokeStyle=col;g.beginPath();g.moveTo(X,Y);g.lineTo(X,Y-u*.26);g.stroke()}
-  g.beginPath();g.moveTo(X,Y-u*.24);g.lineTo(X-u*.15,Y-u*.19);g.lineTo(X,Y-u*.12);g.closePath();g.lineWidth=u*.035;g.strokeStyle='#fff';g.stroke();g.fillStyle='#b3142d';g.fill();g.lineWidth=u*.012;g.strokeStyle='#17191c';g.stroke();
-  g.beginPath();g.arc(X,Y-u*.27,u*(chief?.038:.026),0,7);g.fillStyle=chief?'#ffd84a':'#b07a3c';g.lineWidth=u*.012;g.fill();g.stroke();g.globalAlpha=1}}
-/* Tribute: a yellow line from the biggest camp of whoever pays to that of their overlord, food moving along it. */
-function tributes(now,u,S){const home=t=>t.camps.length?t.camps.reduce((a,b)=>b[1]>a[1]?b:a)[0]:-1;
- for(const t of v.tribes){const l=t.lord&&v.tribes.find(o=>o.id===t.lord[0]);if(!l)continue;const a=home(t),b=home(l);if(a<0||b<0)continue;
-  const [ax,ay]=campAt(a,u,S),[bx,by]=campAt(b,u,S),mine=picked===t.id||picked===l.id;g.globalAlpha=picked==null?.8:mine?1:.15;
-  for(const [w,c] of [[.075,'#17191c'],[.04,'#ffd84a']]){g.lineWidth=u*w;g.strokeStyle=c;g.beginPath();g.moveTo(ax,ay);g.lineTo(bx,by);g.stroke()}
-  const far=Math.hypot(bx-ax,by-ay)||1,n=Math.max(1,Math.round(far/u/1.2)),dx=(bx-ax)/far,dy=(by-ay)/far;
-  for(let i=0;i<n;i++){const k=((still?.5:now/6000*u*3/far)+i/n)%1,x=ax+(bx-ax)*k,y=ay+(by-ay)*k,r=u*.09;g.beginPath();g.moveTo(x+dx*r,y+dy*r);g.lineTo(x-dx*r*.7-dy*r*.8,y-dy*r*.7+dx*r*.8);g.lineTo(x-dx*r*.7+dy*r*.8,y-dy*r*.7-dx*r*.8);g.closePath();g.fillStyle='#ffd84a';g.strokeStyle='#17191c';g.lineWidth=u*.02;g.fill();g.stroke()}
-  g.globalAlpha=1}}
-/* What is held sacred: a ring and trees on a grove, standing stones on a monument. */
-function holy(u,S){const at=c=>{g.globalAlpha=picked!=null&&v.owner[c]!==picked?.35:1;const [x,y]=G.mid(c);return [x-u/2,y-u/2]};
- for(const c of v.groves){const [x,y]=at(c);g.beginPath();g.arc(x+u*.5,y+u*.5,u*.43,0,7);g.lineWidth=u*.045;g.strokeStyle='rgba(31,92,46,.75)';g.stroke();
-  for(const [dx,dy] of [[.72,.74],[.84,.66],[.83,.82]]){g.beginPath();g.arc(x+u*dx,y+u*dy,u*.072,0,7);g.fillStyle='#2e7a3c';g.lineWidth=u*.016;g.strokeStyle='#123a1c';g.fill();g.stroke()}}
- for(const [c,pct] of v.monuments){let [x,y]=at(c);const whole=pct>=100;if(v.hex){x+=u*.13;y+=u*.1}if(!whole)g.globalAlpha*=.5;g.lineWidth=u*.018;g.strokeStyle='#17191c';
-  for(const [dx,dy,w,h,col] of [[.09,.17,.065,.19,'#c9c6bc'],[.245,.17,.065,.19,'#c9c6bc'],[.065,.11,.27,.065,whole?'#f0bd3a':'#c9c6bc']]){g.fillStyle=col;g.fillRect(x+u*dx,y+u*dy,u*w,u*h);g.strokeRect(x+u*dx,y+u*dy,u*w,u*h)}}
- g.globalAlpha=1}
-/* What struck lately: water, flames, or cracked ground on every parcel it reached, fading over the year; and the haze of a year without a summer. */
-function ruin(u,S){for(const [kind,at,hard,cells] of v.disasters){g.globalAlpha=Math.max(.15,1-(v.month-at)/12)*(.5+.5*hard);g.lineCap=g.lineJoin='round';
-  for(const c of cells){const [x,y]=G.mid(c);
-   if(kind===2){G.path(g,c);g.fillStyle='rgba(47,111,168,.42)';g.fill();for(const dy of [-.16,0,.16]){g.beginPath();for(let k=0;k<=12;k++)g.lineTo(x+(k/12-.5)*u*.6,y+u*dy+Math.sin(k*1.05+dy*9)*u*.035);g.lineWidth=u*.03;g.strokeStyle='#dcefff';g.stroke()}}
-   if(kind===3)for(const [dx,dy,h] of [[-.17,.16,.26],[.15,.18,.22],[0,.05,.32]]){const a=x+u*dx,b=y+u*dy,H=u*h;for(const [k,col] of [[1,'#d8431f'],[.55,'#ffc53a']]){g.beginPath();g.moveTo(a,b-H*k);g.quadraticCurveTo(a+H*.42*k,b-H*.25*k,a,b);g.quadraticCurveTo(a-H*.42*k,b-H*.25*k,a,b-H*k);g.fillStyle=col;g.fill()}}
-   if(kind===4){g.beginPath();for(const [k,[dx,dy]] of [[-.34,-.1],[-.16,.06],[-.05,-.07],[.1,.09],[.2,-.03],[.35,.08]].entries())k?g.lineTo(x+u*dx,y+u*dy):g.moveTo(x+u*dx,y+u*dy);g.lineWidth=u*.055;g.strokeStyle='#2a211a';g.stroke();g.lineWidth=u*.015;g.strokeStyle='#e8d9bd';g.stroke()}}}
- g.globalAlpha=1;if(v.dim>0)for(let c=0;c<S*S;c++){G.path(g,c);g.fillStyle=`rgba(70,74,86,${(v.dim*.6).toFixed(2)})`;g.fill()}}
-const rnd=k=>{const s=Math.sin(k*127.1+311.7)*43758.5453;return s-Math.floor(s)};
-/* Where a town's house blocks stand round its hall, nearest first, in house sizes. */
-const BLOCKS=[];for(let i=-12;i<=12;i++)for(let j=-12;j<=12;j++){const x=(i+(i>>1)*.3)*1.75,y=(j+(j>>1)*.3)*1.75;if(Math.abs(x)>2.4||Math.abs(y)>2.4)BLOCKS.push([x,y])}BLOCKS.sort((a,b)=>Math.hypot(...a)-Math.hypot(...b));
-/* The ground and, over the tribes' colours, the rivers: drawn once and kept until the world, the size or the season changes. */
-function bake(S,W,fast){const key=[tag,W,S,v.hex,fast?-1:v.month%12].join();if(key===baked)return;baked=key;
- const u=G.u,top=Math.max(...v.land),lg=land.getContext('2d'),wg=water.getContext('2d');land.width=land.height=water.width=water.height=W;
- /* poor to rich ground, straw in the lean season and green in the good one */
- const meadow=c=>{const f=v.land[c]/top,s=fast?.5:Math.max(0,Math.min(1,(v.season[c]-.6)/.8)),dry=[214-36*f,196-22*f,150-40*f],wet=[176-78*f,186-32*f,122-44*f];return dry.map((d,k)=>d+(wet[k]-d)*s)};
- lg.translate(...origin);wg.translate(...origin);
- if(!v.hex){const small=document.createElement('canvas');small.width=small.height=S;const sg=small.getContext('2d'),im=sg.createImageData(S,S);
-  for(let c=0;c<S*S;c++){meadow(c).forEach((x,k)=>im.data[c*4+k]=x);im.data[c*4+3]=255}
-  sg.putImageData(im,0,0);lg.imageSmoothingEnabled=true;lg.imageSmoothingQuality='high';lg.drawImage(small,0,0,G.w,G.h);return}
- const line=(ctx,pts,w,col)=>{ctx.beginPath();for(const [x,y] of pts)ctx.lineTo(x,y);ctx.lineWidth=u*w;ctx.strokeStyle=col;ctx.stroke()};
- lg.lineCap=lg.lineJoin=wg.lineCap='round';
- for(let c=0;c<S*S;c++){const t=v.terrain[c],[x,y]=G.mid(c),fill=t?['','#5c8752','#a89762','#8c8a86','#ddc58a','#3f6f9f'][t]:`rgb(${meadow(c).map(Math.round).join()})`,
-   P=(dx,dy)=>[x+dx*u,y+dy*u],wob=k=>(rnd(c*11+k)-.5)*.06;
-  G.path(lg,c);lg.fillStyle=fill;lg.fill();lg.lineWidth=1;lg.strokeStyle=fill;lg.stroke();
-  if(t===1)for(const [i,[dx,dy]] of [[-.2,-.08],[.18,-.18],[.08,.2]].entries()){const [a,b]=P(dx+wob(i),dy+wob(i+3));lg.beginPath();lg.moveTo(a,b-u*.17);lg.lineTo(a+u*.1,b+u*.08);lg.lineTo(a-u*.1,b+u*.08);lg.closePath();lg.fillStyle='#2f5a34';lg.fill();lg.fillRect(a-u*.012,b+u*.08,u*.024,u*.045)}
-  if(t===2)for(const [dx,dy,r] of [[-.13,.02,.17],[.17,.2,.14]]){const [a,b]=P(dx+wob(1),dy);lg.beginPath();lg.arc(a,b,r*u,Math.PI*1.08,Math.PI*1.92);lg.lineWidth=u*.04;lg.strokeStyle='#6f6238';lg.stroke()}
-  if(t===3)for(const [dx,dy,h] of [[.14,.2,.34],[-.12,.24,.46]]){const [a,b]=P(dx+wob(2),dy),H=h*u,w=H*.62;lg.beginPath();lg.moveTo(a-w,b);lg.lineTo(a,b-H);lg.lineTo(a+w,b);lg.closePath();lg.fillStyle='#66645f';lg.fill();lg.beginPath();lg.moveTo(a,b-H);lg.lineTo(a+w*.4,b-H*.6);lg.lineTo(a+w*.12,b-H*.68);lg.lineTo(a-w*.12,b-H*.58);lg.lineTo(a-w*.4,b-H*.6);lg.closePath();lg.fillStyle='#fff';lg.fill()}
-  if(t===4){lg.fillStyle='#b8995a';for(let i=0;i<11;i++){const [a,b]=P((rnd(c*19+i)-.5)*.66,(rnd(c*23+i)-.5)*.66);lg.beginPath();lg.arc(a,b,u*.018,0,7);lg.fill()}line(lg,[P(-.24,.1),P(-.08,.04),P(.08,.1)],.022,'#b8995a')}
-  if(t===5){for(const [dx,dy] of [[-.14+wob(4),-.12],[.14+wob(5),.14]]){const [a,b]=P(dx,dy);lg.beginPath();lg.arc(a,b,u*.11,Math.PI*.2,Math.PI*.8);lg.lineWidth=u*.025;lg.strokeStyle='rgba(205,227,244,.45)';lg.stroke()}}}
- /* the shore, after all the ground so no neighbour paints over it */
- for(const c of v.steppe){G.path(lg,c);lg.fillStyle='rgba(214,190,104,.38)';lg.fill()}
- for(let c=0;c<S*S;c++)if(v.terrain[c]===5)for(let i=0;i<6;i++){const n=G.across(c,i);if(n>=0&&v.terrain[n]!==5)line(lg,G.edge(c,i,.92),.075,'#cfe6ee')}
- for(const [w,col] of [[.17,'#24577f'],[.12,'#3c7eb8']])v.rivers.forEach((m,c)=>{for(let i=0;i<6;i++){const n=G.across(c,i);if(m>>i&1&&!(n>=0&&n<c))line(wg,G.edge(c,i),w,col)}})}
-/* Bridges across the middle of a river's side, and waterwheels on the bank. */
-function works(u){v.bridges.forEach((m,c)=>{for(let i=0;i<6;i++){const n=G.across(c,i);if(!(m>>i&1)||n<0||n<c)continue;const [[ax,ay],[bx,by]]=G.edge(c,i),X=(ax+bx)/2,Y=(ay+by)/2,[p,q]=G.mid(c),[r,s]=G.mid(n),far=Math.hypot(r-p,s-q),dx=(r-p)/far,dy=(s-q)/far;
-  g.lineCap='butt';for(const [w,col,l] of [[.17,'#f3e6c8',.17],[.12,'#8a5a30',.16]]){g.lineWidth=u*w;g.strokeStyle=col;g.beginPath();g.moveTo(X-dx*u*l,Y-dy*u*l);g.lineTo(X+dx*u*l,Y+dy*u*l);g.stroke()}
-  g.lineWidth=u*.018;g.strokeStyle='#3b2714';g.beginPath();for(const k of [-.09,0,.09]){const x=X+dx*u*k,y=Y+dy*u*k;g.moveTo(x-dy*u*.06,y+dx*u*.06);g.lineTo(x+dy*u*.06,y-dx*u*.06)}g.stroke()}});
- v.mills.forEach((m,c)=>{if(m<1)return;const i=[0,1,2,3,4,5].find(i=>v.rivers[c]>>i&1);if(i==null)return;const [[ax,ay],[bx,by]]=G.edge(c,i,.68),X=(ax+bx)/2,Y=(ay+by)/2,r=u*.1;
-  g.beginPath();g.arc(X,Y,r*1.3,0,7);g.fillStyle='#fff8e8';g.fill();g.beginPath();for(let k=0;k<4;k++){const a=k*Math.PI/4;g.moveTo(X-Math.cos(a)*r*1.15,Y-Math.sin(a)*r*1.15);g.lineTo(X+Math.cos(a)*r*1.15,Y+Math.sin(a)*r*1.15)}g.moveTo(X+r*.8,Y);g.arc(X,Y,r*.8,0,7);g.lineWidth=u*.025;g.strokeStyle='#5a3418';g.stroke()})}
-/* Aqueducts: a row of arches striding to the town. */
-function arches(u){for(const c of v.aqueducts){const [x,y]=G.mid(c),w=u*.13,X=x-u*.42,Y=y+u*.3;g.fillStyle='#fff8e8';g.fillRect(X-u*.02,Y-u*.2,w*4+u*.04,u*.22);g.fillStyle='#8d897e';g.fillRect(X,Y-u*.18,w*4,u*.05);for(let k=0;k<=4;k++)g.fillRect(X+k*w-(k?u*.02:0),Y-u*.13,u*.02,u*.13);g.fillStyle='#3c7eb8';g.fillRect(X,Y-u*.2,w*4,u*.025)}}
-/* A scale bar under the map: two equal lengths, a round number of kilometres, a quarter of the map at most. */
-function scale(W,strip){const per=G.u/(v.parcel_meters/1000),most=G.w/per/8;let km=0;for(let p=.1;p<=most;p*=10)for(const k of [1,2,5])if(k*p<=most)km=+(k*p).toPrecision(1);if(!km)return;
- const w=km*per,h=strip*.16,x=Math.max(strip*.5,origin[0]+G.u*.3),y=W-strip*.78,px=Math.round(strip*.36),labels=[[0,'0'],[w,num(km)],[2*w,`${num(2*km)} km`]];
- g.font=`600 ${px}px Barlow,"Helvetica Neue",Arial,sans-serif`;g.fillStyle='#f4f0e4';g.fillRect(x-strip*.3,W-strip+2,2*w+g.measureText(labels[2][1]).width/2+strip*.6,strip-2);
- for(const i of [0,1]){g.fillStyle=i?'#fff':'#17191c';g.fillRect(x+i*w,y,w,h)}g.lineWidth=Math.max(1,devicePixelRatio);g.strokeStyle='#17191c';g.strokeRect(x,y,2*w,h);
- g.fillStyle='#17191c';g.textAlign='center';g.textBaseline='top';for(const [at,s] of labels)g.fillText(s,x+at,y+h+2);g.textBaseline='alphabetic'}
-function paint(dt){const S=v.side,W=cv.width,strip=Math.max(Math.round(30*devicePixelRatio),Math.round(W*.05)),unit=geometry(S,v.hex),u=Math.min(W/unit.w,(W-strip)/unit.h),fast=speed>1&&playing;
- G=geometry(S,v.hex,u);origin=[(W-G.w)/2,(W-strip-G.h)/2];
- bake(S,W,fast);g.clearRect(0,0,W,W);g.drawImage(land,0,0);g.save();g.translate(...origin);
- const T=new Map(v.tribes.map(t=>[t.id,t]));
- for(let c=0;c<S*S;c++){const t=T.get(v.owner[c]);if(t&&v.terrain[c]!==5){G.path(g,c);g.fillStyle=colour(t,picked==null?.32:picked===t.id?.55:.12);g.fill()}}
- if(v.drought.length)for(let c=0;c<S*S;c++)if(v.drought[c]>.05&&v.terrain[c]!==5){G.path(g,c);g.fillStyle=`rgba(176,96,34,${Math.min(.6,v.drought[c]).toFixed(2)})`;g.fill()}
- g.drawImage(water,-origin[0],-origin[1]);
- /* fields: strips of tilled ground, a patch for every few plots */
- for(let c=0;c<S*S;c++){const n=Math.min(12,Math.ceil(v.plots[c]/4)),k=v.hex?.72:1,[x,y]=G.mid(c),left=x-u*k/2,up=y-u*k/2,s=u*k;const spots=[0,1,2,3,4,7,8,11,9,10,5,6].map((j,i)=>[rnd(c*13+j)+(i>9?2:0),j]).sort((a,b)=>a[0]-b[0]);for(let i=0;i<n;i++){const j=spots[i][1],w=s*.2,h=s*.15,a=(j%4+.12+rnd(c*31+j)*.06)*s*.245+left,b=(Math.floor(j/4)+.2+rnd(c*17+j)*.25)*s*.32+up;g.fillStyle='#8a6237';g.fillRect(a,b,w,h);g.fillStyle='#e8c65a';for(let m=0;m<3;m++)g.fillRect(a+w*.08,b+h*(.12+m*.3),w*.84,h*.14)}}
- roads(u,S);
- /* borders: along the sides where one people's land ends */
- g.lineWidth=Math.max(2,u*.055);g.lineCap='round';g.beginPath();for(let c=0;c<S*S;c++){const o=v.owner[c];if(o<0)continue;for(let i=0;i<G.sides;i++){const n=G.across(c,i);if(n<0||v.owner[n]!==o&&(v.owner[n]<0||n>c)){const [[ax,ay],[bx,by]]=G.edge(c,i);g.moveTo(ax,ay);g.lineTo(bx,by)}}}g.strokeStyle='rgba(30,28,22,.72)';g.stroke();
- works(u);arches(u);
- holy(u,S);
- ruin(u,S);
- let moving=false;const pull=fast?1:Math.min(1,dt/140);
- for(const [who,p] of places){p.px+=(p.x-p.px)*pull;p.py+=(p.y-p.py)*pull;if(Math.abs(p.x-p.px)+Math.abs(p.y-p.py)>.004)moving=true;else{p.px=p.x;p.py=p.y}
-  const X=p.px*u,Y=p.py*u,huts=Math.max(1,Math.round(p.n/4)),r=u*.055,dim=picked!=null&&picked!==p.t.id;g.globalAlpha=dim?.35:1;
-  /* a village leaves room for its green, a town packs its blocks round the hall */
-  const town=p.tier===2,village=p.tier===1,n=Math.min(huts,BLOCKS.length),R=town?Math.hypot(...BLOCKS[n-1])*r+r*1.2:r*1.9*Math.sqrt(huts+(village?3:0))+r*.8,stone=town&&p.fort>=110;
-  for(const [n,col,s] of [[p.goats,'#fff',.018],[p.cattle,'#4b2e1c',.027]])for(let i=0;i<Math.min(24,Math.ceil(n/5));i++){const a=rnd(i+who*.37+s)*6.28,d=R+(stone?r*1.6:0)+u*.03+rnd(i*7+who)*u*.09;g.beginPath();g.arc(X+Math.cos(a)*d,Y+Math.sin(a)*d,u*s,0,7);g.fillStyle=col;g.fill()}
-  const ring=(rad,w,col,dash=[])=>{g.beginPath();g.arc(X,Y,rad,0,7);g.setLineDash(dash);g.lineWidth=u*w;g.strokeStyle=col;g.stroke();g.setLineDash([])};
-  if(stone)for(const d of p.fort>=250?[.5,1.9,3.1]:[.5,1.9]){ring(R+r*d,.045,'#2b2a27');ring(R+r*d,.024,'#b9b6ad')}
-  else if(p.fort>=25){const solid=p.tier>0&&p.fort>=50;ring(R+r*.5,solid?.04:.03,'#3b2714',solid?[]:[u*.03,u*.018])}
-  const settled=p.tier>0||2*p.farm>p.n;g.lineWidth=Math.max(1,u*.014);g.strokeStyle='#1d1a15';g.fillStyle=colour(p.t);
-  const house=(hx,hy,r)=>{g.beginPath();if(settled){g.rect(hx-r*.8,hy-r*.45,r*1.6,r*1.2);g.moveTo(hx-r,hy-r*.45);g.lineTo(hx,hy-r*1.25);g.lineTo(hx+r,hy-r*.45);g.closePath()}else{g.moveTo(hx,hy-r);g.lineTo(hx+r,hy+r*.75);g.lineTo(hx-r,hy+r*.75);g.closePath()}g.fill();g.stroke()};
-  if(village){g.beginPath();g.arc(X,Y,r*1.9,0,7);g.fillStyle='#7fae55';g.fill();g.stroke();g.fillStyle=colour(p.t)}
-  if(town){house(X,Y+r*.3,r*2.2);for(let i=0;i<n;i++)house(X+BLOCKS[i][0]*r,Y+BLOCKS[i][1]*r,r*.9)}
-  else for(let i=0;i<huts;i++){const a=i*2.4,d=r*1.9*Math.sqrt(i+(village?3:0));house(X+Math.cos(a)*d,Y+Math.sin(a)*d,r)}
-  /* drains: a well, across from where a boss's mask goes */
-  if(p.san>=25){const wx=X-u*.3,wy=Y+u*.28,col=p.san>=75?'#19d3c5':'#177f7a';for(const [rad,fill] of [[.08,'#fff'],[.062,col],[.028,'#0b3b39']]){g.beginPath();g.arc(wx,wy,u*rad,0,7);g.fillStyle=fill;g.fill()}}
-  g.globalAlpha=1}
- fleet(u);hosts(u,S);stalls(u,S);dens(u,S);crests(u,S);shields(u,S);thrones(u,S);diggings(u);
- /* names, on the people's middle parcel */
- g.font=`700 ${Math.max(13*devicePixelRatio,u*.27)}px "Barlow Condensed","Arial Narrow",sans-serif`;g.textAlign='center';g.lineJoin='round';
- const named=[];for(const t of [...v.tribes].sort((a,b)=>(b.id===picked)-(a.id===picked)||b.people-a.people)){const cs=v.owner.flatMap((o,c)=>o===t.id?[c]:[]);if(!cs.length)continue;const at=cs.map(c=>G.mid(c)),mx=at.reduce((s,p)=>s+p[0],0)/cs.length,my=at.reduce((s,p)=>s+p[1],0)/cs.length,far=c=>{const [x,y]=G.mid(c);return Math.hypot(x-mx,y-my)},m=cs.reduce((a,b)=>far(a)<=far(b)?a:b),[x,y]=G.mid(m);
-  const w=g.measureText(t.name).width/2+4,X=Math.max(w,Math.min(G.w-w,x)),Y=y+u*(v.hex?.4:.44);if(named.some(q=>Math.abs(q[0]-X)<q[2]+w&&Math.abs(q[1]-Y)<u*.3+6))continue;named.push([X,Y,w]);g.globalAlpha=picked!=null&&picked!==t.id?.45:1;g.lineWidth=u*.07;g.strokeStyle='rgba(255,255,255,.88)';g.strokeText(t.name,X,Y);g.fillStyle='#17191c';g.fillText(t.name,X,Y);g.globalAlpha=1}
- if(cell!=null){g.lineJoin='round';for(const [w,col] of [[.09,'#17191c'],[.05,'#fff']]){G.path(g,cell,.93);g.lineWidth=u*w;g.strokeStyle=col;g.stroke()}}
- tributes(performance.now(),u,S);banners(u,S);mobs(performance.now(),u,S);waylaid(performance.now(),u,S);battles(performance.now(),u,S);if(!$('news').hidden&&performance.now()>newsUntil)$('news').hidden=true;
- g.restore();scale(W,strip);
- return moving}
+
 /* THE SIDE: what the numbers and marks mean, in words. */
 const coins=n=>`${num(+n.toFixed(1))} coin`;
+const HOUSES=['craft guild','scribal order','merchant house','slavers’ guild'];
 /* What a guild has done: the journeys of a house, what the people of an order taught each other. */
 const deeds=([,kind,,,,,,deals,profit])=>[deals&&(kind===2?some(deals,'journey'):kind===1?some(deals,'lesson')+' shared':some(deals,'deal')),kind>1&&deals&&`${profit<0?'lost':'made'} ${coins(Math.abs(profit))}`].filter(Boolean).join(', ');
 /* Who has their seat on a parcel, and what things go for at its market. */
@@ -505,7 +270,7 @@ const BIOMES=['Plains','Forest','Hills','Mountain','Desert','Sea'];
 /* What a parcel is like; of one in the past only what lasts is known. */
 function groundTold(c){const biome=now.terrain.length?BIOMES[now.terrain[c]]:undefined,sea=biome==='Sea',then=past(),tags=[now.rivers[c]&&'riverbank',now.islands[c]&&'island',now.steppe.includes(c)&&'steppe',!then&&w.bridges[c]&&'bridge',!then&&w.mills[c]>=1&&'water mill'].filter(Boolean);
  return `${[biome,km2(1),...tags].filter(Boolean).join(' · ')}. ${sea?'Open water':`${w.owner[c]<0?'Nobody’s land. ':''}${now.land[c]>1.15?'Rich':now.land[c]<.85?'Poor':'Ordinary'} ground${now.warmth.length?`, ${Math.round(now.warmth[c])} °C over the year`:''}${then?'':w.plots[c]?`, ${some(w.plots[c],'plot')} of fields`:', no fields'}${w.drought[c]>.05?`, drought takes ${Math.round(100*w.drought[c])}% of what grows`:''}`}${trail(c)}${seats(c)}${w.mines.filter(m=>m[0]===c).map(m=>`. ${depositTold(m)}`).join('')}`}
-const held=t=>{const n=holds(w,t);return [some(n,'parcel'),km2(n),n&&`${(t.people/(n*now.parcel_km2)).toFixed(2)}/km²`].filter(Boolean).join(' · ')};
+const held=t=>{const n=w.owner.reduce((n,o)=>n+(o===t.id),0);return [some(n,'parcel'),km2(n),n&&`${(t.people/(n*now.parcel_km2)).toFixed(2)}/km²`].filter(Boolean).join(' · ')};
 const historyOf=id=>(LIVE||T.has(id))&&!w.tribes.find(t=>t.id===id)?.outcast?'<button class="btn" data-history>Open their history</button>':'';
 const close='<button class="btn" data-close>Close</button>';
 /* Everything about a people as it is now. */
@@ -553,11 +318,11 @@ function side(){if(!w)return;const people=w.tribes.reduce((s,t)=>s+t.people,0),s
 function pick(id,c=null,m=null){picked=id;cell=c;gang=m;person=entry=null;chosen()}
 function pickPerson(id){const p=P.get(id);if(!p)return;person=id;entry=gang=null;picked=T.has(p.tribe)?p.tribe:null;cell=p.camp;chosen()}
 function chosen(){side();if(tab==='chronicle'&&D){scene();card()}address(tab==='chronicle')}
-cv.onclick=e=>{if(!w||!G)return;const c=parcelAt(e);if(c<0)return;pick(w.owner[c]<0?null:w.owner[c],c)};
+atlas.hold(cv,{scrolls:()=>tab==='chronicle',keys:false,pick:c=>{if(w&&c>=0)pick(w.owner[c]<0?null:w.owner[c],c)},
+ /* Pointing at a deposit tells what it is. */
+ over:c=>{const m=w?.mines.find(m=>m[0]===c),told=m?depositTold(m):'';if(cv.title!==told)cv.title=told}});
 /* From parcel to parcel with the arrow keys, told aloud. */
-cv.onkeydown=e=>{const to={ArrowRight:1,ArrowLeft:-1,ArrowDown:now?.side,ArrowUp:-now?.side}[e.key];if(!to||!w)return;e.preventDefault();const S=now.side,c=cell??Math.floor(S/2)*S+Math.floor(S/2),n=cell==null?c:c+to;if(n<0||n>=S*S||Math.abs(to)===1&&Math.floor(n/S)!==Math.floor(c/S))return;const o=w.owner[n];pick(o<0?null:o,n);const t=w.tribes.find(t=>t.id===o);$('heard').textContent=`${Cap(spot(n))}. ${t?`${t.name}. `:''}${groundTold(n)}`};
-/* Pointing at a deposit tells what it is. */
-cv.onpointermove=e=>{if(!v||!G)return;const c=parcelAt(e),m=v.mines.find(m=>m[0]===c),told=m?depositTold(m):'';if(cv.title!==told)cv.title=told};
+cv.onkeydown=e=>{const to={ArrowRight:1,ArrowLeft:-1,ArrowDown:now?.side,ArrowUp:-now?.side}[e.key];if(!to||!w)return;e.preventDefault();const S=now.side,c=cell??Math.floor(S/2)*S+Math.floor(S/2),n=cell==null?c:c+to;if(n<0||n>=S*S||Math.abs(to)===1&&Math.floor(n/S)!==Math.floor(c/S))return;const o=w.owner[n];pick(o<0?null:o,n);atlas.reach(cv,n);const t=w.tribes.find(t=>t.id===o);$('heard').textContent=`${Cap(spot(n))}. ${t?`${t.name}. `:''}${groundTold(n)}`};
 /* A battle once more. The card beside the map has the words, unless it is out of sight below it. */
 const retell=e=>{fight(e,true);$('news').hidden=!matchMedia('(max-width:860px)').matches};
 const again=(is,id,c=null,m=null)=>is?pick(null):pick(id,c,m);
@@ -571,35 +336,34 @@ press($('who'),'[data-close],[data-history],[data-read],[data-fold]',b=>{const d
 press($('annals'),'[data-e]',b=>{const i=+b.dataset.e,e=entryAt(i);if(!e)return;entry=i;person=null;side();address();if(e[5])retell(e)});
 for(const d of document.querySelectorAll('.fold')){const open=recall('open',{})[d.id];if(open!=null)d.open=open;d.addEventListener('toggle',()=>keep('open',{...recall('open',{}),[d.id]:d.open}))}
 
-/* WHAT THE MARKS ON THE MAP MEAN: a drawing of each, its name and a word more. */
-{const I='#1d1a15',hex=(c,x='')=>`<path d="M13 1 23.4 7v12L13 25 2.6 19V7Z" fill="${c}"/>${x}`,s=(d,f='none',c=I,k=1.3,x='')=>`<path d="${d}" fill="${f}" stroke="${c}" stroke-width="${k}" stroke-linejoin="round" stroke-linecap="round" ${x}/>`,o=(x,y,r,f,c=I,k=1.2)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" stroke="${c}" stroke-width="${k}"/>`;
- const B='#2f6fb3',A='#b9c27c',tent=(x,y,r,f=B)=>s(`M${x} ${y-r}l${r} ${r*1.7}h${-2*r}Z`,f),hut=(x,y,r,f=B)=>s(`M${x-r} ${y}L${x} ${y-r}l${r} ${r}M${x-r*.8} ${y}h${r*1.6}v${r}h${-r*1.6}Z`,f),ore=(c)=>s('M13 5l7 8-7 8-7-8Z',c),gems=['#c8622a','#5872b0','#3a434e','#f2f5f8'];
+/* WHAT THE MARKS ON THE MAP MEAN: each as map.js draws it, or a small drawing of what is too large for that, its name and a word more. */
+{const I='#33241a',B='#2c5f98',G='#e3b341',hex=(c,x='')=>`<path d="M13 1 23.4 7v12L13 25 2.6 19V7Z" fill="${c}"/>${x}`,s=(d,f='none',c=I,k=1.3,x='')=>`<path d="${d}" fill="${f}" stroke="${c}" stroke-width="${k}" stroke-linejoin="round" stroke-linecap="round" ${x}/>`,o=(x,y,r,f,c=I,k=1.2)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" stroke="${c}" stroke-width="${k}"/>`;
  const GROUPS=[['The land',[
-  [hex(A),'Plains','greener where the land is rich and, when time runs slowly, in the good season'],[hex('#5c8752',s('M9 7l4 9H5ZM17 10l4 9h-8Z','#2f5a34','none')),'Forest'],[hex('#a89762',s('M5 16a5 5 0 0 1 9 0M12 20a4.5 4.5 0 0 1 9 0','none','#6f6238',1.8)),'Hills'],[hex('#8c8a86',s('M5 20l8-14 8 14Z','#66645f','none')+s('M13 6l2.8 5-1.8-.8-1 1.4-1.4-1.2-1.6.6Z','#fff','none')),'Mountains'],[hex('#ddc58a',s('M7 9h.1M12 7h.1M17 11h.1M9 15h.1M15 17h.1M19 15h.1M11 20h.1','none','#a5854a',2)),'Desert'],[hex('#c9bd74'),'Steppe'],[hex('#3f6f9f',s('M8 10q2 2 4 0M14 16q2 2 4 0','none','#cde3f4')),'Sea','with a pale shore'],
-  [s('M4 5l5 7-2 6 7 4 8-1','none','#3c7eb8',3.5),'River','between two parcels'],[s('M13 2v22','none','#3c7eb8',5)+s('M5 13h16','none','#8a5a30',4.5),'Bridge'],[o(13,13,8,'#fff8e8','#5a3418',1.6)+s('M13 5v16M5 13h16M7.4 7.400l11.2 11.200M18.6 7.400L7.4 18.6','none','#5a3418'),'Water mill'],[s('M3 9h20M4 9v11M10 9v11M16 9v11M22 9v11','none','#8d897e',2.2)+s('M3 7h20','none','#3c7eb8',1.6),'Aqueduct','brings a town water']]],
+  [hex('#b5b878'),'Plains','greener where the land is rich and, when time runs slowly, in the good season'],['@tree','Forest'],['@hill','Hills'],['@peak','Mountains'],['@dune','Desert'],[hex('#cdbb78'),'Steppe'],[hex('#8fb4b4',s('M7 10q2.500 2.500 5 0M14 16q2.500 2.500 5 0','none','#5d8787')),'Sea','paler in rings towards the shore'],
+  [s('M4 5l5 7-2 6 7 4 8-1','none','#4d7f88',4.6)+s('M4 5l5 7-2 6 7 4 8-1','none','#9cc3c4',2.6),'River','between two parcels'],['@bridge','Bridge'],['@mill','Water mill'],['@arches','Aqueduct','brings a town water']]],
  ['Homes and fields',[
-  [tent(8,17,4)+tent(18,17,4)+tent(13,8,4),'Camp living off the wild','each tent or house stands for about four people'],[hut(8,18,4)+hut(18,18,4)+hut(13,9,4),'Camp living mostly off fields'],[o(13,13,5,'#7fae55')+hut(5,8,3)+hut(21,8,3)+hut(5,20,3)+hut(21,20,3),'Village','houses round a green'],[hut(13,14,6)+hut(4,6,2.5)+hut(22,6,2.5)+hut(4,21,2.5)+hut(22,21,2.5),'Town','dense blocks round a great hall'],
-  [`<circle cx="13" cy="13" r="10" fill="none" stroke="#3b2714" stroke-width="1.6" stroke-dasharray="3 2"/>`+tent(13,13,4),'Palisade'],[o(13,13,10,'none','#3b2714',2)+tent(13,13,4),'Wall'],[o(13,13,11,'none','#77746b',1.8)+o(13,13,7.5,'none','#77746b',1.8),'Wall of a town','a triple one is of stone'],[o(13,13,8,'#177f7a','#fff',2)+o(13,13,3.5,'#0b3b39','none',0),'Drains','brighter the more of the town they serve'],
-  [s('M4 8h18v10H4Z','#8a6237','none')+s('M5 10h16M5 13h16M5 16h16','none','#e8c65a',1.5),'Fields'],[o(8,10,2.6,'#fff')+o(17,9,2.6,'#fff')+o(13,17,2.6,'#fff'),'Goats and sheep'],[o(9,10,3.3,'#4b2e1c')+o(17,16,3.3,'#4b2e1c'),'Cattle']]],
+  ['@camp','Camp living off the wild','in a small place each tent or house stands for about four people, a large one is drawn with fewer'],['@farm','Camp living mostly off fields'],['@village','Village','houses round a green'],['@town','Town','close houses round a hall with a tower and a flag'],
+  ['@palisade','Palisade'],['@wall','Wall'],['@stone','Stone wall of a town','with towers, and double when it is the strongest'],['@drains','Drains','a well of teal water, brighter the more of the town they serve'],
+  [s('M4 8h18v10H4Z','#8a6237','none')+s('M5 10h16M5 13h16M5 16h16','none','#e8c65a',1.5),'Fields'],['@goats','Goats and sheep'],['@cattle','Cattle']]],
  ['Who holds it, and who rules',[
-  [s('M3 6l7 4v7l7 4 6-3','none',I,2.4),'Where one people’s land ends'],[s('M5 19V8l4 5 4-8 4 8 4-5v11Z','#f2c230'),'Seat of a king or queen'],[o(6,9,2.6,'#f2c230')+o(13,9,2.6,'#f2c230')+o(20,9,2.6,'#f2c230')+s('M3 15h20v4H3Z','#f2c230'),'Seat of a council of nobles'],[o(13,13,8,'#f2c230')+o(13,13,4,'none'),'Seat of a merchant republic'],[s('M4 11l9-7 9 7ZM6 11v9M13 11v9M20 11v9M4 21h18','#f2c230'),'Seat of a temple-state'],[[0,1,2,3,4].map(i=>o(13+7.5*Math.cos(i*1.257-1.57),13+7.5*Math.sin(i*1.257-1.57),2.5,'#f2c230')).join(''),'League of camps'],
-  [s('M6 5h14v8q-1 6-7 9-6-3-7-9Z','#6b3fa0'),'Seat of a noble house with horses or chariots','a gold wheel on it means chariots'],[s('M3 13h20','none',I,4)+s('M3 13h20','none','#ffd84a',2)+s('M10 8l7 5-7 5Z','#ffd84a'),'Tribute','on its way to the tribe that is paid']]],
+  [s('M3 6l7 4v7l7 4 6-3','none',B,7,'opacity=".35"')+s('M3 6l7 4v7l7 4 6-3','none',I,2.2),'Where one people’s land ends','their colour deepens towards it; a ribbon bears their name'],['@rule1','Seat of a king or queen'],['@rule2','Seat of a council of nobles'],['@rule3','Seat of a merchant republic'],['@rule4','Seat of a temple-state'],['@rule5','League of camps'],
+  ['@noble','Seat of a noble house with horses'],['@wheel','Chariots'],[s('M3 13h20','none',I,4)+s('M3 13h20','none',G,2)+s('M10 8l7 5-7 5Z',G),'Tribute','on its way to the tribe that is paid']]],
  ['War',[
-  [s('M4 22L21 5M22 22L5 5','none',I,3.6)+s('M4 22L21 5M22 22L5 5','none',B,1.8),'Battle','the winner’s spear is on top; raiders who win carry their loot home'],[s('M4 4h18v18H4Z','none',B,2.6),'The land changed hands'],[s('M17 24V3','none',I,1.8)+s('M17 4L5 9l12 5Z','#b3142d'),'Warband','beside the camp of its captain; its tip is gold when the captain is chief'],[`<circle cx="13" cy="13" r="7" fill="none" stroke="#c8321e" stroke-width="1.6" stroke-dasharray="3 2"/>`+[0,1,2,3,4,5].map(i=>tent(13+10*Math.cos(i*1.047),13+10*Math.sin(i*1.047),2)).join(''),'A town shut in','by a host in tents around it']]],
+  [s('M4 22L21 5M22 22L5 5','none',I,3.6)+s('M4 22L21 5M22 22L5 5','none',B,1.8),'Battle','the winner’s spear is on top; raiders who win carry their loot home'],[s('M13 2 22.5 7.500v11L13 24 3.500 18.500v-11Z','none','#f8edd3',4)+s('M13 2 22.5 7.500v11L13 24 3.500 18.500v-11Z','none',B,2.4),'The land changed hands'],['@pennant','Warband','beside the camp of its captain; its tip is gold when the captain is chief'],[`<circle cx="13" cy="13" r="7" fill="none" stroke="#a92a1d" stroke-width="1.6" stroke-dasharray="3 2"/>`+[0,1,2,3,4,5].map(i=>{const x=13+10*Math.cos(i*1.047),y=13+10*Math.sin(i*1.047);return s(`M${x} ${y-2}l2 3.400h-4Z`,B)}).join(''),'A town shut in','by a host in tents around it']]],
  ['Roads, trade and trades',[
-  [s('M3 20L23 6','none','#7a4a22',2.2,'stroke-dasharray="4 4"'),'Track','worn by people carrying goods'],[s('M3 20L23 6','none','#7a4a22',4),'Road'],[s('M3 20L23 6','none','#4c4a46',7)+s('M3 20L23 6','none','#d8d4c8',4.5),'Paved road'],[s('M5 12v9M21 12v9','none','#3b2714',2)+s('M4 7h18v5H4Z','#fff8e8')+s('M8 7v5M17 7v5','none',B,4),'Market','where people come to barter'],
-  [s('M2 20h22','none','#7fb0d6',1.6,'stroke-dasharray="3 3"'),'Goods going by sea'],[s('M4 17h18q-3 6-9 6t-9-6ZM13 17V3','#7a4a22')+s('M8 5h10v8H8Z','#fff8e8'),'Ship','one square sail on a boat, a striped one on a merchantman, a red one and oars on a galley, at anchor off a camp'],
-  [s('M13 2l11 11-11 11L2 13Z','#f0bd3a')+s('M13 8v10M8 11h10','none'),'Merchant house'],[s('M4 4h18v18H4Z','#aab4bd')+s('M7 9h12v3l-4 1v3l3 3H8l3-3v-3Z',I),'Craft guild'],[s('M6 4h14v18H6Z','#fff2cf')+s('M9 9h8M9 13h8M9 17h5','none'),'Order of scribes'],[s('M4 4h18v18H4Z','#8c3b32')+o(10,13,4,'none','#fff',1.6)+o(16,13,4,'none','#fff',1.6),'Slavers’ guild']]],
+  [s('M3 20L23 6','none','#8f4a2a',2.2,'stroke-dasharray="4 4"'),'Track','worn by people carrying goods'],[s('M3 20L23 6','none','#7a4a22',4.6)+s('M3 20L23 6','none','#dd9a4e',2.6),'Road'],[s('M3 20L23 6','none','#3f3a34',6.4)+s('M3 20L23 6','none','#d9d2c0',4)+s('M3 20L23 6','none','#8d8676',4,'stroke-dasharray=".8 3.400" style="stroke-linecap:butt"'),'Paved road'],['@stall','Market','where people come to barter'],
+  [s('M2 13q11-7 22 0','none','#8fb4b4',2,'stroke-dasharray="3 3.500"'),'Goods going by sea'],['@ship0','Boat'],['@ship1','Merchantman'],['@ship2','War galley'],
+  ['@guild2','Merchant house'],['@guild0','Craft guild'],['@guild1','Order of scribes'],['@guild3','Slavers’ guild']]],
  ['Thieves and bandits',[
-  [s('M3 8q10 5 20 0 1 11-6 10-3-1-4-4-1 3-4 4-7 1-6-10Z',I,'none')+s('M7.5 12.500h3M15.5 12.500h3','none','#fff',1.8),'A boss who sends people out to steal','pick a gang in the list to see where its people live and who pays it'],[s('M3 19L19 8','none',I,1.3)+o(20,7,3.5,'#ffd84a'),'Thieves','with yellow sacks, or a red cross if they were caught'],[s('M3 21Q7 5 15 4q3 6 8 17Z','#33264a')+s('M9 21q4-10 8 0Z','#0b0910'),'Bandit hideout','pick a band in the list to see who they are'],[o(13,13,10,'#fff','#b3142d',2)+s('M8 18L18 8M18 18L8 8','none'),'Travellers set upon on the road'],[o(13,13,10,'#fff','#7a4a22',2)+o(13,13,5,'#c98b45'),'A toll paid to pass']]],
+  ['@mask','A boss who sends people out to steal','pick a gang in the list to see where its people live and who pays it'],[s('M3 19L19 8','none',I,1.3,'stroke-dasharray="2 3"')+o(20,7,3.5,G),'Thieves','with yellow sacks, or a red cross if they were caught'],['@den','Bandit hideout','pick a band in the list to see who they are'],[o(13,13,10,'#f8eed6','#a92a1d',2)+s('M8 18L18 8M18 18L8 8','none'),'Travellers set upon on the road'],[o(13,13,10,'#f8eed6','#7a4a22',2)+o(13,13,5,'#c98b45'),'A toll paid to pass']]],
  ['What is held sacred',[
-  [s('M6 9h4v13H6ZM16 9h4v13h-4ZM4 4h18v5H4Z','#c9c6bc'),'Monument','pale while it is being raised or has fallen into disrepair, gold-capped when whole'],[o(13,13,10.5,'none','#3f8a4f',2)+o(10,14,3.5,'#2e7a3c')+o(16,12,3.5,'#2e7a3c'),'Sacred grove','left untouched']]],
+  ['@stones','Monument','pale while it is being raised or has fallen into disrepair, gold-capped when whole'],['@grove','Sacred grove','left untouched']]],
  ['What lies under it',[
-  ...gems.map((c,i)=>[ore(c),['Copper','Tin','Iron','Silver'][i],i?'':'a small mark is a deposit nobody has touched; point at it or pick it to see how it stands']),[s('M4 14h8v8H4ZM14 14h8v8h-8ZM9 5h8v8H9Z','#c4efec'),'Salt'],[o(13,13,10,gems[0])+s('M8 20l8-11M9 7q8 0 9 8','none','#fff',2),'A mine that has been opened'],[o(13,13,10,'#9a9a94',gems[0],2)+s('M7 7l12 12M19 7L7 19','none',I,1.8),'A mine that is worked out']]],
+  ...['Copper','Tin','Iron','Silver','Salt'].map((n,i)=>['@ore'+i,n,i?'':'a small stone is a deposit nobody has touched; point at it or pick it to see how it stands']),['@mine','A mine that has been opened'],['@spent','A mine that is worked out']]],
  ['Disasters, fading over a year',[
-  [hex('#b87a4a'),'A long drought','the deeper the colour the worse the year'],[hex('#8f9196'),'Haze','a volcano dims the sun'],[hex('#7ea6c6',s('M6 10q2-2 4 0t4 0 4 0M6 16q2-2 4 0t4 0 4 0','none','#fff',1.5)),'Flood'],[s('M13 3q8 9 5 15-2 5-5 5t-5-5q-3-6 5-15Z','#d8431f','none')+s('M13 12q4 5 2 8-1 2-2 2t-2-2q-2-3 2-8Z','#ffc53a','none'),'Wildfire'],[hex(A,s('M4 11l5 4 3-4 4 5 3-3 4 2','none','#2a211a',2)),'Earthquake']]]];
- const key=GROUPS.map(([g,l])=>`<h3>${g}</h3><ul>${l.map(([d,n,more])=>`<li><svg viewBox="0 0 26 26" aria-hidden="true">${d}</svg><span>${n}${more?`<small>${Cap(more)}</small>`:''}</span></li>`).join('')}</ul>`).join('');
- $('key').innerHTML=`<p>Each parcel of land is a hex, or a square on a plain grid. The bar under the map shows distance. Pick a battle in the annals to see it again.</p>${key}`}
+  [hex('#b87a4a'),'A long drought','the deeper the colour the worse the year'],[hex('#8f9196'),'Haze','a volcano dims the sun'],[hex('#7a9ea4',s('M6 10q2-2 4 0t4 0 4 0M6 16q2-2 4 0t4 0 4 0','none','#e6efe8',1.5)),'Flood'],[s('M13 3q8 9 5 15-2 5-5 5t-5-5q-3-6 5-15Z','#b8321c','none')+s('M13 12q4 5 2 8-1 2-2 2t-2-2q-2-3 2-8Z','#ffd56a','none'),'Wildfire'],[hex('#b5b878',s('M4 11l5 4 3-4 4 5 3-3 4 2','none','#24160f',2)),'Earthquake']]]];
+ $('key').innerHTML=`<p>Drag the map, pinch it or turn the wheel to look closer; double-click to jump in, press 0 to see it whole. Each parcel of land is a hex, or a square on a plain grid. Pick a battle in the annals to see it again.</p>`+GROUPS.map(([g,l])=>`<h3>${g}</h3><ul>${l.map(([d,n,more])=>`<li>${d[0]==='@'?`<i data-mark="${d.slice(1)}"></i>`:`<svg viewBox="0 0 26 26" aria-hidden="true">${d}</svg>`}<span>${n}${more?`<small>${Cap(more)}</small>`:''}</span></li>`).join('')}</ul>`).join('');
+ for(const i of $('key').querySelectorAll('[data-mark]')){const c=atlas.mark(i.dataset.mark,64);c.setAttribute('aria-hidden','true');i.replaceWith(c)}}
 
 /* TIME. One line of years for both views: the far end is the present, and anywhere else is the past. */
 function button(){$('play').firstChild.textContent=playing?'Pause':'Play';$('play').toggleAttribute('data-on',playing)}
@@ -609,7 +373,7 @@ function look(y,then){if(!now)return;if(y>=ends()){Y=null;frac=0;render();then?.
 /* The land as it was at the end of a year: whose it was and how many they were. Where their camps stood isn't kept. */
 function landIn(y){const gone=['plots','bridges','mills'].reduce((o,k)=>(o[k]=now[k].map(()=>0),o),{}),none=['monuments','groves','gangs','warbands','guilds','prices','roads','routes','markets','hideouts','ambushes','fleet','sieges','companies','afloat','rule','ties','alliances','names','mines','drought','disasters','noble_houses','chariot_camps','aqueducts'].reduce((o,k)=>(o[k]=[],o),{});
  return {...now,...gone,...none,dim:0,month:y*12,season:now.season.map(()=>1),owner:grid(y),tribes:D.tribes.filter(t=>popAt(t,y)>0).map(t=>({id:t.id,name:t.name,root:t.root,shade:t.shade,outcast:false,people:popAt(t,y),camps:[],lord:null}))}}
-function render(){if(!now)return;w=past()?landIn(Y):now;v=lens(w);move();side();tints();clock();if(tab==='chronicle'&&D)scene()}
+function render(){if(!now)return;w=past()?landIn(Y):now;side();tints();clock();if(tab==='chronicle'&&D)scene()}
 const place=()=>{const n=ends();return n<2?1:Y==null?1:Math.min(1,(Y-1+(playing?frac:0))/(n-1))};
 function clock(){if(!now)return;const n=ends(),y=Y??n,all=now.month%12||!pops.length?[...pops,now.tribes.reduce((s,t)=>s+t.people,0)]:pops,top=Math.max(1,...all),m=all.length;
  const r=$('at');r.disabled=n<2;r.max=n;if(+r.value!==y)r.value=y;r.setAttribute('aria-valuetext',`Year ${y}, ${some(all[y-1]??0,'person','people')}${Y==null?', the present':''}`);
@@ -793,13 +557,12 @@ function arrive(){const q=asked();if(LIVE&&q.world&&(q.world!==world||q.start.jo
 addEventListener('popstate',arrive);
 addEventListener('claude:export',e=>D&&e.detail.setRows('#ages',ev.map(v=>({Year:yr(v.m),Kind:D.kinds[v.k],Event:plain(v)}))));
 
-/* THE MAP IS DRAWN HERE, and only here, for both views and for the past as for the present: `v` is the world to draw, `layers` what is switched on (and already left out of `v`), `picked`, `cell` and `gang` what to point out. */
-function drawMap(dt){const d=Math.max(1,Math.round(Math.min(cv.clientWidth,cv.clientHeight)*devicePixelRatio));if(cv.width!==d)cv.width=cv.height=d;
- /* a people that isn't there in this year leaves nothing to point out */
- const was=picked;if(!v.tribes.some(t=>t.id===picked))picked=null;paint(dt);picked=was}
+/* The map, for both views and for the past as for the present; map.js draws it. A people that isn't there in the year looked at leaves nothing to point out. */
+const drawMap=()=>atlas.fit(cv)&&atlas(g,w,{layers,picked:w.tribes.some(t=>t.id===picked)?picked:null,cell,gang,fights,heists,strikes,people:met,colour,still,fast:playing&&speed>1});
 function tick(t){const dt=Math.min(100,t-last);last=t;
  if(playing&&now){if(Y!=null){if(past())replay(dt)}else if(LIVE){const s=SPEEDS[speed][1];if(!s){if(!busy)ask({budget:30})}else{owed=Math.min(owed+dt/1000*s,s);if(!busy&&owed>=1){ask({months:Math.floor(owed)});owed%=1}}}}
- if(v&&cv.clientWidth){const r=cv.getBoundingClientRect();if(r.bottom>0&&r.top<innerHeight)drawMap(dt)}
+ {const gone=l=>l.filter(f=>t-f.start<f.ms);fights=gone(fights);heists=gone(heists);strikes=gone(strikes)}if(!$('news').hidden&&t>newsUntil)$('news').hidden=true;
+ if(w&&cv.clientWidth){const r=cv.getBoundingClientRect();if(r.bottom>0&&r.top<innerHeight)drawMap()}
  requestAnimationFrame(tick)}
 switches();for(const e of document.querySelectorAll('.live'))e.hidden=!LIVE;
 if(LIVE){const q=asked();tab=q.tab;begin(q.world??'1',q.start);show(q.tab)}
