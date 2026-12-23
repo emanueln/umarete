@@ -216,6 +216,9 @@ cargo run --release -- --no-blight
 # No long droughts, floods, sunless years, earthquakes or wildfires
 cargo run --release -- --no-disasters
 
+# Far worse disasters, far more often: erupting volcanoes, tsunamis, drowned valleys and great earthquakes
+cargo run --release -- --apocalyptic
+
 # No ages: people may come to iron before pottery, or before they farm
 cargo run --release -- --no-tech-eras
 

@@ -1052,6 +1052,8 @@ mod tests {
         w.land.dim = 0.25;
         let v = view(&w, 0, 0);
         assert!(v.contains("\"drought\":[0.50,0.3") && v.contains("\"dim\":0.25,\"disasters\":[[4,3,0.50,[4,5]]],"), "{v}");
+        w.skies.events = [Kind::Volcano, Kind::Tsunami].map(|kind| Event { kind, month: 4, cells: vec![7, 6], strength: 1.0 }).to_vec();
+        assert!(view(&w, 0, 0).contains("\"disasters\":[[5,4,1.00,[7,6]],[6,4,1.00,[7,6]]],"));
     }
 
     #[test]

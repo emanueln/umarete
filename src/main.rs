@@ -229,6 +229,10 @@ struct Cli {
     /// No long droughts, floods, sunless years, earthquakes or wildfires.
     #[arg(long)]
     no_disasters: bool,
+    /// Disasters are far worse and come far more often: volcanoes erupt, tsunamis sweep the coasts,
+    /// and rivers drown whole valleys. Does nothing with --no-disasters.
+    #[arg(long)]
+    apocalyptic: bool,
     /// Techniques of any age can be worked out in any order by whoever knows what they
     /// build on, and some of them within decades.
     #[arg(long)]
@@ -449,6 +453,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         crop_diversity: !cli.no_crop_diversity,
         blight: !cli.no_blight,
         disasters: !cli.no_disasters,
+        apocalyptic: cli.apocalyptic && !cli.no_disasters,
         tech_eras: !cli.no_tech_eras,
         homes: !cli.no_homes,
         earthworks: !cli.no_earthworks,
@@ -653,6 +658,16 @@ mod tests {
             assert_eq!(on(&[flag]), std::array::from_fn(|i| i != k), "{flag}");
         }
         assert_eq!(on(&["--no-nutrition"]), [true, true, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
+    }
+
+    #[test]
+    fn the_end_of_the_world_has_to_be_asked_for_and_needs_disasters() {
+        let on = |args: &[&str]| {
+            let cfg = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
+            (cfg.disasters, cfg.apocalyptic)
+        };
+        assert_eq!((on(&[]), on(&["--apocalyptic"])), ((true, false), (true, true)));
+        assert_eq!((on(&["--no-disasters"]), on(&["--no-disasters", "--apocalyptic"])), ((false, false), (false, false)));
     }
 
     #[test]

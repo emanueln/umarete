@@ -271,6 +271,9 @@ pub struct Config {
     /// Whether long droughts, floods, sunless years, earthquakes and wildfires strike (see
     /// `disasters`).
     pub disasters: bool,
+    /// Whether they are far worse and come far more often, and volcanoes and tsunamis with them
+    /// (see `disasters`). Needs disasters. Not so in the usual world.
+    pub apocalyptic: bool,
     /// Whether techniques belong to ages, each open only to those who know most of the one
     /// before, and come about five times as fast as they did (see `eras`).
     pub tech_eras: bool,
@@ -540,6 +543,7 @@ impl Config {
             crop_diversity: false,
             blight: false,
             disasters: false,
+            apocalyptic: false,
             tech_eras: false,
             homes: false,
             earthworks: false,
@@ -586,7 +590,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, feud_parties: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, feud_parties: false, ..self }
     }
 }
 
@@ -667,6 +671,7 @@ impl Default for Config {
             crop_diversity: true,
             blight: true,
             disasters: true,
+            apocalyptic: false,
             tech_eras: true,
             homes: true,
             earthworks: true,
@@ -1020,6 +1025,8 @@ pub struct YearSnapshot {
     pub drought: f32,
     pub disasters: u32,
     pub disaster_deaths: u32,
+    pub eruptions: u32,
+    pub tsunamis: u32,
     pub remembered: f32,
     /// People of each age, and the latest age any people lives in (see `eras`).
     pub by_era: [u32; eras::ERAS],
@@ -3348,6 +3355,8 @@ impl World {
             drought,
             disasters,
             disaster_deaths,
+            eruptions: self.stats.disasters.struck[disasters::Kind::Volcano as usize],
+            tsunamis: self.stats.disasters.struck[disasters::Kind::Tsunami as usize],
             remembered,
             by_era,
             housed,

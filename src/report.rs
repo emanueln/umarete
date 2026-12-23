@@ -150,7 +150,8 @@ pub fn print_run(world: &World) {
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
         for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters) && (c != DeathCause::Drowned || ships::on(world))) {
-            println!("{}: {}", cause.label(), s.deaths[cause as usize]);
+            let label = if cause == DeathCause::Disaster && world.cfg.apocalyptic { "Killed by floods, fires, earthquakes, eruptions and tsunamis" } else { cause.label() };
+            println!("{label}: {}", s.deaths[cause as usize]);
         }
     }
 
@@ -2101,9 +2102,11 @@ fn print_disasters(worlds: &[World]) {
     }
     let count = |f: &dyn Fn(&disasters::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.disasters)).sum::<u32>();
     let sum = |f: &dyn Fn(&disasters::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.disasters)).sum::<f64>();
+    let apocalyptic = worlds.iter().any(|w| w.cfg.apocalyptic);
     let kinds: Vec<String> = Kind::ALL
-        .iter()
-        .map(|&k| {
+        .into_iter()
+        .filter(|k| worlds.iter().any(|w| k.comes(&w.cfg)))
+        .map(|k| {
             let i = k as usize;
             let dead = count(&|t| t.dead[i]);
             let killed = if dead > 0 { format!(", {dead} killed") } else { String::new() };
@@ -2111,12 +2114,13 @@ fn print_disasters(worlds: &[World]) {
         })
         .collect();
     println!(
-        "Disasters: {}. Droughts lasted {} years in all. Lost to the rest: {:.0} months of food, the crops of {:.0} plots, {:.0} animals and {} bridges. Prophets heard after one: {}",
+        "Disasters: {}. Droughts lasted {} years in all. Lost to the rest: {:.0} months of food, the crops of {:.0} plots, {:.0} animals{} and {} bridges. Prophets heard after one: {}",
         kinds.join(", "),
         count(&|t| t.dry_years),
         sum(&|t| t.food),
         sum(&|t| t.plots),
         sum(&|t| t.animals),
+        if apocalyptic { format!(", {} ships", count(&|t| t.ships)) } else { String::new() },
         count(&|t| t.bridges),
         count(&|t| t.prophets)
     );
@@ -3110,6 +3114,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if struck {
         write!(out, ",drought,disasters,disaster_deaths,remembered")?;
     }
+    let apocalyptic = worlds.iter().any(|w| w.cfg.apocalyptic);
+    if apocalyptic {
+        write!(out, ",eruptions,tsunamis")?;
+    }
     let aged = worlds.iter().any(|w| w.cfg.tech_eras);
     if aged {
         write!(out, ",latest_era,stone_age,neolithic,copper_age,bronze_age,iron_age")?;
@@ -3286,6 +3294,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if struck {
                 write!(out, ",{:.3},{},{},{:.3}", y.drought, y.disasters, y.disaster_deaths, y.remembered)?;
+            }
+            if apocalyptic {
+                write!(out, ",{},{}", y.eruptions, y.tsunamis)?;
             }
             if aged {
                 let [stone, neolithic, copper, bronze, iron] = y.by_era;

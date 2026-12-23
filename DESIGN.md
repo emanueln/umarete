@@ -311,6 +311,70 @@ by whether they had more put by than most and whether there was open land within
 `disasters` and `disaster_deaths` so far, and `remembered`. `--no-disasters` turns all of
 it off: the same worlds as before there were any.
 
+### Apocalyptic worlds
+
+`--apocalyptic` makes a world in which all of this is far worse and comes far more often, with
+two things more to fear. It is off in the usual world, which is the same to the last bit
+as before there were apocalyptic ones: nothing more is drawn, reported or written to the
+CSV. With `--no-disasters` it does nothing.
+
+| | How often | What is different |
+| --- | --- | --- |
+| **Long drought** | once in 70 years, not 200 | reaches a quarter to half of the map's width; takes 45 to 75% in its middle |
+| **Volcanic winter** | once in 500 years by itself, and after an eruption | takes 45 to 70%, and fades over five years: 100, 70, 45, 25 and 10% of that |
+| **Flood** | 5 times as often | runs on along the river with up to 95%; drowns up to 25% where it is highest, not 5% |
+| **Wildfire** | 2.5 times as often | catches the next parcel with up to 75%, not 55%; kills 2.5%, not 1% |
+| **Earthquake** | once in 35 years, not 110 | felt up to 9 parcels away, not 6; breaks 1.4 times as much, up to 95%, and aqueducts too; kills up to 1% in a camp, 10% in a village, 25% in a town and 42% down a mine |
+| **Eruption** | once in 130 years | see below |
+| **Tsunami** | after a strong quake by the sea, and once in 150 years out of nowhere | see below |
+
+**Valleys fill.** A flood that rises to 0.6 or more of the worst leaves the river. It gets to
+each parcel of low ground next to the ones it runs along with 70%, with 60% of its force. Lesser
+ones keep to their banks and leave silt, as anywhere.
+
+**Eruptions** come from a mountain, or from a hill where there are no mountains, or from any land
+at all where there is neither. Everything within 3 to 4.5 parcels is buried, the nearest worst: crops,
+90% of the stores, 70% of the animals, walls, drains, mills, aqueducts, monuments, bridges, ditches,
+and houses with the stores in them. Up to 60% of the people at its foot die. Wild food there is burned
+and buried, and up to 80% of the soil and of the orchards is lost. Soil mends as any worn soil
+does, by rest and dung. From the next year on the ash hides the sun from the whole world, by as much
+as the eruption was large, unless there is worse in the air already.
+
+**Tsunamis** follow a quake that is felt with 0.4 or more on a coast, 45% of the time, from where it is
+felt most. Others come from a quake out at sea that nobody felt. A wave runs 4.5 to 7.5 parcels along
+the shore and is lower the further it gets. On low ground 45% of it is left a parcel further in, and
+70% up a river; two parcels in is as far as it goes, and hills stop it. It smashes the
+ships that lie there, takes up to 95% of the crops, 85% of the stores and 60% of the animals, drowns up to 35%
+of the people, and leaves salt that ruins up to half of the soil.
+
+The same eight small worlds (`--grid 8 --across 42.7 --capacity 133 --farming-tribes 4`, seeds 1 to 8)
+over 400 years, on average for each:
+
+| | usual | apocalyptic |
+| --- | --- | --- |
+| Droughts, sunless years | 2.6, 0.6 | 6.1, 3.6 |
+| Floods, wildfires | 4.9, 4.0 | 18.0, 22.1 |
+| Earthquakes | 3.9 | 13.0 |
+| Eruptions, tsunamis | none | 2.9, 5.9 |
+| Killed there and then (least and most) | 57 (17 to 113) | 1,252 (779 to 1,795) |
+| of those by quakes, waves, eruptions, floods, fires | 55, 0, 0, 1, 1 | 727, 230, 188, 84, 23 |
+| People after 100, 200, 300 and 400 years | 609, 1,141, 1,221, 1,900 | 456, 671, 876, 1,230 |
+| Worst fall in numbers within 15 years | 50% (35 to 65%) | 77% (52 to 92%) |
+| Worlds that lasted | 8 of 8 | 8 of 8 |
+
+Hunger after a harvest that never came takes its share on top of those killed there and then. One world
+fell from hundreds to 81 people by the year 200 and had 440 again 200 years later.
+
+Two full-size worlds of farmers (seeds 7 and 11, 400 years) had some 77 floods, 12 earthquakes, 5 or 6 eruptions
+and 3 or 7 tsunamis each. These killed 778 and 2,273 people, not 89 and 22. 4,934 and 6,162 people lived there
+at the end, not 8,604 and 14,069. The worst 15 years took 53% and 67% of them, not 22% and 37%. Six small worlds that began
+as foragers all lasted 250 years, though the worst 15 years took a third to two thirds of their people.
+
+The map draws a burning mountain with ash round it, and a wave on each parcel the sea came
+over, for a year. The report counts both, and the ships lost. The CSV has `eruptions` and
+`tsunamis` so far, in apocalyptic worlds only. The live view runs the usual world only, so they
+are seen in what `--chronicle` writes.
+
 ## Wild food that runs out
 
 A parcel's wild food is made up of **big game**, **small game and fish**, and
