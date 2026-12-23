@@ -144,6 +144,25 @@ pub(crate) fn hex_neighbours(side: usize, c: usize) -> Around {
     out
 }
 
+/// The squares next to one, up to four.
+fn square_neighbours(side: usize, c: usize) -> Around {
+    let (x, y) = (c % side, c / side);
+    let mut out = Around::default();
+    if x > 0 {
+        out.push(c - 1);
+    }
+    if x + 1 < side {
+        out.push(c + 1);
+    }
+    if y > 0 {
+        out.push(c - side);
+    }
+    if y + 1 < side {
+        out.push(c + side);
+    }
+    out
+}
+
 /// Steps between two hexes as the crow flies.
 pub(crate) fn hex_steps(side: usize, a: usize, b: usize) -> usize {
     let axial = |c: usize| {
@@ -407,6 +426,8 @@ pub struct Land {
     pub crowded_out: Vec<[f32; wild::SOURCES]>,
     /// Each parcel's column and row.
     at: Vec<(u32, u32)>,
+    /// The parcels next to each.
+    around: Vec<Around>,
     /// How well each parcel's grass stands, next to ground never grazed.
     pub grass: Vec<f32>,
     /// Waste piled up on each parcel, in person-months (see `disease`).
@@ -504,6 +525,7 @@ impl Land {
             grazed: vec![0.0; n],
             crowded_out: vec![[0.0; wild::SOURCES]; n],
             at: (0..n).map(|c| ((c % side) as u32, (c / side) as u32)).collect(),
+            around: (0..n).map(|c| if hex { hex_neighbours(side, c) } else { square_neighbours(side, c) }).collect(),
             grass: vec![1.0; n],
             filth: vec![0.0; n],
             sanitation: vec![0.0; n],
@@ -1030,25 +1052,7 @@ impl Land {
     /// The adjacent parcels, the sea included: 4 squares or 6 hexes, fewer at the
     /// edges.
     pub fn neighbours(&self, c: usize) -> Around {
-        if self.hex {
-            return hex_neighbours(self.side, c);
-        }
-        let (x, y, s) = (c % self.side, c / self.side, self.side);
-        let mut out = Around::default();
-        let mut push = |c: usize| out.push(c);
-        if x > 0 {
-            push(c - 1);
-        }
-        if x + 1 < s {
-            push(c + 1);
-        }
-        if y > 0 {
-            push(c - s);
-        }
-        if y + 1 < s {
-            push(c + s);
-        }
-        out
+        self.around[c]
     }
 
     /// How many people a parcel's wild food feeds this year: what is left of it

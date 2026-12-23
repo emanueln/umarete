@@ -489,8 +489,7 @@ fn encroach(world: &mut World, adults: &[SimId]) {
             around.push((camp, worked.iter().copied().filter(still).collect()));
             around.len() - 1
         });
-        let near: Vec<(SimId, Field)> = around[i].1.iter().copied().filter(|&(h, _)| !farm::same_household(world, id, h)).collect();
-        let better = farm::prime(world, id, &near);
+        let better = farm::prime(world, id, &around[i].1);
         if better.is_empty() {
             continue;
         }

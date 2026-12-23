@@ -47,6 +47,17 @@ struct Known {
     related: HashMap<(u32, u32), f32>,
 }
 
+/// How much of the pasture around a camp is eaten.
+#[derive(Default)]
+struct Pastures {
+    /// Changes to the land and the tribes, whose they are, and when.
+    at: (u64, u32, u32),
+    /// By camp and kind of animal, over the year or for the grass there is this month.
+    eaten: Vec<((usize, usize, bool), f32)>,
+    /// How this month's wild food compares with the year's across the active tribe's land.
+    season: Option<f32>,
+}
+
 /// What is known of the active tribe while nothing changes, which is what most of a month's
 /// questions about it come to: everyone in it asks the same.
 #[derive(Default)]
@@ -61,6 +72,7 @@ pub(crate) struct OfOurs {
 #[derive(Default)]
 pub(crate) struct Kept {
     known: RefCell<Known>,
+    pastures: RefCell<Pastures>,
     /// With how many changes there had been, and whose it is.
     ours: RefCell<((u64, u32), OfOurs)>,
 }
@@ -122,6 +134,44 @@ impl Kept {
         let new = ask();
         *what(&mut self.ours.borrow_mut().1) = Some(new);
         new
+    }
+
+    /// The pastures as they are now.
+    fn pastures(&self, world: &World) -> std::cell::RefMut<'_, Pastures> {
+        let mut kept = self.pastures.borrow_mut();
+        let at = (world.land.changes() + world.tribe.changes() + world.tribes.changes(), world.tribe.id, world.month);
+        if kept.at != at {
+            kept.at = at;
+            kept.eaten.clear();
+            kept.season = None;
+        }
+        kept
+    }
+
+    /// How much of the pasture around a camp of the active tribe is eaten.
+    pub(crate) fn pasture(&self, world: &World, which: (usize, usize, bool), ask: impl Fn() -> f32) -> f32 {
+        if !world.is_stepping() {
+            return ask();
+        }
+        let mut kept = self.pastures(world);
+        if let Some(&(_, known)) = kept.eaten.iter().find(|x| x.0 == which) {
+            debug_assert_eq!(known, ask(), "the pasture around {which:?} was not kept up to date");
+            return known;
+        }
+        let new = ask();
+        kept.eaten.push((which, new));
+        new
+    }
+
+    /// The season across the active tribe's land.
+    pub(crate) fn season(&self, world: &World) -> f32 {
+        let ask = || world.land.season_of(&world.tribe.cells, world.month);
+        if !world.is_stepping() {
+            return ask();
+        }
+        let season = *self.pastures(world).season.get_or_insert_with(ask);
+        debug_assert_eq!(season, ask(), "the season of the {} was not kept up to date", world.tribe.name);
+        season
     }
 
     /// Something about a pair of tribes by their ids.

@@ -120,7 +120,7 @@ pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
     if !world.cfg.restraint {
         return vec![1.0; members.len()];
     }
-    let season = world.land.season_of(&world.tribe.cells, world.month);
+    let season = world.kept.season(world);
     let keys = sharing(world, members);
     let reserve = RESERVE * disasters::caution(world);
     let (sharers, places) = places(&keys);

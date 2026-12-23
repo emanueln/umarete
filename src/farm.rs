@@ -646,7 +646,8 @@ pub fn young<'a>(world: &'a World, head: SimId) -> impl Iterator<Item = SimId> +
 /// Everyone who lives off someone's fields and animals: themself, their
 /// spouses, and the children of any of them who aren't grown.
 pub fn family(world: &World, id: SimId) -> Vec<SimId> {
-    let mut all = vec![id];
+    let mut all = Vec::with_capacity(8);
+    all.push(id);
     all.extend(marriage::mates(world.sim(id)).filter(|&p| world.sim(p).alive));
     for i in 0..all.len() {
         for child in young(world, all[i]) {
@@ -709,10 +710,17 @@ pub(crate) fn crops_on<'a>(world: &'a World, adults: &'a [SimId], seed: f32) -> 
     let lost = grain_spoilage(world, adults) * 6.0;
     let (per_plot, yields) = (harvest_per_plot(seed), crop_yield_for(world, adults));
     let (skill, milled, harvest) = (skills::prospects(world, adults, skills::FARMING), milled(world, adults), tools::at_hand(world, adults[0]).harvest);
+    // What each parcel does for a plot on it, but for its soil: many plots lie on the same.
+    let parcels = std::cell::RefCell::new(Vec::<(usize, [f32; 4])>::new());
     move |cell, soil| {
-        let dunged = dunged(world, adults[0], cell).min(1.0);
+        let mut parcels = parcels.borrow_mut();
+        let i = parcels.iter().position(|x| x.0 == cell).unwrap_or_else(|| {
+            parcels.push((cell, [dunged(world, adults[0], cell).min(1.0), yields(&world.land, cell, 1.0), camp::field_walk(world, cell), earthworks::relief(world, cell)]));
+            parcels.len() - 1
+        });
+        let [dunged, yields, walk, relief] = parcels[i].1;
         let rich = if world.cfg.soil { condition(soil * LASTING * (1.0 - dunged) + DUNGED * dunged) } else { 1.0 + MANURE * dunged };
-        let yielded = per_plot * yields(&world.land, cell, 1.0) * camp::field_walk(world, cell) * rich * earthworks::relief(world, cell) * skill * milled * harvest;
+        let yielded = per_plot * yields * walk * rich * relief * skill * milled * harvest;
         yielded * (1.0 - lost).max(0.0) - SEED_PER_PLOT
     }
 }
@@ -942,7 +950,8 @@ fn best_open(world: &World, id: SimId) -> Option<usize> {
     }
     let (land, edge) = (&world.land, tools::at_hand(world, id));
     let worth = |c: usize| open_worth(world, c) * edge.on_ground(land.terrain[c]);
-    world.tribe.cells.iter().copied().filter(|&c| land.room(c) > 0 && !world.tribe.groves.contains(&c)).max_by(|&a, &b| worth(a).total_cmp(&worth(b)))
+    let open = world.tribe.cells.iter().copied().filter(|&c| land.room(c) > 0 && !world.tribe.groves.contains(&c));
+    open.map(|c| (c, worth(c))).max_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0)
 }
 
 /// Condition of the best ground left to clear on a parcel.
@@ -1001,7 +1010,7 @@ pub(crate) fn short_of(world: &mut World, id: SimId, field: &Field) -> u32 {
     wanted.saturating_sub(world.sim(id).fields.iter().map(|f| f.plots).sum())
 }
 
-/// Those of some fields that are clearly better, for a farmer, than both the
+/// Those of some fields of others that are clearly better, for a farmer, than both the
 /// worst plot they have and the best ground they could clear.
 pub(crate) fn prime(world: &mut World, id: SimId, fields: &[(SimId, Field)]) -> Vec<(SimId, Field)> {
     let Some(adults) = household(world, id) else { return Vec::new() };
@@ -1014,7 +1023,7 @@ pub(crate) fn prime(world: &mut World, id: SimId, fields: &[(SimId, Field)]) -> 
     let better = own.map_or(Vec::new(), |own| {
         let open = best_open(world, id).map_or(0.0, |c| on(c, open_soil(world, c)));
         let bar = BETTER * own.max(open).max(0.0);
-        fields.iter().copied().filter(|(_, f)| crop(f) > bar).collect()
+        fields.iter().copied().filter(|(h, f)| crop(f) > bar && !same_household(world, id, *h)).collect()
     });
     drop(on);
     world.tribe.camp = camp;
