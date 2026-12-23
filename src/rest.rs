@@ -17,6 +17,7 @@ use crate::politics::{self, Policy};
 use crate::sim::{Project, SimId};
 use crate::specialists;
 use crate::tech::{self, Artifact, Knowledge};
+use crate::tools;
 use crate::urban;
 use crate::warbands;
 use crate::world::World;
@@ -152,7 +153,7 @@ pub fn heavy_commission_price(artifact: Artifact) -> f32 {
     artifact.food_cost() + HEAVY_WAGE_PER_MONTH * artifact.work_cost()
 }
 
-/// Heavy war gear a patron wants built for themself, then a client: something
+/// Heavy war gear, or metal tools, a patron wants built for themself, then a client: something
 /// the recipient can use, lacks, and isn't already having made, and that there
 /// is someone to make for them.
 fn heavy_commission_want(
@@ -170,8 +171,10 @@ fn heavy_commission_want(
             && !pending.contains(&(who.id, a))
             && made_for(who.id, a)
             && !tech::superseded(&who.goods, a, |better| made_for(who.id, better))
+            && tools::wanted(world, who, a)
+            && (world.cfg.war_prep || a.is_tool())
     };
-    if let Some(a) = Artifact::ALL.into_iter().find(|&a| missing(s, a)) {
+    if let Some(a) = tools::first().find(|&a| missing(s, a)) {
         return Some((payer, a));
     }
     world.tribe.members.iter().copied().find_map(|client| {
@@ -179,7 +182,7 @@ fn heavy_commission_want(
         if c.patron != Some(payer) && c.retainer_of != Some(payer) || !c.alive || !c.is_adult() || c.is_bound(world.month) || specialists::is_priest(c) {
             return None;
         }
-        Artifact::ALL.into_iter().find(|&a| missing(c, a)).map(|a| (client, a))
+        tools::first().find(|&a| missing(c, a)).map(|a| (client, a))
     })
 }
 
@@ -208,7 +211,8 @@ fn heavy_commission_builder(
 }
 
 /// Every smith with nothing heavy on hand starts on something for someone they
-/// serve, who pays only for materials.
+/// serve, who pays only for materials. Tools they make between other jobs (see
+/// `tools::smith_stage`).
 fn assign_smiths(world: &mut World, members: &[SimId]) {
     if !world.cfg.specialists {
         return;
@@ -225,7 +229,7 @@ fn assign_smiths(world: &mut World, members: &[SimId]) {
             if payer == smith || !p.alive || !p.is_adult() || p.is_bound(month) || p.store <= 0.0 || !specialists::serves(world, smith, payer) {
                 return None;
             }
-            let (recipient, artifact) = heavy_commission_want(world, payer, |_, a| tech::knows(s.knows, a.tech()) && mining::can_forge(world, None, s.camp, &[a]), &pending)?;
+            let (recipient, artifact) = heavy_commission_want(world, payer, |_, a| !a.is_tool() && tech::knows(s.knows, a.tech()) && mining::can_forge(world, None, s.camp, &[a]), &pending)?;
             (p.store >= artifact.food_cost()).then_some((payer, recipient, artifact))
         };
         let (camp, others) = (s.camp, members.iter().copied().filter(|&p| p != employer));
@@ -292,7 +296,8 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
             continue;
         }
         let Some(builder) = heavy_commission_builder(world, payer, recipient, artifact, &available) else { continue };
-        if !world.rng.gen_bool(HEAVY_COMMISSION_RATE) {
+        let rng = if artifact.is_tool() { &mut world.tools_rng } else { &mut world.rng };
+        if !rng.gen_bool(HEAVY_COMMISSION_RATE) {
             continue;
         }
         let wage = HEAVY_WAGE_PER_MONTH * artifact.work_cost() * skills::effect(world.sim(builder), skills::CRAFTING);
@@ -309,10 +314,14 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
 }
 
 /// Whether someone knows how to make a heavy thing, and has what it takes: for
-/// metal, the ore and the charcoal (see `mining`).
+/// metal, the ore and the charcoal (see `mining`); and for tools, a use for them.
 fn can_make(world: &World, id: SimId, artifact: Artifact) -> bool {
     let s = world.sim(id);
-    tech::knows(s.knows, artifact.tech()) && has_team(world, id, artifact) && mining::can_forge(world, None, s.camp, &[artifact])
+    tech::knows(s.knows, artifact.tech())
+        && has_team(world, id, artifact)
+        && (world.cfg.war_prep || artifact.is_tool())
+        && tools::wanted(world, s, artifact)
+        && mining::can_forge(world, None, s.camp, &[artifact])
 }
 
 /// Whether someone has the horses to draw something, if it takes any.
@@ -340,10 +349,12 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
     let ferocity = world.tribe.customs[culture::FEROCITY];
     let division = world.tribe.customs[culture::DIVISION];
     let month = world.month;
-    if world.cfg.war_prep {
+    // Tools are for peace as well.
+    let forges = world.cfg.war_prep || tools::on(world);
+    if forges {
         assign_heavy_commissions(world, members, work);
     }
-    let pending: Vec<(SimId, Artifact)> = if world.cfg.war_prep {
+    let pending: Vec<(SimId, Artifact)> = if forges {
         members.iter().filter_map(|&id| world.sim(id).project.map(|p| (p.recipient, p.artifact))).collect()
     } else {
         Vec::new()
@@ -374,8 +385,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
                 if smith || fighter || clerk {
                     return None;
                 }
-                Artifact::ALL
-                    .into_iter()
+                tools::first()
                     .find(|&a| {
                         a.is_heavy()
                             && !tech::has(&s0.goods, a)
@@ -397,7 +407,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         };
         let knows_fort = tech::knows(s0.knows, tech::Tech::Fortification);
         // Outcasts wall nothing in: the ground is not theirs.
-        let walls = world.cfg.camps && world.tribe.outcast.is_none() && knows_fort && fort_now < fort_cap;
+        let walls = world.cfg.war_prep && world.cfg.camps && world.tribe.outcast.is_none() && knows_fort && fort_now < fort_cap;
         let masonry = if walls { tech::mason_pace(world, id) } else { 1.0 };
         world.sim_mut(id).free_time = free;
         world.stats.free_time += free as f64;
@@ -414,7 +424,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         let free = free - urban::build_mill(world, id, free);
         // The sworn drill together, if there is anyone to drill with.
         let sworn = warbands::of(world, id).filter(|&b| warbands::warriors_of(world, b).count() >= 2);
-        if !world.cfg.war_prep {
+        if !forges {
             continue;
         }
         // Metal for something of their own is smelted when they first set to work on it.
@@ -425,8 +435,9 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         {
             mining::smelt(world, None, camp, p.artifact);
         }
+        let war = world.cfg.war_prep;
         let s = world.sim_mut(id);
-        s.skills[crate::skills::FIGHTING] *= 1.0 - TRAIN_DECAY;
+        s.skills[crate::skills::FIGHTING] *= if war { 1.0 - TRAIN_DECAY } else { 1.0 };
         s.crafted = 0.0;
         let mut free_left = free;
         let mut crafted = 0.0f32;
@@ -492,7 +503,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         }
         let mut trained = 0.0f32;
         let drill_gain = if sworn.is_some() { warbands::DRILL_GAIN } else { 1.0 };
-        if free_left > 0.0 && !clerk && !s.is_bound(month) && !s.sits_out && s.starvation <= reserve {
+        if war && free_left > 0.0 && !clerk && !s.is_bound(month) && !s.sits_out && s.starvation <= reserve {
             let fights = culture::fights(s, division);
             let edge = (s.t(Trait::Ambition).max(s.t(Trait::Loyalty)) / 100.0).clamp(0.0, 1.0);
             let drive = if fighter { 1.0 } else { ((0.25 + 0.5 * ferocity + 0.5 * threat) * (0.4 + 0.6 * edge) * fights).clamp(0.0, 1.0) };
@@ -527,6 +538,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             world.stats.goods_built += 1;
             world.stats.specialists.heavy_made += smith as u32;
             mining::forged(world, artifact);
+            tools::forged(world, id, artifact);
             world.stats.nobility.chariots_built += (artifact == Artifact::Chariot) as u32;
             let k = match artifact {
                 Artifact::Shield => Some(0),

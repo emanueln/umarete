@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech;
 use crate::guard;
-use crate::{ancestors, bandits, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, guilds, herds, intertribal, life, mining, nobility, politics, specialists, tongue, trade, urban, warbands, wild, writing};
+use crate::{ancestors, bandits, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, guilds, herds, intertribal, life, mining, nobility, politics, specialists, tongue, tools, trade, urban, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -38,6 +38,7 @@ const GUILD_STREAM: u64 = 0x5eed_901d;
 const MINING_STREAM: u64 = 0x5eed_c0b7;
 const HORSES_STREAM: u64 = 0x5eed_4025;
 const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
+const TOOLS_STREAM: u64 = 0x5eed_7001;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -157,6 +158,10 @@ pub struct Config {
     /// follows: noble houses here, and tribes of equals there (see `nobility`).
     /// Needs specialists.
     pub hierarchy: bool,
+    /// Whether people work with tools of metal that wear out, and what follows for
+    /// fields, mines and building (see `tools`), instead of being the better for
+    /// knowing iron. Needs mining.
+    pub metal_tools: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -303,6 +308,7 @@ impl Config {
             mining: false,
             horses: false,
             hierarchy: false,
+            metal_tools: false,
         }
     }
 }
@@ -369,6 +375,7 @@ impl Default for Config {
             mining: true,
             horses: true,
             hierarchy: true,
+            metal_tools: true,
         }
     }
 }
@@ -586,6 +593,11 @@ pub struct YearSnapshot {
     pub mean_hierarchy: f32,
     pub egalitarian_tribes: u32,
     pub aristocratic_tribes: u32,
+    /// Sets of metal tools made so far and held now, by tier (see `tools`), and the
+    /// share of farming households, and of miners, with any at hand.
+    pub tools_forged: tools::PerTier,
+    pub tools_held: tools::PerTier,
+    pub tooled: [f32; 2],
 }
 
 #[derive(Clone, Debug, Default)]
@@ -802,6 +814,8 @@ pub struct Stats {
     pub mining: mining::Tally,
     /// What came of horses, and of rank by blood (see `herds`, `nobility`).
     pub nobility: nobility::Tally,
+    /// Metal tools made, worn out and sold (see `tools`).
+    pub tools: tools::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -1181,6 +1195,8 @@ pub struct World {
     pub horses_rng: ChaCha8Rng,
     /// And for views on rank, and everything noble houses do.
     pub nobility_rng: ChaCha8Rng,
+    /// And for who gets metal tools, and when they wear out or are carried off.
+    pub tools_rng: ChaCha8Rng,
     /// Founding lines that have met across a strait.
     met_at_sea: Vec<(usize, usize)>,
     /// Where people met to barter this month, the stretches of road that were
@@ -1309,6 +1325,7 @@ impl World {
             mining_rng: ChaCha8Rng::seed_from_u64(seed ^ MINING_STREAM),
             horses_rng: ChaCha8Rng::seed_from_u64(seed ^ HORSES_STREAM),
             nobility_rng: ChaCha8Rng::seed_from_u64(seed ^ NOBILITY_STREAM),
+            tools_rng: ChaCha8Rng::seed_from_u64(seed ^ TOOLS_STREAM),
             met_at_sea: Vec::new(),
             markets: Vec::new(),
             recent_routes: Vec::new(),
@@ -2365,6 +2382,8 @@ impl World {
             if self.cfg.hierarchy { nobility::count(self) } else { (0.0, 0, 0) };
         let noble_houses = self.noble_houses.iter().filter(|h| h.ended.is_none()).count() as u32;
         let nobles = self.population().filter(|s| s.noble_house.is_some()).count() as u32;
+        let tools_held = tools::count(self.population());
+        let tooled = if tools::on(self) { tools::equipped(self) } else { [0.0; 2] };
         self.stats.yearly.push(YearSnapshot {
             year: self.month / 12,
             population: n,
@@ -2469,6 +2488,9 @@ impl World {
             mean_hierarchy,
             egalitarian_tribes,
             aristocratic_tribes,
+            tools_forged: self.stats.tools.forged,
+            tools_held,
+            tooled,
         });
         self.year_hunger = (0.0, 0.0);
     }

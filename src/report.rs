@@ -19,6 +19,7 @@ use crate::sim::{DeathCause, Sim, ages};
 use crate::skills;
 use crate::specialists::{self, Role};
 use crate::tech::{self, Tech};
+use crate::tools;
 use crate::urban::{self, Tier};
 use crate::warbands;
 use crate::wild;
@@ -445,7 +446,7 @@ pub fn print_run(world: &World) {
     );
     let held: Vec<String> = tech::Artifact::ALL
         .iter()
-        .filter(|&&a| (world.cfg.advanced_tech || a != tech::Artifact::IronWeapon) && (a != tech::Artifact::CopperWeapon || crate::mining::on(world)) && (a != tech::Artifact::Chariot || world.cfg.horses))
+        .filter(|&&a| (world.cfg.advanced_tech || a != tech::Artifact::IronWeapon) && (a != tech::Artifact::CopperWeapon || crate::mining::on(world)) && (a != tech::Artifact::Chariot || world.cfg.horses) && (!a.is_tool() || tools::on(world)))
         .map(|&a| format!("{} {}", living.iter().map(|s| s.goods[a as usize] as u32).sum::<u32>(), a.name()))
         .collect();
     println!(
@@ -602,6 +603,11 @@ pub fn print_run(world: &World) {
         }
         if mining::on(world)
             && let Some(line) = mine_line(world, t)
+        {
+            println!("{:<13} {line}", "");
+        }
+        if tools::on(world)
+            && let Some(line) = tribe_tools_line(world, t)
         {
             println!("{:<13} {line}", "");
         }
@@ -765,6 +771,36 @@ fn mining_line(world: &World) -> String {
         some(t.collapses as usize, "collapse"),
         some(t.salted_months as usize, "tribe-month")
     )
+}
+
+/// So many of each tier of tools, leaving out those there are none of.
+fn sets(n: tools::PerTier) -> String {
+    let each: Vec<String> = tools::TIERS.iter().zip(n).filter(|x| x.1 > 0).map(|(t, n)| format!("{n} {}", t.name)).collect();
+    if each.is_empty() { "none".to_string() } else { each.join(", ") }
+}
+
+/// Metal tools made over the run, who has them, and what they were good for.
+fn tools_line(world: &World) -> String {
+    let t = &world.stats.tools;
+    let [farmers, miners] = tools::equipped(world);
+    format!(
+        "Metal tools: {} forged ({} by smiths), {} worn out and {} sold; held now: {}, by {:.0}% of farming households and {:.0}% of miners; {:.0} food more from the fields and {:.0} ore more from the mines",
+        sets(t.forged),
+        t.by_smiths,
+        sets(t.worn),
+        sets(t.sold),
+        sets(tools::count(world.population())),
+        100.0 * farmers,
+        100.0 * miners,
+        t.grain,
+        t.ore
+    )
+}
+
+/// The metal tools a tribe has, if any.
+fn tribe_tools_line(world: &World, tribe: &crate::world::Tribe) -> Option<String> {
+    let held = tools::count(world.tribe_population(tribe));
+    (held.iter().sum::<u32>() > 0).then(|| format!("metal tools: {}", sets(held)))
 }
 
 /// The bands of outcasts with people in them who live off the roads.
@@ -1796,6 +1832,9 @@ fn print_crime(world: &World) {
     if mining::on(world) {
         println!("{}", mining_line(world));
     }
+    if tools::on(world) {
+        println!("{}", tools_line(world));
+    }
     if world.cfg.turf {
         let t = &s.turf;
         println!(
@@ -1975,6 +2014,13 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if ranked {
         write!(out, ",noble_houses,nobles,mean_hierarchy,egalitarian_tribes,aristocratic_tribes")?;
     }
+    let tooled = worlds.iter().any(|w| w.cfg.metal_tools);
+    if tooled {
+        for t in tools::TIERS {
+            write!(out, ",{0}_tools_forged,{0}_tools_held", t.name)?;
+        }
+        write!(out, ",tooled_farmers,tooled_miners")?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -2056,6 +2102,12 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if ranked {
                 write!(out, ",{},{},{:.3},{},{}", y.noble_houses, y.nobles, y.mean_hierarchy, y.egalitarian_tribes, y.aristocratic_tribes)?;
+            }
+            if tooled {
+                for (forged, held) in y.tools_forged.iter().zip(y.tools_held) {
+                    write!(out, ",{forged},{held}")?;
+                }
+                write!(out, ",{:.3},{:.3}", y.tooled[0], y.tooled[1])?;
             }
             writeln!(out)?;
         }

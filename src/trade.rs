@@ -28,6 +28,7 @@ use crate::sim::{Sim, SimId};
 use crate::skills;
 use crate::specialists;
 use crate::tech::{self, Artifact, Tech};
+use crate::tools;
 use crate::urban::{self, Tier};
 use crate::warbands;
 use crate::world::{ChronicleKind, Tribe, World, people};
@@ -811,13 +812,13 @@ fn larder(world: &World, cells: &[usize], members: &[SimId]) -> Option<Larder> {
 
 /// Whether someone could have something they made ready to barter this month.
 fn makes(world: &World, s: &Sim, artifact: Artifact) -> bool {
-    if !tech::knows(s.knows, artifact.tech()) {
+    if !tech::knows(s.knows, artifact.tech()) || artifact.is_tool() && !tools::on(world) {
         return false;
     }
     let able = if artifact.is_heavy() {
         // It takes a smith months, and food for materials: one comes off the anvil now and then.
         let months = artifact.work_cost().ceil() as u32;
-        world.cfg.war_prep && specialists::is_smith(s) && (world.month + s.id).is_multiple_of(months) && world.sim(keeper(world, s.id)).store >= artifact.food_cost()
+        (world.cfg.war_prep || tools::on(world) && artifact.is_tool()) && specialists::is_smith(s) && (world.month + s.id).is_multiple_of(months) && world.sim(keeper(world, s.id)).store >= artifact.food_cost()
     } else {
         !world.cfg.skills || s.skills[skills::CRAFTING] >= SKILLED || specialists::is_smith(s)
     };
@@ -830,6 +831,7 @@ fn wants(world: &World, s: &Sim, artifact: Artifact) -> bool {
         // Nobody has heard of it where metal takes no ore.
         Artifact::CopperWeapon if !mining::on(world) => false,
         Artifact::Chariot if herds::stable(world, s.id).is_none() => false,
+        a if a.is_tool() => s.is_adult() && tools::wanted(world, s, a),
         Artifact::Clothing => tech::lacks(&s.goods, artifact),
         Artifact::Woollens => !tech::has(&s.goods, artifact),
         _ => s.is_adult() && tech::lacks(&s.goods, artifact) && tech::can_use(s.knows, artifact) && (!artifact.is_heavy() || specialists::goes_to_war(s)),
@@ -1395,7 +1397,8 @@ fn build_bridge(world: &mut World, t: usize, a: usize, b: usize) {
         return;
     }
     let mut crew = bridge_crew(world, t, a, b);
-    if crew.len() < BRIDGE_CREW || !world.trade_rng.gen_bool(BRIDGE_RATE * if mason { MASONS_BRIDGE } else { 1.0 }) {
+    let pace = tools::together(world, &crew, |t| t.builds) as f64;
+    if crew.len() < BRIDGE_CREW || !world.trade_rng.gen_bool(BRIDGE_RATE * pace * if mason { MASONS_BRIDGE } else { 1.0 }) {
         return;
     }
     crew.sort_by(|&x, &y| world.sim(x).starvation.total_cmp(&world.sim(y).starvation).then(x.cmp(&y)));
@@ -1608,7 +1611,9 @@ fn hand_over(world: &mut World, from: &Stall, item: Item, passage: &Passage) -> 
                 world.stats.goods_built += 1;
                 mining::smelt(world, Some(from.tribe), from.cell, artifact);
                 mining::forged(world, artifact);
+                tools::forged(world, source.owner, artifact);
             }
+            tools::sold(world, artifact);
             if let Some(band) = robber {
                 bandits::take_goods(world, band, artifact);
             } else {

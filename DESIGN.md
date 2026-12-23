@@ -603,7 +603,8 @@ The 0.6 was picked so that wear by itself made farming neither more nor less com
 old fields are wild land at once.
 
 Irrigation and the calendar raise yields, the plow saves field labour, pottery
-saves grain and iron tools clear more ground (see Technology).
+saves grain (see Technology). Metal tools bring in more of it, clear more ground
+a year and make heavy forest soil worth sowing (see Metal tools).
 
 **Held labour.** A household sends the bound it holds (not concubines or
 children) to its fields first, and its own people do the rest. It counts their
@@ -1589,7 +1590,9 @@ ordered only where there is a smith to turn to. Other gear still takes knowing
 the craft to use, except a chariot, which takes knowing horsemanship.
 In a household, one adult who knows irrigation or the plow is enough. For the
 calendar and clearing with iron, one grown master anywhere in the tribe is
-enough (under `--no-castes`, one adult of the household).
+enough (under `--no-castes`, one adult of the household). What knowing iron does for
+clearing and for crafts holds only where nobody makes metal tools: with them, it
+takes having some (see Metal tools).
 
 Trade adds to three of these (see Trade, roads and markets). A **wheel** master
 among those of a camp lets its porters carry 1.5 times as much and halves what
@@ -1648,7 +1651,8 @@ only while that tribe has fewer than its target of masters.
 
 - anyone can wield a metal weapon a smith has made, or commission one;
 - a single grown master of the calendar, ironworking or masonry serves the whole
-  tribe: when to sow, iron axes for clearing, and directing the building;
+  tribe: when to sow, iron axes for clearing (with `--no-metal-tools`), and directing
+  the building;
 - a chief whose records are below 0.5 takes on a scribe ahead of other hires (see
   Specialists);
 - with `--no-specialists`, three literate adults keep records as well as anyone
@@ -1746,7 +1750,8 @@ the craft. A chariot is only asked for by or for someone with a horse to draw it
 and only built by someone who has one too. Patrons can thus arm and dress their households, and a skill pays
 even before its own tools are made. Heavy war gear (shields, armor, metal
 weapons and chariots) is not built in a single crafting month: it is worked on over months
-of free time, either by the holder or on a patron's commission (see Enough).
+of free time, either by the holder or on a patron's commission (see Enough). Metal
+tools go the same way, but for those a smith makes (see Metal tools).
 Goods wear out monthly: tools
 have a 1/72 chance per unit, garments 1/36, shields, armor and chariots 1/120,
 copper weapons 1/96, and bronze
@@ -3570,6 +3575,9 @@ the one it is shortest of first. It wants:
 | silver | 2 + 0.05 per adult (coinage) |
 | salt | a year's supply, 0.015 a head a month (always) |
 
+With metal tools it also wants the ore for half a set per adult of each metal it can
+work (see Metal tools).
+
 Free people dig towards 1.4 times that (to have some to sell), and never towards
 less than 2 + 0.02 per adult of any ore or salt, so a tribe mines even what only
 others can use. The bound are driven on to 2.5 times the free target. At most 6
@@ -3693,6 +3701,75 @@ in a `Mining:` line: what was opened, dug, traded, looted, forged, burned and
 minted, miner-months and deaths. `--csv` adds `active_mines`, `copper_mined`,
 `tin_mined`, `iron_mined`, `silver_mined`, `salt_mined` and `mine_deaths` if any
 run has mining on.
+
+## Metal tools
+
+Smiths work for farmers and miners as well as for warriors. The code is in
+`src/tools.rs`, and all that a metal is good for as a tool is one row of `TIERS`
+there. It needs mining: with `--no-metal-tools`, or anything that rules mining out,
+nobody makes any, and a run is the same as one from before they existed. What is
+rolled for tools alone (wear, looting, commissions) draws from `World::tools_rng`.
+
+One **set** of tools (sickle and plowshare, pick, axe and chisel) serves a
+household. It takes the same craft as a weapon of that metal, and ore and charcoal:
+
+| Set | Craft | Ore | Charcoal | Work, food | Lasts, on average |
+| --- | --- | --- | --- | --- | --- |
+| `CopperTools` | copperworking | 0.2 copper | 0.01 | 0.6 months, 0.2 | 5 years |
+| `BronzeTools` | bronze weapon | 0.16 copper + 0.05 tin | 0.02 | 0.8 months, 0.3 | 8 years |
+| `IronTools` | ironworking | 0.2 iron | 0.05 | 1 month, 0.4 | 10 years |
+
+The ore is what is missing when old tools are cast or forged anew. A set of a better
+metal takes the place of a worse one. Tools are no weapons and add nothing in a
+fight, and anyone can use them.
+
+Next to stone and wood, whoever has a set at hand gets:
+
+| | Copper | Bronze | Iron |
+| --- | --- | --- | --- |
+| grain from the same field | x1.03 | x1.07 | x1.12 |
+| crops on heavy ground (forest), on top of that | x1.03 | x1.10 | x1.30 |
+| plots cleared a year, besides 2 | +0 | +1 | +2 |
+| ore dug in the same time, in rock | x1.10 | x1.25 | x1.50 |
+| walls, monuments, drains, mills, and the chance to bridge a river | x1.05 | x1.15 | x1.30 |
+| pace of crafts and of heavy gear, chariots too | x1.05 | x1.12 | x1.25 |
+
+So with iron a forest (0.85) bears as well as the plains (1.15) do without, and
+households that have it weigh that when they choose where to clear and whether to
+farm at all. Copper cuts wood hardly better than stone. Knowing ironworking no longer
+speeds up crafts by 25% or clears a plot more by itself. The pace of building
+multiplies a mason's.
+
+**Who has them.** A spouse's set is as good as one's own, and those a household holds
+are put to work with its tools. A set is wanted by whoever has fields, went down a
+mine this month or sent someone bound there, and by smiths, masons and members of
+craft guilds, if their household has none or a worse one. It comes before any weapon.
+
+**Who makes them.**
+
+- **Smiths** make them between other jobs, 2 things a month in all (3 in a town):
+  for themself first, then their employer, then everyone they serve, always of the
+  best metal there is ore and wood for. Whoever it is for, or whoever they follow,
+  pays the food it takes, and a guild has its dues on it.
+- Anyone else who knows the craft makes a set for themself, or for a patron who asks,
+  in their **free time**, like heavy war gear, and with `--no-war-prep` too.
+- At **market** and through **merchant houses** they are sold like any other goods, for
+  1 + 0.6 for each month of work + the food they take. Raiders and thieves take them too,
+  and heirs get them.
+
+**What it comes to.** Over 24 worlds of 200 years with four farming tribes, some 4,000 sets
+are forged in each, against 1,100 metal weapons, and nine in ten wear out before the end; two
+in three farming households and three in four miners have one in the second half. Three
+quarters more charcoal is burned, but the wild plants on held land stay as thick (86.5%
+against 86.7%), there are about as many people (1,296 against 1,271), and as many weapons
+are made as without tools (1,079 against 1,034), from two fifths more copper and nearly
+twice the iron.
+
+The report gives each tribe its sets, and sums up the run in a `Metal tools:` line:
+forged, worn out, sold and held by metal, who has them, and the grain and ore there
+would not have been without them. `--csv` adds `copper_tools_forged`,
+`copper_tools_held`, the same for bronze and iron, `tooled_farmers` and `tooled_miners`
+(shares with a set at hand) if any run has them.
 
 ## Bandits and highwaymen
 
@@ -3836,7 +3913,8 @@ tongues** row with each other tongue's share of its people (see Tongues). With m
 crystals for salt) while untouched, a badge with a pickaxe once opened, faded and
 crossed when worked out. Pointing at it or picking the parcel tells what it is,
 how much of its reserves is left, its depth and how many dig there, free and
-bound. A tribe's card tells of its opened mines and its stock of ore and salt, and
+bound. A tribe's card tells of its opened mines, its stock of ore and salt and its
+sets of metal tools, and
 the annals of mines opened, run dry and fallen in (see Mining, metallurgy and salt). A
 view only reads the world. A tribe's "Know how to" lists
 what at least a fifth of its adults know, and any learned craft that at least
