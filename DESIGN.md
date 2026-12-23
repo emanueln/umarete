@@ -1309,13 +1309,15 @@ The rest comes from what people know: herds and the plow, water, dung and iron. 
 
 | Age | Before | Now, small world | Now, full size | In history |
 |---|---|---|---|---|
+| Foragers | | | 0.12 | 0.12 |
 | Neolithic | 0.10 | 0.84 to 0.90 | 0.20 | 0.4 to 1.9 |
 | Copper | 0.18 | 1.5 to 1.6 | 0.76 | 1.2 to 2 |
 | Bronze | 0.29 | 2.4 to 3.1 | 1.76 | 2 to 3 |
-| Iron | 0.4 to 0.7 | not reached | 3.0 | 3.6 and more |
+| Iron | 0.4 to 0.7 | not reached | 3.0, later 4.65 | 3.6 and more |
 
 The small worlds have 6 parcels to a side and began with two farming peoples: eight of 500 years, and four of 800. The full-size ones began
 with four and ran 700 years, two of them; there the first ages are over while the land is still filling up, which takes some 400 years.
+Foragers and the later Iron Age are from four worlds of 3,000 years with 12 parcels to a side and 64 km across, which began with three peoples of foragers.
 
 The figures for history are those of Müller and Diachenko (2019) for central Europe and southern Scandinavia, of Zimmermann and others (2009) for the first farmers and the Romans, and the median of 312 foraging peoples in Marlowe (2005). River valleys in the Near East were ten times as full.
 `--no-density` turns it off. `--across` sets how wide the map is: `--grid 6 --across 32 --capacity 75 --tribes 2` makes a small world with parcels of the usual size, for a quick look.
