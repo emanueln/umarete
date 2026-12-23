@@ -2,6 +2,7 @@
 
 use crate::density;
 use crate::reputation;
+use crate::speculation;
 use crate::statecraft;
 use crate::companies;
 use crate::piracy;
@@ -61,6 +62,7 @@ const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
 const REPUTATION_STREAM: u64 = 0x5eed_9e90;
+const SPECULATION_STREAM: u64 = 0x5eed_59ec;
 const FEUD_STREAM: u64 = 0x5eed_fe0d;
 const STATECRAFT_STREAM: u64 = 0x5eed_57a7;
 const COMPANIES_STREAM: u64 = 0x5eed_c09a;
@@ -326,6 +328,9 @@ pub struct Config {
     pub coin_first: bool,
     /// Whether a coin buys more where there are few of them, which draws merchants there (see `coin`).
     pub dear_coin: bool,
+    /// Whether merchant houses and rich people buy grain when it is cheap to sell it when it is
+    /// dear, and whether the hungry hold it against them (see `speculation`). Needs guilds.
+    pub speculation: bool,
     /// Whether the land gets about as full as it was in every age: old sicknesses grow milder, fewer small
     /// children die, and fields take up less room and bring in more (see `density`).
     pub density: bool,
@@ -556,6 +561,7 @@ impl Config {
             estates: false,
             coin_first: false,
             dear_coin: false,
+            speculation: false,
             density: false,
             feud_parties: false,
         }
@@ -582,7 +588,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, feud_parties: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, speculation: false, feud_parties: false, ..self }
     }
 }
 
@@ -682,6 +688,7 @@ impl Default for Config {
             estates: true,
             coin_first: true,
             dear_coin: true,
+            speculation: true,
             density: true,
             feud_parties: true,
         }
@@ -776,6 +783,12 @@ pub struct YearSnapshot {
     pub expelled: u32,
     pub defaults: u32,
     pub house_name: f32,
+    /// Hoards of grain held now, months of food in them, bought and sold so far, and granary riots.
+    pub hoards: u32,
+    pub hoarded: f32,
+    pub grain_bought: f32,
+    pub grain_sold: f32,
+    pub grain_riots: u32,
     pub tribes: usize,
     pub food_store: f32,
     /// Policy of the largest tribe.
@@ -1279,6 +1292,7 @@ pub struct Stats {
     pub climate: climate::Tally,
     pub reputation: reputation::Tally,
     pub coin: coin::Tally,
+    pub speculation: speculation::Tally,
     pub statecraft: statecraft::Tally,
     pub companies: companies::Tally,
     pub piracy: piracy::Tally,
@@ -1740,6 +1754,8 @@ pub struct World {
     pub climate_rng: ChaCha8Rng,
     /// Who cheats, who finds out and what comes of it (see `reputation`).
     pub reputation_rng: ChaCha8Rng,
+    /// Who buys grain to sell dear, their hunches, and who breaks their granaries open (see `speculation`).
+    pub speculation_rng: ChaCha8Rng,
     /// Who comes along to avenge someone, and how it goes (see `avengers`).
     pub feud_rng: ChaCha8Rng,
     /// Who rules how, and who swears what to whom (see `statecraft`).
@@ -1829,6 +1845,9 @@ pub struct World {
     pub noble_houses: Vec<nobility::NobleHouse>,
     /// What things go for at each market, next to what they usually do.
     pub prices: std::collections::BTreeMap<usize, trade::Prices>,
+    /// Grain bought to sell when it is dear, and what grain has gone for at each market (see `speculation`).
+    pub hoards: Vec<speculation::Hoard>,
+    pub grain_past: std::collections::BTreeMap<usize, speculation::Past>,
     /// The founding tribes, and the year two of their lines first shared a border.
     pub founders: Vec<Founder>,
     pub first_contact: Option<u32>,
@@ -1950,6 +1969,7 @@ impl World {
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
             reputation_rng: ChaCha8Rng::seed_from_u64(seed ^ REPUTATION_STREAM),
+            speculation_rng: ChaCha8Rng::seed_from_u64(seed ^ SPECULATION_STREAM),
             feud_rng: ChaCha8Rng::seed_from_u64(seed ^ FEUD_STREAM),
             statecraft_rng: ChaCha8Rng::seed_from_u64(seed ^ STATECRAFT_STREAM),
             companies_rng: ChaCha8Rng::seed_from_u64(seed ^ COMPANIES_STREAM),
@@ -1990,6 +2010,8 @@ impl World {
             guilds: Vec::new(),
             noble_houses: Vec::new(),
             prices: Default::default(),
+            hoards: Vec::new(),
+            grain_past: Default::default(),
             founders: Vec::new(),
             first_contact: None,
             month: 0,
@@ -2729,6 +2751,7 @@ impl World {
             herds::herd_stage(self);
             food::food_stage(self);
             pits::month(self);
+            speculation::tribe_month(self);
             bondage::debt_stage(self);
             self.note_land();
             life::handle_deaths(self);
@@ -2770,6 +2793,7 @@ impl World {
         // Everyone is where they will be, and carriers may bring back a sickness.
         ships::month(self);
         trade::month(self);
+        speculation::month(self);
         piracy::month(self);
         urban::month(self);
         urban::weather_mills(self);
@@ -3019,6 +3043,7 @@ impl World {
         let homes::Stock { housed, roof, houses } = homes::of_all(self);
         let (drought, disasters, disaster_deaths, remembered) = disasters::of_all(self);
         let [endurance, thrift, starch, tolerance] = [Gene::Endurance, Gene::Thrift, Gene::Starch, Gene::Tolerance].map(|g| genes::mean(self.population(), g));
+        let (hoarded, hoards) = if speculation::on(self) { speculation::now(self) } else { (0.0, 0) };
         let (views_within, views_between) = if self.cfg.imitation { imitation::spread(self) } else { (0.0, 0.0) };
         let (storage_pits, underground, potted) = if self.cfg.pits { pits::now(self) } else { (0, 0.0, 0.0) };
         let (lovers, not_his) = if self.cfg.affairs { affairs::now(self) } else { (0, 0.0) };
@@ -3302,6 +3327,11 @@ impl World {
             expelled: self.stats.reputation.expelled,
             defaults: self.stats.reputation.defaults,
             house_name: reputation::of_houses(self),
+            hoards,
+            hoarded,
+            grain_bought: self.stats.speculation.bought as f32,
+            grain_sold: self.stats.speculation.sold as f32,
+            grain_riots: self.stats.speculation.riots,
             murders: self.stats.deaths[DeathCause::Murder as usize],
             kidnapped: self.stats.kidnap.taken + self.stats.kidnap.snatched,
             hostages: self.hostages.len() as u32,

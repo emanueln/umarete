@@ -270,6 +270,9 @@ cargo run --release -- --no-coin-first
 # A coin is worth the same everywhere, however few of them there are
 cargo run --release -- --no-dear-coin
 
+# Nobody buys grain when it is cheap to sell it when it is dear: no hoards or granary riots
+cargo run --release -- --no-speculation
+
 # The land stays as empty as it used to: old sicknesses never get milder and fields take up more room
 cargo run --release -- --no-density
 

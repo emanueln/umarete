@@ -885,6 +885,11 @@ fn larder(world: &World, cells: &[usize], members: &[SimId]) -> Option<Larder> {
     best.map(|b| b.1)
 }
 
+/// Who among some people of tribe `t` could part with most food they have in store, how much, and whether it is grain.
+pub(crate) fn could_spare(world: &World, t: usize, members: &[SimId]) -> Option<(SimId, f32, bool)> {
+    larder(world, &world.tribes[t].cells, members).map(|l| (l.keeper, l.spare, l.grain))
+}
+
 /// Whether someone could have something they made ready to barter this month.
 fn makes(world: &World, s: &Sim, artifact: Artifact) -> bool {
     if !tech::knows(s.knows, cloth::craft(world, artifact)) || artifact.is_tool() && !tools::on(world) {

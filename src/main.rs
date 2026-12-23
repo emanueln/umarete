@@ -296,6 +296,9 @@ struct Cli {
     /// A coin is worth the same everywhere, however few of them there are.
     #[arg(long)]
     no_dear_coin: bool,
+    /// Nobody buys grain when it is cheap to sell it when it is dear: no hoards or granary riots.
+    #[arg(long)]
+    no_speculation: bool,
     /// Epidemics keep the land as empty as they used to: a fifth of what it held in the
     /// Neolithic and after.
     #[arg(long)]
@@ -465,6 +468,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         estates: !cli.no_estates,
         coin_first: !cli.no_coin_first,
         dear_coin: !cli.no_dear_coin,
+        speculation: !cli.no_speculation,
         density: !cli.no_density,
         feud_parties: !cli.no_feud_parties && !cli.no_crime,
         across_km: cli.across,
@@ -642,13 +646,13 @@ mod tests {
     fn bodies_and_minds_can_be_switched_off() {
         let on = |args: &[&str]| {
             let c = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
-            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming, c.nomads, c.cloth, c.ships, c.distinct, c.civic, c.letters, c.arms, c.sieges, c.piracy, c.companies, c.statecraft, c.reputation, c.density, c.estates, c.coin_first, c.dear_coin]
+            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming, c.nomads, c.cloth, c.ships, c.distinct, c.civic, c.letters, c.arms, c.sieges, c.piracy, c.companies, c.statecraft, c.reputation, c.density, c.estates, c.coin_first, c.dear_coin, c.speculation]
         };
-        assert_eq!(on(&[]), [true; 30]);
-        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming", "--no-nomads", "--no-cloth", "--no-ships", "--no-distinct", "--no-civic", "--no-letters", "--no-arms", "--no-sieges", "--no-piracy", "--no-companies", "--no-statecraft", "--no-reputation", "--no-density", "--no-estates", "--no-coin-first", "--no-dear-coin"].into_iter().enumerate() {
+        assert_eq!(on(&[]), [true; 31]);
+        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming", "--no-nomads", "--no-cloth", "--no-ships", "--no-distinct", "--no-civic", "--no-letters", "--no-arms", "--no-sieges", "--no-piracy", "--no-companies", "--no-statecraft", "--no-reputation", "--no-density", "--no-estates", "--no-coin-first", "--no-dear-coin", "--no-speculation"].into_iter().enumerate() {
             assert_eq!(on(&[flag]), std::array::from_fn(|i| i != k), "{flag}");
         }
-        assert_eq!(on(&["--no-nutrition"]), [true, true, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
+        assert_eq!(on(&["--no-nutrition"]), [true, true, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
     }
 
     #[test]

@@ -4738,6 +4738,74 @@ debtor is of another tribe.
 A house with under 1 coin asks each member for another 60% of theirs; if chest
 and loans still come to less than 1, it has a 5% monthly chance to disband.
 
+### Grain speculation
+
+Merchant houses, and rich people outside a house who hold 4 coin or more and have
+a granary or a storage pit (10% monthly chance × ambition, one candidate per
+market), buy grain when it is cheap and keep it to sell when it is dear
+(`speculation.rs`, `Config::speculation`, rolls on `World::speculation_rng`).
+
+- **Memory and expectations.** Each market remembers what grain went for in coin
+  in each month of the year (`Past`, 5-year moving average and mean spread, plus
+  the last three months). After 12 months watched, a speculator reckons the best
+  they expect to get over the next 24 months: `left × (usual[m] + holds_out ×
+  spread[m])`, where `left` compounds monthly spoilage and impatience
+  (`0.03 × (1 − restraint)`), and `holds_out` runs from 0.2 (timid) to 1.8 (bold,
+  by ambition). The less clever also chase the last quarter's trend (up to 0.8×)
+  and a wandering monthly hunch (±0.12, 0.9 persistence).
+- **Buying and selling.** They hold back 3 coin in hand and stake up to 30% of
+  the rest in a month, buying up to 8 lots of at most 3 months of food each
+  (half of a seller's spare store at a time) while the price is below their
+  expected return divided by `1 + 0.3 × (1.2 − ambition)`. Room is 15 months
+  (+4 per house member), halved without a granary. They sell while the going
+  price reaches their expected return: first to hungry locals (with credit from
+  a house), then to locals with coin and less than a month's family food. Buying
+  pushes `Prices::grain` up and selling pulls it down (`0.4 × food / heads`,
+  clamped to 0.4–3.0). Houses also ship 2–8 months of food up to 4 steps to a
+  friendly market where it brings at least 1.25× home price after 4% road loss
+  per step.
+- **Hoards.** A hoard sits at its owner's seat, excluded from market supply
+  until offered. It spoils like other grain (less with a granary, salt or town
+  storage), feeds the owner's household or house when hungry, loses 70% if the
+  owner's house burns, can be plundered by raiders, passes to adult next of kin
+  on death, and is shared out if a house disbands.
+- **Charity, hatred and riots.** Generous owners cap what they ask
+  (`usual × (1 + 3 × (1 − generosity))`) and give up to 15% of their hoard a
+  month to starving locals who cannot pay, earning a better name. While a hoard
+  holds 3 months or more at a dear price (over 1.2× usual), starving outsiders
+  resent the owner (`Cause::Hoarded`) and blacken their name. Desperate adults
+  (starvation above 0.5) steal up to 2 months at a time (up to 15% monthly
+  chance, higher when they hate the owner, and 20% likelier to be seen than
+  ordinary thefts). When 5 or more starving adults hate the owner they may riot
+  (50% × crowd share, damped up to 60% by a harsh chief) to break the granary
+  open against the owner's household or house behind walls (1.5× combat power),
+  carrying off 2 months each with 15% trodden down and a 25% chance someone is
+  killed.
+
+**What it does.** Nothing says whether hoards help or harm. Measured on 6 small
+worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2
+--years 700`), speculators bought 51,398 months of grain for 31,516 coin (0.61 a
+month) and sold 16,935 for 16,794 coin (0.99 a month; 7,393 while dear, 5,555 to
+the hungry, 11,446 taken abroad), gave away 3,976 and ate 2,629; 10,717 spoiled
+(21%), 7,502 was stolen (3,751 thefts), 300 was carried off in 18 of 28 granary
+riots (8 killed), and 6,017 was left behind on death or moves. Most speculators
+lost coin (248 closed hoards gained 2,221 coin; 1,508 lost 16,416) and drew
+20,671 hungry-months of hatred. Buying lifted grain off the floor (cheap months
+≤ 0.8× fell from 68.3% to 66.2%, mean 0.788 → 0.804), while spoilage and
+holding back slightly widened swings (SD 0.306 → 0.318, dear months ≥ 1.2× from
+8.1% to 9.2%); adult hunger stayed 6.0%, life expectancy 17.1 years, and mean
+final population was 1,965 against 2,097 without. On full-size worlds
+(`--farming-tribes 4 --years 400`, seeds 6 and 8), hoards bought 14,559 and
+37,431 months (0.71 and 0.69 a month) and sold 5,229 and 9,218 (1.12 and 1.09 a
+month), with 1 and 7 riots (1 and 2 killed), 5,309 and 11,014 hungry-months of
+hatred, slightly higher life expectancy (16.2 vs 16.0 and 16.4 vs 16.1 years),
+unchanged average hunger (6%), and 109k/168k total sims against 129k/203k
+without.
+
+The report adds a `Hoards:` line, `--csv` adds `hoards,hoarded,grain_bought,grain_sold,grain_riots`,
+and the live view shows hoarded grain on parcels and merchant houses. `--no-speculation`
+turns it off.
+
 ### Slavers
 
 In a market town with coins, where custom favours slavery (0.45 or more) and few hold

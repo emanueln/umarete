@@ -644,6 +644,7 @@ fn burn(world: &mut World, cell: usize, owners: &[SimId]) -> u32 {
         s.store -= LOST * s.store.max(0.0);
         s.grain *= 1.0 - LOST;
         s.pots *= 1.0 - LOST;
+        crate::speculation::burned(world, id, cell);
         let inside: Vec<SimId> = world.tribes.iter().find(|t| t.id == tribe).map_or_else(Vec::new, |t| t.members.iter().copied().filter(|&m| world.sim(m).alive && world.sim(m).is_born() && world.sim(m).hearth == hearth && world.sim(m).camp == cell).collect());
         for m in inside {
             world.sim_mut(m).roof = 0.0;

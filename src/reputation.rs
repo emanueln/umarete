@@ -548,6 +548,13 @@ pub(crate) fn defaulted(world: &mut World, tribe: u32, id: SimId) {
     }
 }
 
+/// People have something to say of whoever has grain put by, or of their house (see `speculation`).
+pub(crate) fn spoken_of(world: &mut World, tribe: u32, id: SimId, house: Option<u32>, by: f32) {
+    if on(world) {
+        both(world, tribe, id, house, by);
+    }
+}
+
 /// A judge of the active tribe found someone guilty, rightly or not.
 pub(crate) fn convicted(world: &mut World, id: SimId) {
     if on(world) {
