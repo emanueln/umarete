@@ -554,6 +554,7 @@ fn quake(world: &mut World, centre: usize, strength: f32) {
     for (&cell, &f) in cells.iter().zip(&hard) {
         let land = &mut world.land;
         land.fort[cell] *= 1.0 - 0.8 * f;
+        land.wall[cell] *= 1.0 - 0.6 * f;
         land.sanitation[cell] *= 1.0 - 0.7 * f;
         land.mill[cell] *= 1.0 - 0.7 * f;
         earthworks::struck(land, cell, 0.3 * f, 0.6 * f);

@@ -5,6 +5,8 @@
 //! changes nothing in it, so a seed gives the same history as on the command
 //! line (the fingerprints both show can be compared). `live.sh` builds the page.
 
+use crate::sieges;
+use crate::piracy;
 use crate::arms;
 use crate::letters;
 use crate::civic;
@@ -559,7 +561,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
     let cells = 0..world.land.len();
     let groves = cells.clone().filter(|&c| world.cfg.belief && world.land.sacred[c].is_some());
     format!(
-        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"warmth\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"fleet\":{},\"mines\":{},{},\"noble_houses\":{},\"chariot_camps\":{},\"events\":{},\"years\":{}}}",
+        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"warmth\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"fleet\":{},\"sieges\":{},\"companies\":{},\"afloat\":{},\"mines\":{},{},\"noble_houses\":{},\"chariot_camps\":{},\"events\":{},\"years\":{}}}",
         world.seed,
         world.month,
         world.fingerprint(),
@@ -585,6 +587,15 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         hideouts(world),
         ambushes(world),
         fleet(world),
+        // Towns shut in, as `[parcel, by, against, how many they are, months, whether for the land]`.
+        list(&world.sieges, |s| format!("[{},{},{},{},{},{}]", s.cell, s.by, s.on, s.party.len(), world.month - s.since, s.aim == sieges::Aim::Land)),
+        // Foreign warbands in service, as `[serves, from, captain, how many, months unpaid]`.
+        list(&world.companies, |c| {
+            let band = &world.warbands[c.band as usize];
+            format!("[{},{},{},{},{}]", c.serves, c.from, text(&world.sim(band.captain).name), band.members.len(), c.unpaid)
+        }),
+        // Peoples that have taken to the sea.
+        list(world.tribes.iter().filter(|t| piracy::adrift(world, t)), |t| t.id.to_string()),
         mines(world),
         disasters(world),
         noble_houses(world),

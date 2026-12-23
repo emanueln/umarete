@@ -433,6 +433,8 @@ pub struct Land {
     /// 1 (see `civic`).
     pub paved: Vec<f32>,
     pub aqueduct: Vec<f32>,
+    /// How far there is a wall of stone round each camp, 0 to 1 (see `sieges`).
+    pub wall: Vec<f32>,
     /// How dangerous travellers hold each parcel to be, 0 to 1, for those lately
     /// robbed there (see `bandits`).
     pub risk: Vec<f32>,
@@ -515,6 +517,7 @@ impl Land {
             road: vec![0.0; n],
             paved: vec![0.0; n],
             aqueduct: vec![0.0; n],
+            wall: vec![0.0; n],
             risk: vec![0.0; n],
             owner: vec![NO_OWNER; n],
         };

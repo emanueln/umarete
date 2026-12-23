@@ -1,5 +1,8 @@
 //! Text reports and CSV output.
 
+use crate::companies;
+use crate::piracy;
+use crate::sieges;
 use crate::arms;
 use crate::letters;
 use crate::civic;
@@ -118,6 +121,9 @@ pub fn print_run(world: &World) {
     print_civic(std::slice::from_ref(world));
     print_letters(std::slice::from_ref(world));
     print_arms(std::slice::from_ref(world));
+    print_sieges(std::slice::from_ref(world));
+    print_piracy(std::slice::from_ref(world));
+    print_companies(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -1864,6 +1870,81 @@ fn print_arms(worlds: &[World]) {
     );
 }
 
+/// Walls of stone, and what came of those who sat down in front of them, over whole runs.
+fn print_sieges(worlds: &[World]) {
+    if !worlds.iter().any(sieges::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&sieges::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.sieges)).sum::<f64>();
+    let now: Vec<sieges::Stock> = worlds.iter().map(sieges::of_all).collect();
+    let each = |f: &dyn Fn(&sieges::Tally) -> u32| sum(&|t| f(t) as f64);
+    println!(
+        "Sieges: {} towns have a wall of stone now, of {:.0} built; {:.0} sieges laid, {:.0} of them for the spoils, {:.1} months each. {:.0} towns were stormed, {:.0} betrayed from inside and {:.0} starved out; {:.0} paid to be left alone ({:.0} food), {:.0} broke out and {:.0} hosts gave up. {:.0} storms and {:.0} sallies were beaten back, {:.0} died of camp fever and {:.0} food was eaten out of stores",
+        now.iter().map(|s| s.walls).sum::<u32>(),
+        each(&|t| t.walls),
+        each(&|t| t.laid),
+        each(&|t| t.for_spoils),
+        each(&|t| t.months) / each(&|t| t.laid).max(1.0),
+        each(&|t| t.stormed),
+        each(&|t| t.betrayed),
+        each(&|t| t.starved),
+        each(&|t| t.ransomed),
+        sum(&|t| t.ransom),
+        each(&|t| t.broken),
+        each(&|t| t.given_up),
+        each(&|t| t.held),
+        each(&|t| t.sallies_lost),
+        each(&|t| t.fever),
+        sum(&|t| t.eaten)
+    );
+}
+
+/// What galleys did to others at sea, over whole runs.
+fn print_piracy(worlds: &[World]) {
+    if !worlds.iter().any(piracy::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&piracy::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.piracy)).sum::<f64>();
+    let each = |f: &dyn Fn(&piracy::Tally) -> u32| sum(&|t| f(t) as f64);
+    println!(
+        "Pirates: galleys came upon {:.0} ships and boats and took {:.0}, with {:.0} food's worth in them, {:.0} hulls and {:.0} captives; {:.0} got away or fought them off, and {:.0} died. {:.0} times a people took to the sea, {:.0} of whose raids came over it, and they conquered {:.0} peoples there; {} are at it now",
+        each(&|t| t.chases),
+        each(&|t| t.taken),
+        sum(&|t| t.loot),
+        each(&|t| t.prizes),
+        each(&|t| t.captives),
+        each(&|t| t.escaped),
+        each(&|t| t.dead),
+        each(&|t| t.waves),
+        each(&|t| t.landings),
+        each(&|t| t.conquests),
+        worlds.iter().map(piracy::of_all).sum::<u32>()
+    );
+}
+
+/// Foreign warbands in the pay of chiefs, and how that ended, over whole runs.
+fn print_companies(worlds: &[World]) {
+    if !worlds.iter().any(companies::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&companies::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.companies)).sum::<f64>();
+    let each = |f: &dyn Fn(&companies::Tally) -> u32| sum(&|t| f(t) as f64);
+    println!(
+        "Companies: {:.0} foreign warbands taken into pay with {:.0} fighters, {} serving now; {:.0} food's worth paid over {:.0} months, {:.0} of them unpaid. {:.0} captains took the seat and {:.0} failed to, {:.0} companies robbed the town, {:.0} left and {:.0} were given land",
+        each(&|t| t.hired),
+        each(&|t| t.men),
+        worlds.iter().map(companies::of_all).sum::<u32>(),
+        sum(&|t| t.pay),
+        each(&|t| t.months),
+        each(&|t| t.unpaid),
+        each(&|t| t.seized),
+        each(&|t| t.failed),
+        each(&|t| t.robbed),
+        each(&|t| t.left),
+        each(&|t| t.settled)
+    );
+}
+
 /// What struck, and who was still there after it.
 fn print_disasters(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.disasters) {
@@ -2101,6 +2182,9 @@ pub fn print_comparison(worlds: &[World]) {
     print_civic(worlds);
     print_letters(worlds);
     print_arms(worlds);
+    print_sieges(worlds);
+    print_piracy(worlds);
+    print_companies(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2885,6 +2969,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if armed {
         write!(out, ",composite_bows,bronze_armor,mail,cavalry,engines")?;
     }
+    let walled = worlds.iter().any(sieges::on);
+    if walled {
+        write!(out, ",stone_walls,sieges")?;
+    }
     let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
@@ -3044,6 +3132,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if armed {
                 write!(out, ",{},{},{},{},{}", y.arms.bows, y.arms.plate, y.arms.mail, y.arms.cavalry, y.arms.engines)?;
+            }
+            if walled {
+                write!(out, ",{},{}", y.sieges.walls, y.sieges.sieges)?;
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;

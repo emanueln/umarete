@@ -14,6 +14,8 @@
 //! things go for depends on the market: food is dear where people starve, and
 //! tools where nobody makes them. Merchant houses live off the difference.
 
+use crate::piracy;
+use crate::sieges;
 use crate::arms;
 use crate::letters;
 use crate::civic;
@@ -630,6 +632,9 @@ fn travel(world: &mut World, trip: &Trip) -> (Passage, Vec<usize>) {
         return (Passage { went: true, kept: after_fee * saved, looted: 0.0, robbed_by: None, coin_kept: saved }, path);
     }
     let load = bandits::Load { food: trip.food * after_fee, goods: trip.goods, coin: trip.coin, house: trip.house };
+    if let Some(r) = piracy::pass(world, &path, (a, b), &party, plan.ship.map(|s| s.0), load) {
+        return (Passage { went: true, kept: after_fee * r.kept, looted: r.looted, robbed_by: Some(r.by), coin_kept: r.coin_kept }, path);
+    }
     let (left, coin_left) = tolls::pass(world, &path, a, &party, load, trip.cargo);
     let load = bandits::Load { food: load.food * left, coin: load.coin * coin_left, ..load };
     let met = bandits::waylay(world, &path, (a, b), &party, load);
@@ -1073,7 +1078,7 @@ pub fn month(world: &mut World) {
     if !on(world) {
         return;
     }
-    let camps: Vec<_> = camp::all_camps(world).into_iter().filter(|&(t, cell, _)| cell != NO_CAMP && world.tribes[t].outcast.is_none()).collect();
+    let camps: Vec<_> = camp::all_camps(world).into_iter().filter(|&(t, cell, _)| cell != NO_CAMP && world.tribes[t].outcast.is_none() && !sieges::shut(world, cell)).collect();
     find_markets(world, &camps);
     let mut stalls: Vec<Stall> = camps.into_iter().map(|(t, cell, members)| stall(world, t, cell, members)).collect();
     set_prices(world, &stalls);

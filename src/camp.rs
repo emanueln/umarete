@@ -17,6 +17,7 @@
 //! camp shares food among its own, and raids, thefts, matches and teaching
 //! mostly stay within it or close by.
 
+use crate::sieges;
 use crate::nomads;
 use crate::homes;
 use crate::pits;
@@ -219,12 +220,13 @@ pub fn overloaded(world: &World, members: &[SimId]) -> f32 {
 }
 
 /// How strong the palisade at a camp parcel is, 0 to 1, or up to 2 with the walls
-/// of a town. Walls longer than those who are left can man are no use.
+/// of a town, and more with stone (see `sieges`). Walls longer than those who are left
+/// can man are no use.
 pub fn fort(world: &World, camp: usize) -> f32 {
     if !world.cfg.camps || !world.cfg.war_prep || camp == NO_CAMP {
         return 0.0;
     }
-    world.land.fort.get(camp).copied().unwrap_or(0.0).clamp(0.0, urban::fort_cap(world, camp))
+    world.land.fort.get(camp).copied().unwrap_or(0.0).clamp(0.0, urban::fort_cap(world, camp)) + sieges::stone(world, camp)
 }
 
 /// Whether two sims live in the same camp.

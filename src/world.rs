@@ -1,5 +1,8 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
+use crate::companies;
+use crate::piracy;
+use crate::sieges;
 use crate::arms;
 use crate::letters;
 use crate::civic;
@@ -51,6 +54,9 @@ const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
+const COMPANIES_STREAM: u64 = 0x5eed_c09a;
+const PIRACY_STREAM: u64 = 0x5eed_9a1e;
+const SIEGES_STREAM: u64 = 0x5eed_51e6;
 const ARMS_STREAM: u64 = 0x5eed_a295;
 const LETTERS_STREAM: u64 = 0x5eed_5c01;
 const CIVIC_STREAM: u64 = 0x5eed_c171;
@@ -286,6 +292,15 @@ pub struct Config {
     /// Whether people come to composite bows, armor of metal, cavalry and siege engines (see
     /// `arms`). Needs the advanced techniques and war gear.
     pub arms: bool,
+    /// Whether towns have walls of stone, which take a siege to get into (see `sieges`). Needs
+    /// war gear and camps.
+    pub sieges: bool,
+    /// Whether galleys take ships at sea, and whole peoples take to it (see `piracy`). Needs ships
+    /// and war gear.
+    pub piracy: bool,
+    /// Whether chiefs take foreign warbands into their pay for years (see `companies`). Needs
+    /// mercenaries and warbands.
+    pub companies: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -386,6 +401,8 @@ pub struct Tribe {
     pub arts: civic::Arts,
     /// Whether it fights with cavalry and siege engines (see `arms`).
     pub arsenal: arms::Arsenal,
+    /// The month until which it lives by raiding over the sea (see `piracy`).
+    pub afloat_until: u32,
     /// How long it has kept records, and when it was last counted (see `letters`).
     pub annals: letters::Annals,
     /// What it has been through under each way of sharing food (see `lessons`).
@@ -497,6 +514,9 @@ impl Config {
             civic: false,
             letters: false,
             arms: false,
+            sieges: false,
+            piracy: false,
+            companies: false,
         }
     }
 }
@@ -521,7 +541,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, ..self }
     }
 }
 
@@ -612,6 +632,9 @@ impl Default for Config {
             civic: true,
             letters: true,
             arms: true,
+            sieges: true,
+            piracy: true,
+            companies: true,
         }
     }
 }
@@ -664,6 +687,7 @@ impl Tribe {
             practice: [0.0; Tech::COUNT],
             arts: civic::Arts::default(),
             arsenal: arms::Arsenal::default(),
+            afloat_until: 0,
             annals: letters::Annals::default(),
             lessons: lessons::Lessons::default(),
             memory: 0.0,
@@ -955,6 +979,8 @@ pub struct YearSnapshot {
     pub letters: letters::Stock,
     /// Composite bows, armor of metal, and peoples with cavalry and engines (see `arms`).
     pub arms: arms::Stock,
+    /// Walls of stone, and towns shut in (see `sieges`).
+    pub sieges: sieges::Stock,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1186,6 +1212,9 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub companies: companies::Tally,
+    pub piracy: piracy::Tally,
+    pub sieges: sieges::Tally,
     pub arms: arms::Tally,
     pub letters: letters::Tally,
     pub civic: civic::Tally,
@@ -1601,6 +1630,13 @@ pub struct World {
     /// What has been written down and where, and the peace that peoples have sworn (see
     /// `letters`).
     pub libraries: Vec<letters::Library>,
+    /// Towns that a host has sat down in front of (see `sieges`).
+    pub sieges: Vec<sieges::Siege>,
+    /// Who was taken at sea this month, and when a people last took to it (see `piracy`).
+    pub prisoners: Vec<piracy::Prisoner>,
+    pub last_wave: Option<u32>,
+    /// Warbands in the pay of another people (see `companies`).
+    pub companies: Vec<companies::Company>,
     pub treaties: Vec<letters::Treaty>,
     /// Every ship afloat or on the stocks, and which coasts lie open to each other over the
     /// sea (see `ships`). Empty where there are none to build.
@@ -1628,6 +1664,12 @@ pub struct World {
     pub lactase_rng: ChaCha8Rng,
     /// Draws for what climate people are made for, and for endurance and thrift.
     pub climate_rng: ChaCha8Rng,
+    /// Who takes a company into their pay, and what it does without (see `companies`).
+    pub companies_rng: ChaCha8Rng,
+    /// Who meets pirates, and which people takes to the sea (see `piracy`).
+    pub piracy_rng: ChaCha8Rng,
+    /// How sieges go (see `sieges`).
+    pub sieges_rng: ChaCha8Rng,
     /// Who works out better ways to fight (see `arms`).
     pub arms_rng: ChaCha8Rng,
     /// What people write down, and what becomes of it (see `letters`).
@@ -1792,6 +1834,10 @@ impl World {
             markets: Vec::new(),
             recent_routes: Vec::new(),
             libraries: Vec::new(),
+            sieges: Vec::new(),
+            prisoners: Vec::new(),
+            last_wave: None,
+            companies: Vec::new(),
             treaties: Vec::new(),
             ships: Vec::new(),
             lanes: if ships::able(&cfg) { ships::lanes(&land) } else { Vec::new() },
@@ -1805,6 +1851,9 @@ impl World {
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
+            companies_rng: ChaCha8Rng::seed_from_u64(seed ^ COMPANIES_STREAM),
+            piracy_rng: ChaCha8Rng::seed_from_u64(seed ^ PIRACY_STREAM),
+            sieges_rng: ChaCha8Rng::seed_from_u64(seed ^ SIEGES_STREAM),
             arms_rng: ChaCha8Rng::seed_from_u64(seed ^ ARMS_STREAM),
             letters_rng: ChaCha8Rng::seed_from_u64(seed ^ LETTERS_STREAM),
             civic_rng: ChaCha8Rng::seed_from_u64(seed ^ CIVIC_STREAM),
@@ -2566,6 +2615,7 @@ impl World {
         // Everyone is where they will be, and carriers may bring back a sickness.
         ships::month(self);
         trade::month(self);
+        piracy::month(self);
         urban::month(self);
         urban::weather_mills(self);
         homes::fires(self);
@@ -3137,6 +3187,7 @@ impl World {
             civic: civic::of_all(self),
             letters: letters::of_all(self),
             arms: arms::of_all(self),
+            sieges: sieges::of_all(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,

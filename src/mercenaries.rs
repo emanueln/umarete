@@ -5,7 +5,7 @@
 //! may a chief who is attacked for their land. The band is paid in advance, in coin
 //! as far as there is any and in food, and lives on that instead of the road. They
 //! fight like anyone else and die like anyone else, but take no captives and hold
-//! no land.
+//! no land. Those who stay for years are in `companies`.
 //!
 //! They are not to be relied on. A grasping leader may take the pay and stay away.
 //! And those they fought don't care who sent them.
@@ -76,7 +76,7 @@ struct Company {
     men: Vec<SimId>,
 }
 
-fn fit(world: &World, id: SimId) -> bool {
+pub(crate) fn fit(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
     s.alive && s.is_adult() && specialists::goes_to_war(s) && !s.is_bound(world.month) && !crate::kidnap::held(world, id)
 }

@@ -246,6 +246,15 @@ cargo run --release -- --no-letters
 # No composite bows, armor of bronze or mail, cavalry or siege engines
 cargo run --release -- --no-arms
 
+# Every war is over in a day: no stone walls and no sieges
+cargo run --release -- --no-sieges
+
+# Galleys don't prey on other ships, and no people takes to the sea
+cargo run --release -- --no-piracy
+
+# No foreign warbands in the pay of chiefs
+cargo run --release -- --no-companies
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 

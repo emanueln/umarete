@@ -4319,6 +4319,43 @@ coats of mail had been made against 197 suits of bronze; in no other more than 8
 The report has a line `War gear:`, `--csv` adds `composite_bows`, `bronze_armor`, `mail`, `cavalry` and `engines`, and the live view says what a people goes to war with.
 `--no-arms` turns all of it off, and so do `--no-advanced-tech` and `--no-war-prep`. Rolls are on a stream of their own (`World::arms_rng`).
 
+### Stone walls and sieges
+
+A town with a finished palisade and somebody who knows **masonry** puts a **wall of stone** round it (`sieges.rs`): 60 months of work, to which everybody
+there gives up to a quarter of their free time. It adds 1.5 to what the strongest palisade is worth, cracks by 0.003 a month where no mason sees to it, and quakes
+bring parts of it down.
+
+Behind a wall that holds, and with ten or more people in it, a town can only be taken by **siege**. A chief who sets out for conquest sits down in front of it, and so
+does one who is after a rich town, with ten or more fighters and a tenth more strength than those inside have in the open. While it lasts neither people starts
+another war and nobody trades there. Those inside miss 55% of a month's food, or 22% where boats come in and the others have no galleys; those outside eat 0.15 each and
+catch camp fever. Every month the town may sally out, pay **a ransom** (a quarter of what it has), be **betrayed** by someone with a grudge, be **stormed** (four times
+as often with engines), or give in from hunger, and after nine months the host starts to go home. A stormed town is sacked: robbed, burnt, and its wall broken to 30%.
+
+Over 700 years, six of eight worlds built 63 to 150 walls and laid 15 to 317 sieges, nine in ten of them for the spoils, 3.7 to 5.3 months each. Of 1,096 sieges 47% were paid off,
+23% ended in a storm, 6% by betrayal, 3% in hunger and 20% with the host gone home. The two worlds without towns had none.
+
+The report has a line `Sieges:`, `--csv` adds `stone_walls` and `sieges`, and the live view draws the host round the town. `--no-sieges` turns it off, and so do
+`--no-camps` and `--no-war-prep`. Rolls are on `World::sieges_rng`.
+
+### Pirates, and peoples that take to the sea
+
+Whoever has **galleys** and little love for the owners of a ship or boat that comes within six parcels of their coast may go after it (`piracy.rs`), sooner if they are hungry or fierce. If they
+catch it and win, the cargo, the hull and grown captives are theirs, and the peoples' relations suffer.
+
+A coastal people with galleys that starves, or whose land has become too small for it, now and then **takes to the sea** for years: it raids any coast its galleys reach four times as often, and
+may conquer peoples over the water. One such wave makes others likelier for a while.
+
+It stays rare, since few worlds have both galleys and traffic. In 700 years four of eight worlds had pirates, who came upon 7 to 189 ships and boats and took 74% of them, and in five a people took to the sea, one to six times. None
+conquered anybody over it. The report has a line `Pirates:`. `--no-piracy` turns it off, and so do `--no-ships` and `--no-war-prep`. Rolls are on `World::piracy_rng`.
+
+### Foreign companies
+
+A chief with coin in the chest and an enemy to fear can take **a whole warband from abroad** into pay (`companies.rs`): captain and sworn move in, fight for the chief, and get 0.35 a month each, in coin
+where there is any. After five years they are given land and stay. A company that hasn't been paid for three months or more mutinies: a strong captain **takes the seat**, others rob the town or leave.
+
+Over 700 years, six of eight worlds hired 5 to 40 companies, of 31 to 242 fighters. Wages were hardly ever missed (69 months of 4,054), so there were three mutinies: two companies robbed the town and one captain failed to take the seat.
+Twenty were given land. The report has a line `Companies:`. `--no-companies` turns it off, and so do `--no-mercenaries` and `--no-warbands`. Rolls are on `World::companies_rng`.
+
 ### Tolls and smuggling
 
 Where a track or road crosses the land of a chiefdom, its chief asks a **toll** of
