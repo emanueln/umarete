@@ -341,7 +341,24 @@ fn standing_since(local: u32) -> Option<u32> {
 /// already, as far along as it would be. From then on they farm or not as
 /// anyone does. Draws no random numbers.
 pub fn start_farming(world: &mut World, t: usize) {
-    const CRAFTS: [Tech; 3] = [Tech::GrindingStone, Tech::Cultivation, Tech::Granary];
+    // Paleolithic foundations plus early farming; controlled fire only when enabled.
+    const BASE: [Tech; 10] = [
+        Tech::Cordage,
+        Tech::SpearThrower,
+        Tech::Bow,
+        Tech::Nets,
+        Tech::GrindingStone,
+        Tech::Smoking,
+        Tech::Herbalism,
+        Tech::Clothing,
+        Tech::Cultivation,
+        Tech::Granary,
+    ];
+    let mut crafts: Vec<Tech> = BASE.to_vec();
+    if world.cfg.fire {
+        crafts.push(Tech::Fire);
+    }
+    let knowledge = tech::with(&crafts);
     world.activate(t);
     let (tribe, name) = (world.tribe.id, world.tribe.name.clone());
     let fertility = &world.land.fertility;
@@ -355,7 +372,7 @@ pub fn start_farming(world: &mut World, t: usize) {
         let camp = world.tribe.camp;
         let s = world.sim_mut(id);
         s.camp = camp;
-        s.knows |= tech::with(&CRAFTS);
+        s.knows |= knowledge;
         s.goods[Artifact::GrindingStone as usize] = 1;
         if !s.is_adult() {
             continue;
@@ -382,7 +399,7 @@ pub fn start_farming(world: &mut World, t: usize) {
     }
     world.tribe.territory = world.land.capacity_of(&world.tribe.cells);
     // Nobody later on is the first to do what they already did.
-    for tech in CRAFTS {
+    for tech in crafts {
         world.chronicle_invention(tribe, tech as usize);
         world.stats.first_invented[tech as usize].get_or_insert((0, "founders".into(), name.clone()));
     }
@@ -1776,5 +1793,41 @@ mod tests {
             }
         }
         assert!(groves > 0);
+    }
+
+    #[test]
+    fn founding_farmers_know_all_paleolithic_techs() {
+        let paleo = [
+            Tech::Cordage,
+            Tech::SpearThrower,
+            Tech::Bow,
+            Tech::Nets,
+            Tech::GrindingStone,
+            Tech::Smoking,
+            Tech::Herbalism,
+            Tech::Clothing,
+            Tech::Fire,
+            Tech::Cultivation,
+            Tech::Granary,
+        ];
+        let w = usual(2, 1);
+        for t in 0..2 {
+            for &id in &w.tribes[t].members {
+                for &tech in &paleo {
+                    assert!(tech::knows(w.sim(id).knows, tech), "farmer lacks {tech:?}");
+                }
+                assert!(!tech::knows(w.sim(id).knows, Tech::Husbandry));
+                assert!(!tech::knows(w.sim(id).knows, Tech::BronzeWeapon));
+            }
+        }
+        // Non-farming tribes still start with nothing unlocked.
+        for t in 2..w.tribes.len() {
+            for &id in &w.tribes[t].members {
+                assert_eq!(w.sim(id).knows, 0);
+            }
+        }
+        // Respects --no-fire.
+        let no_fire = World::new(Config { farming_tribes: 1, fire: false, ..Config::flat() }, 1);
+        assert!(no_fire.tribes[0].members.iter().all(|&id| !tech::knows(no_fire.sim(id).knows, Tech::Fire)));
     }
 }

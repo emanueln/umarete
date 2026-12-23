@@ -1991,7 +1991,7 @@ mod tests {
         // What these worlds came to before there was trade (at f6ea5f8).
         // Taken again when crime came to be rarer; without crime they had not changed.
         // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
-        for (seed, farming_tribes, was) in [(3, 0, 0x135f_996e), (8, 4, 0x0a2c_9036)] {
+        for (seed, farming_tribes, was) in [(3, 0, 0x135f_996e), (8, 4, 0x9c6e_02ed)] {
             let mut w = World::new(Config { years: 40, farming_tribes, trade: false, bandits: false, guilds: false, ..Config::flat() }, seed);
             let fresh = w.trade_rng.clone();
             w.run();

@@ -1233,7 +1233,7 @@ mod tests {
         // What these worlds came to before there were tongues (at 6e68dce).
         // Taken again when crime came to be rarer; without crime they had not changed.
         // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
-        for (seed, farming_tribes, was) in [(3, 0, 0xc4c4_dd60), (8, 4, 0x306c_6a20)] {
+        for (seed, farming_tribes, was) in [(3, 0, 0xc4c4_dd60), (8, 4, 0x8a3a_061d)] {
             let mut w = World::new(Config { years: 40, farming_tribes, tongues: false, trade: false, bandits: false, guilds: false, ..Config::flat() }, seed);
             let fresh = w.tongue_rng.clone();
             w.run();

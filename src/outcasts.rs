@@ -155,13 +155,14 @@ pub(crate) fn take_to_the_wild(world: &mut World, t: usize, group: &[SimId]) {
 /// People who were held in tribe `t` and rose against it take a parcel, of its land
 /// or beside it, and are a tribe from here on, the first of them leading. They live
 /// by the customs they want themselves. Returns the new tribe's id.
-pub(crate) fn found_free(world: &mut World, t: usize, group: &[SimId], cell: usize) -> u32 {
+pub(crate) fn found_free(world: &mut World, t: usize, group: &[SimId], cells: &[usize]) -> u32 {
     let home = world.tribes[t].id;
     let wants: Vec<culture::Customs> = group.iter().map(|&id| world.sim(id)).filter(|s| s.is_adult()).map(|s| culture::preference(s, None)).collect();
     // Where they rose from, to tell whether they came over the sea.
     let from = group.first().map(|&id| world.sim(id).camp).filter(|&c| c != camp::NO_CAMP);
     let from = from.map_or_else(|| world.tribes[t].cells.clone(), |c| vec![c]);
-    world.stats.terrain.sea_crossings += !world.land.joined(&from, &[cell]) as u32;
+    let camp_cell = cells.iter().copied().max_by(|&a, &b| world.land.fertility.arable(a).total_cmp(&world.land.fertility.arable(b)).then(b.cmp(&a))).unwrap_or(cells[0]);
+    world.stats.terrain.sea_crossings += !world.land.joined(&from, &[camp_cell]) as u32;
     let b = new_band(world, t);
     world.tribes[b].outcast = None;
     let id = world.tribes[b].id;
@@ -173,16 +174,18 @@ pub(crate) fn found_free(world: &mut World, t: usize, group: &[SimId], cell: usi
     if world.cfg.belief {
         world.tribes[b].faith = belief::tribe_faith(world, &world.tribes[b]);
     }
-    let seized = world.land.owner[cell] == home;
-    world.tribes[t].cells.retain(|&c| c != cell);
-    world.land.owner[cell] = id;
-    if seized {
-        ancestors::taken(world, b, t, cell);
-        belief::taken(world, b, t, cell);
+    for &cell in cells {
+        let seized = world.land.owner[cell] == home;
+        world.tribes[t].cells.retain(|&c| c != cell);
+        world.land.owner[cell] = id;
+        if seized {
+            ancestors::taken(world, b, t, cell);
+            belief::taken(world, b, t, cell);
+        }
     }
     if world.cfg.camps {
         for &m in group {
-            world.sim_mut(m).camp = cell;
+            world.sim_mut(m).camp = camp_cell;
         }
     }
     become_people(world, b, home);

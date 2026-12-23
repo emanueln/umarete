@@ -1254,7 +1254,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // Taken again when crime came to be rarer; without crime they had not changed.
         // Taken again when learned crafts came to be kept by as many as there is work for, and courts to bring prestige.
-        for (seed, farming_tribes, fingerprint) in [(2, 0, 0x1a3c_38a0), (2, 4, 0xed38_b5f1)] {
+        for (seed, farming_tribes, fingerprint) in [(2, 0, 0x1a3c_38a0), (2, 4, 0x5eee_37e8)] {
             let mut w = World::new(Config { years: 40, farming_tribes, guilds: false, ..Config::flat() }, seed);
             let untouched = w.terrain_rng.clone();
             w.run();

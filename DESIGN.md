@@ -1305,12 +1305,14 @@ differ a little by chance. On a terrain map they start on good ground far apart
 map they meet after about ten years.
 
 `--farming-tribes N` makes the first N founding tribes farmers from the start,
-capped at `--tribes`; `--no-farming` turns it off. Their people know grinding
-stones, cultivation and granaries, and each has a grinding stone. Their adults
-are seasoned farmers, with domesticated seed (0.85), grain in store and cleared
-fields. The camp is settled on the tribe's most fertile parcel. The fields match
-the local season: a crop already growing if it has been sown, otherwise bare
-ground with the seed to sow it.
+capped at `--tribes`; `--no-farming` turns it off. Their people start with all
+Paleolithic crafts unlocked — cordage, spear-throwers, bows, nets, grinding
+stones, smoking and drying, herbal medicine, sewn clothing, and (unless
+`--no-fire`) controlled fire — alongside cultivation and granaries, and each
+carries a grinding stone. Their adults are seasoned farmers, with domesticated
+seed (0.85), grain in store and cleared fields. The camp is settled on the
+tribe's most fertile parcel. The fields match the local season: a crop already
+growing if it has been sown, otherwise bare ground with the seed to sow it.
 
 Two measures track who wins. A founding tribe's **line** is the share of the
 living in tribes that descend from it. Its **ancestry** is its share of everyone's

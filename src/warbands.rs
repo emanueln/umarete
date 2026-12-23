@@ -1736,7 +1736,7 @@ mod tests {
         // Again when intelligence came to count toward breakthroughs.
         // Taken again when crime came to be rarer; without crime they had not changed.
         // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
-        for (seed, farming_tribes, was) in [(11, 0, 0x0000_43a1), (5, 4, 0x2fb7_0188)] {
+        for (seed, farming_tribes, was) in [(11, 0, 0x0000_43a1), (5, 4, 0x02df_330c)] {
             let mut w = World::new(Config { years: 40, farming_tribes, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, guilds: false, ..Config::flat() }, seed);
             let fresh = w.warband_rng.clone();
             w.run();

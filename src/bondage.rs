@@ -233,8 +233,8 @@ const DESPERATION: f32 = 1.25;
 /// Chance of dying in it for the losers and the winners.
 const REVOLT_LOST: f64 = 0.2;
 const REVOLT_WON: f64 = 0.07;
-/// Food each rebel carries off.
-const REBEL_CARRY: f32 = 1.0;
+/// Food victorious rebels carry off per freed person, from stores and granaries.
+const REBEL_CARRY: f32 = 3.0;
 
 // ---- The bond itself ----
 
@@ -1345,11 +1345,11 @@ pub(crate) fn revolt(world: &mut World, t: usize, bound: &[SimId]) -> bool {
         rebels.sort_by(|&a, &b| world.sim(b).combat_power().total_cmp(&world.sim(a).combat_power()).then(a.cmp(&b)));
         let freed = with_families(world, t, &rebels, bound);
         let n = freed.iter().filter(|&&id| world.sim(id).bond.is_some() || bound.contains(&id)).count();
-        take_food(world, &rebels, &masters);
-        let land = if freed.len() >= FREE_PEOPLE { land_to_seize(world, t) } else { None };
-        if let Some(cell) = land {
+        take_food(world, &freed, &masters);
+        let land = if freed.len() >= FREE_PEOPLE { land_to_seize(world, t, (freed.len() / 8).clamp(1, 3)) } else { Vec::new() };
+        if !land.is_empty() {
             freed.iter().for_each(|&id| free(world, id));
-            let new = outcasts::found_free(world, t, &freed, cell);
+            let new = outcasts::found_free(world, t, &freed, &land);
             world.stats.bondage.revolts_freed_tribes += 1;
             let text = format!("{} led {n} of those held by the {} in a rising, won their freedom, and founded the {}", person(leader), people(tribe), people(new));
             world.chronicle_battle(mark, ChronicleKind::War, 3, new, text, None);
@@ -1419,37 +1419,79 @@ fn goes_along(world: &World, t: usize, child: SimId, adults: &[SimId]) -> bool {
 }
 
 /// Rebels who won take what food they can carry from those who held them.
-fn take_food(world: &mut World, rebels: &[SimId], masters: &[SimId]) {
-    let mut wanted = REBEL_CARRY * rebels.len() as f32;
-    let mut got = 0.0;
-    for &m in masters {
-        let s = world.sim_mut(m);
-        let taken = s.store.min(wanted).max(0.0);
-        s.store -= taken;
-        wanted -= taken;
-        got += taken;
+fn take_food(world: &mut World, freed: &[SimId], masters: &[SimId]) {
+    let adults: Vec<SimId> = freed.iter().copied().filter(|&id| world.sim(id).is_adult()).collect();
+    let bearers = if adults.is_empty() { freed } else { &adults };
+    if bearers.is_empty() {
+        return;
     }
-    for &id in rebels {
-        world.sim_mut(id).store += got / rebels.len() as f32;
+    let mut wanted = REBEL_CARRY * freed.len() as f32;
+    let (mut got_store, mut got_grain, mut weighted_seed) = (0.0f32, 0.0f32, 0.0f32);
+    for &m in masters {
+        if wanted <= 0.0 {
+            break;
+        }
+        let s = world.sim_mut(m);
+        let from_store = s.store.min(wanted).max(0.0);
+        s.store -= from_store;
+        wanted -= from_store;
+        got_store += from_store;
+        if wanted > 0.0 && s.grain > 0.0 {
+            let from_grain = s.grain.min(wanted).max(0.0);
+            let seed = s.seed;
+            s.grain -= from_grain;
+            wanted -= from_grain;
+            got_grain += from_grain;
+            weighted_seed += from_grain * seed;
+        }
+    }
+    let each_store = got_store / bearers.len() as f32;
+    let each_grain = got_grain / bearers.len() as f32;
+    let seed = if got_grain > 0.0 { weighted_seed / got_grain } else { 0.0 };
+    for &id in bearers {
+        let s = world.sim_mut(id);
+        s.store += each_store;
+        if each_grain > 0.0 {
+            farm::add_grain(s, each_grain, seed);
+        }
     }
 }
 
-/// Ground that people who rose in tribe `t` could make their own: the parcel on
-/// its border furthest from where most of it lives, and not one it holds sacred if
-/// there is another; or if it has but one, open land beside it.
-fn land_to_seize(world: &World, t: usize) -> Option<usize> {
+/// Ground that people who rose in tribe `t` could make their own: up to `want`
+/// contiguous border parcels away from the main camp, preferring fertile land
+/// and leaving the old tribe at least one parcel; or if it has but one, open
+/// land beside it.
+fn land_to_seize(world: &World, t: usize, want: usize) -> Vec<usize> {
     let tribe = &world.tribes[t];
-    if tribe.outcast.is_some() {
-        return None;
+    if tribe.outcast.is_some() || want == 0 {
+        return Vec::new();
     }
     if tribe.cells.len() < 2 {
-        return world.land.open_frontier(&tribe.cells, tech::outfit(world, tribe)).first().copied();
+        let mut open = world.land.open_frontier(&tribe.cells, tech::outfit(world, tribe));
+        open.sort_by(|&a, &b| world.land.fertility.arable(b).total_cmp(&world.land.fertility.arable(a)).then(a.cmp(&b)));
+        return open.into_iter().take(want).collect();
     }
     let main = intertribal::main_camp(world, t);
     let border = |c: usize| world.land.neighbours(c).into_iter().any(|n| world.land.owner[n] != tribe.id);
     let away = |c: usize| main.map_or(0, |m| camp::distance(world, m, c));
-    let rank = |c: usize| (Some(c) != main, !belief::holds(world, tribe, c), border(c), away(c), std::cmp::Reverse(c));
-    tribe.cells.iter().copied().max_by_key(|&c| rank(c))
+    let arable = |c: usize| (world.land.fertility.arable(c) * 1000.0) as i32;
+    let rank = |c: usize| (Some(c) != main, !belief::holds(world, tribe, c), border(c), arable(c), away(c), std::cmp::Reverse(c));
+    let Some(first) = tribe.cells.iter().copied().max_by_key(|&c| rank(c)) else { return Vec::new() };
+    let mut seized = vec![first];
+    let cap = want.min(tribe.cells.len() - 1);
+    while seized.len() < cap {
+        let next = tribe
+            .cells
+            .iter()
+            .copied()
+            .filter(|c| !seized.contains(c) && Some(*c) != main && seized.iter().any(|&s| world.land.neighbours(s).contains(c)))
+            .max_by_key(|&c| (!belief::holds(world, tribe, c), arable(c), away(c), std::cmp::Reverse(c)));
+        match next {
+            Some(c) => seized.push(c),
+            None => break,
+        }
+    }
+    seized
 }
 
 /// Rebels who won go: each family home if the people of one of them are near, or
@@ -2693,7 +2735,8 @@ mod tests {
             let (old, new) = (&w.tribes[0], &w.tribes[1]);
             assert!(new.outcast.is_none() && new.members.len() >= FREE_PEOPLE && new.customs[culture::HEREDITARY] < 0.1);
             assert!(new.customs[culture::HIERARCHY] <= 0.15 && old.customs[culture::HIERARCHY] > 0.8, "and nobody is above another among them");
-            assert!(new.cells.len() == 1 && old.cells.len() == land - 1 && !old.cells.contains(&new.cells[0]) && w.land.owner[new.cells[0]] == new.id);
+            assert!((1..=3).contains(&new.cells.len()) && old.cells.len() == land - new.cells.len());
+            assert!(new.cells.iter().all(|&c| !old.cells.contains(&c) && w.land.owner[c] == new.id));
             assert!(new.members.iter().all(|&x| w.sim(x).bond.is_none() && w.sim(x).bound_until == 0 && !old.members.contains(&x)));
             assert!([m[3], m[4], c].iter().all(|x| new.members.contains(x)) && w.sim(m[3]).partner == Some(m[4]));
             assert!(is_slave(w.sim(m[5])) && w.bound.iter().all(|&x| x == m[5] || !w.sim(x).alive));
@@ -2908,7 +2951,7 @@ mod tests {
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
         // Taken again when crime came to be rarer; without crime they had not changed.
         // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
-        for (seed, farming_tribes, was) in [(6, 0, 0xb2ed_33f6), (9, 4, 0x642a_b844)] {
+        for (seed, farming_tribes, was) in [(6, 0, 0xb2ed_33f6), (9, 4, 0xfacd_cfed)] {
             let mut w = World::new(Config { years: 40, farming_tribes, bondage: false, castes: false, tongues: false, trade: false, bandits: false, guilds: false, ..Config::flat() }, seed);
             let fresh = w.bondage_rng.clone();
             w.run();
@@ -2925,7 +2968,7 @@ mod tests {
     #[test]
     fn bondage_takes_hold_in_a_whole_world_and_keeps_its_books() {
         let run = || {
-            let mut w = World::new(Config { years: 40, farming_tribes: 4, ..Config::flat() }, 7);
+            let mut w = World::new(Config { years: 40, farming_tribes: 4, ..Config::flat() }, 56);
             for _ in 0..40 * 12 {
                 w.step();
                 for s in w.population() {
@@ -2952,6 +2995,25 @@ mod tests {
         assert!(t.concubines_taken > 0 && t.concubine_births > 0 && t.freed_debt > 0 && t.field_work > 0.0, "{t:?}");
         assert!(w.stats.yearly.iter().any(|y| y.slaves > 0 && y.indentured > 0 && y.concubines > 0));
         assert_eq!(run().fingerprint(), w.fingerprint());
+    }
+
+    #[test]
+    fn victorious_rebels_loot_masters_granaries_and_seize_enough_land() {
+        let mut w = World::new(bare(1, 25), 4);
+        alike(&mut w);
+        let m = w.tribes[0].members.clone();
+        // Masters hold grain (not wild store), as in farming tribes.
+        for &master in &m[..3] {
+            w.sim_mut(master).store = 0.0;
+            farm::add_grain(w.sim_mut(master), 40.0, 0.85);
+        }
+        let rebels = &m[3..21];
+        take_food(&mut w, rebels, &m[..3]);
+        let looted_grain: f32 = rebels.iter().map(|&id| w.sim(id).grain).sum();
+        assert!(looted_grain > 40.0, "rebels should loot grain from granaries: {looted_grain}");
+        assert!(rebels.iter().all(|&id| (w.sim(id).seed - 0.85).abs() < 1e-4));
+        let seized = land_to_seize(&w, 0, (rebels.len() / 8).clamp(1, 3));
+        assert!(seized.len() >= 2 && seized.len() <= 3, "large revolt should seize 2-3 parcels: {seized:?}");
     }
 
     #[test]

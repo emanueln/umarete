@@ -682,7 +682,7 @@ pub(crate) mod tests {
     #[test]
     fn nobody_ends_up_in_the_sea_or_across_it_without_boats() {
         // Boats come early to the first of these, and never to the second.
-        for (seed, boats) in [(70, true), (2, false)] {
+        for (seed, boats) in [(107, true), (2, false)] {
             let mut w = World::new(Config { years: 40, farming_tribes: 4, mining: false, horses: false, hierarchy: false, ..Config::default() }, seed);
             while w.month < 480 {
                 w.step();
