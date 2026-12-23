@@ -232,8 +232,8 @@ pub fn succeed(world: &mut World, f: &Factions, heir: SimId) -> SimId {
 /// Everyone backs their favourite; the least backed drops out and their
 /// backers turn to the next. The winner, who stood behind them at the last,
 /// and the last rival who had anyone left behind them.
-type Outcome = (usize, usize, Option<(usize, usize)>);
-fn most_backed(views: &[Vec<f32>], weight: &[usize], hopefuls: usize) -> Option<Outcome> {
+pub(crate) type Outcome = (usize, usize, Option<(usize, usize)>);
+pub(crate) fn most_backed(views: &[Vec<f32>], weight: &[usize], hopefuls: usize) -> Option<Outcome> {
     if views.is_empty() {
         return None;
     }

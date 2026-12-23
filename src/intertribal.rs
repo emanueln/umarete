@@ -5,6 +5,7 @@
 //! Each pair of tribes has a relation from -1 (hostile) to +1 (friendly).
 //! Raids sour it; marriages warm it; it drifts back towards neutral.
 
+use crate::statecraft;
 use crate::companies;
 use crate::piracy;
 use crate::sieges;
@@ -234,6 +235,7 @@ pub fn intertribal_stage(world: &mut World) {
     sieges::month(world);
     companies::month(world);
     tribute::month(world);
+    statecraft::month(world);
     ransoms(world);
     bondage::abroad(world);
     intermarriage(world);
@@ -619,7 +621,7 @@ fn war_stage(world: &mut World, a: usize) {
     let will: Vec<f64> = related
         .iter()
         .zip(&neighbours)
-        .map(|(&r, &b)| will_to_attack(world.tribes[a].mean_kin_preference, r) * belief::war_drive(world, a, b))
+        .map(|(&r, &b)| will_to_attack(world.tribes[a].mean_kin_preference, r) * belief::war_drive(world, a, b) * statecraft::war(world, a, b))
         .collect();
     let attacker_customs: Vec<Customs> = neighbours.iter().map(|&b| war_customs(world, a, b)).collect();
     let defender_customs: Vec<Customs> = neighbours.iter().map(|&b| war_customs(world, b, a)).collect();
@@ -859,7 +861,7 @@ pub(crate) fn raid_prospects(world: &World, a: usize, riders: bool) -> Vec<Prosp
                 guard: camp_guard(world, a, b, &war_customs(world, a, b)) + tribute::help(world, id, b),
                 wealth: (stores(world, b) / (world.tribes[b].members.len() as f32 + 1.0)).min(2.0),
                 relation: world.relation(id, their_id),
-                will: (will_to_attack(world.tribes[a].mean_kin_preference, related) * tribute::peace(world, id, their_id) * letters::peace(world, id, their_id) * belief::war_drive(world, a, b)) as f32,
+                will: (will_to_attack(world.tribes[a].mean_kin_preference, related) * tribute::peace(world, id, their_id) * letters::peace(world, id, their_id) * belief::war_drive(world, a, b) * statecraft::war(world, a, b)) as f32,
             }
         })
         .collect()
@@ -967,7 +969,7 @@ fn warlord_stage(world: &mut World) {
             if odds < WARLORD_ODDS {
                 continue;
             }
-            let will = will_to_attack(world.tribes[a].mean_kin_preference, related) * tribute::peace(world, id, their_id) * letters::peace(world, id, their_id) * belief::war_drive(world, a, b);
+            let will = will_to_attack(world.tribes[a].mean_kin_preference, related) * tribute::peace(world, id, their_id) * letters::peace(world, id, their_id) * belief::war_drive(world, a, b) * statecraft::war(world, a, b);
             let chance = WARLORD_RATE * (0.5 + ambition / 100.0) * (0.5 + world.warbands[band].cohesion) * (odds / WARLORD_ODDS).min(2.0) * (0.3 + (-relation).max(0.0));
             if choice.is_none() && world.warband_rng.gen_bool((chance as f64 * will).clamp(0.0, 1.0)) {
                 let their_ferocity = war_customs(world, b, a)[culture::FEROCITY];
@@ -1166,7 +1168,7 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
     let engines = if (matches!(attack, Attack::Conquest) || storm.is_some()) && def_fort > 0.0 { arms::walls_against(world, a, party.len()) } else { 1.0 };
     // The attacker was swapped back into `tribes[a]` above, so the active tribe is the placeholder.
     let (attackers, attacked, led) = (people(world.tribes[a].id), people(world.tribes[b].id), person(leader));
-    let beside = tribute::beside(world, my_id, &levied, their_id, &helpers) + &letters::breach(world, a, b);
+    let beside = tribute::beside(world, my_id, &levied, their_id, &helpers) + &letters::breach(world, a, b) + &statecraft::breach(world, a, b);
     // Everything chronicled from here on is folded into the battle.
     let mark = world.chronicle.len();
     let zeal = (belief::zeal(world, a, b), belief::zeal(world, b, a));

@@ -5,6 +5,7 @@
 //! changes nothing in it, so a seed gives the same history as on the command
 //! line (the fingerprints both show can be compared). `live.sh` builds the page.
 
+use crate::statecraft;
 use crate::sieges;
 use crate::piracy;
 use crate::arms;
@@ -561,7 +562,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
     let cells = 0..world.land.len();
     let groves = cells.clone().filter(|&c| world.cfg.belief && world.land.sacred[c].is_some());
     format!(
-        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"warmth\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"fleet\":{},\"sieges\":{},\"companies\":{},\"afloat\":{},\"mines\":{},{},\"noble_houses\":{},\"chariot_camps\":{},\"events\":{},\"years\":{}}}",
+        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"warmth\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"fleet\":{},\"sieges\":{},\"companies\":{},\"afloat\":{},\"rule\":{},\"ties\":{},\"alliances\":{},\"mines\":{},{},\"noble_houses\":{},\"chariot_camps\":{},\"events\":{},\"years\":{}}}",
         world.seed,
         world.month,
         world.fingerprint(),
@@ -596,6 +597,17 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         }),
         // Peoples that have taken to the sea.
         list(world.tribes.iter().filter(|t| piracy::adrift(world, t)), |t| t.id.to_string()),
+        // How those peoples are ruled that have more than a chief, as `[tribe, in what way, what the ruler
+        // is called, where they live, months until their term is up or 0, governors, whose seat they mind]`.
+        list(world.tribes.iter().filter(|t| t.state.regime != statecraft::Regime::Chiefs).filter_map(|t| Some((t, t.chief?))), |(t, c)| {
+            let left = t.state.until.map_or(0, |m| m.saturating_sub(world.month));
+            let minds = t.state.minds.map_or("null".to_string(), |x| text(&world.sim(x).name));
+            format!("[{},{},{},{},{left},{},{minds}]", t.id, t.state.regime as u8, text(statecraft::title(world, t.state.regime, c)), world.sim(c).camp as i64, t.state.governors.len())
+        }),
+        // What ties ruling families together, as `[whether by marriage, tribe, tribe, who, who, since]`.
+        list(&world.ties, |t| format!("[{},{},{},{},{},{}]", t.kind == statecraft::Bond::Marriage, t.between[0], t.between[1], text(&world.sim(t.who[0]).name), text(&world.sim(t.who[1]).name), t.since)),
+        // Leagues of peoples, as `[those in it, against, since]`.
+        list(&world.alliances, |l| format!("[{},{},{}]", list(&l.members, |m| m.to_string()), l.against, l.since)),
         mines(world),
         disasters(world),
         noble_houses(world),

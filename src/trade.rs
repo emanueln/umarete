@@ -14,6 +14,7 @@
 //! things go for depends on the market: food is dear where people starve, and
 //! tools where nobody makes them. Merchant houses live off the difference.
 
+use crate::statecraft;
 use crate::piracy;
 use crate::sieges;
 use crate::arms;
@@ -1100,7 +1101,7 @@ pub fn month(world: &mut World) {
                 }
             }
             let Some((j, sells, _)) = best else { break };
-            if !world.trade_rng.gen_bool((if eager { EAGER_RATE } else { TRADE_RATE } * civic::fair_measure(world, stalls[i].tribe, stalls[j].tribe)).min(1.0)) || !deal(world, &stalls[i], &stalls[j], sells) {
+            if !world.trade_rng.gen_bool((if eager { EAGER_RATE } else { TRADE_RATE } * civic::fair_measure(world, stalls[i].tribe, stalls[j].tribe) * statecraft::commerce(world, stalls[i].tribe, stalls[j].tribe)).min(1.0)) || !deal(world, &stalls[i], &stalls[j], sells) {
                 break;
             }
             restock(world, &mut stalls, [i, j]);

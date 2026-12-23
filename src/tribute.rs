@@ -12,6 +12,7 @@
 //! raid. A tributary may refuse, which ends the bond. Those who come get a
 //! small share of what is won, and resent the fighting done for others.
 
+use crate::statecraft;
 use crate::letters;
 use crate::camp;
 use crate::culture;
@@ -163,14 +164,25 @@ pub fn peace(world: &World, a: u32, b: u32) -> f64 {
 /// Fighting strength that tribe `b`'s overlord and tributaries can be expected
 /// to add against `foe`. Safe to ask while `foe` is the active tribe.
 pub fn help(world: &World, foe: u32, b: usize) -> f32 {
+    let sworn = statecraft::help(world, foe, b);
     if !world.cfg.tributaries {
-        return 0.0;
+        return sworn;
     }
-    let Some(at) = main_camp(world, b) else { return 0.0 };
+    let Some(at) = main_camp(world, b) else { return sworn };
     let lord = protector(world, foe, b).map_or(0.0, |l| HELP * strength(world, l, at, HELP_REACH));
     let led = living_chief(world, &world.tribes[b]).is_some();
     let levy = if led { expected(world, world.tribes[b].id, defence(world, b), foe, at, HELP_REACH) } else { 0.0 };
-    lord + levy
+    lord + levy + sworn
+}
+
+/// Fighting strength that tribe `t` can be expected to bring to the main camp of `b`, and those who
+/// come from there to a parcel.
+pub(crate) fn could_send(world: &World, t: usize, b: usize) -> f32 {
+    main_camp(world, b).map_or(0.0, |at| HELP * strength(world, t, at, HELP_REACH))
+}
+
+pub(crate) fn come(world: &mut World, t: usize, at: usize) -> Vec<SimId> {
+    turn_out(world, t, at, HELP_REACH)
 }
 
 /// Fighting strength the tributaries of `lord` can be expected to add to an
@@ -251,8 +263,11 @@ fn send(world: &mut World, t: usize, at: usize, reach: usize) -> Vec<SimId> {
 /// overlord's people, and those of its tributaries. All tribes must be in
 /// their places.
 pub fn defenders(world: &mut World, foe: u32, b: usize, at: Option<usize>) -> Vec<Allies> {
-    let mut allies = Vec::new();
-    let Some(at) = at.filter(|_| world.cfg.tributaries) else { return allies };
+    let Some(at) = at else { return Vec::new() };
+    let mut allies = statecraft::defenders(world, foe, b, at);
+    if !world.cfg.tributaries {
+        return allies;
+    }
     if let Some(l) = protector(world, foe, b) {
         let fighters = turn_out(world, l, at, HELP_REACH);
         if !fighters.is_empty() {
@@ -331,7 +346,7 @@ fn refusal(world: &World, t: usize, lord: u32, lord_defence: f32, foe: u32) -> f
     let friendship = world.relation(id, foe).max(0.0);
     let kinship = relatedness_by_id(world, id, foe);
     let reasons = 1.0 + hunger(world, t) + GRUDGE * resentment + FRIENDS * friendship + KIN * kinship;
-    let chance = REFUSE * (0.5 + pride(world, t)) * reasons * daring(world, t, lord_defence, NEVER_FIGHT);
+    let chance = statecraft::caution(world, id, lord) * REFUSE * (0.5 + pride(world, t)) * reasons * daring(world, t, lord_defence, NEVER_FIGHT);
     chance.clamp(0.0, 1.0)
 }
 
@@ -553,11 +568,12 @@ fn break_free(world: &mut World, t: usize, lord: u32, text: String) {
     world.tribes[t].pays_to = None;
     world.shift_relation(id, lord, -DEFIED);
     world.chronicle(ChronicleKind::War, 2, id, text);
+    statecraft::forfeit(world, id, lord);
 }
 
 /// Whether a tributary refuses to pay from now on.
 fn defies(world: &mut World, b: usize, l: usize) -> bool {
-    let chance = DEFY * (0.5 + pride(world, b)) * (1.0 + hunger(world, b)) * daring(world, b, defence(world, l), NEVER);
+    let chance = statecraft::caution(world, world.tribes[b].id, world.tribes[l].id) * DEFY * (0.5 + pride(world, b)) * (1.0 + hunger(world, b)) * daring(world, b, defence(world, l), NEVER);
     if !world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
         return false;
     }

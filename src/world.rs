@@ -1,5 +1,6 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
+use crate::statecraft;
 use crate::companies;
 use crate::piracy;
 use crate::sieges;
@@ -54,6 +55,7 @@ const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
+const STATECRAFT_STREAM: u64 = 0x5eed_57a7;
 const COMPANIES_STREAM: u64 = 0x5eed_c09a;
 const PIRACY_STREAM: u64 = 0x5eed_9a1e;
 const SIEGES_STREAM: u64 = 0x5eed_51e6;
@@ -301,6 +303,9 @@ pub struct Config {
     /// Whether chiefs take foreign warbands into their pay for years (see `companies`). Needs
     /// mercenaries and warbands.
     pub companies: bool,
+    /// Whether big peoples come to be ruled by kings, councils, merchants, priests or leagues of
+    /// camps, with governors, royal marriages, hostages and leagues of peoples (see `statecraft`).
+    pub statecraft: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -403,6 +408,8 @@ pub struct Tribe {
     pub arsenal: arms::Arsenal,
     /// The month until which it lives by raiding over the sea (see `piracy`).
     pub afloat_until: u32,
+    /// How it is ruled (see `statecraft`).
+    pub state: statecraft::State,
     /// How long it has kept records, and when it was last counted (see `letters`).
     pub annals: letters::Annals,
     /// What it has been through under each way of sharing food (see `lessons`).
@@ -517,6 +524,7 @@ impl Config {
             sieges: false,
             piracy: false,
             companies: false,
+            statecraft: false,
         }
     }
 }
@@ -541,7 +549,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, ..self }
     }
 }
 
@@ -635,6 +643,7 @@ impl Default for Config {
             sieges: true,
             piracy: true,
             companies: true,
+            statecraft: true,
         }
     }
 }
@@ -688,6 +697,7 @@ impl Tribe {
             arts: civic::Arts::default(),
             arsenal: arms::Arsenal::default(),
             afloat_until: 0,
+            state: Default::default(),
             annals: letters::Annals::default(),
             lessons: lessons::Lessons::default(),
             memory: 0.0,
@@ -1212,6 +1222,7 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub statecraft: statecraft::Tally,
     pub companies: companies::Tally,
     pub piracy: piracy::Tally,
     pub sieges: sieges::Tally,
@@ -1637,6 +1648,9 @@ pub struct World {
     pub last_wave: Option<u32>,
     /// Warbands in the pay of another people (see `companies`).
     pub companies: Vec<companies::Company>,
+    /// Marriages and hostages between ruling families, and leagues of peoples (see `statecraft`).
+    pub ties: Vec<statecraft::Tie>,
+    pub alliances: Vec<statecraft::Alliance>,
     pub treaties: Vec<letters::Treaty>,
     /// Every ship afloat or on the stocks, and which coasts lie open to each other over the
     /// sea (see `ships`). Empty where there are none to build.
@@ -1664,6 +1678,8 @@ pub struct World {
     pub lactase_rng: ChaCha8Rng,
     /// Draws for what climate people are made for, and for endurance and thrift.
     pub climate_rng: ChaCha8Rng,
+    /// Who rules how, and who swears what to whom (see `statecraft`).
+    pub statecraft_rng: ChaCha8Rng,
     /// Who takes a company into their pay, and what it does without (see `companies`).
     pub companies_rng: ChaCha8Rng,
     /// Who meets pirates, and which people takes to the sea (see `piracy`).
@@ -1838,6 +1854,8 @@ impl World {
             prisoners: Vec::new(),
             last_wave: None,
             companies: Vec::new(),
+            ties: Vec::new(),
+            alliances: Vec::new(),
             treaties: Vec::new(),
             ships: Vec::new(),
             lanes: if ships::able(&cfg) { ships::lanes(&land) } else { Vec::new() },
@@ -1851,6 +1869,7 @@ impl World {
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
+            statecraft_rng: ChaCha8Rng::seed_from_u64(seed ^ STATECRAFT_STREAM),
             companies_rng: ChaCha8Rng::seed_from_u64(seed ^ COMPANIES_STREAM),
             piracy_rng: ChaCha8Rng::seed_from_u64(seed ^ PIRACY_STREAM),
             sieges_rng: ChaCha8Rng::seed_from_u64(seed ^ SIEGES_STREAM),

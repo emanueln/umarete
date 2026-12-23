@@ -4356,6 +4356,38 @@ where there is any. After five years they are given land and stay. A company tha
 Over 700 years, six of eight worlds hired 5 to 40 companies, of 31 to 242 fighters. Wages were hardly ever missed (69 months of 4,054), so there were three mutinies: two companies robbed the town and one captain failed to take the seat.
 Twenty were given land. The report has a line `Companies:`. `--no-companies` turns it off, and so do `--no-mercenaries` and `--no-warbands`. Rolls are on `World::companies_rng`.
 
+### Kings, councils, merchants, priests and leagues
+
+A people of 40 free grown-ups or more that lives under a chief comes, sooner or later, to be **ruled in a way of its own** (`statecraft.rs`). Which way comes of who counts for something in it. Each month every way gets a mark:
+
+| | Speaks for it | Who follows | Serves |
+| --- | --- | --- | --- |
+| Kingship | respect for rank, up to three rulers of one blood in a row, custom of descent | eldest child, else the oldest close kin | for life |
+| Council | respect for rank, two noble houses or more, custom of age | the heads of the noble houses choose one of themselves | 6 years |
+| Merchants | merchant houses, a merchant for a chief; less where rank counts | the masters of the houses, by the voices of all in them, weighted by coin | 3 years |
+| Temple | devotion, priests, monuments, a devout chief | the most devout of the priests | for life |
+| League | little respect for rank, several camps, mild justice, custom of voting | whoever most free grown-ups want of those who speak for the camps | 4 years |
+
+One that gets 0.6, and 0.2 more than the way there is, comes about within a few years (1 in 48 a month). If a ruler's child is too young for a kingship, kin **mind the seat** until it is grown, and some then keep it. A ruler whose term is up goes without a
+fight, unless they are ambitious, have the following to stay, and end it there. Anyone who takes the seat by force and had no claim to it ends it as well, except a kingship, which gets a new family. It is also forgotten after three years with too few people or nothing put by.
+
+It matters for: how often anyone tries to take the seat (half as often), what a ruler asks of everybody (a king 1.2 times what a chief does, merchants 0.7 and a league 0.6), tolls (1.25, 0.5 and 0.75), how readily they go to war (kings 1.2, merchants and leagues 0.6,
+a temple 1.3 against other faiths and 0.6 against its own), and how soon deals are struck (1.3 with merchants).
+
+Rulers put **governors** over camps of ten grown people or more, two or more steps away: kin and the loyal first. A governor collects 2% a month of what people have beyond two months of food, and keeps up to half of it. Fewer judgments are set aside
+there and factions leave 0.6 times as often. An ambitious and disloyal one now and then goes their own way with the camp.
+
+Between peoples, on top of sworn treaties:
+
+- **Royal marriages** of grown (18 and over) single children or siblings of two rulers, or a ruler and one of these, who are on terms. As long as both live, the will to war between the two is 0.35 of what it was and tolls are half.
+- **Hostages**: an overlord asks a tributary for one of its ruler's grown kin, for ten years. Meanwhile the tributary dares to defy or refuse only 0.3 times as often. If it does, the hostage is sent home, or put to death by a harsh overlord.
+- **Leagues of peoples**: two or more who fear the same bigger neighbour come to each other's defence, and hardly ever fight each other. They fall apart when they fall out, or twenty years after there is nobody left to fear.
+
+Over 700 years no two of eight worlds went the same way. Temples came about in all of them (4 to 64 times) and lasted longest, 22 to 73 years on average; kingships in six (3 to 49 times, 22 to 67 years); councils in seven (2 to 34 times, 3 to 22 years); leagues of camps in seven (1 to 64 times, 5 to 31 years). Merchants ruled in one only, ten times
+for seven years each: few peoples have two houses at a time. 2,071 rulers were chosen by custom. 181 of these ways ended by force and 239 for want of people or food. There were 5 to 21 royal marriages a world, 176 hostages (two put to death), and 307 leagues of peoples, which sent 3,363 fighters to 545 battles. Population was about the same with it as without.
+
+The report has the lines `Rule:`, `Provinces:` and `Between rulers:`. The live view puts a yellow sign over the seat of such a people, and says who rules it, for how long, and what ties it to others. `--no-statecraft` turns it off. Rolls are on `World::statecraft_rng`.
+
 ### Tolls and smuggling
 
 Where a track or road crosses the land of a chiefdom, its chief asks a **toll** of

@@ -255,6 +255,9 @@ cargo run --release -- --no-piracy
 # No foreign warbands in the pay of chiefs
 cargo run --release -- --no-companies
 
+# Only chiefs: no kings, councils, merchant republics, temples or leagues, and no governors, royal marriages or hostages
+cargo run --release -- --no-statecraft
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 

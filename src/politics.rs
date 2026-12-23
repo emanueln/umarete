@@ -2,6 +2,7 @@
 //! coalitions, factions pressing the chief or splitting off, and the chief's
 //! choice of how food is distributed.
 
+use crate::statecraft;
 use crate::civic;
 use crate::lessons;
 use crate::imitation;
@@ -148,6 +149,7 @@ const PATRON_PRESTIGE_CAP: usize = 6;
 
 pub fn politics_stage(world: &mut World) {
     specialists::update_chiefdom(world);
+    statecraft::tribe_month(world);
     let factions = Factions::build(world);
     world.tribe.cohesion = social::cohesion(world, &factions);
     // Customs: clients take after their patrons' views, and the ruling network
@@ -167,7 +169,10 @@ pub fn politics_stage(world: &mut World) {
         world.tribe.seat_heir = None;
         world.stats.chiefless_months += 1;
     } else if !moved && world.tribe.chief.is_none() {
-        if world.tribe.seat_heir.is_some() {
+        if let Some(changed) = statecraft::fill(world, &factions, world.tribe.seat_heir) {
+            (moved, world.tribe.seat_heir) = (changed, None);
+            world.stats.successions += 1;
+        } else if world.tribe.seat_heir.is_some() {
             moved = succession(world, &factions);
         }
         if world.tribe.chief.is_none() {
@@ -258,6 +263,7 @@ pub(crate) fn install_chief(world: &mut World, id: SimId) -> bool {
             None if again => format!("{} became chief of the {}, who had been without one", person(id), people(tribe)),
             None => format!("{} became the first chief of the {}", person(id), people(tribe)),
         };
+        let text = statecraft::seated(world, id, before).unwrap_or(text);
         world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
         guilds::took_seat(world, id);
         nobility::took_seat(world, id);
@@ -931,11 +937,15 @@ fn challenge_stage(world: &mut World, f: &Factions) -> bool {
         let sim = world.sim(id);
         let freedom = if inside { 1.0 - sim.t(Trait::Loyalty) / 100.0 } else { 1.0 };
         let drive = ambition_drive(sim.t(Trait::Ambition)) * (1.0 + sim.grievance as f64) * freedom as f64;
-        if world.rng.gen_bool(challenge_probability(drive * nobility::quiet(world, &world.tribe) as f64, confidence)) {
+        if world.rng.gen_bool(challenge_probability(drive * nobility::quiet(world, &world.tribe) as f64 * if boss_of_all(world, f, boss) { statecraft::awe(world) } else { 1.0 }, confidence)) {
             return challenge(world, f, boss, i);
         }
     }
     false
+}
+
+fn boss_of_all(world: &World, f: &Factions, boss: usize) -> bool {
+    world.tribe.chief == Some(f.adults[boss])
 }
 
 /// What captain `i` could expect to bring against the chief, and the chief against them.
@@ -961,7 +971,7 @@ fn coup_stage(world: &mut World, f: &Factions) -> bool {
             continue;
         }
         let (own, opposition) = captains_odds(world, f, i, chief);
-        let chance = warbands::coup_chance(world, id, chief_id, own, opposition);
+        let chance = warbands::coup_chance(world, id, chief_id, own, opposition) * statecraft::awe(world);
         if world.warband_rng.gen_bool(chance) {
             return challenge(world, f, chief, i);
         }
@@ -1170,7 +1180,7 @@ fn resolve_failed_challenge(world: &mut World, f: &Factions, boss: usize, challe
 
 /// Monthly chance that an aggrieved faction leaves, by how it measures up to its rival.
 fn split_chance(world: &World, pressure: f32) -> f64 {
-    (SPLIT_RATE * ((1.0 - pressure.min(1.0)) * (1.5 - world.tribe.cohesion) * civic::held_together(world)) as f64).clamp(0.0, 1.0)
+    (SPLIT_RATE * ((1.0 - pressure.min(1.0)) * (1.5 - world.tribe.cohesion) * civic::held_together(world) * statecraft::held(world)) as f64).clamp(0.0, 1.0)
 }
 
 /// An aggrieved faction outside the ruling one presses the chief to share,

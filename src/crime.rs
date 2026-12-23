@@ -13,6 +13,7 @@
 //! is no such boss, a stronger victim takes back what they lost. Whoever is
 //! denied justice, or punished for nothing, bears a grudge (see `violence`).
 
+use crate::statecraft;
 use crate::civic;
 use crate::pits;
 use crate::bosses;
@@ -855,7 +856,8 @@ fn set_aside(world: &mut World, judge: SimId, accused: SimId, severity: f32) -> 
         // Word of what was written down carries further.
         * (1.0 + 0.25 * (1.0 - writing::ORDER * writing::strength(world)) * camp::apart(world, judge, accused) as f32)
         * (own / other.max(1.0)).min(1.5)
-        * (0.5 + h.grievance.min(1.0));
+        * (0.5 + h.grievance.min(1.0))
+        * statecraft::defiance(world, accused);
     if !world.rng.gen_bool(defies.clamp(0.0, 1.0) as f64) {
         return false;
     }

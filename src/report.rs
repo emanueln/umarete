@@ -1,5 +1,6 @@
 //! Text reports and CSV output.
 
+use crate::statecraft;
 use crate::companies;
 use crate::piracy;
 use crate::sieges;
@@ -124,6 +125,7 @@ pub fn print_run(world: &World) {
     print_sieges(std::slice::from_ref(world));
     print_piracy(std::slice::from_ref(world));
     print_companies(std::slice::from_ref(world));
+    print_statecraft(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -1945,6 +1947,52 @@ fn print_companies(worlds: &[World]) {
     );
 }
 
+/// How peoples were ruled, and what tied them to each other, over whole runs.
+fn print_statecraft(worlds: &[World]) {
+    if !worlds.iter().any(statecraft::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&statecraft::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.statecraft)).sum::<f64>();
+    let each = |f: &dyn Fn(&statecraft::Tally) -> u32| sum(&|t| f(t) as f64);
+    let now = worlds.iter().map(statecraft::count).fold([0; 6], |a, b| std::array::from_fn(|k| a[k] + b[k]));
+    let ways: Vec<String> = statecraft::Regime::ALL
+        .iter()
+        .enumerate()
+        .skip(1)
+        .map(|(k, r)| format!("{} {:.0} times ({} now, {:.0} years on average)", r.name(), each(&|t| t.begun[k]), now[k], each(&|t| t.months[k]) / 12.0 / each(&|t| t.begun[k]).max(1.0)))
+        .collect();
+    println!(
+        "Rule: {}. {:.0} rulers were chosen by custom and {:.0} times one had another term; {:.0} children came into a seat that was minded for them and {:.0} were kept out of it, {:.0} wouldn't go when their term was up, {:.0} times it all ended by force and {:.0} times for want of people or food",
+        ways.join(", "),
+        each(&|t| t.chosen),
+        each(&|t| t.again),
+        each(&|t| t.of_age),
+        each(&|t| t.usurped),
+        each(&|t| t.stayed),
+        each(&|t| t.overthrown),
+        each(&|t| t.faded)
+    );
+    println!(
+        "Provinces: {:.0} governors sent, who collected {:.0} food and kept {:.0} of it; {:.0} went their own way",
+        each(&|t| t.governors),
+        sum(&|t| t.collected),
+        sum(&|t| t.skimmed),
+        each(&|t| t.revolts)
+    );
+    println!(
+        "Between rulers: {:.0} royal marriages; {:.0} hostages, {:.0} of whom came home and {:.0} were killed; {:.0} leagues of peoples, joined {:.0} times, which sent {:.0} fighters to {:.0} battles. {:.0} leagues came to an end",
+        each(&|t| t.marriages),
+        each(&|t| t.hostages),
+        each(&|t| t.returned),
+        each(&|t| t.killed),
+        each(&|t| t.leagues),
+        each(&|t| t.joined),
+        each(&|t| t.helpers),
+        each(&|t| t.defended),
+        each(&|t| t.dissolved)
+    );
+}
+
 /// What struck, and who was still there after it.
 fn print_disasters(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.disasters) {
@@ -2185,6 +2233,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_sieges(worlds);
     print_piracy(worlds);
     print_companies(worlds);
+    print_statecraft(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);

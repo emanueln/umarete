@@ -74,6 +74,7 @@ pub mod skills;
 pub mod slavers;
 pub mod social;
 pub mod specialists;
+pub mod statecraft;
 pub mod steel;
 pub mod tabs;
 pub mod taverns;
