@@ -31,6 +31,7 @@ use crate::culture;
 use crate::farm;
 use crate::food;
 use crate::genes::Trait;
+use crate::interest::{self, Lender};
 use crate::intertribal;
 use crate::marriage;
 use crate::mining;
@@ -123,7 +124,7 @@ const GIVE_UP: f64 = 0.05;
 /// Most a house lends one customer, share of what it has that it lends, how
 /// friendly another tribe must be, and months after which it stops asking.
 const MOST_LENT: f32 = 3.0;
-const LENDS: f32 = 0.3;
+pub(crate) const LENDS: f32 = 0.3;
 const TRUSTED: f32 = 0.1;
 const LOAN_MONTHS: u32 = 24;
 /// How much a bad debt sours relations with the debtor's tribe.
@@ -1157,6 +1158,9 @@ pub(crate) fn credit(world: &World, house: u32, id: SimId) -> f32 {
     if theirs != g.tribe && world.relation(g.tribe, theirs) < TRUSTED {
         return 0.0;
     }
+    if interest::on(world) && !interest::may_owe(world, g.master, id) {
+        return 0.0;
+    }
     let owes: f32 = g.loans.iter().filter(|l| l.debtor == id).map(|l| l.owed).sum();
     ((LENDS * g.coffer).min(MOST_LENT) * reputation::trusted(world, g.tribe, id) - owes).max(0.0)
 }
@@ -1176,6 +1180,12 @@ pub(crate) fn charge(world: &mut World, house: u32, id: SimId, due: f32) -> f32 
         match loans.iter_mut().find(|l| l.debtor == id) {
             Some(l) => l.owed += rest,
             None => loans.push(Loan { debtor: id, owed: rest, since: month }),
+        }
+        if interest::on(world) {
+            let master = world.guilds[house as usize].master;
+            let rate = interest::stands_at(world, master, id, 0.0);
+            interest::lent(world, Lender::House, master, id, rest, rate);
+            interest::quoted(world, master, id, rate);
         }
     }
     paid
@@ -1237,6 +1247,12 @@ fn collect_debts(world: &mut World, g: usize) {
     let month = world.month;
     let mut left = Vec::new();
     for mut loan in std::mem::take(&mut world.guilds[g].loans) {
+        if interest::on(world) && world.sim(loan.debtor).alive {
+            let on_top = loan.owed * interest::stands_at(world, world.guilds[g].master, loan.debtor, loan.owed) / 12.0;
+            loan.owed += on_top;
+            world.guilds[g].profit += on_top;
+            interest::earned(world, Lender::House, on_top);
+        }
         if world.sim(loan.debtor).alive {
             let keeps = 3.0 * food::need(world, loan.debtor);
             let s = world.sim_mut(loan.debtor);
@@ -1259,6 +1275,9 @@ fn collect_debts(world: &mut World, g: usize) {
         }
         world.stats.guilds.bad_debts += loan.owed;
         world.guilds[g].profit -= loan.owed;
+        if interest::on(world) {
+            interest::lost(world, Lender::House, loan.owed);
+        }
         let (ours, theirs) = (world.guilds[g].tribe, world.sim(loan.debtor).tribe);
         if world.sim(loan.debtor).alive {
             reputation::defaulted(world, ours, loan.debtor);

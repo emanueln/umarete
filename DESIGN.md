@@ -4164,7 +4164,8 @@ sell to the rich on it, but the innkeeper lends to anybody.
 - **How much**: up to 1.5 months of food and 0.6 for each plot, as far as 5, times
   their good name (infamy, loyalty), and half as much again if the keeper can write.
 - **At what interest**: a quarter on top at once, and 20% more on all that is owed for
-  every year. Kin pay neither, and coin buys food for what it is worth.
+  every year. Kin pay neither, and coin buys food for what it is worth. Where loans have a price (see What it
+  costs to borrow) a year's interest at that rate goes on top at once instead, and again for every year.
 
 Debtors pay whatever grain they have beyond a month's food and their seed, so mostly
 at the harvest, and that is what the keeper brews from next. After 15 months:
@@ -4416,7 +4417,7 @@ that costs them 0.3 with the other side and 0.1 with everyone else who has sworn
 even while the overlord has no chief.
 
 **Ruling by the book.** Clerks count people, slaves and plots every ten years, and thieves at court are found
-out 1.5 times as soon. In their first three years, a chief under written law may strike off what people owe, the likelier the more generous: tabs, debts and debt bondage. Lenders hold it against the chief.
+out 1.5 times as soon. In their first three years, a chief under written law may strike off what people owe, the likelier the more generous: tabs, loans from neighbours, debts and debt bondage. Lenders hold it against the chief.
 Records kept for 20 years are a history: whoever is close kin to the last chief finds more followers. Those who read, or
 follow someone who does, give up their tongue half as readily.
 
@@ -4726,6 +4727,86 @@ What nobody has ever brought to any market has no price to move. The rest is wha
 It makes no rolls. The report tells what is dearest and cheapest and how much that differs from market to market,
 and the live view the same for each market. `--no-real-prices` turns it off.
 
+### What it costs to borrow
+
+Innkeepers asked the same of everyone and merchant houses nothing for waiting. With `Config::interest_rates`
+(`interest.rs`) everyone who lends asks for what waiting costs where they live and for the risk they take, and people
+with coin to spare lend it to their neighbours. It needs coins and guilds to be possible at all, but tabs in food go by it before
+there are any coins.
+
+**The going rate** is what a safe loan costs in a year at a market. Each month it moves 20% of the way to
+
+`0.2 × dear × sqrt((wants + 0.05) / (savings + 0.05)) × (0.5 + impatience)`, between 4% and 60%
+
+- `dear` is what a coin buys there (`Prices::coin`, 0.5 to 4), and 1 where nobody knows coins;
+- `savings` is, for each grown head, the coin beyond 1 that everyone has times their patience, and 30% of what is in the
+  chests of merchant houses; without coins, 5% of the food beyond three months for all;
+- `wants` is the mean hunger, and 0.1 of the mean impatience;
+- **patience** is 0.4 parental investment, 0.3 tradition and 0.3 the lack of ambition, 0 to 1. Impatience is the rest.
+
+So nothing sets the rate but who is there. Camps go by the nearest market, and by 20% where there is none.
+
+**The risk** is the chance that the lender never sees it again, and the rate makes up for it:
+
+`rate = (1 + going × (1.5 - lender's patience)) / (1 - risk) - 1`
+
+`risk = burnt × name × burden × ties × (1 - 0.35 × records - 0.25 with a written law)`, 0.4 at most
+
+- `burnt` is the share of loans that went bad of late among the lender's people. It starts at 0.1, every loan that ends moves it
+  5% of the way to 0 or 1, it drifts back by 1% a month, and counts for 0.03 to 0.3;
+- `name` is `1 + 1.5 × (1 - trust)`, with the trust that lenders have by reputation: 0 to 1.5, and 0.7 for strangers;
+- `burden` is 0.4 and what the borrower would owe in all next to what they have, 4 at most, more for infamy and hunger.
+  A plot counts for 3 with a title and half that without one, a house for 2, food and coin for what they are;
+- `ties` is 0.2 for close kin and spouses, 0.6 for those of one guild and patron and follower, and 1 for others.
+
+**Nobody lends at any price** if the risk is above 0.2 to 0.4, by the lender's ambition, or to someone trusted less than 0.5
+who isn't their kin. And **nobody borrows** for more than `0.2 × (0.6 + 2 × impatience + 4 × hunger)`, with 0.6 more
+for seed and for a house.
+
+**Who lends**:
+
+- **Innkeepers**, but nothing on top for their kin. What stands over a year costs what the debtor is worth by then.
+- **Merchant houses** to a buyer short of coin, by the month, at what the master would ask.
+- **Neighbours**: anyone fed and free with a patience of 0.45 or more lends up to half of the coin they have beyond 1. Each month
+  20% of those who could do with a loan go round those in reach, and take the cheapest: the hungry for bread (up to 2 coin), those with
+  an impatience of 0.55 or more and less than 0.5 coin (1), and houses that do well but have less than 8 in the chest (4).
+
+A neighbour's loan is for a year, at a fixed rate. Debtors pay early when they have enough, and after a year with all their coin and food
+beyond a month's. After 18 months the lender goes to law. A judge hears them in 10% of months, more with records and a
+written law. Then the debtor pays all but 0.3 months of food, whoever they follow pays the rest if they can and is owed it instead, and
+what is left is taken in plots (3 each, never the last) or worked off in bondage from 2 on. After 36 months, or when
+the debtor goes off, the lender gives up: a default, with all it does to a name, 0.15 infamy and a grudge. Where the law is
+written nobody can ask for more than twice what they lent. The estates of the dead pay such loans too, and a chief who strikes off
+debts strikes off these.
+
+**Usury.** Whoever pays more than 40% holds it against the lender, by how much more it is, up to twice as much when starving, and up to twice as
+much again if their faith teaches lenient justice and they are devout; a third of that adds to their discontent. A
+lender of such a faith asks others who hold it up to half less for waiting, and as much as anyone for the risk.
+
+Two worlds of 400 years with 4 farming tribes, seeds 6 and 8 (each is one history, and with the option off it is another one, so
+the last two rows tell little about cause):
+
+| | seed 6 | seed 8 |
+|---|---|---|
+| a safe loan where a coin buys over 1.5 / between / under 0.8 of the usual | 49% / 28% / 14% | 48% / 29% / 16% |
+| asked of those with a good name (of it for the risk; refused) | 27% (5; 0.6%) | 29% (5; 0.8%) |
+| with neither | 37% (9; 3.3%) | 40% (11; 3.7%) |
+| with a bad one | 41% (13; 10.8%) | 43% (15; 12.3%) |
+| neighbours lent / interest / never repaid | 52983 / 13644 / 13052 | 24180 / 7524 / 7373 |
+| innkeepers lent / interest / never repaid | 39140 / 20462 / 11368 | 19460 / 11429 / 5829 |
+| merchant houses lent / interest / never repaid | 13554 / 1620 / 2020 | 15110 / 2058 / 2378 |
+| neighbours' loans / defaults | 64325 / 13005 | 30395 / 7260 |
+| coin that changed hands (with the option off) | 1452066 (1478735) | 742412 (907794) |
+| innkeepers' loans never repaid (with it off) | 11368 (13047) | 5829 (6509) |
+
+Neighbours come out about even: a loan in four or five goes bad, and only what the risk adds keeps them whole. Merchant houses lose a little on
+credit, and make it up on the goods. About half of the difference between names comes from the risk (4 to 6 points of 10 or 11 between a
+good name and none, 8 to 10 of 14 between a good and a bad one), and the rest from who lends to them, where and when.
+
+It draws from `World::interest_rng`. The report has the lines `Interest:`, the live view tells what a loan costs at each market,
+and `--csv` adds `interest_rate` (the mean going rate), `neighbours_lent`, `unpaid_loans` and `refused_loans` (so far) and
+`owed_to_neighbours` (now). `--no-interest-rates` turns it off.
+
 ### Prices
 
 Each market keeps three prices next to the usual (1.0): **grain**, **goods** and
@@ -4830,7 +4911,7 @@ house or a chief.
 **Credit.** A buyer away from the house's camp who is short of coin may owe the
 rest: up to 30% of the chest and at most 3, less what they owe already. Someone
 of another tribe gets credit only at a relation of 0.1 or better. Debtors repay
-in coin, then in food beyond 3 months' needs. A debt left after 24 months, or by
+in coin, then in food beyond 3 months' needs, and pay interest by the month (see What it costs to borrow). A debt left after 24 months, or by
 someone who dies owing it, is written off, and sours relations by 0.05 if the
 debtor is of another tribe.
 

@@ -33,6 +33,7 @@ use crate::chronicle::{self, KINDS, list, or_null, text};
 use crate::culture::{self, HIERARCHY};
 use crate::diet;
 use crate::guilds::{self, Guild, GuildKind};
+use crate::interest;
 use crate::herds;
 use crate::intertribal;
 use crate::land::{self, NO_OWNER};
@@ -554,6 +555,16 @@ fn prices(world: &World) -> String {
     list(all, |(&c, p)| format!("[{c},{:.2},{:.2},{:.2}{}{}]", p.grain, p.goods, p.slave, worth(p), wares(c)))
 }
 
+/// What a safe loan costs in a year at each market whose people know coins, in the hundred, as
+/// `,"interest":[[parcel, rate]]`, and nothing at all where loans have no price.
+fn loans(world: &World) -> String {
+    if !interest::on(world) {
+        return String::new();
+    }
+    let coined = |cell: usize| world.markets.iter().any(|m| m.cell == cell && world.tribe_index(m.tribe).is_some_and(|t| guilds::tribe_has_coinage(world, &world.tribes[t])));
+    format!(",\"interest\":{}", list(world.credit.rates.iter().filter(|&(&c, _)| coined(c)), |(c, r)| format!("[{c},{:.0}]", 100.0 * r)))
+}
+
 /// The lie of the land, parcel by parcel: whether they are hexes, how wide and
 /// large each is, its terrain (as `Terrain` is numbered), the sides a river runs
 /// along and those bridged (a bit each, as `Land::side_between` counts them), how
@@ -585,7 +596,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
     let cells = 0..world.land.len();
     let groves = cells.clone().filter(|&c| world.cfg.belief && world.land.sacred[c].is_some());
     format!(
-        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"warmth\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"fleet\":{},\"sieges\":{},\"companies\":{},\"afloat\":{},\"rule\":{},\"ties\":{},\"alliances\":{},\"names\":{},\"mines\":{},{},\"noble_houses\":{},\"chariot_camps\":{},\"events\":{},\"years\":{}}}",
+        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"warmth\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{}{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"fleet\":{},\"sieges\":{},\"companies\":{},\"afloat\":{},\"rule\":{},\"ties\":{},\"alliances\":{},\"names\":{},\"mines\":{},{},\"noble_houses\":{},\"chariot_camps\":{},\"events\":{},\"years\":{}}}",
         world.seed,
         world.month,
         world.fingerprint(),
@@ -605,6 +616,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         war_bands(world),
         guild_list(world),
         prices(world),
+        loans(world),
         roads(world),
         routes(world),
         markets(world),
@@ -1243,5 +1255,19 @@ mod tests {
         w.tabs = vec![Tab { debtor: m[1], keeper: m[0], owed: 2.0, since: 0, word: None }, Tab { debtor: m[2], keeper: m[0], owed: 1.0, since: 0, word: None }];
         w.toll_takings.insert(id, 7.0);
         assert!(tribe(&w, &w.tribes[0]).contains("\"inns\":[1,2,3],\"tolls\":7.0,"));
+    }
+
+    #[test]
+    fn a_market_tells_what_a_loan_costs_only_where_loans_have_a_price() {
+        for interest_rates in [true, false] {
+            let mut w = World::new(Config { interest_rates, ..Config::default() }, 3);
+            let (tribe, id) = (w.tribes[0].id, w.tribes[0].members[0]);
+            w.sim_mut(id).knows |= tech::with(&[Tech::Coinage]);
+            w.sim_mut(id).age = crate::sim::ages::ADULT + 1;
+            w.markets.push(trade::Market { cell: 7, tribe, people: 9, deals: 0, food: 0.0 });
+            w.credit.rates.insert(7, 0.31);
+            let shown = view(&w, 0, 0);
+            assert!(!shown.contains("\"interest\"") != interest_rates && shown.contains("\"interest\":[[7,31]]") == interest_rates);
+        }
     }
 }

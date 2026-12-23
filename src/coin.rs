@@ -1,8 +1,8 @@
 //! What people would rather have, and what becomes of it when they die.
 //!
 //! **Estates.** Whoever the dead owed is paid first, out of their purse and then their store:
-//! the taverns where they had a tab, the merchant houses that lent to them and whoever feeds
-//! them. What is left goes to their spouse and children, or else to the nearest kin there are,
+//! the taverns where they had a tab, the merchant houses and neighbours that lent to them and
+//! whoever feeds them. What is left goes to their spouse and children, or else to the nearest kin there are,
 //! those at home before those abroad: parents, brothers and sisters, grandchildren,
 //! grandparents, nephews and nieces, uncles and aunts. Without any it goes to whoever steps
 //! into their place, to the chief, or to the eldest of those still there. Coin goes into the
@@ -24,6 +24,7 @@
 use crate::camp;
 use crate::food;
 use crate::guilds::{self, GuildKind};
+use crate::interest;
 use crate::marriage;
 use crate::sim::SimId;
 use crate::tabs;
@@ -94,7 +95,7 @@ pub(crate) fn pay_off(world: &mut World, dead: SimId) {
         return;
     }
     let before = world.stats.coin.debts_paid;
-    let paid = tabs::from_estate(world, dead) + guilds::from_estate(world, dead);
+    let paid = tabs::from_estate(world, dead) + guilds::from_estate(world, dead) + interest::from_estate(world, dead);
     world.stats.coin.debts_paid = before + paid;
     let to = camp::leader_of(world, dead);
     let owed = world.sim(dead).debt;

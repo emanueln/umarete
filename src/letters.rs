@@ -30,6 +30,7 @@ use crate::bondage::{self, Kind};
 use crate::camp::NO_CAMP;
 use crate::culture;
 use crate::genes::Trait;
+use crate::interest;
 use crate::sim::{Sim, SimId};
 use crate::social;
 use crate::specialists;
@@ -516,7 +517,7 @@ fn strike_off(world: &mut World) {
     let members = world.tribe.members.clone();
     let owes = |world: &World, id: SimId| {
         let s = world.sim(id);
-        s.alive && id != chief && (s.debt >= 0.5 || s.bond.is_some_and(|b| b.kind == Kind::Debt) || world.tabs.iter().any(|t| t.debtor == id && t.owed >= 0.5))
+        s.alive && id != chief && (s.debt >= 0.5 || s.bond.is_some_and(|b| b.kind == Kind::Debt) || world.tabs.iter().any(|t| t.debtor == id && t.owed >= 0.5) || interest::owed(world, id) >= 0.5)
     };
     let debtors: Vec<SimId> = members.iter().copied().filter(|&id| owes(world, id)).collect();
     if debtors.len() < OWING || !world.letters_rng.gen_bool((STRUCK_OFF * world.sim(chief).t(Trait::Generosity) / 100.0).clamp(0.0, 1.0) as f64) {
@@ -535,6 +536,10 @@ fn strike_off(world: &mut World) {
             hold_against(world, t.keeper, t.owed);
         }
         world.tabs.retain(|t| t.debtor != id);
+        for (lender, owed) in interest::strike_off(world, id) {
+            forgiven += owed;
+            hold_against(world, lender, owed);
+        }
         if world.sim(id).bond.is_some_and(|b| b.kind == Kind::Debt) {
             bondage::free(world, id);
             freed += 1;
