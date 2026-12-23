@@ -28,6 +28,7 @@ use crate::mining;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
 use crate::tech::{self, Artifact, Tech};
+use crate::tools;
 use crate::urban;
 use crate::world::{ChronicleKind, World, people, person};
 use crate::writing;
@@ -258,10 +259,12 @@ pub fn crop_yield(land: &Land, cell: usize, weather: f32) -> f32 {
 
 /// The same for a household, by what it knows: irrigated fields yield more and
 /// suffer less in a dry year, and a calendar tells when to sow (kept by one of
-/// its own, or by whoever does in the tribe: see `tech::guided`).
+/// its own, or by whoever does in the tribe: see `tech::guided`). Metal tools make
+/// something of heavy ground.
 fn crop_yield_for(world: &World, adults: &[SimId]) -> impl Fn(&Land, usize, f32) -> f32 + use<> {
     let irrigates = tech::any_masters(world, adults, Tech::Irrigation);
     let timed = tech::guided(world, adults, Tech::Calendar);
+    let edge = tools::at_hand(world, adults[0]);
     move |land, cell, weather| {
         let mut yielded = if irrigates {
             let felt = if weather < 1.0 { 1.0 + DROUGHT_LEFT * (weather - 1.0) } else { weather };
@@ -272,7 +275,7 @@ fn crop_yield_for(world: &World, adults: &[SimId]) -> impl Fn(&Land, usize, f32)
         if timed {
             yielded *= WELL_TIMED;
         }
-        yielded
+        yielded * edge.on_ground(land.terrain[cell])
     }
 }
 
@@ -294,9 +297,10 @@ fn milled(world: &World, adults: &[SimId]) -> f32 {
 }
 
 /// Plots a household can clear in a year, with those it holds to help, and with
-/// iron axes if it has a smith to go to (see `tech::guided`).
+/// iron axes if it has a smith to go to (see `tech::guided`), or whatever axes it
+/// does have where they are made of metal (see `tools`).
 fn clears(world: &World, adults: &[SimId]) -> u32 {
-    let own = if tech::guided(world, adults, Tech::Ironworking) { CLEAR_PER_YEAR + IRON_CLEARS } else { CLEAR_PER_YEAR };
+    let own = if tools::on(world) { CLEAR_PER_YEAR + tools::at_hand(world, adults[0]).clears } else if tech::guided(world, adults, Tech::Ironworking) { CLEAR_PER_YEAR + IRON_CLEARS } else { CLEAR_PER_YEAR };
     own + bondage::workers(world, adults[0]).len() as u32 / 2
 }
 
@@ -383,7 +387,7 @@ pub fn start_farming(world: &mut World, t: usize) {
         let mut left = FOUNDING_PLOTS;
         while left > 0 {
             // Nearest the camp and most fertile first, on to the next parcel when one is full.
-            let Some(cell) = best_open(world) else { break };
+            let Some(cell) = best_open(world, id) else { break };
             let plots = left.min(world.land.room(cell));
             let mut field = Field { cell, plots, sown, growth: 0.0, seed: FOUNDING_SEED, density: 1.0, manure: 0.0, soil, titled: false, fallow: 0 };
             let month = camp::field_walk(world, cell) * field.richness() * crop_yield(&world.land, cell, world.land.weather[cell]);
@@ -590,7 +594,7 @@ fn ask_a_farmer(world: &mut World, adults: &[SimId], members: &[SimId]) {
     for farmer in asked {
         // Judged by what the farmer sows, on the best land they could clear.
         let seed = world.sim(farmer).fields.iter().map(|f| f.seed).fold(seed_of(world.sim(head)), f32::max);
-        if best_open(world).is_none_or(|cell| !pays(world, adults, crop_on(world, adults, seed, cell, open_soil(world, cell)))) {
+        if best_open(world, head).is_none_or(|cell| !pays(world, adults, crop_on(world, adults, seed, cell, open_soil(world, cell)))) {
             return;
         }
         if tech::show(world, farmer, head, Tech::Cultivation) {
@@ -675,7 +679,8 @@ pub(crate) fn crop_on(world: &World, adults: &[SimId], seed: f32, cell: usize, s
     let lost = grain_spoilage(world, adults) * 6.0;
     let yielded = harvest_per_plot(seed) * crop_yield_for(world, adults)(&world.land, cell, 1.0) * camp::field_walk(world, cell) * rich
         * skills::prospects(world, adults, skills::FARMING)
-        * milled(world, adults);
+        * milled(world, adults)
+        * tools::at_hand(world, adults[0]).harvest;
     yielded * (1.0 - lost).max(0.0) - SEED_PER_PLOT
 }
 
@@ -746,7 +751,7 @@ fn shift(world: &mut World, adults: &[SimId], bare: &mut Vec<Field>) -> u32 {
     }
     let (mut moved, most) = (0, clears(world, adults));
     while moved < most {
-        let Some(cell) = best_open(world) else { break };
+        let Some(cell) = best_open(world, head) else { break };
         let (room, soil, _) = ground(&world.land, cell);
         let there = crop_on(world, adults, seed, cell, soil);
         let crop = |f: &Field| crop_on(world, adults, seed, f.cell, f.soil.unwrap_or(USUAL_SOIL));
@@ -849,10 +854,11 @@ fn wanted_with(world: &World, adults: &[SimId], offered: Option<(usize, f32)>) -
         return 0;
     }
     let head = world.sim(adults[0]);
+    let edge = tools::at_hand(world, adults[0]);
     // Land they already work, or else the best they could clear.
-    let good = |x: &(usize, f32)| near_fertility(world, x.0) * condition(x.1);
+    let good = |x: &(usize, f32)| near_fertility(world, x.0) * edge.on_ground(world.land.terrain[x.0]) * condition(x.1);
     let spots = head.fields.iter().map(|f| (f.cell, f.soil.unwrap_or(USUAL_SOIL)));
-    let best = spots.chain(best_open(world).map(|c| (c, open_soil(world, c)))).chain(offered).max_by(|a, b| good(a).total_cmp(&good(b)));
+    let best = spots.chain(best_open(world, adults[0]).map(|c| (c, open_soil(world, c)))).chain(offered).max_by(|a, b| good(a).total_cmp(&good(b)));
     let Some(best) = best else { return 0 };
     let crop = |(cell, soil): (usize, f32)| crop_on(world, adults, seed_of(head), cell, soil);
     if !pays(world, adults, crop(best)) {
@@ -881,14 +887,16 @@ fn near_fertility(world: &World, cell: usize) -> f32 {
     world.land.fertility.arable(cell) * camp::field_walk(world, cell)
 }
 
-/// The most fertile parcel of the tribe near camp with land left to clear.
-fn best_open(world: &World) -> Option<usize> {
+/// The most fertile parcel of the tribe near camp with land left to clear, for
+/// someone with the tools they have.
+fn best_open(world: &World, id: SimId) -> Option<usize> {
     // Outcasts hold no ground to clear.
     if world.tribe.outcast.is_some() {
         return None;
     }
-    let land = &world.land;
-    world.tribe.cells.iter().copied().filter(|&c| land.room(c) > 0 && !world.tribe.groves.contains(&c)).max_by(|&a, &b| open_worth(world, a).total_cmp(&open_worth(world, b)))
+    let (land, edge) = (&world.land, tools::at_hand(world, id));
+    let worth = |c: usize| open_worth(world, c) * edge.on_ground(land.terrain[c]);
+    world.tribe.cells.iter().copied().filter(|&c| land.room(c) > 0 && !world.tribe.groves.contains(&c)).max_by(|&a, &b| worth(a).total_cmp(&worth(b)))
 }
 
 /// Condition of the best ground left to clear on a parcel.
@@ -903,7 +911,7 @@ fn open_worth(world: &World, cell: usize) -> f32 {
 /// Clear new plots, on the best land left in the tribe's range.
 fn clear(world: &mut World, id: SimId, mut plots: u32) {
     while plots > 0 {
-        let Some(cell) = best_open(world) else { return };
+        let Some(cell) = best_open(world, id) else { return };
         let (room, soil, old) = if world.cfg.soil { ground(&world.land, cell) } else { (world.land.room(cell), USUAL_SOIL, None) };
         let n = plots.min(room);
         if let Some(i) = old {
@@ -957,7 +965,7 @@ pub(crate) fn prime(world: &mut World, id: SimId, fields: &[(SimId, Field)]) -> 
     let crop = |f: &Field| crop_on(world, &adults, seed, f.cell, f.soil.unwrap_or(USUAL_SOIL));
     let own = world.sim(id).fields.iter().map(crop).min_by(f32::total_cmp);
     let better = own.map_or(Vec::new(), |own| {
-        let open = best_open(world).map_or(0.0, |c| crop_on(world, &adults, seed, c, open_soil(world, c)));
+        let open = best_open(world, id).map_or(0.0, |c| crop_on(world, &adults, seed, c, open_soil(world, c)));
         let bar = BETTER * own.max(open).max(0.0);
         fields.iter().copied().filter(|(_, f)| crop(f) > bar).collect()
     });
@@ -1118,14 +1126,17 @@ fn work(world: &mut World, adults: &[SimId]) {
     let walks: Vec<f32> = world.sim(head).fields.iter().map(|f| camp::field_walk(world, f.cell)).collect();
     let yields = crop_yield_for(world, adults);
     let milled = milled(world, adults);
+    let edge = tools::at_hand(world, head);
+    let mut helped = 0.0f64;
     let land = &world.land;
     let (mut crop, mut quality, mut dunged) = (0.0f32, 0.0f32, 0.0f32);
     for (f, walk) in world.sims[head as usize].fields.iter_mut().zip(walks) {
         let Some(age) = f.sown else { continue };
         f.growth += care * walk * f.richness() * yields(land, f.cell, land.weather[f.cell]) / GROWING as f32;
         if age + 1 == GROWING {
-            let reaped = f.plots as f32 * harvest_per_plot(f.seed) * f.density * f.growth * milled;
+            let reaped = f.plots as f32 * harvest_per_plot(f.seed) * f.density * f.growth * milled * edge.harvest;
             crop += reaped;
+            helped += (reaped * (1.0 - 1.0 / (edge.harvest * edge.on_ground(land.terrain[f.cell])))) as f64;
             if f.soil.is_none() {
                 dunged += reaped * (1.0 - 1.0 / f.richness());
             }
@@ -1140,6 +1151,7 @@ fn work(world: &mut World, adults: &[SimId]) {
         add_grain(world.sim_mut(head), crop, quality / crop);
         world.stats.crops += crop as f64;
         world.stats.manured += dunged as f64;
+        world.stats.tools.grain += helped;
     }
 }
 

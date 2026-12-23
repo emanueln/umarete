@@ -30,6 +30,7 @@ use crate::sim::{Sim, SimId, ages};
 use crate::social;
 use crate::specialists::{self, Role};
 use crate::steel;
+use crate::tools;
 use crate::trade;
 use crate::urban;
 use crate::wild;
@@ -108,10 +109,15 @@ pub enum Artifact {
     Chariot,
     /// Iron hardened in charcoal and water, better than anything before it.
     SteelWeapon,
+    /// Sets of tools to work with, of no use in a fight (see `tools`).
+    CopperTools,
+    BronzeTools,
+    IronTools,
+    SteelTools,
 }
 
 impl Artifact {
-    pub const COUNT: usize = 13;
+    pub const COUNT: usize = 17;
     pub const ALL: [Artifact; Artifact::COUNT] = [
         Artifact::SpearThrower,
         Artifact::Bow,
@@ -126,6 +132,10 @@ impl Artifact {
         Artifact::CopperWeapon,
         Artifact::Chariot,
         Artifact::SteelWeapon,
+        Artifact::CopperTools,
+        Artifact::BronzeTools,
+        Artifact::IronTools,
+        Artifact::SteelTools,
     ];
 
     pub fn name(self) -> &'static str {
@@ -143,6 +153,10 @@ impl Artifact {
             Artifact::CopperWeapon => "copper weapons",
             Artifact::Chariot => "chariots",
             Artifact::SteelWeapon => "steel weapons",
+            Artifact::CopperTools => "copper tools",
+            Artifact::BronzeTools => "bronze tools",
+            Artifact::IronTools => "iron tools",
+            Artifact::SteelTools => "steel tools",
         }
     }
 
@@ -163,6 +177,7 @@ impl Artifact {
             Artifact::CopperWeapon => Tech::Copperworking,
             Artifact::Chariot => Tech::Chariotry,
             Artifact::SteelWeapon => Tech::Steelworking,
+            Artifact::CopperTools | Artifact::BronzeTools | Artifact::IronTools | Artifact::SteelTools => tools::tier(self).expect("a tool").tech,
         }
     }
 
@@ -174,6 +189,7 @@ impl Artifact {
             Artifact::Nets => 1.08,
             Artifact::GrindingStone => 1.06,
             Artifact::Clothing | Artifact::Woollens | Artifact::Shield | Artifact::Armor | Artifact::CopperWeapon | Artifact::BronzeWeapon | Artifact::IronWeapon | Artifact::Chariot | Artifact::SteelWeapon => 1.0,
+            Artifact::CopperTools | Artifact::BronzeTools | Artifact::IronTools | Artifact::SteelTools => 1.0,
         }
     }
 
@@ -202,6 +218,7 @@ impl Artifact {
             Artifact::BronzeWeapon | Artifact::IronWeapon => 1.0 / 180.0,
             Artifact::CopperWeapon => 1.0 / 96.0,
             Artifact::SteelWeapon => 1.0 / 240.0,
+            a if a.is_tool() => tools::tier(a).map_or(0.0, |t| 1.0 / t.lasts),
             _ => 1.0 / 72.0,
         }
     }
@@ -216,9 +233,10 @@ impl Artifact {
     }
 
     /// Heavy war gear takes multiple months of free time and surplus food
-    /// to build; ordinary tools are built in a single crafting month.
+    /// to build, and metal tools go the same way; ordinary tools are built in a
+    /// single crafting month.
     pub fn is_heavy(self) -> bool {
-        matches!(self, Artifact::Shield | Artifact::Armor | Artifact::Chariot) || self.is_metal()
+        matches!(self, Artifact::Shield | Artifact::Armor | Artifact::Chariot) || self.is_metal() || self.is_tool()
     }
 
     /// Weapons that only a smith can forge, and anyone can wield.
@@ -226,10 +244,15 @@ impl Artifact {
         matches!(self, Artifact::CopperWeapon | Artifact::BronzeWeapon | Artifact::IronWeapon | Artifact::SteelWeapon)
     }
 
+    /// A set of metal tools (see `tools`), which are not weapons.
+    pub fn is_tool(self) -> bool {
+        tools::rank(self).is_some()
+    }
+
     /// Whether it takes someone who has mastered a craft of the few, and so is only
     /// worth asking for where there is one.
     pub fn takes_master(self) -> bool {
-        self.is_metal() || self == Artifact::Chariot
+        self.is_metal() || self == Artifact::Chariot || self.is_tool()
     }
 
     /// Whether metal goes into it where metal takes ore (see `mining`).
@@ -248,7 +271,7 @@ impl Artifact {
             Artifact::IronWeapon => 5.0,
             Artifact::Chariot => 6.0,
             Artifact::SteelWeapon => 3.0,
-            _ => 0.0,
+            _ => tools::tier(self).map_or(0.0, |t| t.work),
         }
     }
 
@@ -263,7 +286,7 @@ impl Artifact {
             Artifact::IronWeapon => 1.9,
             Artifact::Chariot => 2.0,
             Artifact::SteelWeapon => 1.2,
-            _ => 0.0,
+            _ => tools::tier(self).map_or(0.0, |t| t.food),
         }
     }
 }
@@ -284,24 +307,24 @@ pub fn lacks(world: &World, goods: &[u8; Artifact::COUNT], artifact: Artifact) -
     }
 }
 
-/// Weapons that make another one useless to whoever holds them: those of every
-/// metal above it (see `steel::ladder`).
+/// Weapons, or tools, that make another one useless to whoever holds them: those of
+/// every metal above it (see `steel::ladder` and `tools::TIERS`).
 fn better(world: &World, artifact: Artifact) -> &'static [Artifact] {
     let ladder = steel::ladder(world);
-    ladder.iter().position(|&a| a == artifact).map_or(&[], |place| &ladder[place + 1..])
+    ladder.iter().position(|&a| a == artifact).map_or_else(|| tools::better(artifact), |place| &ladder[place + 1..])
 }
 
 /// Whether someone has no use for one of these because of something better: a
-/// weapon of a worse metal, if they hold one of a better or it is `to_be_had`.
+/// weapon or tools of a worse metal, if they hold one of a better or it is `to_be_had`.
 pub fn superseded(world: &World, goods: &[u8; Artifact::COUNT], artifact: Artifact, to_be_had: impl Fn(Artifact) -> bool) -> bool {
     better(world, artifact).iter().any(|&b| has(goods, b) || to_be_had(b))
 }
 
-/// Whether someone who knows `k` could put a thing to use. A blade cuts for
+/// Whether someone who knows `k` could put a thing to use. A blade or a pick cuts for
 /// whoever holds it, however little they know of smelting. Everything else
 /// takes knowing the craft, but for a chariot, which takes knowing horses.
 pub fn can_use(k: Knowledge, artifact: Artifact) -> bool {
-    artifact.is_metal() || knows(k, if artifact == Artifact::Chariot { Tech::Horsemanship } else { artifact.tech() })
+    artifact.is_metal() || artifact.is_tool() || knows(k, if artifact == Artifact::Chariot { Tech::Horsemanship } else { artifact.tech() })
 }
 
 /// What clothes leave of the food a body burns.
@@ -550,10 +573,12 @@ pub fn guided(world: &World, adults: &[SimId], t: Tech) -> bool {
 }
 
 /// How fast someone in the active tribe gets on with walls, monuments and
-/// drains, next to one who is no mason and has none to direct the work.
+/// drains, next to one who is no mason and has none to direct the work: with the
+/// tools they have at hand.
 pub fn mason_pace(world: &World, id: SimId) -> f32 {
     let directed = || world.cfg.castes && any_masters(world, &world.tribe.members, Tech::Masonry);
-    if masters(world, world.sim(id), Tech::Masonry) || directed() { MASON_PACE } else { 1.0 }
+    let skilled = if masters(world, world.sim(id), Tech::Masonry) || directed() { MASON_PACE } else { 1.0 };
+    skilled * tools::at_hand(world, id).builds
 }
 
 /// Share of the usual decay of walls, monuments and drains among some people:
@@ -562,8 +587,12 @@ pub fn mason_decay(world: &World, people: &[SimId]) -> f32 {
     if any_masters(world, people, Tech::Masonry) { MASON_DECAY } else { 1.0 }
 }
 
-/// How fast someone makes things, next to one without iron tools.
+/// How fast someone makes things, next to one without metal tools. Where nobody
+/// makes any (see `tools`), knowing iron is as good.
 pub fn iron_tools(world: &World, id: SimId) -> f32 {
+    if tools::on(world) {
+        return tools::at_hand(world, id).crafts;
+    }
     if masters(world, world.sim(id), Tech::Ironworking) { IRON_TOOLS } else { 1.0 }
 }
 
@@ -985,6 +1014,7 @@ fn wear_one(world: &mut World, holder: SimId, artifact: Artifact) {
     let s = world.sim_mut(holder);
     s.goods[artifact as usize] -= 1;
     world.stats.goods_worn += 1;
+    tools::worn(world, artifact);
 }
 
 /// How eagerly a tribe tinkers and crafts: half-hearted at innovation 0,
@@ -1481,6 +1511,7 @@ pub fn tech_stage(world: &mut World) {
     }
 
     smith_stage(world);
+    tools::smith_stage(world);
     // A would-be commissioner may hire a knower who still has the month free.
     commission_stage(world);
 
@@ -1488,7 +1519,9 @@ pub fn tech_stage(world: &mut World) {
     for &id in &members {
         for artifact in Artifact::ALL {
             for _ in 0..world.sim(id).goods[artifact as usize] {
-                if world.rng.gen_bool(artifact.wear_in(world)) {
+                let wear = artifact.wear_in(world);
+                let rng = if artifact.is_tool() { &mut world.tools_rng } else { &mut world.rng };
+                if rng.gen_bool(wear) {
                     wear_one(world, id, artifact);
                 }
             }
@@ -2110,7 +2143,7 @@ mod tests {
     fn artifacts_name_their_products_and_crafts() {
         assert_eq!(
             Artifact::ALL.map(Artifact::name),
-            ["spear-throwers", "bows", "nets", "grinding stones", "garments", "shields", "armor", "bronze weapons", "woollens", "iron weapons", "copper weapons", "chariots", "steel weapons"]
+            ["spear-throwers", "bows", "nets", "grinding stones", "garments", "shields", "armor", "bronze weapons", "woollens", "iron weapons", "copper weapons", "chariots", "steel weapons", "copper tools", "bronze tools", "iron tools", "steel tools"]
         );
         assert_eq!(
             Artifact::ALL.map(Artifact::tech),
@@ -2127,6 +2160,10 @@ mod tests {
                 Tech::Ironworking,
                 Tech::Copperworking,
                 Tech::Chariotry,
+                Tech::Steelworking,
+                Tech::Copperworking,
+                Tech::BronzeWeapon,
+                Tech::Ironworking,
                 Tech::Steelworking,
             ]
         );

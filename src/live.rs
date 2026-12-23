@@ -23,6 +23,7 @@ use crate::sim::{Sim, SimId};
 use crate::specialists::{self, Role};
 use crate::steel;
 use crate::tech::{self, Artifact, Tech};
+use crate::tools;
 use crate::trade;
 use crate::urban::{self, Tier};
 use crate::warbands::{self, Warband};
@@ -154,7 +155,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let tongue = if world.cfg.tongues { names::family_name_of(t.language.family) } else { "" };
     let tongues = minority_tongues(world, t.language.family, &people);
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"resources\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"resources\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -193,6 +194,8 @@ fn tribe(world: &World, t: &Tribe) -> String {
         or_null(shown_hideout(world, t).map(|h| format!("[{},{:.0},{},{}]", h.cell, h.takings, h.ambushes, h.tolls))),
         // Weapons people hold, as `[copper, bronze, iron, steel]`.
         list(steel::METALS.iter().filter(|_| steel::on(world)), |&m| people.iter().map(|s| s.goods[m as usize] as u32).sum::<u32>().to_string()),
+        // Metal tools, the worst first, as `[metal, sets]` for those there are any of.
+        list(tools::TIERS.iter().zip(tools::count(people.iter().copied())).filter(|x| tools::on(world) && x.1 > 0), |(tier, n)| format!("[{},{n}]", text(tier.name))),
         // Ore and salt put by, as `[copper, tin, iron, silver, salt]`.
         list(t.resources.iter().filter(|_| world.cfg.mining), |r| format!("{r:.1}"))
     )
@@ -911,6 +914,18 @@ mod tests {
             let shown = tribe(&w, &w.tribes[0]);
             assert_eq!(shown.contains("\"steelworking\""), enabled, "{shown}");
             assert!(shown.contains(if enabled { ",\"arms\":[0,0,2,1]," } else { ",\"arms\":[]," }), "{shown}");
+        }
+    }
+
+    #[test]
+    fn a_view_tells_of_metal_tools_only_when_enabled() {
+        for metal_tools in [true, false] {
+            let mut w = World::new(Config { metal_tools, ..Config::default() }, 3);
+            let ids = w.tribes[0].members.clone();
+            (w.sim_mut(ids[0]).goods[Artifact::CopperTools as usize], w.sim_mut(ids[1]).goods[Artifact::IronTools as usize]) = (2, 1);
+            let shown = tribe(&w, &w.tribes[0]);
+            let told = if metal_tools { ",\"tools\":[[\"copper\",2],[\"iron\",1]]," } else { ",\"tools\":[]," };
+            assert!(shown.contains(told), "{shown}");
         }
     }
 

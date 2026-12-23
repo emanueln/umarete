@@ -25,6 +25,7 @@ use crate::herds;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::social;
 use crate::tech::{self, Artifact};
+use crate::tools;
 use crate::violence::{self, Cause};
 use crate::warbands;
 use crate::world::{World, person};
@@ -384,7 +385,7 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
     // Metal cuts for anyone, but nobody dreams of a blade that nobody has.
     let about = |a: Artifact| tech::knows(s.knows, a.tech()) || adults.iter().any(|&x| tech::has(&world.sim(x).goods, a));
     let coveted: Vec<Artifact> =
-        Artifact::ALL.into_iter().filter(|&a| tech::can_use(s.knows, a) && tech::lacks(world, &s.goods, a) && about(a)).collect();
+        Artifact::ALL.into_iter().filter(|&a| tech::can_use(s.knows, a) && tech::lacks(world, &s.goods, a) && about(a) && tools::wanted(world, s, a)).collect();
     let herd_wanted = if greed > 0.0 { herds::covets(world, id) } else { Default::default() };
     if hunger <= 0.0 && (greed <= 0.0 || coveted.is_empty() && !herds::has_any(&herd_wanted)) {
         return None;

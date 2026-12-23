@@ -23,6 +23,7 @@ use crate::land::{Land, NO_OWNER, Terrain};
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::steel;
 use crate::tech::{self, Artifact, Knowledge, Tech};
+use crate::tools;
 use crate::wild;
 use crate::world::{ChronicleKind, Tribe, World, people};
 use rand::Rng;
@@ -427,7 +428,7 @@ fn recipe(world: &World, artifact: Artifact) -> (Ores, f32) {
         Artifact::IronWeapon => ([0.0, 0.0, 1.0, 0.0, 0.0], IRON_FUEL),
         // Hubs, nails and the bits of the horses.
         Artifact::Chariot => ([0.6, 0.0, 0.0, 0.0, 0.0], CHARIOT_FUEL),
-        _ => (NO_ORE, 0.0),
+        _ => tools::tier(artifact).map_or((NO_ORE, 0.0), |t| (t.ore, t.fuel)),
     }
 }
 
@@ -500,13 +501,17 @@ fn enough(world: &World, tribe: &Tribe, known: Knowledge) -> Ores {
     }
     let knows = |t| tech::knows(known, t);
     let wants = |uses: bool, amount: f32| if uses { amount } else { 0.0 };
-    [
+    let mut enough = [
         wants(knows(Tech::Copperworking) || knows(Tech::BronzeWeapon), 3.0 + 0.2 * adults),
         wants(knows(Tech::BronzeWeapon), 1.0 + 0.06 * adults),
         wants(knows(Tech::Ironworking), 3.0 + 0.2 * adults),
         wants(knows(Tech::Coinage), 2.0 + 0.05 * adults),
         12.0 * SALT_NEED * born,
-    ]
+    ];
+    for (sum, more) in enough.iter_mut().zip(tools::ore_wanted(world, known, adults)) {
+        *sum += more;
+    }
+    enough
 }
 
 /// What a tribe has to sell of each, and what it would buy.
@@ -788,9 +793,11 @@ fn work(world: &mut World, m: usize, crew: &[(SimId, bool)], masons: bool) {
         let text = if rock { format!("The {} opened a {} mine", people(tribe), kind.name()) } else { format!("The {} began working the salt pans", people(tribe)) };
         world.chronicle(ChronicleKind::Discovery, 1 + first as u8, tribe, text);
     }
-    let mut hours = 0.0;
+    // With good picks an hour in the rock is worth more. A salt pan takes a rake.
+    let (mut hours, mut worth) = (0.0, 0.0);
     for &(id, bound) in crew {
         let time = if bound { BOUND_TIME } else { FREE_TIME };
+        worth += time * if rock { tools::at_hand(world, id).picks } else { 1.0 };
         let s = world.sim_mut(id);
         s.mining = time;
         hours += time;
@@ -805,7 +812,7 @@ fn work(world: &mut World, m: usize, crew: &[(SimId, bool)], masons: bool) {
     }
     let yields = YIELD[k] * steel::richness(world, kind);
     let mine = &mut world.land.mines[m];
-    let dug = (hours * yields).min(mine.reserves);
+    let (dug, by_hand) = ((worth * yields).min(mine.reserves), (hours * yields).min(mine.reserves));
     mine.reserves -= dug;
     mine.last_yield = dug;
     mine.depth += if rock { hours * DEEPER } else { 0.0 };
@@ -815,6 +822,7 @@ fn work(world: &mut World, m: usize, crew: &[(SimId, bool)], masons: bool) {
     mine.exhausted = empty;
     world.tribe.resources[k] += dug;
     world.stats.mining.mined[k] += dug;
+    world.stats.tools.ore += (dug - by_hand) as f64;
     if rock {
         collapse(world, m, crew, masons);
     }

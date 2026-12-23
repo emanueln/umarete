@@ -1419,7 +1419,8 @@ fn strip_goods(world: &mut World, victims: &[SimId]) -> Vec<(Artifact, u8)> {
     for &id in victims {
         for artifact in Artifact::ALL {
             for _ in 0..world.sim(id).goods[artifact as usize] {
-                if world.rng.gen_bool(LOOT_CHANCE) {
+                let rng = if artifact.is_tool() { &mut world.tools_rng } else { &mut world.rng };
+                if rng.gen_bool(LOOT_CHANCE) {
                     world.sim_mut(id).goods[artifact as usize] -= 1;
                     goods.push((artifact, 1));
                     world.stats.goods_looted += 1;

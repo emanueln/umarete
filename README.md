@@ -21,6 +21,8 @@ woods for charcoal, coins are struck from real metal and salt keeps food. Slaves
 convicts are sent down the mines first, where shafts fall in and drive them to run or revolt.
 Early iron is worse than bronze but cheap, so it arms the many while the great keep their
 bronze, until some smith works out steel.
+Smiths make tools of copper, bronze and iron for farmers, miners and builders, which
+bring in more grain and ore, open up heavy forest ground, and wear out.
 Camps barter food for tools, garments and wool, their porters wear tracks into roads where
 markets grow, and highwaymen lie in wait to take a toll or the whole load.
 In time coins are struck and each market has its own prices; craftsmen form guilds, scribes
@@ -138,6 +140,9 @@ cargo run --release -- --no-mining
 
 # Iron beats bronze from the first day, at a higher price, and nobody works out steel
 cargo run --release -- --no-steel
+
+# No metal tools: knowing iron is as good as having any (also off with --no-mining)
+cargo run --release -- --no-metal-tools
 
 # Custom alone picks the next chief, nobody leaves over it, and big tribes hold
 # together as well as small ones

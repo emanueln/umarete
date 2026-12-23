@@ -38,7 +38,7 @@ pub const IRON_NEEDED: f32 = 0.5;
 const THICK_BEDS: f32 = 2.0;
 
 /// How much sooner than usual people work out steel once their tribe has plenty of
-/// iron about, and how many weapons of it are plenty.
+/// iron about, and how many weapons and sets of tools of it are plenty.
 const USE_FOR_STEEL: f64 = 40.0;
 const PLENTY: f64 = 20.0;
 
@@ -93,7 +93,7 @@ pub(crate) fn use_for(world: &World, ore: bool) -> f64 {
     if !ore || !on(world) {
         return 0.0;
     }
-    let iron: u32 = world.tribe_population(&world.tribe).map(|s| s.goods[Artifact::IronWeapon as usize] as u32).sum();
+    let iron: u32 = world.tribe_population(&world.tribe).map(|s| s.goods[Artifact::IronWeapon as usize] as u32 + s.goods[Artifact::IronTools as usize] as u32).sum();
     USE_FOR_STEEL * (iron as f64 / PLENTY).min(1.0)
 }
 
@@ -174,7 +174,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // From before there was any steel: foraging, farming, and with iron in use.
         for (seed, farming_tribes, was) in [(5, 0, 0x277ef49b), (5, 4, 0x93088db5), (12, 4, 0x8ee8ecc3)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, steel: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, steel: false, metal_tools: false, ..Config::default() }, seed);
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}, {farming_tribes} farming tribes");
             assert_eq!((w.stats.inventions[Tech::Steelworking as usize], w.stats.mining.steel_weapons), (0, 0));
@@ -333,6 +333,10 @@ mod tests {
             mining::use_for(&w, Tech::Steelworking)
         };
         assert_eq!([likely(true, 0.0, 20), likely(true, 1.0, 0), likely(false, 1.0, 20)], [0.0; 3]);
+        let (mut w, m) = world(true);
+        w.tribe.resources[Deposit::Iron as usize] = 1.0;
+        w.sim_mut(m[0]).goods[Artifact::IronTools as usize] = 5;
+        assert_eq!(mining::use_for(&w, Tech::Steelworking), likely(true, 1.0, 5), "tools are as good a school");
         assert!(likely(true, 1.0, 5) < likely(true, 1.0, 20) && likely(true, 1.0, 20) == likely(true, 1.0, 60));
 
         let found = |known: &[Tech], curved: bool, skill: f32| {
@@ -363,7 +367,7 @@ mod tests {
     #[test]
     fn the_metals_follow_one_another() {
         let run = || {
-            let mut w = World::new(Config { years: 60, farming_tribes: 4, ..Config::default() }, 1);
+            let mut w = World::new(Config { years: 60, farming_tribes: 4, metal_tools: false, ..Config::default() }, 1);
             w.run();
             w
         };
@@ -383,7 +387,7 @@ mod tests {
     #[test]
     fn the_yearly_record_tells_of_arms_only_with_the_curve() {
         for steel in [true, false] {
-            let mut w = World::new(Config { years: 1, steel, ..Config::default() }, 2);
+            let mut w = World::new(Config { years: 1, steel, metal_tools: false, ..Config::default() }, 2);
             w.run();
             let mut out = Vec::new();
             report::write_csv(&[w], &mut out).unwrap();

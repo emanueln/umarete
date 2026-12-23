@@ -407,7 +407,7 @@ pub fn led_by(world: &World, id: SimId) -> Option<usize> {
     of(world, id).filter(|&g| world.guilds[g].master == id)
 }
 
-fn in_craft_guild(world: &World, id: SimId) -> Option<usize> {
+pub(crate) fn in_craft_guild(world: &World, id: SimId) -> Option<usize> {
     of(world, id).filter(|&g| world.guilds[g].kind == GuildKind::Craft)
 }
 

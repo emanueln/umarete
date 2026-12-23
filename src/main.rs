@@ -150,6 +150,10 @@ struct Cli {
     /// either.
     #[arg(long)]
     no_steel: bool,
+    /// Nobody makes tools of metal, and knowing how to work iron is as good as
+    /// having them. Without mining there are none either.
+    #[arg(long)]
+    no_metal_tools: bool,
     /// The land is a flat grid of squares, without seas, rivers, mountains or
     /// boats.
     #[arg(long)]
@@ -271,6 +275,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         horses: !cli.no_horses && !cli.no_husbandry,
         hierarchy: !cli.no_hierarchy && !cli.no_specialists,
         steel: !cli.no_steel && !cli.no_mining && !cli.no_advanced_tech,
+        metal_tools: !cli.no_metal_tools && !cli.no_mining,
         turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
     }
 }
@@ -419,6 +424,12 @@ mod tests {
         let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).steel;
         assert!(on(&[]) && on(&["--no-horses"]) && !on(&["--no-steel"]));
         assert!(!on(&["--no-mining"]) && !on(&["--no-advanced-tech"]));
+    }
+
+    #[test]
+    fn metal_tools_can_be_switched_off_and_need_mining() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).metal_tools;
+        assert!(on(&[]) && on(&["--no-horses"]) && !on(&["--no-metal-tools"]) && !on(&["--no-mining"]));
     }
 
     #[test]
