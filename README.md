@@ -261,6 +261,12 @@ cargo run --release -- --no-statecraft
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
 
+# The dead's debts are lost, and so is the coin of those without a spouse, a child or a chief
+cargo run --release -- --no-estates
+
+# People would as soon have food as coin, chiefs too, and guilds sit on their chests
+cargo run --release -- --no-coin-first
+
 # The land stays as empty as it used to: old sicknesses never get milder and fields take up more room
 cargo run --release -- --no-density
 

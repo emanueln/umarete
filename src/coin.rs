@@ -39,8 +39,8 @@ const BUYS_BREAD: f32 = 0.1;
 const NOT_FOR_SALE: f32 = 2.0;
 /// Coin for each of its people that a guild keeps in its chest, the share of the rest that
 /// it gives out in a month, and how many parts of it the master has.
-const CHEST: f32 = 0.5;
-const GIVES_OUT: f32 = 0.1;
+const CHEST: f32 = 0.3;
+const GIVES_OUT: f32 = 0.3;
 const MASTERS_PARTS: f32 = 3.0;
 /// Coin an employer has to have to give their people some, and how much each gets a month.
 pub(crate) const PAYS_FROM: f32 = 1.0;
@@ -433,12 +433,12 @@ mod tests {
     fn a_craft_guild_shares_out_what_it_does_not_need_and_its_master_has_most() {
         let (mut w, a, _) = world(8);
         let g = guilds::form(&mut w, GuildKind::Craft, a[0], &[a[1], a[2]]);
-        w.guilds[g].coffer = 11.5;
+        w.guilds[g].coffer = 10.9;
         share_out(&mut w, g);
-        assert!(close(w.guilds[g].coffer, 10.5));
-        assert!(has(&w, &a[..3]).iter().zip([0.6, 0.2, 0.2]).all(|(x, y)| close(*x, y)));
-        w.guilds[g].coffer = 1.0;
+        assert!(close(w.guilds[g].coffer, 7.9));
+        assert!(has(&w, &a[..3]).iter().zip([1.8, 0.6, 0.6]).all(|(x, y)| close(*x, y)));
+        w.guilds[g].coffer = 0.9;
         share_out(&mut w, g);
-        assert_eq!(w.guilds[g].coffer, 1.0, "it keeps something for hard times");
+        assert_eq!(w.guilds[g].coffer, 0.9, "it keeps something for hard times");
     }
 }

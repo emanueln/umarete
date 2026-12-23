@@ -1,5 +1,6 @@
 //! Text reports and CSV output.
 
+use crate::coin;
 use crate::reputation;
 use crate::statecraft;
 use crate::companies;
@@ -128,6 +129,7 @@ pub fn print_run(world: &World) {
     print_companies(std::slice::from_ref(world));
     print_statecraft(std::slice::from_ref(world));
     print_reputation(std::slice::from_ref(world));
+    print_purses(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -1995,6 +1997,25 @@ fn print_statecraft(worlds: &[World]) {
     );
 }
 
+/// Where coin went when its owner died, and who took it instead of food.
+fn print_purses(worlds: &[World]) {
+    if !worlds.iter().any(|w| coin::estates(w) || coin::first(w)) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&coin::Tally) -> f32| worlds.iter().map(|w| f(&w.stats.coin) as f64).sum::<f64>();
+    println!(
+        "Purses: {:.0} months of food owed by the dead was paid out of what they left; of their coin {:.0} went to kin who weren't their spouse or children, {:.0} to their chief and {:.0} to others of theirs. Chiefs had {:.0} of tribute and {:.0} of tolls in coin; the hungry bought {:.0} months of bread, and guilds shared out {:.0} coin",
+        sum(&|t| t.debts_paid),
+        sum(&|t| t.to_kin),
+        sum(&|t| t.to_chiefs),
+        sum(&|t| t.to_others),
+        sum(&|t| t.tribute),
+        sum(&|t| t.tolls),
+        sum(&|t| t.bread),
+        sum(&|t| t.shared_out)
+    );
+}
+
 /// Who was honest and who wasn't, and what it got them, over whole runs.
 fn print_reputation(worlds: &[World]) {
     if !worlds.iter().any(reputation::on) {
@@ -2277,6 +2298,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_companies(worlds);
     print_statecraft(worlds);
     print_reputation(worlds);
+    print_purses(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);

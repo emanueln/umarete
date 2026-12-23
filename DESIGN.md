@@ -4574,6 +4574,40 @@ weighs nothing and can't be eaten.
   An employer with 2 coin or more gives a specialist who was paid in full and
   isn't hungry 0.05 coin a month on top.
 
+### Estates
+
+`coin.rs`. Coin used to be buried whenever someone without a spouse, a child or a chief died: over 80% of it
+with starving orphans, who had their share of a parent's. Now (`Config::estates`):
+
+1. Whoever the dead owed is paid first, from their purse, then their grain or store: taverns
+   (`tabs::from_estate`), merchant houses (`guilds::from_estate`), and whoever feeds them.
+2. The rest goes to their spouse and children, or else to the nearest degree of kin with anyone living: parents,
+   brothers and sisters, grandchildren, grandparents, nephews and nieces, uncles and aunts. Kin of any degree at
+   home come before those abroad, and the bound have nothing. The heir has half if they are one of them.
+3. Without kin it goes to whoever steps into their place, the chief, or the eldest of those still there. Only the
+   last of a people have their coin buried with them.
+
+What a guild without a living member, master or chief leaves goes to its master's kin. `--no-estates` turns it off.
+
+### Coin first
+
+Craft guilds had most of the coin in their chests (71% and 86% in two worlds) and chiefs had nearly everything in
+food, so little changed hands. Now (`Config::coin_first`):
+
+- **Trade.** Sellers take coin as far as it goes unless they or their camp are hungry (0.2). Everyone grown at the
+  buyers' camp with 0.5 coin or more puts in, by how much they have, and not only the richest.
+- **Tribute** from heads to their chief, and from chief to chief, is paid in coin at the price of grain, up to
+  half of what the payer has. A chief with less than a month of food for all who eat from their store wants food.
+- **Tolls** are taken from the coin in the load, then from the purse of whoever leads the party or the chest of
+  their house, and only then in food.
+- **Bread.** Those hungrier than 0.1 buy food at the price of grain from whoever has most at their camp, for coin
+  of their own or, for a child, their parents'. Nobody sells their last two months.
+- **Guilds.** A craft guild or an order keeps 0.3 coin for each member and shares out 30% of the rest each month,
+  three parts to the master and one to each of the others.
+- **Pay.** Whoever has 1 coin or more gives a specialist who has been fed 0.15 a month (0.05 from 2 coin before).
+
+No rolls are made. The report has a line `Purses:`. `--no-coin-first` turns it off.
+
 ### Prices
 
 Each market keeps three prices next to the usual (1.0): **grain**, **goods** and
