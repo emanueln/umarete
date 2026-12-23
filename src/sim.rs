@@ -56,10 +56,11 @@ pub enum DeathCause {
     Sickness,
     Epidemic,
     MineAccident,
+    Murder,
 }
 
 impl DeathCause {
-    pub const COUNT: usize = 14;
+    pub const COUNT: usize = 15;
     pub const ALL: [DeathCause; DeathCause::COUNT] = [
         DeathCause::Starvation,
         DeathCause::ChildhoodStarvation,
@@ -75,6 +76,7 @@ impl DeathCause {
         DeathCause::Sickness,
         DeathCause::Epidemic,
         DeathCause::MineAccident,
+        DeathCause::Murder,
     ];
 
     pub fn label(self) -> &'static str {
@@ -93,6 +95,7 @@ impl DeathCause {
             DeathCause::Sickness => "Deaths of everyday sickness",
             DeathCause::Epidemic => "Deaths in epidemics",
             DeathCause::MineAccident => "Killed in mine collapses",
+            DeathCause::Murder => "Murdered for gain",
         }
     }
 }
@@ -175,6 +178,11 @@ pub struct Sim {
     /// People this sim would hurt for what they did, and attacks made on such
     /// people (see `violence`).
     pub grudges: Vec<crate::violence::Grudge>,
+    /// How hard it is for them to leave a game alone, 0 to 1; what they owe from
+    /// one; and whether they live by selling their company (see `vice`).
+    pub habit: f32,
+    pub marker: Option<crate::vice::Marker>,
+    pub sells_company: bool,
     /// The crew they steal with, by its place in `World::crews`.
     pub crew: Option<u32>,
     /// When they last did a job with it.
@@ -524,6 +532,9 @@ mod tests {
             free_time: 0.0,
             skills: [0.0; crate::skills::COUNT],
             made: 0,
+            habit: 0.0,
+            marker: None,
+            sells_company: false,
             project: None,
             fields: Vec::new(),
             grain: 0.0,
@@ -651,6 +662,9 @@ mod tests {
             free_time: 0.0,
             skills: [0.0; crate::skills::COUNT],
             made: 0,
+            habit: 0.0,
+            marker: None,
+            sells_company: false,
             project: None,
             fields: Vec::new(),
             grain: 0.0,

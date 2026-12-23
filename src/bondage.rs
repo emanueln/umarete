@@ -163,7 +163,7 @@ const RANSOMED: f32 = 0.15;
 const NOT_FOR_RANSOM: f32 = 0.8;
 
 /// What a slave in their prime is worth, in food, and the least share of it.
-const PRICE: f32 = 6.0;
+pub(crate) const PRICE: f32 = 6.0;
 const LEAST_WORTH: f32 = 0.67;
 /// A holder this short of food, or this far in debt, would sell.
 const SHORT: f32 = 1.5;
@@ -205,6 +205,8 @@ const RUN_BEATEN: f32 = 0.015;
 const RUN_UNWATCHED: f32 = 0.005;
 /// And for those lately sent down a mine: they have little left to lose.
 const RUN_MINED: f32 = 0.008;
+/// The same for someone made to sell their company in a house.
+const RUN_SOLD: f32 = 0.015;
 /// How much less those run who are working off a debt, those with a husband or
 /// wife here, and mothers of small children.
 const RUN_MARRIED: f32 = 0.3;
@@ -456,6 +458,15 @@ fn hand_over(world: &mut World, id: SimId, to: SimId) {
     follow(world, id, Some(to));
 }
 
+/// The same from tribe `a` to tribe `b`, which may be one and the same.
+pub(crate) fn pass_to(world: &mut World, id: SimId, a: usize, b: usize, to: SimId) {
+    if a != b {
+        part(world, id);
+        intertribal::move_sim(world, a, b, id);
+    }
+    hand_over(world, id, to);
+}
+
 /// Work or food takes something off what someone owes.
 pub fn work_off(world: &mut World, id: SimId, food: f32) {
     if let Some(b) = world.sim_mut(id).bond.as_mut().filter(|b| b.kind != Kind::Slave) {
@@ -625,7 +636,7 @@ pub(crate) fn capture(world: &mut World, b: usize, a: usize, captive: SimId, hol
 
 /// How far a tribe's customs favour slavery: harsh ones, and those by which
 /// slaves' children are slaves.
-fn slaving(customs: &culture::Customs) -> f32 {
+pub(crate) fn slaving(customs: &culture::Customs) -> f32 {
     0.5 * customs[culture::HARSHNESS] + 0.5 * customs[culture::HEREDITARY]
 }
 
@@ -717,7 +728,7 @@ fn exempt(world: &World, id: SimId) -> bool {
 }
 
 /// Whether someone is unmarried with nobody who answers to them, and could be bound.
-fn could_be_bound(world: &World, id: SimId) -> bool {
+pub(crate) fn could_be_bound(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
     let leads = || {
         let follows = |&m: &SimId| {
@@ -730,13 +741,13 @@ fn could_be_bound(world: &World, id: SimId) -> bool {
 }
 
 /// Whether someone could hold others: grown and free.
-fn could_hold(world: &World, id: SimId) -> bool {
+pub(crate) fn could_hold(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
     s.alive && s.is_adult() && s.bond.is_none()
 }
 
 /// Nobody binds their own family.
-fn family(world: &World, a: SimId, b: SimId) -> bool {
+pub(crate) fn family(world: &World, a: SimId, b: SimId) -> bool {
     marriage::married(world.sim(a), b) || social::close_kin(world.sim(a), world.sim(b))
 }
 
@@ -909,13 +920,13 @@ pub fn price(s: &Sim) -> f32 {
 }
 
 /// What a slave goes for where their holder lives.
-fn going_rate(world: &World, id: SimId) -> f32 {
+pub(crate) fn going_rate(world: &World, id: SimId) -> f32 {
     let s = world.sim(id);
     price(s) * s.bond.map_or(1.0, |b| guilds::slave_index(world, b.holder))
 }
 
 /// Whether an owner is so short that they would part with a slave.
-fn in_need(world: &World, id: SimId) -> bool {
+pub(crate) fn in_need(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
     // Followers' food is in the store of whoever leads them.
     let own = camp::leader_of(world, id) == id;
@@ -924,7 +935,7 @@ fn in_need(world: &World, id: SimId) -> bool {
 
 /// Whether an owner may sell someone at all: not the mother of his child, nor the
 /// husband or wife of anyone free.
-fn for_sale(world: &World, id: SimId) -> bool {
+pub(crate) fn for_sale(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
     let free = |&p: &SimId| world.sim(p).alive && !is_slave(world.sim(p));
     s.alive && s.is_adult() && is_slave(s) && !marriage::spouses(s).iter().any(free) && s.concubine_of.is_none_or(|m| !bore_him_a_child(world, id, m) && s.carrying.is_none())
@@ -946,7 +957,7 @@ fn her_young(world: &World, id: SimId) -> Vec<SimId> {
 }
 
 /// Whether someone has the food or the coin for a slave, and use for one.
-fn could_buy(world: &World, id: SimId, price: f32) -> bool {
+pub(crate) fn could_buy(world: &World, id: SimId, price: f32) -> bool {
     let held = held_by(world, id).count();
     let price = (price - guilds::purse(world, id)).max(0.0);
     could_hold(world, id) && held < MOST_HELD && world.sim(id).store >= price + BUYER_KEEPS + KEEP_EACH * held as f32
@@ -1004,7 +1015,7 @@ pub(crate) fn sell(world: &mut World, id: SimId, holder: SimId) -> bool {
 /// it in their granary, or it would go straight to whoever leads them. Whatever
 /// they can they pay in coin, unless the seller needs something to eat. Returns
 /// how much that was.
-fn settle_price(world: &mut World, buyer: SimId, seller: SimId, price: f32) -> f32 {
+pub(crate) fn settle_price(world: &mut World, buyer: SimId, seller: SimId, price: f32) -> f32 {
     let has = (world.sim(buyer).store - BUYER_KEEPS).max(0.0);
     let coin = guilds::pay_coin(world, buyer, seller, price, has);
     let food = price - coin;
@@ -1085,7 +1096,7 @@ pub fn abroad(world: &mut World) {
 }
 
 /// Which tribe each of the bound lives in, by its place in `World::tribes`.
-fn homes(world: &World) -> std::collections::HashMap<SimId, usize> {
+pub(crate) fn homes(world: &World) -> std::collections::HashMap<SimId, usize> {
     let bound: std::collections::HashSet<SimId> = world.bound.iter().copied().collect();
     let everyone = world.tribes.iter().enumerate().flat_map(|(t, tribe)| tribe.members.iter().map(move |&m| (m, t)));
     everyone.filter(|(m, _)| bound.contains(m)).collect()
@@ -1164,7 +1175,7 @@ pub(crate) fn sell_abroad(world: &mut World, id: SimId, (a, seller): (usize, Sim
 }
 
 /// Whether someone has small children around them.
-fn has_young(world: &World, id: SimId) -> bool {
+pub(crate) fn has_young(world: &World, id: SimId) -> bool {
     let near = |&c: &SimId| {
         let c = world.sim(c);
         c.alive && c.age < ages::FORAGING && c.tribe == world.sim(id).tribe
@@ -1183,7 +1194,8 @@ pub(crate) fn urge_to_run(world: &World, t: usize, id: SimId) -> f32 {
         + RUN_HARSH * world.tribes[t].customs[culture::HARSHNESS]
         + if world.month < s.beaten_until { RUN_BEATEN } else { 0.0 }
         + if unwatched { RUN_UNWATCHED } else { 0.0 }
-        + if mining::sent_down(world, s) { RUN_MINED } else { 0.0 };
+        + if mining::sent_down(world, s) { RUN_MINED } else { 0.0 }
+        + if s.sells_company { RUN_SOLD } else { 0.0 };
     let ties = if has_young(world, id) || s.carrying.is_some() { RUN_MOTHER } else if s.partner.is_some() { RUN_MARRIED } else { 1.0 } * if bond.kind == Kind::Slave { 1.0 } else { RUN_DEBTOR };
     (urge * ties * (1.25 - 0.5 * s.t(Trait::Loyalty) / 100.0)).clamp(0.0, 1.0)
 }
@@ -2952,7 +2964,7 @@ mod tests {
         // Taken again when crime came to be rarer; without crime they had not changed.
         // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
         for (seed, farming_tribes, was) in [(6, 0, 0xb2ed_33f6), (9, 4, 0xfacd_cfed)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, bondage: false, castes: false, tongues: false, trade: false, bandits: false, guilds: false, ..Config::flat() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, bondage: false, castes: false, tongues: false, trade: false, bandits: false, guilds: false, murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, ..Config::flat() }, seed);
             let fresh = w.bondage_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -2968,7 +2980,7 @@ mod tests {
     #[test]
     fn bondage_takes_hold_in_a_whole_world_and_keeps_its_books() {
         let run = || {
-            let mut w = World::new(Config { years: 40, farming_tribes: 4, ..Config::flat() }, 56);
+            let mut w = World::new(Config { years: 40, farming_tribes: 4, murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, ..Config::flat() }, 56);
             for _ in 0..40 * 12 {
                 w.step();
                 for s in w.population() {

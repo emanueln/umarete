@@ -19,6 +19,7 @@ use crate::guilds;
 use crate::sim::SimId;
 use crate::social;
 use crate::specialists;
+use crate::vice;
 use crate::violence::{self, Cause, Grudge};
 use crate::warbands;
 use crate::world::{ChronicleKind, World, people, person};
@@ -97,7 +98,7 @@ pub struct Tally {
 }
 
 /// The gang someone leads, if they send others out to steal.
-fn gang_of(world: &World, boss: SimId) -> Option<usize> {
+pub(crate) fn gang_of(world: &World, boss: SimId) -> Option<usize> {
     crews::of(world, boss).filter(|&c| world.crews[c].run && world.crews[c].leader == boss)
 }
 
@@ -184,6 +185,52 @@ fn enforcer(world: &World, c: usize, target: SimId) -> Option<SimId> {
     })
 }
 
+/// Whether a head who runs no gang could start one for something other than theft,
+/// and who would be in it: a few followers near them, the readiest first.
+pub(crate) fn could_gather(world: &World, adults: &[SimId], boss: SimId) -> Vec<SimId> {
+    if !world.cfg.bosses || !world.cfg.crews || gang_of(world, boss).is_some() || !can_order(world, boss) || world.tribe.outcast.is_some() {
+        return Vec::new();
+    }
+    let mut men = followers(world, adults, boss);
+    men.retain(|&m| {
+        let s = world.sim(m);
+        camp::within_reach(world, boss, m) && !s.sits_out && !s.is_bound(world.month) && crews::of(world, m).is_none() && warbands::of(world, m).is_none()
+    });
+    if men.len() < FOLLOWING || !would_found(world, boss, &men) {
+        return Vec::new();
+    }
+    let readiness = |x: SimId| crews::readiness(world, x) + 0.3 * world.sim(x).t(Trait::Loyalty) / 100.0;
+    men.sort_by(|&a, &b| readiness(b).total_cmp(&readiness(a)).then(a.cmp(&b)));
+    men.truncate(crews::MOST / 2);
+    men
+}
+
+/// These are a gang from now on, for a living that isn't theft.
+pub(crate) fn gather(world: &mut World, boss: SimId, men: &[SimId], why: &str) -> usize {
+    let month = world.month;
+    let c = crews::of(world, boss).unwrap_or_else(|| {
+        world.crews.push(Crew { leader: boss, members: vec![boss], founded: month, jobs: 0, takings: 0.0, peak: 1, ended: None, run: false, dues: 0.0, bosses: 1, last: None });
+        world.sim_mut(boss).crew = Some(world.crews.len() as u32 - 1);
+        world.crews.len() - 1
+    });
+    world.crews[c].run = true;
+    for &id in men.iter().filter(|&&id| id != boss) {
+        world.sim_mut(id).crew = Some(c as u32);
+        world.crews[c].members.push(id);
+    }
+    world.crews[c].peak = world.crews[c].peak.max(world.crews[c].members.len());
+    busy(world, c);
+    world.chronicle(ChronicleKind::Blood, 1, world.sim(boss).tribe, format!("{} gathered a gang {why}", person(boss)));
+    c
+}
+
+/// A gang has something to live on this month, so it stays together.
+pub(crate) fn busy(world: &mut World, c: usize) {
+    for m in world.crews[c].members.clone() {
+        world.sim_mut(m).last_job = world.month;
+    }
+}
+
 /// How badly a head wants to send people out to steal, 0 to 1 a month.
 fn will(world: &World, boss: SimId, men: &[SimId]) -> f32 {
     let habit = if gang_of(world, boss).is_some() { HABIT } else { 1.0 };
@@ -201,7 +248,7 @@ fn sorest(world: &World, id: SimId) -> f32 {
 }
 
 /// Whether a head who runs no gang is the kind to start one: greedy, a thief
-/// already, bitter, or with hungry people to feed. Chiefs, priests and scribes
+/// already, bitter, the keeper of a house (see `vice`), or with hungry people to feed. Chiefs, priests and scribes
 /// live by their office, though a boss who comes to one keeps the gang.
 fn would_found(world: &World, boss: SimId, men: &[SimId]) -> bool {
     let s = world.sim(boss);
@@ -210,7 +257,7 @@ fn would_found(world: &World, boss: SimId, men: &[SimId]) -> bool {
     if chief || specialists::is_priest(s) || specialists::is_scribe(s) {
         return false;
     }
-    crime::greed(s) > 0.0 || s.thefts > 0 || sorest(world, boss) >= RESENTFUL || hungry(world, men) >= FAMISHED
+    vice::keeps_any(world, boss) || crime::greed(s) > 0.0 || s.thefts > 0 || sorest(world, boss) >= RESENTFUL || hungry(world, men) >= FAMISHED
 }
 
 /// Whether someone is in a position to send others out: not laid up, and not

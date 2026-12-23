@@ -174,7 +174,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // From before there was any steel: foraging, farming, and with iron in use.
         for (seed, farming_tribes, was) in [(5, 0, 0x277ef49b), (5, 4, 0x93088db5), (12, 4, 0x8ee8ecc3)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, steel: false, metal_tools: false, lasting_metal: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, steel: false, metal_tools: false, lasting_metal: false, murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, ..Config::default() }, seed);
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}, {farming_tribes} farming tribes");
             assert_eq!((w.stats.inventions[Tech::Steelworking as usize], w.stats.mining.steel_weapons), (0, 0));
@@ -367,7 +367,7 @@ mod tests {
     #[test]
     fn the_metals_follow_one_another() {
         let run = || {
-            let mut w = World::new(Config { years: 105, farming_tribes: 4, ..Config::default() }, 16);
+            let mut w = World::new(Config { years: 105, farming_tribes: 4, murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, ..Config::default() }, 16);
             w.run();
             w
         };
@@ -395,7 +395,7 @@ mod tests {
             let mut lines = text.lines().map(|l| l.split(',').collect::<Vec<_>>());
             let (names, values) = (lines.next().unwrap(), lines.next().unwrap());
             assert_eq!(names.len(), values.len());
-            assert_eq!(names.ends_with(&["bronze_held", "iron_held", "steel_held", "armed"]), steel);
+            assert_eq!(names.windows(4).any(|x| x == ["bronze_held", "iron_held", "steel_held", "armed"]), steel);
         }
     }
 }

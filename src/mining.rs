@@ -1055,7 +1055,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // From before there was anything in the ground, foraging and farming.
         for (farming_tribes, was) in [(0, 0x454b908b), (4, 0xd15df4bc)] {
-            let cfg = Config { years: 40, farming_tribes, mining: false, horses: false, hierarchy: false, ..Config::default() };
+            let cfg = Config { years: 40, farming_tribes, mining: false, horses: false, hierarchy: false, murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, ..Config::default() };
             let untouched = World::new(cfg.clone(), 5).mining_rng;
             let mut w = World::new(cfg, 5);
             w.run();

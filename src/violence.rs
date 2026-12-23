@@ -82,6 +82,14 @@ pub enum Cause {
     Refused(SimId),
     /// They killed this person.
     Killed(SimId),
+    /// They tried to murder them.
+    Attempt,
+    /// They carried this person off, for a ransom or to be sold.
+    Carried(SimId),
+    /// They cheated at a game, or never paid what they lost.
+    Cheated,
+    /// Their husband or wife paid for another's company.
+    Betrayed,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -160,7 +168,7 @@ pub fn resent(world: &mut World, who: SimId, against: SimId, weight: f32, cause:
 /// as far as they care for kin.
 pub fn mourn(world: &mut World, dead: SimId, killer: SimId, cause: DeathCause) {
     let weight = match cause {
-        DeathCause::Violence => MURDERED,
+        DeathCause::Violence | DeathCause::Murder => MURDERED,
         DeathCause::Challenge => FAIR_FIGHT,
         DeathCause::Punishment => SENTENCED,
         _ => ABROAD,
@@ -422,6 +430,10 @@ fn reason(world: &World, id: SimId, target: SimId, grudge: Grudge) -> String {
         Cause::Rustled => " over stolen animals".to_string(),
         Cause::Judged => " over an injustice".to_string(),
         Cause::Beaten => " in return for a beating".to_string(),
+        Cause::Attempt => ", who had tried to murder them".to_string(),
+        Cause::Carried(who) => format!(" for carrying off {}", person(who)),
+        Cause::Cheated => " over a game".to_string(),
+        Cause::Betrayed => " out of jealousy".to_string(),
         Cause::Refused(boss) => format!(", who would not pay {}", person(boss)),
         Cause::Killed(dead) => {
             let kin = relation(world, id, dead).map_or_else(String::new, |r| format!("{r} "));
@@ -432,7 +444,7 @@ fn reason(world: &World, id: SimId, target: SimId, grudge: Grudge) -> String {
 }
 
 /// What someone was to someone: "his mother".
-fn relation(world: &World, who: SimId, other: SimId) -> Option<String> {
+pub(crate) fn relation(world: &World, who: SimId, other: SimId) -> Option<String> {
     let (w, o) = (world.sim(who), world.sim(other));
     let pick = |f: &'static str, m: &'static str| if o.is_female() { f } else { m };
     let what = if w.mother == Some(other) || w.father == Some(other) {

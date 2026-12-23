@@ -5,6 +5,7 @@
 //! changes nothing in it, so a seed gives the same history as on the command
 //! line (the fingerprints both show can be compared). `live.sh` builds the page.
 
+use crate::kidnap;
 use crate::bandits::{AmbushEvent, Hideout};
 use crate::belief::{self, Monument};
 use crate::bondage::{self, Kind};
@@ -26,6 +27,7 @@ use crate::tech::{self, Artifact, Tech};
 use crate::tools;
 use crate::trade;
 use crate::urban::{self, Tier};
+use crate::vice;
 use crate::warbands::{self, Warband};
 use crate::world::{Config, Tribe, World};
 use std::cell::RefCell;
@@ -129,6 +131,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let bands: Vec<&Warband> = shown_warbands(world).filter(|b| t.members.contains(&b.captain)).collect();
     let warriors: usize = bands.iter().map(|b| sworn(world, b)).sum();
     let warchief = t.chief.is_some_and(|c| bands.iter().any(|b| b.captain == c) && warbands::led_by(world, c).is_some());
+    let kept = |trade| world.houses.iter().filter(|h| h.closed.is_none() && h.tribe == t.id && h.trade == trade).count();
     // Its guilds, and the coin in its people's purses and in their chests.
     let chests: Vec<f32> = shown_guilds(world).filter(|(_, g)| g.tribe == t.id).map(|(_, g)| g.coffer).collect();
     let purses = people.iter().filter(|_| guilds::on(world)).fold(0.0, |sum, s| sum + s.coin);
@@ -155,7 +158,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let tongue = if world.cfg.tongues { names::family_name_of(t.language.family) } else { "" };
     let tongues = minority_tongues(world, t.language.family, &people);
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"resources\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"resources\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -196,6 +199,8 @@ fn tribe(world: &World, t: &Tribe) -> String {
         list(steel::METALS.iter().filter(|_| steel::on(world)), |&m| people.iter().map(|s| s.goods[m as usize] as u32).sum::<u32>().to_string()),
         // Metal tools, the worst first, as `[metal, sets]` for those there are any of.
         list(tools::TIERS.iter().zip(tools::count(people.iter().copied())).filter(|x| tools::on(world) && x.1 > 0), |(tier, n)| format!("[{},{n}]", text(tier.name))),
+        // Houses for games and for company, people who sell theirs, and those held for a ransom.
+        format!("[{},{},{},{}]", kept(vice::Trade::Gaming), kept(vice::Trade::Company), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id)),
         // Ore and salt put by, as `[copper, tin, iron, silver, salt]`.
         list(t.resources.iter().filter(|_| world.cfg.mining), |r| format!("{r:.1}"))
     )
@@ -416,7 +421,7 @@ fn shown_guilds(world: &World) -> impl Iterator<Item = (usize, &Guild)> {
     all.filter(|(_, g)| g.ended.is_none())
 }
 
-/// Each guild as `[id, kind (0 craft, 1 scribal, 2 merchant), master, tribe,
+/// Each guild as `[id, kind (0 craft, 1 scribal, 2 merchant, 3 slavers), master, tribe,
 /// parcel of the master's camp, size, coffer, deals, profit]`.
 fn guild_list(world: &World) -> String {
     list(shown_guilds(world), |(i, g)| {
@@ -424,6 +429,7 @@ fn guild_list(world: &World) -> String {
             GuildKind::Craft => 0,
             GuildKind::Scribal => 1,
             GuildKind::Merchant => 2,
+            GuildKind::Slaver => 3,
         };
         let cell = if g.cell < world.land.len() { g.cell.to_string() } else { "-1".into() };
         let master = text(&world.sim(g.master).name);

@@ -173,7 +173,7 @@ pub(crate) fn fall_ill(world: &mut World, id: SimId, base: f32, cause: DeathCaus
 
 /// Someone catches a strain, unless they are ill or have had it. Whoever
 /// survives can pass it on next month. Returns whether they caught it.
-fn infect(world: &mut World, id: SimId, tribe: u32, strain: usize) -> bool {
+pub(crate) fn infect(world: &mut World, id: SimId, tribe: u32, strain: usize) -> bool {
     let s = world.sim(id);
     if !s.alive || !s.is_born() || s.sick.is_some() || s.immune.contains(&(strain as u16)) {
         return false;

@@ -158,6 +158,23 @@ struct Cli {
     /// lost, so that metal runs out in the end.
     #[arg(long)]
     no_lasting_metal: bool,
+    /// Nobody is murdered for what they have or the place they hold. People still
+    /// kill over grudges.
+    #[arg(long)]
+    no_murder: bool,
+    /// Nobody is carried off for a ransom or to be sold.
+    #[arg(long)]
+    no_kidnapping: bool,
+    /// Nobody plays for stakes.
+    #[arg(long)]
+    no_gambling: bool,
+    /// Nobody sells their company.
+    #[arg(long)]
+    no_prostitution: bool,
+    /// There are no guilds of slavers. Without bondage or guilds there are none
+    /// either.
+    #[arg(long)]
+    no_slavers: bool,
     /// The land is a flat grid of squares, without seas, rivers, mountains or
     /// boats.
     #[arg(long)]
@@ -281,6 +298,11 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         steel: !cli.no_steel && !cli.no_mining && !cli.no_advanced_tech,
         metal_tools: !cli.no_metal_tools && !cli.no_mining,
         lasting_metal: !cli.no_lasting_metal && !cli.no_mining,
+        murder: !cli.no_murder && !cli.no_crime,
+        kidnapping: !cli.no_kidnapping && !cli.no_crime,
+        gambling: !cli.no_gambling && !cli.no_crime,
+        prostitution: !cli.no_prostitution && !cli.no_crime,
+        slavers: !cli.no_slavers && !cli.no_bondage && !cli.no_guilds && !cli.no_trade && !cli.no_camps,
         turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
     }
 }
@@ -435,6 +457,20 @@ mod tests {
     fn lasting_metal_can_be_switched_off_and_needs_mining() {
         let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).lasting_metal;
         assert!(on(&[]) && on(&["--no-metal-tools"]) && !on(&["--no-lasting-metal"]) && !on(&["--no-mining"]));
+    }
+
+    #[test]
+    fn vices_and_worse_crimes_can_be_switched_off() {
+        let on = |args: &[&str]| {
+            let c = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
+            [c.murder, c.kidnapping, c.gambling, c.prostitution, c.slavers]
+        };
+        assert_eq!(on(&[]), [true; 5]);
+        assert_eq!(on(&["--no-crime"]), [false, false, false, false, true]);
+        assert_eq!(on(&["--no-bondage"]), [true, true, true, true, false]);
+        for (k, flag) in ["--no-murder", "--no-kidnapping", "--no-gambling", "--no-prostitution", "--no-slavers"].into_iter().enumerate() {
+            assert_eq!(on(&[flag]), std::array::from_fn(|i| i != k), "{flag}");
+        }
     }
 
     #[test]

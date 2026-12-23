@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech;
 use crate::guard;
-use crate::{ancestors, bandits, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, guilds, herds, intertribal, life, mining, nobility, politics, specialists, steel, tongue, tools, trade, urban, warbands, wild, writing};
+use crate::{ancestors, bandits, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, guilds, herds, intertribal, kidnap, life, mining, murder, nobility, politics, slavers, specialists, steel, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -39,6 +39,7 @@ const MINING_STREAM: u64 = 0x5eed_c0b7;
 const HORSES_STREAM: u64 = 0x5eed_4025;
 const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 const TOOLS_STREAM: u64 = 0x5eed_7001;
+const VICE_STREAM: u64 = 0x5eed_71ce;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -169,6 +170,21 @@ pub struct Config {
     /// Whether worn-out metal is melted down, and poor ore is still dug once the best
     /// of a mine is gone (see `mining`), so that metal never runs out. Needs mining.
     pub lasting_metal: bool,
+    /// Whether some kill in secret for what they stand to gain, or pay someone to
+    /// (see `murder`). Needs crime.
+    pub murder: bool,
+    /// Whether gangs and bandits carry people off for a ransom, or to sell them
+    /// (see `kidnap`). Needs crime.
+    pub kidnapping: bool,
+    /// Whether people play for stakes, some can't stop, and gaming houses live off
+    /// them (see `vice`). Needs crime.
+    pub gambling: bool,
+    /// Whether grown people in want sell their company in villages and towns, and
+    /// houses are kept for it (see `vice`). Needs crime.
+    pub prostitution: bool,
+    /// Whether there are guilds that buy, hunt and sell slaves (see `slavers`).
+    /// Needs bondage and guilds.
+    pub slavers: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -318,6 +334,11 @@ impl Config {
             steel: false,
             metal_tools: false,
             lasting_metal: false,
+            murder: false,
+            kidnapping: false,
+            gambling: false,
+            prostitution: false,
+            slavers: false,
         }
     }
 }
@@ -387,6 +408,11 @@ impl Default for Config {
             steel: true,
             metal_tools: true,
             lasting_metal: true,
+            murder: true,
+            kidnapping: true,
+            gambling: true,
+            prostitution: true,
+            slavers: true,
         }
     }
 }
@@ -614,6 +640,17 @@ pub struct YearSnapshot {
     pub tools_forged: tools::PerTier,
     pub tools_held: tools::PerTier,
     pub tooled: [f32; 2],
+    /// Murders and kidnappings so far, people held for a ransom now, food's worth
+    /// staked at games so far, houses kept for games and for company, and people
+    /// who sell theirs.
+    pub murders: u32,
+    pub kidnapped: u32,
+    pub hostages: u32,
+    pub staked: f32,
+    pub gaming_houses: u32,
+    pub company_houses: u32,
+    pub company_workers: u32,
+    pub slaver_guilds: u32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -833,6 +870,11 @@ pub struct Stats {
     pub nobility: nobility::Tally,
     /// Metal tools made, worn out and sold (see `tools`).
     pub tools: tools::Tally,
+    /// Murders for gain, people carried off, vices and the slavers' trade.
+    pub murder: murder::Tally,
+    pub kidnap: kidnap::Tally,
+    pub vice: vice::Tally,
+    pub slavers: slavers::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -1214,6 +1256,8 @@ pub struct World {
     pub nobility_rng: ChaCha8Rng,
     /// And for who gets metal tools, and when they wear out or are carried off.
     pub tools_rng: ChaCha8Rng,
+    /// And for murders, kidnappings, games and what else goes on after dark.
+    pub vice_rng: ChaCha8Rng,
     /// Founding lines that have met across a strait.
     met_at_sea: Vec<(usize, usize)>,
     /// Where people met to barter this month, the stretches of road that were
@@ -1268,6 +1312,10 @@ pub struct World {
     pub warbands: Vec<crate::warbands::Warband>,
     /// Every guild, order and merchant house there has been.
     pub guilds: Vec<guilds::Guild>,
+    /// People held for a ransom right now.
+    pub hostages: Vec<kidnap::Hostage>,
+    /// Every gaming house and house of company there has been.
+    pub houses: Vec<vice::House>,
     /// Every noble house there has been.
     pub noble_houses: Vec<nobility::NobleHouse>,
     /// What things go for at each market, next to what they usually do.
@@ -1343,6 +1391,9 @@ impl World {
             horses_rng: ChaCha8Rng::seed_from_u64(seed ^ HORSES_STREAM),
             nobility_rng: ChaCha8Rng::seed_from_u64(seed ^ NOBILITY_STREAM),
             tools_rng: ChaCha8Rng::seed_from_u64(seed ^ TOOLS_STREAM),
+            vice_rng: ChaCha8Rng::seed_from_u64(seed ^ VICE_STREAM),
+            hostages: Vec::new(),
+            houses: Vec::new(),
             met_at_sea: Vec::new(),
             markets: Vec::new(),
             recent_routes: Vec::new(),
@@ -1678,6 +1729,7 @@ impl World {
         traits.express_sex(female);
         let lactase = match (mother, father) {
             (Some(m), Some(f)) => [m, f].map(|p| self.sims[p as usize].lactase[crate::maths::pick(&mut self.lactase_rng, 2)]),
+            (Some(m), None) => [self.sims[m as usize].lactase[crate::maths::pick(&mut self.lactase_rng, 2)], false],
             _ => [false; 2],
         };
         let mother_tongue = if self.cfg.tongues { tongue::inherited(self, mother, father) } else { 0 };
@@ -1754,6 +1806,9 @@ impl World {
             free_time: 0.0,
             skills: crate::skills::at_first(self.cfg.skills, age),
             made: 0,
+            habit: 0.0,
+            marker: None,
+            sells_company: false,
             project: None,
             fields: Vec::new(),
             grain: 0.0,
@@ -1853,8 +1908,8 @@ impl World {
             (DeathCause::Challenge, None) => (ChronicleKind::Blood, format!("{dead} died in a fight over who leads{tail}")),
             (DeathCause::Punishment, Some(k)) => (ChronicleKind::Blood, format!("{k} had {dead} put to death{tail}")),
             (DeathCause::Punishment, None) => (ChronicleKind::Blood, format!("{dead} died{tail}")),
-            (DeathCause::Violence, Some(k)) => (ChronicleKind::Blood, format!("{k} killed {dead}{tail}")),
-            (DeathCause::Violence, None) => (ChronicleKind::Blood, format!("{dead} was found killed{tail}")),
+            (DeathCause::Violence | DeathCause::Murder, Some(k)) => (ChronicleKind::Blood, format!("{k} killed {dead}{tail}")),
+            (DeathCause::Violence | DeathCause::Murder, None) => (ChronicleKind::Blood, format!("{dead} was found killed{tail}")),
             (DeathCause::Raid | DeathCause::Massacre, Some(k)) => (ChronicleKind::War, format!("{k} killed {dead}{tail}")),
             (DeathCause::Raid | DeathCause::Massacre, None) => (ChronicleKind::War, format!("{dead} was killed{tail}")),
             _ => return,
@@ -1968,6 +2023,8 @@ impl World {
             // still has, and nobody works a field after being put to death.
             crime::crime_stage(self);
             violence::violence_stage(self);
+            murder::month(self);
+            vice::month(self);
             camp::camp_stage(self);
             wild::burn_stage(self);
             mining::month(self);
@@ -1995,6 +2052,7 @@ impl World {
         }
         // Before those with nobody left are struck off.
         bandits::month(self);
+        kidnap::month(self);
         self.remove_extinct_tribes();
         // Once every tribe that parted this month has its place.
         nobility::dissent(self);
@@ -2002,6 +2060,7 @@ impl World {
         guilds::upkeep(self);
         bondage::upkeep(self);
         nobility::upkeep(self);
+        slavers::month(self);
         // Everyone is where they will be, and carriers may bring back a sickness.
         trade::month(self);
         urban::month(self);
@@ -2372,7 +2431,7 @@ impl World {
         let roads = self.land.road.iter().filter(|&&r| r >= land::ROAD).count() as u32;
         let bands = self.tribes.iter().filter(|t| t.hideout.is_some()).map(|t| self.tribe_population(t).count()).filter(|&n| n > 0);
         let (bandit_bands, bandits_pop) = bands.fold((0, 0), |(b, p), n| (b + 1, p + n as u32));
-        let ([craft_guilds, scribal_orders, merchant_houses], guild_members) = guilds::count(self);
+        let ([craft_guilds, scribal_orders, merchant_houses, slaver_guilds], guild_members) = guilds::count(self);
         let (coin, coin_tribes) = guilds::money(self);
         let active_mines = self.land.mines.iter().filter(|m| m.miners + m.slaves > 0).count() as u32;
         let [copper_mined, tin_mined, iron_mined, silver_mined, salt_mined] = self.stats.mining.mined;
@@ -2512,6 +2571,14 @@ impl World {
             tools_forged: self.stats.tools.forged,
             tools_held,
             tooled,
+            murders: self.stats.deaths[DeathCause::Murder as usize],
+            kidnapped: self.stats.kidnap.taken + self.stats.kidnap.snatched,
+            hostages: self.hostages.len() as u32,
+            staked: self.stats.vice.staked,
+            gaming_houses: vice::kept(self, vice::Trade::Gaming),
+            company_houses: vice::kept(self, vice::Trade::Company),
+            company_workers: self.population().filter(|s| s.sells_company).count() as u32,
+            slaver_guilds,
         });
         self.year_hunger = (0.0, 0.0);
     }

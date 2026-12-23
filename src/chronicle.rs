@@ -97,6 +97,7 @@ fn cause(c: DeathCause) -> &'static str {
         DeathCause::Epidemic => "died in an epidemic",
         DeathCause::PoorFood => "died small, of poor food",
         DeathCause::MineAccident => "killed in a mine collapse",
+        DeathCause::Murder => "murdered",
     }
 }
 

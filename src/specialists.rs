@@ -968,7 +968,7 @@ mod tests {
             trade: false,
             bandits: false,
             guilds: false,
-            ..Config::flat()
+            murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, ..Config::flat()
         }
     }
 

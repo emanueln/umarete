@@ -21,7 +21,9 @@ use crate::politics;
 use crate::culture;
 use crate::farm;
 use crate::genes::Trait;
+use crate::guilds;
 use crate::herds;
+use crate::kidnap;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::social;
 use crate::tech::{self, Artifact};
@@ -39,7 +41,7 @@ const THEFT_RATE: f32 = 0.10;
 /// Months of food someone can go short before they would steal over it.
 const ENDURED: f32 = 0.8;
 /// How strong greed is as a motive, next to starvation.
-const GREED: f32 = 0.4;
+pub(crate) const GREED: f32 = 0.4;
 /// Ambition times the lack of generosity, each 0 to 1, that is no more than
 /// anyone's. Someone middling in both, at 0.25, is not greedy.
 const ORDINARY: f32 = 0.3;
@@ -132,6 +134,10 @@ pub(crate) enum Deed {
     Goods(Artifact),
     Beating,
     Killing,
+    /// Trying to murder someone who lived.
+    Attempt,
+    /// Carrying someone off, or trying to.
+    Abduction,
     /// These very plots of another household's, claimed as their own (see `writing`).
     Land(farm::Field),
 }
@@ -146,6 +152,8 @@ impl Deed {
             Deed::Animals { .. } => "stealing animals",
             Deed::Beating => "beating someone",
             Deed::Killing => "murder",
+            Deed::Attempt => "trying to murder someone",
+            Deed::Abduction => "carrying someone off",
             Deed::Land(_) => "taking another's field",
         }
     }
@@ -194,7 +202,7 @@ pub fn crime_stage(world: &mut World) {
     let harshness = harshness_band(world);
     world.stats.adult_months[harshness] += adults.len() as u32;
     for &id in &adults {
-        if !world.sim(id).alive {
+        if !world.sim(id).alive || kidnap::held(world, id) {
             continue;
         }
         let Some((offence, chance)) = temptation(world, &adults, &members, id) else { continue };
@@ -548,7 +556,7 @@ fn take(world: &mut World, offence: &Offence) -> f32 {
             farm::pass_on(world, offence.victim, offence.culprit, piece);
             0.0
         }
-        Deed::Beating | Deed::Killing => unreachable!("not a theft"),
+        Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction => unreachable!("not a theft"),
     }
 }
 
@@ -575,13 +583,20 @@ pub fn eat_one(world: &mut World, id: SimId, food: f32) -> f32 {
 /// may speak up, or the dead's kin accuse whoever bore them a grudge, rightly
 /// or not. Returns who is held to have done it, if anyone, and the verdict.
 pub fn answer_for(world: &mut World, adults: &[SimId], culprit: SimId, victim: SimId, open: bool) -> (Option<SimId>, Option<Verdict>) {
+    inquire(world, adults, culprit, victim, open, NOISE, &[])
+}
+
+/// The same for something done with this much `noise`, where these people are
+/// suspected as well, so much each, for what they had to gain. Someone's own
+/// family is above suspicion only as long as they gain nothing.
+pub(crate) fn inquire(world: &mut World, adults: &[SimId], culprit: SimId, victim: SimId, open: bool, noise: f32, gainers: &[(SimId, f32)]) -> (Option<SimId>, Option<Verdict>) {
     let killed = !world.sim(victim).alive;
     let deed = if killed { Deed::Killing } else { Deed::Beating };
-    let offence = Offence { culprit, victim, deed, noticed: 1.0, exposed: NOISE };
+    let offence = Offence { culprit, victim, deed, noticed: 1.0, exposed: noise };
     let near: Vec<SimId> =
         adults.iter().copied().filter(|&x| x != culprit && x != victim && world.sim(x).alive && camp::within_reach(world, culprit, x)).collect();
     let seen = open || {
-        let looked = world.rng.gen_bool((seen_chance(world) + NOISE).clamp(0.0, 1.0) as f64);
+        let looked = world.rng.gen_bool((seen_chance(world) + noise).clamp(0.0, 1.0) as f64);
         let witness = near.choose(&mut world.rng).copied().filter(|_| looked);
         witness.is_some_and(|w| !world.rng.gen_bool(hush_chance(world, w, culprit).clamp(0.0, 1.0) as f64))
     };
@@ -598,11 +613,46 @@ pub fn answer_for(world: &mut World, adults: &[SimId], culprit: SimId, victim: S
         .filter(|&x| !social::close_kin(world.sim(x), world.sim(victim)))
         .map(|x| (x, world.sim(x).grudges.iter().filter(|g| g.against == victim).map(|g| g.weight).sum::<f32>()))
         .filter(|s| s.1 > 0.0)
+        .chain(gainers.iter().copied().filter(|g| g.0 != victim && world.sim(g.0).alive))
         .collect();
     match suspects.choose_weighted(&mut world.rng, |s| s.1).ok().map(|s| s.0) {
         Some(suspect) => (Some(suspect), Some(accuse(world, &offence, suspect, SUSPICION))),
         None => (None, None),
     }
+}
+
+/// What someone has that others could get at, in months of food.
+pub(crate) fn wealth(world: &World, id: SimId) -> f32 {
+    let s = world.sim(id);
+    s.store.max(0.0) + s.grain + s.coin
+}
+
+/// Someone hands over a sum: coin as far as it is good, then food, which `to` eats
+/// if they are hungry and otherwise puts by.
+pub(crate) fn pay(world: &mut World, from: SimId, to: SimId, sum: f32) -> f32 {
+    let coin = guilds::settle(world, from, to, sum);
+    let mut left = sum - coin;
+    let s = world.sim_mut(from);
+    for hoard in [&mut s.store, &mut s.grain] {
+        let part = hoard.max(0.0).min(left);
+        *hoard -= part;
+        left -= part;
+    }
+    let food = (sum - coin - left).max(0.0);
+    let spare = eat_one(world, to, food);
+    let s = world.sim_mut(to);
+    if s.patron.is_none() {
+        s.store += spare;
+    } else {
+        // What followers put in a store is their patron's.
+        farm::add_grain(s, spare, farm::WILD_SEED);
+    }
+    coin + food
+}
+
+/// Someone who was caught at it, or given away, answers for what they did.
+pub(crate) fn denounce(world: &mut World, culprit: SimId, victim: SimId, deed: Deed) -> Verdict {
+    accuse(world, &Offence { culprit, victim, deed, noticed: 1.0, exposed: 0.0 }, culprit, TESTIMONY)
 }
 
 /// A witness may name the thief. Otherwise a victim who misses something may
@@ -704,12 +754,12 @@ fn accuse(world: &mut World, offence: &Offence, accused: SimId, evidence: f32) -
 fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f32, partial: f32) -> Verdict {
     world.stats.accusations += 1;
     world.stats.false_accusations += (accused != offence.culprit) as u32;
-    if !matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Land(_)) {
+    if !matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Land(_)) {
         bosses::avenge(world, offence.victim, accused);
     }
     let Some(judge) = judge(world, accused, offence.victim) else {
         world.stats.without_judge += 1;
-        if matches!(offence.deed, Deed::Beating | Deed::Killing) {
+        if matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction) {
             return Verdict::NoJudge;
         }
         // Nobody to judge: the victim takes back what they lost if they can.
@@ -739,7 +789,7 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
     if !world.rng.gen_bool(p as f64) {
         if judge != offence.victim && world.sim(offence.victim).alive {
             world.sim_mut(offence.victim).grievance += INJUSTICE;
-            if !matches!(offence.deed, Deed::Beating) {
+            if !matches!(offence.deed, Deed::Beating | Deed::Attempt | Deed::Abduction) {
                 violence::resent(world, offence.victim, accused, UNPUNISHED, offence.deed.cause());
             }
             if social::close_kin(world.sim(judge), world.sim(accused)) {
@@ -846,7 +896,7 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
     world.stats.wrongful_convictions += (accused != offence.culprit) as u32;
     let (j, a) = (world.sim(judge), world.sim(accused));
     let kin = if social::close_kin(j, a) { social::kin_bias(j) } else { 0.0 };
-    let deed = if matches!(offence.deed, Deed::Killing) { KILLING_SEVERITY } else { 0.0 };
+    let deed = if matches!(offence.deed, Deed::Killing | Deed::Attempt | Deed::Abduction) { KILLING_SEVERITY } else { 0.0 };
     let custom = (world.tribe.customs[culture::HARSHNESS] + deed) * (1.0 - 0.5 * kin) + RECORD_SEVERITY * a.infamy;
     let severity = custom + world.rng.gen_range(-LEEWAY..=LEEWAY);
     // Nobody is driven out or put to death over a boundary.
@@ -914,7 +964,7 @@ pub(crate) fn sentence(world: &mut World, thief: SimId, victim: SimId, deed: Dee
 fn repay(world: &mut World, accused: SimId, offence: &Offence) -> f32 {
     let mut owed = match offence.deed {
         Deed::Food(food) | Deed::Grain(food) | Deed::Crops { food, .. } => food,
-        Deed::Beating => BEATING_PRICE,
+        Deed::Beating | Deed::Attempt | Deed::Abduction => BEATING_PRICE,
         Deed::Killing => BLOOD_PRICE,
         Deed::Land(piece) => {
             farm::pass_on(world, accused, offence.victim, piece);

@@ -105,7 +105,7 @@ fn take_in_orphans(world: &mut World) {
 
 /// The strongest live, adult, unbound client of a dead network head, counting
 /// each client's own fighting power and that of everyone below them.
-fn network_heir(world: &World, dead: SimId) -> Option<SimId> {
+pub(crate) fn network_heir(world: &World, dead: SimId) -> Option<SimId> {
     let month = world.month;
     let division = world.tribe.customs[culture::DIVISION];
     let mut strength: HashMap<SimId, f32> = HashMap::new();
@@ -265,19 +265,34 @@ pub fn reproduction_stage(world: &mut World) {
             continue;
         }
         let father = bondage::mate(world, world.sim(mother)).expect("fertile women have partners");
-        let genome = Genome::inherit(
-            &world.sims[mother as usize].genome,
-            &world.sims[father as usize].genome,
-            world.cfg.mutation_rate,
-            &mut world.rng,
-        );
-        let baby = world.add_sim(genome, Some(mother), Some(father), 0);
+        conceive(world, mother, father, true);
+    }
+}
+
+/// A woman of the active tribe is with child. Unless the father is `known`, nobody
+/// can say who he was, the child least of all.
+pub(crate) fn conceive(world: &mut World, mother: SimId, father: SimId, known: bool) {
+    let genome = Genome::inherit(
+        &world.sims[mother as usize].genome,
+        &world.sims[father as usize].genome,
+        world.cfg.mutation_rate,
+        &mut world.rng,
+    );
+    let baby = world.add_sim(genome, Some(mother), known.then_some(father), 0);
+    if known {
         world.sim_mut(baby).rank = crate::specialists::birth_rank(world, mother, father) * bondage::birth_share(world, mother, father);
-        world.tribe.members.push(baby);
-        world.sim_mut(mother).carrying = Some(baby);
-        world.sim_mut(mother).children.push(baby);
         world.sim_mut(father).children.push(baby);
     }
+    world.tribe.members.push(baby);
+    world.sim_mut(mother).carrying = Some(baby);
+    world.sim_mut(mother).children.push(baby);
+}
+
+/// Monthly chance that a woman who has no husband conceives by this man.
+pub(crate) fn chance_by(world: &World, mother: SimId, father: SimId) -> f32 {
+    let m = world.sim(mother);
+    let could = m.is_female() && m.is_adult() && m.age < ages::MENOPAUSE && m.carrying.is_none() && m.starvation <= 0.0;
+    if could { chance_with(world, mother, father) } else { 0.0 }
 }
 
 fn is_fertile(world: &World, id: SimId) -> bool {
@@ -347,6 +362,13 @@ pub fn set_labour(world: &mut World) {
             labour *= crate::disease::ILL_LABOUR;
             sits_out = true;
         }
+        if s.sells_company {
+            labour *= crate::vice::COMPANY_LABOUR;
+        }
+        if crate::kidnap::held(world, id) {
+            labour *= crate::kidnap::HELD_LABOUR;
+            sits_out = true;
+        }
         let s = world.sim_mut(id);
         s.labour = labour;
         s.sits_out = sits_out;
@@ -366,8 +388,12 @@ const NURSING_FERTILITY: f32 = 0.2;
 /// full her reserves are. Nursing a baby all but stops it; losing the baby
 /// brings it back.
 fn conception_chance(world: &World, mother: SimId) -> f32 {
-    let m = world.sim(mother);
-    let father = world.sim(bondage::mate(world, m).expect("fertile women have partners"));
+    let father = bondage::mate(world, world.sim(mother)).expect("fertile women have partners");
+    chance_with(world, mother, father)
+}
+
+fn chance_with(world: &World, mother: SimId, father: SimId) -> f32 {
+    let (m, father) = (world.sim(mother), world.sim(father));
     let fertility = 0.5 + m.t(Trait::Fertility) / 100.0;
     let libido = 0.8 + 0.4 * (m.t(Trait::Libido) + father.t(Trait::Libido)) / 200.0;
     let reserves = (-m.starvation).clamp(0.0, 1.0);

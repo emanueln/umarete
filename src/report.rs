@@ -10,13 +10,16 @@ use crate::genes::{self, Trait};
 use crate::guilds::{self, GuildKind};
 use crate::diet;
 use crate::herds;
+use crate::kidnap;
 use crate::land::{self, Terrain};
 use crate::mining::{self, Deposit};
+use crate::murder;
 use crate::names;
 use crate::nobility;
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sim, ages};
 use crate::skills;
+use crate::slavers;
 use crate::specialists::{self, Role};
 use crate::steel;
 use crate::tech::{self, Tech};
@@ -24,6 +27,7 @@ use crate::tools;
 use crate::urban::{self, Tier};
 use crate::warbands;
 use crate::wild;
+use crate::vice;
 use crate::violence::FeudEnd;
 use crate::world::{Ending, Founder, World};
 use std::collections::BTreeMap;
@@ -96,7 +100,7 @@ pub fn print_run(world: &World) {
     }
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
-        for cause in DeathCause::ALL.into_iter().filter(|&c| c != DeathCause::MineAccident || crate::mining::on(world)) {
+        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world))) {
             println!("{}: {}", cause.label(), s.deaths[cause as usize]);
         }
     }
@@ -689,6 +693,102 @@ fn trade_line(world: &World, tribe: &crate::world::Tribe) -> String {
     )
 }
 
+/// Murders for gain, people carried off, vices, and the trade in slaves.
+fn underworld(world: &World) {
+    let s = &world.stats;
+    if murder::on(world) {
+        let m = &s.murder;
+        let why: Vec<String> = murder::MOTIVE_NAMES.iter().zip(m.done).filter(|x| x.1 > 0).map(|(name, n)| format!("{n} {name}")).collect();
+        println!(
+            "Murders: {} of {} tries came off{}; {} by poison, {} of chiefs. {} tries were by someone sent or paid to, {} of them from a gang. {} murderers died trying; the right one was convicted of {}, someone else of {}, and {} were never solved; {} who were behind one were given away",
+            m.done.iter().sum::<u32>(),
+            m.tried,
+            if why.is_empty() { String::new() } else { format!(" ({})", why.join(", ")) },
+            m.poisoned,
+            m.chiefs,
+            m.hired,
+            m.by_gangs,
+            m.killed_in_defence,
+            m.solved,
+            m.wrong,
+            m.unsolved,
+            m.given_away
+        );
+    }
+    if kidnap::on(world) {
+        let k = &s.kidnap;
+        println!(
+            "Kidnappings: {} held for a ransom, {} of them children and {} by outcasts, and {} carried off to be sold; {} tries were seen. {} were ransomed for {:.0} food, {} freed by their people ({} beaten off), {} got away, {} let go, {} sold and {} killed; {} still held. People sold went for {:.0} food",
+            k.taken,
+            k.children,
+            k.by_bands,
+            k.snatched,
+            k.seen,
+            k.ransomed,
+            k.ransom,
+            k.rescued,
+            k.beaten_off,
+            k.fled,
+            k.let_go,
+            k.sold,
+            k.killed,
+            world.hostages.len(),
+            k.price
+        );
+    }
+    let v = &s.vice;
+    let now = |trade| vice::kept(world, trade);
+    if world.cfg.gambling && world.cfg.crime {
+        println!(
+            "Games: {} played for {:.0} food; {} cheats caught, {} people ruined, {} beaten and {} bound for what they owed; {} houses opened, {} shut by a chief, {} now",
+            v.games,
+            v.staked,
+            v.cheats,
+            v.ruined,
+            v.beaten,
+            v.bound,
+            v.opened[0],
+            v.shut[0],
+            now(vice::Trade::Gaming)
+        );
+    }
+    if world.cfg.prostitution && world.cfg.crime {
+        println!(
+            "Company for sale: {} people took it up and {} slaves were made to ({} bought for it), {} do now; {} visits paid {:.0} food, {:.0} of it kept by houses; {} children born of it, {} sicknesses caught, {} hurt by a client, {} whipped; {} houses opened, {} shut by a chief, {} now",
+            v.took_up,
+            v.put_to_it + v.bought,
+            v.bought,
+            world.population().filter(|x| x.sells_company).count(),
+            v.visits,
+            v.paid,
+            v.kept_by_houses,
+            v.children,
+            v.infected,
+            v.hurt,
+            v.whipped,
+            v.opened[1],
+            v.shut[1],
+            now(vice::Trade::Company)
+        );
+    }
+    if slavers::on(world) {
+        let t = &s.slavers;
+        let active = guilds::count(world).0[GuildKind::Slaver as usize];
+        println!(
+            "Slavers: {} formed ({active} still active, {} outlawed); they bought {} people, caught {} in {} hunts ({} hunters killed) and sold {} for {:.0} food, {} of them to houses",
+            some(s.guilds.slaver_formed as usize, "guild"),
+            t.outlawed,
+            t.bought,
+            t.caught,
+            t.hunts,
+            t.lost,
+            t.sold,
+            t.sales,
+            t.to_houses
+        );
+    }
+}
+
 /// The guilds, orders and houses whose masters live in a tribe, and the coin its people hold.
 fn guild_line(world: &World, tribe: &crate::world::Tribe) -> String {
     let seated: Vec<_> = world.guilds.iter().filter(|g| g.ended.is_none() && g.tribe == tribe.id).collect();
@@ -706,6 +806,8 @@ fn guild_line(world: &World, tribe: &crate::world::Tribe) -> String {
             seated.iter().map(|g| g.coffer).sum::<f32>()
         )
     };
+    let slavers = seated.iter().filter(|g| g.kind == GuildKind::Slaver).count();
+    let guilds = if slavers > 0 { format!("{guilds}, {} of slavers among them", some(slavers, "guild")) } else { guilds };
     if coin < 0.05 { guilds } else { format!("{guilds}; its people hold {coin:.1} coin") }
 }
 
@@ -1593,6 +1695,7 @@ fn print_crime(world: &World) {
             b.convicted
         );
     }
+    underworld(world);
     if world.cfg.crackdowns {
         let k = &s.crackdowns;
         println!(
@@ -1714,7 +1817,7 @@ fn print_crime(world: &World) {
     }
     if guilds::on(world) {
         let g = &s.guilds;
-        let ([craft, scribal, merchant], members) = guilds::count(world);
+        let ([craft, scribal, merchant, _], members) = guilds::count(world);
         println!(
             "Guilds: {} formed ({craft} still active), {} ({scribal} still active) and {} ({merchant} still active), {} in them now; {:.0} paid in dues and {:.0} food given to their hungry; {}, {}; {} learned across borders within an order; {} hired, {} bought from bandits; {} of a house became chief; {} with bosses",
             some(g.craft_formed as usize, "craft guild"),
@@ -2042,6 +2145,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
         }
         write!(out, ",tooled_farmers,tooled_miners")?;
     }
+    let shady = worlds.iter().any(|w| w.cfg.murder || w.cfg.kidnapping || w.cfg.gambling || w.cfg.prostitution || w.cfg.slavers);
+    if shady {
+        write!(out, ",murders,kidnapped,hostages,staked,gaming_houses,company_houses,company_workers,slaver_guilds")?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -2135,6 +2242,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                     write!(out, ",{forged},{held}")?;
                 }
                 write!(out, ",{:.3},{:.3}", y.tooled[0], y.tooled[1])?;
+            }
+            if shady {
+                write!(out, ",{},{},{},{:.1},{},{},{},{}", y.murders, y.kidnapped, y.hostages, y.staked, y.gaming_houses, y.company_houses, y.company_workers, y.slaver_guilds)?;
             }
             writeln!(out)?;
         }

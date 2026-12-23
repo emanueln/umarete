@@ -33,6 +33,7 @@ use crate::mining;
 use crate::nobility;
 use crate::sim::{Sim, SimId};
 use crate::skills;
+use crate::slavers;
 use crate::social;
 use crate::specialists;
 use crate::tech::{self, Artifact, Tech};
@@ -156,6 +157,8 @@ pub enum GuildKind {
     Craft,
     Scribal,
     Merchant,
+    /// Those who deal in slaves (see `slavers`).
+    Slaver,
 }
 
 impl GuildKind {
@@ -164,6 +167,7 @@ impl GuildKind {
             GuildKind::Craft => "craft guild",
             GuildKind::Scribal => "scribal order",
             GuildKind::Merchant => "merchant house",
+            GuildKind::Slaver => "slavers' guild",
         }
     }
 }
@@ -216,6 +220,7 @@ pub struct Tally {
     pub craft_formed: u32,
     pub scribal_formed: u32,
     pub merchant_formed: u32,
+    pub slaver_formed: u32,
     /// Journeys of merchant houses, what they made by them, and guards they paid.
     pub arbitrage_trips: u32,
     pub arbitrage_profit: f32,
@@ -428,10 +433,10 @@ fn active(world: &World, tribe: u32) -> impl Iterator<Item = usize> + '_ {
     world.guilds.iter().enumerate().filter(move |(_, g)| g.ended.is_none() && g.tribe == tribe).map(|(i, _)| i)
 }
 
-/// How many craft guilds, orders and merchant houses there are now, and how many
-/// people belong to one.
-pub fn count(world: &World) -> ([u32; 3], u32) {
-    let (mut kinds, mut members) = ([0; 3], 0);
+/// How many craft guilds, orders, merchant houses and guilds of slavers there are
+/// now, and how many people belong to one.
+pub fn count(world: &World) -> ([u32; 4], u32) {
+    let (mut kinds, mut members) = ([0; 4], 0);
     for g in world.guilds.iter().filter(|g| g.ended.is_none()) {
         kinds[g.kind as usize] += 1;
         members += g.members.len() as u32;
@@ -454,7 +459,7 @@ fn join(world: &mut World, g: usize, id: SimId) {
 }
 
 /// A guild is no more, and everything it has is shared out among whoever is left.
-fn disband(world: &mut World, g: usize) {
+pub(crate) fn disband(world: &mut World, g: usize) {
     let members = std::mem::take(&mut world.guilds[g].members);
     let left: Vec<SimId> = members.iter().copied().filter(|&m| world.sim(m).alive).collect();
     for m in members {
@@ -522,7 +527,7 @@ pub fn upkeep(world: &mut World) {
             match world.guilds[g].kind {
                 GuildKind::Craft => leave_town(world, g),
                 GuildKind::Scribal => correspond(world, g),
-                GuildKind::Merchant => {}
+                GuildKind::Merchant | GuildKind::Slaver => {}
             }
         }
     }
@@ -573,7 +578,7 @@ fn successor(world: &World, kind: GuildKind, old: SimId, members: &[SimId], chie
         match kind {
             GuildKind::Craft => s.skills[skills::CRAFTING] + specialists::is_smith(s) as u32 as f32,
             GuildKind::Scribal => s.t(Trait::Intelligence) / 100.0 + writing::literate(s) as u32 as f32,
-            GuildKind::Merchant => s.coin + if social::close_kin(s, world.sim(old)) { MOST_HOARD } else { 0.0 },
+            GuildKind::Merchant | GuildKind::Slaver => s.coin + if social::close_kin(s, world.sim(old)) { MOST_HOARD } else { 0.0 },
         }
     };
     let could = members.iter().copied().filter(|&id| could_lead(world, kind, id, chiefs));
@@ -608,6 +613,7 @@ pub fn month(world: &mut World) {
                 collect_debts(world, g);
                 keep_afloat(world, g);
             }
+            GuildKind::Slaver => recruit(world, &adults, g, slavers::would_deal),
         }
         if world.guilds[g].ended.is_none() {
             aid(world, g);
@@ -625,6 +631,7 @@ pub fn month(world: &mut World) {
         found_craft_guild(world, cell, &there);
         if coins {
             found_house(world, cell, &there);
+            found_slavers(world, cell, &there);
         }
     }
     found_order(world, &adults);
@@ -657,7 +664,7 @@ fn recruit(world: &mut World, adults: &[SimId], g: usize, would_do: impl Fn(&Wor
     let best = |x: SimId, y: SimId| if world.sim(y).skills[skills::CRAFTING] > world.sim(x).skills[skills::CRAFTING] { y } else { x };
     if let Some(id) = adults.iter().copied().filter(could).reduce(best) {
         join(world, g, id);
-        if kind == GuildKind::Merchant {
+        if matches!(kind, GuildKind::Merchant | GuildKind::Slaver) {
             put_in(world, g, id);
         }
     }
@@ -670,7 +677,7 @@ fn put_in(world: &mut World, g: usize, id: SimId) {
     world.guilds[g].coffer += coin;
 }
 
-fn form(world: &mut World, kind: GuildKind, master: SimId, others: &[SimId]) -> usize {
+pub(crate) fn form(world: &mut World, kind: GuildKind, master: SimId, others: &[SimId]) -> usize {
     let g = world.guilds.len();
     let mut members = vec![master];
     members.extend(others.iter().take(MAX_GUILD - 1));
@@ -701,6 +708,7 @@ fn form(world: &mut World, kind: GuildKind, master: SimId, others: &[SimId]) -> 
         GuildKind::Craft => format!("The craftsmen of the {theirs} formed a guild under {who}"),
         GuildKind::Scribal => format!("{who} founded an order of scribes among the {theirs}"),
         GuildKind::Merchant => format!("{who} of the {theirs} founded a merchant house"),
+        GuildKind::Slaver => format!("{who} of the {theirs} and their partners set up a guild to trade in slaves"),
     };
     let tail = if first { ", the first anywhere" } else { "" };
     world.chronicle(ChronicleKind::Leadership, if first { 2 } else { 1 }, tribe, text + tail);
@@ -709,6 +717,7 @@ fn form(world: &mut World, kind: GuildKind, master: SimId, others: &[SimId]) -> 
         GuildKind::Craft => tally.craft_formed += 1,
         GuildKind::Scribal => tally.scribal_formed += 1,
         GuildKind::Merchant => tally.merchant_formed += 1,
+        GuildKind::Slaver => tally.slaver_formed += 1,
     }
     g
 }
@@ -751,6 +760,28 @@ fn found_order(world: &mut World, adults: &[SimId]) {
     if let Some(master) = master {
         let others: Vec<SimId> = scholars.into_iter().filter(|&id| id != master).collect();
         form(world, GuildKind::Scribal, master, &others);
+    }
+}
+
+/// Where custom holds with slavery, those who own people or would like to may go
+/// into the trade together, at a market that has nobody in it yet.
+fn found_slavers(world: &mut World, cell: usize, there: &[SimId]) {
+    if !slavers::on(world) || !slavers::lawful(world, &world.tribe) || !trade::is_market(world, cell) || has_one(world, GuildKind::Slaver, cell) {
+        return;
+    }
+    // Whoever has just joined another house is no longer free to.
+    let dealers: Vec<SimId> = there.iter().copied().filter(|&id| world.sim(id).guild.is_none() && slavers::would_deal(world, id)).collect();
+    if dealers.len() < 2 || !world.vice_rng.gen_bool(slavers::FOUND) {
+        return;
+    }
+    let chiefs: Vec<SimId> = world.tribe.chief.into_iter().collect();
+    let master = successor(world, GuildKind::Slaver, dealers[0], &dealers, &chiefs).filter(|&m| world.sim(m).coin >= slavers::CAPITAL);
+    if let Some(master) = master {
+        let others: Vec<SimId> = dealers.into_iter().filter(|&id| id != master).take(slavers::PARTNERS).collect();
+        let g = form(world, GuildKind::Slaver, master, &others);
+        for id in std::iter::once(master).chain(others) {
+            put_in(world, g, id);
+        }
     }
 }
 
@@ -1313,7 +1344,7 @@ fn confront_bosses(world: &mut World, g: usize) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::bandits::{self, Hideout, Load};
     use crate::bosses;
@@ -1333,7 +1364,7 @@ mod tests {
 
     /// Two tribes of so many adults, each in a village, who are all alike, are
     /// neither hungry nor have anything, know nothing, and follow nobody.
-    fn world(n: u32) -> (World, Vec<SimId>, Vec<SimId>) {
+    pub(crate) fn world(n: u32) -> (World, Vec<SimId>, Vec<SimId>) {
         let cfg = Config { grid: 8, founding_tribes: 2, starting_population: n, belief: false, warbands: false, ..Config::flat() };
         let mut w = World::new(cfg, 42);
         w.land.owner.fill(NO_OWNER);
@@ -1391,7 +1422,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // From before there were any coins or guilds.
         for (seed, was) in [(2, 1373552577), (5, 84107223)] {
-            let cfg = Config { years: 40, farming_tribes: 4, guilds: false, mining: false, horses: false, hierarchy: false, ..Config::default() };
+            let cfg = Config { years: 40, farming_tribes: 4, guilds: false, mining: false, horses: false, hierarchy: false, murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, ..Config::default() };
             let untouched = World::new(cfg.clone(), seed).guild_rng;
             let mut w = World::new(cfg, seed);
             w.run();
@@ -1415,7 +1446,7 @@ mod tests {
     #[test]
     fn a_whole_world_strikes_coins_and_loses_none() {
         let run = || {
-            let mut w = World::new(Config { years: 40, farming_tribes: 4, mining: false, horses: false, hierarchy: false, ..Config::default() }, 10);
+            let mut w = World::new(Config { years: 40, farming_tribes: 4, mining: false, horses: false, hierarchy: false, murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, ..Config::default() }, 10);
             while w.month < 40 * 12 {
                 w.step();
                 for (g, guild) in w.guilds.iter().enumerate() {
