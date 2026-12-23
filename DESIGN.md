@@ -1307,13 +1307,15 @@ a herd, half of them new to everyone, so epidemics alone held them down: even wh
 
 The rest comes from what people know: herds and the plow, water, dung and iron. People per km² of land, over the years that most people lived in an age:
 
-| Age | Before | Now | In history |
-|---|---|---|---|
-| Neolithic | 0.10 | 0.84 to 0.90 | 0.4 to 1.9 |
-| Copper | 0.18 | 1.5 to 1.6 | 1.2 to 2 |
-| Bronze | 0.29 | 2.4 to 3.1 | 2 to 3 |
+| Age | Before | Now, small world | Now, full size | In history |
+|---|---|---|---|---|
+| Neolithic | 0.10 | 0.84 to 0.90 | 0.20 | 0.4 to 1.9 |
+| Copper | 0.18 | 1.5 to 1.6 | 0.76 | 1.2 to 2 |
+| Bronze | 0.29 | 2.4 to 3.1 | 1.76 | 2 to 3 |
+| Iron | 0.4 to 0.7 | not reached | 3.0 | 3.6 and more |
 
-That is for small worlds (6 parcels to a side, two farming peoples): eight of 500 years, and four of 800.
+The small worlds have 6 parcels to a side and began with two farming peoples: eight of 500 years, and four of 800. The full-size ones began
+with four and ran 700 years, two of them; there the first ages are over while the land is still filling up, which takes some 400 years.
 
 The figures for history are those of Müller and Diachenko (2019) for central Europe and southern Scandinavia, of Zimmermann and others (2009) for the first farmers and the Romans, and the median of 312 foraging peoples in Marlowe (2005). River valleys in the Near East were ten times as full.
 `--no-density` turns it off. `--across` sets how wide the map is: `--grid 6 --across 32 --capacity 75 --tribes 2` makes a small world with parcels of the usual size, for a quick look.
