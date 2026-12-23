@@ -13,7 +13,7 @@ use crate::land::Terrain;
 use crate::politics::{self, Policy};
 use crate::sim::{DeathCause, Sim, SimId, ages, base_hunger};
 use crate::rest;
-use crate::{belief, camp, culture, diet, farm, herds, social, specialists, wild, writing};
+use crate::{belief, camp, culture, diet, farm, herds, mining, social, specialists, wild, writing};
 use crate::tech::{self, Artifact, Tech};
 use crate::urban;
 use crate::world::World;
@@ -778,6 +778,9 @@ fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
         // So it does in sealed pots, by how many can make them.
         let potters = adults.iter().filter(|s| tech::knows(s.knows, Tech::Pottery)).count() as f32 / adults.len().max(1) as f32;
         lost *= 1.0 - tech::POTTERY_SAVES * potters;
+    }
+    if world.tribe.salted {
+        lost *= mining::SALTED_SPOILAGE;
     }
     for &id in c.members {
         let keeps = 1.0 - lost * urban::store_loss(world, world.sim(id).camp);

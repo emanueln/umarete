@@ -28,6 +28,7 @@ use crate::herds;
 use crate::intertribal;
 use crate::marriage;
 use crate::maths::{Maths, pick};
+use crate::mining;
 use crate::outcasts;
 use crate::rest;
 use crate::sim::{DeathCause, Sim, SimId, ages};
@@ -118,9 +119,9 @@ const FINE: f32 = 1.0;
 /// Less than this left to pay is nothing.
 const PAID_UP: f32 = 1e-3;
 
-/// Food a month's work in the holder's fields or at their walls takes off a debt,
+/// Food a month's work in the holder's fields, at their walls or down a mine takes off a debt,
 /// and a month's foraging where the network pools it.
-const WORKED_OFF: f32 = 0.30;
+pub(crate) const WORKED_OFF: f32 = 0.30;
 const FORAGED_OFF: f32 = 0.10;
 
 /// Age from which a woman may be kept as a concubine, and until which a man looks
@@ -201,6 +202,8 @@ const RUN_HUNGER: f32 = 0.03;
 const RUN_HARSH: f32 = 0.004;
 const RUN_BEATEN: f32 = 0.015;
 const RUN_UNWATCHED: f32 = 0.005;
+/// And for those lately sent down a mine: they have little left to lose.
+const RUN_MINED: f32 = 0.008;
 /// How much less those run who are working off a debt, those with a husband or
 /// wife here, and mothers of small children.
 const RUN_MARRIED: f32 = 0.3;
@@ -218,6 +221,8 @@ const REVOLT_SHARE: f32 = 0.12;
 /// How many it takes where custom is harsh, whatever their share.
 const REVOLT_HARSH: usize = 6;
 const REVOLT_RATE: f32 = 0.003;
+/// How much likelier it is when all of them have lately been down a mine.
+const REVOLT_MINED: f32 = 1.5;
 /// People who break free together, children included, who can found a tribe.
 const FREE_PEOPLE: usize = 12;
 /// Share of the free who are at hand to stop them.
@@ -1164,7 +1169,7 @@ fn has_young(world: &World, id: SimId) -> bool {
 }
 
 /// Monthly chance that someone bound in tribe `t` tries to get away.
-fn urge_to_run(world: &World, t: usize, id: SimId) -> f32 {
+pub(crate) fn urge_to_run(world: &World, t: usize, id: SimId) -> f32 {
     let s = world.sim(id);
     let Some(bond) = s.bond else { return 0.0 };
     let h = world.sim(bond.holder);
@@ -1173,7 +1178,8 @@ fn urge_to_run(world: &World, t: usize, id: SimId) -> f32 {
         + RUN_HUNGER * s.starvation.max(0.0)
         + RUN_HARSH * world.tribes[t].customs[culture::HARSHNESS]
         + if world.month < s.beaten_until { RUN_BEATEN } else { 0.0 }
-        + if unwatched { RUN_UNWATCHED } else { 0.0 };
+        + if unwatched { RUN_UNWATCHED } else { 0.0 }
+        + if mining::sent_down(world, s) { RUN_MINED } else { 0.0 };
     let ties = if has_young(world, id) || s.carrying.is_some() { RUN_MOTHER } else if s.partner.is_some() { RUN_MARRIED } else { 1.0 } * if bond.kind == Kind::Slave { 1.0 } else { RUN_DEBTOR };
     (urge * ties * (1.25 - 0.5 * s.t(Trait::Loyalty) / 100.0)).clamp(0.0, 1.0)
 }
@@ -1248,23 +1254,31 @@ fn go_home(world: &mut World, t: usize, b: usize, family: &[SimId]) {
 
 /// Where the bound are many, all of a tribe's may rise together, whoever holds them.
 fn revolt_stage(world: &mut World, t: usize) {
+    let Some((chance, bound)) = revolt_chance(world, t) else { return };
+    if world.bondage_rng.gen_bool(chance as f64) {
+        revolt(world, t, &bound);
+    }
+}
+
+/// Monthly chance that the bound of tribe `t` rise, and who they are, if there are
+/// enough of them to.
+pub(crate) fn revolt_chance(world: &World, t: usize) -> Option<(f32, Vec<SimId>)> {
     let adults: Vec<SimId> = world.tribes[t].members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult()).collect();
     let bound: Vec<SimId> = adults.iter().copied().filter(|&id| world.sim(id).bond.is_some()).collect();
     let harsh = world.tribes[t].customs[culture::HARSHNESS];
     let fit = bound.iter().filter(|&&id| !world.sim(id).sits_out).count();
     let many = bound.len() as f32 >= REVOLT_SHARE * adults.len() as f32 || harsh >= HARSH && bound.len() >= REVOLT_HARSH;
     if fit < REVOLT_LEAST || !many {
-        return;
+        return None;
     }
     let hunger = bound.iter().map(|&id| world.sim(id).starvation.max(0.0)).sum::<f32>() / bound.len() as f32;
     let share = bound.len() as f32 / adults.len() as f32 / REVOLT_SHARE;
     let led = world.tribes[t].chief.is_some_and(|c| world.sim(c).alive);
     let guarded = adults.iter().any(|&id| warbands::war_party(world, id).is_some());
     let weak = 1.0 + if led { 0.0 } else { 0.5 } + if guarded { 0.0 } else { 0.3 };
-    let chance = REVOLT_RATE * (0.4 + 1.6 * harsh) * (1.0 + 3.0 * hunger) * share.min(3.0) * weak;
-    if world.bondage_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
-        revolt(world, t, &bound);
-    }
+    let mined = bound.iter().filter(|&&id| mining::sent_down(world, world.sim(id))).count() as f32 / bound.len() as f32;
+    let chance = REVOLT_RATE * (0.4 + 1.6 * harsh) * (1.0 + 3.0 * hunger) * share.min(3.0) * weak * (1.0 + REVOLT_MINED * mined);
+    Some((chance.clamp(0.0, 1.0), bound))
 }
 
 /// The bound of tribe `t` rise against whoever holds them: all who are fit to.

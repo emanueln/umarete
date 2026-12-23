@@ -11,6 +11,7 @@ use crate::guilds::{self, GuildKind};
 use crate::diet;
 use crate::herds;
 use crate::land::{self, Terrain};
+use crate::mining::{self, Deposit};
 use crate::names;
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sim, ages};
@@ -92,7 +93,7 @@ pub fn print_run(world: &World) {
     }
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
-        for cause in DeathCause::ALL {
+        for cause in DeathCause::ALL.into_iter().filter(|&c| c != DeathCause::MineAccident || crate::mining::on(world)) {
             println!("{}: {}", cause.label(), s.deaths[cause as usize]);
         }
     }
@@ -440,7 +441,7 @@ pub fn print_run(world: &World) {
     );
     let held: Vec<String> = tech::Artifact::ALL
         .iter()
-        .filter(|&&a| world.cfg.advanced_tech || a != tech::Artifact::IronWeapon)
+        .filter(|&&a| (world.cfg.advanced_tech || a != tech::Artifact::IronWeapon) && (a != tech::Artifact::CopperWeapon || crate::mining::on(world)))
         .map(|&a| format!("{} {}", living.iter().map(|s| s.goods[a as usize] as u32).sum::<u32>(), a.name()))
         .collect();
     println!(
@@ -451,7 +452,7 @@ pub fn print_run(world: &World) {
     );
     println!("Commissions: {} goods made for payers ({} food in wages)", s.commissions, s.commission_wages);
     println!("{:<20}{:>9}{:>14}{:>8}  first invented", "technique", "invented", "adults know", "tribes");
-    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water()) && (world.cfg.guilds || t != Tech::Coinage)) {
+    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water()) && (world.cfg.guilds || t != Tech::Coinage) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || crate::mining::on(world))) {
         let knowers = adults.iter().filter(|s| tech::knows(s.knows, t)).count() as u32;
         let tribes = world
             .tribes
@@ -592,6 +593,11 @@ pub fn print_run(world: &World) {
         if guilds::on(world) {
             println!("{:<13} {}", "", guild_line(world, t));
         }
+        if mining::on(world)
+            && let Some(line) = mine_line(world, t)
+        {
+            println!("{:<13} {line}", "");
+        }
     }
     // Bands of outcasts hold no land, so they are not among the tribes above.
     if world.cfg.bandits {
@@ -687,6 +693,71 @@ fn guild_line(world: &World, tribe: &crate::world::Tribe) -> String {
         )
     };
     if coin < 0.05 { guilds } else { format!("{guilds}; its people hold {coin:.1} coin") }
+}
+
+/// The mines on a tribe's land that were worked this month, and the ore and salt
+/// it has put by. `None` if it has neither a mine that was ever opened nor any stock.
+fn mine_line(world: &World, tribe: &crate::world::Tribe) -> Option<String> {
+    let held: Vec<_> = world.land.mines.iter().filter(|m| m.opened.is_some() && !m.exhausted && world.land.owner[m.cell] == tribe.id).collect();
+    let mines: Vec<String> = Deposit::ALL
+        .into_iter()
+        .filter_map(|kind| {
+            let n = held.iter().filter(|m| m.kind == kind && m.miners + m.slaves > 0).count();
+            (n > 0).then(|| format!("{n} {}", kind.name()))
+        })
+        .collect();
+    let stock: Vec<String> = Deposit::ALL
+        .into_iter()
+        .zip(["Cu", "Sn", "Fe", "Ag", "salt"])
+        .filter_map(|(kind, short)| {
+            let have = tribe.resources[kind as usize];
+            (have >= 0.05).then(|| if have < 1.0 { format!("{have:.1} {short}") } else { format!("{have:.0} {short}") })
+        })
+        .collect();
+    if held.is_empty() && stock.is_empty() {
+        return None;
+    }
+    let mines = if mines.is_empty() { "none worked".to_string() } else { mines.join(", ") };
+    let stock = if stock.is_empty() { "nothing".to_string() } else { stock.join(", ") };
+    Some(format!("mines: {mines}; stock: {stock}"))
+}
+
+/// Ore and salt, by name, leaving out what there is none of.
+fn ores(amounts: mining::Ores) -> String {
+    let each: Vec<String> = Deposit::ALL
+        .into_iter()
+        .filter(|&k| amounts[k as usize] >= 0.5)
+        .map(|k| format!("{:.0} {}", amounts[k as usize], k.name()))
+        .collect();
+    if each.is_empty() { "nothing".to_string() } else { each.join(", ") }
+}
+
+/// What was dug, what was made of it, and what it cost.
+fn mining_line(world: &World) -> String {
+    let t = &world.stats.mining;
+    let active = world.land.mines.iter().filter(|m| m.miners + m.slaves > 0).count();
+    let opened: u32 = t.opened.iter().sum();
+    format!(
+        "Mining: {} opened of {} there were ({active} worked now, {} exhausted); dug {}; traded {}; looted {}; {}, {} and {} forged, {:.0} woods' worth of charcoal burned; {:.0} silver and {:.0} copper coin minted; {:.0} bound and {:.0} free miner-months, {} bound and {} free killed, {} of several at once; {} salted",
+        some(opened as usize, "mine"),
+        some(t.placed.iter().sum::<u32>() as usize, "deposit"),
+        t.exhausted,
+        ores(t.mined),
+        ores(t.traded),
+        ores(t.looted),
+        some(t.copper_weapons as usize, "copper weapon"),
+        some(t.bronze_weapons as usize, "bronze weapon"),
+        some(t.iron_weapons as usize, "iron weapon"),
+        t.charcoal_burned,
+        t.silver_coins_minted,
+        t.copper_coins_minted,
+        t.slave_months,
+        t.free_months,
+        t.bound_deaths,
+        t.free_deaths,
+        some(t.collapses as usize, "collapse"),
+        some(t.salted_months as usize, "tribe-month")
+    )
 }
 
 /// The bands of outcasts with people in them who live off the roads.
@@ -1119,7 +1190,7 @@ pub fn print_comparison(worlds: &[World]) {
     }
     let advanced = worlds.iter().any(|w| w.cfg.advanced_tech);
     let sea = worlds.iter().any(|w| w.cfg.terrain);
-    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water()) && (t != Tech::Coinage || worlds.iter().any(|w| w.cfg.guilds))).count();
+    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water()) && (t != Tech::Coinage || worlds.iter().any(|w| w.cfg.guilds)) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || worlds.iter().any(crate::mining::on))).count();
     println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food and ancest the honour paid to the dead, taboo how strictly taboos are kept and faith how devout people are (0 to 1, by population).", techs);
     if worlds.iter().any(|w| w.cfg.camps) {
         print_moves(worlds);
@@ -1634,6 +1705,9 @@ fn print_crime(world: &World) {
     if world.cfg.terrain {
         println!("{}", terrain_line(world));
     }
+    if mining::on(world) {
+        println!("{}", mining_line(world));
+    }
     if world.cfg.turf {
         let t = &s.turf;
         println!(
@@ -1795,6 +1869,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if coined {
         write!(out, ",craft_guilds,scribal_orders,merchant_houses,guild_members,coin,coin_tribes")?;
     }
+    let mined = worlds.iter().any(|w| w.cfg.mining);
+    if mined {
+        write!(out, ",active_mines,copper_mined,tin_mined,iron_mined,silver_mined,salt_mined,mine_deaths")?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -1867,6 +1945,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             write!(out, ",{},{}", y.bridges, y.mills)?;
             if coined {
                 write!(out, ",{},{},{},{},{:.3},{}", y.craft_guilds, y.scribal_orders, y.merchant_houses, y.guild_members, y.coin, y.coin_tribes)?;
+            }
+            if mined {
+                write!(out, ",{},{:.2},{:.2},{:.2},{:.2},{:.2},{}", y.active_mines, y.copper_mined, y.tin_mined, y.iron_mined, y.silver_mined, y.salt_mined, y.mine_deaths)?;
             }
             writeln!(out)?;
         }

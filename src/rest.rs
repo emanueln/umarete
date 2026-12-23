@@ -10,6 +10,7 @@ use crate::culture;
 use crate::food;
 use crate::genes::Trait;
 use crate::guilds;
+use crate::mining;
 use crate::politics::{self, Policy};
 use crate::sim::{Project, SimId};
 use crate::specialists;
@@ -165,7 +166,7 @@ fn heavy_commission_want(
             && !tech::has(&who.goods, a)
             && !pending.contains(&(who.id, a))
             && made_for(who.id, a)
-            && !tech::superseded(&who.goods, a, a.is_metal() && made_for(who.id, Artifact::IronWeapon))
+            && !tech::superseded(&who.goods, a, |better| made_for(who.id, better))
     };
     if let Some(a) = Artifact::ALL.into_iter().find(|&a| missing(s, a)) {
         return Some((payer, a));
@@ -221,15 +222,16 @@ fn assign_smiths(world: &mut World, members: &[SimId]) {
             if payer == smith || !p.alive || !p.is_adult() || p.is_bound(month) || p.store <= 0.0 || !specialists::serves(world, smith, payer) {
                 return None;
             }
-            let (recipient, artifact) = heavy_commission_want(world, payer, |_, a| tech::knows(s.knows, a.tech()), &pending)?;
+            let (recipient, artifact) = heavy_commission_want(world, payer, |_, a| tech::knows(s.knows, a.tech()) && mining::can_forge(world, None, s.camp, &[a]), &pending)?;
             (p.store >= artifact.food_cost()).then_some((payer, recipient, artifact))
         };
-        let others = members.iter().copied().filter(|&p| p != employer);
+        let (camp, others) = (s.camp, members.iter().copied().filter(|&p| p != employer));
         let Some((payer, recipient, artifact)) = std::iter::once(employer).chain(others).find_map(orders) else { continue };
         world.sim_mut(payer).store -= artifact.food_cost();
         guilds::dues(world, smith, artifact.food_cost());
         world.stats.heavy_commission_food += artifact.food_cost();
         world.sim_mut(smith).project = Some(Project { artifact, progress: 0.0, recipient, payer: Some(payer) });
+        mining::smelt(world, None, camp, artifact);
         pending.push((recipient, artifact));
     }
 }
@@ -258,7 +260,7 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
             continue;
         }
         let self_target = Artifact::ALL.into_iter().any(|a| {
-            a.is_heavy() && tech::knows(s.knows, a.tech()) && !tech::has(&s.goods, a) && !tech::superseded(&s.goods, a, tech::knows(s.knows, tech::Tech::Ironworking))
+            a.is_heavy() && !tech::has(&s.goods, a) && can_make(world, id, a) && !tech::superseded(&s.goods, a, |better| can_make(world, id, better))
         });
         if !self_target {
             available.push(id);
@@ -279,7 +281,7 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
         // Those who know a craft count on someone being free for it, but a blade
         // is only worth asking for where there is a smith to turn to.
         let smith_for = |recipient: SimId, a: Artifact| {
-            !a.is_metal() || tech::knows(able, a.tech()) && heavy_commission_builder(world, payer, recipient, a, &available).is_some()
+            !a.is_metal() || tech::knows(able, a.tech()) && mining::can_forge(world, None, p.camp, &[a]) && heavy_commission_builder(world, payer, recipient, a, &available).is_some()
         };
         let Some((recipient, artifact)) = heavy_commission_want(world, payer, smith_for, &pending) else { continue };
         let price = heavy_commission_price(artifact);
@@ -297,9 +299,17 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
         b.starvation = (b.starvation - eaten).max(-1.0);
         b.project = Some(Project { artifact, progress: 0.0, recipient, payer: Some(payer) });
         world.stats.heavy_commission_food += price;
+        mining::smelt(world, None, world.sim(payer).camp, artifact);
         available.retain(|&id| id != builder);
         pending.push((recipient, artifact));
     }
+}
+
+/// Whether someone knows how to make a heavy thing, and has what it takes: for
+/// metal, the ore and the charcoal (see `mining`).
+fn can_make(world: &World, id: SimId, artifact: Artifact) -> bool {
+    let s = world.sim(id);
+    tech::knows(s.knows, artifact.tech()) && mining::can_forge(world, None, s.camp, &[artifact])
 }
 
 /// Allocate each living adult's unallocated free time after foraging, farming
@@ -349,7 +359,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             .filter(|p| {
                 tech::knows(s0.knows, p.artifact.tech())
                     // Bronze already begun is dropped only once they hold iron.
-                    && (p.payer.is_some() || !tech::has(&s0.goods, p.artifact) && !tech::superseded(&s0.goods, p.artifact, false))
+                    && (p.payer.is_some() || !tech::has(&s0.goods, p.artifact) && !tech::superseded(&s0.goods, p.artifact, |_| false))
                     && (p.payer.is_none() || (world.sim(p.recipient).alive && world.tribe.members.contains(&p.recipient)))
             })
             .or_else(|| {
@@ -360,9 +370,9 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
                     .into_iter()
                     .find(|&a| {
                         a.is_heavy()
-                            && tech::knows(s0.knows, a.tech())
                             && !tech::has(&s0.goods, a)
-                            && !tech::superseded(&s0.goods, a, tech::knows(s0.knows, tech::Tech::Ironworking))
+                            && can_make(world, id, a)
+                            && !tech::superseded(&s0.goods, a, |better| can_make(world, id, better))
                             && !pending.contains(&(id, a))
                     })
                     .map(|artifact| Project { artifact, progress: 0.0, recipient: id, payer: None })
@@ -398,6 +408,14 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         let sworn = warbands::of(world, id).filter(|&b| warbands::warriors_of(world, b).count() >= 2);
         if !world.cfg.war_prep {
             continue;
+        }
+        // Metal for something of their own is smelted when they first set to work on it.
+        if let Some(p) = project.filter(|p| p.payer.is_none() && p.progress <= 0.0)
+            && free > 0.0
+            && !world.sim(id).is_bound(month)
+            && world.sim(id).starvation < reserve
+        {
+            mining::smelt(world, None, camp, p.artifact);
         }
         let s = world.sim_mut(id);
         s.skills[crate::skills::FIGHTING] *= 1.0 - TRAIN_DECAY;
@@ -483,7 +501,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             band.drilled = band.drilled.saturating_add(1);
         }
         let s = world.sim(id);
-        let heavy = [Artifact::Shield, Artifact::Armor, Artifact::BronzeWeapon, Artifact::IronWeapon]
+        let heavy = [Artifact::Shield, Artifact::Armor, Artifact::CopperWeapon, Artifact::BronzeWeapon, Artifact::IronWeapon]
             .into_iter()
             .filter(|&a| tech::has(&s.goods, a))
             .count() as u64;
@@ -500,13 +518,18 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             }
             world.stats.goods_built += 1;
             world.stats.specialists.heavy_made += smith as u32;
+            mining::forged(world, artifact);
             let k = match artifact {
-                Artifact::Shield => 0,
-                Artifact::Armor => 1,
-                Artifact::IronWeapon => 3,
-                _ => 2,
+                Artifact::Shield => Some(0),
+                Artifact::Armor => Some(1),
+                Artifact::BronzeWeapon => Some(2),
+                Artifact::IronWeapon => Some(3),
+                // Copper is counted with the other metals (see `mining::Tally`).
+                _ => None,
             };
-            world.stats.heavy_built[k] += 1;
+            if let Some(k) = k {
+                world.stats.heavy_built[k] += 1;
+            }
             if let Some(payer) = payer {
                 let index = usize::from(recipient != payer);
                 world.stats.heavy_commissions[index] += 1;

@@ -32,6 +32,7 @@ pub mod life;
 pub mod live;
 pub mod marriage;
 pub mod maths;
+pub mod mining;
 pub mod names;
 pub mod network;
 pub mod outcasts;

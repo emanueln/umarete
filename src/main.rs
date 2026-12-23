@@ -132,6 +132,11 @@ struct Cli {
     /// are none either.
     #[arg(long)]
     no_guilds: bool,
+    /// Metal takes no ore or charcoal, coins are struck from food put by, and there
+    /// is no salt, no copper and nobody down a mine. Without terrain, fire or wild
+    /// food that runs out there is none of it either.
+    #[arg(long)]
+    no_mining: bool,
     /// The land is a flat grid of squares, without seas, rivers, mountains or
     /// boats.
     #[arg(long)]
@@ -249,6 +254,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         specialists: !cli.no_specialists,
         terrain: !cli.no_terrain,
         guilds: !cli.no_guilds && !cli.no_trade && !cli.no_camps,
+        mining: !cli.no_mining,
         turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
     }
 }
@@ -384,6 +390,12 @@ mod tests {
         let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).guilds;
         assert!(on(&[]) && on(&["--no-bandits"]) && on(&["--no-urbanisation"]));
         assert!(!on(&["--no-guilds"]) && !on(&["--no-trade"]) && !on(&["--no-camps"]));
+    }
+
+    #[test]
+    fn mining_can_be_switched_off() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).mining;
+        assert!(on(&[]) && on(&["--no-guilds"]) && !on(&["--no-mining"]));
     }
 
     #[test]

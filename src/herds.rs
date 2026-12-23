@@ -457,7 +457,7 @@ fn tend(world: &mut World, adults: &[SimId]) {
     let sent = (asked / held.max(0.01)).min(MAX_HERD_TIME);
     for &a in &workers {
         let s = world.sim_mut(a);
-        s.herding = sent.min(MAX_AWAY - s.farming).max(0.0) * (1.0 - s.service);
+        s.herding = sent.min(MAX_AWAY - s.farming - s.mining).max(0.0) * (1.0 - s.service);
         asked -= s.herding * s.spare_time();
     }
     let hands: f32 = adults.iter().map(|&a| world.sim(a).home_time()).sum();
@@ -466,7 +466,7 @@ fn tend(world: &mut World, adults: &[SimId]) {
     let shares = skills::shares(world, adults, skills::HERDING);
     for (&a, share) in adults.iter().zip(shares) {
         let s = world.sim_mut(a);
-        s.herding = (time * share).min(MAX_HERD_TIME).min(MAX_AWAY - s.farming) * (1.0 - s.service);
+        s.herding = (time * share).min(MAX_HERD_TIME).min(MAX_AWAY - s.farming - s.mining).max(0.0) * (1.0 - s.service);
     }
     let care = care(world, adults);
     let camp = world.sim(head).camp;

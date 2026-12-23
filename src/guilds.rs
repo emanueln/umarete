@@ -29,6 +29,7 @@ use crate::food;
 use crate::genes::Trait;
 use crate::intertribal;
 use crate::marriage;
+use crate::mining;
 use crate::sim::{Sim, SimId};
 use crate::skills;
 use crate::social;
@@ -103,7 +104,7 @@ const STRIKE_SHAME: f32 = 1.0;
 /// who lives in a different tribe.
 const LETTERS: f64 = 0.03;
 /// What the people of an order teach each other.
-const SHARED: [Tech; 6] = [Tech::Writing, Tech::Calendar, Tech::Physic, Tech::Masonry, Tech::BronzeWeapon, Tech::Ironworking];
+const SHARED: [Tech; 7] = [Tech::Writing, Tech::Calendar, Tech::Physic, Tech::Masonry, Tech::BronzeWeapon, Tech::Ironworking, Tech::Copperworking];
 
 /// Coin it takes to found a merchant house, others it takes, and the share of
 /// their own coin that people put into one.
@@ -288,6 +289,14 @@ pub fn slave_index(world: &World, holder: SimId) -> f32 {
 /// eat put some of it into coin. It is spent on metal and on those who dig, smelt
 /// and strike it, and the coin is worth what it cost.
 fn mint(world: &mut World, adults: &[SimId]) {
+    if mining::on(world) {
+        // Where metal comes out of the ground, there are no coins without it.
+        let spare = |world: &World, id: SimId| {
+            let store = world.sim(id).store;
+            if store < MINT_LEAST { 0.0 } else { (store - RESERVE * writing::need_of_all(world, id)).max(0.0) }
+        };
+        return mining::mint(world, adults, MOST_HOARD, spare);
+    }
     for &id in adults {
         let s = world.sim(id);
         if s.store < MINT_LEAST || s.coin >= MOST_HOARD || s.starvation > 0.0 || s.is_bound(world.month) {
@@ -1375,7 +1384,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // From before there were any coins or guilds.
         for (seed, was) in [(2, 2117373659), (5, 4031468315)] {
-            let cfg = Config { years: 40, farming_tribes: 4, guilds: false, ..Config::default() };
+            let cfg = Config { years: 40, farming_tribes: 4, guilds: false, mining: false, ..Config::default() };
             let untouched = World::new(cfg.clone(), seed).guild_rng;
             let mut w = World::new(cfg, seed);
             w.run();
@@ -1399,7 +1408,7 @@ mod tests {
     #[test]
     fn a_whole_world_strikes_coins_and_loses_none() {
         let run = || {
-            let mut w = World::new(Config { years: 40, farming_tribes: 4, ..Config::default() }, 54);
+            let mut w = World::new(Config { years: 40, farming_tribes: 4, mining: false, ..Config::default() }, 54);
             while w.month < 40 * 12 {
                 w.step();
                 for (g, guild) in w.guilds.iter().enumerate() {
@@ -1652,6 +1661,40 @@ mod tests {
             market_month(&mut w);
         }
         assert_eq!(w.stats.guilds.arbitrage_trips, 0);
+    }
+
+    #[test]
+    fn a_merchant_house_brings_tin_to_those_who_make_bronze() {
+        let run = |bronze: bool| {
+            let (mut w, a, b) = world(12);
+            // Plain ground, but in a world where metal takes ore.
+            w.cfg.terrain = true;
+            teach(&mut w, a[0], &[Tech::Coinage]);
+            teach(&mut w, b[0], &[Tech::Coinage]);
+            if bronze {
+                teach(&mut w, b[0], &[Tech::BronzeWeapon]);
+            }
+            w.shift_relation(w.tribes[0].id, w.tribes[1].id, 0.5);
+            let tin = mining::Deposit::Tin as usize;
+            let g = guild(&mut w, 0, GuildKind::Merchant, &a[3..6]);
+            w.guilds[g].coffer = 12.0;
+            // Neighbours mostly sell each other tin without any house, until they
+            // stay at home for a month.
+            for _ in 0..600 {
+                (w.tribes[0].resources[tin], w.tribes[1].resources[tin]) = (5.0, 0.0);
+                w.sim_mut(b[1]).coin = 30.0;
+                let before = coin(&w);
+                market_month(&mut w);
+                assert!(close(coin(&w), before));
+                if w.stats.guilds.arbitrage_trips > 0 {
+                    break;
+                }
+            }
+            (w.stats.guilds.arbitrage_trips, w.tribes[1].resources[tin], w.stats.guilds.arbitrage_profit)
+        };
+        let (trips, tin, profit) = run(true);
+        assert!(trips > 0 && tin > 0.0 && profit > 0.0, "{trips} {tin} {profit}");
+        assert_eq!(run(false), (0, 0.0, 0.0), "who would buy it?");
     }
 
     #[test]

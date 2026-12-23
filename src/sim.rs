@@ -54,10 +54,11 @@ pub enum DeathCause {
     PoorFood,
     Sickness,
     Epidemic,
+    MineAccident,
 }
 
 impl DeathCause {
-    pub const COUNT: usize = 13;
+    pub const COUNT: usize = 14;
     pub const ALL: [DeathCause; DeathCause::COUNT] = [
         DeathCause::Starvation,
         DeathCause::ChildhoodStarvation,
@@ -72,6 +73,7 @@ impl DeathCause {
         DeathCause::PoorFood,
         DeathCause::Sickness,
         DeathCause::Epidemic,
+        DeathCause::MineAccident,
     ];
 
     pub fn label(self) -> &'static str {
@@ -89,6 +91,7 @@ impl DeathCause {
             DeathCause::PoorFood => "Small children weakened by poor food",
             DeathCause::Sickness => "Deaths of everyday sickness",
             DeathCause::Epidemic => "Deaths in epidemics",
+            DeathCause::MineAccident => "Killed in mine collapses",
         }
     }
 }
@@ -225,6 +228,10 @@ pub struct Sim {
     pub farming: f32,
     /// Share of this month spent looking after a herd (see `herds`).
     pub herding: f32,
+    /// Share of this month spent down a mine or at the salt pans, and until when
+    /// that weighs on someone who is made to (see `mining`).
+    pub mining: f32,
+    pub mined_until: u32,
     /// Share of this month left free after foraging and farming (see `rest`).
     pub free_time: f32,
     /// How good they are at each kind of work, 0..1 (see `skills`; for fighting, `rest`).
@@ -330,9 +337,9 @@ impl Sim {
         }
     }
 
-    /// Share of this month taken up by fields and herds, or a specialist's work.
+    /// Share of this month taken up by fields, herds and mines, or a specialist's work.
     pub fn away(&self) -> f32 {
-        self.farming + self.herding + self.service
+        self.farming + self.herding + self.service + self.mining
     }
 
     /// Share of an adult's full working month this sim can forage: less for
@@ -359,9 +366,9 @@ impl Sim {
         self.labour * if self.tinkering { 1.0 - tech::TINKER_TIME } else { 1.0 }
     }
 
-    /// The part of that time a specialist's work leaves for fields and herds.
+    /// The part of that time a specialist's work, or a mine, leaves for fields and herds.
     pub fn home_time(&self) -> f32 {
-        self.spare_time() * (1.0 - self.service)
+        self.spare_time() * (1.0 - self.service) * (1.0 - self.mining)
     }
 
     /// Physical condition multiplier: grows through childhood, peaks, then declines.
@@ -507,6 +514,8 @@ mod tests {
             tinkering: false,
             farming: 0.0,
             herding: 0.0,
+            mining: 0.0,
+            mined_until: 0,
             free_time: 0.0,
             skills: [0.0; crate::skills::COUNT],
             made: 0,
@@ -631,6 +640,8 @@ mod tests {
             tinkering: false,
             farming: 0.0,
             herding: 0.0,
+            mining: 0.0,
+            mined_until: 0,
             free_time: 0.0,
             skills: [0.0; crate::skills::COUNT],
             made: 0,

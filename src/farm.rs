@@ -24,6 +24,7 @@ use crate::food;
 use crate::herds;
 use crate::land::{Land, Terrain};
 use crate::marriage;
+use crate::mining;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
 use crate::tech::{self, Artifact, Tech};
@@ -1080,14 +1081,14 @@ fn work(world: &mut World, adults: &[SimId]) {
     let sent = (asked / held.max(0.01)).min(MAX_FIELD_TIME);
     for &a in &workers {
         let s = world.sim_mut(a);
-        s.farming = sent * (1.0 - s.service);
+        s.farming = sent * (1.0 - s.service) * (1.0 - s.mining);
     }
     let done = if workers.is_empty() { 0.0 } else { sent * held };
     let time = ((asked - done).max(0.0) / hands.max(0.01)).min(MAX_FIELD_TIME);
     let shares = skills::shares(world, adults, skills::FARMING);
     for (&a, share) in adults.iter().zip(shares) {
         let s = world.sim_mut(a);
-        s.farming = (time * share).min(MAX_FIELD_TIME) * (1.0 - s.service);
+        s.farming = (time * share).min(MAX_FIELD_TIME) * (1.0 - s.service) * (1.0 - s.mining);
     }
     learn_by_doing(world, adults);
     for t in [Tech::Cultivation, Tech::Granary] {
@@ -1144,15 +1145,17 @@ fn learn_by_doing(world: &mut World, adults: &[SimId]) {
 }
 
 /// Share of a household's grain lost each month: little if one of them knows
-/// how to build a granary, less if one makes pots to seal it in, and less in a
-/// village or town, where stores are better built and watched.
-fn grain_spoilage(world: &World, adults: &[SimId]) -> f32 {
+/// how to build a granary, less if one makes pots to seal it in, less if the tribe
+/// has salt to keep the damp and the weevils out, and less in a village or town,
+/// where stores are better built and watched.
+pub(crate) fn grain_spoilage(world: &World, adults: &[SimId]) -> f32 {
     let lost = if adults.iter().any(|&a| tech::knows(world.sim(a).knows, Tech::Granary)) {
         GRANARY_SPOILAGE.min(world.cfg.spoilage)
     } else {
         world.cfg.spoilage
     };
     let lost = if tech::any_masters(world, adults, Tech::Pottery) { lost * (1.0 - tech::POTTERY_SAVES) } else { lost };
+    let lost = if world.tribe.salted { lost * mining::SALTED_SPOILAGE } else { lost };
     adults.first().map_or(lost, |&a| lost * urban::grain_loss(world, world.sim(a).camp))
 }
 

@@ -15,7 +15,7 @@ use crate::ancestors;
 use crate::belief;
 use crate::culture::{self, Customs};
 use crate::{bandits, bosses, crews, outcasts, specialists, tribute, turf, warbands, writing};
-use crate::{exchange, farm, herds, life, marriage, politics};
+use crate::{exchange, farm, herds, life, marriage, mining, politics};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social::{self, Factions};
 use crate::tech::{self, Artifact};
@@ -1041,7 +1041,7 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
                 belief::taken(world, a, b, cell);
                 tribute::share_spoils(world, b, &levied, party.len());
                 if warband.is_some() && world.sim(leader).alive {
-                    field_plunder(world, b, cell, leader, &party);
+                    field_plunder(world, (a, b), cell, leader, &party);
                 }
                 let taken = if world.cfg.bondage && world.sim(leader).alive {
                     bondage::field_captives(world, a, b, &defenders, leader, &party, warband.is_some())
@@ -1201,6 +1201,7 @@ pub(crate) fn plunder(world: &mut World, a: usize, b: usize, target: Option<usiz
     let raiders = party.iter().filter(|&&id| world.sim(id).alive).count();
     let victims = in_camp(world, b, target);
     carry_off(world, &victims, leader, party, LOOT_SHARE, LOOT_PER_RAIDER);
+    mining::loot(world, (b, a), raiders, LOOT_SHARE);
 
     let driven = herds::plunder(world, &victims, party, leader, LOOT_SHARE);
     let goods = strip_goods(world, &victims);
@@ -1302,12 +1303,14 @@ fn carry_off(world: &mut World, victims: &[SimId], leader: SimId, party: &[SimId
 }
 
 /// A warband that won ground takes what it can from the camp nearest to it.
-fn field_plunder(world: &mut World, b: usize, cell: usize, leader: SimId, party: &[SimId]) {
+fn field_plunder(world: &mut World, (a, b): (usize, usize), cell: usize, leader: SimId, party: &[SimId]) {
     let camps = world.tribe_population(&world.tribes[b]).map(|s| s.camp).filter(|&c| c != camp::NO_CAMP);
     let nearest = camps.map(|c| (camp::distance(world, cell, c), c)).min().filter(|x| x.0 <= camp::FIELD_REACH);
     if let Some((_, at)) = nearest {
         let victims = in_camp(world, b, Some(at));
         carry_off(world, &victims, leader, party, FIELD_SHARE, FIELD_CARRY);
+        let raiders = party.iter().filter(|&&id| world.sim(id).alive).count();
+        mining::loot(world, (b, a), raiders, FIELD_SHARE);
     }
 }
 
@@ -1552,6 +1555,7 @@ pub(crate) fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, pa
 
     let spoken = world.tribes[b].language.clone();
     tongue::remember(world, &spoken);
+    mining::take_all(world, b, a, true);
     let members = std::mem::take(&mut world.tribes[b].members);
     warbands::conquered(world, &members);
     guilds::conquered(world, &members);
@@ -1829,6 +1833,7 @@ pub(crate) fn move_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
             r.3 = r.3.or(Some(month));
         }
     }
+    mining::take_all(world, a, b, false);
     let members = std::mem::take(&mut world.tribes[a].members);
     for &id in &members {
         let s = world.sim(id);

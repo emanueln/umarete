@@ -386,6 +386,10 @@ pub struct Land {
     /// settlement is (see `urban`).
     pub sanitation: Vec<f32>,
     pub(crate) drained: Vec<bool>,
+    /// What lies in the ground, and the parcels charcoal burners have stripped
+    /// that have yet to grow back (see `mining`).
+    pub mines: Vec<crate::mining::Mine>,
+    pub stripped: Vec<bool>,
     pub tier: Vec<urban::Tier>,
     /// How far each parcel has a water mill, 0 to 1, whether it has been counted
     /// as built, and whether anyone saw to it this month (see `urban`).
@@ -463,6 +467,8 @@ impl Land {
             filth: vec![0.0; n],
             sanitation: vec![0.0; n],
             drained: vec![false; n],
+            mines: Vec::new(),
+            stripped: vec![false; n],
             tier: vec![urban::Tier::Camp; n],
             mill: vec![0.0; n],
             milled: vec![false; n],

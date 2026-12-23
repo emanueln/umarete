@@ -16,6 +16,7 @@ use crate::camp;
 use crate::culture;
 use crate::farm;
 use crate::genes::Trait;
+use crate::mining;
 use crate::intertribal::{defence, main_camp, relatedness_by_id};
 use crate::sim::{Sim, SimId};
 use crate::social;
@@ -573,14 +574,14 @@ fn lost(world: &World, tribe: &Tribe) -> f32 {
 
 /// A few of tribe `b` carry its tribute to the chief of `l`. Returns how much of
 /// it gets past whoever lies in wait.
-fn convoy(world: &mut World, b: usize, l: usize, chief: SimId, share: f32) -> f32 {
-    let Some(from) = main_camp(world, b) else { return 1.0 };
+fn convoy(world: &mut World, b: usize, l: usize, chief: SimId, share: f32) -> (f32, Option<u32>) {
+    let Some(from) = main_camp(world, b) else { return (1.0, None) };
     let food = share * world.tribes[b].members.iter().map(|&id| world.sim(id).store + world.sim(id).grain).sum::<f32>();
     let porters = trade::porters(world, b, from, food, None);
     let to = world.sim(chief).camp;
     let passage = trade::escort_shipment(world, b, l, from, to, &porters, food, trade::Cargo::Tribute);
     trade::meet(world, &porters, chief);
-    passage.kept
+    (passage.kept, passage.robbed_by)
 }
 
 /// A tributary sends part of what every store and granary holds to the
@@ -593,7 +594,9 @@ pub(crate) fn pay(world: &mut World, b: usize, l: usize) {
         return;
     }
     let arrives = 1.0 - lost(world, &world.tribes[b]);
-    let arrives = if trade::on(world) { arrives * convoy(world, b, l, chief, share) } else { arrives };
+    let (kept, robbed_by) = if trade::on(world) { convoy(world, b, l, chief, share) } else { (1.0, None) };
+    let arrives = arrives * kept;
+    mining::pay_tribute(world, (b, l), share, kept, robbed_by);
     let mut sent = 0.0;
     for id in world.tribes[b].members.clone() {
         let s = world.sim_mut(id);

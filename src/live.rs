@@ -82,7 +82,10 @@ fn tribe(world: &World, t: &Tribe) -> String {
     // is meant for a few and has a master.
     let known = Tech::ALL.into_iter().filter(|&k| {
         let n = adults.iter().filter(|s| tech::knows(s.knows, k)).count();
-        (k != Tech::Coinage || world.cfg.guilds) && (5 * n >= adults.len().max(1) || k.is_learned() && n > 0)
+        // Without mining nobody has ore or salt to work.
+        (k != Tech::Coinage || world.cfg.guilds)
+            && (world.cfg.mining || !matches!(k, Tech::Copperworking | Tech::Saltmaking))
+            && (5 * n >= adults.len().max(1) || k.is_learned() && n > 0)
     });
     let branch = world.lineage.iter().find(|b| b.id == t.id);
     let root = world.root_of(world.known_tribe(t.id)).unwrap_or(0);
@@ -133,7 +136,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let tongue = if world.cfg.tongues { names::family_name_of(t.language.family) } else { "" };
     let tongues = minority_tongues(world, t.language.family, &people);
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"resources\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -167,8 +170,26 @@ fn tribe(world: &World, t: &Tribe) -> String {
         camps(world, t),
         shown_markets(world).iter().filter(|m| world.land.owner[m.cell] == t.id).count(),
         shown_roads(world).filter(|&(c, _)| world.land.owner[c] == t.id).count(),
-        or_null(shown_hideout(world, t).map(|h| format!("[{},{:.0},{},{}]", h.cell, h.takings, h.ambushes, h.tolls)))
+        or_null(shown_hideout(world, t).map(|h| format!("[{},{:.0},{},{}]", h.cell, h.takings, h.ambushes, h.tolls))),
+        // Ore and salt put by, as `[copper, tin, iron, silver, salt]`.
+        list(t.resources.iter().filter(|_| world.cfg.mining), |r| format!("{r:.1}"))
     )
+}
+
+/// The deposits as `[parcel, kind (as `Deposit` is numbered), opened, exhausted,
+/// % of the reserves left, miners, bound, in rock, depth in metres]`.
+fn mines(world: &World) -> String {
+    if !world.cfg.mining || world.land.mines.is_empty() {
+        return "[]".into();
+    }
+    list(world.land.mines.iter(), |m| {
+        // Rounded up, so that only an empty one reads as empty.
+        let left = (100.0 * m.reserves / m.initial.max(f32::EPSILON)).ceil().clamp(0.0, 100.0);
+        format!(
+            "[{},{},{},{},{left:.0},{},{},{},{:.1}]",
+            m.cell, m.kind as u8, m.opened.is_some() as u8, m.exhausted as u8, m.miners, m.slaves, m.rock as u8, m.depth
+        )
+    })
 }
 
 /// The parcels trodden into a track or a road, and how worn each is.
@@ -382,7 +403,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
     let cells = 0..world.land.len();
     let groves = cells.clone().filter(|&c| world.cfg.belief && world.land.sacred[c].is_some());
     format!(
-        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"events\":{},\"years\":{}}}",
+        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"mines\":{},\"events\":{},\"years\":{}}}",
         world.seed,
         world.month,
         world.fingerprint(),
@@ -405,6 +426,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         markets(world),
         hideouts(world),
         ambushes(world),
+        mines(world),
         list(world.chronicle.iter().skip(events), |e| {
             let kind = KINDS.iter().position(|&k| k == e.kind).expect("listed");
             // A battle as `[aim, from, at, against, won, fallen]`.
@@ -730,14 +752,38 @@ mod tests {
             if enabled {
                 let size = w.tribe_population(&w.tribes[0]).count();
                 let leader = or_null(outcasts::head(&w, 0).map(|s| text(&w.sim(s).name)));
-                assert!(shown.ends_with(",\"markets\":1,\"roads\":2,\"hideout\":[1,7,2,3]}"), "{shown}");
+                assert!(shown.contains(",\"markets\":1,\"roads\":2,\"hideout\":[1,7,2,3],"), "{shown}");
                 let told = format!(
                     "\"roads\":[[0,1,0.20],[1,2,0.90]],\"routes\":[[0,1,1,{id},2,3.0]],\"markets\":[[1,{id},9,4,2.5]],\"hideouts\":[[{id},{name},{leader},1,{size},7,2,3,false]],\"ambushes\":[[{month},1,{name},{name},false,true,1.5,1]],"
                 );
                 assert!(v.contains(&told), "{v}");
             } else {
-                assert!(shown.ends_with(",\"markets\":0,\"roads\":0,\"hideout\":null}"), "{shown}");
+                assert!(shown.contains(",\"markets\":0,\"roads\":0,\"hideout\":null,"), "{shown}");
                 assert!(v.contains("\"roads\":[],\"routes\":[],\"markets\":[],\"hideouts\":[],\"ambushes\":[],"), "{v}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_view_tells_of_mines_only_when_enabled() {
+        for mining in [true, false] {
+            let mut w = World::new(Config { mining, ..Config::default() }, 3);
+            w.sims.iter_mut().for_each(|s| s.knows = tech::with(&[Tech::Copperworking, Tech::Saltmaking]));
+            w.tribes[0].resources = [1.26, 0.0, 0.0, 0.0, 3.0];
+            if let Some(m) = w.land.mines.first_mut() {
+                (m.opened, m.reserves, m.depth, m.miners, m.slaves) = (Some(0), m.reserves / 2.0, 4.25, 2, 1);
+            }
+            let (v, shown) = (view(&w, 0, 0), tribe(&w, &w.tribes[0]));
+            let knows = shown.contains("\"copperworking\"") && shown.contains("\"saltmaking\"");
+            assert_eq!(knows, mining, "{shown}");
+            if mining {
+                let m = &w.land.mines[0];
+                let told = format!("\"mines\":[[{},{},1,0,50,2,1,{},4.2],", m.cell, m.kind as u8, m.rock as u8);
+                assert!(v.contains(&told), "{v}");
+                assert!(shown.ends_with(",\"resources\":[1.3,0.0,0.0,0.0,3.0]}"), "{shown}");
+            } else {
+                assert!(v.contains("\"mines\":[],"), "{v}");
+                assert!(shown.ends_with(",\"resources\":[]}"), "{shown}");
             }
         }
     }

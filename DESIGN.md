@@ -1385,11 +1385,13 @@ wives nor his limit on them (see Bondage).
 
 ## Technology
 
-Techniques are known by individuals, not tribes. There are 29: nine at
+Techniques are known by individuals, not tribes. There are 31: nine at
 the hunter-gatherer level, two that make farming possible, animal husbandry, three heavy war
 crafts built over months of free time, camp fortifications, writing,
-sanitation, boats, coinage and nine advanced techniques that build on these. Boats
-and the water mill exist only on a terrain map, and coinage only with guilds on.
+sanitation, boats, coinage, copperworking, saltmaking and nine advanced
+techniques that build on these. Boats and the water mill exist only on a terrain
+map, coinage only with guilds on, and copperworking and saltmaking only with
+mining on (see Mining, metallurgy and salt).
 
 Knowing a technique is the skill to make and use its products, not the thing
 itself. The spear-thrower, bow, nets, grinding stone and sewn clothing must
@@ -1433,10 +1435,14 @@ from the land itself.
 | ironworking | bronze weapon, controlled fire | Learned craft. Iron weapons, heavy war gear (5.0 months free time, 1.9 food): +75% combat power while held, by anyone. Those who know it craft and do heavy work 25% faster; with one grown ironworker in the tribe every household can clear 3 new plots a year instead of 2 |
 | boats | | Crosses straits of 1 or 2 parcels once enough of the tribe knows it, and goes faster along rivers. Worked out only on a coast (3x as likely) or by a river (see Terrain, hex map and rivers) |
 | water mill | wheel, grinding stone | Advanced, not a learned craft; 1.5x as likely to be worked out by someone camped on a river. A mill built on a riverbank saves field labour and adds grain (see Terrain, hex map and rivers) |
-| coinage | | Coins to pay with. Worked out only in a tribe with a market, sooner with writing and metalwork (see Coinage, guilds and merchant houses) |
+| coinage | | Coins to pay with. Worked out only in a tribe with a market, sooner with writing, metalwork and silver or copper in hand (see Coinage, guilds and merchant houses) |
+| copperworking | grinding stone, controlled fire | Copper and tin can be mined, and silver. Copper weapons (`CopperWeapon`), heavy war gear (2.5 months free time, 0.9 food): +30% combat power while held, by anyone. Learned craft |
+| saltmaking | controlled fire | Salt can be dug or panned; salted food keeps (see Mining, metallurgy and salt) |
 
-An **iron weapon** replaces a bronze one: nobody gets the bonus of both, and
-someone who holds iron, or can get it, no longer has bronze made. Anyone can
+Metal weapons come in three grades. An **iron weapon** replaces a bronze one,
+and either replaces a copper one: nobody gets the bonus of two, and someone who
+holds a better metal, or can get it, no longer has a worse one made. With mining
+on, each also takes ore and charcoal (see Mining, metallurgy and salt). Anyone can
 wield a metal weapon, however little they know of smelting, but only someone who
 knows the craft can forge one: for themself, or on commission, so a blade is
 ordered only where there is a smith to turn to. Other gear still takes knowing
@@ -1453,8 +1459,8 @@ barter and deal with strangers.
 
 ### Learned crafts
 
-Six techniques are **learned**: writing, calendar, physic, bronze weapon,
-ironworking and masonry (`Tech::is_learned`). A few in each tribe master them,
+Seven techniques are **learned**: writing, calendar, physic, copperworking,
+bronze weapon, ironworking and masonry (`Tech::is_learned`). A few in each tribe master them,
 and a war or a plague that kills those few takes the craft with it.
 
 They are **not picked up casually**: neither adult-to-adult teaching nor parents
@@ -1467,7 +1473,7 @@ teaching children passes them on. They are handed down by **apprenticeship**:
   | craft | masters aimed for |
   | --- | --- |
   | writing | 2 + scribes + priests + titled plots / 50 + markets / 2, but at most 6% of its adults (rounded), or 2 if that is more |
-  | bronze weapon, ironworking | 2 + smiths |
+  | copperworking, bronze weapon, ironworking | 2 + smiths |
   | masonry | 2 + villages and towns on its land |
   | physic | 2 + priests + adults / 80 |
   | calendar | 2 + priests + scribes |
@@ -1487,7 +1493,7 @@ teaching children passes them on. They are handed down by **apprenticeship**:
   have the prerequisites, and is the one who scores highest: `2.5 × rank + 2 ×
   intelligence / 100`, plus 3 for the master's own child, 1.5 for the elite (the
   chief, the chief's close kin, heads of networks), 3 for one who already lives
-  by the trade (smiths for bronze, ironworking and masonry; scribes and priests
+  by the trade (smiths for copper, bronze, ironworking and masonry; scribes and priests
   for writing and the calendar; priests for physic), 1 for living in the chief's camp (writing and calendar only),
   and 0.5 under age 25 or 0.25 under 30.
 - The lesson takes with a chance of `0.35 + 0.55 × intelligence / 100`. The
@@ -1500,7 +1506,7 @@ only while that tribe has fewer than its target of masters.
 
 **The few serve everyone**, so a tribe needs no mass literacy or metallurgy:
 
-- anyone can wield a bronze or iron weapon a smith has made, or commission one;
+- anyone can wield a metal weapon a smith has made, or commission one;
 - a single grown master of the calendar, ironworking or masonry serves the whole
   tribe: when to sow, iron axes for clearing, and directing the building;
 - a chief whose records are below 0.5 takes on a scribe ahead of other hires (see
@@ -1508,7 +1514,7 @@ only while that tribe has fewer than its target of masters.
 - with `--no-specialists`, three literate adults keep records as well as anyone
   (see Writing and property).
 
-`--no-castes` lifts all of this: the six spread like any other technique, and the
+`--no-castes` lifts all of this: the seven spread like any other technique, and the
 tribe-wide service, the scribe priority and the three-writer rule go with it.
 Metal weapons can still be wielded by anyone.
 
@@ -1568,9 +1574,9 @@ How easy a technique is roughly follows when people really came to it:
 | 4 | smoking and drying; controlled fire |
 | 3 | herbal medicine; grinding stone; sewn clothing |
 | 2 | spear-thrower; granaries |
-| 1.5 | shield; nets |
+| 1.5 | shield; nets; saltmaking |
 | 1.2 | pottery |
-| 1 | fortifications; bow |
+| 1 | fortifications; bow; copperworking |
 | 0.8 | sanitation (in a settlement only); irrigation; wheel; masonry |
 | 0.7 | writing (in a chiefdom only) |
 | 0.6 | plow; calendar; physic |
@@ -1859,7 +1865,8 @@ first repays your debts to your network, then goes into your **network's store**
 kept by its head. If you follow no one and lead no one, you keep your own. The
 tribe has no store apart from these: the chief's store is the tribe's, and
 tribute goes into it. Someone who joins a
-network brings their food along. Stores spoil at `--spoilage` per month.
+network brings their food along. Stores spoil at `--spoilage` per month, half as
+fast in a month the tribe has salt enough (see Mining, metallurgy and salt).
 
 ## Patronage and factions
 
@@ -2551,6 +2558,10 @@ cultivation, granaries and husbandry from those they work beside (3% a month, as
 family does). The bound also do what foraging is needed before their holder's
 people do.
 
+Where their holder is the chief or rich and the tribe has a mine to work, they
+are sent down it before anything else, for half the month (see Mining, metallurgy
+and salt). Slaves and convicts go before debtors, and some die there.
+
 They are then kept at **public works** with 80% of their free time: the camp's
 walls (if the holder or the chief knows fortification, and war preparation is
 on), the tribe's monument, whatever they believe, and the drains (if the holder
@@ -2563,7 +2574,7 @@ mother is held there too, or is dead or gone. Whoever a holder's store feeds run
 debt.
 
 A debt or fine (`owed`) is worked off at 0.3 food for each month of work in the
-fields, with the herds or at public works, plus 0.1 for a month's foraging where
+fields, with the herds, down a mine or at public works, plus 0.1 for a month's foraging where
 the network pools food, and by the dues paid where it doesn't. When it is paid,
 or after 120 months, they are free, and still the holder's client.
 
@@ -2602,7 +2613,7 @@ there is none. Time served counts on. If a holder is bound, they pass to whoever
 **Runaways.** Each month a bound adult tries to get away with a chance of 0.15%,
 plus 3% per unit of hunger, 0.4% times harshness, 1.5% while beaten and 0.5% if
 unwatched (the holder is out of reach, sitting out, or has less than 70% of their
-combat power). It is 0.3 times that for those working something off, 0.3 times for
+combat power), plus 0.8% for six months after being sent down a mine. It is 0.3 times that for those working something off, 0.3 times for
 the married, 0.05 times for anyone pregnant or with small children, and less for the loyal
 (`× (1.25 - 0.5 × loyalty/100)`). They get away with a chance of
 `0.7 - 0.35 × harshness`. If caught they are beaten, or where harshness is at
@@ -2614,7 +2625,8 @@ their people are neighbours; else into the wild as outcasts (under
 fit and they are at least 12% of its adults, or at least 6 where harshness is 0.6
 or more. The monthly chance is 0.3% times `0.4 + 1.6 × harshness`, times `1 + 3 ×
 their mean hunger`, times their share over 12% (at most 3), and higher without a
-chief (+0.5) or a war party (+0.3). All who are fit rise, whoever holds them.
+chief (+0.5) or a war party (+0.3). It is also multiplied by `1 + 1.5 ×` the
+share of the bound lately down a mine. All who are fit rise, whoever holds them.
 Their holders fight them, with the chief, fighters and the sworn (80% each) and
 other free adults by chance. Rebels count 1.25 times their strength. Losers die at
 20% and winners at 7%, except that where harshness is at least 0.6 and the rebels
@@ -3059,6 +3071,8 @@ difference (see Coinage, guilds and merchant houses). Nothing moves by itself: s
 back, the path wears into a road, and camps on roads become places to meet.
 Trade needs camps (`--no-trade` or `--no-camps` turns it off), and outcast bands
 take no part in barter. It draws from its own random stream (`World::trade_rng`).
+Ore, bullion and salt are bartered and robbed like other loads, and salt cuts what
+is lost on the way (see Mining, metallurgy and salt).
 On a terrain map the ground, rivers, bridges and boats change what a step costs
 and what is lost on it; the figures below are for flat, dry ground (see Terrain,
 hex map and rivers).
@@ -3166,7 +3180,8 @@ market, by an adult who doesn't know it, is not bound and has a food debt of -0.
 or lower (that much in reserve). The monthly chance is the chance of tinkering,
 times `9e-6 × (2 × mind)²` (mind is the mean of inventiveness and intelligence,
 ease 1.0), times the tribe's number of market camps, times 2.5 if one of its
-adults can write and 1.5 if one knows bronze weapons or ironworking. It takes up
+adults can write and 1.5 if one knows copperworking, bronze weapons or
+ironworking, times 3 if the tribe holds silver or 2 if only copper. It takes up
 the month (0.15 food of tinkering) only if something comes of it. After that it
 spreads like any ordinary technique. A tribe **uses coin** once one of its adults
 knows it.
@@ -3174,7 +3189,9 @@ knows it.
 `Sim::coin` is each sim's own money, counted in months of food. It doesn't spoil,
 weighs nothing and can't be eaten.
 
-- **Minting.** An adult of a coin-using tribe with a store of 6 or more, under 12
+- **Minting.** With mining on, coin is struck from silver and copper with
+  charcoal, and there is none without them (see Mining, metallurgy and salt).
+  Without it, an adult of a coin-using tribe with a store of 6 or more, under 12
   coin, not hungry and not bound, turns 10% of their store beyond 5 months' needs
   of everyone who lives off it into coin each month, up to 12 coin. The food is
   gone (it paid for the metal and the work).
@@ -3357,6 +3374,173 @@ year, only if some run has guilds on: `craft_guilds`, `scribal_orders`,
 `merchant_houses`, `guild_members`, `coin` (in purses and chests) and
 `coin_tribes` (tribes using coin).
 
+## Mining, metallurgy and salt
+
+Metal, coin and well-kept food come out of the ground. The code is in
+`src/mining.rs`. It needs a terrain map, controlled fire and wild food that runs
+out: with `--no-terrain`, `--no-fire`, `--no-depletion` or `--no-mining` there are
+no deposits, ore, charcoal or salt, copperworking and saltmaking are never worked
+out, and bronze, iron and coins take work and food alone. A run with
+`--no-mining` is the same as one from before mining existed. Mining draws its own
+random numbers (`World::mining_rng`).
+
+### Deposits
+
+| Deposit | How many | Where | Reserves | Dug in a full month |
+| --- | --- | --- | --- | --- |
+| copper | 10 to 14 | hills and mountains | 400 to 1400 | 0.25 |
+| tin | 3 to 5 | hills and mountains, all within 4 steps of each other if there is room | 200 to 800 | 0.15 |
+| iron | 12 to 16 | hills and mountains | 400 to 1400 | 0.25 |
+| silver | 3 to 5 | hills and mountains | 35 to 140 | 0.04 |
+| salt | 6 to 10 | desert, hills, and coasts other than mountains | 3000 to 9000 | 1.5 |
+
+The numbers are for the usual map of 324 parcels and scale with its size, at
+least one of each where there is ground for it. Salt on a flat coast is got from
+**pans**; everything else takes **shafts** through rock, which get 0.03 m deeper
+for each full month dug. Reserves are finite: a mine that has given up all it
+held is exhausted for good.
+
+Each tribe keeps a stock of the five (`Tribe::resources`). Who holds the parcel
+works it, if the tribe's adults know how: copperworking for copper and tin,
+copperworking or coinage for silver, ironworking for iron, saltmaking for salt.
+Outcasts don't dig.
+
+### Who goes down
+
+Each month, after camps move and before farming, a tribe works the mines it can,
+the one it is shortest of first. It wants:
+
+| Stock | Wanted, if a grown member knows the use |
+| --- | --- |
+| copper | 3 + 0.2 per adult (copperworking or bronze) |
+| tin | 1 + 0.06 per adult (bronze) |
+| iron | 3 + 0.2 per adult (ironworking) |
+| silver | 2 + 0.05 per adult (coinage) |
+| salt | a year's supply, 0.015 a head a month (always) |
+
+Free people dig towards 1.4 times that (to have some to sell), and never towards
+less than 2 + 0.02 per adult of any ore or salt, so a tribe mines even what only
+others can use. The bound are driven on to 2.5 times the free target. At most 6
+go to a mine, and only from camps within 3 steps.
+
+- **The bound go first**, for half of each month (see Bondage): those whose
+  holder is the chief or has 6 food or more put by, slaves and convicts ahead of
+  debtors. The month counts towards what they owe, at 0.3 food for a full month
+  of work.
+- **Free miners** fill what is left, for a quarter of the month, up to 8% of the
+  tribe's adults, the poorest first. Those with 6 food or more, the chief and
+  anyone tinkering stay away. The chief, or failing that the richest, pays each
+  0.35 food (in coin if they have it). Where nobody can pay, two go unpaid.
+
+Only adults under 50 who are fit can be sent: not specialists, concubines, anyone
+carrying a child, sitting out, beaten, ill or with a hunger of 0.6 or more. Time
+down the mine comes out of foraging, fields and herds.
+
+### Accidents
+
+Each worker in a shaft risks death: `0.0006 × time × (1 + depth / 20 m)`, where
+time is 0.25 for the free and, for the bound, 0.5 × 1.6 (they are sent where
+nobody else will go). A tribe with a grown mason shores up its shafts, and the
+risk is x0.65. When someone is killed, each of the others on the crew dies too
+with a chance of 0.2 (0.32 if bound). Salt pans have no roof. Deaths are counted
+as mine collapses, and a collapse that takes several is chronicled, as are the
+first opening of each mine and its exhaustion.
+
+For six months after a spell underground, someone bound is likelier to run, and a
+tribe's bound likelier to rise (see Bondage).
+
+### Charcoal and the forge
+
+Every metal weapon takes ore from the tribe's stock and charcoal from the woods
+around the camp where it is made:
+
+| Weapon | Ore | Charcoal | Work, food | Combat | Monthly wear |
+| --- | --- | --- | --- | --- | --- |
+| `CopperWeapon` | 1 copper | 0.03 | 2.5 months, 0.9 | x1.3 | 1/96 |
+| `BronzeWeapon` | 0.8 copper + 0.25 tin | 0.08 | 4 months, 1.5 | x1.5 | 1/180 |
+| `IronWeapon` | 1 iron | 0.20 | 5 months, 1.9 | x1.75 | 1/140, it rusts (1/180 without mining) |
+
+So the road runs from **copper** (one ore, little fuel) to **bronze** (copper and
+the much rarer tin, which most tribes must get from others) to **iron** (common
+ore, but a great deal of fuel). No ore or no wood, no weapon, and none is ordered.
+The ore and charcoal are spent when work on a weapon begins, or when one made to
+order for barter is handed over.
+
+Charcoal is measured in shares of a parcel's woods in full leaf; a forest gives
+1.5 times as much. It is cut on the camp's parcel and its neighbours, where the
+tribe's own or nobody's, forest first, never from sacred groves, and never below
+0.15 of the stock (`wild.stock[PLANTS]`). Those woods are also the wild plants
+people gather, so smelting costs food until they grow back. A parcel burned down
+to 0.3 or less counts as **stripped** until it is back to 0.5.
+
+### Working it out
+
+Those who live near the ore come to it sooner. A fed adult who has what it
+builds on makes an extra roll each month, their chance of tinkering times the
+usual chance of invention, multiplied by:
+
+| Technique | Its ore on its land or in stock | Within 2 steps of the tribe's land |
+| --- | --- | --- |
+| copperworking (copper) | x90 | x35 |
+| saltmaking (salt) | x60 | x20 |
+| controlled fire (copper) | x12 | x5 |
+| ironworking (iron) | x120 | |
+
+With copperworking or saltmaking known in the tribe, smoking is x15. With mining
+on, **bronze** is only worked out by this roll, and only in a tribe that already
+knows copperworking: x45, or x450 where it has copper, and 2.5 times that again
+with tin held or near. Its prerequisites are as in the table under Technology.
+
+### Coin from metal
+
+With mining on, coin is struck from silver and copper, not turned from food into
+thin air (see Coinage, guilds and merchant houses):
+
+- a measure of **silver** makes 8 coin and takes 0.06 charcoal; a measure of
+  **copper** makes only 1.5 (petty coin) and takes 0.02. All of it is the same
+  `Sim::coin`.
+- Silver is used first. Copper is struck only when there is no silver, or less
+  than 0.5 coin a head among the adults, and 40% of what the tribe wants is left
+  for the smiths.
+- The chief has up to 4 coin a month struck. Others with a store of 6 or more
+  have coin struck for them and pay the chief 0.5 food for each coin, spending at
+  most 10% of their spare store a month. Nobody goes past 12 coin, and no metal
+  or wood means no coin however much food there is.
+
+A tribe holding silver is three times as likely to think of coinage, one holding
+only copper twice.
+
+### Salt
+
+A tribe with enough salt for every head (0.015 each a month) uses it up and is
+**salted** that month; with less, none is used. Salted tribes lose half as much
+food and grain to spoilage, on top of granaries, pottery and smoking, and their
+barter and caravans lose only 0.65 as much on the road.
+
+### Trade, raids and tribute
+
+Ore, bullion and salt are physical stock, and what one tribe has the others must
+come and get:
+
+- **Barter.** A tribe is short of what it has less than 0.45 of its want of, and
+  sells what it has beyond half its want (at least 0.2). A lot is worth at most 4
+  food or half what the buyers have. Prices per measure, in food: copper 1.2,
+  tin 4, iron 1, silver 6, salt 2.5. The chief, or failing that whoever ranks
+  highest at the camp, sells it. Merchant houses buy at 0.8 of the price and sell
+  at 1.3. A smith makes metal to order only if the ore and charcoal are there.
+- **Robbery and war.** Bandits keep what they take from a load. Raiders carry off
+  half a tribe's stock, at most 2 measures each; a warband that wins a field takes
+  up to a fifth from the losers on the same terms. A conqueror gets it all.
+- **Tribute** includes the same share of the stock as of the stores. A band that
+  splits off takes its part by numbers, and a tribe that moves in with another
+  brings its own.
+
+The report gives each tribe its mines at work and its stock, and sums up the run
+in a `Mining:` line: what was opened, dug, traded, looted, forged, burned and
+minted, miner-months and deaths. `--csv` adds `active_mines`, `copper_mined`,
+`tin_mined`, `iron_mined`, `silver_mined`, `salt_mined` and `mine_deaths` if any
+run has mining on.
+
 ## Bandits and highwaymen
 
 Outcasts near a busy road find a spot between other people's lands and live off
@@ -3495,7 +3679,12 @@ its warbands: who leads each, how many, their cohesion, raids and battles won. A
 tribe's panel also has a **Bondage** row: its slaves, the concubines among them,
 and the indentured, who work off a debt or a fine (see Bondage). With tongues,
 it has a **Speaks** row for the tribe's language family and a **Minority
-tongues** row with each other tongue's share of its people (see Tongues). A
+tongues** row with each other tongue's share of its people (see Tongues). With mining on, each deposit is marked on its parcel: a small gem (a cluster of
+crystals for salt) while untouched, a badge with a pickaxe once opened, faded and
+crossed when worked out. Pointing at it or picking the parcel tells what it is,
+how much of its reserves is left, its depth and how many dig there, free and
+bound. A tribe's card tells of its opened mines and its stock of ore and salt, and
+the annals of mines opened, run dry and fallen in (see Mining, metallurgy and salt). A
 view only reads the world. A tribe's "Know how to" lists
 what at least a fifth of its adults know, and any learned craft that at least
 one adult knows. Raids, fights over land and

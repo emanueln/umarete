@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{ancestors, bandits, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, guilds, herds, intertribal, life, politics, specialists, tongue, trade, urban, warbands, wild, writing};
+use crate::{ancestors, bandits, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, guilds, herds, intertribal, life, mining, politics, specialists, tongue, trade, urban, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -35,6 +35,7 @@ const TONGUE_STREAM: u64 = 0x5eed_70e5;
 const TRADE_STREAM: u64 = 0x5eed_72ad;
 const TERRAIN_STREAM: u64 = 0x5eed_7e44;
 const GUILD_STREAM: u64 = 0x5eed_901d;
+const MINING_STREAM: u64 = 0x5eed_c0b7;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -143,6 +144,10 @@ pub struct Config {
     /// Whether coins can be invented, prices differ from market to market, and
     /// craftsmen, scribes and merchants band together (see `guilds`). Needs trade.
     pub guilds: bool,
+    /// Whether there is ore and salt in the ground, which metal, coins and a store
+    /// that keeps are made from, and what digging it takes (see `mining`). Needs
+    /// terrain, fire and wild food that runs out.
+    pub mining: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -213,6 +218,11 @@ pub struct Tribe {
     /// How complete and up to date the tribe's written records are, 0 to 1
     /// (see `writing`). Bands that split off start without any.
     pub records: f32,
+    /// Copper, tin, iron, silver and salt the tribe has put by, by
+    /// `mining::Deposit`; and whether it had salt enough for its food this month
+    /// (see `mining`).
+    pub resources: mining::Ores,
+    pub salted: bool,
     /// The tribe's own small language, which its names are made from.
     pub language: Language,
     /// The tribe's customs (see `culture`). A daughter tribe starts with the
@@ -281,6 +291,7 @@ impl Config {
             bandits: false,
             terrain: false,
             guilds: false,
+            mining: false,
         }
     }
 }
@@ -343,6 +354,7 @@ impl Default for Config {
             bandits: true,
             terrain: true,
             guilds: true,
+            mining: true,
         }
     }
 }
@@ -383,6 +395,8 @@ impl Tribe {
             rite_until: 0,
             rite_faith: belief::NO_FAITH,
             records: 0.0,
+            resources: mining::NO_ORE,
+            salted: false,
             language: Language::default(),
             customs: Default::default(),
             standing: Default::default(),
@@ -539,6 +553,15 @@ pub struct YearSnapshot {
     pub guild_members: u32,
     pub coin: f32,
     pub coin_tribes: u32,
+    /// Mines worked this month; ore and salt dug so far, and deaths in the
+    /// mines so far (see `mining`). All 0 without mining.
+    pub active_mines: u32,
+    pub copper_mined: f32,
+    pub tin_mined: f32,
+    pub iron_mined: f32,
+    pub silver_mined: f32,
+    pub salt_mined: f32,
+    pub mine_deaths: u32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -752,6 +775,7 @@ pub struct Stats {
     pub bandits: bandits::Tally,
     pub terrain: crate::terrain::Tally,
     pub guilds: guilds::Tally,
+    pub mining: mining::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -1125,6 +1149,8 @@ pub struct World {
     pub terrain_rng: ChaCha8Rng,
     /// And for working out coins, and everything guilds and merchants decide.
     pub guild_rng: ChaCha8Rng,
+    /// And for what lies in the ground, who learns to use it, and who dies getting it out.
+    pub mining_rng: ChaCha8Rng,
     /// Founding lines that have met across a strait.
     met_at_sea: Vec<(usize, usize)>,
     /// Where people met to barter this month, the stretches of road that were
@@ -1248,6 +1274,7 @@ impl World {
             trade_rng: ChaCha8Rng::seed_from_u64(seed ^ TRADE_STREAM),
             terrain_rng,
             guild_rng: ChaCha8Rng::seed_from_u64(seed ^ GUILD_STREAM),
+            mining_rng: ChaCha8Rng::seed_from_u64(seed ^ MINING_STREAM),
             met_at_sea: Vec::new(),
             markets: Vec::new(),
             recent_routes: Vec::new(),
@@ -1298,6 +1325,7 @@ impl World {
             work_recorded: (0.0, 0),
             cfg,
         };
+        mining::lay_down(&mut world);
         let starts = world.land.starting_parcels((world.cfg.founding_tribes.max(1) as usize).min(MAX_FOUNDING_TRIBES));
         let mut founding = Vec::new();
         for (t, &start) in starts.iter().enumerate() {
@@ -1647,6 +1675,8 @@ impl World {
             tinkering: false,
             farming: 0.0,
             herding: 0.0,
+            mining: 0.0,
+            mined_until: 0,
             free_time: 0.0,
             skills: crate::skills::at_first(self.cfg.skills, age),
             made: 0,
@@ -1834,6 +1864,7 @@ impl World {
         wild::regrow(&mut self.land);
         guard::survey(self);
         trade::dawn(self);
+        mining::dawn(self);
         for t in 0..self.tribes.len() {
             self.activate(t);
             for i in 0..self.tribe.members.len() {
@@ -1864,6 +1895,7 @@ impl World {
             violence::violence_stage(self);
             camp::camp_stage(self);
             wild::burn_stage(self);
+            mining::month(self);
             farm::farm_stage(self);
             herds::herd_stage(self);
             food::food_stage(self);
@@ -1944,6 +1976,7 @@ impl World {
             return;
         }
         self.record_branch(&tribe, Some(parent_id));
+        mining::share_out(self, parent, &mut tribe);
         ancestors::share(self, parent_id, tribe.id);
         let near: Vec<usize> = parent.map(|p| self.tribes[p].cells.clone()).unwrap_or_default();
         let outfit = parent.map_or(tech::outfit(self, &tribe), |p| tech::outfit(self, &self.tribes[p]));
@@ -2264,6 +2297,9 @@ impl World {
         let (bandit_bands, bandits_pop) = bands.fold((0, 0), |(b, p), n| (b + 1, p + n as u32));
         let ([craft_guilds, scribal_orders, merchant_houses], guild_members) = guilds::count(self);
         let (coin, coin_tribes) = guilds::money(self);
+        let active_mines = self.land.mines.iter().filter(|m| m.miners + m.slaves > 0).count() as u32;
+        let [copper_mined, tin_mined, iron_mined, silver_mined, salt_mined] = self.stats.mining.mined;
+        let mine_deaths = self.stats.mining.bound_deaths + self.stats.mining.free_deaths;
         let (mut area_km2, mut density_km2) = (0.0, 0.0);
         let (mut pop_island, mut pop_river, mut boat_adults, mut bridges, mut mills) = (0, 0, 0, 0, 0);
         if self.cfg.terrain {
@@ -2371,6 +2407,13 @@ impl World {
             guild_members,
             coin,
             coin_tribes,
+            active_mines,
+            copper_mined,
+            tin_mined,
+            iron_mined,
+            silver_mined,
+            salt_mined,
+            mine_deaths,
         });
         self.year_hunger = (0.0, 0.0);
     }
