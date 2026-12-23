@@ -20,6 +20,7 @@
 use crate::skills;
 use crate::brewing;
 use crate::camp;
+use crate::climate;
 use crate::culture;
 use crate::genes::Trait;
 use crate::guilds;
@@ -1121,13 +1122,13 @@ pub fn dressed_warmly(world: &World, tribe: &Tribe) -> bool {
 /// What a tribe has to go after new ground with.
 pub fn outfit(world: &World, tribe: &Tribe) -> Outfit {
     if !world.cfg.terrain {
-        return Outfit { boats: false, warm: true, farms: false };
+        return Outfit { boats: false, warm: true, farms: false, comfort: climate::sought(world, tribe) };
     }
     let adults = || world.tribe_population(tribe).filter(|s| s.is_adult());
     let tilling = adults().filter(|s| !s.fields.is_empty()).count();
     // Fields are in the name of whoever heads the household.
     let farms = tilling as f32 >= TILLING * adults().count().max(1) as f32;
-    Outfit { boats: sails(world, tribe), warm: dressed_warmly(world, tribe), farms }
+    Outfit { boats: sails(world, tribe), warm: dressed_warmly(world, tribe), farms, comfort: climate::sought(world, tribe) }
 }
 
 /// A hungry tinkerer may draw materials from their network head's store.

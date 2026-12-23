@@ -25,6 +25,7 @@ use crate::herds;
 use crate::land::{Land, Terrain};
 use crate::marriage;
 use crate::mining;
+use crate::physique;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
 use crate::tech::{self, Artifact, Tech};
@@ -1108,11 +1109,13 @@ fn work(world: &mut World, adults: &[SimId]) {
     if growing == 0 {
         return;
     }
-    let hands: f32 = adults.iter().map(|&a| world.sim(a).home_time()).sum();
+    // Those who can keep going get more done in the same time.
+    let time_of = |world: &World, a: SimId| world.sim(a).home_time() * physique::toil(world.sim(a));
+    let hands: f32 = adults.iter().map(|&a| time_of(world, a)).sum();
     let asked = growing as f32 * plot_labour(world, adults);
     // Those the household holds are sent to the fields first, and it does the rest.
     let workers = bondage::workers(world, head);
-    let held: f32 = workers.iter().map(|&a| world.sim(a).home_time()).sum();
+    let held: f32 = workers.iter().map(|&a| time_of(world, a)).sum();
     let sent = (asked / held.max(0.01)).min(MAX_FIELD_TIME);
     for &a in &workers {
         let s = world.sim_mut(a);
@@ -1130,7 +1133,7 @@ fn work(world: &mut World, adults: &[SimId]) {
         let known = adults.iter().any(|&a| tech::knows(world.sim(a).knows, t));
         bondage::learn(world, &workers, known, t, FIELD_LEARN);
     }
-    let given: Vec<(SimId, f32)> = adults.iter().chain(&workers).map(|&a| (a, world.sim(a).spare_time() * world.sim(a).farming)).collect();
+    let given: Vec<(SimId, f32)> = adults.iter().chain(&workers).map(|&a| (a, world.sim(a).spare_time() * world.sim(a).farming * physique::toil(world.sim(a)))).collect();
     let hours = if world.cfg.skills { given.iter().map(|g| g.1).sum() } else { time * hands + done };
     let care = (hours / asked).min(1.0) * skills::together(world, &given, skills::FARMING);
     let walks: Vec<f32> = world.sim(head).fields.iter().map(|f| camp::field_walk(world, f.cell)).collect();

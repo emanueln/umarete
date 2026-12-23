@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech;
 use crate::guard;
-use crate::{ancestors, bandits, belief, bondage, brewing, camp, court, crime, culture, diet, disease, dunning, exchange, farm, food, guilds, herds, intertribal, kidnap, life, mercenaries, mining, murder, nobility, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, culture, diet, disease, dunning, exchange, farm, food, guilds, herds, intertribal, kidnap, life, mercenaries, mining, murder, nobility, physique, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -40,6 +40,8 @@ const HORSES_STREAM: u64 = 0x5eed_4025;
 const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
+const CLIMATE_STREAM: u64 = 0x5eed_c01d;
+const PHYSIQUE_STREAM: u64 = 0x5eed_b0d7;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -196,6 +198,12 @@ pub struct Config {
     /// Whether people brew beer and drink it in taverns (see `taverns`). Comes to
     /// nothing without advanced techniques.
     pub brewing: bool,
+    /// Whether it is colder in the north and up in the mountains, and warmer in the
+    /// south, and people are made for one or the other (see `climate`).
+    pub climate: bool,
+    /// Whether people differ in how long they can keep going and how sparing their
+    /// bodies are with food, and heavy work takes more of it (see `physique`).
+    pub physique: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -285,6 +293,10 @@ pub struct Tribe {
     /// Mean kin preference (0..1) of the tribe's living adults. Cached at the
     /// start of the tribe's month for war customs.
     pub mean_kin_preference: f32,
+    /// How warm its land is on average, and what would suit its grown-ups best, in
+    /// degrees (see `climate`). Cached likewise.
+    pub warmth: f32,
+    pub comfort: f32,
 }
 
 impl Config {
@@ -354,23 +366,26 @@ impl Config {
             mercenaries: false,
             embezzlement: false,
             brewing: false,
+            climate: false,
+            physique: false,
         }
     }
 }
 
 impl Config {
     /// The usual world on a map of plain squares, which many tests lay out by hand,
-    /// with no horses on all those plains and nobody born above anyone else.
+    /// with no horses on all those plains, nobody born above anyone else, and one
+    /// climate and one kind of body for all.
     #[cfg(test)]
     pub(crate) fn flat() -> Self {
-        Config { terrain: false, grid: 12, horses: false, hierarchy: false, ..Config::default() }
+        Config { terrain: false, grid: 12, horses: false, hierarchy: false, climate: false, physique: false, ..Config::default() }
     }
 
-    /// The same without any of what goes on in the shadows, or in taverns: worlds as
-    /// they were before there was any.
+    /// The same without any of what goes on in the shadows, or in taverns, and with
+    /// one climate and one kind of body for all: worlds as they were before.
     #[cfg(test)]
     pub(crate) fn lawful(self) -> Self {
-        Config { murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, tolls: false, mercenaries: false, embezzlement: false, brewing: false, ..self }
+        Config { murder: false, kidnapping: false, gambling: false, prostitution: false, slavers: false, tolls: false, mercenaries: false, embezzlement: false, brewing: false, climate: false, physique: false, ..self }
     }
 }
 
@@ -439,6 +454,8 @@ impl Default for Config {
             mercenaries: true,
             embezzlement: true,
             brewing: true,
+            climate: true,
+            physique: true,
         }
     }
 }
@@ -486,6 +503,8 @@ impl Tribe {
             standing: Default::default(),
             mean_ancestry: [0.0; MAX_FOUNDING_TRIBES],
             mean_kin_preference: 0.0,
+            warmth: climate::MILD,
+            comfort: climate::MILD,
         }
     }
 }
@@ -690,6 +709,18 @@ pub struct YearSnapshot {
     pub feasts: u32,
     pub tavern_loans: f32,
     pub owed_to_taverns: f32,
+    /// How warm it is where people live, in degrees, how far most are made for the
+    /// cold, and how many degrees they are from what suits them, on average; and the
+    /// food burnt on that, and on keeping children warm, so far (see `climate`).
+    pub warmth: f32,
+    pub hardiness: f32,
+    pub ill_suited: f32,
+    pub climate_food: f32,
+    /// How long people keep going and how sparing their bodies are, on average, and
+    /// food burnt on heavy work so far (see `physique`).
+    pub endurance: f32,
+    pub thrift: f32,
+    pub work_food: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -920,6 +951,8 @@ pub struct Stats {
     pub court: court::Tally,
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
+    pub climate: climate::Tally,
+    pub physique: physique::Tally,
     pub tabs: tabs::Tally,
     pub dunning: dunning::Tally,
     /// Network-months of networks with at least two adults.
@@ -1331,6 +1364,9 @@ pub struct World {
     pub disease_rng: ChaCha8Rng,
     /// Draws for who can drink milk, likewise.
     pub lactase_rng: ChaCha8Rng,
+    /// Draws for what climate people are made for, and for endurance and thrift.
+    pub climate_rng: ChaCha8Rng,
+    pub physique_rng: ChaCha8Rng,
     pub strains: Vec<disease::Strain>,
     pub outbreaks: Vec<disease::Outbreak>,
     pub sims: Vec<Sim>,
@@ -1423,6 +1459,10 @@ impl World {
             // Its own random numbers, so that the rest of the world starts out the same.
             land.stock_wild(&mut ChaCha8Rng::seed_from_u64(seed ^ WILD_STREAM));
         }
+        let mut climate_rng = ChaCha8Rng::seed_from_u64(seed ^ CLIMATE_STREAM);
+        if cfg.climate {
+            land.set_climate(&mut climate_rng);
+        }
         let mut world = World {
             seed,
             rng,
@@ -1465,6 +1505,8 @@ impl World {
             holy_wrath: Default::default(),
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
+            climate_rng,
+            physique_rng: ChaCha8Rng::seed_from_u64(seed ^ PHYSIQUE_STREAM),
             strains: Vec::new(),
             outbreaks: Vec::new(),
             sims: Vec::new(),
@@ -1510,12 +1552,14 @@ impl World {
         for (t, &start) in starts.iter().enumerate() {
             let mut tribe = world.found_tribe(t as u32, &founding);
             world.claim(&mut tribe, start);
+            climate::found(&mut world, &tribe.members, start);
+            physique::found(&mut world, &tribe.members);
             founding.push(tribe);
         }
         // Each settles enough land around its first parcel to feed itself with
         // room to spare, taking turns so that none is boxed in by the order.
         let wanted = world.cfg.starting_population as f32 * 1.5;
-        let bare = Outfit { boats: false, warm: false, farms: false };
+        let bare = Outfit { boats: false, warm: false, farms: false, comfort: None };
         loop {
             let mut claimed = false;
             for tribe in &mut founding {
@@ -1536,6 +1580,7 @@ impl World {
             let (mean_ancestry, mean_kin_preference) = world.tribe_means(&tribe.members);
             tribe.mean_ancestry = mean_ancestry;
             tribe.mean_kin_preference = mean_kin_preference;
+            climate::measure(&world, &mut tribe);
             world.record_branch(&tribe, None);
             world.record_founder(&tribe);
             world.tribes.push(tribe);
@@ -1800,6 +1845,7 @@ impl World {
         self.sims.push(Sim {
             id,
             lactase,
+            makeup: genes::Makeup::default(),
             name,
             sex: if female { Sex::Female } else { Sex::Male },
             traits,
@@ -2067,6 +2113,7 @@ impl World {
             let (mean_ancestry, mean_kin_preference) = self.tribe_means(&self.tribe.members);
             self.tribe.mean_ancestry = mean_ancestry;
             self.tribe.mean_kin_preference = mean_kin_preference;
+            climate::month(self);
             belief::tribe_month(self);
             tongue::month(self);
             life::set_labour(self);
@@ -2364,6 +2411,8 @@ impl World {
             }
         }
         let founder_shares = self.founder_shares();
+        let (warmth, hardiness, ill_suited) = climate::of_all(self);
+        let (endurance, thrift) = physique::of_all(self);
         let mut sums = [0.0f32; Trait::COUNT];
         let mut n = 0usize;
         for sim in self.population() {
@@ -2649,6 +2698,13 @@ impl World {
             embezzled: self.stats.court.taken,
             taverns: vice::kept(self, vice::Trade::Tavern),
             evenings: self.stats.taverns.evenings,
+            warmth,
+            hardiness,
+            ill_suited,
+            climate_food: (self.stats.climate.ill_suited + self.stats.climate.children) as f32,
+            endurance,
+            thrift,
+            work_food: self.stats.physique.food() as f32,
             feasts: self.stats.brewing.feasts,
             tavern_loans: self.stats.tabs.lent,
             owed_to_taverns: self.tabs.iter().fold(0.0, |all, t| all + t.owed),

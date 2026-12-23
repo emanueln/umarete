@@ -3,7 +3,8 @@
 use crate::maths::Maths;
 use crate::diet;
 use crate::farm::Field;
-use crate::genes::{Genome, Trait, Traits};
+use crate::physique;
+use crate::genes::{Genome, Makeup, Trait, Traits};
 use crate::tech::{self, Knowledge};
 use crate::world::World;
 
@@ -120,6 +121,8 @@ pub struct Sim {
     pub traits: Traits,
     /// Whether each copy of the gene for drinking milk as an adult works (see `genes::digests_milk`).
     pub lactase: [bool; 2],
+    /// The climate it is made for, its endurance, and how sparing it is with food.
+    pub makeup: Makeup,
     pub mother: Option<SimId>,
     pub father: Option<SimId>,
     /// A woman's husband; a man's first wife.
@@ -401,15 +404,15 @@ impl Sim {
     }
 
     /// Bigger, tougher bodies burn more food: 0.8x to 1.2x base hunger, and less
-    /// for those who grew up small on poor food.
+    /// for those who grew up small on poor food, and for sparing bodies.
     pub fn metabolism(&self) -> f32 {
-        (0.8 + 0.4 * (self.t(Trait::Strength) + self.t(Trait::Constitution)) / 200.0) * diet::appetite(self)
+        (0.8 + 0.4 * (self.t(Trait::Strength) + self.t(Trait::Constitution)) / 200.0) * diet::appetite(self) * physique::burns(self)
     }
 
     /// Food debt a sim survives: 2 to 4 months of food, by constitution, and
-    /// less for those who live on poor food.
+    /// less for those who live on poor food. Some bodies store fat better than others.
     pub fn starvation_limit(&self) -> f32 {
-        (2.0 + 2.0 * self.t(Trait::Constitution) / 100.0) * diet::fat(self)
+        (2.0 + 2.0 * self.t(Trait::Constitution) / 100.0) * diet::fat(self) * physique::fat(self)
     }
 
     /// Monthly chance of dying of old age. Rises exponentially from 40,
@@ -474,6 +477,7 @@ mod tests {
             sex: Sex::Male,
             traits: genome.phenotype(),
             lactase: [false; 2],
+            makeup: Makeup::default(),
             genome,
             mother: None,
             father: None,
@@ -606,6 +610,7 @@ mod tests {
                 sex: Sex::Male,
                 traits: genome.phenotype(),
                 lactase: [false; 2],
+                makeup: Makeup::default(),
                 genome,
                 mother: None,
                 father: None,

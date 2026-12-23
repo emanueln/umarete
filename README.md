@@ -181,6 +181,13 @@ cargo run --release -- --no-slavers --no-tolls --no-mercenaries --no-embezzlemen
 # No beer: no taverns or credit from their keepers, and no feasts (also off with --no-advanced-tech)
 cargo run --release -- --no-brewing
 
+# As warm in the north as in the south, and everybody made for it alike
+cargo run --release -- --no-climate
+
+# Nobody keeps going longer or is more sparing with food than others, and heavy work
+# takes no extra food
+cargo run --release -- --no-physique
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 

@@ -31,7 +31,16 @@ Fifteen traits:
 | `tradition` | How closely a child's views of the customs keep to their parents': at 0 they stray by up to ±0.3, at 100 not at all |
 | `dimorphism` | Expressed only in men: +0.4 strength per point. Women carry and pass it on |
 
-Apart from these, a single gene decides who can drink milk as an adult (see Herding).
+Apart from these, a single gene decides who can drink milk as an adult (see Herding),
+and three more traits lie outside the genome, so that they can draw their own random
+numbers and be switched off without a trace. They are made up and handed down the
+same way (`genes::Polygene`), and everyone is a middling 50 where they are off:
+
+| Trait | Effect |
+| --- | --- |
+| `hardiness` | The climate a body is made for: 26 °C over the year at 0, 14 at 50, 2 at 100. Far from it people eat more, have fewer children and die of sickness more (see Warm and cold country) |
+| `endurance` | Less time lost to walking, more big game, more done in a field, less food burnt on heavy work, and fresher after a march, with no more strength in a fight. Starves sooner (see What bodies can do) |
+| `thrift` | Burns less food and survives more food debt, but conceives less readily and likes it warmer (see What bodies can do) |
 
 Each trait is controlled by 4 genes with two alleles each (one from each parent).
 The trait value is the sum of the alleles, scaled to 0–100. A child gets one
@@ -180,7 +189,8 @@ mainland are first in touch this way, the annals record that the founding lines
 have met.
 
 **The mountains are cold.** Someone camped there with no garment eats 1.18x as
-much (`MOUNTAIN_COLD`). Unless 40% of a tribe's adults are clothed, mountain
+much (`MOUNTAIN_COLD`), or by how far they are made for the cold where the climate
+matters (see Warm and cold country). Unless 40% of a tribe's adults are clothed, mountain
 ground looks a quarter as good to it for claims and camps. A tribe also weighs
 how good new ground is for crops once those with fields to their name number at
 least 20% of its adults.
@@ -200,6 +210,47 @@ person-months of mountain cold, and bridges and mills built. The report has a
 **Terrain** section (the living by the ground they camp on, with its area,
 density and ways of life, riverbanks and islands besides) and a summary line with
 the map's size and these counts, and the bridges standing and mills working.
+
+## Warm and cold country
+
+**How warm it is** (`climate.rs`). The top of the map is north. Every parcel has a
+temperature over the year (`Land::warmth`): 14 °C in the middle row, 8 less in the
+northernmost and 8 more in the southernmost, plus some smoothed noise. A coast feels
+three quarters of that. On top, mountains are 6 colder, hills 2 colder and deserts 4
+hotter. The seasons swing 3% further for every degree colder than 14 and less where
+it is warmer, between 0.6 and 1.4 of the usual ±30%, about the same yearly average.
+It changes nothing about what land yields over a year.
+
+**What suits people.** `hardiness` puts what suits someone between 26 and 2 °C.
+Nobody feels the first 2 degrees off, and a garment makes up for 5 more of cold,
+though for no heat. A child is dressed if its mother is. For every degree beyond that:
+
+- they eat 2.5% more, up to 30% (`BURDEN`)
+- a woman is 3% less likely to conceive, down to half (`BARREN`)
+- a sickness is 12% likelier to kill them (`FRAIL`)
+
+This replaces the fixed cost of living in the mountains without warm clothes.
+
+**Children** lose heat faster whatever they are made for. Until they are grown up they eat
+2.5% more for every degree their country is colder than 14 °C (5 degrees less if
+dressed), and 1% for every degree hotter than 22. That is reckoned apart from what
+doesn't suit them (`climate::Toll`), and grown-ups pay none of it.
+
+**Founders** are made for the parcel their people start on, give or take 25 points,
+and children get their genes from both parents. In tests, peoples made for 20 °C
+who are moved to 8 °C come out about 6 points hardier after 250 years, and those who
+stay put don't change.
+
+**Where people go.** A tribe looking for new ground, or a camp for somewhere to move,
+values a parcel less the worse it suits its average grown-up (`Land::shelter`), down
+to a little under half. Those made for the cold don't mind the mountains even
+without clothes.
+
+The report says how far founders and the living are made for the cold, what it cost
+in food, and how those in the coldest and the warmest country differ. The live view
+gives a parcel's temperature. The CSV has `warmth`, `hardiness` and `ill_suited`
+(degrees off, beyond what is not felt), averaged over the living, and `climate_food`
+so far. `--no-climate` turns all of it off: the same worlds as before there was any.
 
 ## Wild food that runs out
 
@@ -2016,6 +2067,8 @@ Monthly need is base hunger times metabolism, which
 ranges from 0.8 to 1.2 with strength and constitution: big, tough bodies cost
 food. Children forage partially and infants not at all. Starvation accumulates
 as food debt; above 2 to 4 months of food, depending on constitution, the sim dies.
+Need also goes up where the climate doesn't suit someone, and for children in cold
+country (see Warm and cold country). Heavy work is charged apart (next section).
 
 Eating more than you need rebuilds reserves (down to -1). Anything beyond that
 first repays your debts to your network, then goes into your **network's store**,
@@ -2024,6 +2077,42 @@ tribe has no store apart from these: the chief's store is the tribe's, and
 tribute goes into it. Someone who joins a
 network brings their food along. Stores spoil at `--spoilage` per month, half as
 fast in a month the tribe has salt enough (see Mining, metallurgy and salt).
+
+### What bodies can do
+
+**Heavy work takes food** (`physique.rs`). Need covers an ordinary month of
+gathering, and everybody's is 2% lower than without this. On top of it, work takes
+food out of people's reserves by the share of the month they give to it, as training
+(0.12 a month) and tinkering, building and heavy gear (0.15) already do. Those are
+not charged again.
+
+| Work | Food for a whole month of it |
+| --- | --- |
+| gathering, small game | none |
+| hunting big game | 0.05 |
+| herds | 0.03 |
+| fields | 0.10 |
+| mines | 0.15 |
+| palisades and walls | 0.15 |
+
+This is about food. The time the same work takes is still lost to foraging, as
+before.
+
+**Endurance** goes from 0 to 100, and each effect is nothing at 50. From one end to
+the other, people lose 1.25x to 0.75x as much time to walking, bring in 0.9x to 1.1x the big game, get 0.92x
+to 1.08x as much done in a field, so they give it less time, and burn 1.2x to 0.8x as
+much on heavy work. Fighters lose up to 4% of their strength for every step from
+their camp to a battle, up to 6 steps: all of that at 0, none at 100. It does nothing
+in a duel or a fight at home. The lean survive 5% less food debt, and those without
+endurance 5% more.
+
+**Thrift** makes bodies burn 1.04x to 0.96x as much, survive 0.9x to 1.1x the food
+debt, conceive 1.1x to 0.9x as readily, and like it 1.5 °C cooler to 1.5 °C warmer.
+In tests it goes up about 6 points in 200 years where food is short and doesn't keep,
+and stays where it was where there is plenty.
+
+Founders start with any amount of either. The CSV has `endurance` and `thrift`,
+averaged over the living, and `work_food` so far. `--no-physique` turns it all off.
 
 ## Patronage and factions
 

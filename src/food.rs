@@ -14,7 +14,7 @@ use crate::nobility;
 use crate::politics::{self, Policy};
 use crate::sim::{DeathCause, Sim, SimId, ages, base_hunger};
 use crate::rest;
-use crate::{belief, camp, culture, diet, farm, herds, mining, social, specialists, wild, writing};
+use crate::{belief, camp, climate, culture, diet, farm, herds, mining, physique, social, specialists, wild, writing};
 use crate::tech::{self, Artifact, Tech};
 use crate::urban;
 use crate::world::World;
@@ -22,7 +22,8 @@ use rand::Rng;
 use rand::seq::SliceRandom;
 use std::collections::HashSet;
 
-/// How much more people eat to keep warm in the mountains without warm clothes.
+/// How much more people eat to keep warm in the mountains without warm clothes,
+/// where one climate does for all otherwise (see `climate`).
 const MOUNTAIN_COLD: f32 = 1.18;
 /// Fraction of kin's food need a kin-first head additionally wastes on status, scaled by ambition.
 const FEASTING: f32 = 0.25;
@@ -78,7 +79,7 @@ fn harvest(world: &World, members: &[SimId], work: &[f32]) -> Vec<f32> {
         .iter()
         .zip(members.iter().zip(&group))
         .zip(work)
-        .map(|((e, (&id, &g)), &w)| e * w * time[g] * (1.0 - world.sim(id).moving))
+        .map(|((e, (&id, &g)), &w)| e * w * physique::reach(world, world.sim(id), time[g]) * (1.0 - world.sim(id).moving))
         .collect();
     let total: f32 = effort.iter().sum();
     if total <= 0.0 {
@@ -103,13 +104,17 @@ pub fn freezes(world: &World, s: &Sim) -> bool {
         && tech::lacks(world, &s.goods, Artifact::Clothing)
 }
 
-/// What a sim needs to eat this month: base hunger scaled by metabolism. A
+/// What a sim needs to eat this month: base hunger scaled by metabolism, and more
+/// where the climate doesn't suit it. A
 /// pregnant woman also eats for the unborn child.
 pub fn need(world: &World, id: SimId) -> f32 {
     let sim = world.sim(id);
-    let mut need = base_hunger(sim.age) * sim.metabolism();
+    let mut need = base_hunger(sim.age) * sim.metabolism() * physique::at_rest(world);
     need *= tech::warmth(&sim.goods);
-    if freezes(world, sim) {
+    if world.cfg.climate {
+        let toll = climate::toll(world, sim);
+        need *= 1.0 + toll.ill_suited + toll.child;
+    } else if freezes(world, sim) {
         need *= MOUNTAIN_COLD;
     }
     if let Some(fetus) = sim.carrying {
@@ -128,6 +133,7 @@ pub fn food_stage(world: &mut World) {
     if world.cfg.terrain {
         world.stats.terrain.mountain_cold_months += members.iter().filter(|&&id| world.sim(id).alive && freezes(world, world.sim(id))).count() as u32;
     }
+    climate::tally(world, &members);
     let work = rest::work(world, &members);
     for (&id, &w) in members.iter().zip(&work) {
         if world.sim(id).is_adult() {
@@ -153,6 +159,7 @@ pub fn food_stage(world: &mut World) {
     for &amount in &production {
         world.stats.foraged += amount as f64;
     }
+    physique::exert(world, &members);
     // Dense SimId -> member position table, reused across months to avoid
     // rebuilding a hash map every month (that was most of the runtime).
     let mut index = std::mem::take(&mut world.index_scratch);

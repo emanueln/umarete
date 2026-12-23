@@ -592,7 +592,7 @@ pub(crate) mod tests {
     #[test]
     fn the_sea_keeps_peoples_apart_until_one_has_boats() {
         let mut w = across();
-        let bare = Outfit { boats: false, warm: true, farms: false };
+        let bare = Outfit { boats: false, warm: true, farms: false, comfort: None };
         let (a, b) = (w.tribes[0].id, w.tribes[1].id);
         let near = |w: &World, id: u32| w.neighbouring_tribes(&w.tribes[(id == b) as usize].cells, id);
         let frontier = |w: &World, outfit| w.land.open_frontier(&w.tribes[0].cells, outfit);

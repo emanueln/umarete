@@ -16,7 +16,7 @@ use crate::ancestors;
 use crate::belief;
 use crate::culture::{self, Customs};
 use crate::{bandits, bosses, crews, outcasts, specialists, tribute, turf, warbands, writing};
-use crate::{exchange, farm, herds, life, marriage, mining, politics};
+use crate::{exchange, farm, herds, life, marriage, mining, physique, politics};
 use crate::mercenaries;
 use crate::nobility;
 use crate::sim::{DeathCause, Sim, SimId, ages};
@@ -375,7 +375,7 @@ fn land_motive(world: &World, a: usize, b: usize) -> Option<(usize, f32)> {
     let own_fertility = mine.cells.iter().map(|&c| land.worth(c)).sum::<f32>() / mine.cells.len() as f32;
     let gain = (worth(cell) / own_fertility - 1.0).max(0.0);
     let crowding = (born_count(world, a) as f32 / land.capacity_of(&mine.cells).max(0.01) - crowded_at(mine)).max(0.0);
-    if gain < LAND_GAIN && !land.open_frontier(&mine.cells, Outfit { boats, warm: true, farms: false }).is_empty() {
+    if gain < LAND_GAIN && !land.open_frontier(&mine.cells, Outfit { boats, warm: true, farms: false, comfort: None }).is_empty() {
         return None;
     }
     let want = crowding + gain;
@@ -1143,13 +1143,13 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) {
 /// on how fiercely custom has each side fight (`ferocity`), and `zeal` is how many
 /// times as hard each does for its faith. Defenders also fight better behind a
 /// palisade and on good `ground`: high up, or over a river (see `Land::high_ground`
-/// and `Land::river_line`).
+/// and `Land::river_line`). Whoever marched a long way there arrives tired.
 pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId], ferocity: (f32, f32), zeal: (f32, f32), (def_fort, ground, at): (f32, f32, Option<usize>), context: &str) -> bool {
     let (att_ferocity, def_ferocity) = ferocity;
     let field = herds::ground(world, at);
     let (ridden, ridden_by) = (herds::mounts(world, attackers), herds::mounts(world, defenders));
     let power = |side: &[SimId], mounts: &[Mount]| {
-        let each = |(&id, &mount): (&SimId, &Mount)| world.sim(id).combat_power(world) * warbands::formation_bonus(world, id, side) * herds::charge(mount, field);
+        let each = |(&id, &mount): (&SimId, &Mount)| world.sim(id).combat_power(world) * warbands::formation_bonus(world, id, side) * herds::charge(mount, field) * physique::after_march(world, id, at);
         side.iter().zip(mounts).map(each).sum::<f32>()
     };
     let def_bonus = HOME_ADVANTAGE * fort_multiplier(def_fort) * ground;

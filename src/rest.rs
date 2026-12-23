@@ -13,6 +13,7 @@ use crate::guilds;
 use crate::herds;
 use crate::mining;
 use crate::nobility;
+use crate::physique;
 use crate::politics::{self, Policy};
 use crate::sim::{Project, SimId};
 use crate::specialists;
@@ -568,6 +569,9 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         // A smith's whole month at the craft is counted in `skills::month`.
         if !smith {
             skills::practise(world, id, skills::CRAFTING, crafted);
+        }
+        if world.cfg.physique && fort_built > 0.0 {
+            physique::built(world, id, fort_built);
         }
         world.stats.craft_time += crafted as f64;
         world.stats.train_time += trained as f64;

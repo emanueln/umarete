@@ -9,12 +9,13 @@
 //! dies out in a small one, and goes abroad with gift partners, neighbours and
 //! captives. Whoever survives it can't catch it again.
 //!
-//! The small, the old, the frail, the hungry and the poorly fed die of
-//! sickness most. The sick get little done.
+//! The small, the old, the frail, the hungry, the poorly fed and those who live
+//! where the climate doesn't suit them die of sickness most. The sick get little done.
 
 use crate::maths::Maths;
 use crate::skills;
 use crate::camp;
+use crate::climate;
 use crate::diet;
 use crate::genes::Trait;
 use crate::herds;
@@ -113,7 +114,7 @@ pub(crate) fn danger(world: &World, s: &Sim, base: f32, healer: Option<SimId>) -
     let hunger = 1.0 + HUNGER * s.starvation.clamp(0.0, 1.0);
     let physic = healer.is_some_and(|h| tech::masters(world, world.sim(h), Tech::Physic));
     let care = tech::healed(world, healer, if physic { PHYSIC_NURSED } else { NURSED }) as f32;
-    (base * age * frail * fare * hunger * care).min(0.9)
+    (base * age * frail * fare * hunger * care * climate::frailty(world, s)).min(0.9)
 }
 
 /// Where skill counts, a household without a healer calls the best in their

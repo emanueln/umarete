@@ -18,6 +18,7 @@ use crate::food::{self, FOOD_PER_CAPACITY};
 use crate::genes::Trait;
 use crate::guard;
 use crate::land::{Land, Terrain};
+use crate::physique;
 use crate::marriage;
 use crate::sim::{Sim, SimId};
 use crate::specialists;
@@ -329,11 +330,12 @@ pub fn burn_stage(world: &mut World) {
 }
 
 /// How good someone is at each source, 1 for middling ability without tools:
-/// big game takes a strong and steady hand, small game a quick one and
+/// big game takes a strong and steady hand and long legs, small game a quick one and
 /// knowing its ways, and plants knowing what grows where and when.
 fn aptitude(s: &Sim) -> [f32; SOURCES] {
     let [strength, dexterity, wits] = [Trait::Strength, Trait::Dexterity, Trait::Intelligence].map(|t| s.t(t));
-    let able = [strength + dexterity, dexterity + wits, 2.0 * wits].map(|x| 0.5 + x / 200.0);
+    let mut able = [strength + dexterity, dexterity + wits, 2.0 * wits].map(|x| 0.5 + x / 200.0);
+    able[BIG] *= physique::chase(s);
     std::array::from_fn(|k| able[k] * tech::source_bonus(s.knows, &s.goods, k) * skills::effect(s, if k == PLANTS { skills::GATHERING } else { skills::HUNTING }))
 }
 
@@ -504,7 +506,7 @@ pub fn harvest(world: &mut World, members: &[SimId], work: &[f32], hauls: &mut [
     let (group, camps) = camp::grouped(world, members);
     // Each camp's share of its time left for foraging after walking and moving.
     let reach: Vec<f32> = camps.iter().map(|&c| camp::time_left(world, c)).collect();
-    let reach: Vec<f32> = members.iter().zip(&group).map(|(&id, &g)| reach[g] * (1.0 - world.sim(id).moving)).collect();
+    let reach: Vec<f32> = members.iter().zip(&group).map(|(&id, &g)| physique::reach(world, world.sim(id), reach[g]) * (1.0 - world.sim(id).moving)).collect();
     let land = &world.land;
     let season = land.season_of(&world.tribe.cells, world.month);
     let balance = balance(world, members, &efforts);
@@ -624,6 +626,9 @@ pub fn harvest(world: &mut World, members: &[SimId], work: &[f32], hauls: &mut [
             farm::add_grain(s, grain[i], farm::WILD_SEED);
             world.stats.wild_grain += grain[i] as f64;
             world.stats.foraged += grain[i] as f64;
+        }
+        if world.cfg.physique && efforts[i][BIG] > 0.0 {
+            physique::hunted(world, id, efforts[i][BIG] / (EFFORT * aptitude(world.sim(id))[BIG]));
         }
     }
     food

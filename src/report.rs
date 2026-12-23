@@ -5,6 +5,7 @@ use crate::bandits;
 use crate::belief;
 use crate::bondage;
 use crate::camp;
+use crate::climate;
 use crate::culture;
 use crate::genes::{self, Trait};
 use crate::guilds::{self, GuildKind};
@@ -83,6 +84,7 @@ pub fn print_run(world: &World) {
         }
         println!("(dimorphism is carried by both sexes but expressed only in men, as extra strength)");
     }
+    print_makeup(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -1396,6 +1398,60 @@ fn print_lactase(worlds: &[World]) {
     );
 }
 
+/// What climate people are made for, how long they keep going and how sparing they
+/// are with food, at the start and now, over whole runs.
+fn print_makeup(worlds: &[World]) {
+    let mean = |people: &mut dyn Iterator<Item = &Sim>, of: &dyn Fn(&Sim) -> f32| {
+        let (n, sum) = people.fold((0, 0.0), |(n, sum), s| (n + 1, sum + of(s)));
+        sum / n.max(1) as f32
+    };
+    let founders = || worlds.iter().flat_map(|w| &w.sims).filter(|s| s.mother.is_none());
+    let living = || worlds.iter().flat_map(|w| w.population());
+    let sum = |f: &dyn Fn(&World) -> f64| worlds.iter().map(f).sum::<f64>();
+    let eaten = sum(&|w| w.stats.foraged + w.stats.crops).max(1.0);
+    if worlds.iter().any(|w| w.cfg.climate) {
+        println!(
+            "Climate: made for the cold {:.0} of 100 among founders, {:.0} now. It cost {:.0} food where people were not made for it ({:.1}% of what was foraged and grown) and {:.0} to keep children warm ({:.1}%)",
+            mean(&mut founders(), &|s| s.makeup.hardiness),
+            mean(&mut living(), &|s| s.makeup.hardiness),
+            sum(&|w| w.stats.climate.ill_suited),
+            100.0 * sum(&|w| w.stats.climate.ill_suited) / eaten,
+            sum(&|w| w.stats.climate.children),
+            100.0 * sum(&|w| w.stats.climate.children) / eaten
+        );
+        let ends: Vec<_> = worlds.iter().filter_map(climate::ends).collect();
+        if !ends.is_empty() {
+            let of = |end: usize| {
+                let n = ends.len() as f32;
+                (ends.iter().map(|e| e[end].0).sum::<f32>() / n, ends.iter().map(|e| e[end].1).sum::<f32>() / n)
+            };
+            let (cold, warm) = (of(0), of(1));
+            println!(
+                "The third of people in the coldest country, {:.0} degrees over the year: {:.0}; the third in the warmest, {:.0} degrees: {:.0}",
+                cold.0, cold.1, warm.0, warm.1
+            );
+        }
+    }
+    if worlds.iter().any(|w| w.cfg.physique) {
+        println!(
+            "Endurance {:.0} among founders, {:.0} now; thrift {:.0} and {:.0}",
+            mean(&mut founders(), &|s| s.makeup.endurance),
+            mean(&mut living(), &|s| s.makeup.endurance),
+            mean(&mut founders(), &|s| s.makeup.thrift),
+            mean(&mut living(), &|s| s.makeup.thrift)
+        );
+        println!(
+            "Food burnt on heavy work: {:.0} on hunting big game, {:.0} in the fields, {:.0} with herds, {:.0} in mines and {:.0} on walls ({:.1}% of what was foraged and grown)",
+            sum(&|w| w.stats.physique.hunting),
+            sum(&|w| w.stats.physique.fields),
+            sum(&|w| w.stats.physique.herds),
+            sum(&|w| w.stats.physique.mines),
+            sum(&|w| w.stats.physique.walls),
+            100.0 * sum(&|w| w.stats.physique.food()) / eaten
+        );
+    }
+}
+
 /// Number of factions with at least two adults, and the size of the largest.
 fn faction_sizes(world: &World, tribe: &crate::world::Tribe) -> (usize, usize) {
     let mut sizes: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
@@ -1483,6 +1539,7 @@ pub fn print_comparison(worlds: &[World]) {
         print_wool_and_dung(worlds);
         print_lactase(worlds);
     }
+    print_makeup(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2196,6 +2253,13 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if shady {
         write!(out, ",murders,kidnapped,hostages,staked,gaming_houses,company_workers,slaver_guilds,tolls,smuggled,hired_bands,embezzled,taverns,evenings,feasts,tavern_loans,owed_to_taverns")?;
     }
+    let (varied, bodily) = (worlds.iter().any(|w| w.cfg.climate), worlds.iter().any(|w| w.cfg.physique));
+    if varied {
+        write!(out, ",warmth,hardiness,ill_suited,climate_food")?;
+    }
+    if bodily {
+        write!(out, ",endurance,thrift,work_food")?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -2293,6 +2357,12 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if shady {
                 write!(out, ",{},{},{},{:.1},{},{},{}", y.murders, y.kidnapped, y.hostages, y.staked, y.gaming_houses, y.company_workers, y.slaver_guilds)?;
                 write!(out, ",{:.1},{},{},{:.1},{},{},{},{:.1},{:.1}", y.tolls, y.smuggled, y.hired_bands, y.embezzled, y.taverns, y.evenings, y.feasts, y.tavern_loans, y.owed_to_taverns)?;
+            }
+            if varied {
+                write!(out, ",{:.2},{:.2},{:.3},{:.1}", y.warmth, y.hardiness, y.ill_suited, y.climate_food)?;
+            }
+            if bodily {
+                write!(out, ",{:.2},{:.2},{:.1}", y.endurance, y.thrift, y.work_food)?;
             }
             writeln!(out)?;
         }
