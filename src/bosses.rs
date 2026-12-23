@@ -46,7 +46,7 @@ const LEAN: f32 = 0.6;
 /// How much of someone's daring is left against a boss, or whoever pays one.
 const DARE: f32 = 0.5;
 /// Gang members it takes to ask for food, and monthly chance of asking.
-const ENFORCERS: usize = 3;
+pub(crate) const ENFORCERS: usize = 3;
 const DEMAND: f32 = 0.4;
 /// Share of a hoard paid each month, to a boss of middling generosity.
 const DUES: f32 = 0.03;
@@ -108,7 +108,7 @@ pub(crate) fn gangs(world: &World, adults: &[SimId]) -> Vec<usize> {
 }
 
 /// The gang someone pays to be left alone.
-fn paid_by(world: &World, id: SimId) -> Option<usize> {
+pub(crate) fn paid_by(world: &World, id: SimId) -> Option<usize> {
     let c = world.sim(id).protector? as usize;
     (world.crews[c].ended.is_none()).then_some(c)
 }
@@ -172,7 +172,7 @@ pub fn avenge(world: &mut World, victim: SimId, thief: SimId) {
 }
 
 /// The strongest of a gang who can get at someone, the boss last of all.
-fn enforcer(world: &World, c: usize, target: SimId) -> Option<SimId> {
+pub(crate) fn enforcer(world: &World, c: usize, target: SimId) -> Option<SimId> {
     let boss = world.crews[c].leader;
     let fit = |&x: &SimId| {
         let s = world.sim(x);
@@ -188,6 +188,12 @@ fn enforcer(world: &World, c: usize, target: SimId) -> Option<SimId> {
 /// Whether a head who runs no gang could start one for something other than theft,
 /// and who would be in it: a few followers near them, the readiest first.
 pub(crate) fn could_gather(world: &World, adults: &[SimId], boss: SimId) -> Vec<SimId> {
+    let men = could_lead(world, adults, boss);
+    if men.is_empty() || would_found(world, boss, &men) { men } else { Vec::new() }
+}
+
+/// The same for someone who only wants to be looked after, whatever they are like.
+pub(crate) fn could_lead(world: &World, adults: &[SimId], boss: SimId) -> Vec<SimId> {
     if !world.cfg.bosses || !world.cfg.crews || gang_of(world, boss).is_some() || !can_order(world, boss) || world.tribe.outcast.is_some() {
         return Vec::new();
     }
@@ -196,7 +202,7 @@ pub(crate) fn could_gather(world: &World, adults: &[SimId], boss: SimId) -> Vec<
         let s = world.sim(m);
         camp::within_reach(world, boss, m) && !s.sits_out && !s.is_bound(world.month) && crews::of(world, m).is_none() && warbands::of(world, m).is_none()
     });
-    if men.len() < FOLLOWING || !would_found(world, boss, &men) {
+    if men.len() < FOLLOWING {
         return Vec::new();
     }
     let readiness = |x: SimId| crews::readiness(world, x) + 0.3 * world.sim(x).t(Trait::Loyalty) / 100.0;
@@ -248,7 +254,7 @@ fn sorest(world: &World, id: SimId) -> f32 {
 }
 
 /// Whether a head who runs no gang is the kind to start one: greedy, a thief
-/// already, bitter, the keeper of a house (see `vice`), or with hungry people to feed. Chiefs, priests and scribes
+/// already, bitter, the keeper of a gaming house (see `vice`), or with hungry people to feed. Chiefs, priests and scribes
 /// live by their office, though a boss who comes to one keeps the gang.
 fn would_found(world: &World, boss: SimId, men: &[SimId]) -> bool {
     let s = world.sim(boss);
@@ -257,7 +263,7 @@ fn would_found(world: &World, boss: SimId, men: &[SimId]) -> bool {
     if chief || specialists::is_priest(s) || specialists::is_scribe(s) {
         return false;
     }
-    vice::keeps_any(world, boss) || crime::greed(s) > 0.0 || s.thefts > 0 || sorest(world, boss) >= RESENTFUL || hungry(world, men) >= FAMISHED
+    vice::keeps(world, boss, vice::Trade::Gaming).is_some() || crime::greed(s) > 0.0 || s.thefts > 0 || sorest(world, boss) >= RESENTFUL || hungry(world, men) >= FAMISHED
 }
 
 /// Whether someone is in a position to send others out: not laid up, and not
@@ -500,7 +506,7 @@ fn demand(world: &mut World, adults: &[SimId], c: usize, marks: &[SimId]) {
 
 /// How likely someone is to give in: the stronger the boss's people are next to
 /// those who would stand by the victim, and the less proud the victim is.
-fn fear_of(world: &World, adults: &[SimId], boss: SimId, victim: SimId) -> f32 {
+pub(crate) fn fear_of(world: &World, adults: &[SimId], boss: SimId, victim: SimId) -> f32 {
     let (own, other) = (might(world, adults, boss), crime::following_strength(world, victim));
     let s = world.sim(victim);
     let cowed = if s.beaten_until > world.month { COWED } else { 0.0 };

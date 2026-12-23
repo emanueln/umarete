@@ -754,7 +754,7 @@ fn underworld(world: &World) {
     }
     if world.cfg.prostitution && world.cfg.crime {
         println!(
-            "Company for sale: {} people took it up and {} slaves were made to ({} bought for it), {} do now; {} visits paid {:.0} food, {:.0} of it kept by houses; {} children born of it, {} sicknesses caught, {} hurt by a client, {} whipped; {} houses opened, {} shut by a chief, {} now",
+            "Company for sale: {} people took it up and {} slaves were made to ({} bought for it), {} do now; {} visits paid {:.0} food, {:.0} of it kept by innkeepers; {} children born of it, {} sicknesses caught, {} hurt by a client, {} whipped",
             v.took_up,
             v.put_to_it + v.bought,
             v.bought,
@@ -765,17 +765,14 @@ fn underworld(world: &World) {
             v.children,
             v.infected,
             v.hurt,
-            v.whipped,
-            v.opened[1],
-            v.shut[1],
-            now(vice::Trade::Company)
+            v.whipped
         );
     }
     if slavers::on(world) {
         let t = &s.slavers;
         let active = guilds::count(world).0[GuildKind::Slaver as usize];
         println!(
-            "Slavers: {} formed ({active} still active, {} outlawed); they bought {} people, caught {} in {} hunts ({} hunters killed) and sold {} for {:.0} food, {} of them to houses",
+            "Slavers: {} formed ({active} still active, {} outlawed); they bought {} people, caught {} in {} hunts ({} hunters killed) and sold {} for {:.0} food, {} of them to innkeepers",
             some(s.guilds.slaver_formed as usize, "guild"),
             t.outlawed,
             t.bought,
@@ -784,15 +781,15 @@ fn underworld(world: &World) {
             t.lost,
             t.sold,
             t.sales,
-            t.to_houses
+            t.to_taverns
         );
     }
     if crate::brewing::on(world) {
         let t = &s.taverns;
         println!(
             "Taverns: {} opened, {} shut by a chief, {} now; {} months of evenings, {} of them on credit, paid {:.0} food; {} brawls, {} quarrels made up",
-            v.opened[2],
-            v.shut[2],
+            v.opened[1],
+            v.shut[1],
             now(vice::Trade::Tavern),
             t.evenings,
             t.on_credit,
@@ -804,6 +801,11 @@ fn underworld(world: &World) {
         println!(
             "Tabs: innkeepers lent {:.0} food, {} times to the hungry and {} times as seed, and got {:.0} back, {:.0} of it from the debtors' patrons; for what people couldn't pay they took {} plots and {} people, {} more were let off, and {} tabs for {:.0} food were never paid; one was owed {:.0}",
             t.lent, t.meals, t.seed, t.repaid, t.vouched, t.plots, t.bound, t.let_off, t.written_off, t.lost, t.most
+        );
+        let t = &s.dunning;
+        println!(
+            "Debts: {} innkeepers took on a gang and {} used their own people, who called on debtors {} times, got {:.0} food out of them and gave {} a beating; {} debtors were taken before a judge, and {} told to pay, {:.0} food at once",
+            t.hired, t.own, t.calls, t.wrung, t.beaten, t.pleas, t.granted, t.ordered
         );
         let t = &s.brewing;
         println!(
@@ -2192,7 +2194,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     }
     let shady = worlds.iter().any(|w| w.cfg.murder || w.cfg.kidnapping || w.cfg.gambling || w.cfg.prostitution || w.cfg.slavers);
     if shady {
-        write!(out, ",murders,kidnapped,hostages,staked,gaming_houses,company_houses,company_workers,slaver_guilds,tolls,smuggled,hired_bands,embezzled,taverns,evenings,feasts,tavern_loans,owed_to_taverns")?;
+        write!(out, ",murders,kidnapped,hostages,staked,gaming_houses,company_workers,slaver_guilds,tolls,smuggled,hired_bands,embezzled,taverns,evenings,feasts,tavern_loans,owed_to_taverns")?;
     }
     writeln!(out)?;
     for w in worlds {
@@ -2289,7 +2291,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 write!(out, ",{:.3},{:.3}", y.tooled[0], y.tooled[1])?;
             }
             if shady {
-                write!(out, ",{},{},{},{:.1},{},{},{},{}", y.murders, y.kidnapped, y.hostages, y.staked, y.gaming_houses, y.company_houses, y.company_workers, y.slaver_guilds)?;
+                write!(out, ",{},{},{},{:.1},{},{},{}", y.murders, y.kidnapped, y.hostages, y.staked, y.gaming_houses, y.company_workers, y.slaver_guilds)?;
                 write!(out, ",{:.1},{},{},{:.1},{},{},{},{:.1},{:.1}", y.tolls, y.smuggled, y.hired_bands, y.embezzled, y.taverns, y.evenings, y.feasts, y.tavern_loans, y.owed_to_taverns)?;
             }
             writeln!(out)?;

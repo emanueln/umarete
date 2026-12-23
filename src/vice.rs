@@ -14,11 +14,12 @@
 //! nobody can name, and now and then a beating.
 //!
 //! A gang boss, or anyone grasping enough with something put by, may keep a
-//! **house** for either. A gaming house has a share of every stake. A house of
-//! company has most of what is paid there, and is safer to work in than the lane.
-//! Its keeper may also buy slaves and make them work there, for nothing; they hate
-//! the keeper for it, and run when they can. A chief of harsh customs has houses
-//! shut and fines their keepers; elsewhere the chief takes a share.
+//! **gaming house**, and have a share of every stake. Company is sold where people
+//! drink: a **tavern** (see `taverns`) is a brothel as well, from when there are
+//! coins. Its keeper has much of what is paid there, and it is safer to work in
+//! than the lane. They may also buy slaves and make them work there, for nothing;
+//! those hate the keeper for it, and run when they can. A chief of harsh customs has
+//! houses shut and fines their keepers; elsewhere the chief takes a share.
 //!
 //! Nobody under eighteen has any part in that trade, on either side of it (`of_age`).
 //!
@@ -155,11 +156,10 @@ const WHIPPED: f32 = 0.04;
 
 // ---- Houses ----
 
-/// Monthly chance that someone opens one, players or people who could pay it takes, and what a
+/// Monthly chance that someone opens one for games, the players it takes, and what a
 /// keeper must have if they lead no gang.
 const OPENS: f64 = 0.04;
 const PLAYERS: usize = 4;
-const PAYERS: usize = 8;
 const STAKE: f32 = 3.0;
 /// A house's share of a stake, its share of what is paid to someone free, and how
 /// much more the least generous keep.
@@ -183,8 +183,9 @@ const HATED: f32 = 0.08;
 const STRICT: f32 = 0.5;
 const SHUTS: f32 = 0.06;
 const MUSCLE: f32 = 0.5;
-/// The same for a tavern next to the others.
+/// The same for a tavern where people only drink, and for one that sells company.
 const TOLERATED: f32 = 0.2;
+const FROWNED_ON: f32 = 0.4;
 const FINE: f32 = 0.4;
 const DUTY: f32 = 0.1;
 
@@ -200,12 +201,12 @@ pub struct Marker {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trade {
     Gaming,
-    Company,
-    /// A tavern, where people drink (see `taverns`).
+    /// A tavern, where people drink (see `taverns`) and, once there are coins, pay for
+    /// company.
     Tavern,
 }
 
-/// A house where people play, or pay for company.
+/// A house where people play, or drink and pay for company.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct House {
     pub trade: Trade,
@@ -246,8 +247,8 @@ pub struct Tally {
     pub whipped: u32,
     pub found_out: u32,
     /// Houses opened and shut by a chief, by `Trade`, and what chiefs had of them.
-    pub opened: [u32; 3],
-    pub shut: [u32; 3],
+    pub opened: [u32; 2],
+    pub shut: [u32; 2],
     pub duties: f32,
 }
 
@@ -275,9 +276,14 @@ pub fn keeps(world: &World, id: SimId, trade: Trade) -> Option<usize> {
     world.houses.iter().position(|h| h.closed.is_none() && h.keeper == id && h.trade == trade)
 }
 
-/// Whether someone keeps a house for games or company.
-pub fn keeps_any(world: &World, id: SimId) -> bool {
-    world.houses.iter().any(|h| h.closed.is_none() && h.keeper == id && h.trade != Trade::Tavern)
+/// Whether someone keeps a house of any kind.
+pub(crate) fn keeps_a_house(world: &World, id: SimId) -> bool {
+    world.houses.iter().any(|h| h.closed.is_none() && h.keeper == id)
+}
+
+/// Whether someone keeps a tavern where company is for sale, in any tribe.
+pub fn keeps_brothel(world: &World, id: SimId) -> bool {
+    sells(world) && keeps(world, id, Trade::Tavern).is_some() && guilds::reckons_in_coin(world, id)
 }
 
 /// How many such houses there are.
@@ -339,7 +345,7 @@ fn places(world: &World, adults: &[SimId]) -> BTreeMap<usize, Vec<SimId>> {
 
 /// Habits fade, and those who can no longer live by their company stop: they have
 /// married, been bound or freed, or grown old. A slave does only as long as their
-/// holder keeps a house.
+/// holder keeps a tavern.
 fn settle(world: &mut World, adults: &[SimId]) {
     let open = has_company(world);
     for &id in adults {
@@ -352,7 +358,7 @@ fn settle(world: &mut World, adults: &[SimId]) {
         if !s.sells_company {
             continue;
         }
-        let made_to = s.bond.is_some_and(|b| bondage::is_slave(s) && keeps(world, b.holder, Trade::Company).is_some());
+        let made_to = s.bond.is_some_and(|b| bondage::is_slave(s) && keeps(world, b.holder, Trade::Tavern).is_some());
         let may = s.bond.is_none() && !s.is_bound(world.month) || made_to;
         if !open || !may || !could_sell(world, s) {
             world.sim_mut(id).sells_company = false;
@@ -405,7 +411,7 @@ fn play(world: &mut World, adults: &[SimId], cell: usize, there: &[SimId]) {
         }
     }
     if house.is_none() && players.len() >= PLAYERS {
-        open(world, Trade::Gaming, cell, there);
+        open(world, cell, there);
     }
 }
 
@@ -516,7 +522,7 @@ fn collect(world: &mut World, adults: &[SimId]) {
 /// A month of it in one place: who takes it up and gives it up, whom a keeper buys,
 /// and who pays.
 fn company(world: &mut World, adults: &[SimId], cell: usize, there: &[SimId]) {
-    let house = house_at(world, cell, Trade::Company);
+    let house = house_at(world, cell, Trade::Tavern);
     let harsh = world.tribe.customs[culture::HARSHNESS];
     for &id in there {
         let s = world.sim(id);
@@ -548,7 +554,7 @@ fn company(world: &mut World, adults: &[SimId], cell: usize, there: &[SimId]) {
     let workers: Vec<SimId> =
         adults.iter().copied().filter(|&id| world.sim(id).sells_company && world.sim(id).alive && about(id) && world.month >= world.sim(id).beaten_until && !kidnap::held(world, id)).collect();
     let mut seen: Vec<Vec<SimId>> = vec![Vec::new(); workers.len()];
-    let tavern = if house_at(world, cell, Trade::Tavern).is_some() { OVER_BEER } else { 1.0 };
+    let tavern = if house.is_some() { OVER_BEER } else { 1.0 };
     for &client in there {
         let s = world.sim(client);
         if !s.alive || !of_age(s) || s.sells_company || s.is_bound(world.month) || crime::wealth(world, client) < SPARE {
@@ -573,11 +579,6 @@ fn company(world: &mut World, adults: &[SimId], cell: usize, there: &[SimId]) {
     }
     for (&id, clients) in workers.iter().zip(&seen) {
         after(world, id, clients, harsh);
-    }
-    // Whoever opens one finds people for it, or buys them (see `stock`).
-    let pay = |&&x: &&SimId| world.sim(x).alive && of_age(world.sim(x)) && crime::wealth(world, x) >= SPARE;
-    if house.is_none() && there.iter().filter(pay).count() >= PAYERS {
-        open(world, Trade::Company, cell, there);
     }
 }
 
@@ -651,7 +652,7 @@ fn after(world: &mut World, id: SimId, clients: &[SimId], harsh: f32) {
     }
 }
 
-/// A keeper puts slaves of their own to work in the house, and buys others for it.
+/// An innkeeper puts slaves of their own to work in the tavern, and buys others for it.
 fn stock(world: &mut World, adults: &[SimId], h: usize) {
     let keeper = world.houses[h].keeper;
     let made = |world: &World| bondage::held_by(world, keeper).filter(|&x| world.sim(x).sells_company).count();
@@ -682,7 +683,7 @@ fn stock(world: &mut World, adults: &[SimId], h: usize) {
     world.stats.vice.bought += 1;
     world.stats.bondage.sold_home += 1;
     world.stats.bondage.sale_food += price;
-    let text = format!("{} sold {} to {}, who kept a house", person(seller), person(x), person(keeper));
+    let text = format!("{} sold {} to {}, who kept a tavern", person(seller), person(x), person(keeper));
     world.chronicle(ChronicleKind::Blood, 1, world.tribe.id, text);
 }
 
@@ -699,16 +700,12 @@ pub(crate) fn earned(world: &mut World, h: usize, sum: f32) {
     }
 }
 
-/// Someone may open a house where there is business for one: a gang boss first, or
-/// else the richest of the grasping.
-fn open(world: &mut World, trade: Trade, cell: usize, there: &[SimId]) {
+/// Someone may open a house for games where there is business for one: a gang boss
+/// first, or else an innkeeper, or the richest of the grasping.
+fn open(world: &mut World, cell: usize, there: &[SimId]) {
     if !world.vice_rng.gen_bool(OPENS) {
         return;
     }
-    // Someone has to work there.
-    let any = there.iter().any(|&x| world.sim(x).alive && world.sim(x).sells_company);
-    let slaves = there.iter().any(|&x| bondage::is_slave(world.sim(x)) && could_sell(world, world.sim(x)));
-    let holds = |id: SimId| bondage::held_by(world, id).any(|x| bondage::is_slave(world.sim(x)) && could_sell(world, world.sim(x)));
     let could = |&id: &SimId| {
         let s = world.sim(id);
         let boss = bosses::gang_of(world, id).is_some();
@@ -718,37 +715,31 @@ fn open(world: &mut World, trade: Trade, cell: usize, there: &[SimId]) {
             && !s.sells_company
             && !specialists::is_priest(s)
             && world.tribe.chief != Some(id)
-            && !world.houses.iter().any(|h| h.closed.is_none() && h.keeper == id && (h.trade == trade || h.cell != cell))
+            && !world.houses.iter().any(|h| h.closed.is_none() && h.keeper == id && (h.trade == Trade::Gaming || h.cell != cell))
             && (boss || crime::greed(s) > 0.0 && crime::wealth(world, id) >= STAKE)
-            && (trade == Trade::Gaming || any || holds(id) || world.cfg.bondage && slaves && bondage::could_buy(world, id, bondage::PRICE))
     };
     // A back room first of all.
     let rank = |id: SimId| (bosses::gang_of(world, id).is_some(), keeps(world, id, Trade::Tavern).is_some(), crime::wealth(world, id));
     let best = there.iter().copied().filter(could).reduce(|a, b| if rank(b) > rank(a) { b } else { a });
     let Some(keeper) = best else { return };
-    let first = !world.houses.iter().any(|h| h.trade == trade);
+    let first = !world.houses.iter().any(|h| h.trade == Trade::Gaming);
     let (month, tribe) = (world.month, world.tribe.id);
-    world.houses.push(House { trade, keeper, tribe, cell, opened: month, closed: None, takings: 0.0, last: month });
-    world.stats.vice.opened[trade as usize] += 1;
-    let what = match trade {
-        Trade::Gaming => "opened a house for games",
-        Trade::Company => "opened a house where company was for sale",
-        Trade::Tavern => unreachable!("see `taverns`"),
-    };
+    world.houses.push(House { trade: Trade::Gaming, keeper, tribe, cell, opened: month, closed: None, takings: 0.0, last: month });
+    world.stats.vice.opened[Trade::Gaming as usize] += 1;
     let tail = if first { ", the first anywhere" } else { "" };
-    world.chronicle(ChronicleKind::Blood, first as u8, tribe, format!("{} of the {} {what}{tail}", person(keeper), people(tribe)));
+    world.chronicle(ChronicleKind::Blood, first as u8, tribe, format!("{} of the {} opened a house for games{tail}", person(keeper), people(tribe)));
 }
 
-/// Whoever keeps a house and has followers may want some of them at the door.
+/// Whoever keeps a house for games and has followers may want some of them at the door.
 fn guard(world: &mut World, adults: &[SimId]) {
     let tribe = world.tribe.id;
-    let mut keepers: Vec<SimId> = world.houses.iter().filter(|h| h.closed.is_none() && h.tribe == tribe && h.trade != Trade::Tavern).map(|h| h.keeper).collect();
+    let mut keepers: Vec<SimId> = world.houses.iter().filter(|h| h.closed.is_none() && h.tribe == tribe && h.trade == Trade::Gaming).map(|h| h.keeper).collect();
     keepers.sort_unstable();
     keepers.dedup();
     for k in keepers.into_iter().filter(|k| adults.binary_search(k).is_ok()) {
         let men = bosses::could_gather(world, adults, k);
         if !men.is_empty() && world.vice_rng.gen_bool(DOORMEN) {
-            bosses::gather(world, k, &men, "to look after a house");
+            bosses::gather(world, k, &men, "to look after a house for games");
         }
     }
 }
@@ -759,6 +750,7 @@ fn watch_over(world: &mut World) {
     let tribe = world.tribe.id;
     let harsh = world.tribe.customs[culture::HARSHNESS];
     let chief = world.tribe.chief.filter(|&c| world.sim(c).alive);
+    let company = has_company(world);
     for h in 0..world.houses.len() {
         let house = world.houses[h];
         if house.closed.is_some() || house.tribe != tribe {
@@ -776,7 +768,8 @@ fn watch_over(world: &mut World) {
         let forbids = if house.trade == Trade::Tavern { belief::dry(world, world.sim(chief)) } else { 0.0 };
         if strict > 0.0 || forbids > 0.0 {
             let muscle = if bosses::gang_of(world, house.keeper).is_some() { MUSCLE } else { 1.0 };
-            let strict = if house.trade == Trade::Tavern { forbids.max(TOLERATED * strict) } else { strict };
+            let share = if company { FROWNED_ON } else { TOLERATED };
+            let strict = if house.trade == Trade::Tavern { forbids.max(share * strict) } else { strict };
             if world.vice_rng.gen_bool((SHUTS * strict * muscle).clamp(0.0, 1.0) as f64) {
                 world.houses[h].closed = Some(world.month);
                 world.stats.vice.shut[house.trade as usize] += 1;
@@ -785,7 +778,7 @@ fn watch_over(world: &mut World) {
                 let s = world.sim_mut(house.keeper);
                 s.infamy += DISGRACE * (1.0 - s.infamy);
                 violence::resent(world, house.keeper, chief, CHEATED, Cause::Judged);
-                let what = ["the house for games", "the house", "the tavern"][house.trade as usize];
+                let what = ["the house for games", "the tavern"][house.trade as usize];
                 let text = format!("{} had {what} of {} shut, and took {paid:.0} months of food from them", person(chief), person(house.keeper));
                 world.chronicle(ChronicleKind::Blood, 1, tribe, text);
             }
@@ -922,7 +915,7 @@ mod tests {
             w.sim_mut(m[1]).starvation = 1.0;
             month(&mut w);
         }
-        assert!(w.stats.vice.took_up == 0 && !w.houses.iter().any(|h| h.trade == Trade::Company));
+        assert!(w.stats.vice.took_up == 0);
     }
 
     #[test]
@@ -937,7 +930,7 @@ mod tests {
         w.sim_mut(m[0]).store = 0.0;
         w.houses.push(House { trade: Trade::Tavern, keeper: m[6], tribe: w.tribe.id, cell: 0, opened: 0, closed: None, takings: 0.0, last: 0 });
         while w.houses.len() == 1 {
-            open(&mut w, Trade::Gaming, 0, &m);
+            open(&mut w, 0, &m);
         }
         assert_eq!((w.houses[1].keeper, w.houses[1].trade), (m[6], Trade::Gaming));
     }
@@ -953,7 +946,7 @@ mod tests {
         }
         assert!(!w.sim(m[1]).sells_company);
         // Nor does anyone buy them for it, or put them to it, or serve them.
-        w.houses.push(House { trade: Trade::Company, keeper: m[2], tribe: w.tribe.id, cell: 0, opened: 0, closed: None, takings: 0.0, last: 0 });
+        w.houses.push(House { trade: Trade::Tavern, keeper: m[2], tribe: w.tribe.id, cell: 0, opened: 0, closed: None, takings: 0.0, last: 0 });
         assert!(bondage::bind(&mut w, m[1], m[2], bondage::Kind::Slave, 0.0));
         (0..200).for_each(|_| stock(&mut w, &m, 0));
         assert!(!w.sim(m[1]).sells_company && w.stats.vice.put_to_it == 0);
@@ -974,7 +967,7 @@ mod tests {
             w.sim_mut(keeper).store = 40.0;
             w.sim_mut(owner).starvation = 0.5;
             assert!(bondage::bind(&mut w, woman, owner, bondage::Kind::Slave, 0.0));
-            w.houses.push(House { trade: Trade::Company, keeper, tribe: w.tribe.id, cell: 0, opened: 0, closed: None, takings: 0.0, last: 0 });
+            w.houses.push(House { trade: Trade::Tavern, keeper, tribe: w.tribe.id, cell: 0, opened: 0, closed: None, takings: 0.0, last: 0 });
             (0..60).for_each(|_| stock(&mut w, &m, 0));
             assert_eq!(w.sim(woman).bond.map(|b| b.holder), Some(keeper));
             assert!(w.sim(woman).sells_company && w.sim(owner).store + w.sim(owner).grain > 0.0);
@@ -1059,7 +1052,7 @@ mod tests {
     #[test]
     fn a_whole_world_has_its_vices_and_keeps_its_books() {
         let run = || {
-            let mut w = World::new(crate::world::Config { years: 60, farming_tribes: 4, ..Default::default() }, 7);
+            let mut w = World::new(crate::world::Config { years: 60, farming_tribes: 4, ..Default::default() }, 1);
             // They start with coins and beer, which takes most worlds longer than this.
             let known = crate::tech::with(&[crate::tech::Tech::Coinage, crate::tech::Tech::Pottery, crate::tech::Tech::Brewing]);
             w.sims.iter_mut().for_each(|s| s.knows |= known);
@@ -1079,6 +1072,7 @@ mod tests {
         assert!(s.vice.games > 0 && s.vice.visits > 0 && s.kidnap.taken + s.kidnap.snatched > 0 && s.murder.tried > 0, "{:?} {:?} {:?}", s.vice, s.kidnap, s.murder);
         assert!(s.court.times > 0 && s.taverns.evenings > 0, "{:?} {:?}", s.court, s.taverns);
         assert!(s.brewing.feasts > 0 && s.tabs.lent > 0.0 && s.tabs.repaid > 0.0 && s.brewing.sold > 0.0, "{:?} {:?}", s.brewing, s.tabs);
+        assert!(s.dunning.granted > 0 && s.dunning.granted <= s.dunning.pleas && s.dunning.hired > 0 && s.dunning.calls > 0, "{:?}", s.dunning);
         assert!(w.tabs.iter().all(|t| t.owed > 0.0 && t.keeper != t.debtor) && w.population().all(|x| x.beer >= 0.0));
         assert_eq!(s.vice.children, w.sims.iter().filter(|x| x.mother.is_some() && x.father.is_none()).count() as u32);
         assert_eq!(again.fingerprint(), w.fingerprint());

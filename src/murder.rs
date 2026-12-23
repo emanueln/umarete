@@ -23,6 +23,7 @@ use crate::combat;
 use crate::crews;
 use crate::crime::{self, Deed, Verdict};
 use crate::culture;
+use crate::dunning;
 use crate::genes::Trait;
 use crate::guilds::{self, GuildKind};
 use crate::life;
@@ -32,6 +33,7 @@ use crate::social;
 use crate::specialists;
 use crate::tabs;
 use crate::tech::{self, Tech};
+use crate::vice;
 use crate::violence::{self, Cause};
 use crate::world::{ChronicleKind, World, person};
 use rand::Rng;
@@ -54,6 +56,7 @@ const DEBT: f32 = 4.0;
 /// Less than this is not worth a life.
 const LEAST_ESTATE: f32 = 4.0;
 const LEAST_PURSE: f32 = 2.0;
+const LEAST_DEBT: f32 = 1.0;
 /// Ambition from which someone thinks of the chief's seat, and what it is worth.
 const CLIMBER: f32 = 65.0;
 const SEAT: f32 = 0.6;
@@ -216,11 +219,12 @@ fn scheme(world: &mut World, adults: &[SimId], id: SimId) -> Option<Plan> {
             }
         }
     }
-    if let Some(m) = s.marker.filter(|m| within(m.to)) {
+    if let Some(m) = s.marker.filter(|m| m.owed >= LEAST_DEBT && within(m.to)) {
         weigh(m.to, Motive::Debt, m.owed / (m.owed + DEBT), cold.max(DRIVEN), false);
     }
-    if let Some((keeper, owed)) = tabs::owes(world, id).filter(|t| within(t.0)) {
-        weigh(keeper, Motive::Debt, owed / (owed + DEBT), cold.max(DRIVEN), false);
+    if let Some((keeper, owed)) = tabs::owes(world, id).filter(|t| t.1 >= LEAST_DEBT && within(t.0)) {
+        let dares = if dunning::behind(world, keeper).is_some() { dunning::DARES } else { 1.0 };
+        weigh(keeper, Motive::Debt, dares * owed / (owed + DEBT), cold.max(DRIVEN), false);
     }
     // Whoever thinks they can win goes for them openly (see `violence`).
     let foe = s.grudges.iter().filter(|g| g.weight >= BITTER && within(g.against)).max_by(|a, b| a.weight.total_cmp(&b.weight));
@@ -335,11 +339,16 @@ fn attempt(world: &mut World, adults: &[SimId], id: SimId, plan: &Plan) {
     let versed = tech::knows(k.knows, Tech::Physic) || tech::knows(k.knows, Tech::Herbalism) && k.skills[skills::HEALING] >= VERSED;
     let poison = versed && camp::same(world, killer, victim);
     let guards = adults.iter().filter(|&&x| x != killer && world.sim(x).retainer_of == Some(victim) && specialists::is_fighter(world.sim(x))).count();
+    // A keeper of a house has a gang's people at the door, if there is one behind them.
+    let keeps = vice::keeps_a_house(world, victim) && dunning::behind(world, victim).is_some_and(|c| world.sim(killer).crew != Some(c as u32));
+    let guards = guards + if keeps { dunning::AT_THE_DOOR } else { 0 };
     let chance = BY_NIGHT + if poison { POISON } else { 0.0 } - (GUARD * guards as f32).min(MOST_GUARD);
     if !world.vice_rng.gen_bool(chance as f64) {
         return foiled(world, killer, &behind, victim);
     }
-    let suspected: Vec<(SimId, f32)> = gainers(world, victim).into_iter().map(|x| (x, GAINS)).collect();
+    let mut suspected: Vec<(SimId, f32)> = gainers(world, victim).into_iter().map(|x| (x, GAINS)).collect();
+    // So would those who owed them something.
+    suspected.extend(world.tabs.iter().filter(|t| t.keeper == victim && adults.binary_search(&t.debtor).is_ok()).map(|t| (t.debtor, GAINS * t.owed / (t.owed + DEBT))));
     let was_chief = world.tribe.chief == Some(victim);
     let mark = world.chronicle.len();
     // Nobody knows yet who it was, but the chronicle does.
@@ -603,6 +612,40 @@ mod tests {
             attempt(&mut w, &m, m[5], &p);
         }
         assert!(w.sim(m[6]).alive || w.sim(m[5]).marker.is_none());
+    }
+
+    #[test]
+    fn an_innkeeper_with_a_gang_or_a_judge_behind_them_is_harder_to_be_rid_of() {
+        let new = |seed| {
+            let (mut w, m) = world(12, seed);
+            w.vice_rng = rand::SeedableRng::seed_from_u64(seed);
+            let c = bosses::enlist(&mut w, m[0], &m[1..5], 0.0);
+            w.tabs.push(tabs::Tab { debtor: m[7], keeper: m[6], owed: 4.0, since: 0, word: None });
+            w.houses.push(vice::House { trade: vice::Trade::Tavern, keeper: m[6], tribe: w.tribe.id, cell: 0, opened: 0, closed: None, takings: 0.0, last: 0 });
+            (w, m, c)
+        };
+        let (mut w, m, c) = new(1);
+        let p = scheme(&mut w, &m, m[7]).expect("a scheme");
+        assert_eq!((p.victim, p.motive), (m[6], Motive::Debt));
+        w.tabs[0].owed = 0.5;
+        assert!(scheme(&mut w, &m, m[7]).is_none(), "nobody kills for the price of a few beers");
+        w.tabs[0].owed = 4.0;
+        w.sim_mut(m[6]).protector = Some(c as u32);
+        let guarded = scheme(&mut w, &m, m[7]).expect("a scheme").pull;
+        assert!((guarded - dunning::DARES * p.pull).abs() < 1e-5);
+        w.tabs[0].word = Some(true);
+        assert!(scheme(&mut w, &m, m[7]).is_none(), "everybody knows, so it would be owed all the same");
+        // The men at the door stop some of those who try, and debtors are suspected.
+        let killed = |paid: bool| {
+            times(200, |seed| {
+                let (mut w, m, c) = new(seed);
+                w.sim_mut(m[6]).protector = paid.then_some(c as u32);
+                attempt(&mut w, &m, m[7], &plan(m[6], Motive::Debt, false));
+                !w.sim(m[6]).alive && w.stats.murder.done[Motive::Debt as usize] == 1
+            })
+        };
+        let (open, guarded) = (killed(false), killed(true));
+        assert!(guarded + 12 < open, "{open} {guarded}");
     }
 
     #[test]

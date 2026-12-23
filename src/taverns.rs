@@ -10,9 +10,10 @@
 //! Those with nothing to spare drink on credit, and it is the keeper they turn to
 //! when they run out of food (see `tabs`).
 //!
-//! Where there is a tavern there are games, and where there is coin, company (see
-//! `vice`): its keeper is the first to open a back room for either. A chief has a
-//! share of what a tavern takes, and only the strictest shut one.
+//! From when there are coins the same house is a brothel: company is sold there as well
+//! as beer (see `vice`). Where there is a tavern there are also more games, and its
+//! keeper is the first after a gang boss to open a house for them. A chief has a
+//! share of what a tavern takes. The strict shut some, sooner where company is sold.
 //!
 //! Everything here draws from `World::vice_rng`, but for fights.
 
@@ -106,10 +107,11 @@ pub(crate) fn evenings(world: &mut World, adults: &[SimId], cell: usize, there: 
 }
 
 fn open(world: &mut World, cell: usize, there: &[SimId]) {
+    let elsewhere = |id: SimId| world.houses.iter().any(|h| h.closed.is_none() && h.keeper == id && (h.trade == Trade::Tavern || h.cell != cell));
     let could = |&id: &SimId| {
         let s = world.sim(id);
         let free = s.alive && !s.is_bound(world.month) && !specialists::is_priest(s) && world.tribe.chief != Some(id) && !s.sells_company;
-        free && vice::of_age(s) && belief::dry(world, s) == 0.0 && tech::knows(s.knows, Tech::Brewing) && s.grain >= STOCKED && !vice::keeps_any(world, id) && vice::keeps(world, id, Trade::Tavern).is_none()
+        free && vice::of_age(s) && belief::dry(world, s) == 0.0 && tech::knows(s.knows, Tech::Brewing) && s.grain >= STOCKED && !elsewhere(id)
     };
     let Some(keeper) = there.iter().copied().filter(could).max_by(|&a, &b| world.sim(a).grain.total_cmp(&world.sim(b).grain).then(b.cmp(&a))) else { return };
     if there.iter().filter(|&&x| x != keeper && spares(world, x)).count() < GUESTS || !world.vice_rng.gen_bool(OPENS) {

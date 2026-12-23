@@ -9,7 +9,7 @@
 //!
 //! Others are taken because nobody rich will miss them. They are sold at once,
 //! always outside their own people, who would only set them free: to slavers, to
-//! whoever keeps a house (see `vice`), or to any household that wants a slave.
+//! an innkeeper who sells company (see `vice`), or to any household that wants a slave.
 //! Only grown people are ever sold or killed; children are let go.
 //!
 //! Everything here draws from `World::vice_rng`.
@@ -381,15 +381,15 @@ fn bondage_on(world: &World) -> bool {
 fn whom(world: &World, buyer: SimId) -> String {
     if slavers::deals(world, buyer) {
         format!("{}, a slaver", person(buyer))
-    } else if vice::keeps(world, buyer, vice::Trade::Company).is_some() {
-        format!("{}, who kept a house", person(buyer))
+    } else if vice::keeps_brothel(world, buyer) {
+        format!("{}, who kept a tavern", person(buyer))
     } else {
         person(buyer)
     }
 }
 
 /// Who would buy someone taken from tribe `home`, near enough to whoever has them:
-/// slavers first, then those who keep a house, then the richest. Never their own people.
+/// slavers first, then innkeepers, then the richest. Never their own people.
 fn buyer(world: &World, victim: SimId, home: usize, captor: SimId) -> Option<(usize, SimId)> {
     let (price, from) = (STOLEN_GOODS * bondage::price(world.sim(victim)), world.sim(captor).camp);
     let mut best: Option<((u8, f32), usize, SimId)> = None;
@@ -402,7 +402,7 @@ fn buyer(world: &World, victim: SimId, home: usize, captor: SimId) -> Option<(us
             }
             let trade = if slavers::deals(world, m) {
                 2
-            } else if vice::of_age(world.sim(victim)) && vice::keeps(world, m, vice::Trade::Company).is_some() {
+            } else if vice::of_age(world.sim(victim)) && vice::keeps_brothel(world, m) {
                 1
             } else if custom {
                 0

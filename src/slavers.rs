@@ -5,7 +5,7 @@
 //! master buys slaves from owners who need the money or have several, from gangs
 //! and bandits (see `kidnap`), and sends the guild's people and a few hired
 //! fighters to seize some from tribes that are no friends of theirs. They sell
-//! them further off, to households, to those who keep a house (see `vice`) and
+//! them further off, to households, to innkeepers (see `vice`) and
 //! to whoever pays best, and share what they made.
 //!
 //! Peoples who hold that nobody is above another don't let them in, and neither
@@ -71,7 +71,7 @@ const CUT_DOWN: f64 = 0.35;
 const SOURED: f32 = 0.12;
 const OUTRAGE: f32 = 0.6;
 /// Monthly chance that they find a buyer for someone, what they ask next to the
-/// usual, more from those who keep a house, and the share of it that they divide.
+/// usual, more from innkeepers, and the share of it that they divide.
 const SELLS: f64 = 0.35;
 const MARKUP: f32 = 1.2;
 const HOUSE_PRICE: f32 = 1.4;
@@ -85,9 +85,9 @@ pub struct Tally {
     pub hunts: u32,
     pub caught: u32,
     pub lost: u32,
-    /// People sold, to someone who keeps a house among them, and what for.
+    /// People sold, to an innkeeper among them, and what for.
     pub sold: u32,
-    pub to_houses: u32,
+    pub to_taverns: u32,
     pub sales: f32,
     pub outlawed: u32,
 }
@@ -301,7 +301,7 @@ fn sell(world: &mut World, g: usize, a: usize) {
         reach.dedup();
         for b in reach.into_iter().filter(|&b| Some(world.tribes[b].id) != home) {
             for &m in world.tribes[b].members.iter().filter(|&&m| m != master) {
-                let house = vice::of_age(world.sim(id)) && vice::keeps(world, m, vice::Trade::Company).is_some();
+                let house = vice::of_age(world.sim(id)) && vice::keeps_brothel(world, m);
                 let price = usual * if house { HOUSE_PRICE } else { MARKUP };
                 let kin = |s: &Sim| bondage::family(world, id, s.id);
                 if world.sim(m).alive && bondage::could_buy(world, m, price) && !deals(world, m) && !kin(world.sim(m)) && (house || tolerated(world, &world.tribes[b])) {
@@ -329,10 +329,10 @@ fn sell(world: &mut World, g: usize, a: usize) {
         guild.profit += price;
         let tally = &mut world.stats.slavers;
         tally.sold += 1;
-        tally.to_houses += house as u32;
+        tally.to_taverns += house as u32;
         tally.sales += price;
         if house {
-            let text = format!("{}, a slaver, sold {} to {}, who kept a house", person(master), person(id), person(buyer));
+            let text = format!("{}, a slaver, sold {} to {}, who kept a tavern", person(master), person(id), person(buyer));
             world.chronicle(ChronicleKind::Blood, 1, world.tribes[b].id, text);
         }
     }
@@ -417,22 +417,33 @@ mod tests {
     }
 
     #[test]
-    fn whoever_keeps_a_house_pays_more() {
+    fn innkeepers_pay_more() {
+        let coins = crate::tech::with(&[crate::tech::Tech::Coinage]);
         let (mut w, a, b) = world(4, 5.0);
         let (slave, keeper, rich) = (b[0], a[6], a[7]);
         bondage::capture(&mut w, 1, 0, slave, a[0]);
         (w.sim_mut(keeper).store, w.sim_mut(rich).store) = (30.0, 60.0);
+        w.sim_mut(a[5]).knows |= coins;
         w.sim_mut(slave).age = 25 * 12;
-        w.houses.push(House { trade: Trade::Company, keeper, tribe: w.tribes[0].id, cell: 0, opened: 0, closed: None, takings: 0.0, last: 0 });
+        w.houses.push(House { trade: Trade::Tavern, keeper, tribe: w.tribes[0].id, cell: 0, opened: 0, closed: None, takings: 0.0, last: 0 });
         (0..50).for_each(|_| sell(&mut w, 0, 0));
-        assert!(w.sim(slave).bond.map(|b| b.holder) == Some(keeper) && w.stats.slavers.to_houses == 1);
-        // But nobody under age goes to one.
+        assert!(w.sim(slave).bond.map(|b| b.holder) == Some(keeper) && w.stats.slavers.to_taverns == 1);
+        // Where they don't know what a coin is, a tavern only sells beer.
+        let (mut w, a, b) = world(4, 5.0);
+        bondage::capture(&mut w, 1, 0, b[0], a[0]);
+        (w.sim_mut(a[6]).store, w.sim_mut(b[0]).age) = (30.0, 25 * 12);
+        a.iter().for_each(|&x| w.sim_mut(x).knows = 0);
+        w.houses.push(House { trade: Trade::Tavern, keeper: a[6], tribe: w.tribes[0].id, cell: 0, opened: 0, closed: None, takings: 0.0, last: 0 });
+        (0..50).for_each(|_| sell(&mut w, 0, 0));
+        assert_eq!(w.stats.slavers.to_taverns, 0);
+        // And nobody under age goes to one.
         let (mut w, a, b) = world(4, 5.0);
         bondage::capture(&mut w, 1, 0, b[0], a[0]);
         (w.sim_mut(a[6]).store, w.sim_mut(b[0]).age) = (30.0, 17 * 12);
-        w.houses.push(House { trade: Trade::Company, keeper: a[6], tribe: w.tribes[0].id, cell: 0, opened: 0, closed: None, takings: 0.0, last: 0 });
+        w.sim_mut(a[5]).knows |= coins;
+        w.houses.push(House { trade: Trade::Tavern, keeper: a[6], tribe: w.tribes[0].id, cell: 0, opened: 0, closed: None, takings: 0.0, last: 0 });
         (0..50).for_each(|_| sell(&mut w, 0, 0));
-        assert_eq!(w.stats.slavers.to_houses, 0);
+        assert_eq!(w.stats.slavers.to_taverns, 0);
     }
 
     #[test]

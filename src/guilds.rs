@@ -256,7 +256,7 @@ pub fn tribe_has_coinage(world: &World, tribe: &Tribe) -> bool {
 }
 
 /// The same for the tribe someone lives in, active or not.
-fn reckons_in_coin(world: &World, id: SimId) -> bool {
+pub(crate) fn reckons_in_coin(world: &World, id: SimId) -> bool {
     let home = world.sim(id).tribe;
     std::iter::once(&world.tribe).chain(&world.tribes).find(|t| t.id == home).is_some_and(|t| tribe_has_coinage(world, t))
 }

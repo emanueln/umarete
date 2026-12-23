@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech;
 use crate::guard;
-use crate::{ancestors, bandits, belief, bondage, brewing, camp, court, crime, culture, diet, disease, exchange, farm, food, guilds, herds, intertribal, kidnap, life, mercenaries, mining, murder, nobility, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{ancestors, bandits, belief, bondage, brewing, camp, court, crime, culture, diet, disease, dunning, exchange, farm, food, guilds, herds, intertribal, kidnap, life, mercenaries, mining, murder, nobility, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -180,7 +180,7 @@ pub struct Config {
     /// them (see `vice`). Needs crime.
     pub gambling: bool,
     /// Whether grown people in want sell their company in villages and towns, and
-    /// houses are kept for it (see `vice`). Needs crime.
+    /// taverns are brothels as well (see `vice`). Needs crime.
     pub prostitution: bool,
     /// Whether there are guilds that buy, hunt and sell slaves (see `slavers`).
     /// Needs bondage and guilds.
@@ -667,14 +667,13 @@ pub struct YearSnapshot {
     pub tools_held: tools::PerTier,
     pub tooled: [f32; 2],
     /// Murders and kidnappings so far, people held for a ransom now, food's worth
-    /// staked at games so far, houses kept for games and for company, and people
-    /// who sell theirs.
+    /// staked at games so far, houses kept for games, and people who sell their
+    /// company.
     pub murders: u32,
     pub kidnapped: u32,
     pub hostages: u32,
     pub staked: f32,
     pub gaming_houses: u32,
-    pub company_houses: u32,
     pub company_workers: u32,
     pub slaver_guilds: u32,
     /// So far: food's worth taken in tolls, journeys that smuggled past one, times a
@@ -922,6 +921,7 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub tabs: tabs::Tally,
+    pub dunning: dunning::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -1361,7 +1361,7 @@ pub struct World {
     pub guilds: Vec<guilds::Guild>,
     /// People held for a ransom right now.
     pub hostages: Vec<kidnap::Hostage>,
-    /// Every gaming house and house of company there has been.
+    /// Every gaming house and tavern there has been.
     pub houses: Vec<vice::House>,
     /// About what each tribe's chief took in tolls over the last year, and what those
     /// at court have had of a chief without anyone knowing.
@@ -2641,7 +2641,6 @@ impl World {
             hostages: self.hostages.len() as u32,
             staked: self.stats.vice.staked,
             gaming_houses: vice::kept(self, vice::Trade::Gaming),
-            company_houses: vice::kept(self, vice::Trade::Company),
             company_workers: self.population().filter(|s| s.sells_company).count() as u32,
             slaver_guilds,
             tolls: self.stats.tolls.taken,

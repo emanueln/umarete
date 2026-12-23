@@ -172,7 +172,7 @@ cargo run --release -- --no-turf
 # No murder for gain, no kidnapping for ransom or sale (also off with --no-crime)
 cargo run --release -- --no-murder --no-kidnapping
 
-# No games for stakes, and no company for sale (also off with --no-crime)
+# No games for stakes, and no company for sale in taverns or elsewhere (also off with --no-crime)
 cargo run --release -- --no-gambling --no-prostitution
 
 # No slavers' guilds, no tolls or smuggling, no hired bands, and nobody steals at court

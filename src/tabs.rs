@@ -13,7 +13,8 @@
 //! a field over it, or if they have none to spare works it off in the keeper's house
 //! (see `bondage`). Where neither can be done the keeper writes it off in the end,
 //! and tells everybody. A tab outlives both: the widowed owe it, and a keeper's
-//! children collect it. Some would rather see the keeper dead (see `murder`).
+//! children collect it. Some would rather see the keeper dead (see `murder`), so
+//! those who are owed much look for backing (see `dunning`).
 //!
 //! Draws from `World::vice_rng` only through `bondage` and `nobility`, which have
 //! their own.
@@ -22,6 +23,7 @@ use crate::bondage;
 use crate::brewing;
 use crate::camp;
 use crate::crime;
+use crate::dunning;
 use crate::farm;
 use crate::genes::Trait;
 use crate::marriage;
@@ -52,6 +54,10 @@ const HUNGRY: f32 = 0.2;
 const EMPTY: f32 = 0.5;
 /// Food people keep when they pay, for everyone at their table.
 const MONTHS_KEPT: f32 = 1.0;
+/// The same when somebody makes them.
+const SPARED: f32 = 0.3;
+/// A tab this small is as good as paid.
+pub(crate) const NOTHING: f32 = 0.01;
 /// Months after which a tab is overdue and written off, and what is owed from which
 /// it is worth taking a field, or someone, for it.
 const TERM: u32 = 15;
@@ -77,6 +83,9 @@ pub struct Tab {
     pub owed: f32,
     /// When it was last clear.
     pub since: u32,
+    /// Whether whoever judges them both told the debtor to pay, if they were asked
+    /// (see `dunning`).
+    pub word: Option<bool>,
 }
 
 /// What came of it, over a run. Sums are in months of food.
@@ -100,9 +109,9 @@ pub struct Tally {
     pub most: f32,
 }
 
-/// The keeper someone owes most, and how much.
+/// The keeper someone owes most that nobody else knows of, and how much.
 pub(crate) fn owes(world: &World, id: SimId) -> Option<(SimId, f32)> {
-    world.tabs.iter().filter(|t| t.debtor == id).max_by(|a, b| a.owed.total_cmp(&b.owed).then(b.keeper.cmp(&a.keeper))).map(|t| (t.keeper, t.owed))
+    world.tabs.iter().filter(|t| t.debtor == id && t.word != Some(true)).max_by(|a, b| a.owed.total_cmp(&b.owed).then(b.keeper.cmp(&a.keeper))).map(|t| (t.keeper, t.owed))
 }
 
 /// What a keeper is owed in all.
@@ -136,7 +145,7 @@ fn chalk_up(world: &mut World, debtor: SimId, keeper: SimId, sum: f32) {
     let month = world.month;
     match world.tabs.iter_mut().find(|t| (t.debtor, t.keeper) == (debtor, keeper)) {
         Some(t) => t.owed += owed,
-        None => world.tabs.push(Tab { debtor, keeper, owed, since: month }),
+        None => world.tabs.push(Tab { debtor, keeper, owed, since: month, word: None }),
     }
     let owed = before + owed;
     let tally = &mut world.stats.tabs;
@@ -259,10 +268,12 @@ pub(crate) fn month(world: &mut World, adults: &[SimId]) {
         let same = (a.keeper, a.debtor) == (b.keeper, b.debtor);
         if same {
             a.owed += b.owed;
+            a.word = a.word.max(b.word);
         }
         same
     });
     world.tabs = left;
+    dunning::month(world, adults);
 }
 
 fn lose(world: &mut World, t: Tab) {
@@ -277,32 +288,23 @@ fn collect(world: &mut World, mut t: Tab) -> Option<Tab> {
     if age > 0 && age.is_multiple_of(12) && !social::close_kin(world.sim(id), world.sim(keeper)) {
         t.owed *= 1.0 + YEARLY;
     }
-    // Grain goes into the keeper's bins, to be brewed.
-    let s = world.sim(id);
-    let keeps = MONTHS_KEPT * writing::need_of_all(world, id);
-    let free = s.grain - keeps - farm::seed_for(s);
-    let grain = t.owed.min(free).max(0.0);
-    let seed = s.seed;
-    world.sim_mut(id).grain -= grain;
-    farm::add_grain(world.sim_mut(keeper), grain, seed);
-    let s = world.sim(id);
-    let rest = (t.owed - grain).min(s.coin + (s.store - keeps).max(0.0)).max(0.0);
-    let paid = grain + if rest > 0.0 { crime::pay(world, id, keeper, rest) } else { 0.0 };
-    t.owed -= paid;
-    world.stats.tabs.repaid += paid;
-    if t.owed <= 0.01 {
+    // Those who have to pay do so as soon as they have anything.
+    let has_to = t.word == Some(true) || age >= dunning::DUE && dunning::behind(world, keeper).is_some();
+    let months = if has_to { SPARED } else { MONTHS_KEPT };
+    settle(world, &mut t, months);
+    if t.owed <= NOTHING {
         return None;
     }
     if age < TERM || world.sim(keeper).is_bound(world.month) || world.sim(id).bond.is_some() {
         return Some(t);
     }
     vouched(world, &mut t);
-    if t.owed <= 0.01 {
+    if t.owed <= NOTHING {
         return None;
     }
     if t.owed >= TAKES_LAND && farm::household(world, keeper).is_some() {
         take_land(world, &mut t);
-        if t.owed <= 0.01 {
+        if t.owed <= NOTHING {
             return None;
         }
     }
@@ -330,16 +332,46 @@ fn collect(world: &mut World, mut t: Tab) -> Option<Tab> {
     Some(t)
 }
 
+/// Someone pays what they have beyond so many months of food for everyone at their
+/// table, and their seed. Returns how much that was.
+fn settle(world: &mut World, t: &mut Tab, months: f32) -> f32 {
+    let (id, keeper) = (t.debtor, t.keeper);
+    // Grain goes into the keeper's bins, to be brewed.
+    let s = world.sim(id);
+    let keeps = months * writing::need_of_all(world, id);
+    let free = s.grain - keeps - farm::seed_for(s);
+    let grain = t.owed.min(free).max(0.0);
+    let seed = s.seed;
+    world.sim_mut(id).grain -= grain;
+    farm::add_grain(world.sim_mut(keeper), grain, seed);
+    let s = world.sim(id);
+    let rest = (t.owed - grain).min(s.coin + (s.store - keeps).max(0.0)).max(0.0);
+    let paid = grain + if rest > 0.0 { crime::pay(world, id, keeper, rest) } else { 0.0 };
+    t.owed -= paid;
+    world.stats.tabs.repaid += paid;
+    paid
+}
+
+/// Someone is made to pay a keeper all they can, and whoever they follow to pay the
+/// rest. Returns how much that was.
+pub(crate) fn squeeze(world: &mut World, debtor: SimId, keeper: SimId) -> f32 {
+    let Some(k) = world.tabs.iter().position(|t| (t.debtor, t.keeper) == (debtor, keeper)) else { return 0.0 };
+    let mut t = world.tabs[k];
+    let paid = settle(world, &mut t, SPARED) + vouched(world, &mut t);
+    world.tabs[k] = t;
+    paid
+}
+
 /// Whoever someone follows answers for them, out of the store they keep for their
 /// people if there is enough in it, and is owed it instead.
-fn vouched(world: &mut World, t: &mut Tab) {
+fn vouched(world: &mut World, t: &mut Tab) -> f32 {
     let patron = camp::leader_of(world, t.debtor);
     if patron == t.debtor || patron == t.keeper || !world.sim(patron).alive {
-        return;
+        return 0.0;
     }
     let paid = t.owed.min(brewing::spare(world, patron).1);
     if paid <= 0.0 {
-        return;
+        return 0.0;
     }
     world.sim_mut(patron).store -= paid;
     world.sim_mut(t.debtor).debt += paid;
@@ -348,6 +380,7 @@ fn vouched(world: &mut World, t: &mut Tab) {
     t.owed -= paid;
     world.stats.tabs.repaid += paid;
     world.stats.tabs.vouched += paid;
+    paid
 }
 
 /// A keeper takes a plot for every so much they are owed, but never someone's last.
@@ -398,7 +431,7 @@ mod tests {
         let (mut w, m) = world();
         w.sim_mut(m[2]).starvation = 0.6;
         lend(&mut w, m[1], &m);
-        assert_eq!(w.tabs, [Tab { debtor: m[2], keeper: m[1], owed: LOAN * (1.0 + MARKUP), since: w.month }]);
+        assert_eq!(w.tabs, [Tab { debtor: m[2], keeper: m[1], owed: LOAN * (1.0 + MARKUP), since: w.month, word: None }]);
         assert!(w.sim(m[2]).starvation < 1e-4 && (w.sim(m[2]).grain - 0.4).abs() < 1e-4 && w.sim(m[1]).grain == 29.0);
         month(&mut w, &m);
         assert_eq!(w.tabs.len(), 1, "they have nothing yet");
@@ -438,7 +471,7 @@ mod tests {
     fn whoever_never_pays_loses_their_land_and_then_their_freedom() {
         let (mut w, m) = world();
         w.sim_mut(m[2]).fields.push(field(3));
-        w.tabs.push(Tab { debtor: m[2], keeper: m[1], owed: 7.9, since: 0 });
+        w.tabs.push(Tab { debtor: m[2], keeper: m[1], owed: 7.9, since: 0, word: None });
         w.month = TERM - 1;
         month(&mut w, &m);
         assert_eq!((w.stats.tabs.plots, w.tabs[0].owed), (0, 7.9), "not yet");
@@ -449,7 +482,7 @@ mod tests {
         let bound = |bondage: bool| {
             let (mut w, m) = world();
             (w.cfg.bondage, w.cfg.hierarchy) = (bondage, false);
-            w.tabs.push(Tab { debtor: m[2], keeper: m[1], owed: 4.0, since: 0 });
+            w.tabs.push(Tab { debtor: m[2], keeper: m[1], owed: 4.0, since: 0, word: None });
             w.month = WRITTEN_OFF + 1;
             month(&mut w, &m);
             assert!(w.tabs.is_empty());
@@ -463,7 +496,7 @@ mod tests {
         let (mut w, m) = world();
         w.sim_mut(m[2]).patron = Some(m[3]);
         w.sim_mut(m[3]).store = 20.0;
-        w.tabs.push(Tab { debtor: m[2], keeper: m[1], owed: 2.0, since: 0 });
+        w.tabs.push(Tab { debtor: m[2], keeper: m[1], owed: 2.0, since: 0, word: None });
         w.month = TERM - 1;
         month(&mut w, &m);
         assert_eq!((w.tabs.len(), w.sim(m[2]).debt), (1, 0.0));
@@ -475,12 +508,12 @@ mod tests {
     #[test]
     fn a_tab_outlives_them_both() {
         let (mut w, m) = world();
-        w.tabs = vec![Tab { debtor: m[2], keeper: m[1], owed: 1.0, since: 0 }, Tab { debtor: m[2], keeper: m[3], owed: 1.0, since: 0 }];
+        w.tabs = vec![Tab { debtor: m[2], keeper: m[1], owed: 1.0, since: 0, word: None }, Tab { debtor: m[2], keeper: m[3], owed: 1.0, since: 0, word: None }];
         (w.sim_mut(m[1]).children, w.sim_mut(m[2]).partner, w.sim_mut(m[4]).partner) = (vec![m[3]], Some(m[4]), Some(m[2]));
         (w.sim_mut(m[1]).alive, w.sim_mut(m[2]).alive) = (false, false);
         w.month = 1;
         month(&mut w, &m);
-        assert_eq!(w.tabs, [Tab { debtor: m[4], keeper: m[3], owed: 2.0, since: 0 }]);
+        assert_eq!(w.tabs, [Tab { debtor: m[4], keeper: m[3], owed: 2.0, since: 0, word: None }]);
         w.sim_mut(m[3]).alive = false;
         month(&mut w, &m);
         assert!(w.tabs.is_empty(), "nobody is left to collect it");

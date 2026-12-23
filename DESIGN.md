@@ -3173,7 +3173,7 @@ and nothing to hold them back, someone tries in 3% of months. What may tempt the
 - the **chief's seat**, for someone of ambition 65 or more who is next in line or
   leads 2 others;
 - a **purse** of 2 coin or more;
-- a **debt**, from a game or at a tavern (below);
+- a **debt** of 1 month of food or more, from a game or at a tavern (below);
 - a **grudge** of 0.45 or more against someone they couldn't beat;
 - a **rival**: another master of the same trade, another boss, another head as strong.
 
@@ -3200,7 +3200,7 @@ A gang of 2 besides its boss, or a band of outcasts or bandits, may carry someon
   they care, or gathers people and fights to free them. After 5 months someone nobody
   paid for is let go, sold or, if grown, now and then killed.
 - **To sell**: someone poorer, always outside their own people, at 0.7 of the usual
-  price: to slavers, a house of company, or a household whose customs allow it.
+  price: to slavers, an innkeeper who sells company, or a household whose customs allow it.
 
 Only grown people are sold or killed; children are let go. Being seen at it is
 likelier than for theft, and between tribes it sours relations. `--no-kidnapping`
@@ -3228,11 +3228,17 @@ custom is harsh and may get them whipped or beaten there, passes sickness on and
 to children whose father nobody can name. A spouse who finds out bears a grudge.
 Selling company stands or falls with coins for now (`vice::has_company`).
 
-A **house of company** keeps 30% or more of the fee and is safer than the lane. Its
-keeper may buy slaves and put them to work there, for nothing: they hate the keeper
-more each month, and run when they can. Under harsh customs a chief has houses shut
-and fines the keeper 40% of what they have; other chiefs take 10% of what comes in.
-A house with a gang behind it is shut half as often. `--no-prostitution` turns this off.
+**Taverns** (see Beer, taverns and credit) are brothels as well: one house, one keeper.
+Wherever there is a tavern and the tribe has coins, company is sold in it, and the
+innkeeper keeps 30% or more of the fee. It is safer there than in the lane, which is
+where it is sold when a place has no tavern. An innkeeper may buy slaves and put them to
+work there, for nothing: they hate the keeper more each month, and run when they can.
+
+Under harsh customs a chief has houses of either kind shut and fines the keeper 40% of
+what they have; other chiefs take 10% of what comes in. Next to a house for games, a
+tavern that sells company is shut 0.4 times as often and one that only sells beer 0.2
+times. A keeper who leads a gang has that halved. `--no-prostitution` leaves
+taverns with only beer to sell.
 
 ### Thieves at court
 
@@ -3310,7 +3316,7 @@ ever attacked someone raised fewer children than those who never did (3.4 agains
 
 The report has a line each for `Murders:`, `Kidnappings:`, `Games:`, `Company for sale:`
 and `Thieves at court:`, and `--csv` adds `murders`, `kidnapped`, `hostages`, `staked`,
-`gaming_houses`, `company_houses`, `company_workers` and `embezzled`. All of this,
+`gaming_houses`, `company_workers` and `embezzled`. All of this,
 slavers, tolls, mercenaries and beer included, draws from one stream of its own
 (`World::vice_rng`), so that switching all of it off gives the worlds there were
 before it.
@@ -3347,8 +3353,8 @@ pay 0.08 months of food for beer from 0.05 of grain. It takes 0.04 off their gri
 and guests who sit together often drink on an old grudge (20% less of it). Now and then
 they fight instead. Someone who drinks as hard as can be does 25% less work. A tavern
 makes games and company in the place 1.25 times as common, and its keeper is the first
-to open a back room for either. Harsh chiefs shut taverns only a fifth as often as
-other houses.
+after a gang boss to open a house for games. Once the tribe has coins the tavern is where
+company is sold (see Company).
 
 ### The innkeeper's credit
 
@@ -3375,8 +3381,30 @@ A widow or widower owes what the dead owed, and a keeper's eldest or spouse coll
 what the dead was due. A debtor who can't pay may see to it that the keeper is dead
 (see Murder).
 
-`--no-brewing` turns off all of this. The report has the lines `Taverns:`, `Tabs:` and
-`Beer:`, and `--csv` adds `taverns`, `evenings`, `feasts`, `tavern_loans` (so far) and
+### Who stands behind an innkeeper
+
+Someone half the village owes needs backing, both to be paid and to stay alive
+(`dunning.rs`). From 6 months on a debt of 0.5 or more is called in, unless it is kin's:
+
+- **By a judge.** The keeper takes the debtor before the nearest head they both follow, or
+  the chief (25% of months), who finds for the keeper 90% of the time, less for their own
+  kin, if they are sore at the keeper, or if their faith forbids beer. The debtor pays
+  all but 0.3 months of food a head and their seed, whoever they follow pays the rest
+  if they can, and the judge has a tenth. From then on **everybody knows of the debt**. It
+  would be owed to the keeper's heirs just the same, so nobody kills to be rid of it.
+- **By a gang.** A keeper who is owed 2.5 or more in all may pay a boss for protection, at
+  the usual dues (see Bosses). If there is no gang about, a grasping head gathers one for
+  the pay, or the keeper arms their own followers. The grasping do this at once; others
+  only when there is no chief, the judge sent them away, or a year has gone by and the
+  debtor still hasn't paid. The gang calls on late debtors in 30% of months. The
+  frightened pay as they would a judge, and the gang keeps a quarter; the others are beaten
+  and resent it. With a gang behind them a keeper is 0.35 times as tempting to murder over a
+  debt, and has the equal of 2 guards at the door.
+
+When an innkeeper is murdered, those who owed them are among the first suspects.
+
+`--no-brewing` turns off all of this. The report has the lines `Taverns:`, `Tabs:`,
+`Debts:` and `Beer:`, and `--csv` adds `taverns`, `evenings`, `feasts`, `tavern_loans` (so far) and
 `owed_to_taverns` (now).
 
 ## Trade, roads and markets
@@ -3668,7 +3696,7 @@ guild** (`slavers.rs`), with 1 coin or more. They buy people from owners in need
 gangs and from bandits, at 0.7 of the usual price, and hunt for others in tribes within 6
 steps that are no friends of theirs, with up to 3 hired hands: 2 at most are caught at
 a time, and one of the hunters who are seen may be killed. They sell up to 6 people at
-1.2 times the usual price, or 1.4 to a house of company, and share out 30% of it. The
+1.2 times the usual price, or 1.4 to an innkeeper who sells company, and share out 30% of it. The
 people they have to sell are the master's slaves like any other, and may run or rise.
 A guild is broken up when customs turn (below 0.35). `--no-slavers` turns it off; the
 report has a `Slavers:` line and `--csv` adds `slaver_guilds`.
@@ -4216,8 +4244,8 @@ stopped, crossed blades in a red ring mark a fight and a brown coin a toll (not
 when playing at the fastest speed). The **Bandits** panel, which can be folded
 away, lists each band with its leader, where it hides, its size, whether a boss
 shelters it, and its ambushes, tolls and food taken. Clicking one picks it out on
-the map and shows the annals of its leader. A tribe's card has a **Vices** row (houses
-and people who sell their company), **Held for ransom**, **Taverns** with what people owe
+the map and shows the annals of its leader. A tribe's card has a **Vices** row (gaming
+houses and people who sell their company), **Held for ransom**, **Taverns** with what people owe
 their keepers, **Tolls** in a year, a **Trade** row
 (markets, and parcels with a road or track) and, for bandits, a **Hideout** row.
 A parcel's description says if a road or track crosses it, whether it holds a

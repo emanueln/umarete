@@ -168,7 +168,7 @@ struct Cli {
     /// Nobody plays for stakes.
     #[arg(long)]
     no_gambling: bool,
-    /// Nobody sells their company.
+    /// Nobody sells their company, so taverns have only beer to offer.
     #[arg(long)]
     no_prostitution: bool,
     /// There are no guilds of slavers. Without bondage or guilds there are none

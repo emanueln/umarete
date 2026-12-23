@@ -20,6 +20,7 @@ pub mod crime;
 pub mod culture;
 pub mod diet;
 pub mod disease;
+pub mod dunning;
 pub mod exchange;
 pub mod farm;
 pub mod food;

@@ -159,7 +159,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     // What the tribe speaks, and who in it speaks otherwise.
     let tongue = if world.cfg.tongues { names::family_name_of(t.language.family) } else { "" };
     let tongues = minority_tongues(world, t.language.family, &people);
-    let shady = format!("[{},{},{},{}]", kept(vice::Trade::Gaming), kept(vice::Trade::Company), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
+    let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     format!(
         "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1},\"resources\":{}}}",
         t.id,
@@ -202,7 +202,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
         list(steel::METALS.iter().filter(|_| steel::on(world)), |&m| people.iter().map(|s| s.goods[m as usize] as u32).sum::<u32>().to_string()),
         // Metal tools, the worst first, as `[metal, sets]` for those there are any of.
         list(tools::TIERS.iter().zip(tools::count(people.iter().copied())).filter(|x| tools::on(world) && x.1 > 0), |(tier, n)| format!("[{},{n}]", text(tier.name))),
-        // Houses for games and for company, people who sell theirs, and those held for a ransom.
+        // Houses for games, people who sell their company, and those held for a ransom.
         shady,
         // Taverns, those who owe their keepers, and how much, in months of food.
         inns(world, t),
@@ -1054,7 +1054,7 @@ mod tests {
         let (id, m) = (w.tribes[0].id, w.tribes[0].members.clone());
         assert!(tribe(&w, &w.tribes[0]).contains("\"inns\":[0,0,0],\"tolls\":0.0,"));
         w.houses.push(House { trade: Trade::Tavern, keeper: m[0], tribe: id, cell: 0, opened: 0, closed: None, takings: 0.0, last: 0 });
-        w.tabs = vec![Tab { debtor: m[1], keeper: m[0], owed: 2.0, since: 0 }, Tab { debtor: m[2], keeper: m[0], owed: 1.0, since: 0 }];
+        w.tabs = vec![Tab { debtor: m[1], keeper: m[0], owed: 2.0, since: 0, word: None }, Tab { debtor: m[2], keeper: m[0], owed: 1.0, since: 0, word: None }];
         w.toll_takings.insert(id, 7.0);
         assert!(tribe(&w, &w.tribes[0]).contains("\"inns\":[1,2,3],\"tolls\":7.0,"));
     }
