@@ -229,7 +229,7 @@ fn burn_frac(land: &Land, c: usize) -> f32 {
 /// Burn one parcel: what is standing is scorched away or driven off, and the
 /// regrowth pulse starts. Returns false if the land has no wild stocks to burn
 /// (depletion off) or the parcel is already in its pulse.
-fn apply_burn(land: &mut Land, c: usize) -> bool {
+pub(crate) fn apply_burn(land: &mut Land, c: usize) -> bool {
     if land.burned.get(c).copied().unwrap_or(0) > 0 {
         return false;
     }

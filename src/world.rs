@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{affairs, ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disease, dunning, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{affairs, ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -41,6 +41,7 @@ const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
+const DISASTERS_STREAM: u64 = 0x5eed_d154;
 const CROPS_STREAM: u64 = 0x5eed_c409;
 const PITS_STREAM: u64 = 0x5eed_9175;
 const AFFAIRS_STREAM: u64 = 0x5eed_1a5e;
@@ -229,6 +230,9 @@ pub struct Config {
     pub crop_diversity: bool,
     /// Whether blight strikes crops, the more of one kind stand together (see `crops`).
     pub blight: bool,
+    /// Whether long droughts, floods, sunless years, earthquakes and wildfires strike (see
+    /// `disasters`).
+    pub disasters: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -327,6 +331,10 @@ pub struct Tribe {
     pub practice: [f32; Tech::COUNT],
     /// What it has been through under each way of sharing food (see `lessons`).
     pub lessons: lessons::Lessons,
+    /// How well it remembers the last disaster, 0 to 1, and the month until which people
+    /// wonder what they did wrong (see `disasters`).
+    pub memory: f32,
+    pub shaken_until: u32,
 }
 
 impl Config {
@@ -405,6 +413,7 @@ impl Config {
             pits: false,
             crop_diversity: false,
             blight: false,
+            disasters: false,
         }
     }
 }
@@ -429,7 +438,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, ..self }
     }
 }
 
@@ -507,6 +516,7 @@ impl Default for Config {
             pits: true,
             crop_diversity: true,
             blight: true,
+            disasters: true,
         }
     }
 }
@@ -558,6 +568,8 @@ impl Tribe {
             comfort: climate::MILD,
             practice: [0.0; Tech::COUNT],
             lessons: lessons::Lessons::default(),
+            memory: 0.0,
+            shaken_until: 0,
         }
     }
 }
@@ -805,6 +817,13 @@ pub struct YearSnapshot {
     /// so far (see `crops`).
     pub crop_shares: [f32; crops::KINDS],
     pub blighted: u32,
+    /// Share of what grows on all land that drought and a dim sun took this year,
+    /// disasters so far and those they killed there and then, and how well people
+    /// remember one, 0 to 1 (see `disasters`).
+    pub drought: f32,
+    pub disasters: u32,
+    pub disaster_deaths: u32,
+    pub remembered: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1036,6 +1055,7 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub disasters: disasters::Tally,
     pub crop_kinds: crops::Tally,
     pub pits: pits::Tally,
     pub affairs: affairs::Tally,
@@ -1287,7 +1307,7 @@ pub enum ChronicleKind {
     /// Tribes founded, split and ended.
     Tribe,
     War,
-    /// Epidemics.
+    /// Epidemics, blight and disasters.
     Sickness,
 }
 
@@ -1458,6 +1478,10 @@ pub struct World {
     pub lactase_rng: ChaCha8Rng,
     /// Draws for what climate people are made for, and for endurance and thrift.
     pub climate_rng: ChaCha8Rng,
+    /// Draws for disasters.
+    pub disasters_rng: ChaCha8Rng,
+    /// Droughts and what else hangs over the world, or struck lately.
+    pub skies: disasters::Skies,
     /// Draws for what is sown, and for blight.
     pub crops_rng: ChaCha8Rng,
     /// Where blight is, or was this season.
@@ -1610,6 +1634,8 @@ impl World {
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
+            disasters_rng: ChaCha8Rng::seed_from_u64(seed ^ DISASTERS_STREAM),
+            skies: Default::default(),
             crops_rng: ChaCha8Rng::seed_from_u64(seed ^ CROPS_STREAM),
             blights: Vec::new(),
             pits_rng: ChaCha8Rng::seed_from_u64(seed ^ PITS_STREAM),
@@ -2242,6 +2268,7 @@ impl World {
     pub fn step_month(&mut self) {
         if self.month.is_multiple_of(12) {
             self.land.new_year(&mut self.rng);
+            disasters::new_year(self);
         }
         farm::survey(self);
         herds::survey(self);
@@ -2314,6 +2341,7 @@ impl World {
         bandits::month(self);
         kidnap::month(self);
         slavers::month(self);
+        disasters::month(self);
         self.remove_extinct_tribes();
         // Once every tribe that parted this month has its place.
         nobility::dissent(self);
@@ -2563,6 +2591,7 @@ impl World {
         }
         let founder_shares = self.founder_shares();
         let (warmth, hardiness, ill_suited) = climate::of_all(self);
+        let (drought, disasters, disaster_deaths, remembered) = disasters::of_all(self);
         let [endurance, thrift, starch, tolerance] = [Gene::Endurance, Gene::Thrift, Gene::Starch, Gene::Tolerance].map(|g| genes::mean(self.population(), g));
         let (views_within, views_between) = if self.cfg.imitation { imitation::spread(self) } else { (0.0, 0.0) };
         let (storage_pits, underground, potted) = if self.cfg.pits { pits::now(self) } else { (0, 0.0, 0.0) };
@@ -2872,6 +2901,10 @@ impl World {
             disowned: self.stats.affairs.disowned + self.stats.affairs.disowned_own,
             crop_shares: crops::shares(self),
             blighted: self.stats.crop_kinds.struck.iter().sum(),
+            drought,
+            disasters,
+            disaster_deaths,
+            remembered,
             storage_pits,
             underground,
             potted,

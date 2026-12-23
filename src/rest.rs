@@ -2,6 +2,7 @@
 //! month's needs and dues are covered and a few months are put by, then rest.
 //! Ground that isn't worked keeps its stocks.
 
+use crate::disasters;
 use crate::bondage;
 use crate::skills;
 use crate::belief;
@@ -103,6 +104,7 @@ pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
     }
     let season = world.land.season_of(&world.tribe.cells, world.month);
     let keys = sharing(world, members);
+    let reserve = RESERVE * disasters::caution(world);
     let mut shares: std::collections::BTreeMap<SimId, Share> = Default::default();
     for (&id, &key) in members.iter().zip(&keys) {
         let s = world.sim(id);
@@ -137,7 +139,7 @@ pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
                 return 1.0;
             }
             let dues = chief.filter(|&c| c != key).map_or(0.0, |c| politics::tribute_rate(world.sim(c)) * nobility::tribute_asked(world) * world.sim(key).pays);
-            let wanted = share.need * (1.0 + MARGIN) + (share.need * RESERVE - share.have) / FILL;
+            let wanted = share.need * (1.0 + MARGIN) + (share.need * reserve - share.have) / FILL;
             let all = wanted / (1.0 - dues).max(0.5) / share.reach;
             if share.held <= 0.0 {
                 return all.clamp(LEAST, 1.0);

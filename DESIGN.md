@@ -75,7 +75,8 @@ Terrain, hex map and rivers), or with `--no-terrain` plain squares. Each parcel 
 so the average parcel of land is 1) and each year a **weather** factor. Weather comes
 in regions about 4 parcels across: each year draws a regional anomaly of up to
 ±35% (a coarse random field, interpolated) plus ±10% local noise, and 40% of
-last year's anomaly carries over, so droughts can last several years. Nearby
+last year's anomaly carries over, so dry years can follow each other (for droughts that
+last much longer see Disasters). Nearby
 parcels share their good and bad years; distant regions mostly don't. A parcel feeds `fertility × weather × capacity / parcels` people
 that year, and a tribe's territory is the sum over the parcels it holds, so
 food really does come from the land. `--capacity` is what the whole grid feeds
@@ -258,6 +259,57 @@ in food, and how those in the coldest and the warmest country differ. The live v
 gives a parcel's temperature. The CSV has `warmth`, `hardiness` and `ill_suited`
 (degrees off, beyond what is not felt), averaged over the living, and `climate_food`
 so far. `--no-climate` turns all of it off: the same worlds as before there was any.
+
+## Disasters
+
+An ordinary bad year passes. Now and then something larger strikes (`disasters.rs`):
+
+| | How often | Where | What it does |
+| --- | --- | --- | --- |
+| **Long drought** | once in 200 years | a circle over a fifth to nearly half of the map's width each way from its middle | takes 35 to 65% of what grows in the middle and less towards the edge, for 5 to 30 years |
+| **Volcanic winter** | once in 500 years | everywhere | takes 35 to 60% of what grows, half of that the next year and a quarter the year after |
+| **Flood** | up to 0.4% a month for each parcel by a river, in the wettest year | along the river | takes up to 90% of the crops, half of the stores and a quarter of the animals; wrecks bridges and mills, drowns people |
+| **Wildfire** | up to 0.12% a month for each parcel of grass, 1.4 times that for woods, in the driest year | plains and forest | takes 80% of the crops, a quarter of the stores and half a palisade; the ground regrows as after any fire (see Wild food that runs out) |
+| **Earthquake** | once in 110 years | 12 times as likely in mountains and 6 times in hills as elsewhere | ruins walls, drains, mills, monuments, bridges and mines; kills people |
+
+**Droughts** are laid over the year's weather, so everything that goes by weather feels
+them: crops, pasture, plants and game. Each year of one is 0.55 to 1.25 times as bad as
+the next. Rivers run lower every year it lasts, by up to a fifth. Ditches keep 60% of the
+harm of a dry year off a field, but only as long as there is water in them: after six
+years or so in the middle of a drought they keep off next to nothing. Half of what is
+missing comes back in each year after it. Against a dim sun ditches don't help at all.
+
+**Floods** come when the year is more than 10% better than usual, and run on to the next
+parcel along the river with up to 60%. How high they rise decides what they take. The
+lower half of them leave **silt**, which makes good a quarter of what is wrong with the
+soil. **Wildfires** need a year 25% worse than usual. They spread to the next parcel by
+how dry it is, seldom over a river, and not to ground that has burned lately.
+**Earthquakes** are mostly weak. A strong one is felt six parcels away. Where it is worst
+12% of the people of a town die, 4% of those of a village and hardly anyone in a camp, and
+up to 30% of those who are down a mine there.
+
+**What people do about it** is what they do about hunger from any other cause: they move,
+steal, raid, run up debts, stop paying tribute, turn on their chief, split up or die out.
+Two things are added. A people that was struck **remembers** it, by how bad it was, and
+its daughter peoples do too. It aims for up to twice the food put by (see Enough), sows
+up to 25% more and keeps back up to two more months of grain. Half of that is gone after 20 years.
+And for two years people ask what they did wrong: prophets are heard even where
+the tribe holds together well, and three times as often.
+
+Over 40 worlds of 250 years, 91% of the peoples caught in a long drought with more put by
+than most were still there at its end, and 58% of the others; 86% of those with somewhere to
+go, and 65% of those without. About as many people live in the first 200 years with
+disasters as without. Worlds that fill up feel them more: over 1,500 years seven worlds held about
+17% fewer people than the same ones without, and as many of them went hungry. Each had some 7
+long droughts, 3 sunless years and 13 earthquakes, and none of them died out.
+
+The annals name the peoples a drought finds in its way and tell when it is over. The live
+view tints land in a drought, hangs a haze over a year without a summer and marks what
+was struck. The report counts all of it and tells how peoples caught in a drought fared,
+by whether they had more put by than most and whether there was open land within four parcels where it was less than half as bad. The CSV has
+`drought` (share of what grows that is lost to drought and a dim sun, over all land),
+`disasters` and `disaster_deaths` so far, and `remembered`. `--no-disasters` turns all of
+it off: the same worlds as before there were any.
 
 ## Wild food that runs out
 
@@ -1781,7 +1833,7 @@ from the land itself.
 | fortifications | grinding stone | A camp palisade (4.0 work-months of free time at full, no extra food): +30% defending combat power while full; weathers 1% a month. Villages and towns can build higher (see Settlements) |
 | sanitation | granaries | Those who know it give free time to their settlement's drains (see Settlements). Only worked out in a village or town |
 | pottery | grinding stone, controlled fire | Potters make pots, in which 40% less spoils, as much as they hold (see Pits and pots) |
-| irrigation | cultivation, granaries | A household's fields yield 10% more, and a dry year harms them only 40% as much |
+| irrigation | cultivation, granaries | A household's fields yield 10% more, and a dry year harms them only 40% as much, more in a long drought (see Disasters) |
 | plow | cultivation, animal husbandry | A household with at least one head of cattle spends 0.15 of an adult's month on a growing plot instead of 0.25 |
 | masonry | fortifications, granaries | Learned craft. A mason raises walls, monuments and drains 1.5x as fast, and so does everyone else in a tribe with a grown mason to direct them. With one among its adults, a tribe's walls, and the monuments on its land, decay half as fast; so do drains on its land or where its people camp |
 | wheel | cordage, grinding stone | An adult who knows it can carry 4.5 months of food instead of 3. Losses on the way are halved: gifts to partners when the giver knows it, tribute and spoils when an adult of the carrying tribe does |

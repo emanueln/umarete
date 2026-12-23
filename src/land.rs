@@ -346,6 +346,10 @@ pub struct Land {
     pub parcel_capacity: f32,
     pub fertility: Fertility,
     pub weather: Vec<f32>,
+    /// How low rivers run at each parcel after years of drought, 0 to 1, and how much of
+    /// what grows a dim sun takes this year (see `disasters`).
+    pub river_low: Vec<f32>,
+    pub dim: f32,
     /// This year's weather anomaly (weather - 1 before clamping), carried into next year.
     anomaly: Vec<f32>,
     /// Each parcel's offset of the seasons, in months, and its yield in each month.
@@ -453,6 +457,8 @@ impl Land {
             parcel_capacity: capacity / dry.max(1) as f32,
             fertility: Fertility::new(Vec::new(), Vec::new(), Vec::new()),
             weather: vec![1.0; n],
+            river_low: vec![0.0; n],
+            dim: 0.0,
             anomaly: vec![0.0; n],
             season_phase: vec![0.0; n],
             seasons: Vec::new(),

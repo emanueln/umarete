@@ -15,6 +15,7 @@
 //! share when they set up house. Whoever starves, is robbed of it all or loses
 //! their grain starts over.
 
+use crate::disasters;
 use crate::pits;
 use crate::crops::{self, Crop};
 use crate::bondage;
@@ -266,13 +267,15 @@ pub fn crop_yield(land: &Land, cell: usize, weather: f32) -> f32 {
 /// suffer less in a dry year, and a calendar tells when to sow (kept by one of
 /// its own, or by whoever does in the tribe: see `tech::guided`). Metal tools make
 /// something of heavy ground.
-fn crop_yield_for(world: &World, adults: &[SimId]) -> impl Fn(&Land, usize, f32) -> f32 + use<> {
+pub(crate) fn crop_yield_for(world: &World, adults: &[SimId]) -> impl Fn(&Land, usize, f32) -> f32 + use<> {
     let irrigates = tech::any_masters(world, adults, Tech::Irrigation);
     let timed = tech::guided(world, adults, Tech::Calendar);
     let edge = tools::at_hand(world, adults[0]);
     move |land, cell, weather| {
         let mut yielded = if irrigates {
-            let felt = if weather < 1.0 { 1.0 + DROUGHT_LEFT * (weather - 1.0) } else { weather };
+            // Ditches bring less, the lower rivers run.
+            let left = DROUGHT_LEFT + (1.0 - DROUGHT_LEFT) * disasters::unwatered(land, cell);
+            let felt = if weather < 1.0 { 1.0 + left * (weather - 1.0) } else { weather };
             IRRIGATED * crop_yield(land, cell, felt)
         } else {
             crop_yield(land, cell, weather)
@@ -898,7 +901,7 @@ fn wanted_with(world: &World, adults: &[SimId], offered: Option<(usize, f32)>) -
     let need = yearly_need(world, adults) + yearly_keep(world, adults[0]);
     let extra = bondage::SURPLUS_PLOTS * workers.len() as f32;
     let most = (hands * MAX_FIELD_TIME / plot_labour(world, adults)).floor();
-    (SAFETY * need / each + extra).ceil().max(kept as f32).clamp(0.0, most) as u32
+    (SAFETY * disasters::sows(world) * need / each + extra).ceil().max(kept as f32).clamp(0.0, most) as u32
 }
 
 /// A parcel's fertility, marked down for the walk to it from camp.
@@ -1238,7 +1241,7 @@ pub(crate) fn months_to_harvest(world: &World, cells: &[usize]) -> u32 {
 /// what they gathered, so it is shared, taxed and stored by the same rules.
 /// What is left spoils.
 pub fn rations(world: &mut World, members: &[SimId]) -> Vec<f32> {
-    let months = 1 + (SOWING + GROWING - 1 - local_month(world)) % 12 + RESERVE_MONTHS;
+    let months = 1 + (SOWING + GROWING - 1 - local_month(world)) % 12 + RESERVE_MONTHS + disasters::keeps_back(world);
     members
         .iter()
         .map(|&id| {

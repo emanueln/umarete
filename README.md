@@ -207,6 +207,9 @@ cargo run --release -- --no-pits
 cargo run --release -- --no-crop-diversity
 cargo run --release -- --no-blight
 
+# No long droughts, floods, sunless years, earthquakes or wildfires
+cargo run --release -- --no-disasters
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 

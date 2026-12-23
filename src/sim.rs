@@ -58,10 +58,11 @@ pub enum DeathCause {
     Epidemic,
     MineAccident,
     Murder,
+    Disaster,
 }
 
 impl DeathCause {
-    pub const COUNT: usize = 15;
+    pub const COUNT: usize = 16;
     pub const ALL: [DeathCause; DeathCause::COUNT] = [
         DeathCause::Starvation,
         DeathCause::ChildhoodStarvation,
@@ -78,6 +79,7 @@ impl DeathCause {
         DeathCause::Epidemic,
         DeathCause::MineAccident,
         DeathCause::Murder,
+        DeathCause::Disaster,
     ];
 
     pub fn label(self) -> &'static str {
@@ -97,6 +99,7 @@ impl DeathCause {
             DeathCause::Epidemic => "Deaths in epidemics",
             DeathCause::MineAccident => "Killed in mine collapses",
             DeathCause::Murder => "Murdered for gain",
+            DeathCause::Disaster => "Killed by floods, fires and earthquakes",
         }
     }
 }

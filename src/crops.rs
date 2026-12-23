@@ -463,7 +463,8 @@ pub(crate) fn month(world: &mut World) {
 /// nothing else.
 pub(crate) fn strike(world: &mut World, blights: &[Blight]) {
     for t in 0..world.tribes.len() {
-        for id in world.tribes[t].members.to_vec() {
+        for i in 0..world.tribes[t].members.len() {
+            let id = world.tribes[t].members[i];
             let s = world.sim_mut(id);
             s.blighted *= REMEMBERS;
             if s.fields.is_empty() || blights.is_empty() || !s.alive {

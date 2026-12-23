@@ -305,6 +305,7 @@ pub fn chief_died(world: &mut World) {
             Some(DeathCause::OldAge) => "died of old age",
             Some(DeathCause::MineAccident) => "was killed in a mine",
             Some(DeathCause::Murder) => "was murdered",
+            Some(DeathCause::Disaster) => "was killed in a disaster",
             None => "died",
         };
         let text = format!("{}, chief of the {}, {cause} after {reign} in power", person(chief), people(tribe));

@@ -1,6 +1,7 @@
 //! Text reports and CSV output.
 
 use crate::crops::{self, Crop};
+use crate::disasters::{self, Kind};
 use crate::imitation;
 use crate::ancestors;
 use crate::bandits;
@@ -94,6 +95,7 @@ pub fn print_run(world: &World) {
     print_affairs(std::slice::from_ref(world));
     print_pits(std::slice::from_ref(world));
     print_crops(std::slice::from_ref(world));
+    print_disasters(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -111,7 +113,7 @@ pub fn print_run(world: &World) {
     }
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
-        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world))) {
+        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters)) {
             println!("{}: {}", cause.label(), s.deaths[cause as usize]);
         }
     }
@@ -1538,6 +1540,46 @@ fn print_affairs(worlds: &[World]) {
     );
 }
 
+/// What struck, and who was still there after it.
+fn print_disasters(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.disasters) {
+        return;
+    }
+    let count = |f: &dyn Fn(&disasters::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.disasters)).sum::<u32>();
+    let sum = |f: &dyn Fn(&disasters::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.disasters)).sum::<f64>();
+    let kinds: Vec<String> = Kind::ALL
+        .iter()
+        .map(|&k| {
+            let i = k as usize;
+            let dead = count(&|t| t.dead[i]);
+            let killed = if dead > 0 { format!(", {dead} killed") } else { String::new() };
+            format!("{} {} ({} on people{killed})", count(&|t| t.struck[i]), k.name(), count(&|t| t.on_people[i]))
+        })
+        .collect();
+    println!(
+        "Disasters: {}. Droughts lasted {} years in all. Lost to the rest: {:.0} months of food, the crops of {:.0} plots, {:.0} animals and {} bridges. Prophets heard after one: {}",
+        kinds.join(", "),
+        count(&|t| t.dry_years),
+        sum(&|t| t.food),
+        sum(&|t| t.plots),
+        sum(&|t| t.animals),
+        count(&|t| t.bridges),
+        count(&|t| t.prophets)
+    );
+    let fared = |of: &dyn Fn(usize, usize) -> bool| {
+        let over = |f: &dyn Fn(&disasters::Tally, usize, usize) -> f64| (0..2).flat_map(|i| (0..2).map(move |j| (i, j))).filter(|&(i, j)| of(i, j)).map(|(i, j)| sum(&|t| f(t, i, j))).sum::<f64>();
+        let n = over(&|t, i, j| t.caught[i][j] as f64);
+        format!("{n:.0}, {:.0}% lasted, with {:.0}% of their people", 100.0 * over(&|t, i, j| t.lasted[i][j] as f64) / n.max(1.0), 100.0 * over(&|t, i, j| t.left[i][j]) / n.max(1.0))
+    };
+    println!(
+        "Peoples caught in a drought, with more put by than most: {}; with less: {}; with open land near where it was half as bad: {}; without: {}",
+        fared(&|i, _| i == 1),
+        fared(&|i, _| i == 0),
+        fared(&|_, j| j == 1),
+        fared(&|_, j| j == 0)
+    );
+}
+
 /// What was sown, and what blight took.
 fn print_crops(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.crop_diversity || w.cfg.blight) {
@@ -1723,6 +1765,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_affairs(worlds);
     print_pits(worlds);
     print_crops(worlds);
+    print_disasters(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2463,6 +2506,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if grows {
         write!(out, ",grain_share,tuber_share,pulse_share,blighted")?;
     }
+    let struck = worlds.iter().any(|w| w.cfg.disasters);
+    if struck {
+        write!(out, ",drought,disasters,disaster_deaths,remembered")?;
+    }
     let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
@@ -2586,6 +2633,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if grows {
                 let [grain, tubers, pulses] = y.crop_shares;
                 write!(out, ",{grain:.3},{tubers:.3},{pulses:.3},{}", y.blighted)?;
+            }
+            if struck {
+                write!(out, ",{:.3},{},{},{:.3}", y.drought, y.disasters, y.disaster_deaths, y.remembered)?;
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;
