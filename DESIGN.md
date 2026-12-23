@@ -524,6 +524,56 @@ Settlements are also engines of invention, since people there tinker more often.
 The boost doesn't count again in the odds of working anything out. Masons make
 walls and drains quicker to build and slower to decay (see Technology).
 
+### Houses
+
+People who have settled down (see above) build houses (`homes.rs`):
+
+| | Takes | Shelters | Falls down untended in |
+| --- | --- | --- | --- |
+| **hut** of wattle and daub | nothing but hands | 40% | 5 years |
+| **house of timber or mudbrick** | someone who knows fortifications or pottery | 75% | 17 years |
+| **house of stone** | a mason | 100% | 44 years |
+
+For six people that is 1, 4 and 12 months of work. A **household** lives together: a couple, their
+children, those they own, and grown sons and daughters until they marry or have a house
+themselves. It gives 40% of its free time to building and mending, better builders and guildsmen getting on
+faster. With two months of food to spare, in store or in coin, it also
+**hires neighbours**, who give half of theirs for 0.7 months of food per month of work, and their guild has its dues
+of it. Those with four months put by pay for better than they know how to build. Chiefs
+and nobles with that much, and anyone with 14, build two and a half times as large: from room for 12 on
+that is a **great house**, which adds to its owner's name.
+
+**A roof** counts for what the house shelters, its condition and whether there is room
+for everyone. At best it makes up for 6 degrees of cold (see Warm and cold country),
+takes 30% off the danger of a sickness to small children and the old and 10% to
+others, and 15% off the danger of old age. But a house can't be moved, so what it is worth
+counts against leaving a camp, and an empty one falls down three times as fast.
+
+**Who has it.** Houses go to whoever inherits the fields. Someone with more of them than
+they live in sells to a household without one that can pay, or else lets it for 2% of what it
+is worth a month. Where nobody keeps records, people without a house also just move into one,
+soonest if its owner lives elsewhere.
+
+**Fire.** A hearth sets a house alight about once in 550 years, four times as often in the
+driest. From there it goes to the others, the more of them stand close: with ten in one
+place each hut catches with a chance of about a quarter, timber less and stone hardly ever. Wells
+and drains take off up to 40%. Those who lose their house lose 40% of what was in it, and some
+of them their lives. **Raiders** set fire to the houses they plunder three times in ten, half
+that behind a wall. What earthquakes, floods and wildfires do to stores they do to houses
+half again as hard.
+
+Over 500 years in five worlds 80% of people lived in a house. For most of that time they
+were huts and later on mostly timber; a stone house takes a mason and years of
+wages, and only one world in five had any by then. More than half the work was done for a wage. Fires from a
+hearth took five to nine houses each and 36 at most. About 10% fewer people lived in those worlds than in the same ones
+without houses: fewer children die, but the work takes food, and people stay longer
+where the land around them has little left.
+
+The report counts houses built, sold, let, taken, burned and fallen down. The CSV has `housed` (the share of
+people with a roof), `roof` (how good it is) and the number of `huts`, `timber_houses` and
+`stone_houses`; the live view shows them for each people. `--no-homes` turns it all off: the
+same worlds as before there were houses.
+
 ## Enough
 
 People don't forage all month if they needn't. Those who share food (a network

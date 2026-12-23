@@ -213,6 +213,9 @@ cargo run --release -- --no-disasters
 # No ages: people may come to iron before pottery, or before they farm
 cargo run --release -- --no-tech-eras
 
+# Nobody builds a house: everyone lives in tents and shelters
+cargo run --release -- --no-homes
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 

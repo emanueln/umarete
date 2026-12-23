@@ -5,6 +5,7 @@
 //! Each pair of tribes has a relation from -1 (hostile) to +1 (friendly).
 //! Raids sour it; marriages warm it; it drifts back towards neutral.
 
+use crate::homes;
 use crate::pits;
 use crate::bondage;
 use crate::maths::Maths;
@@ -1387,6 +1388,7 @@ fn carry_off(world: &mut World, victims: &[SimId], leader: SimId, party: &[SimId
         warbands::give_rings(world, leader, keeper, party, food.max(0.0), take - food.max(0.0));
     }
     guilds::loot(world, victims, leader, party, share);
+    homes::torched(world, victims, world.sim(leader).tribe);
 }
 
 /// A warband that won ground takes what it can from the camp nearest to it.

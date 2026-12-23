@@ -1,5 +1,6 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
+use crate::homes;
 use crate::genes::{self, Gene, Genome, Trait};
 use crate::names::{self, Language};
 use crate::politics::{ElectionMethod, Policy};
@@ -41,6 +42,7 @@ const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
+const HOMES_STREAM: u64 = 0x5eed_0f7e;
 const DISASTERS_STREAM: u64 = 0x5eed_d154;
 const CROPS_STREAM: u64 = 0x5eed_c409;
 const PITS_STREAM: u64 = 0x5eed_9175;
@@ -236,6 +238,9 @@ pub struct Config {
     /// Whether techniques belong to ages, each open only to those who know most of the one
     /// before, and come about five times as fast as they did (see `eras`).
     pub tech_eras: bool,
+    /// Whether people who settle down build houses, live in them, leave, sell and let
+    /// them, and lose them to fire (see `homes`).
+    pub homes: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -344,6 +349,8 @@ pub struct Tribe {
     pub reached: eras::Era,
     pub reached_at: u32,
     pub gates: [f64; eras::ERAS],
+    /// Houses that want work this month: where they are and whose (see `homes`).
+    pub sites: Vec<(u32, SimId)>,
 }
 
 impl Config {
@@ -424,6 +431,7 @@ impl Config {
             blight: false,
             disasters: false,
             tech_eras: false,
+            homes: false,
         }
     }
 }
@@ -448,7 +456,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, ..self }
     }
 }
 
@@ -528,6 +536,7 @@ impl Default for Config {
             blight: true,
             disasters: true,
             tech_eras: true,
+            homes: true,
         }
     }
 }
@@ -585,6 +594,7 @@ impl Tribe {
             reached: eras::Era::Stone,
             reached_at: 0,
             gates: [1.0; eras::ERAS],
+            sites: Vec::new(),
         }
     }
 }
@@ -842,6 +852,11 @@ pub struct YearSnapshot {
     /// People of each age, and the latest age any people lives in (see `eras`).
     pub by_era: [u32; eras::ERAS],
     pub latest_era: u32,
+    /// Share of people with a roof over their heads, how well it shelters them, 0 to 1, and
+    /// the houses of each make (see `homes`).
+    pub housed: f32,
+    pub roof: f32,
+    pub houses: [u32; homes::MAKES],
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1073,6 +1088,7 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub homes: homes::Tally,
     pub eras: eras::Tally,
     pub disasters: disasters::Tally,
     pub crop_kinds: crops::Tally,
@@ -1497,6 +1513,8 @@ pub struct World {
     pub lactase_rng: ChaCha8Rng,
     /// Draws for what climate people are made for, and for endurance and thrift.
     pub climate_rng: ChaCha8Rng,
+    /// Houses: who builds, who moves in, and what burns (see `homes`).
+    pub homes_rng: ChaCha8Rng,
     /// Draws for disasters.
     pub disasters_rng: ChaCha8Rng,
     /// Droughts and what else hangs over the world, or struck lately.
@@ -1653,6 +1671,7 @@ impl World {
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
+            homes_rng: ChaCha8Rng::seed_from_u64(seed ^ HOMES_STREAM),
             disasters_rng: ChaCha8Rng::seed_from_u64(seed ^ DISASTERS_STREAM),
             skies: Default::default(),
             crops_rng: ChaCha8Rng::seed_from_u64(seed ^ CROPS_STREAM),
@@ -2018,6 +2037,9 @@ impl World {
             blighted: 0.0,
             pits: Vec::new(),
             pots: 0.0,
+            homes: Vec::new(),
+            hearth: None,
+            roof: 0.0,
             partner: None,
             wives: Vec::new(),
             patron: None,
@@ -2331,6 +2353,7 @@ impl World {
             affairs::month(self);
             court::month(self);
             camp::camp_stage(self);
+            homes::month(self);
             wild::burn_stage(self);
             mining::month(self);
             farm::farm_stage(self);
@@ -2376,6 +2399,7 @@ impl World {
         trade::month(self);
         urban::month(self);
         urban::weather_mills(self);
+        homes::fires(self);
         disease::disease_stage(self);
         let adults: Vec<f32> = self.population().filter(|s| s.is_adult()).map(|s| s.starvation).collect();
         let n = adults.len().max(1) as f32;
@@ -2612,6 +2636,7 @@ impl World {
         let founder_shares = self.founder_shares();
         let (warmth, hardiness, ill_suited) = climate::of_all(self);
         let (_, by_era) = eras::spread(self);
+        let homes::Stock { housed, roof, houses } = homes::of_all(self);
         let (drought, disasters, disaster_deaths, remembered) = disasters::of_all(self);
         let [endurance, thrift, starch, tolerance] = [Gene::Endurance, Gene::Thrift, Gene::Starch, Gene::Tolerance].map(|g| genes::mean(self.population(), g));
         let (views_within, views_between) = if self.cfg.imitation { imitation::spread(self) } else { (0.0, 0.0) };
@@ -2927,6 +2952,9 @@ impl World {
             disaster_deaths,
             remembered,
             by_era,
+            housed,
+            roof,
+            houses,
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,

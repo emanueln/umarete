@@ -1,5 +1,6 @@
 //! Text reports and CSV output.
 
+use crate::homes;
 use crate::crops::{self, Crop};
 use crate::disasters::{self, Kind};
 use crate::eras::{self, Era};
@@ -98,6 +99,7 @@ pub fn print_run(world: &World) {
     print_crops(std::slice::from_ref(world));
     print_disasters(std::slice::from_ref(world));
     print_eras(std::slice::from_ref(world));
+    print_homes(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -1576,6 +1578,50 @@ fn print_eras(worlds: &[World]) {
     println!("Ages began: {}. Peoples that went on to the next spent in the {}. Peoples now: {}", began.join("; "), if spent.is_empty() { "one before: none did".into() } else { spent.join(", ") }, live.join(", "));
 }
 
+/// The houses people built, and what became of them.
+fn print_homes(worlds: &[World]) {
+    if !worlds.iter().any(homes::on) {
+        return;
+    }
+    let count = |f: &dyn Fn(&homes::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.homes)).sum::<u32>();
+    let sum = |f: &dyn Fn(&homes::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.homes)).sum::<f64>();
+    let living: Vec<homes::Stock> = worlds.iter().filter(|w| !w.is_extinct()).map(homes::of_all).collect();
+    let mean = |f: &dyn Fn(&homes::Stock) -> f32| living.iter().map(f).sum::<f32>() / living.len().max(1) as f32;
+    let made: Vec<String> = homes::Make::ALL
+        .iter()
+        .map(|&m| {
+            let i = m as usize;
+            format!("{} {}s ({} now)", count(&|t| t.built[i]), m.name(), living.iter().map(|x| x.houses[i]).sum::<u32>())
+        })
+        .collect();
+    println!(
+        "Houses: {} built, {} of them great ones, in {:.0} months of work, {:.0} of it hired for {:.0} food. {:.0}% of people live in one, which shelters them {:.0}% as well as can be",
+        made.join(", "),
+        count(&|t| t.great),
+        sum(&|t| t.work),
+        sum(&|t| t.hired),
+        sum(&|t| t.wages),
+        100.0 * mean(&|x| x.housed),
+        100.0 * mean(&|x| x.roof)
+    );
+    println!(
+        "Houses that changed hands: {} left to heirs, {} sold for {:.0} food, {} taken by whoever moved in; let for {} household-months at {:.0}. {} fell down. {} fires from a hearth burned {} and {} lit by raiders burned {}, {} at most in one; {} died in them",
+        count(&|t| t.inherited),
+        count(&|t| t.sold),
+        sum(&|t| t.paid),
+        count(&|t| t.taken),
+        count(&|t| t.let_out),
+        sum(&|t| t.rent),
+        count(&|t| t.ruined),
+        count(&|t| t.fires[0]),
+        count(&|t| t.burned[0]),
+        count(&|t| t.fires[1]),
+        count(&|t| t.burned[1]),
+        worlds.iter().map(|w| w.stats.homes.worst).max().unwrap_or(0),
+        count(&|t| t.dead)
+    );
+}
+
 /// What struck, and who was still there after it.
 fn print_disasters(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.disasters) {
@@ -1803,6 +1849,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_crops(worlds);
     print_disasters(worlds);
     print_eras(worlds);
+    print_homes(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2551,6 +2598,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if aged {
         write!(out, ",latest_era,stone_age,neolithic,copper_age,bronze_age,iron_age")?;
     }
+    let housed = worlds.iter().any(homes::on);
+    if housed {
+        write!(out, ",housed,roof,huts,timber_houses,stone_houses")?;
+    }
     let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
@@ -2681,6 +2732,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if aged {
                 let [stone, neolithic, copper, bronze, iron] = y.by_era;
                 write!(out, ",{},{stone},{neolithic},{copper},{bronze},{iron}", y.latest_era)?;
+            }
+            if housed {
+                let [huts, timber, stone] = y.houses;
+                write!(out, ",{:.3},{:.3},{huts},{timber},{stone}", y.housed, y.roof)?;
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;

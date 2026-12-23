@@ -310,6 +310,11 @@ pub struct Sim {
     /// (see `pits`).
     pub pits: Vec<crate::pits::Pit>,
     pub pots: f32,
+    /// Houses they own, whose they live in, and how well it shelters them this month, from
+    /// 0 for no roof at all to 1 (see `homes`).
+    pub homes: Vec<crate::homes::Home>,
+    pub hearth: Option<SimId>,
+    pub roof: f32,
     /// Share of their usual foraging someone pregnant, nursing or beaten
     /// manages this month (see `life::set_labour`); 1 for everyone else.
     pub labour: f32,
@@ -589,6 +594,9 @@ mod tests {
             blighted: 0.0,
             pits: Vec::new(),
             pots: 0.0,
+            homes: Vec::new(),
+            hearth: None,
+            roof: 0.0,
             sire: None,
             carrying: None,
             age: ages::ADULT,
@@ -729,6 +737,9 @@ mod tests {
             blighted: 0.0,
             pits: Vec::new(),
             pots: 0.0,
+            homes: Vec::new(),
+            hearth: None,
+            roof: 0.0,
             sire: None,
                 carrying: None,
                 age: ages::ADULT,

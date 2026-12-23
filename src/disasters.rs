@@ -11,6 +11,7 @@
 //! that, by way of everything else there is. Only two things are added: a people that was
 //! struck puts more by for a generation, and is quicker to listen to a prophet.
 
+use crate::homes;
 use crate::camp::NO_CAMP;
 use crate::land::{Land, NO_OWNER, Terrain};
 use crate::sim::{DeathCause, Sim, SimId};
@@ -665,6 +666,9 @@ fn strike(world: &mut World, kind: Kind, blows: &[Blow]) -> Vec<Loss> {
                     loss.food += b.crops * p.left;
                     (p.left, p.size) = (p.left * (1.0 - b.crops), p.size * (1.0 - b.crops));
                 }
+            }
+            for b in blows {
+                homes::struck(s, b.cell, b.stores);
             }
             let Some(b) = here else { continue };
             loss.there += 1;
