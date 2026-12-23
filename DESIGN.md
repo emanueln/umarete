@@ -2982,6 +2982,35 @@ family and network. A household with one adult has nothing to pool. An orphan
 belongs to the network of their eldest adult relative in the tribe. One with no
 relatives is taken in by their late parents' patron, or else by the chief.
 
+**Learning what works** (`lessons.rs`): the table is only where a chief starts from.
+Every year a people remembers how it went under the way it lived by: how hungry
+everybody was, with those who starved counting for much more, how the chief's kin
+fared, and how often the chief was defied or challenged for the seat. Each is measured
+against a usual year. A way nobody has tried is expected to bring a usual year, and one
+that has been tried counts for as much as it was, the more so the more years of it are
+remembered. What is remembered loses 7% of its worth a year.
+
+A chief weighs the three by their own genes, as shares of one:
+
+| What went badly | Minded by |
+| --- | --- |
+| Everybody's hunger | the generous |
+| Their kin's hunger | those who favour kin |
+| Challenges and defiance | the ambitious |
+
+Any way but the one they lean to has half a usual year against it. After two years of
+one way, a chief changes to another that looks better by at least a fifth of a usual
+year, up to four fifths for the most traditional. A new chief does what looks best to
+them from the start, knowing what their people have been through, and so does the first
+chief of a band that left. A concession to a faction is no choice of theirs, but the
+people lives under equal shares for a while, and that teaches as well. Heads who are
+not chief go on as they were born to.
+
+Usually years under `need` and `equal` are the least hungry and `kin-first` treats the
+chief's kin best, while `merit` does worst by everybody. So chiefs who hold to `merit`
+are the first to give it up. `--no-lessons` turns this off, and a policy forced with
+`--policy` leaves nothing to learn.
+
 **Tribute**: the chief asks every other head for a share of their network's
 harvest: from nothing up to 30%, the more ambitious and less generous the chief.
 Each head decides how much of that to pay:

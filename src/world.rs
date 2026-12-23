@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, culture, diet, digestion, disease, dunning, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, life, mercenaries, mining, murder, nobility, physique, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, culture, diet, digestion, disease, dunning, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -212,6 +212,9 @@ pub struct Config {
     /// Whether people take after those they live with, some after what most of them hold
     /// and some after whoever does best (see `imitation`).
     pub imitation: bool,
+    /// Whether chiefs change how food is shared out by how it went, instead of always
+    /// doing as they were born to (see `lessons`).
+    pub lessons: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -308,6 +311,8 @@ pub struct Tribe {
     /// Share of its grown-ups who know each technique, as they see it around them (see
     /// `imitation`).
     pub practice: [f32; Tech::COUNT],
+    /// What it has been through under each way of sharing food (see `lessons`).
+    pub lessons: lessons::Lessons,
 }
 
 impl Config {
@@ -381,6 +386,7 @@ impl Config {
             physique: false,
             dietary_genes: false,
             imitation: false,
+            lessons: false,
         }
     }
 }
@@ -405,7 +411,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, ..self }
     }
 }
 
@@ -478,6 +484,7 @@ impl Default for Config {
             physique: true,
             dietary_genes: true,
             imitation: true,
+            lessons: true,
         }
     }
 }
@@ -528,6 +535,7 @@ impl Tribe {
             warmth: climate::MILD,
             comfort: climate::MILD,
             practice: [0.0; Tech::COUNT],
+            lessons: lessons::Lessons::default(),
         }
     }
 }
@@ -754,6 +762,10 @@ pub struct YearSnapshot {
     pub conformity: f32,
     pub views_within: f32,
     pub views_between: f32,
+    /// How many times a chief has changed how food is shared out so far, and what share
+    /// of their time chiefs went against their nature in it (see `lessons`).
+    pub sharing_changes: u32,
+    pub against_nature: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -985,6 +997,7 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub lessons: lessons::Tally,
     pub imitation: imitation::Tally,
     pub physique: physique::Tally,
     pub digestion: digestion::Tally,
@@ -2044,6 +2057,8 @@ impl World {
         sim.death = Some(cause);
         sim.died = self.month;
         self.stats.deaths[cause as usize] += 1;
+        lessons::died(self, id, cause);
+        let sim = &mut self.sims[id as usize];
         if sim.is_born() {
             self.stats.born_deaths += 1;
             let way = &mut self.stats.ways[sim.way as usize];
@@ -2781,6 +2796,8 @@ impl World {
             conformity: genes::mean(self.population(), Gene::Conformity),
             views_within,
             views_between,
+            sharing_changes: self.stats.lessons.changes.iter().sum(),
+            against_nature: self.stats.lessons.against_nature as f32 / self.stats.lessons.months.max(1) as f32,
             work_food: self.stats.physique.food() as f32,
             feasts: self.stats.brewing.feasts,
             tavern_loans: self.stats.tabs.lent,

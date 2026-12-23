@@ -613,6 +613,7 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     tribe.name = world.name_tribe(&tribe.language);
     // They have known the same plenty, but have yet to follow a chief of their own.
     tribe.surplus = world.tribe.surplus;
+    tribe.lessons = crate::lessons::taken_along(world);
     let parcels = ((world.tribe.cells.len() as f32 * share).round() as usize).max(1);
     tribe.founding = Some((world.tribe.id, parcels));
     tribe.members = going;

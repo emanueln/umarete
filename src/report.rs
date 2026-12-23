@@ -89,6 +89,7 @@ pub fn print_run(world: &World) {
     print_makeup(std::slice::from_ref(world));
     print_digestion(std::slice::from_ref(world));
     print_imitation(std::slice::from_ref(world));
+    print_lessons(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -1499,6 +1500,34 @@ fn print_imitation(worlds: &[World]) {
     );
 }
 
+/// How ways of sharing food turned out, and what chiefs made of it.
+fn print_lessons(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.lessons) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&crate::lessons::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.lessons)).sum::<f64>();
+    let over: [f64; 3] = std::array::from_fn(|k| sum(&|t| t.changes[k] as f64));
+    println!(
+        "Chiefs changed how food is shared {:.0} times: {:.0} over everybody's hunger, {:.0} over their kin's, {:.0} for being stood up to. {:.0} came to the seat knowing better than to do as they leaned. {:.0}% of their time was spent against their nature",
+        over.iter().sum::<f64>(),
+        over[0],
+        over[1],
+        over[2],
+        sum(&|t| t.forewarned as f64),
+        100.0 * sum(&|t| t.against_nature as f64) / sum(&|t| t.months as f64).max(1.0)
+    );
+    let ways: Vec<String> = Policy::ALL
+        .iter()
+        .map(|&p| {
+            let p = p as usize;
+            let years = sum(&|t| t.years[p] as f64);
+            let like = |k: usize| sum(&|t| t.like[p][k]) / years.max(1.0);
+            format!("{} {years:.0} years, {:.2} {:.2} {:.2}, taken up {:.0} times", Policy::ALL[p].name(), like(0), like(1), like(2), sum(&|t| t.to[p] as f64))
+        })
+        .collect();
+    println!("Years under each way, and how bad they were for everybody's hunger, the chief's kin's and the chief's seat: {}", ways.join("; "));
+}
+
 /// Number of factions with at least two adults, and the size of the largest.
 fn faction_sizes(world: &World, tribe: &crate::world::Tribe) -> (usize, usize) {
     let mut sizes: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
@@ -1589,6 +1618,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_makeup(worlds);
     print_digestion(worlds);
     print_imitation(worlds);
+    print_lessons(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2313,6 +2343,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if copies {
         write!(out, ",conformity,views_within,views_between")?;
     }
+    let learns = worlds.iter().any(|w| w.cfg.lessons);
+    if learns {
+        write!(out, ",sharing_changes,against_nature")?;
+    }
     let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
@@ -2423,6 +2457,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if copies {
                 write!(out, ",{:.2},{:.4},{:.4}", y.conformity, y.views_within, y.views_between)?;
+            }
+            if learns {
+                write!(out, ",{},{:.3}", y.sharing_changes, y.against_nature)?;
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;
