@@ -2,8 +2,8 @@
 //!
 //! Whoever keeps a tavern has grain in the house, and everybody comes by. So it is
 //! there that a village borrows: a drink when there is nothing to pay for it with,
-//! food when the store is empty before the harvest, seed to sow. The keeper chalks it
-//! up on a **tab**, more freely for those of good name and with land to lose, and
+//! food when the store is empty before the harvest, seed to sow. Those with coin pay
+//! with that as far as it goes. The keeper chalks the rest up on a **tab**, more freely for those of good name and with land to lose, and
 //! more freely still if they can keep accounts in writing. They want a quarter more
 //! back, and a fifth on top for each year it stands, though not of their kin.
 //!
@@ -26,6 +26,7 @@ use crate::crime;
 use crate::dunning;
 use crate::farm;
 use crate::genes::Trait;
+use crate::guilds;
 use crate::marriage;
 use crate::nobility;
 use crate::sim::SimId;
@@ -91,11 +92,15 @@ pub struct Tab {
 /// What came of it, over a run. Sums are in months of food.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tally {
-    /// Loans of food and of seed, what was lent in all with the drink, and paid back.
+    /// Times the hungry got food and others seed, what was lent in all with the drink, and
+    /// paid back.
     pub meals: u32,
     pub seed: u32,
     pub lent: f32,
     pub repaid: f32,
+    /// Food and seed sold for coin, and what was put on top of loans.
+    pub sold: f32,
+    pub interest: f32,
     /// What patrons paid of that for those who follow them.
     pub vouched: f32,
     /// Plots taken for a tab, people bound for one, those a chief let off, and tabs
@@ -140,7 +145,8 @@ fn limit(world: &World, keeper: SimId, id: SimId) -> f32 {
 /// Chalk something up, with what comes on top.
 fn chalk_up(world: &mut World, debtor: SimId, keeper: SimId, sum: f32) {
     let kin = social::close_kin(world.sim(debtor), world.sim(keeper));
-    let owed = sum * if kin { 1.0 } else { 1.0 + MARKUP };
+    let on_top = if kin { 0.0 } else { MARKUP * sum };
+    let owed = sum + on_top;
     let before = owed_to(world, keeper);
     let month = world.month;
     match world.tabs.iter_mut().find(|t| (t.debtor, t.keeper) == (debtor, keeper)) {
@@ -151,6 +157,7 @@ fn chalk_up(world: &mut World, debtor: SimId, keeper: SimId, sum: f32) {
     let tally = &mut world.stats.tabs;
     let record = tally.most;
     tally.lent += sum;
+    tally.interest += on_top;
     tally.most = record.max(owed);
     // Told of once, and again when somebody is owed a good deal more than that.
     if owed >= MIGHTY && (record / MORE).floor() < (owed / MORE).floor() {
@@ -180,7 +187,8 @@ fn part_with(world: &mut World, keeper: SimId, food: f32) {
     s.store -= food - from_grain;
 }
 
-/// Households near a tavern that are short of food or of seed ask its keeper.
+/// Households near a tavern that are short of food or of seed buy it from its keeper, for
+/// coin if they have any and otherwise on credit.
 pub(crate) fn lend(world: &mut World, keeper: SimId, there: &[SimId]) {
     let sowing = farm::sowing_near(world);
     for &id in there {
@@ -188,7 +196,7 @@ pub(crate) fn lend(world: &mut World, keeper: SimId, there: &[SimId]) {
         if id == keeper || !s.alive || s.bond.is_some() || farm::household(world, id).is_none() || farm::same_household(world, id, keeper) {
             continue;
         }
-        let has = crime::wealth(world, id);
+        let has = s.store.max(0.0) + s.grain;
         let hungry = has < EMPTY && farm::family(world, id).into_iter().any(|f| world.sim(f).starvation > HUNGRY);
         let bare = if sowing && s.fields.iter().any(|f| f.sown.is_none()) { (farm::seed_for(s) - s.grain).clamp(0.0, SEED) } else { 0.0 };
         let wants = if hungry { LOAN } else { bare };
@@ -197,13 +205,17 @@ pub(crate) fn lend(world: &mut World, keeper: SimId, there: &[SimId]) {
         }
         let (grain, store) = brewing::spare(world, keeper);
         let could = (limit(world, keeper, id) - owing(world, id, keeper)).max(0.0) / (1.0 + MARKUP);
-        let food = wants.min(grain + store).min(could);
+        let food = wants.min(grain + store).min(could + guilds::purse(world, id));
         if food < LEAST {
             continue;
         }
         let seed = world.sim(keeper).seed;
         part_with(world, keeper, food);
-        chalk_up(world, id, keeper, food);
+        let paid = guilds::settle(world, id, keeper, food);
+        world.stats.tabs.sold += paid;
+        if food > paid {
+            chalk_up(world, id, keeper, food - paid);
+        }
         let mut left = food;
         if hungry {
             for f in farm::family(world, id) {
@@ -286,6 +298,7 @@ fn collect(world: &mut World, mut t: Tab) -> Option<Tab> {
     let (id, keeper) = (t.debtor, t.keeper);
     let age = world.month - t.since;
     if age > 0 && age.is_multiple_of(12) && !social::close_kin(world.sim(id), world.sim(keeper)) {
+        world.stats.tabs.interest += YEARLY * t.owed;
         t.owed *= 1.0 + YEARLY;
     }
     // Those who have to pay do so as soon as they have anything.
@@ -439,6 +452,42 @@ mod tests {
         month(&mut w, &m);
         assert!(w.tabs.is_empty() && (w.sim(m[1]).grain - 29.0 - LOAN * (1.0 + MARKUP)).abs() < 1e-3);
         assert!((w.stats.tabs.repaid - LOAN * (1.0 + MARKUP)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn those_with_coin_buy_food_with_it_and_owe_the_rest() {
+        let (mut w, m) = world();
+        w.cfg.guilds = true;
+        w.sim_mut(m[1]).knows |= crate::tech::with(&[crate::tech::Tech::Coinage]);
+        for (id, coin) in [(m[2], 5.0), (m[3], 0.4)] {
+            (w.sim_mut(id).starvation, w.sim_mut(id).coin) = (0.6, coin);
+        }
+        lend(&mut w, m[1], &m);
+        assert!((w.sim(m[2]).coin - 4.0).abs() < 1e-4 && w.sim(m[2]).starvation < 1e-4 && owing(&w, m[2], m[1]) == 0.0);
+        assert!(w.sim(m[3]).coin == 0.0 && (owing(&w, m[3], m[1]) - 0.6 * (1.0 + MARKUP)).abs() < 1e-4);
+        assert!((w.sim(m[1]).coin - 1.4).abs() < 1e-4 && w.sim(m[1]).grain == 28.0);
+        let t = &w.stats.tabs;
+        assert!((t.sold - 1.4).abs() < 1e-4 && (t.lent - 0.6).abs() < 1e-4 && (t.interest - 0.6 * MARKUP).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_debt_grows_every_year_but_not_between_kin() {
+        for kin in [false, true] {
+            let (mut w, m) = world();
+            if kin {
+                (w.sim_mut(m[1]).mother, w.sim_mut(m[2]).mother) = (Some(m[7]), Some(m[7]));
+            }
+            chalk_up(&mut w, m[2], m[1], 0.4);
+            let (lent, since) = (w.tabs[0].owed, w.month);
+            assert!((lent - if kin { 0.4 } else { 0.5 }).abs() < 1e-5);
+            for passed in 1..=12 {
+                w.month = since + passed;
+                month(&mut w, &m);
+                let grown = if passed == 12 && !kin { 1.0 + YEARLY } else { 1.0 };
+                assert!((w.tabs[0].owed - lent * grown).abs() < 1e-5);
+            }
+            assert!((w.stats.tabs.interest - if kin { 0.0 } else { 0.2 }).abs() < 1e-5);
+        }
     }
 
     #[test]
