@@ -972,7 +972,7 @@ this in when it weighs what a field would bring.
 
 **Wool**: each goat or sheep gives 0.004 garments' worth a month (20 a garment
 each year); early flocks had little wool. 2% a month is lost to moths.
-Anyone who knows husbandry, and so cordage, can spin and weave it: they dress
+Anyone who knows how to weave (see Cloth), or with `--no-cloth` anyone who knows husbandry, makes clothes of it: they dress
 themself, their spouses and their children in **woollens**, which cut food need
 by 11% against 7% for sewn hides and cost no other materials. What is left can
 be woven for someone in their network, who pays as for other commissions, with
@@ -1083,6 +1083,40 @@ conquered or die out.
 The report counts nomads, their raids and sales, the CSV has `nomad_tribes`, `nomads` (people) and
 `nomad_camps`, and the live view shows the steppe and which peoples are nomads. `--no-nomads` turns
 all of it off, the steppe with it. It draws no random numbers.
+
+### Cloth
+
+Weaving is a craft of its own (`cloth.rs`, `Tech::Weaving`): wool without a weaver keeps nobody
+warm. It is of the first farmers' age. Nomads who found a people know it already.
+
+**Flax.** A household where someone weaves grows flax among the grain: 0.2 garments' worth
+for each plot a year, at the harvest, for 0.15 of food that would have grown there. It is
+kept and used like wool. 2% a month of either, and of cloth, is lost to moths.
+
+**Weaving.** People dress their own first. Once everybody in the household has
+something woven to wear, they give up to 30% of their free time to the loom and make
+**bolts** to sell, about three in a month of nothing else, faster with skill and in a guild. They stop at 3 bolts.
+
+**Dyeing** (`Tech::Dyeing`) is of the Bronze Age. A dyer turns one plain bolt a month into a dyed one, two on
+a coast, where there are sea snails for purple, for 0.2 of food each. It is worth 3 of food
+instead of 1.3. Nobody is any warmer for it, but the chief, nobles, priests, the highest in rank and those with 4 coins or more want up to
+2 lots of **finery**, which wears out in some five years. Those who wear it earn 0.05
+of prestige a month for each. Their heirs have it after them.
+
+**Trade.** A plain bolt becomes a garment for whoever has none woven, and
+a dyed one finery. Cloth takes up a quarter of the room of other goods of its worth, and merchant
+houses carry it like ore and beer (see Merchant houses). Weavers count as craftsmen, and pay
+their guild its dues on what they sell.
+
+In eight worlds of 700 years with four farming peoples somebody wove within the first century or so, and from then on
+a quarter to a half of all people went in cloth. Their looms made 5,000 to 18,000 bolts, more than half of
+which went to other camps. Dyeing came only to the three that got as far as bronze, and there
+30 to 80 people went in finery in the end. Worlds are about as populous as without (1,170 people a year against
+1,140).
+
+The report has a line `Cloth:`, `--csv` adds `in_cloth` (share of people) and `in_finery`
+(people), and the live view shows both for each people. `--no-cloth` turns all of it off, and whoever
+knows sheep makes woollens. Rolls are on a stream of their own (`World::cloth_rng`).
 
 ## Horses and chariots
 
@@ -1979,10 +2013,10 @@ turns all of this off.
 ## Technology
 
 Techniques are known by individuals, not tribes (each person's `Knowledge` is a
-`u64`, one bit per technique). There are 38: nine at
+`u64`, one bit per technique). There are 40: nine at
 the hunter-gatherer level, two that make farming possible, animal husbandry, three heavy war
 crafts built over months of free time, camp fortifications, writing,
-sanitation, boats, coinage, brewing, dairying, crop rotation, the heavy plow, copperworking, saltmaking, horsemanship, chariotry
+sanitation, boats, coinage, brewing, dairying, crop rotation, the heavy plow, weaving, dyeing, copperworking, saltmaking, horsemanship, chariotry
 and nine advanced techniques that build on these. Boats and the water mill exist only on a terrain
 map, coinage only with guilds on, and copperworking and saltmaking only with
 mining on (see Mining, metallurgy and salt), the two horse crafts only with
@@ -2036,6 +2070,8 @@ from the land itself.
 | dairying | animal husbandry | The household makes cheese of its milk (see Better farming). Worked out only by those with animals and granaries or pots |
 | crop rotation | cultivation | The household changes crops and plants orchards (see Better farming). Worked out only by those with fields where someone knows irrigation or keeps a calendar, the sooner the more worn their soil |
 | heavy plow | plow, ironworking | Learned craft. Households that plow with two head of cattle do better on heavy ground (see Better farming). Worked out only where people farm forests, steppe or river banks |
+| weaving | cordage, sewn clothing | Woollens and linen, and bolts of cloth to sell (see Cloth). Worked out soonest by those with wool, then by those with fields |
+| dyeing | weaving, pottery | Dyed cloth for people of standing (see Cloth). Worked out only by those with cloth to dye, twice as soon on a coast |
 | copperworking | grinding stone, controlled fire | Copper and tin can be mined, and silver. Copper weapons (`CopperWeapon`), heavy war gear (2.5 months free time, 0.9 food): +30% combat power while held, by anyone. Learned craft |
 | saltmaking | controlled fire | Salt can be dug or panned; salted food keeps (see Mining, metallurgy and salt) |
 | horsemanship | animal husbandry | The sim can ride, and use a chariot. Households catch wild horses and riders fight mounted (see Horses and chariots) |
@@ -2185,11 +2221,11 @@ How easy a technique is roughly follows when people really came to it:
 | 3 | herbal medicine; grinding stone; sewn clothing |
 | 2 | spear-thrower; granaries |
 | 1.5 | shield; nets; saltmaking |
-| 1.2 | pottery; dairying |
+| 1.2 | pottery; dairying; weaving |
 | 1 | fortifications; bow; copperworking; horsemanship |
 | 0.8 | sanitation (in a settlement only); irrigation; wheel; masonry; chariotry |
 | 0.7 | writing (in a chiefdom only) |
-| 0.6 | plow; calendar; physic; crop rotation |
+| 0.6 | plow; calendar; physic; crop rotation; dyeing |
 | 0.5 | cultivation; animal husbandry; armor |
 | 0.4 | ironworking; heavy plow |
 | 0.3 | steelworking (where iron is worked only) |
@@ -2257,9 +2293,9 @@ Every technique belongs to an age (`eras.rs`), and builds on nothing from a late
 | Age | Known by | Techniques |
 | --- | --- | --- |
 | **Stone** | | cordage, spear-thrower, bow, nets, grinding stone, smoking and drying, herbal medicine, sewn clothing, controlled fire, boats |
-| **Neolithic** | cultivation or animal husbandry | those, granaries, pottery, brewing, dairying, saltmaking, fortifications, shield, armor |
+| **Neolithic** | cultivation or animal husbandry | those, granaries, pottery, brewing, dairying, weaving, saltmaking, fortifications, shield, armor |
 | **Copper** | copperworking | that, horsemanship, wheel, irrigation, plow, masonry, sanitation, writing |
-| **Bronze** | bronze weapon | that, chariotry, coinage, calendar, physic, crop rotation |
+| **Bronze** | bronze weapon | that, chariotry, coinage, calendar, physic, crop rotation, dyeing |
 | **Iron** | ironworking | that, steelworking, water mill, heavy plow |
 
 Nobody works out anything of an age before their people know half of the one before it.
@@ -4032,9 +4068,10 @@ can sell:
   in every `ceil(work)`. Making costs the maker 0.3 months of food and their
   network the materials. Woollens take 1 wool.
 - **wool**: 2 at a time, from someone holding 4 or more, worth 0.6 each.
+- **cloth**: a bolt at a time, plain or dyed (see Cloth).
 
 A camp wants what someone there lacks and can use (heavy gear only for those who
-go to war), the payer first, and wool for someone who knows herding, has less
+go to war), the payer first, and wool for someone who can weave, has less
 than 1 and no woollens. A thing is worth `1 + 0.6 × work + materials` months of
 food, woollens 1.2.
 
@@ -4199,7 +4236,7 @@ Coin adds to what travellers risk on the road but not to what porters must carry
 
 ### Craft guilds
 
-A **craftsman** knows a craft that makes things (or masonry), is a smith or has
+A **craftsman** knows a craft that makes things (or masonry, or weaving), is a smith or has
 crafting skill of 0.35 or more (only smiths under `--no-skills`), and is neither
 a priest nor a scribe. Where 2 or more without a guild camp together in a village
 or town that has no guild of their tribe, they form one with a 4% monthly chance.

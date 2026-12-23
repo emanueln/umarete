@@ -17,6 +17,7 @@
 //! rolls of their own, are no likelier for it: each is as likely as if it were
 //! picked from among everything there is to work out.
 
+use crate::cloth;
 use crate::better_farming;
 use crate::eras::{self, Era};
 use crate::imitation;
@@ -95,6 +96,8 @@ pub enum Tech {
     Dairying,
     CropRotation,
     HeavyPlow,
+    Weaving,
+    Dyeing,
 }
 
 /// A physical thing made with a craft, held and used one at a time.
@@ -354,7 +357,7 @@ pub fn warmth(goods: &[u8; Artifact::COUNT]) -> f32 {
 pub type Knowledge = u64;
 
 impl Tech {
-    pub const COUNT: usize = 38;
+    pub const COUNT: usize = 40;
     pub const ALL: [Tech; Tech::COUNT] = [
         Tech::Cordage,
         Tech::SpearThrower,
@@ -394,6 +397,8 @@ impl Tech {
         Tech::Dairying,
         Tech::CropRotation,
         Tech::HeavyPlow,
+        Tech::Weaving,
+        Tech::Dyeing,
     ];
 
     pub fn name(self) -> &'static str {
@@ -436,6 +441,8 @@ impl Tech {
             Tech::Dairying => "dairying",
             Tech::CropRotation => "crop rotation",
             Tech::HeavyPlow => "heavy plow",
+            Tech::Weaving => "weaving",
+            Tech::Dyeing => "dyeing",
         }
     }
 
@@ -472,6 +479,8 @@ impl Tech {
             Tech::Dairying => &[Tech::Husbandry],
             Tech::CropRotation => &[Tech::Cultivation],
             Tech::HeavyPlow => &[Tech::Plow, Tech::Ironworking],
+            Tech::Weaving => &[Tech::Cordage, Tech::Clothing],
+            Tech::Dyeing => &[Tech::Weaving, Tech::Pottery],
             _ => &[],
         }
     }
@@ -491,11 +500,11 @@ impl Tech {
             Tech::Saltmaking => 1.5,
             Tech::Horsemanship => 1.0,
             Tech::Chariotry => 0.8,
-            Tech::Pottery | Tech::Brewing | Tech::Dairying => 1.2,
+            Tech::Pottery | Tech::Brewing | Tech::Dairying | Tech::Weaving => 1.2,
             Tech::Bow | Tech::Fortification | Tech::Coinage | Tech::Copperworking => 1.0,
             Tech::Sanitation | Tech::Irrigation | Tech::Wheel | Tech::Masonry => 0.8,
             Tech::Writing => 0.7,
-            Tech::Plow | Tech::Calendar | Tech::Physic | Tech::WaterMill | Tech::CropRotation => 0.6,
+            Tech::Plow | Tech::Calendar | Tech::Physic | Tech::WaterMill | Tech::CropRotation | Tech::Dyeing => 0.6,
             Tech::Cultivation | Tech::Husbandry | Tech::Armor => 0.5,
             Tech::Ironworking | Tech::HeavyPlow => 0.4,
             Tech::Steelworking => 0.3,
@@ -539,9 +548,9 @@ impl Tech {
     pub fn era(self) -> Era {
         match self {
             Tech::Cordage | Tech::SpearThrower | Tech::Bow | Tech::Nets | Tech::Fire | Tech::Smoking | Tech::Herbalism | Tech::Clothing | Tech::GrindingStone | Tech::Boats => Era::Stone,
-            Tech::Cultivation | Tech::Granary | Tech::Husbandry | Tech::Pottery | Tech::Fortification | Tech::Shield | Tech::Armor | Tech::Saltmaking | Tech::Brewing | Tech::Dairying => Era::Neolithic,
+            Tech::Cultivation | Tech::Granary | Tech::Husbandry | Tech::Pottery | Tech::Fortification | Tech::Shield | Tech::Armor | Tech::Saltmaking | Tech::Brewing | Tech::Dairying | Tech::Weaving => Era::Neolithic,
             Tech::Copperworking | Tech::Wheel | Tech::Plow | Tech::Irrigation | Tech::Masonry | Tech::Sanitation | Tech::Horsemanship | Tech::Writing => Era::Copper,
-            Tech::BronzeWeapon | Tech::Calendar | Tech::Physic | Tech::Chariotry | Tech::Coinage | Tech::CropRotation => Era::Bronze,
+            Tech::BronzeWeapon | Tech::Calendar | Tech::Physic | Tech::Chariotry | Tech::Coinage | Tech::CropRotation | Tech::Dyeing => Era::Bronze,
             Tech::Ironworking | Tech::WaterMill | Tech::Steelworking | Tech::HeavyPlow => Era::Iron,
         }
     }
@@ -808,11 +817,11 @@ fn wool_keeper(world: &World, id: SimId) -> Option<SimId> {
     std::iter::once(id).chain(marriage::mates(world.sim(id))).find(|&k| world.sim(k).alive && world.sim(k).wool >= 1.0)
 }
 
-/// Someone who knows sheep and has wool dresses their household in woollens: first
+/// Someone who can weave and has wool dresses their household in woollens: first
 /// themself, then spouses, then children.
 fn woollens(world: &World, id: SimId) -> Option<(SimId, Artifact)> {
     let s = world.sim(id);
-    if !knows(s.knows, Artifact::Woollens.tech()) || wool_keeper(world, id).is_none() {
+    if !knows(s.knows, cloth::craft(world, Artifact::Woollens)) || wool_keeper(world, id).is_none() {
         return None;
     }
     let family = std::iter::once(id).chain(marriage::mates(s)).chain(s.children.iter().copied().filter(|&c| !world.sim(c).is_adult()));
@@ -875,7 +884,8 @@ fn commission_want(world: &World, payer: SimId) -> Option<(SimId, Artifact)> {
 /// Searching never draws, so a failed search cannot change the run's randomness.
 /// `offered` is what anyone in the tribe can still make for others this month.
 fn commission_builder(world: &World, payer: SimId, recipient: SimId, artifact: Artifact, offered: Knowledge) -> Option<SimId> {
-    if !knows(offered, artifact.tech()) {
+    let craft = cloth::craft(world, artifact);
+    if !knows(offered, craft) {
         return None;
     }
     let s = world.sim(payer);
@@ -883,7 +893,7 @@ fn commission_builder(world: &World, payer: SimId, recipient: SimId, artifact: A
         let c = world.sim(id);
         id != payer
             && id != recipient
-            && knows(c.knows, artifact.tech())
+            && knows(c.knows, craft)
             && makes_for_others(c)
             && !guilds::on_strike(world, id)
             && world.tribe.members.contains(&id)
@@ -1515,7 +1525,7 @@ pub fn tech_stage(world: &mut World) {
                 && (world.cfg.camps || t != Tech::Fortification)
                 && ((world.cfg.depletion && world.cfg.fire) || t != Tech::Fire)
                 // Worked out by their own rolls, below.
-                && !matches!(t, Tech::Husbandry | Tech::Writing | Tech::Sanitation | Tech::Coinage | Tech::Copperworking | Tech::Saltmaking | Tech::Steelworking | Tech::Brewing | Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow)
+                && !matches!(t, Tech::Husbandry | Tech::Writing | Tech::Sanitation | Tech::Coinage | Tech::Copperworking | Tech::Saltmaking | Tech::Steelworking | Tech::Brewing | Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow | Tech::Weaving | Tech::Dyeing)
                 && !t.needs_horses()
                 && !(mines && t == Tech::BronzeWeapon)
                 && !t.is_advanced()
@@ -1601,6 +1611,11 @@ pub fn tech_stage(world: &mut World) {
     if better_farming::on(world) {
         for t in [Tech::Dairying, Tech::CropRotation, Tech::HeavyPlow] {
             work_out_for_use(world, &members, t, better_farming::use_for, |w| &mut w.better_farming_rng);
+        }
+    }
+    if cloth::on(world) {
+        for t in [Tech::Weaving, Tech::Dyeing] {
+            work_out_for_use(world, &members, t, cloth::use_for, |w| &mut w.cloth_rng);
         }
     }
 

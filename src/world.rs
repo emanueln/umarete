@@ -1,5 +1,6 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
+use crate::cloth;
 use crate::nomads;
 use crate::better_farming;
 use crate::earthworks;
@@ -45,6 +46,7 @@ const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
+const CLOTH_STREAM: u64 = 0x5eed_c107;
 const BETTER_FARMING_STREAM: u64 = 0x5eed_da1e;
 const HOMES_STREAM: u64 = 0x5eed_0f7e;
 const DISASTERS_STREAM: u64 = 0x5eed_d154;
@@ -256,6 +258,9 @@ pub struct Config {
     /// Whether peoples who live by their herds roam the steppe with them, and trade and
     /// raid for the rest (see `nomads`). Needs husbandry and camps.
     pub nomads: bool,
+    /// Whether weaving is a craft of its own, flax is grown, and cloth is woven, dyed and
+    /// traded (see `cloth`). Without, whoever knows sheep makes woollens.
+    pub cloth: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -455,6 +460,7 @@ impl Config {
             earthworks: false,
             better_farming: false,
             nomads: false,
+            cloth: false,
         }
     }
 }
@@ -479,7 +485,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ..self }
     }
 }
 
@@ -564,6 +570,7 @@ impl Default for Config {
             earthworks: true,
             better_farming: true,
             nomads: true,
+            cloth: true,
         }
     }
 }
@@ -894,6 +901,8 @@ pub struct YearSnapshot {
     pub farming: better_farming::Stock,
     /// Nomad peoples, how many they are, and their camps (see `nomads`).
     pub nomads: [u32; 3],
+    /// Share of people dressed in cloth, and how many go in finery (see `cloth`).
+    pub cloth: (f32, u32),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1125,6 +1134,7 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub cloth: cloth::Tally,
     pub nomads: nomads::Tally,
     pub better_farming: better_farming::Tally,
     pub earthworks: earthworks::Tally,
@@ -1553,6 +1563,8 @@ pub struct World {
     pub lactase_rng: ChaCha8Rng,
     /// Draws for what climate people are made for, and for endurance and thrift.
     pub climate_rng: ChaCha8Rng,
+    /// Who works out weaving and dyeing (see `cloth`).
+    pub cloth_rng: ChaCha8Rng,
     /// Cheese, orchards and what else makes for better farming (see `better_farming`).
     pub better_farming_rng: ChaCha8Rng,
     /// Houses: who builds, who moves in, and what burns (see `homes`).
@@ -1714,6 +1726,7 @@ impl World {
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
+            cloth_rng: ChaCha8Rng::seed_from_u64(seed ^ CLOTH_STREAM),
             better_farming_rng: ChaCha8Rng::seed_from_u64(seed ^ BETTER_FARMING_STREAM),
             homes_rng: ChaCha8Rng::seed_from_u64(seed ^ HOMES_STREAM),
             disasters_rng: ChaCha8Rng::seed_from_u64(seed ^ DISASTERS_STREAM),
@@ -2094,6 +2107,8 @@ impl World {
             roof: 0.0,
             digs: None,
             cheese: 0.0,
+            cloth: [0.0; 2],
+            finery: 0.0,
             grove: None,
             plants: None,
             partner: None,
@@ -2413,6 +2428,7 @@ impl World {
             homes::month(self);
             earthworks::month(self);
             better_farming::month(self);
+            cloth::month(self);
             nomads::month(self);
             wild::burn_stage(self);
             mining::month(self);
@@ -3021,6 +3037,7 @@ impl World {
             terraced: terraced / sloping.max(1.0),
             farming: better_farming::of(self, self.tribes.iter()),
             nomads: nomads::count(self),
+            cloth: cloth::of(self, self.tribes.iter()),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,

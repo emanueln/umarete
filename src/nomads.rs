@@ -18,6 +18,7 @@
 //!
 //! Draws no random numbers.
 
+use crate::cloth;
 use crate::better_farming;
 use crate::camp;
 use crate::herds::{self, HORSES, SPECIES};
@@ -289,6 +290,9 @@ pub(crate) fn start_herding(world: &mut World, t: usize) {
     }
     if better_farming::on(world) {
         crafts.push(Tech::Dairying);
+    }
+    if cloth::on(world) {
+        crafts.push(Tech::Weaving);
     }
     let knowledge = tech::with(&crafts);
     world.activate(t);

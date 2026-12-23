@@ -21,6 +21,7 @@
 //!
 //! Everything here draws from `World::guild_rng`.
 
+use crate::cloth;
 use crate::eras;
 use crate::camp::{self, NO_CAMP};
 use crate::combat;
@@ -641,7 +642,7 @@ pub fn month(world: &mut World) {
 /// Whether someone makes things for a living, or well enough to.
 fn is_craftsman(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
-    let knows = || tech::knows(s.knows, Tech::Masonry) || Artifact::ALL.into_iter().any(|a| tech::knows(s.knows, a.tech()));
+    let knows = || tech::knows(s.knows, Tech::Masonry) || cloth::on(world) && tech::knows(s.knows, Tech::Weaving) || Artifact::ALL.into_iter().any(|a| tech::knows(s.knows, a.tech()));
     !specialists::is_priest(s) && !specialists::is_scribe(s) && (specialists::is_smith(s) || world.cfg.skills && s.skills[skills::CRAFTING] >= SKILLED) && knows()
 }
 

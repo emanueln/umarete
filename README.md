@@ -228,6 +228,9 @@ cargo run --release -- --no-better-farming
 # No steppe, and nobody who roams it
 cargo run --release -- --no-nomads
 
+# Whoever knows sheep makes woollens, and nobody weaves or dyes cloth to sell
+cargo run --release -- --no-cloth
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 

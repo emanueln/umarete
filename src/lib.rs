@@ -15,6 +15,7 @@ pub mod bosses;
 pub mod camp;
 pub mod chronicle;
 pub mod climate;
+pub mod cloth;
 pub mod combat;
 pub mod court;
 pub mod crackdown;

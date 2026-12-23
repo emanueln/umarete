@@ -1,5 +1,6 @@
 //! Text reports and CSV output.
 
+use crate::cloth;
 use crate::nomads;
 use crate::better_farming;
 use crate::earthworks;
@@ -106,6 +107,7 @@ pub fn print_run(world: &World) {
     print_earthworks(std::slice::from_ref(world));
     print_better_farming(std::slice::from_ref(world));
     print_nomads(std::slice::from_ref(world));
+    print_cloth(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -485,7 +487,7 @@ pub fn print_run(world: &World) {
     );
     println!("Commissions: {} goods made for payers ({} food in wages)", s.commissions, s.commission_wages);
     println!("{:<20}{:>9}{:>14}{:>8}  first invented", "technique", "invented", "adults know", "tribes");
-    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water()) && (world.cfg.guilds || t != Tech::Coinage) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || crate::mining::on(world)) && (world.cfg.horses || !t.needs_horses()) && (t != Tech::Steelworking || steel::on(world)) && (t != Tech::Brewing || crate::brewing::on(world)) && (!matches!(t, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow) || better_farming::on(world))) {
+    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water()) && (world.cfg.guilds || t != Tech::Coinage) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || crate::mining::on(world)) && (world.cfg.horses || !t.needs_horses()) && (t != Tech::Steelworking || steel::on(world)) && (t != Tech::Brewing || crate::brewing::on(world)) && (!matches!(t, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow) || better_farming::on(world)) && (!matches!(t, Tech::Weaving | Tech::Dyeing) || cloth::on(world))) {
         let knowers = adults.iter().filter(|s| tech::knows(s.knows, t)).count() as u32;
         let tribes = world
             .tribes
@@ -1699,6 +1701,26 @@ fn print_nomads(worlds: &[World]) {
     );
 }
 
+/// What was woven, where it went, and who wears it.
+fn print_cloth(worlds: &[World]) {
+    if !worlds.iter().any(cloth::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&cloth::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.cloth)).sum::<f64>();
+    let living: Vec<(f32, u32)> = worlds.iter().filter(|w| !w.is_extinct()).map(|w| cloth::of(w, w.tribes.iter())).collect();
+    println!(
+        "Cloth: {:.0} bolts woven and {:.0} dyed, with flax for {:.0}; {:.0} plain and {:.0} dyed went to other camps, and {:.0} dyed were worn or sold at home. {:.0}% of people are dressed in cloth now, and {} go in finery",
+        sum(&|t| t.woven),
+        sum(&|t| t.dyed),
+        sum(&|t| t.flax),
+        sum(&|t| t.traded[0] as f64),
+        sum(&|t| t.traded[1] as f64),
+        sum(&|t| t.at_home as f64),
+        100.0 * living.iter().map(|c| c.0).sum::<f32>() / living.len().max(1) as f32,
+        living.iter().map(|c| c.1).sum::<u32>()
+    );
+}
+
 /// What struck, and who was still there after it.
 fn print_disasters(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.disasters) {
@@ -1908,7 +1930,7 @@ pub fn print_comparison(worlds: &[World]) {
     }
     let advanced = worlds.iter().any(|w| w.cfg.advanced_tech);
     let sea = worlds.iter().any(|w| w.cfg.terrain);
-    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water()) && (t != Tech::Coinage || worlds.iter().any(|w| w.cfg.guilds)) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || worlds.iter().any(crate::mining::on)) && (!t.needs_horses() || worlds.iter().any(|w| w.cfg.horses)) && (t != Tech::Steelworking || worlds.iter().any(steel::on)) && (t != Tech::Brewing || worlds.iter().any(crate::brewing::on)) && (!matches!(t, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow) || worlds.iter().any(better_farming::on))).count();
+    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water()) && (t != Tech::Coinage || worlds.iter().any(|w| w.cfg.guilds)) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || worlds.iter().any(crate::mining::on)) && (!t.needs_horses() || worlds.iter().any(|w| w.cfg.horses)) && (t != Tech::Steelworking || worlds.iter().any(steel::on)) && (t != Tech::Brewing || worlds.iter().any(crate::brewing::on)) && (!matches!(t, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow) || worlds.iter().any(better_farming::on)) && (!matches!(t, Tech::Weaving | Tech::Dyeing) || worlds.iter().any(cloth::on))).count();
     println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food and ancest the honour paid to the dead, taboo how strictly taboos are kept and faith how devout people are (0 to 1, by population).", techs);
     if worlds.iter().any(|w| w.cfg.camps) {
         print_moves(worlds);
@@ -1930,6 +1952,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_earthworks(worlds);
     print_better_farming(worlds);
     print_nomads(worlds);
+    print_cloth(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2694,6 +2717,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if roams {
         write!(out, ",nomad_tribes,nomads,nomad_camps")?;
     }
+    let weaves = worlds.iter().any(cloth::on);
+    if weaves {
+        write!(out, ",in_cloth,in_finery")?;
+    }
     let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
@@ -2838,6 +2865,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if roams {
                 write!(out, ",{},{},{}", y.nomads[0], y.nomads[1], y.nomads[2])?;
+            }
+            if weaves {
+                write!(out, ",{:.3},{}", y.cloth.0, y.cloth.1)?;
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;

@@ -320,6 +320,10 @@ pub struct Sim {
     /// Food in cheese they have put by, their trees, and the parcel their household is
     /// planting more on, with whose they will be (see `better_farming`).
     pub cheese: f32,
+    /// Bolts of cloth they have to sell, plain and dyed, and the finery they wear (see
+    /// `cloth`).
+    pub cloth: [f32; 2],
+    pub finery: f32,
     pub grove: Option<crate::better_farming::Grove>,
     pub plants: Option<(u32, SimId)>,
     /// Share of their usual foraging someone pregnant, nursing or beaten
@@ -606,6 +610,8 @@ mod tests {
             roof: 0.0,
             digs: None,
             cheese: 0.0,
+            cloth: [0.0; 2],
+            finery: 0.0,
             grove: None,
             plants: None,
             sire: None,
@@ -753,6 +759,8 @@ mod tests {
             roof: 0.0,
             digs: None,
             cheese: 0.0,
+            cloth: [0.0; 2],
+            finery: 0.0,
             grove: None,
             plants: None,
             sire: None,

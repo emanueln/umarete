@@ -1,5 +1,6 @@
 //! Deaths, reproduction, mating and aging.
 
+use crate::cloth;
 use crate::better_farming;
 use crate::homes;
 use crate::pits;
@@ -49,6 +50,7 @@ pub fn handle_deaths(world: &mut World) {
         crate::herds::inherit(world, id);
         homes::inherit(world, id);
         better_farming::inherit(world, id);
+        cloth::inherit(world, id);
         // An unborn child dies with its mother.
         if let Some(fetus) = world.sim(id).carrying {
             world.kill(fetus, DeathCause::MotherDied);
