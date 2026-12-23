@@ -869,7 +869,7 @@ mod tests {
 
     #[test]
     fn a_whole_world_has_its_cheats() {
-        let mut w = World::new(Config { farming_tribes: 4, years: 220, ..Config::default() }, 3);
+        let mut w = World::new(Config { grid: 8, across_km: 42.0, capacity: 135.0, founding_tribes: 3, farming_tribes: 3, years: 200, ..Config::default() }, 3);
         w.run();
         let t = &w.stats.reputation;
         assert!(t.deals > 1000 && t.cheated > 50 && t.found > 20 && t.boycotts > 0, "{t:?}");

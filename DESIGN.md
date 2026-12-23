@@ -98,7 +98,7 @@ Each founding tribe settles a fertile parcel and enough land around it to feed
 
 **The grid.** By default the map is `--grid` × `--grid` pointy-top hexes, odd
 rows shifted half a hex to the right (odd-r), 18 to a side if not given. It is
-96,000 m across, about the size of Cyprus, so a hex is `96,000 / grid` metres
+96,000 m across unless `--across` says otherwise, about the size of Cyprus, so a hex is as many metres as that over `grid`
 wide (`parcel_meters`; 5.3 km at 18) and covers `width² × 0.866` km² (about
 24.6). Each has six neighbours. Steps between parcels (`Land::distance`) are the
 shortest way over land (`land_dist`): the sea is out of reach, and so is
@@ -1291,6 +1291,30 @@ more easily and can dig drains against it (see Settlements).
 
 Left out: climate, a gene for resistance of its own, and dirt from neighbours'
 camps. Without camps nobody piles up waste. `--no-disease` turns it off.
+
+### How full the land gets
+
+Worlds used to hold 0.10 people per km² in the Neolithic, 0.18 in the Copper Age, 0.29 in the Bronze Age and 0.4 to 0.7 in the Iron Age, a fifth to a tenth of what is thought to have lived in Europe. They weren't short of land. The more people there were, the more often a sickness jumped from
+a herd, half of them new to everyone, so epidemics alone held them down: even when each killed 0.4 times as many, as many died of them, for there were more. `density.rs` changes that:
+
+- The next sickness is one people have met before with a chance of n in n + 4, where n is how many they have met, instead of half the time. Each time one is back it is 0.7 times as deadly, down to 0.4%. They jump from herds 0.3 times as often.
+- Everyday sickness kills 0.5 times as many, and a poor diet 0.4 times as many small children.
+- Mothers who live off fields alone wait 1.4 times as long for the next child, custom aside, and the rest as far as they do.
+- The wild has 1.6 times as much to offer on maps with terrain, where foragers were too few as well.
+- A plot takes the place of 0.3 times as much wild food, so more of them fit into a hex, and brings in 1.5 times as much.
+
+The rest comes from what people know: herds and the plow, water, dung and iron. People per km² of land, over the years that most people lived in an age:
+
+| Age | Before | Now | In history |
+|---|---|---|---|
+| Neolithic | 0.10 | 0.84 to 0.90 | 0.4 to 1.9 |
+| Copper | 0.18 | 1.5 to 1.6 | 1.2 to 2 |
+| Bronze | 0.29 | 2.4 to 3.1 | 2 to 3 |
+
+That is for small worlds (6 parcels to a side, two farming peoples): eight of 500 years, and four of 800.
+
+The figures for history are those of Müller and Diachenko (2019) for central Europe and southern Scandinavia, of Zimmermann and others (2009) for the first farmers and the Romans, and the median of 312 foraging peoples in Marlowe (2005). River valleys in the Near East were ten times as full.
+`--no-density` turns it off. `--across` sets how wide the map is: `--grid 6 --across 32 --capacity 75 --tribes 2` makes a small world with parcels of the usual size, for a quick look.
 
 ## Ancestors
 

@@ -1,5 +1,6 @@
 //! Deaths, reproduction, mating and aging.
 
+use crate::density;
 use crate::cloth;
 use crate::better_farming;
 use crate::homes;
@@ -337,7 +338,7 @@ fn wants_baby(world: &World, mother: &Sim) -> bool {
     // Restraint guards the wild food, which matters less to those who live off fields.
     let grain = mother.sources[crate::diet::CROPS];
     let custom = world.tribe.customs[crate::culture::RESTRAINT] * RESTRAINED_SPACING * (1.0 - grain);
-    let spacing = mother.t(Trait::ParentalInvestment) / 100.0 * MAX_BIRTH_SPACING * (1.0 - PORRIDGE * grain) + custom;
+    let spacing = mother.t(Trait::ParentalInvestment) / 100.0 * MAX_BIRTH_SPACING * (1.0 - PORRIDGE * grain) * density::spacing(world, grain) + custom;
     mother.children.iter().all(|&c| {
         let child = world.sim(c);
         !child.alive || child.is_adult() || (child.starvation <= 0.0 && child.age as f32 >= spacing)

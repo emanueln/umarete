@@ -26,6 +26,7 @@ pub mod crews;
 pub mod crime;
 pub mod crops;
 pub mod culture;
+pub mod density;
 pub mod diet;
 pub mod digestion;
 pub mod disasters;

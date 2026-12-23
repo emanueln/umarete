@@ -12,6 +12,7 @@
 //! The small, the old, the frail, the hungry, the poorly fed and those who live
 //! where the climate doesn't suit them die of sickness most. The sick get little done.
 
+use crate::density;
 use crate::homes;
 use crate::maths::Maths;
 use crate::skills;
@@ -239,7 +240,7 @@ fn everyday(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
     for (_, camp, members) in camps {
         pile_up(world, *camp, members);
         let filth = if *camp == camp::NO_CAMP { 0.0 } else { urban::effective_filth(world, *camp) };
-        let fatal = EVERYDAY_FATAL * urban::deadlier(world, *camp);
+        let fatal = EVERYDAY_FATAL * urban::deadlier(world, *camp) * density::everyday(world);
         let risk = EVERYDAY + FILTHY * filth / (filth + FILTH_HALF);
         for &id in members {
             if world.disease_rng.gen_bool(risk as f64) {
@@ -320,14 +321,16 @@ fn jump(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
         let tribe = world.tribes[*t].id;
         for &id in members {
             let s = world.sim(id);
-            let herds = FROM_HERDS * herds::meat(&s.herd);
+            let herds = FROM_HERDS * density::jumps(world) * herds::meat(&s.herd);
             let game = if s.is_adult() && s.sources[diet::GAME] > 1.0 / 3.0 { FROM_GAME } else { 0.0 };
             if herds + game <= 0.0 || !world.disease_rng.gen_bool((herds + game).min(1.0) as f64) {
                 continue;
             }
             let from_herds = world.disease_rng.gen_range(0.0..herds + game) < herds;
-            let strain = if !world.strains.is_empty() && world.disease_rng.gen_bool(KNOWN) {
-                crate::maths::pick(&mut world.disease_rng, world.strains.len())
+            let strain = if !world.strains.is_empty() && { let known = density::met_before(world, KNOWN); world.disease_rng.gen_bool(known) } {
+                let k = crate::maths::pick(&mut world.disease_rng, world.strains.len());
+                density::back_again(world, k);
+                k
             } else {
                 let strain = Strain { deadly: world.disease_rng.gen_range(DEADLY), catching: world.disease_rng.gen_range(CATCHING) };
                 world.strains.push(strain);

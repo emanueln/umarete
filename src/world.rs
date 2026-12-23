@@ -1,5 +1,6 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
+use crate::density;
 use crate::reputation;
 use crate::statecraft;
 use crate::companies;
@@ -83,6 +84,8 @@ pub struct Config {
     pub capacity: f32,
     /// The land is `grid` x `grid` parcels.
     pub grid: usize,
+    /// Kilometres across the map.
+    pub across_km: f32,
     pub founding_tribes: u32,
     /// Founding sims in each founding tribe.
     pub starting_population: u32,
@@ -311,6 +314,9 @@ pub struct Config {
     /// Whether sellers have a name for sound or bad wares, which travels, and whether they
     /// can cheat at all (see `reputation`).
     pub reputation: bool,
+    /// Whether the land gets about as full as it was in every age: old sicknesses grow milder, fewer small
+    /// children die, and fields take up less room and bring in more (see `density`).
+    pub density: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -445,6 +451,7 @@ impl Config {
         Config {
             capacity: 100.0,
             grid: 4,
+            across_km: 96.0,
             founding_tribes: 1,
             starting_population: 20,
             years: 0,
@@ -531,6 +538,7 @@ impl Config {
             companies: false,
             statecraft: false,
             reputation: false,
+            density: false,
         }
     }
 }
@@ -555,7 +563,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, ..self }
     }
 }
 
@@ -565,6 +573,7 @@ impl Default for Config {
         Config {
             capacity: 675.0,
             grid: 18,
+            across_km: 96.0,
             founding_tribes: 4,
             starting_population: 20,
             years: 100,
@@ -651,6 +660,7 @@ impl Default for Config {
             companies: true,
             statecraft: true,
             reputation: true,
+            density: true,
         }
     }
 }
@@ -1824,10 +1834,14 @@ impl World {
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
         let mut terrain_rng = ChaCha8Rng::seed_from_u64(seed ^ TERRAIN_STREAM);
         let mut land = if cfg.terrain {
-            Land::with_terrain(cfg.grid.max(1), cfg.capacity, &mut rng, &mut terrain_rng)
+            Land::with_terrain(cfg.grid.max(1), density::wild(&cfg), &mut rng, &mut terrain_rng)
         } else {
             Land::new(cfg.grid.max(1), cfg.capacity, &mut rng)
         };
+        land.parcel_meters = cfg.across_km * 1000.0 / land.side as f32;
+        if cfg.density && cfg.terrain {
+            land.intensify(density::INTENSIVE);
+        }
         if cfg.depletion {
             // Its own random numbers, so that the rest of the world starts out the same.
             land.stock_wild(&mut ChaCha8Rng::seed_from_u64(seed ^ WILD_STREAM));

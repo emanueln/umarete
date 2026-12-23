@@ -8,6 +8,7 @@
 //! good food hunt and herd where others would gather and sow. The hungry
 //! take what fills them.
 
+use crate::density;
 use crate::belief;
 use crate::camp;
 use crate::culture;
@@ -271,7 +272,7 @@ pub fn meals(world: &mut World, members: &[SimId], needs: &[f32], hauls: &[[f32;
         let w = s.way as usize;
         world.stats.ways[w].add(&sums);
         let s = world.sim(id);
-        let risk = WEAKLING_DEATHS * (1.0 - nourished(s.diet)) * digestion::weakly(world, s);
+        let risk = WEAKLING_DEATHS * density::poor_fare(world) * (1.0 - nourished(s.diet)) * digestion::weakly(world, s);
         if s.age < SMALL_CHILD && risk > 0.0 && world.diet_rng.gen_bool(risk as f64) {
             world.kill(id, DeathCause::PoorFood);
         }

@@ -261,6 +261,12 @@ cargo run --release -- --no-statecraft
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
 
+# The land stays as empty as it used to: old sicknesses never get milder and fields take up more room
+cargo run --release -- --no-density
+
+# A small, quick world with parcels of the usual size
+cargo run --release -- --grid 6 --across 32 --capacity 75 --tribes 2
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 

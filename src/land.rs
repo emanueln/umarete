@@ -177,6 +177,8 @@ pub struct Fertility {
     banks: Vec<bool>,
     /// Which parcels are dry grassland (see `nomads`). Empty where nobody asks.
     steppe: Vec<bool>,
+    /// How much more every field brings in than usual (see `density`).
+    brings: f32,
 }
 
 impl Fertility {
@@ -203,6 +205,7 @@ impl Fertility {
             terrain,
             banks,
             steppe,
+            brings: 1.0,
         }
     }
 
@@ -227,7 +230,14 @@ impl Fertility {
 
     fn renew(&mut self) {
         let take = std::mem::take::<Vec<f32>>;
+        let brings = self.brings;
         *self = Fertility::new(take(&mut self.of), std::mem::take(&mut self.terrain), std::mem::take(&mut self.banks), std::mem::take(&mut self.steppe));
+        self.bring(brings);
+    }
+
+    fn bring(&mut self, brings: f32) {
+        self.crops.iter_mut().for_each(|c| *c *= brings / self.brings);
+        self.brings = brings;
     }
 
     /// How good a parcel is for fields.
@@ -360,6 +370,8 @@ pub struct Land {
     pub bridge_edge: Vec<u8>,
     /// Carrying capacity of an average parcel of land in an average year.
     pub parcel_capacity: f32,
+    /// Wild food a plot takes the place of, next to what it usually does (see `density`).
+    room: f32,
     pub fertility: Fertility,
     pub weather: Vec<f32>,
     /// How low rivers run at each parcel after years of drought, 0 to 1, and how much of
@@ -479,6 +491,7 @@ impl Land {
             river_edge: vec![0; n],
             bridge_edge: vec![0; n],
             parcel_capacity: capacity / dry.max(1) as f32,
+            room: 1.0,
             fertility: Fertility::new(Vec::new(), Vec::new(), Vec::new(), Vec::new()),
             weather: vec![1.0; n],
             river_low: vec![0.0; n],
@@ -798,9 +811,15 @@ impl Land {
         self.wild.as_ref().map_or(1.0, |w| w.lush[c])
     }
 
+    /// Fields that take so much less room and bring in so much more.
+    pub(crate) fn intensify(&mut self, (room, brings): (f32, f32)) {
+        self.room = room;
+        self.fertility.bring(brings);
+    }
+
     /// Wild food lost to a cleared plot, as people fed.
     pub fn wild_per_plot(&self) -> f32 {
-        if self.hex { farm::WILD_PER_PLOT * HEX_PER_PLOT } else { farm::WILD_PER_PLOT }
+        self.room * if self.hex { farm::WILD_PER_PLOT * HEX_PER_PLOT } else { farm::WILD_PER_PLOT }
     }
 
     /// Most of a parcel that can be cleared.
