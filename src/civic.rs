@@ -422,7 +422,7 @@ pub(crate) fn weather(world: &mut World) {
         return;
     }
     let masons: Vec<u32> = world.tribes.iter().filter(|t| tech::any_masters(world, &t.members, Tech::Masonry)).map(|t| t.id).collect();
-    let land = &mut world.land;
+    let land = &mut *world.land;
     for c in 0..land.len() {
         // Those who know how mend it as they go.
         if masons.contains(&land.owner[c]) {

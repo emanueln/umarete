@@ -320,8 +320,9 @@ pub fn dawn(world: &mut World) {
     for m in &mut world.land.mines {
         (m.miners, m.slaves, m.last_yield) = (0, 0, 0.0);
     }
-    let Some(wild) = &world.land.wild else { return };
-    for (stripped, stock) in world.land.stripped.iter_mut().zip(&wild.stock) {
+    let land = &mut *world.land;
+    let Some(wild) = &land.wild else { return };
+    for (stripped, stock) in land.stripped.iter_mut().zip(&wild.stock) {
         *stripped &= stock[wild::PLANTS] < GROWN_BACK;
         world.stats.mining.deforested_months += *stripped as u32;
     }
@@ -1032,7 +1033,7 @@ mod tests {
         let mut w = World::new(cfg, 42);
         let mut terrain = vec![Terrain::Plains; 64];
         terrain[WOODS] = Terrain::Forest;
-        w.land = Land::on(8, 600.0, terrain, &mut ChaCha8Rng::seed_from_u64(1));
+        *w.land = Land::on(8, 600.0, terrain, &mut ChaCha8Rng::seed_from_u64(1));
         w.land.stock_wild(&mut ChaCha8Rng::seed_from_u64(2));
         for (t, camp) in [(0, HERE), (1, THERE)] {
             let id = w.tribes[t].id;

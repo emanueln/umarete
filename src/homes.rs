@@ -899,7 +899,7 @@ mod tests {
                 w.sim_mut(id).homes = vec![home(make, 6.0); 1];
             }
             w.land.weather[HERE] = 0.0;
-            w.tribes[0] = w.tribe.clone();
+            w.tribes[0] = Tribe::clone(&w.tribe);
             let (mut fires, mut burned) = (0, 0);
             for _ in 0..30000 {
                 fires_and_rebuild(&mut w, &m, make);
@@ -931,7 +931,7 @@ mod tests {
                     w.sim_mut(id).homes = vec![home(Make::Hut, 6.0)];
                     w.sim_mut(id).store = 1.0;
                 }
-                w.tribes[0] = w.tribe.clone();
+                w.tribes[0] = Tribe::clone(&w.tribe);
                 torched(&mut w, &m, 7);
                 n += w.stats.homes.burned[1];
             }

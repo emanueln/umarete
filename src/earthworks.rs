@@ -196,7 +196,7 @@ pub(crate) fn break_ground(world: &mut World) {
 
 /// This year's weather is in, and people remember what kind of years they have been having.
 pub(crate) fn new_year(world: &mut World) {
-    let land = &mut world.land;
+    let land = &mut *world.land;
     for (short, w) in land.works.short.iter_mut().zip(&land.weather) {
         *short += REMEMBERED * ((1.0 - w).max(0.0) - *short);
     }
@@ -292,12 +292,13 @@ pub(crate) fn weather(world: &mut World) {
             }
             world.land.works.of[k][c] = if was < 0.05 { 0.0 } else { was * (1.0 - DECAY[k]) };
             let (now, plots) = (share(&world.land, c, work), world.land.plots[c] as f32);
-            let counted = &mut world.land.works.counted[k][c];
+            let works = &mut world.land.works;
+            let counted = &mut works.counted[k][c];
             if !*counted && now >= KEPT && plots >= WORTH_TELLING {
                 *counted = true;
                 world.stats.earthworks.made[k] += 1;
                 made(world, c, work);
-            } else if *counted && world.land.works.of[k][c] < LOST * plots.max(WORTH_TELLING) {
+            } else if *counted && works.of[k][c] < LOST * plots.max(WORTH_TELLING) {
                 *counted = false;
                 world.stats.earthworks.lost[k] += 1;
                 if work == Work::Terrace {
@@ -492,7 +493,7 @@ mod tests {
         let (mut w, id) = world(Terrain::Hills);
         w.land.plots[HERE] = 8;
         dig(&mut w, HERE, 8.0, 8.0);
-        w.tribes[0] = w.tribe.clone();
+        w.tribes[0] = crate::world::Tribe::clone(&w.tribe);
         weather(&mut w);
         assert_eq!(w.stats.earthworks.made, [1, 1]);
         let mut years = [0; 2];

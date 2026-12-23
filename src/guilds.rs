@@ -261,7 +261,7 @@ pub fn tribe_has_coinage(world: &World, tribe: &Tribe) -> bool {
 /// The same for the tribe someone lives in, active or not.
 pub(crate) fn reckons_in_coin(world: &World, id: SimId) -> bool {
     let home = world.sim(id).tribe;
-    std::iter::once(&world.tribe).chain(&world.tribes).find(|t| t.id == home).is_some_and(|t| tribe_has_coinage(world, t))
+    std::iter::once(&*world.tribe).chain(&world.tribes).find(|t| t.id == home).is_some_and(|t| tribe_has_coinage(world, t))
 }
 
 /// The coin someone could pay their neighbours with: none where nobody takes it.
@@ -475,7 +475,7 @@ pub(crate) fn disband(world: &mut World, g: usize) {
     let bad: f32 = std::mem::take(&mut guild.loans).iter().map(|l| l.owed).sum();
     let (tribe, master) = (guild.tribe, guild.master);
     world.stats.guilds.bad_debts += bad;
-    let chief = std::iter::once(&world.tribe).chain(&world.tribes).find(|t| t.id == tribe).and_then(|t| t.chief);
+    let chief = std::iter::once(&*world.tribe).chain(&world.tribes).find(|t| t.id == tribe).and_then(|t| t.chief);
     let heirs = if left.is_empty() { [Some(master), chief].into_iter().flatten().find(|&x| world.sim(x).alive).into_iter().collect() } else { left };
     if heirs.is_empty() {
         world.stats.guilds.coin_buried += coin;

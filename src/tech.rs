@@ -3625,7 +3625,7 @@ mod tests {
         let known = with(&Tech::ALL) & !Tech::WaterMill.bit();
         let found = |terrain: bool, advanced: bool, river: bool| {
             let (mut w, m) = late(1);
-            w.land = crate::land::Land::on(4, 160.0, vec![crate::land::Terrain::Plains; 16], &mut w.terrain_rng.clone());
+            *w.land = crate::land::Land::on(4, 160.0, vec![crate::land::Terrain::Plains; 16], &mut w.terrain_rng.clone());
             (w.cfg.terrain, w.cfg.advanced_tech) = (terrain, advanced);
             if river {
                 w.land.set_river_edge(HOME, HOME + 1);

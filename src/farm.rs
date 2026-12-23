@@ -513,7 +513,7 @@ pub fn survey(world: &mut World) {
     if !world.cfg.soil {
         return;
     }
-    let land = &mut world.land;
+    let land = &mut *world.land;
     for c in 0..land.len() {
         if !land.resting[c].is_empty() {
             land.resting.change(c, |resting| {

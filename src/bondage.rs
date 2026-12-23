@@ -256,9 +256,62 @@ pub fn mate(world: &World, s: &Sim) -> Option<SimId> {
     if world.cfg.bondage { s.partner.or(s.concubine_of) } else { s.partner }
 }
 
+/// Whom each holder has held since the month began, so that nobody has to go through everyone bound anywhere
+/// to find their own.
+#[derive(Default)]
+pub(crate) struct Holdings {
+    /// Whether someone has held anybody, which few have.
+    ever: Vec<bool>,
+    whom: std::collections::HashMap<SimId, Vec<SimId>>,
+}
+
+impl Holdings {
+    fn note(&mut self, holder: SimId, id: SimId) {
+        if self.ever.len() <= holder as usize {
+            self.ever.resize(holder as usize + 1, false);
+        }
+        self.ever[holder as usize] = true;
+        let whom = self.whom.entry(holder).or_default();
+        if !whom.contains(&id) {
+            whom.push(id);
+        }
+    }
+}
+
+/// Note who holds whom as a month begins; from then on `bind` and `hand_over` do.
+pub(crate) fn count_held(world: &mut World) {
+    let mut holdings = Holdings::default();
+    for &id in &world.bound {
+        if let Some(bond) = world.sim(id).bond {
+            holdings.note(bond.holder, id);
+        }
+    }
+    world.holdings = holdings;
+}
+
+/// Those among the bound whom any of these could hold, in the order they were bound.
+fn held_among(world: &World, holders: impl Iterator<Item = SimId>) -> Vec<SimId> {
+    if world.bound.is_empty() {
+        return Vec::new();
+    }
+    // Between months anyone may be put in anyone's hands.
+    if !world.is_stepping() {
+        return world.bound.clone();
+    }
+    let known = &world.holdings;
+    let mut whom: Vec<SimId> = Vec::new();
+    for h in holders {
+        if known.ever.get(h as usize) == Some(&true) {
+            whom.extend(known.whom.get(&h).into_iter().flatten());
+        }
+        debug_assert!(world.bound.iter().all(|b| world.sim(*b).bond.is_none_or(|x| x.holder != h) || whom.contains(b)), "{h} holds someone nobody noted");
+    }
+    if whom.is_empty() { whom } else { world.bound.iter().copied().filter(|id| whom.contains(id)).collect() }
+}
+
 /// Everyone someone holds, children among them included, in the order they were bound.
 pub fn held_by(world: &World, holder: SimId) -> impl Iterator<Item = SimId> + '_ {
-    world.bound.iter().copied().filter(move |&id| {
+    held_among(world, std::iter::once(holder)).into_iter().filter(move |&id| {
         let s = world.sim(id);
         s.alive && s.bond.is_some_and(|b| b.holder == holder)
     })
@@ -267,10 +320,11 @@ pub fn held_by(world: &World, holder: SimId) -> impl Iterator<Item = SimId> + '_
 /// The bound adults who work for a household and live by it. Not concubines, and
 /// nobody who is one of the household's own.
 pub fn workers(world: &World, head: SimId) -> Vec<SimId> {
-    if world.bound.is_empty() {
-        return Vec::new();
-    }
     let h = world.sim(head);
+    let held = held_among(world, std::iter::once(head).chain(marriage::mates(h)));
+    if held.is_empty() {
+        return held;
+    }
     let ours = |id: SimId| id == head || marriage::married(h, id);
     let works = |&id: &SimId| {
         let s = world.sim(id);
@@ -281,17 +335,18 @@ pub fn workers(world: &World, head: SimId) -> Vec<SimId> {
             && s.bond.is_some_and(|b| ours(b.holder))
             && camp::within_reach(world, id, head)
     };
-    world.bound.iter().copied().filter(works).collect()
+    held.into_iter().filter(works).collect()
 }
 
 /// Whoever eats from a household's granary for being bound to it: its workers,
 /// its concubines and the children it holds, with their own small children. A
 /// bound man's children eat with their mother, unless she is gone.
 pub fn dependents(world: &World, head: SimId) -> Vec<SimId> {
-    if world.bound.is_empty() {
-        return Vec::new();
-    }
     let h = world.sim(head);
+    let held = held_among(world, std::iter::once(head).chain(marriage::mates(h)));
+    if held.is_empty() {
+        return held;
+    }
     let ours = |id: SimId| id == head || marriage::married(h, id);
     let fed = |&id: &SimId| {
         let s = world.sim(id);
@@ -304,7 +359,7 @@ pub fn dependents(world: &World, head: SimId) -> Vec<SimId> {
             !m.alive || m.tribe != h.tribe || m.bond.is_some_and(|b| ours(b.holder))
         })
     };
-    let mut all: Vec<SimId> = world.bound.iter().copied().filter(fed).collect();
+    let mut all: Vec<SimId> = held.into_iter().filter(fed).collect();
     for i in 0..all.len() {
         for child in farm::young(world, all[i]) {
             if !all.contains(&child) && with_us(child) {
@@ -324,7 +379,7 @@ pub fn with_workers(world: &World, adults: &[SimId]) -> Vec<SimId> {
 
 /// Everyone in any tribe who follows someone.
 fn followers(world: &World, id: SimId) -> Vec<SimId> {
-    let everywhere = std::iter::once(&world.tribe).chain(&world.tribes).flat_map(|t| t.members.iter().copied());
+    let everywhere = std::iter::once(&*world.tribe).chain(&world.tribes).flat_map(|t| t.members.iter().copied());
     everywhere.filter(|&m| m != id && world.sim(m).alive && world.sim(m).patron == Some(id)).collect()
 }
 
@@ -400,6 +455,7 @@ pub(crate) fn bind(world: &mut World, id: SimId, holder: SimId, kind: Kind, mut 
             let_go(world, b);
         } else if let Some(bond) = &mut world.sim_mut(b).bond {
             bond.holder = holder;
+            world.holdings.note(holder, b);
         }
     }
     surrender(world, id, holder);
@@ -412,6 +468,7 @@ pub(crate) fn bind(world: &mut World, id: SimId, holder: SimId, kind: Kind, mut 
     s.protector = None;
     s.project = None;
     s.camp = camp;
+    world.holdings.note(holder, id);
     if !world.bound.contains(&id) {
         world.bound.push(id);
     }
@@ -455,6 +512,7 @@ fn hand_over(world: &mut World, id: SimId, to: SimId) {
         (b.holder, b.since) = (to, month);
     }
     s.camp = camp;
+    world.holdings.note(to, id);
     follow(world, id, Some(to));
 }
 

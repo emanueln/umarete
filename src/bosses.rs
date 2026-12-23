@@ -259,7 +259,7 @@ fn sorest(world: &World, id: SimId) -> f32 {
 fn would_found(world: &World, boss: SimId, men: &[SimId]) -> bool {
     let s = world.sim(boss);
     // The active tribe is not among the others.
-    let chief = world.tribes.iter().chain([&world.tribe]).any(|t| t.chief == Some(boss));
+    let chief = world.tribes.iter().chain([&*world.tribe]).any(|t| t.chief == Some(boss));
     if chief || specialists::is_priest(s) || specialists::is_scribe(s) {
         return false;
     }

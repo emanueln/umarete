@@ -19,8 +19,9 @@ use crate::culture;
 use crate::farm;
 use crate::genes::Trait;
 use crate::mining;
-use crate::intertribal::{defence, main_camp, relatedness_by_id};
-use crate::sim::{Sim, SimId};
+use crate::intertribal::{self, defence, main_camp, relatedness_by_id};
+use crate::kept::Fighter;
+use crate::sim::SimId;
 use crate::social;
 use crate::specialists;
 use crate::tech::{self, Tech};
@@ -132,7 +133,7 @@ pub struct Allies {
 }
 
 fn lord_of(world: &World, id: u32) -> Option<u32> {
-    world.tribes.iter().chain([&world.tribe]).find(|t| t.id == id).and_then(|t| t.pays_to).map(|b| b.to)
+    world.tribes.iter().chain([&*world.tribe]).find(|t| t.id == id).and_then(|t| t.pays_to).map(|b| b.to)
 }
 
 /// Everyone above a tribe, nearest first.
@@ -230,9 +231,16 @@ fn near(world: &World, t: usize, at: usize, reach: usize) -> Vec<SimId> {
 /// Fighting strength of all of them together, with those who live by fighting
 /// counted for more: they all come, and of the others only some.
 fn strength(world: &World, t: usize, at: usize, reach: usize) -> f32 {
-    let division = world.tribes[t].customs[culture::DIVISION];
-    let brings = |s: &Sim| if specialists::is_fighter(s) { s.combat_power(world) / HELP } else { social::fighting_power(world, s, division) };
-    near(world, t, at, reach).into_iter().map(|id| brings(world.sim(id)) * warbands::expected_bonus(world, world.sim(id))).sum()
+    let mut last = (camp::NO_CAMP, false);
+    let could = |f: &&Fighter| {
+        if f.camp != last.0 {
+            last = (f.camp, camp::distance(world, at, f.camp) <= reach);
+        }
+        last.1 && f.alive && f.fights > 0.0
+    };
+    let brings = |f: &Fighter| if f.paid { f.power / HELP } else { f.power * f.fights };
+    // Those of `near`.
+    intertribal::fighters(world, t).iter().filter(could).map(|f| brings(f) * f.bonus).sum()
 }
 
 /// Those of them who come.
@@ -547,7 +555,7 @@ fn pride(world: &World, t: usize) -> f32 {
 /// How hungry a tribe is on average, 0 to 1.
 fn hunger(world: &World, t: usize) -> f32 {
     let m = &world.tribes[t].members;
-    m.iter().map(|&id| world.sim(id).starvation.clamp(0.0, 1.0)).sum::<f32>() / m.len().max(1) as f32
+    world.kept.tribe(world, t, |k| &mut k.hunger, || m.iter().map(|&id| world.sim(id).starvation.clamp(0.0, 1.0)).sum::<f32>() / m.len().max(1) as f32)
 }
 
 /// How far tribe `t` dares to cross an overlord of such strength: 1 with

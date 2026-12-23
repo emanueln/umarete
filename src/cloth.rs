@@ -381,7 +381,7 @@ mod tests {
         w.sim_mut(m[3]).alive = false;
         inherit(&mut w, m[3]);
         assert!(w.sim(m[4]).finery > 0.9 && w.sim(m[3]).finery == 0.0);
-        assert_eq!(of(&w, std::iter::once(&w.tribe)).1, 1);
+        assert_eq!(of(&w, std::iter::once(&*w.tribe)).1, 1);
     }
 
     #[test]

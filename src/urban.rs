@@ -1113,7 +1113,7 @@ mod tests {
     /// People with free time by a river, of whom one knows water mills if `known`.
     fn millers(known: bool) -> (World, Vec<SimId>) {
         let (mut w, m) = at(plain(), Tier::Camp);
-        w.land = crate::land::Land::on(4, 160.0, vec![crate::land::Terrain::Plains; 16], &mut rand_chacha::ChaCha8Rng::clone(&w.terrain_rng));
+        *w.land = crate::land::Land::on(4, 160.0, vec![crate::land::Terrain::Plains; 16], &mut rand_chacha::ChaCha8Rng::clone(&w.terrain_rng));
         (w.cfg.terrain, w.cfg.advanced_tech) = (true, true);
         w.land.fertility.fill(1.0);
         w.land.owner.fill(w.tribes[0].id);

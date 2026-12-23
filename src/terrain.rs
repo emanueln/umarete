@@ -499,7 +499,7 @@ pub(crate) mod tests {
     pub(crate) fn lay(w: &mut World, terrain: Vec<Terrain>) {
         let mut rng = ChaCha8Rng::seed_from_u64(1);
         w.cfg.terrain = true;
-        w.land = Land::on(8, 640.0, terrain, &mut rng);
+        *w.land = Land::on(8, 640.0, terrain, &mut rng);
         for c in 0..w.land.len() {
             if !w.land.is_sea(c) {
                 w.land.fertility.set(c, 1.0);

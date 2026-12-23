@@ -345,7 +345,7 @@ mod tests {
         let mut w = World::new(cfg, 42);
         let mut terrain = vec![Terrain::Plains; 64];
         terrain[WOODS] = Terrain::Forest;
-        w.land = Land::on(8, 600.0, terrain, &mut ChaCha8Rng::seed_from_u64(1));
+        *w.land = Land::on(8, 600.0, terrain, &mut ChaCha8Rng::seed_from_u64(1));
         w.land.stock_wild(&mut ChaCha8Rng::seed_from_u64(2));
         for (t, camp) in [(0, HERE), (1, THERE)] {
             let id = w.tribes[t].id;
