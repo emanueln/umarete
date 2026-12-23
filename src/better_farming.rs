@@ -142,7 +142,7 @@ pub(crate) fn use_for(world: &World, id: SimId, t: Tech) -> f64 {
             if world.cfg.husbandry && stores && herds::lives_with_herd(world, s) { 12.0 } else { 0.0 }
         }
         Tech::CropRotation => {
-            let skilled = [Tech::Irrigation, Tech::Calendar].iter().any(|&t| tech::any_masters(world, &world.tribe.members, t));
+            let skilled = [Tech::Irrigation, Tech::Calendar].iter().any(|&t| tech::tribe_masters(world, t));
             if skilled && !s.fields.is_empty() { 8.0 * (1.0 - farm::soil_of(s.fields.iter())) as f64 } else { 0.0 }
         }
         Tech::HeavyPlow => {
@@ -339,7 +339,7 @@ fn learn(world: &mut World, adults: &[SimId]) {
         let young: Vec<SimId> = farm::young(world, adults[0]).filter(|&c| world.sim(c).age >= crate::sim::ages::FORAGING).collect();
         for id in adults.iter().copied().chain(young) {
             if tech::can_learn(world.sim(id).knows, t) && world.better_farming_rng.gen_bool(LEARN) {
-                world.sim_mut(id).knows |= tech::with(&[t]);
+                world.learn(id, tech::with(&[t]));
             }
         }
     }

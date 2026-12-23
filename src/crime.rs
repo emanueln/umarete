@@ -13,6 +13,9 @@
 //! is no such boss, a stronger victim takes back what they lost. Whoever is
 //! denied justice, or punished for nothing, bears a grudge (see `violence`).
 
+use crate::reputation;
+use crate::statecraft;
+use crate::civic;
 use crate::pits;
 use crate::bosses;
 use crate::camp;
@@ -210,12 +213,14 @@ pub fn crime_stage(world: &mut World) {
     adults.shuffle(&mut world.rng);
     let harshness = harshness_band(world);
     world.stats.adult_months[harshness] += adults.len() as u32;
+    let mut about = About::default();
     for &id in &adults {
         if !world.sim(id).alive || kidnap::held(world, id) {
             continue;
         }
-        let Some((offence, chance)) = temptation(world, &adults, &members, id) else { continue };
+        let Some((offence, chance)) = temptation(world, &adults, &members, id, &mut about) else { continue };
         if world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
+            about = About::default();
             world.stats.thefts[harshness] += 1;
             if let Some((offence, party)) = with_crew(world, &adults, &offence) {
                 crew_job(world, &adults, &members, &offence, &party);
@@ -387,9 +392,39 @@ pub fn bond(world: &World, who: SimId, victim: SimId) -> f32 {
     kin.max(loyalty)
 }
 
+/// What every would-be thief sees around them, which stays as it is until one of them does something.
+#[derive(Default)]
+struct About {
+    /// Which things any of the adults have: those that are not 0.
+    goods: Option<[u8; Artifact::COUNT]>,
+    /// The adults within reach of each camp.
+    near: Vec<(usize, Vec<SimId>)>,
+}
+
+impl About {
+    fn goods(&mut self, world: &World, adults: &[SimId]) -> &[u8; Artifact::COUNT] {
+        self.goods.get_or_insert_with(|| {
+            let mut all = [0; Artifact::COUNT];
+            for &x in adults {
+                all.iter_mut().zip(&world.sim(x).goods).for_each(|(all, n)| *all |= n);
+            }
+            all
+        })
+    }
+
+    fn near(&mut self, world: &World, adults: &[SimId], id: SimId) -> &[SimId] {
+        let camp = world.sim(id).camp;
+        let i = self.near.iter().position(|x| x.0 == camp).unwrap_or_else(|| {
+            self.near.push((camp, adults.iter().copied().filter(|&x| camp::within_reach(world, id, x)).collect()));
+            self.near.len() - 1
+        });
+        &self.near[i].1
+    }
+}
+
 /// The best theft open to someone among people they know, and the chance they
 /// go through with it.
-fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId) -> Option<(Offence, f32)> {
+fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId, about: &mut About) -> Option<(Offence, f32)> {
     let hunger = hunger(world, members, id);
     let s = world.sim(id);
     let greed = greed(s);
@@ -399,16 +434,18 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId)
     // The desperate take all they lack.
     let (truly, hunger) = (hunger, if desperate > 0.0 { hunger.max(gain) } else { gain });
     let want = desperate.max(gain);
-    // Metal cuts for anyone, but nobody dreams of a blade that nobody has.
-    let about = |a: Artifact| tech::knows(s.knows, a.tech()) || adults.iter().any(|&x| tech::has(&world.sim(x).goods, a));
-    let coveted: Vec<Artifact> =
-        Artifact::ALL.into_iter().filter(|&a| tech::can_use(s.knows, a) && tech::lacks(world, &s.goods, a) && about(a) && tools::wanted(world, s, a)).collect();
-    let herd_wanted = if greed > 0.0 { herds::covets(world, id) } else { Default::default() };
-    if hunger <= 0.0 && (greed <= 0.0 || coveted.is_empty() && !herds::has_any(&herd_wanted)) {
+    if hunger <= 0.0 && greed <= 0.0 {
         return None;
     }
-    let near: Vec<SimId> = adults.iter().copied().filter(|&x| camp::within_reach(world, id, x)).collect();
-    let known = social::sample(&near, MARKS, &mut world.rng);
+    // Metal cuts for anyone, but nobody dreams of a blade that nobody has.
+    let mut heard_of = |a: Artifact| tech::knows(s.knows, a.tech()) || tech::has(about.goods(world, adults), a);
+    let coveted: Vec<Artifact> =
+        Artifact::ALL.into_iter().filter(|&a| tech::can_use(s.knows, a) && tech::lacks(world, &s.goods, a) && heard_of(a) && tools::wanted(world, s, a)).collect();
+    let herd_wanted = if greed > 0.0 { herds::covets(world, id) } else { Default::default() };
+    if hunger <= 0.0 && coveted.is_empty() && !herds::has_any(&herd_wanted) {
+        return None;
+    }
+    let known = social::sample(about.near(world, adults, id), MARKS, &mut world.rng);
     let mut best: Option<(Offence, f32, f32)> = None;
     if hunger > 0.0 {
         // Food is in the keeping of network heads, the thief's own included,
@@ -721,7 +758,7 @@ fn suspect(world: &mut World, adults: &[SimId], victim: SimId) -> Option<SimId> 
         .filter(|&x| x != victim && world.sim(x).alive && camp::within_reach(world, victim, x))
         .map(|x| {
             let s = world.sim(x);
-            (x, (SUSPECT_BASE + s.starvation.max(0.0) + s.infamy) * (1.0 - bond(world, victim, x)))
+            (x, (SUSPECT_BASE + s.starvation.max(0.0) + s.infamy) * (1.0 - bond(world, victim, x)) * reputation::suspicion(world, x))
         })
         .collect();
     suspects.choose_weighted(&mut world.rng, |s| s.1).ok().map(|s| s.0)
@@ -774,6 +811,7 @@ fn accuse(world: &mut World, offence: &Offence, accused: SimId, evidence: f32) -
 }
 
 fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f32, partial: f32) -> Verdict {
+    let partial = partial * civic::partial(world);
     world.stats.accusations += 1;
     world.stats.false_accusations += (accused != offence.culprit) as u32;
     if !matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery | Deed::Land(_)) {
@@ -800,7 +838,8 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
     } else {
         world.stats.judged_by_patron += 1;
     }
-    let mut p = conviction_chance(world.sim(judge), world.sim(accused), world.sim(offence.victim), evidence, partial);
+    let mut p = conviction_chance(world.sim(judge), world.sim(accused), world.sim(offence.victim), evidence, partial) * civic::proof(world, evidence);
+    world.stats.civic.heard += world.tribe.arts.law.is_some() as u32;
     if judge != offence.victim && crews::mates(world, judge, accused) {
         world.stats.looked_away += 1;
         p *= swayed(crews::LOOK_AWAY, partial);
@@ -810,7 +849,7 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
     }
     if !world.rng.gen_bool(p as f64) {
         if judge != offence.victim && world.sim(offence.victim).alive {
-            world.sim_mut(offence.victim).grievance += INJUSTICE;
+            world.sim_mut(offence.victim).grievance += INJUSTICE * civic::rancour(world);
             if !matches!(offence.deed, Deed::Beating | Deed::Attempt | Deed::Abduction | Deed::Adultery) {
                 violence::resent(world, offence.victim, accused, UNPUNISHED, offence.deed.cause());
             }
@@ -852,7 +891,8 @@ fn set_aside(world: &mut World, judge: SimId, accused: SimId, severity: f32) -> 
         // Word of what was written down carries further.
         * (1.0 + 0.25 * (1.0 - writing::ORDER * writing::strength(world)) * camp::apart(world, judge, accused) as f32)
         * (own / other.max(1.0)).min(1.5)
-        * (0.5 + h.grievance.min(1.0));
+        * (0.5 + h.grievance.min(1.0))
+        * statecraft::defiance(world, accused);
     if !world.rng.gen_bool(defies.clamp(0.0, 1.0) as f64) {
         return false;
     }
@@ -904,7 +944,7 @@ fn break_away(world: &mut World) {
 /// against whoever accused them.
 fn wronged(world: &mut World, accused: SimId, offence: &Offence) {
     if accused != offence.culprit {
-        world.sim_mut(accused).grievance += INJUSTICE;
+        world.sim_mut(accused).grievance += INJUSTICE * civic::rancour(world);
         if world.sim(offence.victim).alive {
             violence::resent(world, accused, offence.victim, UNPUNISHED, Cause::Judged);
         }
@@ -926,7 +966,7 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
         0.0
     };
     let custom = (world.tribe.customs[culture::HARSHNESS] + deed) * (1.0 - 0.5 * kin) + RECORD_SEVERITY * a.infamy;
-    let severity = custom + world.rng.gen_range(-LEEWAY..=LEEWAY);
+    let severity = custom + world.rng.gen_range(-LEEWAY..=LEEWAY) * civic::leeway(world);
     // Nobody is driven out or put to death over a boundary.
     let civil = matches!(offence.deed, Deed::Land(_));
     let severity = if civil { severity.min(CIVIL) } else { severity };
@@ -935,6 +975,7 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
     let s = world.sim_mut(accused);
     s.convictions += 1;
     s.infamy += DISGRACE * (1.0 - s.infamy);
+    reputation::convicted(world, accused);
     wronged(world, accused, offence);
     // What was taken goes back either way; a punishment can be set aside.
     if severity >= BEATING && set_aside(world, judge, accused, severity) {
@@ -1099,7 +1140,7 @@ mod tests {
 
     /// Share of 2,000 months in which `m[0]` would steal, on average.
     fn chance(w: &mut World, m: &[SimId]) -> f32 {
-        (0..2000).map(|_| temptation(w, m, m, m[0]).map_or(0.0, |t| t.1)).sum::<f32>() / 2000.0
+        (0..2000).map(|_| temptation(w, m, m, m[0], &mut About::default()).map_or(0.0, |t| t.1)).sum::<f32>() / 2000.0
     }
 
     #[test]
@@ -1292,7 +1333,7 @@ mod tests {
         w.sim_mut(m[0]).starvation = 3.0;
         let mut members = m.clone();
         members.sort_unstable();
-        let offence = (0..50).find_map(|_| temptation(&mut w, &[m[1], m[2]], &members, m[0])).expect("tempted").0;
+        let offence = (0..50).find_map(|_| temptation(&mut w, &[m[1], m[2]], &members, m[0], &mut About::default())).expect("tempted").0;
         assert!(matches!(offence.deed, Deed::Grain(food) if food == CARRY), "the fuller granary, as much as they can carry");
         assert_eq!(offence.victim, m[1], "the farmer loses it, not their patron");
         steal(&mut w, &members, &offence);
@@ -1307,7 +1348,7 @@ mod tests {
         crate::marriage::marry(&mut w, m[1], m[3]);
         w.sim_mut(m[2]).store = 0.0;
         w.sim_mut(m[3]).starvation = 3.0;
-        assert!((0..50).all(|_| temptation(&mut w, &[m[1], m[2]], &members, m[3]).is_none()));
+        assert!((0..50).all(|_| temptation(&mut w, &[m[1], m[2]], &members, m[3], &mut About::default()).is_none()));
     }
 
     #[test]
@@ -1319,10 +1360,10 @@ mod tests {
         let mut members = m.clone();
         members.sort_unstable();
         w.sim_mut(m[1]).fields = vec![field(2)];
-        assert!(temptation(&mut w, &[m[1]], &members, m[0]).is_none(), "nothing to eat in a young field");
+        assert!(temptation(&mut w, &[m[1]], &members, m[0], &mut About::default()).is_none(), "nothing to eat in a young field");
         w.sim_mut(m[1]).fields = vec![field(7)];
         let standing = farm::ripe_field(&w, m[1]).expect("ripe").2;
-        let (offence, _) = temptation(&mut w, &[m[1]], &members, m[0]).expect("tempted");
+        let (offence, _) = temptation(&mut w, &[m[1]], &members, m[0], &mut About::default()).expect("tempted");
         assert!(matches!(offence.deed, Deed::Crops { food, .. } if food == CARRY));
         steal(&mut w, &members, &offence);
         let left = farm::ripe_field(&w, m[1]).expect("some left").2;
@@ -1341,7 +1382,7 @@ mod tests {
         w.sim_mut(m[0]).starvation = 1.2;
         let mut members = m.clone();
         members.sort_unstable();
-        let (offence, _) = temptation(&mut w, &[m[1]], &members, m[0]).expect("tempted");
+        let (offence, _) = temptation(&mut w, &[m[1]], &members, m[0], &mut About::default()).expect("tempted");
         assert!(matches!(offence.deed, Deed::Animals { kind: 0, n: 3.0, eat: true }), "{:?}", offence.deed);
         steal(&mut w, &members, &offence);
         assert_eq!((w.sim(m[1]).herd[0], w.sim(m[0]).starvation), (37.0, 0.0));
@@ -1350,10 +1391,10 @@ mod tests {
         w.sim_mut(m[0]).traits.set(Trait::Ambition, 70.0);
         w.sim_mut(m[0]).traits.set(Trait::Generosity, 30.0);
         w.sim_mut(m[0]).brought = 0.5;
-        assert!(temptation(&mut w, &[m[1]], &members, m[0]).is_none());
+        assert!(temptation(&mut w, &[m[1]], &members, m[0], &mut About::default()).is_none());
         w.sim_mut(m[0]).knows |= tech::with(&[tech::Tech::Husbandry]);
         w.sim_mut(m[0]).labour = 1.0;
-        let (offence, _) = temptation(&mut w, &[m[1]], &members, m[0]).expect("tempted");
+        let (offence, _) = temptation(&mut w, &[m[1]], &members, m[0], &mut About::default()).expect("tempted");
         assert!(matches!(offence.deed, Deed::Animals { eat: false, .. }));
         steal(&mut w, &members, &offence);
         assert_eq!((w.sim(m[1]).herd[0], w.sim(m[0]).herd[0]), (33.0, 4.0));
@@ -1381,7 +1422,7 @@ mod tests {
         let members = m.clone();
         let mut chance = |camp| {
             w.sim_mut(m[1]).camp = camp;
-            temptation(&mut w, &[m[1]], &members, m[0]).expect("tempted")
+            temptation(&mut w, &[m[1]], &members, m[0], &mut About::default()).expect("tempted")
         };
         let (near, far) = (chance(0), chance(2));
         assert!(near.0.exposed > far.0.exposed && near.1 < far.1);

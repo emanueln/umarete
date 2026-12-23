@@ -19,6 +19,8 @@
 //! Draws from `World::vice_rng` only through `bondage` and `nobility`, which have
 //! their own.
 
+use crate::coin;
+use crate::reputation;
 use crate::bondage;
 use crate::brewing;
 use crate::camp;
@@ -139,7 +141,7 @@ fn limit(world: &World, keeper: SimId, id: SimId) -> f32 {
     let name = (1.0 - s.infamy).clamp(0.0, 1.0) * (0.5 + s.t(Trait::Loyalty) / 100.0);
     let plots: u32 = s.fields.iter().map(|f| f.plots).sum();
     let accounts = if world.cfg.writing && writing::literate(world.sim(keeper)) { ACCOUNTS } else { 1.0 };
-    (LIMIT + PER_PLOT * plots.min(PLOTS) as f32) * name * accounts
+    (LIMIT + PER_PLOT * plots.min(PLOTS) as f32) * name * accounts * reputation::trusted(world, world.tribe.id, id)
 }
 
 /// Chalk something up, with what comes on top.
@@ -205,13 +207,14 @@ pub(crate) fn lend(world: &mut World, keeper: SimId, there: &[SimId]) {
         }
         let (grain, store) = brewing::spare(world, keeper);
         let could = (limit(world, keeper, id) - owing(world, id, keeper)).max(0.0) / (1.0 + MARKUP);
-        let food = wants.min(grain + store).min(could + guilds::purse(world, id));
+        let price = coin::at_the_door(world, keeper);
+        let food = wants.min(grain + store).min(could + guilds::purse(world, id) / price);
         if food < LEAST {
             continue;
         }
         let seed = world.sim(keeper).seed;
         part_with(world, keeper, food);
-        let paid = guilds::settle(world, id, keeper, food);
+        let paid = guilds::settle(world, id, keeper, food * price) / price;
         world.stats.tabs.sold += paid;
         if food > paid {
             chalk_up(world, id, keeper, food - paid);
@@ -306,6 +309,7 @@ fn collect(world: &mut World, mut t: Tab) -> Option<Tab> {
     let months = if has_to { SPARED } else { MONTHS_KEPT };
     settle(world, &mut t, months);
     if t.owed <= NOTHING {
+        reputation::paid_back(world, world.tribe.id, id);
         return None;
     }
     if age < TERM || world.sim(keeper).is_bound(world.month) || world.sim(id).bond.is_some() {
@@ -337,6 +341,7 @@ fn collect(world: &mut World, mut t: Tab) -> Option<Tab> {
     }
     if age >= WRITTEN_OFF {
         lose(world, t);
+        reputation::defaulted(world, world.tribe.id, id);
         let s = world.sim_mut(id);
         s.infamy += DISGRACE * (1.0 - s.infamy);
         violence::resent(world, keeper, id, UNPAID, Cause::Unpaid);
@@ -362,6 +367,22 @@ fn settle(world: &mut World, t: &mut Tab, months: f32) -> f32 {
     let paid = grain + if rest > 0.0 { crime::pay(world, id, keeper, rest) } else { 0.0 };
     t.owed -= paid;
     world.stats.tabs.repaid += paid;
+    paid
+}
+
+/// Tavern keepers whom someone dead owed have it out of what they left. Returns how much that was.
+pub(crate) fn from_estate(world: &mut World, dead: SimId) -> f32 {
+    let mut paid = 0.0;
+    for k in 0..world.tabs.len() {
+        let mut t = world.tabs[k];
+        if t.debtor == dead && t.keeper != dead && world.sim(t.keeper).alive {
+            paid += settle(world, &mut t, 0.0);
+            world.tabs[k] = t;
+        }
+    }
+    if paid > 0.0 {
+        world.tabs.retain(|t| t.debtor != dead || t.owed > NOTHING);
+    }
     paid
 }
 

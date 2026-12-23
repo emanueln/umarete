@@ -296,6 +296,8 @@ pub struct Sim {
     pub way: u8,
     /// This sim's own views of the customs (see `culture`).
     pub norms: crate::culture::Customs,
+    /// How far their own mind takes them from what those around them hold (see `distinct`).
+    pub bent: crate::culture::Customs,
     /// The faith they hold, by its number, or 0 for none (see `belief`).
     pub faith: u32,
     /// Their mother tongue: an index into `names::FAMILIES` (see `tongue`).
@@ -598,6 +600,7 @@ mod tests {
             sits_out: false,
             gift_partners: Vec::new(),
             norms: Default::default(),
+            bent: Default::default(),
             faith: 0,
             tongue: 0,
             ancestry: Default::default(),
@@ -747,6 +750,7 @@ mod tests {
             sits_out: false,
             gift_partners: Vec::new(),
             norms: Default::default(),
+            bent: Default::default(),
             faith: 0,
             tongue: 0,
             ancestry: Default::default(),

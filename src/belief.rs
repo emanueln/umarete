@@ -28,6 +28,7 @@
 //! people over years. All that is lost to finding food. What it buys is that
 //! more people can live together as one.
 
+use crate::letters;
 use crate::disasters;
 use crate::bondage;
 use crate::brewing;
@@ -335,6 +336,8 @@ pub struct FaithInfo {
     /// How it says people should live, for each custom it has a view of. How
     /// devout to be is not one of them.
     pub tenets: Tenets,
+    /// When it was written down, if it was (see `letters`).
+    pub scripture: Option<u32>,
 }
 
 pub type Tenets = [Option<f32>; culture::COUNT];
@@ -360,7 +363,7 @@ const TEACHINGS: [[&str; 3]; culture::COUNT] = [
 ];
 
 /// A view of one custom in plain words.
-fn teaching(custom: usize, stance: f32) -> &'static str {
+pub(crate) fn teaching(custom: usize, stance: f32) -> &'static str {
     TEACHINGS[custom][if stance < 1.0 / 3.0 { 0 } else if stance <= 2.0 / 3.0 { 1 } else { 2 }]
 }
 
@@ -431,7 +434,7 @@ pub fn found(world: &mut World, tribe: u32, customs: Customs, from: Option<u32>)
 
 fn add(world: &mut World, tribe: u32, taboo: Taboo, from: Option<u32>, tenets: Tenets) -> u32 {
     let id = world.faiths.len() as u32 + 1;
-    world.faiths.push(FaithInfo { id, taboo, tribe, founded: world.month, from, tenets });
+    world.faiths.push(FaithInfo { id, taboo, tribe, founded: world.month, from, tenets, scripture: None });
     id
 }
 
@@ -756,7 +759,7 @@ fn teach(world: &mut World) {
         .into_keys()
         .filter_map(|faith| {
             let preached = monument(faith) || priest_of(world, tribe, faith).is_some();
-            Some((faith, (info(world, faith)?.tenets, TENET_PULL * if preached { PREACHED } else { 1.0 })))
+            Some((faith, (info(world, faith)?.tenets, TENET_PULL * letters::read_out(world, faith) * if preached { PREACHED } else { 1.0 })))
         })
         .collect();
     for id in world.tribe.members.clone() {
@@ -820,7 +823,7 @@ fn come_round(world: &mut World) {
                 if faith == NO_FAITH || faith == s.faith {
                     continue;
                 }
-                let chance = (chance * pliant(s) * resonance(world, s, faith)).clamp(0.0, 1.0) as f64;
+                let chance = (chance * pliant(s) * letters::held_fast(world, s) * resonance(world, s, faith)).clamp(0.0, 1.0) as f64;
                 if world.belief_rng.gen_bool(chance) {
                     world.sim_mut(id).faith = faith;
                     world.stats.belief.conversions += 1;
@@ -912,7 +915,8 @@ fn preach(world: &mut World, prophet: SimId, old: &FaithInfo) {
         social::change_patron(world, prophet, None);
     }
     world.stats.belief.reforms += 1;
-    let text = format!("{} broke with the faith of the {} and began preaching a new way{}", person(prophet), people(tribe), nobility::teaching(world, new));
+    let over = letters::schism(world, prophet, old.id, new);
+    let text = format!("{} broke with the faith of the {}{over} and began preaching a new way{}", person(prophet), people(tribe), nobility::teaching(world, new));
     world.chronicle(ChronicleKind::Tribe, 3, tribe, text);
 }
 
@@ -1039,7 +1043,7 @@ pub fn spread_abroad(world: &mut World) {
             }
             let listener = listeners[maths::pick(&mut world.belief_rng, listeners.len())];
             let s = world.sim(listener);
-            let moved = pliant(s) * resonance(world, s, faith) * company(world, s) * (0.5 + 0.5 * relation.max(0.0));
+            let moved = pliant(s) * letters::held_fast(world, s) * resonance(world, s, faith) * company(world, s) * (0.5 + 0.5 * relation.max(0.0));
             if world.belief_rng.gen_bool(moved.clamp(0.0, 1.0) as f64) {
                 world.sim_mut(listener).faith = faith;
                 world.stats.belief.spread_abroad += 1;
@@ -1446,7 +1450,7 @@ pub fn resistance(world: &World, claimant: &Sim, head: &Sim) -> f32 {
         0.0
     } else if claimant.faith != tribe.faith {
         if devotion >= ZEALOUS { UNBELIEVER * devotion } else { 0.0 }
-    } else if claimant.norms[culture::FAITH] >= DEVOUT_HOLDER && priest_of(world, tribe, tribe.faith).is_some() {
+    } else if claimant.norms[culture::FAITH] >= DEVOUT_HOLDER && world.kept.ours(world, |x| &mut x.priest, || priest_of(world, tribe, tribe.faith).is_some()) {
         -ENDORSED * devotion
     } else {
         0.0
@@ -2018,7 +2022,7 @@ mod tests {
     fn people_come_round_to_their_rulers_faith_sooner_with_rites_and_a_priest() {
         let converted = |rites: bool, priest: bool| {
             let (mut w, m) = chiefdom(120, 0.6);
-            w.faiths.push(FaithInfo { id: 2, taboo: Taboo::Plants, tribe: 9, founded: 0, from: None, tenets: [None; culture::COUNT] });
+            w.faiths.push(FaithInfo { id: 2, taboo: Taboo::Plants, tribe: 9, founded: 0, from: None, tenets: [None; culture::COUNT], scripture: None });
             for &id in &m[60..] {
                 w.sim_mut(id).faith = 2;
                 w.sim_mut(id).patron = None;
@@ -2345,7 +2349,7 @@ mod tests {
 
     #[test]
     fn what_a_faith_teaches_reads_as_plain_words() {
-        let mut f = FaithInfo { id: 1, taboo: Taboo::Plants, tribe: 0, founded: 0, from: None, tenets: [None; culture::COUNT] };
+        let mut f = FaithInfo { id: 1, taboo: Taboo::Plants, tribe: 0, founded: 0, from: None, tenets: [None; culture::COUNT], scripture: None };
         assert_eq!(describe_tenets(&f), "");
         (f.tenets[culture::POLYGYNY], f.tenets[culture::SPARE_WOMEN], f.tenets[culture::HARSHNESS]) = (Some(0.1), Some(0.8), Some(0.5));
         assert_eq!(describe_tenets(&f), "monogamy, mercy to women, measured justice");

@@ -26,8 +26,10 @@ impl Maths for f32 {
     fn sine(self) -> f32 {
         libm::sinf(self)
     }
+    #[inline]
     fn to_the(self, power: f32) -> f32 {
-        libm::powf(self, power)
+        // What `powf` gives too, a good while later.
+        if power == 2.0 { self * self } else { libm::powf(self, power) }
     }
 }
 
@@ -46,7 +48,8 @@ impl Maths for f64 {
     }
 }
 
-/// A random place in a list of `n`.
+/// A random place in a list of `n`. Never draw a `usize` from the generator itself: it takes 64 bits here and 32 in a browser,
+/// and from then on the same world goes another way there.
 pub fn pick(rng: &mut impl Rng, n: usize) -> usize {
     rng.gen_range(0..n as u64) as usize
 }

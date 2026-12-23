@@ -245,8 +245,8 @@ mod tests {
             w.sim_mut(id).knows = tech::with(&[Tech::Cordage, Tech::SpearThrower]);
         }
         w.sim_mut(master).skills[CRAFTING] = 0.9;
-        assert_eq!(best(&w, tech::craftsmen(&w, w.sim(payer)), CRAFTING), Some(master));
+        assert_eq!(tech::craftsman(&w, w.sim(payer), &crate::social::Clients::of_tribe(&w), |_| true), Some(master));
         w.sim_mut(master).skills[CRAFTING] = w.sim(novice).skills[CRAFTING];
-        assert_eq!(best(&w, tech::craftsmen(&w, w.sim(payer)), CRAFTING), Some(novice), "the first of equals");
+        assert_eq!(tech::craftsman(&w, w.sim(payer), &crate::social::Clients::of_tribe(&w), |_| true), Some(novice), "the first of equals");
     }
 }

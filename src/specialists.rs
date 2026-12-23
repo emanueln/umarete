@@ -691,13 +691,16 @@ fn leads_gang(world: &World, id: SimId) -> bool {
     world.sim(id).crew.is_some_and(|c| world.crews[c as usize].leader == id)
 }
 
-/// Whether any of `members` lives at someone's table.
-fn feeds_any(world: &World, members: &[SimId], id: SimId) -> bool {
-    members.iter().any(|&m| world.sim(m).retainer_of == Some(id))
+/// Those at whose table any of `members` lives, sorted.
+fn hosts(world: &World, members: &[SimId]) -> Vec<SimId> {
+    let mut hosts: Vec<SimId> = members.iter().filter_map(|&m| world.sim(m).retainer_of).collect();
+    hosts.sort_unstable();
+    hosts
 }
 
-/// Whether someone in a tribe could give up finding food to work for another.
-fn eligible(world: &World, tribe: &Tribe, id: SimId) -> bool {
+/// Whether someone in a tribe could give up finding food to work for another. `hosts` are
+/// those who feed anyone there.
+fn eligible(world: &World, tribe: &Tribe, hosts: &[SimId], id: SimId) -> bool {
     let s = world.sim(id);
     // Nobody leaves small children without anyone to find them food.
     let alone = s.partner.is_none_or(|p| !world.sim(p).alive);
@@ -712,12 +715,13 @@ fn eligible(world: &World, tribe: &Tribe, id: SimId) -> bool {
         && !leads_gang(world, id)
         && warbands::led_by(world, id).is_none()
         && !needed()
-        && !feeds_any(world, &tribe.members, id)
+        && hosts.binary_search(&id).is_err()
 }
 
 /// Those in the active tribe who could work for `employer`, who camp with them.
 fn candidates(world: &World, members: &[SimId], employer: SimId) -> impl Iterator<Item = SimId> {
-    members.iter().copied().filter(move |&id| id != employer && camp::same(world, employer, id) && eligible(world, &world.tribe, id))
+    let hosts = hosts(world, &world.tribe.members);
+    members.iter().copied().filter(move |&id| id != employer && camp::same(world, employer, id) && eligible(world, &world.tribe, &hosts, id))
 }
 
 /// Everything someone knows how to make.
@@ -788,7 +792,7 @@ pub fn seek_service(world: &mut World) {
         let Some(a) = world.tribe_index(from) else { continue };
         let tribe = &world.tribes[a];
         let paid_work = world.sim(id).project.as_ref().is_some_and(|p| p.payer.is_some());
-        if !tribe.members.contains(&id) || world.month < world.sim(id).settled_until || paid_work || !eligible(world, tribe, id) {
+        if !tribe.members.contains(&id) || world.month < world.sim(id).settled_until || paid_work || !eligible(world, tribe, &hosts(world, &tribe.members), id) {
             continue;
         }
         let household = intertribal::household(world, a, id);
@@ -826,7 +830,8 @@ pub fn seek_service(world: &mut World) {
 /// at their own, or who leads a gang.
 fn ties_at_home(world: &World, tribe: &Tribe, id: SimId, household: &[SimId]) -> bool {
     let weds_chief = |h: SimId| crate::marriage::spouses(world.sim(h)).into_iter().any(|p| tribe.chief == Some(p));
-    let stays = |h: SimId| h != id && (world.sim(h).role.is_some() || feeds_any(world, &tribe.members, h) || leads_gang(world, h));
+    let hosts = hosts(world, &tribe.members);
+    let stays = |h: SimId| h != id && (world.sim(h).role.is_some() || hosts.binary_search(&h).is_ok() || leads_gang(world, h));
     household.iter().any(|&h| weds_chief(h) || stays(h))
 }
 

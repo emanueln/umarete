@@ -21,10 +21,12 @@
 //!
 //! Everything here draws from `World::guild_rng`.
 
+use crate::reputation;
 use crate::cloth;
 use crate::eras;
 use crate::camp::{self, NO_CAMP};
 use crate::combat;
+use crate::coin;
 use crate::culture;
 use crate::farm;
 use crate::food;
@@ -254,13 +256,14 @@ pub fn on(world: &World) -> bool {
 
 /// Whether anyone grown in a tribe knows how to make coins and what they are worth.
 pub fn tribe_has_coinage(world: &World, tribe: &Tribe) -> bool {
-    on(world) && tribe.members.iter().map(|&id| world.sim(id)).any(|s| s.alive && s.is_adult() && tech::knows(s.knows, Tech::Coinage))
+    let known = || tribe.members.iter().map(|&id| world.sim(id)).any(|s| s.alive && s.is_adult() && tech::knows(s.knows, Tech::Coinage));
+    on(world) && if std::ptr::eq(tribe, &*world.tribe) { world.kept.ours(world, |x| &mut x.coinage, known) } else { known() }
 }
 
 /// The same for the tribe someone lives in, active or not.
 pub(crate) fn reckons_in_coin(world: &World, id: SimId) -> bool {
     let home = world.sim(id).tribe;
-    std::iter::once(&world.tribe).chain(&world.tribes).find(|t| t.id == home).is_some_and(|t| tribe_has_coinage(world, t))
+    std::iter::once(&*world.tribe).chain(&world.tribes).find(|t| t.id == home).is_some_and(|t| tribe_has_coinage(world, t))
 }
 
 /// The coin someone could pay their neighbours with: none where nobody takes it.
@@ -324,8 +327,9 @@ fn mint(world: &mut World, adults: &[SimId]) {
 
 /// An employer who has coin enough gives a specialist who has been fed some of it.
 pub fn stipend(world: &mut World, employer: SimId, id: SimId) {
-    if world.sim(employer).coin >= OPEN_HANDED && world.sim(id).starvation <= 0.0 {
-        settle(world, employer, id, STIPEND);
+    let (from, pay) = if coin::first(world) { (coin::PAYS_FROM, coin::PAYS) } else { (OPEN_HANDED, STIPEND) };
+    if world.sim(employer).coin >= from && world.sim(id).starvation <= 0.0 {
+        settle(world, employer, id, pay);
     }
 }
 
@@ -337,6 +341,9 @@ pub fn bequeath(world: &mut World, dead: SimId, heir: Option<SimId>) {
     let coin = std::mem::take(&mut world.sim_mut(dead).coin);
     if coin <= 0.0 {
         return;
+    }
+    if coin::estates(world) {
+        return coin::inherit(world, dead, heir, coin);
     }
     let first = heir.or(world.tribe.chief).filter(|&h| h != dead && world.sim(h).alive);
     let d = world.sim(dead);
@@ -474,8 +481,9 @@ pub(crate) fn disband(world: &mut World, g: usize) {
     let bad: f32 = std::mem::take(&mut guild.loans).iter().map(|l| l.owed).sum();
     let (tribe, master) = (guild.tribe, guild.master);
     world.stats.guilds.bad_debts += bad;
-    let chief = std::iter::once(&world.tribe).chain(&world.tribes).find(|t| t.id == tribe).and_then(|t| t.chief);
+    let chief = std::iter::once(&*world.tribe).chain(&world.tribes).find(|t| t.id == tribe).and_then(|t| t.chief);
     let heirs = if left.is_empty() { [Some(master), chief].into_iter().flatten().find(|&x| world.sim(x).alive).into_iter().collect() } else { left };
+    let heirs = if heirs.is_empty() && coin::estates(world) { coin::next_of_kin(world, master) } else { heirs };
     if heirs.is_empty() {
         world.stats.guilds.coin_buried += coin;
     }
@@ -598,6 +606,7 @@ pub fn month(world: &mut World) {
     let coins = tribe_has_coinage(world, &world.tribe);
     if coins {
         mint(world, &adults);
+        coin::bread(world);
     }
     for g in active(world, world.tribe.id).collect::<Vec<_>>() {
         match world.guilds[g].kind {
@@ -619,6 +628,7 @@ pub fn month(world: &mut World) {
         }
         if world.guilds[g].ended.is_none() {
             aid(world, g);
+            coin::share_out(world, g);
             confront_bosses(world, g);
         }
     }
@@ -1084,7 +1094,7 @@ fn correspond(world: &mut World, g: usize) {
                 continue;
             }
             let new = !world.tribes[home].members.iter().any(|&m| world.sim(m).alive && tech::knows(world.sim(m).knows, t));
-            world.sim_mut(learner).knows |= tech::with(&[t]);
+            world.learn(learner, tech::with(&[t]));
             world.stats.guilds.order_shares += 1;
             world.guilds[g].deals += 1;
             if new {
@@ -1148,7 +1158,7 @@ pub(crate) fn credit(world: &World, house: u32, id: SimId) -> f32 {
         return 0.0;
     }
     let owes: f32 = g.loans.iter().filter(|l| l.debtor == id).map(|l| l.owed).sum();
-    ((LENDS * g.coffer).min(MOST_LENT) - owes).max(0.0)
+    ((LENDS * g.coffer).min(MOST_LENT) * reputation::trusted(world, g.tribe, id) - owes).max(0.0)
 }
 
 /// Someone pays a house for what they got, as far as their coin goes, and owes it
@@ -1195,6 +1205,32 @@ pub(crate) fn reckon(world: &mut World, house: u32, profit: f32, dividend: f32) 
     }
 }
 
+/// Houses that someone dead owed have it out of what they left. Returns how much that was.
+pub(crate) fn from_estate(world: &mut World, dead: SimId) -> f32 {
+    let mut paid = 0.0;
+    for g in 0..world.guilds.len() {
+        if world.guilds[g].ended.is_some() {
+            continue;
+        }
+        let Some(k) = world.guilds[g].loans.iter().position(|l| l.debtor == dead) else { continue };
+        let owed = world.guilds[g].loans[k].owed;
+        let s = world.sim_mut(dead);
+        let coin = owed.min(s.coin).max(0.0);
+        let food = (owed - coin).min(s.store).max(0.0);
+        s.coin -= coin;
+        s.store -= food;
+        let guild = &mut world.guilds[g];
+        guild.coffer += coin;
+        guild.larder += food;
+        guild.loans[k].owed -= coin + food;
+        if guild.loans[k].owed <= 1e-3 {
+            guild.loans.remove(k);
+        }
+        paid += coin + food;
+    }
+    paid
+}
+
 /// Those who owe a house pay it back when they can, in coin or in food, and are
 /// given up on if they are dead or never do.
 fn collect_debts(world: &mut World, g: usize) {
@@ -1214,6 +1250,7 @@ fn collect_debts(world: &mut World, g: usize) {
             world.stats.guilds.coin_traded += coin;
         }
         if loan.owed <= 1e-3 {
+            reputation::paid_back(world, world.guilds[g].tribe, loan.debtor);
             continue;
         }
         if world.sim(loan.debtor).alive && month < loan.since + LOAN_MONTHS {
@@ -1223,6 +1260,9 @@ fn collect_debts(world: &mut World, g: usize) {
         world.stats.guilds.bad_debts += loan.owed;
         world.guilds[g].profit -= loan.owed;
         let (ours, theirs) = (world.guilds[g].tribe, world.sim(loan.debtor).tribe);
+        if world.sim(loan.debtor).alive {
+            reputation::defaulted(world, ours, loan.debtor);
+        }
         if ours != theirs {
             world.shift_relation(ours, theirs, -BAD_DEBT);
         }
@@ -1701,6 +1741,33 @@ pub(crate) mod tests {
             market_month(&mut w);
         }
         assert_eq!(w.stats.guilds.arbitrage_trips, 0);
+    }
+
+    /// Two peoples with as much to eat as each other, of whom only the first has coins.
+    #[test]
+    fn a_merchant_house_brings_coin_to_those_who_have_little() {
+        let run = |dear: bool| {
+            let (mut w, a, b) = world(12);
+            w.cfg.dear_coin = dear;
+            teach(&mut w, a[0], &[Tech::Coinage]);
+            teach(&mut w, b[0], &[Tech::Coinage]);
+            w.shift_relation(w.tribes[0].id, w.tribes[1].id, 0.5);
+            (w.sim_mut(a[0]).store, w.sim_mut(b[0]).store) = (60.0, 60.0);
+            (w.sim_mut(a[1]).coin, w.sim_mut(b[1]).coin) = (40.0, 0.6);
+            let g = guild(&mut w, 0, GuildKind::Merchant, &a[3..6]);
+            w.guilds[g].coffer = 12.0;
+            let before = coin(&w);
+            for _ in 0..24 {
+                market_month(&mut w);
+            }
+            assert!(close(coin(&w), before));
+            let has: f32 = b.iter().map(|&id| w.sim(id).coin).sum();
+            (w.guilds[g].deals, w.guilds[g].profit, has)
+        };
+        let (deals, profit, has) = run(true);
+        assert!(deals > 0 && profit > 0.0 && has > 2.0, "{deals} {profit} {has}");
+        let (deals, _, has) = run(false);
+        assert!(deals == 0 && has < 1.0, "nothing is cheaper there: {deals} {has}");
     }
 
     #[test]

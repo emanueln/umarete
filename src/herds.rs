@@ -21,6 +21,7 @@
 //! what they can do with them: fight from their backs or from a chariot (see
 //! `mounts`), raid further afield, and carry more to market (see `trade`).
 
+use crate::arms;
 use crate::nomads;
 use crate::better_farming;
 use crate::bondage;
@@ -293,31 +294,48 @@ pub fn grazing(world: &World, herd: &Herd, camp: usize) -> (Vec<usize>, f32) {
     (cells, share)
 }
 
-/// Food a camp's herds would bring in a month, over the months ahead, if it moved to
-/// another parcel from where they do their `own` grazing now, less what it would
-/// lose in animals short of pasture.
-pub fn prospect(world: &World, herd: &Herd, own: &(Vec<usize>, f32), there: usize) -> f32 {
-    let mut food = 0.0;
-    if !has_any(herd) {
-        return food;
+/// What a camp's herds have to go by when it weighs one parcel against another.
+pub(crate) struct Grazing<'a> {
+    herd: &'a Herd,
+    /// Where they do their own grazing now, and the share of the pasture they take there.
+    own: (Vec<usize>, f32),
+    /// The grass on each parcel over the months ahead, once anyone has looked.
+    ahead: std::cell::RefCell<Vec<Option<f32>>>,
+}
+
+impl<'a> Grazing<'a> {
+    pub(crate) fn from(world: &World, herd: &'a Herd, camp: usize) -> Self {
+        Grazing { herd, own: grazing(world, herd, camp), ahead: Default::default() }
     }
-    let cells = range(&world.land, &world.tribe, there, world.cfg.camps);
-    let taken: f32 = (0..SPECIES).map(|j| share(&world.land, herd, &cells, j)).sum();
-    for k in (0..SPECIES).filter(|&k| herd[k] > 0.0) {
-        let (mut eaten, mut supply, mut grown) = (0.0, 0.0, 0.0f32);
-        for &c in &cells {
-            let grass = pasture(&world.land, c, k);
-            grown += grass;
-            // Their own grazing goes with them; that of others stays.
-            let mine = if own.0.contains(&c) { own.1 } else { 0.0 };
-            supply += grass * (0..AHEAD).map(|m| world.land.grass_season(c, world.month + m)).sum::<f32>() / AHEAD as f32;
-            eaten += (world.land.grazed[c] - mine).max(0.0) * grass;
+
+    /// Food they would bring in a month, over the months ahead, if the camp moved to
+    /// another parcel, less what it would lose in animals short of pasture.
+    pub(crate) fn prospect(&self, world: &World, there: usize) -> f32 {
+        let (herd, own, land) = (self.herd, &self.own, &world.land);
+        let mut food = 0.0;
+        if !has_any(herd) {
+            return food;
         }
-        let brought = taken * grown;
-        let pressure = if supply > 0.0 { (eaten + brought) / supply } else { 10.0 };
-        food += herd[k] * (growth(k, pressure) * KINDS[k].meat + milk(k, pressure));
+        let mut ahead = self.ahead.borrow_mut();
+        ahead.resize(land.len(), None);
+        let cells = range(land, &world.tribe, there, world.cfg.camps);
+        let grown: [f32; SPECIES] = std::array::from_fn(|k| if herd[k] > 0.0 { cells.iter().map(|&c| pasture(land, c, k)).sum() } else { 0.0 });
+        let taken: f32 = (0..SPECIES).filter(|&k| grown[k] > 0.0).map(|k| herd[k] * KINDS[k].feed / grown[k]).sum();
+        for k in (0..SPECIES).filter(|&k| herd[k] > 0.0) {
+            let (mut eaten, mut supply) = (0.0, 0.0);
+            for &c in &cells {
+                let grass = pasture(land, c, k);
+                // Their own grazing goes with them; that of others stays.
+                let mine = if own.0.contains(&c) { own.1 } else { 0.0 };
+                supply += grass * *ahead[c].get_or_insert_with(|| (0..AHEAD).map(|m| land.grass_season(c, world.month + m)).sum::<f32>()) / AHEAD as f32;
+                eaten += (land.grazed[c] - mine).max(0.0) * grass;
+            }
+            let brought = taken * grown[k];
+            let pressure = if supply > 0.0 { (eaten + brought) / supply } else { 10.0 };
+            food += herd[k] * (growth(k, pressure) * KINDS[k].meat + milk(k, pressure));
+        }
+        food
     }
-    food
 }
 
 /// A camp has moved: its herds graze around the new spot from now on.
@@ -358,13 +376,13 @@ pub fn feeds(land: &Land, c: usize) -> f32 {
 /// How much of the pasture around someone's camp is eaten, by any herds, in an
 /// average month.
 fn pressure(world: &World, camp: usize, k: usize) -> f32 {
-    pressure_with(world, camp, k, |_| 1.0)
+    world.kept.pasture(world, (camp, k, false), || pressure_with(world, camp, k, |_| 1.0))
 }
 
 /// The same with this month's grass.
 fn pressure_now(world: &World, camp: usize, k: usize) -> f32 {
     let swing = if k == HORSES { PAWS } else { 1.0 };
-    pressure_with(world, camp, k, |c| 1.0 + (world.land.grass_season(c, world.month) - 1.0) * swing)
+    world.kept.pasture(world, (camp, k, true), || pressure_with(world, camp, k, |c| 1.0 + (world.land.grass_season(c, world.month) - 1.0) * swing))
 }
 
 fn pressure_with(world: &World, camp: usize, k: usize, season: impl Fn(usize) -> f32) -> f32 {
@@ -385,9 +403,44 @@ fn growth(k: usize, pressure: f32) -> f32 {
 
 /// What a month of herding brings, next to a month of foraging: above 1, it pays.
 fn payoff(world: &World, adults: &[SimId], k: usize, pressure: f32) -> f32 {
-    let foraging = adults.iter().map(|&a| world.sim(a).brought).sum::<f32>() / adults.len() as f32;
-    let worth = yields_them(world, adults, k, pressure) / KINDS[k].labour / foraging.max(0.05) * diet::next_to_foraging(world, adults, diet::HERDS);
-    if k == HORSES { worth * to_ride(world, adults) } else { worth }
+    Keepers::of(world, adults).payoff(k, pressure)
+}
+
+/// What a household makes of any animals it keeps, whichever they are.
+struct Keepers {
+    drinkers: f32,
+    /// Milk that sours is lost to those who can't make cheese.
+    lost: f32,
+    skill: f32,
+    foraging: f32,
+    next_to_foraging: f32,
+    to_ride: f32,
+}
+
+impl Keepers {
+    fn of(world: &World, adults: &[SimId]) -> Self {
+        let family: Vec<SimId> = adults.iter().copied().chain(farm::young(world, adults[0])).collect();
+        let drinkers = drinkers(world, &family);
+        Keepers {
+            drinkers,
+            lost: 1.0 - better_farming::sours(world, adults, drinkers),
+            skill: skills::prospects(world, adults, skills::HERDING),
+            foraging: adults.iter().map(|&a| world.sim(a).brought).sum::<f32>() / adults.len() as f32,
+            next_to_foraging: diet::next_to_foraging(world, adults, diet::HERDS),
+            to_ride: to_ride(world, adults),
+        }
+    }
+
+    /// What an animal yields them, who count on the milk they can drink fresh.
+    fn yields(&self, k: usize, pressure: f32) -> f32 {
+        (yields(k, pressure) + (FRESH * self.drinkers - self.lost) * milk(k, pressure)) * self.skill
+    }
+
+    /// What a month of herding brings them, next to a month of foraging.
+    fn payoff(&self, k: usize, pressure: f32) -> f32 {
+        let worth = self.yields(k, pressure) / KINDS[k].labour / self.foraging.max(0.05) * self.next_to_foraging;
+        if k == HORSES { worth * self.to_ride } else { worth }
+    }
 }
 
 /// Share of a household's food that goes to people past weaning who can drink
@@ -407,15 +460,6 @@ fn drinkers(world: &World, family: &[SimId]) -> f32 {
     can / f32::max(all, 1e-6)
 }
 
-/// What an animal yields a household, which counts on the milk it can drink fresh.
-fn yields_them(world: &World, adults: &[SimId], k: usize, pressure: f32) -> f32 {
-    let family: Vec<SimId> = adults.iter().copied().chain(farm::young(world, adults[0])).collect();
-    let drinkers = drinkers(world, &family);
-    // What sours is lost to those who can't make cheese.
-    let lost = 1.0 - better_farming::sours(world, adults, drinkers);
-    (yields(k, pressure) + (FRESH * drinkers - lost) * milk(k, pressure)) * skills::prospects(world, adults, skills::HERDING)
-}
-
 /// Whether someone, or a parent they live with, or their spouse keeps animals.
 pub fn lives_with_herd(world: &World, s: &Sim) -> bool {
     let keeps = |id: SimId| world.sim(id).alive && has_any(&world.sim(id).herd);
@@ -427,22 +471,38 @@ fn knows_how(world: &World, adults: &[SimId]) -> bool {
     adults.iter().any(|&a| tech::knows(world.sim(a).knows, Tech::Husbandry))
 }
 
-/// Animals of a kind a household would like to have: as many as it can tend,
-/// or as it takes to live off them, fewer the less it pays.
-fn wanted(world: &World, adults: &[SimId], k: usize, pressure: f32) -> f32 {
-    // Those the household holds herd too, and eat of it.
-    let workers = bondage::workers(world, adults[0]);
-    let hands: f32 = adults.iter().chain(&workers).map(|&a| world.sim(a).labour * (1.0 - world.sim(a).service)).sum();
-    let need = farm::yearly_need(world, adults) + farm::yearly_keep(world, adults[0]);
-    let tended = hands * MAX_HERD_TIME / KINDS[k].labour;
-    let fed = need / 12.0 / yields_them(world, adults, k, 0.5);
-    let keen = (2.0 * payoff(world, adults, k, pressure) - 1.0).clamp(0.0, 1.0);
-    if k == HORSES {
-        // They are no larder: a few to ride will do.
-        let most = if adults.iter().any(|&a| nobility::noble(world, a)) { STABLE } else { STRING };
-        return tended.min(most) * keen;
+/// What decides how many animals a household would like to have.
+struct Wishes {
+    keepers: Keepers,
+    hands: f32,
+    need: f32,
+    noble: bool,
+}
+
+impl Wishes {
+    fn of(world: &World, adults: &[SimId]) -> Self {
+        // Those the household holds herd too, and eat of it.
+        let workers = bondage::workers(world, adults[0]);
+        Wishes {
+            keepers: Keepers::of(world, adults),
+            hands: adults.iter().chain(&workers).map(|&a| world.sim(a).labour * (1.0 - world.sim(a).service)).sum(),
+            need: farm::yearly_need(world, adults) + farm::yearly_keep(world, adults[0]),
+            noble: adults.iter().any(|&a| nobility::noble(world, a)),
+        }
     }
-    tended.min(fed) * keen
+
+    /// Animals of a kind they would like to have: as many as they can tend, or as it
+    /// takes to live off them, fewer the less it pays.
+    fn herd(&self, k: usize, pressure: f32) -> f32 {
+        let tended = self.hands * MAX_HERD_TIME / KINDS[k].labour;
+        let fed = self.need / 12.0 / self.keepers.yields(k, 0.5);
+        let keen = (2.0 * self.keepers.payoff(k, pressure) - 1.0).clamp(0.0, 1.0);
+        if k == HORSES {
+            // They are no larder: a few to ride will do.
+            return tended.min(if self.noble { STABLE } else { STRING }) * keen;
+        }
+        tended.min(fed) * keen
+    }
 }
 
 /// How much more than for their meat and milk a household keeps horses for.
@@ -577,12 +637,12 @@ fn learn_by_doing(world: &mut World, adults: &[SimId]) {
     let children: Vec<SimId> = farm::young(world, adults[0]).filter(|&c| world.sim(c).age >= ages::FORAGING).collect();
     for id in adults.iter().copied().chain(children) {
         if tech::can_learn(world.sim(id).knows, Tech::Husbandry) && world.herd_rng.gen_bool(HERD_LEARN) {
-            world.sim_mut(id).knows |= tech::with(&[Tech::Husbandry]);
+            world.learn(id, tech::with(&[Tech::Husbandry]));
             world.stats.field_learned += 1;
         }
         let mounts = world.cfg.horses && world.sim(adults[0]).herd[HORSES] >= 1.0 && adults.iter().any(|&a| rides(world.sim(a)));
         if mounts && tech::can_learn(world.sim(id).knows, Tech::Horsemanship) && world.horses_rng.gen_bool(RIDE_LEARN) {
-            world.sim_mut(id).knows |= tech::with(&[Tech::Horsemanship]);
+            world.learn(id, tech::with(&[Tech::Horsemanship]));
             world.stats.field_learned += 1;
         }
     }
@@ -598,7 +658,8 @@ fn start(world: &mut World, adults: &[SimId], keepers: &[SimId]) {
         return;
     }
     // Horses are another matter (see `start_horses`).
-    let pays: [f32; SPECIES] = std::array::from_fn(|k| if k == HORSES { 0.0 } else { payoff(world, adults, k, pressure(world, camp, k)) });
+    let household = Keepers::of(world, adults);
+    let pays: [f32; SPECIES] = std::array::from_fn(|k| if k == HORSES { 0.0 } else { household.payoff(k, pressure(world, camp, k)) });
     if !pays.iter().any(|&p| p > WORTHWHILE) {
         return;
     }
@@ -666,7 +727,7 @@ fn start_horses(world: &mut World, adults: &[SimId], keepers: &[SimId]) {
             if !rides(world.sim(giver)) {
                 return;
             }
-            world.sim_mut(head).knows |= tech::with(&[Tech::Horsemanship]);
+            world.learn(head, tech::with(&[Tech::Horsemanship]));
             world.stats.field_learned += 1;
         }
         let n = KINDS[HORSES].start;
@@ -754,7 +815,8 @@ pub fn produce(world: &mut World, members: &[SimId]) -> Vec<f32> {
             let drinkers = drinkers(world, &family);
             let mut thirst = lacking;
             let camp = world.sim(id).camp;
-            let season = world.land.season_of(&world.tribe.cells, world.month);
+            let season = world.kept.season(world);
+            let mut wishes = None;
             let care = care(world, &adults);
             let mut got = 0.0;
             for (k, kind) in KINDS.iter().enumerate() {
@@ -774,7 +836,8 @@ pub fn produce(world: &mut World, members: &[SimId]) -> Vec<f32> {
                 lacking = (lacking - milk).max(0.0);
                 got += milk;
                 world.stats.milk[k] += milk as f64;
-                let wanted = wanted(world, &adults, k, pressure);
+                // Nothing that decides it changes with what they milk and slaughter.
+                let wanted = wishes.get_or_insert_with(|| Wishes::of(world, &adults)).herd(k, pressure);
                 let increase = n * growth(k, pressure).max(0.0) * (n / wanted.max(1.0)).min(1.0);
                 let regular = increase + (n - wanted).max(0.0) / CULL;
                 let kept = if hunger > EAT_STOCK { 0.0 } else { kind.start };
@@ -815,6 +878,7 @@ pub fn covets(world: &World, id: SimId) -> Herd {
         return [0.0; SPECIES];
     }
     let Some(adults) = farm::household(world, id) else { return [0.0; SPECIES] };
+    let wishes = Wishes::of(world, &adults);
     let (own, camp) = (keeper(world, id).map_or([0.0; SPECIES], |k| world.sim(k).herd), world.sim(id).camp);
     std::array::from_fn(|k| {
         if k == HORSES && !(world.cfg.horses && rides(world.sim(id))) {
@@ -822,7 +886,7 @@ pub fn covets(world: &World, id: SimId) -> Herd {
         }
         let n = (DRIVEN * KINDS[k].start).ceil();
         let small = own[k] < SMALL * KINDS[k].start;
-        if small && wanted(world, &adults, k, pressure(world, camp, k)) >= own[k] + n { n } else { 0.0 }
+        if small && wishes.herd(k, pressure(world, camp, k)) >= own[k] + n { n } else { 0.0 }
     })
 }
 
@@ -887,6 +951,8 @@ pub enum Mount {
     Foot,
     Horse,
     Chariot,
+    /// Trained to charge together (see `arms`).
+    Cavalry,
 }
 
 /// Whose horses someone could ride: their own household's, their parents', their
@@ -926,7 +992,7 @@ pub fn mounts(world: &World, side: &[SimId]) -> Vec<Mount> {
             let Some(owner) = owner else { return Mount::Foot };
             let horses = left.entry(owner).or_insert(world.sim(owner).herd[HORSES]);
             *horses -= 1.0;
-            if tech::has(&s.goods, Artifact::Chariot) { Mount::Chariot } else { Mount::Horse }
+            arms::mounted(world, id, if tech::has(&s.goods, Artifact::Chariot) { Mount::Chariot } else { Mount::Horse })
         })
         .collect()
 }
@@ -939,6 +1005,9 @@ pub fn charge(mount: Mount, ground: Terrain) -> f32 {
         (Mount::Horse, Hills) => 1.20,
         (Mount::Chariot, Plains | Desert) => 1.65,
         (Mount::Chariot, Hills) => 1.25,
+        (Mount::Cavalry, Plains | Desert) => 1.75,
+        (Mount::Cavalry, Hills) => 1.50,
+        (Mount::Cavalry, _) => 1.05,
         // There is no driving between trees.
         (Mount::Chariot, _) => 0.90,
         _ => 1.0,
@@ -1311,7 +1380,7 @@ mod tests {
         for c in taken(&w, &herd, 0, 0).0 {
             w.land.grazed[c] = own;
         }
-        let from = |w: &World, to: usize| prospect(w, &herd, &grazing(w, &herd, 0), to);
+        let from = |w: &World, to: usize| Grazing::from(w, &herd, 0).prospect(w, to);
         let stay = from(&w, 0);
         let alone = herd[0] * yields(0, own);
         assert!((stay / alone - 1.0).abs() < 0.03, "{stay} {alone}");

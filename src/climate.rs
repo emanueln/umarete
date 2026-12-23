@@ -134,7 +134,7 @@ pub(crate) fn sought(world: &World, tribe: &Tribe) -> Option<f32> {
 fn around(world: &World, s: &Sim) -> f32 {
     match world.land.warmth.get(s.camp) {
         Some(&warmth) => warmth,
-        None => std::iter::once(&world.tribe).chain(&world.tribes).find(|t| t.id == s.tribe).map_or(MILD, |t| t.warmth),
+        None => std::iter::once(&*world.tribe).chain(&world.tribes).find(|t| t.id == s.tribe).map_or(MILD, |t| t.warmth),
     }
 }
 
@@ -217,9 +217,9 @@ pub(crate) fn measure(world: &World, tribe: &mut Tribe) {
 /// The same for the active tribe, every month.
 pub(crate) fn month(world: &mut World) {
     if world.cfg.climate {
-        let mut tribe = std::mem::replace(&mut world.tribe, Tribe::new(u32::MAX, world.cfg.election));
+        let mut tribe = std::mem::replace(&mut *world.tribe, Tribe::new(u32::MAX, world.cfg.election));
         measure(world, &mut tribe);
-        world.tribe = tribe;
+        *world.tribe = tribe;
     }
 }
 

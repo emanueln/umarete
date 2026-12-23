@@ -3,8 +3,21 @@
 //! `live.html` keeps a world in a worker, moves it on a month at a time and asks
 //! for a `view` of it as JSON to draw. A view only reads: watching a world
 //! changes nothing in it, so a seed gives the same history as on the command
-//! line (the fingerprints both show can be compared). `live.sh` builds the page.
+//! line (the fingerprints both show can be compared). When someone turns to its
+//! chronicle, or looks back at an earlier year, the page asks for the history so far
+//! (`chronicle::data`), and `--chronicle` writes that same page with a history in it
+//! and no world. `live.sh` builds the page.
 
+use crate::market;
+use crate::coin;
+use crate::reputation;
+use crate::statecraft;
+use crate::sieges;
+use crate::piracy;
+use crate::arms;
+use crate::letters;
+use crate::civic;
+use crate::distinct;
 use crate::ships;
 use crate::cloth;
 use crate::nomads;
@@ -16,7 +29,7 @@ use crate::bandits::{AmbushEvent, Hideout};
 use crate::belief::{self, Monument};
 use crate::bondage::{self, Kind};
 use crate::camp;
-use crate::chronicle::{KINDS, list, or_null, text};
+use crate::chronicle::{self, KINDS, list, or_null, text};
 use crate::culture::{self, HIERARCHY};
 use crate::diet;
 use crate::guilds::{self, Guild, GuildKind};
@@ -104,6 +117,8 @@ fn tribe(world: &World, t: &Tribe) -> String {
             && (better_farming::on(world) || !matches!(k, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow))
             && (cloth::on(world) || !matches!(k, Tech::Weaving | Tech::Dyeing))
             && (ships::on(world) || !matches!(k, Tech::Sailing | Tech::Shipbuilding))
+            && (civic::on(world) || !k.is_civic())
+            && (arms::on(world) || !k.is_arms())
             && (5 * n >= adults.len().max(1) || k.is_learned() && n > 0)
     });
     let branch = world.lineage.iter().find(|b| b.id == t.id);
@@ -164,13 +179,14 @@ fn tribe(world: &World, t: &Tribe) -> String {
             "mixed"
         }
     });
+    let (scrolls, sworn) = letters::shown(world, t);
     let nobles = shown_houses(world).filter(|h| h.tribe == t.id).count();
     // What the tribe speaks, and who in it speaks otherwise.
     let tongue = if world.cfg.tongues { names::family_name_of(t.language.family) } else { "" };
     let tongues = minority_tongues(world, t.language.family, &people);
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"era\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1},\"resources\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"faith\":{},\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"scrolls\":{},\"peace\":{},\"counted\":{},\"war\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1},\"resources\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -188,8 +204,23 @@ fn tribe(world: &World, t: &Tribe) -> String {
         or_null(held_rank.map(|h| format!("{h:.2}"))),
         or_null(order.map(text)),
         text(tongue),
+        // Its faith, as `[id, who first held it]`, for the map of faiths.
+        or_null(info.map(|i| format!("[{},{}]", i.id, text(world.lineage.iter().find(|b| b.id == i.tribe).map_or("outcasts", |b| &b.name))))),
         t.chiefdom,
         or_null((world.cfg.tech_eras && t.outcast.is_none()).then(|| text(t.era.name()))),
+        // Who had the law written down, and when.
+        or_null(t.arts.law.map(|l| format!("[{},{}]", text(&world.sim(l.by).name), l.since))),
+        t.arts.clerks,
+        // Crafts described in its library, and where that is; whom it has sworn peace with, since
+        // when; and when it was last counted, and how many there were.
+        or_null(scrolls.map(|(cell, crafts)| format!("[{cell},{crafts}]"))),
+        list(sworn, |(them, since)| format!("[{them},{since}]")),
+        or_null(t.annals.counted.map(|(at, n)| format!("[{at},{n}]"))),
+        // Bows of horn, suits of bronze and mail, and whether it has cavalry and engines.
+        or_null(arms::on(world).then(|| {
+            let held = |a: Artifact| people.iter().map(|s| s.goods[a as usize] as u32).sum::<u32>();
+            format!("[{},{},{},{},{}]", held(Artifact::CompositeBow), held(Artifact::BronzeArmor), held(Artifact::Mail), t.arsenal.cavalry as u8, t.arsenal.engines as u8)
+        })),
         or_null(ships::on(world).then(|| ships::of(world, Some(t.id))).map(|n| format!("[{},{},{}]", n[0], n[1], n[2]))),
         or_null(cloth::on(world).then(|| cloth::of(world, std::iter::once(t))).map(|(share, fine)| format!("[{:.0},{fine}]", 100.0 * share))),
         or_null(nomads::on(world).then_some(t.nomads as u8)),
@@ -208,6 +239,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
         list(ways, |n| n.to_string()),
         list(known, |k| text(k.name())),
         list(t.customs.into_iter().take(if world.cfg.hierarchy { culture::COUNT } else { HIERARCHY }), |c| format!("{c:.2}")),
+        text(&distinct::in_words(distinct::known_for(world, t).into_iter())),
         settlements(Tier::Village),
         settlements(Tier::Town),
         camps(world, t),
@@ -324,9 +356,9 @@ fn shown_hideout<'a>(world: &World, t: &'a Tribe) -> Option<&'a Hideout> {
     t.hideout.as_ref().filter(|_| world.cfg.bandits && !t.members.is_empty())
 }
 
-/// Roads as `[parcel, kind (1 track, 2 road), wear]`.
+/// Roads as `[parcel, kind (1 track, 2 road, 3 paved with stone), wear]`.
 fn roads(world: &World) -> String {
-    list(shown_roads(world), |(c, wear)| format!("[{c},{},{wear:.2}]", 1 + (wear >= land::ROAD) as u8))
+    list(shown_roads(world), |(c, wear)| format!("[{c},{},{wear:.2}]", 1 + (wear >= land::ROAD) as u8 + (world.land.paved[c] >= 1.0) as u8))
 }
 
 /// This month's journeys, a step each, as `[from, to, cargo, tribe, trips, value]`, and the
@@ -495,7 +527,8 @@ fn guild_list(world: &World) -> String {
 }
 
 /// What things go for at each market, next to the usual, as `[parcel, grain,
-/// goods, slaves]`. Only coins make them differ, so a market is left out unless
+/// goods, slaves]`, what a coin buys, and what is dearest and cheapest there
+/// (see `market`). Only coins make them differ, so a market is left out unless
 /// its people or their neighbours know them.
 fn prices(world: &World) -> String {
     let coined = |t: usize| guilds::tribe_has_coinage(world, &world.tribes[t]);
@@ -504,19 +537,33 @@ fn prices(world: &World) -> String {
         here.into_iter().any(|t| coined(t) || intertribal::neighbours_of(world, t).into_iter().any(coined))
     };
     let all = world.prices.iter().filter(|&(&c, _)| guilds::on(world) && reckons(c));
-    list(all, |(c, p)| format!("[{c},{:.2},{:.2},{:.2}]", p.grain, p.goods, p.slave))
+    let worth = |p: &trade::Prices| {
+        if coin::dear(world) {
+            format!(",{:.2}", p.coin)
+        } else if market::on(world) {
+            ",0".into()
+        } else {
+            String::new()
+        }
+    };
+    let wares = |c: usize| {
+        let [dear, cheap] = market::extremes(world, c);
+        let told = |all: Vec<(usize, f32)>| all.iter().map(|&(k, r)| format!("{} {r:.1}×", market::name(k))).collect::<Vec<_>>().join(", ");
+        if market::on(world) { format!(",\"{}\",\"{}\"", told(dear), told(cheap)) } else { String::new() }
+    };
+    list(all, |(&c, p)| format!("[{c},{:.2},{:.2},{:.2}{}{}]", p.grain, p.goods, p.slave, worth(p), wares(c)))
 }
 
 /// The lie of the land, parcel by parcel: whether they are hexes, how wide and
 /// large each is, its terrain (as `Terrain` is numbered), the sides a river runs
 /// along and those bridged (a bit each, as `Land::side_between` counts them), how
-/// far a water mill stands and whether it is on an island, and which are steppe. Plain squares have no
+/// far a water mill stands, the towns with an aqueduct, and whether it is on an island, and which are steppe. Plain squares have no
 /// terrain to tell of, only their size.
 fn geography(world: &World) -> String {
     let land = &world.land;
     let cells = || 0..if world.cfg.terrain { land.len() } else { 0 };
     format!(
-        "\"hex\":{},\"parcel_meters\":{:.1},\"parcel_km2\":{:.2},\"terrain\":{},\"rivers\":{},\"bridges\":{},\"mills\":{},\"islands\":{},\"steppe\":{}",
+        "\"hex\":{},\"parcel_meters\":{:.1},\"parcel_km2\":{:.2},\"terrain\":{},\"rivers\":{},\"bridges\":{},\"mills\":{},\"aqueducts\":{},\"islands\":{},\"steppe\":{}",
         land.hex,
         land.parcel_meters,
         land.parcel_km2(),
@@ -525,6 +572,8 @@ fn geography(world: &World) -> String {
         list(cells(), |c| land.bridge_edge[c].to_string()),
         // Cut off, not rounded, so that a mill short of whole never reads as one.
         list(cells(), |c| format!("{:.2}", (land.mill[c] * 100.0).floor() / 100.0)),
+        // Only those that carry water.
+        list(cells().filter(|&c| land.aqueduct[c] >= 1.0), |c| c.to_string()),
         list(cells(), |c| (land.island[c] as u8).to_string()),
         list(cells().filter(|&c| land.fertility.is_steppe(c)), |c| c.to_string()),
     )
@@ -536,7 +585,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
     let cells = 0..world.land.len();
     let groves = cells.clone().filter(|&c| world.cfg.belief && world.land.sacred[c].is_some());
     format!(
-        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"warmth\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"fleet\":{},\"mines\":{},{},\"noble_houses\":{},\"chariot_camps\":{},\"events\":{},\"years\":{}}}",
+        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"warmth\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"fleet\":{},\"sieges\":{},\"companies\":{},\"afloat\":{},\"rule\":{},\"ties\":{},\"alliances\":{},\"names\":{},\"mines\":{},{},\"noble_houses\":{},\"chariot_camps\":{},\"events\":{},\"years\":{}}}",
         world.seed,
         world.month,
         world.fingerprint(),
@@ -562,6 +611,32 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         hideouts(world),
         ambushes(world),
         fleet(world),
+        // Towns shut in, as `[parcel, by, against, how many they are, months, whether for the land]`.
+        list(&world.sieges, |s| format!("[{},{},{},{},{},{}]", s.cell, s.by, s.on, s.party.len(), world.month - s.since, s.aim == sieges::Aim::Land)),
+        // Foreign warbands in service, as `[serves, from, captain, how many, months unpaid]`.
+        list(&world.companies, |c| {
+            let band = &world.warbands[c.band as usize];
+            format!("[{},{},{},{},{}]", c.serves, c.from, text(&world.sim(band.captain).name), band.members.len(), c.unpaid)
+        }),
+        // Peoples that have taken to the sea.
+        list(world.tribes.iter().filter(|t| piracy::adrift(world, t)), |t| t.id.to_string()),
+        // How those peoples are ruled that have more than a chief, as `[tribe, in what way, what the ruler
+        // is called, where they live, months until their term is up or 0, governors, whose seat they mind]`.
+        list(world.tribes.iter().filter(|t| t.state.regime != statecraft::Regime::Chiefs).filter_map(|t| Some((t, t.chief?))), |(t, c)| {
+            let left = t.state.until.map_or(0, |m| m.saturating_sub(world.month));
+            let minds = t.state.minds.map_or("null".to_string(), |x| text(&world.sim(x).name));
+            format!("[{},{},{},{},{left},{},{minds}]", t.id, t.state.regime as u8, text(statecraft::title(world, t.state.regime, c)), world.sim(c).camp as i64, t.state.governors.len())
+        }),
+        // What ties ruling families together, as `[whether by marriage, tribe, tribe, who, who, since]`.
+        list(&world.ties, |t| format!("[{},{},{},{},{},{}]", t.kind == statecraft::Bond::Marriage, t.between[0], t.between[1], text(&world.sim(t.who[0]).name), text(&world.sim(t.who[1]).name), t.since)),
+        // Leagues of peoples, as `[those in it, against, since]`.
+        list(&world.alliances, |l| format!("[{},{},{}]", list(&l.members, |m| m.to_string()), l.against, l.since)),
+        // Those with a name worth telling of, as `[guild or null, who, tribe, their name at home, deals, times caught,
+        // complaints written down, messengers scorned, what they passed off, peoples who buy nothing from them, whether they are alive]`.
+        list(reputation::notable(world), |(guild, who, tribe, home, n)| {
+            let (guild, alive) = (guild.map_or("null".to_string(), |g| g.to_string()), world.sim(who).alive);
+            format!("[{guild},{},{tribe},{home:.2},{},{},{},{},{},{},{alive}]", text(&world.sim(who).name), n.deals, n.caught, n.complaints, n.scorned, text(n.wares), n.shunned_by.len())
+        }),
         mines(world),
         disasters(world),
         noble_houses(world),
@@ -590,8 +665,14 @@ pub extern "C" fn live_start(low: u32, high: u32) {
 /// The same, with `farming` of the founding tribes arriving as farmers.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_start_with(low: u32, high: u32, farming: u32) {
+    live_start_as(low, high, farming, 0);
+}
+
+/// The same, with `herding` more of them arriving with herds, after those that farm.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_start_as(low: u32, high: u32, farming: u32, herding: u32) {
     let seed = (high as u64) << 32 | low as u64;
-    let cfg = Config { farming_tribes: farming, ..Config::default() };
+    let cfg = Config { farming_tribes: farming, pastoral_tribes: herding, ..Config::default() };
     WORLD.with(|w| *w.borrow_mut() = Some(World::new(cfg, seed)));
 }
 
@@ -613,7 +694,18 @@ pub extern "C" fn live_run(months: u32) {
 /// Write out a view for the page to read. Returns its length; `live_text` says where it is.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_view(events: u32, years: u32) -> usize {
-    let text = WORLD.with(|w| w.borrow().as_ref().map_or_else(String::new, |w| view(w, events as usize, years as usize)));
+    hand_over(|w| view(w, events as usize, years as usize))
+}
+
+/// Write out the whole history so far, as `--chronicle` does, for the page to read in the
+/// same way. It is a good deal more than a view, so the page asks only when someone wants it.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_chronicle() -> usize {
+    hand_over(chronicle::data)
+}
+
+fn hand_over(tell: impl Fn(&World) -> String) -> usize {
+    let text = WORLD.with(|w| w.borrow().as_ref().map_or_else(String::new, tell));
     VIEW.with(|v| {
         *v.borrow_mut() = text;
         v.borrow().len()
@@ -675,7 +767,7 @@ mod tests {
                 w.land.mill[0] = 0.999;
                 assert!(view(&w, 0, 0).contains("\"mills\":[0.99,"));
             } else {
-                assert!(v.contains("\"terrain\":[],\"rivers\":[],\"bridges\":[],\"mills\":[],\"islands\":[],"), "{v}");
+                assert!(v.contains("\"terrain\":[],\"rivers\":[],\"bridges\":[],\"mills\":[],\"aqueducts\":[],\"islands\":[],"), "{v}");
             }
         }
     }
@@ -691,11 +783,11 @@ mod tests {
         (w.tribes[0].chiefdom, w.tribes[0].surplus) = (true, 3.46);
         let gini = specialists::tribe_gini(&w, &w.tribes[0].members);
         let shown = tribe(&w, &w.tribes[0]);
-        assert!(shown.contains(&format!("\"chiefdom\":true,\"era\":\"Stone Age\",\"ships\":[0,0,0],\"cloth\":[0,0],\"nomads\":0,\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":3.5,\"smiths\":1,\"fighters\":2,\"gini\":{gini:.2},")), "{shown}");
+        assert!(shown.contains(&format!("\"chiefdom\":true,\"era\":\"Stone Age\",\"law\":null,\"clerks\":false,\"scrolls\":null,\"peace\":[],\"counted\":null,\"war\":[0,0,0,0,0],\"ships\":[0,0,0],\"cloth\":[0,0],\"nomads\":0,\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":3.5,\"smiths\":1,\"fighters\":2,\"gini\":{gini:.2},")), "{shown}");
 
         let w = World::new(Config { specialists: false, ..Config::default() }, 3);
         let shown = tribe(&w, &w.tribes[0]);
-        assert!(shown.contains("\"chiefdom\":false,\"era\":\"Stone Age\",\"ships\":[0,0,0],\"cloth\":[0,0],\"nomads\":0,\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":0.0,\"smiths\":0,\"fighters\":0,\"gini\":0.00,"), "{shown}");
+        assert!(shown.contains("\"chiefdom\":false,\"era\":\"Stone Age\",\"law\":null,\"clerks\":false,\"scrolls\":null,\"peace\":[],\"counted\":null,\"war\":[0,0,0,0,0],\"ships\":[0,0,0],\"cloth\":[0,0],\"nomads\":0,\"trees\":0,\"dug\":[0,0],\"homes\":[0,0,0,0],\"surplus\":0.0,\"smiths\":0,\"fighters\":0,\"gini\":0.00,"), "{shown}");
     }
 
     #[test]
@@ -719,9 +811,11 @@ mod tests {
                 let (taboo, tenets) = (text(info.taboo.name()), text(&belief::describe_tenets(info)));
                 let told = format!("\"priests\":1,\"monuments\":2,\"taboo\":{taboo},\"tenets\":{tenets},");
                 assert!(shown.contains(&told), "{shown}");
+                assert!(shown.contains(&format!("\"faith\":[{faith},{}],", text(&w.lineage[0].name))), "{shown}");
                 assert!(v.contains("\"monuments\":[[0,100],[1,46]],\"groves\":[2],"), "{v}");
             } else {
                 assert!(shown.contains("\"monuments\":0,\"taboo\":null,\"tenets\":null,"), "{shown}");
+                assert!(shown.contains("\"faith\":null,"), "{shown}");
                 assert!(v.contains("\"monuments\":[],\"groves\":[],"), "{v}");
             }
         }
@@ -793,9 +887,9 @@ mod tests {
 
     #[test]
     fn gangs_are_shown_with_their_people_and_those_who_pay() {
-        let mut w = World::new(Config { years: 60, ..Config::default() }, 7);
+        let mut w = World::new(Config { years: 80, ..Config::default() }, 7);
         let (mut shown, mut paid, mut jobs) = (0, 0, 0);
-        for _ in 0..720 {
+        for _ in 0..960 {
             w.step();
             let s = gangs(&w);
             shown += s.matches("\"boss\"").count();
@@ -853,13 +947,13 @@ mod tests {
                 strike_until: 0,
                 loans: Vec::new(),
             });
-            w.prices.insert(0, trade::Prices { grain: 1.5, goods: 0.75, slave: 1.0 });
+            w.prices.insert(0, trade::Prices { grain: 1.5, goods: 0.75, slave: 1.0, coin: 1.0 });
             w.markets = vec![trade::Market { cell: 0, tribe: id, people: 9, deals: 0, food: 0.0 }];
             let (v, shown) = (view(&w, 0, 0), tribe(&w, &w.tribes[0]));
             if enabled {
                 assert!(shown.contains("\"guilds\":1,\"coin\":12,"), "{shown}");
                 let name = text(&w.sim(master).name);
-                let told = format!("\"guilds\":[[0,2,{name},{id},0,3,7.5,2,1.2]],\"prices\":[[0,1.50,0.75,1.00]],");
+                let told = format!("\"guilds\":[[0,2,{name},{id},0,3,7.5,2,1.2]],\"prices\":[[0,1.50,0.75,1.00,1.00,\"\",\"\"]],");
                 assert!(v.contains(&told), "{v}");
                 assert!(shown.contains("\"coinage\""), "{shown}");
                 // Where nobody knows coins there is no price to tell of.
@@ -1090,6 +1184,35 @@ mod tests {
             });
             assert_eq!((month, plots), (0, fields), "{farming} farming tribes");
         }
+    }
+
+    #[test]
+    fn a_world_can_start_with_herds() {
+        for (farming, herding) in [(0, 0), (0, 4), (2, 2)] {
+            live_start_as(7, 0, farming, herding);
+            let (herds, plots) = WORLD.with(|w| {
+                let w = w.borrow();
+                let w = w.as_ref().unwrap();
+                let kept = |t: &Tribe| w.tribe_population(t).any(|s| s.herd[herds::HORSES] < s.herd.iter().sum());
+                (w.tribes.iter().filter(|t| kept(t)).count() as u32, w.land.plots.iter().any(|&p| p > 0))
+            });
+            assert!(herds >= herding && (herding > 0 || herds == 0), "{herds} with herds of {herding}");
+            assert_eq!(plots, farming > 0);
+        }
+    }
+
+    #[test]
+    fn a_running_world_tells_its_history_as_the_command_line_does_and_goes_on_as_before() {
+        let mut alone = World::new(Config { years: 10, ..Config::default() }, 3);
+        alone.run();
+        live_start(3, 0);
+        for _ in 0..10 {
+            live_run(12);
+            assert!(live_chronicle() > 0);
+        }
+        let told = VIEW.with(|v| v.borrow().clone());
+        assert_eq!(told, chronicle::data(&alone));
+        assert_eq!(WORLD.with(|w| w.borrow().as_ref().unwrap().fingerprint()), alone.fingerprint());
     }
 
     #[test]

@@ -1,5 +1,16 @@
 //! Text reports and CSV output.
 
+use crate::market;
+use crate::coin;
+use crate::reputation;
+use crate::statecraft;
+use crate::companies;
+use crate::piracy;
+use crate::sieges;
+use crate::arms;
+use crate::letters;
+use crate::civic;
+use crate::distinct;
 use crate::ships;
 use crate::cloth;
 use crate::nomads;
@@ -107,9 +118,20 @@ pub fn print_run(world: &World) {
     print_homes(std::slice::from_ref(world));
     print_earthworks(std::slice::from_ref(world));
     print_better_farming(std::slice::from_ref(world));
+    print_distinct(std::slice::from_ref(world));
     print_nomads(std::slice::from_ref(world));
     print_cloth(std::slice::from_ref(world));
     print_ships(std::slice::from_ref(world));
+    print_civic(std::slice::from_ref(world));
+    print_letters(std::slice::from_ref(world));
+    print_arms(std::slice::from_ref(world));
+    print_sieges(std::slice::from_ref(world));
+    print_piracy(std::slice::from_ref(world));
+    print_companies(std::slice::from_ref(world));
+    print_statecraft(std::slice::from_ref(world));
+    print_reputation(std::slice::from_ref(world));
+    print_purses(std::slice::from_ref(world));
+    print_wares(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -478,7 +500,7 @@ pub fn print_run(world: &World) {
     );
     let held: Vec<String> = tech::Artifact::ALL
         .iter()
-        .filter(|&&a| (world.cfg.advanced_tech || a != tech::Artifact::IronWeapon) && (a != tech::Artifact::CopperWeapon || crate::mining::on(world)) && (a != tech::Artifact::Chariot || world.cfg.horses) && (a != tech::Artifact::SteelWeapon || steel::on(world)) && (!a.is_tool() || tools::on(world)) && (a != tech::Artifact::SteelTools || steel::on(world)))
+        .filter(|&&a| (world.cfg.advanced_tech || a != tech::Artifact::IronWeapon) && (a != tech::Artifact::CopperWeapon || crate::mining::on(world)) && (a != tech::Artifact::Chariot || world.cfg.horses) && (a != tech::Artifact::SteelWeapon || steel::on(world)) && (!a.is_tool() || tools::on(world)) && (a != tech::Artifact::SteelTools || steel::on(world)) && (!a.tech().is_arms() || arms::on(world)))
         .map(|&a| format!("{} {}", living.iter().map(|s| s.goods[a as usize] as u32).sum::<u32>(), a.name()))
         .collect();
     println!(
@@ -489,7 +511,7 @@ pub fn print_run(world: &World) {
     );
     println!("Commissions: {} goods made for payers ({} food in wages)", s.commissions, s.commission_wages);
     println!("{:<20}{:>9}{:>14}{:>8}  first invented", "technique", "invented", "adults know", "tribes");
-    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water()) && (world.cfg.guilds || t != Tech::Coinage) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || crate::mining::on(world)) && (world.cfg.horses || !t.needs_horses()) && (t != Tech::Steelworking || steel::on(world)) && (t != Tech::Brewing || crate::brewing::on(world)) && (!matches!(t, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow) || better_farming::on(world)) && (!matches!(t, Tech::Weaving | Tech::Dyeing) || cloth::on(world)) && (!matches!(t, Tech::Sailing | Tech::Shipbuilding) || ships::on(world))) {
+    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water()) && (world.cfg.guilds || t != Tech::Coinage) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || crate::mining::on(world)) && (world.cfg.horses || !t.needs_horses()) && (t != Tech::Steelworking || steel::on(world)) && (t != Tech::Brewing || crate::brewing::on(world)) && (!matches!(t, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow) || better_farming::on(world)) && (!matches!(t, Tech::Weaving | Tech::Dyeing) || cloth::on(world)) && (!matches!(t, Tech::Sailing | Tech::Shipbuilding) || ships::on(world)) && (!t.is_civic() || civic::on(world)) && (!t.is_arms() || arms::on(world))) {
         let knowers = adults.iter().filter(|s| tech::knows(s.knows, t)).count() as u32;
         let tribes = world
             .tribes
@@ -582,6 +604,10 @@ pub fn print_run(world: &World) {
             t.alliances.len(),
             chief
         );
+        let known_for = distinct::known_for(world, t);
+        if !known_for.is_empty() {
+            println!("{:<13} known for {}", "", distinct::in_words(known_for.into_iter()));
+        }
         if world.cfg.specialists {
             let doing = |role| world.tribe_population(t).filter(|s| s.alive && s.role == Some(role)).count();
             println!(
@@ -843,8 +869,8 @@ fn underworld(world: &World) {
     if crate::tolls::on(world) {
         let t = &s.tolls;
         println!(
-            "Tolls: {} chiefs took {:.0} food from {} journeys; {} went around them ({} with a gang's help, for {:.0} food) and saved {:.0} food, {} were caught and lost {:.0}",
-            t.chiefs, t.taken, t.paid, t.smuggled, t.guided, t.cuts, t.saved, t.caught, t.seized
+            "Tolls: {} chiefs took {:.0} food from {} journeys; {} went around them ({} with a gang's help, for {:.0} food) and saved {:.0} food, {} were caught and lost {:.0}: {:+.0} for all of them together",
+            t.chiefs, t.taken, t.paid, t.smuggled, t.guided, t.cuts, t.saved, t.caught, t.seized, t.saved - t.cuts - t.seized
         );
     }
     if crate::mercenaries::on(world) {
@@ -1520,6 +1546,25 @@ fn print_imitation(worlds: &[World]) {
     );
 }
 
+/// What keeps people from thinking alike, over whole runs.
+fn print_distinct(worlds: &[World]) {
+    if !worlds.iter().any(|w| w.cfg.distinct) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&distinct::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.distinct)).sum::<f64>();
+    let peoples: Vec<bool> = worlds.iter().flat_map(|w| w.landed().map(|t| !distinct::known_for(w, t).is_empty())).collect();
+    println!(
+        "Standing apart: {} bands made a point of living unlike those they left, by {:.2} in all each; peoples made more of what sets them apart from a neighbour {} times, by {:.3}. {} of {} peoples are known for something, and {:.0}% of people see some custom very differently from their tribe",
+        sum(&|t| t.parted as f64),
+        sum(&|t| t.broke) / sum(&|t| t.parted as f64).max(1.0),
+        sum(&|t| t.contrasts as f64),
+        sum(&|t| t.apart) / sum(&|t| t.contrasts as f64).max(1.0),
+        peoples.iter().filter(|&&k| k).count(),
+        peoples.len(),
+        100.0 * worlds.iter().map(distinct::odd_ones).sum::<f32>() / worlds.len().max(1) as f32
+    );
+}
+
 /// Affairs, broken marriages, and children whose father isn't who he thinks he is.
 fn print_affairs(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.affairs) {
@@ -1750,6 +1795,305 @@ fn print_ships(worlds: &[World]) {
     );
 }
 
+/// What towns and states are built with, over whole runs.
+fn print_civic(worlds: &[World]) {
+    if !worlds.iter().any(civic::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&civic::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.civic)).sum::<f64>();
+    let now: Vec<civic::Stock> = worlds.iter().map(civic::of_all).collect();
+    let all = |f: fn(&civic::Stock) -> u32| now.iter().map(f).sum::<u32>();
+    println!(
+        "Law and stone: {} peoples live by a written law now and {} are run by clerks; laws were written down {:.0} times and lost {:.0}, with {:.0} cases heard under them and {:.0} feuds paid off. {} parcels are paved and {} towns have an aqueduct, of {:.0} and {:.0} built with {:.0} months of work, for {:.0} of which a chief gave the food",
+        all(|s| s.laws),
+        all(|s| s.clerks),
+        sum(&|t| t.laws as f64),
+        sum(&|t| t.lapsed as f64),
+        sum(&|t| t.heard as f64),
+        sum(&|t| t.settled as f64),
+        all(|s| s.paved),
+        all(|s| s.aqueducts),
+        sum(&|t| t.paved as f64),
+        sum(&|t| t.aqueducts as f64),
+        sum(&|t| t.work),
+        sum(&|t| t.fed / crate::rest::TRAIN_FOOD as f64)
+    );
+}
+
+/// What was written down, and what became of it, over whole runs.
+fn print_letters(worlds: &[World]) {
+    if !worlds.iter().any(letters::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&letters::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.letters)).sum::<f64>();
+    let now: Vec<letters::Stock> = worlds.iter().map(letters::of_all).collect();
+    let all = |f: fn(&letters::Stock) -> u32| now.iter().map(f).sum::<u32>();
+    println!(
+        "Scrolls: {} libraries now of {:.0} started; {:.0} burned, {:.0} were carried off and {:.0} rotted. {:.0} crafts were written down and {:.0} read up again after they were lost. {} of {:.0} faiths with a scripture have followers, and traders won over {:.0} people to theirs",
+        all(|s| s.libraries),
+        sum(&|t| t.libraries as f64),
+        sum(&|t| t.burned as f64),
+        sum(&|t| t.looted as f64),
+        sum(&|t| t.rotted as f64),
+        sum(&|t| t.copied as f64),
+        sum(&|t| t.revived as f64),
+        all(|s| s.scriptures),
+        sum(&|t| t.scriptures as f64),
+        sum(&|t| t.on_the_road as f64)
+    );
+    println!(
+        "Treaties: {} in force of {:.0} sworn; {:.0} were broken and {:.0} outlived both who swore them. Clerks counted heads {:.0} times, and new chiefs struck off debts {:.0} times, {:.0} months of food",
+        all(|s| s.treaties),
+        sum(&|t| t.treaties as f64),
+        sum(&|t| t.broken as f64),
+        sum(&|t| t.outlived as f64),
+        sum(&|t| t.counts as f64),
+        sum(&|t| t.jubilees as f64),
+        sum(&|t| t.forgiven)
+    );
+}
+
+/// What people fought with in later ages, over whole runs.
+fn print_arms(worlds: &[World]) {
+    if !worlds.iter().any(arms::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&arms::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.arms)).sum::<u32>();
+    let now: Vec<arms::Stock> = worlds.iter().map(arms::of_all).collect();
+    let all = |f: fn(&arms::Stock) -> u32| now.iter().map(f).sum::<u32>();
+    println!(
+        "War gear: {} composite bows now of {} made, {} suits of bronze armor of {} and {} coats of mail of {}. {} peoples have cavalry, which fought in {} battles, {} of them on the side that won, and {} have siege engines, which were brought before a wall {} times and broke it {} times",
+        all(|s| s.bows),
+        sum(&|t| t.bows),
+        all(|s| s.plate),
+        sum(&|t| t.plate),
+        all(|s| s.mail),
+        sum(&|t| t.mail),
+        all(|s| s.cavalry),
+        sum(&|t| t.charges),
+        sum(&|t| t.charges_won),
+        all(|s| s.engines),
+        sum(&|t| t.engines),
+        sum(&|t| t.breached)
+    );
+}
+
+/// Walls of stone, and what came of those who sat down in front of them, over whole runs.
+fn print_sieges(worlds: &[World]) {
+    if !worlds.iter().any(sieges::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&sieges::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.sieges)).sum::<f64>();
+    let now: Vec<sieges::Stock> = worlds.iter().map(sieges::of_all).collect();
+    let each = |f: &dyn Fn(&sieges::Tally) -> u32| sum(&|t| f(t) as f64);
+    println!(
+        "Sieges: {} towns have a wall of stone now, of {:.0} built; {:.0} sieges laid, {:.0} of them for the spoils, {:.1} months each. {:.0} towns were stormed, {:.0} betrayed from inside and {:.0} starved out; {:.0} paid to be left alone ({:.0} food), {:.0} broke out and {:.0} hosts gave up. {:.0} storms and {:.0} sallies were beaten back, {:.0} died of camp fever and {:.0} food was eaten out of stores",
+        now.iter().map(|s| s.walls).sum::<u32>(),
+        each(&|t| t.walls),
+        each(&|t| t.laid),
+        each(&|t| t.for_spoils),
+        each(&|t| t.months) / each(&|t| t.laid).max(1.0),
+        each(&|t| t.stormed),
+        each(&|t| t.betrayed),
+        each(&|t| t.starved),
+        each(&|t| t.ransomed),
+        sum(&|t| t.ransom),
+        each(&|t| t.broken),
+        each(&|t| t.given_up),
+        each(&|t| t.held),
+        each(&|t| t.sallies_lost),
+        each(&|t| t.fever),
+        sum(&|t| t.eaten)
+    );
+}
+
+/// What galleys did to others at sea, over whole runs.
+fn print_piracy(worlds: &[World]) {
+    if !worlds.iter().any(piracy::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&piracy::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.piracy)).sum::<f64>();
+    let each = |f: &dyn Fn(&piracy::Tally) -> u32| sum(&|t| f(t) as f64);
+    println!(
+        "Pirates: galleys came upon {:.0} ships and boats and took {:.0}, with {:.0} food's worth in them, {:.0} hulls and {:.0} captives; {:.0} got away or fought them off, and {:.0} died. {:.0} times a people took to the sea, {:.0} of whose raids came over it, and they conquered {:.0} peoples there; {} are at it now",
+        each(&|t| t.chases),
+        each(&|t| t.taken),
+        sum(&|t| t.loot),
+        each(&|t| t.prizes),
+        each(&|t| t.captives),
+        each(&|t| t.escaped),
+        each(&|t| t.dead),
+        each(&|t| t.waves),
+        each(&|t| t.landings),
+        each(&|t| t.conquests),
+        worlds.iter().map(piracy::of_all).sum::<u32>()
+    );
+}
+
+/// Foreign warbands in the pay of chiefs, and how that ended, over whole runs.
+fn print_companies(worlds: &[World]) {
+    if !worlds.iter().any(companies::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&companies::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.companies)).sum::<f64>();
+    let each = |f: &dyn Fn(&companies::Tally) -> u32| sum(&|t| f(t) as f64);
+    println!(
+        "Companies: {:.0} foreign warbands taken into pay with {:.0} fighters, {} serving now; {:.0} food's worth paid over {:.0} months, {:.0} of them unpaid. {:.0} captains took the seat and {:.0} failed to, {:.0} companies robbed the town, {:.0} left and {:.0} were given land",
+        each(&|t| t.hired),
+        each(&|t| t.men),
+        worlds.iter().map(companies::of_all).sum::<u32>(),
+        sum(&|t| t.pay),
+        each(&|t| t.months),
+        each(&|t| t.unpaid),
+        each(&|t| t.seized),
+        each(&|t| t.failed),
+        each(&|t| t.robbed),
+        each(&|t| t.left),
+        each(&|t| t.settled)
+    );
+}
+
+/// How peoples were ruled, and what tied them to each other, over whole runs.
+fn print_statecraft(worlds: &[World]) {
+    if !worlds.iter().any(statecraft::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&statecraft::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.statecraft)).sum::<f64>();
+    let each = |f: &dyn Fn(&statecraft::Tally) -> u32| sum(&|t| f(t) as f64);
+    let now = worlds.iter().map(statecraft::count).fold([0; 6], |a, b| std::array::from_fn(|k| a[k] + b[k]));
+    let ways: Vec<String> = statecraft::Regime::ALL
+        .iter()
+        .enumerate()
+        .skip(1)
+        .map(|(k, r)| format!("{} {:.0} times ({} now, {:.0} years on average)", r.name(), each(&|t| t.begun[k]), now[k], each(&|t| t.months[k]) / 12.0 / each(&|t| t.begun[k]).max(1.0)))
+        .collect();
+    println!(
+        "Rule: {}. {:.0} rulers were chosen by custom and {:.0} times one had another term; {:.0} children came into a seat that was minded for them and {:.0} were kept out of it, {:.0} wouldn't go when their term was up, {:.0} times it all ended by force and {:.0} times for want of people or food",
+        ways.join(", "),
+        each(&|t| t.chosen),
+        each(&|t| t.again),
+        each(&|t| t.of_age),
+        each(&|t| t.usurped),
+        each(&|t| t.stayed),
+        each(&|t| t.overthrown),
+        each(&|t| t.faded)
+    );
+    println!(
+        "Provinces: {:.0} governors sent, who collected {:.0} food and kept {:.0} of it; {:.0} went their own way",
+        each(&|t| t.governors),
+        sum(&|t| t.collected),
+        sum(&|t| t.skimmed),
+        each(&|t| t.revolts)
+    );
+    println!(
+        "Between rulers: {:.0} royal marriages; {:.0} hostages, {:.0} of whom came home and {:.0} were killed; {:.0} leagues of peoples, joined {:.0} times, which sent {:.0} fighters to {:.0} battles. {:.0} leagues came to an end",
+        each(&|t| t.marriages),
+        each(&|t| t.hostages),
+        each(&|t| t.returned),
+        each(&|t| t.killed),
+        each(&|t| t.leagues),
+        each(&|t| t.joined),
+        each(&|t| t.helpers),
+        each(&|t| t.defended),
+        each(&|t| t.dissolved)
+    );
+}
+
+/// Where coin went when its owner died, and who took it instead of food.
+fn print_purses(worlds: &[World]) {
+    if !worlds.iter().any(|w| coin::estates(w) || coin::first(w)) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&coin::Tally) -> f32| worlds.iter().map(|w| f(&w.stats.coin) as f64).sum::<f64>();
+    println!(
+        "Purses: {:.0} months of food owed by the dead was paid out of what they left; of their coin {:.0} went to kin who weren't their spouse or children, {:.0} to their chief and {:.0} to others of theirs. Chiefs had {:.0} of tribute and {:.0} of tolls in coin; the hungry bought {:.0} months of bread, and guilds shared out {:.0} coin",
+        sum(&|t| t.debts_paid),
+        sum(&|t| t.to_kin),
+        sum(&|t| t.to_chiefs),
+        sum(&|t| t.to_others),
+        sum(&|t| t.tribute),
+        sum(&|t| t.tolls),
+        sum(&|t| t.bread),
+        sum(&|t| t.shared_out)
+    );
+    // Where a coin goes furthest now, and where least.
+    for w in worlds.iter().filter(|w| coin::dear(w)) {
+        let known = |m: &crate::trade::Market| {
+            let t = w.tribe_index(m.tribe).map(|t| &w.tribes[t]).filter(|t| guilds::tribe_has_coinage(w, t))?;
+            Some((w.prices.get(&m.cell)?.coin, t.name.as_str()))
+        };
+        let mut all: Vec<(f32, &str)> = w.markets.iter().filter_map(known).collect();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if let (Some(low), Some(high)) = (all.first(), all.last()) {
+            println!("  A coin buys {:.1} months of food where the {} trade and {:.1} where the {} do", high.0, high.1, low.0, low.1);
+        }
+    }
+}
+
+/// What is dearest and cheapest at the end, next to the usual, and what differs most from one
+/// market to another.
+fn print_wares(worlds: &[World]) {
+    if !worlds.iter().any(market::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&market::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.market) as u64).sum::<u64>();
+    println!("Prices: people went without something {} times as it was too dear, and wouldn't make something {} times for what it would fetch", sum(&|t| t.too_dear), sum(&|t| t.not_worth_it));
+    for w in worlds.iter().filter(|w| market::on(w) && !w.rates.is_empty()) {
+        // The mean, the least and the most each goes for, but for what nobody ever trades in.
+        let mut all: Vec<(f32, f32, f32, usize)> = (0..market::WARES)
+            .map(|k| {
+                let at = || w.rates.values().map(|r| r[k]);
+                (at().sum::<f32>() / w.rates.len() as f32, at().fold(f32::MAX, f32::min), at().fold(0.0, f32::max), k)
+            })
+            .filter(|x| x.2 > 1.05 || x.1 < 0.95)
+            .collect();
+        all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let told = |x: &(f32, f32, f32, usize)| format!("{} {:.1} ({:.1} to {:.1})", market::name(x.3), x.0, x.1, x.2);
+        let list = |xs: Vec<&(f32, f32, f32, usize)>| xs.into_iter().map(told).collect::<Vec<_>>().join(", ");
+        println!("  Next to the usual, dearest at {} markets: {}; cheapest: {}", w.rates.len(), list(all.iter().take(5).collect()), list(all.iter().rev().take(5).collect()));
+    }
+}
+
+/// Who was honest and who wasn't, and what it got them, over whole runs.
+fn print_reputation(worlds: &[World]) {
+    if !worlds.iter().any(reputation::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&reputation::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.reputation)).sum::<f64>();
+    let each = |f: &dyn Fn(&reputation::Tally) -> u32| sum(&|t| f(t) as f64);
+    println!(
+        "Names: {:.0} deals, in {:.0} of which the buyer was cheated ({:.0} by merchant houses), out of {:.0} months of food in all; the beer was watered on {:.0} evenings. {:.0} times it was found out: {:.0} times it was made good, {:.0} times a chief made them, and {:.0} times they brushed it off, {:.0} of them with contempt",
+        each(&|t| t.deals),
+        each(&|t| t.cheated),
+        each(&|t| t.by_houses),
+        sum(&|t| t.kept),
+        each(&|t| t.watered),
+        each(&|t| t.found),
+        each(&|t| t.made_good),
+        each(&|t| t.ordered),
+        each(&|t| t.brushed_off),
+        each(&|t| t.scorned)
+    );
+    let mean = |x: &dyn Fn(&reputation::Tally) -> (u32, f64)| sum(&|t| x(t).1) / each(&|t| x(t).0).max(1.0);
+    let told = |w: &World| {
+        let (who, house, wares) = w.stats.reputation.worst?;
+        Some(format!(" (at most {} against one: {}{}, for {wares})", w.stats.reputation.most, w.sim(who).name, if house { ", head of a merchant house" } else { "" }))
+    };
+    let worst = worlds.iter().max_by_key(|w| w.stats.reputation.most).and_then(told).unwrap_or_default();
+    println!(
+        "  {:.0} complaints were written down{worst}; {:.0} times a people stopped buying from someone, guilds fined {:.0} and threw out {:.0}, and {:.0} never paid their debts. {:.0} caravans of houses with a good name made {:.2} each, and {:.0} of those with a bad one {:.2}",
+        each(&|t| t.complaints),
+        each(&|t| t.boycotts),
+        each(&|t| t.fined),
+        each(&|t| t.expelled),
+        each(&|t| t.defaults),
+        each(&|t| t.good.0),
+        mean(&|t| t.good),
+        each(&|t| t.bad.0),
+        mean(&|t| t.bad)
+    );
+}
+
 /// What struck, and who was still there after it.
 fn print_disasters(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.disasters) {
@@ -1959,7 +2303,7 @@ pub fn print_comparison(worlds: &[World]) {
     }
     let advanced = worlds.iter().any(|w| w.cfg.advanced_tech);
     let sea = worlds.iter().any(|w| w.cfg.terrain);
-    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water()) && (t != Tech::Coinage || worlds.iter().any(|w| w.cfg.guilds)) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || worlds.iter().any(crate::mining::on)) && (!t.needs_horses() || worlds.iter().any(|w| w.cfg.horses)) && (t != Tech::Steelworking || worlds.iter().any(steel::on)) && (t != Tech::Brewing || worlds.iter().any(crate::brewing::on)) && (!matches!(t, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow) || worlds.iter().any(better_farming::on)) && (!matches!(t, Tech::Weaving | Tech::Dyeing) || worlds.iter().any(cloth::on)) && (!matches!(t, Tech::Sailing | Tech::Shipbuilding) || worlds.iter().any(ships::on))).count();
+    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water()) && (t != Tech::Coinage || worlds.iter().any(|w| w.cfg.guilds)) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || worlds.iter().any(crate::mining::on)) && (!t.needs_horses() || worlds.iter().any(|w| w.cfg.horses)) && (t != Tech::Steelworking || worlds.iter().any(steel::on)) && (t != Tech::Brewing || worlds.iter().any(crate::brewing::on)) && (!matches!(t, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow) || worlds.iter().any(better_farming::on)) && (!matches!(t, Tech::Weaving | Tech::Dyeing) || worlds.iter().any(cloth::on)) && (!matches!(t, Tech::Sailing | Tech::Shipbuilding) || worlds.iter().any(ships::on)) && (!t.is_civic() || worlds.iter().any(civic::on)) && (!t.is_arms() || worlds.iter().any(arms::on))).count();
     println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food and ancest the honour paid to the dead, taboo how strictly taboos are kept and faith how devout people are (0 to 1, by population).", techs);
     if worlds.iter().any(|w| w.cfg.camps) {
         print_moves(worlds);
@@ -1980,9 +2324,20 @@ pub fn print_comparison(worlds: &[World]) {
     print_homes(worlds);
     print_earthworks(worlds);
     print_better_farming(worlds);
+    print_distinct(worlds);
     print_nomads(worlds);
     print_cloth(worlds);
     print_ships(worlds);
+    print_civic(worlds);
+    print_letters(worlds);
+    print_arms(worlds);
+    print_sieges(worlds);
+    print_piracy(worlds);
+    print_companies(worlds);
+    print_statecraft(worlds);
+    print_reputation(worlds);
+    print_purses(worlds);
+    print_wares(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2575,6 +2930,26 @@ fn print_violence(world: &World) {
             rate(0)
         );
     }
+    if world.cfg.feud_parties && world.cfg.crime {
+        let a = &s.avengers;
+        println!(
+            "Avengers: {} fell going for someone alone, and nobody killed more than {} of them. {} parties of {:.1} people (at most {}) went instead: {} won, killing {} they came for and {} beside them, and {} avengers fell. {} times there were too few to go: a judge ended it {} times, blood money {}, {} had it done for pay, and {} waited",
+            a.fell_alone,
+            world.felled.values().max().unwrap_or(&0),
+            a.parties,
+            a.people as f32 / a.parties.max(1) as f32,
+            a.largest,
+            a.won,
+            a.killed,
+            a.beside,
+            a.fell_together,
+            a.too_few,
+            a.judged,
+            a.paid,
+            a.hired,
+            a.waited
+        );
+    }
     println!("To get out of a feud, {} families moved camp and {} left their tribe", s.feud_moves, s.feud_splits);
     let lives: Vec<String> = TEMPERS
         .iter()
@@ -2669,6 +3044,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if coined {
         write!(out, ",craft_guilds,scribal_orders,merchant_houses,guild_members,coin,coin_tribes")?;
     }
+    let named = worlds.iter().any(|w| w.cfg.reputation);
+    if named {
+        write!(out, ",frauds,frauds_found,complaints,boycotts,expelled,defaults,house_name")?;
+    }
     let mined = worlds.iter().any(|w| w.cfg.mining);
     if mined {
         write!(out, ",active_mines,copper_mined,tin_mined,iron_mined,silver_mined,salt_mined,mine_deaths")?;
@@ -2695,6 +3074,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     let shady = worlds.iter().any(|w| w.cfg.murder || w.cfg.kidnapping || w.cfg.gambling || w.cfg.prostitution || w.cfg.slavers);
     if shady {
         write!(out, ",murders,kidnapped,hostages,staked,gaming_houses,company_workers,slaver_guilds,tolls,smuggled,hired_bands,embezzled,taverns,evenings,feasts,tavern_loans,owed_to_taverns")?;
+    }
+    let feuding = worlds.iter().any(|w| w.cfg.feud_parties);
+    if feuding {
+        write!(out, ",avengers_fell_alone,avenging_parties,avengers_waited")?;
     }
     let (varied, bodily) = (worlds.iter().any(|w| w.cfg.climate), worlds.iter().any(|w| w.cfg.physique));
     if varied {
@@ -2754,6 +3137,22 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     let sails = worlds.iter().any(ships::on);
     if sails {
         write!(out, ",sailing_boats,merchantmen,galleys")?;
+    }
+    let civil = worlds.iter().any(civic::on);
+    if civil {
+        write!(out, ",written_laws,clerks,paved,aqueducts")?;
+    }
+    let scrolls = worlds.iter().any(letters::on);
+    if scrolls {
+        write!(out, ",libraries,treaties,scriptures")?;
+    }
+    let armed = worlds.iter().any(arms::on);
+    if armed {
+        write!(out, ",composite_bows,bronze_armor,mail,cavalry,engines")?;
+    }
+    let walled = worlds.iter().any(sieges::on);
+    if walled {
+        write!(out, ",stone_walls,sieges")?;
     }
     let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
     if digests {
@@ -2832,6 +3231,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if coined {
                 write!(out, ",{},{},{},{},{:.3},{}", y.craft_guilds, y.scribal_orders, y.merchant_houses, y.guild_members, y.coin, y.coin_tribes)?;
             }
+            if named {
+                write!(out, ",{},{},{},{},{},{},{:.3}", y.frauds, y.frauds_found, y.complaints, y.boycotts, y.expelled, y.defaults, y.house_name)?;
+            }
             if mined {
                 write!(out, ",{},{:.2},{:.2},{:.2},{:.2},{:.2},{}", y.active_mines, y.copper_mined, y.tin_mined, y.iron_mined, y.silver_mined, y.salt_mined, y.mine_deaths)?;
             }
@@ -2856,6 +3258,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if shady {
                 write!(out, ",{},{},{},{:.1},{},{},{}", y.murders, y.kidnapped, y.hostages, y.staked, y.gaming_houses, y.company_workers, y.slaver_guilds)?;
                 write!(out, ",{:.1},{},{},{:.1},{},{},{},{:.1},{:.1}", y.tolls, y.smuggled, y.hired_bands, y.embezzled, y.taverns, y.evenings, y.feasts, y.tavern_loans, y.owed_to_taverns)?;
+            }
+            if feuding {
+                write!(out, ",{},{},{}", y.fell_alone, y.avenging_parties, y.avengers_waited)?;
             }
             if varied {
                 write!(out, ",{:.2},{:.2},{:.3},{:.1}", y.warmth, y.hardiness, y.ill_suited, y.climate_food)?;
@@ -2905,6 +3310,18 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if sails {
                 write!(out, ",{},{},{}", y.ships[0], y.ships[1], y.ships[2])?;
+            }
+            if civil {
+                write!(out, ",{},{},{},{}", y.civic.laws, y.civic.clerks, y.civic.paved, y.civic.aqueducts)?;
+            }
+            if scrolls {
+                write!(out, ",{},{},{}", y.letters.libraries, y.letters.treaties, y.letters.scriptures)?;
+            }
+            if armed {
+                write!(out, ",{},{},{},{},{}", y.arms.bows, y.arms.plate, y.arms.mail, y.arms.cavalry, y.arms.engines)?;
+            }
+            if walled {
+                write!(out, ",{},{}", y.sieges.walls, y.sieges.sieges)?;
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;

@@ -17,6 +17,7 @@
 //! Waste itself is `Land::filth` (see `disease`). Working out sanitation draws
 //! from `World::urban_rng`; nothing else here draws at all.
 
+use crate::civic;
 use crate::camp::{self, NO_CAMP};
 use crate::disease;
 use crate::rest::{TRAIN_FOOD, TRAIN_RESERVE};
@@ -235,7 +236,7 @@ fn risen(world: &mut World, tribe: u32, tier: Tier) {
 /// before some leave. `settled` says whether it is (see `settled`).
 pub fn capacity_factor(world: &World, cell: usize, settled: bool) -> f32 {
     match tier(world, cell) {
-        Tier::Town => TOWN_ROOM,
+        Tier::Town => TOWN_ROOM * civic::room(world, cell),
         Tier::Village => VILLAGE_ROOM,
         Tier::Camp if settled && on(world) => SETTLED_ROOM,
         Tier::Camp => 1.0,
@@ -313,7 +314,8 @@ pub fn effective_filth(world: &World, cell: usize) -> f32 {
 
 /// Share of the waste people leave on a parcel that stays there: less by a river.
 pub fn rinsed(world: &World, cell: usize) -> f32 {
-    if world.land.has_river(cell) { RINSED } else { 1.0 }
+    let flushed = civic::flushed(world, cell);
+    if world.land.has_river(cell) { RINSED * flushed } else { flushed }
 }
 
 /// How foul it is to live on a parcel, 0 to 1.
@@ -371,7 +373,7 @@ pub(crate) fn dig(world: &mut World, id: SimId, time: f32) -> f32 {
     if has >= 1.0 || tier == Tier::Camp && world.land.filth[cell] < FOUL_CAMP {
         return 0.0;
     }
-    let whole = SANITATION_WORK[tier as usize] / tech::mason_pace(world, id);
+    let whole = SANITATION_WORK[tier as usize] / (tech::mason_pace(world, id) * civic::lined(world));
     let time = time.min((1.0 - has) * whole);
     let now = (has + time / whole).min(1.0);
     world.land.sanitation[cell] = now;
@@ -407,7 +409,7 @@ pub fn build_mill(world: &mut World, id: SimId, free: f32) -> f32 {
         return 0.0;
     }
     let s = world.sim(id);
-    if s.role.is_some() || s.is_bound(world.month) || s.starvation > TRAIN_RESERVE || !tech::any_masters(world, &world.tribe.members, Tech::WaterMill) {
+    if s.role.is_some() || s.is_bound(world.month) || s.starvation > TRAIN_RESERVE || !tech::tribe_masters(world, Tech::WaterMill) {
         return 0.0;
     }
     let (has, able) = (world.land.mill[cell], free.min((TRAIN_RESERVE - s.starvation) / TRAIN_FOOD));
@@ -1111,7 +1113,7 @@ mod tests {
     /// People with free time by a river, of whom one knows water mills if `known`.
     fn millers(known: bool) -> (World, Vec<SimId>) {
         let (mut w, m) = at(plain(), Tier::Camp);
-        w.land = crate::land::Land::on(4, 160.0, vec![crate::land::Terrain::Plains; 16], &mut rand_chacha::ChaCha8Rng::clone(&w.terrain_rng));
+        *w.land = crate::land::Land::on(4, 160.0, vec![crate::land::Terrain::Plains; 16], &mut rand_chacha::ChaCha8Rng::clone(&w.terrain_rng));
         (w.cfg.terrain, w.cfg.advanced_tech) = (true, true);
         w.land.fertility.fill(1.0);
         w.land.owner.fill(w.tribes[0].id);

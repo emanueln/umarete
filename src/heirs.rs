@@ -8,6 +8,8 @@
 //! less than their favourite may leave, taking their following along and
 //! drawing in others, from any network, who feel the same.
 
+use crate::reputation;
+use crate::letters;
 use crate::belief;
 use crate::culture;
 use crate::genes::Trait;
@@ -120,6 +122,8 @@ pub fn liking(world: &World, v: &Sim, c: &Sim) -> f32 {
     }
     liking += tongue::sympathy(world, v, c);
     liking += nobility::deference(world, v, c);
+    liking += letters::old_blood(world, c);
+    liking += reputation::regard(world, c.id);
     let wants = |s: &Sim| culture::preference(s, world.tribe.standing.get(&s.id).copied());
     liking -= culture::GAP_GRIEVANCE * culture::gap(wants(v), wants(c));
     liking -= v.grudges.iter().filter(|g| g.against == c.id).map(|g| g.weight).fold(0.0, f32::max);
@@ -230,8 +234,8 @@ pub fn succeed(world: &mut World, f: &Factions, heir: SimId) -> SimId {
 /// Everyone backs their favourite; the least backed drops out and their
 /// backers turn to the next. The winner, who stood behind them at the last,
 /// and the last rival who had anyone left behind them.
-type Outcome = (usize, usize, Option<(usize, usize)>);
-fn most_backed(views: &[Vec<f32>], weight: &[usize], hopefuls: usize) -> Option<Outcome> {
+pub(crate) type Outcome = (usize, usize, Option<(usize, usize)>);
+pub(crate) fn most_backed(views: &[Vec<f32>], weight: &[usize], hopefuls: usize) -> Option<Outcome> {
     if views.is_empty() {
         return None;
     }

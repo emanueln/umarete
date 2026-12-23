@@ -11,7 +11,7 @@
 use crate::bosses;
 use crate::camp;
 use crate::combat;
-use crate::crackdown::{self, backing, guard};
+use crate::crackdown::{self, Backers, backing, guard};
 use crate::crews;
 use crate::crime;
 use crate::genes::Trait;
@@ -20,6 +20,7 @@ use crate::social;
 use crate::violence::{self, Cause};
 use crate::world::{ChronicleKind, World, people, person};
 use rand::Rng;
+use std::collections::HashMap;
 
 /// Monthly chance that a gang with every reason to goes for another it is sure to beat.
 const WAR: f32 = 0.3;
@@ -83,19 +84,32 @@ pub fn month(world: &mut World) {
         .map(|t| world.tribe_population(&world.tribes[t]).filter(|s| s.is_adult()).map(|s| s.id).collect())
         .collect();
     let all: Vec<Gang> = grown.iter().enumerate().flat_map(|(home, adults)| bosses::gangs(world, adults).into_iter().map(move |crew| Gang { crew, home, adults })).collect();
+    // Who would stand by each boss, as the tribe whose turn it is sees it, until there is a fight.
+    let mut backers = Known::default();
     for &a in &all {
         world.activate(a.home);
-        if let Some((b, chance)) = rival(world, a, &all)
+        if backers.seen_by != Some(a.home) {
+            backers = Known { seen_by: Some(a.home), of: Default::default() };
+        }
+        if let Some((b, chance)) = rival(world, a, &all, &mut backers)
             && world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64)
         {
             fight(world, a, b);
+            backers = Known::default();
         }
         world.activate(a.home);
     }
 }
 
+/// Those who would stand by the bosses that anyone has asked about, by gang.
+#[derive(Default)]
+struct Known {
+    seen_by: Option<usize>,
+    of: HashMap<usize, Backers>,
+}
+
 /// The rival a gang is likeliest to go for this month, and how likely.
-fn rival<'a>(world: &World, a: Gang, all: &[Gang<'a>]) -> Option<(Gang<'a>, f32)> {
+fn rival<'a>(world: &World, a: Gang, all: &[Gang<'a>], known: &mut Known) -> Option<(Gang<'a>, f32)> {
     // An earlier fight this month may have ended a gang, or its boss.
     let live = |c: usize| world.crews[c].ended.is_none() && world.sim(world.crews[c].leader).alive;
     if !live(a.crew) {
@@ -113,7 +127,8 @@ fn rival<'a>(world: &World, a: Gang, all: &[Gang<'a>]) -> Option<(Gang<'a>, f32)
         if world.sim(ours).sits_out || world.sim(theirs).sits_out {
             continue;
         }
-        let odds = guard(world, a.adults, a.crew, theirs).strength / guard(world, b.adults, b.crew, ours).strength.max(1.0);
+        let mut strength = |gang: Gang, foe: SimId| known.of.entry(gang.crew).or_insert_with(|| Backers::of(world, gang.adults, gang.crew)).strength(world, foe);
+        let odds = strength(a, theirs) / strength(b, ours).max(1.0);
         if odds < NERVE {
             continue;
         }

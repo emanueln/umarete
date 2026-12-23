@@ -92,7 +92,7 @@ pub struct Tally {
 
 /// Where someone's food is.
 fn place(world: &World, s: &Sim) -> Option<usize> {
-    if s.camp != NO_CAMP { Some(s.camp) } else { world.tribes.iter().chain([&world.tribe]).find(|t| t.id == s.tribe).and_then(|t| t.cells.first().copied()) }
+    if s.camp != NO_CAMP { Some(s.camp) } else { world.tribes.iter().chain([&*world.tribe]).find(|t| t.id == s.tribe).and_then(|t| t.cells.first().copied()) }
 }
 
 /// Room in the pits someone has where they live.

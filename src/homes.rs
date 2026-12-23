@@ -16,6 +16,7 @@
 //!
 //! Everything here draws from `World::homes_rng`.
 
+use crate::civic;
 use crate::camp::{self, NO_CAMP};
 use crate::disasters;
 use crate::food;
@@ -309,7 +310,7 @@ pub(crate) fn month(world: &mut World) {
 
 /// Houses wear, and fall down if nobody mends them. Someone has to live in one for that.
 fn weather(world: &mut World, members: &[SimId]) {
-    let kept = tech::mason_decay(world, &world.tribe.members);
+    let (kept, brick) = (tech::mason_decay(world, &world.tribe.members), civic::brick(world));
     let month = world.month;
     for &id in members {
         let s = world.sim_mut(id);
@@ -320,7 +321,7 @@ fn weather(world: &mut World, members: &[SimId]) {
         let before = s.homes.len();
         s.homes.retain_mut(|h| {
             let lived_in = h.cell as usize == camp && !bound;
-            h.state -= WEAR[h.make as usize] * if lived_in { 1.0 } else { EMPTY } * if h.make == Make::Stone { kept } else { 1.0 };
+            h.state -= WEAR[h.make as usize] * if lived_in { 1.0 } else { EMPTY } * if h.make == Make::Stone { kept } else { 1.0 } * if h.make == Make::Hut { 1.0 } else { brick };
             h.hires = false;
             h.state >= RUIN && (h.stands() || lived_in)
         });
@@ -417,9 +418,10 @@ fn hand_over(world: &mut World, from: SimId, to: SimId, h: &Home) {
 /// The best house a household knows how to have built where it lives: by one of its own,
 /// or by anyone it could pay.
 fn best_known(world: &World, house: &[SimId], hires: bool) -> Make {
-    let near = if hires { &world.tribe.members } else { house };
-    let known = |t: Tech| near.iter().any(|&id| world.sim(id).alive && world.sim(id).is_adult() && tech::knows(world.sim(id).knows, t));
-    if tech::any_masters(world, &world.tribe.members, Tech::Masonry) && (hires || known(Tech::Masonry)) {
+    let ours = || house.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult()).fold(0, |all, s| all | s.knows);
+    let near = if hires { world.lore() } else { ours() };
+    let known = |t: Tech| tech::knows(near, t);
+    if tech::tribe_masters(world, Tech::Masonry) && (hires || known(Tech::Masonry)) {
         Make::Stone
     } else if known(Tech::Fortification) || known(Tech::Pottery) {
         // Whoever can raise a palisade can put up a frame, and who bakes clay makes bricks.
@@ -601,7 +603,7 @@ pub(crate) fn fires(world: &mut World) {
         if !world.homes_rng.gen_bool(chance) {
             continue;
         }
-        let from = world.homes_rng.gen_range(0..n);
+        let from = crate::maths::pick(&mut world.homes_rng, n);
         let near = CATCHES * (n as f32 / (n as f32 + CLOSE)) * (1.0 - WELLS * urban::sanitation(world, cell));
         let mut lost: Vec<SimId> = Vec::new();
         for (k, &id) in owners.iter().enumerate() {
@@ -897,7 +899,7 @@ mod tests {
                 w.sim_mut(id).homes = vec![home(make, 6.0); 1];
             }
             w.land.weather[HERE] = 0.0;
-            w.tribes[0] = w.tribe.clone();
+            w.tribes[0] = Tribe::clone(&w.tribe);
             let (mut fires, mut burned) = (0, 0);
             for _ in 0..30000 {
                 fires_and_rebuild(&mut w, &m, make);
@@ -929,7 +931,7 @@ mod tests {
                     w.sim_mut(id).homes = vec![home(Make::Hut, 6.0)];
                     w.sim_mut(id).store = 1.0;
                 }
-                w.tribes[0] = w.tribe.clone();
+                w.tribes[0] = Tribe::clone(&w.tribe);
                 torched(&mut w, &m, 7);
                 n += w.stats.homes.burned[1];
             }

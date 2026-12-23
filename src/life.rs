@@ -1,5 +1,7 @@
 //! Deaths, reproduction, mating and aging.
 
+use crate::coin;
+use crate::density;
 use crate::cloth;
 use crate::better_farming;
 use crate::homes;
@@ -34,6 +36,7 @@ pub fn handle_deaths(world: &mut World) {
         // Whatever is written down that they owed is paid before anyone inherits.
         let creditor = writing::creditor(world, id);
         writing::recover(world, id, creditor);
+        coin::pay_off(world, id);
         let debt = world.sim(id).debt;
         let heir = network_heir(world, id);
         if let Some(heir) = heir {
@@ -114,34 +117,33 @@ fn take_in_orphans(world: &mut World) {
 /// The strongest live, adult, unbound client of a dead network head, counting
 /// each client's own fighting power and that of everyone below them.
 pub(crate) fn network_heir(world: &World, dead: SimId) -> Option<SimId> {
+    // The dead head's direct client each member is under, if any.
+    let under = |m: SimId| {
+        let mut below = m;
+        for patron in social::patrons_of(world, m) {
+            if patron == dead {
+                return Some((m, below));
+            }
+            below = patron;
+        }
+        None
+    };
+    heir_among(world, world.tribe.members.iter().copied().filter(|&m| world.sim(m).alive).filter_map(under))
+}
+
+/// The same from everyone below the head, in member order, each with the head's direct client
+/// they are under.
+pub(crate) fn heir_among(world: &World, under: impl Iterator<Item = (SimId, SimId)>) -> Option<SimId> {
     let month = world.month;
     let division = world.tribe.customs[culture::DIVISION];
     let mut strength: HashMap<SimId, f32> = HashMap::new();
     let mut candidates = Vec::new();
     // Members are ordered, so tied strengths go to the client encountered first.
-    for &m in &world.tribe.members {
+    for (m, below) in under {
         let sim = world.sim(m);
-        if !sim.alive {
-            continue;
-        }
-        // The dead head's direct client this member is under, if any.
-        let mut below = m;
-        let mut reaches_dead = false;
-        for patron in social::patrons_of(world, m) {
-            if patron == dead {
-                reaches_dead = true;
-                break;
-            }
-            below = patron;
-        }
-        if reaches_dead {
-            *strength.entry(below).or_default() += social::fighting_power(world, sim, division);
-            if below == m {
-                let s = world.sim(m);
-                if s.is_adult() && !s.is_bound(month) {
-                    candidates.push(m);
-                }
-            }
+        *strength.entry(below).or_default() += social::fighting_power(world, sim, division);
+        if below == m && sim.is_adult() && !sim.is_bound(month) {
+            candidates.push(m);
         }
     }
     let mut best = None;
@@ -337,7 +339,7 @@ fn wants_baby(world: &World, mother: &Sim) -> bool {
     // Restraint guards the wild food, which matters less to those who live off fields.
     let grain = mother.sources[crate::diet::CROPS];
     let custom = world.tribe.customs[crate::culture::RESTRAINT] * RESTRAINED_SPACING * (1.0 - grain);
-    let spacing = mother.t(Trait::ParentalInvestment) / 100.0 * MAX_BIRTH_SPACING * (1.0 - PORRIDGE * grain) + custom;
+    let spacing = mother.t(Trait::ParentalInvestment) / 100.0 * MAX_BIRTH_SPACING * (1.0 - PORRIDGE * grain) * density::spacing(world, grain) + custom;
     mother.children.iter().all(|&c| {
         let child = world.sim(c);
         !child.alive || child.is_adult() || (child.starvation <= 0.0 && child.age as f32 >= spacing)
@@ -519,6 +521,7 @@ pub fn accepts(woman: &Sim, man: &Sim) -> bool {
 pub fn aging_stage(world: &mut World) {
     let members = world.tribe.members.clone();
     for id in members {
+        world.forget_lore();
         let sim = world.sim_mut(id);
         sim.age += 1;
         let (age, mother) = (sim.age, sim.mother);

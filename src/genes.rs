@@ -371,8 +371,8 @@ mod tests {
         for _ in 0..30 {
             pop = (0..200)
                 .map(|_| {
-                    let m = &pop[rng.gen_range(0..pop.len())];
-                    let f = &pop[rng.gen_range(0..pop.len())];
+                    let m = &pop[crate::maths::pick(&mut rng, pop.len())];
+                    let f = &pop[crate::maths::pick(&mut rng, pop.len())];
                     Genome::inherit(m, f, 0.0, &mut rng)
                 })
                 .collect();

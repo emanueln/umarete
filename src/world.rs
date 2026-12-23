@@ -1,7 +1,21 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
+use crate::market;
+use crate::density;
+use crate::reputation;
+use crate::statecraft;
+use crate::companies;
+use crate::piracy;
+use crate::kept;
+use crate::watched::Watched;
+use crate::sieges;
+use crate::arms;
+use crate::letters;
+use crate::civic;
+use crate::distinct;
 use crate::ships;
 use crate::cloth;
+use crate::coin;
 use crate::nomads;
 use crate::better_farming;
 use crate::earthworks;
@@ -14,7 +28,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{affairs, ancestors, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{affairs, ancestors, avengers, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -47,6 +61,16 @@ const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
+const REPUTATION_STREAM: u64 = 0x5eed_9e90;
+const FEUD_STREAM: u64 = 0x5eed_fe0d;
+const STATECRAFT_STREAM: u64 = 0x5eed_57a7;
+const COMPANIES_STREAM: u64 = 0x5eed_c09a;
+const PIRACY_STREAM: u64 = 0x5eed_9a1e;
+const SIEGES_STREAM: u64 = 0x5eed_51e6;
+const ARMS_STREAM: u64 = 0x5eed_a295;
+const LETTERS_STREAM: u64 = 0x5eed_5c01;
+const CIVIC_STREAM: u64 = 0x5eed_c171;
+const DISTINCT_STREAM: u64 = 0x5eed_d1ff;
 const SHIPS_STREAM: u64 = 0x5eed_5417;
 const CLOTH_STREAM: u64 = 0x5eed_c107;
 const BETTER_FARMING_STREAM: u64 = 0x5eed_da1e;
@@ -65,6 +89,8 @@ pub struct Config {
     pub capacity: f32,
     /// The land is `grid` x `grid` parcels.
     pub grid: usize,
+    /// Kilometres across the map.
+    pub across_km: f32,
     pub founding_tribes: u32,
     /// Founding sims in each founding tribe.
     pub starting_population: u32,
@@ -266,6 +292,49 @@ pub struct Config {
     /// Whether people work out sails and build ships (see `ships`). Needs terrain, camps
     /// and cloth. Without, boats are all there is.
     pub ships: bool,
+    /// Whether people keep a mind of their own, and peoples set themselves apart from
+    /// each other (see `distinct`).
+    pub distinct: bool,
+    /// Whether people come to kilns, weights, written law, the alphabet, clerks, paved
+    /// roads and aqueducts (see `civic`). Needs the advanced techniques.
+    pub civic: bool,
+    /// Whether peoples that write keep libraries, scripture, treaties and a history (see
+    /// `letters`). Needs writing.
+    pub letters: bool,
+    /// Whether people come to composite bows, armor of metal, cavalry and siege engines (see
+    /// `arms`). Needs the advanced techniques and war gear.
+    pub arms: bool,
+    /// Whether towns have walls of stone, which take a siege to get into (see `sieges`). Needs
+    /// war gear and camps.
+    pub sieges: bool,
+    /// Whether galleys take ships at sea, and whole peoples take to it (see `piracy`). Needs ships
+    /// and war gear.
+    pub piracy: bool,
+    /// Whether chiefs take foreign warbands into their pay for years (see `companies`). Needs
+    /// mercenaries and warbands.
+    pub companies: bool,
+    /// Whether big peoples come to be ruled by kings, councils, merchants, priests or leagues of
+    /// camps, with governors, royal marriages, hostages and leagues of peoples (see `statecraft`).
+    pub statecraft: bool,
+    /// Whether sellers have a name for sound or bad wares, which travels, and whether they
+    /// can cheat at all (see `reputation`).
+    pub reputation: bool,
+    /// Whether whoever the dead owed is paid before their coin goes to their next of kin, however
+    /// distant, or their chief (see `coin`).
+    pub estates: bool,
+    /// Whether people would rather have coin than food, chiefs among them, buy bread with it and
+    /// share out what their guilds don't need (see `coin`).
+    pub coin_first: bool,
+    /// Whether a coin buys more where there are few of them, which draws merchants there (see `coin`).
+    pub dear_coin: bool,
+    /// Whether each kind of thing has a price of its own at each market, by who wants it and who has it (see `market`).
+    pub real_prices: bool,
+    /// Whether the land gets about as full as it was in every age: old sicknesses grow milder, fewer small
+    /// children die, and fields take up less room and bring in more (see `density`).
+    pub density: bool,
+    /// Whether kin go together for whoever has killed too many who came for them alone, or
+    /// think better of it (see `avengers`). Needs crime.
+    pub feud_parties: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -362,6 +431,16 @@ pub struct Tribe {
     /// Share of its grown-ups who know each technique, as they see it around them (see
     /// `imitation`).
     pub practice: [f32; Tech::COUNT],
+    /// Its kilns, weights, law and clerks, and what it paves next (see `civic`).
+    pub arts: civic::Arts,
+    /// Whether it fights with cavalry and siege engines (see `arms`).
+    pub arsenal: arms::Arsenal,
+    /// The month until which it lives by raiding over the sea (see `piracy`).
+    pub afloat_until: u32,
+    /// How it is ruled (see `statecraft`).
+    pub state: statecraft::State,
+    /// How long it has kept records, and when it was last counted (see `letters`).
+    pub annals: letters::Annals,
     /// What it has been through under each way of sharing food (see `lessons`).
     pub lessons: lessons::Lessons,
     /// How well it remembers the last disaster, 0 to 1, and the month until which people
@@ -390,6 +469,7 @@ impl Config {
         Config {
             capacity: 100.0,
             grid: 4,
+            across_km: 96.0,
             founding_tribes: 1,
             starting_population: 20,
             years: 0,
@@ -467,6 +547,21 @@ impl Config {
             nomads: false,
             cloth: false,
             ships: false,
+            distinct: false,
+            civic: false,
+            letters: false,
+            arms: false,
+            sieges: false,
+            piracy: false,
+            companies: false,
+            statecraft: false,
+            reputation: false,
+            estates: false,
+            coin_first: false,
+            dear_coin: false,
+            real_prices: false,
+            density: false,
+            feud_parties: false,
         }
     }
 }
@@ -491,7 +586,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, feud_parties: false, ..self }
     }
 }
 
@@ -501,6 +596,7 @@ impl Default for Config {
         Config {
             capacity: 675.0,
             grid: 18,
+            across_km: 96.0,
             founding_tribes: 4,
             starting_population: 20,
             years: 100,
@@ -578,6 +674,21 @@ impl Default for Config {
             nomads: true,
             cloth: true,
             ships: true,
+            distinct: true,
+            civic: true,
+            letters: true,
+            arms: true,
+            sieges: true,
+            piracy: true,
+            companies: true,
+            statecraft: true,
+            reputation: true,
+            estates: true,
+            coin_first: true,
+            dear_coin: true,
+            real_prices: true,
+            density: true,
+            feud_parties: true,
         }
     }
 }
@@ -628,6 +739,11 @@ impl Tribe {
             warmth: climate::MILD,
             comfort: climate::MILD,
             practice: [0.0; Tech::COUNT],
+            arts: civic::Arts::default(),
+            arsenal: arms::Arsenal::default(),
+            afloat_until: 0,
+            state: Default::default(),
+            annals: letters::Annals::default(),
             lessons: lessons::Lessons::default(),
             memory: 0.0,
             shaken_until: 0,
@@ -656,6 +772,15 @@ pub struct YearSnapshot {
     pub boat_adults: u32,
     pub bridges: u32,
     pub mills: u32,
+    /// Buyers cheated so far, those who found out, complaints written down, peoples who gave up buying from someone,
+    /// people thrown out of guilds, debts never paid, and the mean name of merchant houses, -1 to 1.
+    pub frauds: u32,
+    pub frauds_found: u32,
+    pub complaints: u32,
+    pub boycotts: u32,
+    pub expelled: u32,
+    pub defaults: u32,
+    pub house_name: f32,
     pub tribes: usize,
     pub food_store: f32,
     /// Policy of the largest tribe.
@@ -842,6 +967,10 @@ pub struct YearSnapshot {
     pub feasts: u32,
     pub tavern_loans: f32,
     pub owed_to_taverns: f32,
+    /// Avengers who fell going alone, parties of them, and times too few came, so far (see `avengers`).
+    pub fell_alone: u32,
+    pub avenging_parties: u32,
+    pub avengers_waited: u32,
     /// How warm it is where people live, in degrees, how far most are made for the
     /// cold, and how many degrees they are from what suits them, on average; and the
     /// food burnt on that, and on keeping children warm, so far (see `climate`).
@@ -912,6 +1041,14 @@ pub struct YearSnapshot {
     pub cloth: (f32, u32),
     /// Ships afloat, by hull (see `ships`).
     pub ships: [u32; ships::HULLS],
+    /// Peoples under written law and run by clerks, paved parcels and aqueducts (see `civic`).
+    pub civic: civic::Stock,
+    /// Libraries, treaties and scriptures (see `letters`).
+    pub letters: letters::Stock,
+    /// Composite bows, armor of metal, and peoples with cavalry and engines (see `arms`).
+    pub arms: arms::Stock,
+    /// Walls of stone, and towns shut in (see `sieges`).
+    pub sieges: sieges::Stock,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1133,6 +1270,8 @@ pub struct Stats {
     pub tools: tools::Tally,
     /// Murders for gain, people carried off, vices and the slavers' trade.
     pub murder: murder::Tally,
+    /// Kin who went together to avenge someone, and those who thought better of it.
+    pub avengers: avengers::Tally,
     pub kidnap: kidnap::Tally,
     pub vice: vice::Tally,
     pub slavers: slavers::Tally,
@@ -1143,6 +1282,17 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub reputation: reputation::Tally,
+    pub coin: coin::Tally,
+    pub market: market::Tally,
+    pub statecraft: statecraft::Tally,
+    pub companies: companies::Tally,
+    pub piracy: piracy::Tally,
+    pub sieges: sieges::Tally,
+    pub arms: arms::Tally,
+    pub letters: letters::Tally,
+    pub civic: civic::Tally,
+    pub distinct: distinct::Tally,
     pub ships: ships::Tally,
     pub cloth: cloth::Tally,
     pub nomads: nomads::Tally,
@@ -1551,6 +1701,22 @@ pub struct World {
     /// travelled, and who met whom on those journeys.
     pub markets: Vec<trade::Market>,
     pub recent_routes: Vec<trade::RouteSegment>,
+    /// What has been written down and where, and the peace that peoples have sworn (see
+    /// `letters`).
+    pub libraries: Vec<letters::Library>,
+    /// Towns that a host has sat down in front of (see `sieges`).
+    pub sieges: Vec<sieges::Siege>,
+    /// Who was taken at sea this month, and when a people last took to it (see `piracy`).
+    pub prisoners: Vec<piracy::Prisoner>,
+    pub last_wave: Option<u32>,
+    /// Warbands in the pay of another people (see `companies`).
+    pub companies: Vec<companies::Company>,
+    /// Marriages and hostages between ruling families, and leagues of peoples (see `statecraft`).
+    pub ties: Vec<statecraft::Tie>,
+    pub alliances: Vec<statecraft::Alliance>,
+    /// What is said of whom, and where (see `reputation`).
+    pub names: std::collections::BTreeMap<reputation::Who, reputation::Name>,
+    pub treaties: Vec<letters::Treaty>,
     /// Every ship afloat or on the stocks, and which coasts lie open to each other over the
     /// sea (see `ships`). Empty where there are none to build.
     pub ships: Vec<ships::Ship>,
@@ -1562,6 +1728,7 @@ pub struct World {
     pub dialects: [Option<Language>; names::FAMILY_COUNT],
     /// Everyone who is bound, in the order it happened to them.
     pub bound: Vec<SimId>,
+    pub(crate) holdings: bondage::Holdings,
     /// Land that has just passed to an heir, until it is settled whether anyone
     /// contests it.
     pub estates: Vec<writing::Estate>,
@@ -1577,6 +1744,26 @@ pub struct World {
     pub lactase_rng: ChaCha8Rng,
     /// Draws for what climate people are made for, and for endurance and thrift.
     pub climate_rng: ChaCha8Rng,
+    /// Who cheats, who finds out and what comes of it (see `reputation`).
+    pub reputation_rng: ChaCha8Rng,
+    /// Who comes along to avenge someone, and how it goes (see `avengers`).
+    pub feud_rng: ChaCha8Rng,
+    /// Who rules how, and who swears what to whom (see `statecraft`).
+    pub statecraft_rng: ChaCha8Rng,
+    /// Who takes a company into their pay, and what it does without (see `companies`).
+    pub companies_rng: ChaCha8Rng,
+    /// Who meets pirates, and which people takes to the sea (see `piracy`).
+    pub piracy_rng: ChaCha8Rng,
+    /// How sieges go (see `sieges`).
+    pub sieges_rng: ChaCha8Rng,
+    /// Who works out better ways to fight (see `arms`).
+    pub arms_rng: ChaCha8Rng,
+    /// What people write down, and what becomes of it (see `letters`).
+    pub letters_rng: ChaCha8Rng,
+    /// Who has the law written down, and who works out what towns are built with (see `civic`).
+    pub civic_rng: ChaCha8Rng,
+    /// What bent people are born with, and what peoples make a point of (see `distinct`).
+    pub distinct_rng: ChaCha8Rng,
     /// What comes of ships, on the stocks and at sea (see `ships`).
     pub ships_rng: ChaCha8Rng,
     /// Who works out weaving and dyeing (see `cloth`).
@@ -1604,12 +1791,14 @@ pub struct World {
     pub digestion_rng: ChaCha8Rng,
     pub strains: Vec<disease::Strain>,
     pub outbreaks: Vec<disease::Outbreak>,
-    pub sims: Vec<Sim>,
+    /// Everyone there has ever been. This and what tribes, land, crews and warbands there are
+    /// count their changes, for what is worked out from them (see `kept`).
+    pub sims: Watched<Vec<Sim>>,
     /// The tribe being stepped. Stages operate on it; between steps it is an
     /// empty placeholder and every tribe lives in `tribes`.
-    pub tribe: Tribe,
-    pub tribes: Vec<Tribe>,
-    pub land: Land,
+    pub tribe: Watched<Tribe>,
+    pub tribes: Watched<Vec<Tribe>>,
+    pub land: Watched<Land>,
     /// Relations between pairs of tribes (by id, smaller first): -1 hostile to +1 friendly.
     pub relations: HashMap<(u32, u32), f32>,
     /// Tribes founded this month, added once every tribe has been stepped.
@@ -1625,9 +1814,9 @@ pub struct World {
     /// Bands of outcasts, by the people that drove them out.
     pub strays: std::collections::HashMap<u32, u32>,
     /// Every thieving crew there has been.
-    pub crews: Vec<crate::crews::Crew>,
+    pub crews: Watched<Vec<crate::crews::Crew>>,
     /// Every warband there has been.
-    pub warbands: Vec<crate::warbands::Warband>,
+    pub warbands: Watched<Vec<crate::warbands::Warband>>,
     /// Every guild, order and merchant house there has been.
     pub guilds: Vec<guilds::Guild>,
     /// People held for a ransom right now.
@@ -1646,6 +1835,9 @@ pub struct World {
     pub noble_houses: Vec<nobility::NobleHouse>,
     /// What things go for at each market, next to what they usually do.
     pub prices: std::collections::BTreeMap<usize, trade::Prices>,
+    /// What each kind of thing goes for at each market, and the market each camp goes by (see `market`).
+    pub rates: std::collections::BTreeMap<usize, market::Rates>,
+    pub market_of: std::collections::BTreeMap<usize, usize>,
     /// The founding tribes, and the year two of their lines first shared a border.
     pub founders: Vec<Founder>,
     pub first_contact: Option<u32>,
@@ -1657,6 +1849,8 @@ pub struct World {
     /// fought right now, with the side that struck.
     pub feuds: Vec<violence::Feud>,
     pub feud_now: Option<(usize, usize)>,
+    /// How many who came for them over blood each has killed.
+    pub felled: std::collections::BTreeMap<SimId, u32>,
     /// Every reign: the tribe, the chief, and the months it began and ended.
     pub reigns: Vec<(u32, SimId, u32, Option<u32>)>,
     /// Who held each parcel at the end of each year.
@@ -1670,6 +1864,12 @@ pub struct World {
     /// Scratch SimId -> position table, reused across stages to avoid
     /// rebuilding a hash map every month. Entries must be reset after use.
     pub index_scratch: Vec<u32>,
+    /// What the active tribe is known to know (see `World::lore`), and whether a month is under way.
+    lore: std::cell::Cell<Option<tech::Knowledge>>,
+    stepping: bool,
+    /// What each tribe amounts to in a war, and how often `tribe` had been changed when it was last swapped.
+    pub(crate) kept: kept::Kept,
+    swapped_at: u64,
     /// Sums over this year's months of the share of adults hungry and well fed.
     year_hunger: (f32, f32),
     /// Food foraged and harvested up to the last yearly record.
@@ -1686,10 +1886,14 @@ impl World {
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
         let mut terrain_rng = ChaCha8Rng::seed_from_u64(seed ^ TERRAIN_STREAM);
         let mut land = if cfg.terrain {
-            Land::with_terrain(cfg.grid.max(1), cfg.capacity, &mut rng, &mut terrain_rng)
+            Land::with_terrain(cfg.grid.max(1), density::wild(&cfg), &mut rng, &mut terrain_rng)
         } else {
             Land::new(cfg.grid.max(1), cfg.capacity, &mut rng)
         };
+        land.parcel_meters = cfg.across_km * 1000.0 / land.side as f32;
+        if cfg.density && cfg.terrain {
+            land.intensify(density::INTENSIVE);
+        }
         if cfg.depletion {
             // Its own random numbers, so that the rest of the world starts out the same.
             land.stock_wild(&mut ChaCha8Rng::seed_from_u64(seed ^ WILD_STREAM));
@@ -1732,18 +1936,38 @@ impl World {
             met_at_sea: Vec::new(),
             markets: Vec::new(),
             recent_routes: Vec::new(),
+            libraries: Vec::new(),
+            sieges: Vec::new(),
+            prisoners: Vec::new(),
+            last_wave: None,
+            companies: Vec::new(),
+            ties: Vec::new(),
+            alliances: Vec::new(),
+            names: Default::default(),
+            treaties: Vec::new(),
             ships: Vec::new(),
             lanes: if ships::able(&cfg) { ships::lanes(&land) } else { Vec::new() },
             trade_contacts: Vec::new(),
             recent_ambushes: Vec::new(),
             dialects: Default::default(),
             bound: Vec::new(),
+            holdings: Default::default(),
             estates: Vec::new(),
             faiths: Vec::new(),
             holy_wrath: Default::default(),
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
+            reputation_rng: ChaCha8Rng::seed_from_u64(seed ^ REPUTATION_STREAM),
+            feud_rng: ChaCha8Rng::seed_from_u64(seed ^ FEUD_STREAM),
+            statecraft_rng: ChaCha8Rng::seed_from_u64(seed ^ STATECRAFT_STREAM),
+            companies_rng: ChaCha8Rng::seed_from_u64(seed ^ COMPANIES_STREAM),
+            piracy_rng: ChaCha8Rng::seed_from_u64(seed ^ PIRACY_STREAM),
+            sieges_rng: ChaCha8Rng::seed_from_u64(seed ^ SIEGES_STREAM),
+            arms_rng: ChaCha8Rng::seed_from_u64(seed ^ ARMS_STREAM),
+            letters_rng: ChaCha8Rng::seed_from_u64(seed ^ LETTERS_STREAM),
+            civic_rng: ChaCha8Rng::seed_from_u64(seed ^ CIVIC_STREAM),
+            distinct_rng: ChaCha8Rng::seed_from_u64(seed ^ DISTINCT_STREAM),
             ships_rng: ChaCha8Rng::seed_from_u64(seed ^ SHIPS_STREAM),
             cloth_rng: ChaCha8Rng::seed_from_u64(seed ^ CLOTH_STREAM),
             better_farming_rng: ChaCha8Rng::seed_from_u64(seed ^ BETTER_FARMING_STREAM),
@@ -1759,10 +1983,10 @@ impl World {
             digestion_rng: ChaCha8Rng::seed_from_u64(seed ^ DIGESTION_STREAM),
             strains: Vec::new(),
             outbreaks: Vec::new(),
-            sims: Vec::new(),
-            tribe: Tribe::new(u32::MAX, cfg.election),
-            tribes: Vec::new(),
-            land,
+            sims: Vec::new().into(),
+            tribe: Tribe::new(u32::MAX, cfg.election).into(),
+            tribes: Vec::new().into(),
+            land: land.into(),
             relations: HashMap::new(),
             new_tribes: Vec::new(),
             next_tribe_id: 1,
@@ -1770,11 +1994,13 @@ impl World {
             seeking_work: Vec::new(),
             lineage: Vec::new(),
             strays: Default::default(),
-            crews: Vec::new(),
-            warbands: Vec::new(),
+            crews: Vec::new().into(),
+            warbands: Vec::new().into(),
             guilds: Vec::new(),
             noble_houses: Vec::new(),
             prices: Default::default(),
+            rates: Default::default(),
+            market_of: Default::default(),
             founders: Vec::new(),
             first_contact: None,
             month: 0,
@@ -1782,12 +2008,17 @@ impl World {
             chronicle: Vec::new(),
             feuds: Vec::new(),
             feud_now: None,
+            felled: Default::default(),
             borders: Vec::new(),
             reigns: Vec::new(),
             invented_by_tribe: Default::default(),
             burned_by_tribe: Default::default(),
             settled_by_tribe: Default::default(),
             index_scratch: Vec::new(),
+            lore: Default::default(),
+            stepping: false,
+            kept: Default::default(),
+            swapped_at: 0,
             year_hunger: (0.0, 0.0),
             food_recorded: (0.0, 0.0),
             herds_recorded: (0.0, 0.0),
@@ -1888,7 +2119,7 @@ impl World {
         tribe.name = self.name_tribe(&tribe.language);
         tongue::remember(self, &tribe.language);
         // Founders are named in their tribe's language, so it stands in as the active tribe.
-        std::mem::swap(&mut self.tribe, &mut tribe);
+        std::mem::swap(&mut *self.tribe, &mut tribe);
         let lactase = self.lactase_rng.gen_range(0.0..genes::FOUNDING_LACTASE);
         for _ in 0..self.cfg.starting_population {
             let genome = Genome::founder(&mut self.rng);
@@ -1897,7 +2128,7 @@ impl World {
             self.sims[sim as usize].lactase = std::array::from_fn(|_| self.lactase_rng.gen_bool(lactase));
             self.tribe.members.push(sim);
         }
-        std::mem::swap(&mut self.tribe, &mut tribe);
+        std::mem::swap(&mut *self.tribe, &mut tribe);
         tribe
     }
 
@@ -1941,7 +2172,7 @@ impl World {
 
     /// The tribe with an id, wherever it is right now.
     fn tribe_by_id(&self, id: u32) -> Option<&Tribe> {
-        std::iter::once(&self.tribe).chain(&self.tribes).find(|t| t.id == id)
+        std::iter::once(&*self.tribe).chain(&self.tribes).find(|t| t.id == id)
     }
 
     /// Ids of tribes holding parcels next to `cells`, which tribe `own` holds or
@@ -2031,7 +2262,7 @@ impl World {
     pub fn name_tribe(&mut self, language: &Language) -> String {
         for _ in 0..20 {
             let name = language.tribe_name(&mut self.rng);
-            let taken = self.tribes.iter().chain(&self.new_tribes).chain([&self.tribe]).any(|t| t.name == name);
+            let taken = self.tribes.iter().chain(&self.new_tribes).chain([&*self.tribe]).any(|t| t.name == name);
             if !taken {
                 return name;
             }
@@ -2072,6 +2303,7 @@ impl World {
 
     pub fn add_sim(&mut self, genome: Genome, mother: Option<SimId>, father: Option<SimId>, age: u32) -> SimId {
         let id = self.sims.len() as SimId;
+        let bent = distinct::born(self);
         let parents: Vec<&Sim> = [mother, father].into_iter().flatten().map(|p| &self.sims[p as usize]).collect();
         let mut traits = genome.phenotype();
         let own = [
@@ -2211,6 +2443,7 @@ impl World {
             sits_out: false,
             gift_partners: Vec::new(),
             norms,
+            bent,
             faith,
             tongue: mother_tongue,
             ancestry,
@@ -2232,6 +2465,46 @@ impl World {
 
     pub fn sim_mut(&mut self, id: SimId) -> &mut Sim {
         &mut self.sims[id as usize]
+    }
+
+    /// Whether a month is under way.
+    pub(crate) fn is_stepping(&self) -> bool {
+        self.stepping
+    }
+
+    /// How often anything has changed that `kept` goes by.
+    pub(crate) fn changes(&self) -> u64 {
+        self.sims.changes() + self.tribes.changes() + self.land.changes() + self.crews.changes() + self.warbands.changes() + self.month as u64
+    }
+
+    /// Someone learns something.
+    pub fn learn(&mut self, id: SimId, what: tech::Knowledge) {
+        self.lore.set(None);
+        self.sims[id as usize].knows |= what;
+    }
+
+    /// Someone grew up in the active tribe, or left it.
+    pub(crate) fn forget_lore(&mut self) {
+        self.lore.set(None);
+    }
+
+    /// What the living grown-ups of the active tribe know between them. It is asked for
+    /// every plot anyone weighs up, so it is kept until someone in the tribe learns
+    /// something, dies, grows up or leaves.
+    pub fn lore(&self) -> tech::Knowledge {
+        let ask = || self.tribe.members.iter().map(|&id| self.sim(id)).filter(|s| s.alive && s.is_adult()).fold(0, |all, s| all | s.knows);
+        match self.lore.get() {
+            Some(lore) => {
+                debug_assert_eq!(lore, ask(), "what the {} know was not kept up to date", self.tribe.name);
+                lore
+            }
+            None => {
+                let lore = ask();
+                // Only kept during a month: anything may be changed between them.
+                self.lore.set(self.stepping.then_some(lore));
+                lore
+            }
+        }
     }
 
     /// Record a notable moment for the chronicle page.
@@ -2257,7 +2530,7 @@ impl World {
 
     /// The tribe a sim belongs to right now, the active one included.
     pub fn tribe_of_sim(&self, id: SimId) -> Option<u32> {
-        std::iter::once(&self.tribe).chain(&self.tribes).find(|t| t.members.contains(&id)).map(|t| t.id)
+        std::iter::once(&*self.tribe).chain(&self.tribes).find(|t| t.members.contains(&id)).map(|t| t.id)
     }
 
     pub fn kill(&mut self, id: SimId, cause: DeathCause) {
@@ -2272,6 +2545,7 @@ impl World {
         if !sim.alive {
             return;
         }
+        self.lore.set(None);
         sim.alive = false;
         sim.death = Some(cause);
         sim.died = self.month;
@@ -2361,7 +2635,13 @@ impl World {
 
     /// Make tribe `t` the active one (used by tests and stages).
     pub fn activate(&mut self, t: usize) {
-        std::mem::swap(&mut self.tribe, &mut self.tribes[t]);
+        self.lore.set(None);
+        // Tribes come out and go back without counting as changed, unless something was in between.
+        if self.tribe.changes() != self.swapped_at {
+            self.swapped_at = self.tribe.changes();
+            self.tribes.touch();
+        }
+        std::mem::swap(self.tribe.quietly(), &mut self.tribes.quietly()[t]);
     }
 
     /// Mean ancestry and mean adult kin preference (0..1) of the living, born
@@ -2397,6 +2677,8 @@ impl World {
     }
 
     pub fn step_month(&mut self) {
+        self.stepping = true;
+        bondage::count_held(self);
         if self.month.is_multiple_of(12) {
             self.land.new_year(&mut self.rng);
             disasters::new_year(self);
@@ -2424,11 +2706,14 @@ impl World {
             belief::tribe_month(self);
             tongue::month(self);
             life::set_labour(self);
+            civic::month(self);
             politics::politics_stage(self);
             belief::reform_stage(self);
             belief::persecution_stage(self);
             specialists::manage_retainers(self);
             writing::month(self);
+            letters::tribe_month(self);
+            arms::month(self);
             warbands::month(self);
             guilds::month(self);
             bondage::month(self);
@@ -2465,6 +2750,9 @@ impl World {
             self.activate(t);
         }
         crops::month(self);
+        distinct::month(self);
+        civic::weather(self);
+        letters::month(self);
         intertribal::intertribal_stage(self);
         ancestors::month(self);
         belief::month(self);
@@ -2493,6 +2781,7 @@ impl World {
         // Everyone is where they will be, and carriers may bring back a sickness.
         ships::month(self);
         trade::month(self);
+        piracy::month(self);
         urban::month(self);
         urban::weather_mills(self);
         homes::fires(self);
@@ -2503,6 +2792,8 @@ impl World {
         self.year_hunger.0 += adults.iter().filter(|&&x| x > 0.0).count() as f32 / n;
         self.year_hunger.1 += adults.iter().filter(|&&x| x <= -0.9).count() as f32 / n;
         self.month += 1;
+        self.lore.set(None);
+        self.stepping = false;
     }
 
     /// Record how the active tribe fared this month, by how much land each of
@@ -2544,6 +2835,7 @@ impl World {
             return;
         }
         self.record_branch(&tribe, Some(parent_id));
+        distinct::part(self, &mut tribe, parent_id);
         mining::share_out(self, parent, &mut tribe);
         ancestors::share(self, parent_id, tribe.id);
         let near: Vec<usize> = parent.map(|p| self.tribes[p].cells.clone()).unwrap_or_default();
@@ -2604,11 +2896,12 @@ impl World {
 
     /// A band of outcasts has land now, and a name: tribe `t` joins the lineage.
     pub fn found_people(&mut self, t: usize, from: u32) {
-        let tribe = std::mem::replace(&mut self.tribes[t], Tribe::new(u32::MAX, self.cfg.election));
+        let mut tribe = std::mem::replace(&mut self.tribes[t], Tribe::new(u32::MAX, self.cfg.election));
         self.record_branch(&tribe, Some(from));
         let n = self.tribe_population(&tribe).count();
         let text = format!("{n} outcasts, once of the {}, became the {}", people(from), people(tribe.id));
         self.chronicle.last_mut().expect("just added").text = text;
+        distinct::part(self, &mut tribe, from);
         self.tribes[t] = tribe;
     }
 
@@ -3013,6 +3306,13 @@ impl World {
             tools_forged: self.stats.tools.forged,
             tools_held,
             tooled,
+            frauds: self.stats.reputation.cheated,
+            frauds_found: self.stats.reputation.found,
+            complaints: self.stats.reputation.complaints,
+            boycotts: self.stats.reputation.boycotts,
+            expelled: self.stats.reputation.expelled,
+            defaults: self.stats.reputation.defaults,
+            house_name: reputation::of_houses(self),
             murders: self.stats.deaths[DeathCause::Murder as usize],
             kidnapped: self.stats.kidnap.taken + self.stats.kidnap.snatched,
             hostages: self.hostages.len() as u32,
@@ -3059,6 +3359,10 @@ impl World {
             nomads: nomads::count(self),
             cloth: cloth::of(self, self.tribes.iter()),
             ships: ships::of_all(self),
+            civic: civic::of_all(self),
+            letters: letters::of_all(self),
+            arms: arms::of_all(self),
+            sieges: sieges::of_all(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,
@@ -3068,6 +3372,9 @@ impl World {
             work_food: self.stats.physique.food() as f32,
             feasts: self.stats.brewing.feasts,
             tavern_loans: self.stats.tabs.lent,
+            fell_alone: self.stats.avengers.fell_alone,
+            avenging_parties: self.stats.avengers.parties,
+            avengers_waited: self.stats.avengers.waited,
             owed_to_taverns: self.tabs.iter().fold(0.0, |all, t| all + t.owed),
         });
         self.year_hunger = (0.0, 0.0);

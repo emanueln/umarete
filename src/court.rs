@@ -13,6 +13,7 @@
 //!
 //! Everything here draws from `World::vice_rng`, but for trials.
 
+use crate::letters;
 use crate::camp;
 use crate::crime::{self, Deed, Verdict};
 use crate::culture;
@@ -150,7 +151,7 @@ fn shows(world: &World, court: &[SimId], thief: SimId, chief: SimId, total: f32)
     } else {
         1.0
     };
-    (SHOWS * total * world.sim(chief).t(Trait::Intelligence) / 50.0 * books).clamp(0.0, MOST_LIKELY)
+    (SHOWS * total * world.sim(chief).t(Trait::Intelligence) / 50.0 * books * letters::accounts(world)).clamp(0.0, MOST_LIKELY)
 }
 
 /// The chief misses it, and wants to know who it was.

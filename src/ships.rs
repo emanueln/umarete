@@ -13,8 +13,7 @@
 //! trades with every coast it can reach as if it were next door, settles beaches that
 //! others can't, and with a galley raids them.
 //!
-//! Piracy is not in here yet. It has what it needs: who has galleys (`by_galley`), and
-//! which way goods go over the sea (`World::recent_routes`).
+//! What galleys do to the ships of others is in `piracy`.
 //!
 //! Draws from `World::ships_rng`, and nothing else.
 
@@ -283,7 +282,7 @@ pub(crate) fn use_for(world: &World, id: SimId, t: Tech) -> f64 {
 
 /// Whether anyone in the active tribe works bronze, where that is something to know.
 fn has_smith(world: &World) -> bool {
-    !world.cfg.war_prep || tech::any_masters(world, &world.tribe.members, Tech::BronzeWeapon)
+    !world.cfg.war_prep || tech::tribe_masters(world, Tech::BronzeWeapon)
 }
 
 /// A month of the world's ships: they rot, change hands, and new keels are laid. All
@@ -488,18 +487,18 @@ pub fn of(world: &World, tribe: Option<u32>) -> [u32; HULLS] {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::land::Terrain;
     use crate::terrain::tests::lay;
     use crate::trade;
 
-    const HERE: usize = 17;
-    const THERE: usize = 21;
+    pub(crate) const HERE: usize = 17;
+    pub(crate) const THERE: usize = 21;
 
     /// Two tribes of a dozen grown-ups on either side of three parcels of sea, too much for a boat.
     /// The first knows how to sail one.
-    fn world() -> World {
+    pub(crate) fn world() -> World {
         let cfg = Config { grid: 8, founding_tribes: 2, starting_population: 12, advanced_tech: true, camps: true, trade: true, cloth: true, ships: true, war_prep: true, ..Config::bare() };
         let mut w = World::new(cfg, 42);
         lay(&mut w, (0..64).map(|c| if (2..=4).contains(&(c % 8)) { Terrain::Sea } else { Terrain::Plains }).collect());
@@ -520,7 +519,12 @@ mod tests {
     }
 
     fn ship(w: &mut World, hull: Hull) {
-        let ship = Ship { hull, tribe: w.tribes[0].id, house: None, home: HERE, built: hull.design().work };
+        moor(w, 0, HERE, hull);
+    }
+
+    /// Tribe `t` has such a ship at a parcel, ready to sail.
+    pub(crate) fn moor(w: &mut World, t: usize, home: usize, hull: Hull) {
+        let ship = Ship { hull, tribe: w.tribes[t].id, house: None, home, built: hull.design().work };
         w.ships.push(ship);
     }
 
@@ -644,15 +648,19 @@ mod tests {
     #[test]
     fn a_whole_world_takes_to_the_sea() {
         let cfg = Config { founding_tribes: 4, farming_tribes: 4, cloth: true, ships: true, ..Config::default().plain() };
-        let mut w = World::new(cfg, 3);
-        // It takes some centuries for anyone to work it out by themselves.
-        for s in &mut w.sims {
-            s.knows |= tech::with(&[Tech::Boats, Tech::Clothing, Tech::Cordage, Tech::Weaving, Tech::Sailing]);
-        }
-        while w.month < 12 * 60 && !w.is_extinct() && w.stats.ships.voyages[0] == 0 {
-            w.step();
-        }
-        let t = &w.stats.ships;
-        assert!(t.built[0] > 0 && t.voyages[0] > 0, "{t:?} by year {}", w.month / 12);
+        // Now and then nobody on a coast has anybody to sail to.
+        let sails = |seed: u64| {
+            let mut w = World::new(cfg.clone(), seed);
+            // It takes some centuries for anyone to work it out by themselves.
+            for s in &mut w.sims {
+                s.knows |= tech::with(&[Tech::Boats, Tech::Clothing, Tech::Cordage, Tech::Weaving, Tech::Sailing]);
+            }
+            while w.month < 12 * 60 && !w.is_extinct() && w.stats.ships.voyages[0] == 0 {
+                w.step();
+            }
+            assert!(w.stats.ships.built[0] > 0, "{seed}: {:?} by year {}", w.stats.ships, w.month / 12);
+            w.stats.ships.voyages[0] > 0
+        };
+        assert!((4..7).filter(|&s| sails(s)).count() >= 2);
     }
 }

@@ -8,6 +8,7 @@
 //! good food hunt and herd where others would gather and sow. The hungry
 //! take what fills them.
 
+use crate::density;
 use crate::belief;
 use crate::camp;
 use crate::culture;
@@ -18,7 +19,6 @@ use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::wild;
 use crate::world::World;
 use rand::Rng;
-use std::collections::BTreeMap;
 
 /// Where food comes from.
 pub const SOURCES: usize = 5;
@@ -201,31 +201,33 @@ pub fn meals(world: &mut World, members: &[SimId], needs: &[f32], hauls: &[[f32;
     let mut sorted = members.to_vec();
     sorted.sort_unstable();
     let keys = rest::sharing(world, members);
-    let mut tables: BTreeMap<SimId, Table> = Default::default();
-    // People eating from each store.
-    let mut stores: BTreeMap<SimId, f32> = Default::default();
+    let (sharers, places) = rest::places(&keys);
+    let mut tables: Vec<Table> = sharers.iter().map(|_| Table::default()).collect();
     let heads: Vec<SimId> = keys.iter().map(|&k| Some(camp::leader_of(world, k)).filter(|l| sorted.binary_search(l).is_ok()).unwrap_or(k)).collect();
+    // People eating from each store.
+    let (keepers, kept_by) = rest::places(&heads);
+    let mut stores: Vec<f32> = vec![0.0; keepers.len()];
     for i in 0..members.len() {
         let s = world.sim(members[i]);
-        let t = tables.entry(keys[i]).or_default();
+        let t = &mut tables[places[i]];
         t.head = heads[i];
         t.need += needs[i];
         t.people += 1.0;
         t.hoof += herds::meat(&s.herd);
         t.grain += s.grain;
         t.haul.iter_mut().zip(hauls[i]).for_each(|(a, b)| *a += b);
-        *stores.entry(heads[i]).or_default() += 1.0;
+        stores[kept_by[i]] += 1.0;
     }
     // Richness of each table's meals.
-    let mut meals: BTreeMap<SimId, Option<f32>> = Default::default();
-    for (&key, t) in &tables {
+    let mut meals: Vec<Option<f32>> = Vec::with_capacity(tables.len());
+    for t in &tables {
         let made: f32 = t.haul.iter().sum();
         let fresh = made.min(t.need);
         let quality = richness(&t.haul);
         let h = world.sim_mut(t.head);
         let stored = (t.need - fresh).min(h.store);
         let eaten = fresh + stored;
-        meals.insert(key, (eaten > 1e-6).then(|| (fresh * quality.unwrap_or(0.0) + stored * h.store_fare) / eaten));
+        meals.push((eaten > 1e-6).then(|| (fresh * quality.unwrap_or(0.0) + stored * h.store_fare) / eaten));
         if let Some(q) = quality.filter(|_| made > fresh) {
             let more = made - fresh;
             let before = (h.store - more).max(0.0);
@@ -236,12 +238,12 @@ pub fn meals(world: &mut World, members: &[SimId], needs: &[f32], hauls: &[[f32;
         if !world.sim(id).alive {
             continue;
         }
-        let t = &tables[&keys[i]];
-        let store = world.sim(heads[i]).store / stores[&heads[i]];
+        let t = &tables[places[i]];
+        let store = world.sim(heads[i]).store / stores[kept_by[i]];
         let total: f32 = t.haul.iter().sum();
         let richer = digestion::richer(world, world.sim(id));
         let s = world.sim_mut(id);
-        if let Some(q) = meals[&keys[i]] {
+        if let Some(q) = meals[places[i]] {
             s.diet += ((q + richer).max(0.0) - s.diet) / MEMORY;
         }
         if !s.is_adult() {
@@ -271,7 +273,7 @@ pub fn meals(world: &mut World, members: &[SimId], needs: &[f32], hauls: &[[f32;
         let w = s.way as usize;
         world.stats.ways[w].add(&sums);
         let s = world.sim(id);
-        let risk = WEAKLING_DEATHS * (1.0 - nourished(s.diet)) * digestion::weakly(world, s);
+        let risk = WEAKLING_DEATHS * density::poor_fare(world) * (1.0 - nourished(s.diet)) * digestion::weakly(world, s);
         if s.age < SMALL_CHILD && risk > 0.0 && world.diet_rng.gen_bool(risk as f64) {
             world.kill(id, DeathCause::PoorFood);
         }

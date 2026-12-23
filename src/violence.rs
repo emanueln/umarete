@@ -12,6 +12,8 @@
 //! steps in, they move out of each other's reach, or the memory fades. The weaker
 //! family may move away on purpose: to another camp, or out of the tribe.
 
+use crate::avengers;
+use crate::civic;
 use crate::camp;
 use crate::combat;
 use crate::crime::{self, Verdict};
@@ -50,8 +52,8 @@ const FAIR_FIGHT: f32 = 0.35;
 const SENTENCED: f32 = 0.35;
 const ABROAD: f32 = 0.5;
 /// What being beaten weighs, and what is left of a grudge after a beating given.
-const BEATEN: f32 = 0.4;
-const VENTED: f32 = 0.3;
+pub(crate) const BEATEN: f32 = 0.4;
+pub(crate) const VENTED: f32 = 0.3;
 /// How much a killing across a border sours relations.
 const SOURED: f32 = 0.05;
 /// Monthly chance that a shared boss ends a feud in a tribe that holds
@@ -137,6 +139,8 @@ pub struct Feud {
     pub chiefless: bool,
     /// Everyone killed in it.
     pub dead: Vec<SimId>,
+    /// Those of each side who fell going for the other.
+    pub fell: [u32; 2],
     /// Whether a family has already moved camp over it.
     moved: bool,
     apart: bool,
@@ -209,9 +213,11 @@ pub fn violence_stage(world: &mut World) {
         if !world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
             continue;
         }
-        world.stats.attacks_at_home[band] += 1;
         let before = world.stats.deaths[DeathCause::Violence as usize];
-        attack(world, id, target, grudge, &adults, &adults, true);
+        if !strike(world, id, target, grudge, &adults, &adults, true) {
+            continue;
+        }
+        world.stats.attacks_at_home[band] += 1;
         world.stats.killings[band] += world.stats.deaths[DeathCause::Violence as usize] - before;
     }
     make_peace(world, &adults);
@@ -243,10 +249,12 @@ pub fn blood_stage(world: &mut World) {
             if !world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
                 continue;
             }
-            world.stats.attacks_abroad += 1;
             let before = world.stats.deaths[DeathCause::Violence as usize];
             let (ours, theirs) = (grown(world, t), grown(world, b));
-            attack(world, id, target, grudge, &ours, &theirs, false);
+            if !strike(world, id, target, grudge, &ours, &theirs, false) {
+                continue;
+            }
+            world.stats.attacks_abroad += 1;
             let killed = world.stats.deaths[DeathCause::Violence as usize] - before;
             world.stats.killings_abroad += killed;
             if killed > 0 {
@@ -299,6 +307,11 @@ fn quarry(world: &World, id: SimId, adults: &[SimId]) -> Option<(SimId, Grudge, 
     best
 }
 
+/// Whether a grudge is about blood, or part of a feud.
+pub(crate) fn over_blood(g: &Grudge) -> bool {
+    matches!(g.cause, Cause::Killed(_)) || g.feud.is_some()
+}
+
 fn blood(g: &Grudge) -> f32 {
     if matches!(g.cause, Cause::Killed(_)) { BLOOD } else { 1.0 }
 }
@@ -333,10 +346,20 @@ fn side(world: &mut World, leader: SimId, foe: SimId, from: &[SimId]) -> Vec<Sim
     joined
 }
 
+/// Someone goes for another: alone, or once too many have died of that, with their kin
+/// if there are enough of them (see `avengers`). Whether anybody went.
+fn strike(world: &mut World, id: SimId, target: SimId, grudge: Grudge, ours: &[SimId], theirs: &[SimId], home: bool) -> bool {
+    if avengers::thinks_again(world, id, target, &grudge) {
+        return avengers::call(world, id, target, grudge, ours, theirs, home);
+    }
+    attack(world, id, target, grudge, ours, theirs, home);
+    true
+}
+
 /// One person goes for another. Over blood, both bring their people and mean
 /// to kill; over anything else it is one against one.
 pub(crate) fn attack(world: &mut World, id: SimId, target: SimId, grudge: Grudge, ours: &[SimId], theirs: &[SimId], home: bool) {
-    let vengeance = matches!(grudge.cause, Cause::Killed(_)) || grudge.feud.is_some();
+    let vengeance = over_blood(&grudge);
     world.sim_mut(id).attacks += 1;
     let current = vengeance.then(|| take_up(world, id, target, grudge));
     let (with, against) = if vengeance { (side(world, id, target, ours), side(world, target, id, theirs)) } else { (vec![], vec![]) };
@@ -360,9 +383,19 @@ pub(crate) fn attack(world: &mut World, id: SimId, target: SimId, grudge: Grudge
             resent(world, loser, winner, BEATEN, Cause::Beaten);
         }
     }
+    // Those who came for blood and never went home.
+    let came = current.filter(|_| held);
+    if let Some(side) = came.filter(|_| killed) {
+        avengers::fell(world, side, winner);
+        world.stats.avengers.fell_alone += 1;
+    }
     for ally in beaten {
         if world.rng.gen_bool(ALLY_DEATH) {
             kill(world, ally, winner, true, format!(", who had stood by {}", person(loser)));
+            if let Some(side) = came {
+                avengers::fell(world, side, winner);
+                world.stats.avengers.fell_alone += 1;
+            }
         }
     }
     world.feud_now = None;
@@ -384,7 +417,7 @@ pub(crate) fn attack(world: &mut World, id: SimId, target: SimId, grudge: Grudge
 
 /// The attack is judged, if anyone can. Whom the dead's kin blame depends on
 /// what came out.
-fn aftermath(world: &mut World, adults: &[SimId], id: SimId, target: SimId, open: bool, mark: usize) {
+pub(crate) fn aftermath(world: &mut World, adults: &[SimId], id: SimId, target: SimId, open: bool, mark: usize) {
     let killed = !world.sim(target).alive;
     let (blamed, verdict) = crime::answer_for(world, adults, id, target, open);
     let Some(blamed) = blamed else {
@@ -414,7 +447,7 @@ fn aftermath(world: &mut World, adults: &[SimId], id: SimId, target: SimId, open
 
 /// Kill someone in a quarrel. If it isn't `known` who did it, the kin have
 /// nobody to blame yet. The chronicle knows better.
-fn kill(world: &mut World, id: SimId, killer: SimId, known: bool, why: String) {
+pub(crate) fn kill(world: &mut World, id: SimId, killer: SimId, known: bool, why: String) {
     if !world.sim(id).alive {
         return;
     }
@@ -469,7 +502,7 @@ pub(crate) fn relation(world: &World, who: SimId, other: SimId) -> Option<String
 
 /// Strike a blow in the feud a grudge belongs to, or begin one. Returns the
 /// feud and the striker's side.
-fn take_up(world: &mut World, id: SimId, target: SimId, grudge: Grudge) -> (usize, usize) {
+pub(crate) fn take_up(world: &mut World, id: SimId, target: SimId, grudge: Grudge) -> (usize, usize) {
     world.stats.vengeance += 1;
     if let Some((f, s)) = grudge.feud.filter(|&(f, _)| world.feuds[f].ended.is_none()) {
         let first = !world.feuds[f].answered();
@@ -494,6 +527,7 @@ fn take_up(world: &mut World, id: SimId, target: SimId, grudge: Grudge) -> (usiz
         blows: [1, 0],
         chiefless: world.tribe.chief.is_none() && world.tribe.id != u32::MAX,
         dead: over.into_iter().collect(),
+        fell: [0, 0],
         moved: false,
         apart: false,
     });
@@ -523,7 +557,7 @@ fn make_peace(world: &mut World, adults: &[SimId]) {
             tried.push(f);
             let boss = crime::judge(world, id, g.against).filter(|&b| b != id && b != g.against);
             if let Some(boss) = boss
-                && world.rng.gen_bool((MEDIATION * world.tribe.cohesion).clamp(0.0, 1.0) as f64)
+                && world.rng.gen_bool((MEDIATION * world.tribe.cohesion * civic::summoned(world)).clamp(0.0, 1.0) as f64)
             {
                 world.sim_mut(boss).prestige += 1.0;
                 end(world, f, FeudEnd::Settled(boss));
@@ -536,15 +570,21 @@ fn make_peace(world: &mut World, adults: &[SimId]) {
             if owed <= 0.0 || payer == payee || world.sim(payer).store < owed {
                 continue;
             }
-            let willing = BLOOD_MONEY * world.sim(g.against).t(Trait::Generosity) / 100.0 * 2.0;
+            let willing = BLOOD_MONEY * world.sim(g.against).t(Trait::Generosity) / 100.0 * 2.0 * civic::wergild(world);
             if world.rng.gen_bool(willing.clamp(0.0, 1.0) as f64) {
-                world.sim_mut(payer).store -= owed;
-                world.sim_mut(payee).store += owed;
-                world.sim_mut(g.against).debt += if payer == g.against { 0.0 } else { owed };
-                end(world, f, FeudEnd::Paid);
+                pay_blood(world, f, g.against, (payer, payee), owed);
             }
         }
     }
+}
+
+/// Whoever feeds someone pays for the lives they and theirs took, and that is the end of it.
+pub(crate) fn pay_blood(world: &mut World, f: usize, guilty: SimId, (payer, payee): (SimId, SimId), sum: f32) {
+    world.sim_mut(payer).store -= sum;
+    world.sim_mut(payee).store += sum;
+    world.sim_mut(guilty).debt += if payer == guilty { 0.0 } else { sum };
+    world.stats.civic.settled += world.tribe.arts.law.is_some() as u32;
+    end(world, f, FeudEnd::Paid);
 }
 
 /// Those who would go with someone: close kin and their own clients, with
@@ -648,7 +688,7 @@ fn everyone(world: &World) -> Vec<SimId> {
 }
 
 /// A feud is over, and with it every grudge that was part of it.
-fn end(world: &mut World, f: usize, how: FeudEnd) {
+pub(crate) fn end(world: &mut World, f: usize, how: FeudEnd) {
     for id in everyone(world) {
         world.sim_mut(id).grudges.retain(|g| g.feud.is_none_or(|(x, _)| x != f));
     }

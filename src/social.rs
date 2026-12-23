@@ -19,7 +19,7 @@ use crate::world::{Tribe, World};
 use crate::writing;
 use rand::Rng;
 use rand::seq::SliceRandom;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub const NONE: u32 = u32::MAX;
 
@@ -56,6 +56,22 @@ pub fn kin_of(world: &World, id: SimId) -> Vec<SimId> {
     kin.sort_unstable();
     kin.dedup();
     kin
+}
+
+/// Where those of someone's kin are among the grown-ups of the active tribe, in the order
+/// of their ids. Most of anyone's family is dead, small or elsewhere, which `f` can tell
+/// without going to look.
+fn kin_here(world: &World, f: &Factions, id: SimId, kin: &mut Vec<SimId>) {
+    kin.clear();
+    let s = world.sim(id);
+    let here = |k: &SimId| f.pos_of(*k).is_some() && world.sim(*k).alive && world.sim(*k).is_adult();
+    let family = [s.mother, s.father, s.partner].into_iter().flatten().chain(s.wives.iter().chain(&s.children).copied());
+    kin.extend(family.chain(s.concubine_of.iter().chain(&s.concubines).copied()).filter(here));
+    if let Some(m) = s.mother {
+        kin.extend(world.sim(m).children.iter().copied().filter(|&c| c != id).filter(here));
+    }
+    kin.sort_unstable();
+    kin.dedup();
 }
 
 pub fn close_kin(a: &Sim, b: &Sim) -> bool {
@@ -117,6 +133,57 @@ fn turnout(world: &World, client: &Sim) -> f32 {
 /// it the next month), so the walk is bounded.
 pub(crate) fn patrons_of(world: &World, id: SimId) -> impl Iterator<Item = SimId> + '_ {
     std::iter::successors(world.sim(id).patron, |&p| world.sim(p).patron).take(MAX_CHAIN)
+}
+
+/// Everyone below each head among some people, for whoever has many heads to ask about:
+/// good for as long as nobody changes patron.
+pub(crate) struct Ranks(HashMap<SimId, Vec<(SimId, SimId)>>);
+
+impl Ranks {
+    pub(crate) fn new(world: &World, people: impl Iterator<Item = SimId>) -> Self {
+        let mut under: HashMap<SimId, Vec<(SimId, SimId)>> = HashMap::new();
+        for id in people {
+            let mut below = id;
+            for head in patrons_of(world, id) {
+                let all = under.entry(head).or_default();
+                // Only in a loop does anyone come by the same head twice.
+                if all.last().is_some_and(|x| x.0 == id) {
+                    break;
+                }
+                all.push((id, below));
+                below = head;
+            }
+        }
+        Ranks(under)
+    }
+
+    /// Those below a head, in the order they were given, with the head's own client they come under.
+    pub(crate) fn under(&self, head: SimId) -> &[(SimId, SimId)] {
+        self.0.get(&head).map_or(&[], |all| all)
+    }
+}
+
+/// Who follows each person directly, in the order they were given: good for as long as nobody
+/// changes patron.
+pub(crate) struct Clients(Vec<(SimId, u32, SimId)>);
+
+impl Clients {
+    /// From pairs of a patron and a client.
+    pub(crate) fn new(pairs: impl Iterator<Item = (SimId, SimId)>) -> Self {
+        let mut all: Vec<(SimId, u32, SimId)> = pairs.enumerate().map(|(i, (patron, client))| (patron, i as u32, client)).collect();
+        all.sort_unstable();
+        Clients(all)
+    }
+
+    /// Those of the active tribe.
+    pub(crate) fn of_tribe(world: &World) -> Self {
+        Self::new(world.tribe.members.iter().filter_map(|&id| Some((world.sim(id).patron?, id))))
+    }
+
+    pub(crate) fn of(&self, patron: SimId) -> impl Iterator<Item = SimId> + '_ {
+        let from = self.0.partition_point(|x| x.0 < patron);
+        self.0[from..].iter().take_while(move |x| x.0 == patron).map(|x| x.2)
+    }
 }
 
 /// The leader at the top of a sim's patron chain (the sim itself if independent).
@@ -314,14 +381,10 @@ impl Factions {
         }
 
         // Alliances last only while both sides are still independent faction leaders here.
-        let alliances = std::mem::take(&mut world.tribe.alliances);
-        world.tribe.alliances = alliances
-            .into_iter()
-            .filter(|&(a, b)| {
-                let leads = |x: SimId| pos[x as usize] != NONE && patron[pos[x as usize] as usize] == NONE;
-                leads(a) && leads(b)
-            })
-            .collect();
+        let leads = |x: SimId| pos[x as usize] != NONE && patron[pos[x as usize] as usize] == NONE;
+        if !world.tribe.alliances.iter().all(|&(a, b)| leads(a) && leads(b)) {
+            world.tribe.alliances.retain(|&(a, b)| leads(a) && leads(b));
+        }
 
         Factions { adults, pos, patron, client_start, client_list, root, expected, fighters }
     }
@@ -474,6 +537,7 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
         let reserves = 1.0 + p.store / (p.store + STORE_HALF);
         f.expected[i] * chief_bonus * (0.5 + p.t(Trait::Generosity) / 100.0) * attention * (1.0 + renown(p)) * welfare * reserves * specialists::appeal(p)
     };
+    let mut kin = Vec::new();
     for i in 0..f.len() {
         let id = f.adults[i];
         let snapshot = if f.patron[i] == NONE { None } else { Some(f.adults[f.patron[i] as usize]) };
@@ -496,7 +560,8 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
             standing(world, j) * if kin { 1.0 + 2.0 * my_kin_bias } else { 1.0 } * tongue::own_kind(world, id, f.adults[j])
         };
 
-        let mut options: Vec<usize> = kin_of(world, id).into_iter().filter_map(|k| f.pos_of(k)).collect();
+        kin_here(world, f, id, &mut kin);
+        let mut options: Vec<usize> = kin.iter().filter_map(|&k| f.pos_of(k)).collect();
         for _ in 0..ACQUAINTANCES {
             options.push(crate::maths::pick(&mut world.rng, f.len()));
         }
@@ -620,6 +685,7 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     tribe.founding = Some((world.tribe.id, parcels));
     tribe.members = going;
     world.tribe.members.retain(|m| !leaving.contains(m));
+    world.forget_lore();
     crate::belief::part_ways(world, &mut tribe);
 
     // Patron ties across the new border lapse.
@@ -745,10 +811,15 @@ pub fn cohesion(world: &World, f: &Factions) -> f32 {
     if n == 0 {
         return 0.0;
     }
+    let mut kin = Vec::new();
+    let mut kin_of = |id: SimId| {
+        kin_here(world, f, id, &mut kin);
+        kin.len()
+    };
     let kin_density = f
         .adults
         .iter()
-        .map(|&id| (kin_of(world, id).into_iter().filter(|&k| f.pos_of(k).is_some()).count() as f32 / KIN_SATURATION).min(1.0))
+        .map(|&id| (kin_of(id) as f32 / KIN_SATURATION).min(1.0))
         .sum::<f32>()
         / n as f32;
 

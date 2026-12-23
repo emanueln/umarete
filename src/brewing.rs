@@ -135,15 +135,17 @@ pub(crate) fn sells(world: &World, members: &[SimId]) -> Option<SimId> {
 }
 
 pub(crate) fn buys(world: &World, members: &[SimId]) -> Option<SimId> {
-    if !on(world) {
+    // Nobody wants what they have never tasted.
+    if !on(world) || world.stats.inventions[Tech::Brewing as usize] == 0 {
         return None;
     }
+    let hosts: Vec<SimId> = world.houses.iter().filter(|h| h.closed.is_none() && h.trade == Trade::Tavern).map(|h| h.keeper).collect();
+    let chiefs: Vec<(u32, SimId)> = std::iter::once(&*world.tribe).chain(&world.tribes).filter_map(|t| Some((t.id, t.chief?))).collect();
     let thirsty = |id: &SimId| {
         let s = world.sim(*id);
-        s.alive && s.is_adult() && s.beer < 0.5 * LOT && (leads(world, *id) || vice::keeps(world, *id, Trade::Tavern).is_some()) && belief::dry(world, s) == 0.0
+        s.alive && s.is_adult() && s.beer < 0.5 * LOT && (chiefs.contains(&(s.tribe, *id)) || hosts.contains(id)) && belief::dry(world, s) == 0.0
     };
-    // Nobody wants what they have never tasted.
-    (world.stats.inventions[Tech::Brewing as usize] > 0).then(|| members.iter().copied().find(thirsty)).flatten()
+    members.iter().copied().find(thirsty)
 }
 
 fn leads(world: &World, id: SimId) -> bool {

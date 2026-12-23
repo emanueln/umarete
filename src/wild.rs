@@ -349,7 +349,12 @@ fn custom(s: &Sim, division: f32) -> [f32; SOURCES] {
 /// How someone splits their month between the sources, by what each brings and
 /// what that is worth to them.
 fn split(s: &Sim, division: f32, returns: &[f32; SOURCES], worth: &[f32; SOURCES]) -> [f32; SOURCES] {
-    let (able, custom) = (aptitude(s), custom(s, division));
+    split_by(s, aptitude(s), division, returns, worth)
+}
+
+/// The same for someone as good as this at each.
+fn split_by(s: &Sim, able: [f32; SOURCES], division: f32, returns: &[f32; SOURCES], worth: &[f32; SOURCES]) -> [f32; SOURCES] {
+    let custom = custom(s, division);
     let pull: [f32; SOURCES] = std::array::from_fn(|k| (able[k] * custom[k] * returns[k] * worth[k]).to_the(CHOOSINESS));
     let total: f32 = pull.iter().sum();
     if total > 0.0 { pull.map(|p| p / total) } else { SHARE }
@@ -388,7 +393,8 @@ fn efforts(world: &World, members: &[SimId]) -> Vec<[f32; SOURCES]> {
         .map(|&id| {
             let s = world.sim(id);
             let worth = if world.cfg.nutrition { diet::wild_wants(world, id) } else { [1.0; SOURCES] };
-            let (time, able, split) = (EFFORT * s.working_month(), aptitude(s), split(s, division, &world.tribe.returns, &worth));
+            let (time, able) = (EFFORT * s.working_month(), aptitude(s));
+            let split = split_by(s, able, division, &world.tribe.returns, &worth);
             let split = shuns.map_or(split, |x| keep_off(split, x));
             std::array::from_fn(|k| time * able[k] * split[k])
         })
@@ -429,16 +435,22 @@ pub fn standing(world: &World, c: usize) -> f32 {
 
 /// How hard the other camps of the tribe press on each of its parcels, in people.
 pub fn pressed(world: &World, others: &[(usize, usize)]) -> Vec<[f32; SOURCES]> {
-    let on = |c: usize, k: usize| others.iter().map(|&(camp, people)| people as f32 * camp::pull(world, camp, c, k)).sum();
-    world.tribe.cells.iter().map(|&c| std::array::from_fn(|k| on(c, k))).collect()
+    let on = |c: usize| {
+        others.iter().fold([0.0; SOURCES], |mut on, &(camp, people)| {
+            let pulls = camp::pulls(world, camp, c);
+            (0..SOURCES).for_each(|k| on[k] += people as f32 * pulls[k]);
+            on
+        })
+    };
+    world.tribe.cells.iter().map(|&c| on(c)).collect()
 }
 
 /// What the active tribe's ground has to give this month, wherever a camp stands.
 pub enum Ground {
     /// All of it together, where wild food doesn't run out.
     Whole(f32),
-    /// What each source offers on each of the tribe's parcels, this season; none
-    /// on those sacred to them.
+    /// What each source offers on each of the tribe's parcels, this season; none on
+    /// those sacred to them.
     Parcels(Vec<Option<[f32; SOURCES]>>),
 }
 
@@ -456,22 +468,23 @@ pub fn ground(world: &World) -> Ground {
 
 /// Wild food `people` could expect in a month from a camp on a parcel, for this
 /// much effort, getting this share of its time to foraging: from the ground in
-/// reach, less what other camps take of it (`pressed`).
-pub fn expected(world: &World, ground: &Ground, efforts: &[f32; SOURCES], time: f32, camp: usize, people: usize, pressed: &[[f32; SOURCES]]) -> f32 {
+/// reach, less what other camps take of it (`pressed`). `near` are the places of the
+/// parcels in reach in the tribe's list, and how readily people go there for each source.
+pub fn expected(ground: &Ground, efforts: &[f32; SOURCES], time: f32, people: usize, near: &[(usize, [f32; SOURCES])], pressed: &[[f32; SOURCES]]) -> f32 {
     let parcels = match ground {
         Ground::Whole(offered) => return offered * taken_of(efforts[0] * time / offered),
         Ground::Parcels(parcels) => parcels,
     };
-    let mut ours: Vec<(f32, f32)> = Vec::with_capacity(parcels.len());
+    let mut ours: Vec<(f32, f32)> = Vec::with_capacity(near.len());
     (0..SOURCES)
         .map(|k| {
             // Our share of what each parcel in reach offers, and how near it is.
             ours.clear();
-            for ((&c, offered), others) in world.tribe.cells.iter().zip(parcels).zip(pressed) {
-                let Some(offered) = offered else { continue };
-                let pull = camp::pull(world, camp, c, k);
+            for &(i, pulls) in near {
+                let Some(offered) = parcels[i] else { continue };
+                let pull = pulls[k];
                 if pull > 0.0 {
-                    let share = people as f32 * pull / (people as f32 * pull + others[k]);
+                    let share = people as f32 * pull / (people as f32 * pull + pressed[i][k]);
                     ours.push((offered[k] * share, pull));
                 }
             }
@@ -479,8 +492,21 @@ pub fn expected(world: &World, ground: &Ground, efforts: &[f32; SOURCES], time: 
             if total <= 0.0 {
                 return 0.0;
             }
-            // Each parcel gets effort by what it offers and how near it is.
-            ours.iter().map(|&(o, pull)| o * taken_of(efforts[k] * time * pull / total)).sum()
+            // Each parcel gets effort by what it offers and how near it is. Those as near
+            // as each other get as much for what they offer.
+            let mut like: [(f32, f32); 4] = [(0.0, 0.0); 4];
+            ours.iter()
+                .map(|&(o, pull)| {
+                    let at = like.iter().position(|x| x.0 == pull || x.0 == 0.0);
+                    let taken = || taken_of(efforts[k] * time * pull / total);
+                    o * at.map_or_else(taken, |at| {
+                        if like[at].0 == 0.0 {
+                            like[at] = (pull, taken());
+                        }
+                        like[at].1
+                    })
+                })
+                .sum()
         })
         .sum()
 }
@@ -520,6 +546,7 @@ pub fn harvest(world: &mut World, members: &[SimId], work: &[f32], hauls: &mut [
     // Taking from one source leaves the others as they were.
     let offered: Vec<Option<[f32; SOURCES]>> =
         world.tribe.cells.iter().map(|&c| (!world.tribe.groves.contains(&c)).then(|| offers(land, &wild, c))).collect();
+    let near: Vec<Vec<(usize, [f32; SOURCES])>> = camps.iter().map(|&camp| camp::in_reach(world, camp)).collect();
     for k in 0..SOURCES {
         let on_offer: Vec<(usize, f32)> =
             world.tribe.cells.iter().zip(&offered).map(|(&c, o)| (c, o.map_or(0.0, |o| o[k] * season * niches))).collect();
@@ -535,11 +562,10 @@ pub fn harvest(world: &mut World, members: &[SimId], work: &[f32], hauls: &mut [
         }
         let least = 0.01 / camps.len() as f32;
         // For each camp, the parcels it reaches with its share of effort on each.
-        let goes: Vec<Vec<(usize, f32)>> = camps
+        let goes: Vec<Vec<(usize, f32)>> = near
             .iter()
-            .map(|&camp| {
-                let pulled: Vec<(usize, f32)> =
-                    on_offer.iter().enumerate().map(|(i, &(c, o))| (i, o * camp::pull(world, camp, c, k))).filter(|x| x.1 > 0.0).collect();
+            .map(|near| {
+                let pulled: Vec<(usize, f32)> = near.iter().map(|&(i, pulls)| (i, on_offer[i].1 * pulls[k])).filter(|x| x.1 > 0.0).collect();
                 let near: f32 = pulled.iter().map(|x| x.1).sum();
                 pulled.into_iter().map(|(i, p)| (i, p / near.max(1e-9))).collect()
             })

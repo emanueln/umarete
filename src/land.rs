@@ -144,6 +144,25 @@ pub(crate) fn hex_neighbours(side: usize, c: usize) -> Around {
     out
 }
 
+/// The squares next to one, up to four.
+fn square_neighbours(side: usize, c: usize) -> Around {
+    let (x, y) = (c % side, c / side);
+    let mut out = Around::default();
+    if x > 0 {
+        out.push(c - 1);
+    }
+    if x + 1 < side {
+        out.push(c + 1);
+    }
+    if y > 0 {
+        out.push(c - side);
+    }
+    if y + 1 < side {
+        out.push(c + side);
+    }
+    out
+}
+
 /// Steps between two hexes as the crow flies.
 pub(crate) fn hex_steps(side: usize, a: usize, b: usize) -> usize {
     let axial = |c: usize| {
@@ -177,6 +196,8 @@ pub struct Fertility {
     banks: Vec<bool>,
     /// Which parcels are dry grassland (see `nomads`). Empty where nobody asks.
     steppe: Vec<bool>,
+    /// How much more every field brings in than usual (see `density`).
+    brings: f32,
 }
 
 impl Fertility {
@@ -203,6 +224,7 @@ impl Fertility {
             terrain,
             banks,
             steppe,
+            brings: 1.0,
         }
     }
 
@@ -227,7 +249,14 @@ impl Fertility {
 
     fn renew(&mut self) {
         let take = std::mem::take::<Vec<f32>>;
+        let brings = self.brings;
         *self = Fertility::new(take(&mut self.of), std::mem::take(&mut self.terrain), std::mem::take(&mut self.banks), std::mem::take(&mut self.steppe));
+        self.bring(brings);
+    }
+
+    fn bring(&mut self, brings: f32) {
+        self.crops.iter_mut().for_each(|c| *c *= brings / self.brings);
+        self.brings = brings;
     }
 
     /// How good a parcel is for fields.
@@ -360,6 +389,8 @@ pub struct Land {
     pub bridge_edge: Vec<u8>,
     /// Carrying capacity of an average parcel of land in an average year.
     pub parcel_capacity: f32,
+    /// Wild food a plot takes the place of, next to what it usually does (see `density`).
+    room: f32,
     pub fertility: Fertility,
     pub weather: Vec<f32>,
     /// How low rivers run at each parcel after years of drought, 0 to 1, and how much of
@@ -407,6 +438,8 @@ pub struct Land {
     pub crowded_out: Vec<[f32; wild::SOURCES]>,
     /// Each parcel's column and row.
     at: Vec<(u32, u32)>,
+    /// The parcels next to each.
+    around: Vec<Around>,
     /// How well each parcel's grass stands, next to ground never grazed.
     pub grass: Vec<f32>,
     /// Waste piled up on each parcel, in person-months (see `disease`).
@@ -429,6 +462,12 @@ pub struct Land {
     /// How well trodden each parcel is, 0 to `MOST_ROAD`: from `TRACK` there is a
     /// track across it, and from `ROAD` a road (see `trade`).
     pub road: Vec<f32>,
+    /// How far each parcel is paved with stone, and how far there is an aqueduct to it, 0 to
+    /// 1 (see `civic`).
+    pub paved: Vec<f32>,
+    pub aqueduct: Vec<f32>,
+    /// How far there is a wall of stone round each camp, 0 to 1 (see `sieges`).
+    pub wall: Vec<f32>,
     /// How dangerous travellers hold each parcel to be, 0 to 1, for those lately
     /// robbed there (see `bandits`).
     pub risk: Vec<f32>,
@@ -473,6 +512,7 @@ impl Land {
             river_edge: vec![0; n],
             bridge_edge: vec![0; n],
             parcel_capacity: capacity / dry.max(1) as f32,
+            room: 1.0,
             fertility: Fertility::new(Vec::new(), Vec::new(), Vec::new(), Vec::new()),
             weather: vec![1.0; n],
             river_low: vec![0.0; n],
@@ -498,6 +538,7 @@ impl Land {
             grazed: vec![0.0; n],
             crowded_out: vec![[0.0; wild::SOURCES]; n],
             at: (0..n).map(|c| ((c % side) as u32, (c / side) as u32)).collect(),
+            around: (0..n).map(|c| if hex { hex_neighbours(side, c) } else { square_neighbours(side, c) }).collect(),
             grass: vec![1.0; n],
             filth: vec![0.0; n],
             sanitation: vec![0.0; n],
@@ -509,6 +550,9 @@ impl Land {
             milled: vec![false; n],
             mill_kept: vec![false; n],
             road: vec![0.0; n],
+            paved: vec![0.0; n],
+            aqueduct: vec![0.0; n],
+            wall: vec![0.0; n],
             risk: vec![0.0; n],
             owner: vec![NO_OWNER; n],
         };
@@ -789,9 +833,15 @@ impl Land {
         self.wild.as_ref().map_or(1.0, |w| w.lush[c])
     }
 
+    /// Fields that take so much less room and bring in so much more.
+    pub(crate) fn intensify(&mut self, (room, brings): (f32, f32)) {
+        self.room = room;
+        self.fertility.bring(brings);
+    }
+
     /// Wild food lost to a cleared plot, as people fed.
     pub fn wild_per_plot(&self) -> f32 {
-        if self.hex { farm::WILD_PER_PLOT * HEX_PER_PLOT } else { farm::WILD_PER_PLOT }
+        self.room * if self.hex { farm::WILD_PER_PLOT * HEX_PER_PLOT } else { farm::WILD_PER_PLOT }
     }
 
     /// Most of a parcel that can be cleared.
@@ -1021,25 +1071,7 @@ impl Land {
     /// The adjacent parcels, the sea included: 4 squares or 6 hexes, fewer at the
     /// edges.
     pub fn neighbours(&self, c: usize) -> Around {
-        if self.hex {
-            return hex_neighbours(self.side, c);
-        }
-        let (x, y, s) = (c % self.side, c / self.side, self.side);
-        let mut out = Around::default();
-        let mut push = |c: usize| out.push(c);
-        if x > 0 {
-            push(c - 1);
-        }
-        if x + 1 < s {
-            push(c + 1);
-        }
-        if y > 0 {
-            push(c - s);
-        }
-        if y + 1 < s {
-            push(c + s);
-        }
-        out
+        self.around[c]
     }
 
     /// How many people a parcel's wild food feeds this year: what is left of it
@@ -1092,6 +1124,10 @@ impl Land {
             for v in values.iter_mut().filter(|v| **v > 0.0) {
                 *v = if *v * left < FAINT { 0.0 } else { *v * left };
             }
+        }
+        // Nothing grows between the stones.
+        for (road, &paved) in self.road.iter_mut().zip(&self.paved).filter(|x| *x.1 > 0.0) {
+            *road = road.max(paved);
         }
     }
 

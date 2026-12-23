@@ -17,6 +17,10 @@
 //! rolls of their own, are no likelier for it: each is as likely as if it were
 //! picked from among everything there is to work out.
 
+use crate::market;
+use crate::arms;
+use crate::letters;
+use crate::civic;
 use crate::ships;
 use crate::cloth;
 use crate::better_farming;
@@ -34,7 +38,7 @@ use crate::land::Outfit;
 use crate::marriage;
 use crate::mining;
 use crate::sim::{Sim, SimId, ages};
-use crate::social;
+use crate::social::{self, Clients};
 use crate::specialists::{self, Role};
 use crate::steel;
 use crate::taverns;
@@ -101,6 +105,21 @@ pub enum Tech {
     Dyeing,
     Sailing,
     Shipbuilding,
+    /// Ovens hotter than any hearth, and the brick that comes out of them (see `civic`).
+    Kilns,
+    Weights,
+    WrittenLaw,
+    /// A letter for every sound, and few enough of them to learn in a winter.
+    Alphabet,
+    Bureaucracy,
+    PavedRoads,
+    Aqueducts,
+    /// A short bow of wood, horn and sinew (see `arms`).
+    CompositeBow,
+    BronzeArmor,
+    /// Riders with bits and saddles, who hold together in a charge.
+    Cavalry,
+    Siegecraft,
 }
 
 /// A physical thing made with a craft, held and used one at a time.
@@ -132,10 +151,14 @@ pub enum Artifact {
     BronzeTools,
     IronTools,
     SteelTools,
+    /// Better than a plain bow, and armor of metal (see `arms`).
+    CompositeBow,
+    BronzeArmor,
+    Mail,
 }
 
 impl Artifact {
-    pub const COUNT: usize = 17;
+    pub const COUNT: usize = 20;
     pub const ALL: [Artifact; Artifact::COUNT] = [
         Artifact::SpearThrower,
         Artifact::Bow,
@@ -154,6 +177,9 @@ impl Artifact {
         Artifact::BronzeTools,
         Artifact::IronTools,
         Artifact::SteelTools,
+        Artifact::CompositeBow,
+        Artifact::BronzeArmor,
+        Artifact::Mail,
     ];
 
     pub fn name(self) -> &'static str {
@@ -175,6 +201,9 @@ impl Artifact {
             Artifact::BronzeTools => "bronze tools",
             Artifact::IronTools => "iron tools",
             Artifact::SteelTools => "steel tools",
+            Artifact::CompositeBow => "composite bows",
+            Artifact::BronzeArmor => "suits of bronze armor",
+            Artifact::Mail => "coats of mail",
         }
     }
 
@@ -195,6 +224,9 @@ impl Artifact {
             Artifact::CopperWeapon => Tech::Copperworking,
             Artifact::Chariot => Tech::Chariotry,
             Artifact::SteelWeapon => Tech::Steelworking,
+            Artifact::CompositeBow => Tech::CompositeBow,
+            // Whoever fits plates to a body can fit rings, if somebody draws the wire.
+            Artifact::BronzeArmor | Artifact::Mail => Tech::BronzeArmor,
             Artifact::CopperTools | Artifact::BronzeTools | Artifact::IronTools | Artifact::SteelTools => tools::tier(self).expect("a tool").tech,
         }
     }
@@ -208,6 +240,8 @@ impl Artifact {
             Artifact::GrindingStone => 1.06,
             Artifact::Clothing | Artifact::Woollens | Artifact::Shield | Artifact::Armor | Artifact::CopperWeapon | Artifact::BronzeWeapon | Artifact::IronWeapon | Artifact::Chariot | Artifact::SteelWeapon => 1.0,
             Artifact::CopperTools | Artifact::BronzeTools | Artifact::IronTools | Artifact::SteelTools => 1.0,
+            // It hunts as well as any (see `in_hand`).
+            Artifact::CompositeBow | Artifact::BronzeArmor | Artifact::Mail => 1.0,
         }
     }
 
@@ -222,6 +256,9 @@ impl Artifact {
             Artifact::CopperWeapon => 1.3,
             Artifact::BronzeWeapon => 1.5,
             Artifact::IronWeapon | Artifact::SteelWeapon => 1.75,
+            Artifact::CompositeBow => arms::BOW,
+            Artifact::BronzeArmor => arms::PLATE,
+            Artifact::Mail => arms::MAIL,
             _ => 1.0,
         }
     }
@@ -235,7 +272,9 @@ impl Artifact {
             Artifact::Shield | Artifact::Armor | Artifact::Chariot => 1.0 / 120.0,
             Artifact::BronzeWeapon | Artifact::IronWeapon => 1.0 / 180.0,
             Artifact::CopperWeapon => 1.0 / 96.0,
-            Artifact::SteelWeapon => 1.0 / 240.0,
+            Artifact::SteelWeapon | Artifact::BronzeArmor => 1.0 / 240.0,
+            Artifact::CompositeBow => 1.0 / 120.0,
+            Artifact::Mail => 1.0 / 150.0,
             a if a.is_tool() => tools::tier(a).map_or(0.0, |t| 1.0 / t.lasts),
             _ => 1.0 / 72.0,
         }
@@ -254,7 +293,7 @@ impl Artifact {
     /// to build, and metal tools go the same way; ordinary tools are built in a
     /// single crafting month.
     pub fn is_heavy(self) -> bool {
-        matches!(self, Artifact::Shield | Artifact::Armor | Artifact::Chariot) || self.is_metal() || self.is_tool()
+        matches!(self, Artifact::Shield | Artifact::Armor | Artifact::Chariot | Artifact::CompositeBow | Artifact::BronzeArmor | Artifact::Mail) || self.is_metal() || self.is_tool()
     }
 
     /// Weapons that only a smith can forge, and anyone can wield.
@@ -270,12 +309,12 @@ impl Artifact {
     /// Whether it takes someone who has mastered a craft of the few, and so is only
     /// worth asking for where there is one.
     pub fn takes_master(self) -> bool {
-        self.is_metal() || self == Artifact::Chariot || self.is_tool()
+        matches!(self, Artifact::Chariot | Artifact::CompositeBow | Artifact::BronzeArmor | Artifact::Mail) || self.is_metal() || self.is_tool()
     }
 
     /// Whether metal goes into it where metal takes ore (see `mining`).
     pub fn takes_ore(self) -> bool {
-        self.takes_master()
+        self.takes_master() && self != Artifact::CompositeBow
     }
 
     /// Months of full-time free work required to build a heavy artifact.
@@ -289,6 +328,9 @@ impl Artifact {
             Artifact::IronWeapon => 5.0,
             Artifact::Chariot => 6.0,
             Artifact::SteelWeapon => 3.0,
+            Artifact::CompositeBow => 4.0,
+            Artifact::BronzeArmor => 8.0,
+            Artifact::Mail => 5.0,
             _ => tools::tier(self).map_or(0.0, |t| t.work),
         }
     }
@@ -304,6 +346,9 @@ impl Artifact {
             Artifact::IronWeapon => 1.9,
             Artifact::Chariot => 2.0,
             Artifact::SteelWeapon => 1.2,
+            Artifact::CompositeBow => 1.2,
+            Artifact::BronzeArmor => 2.6,
+            Artifact::Mail => 1.6,
             _ => tools::tier(self).map_or(0.0, |t| t.food),
         }
     }
@@ -328,8 +373,23 @@ pub fn lacks(world: &World, goods: &[u8; Artifact::COUNT], artifact: Artifact) -
 /// Weapons, or tools, that make another one useless to whoever holds them: those of
 /// every metal above it (see `steel::ladder` and `tools::TIERS`).
 fn better(world: &World, artifact: Artifact) -> &'static [Artifact] {
+    match artifact {
+        Artifact::Bow => return &[Artifact::CompositeBow],
+        Artifact::Armor => return &[Artifact::Mail, Artifact::BronzeArmor],
+        Artifact::Mail => return &[Artifact::BronzeArmor],
+        _ => {}
+    }
     let ladder = steel::ladder(world);
     ladder.iter().position(|&a| a == artifact).map_or_else(|| tools::better(artifact), |place| &ladder[place + 1..])
+}
+
+/// The things that leave whoever has them with no use for one of these, itself among them, by bit.
+pub(crate) fn instead(world: &World, artifact: Artifact) -> u32 {
+    let does = match artifact {
+        Artifact::Clothing => &[Artifact::Woollens],
+        a => better(world, a),
+    };
+    does.iter().fold(1 << artifact as usize, |all, &b| all | 1 << b as usize)
 }
 
 /// Whether someone has no use for one of these because of something better: a
@@ -342,7 +402,17 @@ pub fn superseded(world: &World, goods: &[u8; Artifact::COUNT], artifact: Artifa
 /// whoever holds it, however little they know of smelting. Everything else
 /// takes knowing the craft, but for a chariot, which takes knowing horses.
 pub fn can_use(k: Knowledge, artifact: Artifact) -> bool {
-    artifact.is_metal() || artifact.is_tool() || knows(k, if artifact == Artifact::Chariot { Tech::Horsemanship } else { artifact.tech() })
+    let takes = match artifact {
+        Artifact::Chariot => Tech::Horsemanship,
+        Artifact::CompositeBow => Tech::Bow,
+        a => a.tech(),
+    };
+    artifact.is_metal() || artifact.is_tool() || matches!(artifact, Artifact::BronzeArmor | Artifact::Mail) || knows(k, takes)
+}
+
+/// Whether someone has a tool to find food with, or something that does as well.
+fn in_hand(goods: &[u8; Artifact::COUNT], artifact: Artifact) -> bool {
+    has(goods, artifact) || artifact == Artifact::Bow && has(goods, Artifact::CompositeBow)
 }
 
 /// What clothes leave of the food a body burns.
@@ -360,7 +430,7 @@ pub fn warmth(goods: &[u8; Artifact::COUNT]) -> f32 {
 pub type Knowledge = u64;
 
 impl Tech {
-    pub const COUNT: usize = 42;
+    pub const COUNT: usize = 53;
     pub const ALL: [Tech; Tech::COUNT] = [
         Tech::Cordage,
         Tech::SpearThrower,
@@ -404,6 +474,17 @@ impl Tech {
         Tech::Dyeing,
         Tech::Sailing,
         Tech::Shipbuilding,
+        Tech::Kilns,
+        Tech::Weights,
+        Tech::WrittenLaw,
+        Tech::Alphabet,
+        Tech::Bureaucracy,
+        Tech::PavedRoads,
+        Tech::Aqueducts,
+        Tech::CompositeBow,
+        Tech::BronzeArmor,
+        Tech::Cavalry,
+        Tech::Siegecraft,
     ];
 
     pub fn name(self) -> &'static str {
@@ -450,6 +531,17 @@ impl Tech {
             Tech::Dyeing => "dyeing",
             Tech::Sailing => "sailing",
             Tech::Shipbuilding => "shipbuilding",
+            Tech::Kilns => "kilns",
+            Tech::Weights => "weights and measures",
+            Tech::WrittenLaw => "written law",
+            Tech::Alphabet => "the alphabet",
+            Tech::Bureaucracy => "bureaucracy",
+            Tech::PavedRoads => "paved roads",
+            Tech::Aqueducts => "aqueducts",
+            Tech::CompositeBow => "composite bow",
+            Tech::BronzeArmor => "bronze armor",
+            Tech::Cavalry => "cavalry",
+            Tech::Siegecraft => "siegecraft",
         }
     }
 
@@ -490,6 +582,17 @@ impl Tech {
             Tech::Dyeing => &[Tech::Weaving, Tech::Pottery],
             Tech::Sailing => &[Tech::Boats, Tech::Weaving],
             Tech::Shipbuilding => &[Tech::Sailing, Tech::Wheel],
+            Tech::Kilns => &[Tech::Pottery, Tech::Fire],
+            Tech::Weights => &[Tech::Granary],
+            Tech::WrittenLaw | Tech::Alphabet => &[Tech::Writing],
+            Tech::Bureaucracy => &[Tech::WrittenLaw, Tech::Weights],
+            Tech::PavedRoads => &[Tech::Masonry],
+            Tech::Aqueducts => &[Tech::Masonry, Tech::Sanitation],
+            Tech::CompositeBow => &[Tech::Bow, Tech::Husbandry],
+            Tech::BronzeArmor => &[Tech::Armor, Tech::BronzeWeapon],
+            // Somebody else may be the smith (see `arms::use_for`).
+            Tech::Cavalry => &[Tech::Horsemanship],
+            Tech::Siegecraft => &[Tech::Masonry, Tech::Wheel],
             _ => &[],
         }
     }
@@ -511,11 +614,11 @@ impl Tech {
             Tech::Chariotry => 0.8,
             Tech::Pottery | Tech::Brewing | Tech::Dairying | Tech::Weaving => 1.2,
             Tech::Bow | Tech::Fortification | Tech::Coinage | Tech::Copperworking => 1.0,
-            Tech::Sanitation | Tech::Irrigation | Tech::Wheel | Tech::Masonry | Tech::Sailing => 0.8,
+            Tech::Sanitation | Tech::Irrigation | Tech::Wheel | Tech::Masonry | Tech::Sailing | Tech::Kilns | Tech::Weights => 0.8,
             Tech::Writing => 0.7,
-            Tech::Plow | Tech::Calendar | Tech::Physic | Tech::WaterMill | Tech::CropRotation | Tech::Dyeing | Tech::Shipbuilding => 0.6,
-            Tech::Cultivation | Tech::Husbandry | Tech::Armor => 0.5,
-            Tech::Ironworking | Tech::HeavyPlow => 0.4,
+            Tech::Plow | Tech::Calendar | Tech::Physic | Tech::WaterMill | Tech::CropRotation | Tech::Dyeing | Tech::Shipbuilding | Tech::WrittenLaw => 0.6,
+            Tech::Cultivation | Tech::Husbandry | Tech::Armor | Tech::CompositeBow => 0.5,
+            Tech::Ironworking | Tech::HeavyPlow | Tech::Alphabet | Tech::Bureaucracy | Tech::PavedRoads | Tech::Aqueducts | Tech::BronzeArmor | Tech::Cavalry | Tech::Siegecraft => 0.4,
             Tech::Steelworking => 0.3,
             Tech::BronzeWeapon => 0.15,
         }
@@ -546,11 +649,23 @@ impl Tech {
     /// letters and what is built on them, metal, and building in stone.
     pub fn is_learned(self) -> bool {
         matches!(self, Tech::Writing | Tech::Calendar | Tech::Physic | Tech::BronzeWeapon | Tech::Ironworking | Tech::Masonry | Tech::Copperworking | Tech::Chariotry | Tech::Steelworking | Tech::HeavyPlow)
+            || self.is_civic() && !matches!(self, Tech::Kilns | Tech::Weights)
+            || self.is_arms()
+    }
+
+    /// Whether it is one of the later ways to fight (see `arms`).
+    pub fn is_arms(self) -> bool {
+        arms::TECHS.contains(&self)
+    }
+
+    /// Whether it is one of those that towns and states are built with (see `civic`).
+    pub fn is_civic(self) -> bool {
+        civic::TECHS.contains(&self)
     }
 
     /// Whether this belongs to horses and is left out when `--no-horses` is set.
     pub fn needs_horses(self) -> bool {
-        matches!(self, Tech::Horsemanship | Tech::Chariotry)
+        matches!(self, Tech::Horsemanship | Tech::Chariotry | Tech::Cavalry)
     }
 
     /// The age it belongs to (see `eras`): never an earlier one than anything it builds on.
@@ -558,9 +673,9 @@ impl Tech {
         match self {
             Tech::Cordage | Tech::SpearThrower | Tech::Bow | Tech::Nets | Tech::Fire | Tech::Smoking | Tech::Herbalism | Tech::Clothing | Tech::GrindingStone | Tech::Boats => Era::Stone,
             Tech::Cultivation | Tech::Granary | Tech::Husbandry | Tech::Pottery | Tech::Fortification | Tech::Shield | Tech::Armor | Tech::Saltmaking | Tech::Brewing | Tech::Dairying | Tech::Weaving => Era::Neolithic,
-            Tech::Copperworking | Tech::Wheel | Tech::Plow | Tech::Irrigation | Tech::Masonry | Tech::Sanitation | Tech::Horsemanship | Tech::Writing | Tech::Sailing => Era::Copper,
-            Tech::BronzeWeapon | Tech::Calendar | Tech::Physic | Tech::Chariotry | Tech::Coinage | Tech::CropRotation | Tech::Dyeing | Tech::Shipbuilding => Era::Bronze,
-            Tech::Ironworking | Tech::WaterMill | Tech::Steelworking | Tech::HeavyPlow => Era::Iron,
+            Tech::Copperworking | Tech::Wheel | Tech::Plow | Tech::Irrigation | Tech::Masonry | Tech::Sanitation | Tech::Horsemanship | Tech::Writing | Tech::Sailing | Tech::Kilns | Tech::Weights => Era::Copper,
+            Tech::BronzeWeapon | Tech::Calendar | Tech::Physic | Tech::Chariotry | Tech::Coinage | Tech::CropRotation | Tech::Dyeing | Tech::Shipbuilding | Tech::WrittenLaw | Tech::CompositeBow | Tech::BronzeArmor => Era::Bronze,
+            Tech::Ironworking | Tech::WaterMill | Tech::Steelworking | Tech::HeavyPlow | Tech::Alphabet | Tech::Bureaucracy | Tech::PavedRoads | Tech::Aqueducts | Tech::Cavalry | Tech::Siegecraft => Era::Iron,
         }
     }
 
@@ -622,14 +737,19 @@ pub fn any_masters(world: &World, people: &[SimId], t: Tech) -> bool {
 /// knows: one of its own `adults` or, where the learned serve everyone, anyone's
 /// in the tribe.
 pub fn guided(world: &World, adults: &[SimId], t: Tech) -> bool {
-    any_masters(world, adults, t) || world.cfg.castes && any_masters(world, &world.tribe.members, t)
+    any_masters(world, adults, t) || world.cfg.castes && tribe_masters(world, t)
+}
+
+/// The same as `any_masters` for the whole of the active tribe.
+pub fn tribe_masters(world: &World, t: Tech) -> bool {
+    world.cfg.advanced_tech && knows(world.lore(), t)
 }
 
 /// How fast someone in the active tribe gets on with walls, monuments and
 /// drains, next to one who is no mason and has none to direct the work: with the
 /// tools they have at hand.
 pub fn mason_pace(world: &World, id: SimId) -> f32 {
-    let directed = || world.cfg.castes && any_masters(world, &world.tribe.members, Tech::Masonry);
+    let directed = || world.cfg.castes && tribe_masters(world, Tech::Masonry);
     let skilled = if masters(world, world.sim(id), Tech::Masonry) || directed() { MASON_PACE } else { 1.0 };
     skilled * tools::at_hand(world, id).builds
 }
@@ -655,7 +775,7 @@ pub fn forage_bonus(k: Knowledge, goods: &[u8; Artifact::COUNT]) -> f32 {
     cordage
         * Artifact::ALL
             .iter()
-            .filter(|&&a| knows(k, a.tech()) && has(goods, a))
+            .filter(|&&a| knows(k, a.tech()) && in_hand(goods, a))
             .map(|&a| a.forage())
             .product::<f32>()
 }
@@ -670,7 +790,7 @@ pub fn source_bonus(k: Knowledge, goods: &[u8; Artifact::COUNT], source: usize) 
         wild::SMALL => &[Artifact::Nets],
         _ => &[Artifact::GrindingStone],
     };
-    let held = tools.iter().filter(|&&a| knows(k, a.tech()) && has(goods, a));
+    let held = tools.iter().filter(|&&a| knows(k, a.tech()) && in_hand(goods, a));
     held.fold(snares, |b, a| b * (1.0 + 2.0 * (a.forage() - 1.0)))
 }
 
@@ -678,8 +798,19 @@ pub fn source_bonus(k: Knowledge, goods: &[u8; Artifact::COUNT], source: usize) 
 /// Nobody fights with weapons of two metals at once.
 pub fn combat_bonus(world: &World, k: Knowledge, goods: &[u8; Artifact::COUNT]) -> f32 {
     // The rest are no use in a fight.
-    const ARMS: [Artifact; 8] =
-        [Artifact::SpearThrower, Artifact::Bow, Artifact::Shield, Artifact::Armor, Artifact::CopperWeapon, Artifact::BronzeWeapon, Artifact::IronWeapon, Artifact::SteelWeapon];
+    const ARMS: [Artifact; 11] = [
+        Artifact::SpearThrower,
+        Artifact::Bow,
+        Artifact::Shield,
+        Artifact::Armor,
+        Artifact::CopperWeapon,
+        Artifact::BronzeWeapon,
+        Artifact::IronWeapon,
+        Artifact::SteelWeapon,
+        Artifact::CompositeBow,
+        Artifact::BronzeArmor,
+        Artifact::Mail,
+    ];
     ARMS.iter()
         .filter(|&&a| has(goods, a) && can_use(k, a) && !superseded(world, goods, a, |_| false))
         .map(|&a| a.combat(world))
@@ -866,7 +997,7 @@ fn build(world: &mut World, maker: SimId, recipient: SimId, artifact: Artifact) 
 /// What a commissioner wants most: a garment for an unclothed child if they
 /// cannot sew, then a missing tool of their own, then one for a client who
 /// knows how to use it.
-fn commission_want(world: &World, payer: SimId) -> Option<(SimId, Artifact)> {
+fn commission_want(world: &World, payer: SimId, followers: &Clients) -> Option<(SimId, Artifact)> {
     let s = world.sim(payer);
     if !knows(s.knows, Tech::Clothing)
         && let Some(child) = unclothed(world, s)
@@ -876,9 +1007,9 @@ fn commission_want(world: &World, payer: SimId) -> Option<(SimId, Artifact)> {
     if let Some(artifact) = Artifact::ALL.into_iter().find(|&a| !a.is_heavy() && knows(s.knows, a.tech()) && lacks(world, &s.goods, a)) {
         return Some((payer, artifact));
     }
-    world.tribe.members.iter().copied().find_map(|client| {
+    followers.of(payer).find_map(|client| {
         let c = world.sim(client);
-        if c.patron != Some(payer) || !c.alive || !c.is_adult() {
+        if !c.alive || !c.is_adult() {
             return None;
         }
         Artifact::ALL
@@ -892,7 +1023,7 @@ fn commission_want(world: &World, payer: SimId) -> Option<(SimId, Artifact)> {
 /// the nearest of equals.
 /// Searching never draws, so a failed search cannot change the run's randomness.
 /// `offered` is what anyone in the tribe can still make for others this month.
-fn commission_builder(world: &World, payer: SimId, recipient: SimId, artifact: Artifact, offered: Knowledge) -> Option<SimId> {
+fn commission_builder(world: &World, payer: SimId, recipient: SimId, artifact: Artifact, offered: Knowledge, followers: &Clients) -> Option<SimId> {
     let craft = cloth::craft(world, artifact);
     if !knows(offered, craft) {
         return None;
@@ -908,7 +1039,7 @@ fn commission_builder(world: &World, payer: SimId, recipient: SimId, artifact: A
             && world.tribe.members.contains(&id)
             && (artifact != Artifact::Woollens || wool_keeper(world, id).is_some())
     };
-    skills::best(world, craftsmen(world, s).filter(|&id| qualifies(id)), skills::CRAFTING)
+    craftsman(world, s, followers, qualifies)
 }
 
 /// Whether someone could take on something for someone else this month. Smiths
@@ -917,18 +1048,20 @@ fn makes_for_others(s: &Sim) -> bool {
     s.alive && s.is_adult() && !s.tinkering && !specialists::is_smith(s)
 }
 
-/// Whom someone would turn to for something made, nearest first: their
-/// patron, clients, parents and children, and where skill counts anyone who
+/// The best at crafts of those someone would turn to for something made, and the nearest of
+/// equals: their patron, clients, parents and children, and where skill counts anyone who
 /// follows the same patron.
-pub fn craftsmen<'a>(world: &'a World, s: &'a Sim) -> impl Iterator<Item = SimId> + 'a {
-    let members = || world.tribe.members.iter().copied();
-    let fellows = members().filter(|&id| world.cfg.skills && s.patron.is_some() && world.sim(id).patron == s.patron);
-    s.patron
-        .into_iter()
-        .chain(members().filter(|&id| world.sim(id).patron == Some(s.id)))
-        .chain([s.mother, s.father].into_iter().flatten())
-        .chain(members().filter(|id| s.children.contains(id)))
-        .chain(fellows)
+pub(crate) fn craftsman(world: &World, s: &Sim, followers: &Clients, qualifies: impl Fn(SimId) -> bool) -> Option<SimId> {
+    let children: Vec<SimId> = s.children.iter().copied().filter(|&id| qualifies(id)).collect();
+    let children: Vec<SimId> = match children[..] {
+        [] => Vec::new(),
+        // The first of them among the members.
+        _ => world.tribe.members.iter().copied().filter(|id| children.contains(id)).collect(),
+    };
+    let fellows = s.patron.filter(|_| world.cfg.skills).into_iter().flat_map(|p| followers.of(p));
+    let near = s.patron.into_iter().chain(followers.of(s.id)).chain([s.mother, s.father].into_iter().flatten());
+    let able = near.filter(|&id| qualifies(id)).chain(children).chain(fellows.filter(|&id| qualifies(id)));
+    skills::best(world, able, skills::CRAFTING)
 }
 
 /// A commission agreed after the roll: the payer spends food, the craftsman
@@ -961,6 +1094,7 @@ fn commission_stage(world: &mut World) {
     let month = world.month;
     let members = world.tribe.members.clone();
     // Nobody learns anything here, and craftsmen only get busier.
+    let followers = Clients::of_tribe(world);
     let offered = members.iter().map(|&id| world.sim(id)).filter(|s| makes_for_others(s)).fold(0, |k, s| k | s.knows);
     for payer in members {
         let s = world.sim(payer);
@@ -968,9 +1102,9 @@ fn commission_stage(world: &mut World) {
         if !s.alive || !s.is_adult() || s.is_bound(month) || s.store < COMMISSION_PRICE {
             continue;
         }
-        let hire = |(recipient, artifact)| commission_builder(world, payer, recipient, artifact, offered).map(|b| (b, recipient, artifact));
+        let hire = |(recipient, artifact)| commission_builder(world, payer, recipient, artifact, offered, &followers).map(|b| (b, recipient, artifact));
         let warm = has(&s.goods, Artifact::Woollens);
-        let deal = commission_want(world, payer).and_then(hire).or_else(|| if warm { None } else { hire((payer, Artifact::Woollens)) });
+        let deal = commission_want(world, payer, &followers).and_then(hire).or_else(|| if warm { None } else { hire((payer, Artifact::Woollens)) });
         let Some((builder, recipient, artifact)) = deal else { continue };
         if world.rng.gen_bool(COMMISSION_RATE) {
             commission(world, payer, builder, recipient, artifact);
@@ -1085,7 +1219,7 @@ fn tinker_chance(world: &World, inventiveness: f64) -> f64 {
 
 /// The same for someone in particular: people who live among many others tinker more.
 fn tinker_chance_of(world: &World, id: SimId, inventiveness: f64) -> f64 {
-    (tinker_chance(world, inventiveness) * urban::boost(world, world.sim(id).camp) * imitation::original(world, world.sim(id))).min(1.0)
+    (tinker_chance(world, inventiveness) * urban::boost(world, world.sim(id).camp) * imitation::original(world, world.sim(id)) * letters::well_read(world, world.sim(id).camp)).min(1.0)
 }
 
 /// Monthly chance to craft when a knower lacks a product, scaled by zeal.
@@ -1145,17 +1279,20 @@ pub fn sails(world: &World, tribe: &Tribe) -> bool {
     if !world.cfg.terrain {
         return false;
     }
-    let (mut adults, mut sailors) = (0, 0);
-    for s in world.tribe_population(tribe).filter(|s| s.is_adult()) {
-        adults += 1;
-        sailors += knows(s.knows, Tech::Boats) as usize;
-    }
-    sailors >= CREW && sailors as f32 >= SAILORS * adults as f32
+    let count = || {
+        let (mut adults, mut sailors) = (0, 0);
+        for s in world.tribe_population(tribe).filter(|s| s.is_adult()) {
+            adults += 1;
+            sailors += knows(s.knows, Tech::Boats) as usize;
+        }
+        sailors >= CREW && sailors as f32 >= SAILORS * adults as f32
+    };
+    if std::ptr::eq(tribe, &*world.tribe) { world.kept.ours(world, |x| &mut x.sails, count) } else { count() }
 }
 
 /// The same for the tribe at a place in `World::tribes`.
 pub fn has_boats(world: &World, tribe_idx: usize) -> bool {
-    sails(world, &world.tribes[tribe_idx])
+    world.kept.tribe(world, tribe_idx, |x| &mut x.sails, || sails(world, &world.tribes[tribe_idx]))
 }
 
 /// Whether enough of a tribe's grown-ups have warm clothes for the mountains.
@@ -1196,9 +1333,8 @@ fn sponsorship(world: &mut World, id: SimId) -> Option<SimId> {
 
 /// Someone works out a technique for themself.
 pub(crate) fn invent(world: &mut World, id: SimId, t: Tech) {
-    let sim = world.sim_mut(id);
-    sim.knows |= t.bit();
-    sim.prestige += INVENT_PRESTIGE;
+    world.learn(id, t.bit());
+    world.sim_mut(id).prestige += INVENT_PRESTIGE;
     world.stats.inventions[t as usize] += 1;
     let first_anywhere = world.stats.first_invented[t as usize].is_none();
     let who = world.sim(id).name.clone();
@@ -1316,7 +1452,7 @@ pub(crate) fn use_for_coins(world: &World, members: &[SimId]) -> f64 {
     let known = members.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult()).fold(0, |k, s| k | s.knows);
     let letters = if knows(known, Tech::Writing) { COINS_WITH_LETTERS } else { 1.0 };
     let metal = if [Tech::BronzeWeapon, Tech::Ironworking, Tech::Copperworking].iter().any(|&t| knows(known, t)) { COINS_WITH_METAL } else { 1.0 };
-    markets as f64 * letters * metal * mining::coin_metal(world)
+    markets as f64 * letters * metal * mining::coin_metal(world) * civic::by_weight(world)
 }
 
 /// Where people come to market, someone may think of paying with pieces of metal
@@ -1430,7 +1566,7 @@ pub(crate) fn work_out_metals(world: &mut World, members: &[SimId]) {
             let mind = 0.5 * (inv + (s.t(Trait::Intelligence) / 100.0) as f64);
             // Steel comes to those with the best hands for iron.
             let hands = if t == Tech::Steelworking { skills::effect(s, skills::CRAFTING) as f64 } else { 1.0 };
-            let chance = tinker_chance_of(world, id, inv) * chance_of(world, mind, t) * use_for_it * hands;
+            let chance = tinker_chance_of(world, id, inv) * chance_of(world, mind, t) * use_for_it * hands * civic::hot_fire(world);
             if !world.mining_rng.gen_bool(chance.min(1.0)) {
                 continue;
             }
@@ -1535,6 +1671,8 @@ pub fn tech_stage(world: &mut World) {
                 && ((world.cfg.depletion && world.cfg.fire) || t != Tech::Fire)
                 // Worked out by their own rolls, below.
                 && !matches!(t, Tech::Husbandry | Tech::Writing | Tech::Sanitation | Tech::Coinage | Tech::Copperworking | Tech::Saltmaking | Tech::Steelworking | Tech::Brewing | Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow | Tech::Weaving | Tech::Dyeing | Tech::Sailing | Tech::Shipbuilding)
+                && !t.is_civic()
+                && !t.is_arms()
                 && !t.needs_horses()
                 && !(mines && t == Tech::BronzeWeapon)
                 && !t.is_advanced()
@@ -1630,6 +1768,16 @@ pub fn tech_stage(world: &mut World) {
     if ships::on(world) {
         for t in [Tech::Sailing, Tech::Shipbuilding] {
             work_out_for_use(world, &members, t, ships::use_for, |w| &mut w.ships_rng);
+        }
+    }
+    if civic::on(world) {
+        for t in civic::TECHS {
+            work_out_for_use(world, &members, t, civic::use_for, |w| &mut w.civic_rng);
+        }
+    }
+    if arms::on(world) {
+        for t in arms::TECHS {
+            work_out_for_use(world, &members, t, arms::use_for, |w| &mut w.arms_rng);
         }
     }
 
@@ -1737,15 +1885,21 @@ fn caste_target(world: &World, tribe: &Tribe, t: Tech) -> usize {
     let work = match t {
         Tech::Writing => {
             let (titled, _) = writing::estate(world, tribe);
-            serving(Role::Scribe) + serving(Role::Priest) + titled / PLOTS_A_CLERK + trade::markets_of(world, tribe) / MARKETS_A_CLERK
+            serving(Role::Scribe) + serving(Role::Priest) + titled / PLOTS_A_CLERK + trade::markets_of(world, tribe) / MARKETS_A_CLERK + civic::readers(tribe, adults)
         }
         Tech::Copperworking | Tech::BronzeWeapon | Tech::Ironworking | Tech::Chariotry | Tech::Steelworking | Tech::HeavyPlow => serving(Role::Smith),
-        Tech::Masonry => urban::settlements_on(world, &tribe.cells),
+        Tech::Masonry | Tech::PavedRoads | Tech::Aqueducts => urban::settlements_on(world, &tribe.cells),
+        Tech::WrittenLaw | Tech::Bureaucracy => serving(Role::Scribe) + serving(Role::Priest),
+        Tech::Alphabet => serving(Role::Scribe) + serving(Role::Priest) + civic::readers(tribe, adults),
         Tech::Physic => serving(Role::Priest) + adults / PATIENTS,
+        _ if t.is_arms() => arms::trade(world, tribe, t),
         Tech::Calendar => serving(Role::Priest) + serving(Role::Scribe),
         _ => 0,
     };
-    let most = if t == Tech::Writing { (LETTERED_SHARE * adults as f32).round() as usize } else { adults };
+    // More where its wares are dear.
+    let work = ((((CASTE_LEAST + work) as f32) * market::drawn_to(world, &tribe.members, t)).round() as usize).saturating_sub(CASTE_LEAST);
+    let lettered = if tribe.arts.alphabet { civic::LETTERED } else { LETTERED_SHARE };
+    let most = if matches!(t, Tech::Writing | Tech::Alphabet) { (lettered * adults as f32).round() as usize } else { adults };
     // An order sees to it that what its people know has one more to know it.
     let work = work + guilds::kept_by_order(world, tribe, t) as usize;
     (CASTE_LEAST + work).min(most.max(CASTE_LEAST)).min(adults)
@@ -1794,8 +1948,9 @@ fn apprentice_stage(world: &mut World) {
             }
             let Some(learner) = apprentice(world, &members, master, t) else { continue };
             let aptitude = 0.35 + 0.55 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0;
-            if world.caste_rng.gen_bool(aptitude) {
-                world.sim_mut(learner).knows |= t.bit();
+            let aptitude = if t == Tech::Writing { (aptitude * civic::abc(world)).min(1.0) } else { aptitude };
+            if world.caste_rng.gen_bool((aptitude * letters::by_the_book(world, t)).min(1.0)) {
+                world.learn(learner, t.bit());
                 world.sim_mut(master).prestige += TEACH_PRESTIGE;
                 world.stats.apprenticeships += 1;
                 all += 1;
@@ -1854,7 +2009,8 @@ fn of_the_elite(world: &World, members: &[SimId], chief: Option<SimId>, id: SimI
 /// Whether someone already lives by the kind of work a learned craft belongs to.
 fn follows_trade(s: &Sim, t: Tech) -> bool {
     match t {
-        Tech::Copperworking | Tech::BronzeWeapon | Tech::Ironworking | Tech::Masonry | Tech::Steelworking | Tech::HeavyPlow => specialists::is_smith(s),
+        Tech::Copperworking | Tech::BronzeWeapon | Tech::Ironworking | Tech::Masonry | Tech::Steelworking | Tech::HeavyPlow | Tech::PavedRoads | Tech::Aqueducts | Tech::CompositeBow | Tech::BronzeArmor | Tech::Siegecraft => specialists::is_smith(s),
+        Tech::Cavalry => specialists::is_fighter(s),
         Tech::Physic => specialists::is_priest(s),
         _ => specialists::is_scribe(s) || specialists::is_priest(s),
     }
@@ -1907,7 +2063,7 @@ fn teach(world: &mut World, teacher: SimId, learner: SimId, willing: f64, guarde
     let Some(&t) = options.choose(&mut world.rng) else { return false };
     let aptitude = (0.3 + 0.5 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0) * imitation::takes_up(world, learner, t);
     if world.rng.gen_bool(aptitude.min(1.0)) {
-        world.sim_mut(learner).knows |= t.bit();
+        world.learn(learner, t.bit());
         true
     } else {
         false
@@ -1922,7 +2078,7 @@ pub fn show(world: &mut World, teacher: SimId, learner: SimId, t: Tech) -> bool 
     if !world.rng.gen_bool((willing * aptitude).clamp(0.0, 1.0)) {
         return false;
     }
-    world.sim_mut(learner).knows |= t.bit();
+    world.learn(learner, t.bit());
     world.stats.taught[bond as usize] += 1;
     if bond != Bond::Kin {
         world.sim_mut(teacher).prestige += TEACH_PRESTIGE;
@@ -2280,7 +2436,7 @@ mod tests {
     fn artifacts_name_their_products_and_crafts() {
         assert_eq!(
             Artifact::ALL.map(Artifact::name),
-            ["spear-throwers", "bows", "nets", "grinding stones", "garments", "shields", "armor", "bronze weapons", "woollens", "iron weapons", "copper weapons", "chariots", "steel weapons", "copper tools", "bronze tools", "iron tools", "steel tools"]
+            ["spear-throwers", "bows", "nets", "grinding stones", "garments", "shields", "armor", "bronze weapons", "woollens", "iron weapons", "copper weapons", "chariots", "steel weapons", "copper tools", "bronze tools", "iron tools", "steel tools", "composite bows", "suits of bronze armor", "coats of mail"]
         );
         assert_eq!(
             Artifact::ALL.map(Artifact::tech),
@@ -2302,6 +2458,9 @@ mod tests {
                 Tech::BronzeWeapon,
                 Tech::Ironworking,
                 Tech::Steelworking,
+                Tech::CompositeBow,
+                Tech::BronzeArmor,
+                Tech::BronzeArmor,
             ]
         );
     }
@@ -2312,7 +2471,7 @@ mod tests {
         let id = world.tribe.members[0];
         world.sim_mut(id).knows = with(&[Tech::Shield, Tech::Armor, Tech::BronzeWeapon]);
         assert_eq!(project(&world, id), None);
-        assert_eq!(commission_want(&world, id), None);
+        assert_eq!(commission_want(&world, id, &Clients::of_tribe(&world)), None);
         let bare = combat_bonus(&world, world.sim(id).knows, &world.sim(id).goods);
         assert_eq!(bare, 1.0);
         world.sim_mut(id).goods[Artifact::Shield as usize] = 1;
@@ -2331,7 +2490,7 @@ mod tests {
         world.sim_mut(builder).knows = Tech::Clothing.bit();
         world.sim_mut(builder).starvation = -0.5;
 
-        assert_eq!(commission_want(&world, parent), Some((child, Artifact::Clothing)));
+        assert_eq!(commission_want(&world, parent, &Clients::of_tribe(&world)), Some((child, Artifact::Clothing)));
         commission(&mut world, parent, builder, child, Artifact::Clothing);
 
         assert!((world.sim(parent).store - 1.5).abs() < 1e-6);
@@ -2359,8 +2518,8 @@ mod tests {
         world.sim_mut(builder).patron = Some(patron);
         world.sim_mut(builder).knows = Tech::Bow.bit();
 
-        assert_eq!(commission_want(&world, patron), Some((client, Artifact::Bow)));
-        assert_eq!(commission_builder(&world, patron, client, Artifact::Bow, Knowledge::MAX), Some(builder));
+        assert_eq!(commission_want(&world, patron, &Clients::of_tribe(&world)), Some((client, Artifact::Bow)));
+        assert_eq!(commission_builder(&world, patron, client, Artifact::Bow, Knowledge::MAX, &Clients::of_tribe(&world)), Some(builder));
         commission(&mut world, patron, builder, client, Artifact::Bow);
 
         assert!(has(&world.sim(client).goods, Artifact::Bow));
@@ -2379,7 +2538,7 @@ mod tests {
         world.sim_mut(client).patron = Some(payer);
         world.sim_mut(client).knows = Tech::Bow.bit();
 
-        assert_eq!(commission_builder(&world, payer, recipient, Artifact::Bow, Knowledge::MAX), Some(patron));
+        assert_eq!(commission_builder(&world, payer, recipient, Artifact::Bow, Knowledge::MAX, &Clients::of_tribe(&world)), Some(patron));
     }
 
     #[test]
@@ -2395,7 +2554,7 @@ mod tests {
         world.sim_mut(available).patron = Some(payer);
         world.sim_mut(available).knows = Tech::Bow.bit();
 
-        assert_eq!(commission_builder(&world, payer, recipient, Artifact::Bow, Knowledge::MAX), Some(available));
+        assert_eq!(commission_builder(&world, payer, recipient, Artifact::Bow, Knowledge::MAX, &Clients::of_tribe(&world)), Some(available));
     }
 
     #[test]
@@ -2572,12 +2731,12 @@ mod tests {
         assert!(!lacks(&w, &w.sim(herder).goods, Artifact::Clothing) && warmth(&w.sim(herder).goods) < CLOTHING_NEED);
         w.sim_mut(friend).patron = Some(herder);
         w.sim_mut(herder).tinkering = false;
-        assert_eq!(commission_builder(&w, friend, friend, Artifact::Woollens, Knowledge::MAX), Some(herder));
+        assert_eq!(commission_builder(&w, friend, friend, Artifact::Woollens, Knowledge::MAX, &Clients::of_tribe(&w)), Some(herder));
         w.sim_mut(friend).store = 1.0;
         let before = w.sim(herder).store;
         commission(&mut w, friend, herder, friend, Artifact::Woollens);
         assert!(has(&w.sim(friend).goods, Artifact::Woollens) && w.sim(herder).store > before);
-        assert_eq!(commission_builder(&w, friend, friend, Artifact::Woollens, Knowledge::MAX), None, "the wool is used up");
+        assert_eq!(commission_builder(&w, friend, friend, Artifact::Woollens, Knowledge::MAX, &Clients::of_tribe(&w)), None, "the wool is used up");
     }
 
     // ---- The advanced techniques ----
@@ -3484,7 +3643,7 @@ mod tests {
         let known = with(&Tech::ALL) & !Tech::WaterMill.bit();
         let found = |terrain: bool, advanced: bool, river: bool| {
             let (mut w, m) = late(1);
-            w.land = crate::land::Land::on(4, 160.0, vec![crate::land::Terrain::Plains; 16], &mut w.terrain_rng.clone());
+            *w.land = crate::land::Land::on(4, 160.0, vec![crate::land::Terrain::Plains; 16], &mut w.terrain_rng.clone());
             (w.cfg.terrain, w.cfg.advanced_tech) = (terrain, advanced);
             if river {
                 w.land.set_river_edge(HOME, HOME + 1);

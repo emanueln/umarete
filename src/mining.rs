@@ -17,6 +17,8 @@
 //! fire or no wood ever runs out: there metal takes work and food alone, as it
 //! does with `--no-mining`. Everything here draws from `World::mining_rng`.
 
+use crate::arms;
+use crate::civic;
 use crate::bondage::{self, Kind};
 use crate::camp::{self, NO_CAMP};
 use crate::guilds;
@@ -318,8 +320,9 @@ pub fn dawn(world: &mut World) {
     for m in &mut world.land.mines {
         (m.miners, m.slaves, m.last_yield) = (0, 0, 0.0);
     }
-    let Some(wild) = &world.land.wild else { return };
-    for (stripped, stock) in world.land.stripped.iter_mut().zip(&wild.stock) {
+    let land = &mut *world.land;
+    let Some(wild) = &land.wild else { return };
+    for (stripped, stock) in land.stripped.iter_mut().zip(&wild.stock) {
         *stripped &= stock[wild::PLANTS] < GROWN_BACK;
         world.stats.mining.deforested_months += *stripped as u32;
     }
@@ -469,6 +472,9 @@ fn recipe(world: &World, artifact: Artifact) -> (Ores, f32) {
         Artifact::CopperWeapon => ([1.0, 0.0, 0.0, 0.0, 0.0], COPPER_FUEL),
         Artifact::BronzeWeapon => ([0.8, 0.25, 0.0, 0.0, 0.0], BRONZE_FUEL),
         Artifact::IronWeapon => ([0.0, 0.0, 1.0, 0.0, 0.0], IRON_FUEL),
+        // As much as goes into two blades, or a good one and a half.
+        Artifact::BronzeArmor => ([1.6, 0.5, 0.0, 0.0, 0.0], 2.0 * BRONZE_FUEL),
+        Artifact::Mail => ([0.0, 0.0, 0.8, 0.0, 0.0], steel::BLOOMERY_FUEL),
         // Hubs, nails and the bits of the horses.
         Artifact::Chariot => ([0.6, 0.0, 0.0, 0.0, 0.0], CHARIOT_FUEL),
         _ => tools::tier(artifact).map_or((NO_ORE, 0.0), |t| (t.ore, t.fuel)),
@@ -485,6 +491,9 @@ pub fn can_forge(world: &World, t: Option<usize>, camp: usize, things: &[Artifac
 /// Whether a tribe has the ore for `things` on top of `sold` lots being shipped
 /// in the same deal, plus the wood by a camp to smelt the forged items.
 pub(crate) fn can_commit(world: &World, t: Option<usize>, camp: usize, things: &[Artifact], sold: &Ores) -> bool {
+    if !things.iter().all(|&a| arms::can_work(world, t, a)) {
+        return false;
+    }
     if !on(world) || (things.iter().all(|a| !a.takes_ore()) && *sold == NO_ORE) {
         return true;
     }
@@ -496,6 +505,7 @@ pub(crate) fn can_commit(world: &World, t: Option<usize>, camp: usize, things: &
         }
         charcoal += fuel;
     }
+    charcoal *= civic::draught(tribe_at(world, t));
     let stock = &tribe_at(world, t).resources;
     ore.iter().zip(stock).all(|(&need, &have)| need <= have + 1e-5) && (charcoal <= 0.0 || fuel(world, t, camp) >= charcoal)
 }
@@ -507,6 +517,7 @@ pub fn smelt(world: &mut World, t: Option<usize>, camp: usize, artifact: Artifac
         return;
     }
     let (ore, charcoal) = recipe(world, artifact);
+    let charcoal = charcoal * civic::draught(tribe_at(world, t));
     for (have, need) in tribe_at_mut(world, t).resources.iter_mut().zip(ore) {
         *have = (*have - need).max(0.0);
     }
@@ -779,7 +790,7 @@ fn dig(world: &mut World) {
     let (mut bound, mut free) = (driven(world), hired(world));
     let mut jobs = (FREE_SHARE * adults as f32).ceil() as usize;
     let mut unpaid = UNPAID;
-    let masons = tech::any_masters(world, &world.tribe.members, Tech::Masonry);
+    let masons = tech::tribe_masters(world, Tech::Masonry);
     for m in ours {
         let Mine { cell, kind, .. } = world.land.mines[m];
         let k = kind as usize;
@@ -1022,7 +1033,7 @@ mod tests {
         let mut w = World::new(cfg, 42);
         let mut terrain = vec![Terrain::Plains; 64];
         terrain[WOODS] = Terrain::Forest;
-        w.land = Land::on(8, 600.0, terrain, &mut ChaCha8Rng::seed_from_u64(1));
+        *w.land = Land::on(8, 600.0, terrain, &mut ChaCha8Rng::seed_from_u64(1));
         w.land.stock_wild(&mut ChaCha8Rng::seed_from_u64(2));
         for (t, camp) in [(0, HERE), (1, THERE)] {
             let id = w.tribes[t].id;

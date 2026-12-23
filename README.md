@@ -30,7 +30,7 @@ orders that reach across borders, and the rich merchant houses that buy cheap an
 The land is a hex map about the size of Cyprus, with plains, forest, hills,
 mountains, desert and sea, rivers along the hex edges and an island or two across
 a strait. People invent boats to cross it, then sails and ships, build bridges over the
-rivers and water mills beside them.
+rivers and water mills beside them. Later come written law, clerks, paved roads and aqueducts.
 Run it many times and watch which individual and cultural traits win out.
 
 See [DESIGN.md](DESIGN.md) for how the simulation works.
@@ -75,7 +75,7 @@ cargo run --release -- --runs 200 --years 500
 # Compare every election method, 100 runs each (in parallel), saving yearly data
 cargo run --release -- --election all --runs 100 --years 500 --csv runs.csv
 
-# Write the run as a history to read in a browser: peoples through time, a map, annals, feuds and lives
+# Write the run as a history to read in a browser: a map to replay year by year, peoples through time, annals, feuds and lives
 cargo run --release -- --years 500 --chronicle chronicle.html
 
 # A flat grid of squares: no seas, rivers, mountains, boats or water mills
@@ -197,6 +197,9 @@ cargo run --release -- --no-dietary-genes
 # People copy nobody's views but their parents' and their patron's
 cargo run --release -- --no-imitation
 
+# Everyone goes along to the last, and peoples grow alike over the centuries
+cargo run --release -- --no-distinct
+
 # Chiefs share out food as they were born to, however badly it goes
 cargo run --release -- --no-lessons
 
@@ -234,6 +237,51 @@ cargo run --release -- --no-cloth
 # Boats and nothing better: no sails, merchantmen or galleys
 cargo run --release -- --no-ships
 
+# No kilns, weights, written law, alphabet, clerks, paved roads or aqueducts
+cargo run --release -- --no-civic
+
+# Writing is for ledgers: no libraries, scripture, treaties, counts of heads or annals
+cargo run --release -- --no-letters
+
+# No composite bows, armor of bronze or mail, cavalry or siege engines
+cargo run --release -- --no-arms
+
+# Every war is over in a day: no stone walls and no sieges
+cargo run --release -- --no-sieges
+
+# Galleys don't prey on other ships, and no people takes to the sea
+cargo run --release -- --no-piracy
+
+# No foreign warbands in the pay of chiefs
+cargo run --release -- --no-companies
+
+# Only chiefs: no kings, councils, merchant republics, temples or leagues, and no governors, royal marriages or hostages
+cargo run --release -- --no-statecraft
+
+# Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
+cargo run --release -- --no-reputation
+
+# The dead's debts are lost, and so is the coin of those without a spouse, a child or a chief
+cargo run --release -- --no-estates
+
+# People would as soon have food as coin, chiefs too, and guilds sit on their chests
+cargo run --release -- --no-coin-first
+
+# A coin is worth the same everywhere, however few of them there are
+cargo run --release -- --no-dear-coin
+
+# All goods get dearer and cheaper together, whoever wants them and whoever has them
+cargo run --release -- --no-real-prices
+
+# The land stays as empty as it used to: old sicknesses never get milder and fields take up more room
+cargo run --release -- --no-density
+
+# Avengers keep coming for a killer one at a time, however many have died of it
+cargo run --release -- --no-feud-parties
+
+# A small, quick world with parcels of the usual size
+cargo run --release -- --grid 6 --across 32 --capacity 75 --tribes 2
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 
@@ -267,8 +315,13 @@ rustup target add wasm32-unknown-unknown   # once
 ```
 
 Open `target/live.html` in a browser: the simulation runs inside the page. Play,
-pause, step or change speed, and click a people or a parcel to see more. World 7
-there is the same world as `--seed 7` here with the usual settings.
+pause, step or change speed, and click a people or a parcel to see more. The **Chronicle**
+tab tells the history of the world so far, and dragging along the line of years at the foot of
+the page looks back at it. World 7
+there is the same world as `--seed 7` here with the usual settings, and the list beside it starts a
+world with farmers or herders instead.
+
+`--chronicle FILE.html` writes the same page for a finished run, with nothing to build first.
 
 Runs are reproducible: the same `--seed` gives the same result.
 

@@ -14,6 +14,8 @@
 //! Neighbours still teach each other, but only a people with a quarter of the age before
 //! can make anything of it. Someone who moves takes along what they know.
 
+use crate::arms;
+use crate::civic;
 use crate::ships;
 use crate::cloth;
 use crate::better_farming;
@@ -101,6 +103,9 @@ fn pace(t: Tech) -> f64 {
         Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow | Tech::Weaving => 1.0,
         Tech::Sailing => 2.0,
         Tech::Dyeing | Tech::Shipbuilding => 4.0,
+        Tech::Kilns | Tech::Weights | Tech::Alphabet => 1.0,
+        Tech::WrittenLaw | Tech::Bureaucracy | Tech::PavedRoads | Tech::Aqueducts => 2.0,
+        Tech::CompositeBow | Tech::BronzeArmor | Tech::Cavalry | Tech::Siegecraft => 1.0,
         // The rest are of the Stone Age.
         _ => 6.0,
     }
@@ -130,6 +135,8 @@ fn allowed(world: &World, t: Tech) -> bool {
             Tech::HeavyPlow => better_farming::on(world),
             Tech::Weaving | Tech::Dyeing => cloth::on(world),
             Tech::Sailing | Tech::Shipbuilding => ships::on(world),
+            _ if t.is_civic() => civic::allowed(world, t),
+            _ if t.is_arms() => arms::allowed(world, t),
             _ => true,
         }
 }
@@ -158,7 +165,7 @@ fn within_reach(world: &World, tribe: &Tribe) -> Knowledge {
         k &= !tech::with(&[Tech::Sailing, Tech::Shipbuilding]);
     }
     if !tribe.cells.iter().any(|&c| matches!(land.terrain[c], Terrain::Plains | Terrain::Hills)) {
-        k &= !tech::with(&[Tech::Horsemanship, Tech::Chariotry]);
+        k &= !tech::with(&[Tech::Horsemanship, Tech::Chariotry, Tech::Cavalry]);
     }
     k
 }

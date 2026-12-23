@@ -30,6 +30,9 @@ struct Cli {
     /// given, or 12 with --no-terrain.
     #[arg(long)]
     grid: Option<usize>,
+    /// Kilometres across the map. For a small world with parcels of the usual size: --grid 6 --across 32 --capacity 75.
+    #[arg(long, default_value_t = 96.0)]
+    across: f32,
     /// Founding tribes, each with its own language and customs, starting in
     /// different corners of the land (1 starts on the best parcel instead).
     #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u32).range(1..=world::MAX_FOUNDING_TRIBES as i64))]
@@ -251,6 +254,58 @@ struct Cli {
     /// Boats never get a sail, and nobody builds ships.
     #[arg(long)]
     no_ships: bool,
+    /// Everyone goes along with those they live with to the last, and peoples don't mind
+    /// being just like their neighbours.
+    #[arg(long)]
+    no_distinct: bool,
+    /// No kilns, weights and measures, written law, alphabet, clerks, paved roads or
+    /// aqueducts.
+    #[arg(long)]
+    no_civic: bool,
+    /// Writing is for ledgers: no libraries, scripture, treaties, counts of heads,
+    /// debts struck off or annals.
+    #[arg(long)]
+    no_letters: bool,
+    /// No composite bows, armor of bronze or mail, cavalry or siege engines.
+    #[arg(long)]
+    no_arms: bool,
+    /// No walls of stone and no sieges.
+    #[arg(long)]
+    no_sieges: bool,
+    /// No pirates, and no peoples who take to the sea.
+    #[arg(long)]
+    no_piracy: bool,
+    /// No foreign warbands in the pay of chiefs.
+    #[arg(long)]
+    no_companies: bool,
+    /// Peoples are ruled by chiefs, however many they are: no kings, councils, merchant
+    /// republics or temples, no governors, royal marriages, hostages or leagues.
+    #[arg(long)]
+    no_statecraft: bool,
+    /// Nobody cheats a buyer, and nobody keeps count of who is honest: no names, boycotts
+    /// or written complaints.
+    #[arg(long)]
+    no_reputation: bool,
+    /// What the dead owed is lost, and so is the coin of those without a spouse, a child or a chief.
+    #[arg(long)]
+    no_estates: bool,
+    /// People would as soon have food as coin: chiefs take tribute and tolls in food, the hungry
+    /// can't buy bread, and guilds sit on their chests.
+    #[arg(long)]
+    no_coin_first: bool,
+    /// A coin is worth the same everywhere, however few of them there are.
+    #[arg(long)]
+    no_dear_coin: bool,
+    /// Things go for what it takes to make them, and all of them get dearer or cheaper together.
+    #[arg(long)]
+    no_real_prices: bool,
+    /// Epidemics keep the land as empty as they used to: a fifth of what it held in the
+    /// Neolithic and after.
+    #[arg(long)]
+    no_density: bool,
+    /// Avengers keep coming one at a time, however many have died of it.
+    #[arg(long)]
+    no_feud_parties: bool,
     /// The land is a flat grid of squares, without seas, rivers, mountains or
     /// boats.
     #[arg(long)]
@@ -401,6 +456,22 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         nomads: !cli.no_nomads,
         cloth: !cli.no_cloth,
         ships: !cli.no_ships,
+        distinct: !cli.no_distinct,
+        civic: !cli.no_civic,
+        letters: !cli.no_letters,
+        arms: !cli.no_arms,
+        sieges: !cli.no_sieges,
+        piracy: !cli.no_piracy,
+        companies: !cli.no_companies,
+        statecraft: !cli.no_statecraft,
+        reputation: !cli.no_reputation,
+        estates: !cli.no_estates,
+        coin_first: !cli.no_coin_first,
+        dear_coin: !cli.no_dear_coin,
+        real_prices: !cli.no_real_prices,
+        density: !cli.no_density,
+        feud_parties: !cli.no_feud_parties && !cli.no_crime,
+        across_km: cli.across,
         turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
     }
 }
@@ -561,12 +632,12 @@ mod tests {
     fn vices_and_worse_crimes_can_be_switched_off() {
         let on = |args: &[&str]| {
             let c = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
-            [c.murder, c.kidnapping, c.gambling, c.prostitution, c.slavers, c.tolls, c.mercenaries, c.embezzlement, c.brewing]
+            [c.murder, c.kidnapping, c.gambling, c.prostitution, c.slavers, c.tolls, c.mercenaries, c.embezzlement, c.brewing, c.feud_parties]
         };
-        assert_eq!(on(&[]), [true; 9]);
-        assert_eq!(on(&["--no-crime"]), [false, false, false, false, true, true, false, false, true]);
-        assert_eq!(on(&["--no-trade"]), [true, true, true, true, false, false, true, true, true]);
-        for (k, flag) in ["--no-murder", "--no-kidnapping", "--no-gambling", "--no-prostitution", "--no-slavers", "--no-tolls", "--no-mercenaries", "--no-embezzlement", "--no-brewing"].into_iter().enumerate() {
+        assert_eq!(on(&[]), [true; 10]);
+        assert_eq!(on(&["--no-crime"]), [false, false, false, false, true, true, false, false, true, false]);
+        assert_eq!(on(&["--no-trade"]), [true, true, true, true, false, false, true, true, true, true]);
+        for (k, flag) in ["--no-murder", "--no-kidnapping", "--no-gambling", "--no-prostitution", "--no-slavers", "--no-tolls", "--no-mercenaries", "--no-embezzlement", "--no-brewing", "--no-feud-parties"].into_iter().enumerate() {
             assert_eq!(on(&[flag]), std::array::from_fn(|i| i != k), "{flag}");
         }
     }
@@ -575,13 +646,13 @@ mod tests {
     fn bodies_and_minds_can_be_switched_off() {
         let on = |args: &[&str]| {
             let c = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
-            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming, c.nomads, c.cloth, c.ships]
+            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming, c.nomads, c.cloth, c.ships, c.distinct, c.civic, c.letters, c.arms, c.sieges, c.piracy, c.companies, c.statecraft, c.reputation, c.density, c.estates, c.coin_first, c.dear_coin, c.real_prices]
         };
-        assert_eq!(on(&[]), [true; 17]);
-        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming", "--no-nomads", "--no-cloth", "--no-ships"].into_iter().enumerate() {
+        assert_eq!(on(&[]), [true; 31]);
+        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming", "--no-nomads", "--no-cloth", "--no-ships", "--no-distinct", "--no-civic", "--no-letters", "--no-arms", "--no-sieges", "--no-piracy", "--no-companies", "--no-statecraft", "--no-reputation", "--no-density", "--no-estates", "--no-coin-first", "--no-dear-coin", "--no-real-prices"].into_iter().enumerate() {
             assert_eq!(on(&[flag]), std::array::from_fn(|i| i != k), "{flag}");
         }
-        assert_eq!(on(&["--no-nutrition"]), [true, true, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
+        assert_eq!(on(&["--no-nutrition"]), [true, true, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
     }
 
     #[test]

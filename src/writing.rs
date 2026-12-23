@@ -19,6 +19,7 @@
 //!
 //! Everything here draws from `World::writing_rng`.
 
+use crate::civic;
 use crate::bosses;
 use crate::camp;
 use crate::crime;
@@ -273,7 +274,7 @@ pub fn land_fee(world: &mut World, id: SimId, head: SimId) -> f32 {
         return 0.0;
     }
     let over = s.store + s.grain - UNTAXED * need_of_all(world, id) - farm::seed_for(s);
-    let fee = over.max(0.0) * (LAND_TAX * plots as f32).min(MOST_TAXED) * world.sim(head).pays;
+    let fee = over.max(0.0) * (LAND_TAX * plots as f32).min(MOST_TAXED) * world.sim(head).pays * civic::assessed(world);
     let coin = world.tribe.chief.map_or(0.0, |chief| guilds::settle(world, id, chief, fee));
     pay(world, id, fee - coin);
     world.stats.writing.land_tax += fee;
@@ -475,23 +476,26 @@ fn encroach(world: &mut World, adults: &[SimId]) {
     let holders = world.tribe.members.iter().filter(|&&id| world.sim(id).alive);
     let worked: Vec<(SimId, Field)> =
         holders.flat_map(|&id| world.sim(id).fields.iter().filter(|f| world.land.owner[f.cell] == tribe).map(move |&f| (id, f))).collect();
+    // The fields in reach of each camp, until one changes hands.
+    let mut around: Vec<(usize, Vec<(SimId, Field)>)> = Vec::new();
     for &id in adults {
         if !world.sim(id).alive || !farms(world, id) {
             continue;
         }
-        let near: Vec<(SimId, Field)> = worked
-            .iter()
-            .copied()
+        let camp = world.sim(id).camp;
+        let i = around.iter().position(|x| x.0 == camp).unwrap_or_else(|| {
             // Someone else may have got it this very month.
-            .filter(|(h, f)| camp::near_parcel(world, id, f.cell) && world.sim(*h).alive && world.sim(*h).fields.iter().any(|x| x.matches(f)))
-            .filter(|&(h, _)| !farm::same_household(world, id, h))
-            .collect();
-        let better = farm::prime(world, id, &near);
+            let still = |(h, f): &(SimId, Field)| camp::near_parcel(world, id, f.cell) && world.sim(*h).alive && world.sim(*h).fields.iter().any(|x| x.matches(f));
+            around.push((camp, worked.iter().copied().filter(still).collect()));
+            around.len() - 1
+        });
+        let better = farm::prime(world, id, &around[i].1);
         if better.is_empty() {
             continue;
         }
         let (holder, field) = better[maths::pick(&mut world.writing_rng, better.len())];
         if claim(world, id, holder, field, ENCROACHMENT_RATE) {
+            around.clear();
             world.stats.writing.encroachments += 1;
         }
     }

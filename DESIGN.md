@@ -98,7 +98,7 @@ Each founding tribe settles a fertile parcel and enough land around it to feed
 
 **The grid.** By default the map is `--grid` × `--grid` pointy-top hexes, odd
 rows shifted half a hex to the right (odd-r), 18 to a side if not given. It is
-96,000 m across, about the size of Cyprus, so a hex is `96,000 / grid` metres
+96,000 m across unless `--across` says otherwise, about the size of Cyprus, so a hex is as many metres as that over `grid`
 wide (`parcel_meters`; 5.3 km at 18) and covers `width² × 0.866` km² (about
 24.6). Each has six neighbours. Steps between parcels (`Land::distance`) are the
 shortest way over land (`land_dist`): the sea is out of reach, and so is
@@ -1292,6 +1292,36 @@ more easily and can dig drains against it (see Settlements).
 Left out: climate, a gene for resistance of its own, and dirt from neighbours'
 camps. Without camps nobody piles up waste. `--no-disease` turns it off.
 
+### How full the land gets
+
+Worlds used to hold 0.10 people per km² in the Neolithic, 0.18 in the Copper Age, 0.29 in the Bronze Age and 0.4 to 0.7 in the Iron Age, a fifth to a tenth of what is thought to have lived in Europe. They weren't short of land. The more people there were, the more often a sickness jumped from
+a herd, half of them new to everyone, so epidemics alone held them down: even when each killed 0.4 times as many, as many died of them, for there were more. `density.rs` changes that:
+
+- The next sickness is one people have met before with a chance of n in n + 4, where n is how many they have met, instead of half the time. Each time one is back it is 0.7 times as deadly, down to 0.4%. They jump from herds 0.3 times as often.
+- What starts somewhere goes round the whole map, so on a map twice as wide four times as many sicknesses would reach
+  everyone. How often they jump from herds goes by how thick the herds stand: past 700 km² of land, as much less often as there is more of it.
+- Everyday sickness kills 0.5 times as many, and a poor diet 0.4 times as many small children.
+- Mothers who live off fields alone wait 1.4 times as long for the next child, custom aside, and the rest as far as they do.
+- The wild has 1.6 times as much to offer on maps with terrain, where foragers were too few as well.
+- A plot takes the place of 0.3 times as much wild food, so more of them fit into a hex, and brings in 1.5 times as much.
+
+The rest comes from what people know: herds and the plow, water, dung and iron. People per km² of land, over the years that most people lived in an age:
+
+| Age | Before | Now, small world | Now, full size | In history |
+|---|---|---|---|---|
+| Foragers | | | 0.12 | 0.12 |
+| Neolithic | 0.10 | 0.84 to 0.90 | 0.20 | 0.4 to 1.9 |
+| Copper | 0.18 | 1.5 to 1.6 | 0.76 | 1.2 to 2 |
+| Bronze | 0.29 | 2.4 to 3.1 | 1.76 | 2 to 3 |
+| Iron | 0.4 to 0.7 | not reached | 3.0, later 4.65 | 3.6 and more |
+
+The small worlds have 6 parcels to a side and began with two farming peoples: eight of 500 years, and four of 800. The full-size ones began
+with four and ran 700 years, two of them; there the first ages are over while the land is still filling up, which takes some 400 years.
+Foragers and the later Iron Age are from four worlds of 3,000 years with 12 parcels to a side and 64 km across, which began with three peoples of foragers.
+
+The figures for history are those of Müller and Diachenko (2019) for central Europe and southern Scandinavia, of Zimmermann and others (2009) for the first farmers and the Romans, and the median of 312 foraging peoples in Marlowe (2005). River valleys in the Near East were ten times as full.
+`--no-density` turns it off. `--across` sets how wide the map is: `--grid 6 --across 32 --capacity 75 --tribes 2` makes a small world with parcels of the usual size, for a quick look.
+
 ## Ancestors
 
 The dead are buried where their camp stands, and the ground they lie in comes to
@@ -1871,6 +1901,33 @@ against 0.06 without this, and by 0.13 between tribes, against 0.16. Neither end
 The report says how much was copied from whom, and the CSV has `conformity`,
 `views_within` and `views_between` tribes (standard deviations, over all customs).
 `--no-imitation` turns it off.
+
+### What sets a people apart
+
+Left at that, everybody ends up alike. Over 700 years the difference between tribes fell from 0.24 to 0.006,
+as little as between two people of one tribe. Three things keep people apart (`distinct.rs`):
+
+**A mind of their own.** Everyone is born with a bent on each custom, up to 0.2 either way. When they copy others
+they go to what those hold and their bent on top, all of it for the least conformist and half for the most. So
+copying never quite wears it away, and when a chief has an odd view, others take it up.
+
+**Parting.** A band that gets land of its own, whether it split off, was cast out or rose against its masters,
+makes a point of living otherwise. It takes the three customs on which it is furthest from those it left, where
+there is room to go further, with some chance in it, and moves another 0.25 the same way. All of its people come along.
+
+**Neighbours.** Once a year a people looks at the neighbour it gets on with worst. If they are not friends (a
+relation under 0.3), it moves up to 0.02 away from them on the three customs where they are most unlike already, the more
+the worse they get on. It leaves a custom be once they are 0.45 apart.
+
+A people is **known for** up to three customs on which it is 0.2 or more from the average of the others,
+and firmly on one side.
+
+In the same eight worlds of 700 years, peoples now stay 0.18 apart from year 200 to the end, and people within a tribe 0.08. In the last
+year 141 of 157 peoples were known for something. Worlds are about as populous (1,290 people a year against 1,540, within
+what luck does), with fewer aristocracies and less mercy to beaten men, which everyone used to end up with.
+
+The report has a line `Standing apart:` and says what each people is known for, and so does the live view. `--no-distinct` turns
+it off. Rolls are on a stream of their own (`World::distinct_rng`).
 
 ## Hierarchy, nobility and egalitarianism
 
@@ -3954,6 +4011,41 @@ slavers, tolls, mercenaries and beer included, draws from one stream of its own
 (`World::vice_rng`), so that switching all of it off gives the worlds there were
 before it.
 
+### Avengers who go together
+
+Going for a killer alone is held in honour, and it is how every feud begins. But a strong man with people around him could kill hundreds who came for him one at a time. So avengers learn (`avengers.rs`). Each feud keeps count of those of either side who
+fell going for the other, and everybody knows how many avengers someone has killed in any feud (`World::felled`). When the larger of the two reaches someone's patience, they **don't go alone** any more. Patience is 1, and up to 3 more for ambition and
+tradition, 1 for high birth and 1 for being 40 or older: 2 or 3 dead for most people, and 6 for the proudest.
+
+Then they **call the kin together**: whoever mourns the same dead or is in the same feud (1.2 times what it weighs on them), close kin, cousins, uncles and aunts (0.6 of what closer kin do), clients of theirs or of the other mourners (0.5 of loyalty), gift partners (0.4), and
+warband and gang fellows (0.7). At most 24 come along, and nobody tied to the other side. They reckon with whoever would stand by the target: kin, clients and sworn fellows, half as readily if they live in another camp, and guards 90% of the time. They need 1.1 times the strength of those, less
+0.6 for the proudest, and look round once more at who really turned up.
+
+If they go, it is settled like other fights between groups: the strongest of the party against the target, with everyone else behind them. If the party wins, the target is killed 75% of the time. Everyone else on either side falls with a chance of 20% times the other side's share of the
+strength there, twice that on the side that loses. The chronicle tells it as one event: *7 of the kin of X came for Y and the 3 who stood by them, and killed Y; one of those who came fell*. The one who struck the blow is judged for it. The dead on both sides are mourned, so a feud can go on from there.
+
+If they are **too few**, they look for another way, and don't go:
+
+1. a judge both sides answer to ends the feud, 40% of the time in the most cohesive tribe;
+2. the target's household pays blood money, up to 60% of the time for the most generous and sooner under a written law, with half its store at most if more is owed;
+3. they pay for a murder (see Murder), 30% of the time for the humblest if they can afford it and somebody will;
+4. else they wait, and the grudge loses a fifth each time.
+
+Over 400 years, in 16 small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`) and 2 full-size ones with 4 farming tribes:
+
+| | small, without | small, with | full size, without | full size, with |
+| --- | --- | --- | --- | --- |
+| most avengers killed by one person | 74 | 6 | 164 and 73 | 6 and 5 |
+| people who killed 10 of them or more | 48 | 0 | 17 and 13 | 0 and 0 |
+| violent deaths a year per 1,000 people | 2.7 | 2.5 | 2.9 and 2.4 | 2.7 and 1.9 |
+| deaths in feuds, likewise | 4.2 | 3.8 | 3.9 and 3.3 | 3.5 and 2.6 |
+| people in the end | 804 | 952 | 9,245 and 9,971 | 9,786 and 9,291 |
+
+(Deaths in feuds count the one each began with, however that came about.) In the small worlds 431 parties of 7 went, at most 18 people, and won 334 times: 249 of those they came for died, 265 beside them and 259 avengers. 3,454 avengers still fell alone, never many to the same person. Someone had too few to go 1,987 times,
+of which a judge ended 15, blood money 27 and a hired killer took on 33. Feuds end as they did: 42% by a shared boss, 41% forgotten, 12% by moving apart and 5% by blood money. The small worlds' populations differ by chance far more than that (204 to 1,407 without).
+
+The report has a line `Avengers:`, and `--csv` adds `avengers_fell_alone`, `avenging_parties` and `avengers_waited` (all so far). `--no-feud-parties` turns it off, and so does `--no-crime`. Rolls are on `World::feud_rng`, but for trials and murders.
+
 ## Beer, taverns and credit
 
 ### Beer
@@ -4184,6 +4276,183 @@ The report has a line `Ships:`, `--csv` adds `sailing_boats`, `merchantmen` and 
 view draws them at anchor and under way. `--no-ships` turns all of it off, and so do `--no-cloth`,
 `--no-camps` and `--no-terrain`. Rolls are on a stream of their own (`World::ships_rng`).
 
+### Kilns, law and stone
+
+What towns and states are built with (`civic.rs`), seven techniques in all:
+
+| | Age | Builds on | Comes to |
+| --- | --- | --- | --- |
+| Kilns | Copper | pottery, fire | anyone, sooner in a village or town |
+| Weights and measures | Copper | granaries | peoples with markets |
+| Written law | Bronze | writing | people of letters under a chief |
+| The alphabet | Iron | writing | people of letters |
+| Bureaucracy | Iron | written law, weights | those under a chief, 60 or more, who keep records |
+| Paved roads | Iron | masonry | masons with a road to pave and iron for picks |
+| Aqueducts | Iron | masonry, sanitation | masons in a village or town, with iron |
+
+All but the first two are learned crafts, which pass from masters to apprentices.
+
+**Kilns.** Smiths need 30% less charcoal, and find out 1.5 times as soon what fire does to ore. Houses other than
+huts wear 40% more slowly, and drains are dug 1.3 times as fast.
+
+**Weights and measures.** Where both sides go by them, people come to deal 1.3 times as often, and
+a merchant house sets out for 30% less gain. Coins are thought of 1.5 times as soon.
+
+**Written law.** The chief of a chiefdom with records of 0.4 has the law written down, with a chance of 4% a month.
+From then on a judge can favour a relative or a friend by only 40% of what they would, sentences stray
+40% as far from custom, someone accused on suspicion alone is convicted half as
+often, and those who lose hold it against others 40% less. Blood money ends feuds five times as readily, and a shared boss 1.5 times.
+The next chief is bound by it as well. When records fall below 0.1 it is forgotten, with a chance of 1 in 120 a month.
+
+**The alphabet.** Up to 15% of the grown-ups learn to write instead of 6%, and apprentices learn it 1.4 times as easily.
+
+**Clerks.** A chief with records of 0.4 and somebody who knows how to run things has them run by clerks. Distance costs
+40% as much when tribute is collected, titled land brings 1.5 times as much, and a faction is 40% less likely
+to leave. They also see to it that the chief feeds whoever works on roads and aqueducts, if there is enough put by.
+
+**Paved roads.** One parcel at a time, the most travelled road is paved, by people who camp within two steps,
+with up to 30% of their free time: 5 months of work. It never grows over, is a good deal faster, and saves
+40% of what else goes to waste on the way.
+
+**Aqueducts.** 40 months of work bring water to a town. 35% more people can live there, and 40% less of their waste stays. Without
+a mason on the land, both go to ruin in 20 years.
+
+In eight worlds of 700 years five came to write. In four of them law was written down by the
+year 390 to 424, and three of those ended with 9 to 16 peoples under a written law, 7 to 14 run by clerks, 150 to 220 parcels paved and
+23 to 99 towns with an aqueduct. Worlds are as populous as without (1,340 people a year against 1,290).
+
+The report has a line `Law and stone:`, `--csv` adds `written_laws`, `clerks`, `paved` and `aqueducts`, and the live
+view draws paved roads in grey stone and aqueducts as a row of arches, and says whose law a people lives by. `--no-civic` turns all of it off, and so does
+`--no-advanced-tech`. Rolls are on a stream of their own (`World::civic_rng`).
+
+### Libraries, scripture and treaties
+
+What a people that writes does with it beyond keeping accounts (`letters.rs`).
+
+**Libraries.** In a village or town with a scribe and records of 0.4, what the masters of the learned crafts know is written
+down, a craft at a time (8% a month). Apprentices learn what is in it 1.3 times as readily, and those who camp by it have up to
+30% more ideas. When the last master of a craft dies, the cleverest of those who read and know what it builds on finds out again how it was
+done, with a chance of 3% a month. Raiders who read take the scrolls along (70%), others burn them, the fiercer the
+likelier. Where records fall below 0.1 they rot. The scrolls of a people that is gone go to whoever has its land and can read.
+
+**Scripture.** A priest or scribe writes down what the faith teaches. People leave such a faith half as readily, it shapes them
+1.4 times as much, and devout traders win over some of those they deal with. Whoever breaks with it and can read has a book of
+their own from the start.
+
+**Treaties.** Two chiefs who get on, both with records of 0.3, swear peace. It takes away 75% of the will to attack,
+relations cool no further than 0.15, and tolls between them are halved. It holds when both are dead, until somebody marches:
+that costs them 0.3 with the other side and 0.1 with everyone else who has sworn a peace. Tribute under a written pact is owed
+even while the overlord has no chief.
+
+**Ruling by the book.** Clerks count people, slaves and plots every ten years, and thieves at court are found
+out 1.5 times as soon. In their first three years, a chief under written law may strike off what people owe, the likelier the more generous: tabs, debts and debt bondage. Lenders hold it against the chief.
+Records kept for 20 years are a history: whoever is close kin to the last chief finds more followers. Those who read, or
+follow someone who does, give up their tongue half as readily.
+
+In eight worlds of 700 years seven came to write. They swore 40 to 291 treaties, of which 7 to 85 were broken and
+three in four outlived both who swore them, and had 9 to 16 libraries at the end of 24 to 121 started. Up to 29 crafts were read up again. Worlds are as
+populous as without (2,210 people in the last 50 years against 2,050, which is luck).
+
+The report has the lines `Scrolls:` and `Treaties:`, `--csv` adds `libraries`, `treaties` and `scriptures`, and the live view shows a
+people's library, whom it has sworn peace with, and when it was last counted. `--no-letters` turns all of it off, and so does `--no-writing`. Rolls are on a stream of their own
+(`World::letters_rng`).
+
+### Composite bows, armor of metal, cavalry and engines
+
+Four learned crafts of the Bronze and Iron Ages (`arms.rs`):
+
+| | Age | Builds on | Comes to |
+| --- | --- | --- | --- |
+| Composite bow | Bronze | bow, husbandry | herders, most of all nomads and those with horses |
+| Bronze armor | Bronze | armor, bronze weapons | smiths who have cast ten blades or more |
+| Cavalry | Iron | horsemanship | peoples with horses and somebody who forges bits |
+| Siegecraft | Iron | masonry, wheel | masons whose people work iron |
+
+A **composite bow** is worth 30% in a fight, where a plain one is worth 15%, and another 15% from a horse or a chariot. It takes 4 months
+and no metal, and hunts as well as the plain one, which nobody makes any more who can have it. **Bronze armor** is worth 55%, where leather is
+worth 30%. It takes 8 months and as much metal as two swords, so a patron orders it for themself, for nobles and for their own sworn.
+**Mail** (45%, 5 months, no tin) comes with it to those who work iron, and goes to any client. Anyone can wear either.
+
+**Cavalry**: riders fight 1.75 times as hard on open ground, 1.5 times in hills and 1.05 times anywhere else, where chariots make 1.65, 1.25 and 0.9 and
+untrained riders 1.35, 1.2 and 1. A people that has it builds no more chariots. **Engines** leave 40% of what a wall is worth
+to a people that is to be conquered, if twelve or more come to use them. They play no part in raids.
+
+In three of eight worlds of 700 years people came to cavalry, 23 to 33 peoples in each at the end, and the side that had it won 83 to 86% of its
+battles. In two they came to engines as well, which were brought before a wall 23 times and broke it 20 times. In the furthest along (world 8) 1,660
+coats of mail had been made against 197 suits of bronze; in no other more than 80. Three worlds never came to so much as a composite bow.
+
+The report has a line `War gear:`, `--csv` adds `composite_bows`, `bronze_armor`, `mail`, `cavalry` and `engines`, and the live view says what a people goes to war with.
+`--no-arms` turns all of it off, and so do `--no-advanced-tech` and `--no-war-prep`. Rolls are on a stream of their own (`World::arms_rng`).
+
+### Stone walls and sieges
+
+A town with a finished palisade and somebody who knows **masonry** puts a **wall of stone** round it (`sieges.rs`): 60 months of work, to which everybody
+there gives up to a quarter of their free time. It adds 1.5 to what the strongest palisade is worth, cracks by 0.003 a month where no mason sees to it, and quakes
+bring parts of it down.
+
+Behind a wall that holds, and with ten or more people in it, a town can only be taken by **siege**. A chief who sets out for conquest sits down in front of it, and so
+does one who is after a rich town, with ten or more fighters and a tenth more strength than those inside have in the open. While it lasts neither people starts
+another war and nobody trades there. Those inside miss 55% of a month's food, or 22% where boats come in and the others have no galleys; those outside eat 0.15 each and
+catch camp fever. Every month the town may sally out, pay **a ransom** (a quarter of what it has), be **betrayed** by someone with a grudge, be **stormed** (four times
+as often with engines), or give in from hunger, and after nine months the host starts to go home. A stormed town is sacked: robbed, burnt, and its wall broken to 30%.
+
+Over 700 years, six of eight worlds built 63 to 150 walls and laid 15 to 317 sieges, nine in ten of them for the spoils, 3.7 to 5.3 months each. Of 1,096 sieges 47% were paid off,
+23% ended in a storm, 6% by betrayal, 3% in hunger and 20% with the host gone home. The two worlds without towns had none.
+
+The report has a line `Sieges:`, `--csv` adds `stone_walls` and `sieges`, and the live view draws the host round the town. `--no-sieges` turns it off, and so do
+`--no-camps` and `--no-war-prep`. Rolls are on `World::sieges_rng`.
+
+### Pirates, and peoples that take to the sea
+
+Whoever has **galleys** and little love for the owners of a ship or boat that comes within six parcels of their coast may go after it (`piracy.rs`), sooner if they are hungry or fierce. If they
+catch it and win, the cargo, the hull and grown captives are theirs, and the peoples' relations suffer.
+
+A coastal people with galleys that starves, or whose land has become too small for it, now and then **takes to the sea** for years: it raids any coast its galleys reach four times as often, and
+may conquer peoples over the water. One such wave makes others likelier for a while.
+
+It stays rare, since few worlds have both galleys and traffic. In 700 years four of eight worlds had pirates, who came upon 7 to 189 ships and boats and took 74% of them, and in five a people took to the sea, one to six times. None
+conquered anybody over it. The report has a line `Pirates:`. `--no-piracy` turns it off, and so do `--no-ships` and `--no-war-prep`. Rolls are on `World::piracy_rng`.
+
+### Foreign companies
+
+A chief with coin in the chest and an enemy to fear can take **a whole warband from abroad** into pay (`companies.rs`): captain and sworn move in, fight for the chief, and get 0.35 a month each, in coin
+where there is any. After five years they are given land and stay. A company that hasn't been paid for three months or more mutinies: a strong captain **takes the seat**, others rob the town or leave.
+
+Over 700 years, six of eight worlds hired 5 to 40 companies, of 31 to 242 fighters. Wages were hardly ever missed (69 months of 4,054), so there were three mutinies: two companies robbed the town and one captain failed to take the seat.
+Twenty were given land. The report has a line `Companies:`. `--no-companies` turns it off, and so do `--no-mercenaries` and `--no-warbands`. Rolls are on `World::companies_rng`.
+
+### Kings, councils, merchants, priests and leagues
+
+A people of 40 free grown-ups or more that lives under a chief comes, sooner or later, to be **ruled in a way of its own** (`statecraft.rs`). Which way comes of who counts for something in it. Each month every way gets a mark:
+
+| | Speaks for it | Who follows | Serves |
+| --- | --- | --- | --- |
+| Kingship | respect for rank, up to three rulers of one blood in a row, custom of descent | eldest child, else the oldest close kin | for life |
+| Council | respect for rank, two noble houses or more, custom of age | the heads of the noble houses choose one of themselves | 6 years |
+| Merchants | merchant houses, a merchant for a chief; less where rank counts | the masters of the houses, by the voices of all in them, weighted by coin | 3 years |
+| Temple | devotion, priests, monuments, a devout chief | the most devout of the priests | for life |
+| League | little respect for rank, several camps, mild justice, custom of voting | whoever most free grown-ups want of those who speak for the camps | 4 years |
+
+One that gets 0.6, and 0.2 more than the way there is, comes about within a few years (1 in 48 a month). If a ruler's child is too young for a kingship, kin **mind the seat** until it is grown, and some then keep it. A ruler whose term is up goes without a
+fight, unless they are ambitious, have the following to stay, and end it there. Anyone who takes the seat by force and had no claim to it ends it as well, except a kingship, which gets a new family. It is also forgotten after three years with too few people or nothing put by.
+
+It matters for: how often anyone tries to take the seat (half as often), what a ruler asks of everybody (a king 1.2 times what a chief does, merchants 0.7 and a league 0.6), tolls (1.25, 0.5 and 0.75), how readily they go to war (kings 1.2, merchants and leagues 0.6,
+a temple 1.3 against other faiths and 0.6 against its own), and how soon deals are struck (1.3 with merchants).
+
+Rulers put **governors** over camps of ten grown people or more, two or more steps away: kin and the loyal first. A governor collects 2% a month of what people have beyond two months of food, and keeps up to half of it. Fewer judgments are set aside
+there and factions leave 0.6 times as often. An ambitious and disloyal one now and then goes their own way with the camp.
+
+Between peoples, on top of sworn treaties:
+
+- **Royal marriages** of grown (18 and over) single children or siblings of two rulers, or a ruler and one of these, who are on terms. As long as both live, the will to war between the two is 0.35 of what it was and tolls are half.
+- **Hostages**: an overlord asks a tributary for one of its ruler's grown kin, for ten years. Meanwhile the tributary dares to defy or refuse only 0.3 times as often. If it does, the hostage is sent home, or put to death by a harsh overlord.
+- **Leagues of peoples**: two or more who fear the same bigger neighbour come to each other's defence, and hardly ever fight each other. They fall apart when they fall out, or twenty years after there is nobody left to fear.
+
+Over 700 years no two of eight worlds went the same way. Temples came about in all of them (4 to 64 times) and lasted longest, 22 to 73 years on average; kingships in six (3 to 49 times, 22 to 67 years); councils in seven (2 to 34 times, 3 to 22 years); leagues of camps in seven (1 to 64 times, 5 to 31 years). Merchants ruled in one only, ten times
+for seven years each: few peoples have two houses at a time. 2,071 rulers were chosen by custom. 181 of these ways ended by force and 239 for want of people or food. There were 5 to 21 royal marriages a world, 176 hostages (two put to death), and 307 leagues of peoples, which sent 3,363 fighters to 545 battles. Population was about the same with it as without.
+
+The report has the lines `Rule:`, `Provinces:` and `Between rulers:`. The live view puts a yellow sign over the seat of such a people, and says who rules it, for how long, and what ties it to others. `--no-statecraft` turns it off. Rolls are on `World::statecraft_rng`.
+
 ### Tolls and smuggling
 
 Where a track or road crosses the land of a chiefdom, its chief asks a **toll** of
@@ -4192,14 +4461,57 @@ the less generous the chief is. Friends pay less, those tied by tribute nothing,
 gifts, tribute and slaves pass free. A load that no longer pays stays at home, so a
 dear road is walked less and grows over.
 
-The grasping would rather **smuggle**: they leave the road, which tires them (0.02
-months of food), and are likelier to when a gang whose boss lives there shows them the
-way for 30% of what they save. The chief's people catch 12% of them, more in a
-close-knit tribe with a watch and fighters, and half as many with a guide. They lose
-half of what they carry and some of their name, and are beaten where custom is harsh.
+Where the toll is 8% or more, the grasping may rather **smuggle**: they leave the road,
+which tires them (0.02 months of food each), and are likelier to when a gang whose boss lives
+there shows them the way for 30% of what they save. The chief's people catch 2% of them, up
+to 23% in a close-knit tribe with a watch and fighters, and half as many with a guide. Those lose
+half of what they carry and some of their name, and are beaten where custom is harsh. So people
+reckon it up first, and only go where they can expect to be 2% of the load better off: not with
+a small load, for a low toll, or past a watched road.
 
 `--no-tolls` turns it off. The report has a `Tolls:` line, and `--csv` adds `tolls` and
 `smuggled`.
+
+### Names, bad wares and written complaints
+
+Whoever sells something has a **name** (`reputation.rs`), from -1 to 1, and a different one with each people. So have craft guilds and merchant houses, whoever is in them, and whole peoples. What someone is thought of is their own name, and 0.35 times what
+theirs leaves open of that of their guild. Someone nobody has heard of counts for half of their guild's.
+
+A sound deal adds 0.01 for each month of food in it, 0.03 at most, and less the better the name is already. **Bad wares** are passed off by those whose ambition their generosity doesn't hold back: up to one deal in five by the most grasping. They do it more when they
+have nothing left, 0.6 times as often in a guild, half as often where both peoples weigh things alike, and less with a good name to lose. A merchant house lives off the difference and minds neither guild nor scales: five times as often. The buyer is out by 35% of the price, which the seller keeps.
+Innkeepers water their beer in the same way.
+
+A buyer finds out 45% of the time, or 85% if they know metal or can weigh what they got. They send to have it made good. Whether the seller does depends on greed, generosity, wealth and shame. If they don't, that is a grudge, and two in five send the messenger away **with contempt** as well.
+A chief both live under makes them pay half the time. If anyone of the buyer's people can write, and there was a third of a month of food or more in it or their messenger was scorned, it is **written down** and read out among the seller's people. Complaints are counted for ever. Whoever has four is notorious.
+
+| | Cost to a name |
+| --- | --- |
+| Caught, and made it good | 0.05 |
+| Caught, and a chief made them | 0.2 |
+| Brushed it off | 0.35 |
+| and scorned the messenger | 0.15 more |
+| The complaint is read out at home | 0.12 there |
+| A debt to a house or tavern never paid | 0.25, and 0.09 for whoever they follow |
+| Found guilty of a crime, rightly or not | 0.15 |
+| A people broke a treaty or league | 0.5, with everyone |
+
+**Word travels** with trade. Each time a caravan or party comes home from another people, 5% of the way to 0.8 of whatever is said more strongly there takes hold, 5% more with a tavern in either place and 5% more if both keep records. Names fade by half in 14 years. An eldest child gets half of a dead
+parent's. A house keeps its name when its master dies.
+
+What a name does:
+
+- Below -0.45 with a people nobody there buys from them, **a boycott**, until it is above -0.25 again. Nobody drinks at such a tavern.
+- A house gets up to 15% more or less for its wares.
+- Houses and innkeepers lend up to 1.5 times as much to someone with a good name, less to those with a bad one, and 0.7 times as much to strangers.
+- It counts when people choose who leads them, and in whom they suspect of a theft.
+- Peoples who broke their word find it harder to swear peace with anyone.
+- Guilds fine members whose name at home is below -0.2 a third of their coin, and throw out those with three complaints or caught six times.
+
+In eight worlds of 700 years, 18,384 of 3.2 million deals were crooked, one in 180. 12,099 were found out: 5,839 made good, 397 on a chief's word, and 5,154 brushed off, two in five with contempt. 1,173 complaints were written down, up to seven against one person. There were 1,590 boycotts, and guilds threw out 235. Merchant houses with a good name
+made 0.29 on each of 1,417 caravans, and those with a bad one 0.12 on each of 115. Population was much the same with it as without.
+
+The report has a line `Names:`. `--csv` adds `frauds`, `frauds_found`, `complaints`, `boycotts`, `expelled`, `defaults` (all so far) and `house_name` (the mean of merchant houses). The live view says what is said of each guild and house, and who among a people is known for bad wares. `--no-reputation` turns it off.
+Rolls are on `World::reputation_rng`. Left out: noble houses with a name of their own, names in marriage and in choosing a patron, and slander.
 
 `World::stats.trade` counts journeys, food and goods traded, food lost, deals
 abroad and at markets, tracks and roads, detours, journeys called off or
@@ -4261,6 +4573,87 @@ weighs nothing and can't be eaten.
   who isn't hungry takes their wage for a commission in coin if the payer has it.
   An employer with 2 coin or more gives a specialist who was paid in full and
   isn't hungry 0.05 coin a month on top.
+
+### Estates
+
+`coin.rs`. Coin used to be buried whenever someone without a spouse, a child or a chief died: over 80% of it
+with starving orphans, who had their share of a parent's. Now (`Config::estates`):
+
+1. Whoever the dead owed is paid first, from their purse, then their grain or store: taverns
+   (`tabs::from_estate`), merchant houses (`guilds::from_estate`), and whoever feeds them.
+2. The rest goes to their spouse and children, or else to the nearest degree of kin with anyone living: parents,
+   brothers and sisters, grandchildren, grandparents, nephews and nieces, uncles and aunts. Kin of any degree at
+   home come before those abroad, and the bound have nothing. The heir has half if they are one of them.
+3. Without kin it goes to whoever steps into their place, the chief, or the eldest of those still there. Only the
+   last of a people have their coin buried with them.
+
+What a guild without a living member, master or chief leaves goes to its master's kin. `--no-estates` turns it off.
+
+### Coin first
+
+Craft guilds had most of the coin in their chests (71% and 86% in two worlds) and chiefs had nearly everything in
+food, so little changed hands. Now (`Config::coin_first`):
+
+- **Trade.** Sellers take coin as far as it goes unless they or their camp are hungry (0.2). Everyone grown at the
+  buyers' camp with 0.5 coin or more puts in, by how much they have, and not only the richest.
+- **Tribute** from heads to their chief, and from chief to chief, is paid in coin at the price of grain, up to
+  half of what the payer has. A chief with less than a month of food for all who eat from their store wants food.
+- **Tolls** are taken from the coin in the load, then from the purse of whoever leads the party or the chest of
+  their house, and only then in food.
+- **Bread.** Those hungrier than 0.1 buy food at the price of grain from whoever has most at their camp, for coin
+  of their own or, for a child, their parents'. Nobody sells their last two months.
+- **Guilds.** A craft guild or an order keeps 0.3 coin for each member and shares out 30% of the rest each month,
+  three parts to the master and one to each of the others. A merchant house keeps 8 for each and
+  pays out 10% of the rest: without that, houses had 60% and 71% of all coin in two worlds.
+- **Pay.** Whoever has 1 coin or more gives a specialist who has been fed 0.15 a month (0.05 from 2 coin before).
+
+No rolls are made. The report has a line `Purses:`. `--no-coin-first` turns it off.
+
+### What a coin is worth
+
+Each market has a price for coin next to those for grain, goods and slaves (`Prices::coin`, `Config::dear_coin`).
+With `h` the coin in purses for each grown head of those who camp there (not what lies in the chests of guilds):
+
+`target = sqrt(0.3 / (h + 0.02))`, between 0.5 and 4, and the price moves 30% of the way there each month.
+
+What grain and goods go for in coin is divided by it (`trade::going`). So where there are few coins one of them
+buys more, and everything is cheap for whoever comes with some. No rule sends merchants there: `best_venture`
+already looks for where to buy cheaply and sell dearly, so houses take coin to those who have few and goods to
+those who have many, until there is little left to gain. The least profit they go for is divided by it as well, and
+so is the coin someone must have to go to market with it (0.5). Bread, tolls and what taverns sell for coin go by
+it. Barter doesn't change, as food and goods move together. Debts, wages, ransoms, slaves and stakes are still
+reckoned at a coin for a month of food.
+
+The live view tells what a coin buys at each market, and the report where it buys most and least.
+`--no-dear-coin` turns it off.
+
+### What each kind of thing goes for
+
+With `Config::real_prices` each kind of thing has a price of its own at each market (`market`): what people make,
+wool, beer, plain and dyed cloth, each kind of animal, and ore and salt. It is a rate on what the thing usually
+costs, which is what it takes to make (`trade::price` and its like). Camps go by the prices of the nearest market
+within 4 steps, and by the usual ones where there is none.
+
+Nobody works out what the rate ought to be. Each month, with `W` the camps of a market that want a thing and don't
+have it and `H` those that have it to sell:
+
+`rate = (rate + 0.02 × (1 - rate)) × (1 + 0.12 × (W - H) / max(W + H, 1))`, between 0.3 and 4
+
+What nobody has ever brought to any market has no price to move. The rest is what people do about it:
+
+- **Buyers** do without what goes for more than `1 + ambition / 100 + 1.5 × min(means / 20, 1)` times the usual,
+  `means` being the spare food and the coin of whoever pays. Then they no longer count as wanting it, which is what
+  keeps it from getting dearer.
+- **Makers** make what gains most for each month's work first, and nothing that fetches less than its food and 0.35
+  for each month of work (one at least). Then nobody has it to sell, and it gets dearer again.
+- **Masters** of the crafts that are handed down (`tech::caste_target`) want as many to follow them as their wares
+  are dear: 0.5 to 2.5 times as many.
+- **Merchant houses** pay what a thing goes for where they buy it and get what it goes for where they sell it. The
+  fixed 0.8 and 1.3 on ore, beer and cloth are gone, and so is the one price for all goods below (it stays at 1).
+  A house looks for the two places furthest apart, and what it brings makes them less so.
+
+It makes no rolls. The report tells what is dearest and cheapest and how much that differs from market to market,
+and the live view the same for each market. `--no-real-prices` turns it off.
 
 ### Prices
 
@@ -4847,44 +5240,76 @@ adds `bandit_bands` and `bandits_pop` for every year, 0 with bandits off.
 
 ## Chronicle
 
-`--chronicle FILE.html` writes one run as a page to read in a browser (with
-several runs, one file each, named by seed). It is a single file; only its
-typeface comes from the web, and it reads fine without. It has:
+The chronicle and the live view are one page with two tabs, **Map** and **Chronicle**.
+Live, a world runs in it; `--chronicle FILE.html` writes the same page with one finished
+run in it (with several runs, one file each, named by seed), and then it opens on the
+chronicle and has no world to start or run on. Either way it is a single file that needs
+nothing else, no network and no server. The Chronicle tab has:
 
 - **the peoples through time**: everyone alive, by tribe, in the colour of the
   founding tribe they descend from, with daughter tribes beside their parents;
 - **the land** in any year: who held which parcel, how many they were and who led
-  them (on a terrain map, hexes with their biomes and rivers, and a scale bar;
-  otherwise squares). Drag along the chart, use the slider, or let it play;
+  them, on the same inked map as the Map tab (see The map), without what is only
+  known of the present. Drag along the chart or the line of years, or let it play;
 - **the annals**, in chapters. *Turning points* are what shaped the world: tribes
   founded, conquered and ended, first inventions, feuds, long reigns. *Tribal
   affairs* adds successions, raids and revenge, and *everything* adds the rest.
   They can be searched and narrowed to one tribe or one kind of event. A battle is one entry
-  that lists its dead, and exiles who died alone are counted per chapter;
+  that lists its dead, and exiles who died alone are counted per chapter. Any entry can be
+  shown on the map: a battle on the parcel where it was fought, anything else on
+  the land of the people it is about, in the year it happened;
 - the deadliest **feuds**, blow by blow;
 - **lives that stood out**, and **every tribe** that ever was with its lifespan.
 
-Every name opens that person's or tribe's own page. Texts refer to people and
+Every name opens that person's or tribe's own page, and a parcel's page tells who held
+it, and when. Texts refer to people and
 tribes by id (`{p12}`, `{t3}`), so two people of the same name are never mixed up.
-`src/chronicle.rs` gathers the data and `src/chronicle.html` draws it.
+
+`chronicle::data` gathers it as JSON. The file has it written in (`render`), next to a
+`live::view` of the world at the end, so the Map tab can show the last year in
+full. A running world hands it over only when someone asks for it (`live_chronicle`): on turning
+to the tab, on pausing or stepping there, or on looking back. While the world runs on, the
+page says how far the chronicle was written and offers to bring it up to date,
+so that nothing moves under a reader. Long annals are put on the page some hundreds of entries at a time.
 
 ## Live view
 
-`live.sh` compiles the simulation to WebAssembly and puts it in one page,
+`live.sh` compiles the simulation to WebAssembly and puts it in the page `src/live.html`, as
 `target/live.html`, that needs no server. The world runs in a worker so that it
 never holds up drawing. After each step the page asks for a view of the world as
-JSON (`live.rs`) and draws it (`live.html`): borders, camps, fields, herds, the
-peoples and the annals. On a terrain map the parcels are hexes with their biomes,
-rivers, bridges and water mills, over a scale bar; otherwise they are a grid of
-squares. A warband is drawn as a crimson pennant beside its
+JSON (`live.rs`), draws the map (`map.js`, see The map) and tells of the peoples
+and the annals beside it (`live.html`).
+
+**How the page is put together.** `src/live.html` is the page and `src/map.js` draws its map, put into the slot `/*MAP*/`. There are two more slots:
+`/*WASM*/`, which `live.sh` fills with a world to run, and `/*DATA*/null`, which
+`chronicle.rs` fills with a finished history; whichever is filled decides what it is. What is hidden in
+a finished history is marked `class="live"`. In the script `now` is the latest view and `w` the
+one looked at (now, or a year gone by). The map is drawn from `w`, in one place, `drawMap`. There is one map: it moves to whichever tab is open.
+
+**Time** runs along the foot of both tabs. The right end of the line of years is the present;
+anywhere else looks back, and **Play** then goes through the past at the chosen speed, with its battles, until it
+reaches the present, where a living world goes on by itself. Of the past the page knows
+whose land it was, how many each people were and who led them, not where they camped, so camps, fields and
+roads are drawn only for the present. Years are counted from 1 everywhere on the page.
+
+**The layers** of the map are Terrain, Politics, Faiths, Tongues, Trade & roads and Population. What is on is kept in one object, `layers`, and remembered. Faiths and Tongues wash the land in colours
+of their own, one at a time, and Population puts a dot on it for every two people; a key stands under the map.
+All three are known only for the present.
+
+**Picking** a people, parcel, person or entry in the annals holds for both tabs, and is kept in the address, as are the
+world, how it began (`#world=3&herding=4`) and the tab, so the browser's back button works. The map can be walked with the arrow
+keys, which read out each parcel. The lists beside the map, the parts of a
+people's card and the legend fold away, and stay as they were left.
+
+A warband is drawn as a crimson pennant beside its
 captain's camp, gold-tipped when the captain is chief, and a tribe's panel lists
 its warbands: who leads each, how many, their cohesion, raids and battles won. A
 tribe's panel also has a **Bondage** row: its slaves, the concubines among them,
 and the indentured, who work off a debt or a fine (see Bondage). With tongues,
 it has a **Speaks** row for the tribe's language family and a **Minority
-tongues** row with each other tongue's share of its people (see Tongues). With mining on, each deposit is marked on its parcel: a small gem (a cluster of
-crystals for salt) while untouched, a badge with a pickaxe once opened, faded and
-crossed when worked out. Pointing at it or picking the parcel tells what it is,
+tongues** row with each other tongue's share of its people (see Tongues). With mining on, each deposit is marked on its parcel: a small stone (a cluster of
+crystals for salt) while untouched, the mouth of a pit with a pick once opened,
+crossed out in red when worked out. Pointing at it or picking the parcel tells what it is,
 how much of its reserves is left, its depth and how many dig there, free and
 bound. A tribe's card tells of its opened mines, its stock of ore and salt, its sets
 of metal tools and the metal weapons its people hold (unless `--no-steel`), and
@@ -4898,12 +5323,15 @@ equals and people finding refuge among them. Raids, fights over land and
 conquests are chronicled with where the attackers set out from and where they
 fell (`Battle`), so the page can show them.
 
-A village is drawn as houses round a green, a town as dense blocks round a great
-hall. Its wall is a solid ring, and a town wall past 110% of a palisade a double
-grey stone one. A teal well marks drains, from 25%, brighter from 75%. A tribe's
-card has a **Settlements** row.
+A camp is drawn as tents, or houses where most live off fields, a village as houses
+round a green, a town as close houses round a hall with a tower. Up to 48 people
+each house or tent is about four; larger places are drawn with fewer, and in a town
+only as many as can be told apart. Walls are a ring of stakes, joined by a rail from
+50% in a village or town, and round a town of stone with towers past 110% of a
+palisade, double from 250%. A well with teal water marks drains, from 25%, brighter
+from 75%. A tribe's card has a **Settlements** row.
 
-Tribute runs along a line from the biggest camp of whoever pays to that of their overlord.
+Tribute runs along a golden line from the biggest camp of whoever pays to that of their overlord.
 Each gang (see Bosses) is listed with its boss, its people, those who pay it and
 the last theft it was sent on (`Job`). Only the last is kept, so when time runs fast the page shows some
 thefts, not all.
@@ -4913,17 +5341,18 @@ its smiths, fighters and scribes, how complete its records are, how many plots a
 held with and without a title (see Writing and property), and how unequally food
 is held among its adults.
 
-A monument is drawn as a small trilithon in a corner of its parcel, faded while
+A monument is drawn as standing stones in a corner of its parcel, faded while
 it is being built or has fallen into disrepair, and gold-capped when whole (one
-less than 5% standing isn't drawn). A sacred grove is a green ring with three
+less than 5% standing isn't drawn). A sacred grove is a broken green ring with
 trees. A tribe's panel counts its priests among its specialists, says what its
 faith forbids and teaches (**Faith**), and how many monuments of that faith stand
 on its land, finished or not (**Monuments**). The annals, here and in the
 chronicle, also tell of groves set aside, monuments raised, and schisms, with
 what the new faith forbids and the custom it quarrelled over.
 
-A thin brown path is worn by people carrying goods: dashed for a track, solid
-and thicker for a road. A striped awning beside a camp is a market, and a dark
+A brown path is worn by people carrying goods: dashed for a track, solid between two
+lines for a road, pale with stones across it when paved. Where three would run side
+by side the least worn is left out, so that they read as ways and not as a web. A striped awning beside a camp is a market, and a dark
 hooded tent low on the left of a parcel a bandit hideout. When travellers are
 stopped, crossed blades in a red ring mark a fight and a brown coin a toll (not
 when playing at the fastest speed). The **Bandits** panel, which can be folded
@@ -4944,13 +5373,51 @@ members, chest and deeds; clicking one picks out its tribe and parcel. A tribe's
 card has a **Guilds** row, with all the coin it holds, and a parcel's description
 names the guilds seated there and the prices at its market.
 
+### The map
+
+`map.js` draws the map of both pages as one hand-inked sheet, on a canvas and without
+fonts, pictures or scripts from anywhere else. `atlas(ctx, view, options)` draws one
+frame of a view and says whether it wants another; what the options are, and the
+helpers for sizing, dragging and the colours of a layer, is told at its top. A view may
+lack anything but `side`, `owner` and `tribes`, which is how the chronicle uses it.
+
+- **Outlines.** The sides between parcels that differ (land and sea, one people and the
+  next) are joined into lines from one meeting of three to the next, eased from their
+  zigzag and bent by noise. Both sides of a line share it, so there are no gaps.
+  Borders reach out past the shore, and the sea is laid over them.
+- **Wobble** comes from the place it is at, never from chance, so nothing shimmers from
+  one frame to the next and a world always looks the same.
+- **Rivers** follow the sides of parcels up from the mouth; every stretch knows how much
+  river is above it, and is that much wider.
+- **Relief** is a wash worked out from a height for each kind of ground, lit from the
+  north-west, under peaks, humps, dunes and trees in ink. Woods stand on a lattice of
+  their own that runs on across parcels.
+- **Layers** (`atlas.LAYERS`) can be shown or left out: the ground, politics (borders,
+  the peoples' colours deepening towards them, seats of rulers and tribute), faiths (a
+  wash), tongues (hatching), trade and roads (with markets, bridges and ships) and
+  population (a glow, and a dot for every two people). A tribe's `faith` in the view is
+  `[id, who first held it]`. Names show with politics, faiths or tongues.
+- **Names** go on ribbons on the largest piece of a people's land that is in view, off
+  its houses where that can be, and never over each other: one that fits nowhere is left
+  out until the map is seen from closer by, the one picked out last of all.
+- **Size.** Symbols keep to a size that can be read: on a small screen they are larger
+  than their parcel's share and trees are fewer, and closer by they grow more slowly than
+  the land, which makes room. When a parcel is less than about 17 pixels across, untouched
+  deposits wait until the map is zoomed, and below 15 the signs of guilds and nobles too.
+- **Speed.** The ground, the ground in this season, the colours over it, and all that
+  changes only from month to month are four sheets, each kept until something on it
+  changes. A frame puts down the last of them and draws camps, ships, names and fights,
+  which are stamps kept for as long as they look the same. While the map is moved the
+  sheets slide along, and are inked anew once it lies still.
+
 **The same seed gives the same world** in the browser and on the command line, to
 the last bit. That takes two things (see `maths.rs`): `exp`, `powf`, `ln` and
 `sin` come from one library, because each system's own rounds differently, and
 places in a list are drawn as 64-bit numbers, because `usize` is 32 bits wide in a
 browser. Clippy refuses the usual functions. Both sides show a fingerprint of the
-world to compare. The toolbar offers **Foragers**, **Half farming** and **All
-farming** as founding tribes; all other settings are the usual ones. It starts on
+world to compare. The toolbar offers **Foragers**, **Half farming**, **All
+farming**, **Half herding**, **All herding** and **Farmers and herders** as founding
+tribes (`--farming-tribes` and `--pastoral-tribes`); all other settings are the usual ones. It starts on
 Foragers, so World 7 still matches `--seed 7`.
 
 In Chromium it runs about 30% slower than on the command line.
@@ -4962,6 +5429,51 @@ lookups are O(1). Each run is deterministic for its seed, and `--runs` executes
 runs in parallel. With the defaults (capacity 300, an 8×8 grid), 50 runs per
 election method for 500 years take a few seconds. A 3,000-capacity world on a
 16×16 grid for 2,000 years (about 3,300 alive in ~150 small tribes) takes about 50 seconds.
+
+Most stages ask something about everybody of everybody, so the cost of a month used to
+grow with the square of a tribe. What keeps that down, without changing any world:
+
+- **What is worked out once for a stage.** Who follows whom (`social::Ranks`,
+  `social::Clients`), who would stand by a boss (`turf::Known`), what buyers have and want
+  (`trade::Glance`), what the land offers the camps (`camp::Country`), what herds go by
+  (`herds::Grazing`) and who holds whom (`bondage::Holdings`) are drawn up by the stage
+  that asks, or as the month begins, and handed down.
+- **What is kept until something changes.** People, tribes, land, crews and warbands sit in
+  `Watched`, which counts every `&mut` anyone takes. `kept` holds what each tribe amounts to
+  in a war, its main camp, stores and hunger, its season, markets, sails and coinage, and
+  drops it as soon as the count moves. So nobody has to remember to clear anything. With
+  debug assertions, as in `cargo test`, every kept value is worked out again when it is
+  used and compared, so one that went stale stops the run.
+- **The cheap question first**, where neither draws random numbers, and the dear one only
+  for whoever is left.
+
+What is kept must come out the same to the last bit, so sums are still added up in the
+same order, and lists that a random draw goes through keep theirs. The fingerprint, the
+output and the `--csv` file are the same as the old build's for all 17 worlds compared.
+
+Old and new build in turn on a Ryzen 5 7600, one core each: seconds of processor time (the
+better of two runs, with other work going on beside them) and billions of instructions,
+which other work doesn't disturb. All but the first with `--farming-tribes 4`:
+
+| People, mean (most) | Switches | Seconds | | Instructions | |
+|---|---|---|---|---|---|
+| 320 (500) | `--seed 3 --years 300` | 11.6 → 8.8 | 1.3× | 88 → 64 | 1.4× |
+| 750 (1,600) | `--seed 2 --years 300` | 28.3 → 18.2 | 1.6× | 211 → 131 | 1.6× |
+| 2,600 (3,100) | `--seed 3 --years 60 --capacity 6000 --population 400` | 21.5 → 13.4 | 1.6× | 159 → 80 | 2.0× |
+| 3,100 (4,200) | `--seed 3 --years 60 --capacity 9000 --population 600 --grid 24` | 25.2 → 13.7 | 1.8× | 223 → 105 | 2.1× |
+| 8,500 (10,500) | `--seed 3 --years 25 --capacity 20000 --population 1500 --grid 24` | 58.7 → 15.2 | 3.9× | 703 → 123 | 5.7× |
+| 7,500 (8,300) | the same for 3 years, while tribes are still huge | 32.8 → 2.4 | 13× | 441 → 20 | 22× |
+
+What went was mostly the part that grew with the square of a tribe, so the gain depends on
+how big tribes are more than on how many people there are: a crowd that has split into a
+hundred tribes gains less than the same crowd in ten. What is left is spread thin. Food, trade
+and war take some 15% of a month each, and no single function takes 5%. It waits for memory
+more than it used to, which is why seconds fell by less than instructions.
+
+Tried without gain: link-time optimisation across all crates, `panic = "abort"`, putting the
+most used fields of `Sim` next to each other, and huge memory pages (2–4%). Months are not
+split over threads, because tribes take their turns one after the other and draw from the
+same streams; `--runs` is what uses more cores.
 
 ## Ideas not built yet
 

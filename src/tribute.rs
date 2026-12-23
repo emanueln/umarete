@@ -12,13 +12,17 @@
 //! raid. A tributary may refuse, which ends the bond. Those who come get a
 //! small share of what is won, and resent the fighting done for others.
 
+use crate::coin;
+use crate::statecraft;
+use crate::letters;
 use crate::camp;
 use crate::culture;
 use crate::farm;
 use crate::genes::Trait;
 use crate::mining;
-use crate::intertribal::{defence, main_camp, relatedness_by_id};
-use crate::sim::{Sim, SimId};
+use crate::intertribal::{self, defence, main_camp, relatedness_by_id};
+use crate::kept::Fighter;
+use crate::sim::SimId;
 use crate::social;
 use crate::specialists;
 use crate::tech::{self, Tech};
@@ -130,7 +134,7 @@ pub struct Allies {
 }
 
 fn lord_of(world: &World, id: u32) -> Option<u32> {
-    world.tribes.iter().chain([&world.tribe]).find(|t| t.id == id).and_then(|t| t.pays_to).map(|b| b.to)
+    world.tribes.iter().chain([&*world.tribe]).find(|t| t.id == id).and_then(|t| t.pays_to).map(|b| b.to)
 }
 
 /// Everyone above a tribe, nearest first.
@@ -162,14 +166,25 @@ pub fn peace(world: &World, a: u32, b: u32) -> f64 {
 /// Fighting strength that tribe `b`'s overlord and tributaries can be expected
 /// to add against `foe`. Safe to ask while `foe` is the active tribe.
 pub fn help(world: &World, foe: u32, b: usize) -> f32 {
+    let sworn = statecraft::help(world, foe, b);
     if !world.cfg.tributaries {
-        return 0.0;
+        return sworn;
     }
-    let Some(at) = main_camp(world, b) else { return 0.0 };
+    let Some(at) = main_camp(world, b) else { return sworn };
     let lord = protector(world, foe, b).map_or(0.0, |l| HELP * strength(world, l, at, HELP_REACH));
     let led = living_chief(world, &world.tribes[b]).is_some();
     let levy = if led { expected(world, world.tribes[b].id, defence(world, b), foe, at, HELP_REACH) } else { 0.0 };
-    lord + levy
+    lord + levy + sworn
+}
+
+/// Fighting strength that tribe `t` can be expected to bring to the main camp of `b`, and those who
+/// come from there to a parcel.
+pub(crate) fn could_send(world: &World, t: usize, b: usize) -> f32 {
+    main_camp(world, b).map_or(0.0, |at| HELP * strength(world, t, at, HELP_REACH))
+}
+
+pub(crate) fn come(world: &mut World, t: usize, at: usize) -> Vec<SimId> {
+    turn_out(world, t, at, HELP_REACH)
 }
 
 /// Fighting strength the tributaries of `lord` can be expected to add to an
@@ -217,9 +232,16 @@ fn near(world: &World, t: usize, at: usize, reach: usize) -> Vec<SimId> {
 /// Fighting strength of all of them together, with those who live by fighting
 /// counted for more: they all come, and of the others only some.
 fn strength(world: &World, t: usize, at: usize, reach: usize) -> f32 {
-    let division = world.tribes[t].customs[culture::DIVISION];
-    let brings = |s: &Sim| if specialists::is_fighter(s) { s.combat_power(world) / HELP } else { social::fighting_power(world, s, division) };
-    near(world, t, at, reach).into_iter().map(|id| brings(world.sim(id)) * warbands::expected_bonus(world, world.sim(id))).sum()
+    let mut last = (camp::NO_CAMP, false);
+    let could = |f: &&Fighter| {
+        if f.camp != last.0 {
+            last = (f.camp, camp::distance(world, at, f.camp) <= reach);
+        }
+        last.1 && f.alive && f.fights > 0.0
+    };
+    let brings = |f: &Fighter| if f.paid { f.power / HELP } else { f.power * f.fights };
+    // Those of `near`.
+    intertribal::fighters(world, t).iter().filter(could).map(|f| brings(f) * f.bonus).sum()
 }
 
 /// Those of them who come.
@@ -250,8 +272,11 @@ fn send(world: &mut World, t: usize, at: usize, reach: usize) -> Vec<SimId> {
 /// overlord's people, and those of its tributaries. All tribes must be in
 /// their places.
 pub fn defenders(world: &mut World, foe: u32, b: usize, at: Option<usize>) -> Vec<Allies> {
-    let mut allies = Vec::new();
-    let Some(at) = at.filter(|_| world.cfg.tributaries) else { return allies };
+    let Some(at) = at else { return Vec::new() };
+    let mut allies = statecraft::defenders(world, foe, b, at);
+    if !world.cfg.tributaries {
+        return allies;
+    }
     if let Some(l) = protector(world, foe, b) {
         let fighters = turn_out(world, l, at, HELP_REACH);
         if !fighters.is_empty() {
@@ -330,7 +355,7 @@ fn refusal(world: &World, t: usize, lord: u32, lord_defence: f32, foe: u32) -> f
     let friendship = world.relation(id, foe).max(0.0);
     let kinship = relatedness_by_id(world, id, foe);
     let reasons = 1.0 + hunger(world, t) + GRUDGE * resentment + FRIENDS * friendship + KIN * kinship;
-    let chance = REFUSE * (0.5 + pride(world, t)) * reasons * daring(world, t, lord_defence, NEVER_FIGHT);
+    let chance = statecraft::caution(world, id, lord) * REFUSE * (0.5 + pride(world, t)) * reasons * daring(world, t, lord_defence, NEVER_FIGHT);
     chance.clamp(0.0, 1.0)
 }
 
@@ -501,7 +526,7 @@ pub fn month(world: &mut World) {
         let id = world.tribes[b].id;
         let near = |world: &World| world.neighbouring_tribes(&world.tribes[b].cells, id).contains(&bond.to);
         let lord = world.tribe_index(bond.to).filter(|&l| world.tribes[l].outcast.is_none() && !world.tribes[l].members.is_empty() && near(world));
-        let leaderless = lord.is_some_and(|l| world.tribes[l].chief.is_none());
+        let leaderless = lord.is_some_and(|l| world.tribes[l].chief.is_none() && !letters::pact(world, l, b));
         let Some(l) = lord.filter(|_| !leaderless || !world.rng.gen_bool(LEADERLESS)) else {
             world.tribes[b].pays_to = None;
             world.stats.tribute.slipped_away += 1;
@@ -531,7 +556,7 @@ fn pride(world: &World, t: usize) -> f32 {
 /// How hungry a tribe is on average, 0 to 1.
 fn hunger(world: &World, t: usize) -> f32 {
     let m = &world.tribes[t].members;
-    m.iter().map(|&id| world.sim(id).starvation.clamp(0.0, 1.0)).sum::<f32>() / m.len().max(1) as f32
+    world.kept.tribe(world, t, |k| &mut k.hunger, || m.iter().map(|&id| world.sim(id).starvation.clamp(0.0, 1.0)).sum::<f32>() / m.len().max(1) as f32)
 }
 
 /// How far tribe `t` dares to cross an overlord of such strength: 1 with
@@ -552,11 +577,12 @@ fn break_free(world: &mut World, t: usize, lord: u32, text: String) {
     world.tribes[t].pays_to = None;
     world.shift_relation(id, lord, -DEFIED);
     world.chronicle(ChronicleKind::War, 2, id, text);
+    statecraft::forfeit(world, id, lord);
 }
 
 /// Whether a tributary refuses to pay from now on.
 fn defies(world: &mut World, b: usize, l: usize) -> bool {
-    let chance = DEFY * (0.5 + pride(world, b)) * (1.0 + hunger(world, b)) * daring(world, b, defence(world, l), NEVER);
+    let chance = statecraft::caution(world, world.tribes[b].id, world.tribes[l].id) * DEFY * (0.5 + pride(world, b)) * (1.0 + hunger(world, b)) * daring(world, b, defence(world, l), NEVER);
     if !world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
         return false;
     }
@@ -598,6 +624,13 @@ pub(crate) fn pay(world: &mut World, b: usize, l: usize) {
     let arrives = arrives * kept;
     mining::pay_tribute(world, (b, l), share, kept, robbed_by);
     let mut sent = 0.0;
+    let mut share = share;
+    if let Some(payer) = world.tribes[b].chief.filter(|_| coin::first(world)) {
+        // Their chief pays what they can of it in coin.
+        let due: f32 = share * world.tribes[b].members.iter().map(|&id| world.sim(id).store + world.sim(id).grain).sum::<f32>();
+        sent = coin::instead(world, payer, chief, due);
+        share *= 1.0 - sent / due.max(1e-6);
+    }
     for id in world.tribes[b].members.clone() {
         let s = world.sim_mut(id);
         let (food, grain, seed) = (s.store * share, s.grain * share, s.seed);
