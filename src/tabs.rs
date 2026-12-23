@@ -5,7 +5,8 @@
 //! food when the store is empty before the harvest, seed to sow. Those with coin pay
 //! with that as far as it goes. The keeper chalks the rest up on a **tab**, more freely for those of good name and with land to lose, and
 //! more freely still if they can keep accounts in writing. They want a quarter more
-//! back, and a fifth on top for each year it stands, though not of their kin.
+//! back, and a fifth on top for each year it stands, though not of their kin. Where loans have a
+//! price (see `interest`) it is that instead, for the first year at once.
 //!
 //! It falls due at the harvest. Whoever has grain then pays with that, which is what
 //! next year's beer is brewed from. After more than a year the keeper goes to whoever
@@ -29,6 +30,7 @@ use crate::dunning;
 use crate::farm;
 use crate::genes::Trait;
 use crate::guilds;
+use crate::interest::{self, Lender};
 use crate::marriage;
 use crate::nobility;
 use crate::sim::SimId;
@@ -144,10 +146,16 @@ fn limit(world: &World, keeper: SimId, id: SimId) -> f32 {
     (LIMIT + PER_PLOT * plots.min(PLOTS) as f32) * name * accounts * reputation::trusted(world, world.tribe.id, id)
 }
 
+/// What a keeper wants on top of a loan, next to what they lend.
+fn markup(world: &World, debtor: SimId, keeper: SimId, sum: f32) -> f32 {
+    if !interest::on(world) { MARKUP } else if social::close_kin(world.sim(debtor), world.sim(keeper)) { 0.0 } else { interest::asks(world, keeper, debtor, sum).unwrap_or_else(|| interest::stands_at(world, keeper, debtor, sum)) }
+}
+
 /// Chalk something up, with what comes on top.
 fn chalk_up(world: &mut World, debtor: SimId, keeper: SimId, sum: f32) {
     let kin = social::close_kin(world.sim(debtor), world.sim(keeper));
-    let on_top = if kin { 0.0 } else { MARKUP * sum };
+    let rate = markup(world, debtor, keeper, sum);
+    let on_top = if kin { 0.0 } else { rate * sum };
     let owed = sum + on_top;
     let before = owed_to(world, keeper);
     let month = world.month;
@@ -161,6 +169,10 @@ fn chalk_up(world: &mut World, debtor: SimId, keeper: SimId, sum: f32) {
     tally.lent += sum;
     tally.interest += on_top;
     tally.most = record.max(owed);
+    if interest::on(world) && !kin {
+        interest::lent(world, Lender::Tavern, keeper, debtor, sum, rate);
+        interest::earned(world, Lender::Tavern, on_top);
+    }
     // Told of once, and again when somebody is owed a good deal more than that.
     if owed >= MIGHTY && (record / MORE).floor() < (owed / MORE).floor() {
         let debtors = world.tabs.iter().filter(|t| t.keeper == keeper).count();
@@ -172,8 +184,11 @@ fn chalk_up(world: &mut World, debtor: SimId, keeper: SimId, sum: f32) {
 
 /// Whether a keeper lets someone drink who can't pay for it, and if so, chalks it up.
 pub(crate) fn drinks(world: &mut World, id: SimId, keeper: SimId, cost: f32) -> bool {
-    let owed = owing(world, id, keeper) + (1.0 + MARKUP) * cost;
-    if world.sim(id).bond.is_some() || owed > ON_THE_SLATE.min(limit(world, keeper, id)) {
+    if world.sim(id).bond.is_some() || interest::on(world) && interest::asks(world, keeper, id, cost).is_none() {
+        return false;
+    }
+    let owed = owing(world, id, keeper) + (1.0 + markup(world, id, keeper, cost)) * cost;
+    if owed > ON_THE_SLATE.min(limit(world, keeper, id)) {
         return false;
     }
     chalk_up(world, id, keeper, cost);
@@ -206,8 +221,11 @@ pub(crate) fn lend(world: &mut World, keeper: SimId, there: &[SimId]) {
             continue;
         }
         let (grain, store) = brewing::spare(world, keeper);
-        let could = (limit(world, keeper, id) - owing(world, id, keeper)).max(0.0) / (1.0 + MARKUP);
         let price = coin::at_the_door(world, keeper);
+        // Whoever has the coin for it needs no loan.
+        let short = wants.min(grain + store) - guilds::purse(world, id) / price;
+        let agreed = !interest::on(world) || short < LEAST || social::close_kin(world.sim(id), world.sim(keeper)) || interest::agree(world, keeper, id, short, !hungry);
+        let could = if agreed { (limit(world, keeper, id) - owing(world, id, keeper)).max(0.0) / (1.0 + markup(world, id, keeper, short.max(0.0))) } else { 0.0 };
         let food = wants.min(grain + store).min(could + guilds::purse(world, id) / price);
         if food < LEAST {
             continue;
@@ -233,7 +251,7 @@ pub(crate) fn lend(world: &mut World, keeper: SimId, there: &[SimId]) {
 }
 
 /// Whoever comes into a keeper's tabs: their eldest here, or whom they were married to.
-fn successor(world: &World, keeper: SimId) -> Option<SimId> {
+pub(crate) fn successor(world: &World, keeper: SimId) -> Option<SimId> {
     let here = |&c: &SimId| world.sim(c).alive && world.sim(c).is_adult() && world.sim(c).tribe == world.tribe.id && world.sim(c).bond.is_none();
     let s = world.sim(keeper);
     s.children.iter().copied().filter(here).max_by_key(|&c| (world.sim(c).age, std::cmp::Reverse(c))).or_else(|| marriage::mates(s).find(here))
@@ -294,6 +312,9 @@ pub(crate) fn month(world: &mut World, adults: &[SimId]) {
 fn lose(world: &mut World, t: Tab) {
     world.stats.tabs.written_off += 1;
     world.stats.tabs.lost += t.owed;
+    if interest::on(world) {
+        interest::lost(world, Lender::Tavern, t.owed);
+    }
 }
 
 /// Someone pays what they can. Returns what is left of their tab.
@@ -301,8 +322,12 @@ fn collect(world: &mut World, mut t: Tab) -> Option<Tab> {
     let (id, keeper) = (t.debtor, t.keeper);
     let age = world.month - t.since;
     if age > 0 && age.is_multiple_of(12) && !social::close_kin(world.sim(id), world.sim(keeper)) {
-        world.stats.tabs.interest += YEARLY * t.owed;
-        t.owed *= 1.0 + YEARLY;
+        let rate = if interest::on(world) { interest::stands_at(world, keeper, id, t.owed) } else { YEARLY };
+        world.stats.tabs.interest += rate * t.owed;
+        if interest::on(world) {
+            interest::earned(world, Lender::Tavern, rate * t.owed);
+        }
+        t.owed *= 1.0 + rate;
     }
     // Those who have to pay do so as soon as they have anything.
     let has_to = t.word == Some(true) || age >= dunning::DUE && dunning::behind(world, keeper).is_some();
@@ -330,6 +355,9 @@ fn collect(world: &mut World, mut t: Tab) -> Option<Tab> {
         if nobility::lets_off(world) {
             world.stats.tabs.let_off += 1;
             world.stats.tabs.lost += t.owed;
+            if interest::on(world) {
+                interest::lost(world, Lender::Tavern, t.owed);
+            }
             return None;
         }
         if bondage::bind(world, id, keeper, bondage::Kind::Debt, t.owed) {

@@ -724,6 +724,12 @@ pub(crate) fn dry(world: &World, s: &Sim) -> f32 {
     if forbids { KEEPS_DRY + (1.0 - KEEPS_DRY) * world.tribe.customs[culture::TABOO] } else { 0.0 }
 }
 
+/// How far someone holds with a faith that teaches people to be mild with each other, 0 to 1.
+pub(crate) fn mildness(world: &World, s: &Sim) -> f32 {
+    let teaches = info(world, s.faith).filter(|_| world.cfg.belief).and_then(|f| f.tenets[culture::HARSHNESS]);
+    teaches.map_or(0.0, |stance| (1.0 - stance) * s.norms[culture::FAITH]).clamp(0.0, 1.0)
+}
+
 /// How strictly a tribe whose faith forbids beer goes by it.
 pub(crate) fn sober(world: &World, tribe: &Tribe) -> f32 {
     if world.cfg.belief && taboo(world, tribe.faith) == Some(Taboo::Drink) { tribe.customs[culture::TABOO] } else { 0.0 }

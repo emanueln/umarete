@@ -240,8 +240,8 @@ const HOUSES=['craft guild','scribal order','merchant house','slavers’ guild']
 /* What a guild has done: the journeys of a house, what the people of an order taught each other. */
 const deeds=([,kind,,,,,,deals,profit])=>[deals&&(kind===2?some(deals,'journey'):kind===1?some(deals,'lesson')+' shared':some(deals,'deal')),kind>1&&deals&&`${profit<0?'lost':'made'} ${coins(Math.abs(profit))}`].filter(Boolean).join(', ');
 /* Who has their seat on a parcel, and what things go for at its market. */
-function seats(c){const here=w.guilds.filter(h=>h[4]===c).map(([,kind,master,,,size])=>`${esc(master)}’s ${HOUSES[kind]} (${some(size,'member')})`),price=w.prices.find(p=>p[0]===c);
- return (here.length?`. Seat of ${here.join(', ')}`:'')+(price?`. Prices next to the usual: grain ${price[1].toFixed(2)}×${price.length>5?'':`, goods ${price[2].toFixed(2)}×`}, slaves ${price[3].toFixed(2)}×`+(price[4]?`. A coin buys ${price[4].toFixed(1)}× as much as usual`:'')+(price[5]?`. Dear here: ${price[5]}`:'')+(price[6]?`. Cheap here: ${price[6]}`:''):'')}
+function seats(c){const here=w.guilds.filter(h=>h[4]===c).map(([,kind,master,,,size])=>`${esc(master)}’s ${HOUSES[kind]} (${some(size,'member')})`),price=w.prices.find(p=>p[0]===c),loan=(w.interest||[]).find(p=>p[0]===c);
+ return (here.length?`. Seat of ${here.join(', ')}`:'')+(price?`. Prices next to the usual: grain ${price[1].toFixed(2)}×${price.length>5?'':`, goods ${price[2].toFixed(2)}×`}, slaves ${price[3].toFixed(2)}×`+(price[4]?`. A coin buys ${price[4].toFixed(1)}× as much as usual`:'')+(price[5]?`. Dear here: ${price[5]}`:'')+(price[6]?`. Cheap here: ${price[6]}`:''):'')+(loan?`. A safe loan costs ${loan[1]}% a year here`:'')}
 /* A tribe's guilds, counted and told one by one, and all the coin it holds. */
 /* What is said of a guild or house, or of someone who sells things. */
 const repute=n=>[n[3]>=.6?'a very good name':n[3]>=.2?'a good name':n[3]<=-.45?'a ruined name':n[3]<=-.15?'a bad name':'',n[6]?some(n[6],'written complaint')+(n[7]?`, ${some(n[7],'messenger')} scorned`:''):'',n[9]?some(n[9],'people')+(n[9]===1?' buys':' buy')+' nothing from them':''].filter(Boolean).join(', '),named=g=>{const n=w.names.find(n=>n[0]===g);return n?repute(n):''};
@@ -371,7 +371,7 @@ const toggle=()=>{if(!now)return;playing=!playing;owed=0;if(playing&&!LIVE&&Y==n
 /* Look back at a year, or at the present if it is the last. */
 function look(y,then){if(!now)return;if(y>=ends()){Y=null;frac=0;render();then?.();return}Y=Math.max(1,y);const go=()=>{render();then?.()};D&&D.borders.length>=Y?go():want(go,Y)}
 /* The land as it was at the end of a year: whose it was and how many they were. Where their camps stood isn't kept. */
-function landIn(y){const gone=['plots','bridges','mills'].reduce((o,k)=>(o[k]=now[k].map(()=>0),o),{}),none=['monuments','groves','gangs','warbands','guilds','prices','roads','routes','markets','hideouts','ambushes','fleet','sieges','companies','afloat','rule','ties','alliances','names','mines','drought','disasters','noble_houses','chariot_camps','aqueducts'].reduce((o,k)=>(o[k]=[],o),{});
+function landIn(y){const gone=['plots','bridges','mills'].reduce((o,k)=>(o[k]=now[k].map(()=>0),o),{}),none=['monuments','groves','gangs','warbands','guilds','prices','interest','roads','routes','markets','hideouts','ambushes','fleet','sieges','companies','afloat','rule','ties','alliances','names','mines','drought','disasters','noble_houses','chariot_camps','aqueducts'].reduce((o,k)=>(o[k]=[],o),{});
  return {...now,...gone,...none,dim:0,month:y*12,season:now.season.map(()=>1),owner:grid(y),tribes:D.tribes.filter(t=>popAt(t,y)>0).map(t=>({id:t.id,name:t.name,root:t.root,shade:t.shade,outcast:false,people:popAt(t,y),camps:[],lord:null}))}}
 function render(){if(!now)return;w=past()?landIn(Y):now;side();tints();clock();if(tab==='chronicle'&&D)scene()}
 const place=()=>{const n=ends();return n<2?1:Y==null?1:Math.min(1,(Y-1+(playing?frac:0))/(n-1))};

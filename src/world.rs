@@ -28,7 +28,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{affairs, ancestors, avengers, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{affairs, ancestors, avengers, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, interest, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -63,6 +63,7 @@ const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
 const REPUTATION_STREAM: u64 = 0x5eed_9e90;
 const FEUD_STREAM: u64 = 0x5eed_fe0d;
+const INTEREST_STREAM: u64 = 0x5eed_0542;
 const STATECRAFT_STREAM: u64 = 0x5eed_57a7;
 const COMPANIES_STREAM: u64 = 0x5eed_c09a;
 const PIRACY_STREAM: u64 = 0x5eed_9a1e;
@@ -329,6 +330,9 @@ pub struct Config {
     pub dear_coin: bool,
     /// Whether each kind of thing has a price of its own at each market, by who wants it and who has it (see `market`).
     pub real_prices: bool,
+    /// Whether those who lend ask for what coin is worth where they live and for the risk they take, and people with
+    /// coin to spare lend it to their neighbours (see `interest`).
+    pub interest_rates: bool,
     /// Whether the land gets about as full as it was in every age: old sicknesses grow milder, fewer small
     /// children die, and fields take up less room and bring in more (see `density`).
     pub density: bool,
@@ -560,6 +564,7 @@ impl Config {
             coin_first: false,
             dear_coin: false,
             real_prices: false,
+            interest_rates: false,
             density: false,
             feud_parties: false,
         }
@@ -586,7 +591,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, feud_parties: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, feud_parties: false, ..self }
     }
 }
 
@@ -687,6 +692,7 @@ impl Default for Config {
             coin_first: true,
             dear_coin: true,
             real_prices: true,
+            interest_rates: true,
             density: true,
             feud_parties: true,
         }
@@ -967,6 +973,13 @@ pub struct YearSnapshot {
     pub feasts: u32,
     pub tavern_loans: f32,
     pub owed_to_taverns: f32,
+    /// The going rate for a loan on average over all markets, what neighbours had lent each other so far and are owed now,
+    /// and all loans that were never paid back and people nobody would lend to so far (see `interest`).
+    pub interest_rate: f32,
+    pub neighbours_lent: f32,
+    pub owed_to_neighbours: f32,
+    pub unpaid_loans: u32,
+    pub refused_loans: u32,
     /// Avengers who fell going alone, parties of them, and times too few came, so far (see `avengers`).
     pub fell_alone: u32,
     pub avenging_parties: u32,
@@ -1285,6 +1298,7 @@ pub struct Stats {
     pub reputation: reputation::Tally,
     pub coin: coin::Tally,
     pub market: market::Tally,
+    pub interest: interest::Tally,
     pub statecraft: statecraft::Tally,
     pub companies: companies::Tally,
     pub piracy: piracy::Tally,
@@ -1748,6 +1762,8 @@ pub struct World {
     pub reputation_rng: ChaCha8Rng,
     /// Who comes along to avenge someone, and how it goes (see `avengers`).
     pub feud_rng: ChaCha8Rng,
+    /// Who asks their neighbours for a loan, and whether a judge hears those who lent it (see `interest`).
+    pub interest_rng: ChaCha8Rng,
     /// Who rules how, and who swears what to whom (see `statecraft`).
     pub statecraft_rng: ChaCha8Rng,
     /// Who takes a company into their pay, and what it does without (see `companies`).
@@ -1838,6 +1854,8 @@ pub struct World {
     /// What each kind of thing goes for at each market, and the market each camp goes by (see `market`).
     pub rates: std::collections::BTreeMap<usize, market::Rates>,
     pub market_of: std::collections::BTreeMap<usize, usize>,
+    /// What loans cost at each market, and who owes a neighbour what (see `interest`).
+    pub credit: interest::Book,
     /// The founding tribes, and the year two of their lines first shared a border.
     pub founders: Vec<Founder>,
     pub first_contact: Option<u32>,
@@ -1960,6 +1978,7 @@ impl World {
             climate_rng,
             reputation_rng: ChaCha8Rng::seed_from_u64(seed ^ REPUTATION_STREAM),
             feud_rng: ChaCha8Rng::seed_from_u64(seed ^ FEUD_STREAM),
+            interest_rng: ChaCha8Rng::seed_from_u64(seed ^ INTEREST_STREAM),
             statecraft_rng: ChaCha8Rng::seed_from_u64(seed ^ STATECRAFT_STREAM),
             companies_rng: ChaCha8Rng::seed_from_u64(seed ^ COMPANIES_STREAM),
             piracy_rng: ChaCha8Rng::seed_from_u64(seed ^ PIRACY_STREAM),
@@ -2001,6 +2020,7 @@ impl World {
             prices: Default::default(),
             rates: Default::default(),
             market_of: Default::default(),
+            credit: Default::default(),
             founders: Vec::new(),
             first_contact: None,
             month: 0,
@@ -2715,6 +2735,7 @@ impl World {
             letters::tribe_month(self);
             arms::month(self);
             warbands::month(self);
+            interest::month(self);
             guilds::month(self);
             bondage::month(self);
             nobility::month(self);
@@ -2781,6 +2802,7 @@ impl World {
         // Everyone is where they will be, and carriers may bring back a sickness.
         ships::month(self);
         trade::month(self);
+        interest::markets(self);
         piracy::month(self);
         urban::month(self);
         urban::weather_mills(self);
@@ -3034,6 +3056,7 @@ impl World {
         let (storage_pits, underground, potted) = if self.cfg.pits { pits::now(self) } else { (0, 0.0, 0.0) };
         let (lovers, not_his) = if self.cfg.affairs { affairs::now(self) } else { (0, 0.0) };
         let starch_farmers = genes::mean(self.population().filter(|s| s.way == digestion::FARMERS), Gene::Starch);
+        let (owed_to_neighbours, interest_rate) = interest::now(self);
         let mut sums = [0.0f32; Trait::COUNT];
         let mut n = 0usize;
         for sim in self.population() {
@@ -3376,6 +3399,11 @@ impl World {
             avenging_parties: self.stats.avengers.parties,
             avengers_waited: self.stats.avengers.waited,
             owed_to_taverns: self.tabs.iter().fold(0.0, |all, t| all + t.owed),
+            interest_rate,
+            neighbours_lent: self.stats.interest.lent[interest::Lender::Neighbour as usize] as f32,
+            owed_to_neighbours,
+            unpaid_loans: self.stats.interest.defaults.iter().sum(),
+            refused_loans: self.stats.interest.refused.iter().sum(),
         });
         self.year_hunger = (0.0, 0.0);
     }

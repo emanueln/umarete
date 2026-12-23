@@ -1,5 +1,6 @@
 //! Text reports and CSV output.
 
+use crate::interest::{self, Lender};
 use crate::market;
 use crate::coin;
 use crate::reputation;
@@ -132,6 +133,7 @@ pub fn print_run(world: &World) {
     print_reputation(std::slice::from_ref(world));
     print_purses(std::slice::from_ref(world));
     print_wares(std::slice::from_ref(world));
+    print_interest(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -2054,6 +2056,62 @@ fn print_wares(worlds: &[World]) {
     }
 }
 
+/// What loans cost, whom they were made to, and what came of them.
+fn print_interest(worlds: &[World]) {
+    if !worlds.iter().any(interest::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&interest::Tally) -> f64| worlds.iter().filter(|w| interest::on(w)).map(|w| f(&w.stats.interest)).sum::<f64>();
+    let each = |f: &dyn Fn(&interest::Tally) -> u32| sum(&|t| f(t) as f64);
+    let mean = |f: &dyn Fn(&interest::Tally) -> (u32, f64)| match sum(&|t| f(t).0 as f64) {
+        0.0 => "-".to_string(),
+        n => format!("{:.0}%", 100.0 * sum(&|t| f(t).1) / n),
+    };
+    let who = [(Lender::Tavern, "innkeepers"), (Lender::House, "merchant houses"), (Lender::Neighbour, "neighbours")];
+    let told = who.map(|(k, name)| {
+        let k = k as usize;
+        format!("{name} made {:.0} loans of {:.0} in all, put {:.0} on top and never saw {:.0} again ({:.0} defaults)", each(&|t| t.loans[k]), sum(&|t| t.lent[k]), sum(&|t| t.interest[k]), sum(&|t| t.lost[k]), each(&|t| t.defaults[k]))
+    });
+    let spread = |k: usize| {
+        let (asked, refused) = (each(&|t| t.by_name[k].0), each(&|t| t.refused[k]));
+        format!("{} ({:.0} of it for the risk, and {:.1}% of {:.0} refused)", mean(&|t| (t.by_name[k].0, t.by_name[k].1)), 100.0 * sum(&|t| t.by_name[k].2) / asked.max(1.0), 100.0 * refused / (asked + refused).max(1.0), asked + refused)
+    };
+    println!("Interest: {}", told.join("; "));
+    let lowest = worlds.iter().map(|w| w.stats.interest.lowest).filter(|&r| r > 0.0).fold(f32::MAX, f32::min);
+    println!(
+        "  A safe loan cost {} a year where coins were scarce, {} where they weren't and {} where there were many. Lenders asked for {} of those with a good name, {} of those with none and {} of those with a bad one, and got from {:.0}% to {:.0}%; {:.0} found it too dear",
+        mean(&|t| t.by_coin[0]),
+        mean(&|t| t.by_coin[1]),
+        mean(&|t| t.by_coin[2]),
+        spread(0),
+        spread(1),
+        spread(2),
+        if lowest < f32::MAX { 100.0 * lowest } else { 0.0 },
+        100.0 * worlds.iter().map(|w| w.stats.interest.highest).fold(0.0, f32::max),
+        each(&|t| t.too_dear)
+    );
+    println!(
+        "  Neighbours lent {:.0} times for bread, {:.0} times to those who couldn't wait and {:.0} times to merchant houses; {:.0} times a judge made someone pay, and those they follow paid {:.0} for them; {:.0} died or went off owing something, {:.0} plots and {:.0} people were taken for what they owed and {:.0} more let off; one lender was owed {:.0}",
+        each(&|t| t.why[0]),
+        each(&|t| t.why[1]),
+        each(&|t| t.why[2]),
+        each(&|t| t.ordered),
+        sum(&|t| t.vouched),
+        each(&|t| t.gone),
+        each(&|t| t.plots),
+        each(&|t| t.bound),
+        each(&|t| t.let_off),
+        worlds.iter().map(|w| w.stats.interest.most).fold(0.0, f32::max)
+    );
+    for w in worlds.iter().filter(|w| interest::on(w)) {
+        let mut all: Vec<(f32, f32)> = w.credit.rates.iter().filter_map(|(m, &r)| Some((r, w.prices.get(m)?.coin))).collect();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if let (Some(low), Some(high)) = (all.first(), all.last()) {
+            println!("  Now a safe loan costs from {:.0}% where a coin buys {:.1} months of food to {:.0}% where it buys {:.1}", 100.0 * low.0, low.1, 100.0 * high.0, high.1);
+        }
+    }
+}
+
 /// Who was honest and who wasn't, and what it got them, over whole runs.
 fn print_reputation(worlds: &[World]) {
     if !worlds.iter().any(reputation::on) {
@@ -2338,6 +2396,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_reputation(worlds);
     print_purses(worlds);
     print_wares(worlds);
+    print_interest(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -3158,6 +3217,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
     }
+    let lends = worlds.iter().any(interest::on);
+    if lends {
+        write!(out, ",interest_rate,neighbours_lent,owed_to_neighbours,unpaid_loans,refused_loans")?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3325,6 +3388,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;
+            }
+            if lends {
+                write!(out, ",{:.3},{:.1},{:.1},{},{}", y.interest_rate, y.neighbours_lent, y.owed_to_neighbours, y.unpaid_loans, y.refused_loans)?;
             }
             writeln!(out)?;
         }

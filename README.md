@@ -273,6 +273,9 @@ cargo run --release -- --no-dear-coin
 # All goods get dearer and cheaper together, whoever wants them and whoever has them
 cargo run --release -- --no-real-prices
 
+# Innkeepers want the same of everyone who borrows, merchant houses want nothing for waiting, and nobody lends coin to a neighbour
+cargo run --release -- --no-interest-rates
+
 # The land stays as empty as it used to: old sicknesses never get milder and fields take up more room
 cargo run --release -- --no-density
 

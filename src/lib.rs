@@ -47,6 +47,7 @@ pub mod heirs;
 pub mod herds;
 pub mod homes;
 pub mod imitation;
+pub mod interest;
 pub mod intertribal;
 pub(crate) mod kept;
 pub mod kidnap;
