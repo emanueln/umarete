@@ -795,8 +795,8 @@ do the crops, and earthquakes bring down up to 60% of the terraces.
 In worlds of 500 years (seeds 1–5) some 1,400 people live at the end with earthworks and 1,160 without,
 though that differs more from world to world than with them. Irrigation comes around year 350, and spreads fast once it does: a century later 80–95% of all plots
 that can be watered by a river or from one next door are, and most fields on slopes are
-terraced. In one world in three nobody works it out before year 700, or people have only masonry and terrace
-without ditches. Where there are ditches, about one parcel is lost to silt for each that is
+terraced. In one world in three nobody has led water anywhere after 800 years, though people who build in stone
+may terrace all the same. Where there are ditches, about one parcel is lost to silt for each that is
 still in use, mostly after its people have moved on.
 
 The annals tell of the first of each, and of those that are lost. The report counts the work,
@@ -858,6 +858,55 @@ to do with human sickness, and leaves wild food alone.
 `--no-crop-diversity` leaves only grain, `--no-blight` takes the blight away, and both
 together make farming what it was with one crop.
 
+### Better farming
+
+Three techniques come after the first fields and herds (`better_farming.rs`).
+
+**Dairying.** Without it a household has the good only of the milk it can drink fresh, and
+60% of the rest, which has gone sour. So herding pays them less, and the gene for milk matters
+more: someone who has it gets 2.3 times as much out of milk as someone who hasn't, and only
+1.4 times once there is cheese. Those who make cheese also put 80% of what milk is above
+an average month's by while the grass is green, and eat it when there is too little. It
+loses 2% a month. Hungry people keep none.
+
+**Crop rotation.** A household that knows it sets up to 30% more of its land aside for other
+crops than its best, and most of that for pulses, the more the more worn its soil. A crop
+of pulses then puts back a quarter of what is missing from the soil instead of taking a little out. Where
+everybody changes crops blight breaks out and spreads half as often.
+
+**Orchards** are planted by the same people, in their free time: three months of work for a plot and no
+more than three plots to a household, on a parcel it has fields on. The trees bear nothing for three years
+and in full after eight.
+
+| Ground | Trees | Fruit |
+| --- | --- | --- |
+| hills | vines and olives | 1.3 |
+| desert, by a river | date palms | 1.3 |
+| plains | fruit trees | 0.9 |
+| forest | fruit trees | 0.7 |
+| mountains | fruit trees | 0.5 |
+
+That is times 1.6 food from a plot each year. A dry year harms trees half as much as wild
+food. The fruit comes in two months after the grain and is kept with it, dried or pressed.
+A household that can brew, and whose faith allows it, makes **wine** of half: 1.3 jars from each food, until
+it has four. Wine is sold, drunk and shipped as beer is (see Beer). Trees go to whoever
+inherits, and are lost when nobody has lived near them for five years.
+
+**The heavy plow** is forged by a smith, for anyone in the tribe who plows and has two head
+of cattle to draw it. Crops then do 1.3 times as well in forests and 1.1 times by a river (but
+not in a desert), it clears one more plot a year, and plowing takes 10% less time.
+
+In worlds of 800 years (four farming peoples) dairying comes some decades after the first herds, and
+four in five households with animals make cheese from then on. Three worlds of eight have crop rotation, from
+year 500 to 700, and within a few decades 90% of land there is farmed by it. The heavy plow is rare: iron comes too late. Peoples that know dairying and rotation from the start are about 11%
+more numerous after 200 years (12 worlds) than those that know dairying alone. In
+comparison with worlds where milk keeps by itself, people are a little fewer until
+they learn to make cheese.
+
+The report has how much of each there is, the CSV `dairies` (share of households with animals
+that make cheese), `rotated`, `heavy_plows` (shares of all plots) and `orchards` (plots). `--no-better-farming`
+leaves all of it out, and milk keeps for everyone. It draws its own random numbers.
+
 Irrigation and the calendar raise yields, the plow saves field labour, pottery
 saves grain (see Technology). Metal tools bring in more of it, clear more ground
 a year and make heavy forest soil worth sowing (see Metal tools).
@@ -903,7 +952,8 @@ season and then dries out.
 **Milk** is counted per animal in the herd, males and young included. It falls
 off as pasture runs short, before the herd itself does, and most comes in the fat
 season. A herd nobody has time for gives none. Everyone can
-live on it alike as cheese or yoghurt, but that loses the milk's sugar.
+live on it alike as cheese or yoghurt, but that loses the milk's sugar, and takes knowing
+how to make it (see Better farming).
 
 **Drinking milk**: most people stop digesting fresh milk after about 5. One gene
 keeps the ability for life, and a single working copy is enough. Those who can
@@ -1882,10 +1932,10 @@ turns all of this off.
 ## Technology
 
 Techniques are known by individuals, not tribes (each person's `Knowledge` is a
-`u64`, one bit per technique). There are 35: nine at
+`u64`, one bit per technique). There are 38: nine at
 the hunter-gatherer level, two that make farming possible, animal husbandry, three heavy war
 crafts built over months of free time, camp fortifications, writing,
-sanitation, boats, coinage, brewing, copperworking, saltmaking, horsemanship, chariotry
+sanitation, boats, coinage, brewing, dairying, crop rotation, the heavy plow, copperworking, saltmaking, horsemanship, chariotry
 and nine advanced techniques that build on these. Boats and the water mill exist only on a terrain
 map, coinage only with guilds on, and copperworking and saltmaking only with
 mining on (see Mining, metallurgy and salt), the two horse crafts only with
@@ -1936,6 +1986,9 @@ from the land itself.
 | water mill | wheel, grinding stone | Advanced, not a learned craft; 1.5x as likely to be worked out by someone camped on a river. A mill built on a riverbank saves field labour and adds grain (see Terrain, hex map and rivers) |
 | coinage | | Coins to pay with. Worked out only in a tribe with a market, sooner with writing, metalwork and silver or copper in hand (see Coinage, guilds and merchant houses) |
 | brewing | cultivation, pottery | Beer from grain to spare, for taverns, feasts and trade (see Beer, taverns and credit). Worked out only by those with grain, soon after they have pots |
+| dairying | animal husbandry | The household makes cheese of its milk (see Better farming). Worked out only by those with animals and granaries or pots |
+| crop rotation | cultivation | The household changes crops and plants orchards (see Better farming). Worked out only by those with fields where someone knows irrigation or keeps a calendar, the sooner the more worn their soil |
+| heavy plow | plow, ironworking | Learned craft. Households that plow with two head of cattle do better on heavy ground (see Better farming). Worked out only where people farm forests or river banks |
 | copperworking | grinding stone, controlled fire | Copper and tin can be mined, and silver. Copper weapons (`CopperWeapon`), heavy war gear (2.5 months free time, 0.9 food): +30% combat power while held, by anyone. Learned craft |
 | saltmaking | controlled fire | Salt can be dug or panned; salted food keeps (see Mining, metallurgy and salt) |
 | horsemanship | animal husbandry | The sim can ride, and use a chariot. Households catch wild horses and riders fight mounted (see Horses and chariots) |
@@ -1951,8 +2004,8 @@ wield a metal weapon, however little they know of smelting, but only someone who
 knows the craft can forge one: for themself, or on commission, so a blade is
 ordered only where there is a smith to turn to. Other gear still takes knowing
 the craft to use, except a chariot, which takes knowing horsemanship.
-In a household, one adult who knows irrigation or the plow is enough. For the
-calendar and clearing with iron, one grown master anywhere in the tribe is
+In a household, one adult who knows irrigation, the plow, dairying or crop rotation is enough. For the
+calendar, the heavy plow and clearing with iron, one grown master anywhere in the tribe is
 enough (under `--no-castes`, one adult of the household). What knowing iron does for
 clearing and for crafts holds only where nobody makes metal tools: with them, it
 takes having some (see Metal tools).
@@ -2085,13 +2138,13 @@ How easy a technique is roughly follows when people really came to it:
 | 3 | herbal medicine; grinding stone; sewn clothing |
 | 2 | spear-thrower; granaries |
 | 1.5 | shield; nets; saltmaking |
-| 1.2 | pottery |
+| 1.2 | pottery; dairying |
 | 1 | fortifications; bow; copperworking; horsemanship |
 | 0.8 | sanitation (in a settlement only); irrigation; wheel; masonry; chariotry |
 | 0.7 | writing (in a chiefdom only) |
-| 0.6 | plow; calendar; physic |
+| 0.6 | plow; calendar; physic; crop rotation |
 | 0.5 | cultivation; animal husbandry; armor |
-| 0.4 | ironworking |
+| 0.4 | ironworking; heavy plow |
 | 0.3 | steelworking (where iron is worked only) |
 | 0.15 | bronze weapon |
 
@@ -2157,10 +2210,10 @@ Every technique belongs to an age (`eras.rs`), and builds on nothing from a late
 | Age | Known by | Techniques |
 | --- | --- | --- |
 | **Stone** | | cordage, spear-thrower, bow, nets, grinding stone, smoking and drying, herbal medicine, sewn clothing, controlled fire, boats |
-| **Neolithic** | cultivation or animal husbandry | those, granaries, pottery, brewing, saltmaking, fortifications, shield, armor |
+| **Neolithic** | cultivation or animal husbandry | those, granaries, pottery, brewing, dairying, saltmaking, fortifications, shield, armor |
 | **Copper** | copperworking | that, horsemanship, wheel, irrigation, plow, masonry, sanitation, writing |
-| **Bronze** | bronze weapon | that, chariotry, coinage, calendar, physic |
-| **Iron** | ironworking | that, steelworking, water mill |
+| **Bronze** | bronze weapon | that, chariotry, coinage, calendar, physic, crop rotation |
+| **Iron** | ironworking | that, steelworking, water mill, heavy plow |
 
 Nobody works out anything of an age before their people know half of the one before it.
 From there it comes the more easily the more of it they have: at half at a twentieth of

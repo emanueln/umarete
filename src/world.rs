@@ -1,5 +1,6 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
+use crate::better_farming;
 use crate::earthworks;
 use crate::homes;
 use crate::genes::{self, Gene, Genome, Trait};
@@ -43,6 +44,7 @@ const NOBILITY_STREAM: u64 = 0x5eed_0b1e;
 const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
+const BETTER_FARMING_STREAM: u64 = 0x5eed_da1e;
 const HOMES_STREAM: u64 = 0x5eed_0f7e;
 const DISASTERS_STREAM: u64 = 0x5eed_d154;
 const CROPS_STREAM: u64 = 0x5eed_c409;
@@ -245,6 +247,9 @@ pub struct Config {
     /// Whether ditches and terraces have to be dug and kept up, and slopes lose their soil
     /// (see `earthworks`). Without, whoever knows irrigation has it for nothing.
     pub earthworks: bool,
+    /// Whether people work out how to make cheese, change crops, plant orchards and forge
+    /// heavy plows (see `better_farming`). Without, milk keeps by itself.
+    pub better_farming: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -437,6 +442,7 @@ impl Config {
             tech_eras: false,
             homes: false,
             earthworks: false,
+            better_farming: false,
         }
     }
 }
@@ -461,7 +467,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, ..self }
     }
 }
 
@@ -543,6 +549,7 @@ impl Default for Config {
             tech_eras: true,
             homes: true,
             earthworks: true,
+            better_farming: true,
         }
     }
 }
@@ -867,6 +874,8 @@ pub struct YearSnapshot {
     /// (see `earthworks`).
     pub watered: f32,
     pub terraced: f32,
+    /// Who makes cheese, changes crops, plows deep and grows trees (see `better_farming`).
+    pub farming: better_farming::Stock,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1098,6 +1107,7 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub climate: climate::Tally,
+    pub better_farming: better_farming::Tally,
     pub earthworks: earthworks::Tally,
     pub homes: homes::Tally,
     pub eras: eras::Tally,
@@ -1524,6 +1534,8 @@ pub struct World {
     pub lactase_rng: ChaCha8Rng,
     /// Draws for what climate people are made for, and for endurance and thrift.
     pub climate_rng: ChaCha8Rng,
+    /// Cheese, orchards and what else makes for better farming (see `better_farming`).
+    pub better_farming_rng: ChaCha8Rng,
     /// Houses: who builds, who moves in, and what burns (see `homes`).
     pub homes_rng: ChaCha8Rng,
     /// Draws for disasters.
@@ -1682,6 +1694,7 @@ impl World {
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
+            better_farming_rng: ChaCha8Rng::seed_from_u64(seed ^ BETTER_FARMING_STREAM),
             homes_rng: ChaCha8Rng::seed_from_u64(seed ^ HOMES_STREAM),
             disasters_rng: ChaCha8Rng::seed_from_u64(seed ^ DISASTERS_STREAM),
             skies: Default::default(),
@@ -2053,6 +2066,9 @@ impl World {
             hearth: None,
             roof: 0.0,
             digs: None,
+            cheese: 0.0,
+            grove: None,
+            plants: None,
             partner: None,
             wives: Vec::new(),
             patron: None,
@@ -2369,6 +2385,7 @@ impl World {
             camp::camp_stage(self);
             homes::month(self);
             earthworks::month(self);
+            better_farming::month(self);
             wild::burn_stage(self);
             mining::month(self);
             farm::farm_stage(self);
@@ -2974,6 +2991,7 @@ impl World {
             houses,
             watered: watered / plots.max(1.0),
             terraced: terraced / sloping.max(1.0),
+            farming: better_farming::of(self, self.tribes.iter()),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,

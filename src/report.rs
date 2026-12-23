@@ -1,5 +1,6 @@
 //! Text reports and CSV output.
 
+use crate::better_farming;
 use crate::earthworks;
 use crate::homes;
 use crate::crops::{self, Crop};
@@ -102,6 +103,7 @@ pub fn print_run(world: &World) {
     print_eras(std::slice::from_ref(world));
     print_homes(std::slice::from_ref(world));
     print_earthworks(std::slice::from_ref(world));
+    print_better_farming(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -481,7 +483,7 @@ pub fn print_run(world: &World) {
     );
     println!("Commissions: {} goods made for payers ({} food in wages)", s.commissions, s.commission_wages);
     println!("{:<20}{:>9}{:>14}{:>8}  first invented", "technique", "invented", "adults know", "tribes");
-    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water()) && (world.cfg.guilds || t != Tech::Coinage) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || crate::mining::on(world)) && (world.cfg.horses || !t.needs_horses()) && (t != Tech::Steelworking || steel::on(world)) && (t != Tech::Brewing || crate::brewing::on(world))) {
+    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water()) && (world.cfg.guilds || t != Tech::Coinage) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || crate::mining::on(world)) && (world.cfg.horses || !t.needs_horses()) && (t != Tech::Steelworking || steel::on(world)) && (t != Tech::Brewing || crate::brewing::on(world)) && (!matches!(t, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow) || better_farming::on(world))) {
         let knowers = adults.iter().filter(|s| tech::knows(s.knows, t)).count() as u32;
         let tribes = world
             .tribes
@@ -1648,6 +1650,29 @@ fn print_earthworks(worlds: &[World]) {
     );
 }
 
+/// Cheese, changing crops, trees and heavy plows.
+fn print_better_farming(worlds: &[World]) {
+    if !worlds.iter().any(better_farming::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&better_farming::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.better_farming)).sum::<f64>();
+    let living: Vec<better_farming::Stock> = worlds.iter().filter(|w| !w.is_extinct()).map(|w| better_farming::of(w, w.tribes.iter())).collect();
+    let mean = |f: &dyn Fn(&better_farming::Stock) -> f32| living.iter().map(f).sum::<f32>() / living.len().max(1) as f32;
+    println!(
+        "Dairying: {:.0}% of households with animals make cheese now, which kept {:.0} food from going sour and put {:.0} by. Crop rotation: {:.0}% of plots are farmed by people who change crops. Orchards: {:.0} plots now, of {:.0} planted, {:.0} lots gone wild; {:.0} food in fruit and {:.0} jars of wine. Heavy plows work {:.0}% of plots",
+        100.0 * mean(&|s| s.dairies),
+        sum(&|t| t.cheese),
+        sum(&|t| t.put_by),
+        100.0 * mean(&|s| s.rotated),
+        mean(&|s| s.orchards),
+        sum(&|t| t.planted),
+        sum(&|t| t.lost as f64),
+        sum(&|t| t.fruit),
+        sum(&|t| t.wine),
+        100.0 * mean(&|s| s.heavy)
+    );
+}
+
 /// What struck, and who was still there after it.
 fn print_disasters(worlds: &[World]) {
     if !worlds.iter().any(|w| w.cfg.disasters) {
@@ -1857,7 +1882,7 @@ pub fn print_comparison(worlds: &[World]) {
     }
     let advanced = worlds.iter().any(|w| w.cfg.advanced_tech);
     let sea = worlds.iter().any(|w| w.cfg.terrain);
-    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water()) && (t != Tech::Coinage || worlds.iter().any(|w| w.cfg.guilds)) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || worlds.iter().any(crate::mining::on)) && (!t.needs_horses() || worlds.iter().any(|w| w.cfg.horses)) && (t != Tech::Steelworking || worlds.iter().any(steel::on)) && (t != Tech::Brewing || worlds.iter().any(crate::brewing::on))).count();
+    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water()) && (t != Tech::Coinage || worlds.iter().any(|w| w.cfg.guilds)) && (!matches!(t, Tech::Copperworking | Tech::Saltmaking) || worlds.iter().any(crate::mining::on)) && (!t.needs_horses() || worlds.iter().any(|w| w.cfg.horses)) && (t != Tech::Steelworking || worlds.iter().any(steel::on)) && (t != Tech::Brewing || worlds.iter().any(crate::brewing::on)) && (!matches!(t, Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow) || worlds.iter().any(better_farming::on))).count();
     println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food and ancest the honour paid to the dead, taboo how strictly taboos are kept and faith how devout people are (0 to 1, by population).", techs);
     if worlds.iter().any(|w| w.cfg.camps) {
         print_moves(worlds);
@@ -1877,6 +1902,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_eras(worlds);
     print_homes(worlds);
     print_earthworks(worlds);
+    print_better_farming(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2633,6 +2659,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if dug {
         write!(out, ",watered,terraced")?;
     }
+    let farms_better = worlds.iter().any(better_farming::on);
+    if farms_better {
+        write!(out, ",dairies,rotated,heavy_plows,orchards")?;
+    }
     let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
@@ -2770,6 +2800,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if dug {
                 write!(out, ",{:.3},{:.3}", y.watered, y.terraced)?;
+            }
+            if farms_better {
+                let f = &y.farming;
+                write!(out, ",{:.3},{:.3},{:.3},{:.1}", f.dairies, f.rotated, f.heavy, f.orchards)?;
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;

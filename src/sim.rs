@@ -317,6 +317,11 @@ pub struct Sim {
     pub roof: f32,
     /// The ditches or terraces their household is working on (see `earthworks`).
     pub digs: Option<(u32, crate::earthworks::Work)>,
+    /// Food in cheese they have put by, their trees, and the parcel their household is
+    /// planting more on, with whose they will be (see `better_farming`).
+    pub cheese: f32,
+    pub grove: Option<crate::better_farming::Grove>,
+    pub plants: Option<(u32, SimId)>,
     /// Share of their usual foraging someone pregnant, nursing or beaten
     /// manages this month (see `life::set_labour`); 1 for everyone else.
     pub labour: f32,
@@ -600,6 +605,9 @@ mod tests {
             hearth: None,
             roof: 0.0,
             digs: None,
+            cheese: 0.0,
+            grove: None,
+            plants: None,
             sire: None,
             carrying: None,
             age: ages::ADULT,
@@ -744,6 +752,9 @@ mod tests {
             hearth: None,
             roof: 0.0,
             digs: None,
+            cheese: 0.0,
+            grove: None,
+            plants: None,
             sire: None,
                 carrying: None,
                 age: ages::ADULT,

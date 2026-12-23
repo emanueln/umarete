@@ -14,6 +14,7 @@
 //! Neighbours still teach each other, but only a people with a quarter of the age before
 //! can make anything of it. Someone who moves takes along what they know.
 
+use crate::better_farming;
 use crate::brewing;
 use crate::guilds;
 use crate::land::Terrain;
@@ -95,6 +96,7 @@ fn pace(t: Tech) -> f64 {
         Tech::Ironworking => 0.2,
         Tech::WaterMill => 2.0,
         Tech::Steelworking => 0.2,
+        Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow => 1.0,
         // The rest are of the Stone Age.
         _ => 6.0,
     }
@@ -119,6 +121,9 @@ fn allowed(world: &World, t: Tech) -> bool {
             Tech::Chariotry => cfg.advanced_tech && cfg.war_prep,
             Tech::Steelworking => steel::on(world),
             Tech::Brewing => brewing::on(world) && cfg.advanced_tech,
+            Tech::Dairying => better_farming::on(world) && cfg.husbandry,
+            Tech::CropRotation => better_farming::on(world) && cfg.farming,
+            Tech::HeavyPlow => better_farming::on(world),
             _ => true,
         }
 }

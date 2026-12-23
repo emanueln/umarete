@@ -21,6 +21,7 @@
 //! what they can do with them: fight from their backs or from a chariot (see
 //! `mounts`), raid further afield, and carry more to market (see `trade`).
 
+use crate::better_farming;
 use crate::bondage;
 use crate::maths::Maths;
 use crate::skills;
@@ -397,7 +398,10 @@ fn drinkers(world: &World, family: &[SimId]) -> f32 {
 /// What an animal yields a household, which counts on the milk it can drink fresh.
 fn yields_them(world: &World, adults: &[SimId], k: usize, pressure: f32) -> f32 {
     let family: Vec<SimId> = adults.iter().copied().chain(farm::young(world, adults[0])).collect();
-    (yields(k, pressure) + FRESH * drinkers(world, &family) * milk(k, pressure)) * skills::prospects(world, adults, skills::HERDING)
+    let drinkers = drinkers(world, &family);
+    // What sours is lost to those who can't make cheese.
+    let lost = 1.0 - better_farming::sours(world, adults, drinkers);
+    (yields(k, pressure) + (FRESH * drinkers - lost) * milk(k, pressure)) * skills::prospects(world, adults, skills::HERDING)
 }
 
 /// Whether someone, or a parent they live with, or their spouse keeps animals.
@@ -718,8 +722,13 @@ pub fn produce(world: &mut World, members: &[SimId]) -> Vec<f32> {
         .iter()
         .map(|&id| {
             let herd = world.sim(id).herd;
-            if !world.sim(id).alive || !has_any(&herd) {
+            if !world.sim(id).alive {
                 return 0.0;
+            }
+            if !has_any(&herd) {
+                // Cheese keeps longer than the animals did.
+                let (need, hungry) = (food::need(world, id), world.sim(id).starvation > 0.0);
+                return better_farming::cheese(world, id, &[id], 0.0, 1.0, need, hungry);
             }
             let mut adults = marriage::spouses(world.sim(id));
             adults.insert(0, id);
@@ -744,11 +753,12 @@ pub fn produce(world: &mut World, members: &[SimId]) -> Vec<f32> {
                 let pressure = pressure(world, camp, k);
                 // Most of it comes when the grass does.
                 let milk = n * milk(k, pressure_now(world, camp, k)) * season * care;
+                let milk = better_farming::curdled(world, &adults, drinkers, milk);
                 let drunk = milk.min(thirst);
                 thirst -= drunk;
                 let fresh = FRESH * drinkers * drunk;
                 world.stats.fresh_milk += fresh as f64;
-                let milk = milk + fresh;
+                let milk = better_farming::cheese(world, id, &adults, milk + fresh, season, lacking, hunger > 0.0);
                 lacking = (lacking - milk).max(0.0);
                 got += milk;
                 world.stats.milk[k] += milk as f64;

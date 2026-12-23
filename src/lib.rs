@@ -8,6 +8,7 @@ pub mod affairs;
 pub mod ancestors;
 pub mod bandits;
 pub mod belief;
+pub mod better_farming;
 pub mod bondage;
 pub mod brewing;
 pub mod bosses;

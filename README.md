@@ -219,6 +219,9 @@ cargo run --release -- --no-homes
 # Irrigation without digging a ditch, and fields on slopes that keep their soil
 cargo run --release -- --no-earthworks
 
+# Nobody makes cheese, changes crops, plants orchards or forges heavy plows
+cargo run --release -- --no-better-farming
+
 # No tribe pays another for peace, or fights for it
 cargo run --release -- --no-tributaries
 
