@@ -9,6 +9,7 @@ use crate::camp;
 use crate::culture;
 use crate::food;
 use crate::genes::Trait;
+use crate::guilds;
 use crate::politics::{self, Policy};
 use crate::sim::{Project, SimId};
 use crate::specialists;
@@ -197,6 +198,7 @@ fn heavy_commission_builder(
             && c.alive
             && c.is_adult()
             && tech::knows(c.knows, artifact.tech())
+            && !guilds::on_strike(world, id)
     };
     skills::best(world, tech::craftsmen(world, s).filter(|&id| qualifies(id)), skills::CRAFTING)
 }
@@ -211,7 +213,7 @@ fn assign_smiths(world: &mut World, members: &[SimId]) {
     let month = world.month;
     for &smith in members {
         let s = world.sim(smith);
-        let Some(employer) = s.retainer_of.filter(|_| specialists::is_smith(s) && s.alive && !s.is_bound(month) && s.project.is_none()) else {
+        let Some(employer) = s.retainer_of.filter(|_| specialists::is_smith(s) && s.alive && !s.is_bound(month) && s.project.is_none() && !guilds::on_strike(world, smith)) else {
             continue;
         };
         let orders = |payer: SimId| {
@@ -225,6 +227,7 @@ fn assign_smiths(world: &mut World, members: &[SimId]) {
         let others = members.iter().copied().filter(|&p| p != employer);
         let Some((payer, recipient, artifact)) = std::iter::once(employer).chain(others).find_map(orders) else { continue };
         world.sim_mut(payer).store -= artifact.food_cost();
+        guilds::dues(world, smith, artifact.food_cost());
         world.stats.heavy_commission_food += artifact.food_cost();
         world.sim_mut(smith).project = Some(Project { artifact, progress: 0.0, recipient, payer: Some(payer) });
         pending.push((recipient, artifact));
@@ -288,9 +291,10 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
             continue;
         }
         let wage = HEAVY_WAGE_PER_MONTH * artifact.work_cost() * skills::effect(world.sim(builder), skills::CRAFTING);
-        world.sim_mut(payer).store -= price;
+        let (eaten, coin) = guilds::wage(world, payer, builder, wage);
+        world.sim_mut(payer).store -= price - coin;
         let b = world.sim_mut(builder);
-        b.starvation = (b.starvation - wage).max(-1.0);
+        b.starvation = (b.starvation - eaten).max(-1.0);
         b.project = Some(Project { artifact, progress: 0.0, recipient, payer: Some(payer) });
         world.stats.heavy_commission_food += price;
         available.retain(|&id| id != builder);
@@ -367,6 +371,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         // Only a town has the people for real walls.
         let (fort_cap, workshop) = (urban::fort_cap(world, camp), urban::workshop(world, camp));
         let iron = tech::iron_tools(world, id);
+        let guild = guilds::pace(world, id);
         let fort_now = if world.cfg.camps && camp != camp::NO_CAMP {
             world.land.fort.get(camp).copied().unwrap_or(0.0).clamp(0.0, fort_cap)
         } else {
@@ -406,7 +411,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             if free_left > 0.0 && !s.is_bound(month) && s.starvation <= reserve {
                 // The better the smith, the less time it takes.
                 let cost = artifact.work_cost();
-                let good = skills::effect(s, skills::CRAFTING) * if smith { workshop } else { 1.0 } * iron;
+                let good = skills::effect(s, skills::CRAFTING) * if smith { workshop } else { 1.0 } * iron * guild;
                 let food_per_work = artifact.food_cost() / cost;
                 let remaining = (cost - progress).max(0.0) / good;
                 let affordable = if project.payer.is_some() {

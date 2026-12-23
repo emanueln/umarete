@@ -192,7 +192,7 @@ pub fn comrades(world: &World, a: SimId, b: SimId) -> bool {
 }
 
 /// Whether someone belongs to a gang that a boss sends out.
-fn in_gang(world: &World, id: SimId) -> bool {
+pub(crate) fn in_gang(world: &World, id: SimId) -> bool {
     crews::of(world, id).is_some_and(|c| world.crews[c].run && world.crews[c].ended.is_none())
 }
 
@@ -1730,7 +1730,7 @@ mod tests {
         // Taken again when crime came to be rarer; without crime they had not changed.
         // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
         for (seed, farming_tribes, was) in [(11, 0, 0x0000_43a1), (5, 4, 0x2fb7_0188)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::flat() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, guilds: false, ..Config::flat() }, seed);
             let fresh = w.warband_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());

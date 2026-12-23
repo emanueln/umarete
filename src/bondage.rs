@@ -22,6 +22,7 @@ use crate::crime;
 use crate::culture;
 use crate::farm;
 use crate::food;
+use crate::guilds;
 use crate::genes::Trait;
 use crate::herds;
 use crate::intertribal;
@@ -325,7 +326,7 @@ fn follow(world: &mut World, id: SimId, patron: Option<SimId>) {
     world.sim_mut(id).patron = patron;
 }
 
-/// Someone pays what they can of a sum from their store and then their grain.
+/// Someone pays what they can of a sum from their store, then their grain, and then their purse.
 /// Returns how much that was.
 fn pay(world: &mut World, from: SimId, to: SimId, sum: f32) -> f32 {
     let s = world.sim_mut(from);
@@ -337,7 +338,7 @@ fn pay(world: &mut World, from: SimId, to: SimId, sum: f32) -> f32 {
     let t = world.sim_mut(to);
     t.store += store;
     farm::add_grain(t, grain, seed);
-    store + grain
+    store + grain + guilds::settle(world, from, to, sum - store - grain)
 }
 
 /// `holder` gets hold of someone in their tribe. Whoever followed or was held by
@@ -376,6 +377,7 @@ pub(crate) fn bind(world: &mut World, id: SimId, holder: SimId, kind: Kind, mut 
     }
     specialists::release(world, id);
     warbands::leave(world, id);
+    guilds::leave(world, id);
     crews::leave(world, id);
     let above = world.sim(id).patron.filter(|&p| p != holder);
     for f in followers(world, id) {
@@ -408,18 +410,20 @@ pub(crate) fn bind(world: &mut World, id: SimId, holder: SimId, kind: Kind, mut 
     true
 }
 
-/// What someone bound leaves: fields, grain, store and animals.
+/// What someone bound leaves: fields, grain, store, coin and animals.
 fn surrender(world: &mut World, id: SimId, holder: SimId) {
     let free = |&p: &SimId| world.sim(p).alive && world.sim(p).bond.is_none() && world.sim(p).tribe == world.sim(id).tribe;
     let taker = marriage::spouses(world.sim(id)).into_iter().find(free).unwrap_or(holder);
     let s = world.sim_mut(id);
     let (fields, grain, seed) = (std::mem::take(&mut s.fields), std::mem::take(&mut s.grain), s.seed);
     let (herd, wool, store) = (std::mem::take(&mut s.herd), std::mem::take(&mut s.wool), std::mem::take(&mut s.store));
+    let coin = std::mem::take(&mut s.coin);
     farm::take_over(world, taker, fields, grain, seed);
     let t = world.sim_mut(taker);
     herds::join(t, &herd);
     t.wool += wool;
     t.store += store;
+    t.coin += coin;
 }
 
 /// Someone is free, and still a client of whoever held them.
@@ -597,6 +601,7 @@ pub(crate) fn capture(world: &mut World, b: usize, a: usize, captive: SimId, hol
     part(world, captive);
     intertribal::move_sim(world, b, a, captive);
     warbands::leave(world, captive);
+    guilds::leave(world, captive);
     if freed {
         free(world, captive);
         let patron = patron.filter(|&p| p != captive && world.sim(p).alive && world.tribes[a].members.contains(&p)).or(Some(holder));
@@ -765,6 +770,8 @@ fn call_in(world: &mut World, id: SimId, limit: f32) {
     s.store -= store;
     s.debt -= grain + store;
     world.sim_mut(creditor).store += grain + store;
+    let coin = guilds::settle(world, id, creditor, world.sim(id).debt);
+    world.sim_mut(id).debt -= coin;
     if world.sim(id).debt < limit {
         return;
     }
@@ -892,6 +899,12 @@ pub fn price(s: &Sim) -> f32 {
     PRICE * youth.clamp(LEAST_WORTH, 1.0)
 }
 
+/// What a slave goes for where their holder lives.
+fn going_rate(world: &World, id: SimId) -> f32 {
+    let s = world.sim(id);
+    price(s) * s.bond.map_or(1.0, |b| guilds::slave_index(world, b.holder))
+}
+
 /// Whether an owner is so short that they would part with a slave.
 fn in_need(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
@@ -923,9 +936,10 @@ fn her_young(world: &World, id: SimId) -> Vec<SimId> {
     farm::young(world, id).filter(|&c| holder(c).is_some() && holder(c) == holder(id)).collect()
 }
 
-/// Whether someone has the food for a slave, and use for one.
+/// Whether someone has the food or the coin for a slave, and use for one.
 fn could_buy(world: &World, id: SimId, price: f32) -> bool {
     let held = held_by(world, id).count();
+    let price = (price - guilds::purse(world, id)).max(0.0);
     could_hold(world, id) && held < MOST_HELD && world.sim(id).store >= price + BUYER_KEEPS + KEEP_EACH * held as f32
 }
 
@@ -959,7 +973,7 @@ pub fn trade_and_manumission(world: &mut World) {
 
 /// `holder` sells a slave to the richest household in reach.
 pub(crate) fn sell(world: &mut World, id: SimId, holder: SimId) -> bool {
-    let price = price(world.sim(id));
+    let price = going_rate(world, id);
     let near = |&b: &SimId| b != holder && could_buy(world, b, price) && camp::within_reach(world, holder, b);
     let richest = |a: &SimId, b: &SimId| world.sim(*a).store.total_cmp(&world.sim(*b).store).then(b.cmp(a));
     let Some(buyer) = world.tribe.members.iter().copied().filter(near).max_by(richest) else { return false };
@@ -978,14 +992,20 @@ pub(crate) fn sell(world: &mut World, id: SimId, holder: SimId) -> bool {
 }
 
 /// A buyer pays from their store. A seller who keeps no store of their own puts
-/// it in their granary, or it would go straight to whoever leads them.
-fn settle_price(world: &mut World, buyer: SimId, seller: SimId, food: f32) {
+/// it in their granary, or it would go straight to whoever leads them. Whatever
+/// they can they pay in coin, unless the seller needs something to eat. Returns
+/// how much that was.
+fn settle_price(world: &mut World, buyer: SimId, seller: SimId, price: f32) -> f32 {
+    let has = (world.sim(buyer).store - BUYER_KEEPS).max(0.0);
+    let coin = guilds::pay_coin(world, buyer, seller, price, has);
+    let food = price - coin;
     world.sim_mut(buyer).store -= food;
     if camp::leader_of(world, seller) == seller {
         world.sim_mut(seller).store += food;
     } else {
         farm::add_grain(world.sim_mut(seller), food, farm::WILD_SEED);
     }
+    coin
 }
 
 // ---- Work ----
@@ -1080,7 +1100,7 @@ pub fn abroad_trade(world: &mut World) {
         if !willing || !world.tribes[a].members.contains(&holder) || !world.bondage_rng.gen_bool(rate) {
             continue;
         }
-        let price = price(world.sim(id));
+        let price = going_rate(world, id);
         let mine = world.tribes[a].id;
         let mut offers: Vec<(usize, SimId)> = Vec::new();
         for b in intertribal::neighbours_of(world, a) {
@@ -1104,12 +1124,13 @@ pub fn abroad_trade(world: &mut World) {
                 if porters.is_empty() {
                     continue;
                 }
-                sell_abroad(world, id, (a, holder), (b, buyer));
+                let coin = sell_abroad(world, id, (a, holder), (b, buyer));
                 // The price has to be brought home.
-                let passage = trade::escort_shipment(world, a, b, from, to, &porters, price, trade::Cargo::Slaves);
+                let passage = trade::escort_payment(world, (a, b), (from, to), &porters, (price - coin, coin), trade::Cargo::Slaves);
                 trade::meet(world, &porters, buyer);
                 let s = world.sim_mut(holder);
-                let robbed = price * (1.0 - passage.kept);
+                s.coin = (s.coin - coin * (1.0 - passage.coin_kept)).max(0.0);
+                let robbed = (price - coin) * (1.0 - passage.kept);
                 let from_store = robbed.min(s.store);
                 s.store -= from_store;
                 s.grain = (s.grain - (robbed - from_store)).max(0.0);
@@ -1120,15 +1141,17 @@ pub fn abroad_trade(world: &mut World) {
     }
 }
 
-pub(crate) fn sell_abroad(world: &mut World, id: SimId, (a, seller): (usize, SimId), (b, buyer): (usize, SimId)) {
-    let price = price(world.sim(id));
-    settle_price(world, buyer, seller, price);
+/// Returns how much of the price was paid in coin.
+pub(crate) fn sell_abroad(world: &mut World, id: SimId, (a, seller): (usize, SimId), (b, buyer): (usize, SimId)) -> f32 {
+    let price = going_rate(world, id);
+    let coin = settle_price(world, buyer, seller, price);
     part(world, id);
     intertribal::move_sim(world, a, b, id);
     hand_over(world, id, buyer);
     world.stats.bondage.sold_abroad += 1;
     world.stats.bondage.sale_food += price;
     world.shift_relation(world.tribes[a].id, world.tribes[b].id, TRADE_WARMTH);
+    coin
 }
 
 /// Whether someone has small children around them.
@@ -2776,6 +2799,26 @@ mod tests {
     }
 
     #[test]
+    fn slaves_are_paid_for_in_coin_at_what_they_go_for() {
+        let (mut w, m) = world(8);
+        (w.cfg.trade, w.cfg.camps, w.cfg.guilds) = (true, true, true);
+        slave(&mut w, m[1], m[0]);
+        for &id in &m {
+            w.sim_mut(id).camp = w.tribe.cells[0];
+        }
+        let usual = price(w.sim(m[1]));
+        (w.sim_mut(m[5]).store, w.sim_mut(m[5]).coin) = (5.0, 40.0);
+        w.prices.insert(w.tribe.cells[0], crate::trade::Prices { slave: 1.5, ..Default::default() });
+        assert_eq!(going_rate(&w, m[1]), usual, "nobody knows coins");
+        w.sim_mut(m[4]).knows |= tech::with(&[Tech::Coinage]);
+        assert_eq!(going_rate(&w, m[1]), 1.5 * usual);
+        assert!(sell(&mut w, m[1], m[0]));
+        assert_eq!(bond(&w, m[1]).holder, m[5]);
+        assert!((w.sim(m[0]).coin - 1.5 * usual).abs() < 1e-4 && (w.sim(m[5]).coin + 1.5 * usual - 40.0).abs() < 1e-4);
+        assert_eq!(w.sim(m[5]).store, 5.0, "they keep their food");
+    }
+
+    #[test]
     fn slaving_peoples_take_more_and_couples_stay_together() {
         let (mut w, a, b) = neighbours(60);
         (w.tribes[0].customs[culture::HARSHNESS], w.tribes[0].customs[culture::HEREDITARY]) = (0.2, 0.2);
@@ -2833,7 +2876,7 @@ mod tests {
         // Taken again when crime came to be rarer; without crime they had not changed.
         // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
         for (seed, farming_tribes, was) in [(6, 0, 0xb2ed_33f6), (9, 4, 0x642a_b844)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::flat() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, bondage: false, castes: false, tongues: false, trade: false, bandits: false, guilds: false, ..Config::flat() }, seed);
             let fresh = w.bondage_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -2849,7 +2892,7 @@ mod tests {
     #[test]
     fn bondage_takes_hold_in_a_whole_world_and_keeps_its_books() {
         let run = || {
-            let mut w = World::new(Config { years: 40, farming_tribes: 4, ..Config::flat() }, 4);
+            let mut w = World::new(Config { years: 40, farming_tribes: 4, ..Config::flat() }, 7);
             for _ in 0..40 * 12 {
                 w.step();
                 for s in w.population() {

@@ -6,6 +6,7 @@ use crate::belief;
 use crate::camp;
 use crate::combat;
 use crate::genes::Trait;
+use crate::guilds;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::culture;
 use crate::heirs;
@@ -251,6 +252,7 @@ pub(crate) fn install_chief(world: &mut World, id: SimId) -> bool {
             None => format!("{} became the first chief of the {}", person(id), people(tribe)),
         };
         world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
+        guilds::took_seat(world, id);
     }
     changed
 }
@@ -360,17 +362,21 @@ fn succession(world: &mut World, f: &Factions) -> bool {
 }
 
 /// In a chiefless tribe, the strongest network with at least one client, or a
-/// captain whose warband is stronger still, claims the seat. Whether it changes patron ties is returned.
+/// captain whose warband is stronger still, claims the seat, or the head of a rich
+/// merchant house (see `guilds`). Whether it changes patron ties is returned.
 fn claim_stage(world: &mut World, f: &Factions) -> bool {
     let mut strongest = None;
     for i in 0..f.len() {
         // A captain needs no clients to claim it, nor anyone's leave.
         let armed = warbands::war_party(world, f.adults[i]).is_some();
         let heads = f.root[i] as usize == i && !f.clients(i).is_empty();
-        if !(heads || armed) || world.sim(f.adults[i]).is_bound(world.month) {
+        let rich = guilds::patrician(world, f.adults[i]);
+        if !(heads || armed || rich) || world.sim(f.adults[i]).is_bound(world.month) {
             continue;
         }
         let power = if armed { f.expected[i] + warbands::sworn_strength(world, f, i, &[]) } else { f.expected[i] };
+        // Money finds people to stand behind it.
+        let power = if rich { power * guilds::HIRED_HANDS } else { power };
         if strongest.is_none_or(|(_, most)| power > most) {
             strongest = Some((i, power));
         }
@@ -409,7 +415,7 @@ fn resolve_claim(world: &mut World, f: &Factions, r: usize) -> bool {
             continue;
         }
         let cowed = if band.is_some() { COWED * warbands::intimidation(own, side_strength(world, f, l, l)) } else { 0.0 };
-        let resist = (RESIST_BASE + 0.5 * leader.t(Trait::Ambition) / 100.0 + 0.2 * leader.grievance - 0.6 * renown + belief::resistance(world, world.sim(claimant), leader) + tongue::resistance(world, world.sim(claimant), leader))
+        let resist = (RESIST_BASE + 0.5 * leader.t(Trait::Ambition) / 100.0 + 0.2 * leader.grievance - 0.6 * renown + belief::resistance(world, world.sim(claimant), leader) + tongue::resistance(world, world.sim(claimant), leader) + guilds::resistance(world, world.sim(claimant), leader))
             * (1.5 - cohesion)
             * (1.0 - cowed);
         if world.rng.gen_bool(resist.clamp(0.0, 1.0) as f64) {

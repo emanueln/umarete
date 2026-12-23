@@ -1385,11 +1385,11 @@ wives nor his limit on them (see Bondage).
 
 ## Technology
 
-Techniques are known by individuals, not tribes. There are 28: nine at
+Techniques are known by individuals, not tribes. There are 29: nine at
 the hunter-gatherer level, two that make farming possible, animal husbandry, three heavy war
 crafts built over months of free time, camp fortifications, writing,
-sanitation, boats and nine advanced techniques that build on these. Boats and
-the water mill exist only on a terrain map.
+sanitation, boats, coinage and nine advanced techniques that build on these. Boats
+and the water mill exist only on a terrain map, and coinage only with guilds on.
 
 Knowing a technique is the skill to make and use its products, not the thing
 itself. The spear-thrower, bow, nets, grinding stone and sewn clothing must
@@ -1433,6 +1433,7 @@ from the land itself.
 | ironworking | bronze weapon, controlled fire | Learned craft. Iron weapons, heavy war gear (5.0 months free time, 1.9 food): +75% combat power while held, by anyone. Those who know it craft and do heavy work 25% faster; with one grown ironworker in the tribe every household can clear 3 new plots a year instead of 2 |
 | boats | | Crosses straits of 1 or 2 parcels once enough of the tribe knows it, and goes faster along rivers. Worked out only on a coast (3x as likely) or by a river (see Terrain, hex map and rivers) |
 | water mill | wheel, grinding stone | Advanced, not a learned craft; 1.5x as likely to be worked out by someone camped on a river. A mill built on a riverbank saves field labour and adds grain (see Terrain, hex map and rivers) |
+| coinage | | Coins to pay with. Worked out only in a tribe with a market, sooner with writing and metalwork (see Coinage, guilds and merchant houses) |
 
 An **iron weapon** replaces a bronze one: nobody gets the bonus of both, and
 someone who holds iron, or can get it, no longer has bronze made. Anyone can
@@ -1950,8 +1951,10 @@ heir takes the seat; with no heir, leadership lapses again.
 
 Next month the tribe settles who leads, if the seat heir is alive, adult, unbound
 and still a member. Besides the heir, the **hopefuls** are the dead chief's close
-kin, every ambitious leader, from any network, and every captain with a war
-party (see Warbands). Each head of a network and each
+kin, every ambitious leader, from any network, every captain with a war
+party (see Warbands) and every patrician head of a merchant house. Guild masters
+have a voice as well, and a patrician may claim an empty seat (see Coinage,
+guilds and merchant houses). Each head of a network and each
 of their lieutenants has a favourite, and speaks for the adults who follow them
 (a lieutenant's people aren't counted again for their head). The least backed
 hopeful drops out and their backers turn to their next choice, until one is
@@ -2186,7 +2189,9 @@ so that big fighters don't starve. The pay comes from their employer's store, or
 failing that their grain. It is handed over before anyone shares, gets relief or
 borrows, and they get from their network only what it leaves them short of, so
 nobody is fed twice. The employer's people count the wages among what they have
-to bring in. A specialist leaves fields and herds to the rest of the household,
+to bring in. An employer with coin may add a little of it, and a retained smith
+pays guild dues and stops work when the guild strikes (see Coinage, guilds and
+merchant houses). A specialist leaves fields and herds to the rest of the household,
 and drops whatever they were making for themselves.
 
 Each month an employer who can afford one more has a 1 in 4 chance of taking
@@ -2932,6 +2937,9 @@ refuse are beaten by one of the gang, which is judged like any attack.
 - They stop paying when the gang ends or moves away, or when they feel strong
   enough. Chiefs and other bosses are not asked.
 
+Guild members are harder to scare (threats get 60% as far), and a guild may pay
+off or fight a boss its members pay (see Coinage, guilds and merchant houses).
+
 A boss may also **shelter bandits** for a share of what they take, or fight
 their leader for the road (see Bandits and highwaymen).
 
@@ -3044,8 +3052,10 @@ ever attacked someone raised fewer children than those who never did (3.4 agains
 
 ## Trade, roads and markets
 
-Camps barter what they can spare for what they lack. There is no money, only food
-and what things are worth. Nothing moves by itself: someone walks over and walks
+Camps barter what they can spare for what they lack. Until coins are worked out
+there is no money, only food and what things are worth; after that buyers pay in
+coin too, prices differ from market to market, and merchant houses trade on the
+difference (see Coinage, guilds and merchant houses). Nothing moves by itself: someone walks over and walks
 back, the path wears into a road, and camps on roads become places to meet.
 Trade needs camps (`--no-trade` or `--no-camps` turns it off), and outcast bands
 take no part in barter. It draws from its own random stream (`World::trade_rng`).
@@ -3139,7 +3149,213 @@ year, `markets` (that month's), `roads` (parcels at 0.5 wear or more) and
 `trade_trips` (so far), all 0 with trade off. For terrain it adds `area_km2`
 (held by tribes), `density_km2`, `pop_island`, `pop_river`, `boat_adults`,
 `bridges` and `mills` (standing and working), all 0 with `--no-terrain`. The
-report's technique table lists boats and water mills only on a terrain map.
+report's technique table lists boats and water mills only on a terrain map, and
+coinage only with guilds on.
+
+## Coinage, guilds and merchant houses
+
+`guilds.rs` adds coins and three kinds of association. All of it needs trade:
+`--no-guilds`, `--no-trade` or `--no-camps` turns it off (`guilds::on`). Every
+roll described here comes from a stream of its own (`World::guild_rng`).
+
+### Coins
+
+**Coinage** (`Tech::Coinage`, bit 28) needs no other technique and is not a
+learned craft. It is worked out by a roll of its own, only in a tribe with a
+market, by an adult who doesn't know it, is not bound and has a food debt of -0.3
+or lower (that much in reserve). The monthly chance is the chance of tinkering,
+times `9e-6 × (2 × mind)²` (mind is the mean of inventiveness and intelligence,
+ease 1.0), times the tribe's number of market camps, times 2.5 if one of its
+adults can write and 1.5 if one knows bronze weapons or ironworking. It takes up
+the month (0.15 food of tinkering) only if something comes of it. After that it
+spreads like any ordinary technique. A tribe **uses coin** once one of its adults
+knows it.
+
+`Sim::coin` is each sim's own money, counted in months of food. It doesn't spoil,
+weighs nothing and can't be eaten.
+
+- **Minting.** An adult of a coin-using tribe with a store of 6 or more, under 12
+  coin, not hungry and not bound, turns 10% of their store beyond 5 months' needs
+  of everyone who lives off it into coin each month, up to 12 coin. The food is
+  gone (it paid for the metal and the work).
+- **Inheritance** is personal: coin goes to the heir themself, not to whoever
+  leads them. With no heir it goes to the chief. Where the dead leave a living
+  spouse or other children in their tribe, the heir or chief has half and those
+  share the other half evenly (all of it with neither heir nor chief). With
+  nobody at all it is buried.
+- **Force.** Raiders take the same share of their victims' coin as of their food,
+  with no limit on what they can carry, and that share of the chest of any guild
+  whose master is among the victims. The raiding party shares it, the leader
+  taking a double share. A sim who is
+  bound loses their coin along with their other property.
+- **Paying.** Coin changes hands only if the payer's or the receiver's tribe uses
+  it. The chief's land fee is taken in coin as far as the payer's purse goes.
+  Debts that food doesn't cover, at collection or at a sale's settlement, come
+  out of the purse. Land, slaves and ransoms can be bought with coin; a hungry
+  seller takes coin only for what the buyer's spare food won't cover. A builder
+  who isn't hungry takes their wage for a commission in coin if the payer has it.
+  An employer with 2 coin or more gives a specialist who was paid in full and
+  isn't hungry 0.05 coin a month on top.
+
+### Prices
+
+Each market keeps three prices next to the usual (1.0): **grain**, **goods** and
+**slave** (`trade::Prices`). Each month they move 30% of the way to their target
+(`0.7 × last + 0.3 × target`). With `hunger` the mean hunger of the people in the
+camps there, `plenty` their spare food per head (at most 1), `lacking` the kinds
+of goods wanted and not offered and `idle` those offered and not wanted (summed
+over the camps there):
+
+| price | target | between |
+| --- | --- | --- |
+| grain | `1 + 2 × hunger - 0.4 × plenty` | 0.6 and 2.5 |
+| goods | `1 + 0.15 × lacking - 0.08 × idle` | 0.7 and 2.0 |
+| slave | `1 + 0.5 × plenty - 2 × hunger` | 0.7 and 1.8 |
+
+In barter, the prices of the camp walked to apply if either side's tribe uses
+coin, and the usual prices otherwise. A slave's price is multiplied by the index
+where their holder camps, if the holder's tribe uses coin. A camp's buyer may pay
+with the purse of whoever has most coin there (at least 0.5), as well as with
+spare food. A seller takes coin, unless their camp's mean hunger is over 0.05 or
+they are hungry themself, in which case they take food as long as there is any.
+Coin adds to what travellers risk on the road but not to what porters must carry.
+
+### Craft guilds
+
+A **craftsman** knows a craft that makes things (or masonry), is a smith or has
+crafting skill of 0.35 or more (only smiths under `--no-skills`), and is neither
+a priest nor a scribe. Where 2 or more without a guild camp together in a village
+or town that has no guild of their tribe, they form one with a 4% monthly chance.
+
+- **Members** are free adults outside any gang, at most 12. Each month with 12%
+  chance the best craftsman on the parcel joins.
+- **Dues** are 15% of what a member earns: on wages, on goods sold in barter or
+  to a merchant house, and on the materials of a retained smith's order. Coin
+  goes to the chest, food to the larder.
+- Members make things **15% faster**. A master craftsman of any kind of guild
+  favours its members as apprentices (+1.5 to their score) and members' children
+  (+1.0).
+- **Strikes.** A guild's unrest is `0.7 × the chief's harshness + 0.4 × mean
+  grievance + 0.3 × mean hunger - 0.2 × the chief's generosity`, where harshness
+  is half the chief's norm and half the tribe's custom. From 0.5 it stops work
+  with a monthly chance of `0.04 × unrest / 0.5`, for 3 months, at most once in
+  4 years after a strike ends. Strikers take no commissions, and retained smiths
+  among them make nothing. The chief loses 1 prestige. When it ends, with a
+  chance equal to the chief's generosity, the members' grievance drops to 30%.
+  A chief who is in the guild has no trouble with it.
+- **Leaving town.** In the 12 months after a strike, while unrest is still 0.5
+  or more, a guild has a 15% monthly chance to move to a village or town of a
+  neighbouring tribe that is not hostile (relation 0 or better), if someone
+  there will sponsor them. Members take their households and leave their fields,
+  and anyone in those households who is in another guild leaves it.
+
+### Scribal orders
+
+Where a tribe can write, 2 or more adults who are literate, scribes or priests
+may found an **order** (3% a month), if none of the tribe's adults is in one. Its
+master must be literate. It has up to 16 people and takes in the literate at home
+(12% a month). From each neighbouring tribe where it has no member yet it also
+takes, with a 4% monthly chance, the most learned adult, or failing that one with intelligence of 70 or
+more.
+
+- **Letters.** Each month a member has a 3% chance, for each craft they could
+  learn, to learn it from a member living in another tribe, whatever the
+  relations between the two and even at war. This covers writing, calendar,
+  physic, masonry, bronze weapons and ironworking.
+- **Keeping crafts.** A tribe with a member who knows one of these counts one
+  more unit of work for it (see Learned crafts), within the usual limits.
+- **Patronage.** A chief who isn't hungry gives the order in their tribe 0.1 coin
+  a month, if they have 1 or more, else 0.1 food from a store of 5 or more.
+
+### Merchant houses
+
+At a market of a coin-using tribe with no house of that tribe, someone with 2
+coin or more who can rely on 2 or more others there (close kin or their clients)
+founds a **house** with a 6% monthly chance, the richest first. Up to 6 partners
+join at the start and 12 people in all (nobody already in a guild), later ones with a 12% monthly chance, and
+each puts 60% of their coin into the chest.
+
+**Arbitrage.** Each month a house tries for a caravan with a 60% chance. It
+spends up to 70% of its chest (at least 0.5) on grain, or on up to 4 goods, at
+one camp's prices and sells at another's: one end is its own, the other within
+trading reach. It goes only for a reckoned profit of 0.2 or more, after 5% loss a
+step on grain (at most 50% in the reckoning). The buyer is the richest at the far
+end outside the house, or else whoever holds the food. The house's members, or
+its camp's porters with the master first, carry the load and can be waylaid. Up
+to 2 fighters or sworn warriors camped there or next door are hired as guards for
+0.1 coin each. 30% of a journey's profit is shared equally among the members. A
+house that passes 25 profit in all is chronicled as having made a fortune. A
+journey's profit is what the house is worth after it less before, so guards and
+safe conduct count against it. A caravan is its own tribe's people both ways,
+with their boats and safe conduct.
+
+**Safe conduct.** Before setting out, a house with at least 2.5 times the price
+in its chest pays each band within 1 step of the road `0.4 × (1.5 + 0.2 ×
+adult bandits)` coin. Its own caravans then pass that band for 24 months. It
+pays only for a journey it would set out on, reckoning no danger from bands that
+let it by. A boss who shelters a band has a 20% share of coin paid to it, by a
+house or a chief.
+
+**Credit.** A buyer away from the house's camp who is short of coin may owe the
+rest: up to 30% of the chest and at most 3, less what they owe already. Someone
+of another tribe gets credit only at a relation of 0.1 or better. Debtors repay
+in coin, then in food beyond 3 months' needs. A debt left after 24 months, or by
+someone who dies owing it, is written off, and sours relations by 0.05 if the
+debtor is of another tribe.
+
+A house with under 1 coin asks each member for another 60% of theirs; if chest
+and loans still come to less than 1, it has a 5% monthly chance to disband.
+
+### All guilds
+
+Once a month a guild drops members who are dead, bound, in a gang or cast out,
+and, unless it is an order, those in another tribe than its master; they take
+nothing with them. A captain can't lead one, and a chief only a merchant house.
+When a master goes, the best craftsman (a smith counts for more), the cleverest
+who can write, or the richest (close kin of the old head first) follows. With
+fewer than 2 members or nobody to lead, it **disbands**: those left share the
+chest and larder, and its loans are bad debts. Conquest breaks up the losers'
+craft guilds and houses, but not orders. Captives and the enslaved leave their
+guild.
+
+**Feeding their own.** The larder loses 3% a month. A guild feeds hungry members
+(food debt over 0.1) who live in its tribe from it, then buys what is still short
+with coin from the food holder with the largest store on its parcel. Food beyond
+1 month per member is shared out.
+
+**Political voices.** When a successor is confirmed, each guild master speaks for
+up to 6 members present, besides the heads of networks. To their liking of a
+hopeful they add 0.6 for one of their own guild, and subtract `0.8 × (the
+hopeful's harshness norm - 0.5)`. When a claimant asks the heads to accept them,
+a head in the same guild resists 0.3 less, and one in another guild `0.6 × (the
+claimant's harshness norm - 0.5)` more.
+
+**Patricians.** The head of a house whose chest and own coin come to 8 or more,
+at a market, is a hopeful at a succession and may claim an empty seat with no
+clients, their strength counted 1.3 times. Every head then resists them 0.2 less.
+A head of a house who becomes chief keeps the house, and is hailed a merchant
+prince if it is that rich.
+
+**Against gang bosses.** A boss's threats get only 60% as far with a guild member
+(see Bosses). For each member who pays a boss of the tribe for protection, the
+guild has an 8% monthly chance to act. With coin in use and 1.2 or more in the
+chest, it pays the boss 0.6 and the member stops paying. Otherwise its best
+fighter duels the boss: the loser is laid up for 2 months and resents the winner,
+and if the guild's fighter wins, the member stops paying.
+
+Founding, a change of master in a guild that once had 4, strikes, migrations,
+crafts new to a tribe through an order, fortunes, safe conduct, merchant princes
+and fights with bosses are chronicled. `World::stats.guilds` counts coin minted,
+traded, looted and buried, guilds formed, journeys and profits, guards, loans and
+bad debts, dues, aid, strikes, migrations, lessons within orders, passages,
+patrician chiefs and clashes with bosses.
+
+With guilds on, the report gives each tribe a line on the guilds whose masters
+live there, their members and coffers, and the coin its people hold. It sums up
+the run in two lines, `Guilds:` and `Money:`. `--csv` adds six columns for every
+year, only if some run has guilds on: `craft_guilds`, `scribal_orders`,
+`merchant_houses`, `guild_members`, `coin` (in purses and chests) and
+`coin_tribes` (tribes using coin).
 
 ## Bandits and highwaymen
 
@@ -3197,6 +3413,14 @@ and needs odds (its fighting power over the travellers') of 0.9.
 
 The food goes to the band: a sheltering boss has 20%, the bandits eat, and the
 leader keeps the rest.
+
+**Coin** on a load counts towards the 1 it takes to be worth stopping, and makes
+a band likelier to notice it: up to 1.8x, at 6 coin or more. A toll takes the
+same share of it as of the food, and a successful ambush 90%, however much there
+is. The boss has 20% and the band's head the rest. A chief may pay for safe
+passage with coin first, and clearing a road brings the bandits' coin to the
+chief. Merchant houses buy safe conduct of their own (see Coinage, guilds and
+merchant houses).
 
 **Chiefs** whose camp is within 5 steps of a hideout may act. The monthly chance
 is 12% for each time their people were stopped there in the past year (up to 4),
@@ -3313,6 +3537,14 @@ the map and shows the annals of its leader. A tribe's card has a **Trade** row
 (markets, and parcels with a road or track) and, for bandits, a **Hideout** row.
 A parcel's description says if a road or track crosses it, whether it holds a
 market or bandits, and how often loads passed through that month.
+
+Small marks above a camp show which guilds have their master there: a gold
+diamond with scales for a merchant house, a grey square with an anvil for a
+craft guild, and a cream scroll for an order of scribes. The **Guilds & houses**
+panel, which can be folded away, lists each with its master, tribe, parcel,
+members, chest and deeds; clicking one picks out its tribe and parcel. A tribe's
+card has a **Guilds** row, with all the coin it holds, and a parcel's description
+names the guilds seated there and the prices at its market.
 
 **The same seed gives the same world** in the browser and on the command line, to
 the last bit. That takes two things (see `maths.rs`): `exp`, `powf`, `ln` and

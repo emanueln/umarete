@@ -9,12 +9,17 @@
 //! Gifts to the hungry, tribute and slaves sold abroad travel the same way.
 //! Whatever is carried can be waylaid (see `bandits`). Travellers go round a
 //! stretch where others were robbed, take someone strong along, or stay at home.
+//!
+//! Once a people has coins (see `guilds`), buyers pay with those too, and what
+//! things go for depends on the market: food is dear where people starve, and
+//! tools where nobody makes them. Merchant houses live off the difference.
 
 use crate::bandits;
 use crate::camp::{self, NO_CAMP};
 use crate::crime;
 use crate::farm;
 use crate::food;
+use crate::guilds;
 use crate::land::{self, Land, NO_OWNER, Terrain};
 use crate::marriage;
 use crate::sim::{Sim, SimId};
@@ -120,6 +125,36 @@ const ESCORT_FEE: f32 = 0.1;
 const FEARED_LOSS: f32 = 0.6;
 /// What each side reckons to gain by a deal, as a share of its worth.
 const GAIN: f32 = 0.15;
+/// How much of last month's prices this month's keep.
+const STICKY: f32 = 0.7;
+/// How much dearer food is where everyone starves, and cheaper where there is a
+/// month of it to spare for each; how much dearer goods are for each kind that is
+/// wanted and not to be had, and cheaper for each the other way round; and how
+/// much more a slave goes for where there is plenty to feed one.
+const FAMINE_PRICE: f32 = 2.0;
+const GLUT: f32 = 0.4;
+const SCARCE: f32 = 0.15;
+const IDLE_STOCK: f32 = 0.08;
+const HANDS_WANTED: f32 = 0.5;
+/// Hunger in a camp from which sellers would rather have food than coin.
+const WOULD_EAT: f32 = 0.05;
+/// Coin below which nobody goes shopping with it.
+const SMALL_CHANGE: f32 = 0.5;
+
+/// Monthly chance that a merchant house sends someone out when there is money in it.
+const CARAVAN: f64 = 0.6;
+/// What a house must reckon to gain by a journey, share of what it has that it
+/// puts into one, and the most different things it takes along.
+const LEAST_PROFIT: f32 = 0.2;
+const STAKE: f32 = 0.7;
+const MOST_WARES: usize = 4;
+/// Guards a house hires for a journey, and the coin each gets.
+const GUARDS: usize = 2;
+const GUARDS_PAY: f32 = 0.1;
+/// Share of its profits that a house hands out to its members.
+const DIVIDEND: f32 = 0.3;
+/// Food each person at a market would buy, besides what the hungry lack.
+const LARDER_FILL: f32 = 0.5;
 
 /// What came of trade, over a run.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -157,6 +192,8 @@ pub enum Cargo {
     Gift,
     Tribute,
     Slaves,
+    /// What a merchant house bought in one place to sell in another.
+    Merchandise,
 }
 
 impl Cargo {
@@ -166,6 +203,7 @@ impl Cargo {
             Cargo::Gift => "gifts",
             Cargo::Tribute => "tribute",
             Cargo::Slaves => "slaves",
+            Cargo::Merchandise => "merchandise",
         }
     }
 }
@@ -207,11 +245,13 @@ pub struct Passage {
     pub looted: f32,
     /// The bandits who beat them, if any did, by tribe id.
     pub robbed_by: Option<u32>,
+    /// Share of the coin left. Nothing eats it on the way.
+    pub coin_kept: f32,
 }
 
 impl Passage {
-    const SAFE: Passage = Passage { went: true, kept: 1.0, looted: 0.0, robbed_by: None };
-    const HALTED: Passage = Passage { went: false, kept: 0.0, looted: 0.0, robbed_by: None };
+    const SAFE: Passage = Passage { went: true, kept: 1.0, looted: 0.0, robbed_by: None, coin_kept: 1.0 };
+    const HALTED: Passage = Passage { went: false, kept: 0.0, looted: 0.0, robbed_by: None, coin_kept: 1.0 };
 }
 
 /// Whether there is any trade: people have to live somewhere to have it.
@@ -430,6 +470,10 @@ struct Trip<'a> {
     /// The food in the load, and what else is in it, as food.
     food: f32,
     goods: f32,
+    /// The coin they carry, which weighs nothing.
+    coin: f32,
+    /// The merchant house they travel for, by its place in `World::guilds`.
+    house: Option<u32>,
     /// Loss from which it isn't worth going. None for those who have no choice.
     gain: Option<f32>,
     cargo: Cargo,
@@ -449,13 +493,21 @@ fn cut_off(world: &World, a: usize, from: usize, to: usize) -> bool {
 }
 
 /// Work out the safest way for a trip, and whether to go at all.
-fn plan(world: &World, trip: &Trip) -> Option<Plan> {
+fn plan(world: &World, trip: &Trip, paying: &[usize]) -> Option<Plan> {
     let (from, to) = trip.camps;
     if from == to || trip.party.is_empty() {
         return None;
     }
     let (path, _) = route(world, from, to, CAUTION, tech::has_boats(world, trip.tribes.0))?;
-    let mut danger = danger(world, &path);
+    // A house does not fear the bands it has paid, or is about to.
+    let mut danger = match trip.house {
+        Some(house) => {
+            let tribe = world.tribes[trip.tribes.0].id;
+            let feared: Vec<usize> = path.iter().copied().filter(|&c| !bandits::safe_at(world, c, house, tribe, paying)).collect();
+            danger(world, &feared)
+        }
+        None => danger(world, &path),
+    };
     let (mut along, mut fee) = (Vec::new(), 0.0);
     if danger > UNEASY {
         let wanted = ((danger * MOST_ESCORTS as f32).ceil() as usize).clamp(1, MOST_ESCORTS);
@@ -468,7 +520,7 @@ fn plan(world: &World, trip: &Trip) -> Option<Plan> {
             danger *= if along.is_empty() { 1.0 } else { TOGETHER };
         }
     }
-    let risked = danger * FEARED_LOSS * (trip.food + trip.goods) + fee;
+    let risked = danger * FEARED_LOSS * (trip.food + trip.goods + trip.coin) + fee;
     let goes = trip.gain.is_none_or(|gain| risked <= gain);
     Some(Plan { path, escorts: along, fee, goes })
 }
@@ -482,8 +534,8 @@ pub(crate) fn dares(world: &World, a: usize, b: usize, from: usize, to: usize, v
         return false;
     }
     let party = porters(world, a, from, value, None);
-    let trip = Trip { tribes: (a, b), camps: (from, to), party: &party, food: value, goods: 0.0, gain: Some(GAIN * value), cargo: Cargo::Slaves };
-    plan(world, &trip).is_none_or(|p| p.goes)
+    let trip = Trip { tribes: (a, b), camps: (from, to), party: &party, food: value, goods: 0.0, coin: 0.0, house: None, gain: Some(GAIN * value), cargo: Cargo::Slaves };
+    plan(world, &trip, &[]).is_none_or(|p| p.goes)
 }
 
 /// People set out. The load they come through with is the caller's to hand over;
@@ -498,7 +550,7 @@ fn travel(world: &mut World, trip: &Trip) -> (Passage, Vec<usize>) {
         world.stats.trade.halted += 1;
         return (Passage::HALTED, vec![from]);
     }
-    let Some(plan) = plan(world, trip) else { return (Passage::SAFE, vec![from]) };
+    let Some(plan) = plan(world, trip, &[]) else { return (Passage::SAFE, vec![from]) };
     if !plan.goes {
         world.stats.trade.halted += 1;
         return (Passage::HALTED, plan.path);
@@ -526,13 +578,14 @@ fn travel(world: &mut World, trip: &Trip) -> (Passage, Vec<usize>) {
     }
     world.stats.terrain.sea_crossings += path.iter().any(|&c| world.land.is_sea(c)) as u32;
     let (a, b) = (world.tribes[trip.tribes.0].id, world.tribes[trip.tribes.1].id);
-    note_route(world, &path, trip.cargo, a, trip.food + trip.goods);
+    note_route(world, &path, trip.cargo, a, trip.food + trip.goods + trip.coin);
     if trip.cargo != Cargo::Barter {
         world.stats.trade.shipments += 1;
     }
     let after_fee = if trip.food > 0.0 { 1.0 - plan.fee / trip.food } else { 1.0 };
-    let met = bandits::waylay(world, &path, (a, b), &party, trip.food * after_fee, trip.goods);
-    (Passage { went: true, kept: after_fee * met.kept, looted: met.looted, robbed_by: met.robbed_by }, path)
+    let load = bandits::Load { food: trip.food * after_fee, goods: trip.goods, coin: trip.coin, house: trip.house };
+    let met = bandits::waylay(world, &path, (a, b), &party, load);
+    (Passage { went: true, kept: after_fee * met.kept, looted: met.looted, robbed_by: met.robbed_by, coin_kept: met.coin_kept }, path)
 }
 
 fn note_route(world: &mut World, path: &[usize], cargo: Cargo, tribe: u32, value: f32) {
@@ -557,8 +610,13 @@ fn note_route(world: &mut World, path: &[usize], cargo: Cargo, tribe: u32, value
 /// from the sender, and gives `kept` of it to whoever it was for.
 #[allow(clippy::too_many_arguments)]
 pub fn escort_shipment(world: &mut World, a: usize, b: usize, from: usize, to: usize, porters: &[SimId], food_value: f32, cargo: Cargo) -> Passage {
-    let gain = matches!(cargo, Cargo::Gift | Cargo::Barter).then_some(GAIN * food_value);
-    travel(world, &Trip { tribes: (a, b), camps: (from, to), party: porters, food: food_value, goods: 0.0, gain, cargo }).0
+    escort_payment(world, (a, b), (from, to), porters, (food_value, 0.0), cargo)
+}
+
+/// The same with some of it in coin. What bandits took of that is theirs too.
+pub(crate) fn escort_payment(world: &mut World, tribes: (usize, usize), camps: (usize, usize), porters: &[SimId], (food, coin): (f32, f32), cargo: Cargo) -> Passage {
+    let gain = matches!(cargo, Cargo::Gift | Cargo::Barter).then_some(GAIN * (food + coin));
+    travel(world, &Trip { tribes, camps, party: porters, food, goods: 0.0, coin, house: None, gain, cargo }).0
 }
 
 /// Carriers sat down with someone at the other end.
@@ -578,6 +636,69 @@ pub fn price(artifact: Artifact) -> f32 {
         Artifact::Woollens => 1.2,
         a => 1.0 + 0.6 * a.work_cost() + a.food_cost(),
     }
+}
+
+/// What things go for at a market, next to what they usually do: 1 is the usual.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Prices {
+    pub grain: f32,
+    pub goods: f32,
+    pub slave: f32,
+}
+
+impl Prices {
+    pub const USUAL: Prices = Prices { grain: 1.0, goods: 1.0, slave: 1.0 };
+}
+
+impl Default for Prices {
+    fn default() -> Self {
+        Prices::USUAL
+    }
+}
+
+/// Prices this month at every market, from who is hungry there, what is put by,
+/// and what people want that nobody has, and the other way round. They follow
+/// last month's: nobody asks twice as much overnight.
+fn set_prices(world: &mut World, stalls: &[Stall]) {
+    if !guilds::on(world) {
+        return;
+    }
+    let mut prices = std::collections::BTreeMap::new();
+    for m in &world.markets {
+        let (mut people, mut hungry, mut spare, mut lacking, mut idle) = (0.0, 0.0, 0.0, 0.0f32, 0.0f32);
+        for s in stalls.iter().filter(|s| s.cell == m.cell) {
+            people += s.members.len() as f32;
+            hungry += s.hunger * s.members.len() as f32;
+            spare += s.larder.map_or(0.0, |l| l.spare);
+            for (offer, want) in s.goods.iter().zip(&s.wants) {
+                lacking += (want.is_some() && offer.is_none()) as u32 as f32;
+                idle += (offer.is_some() && want.is_none()) as u32 as f32;
+            }
+        }
+        let people = people.max(1.0);
+        let (hunger, plenty) = (hungry / people, (spare / people).min(1.0));
+        let target = Prices {
+            grain: (1.0 + FAMINE_PRICE * hunger - GLUT * plenty).clamp(0.6, 2.5),
+            goods: (1.0 + SCARCE * lacking - IDLE_STOCK * idle).clamp(0.7, 2.0),
+            slave: (1.0 + HANDS_WANTED * plenty - FAMINE_PRICE * hunger).clamp(0.7, 1.8),
+        };
+        let old = world.prices.get(&m.cell).copied().unwrap_or_default();
+        let step = |old: f32, new: f32| STICKY * old + (1.0 - STICKY) * new;
+        let now = Prices { grain: step(old.grain, target.grain), goods: step(old.goods, target.goods), slave: step(old.slave, target.slave) };
+        prices.insert(m.cell, now);
+    }
+    world.prices = prices;
+}
+
+/// What things go for between two camps, where the second is the place they meet:
+/// the usual unless one of them reckons in coin.
+fn quote(world: &World, from: &Stall, to: &Stall) -> Prices {
+    if from.coined || to.coined { going(world, to.cell) } else { Prices::USUAL }
+}
+
+/// What things go for at a place.
+pub(crate) fn going(world: &World, cell: usize) -> Prices {
+    world.prices.get(&cell).copied().unwrap_or_default()
 }
 
 /// Food someone could part with, and whether it is grain.
@@ -613,6 +734,9 @@ struct Stall {
     pottery: bool,
     writes: bool,
     boats: bool,
+    /// Whether the tribe knows coins, and who has most of them here, and how many.
+    coined: bool,
+    purse: Option<(SimId, f32)>,
     /// Tribes where someone here has a gift partner.
     partners: Vec<u32>,
 }
@@ -680,12 +804,21 @@ fn wants(s: &Sim, artifact: Artifact) -> bool {
     }
 }
 
+/// Who has most coin among some people, and how much, leaving out those of a guild.
+fn fattest(world: &World, members: &[SimId], but: Option<u32>) -> Option<(SimId, f32)> {
+    let rich = members.iter().map(|&id| world.sim(id)).filter(|s| s.coin >= SMALL_CHANGE && s.alive && s.is_adult() && !s.is_bound(world.month));
+    rich.filter(|s| but.is_none() || s.guild != but).max_by(|x, y| x.coin.total_cmp(&y.coin).then(y.id.cmp(&x.id))).map(|s| (s.id, s.coin))
+}
+
 /// See what a camp has and wants.
 fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> Stall {
     members.retain(|&id| world.sim(id).alive);
     let people = || members.iter().map(|&id| world.sim(id));
     let larder = larder(world, &world.tribes[tribe].cells, &members);
-    let payer = larder.map(|l| l.keeper);
+    let coined = guilds::tribe_has_coinage(world, &world.tribes[tribe]);
+    let purse = if guilds::on(world) { fattest(world, &members, None) } else { None };
+    // Those with neither food nor coin have to do without.
+    let payer = larder.map(|l| l.keeper).or(purse.map(|p| p.0));
     let mut goods: [Option<Source>; Artifact::COUNT] = [None; Artifact::COUNT];
     let mut wanted: [Option<SimId>; Artifact::COUNT] = [None; Artifact::COUNT];
     // Nobody makes two things in a month if someone else can.
@@ -718,6 +851,8 @@ fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> S
         pottery: tech::any_masters(world, &members, Tech::Pottery),
         writes: world.cfg.writing && (world.tribes[tribe].records >= RECORDS || people().any(|s| s.is_adult() && writing::literate(s))),
         boats: tech::has_boats(world, tribe),
+        coined,
+        purse,
         larder,
         goods,
         wants: wanted,
@@ -729,7 +864,7 @@ fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> S
 }
 
 /// Whether a camp on a parcel is somewhere people come to barter.
-fn is_market(world: &World, cell: usize) -> bool {
+pub(crate) fn is_market(world: &World, cell: usize) -> bool {
     urban::tier(world, cell) >= Tier::Village || world.land.road[cell] >= MARKET_ROAD
 }
 
@@ -774,12 +909,22 @@ fn affinity(world: &World, from: &Stall, to: &Stall) -> f32 {
     near * (1.0 + market + FRIEND_DRAW * relation.max(0.0) + if tribute { TRIBUTE_DRAW } else { 0.0 })
 }
 
-/// Most food the buyers would pay the sellers, for everything they could use.
-fn worth(sells: &Stall, buys: &Stall) -> f32 {
-    let Some(larder) = buys.larder else { return 0.0 };
+/// Food and coin a camp could pay another with.
+fn means(sells: &Stall, buys: &Stall) -> (f32, f32) {
+    let coin = if sells.coined || buys.coined { buys.purse.map_or(0.0, |p| p.1) } else { 0.0 };
+    (buys.larder.map_or(0.0, |l| l.spare), coin)
+}
+
+/// Most the buyers would pay the sellers, for everything they could use, at the
+/// prices they go by.
+fn worth(sells: &Stall, buys: &Stall, prices: Prices) -> f32 {
+    let (food, coin) = means(sells, buys);
+    if food <= 0.0 && coin <= 0.0 {
+        return 0.0;
+    }
     let goods: f32 = Artifact::ALL.iter().filter(|&&a| sells.goods[a as usize].is_some() && buys.wants[a as usize].is_some()).map(|&a| price(a)).sum();
     let wool = if sells.wool.is_some() && buys.wants_wool.is_some() { WOOL * WOOL_PRICE } else { 0.0 };
-    let most = larder.spare.min(goods + wool);
+    let most = (food * prices.grain + coin).min((goods + wool) * prices.goods);
     if most < LEAST { 0.0 } else { most * (1.0 + sells.hunger) }
 }
 
@@ -792,6 +937,7 @@ pub fn month(world: &mut World) {
     let camps: Vec<_> = camp::all_camps(world).into_iter().filter(|&(t, cell, _)| cell != NO_CAMP && world.tribes[t].outcast.is_none()).collect();
     find_markets(world, &camps);
     let mut stalls: Vec<Stall> = camps.into_iter().map(|(t, cell, members)| stall(world, t, cell, members)).collect();
+    set_prices(world, &stalls);
     let mut order: Vec<usize> = (0..stalls.len()).collect();
     order.shuffle(&mut world.trade_rng);
     for i in order {
@@ -799,7 +945,8 @@ pub fn month(world: &mut World) {
         for _ in 0..1 + stalls[i].market as usize {
             let mut best: Option<(usize, bool, f32)> = None;
             for j in 0..stalls.len() {
-                let (selling, buying) = (worth(&stalls[i], &stalls[j]), worth(&stalls[j], &stalls[i]));
+                let prices = quote(world, &stalls[i], &stalls[j]);
+                let (selling, buying) = (worth(&stalls[i], &stalls[j], prices), worth(&stalls[j], &stalls[i], prices));
                 if j == i || selling.max(buying) <= 0.0 {
                     continue;
                 }
@@ -812,19 +959,266 @@ pub fn month(world: &mut World) {
             if !world.trade_rng.gen_bool(if eager { EAGER_RATE } else { TRADE_RATE }) || !deal(world, &stalls[i], &stalls[j], sells) {
                 break;
             }
-            for k in [i, j] {
-                let old = &mut stalls[k];
-                let (tribe, cell, members) = (old.tribe, old.cell, std::mem::take(&mut old.members));
-                stalls[k] = stall(world, tribe, cell, members);
-            }
+            restock(world, &mut stalls, [i, j]);
         }
     }
+    ventures(world, &mut stalls);
     bridges(world);
     let count = |least: f32| world.land.road.iter().filter(|&&r| r >= least).count() as u32;
     let (tracks, roads) = (count(land::TRACK), count(land::ROAD));
     let t = &mut world.stats.trade;
     (t.tracks_active, t.roads_active) = (tracks, roads);
     t.roads_peak = t.roads_peak.max(roads);
+}
+
+/// Two camps have dealt with each other, and have other things to offer now.
+fn restock(world: &World, stalls: &mut [Stall], which: [usize; 2]) {
+    for k in which {
+        let old = &mut stalls[k];
+        let (tribe, cell, members) = (old.tribe, old.cell, std::mem::take(&mut old.members));
+        stalls[k] = stall(world, tribe, cell, members);
+    }
+}
+
+// ---- Merchants ----
+
+/// What a merchant house would carry from one camp to another.
+#[derive(Clone, Debug)]
+enum Wares {
+    Grain { larder: Larder, food: f32 },
+    Goods(Vec<Item>),
+}
+
+/// A journey a merchant house could make: what it would buy, where, who would
+/// buy it from the house, and at what prices.
+#[derive(Clone, Debug)]
+struct Venture {
+    /// The places of both camps among the stalls. One of them is the house's own.
+    from: usize,
+    to: usize,
+    wares: Wares,
+    buyer: SimId,
+    /// What the house pays for it all.
+    cost: f32,
+    /// What it stands to gain if all goes well.
+    profit: f32,
+}
+
+/// The best thing a house at camp `home` could buy in one place to sell in another.
+fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize) -> Option<Venture> {
+    let mut best: Option<Venture> = None;
+    let budget = STAKE * world.guilds[house as usize].coffer;
+    if budget < SMALL_CHANGE {
+        return None;
+    }
+    let near = |j: usize| j != home && affinity(world, &stalls[home], &stalls[j]) > 0.0;
+    for away in (0..stalls.len()).filter(|&j| near(j)) {
+        for (from, to) in [(home, away), (away, home)] {
+            let (sells, buys) = (&stalls[from], &stalls[to]);
+            // Nobody sells to their own house.
+            let Some((buyer, purse)) = buyer_at(world, buys, house) else { continue };
+            let credit = if to == away { guilds::credit(world, house, buyer) } else { 0.0 };
+            let (here, there) = (going(world, sells.cell), going(world, buys.cell));
+            let lost = (TRANSIT_LOSS * camp::distance(world, sells.cell, buys.cell) as f32).min(0.5);
+            let mut consider = |wares: Wares, cost: f32, price: f32| {
+                let profit = price - cost;
+                if cost > 0.0 && profit >= LEAST_PROFIT && best.as_ref().is_none_or(|b| profit > b.profit) {
+                    best = Some(Venture { from, to, wares, buyer, cost, profit });
+                }
+            };
+            if let Some(larder) = sells.larder {
+                let wanted = buys.members.len() as f32 * (LARDER_FILL + buys.hunger);
+                let carried = LOAD * MOST_PORTERS as f32 * if stalls[home].wheel { CARTED } else { 1.0 };
+                let food = larder.spare.min(budget / here.grain).min(carried).min(wanted).min((purse + credit) / there.grain);
+                consider(Wares::Grain { larder, food }, food * here.grain, food * (1.0 - lost) * there.grain);
+            }
+            let (mut cost, mut price, mut makers) = (0.0, 0.0, Vec::new());
+            let mut items: Vec<Item> = Vec::new();
+            for a in Artifact::ALL {
+                let Some((source, who)) = sells.goods[a as usize].zip(buys.wants[a as usize]) else { continue };
+                let item = Item::Thing(a, source, who);
+                let (asked, paid) = (item.price() * here.goods, item.price() * there.goods);
+                if items.len() < MOST_WARES && cost + asked <= budget && price + paid <= purse + credit && !(source.made && makers.contains(&source.owner)) {
+                    items.push(item);
+                    makers.extend(source.made.then_some(source.owner));
+                    (cost, price) = (cost + asked, price + paid);
+                }
+            }
+            consider(Wares::Goods(items), cost, price);
+        }
+    }
+    best
+}
+
+/// Whoever at a camp would buy from a house: the one with most coin who isn't in
+/// it, or failing that whoever has the camp's food, who could owe it.
+fn buyer_at(world: &World, stall: &Stall, house: u32) -> Option<(SimId, f32)> {
+    let outside = |id: SimId| world.sim(id).guild != Some(house);
+    fattest(world, &stall.members, Some(house)).or_else(|| stall.larder.map(|l| l.keeper).filter(|&k| outside(k)).map(|k| (k, world.sim(k).coin)))
+}
+
+/// Merchant houses send caravans to buy where things are cheap and sell where
+/// they are dear, there and back in a month. They pay and ask what things go
+/// for: all they live off is the difference, less what the road takes.
+fn ventures(world: &mut World, stalls: &mut [Stall]) {
+    for house in guilds::houses(world) {
+        let (tribe, cell) = (world.guilds[house as usize].tribe, world.guilds[house as usize].cell);
+        let at = |s: &Stall| s.cell == cell && world.tribes[s.tribe].id == tribe;
+        let Some(home) = stalls.iter().position(at) else { continue };
+        if !world.guild_rng.gen_bool(CARAVAN) {
+            continue;
+        }
+        let Some(venture) = best_venture(world, stalls, house, home) else { continue };
+        if caravan(world, stalls, house, home, &venture) {
+            restock(world, stalls, [venture.from, venture.to]);
+        }
+    }
+}
+
+/// A house's people make the journey. Returns whether anyone set out.
+fn caravan(world: &mut World, stalls: &[Stall], house: u32, home: usize, v: &Venture) -> bool {
+    let away = if v.from == home { v.to } else { v.from };
+    let (base, far) = (&stalls[home], &stalls[away]);
+    let g = house as usize;
+    let load = if let Wares::Grain { food, .. } = v.wares { food } else { v.cost };
+    let mut party = porters(world, base.tribe, base.cell, load, Some(world.guilds[g].master));
+    if party.is_empty() {
+        return false;
+    }
+    let tribe = world.tribes[base.tribe].id;
+    let worth_it = Some(v.profit.max(GAIN * v.cost));
+    // Whoever is paid to stop them had better be paid by them, before they go.
+    let path = route(world, base.cell, far.cell, CAUTION, base.boats).map(|r| r.0).unwrap_or_default();
+    let tolls = bandits::house_tolls(world, house, tribe, &path);
+    let mut spare = world.guilds[g].coffer - tolls.iter().map(|t| t.1).sum::<f32>();
+    if spare < v.cost {
+        return false;
+    }
+    let mut guards = escorts(world, base.tribe, base.cell, &party, GUARDS);
+    guards.retain(|_| {
+        let hired = spare >= GUARDS_PAY + v.cost;
+        spare -= if hired { GUARDS_PAY } else { 0.0 };
+        hired
+    });
+    party.extend(&guards);
+    // Nothing is spent on a journey that they would not set out on.
+    let (food, goods, coin) = match &v.wares {
+        _ if v.from != home => (0.0, 0.0, v.cost),
+        Wares::Grain { food, .. } => (*food, 0.0, 0.0),
+        Wares::Goods(_) => (0.0, v.cost, 0.0),
+    };
+    let out = Trip { tribes: (base.tribe, far.tribe), camps: (base.cell, far.cell), party: &party, food, goods, coin, house: Some(house), gain: worth_it, cargo: Cargo::Merchandise };
+    let paying: Vec<usize> = tolls.iter().map(|t| t.0).collect();
+    if cut_off(world, base.tribe, base.cell, far.cell) || plan(world, &out, &paying).is_some_and(|p| !p.goes) {
+        world.stats.trade.halted += 1;
+        return false;
+    }
+    let before = guilds::wealth(world, house);
+    bandits::buy_house_passage(world, house, tribe, &path);
+    for &id in &guards {
+        world.guilds[g].coffer -= GUARDS_PAY;
+        world.sim_mut(id).coin += GUARDS_PAY;
+        world.stats.guilds.coin_traded += GUARDS_PAY;
+        world.stats.guilds.guards_hired += 1;
+    }
+    let trip = |food: f32, goods: f32, coin: f32, there: bool, gain: Option<f32>| Trip {
+        // They are the same people both ways, with their own boats and safe conduct.
+        tribes: (base.tribe, far.tribe),
+        camps: if there { (base.cell, far.cell) } else { (far.cell, base.cell) },
+        party: &party,
+        food,
+        goods,
+        coin,
+        house: Some(house),
+        gain,
+        cargo: Cargo::Merchandise,
+    };
+    if v.from == home {
+        // Buy here, sell there, and bring back the money.
+        let load = match &v.wares {
+            Wares::Grain { food, .. } => trip(*food, 0.0, 0.0, true, worth_it),
+            Wares::Goods(_) => trip(0.0, v.cost, 0.0, true, worth_it),
+        };
+        let (passage, path) = travel(world, &load);
+        if !passage.went {
+            return false;
+        }
+        world.guilds[g].coffer -= v.cost;
+        let lost = transit_loss(world, &path, base.wheel, base.pottery);
+        let due = buy_and_deliver(world, stalls, house, v, 1.0, &passage, lost);
+        let paid = guilds::charge(world, house, v.buyer, due);
+        let (back, _) = travel(world, &trip(0.0, 0.0, paid, false, None));
+        world.guilds[g].coffer += paid * back.coin_kept;
+    } else {
+        // Take money there, buy, and sell at home.
+        let (passage, path) = travel(world, &trip(0.0, 0.0, v.cost, true, worth_it));
+        if !passage.went {
+            return false;
+        }
+        world.guilds[g].coffer -= v.cost;
+        // Robbed on the way there, they buy what they still can.
+        let left = passage.coin_kept;
+        let load = match &v.wares {
+            Wares::Grain { food, .. } => trip(food * left, 0.0, 0.0, false, None),
+            Wares::Goods(_) => trip(0.0, v.cost * left, 0.0, false, None),
+        };
+        let (back, _) = travel(world, &load);
+        let lost = transit_loss(world, &path, base.wheel, base.pottery);
+        let due = buy_and_deliver(world, stalls, house, v, left, &back, lost);
+        let paid = guilds::charge(world, house, v.buyer, due);
+        world.guilds[g].coffer += paid;
+    }
+    meet(world, &party, if v.from == home { v.buyer } else { far.larder.map_or(v.buyer, |l| l.keeper) });
+    if let Some(m) = world.markets.iter_mut().find(|m| m.cell == far.cell) {
+        m.deals += 1;
+        m.food += if let Wares::Grain { food, .. } = v.wares { food } else { 0.0 };
+    }
+    let (a, b) = (tribe, world.tribes[far.tribe].id);
+    if a != b && world.relation(a, b) < WARM_ENOUGH {
+        world.shift_relation(a, b, WARMTH);
+    }
+    guilds::reckon(world, house, guilds::wealth(world, house) - before, DIVIDEND);
+    true
+}
+
+/// A house pays for its wares with whatever share `left` of the money it has
+/// still got, and they come to whoever wants them. Returns what is due for them.
+fn buy_and_deliver(world: &mut World, stalls: &[Stall], house: u32, v: &Venture, left: f32, passage: &Passage, lost: f32) -> f32 {
+    let (seller, buyer) = (&stalls[v.from], &stalls[v.to]);
+    let (here, there) = (going(world, seller.cell), going(world, buyer.cell));
+    match &v.wares {
+        Wares::Grain { larder, food } => {
+            let food = food * left;
+            take_from(world, *larder, food);
+            world.sim_mut(larder.keeper).coin += food * here.grain;
+            world.stats.guilds.coin_traded += food * here.grain;
+            let arrived = food * passage.kept * (1.0 - lost);
+            world.stats.trade.food_lost += food * passage.kept * lost;
+            feed(world, v.buyer, &buyer.members, arrived);
+            arrived * there.grain
+        }
+        Wares::Goods(items) => {
+            let (mut money, mut due) = (v.cost * left, 0.0);
+            for &item in items {
+                let asked = item.price() * here.goods;
+                // Only rounding can leave them short if nobody was robbed.
+                if asked > money + 1e-3 {
+                    continue;
+                }
+                let asked = asked.min(money);
+                money -= asked;
+                world.sim_mut(item.seller()).coin += asked;
+                world.stats.guilds.coin_traded += asked;
+                guilds::dues(world, item.seller(), asked);
+                if hand_over(world, item, passage) {
+                    due += item.price() * there.goods;
+                }
+            }
+            // What they couldn't spend comes home with them.
+            world.guilds[house as usize].coffer += money;
+            due
+        }
+    }
 }
 
 // ---- Bridges ----
@@ -955,13 +1349,16 @@ impl Item {
     }
 }
 
-/// People of camp `from` walk to camp `to` to sell what they have for food, or to
-/// buy with theirs. Returns whether anyone went.
+/// People of camp `from` walk to camp `to` to sell what they have for food or coin,
+/// or to buy with theirs. The hungry take food as long as there is any, and others
+/// coin. Returns whether anyone went.
 fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     let (seller, buyer) = if sells { (from, to) } else { (to, from) };
-    let Some(larder) = buyer.larder else { return false };
-    let first = if sells { seller.goods.iter().flatten().next().map(|s| s.owner).or(seller.wool) } else { Some(larder.keeper) };
-    let party = porters(world, from.tribe, from.cell, worth(seller, buyer).min(larder.spare), first);
+    let prices = quote(world, from, to);
+    let (spare, purse) = means(seller, buyer);
+    let Some(payer) = buyer.larder.map(|l| l.keeper).or(buyer.purse.map(|p| p.0)) else { return false };
+    let first = if sells { seller.goods.iter().flatten().next().map(|s| s.owner).or(seller.wool) } else { Some(payer) };
+    let party = porters(world, from.tribe, from.cell, worth(seller, buyer, prices).min(spare + purse), first);
     if party.is_empty() {
         return false;
     }
@@ -970,13 +1367,29 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     items.extend(seller.wool.zip(buyer.wants_wool).map(|(owner, who)| Item::Wool(owner, who)));
     items.sort_by(|x, y| y.price().total_cmp(&x.price()));
     let carried = LOAD * party.len() as f32 * if from.wheel { CARTED } else { 1.0 };
-    let (mut food, mut makers) = (0.0, Vec::new());
+    let (mut food, mut coin, mut goods, mut makers) = (0.0, 0.0, 0.0, Vec::new());
+    let eats = |seller_hunger: f32, s: &Sim| seller_hunger > WOULD_EAT || s.starvation > 0.0;
+    // The food and the coin that each of them goes for.
+    let mut paid: Vec<(f32, f32)> = Vec::new();
     items.retain(|item| {
         let made = matches!(item, Item::Thing(_, Source { made: true, .. }, _));
+        let value = item.price() * prices.goods;
+        let (most_food, most_coin) = (spare.min(carried) - food, purse - coin);
+        let in_coin = if purse <= 0.0 {
+            0.0
+        } else if eats(seller.hunger, world.sim(item.seller())) {
+            (value - most_food.max(0.0) * prices.grain).max(0.0)
+        } else {
+            value.min(most_coin)
+        };
+        let in_food = (value - in_coin) / prices.grain;
         // Nobody makes more than one thing in a month.
-        let can = food + item.price() <= larder.spare.min(carried) && !(made && makers.contains(&item.seller()));
+        let can = food + in_food <= spare.min(carried) && in_coin <= most_coin && goods + item.price() <= carried && !(made && makers.contains(&item.seller()));
         if can {
-            food += item.price();
+            food += in_food;
+            coin += in_coin;
+            goods += item.price();
+            paid.push((in_food, in_coin));
             if made {
                 makers.push(item.seller());
             }
@@ -986,22 +1399,27 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     if items.is_empty() {
         return false;
     }
-    let trip = Trip { tribes: (from.tribe, to.tribe), camps: (from.cell, to.cell), party: &party, food, goods: food, gain: Some(GAIN * 2.0 * food), cargo: Cargo::Barter };
+    let trip = Trip { tribes: (from.tribe, to.tribe), camps: (from.cell, to.cell), party: &party, food, goods, coin, house: None, gain: Some(GAIN * 2.0 * (food + coin)), cargo: Cargo::Barter };
     let (passage, path) = travel(world, &trip);
     if !passage.went {
         return false;
     }
     let lost = transit_loss(world, &path, from.wheel, from.pottery);
-    let payer = world.sim_mut(larder.keeper);
-    if larder.grain {
-        payer.grain -= food;
-    } else {
-        payer.store -= food;
+    if let Some(larder) = buyer.larder {
+        take_from(world, larder, food);
     }
-    for item in &items {
+    if let Some((rich, _)) = buyer.purse.filter(|_| coin > 0.0) {
+        world.sim_mut(rich).coin -= coin;
+        world.stats.guilds.coin_traded += coin;
+    }
+    for (item, &(in_food, in_coin)) in items.iter().zip(&paid) {
         hand_over(world, *item, &passage);
-        let share = item.price() * passage.kept * (1.0 - lost);
+        let (share, coin) = (in_food * passage.kept * (1.0 - lost), in_coin * passage.coin_kept);
         feed(world, item.seller(), &seller.members, share);
+        world.sim_mut(item.seller()).coin += coin;
+        if matches!(item, Item::Thing(..)) {
+            guilds::dues(world, item.seller(), share + coin);
+        }
     }
     let abroad = from.tribe != to.tribe;
     let t = &mut world.stats.trade;
@@ -1014,7 +1432,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
         m.food += food;
         t.at_market += 1;
     }
-    let host = if sells { larder.keeper } else { items[0].seller() };
+    let host = if sells { payer } else { items[0].seller() };
     meet(world, &party, host);
     // They sit down with others there too.
     for &carrier in &party {
@@ -1031,8 +1449,19 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     true
 }
 
-/// Something sold changes hands, or falls to whoever robbed them.
-fn hand_over(world: &mut World, item: Item, passage: &Passage) {
+/// Food leaves a larder.
+fn take_from(world: &mut World, larder: Larder, food: f32) {
+    let keeper = world.sim_mut(larder.keeper);
+    if larder.grain {
+        keeper.grain -= food;
+    } else {
+        keeper.store -= food;
+    }
+}
+
+/// Something sold changes hands, or falls to whoever robbed them. Returns whether
+/// it got where it was going.
+fn hand_over(world: &mut World, item: Item, passage: &Passage) -> bool {
     let robber = passage.robbed_by.filter(|_| world.trade_rng.gen_bool((1.0 - passage.kept).clamp(0.0, 1.0) as f64));
     match item {
         Item::Thing(artifact, source, recipient) => {
@@ -1068,6 +1497,7 @@ fn hand_over(world: &mut World, item: Item, passage: &Passage) {
             }
         }
     }
+    robber.is_none()
 }
 
 /// Food someone earned: they eat, then their household, and the rest goes into
@@ -1415,7 +1845,7 @@ mod tests {
         // Taken again when crime came to be rarer; without crime they had not changed.
         // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
         for (seed, farming_tribes, was) in [(3, 0, 0x135f_996e), (8, 4, 0x0a2c_9036)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, trade: false, bandits: false, ..Config::flat() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, trade: false, bandits: false, guilds: false, ..Config::flat() }, seed);
             let fresh = w.trade_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -1582,5 +2012,100 @@ mod tests {
         assert_eq!((stands(true, 0.0, false), stands(false, 0.1, false)), (600.0, 600.0));
         let (timber, stone) = (stands(false, 0.0, false), stands(false, 0.0, true));
         assert!((35.0..90.0).contains(&timber) && stone > 1.4 * timber, "{timber} {stone}");
+    }
+
+    /// A merchant house of the first tribe with grain to sell to the second, and
+    /// bandits by the road between them.
+    fn house_and_band() -> (World, Vec<SimId>, usize, Vec<Stall>, Venture) {
+        let cfg = Config { grid: 8, founding_tribes: 2, starting_population: 12, ..Config::flat() };
+        let mut w = World::new(cfg, 42);
+        w.land.owner.fill(NO_OWNER);
+        for (t, cell) in [(0, HERE), (1, THERE)] {
+            w.tribes[t].cells = vec![cell];
+            w.land.owner[cell] = w.tribes[t].id;
+            for id in w.tribes[t].members.clone() {
+                let tribe = w.tribes[t].id;
+                let s = w.sim_mut(id);
+                (s.age, s.partner, s.patron, s.camp, s.tribe) = (ages::ADULT + 100, None, None, cell, tribe);
+                (s.store, s.grain, s.starvation, s.knows, s.role) = (0.0, 0.0, 0.0, tech::with(&[Tech::Coinage]), None);
+            }
+            w.tribes[t].chief = None;
+        }
+        let (a, b) = (w.tribes[0].members.clone(), w.tribes[1].members.clone());
+        let lair = crate::outcasts::new_band(&mut w, 1);
+        for &id in &b[4..10] {
+            crate::intertribal::move_household(&mut w, 1, lair, &[id], b[4]);
+            let tribe = w.tribes[lair].id;
+            let s = w.sim_mut(id);
+            (s.patron, s.tribe, s.camp) = ((id != b[4]).then_some(b[4]), tribe, 2);
+        }
+        w.tribes[lair].hideout = Some(crate::bandits::Hideout { cell: 2, ..Default::default() });
+        for &id in &a[..3] {
+            w.sim_mut(id).guild = Some(0);
+        }
+        w.guilds.push(guilds::Guild {
+            kind: guilds::GuildKind::Merchant,
+            master: a[0],
+            members: a[..3].to_vec(),
+            tribe: w.tribes[0].id,
+            cell: HERE,
+            coffer: 10.0,
+            larder: 0.0,
+            founded: 0,
+            ended: None,
+            peak: 3,
+            masters: 1,
+            deals: 0,
+            profit: 0.0,
+            strike_until: 0,
+            loans: Vec::new(),
+        });
+        (w.sim_mut(a[3]).store, w.sim_mut(b[0]).coin) = (80.0, 50.0);
+        let far = b.iter().copied().filter(|&id| !b[4..10].contains(&id)).collect();
+        let stalls = vec![stall(&w, 0, HERE, a.clone()), stall(&w, 1, THERE, far)];
+        let larder = Larder { keeper: a[3], spare: 40.0, grain: false };
+        let venture = Venture { from: 0, to: 1, wares: Wares::Grain { larder, food: 6.0 }, buyer: b[0], cost: 6.0, profit: 1.0 };
+        (w, a, lair, stalls, venture)
+    }
+
+    #[test]
+    fn a_caravan_is_its_own_tribes_people_on_the_way_home_too() {
+        let (mut w, a, lair, stalls, venture) = house_and_band();
+        let until = (w.tribes[0].id, u32::MAX);
+        w.tribes[lair].hideout.as_mut().unwrap().safe_tribes.push(until);
+        for _ in 0..40 {
+            (w.sim_mut(a[3]).store, w.sim_mut(venture.buyer).coin) = (80.0, 50.0);
+            for id in w.tribes[0].members.clone() {
+                w.sim_mut(id).starvation = 0.0;
+            }
+            w.trade_contacts.clear();
+            w.guilds[0].coffer = 10.0;
+            assert!(caravan(&mut w, &stalls, 0, 0, &venture));
+        }
+        assert_eq!((w.stats.bandits.ambushes, w.stats.bandits.tolls_paid, w.stats.guilds.house_passages), (0, 0, 0));
+    }
+
+    #[test]
+    fn a_houses_profit_counts_what_it_paid_to_pass() {
+        let (mut w, _, _, stalls, venture) = house_and_band();
+        assert!(caravan(&mut w, &stalls, 0, 0, &venture));
+        assert_eq!(w.stats.guilds.house_passages, 1);
+        let (profit, after) = (w.guilds[0].profit, guilds::wealth(&w, 0));
+        let dividend = (DIVIDEND * profit).max(0.0);
+        assert!((after - (10.0 + profit - dividend)).abs() < 1e-3, "{after} {profit}");
+    }
+
+    #[test]
+    fn a_house_pays_nothing_for_a_journey_it_will_not_make() {
+        let (mut w, _, _, stalls, venture) = house_and_band();
+        // Danger that no band there answers for.
+        w.land.risk.fill(1.0);
+        assert!(!caravan(&mut w, &stalls, 0, 0, &venture));
+        assert_eq!((w.stats.guilds.house_passages, w.guilds[0].coffer), (0, 10.0));
+        // With only the band's own stretch to fear, it pays and goes.
+        w.land.risk.fill(0.0);
+        w.land.risk[2] = 1.0;
+        assert!(caravan(&mut w, &stalls, 0, 0, &venture));
+        assert_eq!(w.stats.guilds.house_passages, 1);
     }
 }

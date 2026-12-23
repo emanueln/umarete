@@ -1036,7 +1036,7 @@ mod tests {
         // Taken again when crime came to be rarer; without crime they had not changed.
         // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
         for (seed, farming_tribes, was) in [(7, 0, 0x84c2_447d), (3, 4, 0xb51b_2b01)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::flat() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, guilds: false, ..Config::flat() }, seed);
             let mut fresh = w.urban_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());

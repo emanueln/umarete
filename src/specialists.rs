@@ -24,6 +24,7 @@ use crate::camp;
 use crate::culture;
 use crate::farm;
 use crate::food;
+use crate::guilds;
 use crate::herds;
 use crate::intertribal;
 use crate::politics::{self, Policy};
@@ -932,6 +933,10 @@ pub fn pay_retainers(world: &mut World, members: &[SimId]) -> Vec<f32> {
         e.grain -= from_grain;
         *paid = from_store + from_grain;
         world.stats.specialists.wages += *paid;
+        // Only those who have had their food get anything besides.
+        if *paid >= wage {
+            guilds::stipend(world, employer, id);
+        }
     }
     paid
 }
@@ -959,6 +964,7 @@ mod tests {
             tongues: false,
             trade: false,
             bandits: false,
+            guilds: false,
             ..Config::flat()
         }
     }

@@ -155,6 +155,9 @@ pub struct Sim {
     pub prestige: f32,
     /// The mutual food store of the network this sim leads, if any.
     pub store: f32,
+    /// Coins of their own, worth so many months of food. They don't go off, and
+    /// nobody can eat them (see `guilds`).
+    pub coin: f32,
     /// Food borrowed from the network store and not yet repaid.
     pub debt: f32,
     /// How far the network trusts this sim to repay (0..1).
@@ -178,6 +181,9 @@ pub struct Sim {
     pub warband: Option<u32>,
     pub glory: f32,
     pub battles: u16,
+    /// The guild, order or merchant house they belong to, by its place in
+    /// `World::guilds`.
+    pub guild: Option<u32>,
     /// The gang they pay to be left alone (see `bosses`).
     pub protector: Option<u32>,
     pub attacks: u16,
@@ -467,6 +473,7 @@ mod tests {
             crafted: 0.0,
             prestige: 0.0,
             store: 0.0,
+            coin: 0.0,
             debt: 0.0,
             credit: 0.5,
             infamy: 0.0,
@@ -476,6 +483,7 @@ mod tests {
             crew: None,
             last_job: 0,
             warband: None,
+            guild: None,
             glory: 0.0,
             battles: 0,
             protector: None,
@@ -589,6 +597,7 @@ mod tests {
                 crafted: 0.0,
                     prestige: 0.0,
                 store: 0.0,
+                coin: 0.0,
                 debt: 0.0,
                 credit: 0.5,
                 infamy: 0.0,
@@ -598,6 +607,7 @@ mod tests {
             crew: None,
             last_job: 0,
             warband: None,
+            guild: None,
             glory: 0.0,
             battles: 0,
             protector: None,

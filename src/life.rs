@@ -1,7 +1,7 @@
 //! Deaths, reproduction, mating and aging.
 
 use crate::genes::{Genome, Trait};
-use crate::{belief, bondage, crime, culture, marriage, politics, social, tech, tongue, writing};
+use crate::{belief, bondage, crime, culture, guilds, marriage, politics, social, tech, tongue, writing};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::world::World;
 use rand::Rng;
@@ -153,6 +153,7 @@ fn inherit_estate(world: &mut World, dead: SimId, heir: SimId) {
     let old_patron = world.sim(dead).patron;
     let store = std::mem::take(&mut world.sim_mut(dead).store);
     let goods = std::mem::take(&mut world.sim_mut(dead).goods);
+    guilds::bequeath(world, dead, Some(heir));
     let heir_sim = world.sim_mut(heir);
     heir_sim.patron = old_patron;
     heir_sim.store += store;
@@ -227,7 +228,7 @@ fn pass_on_captives(world: &mut World, dead: SimId) {
 fn pass_on_goods(world: &mut World, dead: SimId) {
     let store = std::mem::take(&mut world.sim_mut(dead).store);
     let goods = std::mem::take(&mut world.sim_mut(dead).goods);
-    if store <= 0.0 && goods.iter().all(|&units| units == 0) {
+    if store <= 0.0 && goods.iter().all(|&units| units == 0) && world.sim(dead).coin <= 0.0 {
         return;
     }
     let in_tribe = |world: &World, id: SimId| {
@@ -239,6 +240,7 @@ fn pass_on_goods(world: &mut World, dead: SimId) {
     heirs.sort_by_key(|&c| std::cmp::Reverse(world.sim(c).age));
     heirs.extend(d.partner.filter(|&p| in_tribe(world, p)));
     heirs.extend(d.patron.filter(|&p| in_tribe(world, p)));
+    guilds::bequeath(world, dead, heirs.first().copied());
     let Some(&heir) = heirs.first() else {
         // With nobody left to take them, the goods are buried with the dead and
         // the food goes to the chief, if there is one.

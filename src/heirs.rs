@@ -11,6 +11,7 @@
 use crate::belief;
 use crate::culture;
 use crate::genes::Trait;
+use crate::guilds;
 use crate::marriage;
 use crate::politics::{self, ElectionMethod};
 use crate::sim::{Sim, SimId};
@@ -58,7 +59,8 @@ fn backers(f: &Factions) -> Vec<(usize, usize)> {
 }
 
 /// Who could lead after `last`: those named by the estate, the last chief's
-/// close kin, every leader ambitious enough to want it, and captains of warbands.
+/// close kin, every leader ambitious enough to want it, captains of warbands, and
+/// the heads of rich merchant houses.
 fn hopefuls(world: &World, f: &Factions, last: Option<SimId>, named: SimId, backers: &[(usize, usize)]) -> Vec<SimId> {
     let mut out = vec![named];
     for &id in &f.adults {
@@ -67,7 +69,7 @@ fn hopefuls(world: &World, f: &Factions, last: Option<SimId>, named: SimId, back
         let leads = || s.t(Trait::Ambition) > AMBITION && backers.iter().any(|&(i, _)| f.adults[i] == id);
         // Captains with enough people behind them need no one's leave.
         let captain = || warbands::war_party(world, id).is_some();
-        if id != named && !s.is_bound(world.month) && (Some(id) == last || kin || leads() || captain()) {
+        if id != named && !s.is_bound(world.month) && (Some(id) == last || kin || leads() || captain() || guilds::patrician(world, id)) {
             out.push(id);
         }
     }
@@ -197,6 +199,14 @@ pub fn succeed(world: &mut World, f: &Factions, heir: SimId) -> SimId {
         let view = |(&c, &custom): (&SimId, &f32)| liking(world, p, world.sim(c)) + CUSTOM * custom + belief::blessing(world, world.sim(c));
         views.push(hopefuls.iter().zip(&custom).map(view).collect());
         people_behind.push(weight);
+    }
+    // The heads of guilds speak for their members, and mind most whether a
+    // hopeful would let them be.
+    for (m, members) in guilds::voices(world) {
+        let master = world.sim(m);
+        let view = |(&c, &custom): (&SimId, &f32)| liking(world, master, world.sim(c)) + CUSTOM * custom + guilds::blessing(world, master, world.sim(c));
+        views.push(hopefuls.iter().zip(&custom).map(view).collect());
+        people_behind.push(members);
     }
     let Some((won, behind, rival)) = most_backed(&views, &people_behind, hopefuls.len()) else { return heir };
     let winner = hopefuls[won];

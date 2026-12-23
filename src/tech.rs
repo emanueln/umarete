@@ -21,6 +21,7 @@ use crate::skills;
 use crate::camp;
 use crate::culture;
 use crate::genes::Trait;
+use crate::guilds;
 use crate::land::Outfit;
 use crate::marriage;
 use crate::sim::{Sim, SimId, ages};
@@ -66,6 +67,8 @@ pub enum Tech {
     Boats,
     /// Wheels that a river turns, to grind the grain. Only where there is terrain.
     WaterMill,
+    /// Pieces of metal of a known worth, to pay with (see `guilds`).
+    Coinage,
 }
 
 /// A physical thing made with a craft, held and used one at a time.
@@ -247,7 +250,7 @@ pub fn warmth(goods: &[u8; Artifact::COUNT]) -> f32 {
 pub type Knowledge = u32;
 
 impl Tech {
-    pub const COUNT: usize = 28;
+    pub const COUNT: usize = 29;
     pub const ALL: [Tech; Tech::COUNT] = [
         Tech::Cordage,
         Tech::SpearThrower,
@@ -277,6 +280,7 @@ impl Tech {
         Tech::Ironworking,
         Tech::Boats,
         Tech::WaterMill,
+        Tech::Coinage,
     ];
 
     pub fn name(self) -> &'static str {
@@ -309,6 +313,7 @@ impl Tech {
             Tech::Ironworking => "ironworking",
             Tech::Boats => "boats",
             Tech::WaterMill => "water mill",
+            Tech::Coinage => "coinage",
         }
     }
 
@@ -353,7 +358,7 @@ impl Tech {
             Tech::SpearThrower | Tech::Granary => 2.0,
             Tech::Nets | Tech::Shield | Tech::Boats => 1.5,
             Tech::Pottery => 1.2,
-            Tech::Bow | Tech::Fortification => 1.0,
+            Tech::Bow | Tech::Fortification | Tech::Coinage => 1.0,
             Tech::Sanitation | Tech::Irrigation | Tech::Wheel | Tech::Masonry => 0.8,
             Tech::Writing => 0.7,
             Tech::Plow | Tech::Calendar | Tech::Physic | Tech::WaterMill => 0.6,
@@ -563,6 +568,10 @@ const IRON_TOOLS: f32 = 1.25;
 const COASTAL: f64 = 3.0;
 /// How much likelier those who live by a river are to work out a water mill.
 const BY_THE_RIVER: f64 = 1.5;
+/// How much likelier people are to work out coins where someone can write, and
+/// where someone works metal.
+const COINS_WITH_LETTERS: f64 = 2.5;
+const COINS_WITH_METAL: f64 = 1.5;
 /// Fewest grown-ups who know boats, and share of them all, for a tribe to cross
 /// the sea.
 const CREW: usize = 2;
@@ -691,6 +700,7 @@ fn commission_builder(world: &World, payer: SimId, recipient: SimId, artifact: A
             && id != recipient
             && knows(c.knows, artifact.tech())
             && makes_for_others(c)
+            && !guilds::on_strike(world, id)
             && world.tribe.members.contains(&id)
             && (artifact != Artifact::Woollens || wool_keeper(world, id).is_some())
     };
@@ -729,8 +739,11 @@ fn commission(world: &mut World, payer: SimId, builder: SimId, recipient: SimId,
         // What others spend on materials goes to whoever kept the sheep.
         world.sim_mut(keeper).store += COMMISSION_PRICE - wage;
     }
+    // What is paid in coin stays in the payer's store, and the guild has its dues.
+    let (eaten, coin) = guilds::wage(world, payer, builder, wage);
+    world.sim_mut(payer).store += coin;
     let craftsman = world.sim_mut(builder);
-    craftsman.starvation = (craftsman.starvation - wage).max(-1.0);
+    craftsman.starvation = (craftsman.starvation - eaten).max(-1.0);
     craftsman.tinkering = true;
     craftsman.made = craftsman.made.saturating_add(1);
     world.sim_mut(recipient).goods[artifact as usize] += 1;
@@ -773,7 +786,7 @@ fn smith_stage(world: &mut World) {
     // Who feeds, leads or raised whom stays as it is while they work.
     let mut below: Option<Below> = None;
     for &smith in &members {
-        let Some(employer) = world.sim(smith).retainer_of.filter(|_| specialists::is_smith(world.sim(smith)) && free(world, smith)) else {
+        let Some(employer) = world.sim(smith).retainer_of.filter(|_| specialists::is_smith(world.sim(smith)) && free(world, smith) && !guilds::on_strike(world, smith)) else {
             continue;
         };
         let most = urban::smith_jobs(world, world.sim(smith).camp);
@@ -794,6 +807,7 @@ fn smith_stage(world: &mut World) {
                 && let Some((recipient, artifact)) = smith_want(world, &can, payer, below.under(payer, &members))
             {
                 world.sim_mut(payer).store -= material;
+                guilds::dues(world, smith, material);
                 let s = world.sim_mut(smith);
                 s.jobs += 1;
                 s.made = s.made.saturating_add(1);
@@ -1079,6 +1093,48 @@ fn ponder_advanced(world: &mut World, id: SimId, inv: f64, mind: f64) {
     }
 }
 
+/// How much sooner than any other technique people of the active tribe would work
+/// out coins: not at all without a market, and the sooner the more they have,
+/// where there are letters to vouch for them, and smiths to cast them.
+pub(crate) fn use_for_coins(world: &World, members: &[SimId]) -> f64 {
+    let markets = if guilds::on(world) { trade::markets_of(world, &world.tribe) } else { 0 };
+    if markets == 0 {
+        return 0.0;
+    }
+    let known = members.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult()).fold(0, |k, s| k | s.knows);
+    let letters = if knows(known, Tech::Writing) { COINS_WITH_LETTERS } else { 1.0 };
+    let metal = if knows(known, Tech::BronzeWeapon) || knows(known, Tech::Ironworking) { COINS_WITH_METAL } else { 1.0 };
+    markets as f64 * letters * metal
+}
+
+/// Where people come to market, someone may think of paying with pieces of metal
+/// of a known worth. A roll of its own, on `World::guild_rng`, which like the
+/// advanced techniques takes up the month only if something comes of it.
+fn work_out_coinage(world: &mut World, members: &[SimId]) {
+    let use_for_it = use_for_coins(world, members);
+    if use_for_it <= 0.0 {
+        return;
+    }
+    for &id in members {
+        let s = world.sim(id);
+        if !s.alive || !s.is_adult() || s.is_bound(world.month) || s.starvation > TINKER_RESERVE || knows(s.knows, Tech::Coinage) {
+            continue;
+        }
+        let inv = (s.t(Trait::Inventiveness) / 100.0) as f64;
+        let mind = 0.5 * (inv + (s.t(Trait::Intelligence) / 100.0) as f64);
+        let chance = tinker_chance_of(world, id, inv) * invention_chance(mind, Tech::Coinage) * use_for_it;
+        if !world.guild_rng.gen_bool(chance.min(1.0)) {
+            continue;
+        }
+        if !world.sim(id).tinkering {
+            let s = world.sim_mut(id);
+            (s.starvation, s.tinkering) = (s.starvation + TINKER_FOOD, true);
+            world.stats.tinkering += 1;
+        }
+        invent(world, id, Tech::Coinage);
+    }
+}
+
 /// Tinkering, invention, crafting, wear and teaching within the active tribe.
 /// Runs before the food stage, so a month spent on a project shows up in what
 /// the sim gathers.
@@ -1099,7 +1155,7 @@ pub fn tech_stage(world: &mut World) {
                 && (world.cfg.camps || t != Tech::Fortification)
                 && ((world.cfg.depletion && world.cfg.fire) || t != Tech::Fire)
                 // Worked out by their own rolls, below.
-                && !matches!(t, Tech::Husbandry | Tech::Writing | Tech::Sanitation)
+                && !matches!(t, Tech::Husbandry | Tech::Writing | Tech::Sanitation | Tech::Coinage)
                 && !t.is_advanced()
                 && (world.cfg.terrain || !t.needs_water())
         })
@@ -1175,6 +1231,7 @@ pub fn tech_stage(world: &mut World) {
         }
         work_out_advanced(world, id, mind, options.len());
     }
+    work_out_coinage(world, &members);
 
     // Craft one thing per month. A knower without a tool wants one before
     // anything else; equipped parents then clothe their children.
@@ -1184,7 +1241,7 @@ pub fn tech_stage(world: &mut World) {
             continue;
         }
         let Some((recipient, artifact)) = woollens(world, id).or_else(|| project(world, id)) else { continue };
-        let chance = craft_chance(world) * skills::effect(world.sim(id), skills::CRAFTING) as f64 * iron_tools(world, id) as f64;
+        let chance = craft_chance(world) * skills::effect(world.sim(id), skills::CRAFTING) as f64 * iron_tools(world, id) as f64 * guilds::pace(world, id) as f64;
         if world.rng.gen_bool(chance.min(1.0)) {
             build(world, id, recipient, artifact);
         }
@@ -1286,6 +1343,8 @@ fn caste_target(world: &World, tribe: &Tribe, t: Tech) -> usize {
         _ => 0,
     };
     let most = if t == Tech::Writing { (LETTERED_SHARE * adults as f32).round() as usize } else { adults };
+    // An order sees to it that what its people know has one more to know it.
+    let work = work + guilds::kept_by_order(world, tribe, t) as usize;
     (CASTE_LEAST + work).min(most.max(CASTE_LEAST)).min(adults)
 }
 
@@ -1367,6 +1426,7 @@ fn promise(world: &World, members: &[SimId], master: SimId, id: SimId, t: Tech) 
     if follows_trade(s, t) {
         score += 3.0;
     }
+    score += guilds::sponsors(world, master, id);
     // A chief has use for people of letters close by.
     if matches!(t, Tech::Writing | Tech::Calendar) && chief.is_some_and(|c| camp::same(world, c, id)) {
         score += 1.0;
@@ -2647,7 +2707,7 @@ mod tests {
         // Taken again when crime came to be rarer; without crime they had not changed.
         // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
         for (seed, farming_tribes, was) in [(7, 0, 0xbed5_f009), (3, 4, 0x4211_c1fa)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::flat() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, guilds: false, ..Config::flat() }, seed);
             let fresh = w.advanced_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -2967,7 +3027,7 @@ mod tests {
     /// Share of the grown-ups who can write, in a world of farmers where one of
     /// them learned how early on, some decades later.
     fn literacy(castes: bool) -> (World, f32) {
-        let mut w = World::new(Config { farming_tribes: 4, castes, trade: false, bandits: false, ..Config::flat() }, 1);
+        let mut w = World::new(Config { farming_tribes: 4, castes, trade: false, bandits: false, guilds: false, ..Config::flat() }, 1);
         (0..120).for_each(|_| w.step());
         let big = w.landed().max_by_key(|t| t.members.len()).expect("someone is left");
         let first = big.members.iter().copied().find(|&id| {

@@ -127,6 +127,11 @@ struct Cli {
     /// Nobody lies in wait along the roads. Without trade or outcasts nobody does.
     #[arg(long)]
     no_bandits: bool,
+    /// Nobody works out coins, prices are the same at every market, and there are
+    /// no craft guilds, orders of scribes or merchant houses. Without trade there
+    /// are none either.
+    #[arg(long)]
+    no_guilds: bool,
     /// The land is a flat grid of squares, without seas, rivers, mountains or
     /// boats.
     #[arg(long)]
@@ -243,6 +248,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         tributaries: !cli.no_tributaries,
         specialists: !cli.no_specialists,
         terrain: !cli.no_terrain,
+        guilds: !cli.no_guilds && !cli.no_trade && !cli.no_camps,
         turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
     }
 }
@@ -371,6 +377,13 @@ mod tests {
         };
         assert_eq!((on(&[]), on(&["--no-terrain"])), ((true, 18), (false, 12)));
         assert_eq!((on(&["--grid", "14"]), on(&["--no-terrain", "--grid", "14"])), ((true, 14), (false, 14)));
+    }
+
+    #[test]
+    fn guilds_can_be_switched_off_and_need_trade() {
+        let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).guilds;
+        assert!(on(&[]) && on(&["--no-bandits"]) && on(&["--no-urbanisation"]));
+        assert!(!on(&["--no-guilds"]) && !on(&["--no-trade"]) && !on(&["--no-camps"]));
     }
 
     #[test]

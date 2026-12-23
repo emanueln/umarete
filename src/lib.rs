@@ -23,6 +23,7 @@ pub mod farm;
 pub mod food;
 pub mod genes;
 pub mod guard;
+pub mod guilds;
 pub mod heirs;
 pub mod herds;
 pub mod intertribal;

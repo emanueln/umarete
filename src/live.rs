@@ -11,7 +11,9 @@ use crate::bondage::{self, Kind};
 use crate::camp;
 use crate::chronicle::{KINDS, list, or_null, text};
 use crate::diet;
+use crate::guilds::{self, Guild, GuildKind};
 use crate::herds;
+use crate::intertribal;
 use crate::land::{self, NO_OWNER};
 use crate::names::{self, FAMILY_COUNT};
 use crate::outcasts;
@@ -80,7 +82,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     // is meant for a few and has a master.
     let known = Tech::ALL.into_iter().filter(|&k| {
         let n = adults.iter().filter(|s| tech::knows(s.knows, k)).count();
-        5 * n >= adults.len().max(1) || k.is_learned() && n > 0
+        (k != Tech::Coinage || world.cfg.guilds) && (5 * n >= adults.len().max(1) || k.is_learned() && n > 0)
     });
     let branch = world.lineage.iter().find(|b| b.id == t.id);
     let root = world.root_of(world.known_tribe(t.id)).unwrap_or(0);
@@ -118,6 +120,10 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let bands: Vec<&Warband> = shown_warbands(world).filter(|b| t.members.contains(&b.captain)).collect();
     let warriors: usize = bands.iter().map(|b| sworn(world, b)).sum();
     let warchief = t.chief.is_some_and(|c| bands.iter().any(|b| b.captain == c) && warbands::led_by(world, c).is_some());
+    // Its guilds, and the coin in its people's purses and in their chests.
+    let chests: Vec<f32> = shown_guilds(world).filter(|(_, g)| g.tribe == t.id).map(|(_, g)| g.coffer).collect();
+    let purses = people.iter().filter(|_| guilds::on(world)).fold(0.0, |sum, s| sum + s.coin);
+    let (houses, coin) = (chests.len(), chests.iter().fold(purses, |sum, c| sum + c));
     // Those owned, those working something off, and the women kept as concubines.
     let held = |f: &dyn Fn(&Sim) -> bool| people.iter().filter(|s| world.cfg.bondage && f(s)).count();
     let slaves = held(&bondage::is_slave);
@@ -127,7 +133,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let tongue = if world.cfg.tongues { names::family_name_of(t.language.family) } else { "" };
     let tongues = minority_tongues(world, t.language.family, &people);
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -314,6 +320,40 @@ fn war_bands(world: &World) -> String {
     })
 }
 
+/// The guilds, orders and merchant houses there are now, with their numbers.
+fn shown_guilds(world: &World) -> impl Iterator<Item = (usize, &Guild)> {
+    let all = world.guilds.iter().enumerate().filter(|_| guilds::on(world));
+    all.filter(|(_, g)| g.ended.is_none())
+}
+
+/// Each guild as `[id, kind (0 craft, 1 scribal, 2 merchant), master, tribe,
+/// parcel of the master's camp, size, coffer, deals, profit]`.
+fn guild_list(world: &World) -> String {
+    list(shown_guilds(world), |(i, g)| {
+        let kind = match g.kind {
+            GuildKind::Craft => 0,
+            GuildKind::Scribal => 1,
+            GuildKind::Merchant => 2,
+        };
+        let cell = if g.cell < world.land.len() { g.cell.to_string() } else { "-1".into() };
+        let master = text(&world.sim(g.master).name);
+        format!("[{i},{kind},{master},{},{cell},{},{:.1},{},{:.1}]", g.tribe, g.members.len(), g.coffer, g.deals, g.profit)
+    })
+}
+
+/// What things go for at each market, next to the usual, as `[parcel, grain,
+/// goods, slaves]`. Only coins make them differ, so a market is left out unless
+/// its people or their neighbours know them.
+fn prices(world: &World) -> String {
+    let coined = |t: usize| guilds::tribe_has_coinage(world, &world.tribes[t]);
+    let reckons = |cell: usize| {
+        let here = world.markets.iter().filter(|m| m.cell == cell).filter_map(|m| world.tribe_index(m.tribe));
+        here.into_iter().any(|t| coined(t) || intertribal::neighbours_of(world, t).into_iter().any(coined))
+    };
+    let all = world.prices.iter().filter(|&(&c, _)| guilds::on(world) && reckons(c));
+    list(all, |(c, p)| format!("[{c},{:.2},{:.2},{:.2}]", p.grain, p.goods, p.slave))
+}
+
 /// The lie of the land, parcel by parcel: whether they are hexes, how wide and
 /// large each is, its terrain (as `Terrain` is numbered), the sides a river runs
 /// along and those bridged (a bit each, as `Land::side_between` counts them), how
@@ -342,7 +382,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
     let cells = 0..world.land.len();
     let groves = cells.clone().filter(|&c| world.cfg.belief && world.land.sacred[c].is_some());
     format!(
-        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"events\":{},\"years\":{}}}",
+        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"events\":{},\"years\":{}}}",
         world.seed,
         world.month,
         world.fingerprint(),
@@ -358,6 +398,8 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         list(&world.tribes, |t| tribe(world, t)),
         gangs(world),
         war_bands(world),
+        guild_list(world),
+        prices(world),
         roads(world),
         routes(world),
         markets(world),
@@ -621,6 +663,51 @@ mod tests {
             } else {
                 assert!(shown.contains("\"warbands\":0,\"warriors\":0,\"warchief\":false,"), "{shown}");
                 assert!(v.contains("\"warbands\":[],"), "{v}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_view_tells_of_guilds_only_when_enabled() {
+        for enabled in [true, false] {
+            let mut w = World::new(Config { guilds: enabled, ..Config::default() }, 3);
+            w.sims.iter_mut().for_each(|s| (s.coin, s.knows) = (0.0, tech::with(&[Tech::Coinage])));
+            let (id, ids) = (w.tribes[0].id, w.tribes[0].members.clone());
+            let master = ids[0];
+            (w.sim_mut(master).coin, w.sim_mut(master).camp) = (4.0, 0);
+            w.guilds.push(Guild {
+                kind: GuildKind::Merchant,
+                master,
+                members: ids[..3].to_vec(),
+                tribe: id,
+                cell: 0,
+                coffer: 7.5,
+                larder: 0.0,
+                founded: 0,
+                ended: None,
+                peak: 3,
+                masters: 1,
+                deals: 2,
+                profit: 1.25,
+                strike_until: 0,
+                loans: Vec::new(),
+            });
+            w.prices.insert(0, trade::Prices { grain: 1.5, goods: 0.75, slave: 1.0 });
+            w.markets = vec![trade::Market { cell: 0, tribe: id, people: 9, deals: 0, food: 0.0 }];
+            let (v, shown) = (view(&w, 0, 0), tribe(&w, &w.tribes[0]));
+            if enabled {
+                assert!(shown.contains("\"guilds\":1,\"coin\":12,"), "{shown}");
+                let name = text(&w.sim(master).name);
+                let told = format!("\"guilds\":[[0,2,{name},{id},0,3,7.5,2,1.2]],\"prices\":[[0,1.50,0.75,1.00]],");
+                assert!(v.contains(&told), "{v}");
+                assert!(shown.contains("\"coinage\""), "{shown}");
+                // Where nobody knows coins there is no price to tell of.
+                w.sims.iter_mut().for_each(|s| s.knows = 0);
+                assert!(view(&w, 0, 0).contains("\"prices\":[],"));
+            } else {
+                assert!(shown.contains("\"guilds\":0,\"coin\":0,"), "{shown}");
+                assert!(v.contains("\"guilds\":[],\"prices\":[],"), "{v}");
+                assert!(!shown.contains("\"coinage\""), "{shown}");
             }
         }
     }

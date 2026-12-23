@@ -8,7 +8,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{ancestors, bandits, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, specialists, tongue, trade, urban, warbands, wild, writing};
+use crate::{ancestors, bandits, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, guilds, herds, intertribal, life, politics, specialists, tongue, trade, urban, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -34,6 +34,7 @@ const CASTE_STREAM: u64 = 0x5eed_ca57;
 const TONGUE_STREAM: u64 = 0x5eed_70e5;
 const TRADE_STREAM: u64 = 0x5eed_72ad;
 const TERRAIN_STREAM: u64 = 0x5eed_7e44;
+const GUILD_STREAM: u64 = 0x5eed_901d;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -139,6 +140,9 @@ pub struct Config {
     /// Whether the map is one of hexes with seas, rivers, mountains and so on
     /// (see `terrain`), or of plain squares; and whether boats can be invented.
     pub terrain: bool,
+    /// Whether coins can be invented, prices differ from market to market, and
+    /// craftsmen, scribes and merchants band together (see `guilds`). Needs trade.
+    pub guilds: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -276,6 +280,7 @@ impl Config {
             trade: false,
             bandits: false,
             terrain: false,
+            guilds: false,
         }
     }
 }
@@ -337,6 +342,7 @@ impl Default for Config {
             trade: true,
             bandits: true,
             terrain: true,
+            guilds: true,
         }
     }
 }
@@ -525,6 +531,14 @@ pub struct YearSnapshot {
     pub trade_trips: u32,
     pub bandit_bands: u32,
     pub bandits_pop: u32,
+    /// Craft guilds, orders of scribes and merchant houses, the people in them,
+    /// the coin people and guilds hold, and tribes that use it (see `guilds`).
+    pub craft_guilds: u32,
+    pub scribal_orders: u32,
+    pub merchant_houses: u32,
+    pub guild_members: u32,
+    pub coin: f32,
+    pub coin_tribes: u32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -737,6 +751,7 @@ pub struct Stats {
     pub trade: trade::Tally,
     pub bandits: bandits::Tally,
     pub terrain: crate::terrain::Tally,
+    pub guilds: guilds::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -1108,6 +1123,8 @@ pub struct World {
     pub trade_rng: ChaCha8Rng,
     /// And for the lie of the land.
     pub terrain_rng: ChaCha8Rng,
+    /// And for working out coins, and everything guilds and merchants decide.
+    pub guild_rng: ChaCha8Rng,
     /// Founding lines that have met across a strait.
     met_at_sea: Vec<(usize, usize)>,
     /// Where people met to barter this month, the stretches of road that were
@@ -1160,6 +1177,10 @@ pub struct World {
     pub crews: Vec<crate::crews::Crew>,
     /// Every warband there has been.
     pub warbands: Vec<crate::warbands::Warband>,
+    /// Every guild, order and merchant house there has been.
+    pub guilds: Vec<guilds::Guild>,
+    /// What things go for at each market, next to what they usually do.
+    pub prices: std::collections::BTreeMap<usize, trade::Prices>,
     /// The founding tribes, and the year two of their lines first shared a border.
     pub founders: Vec<Founder>,
     pub first_contact: Option<u32>,
@@ -1226,6 +1247,7 @@ impl World {
             tongue_rng: ChaCha8Rng::seed_from_u64(seed ^ TONGUE_STREAM),
             trade_rng: ChaCha8Rng::seed_from_u64(seed ^ TRADE_STREAM),
             terrain_rng,
+            guild_rng: ChaCha8Rng::seed_from_u64(seed ^ GUILD_STREAM),
             met_at_sea: Vec::new(),
             markets: Vec::new(),
             recent_routes: Vec::new(),
@@ -1253,6 +1275,8 @@ impl World {
             strays: Default::default(),
             crews: Vec::new(),
             warbands: Vec::new(),
+            guilds: Vec::new(),
+            prices: Default::default(),
             founders: Vec::new(),
             first_contact: None,
             month: 0,
@@ -1589,6 +1613,7 @@ impl World {
             crafted: 0.0,
             prestige: 0.0,
             store: 0.0,
+            coin: 0.0,
             debt: 0.0,
             credit: 0.5,
             infamy: 0.0,
@@ -1598,6 +1623,7 @@ impl World {
             crew: None,
             last_job: 0,
             warband: None,
+            guild: None,
             glory: 0.0,
             battles: 0,
             protector: None,
@@ -1829,6 +1855,7 @@ impl World {
             specialists::manage_retainers(self);
             writing::month(self);
             warbands::month(self);
+            guilds::month(self);
             bondage::month(self);
             tech::tech_stage(self);
             // Thieves strike before sowing, so a household plans with the grain it
@@ -1864,6 +1891,7 @@ impl World {
         self.remove_extinct_tribes();
         // Once every tribe that parted this month has its place.
         warbands::upkeep(self);
+        guilds::upkeep(self);
         bondage::upkeep(self);
         // Everyone is where they will be, and carriers may bring back a sickness.
         trade::month(self);
@@ -2234,6 +2262,8 @@ impl World {
         let roads = self.land.road.iter().filter(|&&r| r >= land::ROAD).count() as u32;
         let bands = self.tribes.iter().filter(|t| t.hideout.is_some()).map(|t| self.tribe_population(t).count()).filter(|&n| n > 0);
         let (bandit_bands, bandits_pop) = bands.fold((0, 0), |(b, p), n| (b + 1, p + n as u32));
+        let ([craft_guilds, scribal_orders, merchant_houses], guild_members) = guilds::count(self);
+        let (coin, coin_tribes) = guilds::money(self);
         let (mut area_km2, mut density_km2) = (0.0, 0.0);
         let (mut pop_island, mut pop_river, mut boat_adults, mut bridges, mut mills) = (0, 0, 0, 0, 0);
         if self.cfg.terrain {
@@ -2335,6 +2365,12 @@ impl World {
             trade_trips: self.stats.trade.trips,
             bandit_bands,
             bandits_pop,
+            craft_guilds,
+            scribal_orders,
+            merchant_houses,
+            guild_members,
+            coin,
+            coin_tribes,
         });
         self.year_hunger = (0.0, 0.0);
     }

@@ -7,6 +7,7 @@ use crate::bondage;
 use crate::camp;
 use crate::culture;
 use crate::genes::{self, Trait};
+use crate::guilds::{self, GuildKind};
 use crate::diet;
 use crate::herds;
 use crate::land::{self, Terrain};
@@ -450,7 +451,7 @@ pub fn print_run(world: &World) {
     );
     println!("Commissions: {} goods made for payers ({} food in wages)", s.commissions, s.commission_wages);
     println!("{:<20}{:>9}{:>14}{:>8}  first invented", "technique", "invented", "adults know", "tribes");
-    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water())) {
+    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water()) && (world.cfg.guilds || t != Tech::Coinage)) {
         let knowers = adults.iter().filter(|s| tech::knows(s.knows, t)).count() as u32;
         let tribes = world
             .tribes
@@ -588,6 +589,9 @@ pub fn print_run(world: &World) {
         if world.cfg.trade {
             println!("{:<13} {}", "", trade_line(world, t));
         }
+        if guilds::on(world) {
+            println!("{:<13} {}", "", guild_line(world, t));
+        }
     }
     // Bands of outcasts hold no land, so they are not among the tribes above.
     if world.cfg.bandits {
@@ -663,6 +667,26 @@ fn trade_line(world: &World, tribe: &crate::world::Tribe) -> String {
         some(roads, "road parcel"),
         some(worn(land::TRACK) - roads, "track parcel")
     )
+}
+
+/// The guilds, orders and houses whose masters live in a tribe, and the coin its people hold.
+fn guild_line(world: &World, tribe: &crate::world::Tribe) -> String {
+    let seated: Vec<_> = world.guilds.iter().filter(|g| g.ended.is_none() && g.tribe == tribe.id).collect();
+    let coin: f32 = world.tribe_population(tribe).filter(|s| s.alive).map(|s| s.coin).sum();
+    let guilds = if seated.is_empty() {
+        "no guilds".to_string()
+    } else {
+        let kind = |k| seated.iter().filter(|g| g.kind == k).count();
+        format!(
+            "{} craft, {} scribal, {} merchant ({}, {:.1} coin in coffers)",
+            kind(GuildKind::Craft),
+            kind(GuildKind::Scribal),
+            kind(GuildKind::Merchant),
+            some(seated.iter().map(|g| g.members.len()).sum(), "member"),
+            seated.iter().map(|g| g.coffer).sum::<f32>()
+        )
+    };
+    if coin < 0.05 { guilds } else { format!("{guilds}; its people hold {coin:.1} coin") }
 }
 
 /// The bands of outcasts with people in them who live off the roads.
@@ -1095,7 +1119,7 @@ pub fn print_comparison(worlds: &[World]) {
     }
     let advanced = worlds.iter().any(|w| w.cfg.advanced_tech);
     let sea = worlds.iter().any(|w| w.cfg.terrain);
-    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water())).count();
+    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water()) && (t != Tech::Coinage || worlds.iter().any(|w| w.cfg.guilds))).count();
     println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food and ancest the honour paid to the dead, taboo how strictly taboos are kept and faith how devout people are (0 to 1, by population).", techs);
     if worlds.iter().any(|w| w.cfg.camps) {
         print_moves(worlds);
@@ -1479,6 +1503,26 @@ fn print_crime(world: &World) {
             pct(w.warchief_months, w.chief_months)
         );
     }
+    if guilds::on(world) {
+        let g = &s.guilds;
+        let ([craft, scribal, merchant], members) = guilds::count(world);
+        println!(
+            "Guilds: {} formed ({craft} still active), {} ({scribal} still active) and {} ({merchant} still active), {} in them now; {:.0} paid in dues and {:.0} food given to their hungry; {}, {}; {} learned across borders within an order; {} hired, {} bought from bandits; {} of a house became chief; {} with bosses",
+            some(g.craft_formed as usize, "craft guild"),
+            some(g.scribal_formed as usize, "scribal order"),
+            some(g.merchant_formed as usize, "merchant house"),
+            if members == 1 { "1 person".to_string() } else { format!("{members} people") },
+            g.guild_dues,
+            g.aid,
+            some(g.strikes as usize, "strike"),
+            some(g.migrations as usize, "walkout"),
+            some(g.order_shares as usize, "craft"),
+            some(g.guards_hired as usize, "guard"),
+            some(g.house_passages as usize, "safe passage"),
+            some(g.patrician_chiefs as usize, "head"),
+            some(g.boss_clashes as usize, "clash").replace("clashs", "clashes")
+        );
+    }
     if world.cfg.bondage {
         let b = &s.bondage;
         println!(
@@ -1541,6 +1585,22 @@ fn print_crime(world: &World) {
             t.halted,
             t.escorted,
             if t.disease_carried == 1 { "1 person".to_string() } else { format!("{} people", t.disease_carried) }
+        );
+    }
+    if guilds::on(world) {
+        let g = &s.guilds;
+        let (coin, coin_tribes) = guilds::money(world);
+        println!(
+            "Money: {:.0} coin minted, {:.0} changed hands, {:.0} taken by force, {:.0} buried with the heirless; {} by merchant houses, {:.0} profit; {:.0} lent and {:.0} never repaid; {coin:.0} in circulation now, among {}",
+            g.coin_minted,
+            g.coin_traded,
+            g.coin_looted,
+            g.coin_buried,
+            some(g.arbitrage_trips as usize, "trading journey"),
+            g.arbitrage_profit,
+            g.lent,
+            g.bad_debts,
+            some(coin_tribes as usize, "tribe")
         );
     }
     if world.cfg.bandits {
@@ -1731,6 +1791,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
         write!(out, ",skill_{name}")?;
     }
     write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini,priests,monuments,scribes,records_mean,titled_plots,untitled_plots,villages,towns,filth_mean,sanitation_mean,warbands,warband_warriors,warchiefs,slaves,indentured,concubines,minority_share,mixed_tribes,assimilated,ethnic_splits,markets,roads,trade_trips,bandit_bands,bandits_pop,area_km2,density_km2,pop_island,pop_river,boat_adults,bridges,mills")?;
+    let coined = worlds.iter().any(|w| w.cfg.guilds);
+    if coined {
+        write!(out, ",craft_guilds,scribal_orders,merchant_houses,guild_members,coin,coin_tribes")?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -1801,6 +1865,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             write!(out, ",{},{},{},{},{}", y.markets, y.roads, y.trade_trips, y.bandit_bands, y.bandits_pop)?;
             write!(out, ",{:.1},{:.3},{},{},{}", y.area_km2, y.density_km2, y.pop_island, y.pop_river, y.boat_adults)?;
             write!(out, ",{},{}", y.bridges, y.mills)?;
+            if coined {
+                write!(out, ",{},{},{},{},{:.3},{}", y.craft_guilds, y.scribal_orders, y.merchant_houses, y.guild_members, y.coin, y.coin_tribes)?;
+            }
             writeln!(out)?;
         }
     }

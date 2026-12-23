@@ -19,6 +19,7 @@ use crate::crime;
 use crate::culture;
 use crate::farm;
 use crate::genes::Trait;
+use crate::guilds;
 use crate::herds;
 use crate::intertribal;
 use crate::land::{NO_OWNER, TRACK, Terrain};
@@ -78,6 +79,9 @@ const LOOKOUT: f64 = 0.45;
 const RESPECT: f64 = 0.7;
 /// Food in a load below which it isn't worth the trouble.
 const WORTH: f32 = 1.0;
+/// How much sooner they hear of a load of coin, and how much coin that takes.
+const CHEST: f64 = 0.8;
+const RICH_CHEST: f32 = 6.0;
 /// Odds below which bandits let travellers be, and from which they ask before they strike.
 const NERVE: f32 = 0.9;
 const OVERAWE: f32 = 1.2;
@@ -122,6 +126,10 @@ const POSSE: usize = 8;
 const PASSAGE: f32 = 1.5;
 const PASSAGE_EACH: f32 = 0.2;
 const SAFE_MONTHS: u32 = 24;
+/// What a merchant house pays of that for its own people, and how many times the
+/// price it must have.
+const HOUSE_RATE: f32 = 0.4;
+const HOUSE_KEEPS: f32 = 2.5;
 /// How much of it a chief has to have for it to be no trouble.
 const EASILY: f32 = 4.0;
 /// Fear left on the road once it is cleared.
@@ -149,6 +157,8 @@ pub struct Hideout {
     pub shelter_boss: Option<u32>,
     /// Tribes that paid for safe passage, and until when.
     pub safe_tribes: Vec<(u32, u32)>,
+    /// The same for merchant houses, by their place in `World::guilds`.
+    pub safe_houses: Vec<(u32, u32)>,
     /// Food taken in all, on the road and for safe passage.
     pub takings: f32,
     pub ambushes: u32,
@@ -251,6 +261,7 @@ pub(crate) fn merged(world: &mut World, a: usize, b: usize) {
             h.tolls += theirs.tolls;
             h.last_ambush = h.last_ambush.max(theirs.last_ambush);
             h.safe_tribes.extend(theirs.safe_tribes);
+            h.safe_houses.extend(theirs.safe_houses);
             h.shelter_boss = theirs.shelter_boss.or(h.shelter_boss);
         }
         none => {
@@ -314,6 +325,27 @@ fn share_out(world: &mut World, t: usize, food: f32) {
     world.tribes[t].fed_until = month + REMEMBERED;
 }
 
+/// Coin taken goes to whoever leads the band, or their heir, but for the boss's share.
+fn share_coin(world: &mut World, t: usize, leader: SimId, coin: f32) {
+    if coin <= 0.0 {
+        return;
+    }
+    let sheltered = shelter_tribe(world, t).is_some();
+    let mut left = coin;
+    if let Some(h) = &mut world.tribes[t].hideout {
+        h.takings += coin;
+        if let Some(c) = h.shelter_boss.filter(|_| sheltered).map(|c| c as usize) {
+            left -= CUT * coin;
+            let boss = world.crews[c].leader;
+            world.crews[c].dues += CUT * coin;
+            world.sim_mut(boss).coin += CUT * coin;
+        }
+    }
+    let head = outcasts::head(world, t).or_else(|| world.tribes[t].members.iter().copied().find(|&m| world.sim(m).alive)).unwrap_or(leader);
+    world.sim_mut(head).coin += left;
+    world.stats.guilds.coin_looted += coin;
+}
+
 /// A band gets something travellers were carrying: whoever has none, and has a
 /// use for it, first.
 pub(crate) fn take_goods(world: &mut World, band: u32, artifact: Artifact) {
@@ -328,20 +360,35 @@ pub(crate) fn take_goods(world: &mut World, band: u32, artifact: Artifact) {
 
 // ---- On the road ----
 
+/// What travellers have with them: food, goods worth so much, and coin. Those
+/// who travel for a merchant house go by the safe passage it has paid for.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Load {
+    pub(crate) food: f32,
+    pub(crate) goods: f32,
+    pub(crate) coin: f32,
+    pub(crate) house: Option<u32>,
+}
+
 /// What bandits left of a load.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Met {
     pub(crate) kept: f32,
     pub(crate) looted: f32,
     pub(crate) robbed_by: Option<u32>,
+    pub(crate) coin_kept: f32,
 }
 
-/// Travellers go along `path` with some food and `goods` worth so much. Bandits
+impl Met {
+    const NOBODY: Met = Met { kept: 1.0, looted: 0.0, robbed_by: None, coin_kept: 1.0 };
+}
+
+/// Travellers go along `path` with what they carry. Bandits
 /// with a hideout by the way ask them for a toll, or attack them, unless they are
-/// too strong or under someone's protection. What they take of the food is
-/// theirs at once.
-pub(crate) fn waylay(world: &mut World, path: &[usize], (sender, receiver): (u32, u32), party: &[SimId], food: f32, goods: f32) -> Met {
-    let mut met = Met { kept: 1.0, looted: 0.0, robbed_by: None };
+/// too strong or under someone's protection. Word of a chest of coin gets
+/// around. What they take of the food and the coin is theirs at once.
+pub(crate) fn waylay(world: &mut World, path: &[usize], (sender, receiver): (u32, u32), party: &[SimId], carried: Load) -> Met {
+    let mut met = Met::NOBODY;
     if !on(world) || party.is_empty() || path.len() < 2 {
         return met;
     }
@@ -357,26 +404,31 @@ pub(crate) fn waylay(world: &mut World, path: &[usize], (sender, receiver): (u32
     for (at, t) in bands {
         let Some(h) = &world.tribes[t].hideout else { continue };
         let safe = h.safe_tribes.iter().any(|&(id, until)| id == sender && world.month < until);
-        let load = food * met.kept;
-        if safe || shelter_tribe(world, t) == Some(sender) || load + goods < WORTH || !world.trade_rng.gen_bool(LOOKOUT * eased) {
+        let safe = safe || carried.house.is_some_and(|g| h.safe_houses.iter().any(|&(id, until)| id == g && world.month < until));
+        let (load, coin) = (carried.food * met.kept, carried.coin * met.coin_kept);
+        let tempting = 1.0 + CHEST * (coin / RICH_CHEST).min(1.0) as f64;
+        if safe || shelter_tribe(world, t) == Some(sender) || load + carried.goods + coin < WORTH || !world.trade_rng.gen_bool(LOOKOUT * eased * tempting) {
             continue;
         }
         let travellers: Vec<SimId> = party.iter().copied().filter(|&id| world.sim(id).alive).collect();
         let band = fit(world, t);
         let odds = power(world, &band) / power(world, &travellers).max(1.0);
         let Some(leader) = outcasts::head(world, t).filter(|_| odds >= NERVE) else { continue };
-        if odds >= OVERAWE && load > 0.0 && gives_in(world, &travellers, odds) {
+        if odds >= OVERAWE && (load > 0.0 || coin > 0.0) && gives_in(world, &travellers, odds) {
             let greed = 1.0 - world.sim(leader).t(Trait::Generosity) / 100.0;
             let share = TOLL + GREEDY * greed;
-            toll(world, t, path[at], sender, leader, load * share);
+            toll(world, t, path[at], sender, leader, (load * share, coin * share));
             met.looted += load * share;
             met.kept *= 1.0 - share;
+            met.coin_kept *= 1.0 - share;
             continue;
         }
-        if let Some(taken) = ambush(world, t, path[at], sender, leader, (&band, &travellers), load) {
+        if let Some(taken) = ambush(world, t, path[at], sender, leader, (&band, &travellers), (load, coin)) {
             met.looted += taken;
             // Robbed of it all but what they couldn't carry.
             met.kept *= if load > 0.0 { 1.0 - taken / load } else { 1.0 - LOOT };
+            // Coin weighs nothing.
+            met.coin_kept *= 1.0 - LOOT;
             met.robbed_by = Some(world.tribes[t].id);
         }
         break;
@@ -393,20 +445,22 @@ fn gives_in(world: &mut World, party: &[SimId], odds: f32) -> bool {
     world.trade_rng.gen_bool((afraid * pride).clamp(0.05, 0.95) as f64)
 }
 
-fn toll(world: &mut World, t: usize, cell: usize, sender: u32, leader: SimId, food: f32) {
+fn toll(world: &mut World, t: usize, cell: usize, sender: u32, leader: SimId, (food, coin): (f32, f32)) {
     let (band, month) = (world.tribes[t].id, world.month);
     let first = world.tribes[t].hideout.as_ref().is_some_and(|h| h.tolls == 0);
     if let Some(h) = &mut world.tribes[t].hideout {
         (h.tolls, h.last_ambush) = (h.tolls + 1, month);
     }
     share_out(world, t, food);
+    share_coin(world, t, leader, coin);
     world.stats.bandits.tolls_paid += 1;
     world.stats.bandits.toll_food += food;
     world.land.alarm(cell, TOLL_RISK);
     world.shift_relation(band, sender, -TOLL_SOURED);
     world.recent_ambushes.push(AmbushEvent { month, cell, band, victim: sender, toll: true, won: true, food, deaths: 0 });
-    if food >= NOTABLE {
-        let text = format!("Bandits under {} made travellers of the {} pay {food:.0} months of food to pass", person(leader), people(sender));
+    if food + coin >= NOTABLE {
+        let what = if coin > food { format!("coins worth {coin:.0}") } else { format!("{food:.0}") };
+        let text = format!("Bandits under {} made travellers of the {} pay {what} months of food to pass", person(leader), people(sender));
         world.chronicle(ChronicleKind::Blood, 1, sender, text);
     } else if first {
         let text = format!("Bandits under {} began to ask travellers for a toll", person(leader));
@@ -414,8 +468,9 @@ fn toll(world: &mut World, t: usize, cell: usize, sender: u32, leader: SimId, fo
     }
 }
 
-/// Bandits fall on travellers. Returns the food they got away with, if they won.
-fn ambush(world: &mut World, t: usize, cell: usize, sender: u32, leader: SimId, (band, party): (&[SimId], &[SimId]), load: f32) -> Option<f32> {
+/// Bandits fall on travellers with some food and coin. Returns the food they got
+/// away with, if they won.
+fn ambush(world: &mut World, t: usize, cell: usize, sender: u32, leader: SimId, (band, party): (&[SimId], &[SimId]), (load, coin): (f32, f32)) -> Option<f32> {
     let (id, month) = (world.tribes[t].id, world.month);
     let fierce = world.tribes[t].customs[culture::FEROCITY];
     let wary = world.tribe_index(sender).map_or(0.5, |s| world.tribes[s].customs[culture::FEROCITY]);
@@ -435,8 +490,10 @@ fn ambush(world: &mut World, t: usize, cell: usize, sender: u32, leader: SimId, 
     if let Some(h) = &mut world.tribes[t].hideout {
         (h.ambushes, h.last_ambush) = (h.ambushes + 1, month);
     }
+    let coin = if won { LOOT * coin } else { 0.0 };
     if won {
         share_out(world, t, food);
+        share_coin(world, t, leader, coin);
         for &p in party {
             violence::resent(world, p, leader, ROBBED, Cause::Robbed);
         }
@@ -459,6 +516,8 @@ fn ambush(world: &mut World, t: usize, cell: usize, sender: u32, leader: SimId, 
     let bandits = format!("Bandits under {}", person(leader));
     let text = if !won {
         format!("{bandits} set upon travellers of the {}, who fought them off", people(sender))
+    } else if coin >= 1.0 {
+        format!("{bandits} robbed travellers of the {} of coins worth {coin:.0} months of food", people(sender))
     } else if food >= 1.5 {
         format!("{bandits} robbed travellers of the {} of {food:.0} months of food", people(sender))
     } else {
@@ -581,6 +640,7 @@ fn upkeep(world: &mut World, camps: &[Camp]) {
         let sheltered = shelter_tribe(world, t).is_some();
         let Some(h) = &mut world.tribes[t].hideout else { continue };
         h.safe_tribes.retain(|s| month < s.1);
+        h.safe_houses.retain(|s| month < s.1);
         if !sheltered {
             h.shelter_boss = None;
         }
@@ -885,7 +945,7 @@ fn chief_responses(world: &mut World) {
             let odds = power(world, &party) / (power(world, &fit(world, b)) * world.land.high_ground(lair) * intertribal::river_line(world, t, Some(lair))).max(1.0);
             // The rich and easygoing would rather pay, and the outmatched have to.
             let price = PASSAGE + PASSAGE_EACH * outcasts::grown(world, b).len() as f32;
-            let purse = world.sim(chief).store + world.sim(chief).grain;
+            let purse = world.sim(chief).store + world.sim(chief).grain + guilds::purse(world, chief);
             let easy = (purse / (EASILY * price)).min(1.0) * (1.0 - world.sim(chief).t(Trait::Ambition) / 100.0);
             let pays = purse >= price && (odds < SURE || world.trade_rng.gen_bool(easy.clamp(0.0, 1.0) as f64));
             if pays {
@@ -901,20 +961,98 @@ fn chief_responses(world: &mut World) {
 /// A chief pays band `b` to let their people pass.
 fn buy_passage(world: &mut World, t: usize, b: usize, chief: SimId, price: f32) {
     let Some(leader) = outcasts::head(world, b) else { return };
+    let coin = price.min(guilds::purse(world, chief));
+    let food = price - coin;
     let s = world.sim_mut(chief);
-    let from_store = price.min(s.store);
+    s.coin -= coin;
+    let from_store = food.min(s.store);
     s.store -= from_store;
-    s.grain -= price - from_store;
+    s.grain -= food - from_store;
     let (id, until) = (world.tribes[t].id, world.month + SAFE_MONTHS);
     if let Some(h) = &mut world.tribes[b].hideout {
         h.safe_tribes.push((id, until));
         h.last_ambush = world.month;
     }
-    share_out(world, b, price);
+    share_out(world, b, food);
+    pay_band(world, b, leader, coin);
     world.stats.bandits.safe_conducts += 1;
-    world.stats.bandits.safe_conduct_food += price;
+    world.stats.bandits.safe_conduct_food += food;
     let text = format!("{} of the {} paid the bandits under {} {price:.0} months of food to let their people pass", person(chief), people(id), person(leader));
     world.chronicle(ChronicleKind::War, 1, id, text);
+}
+
+/// Coin freely given to a band, of which a boss who shelters it has a share.
+fn pay_band(world: &mut World, b: usize, leader: SimId, coin: f32) {
+    let sheltered = shelter_tribe(world, b).is_some();
+    let mut left = coin;
+    if let Some(h) = &mut world.tribes[b].hideout {
+        h.takings += coin;
+        if let Some(c) = h.shelter_boss.filter(|_| sheltered && coin > 0.0).map(|c| c as usize) {
+            let cut = CUT * coin;
+            left -= cut;
+            let boss = world.crews[c].leader;
+            world.crews[c].dues += cut;
+            world.sim_mut(boss).coin += cut;
+        }
+    }
+    world.sim_mut(leader).coin += left;
+    world.stats.guilds.coin_traded += coin;
+}
+
+/// Whether band `b` lets those of a house of tribe `tribe` by.
+fn lets_by(world: &World, b: usize, house: u32, tribe: u32) -> bool {
+    let month = world.month;
+    let paid = world.tribes[b].hideout.as_ref().is_some_and(|h| h.safe_tribes.iter().any(|s| s.0 == tribe && month < s.1) || h.safe_houses.iter().any(|s| s.0 == house && month < s.1));
+    paid || shelter_tribe(world, b) == Some(tribe)
+}
+
+/// Whether a parcel is watched only by bands that let a house by, counting those
+/// in `paying` among them. One that no band watches is no safer for it.
+pub(crate) fn safe_at(world: &World, cell: usize, house: u32, tribe: u32, paying: &[usize]) -> bool {
+    let mut watched = hideouts(world).into_iter().filter(|&b| world.tribes[b].hideout.as_ref().is_some_and(|h| camp::distance(world, cell, h.cell) <= WATCHES)).peekable();
+    watched.peek().is_some() && watched.all(|b| paying.contains(&b) || lets_by(world, b, house, tribe))
+}
+
+/// The bands by a road that a house would pay before using it, and what each
+/// asks, as long as that leaves it something to trade with.
+pub(crate) fn house_tolls(world: &World, house: u32, tribe: u32, path: &[usize]) -> Vec<(usize, f32)> {
+    if !on(world) {
+        return Vec::new();
+    }
+    let mut coffer = world.guilds[house as usize].coffer;
+    let mut tolls = Vec::new();
+    for b in hideouts(world) {
+        let Some(h) = &world.tribes[b].hideout else { continue };
+        let by_the_way = path.iter().any(|&c| camp::distance(world, c, h.cell) <= WATCHES);
+        if !by_the_way || lets_by(world, b, house, tribe) || outcasts::head(world, b).is_none() {
+            continue;
+        }
+        let price = HOUSE_RATE * (PASSAGE + PASSAGE_EACH * outcasts::grown(world, b).len() as f32);
+        if coffer >= HOUSE_KEEPS * price {
+            coffer -= price;
+            tolls.push((b, price));
+        }
+    }
+    tolls
+}
+
+/// A merchant house pays every band by a road it means to use, and then only its
+/// own people pass unharmed.
+pub(crate) fn buy_house_passage(world: &mut World, house: u32, tribe: u32, path: &[usize]) {
+    let month = world.month;
+    for (b, price) in house_tolls(world, house, tribe, path) {
+        let Some(leader) = outcasts::head(world, b) else { continue };
+        world.guilds[house as usize].coffer -= price;
+        pay_band(world, b, leader, price);
+        if let Some(h) = &mut world.tribes[b].hideout {
+            h.safe_houses.push((house, month + SAFE_MONTHS));
+            h.last_ambush = month;
+        }
+        world.stats.guilds.house_passages += 1;
+        let master = world.guilds[house as usize].master;
+        let text = format!("The merchant house of {} paid the bandits under {} to let its caravans pass", person(master), person(leader));
+        world.chronicle(ChronicleKind::War, 1, tribe, text);
+    }
 }
 
 /// Tribe `t` goes to clear the road of band `b`.
@@ -937,10 +1075,14 @@ fn clear(world: &mut World, t: usize, b: usize, chief: SimId, party: &[SimId]) {
     }
     world.stats.bandits.cleared += 1;
     // What they had put by is brought home.
-    let mut found = 0.0;
+    let (mut found, mut coin) = (0.0, 0.0);
     for m in world.tribes[b].members.clone() {
-        found += std::mem::take(&mut world.sim_mut(m).store);
+        let s = world.sim_mut(m);
+        found += std::mem::take(&mut s.store);
+        coin += std::mem::take(&mut s.coin);
     }
+    world.sim_mut(chief).coin += coin;
+    world.stats.guilds.coin_looted += coin;
     let keeper = trade::keeper(world, chief);
     world.sim_mut(keeper).store += found;
     scatter(world, b, lair);
@@ -1111,12 +1253,12 @@ mod tests {
         let path: Vec<usize> = ROADWAY.rev().collect();
         let ids = (w.tribes[1].id, w.tribes[0].id);
         for _ in 0..60 {
-            let met = waylay(w, &path, ids, party, food, 0.0);
+            let met = waylay(w, &path, ids, party, Load { food, ..Load::default() });
             if !w.recent_ambushes.is_empty() {
                 return met;
             }
         }
-        Met { kept: 1.0, looted: 0.0, robbed_by: None }
+        Met::NOBODY
     }
 
     fn food(w: &World, t: usize) -> f32 {
@@ -1507,6 +1649,17 @@ mod tests {
         let store = w.sim(b[9]).store;
         share_out(&mut w, t, 10.0);
         assert_eq!((w.crews[0].dues, w.sim(b[9]).store, w.stats.bandits.boss_cut), (0.0, store, 0.0));
+    }
+
+    #[test]
+    fn a_sheltering_boss_has_a_share_of_coin_paid_for_safe_passage() {
+        let (mut w, a, b) = world();
+        let t = band(&mut w, &a[..5]);
+        boss(&mut w, b[9], 0.0, 0.0);
+        w.tribes[t].hideout.as_mut().unwrap().shelter_boss = Some(0);
+        pay_band(&mut w, t, a[0], 10.0);
+        assert_eq!((w.sim(a[0]).coin, w.sim(b[9]).coin, w.crews[0].dues), (8.0, 2.0, 2.0));
+        assert_eq!((w.stats.guilds.coin_traded, w.tribes[t].hideout.as_ref().unwrap().takings), (10.0, 10.0));
     }
 
     #[test]

@@ -15,6 +15,7 @@ use crate::crews::{self, Crew, Job};
 use crate::crime;
 use crate::culture;
 use crate::genes::Trait;
+use crate::guilds;
 use crate::sim::SimId;
 use crate::social;
 use crate::specialists;
@@ -456,7 +457,7 @@ fn fear_of(world: &World, adults: &[SimId], boss: SimId, victim: SimId) -> f32 {
     let (own, other) = (might(world, adults, boss), crime::following_strength(world, victim));
     let s = world.sim(victim);
     let cowed = if s.beaten_until > world.month { COWED } else { 0.0 };
-    (own / (own + other).max(1.0) * (1.0 - 0.5 * s.t(Trait::Ambition) / 100.0) + cowed).clamp(0.0, 1.0)
+    (own / (own + other).max(1.0) * (1.0 - 0.5 * s.t(Trait::Ambition) / 100.0) + cowed).clamp(0.0, 1.0) * guilds::exposed(world, victim)
 }
 
 /// Those who pay hand over their share, unless they are free of the boss.

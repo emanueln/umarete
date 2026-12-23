@@ -15,6 +15,8 @@ Writing, metalwork, masonry, the calendar and physic stay with a few masters and
 apprentices, who serve the whole tribe.
 Camps barter food for tools, garments and wool, their porters wear tracks into roads where
 markets grow, and highwaymen lie in wait to take a toll or the whole load.
+In time coins are struck and each market has its own prices; craftsmen form guilds, scribes
+orders that reach across borders, and the rich merchant houses that buy cheap and sell dear.
 The land is a hex map about the size of Cyprus, with plains, forest, hills,
 mountains, desert and sea, rivers along the hex edges and an island or two across
 a strait. People invent boats to cross it, build bridges over the rivers and water
@@ -113,6 +115,9 @@ cargo run --release -- --no-trade
 
 # Nobody lies in wait along the roads
 cargo run --release -- --no-bandits
+
+# No coins or local prices, and no craft guilds, scribal orders or merchant houses
+cargo run --release -- --no-guilds
 
 # Custom alone picks the next chief, nobody leaves over it, and big tribes hold
 # together as well as small ones

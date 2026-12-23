@@ -25,6 +25,7 @@ use crate::crime;
 use crate::farm::{self, Field};
 use crate::food;
 use crate::genes::Trait;
+use crate::guilds;
 use crate::maths;
 use crate::sim::{Sim, SimId};
 use crate::social;
@@ -215,7 +216,11 @@ pub fn recover(world: &mut World, id: SimId, creditor: Option<SimId>) {
     let paid = from_store + from_grain;
     s.debt = (s.debt - paid).max(0.0);
     world.sim_mut(creditor).store += paid;
-    world.stats.writing.debt_recovered += paid;
+    // What the food doesn't cover comes out of their purse.
+    let coin = guilds::settle(world, id, creditor, due - paid);
+    let s = world.sim_mut(id);
+    s.debt = (s.debt - coin).max(0.0);
+    world.stats.writing.debt_recovered += paid + coin;
 }
 
 /// Someone is about to leave tribe `t` of their own accord, and pays what is on
@@ -237,7 +242,7 @@ fn family_need(world: &World, id: SimId) -> f32 {
 
 /// Food eaten in a month by everyone who lives off what someone has: their
 /// family and, if they keep a network's store, all who eat from it.
-fn need_of_all(world: &World, id: SimId) -> f32 {
+pub(crate) fn need_of_all(world: &World, id: SimId) -> f32 {
     let mut fed = farm::family(world, id);
     if camp::leader_of(world, id) == id {
         let follows = |&m: &SimId| m != id && world.sim(m).alive && world.sim(m).patron.is_some() && camp::leader_of(world, m) == id;
@@ -256,7 +261,8 @@ fn family_hungry(world: &World, id: SimId) -> bool {
 
 /// What someone who holds land by title pays the chief for it this month, out of
 /// what they have put by beyond what those they feed need. The harvest itself is
-/// not taxed again: only what is still left over. `head` answers for them.
+/// not taxed again: only what is still left over. `head` answers for them. What
+/// they pay in coin goes to the chief at once, and the food is returned.
 pub fn land_fee(world: &mut World, id: SimId, head: SimId) -> f32 {
     if !world.cfg.writing {
         return 0.0;
@@ -268,9 +274,10 @@ pub fn land_fee(world: &mut World, id: SimId, head: SimId) -> f32 {
     }
     let over = s.store + s.grain - UNTAXED * need_of_all(world, id) - farm::seed_for(s);
     let fee = over.max(0.0) * (LAND_TAX * plots as f32).min(MOST_TAXED) * world.sim(head).pays;
-    pay(world, id, fee);
+    let coin = world.tribe.chief.map_or(0.0, |chief| guilds::settle(world, id, chief, fee));
+    pay(world, id, fee - coin);
     world.stats.writing.land_tax += fee;
-    fee
+    fee - coin
 }
 
 /// Someone hands over food they have: from their store, then their grain.
@@ -320,7 +327,7 @@ fn pressed(world: &World, id: SimId) -> Option<f32> {
 /// Plots someone can pay for without going short.
 fn affords(world: &World, id: SimId) -> u32 {
     let s = world.sim(id);
-    let over = s.store + s.grain - farm::seed_for(s);
+    let over = s.store + s.grain - farm::seed_for(s) + guilds::purse(world, id);
     if over < SALE_PRICE {
         return 0;
     }
@@ -337,7 +344,7 @@ fn match_buyer(world: &mut World, heads: &[SimId], seller: SimId) -> Option<(Sim
         .map(|&b| (b, affords(world, b)))
         .filter(|&(_, plots)| plots > 0)
         .collect();
-    let riches = |id: SimId| world.sim(id).store + world.sim(id).grain;
+    let riches = |id: SimId| world.sim(id).store + world.sim(id).grain + guilds::purse(world, id);
     rich.sort_by(|a, b| riches(b.0).total_cmp(&riches(a.0)));
     let fields: Vec<(usize, Field)> = world.sim(seller).fields.iter().copied().enumerate().filter(|(_, f)| f.titled && f.sown.is_none()).collect();
     rich.into_iter().find_map(|(b, afforded)| {
@@ -348,14 +355,18 @@ fn match_buyer(world: &mut World, heads: &[SimId], seller: SimId) -> Option<(Sim
     })
 }
 
-/// Plots with a title change hands for food. The seller settles their debt with
+/// Plots with a title change hands for food, or for coin if the seller's family
+/// has enough to eat. The seller settles their debt with
 /// what their family doesn't need at once.
 fn sell(world: &mut World, seller: SimId, buyer: SimId, field: usize, plots: u32) {
     let piece = farm::carve(world, seller, field, plots);
     farm::hand_over(world, buyer, piece);
     let price = SALE_PRICE * piece.plots as f32;
-    pay(world, buyer, price);
-    let mut left = price;
+    let b = world.sim(buyer);
+    let food = (b.store + b.grain - farm::seed_for(b)).max(0.0);
+    let coin = guilds::settle(world, buyer, seller, if family_hungry(world, seller) { (price - food).max(0.0) } else { price });
+    pay(world, buyer, price - coin);
+    let mut left = price - coin;
     let creditor = creditor(world, seller).filter(|_| !family_hungry(world, seller));
     if let Some(creditor) = creditor {
         let s = world.sim_mut(seller);
@@ -363,6 +374,8 @@ fn sell(world: &mut World, seller: SimId, buyer: SimId, field: usize, plots: u32
         s.debt -= settled;
         left -= settled;
         world.sim_mut(creditor).store += settled;
+        let settled = guilds::settle(world, seller, creditor, world.sim(seller).debt.min(coin));
+        world.sim_mut(seller).debt -= settled;
     }
     // A follower's store is swept into their head's, who may be the buyer, so
     // theirs goes into the family's own granary.
@@ -1078,6 +1091,36 @@ mod tests {
     }
 
     #[test]
+    fn land_debts_and_the_fee_are_paid_in_coin_where_people_have_it() {
+        // Someone in debt but not hungry takes coin, and pays with it.
+        let sale = |coins: bool, hungry: bool| {
+            let (mut w, m, _) = poor_and_rich();
+            (w.cfg.trade, w.cfg.camps, w.cfg.guilds) = (true, true, coins);
+            w.sim_mut(m[3]).knows |= tech::with(&[Tech::Coinage]);
+            (w.sim_mut(m[1]).coin, w.sim_mut(m[0]).patron, w.sim_mut(m[0]).debt) = (30.0, Some(m[2]), 2.0);
+            w.sim_mut(m[0]).starvation = if hungry { 1.0 } else { -1.0 };
+            for &id in &m {
+                w.sim_mut(id).camp = w.tribe.cells[0];
+            }
+            land_market(&mut w);
+            assert!(w.stats.writing.sales > 0);
+            assert!((m.iter().map(|&id| w.sim(id).coin).sum::<f32>() - 30.0).abs() < 1e-4);
+            (w.sim(m[1]).coin < 30.0, w.sim(m[1]).store < 40.0, w.sim(m[2]).coin)
+        };
+        assert_eq!(sale(true, false), (true, false, 2.0));
+        assert_eq!(sale(true, true), (false, true, 0.0), "the hungry want food");
+        assert_eq!(sale(false, false), (false, true, 0.0));
+        let (mut w, m) = tribe(plain());
+        (w.cfg.trade, w.cfg.camps, w.cfg.guilds, w.tribe.records, w.tribe.chief) = (true, true, true, 1.0, Some(m[0]));
+        let cell = w.tribe.cells[0];
+        field(&mut w, m[1], cell, 4, true);
+        w.sim_mut(m[3]).knows |= tech::with(&[Tech::Coinage]);
+        (w.sim_mut(m[1]).store, w.sim_mut(m[1]).pays, w.sim_mut(m[1]).coin) = (100.0, 1.0, 50.0);
+        assert_eq!(land_fee(&mut w, m[1], m[1]), 0.0, "no food is owed besides");
+        assert!(w.stats.writing.land_tax > 0.0 && w.sim(m[0]).coin == w.stats.writing.land_tax && w.sim(m[1]).store == 100.0);
+    }
+
+    #[test]
     fn nobody_sells_without_need_title_or_buyer() {
         type Change = fn(&mut World, &[SimId]);
         let cases: [(&str, Change); 5] = [
@@ -1326,7 +1369,7 @@ mod tests {
         // Taken again when crime came to be rarer; without crime they had not changed.
         // Taken again when courts came to bring prestige and a second priest or scribe; without either they had not changed.
         for (seed, farming_tribes, was) in [(7, 0, 0x84c2_447d), (3, 4, 0xedb4_060c)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, writing: false, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::flat() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, writing: false, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, guilds: false, ..Config::flat() }, seed);
             let mut fresh = w.writing_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());

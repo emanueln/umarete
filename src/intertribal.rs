@@ -8,6 +8,7 @@
 use crate::bondage;
 use crate::maths::Maths;
 use crate::camp;
+use crate::guilds;
 use crate::genes::Trait;
 use crate::land::{NO_OWNER, Outfit};
 use crate::ancestors;
@@ -1253,6 +1254,7 @@ pub(crate) fn plunder(world: &mut World, a: usize, b: usize, target: Option<usiz
         s.bound_until = month + BOND_MONTHS;
         s.captured_from = captured_from;
         warbands::leave(world, captive);
+        guilds::leave(world, captive);
         world.stats.captives += 1;
         if world.sim(captive).is_female() {
             world.stats.female_captives += 1;
@@ -1273,7 +1275,8 @@ pub(crate) fn respondent(world: &World, b: usize, captive: SimId) -> Option<SimI
     })
 }
 
-/// Raiders carry off a share of the victims' food, as much as they can.
+/// Raiders carry off a share of the victims' food, as much as they can, and of
+/// their coin, which weighs nothing.
 fn carry_off(world: &mut World, victims: &[SimId], leader: SimId, party: &[SimId], share: f32, each: f32) {
     let raiders = party.iter().filter(|&&id| world.sim(id).alive).count();
     let available: f32 = victims.iter().map(|&id| world.sim(id).store + world.sim(id).grain).sum();
@@ -1295,6 +1298,7 @@ fn carry_off(world: &mut World, victims: &[SimId], leader: SimId, party: &[SimId
         world.stats.loot += take;
         warbands::give_rings(world, leader, keeper, party, food.max(0.0), take - food.max(0.0));
     }
+    guilds::loot(world, victims, leader, party, share);
 }
 
 /// A warband that won ground takes what it can from the camp nearest to it.
@@ -1429,17 +1433,19 @@ fn askers(world: &World, home: usize, captive: SimId) -> Vec<SimId> {
     out
 }
 
-/// `asker` buys a captive's freedom from their holder with food from the
-/// store of the asker's network. The caller has settled that everyone agrees.
+/// `asker` buys a captive's freedom from their holder with coin, or food from the
+/// store, of the asker's network. The caller has settled that everyone agrees.
 fn ransom(world: &mut World, from: usize, home: usize, captive: SimId, asker: SimId) -> bool {
     let payer = social::leader_of(world, asker);
     let Some(holder) = world.sim(captive).patron else { return false };
     let price = ransom_price(world, captive);
-    if world.sim(payer).store < price {
+    let food = world.sim(payer).store;
+    if food + guilds::purse(world, payer) < price {
         return false;
     }
-    world.sim_mut(payer).store -= price;
-    world.sim_mut(holder).store += price;
+    let coin = guilds::pay_coin(world, payer, holder, price, food);
+    world.sim_mut(payer).store -= price - coin;
+    world.sim_mut(holder).store += price - coin;
     let slave = bondage::is_slave(world.sim(captive));
     if slave {
         bondage::free(world, captive);
@@ -1487,7 +1493,7 @@ pub(crate) fn ransoms(world: &mut World) {
         let Some(holder) = world.sim(captive).patron else { continue };
         for asker in askers(world, home, captive) {
             let head = social::leader_of(world, asker);
-            if world.sim(head).store < ransom_price(world, captive) {
+            if world.sim(head).store + guilds::purse(world, head) < ransom_price(world, captive) {
                 continue;
             }
             let weight = if social::close_kin(world.sim(asker), world.sim(captive)) {
@@ -1548,6 +1554,7 @@ pub(crate) fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, pa
     tongue::remember(world, &spoken);
     let members = std::mem::take(&mut world.tribes[b].members);
     warbands::conquered(world, &members);
+    guilds::conquered(world, &members);
     let (loser_id, winner_id, month) = (world.tribes[b].id, world.tribes[a].id, world.month);
     if let Some(branch) = world.branch_mut(loser_id) {
         branch.ended = Some((month, Ending::Conquered(winner_id)));
@@ -1915,7 +1922,7 @@ pub(crate) fn openness(world: &World, id: SimId) -> f64 {
 /// Refugees are let in only if someone in the host tribe agrees to sponsor them,
 /// and its chief, if it has one, doesn't turn them away. Both choices come from
 /// the hosts' genes: an open, generous band takes most comers, a clannish one few.
-fn find_sponsor(world: &mut World, b: usize) -> Option<SimId> {
+pub(crate) fn find_sponsor(world: &mut World, b: usize) -> Option<SimId> {
     let month = world.month;
     let tribe = &world.tribes[b];
     let candidates: Vec<SimId> = tribe
