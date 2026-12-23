@@ -602,7 +602,7 @@ pub(crate) fn fires(world: &mut World) {
         if !world.homes_rng.gen_bool(chance) {
             continue;
         }
-        let from = world.homes_rng.gen_range(0..n);
+        let from = crate::maths::pick(&mut world.homes_rng, n);
         let near = CATCHES * (n as f32 / (n as f32 + CLOSE)) * (1.0 - WELLS * urban::sanitation(world, cell));
         let mut lost: Vec<SimId> = Vec::new();
         for (k, &id) in owners.iter().enumerate() {

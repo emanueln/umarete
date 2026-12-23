@@ -236,12 +236,12 @@ impl Map {
         corners.shuffle(rng);
         for (right, bottom) in corners.into_iter().take(wanted) {
             let mut at = |far: bool| {
-                let i = rng.gen_range(1..=2);
+                let i = 1 + crate::maths::pick(rng, 2);
                 if far { self.side - 1 - i } else { i }
             };
             let seed = at(bottom) * self.side + at(right);
             let most = if self.side >= TWO_ISLANDS { VIABLE_ISLAND + 8 } else { VIABLE_ISLAND + 1 };
-            let size = rng.gen_range(VIABLE_ISLAND..=most);
+            let size = VIABLE_ISLAND + crate::maths::pick(rng, most - VIABLE_ISLAND + 1);
             let clear = |c: usize| self.cells().all(|x| !self.isle[x] || self.apart(x, c) > 4);
             let patch = self.patch(seed, size, clear, rng);
             for &c in &patch {
@@ -310,7 +310,7 @@ impl Map {
             let m = centre(&[a, b]);
             (m.0 - middle.0).abs() + (m.1 - middle.1).abs() + 2.0 * (self.apart(a, b) as f32 - span).abs()
         };
-        let pairs: Vec<(usize, usize)> = (0..40).map(|_| (main[rng.gen_range(0..main.len())], main[rng.gen_range(0..main.len())])).collect();
+        let pairs: Vec<(usize, usize)> = (0..40).map(|_| (main[crate::maths::pick(rng, main.len())], main[crate::maths::pick(rng, main.len())])).collect();
         let Some((from, to)) = pairs.into_iter().min_by(|a, b| off(a).total_cmp(&off(b))) else { return Vec::new() };
         let cost: Vec<f32> = self.cells().map(|_| rng.gen_range(1.0..2.5)).collect();
         let mut ridge = Self::path(&self.ways(from, |c| self.open(c), &cost), to);

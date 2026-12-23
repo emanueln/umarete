@@ -215,7 +215,7 @@ fn keep_library(world: &mut World, scribe: Option<SimId>, records: f32) {
     let (holds, knows) = (world.libraries[l].holds, known(world, &world.tribe));
     let missing: Vec<Tech> = Tech::ALL.into_iter().filter(|t| t.is_learned() && tech::knows(knows, *t) && !tech::knows(holds, *t)).collect();
     if scribe.is_some() && !missing.is_empty() && world.letters_rng.gen_bool(COPIED) {
-        let t = missing[world.letters_rng.gen_range(0..missing.len())];
+        let t = missing[crate::maths::pick(&mut world.letters_rng, missing.len())];
         world.libraries[l].holds |= tech::with(&[t]);
         world.stats.letters.copied += 1;
     }
