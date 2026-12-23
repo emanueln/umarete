@@ -1,8 +1,10 @@
 //! The chronicle: one run as a page to read in a browser.
 //!
-//! This side gathers what happened into JSON; `chronicle.html` draws it: the
-//! peoples through time, the map year by year, the annals, the feuds and the
-//! lives. The page is a single file and needs nothing else.
+//! This side gathers what happened into JSON; `live.html` draws it: the peoples
+//! through time, the map year by year, the annals, the feuds and the lives. It is
+//! the page of the live view (see `live.rs`), which asks a running world for the
+//! same `data`; here a finished history is written into it instead of a world to
+//! run. The page is a single file and needs nothing else.
 
 use crate::sim::{DeathCause, SimId};
 use crate::violence::FeudEnd;
@@ -11,8 +13,10 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
-const PAGE: &str = include_str!("chronicle.html");
-/// Where the data goes in the page.
+const PAGE: &str = include_str!("live.html");
+/// The drawing of the map, and where it goes in the page.
+const MAP: (&str, &str) = ("/*MAP*/", include_str!("map.js"));
+/// Where the data goes in the page. Without any it runs a world of its own.
 const SLOT: &str = "/*DATA*/null";
 /// How many of the most violent and most fruitful people the page knows about,
 /// whether or not anything they did was chronicled.
@@ -22,18 +26,11 @@ pub fn write(world: &World, path: &Path) -> std::io::Result<()> {
     std::fs::write(path, render(world))
 }
 
-/// Around what the page needs only for a map of hexes.
-const HEX: (&str, &str) = ("/*HEX*/", "/*END HEX*/\n");
-
+/// The page with the history in it, and the world as it stood at the end (without the
+/// events and the years, which the history has).
 fn render(world: &World) -> String {
-    let mut page = PAGE.to_string();
-    // A map of plain squares gets the page without it.
-    if !world.cfg.terrain
-        && let (Some(from), Some(to)) = (page.find(HEX.0), page.find(HEX.1))
-    {
-        page.replace_range(from..to + HEX.1.len(), "");
-    }
-    page.replacen(SLOT, &data(world), 1)
+    let end = crate::live::view(world, world.chronicle.len(), world.stats.yearly.len());
+    PAGE.replacen(MAP.0, MAP.1, 1).replacen(SLOT, &format!("{{\"chronicle\":{},\"view\":{end}}}", data(world)), 1)
 }
 
 /// The lie of a land of hexes, as more fields of the data. Plain squares add none.
@@ -126,7 +123,13 @@ fn named(world: &World, s: &str) -> String {
     out
 }
 
-fn data(world: &World) -> String {
+/// Everything the page tells of a history so far. Peoples have those living in them now, events the
+/// battle as `[aim, from, at, against, won]` where it is known, and lives the parcel they camp on.
+pub(crate) fn data(world: &World) -> String {
+    let mut living = std::collections::HashMap::new();
+    for s in world.population() {
+        *living.entry(s.tribe).or_insert(0u32) += 1;
+    }
     let tribes = list(&world.lineage, |b| {
         let (end, how, by) = match b.ended {
             None => (None, "null", None),
@@ -136,7 +139,7 @@ fn data(world: &World) -> String {
             Some((m, Ending::WipedOut(by))) => (Some(m), "\"wiped out\"", Some(by)),
         };
         format!(
-            "{{\"id\":{},\"name\":{},\"parent\":{},\"root\":{},\"from\":{},\"to\":{},\"how\":{how},\"by\":{},\"peak\":{},\"pop\":{}}}",
+            "{{\"id\":{},\"name\":{},\"parent\":{},\"root\":{},\"from\":{},\"to\":{},\"how\":{how},\"by\":{},\"peak\":{},\"pop\":{},\"people\":{}}}",
             b.id,
             text(&b.name),
             or_null(b.parent),
@@ -145,7 +148,8 @@ fn data(world: &World) -> String {
             or_null(end),
             or_null(by),
             b.peak,
-            list(&b.history, |n| n.to_string())
+            list(&b.history, |n| n.to_string()),
+            living.get(&b.id).unwrap_or(&0)
         )
     });
 
@@ -164,14 +168,15 @@ fn data(world: &World) -> String {
     let known = |k: ChronicleKind| KINDS.iter().position(|&x| x == k).expect("listed");
     let events = list(&world.chronicle, |e| {
         format!(
-            "[{},{},{},{},{},{},{}]",
+            "[{},{},{},{},{},{},{},{}]",
             e.month,
             known(e.kind),
             e.rank,
             world.known_tribe(e.tribe),
             text(&named(world, &e.text)),
             list(&e.fallen, |id| id.to_string()),
-            or_null(e.feud)
+            or_null(e.feud),
+            or_null(e.battle.map(|b| format!("[{},{},{},{},{}]", b.aim as u8, b.from, b.at, b.against, b.won as u8)))
         )
     });
 
@@ -213,7 +218,7 @@ fn data(world: &World) -> String {
     let raised = |id: SimId| world.sim(id).children.iter().filter(|&&c| world.sim(c).is_adult()).count();
     let by = |of: &dyn Fn(SimId) -> usize| {
         let mut all: Vec<SimId> = (0..world.sims.len() as SimId).collect();
-        all.sort_by_key(|&id| (std::cmp::Reverse(of(id)), id));
+        all.sort_by_cached_key(|&id| (std::cmp::Reverse(of(id)), id));
         all.truncate(RECORDS);
         all
     };
@@ -233,7 +238,7 @@ fn data(world: &World) -> String {
         let born = end as i64 - s.age as i64 + crate::sim::ages::BIRTH as i64;
         let kids = s.children.iter().filter(|c| cast.contains(c) && world.sim(**c).is_born());
         format!(
-            "[{id},{},{},{born},{},{},{},{},{},{},{},{}]",
+            "[{id},{},{},{born},{},{},{},{},{},{},{},{},{}]",
             text(&s.name),
             s.is_female() as u8,
             or_null((!s.alive).then_some(s.died)),
@@ -243,7 +248,8 @@ fn data(world: &World) -> String {
             world.known_tribe(s.tribe),
             s.kills,
             raised(id),
-            list(kids, |c| c.to_string())
+            list(kids, |c| c.to_string()),
+            or_null((s.alive && s.camp < world.land.len()).then_some(s.camp))
         )
     });
 
@@ -284,7 +290,7 @@ mod tests {
         w.kill_by(dead, DeathCause::Violence, Some(killer), None);
         assert_eq!(mentioned(&w.chronicle.last().expect("a death").text).collect::<Vec<_>>(), [killer, dead]);
         let page = render(&w);
-        assert!(!page.contains(SLOT));
+        assert!(!page.contains(SLOT) && !page.contains(MAP.0) && page.contains(MAP.1));
         assert_eq!(page.matches("</script>").count(), PAGE.matches("</script>").count());
         let d = data(&w);
         assert!(d.contains(&format!("{} killed {}", person(killer), person(dead))));
@@ -294,12 +300,10 @@ mod tests {
     }
 
     #[test]
-    fn only_a_map_of_hexes_brings_its_terrain_and_the_drawing_of_it() {
+    fn only_a_map_of_hexes_brings_its_terrain() {
         for terrain in [true, false] {
             let w = World::new(Config { terrain, ..Config::default() }, 3);
-            let (page, d) = (render(&w), data(&w));
-            assert_eq!(page.contains("if(D.hex)"), terrain);
-            assert_eq!(page.contains(HEX.0), terrain);
+            let d = data(&w);
             let side = w.land.side;
             if terrain {
                 assert!(d.contains(&format!("\"side\":{side},\"hex\":true,\"parcel_meters\":{:.1},\"terrain\":[", w.land.parcel_meters)));
@@ -308,5 +312,18 @@ mod tests {
                 assert!(d.contains(&format!("\"side\":{side},\"fertility\":[")));
             }
         }
+    }
+
+    #[test]
+    fn the_page_has_the_end_of_the_history_to_show_and_tells_where_battles_were() {
+        let mut w = World::new(Config { years: 80, ..Config::default() }, 7);
+        w.run();
+        let (page, d) = (render(&w), data(&w));
+        assert!(page.contains(&format!("\"view\":{{\"seed\":7,\"month\":{},\"mark\":\"{:08x}\"", w.month, w.fingerprint())));
+        let (e, b) = w.chronicle.iter().find_map(|e| Some((e, e.battle?))).expect("a battle in 80 years");
+        assert!(d.contains(&format!(",{},[{},{},{},{},{}]]", or_null(e.feud), b.aim as u8, b.from, b.at, b.against, b.won as u8)));
+        let t = &w.lineage[w.landed().next().expect("someone left").id as usize];
+        let n = w.population().filter(|s| s.tribe == t.id).count();
+        assert!(n > 0 && d.contains(&format!("{},\"people\":{n}}}", list(&t.history, |n| n.to_string()))));
     }
 }

@@ -3,7 +3,10 @@
 //! `live.html` keeps a world in a worker, moves it on a month at a time and asks
 //! for a `view` of it as JSON to draw. A view only reads: watching a world
 //! changes nothing in it, so a seed gives the same history as on the command
-//! line (the fingerprints both show can be compared). `live.sh` builds the page.
+//! line (the fingerprints both show can be compared). When someone turns to its
+//! chronicle, or looks back at an earlier year, the page asks for the history so far
+//! (`chronicle::data`), and `--chronicle` writes that same page with a history in it
+//! and no world. `live.sh` builds the page.
 
 use crate::reputation;
 use crate::statecraft;
@@ -24,7 +27,7 @@ use crate::bandits::{AmbushEvent, Hideout};
 use crate::belief::{self, Monument};
 use crate::bondage::{self, Kind};
 use crate::camp;
-use crate::chronicle::{KINDS, list, or_null, text};
+use crate::chronicle::{self, KINDS, list, or_null, text};
 use crate::culture::{self, HIERARCHY};
 use crate::diet;
 use crate::guilds::{self, Guild, GuildKind};
@@ -181,7 +184,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let tongues = minority_tongues(world, t.language.family, &people);
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"scrolls\":{},\"peace\":{},\"counted\":{},\"war\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1},\"resources\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"faith\":{},\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"scrolls\":{},\"peace\":{},\"counted\":{},\"war\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1},\"resources\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -199,6 +202,8 @@ fn tribe(world: &World, t: &Tribe) -> String {
         or_null(held_rank.map(|h| format!("{h:.2}"))),
         or_null(order.map(text)),
         text(tongue),
+        // Its faith, as `[id, who first held it]`, for the map of faiths.
+        or_null(info.map(|i| format!("[{},{}]", i.id, text(world.lineage.iter().find(|b| b.id == i.tribe).map_or("outcasts", |b| &b.name))))),
         t.chiefdom,
         or_null((world.cfg.tech_eras && t.outcast.is_none()).then(|| text(t.era.name()))),
         // Who had the law written down, and when.
@@ -643,8 +648,14 @@ pub extern "C" fn live_start(low: u32, high: u32) {
 /// The same, with `farming` of the founding tribes arriving as farmers.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_start_with(low: u32, high: u32, farming: u32) {
+    live_start_as(low, high, farming, 0);
+}
+
+/// The same, with `herding` more of them arriving with herds, after those that farm.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_start_as(low: u32, high: u32, farming: u32, herding: u32) {
     let seed = (high as u64) << 32 | low as u64;
-    let cfg = Config { farming_tribes: farming, ..Config::default() };
+    let cfg = Config { farming_tribes: farming, pastoral_tribes: herding, ..Config::default() };
     WORLD.with(|w| *w.borrow_mut() = Some(World::new(cfg, seed)));
 }
 
@@ -666,7 +677,18 @@ pub extern "C" fn live_run(months: u32) {
 /// Write out a view for the page to read. Returns its length; `live_text` says where it is.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_view(events: u32, years: u32) -> usize {
-    let text = WORLD.with(|w| w.borrow().as_ref().map_or_else(String::new, |w| view(w, events as usize, years as usize)));
+    hand_over(|w| view(w, events as usize, years as usize))
+}
+
+/// Write out the whole history so far, as `--chronicle` does, for the page to read in the
+/// same way. It is a good deal more than a view, so the page asks only when someone wants it.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_chronicle() -> usize {
+    hand_over(chronicle::data)
+}
+
+fn hand_over(tell: impl Fn(&World) -> String) -> usize {
+    let text = WORLD.with(|w| w.borrow().as_ref().map_or_else(String::new, tell));
     VIEW.with(|v| {
         *v.borrow_mut() = text;
         v.borrow().len()
@@ -772,9 +794,11 @@ mod tests {
                 let (taboo, tenets) = (text(info.taboo.name()), text(&belief::describe_tenets(info)));
                 let told = format!("\"priests\":1,\"monuments\":2,\"taboo\":{taboo},\"tenets\":{tenets},");
                 assert!(shown.contains(&told), "{shown}");
+                assert!(shown.contains(&format!("\"faith\":[{faith},{}],", text(&w.lineage[0].name))), "{shown}");
                 assert!(v.contains("\"monuments\":[[0,100],[1,46]],\"groves\":[2],"), "{v}");
             } else {
                 assert!(shown.contains("\"monuments\":0,\"taboo\":null,\"tenets\":null,"), "{shown}");
+                assert!(shown.contains("\"faith\":null,"), "{shown}");
                 assert!(v.contains("\"monuments\":[],\"groves\":[],"), "{v}");
             }
         }
@@ -1143,6 +1167,35 @@ mod tests {
             });
             assert_eq!((month, plots), (0, fields), "{farming} farming tribes");
         }
+    }
+
+    #[test]
+    fn a_world_can_start_with_herds() {
+        for (farming, herding) in [(0, 0), (0, 4), (2, 2)] {
+            live_start_as(7, 0, farming, herding);
+            let (herds, plots) = WORLD.with(|w| {
+                let w = w.borrow();
+                let w = w.as_ref().unwrap();
+                let kept = |t: &Tribe| w.tribe_population(t).any(|s| s.herd[herds::HORSES] < s.herd.iter().sum());
+                (w.tribes.iter().filter(|t| kept(t)).count() as u32, w.land.plots.iter().any(|&p| p > 0))
+            });
+            assert!(herds >= herding && (herding > 0 || herds == 0), "{herds} with herds of {herding}");
+            assert_eq!(plots, farming > 0);
+        }
+    }
+
+    #[test]
+    fn a_running_world_tells_its_history_as_the_command_line_does_and_goes_on_as_before() {
+        let mut alone = World::new(Config { years: 10, ..Config::default() }, 3);
+        alone.run();
+        live_start(3, 0);
+        for _ in 0..10 {
+            live_run(12);
+            assert!(live_chronicle() > 0);
+        }
+        let told = VIEW.with(|v| v.borrow().clone());
+        assert_eq!(told, chronicle::data(&alone));
+        assert_eq!(WORLD.with(|w| w.borrow().as_ref().unwrap().fingerprint()), alone.fingerprint());
     }
 
     #[test]

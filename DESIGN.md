@@ -5118,44 +5118,76 @@ adds `bandit_bands` and `bandits_pop` for every year, 0 with bandits off.
 
 ## Chronicle
 
-`--chronicle FILE.html` writes one run as a page to read in a browser (with
-several runs, one file each, named by seed). It is a single file; only its
-typeface comes from the web, and it reads fine without. It has:
+The chronicle and the live view are one page with two tabs, **Map** and **Chronicle**.
+Live, a world runs in it; `--chronicle FILE.html` writes the same page with one finished
+run in it (with several runs, one file each, named by seed), and then it opens on the
+chronicle and has no world to start or run on. Either way it is a single file that needs
+nothing else, no network and no server. The Chronicle tab has:
 
 - **the peoples through time**: everyone alive, by tribe, in the colour of the
   founding tribe they descend from, with daughter tribes beside their parents;
 - **the land** in any year: who held which parcel, how many they were and who led
-  them (on a terrain map, hexes with their biomes and rivers, and a scale bar;
-  otherwise squares). Drag along the chart, use the slider, or let it play;
+  them, on the same inked map as the Map tab (see The map), without what is only
+  known of the present. Drag along the chart or the line of years, or let it play;
 - **the annals**, in chapters. *Turning points* are what shaped the world: tribes
   founded, conquered and ended, first inventions, feuds, long reigns. *Tribal
   affairs* adds successions, raids and revenge, and *everything* adds the rest.
   They can be searched and narrowed to one tribe or one kind of event. A battle is one entry
-  that lists its dead, and exiles who died alone are counted per chapter;
+  that lists its dead, and exiles who died alone are counted per chapter. Any entry can be
+  shown on the map: a battle on the parcel where it was fought, anything else on
+  the land of the people it is about, in the year it happened;
 - the deadliest **feuds**, blow by blow;
 - **lives that stood out**, and **every tribe** that ever was with its lifespan.
 
-Every name opens that person's or tribe's own page. Texts refer to people and
+Every name opens that person's or tribe's own page, and a parcel's page tells who held
+it, and when. Texts refer to people and
 tribes by id (`{p12}`, `{t3}`), so two people of the same name are never mixed up.
-`src/chronicle.rs` gathers the data and `src/chronicle.html` draws it.
+
+`chronicle::data` gathers it as JSON. The file has it written in (`render`), next to a
+`live::view` of the world at the end, so the Map tab can show the last year in
+full. A running world hands it over only when someone asks for it (`live_chronicle`): on turning
+to the tab, on pausing or stepping there, or on looking back. While the world runs on, the
+page says how far the chronicle was written and offers to bring it up to date,
+so that nothing moves under a reader. Long annals are put on the page some hundreds of entries at a time.
 
 ## Live view
 
-`live.sh` compiles the simulation to WebAssembly and puts it in one page,
+`live.sh` compiles the simulation to WebAssembly and puts it in the page `src/live.html`, as
 `target/live.html`, that needs no server. The world runs in a worker so that it
 never holds up drawing. After each step the page asks for a view of the world as
-JSON (`live.rs`) and draws it (`live.html`): borders, camps, fields, herds, the
-peoples and the annals. On a terrain map the parcels are hexes with their biomes,
-rivers, bridges and water mills, over a scale bar; otherwise they are a grid of
-squares. A warband is drawn as a crimson pennant beside its
+JSON (`live.rs`), draws the map (`map.js`, see The map) and tells of the peoples
+and the annals beside it (`live.html`).
+
+**How the page is put together.** `src/live.html` is the page and `src/map.js` draws its map, put into the slot `/*MAP*/`. There are two more slots:
+`/*WASM*/`, which `live.sh` fills with a world to run, and `/*DATA*/null`, which
+`chronicle.rs` fills with a finished history; whichever is filled decides what it is. What is hidden in
+a finished history is marked `class="live"`. In the script `now` is the latest view and `w` the
+one looked at (now, or a year gone by). The map is drawn from `w`, in one place, `drawMap`. There is one map: it moves to whichever tab is open.
+
+**Time** runs along the foot of both tabs. The right end of the line of years is the present;
+anywhere else looks back, and **Play** then goes through the past at the chosen speed, with its battles, until it
+reaches the present, where a living world goes on by itself. Of the past the page knows
+whose land it was, how many each people were and who led them, not where they camped, so camps, fields and
+roads are drawn only for the present. Years are counted from 1 everywhere on the page.
+
+**The layers** of the map are Terrain, Politics, Faiths, Tongues, Trade & roads and Population. What is on is kept in one object, `layers`, and remembered. Faiths and Tongues wash the land in colours
+of their own, one at a time, and Population puts a dot on it for every two people; a key stands under the map.
+All three are known only for the present.
+
+**Picking** a people, parcel, person or entry in the annals holds for both tabs, and is kept in the address, as are the
+world, how it began (`#world=3&herding=4`) and the tab, so the browser's back button works. The map can be walked with the arrow
+keys, which read out each parcel. The lists beside the map, the parts of a
+people's card and the legend fold away, and stay as they were left.
+
+A warband is drawn as a crimson pennant beside its
 captain's camp, gold-tipped when the captain is chief, and a tribe's panel lists
 its warbands: who leads each, how many, their cohesion, raids and battles won. A
 tribe's panel also has a **Bondage** row: its slaves, the concubines among them,
 and the indentured, who work off a debt or a fine (see Bondage). With tongues,
 it has a **Speaks** row for the tribe's language family and a **Minority
-tongues** row with each other tongue's share of its people (see Tongues). With mining on, each deposit is marked on its parcel: a small gem (a cluster of
-crystals for salt) while untouched, a badge with a pickaxe once opened, faded and
-crossed when worked out. Pointing at it or picking the parcel tells what it is,
+tongues** row with each other tongue's share of its people (see Tongues). With mining on, each deposit is marked on its parcel: a small stone (a cluster of
+crystals for salt) while untouched, the mouth of a pit with a pick once opened,
+crossed out in red when worked out. Pointing at it or picking the parcel tells what it is,
 how much of its reserves is left, its depth and how many dig there, free and
 bound. A tribe's card tells of its opened mines, its stock of ore and salt, its sets
 of metal tools and the metal weapons its people hold (unless `--no-steel`), and
@@ -5169,12 +5201,15 @@ equals and people finding refuge among them. Raids, fights over land and
 conquests are chronicled with where the attackers set out from and where they
 fell (`Battle`), so the page can show them.
 
-A village is drawn as houses round a green, a town as dense blocks round a great
-hall. Its wall is a solid ring, and a town wall past 110% of a palisade a double
-grey stone one. A teal well marks drains, from 25%, brighter from 75%. A tribe's
-card has a **Settlements** row.
+A camp is drawn as tents, or houses where most live off fields, a village as houses
+round a green, a town as close houses round a hall with a tower. Up to 48 people
+each house or tent is about four; larger places are drawn with fewer, and in a town
+only as many as can be told apart. Walls are a ring of stakes, joined by a rail from
+50% in a village or town, and round a town of stone with towers past 110% of a
+palisade, double from 250%. A well with teal water marks drains, from 25%, brighter
+from 75%. A tribe's card has a **Settlements** row.
 
-Tribute runs along a line from the biggest camp of whoever pays to that of their overlord.
+Tribute runs along a golden line from the biggest camp of whoever pays to that of their overlord.
 Each gang (see Bosses) is listed with its boss, its people, those who pay it and
 the last theft it was sent on (`Job`). Only the last is kept, so when time runs fast the page shows some
 thefts, not all.
@@ -5184,17 +5219,18 @@ its smiths, fighters and scribes, how complete its records are, how many plots a
 held with and without a title (see Writing and property), and how unequally food
 is held among its adults.
 
-A monument is drawn as a small trilithon in a corner of its parcel, faded while
+A monument is drawn as standing stones in a corner of its parcel, faded while
 it is being built or has fallen into disrepair, and gold-capped when whole (one
-less than 5% standing isn't drawn). A sacred grove is a green ring with three
+less than 5% standing isn't drawn). A sacred grove is a broken green ring with
 trees. A tribe's panel counts its priests among its specialists, says what its
 faith forbids and teaches (**Faith**), and how many monuments of that faith stand
 on its land, finished or not (**Monuments**). The annals, here and in the
 chronicle, also tell of groves set aside, monuments raised, and schisms, with
 what the new faith forbids and the custom it quarrelled over.
 
-A thin brown path is worn by people carrying goods: dashed for a track, solid
-and thicker for a road. A striped awning beside a camp is a market, and a dark
+A brown path is worn by people carrying goods: dashed for a track, solid between two
+lines for a road, pale with stones across it when paved. Where three would run side
+by side the least worn is left out, so that they read as ways and not as a web. A striped awning beside a camp is a market, and a dark
 hooded tent low on the left of a parcel a bandit hideout. When travellers are
 stopped, crossed blades in a red ring mark a fight and a brown coin a toll (not
 when playing at the fastest speed). The **Bandits** panel, which can be folded
@@ -5215,13 +5251,51 @@ members, chest and deeds; clicking one picks out its tribe and parcel. A tribe's
 card has a **Guilds** row, with all the coin it holds, and a parcel's description
 names the guilds seated there and the prices at its market.
 
+### The map
+
+`map.js` draws the map of both pages as one hand-inked sheet, on a canvas and without
+fonts, pictures or scripts from anywhere else. `atlas(ctx, view, options)` draws one
+frame of a view and says whether it wants another; what the options are, and the
+helpers for sizing, dragging and the colours of a layer, is told at its top. A view may
+lack anything but `side`, `owner` and `tribes`, which is how the chronicle uses it.
+
+- **Outlines.** The sides between parcels that differ (land and sea, one people and the
+  next) are joined into lines from one meeting of three to the next, eased from their
+  zigzag and bent by noise. Both sides of a line share it, so there are no gaps.
+  Borders reach out past the shore, and the sea is laid over them.
+- **Wobble** comes from the place it is at, never from chance, so nothing shimmers from
+  one frame to the next and a world always looks the same.
+- **Rivers** follow the sides of parcels up from the mouth; every stretch knows how much
+  river is above it, and is that much wider.
+- **Relief** is a wash worked out from a height for each kind of ground, lit from the
+  north-west, under peaks, humps, dunes and trees in ink. Woods stand on a lattice of
+  their own that runs on across parcels.
+- **Layers** (`atlas.LAYERS`) can be shown or left out: the ground, politics (borders,
+  the peoples' colours deepening towards them, seats of rulers and tribute), faiths (a
+  wash), tongues (hatching), trade and roads (with markets, bridges and ships) and
+  population (a glow, and a dot for every two people). A tribe's `faith` in the view is
+  `[id, who first held it]`. Names show with politics, faiths or tongues.
+- **Names** go on ribbons on the largest piece of a people's land that is in view, off
+  its houses where that can be, and never over each other: one that fits nowhere is left
+  out until the map is seen from closer by, the one picked out last of all.
+- **Size.** Symbols keep to a size that can be read: on a small screen they are larger
+  than their parcel's share and trees are fewer, and closer by they grow more slowly than
+  the land, which makes room. When a parcel is less than about 17 pixels across, untouched
+  deposits wait until the map is zoomed, and below 15 the signs of guilds and nobles too.
+- **Speed.** The ground, the ground in this season, the colours over it, and all that
+  changes only from month to month are four sheets, each kept until something on it
+  changes. A frame puts down the last of them and draws camps, ships, names and fights,
+  which are stamps kept for as long as they look the same. While the map is moved the
+  sheets slide along, and are inked anew once it lies still.
+
 **The same seed gives the same world** in the browser and on the command line, to
 the last bit. That takes two things (see `maths.rs`): `exp`, `powf`, `ln` and
 `sin` come from one library, because each system's own rounds differently, and
 places in a list are drawn as 64-bit numbers, because `usize` is 32 bits wide in a
 browser. Clippy refuses the usual functions. Both sides show a fingerprint of the
-world to compare. The toolbar offers **Foragers**, **Half farming** and **All
-farming** as founding tribes; all other settings are the usual ones. It starts on
+world to compare. The toolbar offers **Foragers**, **Half farming**, **All
+farming**, **Half herding**, **All herding** and **Farmers and herders** as founding
+tribes (`--farming-tribes` and `--pastoral-tribes`); all other settings are the usual ones. It starts on
 Foragers, so World 7 still matches `--seed 7`.
 
 In Chromium it runs about 30% slower than on the command line.
