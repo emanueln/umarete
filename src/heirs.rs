@@ -356,7 +356,7 @@ mod tests {
             starting_population: networks.iter().sum::<usize>() as u32,
             camps: false,
             ancestors: false,
-            ..Config::default()
+            ..Config::flat()
         };
         let mut w = World::new(cfg, 42);
         w.activate(0);

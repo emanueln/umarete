@@ -469,7 +469,7 @@ mod tests {
     /// A tribe of `n` single, unrelated adults in one camp, nobody hungry, all
     /// of middling character.
     fn world(n: u32, seed: u64) -> (World, Vec<SimId>) {
-        let cfg = Config { grid: 8, founding_tribes: 1, starting_population: n, ..Config::default() };
+        let cfg = Config { grid: 8, founding_tribes: 1, starting_population: n, ..Config::flat() };
         let mut w = World::new(cfg, 42);
         w.rng = rand::SeedableRng::seed_from_u64(seed);
         let m = w.tribes[0].members.clone();

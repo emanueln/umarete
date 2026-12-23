@@ -158,6 +158,10 @@ pub(crate) fn take_to_the_wild(world: &mut World, t: usize, group: &[SimId]) {
 pub(crate) fn found_free(world: &mut World, t: usize, group: &[SimId], cell: usize) -> u32 {
     let home = world.tribes[t].id;
     let wants: Vec<culture::Customs> = group.iter().map(|&id| world.sim(id)).filter(|s| s.is_adult()).map(|s| culture::preference(s, None)).collect();
+    // Where they rose from, to tell whether they came over the sea.
+    let from = group.first().map(|&id| world.sim(id).camp).filter(|&c| c != camp::NO_CAMP);
+    let from = from.map_or_else(|| world.tribes[t].cells.clone(), |c| vec![c]);
+    world.stats.terrain.sea_crossings += !world.land.joined(&from, &[cell]) as u32;
     let b = new_band(world, t);
     world.tribes[b].outcast = None;
     let id = world.tribes[b].id;
@@ -379,7 +383,7 @@ mod tests {
     /// One tribe of `n` single, unrelated adults who hold the western half of
     /// a small map and all camp in one corner.
     fn world(n: u32) -> (World, Vec<SimId>) {
-        let cfg = Config { grid: 8, founding_tribes: 1, starting_population: n, ..Config::default() };
+        let cfg = Config { grid: 8, founding_tribes: 1, starting_population: n, ..Config::flat() };
         let mut w = World::new(cfg, 42);
         let m = w.tribes[0].members.clone();
         let id = w.tribes[0].id;

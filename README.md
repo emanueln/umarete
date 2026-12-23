@@ -15,6 +15,10 @@ Writing, metalwork, masonry, the calendar and physic stay with a few masters and
 apprentices, who serve the whole tribe.
 Camps barter food for tools, garments and wool, their porters wear tracks into roads where
 markets grow, and highwaymen lie in wait to take a toll or the whole load.
+The land is a hex map about the size of Cyprus, with plains, forest, hills,
+mountains, desert and sea, rivers along the hex edges and an island or two across
+a strait. People invent boats to cross it, build bridges over the rivers and water
+mills beside them.
 Run it many times and watch which individual and cultural traits win out.
 
 See [DESIGN.md](DESIGN.md) for how the simulation works.
@@ -32,7 +36,7 @@ Otherwise install it with [rustup](https://rustup.rs).
 cargo run --release
 ```
 
-This starts four founding tribes of 20 hunter-gatherers, each with its own language and customs, in the corners of a 12×12 grid of land, runs 100 years and prints a report. Useful options:
+This starts four founding tribes of 20 hunter-gatherers, each with its own language and customs, far apart on an 18×18 hex map, runs 100 years and prints a report. Useful options:
 
 ```
 cargo run --release -- --help
@@ -40,7 +44,9 @@ cargo run --release -- --help
 # A bigger world for longer
 cargo run --release -- --capacity 3000 --grid 16 --population 50 --years 2000
 
-# Two founding tribes in opposite corners, or a single one
+# The land is --grid parcels to a side (18, or 12 with --no-terrain)
+
+# Two founding tribes far apart, or a single one
 cargo run --release -- --tribes 2 --years 500
 cargo run --release -- --tribes 1 --grid 8 --capacity 300 --years 500
 
@@ -56,6 +62,9 @@ cargo run --release -- --election all --runs 100 --years 500 --csv runs.csv
 
 # Write the run as a history to read in a browser: peoples through time, a map, annals, feuds and lives
 cargo run --release -- --years 500 --chronicle chronicle.html
+
+# A flat grid of squares: no seas, rivers, mountains, boats or water mills
+cargo run --release -- --no-terrain
 
 # Experiments: force a food policy, turn off challenges or theft, or keep everyone foraging
 cargo run --release -- --policy need --no-challenges

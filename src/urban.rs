@@ -64,6 +64,18 @@ const FOUL_CAMP: f32 = 60.0;
 const DRAINED: f32 = 0.5;
 const SILTED: f32 = 0.25;
 
+/// What is left of a camp's waste where a river carries some of it off.
+const RINSED: f32 = 0.85;
+/// Work-months of free time to build a water mill, the share of their free time
+/// people give to it, and the work a month that keeps one running.
+const MILL_WORK: f32 = 8.0;
+const MILL_SHARE: f32 = 0.3;
+const MILL_UPKEEP: f32 = 0.05;
+/// What a mill nobody sees to loses each month, and how far gone one is lost: from
+/// then on it has to be built anew.
+const MILL_DECAY: f32 = 0.008;
+const MILL_RUIN: f32 = 0.25;
+
 /// Share of the waste that full sanitation makes harmless.
 const CLEANED: f32 = 0.95;
 /// People beyond which each adds more waste than the last, and how many more
@@ -294,6 +306,11 @@ pub fn effective_filth(world: &World, cell: usize) -> f32 {
     world.land.filth[cell] * (1.0 - CLEANED * sanitation(world, cell))
 }
 
+/// Share of the waste people leave on a parcel that stays there: less by a river.
+pub fn rinsed(world: &World, cell: usize) -> f32 {
+    if world.land.has_river(cell) { RINSED } else { 1.0 }
+}
+
 /// How foul it is to live on a parcel, 0 to 1.
 pub fn foul(world: &World, cell: usize) -> f32 {
     if !on(world) || cell == NO_CAMP {
@@ -362,6 +379,73 @@ pub(crate) fn dig(world: &mut World, id: SimId, time: f32) -> f32 {
     time
 }
 
+// ---- Water mills ----
+
+/// Whether anyone could build water mills at all.
+fn mills_on(world: &World) -> bool {
+    world.cfg.terrain && world.cfg.advanced_tech && world.cfg.camps
+}
+
+/// Whether a finished water mill stands where people camp.
+pub fn mill_runs(world: &World, cell: usize) -> bool {
+    mills_on(world) && world.land.mill.get(cell).is_some_and(|&m| m >= 1.0)
+}
+
+/// Someone gives part of their free time to the water mill by the river where
+/// they camp, if anyone in the tribe knows how to build one and they have enough to
+/// eat. It costs food like any hard work. One that stands takes little to keep up,
+/// and a single pair of hands sees to that. Outcasts, specialists and the bound do
+/// other things. Returns the time spent.
+pub fn build_mill(world: &mut World, id: SimId, free: f32) -> f32 {
+    let cell = world.sim(id).camp;
+    if free <= 0.0 || !mills_on(world) || cell == NO_CAMP || !world.land.has_river(cell) || world.land.mill_kept[cell] || world.tribe.outcast.is_some() {
+        return 0.0;
+    }
+    let s = world.sim(id);
+    if s.role.is_some() || s.is_bound(world.month) || s.starvation > TRAIN_RESERVE || !tech::any_masters(world, &world.tribe.members, Tech::WaterMill) {
+        return 0.0;
+    }
+    let (has, able) = (world.land.mill[cell], free.min((TRAIN_RESERVE - s.starvation) / TRAIN_FOOD));
+    let time = if has >= 1.0 {
+        world.land.mill_kept[cell] = true;
+        able.min(MILL_UPKEEP)
+    } else {
+        let whole = MILL_WORK / tech::mason_pace(world, id);
+        let missing = (1.0 - has) * whole;
+        let time = (MILL_SHARE * able).min(missing);
+        world.land.mill[cell] = if time >= missing { 1.0 } else { has + time / whole };
+        // What is done this month holds until the next.
+        world.land.mill_kept[cell] = time >= missing;
+        time
+    };
+    world.sim_mut(id).starvation += TRAIN_FOOD * time;
+    if world.land.mill[cell] >= 1.0 && !std::mem::replace(&mut world.land.milled[cell], true) {
+        world.stats.terrain.mills_built += 1;
+        let first = world.stats.terrain.mills_built == 1;
+        let tribe = world.tribe.id;
+        let tail = if first { ", the first anywhere" } else { "" };
+        world.chronicle(ChronicleKind::Tribe, if first { 2 } else { 1 }, tribe, format!("The {} built a water mill by the river{tail}", people(tribe)));
+    }
+    time
+}
+
+/// Water mills that nobody saw to this month fall into disrepair, those that
+/// masons on the land look after more slowly. Every tribe has had its month.
+pub fn weather_mills(world: &mut World) {
+    if !mills_on(world) || world.land.mill.iter().all(|&m| m <= 0.0) {
+        return;
+    }
+    let masons: Vec<u32> = world.tribes.iter().filter(|t| tech::any_masters(world, &t.members, Tech::Masonry)).map(|t| t.id).collect();
+    let land = &mut world.land;
+    for c in 0..land.len() {
+        if !std::mem::take(&mut land.mill_kept[c]) && land.mill[c] > 0.0 {
+            let decay = if masons.contains(&land.owner[c]) { tech::MASON_DECAY * MILL_DECAY } else { MILL_DECAY };
+            land.mill[c] = (land.mill[c] - decay).max(0.0);
+            land.milled[c] &= land.mill[c] >= MILL_RUIN;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -408,7 +492,7 @@ mod tests {
             specialists: false,
             belief: false,
             writing: false,
-            ..Config::default()
+            ..Config::flat()
         }
     }
 
@@ -945,7 +1029,7 @@ mod tests {
         // What these worlds came to before there were settlements (at b9aef0b, inventing as rarely as now).
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
         for (seed, farming_tribes, was) in [(7, 0, 0x8316_bc98), (3, 4, 0x0952_baf5)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::flat() }, seed);
             let mut fresh = w.urban_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -974,7 +1058,7 @@ mod tests {
     #[test]
     fn without_camps_there_are_no_settlements() {
         let run = |urbanisation| {
-            let mut w = World::new(Config { years: 20, farming_tribes: 4, camps: false, urbanisation, ..Config::default() }, 3);
+            let mut w = World::new(Config { years: 20, farming_tribes: 4, camps: false, urbanisation, ..Config::flat() }, 3);
             w.run();
             untouched(&w);
             w.fingerprint()
@@ -985,7 +1069,7 @@ mod tests {
     /// A world of farmers after some years, with everything checked each month.
     /// Its founders may know how to dig drains: few worlds work it out so soon.
     fn grown(seed: u64, years: u32, disease: bool, drains: bool) -> World {
-        let mut w = World::new(Config { years, farming_tribes: 4, disease, ..Config::default() }, seed);
+        let mut w = World::new(Config { years, farming_tribes: 4, disease, ..Config::flat() }, seed);
         if drains {
             w.sims.iter_mut().for_each(|s| s.knows |= tech::with(&[Tech::Sanitation]));
         }
@@ -1013,5 +1097,123 @@ mod tests {
         assert!(w.stats.urban.sanitation_built > 0 && w.stats.urban.sanitation_work > 0.0);
         assert!(w.stats.yearly.iter().any(|y| y.filth_mean > 0.0 && y.sanitation_mean > 0.25));
         assert_eq!(w.stats.deaths[crate::sim::DeathCause::Sickness as usize], 0);
+    }
+
+    // ---- Water mills ----
+
+    /// People with free time by a river, of whom one knows water mills if `known`.
+    fn millers(known: bool) -> (World, Vec<SimId>) {
+        let (mut w, m) = at(plain(), Tier::Camp);
+        w.land = crate::land::Land::on(4, 160.0, vec![crate::land::Terrain::Plains; 16], &mut rand_chacha::ChaCha8Rng::clone(&w.terrain_rng));
+        (w.cfg.terrain, w.cfg.advanced_tech) = (true, true);
+        w.land.fertility.fill(1.0);
+        w.land.owner.fill(w.tribes[0].id);
+        w.land.set_river_edge(HOME, HOME + 1);
+        if known {
+            w.sim_mut(m[0]).knows |= tech::with(&[Tech::WaterMill]);
+        }
+        w.activate(0);
+        (w, m)
+    }
+
+    fn mill_months(w: &mut World, m: &[SimId], months: u32) {
+        for _ in 0..months {
+            for &id in m {
+                w.sim_mut(id).starvation = -1.0;
+                build_mill(w, id, 0.3);
+            }
+            w.activate(0);
+            weather_mills(w);
+            w.activate(0);
+        }
+    }
+
+    #[test]
+    fn those_who_know_how_build_a_mill_by_a_river_and_keep_it_up() {
+        let (mut w, m) = millers(true);
+        mill_months(&mut w, &m, 1);
+        assert!(w.land.mill[HOME] > 0.0 && !mill_runs(&w, HOME), "it takes a while");
+        mill_months(&mut w, &m, 24);
+        assert!(mill_runs(&w, HOME) && w.stats.terrain.mills_built == 1);
+        let told: Vec<&str> = w.chronicle.iter().map(|e| &e.text[..]).filter(|t| t.contains("mill")).collect();
+        assert_eq!(told, ["The {t0} built a water mill by the river, the first anywhere"]);
+        // Left alone it stops, and falls apart; seen to again in time, it is the same mill.
+        w.activate(0);
+        weather_mills(&mut w);
+        assert!(!mill_runs(&w, HOME) && w.land.mill[HOME] > 0.98);
+        w.activate(0);
+        mill_months(&mut w, &m, 2);
+        assert!(mill_runs(&w, HOME) && w.stats.terrain.mills_built == 1);
+        w.activate(0);
+        (0..200).for_each(|_| weather_mills(&mut w));
+        assert_eq!(w.land.mill[HOME], 0.0);
+
+        let none = |known: bool, change: &dyn Fn(&mut World)| {
+            let (mut w, m) = millers(known);
+            change(&mut w);
+            mill_months(&mut w, &m, 24);
+            w.land.mill.iter().all(|&x| x == 0.0) && w.stats.terrain.mills_built == 0
+        };
+        assert!(!none(true, &|_| ()) && none(false, &|_| ()));
+        assert!(none(true, &|w| w.land.river_edge.fill(0)), "no river");
+        assert!(none(true, &|w| w.cfg.advanced_tech = false) && none(true, &|w| w.cfg.terrain = false));
+        assert!(none(true, &|w| w.tribe.outcast = Some(outcast())));
+    }
+
+    #[test]
+    fn a_mill_spares_labour_and_brings_in_more_grain() {
+        let (mut w, m) = millers(true);
+        let house = &m[..1];
+        w.sim_mut(m[0]).knows |= tech::with(&[Tech::GrindingStone, Tech::Cultivation]);
+        // A crop in its last month, in good time to be reaped.
+        let reaped = |w: &mut World| {
+            let field = farm::Field { cell: HOME, plots: 2, sown: Some(7), growth: 0.875, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 };
+            let s = w.sim_mut(m[0]);
+            (s.fields, s.grain) = (vec![field], 0.0);
+            farm::farm_stage(w);
+            w.sim(m[0]).grain
+        };
+        // Seed for the next year comes off what they reckon with either way.
+        let plan = |w: &World| farm::crop_on(w, house, 1.0, HOME, 0.6) - farm::crop_on(w, house, 0.5, HOME, 0.6);
+        let bare = (farm::plot_labour(&w, house), plan(&w), reaped(&mut w), w.sim(m[0]).farming);
+        w.land.mill[HOME] = 1.0;
+        let mill = (farm::plot_labour(&w, house), plan(&w), reaped(&mut w), w.sim(m[0]).farming);
+        let near = |a: f32, b: f32| assert!((a / b - 1.0).abs() < 1e-3, "{a} for {b}: {bare:?} {mill:?}");
+        near(mill.0, 0.75 * bare.0);
+        near(mill.1, 1.2 * bare.1);
+        near(mill.2, 1.2 * bare.2);
+        near(mill.3, 0.75 * bare.3);
+        w.land.mill[HOME] = 0.99;
+        assert_eq!(farm::plot_labour(&w, house), bare.0, "not until it is finished");
+    }
+
+    #[test]
+    fn a_river_carries_some_waste_off() {
+        let (mut w, m) = millers(false);
+        // More put by than they could carry off, so they leave their waste in one spot.
+        m.iter().for_each(|&id| w.sim_mut(id).store = 1e3);
+        let camps = [(0, HOME, m.clone()), (0, HOME + 3, m.clone())];
+        disease::waste(&mut w, &camps);
+        assert!((w.land.filth[HOME] / w.land.filth[HOME + 3] - 0.85).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_people_that_knows_mills_builds_them_in_the_course_of_things() {
+        let run = |advanced_tech: bool| {
+            let mut w = World::new(Config { years: 30, farming_tribes: 4, advanced_tech, ..Config::default() }, 1);
+            for id in w.tribes.iter().flat_map(|t| t.members.clone()).collect::<Vec<_>>() {
+                w.sim_mut(id).knows |= tech::with(&[Tech::Cordage, Tech::GrindingStone, Tech::Wheel, Tech::WaterMill]);
+            }
+            let mut ran = 0;
+            while w.month < 360 {
+                w.step_month();
+                ran += (0..w.land.len()).filter(|&c| mill_runs(&w, c)).count();
+            }
+            assert!((0..w.land.len()).all(|c| w.land.mill[c] == 0.0 || w.land.has_river(c)));
+            (w.stats.terrain.mills_built, ran)
+        };
+        let (built, ran) = run(true);
+        assert!(built > 0 && ran > 60, "{built} mills, {ran} months of them");
+        assert_eq!(run(false), (0, 0));
     }
 }

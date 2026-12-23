@@ -22,7 +22,7 @@ use crate::diet;
 use crate::camp;
 use crate::food;
 use crate::herds;
-use crate::land::Land;
+use crate::land::{Land, Terrain};
 use crate::marriage;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
@@ -143,6 +143,15 @@ const SOWING: u32 = 11;
 const PLOT_LABOUR: f32 = 0.25;
 /// The same with a plow, and cattle to draw it.
 const PLOWED_LABOUR: f32 = 0.15;
+/// How much more crops yield on a riverbank than on the same ground elsewhere, and
+/// how good a desert is for them once it is watered.
+const RIVERBANK: f32 = 1.45;
+const OASIS: f32 = 0.85;
+/// Share of the usual labour that is left with a water mill in the camp, which
+/// spares a household the threshing and grinding, and how much more grain it gets
+/// out of a harvest.
+const MILLED_LABOUR: f32 = 0.75;
+const MILLED_GRAIN: f32 = 1.2;
 /// What irrigation leaves of the harm a dry year does, and how much more it and
 /// a calendar to sow by each bring in any year.
 const DROUGHT_LEFT: f32 = 0.4;
@@ -225,6 +234,22 @@ pub fn fertile(fertility: f32) -> f32 {
     fertility.to_the(CROP_FERTILITY)
 }
 
+/// How much better or worse crops do on each kind of ground than its fertility
+/// says: best by a `river`, which waters and renews its banks. Those in a desert
+/// are as good as any but the plains'.
+pub fn tillage(terrain: Terrain, river: bool) -> f32 {
+    let dry = match terrain {
+        Terrain::Desert if river => OASIS,
+        Terrain::Plains => 1.15,
+        Terrain::Forest => 0.85,
+        Terrain::Hills => 0.75,
+        Terrain::Desert => 0.25,
+        Terrain::Mountain => 0.2,
+        Terrain::Sea => 0.0,
+    };
+    if river { RIVERBANK * dry } else { dry }
+}
+
 /// What a parcel's crops yield relative to an average parcel in an average year.
 pub fn crop_yield(land: &Land, cell: usize, weather: f32) -> f32 {
     land.fertility.crops(cell) * (1.0 + CROP_WEATHER * (weather - 1.0)).max(0.0)
@@ -253,7 +278,18 @@ fn crop_yield_for(world: &World, adults: &[SimId]) -> impl Fn(&Land, usize, f32)
 /// Share of an adult's month a growing plot takes a household.
 pub(crate) fn plot_labour(world: &World, adults: &[SimId]) -> f32 {
     let team = || adults.iter().any(|&a| world.sim(a).herd[herds::CATTLE] >= 1.0);
-    if tech::any_masters(world, adults, Tech::Plow) && team() { PLOWED_LABOUR } else { PLOT_LABOUR }
+    let by_hand = if tech::any_masters(world, adults, Tech::Plow) && team() { PLOWED_LABOUR } else { PLOT_LABOUR };
+    if at_mill(world, adults) { MILLED_LABOUR * by_hand } else { by_hand }
+}
+
+/// Whether a household camps by a working water mill.
+fn at_mill(world: &World, adults: &[SimId]) -> bool {
+    adults.first().is_some_and(|&a| urban::mill_runs(world, world.sim(a).camp))
+}
+
+/// How much more grain a household gets out of its harvest for a mill.
+fn milled(world: &World, adults: &[SimId]) -> f32 {
+    if at_mill(world, adults) { MILLED_GRAIN } else { 1.0 }
 }
 
 /// Plots a household can clear in a year, with those it holds to help, and with
@@ -308,7 +344,7 @@ pub fn start_farming(world: &mut World, t: usize) {
     world.activate(t);
     let (tribe, name) = (world.tribe.id, world.tribe.name.clone());
     let fertility = &world.land.fertility;
-    let best = world.tribe.cells.iter().copied().max_by(|&a, &b| fertility[a].total_cmp(&fertility[b]));
+    let best = world.tribe.cells.iter().copied().max_by(|&a, &b| fertility.arable(a).total_cmp(&fertility.arable(b)));
     if let Some(best) = best.filter(|_| world.cfg.camps) {
         world.tribe.camp = best;
     }
@@ -620,7 +656,8 @@ pub(crate) fn crop_on(world: &World, adults: &[SimId], seed: f32, cell: usize, s
     let rich = if world.cfg.soil { condition(soil * LASTING * (1.0 - dunged) + DUNGED * dunged) } else { 1.0 + MANURE * dunged };
     let lost = grain_spoilage(world, adults) * 6.0;
     let yielded = harvest_per_plot(seed) * crop_yield_for(world, adults)(&world.land, cell, 1.0) * camp::field_walk(world, cell) * rich
-        * skills::prospects(world, adults, skills::FARMING);
+        * skills::prospects(world, adults, skills::FARMING)
+        * milled(world, adults);
     yielded * (1.0 - lost).max(0.0) - SEED_PER_PLOT
 }
 
@@ -823,7 +860,7 @@ fn wanted_with(world: &World, adults: &[SimId], offered: Option<(usize, f32)>) -
 
 /// A parcel's fertility, marked down for the walk to it from camp.
 fn near_fertility(world: &World, cell: usize) -> f32 {
-    world.land.fertility[cell] * camp::field_walk(world, cell)
+    world.land.fertility.arable(cell) * camp::field_walk(world, cell)
 }
 
 /// The most fertile parcel of the tribe near camp with land left to clear.
@@ -999,7 +1036,7 @@ fn leave(world: &mut World, id: SimId, field: usize, plots: u32, bare: &mut Vec<
 /// Stop working plots, the poorest first (see `leave`).
 fn abandon(world: &mut World, id: SimId, mut plots: u32, bare: &mut Vec<Field>) {
     let mut fields = std::mem::take(&mut world.sim_mut(id).fields);
-    let good = |f: &Field| world.land.fertility[f.cell] * f.soil.map_or(1.0, condition);
+    let good = |f: &Field| world.land.fertility.arable(f.cell) * f.soil.map_or(1.0, condition);
     fields.sort_by(|a, b| good(b).total_cmp(&good(a)));
     world.sim_mut(id).fields = fields;
     while plots > 0 {
@@ -1062,13 +1099,14 @@ fn work(world: &mut World, adults: &[SimId]) {
     let care = (hours / asked).min(1.0) * skills::together(world, &given, skills::FARMING);
     let walks: Vec<f32> = world.sim(head).fields.iter().map(|f| camp::field_walk(world, f.cell)).collect();
     let yields = crop_yield_for(world, adults);
+    let milled = milled(world, adults);
     let land = &world.land;
     let (mut crop, mut quality, mut dunged) = (0.0f32, 0.0f32, 0.0f32);
     for (f, walk) in world.sims[head as usize].fields.iter_mut().zip(walks) {
         let Some(age) = f.sown else { continue };
         f.growth += care * walk * f.richness() * yields(land, f.cell, land.weather[f.cell]) / GROWING as f32;
         if age + 1 == GROWING {
-            let reaped = f.plots as f32 * harvest_per_plot(f.seed) * f.density * f.growth;
+            let reaped = f.plots as f32 * harvest_per_plot(f.seed) * f.density * f.growth * milled;
             crop += reaped;
             if f.soil.is_none() {
                 dunged += reaped * (1.0 - 1.0 / f.richness());
@@ -1633,7 +1671,7 @@ mod tests {
 
     /// The usual world, with some of its four founding tribes farming.
     fn usual(farming_tribes: u32, seed: u64) -> World {
-        World::new(Config { farming_tribes, ..Config::default() }, seed)
+        World::new(Config { farming_tribes, ..Config::flat() }, seed)
     }
 
     fn farmers(w: &World, t: usize) -> usize {
@@ -1672,7 +1710,7 @@ mod tests {
     #[test]
     fn nobody_starts_farming_in_a_world_without_it() {
         let run = |farming_tribes: u32| {
-            let mut w = World::new(Config { farming: false, farming_tribes, ..Config::default() }, 1);
+            let mut w = World::new(Config { farming: false, farming_tribes, ..Config::flat() }, 1);
             assert!(w.sims.iter().all(|s| s.fields.is_empty() && s.knows == 0));
             (0..24).for_each(|_| w.step_month());
             w.fingerprint()

@@ -22,8 +22,32 @@ pub fn write(world: &World, path: &Path) -> std::io::Result<()> {
     std::fs::write(path, render(world))
 }
 
+/// Around what the page needs only for a map of hexes.
+const HEX: (&str, &str) = ("/*HEX*/", "/*END HEX*/\n");
+
 fn render(world: &World) -> String {
-    PAGE.replacen(SLOT, &data(world), 1)
+    let mut page = PAGE.to_string();
+    // A map of plain squares gets the page without it.
+    if !world.cfg.terrain
+        && let (Some(from), Some(to)) = (page.find(HEX.0), page.find(HEX.1))
+    {
+        page.replace_range(from..to + HEX.1.len(), "");
+    }
+    page.replacen(SLOT, &data(world), 1)
+}
+
+/// The lie of a land of hexes, as more fields of the data. Plain squares add none.
+fn geography(world: &World) -> String {
+    let land = &world.land;
+    if !world.cfg.terrain {
+        return String::new();
+    }
+    format!(
+        "\"hex\":true,\"parcel_meters\":{:.1},\"terrain\":{},\"rivers\":{},",
+        land.parcel_meters,
+        list(&land.terrain, |&t| (t as u8).to_string()),
+        list(&land.river_edge, |r| r.to_string()),
+    )
 }
 
 /// A JSON string that is also safe inside a `<script>`.
@@ -220,11 +244,12 @@ fn data(world: &World) -> String {
     });
 
     format!(
-        "{{\"seed\":{},\"months\":{},\"alive\":{},\"side\":{},\"fertility\":{},\"kinds\":{},\"tribes\":{tribes},\"borders\":{borders},\"events\":{events},\"feuds\":{feuds},\"reigns\":{reigns},\"lives\":{lives}}}",
+        "{{\"seed\":{},\"months\":{},\"alive\":{},\"side\":{},{}\"fertility\":{},\"kinds\":{},\"tribes\":{tribes},\"borders\":{borders},\"events\":{events},\"feuds\":{feuds},\"reigns\":{reigns},\"lives\":{lives}}}",
         world.seed,
         world.month,
         world.population().count(),
         world.land.side,
+        geography(world),
         list(world.land.fertility.iter(), |f| format!("{f:.2}")),
         list(KINDS, |k| text(k.name())),
     )
@@ -262,5 +287,22 @@ mod tests {
         assert!(d.contains(&format!("[{killer},\"\\u003c/script>\\\"\",")) && d.contains(&format!("[{dead},")));
         assert_eq!(w.borders.len(), 3);
         assert!(w.lineage.iter().all(|b| b.history.len() == 3));
+    }
+
+    #[test]
+    fn only_a_map_of_hexes_brings_its_terrain_and_the_drawing_of_it() {
+        for terrain in [true, false] {
+            let w = World::new(Config { terrain, ..Config::default() }, 3);
+            let (page, d) = (render(&w), data(&w));
+            assert_eq!(page.contains("if(D.hex)"), terrain);
+            assert_eq!(page.contains(HEX.0), terrain);
+            let side = w.land.side;
+            if terrain {
+                assert!(d.contains(&format!("\"side\":{side},\"hex\":true,\"parcel_meters\":{:.1},\"terrain\":[", w.land.parcel_meters)));
+                assert!(d.contains("],\"rivers\":["));
+            } else {
+                assert!(d.contains(&format!("\"side\":{side},\"fertility\":[")));
+            }
+        }
     }
 }

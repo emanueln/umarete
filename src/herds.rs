@@ -24,7 +24,7 @@ use crate::diet;
 use crate::farm;
 use crate::food;
 use crate::genes::digests_milk;
-use crate::land::Land;
+use crate::land::{Land, Terrain};
 use crate::marriage;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
@@ -147,10 +147,23 @@ pub fn fertile(fertility: f32) -> [f32; SPECIES] {
     std::array::from_fn(|k| fertility.to_the(KINDS[k].soil))
 }
 
+/// How good each kind of ground is for the pasture of each kind of animal: grass
+/// on the plains and in the hills, meadows in the mountains, and in the desert
+/// scrub that goats live on and cattle don't.
+pub fn grazing_on(terrain: Terrain) -> [f32; SPECIES] {
+    match terrain {
+        Terrain::Plains | Terrain::Hills => [1.2, 1.2],
+        Terrain::Mountain => [1.1, 1.1],
+        Terrain::Desert => [1.3, 0.5],
+        Terrain::Forest => [1.0, 1.0],
+        Terrain::Sea => [0.0, 0.0],
+    }
+}
+
 /// Pasture for a kind of animal on a parcel in an average month of this year's
 /// weather, as worn as it is: cleared land gives none.
 fn pasture(land: &Land, c: usize, k: usize) -> f32 {
-    let open = 1.0 - land.plots[c] as f32 * farm::WILD_PER_PLOT / land.parcel_capacity;
+    let open = 1.0 - land.plots[c] as f32 * land.wild_per_plot() / land.parcel_capacity;
     PASTURE * land.parcel_capacity * land.fertility.pasture(c, k) * land.weather[c] * land.grass[c] * open.max(0.0)
 }
 

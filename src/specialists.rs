@@ -716,7 +716,6 @@ pub fn seek_service(world: &mut World) {
             continue;
         }
         let mut hosts: Vec<(usize, SimId)> = world
-            .land
             .neighbouring_tribes(&tribe.cells, from)
             .into_iter()
             .filter(|&to| world.relation(from, to) >= HOSTILE)
@@ -884,7 +883,7 @@ mod tests {
             tongues: false,
             trade: false,
             bandits: false,
-            ..Config::default()
+            ..Config::flat()
         }
     }
 

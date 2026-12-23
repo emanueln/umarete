@@ -306,11 +306,11 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
 /// a devout people give some of it to a monument (see `belief`), and their
 /// priest all of theirs: priests make no gear or walls and never train. Nor do
 /// scribes, who have the records to keep (see `writing`). Then those who know how
-/// give some to the drains of their settlement (see `urban`).
+/// give some to the drains of their settlement, and those who live by a river to its
+/// water mill (see `urban`).
 pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
     let my_id = world.tribe.id;
     let threat = world
-        .land
         .neighbouring_tribes(&world.tribe.cells, my_id)
         .into_iter()
         .map(|other| (-world.relation(my_id, other)).max(0.0))
@@ -388,6 +388,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         let free = free - bondage::toil(world, id, free, site);
         let free = site.map_or(free, |site| free - belief::build(world, id, free, site));
         let free = free - urban::build(world, id, free);
+        let free = free - urban::build_mill(world, id, free);
         // The sworn drill together, if there is anyone to drill with.
         let sworn = warbands::of(world, id).filter(|&b| warbands::warriors_of(world, b).count() >= 2);
         if !world.cfg.war_prep {

@@ -498,7 +498,7 @@ pub fn month(world: &mut World) {
     for b in 0..world.tribes.len() {
         let Some(bond) = world.tribes[b].pays_to else { continue };
         let id = world.tribes[b].id;
-        let near = |world: &World| world.land.neighbouring_tribes(&world.tribes[b].cells, id).contains(&bond.to);
+        let near = |world: &World| world.neighbouring_tribes(&world.tribes[b].cells, id).contains(&bond.to);
         let lord = world.tribe_index(bond.to).filter(|&l| world.tribes[l].outcast.is_none() && !world.tribes[l].members.is_empty() && near(world));
         let leaderless = lord.is_some_and(|l| world.tribes[l].chief.is_none());
         let Some(l) = lord.filter(|_| !leaderless || !world.rng.gen_bool(LEADERLESS)) else {
@@ -588,6 +588,10 @@ fn convoy(world: &mut World, b: usize, l: usize, chief: SimId, share: f32) -> f3
 pub(crate) fn pay(world: &mut World, b: usize, l: usize) {
     let Some(chief) = world.tribes[l].chief else { return };
     let share = SHARE * (1.5 - world.sim(chief).t(Trait::Generosity) / 100.0);
+    // Tribute owed over the sea waits until there are boats to bring it.
+    if !world.can_reach(b, l) {
+        return;
+    }
     let arrives = 1.0 - lost(world, &world.tribes[b]);
     let arrives = if trade::on(world) { arrives * convoy(world, b, l, chief, share) } else { arrives };
     let mut sent = 0.0;
@@ -618,7 +622,7 @@ mod tests {
 
     /// Two or three founding tribes, all with a chief and some food.
     fn world(seed: u64) -> World {
-        let cfg = Config { grid: 8, founding_tribes: 3, starting_population: 60, ..Config::default() };
+        let cfg = Config { grid: 8, founding_tribes: 3, starting_population: 60, ..Config::flat() };
         let mut w = World::new(cfg, 42);
         w.rng = rand::SeedableRng::seed_from_u64(seed);
         for t in 0..3 {

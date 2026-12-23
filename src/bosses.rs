@@ -568,7 +568,7 @@ pub(crate) mod tests {
     /// A tribe of `n` unrelated adults in one camp. The first is a grasping
     /// boss, the next four are their loyal followers, the last keeps food.
     pub(crate) fn world(n: u32, seed: u64) -> (World, Vec<SimId>) {
-        let cfg = Config { grid: 8, founding_tribes: 1, starting_population: n, ..Config::default() };
+        let cfg = Config { grid: 8, founding_tribes: 1, starting_population: n, ..Config::flat() };
         let mut w = World::new(cfg, 42);
         w.rng = rand::SeedableRng::seed_from_u64(seed);
         let mut m = w.tribes[0].members.clone();

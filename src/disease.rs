@@ -218,7 +218,7 @@ fn rot(world: &mut World) {
 /// are tied to the spot, and the closer together they live.
 fn pile_up(world: &mut World, camp: usize, members: &[SimId]) {
     if camp != camp::NO_CAMP {
-        let more = tied(world, members) * members.len() as f32 * urban::density_waste(world, members.len());
+        let more = tied(world, members) * members.len() as f32 * urban::density_waste(world, members.len()) * urban::rinsed(world, camp);
         world.land.filth[camp] += more;
     }
 }
@@ -278,12 +278,13 @@ fn spread(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
         }
         for &&(t, _, id, _) in &sick {
             for p in world.sim(id).gift_partners.iter().map(|g| g.partner).collect::<Vec<_>>() {
-                if world.disease_rng.gen_bool((catching * PARTNER) as f64) {
+                // A gift partner over the sea is only met while boats cross it.
+                if world.disease_rng.gen_bool((catching * PARTNER) as f64) && world.tribe_index(world.sim(p).tribe).is_none_or(|o| o == t || world.in_touch(t, o)) {
                     infect(world, p, world.sim(p).tribe, k);
                 }
             }
             let own = world.tribes[t].id;
-            for other in world.land.neighbouring_tribes(&world.tribes[t].cells, own) {
+            for other in world.neighbouring_tribes(&world.tribes[t].cells, own) {
                 if world.relation(own, other) < 0.0 || !world.disease_rng.gen_bool((catching * NEIGHBOUR) as f64) {
                     continue;
                 }

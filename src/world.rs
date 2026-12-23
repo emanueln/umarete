@@ -5,7 +5,7 @@ use crate::names::{self, Language};
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sex, Sim, SimId, ages};
 use crate::violence;
-use crate::land::{self, Land, NO_OWNER};
+use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech::{self, Tech};
 use crate::guard;
 use crate::{ancestors, bandits, belief, bondage, camp, crime, culture, diet, disease, exchange, farm, food, herds, intertribal, life, politics, specialists, tongue, trade, urban, warbands, wild, writing};
@@ -33,12 +33,13 @@ const BONDAGE_STREAM: u64 = 0x5eed_b0bd;
 const CASTE_STREAM: u64 = 0x5eed_ca57;
 const TONGUE_STREAM: u64 = 0x5eed_70e5;
 const TRADE_STREAM: u64 = 0x5eed_72ad;
+const TERRAIN_STREAM: u64 = 0x5eed_7e44;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     /// Carrying capacity of the whole biome in an average year.
     pub capacity: f32,
-    /// The land is a `grid` x `grid` square of parcels.
+    /// The land is `grid` x `grid` parcels.
     pub grid: usize,
     pub founding_tribes: u32,
     /// Founding sims in each founding tribe.
@@ -135,6 +136,9 @@ pub struct Config {
     /// Whether outcasts and people with nothing to lose lie in wait along the
     /// roads (see `bandits`). Needs trade and outcasts.
     pub bandits: bool,
+    /// Whether the map is one of hexes with seas, rivers, mountains and so on
+    /// (see `terrain`), or of plain squares; and whether boats can be invented.
+    pub terrain: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -271,7 +275,16 @@ impl Config {
             tongues: false,
             trade: false,
             bandits: false,
+            terrain: false,
         }
+    }
+}
+
+impl Config {
+    /// The usual world on a map of plain squares, which many tests lay out by hand.
+    #[cfg(test)]
+    pub(crate) fn flat() -> Self {
+        Config { terrain: false, grid: 12, ..Config::default() }
     }
 }
 
@@ -280,7 +293,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             capacity: 675.0,
-            grid: 12,
+            grid: 18,
             founding_tribes: 4,
             starting_population: 20,
             years: 100,
@@ -323,6 +336,7 @@ impl Default for Config {
             tongues: true,
             trade: true,
             bandits: true,
+            terrain: true,
         }
     }
 }
@@ -376,6 +390,16 @@ impl Tribe {
 pub struct YearSnapshot {
     pub year: u32,
     pub population: usize,
+    /// Square kilometres the tribes hold, and people to each of them; the living
+    /// who camp on an island and by a river, adults who know how to build boats,
+    /// and the bridges and water mills that stand. All 0 where terrain is off.
+    pub area_km2: f32,
+    pub density_km2: f32,
+    pub pop_island: u32,
+    pub pop_river: u32,
+    pub boat_adults: u32,
+    pub bridges: u32,
+    pub mills: u32,
     pub tribes: usize,
     pub food_store: f32,
     /// Policy of the largest tribe.
@@ -712,6 +736,7 @@ pub struct Stats {
     pub tongues: tongue::Tally,
     pub trade: trade::Tally,
     pub bandits: bandits::Tally,
+    pub terrain: crate::terrain::Tally,
     /// Network-months of networks with at least two adults.
     pub network_months: u32,
     /// Networks that passed to the dead head's strongest client.
@@ -1081,6 +1106,10 @@ pub struct World {
     pub tongue_rng: ChaCha8Rng,
     /// And for barter, roads and those who lie in wait along them.
     pub trade_rng: ChaCha8Rng,
+    /// And for the lie of the land.
+    pub terrain_rng: ChaCha8Rng,
+    /// Founding lines that have met across a strait.
+    met_at_sea: Vec<(usize, usize)>,
     /// Where people met to barter this month, the stretches of road that were
     /// travelled, and who met whom on those journeys.
     pub markets: Vec<trade::Market>,
@@ -1169,7 +1198,12 @@ pub struct World {
 impl World {
     pub fn new(cfg: Config, seed: u64) -> Self {
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
-        let mut land = Land::new(cfg.grid.max(1), cfg.capacity, &mut rng);
+        let mut terrain_rng = ChaCha8Rng::seed_from_u64(seed ^ TERRAIN_STREAM);
+        let mut land = if cfg.terrain {
+            Land::with_terrain(cfg.grid.max(1), cfg.capacity, &mut rng, &mut terrain_rng)
+        } else {
+            Land::new(cfg.grid.max(1), cfg.capacity, &mut rng)
+        };
         if cfg.depletion {
             // Its own random numbers, so that the rest of the world starts out the same.
             land.stock_wild(&mut ChaCha8Rng::seed_from_u64(seed ^ WILD_STREAM));
@@ -1191,6 +1225,8 @@ impl World {
             caste_rng: ChaCha8Rng::seed_from_u64(seed ^ CASTE_STREAM),
             tongue_rng: ChaCha8Rng::seed_from_u64(seed ^ TONGUE_STREAM),
             trade_rng: ChaCha8Rng::seed_from_u64(seed ^ TRADE_STREAM),
+            terrain_rng,
+            met_at_sea: Vec::new(),
             markets: Vec::new(),
             recent_routes: Vec::new(),
             trade_contacts: Vec::new(),
@@ -1248,11 +1284,12 @@ impl World {
         // Each settles enough land around its first parcel to feed itself with
         // room to spare, taking turns so that none is boxed in by the order.
         let wanted = world.cfg.starting_population as f32 * 1.5;
+        let bare = Outfit { boats: false, warm: false, farms: false };
         loop {
             let mut claimed = false;
             for tribe in &mut founding {
                 if world.land.capacity_of(&tribe.cells) < wanted
-                    && let Some(&next) = world.land.open_frontier(&tribe.cells).first()
+                    && let Some(&next) = world.land.open_frontier(&tribe.cells, bare).first()
                 {
                     world.claim(tribe, next);
                     claimed = true;
@@ -1361,6 +1398,70 @@ impl World {
         shares.into_iter().map(|(line, blood)| (line / n.max(1.0), blood / n.max(1.0))).collect()
     }
 
+    /// The tribe with an id, wherever it is right now.
+    fn tribe_by_id(&self, id: u32) -> Option<&Tribe> {
+        std::iter::once(&self.tribe).chain(&self.tribes).find(|t| t.id == id)
+    }
+
+    /// Ids of tribes holding parcels next to `cells`, which tribe `own` holds or
+    /// uses; and those across a strait, if either side has boats to cross it.
+    pub fn neighbouring_tribes(&self, cells: &[usize], own: u32) -> Vec<u32> {
+        let mut ids = self.land.neighbouring_tribes(cells, own);
+        if !self.cfg.terrain {
+            return ids;
+        }
+        let mut over_sea: Vec<u32> = cells.iter().flat_map(|&c| &self.land.sea_links[c]).map(|&(c, _)| self.land.owner[c]).collect();
+        over_sea.sort_unstable();
+        over_sea.dedup();
+        over_sea.retain(|&o| o != NO_OWNER && o != own && !ids.contains(&o));
+        if over_sea.is_empty() {
+            return ids;
+        }
+        let sails = |id: u32| self.tribe_by_id(id).is_some_and(|t| tech::sails(self, t));
+        let ours = sails(own);
+        ids.extend(over_sea.into_iter().filter(|&o| ours || sails(o)));
+        ids.sort_unstable();
+        ids
+    }
+
+    /// Whether people of tribe `a` can get to tribe `b`: on foot, or in boats of
+    /// their own. Both go by their places in `tribes`.
+    pub(crate) fn can_reach(&self, a: usize, b: usize) -> bool {
+        self.land.joined(&self.tribes[a].cells, &self.tribes[b].cells) || tech::has_boats(self, a)
+    }
+
+    /// Whether either can get to the other.
+    pub(crate) fn in_touch(&self, a: usize, b: usize) -> bool {
+        self.can_reach(a, b) || tech::has_boats(self, b)
+    }
+
+    /// Note founding lines that meet across a strait for the first time, one of
+    /// them on an island and the other on the mainland.
+    fn note_landfall(&mut self) {
+        if !self.cfg.terrain {
+            return;
+        }
+        let mut met = Vec::new();
+        for t in self.landed().filter(|t| !t.cells.is_empty() && t.cells.iter().all(|&c| self.land.is_island(c))) {
+            for other in self.neighbouring_tribes(&t.cells, t.id) {
+                let mainland = self.tribe_by_id(other).is_some_and(|o| o.cells.iter().any(|&c| !self.land.is_island(c)));
+                let (Some(x), Some(y)) = (self.root_of(t.id), self.root_of(other)) else { continue };
+                let pair = (x.min(y), x.max(y));
+                if x != y && mainland && !self.met_at_sea.contains(&pair) && met.iter().all(|m: &(_, _, _)| m.2 != pair) {
+                    met.push((t.id, other, pair));
+                }
+            }
+        }
+        for (islanders, others, pair) in met {
+            self.met_at_sea.push(pair);
+            self.stats.terrain.first_contacts += 1;
+            let first = self.stats.terrain.first_contact_year.is_none();
+            self.stats.terrain.first_contact_year.get_or_insert(self.month / 12);
+            let text = format!("Boats crossed the strait, and the {} of the island and the {} met", people(islanders), people(others));
+            self.chronicle(ChronicleKind::Discovery, if first { 3 } else { 2 }, islanders, text);
+        }
+    }
+
     /// Note the first year two founding lines hold land side by side.
     fn note_contact(&mut self) {
         if self.first_contact.is_some() || self.founders.len() < 2 {
@@ -1370,7 +1471,6 @@ impl World {
         for t in &self.tribes {
             let root = self.root_of(t.id);
             if let Some(&other) = self
-                .land
                 .neighbouring_tribes(&t.cells, t.id)
                 .iter()
                 .find(|&&o| self.root_of(o) != root)
@@ -1768,6 +1868,7 @@ impl World {
         // Everyone is where they will be, and carriers may bring back a sickness.
         trade::month(self);
         urban::month(self);
+        urban::weather_mills(self);
         disease::disease_stage(self);
         let adults: Vec<f32> = self.population().filter(|s| s.is_adult()).map(|s| s.starvation).collect();
         let n = adults.len().max(1) as f32;
@@ -1817,7 +1918,8 @@ impl World {
         self.record_branch(&tribe, Some(parent_id));
         ancestors::share(self, parent_id, tribe.id);
         let near: Vec<usize> = parent.map(|p| self.tribes[p].cells.clone()).unwrap_or_default();
-        let open = self.land.open_land_near(&near, wanted);
+        let outfit = parent.map_or(tech::outfit(self, &tribe), |p| tech::outfit(self, &self.tribes[p]));
+        let open = self.land.open_land_near(&near, wanted, outfit);
         if open.len() == wanted {
             self.stats.migrations += 1;
         }
@@ -1857,6 +1959,9 @@ impl World {
             }
             let spoken = self.tribes[p].language.family;
             tongue::tell_revival(self, tribe.id, tribe.language.family, parent_id, spoken);
+        }
+        if !near.is_empty() && !tribe.cells.is_empty() && !self.land.joined(&near, &tribe.cells) {
+            self.stats.terrain.sea_crossings += 1;
         }
         tribe.territory = self.land.capacity_of(&tribe.cells);
         self.tribes.push(tribe);
@@ -1987,6 +2092,7 @@ impl World {
 
     pub(crate) fn record_year(&mut self) {
         self.note_contact();
+        self.note_landfall();
         self.borders.push(self.land.owner.clone());
         for t in 0..self.tribes.len() {
             let n = self.tribe_population(&self.tribes[t]).count() as u32;
@@ -2128,9 +2234,32 @@ impl World {
         let roads = self.land.road.iter().filter(|&&r| r >= land::ROAD).count() as u32;
         let bands = self.tribes.iter().filter(|t| t.hideout.is_some()).map(|t| self.tribe_population(t).count()).filter(|&n| n > 0);
         let (bandit_bands, bandits_pop) = bands.fold((0, 0), |(b, p), n| (b + 1, p + n as u32));
+        let (mut area_km2, mut density_km2) = (0.0, 0.0);
+        let (mut pop_island, mut pop_river, mut boat_adults, mut bridges, mut mills) = (0, 0, 0, 0, 0);
+        if self.cfg.terrain {
+            area_km2 = self.landed().map(|t| t.cells.len()).sum::<usize>() as f32 * self.land.parcel_km2();
+            density_km2 = if area_km2 > 0.0 { n as f32 / area_km2 } else { 0.0 };
+            for s in self.population() {
+                if s.camp != camp::NO_CAMP {
+                    pop_island += self.land.is_island(s.camp) as u32;
+                    pop_river += self.land.has_river(s.camp) as u32;
+                }
+                boat_adults += (s.is_adult() && tech::knows(s.knows, tech::Tech::Boats)) as u32;
+            }
+            // Each bridge is marked on the parcels at both of its ends.
+            bridges = self.land.bridge_edge.iter().map(|e| e.count_ones()).sum::<u32>() / 2;
+            mills = (0..self.land.len()).filter(|&c| urban::mill_runs(self, c)).count() as u32;
+        }
         self.stats.yearly.push(YearSnapshot {
             year: self.month / 12,
             population: n,
+            area_km2,
+            density_km2,
+            pop_island,
+            pop_river,
+            boat_adults,
+            bridges,
+            mills,
             herds,
             herded,
             milked,

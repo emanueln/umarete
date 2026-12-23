@@ -53,9 +53,10 @@ ended up with identical stats. Mendelian inheritance keeps variation alive.
 
 Everyone starts out as a hunter-gatherer; farming has to be invented (see Farming).
 
-The land is a `--grid` × `--grid` square of parcels. Each parcel has a
+The land is `--grid` × `--grid` parcels: hexes with terrain on them (see
+Terrain, hex map and rivers), or with `--no-terrain` plain squares. Each parcel has a
 **fertility** (smoothed noise, so good and poor land come in patches, normalised
-so the average parcel is 1) and each year a **weather** factor. Weather comes
+so the average parcel of land is 1) and each year a **weather** factor. Weather comes
 in regions about 4 parcels across: each year draws a regional anomaly of up to
 ±35% (a coarse random field, interpolated) plus ±10% local noise, and 40% of
 last year's anomaly carries over, so droughts can last several years. Nearby
@@ -75,6 +76,130 @@ Each founding tribe settles a fertile parcel and enough land around it to feed
   (a migration), or else carves a share of the parent's parcels in proportion to
   its numbers. Relations between the two start at neutral.
 - A tribe that dies out leaves its parcels open.
+
+## Terrain, hex map and rivers
+
+**The grid.** By default the map is `--grid` × `--grid` pointy-top hexes, odd
+rows shifted half a hex to the right (odd-r), 18 to a side if not given. It is
+96,000 m across, about the size of Cyprus, so a hex is `96,000 / grid` metres
+wide (`parcel_meters`; 5.3 km at 18) and covers `width² × 0.866` km² (about
+24.6). Each has six neighbours. Steps between parcels (`Land::distance`) are the
+shortest way over land (`land_dist`): the sea is out of reach, and so is
+anything on the far side of it. `hex_distance` is the count as the crow flies.
+`--no-terrain` gives the flat map of squares from before, 12 × 12 if `--grid` is
+not given, with no sea, rivers, mountains, boats or water mills.
+
+**Making a map** (`terrain.rs`) draws from its own random stream
+(`TERRAIN_STREAM`). The sea covers about 23% of the map. Of the land about 10%
+is mountain, 10% desert, 14% hills, 22.5% forest and the rest plains. A ridge
+with a pass or two of hills crosses the middle of the mainland, the desert lies
+in its rain shadow, and woods grow in clusters. A map 12 to 15 to a side has one
+island in a corner, and one of 16 or more has one or two, each of at least 16
+parcels, behind a strait one parcel wide and here and there two. Smaller maps
+have none. Up to 100 maps are tried for one with every share
+within 2.1 points, 9% to 17% of the land on a river, and no land cut off but the
+islands; maps under 12 take the first.
+
+**Capacity.** `--capacity` is shared over the land alone: the sea has no
+fertility, wild food or grass. Riverbanks are 1.1x as fertile, before fertility
+is normalised to average 1 over the land. Wild food is rescaled too, so the kind
+of ground moves it around without changing the map's total. Crops and pasture
+are not rescaled.
+
+| Ground | Wild food: big game / small game and fish / plants | Crops | Pasture: goats / cattle | Step | Defence |
+| --- | --- | --- | --- | --- | --- |
+| plains | 1 / 1 / 1 | 1.15 | 1.2 / 1.2 | 1 | 1 |
+| forest | 1.35 / 1 / 1.3 | 0.85 | 1 / 1 | 1 | 1 |
+| hills | 1.1 / 1 / 0.85 | 0.75 | 1.2 / 1.2 | 1.2 | 1.15 |
+| mountain | 0.85 / 0.85 / 0.4 | 0.2 | 1.1 / 1.1 | 1.8 | 1.3 |
+| desert | 0.45 / 0.45 / 0.3 | 0.25 (0.85 on a river) | 1.3 / 0.5 | 1.6 | 1 |
+| sea | none | none | none | 1.2, in boats only | |
+
+The wild food figures are multipliers on the parcel's mix before rescaling.
+Small game and fish are 1.4x as plentiful on a coast, or else 1.35x on a river.
+Wild grain is 1.4x as likely to rank among the quarter of land parcels that have
+it on a river, or else 1.2x on the plains. Grass in the mountains swings ±90%
+with the seasons.
+
+**Farming** is more intensive than on squares. A plot takes the place of a
+quarter as much wild food (`HEX_PER_PLOT`: 0.0625 people, not 0.25) and yields
+1.3x as much (`HEX_HARVEST`). Up to 75% of a plains hex can be cleared, and of a
+forest, hills or desert hex on a river; elsewhere 60%.
+
+**Rivers** run along the edges between hexes, not through them (`river_edge`),
+from the hills or mountains down to the sea: one on the mainland, or with a 75%
+chance two on a map of 16 or more. A parcel with a river on any side is a
+riverbank:
+
+- it is 1.1x as fertile, and its crops yield another 1.45x (a desert there
+  counts as 0.85 first);
+- it has more fish (above), and only 85% of the waste left there stays;
+- a step along the bank costs at most 0.65, or 0.55 with boats, and a load loses
+  0.75x as much;
+- wading across adds 0.45 to a step and makes a load lose 1.25x as much;
+- defenders are 1.25x as strong (`RIVER_LINE`) if every shortest way to them
+  ends by wading. A bridge or a way round by dry land or sea takes this away.
+
+**Bridges** (`bridge_edge`) need trade to be on. Each month a tribe with a grown
+member who knows fortifications, or with a mason, looks for the busiest river
+edge by its land that has at least a track on one bank and no bridge on either
+(two tracks before one), among those for which three fit, unstarved adults are
+camped within 2 steps. They build it with a 6% chance (9% with a mason), at 0.2 months of food each. A step over a
+bridge costs at most 0.85 and loses the usual amount. A bridge on land nobody
+owns, with little wear on both banks (under 0.05), falls with a chance of 1 in
+60 a month, half that if a tribe with a mason holds land beside it.
+
+**Water mills** take the advanced technique of the same name (see Technology),
+so `--no-advanced-tech` or `--no-camps` leaves them out. Someone camped on a
+riverbank whose tribe knows how gives up to 30% of their free time to the mill
+there, if they are fed well enough to train and are not a specialist, bound or
+an outcast. It takes 8 work-months (fewer with a mason), at the same food cost
+per month as training. A finished mill takes 0.05 of a month to keep up. It
+stops as soon as a month passes without that, and loses 0.008 a month (half on
+land of a tribe with a mason) until seen to; below 0.25, finishing it again
+counts as building a new one. A household camped by a working mill needs 0.75x
+the labour for its plots and gets 1.2x the grain.
+
+**Boats** are a technique that only exists on a terrain map. A tribe **sails**
+when at least 2 of its adults, and at least 15% of them, know it. With boats,
+people cross 1 or 2 parcels of sea from coast to coast (`sea_links`), to another
+landmass or a long way round: they claim land there (rated 0.8x), trade, raid,
+fight and intermarry, and camps count the way over water if it is shorter. No
+way by boat, for goods or for camps (`boat_distance`), crosses more than 2
+parcels of sea in a row. Tribes facing each other across a strait are neighbours
+if either sails. Trade, attacks and claims need boats of one's own; tribute owed
+over the sea waits for them. But either side's boats ferry people: when one
+sails, migrants, brides, exiles and specialists cross to or from the other. A
+war party also needs boats if there is sea between the camp its leader sets out
+from and where it strikes, whatever other land the tribe holds. In a tribe
+without boats nobody moves camp over the water to follow a patron, spouse, holder
+or parent, except a child with its mother, or someone ferried to a tribe that
+has no land on their side. Sickness passes between gift partners in tribes on
+opposite shores only while one of the two sails. When an island people and the
+mainland are first in touch this way, the annals record that the founding lines
+have met.
+
+**The mountains are cold.** Someone camped there with no garment eats 1.18x as
+much (`MOUNTAIN_COLD`). Unless 40% of a tribe's adults are clothed, mountain
+ground looks a quarter as good to it for claims and camps. A tribe also weighs
+how good new ground is for crops once those with fields to their name number at
+least 20% of its adults.
+
+**High ground.** Defenders fight 1.15x as well in the hills and 1.3x in the
+mountains, on top of home advantage, palisades and any river line. In a fight
+for one parcel it is that parcel's ground that counts. Those caught
+in an ambush get no such help.
+
+**Founding.** Tribes never start on sea or mountain, and in a desert only by a
+river. They take good ground far apart, and with three or more tribes one starts
+on an island that has at least 16 parcels, if there is one.
+
+`World::stats.terrain` counts journeys, attacks, claims, settling bands and
+freed peoples that went over the sea, first contacts and the year of the first,
+person-months of mountain cold, and bridges and mills built. The report has a
+**Terrain** section (the living by the ground they camp on, with its area,
+density and ways of life, riverbanks and islands besides) and a summary line with
+the map's size and these counts, and the bridges standing and mills working.
 
 ## Wild food that runs out
 
@@ -125,7 +250,7 @@ belongs to one: children camp with whoever raises them, wives with their
 husbands, and a newcomer with their patron, parents or the chief.
 
 **Foraging**: people live off the ground around their own camp. A parcel is
-about 8 km across, so gatherers and trappers work mostly the one they camp on
+about 5 km across (8 km with `--no-terrain`), so gatherers and trappers work mostly the one they camp on
 (a parcel 1 step out draws them 0.3 times as much, 2 steps 0.05 times, further
 not at all), while hunters stay out overnight and range up to 3 steps (0.7, 0.4
 and 0.2 times). The ground around a camp is soon picked over, and camps near each other
@@ -394,7 +519,9 @@ leaves only fighting to practice. Skill draws no random numbers of its own.
 A household that knows **cultivation** may clear plots on its tribe's land. An
 average plot costs the wild food of 0.25 people. Sown with wild seed it feeds 0.3 in
 an average year; with the best seed, 1.2.
-Up to 60% of a parcel can be cleared. Crops need good soil and good weather more
+Up to 60% of a parcel can be cleared. (On a terrain map plots, yields, the
+cleared share and the effect of the ground differ, and a water mill helps: see
+Terrain, hex map and rivers.) Crops need good soil and good weather more
 than wild food does: yield goes by fertility to the power 1.5, and a dry year
 cuts crops 1.5 times as deep.
 
@@ -497,6 +624,9 @@ goats and sheep.
 | --- | --- | --- | --- | --- | --- |
 | goats and sheep | 0.5 | 0.016 | 3% | 1 | 0.7% |
 | cattle | 4 | 0.06 | 1.8% | 6 | 2.8% |
+
+**Ground**: on a terrain map the kind of ground also changes the pasture (see
+Terrain, hex map and rivers).
 
 **Pasture**: an average parcel has grass for 90 goats per person its wild food
 feeds, less in a dry year and none on cleared plots. Cattle
@@ -966,7 +1096,9 @@ a fighter at the edge of starvation has half their strength, so a starving
 tribe is more desperate to raid but worse at it. Losers lose about 12% of
 their fighters and winners about 4%, depending on how fiercely both sides fight
 (see Customs). Comrades in a warband fight harder together, and battle leaves
-experience and glory (see Warbands).
+experience and glory (see Warbands). On a terrain map, hills, mountains and
+rivers help defenders, and attacks over the sea need boats (see Terrain, hex map
+and rivers).
 
 **Marriage across tribes**: neighbours that aren't too hostile exchange spouses
 now and then, if the pair would choose each other anyway. Either spouse may move.
@@ -1103,9 +1235,10 @@ tribes only raid, take land and conquer.
 A world starts with one to four founding tribes (`--tribes`, four by default) of
 20 young adults each (`--population`). Each has its own language family and its
 own random customs; their genes are random draws from the same pool, so tribes
-differ a little by chance. They start in the corners (two in opposite ones), each
-on the best parcel there. On the default 12×12 map they meet after about ten
-years.
+differ a little by chance. On a terrain map they start on good ground far apart
+(see Terrain, hex map and rivers). With `--no-terrain` they start in the corners
+(two in opposite ones), each on the best parcel there, and on its default 12×12
+map they meet after about ten years.
 
 `--farming-tribes N` makes the first N founding tribes farmers from the start,
 capped at `--tribes`; `--no-farming` turns it off. Their people know grinding
@@ -1252,10 +1385,11 @@ wives nor his limit on them (see Bondage).
 
 ## Technology
 
-Techniques are known by individuals, not tribes. There are 26: nine at
+Techniques are known by individuals, not tribes. There are 28: nine at
 the hunter-gatherer level, two that make farming possible, animal husbandry, three heavy war
 crafts built over months of free time, camp fortifications, writing,
-sanitation and eight advanced techniques that build on these.
+sanitation, boats and nine advanced techniques that build on these. Boats and
+the water mill exist only on a terrain map.
 
 Knowing a technique is the skill to make and use its products, not the thing
 itself. The spear-thrower, bow, nets, grinding stone and sewn clothing must
@@ -1297,6 +1431,8 @@ from the land itself.
 | calendar | writing, granaries | Learned craft. A household's fields yield 10% more (one grown keeper in the tribe serves every household); fresh rites bind a tribe 25% more if one of its adults knows it |
 | physic | herbal medicine, writing | Learned craft. In a physician's care the danger of a sickness is x0.55 instead of x0.75, before the healer's skill. Physicians are chosen over other healers |
 | ironworking | bronze weapon, controlled fire | Learned craft. Iron weapons, heavy war gear (5.0 months free time, 1.9 food): +75% combat power while held, by anyone. Those who know it craft and do heavy work 25% faster; with one grown ironworker in the tribe every household can clear 3 new plots a year instead of 2 |
+| boats | | Crosses straits of 1 or 2 parcels once enough of the tribe knows it, and goes faster along rivers. Worked out only on a coast (3x as likely) or by a river (see Terrain, hex map and rivers) |
+| water mill | wheel, grinding stone | Advanced, not a learned craft; 1.5x as likely to be worked out by someone camped on a river. A mill built on a riverbank saves field labour and adds grain (see Terrain, hex map and rivers) |
 
 An **iron weapon** replaces a bronze one: nobody gets the bonus of both, and
 someone who holds iron, or can get it, no longer has bronze made. Anyone can
@@ -2854,6 +2990,9 @@ and what things are worth. Nothing moves by itself: someone walks over and walks
 back, the path wears into a road, and camps on roads become places to meet.
 Trade needs camps (`--no-trade` or `--no-camps` turns it off), and outcast bands
 take no part in barter. It draws from its own random stream (`World::trade_rng`).
+On a terrain map the ground, rivers, bridges and boats change what a step costs
+and what is lost on it; the figures below are for flat, dry ground (see Terrain,
+hex map and rivers).
 
 **Stalls.** A camp's buying power is one person's spare food, the largest there
 and at least 1: grain beyond what their table needs until the next harvest and
@@ -2938,7 +3077,10 @@ escorted, and sickness carried.
 The report gives each tribe the markets on its land and the road and track
 parcels across it, and sums up trade over the run. `--csv` adds, for every
 year, `markets` (that month's), `roads` (parcels at 0.5 wear or more) and
-`trade_trips` (so far), all 0 with trade off.
+`trade_trips` (so far), all 0 with trade off. For terrain it adds `area_km2`
+(held by tribes), `density_km2`, `pop_island`, `pop_river`, `boat_adults`,
+`bridges` and `mills` (standing and working), all 0 with `--no-terrain`. The
+report's technique table lists boats and water mills only on a terrain map.
 
 ## Bandits and highwaymen
 
@@ -3042,7 +3184,8 @@ typeface comes from the web, and it reads fine without. It has:
 - **the peoples through time**: everyone alive, by tribe, in the colour of the
   founding tribe they descend from, with daughter tribes beside their parents;
 - **the land** in any year: who held which parcel, how many they were and who led
-  them. Drag along the chart, use the slider, or let it play;
+  them (on a terrain map, hexes with their biomes and rivers, and a scale bar;
+  otherwise squares). Drag along the chart, use the slider, or let it play;
 - **the annals**, in chapters. *Turning points* are what shaped the world: tribes
   founded, conquered and ended, first inventions, feuds, long reigns. *Tribal
   affairs* adds successions, raids and revenge, and *everything* adds the rest.
@@ -3061,7 +3204,9 @@ tribes by id (`{p12}`, `{t3}`), so two people of the same name are never mixed u
 `target/live.html`, that needs no server. The world runs in a worker so that it
 never holds up drawing. After each step the page asks for a view of the world as
 JSON (`live.rs`) and draws it (`live.html`): borders, camps, fields, herds, the
-peoples and the annals. A warband is drawn as a crimson pennant beside its
+peoples and the annals. On a terrain map the parcels are hexes with their biomes,
+rivers, bridges and water mills, over a scale bar; otherwise they are a grid of
+squares. A warband is drawn as a crimson pennant beside its
 captain's camp, gold-tipped when the captain is chief, and a tribe's panel lists
 its warbands: who leads each, how many, their cohesion, raids and battles won. A
 tribe's panel also has a **Bondage** row: its slaves, the concubines among them,

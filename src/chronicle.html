@@ -148,6 +148,33 @@ function map(){const g=grids[Y-1];if(!g)return;let o='',l='';const at=new Map;
   if(best)l+=`<text x="${best.x}" y="${best.y+.68}">${esc(n)}</text>`}
  $('map').innerHTML=o+l}
 $('map').onclick=e=>{const t=e.target.dataset.t;if(t)location.hash='t-'+t};
+/*HEX*/
+// A map of hexes: pointy side up, odd rows half a hex to the right, and side i of
+// a hex runs from corner i to the next, numbered as in land.rs.
+if(D.hex){const R=1/Math.sqrt(3),ROW=Math.sqrt(3)/2,N=S*S,WIDE=S+.5,TALL=(S-1)*ROW+2*R,km=D.parcel_meters/1000;
+ const EVEN=[[0,-1],[1,0],[0,1],[-1,1],[-1,0],[-1,-1]],ODD=[[1,-1],[1,0],[1,1],[0,1],[-1,0],[0,-1]];
+ const across=(c,i)=>{const r=c/S|0,[dx,dy]=(r%2?ODD:EVEN)[i],x=c%S+dx,y=r+dy;return x>=0&&y>=0&&x<S&&y<S?y*S+x:-1};
+ const mid=c=>{const r=c/S|0;return [c%S+.5+.5*(r%2),R+r*ROW]},CORNERS=[[0,-R],[.5,-R/2],[.5,R/2],[0,R],[-.5,R/2],[-.5,-R/2]];
+ const corners=c=>{const [x,y]=mid(c);return CORNERS.map(([a,b])=>[+(x+a).toFixed(3),+(y+b).toFixed(3)])},edge=(c,i)=>{const p=corners(c);return `M${p[i]}L${p[(i+1)%6]}`};
+ const BIOME=['#b9c27c','#5c8752','#a89762','#8c8a86','#ddc58a','#3f6f9f'];
+ const ground=Array.from({length:N},(_,c)=>{const t=D.terrain[c],fill=t?BIOME[t]:`color-mix(in oklab,#8fae58 ${Math.round(100*D.fertility[c]/fmax)}%,#d5c690)`;return `<polygon points="${corners(c).join(' ')}" fill="${fill}" stroke="${fill}" stroke-width=".03"/>`}).join('');
+ let rivers='';D.rivers.forEach((m,c)=>{for(let i=0;i<6;i++)if(m>>i&1&&!(across(c,i)>=0&&across(c,i)<c))rivers+=edge(c,i)});
+ const line=(d,col,w)=>`<path d="${d}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" pointer-events="none"/>`;
+ // Two equal lengths, a round number of kilometres, at most a quarter of the map.
+ let far=1;{const most=WIDE*km/8;for(let p=1;p<=most;p*=10)for(const k of [1,2,5])if(k*p<=most)far=k*p}
+ const bar=()=>{const w=far/km,y=TALL+.35,say=(x,s)=>`<text x="${x}" y="${y+.85}" style="fill:var(--ink)">${s}</text>`;
+  return [0,1].map(i=>`<rect x="${.5+i*w}" y="${y}" width="${w}" height=".2" style="fill:var(${i?'--bg':'--ink'});stroke:var(--ink);stroke-width:.04"/>`).join('')+say(.5,0)+say(.5+w,far)+say(.5+2*w,`${2*far} km`)};
+ $('map').setAttribute('viewBox',`-.05 -.05 ${WIDE+.1} ${TALL+1.45}`);
+ map=()=>{const g=grids[Y-1];if(!g)return;let o='',borders='',names='';const at=new Map;
+  g.forEach((t,c)=>{if(t<0||D.terrain[c]===5)return;o+=`<polygon data-t="${t}" points="${corners(c).join(' ')}" fill="${T.get(t).c}" fill-opacity="${picked==null?.6:picked===t?.85:.2}"/>`;
+   (at.get(t)||at.set(t,[]).get(t)).push(c);
+   for(let i=0;i<6;i++){const n=across(c,i);if(n<0||g[n]!==t&&(g[n]<0||n>c))borders+=edge(c,i)}});
+  // Name a people across its longest run of land that the word fits on.
+  for(const [t,cells] of at){const n=T.get(t).name,need=n.length*.235+.2,own=new Set(cells),mean=cells.reduce((s,c)=>s+(c/S|0),0)/cells.length;let best=null;
+   for(const c of cells){const x=c%S;if(x&&own.has(c-1))continue;let e=x;while(e<S&&own.has(c-x+e))e++;const score=e-x-Math.abs((c/S|0)-mean)*.3;if(e-x>=need&&(!best||score>best.score))best={score,x:(mid(c)[0]+mid(c-x+e-1)[0])/2,y:mid(c)[1]+.18}}
+   if(best)names+=`<text x="${best.x}" y="${best.y}" style="paint-order:stroke;stroke:#fff;stroke-width:.14px;fill:#17191c">${esc(n)}</text>`}
+  $('map').innerHTML=ground+o+line(rivers,'#3c7eb8',.17)+line(borders,'#23211b',.08)+names+bar()}}
+/*END HEX*/
 function go(y){Y=y;cursor();map();$('year').value=y;$('year').setAttribute('aria-valuetext','Year '+y);$('when').textContent=`The land in year ${y}`;
  const here=D.tribes.map(t=>[t,popAt(t,y)]).filter(a=>a[1]>0).sort((a,b)=>b[1]-a[1]),m=Math.max(1,here[0]?.[1]||1);
  $('count').textContent=here.length?`${some(total(y),'person','people')} in ${some(here.length,'people','peoples')}`:'Nobody';

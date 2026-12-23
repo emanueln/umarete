@@ -17,7 +17,7 @@ use crate::farm;
 use crate::food::{self, FOOD_PER_CAPACITY};
 use crate::genes::Trait;
 use crate::guard;
-use crate::land::Land;
+use crate::land::{Land, Terrain};
 use crate::marriage;
 use crate::sim::{Sim, SimId};
 use crate::specialists;
@@ -57,6 +57,17 @@ const EFFORT: f32 = 3.0;
 /// Share of parcels where wild grain grows, and of the plant food there.
 const GRAIN_PARCELS: f32 = 0.25;
 const GRAIN_SHARE: f32 = 0.5;
+/// How much of each source some kinds of ground have, next to the plains, and
+/// how much more small game and fish there are on a river or a coast.
+const FOREST: [f32; SOURCES] = [1.35, 1.0, 1.3];
+const HILLS: [f32; SOURCES] = [1.1, 1.0, 0.85];
+const MOUNTAIN: [f32; SOURCES] = [0.85, 0.85, 0.4];
+const DESERT: [f32; SOURCES] = [0.45, 0.45, 0.3];
+const FISH: f32 = 1.4;
+const RIVER_FISH: f32 = 1.35;
+/// How much likelier wild grain is to grow on a river and on the plains than elsewhere.
+const RIVER_GRAIN: f32 = 1.4;
+const PLAINS_GRAIN: f32 = 1.2;
 /// Months of the local year in which wild grain is ripe.
 const GRAIN_RIPE: std::ops::Range<u32> = 4..7;
 /// Months a controlled burn keeps feeding the regrowth pulse.
@@ -85,25 +96,68 @@ pub struct Wild {
     pub picked: Vec<[f32; SOURCES]>,
     /// Share of the plant food that is wild grain, which keeps.
     pub grain: Vec<f32>,
+    /// How much wild food the kind of ground gives next to what its fertility
+    /// says, 1 on average over a map; and 1 everywhere where terrain is off.
+    pub lush: Vec<f32>,
+}
+
+/// How much of each source a parcel has for the kind of ground it is.
+fn habitat(land: &Land, c: usize) -> [f32; SOURCES] {
+    if !land.hex {
+        return [1.0; SOURCES];
+    }
+    let mut has = match land.terrain[c] {
+        Terrain::Plains => [1.0; SOURCES],
+        Terrain::Forest => FOREST,
+        Terrain::Hills => HILLS,
+        Terrain::Mountain => MOUNTAIN,
+        Terrain::Desert => DESERT,
+        Terrain::Sea => return [0.0; SOURCES],
+    };
+    if land.is_coastal(c) {
+        has[SMALL] *= FISH;
+    } else if land.has_river(c) {
+        has[SMALL] *= RIVER_FISH;
+    }
+    has
 }
 
 impl Wild {
-    /// Untouched land. `noise` gives values around 1 that vary smoothly.
-    pub fn new(parcels: usize, rng: &mut impl Rng, noise: impl Fn(f32, &mut dyn rand::RngCore) -> Vec<f32>) -> Self {
-        let vary: [Vec<f32>; SOURCES] = std::array::from_fn(|_| noise(MIX_SPREAD, rng));
-        let mix = (0..parcels)
+    /// Untouched land.
+    pub fn new(land: &Land, rng: &mut impl Rng) -> Self {
+        let parcels = land.len();
+        let vary: [Vec<f32>; SOURCES] = std::array::from_fn(|_| land.smooth_noise(MIX_SPREAD, rng));
+        let (mix, mut lush): (Vec<[f32; SOURCES]>, Vec<f32>) = (0..parcels)
             .map(|c| {
-                let raw: [f32; SOURCES] = std::array::from_fn(|k| SHARE[k] * vary[k][c]);
+                let (usual, habitat): ([f32; SOURCES], _) = (std::array::from_fn(|k| SHARE[k] * vary[k][c]), habitat(land, c));
+                let raw: [f32; SOURCES] = std::array::from_fn(|k| usual[k] * habitat[k]);
                 let total: f32 = raw.iter().sum();
-                raw.map(|x| x / total)
+                if total > 0.0 { (raw.map(|x| x / total), total / usual.iter().sum::<f32>()) } else { ([0.0; SOURCES], 0.0) }
             })
-            .collect();
-        let stands = noise(1.0, rng);
-        let mut sorted = stands.clone();
+            .unzip();
+        if land.hex {
+            // The whole map feeds as many as it would without all this.
+            let all: f32 = lush.iter().zip(land.fertility.iter()).map(|(l, f)| l * f).sum();
+            let scale = land.fertility.iter().sum::<f32>() / all.max(1e-6);
+            lush.iter_mut().for_each(|l| *l *= scale);
+        }
+        let mut stands = land.smooth_noise(1.0, rng);
+        if land.hex {
+            for (c, x) in stands.iter_mut().enumerate() {
+                *x *= match land.terrain[c] {
+                    _ if land.has_river(c) => RIVER_GRAIN,
+                    Terrain::Plains => PLAINS_GRAIN,
+                    Terrain::Sea => 0.0,
+                    _ => 1.0,
+                };
+            }
+        }
+        let mut sorted: Vec<f32> = (0..parcels).filter(|&c| !land.is_sea(c)).map(|c| stands[c]).collect();
         sorted.sort_by(|a, b| b.total_cmp(a));
-        let bar = sorted[((parcels as f32 * GRAIN_PARCELS) as usize).min(parcels - 1)];
+        let bar = sorted[((sorted.len() as f32 * GRAIN_PARCELS) as usize).min(sorted.len() - 1)];
         let grain = stands.iter().map(|&x| if x > bar { GRAIN_SHARE } else { 0.0 }).collect();
-        Wild { mix, stock: vec![[1.0; SOURCES]; parcels], picked: vec![[0.0; SOURCES]; parcels], grain }
+        let stock = (0..parcels).map(|c| if land.is_sea(c) { [0.0; SOURCES] } else { [1.0; SOURCES] }).collect();
+        Wild { mix, stock, picked: vec![[0.0; SOURCES]; parcels], grain, lush }
     }
 
     /// Share of what a parcel's wild food could sustain that it still can.
@@ -143,11 +197,15 @@ pub fn regrow(land: &mut Land) {
     let Some(mut wild) = land.wild.take() else { return };
     let before = wild.stock.clone();
     for (c, stock) in wild.stock.iter_mut().enumerate() {
+        if land.is_sea(c) {
+            continue;
+        }
         let around = land.neighbours(c);
+        let around = || around.iter().filter(|&&n| !land.is_sea(n));
         let burned = land.burned.get(c).copied().unwrap_or(0) > 0;
         for k in 0..SOURCES {
             let s = before[c][k];
-            let next_door = around.iter().map(|&n| before[n][k]).sum::<f32>() / around.len().max(1) as f32;
+            let next_door = around().map(|&n| before[n][k]).sum::<f32>() / around().count().max(1) as f32;
             let growth = if burned { REGROWTH[k] * BURN_REGROWTH[k] } else { REGROWTH[k] };
             let wandering = if burned && k == BIG { WANDERING * BURN_WANDERING } else { WANDERING };
             stock[k] = (s + growth * s * (land.uncrowded(c, k) - s) + wandering * (next_door - s)).clamp(0.0, 1.0);
@@ -258,7 +316,7 @@ pub fn burn_stage(world: &mut World) {
         world.chronicle(crate::world::ChronicleKind::Discovery, 1, tribe_id, text);
     }
     if world.rng.gen_bool(ESCAPE_CHANCE) {
-        let around = world.land.neighbours(cell);
+        let around: Vec<usize> = world.land.neighbours(cell).into_iter().filter(|&n| !world.land.is_sea(n)).collect();
         if let Some(&next) = around.choose(&mut world.rng) && apply_burn(&mut world.land, next) {
             world.stats.fires_escaped += 1;
             let (owner, mine) = (world.land.owner[next], world.tribe.id);

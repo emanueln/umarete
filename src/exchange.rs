@@ -120,6 +120,8 @@ pub fn exchange_stage(world: &mut World) {
     let n = world.tribes.len();
     let gaps: Vec<f32> = (0..n * n).map(|i| world.land.gap(&world.tribes[i / n].cells, &world.tribes[i % n].cells)).collect();
     let distance = |a: usize, b: usize| gaps[a * n + b];
+    // Those with sea between them only meet if one of them can cross it.
+    let cut_off: Vec<bool> = (0..n * n).map(|i| world.cfg.terrain && i / n != i % n && !world.in_touch(i / n, i % n)).collect();
 
     // New partnerships: two adults of tribes within reach meet, more often
     // the closer the tribes are, and each agrees as far as they are generous.
@@ -127,7 +129,7 @@ pub fn exchange_stage(world: &mut World) {
         let my_id = world.tribes[a].id;
         for b in a + 1..world.tribes.len() {
             let d = distance(a, b);
-            if d > MAX_REACH {
+            if d > MAX_REACH || cut_off[a * n + b] {
                 continue;
             }
             let their_id = world.tribes[b].id;
@@ -183,7 +185,7 @@ pub fn exchange_stage(world: &mut World) {
                     unlink(world, id, p);
                     continue;
                 }
-                if theirs == NO_TRIBE || theirs as usize == t {
+                if theirs == NO_TRIBE || theirs as usize == t || cut_off[t * n + theirs as usize] {
                     continue;
                 }
                 let spare = (-partner.starvation).max(0.0);
@@ -283,7 +285,7 @@ mod tests {
         // A hungry one and their partner abroad, who is sworn off the road:
         // what was given, and whether the partner got the credit.
         let fed = |others_fit: bool| {
-            let cfg = Config { grid: 4, founding_tribes: 1, starting_population: 4, years: 0, ..Config::default() };
+            let cfg = Config { grid: 4, founding_tribes: 1, starting_population: 4, years: 0, ..Config::flat() };
             let mut w = World::new(cfg, 3);
             let mut other = Tribe::new(1, ElectionMethod::Tournament);
             other.members = w.tribes[0].members.split_off(2);

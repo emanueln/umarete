@@ -21,13 +21,14 @@ use crate::skills;
 use crate::camp;
 use crate::culture;
 use crate::genes::Trait;
+use crate::land::Outfit;
 use crate::marriage;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
 use crate::specialists;
 use crate::urban;
 use crate::wild;
-use crate::world::World;
+use crate::world::{Tribe, World};
 use crate::writing;
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -60,6 +61,10 @@ pub enum Tech {
     Calendar,
     Physic,
     Ironworking,
+    /// Boats that cross a strait (see `land`). Only where there is terrain.
+    Boats,
+    /// Wheels that a river turns, to grind the grain. Only where there is terrain.
+    WaterMill,
 }
 
 /// A physical thing made with a craft, held and used one at a time.
@@ -241,7 +246,7 @@ pub fn warmth(goods: &[u8; Artifact::COUNT]) -> f32 {
 pub type Knowledge = u32;
 
 impl Tech {
-    pub const COUNT: usize = 26;
+    pub const COUNT: usize = 28;
     pub const ALL: [Tech; Tech::COUNT] = [
         Tech::Cordage,
         Tech::SpearThrower,
@@ -269,6 +274,8 @@ impl Tech {
         Tech::Calendar,
         Tech::Physic,
         Tech::Ironworking,
+        Tech::Boats,
+        Tech::WaterMill,
     ];
 
     pub fn name(self) -> &'static str {
@@ -299,6 +306,8 @@ impl Tech {
             Tech::Calendar => "calendar",
             Tech::Physic => "physic",
             Tech::Ironworking => "ironworking",
+            Tech::Boats => "boats",
+            Tech::WaterMill => "water mill",
         }
     }
 
@@ -325,6 +334,7 @@ impl Tech {
             Tech::Calendar => &[Tech::Writing, Tech::Granary],
             Tech::Physic => &[Tech::Herbalism, Tech::Writing],
             Tech::Ironworking => &[Tech::BronzeWeapon, Tech::Fire],
+            Tech::WaterMill => &[Tech::Wheel, Tech::GrindingStone],
             _ => &[],
         }
     }
@@ -340,12 +350,12 @@ impl Tech {
             Tech::Smoking | Tech::Fire => 4.0,
             Tech::Herbalism | Tech::GrindingStone | Tech::Clothing => 3.0,
             Tech::SpearThrower | Tech::Granary => 2.0,
-            Tech::Nets | Tech::Shield => 1.5,
+            Tech::Nets | Tech::Shield | Tech::Boats => 1.5,
             Tech::Pottery => 1.2,
             Tech::Bow | Tech::Fortification => 1.0,
             Tech::Sanitation | Tech::Irrigation | Tech::Wheel | Tech::Masonry => 0.8,
             Tech::Writing => 0.7,
-            Tech::Plow | Tech::Calendar | Tech::Physic => 0.6,
+            Tech::Plow | Tech::Calendar | Tech::Physic | Tech::WaterMill => 0.6,
             Tech::Cultivation | Tech::Husbandry | Tech::Armor => 0.5,
             Tech::Ironworking => 0.4,
             Tech::BronzeWeapon => 0.15,
@@ -362,8 +372,14 @@ impl Tech {
     pub fn is_advanced(self) -> bool {
         matches!(
             self,
-            Tech::Pottery | Tech::Irrigation | Tech::Plow | Tech::Masonry | Tech::Wheel | Tech::Calendar | Tech::Physic | Tech::Ironworking
+            Tech::Pottery | Tech::Irrigation | Tech::Plow | Tech::Masonry | Tech::Wheel | Tech::Calendar | Tech::Physic | Tech::Ironworking | Tech::WaterMill
         )
+    }
+
+    /// Whether this can be worked out in such a world only if it has terrain: there
+    /// is no water on a map of plain squares.
+    pub fn needs_water(self) -> bool {
+        matches!(self, Tech::Boats | Tech::WaterMill)
     }
 
     /// Whether this is a craft of the few, which takes years at a master's side:
@@ -534,6 +550,20 @@ pub const MASON_DECAY: f32 = 0.5;
 pub const CART_LOSS: f32 = 0.5;
 /// How much faster people make things with iron tools.
 const IRON_TOOLS: f32 = 1.25;
+
+/// How much likelier boats are to be worked out on a coast than on a river. Away
+/// from both nobody ever does.
+const COASTAL: f64 = 3.0;
+/// How much likelier those who live by a river are to work out a water mill.
+const BY_THE_RIVER: f64 = 1.5;
+/// Fewest grown-ups who know boats, and share of them all, for a tribe to cross
+/// the sea.
+const CREW: usize = 2;
+const SAILORS: f32 = 0.15;
+/// Share of the grown-ups in warm clothes with which a tribe takes to the mountains.
+const DRESSED: f32 = 0.4;
+/// And of those with fields to their name from which it looks for land to farm.
+const TILLING: f32 = 0.2;
 
 /// Who taught whom, for the stats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -852,6 +882,74 @@ fn invention_chance(mind: f64, t: Tech) -> f64 {
     (INVENT_CHANCE * t.ease() * (2.0 * mind).powi(2)).min(1.0)
 }
 
+/// How much likelier people of the active tribe who camp somewhere are to work out
+/// boats: most on a coast, and not at all away from any water. Those without a camp
+/// know the water if there is any on their land.
+pub(crate) fn on_the_water(world: &World, camp: usize) -> f64 {
+    let wet = |c: usize| world.land.is_coastal(c) || world.land.has_river(c);
+    if camp >= world.land.len() {
+        world.tribe.cells.iter().any(|&c| wet(c)) as u32 as f64
+    } else if world.land.is_coastal(camp) {
+        COASTAL
+    } else {
+        wet(camp) as u32 as f64
+    }
+}
+
+/// How much likelier someone is to work a technique out for where they camp.
+fn suited(world: &World, id: SimId, t: Tech) -> f64 {
+    let camp = world.sim(id).camp;
+    match t {
+        Tech::Boats => on_the_water(world, camp),
+        Tech::WaterMill if camp < world.land.len() && world.land.has_river(camp) => BY_THE_RIVER,
+        _ => 1.0,
+    }
+}
+
+/// Whether a tribe has the hands to build boats and sail them across a strait:
+/// two or more of its grown-ups, and enough of them all, know how.
+pub fn sails(world: &World, tribe: &Tribe) -> bool {
+    if !world.cfg.terrain {
+        return false;
+    }
+    let (mut adults, mut sailors) = (0, 0);
+    for s in world.tribe_population(tribe).filter(|s| s.is_adult()) {
+        adults += 1;
+        sailors += knows(s.knows, Tech::Boats) as usize;
+    }
+    sailors >= CREW && sailors as f32 >= SAILORS * adults as f32
+}
+
+/// The same for the tribe at a place in `World::tribes`.
+pub fn has_boats(world: &World, tribe_idx: usize) -> bool {
+    sails(world, &world.tribes[tribe_idx])
+}
+
+/// Whether enough of a tribe's grown-ups have warm clothes for the mountains.
+pub fn dressed_warmly(world: &World, tribe: &Tribe) -> bool {
+    if !world.cfg.terrain {
+        return true;
+    }
+    let (mut adults, mut dressed) = (0, 0);
+    for s in world.tribe_population(tribe).filter(|s| s.is_adult()) {
+        adults += 1;
+        dressed += !lacks(&s.goods, Artifact::Clothing) as usize;
+    }
+    dressed as f32 >= DRESSED * adults as f32
+}
+
+/// What a tribe has to go after new ground with.
+pub fn outfit(world: &World, tribe: &Tribe) -> Outfit {
+    if !world.cfg.terrain {
+        return Outfit { boats: false, warm: true, farms: false };
+    }
+    let adults = || world.tribe_population(tribe).filter(|s| s.is_adult());
+    let tilling = adults().filter(|s| !s.fields.is_empty()).count();
+    // Fields are in the name of whoever heads the household.
+    let farms = tilling as f32 >= TILLING * adults().count().max(1) as f32;
+    Outfit { boats: sails(world, tribe), warm: dressed_warmly(world, tribe), farms }
+}
+
 /// A hungry tinkerer may draw materials from their network head's store.
 /// The sponsorship roll happens even if the store turns out to be empty; the
 /// store only pays once a tinkering month is actually spent.
@@ -877,7 +975,7 @@ fn invent(world: &mut World, id: SimId, t: Tech) {
     let tribe = world.tribe.id;
     if world.chronicle_invention(tribe, t as usize) {
         let what = match t.name() {
-            n @ ("bow" | "spear-thrower" | "grinding stone" | "shield" | "bronze weapon" | "plow" | "wheel" | "calendar") => format!("the {n}"),
+            n @ ("bow" | "spear-thrower" | "grinding stone" | "shield" | "bronze weapon" | "plow" | "wheel" | "calendar" | "water mill") => format!("the {n}"),
             n => n.to_string(),
         };
         let (who, whose) = (crate::world::person(id), crate::world::people(tribe));
@@ -944,10 +1042,11 @@ fn work_out_advanced(world: &mut World, id: SimId, mind: f64, base_options: usiz
         return false;
     }
     let known = world.sim(id).knows;
-    let eligible: Vec<Tech> = Tech::ALL.into_iter().filter(|&t| t.is_advanced() && can_learn(known, t)).collect();
+    let eligible: Vec<Tech> = Tech::ALL.into_iter().filter(|&t| t.is_advanced() && (world.cfg.terrain || !t.needs_water()) && can_learn(known, t)).collect();
     let Some(&t) = eligible.choose(&mut world.advanced_rng) else { return false };
     let share = eligible.len() as f64 / (base_options + eligible.len()) as f64;
-    let found = world.advanced_rng.gen_bool((invention_chance(mind, t) * share).min(1.0));
+    let suited = suited(world, id, t);
+    let found = world.advanced_rng.gen_bool((invention_chance(mind, t) * share * suited).min(1.0));
     if found {
         invent(world, id, t);
     }
@@ -995,6 +1094,7 @@ pub fn tech_stage(world: &mut World) {
                 // Worked out by their own rolls, below.
                 && !matches!(t, Tech::Husbandry | Tech::Writing | Tech::Sanitation)
                 && !t.is_advanced()
+                && (world.cfg.terrain || !t.needs_water())
         })
         .map(|t| (t, with(t.requires())))
         .collect();
@@ -1048,7 +1148,8 @@ pub fn tech_stage(world: &mut World) {
         sim.tinkering = true;
         world.stats.tinkering += 1;
         let &t = options.choose(&mut world.rng).expect("checked above");
-        if world.rng.gen_bool(invention_chance(mind, t)) {
+        let place = suited(world, id, t);
+        if world.rng.gen_bool((invention_chance(mind, t) * place).min(1.0)) {
             invent(world, id, t);
         }
         // As likely as any one of the others, but drawn apart (see `World::herd_rng`).
@@ -1352,7 +1453,7 @@ pub fn share_abroad(world: &mut World) {
     let month = world.month;
     for a in 0..world.tribes.len() {
         let my_id = world.tribes[a].id;
-        for their_id in world.land.neighbouring_tribes(&world.tribes[a].cells, my_id) {
+        for their_id in world.neighbouring_tribes(&world.tribes[a].cells, my_id) {
             let relation = world.relation(my_id, their_id);
             if relation < 0.0 || !world.rng.gen_bool(ABROAD_RATE) {
                 continue;
@@ -2027,13 +2128,13 @@ mod tests {
     #[test]
     fn advanced_techniques_come_after_the_others_and_build_on_them() {
         let advanced: Vec<Tech> = Tech::ALL.into_iter().filter(|t| t.is_advanced()).collect();
-        assert_eq!(advanced, Tech::ALL[18..]);
-        let names = ["pottery", "irrigation", "plow", "masonry", "wheel", "calendar", "physic", "ironworking"];
+        assert_eq!(advanced, [&Tech::ALL[18..Tech::Boats as usize], &[Tech::WaterMill]].concat());
+        let names = ["pottery", "irrigation", "plow", "masonry", "wheel", "calendar", "physic", "ironworking", "water mill"];
         assert_eq!(advanced.iter().map(|t| t.name()).collect::<Vec<_>>(), names);
-        assert_eq!(advanced.iter().map(|t| t.ease()).collect::<Vec<_>>(), [1.2, 0.8, 0.6, 0.8, 0.8, 0.6, 0.6, 0.4]);
+        assert_eq!(advanced.iter().map(|t| t.ease()).collect::<Vec<_>>(), [1.2, 0.8, 0.6, 0.8, 0.8, 0.6, 0.6, 0.4, 0.6]);
         for (i, t) in Tech::ALL.into_iter().enumerate() {
             assert_eq!(t as usize, i);
-            assert!(!t.is_advanced() || !t.is_war_tech() && !t.requires().is_empty() && t.requires().iter().all(|r| !r.is_advanced()));
+            assert!(!t.is_advanced() || !t.is_war_tech() && !t.requires().is_empty() && (t == Tech::WaterMill || t.requires().iter().all(|r| !r.is_advanced())));
         }
         assert!(can_learn(with(&[Tech::GrindingStone, Tech::Fire]), Tech::Pottery));
         assert!(!can_learn(with(&[Tech::Cultivation]), Tech::Plow));
@@ -2134,7 +2235,7 @@ mod tests {
                     }
                     tech_stage(&mut w);
                 }
-                assert_eq!(w.stats.inventions[Tech::Pottery as usize..], [0; 8], "or it would be no fair comparison");
+                assert_eq!(w.stats.inventions[Tech::Pottery as usize..Tech::Boats as usize], [0; 8], "or it would be no fair comparison");
                 w
             };
             let (on, off) = (run(true, known, -1.0), run(false, known, -1.0));
@@ -2522,7 +2623,7 @@ mod tests {
         // in the place of food skill).
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
         for (seed, farming_tribes, was) in [(7, 0, 0x33c0_a703), (3, 4, 0x2a59_beb1)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::flat() }, seed);
             let fresh = w.advanced_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -2534,7 +2635,7 @@ mod tests {
     #[test]
     fn a_world_is_the_same_until_someone_works_out_an_advanced_technique() {
         // Most worlds find none in their first century; this one does early on.
-        let start = |advanced_tech| World::new(Config { years: 100, farming_tribes: 4, advanced_tech, ..Config::default() }, 68);
+        let start = |advanced_tech| World::new(Config { years: 100, farming_tribes: 4, advanced_tech, ..Config::flat() }, 68);
         let (mut on, mut off) = (start(true), start(false));
         let found = |w: &World| w.stats.inventions[Tech::Pottery as usize..].iter().sum::<u32>();
         while found(&on) == 0 && on.month < 1200 {
@@ -2798,7 +2899,7 @@ mod tests {
     /// Share of the grown-ups who can write, in a world of farmers where one of
     /// them learned how early on, some decades later.
     fn literacy(castes: bool) -> (World, f32) {
-        let mut w = World::new(Config { farming_tribes: 4, castes, trade: false, bandits: false, ..Config::default() }, 9);
+        let mut w = World::new(Config { farming_tribes: 4, castes, trade: false, bandits: false, ..Config::flat() }, 9);
         (0..120).for_each(|_| w.step());
         let big = w.landed().max_by_key(|t| t.members.len()).expect("someone is left");
         let first = big.members.iter().copied().find(|&id| {
@@ -2822,7 +2923,7 @@ mod tests {
 
     #[test]
     fn a_world_is_the_same_with_castes_until_someone_masters_a_learned_craft() {
-        let start = |castes| World::new(Config { farming_tribes: 4, castes, ..Config::default() }, 3);
+        let start = |castes| World::new(Config { farming_tribes: 4, castes, ..Config::flat() }, 3);
         let (mut on, mut off) = (start(true), start(false));
         for _ in 0..360 {
             on.step();
@@ -2830,5 +2931,32 @@ mod tests {
         }
         assert!(on.sims.iter().all(|s| s.knows & with(&Tech::ALL) & !schooled() == 0), "or it would be no fair comparison");
         assert_eq!((on.fingerprint(), &on.rng, &on.caste_rng), (off.fingerprint(), &off.rng, &off.caste_rng));
+    }
+
+    #[test]
+    fn water_mills_take_wheels_and_a_river_helps() {
+        assert_eq!(Tech::WaterMill.requires(), [Tech::Wheel, Tech::GrindingStone]);
+        assert!(!can_learn(with(&[Tech::GrindingStone]), Tech::WaterMill) && can_learn(with(&[Tech::Wheel, Tech::GrindingStone]), Tech::WaterMill));
+        assert!(Tech::WaterMill.is_advanced() && !Tech::WaterMill.is_learned() && !Tech::WaterMill.is_war_tech());
+        // Nothing else is left to work out.
+        let known = with(&Tech::ALL) & !Tech::WaterMill.bit();
+        let found = |terrain: bool, advanced: bool, river: bool| {
+            let (mut w, m) = late(1);
+            w.land = crate::land::Land::on(4, 160.0, vec![crate::land::Terrain::Plains; 16], &mut w.terrain_rng.clone());
+            (w.cfg.terrain, w.cfg.advanced_tech) = (terrain, advanced);
+            if river {
+                w.land.set_river_edge(HOME, HOME + 1);
+            }
+            let fresh = w.advanced_rng.clone();
+            for _ in 0..40_000 {
+                w.sim_mut(m[0]).knows = known;
+                work_out_advanced(&mut w, m[0], GENIUS, 0);
+            }
+            assert_eq!(w.advanced_rng == fresh, !terrain || !advanced);
+            w.stats.inventions[Tech::WaterMill as usize] as f64
+        };
+        assert_eq!((found(false, true, true), found(true, false, true)), (0.0, 0.0));
+        let more = found(true, true, true) / found(true, true, false);
+        assert!((1.35..1.65).contains(&more), "{more}");
     }
 }

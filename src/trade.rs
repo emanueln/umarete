@@ -15,7 +15,7 @@ use crate::camp::{self, NO_CAMP};
 use crate::crime;
 use crate::farm;
 use crate::food;
-use crate::land;
+use crate::land::{self, Land, NO_OWNER, Terrain};
 use crate::marriage;
 use crate::sim::{Sim, SimId};
 use crate::skills;
@@ -23,7 +23,7 @@ use crate::specialists;
 use crate::tech::{self, Artifact, Tech};
 use crate::urban::{self, Tier};
 use crate::warbands;
-use crate::world::World;
+use crate::world::{ChronicleKind, World, people};
 use crate::writing;
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -82,6 +82,32 @@ const WARM_ENOUGH: f32 = 0.5;
 const CAUTION: f32 = 6.0;
 /// How much a fully trodden path shortens a step.
 const EASIER: f32 = 1.5;
+/// What it takes to cross each kind of ground, next to a step over the plains.
+/// Boats cross the sea.
+const HILLY: f32 = 1.2;
+const DRY: f32 = 1.6;
+const STEEP: f32 = 1.8;
+const BY_SEA: f32 = 1.2;
+/// The same along a river, whatever the ground, on its banks and in boats, and
+/// over a bridge; and what wading a river adds to a step.
+const BY_RIVER: f32 = 0.65;
+const DOWNSTREAM: f32 = 0.55;
+const BY_BRIDGE: f32 = 0.85;
+const FORD: f32 = 0.45;
+/// Share of the usual losses on the way along a river, and with a river to wade.
+const RIVER_LOSS: f32 = 0.75;
+const FORD_LOSS: f32 = 1.25;
+/// Monthly chance that people who could build a bridge get round to it, how much
+/// likelier with a mason, how many they need, and what each spends on it.
+const BRIDGE_RATE: f64 = 0.06;
+const MASONS_BRIDGE: f64 = 1.5;
+const BRIDGE_CREW: usize = 3;
+const BRIDGE_FOOD: f32 = 0.2;
+/// Steps from which they come, and wear below which nobody uses a bridge.
+const BRIDGE_REACH: usize = 2;
+const UNUSED: f32 = 0.05;
+/// Monthly chance that a bridge nobody looks after falls.
+const BRIDGE_FALLS: f64 = 1.0 / 60.0;
 /// Danger from which people want company, and what is left of it with fighters
 /// along, and with a few more of their own.
 const UNEASY: f32 = 0.1;
@@ -228,36 +254,98 @@ impl Ord for Reached {
     }
 }
 
+/// What a step onto this ground takes, or nothing if people can't go there.
+fn footing(terrain: Terrain, boats: bool) -> Option<f32> {
+    match terrain {
+        Terrain::Plains | Terrain::Forest => Some(1.0),
+        Terrain::Hills => Some(HILLY),
+        Terrain::Desert => Some(DRY),
+        Terrain::Mountain => Some(STEEP),
+        Terrain::Sea => boats.then_some(BY_SEA),
+    }
+}
+
+/// What the step from a parcel to the next takes, or nothing if people can't go
+/// there: along a river they go faster, a bridge is as good as a road, and
+/// without one they have to wade.
+fn stride(land: &Land, from: usize, to: usize, boats: bool) -> Option<f32> {
+    let ground = footing(land.terrain[to], boats)?;
+    let worn = 1.0 + EASIER * land.road[to].min(land::MOST_ROAD);
+    Some(match way(land, from, to) {
+        Way::Dry => ground / worn,
+        Way::Bridge => ground.min(BY_BRIDGE) / worn,
+        Way::Bank => ground.min(if boats { DOWNSTREAM } else { BY_RIVER }) / worn,
+        Way::Ford => ground / worn + FORD,
+    })
+}
+
+/// What a river has to do with a step between two adjacent parcels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Way {
+    /// Nothing.
+    Dry,
+    /// It runs alongside.
+    Bank,
+    /// It is in the way, and there is a bridge or none.
+    Bridge,
+    Ford,
+}
+
+fn way(land: &Land, from: usize, to: usize) -> Way {
+    if !land.has_river(from) || !land.has_river(to) {
+        Way::Dry
+    } else if !land.crosses_river(from, to) {
+        Way::Bank
+    } else if land.has_bridge(from, to) {
+        Way::Bridge
+    } else {
+        Way::Ford
+    }
+}
+
 /// The easiest way from one parcel to another, both included, and what it costs:
-/// about 1 a step, less on a road, and more where people have been robbed.
-pub fn route(world: &World, from: usize, to: usize, risk_weight: f32) -> Option<(Vec<usize>, f32)> {
+/// about 1 a step, less on a road, and more where people have been robbed or the
+/// ground is hard to cross. Only those with `boats` cross the sea.
+pub fn route(world: &World, from: usize, to: usize, risk_weight: f32, boats: bool) -> Option<(Vec<usize>, f32)> {
     let land = &world.land;
     let n = land.len();
     if from >= n || to >= n {
         return None;
     }
-    let mut best = vec![f32::INFINITY; n];
-    let mut back = vec![usize::MAX; n];
+    // Each state is a parcel and how many parcels of sea in a row led to it:
+    // boats cross no more than `CROSSING` at a time.
+    const RUNS: usize = land::CROSSING as usize + 1;
+    let start = from * RUNS;
+    let mut best = vec![f32::INFINITY; n * RUNS];
+    let mut back = vec![usize::MAX; n * RUNS];
     let mut open = BinaryHeap::new();
-    best[from] = 0.0;
-    open.push(Reverse(Reached { cost: 0.0, cell: from }));
-    while let Some(Reverse(Reached { cost, cell })) = open.pop() {
+    best[start] = 0.0;
+    open.push(Reverse(Reached { cost: 0.0, cell: start }));
+    while let Some(Reverse(Reached { cost, cell: state })) = open.pop() {
+        let (cell, run) = (state / RUNS, state % RUNS);
         if cell == to {
-            let mut path = vec![to];
-            while let Some(&at) = path.last().filter(|&&c| c != from) {
-                path.push(back[at]);
+            let (mut path, mut at) = (vec![to], state);
+            while at != start {
+                at = back[at];
+                path.push(at / RUNS);
             }
             path.reverse();
             return Some((path, cost));
         }
-        if cost > best[cell] {
+        if cost > best[state] {
             continue;
         }
         for next in land.neighbours(cell) {
-            let there = cost + 1.0 / (1.0 + EASIER * land.road[next].min(land::MOST_ROAD)) + risk_weight * land.risk[next];
-            if there < best[next] {
-                (best[next], back[next]) = (there, cell);
-                open.push(Reverse(Reached { cost: there, cell: next }));
+            let Some(step) = stride(land, cell, next, boats) else { continue };
+            let run = if land.is_sea(next) { run + 1 } else { 0 };
+            if run >= RUNS {
+                continue;
+            }
+            let there = cost + step + risk_weight * land.risk[next];
+            let ahead = next * RUNS + run;
+            if there < best[ahead] {
+                (best[ahead], back[ahead]) = (there, state);
+                open.push(Reverse(Reached { cost: there, cell: ahead }));
             }
         }
     }
@@ -271,7 +359,14 @@ fn danger(world: &World, path: &[usize]) -> f32 {
 
 /// Share of a load of food that gets lost or goes off along a path.
 fn transit_loss(world: &World, path: &[usize], wheel: bool, pottery: bool) -> f32 {
-    let steps = path.iter().skip(1).map(|&c| TRANSIT_LOSS * (1.0 - ROAD_SAVES * world.land.road[c].min(1.0)));
+    let steps = path.windows(2).map(|step| {
+        let river = match way(&world.land, step[0], step[1]) {
+            Way::Bank => RIVER_LOSS,
+            Way::Ford => FORD_LOSS,
+            Way::Dry | Way::Bridge => 1.0,
+        };
+        TRANSIT_LOSS * (1.0 - ROAD_SAVES * world.land.road[step[1]].min(1.0)) * river
+    });
     let carts = if wheel { tech::CART_LOSS } else { 1.0 };
     let pots = if pottery { 1.0 - tech::POTTERY_SAVES } else { 1.0 };
     (steps.sum::<f32>() * carts * pots).min(0.9)
@@ -348,13 +443,18 @@ struct Plan {
     goes: bool,
 }
 
+/// Whether there is sea in the way that people of tribe `a` have no boats to cross.
+fn cut_off(world: &World, a: usize, from: usize, to: usize) -> bool {
+    world.land.distance(from, to) >= land::UNREACHABLE && (!tech::has_boats(world, a) || world.land.boat_distance(from, to) >= land::UNREACHABLE)
+}
+
 /// Work out the safest way for a trip, and whether to go at all.
 fn plan(world: &World, trip: &Trip) -> Option<Plan> {
     let (from, to) = trip.camps;
     if from == to || trip.party.is_empty() {
         return None;
     }
-    let (path, _) = route(world, from, to, CAUTION)?;
+    let (path, _) = route(world, from, to, CAUTION, tech::has_boats(world, trip.tribes.0))?;
     let mut danger = danger(world, &path);
     let (mut along, mut fee) = (Vec::new(), 0.0);
     if danger > UNEASY {
@@ -378,6 +478,9 @@ pub(crate) fn dares(world: &World, a: usize, b: usize, from: usize, to: usize, v
     if from == NO_CAMP || to == NO_CAMP {
         return true;
     }
+    if cut_off(world, a, from, to) {
+        return false;
+    }
     let party = porters(world, a, from, value, None);
     let trip = Trip { tribes: (a, b), camps: (from, to), party: &party, food: value, goods: 0.0, gain: Some(GAIN * value), cargo: Cargo::Slaves };
     plan(world, &trip).is_none_or(|p| p.goes)
@@ -391,6 +494,10 @@ fn travel(world: &mut World, trip: &Trip) -> (Passage, Vec<usize>) {
     if from == NO_CAMP || to == NO_CAMP {
         return (Passage::SAFE, Vec::new());
     }
+    if cut_off(world, trip.tribes.0, from, to) {
+        world.stats.trade.halted += 1;
+        return (Passage::HALTED, vec![from]);
+    }
     let Some(plan) = plan(world, trip) else { return (Passage::SAFE, vec![from]) };
     if !plan.goes {
         world.stats.trade.halted += 1;
@@ -398,7 +505,7 @@ fn travel(world: &mut World, trip: &Trip) -> (Passage, Vec<usize>) {
     }
     let path = plan.path;
     // Would they have gone another way with nothing to fear?
-    if world.land.risk.iter().any(|&r| r > 0.0) && route(world, from, to, 0.0).is_some_and(|(p, _)| p.len() < path.len()) {
+    if world.land.risk.iter().any(|&r| r > 0.0) && route(world, from, to, 0.0, tech::has_boats(world, trip.tribes.0)).is_some_and(|(p, _)| p.len() < path.len()) {
         world.stats.trade.detours += 1;
     }
     let mut party = trip.party.to_vec();
@@ -417,6 +524,7 @@ fn travel(world: &mut World, trip: &Trip) -> (Passage, Vec<usize>) {
     for &c in &path {
         world.land.tread(c, WEAR * party.len() as f32);
     }
+    world.stats.terrain.sea_crossings += path.iter().any(|&c| world.land.is_sea(c)) as u32;
     let (a, b) = (world.tribes[trip.tribes.0].id, world.tribes[trip.tribes.1].id);
     note_route(world, &path, trip.cargo, a, trip.food + trip.goods);
     if trip.cargo != Cargo::Barter {
@@ -504,6 +612,7 @@ struct Stall {
     wheel: bool,
     pottery: bool,
     writes: bool,
+    boats: bool,
     /// Tribes where someone here has a gift partner.
     partners: Vec<u32>,
 }
@@ -608,6 +717,7 @@ fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> S
         wheel: tech::any_masters(world, &members, Tech::Wheel),
         pottery: tech::any_masters(world, &members, Tech::Pottery),
         writes: world.cfg.writing && (world.tribes[tribe].records >= RECORDS || people().any(|s| s.is_adult() && writing::literate(s))),
+        boats: tech::has_boats(world, tribe),
         larder,
         goods,
         wants: wanted,
@@ -631,7 +741,8 @@ pub(crate) fn bound_by_tribute(world: &World, a: u32, b: u32) -> bool {
 
 /// How gladly people of one camp go to another to barter, or 0 if they don't.
 fn affinity(world: &World, from: &Stall, to: &Stall) -> f32 {
-    let steps = camp::distance(world, from.cell, to.cell);
+    let walk = camp::distance(world, from.cell, to.cell);
+    let steps = if from.boats { walk.min(world.land.hex_distance(from.cell, to.cell)) } else { walk };
     if from.cell == to.cell || steps > REACH + if from.writes { WRITTEN_REACH } else { 0 } {
         return 0.0;
     }
@@ -698,11 +809,99 @@ pub fn month(world: &mut World) {
             }
         }
     }
+    bridges(world);
     let count = |least: f32| world.land.road.iter().filter(|&&r| r >= least).count() as u32;
     let (tracks, roads) = (count(land::TRACK), count(land::ROAD));
     let t = &mut world.stats.trade;
     (t.tracks_active, t.roads_active) = (tracks, roads);
     t.roads_peak = t.roads_peak.max(roads);
+}
+
+// ---- Bridges ----
+
+/// Tribes with land by a river build bridges where many pass, and old ones that
+/// nobody uses or looks after fall. Draws nothing where there are no rivers.
+fn bridges(world: &mut World) {
+    if !world.cfg.terrain {
+        return;
+    }
+    let edges = |marks: &[u8], land: &Land| -> Vec<(usize, usize)> {
+        let near = (0..land.len()).filter(|&c| marks[c] != 0).flat_map(|c| land.neighbours(c).into_iter().map(move |n| (c, n)));
+        near.filter(|&(a, b)| a < b && land.side_between(a, b).is_some_and(|i| marks[a] & 1 << i != 0)).collect()
+    };
+    for (a, b) in edges(&world.land.bridge_edge, &world.land) {
+        let land = &world.land;
+        if [a, b].iter().any(|&c| land.owner[c] != NO_OWNER || land.road[c] >= UNUSED) {
+            continue;
+        }
+        // Stone lasts, where any people around still know how to set it.
+        let around = |t: &crate::world::Tribe| [a, b].iter().any(|&c| land.neighbours(c).iter().any(|&n| land.owner[n] == t.id));
+        let kept = world.tribes.iter().any(|t| around(t) && tech::any_masters(world, &t.members, Tech::Masonry));
+        if world.trade_rng.gen_bool(BRIDGE_FALLS * if kept { tech::MASON_DECAY as f64 } else { 1.0 }) {
+            world.land.set_bridge_edge(a, b, false);
+        }
+    }
+    let rivers = edges(&world.land.river_edge, &world.land);
+    if rivers.is_empty() {
+        return;
+    }
+    for t in 0..world.tribes.len() {
+        if let Some((a, b)) = crossing_wanted(world, t, &rivers) {
+            build_bridge(world, t, a, b);
+        }
+    }
+}
+
+/// Those of tribe `t` who could work on a bridge between two parcels this month.
+fn bridge_crew(world: &World, t: usize, a: usize, b: usize) -> Vec<SimId> {
+    let near = |s: &Sim| s.camp == NO_CAMP || [a, b].iter().any(|&c| camp::distance(world, s.camp, c) <= BRIDGE_REACH);
+    let can = |&id: &SimId| {
+        let s = world.sim(id);
+        fit(world, s) && s.starvation <= 0.0 && near(s)
+    };
+    world.tribes[t].members.iter().copied().filter(can).collect()
+}
+
+/// Where tribe `t` would build a bridge: on the busiest crossing by its land that
+/// has none, nor another a stone's throw off, and that it can raise a crew for.
+fn crossing_wanted(world: &World, t: usize, rivers: &[(usize, usize)]) -> Option<(usize, usize)> {
+    let (land, tribe) = (&world.land, &world.tribes[t]);
+    if tribe.outcast.is_some() || tribe.cells.is_empty() {
+        return None;
+    }
+    // One with a track on both banks before one with a road along the river.
+    let busy = |&(a, b): &(usize, usize)| (land.road[a].min(land.road[b]), land.road[a].max(land.road[b]));
+    rivers
+        .iter()
+        .copied()
+        .filter(|&(a, b)| land.owner[a] == tribe.id || land.owner[b] == tribe.id)
+        .filter(|&(a, b)| land.bridge_edge[a] == 0 && land.bridge_edge[b] == 0 && busy(&(a, b)).1 >= land::TRACK)
+        .filter(|&(a, b)| bridge_crew(world, t, a, b).len() >= BRIDGE_CREW)
+        .max_by(|x, y| busy(x).partial_cmp(&busy(y)).unwrap_or(Ordering::Equal).then(y.cmp(x)))
+}
+
+/// People of tribe `t` who live near a crossing may build a bridge there: of
+/// timber if any of the tribe can build a palisade, of stone if any is a mason.
+fn build_bridge(world: &mut World, t: usize, a: usize, b: usize) {
+    let members = &world.tribes[t].members;
+    let mason = tech::any_masters(world, members, Tech::Masonry);
+    if !mason && !members.iter().map(|&id| world.sim(id)).any(|s| s.alive && s.is_adult() && tech::knows(s.knows, Tech::Fortification)) {
+        return;
+    }
+    let mut crew = bridge_crew(world, t, a, b);
+    if crew.len() < BRIDGE_CREW || !world.trade_rng.gen_bool(BRIDGE_RATE * if mason { MASONS_BRIDGE } else { 1.0 }) {
+        return;
+    }
+    crew.sort_by(|&x, &y| world.sim(x).starvation.total_cmp(&world.sim(y).starvation).then(x.cmp(&y)));
+    for &id in &crew[..BRIDGE_CREW] {
+        world.sim_mut(id).starvation += BRIDGE_FOOD;
+    }
+    world.land.set_bridge_edge(a, b, true);
+    world.stats.terrain.bridges_built += 1;
+    let first = world.stats.terrain.bridges_built == 1;
+    let tribe = world.tribes[t].id;
+    let tail = if first { ", the first anywhere" } else { "" };
+    world.chronicle(ChronicleKind::Tribe, if first { 2 } else { 1 }, tribe, format!("The {} built a bridge across the river{tail}", people(tribe)));
 }
 
 fn find_markets(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
@@ -879,7 +1078,6 @@ mod tests {
     use super::*;
     use crate::disease;
     use crate::exchange::Gift;
-    use crate::land::NO_OWNER;
     use crate::sim::ages;
     use crate::specialists::Role;
     use crate::tribute::Bond;
@@ -892,7 +1090,7 @@ mod tests {
     /// Two tribes of six adults, each in one camp, with nothing to their names
     /// and nothing they know how to make.
     fn world() -> (World, Vec<SimId>, Vec<SimId>) {
-        let cfg = Config { grid: 8, founding_tribes: 2, starting_population: 6, ..Config::default() };
+        let cfg = Config { grid: 8, founding_tribes: 2, starting_population: 6, ..Config::flat() };
         let mut w = World::new(cfg, 42);
         w.land.owner.fill(NO_OWNER);
         for (t, cell) in [(0, HERE), (1, THERE)] {
@@ -939,19 +1137,19 @@ mod tests {
     #[test]
     fn a_road_draws_travellers_and_danger_sends_them_round() {
         let (mut w, ..) = world();
-        let direct = route(&w, HERE, THERE, CAUTION).unwrap();
+        let direct = route(&w, HERE, THERE, CAUTION, false).unwrap();
         assert_eq!(direct.0, [0, 1, 2, 3, 4]);
         assert!((direct.1 - 4.0).abs() < 1e-5);
         // A road along the next row is worth two more steps.
         w.land.road[8..13].fill(1.5);
-        assert_eq!(route(&w, HERE, THERE, CAUTION).unwrap().0, [0, 8, 9, 10, 11, 12, 4]);
+        assert_eq!(route(&w, HERE, THERE, CAUTION, false).unwrap().0, [0, 8, 9, 10, 11, 12, 4]);
         // Robbers on it are not.
         w.land.risk[10] = 0.8;
-        let (round, _) = route(&w, HERE, THERE, CAUTION).unwrap();
+        let (round, _) = route(&w, HERE, THERE, CAUTION, false).unwrap();
         assert!(!round.contains(&10), "{round:?}");
-        assert!(route(&w, HERE, THERE, 0.0).unwrap().0.contains(&10), "the fearless go straight");
-        assert_eq!(route(&w, HERE, HERE, CAUTION), Some((vec![HERE], 0.0)));
-        assert_eq!(route(&w, HERE, 64, CAUTION), None);
+        assert!(route(&w, HERE, THERE, 0.0, false).unwrap().0.contains(&10), "the fearless go straight");
+        assert_eq!(route(&w, HERE, HERE, CAUTION, false), Some((vec![HERE], 0.0)));
+        assert_eq!(route(&w, HERE, 64, CAUTION, false), None);
     }
 
     #[test]
@@ -1205,7 +1403,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // What these worlds came to before there was trade (at f6ea5f8).
         for (seed, farming_tribes, was) in [(3, 0, 0x5b47_ad24), (8, 4, 0x5ed4_8303)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, trade: false, bandits: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, trade: false, bandits: false, ..Config::flat() }, seed);
             let fresh = w.trade_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -1218,7 +1416,7 @@ mod tests {
         }
         // Without trade there is nobody to rob, whatever else is said.
         let end = |bandits| {
-            let mut w = World::new(Config { years: 15, farming_tribes: 4, trade: false, bandits, ..Config::default() }, 5);
+            let mut w = World::new(Config { years: 15, farming_tribes: 4, trade: false, bandits, ..Config::flat() }, 5);
             w.run();
             w.fingerprint()
         };
@@ -1228,7 +1426,7 @@ mod tests {
     #[test]
     fn a_whole_world_trades_and_comes_out_the_same_again() {
         let run = || {
-            let mut w = World::new(Config { years: 60, farming_tribes: 4, ..Config::default() }, 5);
+            let mut w = World::new(Config { years: 60, farming_tribes: 4, ..Config::flat() }, 5);
             w.run();
             w
         };
@@ -1239,5 +1437,138 @@ mod tests {
         let again = run();
         assert_eq!((w.fingerprint(), t, &w.stats.bandits), (again.fingerprint(), &again.stats.trade, &again.stats.bandits));
         assert!(w.sims.iter().all(|s| s.store >= -1e-3 && s.grain >= -1e-3 && s.wool >= 0.0), "nobody spends what they don't have");
+    }
+
+    #[test]
+    fn goods_cross_a_strait_only_in_boats() {
+        let after = |boats: bool| {
+            let (mut w, a, b) = barter();
+            crate::terrain::tests::lay(&mut w, crate::terrain::tests::strait());
+            for (t, cell) in [(0, HERE), (1, THERE)] {
+                w.land.owner[cell] = w.tribes[t].id;
+            }
+            if boats {
+                for id in a.into_iter().chain(b) {
+                    w.sim_mut(id).knows |= tech::with(&[Tech::Boats]);
+                }
+            }
+            until_traded(&mut w, 60);
+            (w.stats.trade.trips > 0, w.stats.terrain.sea_crossings > 0)
+        };
+        assert_eq!(after(false), (false, false));
+        assert_eq!(after(true), (true, true));
+    }
+
+    /// The world of `world`, on a plain where a river runs between the first two
+    /// rows of parcels.
+    fn riverside() -> (World, Vec<SimId>, Vec<SimId>) {
+        let (mut w, a, b) = world();
+        crate::terrain::tests::lay(&mut w, vec![Terrain::Plains; 64]);
+        for x in 0..8 {
+            for n in w.land.neighbours(x) {
+                if n >= 8 {
+                    w.land.set_river_edge(x, n);
+                }
+            }
+        }
+        for (t, cell) in [(0, HERE), (1, THERE)] {
+            w.land.owner[cell] = w.tribes[t].id;
+        }
+        (w, a, b)
+    }
+
+    #[test]
+    fn a_bridge_goes_where_there_is_a_crew_to_build_it() {
+        let (w, ..) = riverside();
+        let mut w = w;
+        let rivers: Vec<(usize, usize)> = [1, 6].iter().map(|&c| (c, w.land.neighbours(c).into_iter().find(|&n| n >= 8).unwrap())).collect();
+        // The busier crossing is out of reach of their one camp.
+        for (&(a, b), wear) in rivers.iter().zip([1.0, 3.0]) {
+            w.land.owner[a] = w.tribes[0].id;
+            (w.land.road[a], w.land.road[b]) = (wear, wear);
+        }
+        assert_eq!(crossing_wanted(&w, 0, &rivers), Some(rivers[0]));
+    }
+
+    #[test]
+    fn rivers_carry_travellers_along_and_hold_up_those_who_cross() {
+        let (mut w, ..) = riverside();
+        let cost = |w: &World, from, to, boats| route(w, from, to, 0.0, boats).unwrap().1;
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-5, "{a} for {b}");
+        // Along the bank, over the plain further off, and over the river.
+        near(cost(&w, 0, 4, false), 4.0 * 0.65);
+        near(cost(&w, 0, 4, true), 4.0 * 0.55);
+        near(cost(&w, 32, 36, false), 4.0);
+        near(cost(&w, 0, 8, false), 1.45);
+        w.land.set_bridge_edge(0, 8, true);
+        near(cost(&w, 0, 8, false), 0.85);
+        // They go out of their way for a bridge.
+        w.land.set_bridge_edge(0, 8, false);
+        w.land.set_bridge_edge(1, 8, true);
+        assert_eq!(route(&w, 0, 8, 0.0, false).unwrap().0, [0, 8]);
+        w.land.road[1] = 1.0;
+        assert_eq!(route(&w, 0, 8, 0.0, false).unwrap().0, [0, 1, 8]);
+        w.land.road[1] = 0.0;
+
+        let lost = |w: &World, path: &[usize]| transit_loss(w, path, false, false);
+        let plain = lost(&w, &[32, 33]);
+        near(plain, TRANSIT_LOSS);
+        near(lost(&w, &[0, 1]), 0.75 * plain);
+        near(lost(&w, &[0, 8]), 1.25 * plain);
+        near(lost(&w, &[1, 8]), plain);
+    }
+
+    #[test]
+    fn people_build_bridges_where_many_pass_if_they_know_how() {
+        let built = |tech: Option<Tech>, road: f32, terrain: bool| {
+            let (mut w, a, _) = riverside();
+            w.land.road[HERE] = road;
+            if let Some(t) = tech {
+                w.sim_mut(a[0]).knows |= tech::with(&[t]);
+            }
+            w.cfg.terrain = terrain;
+            for _ in 0..200 {
+                a.iter().for_each(|&id| w.sim_mut(id).starvation = 0.0);
+                bridges(&mut w);
+            }
+            w
+        };
+        for t in [Tech::Fortification, Tech::Masonry] {
+            let w = built(Some(t), 0.5, true);
+            assert_eq!((w.stats.terrain.bridges_built, w.land.bridge_edge[HERE].count_ones()), (1, 1), "one is enough");
+            let over = w.land.neighbours(HERE).into_iter().find(|&n| w.land.has_bridge(HERE, n)).unwrap();
+            assert!(w.land.has_bridge(over, HERE) && w.land.crosses_river(HERE, over));
+            let told: Vec<&str> = w.chronicle.iter().map(|e| &e.text[..]).filter(|t| t.contains("bridge")).collect();
+            assert_eq!(told, ["The {t0} built a bridge across the river, the first anywhere"]);
+        }
+        for w in [built(None, 0.5, true), built(Some(Tech::Fortification), 0.1, true), built(Some(Tech::Masonry), 0.5, false)] {
+            assert!(w.land.bridge_edge.iter().all(|&e| e == 0) && w.stats.terrain.bridges_built == 0);
+        }
+    }
+
+    #[test]
+    fn bridges_that_nobody_needs_fall() {
+        let stands = |owned: bool, road: f32, mason: bool| {
+            let mut months = 0;
+            for seed in 0..60 {
+                let (mut w, a, _) = riverside();
+                w.trade_rng = rand::SeedableRng::seed_from_u64(seed);
+                // On the far bank from land of theirs, or on it.
+                let (x, y) = if owned { (HERE, 8) } else { (1, 9) };
+                w.land.set_bridge_edge(x, y, true);
+                w.land.road[x] = road;
+                if mason {
+                    w.sim_mut(a[0]).knows |= tech::with(&[Tech::Masonry]);
+                }
+                months += (0..600).take_while(|_| {
+                    bridges(&mut w);
+                    w.land.has_bridge(x, y)
+                }).count();
+            }
+            months as f32 / 60.0
+        };
+        assert_eq!((stands(true, 0.0, false), stands(false, 0.1, false)), (600.0, 600.0));
+        let (timber, stone) = (stands(false, 0.0, false), stands(false, 0.0, true));
+        assert!((35.0..90.0).contains(&timber) && stone > 1.4 * timber, "{timber} {stone}");
     }
 }

@@ -9,17 +9,20 @@ use crate::bondage;
 use crate::maths::Maths;
 use crate::skills;
 use crate::genes::Trait;
+use crate::land::Terrain;
 use crate::politics::{self, Policy};
-use crate::sim::{DeathCause, SimId, ages, base_hunger};
+use crate::sim::{DeathCause, Sim, SimId, ages, base_hunger};
 use crate::rest;
 use crate::{belief, camp, culture, diet, farm, herds, social, specialists, wild, writing};
-use crate::tech::{self, Tech};
+use crate::tech::{self, Artifact, Tech};
 use crate::urban;
 use crate::world::World;
 use rand::Rng;
 use rand::seq::SliceRandom;
 use std::collections::HashSet;
 
+/// How much more people eat to keep warm in the mountains without warm clothes.
+const MOUNTAIN_COLD: f32 = 1.18;
 /// Fraction of kin's food need a kin-first head additionally wastes on status, scaled by ambition.
 const FEASTING: f32 = 0.25;
 
@@ -92,12 +95,22 @@ fn harvest(world: &World, members: &[SimId], work: &[f32]) -> Vec<f32> {
     effort.iter().map(|e| e * gathered / total).collect()
 }
 
+/// Whether someone lives in the mountains with nothing warm to wear.
+pub fn freezes(world: &World, s: &Sim) -> bool {
+    world.cfg.terrain
+        && world.land.terrain.get(s.camp) == Some(&Terrain::Mountain)
+        && tech::lacks(&s.goods, Artifact::Clothing)
+}
+
 /// What a sim needs to eat this month: base hunger scaled by metabolism. A
 /// pregnant woman also eats for the unborn child.
 pub fn need(world: &World, id: SimId) -> f32 {
     let sim = world.sim(id);
     let mut need = base_hunger(sim.age) * sim.metabolism();
     need *= tech::warmth(&sim.goods);
+    if freezes(world, sim) {
+        need *= MOUNTAIN_COLD;
+    }
     if let Some(fetus) = sim.carrying {
         let fetus = world.sim(fetus);
         need += base_hunger(fetus.age) * fetus.metabolism();
@@ -111,6 +124,9 @@ pub fn food_stage(world: &mut World) {
         return;
     }
     let needs: Vec<f32> = members.iter().map(|&id| need(world, id)).collect();
+    if world.cfg.terrain {
+        world.stats.terrain.mountain_cold_months += members.iter().filter(|&&id| world.sim(id).alive && freezes(world, world.sim(id))).count() as u32;
+    }
     let work = rest::work(world, &members);
     for (&id, &w) in members.iter().zip(&work) {
         if world.sim(id).is_adult() {

@@ -1390,7 +1390,7 @@ fn land_to_seize(world: &World, t: usize) -> Option<usize> {
         return None;
     }
     if tribe.cells.len() < 2 {
-        return world.land.open_frontier(&tribe.cells).first().copied();
+        return world.land.open_frontier(&tribe.cells, tech::outfit(world, tribe)).first().copied();
     }
     let main = intertribal::main_camp(world, t);
     let border = |c: usize| world.land.neighbours(c).into_iter().any(|n| world.land.owner[n] != tribe.id);
@@ -1650,7 +1650,7 @@ mod tests {
             urbanisation: false,
             advanced_tech: false,
             warbands: false,
-            ..Config::default()
+            ..Config::flat()
         }
     }
 
@@ -2831,7 +2831,7 @@ mod tests {
         // in the place of food skill), but for fighters joining their employer's warband.
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
         for (seed, farming_tribes, was) in [(6, 0, 0x1032_cd27), (9, 4, 0xce38_658e)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::flat() }, seed);
             let fresh = w.bondage_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -2847,7 +2847,7 @@ mod tests {
     #[test]
     fn bondage_takes_hold_in_a_whole_world_and_keeps_its_books() {
         let run = || {
-            let mut w = World::new(Config { years: 40, farming_tribes: 4, ..Config::default() }, 7);
+            let mut w = World::new(Config { years: 40, farming_tribes: 4, ..Config::flat() }, 7);
             for _ in 0..40 * 12 {
                 w.step();
                 for s in w.population() {

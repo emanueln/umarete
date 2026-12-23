@@ -992,7 +992,7 @@ pub fn spread_abroad(world: &mut World) {
             continue;
         }
         let rate = ABROAD_RATE * devotion.max(PREACHES) * if priest { PRIEST_ABROAD } else { 1.0 };
-        for their_id in world.land.neighbouring_tribes(&world.tribes[a].cells, my_id) {
+        for their_id in world.neighbouring_tribes(&world.tribes[a].cells, my_id) {
             let relation = world.relation(my_id, their_id);
             let Some(b) = world.tribe_index(their_id).filter(|_| relation >= HOSTILE) else { continue };
             if !world.belief_rng.gen_bool(rate.clamp(0.0, 1.0) as f64) {
@@ -1447,7 +1447,7 @@ pub fn month(world: &mut World) {
     world.holy_wrath.retain(|&(_, offender), &mut until| month < until && tribes.iter().any(|t| t.id == offender));
     let mut friends = Vec::new();
     for t in world.tribes.iter().filter(|t| t.faith != NO_FAITH) {
-        for other in world.land.neighbouring_tribes(&t.cells, t.id) {
+        for other in world.neighbouring_tribes(&t.cells, t.id) {
             if other > t.id && world.tribes.iter().any(|o| o.id == other && o.faith == t.faith) {
                 friends.push((t.id, other));
             }
@@ -1498,7 +1498,7 @@ mod tests {
             skills: false,
             ancestors: false,
             specialists: false,
-            ..Config::default()
+            ..Config::flat()
         };
         let mut w = World::new(cfg, 6);
         // It teaches nothing, but in the tests of just that.
@@ -2155,7 +2155,7 @@ mod tests {
         let (mut fewest, mut most) = (usize::MAX, 0);
         for seed in 0..60 {
             let on = seed % 2 == 0;
-            let cfg = Config { founding_tribes: 4, starting_population: 4, years: 0, restraint: on, nutrition: on, ancestors: on, ..Config::default() };
+            let cfg = Config { founding_tribes: 4, starting_population: 4, years: 0, restraint: on, nutrition: on, ancestors: on, ..Config::flat() };
             let w = World::new(cfg, seed);
             assert_eq!(w.faiths.len(), 4);
             for (f, t) in w.faiths.iter().zip(&w.tribes) {
@@ -2336,7 +2336,7 @@ mod tests {
     #[test]
     fn without_belief_the_world_is_as_it_was() {
         for (seed, before) in [(7, 0xa28c4c35u32), (11, 0x14bdb07e)] {
-            let cfg = Config { years: 40, belief: false, writing: false, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::default() };
+            let cfg = Config { years: 40, belief: false, writing: false, urbanisation: false, advanced_tech: false, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::flat() };
             let mut w = World::new(cfg, seed);
             for _ in 0..40 * 12 {
                 w.step_month();
@@ -2351,7 +2351,7 @@ mod tests {
     fn a_world_with_beliefs_keeps_its_books_and_repeats() {
         for on in [true, false] {
             let run = || {
-                let mut w = World::new(Config { years: 25, specialists: on, ..Config::default() }, 3);
+                let mut w = World::new(Config { years: 25, specialists: on, ..Config::flat() }, 3);
                 for _ in 0..25 * 12 {
                     w.step_month();
                     for m in w.land.monument.iter().flatten() {
@@ -2676,7 +2676,7 @@ mod tests {
     /// Everything else on, and belief off: it draws nothing and does nothing.
     #[test]
     fn switched_off_belief_never_draws() {
-        let mut w = World::new(Config { years: 40, farming_tribes: 4, belief: false, ..Config::default() }, 5);
+        let mut w = World::new(Config { years: 40, farming_tribes: 4, belief: false, ..Config::flat() }, 5);
         let fresh = w.belief_rng.clone();
         w.run();
         assert!(w.belief_rng == fresh, "no draws");

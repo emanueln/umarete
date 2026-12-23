@@ -26,9 +26,10 @@ struct Cli {
     /// Carrying capacity of the whole biome in an average year.
     #[arg(long, default_value_t = 675.0)]
     capacity: f32,
-    /// The land is a grid x grid square of parcels of varying fertility.
-    #[arg(long, default_value_t = 12)]
-    grid: usize,
+    /// The land is grid x grid parcels of varying fertility: 18 to a side if not
+    /// given, or 12 with --no-terrain.
+    #[arg(long)]
+    grid: Option<usize>,
     /// Founding tribes, each with its own language and customs, starting in
     /// different corners of the land (1 starts on the best parcel instead).
     #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u32).range(1..=world::MAX_FOUNDING_TRIBES as i64))]
@@ -126,6 +127,10 @@ struct Cli {
     /// Nobody lies in wait along the roads. Without trade or outcasts nobody does.
     #[arg(long)]
     no_bandits: bool,
+    /// The land is a flat grid of squares, without seas, rivers, mountains or
+    /// boats.
+    #[arg(long)]
+    no_terrain: bool,
     /// Big tribes hold together as well as small ones, custom alone picks the
     /// next chief from the last one's people, and nobody leaves over it.
     #[arg(long)]
@@ -193,7 +198,7 @@ struct Cli {
 fn config(cli: &Cli, election: ElectionMethod) -> Config {
     Config {
         capacity: cli.capacity,
-        grid: cli.grid,
+        grid: cli.grid.unwrap_or(if cli.no_terrain { 12 } else { 18 }),
         founding_tribes: cli.tribes,
         starting_population: cli.population,
         years: cli.years,
@@ -237,6 +242,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         crackdowns: !cli.no_crackdowns && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
         tributaries: !cli.no_tributaries,
         specialists: !cli.no_specialists,
+        terrain: !cli.no_terrain,
         turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
     }
 }
@@ -355,6 +361,16 @@ mod tests {
     fn tongues_can_be_switched_off() {
         let on = |args: &[&str]| config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament).tongues;
         assert!(on(&[]) && on(&["--no-castes"]) && !on(&["--no-tongues"]));
+    }
+
+    #[test]
+    fn terrain_can_be_switched_off_and_sets_the_size_of_the_map() {
+        let on = |args: &[&str]| {
+            let cfg = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
+            (cfg.terrain, cfg.grid)
+        };
+        assert_eq!((on(&[]), on(&["--no-terrain"])), ((true, 18), (false, 12)));
+        assert_eq!((on(&["--grid", "14"]), on(&["--no-terrain", "--grid", "14"])), ((true, 14), (false, 14)));
     }
 
     #[test]

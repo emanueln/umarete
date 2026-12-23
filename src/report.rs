@@ -9,7 +9,7 @@ use crate::culture;
 use crate::genes::{self, Trait};
 use crate::diet;
 use crate::herds;
-use crate::land;
+use crate::land::{self, Terrain};
 use crate::names;
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sim, ages};
@@ -426,6 +426,10 @@ pub fn print_run(world: &World) {
         println!("--------WAYS OF LIFE---------");
         print_ways(std::slice::from_ref(world));
     }
+    if world.cfg.terrain {
+        println!("--------TERRAIN--------------");
+        print_terrain(world);
+    }
     println!("--------TECHNOLOGY-----------");
     let adults: Vec<&&Sim> = living.iter().filter(|s| s.is_adult()).collect();
     println!(
@@ -446,7 +450,7 @@ pub fn print_run(world: &World) {
     );
     println!("Commissions: {} goods made for payers ({} food in wages)", s.commissions, s.commission_wages);
     println!("{:<20}{:>9}{:>14}{:>8}  first invented", "technique", "invented", "adults know", "tribes");
-    for t in Tech::ALL.into_iter().filter(|t| world.cfg.advanced_tech || !t.is_advanced()) {
+    for t in Tech::ALL.into_iter().filter(|&t| (world.cfg.advanced_tech || !t.is_advanced()) && (world.cfg.terrain || !t.needs_water())) {
         let knowers = adults.iter().filter(|s| tech::knows(s.knows, t)).count() as u32;
         let tribes = world
             .tribes
@@ -516,8 +520,14 @@ pub fn print_run(world: &World) {
             (0..culture::COUNT).map(|k| format!("{} {:.2} ({:.2})", culture::NAMES[k], t.customs[k], views[k])).collect();
         let customs = customs.join("  ");
         let known = t.members.iter().fold(0u32, |k, &id| if world.sim(id).alive { k | world.sim(id).knows } else { k });
+        let scale = if world.cfg.terrain && !t.cells.is_empty() {
+            let area = t.cells.len() as f32 * world.land.parcel_km2();
+            format!(" ({area:.0} km², {:.2}/km²)", pop as f32 / area)
+        } else {
+            String::new()
+        };
         println!(
-            "{:<13} {:<10} pop {:>5}  land {:>2} parcels ({:>3.0}%) cap {:>5.0}  cohesion {:.2}  {}  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
+            "{:<13} {:<10} pop {:>5}  land {:>2} parcels ({:>3.0}%){scale} cap {:>5.0}  cohesion {:.2}  {}  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
             t.name,
             t.language.family_name(),
             pop,
@@ -587,6 +597,61 @@ pub fn print_run(world: &World) {
     }
 }
 
+/// Where the living camp, by the ground there, and how thick they are on it. The
+/// last two rows overlap the others.
+fn print_terrain(world: &World) {
+    let land = &world.land;
+    let living: Vec<&Sim> = world.population().collect();
+    let ways = world.cfg.nutrition;
+    print!("{:<11}{:>7}{:>6}{:>10}{:>10}", "", "people", "%", "area km²", "per km²");
+    if ways {
+        for name in diet::WAY_NAMES {
+            print!("{name:>11}");
+        }
+    }
+    println!();
+    let row = |name: &str, on: &dyn Fn(usize) -> bool| {
+        let area = (0..land.len()).filter(|&c| on(c)).count() as f32 * land.parcel_km2();
+        let here: Vec<&&Sim> = living.iter().filter(|s| s.camp != camp::NO_CAMP && on(s.camp)).collect();
+        print!(
+            "{name:<11}{:>7}{:>5.0}%{area:>10.0}{:>10.2}",
+            here.len(),
+            pct(here.len() as u32, living.len() as u32),
+            if area > 0.0 { here.len() as f32 / area } else { 0.0 }
+        );
+        if ways {
+            for way in 0..diet::WAYS {
+                print!("{:>11}", here.iter().filter(|s| s.way as usize == way).count());
+            }
+        }
+        println!();
+    };
+    for ground in Terrain::ALL.into_iter().filter(|&g| g != Terrain::Sea) {
+        row(ground.name(), &|c| land.terrain[c] == ground);
+    }
+    row("riverbank", &|c| land.has_river(c));
+    row("island", &|c| land.is_island(c));
+}
+
+/// What came of the lie of the land, and what people have built on it.
+fn terrain_line(world: &World) -> String {
+    let land = &world.land;
+    let t = &world.stats.terrain;
+    let dry = (0..land.len()).filter(|&c| !land.is_sea(c)).count();
+    let contact = t.first_contact_year.map(|y| format!(", island and mainland first met in year {y}")).unwrap_or_default();
+    let standing = land.bridge_edge.iter().map(|e| e.count_ones()).sum::<u32>() / 2;
+    let working = (0..land.len()).filter(|&c| urban::mill_runs(world, c)).count();
+    format!(
+        "Terrain: a map of {:.0} km² ({:.0} km² of it land); {}{contact}; {} built, {standing} standing; {} built, {working} working; {} in the mountains without warm clothes",
+        land.len() as f32 * land.parcel_km2(),
+        dry as f32 * land.parcel_km2(),
+        some(t.sea_crossings as usize, "sea crossing"),
+        some(t.bridges_built as usize, "bridge"),
+        some(t.mills_built as usize, "water mill"),
+        some(t.mountain_cold_months as usize, "person-month")
+    )
+}
+
 /// The markets on a tribe's land this month, and the roads and tracks across it.
 fn trade_line(world: &World, tribe: &crate::world::Tribe) -> String {
     let markets = world.markets.iter().filter(|m| tribe.cells.contains(&m.cell)).count();
@@ -617,8 +682,9 @@ fn hideout_line(world: &World, tribe: &crate::world::Tribe, h: &bandits::Hideout
         .filter(|c| c.run && c.ended.is_none() && world.sim(c.leader).alive)
         .map(|c| format!("; sheltered by {}", world.sim(c.leader).name))
         .unwrap_or_default();
+    let ground = if world.cfg.terrain { format!(" ({})", world.land.terrain[h.cell].name()) } else { String::new() };
     format!(
-        "bandits, pop {}, hiding on parcel {}; {:.0} food taken, {}, {}{boss}",
+        "bandits, pop {}, hiding on parcel {}{ground}; {:.0} food taken, {}, {}{boss}",
         world.tribe_population(tribe).count(),
         h.cell,
         h.takings,
@@ -1028,7 +1094,8 @@ pub fn print_comparison(worlds: &[World]) {
         println!();
     }
     let advanced = worlds.iter().any(|w| w.cfg.advanced_tech);
-    let techs = Tech::ALL.into_iter().filter(|t| advanced || !t.is_advanced()).count();
+    let sea = worlds.iter().any(|w| w.cfg.terrain);
+    let techs = Tech::ALL.into_iter().filter(|&t| (advanced || !t.is_advanced()) && (sea || !t.needs_water())).count();
     println!("\nTrait columns are final means in surviving tribes (founders start at ~50); farmed is the share of last year's food from fields, herded that from herds; tech is techniques known per adult (of {}); polyg and div are the polygyny and division-of-labour customs (0 to 1, by population); m/f is men's strength over women's; feroc is ferocity in war, sp_men, sp_wom and sp_chi the share of beaten men, women and children spared, innov is the innovation custom and harsh the harshness of punishment, restr is restraint and rich_f the taste for rich food and ancest the honour paid to the dead, taboo how strictly taboos are kept and faith how devout people are (0 to 1, by population).", techs);
     if worlds.iter().any(|w| w.cfg.camps) {
         print_moves(worlds);
@@ -1503,6 +1570,9 @@ fn print_crime(world: &World) {
             b.takeovers
         );
     }
+    if world.cfg.terrain {
+        println!("{}", terrain_line(world));
+    }
     if world.cfg.turf {
         let t = &s.turf;
         println!(
@@ -1659,7 +1729,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     for name in skills::NAMES {
         write!(out, ",skill_{name}")?;
     }
-    write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini,priests,monuments,scribes,records_mean,titled_plots,untitled_plots,villages,towns,filth_mean,sanitation_mean,warbands,warband_warriors,warchiefs,slaves,indentured,concubines,minority_share,mixed_tribes,assimilated,ethnic_splits,markets,roads,trade_trips,bandit_bands,bandits_pop")?;
+    write!(out, ",soil,resting,roots,surplus_mean,surplus_max,chiefdoms,smiths,fighters,gini,priests,monuments,scribes,records_mean,titled_plots,untitled_plots,villages,towns,filth_mean,sanitation_mean,warbands,warband_warriors,warchiefs,slaves,indentured,concubines,minority_share,mixed_tribes,assimilated,ethnic_splits,markets,roads,trade_trips,bandit_bands,bandits_pop,area_km2,density_km2,pop_island,pop_river,boat_adults,bridges,mills")?;
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -1728,6 +1798,8 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             write!(out, ",{},{},{}", y.slaves, y.indentured, y.concubines)?;
             write!(out, ",{:.3},{},{},{}", y.minority_share, y.mixed_tribes, y.assimilated, y.ethnic_splits)?;
             write!(out, ",{},{},{},{},{}", y.markets, y.roads, y.trade_trips, y.bandit_bands, y.bandits_pop)?;
+            write!(out, ",{:.1},{:.3},{},{},{}", y.area_km2, y.density_km2, y.pop_island, y.pop_river, y.boat_adults)?;
+            write!(out, ",{},{}", y.bridges, y.mills)?;
             writeln!(out)?;
         }
     }

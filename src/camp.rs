@@ -21,6 +21,7 @@ use crate::ancestors;
 use crate::belief;
 use crate::food;
 use crate::herds;
+use crate::land::{self, Terrain, UNREACHABLE};
 use crate::marriage;
 use crate::social;
 use crate::sim::SimId;
@@ -76,6 +77,18 @@ pub const FORT_DECAY: f32 = 0.01;
 /// Steps between two parcels.
 pub fn distance(world: &World, a: usize, b: usize) -> usize {
     world.land.distance(a, b)
+}
+
+/// Steps between two parcels for people of the active tribe: over the water too
+/// if they have `boats`, when that is shorter.
+fn journey(world: &World, a: usize, b: usize, boats: bool) -> usize {
+    if boats { world.land.boat_distance(a, b) } else { distance(world, a, b) }
+}
+
+/// How a parcel strikes the active tribe as somewhere to live: 1 anywhere but in
+/// the mountains, for people who aren't `warm`.
+fn shelter(world: &World, c: usize, warm: bool) -> f32 {
+    if !warm && world.land.terrain[c] == Terrain::Mountain { land::TOO_COLD } else { 1.0 }
 }
 
 /// How much walking from a camp leaves of the time spent on a parcel.
@@ -313,25 +326,42 @@ fn settle_members(world: &mut World) {
     let members = world.tribe.members.clone();
     let held = |world: &World, id: SimId| world.tribe.cells.contains(&world.sim(id).camp);
     let here = |world: &World, id: SimId| world.sim(id).alive && world.tribe.members.contains(&id);
-    // Where those who have no other tie go: the chief's camp, or the fullest.
-    let main = world.tribe.chief.filter(|&c| here(world, c) && held(world, c)).map(|c| world.sim(c).camp).unwrap_or_else(|| {
+    // Nobody follows a tie over water their tribe can't cross, unless there is
+    // none of its land on their side of it: then they were ferried over to it.
+    let boats = tech::sails(world, &world.tribe);
+    let was: std::collections::BTreeMap<SimId, usize> = members.iter().map(|&id| (id, world.sim(id).camp)).collect();
+    let reach = |world: &World, id: SimId, to: usize| {
+        let from = was[&id];
+        let near = |c: usize| journey(world, from, c, boats) < UNREACHABLE;
+        from == NO_CAMP || to == NO_CAMP || near(to) || !world.tribe.cells.iter().any(|&c| near(c))
+    };
+    // The fullest of the camps that will do, or else the best ground.
+    let fullest = |world: &World, will_do: &dyn Fn(usize) -> bool| {
         let mut count: std::collections::BTreeMap<usize, usize> = Default::default();
         for &id in &members {
-            if held(world, id) {
-                *count.entry(world.sim(id).camp).or_default() += 1;
+            let camp = world.sim(id).camp;
+            if held(world, id) && will_do(camp) {
+                *count.entry(camp).or_default() += 1;
             }
         }
-        count.into_iter().max_by_key(|&(c, n)| (n, std::cmp::Reverse(c))).map(|x| x.0).unwrap_or_else(|| {
-            let cells = world.tribe.cells.iter().copied();
-            cells.max_by(|&a, &b| wild::standing(world, a).total_cmp(&wild::standing(world, b))).unwrap_or(NO_CAMP)
+        count.into_iter().max_by_key(|&(c, n)| (n, std::cmp::Reverse(c))).map(|x| x.0).or_else(|| {
+            let cells = world.tribe.cells.iter().copied().filter(|&c| will_do(c));
+            cells.max_by(|&a, &b| wild::standing(world, a).total_cmp(&wild::standing(world, b)))
         })
-    });
+    };
+    // Where those who have no other tie go: the chief's camp, or the fullest.
+    let chief = world.tribe.chief.filter(|&c| here(world, c) && held(world, c)).map(|c| world.sim(c).camp);
+    let main = chief.or_else(|| fullest(world, &|_| true)).unwrap_or(NO_CAMP);
     for &id in &members {
         if !held(world, id) {
             let s = world.sim(id);
             let ties = [s.patron, s.mother, s.father];
-            let tie = ties.into_iter().flatten().find(|&t| here(world, t) && held(world, t));
-            let camp = tie.map_or(main, |t| world.sim(t).camp);
+            let tie = ties.into_iter().flatten().find(|&t| here(world, t) && held(world, t) && reach(world, id, world.sim(t).camp));
+            let camp = match tie {
+                Some(t) => world.sim(t).camp,
+                None if reach(world, id, main) => main,
+                None => fullest(world, &|c| reach(world, id, c)).unwrap_or(main),
+            };
             world.sim_mut(id).camp = camp;
         }
     }
@@ -340,23 +370,30 @@ fn settle_members(world: &mut World) {
         if s.is_adult() && s.is_female()
             && let Some(husband) = s.partner.filter(|&p| here(world, p)) {
                 let camp = world.sim(husband).camp;
-                world.sim_mut(id).camp = camp;
+                if reach(world, id, camp) {
+                    world.sim_mut(id).camp = camp;
+                }
             }
     }
     // The bound live where their holder does.
     for id in world.bound.clone() {
         if let Some(holder) = world.sim(id).bond.map(|b| b.holder).filter(|&h| here(world, h) && here(world, id)) {
             let camp = world.sim(holder).camp;
-            world.sim_mut(id).camp = camp;
+            if reach(world, id, camp) {
+                world.sim_mut(id).camp = camp;
+            }
         }
     }
+    // Children stay with their mother wherever she is.
     for &id in &members {
         let s = world.sim(id);
         if !s.is_adult()
             && s.bond.is_none()
             && let Some(parent) = [s.mother, s.father].into_iter().flatten().find(|&p| here(world, p)) {
                 let camp = world.sim(parent).camp;
-                world.sim_mut(id).camp = camp;
+                if s.mother == Some(parent) || reach(world, id, camp) {
+                    world.sim_mut(id).camp = camp;
+                }
             }
     }
 }
@@ -416,6 +453,8 @@ fn part(world: &mut World, camp: usize, members: &[SimId], taken: &[usize]) {
         .filter(|p| p.len() >= MIN_CAMP && 2 * p.len() <= adults && !p.contains(&head))
         .max_by_key(|p| p.len());
     let Some(party) = party else { return };
+    let outfit = tech::outfit(world, &world.tribe);
+    let good = |c: usize| feeds(world, c) * shelter(world, c, outfit.warm);
     let clear_of = |c: usize, gap: usize| taken.iter().all(|&t| distance(world, c, t) >= gap);
     let spot = [2, 1].into_iter().find_map(|gap| {
         world
@@ -423,8 +462,8 @@ fn part(world: &mut World, camp: usize, members: &[SimId], taken: &[usize]) {
             .cells
             .iter()
             .copied()
-            .filter(|&c| clear_of(c, gap) && !world.tribe.groves.contains(&c))
-            .max_by(|&a, &b| feeds(world, a).total_cmp(&feeds(world, b)))
+            .filter(|&c| clear_of(c, gap) && !world.tribe.groves.contains(&c) && journey(world, camp, c, outfit.boats) < UNREACHABLE)
+            .max_by(|&a, &b| good(a).total_cmp(&good(b)))
     });
     let Some(spot) = spot else { return };
     for &id in &party {
@@ -444,7 +483,10 @@ pub fn flee(world: &mut World, party: &[SimId], from: SimId) -> bool {
     let pitched: Vec<usize> = camps(world).iter().map(|c| c.0).collect();
     let spots = world.tribe.cells.iter().copied().filter(|&c| distance(world, c, danger) > REACH && !world.tribe.groves.contains(&c));
     let spots = spots.filter(|c| party.len() >= MIN_CAMP || pitched.contains(c));
-    let Some(spot) = spots.max_by(|&a, &b| feeds(world, a).total_cmp(&feeds(world, b))) else { return false };
+    let outfit = tech::outfit(world, &world.tribe);
+    let good = |c: usize| feeds(world, c) * shelter(world, c, outfit.warm);
+    let spots = spots.filter(|&c| journey(world, danger, c, outfit.boats) < UNREACHABLE);
+    let Some(spot) = spots.max_by(|&a, &b| good(a).total_cmp(&good(b))) else { return false };
     for &id in party {
         world.sim_mut(id).camp = spot;
     }
@@ -456,12 +498,14 @@ pub fn flee(world: &mut World, party: &[SimId], from: SimId) -> bool {
 /// spot's ground may join up, unless there is a feud between them.
 fn join(world: &mut World) {
     let together = gathered(world);
+    let boats = tech::sails(world, &world.tribe);
     let mut all = camps(world);
     all.sort_by_key(|(_, m)| m.len());
     for i in 0..all.len() {
         let (camp, members) = (all[i].0, std::mem::take(&mut all[i].1));
         let adults = members.iter().filter(|&&id| world.sim(id).is_adult()).count();
-        let nearest = all[i + 1..].iter().enumerate().min_by_key(|(_, (c, _))| distance(world, camp, *c)).map(|(k, _)| i + 1 + k);
+        let nearest = all[i + 1..].iter().enumerate().map(|(k, (c, _))| (journey(world, camp, *c, boats), i + 1 + k)).min();
+        let nearest = nearest.filter(|x| x.0 < UNREACHABLE).map(|x| x.1);
         let Some(k) = nearest else {
             all[i].1 = members;
             continue;
@@ -469,7 +513,7 @@ fn join(world: &mut World) {
         let (other, n) = (all[k].0, all[k].1.len());
         let room = urban::capacity_factor(world, other, urban::settled(world, other, &all[k].1));
         let fits = together
-            && distance(world, camp, other) <= RANGE
+            && journey(world, camp, other, boats) <= RANGE
             && (members.len() + n) as f32 <= 0.8 * feeds(world, other) * room
             && !crate::violence::at_feud(world, &members, &all[k].1)
             && world.rng.gen_bool(JOIN_RATE);
@@ -540,12 +584,13 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
     let mut held_back = false;
     // People don't lightly leave homes, walls and drains.
     let better = BETTER * urban::attachment(world, here);
+    let outfit = tech::outfit(world, &world.tribe);
     for &c in &world.tribe.cells {
-        let steps = distance(world, here, c);
+        let steps = journey(world, here, c, outfit.boats);
         if c == here || steps > RANGE || world.tribe.groves.contains(&c) || others.iter().any(|o| o.0 == c) {
             continue;
         }
-        let there = prospect(world, c);
+        let there = prospect(world, c) * shelter(world, c, outfit.warm);
         if there <= better * now {
             continue;
         }
@@ -574,7 +619,7 @@ fn move_camp(world: &mut World, here: usize, members: &[SimId]) {
     };
     world.stats.camp_moves[rich] += 1;
     world.stats.camp_kinds[kind].1 += 1;
-    let moving = (MOVE_TIME * distance(world, here, to) as f32).min(0.6);
+    let moving = (MOVE_TIME * journey(world, here, to, outfit.boats) as f32).min(0.6);
     let keep = if stored > room { room / stored } else { 1.0 };
     world.stats.left_behind += (stored - room).max(0.0) as f64;
     for &id in members {
@@ -631,6 +676,35 @@ mod tests {
         let (went, other) = fled(vec![usual]);
         assert!(went && other != 0 && other != usual, "{usual} then {other}");
         assert_eq!(fled((1..16).collect()), (false, 0), "there is nowhere else");
+    }
+
+    #[test]
+    fn nobody_follows_a_tie_over_water_without_boats() {
+        let (mut w, m) = world();
+        let mut map = crate::terrain::tests::strait();
+        map[0] = Terrain::Plains;
+        crate::terrain::tests::lay(&mut w, map);
+        // Land on both sides of the strait; one man and his household on each.
+        w.tribe.cells = vec![1, 5, 6];
+        w.tribe.chief = Some(m[0]);
+        for &id in &m {
+            let s = w.sim_mut(id);
+            (s.camp, s.age, s.partner, s.patron, s.mother, s.father, s.knows) = (1, 300, None, None, None, None, 0);
+        }
+        let (away, wife, child) = (m[1], m[2], m[3]);
+        // Their camps are on ground the tribe no longer holds, or far from their ties.
+        for id in [away, child] {
+            (w.sim_mut(id).camp, w.sim_mut(id).patron) = (7, Some(m[0]));
+        }
+        w.sim_mut(wife).camp = 5;
+        w.sim_mut(wife).partner = Some(m[0]);
+        let female = m.iter().copied().find(|&id| w.sim(id).is_female() && ![m[0], away, wife, child].contains(&id));
+        let mother = female.expect("a woman among them");
+        (w.sim_mut(child).age, w.sim_mut(child).mother) = (24, Some(mother));
+        settle_members(&mut w);
+        assert!([5, 6].contains(&w.sim(away).camp), "{}", w.sim(away).camp);
+        assert_eq!(w.sim(wife).camp, 5);
+        assert_eq!(w.sim(child).camp, 1, "a child goes with its mother");
     }
 
     #[test]

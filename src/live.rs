@@ -314,17 +314,40 @@ fn war_bands(world: &World) -> String {
     })
 }
 
+/// The lie of the land, parcel by parcel: whether they are hexes, how wide and
+/// large each is, its terrain (as `Terrain` is numbered), the sides a river runs
+/// along and those bridged (a bit each, as `Land::side_between` counts them), how
+/// far a water mill stands and whether it is on an island. Plain squares have no
+/// terrain to tell of, only their size.
+fn geography(world: &World) -> String {
+    let land = &world.land;
+    let cells = || 0..if world.cfg.terrain { land.len() } else { 0 };
+    format!(
+        "\"hex\":{},\"parcel_meters\":{:.1},\"parcel_km2\":{:.2},\"terrain\":{},\"rivers\":{},\"bridges\":{},\"mills\":{},\"islands\":{}",
+        land.hex,
+        land.parcel_meters,
+        land.parcel_km2(),
+        list(cells(), |c| (land.terrain[c] as u8).to_string()),
+        list(cells(), |c| land.river_edge[c].to_string()),
+        list(cells(), |c| land.bridge_edge[c].to_string()),
+        // Cut off, not rounded, so that a mill short of whole never reads as one.
+        list(cells(), |c| format!("{:.2}", (land.mill[c] * 100.0).floor() / 100.0)),
+        list(cells(), |c| (land.island[c] as u8).to_string()),
+    )
+}
+
 /// The world as it stands, with what was chronicled and the population of each
 /// year since those the page already has.
 pub fn view(world: &World, events: usize, years: usize) -> String {
     let cells = 0..world.land.len();
     let groves = cells.clone().filter(|&c| world.cfg.belief && world.land.sacred[c].is_some());
     format!(
-        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},\"land\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"events\":{},\"years\":{}}}",
+        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"events\":{},\"years\":{}}}",
         world.seed,
         world.month,
         world.fingerprint(),
         world.land.side,
+        geography(world),
         list(world.land.fertility.iter(), |f| format!("{f:.2}")),
         list(cells, |c| format!("{:.2}", world.land.season(c, world.month))),
         list(&world.land.owner, |&o| if o == NO_OWNER { "-1".into() } else { o.to_string() }),
@@ -431,6 +454,27 @@ mod tests {
         assert_eq!(told(&w, "a {p0} of {t0}"), format!("a {} of {}", w.sim(0).name, w.lineage[0].name));
         let late = view(&w, w.chronicle.len(), w.stats.yearly.len());
         assert!(late.contains("\"events\":[]") && late.contains("\"years\":[]"), "only what is new");
+    }
+
+    #[test]
+    fn a_view_tells_of_the_lie_of_the_land_only_with_terrain() {
+        for terrain in [true, false] {
+            let mut w = World::new(Config { terrain, ..Config::default() }, 3);
+            let v = view(&w, 0, 0);
+            let (meters, km2) = (w.land.parcel_meters, w.land.parcel_km2());
+            let told = format!("\"side\":{},\"hex\":{terrain},\"parcel_meters\":{meters:.1},\"parcel_km2\":{km2:.2},", w.land.side);
+            assert!(v.contains(&told), "{v}");
+            if terrain {
+                let codes = list(&w.land.terrain, |&t| (t as u8).to_string());
+                let rivers = list(&w.land.river_edge, |r| r.to_string());
+                assert!(w.land.river_edge.iter().any(|&r| r != 0));
+                assert!(v.contains(&format!("\"terrain\":{codes},\"rivers\":{rivers},\"bridges\":[0,")), "{v}");
+                w.land.mill[0] = 0.999;
+                assert!(view(&w, 0, 0).contains("\"mills\":[0.99,"));
+            } else {
+                assert!(v.contains("\"terrain\":[],\"rivers\":[],\"bridges\":[],\"mills\":[],\"islands\":[],"), "{v}");
+            }
+        }
     }
 
     #[test]

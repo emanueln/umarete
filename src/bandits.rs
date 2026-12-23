@@ -21,7 +21,7 @@ use crate::farm;
 use crate::genes::Trait;
 use crate::herds;
 use crate::intertribal;
-use crate::land::{NO_OWNER, TRACK};
+use crate::land::{NO_OWNER, TRACK, Terrain};
 use crate::marriage;
 use crate::outcasts;
 use crate::politics;
@@ -97,6 +97,10 @@ const TOLL_RISK: f32 = 0.08;
 const SOURED: f32 = 0.15;
 const TOLL_SOURED: f32 = 0.03;
 const ROBBED: f32 = 0.4;
+/// How much better a hideout in the hills or the woods is.
+const COVER: f32 = 0.4;
+/// And how much better one by a bridge, where everyone has to pass.
+const BRIDGEHEAD: f32 = 0.4;
 /// A toll, and a haul, worth telling of.
 const NOTABLE: f32 = 4.0;
 /// Months for which ambushes are remembered.
@@ -416,7 +420,8 @@ fn ambush(world: &mut World, t: usize, cell: usize, sender: u32, leader: SimId, 
     let fierce = world.tribes[t].customs[culture::FEROCITY];
     let wary = world.tribe_index(sender).map_or(0.5, |s| world.tribes[s].customs[culture::FEROCITY]);
     let mark = world.chronicle.len();
-    let won = intertribal::battle(world, band, party, (fierce, wary), (SURPRISE, 1.0), 0.0, "in an ambush on the road");
+    // They choose the ground, so it is no help to those they fall on.
+    let won = intertribal::battle(world, band, party, (fierce, wary), (SURPRISE, 1.0), (0.0, 1.0), "in an ambush on the road");
     let fallen: Vec<SimId> = party.iter().copied().filter(|&p| !world.sim(p).alive).collect();
     let lost = band.iter().filter(|&&b| !world.sim(b).alive).count();
     // Everyone knows whose doing it was.
@@ -446,7 +451,7 @@ fn ambush(world: &mut World, t: usize, cell: usize, sender: u32, leader: SimId, 
     tally.loot_food += food;
     tally.ambush_deaths += deaths;
     world.land.alarm(cell, AMBUSH_RISK);
-    for n in world.land.neighbours(cell) {
+    for n in world.land.neighbours(cell).into_iter().filter(|&n| world.land.is_passable(n)).collect::<Vec<_>>() {
         world.land.alarm(n, NEARBY_RISK);
     }
     world.shift_relation(id, sender, -SOURED);
@@ -502,6 +507,9 @@ fn hideouts(world: &World) -> Vec<usize> {
 /// between farms, on ground that nobody quite controls and nobody lives on.
 fn hiding(world: &World, camps: &[Camp], cell: usize) -> Option<f32> {
     let land = &world.land;
+    if land.is_sea(cell) {
+        return None;
+    }
     let within = |reach: usize| (0..land.len()).filter(move |&c| camp::distance(world, c, cell) <= reach);
     if camps.iter().any(|c| c.1 == cell) || !within(ROADSIDE).any(|c| land.road[c] >= BUSY) {
         return None;
@@ -510,7 +518,7 @@ fn hiding(world: &World, camps: &[Camp], cell: usize) -> Option<f32> {
     if plots < PICKINGS {
         return None;
     }
-    let mut owners: Vec<u32> = land.neighbours(cell).into_iter().chain([cell]).map(|c| land.owner[c]).collect();
+    let mut owners: Vec<u32> = land.neighbours(cell).into_iter().filter(|&n| land.is_passable(n)).chain([cell]).map(|c| land.owner[c]).collect();
     owners.sort_unstable();
     owners.dedup();
     if owners.len() < 2 && land.owner[cell] != NO_OWNER {
@@ -522,7 +530,10 @@ fn hiding(world: &World, camps: &[Camp], cell: usize) -> Option<f32> {
     // Traffic draws them; good ground is looked after, and they'd be seen.
     let traffic: f32 = within(WATCHES).map(|c| land.road[c].min(1.0)).sum();
     let open = if land.owner[cell] == NO_OWNER { 0.3 } else { 0.0 };
-    Some(traffic + open + 0.5 * (1.0 - land.fertility[cell]) - land.watch[cell])
+    // Woods and broken ground hide them.
+    let cover = if matches!(land.terrain[cell], Terrain::Hills | Terrain::Forest) { COVER } else { 0.0 };
+    let bridge = if within(1).any(|c| land.bridge_edge[c] != 0) { BRIDGEHEAD } else { 0.0 };
+    Some(traffic + open + cover + bridge + 0.5 * (1.0 - land.fertility[cell]) - land.watch[cell])
 }
 
 /// The best hideout within some steps of a parcel.
@@ -871,7 +882,7 @@ fn chief_responses(world: &mut World) {
                 continue;
             }
             let party = posse(world, t, lair);
-            let odds = power(world, &party) / power(world, &fit(world, b)).max(1.0);
+            let odds = power(world, &party) / (power(world, &fit(world, b)) * world.land.high_ground(lair) * intertribal::river_line(world, t, Some(lair))).max(1.0);
             // The rich and easygoing would rather pay, and the outmatched have to.
             let price = PASSAGE + PASSAGE_EACH * outcasts::grown(world, b).len() as f32;
             let purse = world.sim(chief).store + world.sim(chief).grain;
@@ -914,7 +925,8 @@ fn clear(world: &mut World, t: usize, b: usize, chief: SimId, party: &[SimId]) {
     let (id, them) = (world.tribes[t].id, world.tribes[b].id);
     let ferocity = (world.tribes[t].customs[culture::FEROCITY], world.tribes[b].customs[culture::FEROCITY]);
     let mark = world.chronicle.len();
-    let won = intertribal::battle(world, party, &band, ferocity, (1.0, 1.0), 0.0, "in a fight with bandits");
+    let ground = world.land.high_ground(lair) * intertribal::river_line(world, t, Some(lair));
+    let won = intertribal::battle(world, party, &band, ferocity, (1.0, 1.0), (0.0, ground), "in a fight with bandits");
     world.shift_relation(id, them, -SOURED);
     let (x, y) = (person(chief), person(leader));
     if !won {
@@ -1007,10 +1019,11 @@ fn take_over(world: &mut World, t: usize, b: usize, leader: SimId) {
     });
     let (id, them) = (world.tribes[t].id, world.tribes[b].id);
     let customs = world.tribes[t].customs;
-    let fort = intertribal::main_camp(world, b).map_or(0.0, |c| camp::fort(world, c));
+    let home = intertribal::main_camp(world, b);
+    let walls = (home.map_or(0.0, |c| camp::fort(world, c)), home.map_or(1.0, |c| world.land.high_ground(c)) * intertribal::river_line(world, t, home));
     let mark = world.chronicle.len();
     let ferocity = (customs[culture::FEROCITY], world.tribes[b].customs[culture::FEROCITY]);
-    let won = intertribal::battle(world, &party, &defenders, ferocity, (1.0, 1.0), fort, "when bandits fell on their village");
+    let won = intertribal::battle(world, &party, &defenders, ferocity, (1.0, 1.0), walls, "when bandits fell on their village");
     world.shift_relation(id, them, -2.0 * SOURED);
     if !won || !world.sim(leader).alive {
         let text = format!("Bandits under {} tried to take over the {}, and were driven off", person(leader), people(them));
@@ -1054,7 +1067,7 @@ mod tests {
 
     /// Two tribes of 24 adults with a busy road and farms between them.
     fn world() -> (World, Vec<SimId>, Vec<SimId>) {
-        let cfg = Config { grid: 8, founding_tribes: 2, starting_population: 24, ..Config::default() };
+        let cfg = Config { grid: 8, founding_tribes: 2, starting_population: 24, ..Config::flat() };
         let mut w = World::new(cfg, 7);
         w.land.owner.fill(NO_OWNER);
         for (t, cell) in [(0, HERE), (1, THERE)] {
@@ -1567,7 +1580,7 @@ mod tests {
     #[test]
     fn farmers_have_bandits_and_foragers_hardly_any() {
         let run = |years, farming_tribes, bandits| {
-            let mut w = World::new(Config { years, farming_tribes, bandits, ..Config::default() }, 2);
+            let mut w = World::new(Config { years, farming_tribes, bandits, ..Config::flat() }, 2);
             w.run();
             w
         };

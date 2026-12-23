@@ -1,4 +1,5 @@
-//! The land: a square grid of parcels. Each parcel has a base fertility that
+//! The land: a grid of parcels, hexes with seas, rivers and mountains (see
+//! `terrain`), or where that is turned off plain squares. Each parcel has a base fertility that
 //! varies smoothly across the map (rich valleys, poor uplands) and a yearly
 //! weather factor that varies by region: nearby parcels share their good and
 //! bad years, distant regions don't, and droughts can last. The lean season
@@ -10,6 +11,7 @@ use crate::ancestors::Roots;
 use crate::belief::Monument;
 use crate::farm;
 use crate::herds;
+use crate::terrain;
 use crate::urban;
 use crate::wild::{self, Wild};
 use rand::Rng;
@@ -45,6 +47,116 @@ const GRASS_SEASONS: f32 = 0.6;
 /// How far, in months, the lean season shifts from one end of the map to the other at most.
 const SEASON_SHIFT: f32 = 3.0;
 
+/// Length of a side of the map, in metres: about the size of Cyprus.
+const MAP_METERS: f32 = 96_000.0;
+/// Height of a row of hexes, and the area of one, next to its width and that squared.
+const HEX_ROW: f32 = 0.866_025_4;
+/// Steps to somewhere that nobody can walk to. More than anyone goes, and little
+/// enough to add to.
+pub const UNREACHABLE: usize = usize::MAX / 2;
+/// Most parcels of sea that boats cross to settle, trade or fight.
+pub(crate) const CROSSING: u8 = 2;
+/// Wild food a plot takes the place of on a hex map, next to `farm::WILD_PER_PLOT`:
+/// its parcels are worked as intensively as real ones were, from hamlets and all
+/// around the year.
+const HEX_PER_PLOT: f32 = 0.25;
+/// What a plot yields on a hex map, next to one on plain squares, for the same reason.
+const HEX_HARVEST: f32 = 1.3;
+/// Most of the ground along a river or on the plains that can be cleared.
+const FLAT_CLEARED: f32 = 0.75;
+/// How much more fertile a river makes its banks.
+const SILT: f32 = 1.1;
+/// How much harder people are to beat by those who have to wade a river to them.
+pub const RIVER_LINE: f32 = 1.25;
+/// What people without warm clothes think of land in the mountains, and what
+/// anyone thinks of land over the sea, next to what it yields.
+pub const TOO_COLD: f32 = 0.25;
+const OVERSEAS: f32 = 0.8;
+
+/// What the ground of a parcel is like. All of it is plains where terrain is off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Terrain {
+    Plains = 0,
+    Forest = 1,
+    Hills = 2,
+    Mountain = 3,
+    Desert = 4,
+    Sea = 5,
+}
+
+impl Terrain {
+    pub const COUNT: usize = 6;
+    pub const ALL: [Terrain; Terrain::COUNT] =
+        [Terrain::Plains, Terrain::Forest, Terrain::Hills, Terrain::Mountain, Terrain::Desert, Terrain::Sea];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Terrain::Plains => "plains",
+            Terrain::Forest => "forest",
+            Terrain::Hills => "hills",
+            Terrain::Mountain => "mountain",
+            Terrain::Desert => "desert",
+            Terrain::Sea => "sea",
+        }
+    }
+
+    /// How much harder people are to beat on their own ground there.
+    fn defence(self) -> f32 {
+        match self {
+            Terrain::Hills => 1.15,
+            Terrain::Mountain => 1.3,
+            _ => 1.0,
+        }
+    }
+}
+
+/// What a people that looks for new ground has for it: boats, and clothes for
+/// the mountains; and whether it is after fields as much as wild food.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Outfit {
+    pub boats: bool,
+    pub warm: bool,
+    pub farms: bool,
+}
+
+/// The hex over one of the six sides of another, unless that is off the map. Rows
+/// are shifted by turns: pointy side up, the odd rows half a hex to the right. The
+/// sides go round with the clock from the upper right, so the side a hex shares
+/// with another is three on from the one that other shares with it.
+pub(crate) fn hex_over(side: usize, c: usize, i: usize) -> Option<usize> {
+    const EVEN: [(isize, isize); 6] = [(0, -1), (1, 0), (0, 1), (-1, 1), (-1, 0), (-1, -1)];
+    const ODD: [(isize, isize); 6] = [(1, -1), (1, 0), (1, 1), (0, 1), (-1, 0), (0, -1)];
+    let (dx, dy) = if (c / side).is_multiple_of(2) { EVEN[i] } else { ODD[i] };
+    let (x, y) = ((c % side) as isize + dx, (c / side) as isize + dy);
+    let on = 0..side as isize;
+    (on.contains(&x) && on.contains(&y)).then(|| y as usize * side + x as usize)
+}
+
+/// The hexes next to one, up to six.
+pub(crate) fn hex_neighbours(side: usize, c: usize) -> Around {
+    let mut out = Around::default();
+    (0..6).filter_map(|i| hex_over(side, c, i)).for_each(|n| out.push(n));
+    out
+}
+
+/// Steps between two hexes as the crow flies.
+pub(crate) fn hex_steps(side: usize, a: usize, b: usize) -> usize {
+    let axial = |c: usize| {
+        let (col, row) = ((c % side) as isize, (c / side) as isize);
+        (col - (row - (row & 1)) / 2, row)
+    };
+    let ((aq, ar), (bq, br)) = (axial(a), axial(b));
+    let (q, r) = (aq - bq, ar - br);
+    q.unsigned_abs().max(r.unsigned_abs()).max((q + r).unsigned_abs())
+}
+
+/// The middle of a hex, in widths of one.
+pub(crate) fn hex_centre(side: usize, c: usize) -> (f32, f32) {
+    let (col, row) = (c % side, c / side);
+    (col as f32 + 0.5 * (row & 1) as f32, row as f32 * HEX_ROW)
+}
+
 /// How fertile each parcel is, with what follows from that alone worked out
 /// beforehand. It reads like a slice, and only changes through `set` and `fill`,
 /// so the rest always keeps up.
@@ -53,13 +165,55 @@ pub struct Fertility {
     /// What each parcel does for crops, and for the pasture of each kind of animal.
     crops: Vec<f32>,
     pasture: Vec<[f32; herds::SPECIES]>,
+    /// How much better or worse for crops the kind of ground makes each parcel.
+    tillage: Vec<f32>,
+    /// The kind of ground, or nothing where terrain is off, and whether a river
+    /// runs along it, to work this out again.
+    terrain: Vec<Terrain>,
+    banks: Vec<bool>,
 }
 
 impl Fertility {
-    fn new(of: Vec<f32>) -> Self {
-        let crops = of.iter().map(|&f| farm::fertile(f)).collect();
-        let pasture = of.iter().map(|&f| herds::fertile(f)).collect();
-        Fertility { of, crops, pasture }
+    fn new(of: Vec<f32>, terrain: Vec<Terrain>, banks: Vec<bool>) -> Self {
+        let ground = |c: usize| terrain.get(c).copied();
+        let wet = |c: usize| banks.get(c).is_some_and(|&b| b);
+        let tillage: Vec<f32> = (0..of.len()).map(|c| ground(c).map_or(1.0, |t| farm::tillage(t, wet(c)))).collect();
+        let crops = of.iter().zip(&tillage).map(|(&f, t)| farm::fertile(f) * t * if terrain.is_empty() { 1.0 } else { HEX_HARVEST }).collect();
+        let pasture = of
+            .iter()
+            .enumerate()
+            .map(|(c, &f)| {
+                let grass = ground(c).map_or([1.0; herds::SPECIES], herds::grazing_on);
+                let base = herds::fertile(f);
+                std::array::from_fn(|k| base[k] * grass[k])
+            })
+            .collect();
+        Fertility {
+            of,
+            crops,
+            pasture,
+            tillage,
+            terrain,
+            banks,
+        }
+    }
+
+    /// A river comes to run along a parcel.
+    fn water(&mut self, c: usize) {
+        self.banks.resize(self.of.len(), false);
+        if !std::mem::replace(&mut self.banks[c], true) {
+            self.renew();
+        }
+    }
+
+    fn renew(&mut self) {
+        let take = std::mem::take::<Vec<f32>>;
+        *self = Fertility::new(take(&mut self.of), std::mem::take(&mut self.terrain), std::mem::take(&mut self.banks));
+    }
+
+    /// How good a parcel is for fields.
+    pub fn arable(&self, c: usize) -> f32 {
+        self.of[c] * self.tillage[c]
     }
 
     pub fn crops(&self, c: usize) -> f32 {
@@ -73,12 +227,13 @@ impl Fertility {
     #[cfg(test)]
     pub fn set(&mut self, c: usize, fertility: f32) {
         self.of[c] = fertility;
-        *self = Fertility::new(std::mem::take(&mut self.of));
+        self.renew();
     }
 
     #[cfg(test)]
     pub fn fill(&mut self, fertility: f32) {
-        *self = Fertility::new(vec![fertility; self.of.len()]);
+        self.of.fill(fertility);
+        self.renew();
     }
 }
 
@@ -120,11 +275,18 @@ impl std::ops::Deref for OldFields {
     }
 }
 
-/// The parcels next to one: up to four.
-#[derive(Clone, Copy)]
+/// The parcels next to one: up to four squares, or six hexes.
+#[derive(Clone, Copy, Default)]
 pub struct Around {
-    cells: [usize; 4],
+    cells: [usize; 6],
     n: usize,
+}
+
+impl Around {
+    fn push(&mut self, c: usize) {
+        self.cells[self.n] = c;
+        self.n += 1;
+    }
 }
 
 impl std::ops::Deref for Around {
@@ -136,7 +298,7 @@ impl std::ops::Deref for Around {
 
 impl IntoIterator for Around {
     type Item = usize;
-    type IntoIter = std::iter::Take<std::array::IntoIter<usize, 4>>;
+    type IntoIter = std::iter::Take<std::array::IntoIter<usize, 6>>;
     fn into_iter(self) -> Self::IntoIter {
         self.cells.into_iter().take(self.n)
     }
@@ -150,7 +312,33 @@ fn season(phase: f32, month: u32) -> f32 {
 
 pub struct Land {
     pub side: usize,
-    /// Carrying capacity of an average parcel in an average year.
+    /// Whether the parcels are hexes with terrain on them, or plain squares.
+    pub hex: bool,
+    /// Width of a parcel.
+    pub parcel_meters: f32,
+    pub terrain: Vec<Terrain>,
+    /// Whether each parcel lies on land cut off from the mainland, and next to
+    /// the sea.
+    pub island: Vec<bool>,
+    coastal: Vec<bool>,
+    /// Which stretch of connected land each parcel is on.
+    landmass: Vec<Option<usize>>,
+    /// Steps by land between any two parcels, `u16::MAX` where there is no way.
+    /// Only on a hex map.
+    land_dist: Vec<u16>,
+    /// The same for those with boats, who cross up to `CROSSING` parcels of sea
+    /// at a time.
+    sail_dist: Vec<u16>,
+    /// The coasts that boats reach from each parcel of coast, on other land or a
+    /// long way round by foot, and over how many parcels of sea.
+    pub sea_links: Vec<Vec<(usize, u8)>>,
+    /// The sides of each parcel along which a river runs, and those with a bridge
+    /// over it, one bit per side as `side_between` counts them. Both parcels that
+    /// share a side always agree (see `set_river_edge`), and no river runs along
+    /// the sea.
+    pub river_edge: Vec<u8>,
+    pub bridge_edge: Vec<u8>,
+    /// Carrying capacity of an average parcel of land in an average year.
     pub parcel_capacity: f32,
     pub fertility: Fertility,
     pub weather: Vec<f32>,
@@ -199,6 +387,11 @@ pub struct Land {
     pub sanitation: Vec<f32>,
     pub(crate) drained: Vec<bool>,
     pub tier: Vec<urban::Tier>,
+    /// How far each parcel has a water mill, 0 to 1, whether it has been counted
+    /// as built, and whether anyone saw to it this month (see `urban`).
+    pub mill: Vec<f32>,
+    pub(crate) milled: Vec<bool>,
+    pub(crate) mill_kept: Vec<bool>,
     /// How well trodden each parcel is, 0 to `MOST_ROAD`: from `TRACK` there is a
     /// track across it, and from `ROAD` a road (see `trade`).
     pub road: Vec<f32>,
@@ -210,12 +403,43 @@ pub struct Land {
 }
 
 impl Land {
+    /// A map of plain squares.
     pub fn new(side: usize, capacity: f32, rng: &mut impl Rng) -> Self {
+        Self::on(side, capacity, Vec::new(), rng)
+    }
+
+    /// A map of hexes with terrain. `rng` is for the soil and the seasons, as on
+    /// any map, and `shape` for the lie of the land.
+    pub fn with_terrain(side: usize, capacity: f32, rng: &mut impl Rng, shape: &mut impl Rng) -> Self {
+        let map = terrain::generate(side, shape);
+        Self::along(side, capacity, map.terrain, &map.rivers, rng)
+    }
+
+    /// Land on some terrain without rivers, or on none in particular.
+    pub(crate) fn on(side: usize, capacity: f32, terrain: Vec<Terrain>, rng: &mut impl Rng) -> Self {
+        Self::along(side, capacity, terrain, &[], rng)
+    }
+
+    /// Land on some terrain, with rivers that run between these pairs of parcels.
+    pub(crate) fn along(side: usize, capacity: f32, terrain: Vec<Terrain>, rivers: &[(usize, usize)], rng: &mut impl Rng) -> Self {
         let n = side * side;
+        let hex = !terrain.is_empty();
+        let dry = n - terrain.iter().filter(|&&t| t == Terrain::Sea).count();
         let mut land = Land {
             side,
-            parcel_capacity: capacity / n as f32,
-            fertility: Fertility::new(Vec::new()),
+            hex,
+            parcel_meters: MAP_METERS / side as f32,
+            terrain: if hex { terrain.clone() } else { vec![Terrain::Plains; n] },
+            island: vec![false; n],
+            coastal: vec![false; n],
+            landmass: vec![Some(0); n],
+            land_dist: Vec::new(),
+            sail_dist: Vec::new(),
+            sea_links: vec![Vec::new(); n],
+            river_edge: vec![0; n],
+            bridge_edge: vec![0; n],
+            parcel_capacity: capacity / dry.max(1) as f32,
+            fertility: Fertility::new(Vec::new(), Vec::new(), Vec::new()),
             weather: vec![1.0; n],
             anomaly: vec![0.0; n],
             season_phase: vec![0.0; n],
@@ -240,30 +464,275 @@ impl Land {
             sanitation: vec![0.0; n],
             drained: vec![false; n],
             tier: vec![urban::Tier::Camp; n],
+            mill: vec![0.0; n],
+            milled: vec![false; n],
+            mill_kept: vec![false; n],
             road: vec![0.0; n],
             risk: vec![0.0; n],
             owner: vec![NO_OWNER; n],
         };
+        if hex {
+            land.survey();
+        }
+        for &(a, b) in rivers {
+            land.mark_river(a, b);
+        }
         land.season_phase = land.regional_noise(rng).into_iter().map(|v| v * SEASON_SHIFT).collect();
         land.seasons = land.season_phase.iter().map(|&phase| std::array::from_fn(|month| season(phase, month as u32))).collect();
         let mut fertility = land.smooth_noise(FERTILITY_SPREAD, rng);
+        for (f, _) in fertility.iter_mut().zip(&terrain).filter(|x| *x.1 == Terrain::Sea) {
+            *f = 0.0;
+        }
+        for (c, f) in fertility.iter_mut().enumerate().filter(|(c, _)| land.has_river(*c)) {
+            debug_assert!(!land.is_sea(c));
+            *f *= SILT;
+        }
         // Normalise so the biome's total capacity matches the configured value.
-        let mean = fertility.iter().sum::<f32>() / n as f32;
+        let mean = fertility.iter().sum::<f32>() / dry.max(1) as f32;
         for f in &mut fertility {
             *f /= mean;
         }
-        land.fertility = Fertility::new(fertility);
+        let banks = (0..n).map(|c| land.has_river(c)).collect();
+        land.fertility = Fertility::new(fertility, terrain, banks);
         land
+    }
+
+    /// Work out what follows from where the sea is.
+    fn survey(&mut self) {
+        let n = self.len();
+        let (landmass, sizes) = terrain::landmasses(self.side, &self.terrain);
+        let main = (0..sizes.len()).max_by_key(|&i| (sizes[i], std::cmp::Reverse(i)));
+        self.island = landmass.iter().map(|m| m.is_some() && *m != main).collect();
+        self.landmass = landmass;
+        self.coastal = (0..n).map(|c| !self.is_sea(c) && self.neighbours(c).iter().any(|&x| self.is_sea(x))).collect();
+        self.land_dist = vec![u16::MAX; n * n];
+        for from in 0..n {
+            self.land_dist[from * n + from] = 0;
+            let mut queue = std::collections::VecDeque::from([from]);
+            while let Some(c) = queue.pop_front().filter(|_| !self.is_sea(from)) {
+                let steps = self.land_dist[from * n + c] + 1;
+                for next in self.neighbours(c) {
+                    if !self.is_sea(next) && self.land_dist[from * n + next] == u16::MAX {
+                        self.land_dist[from * n + next] = steps;
+                        queue.push_back(next);
+                    }
+                }
+            }
+        }
+        self.sail_dist = vec![u16::MAX; n * n];
+        for from in 0..n {
+            self.sail(from);
+        }
+        self.sea_links = (0..n).map(|c| self.crossings(c)).collect();
+    }
+
+    /// Fill in the steps by boat and foot from one parcel of land.
+    fn sail(&mut self, from: usize) {
+        if self.is_sea(from) {
+            return;
+        }
+        // A parcel, and how many of the parcels of sea just behind led to it.
+        const RUNS: usize = CROSSING as usize + 1;
+        let n = self.len();
+        let mut seen = vec![false; n * RUNS];
+        seen[from * RUNS] = true;
+        let mut queue = std::collections::VecDeque::from([(from, 0, 0u16)]);
+        while let Some((c, run, steps)) = queue.pop_front() {
+            if !self.is_sea(c) {
+                let found = &mut self.sail_dist[from * n + c];
+                *found = steps.min(*found);
+            }
+            for next in self.neighbours(c) {
+                let run = if self.is_sea(next) { run + 1 } else { 0 };
+                if run < RUNS && !seen[next * RUNS + run] {
+                    seen[next * RUNS + run] = true;
+                    queue.push_back((next, run, steps + 1));
+                }
+            }
+        }
+    }
+
+    /// The coasts within a crossing of a parcel, other than those that are as
+    /// easy to walk to.
+    fn crossings(&self, from: usize) -> Vec<(usize, u8)> {
+        let mut found: Vec<(usize, u8)> = Vec::new();
+        if !self.coastal[from] {
+            return found;
+        }
+        let mut seen = vec![from];
+        let mut reached = vec![from];
+        for sea in 0..=CROSSING {
+            let mut next = Vec::new();
+            for n in reached.iter().flat_map(|&c| self.neighbours(c)) {
+                if seen.contains(&n) {
+                    continue;
+                }
+                seen.push(n);
+                if self.is_sea(n) {
+                    next.push(n);
+                } else if sea > 0 && self.distance(from, n) > 2 * (sea as usize + 1) {
+                    found.push((n, sea));
+                }
+            }
+            reached = next;
+        }
+        found.sort_unstable();
+        found
+    }
+
+    pub fn is_sea(&self, c: usize) -> bool {
+        self.terrain[c] == Terrain::Sea
+    }
+
+    /// Whether people can go there on foot.
+    pub fn is_passable(&self, c: usize) -> bool {
+        !self.is_sea(c)
+    }
+
+    pub fn is_coastal(&self, c: usize) -> bool {
+        self.coastal[c]
+    }
+
+    pub fn is_island(&self, c: usize) -> bool {
+        self.island[c]
+    }
+
+    // ---- Rivers ----
+
+    /// Whether a river runs along any side of a parcel.
+    pub fn has_river(&self, c: usize) -> bool {
+        self.river_edge[c] != 0
+    }
+
+    /// The side of hex `a` that faces hex `b`, in the order of `neighbours` with
+    /// those off the map counted in: 0 is the upper right, and on with the clock.
+    /// None if they aren't adjacent hexes.
+    pub fn side_between(&self, a: usize, b: usize) -> Option<usize> {
+        if !self.hex {
+            return None;
+        }
+        (0..6).find(|&i| hex_over(self.side, a, i) == Some(b))
+    }
+
+    fn marked(&self, edges: &[u8], a: usize, b: usize) -> bool {
+        edges[a] != 0 && self.side_between(a, b).is_some_and(|i| edges[a] & 1 << i != 0)
+    }
+
+    /// Whether a river runs between two adjacent parcels.
+    pub fn crosses_river(&self, a: usize, b: usize) -> bool {
+        self.marked(&self.river_edge, a, b)
+    }
+
+    /// Whether there is a bridge between two adjacent parcels.
+    pub fn has_bridge(&self, a: usize, b: usize) -> bool {
+        self.marked(&self.bridge_edge, a, b)
+    }
+
+    /// Whether people who go from one parcel to the next have to wade a river.
+    pub fn must_ford(&self, a: usize, b: usize) -> bool {
+        self.crosses_river(a, b) && !self.has_bridge(a, b)
+    }
+
+    /// Note a river on both sides of an edge. Returns whether there can be one.
+    fn mark_river(&mut self, a: usize, b: usize) -> bool {
+        let Some(i) = self.side_between(a, b).filter(|_| !self.is_sea(a) && !self.is_sea(b)) else { return false };
+        self.river_edge[a] |= 1 << i;
+        self.river_edge[b] |= 1 << ((i + 3) % 6);
+        true
+    }
+
+    /// A river runs between two adjacent parcels of land from now on. Anywhere else
+    /// this does nothing. What grows wild there stays what it was.
+    pub fn set_river_edge(&mut self, a: usize, b: usize) {
+        if self.mark_river(a, b) {
+            self.fertility.water(a);
+            self.fertility.water(b);
+        }
+    }
+
+    /// Build a bridge between two adjacent parcels, if there is a river to cross,
+    /// or let it fall.
+    pub fn set_bridge_edge(&mut self, a: usize, b: usize, built: bool) {
+        let Some(i) = self.side_between(a, b).filter(|_| self.crosses_river(a, b)) else { return };
+        for (c, i) in [(a, i), (b, (i + 3) % 6)] {
+            if built {
+                self.bridge_edge[c] |= 1 << i;
+            } else {
+                self.bridge_edge[c] &= !(1 << i);
+            }
+        }
+    }
+
+    /// How much harder a parcel is to take for people who come from `cells` by the
+    /// shortest way: `RIVER_LINE` if every such way ends by wading a river, and 1 if
+    /// they can come up dry, over a bridge or by sea.
+    pub fn river_line(&self, cells: &[usize], target: usize) -> f32 {
+        if !self.has_river(target) {
+            return 1.0;
+        }
+        let steps = cells.iter().map(|&c| self.distance(c, target)).min().unwrap_or(0);
+        if steps == 0 || steps >= UNREACHABLE {
+            return 1.0;
+        }
+        let from = |n: usize| cells.iter().any(|&c| self.distance(c, n) == steps - 1);
+        let dry = self.neighbours(target).into_iter().any(|n| !self.is_sea(n) && !self.must_ford(n, target) && from(n));
+        if dry { 1.0 } else { RIVER_LINE }
+    }
+
+    /// Whether anyone could walk from one set of parcels to another.
+    pub fn joined(&self, a: &[usize], b: &[usize]) -> bool {
+        !self.hex || a.iter().any(|&x| b.iter().any(|&y| self.landmass[x].is_some() && self.landmass[x] == self.landmass[y]))
+    }
+
+    pub fn parcel_km2(&self) -> f32 {
+        (self.parcel_meters / 1000.0).powi(2) * if self.hex { HEX_ROW } else { 1.0 }
+    }
+
+    /// Kilometres between the middles of two parcels, as the crow flies.
+    pub fn distance_km(&self, a: usize, b: usize) -> f32 {
+        self.gap(&[a], &[b]) * self.parcel_meters / 1000.0
+    }
+
+    /// How much harder people are to beat on this ground.
+    pub fn high_ground(&self, c: usize) -> f32 {
+        self.terrain[c].defence()
     }
 
     /// Stock the land with wild food that can run out.
     pub fn stock_wild(&mut self, rng: &mut impl Rng) {
-        self.wild = Some(Wild::new(self.len(), rng, |spread, mut rng| self.smooth_noise(spread, &mut rng)));
+        self.wild = Some(Wild::new(self, rng));
     }
 
     /// How rich a parcel is now, depleted or not: 1 is an average one at its best.
     pub fn worth(&self, c: usize) -> f32 {
-        self.fertility[c] * self.health(c)
+        self.fertility[c] * self.lushness(c) * self.health(c)
+    }
+
+    /// How a parcel strikes people who look for new ground.
+    pub(crate) fn appeal(&self, c: usize, outfit: Outfit) -> f32 {
+        let cold = if self.terrain[c] == Terrain::Mountain && !outfit.warm { TOO_COLD } else { 1.0 };
+        let fields = if outfit.farms { (1.0 + self.fertility.tillage[c]) / 2.0 } else { 1.0 };
+        self.worth(c) * cold * fields
+    }
+
+    /// How much more wild food the kind of ground gives than its fertility says.
+    fn lushness(&self, c: usize) -> f32 {
+        self.wild.as_ref().map_or(1.0, |w| w.lush[c])
+    }
+
+    /// Wild food lost to a cleared plot, as people fed.
+    pub fn wild_per_plot(&self) -> f32 {
+        if self.hex { farm::WILD_PER_PLOT * HEX_PER_PLOT } else { farm::WILD_PER_PLOT }
+    }
+
+    /// Most of a parcel that can be cleared.
+    fn clearable(&self, c: usize) -> f32 {
+        match self.terrain[c] {
+            Terrain::Sea => 0.0,
+            Terrain::Plains if self.hex => FLAT_CLEARED,
+            Terrain::Forest | Terrain::Hills | Terrain::Desert if self.has_river(c) => FLAT_CLEARED,
+            _ => farm::MAX_CLEARED,
+        }
     }
 
     pub fn health(&self, c: usize) -> f32 {
@@ -272,8 +741,8 @@ impl Land {
 
     /// People a parcel's uncleared land feeds in an average year at its best.
     pub fn wild_area(&self, c: usize) -> f32 {
-        let wild = 1.0 - (self.plots[c] as f32 + self.resting.overgrown(c)) * farm::WILD_PER_PLOT / self.parcel_capacity;
-        self.parcel_capacity * self.fertility[c] * wild
+        let wild = 1.0 - (self.plots[c] as f32 + self.resting.overgrown(c)) * self.wild_per_plot() / self.parcel_capacity;
+        self.parcel_capacity * self.fertility[c] * self.lushness(c) * wild
     }
 
     /// How full a wild source gets on a parcel, next to one without herds.
@@ -287,7 +756,7 @@ impl Land {
 
     /// Random values around 1.0, averaged with their neighbours so nearby
     /// parcels are alike.
-    fn smooth_noise(&self, spread: f32, rng: &mut impl Rng) -> Vec<f32> {
+    pub(crate) fn smooth_noise(&self, spread: f32, rng: &mut impl Rng) -> Vec<f32> {
         let mut values: Vec<f32> = (0..self.len()).map(|_| 1.0 + rng.gen_range(-spread..=spread)).collect();
         for _ in 0..SMOOTHING_PASSES {
             values = (0..self.len())
@@ -340,7 +809,8 @@ impl Land {
     /// This month's grass on a parcel relative to its yearly average. Rich ground
     /// holds water and stays green; poor ground is lush for a season, then dries out.
     pub fn grass_season(&self, c: usize, month: u32) -> f32 {
-        let swing = (GRASS_SEASONS * (2.0 - self.fertility[c])).clamp(SEASONS, 0.9);
+        // Mountain meadows are for the summer.
+        let swing = if self.terrain[c] == Terrain::Mountain { 0.9 } else { (GRASS_SEASONS * (2.0 - self.fertility[c])).clamp(SEASONS, 0.9) };
         1.0 + (self.season(c, month) - 1.0) / SEASONS * swing
     }
 
@@ -355,21 +825,50 @@ impl Land {
         if total <= 0.0 { 1.0 } else { now / total }
     }
 
-    /// Centre of a set of parcels, in parcel coordinates.
+    /// Centre of a set of parcels, in widths of a parcel.
     pub fn centre(&self, cells: &[usize]) -> Option<(f32, f32)> {
         if cells.is_empty() {
             return None;
         }
         let n = cells.len() as f32;
+        if self.hex {
+            let (x, y) = cells.iter().map(|&c| hex_centre(self.side, c)).fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
+            return Some((x / n, y / n));
+        }
         let x = cells.iter().map(|&c| (c % self.side) as f32).sum::<f32>() / n;
         let y = cells.iter().map(|&c| (c / self.side) as f32).sum::<f32>() / n;
         Some((x, y))
     }
 
-    /// Steps between two parcels.
+    /// Steps between two parcels on foot, `UNREACHABLE` if there is sea between
+    /// them. The sea itself is out of reach of everywhere, so whoever looks
+    /// around within some steps never finds any.
     pub fn distance(&self, a: usize, b: usize) -> usize {
+        if self.hex {
+            return match self.land_dist[a * self.len() + b] {
+                u16::MAX => UNREACHABLE,
+                steps => steps as usize,
+            };
+        }
         let ((ax, ay), (bx, by)) = (self.at[a], self.at[b]);
         (ax.abs_diff(bx) + ay.abs_diff(by)) as usize
+    }
+
+    /// Steps between two parcels for those with boats, `UNREACHABLE` if there is
+    /// more sea on every way than they cross at a time.
+    pub fn boat_distance(&self, a: usize, b: usize) -> usize {
+        if !self.hex {
+            return self.distance(a, b);
+        }
+        match self.sail_dist[a * self.len() + b] {
+            u16::MAX => UNREACHABLE,
+            steps => steps as usize,
+        }
+    }
+
+    /// Steps between two hexes as the crow flies, over land and sea alike.
+    pub fn hex_distance(&self, a: usize, b: usize) -> usize {
+        hex_steps(self.side, a, b)
     }
 
     /// How far apart two sets of parcels lie, centre to centre: infinitely far
@@ -383,8 +882,11 @@ impl Land {
 
     /// Where `n` founding tribes start, at most one to a corner: a lone one on
     /// the most fertile parcel, several each on the best parcel near a corner
-    /// (two in opposite corners).
+    /// (two in opposite corners). On a hex map, see `founding_seats`.
     pub fn starting_parcels(&self, n: usize) -> Vec<usize> {
+        if self.hex {
+            return self.founding_seats(n);
+        }
         let fertility = &self.fertility;
         let best = |cells: &mut dyn Iterator<Item = usize>| cells.max_by(|&a, &b| fertility[a].total_cmp(&fertility[b]));
         let side = self.side;
@@ -402,14 +904,60 @@ impl Land {
             .collect()
     }
 
-    /// The 4 adjacent parcels (fewer at the edges).
-    pub fn neighbours(&self, c: usize) -> Around {
-        let (x, y, s) = (c % self.side, c / self.side, self.side);
-        let mut out = Around { cells: [0; 4], n: 0 };
-        let mut push = |c: usize| {
-            out.cells[out.n] = c;
-            out.n += 1;
+    /// Where founding tribes start on a map with terrain: on good ground, far from
+    /// each other, and with three or more, the last of them on an island if there
+    /// is one large enough. Those who arrive farming come first, so it is foragers
+    /// who live cut off as long as there are any.
+    fn founding_seats(&self, n: usize) -> Vec<usize> {
+        let livable = |c: usize| match self.terrain[c] {
+            Terrain::Sea | Terrain::Mountain => false,
+            Terrain::Desert => self.has_river(c),
+            _ => true,
         };
+        let seat = |c: usize| {
+            let around = self.neighbours(c);
+            let good = |c: usize| if livable(c) { self.worth(c) * (1.0 + self.fertility.tillage[c]) / 2.0 } else { 0.0 };
+            (2.0 * good(c) + around.iter().map(|&x| good(x)).sum::<f32>()) / 8.0
+        };
+        let best = |cells: &mut dyn Iterator<Item = usize>, score: &dyn Fn(usize) -> f32| {
+            cells.filter(|&c| livable(c)).max_by(|&a, &b| score(a).total_cmp(&score(b)).then(b.cmp(&a)))
+        };
+        let size = |c: usize| self.landmass.iter().filter(|m| **m == self.landmass[c]).count();
+        let viable = |c: &usize| self.island[*c] && size(*c) >= terrain::VIABLE_ISLAND;
+        let island = if n >= 3 { best(&mut (0..self.len()).filter(viable), &seat) } else { None };
+        let main: Vec<usize> = (0..self.len()).filter(|&c| !self.is_sea(c) && !self.island[c]).collect();
+        let mut seats: Vec<usize> = island.into_iter().collect();
+        while seats.len() < n.max(1) {
+            let score = |c: usize| {
+                let gap = |x: f32| x.min(0.7 * self.side as f32) * 6.0 / self.side as f32;
+                let apart = if n <= 1 {
+                    0.0
+                } else if seats.len() == island.is_some() as usize {
+                    // The first of them away from the middle, to leave room for the rest.
+                    gap(self.gap(&[c], &main))
+                } else {
+                    gap(seats.iter().map(|&s| self.hex_distance(s, c)).min().unwrap_or(0) as f32)
+                };
+                apart + seat(c)
+            };
+            let Some(next) = best(&mut main.iter().copied().filter(|c| !seats.contains(c)), &score) else { break };
+            seats.push(next);
+        }
+        if island.is_some() {
+            seats.rotate_left(1);
+        }
+        seats
+    }
+
+    /// The adjacent parcels, the sea included: 4 squares or 6 hexes, fewer at the
+    /// edges.
+    pub fn neighbours(&self, c: usize) -> Around {
+        if self.hex {
+            return hex_neighbours(self.side, c);
+        }
+        let (x, y, s) = (c % self.side, c / self.side, self.side);
+        let mut out = Around::default();
+        let mut push = |c: usize| out.push(c);
         if x > 0 {
             push(c - 1);
         }
@@ -428,8 +976,8 @@ impl Land {
     /// How many people a parcel's wild food feeds this year: what is left of it
     /// after clearing and overuse.
     fn wild_yield(&self, c: usize) -> f32 {
-        let wild = 1.0 - (self.plots[c] as f32 + self.resting.overgrown(c)) * farm::WILD_PER_PLOT / self.parcel_capacity;
-        self.parcel_capacity * self.fertility[c] * self.weather[c] * wild * self.health(c)
+        let wild = 1.0 - (self.plots[c] as f32 + self.resting.overgrown(c)) * self.wild_per_plot() / self.parcel_capacity;
+        self.parcel_capacity * self.fertility[c] * self.lushness(c) * self.weather[c] * wild * self.health(c)
     }
 
     /// This year's carrying capacity of a parcel: wild food, crops and herds.
@@ -444,7 +992,7 @@ impl Land {
 
     /// Plots that can still be cleared on a parcel.
     pub fn room(&self, c: usize) -> u32 {
-        ((farm::MAX_CLEARED * self.parcel_capacity / farm::WILD_PER_PLOT) as u32).saturating_sub(self.plots[c])
+        ((self.clearable(c) * self.parcel_capacity / self.wild_per_plot()) as u32).saturating_sub(self.plots[c])
     }
 
     /// How far the seasons are shifted across a set of parcels, on average.
@@ -456,8 +1004,11 @@ impl Land {
         cells.iter().map(|&c| self.yield_of(c)).sum()
     }
 
-    /// Someone's feet wear a parcel down.
+    /// Someone's feet wear a parcel down. They leave no trace on the sea.
     pub fn tread(&mut self, c: usize, wear: f32) {
+        if self.is_sea(c) {
+            return;
+        }
         self.road[c] = (self.road[c] + wear).min(MOST_ROAD);
     }
 
@@ -475,17 +1026,33 @@ impl Land {
         }
     }
 
-    /// Unclaimed parcels bordering `cells`, best land first.
-    pub fn open_frontier(&self, cells: &[usize]) -> Vec<usize> {
-        let mut frontier: Vec<usize> =
-            cells.iter().flat_map(|&c| self.neighbours(c)).filter(|&n| self.owner[n] == NO_OWNER).collect();
-        frontier.sort_unstable();
-        frontier.dedup();
-        frontier.sort_by(|&a, &b| self.worth(b).total_cmp(&self.worth(a)));
-        frontier
+    /// Whether nobody holds a parcel and somebody could.
+    fn is_free(&self, c: usize) -> bool {
+        self.owner[c] == NO_OWNER && !self.is_sea(c)
     }
 
-    /// Ids of tribes holding parcels next to `cells`.
+    /// Unclaimed parcels bordering `cells`, best land first; for those with boats
+    /// also on the coasts within reach of theirs.
+    pub fn open_frontier(&self, cells: &[usize], outfit: Outfit) -> Vec<usize> {
+        let mut frontier: Vec<usize> = cells.iter().flat_map(|&c| self.neighbours(c)).filter(|&n| self.is_free(n)).collect();
+        frontier.sort_unstable();
+        frontier.dedup();
+        let near = frontier.len();
+        if outfit.boats {
+            for &(c, _) in cells.iter().flat_map(|&c| &self.sea_links[c]) {
+                if self.is_free(c) && !frontier.contains(&c) {
+                    frontier.push(c);
+                }
+            }
+        }
+        let mut ranked: Vec<(f32, usize)> =
+            frontier.iter().enumerate().map(|(i, &c)| (self.appeal(c, outfit) * if i < near { 1.0 } else { OVERSEAS }, c)).collect();
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+        ranked.into_iter().map(|x| x.1).collect()
+    }
+
+    /// Ids of tribes holding parcels next to `cells`. For those who can meet over
+    /// the sea as well, see `World::neighbouring_tribes`.
     pub fn neighbouring_tribes(&self, cells: &[usize], own: u32) -> Vec<u32> {
         let mut ids: Vec<u32> = Vec::new();
         for &c in cells {
@@ -502,9 +1069,9 @@ impl Land {
 
     /// Up to `k` unclaimed parcels reachable from `cells` through unclaimed
     /// land, nearest first: where a band that strikes out on its own settles.
-    pub fn open_land_near(&self, cells: &[usize], k: usize) -> Vec<usize> {
+    pub fn open_land_near(&self, cells: &[usize], k: usize, outfit: Outfit) -> Vec<usize> {
         let mut seen = vec![false; self.len()];
-        let mut queue: std::collections::VecDeque<usize> = self.open_frontier(cells).into();
+        let mut queue: std::collections::VecDeque<usize> = self.open_frontier(cells, outfit).into();
         for &c in &queue {
             seen[c] = true;
         }
@@ -515,7 +1082,7 @@ impl Land {
                 break;
             }
             for n in self.neighbours(c) {
-                if !seen[n] && self.owner[n] == NO_OWNER {
+                if !seen[n] && self.is_free(n) {
                     seen[n] = true;
                     queue.push_back(n);
                 }
@@ -528,6 +1095,8 @@ impl Land {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tech::{self, Tech};
+    use crate::world::{Config, World};
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;
 
@@ -557,5 +1126,137 @@ mod tests {
         }
         assert!(far > 2.0 * near, "near {near}, far {far}");
         assert!(far / years as f32 > 0.15, "distant regions should differ a lot");
+    }
+
+    #[test]
+    fn hexes_have_six_neighbours_each_a_step_away() {
+        let side = 9;
+        let land = Land::on(side, 300.0, vec![Terrain::Plains; side * side], &mut ChaCha8Rng::seed_from_u64(1));
+        for c in 0..land.len() {
+            let around = land.neighbours(c);
+            let (x, y) = (c % side, c / side);
+            if (1..side - 1).contains(&x) && (1..side - 1).contains(&y) {
+                assert_eq!(around.len(), 6);
+            }
+            for n in around {
+                assert!(land.neighbours(n).contains(&c), "{c} and {n}");
+                assert!((land.gap(&[c], &[n]) - 1.0).abs() < 1e-5, "all are as far off");
+            }
+            // With nothing in the way, walking is as short as the crow flies.
+            for b in 0..land.len() {
+                assert_eq!(land.distance(c, b), land.hex_distance(c, b), "{c} to {b}");
+                assert_eq!(land.hex_distance(c, b), land.hex_distance(b, c));
+            }
+        }
+        assert!((land.distance_km(0, 1) - 96.0 / side as f32).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_sea_feeds_nobody_and_the_land_makes_up_for_it() {
+        for seed in 0..8 {
+            let (mut rng, mut shape) = (ChaCha8Rng::seed_from_u64(seed), ChaCha8Rng::seed_from_u64(seed + 100));
+            let mut land = Land::with_terrain(18, 675.0, &mut rng, &mut shape);
+            let all: Vec<usize> = (0..land.len()).collect();
+            assert!((land.capacity_of(&all) - 675.0).abs() < 0.1);
+            land.stock_wild(&mut rng);
+            assert!((land.capacity_of(&all) - 675.0).abs() < 0.1, "nor does the kind of ground change the total");
+            for c in all {
+                if land.is_sea(c) {
+                    assert_eq!((land.room(c), land.yield_of(c), land.fertility[c]), (0, 0.0, 0.0));
+                    assert!(!land.is_passable(c) && !land.is_coastal(c) && !land.is_island(c));
+                } else {
+                    assert!(land.room(c) > 0 && land.yield_of(c) > 0.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn islands_are_what_the_mainland_cannot_walk_to() {
+        let land = Land::on(8, 300.0, terrain::tests::strait(), &mut ChaCha8Rng::seed_from_u64(1));
+        for c in 0..64 {
+            assert_eq!(land.is_island(c), c % 8 < 3, "{c}");
+        }
+        assert!(land.is_coastal(2) && land.is_coastal(4) && !land.is_coastal(0));
+        assert_eq!(land.distance(0, 7), UNREACHABLE);
+        assert!(land.distance(0, 7).checked_add(land.distance(7, 0)).is_some());
+        assert_eq!((land.distance(0, 1), land.hex_distance(0, 7)), (1, 7));
+    }
+
+    #[test]
+    fn each_kind_of_ground_has_its_uses() {
+        let mut rng = ChaCha8Rng::seed_from_u64(3);
+        // A strip of each kind, away from the sea in the last one, with a river
+        // between the first two hexes of each pair in the first.
+        let kinds = [Terrain::Plains, Terrain::Plains, Terrain::Forest, Terrain::Hills, Terrain::Mountain, Terrain::Desert, Terrain::Plains, Terrain::Sea];
+        let mut land = Land::on(8, 640.0, (0..64).map(|c| kinds[c / 8]).collect(), &mut rng);
+        for c in [0, 2, 4, 6] {
+            land.set_river_edge(c, c + 1);
+        }
+        for c in 0..56 {
+            land.fertility.set(c, 1.0);
+        }
+        // The same luck with what grows where, on average over many maps.
+        let mut has = [[0.0f32; wild::SOURCES]; 8];
+        for _ in 0..200 {
+            let wild = Wild::new(&land, &mut rng);
+            for (c, mix) in wild.mix.iter().enumerate() {
+                for (has, share) in has[c / 8].iter_mut().zip(mix) {
+                    *has += share * wild.lush[c];
+                }
+            }
+        }
+        let [river, plains, forest, _, mountain, desert, coast, sea] = has;
+        assert!(forest[wild::BIG] > 1.2 * plains[wild::BIG] && forest[wild::PLANTS] > 1.2 * plains[wild::PLANTS], "{forest:?} {plains:?}");
+        assert!(river[wild::SMALL] > 1.25 * plains[wild::SMALL] && coast[wild::SMALL] > 1.25 * plains[wild::SMALL], "fish");
+        assert!(mountain[wild::PLANTS] < 0.6 * plains[wild::PLANTS] && desert[wild::BIG] < 0.6 * plains[wild::BIG]);
+        assert_eq!(sea, [0.0; wild::SOURCES]);
+
+        let crops: Vec<f32> = [0, 1, 2, 3, 5, 4, 7].iter().map(|&row| farm::crop_yield(&land, 8 * row, 1.0)).collect();
+        assert!(crops.is_sorted_by(|a, b| a > b), "river, plains, forest, hills, desert, mountain, sea: {crops:?}");
+        assert!(land.room(0) > land.room(40), "and more of the flats can be cleared");
+        let pasture = |row: usize, kind: usize| land.fertility.pasture(8 * row, kind);
+        assert!(pasture(5, 0) > pasture(0, 0), "goats like the desert");
+        assert!(pasture(5, 1) < pasture(0, 1), "and cattle don't");
+        assert!(pasture(3, 0) > pasture(2, 0) && pasture(7, 0) == 0.0);
+    }
+
+    #[test]
+    fn riverbanks_are_fertile_even_in_the_desert() {
+        for kind in [Terrain::Plains, Terrain::Forest, Terrain::Hills, Terrain::Desert] {
+            let mut rng = ChaCha8Rng::seed_from_u64(3);
+            let mut land = Land::on(8, 640.0, vec![kind; 64], &mut rng);
+            land.fertility.fill(1.0);
+            let (dry, room) = (farm::crop_yield(&land, 9, 1.0), land.room(9));
+            land.set_river_edge(9, 10);
+            let more = farm::crop_yield(&land, 9, 1.0) / dry;
+            assert!(if kind == Terrain::Desert { more > 4.0 } else { (more - 1.45).abs() < 1e-3 }, "{kind:?}: {more}");
+            assert!(land.fertility.arable(9) > land.fertility.arable(11) && land.room(9) >= room, "and people go for it");
+            assert_eq!(farm::crop_yield(&land, 11, 1.0), dry);
+        }
+        // A river makes the ground itself richer when the map is laid out, and leaves the total.
+        let on = |rivers: &[(usize, usize)]| Land::along(8, 640.0, vec![Terrain::Plains; 64], rivers, &mut ChaCha8Rng::seed_from_u64(3));
+        let (with, without) = (on(&[(9, 10)]), on(&[]));
+        assert!((with.fertility[9] / with.fertility[20] / (without.fertility[9] / without.fertility[20]) - SILT).abs() < 1e-3);
+        assert!((with.fertility.iter().sum::<f32>() - 64.0).abs() < 1e-2);
+    }
+
+    /// Without terrain everything goes as it did before there was any. Should this
+    /// fail for a change to something else that is meant to make a difference, the
+    /// numbers are those that `--no-terrain --years 40` prints.
+    #[test]
+    fn switched_off_nothing_changes() {
+        for (seed, farming_tribes, fingerprint) in [(2, 0, 0xa1fe_7546), (2, 4, 0xdbcf_65a5)] {
+            let mut w = World::new(Config { years: 40, farming_tribes, ..Config::flat() }, seed);
+            let untouched = w.terrain_rng.clone();
+            w.run();
+            assert_eq!(w.fingerprint(), fingerprint, "seed {seed}, {farming_tribes} farming tribes: {:08x}", w.fingerprint());
+            assert_eq!(w.terrain_rng, untouched);
+            assert_eq!(untouched.get_word_pos(), 0);
+            assert_eq!(w.stats.inventions[Tech::Boats as usize], 0);
+            assert!(w.sims.iter().all(|s| !tech::knows(s.knows, Tech::Boats)));
+            assert_eq!(w.stats.terrain, terrain::Tally::default());
+            assert!(!w.land.hex && w.land.terrain.iter().all(|&t| t == Terrain::Plains) && w.land.parcel_meters == 8000.0);
+        }
     }
 }

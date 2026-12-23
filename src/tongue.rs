@@ -676,7 +676,7 @@ mod tests {
             advanced_tech: false,
             bondage: false,
             castes: false,
-            ..Config::default()
+            ..Config::flat()
         }
     }
 
@@ -1232,7 +1232,7 @@ mod tests {
     fn switched_off_nothing_changes() {
         // What these worlds came to before there were tongues (at 6e68dce).
         for (seed, farming_tribes, was) in [(3, 0, 0xac35_6f17), (8, 4, 0x9ed6_a296)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, tongues: false, trade: false, bandits: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, tongues: false, trade: false, bandits: false, ..Config::flat() }, seed);
             let fresh = w.tongue_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -1246,7 +1246,7 @@ mod tests {
     #[test]
     fn minorities_live_on_in_a_whole_world_and_it_comes_out_the_same_again() {
         let run = || {
-            let mut w = World::new(Config { years: 60, farming_tribes: 4, ..Config::default() }, 5);
+            let mut w = World::new(Config { years: 60, farming_tribes: 4, ..Config::flat() }, 5);
             w.run();
             w
         };

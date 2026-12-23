@@ -967,7 +967,7 @@ mod tests {
             writing: false,
             urbanisation: false,
             advanced_tech: false,
-            ..Config::default()
+            ..Config::flat()
         }
     }
 
@@ -1321,7 +1321,7 @@ mod tests {
                     form(&mut w, a[0], &a[1..]);
                     w.warbands[0].cohesion = 1.0;
                 }
-                won += intertribal::battle(&mut w, &a, &b, (0.5, 0.5), (1.0, 1.0), 0.0, "a test") as u32;
+                won += intertribal::battle(&mut w, &a, &b, (0.5, 0.5), (1.0, 1.0), (0.0, 1.0), "a test") as u32;
                 fell += a.iter().filter(|&&id| !w.sim(id).alive).count();
             }
             (won, fell)
@@ -1728,7 +1728,7 @@ mod tests {
         // Taken again when faiths came to be reformed from within; without belief they had not changed.
         // Again when intelligence came to count toward breakthroughs.
         for (seed, farming_tribes, was) in [(11, 0, 0xc6c6_2b76), (5, 4, 0x65e6_9048)] {
-            let mut w = World::new(Config { years: 40, farming_tribes, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { years: 40, farming_tribes, warbands: false, bondage: false, castes: false, tongues: false, trade: false, bandits: false, ..Config::flat() }, seed);
             let fresh = w.warband_rng.clone();
             w.run();
             assert_eq!(w.fingerprint(), was, "seed {seed}: {:08x}", w.fingerprint());
@@ -1740,7 +1740,7 @@ mod tests {
 
     #[test]
     fn warbands_rise_in_a_whole_world_and_keep_their_books() {
-        let mut w = World::new(Config { years: 60, farming_tribes: 4, ..Config::default() }, 2);
+        let mut w = World::new(Config { years: 60, farming_tribes: 4, ..Config::flat() }, 2);
         w.run();
         let t = &w.stats.warbands;
         assert!(t.formed > 0 && t.warband_raids > 0 && t.warband_chiefs > 0 && t.warband_spoils > 0.0, "{t:?}");
@@ -1763,7 +1763,7 @@ mod tests {
             assert!(w.warbands[s.warband.unwrap() as usize].members.contains(&s.id));
         }
         // And the same world comes out the same again.
-        let mut again = World::new(Config { years: 60, farming_tribes: 4, ..Config::default() }, 2);
+        let mut again = World::new(Config { years: 60, farming_tribes: 4, ..Config::flat() }, 2);
         again.run();
         assert_eq!(again.fingerprint(), w.fingerprint());
     }
