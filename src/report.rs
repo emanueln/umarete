@@ -1,8 +1,11 @@
 //! Text reports and CSV output.
 
+use crate::interest::{self, Lender};
 use crate::market;
 use crate::coin;
+use crate::pricefix;
 use crate::reputation;
+use crate::speculation;
 use crate::statecraft;
 use crate::companies;
 use crate::piracy;
@@ -132,6 +135,9 @@ pub fn print_run(world: &World) {
     print_reputation(std::slice::from_ref(world));
     print_purses(std::slice::from_ref(world));
     print_wares(std::slice::from_ref(world));
+    print_interest(std::slice::from_ref(world));
+    print_speculation(std::slice::from_ref(world));
+    print_pricefix(std::slice::from_ref(world));
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -150,7 +156,8 @@ pub fn print_run(world: &World) {
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
         for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters) && (c != DeathCause::Drowned || ships::on(world))) {
-            println!("{}: {}", cause.label(), s.deaths[cause as usize]);
+            let label = if cause == DeathCause::Disaster && world.cfg.apocalyptic { "Killed by floods, fires, earthquakes, eruptions and tsunamis" } else { cause.label() };
+            println!("{label}: {}", s.deaths[cause as usize]);
         }
     }
 
@@ -2054,6 +2061,156 @@ fn print_wares(worlds: &[World]) {
     }
 }
 
+/// What loans cost, whom they were made to, and what came of them.
+fn print_interest(worlds: &[World]) {
+    if !worlds.iter().any(interest::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&interest::Tally) -> f64| worlds.iter().filter(|w| interest::on(w)).map(|w| f(&w.stats.interest)).sum::<f64>();
+    let each = |f: &dyn Fn(&interest::Tally) -> u32| sum(&|t| f(t) as f64);
+    let mean = |f: &dyn Fn(&interest::Tally) -> (u32, f64)| match sum(&|t| f(t).0 as f64) {
+        0.0 => "-".to_string(),
+        n => format!("{:.0}%", 100.0 * sum(&|t| f(t).1) / n),
+    };
+    let who = [(Lender::Tavern, "innkeepers"), (Lender::House, "merchant houses"), (Lender::Neighbour, "neighbours")];
+    let told = who.map(|(k, name)| {
+        let k = k as usize;
+        format!("{name} made {:.0} loans of {:.0} in all, put {:.0} on top and never saw {:.0} again ({:.0} defaults)", each(&|t| t.loans[k]), sum(&|t| t.lent[k]), sum(&|t| t.interest[k]), sum(&|t| t.lost[k]), each(&|t| t.defaults[k]))
+    });
+    let spread = |k: usize| {
+        let (asked, refused) = (each(&|t| t.by_name[k].0), each(&|t| t.refused[k]));
+        format!("{} ({:.0} of it for the risk, and {:.1}% of {:.0} refused)", mean(&|t| (t.by_name[k].0, t.by_name[k].1)), 100.0 * sum(&|t| t.by_name[k].2) / asked.max(1.0), 100.0 * refused / (asked + refused).max(1.0), asked + refused)
+    };
+    println!("Interest: {}", told.join("; "));
+    let lowest = worlds.iter().map(|w| w.stats.interest.lowest).filter(|&r| r > 0.0).fold(f32::MAX, f32::min);
+    println!(
+        "  A safe loan cost {} a year where coins were scarce, {} where they weren't and {} where there were many. Lenders asked for {} of those with a good name, {} of those with none and {} of those with a bad one, and got from {:.0}% to {:.0}%; {:.0} found it too dear",
+        mean(&|t| t.by_coin[0]),
+        mean(&|t| t.by_coin[1]),
+        mean(&|t| t.by_coin[2]),
+        spread(0),
+        spread(1),
+        spread(2),
+        if lowest < f32::MAX { 100.0 * lowest } else { 0.0 },
+        100.0 * worlds.iter().map(|w| w.stats.interest.highest).fold(0.0, f32::max),
+        each(&|t| t.too_dear)
+    );
+    println!(
+        "  Neighbours lent {:.0} times for bread, {:.0} times to those who couldn't wait and {:.0} times to merchant houses; {:.0} times a judge made someone pay, and those they follow paid {:.0} for them; {:.0} died or went off owing something, {:.0} plots and {:.0} people were taken for what they owed and {:.0} more let off; one lender was owed {:.0}",
+        each(&|t| t.why[0]),
+        each(&|t| t.why[1]),
+        each(&|t| t.why[2]),
+        each(&|t| t.ordered),
+        sum(&|t| t.vouched),
+        each(&|t| t.gone),
+        each(&|t| t.plots),
+        each(&|t| t.bound),
+        each(&|t| t.let_off),
+        worlds.iter().map(|w| w.stats.interest.most).fold(0.0, f32::max)
+    );
+    for w in worlds.iter().filter(|w| interest::on(w)) {
+        let mut all: Vec<(f32, f32)> = w.credit.rates.iter().filter_map(|(m, &r)| Some((r, w.prices.get(m)?.coin))).collect();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if let (Some(low), Some(high)) = (all.first(), all.last()) {
+            println!("  Now a safe loan costs from {:.0}% where a coin buys {:.1} months of food to {:.0}% where it buys {:.1}", 100.0 * low.0, low.1, 100.0 * high.0, high.1);
+        }
+    }
+}
+
+/// Grain bought to sell when it was dear, and what came of it.
+fn print_speculation(worlds: &[World]) {
+    if !worlds.iter().any(speculation::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&speculation::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.speculation)).sum::<f64>();
+    let each = |f: &dyn Fn(&speculation::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.speculation)).sum::<u32>();
+    let most = worlds.iter().map(|w| w.stats.speculation.most).fold(0.0f32, f32::max);
+    let bought = sum(&|t| t.bought);
+    let sold = sum(&|t| t.sold);
+    if bought == 0.0 && sold == 0.0 {
+        println!("Hoards: none");
+        return;
+    }
+    println!(
+        "Hoards: {bought:.0} months of grain bought for {:.0} coin and {sold:.0} sold for {:.0} ({:.0} while dear, {:.0} to the hungry, {:.0} taken abroad); {:.0} given away and {:.0} eaten by their own (largest {most:.0})",
+        sum(&|t| t.spent),
+        sum(&|t| t.earned),
+        sum(&|t| t.when_dear),
+        sum(&|t| t.to_hungry),
+        sum(&|t| t.abroad),
+        sum(&|t| t.given),
+        sum(&|t| t.own)
+    );
+    println!(
+        "  {:.0} spoiled, {:.0} stolen ({} thefts), {:.0} carried off in {}/{} granary riots ({} killed), {:.0} raided, {:.0} burned or lost on the road, {:.0} left to others; {} hoards ended in gain ({:.0} coin) and {} in loss ({:.0} coin), {} hungry-months of hatred",
+        sum(&|t| t.spoiled),
+        sum(&|t| t.stolen),
+        each(&|t| t.thefts),
+        sum(&|t| t.broken),
+        each(&|t| t.opened),
+        each(&|t| t.riots),
+        each(&|t| t.dead),
+        sum(&|t| t.raided),
+        sum(&|t| t.burned),
+        sum(&|t| t.left) + sum(&|t| t.seized),
+        each(&|t| t.gained.0),
+        sum(&|t| t.gained.1),
+        each(&|t| t.lost.0),
+        -sum(&|t| t.lost.1),
+        each(&|t| t.hated)
+    );
+}
+
+/// Grain price caps decreed by chiefs in dearths, and what became of them.
+fn print_pricefix(worlds: &[World]) {
+    if !worlds.iter().any(pricefix::on) {
+        return;
+    }
+    let each = |f: &dyn Fn(&pricefix::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.pricefix) as u64).sum::<u64>();
+    let sum = |f: &dyn Fn(&pricefix::Tally) -> f32| worlds.iter().map(|w| f(&w.stats.pricefix) as f64).sum::<f64>();
+    let decrees = each(&|t| t.decrees);
+    let lifted = each(&|t| t.lifted);
+    let months = each(&|t| t.months);
+    let active: u32 = worlds.iter().map(pricefix::active_count).sum();
+    let avg_dur = if decrees > 0 { months as f64 / decrees as f64 } else { 0.0 };
+    println!(
+        "Price caps: {decrees} decreed ({lifted} lifted, {active} now, {avg_dur:.0} months on average); {:.0} months of grain sold at the cap ({:.0} from chiefs' stores), {:.0} held back, {:.0} sold on the sly and {:.0} carried abroad; {} caught ({:.0} seized, {} beaten); buyers {} legal, {} sly, {} empty-handed",
+        sum(&|t| t.legal_sold),
+        sum(&|t| t.chief_sold),
+        sum(&|t| t.held_back),
+        sum(&|t| t.sly_sold),
+        sum(&|t| t.carried_abroad),
+        each(&|t| t.caught),
+        sum(&|t| t.seized),
+        each(&|t| t.beatings),
+        each(&|t| t.buyers_legal),
+        each(&|t| t.buyers_sly),
+        each(&|t| t.buyers_empty),
+    );
+    let dm0 = each(&|t| t.dearth_months[0]);
+    let dm1 = each(&|t| t.dearth_months[1]);
+    if dm0 > 0 || dm1 > 0 {
+        let rate = |k: usize| {
+            let pop: u64 = worlds.iter().map(|w| w.stats.pricefix.dearth_people[k]).sum();
+            let deaths = each(&|t| t.dearth_deaths[k]);
+            if pop > 0 { 1000.0 * deaths as f64 / pop as f64 } else { 0.0 }
+        };
+        let gran_pop: u64 = worlds.iter().map(|w| w.stats.pricefix.granary_people).sum();
+        let gran_deaths = each(&|t| t.granary_deaths);
+        let gran_m = each(&|t| t.granary_months);
+        let gran = if gran_m > 0 && gran_pop > 0 {
+            format!("; {:.2}/1,000 in {gran_m} capped dearth-months where the chief sold from their own store", 1000.0 * gran_deaths as f64 / gran_pop as f64)
+        } else {
+            String::new()
+        };
+        println!(
+            "  Starvation in dearths: {:.2}/1,000 person-months without a cap ({dm0} tribe-months) vs {:.2}/1,000 under a cap ({dm1} tribe-months){gran}",
+            rate(0),
+            rate(1)
+        );
+    }
+}
+
 /// Who was honest and who wasn't, and what it got them, over whole runs.
 fn print_reputation(worlds: &[World]) {
     if !worlds.iter().any(reputation::on) {
@@ -2101,9 +2258,11 @@ fn print_disasters(worlds: &[World]) {
     }
     let count = |f: &dyn Fn(&disasters::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.disasters)).sum::<u32>();
     let sum = |f: &dyn Fn(&disasters::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.disasters)).sum::<f64>();
+    let apocalyptic = worlds.iter().any(|w| w.cfg.apocalyptic);
     let kinds: Vec<String> = Kind::ALL
-        .iter()
-        .map(|&k| {
+        .into_iter()
+        .filter(|k| worlds.iter().any(|w| k.comes(&w.cfg)))
+        .map(|k| {
             let i = k as usize;
             let dead = count(&|t| t.dead[i]);
             let killed = if dead > 0 { format!(", {dead} killed") } else { String::new() };
@@ -2111,12 +2270,13 @@ fn print_disasters(worlds: &[World]) {
         })
         .collect();
     println!(
-        "Disasters: {}. Droughts lasted {} years in all. Lost to the rest: {:.0} months of food, the crops of {:.0} plots, {:.0} animals and {} bridges. Prophets heard after one: {}",
+        "Disasters: {}. Droughts lasted {} years in all. Lost to the rest: {:.0} months of food, the crops of {:.0} plots, {:.0} animals{} and {} bridges. Prophets heard after one: {}",
         kinds.join(", "),
         count(&|t| t.dry_years),
         sum(&|t| t.food),
         sum(&|t| t.plots),
         sum(&|t| t.animals),
+        if apocalyptic { format!(", {} ships", count(&|t| t.ships)) } else { String::new() },
         count(&|t| t.bridges),
         count(&|t| t.prophets)
     );
@@ -2338,6 +2498,9 @@ pub fn print_comparison(worlds: &[World]) {
     print_reputation(worlds);
     print_purses(worlds);
     print_wares(worlds);
+    print_interest(worlds);
+    print_speculation(worlds);
+    print_pricefix(worlds);
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -2933,12 +3096,14 @@ fn print_violence(world: &World) {
     if world.cfg.feud_parties && world.cfg.crime {
         let a = &s.avengers;
         println!(
-            "Avengers: {} fell going for someone alone, and nobody killed more than {} of them. {} parties of {:.1} people (at most {}) went instead: {} won, killing {} they came for and {} beside them, and {} avengers fell. {} times there were too few to go: a judge ended it {} times, blood money {}, {} had it done for pay, and {} waited",
+            "Avengers: {} fell going for someone alone, and nobody killed more than {} of them. {} parties of {:.1} people (at most {}) went instead, against {:.1} who stood against each (at most {}): {} won, killing {} they came for and {} beside them, and {} avengers fell. {} times there were too few to go: a judge ended it {} times, blood money {}, {} had it done for pay, and {} waited",
             a.fell_alone,
             world.felled.values().max().unwrap_or(&0),
             a.parties,
             a.people as f32 / a.parties.max(1) as f32,
             a.largest,
+            a.stood as f32 / a.parties.max(1) as f32,
+            a.most_stood,
             a.won,
             a.killed,
             a.beside,
@@ -3048,6 +3213,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if named {
         write!(out, ",frauds,frauds_found,complaints,boycotts,expelled,defaults,house_name")?;
     }
+    let hoards = worlds.iter().any(speculation::on);
+    if hoards {
+        write!(out, ",hoards,hoarded,grain_bought,grain_sold,grain_riots")?;
+    }
     let mined = worlds.iter().any(|w| w.cfg.mining);
     if mined {
         write!(out, ",active_mines,copper_mined,tin_mined,iron_mined,silver_mined,salt_mined,mine_deaths")?;
@@ -3110,6 +3279,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if struck {
         write!(out, ",drought,disasters,disaster_deaths,remembered")?;
     }
+    let apocalyptic = worlds.iter().any(|w| w.cfg.apocalyptic);
+    if apocalyptic {
+        write!(out, ",eruptions,tsunamis")?;
+    }
     let aged = worlds.iter().any(|w| w.cfg.tech_eras);
     if aged {
         write!(out, ",latest_era,stone_age,neolithic,copper_age,bronze_age,iron_age")?;
@@ -3157,6 +3330,14 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     let digests = worlds.iter().any(|w| w.cfg.dietary_genes);
     if digests {
         write!(out, ",starch,starch_farmers,tolerance")?;
+    }
+    let lends = worlds.iter().any(interest::on);
+    if lends {
+        write!(out, ",interest_rate,neighbours_lent,owed_to_neighbours,unpaid_loans,refused_loans")?;
+    }
+    let capped = worlds.iter().any(pricefix::on);
+    if capped {
+        write!(out, ",price_caps,price_decrees,grain_held_back,grain_sly,grain_seized")?;
     }
     writeln!(out)?;
     for w in worlds {
@@ -3234,6 +3415,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if named {
                 write!(out, ",{},{},{},{},{},{},{:.3}", y.frauds, y.frauds_found, y.complaints, y.boycotts, y.expelled, y.defaults, y.house_name)?;
             }
+            if hoards {
+                write!(out, ",{},{:.1},{:.1},{:.1},{}", y.hoards, y.hoarded, y.grain_bought, y.grain_sold, y.grain_riots)?;
+            }
             if mined {
                 write!(out, ",{},{:.2},{:.2},{:.2},{:.2},{:.2},{}", y.active_mines, y.copper_mined, y.tin_mined, y.iron_mined, y.silver_mined, y.salt_mined, y.mine_deaths)?;
             }
@@ -3287,6 +3471,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if struck {
                 write!(out, ",{:.3},{},{},{:.3}", y.drought, y.disasters, y.disaster_deaths, y.remembered)?;
             }
+            if apocalyptic {
+                write!(out, ",{},{}", y.eruptions, y.tsunamis)?;
+            }
             if aged {
                 let [stone, neolithic, copper, bronze, iron] = y.by_era;
                 write!(out, ",{},{stone},{neolithic},{copper},{bronze},{iron}", y.latest_era)?;
@@ -3325,6 +3512,12 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if digests {
                 write!(out, ",{:.2},{:.2},{:.2}", y.starch, y.starch_farmers, y.tolerance)?;
+            }
+            if lends {
+                write!(out, ",{:.3},{:.1},{:.1},{},{}", y.interest_rate, y.neighbours_lent, y.owed_to_neighbours, y.unpaid_loans, y.refused_loans)?;
+            }
+            if capped {
+                write!(out, ",{},{},{:.1},{:.1},{:.1}", y.price_caps, y.price_decrees, y.grain_held_back, y.grain_sly, y.grain_seized)?;
             }
             writeln!(out)?;
         }

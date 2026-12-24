@@ -10,13 +10,19 @@
 //! None of it decides what people do next. Hunger, empty stores and ruined walls do
 //! that, by way of everything else there is. Only two things are added: a people that was
 //! struck puts more by for a generation, and is quicker to listen to a prophet.
+//!
+//! In an **apocalyptic** world (`Config::apocalyptic`) all of it comes more often and hits
+//! harder, rivers fill whole valleys, and two things more are to be feared: **volcanoes**,
+//! which bury the land around them and hide the sun from everyone for years, and
+//! **tsunamis**, which come out of the sea after the ground has shaken.
 
 use crate::earthworks;
 use crate::homes;
 use crate::camp::NO_CAMP;
 use crate::land::{Land, NO_OWNER, Terrain};
 use crate::sim::{DeathCause, Sim, SimId};
-use crate::world::{ChronicleKind, Tribe, World, people};
+use crate::maths::pick;
+use crate::world::{ChronicleKind, Config, Tribe, World, people};
 use rand::Rng;
 
 /// Yearly chance that a long drought begins, how many years it lasts, how far it reaches,
@@ -81,6 +87,104 @@ const FAULTS: [f32; 2] = [12.0, 6.0];
 const BURIED: [f32; 3] = [0.002, 0.04, 0.12];
 const MINERS: f32 = 0.3;
 
+/// How often things strike and how hard, by whether the world is an apocalyptic one.
+struct Might {
+    droughts: f64,
+    reach: [f32; 2],
+    depth: [f32; 2],
+    winters: f64,
+    dims: [f32; 2],
+    fades: &'static [f32],
+    floods: f64,
+    downriver: f64,
+    /// Chance of drowning in the highest flood.
+    drowns: f32,
+    fires: f64,
+    catches: f32,
+    /// Chance of dying where a wildfire passes.
+    burnt: f32,
+    quakes: f64,
+    felt: [f32; 2],
+    buried: [f32; 3],
+    /// The least a quake can be, and how much harder one is on whatever was built.
+    weakest: f32,
+    harder: f32,
+}
+
+const USUAL: Might = Might {
+    droughts: DROUGHTS,
+    reach: REACH,
+    depth: DEPTH,
+    winters: WINTERS,
+    dims: DIMS,
+    fades: &FADES,
+    floods: FLOODS,
+    downriver: DOWNRIVER,
+    drowns: 0.05,
+    fires: FIRES,
+    catches: CATCHES,
+    burnt: 0.01,
+    quakes: QUAKES,
+    felt: FELT,
+    buried: BURIED,
+    weakest: 0.25,
+    harder: 1.0,
+};
+
+const APOCALYPTIC: Might = Might {
+    droughts: 1.0 / 70.0,
+    reach: [0.25, 0.5],
+    depth: [0.45, 0.75],
+    winters: WINTERS,
+    dims: [0.45, 0.7],
+    fades: &[1.0, 0.7, 0.45, 0.25, 0.1],
+    floods: 0.02,
+    downriver: 0.95,
+    drowns: 0.25,
+    fires: 0.003,
+    catches: 0.75,
+    burnt: 0.025,
+    quakes: 1.0 / (12.0 * 35.0),
+    felt: [2.5, 6.5],
+    buried: [0.01, 0.1, 0.25],
+    weakest: 0.35,
+    harder: 1.4,
+};
+
+fn might(world: &World) -> &'static Might {
+    if world.cfg.apocalyptic { &APOCALYPTIC } else { &USUAL }
+}
+
+/// In an apocalyptic world: how high a river must rise to leave its banks and fill the
+/// valley, the chance that it gets to low ground next to them, and how much of its force
+/// is left there.
+const FILLS: f32 = 0.6;
+const SPILLS: f64 = 0.7;
+const SPILT: f32 = 0.6;
+
+/// Monthly chance that a mountain blows up, how hard it does, and how far the land is
+/// buried, in parcels: by the weakest, and how much further by the strongest.
+const ERUPTIONS: f64 = 1.0 / (12.0 * 130.0);
+const BLASTS: [f32; 2] = [0.5, 1.0];
+const ASH: [f32; 2] = [1.5, 3.0];
+/// Chance that someone at the foot of the worst of them dies.
+const ENGULFED: f32 = 0.6;
+
+/// Monthly chance that the ground shakes out at sea, how hard it must shake where there
+/// is a coast for the sea to rise, and the chance that it does then.
+const OFFSHORE: f64 = 1.0 / (12.0 * 150.0);
+const RAISES: f32 = 0.4;
+const RISES: f64 = 0.45;
+/// How far along the shore a wave gets, in parcels: the lowest, and how much further the
+/// highest. How much of it is left a parcel further inland on low ground, and up a river.
+const WAVES: [f32; 2] = [2.5, 5.0];
+const INLAND: f32 = 0.45;
+const UPRIVER: f32 = 0.7;
+/// A wave lower than this is spent.
+const SPENT: f32 = 0.12;
+/// Chance that someone on the shore drowns in the highest of them.
+const SWEPT: f32 = 0.35;
+
 /// Share of what they remember that a people keeps from month to month: half of it is
 /// gone after twenty years.
 const REMEMBERS: f32 = 0.9971;
@@ -105,15 +209,23 @@ pub enum Kind {
     Flood,
     Fire,
     Quake,
+    /// These two only strike in apocalyptic worlds.
+    Volcano,
+    Tsunami,
 }
 
-pub const KINDS: usize = 5;
+pub const KINDS: usize = 7;
 
 impl Kind {
-    pub const ALL: [Kind; KINDS] = [Kind::Drought, Kind::Winter, Kind::Flood, Kind::Fire, Kind::Quake];
+    pub const ALL: [Kind; KINDS] = [Kind::Drought, Kind::Winter, Kind::Flood, Kind::Fire, Kind::Quake, Kind::Volcano, Kind::Tsunami];
 
     pub fn name(self) -> &'static str {
-        ["droughts", "sunless years", "floods", "wildfires", "earthquakes"][self as usize]
+        ["droughts", "sunless years", "floods", "wildfires", "earthquakes", "eruptions", "tsunamis"][self as usize]
+    }
+
+    /// Whether it strikes in such a world at all.
+    pub fn comes(self, cfg: &Config) -> bool {
+        cfg.disasters && (cfg.apocalyptic || !matches!(self, Kind::Volcano | Kind::Tsunami))
     }
 }
 
@@ -162,7 +274,7 @@ pub struct Event {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Skies {
     pub droughts: Vec<Drought>,
-    /// The year the sun went dim in, and how much of what grows that took.
+    /// The month the sun went dim in, and how much of what grows that took.
     pub winter: Option<(u32, f32)>,
     pub events: Vec<Event>,
 }
@@ -182,6 +294,8 @@ pub struct Tally {
     pub plots: f64,
     pub animals: f64,
     pub bridges: u32,
+    /// Ships smashed by waves.
+    pub ships: u32,
     /// Peoples caught in a drought, by whether they had more put by than most and
     /// whether they had anywhere to go, those of them still there at its end, and the sum of their
     /// numbers then next to before.
@@ -205,6 +319,8 @@ struct Blow {
     death: f32,
     /// How much of what is wrong with the soil it puts right.
     silt: f32,
+    /// How much of the soil and the orchards it ruins.
+    ruin: f32,
 }
 
 /// What one people lost to a disaster.
@@ -263,20 +379,21 @@ pub(crate) fn new_year(world: &mut World) {
     for d in over {
         rains_return(world, d);
     }
-    if world.disasters_rng.gen_bool(DROUGHTS) {
+    let might = might(world);
+    if world.disasters_rng.gen_bool(might.droughts) {
         let dry: Vec<usize> = (0..world.land.len()).filter(|&c| !world.land.is_sea(c)).collect();
         if !dry.is_empty() {
             let centre = dry[world.disasters_rng.gen_range(0..dry.len() as u64) as usize];
             let years = world.disasters_rng.gen_range(LASTS[0]..=LASTS[1]);
-            let (reach, depth) = (between(world, REACH), between(world, DEPTH));
+            let (reach, depth) = (between(world, might.reach), between(world, might.depth));
             begin(world, centre, reach * world.land.side as f32, depth, years);
         }
     }
-    if world.skies.winter.is_none_or(|(since, _)| month >= since + 12 * FADES.len() as u32) {
+    if world.skies.winter.is_none_or(|(since, _)| month >= since + 12 * might.fades.len() as u32) {
         world.skies.winter = None;
-        if world.disasters_rng.gen_bool(WINTERS) {
-            let strength = between(world, DIMS);
-            erupt(world, strength);
+        if world.disasters_rng.gen_bool(might.winters) {
+            let strength = between(world, might.dims);
+            darken(world, strength);
         }
     }
     for i in 0..world.skies.droughts.len() {
@@ -301,15 +418,25 @@ fn begin(world: &mut World, centre: usize, radius: f32, depth: f32, years: u32) 
     world.skies.droughts.push(d);
 }
 
-/// The sun goes dim.
-fn erupt(world: &mut World, strength: f32) {
+/// The sun goes dim, from ash of a mountain nobody has heard of.
+fn darken(world: &mut World, strength: f32) {
     world.skies.winter = Some((world.month, strength));
+    no_summer(world, "The sun went dim behind a haze, and there was no summer anywhere");
+}
+
+/// How much a dim sun takes in some month, if it began to in another.
+fn dimmed(world: &World, month: u32) -> f32 {
+    world.skies.winter.filter(|w| w.0 <= month).map_or(0.0, |(since, strength)| might(world).fades.get(((month - since) / 12) as usize).map_or(0.0, |f| f * strength))
+}
+
+/// Everyone sees the sun go dim.
+fn no_summer(world: &mut World, what: &str) {
     let tally = &mut world.stats.disasters;
     tally.struck[Kind::Winter as usize] += 1;
     let Some(most) = world.tribes.iter().filter(|t| !t.members.is_empty() && t.outcast.is_none()).max_by_key(|t| (t.members.len(), std::cmp::Reverse(t.id))) else { return };
     let id = most.id;
     tally.on_people[Kind::Winter as usize] += 1;
-    world.chronicle(ChronicleKind::Sickness, 3, id, "The sun went dim behind a haze, and there was no summer anywhere".into());
+    world.chronicle(ChronicleKind::Sickness, 3, id, what.into());
 }
 
 /// How bad all droughts together are on a parcel this year.
@@ -319,8 +446,7 @@ pub fn dryness(world: &World, c: usize) -> f32 {
 
 /// Lay droughts and a dim sun over this year's weather.
 fn wither(world: &mut World) {
-    let month = world.month;
-    let dim = world.skies.winter.map_or(0.0, |(since, strength)| FADES.get(((month - since) / 12) as usize).map_or(0.0, |f| f * strength));
+    let dim = dimmed(world, world.month);
     world.land.dim = dim;
     for c in 0..world.land.len() {
         let dry = dryness(world, c);
@@ -435,29 +561,161 @@ pub(crate) fn month(world: &mut World) {
     if !world.cfg.disasters {
         return;
     }
-    let month = world.month;
+    let (month, might) = (world.month, might(world));
     world.skies.events.retain(|e| month - e.month < SHOWN);
     for t in &mut world.tribes {
         t.memory *= REMEMBERS;
     }
     for c in 0..world.land.len() {
         let wet = ((world.land.weather[c] - WET) / (WETTEST - WET)).clamp(0.0, 1.0);
-        if wet > 0.0 && world.land.has_river(c) && world.disasters_rng.gen_bool(FLOODS * wet as f64) {
+        if wet > 0.0 && world.land.has_river(c) && world.disasters_rng.gen_bool(might.floods * wet as f64) {
             let strength = (0.2 + 0.4 * wet + between(world, [0.0, 0.4])).min(1.0);
             flood(world, c, strength);
         }
         let burns = burns(&world.land, c);
-        if burns > 0.0 && world.disasters_rng.gen_bool(FIRES * burns.min(1.0) as f64) {
+        if burns > 0.0 && world.disasters_rng.gen_bool(might.fires * burns.min(1.0) as f64) {
             wildfire(world, c);
         }
     }
-    if world.disasters_rng.gen_bool(QUAKES) {
+    if world.disasters_rng.gen_bool(might.quakes) {
         // Weak ones are many, strong ones few.
         let luck = between(world, [0.0, 1.0]);
         if let Some(centre) = fault(world) {
-            quake(world, centre, 0.25 + 0.75 * luck * luck);
+            quake(world, centre, might.weakest + (1.0 - might.weakest) * luck * luck);
         }
     }
+    if world.cfg.apocalyptic {
+        if world.disasters_rng.gen_bool(ERUPTIONS) {
+            let strength = between(world, BLASTS);
+            if let Some(at) = volcano(world) {
+                erupt(world, at, strength);
+            }
+        }
+        if world.disasters_rng.gen_bool(OFFSHORE) {
+            let strength = between(world, [0.4, 1.0]);
+            // Where it shakes far out, nobody ever hears of it.
+            let near: Vec<usize> = (0..world.land.len()).filter(|&c| world.land.is_sea(c) && world.land.neighbours(c).iter().any(|&n| !world.land.is_sea(n))).collect();
+            if !near.is_empty() {
+                let from = near[pick(&mut world.disasters_rng, near.len())];
+                tsunami(world, from, strength);
+            }
+        }
+    }
+}
+
+/// A mountain that may blow up, or a hill where there are none, or any land at all.
+fn volcano(world: &mut World) -> Option<usize> {
+    let on = |of: fn(Terrain) -> bool| -> Vec<usize> { (0..world.land.len()).filter(|&c| of(world.land.terrain[c])).collect() };
+    let places = [on(|t| t == Terrain::Mountain), on(|t| t == Terrain::Hills), on(|t| t != Terrain::Sea)].into_iter().find(|p| !p.is_empty())?;
+    Some(places[pick(&mut world.disasters_rng, places.len())])
+}
+
+/// A mountain blows up, this hard from 0 to 1. What is near is buried, and the ash hides
+/// the sun from everyone for years.
+fn erupt(world: &mut World, at: usize, strength: f32) {
+    let reach = ASH[0] + ASH[1] * strength;
+    // The whole foot of the mountain gets the worst of it, and those further off less.
+    let falls = |land: &Land, c: usize| strength * (1.25 * (1.0 - land.gap(&[at], &[c]) / reach)).clamp(0.0, 1.0);
+    let cells: Vec<usize> = (0..world.land.len()).filter(|&c| !world.land.is_sea(c) && falls(&world.land, c) > 0.05).collect();
+    let hard: Vec<f32> = cells.iter().map(|&c| falls(&world.land, c)).collect();
+    let mut blows = Vec::new();
+    for (&cell, &f) in cells.iter().zip(&hard) {
+        let land = &mut world.land;
+        if f > 0.3 {
+            crate::wild::apply_burn(land, cell);
+        }
+        if let Some(wild) = &mut land.wild {
+            wild.stock[cell].iter_mut().for_each(|s| *s *= 1.0 - 0.8 * f);
+        }
+        throw_down(land, cell, 0.9 * f);
+        earthworks::struck(land, cell, 0.9 * f, 0.6 * f);
+        blows.push(Blow { cell, crops: f, stores: 0.9 * f, wet: false, herds: 0.7 * f, death: ENGULFED * f * f, silt: 0.0, ruin: 0.8 * f });
+    }
+    bridges_fall(world, &cells, |c| 0.8 * at_cell(&cells, &hard, c));
+    let losses = strike(world, Kind::Volcano, &blows);
+    tell(world, Kind::Volcano, &losses, strength, 0);
+    // The map draws the mountain on the first of them.
+    let mut cells = cells;
+    cells.sort_by_key(|&c| c != at);
+    note(world, Kind::Volcano, cells, strength);
+    // This year's weather is as it was. The next summers are the ones that don't come,
+    // unless there is worse in the air already.
+    let next = (world.month / 12 + 1) * 12;
+    let [least, most] = might(world).dims;
+    let dim = least + (most - least) * (strength - BLASTS[0]) / (BLASTS[1] - BLASTS[0]);
+    if dim > dimmed(world, next) {
+        world.skies.winter = Some((next, dim));
+        no_summer(world, "Ash hid the sun, and nobody anywhere saw a summer for years");
+    }
+}
+
+/// What was built on a parcel comes down, by this much.
+fn throw_down(land: &mut Land, cell: usize, f: f32) {
+    for built in [&mut land.fort, &mut land.wall, &mut land.sanitation, &mut land.mill, &mut land.aqueduct] {
+        built[cell] *= 1.0 - f;
+    }
+    if let Some(m) = &mut land.monument[cell] {
+        m.progress *= 1.0 - f;
+    }
+}
+
+/// How hard one of these parcels was hit.
+fn at_cell(cells: &[usize], hard: &[f32], c: usize) -> f32 {
+    cells.iter().position(|&x| x == c).map_or(0.0, |i| hard[i])
+}
+
+/// How high a wave from somewhere, this high there from 0 to 1, stands on each parcel it
+/// gets to. It comes ashore along the coast and runs on over low ground, furthest up rivers.
+fn washed(land: &Land, from: usize, strength: f32) -> Vec<(usize, f32)> {
+    let reach = WAVES[0] + WAVES[1] * strength;
+    let mut high = vec![0.0f32; land.len()];
+    for (c, h) in high.iter_mut().enumerate().filter(|(c, _)| !land.is_sea(*c) && land.is_coastal(*c)) {
+        *h = strength * (1.0 - land.gap(&[from], &[c]) / reach).max(0.0).sqrt();
+    }
+    // Two parcels inland is as far as it gets.
+    for _ in 0..2 {
+        let before = high.clone();
+        for c in 0..land.len() {
+            if land.is_sea(c) || matches!(land.terrain[c], Terrain::Hills | Terrain::Mountain) {
+                continue;
+            }
+            for &n in land.neighbours(c).iter() {
+                let left = if land.has_river(c) && land.has_river(n) { UPRIVER } else { INLAND };
+                high[c] = high[c].max(left * before[n]);
+            }
+        }
+    }
+    high.into_iter().enumerate().filter(|h| h.1 > SPENT).collect()
+}
+
+/// The sea comes ashore.
+fn tsunami(world: &mut World, from: usize, strength: f32) {
+    let hit = washed(&world.land, from, strength);
+    if hit.is_empty() {
+        return;
+    }
+    let (cells, hard): (Vec<usize>, Vec<f32>) = hit.iter().copied().unzip();
+    let mut blows = Vec::new();
+    for &(cell, h) in &hit {
+        throw_down(&mut world.land, cell, 0.7 * h);
+        world.land.filth[cell] *= 1.0 - h;
+        // Salt stays in the ground.
+        blows.push(Blow { cell, crops: 0.95 * h, stores: 0.85 * h, wet: true, herds: 0.6 * h, death: SWEPT * h * h, silt: 0.0, ruin: 0.5 * h });
+    }
+    bridges_fall(world, &cells, |c| 0.9 * at_cell(&cells, &hard, c));
+    let mut sunk = 0;
+    for ship in std::mem::take(&mut world.ships) {
+        let h = at_cell(&cells, &hard, ship.home);
+        if h > 0.0 && world.disasters_rng.gen_bool((1.3 * h).min(1.0) as f64) {
+            sunk += 1;
+        } else {
+            world.ships.push(ship);
+        }
+    }
+    world.stats.disasters.ships += sunk;
+    let losses = strike(world, Kind::Tsunami, &blows);
+    tell(world, Kind::Tsunami, &losses, strength, sunk);
+    note(world, Kind::Tsunami, cells, strength);
 }
 
 /// Where the ground gives: mostly in the mountains and hills.
@@ -505,75 +763,104 @@ fn spread(world: &mut World, from: usize, chance: impl Fn(&Land, usize, usize) -
 
 /// A river rises over a parcel, this high from 0 to 1, and over others along it.
 fn flood(world: &mut World, from: usize, strength: f32) {
-    let cells = spread(world, from, |land, _, n| {
+    let &Might { downriver, drowns, .. } = might(world);
+    let mut cells = spread(world, from, |land, _, n| {
         // Water only gets where there is a river to bring it.
         let wet = ((land.weather[n] - 0.9) / (WETTEST - 0.9)).clamp(0.0, 1.0) as f64;
-        if land.has_river(n) { DOWNRIVER * strength as f64 * wet.sqrt() } else { 0.0 }
+        if land.has_river(n) { downriver * strength as f64 * wet.sqrt() } else { 0.0 }
     });
+    // A great one fills the valley from side to side.
+    let banks = cells.len();
+    if world.cfg.apocalyptic && strength >= FILLS {
+        for i in 0..banks {
+            for n in world.land.neighbours(cells[i]) {
+                let low = matches!(world.land.terrain[n], Terrain::Plains | Terrain::Forest | Terrain::Desert);
+                if low && !cells.contains(&n) && world.disasters_rng.gen_bool(SPILLS) {
+                    cells.push(n);
+                }
+            }
+        }
+    }
+    let high = |i: usize| if i < banks { strength } else { SPILT * strength };
     let silt = if strength < MODERATE { SILT } else { 0.0 };
     let blows: Vec<Blow> = cells
         .iter()
-        .map(|&cell| Blow { cell, crops: 0.9 * strength, stores: 0.5 * strength * strength, wet: true, herds: 0.25 * strength, death: 0.05 * strength * strength * strength, silt })
+        .enumerate()
+        .map(|(i, &cell)| (cell, high(i)))
+        .map(|(cell, strength)| Blow { cell, crops: 0.9 * strength, stores: 0.5 * strength * strength, wet: true, herds: 0.25 * strength, death: drowns * strength * strength * strength, silt, ruin: 0.0 })
         .collect();
-    for &c in &cells {
+    for (i, &c) in cells.iter().enumerate() {
+        let strength = high(i);
         world.land.mill[c] *= 1.0 - 0.6 * strength;
         world.land.fort[c] *= 1.0 - 0.2 * strength;
         world.land.filth[c] *= 1.0 - 0.5 * strength;
     }
     bridges_fall(world, &cells, |_| 0.7 * strength);
     let losses = strike(world, Kind::Flood, &blows);
-    tell(world, Kind::Flood, &losses, strength);
+    tell(world, Kind::Flood, &losses, strength, 0);
     note(world, Kind::Flood, cells, strength);
 }
 
 /// Dry woods or grass catch fire, and it spreads with the drought.
 fn wildfire(world: &mut World, from: usize) {
+    let &Might { catches, burnt, .. } = might(world);
     let cells = spread(world, from, |land, c, n| {
         let river = if land.crosses_river(c, n) { FIREBREAK } else { 1.0 };
-        (CATCHES * burns(land, n) * river) as f64
+        (catches * burns(land, n) * river) as f64
     });
     let mut blows = Vec::new();
     for &cell in &cells {
         crate::wild::apply_burn(&mut world.land, cell);
         world.land.fort[cell] = (world.land.fort[cell] - 0.5).max(0.0);
-        blows.push(Blow { cell, crops: 0.8, stores: 0.25, wet: false, herds: 0.1, death: 0.01, silt: 0.0 });
+        blows.push(Blow { cell, crops: 0.8, stores: 0.25, wet: false, herds: 0.1, death: burnt, silt: 0.0, ruin: 0.0 });
     }
     let losses = strike(world, Kind::Fire, &blows);
     let strength = (cells.len() as f32 / 12.0).min(1.0);
-    tell(world, Kind::Fire, &losses, strength);
+    tell(world, Kind::Fire, &losses, strength, 0);
     note(world, Kind::Fire, cells, strength);
 }
 
 /// The ground shakes, this hard from 0 to 1, most where it starts.
 fn quake(world: &mut World, centre: usize, strength: f32) {
-    let reach = FELT[0] + FELT[1] * strength;
+    let &Might { felt: far, buried, harder, .. } = might(world);
+    let reach = far[0] + far[1] * strength;
+    // Share of something that comes down which loses this much where it shakes hardest.
+    let falls = |share: f32| (share * harder).min(0.95);
     let felt = |land: &Land, c: usize| strength * (1.0 - land.gap(&[centre], &[c]) / reach).max(0.0);
     let cells: Vec<usize> = (0..world.land.len()).filter(|&c| !world.land.is_sea(c) && felt(&world.land, c) > 0.05).collect();
     let hard: Vec<f32> = cells.iter().map(|&c| felt(&world.land, c)).collect();
     let mut blows = Vec::new();
     for (&cell, &f) in cells.iter().zip(&hard) {
         let land = &mut world.land;
-        land.fort[cell] *= 1.0 - 0.8 * f;
-        land.wall[cell] *= 1.0 - 0.6 * f;
-        land.sanitation[cell] *= 1.0 - 0.7 * f;
-        land.mill[cell] *= 1.0 - 0.7 * f;
-        earthworks::struck(land, cell, 0.3 * f, 0.6 * f);
+        land.fort[cell] *= 1.0 - falls(0.8) * f;
+        land.wall[cell] *= 1.0 - falls(0.6) * f;
+        land.sanitation[cell] *= 1.0 - falls(0.7) * f;
+        land.mill[cell] *= 1.0 - falls(0.7) * f;
+        if harder > 1.0 {
+            land.aqueduct[cell] *= 1.0 - falls(0.6) * f;
+        }
+        earthworks::struck(land, cell, falls(0.3) * f, falls(0.6) * f);
         if let Some(m) = &mut land.monument[cell] {
-            m.progress *= 1.0 - 0.7 * f;
+            m.progress *= 1.0 - falls(0.7) * f;
         }
         // Shafts have to be dug all over again.
         for m in land.mines.iter_mut().filter(|m| m.cell == cell && m.rock) {
-            m.depth *= 1.0 - 0.6 * f;
+            m.depth *= 1.0 - falls(0.6) * f;
         }
         let tier = land.tier[cell];
         let built = [0.05, 0.2, 0.3][tier as usize];
-        blows.push(Blow { cell, crops: 0.0, stores: built * f, wet: false, herds: 0.0, death: BURIED[tier as usize] * f, silt: 0.0 });
+        blows.push(Blow { cell, crops: 0.0, stores: falls(built) * f, wet: false, herds: 0.0, death: buried[tier as usize] * f, silt: 0.0, ruin: 0.0 });
     }
-    bridges_fall(world, &cells, |c| 0.8 * cells.iter().position(|&x| x == c).map_or(0.0, |i| hard[i]));
+    bridges_fall(world, &cells, |c| 0.8 * at_cell(&cells, &hard, c));
     let mut losses = strike(world, Kind::Quake, &blows);
     buried_in_mines(world, &blows, strength, &mut losses);
-    tell(world, Kind::Quake, &losses, strength);
+    tell(world, Kind::Quake, &losses, strength, 0);
+    // The sea draws back from the shore, and those who know no better go down to look.
+    let shore = if world.cfg.apocalyptic { cells.iter().zip(&hard).filter(|(c, f)| world.land.is_coastal(**c) && **f >= RAISES).max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(a.0))).map(|(&c, _)| c) } else { None };
     note(world, Kind::Quake, cells, strength);
+    if let Some(shore) = shore && world.disasters_rng.gen_bool(RISES) {
+        tsunami(world, shore, strength);
+    }
 }
 
 /// Those who were down a mine where the ground shook.
@@ -596,7 +883,7 @@ fn buried_in_mines(world: &mut World, blows: &[Blow], strength: f32, losses: &mu
             .collect();
         near.sort_unstable();
         for (_, id) in near.into_iter().take(crew) {
-            if world.disasters_rng.gen_bool((MINERS * strength).min(1.0) as f64) {
+            if world.disasters_rng.gen_bool((MINERS * might(world).harder * strength).min(1.0) as f64) {
                 world.kill(id, DeathCause::Disaster);
                 world.stats.disasters.dead[Kind::Quake as usize] += 1;
                 match losses.iter_mut().find(|l| l.tribe == owner) {
@@ -642,6 +929,9 @@ fn strike(world: &mut World, kind: Kind, blows: &[Blow]) -> Vec<Loss> {
         if b.silt > 0.0 {
             world.land.resting.change(b.cell, |old| old.iter_mut().for_each(|o| o.soil += b.silt * (1.0 - o.soil)));
         }
+        if b.ruin > 0.0 {
+            world.land.resting.change(b.cell, |old| old.iter_mut().for_each(|o| o.soil *= 1.0 - b.ruin));
+        }
     }
     let mut losses: Vec<Loss> = Vec::new();
     for t in 0..world.tribes.len() {
@@ -664,7 +954,11 @@ fn strike(world: &mut World, kind: Kind, blows: &[Blow]) -> Vec<Loss> {
                 }
                 if let Some(soil) = &mut f.soil {
                     *soil += b.silt * (1.0 - *soil);
+                    *soil *= 1.0 - b.ruin;
                 }
+            }
+            if let Some(g) = &mut s.grove && let Some(b) = on[g.cell as usize] {
+                g.plots *= 1.0 - b.ruin;
             }
             for p in &mut s.pits {
                 if on[p.cell as usize].is_some_and(|b| b.wet) {
@@ -716,8 +1010,8 @@ fn strike(world: &mut World, kind: Kind, blows: &[Blow]) -> Vec<Loss> {
     losses
 }
 
-/// Put it in the annals, if anyone was there to tell.
-fn tell(world: &mut World, kind: Kind, losses: &[Loss], strength: f32) {
+/// Put it in the annals, if anyone was there to tell, with how many ships it sank.
+fn tell(world: &mut World, kind: Kind, losses: &[Loss], strength: f32, ships: u32) {
     let dead: u32 = losses.iter().map(|l| l.dead).sum();
     let plots: f32 = losses.iter().map(|l| l.plots).sum();
     let Some(worst) = losses.first() else { return };
@@ -725,8 +1019,11 @@ fn tell(world: &mut World, kind: Kind, losses: &[Loss], strength: f32) {
     let whose = those(&ids);
     let what = match kind {
         Kind::Flood if strength < MODERATE => format!("The river spilled over the land of {whose} and left good soil behind"),
+        Kind::Flood if world.cfg.apocalyptic && strength >= FILLS => format!("The river left its bed and filled the valley of {whose} from side to side"),
         Kind::Flood => format!("The river rose and swept over the land of {whose}"),
         Kind::Fire => format!("Wildfire crossed the land of {whose}"),
+        Kind::Volcano => format!("A mountain blew apart and buried the land of {whose} in ash and fire"),
+        Kind::Tsunami => format!("The sea drew back, and came again as a wall of water over the shores of {whose}"),
         _ if strength < MODERATE => format!("The ground shook under {whose}"),
         _ => format!("A great earthquake struck {whose}"),
     };
@@ -737,8 +1034,15 @@ fn tell(world: &mut World, kind: Kind, losses: &[Loss], strength: f32) {
     if plots >= 6.0 {
         lost.push(format!("took the crops of {plots:.0} plots"));
     }
-    let tail = if lost.is_empty() { String::new() } else { format!(". It {}", lost.join(" and ")) };
-    let rank = if dead >= 8 { 3 } else if dead >= 2 || plots >= 30.0 || strength >= 0.75 && kind == Kind::Quake { 2 } else { 1 };
+    if ships > 0 {
+        lost.push(if ships == 1 { "smashed a ship".into() } else { format!("smashed {ships} ships") });
+    }
+    let tail = match lost.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!(". It {} and {last}", rest.join(", ")),
+        Some((last, _)) => format!(". It {last}"),
+        None => String::new(),
+    };
+    let rank = if dead >= 8 { 3 } else if dead >= 2 || plots >= 30.0 || (strength >= 0.75 && kind == Kind::Quake) || matches!(kind, Kind::Volcano | Kind::Tsunami) { 2 } else { 1 };
     world.chronicle(ChronicleKind::Sickness, rank, worst.tribe, format!("{what}{tail}"));
 }
 
@@ -919,7 +1223,7 @@ mod tests {
     #[test]
     fn a_sunless_year_is_felt_everywhere_and_passes() {
         let (mut w, _) = world(1);
-        erupt(&mut w, 0.5);
+        darken(&mut w, 0.5);
         let mut seen = Vec::new();
         for _ in 0..4 {
             w.skies.droughts.clear();
@@ -1065,11 +1369,180 @@ mod tests {
             }
             w.stats.disasters.struck
         };
-        let [droughts, winters, _, _, quakes] = strikes(&mut w, 6000);
-        assert!((18..45).contains(&droughts) && (5..22).contains(&winters) && (30..85).contains(&quakes), "{:?}", w.stats.disasters);
+        let [droughts, winters, _, _, quakes, volcanoes, waves] = strikes(&mut w, 6000);
+        assert!((18..45).contains(&droughts) && (5..22).contains(&winters) && (30..85).contains(&quakes) && volcanoes + waves == 0, "{:?}", w.stats.disasters);
         let (mut w, _) = world(5);
         w.cfg.disasters = false;
         assert_eq!(strikes(&mut w, 200), [0; KINDS]);
         assert!(w.land.weather.iter().all(|&x| x == 1.0) && w.chronicle.iter().all(|e| !e.text.contains("drought")));
+    }
+
+    /// The same people on a coast, with nothing but sea to the west of them, in a
+    /// world as bad as they get.
+    fn doomed(seed: u64) -> (World, Vec<SimId>) {
+        let (mut w, m) = world(seed);
+        let mut terrain = vec![Terrain::Plains; SIDE * SIDE];
+        (0..SIDE * SIDE).filter(|c| c % SIDE < 5).for_each(|c| terrain[c] = Terrain::Sea);
+        let mut land = Land::on(SIDE, 1000.0, terrain, &mut ChaCha8Rng::seed_from_u64(1));
+        land.stock_wild(&mut ChaCha8Rng::seed_from_u64(2));
+        land.weather.fill(1.0);
+        land.owner[HERE] = w.tribes[0].id;
+        *w.land = land;
+        w.cfg.apocalyptic = true;
+        (w, m)
+    }
+
+    #[test]
+    fn a_mountain_blows_up_buries_what_is_near_and_hides_the_sun_for_years() {
+        let (mut w, m) = doomed(1);
+        let at = HERE + 2;
+        w.land.terrain[at] = Terrain::Mountain;
+        assert!((0..50).all(|_| volcano(&mut w) == Some(at)), "it is mountains that do");
+        (w.land.wall[HERE], w.land.aqueduct[HERE], w.sim_mut(m[0]).herd[1]) = (1.0, 1.0, 10.0);
+        w.sim_mut(m[0]).grove = Some(crate::better_farming::Grove { cell: HERE as u32, plots: 2.0, age: 200.0, idle: 0 });
+        w.month = 17;
+        erupt(&mut w, at, 1.0);
+        assert!(w.land.wall[HERE] < 0.5 && w.land.aqueduct[HERE] < 0.5 && w.land.burned[HERE] > 0);
+        let s = w.sim(m[0]);
+        assert!(s.fields[0].density < 0.4 && s.fields[0].soil < Some(0.3) && s.grove.unwrap().plots < 1.2 && s.herd[1] < 7.0);
+        assert!(w.stats.disasters.dead[Kind::Volcano as usize] > 0);
+        let e = &w.skies.events[0];
+        assert!(e.kind == Kind::Volcano && e.cells[0] == at as u32 && e.cells.iter().all(|&c| !w.land.is_sea(c as usize)));
+        assert!(w.chronicle.iter().any(|e| e.text.starts_with("A mountain blew apart and buried the land of")) && w.chronicle.iter().any(|e| e.text.starts_with("Ash hid the sun")));
+        // From the next year on, and everywhere.
+        let mut seen = Vec::new();
+        for year in 2..9 {
+            w.month = 12 * year;
+            w.skies.droughts.clear();
+            w.land.weather.fill(1.0);
+            wither(&mut w);
+            assert!(w.land.weather.iter().all(|&x| x == w.land.weather[0]));
+            seen.push(w.land.weather[0]);
+        }
+        assert!((seen[0] - 0.3).abs() < 1e-6 && seen.windows(2).all(|y| y[0] <= y[1]) && seen[4] < 1.0 && seen[5] == 1.0, "{seen:?}");
+    }
+
+    #[test]
+    fn hills_and_then_any_land_do_where_there_are_no_mountains() {
+        let (mut w, _) = doomed(1);
+        assert!((0..50).all(|_| !volcano(&mut w).is_some_and(|c| w.land.is_sea(c))));
+        w.land.terrain[HERE + 1] = Terrain::Hills;
+        assert!((0..50).all(|_| volcano(&mut w) == Some(HERE + 1)));
+        w.land.terrain.fill(Terrain::Sea);
+        assert_eq!(volcano(&mut w), None);
+    }
+
+    #[test]
+    fn a_lesser_haze_does_not_clear_a_worse_one() {
+        let (mut w, _) = doomed(1);
+        erupt(&mut w, HERE, 1.0);
+        let before = w.skies.winter;
+        erupt(&mut w, HERE, 0.5);
+        assert_eq!(w.skies.winter, before);
+        assert_eq!((w.stats.disasters.struck[Kind::Volcano as usize], w.stats.disasters.struck[Kind::Winter as usize]), (2, 1));
+    }
+
+    #[test]
+    fn a_wave_comes_ashore_smashes_ships_and_is_spent_two_parcels_inland() {
+        let (mut w, m) = doomed(1);
+        let ship = |home| crate::ships::Ship { hull: crate::ships::Hull::Merchantman, tribe: 1, house: None, home, built: 999.0 };
+        let far = HERE + 5;
+        w.ships = vec![ship(HERE), ship(far)];
+        tsunami(&mut w, HERE - 1, 1.0);
+        assert!(w.ships.iter().map(|s| s.home).eq([far]) && w.stats.disasters.ships == 1);
+        let s = w.sim(m[0]);
+        assert!(s.grain < 3.0 && s.fields[0].density < 0.4 && s.fields[0].soil < Some(0.4));
+        assert!(w.stats.disasters.dead[Kind::Tsunami as usize] > 0);
+        let told = &w.chronicle.last().unwrap().text;
+        assert!(told.starts_with("The sea drew back") && told.contains("smashed a ship"), "{told}");
+        let e = &w.skies.events[0];
+        assert!(e.kind == Kind::Tsunami && e.cells.iter().all(|&c| !w.land.is_sea(c as usize) && c as usize % SIDE < 8), "{:?}", e.cells);
+        // Lower inland than on the shore, further up a river, and not at all up a hill.
+        let high = |land: &Land, c: usize| washed(land, HERE - 1, 1.0).into_iter().find(|h| h.0 == c).map_or(0.0, |h| h.1);
+        let dry = high(&w.land, HERE + 1);
+        assert!(high(&w.land, HERE) > dry && dry > 0.0);
+        w.land.set_river_edge(HERE, HERE + 1);
+        assert!(high(&w.land, HERE + 1) > dry);
+        w.land.terrain[HERE + 1] = Terrain::Hills;
+        assert_eq!(high(&w.land, HERE + 1), 0.0);
+        // Nothing to come out of where there is no sea.
+        let (mut w, _) = world(1);
+        w.cfg.apocalyptic = true;
+        tsunami(&mut w, HERE, 1.0);
+        assert!(w.skies.events.is_empty() && w.stats.disasters.struck == [0; KINDS]);
+    }
+
+    #[test]
+    fn a_great_quake_by_the_sea_may_raise_it_but_only_in_an_apocalyptic_world() {
+        let waves = |apocalyptic: bool| {
+            (0..40)
+                .map(|seed| {
+                    let (mut w, _) = doomed(seed);
+                    w.cfg.apocalyptic = apocalyptic;
+                    quake(&mut w, HERE, 1.0);
+                    w.stats.disasters.struck[Kind::Tsunami as usize]
+                })
+                .sum::<u32>()
+        };
+        assert_eq!(waves(false), 0);
+        assert!((8..30).contains(&waves(true)), "{}", waves(true));
+    }
+
+    #[test]
+    fn the_worst_floods_fill_the_valley_and_the_worst_quakes_reach_further() {
+        // Parcels hit, those of them without a river, and people killed.
+        let sum = |apocalyptic: bool, hit: &dyn Fn(&mut World)| {
+            (0..30).fold([0, 0, 0], |[all, dry, dead], seed| {
+                let (mut w, _) = world(seed);
+                w.cfg.apocalyptic = apocalyptic;
+                w.land.weather.fill(1.7);
+                w.land.tier[HERE] = Tier::Town;
+                hit(&mut w);
+                let cells = &w.skies.events[0].cells;
+                [all + cells.len(), dry + cells.iter().filter(|&&c| !w.land.has_river(c as usize)).count(), dead + w.stats.deaths[DeathCause::Disaster as usize] as usize]
+            })
+        };
+        let (usual, worse) = (sum(false, &|w| flood(w, HERE, 1.0)), sum(true, &|w| flood(w, HERE, 1.0)));
+        assert!(usual[1] == 0 && worse[1] > 30 && worse[0] > 3 * usual[0] / 2 && worse[2] > 2 * usual[2], "{usual:?} and {worse:?}");
+        // Small ones still keep to their banks and leave good soil.
+        assert_eq!(sum(true, &|w| flood(w, HERE, 0.4))[1], 0);
+        let (usual, worse) = (sum(false, &|w| quake(w, HERE, 0.9)), sum(true, &|w| quake(w, HERE, 0.9)));
+        assert!(worse[0] > 4 * usual[0] / 3 && worse[2] > 3 * usual[2] / 2, "{usual:?} and {worse:?}");
+    }
+
+    #[test]
+    fn an_apocalyptic_world_is_struck_far_more_often() {
+        let struck = |apocalyptic: bool, disasters: bool| {
+            let (mut w, _) = doomed(7);
+            (w.cfg.apocalyptic, w.cfg.disasters) = (apocalyptic, disasters);
+            for _ in 0..12 * 3000 {
+                if w.month.is_multiple_of(12) {
+                    w.land.weather.fill(1.0);
+                    new_year(&mut w);
+                }
+                month(&mut w);
+                w.month += 1;
+            }
+            w.stats.disasters.struck
+        };
+        let (usual, worse) = (struck(false, true), struck(true, true));
+        assert!(usual[5..] == [0, 0] && (12..40).contains(&worse[5]) && worse[6] > 15, "{usual:?} and {worse:?}");
+        assert!(worse[0] > 2 * usual[0] && worse[4] > 2 * usual[4], "{usual:?} and {worse:?}");
+        assert_eq!(struck(true, false), [0; KINDS]);
+    }
+
+    #[test]
+    fn the_usual_world_is_not_apocalyptic_and_says_nothing_of_it() {
+        assert!(!Config::default().apocalyptic && !Config::bare().apocalyptic);
+        let mut w = World::new(Config { grid: 8, across_km: 42.7, capacity: 133.0, farming_tribes: 4, ..Config::default() }, 3);
+        (0..12 * 40).for_each(|_| w.step_month());
+        assert_eq!(w.stats.disasters.struck[5..], [0, 0]);
+        let mut csv = Vec::new();
+        crate::report::write_csv(std::slice::from_ref(&w), &mut csv).unwrap();
+        assert!(!String::from_utf8(csv).unwrap().contains("eruptions"));
+        w.cfg.apocalyptic = true;
+        let mut csv = Vec::new();
+        crate::report::write_csv(std::slice::from_ref(&w), &mut csv).unwrap();
+        assert!(String::from_utf8(csv).unwrap().lines().next().unwrap().contains(",remembered,eruptions,tsunamis"));
     }
 }

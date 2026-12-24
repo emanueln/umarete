@@ -9,7 +9,10 @@
 //! of boats, nor a world without war for want of shields.
 //!
 //! How soon each technique is worked out is set so that history runs at about five times
-//! the pace it did: some centuries for each age, from the first fields to steel.
+//! the pace it did: some centuries for each age, from the first fields to steel. On a
+//! wider map there are more people to think of something, and on a small one fewer, so
+//! what each comes up with goes by how many the map can feed. It doesn't go by how many
+//! there are: when a people grows it gets ahead sooner, and after a plague later.
 //!
 //! Neighbours still teach each other, but only a people with a quarter of the age before
 //! can make anything of it. Someone who moves takes along what they know.
@@ -26,7 +29,7 @@ use crate::mining;
 use crate::steel;
 use crate::tech::{self, Knowledge, Tech};
 use crate::urban;
-use crate::world::{ChronicleKind, Tribe, World, people};
+use crate::world::{ChronicleKind, Config, Tribe, World, people};
 
 /// An age, by what sets it apart.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -44,7 +47,7 @@ pub const ERAS: usize = 5;
 /// Share of an age's techniques a people must have before it works out any of the next,
 /// and from which it is held back no longer.
 const FLOOR: f64 = 0.5;
-const FULL: f64 = 0.9;
+const FULL: f64 = 0.8;
 /// How likely it is to, right at the floor, next to a people that isn't held back.
 const AT_FLOOR: f64 = 0.05;
 /// Share of the age before that it takes to learn something from a neighbour.
@@ -52,6 +55,9 @@ const TAUGHT: f64 = 0.25;
 /// Share of an age's techniques that makes a people of that age, where there is no
 /// telling by what gives it its name.
 const WELL_IN: f64 = 0.34;
+/// People the wild of a map feeds (`Config::capacity`) for which the ages are paced: 12
+/// parcels to a side and 64 km across.
+const STANDARD: f64 = 300.0;
 
 impl Era {
     pub const ALL: [Era; ERAS] = [Era::Stone, Era::Neolithic, Era::Copper, Era::Bronze, Era::Iron];
@@ -77,38 +83,47 @@ impl Era {
 }
 
 /// How much sooner or later than its nature says (`Tech::ease`) a technique is worked out,
-/// for each age to take some centuries.
+/// for each age to take some centuries. Most of what an age has to offer comes within its
+/// first two or three. The metal it is waiting for takes the longest, so that decides when
+/// the next begins.
 fn pace(t: Tech) -> f64 {
     match t {
         Tech::Boats => 1.5,
         Tech::Cultivation => 20.0,
-        Tech::Husbandry => 0.5,
-        Tech::Saltmaking => 0.1,
-        Tech::Pottery => 3.0,
-        Tech::Brewing | Tech::Shield | Tech::Fortification => 1.5,
-        Tech::Armor => 2.5,
-        Tech::Copperworking => 0.05,
-        Tech::Horsemanship => 0.03,
-        Tech::Wheel => 0.3,
-        Tech::Irrigation | Tech::Plow | Tech::Masonry => 3.0,
-        Tech::Sanitation => 1.5,
-        Tech::Writing => 1.0,
-        Tech::BronzeWeapon => 0.02,
-        Tech::Coinage => 0.04,
-        Tech::Chariotry => 0.05,
-        Tech::Calendar | Tech::Physic => 12.0,
-        Tech::Ironworking => 0.2,
-        Tech::WaterMill => 2.0,
-        Tech::Steelworking => 0.2,
-        Tech::Dairying | Tech::CropRotation | Tech::HeavyPlow | Tech::Weaving => 1.0,
-        Tech::Sailing => 2.0,
-        Tech::Dyeing | Tech::Shipbuilding => 4.0,
-        Tech::Kilns | Tech::Weights | Tech::Alphabet => 1.0,
-        Tech::WrittenLaw | Tech::Bureaucracy | Tech::PavedRoads | Tech::Aqueducts => 2.0,
-        Tech::CompositeBow | Tech::BronzeArmor | Tech::Cavalry | Tech::Siegecraft => 1.0,
+        Tech::Granary => 3.0,
+        Tech::Husbandry | Tech::Dairying | Tech::Weaving => 0.25,
+        Tech::Saltmaking => 0.025,
+        Tech::Pottery => 0.75,
+        Tech::Brewing | Tech::Shield | Tech::Fortification => 0.4,
+        Tech::Armor => 0.6,
+        Tech::Copperworking => 0.0014,
+        Tech::Horsemanship => 0.0075,
+        Tech::Wheel => 0.075,
+        Tech::Irrigation | Tech::Plow | Tech::Masonry => 0.75,
+        Tech::Sanitation | Tech::Writing => 0.4,
+        Tech::Sailing => 0.5,
+        Tech::Kilns | Tech::Weights => 0.25,
+        Tech::BronzeWeapon => 0.0007,
+        Tech::Chariotry => 0.025,
+        Tech::Calendar | Tech::Physic => 8.0,
+        Tech::Dyeing | Tech::Shipbuilding => 2.0,
+        Tech::WrittenLaw => 1.2,
+        Tech::BronzeArmor => 0.7,
+        Tech::CropRotation | Tech::CompositeBow => 0.5,
+        Tech::Ironworking => 0.035,
+        Tech::Coinage => 0.0022,
+        Tech::Steelworking => 0.025,
+        Tech::WaterMill | Tech::Bureaucracy | Tech::PavedRoads | Tech::Aqueducts => 0.1,
+        Tech::HeavyPlow | Tech::Alphabet | Tech::Cavalry | Tech::Siegecraft => 0.05,
         // The rest are of the Stone Age.
         _ => 6.0,
     }
+}
+
+/// How much sooner someone works something out than on a map of the usual size, for the
+/// ages to take as long on any: half as soon where there is room for twice as many.
+fn by_size(cfg: &Config) -> f64 {
+    STANDARD / cfg.capacity.max(1.0) as f64
 }
 
 /// Whether a technique can be known at all in this world, as it is set up.
@@ -210,12 +225,18 @@ fn lives_in(known: Knowledge, reach: Knowledge) -> Era {
 
 /// How much likelier than by nature someone of the active tribe is to work a technique out.
 pub(crate) fn factor(world: &World, t: Tech) -> f64 {
-    if world.cfg.tech_eras { world.tribe.gates[t.era() as usize] * pace(t) } else { 1.0 }
+    if world.cfg.tech_eras { world.tribe.gates[t.era() as usize] * pace(t) * by_size(&world.cfg) } else { 1.0 }
 }
 
 /// Whether people of the active tribe could work it out at all yet.
 pub(crate) fn open(world: &World, t: Tech) -> bool {
     !world.cfg.tech_eras || world.tribe.gates[t.era() as usize] > 0.0
+}
+
+/// Whether a people that knows this between them is still to come by iron, in a world where
+/// there is any. Coins came some centuries after it, and nobody thinks of them before.
+pub(crate) fn before_iron(world: &World, known: Knowledge) -> bool {
+    world.cfg.tech_eras && !tech::knows(known, Tech::Ironworking) && tech::knows(knowable(world), Tech::Ironworking)
 }
 
 /// What a neighbour can't teach a people yet, for want of the age before.
@@ -298,7 +319,6 @@ pub fn spread(world: &World) -> ([u32; ERAS], [u32; ERAS]) {
 mod tests {
     use super::*;
     use crate::sim::SimId;
-    use crate::world::Config;
 
     const STONE: [Tech; 9] = [Tech::Cordage, Tech::SpearThrower, Tech::Bow, Tech::Nets, Tech::Fire, Tech::Smoking, Tech::Herbalism, Tech::Clothing, Tech::GrindingStone];
     const FARMERS: [Tech; 6] = [Tech::Cultivation, Tech::Granary, Tech::Husbandry, Tech::Pottery, Tech::Fortification, Tech::Shield];
@@ -414,6 +434,37 @@ mod tests {
         assert!(!tech::knows(shut, Tech::Cultivation) && tech::knows(shut, Tech::Wheel));
         w.cfg.tech_eras = false;
         assert_eq!(beyond(&w, &w.tribe), 0);
+    }
+
+    #[test]
+    fn on_a_wider_map_each_thinks_of_less_and_how_many_there_are_does_not_matter() {
+        let on = |capacity: f32, heads: usize| {
+            let (mut w, m) = world(Config { capacity, ..Config::default() });
+            w.sim_mut(m[0]).knows = tech::with(&STONE);
+            w.tribe.members.truncate(heads);
+            month(&mut w);
+            factor(&w, Tech::Pottery)
+        };
+        let usual = on(STANDARD as f32, 20);
+        assert!((usual - pace(Tech::Pottery)).abs() < 1e-9);
+        assert!((on(600.0, 20) - usual / 2.0).abs() < 1e-9 && (on(75.0, 20) - usual * 4.0).abs() < 1e-9);
+        assert_eq!(on(STANDARD as f32, 5), usual);
+        assert!(on(0.0, 20).is_finite());
+    }
+
+    #[test]
+    fn coins_wait_for_iron() {
+        let (mut w, m) = world(Config::default());
+        w.sim_mut(m[0]).knows = tech::with(&STONE) | tech::with(&FARMERS) | Era::Copper.all();
+        month(&mut w);
+        assert!(open(&w, Tech::BronzeWeapon) && !open(&w, Tech::Coinage));
+        w.sim_mut(m[0]).knows |= Era::Bronze.all();
+        month(&mut w);
+        assert!(factor(&w, Tech::Coinage) > 0.0);
+        // Even then not before someone knows iron, where there is any to know.
+        assert!(before_iron(&w, Era::Bronze.all()) && !before_iron(&w, tech::with(&[Tech::Ironworking])));
+        w.cfg.advanced_tech = false;
+        assert!(!before_iron(&w, Era::Bronze.all()));
     }
 
     #[test]

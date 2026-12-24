@@ -229,6 +229,10 @@ struct Cli {
     /// No long droughts, floods, sunless years, earthquakes or wildfires.
     #[arg(long)]
     no_disasters: bool,
+    /// Disasters are far worse and come far more often: volcanoes erupt, tsunamis sweep the coasts,
+    /// and rivers drown whole valleys. Does nothing with --no-disasters.
+    #[arg(long)]
+    apocalyptic: bool,
     /// Techniques of any age can be worked out in any order by whoever knows what they
     /// build on, and some of them within decades.
     #[arg(long)]
@@ -299,6 +303,16 @@ struct Cli {
     /// Things go for what it takes to make them, and all of them get dearer or cheaper together.
     #[arg(long)]
     no_real_prices: bool,
+    /// Innkeepers want the same of everyone they lend to, merchant houses want nothing for waiting,
+    /// and nobody lends coin to a neighbour.
+    #[arg(long)]
+    no_interest_rates: bool,
+    /// Nobody buys grain when it is cheap to sell it when it is dear: no hoards or granary riots.
+    #[arg(long)]
+    no_speculation: bool,
+    /// Chiefs never fix the price of grain at their markets.
+    #[arg(long)]
+    no_price_fixing: bool,
     /// Epidemics keep the land as empty as they used to: a fifth of what it held in the
     /// Neolithic and after.
     #[arg(long)]
@@ -449,6 +463,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         crop_diversity: !cli.no_crop_diversity,
         blight: !cli.no_blight,
         disasters: !cli.no_disasters,
+        apocalyptic: cli.apocalyptic && !cli.no_disasters,
         tech_eras: !cli.no_tech_eras,
         homes: !cli.no_homes,
         earthworks: !cli.no_earthworks,
@@ -469,6 +484,9 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         coin_first: !cli.no_coin_first,
         dear_coin: !cli.no_dear_coin,
         real_prices: !cli.no_real_prices,
+        interest_rates: !cli.no_interest_rates,
+        speculation: !cli.no_speculation,
+        price_fixing: !cli.no_price_fixing,
         density: !cli.no_density,
         feud_parties: !cli.no_feud_parties && !cli.no_crime,
         across_km: cli.across,
@@ -646,13 +664,23 @@ mod tests {
     fn bodies_and_minds_can_be_switched_off() {
         let on = |args: &[&str]| {
             let c = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
-            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming, c.nomads, c.cloth, c.ships, c.distinct, c.civic, c.letters, c.arms, c.sieges, c.piracy, c.companies, c.statecraft, c.reputation, c.density, c.estates, c.coin_first, c.dear_coin, c.real_prices]
+            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming, c.nomads, c.cloth, c.ships, c.distinct, c.civic, c.letters, c.arms, c.sieges, c.piracy, c.companies, c.statecraft, c.reputation, c.density, c.estates, c.coin_first, c.dear_coin, c.real_prices, c.interest_rates, c.speculation, c.price_fixing]
         };
-        assert_eq!(on(&[]), [true; 31]);
-        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming", "--no-nomads", "--no-cloth", "--no-ships", "--no-distinct", "--no-civic", "--no-letters", "--no-arms", "--no-sieges", "--no-piracy", "--no-companies", "--no-statecraft", "--no-reputation", "--no-density", "--no-estates", "--no-coin-first", "--no-dear-coin", "--no-real-prices"].into_iter().enumerate() {
+        assert_eq!(on(&[]), [true; 34]);
+        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming", "--no-nomads", "--no-cloth", "--no-ships", "--no-distinct", "--no-civic", "--no-letters", "--no-arms", "--no-sieges", "--no-piracy", "--no-companies", "--no-statecraft", "--no-reputation", "--no-density", "--no-estates", "--no-coin-first", "--no-dear-coin", "--no-real-prices", "--no-interest-rates", "--no-speculation", "--no-price-fixing"].into_iter().enumerate() {
             assert_eq!(on(&[flag]), std::array::from_fn(|i| i != k), "{flag}");
         }
-        assert_eq!(on(&["--no-nutrition"]), [true, true, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
+        assert_eq!(on(&["--no-nutrition"]), [true, true, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
+    }
+
+    #[test]
+    fn the_end_of_the_world_has_to_be_asked_for_and_needs_disasters() {
+        let on = |args: &[&str]| {
+            let cfg = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
+            (cfg.disasters, cfg.apocalyptic)
+        };
+        assert_eq!((on(&[]), on(&["--apocalyptic"])), ((true, false), (true, true)));
+        assert_eq!((on(&["--no-disasters"]), on(&["--no-disasters", "--apocalyptic"])), ((false, false), (false, false)));
     }
 
     #[test]

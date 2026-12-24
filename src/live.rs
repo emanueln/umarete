@@ -10,7 +10,9 @@
 
 use crate::market;
 use crate::coin;
+use crate::pricefix;
 use crate::reputation;
+use crate::speculation;
 use crate::statecraft;
 use crate::sieges;
 use crate::piracy;
@@ -33,6 +35,7 @@ use crate::chronicle::{self, KINDS, list, or_null, text};
 use crate::culture::{self, HIERARCHY};
 use crate::diet;
 use crate::guilds::{self, Guild, GuildKind};
+use crate::interest;
 use crate::herds;
 use crate::intertribal;
 use crate::land::{self, NO_OWNER};
@@ -511,7 +514,7 @@ fn shown_guilds(world: &World) -> impl Iterator<Item = (usize, &Guild)> {
 }
 
 /// Each guild as `[id, kind (0 craft, 1 scribal, 2 merchant, 3 slavers), master, tribe,
-/// parcel of the master's camp, size, coffer, deals, profit]`.
+/// parcel of the master's camp, size, coffer, deals, profit]` (and hoarded grain when any).
 fn guild_list(world: &World) -> String {
     list(shown_guilds(world), |(i, g)| {
         let kind = match g.kind {
@@ -522,13 +525,15 @@ fn guild_list(world: &World) -> String {
         };
         let cell = if g.cell < world.land.len() { g.cell.to_string() } else { "-1".into() };
         let master = text(&world.sim(g.master).name);
-        format!("[{i},{kind},{master},{},{cell},{},{:.1},{},{:.1}]", g.tribe, g.members.len(), g.coffer, g.deals, g.profit)
+        let hoard = if speculation::on(world) { speculation::hoard(world, i) } else { 0.0 };
+        let grain = if hoard >= 0.05 { format!(",{hoard:.1}") } else { String::new() };
+        format!("[{i},{kind},{master},{},{cell},{},{:.1},{},{:.1}{grain}]", g.tribe, g.members.len(), g.coffer, g.deals, g.profit)
     })
 }
 
 /// What things go for at each market, next to the usual, as `[parcel, grain,
-/// goods, slaves]`, what a coin buys, and what is dearest and cheapest there
-/// (see `market`). Only coins make them differ, so a market is left out unless
+/// goods, slaves]`, what a coin buys, what is dearest and cheapest there
+/// (see `market`), and any hoarded grain (see `speculation`). Only coins make them differ, so a market is left out unless
 /// its people or their neighbours know them.
 fn prices(world: &World) -> String {
     let coined = |t: usize| guilds::tribe_has_coinage(world, &world.tribes[t]);
@@ -537,21 +542,48 @@ fn prices(world: &World) -> String {
         here.into_iter().any(|t| coined(t) || intertribal::neighbours_of(world, t).into_iter().any(coined))
     };
     let all = world.prices.iter().filter(|&(&c, _)| guilds::on(world) && reckons(c));
-    let worth = |p: &trade::Prices| {
-        if coin::dear(world) {
+    let tail = |c: usize, p: &trade::Prices| {
+        let hoarded = if speculation::on(world) { speculation::hoarded_at(world, c) } else { 0.0 };
+        let has_hoard = hoarded >= 0.05;
+        let cap = pricefix::cap(world, c).map(|cap| cap * p.coin);
+        let has_cap = cap.is_some();
+        let worth = if coin::dear(world) {
             format!(",{:.2}", p.coin)
-        } else if market::on(world) {
+        } else if market::on(world) || has_hoard || has_cap {
             ",0".into()
         } else {
             String::new()
-        }
+        };
+        let wares = if market::on(world) {
+            let [dear, cheap] = market::extremes(world, c);
+            let told = |all: Vec<(usize, f32)>| all.iter().map(|&(k, r)| format!("{} {r:.1}×", market::name(k))).collect::<Vec<_>>().join(", ");
+            format!(",\"{}\",\"{}\"", told(dear), told(cheap))
+        } else if has_hoard || has_cap {
+            ",\"\",\"\"".into()
+        } else {
+            String::new()
+        };
+        let grain = if has_hoard {
+            format!(",{hoarded:.1}")
+        } else if has_cap {
+            ",0".into()
+        } else {
+            String::new()
+        };
+        let cap_str = cap.map_or_else(String::new, |v| format!(",{v:.2}"));
+        format!("{worth}{wares}{grain}{cap_str}")
     };
-    let wares = |c: usize| {
-        let [dear, cheap] = market::extremes(world, c);
-        let told = |all: Vec<(usize, f32)>| all.iter().map(|&(k, r)| format!("{} {r:.1}×", market::name(k))).collect::<Vec<_>>().join(", ");
-        if market::on(world) { format!(",\"{}\",\"{}\"", told(dear), told(cheap)) } else { String::new() }
-    };
-    list(all, |(&c, p)| format!("[{c},{:.2},{:.2},{:.2}{}{}]", p.grain, p.goods, p.slave, worth(p), wares(c)))
+    list(all, |(&c, p)| format!("[{c},{:.2},{:.2},{:.2}{}]", p.grain, p.goods, p.slave, tail(c, p)))
+}
+
+/// What a safe loan costs in a year at each market whose people know coins, in the hundred, as
+/// `,"interest":[[parcel, rate]]`, and nothing at all where loans have no price.
+fn loans(world: &World) -> String {
+    if !interest::on(world) {
+        return String::new();
+    }
+    let coined = |cell: usize| world.markets.iter().any(|m| m.cell == cell && world.tribe_index(m.tribe).is_some_and(|t| guilds::tribe_has_coinage(world, &world.tribes[t])));
+    format!(",\"interest\":{}", list(world.credit.rates.iter().filter(|&(&c, _)| coined(c)), |(c, r)| format!("[{c},{:.0}]", 100.0 * r)))
 }
 
 /// The lie of the land, parcel by parcel: whether they are hexes, how wide and
@@ -585,7 +617,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
     let cells = 0..world.land.len();
     let groves = cells.clone().filter(|&c| world.cfg.belief && world.land.sacred[c].is_some());
     format!(
-        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"warmth\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"fleet\":{},\"sieges\":{},\"companies\":{},\"afloat\":{},\"rule\":{},\"ties\":{},\"alliances\":{},\"names\":{},\"mines\":{},{},\"noble_houses\":{},\"chariot_camps\":{},\"events\":{},\"years\":{}}}",
+        "{{\"seed\":{},\"month\":{},\"mark\":\"{:08x}\",\"side\":{},{},\"land\":{},\"warmth\":{},\"season\":{},\"owner\":{},\"plots\":{},\"monuments\":{},\"groves\":{},\"tribes\":{},\"gangs\":{},\"warbands\":{},\"guilds\":{},\"prices\":{}{},\"roads\":{},\"routes\":{},\"markets\":{},\"hideouts\":{},\"ambushes\":{},\"fleet\":{},\"sieges\":{},\"companies\":{},\"afloat\":{},\"rule\":{},\"ties\":{},\"alliances\":{},\"names\":{},\"mines\":{},{},\"noble_houses\":{},\"chariot_camps\":{},\"events\":{},\"years\":{}}}",
         world.seed,
         world.month,
         world.fingerprint(),
@@ -605,6 +637,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         war_bands(world),
         guild_list(world),
         prices(world),
+        loans(world),
         roads(world),
         routes(world),
         markets(world),
@@ -955,6 +988,14 @@ mod tests {
                 let name = text(&w.sim(master).name);
                 let told = format!("\"guilds\":[[0,2,{name},{id},0,3,7.5,2,1.2]],\"prices\":[[0,1.50,0.75,1.00,1.00,\"\",\"\"]],");
                 assert!(v.contains(&told), "{v}");
+                // When a grain price cap is decreed on that market, it appears after hoarded grain.
+                w.land.owner[0] = id;
+                w.price_caps.insert(id, pricefix::Decree { by: master, cap: 1.1, cap_usual: 1.1, since: 0, min_months: 6, calm_months: 0, dry_months: 0, legal_sold: 0.0, chief_sold: 0.0, held_back: 0.0, sly_sold: 0.0, fed_buyers: 0, short_buyers: 0, seizures: 0 });
+                assert!(view(&w, 0, 0).contains("\"prices\":[[0,1.50,0.75,1.00,1.00,\"\",\"\",0,1.10]],"));
+                w.cfg.price_fixing = false;
+                assert!(view(&w, 0, 0).contains("\"prices\":[[0,1.50,0.75,1.00,1.00,\"\",\"\"]],"));
+                w.cfg.price_fixing = true;
+                w.price_caps.clear();
                 assert!(shown.contains("\"coinage\""), "{shown}");
                 // Where nobody knows coins there is no price to tell of.
                 w.sims.iter_mut().for_each(|s| s.knows = 0);
@@ -963,6 +1004,45 @@ mod tests {
                 assert!(shown.contains("\"guilds\":0,\"coin\":0,"), "{shown}");
                 assert!(v.contains("\"guilds\":[],\"prices\":[],"), "{v}");
                 assert!(!shown.contains("\"coinage\""), "{shown}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_view_tells_of_hoards_only_when_speculation_is_on() {
+        for enabled in [true, false] {
+            let mut w = World::new(Config { guilds: true, speculation: enabled, ..Config::default() }, 3);
+            w.sims.iter_mut().for_each(|s| (s.coin, s.knows) = (0.0, tech::with(&[Tech::Coinage])));
+            let (id, ids) = (w.tribes[0].id, w.tribes[0].members.clone());
+            let master = ids[0];
+            w.sim_mut(master).camp = 0;
+            w.guilds.push(Guild {
+                kind: GuildKind::Merchant,
+                master,
+                members: ids[..3].to_vec(),
+                tribe: id,
+                cell: 0,
+                coffer: 7.5,
+                larder: 0.0,
+                founded: 0,
+                ended: None,
+                peak: 3,
+                masters: 1,
+                deals: 2,
+                profit: 1.25,
+                strike_until: 0,
+                loans: Vec::new(),
+            });
+            w.hoards.push(speculation::Hoard { owner: speculation::Owner::House(0), cell: 0, tribe: id, food: 12.5, paid: 8.0, made: 0.0, hunch: 0.0, windfall: 0.0, told: 0 });
+            w.prices.insert(0, trade::Prices { grain: 1.5, goods: 0.75, slave: 1.0, coin: 1.0 });
+            w.markets = vec![trade::Market { cell: 0, tribe: id, people: 9, deals: 0, food: 0.0 }];
+            let (v, name) = (view(&w, 0, 0), text(&w.sim(master).name));
+            if enabled {
+                let told = format!("\"guilds\":[[0,2,{name},{id},0,3,7.5,2,1.2,12.5]],\"prices\":[[0,1.50,0.75,1.00,1.00,\"\",\"\",12.5]],");
+                assert!(v.contains(&told), "{v}");
+            } else {
+                let told = format!("\"guilds\":[[0,2,{name},{id},0,3,7.5,2,1.2]],\"prices\":[[0,1.50,0.75,1.00,1.00,\"\",\"\"]],");
+                assert!(v.contains(&told), "{v}");
             }
         }
     }
@@ -1052,6 +1132,8 @@ mod tests {
         w.land.dim = 0.25;
         let v = view(&w, 0, 0);
         assert!(v.contains("\"drought\":[0.50,0.3") && v.contains("\"dim\":0.25,\"disasters\":[[4,3,0.50,[4,5]]],"), "{v}");
+        w.skies.events = [Kind::Volcano, Kind::Tsunami].map(|kind| Event { kind, month: 4, cells: vec![7, 6], strength: 1.0 }).to_vec();
+        assert!(view(&w, 0, 0).contains("\"disasters\":[[5,4,1.00,[7,6]],[6,4,1.00,[7,6]]],"));
     }
 
     #[test]
@@ -1241,5 +1323,19 @@ mod tests {
         w.tabs = vec![Tab { debtor: m[1], keeper: m[0], owed: 2.0, since: 0, word: None }, Tab { debtor: m[2], keeper: m[0], owed: 1.0, since: 0, word: None }];
         w.toll_takings.insert(id, 7.0);
         assert!(tribe(&w, &w.tribes[0]).contains("\"inns\":[1,2,3],\"tolls\":7.0,"));
+    }
+
+    #[test]
+    fn a_market_tells_what_a_loan_costs_only_where_loans_have_a_price() {
+        for interest_rates in [true, false] {
+            let mut w = World::new(Config { interest_rates, ..Config::default() }, 3);
+            let (tribe, id) = (w.tribes[0].id, w.tribes[0].members[0]);
+            w.sim_mut(id).knows |= tech::with(&[Tech::Coinage]);
+            w.sim_mut(id).age = crate::sim::ages::ADULT + 1;
+            w.markets.push(trade::Market { cell: 7, tribe, people: 9, deals: 0, food: 0.0 });
+            w.credit.rates.insert(7, 0.31);
+            let shown = view(&w, 0, 0);
+            assert!(!shown.contains("\"interest\"") != interest_rates && shown.contains("\"interest\":[[7,31]]") == interest_rates);
+        }
     }
 }

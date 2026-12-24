@@ -311,6 +311,70 @@ by whether they had more put by than most and whether there was open land within
 `disasters` and `disaster_deaths` so far, and `remembered`. `--no-disasters` turns all of
 it off: the same worlds as before there were any.
 
+### Apocalyptic worlds
+
+`--apocalyptic` makes a world in which all of this is far worse and comes far more often, with
+two things more to fear. It is off in the usual world, which is the same to the last bit
+as before there were apocalyptic ones: nothing more is drawn, reported or written to the
+CSV. With `--no-disasters` it does nothing.
+
+| | How often | What is different |
+| --- | --- | --- |
+| **Long drought** | once in 70 years, not 200 | reaches a quarter to half of the map's width; takes 45 to 75% in its middle |
+| **Volcanic winter** | once in 500 years by itself, and after an eruption | takes 45 to 70%, and fades over five years: 100, 70, 45, 25 and 10% of that |
+| **Flood** | 5 times as often | runs on along the river with up to 95%; drowns up to 25% where it is highest, not 5% |
+| **Wildfire** | 2.5 times as often | catches the next parcel with up to 75%, not 55%; kills 2.5%, not 1% |
+| **Earthquake** | once in 35 years, not 110 | felt up to 9 parcels away, not 6; breaks 1.4 times as much, up to 95%, and aqueducts too; kills up to 1% in a camp, 10% in a village, 25% in a town and 42% down a mine |
+| **Eruption** | once in 130 years | see below |
+| **Tsunami** | after a strong quake by the sea, and once in 150 years out of nowhere | see below |
+
+**Valleys fill.** A flood that rises to 0.6 or more of the worst leaves the river. It gets to
+each parcel of low ground next to the ones it runs along with 70%, with 60% of its force. Lesser
+ones keep to their banks and leave silt, as anywhere.
+
+**Eruptions** come from a mountain, or from a hill where there are no mountains, or from any land
+at all where there is neither. Everything within 3 to 4.5 parcels is buried, the nearest worst: crops,
+90% of the stores, 70% of the animals, walls, drains, mills, aqueducts, monuments, bridges, ditches,
+and houses with the stores in them. Up to 60% of the people at its foot die. Wild food there is burned
+and buried, and up to 80% of the soil and of the orchards is lost. Soil mends as any worn soil
+does, by rest and dung. From the next year on the ash hides the sun from the whole world, by as much
+as the eruption was large, unless there is worse in the air already.
+
+**Tsunamis** follow a quake that is felt with 0.4 or more on a coast, 45% of the time, from where it is
+felt most. Others come from a quake out at sea that nobody felt. A wave runs 4.5 to 7.5 parcels along
+the shore and is lower the further it gets. On low ground 45% of it is left a parcel further in, and
+70% up a river; two parcels in is as far as it goes, and hills stop it. It smashes the
+ships that lie there, takes up to 95% of the crops, 85% of the stores and 60% of the animals, drowns up to 35%
+of the people, and leaves salt that ruins up to half of the soil.
+
+The same eight small worlds (`--grid 8 --across 42.7 --capacity 133 --farming-tribes 4`, seeds 1 to 8)
+over 400 years, on average for each:
+
+| | usual | apocalyptic |
+| --- | --- | --- |
+| Droughts, sunless years | 2.6, 0.6 | 6.1, 3.6 |
+| Floods, wildfires | 4.9, 4.0 | 18.0, 22.1 |
+| Earthquakes | 3.9 | 13.0 |
+| Eruptions, tsunamis | none | 2.9, 5.9 |
+| Killed there and then (least and most) | 57 (17 to 113) | 1,252 (779 to 1,795) |
+| of those by quakes, waves, eruptions, floods, fires | 55, 0, 0, 1, 1 | 727, 230, 188, 84, 23 |
+| People after 100, 200, 300 and 400 years | 609, 1,141, 1,221, 1,900 | 456, 671, 876, 1,230 |
+| Worst fall in numbers within 15 years | 50% (35 to 65%) | 77% (52 to 92%) |
+| Worlds that lasted | 8 of 8 | 8 of 8 |
+
+Hunger after a harvest that never came takes its share on top of those killed there and then. One world
+fell from hundreds to 81 people by the year 200 and had 440 again 200 years later.
+
+Two full-size worlds of farmers (seeds 7 and 11, 400 years) had some 77 floods, 12 earthquakes, 5 or 6 eruptions
+and 3 or 7 tsunamis each. These killed 778 and 2,273 people, not 89 and 22. 4,934 and 6,162 people lived there
+at the end, not 8,604 and 14,069. The worst 15 years took 53% and 67% of them, not 22% and 37%. Six small worlds that began
+as foragers all lasted 250 years, though the worst 15 years took a third to two thirds of their people.
+
+The map draws a burning mountain with ash round it, and a wave on each parcel the sea came
+over, for a year. The report counts both, and the ships lost. The CSV has `eruptions` and
+`tsunamis` so far, in apocalyptic worlds only. The live view runs the usual world only, so they
+are seen in what `--chronicle` writes.
+
 ## Wild food that runs out
 
 A parcel's wild food is made up of **big game**, **small game and fish**, and
@@ -2122,7 +2186,7 @@ from the land itself.
 | ironworking | bronze weapon, controlled fire | Learned craft. Iron weapons, heavy war gear (5.0 months free time, 1.9 food): +75% combat power while held, by anyone. Those who know it craft and do heavy work 25% faster; with one grown ironworker in the tribe every household can clear 3 new plots a year instead of 2. With mining on, unless `--no-steel`, the weapons are cheaper but worse than bronze (see Iron and steel) |
 | boats | | Crosses straits of 1 or 2 parcels once enough of the tribe knows it, and goes faster along rivers. Worked out only on a coast (3x as likely) or by a river (see Terrain, hex map and rivers) |
 | water mill | wheel, grinding stone | Advanced, not a learned craft; 1.5x as likely to be worked out by someone camped on a river. A mill built on a riverbank saves field labour and adds grain (see Terrain, hex map and rivers) |
-| coinage | | Coins to pay with. Worked out only in a tribe with a market, sooner with writing, metalwork and silver or copper in hand (see Coinage, guilds and merchant houses) |
+| coinage | | Coins to pay with. Worked out only in a tribe with a market and, where there are ages, with iron, sooner with writing, metalwork and silver or copper in hand (see Coinage, guilds and merchant houses) |
 | brewing | cultivation, pottery | Beer from grain to spare, for taverns, feasts and trade (see Beer, taverns and credit). Worked out only by those with grain, soon after they have pots |
 | dairying | animal husbandry | The household makes cheese of its milk (see Better farming). Worked out only by those with animals and granaries or pots |
 | crop rotation | cultivation | The household changes crops and plants orchards (see Better farming). Worked out only by those with fields where someone knows irrigation or keeps a calendar, the sooner the more worn their soil |
@@ -2354,12 +2418,12 @@ Every technique belongs to an age (`eras.rs`), and builds on nothing from a late
 | **Stone** | | cordage, spear-thrower, bow, nets, grinding stone, smoking and drying, herbal medicine, sewn clothing, controlled fire, boats |
 | **Neolithic** | cultivation or animal husbandry | those, granaries, pottery, brewing, dairying, weaving, saltmaking, fortifications, shield, armor |
 | **Copper** | copperworking | that, horsemanship, wheel, irrigation, plow, masonry, sanitation, writing, sailing |
-| **Bronze** | bronze weapon | that, chariotry, coinage, calendar, physic, crop rotation, dyeing, shipbuilding |
-| **Iron** | ironworking | that, steelworking, water mill, heavy plow |
+| **Bronze** | bronze weapon | that, chariotry, calendar, physic, crop rotation, dyeing, shipbuilding |
+| **Iron** | ironworking | that, coinage, steelworking, water mill, heavy plow |
 
 Nobody works out anything of an age before their people know half of the one before it.
 From there it comes the more easily the more of it they have: at half at a twentieth of
-the usual chance, and from 90% on unhindered. What counts is what the grown-ups of a
+the usual chance, and from 80% on unhindered. What counts is what the grown-ups of a
 people know **between them**, and only what they could know: a people far from any water
 isn't held back for want of boats, nor a world without war for want of shields. Outcasts
 are held to the same.
@@ -2369,13 +2433,36 @@ needs a quarter of the age before to make anything of it, so bronze doesn't spre
 hunters. Whoever moves in brings along what they know, and a people is not of the Iron
 Age for having taken in a smith.
 
-How easy each technique is (above) is also multiplied by a pace of its own, from 0.02 for the
-bronze weapon to 20 for cultivation, for each age to last some centuries. Without ages
-the first bronze came in year 29 on average, iron in year 83, and pottery only in 362;
-worlds that began without farmers had iron before fields. With them, in worlds that
-begin with four farming peoples, copper comes in about year 250, bronze between 350 and 650 and iron
-between 700 and 900. Where everybody begins as a hunter, half the worlds have fields within 600 years and the
-others don't, and no metal comes before them.
+How easy each technique is (above) is also multiplied by a pace of its own, from 0.0007 for the
+bronze weapon to 20 for cultivation. The aim is for history to run at about five times the pace it did:
+800 to 1,000 years from the first fields to copper, 300 more to bronze, 350 to 400 to iron, and
+coins and steel 100 to 200 years after that. Most of what an age has to offer comes fairly
+soon, and the metal the next one is known by takes the longest. **Coinage** is of the Iron Age
+and waits until a people knows iron; it used to come in the Bronze Age, before there was any.
+
+What someone works out also goes by the **size of the map**: 300 / `--capacity` times as much,
+so half as much where there is room for twice as many people. Otherwise a wider map, with more
+people to think of something, would run through the ages faster. It goes by what the map can feed and
+not by how many live there, so a people that grows still gets ahead, and one struck by a
+plague falls behind.
+
+Since the land fills up as it did (see How full the land gets), three worlds of full size
+(`--grid 12 --across 64 --capacity 300`) had taken only 360, 444 and 743 years from the first fields to
+iron, with coins before it. Now, with four farming peoples from the start:
+
+| Seed | Fields to copper | Copper to bronze | Bronze to iron | Fields to iron | Iron to coins | Iron to steel |
+|---|---|---|---|---|---|---|
+| 1 | 562 | 21 | 375 | 958 | 127 | 113 |
+| 2 | 477 | 307 | none in 916 | over 1,700 | | |
+| 3 | 187 | 601 | 84 | 872 | none in 61 | 61 |
+
+Each metal waits for one person to think of it, so luck and the lie of the ore make one world
+several times as fast as another. Copper in seed 3 and bronze in seed 1 came far sooner than was likely.
+Where everybody begins as a hunter, the first fields came between year 425 and 1774, in runs of two seeds
+made while the paces were being set.
+
+Without ages the first bronze came in year 29 on average, iron in year 83, and pottery only in 362;
+worlds that began without farmers had iron before fields.
 
 A people lives in the latest age it knows the mark of and has a quarter of the one before.
 If its last smith dies it falls back. The annals tell when a people enters an age for the first time,
@@ -4018,11 +4105,13 @@ fell going for the other, and everybody knows how many avengers someone has kill
 tradition, 1 for high birth and 1 for being 40 or older: 2 or 3 dead for most people, and 6 for the proudest.
 
 Then they **call the kin together**: whoever mourns the same dead or is in the same feud (1.2 times what it weighs on them), close kin, cousins, uncles and aunts (0.6 of what closer kin do), clients of theirs or of the other mourners (0.5 of loyalty), gift partners (0.4), and
-warband and gang fellows (0.7). At most 24 come along, and nobody tied to the other side. They reckon with whoever would stand by the target: kin, clients and sworn fellows, half as readily if they live in another camp, and guards 90% of the time. They need 1.1 times the strength of those, less
+warband and gang fellows (0.7). At most 24 come along, and nobody tied to the other side. They reckon with whoever **can be seen** to stand by the target: close kin, clients and sworn fellows, half as readily if they live in another camp, and guards 90% of the time. They need 1.1 times the strength of those, less
 0.6 for the proudest, and look round once more at who really turned up.
 
-If they go, it is settled like other fights between groups: the strongest of the party against the target, with everyone else behind them. If the party wins, the target is killed 75% of the time. Everyone else on either side falls with a chance of 20% times the other side's share of the
-strength there, twice that on the side that loses. The chronicle tells it as one event: *7 of the kin of X came for Y and the 3 who stood by them, and killed Y; one of those who came fell*. The one who struck the blow is judged for it. The dead on both sides are mourned, so a feud can go on from there.
+**The hunted know it.** Once there is a feud or an avenger has died going for them, more turn out than could be seen: cousins, gift partners, those on their own side of the feud (1.2 times what it weighs on them) and their clients, and, if the party comes from outside the camp, the neighbours (0.2 of loyalty). As with the kin who can be seen, those of another camp come half as readily. At most 24 turn out, and nobody stands against their own kin or against those they mourn with. Avengers can't reckon with any of this, so whoever goes for somebody well connected, or into another camp, may walk into more than they brought.
+
+If they go, it is settled like other fights between groups: the strongest of each side in front, with everyone else behind them. So a strong guard or brother steps in front of a weak target. If the party wins, the target is killed 75% of the time, and whoever stood in front of them is left beaten. Everyone else on either side falls with a chance of 20% times the other side's share of the
+strength there, twice that on the side that loses. The chronicle tells it as one event: *7 of the kin of X came for Y, but 10 had turned out to stand by them, Z in front, and beat them off; one of those who came fell*. The one who struck the blow is judged for it. The dead on both sides are mourned, so a feud can go on from there.
 
 If they are **too few**, they look for another way, and don't go:
 
@@ -4031,18 +4120,23 @@ If they are **too few**, they look for another way, and don't go:
 3. they pay for a murder (see Murder), 30% of the time for the humblest if they can afford it and somebody will;
 4. else they wait, and the grudge loses a fifth each time.
 
-Over 400 years, in 16 small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`) and 2 full-size ones with 4 farming tribes:
+Without any of this (`--no-feud-parties`), one person could kill 74 who came for them in a small world, and 164 in a full-size one. With parties but only the kin who could be seen standing by the target, the parties won 8 times in 10. With the rally, they win about half the time, though nothing sets the odds. Measured before and after the rally, over 700 years in 8 small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`, seeds 1 to 8) and 400 years in 2 full-size ones with 4 farming tribes (seeds 6 and 8):
 
-| | small, without | small, with | full size, without | full size, with |
+| | small, before | small, after | full size, before | full size, after |
 | --- | --- | --- | --- | --- |
-| most avengers killed by one person | 74 | 6 | 164 and 73 | 6 and 5 |
-| people who killed 10 of them or more | 48 | 0 | 17 and 13 | 0 and 0 |
-| violent deaths a year per 1,000 people | 2.7 | 2.5 | 2.9 and 2.4 | 2.7 and 1.9 |
-| deaths in feuds, likewise | 4.2 | 3.8 | 3.9 and 3.3 | 3.5 and 2.6 |
-| people in the end | 804 | 952 | 9,245 and 9,971 | 9,786 and 9,291 |
+| parties | 1,019 | 1,360 | 318 | 393 |
+| in each, on average (most) | 7.1 (18) | 7.1 (22) | 5.2 (14) | 5.7 (16) |
+| standing against each, the target too | 3.6 (17) | 7.0 (22) | 3.0 (11) | 5.3 (16) |
+| won by the party | 83% | 50% | 77% | 54% |
+| killed: those they came for | 623 | 510 | 184 | 157 |
+| killed: others standing by them | 538 | 1,062 | 126 | 208 |
+| killed: avengers in parties | 565 | 1,370 | 148 | 308 |
+| killed: avengers alone | 5,790 | 5,362 | 3,979 | 3,309 |
+| most avengers killed by one person | 9 | 8 | 6 | 6 |
+| violent deaths over a grudge, all told | 15,352 | 15,270 | 10,935 | 9,845 |
+| people in the end | 20,888 | 17,849 | 34,187 | 29,334 |
 
-(Deaths in feuds count the one each began with, however that came about.) In the small worlds 431 parties of 7 went, at most 18 people, and won 334 times: 249 of those they came for died, 265 beside them and 259 avengers. 3,454 avengers still fell alone, never many to the same person. Someone had too few to go 1,987 times,
-of which a judge ended 15, blood money 27 and a hired killer took on 33. Feuds end as they did: 42% by a shared boss, 41% forgotten, 12% by moving apart and 5% by blood money. The small worlds' populations differ by chance far more than that (204 to 1,407 without).
+A fight now costs both sides more, yet in all no more die over grudges. Fewer people were left at the end of these runs, though single worlds differ by far more than that (the small ones end with anywhere from 307 to 4,422).
 
 The report has a line `Avengers:`, and `--csv` adds `avengers_fell_alone`, `avenging_parties` and `avengers_waited` (all so far). `--no-feud-parties` turns it off, and so does `--no-crime`. Rolls are on `World::feud_rng`, but for trials and murders.
 
@@ -4093,7 +4187,8 @@ sell to the rich on it, but the innkeeper lends to anybody.
 - **How much**: up to 1.5 months of food and 0.6 for each plot, as far as 5, times
   their good name (infamy, loyalty), and half as much again if the keeper can write.
 - **At what interest**: a quarter on top at once, and 20% more on all that is owed for
-  every year. Kin pay neither, and coin buys food for what it is worth.
+  every year. Kin pay neither, and coin buys food for what it is worth. Where loans have a price (see What it
+  costs to borrow) a year's interest at that rate goes on top at once instead, and again for every year.
 
 Debtors pay whatever grain they have beyond a month's food and their seed, so mostly
 at the harvest, and that is what the keeper brews from next. After 15 months:
@@ -4345,7 +4440,7 @@ that costs them 0.3 with the other side and 0.1 with everyone else who has sworn
 even while the overlord has no chief.
 
 **Ruling by the book.** Clerks count people, slaves and plots every ten years, and thieves at court are found
-out 1.5 times as soon. In their first three years, a chief under written law may strike off what people owe, the likelier the more generous: tabs, debts and debt bondage. Lenders hold it against the chief.
+out 1.5 times as soon. In their first three years, a chief under written law may strike off what people owe, the likelier the more generous: tabs, loans from neighbours, debts and debt bondage. Lenders hold it against the chief.
 Records kept for 20 years are a history: whoever is close kin to the last chief finds more followers. Those who read, or
 follow someone who does, give up their tongue half as readily.
 
@@ -4541,7 +4636,9 @@ or lower (that much in reserve). The monthly chance is the chance of tinkering,
 times `9e-6 × (2 × mind)²` (mind is the mean of inventiveness and intelligence,
 ease 1.0), times the tribe's number of market camps, times 2.5 if one of its
 adults can write and 1.5 if one knows copperworking, bronze weapons or
-ironworking, times 3 if the tribe holds silver or 2 if only copper. It takes up
+ironworking, times 3 if the tribe holds silver or 2 if only copper. Where there are
+ages it belongs to the Iron Age, as in Lydia: nobody thinks of it before one of the
+tribe's adults knows ironworking (see Ages). It takes up
 the month (0.15 food of tinkering) only if something comes of it. After that it
 spreads like any ordinary technique. A tribe **uses coin** once one of its adults
 knows it.
@@ -4655,6 +4752,86 @@ What nobody has ever brought to any market has no price to move. The rest is wha
 It makes no rolls. The report tells what is dearest and cheapest and how much that differs from market to market,
 and the live view the same for each market. `--no-real-prices` turns it off.
 
+### What it costs to borrow
+
+Innkeepers asked the same of everyone and merchant houses nothing for waiting. With `Config::interest_rates`
+(`interest.rs`) everyone who lends asks for what waiting costs where they live and for the risk they take, and people
+with coin to spare lend it to their neighbours. It needs coins and guilds to be possible at all, but tabs in food go by it before
+there are any coins.
+
+**The going rate** is what a safe loan costs in a year at a market. Each month it moves 20% of the way to
+
+`0.2 × dear × sqrt((wants + 0.05) / (savings + 0.05)) × (0.5 + impatience)`, between 4% and 60%
+
+- `dear` is what a coin buys there (`Prices::coin`, 0.5 to 4), and 1 where nobody knows coins;
+- `savings` is, for each grown head, the coin beyond 1 that everyone has times their patience, and 30% of what is in the
+  chests of merchant houses; without coins, 5% of the food beyond three months for all;
+- `wants` is the mean hunger, and 0.1 of the mean impatience;
+- **patience** is 0.4 parental investment, 0.3 tradition and 0.3 the lack of ambition, 0 to 1. Impatience is the rest.
+
+So nothing sets the rate but who is there. Camps go by the nearest market, and by 20% where there is none.
+
+**The risk** is the chance that the lender never sees it again, and the rate makes up for it:
+
+`rate = (1 + going × (1.5 - lender's patience)) / (1 - risk) - 1`
+
+`risk = burnt × name × burden × ties × (1 - 0.35 × records - 0.25 with a written law)`, 0.4 at most
+
+- `burnt` is the share of loans that went bad of late among the lender's people. It starts at 0.1, every loan that ends moves it
+  5% of the way to 0 or 1, it drifts back by 1% a month, and counts for 0.03 to 0.3;
+- `name` is `1 + 1.5 × (1 - trust)`, with the trust that lenders have by reputation: 0 to 1.5, and 0.7 for strangers;
+- `burden` is 0.4 and what the borrower would owe in all next to what they have, 4 at most, more for infamy and hunger.
+  A plot counts for 3 with a title and half that without one, a house for 2, food and coin for what they are;
+- `ties` is 0.2 for close kin and spouses, 0.6 for those of one guild and patron and follower, and 1 for others.
+
+**Nobody lends at any price** if the risk is above 0.2 to 0.4, by the lender's ambition, or to someone trusted less than 0.5
+who isn't their kin. And **nobody borrows** for more than `0.2 × (0.6 + 2 × impatience + 4 × hunger)`, with 0.6 more
+for seed and for a house.
+
+**Who lends**:
+
+- **Innkeepers**, but nothing on top for their kin. What stands over a year costs what the debtor is worth by then.
+- **Merchant houses** to a buyer short of coin, by the month, at what the master would ask.
+- **Neighbours**: anyone fed and free with a patience of 0.45 or more lends up to half of the coin they have beyond 1. Each month
+  20% of those who could do with a loan go round those in reach, and take the cheapest: the hungry for bread (up to 2 coin), those with
+  an impatience of 0.55 or more and less than 0.5 coin (1), and houses that do well but have less than 8 in the chest (4).
+
+A neighbour's loan is for a year, at a fixed rate. Debtors pay early when they have enough, and after a year with all their coin and food
+beyond a month's. After 18 months the lender goes to law. A judge hears them in 10% of months, more with records and a
+written law. Then the debtor pays all but 0.3 months of food, whoever they follow pays the rest if they can and is owed it instead, and
+what is left is taken in plots (3 each, never the last) or worked off in bondage from 2 on. After 36 months, or when
+the debtor goes off, the lender gives up: a default, with all it does to a name, 0.15 infamy and a grudge. Where the law is
+written nobody can ask for more than twice what they lent. The estates of the dead pay such loans too, and a chief who strikes off
+debts strikes off these.
+
+**Usury.** Whoever pays more than 40% holds it against the lender, by how much more it is, up to twice as much when starving, and up to twice as
+much again if their faith teaches lenient justice and they are devout; a third of that adds to their discontent. A
+lender of such a faith asks others who hold it up to half less for waiting, and as much as anyone for the risk.
+
+Two worlds of 400 years with 4 farming tribes, seeds 6 and 8 (each is one history, and with the option off it is another one, so
+the last two rows tell little about cause):
+
+| | seed 6 | seed 8 |
+|---|---|---|
+| a safe loan where a coin buys over 1.5 / between / under 0.8 of the usual | 49% / 28% / 14% | 48% / 29% / 16% |
+| asked of those with a good name (of it for the risk; refused) | 27% (5; 0.6%) | 29% (5; 0.8%) |
+| with neither | 37% (9; 3.3%) | 40% (11; 3.7%) |
+| with a bad one | 41% (13; 10.8%) | 43% (15; 12.3%) |
+| neighbours lent / interest / never repaid | 52983 / 13644 / 13052 | 24180 / 7524 / 7373 |
+| innkeepers lent / interest / never repaid | 39140 / 20462 / 11368 | 19460 / 11429 / 5829 |
+| merchant houses lent / interest / never repaid | 13554 / 1620 / 2020 | 15110 / 2058 / 2378 |
+| neighbours' loans / defaults | 64325 / 13005 | 30395 / 7260 |
+| coin that changed hands (with the option off) | 1452066 (1478735) | 742412 (907794) |
+| innkeepers' loans never repaid (with it off) | 11368 (13047) | 5829 (6509) |
+
+Neighbours come out about even: a loan in four or five goes bad, and only what the risk adds keeps them whole. Merchant houses lose a little on
+credit, and make it up on the goods. About half of the difference between names comes from the risk (4 to 6 points of 10 or 11 between a
+good name and none, 8 to 10 of 14 between a good and a bad one), and the rest from who lends to them, where and when.
+
+It draws from `World::interest_rng`. The report has the lines `Interest:`, the live view tells what a loan costs at each market,
+and `--csv` adds `interest_rate` (the mean going rate), `neighbours_lent`, `unpaid_loans` and `refused_loans` (so far) and
+`owed_to_neighbours` (now). `--no-interest-rates` turns it off.
+
 ### Prices
 
 Each market keeps three prices next to the usual (1.0): **grain**, **goods** and
@@ -4677,6 +4854,60 @@ with the purse of whoever has most coin there (at least 0.5), as well as with
 spare food. A seller takes coin, unless their camp's mean hunger is over 0.05 or
 they are hungry themself, in which case they take food as long as there is any.
 Coin adds to what travellers risk on the road but not to what porters must carry.
+
+### Grain price caps
+
+When a dearth drives grain to at least 1.2× its usual price at a coined people's
+markets and mean hunger there reaches 0.12, their chief may decree a ceiling on
+what anyone may ask for grain at those markets (`pricefix.rs`, `Config::price_fixing`).
+Generous, ambitious and harsh chiefs decree caps most readily, pushed on by the
+hunger and grievance at their markets; kingships (1.3×) and temples (1.2×) lean
+into them, while merchant republics (0.05×) and chiefs who head a merchant house
+(0.08×) hardly ever do. The ceiling runs from 50% to 92% of the going price
+depending on the chief's temper, stays on the books for at least 6 to 18 months,
+and is lifted slowly: only after 6 calm months once the dearth has passed (10% a
+month, twice as fast under a new chief) or 6 months of empty stalls (8% a month,
+slower for stubborn or harsh chiefs; 25% a month under merchant rule).
+
+Nothing in the code scripts shortages; they emerge from what sellers and houses
+do. A private seller compares the legal cap with what grain would fetch at home
+or at an uncapped market within 6 steps (at 85% for haulage), and puts
+`(cap / expected)^elasticity` of their spare store on the legal stall, where
+`elasticity` runs from 0.6 for the generous and loyal up to 3.8 for the greedy.
+A chief who decreed the cap sells from their own granary at the legal price
+(`35% + 65% × generosity` of their spare store). Once the legal stalls run dry,
+hungry buyers with coin either go without or buy from a seller's held-back stock
+**on the sly** at a risk-marked-up price above the free market. Selling above
+the cap risks being caught (3% base plus cohesion, clerks, scribes, governors,
+the chief's presence and up to 4 retainer fighters, scaled by harshness, up to
+65%): whoever is caught loses the deal plus 40% of their remaining withheld
+stock to the chief's store, suffers infamy and grievance, and is beaten where
+custom is 0.45 or harsher. Merchant houses reckon on the legal cap when
+importing into a capped market (unless a greedy, daring master smuggles grain in
+at half-load seizure risk), and may buy grain above the cap in a capped market
+to carry abroad to uncapped ones.
+
+The hungry welcome a decree at first (lower grievance, small prestige for the
+chief) and sour when stalls stand bare; grain holders and merchant houses resent
+a binding cap from the start. Measured across 400-year full-size runs
+(`--farming-tribes 4`) and 700-year small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`):
+
+| World | Decrees (lifted, avg mo) | Sold at cap (by chiefs) | Held back | Sly | Carried abroad | Caught (seized, beaten) | Dearth deaths / 1,000 person-mo (uncapped vs capped vs chief's store) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Small, seed 3 (700 y) | 154 (59, 33) | 7,815 (2,419) | 3,618 | 50 | 3,004 | 14 (37, 2) | 19.49 vs 26.54 vs 26.31 |
+| Small, seed 4 (700 y) | 108 (37, 33) | 6,176 (1,793) | 1,989 | 132 | 2,924 | 22 (33, 0) | 13.22 vs 26.77 vs 26.85 |
+| Full, seed 6 (400 y) | 476 (218, 25) | 10,771 (2,756) | 11,248 | 63 | 1,032 | 41 (63, 33) | 17.47 vs 21.45 vs 20.60 |
+| Full, seed 8 (400 y) | 689 (248, 28) | 22,273 (4,885) | 12,526 | 146 | 2,583 | 98 (139, 62) | 19.10 vs 21.82 vs 19.49 |
+
+Capped dearths see higher starvation overall — partly because chiefs are likelier
+to decree caps during steeper dearths, and partly because sellers withhold grain
+and merchant houses stop importing or carry grain abroad. Where chiefs sell from
+a full granary of their own at the cap, dearth mortality drops back toward the
+uncapped rate. All rolls draw from `World::pricefix_rng`. The report prints a
+`Price caps:` line, the CSV adds five columns (`price_caps`, `price_decrees`,
+`grain_held_back`, `grain_sly`, `grain_seized`), and the live view appends the
+active cap to a market's prices only when one is in force. `--no-price-fixing`
+turns it off completely, leaving worlds byte-identical to without it.
 
 ### Craft guilds
 
@@ -4759,12 +4990,80 @@ house or a chief.
 **Credit.** A buyer away from the house's camp who is short of coin may owe the
 rest: up to 30% of the chest and at most 3, less what they owe already. Someone
 of another tribe gets credit only at a relation of 0.1 or better. Debtors repay
-in coin, then in food beyond 3 months' needs. A debt left after 24 months, or by
+in coin, then in food beyond 3 months' needs, and pay interest by the month (see What it costs to borrow). A debt left after 24 months, or by
 someone who dies owing it, is written off, and sours relations by 0.05 if the
 debtor is of another tribe.
 
 A house with under 1 coin asks each member for another 60% of theirs; if chest
 and loans still come to less than 1, it has a 5% monthly chance to disband.
+
+### Grain speculation
+
+Merchant houses, and rich people outside a house who hold 4 coin or more and have
+a granary or a storage pit (10% monthly chance × ambition, one candidate per
+market), buy grain when it is cheap and keep it to sell when it is dear
+(`speculation.rs`, `Config::speculation`, rolls on `World::speculation_rng`).
+
+- **Memory and expectations.** Each market remembers what grain went for in coin
+  in each month of the year (`Past`, 5-year moving average and mean spread, plus
+  the last three months). After 12 months watched, a speculator reckons the best
+  they expect to get over the next 24 months: `left × (usual[m] + holds_out ×
+  spread[m])`, where `left` compounds monthly spoilage and impatience
+  (`0.03 × (1 − restraint)`), and `holds_out` runs from 0.2 (timid) to 1.8 (bold,
+  by ambition). The less clever also chase the last quarter's trend (up to 0.8×)
+  and a wandering monthly hunch (±0.12, 0.9 persistence).
+- **Buying and selling.** They hold back 3 coin in hand and stake up to 30% of
+  the rest in a month, buying up to 8 lots of at most 3 months of food each
+  (half of a seller's spare store at a time) while the price is below their
+  expected return divided by `1 + 0.3 × (1.2 − ambition)`. Room is 15 months
+  (+4 per house member), halved without a granary. They sell while the going
+  price reaches their expected return: first to hungry locals (with credit from
+  a house), then to locals with coin and less than a month's family food. Buying
+  pushes `Prices::grain` up and selling pulls it down (`0.4 × food / heads`,
+  clamped to 0.4–3.0). Houses also ship 2–8 months of food up to 4 steps to a
+  friendly market where it brings at least 1.25× home price after 4% road loss
+  per step.
+- **Hoards.** A hoard sits at its owner's seat, excluded from market supply
+  until offered. It spoils like other grain (less with a granary, salt or town
+  storage), feeds the owner's household or house when hungry, loses 70% if the
+  owner's house burns, can be plundered by raiders, passes to adult next of kin
+  on death, and is shared out if a house disbands.
+- **Charity, hatred and riots.** Generous owners cap what they ask
+  (`usual × (1 + 3 × (1 − generosity))`) and give up to 15% of their hoard a
+  month to starving locals who cannot pay, earning a better name. While a hoard
+  holds 3 months or more at a dear price (over 1.2× usual), starving outsiders
+  resent the owner (`Cause::Hoarded`) and blacken their name. Desperate adults
+  (starvation above 0.5) steal up to 2 months at a time (up to 15% monthly
+  chance, higher when they hate the owner, and 20% likelier to be seen than
+  ordinary thefts). When 5 or more starving adults hate the owner they may riot
+  (50% × crowd share, damped up to 60% by a harsh chief) to break the granary
+  open against the owner's household or house behind walls (1.5× combat power),
+  carrying off 2 months each with 15% trodden down and a 25% chance someone is
+  killed.
+
+**What it does.** Nothing says whether hoards help or harm. Measured on 6 small
+worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2
+--years 700`), speculators bought 51,398 months of grain for 31,516 coin (0.61 a
+month) and sold 16,935 for 16,794 coin (0.99 a month; 7,393 while dear, 5,555 to
+the hungry, 11,446 taken abroad), gave away 3,976 and ate 2,629; 10,717 spoiled
+(21%), 7,502 was stolen (3,751 thefts), 300 was carried off in 18 of 28 granary
+riots (8 killed), and 6,017 was left behind on death or moves. Most speculators
+lost coin (248 closed hoards gained 2,221 coin; 1,508 lost 16,416) and drew
+20,671 hungry-months of hatred. Buying lifted grain off the floor (cheap months
+≤ 0.8× fell from 68.3% to 66.2%, mean 0.788 → 0.804), while spoilage and
+holding back slightly widened swings (SD 0.306 → 0.318, dear months ≥ 1.2× from
+8.1% to 9.2%); adult hunger stayed 6.0%, life expectancy 17.1 years, and mean
+final population was 1,965 against 2,097 without. On full-size worlds
+(`--farming-tribes 4 --years 400`, seeds 6 and 8), hoards bought 14,559 and
+37,431 months (0.71 and 0.69 a month) and sold 5,229 and 9,218 (1.12 and 1.09 a
+month), with 1 and 7 riots (1 and 2 killed), 5,309 and 11,014 hungry-months of
+hatred, slightly higher life expectancy (16.2 vs 16.0 and 16.4 vs 16.1 years),
+unchanged average hunger (6%), and 109k/168k total sims against 129k/203k
+without.
+
+The report adds a `Hoards:` line, `--csv` adds `hoards,hoarded,grain_bought,grain_sold,grain_riots`,
+and the live view shows hoarded grain on parcels and merchant houses. `--no-speculation`
+turns it off.
 
 ### Slavers
 

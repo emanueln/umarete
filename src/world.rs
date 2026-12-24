@@ -3,6 +3,7 @@
 use crate::market;
 use crate::density;
 use crate::reputation;
+use crate::speculation;
 use crate::statecraft;
 use crate::companies;
 use crate::piracy;
@@ -16,6 +17,7 @@ use crate::distinct;
 use crate::ships;
 use crate::cloth;
 use crate::coin;
+use crate::pricefix;
 use crate::nomads;
 use crate::better_farming;
 use crate::earthworks;
@@ -28,7 +30,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{affairs, ancestors, avengers, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{affairs, ancestors, avengers, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, interest, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -62,7 +64,9 @@ const TOOLS_STREAM: u64 = 0x5eed_7001;
 const VICE_STREAM: u64 = 0x5eed_71ce;
 const CLIMATE_STREAM: u64 = 0x5eed_c01d;
 const REPUTATION_STREAM: u64 = 0x5eed_9e90;
+const SPECULATION_STREAM: u64 = 0x5eed_59ec;
 const FEUD_STREAM: u64 = 0x5eed_fe0d;
+const INTEREST_STREAM: u64 = 0x5eed_0542;
 const STATECRAFT_STREAM: u64 = 0x5eed_57a7;
 const COMPANIES_STREAM: u64 = 0x5eed_c09a;
 const PIRACY_STREAM: u64 = 0x5eed_9a1e;
@@ -82,6 +86,7 @@ const AFFAIRS_STREAM: u64 = 0x5eed_1a5e;
 const IMITATION_STREAM: u64 = 0x5eed_c0b1;
 const PHYSIQUE_STREAM: u64 = 0x5eed_b0d7;
 const DIGESTION_STREAM: u64 = 0x5eed_9a57;
+const PRICEFIX_STREAM: u64 = 0x5eed_c495;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -271,6 +276,9 @@ pub struct Config {
     /// Whether long droughts, floods, sunless years, earthquakes and wildfires strike (see
     /// `disasters`).
     pub disasters: bool,
+    /// Whether they are far worse and come far more often, and volcanoes and tsunamis with them
+    /// (see `disasters`). Needs disasters. Not so in the usual world.
+    pub apocalyptic: bool,
     /// Whether techniques belong to ages, each open only to those who know most of the one
     /// before, and come about five times as fast as they did (see `eras`).
     pub tech_eras: bool,
@@ -329,12 +337,20 @@ pub struct Config {
     pub dear_coin: bool,
     /// Whether each kind of thing has a price of its own at each market, by who wants it and who has it (see `market`).
     pub real_prices: bool,
+    /// Whether those who lend ask for what coin is worth where they live and for the risk they take, and people with
+    /// coin to spare lend it to their neighbours (see `interest`).
+    pub interest_rates: bool,
+    /// Whether merchant houses and rich people buy grain when it is cheap to sell it when it is
+    /// dear, and whether the hungry hold it against them (see `speculation`). Needs guilds.
+    pub speculation: bool,
     /// Whether the land gets about as full as it was in every age: old sicknesses grow milder, fewer small
     /// children die, and fields take up less room and bring in more (see `density`).
     pub density: bool,
     /// Whether kin go together for whoever has killed too many who came for them alone, or
     /// think better of it (see `avengers`). Needs crime.
     pub feud_parties: bool,
+    /// Whether chiefs may fix the price of grain at their markets in a famine (see `pricefix`).
+    pub price_fixing: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -540,6 +556,7 @@ impl Config {
             crop_diversity: false,
             blight: false,
             disasters: false,
+            apocalyptic: false,
             tech_eras: false,
             homes: false,
             earthworks: false,
@@ -560,8 +577,11 @@ impl Config {
             coin_first: false,
             dear_coin: false,
             real_prices: false,
+            interest_rates: false,
+            speculation: false,
             density: false,
             feud_parties: false,
+            price_fixing: false,
         }
     }
 }
@@ -586,7 +606,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, feud_parties: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, ..self }
     }
 }
 
@@ -667,6 +687,7 @@ impl Default for Config {
             crop_diversity: true,
             blight: true,
             disasters: true,
+            apocalyptic: false,
             tech_eras: true,
             homes: true,
             earthworks: true,
@@ -687,8 +708,11 @@ impl Default for Config {
             coin_first: true,
             dear_coin: true,
             real_prices: true,
+            interest_rates: true,
+            speculation: true,
             density: true,
             feud_parties: true,
+            price_fixing: true,
         }
     }
 }
@@ -781,6 +805,12 @@ pub struct YearSnapshot {
     pub expelled: u32,
     pub defaults: u32,
     pub house_name: f32,
+    /// Hoards of grain held now, months of food in them, bought and sold so far, and granary riots.
+    pub hoards: u32,
+    pub hoarded: f32,
+    pub grain_bought: f32,
+    pub grain_sold: f32,
+    pub grain_riots: u32,
     pub tribes: usize,
     pub food_store: f32,
     /// Policy of the largest tribe.
@@ -967,6 +997,13 @@ pub struct YearSnapshot {
     pub feasts: u32,
     pub tavern_loans: f32,
     pub owed_to_taverns: f32,
+    /// The going rate for a loan on average over all markets, what neighbours had lent each other so far and are owed now,
+    /// and all loans that were never paid back and people nobody would lend to so far (see `interest`).
+    pub interest_rate: f32,
+    pub neighbours_lent: f32,
+    pub owed_to_neighbours: f32,
+    pub unpaid_loans: u32,
+    pub refused_loans: u32,
     /// Avengers who fell going alone, parties of them, and times too few came, so far (see `avengers`).
     pub fell_alone: u32,
     pub avenging_parties: u32,
@@ -1020,6 +1057,8 @@ pub struct YearSnapshot {
     pub drought: f32,
     pub disasters: u32,
     pub disaster_deaths: u32,
+    pub eruptions: u32,
+    pub tsunamis: u32,
     pub remembered: f32,
     /// People of each age, and the latest age any people lives in (see `eras`).
     pub by_era: [u32; eras::ERAS],
@@ -1049,6 +1088,12 @@ pub struct YearSnapshot {
     pub arms: arms::Stock,
     /// Walls of stone, and towns shut in (see `sieges`).
     pub sieges: sieges::Stock,
+    /// Active grain price caps now, decrees so far, and grain held back, sold on the sly or seized (see `pricefix`).
+    pub price_caps: u32,
+    pub price_decrees: u32,
+    pub grain_held_back: f32,
+    pub grain_sly: f32,
+    pub grain_seized: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1285,6 +1330,9 @@ pub struct Stats {
     pub reputation: reputation::Tally,
     pub coin: coin::Tally,
     pub market: market::Tally,
+    pub interest: interest::Tally,
+    pub speculation: speculation::Tally,
+    pub pricefix: pricefix::Tally,
     pub statecraft: statecraft::Tally,
     pub companies: companies::Tally,
     pub piracy: piracy::Tally,
@@ -1746,8 +1794,12 @@ pub struct World {
     pub climate_rng: ChaCha8Rng,
     /// Who cheats, who finds out and what comes of it (see `reputation`).
     pub reputation_rng: ChaCha8Rng,
+    /// Who buys grain to sell dear, their hunches, and who breaks their granaries open (see `speculation`).
+    pub speculation_rng: ChaCha8Rng,
     /// Who comes along to avenge someone, and how it goes (see `avengers`).
     pub feud_rng: ChaCha8Rng,
+    /// Who asks their neighbours for a loan, and whether a judge hears those who lent it (see `interest`).
+    pub interest_rng: ChaCha8Rng,
     /// Who rules how, and who swears what to whom (see `statecraft`).
     pub statecraft_rng: ChaCha8Rng,
     /// Who takes a company into their pay, and what it does without (see `companies`).
@@ -1789,6 +1841,8 @@ pub struct World {
     pub physique_rng: ChaCha8Rng,
     /// Draws for how people take starch and beer.
     pub digestion_rng: ChaCha8Rng,
+    /// Draws for grain price decrees, sly sales and seizures (see `pricefix`).
+    pub pricefix_rng: ChaCha8Rng,
     pub strains: Vec<disease::Strain>,
     pub outbreaks: Vec<disease::Outbreak>,
     /// Everyone there has ever been. This and what tribes, land, crews and warbands there are
@@ -1838,6 +1892,15 @@ pub struct World {
     /// What each kind of thing goes for at each market, and the market each camp goes by (see `market`).
     pub rates: std::collections::BTreeMap<usize, market::Rates>,
     pub market_of: std::collections::BTreeMap<usize, usize>,
+    /// What loans cost at each market, and who owes a neighbour what (see `interest`).
+    pub credit: interest::Book,
+    /// Grain bought to sell when it is dear, and what grain has gone for at each market (see `speculation`).
+    pub hoards: Vec<speculation::Hoard>,
+    pub grain_past: std::collections::BTreeMap<usize, speculation::Past>,
+    /// Standing grain price caps, by tribe id (see `pricefix`).
+    pub price_caps: std::collections::BTreeMap<u32, pricefix::Decree>,
+    /// Starvation deaths this month by tribe id, cleared at the end of each month (see `pricefix`).
+    pub(crate) starved_this_month: std::collections::BTreeMap<u32, u32>,
     /// The founding tribes, and the year two of their lines first shared a border.
     pub founders: Vec<Founder>,
     pub first_contact: Option<u32>,
@@ -1959,7 +2022,9 @@ impl World {
             lactase_rng: ChaCha8Rng::seed_from_u64(seed ^ LACTASE_STREAM),
             climate_rng,
             reputation_rng: ChaCha8Rng::seed_from_u64(seed ^ REPUTATION_STREAM),
+            speculation_rng: ChaCha8Rng::seed_from_u64(seed ^ SPECULATION_STREAM),
             feud_rng: ChaCha8Rng::seed_from_u64(seed ^ FEUD_STREAM),
+            interest_rng: ChaCha8Rng::seed_from_u64(seed ^ INTEREST_STREAM),
             statecraft_rng: ChaCha8Rng::seed_from_u64(seed ^ STATECRAFT_STREAM),
             companies_rng: ChaCha8Rng::seed_from_u64(seed ^ COMPANIES_STREAM),
             piracy_rng: ChaCha8Rng::seed_from_u64(seed ^ PIRACY_STREAM),
@@ -1981,6 +2046,7 @@ impl World {
             imitation_rng: ChaCha8Rng::seed_from_u64(seed ^ IMITATION_STREAM),
             physique_rng: ChaCha8Rng::seed_from_u64(seed ^ PHYSIQUE_STREAM),
             digestion_rng: ChaCha8Rng::seed_from_u64(seed ^ DIGESTION_STREAM),
+            pricefix_rng: ChaCha8Rng::seed_from_u64(seed ^ PRICEFIX_STREAM),
             strains: Vec::new(),
             outbreaks: Vec::new(),
             sims: Vec::new().into(),
@@ -2001,6 +2067,11 @@ impl World {
             prices: Default::default(),
             rates: Default::default(),
             market_of: Default::default(),
+            credit: Default::default(),
+            hoards: Vec::new(),
+            grain_past: Default::default(),
+            price_caps: Default::default(),
+            starved_this_month: Default::default(),
             founders: Vec::new(),
             first_contact: None,
             month: 0,
@@ -2551,6 +2622,7 @@ impl World {
         sim.died = self.month;
         self.stats.deaths[cause as usize] += 1;
         lessons::died(self, id, cause);
+        pricefix::died(self, id, cause);
         let sim = &mut self.sims[id as usize];
         if sim.is_born() {
             self.stats.born_deaths += 1;
@@ -2715,6 +2787,7 @@ impl World {
             letters::tribe_month(self);
             arms::month(self);
             warbands::month(self);
+            interest::month(self);
             guilds::month(self);
             bondage::month(self);
             nobility::month(self);
@@ -2740,6 +2813,7 @@ impl World {
             herds::herd_stage(self);
             food::food_stage(self);
             pits::month(self);
+            speculation::tribe_month(self);
             bondage::debt_stage(self);
             self.note_land();
             life::handle_deaths(self);
@@ -2781,6 +2855,9 @@ impl World {
         // Everyone is where they will be, and carriers may bring back a sickness.
         ships::month(self);
         trade::month(self);
+        interest::markets(self);
+        speculation::month(self);
+        pricefix::month(self);
         piracy::month(self);
         urban::month(self);
         urban::weather_mills(self);
@@ -3030,10 +3107,12 @@ impl World {
         let homes::Stock { housed, roof, houses } = homes::of_all(self);
         let (drought, disasters, disaster_deaths, remembered) = disasters::of_all(self);
         let [endurance, thrift, starch, tolerance] = [Gene::Endurance, Gene::Thrift, Gene::Starch, Gene::Tolerance].map(|g| genes::mean(self.population(), g));
+        let (hoarded, hoards) = if speculation::on(self) { speculation::now(self) } else { (0.0, 0) };
         let (views_within, views_between) = if self.cfg.imitation { imitation::spread(self) } else { (0.0, 0.0) };
         let (storage_pits, underground, potted) = if self.cfg.pits { pits::now(self) } else { (0, 0.0, 0.0) };
         let (lovers, not_his) = if self.cfg.affairs { affairs::now(self) } else { (0, 0.0) };
         let starch_farmers = genes::mean(self.population().filter(|s| s.way == digestion::FARMERS), Gene::Starch);
+        let (owed_to_neighbours, interest_rate) = interest::now(self);
         let mut sums = [0.0f32; Trait::COUNT];
         let mut n = 0usize;
         for sim in self.population() {
@@ -3313,6 +3392,11 @@ impl World {
             expelled: self.stats.reputation.expelled,
             defaults: self.stats.reputation.defaults,
             house_name: reputation::of_houses(self),
+            hoards,
+            hoarded,
+            grain_bought: self.stats.speculation.bought as f32,
+            grain_sold: self.stats.speculation.sold as f32,
+            grain_riots: self.stats.speculation.riots,
             murders: self.stats.deaths[DeathCause::Murder as usize],
             kidnapped: self.stats.kidnap.taken + self.stats.kidnap.snatched,
             hostages: self.hostages.len() as u32,
@@ -3348,6 +3432,8 @@ impl World {
             drought,
             disasters,
             disaster_deaths,
+            eruptions: self.stats.disasters.struck[disasters::Kind::Volcano as usize],
+            tsunamis: self.stats.disasters.struck[disasters::Kind::Tsunami as usize],
             remembered,
             by_era,
             housed,
@@ -3363,6 +3449,11 @@ impl World {
             letters: letters::of_all(self),
             arms: arms::of_all(self),
             sieges: sieges::of_all(self),
+            price_caps: pricefix::active_count(self),
+            price_decrees: self.stats.pricefix.decrees,
+            grain_held_back: self.stats.pricefix.held_back,
+            grain_sly: self.stats.pricefix.sly_sold,
+            grain_seized: self.stats.pricefix.seized,
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,
@@ -3376,6 +3467,11 @@ impl World {
             avenging_parties: self.stats.avengers.parties,
             avengers_waited: self.stats.avengers.waited,
             owed_to_taverns: self.tabs.iter().fold(0.0, |all, t| all + t.owed),
+            interest_rate,
+            neighbours_lent: self.stats.interest.lent[interest::Lender::Neighbour as usize] as f32,
+            owed_to_neighbours,
+            unpaid_loans: self.stats.interest.defaults.iter().sum(),
+            refused_loans: self.stats.interest.refused.iter().sum(),
         });
         self.year_hunger = (0.0, 0.0);
     }

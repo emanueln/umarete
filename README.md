@@ -216,6 +216,9 @@ cargo run --release -- --no-blight
 # No long droughts, floods, sunless years, earthquakes or wildfires
 cargo run --release -- --no-disasters
 
+# Far worse disasters, far more often: erupting volcanoes, tsunamis, drowned valleys and great earthquakes
+cargo run --release -- --apocalyptic
+
 # No ages: people may come to iron before pottery, or before they farm
 cargo run --release -- --no-tech-eras
 
@@ -272,6 +275,15 @@ cargo run --release -- --no-dear-coin
 
 # All goods get dearer and cheaper together, whoever wants them and whoever has them
 cargo run --release -- --no-real-prices
+
+# Innkeepers want the same of everyone who borrows, merchant houses want nothing for waiting, and nobody lends coin to a neighbour
+cargo run --release -- --no-interest-rates
+
+# Nobody buys grain when it is cheap to sell it when it is dear: no hoards or granary riots
+cargo run --release -- --no-speculation
+
+# Chiefs never fix the price of grain at their markets
+cargo run --release -- --no-price-fixing
 
 # The land stays as empty as it used to: old sicknesses never get milder and fields take up more room
 cargo run --release -- --no-density
