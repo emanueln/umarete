@@ -44,6 +44,7 @@ use crate::herds;
 use crate::intertribal;
 use crate::land::NO_OWNER;
 use crate::luxury::{self, Luxury};
+use crate::market;
 use crate::marriage;
 use crate::maths::pick;
 use crate::mining::{self, Deposit};
@@ -99,9 +100,20 @@ const MARKET: f32 = 3.0;
 const TIN: (f32, f32) = (8.0, 20.0);
 const LOT: u32 = 3;
 const PURSE: (f32, f32) = (1.0, 5.0);
-/// What they ask next to the price of things here, and how much more with war at home.
+/// The least they ask next to what things usually go for here, and how much more with war at home. They
+/// try for what a thing goes for at the market first, and come down in so many steps.
 const MARKUP: f32 = 1.3;
 const DEARER: f32 = 2.0;
+const HAGGLES: u32 = 3;
+/// Most camps a ship puts in at on one voyage, what it has to have made to go home before, and how much a
+/// camp a few parcels further along counts for next to the nearest.
+const STOPS: usize = 4;
+const CONTENT: f32 = 8.0;
+const NEARER: f32 = 4.0;
+/// How much likelier than an unknown port one is where the last ship did as well as can be, and
+/// where it had nothing at all.
+const LIKED: f32 = 4.0;
+const SHUNNED: f32 = 0.25;
 /// The tin that people who work copper take to see what it does, having never had any.
 const A_LITTLE: f32 = 1.0;
 /// Share of what their neighbours are short of that people on the coast buy to sell on.
@@ -271,6 +283,8 @@ pub struct Realm {
     /// How near it is to war or ruin, and how glad its merchants are of the island, 0 to 1.
     pub turmoil: f32,
     pub drawn: f32,
+    /// What its ships think of the camps they have put in at, 0 to 1, by parcel.
+    ports: BTreeMap<usize, f32>,
     /// When a ship from there last called.
     pub called: Option<u32>,
     /// Whether people here know that it is cut off.
@@ -331,8 +345,10 @@ pub struct State {
 /// What came of it, over a run.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tally {
-    /// Ships that called, those that sold nothing, and months in which there was no tin to be had for the war.
+    /// Ships that called, the camps they put in at, those that sold nothing anywhere, and months in which there was no
+    /// tin to be had for the war.
     pub calls: u32,
+    pub stops: u32,
     pub empty: u32,
     pub cut_off: u32,
     /// Tin and fine things they sold, what they had for them as food and coin, and what they paid
@@ -444,7 +460,7 @@ fn dawn(world: &mut World) {
         let language = Language::of_family(family, &mut world.offmap_rng);
         let name = language.tribe_name(&mut world.offmap_rng);
         let customs = std::array::from_fn(|_| world.offmap_rng.gen_range(0.0..=1.0));
-        world.offmap.realms.push(Realm { name, language, customs, turmoil: 0.0, drawn: 0.0, called: None, missed: false });
+        world.offmap.realms.push(Realm { name, language, customs, turmoil: 0.0, drawn: 0.0, ports: BTreeMap::new(), called: None, missed: false });
     }
     let years = world.offmap_rng.gen_range(FOUND.0..=FOUND.1);
     world.offmap.found = world.month + 12 * years;
@@ -571,17 +587,8 @@ fn merchants(world: &mut World, r: usize) {
     if !world.offmap_rng.gen_bool((CALLS.0 + (CALLS.1 - CALLS.0) * fond) * calm * calm) {
         return;
     }
-    let all = ports(world);
-    let draw = |(cell, _, who): &(usize, usize, Vec<SimId>)| {
-        if who.len() < PORT || !sailing(world, *cell) {
-            return 0.0;
-        }
-        who.len() as f32 * if trade::is_market(world, *cell) { MARKET } else { 1.0 } * (1.0 - world.land.risk[*cell])
-    };
-    let weights: Vec<f32> = all.iter().map(draw).collect();
-    let Some(i) = drawn(world, &weights) else { return };
-    let (cell, t, _) = all[i];
-    let hold = lade(world, Some(r), turmoil);
+    let Some((cell, t)) = port_of_call(world, r, &[]) else { return };
+    let mut hold = lade(world, Some(r), turmoil);
     let name = world.offmap.realms[r].name.clone();
     // Not all of them get here.
     if world.offmap_rng.gen_bool((TAKE * world.offmap.corsairs) as f64) {
@@ -596,11 +603,40 @@ fn merchants(world: &mut World, r: usize) {
         }
         return;
     }
-    let first = world.stats.offmap.calls == 0;
-    let made = call(world, t, cell, hold, &format!("the {name}"), first);
+    // Where nobody buys they sail on along the coast.
+    let (mut been, mut made, mut sold) = (vec![cell], 0.0, 0.0);
+    let mut next = Some((cell, t));
+    while let Some((cell, t)) = next {
+        let first = world.stats.offmap.stops == 0;
+        let (took, worth) = call(world, t, cell, &mut hold, &format!("the {name}"), first);
+        (made, sold) = (made + worth, sold + took);
+        let liked = world.offmap.realms[r].ports.entry(cell).or_insert(0.5);
+        *liked += WORD * ((worth / GOOD_VOYAGE).min(1.0) - *liked);
+        next = if sold < CONTENT && been.len() < STOPS { port_of_call(world, r, &been) } else { None };
+        been.extend(next.map(|n| n.0));
+    }
+    let tally = &mut world.stats.offmap;
+    tally.calls += 1;
+    tally.empty += (sold <= 0.0) as u32;
     let realm = &mut world.offmap.realms[r];
     realm.called = Some(world.month);
     realm.drawn += WORD * ((made / GOOD_VOYAGE).min(1.0) - realm.drawn);
+}
+
+/// Where a ship from a realm puts in next, having `been` to some camps: one with many people or a market, that did well
+/// by the last ship, and not far from where it lies.
+fn port_of_call(world: &mut World, r: usize, been: &[usize]) -> Option<(usize, usize)> {
+    let all = ports(world);
+    let draw = |(cell, _, who): &(usize, usize, Vec<SimId>)| {
+        if who.len() < PORT || !sailing(world, *cell) || been.contains(cell) {
+            return 0.0;
+        }
+        let liked = world.offmap.realms[r].ports.get(cell).map_or(1.0, |&x| SHUNNED + (LIKED - SHUNNED) * x);
+        let near = been.last().map_or(1.0, |&b| NEARER / (NEARER + camp::distance(world, b, *cell) as f32));
+        who.len() as f32 * if trade::is_market(world, *cell) { MARKET } else { 1.0 } * (1.0 - world.land.risk[*cell]) * liked * near
+    };
+    let weights: Vec<f32> = all.iter().map(draw).collect();
+    drawn(world, &weights).map(|i| (all[i].0, all[i].1))
 }
 
 /// Whether the chronicle should tell of another ship, which it does now and then.
@@ -633,8 +669,9 @@ fn give_food(world: &mut World, keeper: SimId, food: f32, grain: bool) {
     *has = (*has - food).max(0.0);
 }
 
-/// A foreign ship lies at a camp of the tribe at `t` for a few days. Returns what its people think the voyage was worth.
-fn call(world: &mut World, t: usize, cell: usize, mut hold: Hold, whose: &str, first: bool) -> f32 {
+/// A foreign ship lies at a camp of the tribe at `t` for a few days. Returns what it sold for, and what its people think
+/// the stop was worth.
+fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, first: bool) -> (f32, f32) {
     let id = world.tribes[t].id;
     let members: Vec<SimId> = world.tribe_population(&world.tribes[t]).filter(|s| s.alive && s.camp == cell).map(|s| s.id).collect();
     let coined = guilds::tribe_has_coinage(world, &world.tribes[t]);
@@ -671,30 +708,38 @@ fn call(world: &mut World, t: usize, cell: usize, mut hold: Hold, whose: &str, f
         world.stats.offmap.tin += tin as f64;
     }
 
-    // Fine things go to those who care for them.
+    // Fine things go to those who care for them, for what they go for here if anyone pays that, and else for less.
     let mut fine: Vec<Luxury> = Vec::new();
-    for _ in 0..LOT {
-        let larder = trade::could_spare(world, t, &members);
-        let buyers = luxury::buys(world, &world.tribes[t], &members, cell, coined, larder.map(|l| (l.0, l.1)));
-        for kind in Luxury::ALL {
-            let k = kind as usize;
-            let Some(buyer) = buyers[k].filter(|_| hold.fine[k] > 0) else { continue };
-            let each = luxury::price(kind) * hold.dear;
-            let larder = trade::could_spare(world, t, &members).filter(|l| l.0 == buyer && l.1 >= each);
-            if coined && luxury::affords(world, buyer, each, 0.0) {
-                world.sim_mut(buyer).coin -= each;
-                coin += each;
-            } else if let Some((_, _, grain)) = larder {
-                give_food(world, buyer, each, grain);
-                food += each;
-            } else {
-                continue;
-            }
-            hold.fine[k] -= 1;
-            world.treasures.chests.entry(buyer).or_default().own[k] += 1.0;
-            world.stats.offmap.fine += 1;
-            if !fine.contains(&kind) {
-                fine.push(kind);
+    let goods = trade::going(world, cell).goods;
+    for step in 0..HAGGLES {
+        let down = step as f32 / (HAGGLES - 1) as f32;
+        let asks = Luxury::ALL.map(|k| {
+            let rate = market::rate(world, cell, market::fine(k)).max(hold.dear);
+            rate + (hold.dear - rate) * down
+        });
+        for _ in 0..LOT {
+            let larder = trade::could_spare(world, t, &members);
+            let buyers = luxury::buys_at(world, &world.tribes[t], &members, cell, coined, larder.map(|l| (l.0, l.1)), asks);
+            for kind in Luxury::ALL {
+                let k = kind as usize;
+                let Some(buyer) = buyers[k].filter(|_| hold.fine[k] > 0) else { continue };
+                let each = luxury::price(kind) * asks[k];
+                let larder = trade::could_spare(world, t, &members).filter(|l| l.0 == buyer && l.1 >= each);
+                if coined && luxury::affords(world, buyer, each * goods, 0.0) {
+                    world.sim_mut(buyer).coin -= each * goods;
+                    coin += each * goods;
+                } else if let Some((_, _, grain)) = larder {
+                    give_food(world, buyer, each, grain);
+                    food += each;
+                } else {
+                    continue;
+                }
+                hold.fine[k] -= 1;
+                world.treasures.chests.entry(buyer).or_default().own[k] += 1.0;
+                world.stats.offmap.fine += 1;
+                if !fine.contains(&kind) {
+                    fine.push(kind);
+                }
             }
         }
     }
@@ -726,17 +771,21 @@ fn call(world: &mut World, t: usize, cell: usize, mut hold: Hold, whose: &str, f
         if n >= 1.0 {
             give_food(world, keeper, n, grain);
             pay(world, t, keeper, n * each, coined);
-            bought += n * each;
+            (purse, bought) = (purse - n * each, bought + n * each);
         }
     }
+    hold.purse = purse;
 
     let tally = &mut world.stats.offmap;
-    tally.calls += 1;
-    tally.empty += (food + coin <= 0.0) as u32;
+    tally.stops += 1;
     (tally.food, tally.coin, tally.bought) = (tally.food + food as f64, tally.coin + coin as f64, tally.bought + bought as f64);
     let first_tin = tin >= 0.25 && tally.tin - tin as f64 <= 0.0;
     if !(first || first_tin || world.offmap.told.is_none_or(|m| world.month >= m + TOLD_AGAIN)) {
-        return food + coin + HOMEWARD * bought;
+        return (food + coin, food + coin + HOMEWARD * bought);
+    }
+    // Nobody makes much of a ship that sailed on.
+    if !first && food + coin + bought <= 0.0 {
+        return (0.0, 0.0);
     }
     world.offmap.told = Some(world.month);
     let mut brought: Vec<&str> = if tin >= 0.25 { vec!["tin"] } else { Vec::new() };
@@ -754,7 +803,7 @@ fn call(world: &mut World, t: usize, cell: usize, mut hold: Hold, whose: &str, f
     };
     let text = format!("A ship of {whose} came in from the open sea to the {}, and {sold}{tail}", people(id));
     world.chronicle(ChronicleKind::Discovery, if first || first_tin { 3 } else { 1 }, id, text);
-    food + coin + HOMEWARD * bought
+    (food + coin, food + coin + HOMEWARD * bought)
 }
 
 /// Strangers pay someone for what they had: in coin where people know what it is, and in silver by weight, or oil and
@@ -1554,11 +1603,13 @@ fn come_back(world: &mut World, v: &Voyagers) {
         }
         (0, Some((cell, t))) => {
             tell_return(world, 0, IN_A_BOAT);
-            let hold = lade(world, None, turmoil);
+            let mut hold = lade(world, None, turmoil);
             let id = world.tribes[t].id;
             // Nobody else's ship is told of in the same words.
             world.offmap.told = Some(world.month);
-            call(world, t, cell, hold, &folk.called, false);
+            let (sold, _) = call(world, t, cell, &mut hold, &folk.called, false);
+            let tally = &mut world.stats.offmap;
+            (tally.calls, tally.empty) = (tally.calls + 1, tally.empty + (sold <= 0.0) as u32);
             let text = format!("A ship came in from the open sea to the {}. On board were {}, come to trade, and they could still make themselves understood", people(id), folk.called);
             world.chronicle(ChronicleKind::Discovery, 3, id, text);
         }
@@ -1638,11 +1689,11 @@ pub(crate) fn summary(worlds: &[World]) -> Option<String> {
     let waves = n(&|t| t.waves);
     let waves = if waves > 0.0 { format!(", some of them in {}", some(waves, "great wave", "great waves")) } else { String::new() };
     Some(format!(
-        "Beyond the sea: {:.0} foreign ships called, {:.0} of which sold nothing, with {:.0} tin and {:.0} fine things for {:.0} food and {:.0} coin, and paid {:.0} for what they took home; tin was cut off for {:.0} months. Houses made {:.0} voyages there, {:.0} of them wrecked and {:.0} robbed, for a profit of {:.0} coin and {:.0} tin. \
+        "Beyond the sea: {:.0} foreign ships called at {:.0} camps, {:.0} of which sold nothing, with {:.0} tin and {:.0} fine things for {:.0} food and {:.0} coin, and paid {:.0} for what they took home; tin was cut off for {:.0} months. Houses made {:.0} voyages there, {:.0} of them wrecked and {:.0} robbed, for a profit of {:.0} coin and {:.0} tin. \
          Corsairs took {:.0} foreign ships on the way with {:.0} tin on board, came upon {:.0} loads off the coast and took {:.0}, robbed {:.0} in all, killed {:.0} and carried off {:.0}. \
          {} of raiders came with {:.0} people{waves}: {:.0} won, {:.0} were beaten, {:.0} paid to go, {:.0} given land to fight for the island and {:.0} found nobody. They killed {:.0}, lost {:.0}, took {:.0} captives and {:.0} food. {} of {:.0} settled, and {living} live among them now. \
          {} of {:.0} people sailed away{whys}, {:.0} of them never to arrive; the descendants of {:.0} came to trade, of {:.0} to live here and of {:.0} to raid",
-        n(&|t| t.calls), n(&|t| t.empty), sum(&|t| t.tin), n(&|t| t.fine), sum(&|t| t.food), sum(&|t| t.coin), sum(&|t| t.bought), n(&|t| t.cut_off),
+        n(&|t| t.calls), n(&|t| t.stops), n(&|t| t.empty), sum(&|t| t.tin), n(&|t| t.fine), sum(&|t| t.food), sum(&|t| t.coin), sum(&|t| t.bought), n(&|t| t.cut_off),
         n(&|t| t.voyages), n(&|t| t.wrecked), n(&|t| t.robbed), sum(&|t| t.profit), sum(&|t| t.fetched),
         n(&|t| t.waylaid), sum(&|t| t.tin_lost), n(&|t| t.chased), n(&|t| t.prizes), sum(&|t| t.plunder), n(&|t| t.slain), n(&|t| t.enslaved),
         some(n(&|t| t.fleets), "fleet", "fleets"), n(&|t| t.raiders), n(&|t| t.won), n(&|t| t.beaten), n(&|t| t.paid_off), n(&|t| t.taken_on), n(&|t| t.nobody),
@@ -1730,19 +1781,19 @@ mod tests {
         let sn = Deposit::Tin as usize;
         feed(&mut w, 0, 200.0);
         let hold = || Hold { tin: 12.0, fine: [0; luxury::COUNT], purse: 0.0, dear: MARKUP };
-        call(&mut w, 0, HERE, hold(), "the Far", true);
-        assert_eq!((w.tribes[0].resources[sn], w.stats.offmap.empty), (0.0, 1), "nobody has any use for it");
+        let (sold, _) = call(&mut w, 0, HERE, &mut hold(), "the Far", true);
+        assert_eq!((w.tribes[0].resources[sn], sold), (0.0, 0.0), "nobody has any use for it");
         for id in w.tribes[0].members.clone() {
             w.sim_mut(id).knows |= tech::with(&[Tech::Copperworking]);
         }
-        call(&mut w, 0, HERE, hold(), "the Far", false);
+        call(&mut w, 0, HERE, &mut hold(), "the Far", false);
         assert_eq!(w.tribes[0].resources[sn], A_LITTLE, "to see what it does");
         for id in w.tribes[0].members.clone() {
             w.sim_mut(id).knows |= tech::with(&[Tech::BronzeWeapon]);
         }
         w.tribes[0].resources[sn] = 0.0;
         let before = w.sim(w.tribes[0].members[0]).store;
-        call(&mut w, 0, HERE, hold(), "the Far", false);
+        call(&mut w, 0, HERE, &mut hold(), "the Far", false);
         let got = w.tribes[0].resources[sn];
         assert!(got > A_LITTLE, "{got}");
         let paid = before - w.sim(w.tribes[0].members[0]).store;
@@ -1772,7 +1823,7 @@ mod tests {
             for id in w.tribes[1].members.clone() {
                 w.sim_mut(id).camp = HERE - 1;
             }
-            call(&mut w, 0, HERE, Hold { tin: 20.0, fine: [0; luxury::COUNT], purse: 0.0, dear: MARKUP }, "the Far", false);
+            call(&mut w, 0, HERE, &mut Hold { tin: 20.0, fine: [0; luxury::COUNT], purse: 0.0, dear: MARKUP }, "the Far", false);
             w.tribes[0].resources[Deposit::Tin as usize]
         };
         let (own, both) = (bought(false), bought(true));
@@ -1784,11 +1835,49 @@ mod tests {
         let mut w = world(4);
         let chief = w.tribes[0].members[0];
         feed(&mut w, 0, 400.0);
-        let hold = lade(&mut w, None, 0.0);
-        call(&mut w, 0, HERE, hold, "the Far", true);
+        let mut hold = lade(&mut w, None, 0.0);
+        call(&mut w, 0, HERE, &mut hold, "the Far", true);
         assert!(w.stats.offmap.fine > 0 && w.stats.offmap.food > 0.0);
         assert!(w.treasures.chests[&chief].own.iter().sum::<f32>() >= 1.0);
         assert!(w.chronicle.last().unwrap().text.contains("Nobody had known that there was anyone beyond the sea"));
+    }
+
+    #[test]
+    fn ships_come_down_in_price_before_they_sail_on() {
+        let paid = |rate: f32| {
+            let mut w = world(4);
+            (w.cfg.trade, w.cfg.real_prices) = (true, true);
+            feed(&mut w, 0, 4000.0);
+            let mut rates = [1.0; market::WARES];
+            rates[market::fine(Luxury::Wine)] = rate;
+            w.rates.insert(HERE, rates);
+            w.market_of.insert(HERE, HERE);
+            let mut hold = Hold { tin: 0.0, fine: [0; luxury::COUNT], purse: 0.0, dear: MARKUP };
+            hold.fine[Luxury::Wine as usize] = 1;
+            let (sold, _) = call(&mut w, 0, HERE, &mut hold, "the Far", false);
+            assert_eq!(hold.fine[Luxury::Wine as usize], 0, "at {rate}");
+            sold / luxury::price(Luxury::Wine)
+        };
+        let (dear, cheap) = (paid(4.0), paid(0.5));
+        assert!((cheap - MARKUP).abs() < 0.01, "never for less than it is worth to them: {cheap}");
+        assert!(dear > MARKUP && dear < 4.0, "too dear for the chief at first: {dear}");
+    }
+
+    #[test]
+    fn a_ship_sails_on_from_those_who_buy_nothing_and_remembers_them() {
+        let mut w = world(6);
+        feed(&mut w, 0, 5000.0);
+        feed(&mut w, 1, 0.0);
+        for m in 0..12 * 40 {
+            w.month = m;
+            merchants(&mut w, 1);
+            let head = w.tribes[0].members[0];
+            w.treasures.chests.remove(&head);
+        }
+        let (tally, liked) = (&w.stats.offmap, &w.offmap.realms[1].ports);
+        assert!(tally.calls > 10 && tally.stops > tally.calls, "{} {}", tally.calls, tally.stops);
+        assert!(liked[&HERE] > 2.0 * liked[&THERE], "{liked:?}");
+        assert!(tally.empty * 5 < tally.calls, "{} of {}", tally.empty, tally.calls);
     }
 
     #[test]

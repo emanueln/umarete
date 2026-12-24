@@ -4527,6 +4527,12 @@ with the square of calm, and prices rise up to threefold. **The island has no ti
 would be. Coastal peoples buy for themselves and up to 0.7 of what their neighbours lack, to sell on. A merchant house with a merchantman can
 venture 6 to 40 coin on a voyage out, and gets 1.3 to 2.2 times that back if the ship does.
 
+A ship asks what its wares go for at the market there, and comes down in two steps to its own least price, 1.3 times the usual (more with war at home).
+Where it has sold for less than 8 it sails on, to four camps at most, the near ones first, with whatever is left in the hold. Each realm remembers how every camp did by its ships,
+so good ports see up to sixteen times as many as bad ones of their size. Before that ships put in at one camp only, and judged buyers by the market's price
+even when they asked less. Over 500 years in six small worlds (`--tech-pace 3`) the share of ships that sold nothing fell from 64% (1,045 of 1,645) to 17% (583 of 3,382). Trade
+that pays draws more ships, so about twice as many came. The table below is from before.
+
 **Corsairs** gather where there is trade and little order. They take up to 30% of the merchantmen at sea, tin and all, and come upon 12% at most of the
 loads that go along the coast, fewer in convoy. They keep the cargo and carry captives off for good.
 
