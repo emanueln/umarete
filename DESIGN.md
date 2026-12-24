@@ -6587,8 +6587,8 @@ palisade, double from 250%. A well with teal water marks drains, from 25%, brigh
 from 75%. A tribe's card has a **Settlements** row.
 
 With politics shown, the land of a people that pays tribute is washed in the colour of whoever
-stands at the head of its chain (`atlas.overlord`), at about two thirds of the strength, inside its own border, so
-that a realm reads as one block. A chain that comes round on itself is headed by the largest in the
+stands at the head of its chain (`atlas.overlord`), at about two thirds of the strength, so
+that a realm reads as one block. Its border is dotted all round, where that of a people that pays nobody is a line. A chain that comes round on itself is headed by the largest in the
 ring, and an overlord without land still lends its colour. Camps, names and lists keep each
 people's own colour. Pointing at a parcel and a people's card say whom it pays. Past years keep no
 tribute, so they are drawn plain.

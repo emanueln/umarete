@@ -208,9 +208,9 @@ function rose(c,x,y,r,px){c.save();c.translate(x,y);c.lineWidth=max(px*.7,r*.012
 /* Who holds what, as outlines: one for each label, with every line shared by those on both sides. At the shore they reach out into the sea, and the shore cuts them off. */
 function regions(g,label){const {G,terrain}=g,own=label.map((o,c)=>terrain[c]===SEA?-2:o),chains=lines(G,own,-2),push=new Map;
  for(let c=0;c<G.N;c++)for(let i=0;i<G.sides;i++){const k=G.name(G.corner(c,i));let p=push.get(k);if(!p)push.set(k,p=[0,0,0]);if(terrain[c]!==SEA){p[0]+=G.X[c];p[1]+=G.Y[c];p[2]++}}
- const borders=new Path2D;for(const c of chains){const wet=c.l===-2||c.r===-2,at=q=>{const [x,y]=q.p,s=push.get(q.k);if(!s||!s[2])return q.p;const dx=x-s[0]/s[2],dy=y-s[1]/s[2],d=hypot(dx,dy);return d<.1?q.p:[x+dx/d*.42,y+dy/d*.42]},touches=q=>q.e.some(e=>e.l===-2||e.r===-2);
-  c.pts=smooth(c.nodes.map(q=>wet||touches(q)?at(q):q.p),c.closed,g.seed,wet?2:7,wet?0:1);if(!wet)trace(borders,c.pts,c.closed)}
- const shapes=new Map;for(const o of new Set(own))if(o!==-2&&o!==-1)shapes.set(o,outline(chains,o));return {shapes,borders}}
+ const borders=new Path2D,between=[];for(const c of chains){const wet=c.l===-2||c.r===-2,at=q=>{const [x,y]=q.p,s=push.get(q.k);if(!s||!s[2])return q.p;const dx=x-s[0]/s[2],dy=y-s[1]/s[2],d=hypot(dx,dy);return d<.1?q.p:[x+dx/d*.42,y+dy/d*.42]},touches=q=>q.e.some(e=>e.l===-2||e.r===-2);
+  c.pts=smooth(c.nodes.map(q=>wet||touches(q)?at(q):q.p),c.closed,g.seed,wet?2:7,wet?0:1);if(!wet){trace(borders,c.pts,c.closed);between.push(c)}}
+ const shapes=new Map;for(const o of new Set(own))if(o!==-2&&o!==-1)shapes.set(o,outline(chains,o));return {shapes,borders,between}}
 
 const godsOf=(v,t)=>v.faiths&&t.gods?.length?t.gods:null;
 /* The god a people worships most, and the one to stripe it with. */
@@ -242,7 +242,9 @@ function layColour(st,v,o,show){const {W,H,k,ox,oy,g,px,T,s}=st,{G}=g,u=k,L=px>1
  if(show.density)crowds(st,v,c);
  /* a drought bakes the ground */
  if(dry){world();for(let n=0;n<G.N;n++)if(v.drought[n]>.05&&g.terrain[n]!==SEA){const f=c.createRadialGradient(G.X[n],G.Y[n],.1,G.X[n],G.Y[n],.82);f.addColorStop(0,`rgba(176,88,30,${min(.62,v.drought[n]*.85).toFixed(2)})`);f.addColorStop(1,'rgba(176,88,30,0)');c.fillStyle=f;c.fillRect(G.X[n]-.85,G.Y[n]-.85,1.7,1.7)}flat()}
- if(show.politics){world();c.lineJoin=c.lineCap='round';for(const [w,col] of [[max(3.2*px,s*.066),'rgba(248,237,211,.34)'],[max(1.5*px,s*.029),'rgba(51,30,20,.92)']]){c.lineWidth=w/k;c.strokeStyle=col;c.stroke(st.held.borders)}flat()}
+ /* a people that pays another has a dotted border all round, and everyone else a line */
+ if(show.politics){world();c.lineJoin=c.lineCap='round';const line=new Path2D,dots=new Path2D,pays=o=>{const t=T.get(o);return !!t&&overlord(T,t)!==t};for(const b of st.held.between)trace(pays(b.r)||pays(b.l)?dots:line,b.pts,b.closed);
+  const run=(p,w,col,dash=[])=>{c.setLineDash(dash.map(x=>x/k));c.lineWidth=w/k;c.strokeStyle=col;c.stroke(p)};run(st.held.borders,max(3.2*px,s*.066),'rgba(248,237,211,.34)');run(line,max(1.5*px,s*.029),'rgba(51,30,20,.92)');run(dots,max(2.4*px,s*.046),'rgba(51,30,20,.92)',[0,max(5.4*px,s*.105)]);c.setLineDash([]);flat()}
  else for(const r of [show.faiths&&st.faithful,show.tongues&&st.spoken])if(r){world();c.lineJoin=c.lineCap='round';c.lineWidth=max(px,s*.02)/k;c.strokeStyle='rgba(51,30,20,.6)';c.setLineDash([max(4*px,s*.08)/k,max(3*px,s*.06)/k]);c.stroke(r.borders);c.setLineDash([]);flat()}
  c.drawImage(st.sea,0,0)}
 /* What changes from month to month: fields, roads, works, what is held sacred, what lies in the ground and what the land suffers. */
