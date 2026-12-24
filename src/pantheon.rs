@@ -33,6 +33,7 @@ use crate::culture::{self, TABOO};
 use crate::disasters;
 use crate::genes::Trait;
 use crate::levant;
+use crate::maths::Maths;
 use crate::patronage;
 use crate::publicworks;
 use crate::sim::{Sim, SimId, ages};
@@ -75,13 +76,14 @@ const TRADERS: f32 = 0.02;
 const GOES_ALONG: f32 = 0.3;
 
 /// Monthly drift of devotion to gods as they are served, and what counts for that: fresh rites, a priest,
-/// a monument or temple, whoever they are married to, and habit.
+/// a monument or temple, whoever they are married to, and habit; and how much more all of it counts for the more there is.
 const DRIFT: f32 = 0.006;
 const RITES: f32 = 0.35;
 const PRIEST: f32 = 0.25;
 const TEMPLE: f32 = 0.2;
 const HOUSE: f32 = 0.4;
 const HABIT: f32 = 0.3;
+const SATED: f32 = 0.75;
 
 /// Monthly chance that the most devout ask a god for help, in the same order as `THANKS` (in a war, that those who
 /// fought credit the god their leader asked), and the months they wait for rain.
@@ -653,7 +655,11 @@ fn drift(world: &mut World, id: SimId, served: &[(u32, f32)]) {
     let partner = s.partner.map(|p| world.sim(p)).filter(|p| p.alive);
     let priest = specialists::is_priest(s);
     let habit = HABIT * (0.5 + s.t(Trait::Tradition) / 100.0);
-    let calls = |(god, w): (u32, f32)| habit * w + served.iter().find(|g| g.0 == god).map_or(0.0, |g| g.1) + partner.map_or(0.0, |p| HOUSE * share(p, god));
+    let calls = |(god, w): (u32, f32)| {
+        let all = habit * w + served.iter().find(|g| g.0 == god).map_or(0.0, |g| g.1) + partner.map_or(0.0, |p| HOUSE * share(p, god));
+        // A god who has much already gains less by more, so a small one can live on in a house that keeps to it.
+        all.to_the(SATED)
+    };
     let mut all: Vec<(u32, f32)> = gods(s).collect();
     let called: Vec<f32> = all.iter().map(|&g| calls(g)).collect();
     let sum: f32 = called.iter().sum();
@@ -668,10 +674,17 @@ fn drift(world: &mut World, id: SimId, served: &[(u32, f32)]) {
     world.stats.pantheon.outgrown += turned as u32;
 }
 
-/// How far a god is known for one kind of help rather than others, 0 to 1.
-fn fame(world: &World, god: u32, what: usize) -> f32 {
+/// What a god is known for, as parts of one: births are commoner than droughts, so what counts is how much of all the thanks for
+/// each it gets.
+fn renown(world: &World, god: u32) -> [f32; 4] {
     let known = world.faiths[god as usize - 1].known;
-    known[what] / known.iter().sum::<f32>().max(1.0)
+    let mut part = [0.0f32; 4];
+    for (k, x) in part.iter_mut().enumerate() {
+        let all: f32 = world.faiths.iter().filter(|f| f.merged.is_none()).map(|f| f.known[k]).sum();
+        *x = known[k] / all.max(1.0);
+    }
+    let sum: f32 = part.iter().sum();
+    if sum > 0.0 { part.map(|x| x / sum) } else { [0.25; 4] }
 }
 
 /// Whom someone asks for help, after `failed` did nothing: one of their own, or one they know of. Those of neighbours only cross their mind once their
@@ -696,7 +709,7 @@ fn asks(world: &mut World, id: SimId, what: usize, around: &[(u32, f32)], failed
     if let Some(g) = all.iter_mut().find(|g| Some(g.0) == failed) {
         g.1 *= FAILED;
     }
-    all.iter_mut().for_each(|g| g.1 *= 1.0 + FAME * fame(world, g.0, what));
+    all.iter_mut().for_each(|g| g.1 *= 1.0 + FAME * renown(world, g.0)[what]);
     drawn(world, &all)
 }
 
@@ -1005,7 +1018,7 @@ pub(crate) fn month(world: &mut World) {
         }
         let (x, y) = (&world.faiths[a as usize - 1], &world.faiths[b as usize - 1]);
         let parted = [(x, b), (y, a)].into_iter().any(|(f, other)| f.from == Some(other) && world.month < f.founded + QUARREL_LASTS);
-        let like = (1.0 - quarrel(&x.tenets, &y.tenets) / TOO_FAR).max(0.0) * same_use(&x.known, &y.known);
+        let like = (1.0 - quarrel(&x.tenets, &y.tenets) / TOO_FAR).max(0.0) * same_use(&renown(world, a), &renown(world, b));
         let warm = warmth(world, a, b);
         if warm < HOSTILE {
             alike.entry((a, b)).and_modify(|x| *x -= 2.0 * GROW_APART);
@@ -1151,15 +1164,18 @@ fn rename(world: &mut World, from: u32, into: u32) {
 
 // ---- Names ----
 
-/// A faith by its name, with the names of what became one with it, `who` naming a people and `god` telling the whole of its own.
-fn called(world: &World, faith: u32, who: impl Fn(u32) -> String, own: Option<String>) -> String {
+/// Where gods have no names, a faith is that of whoever first held it, `who` naming a people.
+fn plain(world: &World, faith: u32, who: impl Fn(u32) -> String) -> String {
     let Some(f) = faith.checked_sub(1).and_then(|k| world.faiths.get(k as usize)) else { return "no god".into() };
-    // Where gods have no names, a faith is that of whoever first held it.
-    let sisters = || world.faiths.iter().any(|x| x.id != f.id && x.tribe == f.tribe);
-    let mut name = own.unwrap_or_else(|| {
-        let since = if sisters() { format!(" since year {}", f.founded / 12 + 1) } else { String::new() };
-        format!("the faith of the {}{since}", who(f.tribe))
-    });
+    let sisters = world.faiths.iter().any(|x| x.id != f.id && x.tribe == f.tribe);
+    let since = if sisters { format!(" since year {}", f.founded / 12 + 1) } else { String::new() };
+    format!("the faith of the {}{since}", who(f.tribe))
+}
+
+/// A faith by its name, `own` if gods have any, with the names of what became one with it.
+fn called(world: &World, faith: u32, who: impl Fn(u32) -> String, own: Option<String>) -> String {
+    let mut name = own.unwrap_or_else(|| plain(world, faith, &who));
+    let Some(f) = faith.checked_sub(1).and_then(|k| world.faiths.get(k as usize)) else { return name };
     let mut known: Vec<&str> = levant::god(world, faith).into_iter().collect();
     let mut tribes = vec![f.tribe];
     let mut also = Vec::new();
@@ -1187,9 +1203,9 @@ fn called(world: &World, faith: u32, who: impl Fn(u32) -> String, own: Option<St
     name
 }
 
-/// A faith as the chronicle names it.
+/// A faith as the chronicle names it: by its own name, as its people would.
 pub(crate) fn told(world: &World, faith: u32) -> String {
-    called(world, faith, people, levant::told(world, faith))
+    levant::told(world, faith).unwrap_or_else(|| plain(world, faith, people))
 }
 
 /// A faith as the report and the page name it.
@@ -1256,6 +1272,10 @@ impl Year {
     }
 }
 
+fn some(n: u32, one: &str, more: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { more })
+}
+
 /// The report's line.
 pub(crate) fn line(world: &World) -> Option<String> {
     if !on(world) {
@@ -1269,7 +1289,7 @@ pub(crate) fn line(world: &World) -> Option<String> {
     Some(format!(
         "Gods: {:.0}% of the grown-ups worship more than one, {:.1} each on average; people share {:.0}% of their devotion with their own people, and peoples {:.0}% with each other. \
          {} were taken up{from}, {neglect} dropped for neglect, {unanswered} for prayers unanswered, {crowded} for others and {renounced} for good; another came first {} times. \
-         {} prayers were answered and {} were not, with {:.0} food offered. {} cults were merged into others. {} jealous faiths arose, {} of them held by {} people now; \
+         {} prayers were answered and {} were not, with {:.0} food offered. {} into others. {}, {} of them held by {} people now; \
          their chiefs leaned on {by}, others on {against} of their people and on {others} more",
         100.0 * now.several,
         now.gods,
@@ -1280,8 +1300,8 @@ pub(crate) fn line(world: &World) -> Option<String> {
         t.answered,
         t.unanswered,
         t.offered,
-        t.mergers,
-        t.jealous,
+        some(t.mergers, "cult was merged", "cults were merged"),
+        some(t.jealous, "jealous faith arose", "jealous faiths arose"),
         now.jealous,
         now.jealous_people
     ))
@@ -1293,7 +1313,8 @@ pub(crate) fn shares_shown(gods: impl Iterator<Item = (u32, f32)>) -> String {
 }
 
 /// All faiths there have been, for the page, the oldest first. `now` is what it was merged into in the end, if it was, `also` the faiths that
-/// went into it, each as `[faith, tribe that knows it by that name]`, and `known` what share of its thanks were for rain, health, births and wars.
+/// went into it, each as `[faith, tribe that knows it by that name]`, and `known` how far it is
+/// known for rain, health, births and wars, in parts of one.
 pub(crate) fn shown(world: &World) -> String {
     if !on(world) {
         return String::new();
@@ -1303,7 +1324,6 @@ pub(crate) fn shown(world: &World) -> String {
         n
     });
     let all = list(&world.faiths, |f| {
-        let sum = f.known.iter().sum::<f32>().max(1e-6);
         format!(
             "{{\"id\":{},\"name\":{},\"god\":{},\"tribe\":{},\"founded\":{},\"from\":{},\"jealous\":{},\"taboo\":{},\"now\":{},\"merged\":{},\"also\":{},\"known\":{},\"first_of\":{}}}",
             f.id,
@@ -1317,7 +1337,7 @@ pub(crate) fn shown(world: &World) -> String {
             or_null(f.merged.map(|_| now(world, f.id).to_string())),
             or_null(f.merged.map(|m| m.1.to_string())),
             list(&f.also, |(god, tribe)| format!("[{god},{tribe}]")),
-            list(f.known, |x| format!("{:.2}", x / sum)),
+            list(renown(world, f.id), |x| format!("{x:.2}")),
             first.get(&f.id).copied().unwrap_or(0)
         )
     });
@@ -1345,7 +1365,7 @@ mod tests {
             belief::found(&mut w, 0, Default::default(), None);
         }
         for f in &mut w.faiths {
-            (f.taboo, f.tenets, f.jealous, f.known) = (Taboo::BigGame, Default::default(), false, [1.0; 4]);
+            (f.taboo, f.tenets, f.jealous, f.known) = (Taboo::BigGame, Default::default(), false, [20.0; 4]);
         }
         for id in 0..w.sims.len() as SimId {
             let s = w.sim_mut(id);
