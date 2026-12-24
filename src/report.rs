@@ -2066,11 +2066,15 @@ fn print_purses(worlds: &[World]) {
 /// What is dearest and cheapest at the end, next to the usual, and what differs most from one
 /// market to another.
 fn print_wares(worlds: &[World]) {
+    let free = crate::worth::line(worlds);
     if !worlds.iter().any(market::on) {
+        if let Some(line) = free {
+            println!("Prices{}", line.replacen(';', ":", 1));
+        }
         return;
     }
     let sum = |f: &dyn Fn(&market::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.market) as u64).sum::<u64>();
-    println!("Prices: people went without something {} times as it was too dear, and wouldn't make something {} times for what it would fetch", sum(&|t| t.too_dear), sum(&|t| t.not_worth_it));
+    println!("Prices: people went without something {} times as it was too dear, and wouldn't make something {} times for what it would fetch{}", sum(&|t| t.too_dear), sum(&|t| t.not_worth_it), free.unwrap_or_default());
     for w in worlds.iter().filter(|w| market::on(w) && !w.rates.is_empty()) {
         // The mean, the least and the most each goes for, but for what nobody ever trades in.
         let mut all: Vec<(f32, f32, f32, usize)> = (0..market::WARES)
@@ -3447,6 +3451,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if copper {
         write!(out, "{}", crate::copper::CSV_HEAD)?;
     }
+    let free = worlds.iter().any(crate::worth::on);
+    if free {
+        write!(out, "{}", crate::worth::CSV_HEAD)?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3647,6 +3655,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if copper {
                 write!(out, "{}", y.copper.csv())?;
+            }
+            if free {
+                write!(out, "{}", y.worth.csv())?;
             }
             writeln!(out)?;
         }

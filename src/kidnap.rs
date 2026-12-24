@@ -391,7 +391,7 @@ fn whom(world: &World, buyer: SimId) -> String {
 /// Who would buy someone taken from tribe `home`, near enough to whoever has them:
 /// slavers first, then innkeepers, then the richest. Never their own people.
 fn buyer(world: &World, victim: SimId, home: usize, captor: SimId) -> Option<(usize, SimId)> {
-    let (price, from) = (STOLEN_GOODS * bondage::price(world.sim(victim)), world.sim(captor).camp);
+    let (price, from) = (STOLEN_GOODS * bondage::price(world, victim), world.sim(captor).camp);
     let mut best: Option<((u8, f32), usize, SimId)> = None;
     for (b, tribe) in world.tribes.iter().enumerate().filter(|(b, t)| *b != home && t.outcast.is_none()) {
         let custom = bondage::slaving(&tribe.customs) >= BUYS && slavers::tolerated(world, tribe);
@@ -420,7 +420,7 @@ fn buyer(world: &World, victim: SimId, home: usize, captor: SimId) -> Option<(us
 
 /// Someone taken from tribe `home` goes to a buyer elsewhere, who pays for them.
 fn sell(world: &mut World, p: &Party, victim: SimId, home: usize, (b, buyer): (usize, SimId)) {
-    let price = STOLEN_GOODS * bondage::price(world.sim(victim));
+    let price = STOLEN_GOODS * bondage::price(world, victim);
     bondage::capture(world, home, b, victim, buyer);
     let paid = crime::pay(world, buyer, p.leader, price);
     world.stats.kidnap.price += paid;

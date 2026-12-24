@@ -685,14 +685,19 @@ pub(crate) fn wealth(world: &World, id: SimId) -> f32 {
 /// if they are hungry and otherwise puts by.
 pub(crate) fn pay(world: &mut World, from: SimId, to: SimId, sum: f32) -> f32 {
     let coin = guilds::settle(world, from, to, sum);
-    let mut left = sum - coin;
+    coin + pay_food(world, from, to, sum - coin)
+}
+
+/// The same in nothing but food.
+pub(crate) fn pay_food(world: &mut World, from: SimId, to: SimId, sum: f32) -> f32 {
+    let mut left = sum;
     let s = world.sim_mut(from);
     for hoard in [&mut s.store, &mut s.grain] {
         let part = hoard.max(0.0).min(left);
         *hoard -= part;
         left -= part;
     }
-    let food = (sum - coin - left).max(0.0);
+    let food = (sum - left).max(0.0);
     let spare = eat_one(world, to, food);
     let s = world.sim_mut(to);
     if s.patron.is_none() {
@@ -701,7 +706,7 @@ pub(crate) fn pay(world: &mut World, from: SimId, to: SimId, sum: f32) -> f32 {
         // What followers put in a store is their patron's.
         farm::add_grain(s, spare, farm::WILD_SEED);
     }
-    coin + food
+    food
 }
 
 /// Someone who was caught at it, or given away, answers for what they did.

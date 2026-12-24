@@ -37,6 +37,7 @@ use crate::sim::SimId;
 use crate::social;
 use crate::violence::{self, Cause};
 use crate::world::{ChronicleKind, World, people, person};
+use crate::worth;
 use crate::writing;
 
 /// What comes on top of a loan at once, and for each year it stands.
@@ -222,6 +223,13 @@ pub(crate) fn lend(world: &mut World, keeper: SimId, there: &[SimId]) {
         }
         let (grain, store) = brewing::spare(world, keeper);
         let price = coin::at_the_door(world, keeper);
+        // Nobody sells what they would sooner keep for that.
+        let (grain, store) = if worth::on(world) {
+            let sells = worth::house(world, keeper).sells(worth::going(world, keeper).0);
+            (grain.min(sells), store.min((sells - grain).max(0.0)))
+        } else {
+            (grain, store)
+        };
         // Whoever has the coin for it needs no loan.
         let short = wants.min(grain + store) - guilds::purse(world, id) / price;
         let agreed = !interest::on(world) || short < LEAST || social::close_kin(world.sim(id), world.sim(keeper)) || interest::agree(world, keeper, id, short, !hungry);

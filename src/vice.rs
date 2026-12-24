@@ -677,6 +677,9 @@ fn stock(world: &mut World, adults: &[SimId], h: usize) {
     };
     let Some(x) = adults.iter().copied().find(offered) else { return };
     let (seller, price) = (world.sim(x).bond.expect("a slave").holder, bondage::going_rate(world, x));
+    if !bondage::agrees(world, keeper, seller, price) {
+        return;
+    }
     bondage::settle_price(world, keeper, seller, price);
     bondage::pass_to(world, x, 0, 0, keeper);
     world.sim_mut(x).sells_company = true;

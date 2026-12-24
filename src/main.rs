@@ -331,6 +331,10 @@ struct Cli {
     /// Things go for what it takes to make them, and all of them get dearer or cheaper together.
     #[arg(long)]
     no_real_prices: bool,
+    /// Prices have a floor and a ceiling, and a month of food is worth the same to whoever is paid in it, however
+    /// much of it they have.
+    #[arg(long)]
+    no_free_prices: bool,
     /// Innkeepers want the same of everyone they lend to, merchant houses want nothing for waiting,
     /// and nobody lends coin to a neighbour.
     #[arg(long)]
@@ -536,6 +540,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         coin_first: !cli.no_coin_first,
         dear_coin: !cli.no_dear_coin,
         real_prices: !cli.no_real_prices,
+        free_prices: !cli.no_free_prices,
         interest_rates: !cli.no_interest_rates,
         speculation: !cli.no_speculation,
         price_fixing: !cli.no_price_fixing,
@@ -776,13 +781,13 @@ mod tests {
     fn bodies_and_minds_can_be_switched_off() {
         let on = |args: &[&str]| {
             let c = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
-            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming, c.nomads, c.cloth, c.ships, c.distinct, c.civic, c.letters, c.arms, c.sieges, c.piracy, c.companies, c.statecraft, c.reputation, c.density, c.estates, c.coin_first, c.dear_coin, c.real_prices, c.interest_rates, c.speculation, c.price_fixing, c.luxuries, c.domestic_staff, c.patronage, c.risk_capital, c.offmap, c.public_works, c.belonging, c.levant]
+            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming, c.nomads, c.cloth, c.ships, c.distinct, c.civic, c.letters, c.arms, c.sieges, c.piracy, c.companies, c.statecraft, c.reputation, c.density, c.estates, c.coin_first, c.dear_coin, c.real_prices, c.interest_rates, c.speculation, c.price_fixing, c.luxuries, c.domestic_staff, c.patronage, c.risk_capital, c.offmap, c.public_works, c.belonging, c.levant, c.free_prices]
         };
-        assert_eq!(on(&[]), [true; 42]);
-        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming", "--no-nomads", "--no-cloth", "--no-ships", "--no-distinct", "--no-civic", "--no-letters", "--no-arms", "--no-sieges", "--no-piracy", "--no-companies", "--no-statecraft", "--no-reputation", "--no-density", "--no-estates", "--no-coin-first", "--no-dear-coin", "--no-real-prices", "--no-interest-rates", "--no-speculation", "--no-price-fixing", "--no-luxuries", "--no-domestic-staff", "--no-patronage", "--no-risk-capital", "--no-offmap", "--no-public-works", "--no-belonging", "--no-levant"].into_iter().enumerate() {
+        assert_eq!(on(&[]), [true; 43]);
+        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming", "--no-nomads", "--no-cloth", "--no-ships", "--no-distinct", "--no-civic", "--no-letters", "--no-arms", "--no-sieges", "--no-piracy", "--no-companies", "--no-statecraft", "--no-reputation", "--no-density", "--no-estates", "--no-coin-first", "--no-dear-coin", "--no-real-prices", "--no-interest-rates", "--no-speculation", "--no-price-fixing", "--no-luxuries", "--no-domestic-staff", "--no-patronage", "--no-risk-capital", "--no-offmap", "--no-public-works", "--no-belonging", "--no-levant", "--no-free-prices"].into_iter().enumerate() {
             assert_eq!(on(&[flag]), std::array::from_fn(|i| i != k), "{flag}");
         }
-        assert_eq!(on(&["--no-nutrition"]), [true, true, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
+        assert_eq!(on(&["--no-nutrition"]), [true, true, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
     }
 
     #[test]

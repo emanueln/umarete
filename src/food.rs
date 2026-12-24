@@ -798,6 +798,17 @@ fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
     // Smoked and dried food keeps longer, in proportion to the adults of the
     // tribe who know how: people smoke food together.
     let adults: Vec<_> = c.members.iter().map(|&id| world.sim(id)).filter(|s| s.is_adult()).collect();
+    let lost = spoilage(world, &adults, world.tribe.salted);
+    for &id in c.members {
+        let lost = lost * urban::store_loss(world, world.sim(id).camp);
+        pits::kept(world, id, lost * world.sim(id).store.max(0.0));
+        let keeps = 1.0 - lost * pits::spoils(world, id);
+        world.sim_mut(id).store *= keeps;
+    }
+}
+
+/// Share of the food in store that a people with these `adults` loses in a month.
+pub(crate) fn spoilage(world: &World, adults: &[&Sim], salted: bool) -> f32 {
     let share = adults.iter().filter(|s| tech::knows(s.knows, Tech::Smoking)).count() as f32 / adults.len().max(1) as f32;
     let mut lost = world.cfg.spoilage * (1.0 - (1.0 - tech::SMOKED_SPOILAGE) * share);
     if world.cfg.advanced_tech && !world.cfg.pits {
@@ -805,15 +816,10 @@ fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
         let potters = adults.iter().filter(|s| tech::knows(s.knows, Tech::Pottery)).count() as f32 / adults.len().max(1) as f32;
         lost *= 1.0 - tech::POTTERY_SAVES * potters;
     }
-    if world.tribe.salted {
+    if salted {
         lost *= mining::SALTED_SPOILAGE;
     }
-    for &id in c.members {
-        let lost = lost * urban::store_loss(world, world.sim(id).camp);
-        pits::kept(world, id, lost * world.sim(id).store.max(0.0));
-        let keeps = 1.0 - lost * pits::spoils(world, id);
-        world.sim_mut(id).store *= keeps;
-    }
+    lost
 }
 
 #[cfg(test)]

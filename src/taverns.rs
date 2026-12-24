@@ -17,6 +17,7 @@
 //!
 //! Everything here draws from `World::vice_rng`, but for fights.
 
+use crate::guilds;
 use crate::reputation;
 use crate::belief;
 use crate::brewing;
@@ -32,6 +33,7 @@ use crate::tabs;
 use crate::tech::{self, Tech};
 use crate::vice::{self, House, Trade};
 use crate::violence::{self, Cause, Grudge};
+use crate::worth;
 use crate::world::{ChronicleKind, World, people, person};
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -150,7 +152,7 @@ fn serve(world: &mut World, adults: &[SimId], h: usize, there: &[SimId]) {
             continue;
         }
         world.sim_mut(keeper).beer -= MALT;
-        let paid = if pays { crime::pay(world, id, keeper, COSTS) } else { 0.0 };
+        let paid = if pays { pay(world, id, keeper) } else { 0.0 };
         vice::earned(world, h, paid);
         let (feeds, habit) = digestion::beer(world, world.sim(id));
         let s = world.sim_mut(id);
@@ -188,6 +190,27 @@ fn serve(world: &mut World, adults: &[SimId], h: usize, there: &[SimId]) {
                 world.sim_mut(x).grudges.iter_mut().filter(|g| g.against == y).for_each(|g| g.weight *= MADE_UP);
             }
         }
+    }
+}
+
+/// Someone pays for an evening: whatever is worth more to the keeper, and more food where the keeper has plenty of it.
+fn pay(world: &mut World, id: SimId, keeper: SimId) -> f32 {
+    if !worth::on(world) {
+        return crime::pay(world, id, keeper, COSTS);
+    }
+    let table = worth::house(world, keeper);
+    let s = world.sim(id);
+    let has = s.store.max(0.0) + s.grain.max(0.0);
+    match worth::terms(world, &table, keeper, id, COSTS * worth::going(world, keeper).0, has) {
+        Some((food, coin)) => {
+            guilds::settle(world, id, keeper, coin);
+            if food > 0.0 {
+                crime::pay_food(world, id, keeper, food);
+            }
+            worth::paid(world, &table, food, coin);
+            COSTS
+        }
+        None => crime::pay(world, id, keeper, COSTS),
     }
 }
 

@@ -44,6 +44,7 @@ use crate::social;
 use crate::tabs;
 use crate::violence::{self, Cause};
 use crate::world::{ChronicleKind, Tribe, World, people, person};
+use crate::worth;
 use crate::writing;
 use rand::Rng;
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,6 +54,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const USUAL: f32 = 0.2;
 const LEAST: f32 = 0.04;
 const MOST: f32 = 0.6;
+/// What those who can't wait at all want for a year of it before they lend a coin, where no such limits are set.
+const WAITS_FOR: f32 = 0.15;
 /// How much of last month's rate is left in this month's.
 const STICKY: f32 = 0.8;
 /// Coin (or food, where there are no coins) for each head that is lent and wanted anywhere, and how much
@@ -241,7 +244,11 @@ fn hunger(world: &World, id: SimId) -> f32 {
 
 /// The most someone would pay for a loan in a year.
 fn bears(world: &World, id: SimId, seed: bool) -> f32 {
-    USUAL * (BEARS + CANT_WAIT * (1.0 - patience(world.sim(id))) + DESPERATE * hunger(world, id) + if seed { SEED } else { 0.0 })
+    bears_with(world.sim(id), hunger(world, id), seed)
+}
+
+fn bears_with(s: &Sim, hunger: f32, seed: bool) -> f32 {
+    USUAL * (BEARS + CANT_WAIT * (1.0 - patience(s)) + DESPERATE * hunger + if seed { SEED } else { 0.0 })
 }
 
 // ---- The going rate ----
@@ -255,7 +262,12 @@ pub(crate) fn going(world: &World, cell: usize) -> f32 {
 /// What the going rate tends to, by what a coin buys, what there is to lend and is wanted for each head, and how
 /// impatient people are.
 fn tends_to(dear: f32, savings: f32, wants: f32, impatience: f32) -> f32 {
-    (USUAL * dear * ((wants + SOME) / (savings + SOME)).sqrt() * (0.5 + impatience)).clamp(LEAST, MOST)
+    unbounded(dear, savings, wants, impatience).clamp(LEAST, MOST)
+}
+
+/// The same with no limit to it.
+fn unbounded(dear: f32, savings: f32, wants: f32, impatience: f32) -> f32 {
+    USUAL * dear * ((wants + SOME) / (savings + SOME)).sqrt() * (0.5 + impatience)
 }
 
 /// Those who go by one market.
@@ -267,6 +279,8 @@ struct Area {
     people: f32,
     hunger: f32,
     impatience: f32,
+    /// What those want who would pay what a loan costs now.
+    asked: f32,
     coined: bool,
 }
 
@@ -276,6 +290,7 @@ pub(crate) fn markets(world: &mut World) {
         return;
     }
     let mut areas: BTreeMap<usize, Area> = BTreeMap::new();
+    let free = worth::on(world);
     let coined: Vec<bool> = world.tribes.iter().map(|t| guilds::tribe_has_coinage(world, t)).collect();
     for (t, cell, members) in camp::all_camps(world) {
         let market = *world.market_of.get(&cell).unwrap_or(&cell);
@@ -289,8 +304,16 @@ pub(crate) fn markets(world: &mut World) {
             a.food += s.store.max(0.0) + s.grain;
             if s.is_adult() && s.bond.is_none() {
                 a.heads += 1.0;
-                a.savings += patience(s) * (s.coin - KEEPS).max(0.0);
-                a.hunger += s.starvation.clamp(0.0, 1.0);
+                let now = going(world, cell);
+                // Who would sooner wait for less keeps their coin.
+                if !free || now >= WAITS_FOR * (1.0 - patience(s)) {
+                    a.savings += patience(s) * (s.coin - KEEPS).max(0.0);
+                }
+                let hungry = s.starvation.clamp(0.0, 1.0);
+                if now <= bears_with(s, hungry, false) {
+                    a.asked += hungry + WANTS * (1.0 - patience(s));
+                }
+                a.hunger += hungry;
                 a.impatience += 1.0 - patience(s);
             }
         }
@@ -308,7 +331,12 @@ pub(crate) fn markets(world: &mut World) {
         // Where nobody knows coins it is food that is lent.
         let dear = if a.coined { world.prices[&market].coin } else { 1.0 };
         let savings = if a.coined { a.savings } else { LENT_OUT * (a.food - PUT_BY * a.people).max(0.0) };
-        let to = tends_to(dear, savings / heads, hunger + WANTS * impatience, impatience);
+        let to = if worth::on(world) {
+            // Nothing stops it but those who find it too dear, or too little to part with their money for.
+            unbounded(dear, savings / heads, a.asked / heads, impatience)
+        } else {
+            tends_to(dear, savings / heads, hunger + WANTS * impatience, impatience)
+        };
         let rate = STICKY * world.credit.rates.get(&market).copied().unwrap_or(USUAL) + (1.0 - STICKY) * to;
         rates.insert(market, rate);
         if a.coined {

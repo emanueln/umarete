@@ -31,6 +31,7 @@ use crate::sim::SimId;
 use crate::tabs;
 use crate::trade;
 use crate::world::World;
+use crate::worth;
 use crate::writing;
 use std::collections::BTreeMap;
 
@@ -192,6 +193,17 @@ pub(crate) fn worth(world: &World, there: impl Iterator<Item = SimId>) -> f32 {
     (ENOUGH / (coin / heads.max(1) as f32 + A_FEW)).sqrt().clamp(LEAST_WORTH, MOST_WORTH)
 }
 
+/// The same with no limit to it (see `worth`). Nothing where they have so few between them that nobody goes shopping with them:
+/// then they go by what one was worth last.
+pub(crate) fn worth_there(world: &World, there: impl Iterator<Item = SimId>) -> Option<f32> {
+    let (mut coin, mut heads) = (0.0, 0);
+    for s in there.map(|id| world.sim(id)).filter(|s| s.alive) {
+        coin += s.coin;
+        heads += s.is_adult() as u32;
+    }
+    (dear(world) && coin >= trade::SMALL_CHANGE).then(|| (ENOUGH * heads.max(1) as f32 / coin).sqrt())
+}
+
 /// What a month of food costs someone who pays for it in coin at a door or a gate and not at a
 /// market: a coin, unless coins are worth more or less there.
 pub(crate) fn at_the_door(world: &World, id: SimId) -> f32 {
@@ -202,7 +214,7 @@ pub(crate) fn at_the_door(world: &World, id: SimId) -> f32 {
 
 /// What a month of food goes for where someone lives.
 pub(crate) fn price(world: &World, id: SimId) -> f32 {
-    trade::going(world, world.sim(id).camp).grain.max(0.1)
+    trade::going(world, world.sim(id).camp).grain.max(worth::least(world, 0.1))
 }
 
 /// A chief takes what someone owes them in food in coin instead, as far as the other has it,
@@ -212,7 +224,12 @@ pub(crate) fn instead(world: &mut World, from: SimId, chief: SimId, food: f32) -
         return 0.0;
     }
     let c = world.sim(chief);
-    if c.starvation > 0.0 || c.store < CHIEF_KEEPS * writing::need_of_all(world, chief) {
+    if worth::on(world) {
+        // Whatever is worth more to them: the food, or the coin that buys as much here.
+        if c.starvation > 0.0 || worth::wants_food(world, &worth::table(world, chief), chief) {
+            return 0.0;
+        }
+    } else if c.starvation > 0.0 || c.store < CHIEF_KEEPS * writing::need_of_all(world, chief) {
         return 0.0;
     }
     let price = price(world, chief);
@@ -274,6 +291,8 @@ pub(crate) fn bread(world: &mut World) {
             }
             let price = price(world, seller);
             let spare = world.sim(seller).store - NOT_FOR_SALE * food::need(world, seller);
+            // Nor does anyone sell what is worth more to them than it fetches.
+            let spare = if worth::on(world) { spare.min(worth::table(world, seller).sells(worth::going(world, seller).0)) } else { spare };
             let food = wants.min(p.coin / price).min(spare).max(0.0);
             let paid = guilds::settle(world, payer, seller, food * price) / price;
             world.sim_mut(seller).store -= paid;

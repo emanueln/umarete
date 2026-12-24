@@ -63,6 +63,7 @@ pub mod luxury;
 pub mod maths;
 pub mod mercenaries;
 pub mod market;
+pub mod worth;
 pub mod mining;
 pub mod murder;
 pub mod names;

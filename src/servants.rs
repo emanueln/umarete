@@ -38,6 +38,7 @@ use crate::social;
 use crate::statecraft::{self, Regime};
 use crate::violence::{self, Cause};
 use crate::warbands;
+use crate::worth;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 
@@ -391,9 +392,20 @@ fn pay(world: &mut World, master: SimId, id: SimId) {
     }
     let rate = coin::at_the_door(world, id);
     let spare = (world.sim(master).store + world.sim(master).grain - KEEPS).max(0.0);
-    let coin = guilds::pay_coin(world, master, id, WAGE * rate, spare);
+    let table = worth::on(world).then(|| worth::house(world, id));
+    // Whatever is worth more to them comes first.
+    let coin = match &table {
+        Some(table) if worth::wants_food(world, table, id) => guilds::settle(world, master, id, (WAGE - spare).max(0.0) * rate),
+        Some(_) => guilds::settle(world, master, id, WAGE * rate),
+        None => guilds::pay_coin(world, master, id, WAGE * rate, spare),
+    };
     let owed = (WAGE - coin / rate).max(0.0);
-    let food = owed.min(spare);
+    // Whoever has plenty wants more of it for the same work.
+    let asked = table.filter(|_| owed > 0.0).and_then(|t| t.asks(owed * worth::going(world, id).0)).map_or(owed, |more| more.max(owed));
+    let food = asked.min(spare);
+    if let Some(table) = &table {
+        worth::paid(world, table, food, coin);
+    }
     take_food(world, master, food);
     if camp::leader_of(world, id) == id {
         world.sim_mut(id).store += food;
@@ -491,7 +503,7 @@ fn buy(world: &mut World, master: SimId) {
         let spare = bondage::held_by(world, holder).find(|&x| bondage::for_sale(world, x) && world.sim(x).concubine_of.is_none() && world.sim(x).partner.is_none() && !bondage::has_young(world, x) && !indoors(world, x));
         let Some(id) = spare else { continue };
         let price = PREMIUM * bondage::going_rate(world, id);
-        if !bondage::could_buy(world, master, price) || bondage::family(world, id, master) {
+        if !bondage::could_buy(world, master, price) || bondage::family(world, id, master) || !bondage::agrees(world, master, holder, price) {
             continue;
         }
         bondage::settle_price(world, master, holder, price);

@@ -175,7 +175,7 @@ fn buy(world: &mut World, g: usize, a: usize) {
         let here: Vec<SimId> = world.bound.iter().copied().filter(|&id| world.sim(id).tribe == world.tribes[t].id).collect();
         for id in here {
             let Some(holder) = world.sim(id).bond.map(|b| b.holder) else { continue };
-            let price = WHOLESALE * bondage::price(world.sim(id));
+            let price = WHOLESALE * bondage::price(world, id);
             let could = holder != master
                 && price <= world.guilds[g].coffer
                 && bondage::for_sale(world, id)
@@ -314,7 +314,10 @@ fn sell(world: &mut World, g: usize, a: usize) {
         }
         let Some(((house, _), b, buyer)) = best else { continue };
         let price = usual * if house { HOUSE_PRICE } else { MARKUP };
-        let coin = bondage::settle_price(world, buyer, master, price);
+        if !bondage::agrees(world, buyer, master, price) {
+            continue;
+        }
+        let (_, coin) = bondage::settle_price(world, buyer, master, price);
         // What came in coin is the guild's, and whoever holds the food keeps it.
         world.sim_mut(master).coin -= coin;
         world.guilds[g].coffer += coin;

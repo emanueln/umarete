@@ -42,6 +42,7 @@ use crate::skills;
 use crate::specialists;
 use crate::tech::{self, Tech};
 use crate::trade;
+use crate::worth;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use crate::writing;
 use rand::Rng;
@@ -558,10 +559,32 @@ fn sell_at_home(world: &mut World, members: &[SimId], chief: Option<SimId>, sobe
                     && (id == seller || (!market::on(world) || market::would_buy(world, id, s.coin, rate)) && (coined && affords(world, id, coin, 0.0) || spares(world, id, food)))
             };
             let Some(&(_, buyer)) = buyers.iter().find(buys) else { continue };
+            let mut food = food;
+            if worth::on(world) && buyer != seller {
+                if !market::would_sell(world, seller, market::fine(kind), rate) {
+                    continue;
+                }
+                let table = worth::table(world, seller);
+                if !(coined && affords(world, buyer, coin, 0.0)) {
+                    // Someone who has plenty to eat wants more of it than someone who hasn't.
+                    let grain = worth::going(world, seller).0;
+                    let asks = table.asks(food).map(|f| f.max(food / grain));
+                    let gives = food * (market::gives(world, buyer, world.sim(buyer).store) / rate).max(1.0);
+                    let Some(asks) = asks.filter(|&f| spares(world, buyer, f) && worth::table(world, buyer).misses(f) <= gives) else {
+                        worth::turned_down(world);
+                        continue;
+                    };
+                    food = asks;
+                    worth::paid(world, &table, food, 0.0);
+                } else {
+                    worth::paid(world, &table, 0.0, coin);
+                }
+            }
             hand(world, seller, buyer, kind, 1.0);
             if buyer == seller {
                 continue;
             }
+            worth::went_for(world, market::fine(kind), rate);
             // One such thing a month is enough for anyone.
             buyers.retain(|b| b.1 != buyer);
             let paid = if coined && affords(world, buyer, coin, 0.0) {

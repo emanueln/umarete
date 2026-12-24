@@ -35,6 +35,7 @@ use crate::social;
 use crate::specialists;
 use crate::tech::{self, Tech};
 use crate::violence::{self, Cause};
+use crate::worth;
 use crate::world::{ChronicleKind, World, people, person};
 use crate::writing;
 use rand::Rng;
@@ -404,6 +405,7 @@ pub(crate) fn provide_from(world: &mut World, t: usize, host: SimId, own: f32, f
         return (from_store, 0.0);
     }
     let Some((seller, has)) = most_to_spare(world, t, host) else { return (from_store, 0.0) };
+    let has = if worth::on(world) { has.min(worth::table(world, seller).sells(worth::going(world, seller).0)) } else { has };
     let price = coin::price(world, host);
     let coin = guilds::settle(world, host, seller, short.min(has) * price);
     let bought = coin / price;
@@ -609,13 +611,25 @@ fn buy_horses(world: &mut World, t: usize, buyer: SimId, keeper: SimId, n: f32) 
         return;
     }
     // Coin first, and food for what it doesn't cover.
-    let price = coin::price(world, buyer);
-    let coin = guilds::settle(world, buyer, seller, n * PRICE * price);
-    let owed = (n * PRICE - coin / price).max(0.0);
-    let food = if owed > 0.0 { owed.min(spare_at_home(world, buyer).0) } else { 0.0 };
+    let (coin, food, got) = if worth::on(world) {
+        // As many as the breeder lets go for what the buyer has.
+        let (table, spare) = (worth::table(world, seller), spare_at_home(world, buyer).0);
+        let bid = |k: u32| worth::terms(world, &table, seller, buyer, k as f32 * PRICE, spare).map(|t| (k, t));
+        let Some((k, (food, coin))) = (1..=n as u32).rev().find_map(bid) else {
+            return worth::turned_down(world);
+        };
+        guilds::settle(world, buyer, seller, coin);
+        worth::paid(world, &table, food, coin);
+        (coin, food, k as f32)
+    } else {
+        let price = coin::price(world, buyer);
+        let coin = guilds::settle(world, buyer, seller, n * PRICE * price);
+        let owed = (n * PRICE - coin / price).max(0.0);
+        let food = if owed > 0.0 { owed.min(spare_at_home(world, buyer).0) } else { 0.0 };
+        (coin, food, ((coin / price + food) / PRICE).min(n))
+    };
     world.sim_mut(buyer).store -= food;
     world.sim_mut(seller).store += food;
-    let got = ((coin / price + food) / PRICE).min(n);
     if got <= 0.0 {
         return;
     }

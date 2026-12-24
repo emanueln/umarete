@@ -30,6 +30,7 @@ use crate::skills;
 use crate::tech::{self, Tech};
 use crate::tools;
 use crate::urban;
+use crate::worth;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use crate::writing;
 use rand::Rng;
@@ -264,15 +265,29 @@ fn means(world: &World, id: SimId) -> f32 {
     s.store.max(0.0) + s.grain + guilds::purse(world, id)
 }
 
-/// Someone pays another in coin as far as they take it, and the rest in food.
-fn pay(world: &mut World, from: SimId, to: SimId, sum: f32) {
-    let rest = sum - guilds::settle(world, from, to, sum);
+/// Someone pays another in coin as far as they take it, and the rest in food, or with free prices in whichever
+/// is worth more to who is paid. Nothing comes of it if what there is won't do.
+pub(crate) fn pay(world: &mut World, from: SimId, to: SimId, sum: f32) -> bool {
+    let rest = if worth::on(world) {
+        let table = worth::table(world, to);
+        let s = world.sim(from);
+        let Some((food, coin)) = worth::terms(world, &table, to, from, sum, s.store.max(0.0) + s.grain) else {
+            worth::turned_down(world);
+            return false;
+        };
+        guilds::settle(world, from, to, coin);
+        worth::paid(world, &table, food, coin);
+        food
+    } else {
+        sum - guilds::settle(world, from, to, sum)
+    };
     let s = world.sim_mut(from);
     let store = rest.min(s.store.max(0.0));
     s.store -= store;
     let grain = (rest - store).min(s.grain);
     s.grain -= grain;
     world.sim_mut(to).store += store + grain;
+    true
 }
 
 /// A month of living in houses, letting them and planning new ones, in the active tribe.
@@ -388,7 +403,10 @@ fn find_a_roof(world: &mut World, hearths: &BTreeMap<SimId, Vec<SimId>>, members
             hand_over(world, owner, head, &h);
             world.stats.homes.taken += 1;
         } else if means(world, head) >= asks + HIRES * food::need(world, head) {
-            pay(world, head, owner, asks);
+            if !pay(world, head, owner, asks) {
+                left.push(head);
+                continue;
+            }
             hand_over(world, owner, head, &h);
             world.stats.homes.sold += 1;
             world.stats.homes.paid += asks as f64;
@@ -398,7 +416,10 @@ fn find_a_roof(world: &mut World, hearths: &BTreeMap<SimId, Vec<SimId>>, members
                 left.push(head);
                 continue;
             }
-            pay(world, head, owner, rent);
+            if !pay(world, head, owner, rent) {
+                left.push(head);
+                continue;
+            }
             world.stats.homes.let_out += 1;
             world.stats.homes.rent += rent as f64;
         }

@@ -18,17 +18,20 @@
 //! Camps go by the prices of the nearest market, however far, up to `AREA` steps. No rolls are made here.
 //! `--no-real-prices` leaves things as they were.
 
+use crate::brewing;
 use crate::camp;
 use crate::cloth;
 use crate::genes::Trait;
 use crate::herds;
 use crate::luxury;
 use crate::mining::Deposit;
+use crate::nomads;
 use crate::publicworks;
 use crate::sim::SimId;
 use crate::tech::{Artifact, Tech};
 use crate::trade;
 use crate::world::World;
+use crate::worth;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How many kinds of things there are to buy: what people make, wool, beer, plain and dyed cloth,
@@ -40,7 +43,7 @@ pub type Rates = [f32; WARES];
 /// way round, and the share of the way back to the usual it goes by itself.
 const MOVES: f32 = 0.12;
 const FORGETS: f32 = 0.02;
-/// The least and the most anything goes for next to the usual.
+/// The least and the most anything goes for next to the usual, with the old limits.
 const LEAST: f32 = 0.3;
 const MOST: f32 = 4.0;
 /// How far people go by a market's prices, in steps.
@@ -51,8 +54,15 @@ const GIVES: f32 = 1.0;
 const VAIN: f32 = 1.0;
 const RICH: f32 = 1.5;
 const PLENTY: f32 = 20.0;
+/// What it is worth to people to keep what they have more than one of, next to the usual price: a second tool for when the
+/// first breaks, wool to spin and cloth to wear, beer to drink, ore for the smiths, and fine things to show or to melt down.
+const SECOND: f32 = 0.35;
+const TO_SPIN: f32 = 0.3;
+const TO_DRINK: f32 = 0.45;
+pub(crate) const TO_SMELT: f32 = 0.4;
+const TO_SHOW: f32 = 0.4;
 /// What a month's work is worth to someone who has nothing better to do.
-const TOIL: f32 = 0.35;
+pub(crate) const TOIL: f32 = 0.35;
 /// How much prices sway how many learn a craft, and the least and the most they do.
 const FEWER: f32 = 0.5;
 const MORE: f32 = 2.5;
@@ -169,7 +179,8 @@ pub(crate) fn move_prices(world: &mut World, camps: &[(usize, [bool; WARES], [bo
         for (rate, (has, wants)) in now.iter_mut().zip(t).zip(seen).filter(|x| x.1).map(|x| x.0) {
             let pull = (wants - has) / (wants + has).max(1.0);
             *rate = (*rate + forgets * (1.0 - *rate)) * (1.0 + moves * pull);
-            *rate = rate.clamp(LEAST, MOST);
+            // Nothing stops it here but those who no longer sell or buy, unless the old limits are on.
+            *rate = if worth::on(world) { rate.max(worth::NEVER_ZERO) } else { rate.clamp(LEAST, MOST) };
         }
         rates.insert(m, now);
     }
@@ -178,15 +189,51 @@ pub(crate) fn move_prices(world: &mut World, camps: &[(usize, [bool; WARES], [bo
 
 // ---- What people do about it ----
 
+/// The most that whoever pays would give for a thing next to the usual, by how much they care and how rich they are for
+/// all they have to feed. There is no end to it: whoever has four times as much would give up to twice as much.
+pub(crate) fn gives(world: &World, payer: SimId, means: f32) -> f32 {
+    (GIVES + VAIN * world.sim(payer).t(Trait::Ambition).max(0.0) / 100.0) * (1.0 + RICH * (means.max(0.0) / (PLENTY * worth::table(world, payer).mouths())).sqrt())
+}
+
+/// What one of a kind usually goes for, or the lot that people buy at once. Of ore they buy what they can pay for.
+pub(crate) fn usual(world: &World, ware: usize) -> f32 {
+    match ware {
+        WOOL => trade::WOOL * trade::WOOL_PRICE,
+        BEER => brewing::LOT * brewing::PRICE,
+        k if k >= FINE => luxury::price(luxury::Luxury::ALL[k - FINE]),
+        k if k >= ORE => 0.0,
+        k if k >= BEASTS => nomads::price(k - BEASTS, 1.0),
+        k if k >= CLOTH => cloth::price(k > CLOTH),
+        k => trade::price(world, Artifact::ALL[k]),
+    }
+}
+
 /// Whether whoever pays would have a thing at what it goes for, with so much to spend.
 pub(crate) fn would_buy(world: &World, payer: SimId, means: f32, rate: f32) -> bool {
+    if worth::on(world) {
+        return rate <= gives(world, payer, means);
+    }
     rate <= GIVES || rate <= GIVES + VAIN * world.sim(payer).t(Trait::Ambition) / 100.0 + RICH * (means / PLENTY).min(1.0)
 }
 
-/// Whether it pays to make a thing at what it goes for.
-pub(crate) fn pays(world: &World, a: Artifact, rate: f32) -> bool {
+/// Whether someone would part with a thing they have for what it goes for, or sooner keep it. The hungry sell for less.
+pub(crate) fn would_sell(world: &World, owner: SimId, ware: usize, rate: f32) -> bool {
+    let keeps = match ware {
+        WOOL => TO_SPIN,
+        BEER => TO_DRINK,
+        k if k >= FINE => TO_SHOW,
+        k if k >= ORE => TO_SMELT,
+        // They can always eat it, or ride it.
+        k if k >= BEASTS => 1.0 / nomads::over_meat(k - BEASTS),
+        _ => SECOND,
+    };
+    !worth::on(world) || rate >= keeps || rate * worth::table(world, owner).further() >= keeps
+}
+
+/// Whether it pays to make a thing at what it goes for, and what food does.
+pub(crate) fn pays(world: &World, a: Artifact, rate: f32, grain: f32) -> bool {
     // A light thing takes someone a month at most.
-    let trouble = a.food_cost(world) + TOIL * a.work_cost(world).max(1.0);
+    let trouble = a.food_cost(world) * grain + TOIL * a.work_cost(world).max(1.0);
     rate * trade::price(world, a) >= trouble
 }
 
@@ -288,10 +335,39 @@ mod tests {
     }
 
     #[test]
+    fn a_price_rests_where_buyers_or_sellers_leave_off_and_nowhere_else() {
+        // Someone wants salt that is never brought here, and someone else tries to sell beer nobody drinks.
+        let rests = |means: f32| {
+            let (mut w, people) = world();
+            (w.cfg.free_prices, w.cfg.guilds) = (true, true);
+            let (salt, ambition) = (ore(Deposit::Salt), 50.0);
+            for &id in &people[..2] {
+                w.sim_mut(id).traits.set(Trait::Ambition, ambition);
+                (w.sim_mut(id).store, w.sim_mut(id).starvation) = (3.0, 0.0);
+            }
+            let mut last = (0.0, 0.0);
+            for _ in 0..400 {
+                let wants = would_buy(&w, people[0], means, rate(&w, 0, salt));
+                let sells = would_sell(&w, people[1], BEER, rate(&w, 0, BEER));
+                let camps = [(0, if sells { only(BEER) } else { NOTHING }, if wants { only(salt) } else { NOTHING }), (5, only(salt), NOTHING)];
+                move_prices(&mut w, &camps);
+                last = (rate(&w, 0, salt), rate(&w, 0, BEER));
+            }
+            (last, gives(&w, people[0], means))
+        };
+        let ((poor, beer), most) = rests(2.0);
+        assert!((poor / most - 1.0).abs() < 2.0 * MOVES, "{poor} {most}");
+        assert!((beer / TO_DRINK - 1.0).abs() < 2.0 * MOVES, "{beer}");
+        // A rich one drives it far above where it used to stop.
+        let ((rich, _), most) = rests(1000.0);
+        assert!(rich > 1.5 * MOST && (rich / most - 1.0).abs() < 2.0 * MOVES, "{rich} {most}");
+    }
+
+    #[test]
     fn nobody_makes_what_does_not_pay_and_dear_wares_draw_people_to_a_craft() {
         let (mut w, people) = world();
         let a = Artifact::Bow;
-        assert!(pays(&w, a, 1.0) && !pays(&w, a, LEAST));
+        assert!(pays(&w, a, 1.0, 1.0) && !pays(&w, a, LEAST, 1.0));
         let craft = cloth::craft(&w, a);
         assert_eq!(drawn_to(&w, &people, craft), 1.0);
         let mut now = [1.0; WARES];

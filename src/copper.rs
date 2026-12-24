@@ -28,6 +28,7 @@ use crate::offmap::{self, Hold};
 use crate::sim::SimId;
 use crate::tech::{self, Tech};
 use crate::trade;
+use crate::worth;
 use crate::world::{ChronicleKind, World, people};
 use rand::Rng;
 use std::collections::{BTreeMap, BTreeSet};
@@ -237,9 +238,10 @@ pub(crate) fn sell(world: &mut World, t: usize, cell: usize, members: &[SimId], 
         hear(world, id, Demand { wanted, paid: top });
         return none;
     }
-    let usual = mining::price(Deposit::Copper);
+    // The least they take: what it usually goes for, or with free prices what they would sooner keep it than sell it for.
+    let usual = mining::price(Deposit::Copper) * if worth::on(world) { market::TO_SMELT } else { 1.0 };
     let before = world.copper.word.get(&id).map_or(0.0, |w| ASKS_MORE * w.paid);
-    let first = (usual * market::rate(world, cell, market::ore(Deposit::Copper))).max(before).max(usual);
+    let first = (mining::price(Deposit::Copper) * market::rate(world, cell, market::ore(Deposit::Copper))).max(before).max(usual);
     let asks = (0..HAGGLES).map(|step| first + (usual - first) * step as f32 / (HAGGLES - 1) as f32);
     let Some(each) = asks.into_iter().find(|&a| a <= top) else { return none };
 
@@ -263,8 +265,17 @@ pub(crate) fn sell(world: &mut World, t: usize, cell: usize, members: &[SimId], 
     }
     let coin = left.min(hold.purse);
     left -= coin;
-    let more = (left / hold.dear).min(hold.grain - food);
-    (food, left) = (food + more, left - more * hold.dear);
+    if worth::on(world) {
+        // They take food for the rest only as far as it is worth anything to them, and sell less copper for it.
+        let table = worth::table(world, seller).with(food);
+        let due = left / hold.dear;
+        let more = table.asks(due).map_or(hold.grain - food, |asks| asks.max(due)).min(hold.grain - food).max(0.0);
+        (food, left) = (food + more, left - more.min(table.gains(more)) * hold.dear);
+        left = if left < 1e-3 * has * each { 0.0 } else { left };
+    } else {
+        let more = (left / hold.dear).min(hold.grain - food);
+        (food, left) = (food + more, left - more * hold.dear);
+    }
 
     let worth = has * each - left;
     let amount = (worth / each).min(has);
@@ -273,6 +284,7 @@ pub(crate) fn sell(world: &mut World, t: usize, cell: usize, members: &[SimId], 
     }
     (hold.purse, hold.grain, hold.tin, hold.room) = (hold.purse - coin, hold.grain - food, hold.tin - got_tin, hold.room - amount);
     world.tribes[t].resources[SN] += got_tin;
+    worth::note(world, seller, food, coin);
     if coin > 0.0 {
         let coined = guilds::tribe_has_coinage(world, &world.tribes[t]);
         offmap::pay(world, t, seller, coin, coined);
@@ -322,7 +334,7 @@ pub(crate) fn load(world: &mut World, t: usize, cell: usize, camp: &[SimId], sta
         return none;
     }
     let Some(seller) = trade::treasurer(world, &world.tribes[t], camp) else { return none };
-    let each = mining::price(Deposit::Copper) * market::rate(world, cell, market::ore(Deposit::Copper)).max(1.0);
+    let each = mining::price(Deposit::Copper) * market::rate(world, cell, market::ore(Deposit::Copper)).max(if worth::on(world) { market::TO_SMELT } else { 1.0 });
     let dear = offmap::dear(turmoil) / offmap::MARKUP;
     // With more than this on board they would make less in all.
     let best = GLUT * ((abroad(0.0, dear) / each).sqrt() - 1.0);

@@ -48,6 +48,7 @@ use crate::trade;
 use crate::urban::{self, Tier};
 use crate::violence::{self, Cause};
 use crate::warbands;
+use crate::worth;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use crate::writing;
 use rand::Rng;
@@ -307,13 +308,13 @@ fn mint(world: &mut World, adults: &[SimId]) {
         // Where metal comes out of the ground, there are no coins without it.
         let spare = |world: &World, id: SimId| {
             let store = world.sim(id).store;
-            if store < MINT_LEAST { 0.0 } else { (store - RESERVE * writing::need_of_all(world, id)).max(0.0) }
+            if store < MINT_LEAST || !strikes(world, id) { 0.0 } else { (store - RESERVE * writing::need_of_all(world, id)).max(0.0) }
         };
         return mining::mint(world, adults, MOST_HOARD, spare);
     }
     for &id in adults {
         let s = world.sim(id);
-        if s.store < MINT_LEAST || s.coin >= MOST_HOARD || s.starvation > 0.0 || s.is_bound(world.month) {
+        if s.store < MINT_LEAST || s.coin >= MOST_HOARD || s.starvation > 0.0 || s.is_bound(world.month) || !strikes(world, id) {
             continue;
         }
         let spare = s.store - RESERVE * writing::need_of_all(world, id);
@@ -326,6 +327,11 @@ fn mint(world: &mut World, adults: &[SimId]) {
         s.coin += food;
         world.stats.guilds.coin_minted += food;
     }
+}
+
+/// Whether someone would sooner have a coin than the month of food that goes into it.
+fn strikes(world: &World, id: SimId) -> bool {
+    !worth::on(world) || worth::table(world, id).further() < worth::going(world, id).1
 }
 
 /// An employer who has coin enough gives a specialist who has been fed some of it.
@@ -860,14 +866,28 @@ pub fn wage(world: &mut World, payer: SimId, builder: SimId, wage: f32) -> (f32,
     if !on(world) {
         return (wage, 0.0);
     }
-    let coin = if world.sim(builder).starvation <= 0.0 { settle(world, payer, builder, wage) } else { 0.0 };
+    let coin = if worth::on(world) {
+        // Whichever is worth more to them, at what food goes for.
+        let table = worth::table(world, builder);
+        let each = trade::going(world, world.sim(builder).camp).grain.max(worth::NEVER_ZERO);
+        let coin = if worth::wants_food(world, &table, builder) { 0.0 } else { settle(world, payer, builder, wage * each) };
+        dues(world, builder, coin);
+        worth::paid(world, &table, wage - coin / each, coin);
+        coin / each
+    } else if world.sim(builder).starvation <= 0.0 {
+        settle(world, payer, builder, wage)
+    } else {
+        0.0
+    };
     let mut food = wage - coin;
     if let Some(g) = in_craft_guild(world, builder) {
         let due = DUES * food;
         food -= due;
         world.guilds[g].larder += due;
         world.stats.guilds.guild_dues += due;
-        dues(world, builder, coin);
+        if !worth::on(world) {
+            dues(world, builder, coin);
+        }
     }
     (food, coin)
 }
@@ -1032,7 +1052,8 @@ fn buy_food(world: &mut World, g: usize, cell: usize, wanted: f32) -> f32 {
         return 0.0;
     };
     let spare = world.sim(seller).store - 2.0 * food::need(world, seller);
-    let price = trade::going(world, cell).grain;
+    let price = trade::going(world, cell).grain.max(worth::least(world, 0.0));
+    let spare = if worth::on(world) { spare.min(worth::table(world, seller).sells(worth::going(world, seller).0)) } else { spare };
     if pricefix::cap(world, cell).is_some() {
         return pricefix::guild_buy_food(world, g, seller, cell, wanted, spare, price);
     }
@@ -1221,6 +1242,11 @@ pub(crate) fn reckon(world: &mut World, house: u32, profit: f32, dividend: f32) 
     }
 }
 
+/// The coin that a house reckons a month of food is worth to it (see `worth`).
+fn food_in_coin(world: &World, g: usize) -> f32 {
+    worth::to_house(world, g as u32) / trade::going(world, world.guilds[g].cell).coin.max(worth::NEVER_ZERO)
+}
+
 /// Houses that someone dead owed have it out of what they left. Returns how much that was.
 pub(crate) fn from_estate(world: &mut World, dead: SimId) -> f32 {
     let mut paid = 0.0;
@@ -1230,15 +1256,16 @@ pub(crate) fn from_estate(world: &mut World, dead: SimId) -> f32 {
         }
         let Some(k) = world.guilds[g].loans.iter().position(|l| l.debtor == dead) else { continue };
         let owed = world.guilds[g].loans[k].owed;
+        let each = if worth::on(world) { food_in_coin(world, g) } else { 1.0 };
         let s = world.sim_mut(dead);
         let coin = owed.min(s.coin).max(0.0);
-        let food = (owed - coin).min(s.store).max(0.0);
+        let food = ((owed - coin) / each).min(s.store).max(0.0);
         s.coin -= coin;
         s.store -= food;
         let guild = &mut world.guilds[g];
         guild.coffer += coin;
         guild.larder += food;
-        guild.loans[k].owed -= coin + food;
+        guild.loans[k].owed -= coin + food * each;
         if guild.loans[k].owed <= 1e-3 {
             guild.loans.remove(k);
         }
@@ -1261,12 +1288,14 @@ fn collect_debts(world: &mut World, g: usize) {
         }
         if world.sim(loan.debtor).alive {
             let keeps = 3.0 * food::need(world, loan.debtor);
+            // A house takes food for no more than what it can do with it.
+            let each = if worth::on(world) { food_in_coin(world, g) } else { 1.0 };
             let s = world.sim_mut(loan.debtor);
             let coin = loan.owed.min(s.coin).max(0.0);
-            let food = (loan.owed - coin).min(s.store - keeps).max(0.0);
+            let food = ((loan.owed - coin) / each).min(s.store - keeps).max(0.0);
             s.coin -= coin;
             s.store -= food;
-            loan.owed -= coin + food;
+            loan.owed -= coin + food * each;
             world.guilds[g].coffer += coin;
             world.guilds[g].larder += food;
             world.stats.guilds.coin_traded += coin;

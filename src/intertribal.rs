@@ -1750,7 +1750,7 @@ fn marry_captive(world: &mut World, a: usize, captive: SimId, leader: SimId, par
 /// bondage doesn't, it is what they would fetch.
 fn ransom_price(world: &World, captive: SimId) -> f32 {
     if bondage::is_slave(world.sim(captive)) {
-        return bondage::price(world.sim(captive));
+        return bondage::price(world, captive);
     }
     RANSOM_PER_MONTH * world.sim(captive).bound_until.saturating_sub(world.month) as f32
 }
