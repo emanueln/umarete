@@ -66,6 +66,8 @@ const WORTH_IT: f32 = 1.1;
 const DEAR_LIFE: f32 = 100.0;
 /// Share of their food that someone puts into metal or salt in a month.
 const PART: f32 = 0.1;
+/// How many people someone asks for a kind of metal, those first who have most, before they give up.
+const ASKS: usize = 3;
 /// Measures that a raider carries off at most.
 const CARRIES: f32 = 2.0;
 /// Coin that someone has struck in a month at most, and the part of what that gains them which the chief has.
@@ -99,8 +101,9 @@ pub struct Tally {
     pub for_making: f64,
     /// Copper sold to ships and houses, by chiefs and by others.
     pub abroad: [f64; 2],
-    /// Months that a store was salted.
+    /// Months that a store was salted, and that anyone had one.
     pub salted: u32,
+    pub stores: u32,
 }
 
 /// Where things stand at the end of a year.
@@ -299,6 +302,16 @@ fn lacks(world: &World, id: SimId, kind: Deposit) -> f32 {
     if share >= 1.0 { (room - holds(world.sim(id), kind as usize)).max(0.0) } else { 0.0 }
 }
 
+/// Whether it is any use to ask someone how much more of a kind they would buy: most have nothing to do with metal.
+fn might_want(world: &World, id: SimId, kind: Deposit) -> bool {
+    let harbour = || world.ores.harbours.get(&world.sim(id).tribe).is_some_and(|h| h.0 == id);
+    match kind {
+        Deposit::Salt => world.sim(id).patron.is_none() || trade::keeper(world, id) == id,
+        Deposit::Silver => true,
+        _ => world.ores.wants.contains_key(&id) || kind == Deposit::Copper && (harbour() || luxury::makes_jewelry(world, id)),
+    }
+}
+
 // ---- Buying and selling at home ----
 
 /// Who at each camp has any.
@@ -323,11 +336,11 @@ fn each(world: &World, id: SimId, kind: Deposit) -> f32 {
 /// What is still missing they ask others for.
 pub(crate) fn exchange(world: &mut World, adults: &[SimId]) {
     look_round(world, adults);
+    world.stats.ores.stores += adults.iter().map(|&id| world.sim(id)).filter(|s| s.patron.is_none() && s.store > 0.0).count() as u32;
     // Salt goes where the food is.
-    for &id in adults {
-        let has = holds(world.sim(id), SALT);
-        let keeper = trade::keeper(world, id);
-        if has > 0.0 && keeper != id {
+    for &id in adults.iter().filter(|&&id| world.sim(id).patron.is_some() && holds(world.sim(id), SALT) > 0.0).collect::<Vec<_>>() {
+        let (has, keeper) = (holds(world.sim(id), SALT), trade::keeper(world, id));
+        if keeper != id {
             let n = has.min(lacks(world, keeper, Deposit::Salt));
             add(world, id, SALT, -n);
             add(world, keeper, SALT, n);
@@ -343,33 +356,38 @@ pub(crate) fn exchange(world: &mut World, adults: &[SimId]) {
         let turn = world.month as usize % here.len();
         here.rotate_left(turn);
         let mut short = NO_ORE;
+        // What each of them could spend, looked up once if at all.
         let mut could_pay: BTreeMap<SimId, f32> = BTreeMap::new();
+        let holders = world.ores.holders.get(&camp).cloned().unwrap_or_default();
         for kind in Deposit::ALL {
             let k = kind as usize;
-            let mut sellers: Vec<(f32, SimId)> = here.iter().map(|&id| (spare(world, id, kind), id)).filter(|s| s.0 > PINCH).collect();
+            let mut buyers: Vec<(SimId, f32)> = here.iter().filter(|&&id| might_want(world, id, kind)).map(|&id| (id, lacks(world, id, kind))).filter(|b| b.1 > PINCH).collect();
+            if buyers.is_empty() {
+                continue;
+            }
+            let mut sellers: Vec<(f32, SimId)> = holders.iter().map(|&id| (spare(world, id, kind), id)).filter(|s| s.0 > PINCH).collect();
             sellers.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-            for &buyer in &here {
-                let lacks = lacks(world, buyer, kind);
-                if lacks <= PINCH {
-                    continue;
-                }
+            for (buyer, missing) in &mut buyers {
                 // Metal for something of their own is bought when it is made.
-                let mut to_buy = if matches!(kind, Deposit::Salt | Deposit::Silver) { lacks } else { (lacks - room(world, buyer, k).1).max(0.0) };
-                let mut missing = lacks;
-                for s in sellers.iter_mut().filter(|s| s.0 > PINCH && s.1 != buyer) {
+                let mut to_buy = if matches!(kind, Deposit::Salt | Deposit::Silver) { *missing } else { (*missing - room(world, *buyer, k).1).max(0.0) };
+                for s in sellers.iter_mut().filter(|s| s.0 > PINCH && s.1 != *buyer).take(ASKS) {
                     if to_buy <= PINCH {
                         break;
                     }
-                    let n = buy(world, buyer, s.1, kind, to_buy.min(s.0));
-                    (s.0, to_buy, missing) = (s.0 - n, to_buy - n, missing - n);
-                }
-                // Nobody hears of what someone would have if they had anything to give for it.
-                if missing > PINCH {
-                    let means = *could_pay.entry(buyer).or_insert_with(|| means(world, buyer));
-                    let each = each(world, buyer, kind);
-                    if means >= PINCH * each && market::would_buy(world, buyer, means, each / mining::price(kind)) {
-                        short[k] += missing.min(means / each);
+                    let means = *could_pay.entry(*buyer).or_insert_with(|| means(world, *buyer));
+                    let n = buy(world, (*buyer, means), s.1, kind, to_buy.min(s.0));
+                    if n > 0.0 {
+                        could_pay.remove(buyer);
                     }
+                    (s.0, to_buy, *missing) = (s.0 - n, to_buy - n, *missing - n);
+                }
+            }
+            for (buyer, missing) in buyers.into_iter().filter(|b| b.1 > PINCH) {
+                // Nobody hears of what someone would have if they had anything to give for it.
+                let means = *could_pay.entry(buyer).or_insert_with(|| means(world, buyer));
+                let each = each(world, buyer, kind);
+                if means >= PINCH * each && market::would_buy(world, buyer, means, each / mining::price(kind)) {
+                    short[k] += missing.min(means / each);
                 }
             }
         }
@@ -383,14 +401,13 @@ fn means(world: &World, id: SimId) -> f32 {
     PART * worth::table(world, id).own().max(0.0) + money::means(world, id) * worth::going(world, id).1
 }
 
-/// Someone buys as much of a kind from another as they can pay for, up to so much. Returns how much that was.
-fn buy(world: &mut World, buyer: SimId, seller: SimId, kind: Deposit, most: f32) -> f32 {
+/// Someone buys as much of a kind from another as they can pay for out of their `means`, up to so much. Returns how much that was.
+fn buy(world: &mut World, (buyer, means): (SimId, f32), seller: SimId, kind: Deposit, most: f32) -> f32 {
     let k = kind as usize;
     let mut n = most;
     if !marriage::married(world.sim(buyer), seller) {
         let each = each(world, seller, kind);
         let rate = each / mining::price(kind);
-        let means = means(world, buyer);
         n = n.min(means / each);
         if n <= PINCH || !market::would_buy(world, buyer, means, rate) || !market::would_sell(world, seller, market::ore(kind), rate) || worth::pay(world, buyer, seller, n * each).is_none() {
             return 0.0;
@@ -451,6 +468,10 @@ fn parts(world: &World, Order { user, payer, maker, camp }: Order, artifact: Art
         if left <= 1e-5 {
             continue;
         }
+        let there = world.ores.holders.get(&camp).map_or(&[][..], |h| h);
+        if there.iter().chain(&maker).map(|&id| holds(world.sim(id), k)).sum::<f32>() < left {
+            return None;
+        }
         // Those who can't pay what it goes for needn't ask around.
         let could = || (p.store.max(0.0) + p.grain - artifact.food_cost(world)).max(0.0) + money::means(world, payer) * worth::going(world, payer).1;
         if !has_to {
@@ -459,19 +480,19 @@ fn parts(world: &World, Order { user, payer, maker, camp }: Order, artifact: Art
                 return None;
             }
         }
-        let there = world.ores.holders.get(&camp).map_or(&[][..], |h| h);
-        if there.iter().chain(&maker).map(|&id| holds(world.sim(id), k)).sum::<f32>() < left {
-            return None;
-        }
         let theirs = |id: SimId| !house.contains(&id) && free(world, id) && world.sim(id).tribe == p.tribe;
-        let mut others: Vec<(f32, SimId)> = there.iter().copied().filter(|&id| holds(world.sim(id), k) > 0.0 && theirs(id) && Some(id) != maker).map(|id| (spare(world, id, kind), id)).filter(|x| x.0 > 0.0).collect();
+        let mut others: Vec<(f32, SimId)> = there.iter().copied().map(|id| (holds(world.sim(id), k), id)).filter(|x| x.0 > 0.0 && theirs(x.1) && Some(x.1) != maker).collect();
         others.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        let others = others.into_iter().take(ASKS).map(|(_, id)| (spare(world, id, kind), id));
         let maker = maker.filter(|&m| theirs(m)).map(|m| (holds(world.sim(m), k), m));
         for (has, who) in maker.into_iter().chain(others) {
             let n = left.min(has);
-            if n > 0.0 && left > 1e-5 {
+            if n > 0.0 {
                 parts.push(Part { who, k, n, sum: n * each(world, who, kind) });
                 left -= n;
+            }
+            if left <= 1e-5 {
+                break;
             }
         }
         if left > 1e-5 {
@@ -1041,8 +1062,11 @@ fn worth_of(s: &Sim) -> f32 {
     Deposit::ALL.into_iter().map(|d| holds(s, d as usize) * mining::price(d)).sum()
 }
 
+/// What there is by worth, the shares of some people in it, and that of the richest tenth.
+type Owners = (f32, [f32; 3], f32);
+
 /// What metal and salt there is by worth, and which shares of it chiefs have, those with fields over a mine, smiths and those who feed them, and the richest tenth of the grown-ups.
-fn owners(world: &World) -> (f32, [f32; 3], f32) {
+fn owners(world: &World) -> Owners {
     let chiefs: BTreeSet<SimId> = world.tribes.iter().filter_map(|t| t.chief).collect();
     let over: BTreeSet<usize> = world.land.mines.iter().filter(|m| m.opened.is_some()).map(|m| m.cell).collect();
     let feeds: BTreeSet<SimId> = world.population().filter(|s| specialists::is_smith(s)).flat_map(|s| std::iter::once(s.id).chain(s.retainer_of)).collect();
@@ -1095,7 +1119,7 @@ pub(crate) fn print(worlds: &[World]) {
     let share = |x: f64, of: f64| 100.0 * x / of.max(1e-6);
     let now: Vec<_> = all.iter().map(|w| owners(w)).collect();
     let held: f32 = now.iter().map(|n| n.0).sum();
-    let part = |f: &dyn Fn(&(f32, [f32; 3], f32)) -> f32| 100.0 * now.iter().map(|n| n.0 * f(n)).sum::<f32>() / held.max(worth::NEVER_ZERO);
+    let part = |f: &dyn Fn(&Owners) -> f32| 100.0 * now.iter().map(|n| n.0 * f(n)).sum::<f32>() / held.max(worth::NEVER_ZERO);
     let (chiefs, landed, smiths) = (part(&|n| n.1[0]), part(&|n| n.1[1]), part(&|n| n.1[2]));
     println!(
         "Whose metal and salt: {held:.0} months of food's worth in people's own hands: {chiefs:.0}% chiefs', {landed:.0}% that of others with fields over a mine, {smiths:.0}% that of smiths and those who feed them, {:.0}% everyone else's; the richest tenth have {:.0}%",
@@ -1117,10 +1141,11 @@ pub(crate) fn print(worlds: &[World]) {
     );
     let abroad = sum(&|t| t.abroad.iter().sum());
     println!(
-        "  Neighbours sold each other {:.0} months of food's worth of it, {:.0} for something that was being made; stores were salted for {:.0} months; {abroad:.0} measures of copper went to ships and houses, {:.0}% of it chiefs'",
+        "  Neighbours sold each other {:.0} months of food's worth of it, {:.0} for something that was being made; stores were salted for {:.0} months, {:.0}% of the time there was food in them; {abroad:.0} measures of copper went to ships and houses, {:.0}% of it chiefs'",
         sum(&|t| t.bought),
         sum(&|t| t.for_making),
         sum(&|t| t.salted as f64),
+        share(sum(&|t| t.salted as f64), sum(&|t| t.stores as f64)),
         share(sum(&|t| t.abroad[0]), abroad)
     );
 }
@@ -1411,7 +1436,7 @@ mod tests {
             assert!(w.sims.iter().all(|s| s.purse.ore[k] >= 0.0 && s.purse.ore[k].is_finite()));
             let came = m.mined[k] as f64 + m.scrapped[k] as f64 + o.brought[k];
             let there: f64 = w.sims.iter().map(|s| s.purse.ore[k] as f64).sum::<f64>() + o.used[k] + o.lost[k];
-            assert!((came - there).abs() < 1.0 + 0.02 * came, "{}: {came} came and {there} is accounted for", kind.name());
+            assert!((came - there).abs() < 0.5 + 0.005 * came, "{}: {came} came and {there} is accounted for", kind.name());
         }
     }
 }
