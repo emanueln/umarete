@@ -4,6 +4,7 @@ use crate::interest::{self, Lender};
 use crate::market;
 use crate::coin;
 use crate::pricefix;
+use crate::luxury::{self, Luxury};
 use crate::reputation;
 use crate::speculation;
 use crate::statecraft;
@@ -138,6 +139,10 @@ pub fn print_run(world: &World) {
     print_interest(std::slice::from_ref(world));
     print_speculation(std::slice::from_ref(world));
     print_pricefix(std::slice::from_ref(world));
+    print_luxuries(std::slice::from_ref(world));
+    if let Some(line) = crate::servants::summary(std::slice::from_ref(world)) {
+        println!("{line}");
+    }
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -872,6 +877,9 @@ fn underworld(world: &World) {
             "Beer: {:.0} food was brewed and {:.0} of it sold abroad; chiefs gave {} feasts to {} guests, {} of them in lean years, and asked {} chiefs of friends",
             t.brewed, t.sold, t.feasts, t.guests, t.lean, t.friends
         );
+    }
+    if crate::patronage::on(world) {
+        println!("{}", crate::patronage::line(&s.patronage));
     }
     if crate::tolls::on(world) {
         let t = &s.tolls;
@@ -2161,6 +2169,47 @@ fn print_speculation(worlds: &[World]) {
     );
 }
 
+/// Fine things made, who bought them and for what, and who has any now.
+fn print_luxuries(worlds: &[World]) {
+    if !worlds.iter().any(luxury::on) {
+        return;
+    }
+    let sum = |f: &dyn Fn(&luxury::Tally) -> f64| worlds.iter().map(|w| f(&w.stats.luxury)).sum::<f64>();
+    let each = |f: &dyn Fn(&luxury::Tally) -> u32| worlds.iter().map(|w| f(&w.stats.luxury) as u64).sum::<u64>();
+    let sold = |k: usize| sum(&|t| t.sold[k].iter().sum());
+    let made: Vec<String> = Luxury::ALL.into_iter().map(|k| (k, sum(&|t| t.made[k as usize]))).filter(|x| x.1 >= 0.5).map(|(k, n)| format!("{} {n:.0}", k.name())).collect();
+    if made.is_empty() {
+        println!("Luxuries: none");
+        return;
+    }
+    println!(
+        "Luxuries: {} made; {:.0} sold at home, {:.0} to other camps and {:.0} by merchant houses, for {:.0} coin and {:.0} months of food; bought by chiefs {} times, nobles {}, masters {} and others {}",
+        made.join(", "),
+        sold(0),
+        sold(1),
+        sold(2),
+        sum(&|t| t.coin),
+        sum(&|t| t.food),
+        each(&|t| t.buyers[0]),
+        each(&|t| t.buyers[1]),
+        each(&|t| t.buyers[2]),
+        each(&|t| t.buyers[3])
+    );
+    let now = worlds.iter().map(luxury::now).fold((0, 0.0), |all, n| (all.0 + n.holders, all.1 + n.worth));
+    println!(
+        "  {} caravans with nothing else, {} of them further than they go for other wares, and {:.0} coin made on what houses sold; {:.1} silver and {:.1} copper worked, {:.0} coin melted down, {:.0} things laid in graves; {} people have any now, worth {:.0}",
+        each(&|t| t.caravans),
+        each(&|t| t.far),
+        sum(&|t| t.margin),
+        sum(&|t| t.silver),
+        sum(&|t| t.copper),
+        sum(&|t| t.melted),
+        sum(&|t| t.buried),
+        now.0,
+        now.1
+    );
+}
+
 /// Grain price caps decreed by chiefs in dearths, and what became of them.
 fn print_pricefix(worlds: &[World]) {
     if !worlds.iter().any(pricefix::on) {
@@ -2501,6 +2550,10 @@ pub fn print_comparison(worlds: &[World]) {
     print_interest(worlds);
     print_speculation(worlds);
     print_pricefix(worlds);
+    print_luxuries(worlds);
+    if let Some(line) = crate::servants::summary(worlds) {
+        println!("{line}");
+    }
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -3339,6 +3392,18 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if capped {
         write!(out, ",price_caps,price_decrees,grain_held_back,grain_sly,grain_seized")?;
     }
+    let fine = worlds.iter().any(luxury::on);
+    if fine {
+        write!(out, ",luxuries_made,luxuries_sold,luxury_coin,luxury_holders,luxury_worth")?;
+    }
+    let staffed = worlds.iter().any(crate::servants::on);
+    if staffed {
+        write!(out, ",house_slaves,servants,rulers_slaves,servant_coin")?;
+    }
+    let patrons = worlds.iter().any(crate::patronage::on);
+    if patrons {
+        write!(out, "{}", crate::patronage::CSV_HEAD)?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3518,6 +3583,15 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if capped {
                 write!(out, ",{},{},{:.1},{:.1},{:.1}", y.price_caps, y.price_decrees, y.grain_held_back, y.grain_sly, y.grain_seized)?;
+            }
+            if fine {
+                write!(out, ",{:.0},{:.0},{:.0},{},{:.0}", y.luxury.made, y.luxury.sold, y.luxury.coin, y.luxury.holders, y.luxury.worth)?;
+            }
+            if staffed {
+                write!(out, ",{},{},{},{:.1}", y.domestic.house_slaves, y.domestic.servants, y.domestic.rulers_slaves, y.domestic.coin_paid)?;
+            }
+            if patrons {
+                write!(out, "{}", y.patronage.csv())?;
             }
             writeln!(out)?;
         }

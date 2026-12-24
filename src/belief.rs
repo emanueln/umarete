@@ -1268,6 +1268,25 @@ pub(crate) fn raise(world: &mut World, id: SimId, time: f32, site: Site, tiring:
     time
 }
 
+/// Food given to a monument pays someone to work on it, a month's work for each month
+/// of food, and no more than it still wants.
+pub(crate) fn endow(world: &mut World, tribe: u32, cell: usize, worker: SimId, months: f32) {
+    let Some(stands) = world.land.monument[cell] else { return };
+    let pace = tech::mason_pace(world, worker);
+    let time = months.min((1.0 - stands.progress).max(0.0) * MONUMENT_WORK / pace);
+    if time <= 0.0 {
+        return;
+    }
+    let progress = stands.progress + time * pace / MONUMENT_WORK;
+    let whole = progress >= 1.0 - 1e-4;
+    world.land.monument[cell] = Some(Monument { faith: stands.faith, progress: if whole { 1.0 } else { progress }, raised: stands.raised || whole });
+    world.stats.belief.monument_work += time;
+    if whole && !stands.raised {
+        world.stats.belief.monuments_built += 1;
+        world.chronicle(ChronicleKind::Tribe, 3, tribe, format!("The {} raised a monument on their land", people(tribe)));
+    }
+}
+
 /// How much a tribe's own finished monuments hold it together: 1 for one that
 /// is whole, and a little more for others.
 pub fn strength(world: &World, tribe: &Tribe) -> f32 {

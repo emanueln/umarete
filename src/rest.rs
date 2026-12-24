@@ -404,7 +404,8 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         // Priests and scribes work with neither tools nor arms.
         let clerk = specialists::is_priest(s0) || specialists::is_scribe(s0);
         // Specialists give their trade the time others spend finding food.
-        let free = ((1.0 - w) * s0.working_month()).max(0.0) + specialists::trade_time(s0);
+        // Those who have the chores done for them have the more time.
+        let free = ((1.0 - w) * s0.working_month()).max(0.0) + specialists::trade_time(s0) + crate::servants::spared(world, id);
         // Those who are fed for it need nothing extra put by to work or train.
         let reserve = if smith || fighter || clerk { 0.0 } else { TRAIN_RESERVE };
         let is_farmer = !s0.fields.is_empty() || s0.partner.is_some_and(|p| !world.sim(p).fields.is_empty());
@@ -461,6 +462,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         let free = free - homes::build(world, id, free);
         let free = free - better_farming::build(world, id, free);
         let free = free - cloth::build(world, id, free);
+        let free = free - crate::luxury::build(world, id, free);
         let free = free - ships::build(world, id, free);
         let free = free - civic::build(world, id, free);
         let free = free - sieges::build(world, id, free);

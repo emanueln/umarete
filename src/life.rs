@@ -1,6 +1,7 @@
 //! Deaths, reproduction, mating and aging.
 
 use crate::coin;
+use crate::patronage;
 use crate::density;
 use crate::cloth;
 use crate::better_farming;
@@ -37,6 +38,7 @@ pub fn handle_deaths(world: &mut World) {
         let creditor = writing::creditor(world, id);
         writing::recover(world, id, creditor);
         coin::pay_off(world, id);
+        patronage::bury(world, id);
         let debt = world.sim(id).debt;
         let heir = network_heir(world, id);
         if let Some(heir) = heir {
@@ -54,6 +56,7 @@ pub fn handle_deaths(world: &mut World) {
         homes::inherit(world, id);
         better_farming::inherit(world, id);
         cloth::inherit(world, id);
+        crate::luxury::inherit(world, id);
         // An unborn child dies with its mother.
         if let Some(fetus) = world.sim(id).carrying {
             world.kill(fetus, DeathCause::MotherDied);
@@ -394,6 +397,7 @@ pub fn set_labour(world: &mut World) {
             labour *= crate::kidnap::HELD_LABOUR;
             sits_out = true;
         }
+        labour *= 1.0 - crate::servants::time(world, id);
         let s = world.sim_mut(id);
         s.labour = labour;
         s.sits_out = sits_out;
@@ -498,6 +502,7 @@ pub fn mating_stage(world: &mut World) {
             women.swap_remove(pos);
             marriage::marry(world, man, woman);
             nobility::wed(world, man, woman);
+            patronage::wed(world, man, woman);
             if cowife {
                 world.stats.co_wives += 1;
                 let n = marriage::wife_count(world.sim(man)) as u32;
@@ -550,7 +555,7 @@ pub fn aging_stage(world: &mut World) {
             crate::herds::set_up_house(world, id);
         }
         let sim = world.sim(id);
-        let risk = sim.old_age_risk() * if sim.age >= ages::SENESCENCE { tech::healed(world, tech::healer_near(world, sim), tech::HERBAL_AGEING) } else { 1.0 } * homes::eases_age(sim);
+        let risk = sim.old_age_risk() * if sim.age >= ages::SENESCENCE { tech::healed(world, tech::healer_near(world, sim), tech::HERBAL_AGEING) } else { 1.0 } * homes::eases_age(sim) * crate::servants::eased(world, id);
         if risk > 0.0 && world.rng.gen_bool(risk) {
             world.kill(id, DeathCause::OldAge);
         }

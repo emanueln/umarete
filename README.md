@@ -191,6 +191,10 @@ cargo run --release -- --no-slavers --no-tolls --no-mercenaries --no-embezzlemen
 # No beer: no taverns or credit from their keepers, and no feasts (also off with --no-advanced-tech)
 cargo run --release -- --no-brewing
 
+# The well-off give no private feasts, buy no horses for show, give nothing to temples or
+# scribes, pay no bride price or dowry and bury nothing with their dead
+cargo run --release -- --no-patronage
+
 # As warm in the north as in the south, and everybody made for it alike
 cargo run --release -- --no-climate
 
@@ -291,6 +295,12 @@ cargo run --release -- --no-speculation
 
 # Chiefs never fix the price of grain at their markets
 cargo run --release -- --no-price-fixing
+
+# No jewelry, amber, furs, incense, spices, fine wine or glass for the rich to spend their coin on
+cargo run --release -- --no-luxuries
+
+# Nobody keeps house slaves or hires servants, and the great hold no more slaves than anyone else
+cargo run --release -- --no-domestic-staff
 
 # The land stays as empty as it used to: old sicknesses never get milder and fields take up more room
 cargo run --release -- --no-density

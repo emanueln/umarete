@@ -4727,7 +4727,7 @@ The live view tells what a coin buys at each market, and the report where it buy
 ### What each kind of thing goes for
 
 With `Config::real_prices` each kind of thing has a price of its own at each market (`market`): what people make,
-wool, beer, plain and dyed cloth, each kind of animal, and ore and salt. It is a rate on what the thing usually
+wool, beer, plain and dyed cloth, each kind of animal, ore and salt, and fine things. It is a rate on what the thing usually
 costs, which is what it takes to make (`trade::price` and its like). Camps go by the prices of the nearest market
 within 4 steps, and by the usual ones where there is none.
 
@@ -5064,6 +5064,60 @@ without.
 The report adds a `Hoards:` line, `--csv` adds `hoards,hoarded,grain_bought,grain_sold,grain_riots`,
 and the live view shows hoarded grain on parcels and merchant houses. `--no-speculation`
 turns it off.
+
+### Luxuries
+
+Fine things that nobody needs, for the great and the rich to spend their coin on (`luxury.rs`, `Config::luxuries`,
+rolls on `World::luxury_rng`: where each is found, and who goes looking for some in a month).
+
+| Ware | Worth (food) | Months of work | Found | Takes to know | Used up in |
+|---|---|---|---|---|---|
+| Jewelry | 6 | 1.5 | anywhere with silver, copper or coin to melt | copperworking | 25 years |
+| Amber | 4.5 | 1.5 | 2 stretches of coast | cordage | 20 years |
+| Incense | 4 | 1.3 | 2 parts of the desert | fire | 8 months |
+| Spices | 3.5 | 1.2 | 2 parts of the hills | herbalism | 8 months |
+| Glass | 3 | 1.1 | anywhere with a kiln and wood | kilns (pottery without civic works) | 5 years |
+| Furs | 2.5 | 0.9 | 3 forests | sewing | 5 years |
+| Fine wine | 2 | 0.7 | 3 parts of the plains and hills | pottery and cultivation | 4 months |
+
+Places are for a map of the usual size, at least one of each, and take in all fitting parcels within 2 steps of a
+random heart. Where there is no such ground on a map there is none of the ware, and on plain squares only
+jewelry and glass.
+
+- **Making.** In each camp the best hands (crafting 0.3 or more, one for every 40 of them and each ware) give 40% of
+  their free time to what pays best for the work, if it fetches at least 1 for a month of it, and stop once
+  they have 3 lying about. A piece of jewelry takes 0.1 silver, or 0.5 copper beyond what the smiths want. Without
+  either a jeweler melts down 0.8 of their own coin, but only where a coin buys no more than 0.7 of the usual, so
+  this ends by itself as coins get scarce. Peoples who work copper dig and buy some silver for it.
+- **Wanting.** `standing × (0.4 + 1.2 × ambition) × (1 - 0.5 × (1 - hierarchy) - 0.4 × taboo)`, by someone's own
+  views. Standing is 1 for a chief, 0.8 for a noble, 0.7 for the master of a guild, 0.4 for a priest,
+  `coin / (coin + 6)` or half their rank, whichever is most. That times 2 to 4 is how many of a ware they would
+  have. The devout want more incense, and those whose faith forbids drink no wine.
+- **Paying.** Whoever wants it pays out of their own purse, 30% to 70% of what is in it at most, or as a camp's keeper with
+  food to spare. With `real_prices` they do without what is too dear, as with other things.
+- **Showing.** Each month of food that someone's things are worth adds 0.006 to their standing a month. Whoever goes
+  hungry or comes down in the world sells theirs. The dead leave them to an heir, but for up to half, which goes into
+  the grave among those who honour their dead.
+- **Trading.** They have rates at each market like all other wares and weigh a tenth of what others of their worth
+  do. Merchant houses may take nothing but these on a journey, up to 3 of each for one buyer, and go up to 4 steps
+  further for them than for anything else.
+
+**What it does.** On 3 small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --no-tech-eras
+--years 250`, seeds 1 to 3) people made 5,364: 2,087 lots of spices, 955 of incense, 878 of jewelry, 766 furs and
+678 of amber. No wine or glass was made there. 921 were sold at home, 3,581 to other camps and 193 by houses, for 11,422 coin
+and 9,320 months of food. Chiefs bought 2,133 times, masters 517, nobles 107 and others 1,938. Houses sent 203
+caravans with nothing else, 8 of them further than they would otherwise go, and made 1,039 coin on them. That is a small
+part of the 11,747 journeys they made: most fine things pass from camp to camp by barter. 39 silver went into rings
+and 391 coin was melted down.
+
+Coin does get scarcer: 511, 153 and 397 about on average after year 83, against 752, 586 and 355 without luxuries. The
+people of the same years were 647, 717 and 657 against 1,049, 797 and 549, and hunger 7.2%, 8.1% and 8.6% against 7.7%,
+7.6% and 6.4%. Three worlds that part ways from the first month can't tell whether luxuries cost lives. A pair of
+full-size worlds of 400 years did not finish in the time set for it, so what houses make of the longer distances
+there is not measured.
+
+The report adds a `Luxuries:` line, `--csv` adds `luxuries_made,luxuries_sold,luxury_coin,luxury_holders,luxury_worth`,
+and the live view shows what each people has and what its land and each parcel is known for. `--no-luxuries` turns it off.
 
 ### Slavers
 
@@ -5536,6 +5590,100 @@ with recruits, loot, deaths and settlements.
 The report lists each band with its size, hideout parcel, takings, ambushes,
 tolls and any boss sheltering it, and sums up banditry over the run. `--csv`
 adds `bandit_bands` and `bandits_pop` for every year, 0 with bandits off.
+
+## Domestic staff
+
+`servants` (`--no-domestic-staff`) lets wealth buy more than food in store. Nothing in it says
+what that does to a people.
+
+**How many someone may hold.** Buyers still stop at 8 slaves and at what standing and custom
+allow in concubines (4 at most), unless they are great. Each of these adds to the 8: a chief
++4, a king or queen +8 more, a noble +4, the master of a guild +2, rank up to +4, a great house
++4, and each 4 months of food put by beyond 8 (grain and coin counted) +1, up to +12. Nobody
+buys beyond 40, and a quarter of what is added goes to concubines, up to 12. Those taken in
+war, born to it or inherited were never capped, and still aren't. Buyers are ranked by store
+and coin together. Beyond the 8th slave, coin answers for the keep of the rest, though the
+store must still cover the price. A great household with room also buys, at 1.25 times the
+usual price, from a household in the tribe that owns two or more and has under half as much.
+
+**Who serves.** A household with 8 months of food put by (4 for a chief, noble or guild master)
+has places for one and one more for every two it is raised by, up to 16. Half of those it owns,
+at most, the weakest first, are taken indoors: they give the house half their month, work no
+fields, walls or mines, cost 0.1 food a month to clothe and run 0.6 times as often. The poor
+(under 2 months put by) and landless are taken on for 0.5 food a month, in coin where coin is
+taken and food for the rest, if that beats the quarter of their foraging they give up or they
+are hungry. They follow the master as clients. A house hires only with a year's wages to
+spare, and one whose means run below two months of them may let someone go. A month unpaid is
+a grudge (`Cause::Unpaid`), and after two they walk out. Whoever has 12 months put by leaves.
+
+**What it buys.** With three on the staff a household is as well looked after as it gets: a
+fifth less danger from sickness, 15% less from old age, and 0.15 of a month more free time for
+each grown member. The master has 0.05 prestige a month for each, up to 10.
+
+**Measured.** Small worlds (6 across, 32 km, both founding tribes farming, 250 years, seeds 3
+to 14): the mean population over the last century was 766 with staff and 642 without, but
+single seeds ran from half to four times, either way round, so no direction can be claimed.
+The largest household had 6 to 11, and the most slaves anyone owned was 2 to 28.
+
+Two full-size worlds (seeds 1 and 2, 400 years, neither past the Neolithic, so all wages were
+food): at most 81 and 79 house slaves and 68 and 350 servants at once; 10,389 and 30,410 hired,
+paid 71,684 and 276,090 months of food; 594 and 1,884 walked out unpaid and 3,662 and 10,991
+set up for themselves. A chief or priest owned 72 and 70 slaves at most.
+
+With coin from the start (`--no-tech-eras`, small worlds, seeds 3 and 5, 600 years): 42,438 and
+60,116 coin went from masters to servants, beside 99,473 and 115,858 months of food. About one
+servant-month in seventy went unpaid. 992 and 936 walked out, 7,119 and 7,162 left with enough
+put by. Churn is high: a servant stays about a year and a half.
+
+## Private patronage
+
+What people have beyond four months of food for those who eat from their store, coin
+included where their people take it (at the going price of food), some of them spend.
+Nobody is told to; how often and how much goes by wealth, nature and custom. All draws
+are from `World::patronage_rng`, between tribes, and coin moves from hand to hand
+unless it is buried.
+
+- **Private feasts.** A noble, guild or house master, smith or anyone very rich (15 or
+  more to spare), never the chief, may feast 6 to 20 neighbours within reach, once a
+  year at most, sooner if ambitious and open-handed. Each guest takes 0.2 months of
+  food, from the host's store or bought with coin from whoever at camp has most, and a
+  little beer where someone brews it and the host's faith lets them. The host gains
+  prestige, guests lose some grievance, and now and then one who follows nobody takes to
+  them. When the grown-ups' hunger averages 0.25 or more only the proud feast, and the
+  hungry hold it against them. An ambitious host who now stands above their chief
+  earns a grudge from the chief.
+- **Stables.** Chiefs and nobles who can ride like up to 18 (chief of a chiefdom), 12
+  or 8 horses, as far as they can afford it. They buy from households with horses to
+  spare, at home or in a friendly neighbouring tribe, at 4 months of food a head, coin
+  first. A stable brings prestige each month and is not eaten down like a surplus herd,
+  its horses carry followers into battle, and a breeder who has sold lately keeps more.
+- **Gifts.** The generous and devout give up to 4 months of food's worth to a monument
+  (which pays a labourer to work on it), a priest, an order of scribes or a library's
+  scribe. It brings prestige and a good name, and soothes the faithful.
+- **Weddings.** A man who stands well above his bride, or lives where a man has one
+  wife, is brought a portion by her family; elsewhere his family pays hers. A quarter
+  of the family's purse, more from the open-handed, and only in coin.
+- **Burials.** The kin of the well-off put coin and food in the grave, more where the
+  ancestors matter. The coin is gone for good; what went to heirs before is less.
+
+Measured, one seed each, 400 years (single runs: they show the sizes of things, not
+what patronage does to a world, since the two histories part early):
+
+| World | Feasts (guests, famine) | Horses bought (great stables) | Gifts, coin + food | Bride prices, dowries, coin | Burials (lavish), coin + food |
+| --- | --- | --- | --- | --- | --- |
+| Small, `--no-tech-eras`, seed 1 | 1,088 (20,123, 3) | 809 (2) | 2,471: 4,165 + 2,111 | 1,969, 189, 4,526 | 744 (20), 309 + 462 |
+| Full, seed 3 | 3,517 (62,415, 0) | 4,811 (53) | 10,547: 0 + 30,167 | none | 3,610 (0), 0 + 6,562 |
+
+The small world minted 1,415 coin and had 939 going round at the end, so the same coin
+was paid over many times; 309 of it went into graves. The full world had not found
+coin by year 400, so everything was paid in food. Neither had brewed any beer by then.
+Famine feasts are rare, and 28 chiefs in the small world (19 in the full one) were
+outshone. The report prints a `Patronage:` line, the CSV adds seven columns
+(`private_feasts`, `horses_bought`, `stabled_horses`, `gifts`, `gift_coin`,
+`wedding_coin`, `grave_coin`), and the live view a `Show` row for a tribe. The
+chronicle tells of a kind of deed at most once in twenty years for each people, apart
+from first ones and great stables. `--no-patronage` turns it all off, leaving
+fingerprints, reports and CSV as they were without it.
 
 ## Chronicle
 

@@ -18,6 +18,8 @@ use crate::ships;
 use crate::cloth;
 use crate::coin;
 use crate::pricefix;
+use crate::luxury;
+use crate::patronage;
 use crate::nomads;
 use crate::better_farming;
 use crate::earthworks;
@@ -30,7 +32,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{affairs, ancestors, avengers, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, interest, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{affairs, ancestors, avengers, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, interest, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, servants, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -86,7 +88,10 @@ const AFFAIRS_STREAM: u64 = 0x5eed_1a5e;
 const IMITATION_STREAM: u64 = 0x5eed_c0b1;
 const PHYSIQUE_STREAM: u64 = 0x5eed_b0d7;
 const DIGESTION_STREAM: u64 = 0x5eed_9a57;
+const PATRONAGE_STREAM: u64 = 0x5eed_9a7e;
 const PRICEFIX_STREAM: u64 = 0x5eed_c495;
+const LUXURY_STREAM: u64 = 0x5eed_6e35;
+const SERVANTS_STREAM: u64 = 0x5eed_5e7f;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -247,6 +252,9 @@ pub struct Config {
     /// Whether people brew beer and drink it in taverns (see `taverns`). Comes to
     /// nothing without advanced techniques.
     pub brewing: bool,
+    /// The well-off spend what they have on feasts, horses, gifts, weddings and the
+    /// dead (see `patronage`).
+    pub patronage: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
     /// south, and people are made for one or the other (see `climate`).
     pub climate: bool,
@@ -343,6 +351,9 @@ pub struct Config {
     /// Whether merchant houses and rich people buy grain when it is cheap to sell it when it is
     /// dear, and whether the hungry hold it against them (see `speculation`). Needs guilds.
     pub speculation: bool,
+    /// The great hold more slaves and concubines, the well off take slaves into the
+    /// house and hire the poor as servants (see `servants`).
+    pub domestic_staff: bool,
     /// Whether the land gets about as full as it was in every age: old sicknesses grow milder, fewer small
     /// children die, and fields take up less room and bring in more (see `density`).
     pub density: bool,
@@ -351,6 +362,8 @@ pub struct Config {
     pub feud_parties: bool,
     /// Whether chiefs may fix the price of grain at their markets in a famine (see `pricefix`).
     pub price_fixing: bool,
+    /// Whether people make fine things that nobody needs, and the great and the rich buy them for show (see `luxury`).
+    pub luxuries: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -546,6 +559,7 @@ impl Config {
             mercenaries: false,
             embezzlement: false,
             brewing: false,
+            patronage: false,
             climate: false,
             physique: false,
             dietary_genes: false,
@@ -582,6 +596,8 @@ impl Config {
             density: false,
             feud_parties: false,
             price_fixing: false,
+            luxuries: false,
+            domestic_staff: false,
         }
     }
 }
@@ -606,7 +622,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, ..self }
     }
 }
 
@@ -677,6 +693,7 @@ impl Default for Config {
             mercenaries: true,
             embezzlement: true,
             brewing: true,
+            patronage: true,
             climate: true,
             physique: true,
             dietary_genes: true,
@@ -713,6 +730,8 @@ impl Default for Config {
             density: true,
             feud_parties: true,
             price_fixing: true,
+            luxuries: true,
+            domestic_staff: true,
         }
     }
 }
@@ -811,6 +830,8 @@ pub struct YearSnapshot {
     pub grain_bought: f32,
     pub grain_sold: f32,
     pub grain_riots: u32,
+    /// Domestic staff (see `servants`).
+    pub domestic: servants::Counts,
     pub tribes: usize,
     pub food_store: f32,
     /// Policy of the largest tribe.
@@ -1090,10 +1111,14 @@ pub struct YearSnapshot {
     pub sieges: sieges::Stock,
     /// Active grain price caps now, decrees so far, and grain held back, sold on the sly or seized (see `pricefix`).
     pub price_caps: u32,
+    /// What the well-off had spent by this year, and the horses they keep (see `patronage`).
+    pub patronage: patronage::Year,
     pub price_decrees: u32,
     pub grain_held_back: f32,
     pub grain_sly: f32,
     pub grain_seized: f32,
+    /// Fine things made and sold so far, the coin paid for them, and who has any now (see `luxury`).
+    pub luxury: luxury::Stock,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1326,13 +1351,16 @@ pub struct Stats {
     pub court: court::Tally,
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
+    pub patronage: patronage::Tally,
     pub climate: climate::Tally,
     pub reputation: reputation::Tally,
     pub coin: coin::Tally,
     pub market: market::Tally,
     pub interest: interest::Tally,
     pub speculation: speculation::Tally,
+    pub servants: servants::Tally,
     pub pricefix: pricefix::Tally,
+    pub luxury: luxury::Tally,
     pub statecraft: statecraft::Tally,
     pub companies: companies::Tally,
     pub piracy: piracy::Tally,
@@ -1796,6 +1824,10 @@ pub struct World {
     pub reputation_rng: ChaCha8Rng,
     /// Who buys grain to sell dear, their hunches, and who breaks their granaries open (see `speculation`).
     pub speculation_rng: ChaCha8Rng,
+    /// Whom a household takes on, and when it buys for the house (see `servants`).
+    pub servants_rng: ChaCha8Rng,
+    /// Who serves whom (see `servants`).
+    pub servants: servants::Book,
     /// Who comes along to avenge someone, and how it goes (see `avengers`).
     pub feud_rng: ChaCha8Rng,
     /// Who asks their neighbours for a loan, and whether a judge hears those who lent it (see `interest`).
@@ -1843,6 +1875,11 @@ pub struct World {
     pub digestion_rng: ChaCha8Rng,
     /// Draws for grain price decrees, sly sales and seizures (see `pricefix`).
     pub pricefix_rng: ChaCha8Rng,
+    /// Where fine things are to be found, and who goes looking for them (see `luxury`).
+    pub luxury_rng: ChaCha8Rng,
+    /// Draws for how the well-off spend, and what they are remembered for.
+    pub patronage_rng: ChaCha8Rng,
+    pub patronage: patronage::State,
     pub strains: Vec<disease::Strain>,
     pub outbreaks: Vec<disease::Outbreak>,
     /// Everyone there has ever been. This and what tribes, land, crews and warbands there are
@@ -1899,6 +1936,8 @@ pub struct World {
     pub grain_past: std::collections::BTreeMap<usize, speculation::Past>,
     /// Standing grain price caps, by tribe id (see `pricefix`).
     pub price_caps: std::collections::BTreeMap<u32, pricefix::Decree>,
+    /// Where fine things come from, and who has any (see `luxury`).
+    pub treasures: luxury::Treasures,
     /// Starvation deaths this month by tribe id, cleared at the end of each month (see `pricefix`).
     pub(crate) starved_this_month: std::collections::BTreeMap<u32, u32>,
     /// The founding tribes, and the year two of their lines first shared a border.
@@ -2023,6 +2062,8 @@ impl World {
             climate_rng,
             reputation_rng: ChaCha8Rng::seed_from_u64(seed ^ REPUTATION_STREAM),
             speculation_rng: ChaCha8Rng::seed_from_u64(seed ^ SPECULATION_STREAM),
+            servants_rng: ChaCha8Rng::seed_from_u64(seed ^ SERVANTS_STREAM),
+            servants: Default::default(),
             feud_rng: ChaCha8Rng::seed_from_u64(seed ^ FEUD_STREAM),
             interest_rng: ChaCha8Rng::seed_from_u64(seed ^ INTEREST_STREAM),
             statecraft_rng: ChaCha8Rng::seed_from_u64(seed ^ STATECRAFT_STREAM),
@@ -2047,6 +2088,9 @@ impl World {
             physique_rng: ChaCha8Rng::seed_from_u64(seed ^ PHYSIQUE_STREAM),
             digestion_rng: ChaCha8Rng::seed_from_u64(seed ^ DIGESTION_STREAM),
             pricefix_rng: ChaCha8Rng::seed_from_u64(seed ^ PRICEFIX_STREAM),
+            luxury_rng: ChaCha8Rng::seed_from_u64(seed ^ LUXURY_STREAM),
+            patronage_rng: ChaCha8Rng::seed_from_u64(seed ^ PATRONAGE_STREAM),
+            patronage: Default::default(),
             strains: Vec::new(),
             outbreaks: Vec::new(),
             sims: Vec::new().into(),
@@ -2071,6 +2115,7 @@ impl World {
             hoards: Vec::new(),
             grain_past: Default::default(),
             price_caps: Default::default(),
+            treasures: Default::default(),
             starved_this_month: Default::default(),
             founders: Vec::new(),
             first_contact: None,
@@ -2099,6 +2144,7 @@ impl World {
             cfg,
         };
         mining::lay_down(&mut world);
+        luxury::lay_down(&mut world);
         let starts = world.land.starting_parcels((world.cfg.founding_tribes.max(1) as usize).min(MAX_FOUNDING_TRIBES));
         let mut founding = Vec::new();
         for (t, &start) in starts.iter().enumerate() {
@@ -2790,6 +2836,7 @@ impl World {
             interest::month(self);
             guilds::month(self);
             bondage::month(self);
+            servants::month(self);
             nobility::month(self);
             eras::month(self);
             tech::tech_stage(self);
@@ -2806,6 +2853,7 @@ impl World {
             earthworks::month(self);
             better_farming::month(self);
             cloth::month(self);
+            luxury::month(self);
             nomads::month(self);
             wild::burn_stage(self);
             mining::month(self);
@@ -2848,9 +2896,11 @@ impl World {
         warbands::upkeep(self);
         guilds::upkeep(self);
         bondage::upkeep(self);
+        servants::upkeep(self);
         nobility::upkeep(self);
         court::upkeep(self);
         brewing::upkeep(self);
+        patronage::month(self);
         tolls::month(self);
         // Everyone is where they will be, and carriers may bring back a sickness.
         ships::month(self);
@@ -3403,6 +3453,7 @@ impl World {
             grain_bought: self.stats.speculation.bought as f32,
             grain_sold: self.stats.speculation.sold as f32,
             grain_riots: self.stats.speculation.riots,
+            domestic: servants::counts(self),
             murders: self.stats.deaths[DeathCause::Murder as usize],
             kidnapped: self.stats.kidnap.taken + self.stats.kidnap.snatched,
             hostages: self.hostages.len() as u32,
@@ -3456,10 +3507,12 @@ impl World {
             arms: arms::of_all(self),
             sieges: sieges::of_all(self),
             price_caps: pricefix::active_count(self),
+            patronage: patronage::year(self),
             price_decrees: self.stats.pricefix.decrees,
             grain_held_back: self.stats.pricefix.held_back,
             grain_sly: self.stats.pricefix.sly_sold,
             grain_seized: self.stats.pricefix.seized,
+            luxury: luxury::now(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,
