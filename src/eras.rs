@@ -78,6 +78,26 @@ impl Era {
         ["Stone Age", "Neolithic", "Copper Age", "Bronze Age", "Iron Age"][self as usize]
     }
 
+    /// What a polity of this age and way of rule is called, singular and plural.
+    pub fn polity(self, regime: Option<crate::statecraft::Regime>) -> (&'static str, &'static str) {
+        use crate::statecraft::Regime;
+        let by_regime = match regime {
+            Some(Regime::Kingship) => Some(("kingdom", "kingdoms")),
+            Some(Regime::Council) => Some(("council", "councils")),
+            Some(Regime::Merchants) => Some(("merchant republic", "merchant republics")),
+            Some(Regime::Temple) => Some(("temple-state", "temple-states")),
+            Some(Regime::League) => Some(("league", "leagues")),
+            Some(Regime::Chiefs) | None => None,
+        };
+        match self {
+            Era::Stone => ("band", "bands"),
+            Era::Neolithic => ("tribe", "tribes"),
+            Era::Copper => by_regime.unwrap_or(("chiefdom", "chiefdoms")),
+            Era::Bronze => by_regime.unwrap_or(("realm", "realms")),
+            Era::Iron => by_regime.unwrap_or(("state", "states")),
+        }
+    }
+
     /// What an age is known by: whoever has any of these lives in it.
     fn marks(self) -> &'static [Tech] {
         match self {
@@ -551,6 +571,28 @@ mod tests {
         assert!(before_iron(&w, Era::Bronze.all()) && !before_iron(&w, tech::with(&[Tech::Ironworking])));
         w.cfg.advanced_tech = false;
         assert!(!before_iron(&w, Era::Bronze.all()));
+    }
+
+    #[test]
+    fn polity_nouns_follow_the_age_and_way_of_rule() {
+        use crate::statecraft::Regime;
+        assert_eq!(Era::Stone.polity(None), ("band", "bands"));
+        assert_eq!(Era::Stone.polity(Some(Regime::Kingship)), ("band", "bands"));
+        assert_eq!(Era::Neolithic.polity(None), ("tribe", "tribes"));
+        assert_eq!(Era::Neolithic.polity(Some(Regime::Temple)), ("tribe", "tribes"));
+        assert_eq!(Era::Copper.polity(None), ("chiefdom", "chiefdoms"));
+        assert_eq!(Era::Copper.polity(Some(Regime::Chiefs)), ("chiefdom", "chiefdoms"));
+        assert_eq!(Era::Copper.polity(Some(Regime::Council)), ("council", "councils"));
+        assert_eq!(Era::Bronze.polity(None), ("realm", "realms"));
+        assert_eq!(Era::Bronze.polity(Some(Regime::Kingship)), ("kingdom", "kingdoms"));
+        assert_eq!(Era::Bronze.polity(Some(Regime::Temple)), ("temple-state", "temple-states"));
+        assert_eq!(Era::Bronze.polity(Some(Regime::Council)), ("council", "councils"));
+        assert_eq!(Era::Bronze.polity(Some(Regime::Merchants)), ("merchant republic", "merchant republics"));
+        assert_eq!(Era::Bronze.polity(Some(Regime::League)), ("league", "leagues"));
+        assert_eq!(Era::Iron.polity(None), ("state", "states"));
+        assert_eq!(Era::Iron.polity(Some(Regime::Kingship)), ("kingdom", "kingdoms"));
+        assert_eq!(Era::Iron.polity(Some(Regime::Merchants)), ("merchant republic", "merchant republics"));
+        assert_eq!(Era::Iron.polity(Some(Regime::Temple)), ("temple-state", "temple-states"));
     }
 
     #[test]
