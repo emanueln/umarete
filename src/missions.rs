@@ -34,6 +34,7 @@ use crate::camp::{self, NO_CAMP};
 use crate::chronicle::list;
 use crate::culture::{self, FAITH, HARSHNESS};
 use crate::farm;
+use crate::food;
 use crate::genes::{Genome, Trait};
 use crate::intertribal;
 use crate::letters;
@@ -93,6 +94,9 @@ const CLERKS_FEE: f32 = 0.15;
 const CAN_PAY: f32 = 6.0;
 /// Monthly chance that someone fully given to a god who has its priest there gives something unasked.
 const GIVES: f32 = 0.15;
+/// What the most open-handed follower gives a priest who goes hungry in a month, and what they keep back for themselves.
+const ALMS: f32 = 0.5;
+const KEEPS: f32 = 2.0;
 /// What a month among people of whom none believe them, a month of hunger and a ban on preaching take from their heart, and what someone who
 /// listened gives back.
 const WEARY: f32 = 0.01;
@@ -863,6 +867,7 @@ fn tend(world: &mut World, k: usize) {
             pantheon::offer(world, id, faith);
         }
     }
+    feed(world, priest, faith);
     if !heals {
         return;
     }
@@ -874,6 +879,24 @@ fn tend(world: &mut World, k: usize) {
                 let since = world.month;
                 world.sim_mut(id).vow = Some(Vow { god: faith, trouble: Trouble::Sickness, since });
             }
+        }
+    }
+}
+
+/// Those who worship a god don't let its priest starve before their eyes, if they have enough themselves.
+fn feed(world: &mut World, priest: SimId, faith: u32) {
+    let cell = world.sim(priest).camp;
+    let mut short = (food::need(world, priest) + world.sim(priest).starvation - world.sim(priest).store.max(0.0)).max(0.0);
+    if world.sim(priest).starvation <= 0.0 {
+        return;
+    }
+    for id in flock(world, faith, priest) {
+        let s = world.sim_mut(id);
+        if s.camp == cell && s.starvation <= 0.0 && s.store > KEEPS {
+            let gives = (ALMS * s.t(Trait::Generosity) / 100.0).min(s.store - KEEPS).min(short);
+            s.store -= gives;
+            short -= gives;
+            world.sim_mut(priest).store += gives;
         }
     }
 }
@@ -1884,6 +1907,28 @@ mod tests {
             holders(&w, god)
         };
         assert!(turned(true) == 1 && turned(false) > 1);
+    }
+
+    #[test]
+    fn followers_with_enough_dont_let_their_priest_starve() {
+        let mut w = world(23);
+        let (priest, god) = lands(&mut w);
+        let m = w.tribes[0].members.clone();
+        for &x in &m[1..4] {
+            w.sim_mut(x).faith = god;
+        }
+        (w.sim_mut(m[2]).store, w.sim_mut(m[3]).camp) = (KEEPS, THERE);
+        w.activate(0);
+        let fed = |w: &mut World, starvation: f32| {
+            (w.sim_mut(priest).starvation, w.sim_mut(priest).store) = (starvation, 0.0);
+            feed(w, priest, god);
+            w.sim(priest).store
+        };
+        assert_eq!(fed(&mut w, -0.1), 0.0);
+        // Only one of them is there and has any to spare.
+        let before = w.sim(m[1]).store;
+        assert_eq!(fed(&mut w, 0.5), ALMS * 0.5);
+        assert!(w.sim(m[1]).store == before - ALMS * 0.5 && w.sim(m[2]).store == KEEPS && w.sim(m[3]).store == 5.0);
     }
 
     #[test]
