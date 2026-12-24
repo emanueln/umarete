@@ -47,6 +47,7 @@ use crate::pantheon::{self, Cause, Origin, Trouble, Vow};
 use crate::rest::TRAIN_FOOD;
 use crate::skills;
 use crate::social;
+use crate::roles;
 use crate::specialists::{self, Role};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::tech::{self, Knowledge, Tech};
@@ -339,21 +340,60 @@ pub(crate) fn bring(world: &mut World, r: usize, tribe: u32) -> u32 {
     if let Some(god) = god_of(world, r) {
         return god;
     }
+    let cult = world.offmap.realms[r].cult;
+    let faith = land_with(world, r, tribe, cult);
+    world.offmap.realms[r].faith = Some(faith);
+    faith
+}
+
+/// All gods of a realm that are known on the island.
+fn gods_of(world: &World, r: usize) -> Vec<u32> {
+    let mut all: Vec<u32> = god_of(world, r).into_iter().collect();
+    if roles::on(world) {
+        for f in world.faiths.iter().filter(|f| f.land == Some(r)) {
+            let god = pantheon::now(world, f.id);
+            if !all.contains(&god) {
+                all.push(god);
+            }
+        }
+    }
+    all
+}
+
+/// The same as `bring` where a realm has several gods (see `roles`): `which`, or whichever of them it is that someone serves or has seen.
+/// Where no priests come from over the sea, settlers still bring their gods, and each of them only once.
+pub(crate) fn bring_one(world: &mut World, r: usize, tribe: u32, which: Option<&'static levant::Cult>) -> u32 {
+    if !roles::on(world) || !levant::on(world) {
+        return bring(world, r, tribe);
+    }
+    let all: Vec<&'static levant::Cult> = levant::tradition(world.offmap.realms[r].language.family).collect();
+    let cult = which.unwrap_or_else(|| all[pick(&mut world.roles_rng, all.len())]);
+    if on(world) && world.offmap.realms[r].cult == Some(cult) {
+        return bring(world, r, tribe);
+    }
+    let here = world.faiths.iter().find(|f| f.land == Some(r) && levant::god(world, f.id) == Some(cult.god)).map(|f| f.id);
+    match here {
+        Some(f) => pantheon::now(world, f),
+        None => land_with(world, r, tribe, Some(cult)),
+    }
+}
+
+/// A god of a realm is seen on the island for the first time.
+fn land_with(world: &mut World, r: usize, tribe: u32, cult: Option<&'static levant::Cult>) -> u32 {
     let realm = &world.offmap.realms[r];
-    let (customs, cult, tongue, name) = (realm.customs, realm.cult, realm.language.family, realm.name.clone());
+    let (customs, tongue, name) = (realm.customs, realm.language.family, realm.name.clone());
     let faith = belief::found(world, tribe, customs, None);
     levant::take_cult(world, faith, tongue, &customs, cult, None);
     levant::of_land(world, faith, &name);
     world.faiths[faith as usize - 1].land = Some(r);
     // They have worshipped it for longer than anyone here can tell, so what this people did to others is no part of it.
     pantheon::begins(world, faith, Origin::Old, u32::MAX);
-    world.offmap.realms[r].faith = Some(faith);
     faith
 }
 
 /// How much of a people's devotion goes to the god of a realm.
 fn shared(world: &World, r: usize, t: &Tribe) -> f32 {
-    god_of(world, r).map_or(0.0, |god| pantheon::held(t, god))
+    gods_of(world, r).into_iter().fold(0.0, |all, god| all + pantheon::held(t, god))
 }
 
 /// Whether someone worships a god of the same name as this one already, held to be another.
@@ -424,7 +464,7 @@ fn common_lore(world: &World, t: usize) -> Knowledge {
 /// Someone gets off a ship at a camp of the tribe at `t` and means to stay.
 fn come_ashore(world: &mut World, r: usize, t: usize, cell: usize, fled: bool) -> SimId {
     let id = world.tribes[t].id;
-    let faith = bring(world, r, id);
+    let faith = bring_one(world, r, id, None);
     let first = world.stats.missions.came == 0;
     let (language, customs) = (world.offmap.realms[r].language.clone(), world.offmap.realms[r].customs);
     let lore = common_lore(world, t);
@@ -820,7 +860,7 @@ fn preach(world: &mut World, k: usize) {
         // A chief sees the ships behind the god as well.
         let gain = if world.tribe.chief == Some(id) { world.offmap.realms[realm].drawn * s.t(Trait::Ambition) / 100.0 } else { 0.0 };
         let want = 1.0 + if s.starvation > 0.0 || s.bond.is_some() { IN_NEED } else { 0.0 } + BITTER * s.grievance.clamp(0.0, 1.0) + gain + if knows_the_name(world, s, faith) { KNOWS_THE_NAME } else { 0.0 };
-        let chance = MOVED * understood(world, k, s) * belief::pliant(s) * belief::resonance(world, s, faith) * belief::company(world, s) * pantheon::kept_to(world, s) * letters::held_fast(world, s) * (0.5 + world.tribe.customs[FAITH]) * want;
+        let chance = MOVED * understood(world, k, s) * belief::pliant(s) * belief::resonance(world, s, faith) * belief::company(world, s) * pantheon::kept_to(world, s) * letters::held_fast(world, s) * (0.5 + world.tribe.customs[FAITH]) * want * roles::hearing(world, &world.tribe, faith);
         if !world.missions_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
             continue;
         }
@@ -868,7 +908,7 @@ fn tend(world: &mut World, k: usize) {
         }
     }
     feed(world, priest, faith);
-    if !heals {
+    if !heals || !roles::heals(world, &world.tribe, faith) {
         return;
     }
     for id in world.tribe.members.clone() {
@@ -1086,7 +1126,7 @@ fn thinks(world: &World, k: usize, chief: SimId) -> f32 {
         Craft::Healing => s.is_adult() && tech::knows(s.knows, Tech::Herbalism) && s.skills[skills::HEALING] >= p.skills[skills::HEALING],
         Craft::Letters => specialists::is_scribe(s),
     });
-    let useful = if served(m.craft) { 0.0 } else { USEFUL };
+    let useful = if served(m.craft) { 0.0 } else { USEFUL } + if roles::lacks(world, &world.tribe, faith) { USEFUL } else { 0.0 };
     let god = SHARES_IT * pantheon::share(c, faith) + if knows_the_name(world, c, faith) { 0.5 * SHARES_IT * KNOWS_THE_NAME } else { 0.0 };
     // Those who have lived by the old gods don't care for new ones, the devout least of all, and those who let everyone be don't care either way.
     let old = c.norms[FAITH] * (c.t(Trait::Tradition) / 100.0 - 0.5) + c.norms[FAITH] * pantheon::minds(world, c, p);
@@ -1105,7 +1145,7 @@ fn pressed(world: &World, faith: u32, but: SimId) -> f32 {
     let says = |s: &Sim| match pantheon::share(s, faith) {
         x if x > 0.0 => x,
         _ if knows_the_name(world, s, faith) => KNOWS_THE_NAME,
-        _ => -lost * (1.5 - s.t(Trait::Generosity) / 100.0),
+        _ => -lost * (1.5 - s.t(Trait::Generosity) / 100.0) * roles::rivals(world, s.faith, faith),
     };
     world.tribe.members.iter().map(|&x| world.sim(x)).filter(|s| s.id != but && s.alive && specialists::is_priest(s)).map(|s| RIVALS * says(s)).sum::<f32>().clamp(-2.0 * RIVALS, 2.0 * RIVALS)
 }
@@ -1162,11 +1202,11 @@ pub(crate) fn lure(world: &World, realm: Option<usize>, t: usize) -> f32 {
 }
 
 /// Those in a camp who would rather help raiders of a realm than fight them: they are held there or hate whoever leads them, and do it the sooner the more they pray to
-/// the raiders' god. Returns how much of the camp's works is left to those who defend it.
+/// the raiders' gods. Returns how much of the camp's works is left to those who defend it.
 pub(crate) fn friends_ashore(world: &mut World, realm: Option<usize>, b: usize, cell: usize) -> (Vec<SimId>, f32) {
     let Some(r) = realm.filter(|_| on(world)) else { return (Vec::new(), 1.0) };
-    let god = god_of(world, r);
-    let shares = |s: &Sim| god.map_or(0.0, |g| pantheon::share(s, g));
+    let gods = gods_of(world, r);
+    let shares = |s: &Sim| gods.iter().fold(0.0, |all, &g| all + pantheon::share(s, g)).min(1.0);
     let reason = |s: &Sim| if s.bond.is_some() { 1.0 } else { s.grievance.min(1.0) };
     let there = world.tribe_population(&world.tribes[b]).filter(|s| s.alive && s.is_adult() && s.camp == cell && reason(s) >= TRAITOR);
     let may: Vec<(SimId, f32, f32)> = there.map(|s| (s.id, reason(s) * (HATES + (1.0 - HATES) * shares(s)), shares(s))).collect();
@@ -1204,8 +1244,9 @@ pub(crate) fn been_there(world: &mut World, r: usize, crew: &[SimId]) {
         if !world.missions_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
             continue;
         }
-        let new = god_of(world, r).is_none();
-        let god = bring(world, r, tribe);
+        let known = world.faiths.len();
+        let god = bring_one(world, r, tribe, None);
+        let new = world.faiths.len() > known;
         let had = pantheon::share(world.sim(id), god) > 0.0;
         pantheon::turn(world, id, god, Cause::Trade);
         if had || pantheon::share(world.sim(id), god) == 0.0 {
@@ -1799,6 +1840,23 @@ mod tests {
         // Hatred is what makes someone do it, and the god makes it easier.
         assert!(helped[..5] == [0; 5] && helped[5] > 300 && (10..80).contains(&helped[6]), "{helped:?}");
         assert!(w.stats.missions.guides == helped[5] + helped[6] && w.stats.missions.same_god == helped[5]);
+    }
+
+    #[test]
+    fn whoever_prays_to_any_god_of_the_raiders_helps_them_the_sooner() {
+        let mut w = world(7);
+        w.cfg.pantheons = true;
+        lands(&mut w);
+        let id = w.tribes[0].id;
+        let second = belief::found(&mut w, id, [0.5; culture::COUNT], None);
+        w.faiths[second as usize - 1].land = Some(0);
+        let m = w.tribes[0].members[5];
+        pantheon::bring_up(&mut w, m, &[(second, 1.0)]);
+        w.sim_mut(m).grievance = 1.0;
+        for _ in 0..20 {
+            assert_eq!(friends_ashore(&mut w, Some(0), 0, HERE).0, vec![m]);
+        }
+        assert_eq!(w.stats.missions.same_god, 20);
     }
 
     /// Everyone in a tribe worships a god beside their own, as much as they can.

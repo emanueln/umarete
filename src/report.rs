@@ -2956,6 +2956,12 @@ fn print_crime(world: &World) {
         if let Some(line) = crate::pantheon::line(world) {
             println!("{line}");
         }
+        if let Some(line) = crate::roles::line(world) {
+            println!("{line}");
+        }
+        if let Some(line) = crate::calendar::line(world) {
+            println!("{line}");
+        }
         if let Some(line) = crate::missions::line(world) {
             println!("{line}");
         }
@@ -3471,6 +3477,11 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if several {
         write!(out, "{}", crate::pantheon::CSV_HEAD)?;
     }
+    let ordered = worlds.iter().any(crate::roles::on);
+    if ordered {
+        write!(out, "{}", crate::roles::CSV_HEAD)?;
+        write!(out, "{}", crate::calendar::CSV_HEAD)?;
+    }
     let preached = worlds.iter().any(crate::missions::on);
     if preached {
         write!(out, "{}", crate::missions::CSV_HEAD)?;
@@ -3689,6 +3700,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if several {
                 write!(out, "{}", y.pantheon.csv())?;
+            }
+            if ordered {
+                write!(out, "{}", y.roles.csv())?;
+                write!(out, "{}", y.roles.feasts.csv())?;
             }
             if preached {
                 write!(out, "{}", y.missions.csv())?;

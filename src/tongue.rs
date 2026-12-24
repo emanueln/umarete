@@ -137,7 +137,7 @@ fn shares_gods(world: &World, s: &Sim, t: &Tribe) -> Option<f32> {
 
 /// The same between two people.
 fn share_gods(world: &World, a: &Sim, b: &Sim) -> Option<f32> {
-    (world.cfg.belief && a.faith != NO_FAITH && b.faith != NO_FAITH).then(|| pantheon::overlap(a, b))
+    (world.cfg.belief && a.faith != NO_FAITH && b.faith != NO_FAITH).then(|| pantheon::common(world, a, b))
 }
 
 /// What a shared faith does and what a different one does, or something in between as far as gods are shared.

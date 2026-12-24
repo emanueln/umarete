@@ -28,6 +28,7 @@ pub fn handle_deaths(world: &mut World) {
     dead.sort_by_key(|&id| std::cmp::Reverse(social::patrons_of(world, id).count()));
     for &id in &dead {
         crate::ancestors::bury(world, id);
+        crate::roles::mourned(world, id);
         bondage::died(world, id);
         let chief = world.tribe.chief == Some(id);
         let seat_heir = world.tribe.seat_heir == Some(id);

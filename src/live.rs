@@ -201,6 +201,10 @@ fn tribe(world: &World, t: &Tribe) -> String {
     // All its gods, as `[faith, share]`, the most worshipped first.
     if pantheon::on(world) {
         cult += &format!("\"gods\":{},", pantheon::shares_shown(pantheon::of_people(t)));
+        cult += &crate::roles::shown_of(world, t);
+        if crate::roles::on(world) {
+            cult += &crate::calendar::shown(world, t);
+        }
     }
     // What it pays in, and who has most to pay with.
     cult += &crate::money::shown(world, t);
@@ -1386,6 +1390,24 @@ mod tests {
             w.credit.rates.insert(7, 0.31);
             let shown = view(&w, 0, 0);
             assert!(!shown.contains("\"interest\"") != interest_rates && shown.contains("\"interest\":[[7,31]]") == interest_rates);
+        }
+    }
+
+    #[test]
+    fn a_view_tells_of_feasts_only_when_pantheons_are_on() {
+        for pantheons in [true, false] {
+            let mut w = World::new(Config { pantheons, ..Config::default() }, 3);
+            let god = w.tribes[0].faith;
+            let leader = w.tribes[0].members[0];
+            if pantheons {
+                w.activate(0);
+                let _ = crate::calendar::due(&mut w, leader);
+            }
+            let shown = if pantheons { tribe(&w, &w.tribe) } else { tribe(&w, &w.tribes[0]) };
+            assert_eq!(shown.contains("\"feasts\":["), pantheons, "{shown}");
+            if pantheons {
+                assert!(shown.contains(&format!("[{god},\"")), "{shown}");
+            }
         }
     }
 }

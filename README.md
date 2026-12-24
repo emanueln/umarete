@@ -33,8 +33,8 @@ mountains, desert and sea, rivers along the hex edges and an island or two acros
 a strait. People invent boats to cross it, then sails and ships, build bridges over the
 rivers and water mills beside them. Later come written law, clerks, paved roads and aqueducts, and in towns baths, arenas, forums and great temples.
 The island is something like Cyprus long ago: its peoples speak tongues after those of the Bronze
-Age eastern Mediterranean, take up the old cults of their gods, worship several at a time until two of them
-pass for one, and trade with and fear lands like
+Age eastern Mediterranean, take up the old cults of their gods, turn to the storm god for rain and to another in
+childbirth until two storm gods pass for one, and trade with and fear lands like
 Ugarit, Kemet and Keftiu.
 Run it many times and watch which individual and cultural traits win out.
 
@@ -292,6 +292,9 @@ cargo run --release -- --no-levant
 
 # Everybody has one god and no other, and no two cults ever become one
 cargo run --release -- --no-many-gods
+
+# No god is for anything in particular, and each people starts with a single one instead of a pantheon (it needs belief and many gods)
+cargo run --release -- --no-pantheons
 
 # No priests who come over the sea with the god of their land and stay to preach it (they need the world beyond the sea, belief and many gods)
 cargo run --release -- --no-foreign-priests

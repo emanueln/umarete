@@ -358,7 +358,7 @@ pub(crate) fn gathers(world: &World, tribe: u32, faith: u32) -> f32 {
 
 /// The same for a people with several gods: by the temple that means most to them.
 pub(crate) fn gather(world: &World, tribe: &Tribe) -> f32 {
-    pantheon::of_people(tribe).map(|(god, held)| held * gathers(world, tribe.id, god)).fold(0.0, f32::max)
+    pantheon::of_people(tribe).map(|(god, _)| crate::roles::regard(tribe, god) * gathers(world, tribe.id, god)).fold(0.0, f32::max)
 }
 
 /// Temples of a god who became one with another are the other's too.

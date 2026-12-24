@@ -18,6 +18,7 @@ use crate::culture::{self, ANCESTORS, Customs, DIVISION, FEROCITY, HARSHNESS, HI
 use crate::luxury::Luxury;
 use crate::maths::pick;
 use crate::names::{AMORITE, CANAANITE, EGYPTIAN, FAMILY_COUNT, HATTIC, HURRIAN, LUWIAN, MINOAN, MYCENAEAN};
+use crate::roles::{self, Bond, Office, Role::{self, Crafts, Dead, Grain, Healing, Love, Sea, Storm, Sun, War, Wild}};
 use crate::sim::SimId;
 use crate::world::{World, people, person};
 use rand::Rng;
@@ -119,10 +120,20 @@ pub struct Cult {
     pub god: &'static str,
     taboos: &'static [Taboo],
     views: &'static [(usize, f32)],
+    /// What it was turned to for, as far as anyone can tell (see `roles`).
+    pub office: Office,
 }
 
-const fn cult(god: &'static str, taboos: &'static [Taboo], views: &'static [(usize, f32)]) -> Cult {
-    Cult { god, taboos, views }
+const fn cult(god: &'static str, taboos: &'static [Taboo], views: &'static [(usize, f32)], office: Office) -> Cult {
+    Cult { god, taboos, views, office }
+}
+
+const fn he(main: Role, second: Option<Role>) -> Office {
+    Office { main, second, she: false }
+}
+
+const fn she(main: Role, second: Option<Role>) -> Office {
+    Office { main, second, she: true }
 }
 
 /// Much of something, and little of it.
@@ -133,60 +144,124 @@ const LITTLE: f32 = 0.05;
 pub(crate) const CULTS: [&[Cult]; FAMILY_COUNT] = [
     // Eteocypriot: what the sanctuaries and bronzes of the island show.
     &[
-        cult("the Great Goddess", &[Taboo::Grove, Taboo::SmallGame], &[(DIVISION, LITTLE), (SPARE_CHILDREN, MUCH)]),
-        cult("the Horned God", &[Taboo::BigGame], &[(RICH_FOOD, MUCH), (ANCESTORS, MUCH)]),
-        cult("the Ingot God", &[Taboo::Grove, Taboo::BigGame], &[(INNOVATION, MUCH), (FEROCITY, MUCH)]),
+        cult("the Great Goddess", &[Taboo::Grove, Taboo::SmallGame], &[(DIVISION, LITTLE), (SPARE_CHILDREN, MUCH)], she(Love, Some(Grain))),
+        cult("the Horned God", &[Taboo::BigGame], &[(RICH_FOOD, MUCH), (ANCESTORS, MUCH)], he(Grain, Some(Wild))),
+        cult("the Ingot God", &[Taboo::Grove, Taboo::BigGame], &[(INNOVATION, MUCH), (FEROCITY, MUCH)], he(Crafts, Some(War))),
     ],
     // Luwian.
     &[
-        cult("Tarhunt", &[Taboo::Grove, Taboo::BigGame], &[(HIERARCHY, MUCH), (ANCESTORS, MUCH)]),
-        cult("Kamrusepa", &[Taboo::Plants], &[(SPARE_CHILDREN, MUCH), (TABOO, MUCH)]),
-        cult("Santa", &[Taboo::BigGame], &[(FEROCITY, MUCH), (RICH_FOOD, MUCH)]),
+        cult("Tarhunt", &[Taboo::Grove, Taboo::BigGame], &[(HIERARCHY, MUCH), (ANCESTORS, MUCH)], he(Storm, Some(War))),
+        cult("Kamrusepa", &[Taboo::Plants], &[(SPARE_CHILDREN, MUCH), (TABOO, MUCH)], she(Healing, None)),
+        cult("Santa", &[Taboo::BigGame], &[(FEROCITY, MUCH), (RICH_FOOD, MUCH)], he(War, None)),
     ],
     // Hurrian.
     &[
-        cult("Teshub", &[Taboo::BigGame, Taboo::Grove], &[(HIERARCHY, MUCH), (FEROCITY, MUCH)]),
-        cult("Shaushka", &[Taboo::SmallGame], &[(DIVISION, LITTLE), (TABOO, MUCH)]),
-        cult("Kumarbi", &[Taboo::Plants], &[(ANCESTORS, MUCH), (INNOVATION, MUCH)]),
+        cult("Teshub", &[Taboo::BigGame, Taboo::Grove], &[(HIERARCHY, MUCH), (FEROCITY, MUCH)], he(Storm, Some(War))),
+        cult("Shaushka", &[Taboo::SmallGame], &[(DIVISION, LITTLE), (TABOO, MUCH)], she(Love, Some(War))),
+        cult("Kumarbi", &[Taboo::Plants], &[(ANCESTORS, MUCH), (INNOVATION, MUCH)], he(Grain, Some(Dead))),
     ],
     // Canaanite.
     &[
-        cult("Baal", &[Taboo::BigGame], &[(FEROCITY, MUCH), (RICH_FOOD, MUCH)]),
-        cult("Astarte", &[Taboo::SmallGame], &[(DIVISION, LITTLE), (RICH_FOOD, MUCH)]),
-        cult("Reshef", &[Taboo::BigGame, Taboo::Grove], &[(FEROCITY, MUCH), (TABOO, MUCH)]),
-        cult("Kothar", &[Taboo::Grove], &[(INNOVATION, MUCH), (HARSHNESS, LITTLE)]),
+        cult("Baal", &[Taboo::BigGame], &[(FEROCITY, MUCH), (RICH_FOOD, MUCH)], he(Storm, Some(Sea))),
+        cult("Astarte", &[Taboo::SmallGame], &[(DIVISION, LITTLE), (RICH_FOOD, MUCH)], she(Love, Some(War))),
+        cult("Reshef", &[Taboo::BigGame, Taboo::Grove], &[(FEROCITY, MUCH), (TABOO, MUCH)], he(Healing, Some(War))),
+        cult("Kothar", &[Taboo::Grove], &[(INNOVATION, MUCH), (HARSHNESS, LITTLE)], he(Crafts, None)),
     ],
     // Amorite.
     &[
-        cult("Dagan", &[Taboo::Plants], &[(ANCESTORS, MUCH), (HIERARCHY, MUCH)]),
-        cult("Amurru", &[Taboo::SmallGame], &[(DIVISION, MUCH), (RICH_FOOD, MUCH)]),
-        cult("Addu", &[Taboo::Grove], &[(HARSHNESS, MUCH), (ANCESTORS, MUCH)]),
+        cult("Dagan", &[Taboo::Plants], &[(ANCESTORS, MUCH), (HIERARCHY, MUCH)], he(Grain, Some(Dead))),
+        cult("Amurru", &[Taboo::SmallGame], &[(DIVISION, MUCH), (RICH_FOOD, MUCH)], he(Wild, None)),
+        cult("Addu", &[Taboo::Grove], &[(HARSHNESS, MUCH), (ANCESTORS, MUCH)], he(Storm, Some(Sun))),
     ],
     // Egyptian.
     &[
-        cult("Osiris", &[Taboo::Plants, Taboo::Grove], &[(ANCESTORS, MUCH), (TABOO, MUCH)]),
-        cult("Hathor", &[Taboo::Grove], &[(FEROCITY, LITTLE), (RICH_FOOD, MUCH)]),
-        cult("Ptah", &[Taboo::SmallGame], &[(INNOVATION, MUCH), (HIERARCHY, MUCH)]),
+        cult("Osiris", &[Taboo::Plants, Taboo::Grove], &[(ANCESTORS, MUCH), (TABOO, MUCH)], he(Dead, Some(Grain))),
+        cult("Hathor", &[Taboo::Grove], &[(FEROCITY, LITTLE), (RICH_FOOD, MUCH)], she(Love, Some(Crafts))),
+        cult("Ptah", &[Taboo::SmallGame], &[(INNOVATION, MUCH), (HIERARCHY, MUCH)], he(Crafts, None)),
     ],
     // Minoan.
     &[
-        cult("Britomartis", &[Taboo::SmallGame], &[(DIVISION, LITTLE), (SPARE_WOMEN, MUCH)]),
-        cult("Asasara", &[Taboo::Grove], &[(DIVISION, LITTLE), (FEROCITY, LITTLE)]),
-        cult("Velchanos", &[Taboo::BigGame], &[(RICH_FOOD, MUCH), (INNOVATION, MUCH)]),
+        cult("Britomartis", &[Taboo::SmallGame], &[(DIVISION, LITTLE), (SPARE_WOMEN, MUCH)], she(Wild, None)),
+        cult("Asasara", &[Taboo::Grove], &[(DIVISION, LITTLE), (FEROCITY, LITTLE)], she(Love, None)),
+        cult("Velchanos", &[Taboo::BigGame], &[(RICH_FOOD, MUCH), (INNOVATION, MUCH)], he(Storm, Some(Grain))),
     ],
     // Mycenaean.
     &[
-        cult("Potnia", &[Taboo::Grove], &[(HIERARCHY, MUCH), (ANCESTORS, MUCH)]),
-        cult("Poseidaon", &[Taboo::BigGame], &[(FEROCITY, MUCH), (HIERARCHY, MUCH)]),
-        cult("Dionysos", &[Taboo::Plants], &[(RICH_FOOD, MUCH), (HARSHNESS, LITTLE)]),
+        cult("Potnia", &[Taboo::Grove], &[(HIERARCHY, MUCH), (ANCESTORS, MUCH)], she(Grain, Some(Crafts))),
+        cult("Poseidaon", &[Taboo::BigGame], &[(FEROCITY, MUCH), (HIERARCHY, MUCH)], he(Sea, None)),
+        cult("Dionysos", &[Taboo::Plants], &[(RICH_FOOD, MUCH), (HARSHNESS, LITTLE)], he(Dead, Some(Grain))),
     ],
     // Hattic.
     &[
-        cult("Wurunsemu", &[Taboo::Grove], &[(HARSHNESS, LITTLE), (DIVISION, LITTLE)]),
-        cult("Taru", &[Taboo::BigGame], &[(HIERARCHY, MUCH), (TABOO, MUCH)]),
-        cult("Telipinu", &[Taboo::Plants], &[(SPARE_CHILDREN, MUCH), (HARSHNESS, LITTLE)]),
+        cult("Wurunsemu", &[Taboo::Grove], &[(HARSHNESS, LITTLE), (DIVISION, LITTLE)], she(Sun, None)),
+        cult("Taru", &[Taboo::BigGame], &[(HIERARCHY, MUCH), (TABOO, MUCH)], he(Storm, None)),
+        cult("Telipinu", &[Taboo::Plants], &[(SPARE_CHILDREN, MUCH), (HARSHNESS, LITTLE)], he(Grain, None)),
     ],
 ];
+
+/// More gods that those of each tongue had beside them, for peoples who worship a whole pantheon (see `roles`). Nothing is known of the
+/// island's own beyond a few bronzes and clay shrines, and the one here goes by the bulls and bull masks among them.
+const MORE: [&[Cult]; FAMILY_COUNT] = [
+    &[cult("the Bull God", &[Taboo::BigGame], &[(HIERARCHY, MUCH), (RICH_FOOD, MUCH)], he(Storm, Some(Dead)))],
+    &[
+        cult("Tiwat", &[Taboo::SmallGame], &[(HARSHNESS, MUCH), (HIERARCHY, MUCH)], he(Sun, None)),
+        cult("Runtiya", &[Taboo::BigGame], &[(TABOO, MUCH), (ANCESTORS, MUCH)], he(Wild, None)),
+    ],
+    &[
+        cult("Shimige", &[Taboo::Grove], &[(HARSHNESS, MUCH), (HIERARCHY, MUCH)], he(Sun, None)),
+        cult("Allani", &[Taboo::Plants], &[(ANCESTORS, MUCH), (TABOO, MUCH)], she(Dead, None)),
+    ],
+    &[
+        cult("Shapash", &[Taboo::Plants], &[(HARSHNESS, LITTLE), (ANCESTORS, MUCH)], she(Sun, Some(Dead))),
+        cult("Athirat", &[Taboo::Grove], &[(SPARE_CHILDREN, MUCH), (DIVISION, LITTLE)], she(Sea, Some(Love))),
+    ],
+    &[
+        cult("Shamash", &[Taboo::Plants], &[(HARSHNESS, MUCH), (SPARE_WOMEN, MUCH)], he(Sun, None)),
+        cult("Ishtar", &[Taboo::BigGame], &[(FEROCITY, MUCH), (DIVISION, LITTLE)], she(War, Some(Love))),
+    ],
+    &[
+        cult("Re", &[Taboo::SmallGame], &[(HIERARCHY, MUCH), (HARSHNESS, MUCH)], he(Sun, None)),
+        cult("Sekhmet", &[Taboo::BigGame], &[(FEROCITY, MUCH), (TABOO, MUCH)], she(Healing, Some(War))),
+        cult("Set", &[Taboo::Plants], &[(FEROCITY, MUCH), (INNOVATION, MUCH)], he(Storm, Some(War))),
+    ],
+    &[cult("the Snake Goddess", &[Taboo::Plants], &[(ANCESTORS, MUCH), (DIVISION, LITTLE)], she(Dead, Some(Healing)))],
+    &[
+        cult("Zeus", &[Taboo::Grove], &[(HIERARCHY, MUCH), (HARSHNESS, MUCH)], he(Storm, Some(Sun))),
+        cult("Enyalios", &[Taboo::BigGame], &[(FEROCITY, MUCH), (HIERARCHY, MUCH)], he(War, None)),
+        cult("Paiawon", &[Taboo::SmallGame], &[(TABOO, MUCH), (HARSHNESS, LITTLE)], he(Healing, None)),
+    ],
+    &[
+        cult("Wurunkatte", &[Taboo::Grove], &[(FEROCITY, MUCH), (HIERARCHY, MUCH)], he(War, None)),
+        cult("Lelwani", &[Taboo::Plants], &[(ANCESTORS, MUCH), (TABOO, MUCH)], she(Dead, Some(Healing))),
+        cult("Inara", &[Taboo::BigGame], &[(DIVISION, LITTLE), (RICH_FOOD, MUCH)], she(Wild, None)),
+    ],
+];
+
+/// What was told of them at the time, or not long after: whose child, wife, brother or enemy one was.
+pub(crate) const TALES: [(&str, &str, Bond); 17] = [
+    ("Teshub", "Shaushka", Bond::Siblings),
+    ("Kumarbi", "Teshub", Bond::Parent),
+    ("Dagan", "Baal", Bond::Parent),
+    ("Shaushka", "Shimige", Bond::Siblings),
+    ("Dagan", "Addu", Bond::Parent),
+    ("Shamash", "Ishtar", Bond::Siblings),
+    ("Osiris", "Set", Bond::Rivals),
+    ("Re", "Hathor", Bond::Parent),
+    ("Ptah", "Sekhmet", Bond::Spouses),
+    ("Athirat", "Baal", Bond::Rivals),
+    ("Zeus", "Poseidaon", Bond::Siblings),
+    ("Zeus", "Dionysos", Bond::Parent),
+    ("Taru", "Wurunsemu", Bond::Spouses),
+    ("Taru", "Telipinu", Bond::Parent),
+    ("Taru", "Inara", Bond::Parent),
+    ("the Great Goddess", "the Bull God", Bond::Spouses),
+    ("Tarhunt", "Santa", Bond::Rivals),
+];
+
+/// All the gods that those of a tongue know from of old.
+pub(crate) fn tradition(tongue: usize) -> impl Iterator<Item = &'static Cult> {
+    CULTS[tongue].iter().chain(MORE[tongue])
+}
 
 /// Chance that a faith takes what its cult is apt to forbid and not something else, how far what the
 /// cult teaches weighs against what its founders hold to, and chance that those who break away keep the god.
@@ -271,6 +346,8 @@ pub(crate) fn take_cult(world: &mut World, faith: u32, tongue: usize, customs: &
     let from = world.faiths[k].from;
     let old = from.and_then(|f| world.faiths[f as usize - 1].cult).map(|f| f.cult);
     let cult = match old {
+        // Where each has its own business, it is over the ways of one of them that people part.
+        Some(old) if roles::on(world) => old,
         Some(old) if world.levant_rng.gen_bool(KEEPS_GOD) => old,
         Some(old) => freshest(world, tongue, Some(old)),
         None => match brought {
@@ -328,6 +405,11 @@ pub(crate) fn told(world: &World, faith: u32) -> Option<String> {
 /// The god of a faith, where they have names.
 pub(crate) fn god(world: &World, faith: u32) -> Option<&'static str> {
     following(world, faith).map(|f| f.cult.god)
+}
+
+/// What the god of a faith was turned to for, where it has a name.
+pub(crate) fn office(world: &World, faith: u32) -> Option<Office> {
+    following(world, faith).map(|f| f.cult.office)
 }
 
 /// What people of the time asked the god of a faith for, as far as that is known: rain, health, children or victory.
@@ -437,7 +519,7 @@ mod tests {
         let customs = [0.5; culture::COUNT];
         let (mut kept, mut left) = (0, 0);
         for seed in 0..40 {
-            let mut w = World::new(small(1), seed);
+            let mut w = World::new(Config { pantheons: false, ..small(1) }, seed);
             let old = w.tribes[0].faith;
             let tongue = w.tribes[0].language.family;
             let new = belief::found(&mut w, 0, customs, Some(old));

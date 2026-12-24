@@ -1223,6 +1223,7 @@ fn work(world: &mut World, adults: &[SimId]) {
         // The best plants are kept for seed.
         add_grain(world.sim_mut(head), crop, quality / crop);
         crops::reaped(world, head, before, kinds, seeds);
+        crate::roles::reaped(world, head);
         world.stats.crops += crop as f64;
         world.stats.manured += dunged as f64;
         world.stats.tools.grain += helped;

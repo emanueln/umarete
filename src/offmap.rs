@@ -1580,6 +1580,8 @@ fn settle(world: &mut World, a: usize, b: Option<usize>, cell: usize, folk: &Fol
         let theirs = folk.realm.and_then(|r| missions::god_of(world, r));
         let faith = match theirs.or_else(|| old.filter(|_| world.offmap_rng.gen_bool(0.5))) {
             Some(f) => f,
+            // Where a realm has several gods, theirs is one of them, and no other faith of it is begun beside this one.
+            None if folk.realm.is_some() && crate::roles::on(world) && levant::on(world) => missions::bring_one(world, folk.realm.unwrap(), id, folk.cult),
             None => {
                 let new = belief::found(world, id, customs, old);
                 levant::take_cult(world, new, folk.language.family, &customs, folk.cult, None);
@@ -1595,6 +1597,7 @@ fn settle(world: &mut World, a: usize, b: Option<usize>, cell: usize, folk: &Fol
             }
         }
         world.tribes[a].gods = pantheon::gods_among(world, &world.tribes[a].members);
+        crate::roles::settled(world, a, folk.realm);
     }
     let name = world.name_tribe(&folk.language);
     world.tribes[a].name = name;
@@ -2349,6 +2352,36 @@ pub(crate) mod tests {
             assert_eq!(w.founder_shares().len(), 2);
         }
         assert!(settled > 10, "{settled}");
+    }
+
+    #[test]
+    fn settlers_of_a_realm_bring_each_of_its_gods_once() {
+        for priests in [false, true] {
+            let mut shared = 0;
+            for seed in 0..20 {
+                let mut w = world(seed);
+                w.cfg = Config { many_gods: true, pantheons: true, levant: true, foreign_priests: priests, ..w.cfg };
+                w.offmap.realms.clear();
+                dawn(&mut w);
+                let n = w.faiths.len();
+                let mut first = Vec::new();
+                for _ in 0..2 {
+                    let open = (0..w.land.len()).find(|&c| lands(&w, c) && w.land.owner[c] == NO_OWNER).expect("an empty coast");
+                    let folk = Folk { realm: Some(0), cult: w.offmap.realms[0].cult, ..sea_peoples(&mut w) };
+                    let (a, _) = come_ashore(&mut w, &folk, 4, 8, open);
+                    assert!(settle(&mut w, a, None, open, &folk, false));
+                    first.push(w.tribes[a].faith);
+                }
+                // Theirs is a god of the realm, the same one for those who come after, and none is begun twice.
+                assert_eq!(first[0], first[1]);
+                assert_eq!(w.faiths[first[0] as usize - 1].land, Some(0));
+                let gods: Vec<&str> = w.faiths[n..].iter().filter_map(|f| levant::god(&w, f.id)).collect();
+                assert_eq!(gods.len(), gods.iter().collect::<std::collections::BTreeSet<_>>().len(), "{gods:?}");
+                assert!(w.faiths[n..].iter().all(|f| f.land == Some(0)));
+                shared += (gods.len() > 1) as u32;
+            }
+            assert!(shared > 10, "{shared}");
+        }
     }
 
     #[test]

@@ -133,6 +133,7 @@ pub(crate) fn new_band(world: &mut World, t: usize) -> usize {
     let mut tribe = Tribe::new(id, world.tribes[t].election);
     tribe.language = world.tribes[t].language.clone();
     tribe.customs = world.tribes[t].customs;
+    (tribe.pantheon, tribe.calendar) = (world.tribes[t].pantheon.clone(), world.tribes[t].calendar.clone());
     tribe.mean_ancestry = world.tribes[t].mean_ancestry;
     tribe.mean_kin_preference = world.tribes[t].mean_kin_preference;
     let from = past.map_or(home, |o| o.from);
