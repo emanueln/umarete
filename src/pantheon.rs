@@ -45,8 +45,10 @@ use rand::Rng;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-/// How many gods someone may have beside the first, and the share under which one is dropped.
-pub const MOST: usize = 3;
+/// How many gods someone may have beside the first, how many where gods have no roles and there is no year of feasts to bring each to mind (see
+/// `roles`), and the share under which one is dropped.
+pub const MOST: usize = 6;
+const FEW: usize = 3;
 const LEAST: f32 = 0.06;
 /// How many times the share of the first another needs to become the first.
 const OUTGROWS: f32 = 1.1;
@@ -150,6 +152,8 @@ pub struct Others([(u32, f32); MOST]);
 pub enum Trouble {
     Drought,
     Sickness,
+    /// Of this one, themselves or a small child of theirs, whatever ails them. Where some god is for healing, people don't wait for a plague to ask it.
+    Ill(SimId),
     /// Of this child.
     Birth(SimId),
     /// Done to them by others. Only where some god is for justice (see `roles`).
@@ -160,7 +164,7 @@ impl Trouble {
     fn kind(self) -> usize {
         match self {
             Trouble::Drought => 0,
-            Trouble::Sickness => 1,
+            Trouble::Sickness | Trouble::Ill(_) => 1,
             Trouble::Birth(_) => 2,
             Trouble::Wrong => 4,
         }
@@ -286,8 +290,13 @@ fn snug(x: f32) -> f32 {
 impl Others {
     /// What the first god has.
     fn leave(&self) -> f32 {
-        1.0 - (self.0[0].1 + self.0[1].1 + self.0[2].1)
+        1.0 - self.0.iter().fold(0.0, |sum, g| sum + g.1)
     }
+}
+
+/// How many gods people have room for beside the first.
+fn beside_one(world: &World) -> usize {
+    if roles::on(world) { MOST } else { FEW }
 }
 
 /// Someone's gods with the share of each, the one they hold first before the others.
@@ -398,10 +407,10 @@ pub fn now(world: &World, god: u32) -> u32 {
 }
 
 /// Lay down whom someone worships, by weights: the least and the last are dropped, and shares set to come to one. `kept` holds on to
-/// the first whatever happens. Returns how many were dropped.
-fn arrange(s: &mut Sim, all: &mut Vec<(u32, f32)>, kept: bool) -> u32 {
+/// the first whatever happens, and `most` is how many there may be beside it. Returns how many were dropped.
+fn arrange(s: &mut Sim, all: &mut Vec<(u32, f32)>, kept: bool, most: usize) -> u32 {
     all.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-    let Some(&(top, most)) = all.first() else { return 0 };
+    let Some(&(top, best)) = all.first() else { return 0 };
     let own = all.iter().find(|g| g.0 == s.faith).map_or(0.0, |g| g.1);
     let sum: f32 = all.iter().map(|g| g.1).sum();
     if kept {
@@ -411,7 +420,7 @@ fn arrange(s: &mut Sim, all: &mut Vec<(u32, f32)>, kept: bool) -> u32 {
         if rest > room {
             all.iter_mut().filter(|g| g.0 != s.faith).for_each(|g| g.1 *= room / rest);
         }
-    } else if most > OUTGROWS * own {
+    } else if best > OUTGROWS * own {
         s.faith = top;
     }
     let sum: f32 = all.iter().map(|g| g.1).sum();
@@ -420,7 +429,7 @@ fn arrange(s: &mut Sim, all: &mut Vec<(u32, f32)>, kept: bool) -> u32 {
     all.retain(|g| g.0 == faith || g.1 >= LEAST * sum);
     if let Some(at) = all.iter().position(|g| g.0 == faith) {
         let own = all.remove(at);
-        all.truncate(MOST);
+        all.truncate(most);
         all.insert(0, own);
     }
     let sum: f32 = all.iter().map(|g| g.1).sum();
@@ -433,7 +442,8 @@ fn arrange(s: &mut Sim, all: &mut Vec<(u32, f32)>, kept: bool) -> u32 {
 
 /// A god gets a further share of someone's devotion, out of that of all their others. Neither may be jealous.
 /// Returns whether they hold another first now.
-fn deepen(world: &mut World, id: SimId, god: u32, by: f32, cause: Cause) -> bool {
+pub(crate) fn deepen(world: &mut World, id: SimId, god: u32, by: f32, cause: Cause) -> bool {
+    let most = beside_one(world);
     let s = world.sim_mut(id);
     let (old, had) = (s.faith, share(s, god) > 0.0);
     if had && s.others == Others::default() {
@@ -444,7 +454,7 @@ fn deepen(world: &mut World, id: SimId, god: u32, by: f32, cause: Cause) -> bool
         all.push((god, by));
     }
     let priest = specialists::is_priest(s);
-    let lost = arrange(s, &mut all, priest);
+    let lost = arrange(s, &mut all, priest, most);
     let (has, turned) = (share(s, god) > 0.0, s.faith != old);
     let tally = &mut world.stats.pantheon;
     tally.taken_up[cause as usize] += (!had && has) as u32;
@@ -462,9 +472,10 @@ pub(crate) fn lessen(world: &mut World, id: SimId, god: u32) {
     }
     let priest = specialists::is_priest(s);
     let mut all: Vec<(u32, f32)> = gods(s).map(|(g, w)| (g, if g == god { w * FORSAKEN } else { w })).collect();
+    let most = beside_one(world);
     let s = world.sim_mut(id);
     let old = s.faith;
-    let lost = arrange(s, &mut all, priest);
+    let lost = arrange(s, &mut all, priest, most);
     let turned = s.faith != old;
     world.stats.pantheon.dropped[Lost::Unanswered as usize] += lost;
     world.stats.pantheon.outgrown += turned as u32;
@@ -549,9 +560,10 @@ pub(crate) fn brought(world: &World, gods: &[(u32, f32)]) -> Vec<(u32, f32)> {
 /// A newcomer was brought up with these gods.
 pub(crate) fn bring_up(world: &mut World, id: SimId, gods: &[(u32, f32)]) {
     let Some(&(first, _)) = gods.first() else { return };
+    let most = beside_one(world);
     let s = world.sim_mut(id);
     (s.faith, s.others) = (first, Others::default());
-    arrange(s, &mut gods.to_vec(), false);
+    arrange(s, &mut gods.to_vec(), false, most);
 }
 
 /// What a child holds beside the god they were given first: some of what each parent does.
@@ -580,7 +592,7 @@ pub(crate) fn passed_on(world: &World, parents: &[&Sim], faith: u32, weight: imp
     let sum = own + all.iter().map(|g| g.1).sum::<f32>();
     all.retain(|g| g.1 >= LEAST * sum);
     all.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-    all.truncate(MOST);
+    all.truncate(beside_one(world));
     let sum = own + all.iter().map(|g| g.1).sum::<f32>();
     for (place, g) in others.0.iter_mut().zip(all) {
         *place = (g.0, g.1 / sum);
@@ -733,9 +745,10 @@ fn drift(world: &mut World, id: SimId, served: &[(u32, f32)]) {
     for (g, x) in all.iter_mut().zip(called) {
         g.1 += DRIFT * (x / sum - g.1);
     }
+    let most = beside_one(world);
     let s = world.sim_mut(id);
     let old = s.faith;
-    let lost = arrange(s, &mut all, priest);
+    let lost = arrange(s, &mut all, priest, most);
     let turned = s.faith != old;
     world.stats.pantheon.dropped[Lost::Neglect as usize] += lost;
     world.stats.pantheon.outgrown += turned as u32;
@@ -807,12 +820,15 @@ fn pray(world: &mut World, id: SimId, dry: bool, thanked: &mut BTreeMap<u32, [u3
         _ if roles::wronged(world, s) => Some(Trouble::Wrong),
         _ => None,
     };
+    let trouble = trouble.or_else(|| roles::ailing(world, s).map(Trouble::Ill));
     let mut failed = None;
     if let Some(vow) = s.vow {
         let heard = match vow.trouble {
             Trouble::Drought if dry => (month >= vow.since + PATIENCE).then_some(false),
             Trouble::Drought => Some(true),
             Trouble::Sickness => s.sick.is_none().then_some(true),
+            Trouble::Ill(who) if !world.sim(who).alive => Some(false),
+            Trouble::Ill(who) => (month >= world.sim(who).ill_until).then_some(true),
             Trouble::Wrong if roles::righted(s) => Some(true),
             Trouble::Wrong => (month >= vow.since + roles::WAITS).then_some(false),
             Trouble::Birth(child) => {
@@ -833,6 +849,10 @@ fn pray(world: &mut World, id: SimId, dry: bool, thanked: &mut BTreeMap<u32, [u3
         }
         world.stats.pantheon.unanswered += 1;
         lessen(world, id, vow.god);
+        // There is nothing more to ask for, or no hurry to ask another.
+        if matches!(vow.trouble, Trouble::Wrong | Trouble::Ill(_)) {
+            return;
+        }
         failed = Some(vow.god);
     }
     let Some(trouble) = trouble else { return };
@@ -1305,6 +1325,7 @@ pub(crate) fn merge(world: &mut World, a: u32, b: u32) {
 
 /// Everything that is the faith `from`'s becomes `into`'s, wherever it is written down for later use. The dead keep what they believed.
 fn rename(world: &mut World, from: u32, into: u32) {
+    let most = beside_one(world);
     let new = |god: &mut u32| if *god == from { *god = into };
     for s in world.sims.iter_mut().filter(|s| s.alive) {
         if let Some(vow) = &mut s.vow {
@@ -1324,7 +1345,7 @@ fn rename(world: &mut World, from: u32, into: u32) {
         new(&mut s.faith);
         // The two together may well be more than whoever was first.
         let priest = specialists::is_priest(s);
-        arrange(s, &mut all, priest);
+        arrange(s, &mut all, priest, most);
     }
     let rewrite = |t: &mut Tribe| {
         let new = |god: &mut u32| if *god == from { *god = into };
@@ -1668,7 +1689,7 @@ mod tests {
             turn(&mut w, 0, god, Cause::Priest);
             sound(&w);
         }
-        assert_eq!(gods(w.sim(0)).count(), 1 + MOST);
+        assert_eq!(gods(w.sim(0)).count(), 1 + FEW);
         assert!(w.stats.pantheon.dropped[Lost::Crowded as usize] > 0);
     }
 

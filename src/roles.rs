@@ -33,7 +33,7 @@ use crate::farm;
 use crate::levant;
 use crate::maths::pick;
 use crate::pantheon::{self, jealous, share};
-use crate::sim::{Sim, SimId};
+use crate::sim::{Sim, SimId, ages};
 use crate::specialists;
 use crate::world::{ChronicleKind, Tribe, World, people};
 use rand::Rng;
@@ -154,9 +154,9 @@ const FORGE: (f32, f32) = (0.04, 0.04);
 const HUNT: (f32, f32) = (0.04, 0.04);
 /// How well a farmer remembers a blight for the harvest to be a bad one.
 const BLIGHTED: f32 = 0.3;
-/// Grievance from which people ask for justice, below which they feel they have had it, and the months they wait for that.
-const WRONGED: f32 = 0.5;
-const RIGHTED: f32 = 0.25;
+/// How much somebody has to hold against another to ask for justice, below which they feel they have had it, and the months they wait for that.
+const WRONGED: f32 = 0.3;
+const RIGHTED: f32 = 0.2;
 pub(crate) const WAITS: u32 = 24;
 
 /// How much a feast is for a god nobody holds; how much more often one is held when it is the god's season, or there is trouble of its kind;
@@ -738,13 +738,24 @@ pub(crate) fn at_work(world: &mut World, id: SimId) {
     }
 }
 
-/// Whether someone feels they have been done wrong enough to ask for justice; and whether that is over.
+/// Whether somebody did someone enough of a wrong for them to ask for justice, and whether that is over: it was settled or paid for, whoever did it is
+/// dead, or they have let go of it. To be poor or have a hard master is no wrong that a god sets right, or everyone would ask all the time.
 pub(crate) fn wronged(world: &World, s: &Sim) -> bool {
-    on(world) && s.grievance >= WRONGED
+    on(world) && s.grudges.iter().any(|g| g.weight >= WRONGED)
 }
 
 pub(crate) fn righted(s: &Sim) -> bool {
-    s.grievance < RIGHTED
+    s.grudges.iter().all(|g| g.weight < RIGHTED)
+}
+
+/// Whom someone would ask a god of healing for: themselves, or a small child of theirs that is ill.
+pub(crate) fn ailing(world: &World, s: &Sim) -> Option<SimId> {
+    let ill = |s: &Sim| s.alive && world.month < s.ill_until;
+    if !on(world) {
+        return None;
+    }
+    let small = |c: &&Sim| c.is_born() && c.age < ages::FORAGING && ill(c);
+    if ill(s) { Some(s.id) } else { s.children.iter().map(|&c| world.sim(c)).find(small).map(|c| c.id) }
 }
 
 /// Whether a priest prays over the sick to their own god: only where nobody knows a better one for it.
@@ -1282,6 +1293,27 @@ mod tests {
         assert_eq!(builds_for(&w, head), head);
         w.land.monument[c] = Some(belief::Monument { faith: head, progress: 1.0, raised: true });
         assert_eq!(builds_for(&w, head), other);
+    }
+
+    #[test]
+    fn justice_is_asked_for_a_wrong_and_not_for_a_hard_life_and_healing_for_a_sick_child() {
+        use crate::violence::{Cause, resent};
+        let mut w = world(1, true);
+        w.activate(0);
+        let m = w.tribe.members.clone();
+        w.sim_mut(m[0]).grievance = 2.0;
+        assert!(!wronged(&w, w.sim(m[0])));
+        w.cfg.crime = true;
+        resent(&mut w, m[0], m[1], 0.8, Cause::Robbed);
+        assert!(wronged(&w, w.sim(m[0])) && !righted(w.sim(m[0])));
+        w.sim_mut(m[0]).grudges.clear();
+        assert!(righted(w.sim(m[0])));
+        assert_eq!(ailing(&w, w.sim(m[2])), None);
+        (w.sim_mut(m[3]).age, w.sim_mut(m[3]).ill_until) = (24, w.month + 2);
+        w.sim_mut(m[2]).children = vec![m[3]];
+        assert_eq!(ailing(&w, w.sim(m[2])), Some(m[3]));
+        w.sim_mut(m[2]).ill_until = w.month + 2;
+        assert_eq!(ailing(&w, w.sim(m[2])), Some(m[2]));
     }
 
     #[test]
