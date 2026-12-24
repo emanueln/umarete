@@ -532,6 +532,11 @@ pub fn can_forge(world: &World, t: Option<usize>, camp: usize, things: &[Artifac
     can_commit(world, t, camp, things, &NO_ORE)
 }
 
+/// Whether the active tribe could make something with so much copper that someone brings along.
+pub(crate) fn could_forge_with(world: &World, camp: usize, thing: Artifact, copper: f32) -> bool {
+    on(world) && copper >= recipe(world, thing).0[Deposit::Copper as usize] && can_commit(world, None, camp, &[thing], &[-copper, 0.0, 0.0, 0.0, 0.0])
+}
+
 /// Whether a tribe has the ore for `things` on top of `sold` lots being shipped
 /// in the same deal, plus the wood by a camp to smelt the forged items.
 pub(crate) fn can_commit(world: &World, t: Option<usize>, camp: usize, things: &[Artifact], sold: &Ores) -> bool {

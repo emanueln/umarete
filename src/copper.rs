@@ -356,7 +356,7 @@ fn barter(world: &mut World, t: usize, cell: usize, members: &[SimId], hold: &mu
     world.tribes[t].resources[SN] += got_tin;
     let coined = guilds::tribe_has_coinage(world, &world.tribes[t]);
     for (who, part) in [(owner, part), (seller, 1.0 - part)].into_iter().filter(|x| x.1 > 0.0) {
-        worth::note(world, who, part * more, part * coin);
+        worth::note(world, who, part * more, part * coin, 0.0);
         if coin > 0.0 {
             offmap::pay(world, t, who, part * coin, coined);
         }

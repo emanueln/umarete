@@ -408,18 +408,20 @@ pub(crate) fn waylay(world: &mut World, path: &[usize], (sender, receiver): (u32
         let safe = h.safe_tribes.iter().any(|&(id, until)| id == sender && world.month < until);
         let safe = safe || carried.house.is_some_and(|g| h.safe_houses.iter().any(|&(id, until)| id == g && world.month < until));
         let (load, coin) = (carried.food * met.kept, carried.coin * met.coin_kept);
+        let kind = money::cart(world);
         let tempting = 1.0 + CHEST * (coin / RICH_CHEST).min(1.0) as f64;
-        if safe || shelter_tribe(world, t) == Some(sender) || load + carried.goods + coin < WORTH || !world.trade_rng.gen_bool(LOOKOUT * eased * tempting) {
+        if safe || shelter_tribe(world, t) == Some(sender) || load + carried.goods + coin + kind < WORTH || !world.trade_rng.gen_bool(LOOKOUT * eased * tempting) {
             continue;
         }
         let travellers: Vec<SimId> = party.iter().copied().filter(|&id| world.sim(id).alive).collect();
         let band = fit(world, t);
         let odds = power(world, &band) / power(world, &travellers).max(1.0);
         let Some(leader) = outcasts::head(world, t).filter(|_| odds >= NERVE) else { continue };
-        if odds >= OVERAWE && (load > 0.0 || coin > 0.0) && gives_in(world, &travellers, odds) {
+        if odds >= OVERAWE && (load > 0.0 || coin > 0.0 || kind > 0.0) && gives_in(world, &travellers, odds) {
             let greed = 1.0 - world.sim(leader).t(Trait::Generosity) / 100.0;
             let share = TOLL + GREEDY * greed;
             toll(world, t, path[at], sender, leader, (load * share, coin * share));
+            money::lift(world, share, leader, false);
             met.looted += load * share;
             met.kept *= 1.0 - share;
             met.coin_kept *= 1.0 - share;
@@ -427,6 +429,8 @@ pub(crate) fn waylay(world: &mut World, path: &[usize], (sender, receiver): (u32
         }
         if let Some(taken) = ambush(world, t, path[at], sender, leader, (&band, &travellers), (load, coin)) {
             met.looted += taken;
+            let head = outcasts::head(world, t).or_else(|| world.tribes[t].members.iter().copied().find(|&m| world.sim(m).alive)).unwrap_or(leader);
+            money::lift(world, LOOT, head, false);
             // Robbed of it all but what they couldn't carry.
             met.kept *= if load > 0.0 { 1.0 - taken / load } else { 1.0 - LOOT };
             // Coin weighs nothing.

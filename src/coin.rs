@@ -26,6 +26,7 @@ use crate::food;
 use crate::guilds::{self, GuildKind};
 use crate::interest;
 use crate::marriage;
+use crate::money;
 use crate::pricefix;
 use crate::sim::SimId;
 use crate::tabs;
@@ -238,9 +239,8 @@ pub(crate) fn instead(world: &mut World, from: SimId, chief: SimId, food: f32) -
     }
     let price = price(world, chief);
     let coin = guilds::settle(world, from, chief, (food * price).min(PARTS_WITH * guilds::purse_or_coin(world, from)));
-    let food = coin / price;
-    world.stats.coin.tribute += food;
-    food
+    world.stats.coin.tribute += money::in_coins(world, coin) / price;
+    coin / price
 }
 
 /// Everyone grown in a camp who has some puts in for a price in coin, each by how much they have.

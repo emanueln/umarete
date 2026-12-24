@@ -592,7 +592,7 @@ fn plan(world: &World, trip: &Trip, paying: &[usize]) -> Option<Plan> {
         }
     }
     let toll = if trip.gain.is_some() { tolls::expected(world, &path, world.tribes[trip.tribes.0].id, trip.cargo) } else { 0.0 };
-    let risked = (danger * FEARED_LOSS + toll) * (trip.food + trip.goods + trip.coin) + fee;
+    let risked = (danger * FEARED_LOSS + toll) * (trip.food + trip.goods + trip.coin + money::cart(world)) + fee;
     let goes = trip.gain.is_none_or(|gain| risked <= gain);
     Some(Plan { path, escorts: along, fee, goes, ship: ship.map(|s| (s.0, s.1)) })
 }
@@ -650,14 +650,15 @@ fn travel(world: &mut World, trip: &Trip) -> (Passage, Vec<usize>) {
     }
     world.stats.terrain.sea_crossings += path.iter().any(|&c| world.land.is_sea(c)) as u32;
     let (a, b) = (world.tribes[trip.tribes.0].id, world.tribes[trip.tribes.1].id);
-    note_route(world, &path, trip.cargo, a, trip.food + trip.goods + trip.coin, hull);
+    note_route(world, &path, trip.cargo, a, trip.food + trip.goods + trip.coin + money::cart(world), hull);
     if trip.cargo != Cargo::Barter {
         world.stats.trade.shipments += 1;
     }
     let after_fee = if trip.food > 0.0 { 1.0 - plan.fee / trip.food } else { 1.0 };
     if let Some((ship, _)) = plan.ship
-        && let Some(saved) = ships::voyage(world, ship, &path, &party, trip.food + trip.goods)
+        && let Some(saved) = ships::voyage(world, ship, &path, &party, trip.food + trip.goods + money::cart(world))
     {
+        money::sinks(world, 1.0 - saved);
         return (Passage { went: true, kept: after_fee * saved, looted: 0.0, robbed_by: None, coin_kept: saved }, path);
     }
     let load = bandits::Load { food: trip.food * after_fee, goods: trip.goods, coin: trip.coin, house: trip.house };
@@ -2090,7 +2091,8 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     let (mut own_coin, mut spoken_for): (Vec<(SimId, f32)>, f32) = (Vec::new(), 0.0);
     // What there is besides food where people take whatever they think others will, what of it goes for each thing, and what each seller was promised.
     let paid_in_kind = money::on(world);
-    let (mut chest, mut given) = (buyer.chest.clone(), Vec::new());
+    let there = money::still_there(world, &buyer.chest);
+    let (mut chest, mut given) = (there.clone(), Vec::new());
     let mut had: BTreeMap<SimId, [f32; money::KINDS]> = BTreeMap::new();
     let (mut heavy, mut in_kind) = (0.0f32, 0.0f32);
     items.retain(|item| {
@@ -2116,12 +2118,15 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
             keeper = self::keeper(world, item.seller());
             let table = worth::table(world, keeper).with(promised.get(&keeper).copied().unwrap_or(0.0));
             let most_food = most_food.max(0.0);
-            let coins = from_own.unwrap_or(most_coin.max(0.0));
+            let mut coins = from_own.unwrap_or(most_coin.max(0.0));
+            // They want it more than what it goes for, or they wouldn't be here.
+            let keen = (buyer.offers / market::rate(world, to.cell, item.ware())).max(1.0);
             agreed = if paid_in_kind && from_own.is_none() {
                 worth::split_by(&table, value, most_food, prices.grain, prices.coin, |rest| {
                     let had = had.get(&item.seller()).copied().unwrap_or([0.0; money::KINDS]);
-                    gives = money::from_chest(world, &chest, item.seller(), rest * prices.coin, &had, Some(item.ware()), carried - food - heavy);
-                    gives.iter().map(|g| g.counts).sum::<f32>() / prices.coin
+                    gives = money::from_chest(world, &chest, item.seller(), rest * prices.coin, keen, &had, Some(item.ware()), carried - food - heavy);
+                    coins = gives.iter().map(|g| g.counts).sum::<f32>() / prices.coin;
+                    coins
                 })
             } else {
                 worth::split(&table, value, most_food, coins, prices.grain, prices.coin)
@@ -2132,7 +2137,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
                 let misses = theirs_to_eat.map_or(f, |t| t.with(-food).misses(f));
                 // What isn't food costs them what it is worth to them, whatever it counts for.
                 let c = if gives.is_empty() { c } else { gives.iter().map(|g| g.cost).sum::<f32>() / prices.coin };
-                misses + c * prices.coin <= value * prices.coin * (buyer.offers / market::rate(world, to.cell, item.ware())).max(1.0)
+                misses + c * prices.coin <= value * prices.coin * keen
             });
             if agreed.is_none() {
                 turned_down += ((value - value.min(coins)) / prices.grain <= most_food) as u32;
@@ -2171,7 +2176,11 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
                 chest[g.stock].n -= g.n;
                 heavy += g.weighs;
                 had.entry(item.seller()).or_insert([0.0; money::KINDS])[g.kind as usize] += g.n;
-                *if g.kind == money::Kind::Coin { &mut coin } else { &mut in_kind } += if g.kind == money::Kind::Coin { g.n } else { g.counts };
+                if g.kind == money::Kind::Coin {
+                    coin += g.n;
+                } else {
+                    in_kind += g.counts;
+                }
             }
             given.push(gives);
             goods += item.weight(world);
@@ -2190,10 +2199,22 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
         return false;
     }
     let all_coin = own_coin.iter().fold(coin, |all, x| all + x.1);
-    let trip = Trip { tribes: (from.tribe, to.tribe), camps: (from.cell, to.cell), party: &party, food, goods: goods + in_kind, coin: all_coin, house: None, gain: Some(GAIN * 2.0 * (food + all_coin + in_kind)), cargo: Cargo::Barter };
+    let trip = Trip { tribes: (from.tribe, to.tribe), camps: (from.cell, to.cell), party: &party, food, goods, coin: all_coin, house: None, gain: Some(GAIN * 2.0 * (food + all_coin + in_kind)), cargo: Cargo::Barter };
     let hull = ships::at_hand(world, from.tribe, from.cell, to.cell, None).map(|s| s.1);
-    let (passage, path) = travel(world, &trip);
+    // What they promised besides food leaves with them, so that nobody can pay a toll with it as well.
+    given.resize(items.len(), Vec::new());
+    #[cfg(test)]
+    let before = money::audit::all(world);
+    let packed = money::pack(world, &there, &mut given);
+    if paid_in_kind {
+        own_coin.iter().for_each(|&(who, sum)| world.sim_mut(who).coin -= sum);
+    }
+    let ((passage, path), left) = money::with_cart(world, packed, |world| travel(world, &trip));
     if !passage.went {
+        if paid_in_kind {
+            own_coin.iter().for_each(|&(who, sum)| world.sim_mut(who).coin += sum);
+        }
+        money::unpack(world, &there, &given);
         return false;
     }
     let lost = transit_loss(world, &path, from.wheel, from.pottery, hull) * mining::road_loss(world, from.tribe);
@@ -2201,27 +2222,35 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
         take_from(world, larder, food);
     }
     for &(who, sum) in &own_coin {
-        world.sim_mut(who).coin -= sum;
+        world.sim_mut(who).coin -= if paid_in_kind { 0.0 } else { sum };
         world.stats.guilds.coin_traded += sum;
     }
+    // Whoever sold something may have fallen on the way. Then those at home have it.
+    let home = |world: &World, id: SimId| if world.sim(id).alive { id } else { seller.members.iter().copied().find(|&m| world.sim(m).alive).unwrap_or(id) };
+    let mut counted = Vec::new();
     if paid_in_kind {
-        // Everyone hands over what they promised below.
+        let to: Vec<SimId> = items.iter().map(|i| home(world, i.seller())).collect();
+        counted = money::unload(world, &there, &given, &to, (packed, left), passage.coin_kept);
+        #[cfg(test)]
+        money::audit::road(world, before);
     } else if coin > 0.0 && coin::first(world) {
         coin::chip_in(world, &buyer.members, coin);
     } else if let Some((rich, _)) = buyer.purse.filter(|_| coin > 0.0) {
         world.sim_mut(rich).coin -= coin;
         world.stats.guilds.coin_traded += coin;
     }
-    given.resize(items.len(), Vec::new());
-    for ((item, &(in_food, in_coin)), gives) in items.iter().zip(&paid).zip(&given) {
+    for (i, (item, &(in_food, in_coin))) in items.iter().zip(&paid).enumerate() {
+        let gives = &given[i];
         worth::went_for(world, item.ware(), market::rate(world, to.cell, item.ware()));
         let came = hand_over(world, seller, *item, &passage);
-        let came_in_kind: f32 = gives.iter().map(|g| money::hand(world, &buyer.chest[g.stock], g, item.seller(), passage.coin_kept, passage.robbed_by)).sum();
-        let (share, coin) = (in_food * passage.kept * (1.0 - lost), if gives.is_empty() { in_coin * passage.coin_kept } else { came_in_kind / prices.coin });
-        worth::note(world, item.seller(), share, coin);
+        let (share, coin) = (in_food * passage.kept * (1.0 - lost), if gives.is_empty() { in_coin * passage.coin_kept } else { counted[i] / prices.coin });
+        // What of it was in coin.
+        let coins = if gives.is_empty() { coin } else { gives.iter().filter(|g| g.kind == money::Kind::Coin).map(|g| g.counts).sum::<f32>() * passage.coin_kept / prices.coin };
+        worth::note(world, item.seller(), share, coins, coin - coins);
         feed(world, item.seller(), &seller.members, share);
         if gives.is_empty() {
-            world.sim_mut(item.seller()).coin += coin;
+            let to = if paid_in_kind { home(world, item.seller()) } else { item.seller() };
+            world.sim_mut(to).coin += coin;
         }
         if matches!(item, Item::Thing(..) | Item::Cloth(..) | Item::Fine(..)) {
             guilds::dues(world, item.seller(), share + coin);

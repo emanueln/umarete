@@ -52,9 +52,10 @@ const HALVES: u32 = 24;
 /// What came of it, over a run. By how much those who were paid had in store: next to nothing, enough, and more than six months.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tally {
-    /// Months of food and coin that people took for what they sold.
+    /// Months of food and coin that people took for what they sold, and other things by what they counted for in coin.
     pub food: [f64; 3],
     pub coin: [f64; 3],
+    pub other: [f64; 3],
     /// Deals that came to nothing because the seller had food enough.
     pub turned_down: u32,
     /// The most and the least that anything went for next to the usual, and what it was.
@@ -637,18 +638,25 @@ pub(crate) fn turn(world: &mut World) {
 }
 
 /// Someone is about to be paid so much food and coin for what they sold.
-pub(crate) fn note(world: &mut World, seller: SimId, food: f32, coin: f32) {
-    if on(world) && food + coin > 0.0 {
+pub(crate) fn note(world: &mut World, seller: SimId, food: f32, coin: f32, other: f32) {
+    if on(world) && food + coin + other > 0.0 {
         let before = table(world, seller);
-        paid(world, &before, food, coin);
+        paid_in(world, &before, [food, coin, other]);
     }
 }
 
 /// Someone whose table was like this was paid so much food and coin for what they sold.
+/// As they just came to terms, some of the coin may be other things that count for as much (see `money`).
 pub(crate) fn paid(world: &mut World, before: &Table, food: f32, coin: f32) {
+    let coins = money::to_be_coin(world, coin);
+    paid_in(world, before, [food, coins, coin - coins]);
+}
+
+fn paid_in(world: &mut World, before: &Table, [food, coin, other]: [f32; 3]) {
     let (k, t) = (class(before), &mut world.stats.worth);
     t.food[k] += food as f64;
     t.coin[k] += coin as f64;
+    t.other[k] += other as f64;
 }
 
 fn class(table: &Table) -> usize {
@@ -701,7 +709,7 @@ pub(crate) fn line(worlds: &[World]) -> Option<String> {
     }
     let sum = |f: &dyn Fn(&Tally) -> f64| all.iter().map(|w| f(&w.stats.worth)).sum::<f64>();
     let share = |k: usize| {
-        let (food, coin) = (sum(&|t| t.food[k]), sum(&|t| t.coin[k]));
+        let (food, coin) = (sum(&|t| t.food[k]), sum(&|t| t.coin[k] + t.other[k]));
         if food + coin <= 0.0 { "nothing".to_string() } else { format!("{:.0}% of {:.0} in food", 100.0 * food / (food + coin), food + coin) }
     };
     let told = |x: Option<(f32, usize)>| x.map_or("nothing".to_string(), |(r, k)| format!("{} at {r:.2}", market::name(k)));

@@ -576,10 +576,10 @@ fn sell_at_home(world: &mut World, members: &[SimId], chief: Option<SimId>, sobe
                 let s = world.sim(id);
                 s.camp == camp
                     && wants(world, s, cares, sober, kind)
-                    && (id == seller || (!market::on(world) || market::would_buy(world, id, s.coin, rate)) && (coined && affords(world, id, coin, 0.0) || spares(world, id, food)))
+                    && (id == seller || (!market::on(world) || market::would_buy(world, id, guilds::purse_or_coin(world, id), rate)) && (has_for(world, id, coin, coined) || spares(world, id, food)))
             };
             let Some(&(_, buyer)) = buyers.iter().find(buys) else { continue };
-            let (mut food, mut in_coin) = (food, coined && affords(world, buyer, coin, 0.0));
+            let (mut food, mut in_coin) = (food, has_for(world, buyer, coin, coined));
             if worth::on(world) && buyer != seller {
                 if !market::would_sell(world, seller, market::fine(kind), rate) {
                     continue;
@@ -590,6 +590,8 @@ fn sell_at_home(world: &mut World, members: &[SimId], chief: Option<SimId>, sobe
                 let gives = food * (market::gives(world, buyer, world.sim(buyer).store) / rate).max(1.0);
                 let asks = table.asks(food).map(|f| f.max(food / grain)).filter(|&f| spares(world, buyer, f) && worth::table(world, buyer).misses(f) <= gives);
                 in_coin &= asks.is_none() || !worth::wants_food(world, &table, seller);
+                // It is for the seller to say whether what they have will do.
+                in_coin &= !money::on(world) || money::could_pay(world, buyer, seller, coin * worth::going(world, seller).1) >= 0.999 * coin * worth::going(world, seller).1;
                 if in_coin {
                     worth::paid(world, &table, 0.0, coin);
                 } else if let Some(asks) = asks {
@@ -600,8 +602,8 @@ fn sell_at_home(world: &mut World, members: &[SimId], chief: Option<SimId>, sobe
                     continue;
                 }
             }
-            hand(world, seller, buyer, kind, 1.0);
             if buyer == seller {
+                hand(world, seller, buyer, kind, 1.0);
                 continue;
             }
             worth::went_for(world, market::fine(kind), rate);
@@ -609,7 +611,7 @@ fn sell_at_home(world: &mut World, members: &[SimId], chief: Option<SimId>, sobe
             buyers.retain(|b| b.1 != buyer);
             let paid = if in_coin {
                 let paid = guilds::settle(world, buyer, seller, coin);
-                world.stats.luxury.coin += paid as f64;
+                world.stats.luxury.coin += money::in_coins(world, paid) as f64;
                 paid
             } else {
                 world.sim_mut(buyer).store -= food;
@@ -617,11 +619,17 @@ fn sell_at_home(world: &mut World, members: &[SimId], chief: Option<SimId>, sobe
                 world.stats.luxury.food += food as f64;
                 food
             };
+            hand(world, seller, buyer, kind, 1.0);
             guilds::dues(world, seller, paid);
             world.stats.luxury.sold[0][k] += 1.0;
             note(world, chief, buyer);
         }
     }
+}
+
+/// Whether someone would give so much coin, or as much of whatever else people take where they pay with that.
+fn has_for(world: &World, id: SimId, coin: f32, coined: bool) -> bool {
+    if money::on(world) { coin <= (SPENDS + SPLURGES * world.sim(id).t(Trait::Ambition) / 100.0) * money::means(world, id) } else { coined && affords(world, id, coin, 0.0) }
 }
 
 /// Whether someone could give so much food for something they don't need.

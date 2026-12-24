@@ -1291,7 +1291,8 @@ pub fn abroad_trade(world: &mut World) {
                 }
                 let (food, coin) = sell_abroad(world, id, (a, holder), (b, buyer));
                 // The price has to be brought home.
-                let passage = trade::escort_payment(world, (a, b), (from, to), &porters, (food, coin), trade::Cargo::Slaves);
+                let coin = money::in_coins(world, coin);
+                let passage = money::carried_home(world, holder, |world| trade::escort_payment(world, (a, b), (from, to), &porters, (food, coin), trade::Cargo::Slaves));
                 trade::meet(world, &porters, buyer);
                 let s = world.sim_mut(holder);
                 s.coin = (s.coin - coin * (1.0 - passage.coin_kept)).max(0.0);
