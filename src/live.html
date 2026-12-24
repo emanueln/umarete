@@ -190,11 +190,16 @@ const peopleCalled=id=>{const n=(T.get(id)||met.get(id))?.name;return n==null?'a
 const godMarks=(all,f)=>{const known=f.roles?[]:FOR.filter((_,i)=>f.known[i]>=.35),names=new Set([f.id,...f.also.map(a=>a[0])].map(id=>{const o=faithIn(all,id);return o?.god??o?.tribe})).size;return [roleOf(f),f.jealous&&'jealous: allows no other god',names>1&&`one god under ${names>2?'several':'two'} names`,known.length&&`known for ${known.join(' and ')}`].filter(Boolean).join(' · ')};
 function godStory(all,f){const from=f.from!=null&&faithIn(all,f.from),into=f.merged!=null&&faithIn(all,f.now);
  return [f.land?`From ${f.land} beyond the sea, first seen among ${peopleCalled(f.tribe)} in year ${yr(f.founded)}.`:`Founded by ${peopleCalled(f.tribe)} in year ${yr(f.founded)}${from?`, breaking with ${from.name}`:''}.`,...f.also.map(([id,tribe])=>{const o=faithIn(all,id);return o?`${Cap(o.name)}, ${tribe===o.tribe?'first held':'by then most worshipped'} by ${peopleCalled(tribe)}, became one with it in year ${yr(o.merged)}.`:''}),into?`In year ${yr(f.merged)} it became one with ${into.name}.`:'',kinOf(all,f)].filter(Boolean).join(' ')}
-/* The gods of a people, the most worshipped first, each to be opened for its story. */
-function godsPart(t){if(!w.faiths||!t.gods?.length)return '';const own=new Map((t.pantheon||[]).map(k=>[k[0],k])),every=[...t.gods,...[...own.keys()].filter(id=>!t.gods.some(g=>g[0]===id)).map(id=>[id,0])];
- const rows=every.map(([id,share])=>{const f=faithIn(w.faiths,id);if(!f)return '';const k=own.get(id),marks=[godMarks(w.faiths,f),k&&k[3]!=null&&`from ${k[3]}, since year ${yr(k[4])}`].filter(Boolean).join(' · ');
-  return `<li><details${opened.has(id)?' open':''}><summary data-god="${id}"><b>${esc(Cap(k?k[1]:f.name))}</b><span class="num">${percent(share)}</span><i style="width:${100*share}%;background:${atlas.godColour(w.faiths,id)}"></i>${marks?`<small>${esc(Cap(marks))}</small>`:''}</summary><p>${esc(k?`${Cap(f.name)}. ${godStory(w.faiths,f)}`:godStory(w.faiths,f))}</p></details></li>`}).join('');
- return `<details class="part"${folded.has('Gods')?'':' open'}><summary data-fold="Gods">Gods</summary><ul class="gods">${rows}</ul></details>`}
+/* The gods of a people, the most worshipped first, each to be opened for its story; those with almost no devotion are folded into one line. */
+function godsPart(t){if(!w.faiths||!t.gods?.length)return '';const own=new Map((t.pantheon||[]).map(k=>[k[0],k])),every=[...t.gods,...[...own.keys()].filter(id=>!t.gods.some(g=>g[0]===id)).map(id=>[id,0])],byGod=new Map();
+ for(const [id,what,m] of t.feasts||[]){if(!byGod.has(id))byGod.set(id,[]);byGod.get(id).push(`${what}, month ${m}`)}
+ const shown=[],minor=[];
+ for(const [id,share] of every){const f=faithIn(w.faiths,id);if(!f)continue;const k=own.get(id),name=k?k[1]:f.name,fs=byGod.get(id);
+  if(share<.005){minor.push([name,godMarks(w.faiths,f),fs]);continue}
+  const marks=[godMarks(w.faiths,f),fs&&`${fs.length>1?'feasts':'feast'}: ${fs.join('; ')}`,k&&k[3]!=null&&`from ${k[3]}, since year ${yr(k[4])}`].filter(Boolean).join(' · ');
+  shown.push(`<li><details${opened.has(id)?' open':''}><summary data-god="${id}"><b>${esc(Cap(name))}</b><span class="num">${percent(share)}</span><i style="width:${100*share}%;background:${atlas.godColour(w.faiths,id)}"></i>${marks?`<small>${esc(Cap(marks))}</small>`:''}</summary><p>${esc(k?`${Cap(f.name)}. ${godStory(w.faiths,f)}`:godStory(w.faiths,f))}</p></details></li>`)}
+ if(minor.length){const tip=minor.map(([n,m,fs])=>[Cap(n),m,fs&&`${fs.length>1?'feasts':'feast'}: ${fs.join('; ')}`].filter(Boolean).join(' · ')).join('\n');shown.push(`<li><small title="${esc(tip)}">also known: ${esc(minor.map(g=>Cap(g[0])).join(', '))}</small></li>`)}
+ return `<details class="part"${folded.has('Gods')?'':' open'}><summary data-fold="Gods">Gods</summary><ul class="gods">${shown.join('')}</ul></details>`}
 /* Someone's gods, where they have more than one. */
 const godsHeld=p=>D.faiths&&p.gods?.length>1?p.gods.map(([id,share])=>{const f=faithIn(D.faiths,id);return f?`<span title="${esc([godMarks(D.faiths,f),godStory(D.faiths,f)].filter(Boolean).join('. '))}">${esc(Cap(f.name))}</span> (${f.roles?`${esc(f.roles[0])}, `:''}${percent(share)})`:''}).filter(Boolean).join('<br>'):'';
 /* The key to the gods on the map: who holds each first, and on whom it shows as stripes. */

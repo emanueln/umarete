@@ -472,6 +472,8 @@ pub struct Tribe {
     pub gods: Vec<(u32, f32)>,
     /// The gods it knows and keeps the feasts of, whether or not anyone is given to them (see `roles`).
     pub pantheon: Vec<crate::roles::Known>,
+    /// The feasts of its year (see `calendar`).
+    pub calendar: Vec<crate::calendar::Kept>,
     pub groves: Vec<usize>,
     pub rite_until: u32,
     pub rite_faith: u32,
@@ -834,6 +836,7 @@ impl Tribe {
             faith: belief::NO_FAITH,
             gods: Vec::new(),
             pantheon: Vec::new(),
+            calendar: Vec::new(),
             groves: Vec::new(),
             rite_until: 0,
             rite_faith: belief::NO_FAITH,
@@ -3187,7 +3190,7 @@ impl World {
         tribe.territory = self.land.capacity_of(&tribe.cells);
         self.tribes.push(tribe);
         let new = self.tribes.len() - 1;
-        if let Some(p) = parent.filter(|&p| pantheon::between(&self.tribes[p], &self.tribes[new]) < 1.0) {
+        if let Some(p) = parent.filter(|&p| pantheon::between(self, &self.tribes[p], &self.tribes[new]) < 1.0) {
             for c in holy {
                 belief::taken(self, new, p, c);
             }

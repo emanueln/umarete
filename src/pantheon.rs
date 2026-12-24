@@ -36,6 +36,7 @@ use crate::levant;
 use crate::maths::Maths;
 use crate::patronage;
 use crate::publicworks;
+use crate::calendar;
 use crate::roles::{self, Role};
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
@@ -194,10 +195,12 @@ pub enum Cause {
     Temple,
     Prayer,
     Force,
+    /// At a feast of its own (see `calendar`).
+    Feast,
 }
 
-pub const CAUSES: usize = 8;
-const TOLD: [&str; CAUSES] = ["by marriage", "from patrons and chiefs", "from priests", "from neighbours", "in trade", "at temples", "for answered prayers", "by force"];
+pub const CAUSES: usize = 9;
+const TOLD: [&str; CAUSES] = ["by marriage", "from patrons and chiefs", "from priests", "from neighbours", "in trade", "at temples", "for answered prayers", "by force", "at feasts"];
 
 /// Why someone drops one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -353,8 +356,8 @@ pub(crate) fn theirs(t: &Tribe, god: u32) -> bool {
 }
 
 /// How far the gods of two peoples overlap.
-pub(crate) fn between(a: &Tribe, b: &Tribe) -> f32 {
-    if !a.pantheon.is_empty() && !b.pantheon.is_empty() {
+pub(crate) fn between(world: &World, a: &Tribe, b: &Tribe) -> f32 {
+    if !a.pantheon.is_empty() && !b.pantheon.is_empty() && !jealous(world, a.faith) && !jealous(world, b.faith) {
         return snug(roles::between(a, b));
     }
     if a.gods.is_empty() && b.gods.is_empty() {
@@ -606,7 +609,7 @@ pub(crate) fn wanted(world: &World, god: u32) -> f32 {
         return 1.0;
     }
     let has = world.tribe.members.iter().map(|&m| world.sim(m)).filter(|s| s.alive && specialists::is_priest(s) && s.faith == god).count();
-    0.5 + 0.5 * held(&world.tribe, god) / (1 + has) as f32
+    0.5 + 0.5 * held(&world.tribe, god).max(calendar::part_of_year(&world.tribe, god)) / (1 + has) as f32
 }
 
 /// Which of someone's gods a gift is for: each as often as its share.
@@ -625,7 +628,7 @@ pub(crate) fn honoured(world: &mut World, ruling: u32) -> Option<u32> {
         return None;
     }
     if roles::on(world) {
-        return roles::feast(world, ruling);
+        return None;
     }
     let ours = |g: &(u32, f32)| g.0 == ruling || g.1 >= FEASTED && !jealous(world, g.0);
     let mut all: Vec<(u32, f32)> = of_people(&world.tribe).filter(ours).collect();
@@ -674,10 +677,11 @@ pub(crate) fn count(world: &mut World) {
     }
 }
 
-/// How well each god is served where the active tribe lives. The first that is done for one counts most.
+/// How well each god is served where the active tribe lives. The first that is done for one counts most. A feast in a people's calendar does its
+/// work on the day (see `calendar`), and counts for nothing here.
 fn served(world: &World) -> Vec<(u32, f32)> {
     let tribe = &world.tribe;
-    let rite = |god: u32| world.month < tribe.rite_until && tribe.rite_faith == god;
+    let rite = |god: u32| world.month < tribe.rite_until && tribe.rite_faith == god && !calendar::on(world, belief::ruling_faith(world));
     let priest = |god: u32| tribe.members.iter().map(|&m| world.sim(m)).any(|s| s.alive && specialists::is_priest(s) && s.faith == god);
     let of = |god: u32| [(RITES, rite(god)), (PRIEST, priest(god)), (TEMPLE, shrine(world, tribe, god))].into_iter().filter(|x| x.1).map(|x| x.0).sum::<f32>().sqrt();
     of_people(tribe).map(|(god, _)| (god, of(god))).collect()
@@ -836,7 +840,24 @@ fn pray(world: &mut World, id: SimId, dry: bool, thanked: &mut BTreeMap<u32, [u3
                 (!c.alive || s.carrying != Some(child)).then_some(c.alive)
             }
         };
-        let Some(heard) = heard else { return };
+        let Some(heard) = heard else {
+            // An old petition over a wrong gives way to a drought, a plague or a birth.
+            if vow.trouble == Trouble::Wrong && matches!(trouble, Some(Trouble::Drought | Trouble::Sickness | Trouble::Birth(_))) {
+                world.sim_mut(id).vow = None;
+            } else {
+                return;
+            }
+            let Some(trouble) = trouble else { return };
+            let devotion = world.sim(id).norms[culture::FAITH];
+            if !world.pantheon_rng.gen_bool((PRAYS[trouble.kind()] * devotion).clamp(0.0, 1.0) as f64) {
+                return;
+            }
+            let around = if roles::on(world) { Vec::new() } else { heard_of(world, false) };
+            let Some(god) = asks(world, id, trouble.kind(), &around, None) else { return };
+            offer(world, id, god);
+            world.sim_mut(id).vow = Some(Vow { god, trouble, since: month });
+            return;
+        };
         world.sim_mut(id).vow = None;
         if heard {
             let new = share(world.sim(id), vow.god) == 0.0;
@@ -849,11 +870,14 @@ fn pray(world: &mut World, id: SimId, dry: bool, thanked: &mut BTreeMap<u32, [u3
         }
         world.stats.pantheon.unanswered += 1;
         lessen(world, id, vow.god);
+        let same = !roles::on(world) || trouble.is_some_and(|t| t.kind() == vow.trouble.kind());
         // There is nothing more to ask for, or no hurry to ask another.
-        if matches!(vow.trouble, Trouble::Wrong | Trouble::Ill(_)) {
+        if same && matches!(vow.trouble, Trouble::Wrong | Trouble::Ill(_)) {
             return;
         }
-        failed = Some(vow.god);
+        if same {
+            failed = Some(vow.god);
+        }
     }
     let Some(trouble) = trouble else { return };
     let devotion = world.sim(id).norms[culture::FAITH];
@@ -2050,5 +2074,78 @@ mod tests {
         assert!(without.sims.iter().all(|s| s.others == Others::default() && s.vow.is_none()) && without.tribes.iter().all(|t| t.gods.is_empty()));
         assert_eq!(without.pantheon_rng, World::new(Config { years: 0, ..without.cfg.clone() }, 5).pantheon_rng);
         assert_eq!((line(&without), shown(&without)), (None, String::new()));
+    }
+
+    #[test]
+    fn a_failed_vow_does_not_penalize_that_god_for_an_unrelated_trouble() {
+        let mut w = world(2, 10);
+        w.cfg.pantheons = true;
+        w.cfg.levant = true;
+        let id = w.tribes[0].members[0];
+        let child = w.tribes[0].members[1];
+        let god = w.tribes[0].faith;
+        let tid = w.tribes[0].id;
+        let rival = belief::found(&mut w, tid, [0.5; culture::COUNT], None);
+        for g in [god, rival] {
+            w.faiths[g as usize - 1].role = Some(roles::Held { office: roles::Office { main: roles::Role::Storm, second: None, she: false }, thanks: [0.0; roles::ROLES] });
+        }
+        w.tribes[0].pantheon = vec![
+            roles::Known { god, called: god, from: None, since: 0, last: 0 },
+            roles::Known { god: rival, called: rival, from: None, since: 0, last: 0 },
+        ];
+        bring_up(&mut w, id, &[(god, 0.5), (rival, 0.5)]);
+        w.sim_mut(id).norms[FAITH] = 1.0;
+        w.sim_mut(child).alive = false;
+        w.sim_mut(child).age = 0;
+        w.activate(0);
+        let (mut asked_god, mut asked_rival) = (0u32, 0u32);
+        for step in 0..300 {
+            w.month = PATIENCE + step;
+            bring_up(&mut w, id, &[(god, 0.5), (rival, 0.5)]);
+            w.sim_mut(id).carrying = None;
+            w.sim_mut(id).vow = Some(Vow { god, trouble: Trouble::Birth(child), since: step });
+            pray(&mut w, id, true, &mut BTreeMap::new());
+            if let Some(v) = w.sim(id).vow
+                && v.trouble == Trouble::Drought
+            {
+                if v.god == god { asked_god += 1 } else if v.god == rival { asked_rival += 1 }
+            }
+        }
+        assert!(asked_god > 0 && asked_rival > 0 && asked_god * 2 > asked_rival, "failed birth vow skewed drought prayers: {asked_god} vs {asked_rival}");
+    }
+
+    #[test]
+    fn a_pending_wrong_vow_does_not_block_drought_sickness_or_birth_prayers() {
+        let mut w = world(2, 10);
+        w.cfg.pantheons = true;
+        w.cfg.crime = true;
+        let id = w.tribes[0].members[0];
+        let foe = w.tribes[0].members[1];
+        crate::violence::resent(&mut w, id, foe, 0.8, crate::violence::Cause::Robbed);
+        let god = w.tribes[0].faith;
+        roles::begins(&mut w, god);
+        w.tribes[0].pantheon = vec![roles::Known { god, called: god, from: None, since: 0, last: 0 }];
+        w.sim_mut(id).norms[FAITH] = 1.0;
+        w.activate(0);
+        w.month = 5;
+        let before_unanswered = w.stats.pantheon.unanswered;
+        for (dry, sick, birth) in [(true, false, false), (false, true, false), (false, false, true)] {
+            let child = w.tribe.members[1];
+            w.sim_mut(child).age = ages::BIRTH - 1;
+            w.sim_mut(child).alive = true;
+            w.sim_mut(id).carrying = birth.then_some(child);
+            w.sim_mut(id).sick = sick.then_some(0);
+            let mut replaced = false;
+            for _ in 0..40 {
+                w.sim_mut(id).vow = Some(Vow { god, trouble: Trouble::Wrong, since: w.month });
+                pray(&mut w, id, dry, &mut BTreeMap::new());
+                if w.sim(id).vow.is_some_and(|v| v.trouble != Trouble::Wrong) {
+                    replaced = true;
+                    break;
+                }
+            }
+            assert!(replaced, "pending Wrong vow blocked ({dry}, {sick}, {birth})");
+        }
+        assert_eq!(w.stats.pantheon.unanswered, before_unanswered, "setting aside a Wrong vow is not a failed prayer");
     }
 }

@@ -33,6 +33,7 @@ use crate::letters;
 use crate::disasters;
 use crate::bondage;
 use crate::brewing;
+use crate::calendar;
 use crate::camp::{self, NO_CAMP};
 use crate::crime;
 use crate::culture::{self, Customs};
@@ -636,7 +637,7 @@ fn prevailing(world: &World) -> u32 {
 
 /// The faith the active tribe's rites are held in: its chief's, or failing that
 /// what most people hold.
-fn ruling_faith(world: &World) -> u32 {
+pub(crate) fn ruling_faith(world: &World) -> u32 {
     let chief = world.tribe.chief.map(|c| world.sim(c)).filter(|c| c.alive && c.faith != NO_FAITH);
     chief.map_or(world.tribe.faith, |c| c.faith)
 }
@@ -1191,7 +1192,7 @@ pub fn spread_abroad(world: &mut World) {
 /// A band leaves the active tribe as `tribe`. If they part over what is holy,
 /// and rarely otherwise, it breaks with the old faith and founds its own.
 pub fn part_ways(world: &mut World, tribe: &mut Tribe) {
-    tribe.pantheon = world.tribe.pantheon.clone();
+    (tribe.pantheon, tribe.calendar) = (world.tribe.pantheon.clone(), world.tribe.calendar.clone());
     if !world.cfg.belief {
         return;
     }
@@ -1266,15 +1267,23 @@ pub fn after_rites(world: &World) -> f32 {
 
 /// Every few months a devout tribe holds a rite. Heads of networks give from
 /// their stores what they can spare; part is sacrificed and the rest eaten
-/// together, by the hungry first. `leader` is the position of whoever keeps the
+/// together, by the hungry first. A people that knows several gods holds a feast for each in its month
+/// instead (see `calendar`). `leader` is the position of whoever keeps the
 /// store each of `members` eats from, and `alloc` what each has to eat so far.
 pub fn hold_rite(world: &mut World, members: &[SimId], needs: &[f32], leader_of: &[usize], alloc: &mut [f32]) {
-    if !world.month.is_multiple_of(RITE_EVERY) {
+    let yearly = roles::on(world) && calendar::on(world, ruling_faith(world));
+    if !yearly && !world.month.is_multiple_of(RITE_EVERY) {
         return;
     }
     let Some((faith, officiant)) = rites(world) else { return };
-    let (faith, officiant) = pantheon::honoured(world, faith).and_then(|f| Some((f, leader(world, f, true).or(roles::on(world).then_some(officiant))?))).unwrap_or((faith, officiant));
-    let share = GIVES * world.tribe.customs[culture::FAITH] * if specialists::is_priest(world.sim(officiant)) { 1.0 } else { UNASKED };
+    let feast = if yearly { calendar::due(world, officiant) } else { None };
+    if yearly && feast.is_none() {
+        return;
+    }
+    let god = feast.map(|f| f.god).or_else(|| pantheon::honoured(world, faith));
+    let (faith, officiant) = god.and_then(|f| Some((f, leader(world, f, true).or(yearly.then_some(officiant))?))).unwrap_or((faith, officiant));
+    let size = feast.map_or(1.0, |f| f.size);
+    let share = GIVES * world.tribe.customs[culture::FAITH] * if specialists::is_priest(world.sim(officiant)) { 1.0 } else { UNASKED } * size;
     let mut own_need = vec![0.0f32; members.len()];
     for (&l, need) in leader_of.iter().zip(needs) {
         own_need[l] += need;
@@ -1282,7 +1291,7 @@ pub fn hold_rite(world: &mut World, members: &[SimId], needs: &[f32], leader_of:
     let mut given = 0.0f32;
     for (i, &id) in members.iter().enumerate() {
         let s = world.sim(id);
-        let part = roles::part(world, s, faith);
+        let part = feast.map_or_else(|| roles::part(world, s, faith), |f| calendar::part(world, s, &f) * calendar::lavish(world, s, &f));
         if leader_of[i] != i || !s.alive || !s.is_adult() || part == 0.0 {
             continue;
         }
@@ -1294,7 +1303,13 @@ pub fn hold_rite(world: &mut World, members: &[SimId], needs: &[f32], leader_of:
         given += gift;
     }
     if given <= 0.0 {
+        if let Some(f) = feast {
+            calendar::missed(world, &f);
+        }
         return;
+    }
+    if let Some(f) = feast {
+        calendar::held(world, &f, given);
     }
     let feast = (1.0 - SACRIFICED) * given;
     let missing: Vec<f32> = needs.iter().zip(alloc.iter()).map(|(need, has)| (need - has).max(0.0)).collect();
@@ -1307,7 +1322,7 @@ pub fn hold_rite(world: &mut World, members: &[SimId], needs: &[f32], leader_of:
     for &id in members {
         let part = roles::part(world, world.sim(id), faith);
         if part > 0.0 {
-            world.sim_mut(id).grievance *= 1.0 - SOOTHED * part;
+            world.sim_mut(id).grievance *= 1.0 - SOOTHED * part * size;
         }
     }
     (world.tribe.rite_until, world.tribe.rite_faith) = (world.month + RITE_LASTS, faith);
@@ -1527,7 +1542,7 @@ pub(crate) fn defiled(world: &mut World, faith: u32, by: u32) {
 /// people of another faith who defiled what its own holds sacred, or are hated.
 pub(crate) fn zealous(world: &World, a: usize, b: usize) -> bool {
     let (x, y) = (&world.tribes[a], &world.tribes[b]);
-    let others = world.cfg.belief && x.faith != NO_FAITH && y.faith != NO_FAITH && pantheon::between(x, y) < 0.5;
+    let others = world.cfg.belief && x.faith != NO_FAITH && y.faith != NO_FAITH && pantheon::between(world, x, y) < 0.5;
     let wrath = |god: u32| world.holy_wrath.get(&(god, y.id)).is_some_and(|&until| world.month < until);
     others
         && x.customs[culture::FAITH] >= ZEALOUS
@@ -1546,7 +1561,7 @@ pub fn war_drive(world: &World, a: usize, b: usize) -> f64 {
     if !world.cfg.belief || x.faith == NO_FAITH {
         return 1.0;
     }
-    let shared = pantheon::between(x, y);
+    let shared = pantheon::between(world, x, y);
     if zealous(world, a, b) {
         ZEAL_DRIVE - (ZEAL_DRIVE - 1.0) * shared as f64
     } else {
@@ -1569,7 +1584,7 @@ pub fn mediate(world: &mut World) {
     for a in 0..world.tribes.len() {
         for b in a + 1..world.tribes.len() {
             let (x, y) = (&world.tribes[a], &world.tribes[b]);
-            let (one, other, shared) = (x.id, y.id, pantheon::between(x, y));
+            let (one, other, shared) = (x.id, y.id, pantheon::between(world, x, y));
             if x.faith == NO_FAITH || shared < SPEAKS_FOR_BOTH || x.outcast.is_some() || y.outcast.is_some() || world.relation(one, other) >= HOSTILE {
                 continue;
             }
@@ -1670,7 +1685,7 @@ pub fn month(world: &mut World) {
     let mut friends = Vec::new();
     for t in world.tribes.iter().filter(|t| t.faith != NO_FAITH) {
         for other in world.neighbouring_tribes(&t.cells, t.id) {
-            let shared = world.tribes.iter().find(|o| o.id == other).filter(|_| other > t.id).map_or(0.0, |o| (pantheon::between(t, o) + roles::in_law(world, t, o)).min(1.0));
+            let shared = world.tribes.iter().find(|o| o.id == other).filter(|_| other > t.id).map_or(0.0, |o| (pantheon::between(world, t, o) + roles::in_law(world, t, o)).min(1.0));
             if shared > 0.0 {
                 friends.push((t.id, other, shared));
             }

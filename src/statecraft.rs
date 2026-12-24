@@ -623,7 +623,7 @@ pub(crate) fn war(world: &World, a: usize, b: usize) -> f64 {
         Regime::Council => 0.9,
         Regime::Merchants => 0.6,
         // The less of their gods they share, the more so.
-        Regime::Temple => match pantheon::between(x, y) as f64 {
+        Regime::Temple => match pantheon::between(world, x, y) as f64 {
             1.0 => 0.6,
             shared => 1.3 - 0.7 * shared,
         },

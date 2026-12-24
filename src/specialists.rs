@@ -20,6 +20,7 @@
 //! neighbouring tribe where someone can feed them.
 
 use crate::belief;
+use crate::calendar;
 use crate::camp;
 use crate::culture;
 use crate::farm;
@@ -503,7 +504,7 @@ pub fn manage_retainers(world: &mut World) {
         let s = world.sim(id);
         let (Some(_), Some(employer)) = (s.role, s.retainer_of) else { continue };
         // People who no longer care much for rites feed nobody to lead them.
-        let wanted = !is_priest(s) || belief::keeps_priests(&world.tribe);
+        let wanted = !is_priest(s) || belief::keeps_priests(&world.tribe) && calendar::has_work(world, s);
         // Nor is there anything to write down without a chief.
         let wanted = wanted && (!is_scribe(s) || world.tribe.chiefdom);
         // And a captain is nobody's fighter.
@@ -565,14 +566,16 @@ fn has_use(world: &World, tribe: &Tribe, employer: SimId, role: Role, (has, same
         return true;
     }
     let chief = tribe.chiefdom && tribe.chief == Some(employer);
-    if same > 1 || !chief || reserve(world, employer) < SECOND_RESERVE * (has + 1) as f32 {
+    // A people with feasts for several gods can do with a priest for more of them, as it grows.
+    let gods = if role == Role::Priest { calendar::feasted(tribe) } else { 0 };
+    if same > 1 && same >= gods || !chief || reserve(world, employer) < SECOND_RESERVE * (has + 1) as f32 {
         return false;
     }
     let adults = || tribe.members.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult());
     match role {
         Role::Priest => {
             let monuments = tribe.cells.iter().filter(|&&c| world.land.monument[c].as_ref().is_some_and(|m| m.raised)).count();
-            monuments >= PRIESTS_MONUMENTS || adults().filter(|s| pantheon::among(s, tribe) >= 0.5).count() >= PRIESTS_FLOCK
+            monuments >= PRIESTS_MONUMENTS * same || adults().filter(|s| pantheon::among(s, tribe) >= 0.5).count() >= PRIESTS_FLOCK * same
         }
         Role::Scribe => {
             let (titled, untitled) = writing::estate(world, tribe);

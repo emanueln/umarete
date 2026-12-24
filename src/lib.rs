@@ -14,6 +14,7 @@ pub mod better_farming;
 pub mod bondage;
 pub mod brewing;
 pub mod bosses;
+pub mod calendar;
 pub mod camp;
 pub mod chronicle;
 pub mod civic;
