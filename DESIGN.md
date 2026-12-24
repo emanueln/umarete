@@ -4564,6 +4564,55 @@ The report has a line `Beyond the sea:`, the CSV nine columns (`foreign_ships`, 
 `sailed_away`, `came_back`, `turmoil_abroad`), and the live view a panel with the realms and foreign ships off the coast. `--no-offmap` turns it off and
 puts the tin back, leaving fingerprints, reports and CSV as they were. It needs terrain and camps. Rolls are on `World::offmap_rng`.
 
+### Copper across the sea
+
+The island is something like Cyprus (`Config::levant`), and its wealth is in its hills. The code is in `copper.rs`, and in `mining.rs` for what is
+in the ground. It needs the sea and mines; with `--no-levant` nothing of this is there, and fingerprints, report and CSV are as they were.
+
+**In the ground** there are 24 to 32 deposits of copper on the usual map instead of 10 to 14, at least three on the smallest, with 800 to 2,400
+measures each. The hills and mountains inland come first, those within 4 steps of the heart of the mountains before the rest. Someone digs 2.4 times
+as much of it in a month (0.6). There are 2 to 4 deposits of silver, and tin only where the island is alone.
+
+**Ships ask for it** wherever they put in and somebody knows how to smelt. They have room for 8 to 24 measures and bring 3 to 12 more in coin or
+silver, and 6 to 18 food, all less in turmoil. The chief sells, or whoever has most say in the harbour: what is put by for ships, and what the smiths have
+beyond half their want. Copper is worth 4 times its usual price beyond the sea, half that if 40 measures come at once, and down to a third in the
+worst turmoil. Sellers first ask what it goes for at their market, or 1.3 times what the last ship gave, and come down in two steps to the usual price. They
+are paid in food first if people there go hungry, then in the tin they are short of, fine things the seller would like, coin or silver by weight,
+and more food. Tin and silver are the tribe's, the rest is the seller's. Diggers have had their wage by then.
+
+**Smelting** takes the charcoal of a copper weapon for each measure, from the woods by the tribe's copper mines and then by the harbour. Without wood
+nothing is sold.
+
+**Word of it.** A people remembers what a ship would have taken and what it gave, less each year (0.985 a month). It has that much dug on
+top of what its smiths want, by the bound or by as many free people again as it sends down otherwise. The chief pays those, and only if a measure
+fetched more than the wage for digging it. What they dig is put by, and neither smiths nor neighbours have it, until nobody looks for a ship any more. A port
+that is short of copper to sell buys it from its neighbours, and those hear of the price. Ships count what they make on it as part of what a port is worth
+to them, and come back by the memory they always had. A merchant house puts up to half its stake into copper when it sails itself.
+
+Small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`), with and without (`--no-levant`), 500 years:
+
+| Seed | Copper dug | Sold abroad (cargoes) | For, as food | Ships | Tin | People, mean of the last century | Woods then |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 6,790 / 2,239 | 1,894 (358) | 5,300 | 571 / 494 | 159 / 487 | 1,694 / 3,420 | 0.57 / 0.47 |
+| 2 | 0 / 0 | 0 | 0 | 590 / 621 | 0 / 0 | 1,243 / 1,129 | 0.67 / 0.68 |
+| 3 | 1,685 / 168 | 188 (55) | 592 | 557 / 469 | 146 / 11 | 786 / 1,506 | 0.64 / 0.64 |
+
+Nobody in the second learned to work copper. The runs part long before the first cargo, since other ground is worth settling, and three seeds don't tell why
+two of them have fewer people. With `--no-tech-eras` metal comes early, and after 300 years it looks like this:
+
+| Seed | Copper dug | Sold abroad (cargoes) | For, as food | Ships | Tin | Coin about | People, mean of the last century | Woods then |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 5,046 / 396 | 230 (106) | 699 | 269 / 208 | 214 / 50 | 2,149 / 559 | 1,394 / 913 | 0.31 / 0.60 |
+| 2 | 4,254 / 575 | 935 (207) | 2,715 | 387 / 321 | 346 / 128 | 1,774 / 405 | 1,346 / 897 | 0.55 / 0.72 |
+| 3 | 3,491 / 794 | 971 (231) | 2,866 | 392 / 272 | 344 / 127 | 1,637 / 460 | 829 / 615 | 0.62 / 0.65 |
+
+So 5% to 28% of the copper goes abroad where anyone digs it, 2 to 5 measures at a time, and the island's own smiths have most of it. They are also the ones who
+burn the woods: smelting for ships took 1% to 6% of the charcoal in the second table. A third or more of the price is paid in food, and little in tin. No house
+in these worlds had a ship to send.
+
+The report has a line `Copper across the sea:`, the CSV `copper_abroad`, `copper_cargoes` and `copper_income` (as food), and the live view's panel of the
+realms says how much each has had. The chronicle tells of the first copper a people sells and of a greater cargo than ever. Rolls are on `World::offmap_rng`.
+
 ### Baths, arenas, forums and great temples
 
 No people sets out to have any of it (`publicworks.rs`). Someone in a **town** with 12 months of food to spare, a mason among their people and standing (a chief, a noble, a master, or simply very rich)
@@ -5281,10 +5330,10 @@ random numbers (`World::mining_rng`).
 
 | Deposit | How many | Where | Reserves | Dug in a full month |
 | --- | --- | --- | --- | --- |
-| copper | 10 to 14 | hills and mountains | 400 to 1400 | 0.25 |
+| copper | 10 to 14, but 24 to 32 on an island like Cyprus (see Copper across the sea) | hills and mountains | 400 to 1400, there 800 to 2400 | 0.25, there 0.6 |
 | tin | 3 to 5, but none unless the island is alone (see The world beyond the sea) | hills and mountains, all within 4 steps of each other if there is room | 200 to 800 | 0.15 |
 | iron | 12 to 16 | hills and mountains | 400 to 1400 | 0.25 |
-| silver | 3 to 5 | hills and mountains | 35 to 140 | 0.04 |
+| silver | 3 to 5, there 2 to 4 | hills and mountains | 35 to 140 | 0.04 |
 | salt | 6 to 10 | desert, hills, and coasts other than mountains | 3000 to 9000 | 1.5 |
 
 The numbers are for the usual map of 324 parcels and scale with its size, at

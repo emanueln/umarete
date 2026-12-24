@@ -24,6 +24,7 @@ pub mod combat;
 pub mod companies;
 pub mod court;
 pub mod crackdown;
+pub mod copper;
 pub mod crews;
 pub mod crime;
 pub mod crops;

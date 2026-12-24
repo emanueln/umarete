@@ -6,6 +6,7 @@ use crate::reputation;
 use crate::speculation;
 use crate::statecraft;
 use crate::companies;
+use crate::copper;
 use crate::piracy;
 use crate::kept;
 use crate::watched::Watched;
@@ -1146,6 +1147,8 @@ pub struct YearSnapshot {
     pub ventures: ventures::Year,
     /// What had come over the sea and gone over it by this year (see `offmap`).
     pub offmap: offmap::Year,
+    /// The copper that had gone there by this year (see `copper`).
+    pub copper: copper::Year,
     /// Baths, arenas, forums and temples (see `publicworks`).
     pub public_works: publicworks::Year,
     pub price_decrees: u32,
@@ -1389,6 +1392,7 @@ pub struct Stats {
     pub patronage: patronage::Tally,
     pub ventures: ventures::Tally,
     pub offmap: offmap::Tally,
+    pub copper: copper::Tally,
     pub public_works: publicworks::Tally,
     pub climate: climate::Tally,
     pub reputation: reputation::Tally,
@@ -1923,6 +1927,8 @@ pub struct World {
     /// The world beyond the sea, and its own random numbers (see `offmap`).
     pub offmap_rng: ChaCha8Rng,
     pub offmap: offmap::State,
+    /// What people know of those who come for copper (see `copper`).
+    pub copper: copper::State,
     /// What the great had built for everybody.
     pub public_works_rng: ChaCha8Rng,
     pub public_works: publicworks::State,
@@ -2141,6 +2147,7 @@ impl World {
             ventures: Default::default(),
             offmap_rng: ChaCha8Rng::seed_from_u64(seed ^ OFFMAP_STREAM),
             offmap: Default::default(),
+            copper: Default::default(),
             public_works_rng: ChaCha8Rng::seed_from_u64(seed ^ PUBLIC_WORKS_STREAM),
             public_works: Default::default(),
             strains: Vec::new(),
@@ -3574,6 +3581,7 @@ impl World {
             patronage: patronage::year(self),
             ventures: ventures::year(self),
             offmap: offmap::year(self),
+            copper: copper::year(self),
             public_works: publicworks::year(self),
             price_decrees: self.stats.pricefix.decrees,
             grain_held_back: self.stats.pricefix.held_back,

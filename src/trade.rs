@@ -1050,6 +1050,12 @@ fn fattest(world: &World, members: &[SimId], but: Option<u32>) -> Option<(SimId,
     moneyed(world, members).filter(|s| but.is_none() || s.guild != but).max_by(|x, y| x.coin.total_cmp(&y.coin).then(y.id.cmp(&x.id))).map(|s| (s.id, s.coin))
 }
 
+/// Who sells what is the tribe's from a camp: the chief, or whoever has most say where the chief isn't.
+pub(crate) fn treasurer(world: &World, tribe: &Tribe, members: &[SimId]) -> Option<SimId> {
+    let free = || members.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult() && !s.is_bound(world.month));
+    free().find(|s| Some(s.id) == tribe.chief).or_else(|| free().max_by(|a, b| a.rank.total_cmp(&b.rank).then(b.id.cmp(&a.id)))).map(|s| s.id)
+}
+
 /// See what a camp has and wants.
 fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> Stall {
     members.retain(|&id| world.sim(id).alive);
@@ -1116,14 +1122,7 @@ fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> S
     let mastered = |t: Tech| world.cfg.advanced_tech && tech::knows(grown, t);
     let (ores, ore_wants) = mining::dealings(world, tribe);
     let ore_kept = std::array::from_fn(|k| (world.tribes[tribe].resources[k] - ores[k]).max(0.0));
-    // The chief sells what is the tribe's, or whoever has most say where the chief isn't.
-    let treasurer = if ores == mining::NO_ORE {
-        None
-    } else {
-        let free = || people().filter(|s| s.is_adult() && !s.is_bound(world.month));
-        let chief = world.tribes[tribe].chief;
-        free().find(|s| Some(s.id) == chief).or_else(|| free().max_by(|a, b| a.rank.total_cmp(&b.rank).then(b.id.cmp(&a.id)))).map(|s| s.id)
-    };
+    let treasurer = if ores == mining::NO_ORE { None } else { treasurer(world, &world.tribes[tribe], &members) };
     Stall {
         ores,
         ore_kept,
@@ -2162,7 +2161,7 @@ fn hand_over(world: &mut World, from: &Stall, item: Item, passage: &Passage) -> 
 
 /// Food someone earned: they eat, then their household, and the rest goes into
 /// the store they live from. If they are gone, their camp has it.
-fn feed(world: &mut World, id: SimId, camp: &[SimId], food: f32) {
+pub(crate) fn feed(world: &mut World, id: SimId, camp: &[SimId], food: f32) {
     let Some(id) = std::iter::once(id).chain(camp.iter().copied()).find(|&m| world.sim(m).alive && world.sim(m).is_adult()) else { return };
     let mut left = crime::eat_one(world, id, food);
     let family: Vec<SimId> = marriage::spouses(world.sim(id)).into_iter().chain(farm::young(world, id)).filter(|&f| world.sim(f).alive).collect();
