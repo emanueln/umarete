@@ -19,6 +19,7 @@ use crate::cloth;
 use crate::coin;
 use crate::pricefix;
 use crate::luxury;
+use crate::offmap;
 use crate::patronage;
 use crate::ventures;
 use crate::nomads;
@@ -94,6 +95,7 @@ const PRICEFIX_STREAM: u64 = 0x5eed_c495;
 const LUXURY_STREAM: u64 = 0x5eed_6e35;
 const SERVANTS_STREAM: u64 = 0x5eed_5e7f;
 const VENTURES_STREAM: u64 = 0x5eed_4e47;
+const OFFMAP_STREAM: u64 = 0x5eed_0ff5;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -260,6 +262,9 @@ pub struct Config {
     /// People with idle coin stake it on merchant houses' voyages and pay captains
     /// to raid, for a share of what comes back (see `ventures`).
     pub risk_capital: bool,
+    /// There are lands beyond the sea: ships come from there with tin, which the island has none of, and fine
+    /// things; so do raiders and corsairs; and some of the islanders leave for good (see `offmap`).
+    pub offmap: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
     /// south, and people are made for one or the other (see `climate`).
     pub climate: bool,
@@ -568,6 +573,7 @@ impl Config {
             brewing: false,
             patronage: false,
             risk_capital: false,
+            offmap: false,
             climate: false,
             physique: false,
             dietary_genes: false,
@@ -631,7 +637,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, ..self }
     }
 }
 
@@ -704,6 +710,7 @@ impl Default for Config {
             brewing: true,
             patronage: true,
             risk_capital: true,
+            offmap: true,
             climate: true,
             physique: true,
             dietary_genes: true,
@@ -1126,6 +1133,8 @@ pub struct YearSnapshot {
     pub patronage: patronage::Year,
     /// What had been staked on others by this year (see `ventures`).
     pub ventures: ventures::Year,
+    /// What had come over the sea and gone over it by this year (see `offmap`).
+    pub offmap: offmap::Year,
     pub price_decrees: u32,
     pub grain_held_back: f32,
     pub grain_sly: f32,
@@ -1366,6 +1375,7 @@ pub struct Stats {
     pub brewing: brewing::Tally,
     pub patronage: patronage::Tally,
     pub ventures: ventures::Tally,
+    pub offmap: offmap::Tally,
     pub climate: climate::Tally,
     pub reputation: reputation::Tally,
     pub coin: coin::Tally,
@@ -1896,6 +1906,9 @@ pub struct World {
     pub patronage: patronage::State,
     pub ventures_rng: ChaCha8Rng,
     pub ventures: ventures::State,
+    /// The world beyond the sea, and its own random numbers (see `offmap`).
+    pub offmap_rng: ChaCha8Rng,
+    pub offmap: offmap::State,
     pub strains: Vec<disease::Strain>,
     pub outbreaks: Vec<disease::Outbreak>,
     /// Everyone there has ever been. This and what tribes, land, crews and warbands there are
@@ -2109,6 +2122,8 @@ impl World {
             patronage: Default::default(),
             ventures_rng: ChaCha8Rng::seed_from_u64(seed ^ VENTURES_STREAM),
             ventures: Default::default(),
+            offmap_rng: ChaCha8Rng::seed_from_u64(seed ^ OFFMAP_STREAM),
+            offmap: Default::default(),
             strains: Vec::new(),
             outbreaks: Vec::new(),
             sims: Vec::new().into(),
@@ -2294,7 +2309,8 @@ impl World {
             let root = self.root_of(tribe.id);
             for sim in self.tribe_population(tribe) {
                 n += 1.0;
-                if let Some(r) = root {
+                // Those who came over the sea descend from none of them.
+                if let Some(r) = root.filter(|&r| r < self.founders.len()) {
                     shares[r].0 += 1.0;
                 }
                 for (share, a) in shares.iter_mut().zip(sim.ancestry) {
@@ -2927,6 +2943,7 @@ impl World {
         speculation::month(self);
         pricefix::month(self);
         piracy::month(self);
+        offmap::month(self);
         urban::month(self);
         urban::weather_mills(self);
         homes::fires(self);
@@ -3047,6 +3064,15 @@ impl World {
         let text = format!("{n} outcasts, once of the {}, became the {}", people(from), people(tribe.id));
         self.chronicle.last_mut().expect("just added").text = text;
         distinct::part(self, &mut tribe, from);
+        self.tribes[t] = tribe;
+    }
+
+    /// People from beyond the sea have land here now: tribe `t` joins the lineage, as a line of its own or as one that comes of `from`.
+    pub(crate) fn arrive(&mut self, t: usize, from: Option<u32>) {
+        let mut tribe = std::mem::replace(&mut self.tribes[t], Tribe::new(u32::MAX, self.cfg.election));
+        (tribe.mean_ancestry, tribe.mean_kin_preference) = self.tribe_means(&tribe.members);
+        climate::measure(self, &mut tribe);
+        self.record_branch(&tribe, from);
         self.tribes[t] = tribe;
     }
 
@@ -3527,6 +3553,7 @@ impl World {
             price_caps: pricefix::active_count(self),
             patronage: patronage::year(self),
             ventures: ventures::year(self),
+            offmap: offmap::year(self),
             price_decrees: self.stats.pricefix.decrees,
             grain_held_back: self.stats.pricefix.held_back,
             grain_sly: self.stats.pricefix.sly_sold,

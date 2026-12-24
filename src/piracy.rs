@@ -11,6 +11,8 @@
 //! For some years its fleets come back every summer, further and in greater number
 //! than any raid before, and where they win they may stay, for good.
 //!
+//! Others come from beyond the sea, and nobody knows whose they are (see `offmap`).
+//!
 //! With `--no-piracy` ships fear nothing but the weather. Draws from `World::piracy_rng`.
 
 use crate::bandits::{self, AmbushEvent, Load};
@@ -18,6 +20,7 @@ use crate::belief;
 use crate::bondage;
 use crate::crime;
 use crate::letters;
+use crate::offmap;
 use crate::ships::{self, Hull};
 use crate::sim::{SimId, ages};
 use crate::specialists;
@@ -160,7 +163,7 @@ pub(crate) fn pass(world: &mut World, path: &[usize], (sender, receiver): (u32, 
         }
         return board(world, t, home, at, sender, &crew, party, ship, load, convoy);
     }
-    None
+    offmap::corsairs(world, &sea, sender, party, ship, load, convoy)
 }
 
 /// Pirates of the tribe at `t` close with a ship.

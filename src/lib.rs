@@ -67,6 +67,7 @@ pub mod names;
 pub mod network;
 pub mod nobility;
 pub mod nomads;
+pub mod offmap;
 pub mod outcasts;
 pub mod patronage;
 pub mod physique;

@@ -314,7 +314,8 @@ it off: the same worlds as before there were any.
 ### Apocalyptic worlds
 
 `--apocalyptic` makes a world in which all of this is far worse and comes far more often, with
-two things more to fear. It is off in the usual world, which is the same to the last bit
+two things more to fear, and with whole peoples setting out over the sea after the worst of it (see The world
+beyond the sea). It is off in the usual world, which is the same to the last bit
 as before there were apocalyptic ones: nothing more is drawn, reported or written to the
 CSV. With `--no-disasters` it does nothing.
 
@@ -4513,6 +4514,50 @@ may conquer peoples over the water. One such wave makes others likelier for a wh
 It stays rare, since few worlds have both galleys and traffic. In 700 years four of eight worlds had pirates, who came upon 7 to 189 ships and boats and took 74% of them, and in five a people took to the sea, one to six times. None
 conquered anybody over it. The report has a line `Pirates:`. `--no-piracy` turns it off, and so do `--no-ships` and `--no-war-prep`. Rolls are on `World::piracy_rng`.
 
+### The world beyond the sea
+
+The island is not all there is (`offmap.rs`). Three **realms** lie over the horizon, each with a name, a tongue, customs and wares of
+its own, and never simulated any further: all that is kept of one is how glad it was of what it got here, and its **turmoil** (0 to 1).
+War flares up in each about once in 45 years and takes some years to die down; months of dim sun feed it, and so do great eruptions and waves.
+Their ships first find the island in a year between 60 and 160. Everyone comes and goes by water, at a coast on the open sea.
+
+**Trade.** In the sailing months ships put in at camps with people and a market, sooner where the last voyage paid. One realm sells **tin**
+(8 to 20 a ship, less in turmoil), all three fine things. They take food or coin and buy luxuries, cloth, grain and local goods. Calls fall
+with the square of calm, and prices rise up to threefold. **The island has no tin of its own** then; every other deposit is where it
+would be. Coastal peoples buy for themselves and up to 0.7 of what their neighbours lack, to sell on. A merchant house with a merchantman can
+venture 6 to 40 coin on a voyage out, and gets 1.3 to 2.2 times that back if the ship does.
+
+**Corsairs** gather where there is trade and little order. They take up to 30% of the merchantmen at sea, tin and all, and come upon 12% at most of the
+loads that go along the coast, fewer in convoy. They keep the cargo and carry captives off for good.
+
+**Raiders.** Realms in turmoil send fleets of 1 to 3 ships with 11 fighters each: one in 150 years from a quiet realm, one in 12 from one in ruins.
+They look for riches within reach and little to guard them. A chief fights, pays them to go (30% of the stores, and word of it gets around), or gives them
+a beach and has them fight for the island. A fleet with nowhere to go back to brings families, and settles if it wins, with its tongue, faith and ways, and seed corn.
+With `--apocalyptic` fleets have 2 to 5 ships and come 2.5 times as often, and after an eruption, a great wave, sunless years or a drought 2 to 4 of them come within
+five years: a **wave**. Never more than one ship for every 70 people on the coast, and one more, so none ends the world at a stroke.
+
+**Leaving.** Households by the sea with boats may sail away for good when hungry, crowded, overtaxed, beaten, at odds over faith or in a feud, or cast out. 15% to 35%
+of such parties never arrive. The names of the rest are kept, and after 50 years or more their descendants may come back to trade, to ask for a home or to raid.
+
+Measured over 400 years, one run each:
+
+| World | Ships (sold nothing) | Tin sold (lost to corsairs) | Fleets, people (waves) | Won, beaten, paid off, taken on | Settled (alive at the end) | Sailed away: parties, people | Came back |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Full, seed 1 | 230 (161) | 0 (63) | 7, 187 (0) | 3, 2, 1, 1 | 76 (0) | 31, 428 | 15 |
+| Full, seed 1, `--apocalyptic` | 253 (99) | 0 (73) | 16, 651 (4) | 2, 3, 9, 2 | 169 (61) | 18, 224 | 5 |
+| Small, `--apocalyptic`, seeds 1 to 3 | 154 to 161 | 0 to 1 | 19 to 25, 621 to 778 (4 to 8) | 21, 10, 29, 2 in all | 154 to 311 (373, 0, 99) | 6, 58 to 107 | 1 to 3 |
+| Small, `--no-tech-eras`, seeds 1 to 3 | 212 to 271 | 121 to 175 (35 to 64) | 1, 1 and 8 | 1, 3, 5, 1 in all | 37 at most (0) | 0, 0 and 26 | 0, 0 and 7 |
+
+Raiders kill few (20 a run at most) and mostly take food and captives. Nobody in the two full worlds had learned copper by year 400, so nobody there
+wanted tin. Where they had (`--no-tech-eras`), the ships brought 121 to 175 tin, against 161 to 282 dug at home with `--no-offmap`. As many bronze weapons were forged, 373, 129
+and 453 against 260, 156 and 492, but the first came in years 179, 222 and 115 instead of 13, 29 and 23, since ships must first find the island. In two of
+three worlds iron came before bronze. Tin was cut off for 107 to 234 months. These three worlds also ended smaller, with 755, 1,926 and 1,286 people against
+1,581, 2,065 and 3,007; the runs part early, and three seeds don't tell why.
+
+The report has a line `Beyond the sea:`, the CSV nine columns (`foreign_ships`, `overseas_tin`, `overseas_voyages`, `sea_raiders`, `corsair_prizes`, `sea_settlers`,
+`sailed_away`, `came_back`, `turmoil_abroad`), and the live view a panel with the realms and foreign ships off the coast. `--no-offmap` turns it off and
+puts the tin back, leaving fingerprints, reports and CSV as they were. It needs terrain and camps. Rolls are on `World::offmap_rng`.
+
 ### Foreign companies
 
 A chief with coin in the chest and an enemy to fear can take **a whole warband from abroad** into pay (`companies.rs`): captain and sworn move in, fight for the chief, and get 0.35 a month each, in coin
@@ -5203,7 +5248,7 @@ random numbers (`World::mining_rng`).
 | Deposit | How many | Where | Reserves | Dug in a full month |
 | --- | --- | --- | --- | --- |
 | copper | 10 to 14 | hills and mountains | 400 to 1400 | 0.25 |
-| tin | 3 to 5 | hills and mountains, all within 4 steps of each other if there is room | 200 to 800 | 0.15 |
+| tin | 3 to 5, but none unless the island is alone (see The world beyond the sea) | hills and mountains, all within 4 steps of each other if there is room | 200 to 800 | 0.15 |
 | iron | 12 to 16 | hills and mountains | 400 to 1400 | 0.25 |
 | silver | 3 to 5 | hills and mountains | 35 to 140 | 0.04 |
 | salt | 6 to 10 | desert, hills, and coasts other than mountains | 3000 to 9000 | 1.5 |
