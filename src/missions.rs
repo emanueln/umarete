@@ -892,9 +892,11 @@ fn feed(world: &mut World, priest: SimId, faith: u32) {
     }
     for id in flock(world, faith, priest) {
         let s = world.sim_mut(id);
-        if s.camp == cell && s.starvation <= 0.0 && s.store > KEEPS {
-            let gives = (ALMS * s.t(Trait::Generosity) / 100.0).min(s.store - KEEPS).min(short);
-            s.store -= gives;
+        let hand = ALMS * s.t(Trait::Generosity) / 100.0;
+        let has = if s.grain > s.store { &mut s.grain } else { &mut s.store };
+        if s.camp == cell && s.starvation <= 0.0 && *has > KEEPS {
+            let gives = hand.min(*has - KEEPS).min(short);
+            *has -= gives;
             short -= gives;
             world.sim_mut(priest).store += gives;
         }
@@ -1929,6 +1931,8 @@ mod tests {
         let before = w.sim(m[1]).store;
         assert_eq!(fed(&mut w, 0.5), ALMS * 0.5);
         assert!(w.sim(m[1]).store == before - ALMS * 0.5 && w.sim(m[2]).store == KEEPS && w.sim(m[3]).store == 5.0);
+        w.sim_mut(m[2]).grain = 10.0;
+        assert_eq!((fed(&mut w, 0.5), w.sim(m[2]).grain), (ALMS, 10.0 - ALMS * 0.5));
     }
 
     #[test]
