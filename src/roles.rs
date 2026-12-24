@@ -177,12 +177,15 @@ const RELATIVES: usize = 3;
 /// What a god counts for with people who only know its kin.
 const IN_LAW: f32 = 0.25;
 
+/// Gods, and how much of each.
+type Heard = Vec<(u32, f32)>;
+
 /// What there is of it beside what peoples and faiths hold.
 #[derive(Clone, Debug, Default)]
 pub struct State {
     pub kin: Vec<Kin>,
     /// Gods the active tribe hears of from others, and in which month of which tribe that was.
-    heard: Option<(u32, u32, Vec<(u32, f32)>)>,
+    heard: Option<(u32, u32, Heard)>,
 }
 
 /// What came of it, over a run.
@@ -522,7 +525,7 @@ fn source(world: &World, god: u32) -> (Option<Source>, u32) {
     }
     let knows = world.tribes.iter().filter(|t| t.id != id && t.outcast.is_none() && honours(t, god));
     let friend = knows.max_by(|x, y| world.relation(id, x.id).total_cmp(&world.relation(id, y.id)).then(y.id.cmp(&x.id)));
-    friend.map_or((Some(Source::People(f.tribe)).filter(|_| f.tribe != id), god), |t| (Some(Source::People(t.id)), called(t, god)))
+    friend.map_or(((f.tribe != id).then_some(Source::People(f.tribe)), god), |t| (Some(Source::People(t.id)), called(t, god)))
 }
 
 /// The active tribe takes a god in among its own.
@@ -920,10 +923,10 @@ pub(crate) fn line(world: &World) -> Option<String> {
     Some(format!(
         "Pantheons: {} gods are known, {:.1} to each people, {:.1} of them from others; {:.0}% of the pairs of peoples have different gods at their head, and what two of them know is {:.0}% different. The greatest god has {:.0}% of all devotion. \
          People turned to a god {all} times ({}), {:.0}% of them to one of their own people's for that and {:.0}% to a stranger's. Peoples took over {} gods from each other and {} from beyond the sea, {} of them for something they had none for, and forgot {}; \
-         another came to stand at the head {} times. {} cults went back to the god they had left, {} others became one with a god of the same role and {} with one of another; {} gods are told of as kin",
+         another came to stand at the head {} times. {} cults went back to the god they had left, {} others became one with a god of the same role and {} with one of another; {} gods are told of as kin. {} fights were holy wars",
         now.living, now.known, now.borrowed, 100.0 * now.heads_apart, 100.0 * now.known_apart, 100.0 * now.greatest,
         turned.join(", "), 100.0 * t.own as f32 / all.max(1) as f32, 100.0 * t.others as f32 / all.max(1) as f32,
-        t.from_peoples, t.from_realms, t.filled, t.forgotten, t.heads, t.returned, t.same, t.cross, now.kin
+        t.from_peoples, t.from_realms, t.filled, t.forgotten, t.heads, t.returned, t.same, t.cross, now.kin, world.stats.pantheon.holy_wars
     ))
 }
 

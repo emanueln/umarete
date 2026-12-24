@@ -1273,7 +1273,7 @@ pub fn hold_rite(world: &mut World, members: &[SimId], needs: &[f32], leader_of:
         return;
     }
     let Some((faith, officiant)) = rites(world) else { return };
-    let (faith, officiant) = pantheon::honoured(world, faith).and_then(|f| Some((f, leader(world, f, true).or(Some(officiant).filter(|_| roles::on(world)))?))).unwrap_or((faith, officiant));
+    let (faith, officiant) = pantheon::honoured(world, faith).and_then(|f| Some((f, leader(world, f, true).or(roles::on(world).then_some(officiant))?))).unwrap_or((faith, officiant));
     let share = GIVES * world.tribe.customs[culture::FAITH] * if specialists::is_priest(world.sim(officiant)) { 1.0 } else { UNASKED };
     let mut own_need = vec![0.0f32; members.len()];
     for (&l, need) in leader_of.iter().zip(needs) {
