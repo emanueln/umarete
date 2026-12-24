@@ -636,10 +636,9 @@ pub(crate) fn pay(world: &mut World, b: usize, l: usize) {
         s.store -= food;
         s.grain -= grain;
         sent += food + grain;
-        let c = world.sim_mut(chief);
-        c.store += food * arrives;
+        crate::household::put(world, chief, food * arrives);
         if grain > 0.0 {
-            farm::add_grain(c, grain * arrives, seed);
+            farm::add_grain(world.sim_mut(chief), grain * arrives, seed);
         }
     }
     if let Some(bond) = &mut world.tribes[b].pays_to {

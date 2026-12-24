@@ -617,7 +617,7 @@ pub(crate) fn raid(world: &mut World, a: usize, b: usize, captain: SimId, party:
         match patron {
             Patron::Person(id) => {
                 world.sim_mut(id).coin += coin;
-                world.sim_mut(id).store += from_store;
+                crate::household::put(world, id, from_store);
             }
             Patron::House(g) => {
                 world.guilds[g as usize].coffer += coin;

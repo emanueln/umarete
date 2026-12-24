@@ -951,7 +951,7 @@ pub(crate) fn pay(world: &mut World, t: usize, to: SimId, sum: f32, coined: bool
         world.tribes[t].resources[Deposit::Silver as usize] += sum / mining::price(Deposit::Silver);
         world.sim_mut(to).prestige += 0.1 * sum;
     } else {
-        world.sim_mut(to).store += sum;
+        crate::household::put(world, to, sum);
     }
 }
 
@@ -1204,6 +1204,7 @@ fn come_ashore(world: &mut World, folk: &Folk, fighters: usize, others: usize, c
     // They have what the best armed here have: the same smiths' work goes round the whole sea.
     let models = best_armed(world);
     let mut tribe = Tribe::new(id, world.cfg.election);
+    tribe.sharing = crate::household::custom(world);
     (tribe.language, tribe.customs, tribe.mean_ancestry) = (folk.language.clone(), folk.customs, folk.ancestry);
     tongue::remember(world, &folk.language);
     // They are named in their own tongue.

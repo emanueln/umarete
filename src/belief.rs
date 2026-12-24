@@ -1147,7 +1147,7 @@ pub fn persecution_stage(world: &mut World) {
     if fine >= LEAST_FINE {
         s.store *= 1.0 - FINE_SHARE;
         s.grain *= 1.0 - FINE_SHARE;
-        world.sim_mut(ruler).store += fine;
+        crate::household::put(world, ruler, fine);
     } else {
         let until = world.month + 1 + crime::BEATEN_MONTHS;
         world.sim_mut(id).beaten_until = until;

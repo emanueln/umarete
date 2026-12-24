@@ -322,7 +322,7 @@ fn share_out(world: &mut World, t: usize, food: f32) {
         left = crime::eat_one(world, id, left);
     }
     if let Some(head) = outcasts::head(world, t).or_else(|| world.tribes[t].members.iter().copied().find(|&m| world.sim(m).alive)) {
-        world.sim_mut(head).store += left;
+        crate::household::put(world, head, left);
     }
     world.tribes[t].fed_until = month + REMEMBERED;
 }

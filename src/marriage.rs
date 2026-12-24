@@ -46,6 +46,7 @@ pub fn marry(world: &mut World, man: SimId, woman: SimId) {
     } else {
         m.wives.push(woman);
     }
+    crate::household::join(world, man, woman);
 }
 
 /// Dissolve the marriage between `a` and `b`, whichever is the husband. A man
@@ -53,6 +54,7 @@ pub fn marry(world: &mut World, man: SimId, woman: SimId) {
 pub fn unpair(world: &mut World, a: SimId, b: SimId) {
     let (man, woman) = if world.sim(a).is_female() { (b, a) } else { (a, b) };
     if world.sim(woman).partner == Some(man) {
+        crate::household::part(world, man, woman);
         world.sim_mut(woman).partner = None;
     }
     let m = world.sim_mut(man);

@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 /// their husband. Nobody eats from a hearth in another camp.
 pub fn hearth(world: &World, id: SimId) -> SimId {
     let mut at = id;
+    // At most a parent, a holder and the holder's husband above them.
     for _ in 0..4 {
         let s = world.sim(at);
         let here = |&p: &SimId| p != at && world.sim(p).alive && world.sim(p).tribe == s.tribe && camp::same(world, at, p);
@@ -17,9 +18,11 @@ pub fn hearth(world: &World, id: SimId) -> SimId {
         } else if s.is_bound(world.month) {
             s.patron.filter(here)
         } else if !s.is_adult() {
-            s.mother.into_iter().chain(s.father).find(here)
+            s.mother.into_iter().chain(s.father).find(here).or_else(|| {
+                crate::social::kin_of(world, at).into_iter().filter(here).max_by_key(|&k| (world.sim(k).age, std::cmp::Reverse(k)))
+            })
         } else if s.is_female() {
-            s.partner.filter(here)
+            s.partner.filter(here).filter(|&p| !world.sim(p).is_bound(world.month) && world.sim(p).bond.is_none())
         } else {
             None
         };
@@ -29,27 +32,101 @@ pub fn hearth(world: &World, id: SimId) -> SimId {
     at
 }
 
+/// A people's way of sharing, carried along when some of them leave.
+pub(crate) fn custom(world: &mut World) -> crate::politics::Policy {
+    use crate::politics::Policy;
+    if world.cfg.household_stores {
+        Policy::ALL[crate::maths::pick(&mut world.household_rng, Policy::COUNT)]
+    } else {
+        Policy::Merit
+    }
+}
+
+/// Where someone puts a payment or brings home a share of the spoils.
+pub(crate) fn owner(world: &World, id: SimId) -> SimId {
+    if world.cfg.household_stores { hearth(world, id) } else { id }
+}
+
+pub(crate) fn put(world: &mut World, id: SimId, food: f32) {
+    let to = owner(world, id);
+    world.sim_mut(to).store += food;
+}
+
+/// A bride brings her food with her. If she leaves, she takes her part
+/// of what the husband and all his wives still have between them.
+pub(crate) fn join(world: &mut World, man: SimId, woman: SimId) {
+    if world.cfg.household_stores && hearth(world, woman) == man {
+        let food = std::mem::take(&mut world.sim_mut(woman).store);
+        world.sim_mut(man).store += food;
+    }
+}
+
+pub(crate) fn part(world: &mut World, man: SimId, woman: SimId) {
+    if !world.cfg.household_stores || !world.sim(man).alive || !world.sim(woman).alive || hearth(world, woman) != man {
+        return;
+    }
+    let wives = crate::marriage::mates(world.sim(man)).filter(|&w| world.sim(w).alive && hearth(world, w) == man).count();
+    let share = world.sim(man).store / (1 + wives) as f32;
+    world.sim_mut(man).store -= share;
+    world.sim_mut(woman).store += share;
+}
+
+/// A survivor keeps the store. With several widows, or children and
+/// no widow, divide it among them. Even a small child may inherit.
+pub(crate) fn inherit(world: &mut World, dead: SimId) {
+    let food = std::mem::take(&mut world.sim_mut(dead).store);
+    if food <= 0.0 && world.sim(dead).pits.is_empty() && world.sim(dead).pots == 0.0 {
+        return;
+    }
+    let s = world.sim(dead);
+    let here = |&id: &SimId| {
+        let k = world.sim(id);
+        k.alive && k.is_born() && k.tribe == s.tribe && !k.is_bound(world.month)
+    };
+    let mut heirs: Vec<_> = crate::marriage::mates(s).filter(here).filter(|&id| camp::same(world, dead, id)).collect();
+    if heirs.is_empty() {
+        heirs.extend(s.children.iter().copied().filter(here));
+    }
+    if heirs.is_empty() {
+        heirs.extend(crate::social::kin_of(world, dead).into_iter().filter(here));
+    }
+    if heirs.is_empty() {
+        heirs.extend(world.tribe.chief.filter(here).or_else(|| world.tribe.members.iter().copied().find(|&m| world.sim(m).alive && world.sim(m).is_born())));
+    }
+    if let Some(&heir) = heirs.first() {
+        crate::pits::pass_on(world, dead, hearth(world, heir));
+    }
+    let mut left = food;
+    let mut n = heirs.len();
+    for id in heirs {
+        let share = left / n as f32;
+        put(world, id, share);
+        left -= share;
+        n -= 1;
+    }
+}
+
 /// The old ways of finding a keeper differ when camps part, or in the
 /// weeks between two peoples' turns. Keep each to its own occasions.
 pub(crate) fn larder(world: &World, id: SimId) -> SimId {
-    camp::leader_of(world, id)
+    if world.cfg.household_stores { hearth(world, id) } else { camp::leader_of(world, id) }
 }
 
 pub(crate) fn anytime(world: &World, id: SimId) -> SimId {
-    camp::leader_anytime(world, id)
+    if world.cfg.household_stores { hearth(world, id) } else { camp::leader_anytime(world, id) }
 }
 
 pub(crate) fn kept(world: &World, id: SimId) -> SimId {
-    camp::leader_kept(world, id)
+    if world.cfg.household_stores { hearth(world, id) } else { camp::leader_kept(world, id) }
 }
 
 pub(crate) fn across_camps(world: &World, id: SimId) -> SimId {
-    crate::social::leader_of(world, id)
+    if world.cfg.household_stores { hearth(world, id) } else { crate::social::leader_of(world, id) }
 }
 
 /// Whether someone puts food by in a store of their own.
 pub(crate) fn keeps(world: &World, id: SimId) -> bool {
-    world.sim(id).patron.is_none()
+    if world.cfg.household_stores { hearth(world, id) == id } else { world.sim(id).patron.is_none() }
 }
 
 /// What reached the table over the run. Count only food eaten, including
@@ -138,5 +215,120 @@ pub(crate) fn print(worlds: &[World]) {
         let gini = years.iter().map(|y| y.household.gini).sum::<f32>() / years.len().max(1) as f32;
         println!("Households in world {} had a mean yearly Gini of {gini:.3} in food and grain. They ate {:.0} from home, {:.0} from the pool, {:.0} in wages, {:.0} from patrons, {:.0} on loan, {:.0} in relief and {:.0} at rites. {:.0} rotted and {} people sold themselves.",
             w.seed, t.home, t.pool, t.wages, t.patrons, t.loans, t.relief, t.rites, t.rot, w.stats.bondage.self_indentured);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sim::{Sex, ages};
+    use crate::world::Config;
+    use crate::{life, marriage, rest, social, trade};
+
+    fn village() -> (World, Vec<SimId>) {
+        let mut w = World::new(Config { household_stores: true, starting_population: 6, ..Config::bare() }, 5);
+        w.activate(0);
+        let m = w.tribe.members.clone();
+        for &id in &m {
+            let s = w.sim_mut(id);
+            (s.age, s.sex, s.camp, s.store) = (ages::ADULT + 120, Sex::Male, 0, 0.0);
+        }
+        w.sim_mut(m[1]).sex = Sex::Female;
+        (w, m)
+    }
+
+    #[test]
+    fn joining_and_leaving_a_patron_move_no_food() {
+        let (mut w, m) = village();
+        let (head, wife, patron) = (m[0], m[1], m[2]);
+        w.sim_mut(head).store = 20.0;
+        marriage::marry(&mut w, head, wife);
+        social::change_patron(&mut w, head, Some(patron));
+        assert_eq!((w.sim(head).store, w.sim(patron).store), (20.0, 0.0));
+        assert_eq!(trade::keeper(&w, wife), head);
+        assert_eq!(rest::sharing(&w, &m)[..3], [head, head, patron]);
+        social::change_patron(&mut w, head, None);
+        assert_eq!((w.sim(head).store, w.sim(patron).store), (20.0, 0.0));
+    }
+
+    #[test]
+    fn they_bring_their_stores_together_and_take_half_each_on_parting() {
+        let (mut w, m) = village();
+        let (man, wife) = (m[0], m[1]);
+        w.sim_mut(man).store = 4.0;
+        w.sim_mut(wife).store = 2.0;
+        marriage::marry(&mut w, man, wife);
+        assert_eq!((w.sim(man).store, w.sim(wife).store), (6.0, 0.0));
+        marriage::unpair(&mut w, wife, man);
+        assert_eq!((w.sim(man).store, w.sim(wife).store), (3.0, 3.0));
+    }
+
+    #[test]
+    fn the_survivor_keeps_the_store() {
+        for who in [0, 1] {
+            let (mut w, m) = village();
+            w.sim_mut(m[0]).store = 6.0;
+            marriage::marry(&mut w, m[0], m[1]);
+            w.sim_mut(m[2]).patron = Some(m[who]);
+            w.kill(m[who], DeathCause::OldAge);
+            life::handle_deaths(&mut w);
+            assert_eq!((w.sim(m[1 - who]).store, w.sim(m[who]).store, w.sim(m[2]).store), (6.0, 0.0, 0.0));
+        }
+    }
+
+    #[test]
+    fn each_widow_keeps_a_share() {
+        let (mut w, m) = village();
+        w.sim_mut(m[2]).sex = Sex::Female;
+        w.sim_mut(m[0]).store = 9.0;
+        marriage::marry(&mut w, m[0], m[1]);
+        marriage::marry(&mut w, m[0], m[2]);
+        w.kill(m[0], DeathCause::OldAge);
+        life::handle_deaths(&mut w);
+        assert_eq!((w.sim(m[1]).store, w.sim(m[2]).store), (4.5, 4.5));
+    }
+
+    #[test]
+    fn children_inherit_the_food_and_a_client_the_following() {
+        let (mut w, m) = village();
+        let (father, client, a, b) = (m[0], m[1], m[2], m[3]);
+        w.sim_mut(father).store = 13.0;
+        w.sim_mut(father).children = vec![a, b];
+        w.sim_mut(a).father = Some(father);
+        w.sim_mut(b).father = Some(father);
+        w.sim_mut(client).patron = Some(father);
+        w.sim_mut(m[4]).patron = Some(father);
+        w.sim_mut(m[4]).bound_until = u32::MAX;
+        w.kill(father, DeathCause::OldAge);
+        life::handle_deaths(&mut w);
+        assert_eq!(w.sim(m[4]).patron, Some(client));
+        assert_eq!((w.sim(a).store, w.sim(b).store, w.sim(client).store, w.sim(father).store), (6.5, 6.5, 0.0, 0.0));
+    }
+
+    #[test]
+    fn a_married_couple_and_their_grain_count_as_one_house() {
+        let (mut w, m) = village();
+        w.sim_mut(m[0]).store = 2.0;
+        w.sim_mut(m[1]).grain = 1.0;
+        marriage::marry(&mut w, m[0], m[1]);
+        for &id in &m[2..] {
+            w.sim_mut(id).store = 3.0;
+        }
+        w.activate(0);
+        assert_eq!(year(&w).gini, 0.0);
+        w.sim_mut(m[0]).store = 12.0;
+        assert!(year(&w).gini > 0.0);
+    }
+
+    #[test]
+    fn a_wife_and_child_in_another_camp_keep_their_own_food() {
+        let (mut w, m) = village();
+        w.cfg.camps = true;
+        w.sim_mut(m[1]).camp = 1;
+        w.sim_mut(m[1]).store = 3.0;
+        marriage::marry(&mut w, m[0], m[1]);
+        let s = w.sim_mut(m[2]);
+        (s.age, s.camp, s.mother, s.father) = (ages::BIRTH + 6, 1, Some(m[1]), Some(m[0]));
+        assert_eq!((hearth(&w, m[2]), w.sim(m[1]).store), (m[1], 3.0));
     }
 }

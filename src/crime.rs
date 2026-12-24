@@ -453,7 +453,7 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId,
         for x in std::iter::once(id).chain(known.iter().copied()) {
             let keeper = crate::household::larder(world, x);
             let k = world.sim(keeper);
-            if keeper == id || !k.alive || !camp::within_reach(world, id, keeper) || members.binary_search(&keeper).is_err() || k.store < WORTHWHILE {
+            if keeper == crate::household::owner(world, id) || !k.alive || !camp::within_reach(world, id, keeper) || members.binary_search(&keeper).is_err() || k.store < WORTHWHILE {
                 continue;
             }
             let there = k.store * pits::sees(world, id, keeper);
@@ -705,8 +705,9 @@ pub(crate) fn pay_food(world: &mut World, from: SimId, to: SimId, sum: f32) -> f
 /// Someone eats what they are given if they are hungry, and puts the rest by.
 pub(crate) fn receive(world: &mut World, to: SimId, food: f32) {
     let spare = eat_one(world, to, food);
-    let keeps = crate::household::keeps(world, to);
-    let s = world.sim_mut(to);
+    let keeper = crate::household::owner(world, to);
+    let keeps = crate::household::keeps(world, keeper);
+    let s = world.sim_mut(keeper);
     if keeps {
         s.store += spare;
     } else {
@@ -1071,7 +1072,7 @@ fn repay(world: &mut World, accused: SimId, offence: &Offence) -> f32 {
         world.sim_mut(payer).store -= paid;
         pay(world, paid);
         owed -= paid;
-        if payer != accused {
+        if !world.cfg.household_stores && payer != accused {
             world.sim_mut(accused).debt += paid;
         }
         return owed - repay_oneself(world, accused, owed, pay);

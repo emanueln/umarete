@@ -1794,7 +1794,7 @@ fn ransom(world: &mut World, from: usize, home: usize, captive: SimId, asker: Si
     } else {
         let coin = guilds::pay_coin(world, payer, holder, price, food);
         world.sim_mut(payer).store -= price - coin;
-        world.sim_mut(holder).store += price - coin;
+        crate::household::put(world, holder, price - coin);
     }
     let slave = bondage::is_slave(world.sim(captive));
     if slave {
@@ -1963,6 +1963,9 @@ pub(crate) fn move_sim(world: &mut World, from: usize, to: usize, id: SimId) {
     s.settled_until = month + SETTLE_MONTHS;
     let debt = std::mem::take(&mut s.debt);
     world.stats.defaulted += debt;
+    if world.cfg.household_stores {
+        return;
+    }
     // A head leaving their network leaves its store with their strongest
     // follower. Someone nobody follows takes their own food along.
     let successor = world.tribes[from]

@@ -211,8 +211,9 @@ fn wet(world: &World, cell: usize) -> f32 {
 
 /// Food for whoever keeps the store someone lives off.
 fn put_away(world: &mut World, id: SimId, food: f32) {
-    let keeps = crate::household::keeps(world, id);
-    let s = world.sim_mut(id);
+    let keeper = crate::household::owner(world, id);
+    let keeps = crate::household::keeps(world, keeper);
+    let s = world.sim_mut(keeper);
     if keeps {
         s.store += food;
     } else {

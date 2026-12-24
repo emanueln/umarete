@@ -624,7 +624,7 @@ pub fn change_patron(world: &mut World, id: SimId, patron: Option<SimId>) {
         }
         world.stats.defaulted += lost;
     }
-    if was_leader && new_leader != id {
+    if !world.cfg.household_stores && was_leader && new_leader != id {
         let store = std::mem::take(&mut world.sim_mut(id).store);
         world.sim_mut(new_leader).store += store;
     }
@@ -659,6 +659,7 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     let id = world.next_tribe_id;
     world.next_tribe_id += 1;
     let mut tribe = Tribe::new(id, world.tribe.election);
+    tribe.sharing = world.tribe.sharing;
     (tribe.memory, tribe.shaken_until) = (world.tribe.memory, world.tribe.shaken_until);
     (tribe.era, tribe.reached, tribe.reached_at) = (world.tribe.era, world.tribe.reached, world.tribe.reached_at);
     let going: Vec<SimId> = members.iter().copied().filter(|m| leaving.contains(m)).collect();

@@ -444,6 +444,8 @@ pub struct Tribe {
     /// The most recent chief, used for hereditary succession.
     pub last_chief: Option<SimId>,
     pub policy: Policy,
+    /// How households share food among themselves, whoever sits as chief.
+    pub sharing: Policy,
     /// Until this month the chief shares food equally, having given in to a faction.
     pub concession_until: u32,
     /// The late chief's heir, awaiting confirmation by the tribe's custom.
@@ -837,6 +839,7 @@ impl Tribe {
             chief_since: 0,
             last_chief: None,
             policy: Policy::Merit,
+            sharing: Policy::Merit,
             concession_until: 0,
             seat_heir: None,
             alliances: Vec::new(),
@@ -2017,6 +2020,7 @@ pub struct World {
     pub missions: missions::State,
     /// What gods are for, and how they are related (see `roles`).
     pub roles_rng: ChaCha8Rng,
+    /// How each founding people shares food.
     pub household_rng: ChaCha8Rng,
     pub roles: crate::roles::State,
     pub public_works: publicworks::State,
@@ -2373,6 +2377,7 @@ impl World {
     /// young adult members. It holds no land yet.
     fn found_tribe(&mut self, id: u32, others: &[Tribe]) -> Tribe {
         let mut tribe = Tribe::new(id, self.cfg.election);
+        tribe.sharing = crate::household::custom(self);
         let taken: Vec<usize> = others.iter().map(|t| t.language.family).collect();
         // The first of them were always here, and speak the island's own tongue.
         tribe.language = if self.cfg.levant && taken.is_empty() {

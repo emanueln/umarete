@@ -3826,13 +3826,38 @@ Tribes of equals bind fewer of their own, see fewer revolts and take in runaways
 
 ## Food policy and tribute
 
-With `--household-stores` the yearly count includes the Gini of food and grain
-between hearths. The other new columns count from the beginning of the run.
+### A store at each hearth
+
+With `--household-stores`, a couple in one camp shares a store. Young children
+eat with a parent or the elder kin who take them in, and the bound with their
+holder. A bride brings her food. On parting she takes one adult share. The
+widowed keep the store. Without them it goes to the children, then other kin,
+then the chief or someone still living there. A patron's strongest client
+inherits the following.
+
+Each founding people draws one of the four ways below, with equal chances.
+Those who leave take the custom along. It decides whether households share
+within a network, while the chief still decides how to give relief. Each
+hearth feeds its own and keeps a month's food before giving. Under `equal`
+or `need` the households put in what the hungry can eat that month. Each
+keeps what is left. Under `merit` and `kin-first` the patron can give from
+their own surplus, kin ahead of others under `kin-first`. There is no new
+food lending yet.
+
+The yearly count includes the Gini of food and grain between hearths.
+The other new columns count from the beginning of the run.
 A meal counts where it came from last, including what restored the eater's
 strength. Rot is what went bad in stores, apart from seed grain. On seeds 1–4
 (grid 6, across 32, capacity 75, two farming peoples, tech pace 2), the old
-rules in years 101–300 gave a mean household Gini of 0.818. For every hundred
-months of food eaten, 11.9 went bad.
+rules in years 101–300 gave a mean household Gini of 0.818. Keeping stores
+at home gave 0.658. For every hundred months of food eaten, 11.9 went bad
+under the old rules and 8.6 under the new. Mean population fell from 788 to
+451, density fell on all four seeds, and the share of hungry adults went
+from 6.42% to 5.23%. Per thousand person-years, adult starvation went from
+7.64 to 4.50 and child starvation from 16.77 to 16.24. The rate at which
+people sold themselves rose from 0.78 to 1.93. The switch stays off by default.
+
+### The usual network store
 
 Every head feeds their own network, and their genes decide how:
 

@@ -198,7 +198,7 @@ fn sell_at_home(world: &mut World, members: &[SimId]) {
             let b = world.sim_mut(buyer);
             b.finery += 1.0;
             *if b.store >= b.grain { &mut b.store } else { &mut b.grain } -= food;
-            world.sim_mut(seller).store += food;
+            crate::household::put(world, seller, food);
             guilds::dues(world, seller, food + coin);
             continue;
         }
@@ -212,7 +212,7 @@ fn sell_at_home(world: &mut World, members: &[SimId]) {
             } else {
                 b.grain -= PRICE[1];
             }
-            world.sim_mut(seller).store += PRICE[1];
+            crate::household::put(world, seller, PRICE[1]);
             guilds::dues(world, seller, PRICE[1]);
         }
     }

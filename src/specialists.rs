@@ -277,6 +277,9 @@ fn lapse(world: &mut World, rank: u8, text: String) {
 /// Whoever keeps the store someone eats from: the furthest up their patrons who
 /// camps with them. Also works for tribes other than the active one.
 fn keeper(world: &World, id: SimId) -> SimId {
+    if world.cfg.household_stores {
+        return crate::household::hearth(world, id);
+    }
     social::patrons_of(world, id).take_while(|&p| p != id && world.sim(p).alive && camp::same(world, id, p)).last().unwrap_or(id)
 }
 
@@ -286,7 +289,7 @@ fn networks(world: &World, tribe: &Tribe) -> (BTreeMap<SimId, f32>, f32) {
     // Whose food each of them lives on, and what they put by themself.
     let mut keepers: Vec<(SimId, f32)> = Vec::with_capacity(tribe.members.len());
     for s in world.tribe_population(tribe).filter(|s| s.alive) {
-        let head = if s.is_adult() { s.id } else { s.mother.into_iter().chain(s.father).find(|&p| world.sim(p).alive).unwrap_or(s.id) };
+        let head = if world.cfg.household_stores || s.is_adult() { s.id } else { s.mother.into_iter().chain(s.father).find(|&p| world.sim(p).alive).unwrap_or(s.id) };
         let keeper = keeper(world, head);
         keepers.push((keeper, s.store + s.grain));
     }
@@ -480,7 +483,7 @@ pub fn release(world: &mut World, id: SimId) {
 }
 
 fn reserve(world: &World, id: SimId) -> f32 {
-    let s = world.sim(id);
+    let s = world.sim(crate::household::owner(world, id));
     s.store + s.grain
 }
 
@@ -939,7 +942,8 @@ pub fn pay_retainers(world: &mut World, members: &[SimId]) -> Vec<f32> {
             continue;
         };
         let wage = wage(world, id);
-        let e = world.sim_mut(employer);
+        let payer = crate::household::owner(world, employer);
+        let e = world.sim_mut(payer);
         let from_store = wage.min(e.store);
         let from_grain = (wage - from_store).min(e.grain);
         e.store -= from_store;

@@ -825,11 +825,12 @@ fn pays(world: &mut World, n: &mut Note, months: Option<f32>) {
     let s = world.sim_mut(id);
     s.grain -= grain;
     s.store -= store;
-    let keeps = crate::household::keeps(world, lender);
+    let keeper = crate::household::owner(world, lender);
+    let keeps = crate::household::keeps(world, keeper);
     let l = world.sim_mut(lender);
     farm::add_grain(l, grain, seed);
     // What followers put in a store is their patron's.
-    if keeps { l.store += store } else { farm::add_grain(l, store, farm::WILD_SEED) }
+    if keeps { world.sim_mut(keeper).store += store } else { farm::add_grain(l, store, farm::WILD_SEED) }
     n.owed -= (grain + store) * price;
 }
 

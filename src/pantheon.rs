@@ -901,7 +901,7 @@ pub(crate) fn offer(world: &mut World, id: SimId, god: u32) {
     let priest = world.tribe_around(id).members.iter().copied().find(|&m| m != id && specialists::is_priest(world.sim(m)) && patronage::free(world, m) && world.sim(m).faith == god);
     world.sim_mut(id).store -= gift;
     if let Some(p) = priest {
-        world.sim_mut(p).store += PRIESTS_PART * gift;
+        crate::household::put(world, p, PRIESTS_PART * gift);
         world.stats.pantheon.to_priests += (PRIESTS_PART * gift) as f64;
     }
     world.stats.pantheon.offered += gift as f64;

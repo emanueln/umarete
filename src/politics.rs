@@ -771,11 +771,13 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
     }
 }
 
-/// How a network's head shares out its food. The chief's policy may be a
-/// concession to a faction.
+/// Where households keep their stores, custom decides whether they
+/// share. Elsewhere each head decides, unless obliged to give way.
 pub fn policy_of(world: &World, head: SimId) -> Policy {
     if let Some(policy) = world.cfg.forced_policy {
         policy
+    } else if world.cfg.household_stores {
+        world.tribe.sharing
     } else if world.tribe.chief == Some(head) {
         world.tribe.policy
     } else {
@@ -812,7 +814,13 @@ fn tribute_stage(world: &mut World, f: &Factions) -> bool {
     }
     let chief_side = side_strength(world, f, chief, chief);
     let (mut defiant, mut defied) = (Vec::new(), 0);
-    let heads = |i: usize| f.root[i] as usize == i || world.cfg.camps && camp::leader_of(world, f.adults[i]) == f.adults[i];
+    let heads = |i: usize| {
+        if world.cfg.household_stores {
+            crate::household::hearth(world, f.adults[i]) == f.adults[i] && f.adults[i] != crate::household::hearth(world, chief_id)
+        } else {
+            f.root[i] as usize == i || world.cfg.camps && camp::leader_of(world, f.adults[i]) == f.adults[i]
+        }
+    };
     let heads: Vec<usize> = (0..f.len()).filter(|&i| i != chief && heads(i)).collect();
     for &i in &heads {
         let id = f.adults[i];
@@ -1081,8 +1089,10 @@ pub(crate) fn replace_network_head(world: &mut World, old_head: SimId, new_head:
         })
         .collect();
     if boss_was_root {
-        let store = std::mem::take(&mut world.sim_mut(old_head).store);
-        world.sim_mut(new_head).store += store;
+        if !world.cfg.household_stores {
+            let store = std::mem::take(&mut world.sim_mut(old_head).store);
+            world.sim_mut(new_head).store += store;
+        }
         social::transfer_alliances(world, old_head, new_head);
     }
     let s = world.sim_mut(new_head);

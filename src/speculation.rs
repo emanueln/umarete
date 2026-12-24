@@ -388,7 +388,7 @@ fn leave(world: &mut World, k: usize, to: Option<SimId>) {
     let to = to.or_else(|| there().max_by(|&a, &b| world.sim(a).store.total_cmp(&world.sim(b).store).then(b.cmp(&a))));
     match to {
         Some(id) => {
-            world.sim_mut(id).store += food;
+            crate::household::put(world, id, food);
             world.stats.speculation.left += food as f64;
         }
         None => world.stats.speculation.spoiled += food as f64,
@@ -746,7 +746,7 @@ fn take_abroad(world: &mut World, k: usize, camps: &Camps, least: f32) {
     }
     // Nobody carries home what is left over, which is only ever a rounding.
     if let Some(&x) = there.first() {
-        world.sim_mut(x).store += left;
+        crate::household::put(world, x, left);
     }
     world.stats.guilds.coin_traded += coin;
     let back = trade::escort_payment(world, (a, *b), (*to, cell), &porters, (0.0, coin), Cargo::Merchandise);

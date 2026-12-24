@@ -81,6 +81,9 @@ struct Share {
 
 /// Who shares what each of `members` brings home (see `sharers`).
 pub fn sharing(world: &World, members: &[SimId]) -> Vec<SimId> {
+    if world.cfg.household_stores {
+        return members.iter().map(|&id| crate::household::hearth(world, id)).collect();
+    }
     let mut sorted = members.to_vec();
     sorted.sort_unstable();
     let followed = |&m: &SimId| world.sim(m).patron.filter(|&p| p != m && world.sim(m).is_adult());

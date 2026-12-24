@@ -539,7 +539,7 @@ pub(crate) fn disband(world: &mut World, g: usize) {
     }
     for &h in &heirs {
         world.sim_mut(h).coin += coin / heirs.len() as f32;
-        world.sim_mut(h).store += food / heirs.len() as f32;
+        crate::household::put(world, h, food / heirs.len() as f32);
     }
 }
 
@@ -1082,7 +1082,7 @@ fn aid(world: &mut World, g: usize) {
     if extra > 0.0 && !here.is_empty() {
         world.guilds[g].larder -= extra;
         for &m in &here {
-            world.sim_mut(m).store += extra / here.len() as f32;
+            crate::household::put(world, m, extra / here.len() as f32);
         }
     }
 }

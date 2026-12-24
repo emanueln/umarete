@@ -594,7 +594,7 @@ fn make_peace(world: &mut World, adults: &[SimId]) {
 pub(crate) fn pay_blood(world: &mut World, f: usize, guilty: SimId, (payer, payee): (SimId, SimId), sum: f32) {
     world.sim_mut(payer).store -= sum;
     world.sim_mut(payee).store += sum;
-    world.sim_mut(guilty).debt += if payer == guilty { 0.0 } else { sum };
+    world.sim_mut(guilty).debt += if world.cfg.household_stores || payer == guilty { 0.0 } else { sum };
     world.stats.civic.settled += world.tribe.arts.law.is_some() as u32;
     end(world, f, FeudEnd::Paid);
 }

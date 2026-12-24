@@ -1088,7 +1088,7 @@ fn commission(world: &mut World, payer: SimId, builder: SimId, recipient: SimId,
         && let Some(keeper) = use_wool(world, builder)
     {
         // What others spend on materials goes to whoever kept the sheep.
-        world.sim_mut(keeper).store += COMMISSION_PRICE - wage;
+        crate::household::put(world, keeper, COMMISSION_PRICE - wage);
     }
     // What is paid in coin stays in the payer's store, and the guild has its dues.
     let (eaten, coin) = guilds::wage(world, payer, builder, wage, most);

@@ -110,7 +110,7 @@ pub(crate) fn pay_off(world: &mut World, dead: SimId) {
     let food = (owed - coin).min(s.store).max(0.0);
     s.store -= food;
     s.debt = (owed - coin - food).max(0.0);
-    world.sim_mut(to).store += food;
+    crate::household::put(world, to, food);
     world.stats.coin.debts_paid += coin + food;
 }
 
@@ -234,7 +234,7 @@ pub(crate) fn instead(world: &mut World, from: SimId, chief: SimId, food: f32) -
         if c.starvation > 0.0 || worth::wants_food(world, &worth::table(world, chief), chief) {
             return 0.0;
         }
-    } else if c.starvation > 0.0 || c.store < CHIEF_KEEPS * writing::need_of_all(world, chief) {
+    } else if c.starvation > 0.0 || world.sim(crate::household::owner(world, chief)).store < CHIEF_KEEPS * writing::need_of_all(world, chief) {
         return 0.0;
     }
     let price = price(world, chief);

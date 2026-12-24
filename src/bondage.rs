@@ -549,7 +549,7 @@ pub fn credit_work(world: &mut World, members: &[SimId], work: &[f32]) {
         let done = s.farming + s.herding;
         world.stats.bondage.field_work += done;
         // Elsewhere what they bring in is counted as it is taken (see `food::merit`).
-        let pooled = crate::politics::policy_of(world, camp::leader_of(world, bond.holder)) != crate::politics::Policy::Merit;
+        let pooled = world.cfg.household_stores || crate::politics::policy_of(world, camp::leader_of(world, bond.holder)) != crate::politics::Policy::Merit;
         let foraged = if pooled { FORAGED_OFF * w * (1.0 - done).max(0.0) } else { 0.0 };
         work_off(world, id, WORKED_OFF * done + foraged);
     }
@@ -850,7 +850,7 @@ fn call_in(world: &mut World, id: SimId, limit: f32) {
     s.grain -= grain;
     s.store -= store;
     s.debt -= grain + store;
-    world.sim_mut(creditor).store += grain + store;
+    crate::household::put(world, creditor, grain + store);
     let coin = guilds::settle(world, id, creditor, world.sim(id).debt);
     world.sim_mut(id).debt -= coin;
     if world.sim(id).debt < limit {
@@ -1163,8 +1163,9 @@ fn parts_with(world: &World, holder: SimId) -> bool {
 
 fn hand_food(world: &mut World, buyer: SimId, seller: SimId, food: f32) {
     world.sim_mut(buyer).store -= food;
-    if crate::household::kept(world, seller) == seller {
-        world.sim_mut(seller).store += food;
+    let keeper = crate::household::kept(world, seller);
+    if world.cfg.household_stores || keeper == seller {
+        world.sim_mut(keeper).store += food;
     } else {
         farm::add_grain(world.sim_mut(seller), food, farm::WILD_SEED);
     }
