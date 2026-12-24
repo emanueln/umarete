@@ -5,7 +5,7 @@
 <meta name="claude:search" content="A simulated world of prehistoric peoples: a map to watch or replay year by year, a chart of peoples rising and falling through time, annals to search and filter, blood feuds, and the life of anyone named. Reads like a historical atlas or histomap.">
 <style>
 /* Iron-gall ink on paper, with the scribe's red for dates and what is chosen. */
-:root{color-scheme:light dark;--bg:light-dark(#fbfaf7,#14181d);--ink:light-dark(#1d2733,#e5e3dc);--mute:light-dark(#59636f,#a0a8b1);--rule:light-dark(#dddcd5,#2f363f);--wash:light-dark(#f2f0ea,#1c2229);--red:light-dark(#a02f27,#f08f7d);--focus:light-dark(#1f66b0,#86b8f0);
+:root{color-scheme:light dark;--bg:light-dark(#fcf7eb,#201e1b);--ink:light-dark(#302b25,#f2e6cd);--mute:light-dark(#706353,#c0b39e);--rule:light-dark(#d9cbb2,#4e463a);--wash:light-dark(#f2ead9,#2b2823);--red:light-dark(#a02f27,#f08f7d);--focus:light-dark(#1f66b0,#86b8f0);
 --serif:"Iowan Old Style","Palatino Linotype","URW Palladio L",P052,Palatino,"Book Antiqua",Charter,"Noto Serif",Georgia,serif;--sans:system-ui,"Segoe UI",Roboto,"Helvetica Neue","Noto Sans",Arial,sans-serif}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -25,11 +25,11 @@ a{color:inherit;text-decoration-color:color-mix(in srgb,currentColor 35%,transpa
 #top{display:flex;flex-wrap:wrap;gap:0 28px;align-items:center;padding:0 20px;border-bottom:1px solid var(--rule)}
 #mark{font-size:18px;font-style:italic;color:var(--mute);white-space:nowrap}
 #tabs{display:flex;gap:22px}#tabs button{font:600 19px/1 var(--serif);background:none;border:0;border-bottom:3px solid transparent;border-top:3px solid transparent;min-height:54px;padding:0 2px;color:var(--mute)}#tabs button:hover{color:var(--ink)}#tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--red)}
-#new{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto;padding:6px 0}#new label{font:14px var(--sans);color:var(--mute)}#new .check{display:flex;gap:6px;align-items:center;min-height:40px;color:var(--ink);cursor:pointer}#seed{width:6.5em}
+#new:popover-open{display:grid;gap:10px}#new label{font:14px var(--sans);color:var(--mute)}#new .check{display:flex;gap:6px;align-items:center;min-height:40px;color:var(--ink);cursor:pointer}#seed{width:6.5em}
 main{position:relative;min-height:0}
 .view{position:absolute;inset:0;overflow-y:auto}.view:focus{outline:0}
 /* the map and what is beside it */
-#view-map{--side:min(60vw,100dvh - 212px);display:grid;grid-template-columns:var(--side) minmax(340px,1fr);gap:0 28px;padding:0 20px;overflow:hidden}
+#view-map{--side:min(58vw,100vw - 424px,max(360px,100dvh - 196px));display:grid;grid-template-columns:var(--side) minmax(340px,1fr);gap:0 28px;padding:0 20px;overflow:hidden}
 #sheet{padding:10px 0;overflow-y:auto}
 #stage{position:relative;width:100%;aspect-ratio:1}
 #map{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;cursor:pointer;touch-action:manipulation}
@@ -39,7 +39,6 @@ main{position:relative;min-height:0}
 #tints{display:flex;flex-wrap:wrap;gap:3px 16px;font:13px/1.4 var(--sans);color:var(--mute);padding-top:8px}#tints span{display:flex;gap:6px;align-items:baseline}#tints span span{display:block}
 aside{overflow-y:auto;padding:16px 8px 40px 0;container-type:inline-size;scrollbar-width:thin}
 #when{font-size:36px}#now{color:var(--mute);margin-top:4px}
-@container(min-width:820px){#cols{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:0 40px;align-items:start}}
 .fold{border-top:1px solid var(--rule);margin-top:14px}.fold>summary{list-style:none;display:flex;align-items:baseline;gap:9px;font-size:20px;font-weight:600;padding:11px 0 7px}.fold>summary::-webkit-details-marker{display:none}.fold>summary::before,.part>summary::before{content:"";width:7px;height:7px;border:solid var(--red);border-width:0 2px 2px 0;transform:rotate(-45deg);flex:none;align-self:center;transition:transform .15s}.fold[open]>summary::before,.part[open]>summary::before{transform:rotate(45deg)}.fold>summary small{margin-left:auto;font:13px var(--sans);color:var(--mute)}
 #who{background:var(--wash);border-radius:4px;padding:16px 18px 18px;margin-top:16px}#who h2,#card h2{font-size:28px;overflow-wrap:anywhere}#who p,#card p{color:var(--mute)}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
@@ -89,36 +88,79 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 #tree .life{position:relative;height:30px}#tree .life i{position:absolute;top:10px;height:10px;background:var(--c);border-radius:2px;min-width:4px}#tree .life span{position:absolute;top:5px;white-space:nowrap;font:12.5px/1.6 var(--sans);color:var(--mute);padding-inline:7px}
 #card{position:absolute;inset:0 0 0 auto;width:min(430px,100%);background:var(--bg);border-left:1px solid var(--mute);z-index:9;overflow-y:auto;padding:22px 24px 40px;box-shadow:-10px 0 34px rgb(0 0 0/.14)}#card h4{margin:20px 0 4px;font-size:17px;font-style:italic}#card li{border-top:1px solid var(--rule)}#card li time{text-align:left}#card>svg{display:block;width:100%;height:80px;margin-top:14px}
 @media(max-width:1180px){#seg{display:none}#pace{display:block}}
-@media(max-width:860px){#top{gap:0 18px;padding:0 14px}#mark{display:none}#new{margin-left:0;padding:0 0 8px;gap:6px}#new label:not(.check){display:none}#new>*{padding-inline:9px}#new>select,#new>.btn{flex:1 1 auto}#seed{width:4.6em;flex:1 1 4em}#start{flex:2 1 5em}
-#view-map{display:block;overflow-y:auto;padding:0 14px}#sheet,aside{overflow:visible}#layers{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-14px;padding-inline:14px}#layers button{flex:none}aside{padding-right:0}
+@media(max-width:860px){#top{gap:0 18px;padding:0 14px}#view-map{display:block;overflow-y:auto;padding:0 14px}#sheet,aside{overflow:visible}#layers{display:grid;grid-template-columns:repeat(3,1fr)}#layers button[data-layer]{margin:0;justify-content:center;padding-inline:2px}aside{padding-right:0}
 #time{grid-template-columns:minmax(0,1fr) auto;padding:8px 14px;gap:8px 14px}#keys{gap:6px;grid-column:1/-1;grid-row:2}#keys i{display:none}#keys .btn{padding:0 11px}#play{min-width:44px}#play span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#pace{padding:0 6px;margin-left:auto}#line{grid-row:1;height:34px}#clock{font-size:15px;min-width:7.6em}
 .land,.age,.feud{grid-template-columns:minmax(0,1fr)}#tree a{grid-template-columns:minmax(0,8.5em) minmax(0,1fr)}#tree .life span{display:none}.tools{position:static}#view-chronicle{scroll-padding-top:12px}#card{border:0}}
-@media(max-width:860px)and (min-width:520px){#new{margin-left:auto;padding:6px 0}}
+
 /* the darkest shades of a people's colour would be lost on a dark page */
 @media(prefers-color-scheme:dark){.bars i,.gods summary i,#tree .life i,#roster .bar,.dot{box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 32%,transparent)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* The binding, the index and the marginal notes. */
+#top,#time{background:var(--wash);font-variant-numeric:tabular-nums}
+#top{gap:12px;border-top:3px solid var(--red);flex-wrap:nowrap}
+#brand{font:italic 600 22px var(--serif);color:var(--red);margin-right:10px}
+#mark{display:block;margin-left:auto;overflow:hidden;text-overflow:ellipsis;border:1px solid var(--rule);border-radius:20px;padding:5px 12px;font:13px var(--sans);white-space:nowrap}
+#top button{flex:none}#top .btn{min-height:34px;padding:0 10px}
+#top .main,#play{background:var(--red);border-color:var(--red)}
+[popover]{position:fixed;inset:58px 12px auto auto;margin:0;width:min(310px,100vw - 24px);max-height:calc(100dvh - 70px);overflow:auto;background:var(--bg);color:var(--ink);border:1px solid var(--rule);padding:18px;box-shadow:0 12px 38px #160d0038}
+#new #seed{width:100%}#new .acts{margin:0}#new button{flex:1}
+#help{font:14px/2 var(--sans)}kbd{color:var(--red);font-weight:bold}
+#stage{box-shadow:0 2px 9px #291e0f26}
+#zoom{position:absolute;top:15px;right:15px;background:var(--bg);box-shadow:0 1px 6px #291e0f36}
+#zoom button{min-height:32px;padding:0 10px}#zoom button:not(:last-child){font-size:19px}
+#parcel,#tip{box-shadow:0 3px 14px #160e0038;max-width:min(285px,85%);white-space:normal;width:max-content;border-left:3px solid var(--red)}
+#parcel{position:absolute;pointer-events:none;background:var(--bg);padding:8px 12px;font:13px/1.5 var(--sans);border-radius:2px;white-space:pre-line}
+#layers{gap:3px}#layers button{border-radius:3px;padding:0 7px;gap:5px;font-size:12px}
+#layers button[aria-pressed=true]{background:var(--wash);border-color:var(--rule)}
+#layers button[data-layer=faiths],#layers button[data-layer=density]{margin-left:6px}
+#vitals{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;border-block:3px double var(--rule);padding:12px 0}
+#when{font-size:23px;color:var(--red)}#counts{display:flex;gap:16px;flex-wrap:wrap}
+#counts b{font:600 17px var(--sans);font-variant-numeric:tabular-nums}
+#counts small{display:block;font:11px var(--sans);color:var(--mute);text-transform:uppercase;letter-spacing:.07em}
+#index{display:flex;position:sticky;top:0;background:var(--bg);z-index:1;padding-top:8px;border-bottom:1px solid var(--rule);flex-wrap:wrap}
+#index button{font:600 15px var(--serif);padding:9px 6px;flex:auto;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute)}
+#index button[aria-pressed=true]{border-color:var(--red);color:var(--red)}
+#who{border-left:3px solid var(--red)}#foot{overflow-wrap:anywhere}
+.rows button{padding-block:11px;border-bottom:1px dotted var(--rule)}
+.bars i{height:7px}#line{background:var(--bg);border-radius:3px}
+#seek{position:absolute;top:3px;pointer-events:none;padding:2px 6px;background:var(--ink);color:var(--bg);border-radius:2px;font-size:12px}#hand:before{content:"";position:absolute;top:3px;left:-5px;border:5px solid transparent;border-top:8px solid var(--red)}
+#seg button[aria-pressed=true]{background:var(--red)}
+#view-chronicle header{background:linear-gradient(var(--wash),var(--bg))}
+#view-chronicle nav{color:var(--red);border-block:1px solid var(--rule)}
+#river path:hover{stroke:var(--ink);stroke-width:2}
+#card{border-left:4px double var(--rule);line-height:1.65}
+#card h2,.age h3{color:var(--red)}.age li{padding-block:7px}
+@media(max-width:860px){#brand{display:none}#top{gap:6px;padding-inline:8px}#tabs{gap:10px;margin-right:auto}#tabs button{font-size:16px;min-height:46px}#top .btn{padding-inline:7px;font-size:13px}
+#view-chronicle nav{gap:5px 15px;flex-wrap:wrap}#view-chronicle nav a{padding:5px 0}#level{width:100%}#level button{flex:auto;padding:0 3px;font-size:12px}.tools select{flex:1 1 120px}
+#sheet{padding-bottom:0}#keys .btn{padding-inline:7px}#zoom{right:10px;top:10px}}
+@media(max-width:520px){#top{flex-wrap:wrap;gap:0 5px}#top #mark{display:block;order:5;width:100%;border:0;padding:0 0 6px;font-size:11px;text-align:center}#index button{font-size:14px;padding-inline:4px}}
 </style></head><body>
-<header id="top"><p id="mark"></p>
+<header id="top"><span id="brand">Umarete</span>
 <div id="tabs" role="tablist" aria-label="Views"><button role="tab" id="tab-map" aria-controls="view-map" aria-selected="true">Map</button><button role="tab" id="tab-chronicle" aria-controls="view-chronicle" aria-selected="false" tabindex="-1">Chronicle</button></div>
-<form id="new" class="live"><label for="seed">World</label><input class="field" id="seed" inputmode="numeric" autocomplete="off" aria-label="World number"><select id="start" aria-label="Start as" autocomplete="off"><option value="0,0">Foragers</option><option value="2,0">Half farming</option><option value="4,0">All farming</option><option value="0,2">Half herding</option><option value="0,4">All herding</option><option value="2,2">Farmers and herders</option></select><select id="age" aria-label="The age farmers and herders come from" autocomplete="off"><option value="0">From the Stone Age</option><option value="1">From the Neolithic</option><option value="2">From the Copper Age</option><option value="3">From the Bronze Age</option><option value="4">From the Iron Age</option></select><select id="size" aria-label="Size of the land" autocomplete="off"><option value="0">Small land</option><option value="1" selected>Usual land</option><option value="2">Large land</option></select><select id="study" aria-label="Speed of research" autocomplete="off"><option value="0.5">Research ½×</option><option value="1" selected>Research 1×</option><option value="2">Research 2×</option><option value="4">Research 4×</option></select><label class="check"><input type="checkbox" id="apoc" autocomplete="off">Apocalyptic</label><button class="btn">Start</button><button class="btn" type="button" id="any">Random</button></form>
+<p id="mark"></p><button class="btn main live" popovertarget="new">New world</button>
+<button class="btn" id="theme" aria-label="Switch light and dark paper">◐</button>
+<button class="btn" popovertarget="help" aria-label="Keyboard shortcuts">?</button>
+<div popover id="help"><h3>At the keyboard</h3><kbd>Space</kbd> Play or pause<br><kbd>← →</kbd> Step a year<br><kbd>1 / 2</kbd> Map or chronicle<br><kbd>Esc</kbd> Clear the selection<br>On the map, arrows move between parcels. Use <kbd>+ − 0</kbd> to zoom or reset. Drag to pan when close.</div>
+<form id="new" class="live" popover><h2>New world</h2><label for="seed">World</label><input class="field" id="seed" inputmode="numeric" autocomplete="off" aria-label="World number"><select id="start" aria-label="Start as" autocomplete="off"><option value="0,0">Foragers</option><option value="2,0">Half farming</option><option value="4,0">All farming</option><option value="0,2">Half herding</option><option value="0,4">All herding</option><option value="2,2">Farmers and herders</option></select><select id="age" aria-label="The age farmers and herders come from" autocomplete="off"><option value="0">From the Stone Age</option><option value="1">From the Neolithic</option><option value="2">From the Copper Age</option><option value="3">From the Bronze Age</option><option value="4">From the Iron Age</option></select><select id="size" aria-label="Size of the land" autocomplete="off"><option value="0">Small land</option><option value="1" selected>Usual land</option><option value="2">Large land</option></select><select id="study" aria-label="Speed of research" autocomplete="off"><option value="0.5">Research ½×</option><option value="1" selected>Research 1×</option><option value="2">Research 2×</option><option value="4">Research 4×</option></select><label class="check"><input type="checkbox" id="apoc" autocomplete="off">Apocalyptic</label><div class="acts"><button class="btn main">Start</button><button class="btn" type="button" id="any">Random</button></div></form>
 </header>
 <main>
 <div class="view" id="view-map" role="tabpanel" aria-labelledby="tab-map" tabindex="-1">
 <div id="sheet"><div id="layers" role="group" aria-label="Map layers"></div>
-<div id="here"><div id="stage"><canvas id="map" tabindex="0" role="application" aria-roledescription="map" aria-label="Map of the land with a scale bar: its terrain, rivers, bridges and water mills, who holds it (a people that pays tribute washed faintly in its overlord’s colour, with a dotted border), their camps, fields and herds, the roads and markets, craft guilds, scribal orders and merchant houses, where bandits hide and strike, noble houses on horseback and chariots, and the veins of copper, tin, iron and silver and the salt, unworked, mined or exhausted, and the baths, arenas, forums and great temples of the towns. Arrow keys go from parcel to parcel."></canvas><p id="news" hidden></p><p id="wait">Waking the world…</p></div></div>
+<div id="here"><div id="stage"><canvas id="map" tabindex="0" role="application" aria-roledescription="map" aria-label="Map of the land with a scale bar: its terrain, rivers, bridges and water mills, who holds it (a people that pays tribute washed faintly in its overlord’s colour, with a dotted border), their camps, fields and herds, the roads and markets, craft guilds, scribal orders and merchant houses, where bandits hide and strike, noble houses on horseback and chariots, and the veins of copper, tin, iron and silver and the salt, unworked, mined or exhausted, and the baths, arenas, forums and great temples of the towns. Arrow keys go from parcel to parcel."></canvas><div class="seg" id="zoom" role="group" aria-label="Map scale"><button aria-label="Zoom in">+</button><button aria-label="Zoom out">−</button><button>Reset</button></div><div id="parcel" hidden></div><p id="news" hidden></p><p id="wait">Waking the world…</p></div></div>
 <p id="tints" hidden></p></div>
-<aside aria-label="The world and its peoples"><div id="cols"><div><h1 id="when"></h1><p id="now"></p>
+<aside aria-label="The world and its peoples"><div id="vitals"><h1 id="when"></h1><div id="counts"></div><p id="now" class="sr"></p></div>
+<div id="index" role="group" aria-label="In the margin"><button data-page="peoples-page" aria-pressed="true">Peoples</button><button data-page="society">Society</button><button data-page="stories">Annals</button><button data-page="legend">Legend</button><button data-page="who" hidden>Selection</button></div>
 <section id="who" aria-label="What you picked" hidden></section>
-<details class="fold" id="f-peoples" open><summary>Peoples<small></small></summary><div id="peoples" class="rows bars"></div></details>
-<details class="fold" id="work-box" hidden><summary>People by work and standing<small></small></summary><div id="work"></div></details></div>
-<div><details class="fold" id="mob" open hidden><summary>Gangs<small></small></summary><div id="gangs" class="rows bars"></div></details>
+<div id="peoples-page"><details class="fold" id="f-peoples" open><summary>Peoples<small></small></summary><div id="peoples" class="rows bars"></div></details>
+</div><div id="society" hidden><p class="note" id="empty">No account of work or houses for this year.</p><details class="fold" id="work-box" open hidden><summary>People by work and standing<small></small></summary><div id="work"></div></details>
+<details class="fold" id="mob" open hidden><summary>Gangs<small></small></summary><div id="gangs" class="rows bars"></div></details>
 <details class="fold" id="lairs" open hidden><summary>Bandits<small></small></summary><div id="bandits" class="rows"></div></details>
 <details class="fold" id="guilds-box" open hidden><summary>Guilds &amp; houses<small></small></summary><div id="guilds" class="rows"></div></details>
 <details class="fold" id="beyond-box" hidden><summary>Beyond the sea<small></small></summary><div id="beyond" class="rows"></div></details>
 <details class="fold" id="nobles-box" open hidden><summary>Noble houses<small></small></summary><div id="nobles" class="rows"></div></details>
-<details class="fold" id="f-annals" open><summary><span id="told">Annals</span></summary><div class="seg" id="telling" role="group" aria-label="How much the annals tell"><button data-n="0">Main events</button><button data-n="1">Everything</button></div><ol id="annals"></ol></details>
-<details class="fold" id="f-key"><summary>On the map</summary><div id="key"></div></details>
-<p id="foot"></p></div></div></aside>
+</div><div id="stories" hidden><details class="fold" id="f-annals" open><summary><span id="told">Annals</span></summary><div class="seg" id="telling" role="group" aria-label="How much the annals tell"><button data-n="0">Main events</button><button data-n="1">Everything</button></div><ol id="annals"></ol></details>
+</div><div id="legend" hidden><details class="fold" id="f-key" open><summary>On the map</summary><div id="key"></div></details>
+</div><p id="foot"></p></aside>
 </div>
 <div class="view" id="view-chronicle" role="tabpanel" aria-labelledby="tab-chronicle" tabindex="-1" hidden>
 <header><div class="in"><h1 id="title">Reading the annals…</h1><p class="lede" id="lede"></p><p id="stale" role="status" hidden><span></span><button class="btn" id="fresh">Bring it up to date</button></p>
@@ -138,7 +180,7 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 <aside id="card" hidden tabindex="-1" aria-label="Details"></aside>
 </main>
 <footer id="time" aria-label="Time"><div id="keys"><button class="btn main" id="play"><span>Play</span></button><button class="btn" id="back" aria-label="Back a year">−1 y<i>ea</i>r</button><button class="btn live" id="month" aria-label="On a month">+1 mo<i>nth</i></button><button class="btn" id="year" aria-label="On a year">+1 y<i>ea</i>r</button><div class="seg" id="seg" role="group" aria-label="Speed"></div><select id="pace" aria-label="Speed"></select></div>
-<div id="line"><svg id="pop" aria-hidden="true" preserveAspectRatio="none"></svg><input type="range" id="at" min="1" max="1" value="1" aria-label="Year"><i id="hand"></i></div>
+<div id="line"><svg id="pop" aria-hidden="true" preserveAspectRatio="none"></svg><input type="range" id="at" min="1" max="1" value="1" aria-label="Year"><i id="hand"></i><output id="seek" hidden></output></div>
 <div id="clock"></div></footer>
 <p id="heard" class="sr" aria-live="polite"></p>
 <script>
@@ -181,6 +223,10 @@ const yr=m=>Math.floor(m/12)+1,ends=()=>Math.max(1,Math.ceil(now.month/12)),past
 
 /* THE LAYERS OF THE MAP. `layers` is what the reader has switched on, and goes to the map drawing as it is. Two of them wash the land in colours that say something other than whose it is, so only one of those is on at a time. */
 const WASH=['faiths','tongues'];
+const paper=matchMedia('(prefers-color-scheme:dark)');
+function tint(mode){document.documentElement.style.colorScheme=mode;$('theme').textContent=(mode==='dark'||mode==='light dark'&&paper.matches)?'☀':'☾'}
+tint(recall('paper','light dark'));paper.onchange=()=>tint(recall('paper','light dark'));
+$('theme').onclick=()=>{const mode=$('theme').textContent==='☀'?'light':'dark';keep('paper',mode);tint(mode)};
 const layers={...atlas.SHOWN,...recall('layers',{})};
 const faithTold=t=>t.cult?t.cult[0].toUpperCase()+t.cult.slice(1):t.taboo==='sacred groves'?'Keeps sacred groves':`Leaves ${t.taboo} alone`;
 /* MANY GODS. Where people have them, the view and the chronicle list every faith there has been. Without them none of this shows. */
@@ -246,7 +292,10 @@ let wasm=LIVE?Uint8Array.from(atob(WASM),c=>c.charCodeAt(0)).buffer:null,world='
 /* How a world is begun besides its number: `[farming and herding tribes of every four, size, speed of research, apocalyptic, the age they come from]`. The sizes are those of live.rs: how many peoples found each, and what the command line needs for the same. */
 const SIZES=[[2,'--grid 12 --across 64 --capacity 300 --tribes 2'],[4,''],[4,'--grid 24 --across 128 --capacity 1200']],AGES=['stone','neolithic','copper','bronze','iron'],USUAL=[0,0,1,1,0,0];let setup=USUAL;
 const flags=([farming,herding,size,pace,doom,age])=>[SIZES[size][1],age&&`--start-age ${AGES[age]}`,farming&&`--farming-tribes ${farming*SIZES[size][0]/4}`,herding&&`--pastoral-tribes ${herding*SIZES[size][0]/4}`,pace!==1&&`--tech-pace ${pace}`,doom&&'--apocalyptic'].filter(Boolean).join(' ');
-function begin(seed,as){tag++;opened.clear();world=seed;setup=as;now=w=Y=D=null;log=[];great=[];heard=0;pops=[];waiting=[];picked=cell=gang=person=entry=null;met.clear();fights=[];heists=[];strikes=[];struck.clear();robbed.clear();$('news').hidden=true;owed=frac=0;$('seed').value=seed;$('start').value=as.slice(0,2).join();$('size').value=as[2];$('study').value=as[3];$('apoc').checked=!!as[4];$('age').value=as[5];$('mark').textContent=`World ${seed}`;document.title=`World ${seed}: a living world`;$('wait').hidden=false;$('wait').textContent='Waking the world…';$('card').hidden=true;ask({seed:String(seed),setup:as,wasm,months:1});wasm=null;address();if(tab==='chronicle')want(tell)}
+function fillSetup(){$('seed').setCustomValidity('');$('seed').value=world;$('start').value=setup.slice(0,2).join();$('size').value=setup[2];$('study').value=setup[3];$('apoc').checked=!!setup[4];$('age').value=setup[5];}
+function begin(seed,as){tag++;opened.clear();world=seed;setup=as;now=w=Y=D=null;log=[];great=[];heard=0;pops=[];waiting=[];picked=cell=gang=person=entry=null;met.clear();fights=[];heists=[];strikes=[];struck.clear();robbed.clear();$('news').hidden=true;owed=frac=0;fillSetup();$('new').hidePopover();atlas.whole(cv);
+ const names=['start','age','size','study'].map(id=>$(id).selectedOptions[0]?.text.replace('From the ',''));
+ $('mark').title=$('mark').textContent=[`World ${seed}`,...names,as[4]?'Apocalyptic':''].filter(Boolean).join(' · ');document.title=`World ${seed}: a living world`;$('wait').hidden=false;$('wait').textContent='Waking the world…';$('card').hidden=true;ask({seed:String(seed),setup:as,wasm,months:1});wasm=null;address();if(tab==='chronicle')want(tell)}
 /* Put something on the page only when it changed, so that nothing is swapped out under a click, and keep the focus where it was. */
 const laid=new WeakMap();
 function put(el,html){if(laid.get(el)===html)return;laid.set(el,html);const f=el.contains(document.activeElement)&&document.activeElement,key=f&&[...f.attributes].filter(a=>a.name.startsWith('data-')&&a.name!=='data-on').map(a=>`[${a.name}="${CSS.escape(a.value)}"]`).join('');el.innerHTML=html;if(key)el.querySelector(key)?.focus({preventScroll:true})}
@@ -339,13 +388,22 @@ function whoCard(){const t=w.tribes.find(t=>t.id===picked),mob=gang!=null&&w.gan
  if(picked!=null&&D&&T.has(picked))return h+thenCard(T.get(picked),0);
  if(cell!=null)return h+`<h2>${now.terrain[cell]===5?'The sea':'Open land'}</h2><p>${groundTold(cell)}</p><div class="acts">${D?'<button class="btn" data-history>Who held it</button>':''}${close}</div>`;
  return h}
+let page='peoples-page';
+function margin(id){
+ page=id;
+ for(const b of $('index').children){const on=b.dataset.page===id;b.setAttribute('aria-pressed',on);$(b.dataset.page).hidden=!on}
+}
+$('index').onclick=e=>{if(e.target.dataset.page){margin(e.target.dataset.page);$('index').parentNode.scrollTop=0}};
 function side(){if(!w)return;const people=w.tribes.reduce((s,t)=>s+t.people,0),stray=w.tribes.filter(t=>t.outcast).reduce((s,t)=>s+t.people,0),big=w.tribes.filter(t=>!t.outcast).sort((a,b)=>b.people-a.people),most=big[0]?.people||1,then=past();
  if(picked!=null&&!w.tribes.some(t=>t.id===picked)&&!(D&&T.has(picked)))picked=null;
  const mob=w.gangs.find(m=>m.id===gang);if(!mob)gang=null;else picked=mob.tribe;
  const t=w.tribes.find(t=>t.id===picked),at=c=>c<0?'':` · ${spot(c)}`,home=id=>esc(w.tribes.find(o=>o.id===id)?.name??'');
  $('when').textContent=then?`Year ${num(Y)}`:`Year ${num(yr(now.month-!LIVE))}${LIVE?`, month ${now.month%12+1}`:''}`;
  $('now').textContent=(people?`${some(people,'person','people')} in ${some(big.length,'tribe')}${stray?`, ${num(stray)} of them ${stray===1?'an outcast':'outcasts'} in the wild`:''}`:'Nobody is left')+(then?', at the end of the year.':'.');
- const card=whoCard();$('who').hidden=!card;put($('who'),card);
+ const stat=(name,value)=>`<b><small>${name}</small>${value}</b>`,hungry=then?0:w.tribes.reduce((n,t)=>n+t.hungry,0);
+ put($('counts'),stat('Population',num(people))+stat('Peoples',num(big.length))+(big[0]?.era?stat('Era of the largest people',esc(big[0].era)):'')+(hungry?stat('Hungry adults',num(hungry)):'')+(w.sieges.length?stat('Sieges',num(w.sieges.length)):''));
+ const card=whoCard();$('index').lastElementChild.hidden=!card;put($('who'),card);
+ if(!card&&page==='who')margin('peoples-page');
  const fill=(box,list,rows,at)=>{$(box).hidden=!rows.length;$(box).querySelector('summary small').textContent=num(rows.length);put($(list),rows.map(at).join(''))};
  workTold(t);
  fill('f-peoples','peoples',big,t=>`<button data-t="${t.id}" aria-pressed="${t.id===picked}"><b>${esc(t.name)}</b><i style="width:${100*t.people/most}%;background:${colour(t)}"></i><span>${num(t.people)}</span></button>`);
@@ -355,6 +413,7 @@ function side(){if(!w)return;const people=w.tribes.reduce((s,t)=>s+t.people,0),s
  fill('beyond-box','beyond',w.beyond||[],([name,wares,turmoil,called,bare,copper])=>`<button><b>${bare?'':'The '}${esc(name)}</b><span>${esc(wares)}${copper==null?'':copper?` for copper, ${num(copper)} measures so far`:', and looking for copper'}</span><span>${turmoil>=50?'at war, and few ships come':turmoil>=20?'uneasy':'at peace'}${called==null?' · nobody has come from there yet':` · last ship in year ${yr(called)}`}</span></button>`);
  fill('guilds-box','guilds',[...w.guilds].sort((a,b)=>a[1]-b[1]||b[6]-a[6]||a[0]-b[0]),h=>{const [id,kind,master,tribe,c,size,coffer]=h,done=deeds(h);return `<button data-g="${id}" aria-pressed="${tribe===picked&&gang==null&&c===(cell??-1)}"><b>${esc(master)}’s ${HOUSES[kind]}</b><span>${home(tribe)}${at(c)} · ${some(size,'member')}</span><span>${coins(coffer)} in its chest${done?`, ${done}`:''}${named(id)?` · ${named(id)}`:''}</span></button>`});
  fill('nobles-box','nobles',[...w.noble_houses].sort((a,b)=>!!(b[5]||b[6])-!!(a[5]||a[6])||b[4]-a[4]||a[0]-b[0]),([id,house,tribe,head,members,horses,chariots,chiefs,c,lands,slight,rules])=>`<button data-n="${id}" aria-pressed="${tribe===picked&&gang==null&&c===(cell??-1)}"><b>House of ${esc(house)}</b>${equites(horses,chariots)}<span>${home(tribe)} · under ${esc(head)} · ${some(members,'member')}</span><span>${[kept(horses,chariots),rules?'the ruling house':chiefs?some(chiefs,'chief')+' produced':'no chiefs yet',lands?.length&&`holds ${some(lands.length,'camp')}`,slight>=.4&&'bears the ruler a grudge'].filter(Boolean).join(' · ')}</span></button>`);
+ $('empty').hidden=!!$('society').querySelector('details:not([hidden])');
  /* the latest of what is told of whoever is picked, or of everyone */
  const lair=!mob&&t?.hideout&&w.hideouts.find(h=>h[0]===t.id),chief=mob?mob.boss[0]:lair?lair[2]:null,boss=chief&&new RegExp(`(^|[^\\p{L}])${chief.replace(/[^\p{L}]/gu,'\\$&')}($|[^\\p{L}])`,'u'),called=t?.name||(D&&T.get(picked)?.name);
  $('told').textContent=chief?`Annals of ${chief}`:t?.outcast?'Annals of the outcasts':called?`Annals of the ${called}`:'Annals';
@@ -380,10 +439,25 @@ function workTold(t){if(past()){$('work-box').hidden=true;return}
 /* PICKING. All of it is shared by both views. */
 function pick(id,c=null,m=null){picked=id;cell=c;gang=m;person=entry=null;chosen()}
 function pickPerson(id){const p=P.get(id);if(!p)return;person=id;entry=gang=null;picked=T.has(p.tribe)?p.tribe:null;cell=p.camp;chosen()}
-function chosen(){side();if(tab==='chronicle'&&D){scene();card()}address(tab==='chronicle')}
-atlas.hold(cv,{scrolls:()=>tab==='chronicle',keys:false,pick:c=>{if(w&&c>=0)pick(w.owner[c]<0?null:w.owner[c],c)},
- /* Pointing at a deposit tells what it is. */
- over:c=>{const m=w?.mines.find(m=>m[0]===c),told=w&&c>=0?[layers.politics&&fealty(w.owner[c]),m&&depositTold(m),...raised(c,String)].filter(Boolean).join('. '):'';if(cv.title!==told)cv.title=told}});
+function chosen(){side();if(tab==='map'&&!$('index').lastElementChild.hidden){margin('who');$('index').parentNode.scrollTop=0}if(tab==='chronicle'&&D){scene();card()}address(tab==='chronicle')}
+let pointed=null;
+const parcel=$('parcel'),hideParcel=()=>{parcel.hidden=true;pointed=null};
+cv.onpointerleave=cv.onpointerdown=hideParcel;
+$('zoom').onclick=e=>{const i=[...$('zoom').children].indexOf(e.target);if(i===2)atlas.whole(cv);else if(i>=0)atlas.zoom(cv,i?1/1.5:1.5)};
+atlas.hold(cv,{scrolls:()=>tab==='chronicle',keys:false,changed:hideParcel,pick:c=>{if(w&&c>=0)pick(w.owner[c]<0?null:w.owner[c],c)},
+ over:(c,e)=>{
+  if(!w||c<0)return hideParcel();
+  if(pointed===c)return;pointed=c;
+  const holder=w.tribes.find(t=>t.id===w.owner[c]),lines=[[BIOMES[now.terrain[c]]||'Land',now.rivers[c]&&'riverbank',now.steppe.includes(c)&&'steppe'].filter(Boolean).join(' · ')];
+  if(holder)lines.push(`${holder.name} · ${num(holder.people)} in all`,fealty(holder.id));
+  else if(now.terrain[c]!==5)lines.push('Nobody’s land');
+  for(const t of w.tribes)for(const [at,n,,,,fort,,tier] of t.camps||[])if(at===c)lines.push(`${t.name} · ${fort?'fortified ':''}${['camp','village','town'][tier]||'camp'} · ${num(n)}`);
+  const mine=w.mines.find(m=>m[0]===c);
+  parcel.textContent=[...lines,mine&&depositTold(mine),...raised(c,String)].filter(Boolean).join('\n');
+  parcel.hidden=false;const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+  parcel.style.left=Math.max(0,x+parcel.offsetWidth+16>r.width?x-parcel.offsetWidth-12:x+12)+'px';
+  parcel.style.top=Math.max(0,Math.min(r.height-parcel.offsetHeight,y+14))+'px';
+ }});
 /* From parcel to parcel with the arrow keys, told aloud. */
 cv.onkeydown=e=>{const to={ArrowRight:1,ArrowLeft:-1,ArrowDown:now?.side,ArrowUp:-now?.side}[e.key];if(!to||!w)return;e.preventDefault();const S=now.side,c=cell??Math.floor(S/2)*S+Math.floor(S/2),n=cell==null?c:c+to;if(n<0||n>=S*S||Math.abs(to)===1&&Math.floor(n/S)!==Math.floor(c/S))return;const o=w.owner[n];pick(o<0?null:o,n);atlas.reach(cv,n);const t=w.tribes.find(t=>t.id===o);$('heard').textContent=`${Cap(spot(n))}. ${t?`${fealty(o)||t.name}. `:''}${groundTold(n)}`};
 /* A battle once more. The card beside the map has the words, unless it is out of sight below it. */
@@ -397,7 +471,7 @@ press($('guilds'),'[data-g]',b=>{const h=w.guilds.find(h=>h[0]===+b.dataset.g);i
 press($('nobles'),'[data-n]',b=>{const h=w.noble_houses.find(h=>h[0]===+b.dataset.n);if(h)seat(h,h[2],h[8])});
 press($('who'),'[data-close],[data-history],[data-read],[data-fold],[data-god]',b=>{const d=b.dataset;if('close' in d)pick(null);else if('god' in d){opened.delete(+d.god)||opened.add(+d.god);side()}else if('fold' in d){folded.delete(d.fold)||folded.add(d.fold);keep('folded',[...folded]);side()}else show('chronicle')});
 $('telling').onclick=e=>{const n=e.target.dataset.n;if(n!=null){telling=+n;keep('telling',telling);side()}};
-press($('annals'),'[data-e]',b=>{const i=+b.dataset.e,e=entryAt(i);if(!e)return;entry=i;person=null;side();address();if(e[5])retell(e)});
+press($('annals'),'[data-e]',b=>{const i=+b.dataset.e,e=entryAt(i);if(!e)return;entry=i;person=null;side();margin('who');$('index').parentNode.scrollTop=0;address();if(e[5])retell(e)});
 for(const d of document.querySelectorAll('.fold')){const open=recall('open',{})[d.id];if(open!=null)d.open=open;d.addEventListener('toggle',()=>keep('open',{...recall('open',{}),[d.id]:d.open}))}
 
 /* WHAT THE MARKS ON THE MAP MEAN: each as map.js draws it, or a small drawing of what is too large for that, its name and a word more. */
@@ -439,7 +513,7 @@ function look(y,then){if(!now)return;if(y>=ends()){Y=null;frac=0;render();then?.
 /* The land as it was at the end of a year: whose it was and how many they were. Where their camps stood isn't kept. */
 function landIn(y){const gone=['plots','bridges','mills'].reduce((o,k)=>(o[k]=now[k].map(()=>0),o),{}),none=['monuments','groves','gangs','warbands','guilds','prices','interest','roads','routes','markets','hideouts','ambushes','fleet','sieges','companies','afloat','rule','ties','alliances','names','mines','drought','disasters','noble_houses','chariot_camps','aqueducts','works','beyond','landfalls'].reduce((o,k)=>(o[k]=[],o),{});
  return {...now,...gone,...none,dim:0,month:y*12,season:now.season.map(()=>1),owner:grid(y),tribes:D.tribes.filter(t=>popAt(t,y)>0).map(t=>({id:t.id,name:t.name,root:t.root,shade:t.shade,outcast:false,people:popAt(t,y),camps:[],lord:null}))}}
-function render(){if(!now)return;w=past()?landIn(Y):now;side();tints();clock();if(tab==='chronicle'&&D)scene()}
+function render(){if(!now)return;hideParcel();w=past()?landIn(Y):now;side();tints();clock();if(tab==='chronicle'&&D)scene()}
 const place=()=>{const n=ends();return n<2?1:Y==null?1:Math.min(1,(Y-1+(playing?frac:0))/(n-1))};
 function clock(){if(!now)return;const n=ends(),y=Y??n,all=now.month%12||!pops.length?[...pops,now.tribes.reduce((s,t)=>s+t.people,0)]:pops,top=Math.max(1,...all),m=all.length;
  const r=$('at');r.disabled=n<2;r.max=n;if(+r.value!==y)r.value=y;r.setAttribute('aria-valuetext',`Year ${y}, ${some(all[y-1]??0,'person','people')}${Y==null?', the present':''}`);
@@ -452,6 +526,13 @@ function clock(){if(!now)return;const n=ends(),y=Y??n,all=now.month%12||!pops.le
 $('play').onclick=toggle;
 const halt=()=>{playing=false;button()},skip=m=>{halt();if(!now)return;const go=()=>ask(m);Y==null?go():look(ends(),go)};
 $('month').onclick=()=>skip({months:1});$('year').onclick=()=>{if(Y!=null){halt();look(Y+1)}else if(LIVE)skip({year:true})};$('back').onclick=()=>{halt();look((Y??ends())-1)};
+$('at').onpointermove=e=>{
+ if(!now)return;const r=e.target.getBoundingClientRect(),x=e.clientX-r.left,n=ends(),tip=$('seek');
+ if(n<2)return;
+ const y=1+Math.round((n-1)*Math.min(1,Math.max(0,(x-8)/(r.width-16))));
+ tip.textContent='Year '+num(y);tip.hidden=false;tip.style.left=Math.max(0,Math.min(x-tip.offsetWidth/2,r.width-tip.offsetWidth))+'px';
+};
+$('at').onpointerleave=()=> $('seek').hidden=true;
 $('at').oninput=()=>{halt();frac=0;look(+$('at').value)};
 press($('clock'),'[data-now]',()=>{halt();look(ends())});
 $('seg').innerHTML=SPEEDS.map(([n],i)=>`<button data-i="${i}">${n}</button>`).join('');$('pace').innerHTML=SPEEDS.map(([n],i)=>`<option value="${i}">${n}</option>`).join('');
@@ -464,8 +545,12 @@ if(LIVE){const chosen=()=>[...(+$('age').value&&$('start').value==='0,0'?'4,0':$
 $('new').onsubmit=e=>{e.preventDefault();const s=$('seed').value.trim();if(!/^\d{1,19}$/.test(s)){$('seed').setCustomValidity('A world is a whole number, such as 42');$('seed').reportValidity();return}begin(s,chosen())};
 $('seed').oninput=()=>$('seed').setCustomValidity('');
 $('any').onclick=()=>begin(1+Math.floor(Math.random()*999999),chosen());
-for(const id of ['start','age','size','study','apoc'])$(id).onchange=()=>begin(world,chosen())}
-addEventListener('keydown',e=>{if(e.key==='Escape'&&(picked!=null||cell!=null||person!=null||entry!=null))return pick(null);if(e.target.closest('input,button,select,summary,a')||e.ctrlKey||e.metaKey||e.altKey)return;if(e.key===' '){e.preventDefault();toggle()}else if(e.key==='.'&&LIVE)skip({months:1})});
+$('new').onbeforetoggle=e=>{if(e.newState==='open')fillSetup()}}
+addEventListener('keydown',e=>{if(e.defaultPrevented||document.querySelector(':popover-open'))return;
+ if(e.key==='Escape'&&(picked!=null||cell!=null||person!=null||entry!=null))return pick(null);if(e.target.closest('input,select')||e.ctrlKey||e.metaKey||e.altKey)return;
+ if(e.key==='1'||e.key==='2')return show(e.key==='1'?'map':'chronicle');
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();return $(e.key==='ArrowLeft'?'back':'year').click()}
+ if(e.target.closest('button,summary,a'))return;if(e.key===' '){e.preventDefault();toggle()}else if(e.key==='.'&&LIVE)skip({months:1})});
 
 /* THE CHRONICLE: the history so far, read in as it comes and laid out when someone turns to it. */
 const count=['no','one','two','three','four','five','six','seven','eight','nine'],word=n=>count[n]||num(n);
@@ -604,7 +689,7 @@ press($('card'),'[data-close],[data-map],[data-only]',b=>{const d=b.dataset;if('
 /* FROM ONE VIEW TO THE OTHER. What is picked comes along, and the map goes over to the chronicle and back: there is only one. */
 function show(t,carry=true){const old=tab;tab=t;for(const k of ['map','chronicle']){$('view-'+k).hidden=k!==t;$('tab-'+k).setAttribute('aria-selected',k===t);$('tab-'+k).tabIndex=k===t?0:-1}
  $(t==='map'?'here':'there').append($('stage'));$('news').hidden=true;address(old!==t);
- if(t==='map'){$('card').hidden=true;return side()}
+ if(t==='map'){$('card').hidden=true;side();if(w&&!$('index').lastElementChild.hidden)margin('who');return}
  if(now)want(()=>{tell();scene();if(!carry)return;if(entry!=null){$('card').hidden=true;toEntry(entry)}else card()})}
 /* Where someone is, or was last; when a people was last there; where something happened. */
 function toMap(){const p=person!=null&&P.get(person),t=!p&&T.get(picked),y=p?p.died==null?ends():yr(p.died):t&&t.to!=null?Math.max(yr(t.from),yr(t.to)-1):Y;show('map');if(y!=null)look(y)}

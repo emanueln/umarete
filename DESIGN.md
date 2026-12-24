@@ -6648,6 +6648,12 @@ and the annals beside it (`live.html`).
 a finished history is marked `class="live"`. In the script `now` is the latest view and `w` the
 one looked at (now, or a year gone by). The map is drawn from `w`, in one place, `drawMap`. There is one map: it moves to whichever tab is open.
 
+The margin has four leaves, Peoples, Society, Annals and Legend. Picking a parcel opens a
+fifth. Point at a camp to count the people there. The age shown is that of the largest
+people, since two neighbours may live in different ages. The paper follows the light of
+the screen until the reader chooses otherwise. The world goes on while a new one is
+being laid out, until the reader presses Start or Random.
+
 **Time** runs along the foot of both tabs. The right end of the line of years is the present;
 anywhere else looks back, and **Play** then goes through the past at the chosen speed, with its battles, until it
 reaches the present, where a living world goes on by itself. Of the past the page knows
