@@ -5046,9 +5046,13 @@ The report has the lines `Rule:`, `Provinces:` and `Between rulers:`. The live v
 
 ### Seats of power and subject peoples
 
-A chief has a seat (`realms.rs`). People, walls and the chief's own camp draw it there, and it takes a stronger pull to move it. A runner takes the roads, fords and crossings a trader would. At 15 km over easy ground on foot the chief's word carries half as far as at home. Horses, records and governors help. In seeking land a people values a parcel it can reach, especially one with neighbours of its own. A camp cut off from the seat may come under a nearer chief.
+A chief has a seat (`realms.rs`). People, walls and the chief's own camp draw it there, and it takes a stronger pull to move it. A runner takes the roads, fords and crossings a trader would. At 7 km over easy ground on foot the chief's word carries half as far as at home. Horses, records and governors help. The more far parcels one court has to answer, the less any of them hears from it. In seeking land a people values a parcel it can reach, especially one with neighbours of its own. A camp cut off from the seat may come under a nearer chief.
 
 Where people have fields or walls, those who would leave reckon with the watch they must keep, the food they can take and the kin, protection and trade they give up. A handful stay with the camps they know. A band that does leave tries to take its fields and the ground round them, leaving a way through to the other camps. Hunting bands still part readily.
+
+**What a chief has to rule with grows with the age** (`MEANS`: 0.2 in the Stone Age, 0.3 in the Neolithic, 0.7, 1.1 and 1.5 with copper, bronze and iron; 1 with `--no-tech-eras`). It sets how far word carries and how much one court can hear. Below 1 it also makes chiefs less eager to conquer, tributaries slower to be drawn in and partings easier. A village of more than 50 grown people then tends to part in peace, up to a third of it at a time. A far camp goes on as a people of its own, and empty ground that nobody hears from, sows or needs is forgotten.
+
+Under a chief with the means, far camps of 14 grown people or more come to go by a name of their own instead, and are a province like any other.
 
 After years of tribute a weaker people may come under the same ruler as its protector. A marriage or a hostage at court helps. They keep their speech and gods, and often their old chief as governor. A conquered people too can live on as a province. The governor takes dues on grain and stores above two months' food. Some is kept back and some eaten on the road. The ruler pays the fighters there who follow them.
 

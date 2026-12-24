@@ -2,6 +2,7 @@
 //! trader. A governor can speak for the chief at the other end of the road,
 //! but the people there may have known the governor a good deal longer.
 
+use crate::eras::ERAS;
 use crate::genes::Trait;
 use crate::land::{NO_OWNER, Outfit};
 use crate::names::Language;
@@ -10,6 +11,32 @@ use crate::social::{self, Factions};
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use crate::{belief, culture, herds, intertribal, marriage, pantheon, statecraft, tech, trade, tribute};
 use rand::Rng;
+
+/// How many kilometres over good ground one can be away and still expect an
+/// answer half as often as at the seat.
+const TIMELY: f32 = 7.0;
+/// Distant parcels whose affairs one court can see to without scribes, before
+/// it has to leave some of them unheard.
+const HEARS: f32 = 12.0;
+/// What a chief has to rule with in each age, against what the rest of this
+/// module takes for granted. A farming village has elders whom people heed while
+/// they feel like it. Metal, stores and people to keep count come later, and
+/// with them somebody to send, something to pay them with and a reason to listen.
+const MEANS: [f32; ERAS] = [0.2, 0.3, 0.7, 1.1, 1.5];
+/// How far a chief's word carries at most in a district that comes to go by
+/// itself, and the grown people it takes.
+const UNHEARD: f32 = 0.4;
+const DISTRICT: usize = 14;
+/// Grown people one village can hold before some would sooner live elsewhere,
+/// and how often they go in a year when there are twice as many.
+const VILLAGE: f32 = 50.0;
+const HIVES: f32 = 0.25;
+/// Yearly chance of losing touch with empty ground no word comes from.
+const FORGOTTEN: f32 = 0.5;
+/// Share of the grown people elsewhere who would march against a rising, and
+/// of those who are subjects themselves.
+const MARCHES: f32 = 0.35;
+const SUBJECTS: f32 = 0.3;
 
 #[derive(Clone, Debug, Default)]
 pub struct Realm {
@@ -20,6 +47,8 @@ pub struct Realm {
     court: Option<(u32, u32, f32)>,
     /// By parcel, renewed each year and whenever the seat moves.
     reach: Vec<f32>,
+    /// How many more quarrels and petitions come in from afar than one court can hear.
+    strain: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -39,6 +68,8 @@ pub struct Province {
 #[derive(Clone, Debug, Default)]
 pub struct Tally {
     pub drawn_in: u32,
+    pub districts: u32,
+    pub budded: u32,
     pub revolts: u32,
     pub restored: u32,
     pub first: Option<u32>,
@@ -51,6 +82,10 @@ pub struct Year {
     pub pieces: f32,
     pub provinces: usize,
     pub revolts: u32,
+}
+
+fn means(world: &World, t: &Tribe) -> f32 {
+    if world.cfg.tech_eras { MEANS[t.era as usize] } else { 1.0 }
 }
 
 /// Land one can walk to without leaving one's people. Even a short crossing
@@ -104,7 +139,7 @@ pub(crate) fn report(worlds: &[World]) {
         let y = year(w);
         let t = &w.stats.realms;
         println!("Realms (seed {}): the largest holds {:.1}% of the land and {:.1}% of the people. {:.2} pieces per realm, {} provinces", w.seed, y.land * 100.0, y.people * 100.0, y.pieces, y.provinces);
-        println!("{} tributaries drawn in, {} provinces rose and {} won their freedom", t.drawn_in, t.revolts, t.restored);
+        println!("{} tributaries drawn in and {} far districts came to go by a name of their own; {} more went on as peoples of their own; {} provinces rose and {} won their freedom", t.drawn_in, t.districts, t.budded, t.revolts, t.restored);
     }
 }
 
@@ -124,9 +159,7 @@ fn seat(world: &World, t: &Tribe) -> Option<usize> {
 fn distances(world: &World, t: &Tribe, from: usize) -> Vec<f32> {
     let boats = tech::sails(world, t);
     let mounted = herds::riding(world, &t.members);
-    // How many kilometres over good ground one can be away and still
-    // expect an answer half as often as at the seat.
-    let timely = 15.0 * (1.0 + mounted + t.records);
+    let timely = TIMELY * means(world, t).sqrt() * (1.0 + mounted + t.records);
     let mut word = vec![0.0; world.land.len()];
     let home = connected(world, from, &t.cells);
     for &c in &t.cells {
@@ -155,14 +188,17 @@ pub(crate) fn seats(world: &mut World) {
         let chosen = seat(world, t);
         if chosen.is_some() || t.realm.seat.is_some() {
             let reach = chosen.map_or_else(Vec::new, |c| distances(world, t, c));
+            let far: f32 = t.cells.iter().map(|&c| 1.0 - reach.get(c).copied().unwrap_or(0.5)).sum();
+            let strain = far / (HEARS * means(world, t) * (1.0 + t.records));
             let realm = &mut world.tribes[i].realm;
-            (realm.seat, realm.reach) = (chosen, reach);
+            (realm.seat, realm.reach, realm.strain) = (chosen, reach, strain);
         }
     }
 }
 
 fn reach(t: &Tribe, c: usize) -> f32 {
     let word = t.realm.reach.get(c).copied().unwrap_or(0.5);
+    let word = word / (1.0 + t.realm.strain * (1.0 - word));
     if t.state.governors.iter().any(|g| g.cell == c) || t.realm.provinces.iter().any(|p| p.governor.is_some() && p.cells.contains(&c)) {
         word + 0.3 * (1.0 - word)
     } else {
@@ -201,7 +237,7 @@ pub(crate) fn prize(world: &World, t: &Tribe, b: usize) -> f32 {
     }
     let land = &world.tribes[b].cells;
     let best = land.iter().map(|&c| hold(world, t, c)).fold(0.0f32, f32::max);
-    best * (1.0 + world.tribes[b].surplus.min(1.0))
+    best * means(world, t).min(1.0) * (1.0 + world.tribes[b].surplus.min(1.0))
 }
 
 pub(crate) fn rooted(world: &World, t: &Tribe) -> bool {
@@ -231,7 +267,8 @@ pub(crate) fn would_leave(world: &mut World, f: &Factions, leaders: &[usize]) ->
     let fields = grown.iter().filter(|s| s.fields.iter().any(|p| p.cell == here)).count() as f32 / n;
     let lost = (stores - own).max(0.0) / t.members.len() as f32;
     let shelter = (f.len() as f32 / n).min(6.0) * reach(t, here);
-    let cost = 1.0 + lost.min(2.0) + walls.min(2.0) + kin + trade as u8 as f32 + shelter;
+    // Before there is much to lose by it, villages part as easily as they meet.
+    let cost = 1.0 + (lost.min(2.0) + walls.min(2.0) + kin + trade as u8 as f32 + shelter) * means(world, t).min(1.0);
     let stand = (n / 30.0).min(1.0) * (0.35 + fields + (own / n).min(1.0));
     let want = world.sim(f.adults[leaders[0]]).grievance.clamp(0.25, 2.0);
     world.realms_rng.gen_bool((stand * want / cost).min(1.0) as f64)
@@ -288,6 +325,36 @@ pub(crate) fn allot(world: &mut World, parent: usize, band: &mut Tribe, wanted: 
     }
     world.stats.migrations += (migrated && band.cells.len() == wanted) as u32;
     holy
+}
+
+/// Hunters range over more country than they could ever call theirs. Without
+/// anyone to send, ground where nobody lives, sows or prays is forgotten again,
+/// the sooner the less the chief hears of it, unless they need it to eat.
+fn forgotten(world: &mut World, i: usize) {
+    let t = &world.tribes[i];
+    let loose = 1.0 - means(world, t).min(1.0);
+    if loose <= 0.0 || t.outcast.is_some() || t.realm.seat.is_none() {
+        return;
+    }
+    let people = world.tribe_population(t).count() as f32;
+    let mut far = t.cells.clone();
+    far.sort_by(|&a, &b| reach(t, a).total_cmp(&reach(t, b)).then(a.cmp(&b)));
+    for c in far {
+        let t = &world.tribes[i];
+        if t.realm.seat == Some(c) || world.land.plots[c] > 0 || world.land.wall[c] + world.land.fort[c] > 0.0 || belief::holds(world, t, c)
+            || world.tribe_population(t).any(|s| s.camp == c) {
+            continue;
+        }
+        let left: Vec<_> = t.cells.iter().copied().filter(|&x| x != c).collect();
+        if people > 0.7 * intertribal::crowded_at(t) * world.land.capacity_of(&left) || pieces(world, &left) > pieces(world, &t.cells) {
+            continue;
+        }
+        let chance = FORGOTTEN * loose * (1.0 - reach(t, c)).powi(2);
+        if world.realms_rng.gen_bool(chance as f64) {
+            world.tribes[i].cells = left;
+            world.land.owner[c] = NO_OWNER;
+        }
+    }
 }
 
 /// Land beyond another people's land. Even a neighbour has to be better
@@ -367,7 +434,7 @@ fn closer(world: &mut World, b: usize) {
     let trust = pantheon::between(world, lord, t) + world.relation(from, lord.id).max(0.0);
     let guards = (world.sim(chief).store / 4.0).clamp(0.0, 1.0);
     let already = t.realm.court.filter(|&(id, since, _)| id == lord.id && since == bond.since).map_or(0.0, |x| x.2);
-    let progress = already + word * relies * (0.4 + trust + guards + kin as u8 as f32) / 12.0;
+    let progress = already + means(world, lord).min(1.0) * word * relies * (0.4 + trust + guards + kin as u8 as f32) / 12.0;
     world.tribes[b].realm.court = Some((bond.to, bond.since, progress));
     if progress < 1.0 || !world.realms_rng.gen_bool((0.4 * progress).min(1.0) as f64) {
         return;
@@ -439,7 +506,7 @@ fn dues(world: &mut World, chief: SimId, governor: SimId, locals: &[SimId], word
 
 /// Once a year, while the tribe is active. Those in the same camp as the
 /// ruler have no need to wait for a governor or a collector.
-fn unrest(world: &mut World, p: &mut Province) -> bool {
+fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
     let locals: Vec<_> = world.tribe_population(&world.tribe).filter(|s| s.alive && s.is_adult() && p.cells.contains(&s.camp)).map(|s| s.id).collect();
     let n = locals.len() as f32;
     p.governor = governor(world, p, &locals);
@@ -468,7 +535,8 @@ fn unrest(world: &mut World, p: &mut Province) -> bool {
     let strangers = 0.62 * foreign + (1.0 - share) * if silenced { 0.8 } else { 0.42 } + 0.25 * apart;
     let burden = 0.22 * harsh + 0.25 * paid.min(1.0) + 0.32 * (1.0 - word);
     let ease = (1.0 - harsh) * (0.2 + share + 2.0 * wed);
-    p.attachment *= (1.0 - 0.012 * ease).max(0.0);
+    // Those the court seldom hears from come to think of themselves as another people.
+    p.attachment = (p.attachment * (1.0 - 0.012 * ease) + 0.03 * (1.0 - word) * (1.0 - p.attachment)).clamp(0.0, 1.0);
     p.grievance += 0.22 * ((strangers * p.attachment + burden - 0.22 * ease).clamp(0.0, 1.5) - p.grievance);
     if near || n < 8.0 {
         return false;
@@ -480,18 +548,20 @@ fn unrest(world: &mut World, p: &mut Province) -> bool {
     let crisis = 0.12 + weak as u8 as f32 + beaten as u8 as f32 + 0.45 * empty as u8 as f32 + 2.0 * hungry;
     let who = world.sim(g);
     let drive = who.t(Trait::Ambition) / 100.0 * (1.25 - who.t(Trait::Loyalty) / 100.0);
-    let help = world.tribe_population(&world.tribe).filter(|s| s.is_adult() && !p.cells.contains(&s.camp)).count() as f32;
-    let odds = n / (n + guard * 4.0 + word * help / crisis.max(0.25));
-    let chance = p.grievance.powi(2) * (0.25 + drive) * (0.22 * crisis + p.stirred) * (0.35 + odds);
+    let subject = |c: usize| others.iter().any(|cells| cells.contains(&c));
+    let help: f32 = world.tribe_population(&world.tribe).filter(|s| s.is_adult() && !p.cells.contains(&s.camp)).map(|s| if subject(s.camp) { SUBJECTS } else { 1.0 }).sum();
+    let odds = n / (n + guard * 4.0 + MARCHES * word * help / crisis.max(0.5));
+    let chance = p.grievance.powi(2) * (0.4 + drive) * (0.4 * crisis + p.stirred) * (0.35 + odds);
     p.stirred *= 0.5;
     if !world.realms_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
         return false;
     }
     world.stats.realms.revolts += 1;
-    let won = world.realms_rng.gen_bool(odds as f64) && restore(world, p, &locals);
+    let won = world.realms_rng.gen_bool(odds as f64) && part_with(world, p, &locals);
+    world.stats.realms.restored += won as u32;
     let id = world.tribe.id;
     let end = if won { "and cast off their rule" } else { "but the governor could not hold the land" };
-    let text = format!("{} led the {} against the {} {end}", person(g), people(p.old), people(id));
+    let text = format!("{} led {} against the {} {end}", person(g), if p.old == id { format!("the district of {}", p.name) } else { format!("the {}", people(p.old)) }, people(id));
     world.chronicle(ChronicleKind::War, 3, id, text);
     if !won {
         p.grievance *= 0.5;
@@ -500,7 +570,7 @@ fn unrest(world: &mut World, p: &mut Province) -> bool {
     won
 }
 
-fn restore(world: &mut World, p: &Province, locals: &[SimId]) -> bool {
+fn part_with(world: &mut World, p: &Province, locals: &[SimId]) -> bool {
     let go = locals.iter().copied().filter(|&id| !world.sim(id).is_bound(world.month) && world.tribe.chief != Some(id));
     let (leaving, divorces) = social::households(world, go);
     let stays = world.tribe_population(&world.tribe).filter(|s| s.is_adult() && !leaving.contains(&s.id)).count();
@@ -528,24 +598,25 @@ fn restore(world: &mut World, p: &Province, locals: &[SimId]) -> bool {
         world.land.owner[c] = id;
     }
     social::part(world, t, &leaving);
-    world.stats.realms.restored += 1;
     true
 }
 
 fn provinces(world: &mut World) {
     let mut lands = std::mem::take(&mut world.tribe.realm.provinces);
     let mut news = Vec::new();
+    let all: Vec<_> = lands.iter().map(|p| p.cells.clone()).collect();
     lands.retain_mut(|p| {
         let before = world.stats.realms.revolts;
-        let won = unrest(world, p);
+        let others: Vec<_> = all.iter().filter(|c| **c != p.cells).cloned().collect();
+        let won = unrest(world, p, &others);
         if world.stats.realms.revolts != before {
-            news.push((p.old, p.language.family, p.faith, won));
+            news.push((p.name.clone(), p.language.family, p.faith, won));
         }
         !won && p.attachment > 0.1
     });
     for p in &mut lands {
-        for &(old, language, faith, won) in &news {
-            if old != p.old && (language == p.language.family || faith != 0 && faith == p.faith) {
+        for &(ref name, language, faith, won) in &news {
+            if *name != p.name && (language == p.language.family || faith != 0 && faith == p.faith) {
                 p.stirred += if won { 0.8 } else { 0.25 };
             }
         }
@@ -557,6 +628,95 @@ fn provinces(world: &mut World) {
     }
 }
 
+/// A village can only get so large on everyone knowing everyone. Past that some
+/// of its households look for ground of their own while they are still on good
+/// terms, unless there is a chief with the means to settle what comes up.
+fn hive(world: &mut World) -> Option<u32> {
+    let t = &world.tribe;
+    let loose = 1.0 - means(world, t).min(1.0);
+    if loose <= 0.0 || !rooted(world, t) {
+        return None;
+    }
+    let grown = world.tribe_population(t).filter(|s| s.is_adult()).count();
+    let press = (grown as f32 / VILLAGE - 1.0).clamp(0.0, 3.0);
+    if press <= 0.0 || !world.realms_rng.gen_bool((HIVES * loose * press) as f64) {
+        return None;
+    }
+    let f = Factions::build(world);
+    let ruling = world.tribe.chief.and_then(|c| f.pos_of(c)).map(|c| f.root[c] as usize);
+    let mut heads: Vec<usize> = (0..f.len()).filter(|&i| f.root[i] as usize == i && Some(i) != ruling).collect();
+    if heads.is_empty() {
+        return None;
+    }
+    let first = heads[crate::maths::pick(&mut world.realms_rng, heads.len())];
+    // Kin and neighbours of whoever speaks for them go along first.
+    let (who, camp) = (f.adults[first], world.sim(f.adults[first]).camp);
+    let kin = social::kin_of(world, who);
+    heads.retain(|&h| h != first);
+    heads.sort_by_key(|&h| (!kin.contains(&f.adults[h]), world.sim(f.adults[h]).camp != camp, f.adults[h]));
+    let mut going = vec![first];
+    for h in heads {
+        if social::split_adult_counts(world, &f, &going).0 * 3 >= grown {
+            break;
+        }
+        going.push(h);
+    }
+    let (leave, stay) = social::split_adult_counts(world, &f, &going);
+    if leave < DISTRICT || stay < DISTRICT {
+        return None;
+    }
+    for &h in &going[1..] {
+        social::change_patron(world, f.adults[h], Some(who));
+    }
+    let new = world.next_tribe_id;
+    social::split(world, &f, &going);
+    world.stats.realms.budded += 1;
+    Some(new)
+}
+
+/// Where the chief's word hardly comes, people settle their own affairs. In time
+/// the largest camp there has a name for the country round it, and somebody who
+/// speaks for it. While chiefs have little to hold people with, such a camp more
+/// often goes on as a people of its own, and nobody thinks the worse of it.
+/// Returns that people.
+fn district(world: &mut World) -> Option<u32> {
+    let t = &world.tribe;
+    if t.realm.seat.is_none() || !rooted(world, t) {
+        return None;
+    }
+    let apart: Vec<usize> = t.cells.iter().copied().filter(|&c| t.realm.seat != Some(c) && reach(t, c) < UNHEARD && !t.realm.provinces.iter().any(|p| p.cells.contains(&c))).collect();
+    let grown = |cells: &[usize]| world.tribe_population(t).filter(|s| s.is_adult() && cells.contains(&s.camp)).count();
+    let first = apart.iter().copied().max_by_key(|&c| (grown(&[c]), std::cmp::Reverse(c)))?;
+    // Only those who live nearer to it than to anyone else that is heard.
+    let cells: Vec<usize> = connected(world, first, &apart).into_iter().filter(|&c| world.land.distance(first, c) <= 2).collect();
+    if grown(&cells) < DISTRICT {
+        return None;
+    }
+    let means = means(world, t).min(1.0);
+    let parts = (1.0 - means) * (1.0 - reach(t, first));
+    let (language, customs, faith, id) = (t.language.clone(), t.customs, t.faith, t.id);
+    let name = language.tribe_name(&mut world.realms_rng);
+    let p = Province { old: id, name, cells, governor: None, grievance: 0.1, language, customs, faith, attachment: 0.15, stirred: 0.0 };
+    if world.realms_rng.gen_bool(parts as f64) {
+        let locals: Vec<_> = world.tribe_population(&world.tribe).filter(|s| s.is_adult() && p.cells.contains(&s.camp)).map(|s| s.id).collect();
+        let new = world.next_tribe_id;
+        if part_with(world, &p, &locals) {
+            world.stats.realms.budded += 1;
+            world.chronicle(ChronicleKind::Tribe, 1, id, format!("The far camps of the {} no longer sent to their chief about anything, and went on as the {}", people(id), people(new)));
+            return Some(new);
+        }
+        return None;
+    }
+    if !world.realms_rng.gen_bool(means as f64) {
+        return None;
+    }
+    world.stats.realms.districts += 1;
+    let name = &p.name;
+    world.chronicle(ChronicleKind::Tribe, 0, id, format!("The far camps of the {} seldom heard from their chief, and called their country {name}", people(id)));
+    world.tribe.realm.provinces.push(p);
+    None
+}
+
 pub(crate) fn month(world: &mut World) {
     if !world.cfg.realms {
         return;
@@ -565,6 +725,7 @@ pub(crate) fn month(world: &mut World) {
     for i in 0..world.tribes.len() {
         if year {
             outlying(world, i);
+            forgotten(world, i);
         }
         if !world.tribes[i].realm.provinces.is_empty() {
             let t = &mut world.tribes[i];
@@ -576,9 +737,11 @@ pub(crate) fn month(world: &mut World) {
         }
     }
     if year {
+        let mut friends = Vec::new();
         for i in 0..world.tribes.len() {
-            if !world.tribes[i].realm.provinces.is_empty() && !world.tribes[i].members.is_empty() {
+            if world.tribes[i].realm.seat.is_some() && !world.tribes[i].members.is_empty() {
                 world.activate(i);
+                friends.extend(district(world).or_else(|| hive(world)));
                 provinces(world);
                 world.activate(i);
             }
@@ -586,7 +749,7 @@ pub(crate) fn month(world: &mut World) {
         for t in std::mem::take(&mut world.new_tribes) {
             let (id, from) = (t.id, t.founding.unwrap().0);
             world.settle(t);
-            world.shift_relation(id, from, -0.8);
+            world.shift_relation(id, from, if friends.contains(&id) { 0.3 } else { -0.8 });
         }
         for b in 0..world.tribes.len() {
             closer(world, b);
@@ -605,6 +768,7 @@ pub(crate) fn month(world: &mut World) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::eras::Era;
     use crate::world::Config;
 
     fn two() -> World {
@@ -691,7 +855,7 @@ mod tests {
         let p = w.tribe.realm.provinces.pop().unwrap();
         assert_eq!(p.governor, old.chief);
         assert_eq!(p.customs, old.customs);
-        assert!(restore(&mut w, &p, &old.members));
+        assert!(part_with(&mut w, &p, &old.members));
         w.activate(0);
         let back = w.new_tribes.pop().unwrap();
         w.settle(back);
@@ -722,7 +886,7 @@ mod tests {
             // Keep the court here so we can measure ill will without a rising.
             w.tribe.realm.seat = Some(8);
             p.grievance = 0.0;
-            assert!(!unrest(&mut w, &mut p));
+            assert!(!unrest(&mut w, &mut p, &[]));
             p.grievance
         };
         assert!(resentment(true) > resentment(false));
@@ -754,5 +918,37 @@ mod tests {
         w.tribes[1].members.extend(family);
         let y = year(&w);
         assert_eq!((y.land, y.people, y.pieces), (9.0 / 16.0, 0.25, 1.0));
+    }
+
+    #[test]
+    fn a_village_parts_and_forgets_empty_ground_until_its_chief_has_means() {
+        let end = |era| {
+            let mut w = two();
+            w.cfg.tech_eras = true;
+            w.land.plots[0] = 1;
+            for t in &mut w.tribes {
+                t.era = era;
+            }
+            // Both peoples in one village, which nobody finds too large but the elders.
+            for _ in 0..3 {
+                let more: Vec<_> = w.tribes[0].members.iter().map(|&id| w.sim(id).clone()).collect();
+                for mut s in more {
+                    s.id = w.sims.len() as SimId;
+                    w.tribes[0].members.push(s.id);
+                    w.sims.push(s);
+                }
+            }
+            seats(&mut w);
+            w.activate(0);
+            let parted = (0..200).any(|_| hive(&mut w).is_some());
+            w.activate(0);
+            for _ in 0..30 {
+                forgotten(&mut w, 1);
+            }
+            (parted, w.tribes[1].cells.len())
+        };
+        let (parted, kept) = end(Era::Neolithic);
+        assert!(parted && kept < 8);
+        assert_eq!(end(Era::Bronze), (false, 8));
     }
 }

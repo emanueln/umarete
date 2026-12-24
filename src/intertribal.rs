@@ -271,7 +271,7 @@ fn born_count(world: &World, t: usize) -> usize {
 }
 
 /// People per unit of capacity from which a tribe wants more land.
-fn crowded_at(tribe: &crate::world::Tribe) -> f32 {
+pub(crate) fn crowded_at(tribe: &crate::world::Tribe) -> f32 {
     CROWDED * (1.0 - SPARE_LAND * tribe.customs[culture::RESTRAINT])
 }
 
@@ -2141,11 +2141,10 @@ fn join_neighbours(world: &mut World) {
     for a in 0..world.tribes.len() {
         let adults = world.tribe_population(&world.tribes[a]).filter(|s| s.is_adult()).count();
         let outcast = world.tribes[a].outcast.is_some();
-        let viable = if world.cfg.realms && crate::realms::rooted(world, &world.tribes[a]) { 16 } else { VIABLE };
-        if world.tribes[a].members.is_empty() || adults >= viable || !(world.cfg.joining || outcast) || bandits::thriving(world, a) {
+        if world.tribes[a].members.is_empty() || adults >= VIABLE || !(world.cfg.joining || outcast) || bandits::thriving(world, a) {
             continue;
         }
-        if !world.rng.gen_bool(JOIN_RATE * (1.0 - adults as f64 / viable as f64)) {
+        if !world.rng.gen_bool(JOIN_RATE * (1.0 - adults as f64 / VIABLE as f64)) {
             continue;
         }
         let id = world.tribes[a].id;
