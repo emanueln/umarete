@@ -28,6 +28,7 @@
 //! people over years. All that is lost to finding food. What it buys is that
 //! more people can live together as one.
 
+use crate::levant;
 use crate::letters;
 use crate::disasters;
 use crate::bondage;
@@ -339,6 +340,8 @@ pub struct FaithInfo {
     pub tenets: Tenets,
     /// When it was written down, if it was (see `letters`).
     pub scripture: Option<u32>,
+    /// Which of the old cults it is, where the island has those (see `levant`).
+    pub cult: Option<levant::Following>,
 }
 
 pub type Tenets = [Option<f32>; culture::COUNT];
@@ -435,7 +438,7 @@ pub fn found(world: &mut World, tribe: u32, customs: Customs, from: Option<u32>)
 
 fn add(world: &mut World, tribe: u32, taboo: Taboo, from: Option<u32>, tenets: Tenets) -> u32 {
     let id = world.faiths.len() as u32 + 1;
-    world.faiths.push(FaithInfo { id, taboo, tribe, founded: world.month, from, tenets, scripture: None });
+    world.faiths.push(FaithInfo { id, taboo, tribe, founded: world.month, from, tenets, scripture: None, cult: None });
     id
 }
 
@@ -451,7 +454,7 @@ fn fresh_taboo(world: &mut World, old: Option<Taboo>) -> Taboo {
 
 /// The customs a faith can have a view of: any that people hold in this world,
 /// but how devout to be.
-fn open_customs(world: &World) -> Vec<usize> {
+pub(crate) fn open_customs(world: &World) -> Vec<usize> {
     let held = |k: usize| match k {
         culture::RESTRAINT => world.cfg.restraint,
         culture::RICH_FOOD => world.cfg.nutrition,
@@ -910,6 +913,8 @@ fn preach(world: &mut World, prophet: SimId, old: &FaithInfo) {
     let taboo = if world.belief_rng.gen_bool(KEEPS_TABOO) { old.taboo } else { fresh_taboo(world, Some(old.taboo)) };
     let tribe = world.tribe.id;
     let new = add(world, tribe, taboo, Some(old.id), taught);
+    let (tongue, customs) = (world.tribe.language.family, world.tribe.customs);
+    levant::take_cult(world, new, tongue, &customs, None);
     world.sim_mut(prophet).faith = new;
     for (id, drawn) in hearers {
         let chance = (GOES_ALONG + GOES_ALONG_LOYAL * drawn) * resonance(world, world.sim(id), new);
@@ -923,7 +928,7 @@ fn preach(world: &mut World, prophet: SimId, old: &FaithInfo) {
     }
     world.stats.belief.reforms += 1;
     let over = letters::schism(world, prophet, old.id, new);
-    let text = format!("{} broke with the faith of the {}{over} and began preaching a new way{}", person(prophet), people(tribe), nobility::teaching(world, new));
+    let text = format!("{} broke with the faith of the {}{over} and began preaching a new way{}{}", person(prophet), people(tribe), levant::named(world, new), nobility::teaching(world, new));
     world.chronicle(ChronicleKind::Tribe, 3, tribe, text);
 }
 
@@ -948,13 +953,17 @@ pub fn liberation_faith(world: &mut World, t: usize, founder: SimId, freed: bool
     }
     let taboo = fresh_taboo(world, old);
     let new = add(world, id, taboo, from, taught);
+    let tongue = world.tribes[t].language.family;
+    levant::take_cult(world, new, tongue, &customs, None);
     for m in world.tribes[t].members.clone() {
         world.sim_mut(m).faith = new;
     }
     world.tribes[t].faith = new;
     world.stats.belief.liberation_faiths += 1;
     let teaches = if freed { "that nobody is born a slave" } else { "of their years in the wild" };
-    let text = format!("{} gave the {} a faith of their own, which tells {teaches}{}", person(founder), people(id), nobility::teaching(world, new).replace(", which", " and"));
+    let cult = levant::named(world, new);
+    let comma = if cult.is_empty() { "" } else { "," };
+    let text = format!("{} gave the {} a faith of their own{cult}{comma} which tells {teaches}{}", person(founder), people(id), nobility::teaching(world, new).replace(", which", " and"));
     world.chronicle(ChronicleKind::Tribe, 2, id, text);
 }
 
@@ -1085,6 +1094,7 @@ pub fn part_ways(world: &mut World, tribe: &mut Tribe) {
         return;
     }
     let new = found(world, tribe.id, tribe.customs, Some(old));
+    levant::take_cult(world, new, tribe.language.family, &tribe.customs, None);
     for &m in &tribe.members {
         let s = world.sim_mut(m);
         if s.faith == old {
@@ -1097,7 +1107,9 @@ pub fn part_ways(world: &mut World, tribe: &mut Tribe) {
     // What they quarrelled over most is always among what they teach.
     let quarrel = info(world, new).and_then(|f| tenets(f).max_by(|a, b| apart(a.0).total_cmp(&apart(b.0))));
     let teaches = quarrel.map_or("", |(k, stance)| teaching(k, stance));
-    let text = format!("Those who left the {} broke with its faith for one of their own, which teaches {teaches} and {rule}", people(parent));
+    let cult = levant::named(world, new);
+    let comma = if cult.is_empty() { "" } else { "," };
+    let text = format!("Those who left the {} broke with its faith for one of their own{cult}{comma} which teaches {teaches} and {rule}", people(parent));
     world.chronicle(ChronicleKind::Tribe, 2, parent, text);
 }
 
@@ -2055,7 +2067,7 @@ mod tests {
     fn people_come_round_to_their_rulers_faith_sooner_with_rites_and_a_priest() {
         let converted = |rites: bool, priest: bool| {
             let (mut w, m) = chiefdom(120, 0.6);
-            w.faiths.push(FaithInfo { id: 2, taboo: Taboo::Plants, tribe: 9, founded: 0, from: None, tenets: [None; culture::COUNT], scripture: None });
+            w.faiths.push(FaithInfo { id: 2, taboo: Taboo::Plants, tribe: 9, founded: 0, from: None, tenets: [None; culture::COUNT], scripture: None, cult: None });
             for &id in &m[60..] {
                 w.sim_mut(id).faith = 2;
                 w.sim_mut(id).patron = None;
@@ -2382,7 +2394,7 @@ mod tests {
 
     #[test]
     fn what_a_faith_teaches_reads_as_plain_words() {
-        let mut f = FaithInfo { id: 1, taboo: Taboo::Plants, tribe: 0, founded: 0, from: None, tenets: [None; culture::COUNT], scripture: None };
+        let mut f = FaithInfo { id: 1, taboo: Taboo::Plants, tribe: 0, founded: 0, from: None, tenets: [None; culture::COUNT], scripture: None, cult: None };
         assert_eq!(describe_tenets(&f), "");
         (f.tenets[culture::POLYGYNY], f.tenets[culture::SPARE_WOMEN], f.tenets[culture::HARSHNESS]) = (Some(0.1), Some(0.8), Some(0.5));
         assert_eq!(describe_tenets(&f), "monogamy, mercy to women, measured justice");
