@@ -52,6 +52,7 @@ use crate::names::{FAMILY_COUNT, Language};
 use crate::outcasts;
 use crate::piracy::Robbed;
 use crate::politics;
+use crate::publicworks;
 use crate::ships::{self, Hull};
 use crate::sim::{DeathCause, Sex, SimId, ages};
 use crate::specialists;
@@ -1301,7 +1302,10 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
     world.stats.offmap.won += 1;
     let (loot, taken) = (world.stats.loot, world.stats.captives);
     intertribal::plunder(world, a, b, Some(cell), head, &party);
-    let (loot, taken) = (world.stats.loot - loot, world.stats.captives - taken);
+    let chests = world.stats.public_works.loot;
+    publicworks::sacked(world, a, b, cell, &party);
+    let chests = (world.stats.public_works.loot - chests) as f32;
+    let (loot, taken) = (world.stats.loot - loot + chests, world.stats.captives - taken);
     world.stats.offmap.loot += loot as f64;
     world.stats.offmap.captives += taken;
     // Ships on the beach are worth having, too.

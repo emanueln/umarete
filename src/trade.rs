@@ -17,6 +17,7 @@
 use crate::market;
 use crate::coin;
 use crate::pricefix;
+use crate::publicworks;
 use crate::reputation;
 use crate::statecraft;
 use crate::piracy;
@@ -1202,7 +1203,7 @@ fn affinity_within(world: &World, from: &Stall, to: &Stall, house: Option<u32>, 
     let ship = ships::at_hand(world, from.tribe, from.cell, to.cell, house);
     let walk = camp::distance(world, from.cell, to.cell);
     let steps = if from.boats { walk.min(world.land.hex_distance(from.cell, to.cell)) } else { walk };
-    let reach = REACH + further + if from.writes { WRITTEN_REACH } else { 0 };
+    let reach = REACH + further + if from.writes { WRITTEN_REACH } else { 0 } + publicworks::further(world, to.cell);
     // Horses go no further over water than anyone.
     let ridden = from.horses && walk <= reach + MOUNTED_REACH;
     if from.cell == to.cell || steps > reach && !ridden && ship.is_none() {
@@ -1210,7 +1211,7 @@ fn affinity_within(world: &World, from: &Stall, to: &Stall, house: Option<u32>, 
     }
     let steps = ship.map_or(steps as f32, |(_, _, sea)| (ships::BEFORE_THE_WIND * sea as f32).min(steps as f32));
     let near = 1.0 / (1.0 + FAR * steps);
-    let market = if to.market { MARKET_DRAW } else { 0.0 };
+    let market = if to.market { MARKET_DRAW + publicworks::draw(world, to.cell) } else { 0.0 };
     if from.tribe == to.tribe {
         return near * (1.0 + market);
     }

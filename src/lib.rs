@@ -75,6 +75,7 @@ pub mod piracy;
 pub mod pits;
 pub mod politics;
 pub mod pricefix;
+pub mod publicworks;
 pub mod report;
 pub mod reputation;
 pub mod rest;

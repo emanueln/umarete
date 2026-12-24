@@ -20,6 +20,7 @@
 use crate::civic;
 use crate::camp::{self, NO_CAMP};
 use crate::disease;
+use crate::publicworks;
 use crate::rest::{TRAIN_FOOD, TRAIN_RESERVE};
 use crate::sim::{Sim, SimId};
 use crate::specialists;
@@ -251,7 +252,7 @@ pub fn attachment(world: &World, cell: usize) -> f32 {
 
 /// How much more often people tinker and teach with many others around.
 pub fn boost(world: &World, cell: usize) -> f64 {
-    [1.0, 1.4, 2.0][shared(world, cell) as usize]
+    [1.0, 1.4, 2.0][shared(world, cell) as usize] * publicworks::talk(world, cell)
 }
 
 /// The strongest wall a settlement has the people to build and to man, next to
@@ -309,7 +310,7 @@ pub fn density_waste(world: &World, n: usize) -> f32 {
 
 /// Waste on a parcel that does people harm: what drains don't carry off.
 pub fn effective_filth(world: &World, cell: usize) -> f32 {
-    world.land.filth[cell] * (1.0 - CLEANED * sanitation(world, cell))
+    world.land.filth[cell] * (1.0 - CLEANED * sanitation(world, cell)) * publicworks::washed(world, cell)
 }
 
 /// Share of the waste people leave on a parcel that stays there: less by a river.
@@ -338,7 +339,7 @@ pub fn foraging(world: &World, cell: usize) -> f32 {
 
 /// How much more readily an epidemic passes between people who live this close.
 pub fn contagion(world: &World, cell: usize) -> f32 {
-    1.0 + CROWDING[tier(world, cell) as usize] * (1.0 - UNCROWDED * sanitation(world, cell))
+    1.0 + CROWDING[tier(world, cell) as usize] * (1.0 - UNCROWDED * sanitation(world, cell)) * publicworks::steam(world, cell)
 }
 
 /// Whether someone who lives there has cause to work out how to keep a place clean.

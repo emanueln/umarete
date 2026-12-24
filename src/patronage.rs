@@ -27,6 +27,7 @@ use crate::guilds::{self, GuildKind};
 use crate::herds::{self, HORSES};
 use crate::intertribal;
 use crate::nobility;
+use crate::publicworks;
 use crate::reputation;
 use crate::sim::SimId;
 use crate::social;
@@ -227,19 +228,19 @@ pub fn on(world: &World) -> bool {
 
 /// What someone has beyond what they and theirs live on: food from their store,
 /// and coin where their people take it.
-fn spare(world: &World, id: SimId) -> (f32, f32) {
+pub(crate) fn spare(world: &World, id: SimId) -> (f32, f32) {
     let store = (world.sim(id).store - RESERVE * writing::need_of_all(world, id)).max(0.0);
     let coin = guilds::purse(world, id);
     let coin = if coin > 0.0 { coin / coin::price(world, id) } else { 0.0 };
     (store, coin)
 }
 
-fn means(world: &World, id: SimId) -> f32 {
+pub(crate) fn means(world: &World, id: SimId) -> f32 {
     let (food, coin) = spare(world, id);
     food + coin
 }
 
-fn free(world: &World, id: SimId) -> bool {
+pub(crate) fn free(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
     s.alive && s.is_adult() && !s.sits_out && !s.is_bound(world.month) && s.bond.is_none()
 }
@@ -330,7 +331,7 @@ pub(crate) fn month(world: &mut World) {
 
 /// Whether someone is the kind who gives feasts: high-born, master of a guild or
 /// house, a smith, or simply very rich.
-fn of_standing(world: &World, id: SimId, spare: f32) -> bool {
+pub(crate) fn of_standing(world: &World, id: SimId, spare: f32) -> bool {
     nobility::noble(world, id) || guilds::led_by(world, id).is_some() || specialists::is_smith(world.sim(id)) || spare >= VERY_RICH
 }
 
@@ -375,7 +376,7 @@ fn feasts(world: &mut World, t: usize) {
 
 /// Pay for the fare: from the host's own store, and what that doesn't cover
 /// bought with coin from whoever at their camp has most put by.
-fn provide(world: &mut World, t: usize, host: SimId, fare: f32) -> (f32, f32) {
+pub(crate) fn provide(world: &mut World, t: usize, host: SimId, fare: f32) -> (f32, f32) {
     let (own, _) = spare(world, host);
     let from_store = own.min(fare);
     world.sim_mut(host).store -= from_store;
@@ -607,6 +608,8 @@ enum To {
     Priest(SimId),
     Order(usize),
     Library(SimId),
+    /// Baths, an arena, a forum or a temple (see `publicworks`).
+    Work(usize),
 }
 
 /// What there is in a tribe to give to, for someone of this faith.
@@ -628,6 +631,7 @@ fn worthy(world: &World, t: usize, giver: SimId) -> Vec<To> {
         let scribe = tribe.members.iter().copied().find(|&m| m != giver && free(world, m) && specialists::is_scribe(world.sim(m)));
         to.extend(scribe.map(To::Library));
     }
+    to.extend(publicworks::in_need(world, tribe.id).map(To::Work));
     to
 }
 
@@ -662,7 +666,7 @@ fn give(world: &mut World, t: usize, giver: SimId, to: To, sum: f32) {
     // Who is paid: a labourer for the temple, the priest or scribe, or the order.
     let payee = match to {
         To::Priest(p) | To::Library(p) => Some(p),
-        To::Order(_) => None,
+        To::Order(_) | To::Work(_) => None,
         To::Monument(_) => world.tribes[t]
             .members
             .iter()
@@ -671,7 +675,13 @@ fn give(world: &mut World, t: usize, giver: SimId, to: To, sum: f32) {
             .min_by(|&a, &b| world.sim(a).store.total_cmp(&world.sim(b).store).then(a.cmp(&b))),
     };
     let price = coin::price(world, giver);
+    let mut put = 0.0;
     let coin = match (&to, payee) {
+        (To::Work(w), _) => {
+            let (coin, food) = publicworks::put_in(world, *w, giver, sum);
+            put = food;
+            coin
+        }
         (To::Order(_), _) => {
             let coin = guilds::purse(world, giver).min(sum * price);
             world.sim_mut(giver).coin -= coin;
@@ -681,8 +691,12 @@ fn give(world: &mut World, t: usize, giver: SimId, to: To, sum: f32) {
         (_, Some(p)) => guilds::settle(world, giver, p, sum * price),
         _ => return,
     };
-    let food = (sum - coin / price).clamp(0.0, spare(world, giver).0);
-    world.sim_mut(giver).store -= food;
+    let mut food = (sum - coin / price).clamp(0.0, spare(world, giver).0);
+    if let To::Work(_) = to {
+        food = put;
+    } else {
+        world.sim_mut(giver).store -= food;
+    }
     let worth = coin / price + food;
     if worth <= 0.0 {
         return;
@@ -708,6 +722,7 @@ fn give(world: &mut World, t: usize, giver: SimId, to: To, sum: f32) {
             world.sim_mut(p).store += food;
             world.stats.patronage.to_scribes += worth;
         }
+        To::Work(_) => {}
     }
     world.sim_mut(giver).prestige += HONOURED * worth;
     reputation::spoken_of(world, tribe, giver, None, (0.1 * worth).min(0.3));
@@ -731,6 +746,7 @@ fn give(world: &mut World, t: usize, giver: SimId, to: To, sum: f32) {
             To::Priest(_) => "to the priest",
             To::Order(_) => "to the order of scribes",
             To::Library(_) => "to the library",
+            To::Work(w) => publicworks::name_of(world, w),
         };
         let text = format!("{} of the {} gave {} {what}", person(giver), people(tribe), sums(coin, food));
         world.chronicle(ChronicleKind::Tribe, if first { 1 } else { 0 }, tribe, text);

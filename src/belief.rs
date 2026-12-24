@@ -39,6 +39,7 @@ use crate::genes::Trait;
 use crate::land::NO_OWNER;
 use crate::marriage;
 use crate::maths;
+use crate::publicworks;
 use crate::rest::{TRAIN_FOOD, TRAIN_RESERVE};
 use crate::nobility;
 use crate::sim::{Sim, SimId, ages};
@@ -1295,7 +1296,7 @@ pub fn strength(world: &World, tribe: &Tribe) -> f32 {
     }
     let ours = tribe.cells.iter().filter_map(|&c| world.land.monument[c]).filter(|m| m.raised && m.faith == tribe.faith);
     let (sum, best) = ours.fold((0.0f32, 0.0f32), |(sum, best), m| (sum + m.progress, best.max(m.progress)));
-    (best + FURTHER * (sum - best)).min(MOST)
+    (best + FURTHER * (sum - best)).min(MOST) + publicworks::gathers(world, tribe.id, tribe.faith)
 }
 
 /// How many times more people of the active tribe can live as one for the
@@ -1372,6 +1373,13 @@ pub fn taken(world: &mut World, winner: usize, loser: usize, cell: usize) {
     }
     for f in wronged {
         world.holy_wrath.insert((f, w_id), world.month + WRATH_LASTS);
+    }
+}
+
+/// People of a faith won't forget what a tribe did to a holy place of theirs.
+pub(crate) fn defiled(world: &mut World, faith: u32, by: u32) {
+    if world.cfg.belief {
+        world.holy_wrath.insert((faith, by), world.month + WRATH_LASTS);
     }
 }
 

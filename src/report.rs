@@ -887,6 +887,9 @@ fn underworld(world: &World) {
     if let Some(line) = crate::offmap::summary(std::slice::from_ref(world)) {
         println!("{line}");
     }
+    if let Some(line) = crate::publicworks::summary(std::slice::from_ref(world)) {
+        println!("{line}");
+    }
     if crate::tolls::on(world) {
         let t = &s.tolls;
         println!(
@@ -2563,6 +2566,9 @@ pub fn print_comparison(worlds: &[World]) {
     if let Some(line) = crate::offmap::summary(worlds) {
         println!("{line}");
     }
+    if let Some(line) = crate::publicworks::summary(worlds) {
+        println!("{line}");
+    }
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -3421,6 +3427,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if beyond {
         write!(out, "{}", crate::offmap::CSV_HEAD)?;
     }
+    let built = worlds.iter().any(crate::publicworks::on);
+    if built {
+        write!(out, "{}", crate::publicworks::CSV_HEAD)?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3615,6 +3625,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if beyond {
                 write!(out, "{}", y.offmap.csv())?;
+            }
+            if built {
+                write!(out, "{}", y.public_works.csv())?;
             }
             writeln!(out)?;
         }

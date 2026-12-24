@@ -465,6 +465,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         let free = free - crate::luxury::build(world, id, free);
         let free = free - ships::build(world, id, free);
         let free = free - civic::build(world, id, free);
+        let free = free - crate::publicworks::build(world, id, free);
         let free = free - sieges::build(world, id, free);
         // The sworn drill together, if there is anyone to drill with.
         let sworn = warbands::of(world, id).filter(|&b| warbands::warriors_of(world, b).count() >= 2);

@@ -23,6 +23,7 @@ use crate::food;
 use crate::guilds;
 use crate::marriage;
 use crate::nobility;
+use crate::publicworks;
 use crate::rest::{TRAIN_FOOD, TRAIN_RESERVE};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::skills;
@@ -381,17 +382,18 @@ fn find_a_roof(world: &mut World, hearths: &BTreeMap<SimId, Vec<SimId>>, members
         };
         let (owner, h) = spare[k];
         let away = world.sim(owner).camp != camp;
+        let asks = h.worth() * publicworks::address(world, camp);
         let recorded = writing::strength(world) >= RECORDED;
         if !recorded && world.homes_rng.gen_bool(if away { MOVE_IN } else { MOVE_IN / 4.0 }) {
             hand_over(world, owner, head, &h);
             world.stats.homes.taken += 1;
-        } else if means(world, head) >= h.worth() + HIRES * food::need(world, head) {
-            pay(world, head, owner, h.worth());
+        } else if means(world, head) >= asks + HIRES * food::need(world, head) {
+            pay(world, head, owner, asks);
             hand_over(world, owner, head, &h);
             world.stats.homes.sold += 1;
-            world.stats.homes.paid += h.worth() as f64;
+            world.stats.homes.paid += asks as f64;
         } else {
-            let rent = RENT * h.worth();
+            let rent = RENT * asks;
             if means(world, head) < rent {
                 left.push(head);
                 continue;
