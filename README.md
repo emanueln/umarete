@@ -389,8 +389,9 @@ Open `target/live.html` in a browser: the simulation runs inside the page. Play,
 pause, step or change speed, and click a people or a parcel to see more. The **Chronicle**
 tab tells the history of the world so far, and dragging along the line of years at the foot of
 the page looks back at it. World 7
-there is the same world as `--seed 7` here with the usual settings, and the list beside it starts a
-world with farmers or herders instead.
+there is the same world as `--seed 7` here with the usual settings. The lists beside it start a
+world with farmers or herders instead, on a small or large land, or with research at another pace,
+and the box makes it apocalyptic; the line at the foot gives the same world's command line.
 
 `--chronicle FILE.html` writes the same page for a finished run, with nothing to build first.
 

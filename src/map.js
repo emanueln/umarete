@@ -28,6 +28,11 @@ const {PI,sin,cos,abs,min,max,sqrt,floor,round,ceil,hypot,atan2}=Math,TAU=2*PI,c
 /* Pigments: the peoples of one root in shades of one family, as in the lists beside the map. */
 const PIGMENTS=[['#2c5f98','#6b9dc4','#25456f','#3b8a9e','#5666ad','#8b9fce'],['#b4432a','#dc8644','#7c2f25','#cf6a4b','#a35f2c','#e0a35c'],['#2b7d5d','#7fa448','#1d5647','#54a283','#5f7d2f','#a0b46d'],['#8a3b79','#bb7aa6','#5b2b5a','#a84c6c','#735095','#c592b4']];
 const colour=t=>t.outcast?'#78746c':PIGMENTS[t.root%4][t.shade%6];
+/* Who stands at the top of the chain of tribute a people is in: whoever pays nobody, or nobody who is still there. A chain that
+   comes round on itself is headed by the largest in the ring (the first founded, if they are as large), so that all who hang from it agree. */
+function overlord(T,t){const chain=[t];for(;;){const lord=chain.at(-1).lord,next=lord&&T.get(lord[0]);if(!next)return chain.at(-1);const at=chain.indexOf(next);if(at>=0)return chain.slice(at).reduce((a,b)=>(b.people||0)>(a.people||0)||(b.people||0)===(a.people||0)&&b.id<a.id?b:a);chain.push(next)}}
+/* How strongly the land of a tributary is washed, beside that of whoever it is washed in the colour of. */
+const FAINT=.65;
 /* Colours for faiths and tongues, told apart from the peoples' by being laid on as washes. */
 const WASHES=['#c0392b','#2f6fa8','#d19a1f','#3d8b57','#7d4b9a','#c96a2b','#2a8f92','#a8527c','#6f7f2a','#5a5fae','#8a5a34','#4d7f9e'];
 
@@ -213,7 +218,7 @@ const faithOf=(v,t)=>godsOf(v,t)?.[0][0]??(Array.isArray(t.faith)?t.faith[0]:t.f
 const beliefs=v=>[...new Set(v.tribes.map(t=>faithOf(v,t)).filter(f=>f!=null))].sort((a,b)=>a-b),speech=v=>[...new Set(v.tribes.map(t=>t.tongue).filter(Boolean))].sort();
 
 /* Colour over the ground, which changes when land changes hands or the season turns: the green of the year, washes, how many live where, drought and borders. The sea goes on last, so that nothing has to keep to the shore. */
-function layColour(st,v,o,show){const {W,H,k,ox,oy,g,px,T,s}=st,{G}=g,u=k,L=px>1.4?4:2,green=!show.terrain||!v.season?.length?0:o.fast?.35:round(g.lushness(v)*8)/8,dry=(v.drought||[]).some(d=>d>.05),key=[green,st.held.key,st.picked,JSON.stringify(show),show.politics&&(v.tribes||[]).map(t=>t.id+st.colour(t)),show.faiths&&v.tribes.map(t=>[faithOf(v,t),secondOf(v,t)]),show.tongues&&v.tribes.map(t=>t.tongue),show.density&&v.tribes.map(t=>(t.camps||[]).map(c=>[c[0],c[1]])),dry&&v.drought].join('|');
+function layColour(st,v,o,show){const {W,H,k,ox,oy,g,px,T,s}=st,{G}=g,u=k,L=px>1.4?4:2,green=!show.terrain||!v.season?.length?0:o.fast?.35:round(g.lushness(v)*8)/8,dry=(v.drought||[]).some(d=>d>.05),key=[green,st.held.key,st.picked,JSON.stringify(show),show.politics&&(v.tribes||[]).map(t=>[t.id,st.colour(t),overlord(T,t).id]),show.faiths&&v.tribes.map(t=>[faithOf(v,t),secondOf(v,t)]),show.tongues&&v.tribes.map(t=>t.tongue),show.density&&v.tribes.map(t=>(t.camps||[]).map(c=>[c[0],c[1]])),dry&&v.drought].join('|');
  if(st.painted&&st.paintKey===key)return;st.paintKey=key;const D=st.painted=st.colours=st.colours?.width===W&&st.colours.height===H?st.colours:sheet(W,H),c=D.getContext('2d'),world=()=>c.setTransform(k,0,0,k,ox,oy),flat=()=>c.setTransform(1,0,0,1,0,0);
  /* the ground as it is in this season, kept until the season turns */
  if(st.greenFor!==green){st.greenFor=green;const t=st.turf=st.turf?.width===W&&st.turf.height===H?st.turf:sheet(W,H),d=t.getContext('2d');d.setTransform(1,0,0,1,0,0);d.globalAlpha=1;d.globalCompositeOperation='copy';d.drawImage(st.base,0,0);if(green){d.setTransform(k,0,0,k,ox,oy);d.globalCompositeOperation='multiply';d.globalAlpha=green;d.drawImage(g.green,...g.reach)}}
@@ -233,7 +238,7 @@ function layColour(st,v,o,show){const {W,H,k,ox,oy,g,px,T,s}=st,{G}=g,u=k,L=px>1
    if(mixed?.length){const label=v.owner.map(o=>{const t=T.get(o);return t?mixed.indexOf(secondOf(v,t)):-1}),key=label.join();if(st.beside?.key!==key)st.beside={key,...regions(g,label)};stripes={r:st.beside,hue:i=>i<0?null:godColour(v.faiths,mixed[i])}}
    wash(byOwner('faithful','faith'),i=>[v.faiths?i<0?null:godColour(v.faiths,all[i]):WASHES[i%WASHES.length],1],show.politics?.42:.5,.5,false,stripes)}
   if(show.tongues)wash(byOwner('spoken','tongue'),i=>[WASHES[(i+5)%WASHES.length],1],show.faiths||show.politics?.55:.42,0,show.faiths||show.politics);
-  if(show.politics)wash(st.held,o=>{const t=T.get(o);return t?[st.colour(t),st.picked==null?1:st.picked===o?1:.3]:[null,0]},show.faiths||show.tongues?.04:st.picked==null?.24:.3,1)}
+  if(show.politics)wash(st.held,o=>{const t=T.get(o);if(!t)return [null,0];const top=overlord(T,t);return [st.colour(top),(top===t?1:FAINT)*(st.picked==null||st.picked===o||st.picked===top.id?1:.3)]},show.faiths||show.tongues?.04:st.picked==null?.24:.3,1)}
  if(show.density)crowds(st,v,c);
  /* a drought bakes the ground */
  if(dry){world();for(let n=0;n<G.N;n++)if(v.drought[n]>.05&&g.terrain[n]!==SEA){const f=c.createRadialGradient(G.X[n],G.Y[n],.1,G.X[n],G.Y[n],.82);f.addColorStop(0,`rgba(176,88,30,${min(.62,v.drought[n]*.85).toFixed(2)})`);f.addColorStop(1,'rgba(176,88,30,0)');c.fillStyle=f;c.fillRect(G.X[n]-.85,G.Y[n]-.85,1.7,1.7)}flat()}
@@ -446,8 +451,8 @@ function atlas(ctx,v,o={}){const cv=ctx.canvas,W=cv.width,H=cv.height,st=stateOf
 
  /* camps glide to where they are now */
  let gliding=false;const pull=o.fast||o.still?1:min(1,dt/140);for(const p of st.places.values()){p.px+=(p.x-p.px)*pull;p.py+=(p.y-p.py)*pull;if(abs(p.x-p.px)+abs(p.y-p.py)>.004)gliding=true;else{p.px=p.x;p.py=p.y}}
- const live=l=>(l||[]).filter(f=>now-f.start<f.ms),fights=live(o.fights),heists=live(o.heists),strikes=live(o.strikes),paying=show.politics&&!o.still&&(v.tribes||[]).some(t=>t.lord);
- const acting=fights.length+heists.length+strikes.length>0,frame=[place,o.cell,o.gang,what].join('/');if(!redone&&!gliding&&!acting&&!paying&&!st.acted&&st.frame===frame&&!o.force)return !settled;st.frame=frame;st.acted=acting;
+ const live=l=>(l||[]).filter(f=>now-f.start<f.ms),fights=live(o.fights),heists=live(o.heists),strikes=live(o.strikes);
+ const acting=fights.length+heists.length+strikes.length>0,frame=[place,o.cell,o.gang,what].join('/');if(!redone&&!gliding&&!acting&&!st.acted&&st.frame===frame&&!o.force)return !settled;st.frame=frame;st.acted=acting;
 
  const c=ctx;c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.globalCompositeOperation='source-over';c.lineCap=c.lineJoin='round';
  if(aligned)c.drawImage(st.sheet,0,0);else{c.fillStyle=DEEP;c.fillRect(0,0,W,H);const under=(im,[a,x,y],z=1)=>{const f=k/a;c.drawImage(im,ox-x*f,oy-y*f,im.width*f*z,im.height*f*z)};if(st.whole&&st.wholeAt)under(st.whole,st.wholeAt,W/st.whole.width);under(st.sheet,st.under)}
@@ -468,13 +473,13 @@ function atlas(ctx,v,o={}){const cv=ctx.canvas,W=cv.width,H=cv.height,st=stateOf
   if(shut.has(p.c)){host(F,x,y,R,shut.get(p.c));shut.delete(p.c)}
   row(F,signs.get(p.c),x,y-R*.8-b*(p.tier===2?1.15:.85),b,taken);signs.delete(p.c)}
  for(const [n,l] of signs)row(F,l,X(G.X[n]),Y(G.Y[n])-b,b,taken);for(const [n,t] of stalls){c.globalAlpha=dimmed(t);put(st.art('stall',()=>stall(b*1.25,px)),X(G.X[n])+b,Y(G.Y[n])+b*.6)}for(const [n,x] of shut)host(F,X(G.X[n]),Y(G.Y[n]),s*.25,x);
- c.globalAlpha=1;if(show.politics)tributes(F);
+ c.globalAlpha=1;
  const bar=scaleBar(F);
  /* names, kept where they are until something changes */
  if(show.politics||show.faiths||show.tongues){if(redone||moving||!st.names||st.namesFor!==frame){st.names=placeNames(st,v,[...taken,bar]);st.namesFor=frame;st.names.push()}for(const n of st.names){c.globalAlpha=st.picked!=null&&st.picked!==n.t.id?.55:1;put(n.C,X(n.x),Y(n.y))}c.globalAlpha=1}
  if(o.cell!=null&&o.cell>=0&&o.cell<G.N){const path=new Path2D;for(let i=0;i<G.sides;i++){const [x,y]=G.corner(o.cell,i);path.lineTo(X(mix(G.X[o.cell],x,.95)),Y(mix(G.Y[o.cell],y,.95)))}path.closePath();for(const [w,col] of [[max(4*px,s*.075),INK],[max(2*px,s*.04),'#ffe9a8']]){c.lineWidth=w;c.strokeStyle=col;c.stroke(path)}}
  mobs(F,heists);waylaid(F,strikes);battles(F,fights);border(F);scaleBar(F,true);c.restore();
- return gliding||acting||paying||!settled||!aligned}
+ return gliding||acting||!settled||!aligned}
 
 /* The signs over a place, in a row. */
 function row({c,st,o,put,px},l,x,y,b,taken){if(!l)return;const wide=l.reduce((s,q)=>s+(q.kind==='mask'?1.15:.98),0)*b;let a=x-wide/2;for(const q of l){const w=(q.kind==='mask'?1.15:.98)*b,big=q.kind==='mask'?q.gang===o.gang?1.5:1.18:1;c.globalAlpha=o.gang!=null?q.gang===o.gang?1:.25:st.picked!=null&&!q.mine?.35:1;put(st.art(['sign',q.kind,big].join(),()=>sign(q.kind,b*big,px)),a+w/2,y);a+=w}c.globalAlpha=1;taken.push([x-wide/2,y-b*.55,x+wide/2,y+b*.55])}
@@ -503,10 +508,6 @@ function lanes({c,st,v,s,px,u,X,Y,T,hue,dimmed,put,G}){const sea=n=>st.g.terrain
 /* A host round a town: tents in its colour, their fires, and a broken red line that nobody crosses. */
 function host({c,st,s,px,T,hue},x,y,R,[,by,on,n]){const t=T.get(by),many=max(7,min(16,round(n/4))),q=R+s*.13,r=max(2.4*px,s*.05);c.globalAlpha=st.picked!=null&&st.picked!==by&&st.picked!==on?.35:1;c.setLineDash([max(3*px,s*.055),max(2.4*px,s*.04)]);for(const [w,col] of [[max(3*px,s*.05),'rgba(248,237,211,.8)'],[max(1.6*px,s*.028),BLOOD]]){c.beginPath();c.ellipse(x,y,q-r*.6,(q-r*.6)*.8,0,0,TAU);c.lineWidth=w;c.strokeStyle=col;c.stroke()}c.setLineDash([]);for(let i=0;i<many;i++){const a=(i+.5)/many*TAU-PI/2;tent(c,x+cos(a)*(q+r*1.1),y+sin(a)*(q+r*1.1)*.84,r,hue(t),px)}c.globalAlpha=1}
 const bend=(ax,ay,bx,by,k)=>[(ax+bx)/2-(by-ay)*k,(ay+by)/2+(bx-ax)*k],along=(a,m,b,t)=>[(1-t)**2*a[0]+2*t*(1-t)*m[0]+t*t*b[0],(1-t)**2*a[1]+2*t*(1-t)*m[1]+t*t*b[1]];
-/* Tribute: a gilded line from the biggest camp of whoever pays to that of their overlord, food moving along it. */
-function tributes({c,st,v,s,px,at,now,T,still}){const home=t=>t.camps?.length?t.camps.reduce((a,b)=>b[1]>a[1]?b:a)[0]:-1;for(const t of v.tribes||[]){const l=t.lord&&T.get(t.lord[0]);if(!l)continue;const a=home(t),b=home(l);if(a<0||b<0)continue;let A=at(a),B=at(b),far=hypot(B[0]-A[0],B[1]-A[1])||1;let m=bend(...A,...B,.14);const off=min(.4,s*.4/far);[A,B]=[along(A,m,B,off),along(A,m,B,1-off)];m=bend(...A,...B,.14*(1-2*off));far*=1-2*off;c.globalAlpha=st.picked==null?.88:st.picked===t.id||st.picked===l.id?1:.15;
-  for(const [w,col] of [[max(3*px,s*.062),INK],[max(1.6*px,s*.034),GOLD]]){c.lineWidth=w;c.strokeStyle=col;c.beginPath();c.moveTo(...A);c.quadraticCurveTo(...m,...B);c.stroke()}
-  const n=max(1,round(far/s/1.3)),r=max(3.4*px,s*.075);for(let i=0;i<n;i++){const q=((still?.5:now/6000*s*3/far)+i/n)%1,[x,y]=along(A,m,B,q),[x1,y1]=along(A,m,B,min(1,q+.02)),d=hypot(x1-x,y1-y)||1,dx=(x1-x)/d,dy=(y1-y)/d;shape(c,[[x+dx*r*1.2,y+dy*r*1.2],[x-dx*r*.8-dy*r*.85,y-dy*r*.8+dx*r*.85],[x-dx*r*.35,y-dy*r*.35],[x-dx*r*.8+dy*r*.85,y-dy*r*.8-dx*r*.85]]);c.fillStyle=GOLD;c.strokeStyle=INK;c.lineWidth=max(.8*px,s*.016);c.fill();c.stroke()}}c.globalAlpha=1}
 /* A few people on foot, seen from afar: a head over a cloak, and what they carry. */
 function walker(c,x,y,r,col,px,load,spear){c.lineWidth=max(.7*px,r*.2);c.strokeStyle=INK;c.lineCap=c.lineJoin='round';if(spear){c.beginPath();c.moveTo(x+r*.85,y+r*1.1);c.lineTo(x+r*.85,y-r*2);c.stroke()}c.beginPath();c.moveTo(x,y-r*.8);c.quadraticCurveTo(x+r*.95,y-r*.4,x+r*.8,y+r*1.1);c.lineTo(x-r*.8,y+r*1.1);c.quadraticCurveTo(x-r*.95,y-r*.4,x,y-r*.8);c.closePath();c.fillStyle=col;c.fill();c.stroke();c.beginPath();c.arc(x,y-r*1.05,r*.55,0,TAU);c.fillStyle='#e8c79a';c.fill();c.stroke();if(load){c.beginPath();c.arc(x-r*.6,y-r*1.3,r*.62,0,TAU);c.fillStyle='#ffd35a';c.fill();c.stroke()}}
 /* The gang picked out: who works for the boss and who pays them; and thieves on their way. */
@@ -567,4 +568,4 @@ function mark(name,size,col='#2c5f98'){const C=sheet(size,size),c=C.getContext('
 /* Bring a parcel into sight, if the sheet has been moved so that it isn't. */
 function reach(cv,n){const st=stateOf(cv);if(!st.k||!st.g||!(st.zoom>1))return;const {G}=st.g,x=G.X[n]*st.k+st.ox,y=G.Y[n]*st.k+st.oy,m=st.k;shift(cv,clamp(x,m,max(m,cv.width-m))-x,clamp(y,m,max(m,cv.height-m))-y)}
 
-return Object.assign(atlas,{LAYERS,mark,reach,SHOWN,STRIPED,colour,godColour,fit,hold,zoom,whole,key,at:parcel})})();
+return Object.assign(atlas,{LAYERS,mark,reach,SHOWN,STRIPED,colour,overlord,godColour,fit,hold,zoom,whole,key,at:parcel})})();
