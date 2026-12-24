@@ -416,17 +416,23 @@ pub(crate) fn grain_at(world: &World, cell: usize) -> f32 {
     world.market_of.get(&cell).and_then(|m| world.prices.get(m)).map_or(1.0, |p| p.grain)
 }
 
+/// What a month of food has to be worth to someone who could have coin for it instead: what it goes for, and no less than it is to those who
+/// have enough for now. Coin doesn't rot, and buys the same food when they need it, so nobody fills a store because it is cheap today.
+fn over_coin(grain: f32) -> f32 {
+    grain.max(1.0)
+}
+
 /// Whether someone would sooner have food for what they sell than the coin that buys as much there.
 pub(crate) fn wants_food(world: &World, table: &Table, id: SimId) -> bool {
-    table.further() > going(world, id).0
+    table.further() > over_coin(going(world, id).0)
 }
 
 /// How something worth `value` coins is paid for by someone with `most` food and `purse` coin to spend, where a month of
-/// food goes for `grain` coins and a coin buys what `coin` months usually are worth. Whoever is short of food has that until a month of it is worth
-/// no more to them than it costs, then coin, and for what is left as much food as makes up for it. Nothing if there isn't
+/// food goes for `grain` coins and a coin buys what `coin` months usually are worth. Whoever is short of food has that until they have enough
+/// for now, or a month of it is worth no more to them than it costs, then coin, and for what is left as much food as makes up for it. Nothing if there isn't
 /// that much of it, or no amount would do.
 pub(crate) fn split(seller: &Table, value: f32, most: f32, purse: f32, grain: f32, coin: f32) -> Option<(f32, f32)> {
-    let first = seller.buys(grain * coin).min(value / grain).min(most).max(0.0);
+    let first = seller.buys(over_coin(grain * coin)).min(value / grain).min(most).max(0.0);
     let rest = (value - first * grain).max(0.0);
     let paid = rest.min(purse).max(0.0);
     let left = rest - paid;
@@ -748,6 +754,10 @@ mod tests {
         assert_eq!((both(&some), both(&full)), (Some((0.0, 3.0)), Some((0.0, 3.0))));
         // In a dearth it takes less food to buy the same.
         assert!(split(&hungry, 3.0, 40.0, 0.0, 2.0, 1.0).unwrap().0 < 2.0);
+        // Cheap food is no reason to have it instead of coin, but for those who are short.
+        let cheap = |months: f32, purse: f32| split(&laid(months), 3.0, 400.0, purse, 0.3, 1.0).unwrap();
+        assert_eq!(cheap(4.0, 10.0), (0.0, 3.0));
+        assert!((cheap(1.0, 10.0).0 - 2.0).abs() < 1e-3 && cheap(4.0, 0.0).0 >= 10.0, "{:?} {:?}", cheap(1.0, 10.0), cheap(4.0, 0.0));
     }
 
     #[test]

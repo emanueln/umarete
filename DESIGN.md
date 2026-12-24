@@ -5080,8 +5080,8 @@ and next to nothing with five. What an amount is worth is the sum over its month
 can't be made up for with any amount of food. The food of a household is what is in the store and in the bins of all who live off it,
 but its keeper can only sell their own.
 
-**Being paid** (`worth::split`). Whoever needs food more than coin has food first, then coin, and for what is left as much food as makes up
-for it. If no amount would do, or the buyer hasn't that much, or would miss it more than the thing is worth to them, nothing comes of it. It goes for
+**Being paid** (`worth::split`). Whoever has less than enough for now has food first, then coin, and for what is left as much food as makes up
+for it. Nobody else has food where they could have coin, however cheap it is: coin doesn't rot, and buys the same food when they need it. If no amount would do, or the buyer hasn't that much, or would miss it more than the thing is worth to them, nothing comes of it. It goes for
 barter between camps, fine things and dyed cloth at home, slaves, horses, land, houses and rent, evenings at a tavern, brothels, ransoms,
 mercenaries and hired killers, the wages of builders, servants and companies, ships that buy copper, and the choice between tribute in food and in coin.
 Whoever is owed something already, on a tavern's slate or for a month's work, takes what there is and counts it for what it is worth to them;
