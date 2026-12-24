@@ -2147,6 +2147,7 @@ pub struct World {
     /// keep taverns (see `tabs`).
     pub feasts: std::collections::BTreeMap<u32, u32>,
     pub tabs: Vec<tabs::Tab>,
+    pub(crate) food_loans: std::collections::BTreeMap<SimId, crate::household::Loan>,
     /// Every noble house there has been.
     pub noble_houses: Vec<nobility::NobleHouse>,
     /// What things go for at each market, next to what they usually do.
@@ -2270,6 +2271,7 @@ impl World {
             skimmed: Default::default(),
             feasts: Default::default(),
             tabs: Vec::new(),
+            food_loans: Default::default(),
             met_at_sea: Vec::new(),
             markets: Vec::new(),
             recent_routes: Vec::new(),
@@ -2770,6 +2772,7 @@ impl World {
             wives: Vec::new(),
             patron: None,
             grievance: 0.0,
+            gratitude: 0.0,
             pays: 1.0,
             camp: camp::NO_CAMP,
             moving: 0.0,

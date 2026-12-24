@@ -455,6 +455,23 @@ fn at_hearths(world: &mut World, c: &Ctx, wages: &[f32], plates: &mut [Plate]) -
         let mut surplus = (gathered - wants).max(0.0).min(spare(world, c, h));
         for &i in house {
             let id = c.members[i];
+            world.sim_mut(id).gratitude *= 0.9;
+            if let Some(loan) = world.food_loans.get(&id).copied() {
+                let j = c.index[loan.lender as usize];
+                if j != NOT_MEMBER && world.sim(loan.lender).alive && c.leader[j as usize] != h && camp::same(world, id, loan.lender) {
+                    let paid = spare(world, c, h).min(loan.owed);
+                    world.sim_mut(head).store -= paid;
+                    dues[c.leader[j as usize]] += paid;
+                    surplus = (surplus - paid).max(0.0);
+                    let s = world.sim_mut(id);
+                    s.credit = (s.credit + CREDIT_GAIN * paid).min(1.0);
+                    if paid >= loan.owed {
+                        world.food_loans.remove(&id);
+                    } else {
+                        world.food_loans.get_mut(&id).unwrap().owed -= paid;
+                    }
+                }
+            }
             if surplus > 0.0 && world.sim(id).debt > 0.0 {
                 let creditor = camp::leader_of(world, id);
                 let j = c.index[creditor as usize];
@@ -484,7 +501,7 @@ fn at_hearths(world: &mut World, c: &Ctx, wages: &[f32], plates: &mut [Plate]) -
         world.sim_mut(c.members[h]).store += paid;
     }
     let missing = unmet(c, &alloc);
-    for (l, network) in networks.iter_mut().enumerate().filter(|(l, g)| g.len() > c.groups[*l].len()) {
+    for (_, network) in networks.iter_mut().enumerate().filter(|(l, g)| g.len() > c.groups[*l].len()) {
         if pools {
             // Put in only what others will eat. What is left stays with
             // each giver until there is a granary to put it in.
@@ -514,32 +531,140 @@ fn at_hearths(world: &mut World, c: &Ctx, wages: &[f32], plates: &mut [Plate]) -
             for &i in network.iter() {
                 plates[i].pool = alloc[i] - plates[i].pool;
             }
-        } else {
-            let head = c.members[l];
-            let mut budget = spare(world, c, l) * world.sim(head).t(Trait::Generosity) / 100.0;
-            if budget <= 0.0 {
+        }
+    }
+    ask_around(world, c, &mut alloc, plates, policy);
+    alloc
+}
+
+/// Ask the houses with something left, starting with those who have most to spare.
+/// A neighbour will extend a tab, but nobody wants to stand behind another lender.
+fn ask_around(world: &mut World, c: &Ctx, alloc: &mut [f32], plates: &mut [Plate], policy: Policy) {
+    let missing = unmet(c, alloc);
+    let mut hungry: Vec<_> = (0..missing.len()).filter(|&i| missing[i] > 0.0).collect();
+    if hungry.is_empty() {
+        return;
+    }
+    let mut rich: Vec<_> = (0..c.groups.len()).filter(|&h| !c.groups[h].is_empty() && spare(world, c, h) > 0.0).collect();
+    rich.sort_by(|&a, &b| world.sim(c.members[b]).store.total_cmp(&world.sim(c.members[a]).store));
+    neediest_first(world, c, &mut hungry);
+    let trust = 1.0 + writing::TRUST * writing::strength(world);
+    for &h in &rich {
+        let giver = c.members[h];
+        let mut left = spare(world, c, h);
+        for &i in &hungry {
+            let asker = c.members[c.leader[i]];
+            let want = c.needs[i] - alloc[i];
+            if want <= 0.0 || asker == giver || !camp::same(world, asker, giver) {
                 continue;
             }
-            if policy == Policy::KinFirst || social::kin_bias(world.sim(head)) > 0.5 {
-                network.sort_by_key(|&i| !social::close_kin(world.sim(head), world.sim(c.members[i])));
+            let a = world.sim(asker);
+            let g = world.sim(giver);
+            if !social::close_kin(a, g) && !a.gift_partners.iter().any(|p| p.partner == giver) {
+                continue;
             }
-            for &i in network.iter() {
-                if missing[i] <= 0.0 || c.leader[i] == l {
-                    continue;
-                }
-                let give = budget.min(missing[i]);
-                world.sim_mut(head).store -= give;
-                world.sim_mut(head).prestige += give;
-                alloc[i] += give;
-                plates[i].patrons += give;
-                budget -= give;
-                if budget <= 0.0 {
-                    break;
-                }
+            let gift = want.min(left * crate::exchange::willingness(g, a) as f32);
+            if gift <= 0.0 {
+                continue;
+            }
+            crate::exchange::remember(world, giver, asker, gift);
+            world.sim_mut(giver).store -= gift;
+            alloc[i] += gift;
+            if world.sim(asker).patron == Some(giver) {
+                reward(world, giver, asker, gift);
+                plates[i].patrons += gift;
+            } else {
+                plates[i].gifts += gift;
+            }
+            left -= gift;
+            if left <= 0.0 {
+                break;
             }
         }
     }
-    alloc
+    for &i in &hungry {
+        let id = c.members[c.leader[i]];
+        let s = world.sim(id);
+        if !s.is_adult() || s.is_bound(world.month) || alloc[i] >= c.needs[i] {
+            continue;
+        }
+        let patron = s.patron.map(|p| household::hearth(world, p));
+        for &h in &rich {
+            let lender = c.members[h];
+            if lender == id || patron == Some(lender) || !camp::same(world, id, lender) {
+                continue;
+            }
+            let amount = lend(world, lender, id, spare(world, c, h).min(c.needs[i] - alloc[i]), trust);
+            if amount > 0.0 {
+                alloc[i] += amount;
+                plates[i].loans += amount;
+                break;
+            }
+        }
+    }
+    // The promise is made to the patron, even when a spouse keeps the food.
+    let mut clients = vec![Vec::new(); c.members.len()];
+    for i in hungry {
+        let id = c.members[c.leader[i]];
+        if let Some(p) = world.sim(id).patron.filter(|&p| world.sim(p).alive && camp::same(world, id, p)) {
+            let j = c.index[p as usize];
+            if j != NOT_MEMBER && c.leader[j as usize] != c.leader[i] && alloc[i] < c.needs[i] {
+                clients[j as usize].push(i);
+            }
+        }
+    }
+    for (j, asking) in clients.iter_mut().enumerate().filter(|(_, g)| !g.is_empty()) {
+        let patron = c.members[j];
+        let mut left = spare(world, c, c.leader[j]);
+        if left <= 0.0 {
+            continue;
+        }
+        if policy == Policy::KinFirst || social::kin_bias(world.sim(patron)) > 0.5 {
+            asking.sort_by_key(|&i| !social::close_kin(world.sim(patron), world.sim(c.members[i])));
+        }
+        let mut gifts = left * world.sim(patron).t(Trait::Generosity) / 100.0;
+        for &i in asking.iter() {
+            let id = c.members[c.leader[i]];
+            let want = c.needs[i] - alloc[i];
+            let gift = want.min(gifts).min(left);
+            if gift > 0.0 {
+                world.sim_mut(c.members[c.leader[j]]).store -= gift;
+                reward(world, patron, id, gift);
+                gifts -= gift;
+                left -= gift;
+            }
+            let loan = lend(world, patron, id, left.min(want - gift), trust);
+            left -= loan;
+            plates[i].patrons += gift;
+            plates[i].loans += loan;
+            alloc[i] += gift + loan;
+            if left <= 0.0 {
+                break;
+            }
+        }
+    }
+}
+
+fn reward(world: &mut World, patron: SimId, client: SimId, gift: f32) {
+    world.sim_mut(patron).prestige += gift;
+    let s = world.sim_mut(client);
+    s.gratitude = (s.gratitude + gift).min(1.0);
+}
+
+fn lend(world: &mut World, lender: SimId, debtor: SimId, offer: f32, trust: f32) -> f32 {
+    let s = world.sim(debtor);
+    let limit = CREDIT_LIMIT * s.credit * (1.0 - s.infamy) * trust - s.debt;
+    let loan = world.food_loans.get(&debtor);
+    if offer <= 0.0 || loan.is_some_and(|l| l.lender != lender) || !s.is_adult() || s.is_bound(world.month) {
+        return 0.0;
+    }
+    let amount = offer.min(limit - loan.map_or(0.0, |l| l.owed));
+    if amount <= 0.0 {
+        return 0.0;
+    }
+    world.sim_mut(household::hearth(world, lender)).store -= amount;
+    world.food_loans.entry(debtor).or_insert(household::Loan { lender, owed: 0.0 }).owed += amount;
+    amount
 }
 
 /// Every network feeds its own people by its head's policy. `wages` is what
@@ -1224,11 +1349,108 @@ mod tests {
     }
 
     #[test]
+    fn a_neighbour_lends_before_the_patron_and_keeps_a_month_back() {
+        let (mut w, m) = houses();
+        let (neighbour, client, patron) = (m[0], m[1], m[2]);
+        w.sim_mut(client).patron = Some(patron);
+        w.sim_mut(client).credit = 1.0;
+        w.sim_mut(neighbour).store = 1.25;
+        w.sim_mut(patron).store = 6.0;
+        w.sim_mut(patron).traits.set(Trait::Generosity, 100.0);
+        let positions: Vec<_> = (0..m.len()).collect();
+        let groups: Vec<_> = positions.iter().map(|&i| vec![i]).collect();
+        let mut index = vec![NOT_MEMBER; w.sims.len()];
+        for (i, &id) in m.iter().enumerate() {
+            index[id as usize] = i as u32;
+        }
+        let c = Ctx {
+            members: &m, index: &index, needs: &[1.0; 6], production: &[0.0; 6], recovery: &[0.0; 6],
+            leader: &positions, debtor: &positions, groups: &groups, pooled: &[None; 6],
+        };
+        let mut alloc = [1.0; 6];
+        alloc[1] = 0.0;
+        let mut plates = [Plate::default(); 6];
+        ask_around(&mut w, &c, &mut alloc, &mut plates, Policy::Merit);
+        let loan = w.food_loans[&client];
+        assert_eq!(loan.lender, neighbour);
+        assert!((loan.owed - 0.25).abs() < 1e-5);
+        assert_eq!((w.sim(neighbour).store, w.sim(patron).store, alloc[1]), (1.0, 5.25, 1.0));
+        assert!(w.sim(client).gratitude > 0.0 && w.sim(patron).prestige > 0.0);
+        assert_eq!(plates[1].loans, loan.owed);
+    }
+
+    #[test]
+    fn the_patron_is_owed_even_when_her_husband_keeps_the_store() {
+        let (mut w, m) = houses();
+        let (husband, patron, client) = (m[0], m[1], m[2]);
+        w.sim_mut(husband).sex = crate::sim::Sex::Male;
+        w.sim_mut(patron).sex = crate::sim::Sex::Female;
+        crate::marriage::marry(&mut w, husband, patron);
+        w.sim_mut(client).patron = Some(patron);
+        w.sim_mut(husband).store = 30.0;
+        w.sim_mut(patron).traits.set(Trait::Generosity, 0.0);
+        food_stage(&mut w);
+        assert_eq!(w.food_loans[&client].lender, patron);
+        assert_eq!((w.sim(patron).store, w.sim(client).gratitude), (0.0, 0.0));
+        assert!(w.sim(husband).store > 0.0);
+    }
+
+    #[test]
+    fn the_claim_goes_to_the_lenders_child_even_if_the_borrower_changes_patron() {
+        let (mut w, m) = houses();
+        let (lender, client, heir, other) = (m[0], m[1], m[2], m[3]);
+        w.sim_mut(client).patron = Some(lender);
+        w.sim_mut(lender).children.push(heir);
+        w.sim_mut(heir).father = Some(lender);
+        w.sim_mut(lender).store = 1.0;
+        assert_eq!(lend(&mut w, lender, client, 1.0, 1.0), 1.0);
+        social::change_patron(&mut w, client, Some(other));
+        w.sim_mut(lender).alive = false;
+        household::inherit(&mut w, lender);
+        assert_eq!(w.food_loans[&client].lender, heir);
+        w.sim_mut(client).store = 1.0;
+        crate::coin::pay_off(&mut w, client);
+        assert_eq!((w.sim(heir).store, w.sim(other).store, w.sim(client).store), (1.0, 0.0, 0.0));
+        assert!(w.food_loans.is_empty());
+    }
+
+    #[test]
+    fn an_estate_cannot_pay_a_lender_in_another_camp() {
+        let (mut w, m) = houses();
+        let (lender, debtor) = (m[0], m[1]);
+        w.cfg.camps = true;
+        w.sim_mut(lender).store = 1.0;
+        assert_eq!(lend(&mut w, lender, debtor, 1.0, 1.0), 1.0);
+        w.sim_mut(debtor).camp = 0;
+        w.sim_mut(lender).camp = 1;
+        w.sim_mut(debtor).store = 2.0;
+        crate::coin::pay_off(&mut w, debtor);
+        assert_eq!((w.sim(lender).store, w.sim(debtor).store, w.stats.defaulted), (0.0, 2.0, 1.0));
+        assert!(w.food_loans.is_empty());
+    }
+
+    #[test]
+    fn a_sister_remembers_a_gift_and_needs_no_loan() {
+        let (mut w, m) = houses();
+        let (giver, asker) = (m[0], m[1]);
+        w.sim_mut(asker).mother = Some(m[2]);
+        w.sim_mut(giver).mother = Some(m[2]);
+        w.sim_mut(giver).store = 15.0;
+        food_stage(&mut w);
+        let given = w.sim(giver).gift_partners.iter().find(|g| g.partner == asker).unwrap().balance;
+        assert!(given > 0.0 && !w.food_loans.contains_key(&asker));
+        assert_eq!(given, -w.sim(asker).gift_partners.iter().find(|g| g.partner == giver).unwrap().balance);
+    }
+
+    #[test]
     fn a_full_house_can_stand_beside_a_hungry_one_in_the_same_network() {
         let (mut w, m) = houses();
         w.sim_mut(m[0]).traits.set(Trait::Generosity, 100.0);
         w.sim_mut(m[1]).patron = Some(m[0]);
         w.sim_mut(m[1]).store = 10.0;
+        for &id in &m {
+            w.sim_mut(id).credit = 0.0;
+        }
         food_stage(&mut w);
         assert!(w.sim(m[0]).starvation > 0.0 && w.sim(m[1]).store > 5.0);
         assert_eq!(w.stats.household.pool, 0.0);
@@ -1247,6 +1469,10 @@ mod tests {
         crate::marriage::marry(&mut w, man, chief);
         w.tribe.chief = Some(chief);
         w.tribe.policy = Policy::Need;
+        // With no credit left the hungry still need the chief's relief.
+        for &id in &m {
+            w.sim_mut(id).credit = 0.0;
+        }
         w.sim_mut(man).store = 20.0;
         w.sim_mut(man).traits.set(Trait::Generosity, 0.0);
         w.sim_mut(chief).traits.set(Trait::Generosity, 100.0);
@@ -1265,6 +1491,7 @@ mod tests {
         (w.sim_mut(child).father, w.sim_mut(child).age) = (Some(head), ages::BIRTH + 36);
         assert!(bondage::bind(&mut w, held, head, bondage::Kind::Slave, 0.0));
         assert_eq!(household::hearth(&w, held), head);
+        w.sim_mut(patron).credit = 0.0;
         food_stage(&mut w);
         for id in [child, held] {
             assert!(w.sim(id).starvation <= 0.0);
@@ -1311,7 +1538,7 @@ mod tests {
             food_stage(&mut w);
             let after: f64 = m.iter().map(|&id| f64::from(w.sim(id).store)).sum();
             let u = w.stats.household;
-            let eaten = |t: household::Tally| t.home + t.wages + t.pool + t.patrons + t.loans + t.relief + t.rites;
+            let eaten = |t: household::Tally| t.home + t.wages + t.pool + t.patrons + t.loans + t.gifts + t.relief + t.rites;
             let balance = before + (w.stats.foraged - gathered) - (eaten(u) - eaten(t)) - (u.rot - t.rot) - after;
             assert!(balance.abs() < 0.0002, "month {month} left {balance} unaccounted for");
             assert!(m.iter().all(|&id| w.sim(id).alive && w.sim(id).store >= 0.0));

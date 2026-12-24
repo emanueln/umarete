@@ -3878,13 +3878,25 @@ within a network, while the chief still decides how to give relief. Each
 hearth feeds its own and keeps a month's food before giving. Under `equal`
 or `need` the households put in what the hungry can eat that month. Each
 keeps what is left. Under `merit` and `kin-first` the patron can give from
-their own surplus, kin ahead of others under `kin-first`. There is no new
-food lending yet.
+their own surplus, kin ahead of others under `kin-first`.
+
+If a hearth still goes short, kin and gift partners in camp give first.
+They remember the gift on both sides as long as there is room for the tie.
+Neighbours lend next. A borrower keeps one food debt at a time, with the
+person who lent the food. Good credit and written records let them borrow
+more. The patron gives from what their own house can spare and may lend the
+rest. A gift brings the patron standing and makes the client slower to leave.
+
+A change of patron leaves the debt where it was. The borrower pays from
+surplus in camp. A heavy debt can cost them their labour. When a lender
+dies the first heir takes the claim, even if the store itself is empty.
+When a borrower dies the estate pays what it can to a lender still there.
+The rest is lost.
 
 The yearly count includes the Gini of food and grain between hearths.
 The other new columns count from the beginning of the run.
 A meal counts where it came from last, including what restored the eater's
-strength. Rot is what went bad in stores, apart from seed grain. On seeds 1–4
+strength. Rot is what went bad in stores, apart from seed grain. Before household lending, on seeds 1–4
 (grid 6, across 32, capacity 75, two farming peoples, tech pace 2), the old
 rules in years 101–300 gave a mean household Gini of 0.818. Keeping stores
 at home gave 0.658. For every hundred months of food eaten, 11.9 went bad
@@ -3893,6 +3905,15 @@ under the old rules and 8.6 under the new. Mean population fell from 788 to
 from 6.42% to 5.23%. Per thousand person-years, adult starvation went from
 7.64 to 4.50 and child starvation from 16.77 to 16.24. The rate at which
 people sold themselves rose from 0.78 to 1.93. The switch stays off by default.
+
+With lending, on seeds 1–8 over all 160 years at the same settings, mean
+population at the end was 542 against 541 with network stores. Hungry adult
+months rose from 1.59% to 1.74%. Per thousand person-years, adult starvation
+rose from 2.85 to 3.32, child starvation from 5.21 to 6.09 and self-sale from
+0.56 to 1.60. The Gini fell from 0.817 to 0.545 and rot per hundred eaten
+from 31.9 to 22.4. Loans fed 0.25% of meals and gifts between neighbours
+and kin 0.36%. Too much still rots and nearly three times as many sell
+themselves per person-year.
 
 ### The usual network store
 

@@ -576,7 +576,10 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
             options.push(crate::maths::pick(&mut world.rng, f.len()));
         }
         let current = my_patron.and_then(|p| f.pos_of(p));
-        let stickiness = 1.0 + my_loyalty / 100.0;
+        let mut stickiness = 1.0 + my_loyalty / 100.0;
+        if world.cfg.household_stores {
+            stickiness += world.sim(id).gratitude;
+        }
         let mut best: Option<(usize, f32)> = current.map(|c| (c, score(world, c) * stickiness));
         for j in options {
             if j == i || Some(j) == current || standing(world, j) <= own || would_cycle(world, id, f.adults[j]) {
@@ -609,6 +612,7 @@ pub fn change_patron(world: &mut World, id: SimId, patron: Option<SimId>) {
     let was_leader = old_leader == id;
     let creditor = writing::creditor(world, id);
     world.sim_mut(id).patron = patron;
+    world.sim_mut(id).gratitude = 0.0;
     let new_leader = leader_of(world, id);
     if !was_leader && new_leader != old_leader && world.sim(id).debt > 0.0 {
         let owed = world.sim(id).debt;

@@ -75,7 +75,7 @@ pub(crate) fn part(world: &mut World, man: SimId, woman: SimId) {
 /// no widow, divide it among them. Even a small child may inherit.
 pub(crate) fn inherit(world: &mut World, dead: SimId) {
     let food = std::mem::take(&mut world.sim_mut(dead).store);
-    if food <= 0.0 && world.sim(dead).pits.is_empty() && world.sim(dead).pots == 0.0 {
+    if food <= 0.0 && !world.food_loans.values().any(|l| l.lender == dead) && world.sim(dead).pits.is_empty() && world.sim(dead).pots == 0.0 {
         return;
     }
     let s = world.sim(dead);
@@ -96,6 +96,14 @@ pub(crate) fn inherit(world: &mut World, dead: SimId) {
     if let Some(&heir) = heirs.first() {
         crate::pits::pass_on(world, dead, hearth(world, heir));
     }
+    // One heir keeps the tally stick. A debtor who inherits it owes nothing.
+    world.food_loans.retain(|&debtor, loan| {
+        if loan.lender == dead {
+            let Some(&heir) = heirs.first() else { return false };
+            loan.lender = heir;
+        }
+        debtor != loan.lender
+    });
     let mut left = food;
     let mut n = heirs.len();
     for id in heirs {
@@ -138,6 +146,7 @@ pub struct Tally {
     pub wages: f64,
     pub patrons: f64,
     pub loans: f64,
+    pub gifts: f64,
     pub relief: f64,
     pub rites: f64,
     pub rot: f64,
@@ -152,6 +161,7 @@ pub(crate) struct Plate {
     pub wages: f32,
     pub patrons: f32,
     pub loans: f32,
+    pub gifts: f32,
     pub relief: f32,
     pub rites: f32,
 }
@@ -161,7 +171,7 @@ impl Tally {
         self.months += 1;
         for (source, amount) in [
             (&mut self.wages, plate.wages), (&mut self.pool, plate.pool), (&mut self.patrons, plate.patrons),
-            (&mut self.loans, plate.loans), (&mut self.relief, plate.relief), (&mut self.rites, plate.rites),
+            (&mut self.loans, plate.loans), (&mut self.gifts, plate.gifts), (&mut self.relief, plate.relief), (&mut self.rites, plate.rites),
         ] {
             let ate = amount.min(eaten);
             *source += f64::from(ate);
@@ -199,12 +209,12 @@ pub(crate) fn year(world: &World) -> Year {
     }
 }
 
-pub(crate) const CSV_HEAD: &str = ",household_gini,ate_home,ate_pool,ate_wages,ate_patron,ate_loans,ate_relief,ate_feasts,store_rot,self_sales,person_months,starved_adults,starved_children";
+pub(crate) const CSV_HEAD: &str = ",household_gini,ate_home,ate_pool,ate_wages,ate_patron,ate_loans,ate_gifts,ate_relief,ate_feasts,store_rot,self_sales,person_months,starved_adults,starved_children";
 
 impl Year {
     pub(crate) fn csv(&self) -> String {
         let t = self.food;
-        format!(",{:.4},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{},{},{},{}", self.gini, t.home, t.pool, t.wages, t.patrons, t.loans, t.relief, t.rites, t.rot, self.sales, t.months, self.starved, self.children)
+        format!(",{:.4},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{},{},{},{}", self.gini, t.home, t.pool, t.wages, t.patrons, t.loans, t.gifts, t.relief, t.rites, t.rot, self.sales, t.months, self.starved, self.children)
     }
 }
 
@@ -213,9 +223,15 @@ pub(crate) fn print(worlds: &[World]) {
         let t = w.stats.household;
         let years = &w.stats.yearly;
         let gini = years.iter().map(|y| y.household.gini).sum::<f32>() / years.len().max(1) as f32;
-        println!("Households in world {} had a mean yearly Gini of {gini:.3} in food and grain. They ate {:.0} from home, {:.0} from the pool, {:.0} in wages, {:.0} from patrons, {:.0} on loan, {:.0} in relief and {:.0} at rites. {:.0} rotted and {} people sold themselves.",
-            w.seed, t.home, t.pool, t.wages, t.patrons, t.loans, t.relief, t.rites, t.rot, w.stats.bondage.self_indentured);
+        println!("Households in world {} had a mean yearly Gini of {gini:.3} in food and grain. They ate {:.0} from home, {:.0} from the pool, {:.0} in wages, {:.0} from patrons, {:.0} on loan, {:.0} as gifts, {:.0} in relief and {:.0} at rites. {:.0} rotted and {} people sold themselves.",
+            w.seed, t.home, t.pool, t.wages, t.patrons, t.loans, t.gifts, t.relief, t.rites, t.rot, w.stats.bondage.self_indentured);
     }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Loan {
+    pub lender: SimId,
+    pub owed: f32,
 }
 
 #[cfg(test)]

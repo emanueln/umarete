@@ -200,8 +200,8 @@ pub fn void_titles(world: &mut World, holders: &[SimId]) {
     }
 }
 
-/// Whom someone in the active tribe is on record as owing: whoever keeps the
-/// store they eat from.
+/// Who holds the old network debt. A household food loan carries its own
+/// lender even when the borrower takes another patron.
 pub fn creditor(world: &World, id: SimId) -> Option<SimId> {
     (strength(world) > 0.0).then(|| camp::leader_of(world, id)).filter(|&c| c != id)
 }
