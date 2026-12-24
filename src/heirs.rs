@@ -333,7 +333,7 @@ pub fn walk_out(world: &mut World, f: &Factions, last: SimId) -> bool {
         return false;
     }
     let (leave, stay) = social::split_adult_counts(world, f, &leaving);
-    if leave < MIN_SIDE || stay < MIN_SIDE {
+    if leave < MIN_SIDE || stay < MIN_SIDE || !crate::realms::would_leave(world, f, &leaving) {
         return false;
     }
     social::change_patron(world, leader, None);

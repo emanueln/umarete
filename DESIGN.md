@@ -5044,6 +5044,18 @@ for seven years each: few peoples have two houses at a time. 2,071 rulers were c
 
 The report has the lines `Rule:`, `Provinces:` and `Between rulers:`. The live view puts a yellow sign over the seat of such a people, and says who rules it, for how long, and what ties it to others. `--no-statecraft` turns it off. Rolls are on `World::statecraft_rng`.
 
+### Seats of power and subject peoples
+
+A chief has a seat (`realms.rs`). People, walls and the chief's own camp draw it there, and it takes a stronger pull to move it. A runner takes the roads, fords and crossings a trader would. At 15 km over easy ground on foot the chief's word carries half as far as at home. Horses, records and governors help. In seeking land a people values a parcel it can reach, especially one with neighbours of its own. A camp cut off from the seat may come under a nearer chief.
+
+Where people have fields or walls, those who would leave reckon with the watch they must keep, the food they can take and the kin, protection and trade they give up. A handful stay with the camps they know. A band that does leave tries to take its fields and the ground round them, leaving a way through to the other camps. Hunting bands still part readily.
+
+After years of tribute a weaker people may come under the same ruler as its protector. A marriage or a hostage at court helps. They keep their speech and gods, and often their old chief as governor. A conquered people too can live on as a province. The governor takes dues on grain and stores above two months' food. Some is kept back and some eaten on the road. The ruler pays the fighters there who follow them.
+
+Being ruled by strangers rankles, all the more when the ruler puts down other gods. Dues, hard justice and distance add to it. A hungry year, defeat, an empty store or a new ruler gives a governor an opening. News of a rising heartens others of the same tongue or faith. A province that wins takes its households and its old name back. Intermarriage, mild rule and shared gods wear away the distinction over generations.
+
+`--no-realms` turns this off. Rolls are on `World::realms_rng`. In the yearly CSV, `largest_realm_land` and `largest_realm_people` measure the **same** people, first by parcels then by population, against all dry land and everybody alive and born. `pieces_per_realm` counts pieces joined on foot among peoples with land. `provinces` counts those still distinct and `province_revolts` counts risings to date.
+
 ### Tolls and smuggling
 
 Where a track or road crosses the land of a chiefdom, its chief asks a **toll** of

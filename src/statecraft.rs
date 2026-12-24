@@ -636,12 +636,12 @@ pub(crate) fn war(world: &World, a: usize, b: usize) -> f64 {
 
 /// Camps of the active tribe that are far enough from the ruler's to need someone there.
 fn provinces(world: &World, chief: SimId) -> Vec<(usize, Vec<SimId>)> {
-    let seat = world.sim(chief).camp;
+    let seat = world.tribe.realm.seat.unwrap_or(world.sim(chief).camp);
     if seat == NO_CAMP || !world.cfg.camps {
         return Vec::new();
     }
     let big = |m: &[SimId]| m.iter().filter(|&&id| world.sim(id).is_adult()).count() >= PROVINCE;
-    camp::camps(world).into_iter().filter(|(c, m)| *c != NO_CAMP && *c != seat && big(m) && camp::distance(world, seat, *c) >= FAR).collect()
+    camp::camps(world).into_iter().filter(|(c, m)| *c != NO_CAMP && *c != seat && big(m) && camp::distance(world, seat, *c) >= FAR && !world.tribe.realm.provinces.iter().any(|p| p.cells.contains(c))).collect()
 }
 
 /// The governor of the camp someone of the active tribe lives in.
@@ -742,7 +742,7 @@ fn goes_their_own_way(world: &mut World, chief: SimId, g: Governor, there: &[Sim
         return;
     }
     let strength = |world: &World, camp: &[SimId]| camp.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult()).map(|s| s.combat_power(world)).sum::<f32>();
-    let seat = world.sim(chief).camp;
+    let seat = world.tribe.realm.seat.unwrap_or(world.sim(chief).camp);
     let home: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| world.sim(id).is_born() && world.sim(id).camp == seat).collect();
     let (s, c) = (world.sim(g.who), world.sim(chief));
     let drive = ((s.t(Trait::Ambition) - 50.0) / 50.0).max(0.0) as f64 * (1.0 - s.t(Trait::Loyalty) as f64 / 100.0) * (1.0 + s.grievance as f64);

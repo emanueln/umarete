@@ -134,6 +134,7 @@ pub fn print_run(world: &World) {
     print_piracy(std::slice::from_ref(world));
     print_companies(std::slice::from_ref(world));
     print_statecraft(std::slice::from_ref(world));
+    crate::realms::report(std::slice::from_ref(world));
     print_reputation(std::slice::from_ref(world));
     print_purses(std::slice::from_ref(world));
     print_wares(std::slice::from_ref(world));
@@ -2570,6 +2571,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_piracy(worlds);
     print_companies(worlds);
     print_statecraft(worlds);
+    crate::realms::report(worlds);
     print_reputation(worlds);
     print_purses(worlds);
     print_wares(worlds);
@@ -3490,6 +3492,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if paid {
         write!(out, "{}", crate::money::CSV_HEAD)?;
     }
+    let realms = worlds.iter().any(|w| w.cfg.realms);
+    if realms {
+        write!(out, ",largest_realm_land,largest_realm_people,pieces_per_realm,provinces,province_revolts")?;
+    }
     let owned = worlds.iter().any(crate::ores::on);
     if owned {
         write!(out, "{}", crate::ores::CSV_HEAD)?;
@@ -3710,6 +3716,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if paid {
                 write!(out, "{}", y.money.csv())?;
+            }
+            if realms {
+                let r = &y.realms;
+                write!(out, ",{:.5},{:.5},{:.3},{},{}", r.land, r.people, r.pieces, r.provinces, r.revolts)?;
             }
             if owned {
                 write!(out, "{}", y.ores.csv())?;
