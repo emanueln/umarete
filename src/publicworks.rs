@@ -1524,7 +1524,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "bug: `robbed` throws down the aqueduct once for each work in the town, not once (publicworks.rs, the loop in `robbed`)"]
     fn a_town_with_two_works_loses_no_more_of_its_aqueduct_than_one_with_one() {
         let (mut w, cell, m) = town(6);
         standing(&mut w, Kind::Forum, cell, m[0]);
@@ -1603,7 +1602,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "bug: baths with an empty chest and nobody able to pay are told as cold for want of firewood (publicworks.rs, `bathe`, `guests.is_empty()`)"]
     fn baths_nobody_can_pay_for_go_cold_for_want_of_money() {
         let (mut w, _, m, i) = bathing();
         m.iter().for_each(|&x| w.sim_mut(x).store = 0.0);
@@ -1646,7 +1644,7 @@ mod tests {
         until_games(&mut w, i, &m);
         let t = w.stats.public_works.clone();
         assert_eq!((t.games, t.crowd, t.strangers), (1, 39, 0));
-        let fare = FARE * 40.0;
+        let fare = FARE * 39.0;
         assert!((w.sim(m[0]).store - (100.0 - fare - PRIZE)).abs() < 1e-3, "{}", w.sim(m[0]).store);
         assert!((stores(&w, &m[1..]) - PRIZE).abs() < 1e-3, "the winner has the prize");
         assert!(m[1..].iter().all(|&x| (w.sim(x).grievance - (0.5 - CHEERS)).abs() < 1e-5 && w.sim(x).starvation < 0.1));
@@ -1733,7 +1731,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "bug: the host is taken out of the crowd after the locals are counted, so one stranger is taken for a local (publicworks.rs, `games`, `crowd[locals..]`)"]
     fn everybody_from_elsewhere_in_the_crowd_counts_as_a_stranger() {
         for seed in 0..20 {
             let (mut w, there, _, i) = with_a_second_camp(seed);
@@ -1744,7 +1741,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "bug: `provide` returns bought food and the coin paid for it, and `games` adds both to `fare` (publicworks.rs, `tally.fare`)"]
     fn food_bought_for_games_is_counted_once() {
         let (mut w, _, m, i) = arena(5);
         (w.cfg.guilds, w.cfg.trade) = (true, true);
