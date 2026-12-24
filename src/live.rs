@@ -11,6 +11,7 @@
 use crate::market;
 use crate::coin;
 use crate::pricefix;
+use crate::luxury::{self, Luxury};
 use crate::reputation;
 use crate::speculation;
 use crate::statecraft;
@@ -189,7 +190,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let tongues = minority_tongues(world, t.language.family, &people);
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"faith\":{},\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"scrolls\":{},\"peace\":{},\"counted\":{},\"war\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1},\"resources\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"faith\":{},\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"scrolls\":{},\"peace\":{},\"counted\":{},\"war\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1},{}\"resources\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -259,6 +260,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
         inns(world, t),
         // What the chief takes in tolls in a year.
         tolls::yearly(world, t.id),
+        fine_things(world, t, &people),
         // Ore and salt put by, as `[copper, tin, iron, silver, salt]`.
         list(t.resources.iter().filter(|_| world.cfg.mining), |r| format!("{r:.1}"))
     )
@@ -586,6 +588,27 @@ fn loans(world: &World) -> String {
     format!(",\"interest\":{}", list(world.credit.rates.iter().filter(|&(&c, _)| coined(c)), |(c, r)| format!("[{c},{:.0}]", 100.0 * r)))
 }
 
+/// Who in a tribe has fine things, as `"luxury":[people, what those are worth, which, what its land
+/// is known for],`, and nothing at all where there are none to be had (see `luxury`).
+fn fine_things(world: &World, t: &Tribe, people: &[&Sim]) -> String {
+    if !luxury::on(world) {
+        return String::new();
+    }
+    let told = |all: Vec<Luxury>| text(&all.iter().map(|k| k.name()).collect::<Vec<_>>().join(", "));
+    let (holders, worth, most) = luxury::of(world, people.iter().copied());
+    format!("\"luxury\":[{holders},{worth:.0},{},{}],", told(most), told(luxury::found_on(world, t.cells.iter().copied())))
+}
+
+/// The parcels where fine things come from, as `,"fine":[[parcel, which]]`.
+fn fine_country(world: &World) -> String {
+    if !luxury::on(world) {
+        return String::new();
+    }
+    let there = |c: usize| luxury::found_on(world, std::iter::once(c)).iter().map(|k| k.name()).collect::<Vec<_>>().join(", ");
+    let known = (0..world.land.len()).map(|c| (c, there(c))).filter(|x| !x.1.is_empty());
+    format!(",\"fine\":{}", list(known, |(c, what)| format!("[{c},{}]", text(&what))))
+}
+
 /// The lie of the land, parcel by parcel: whether they are hexes, how wide and
 /// large each is, its terrain (as `Terrain` is numbered), the sides a river runs
 /// along and those bridged (a bit each, as `Land::side_between` counts them), how
@@ -637,7 +660,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         war_bands(world),
         guild_list(world),
         prices(world),
-        loans(world),
+        loans(world) + &fine_country(world),
         roads(world),
         routes(world),
         markets(world),

@@ -292,6 +292,9 @@ cargo run --release -- --no-speculation
 # Chiefs never fix the price of grain at their markets
 cargo run --release -- --no-price-fixing
 
+# No jewelry, amber, furs, incense, spices, fine wine or glass for the rich to spend their coin on
+cargo run --release -- --no-luxuries
+
 # The land stays as empty as it used to: old sicknesses never get milder and fields take up more room
 cargo run --release -- --no-density
 

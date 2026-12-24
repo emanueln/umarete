@@ -23,6 +23,7 @@ use crate::bondage::{self, Kind};
 use crate::camp::{self, NO_CAMP};
 use crate::guilds;
 use crate::land::{Land, NO_OWNER, Terrain};
+use crate::luxury;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::steel;
 use crate::tech::{self, Artifact, Knowledge, Tech};
@@ -524,6 +525,28 @@ pub fn smelt(world: &mut World, t: Option<usize>, camp: usize, artifact: Artifac
     burn(world, t, camp, charcoal);
 }
 
+/// Someone of the active tribe burns charcoal for something fine, if there is the wood for it (see `luxury`).
+pub(crate) fn fire_up(world: &mut World, camp: usize, charcoal: f32) -> bool {
+    let there = fuel(world, None, camp) >= charcoal;
+    if there {
+        burn(world, None, camp, charcoal);
+    }
+    there
+}
+
+/// They melt as much of a metal for it as the active tribe has, but for the copper its smiths want.
+/// Returns how much that was.
+pub(crate) fn draw(world: &mut World, camp: usize, kind: Deposit, amount: f32, charcoal: f32) -> f32 {
+    let k = kind as usize;
+    let kept = if kind == Deposit::Copper { SMITHS_SHARE * enough(world, &world.tribe, known(world, &world.tribe))[k] } else { 0.0 };
+    let metal = amount.min(world.tribe.resources[k] - kept);
+    if metal <= 1e-3 || !fire_up(world, camp, metal * charcoal) {
+        return 0.0;
+    }
+    world.tribe.resources[k] -= metal;
+    metal
+}
+
 /// Someone of the active tribe has worn a thing out. What is left of the metal goes
 /// to the smiths again. (Tools take only what is missing as it is: see `tools`.)
 pub(crate) fn scrap(world: &mut World, artifact: Artifact) {
@@ -576,6 +599,9 @@ fn enough(world: &World, tribe: &Tribe, known: Knowledge) -> Ores {
     ];
     for (sum, more) in enough.iter_mut().zip(tools::ore_wanted(world, known, adults)) {
         *sum += more;
+    }
+    if luxury::on(world) {
+        enough[Deposit::Silver as usize] += luxury::silver_wanted(world, known, adults);
     }
     enough
 }

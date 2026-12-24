@@ -22,6 +22,7 @@ use crate::camp;
 use crate::cloth;
 use crate::genes::Trait;
 use crate::herds;
+use crate::luxury;
 use crate::mining::Deposit;
 use crate::sim::SimId;
 use crate::tech::{Artifact, Tech};
@@ -30,8 +31,8 @@ use crate::world::World;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How many kinds of things there are to buy: what people make, wool, beer, plain and dyed cloth,
-/// animals, and ore and salt.
-pub const WARES: usize = Artifact::COUNT + 4 + herds::SPECIES + Deposit::COUNT;
+/// animals, ore and salt, and fine things.
+pub const WARES: usize = Artifact::COUNT + 4 + herds::SPECIES + Deposit::COUNT + luxury::COUNT;
 pub type Rates = [f32; WARES];
 
 /// How fast a price moves in a month when everybody wants something nobody has, or the other
@@ -75,6 +76,7 @@ pub(crate) const BEER: usize = WOOL + 1;
 const CLOTH: usize = BEER + 1;
 const BEASTS: usize = CLOTH + 2;
 const ORE: usize = BEASTS + herds::SPECIES;
+const FINE: usize = ORE + Deposit::COUNT;
 
 pub(crate) fn thing(a: Artifact) -> usize {
     a as usize
@@ -92,12 +94,17 @@ pub(crate) fn ore(kind: Deposit) -> usize {
     ORE + kind as usize
 }
 
+pub(crate) fn fine(kind: luxury::Luxury) -> usize {
+    FINE + kind as usize
+}
+
 pub fn name(ware: usize) -> &'static str {
     match ware {
         WOOL => "wool",
         BEER => "beer",
         CLOTH => "cloth",
         k if k == CLOTH + 1 => "dyed cloth",
+        k if k >= FINE => luxury::Luxury::ALL[k - FINE].name(),
         k if k >= ORE => Deposit::ALL[k - ORE].name(),
         k if k >= BEASTS => herds::NAMES[k - BEASTS],
         k => Artifact::ALL[k].name(),

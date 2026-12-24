@@ -18,6 +18,7 @@ use crate::ships;
 use crate::cloth;
 use crate::coin;
 use crate::pricefix;
+use crate::luxury;
 use crate::nomads;
 use crate::better_farming;
 use crate::earthworks;
@@ -87,6 +88,7 @@ const IMITATION_STREAM: u64 = 0x5eed_c0b1;
 const PHYSIQUE_STREAM: u64 = 0x5eed_b0d7;
 const DIGESTION_STREAM: u64 = 0x5eed_9a57;
 const PRICEFIX_STREAM: u64 = 0x5eed_c495;
+const LUXURY_STREAM: u64 = 0x5eed_6e35;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -351,6 +353,8 @@ pub struct Config {
     pub feud_parties: bool,
     /// Whether chiefs may fix the price of grain at their markets in a famine (see `pricefix`).
     pub price_fixing: bool,
+    /// Whether people make fine things that nobody needs, and the great and the rich buy them for show (see `luxury`).
+    pub luxuries: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -582,6 +586,7 @@ impl Config {
             density: false,
             feud_parties: false,
             price_fixing: false,
+            luxuries: false,
         }
     }
 }
@@ -606,7 +611,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, ..self }
     }
 }
 
@@ -713,6 +718,7 @@ impl Default for Config {
             density: true,
             feud_parties: true,
             price_fixing: true,
+            luxuries: true,
         }
     }
 }
@@ -1094,6 +1100,8 @@ pub struct YearSnapshot {
     pub grain_held_back: f32,
     pub grain_sly: f32,
     pub grain_seized: f32,
+    /// Fine things made and sold so far, the coin paid for them, and who has any now (see `luxury`).
+    pub luxury: luxury::Stock,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1333,6 +1341,7 @@ pub struct Stats {
     pub interest: interest::Tally,
     pub speculation: speculation::Tally,
     pub pricefix: pricefix::Tally,
+    pub luxury: luxury::Tally,
     pub statecraft: statecraft::Tally,
     pub companies: companies::Tally,
     pub piracy: piracy::Tally,
@@ -1843,6 +1852,8 @@ pub struct World {
     pub digestion_rng: ChaCha8Rng,
     /// Draws for grain price decrees, sly sales and seizures (see `pricefix`).
     pub pricefix_rng: ChaCha8Rng,
+    /// Where fine things are to be found, and who goes looking for them (see `luxury`).
+    pub luxury_rng: ChaCha8Rng,
     pub strains: Vec<disease::Strain>,
     pub outbreaks: Vec<disease::Outbreak>,
     /// Everyone there has ever been. This and what tribes, land, crews and warbands there are
@@ -1899,6 +1910,8 @@ pub struct World {
     pub grain_past: std::collections::BTreeMap<usize, speculation::Past>,
     /// Standing grain price caps, by tribe id (see `pricefix`).
     pub price_caps: std::collections::BTreeMap<u32, pricefix::Decree>,
+    /// Where fine things come from, and who has any (see `luxury`).
+    pub treasures: luxury::Treasures,
     /// Starvation deaths this month by tribe id, cleared at the end of each month (see `pricefix`).
     pub(crate) starved_this_month: std::collections::BTreeMap<u32, u32>,
     /// The founding tribes, and the year two of their lines first shared a border.
@@ -2047,6 +2060,7 @@ impl World {
             physique_rng: ChaCha8Rng::seed_from_u64(seed ^ PHYSIQUE_STREAM),
             digestion_rng: ChaCha8Rng::seed_from_u64(seed ^ DIGESTION_STREAM),
             pricefix_rng: ChaCha8Rng::seed_from_u64(seed ^ PRICEFIX_STREAM),
+            luxury_rng: ChaCha8Rng::seed_from_u64(seed ^ LUXURY_STREAM),
             strains: Vec::new(),
             outbreaks: Vec::new(),
             sims: Vec::new().into(),
@@ -2071,6 +2085,7 @@ impl World {
             hoards: Vec::new(),
             grain_past: Default::default(),
             price_caps: Default::default(),
+            treasures: Default::default(),
             starved_this_month: Default::default(),
             founders: Vec::new(),
             first_contact: None,
@@ -2099,6 +2114,7 @@ impl World {
             cfg,
         };
         mining::lay_down(&mut world);
+        luxury::lay_down(&mut world);
         let starts = world.land.starting_parcels((world.cfg.founding_tribes.max(1) as usize).min(MAX_FOUNDING_TRIBES));
         let mut founding = Vec::new();
         for (t, &start) in starts.iter().enumerate() {
@@ -2806,6 +2822,7 @@ impl World {
             earthworks::month(self);
             better_farming::month(self);
             cloth::month(self);
+            luxury::month(self);
             nomads::month(self);
             wild::burn_stage(self);
             mining::month(self);
@@ -3460,6 +3477,7 @@ impl World {
             grain_held_back: self.stats.pricefix.held_back,
             grain_sly: self.stats.pricefix.sly_sold,
             grain_seized: self.stats.pricefix.seized,
+            luxury: luxury::now(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,
