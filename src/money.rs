@@ -2140,7 +2140,7 @@ pub(crate) mod tests {
         assert!((sum(&gives) - 3.0).abs() < 1e-3 && gives.iter().all(|g| g.kind != Kind::Wool), "nobody pays for wool with wool");
         // Someone else had the salt and most of the silver in the meantime.
         w.tribes[0].resources[Deposit::Salt as usize] = 0.25;
-        w.sim_mut(m[0]).purse.ore[2] = 0.1;
+        w.sim_mut(m[0]).purse.ore[Deposit::Silver as usize] = 0.1;
         let left = still_there(&w, &all);
         let of = |kind: Kind| left.iter().filter(|s| s.kind == kind).map(|s| s.n).sum::<f32>();
         assert!((of(Kind::Salt) - 0.25).abs() < 1e-6 && (of(Kind::Silver) - 0.1).abs() < 1e-6 && of(Kind::Wool) == 4.0);
@@ -2165,7 +2165,7 @@ pub(crate) mod tests {
     #[test]
     fn whoever_takes_a_share_of_a_cart_has_it_and_nobody_cuts_up_a_cow() {
         let (mut w, m) = world();
-        let load: Lots = [2.0, 4.0, 1.0, 3.0, 5.0, 7.0, 1.0, 0.0];
+        let load: Lots = [2.0, 4.0, 1.0, 3.0, 5.0, 7.0, 1.0, 0.0, 0.0, 0.0];
         let total = |w: &World, left: Lots| -> Vec<f32> { Kind::ALL.iter().map(|&k| all(w, k) + left[k as usize]).collect() };
         for share in [0.1, 0.5, 0.9, 1.0] {
             m.iter().for_each(|&id| Kind::ALL.iter().for_each(|&k| _ = part_with(w.sim_mut(id), k, f32::MAX)));
@@ -2193,14 +2193,14 @@ pub(crate) mod tests {
             w.sim_mut(m[0]).traits.set(Trait::Ambition, 100.0);
             (w.cfg.luxuries, w.cfg.spoilage) = (true, 0.05);
             (w.sim_mut(m[0]).store, w.sim_mut(m[1]).store) = (theirs, jewelers);
-            w.sim_mut(m[0]).purse.ore[2] = luxury::SILVER;
+            w.sim_mut(m[0]).purse.ore[Deposit::Silver as usize] = luxury::SILVER;
             expects(&mut w, m[1], Kind::Silver, 1.0);
             w.money.jewelers.insert(0, m[1]);
             rings(&mut w, &m);
             // Either there is a ring and no silver left, or it is where it was.
             let ring = w.treasures.chests.get(&m[0]).is_some_and(|c| c.own[Luxury::Jewelry as usize] == 1.0);
             let left = if ring { 0.0 } else { luxury::SILVER };
-            assert_eq!([w.sim(m[0]).purse.ore[2], w.sim(m[1]).purse.ore[2]], [left, 0.0]);
+            assert_eq!([w.sim(m[0]).purse.ore[Deposit::Silver as usize], w.sim(m[1]).purse.ore[Deposit::Silver as usize]], [left, 0.0]);
             assert_eq!((w.sim(m[0]).store < theirs, w.stats.luxury.silver > 0.0), (ring, ring));
             made += ring as u32;
         }
@@ -2210,11 +2210,11 @@ pub(crate) mod tests {
     #[test]
     fn strangers_take_silver_by_weight_and_those_on_the_beach_see_it() {
         let (mut w, m) = world();
-        w.sim_mut(m[0]).purse.ore = [1.0, 2.0, 0.5];
+        w.sim_mut(m[0]).purse.ore = [2.0, 0.0, 0.0, 0.5, 1.0];
         let worth = 0.5 * Kind::Silver.price() + 0.5 * Kind::Copper.price();
         assert!((to_strangers(&mut w, m[0], worth) - worth).abs() < 1e-4);
         let left = w.sim(m[0]).purse.ore;
-        assert!(left[0] == 1.0 && (left[1] - 1.5).abs() < 1e-5 && left[2] == 0.0, "silver first, and no salt: {left:?}");
+        assert!(left[Deposit::Salt as usize] == 1.0 && (left[Deposit::Copper as usize] - 1.5).abs() < 1e-5 && left[Deposit::Silver as usize] == 0.0, "silver first, and no salt: {left:?}");
         strangers_ask(&mut w, 0);
         assert!(w.money.news[&0][Kind::Silver as usize].1 > 0.0);
     }
