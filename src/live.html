@@ -78,6 +78,9 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 .age{display:grid;grid-template-columns:minmax(0,14em) minmax(0,1fr);gap:8px clamp(20px,4vw,52px);padding:28px 0 32px;border-bottom:1px solid var(--rule)}.age>div p{color:var(--mute);font-size:15px;margin-top:6px}
 .age li{display:grid;grid-template-columns:42px 10px minmax(0,1fr);gap:12px;padding:4px 0;max-width:740px}.age time,.feud time,#card time{color:var(--red);text-align:right;font-size:13px;line-height:1.85}.age li .dot{margin-top:8px}.age li.r3{font-size:18px;padding:7px 0}.age li.r3 time{line-height:2.05}.age li.r3 .dot{margin-top:9px}.age li.r1,.age li.r0{font-size:15px}.age li.lit{background:var(--wash);box-shadow:-10px 0 var(--wash),-13px 0 var(--red),10px 0 var(--wash)}
 .see{border:0;background:none;color:var(--mute);padding:0 0 0 8px;font-size:12.5px;white-space:nowrap;opacity:0}.see.sure{color:var(--red)}.see.sure,li:hover>div>.see,.see:focus-visible{opacity:1}.see:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}@media(hover:none){.see{opacity:.8;min-height:28px}}
+#work-box{--noble:light-dark(#b7860f,#e3b341);--commoner:light-dark(#8d959c,#77808a);--bound:light-dark(#2c5f98,#86b8f0);--slave:var(--red)}
+.stands{display:flex;flex-wrap:wrap;gap:2px 14px;margin:8px 0;font:13px var(--sans)}.stands i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.work li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:6px 0;border-top:1px solid var(--rule)}.work b{font-weight:600}.work .num{font-size:14px;text-align:right}.work .stack,.work small{grid-column:1/-1}.work .stack{display:flex;gap:1px;height:9px;min-width:3px}.work .stack i{min-width:2px}.work small{font:13px/1.45 var(--sans);color:var(--mute)}
 .fell{color:var(--mute);font-size:15px}.fell summary{width:fit-content;color:var(--red)}
 #more{margin-top:20px}
 .feud{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:10px clamp(20px,4vw,52px);padding:22px 0;border-top:1px solid var(--rule)}#feudlist{margin-top:18px}.feud p{color:var(--mute);margin-top:6px}.toll{display:flex;gap:5px;align-items:center;margin-top:8px;font-size:15px}.toll i{width:10px;height:10px;border-radius:50%;background:var(--red)}.toll span{min-width:8em}.feud li,#card li{display:grid;grid-template-columns:2.6em minmax(0,1fr);gap:12px;padding:4px 0}
@@ -106,7 +109,8 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 <p id="tints" hidden></p></div>
 <aside aria-label="The world and its peoples"><div id="cols"><div><h1 id="when"></h1><p id="now"></p>
 <section id="who" aria-label="What you picked" hidden></section>
-<details class="fold" id="f-peoples" open><summary>Peoples<small></small></summary><div id="peoples" class="rows bars"></div></details></div>
+<details class="fold" id="f-peoples" open><summary>Peoples<small></small></summary><div id="peoples" class="rows bars"></div></details>
+<details class="fold" id="work-box" hidden><summary>People by work and standing<small></small></summary><div id="work"></div></details></div>
 <div><details class="fold" id="mob" open hidden><summary>Gangs<small></small></summary><div id="gangs" class="rows bars"></div></details>
 <details class="fold" id="lairs" open hidden><summary>Bandits<small></small></summary><div id="bandits" class="rows"></div></details>
 <details class="fold" id="guilds-box" open hidden><summary>Guilds &amp; houses<small></small></summary><div id="guilds" class="rows"></div></details>
@@ -343,6 +347,7 @@ function side(){if(!w)return;const people=w.tribes.reduce((s,t)=>s+t.people,0),s
  $('now').textContent=(people?`${some(people,'person','people')} in ${some(big.length,'tribe')}${stray?`, ${num(stray)} of them ${stray===1?'an outcast':'outcasts'} in the wild`:''}`:'Nobody is left')+(then?', at the end of the year.':'.');
  const card=whoCard();$('who').hidden=!card;put($('who'),card);
  const fill=(box,list,rows,at)=>{$(box).hidden=!rows.length;$(box).querySelector('summary small').textContent=num(rows.length);put($(list),rows.map(at).join(''))};
+ workTold(t);
  fill('f-peoples','peoples',big,t=>`<button data-t="${t.id}" aria-pressed="${t.id===picked}"><b>${esc(t.name)}</b><i style="width:${100*t.people/most}%;background:${colour(t)}"></i><span>${num(t.people)}</span></button>`);
  const mobs=[...w.gangs].sort((a,b)=>b.men.length-a.men.length||a.id-b.id),lot=mobs[0]?.men.length+1||1;
  fill('mob','gangs',mobs,m=>`<button data-m="${m.id}" aria-pressed="${m.id===gang}"><b>${esc(m.boss[0])}</b><i style="width:${100*(m.men.length+1)/lot}%;background:${colour(w.tribes.find(t=>t.id===m.tribe))}"></i><span>${num(m.men.length+1)}</span></button>`);
@@ -360,6 +365,17 @@ function side(){if(!w)return;const people=w.tribes.reduce((s,t)=>s+t.people,0),s
  else for(let i=all-1;i>=least&&said.length<60;i--){if(then&&yr(ev[i].m)>Y)continue;const e=entryAt(i);if(boss?boss.test(e[4]):called?e[3]===picked||e[4].includes(called):e[2]>=1)if(!main||e[2]>=2)said.push([i,e])}
  put($('annals'),said.map(([i,e])=>`<li class="year r${main&&!called?2:e[2]}"><time>${yr(e[0])}</time><span>${e[5]?`<button data-e="${i}" title="Show it on the map">${esc(e[4])}</button>`:esc(e[4])}</span></li>`).join('')||'<li class="year"><time></time><span>Nothing worth telling yet.</span></li>');
  $('foot').textContent=`World ${world} after ${some(now.month,'month')}, fingerprint ${now.mark}.${LIVE?` At the turn of a year the command line shows the same for the same world${flags(setup)?` with ${flags(setup)}`:''}.`:''}`}
+
+/* PEOPLE BY WORK AND STANDING: of the picked people, or of the whole land. Each people sends `[noble, commoner, bound, slave]`
+   for every kind of work in turn, and for the children last (see `demography`). */
+const WORKS_OF=['Rulers','Governors','Priests','Scribes','Smiths','Fighters','In warbands','Merchants','Craftspeople','Innkeepers','Miners','House servants','Gangs and outcasts','Herders','Farmers','Foragers','Children'];
+const STANDINGS=[['Noble','var(--noble)'],['Commoner','var(--commoner)'],['Bound','var(--bound)'],['Slave','var(--slave)']];
+function workTold(t){if(past()){$('work-box').hidden=true;return}
+ const of=t?[t]:w.tribes,rows=WORKS_OF.map((name,i)=>[name,STANDINGS.map((_,k)=>of.reduce((s,t)=>s+t.work[i][k],0))]),sum=r=>r.reduce((a,b)=>a+b,0),most=Math.max(1,...rows.map(r=>sum(r[1]))),all=rows.reduce((s,r)=>s+sum(r[1]),0);
+ $('work-box').hidden=!all;if(!all)return;
+ $('work-box').querySelector('summary small').textContent=num(all);
+ const told=r=>STANDINGS.map(([s],k)=>r[k]&&`${num(r[k])} ${s.toLowerCase()}`).filter(Boolean).join(', ');
+ put($('work'),`<p class="note">${t?`Of the ${esc(t.name)}`:'Of the whole land'}. Grown people by what they do, and the children apart.</p><ul class="stands" aria-label="Standing">${STANDINGS.map(([s,c],k)=>`<li><i style="background:${c}"></i>${s} ${num(rows.reduce((n,r)=>n+r[1][k],0))}</li>`).join('')}</ul><ul class="work">${rows.filter(r=>sum(r[1])).map(([name,r])=>`<li><b>${name}</b><span class="num">${num(sum(r))}</span><span class="stack" aria-hidden="true" style="width:${100*sum(r)/most}%">${r.map((n,k)=>n?`<i style="flex:${n};background:${STANDINGS[k][1]}"></i>`:'').join('')}</span><small>${told(r)}</small></li>`).join('')}</ul>`)}
 
 /* PICKING. All of it is shared by both views. */
 function pick(id,c=null,m=null){picked=id;cell=c;gang=m;person=entry=null;chosen()}
