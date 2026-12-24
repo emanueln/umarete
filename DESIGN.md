@@ -5093,6 +5093,8 @@ After year 50 the largest people held 31% of the land at the median. Someone hel
 
 **Most of a people don't leave.** When more than half of the grown people would go, over a quarrel, a new chief or a foreign one, they stay and their leader takes the seat at the start of the next month. The last ruler goes off with those who still stand by them, if there are eight or more, or else lives on among the rest. A kingdom stays one, under a new family.
 
+Two usual-size worlds of 400 years (seeds 5 and 17), from year 100. In seed 17, kings went from 29% of all realm-years to 38%, and their land from 8.9 parcels on average to 21.3 (878 people), against 5.6 for a chief; before, a chief had 4.5. Splits where most people left went from 14 of 62 to 1 of 52. In seed 5 there were few kings (4% of realm-years, 7.6 parcels, against 3.0 for a chief) and priests had 42%. Over both, the largest realm had a third of the island or more in 47% of years, and 70% or more in 20%, for 111 years at the longest. Nearly all of it was held for 38 years at the longest.
+
 `--no-crowns` turns this off. It draws nothing at random. The report has a line `Crowns:`.
 
 ### Tolls and smuggling
