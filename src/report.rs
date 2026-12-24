@@ -873,6 +873,9 @@ fn underworld(world: &World) {
             t.brewed, t.sold, t.feasts, t.guests, t.lean, t.friends
         );
     }
+    if crate::patronage::on(world) {
+        println!("{}", crate::patronage::line(&s.patronage));
+    }
     if crate::tolls::on(world) {
         let t = &s.tolls;
         println!(
@@ -3339,6 +3342,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if capped {
         write!(out, ",price_caps,price_decrees,grain_held_back,grain_sly,grain_seized")?;
     }
+    let patrons = worlds.iter().any(crate::patronage::on);
+    if patrons {
+        write!(out, "{}", crate::patronage::CSV_HEAD)?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3518,6 +3525,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if capped {
                 write!(out, ",{},{},{:.1},{:.1},{:.1}", y.price_caps, y.price_decrees, y.grain_held_back, y.grain_sly, y.grain_seized)?;
+            }
+            if patrons {
+                write!(out, "{}", y.patronage.csv())?;
             }
             writeln!(out)?;
         }

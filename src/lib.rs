@@ -67,6 +67,7 @@ pub mod network;
 pub mod nobility;
 pub mod nomads;
 pub mod outcasts;
+pub mod patronage;
 pub mod physique;
 pub mod piracy;
 pub mod pits;
