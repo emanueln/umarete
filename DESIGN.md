@@ -2512,7 +2512,7 @@ before.
 Kaptara, Ahhiyawa, Ugarit, Gubla, Sidon, Mari, Yamhad, Qatna, Arzawa, Lukka,
 Tarhuntassa, Mitanni, Kizzuwatna and Alalakh, each speaking its own tongue, no
 two the same, and none spoken on the island at the start if that can be had.
-Nobody over the sea speaks Eteocypriot.
+Nobody over the sea speaks Eteocypriot, and the first of the founding peoples always does.
 
 **Ways.** Each tongue leans to two or three customs where something is known of
 its speakers (Egyptians to honouring the dead, rank and taboo; Minoans to shared

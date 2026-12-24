@@ -274,6 +274,7 @@ pub fn on(world: &World) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::names::ETEOCYPRIOT;
     use crate::world::Config;
 
     fn small(tribes: u32) -> Config {
@@ -295,6 +296,16 @@ mod tests {
                 assert!(drawn.windows(2).all(|w| w[0] < w[1]));
             }
         }
+    }
+
+    #[test]
+    fn somebody_always_speaks_the_islands_own_tongue_and_nobody_over_the_sea_does() {
+        for seed in 0..20 {
+            let w = World::new(small(4), seed);
+            let island: Vec<usize> = w.tribes.iter().map(|t| t.language.family).filter(|&f| f == ETEOCYPRIOT).collect();
+            assert_eq!(island.len(), 1);
+        }
+        assert!(LANDS.iter().all(|l| l.1 != ETEOCYPRIOT));
     }
 
     #[test]

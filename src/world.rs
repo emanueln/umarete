@@ -2270,7 +2270,12 @@ impl World {
     fn found_tribe(&mut self, id: u32, others: &[Tribe]) -> Tribe {
         let mut tribe = Tribe::new(id, self.cfg.election);
         let taken: Vec<usize> = others.iter().map(|t| t.language.family).collect();
-        tribe.language = Language::random_other(self.cfg.levant, &taken, &mut self.rng);
+        // The first of them were always here, and speak the island's own tongue.
+        tribe.language = if self.cfg.levant && taken.is_empty() {
+            Language::of_family(true, names::ETEOCYPRIOT, &mut self.rng)
+        } else {
+            Language::random_other(self.cfg.levant, &taken, &mut self.rng)
+        };
         for v in &mut tribe.customs[..culture::RESTRAINT] {
             *v = self.rng.gen_range(0.0..=1.0);
         }
