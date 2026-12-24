@@ -27,6 +27,7 @@ use crate::genes::Trait;
 use crate::guilds::{self, GuildKind};
 use crate::herds::{self, HORSES};
 use crate::intertribal;
+use crate::market;
 use crate::nobility;
 use crate::pantheon;
 use crate::publicworks;
@@ -36,7 +37,7 @@ use crate::social;
 use crate::specialists;
 use crate::tech::{self, Tech};
 use crate::violence::{self, Cause};
-use crate::worth;
+use crate::worth::{self, Local};
 use crate::world::{ChronicleKind, World, people, person};
 use crate::writing;
 use rand::Rng;
@@ -571,10 +572,11 @@ fn stables(world: &mut World, t: usize) {
         if wants >= BREEDING_STOCK + 1.0 {
             world.patronage.stables.insert(keeper, wants);
         }
-        if have + 1.0 > wants || spare < PRICE || !world.patronage_rng.gen_bool(SENDS) {
+        let price = PRICE * worth::asked(world, world.sim(id).camp, Local::Horse);
+        if have + 1.0 > wants || spare < price || !world.patronage_rng.gen_bool(SENDS) {
             continue;
         }
-        let n = (wants - have).min(AT_ONCE).min((spare / PRICE).floor()).floor();
+        let n = (wants - have).min(AT_ONCE).min((spare / price).floor()).floor();
         if n >= 1.0 {
             buy_horses(world, t, id, keeper, n);
         }
@@ -606,8 +608,19 @@ fn breeder(world: &World, t: usize, buyer: SimId) -> Option<(usize, SimId)> {
 }
 
 fn buy_horses(world: &mut World, t: usize, buyer: SimId, keeper: SimId, n: f32) {
-    let Some((from, seller)) = breeder(world, t, buyer) else { return };
-    let n = n.min((world.sim(seller).herd[HORSES] - BREEDING_STOCK).floor());
+    let camp = world.sim(buyer).camp;
+    let rate = worth::asked(world, camp, Local::Horse);
+    let dear = worth::on(world) && rate > market::gives(world, buyer, means(world, buyer));
+    let wants = if dear { 0.0 } else { n };
+    let Some((from, seller)) = breeder(world, t, buyer) else { return worth::seen(world, camp, Local::Horse, 0.0, wants) };
+    let has = (world.sim(seller).herd[HORSES] - BREEDING_STOCK).floor();
+    // Nobody sells one for less than the meat on it.
+    let sells = market::would_sell(world, seller, market::beasts(HORSES), rate);
+    worth::seen(world, camp, Local::Horse, if sells { has } else { 0.0 }, wants);
+    if dear || !sells {
+        return;
+    }
+    let n = n.min(has);
     if n < 1.0 || !world.patronage_rng.gen_bool(SELLS) {
         return;
     }
@@ -615,7 +628,7 @@ fn buy_horses(world: &mut World, t: usize, buyer: SimId, keeper: SimId, n: f32) 
     let (coin, food, got) = if worth::on(world) {
         // As many as the breeder lets go for what the buyer has.
         let (table, spare) = (worth::table(world, seller), spare_at_home(world, buyer).0);
-        let bid = |k: u32| worth::terms(world, &table, seller, buyer, k as f32 * PRICE, spare).map(|t| (k, t));
+        let bid = |k: u32| worth::terms(world, &table, seller, buyer, k as f32 * PRICE * rate, spare).map(|t| (k, t));
         let Some((k, (food, coin))) = (1..=n as u32).rev().find_map(bid) else {
             return worth::turned_down(world);
         };

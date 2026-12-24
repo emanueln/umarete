@@ -47,6 +47,7 @@ use crate::trade;
 use crate::urban;
 use crate::wild;
 use crate::world::{Tribe, World};
+use crate::worth;
 use crate::writing;
 use rand::Rng;
 use rand_chacha::ChaCha8Rng;
@@ -1076,9 +1077,13 @@ pub(crate) fn craftsman(world: &World, s: &Sim, followers: &Clients, qualifies: 
 /// A commission agreed after the roll: the payer spends food, the craftsman
 /// gives up the month for a wage, and the good goes to its chosen recipient.
 fn commission(world: &mut World, payer: SimId, builder: SimId, recipient: SimId, artifact: Artifact) {
-    world.sim_mut(payer).store -= COMMISSION_PRICE;
     // The better the work, the more of the price is wages.
     let wage = (BUILDER_WAGE * skills::effect(world.sim(builder), skills::CRAFTING)).min(COMMISSION_PRICE);
+    let most = world.sim(payer).store - (COMMISSION_PRICE - wage);
+    if !worth::hires(world, payer, builder, wage, most) {
+        return;
+    }
+    world.sim_mut(payer).store -= COMMISSION_PRICE;
     if artifact == Artifact::Woollens
         && let Some(keeper) = use_wool(world, builder)
     {
@@ -1086,7 +1091,7 @@ fn commission(world: &mut World, payer: SimId, builder: SimId, recipient: SimId,
         world.sim_mut(keeper).store += COMMISSION_PRICE - wage;
     }
     // What is paid in coin stays in the payer's store, and the guild has its dues.
-    let (eaten, coin) = guilds::wage(world, payer, builder, wage);
+    let (eaten, coin) = guilds::wage(world, payer, builder, wage, most);
     world.sim_mut(payer).store += coin;
     let craftsman = world.sim_mut(builder);
     craftsman.starvation = (craftsman.starvation - eaten).max(-1.0);

@@ -806,9 +806,18 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
     // What they got for it, and what they came with, buys a cargo to go home with.
     let mut purse = hold.purse + coin;
     let sellers = luxury::sells(world, &members);
+    // With free prices they pay what a thing goes for here, up to what it is worth to them at home, if whoever has it lets it go for that.
+    let offer = |world: &World, seller: SimId, ware: usize, usual: f32| {
+        let rate = market::rate(world, cell, ware);
+        let sells = rate <= 1.0 + HOMEWARD && market::would_sell(world, seller, ware, rate);
+        if worth::on(world) { sells.then_some(usual * rate * goods) } else { Some(usual) }
+    };
+    let mut at_home = 0.0;
     for kind in Luxury::ALL {
-        let each = luxury::price(kind);
-        if let Some(seller) = sellers[kind as usize].filter(|_| each <= purse) {
+        let usual = luxury::price(kind);
+        let Some((seller, each)) = sellers[kind as usize].and_then(|s| Some((s, offer(world, s, market::fine(kind), usual)?))) else { continue };
+        if each <= purse {
+            at_home += (1.0 + HOMEWARD) * usual - each;
             world.treasures.chests.get_mut(&seller).expect("has some to sell").stock[kind as usize] -= 1.0;
             pay(world, t, seller, each, coined);
             (purse, bought) = (purse - each, bought + each);
@@ -816,8 +825,10 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
     }
     for _ in 0..BOLTS {
         for (dyed, seller) in cloth::sells(world, &members).into_iter().enumerate() {
-            let each = cloth::price(dyed == 1);
-            if let Some(seller) = seller.filter(|_| each <= purse) {
+            let usual = cloth::price(dyed == 1);
+            let Some((seller, each)) = seller.and_then(|s| Some((s, offer(world, s, market::cloth_of(dyed == 1), usual)?))) else { continue };
+            if each <= purse {
+                at_home += (1.0 + HOMEWARD) * usual - each;
                 cloth::sold(world, seller, None, dyed == 1);
                 pay(world, t, seller, each, coined);
                 (purse, bought) = (purse - each, bought + each);
@@ -832,6 +843,7 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
             give_food(world, keeper, n, grain);
             pay(world, t, keeper, n * each, coined);
             (purse, bought) = (purse - n * each, bought + n * each);
+            at_home += HOMEWARD * n * each;
         }
     }
     hold.purse = purse;
@@ -841,7 +853,7 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
     (tally.food, tally.coin, tally.bought) = (tally.food + food as f64, tally.coin + coin as f64, tally.bought + bought as f64);
     // What went for copper was sold as well, and that is what they came for.
     let took = food + coin + copper;
-    let thinks = took + gain + HOMEWARD * bought;
+    let thinks = took + gain + if worth::on(world) { at_home } else { HOMEWARD * bought };
     let first_tin = tin >= 0.25 && no_tin_yet;
     if !(first || first_tin || world.offmap.told.is_none_or(|m| world.month >= m + TOLD_AGAIN)) {
         return (took, thinks);
@@ -1997,6 +2009,31 @@ pub(crate) mod tests {
         let (dear, cheap) = (paid(4.0), paid(0.5));
         assert!((cheap - MARKUP).abs() < 0.01, "never for less than it is worth to them: {cheap}");
         assert!(dear > MARKUP && dear < 4.0, "too dear for the chief at first: {dear}");
+    }
+
+    #[test]
+    fn ships_pay_what_fine_things_go_for_here_if_it_is_worth_it_to_them_and_to_the_seller() {
+        let got = |rate: f32, free: bool| {
+            let mut w = world(4);
+            (w.cfg.trade, w.cfg.real_prices, w.cfg.free_prices) = (true, true, free);
+            let seller = w.tribes[0].members[1];
+            for id in w.tribes[0].members.clone() {
+                (w.sim_mut(id).store, w.sim_mut(id).coin) = (0.0, 0.0);
+            }
+            w.sim_mut(seller).store = 3.0;
+            w.treasures.chests.entry(seller).or_default().stock[Luxury::Wine as usize] = 1.0;
+            let mut rates = [1.0; market::WARES];
+            rates[market::fine(Luxury::Wine)] = rate;
+            w.rates.insert(HERE, rates);
+            w.market_of.insert(HERE, HERE);
+            let mut hold = Hold { tin: 0.0, fine: [0; luxury::COUNT], purse: 50.0, dear: MARKUP, room: 0.0, grain: 0.0 };
+            call(&mut w, 0, HERE, &mut hold, "the Far", false);
+            ((50.0 - hold.purse) / luxury::price(Luxury::Wine), w.treasures.chests[&seller].stock[Luxury::Wine as usize])
+        };
+        assert_eq!((got(2.0, false), got(0.1, false)), ((1.0, 0.0), (1.0, 0.0)), "it was always the same");
+        let (usual, good) = (got(1.0, true), got(1.2, true));
+        assert!(usual.1 == 0.0 && good.1 == 0.0 && (good.0 / usual.0 - 1.2).abs() < 1e-3, "{usual:?} {good:?}");
+        assert_eq!((got(2.0, true), got(0.1, true)), ((0.0, 1.0), (0.0, 1.0)), "too dear for them, and too cheap for whoever has it");
     }
 
     #[test]

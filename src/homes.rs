@@ -21,6 +21,7 @@ use crate::camp::{self, NO_CAMP};
 use crate::disasters;
 use crate::food;
 use crate::guilds;
+use crate::market;
 use crate::marriage;
 use crate::nobility;
 use crate::publicworks;
@@ -30,7 +31,7 @@ use crate::skills;
 use crate::tech::{self, Tech};
 use crate::tools;
 use crate::urban;
-use crate::worth;
+use crate::worth::{self, Local};
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use crate::writing;
 use rand::Rng;
@@ -375,7 +376,7 @@ fn house_them(world: &mut World, house: &[SimId], h: &Home) {
 /// Those without a house buy one, rent one, or move into one that stands empty. Returns
 /// who is still without.
 fn find_a_roof(world: &mut World, hearths: &BTreeMap<SimId, Vec<SimId>>, members: &[SimId], homeless: Vec<SimId>) -> Vec<SimId> {
-    if homeless.is_empty() {
+    if homeless.is_empty() && !worth::on(world) {
         return homeless;
     }
     // Houses nobody of the household that owns them lives in, best first.
@@ -387,17 +388,34 @@ fn find_a_roof(world: &mut World, hearths: &BTreeMap<SimId, Vec<SimId>>, members
         spare.extend(s.homes.iter().enumerate().filter(|(i, h)| h.stands() && Some(*i) != main).map(|(_, h)| (id, *h)));
     }
     spare.sort_by(|a, b| b.1.worth().total_cmp(&a.1.worth()).then(a.0.cmp(&b.0)));
+    // Empty houses bring rents down, and those who look for one bring them up.
+    for (_, h) in &spare {
+        worth::seen(world, h.cell as usize, Local::House, 1.0, 0.0);
+    }
     let mut left = Vec::new();
     for head in homeless {
         let (camp, size) = (world.sim(head).camp, hearths[&head].len());
         let fits = |x: &(SimId, Home)| x.1.cell as usize == camp && x.1.size >= 0.6 * size as f32 && x.0 != head;
         let Some(k) = spare.iter().position(fits).filter(|_| world.sim(head).is_adult() && camp != NO_CAMP) else {
+            // They look for one all the same, if it is worth what it goes for to them and they could pay for a month in it.
+            if worth::on(world) && world.sim(head).is_adult() && camp != NO_CAMP {
+                let (rate, has) = (worth::asked(world, camp, Local::House), means(world, head));
+                let usual = Home { cell: camp as u32, make: Make::Hut, size: size as f32, done: 1.0, state: 1.0, hires: false }.worth();
+                if rate <= market::gives(world, head, has) && has >= RENT * usual * publicworks::address(world, camp) * rate {
+                    worth::seen(world, camp, Local::House, 0.0, 1.0);
+                }
+            }
             left.push(head);
             continue;
         };
         let (owner, h) = spare[k];
         let away = world.sim(owner).camp != camp;
-        let asks = h.worth() * publicworks::address(world, camp);
+        let rate = worth::asked(world, camp, Local::House);
+        let asks = h.worth() * publicworks::address(world, camp) * rate;
+        if worth::on(world) && rate > market::gives(world, head, means(world, head)) {
+            left.push(head);
+            continue;
+        }
         let recorded = writing::strength(world) >= RECORDED;
         if !recorded && world.homes_rng.gen_bool(if away { MOVE_IN } else { MOVE_IN / 4.0 }) {
             hand_over(world, owner, head, &h);
@@ -408,6 +426,7 @@ fn find_a_roof(world: &mut World, hearths: &BTreeMap<SimId, Vec<SimId>>, members
                 continue;
             }
             hand_over(world, owner, head, &h);
+            worth::seen(world, camp, Local::House, 0.0, 1.0);
             world.stats.homes.sold += 1;
             world.stats.homes.paid += asks as f64;
         } else {
@@ -420,6 +439,7 @@ fn find_a_roof(world: &mut World, hearths: &BTreeMap<SimId, Vec<SimId>>, members
                 left.push(head);
                 continue;
             }
+            worth::seen(world, camp, Local::House, 0.0, 1.0);
             world.stats.homes.let_out += 1;
             world.stats.homes.rent += rent as f64;
         }
@@ -528,7 +548,12 @@ pub(crate) fn build(world: &mut World, id: SimId, free: f32) -> f32 {
             return 0.0;
         }
         let wage = WAGE * time;
-        let (food, coin) = guilds::wage(world, owner, id, wage);
+        let o = world.sim(owner);
+        let most = o.store.max(0.0) + o.grain;
+        if !worth::hires(world, owner, id, wage, most) {
+            return 0.0;
+        }
+        let (food, coin) = guilds::wage(world, owner, id, wage, most);
         let p = world.sim_mut(owner);
         let store = (wage - coin).min(p.store.max(0.0));
         p.store -= store;
@@ -990,5 +1015,51 @@ mod tests {
         assert!(all.housed > 0.4 && all.roof > 0.2 && all.houses[0] + all.houses[1] > 10, "{all:?}");
         let t = &w.stats.homes;
         assert!(t.built[0] > t.great && t.inherited > 0 && t.ruined > 0 && t.hired > 0.0 && t.hired < t.work);
+    }
+
+    #[test]
+    fn a_builder_is_paid_with_food_that_was_there() {
+        // An owner with little food, and coin or none, and a builder with nothing in store, as well fed as one can be or less so.
+        let cases = [(0.0, 0.05, 10.0, -0.2), (0.02, 0.0, 10.0, -0.2), (5.0, 0.0, 0.0, -0.2), (0.0, 0.1, 10.0, -1.0), (0.0, 0.05, 0.0, -0.2)];
+        for ((store, grain, coin, hunger), free) in cases.into_iter().flat_map(|x| [(x, true), (x, false)]) {
+            let (mut w, m) = world();
+            (w.cfg.trade, w.cfg.guilds, w.cfg.free_prices) = (true, true, free);
+            w.sim_mut(m[2]).knows = tech::with(&[Tech::Coinage]);
+            (w.sim_mut(m[0]).store, w.sim_mut(m[0]).grain, w.sim_mut(m[0]).coin) = (store, grain, coin);
+            w.sim_mut(m[0]).homes = vec![Home { done: 0.0, hires: true, ..home(Make::Timber, 4.0) }];
+            w.tribe.sites = vec![(HERE as u32, m[0])];
+            w.sim_mut(m[1]).starvation = hunger;
+            let food = |w: &World| w.sims.iter().map(|s| s.store + s.grain - s.starvation).sum::<f32>();
+            let coins = |w: &World| w.sims.iter().map(|s| s.coin).sum::<f32>();
+            let had = (food(&w), coins(&w));
+            let time = build(&mut w, m[1], 0.5);
+            // With the old limits, what they can't eat of it is lost.
+            let kept = food(&w) + TRAIN_FOOD * time - had.0;
+            assert!(kept < 1e-4 && (kept > -1e-4 || !free) && (coins(&w) - had.1).abs() < 1e-4, "{store} {grain} {coin} {hunger} {free}: {} from {}", food(&w), had.0);
+            assert!(time > 0.0 || coin == 0.0, "coin makes up for what is missing: {store} {grain} {coin} {hunger}");
+        }
+    }
+
+    #[test]
+    fn rent_comes_down_while_houses_stand_empty_and_goes_up_when_they_are_sought() {
+        let (mut w, m) = world();
+        (w.cfg.trade, w.cfg.guilds, w.cfg.free_prices) = (true, true, true);
+        // Someone has two houses, and those who have none can't pay.
+        w.sim_mut(m[0]).homes = vec![home(Make::Timber, 4.0); 3];
+        let mut months = |food: f32, n: u32| {
+            for _ in 0..n {
+                for &id in &m[1..] {
+                    (w.sim_mut(id).store, w.sim_mut(id).starvation) = (food, -1.0);
+                    w.sim_mut(id).homes.clear();
+                }
+                month(&mut w);
+                worth::turn(&mut w);
+                w.month += 1;
+            }
+            worth::asked(&w, HERE, Local::House)
+        };
+        let empty = months(0.0, 12);
+        let sought = months(40.0, 36);
+        assert!(empty < 0.8 && sought > 1.0, "{empty} {sought}");
     }
 }

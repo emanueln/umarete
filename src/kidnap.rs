@@ -33,6 +33,7 @@ use crate::specialists;
 use crate::vice;
 use crate::violence::{self, Cause};
 use crate::world::{ChronicleKind, World, people, person};
+use crate::worth;
 use rand::Rng;
 
 /// Monthly chance that a gang or band under the greediest leader takes someone.
@@ -391,7 +392,7 @@ fn whom(world: &World, buyer: SimId) -> String {
 /// Who would buy someone taken from tribe `home`, near enough to whoever has them:
 /// slavers first, then innkeepers, then the richest. Never their own people.
 fn buyer(world: &World, victim: SimId, home: usize, captor: SimId) -> Option<(usize, SimId)> {
-    let (price, from) = (STOLEN_GOODS * bondage::price(world, victim), world.sim(captor).camp);
+    let (price, from) = (STOLEN_GOODS * bondage::fetches(world, victim, captor), world.sim(captor).camp);
     let mut best: Option<((u8, f32), usize, SimId)> = None;
     for (b, tribe) in world.tribes.iter().enumerate().filter(|(b, t)| *b != home && t.outcast.is_none()) {
         let custom = bondage::slaving(&tribe.customs) >= BUYS && slavers::tolerated(world, tribe);
@@ -420,9 +421,9 @@ fn buyer(world: &World, victim: SimId, home: usize, captor: SimId) -> Option<(us
 
 /// Someone taken from tribe `home` goes to a buyer elsewhere, who pays for them.
 fn sell(world: &mut World, p: &Party, victim: SimId, home: usize, (b, buyer): (usize, SimId)) {
-    let price = STOLEN_GOODS * bondage::price(world, victim);
+    let price = STOLEN_GOODS * bondage::fetches(world, victim, p.leader);
     bondage::capture(world, home, b, victim, buyer);
-    let paid = crime::pay(world, buyer, p.leader, price);
+    let paid = worth::pay_off(world, buyer, p.leader, price, None);
     world.stats.kidnap.price += paid;
     takings(world, p, paid);
 }
@@ -469,7 +470,10 @@ fn hold(world: &mut World, mut h: Hostage) -> Option<Hostage> {
     if family && crime::wealth(world, h.payer) >= h.asked {
         let pays = PAYS + CARES * care(world, h.payer, h.victim);
         if world.vice_rng.gen_bool(pays.clamp(0.0, 1.0) as f64) {
-            let paid = crime::pay(world, h.payer, h.captor, h.asked);
+            let Some(paid) = worth::pay(world, h.payer, h.captor, h.asked) else {
+                // They want something better than that.
+                return Some(h);
+            };
             takings(world, &party, paid);
             world.stats.kidnap.ransomed += 1;
             world.stats.kidnap.ransom += paid;

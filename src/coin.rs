@@ -214,7 +214,11 @@ pub(crate) fn at_the_door(world: &World, id: SimId) -> f32 {
 
 /// What a month of food goes for where someone lives.
 pub(crate) fn price(world: &World, id: SimId) -> f32 {
-    trade::going(world, world.sim(id).camp).grain.max(worth::least(world, 0.1))
+    if worth::on(world) {
+        let (grain, coin) = worth::going(world, id);
+        return grain / coin;
+    }
+    trade::going(world, world.sim(id).camp).grain.max(0.1)
 }
 
 /// A chief takes what someone owes them in food in coin instead, as far as the other has it,
@@ -289,10 +293,19 @@ pub(crate) fn bread(world: &mut World) {
             if payer == seller || !p.alive || p.tribe != home || p.coin <= 0.0 || wants <= 0.0 {
                 continue;
             }
-            let price = price(world, seller);
+            let mut price = price(world, seller);
             let spare = world.sim(seller).store - NOT_FOR_SALE * food::need(world, seller);
-            // Nor does anyone sell what is worth more to them than it fetches.
-            let spare = if worth::on(world) { spare.min(worth::table(world, seller).sells(worth::going(world, seller).0)) } else { spare };
+            if worth::on(world) {
+                // Nobody sells what is worth more to them than it fetches, but the hungry give more than others do for it, up to what
+                // it is worth to them and to what a chief allows.
+                let asks = worth::parts(world, seller, wants);
+                if asks > price {
+                    if asks > pricefix::legal(world, world.sim(seller).camp, worth::parts(world, id, 0.0)) {
+                        continue;
+                    }
+                    price = asks;
+                }
+            }
             let food = wants.min(p.coin / price).min(spare).max(0.0);
             let paid = guilds::settle(world, payer, seller, food * price) / price;
             world.sim_mut(seller).store -= paid;
@@ -501,6 +514,33 @@ mod tests {
         let coin: f32 = has(&w, &a).iter().sum();
         assert!(close(coin, 3.1) && w.sim(a[0]).coin > 0.1 && w.sim(a[4]).coin == 0.0);
         assert!(close(40.0 - w.sim(a[0]).store, w.stats.coin.bread));
+    }
+
+    #[test]
+    fn the_hungry_get_bread_from_a_neighbour_who_would_keep_it_at_what_grain_goes_for() {
+        let bought = |store: f32, free: bool, cap: Option<f32>| {
+            let (mut w, a, _) = world(8);
+            (w.cfg.trade, w.cfg.free_prices, w.cfg.price_fixing) = (true, free, true);
+            for &id in &a {
+                w.sim_mut(id).store = 0.0;
+            }
+            (w.sim_mut(a[0]).store, w.sim_mut(a[4]).starvation, w.sim_mut(a[4]).coin) = (store, 0.4, 3.0);
+            let cell = w.sim(a[0]).camp;
+            w.prices.insert(cell, trade::Prices { grain: 0.3, ..trade::Prices::USUAL });
+            if let Some(cap) = cap {
+                // Another people's chief says what grain may cost here.
+                w.land.owner[cell] = w.tribes[1].id;
+                w.price_caps.insert(w.tribes[1].id, pricefix::Decree { by: a[0], cap, ..pricefix::tests::decree() });
+            }
+            bread(&mut w);
+            (0.4 - w.sim(a[4]).starvation, 3.0 - w.sim(a[4]).coin)
+        };
+        let (some, full) = (bought(5.0, true, None), bought(200.0, true, None));
+        assert!(close(some.0, 0.4) && some.1 / some.0 > 0.6, "they pay what it is worth to who has it: {some:?}");
+        assert!(close(full.0, 0.4) && close(full.1, 0.12), "or what it goes for, if that is more: {full:?}");
+        assert_eq!(bought(1.0, true, None).0, 0.0, "nobody sells what they need themselves");
+        assert!(close(bought(5.0, false, None).1, 0.12));
+        assert_eq!(bought(5.0, true, Some(0.4)).0, 0.0, "not above what a chief allows");
     }
 
     #[test]

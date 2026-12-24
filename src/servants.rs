@@ -392,20 +392,19 @@ fn pay(world: &mut World, master: SimId, id: SimId) {
     }
     let rate = coin::at_the_door(world, id);
     let spare = (world.sim(master).store + world.sim(master).grain - KEEPS).max(0.0);
-    let table = worth::on(world).then(|| worth::house(world, id));
-    // Whatever is worth more to them comes first.
-    let coin = match &table {
-        Some(table) if worth::wants_food(world, table, id) => guilds::settle(world, master, id, (WAGE - spare).max(0.0) * rate),
-        Some(_) => guilds::settle(world, master, id, WAGE * rate),
-        None => guilds::pay_coin(world, master, id, WAGE * rate, spare),
+    let (food, coin, short) = if worth::on(world) {
+        // Whatever is worth more to them comes first, and whoever has plenty wants more food for the same work.
+        let grain = worth::going(world, id).0;
+        let (food, coin, settled) = worth::owes(world, master, id, WAGE * grain, spare);
+        let table = worth::house(world, id);
+        worth::paid(world, &table, food, coin);
+        (food, guilds::settle(world, master, id, coin), WAGE - settled / grain)
+    } else {
+        let coin = guilds::pay_coin(world, master, id, WAGE * rate, spare);
+        let owed = (WAGE - coin / rate).max(0.0);
+        let food = owed.min(spare);
+        (food, coin, owed - food)
     };
-    let owed = (WAGE - coin / rate).max(0.0);
-    // Whoever has plenty wants more of it for the same work.
-    let asked = table.filter(|_| owed > 0.0).and_then(|t| t.asks(owed * worth::going(world, id).0)).map_or(owed, |more| more.max(owed));
-    let food = asked.min(spare);
-    if let Some(table) = &table {
-        worth::paid(world, table, food, coin);
-    }
     take_food(world, master, food);
     if camp::leader_of(world, id) == id {
         world.sim_mut(id).store += food;
@@ -415,7 +414,7 @@ fn pay(world: &mut World, master: SimId, id: SimId) {
     world.stats.servants.coin_paid += coin as f64;
     world.stats.servants.food_paid += food as f64;
     let Some(x) = world.servants.staff.get_mut(&id) else { return };
-    if owed - food < 0.01 {
+    if short < 0.01 {
         x.unpaid = 0;
         return;
     }

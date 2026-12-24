@@ -772,9 +772,10 @@ fn take_land(world: &mut World, n: &mut Note) {
     while n.owed >= TAKES_LAND && world.sim(n.debtor).fields.iter().map(|f| f.plots).sum::<u32>() > 1 {
         let fields = &world.sim(n.debtor).fields;
         let Some(k) = (0..fields.len()).min_by_key(|&k| (fields[k].sown.is_some(), k)) else { break };
+        let price = writing::plot(world, world.sim(n.debtor).camp);
         let piece = farm::carve(world, n.debtor, k, 1);
         farm::hand_over(world, n.lender, piece);
-        n.owed = (n.owed - writing::SALE_PRICE).max(0.0);
+        n.owed = (n.owed - price).max(0.0);
         taken += 1;
     }
     if taken > 0 {

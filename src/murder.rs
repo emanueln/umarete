@@ -36,6 +36,7 @@ use crate::tech::{self, Tech};
 use crate::vice;
 use crate::violence::{self, Cause};
 use crate::world::{ChronicleKind, World, person};
+use crate::worth;
 use rand::Rng;
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
@@ -371,11 +372,11 @@ fn attempt(world: &mut World, adults: &[SimId], id: SimId, plan: &Plan) {
             world.crews[c].jobs += 1;
         }
         if let Some(b) = boss.filter(|&b| b != id) {
-            let paid = crime::pay(world, id, b, PRICE);
-            crime::pay(world, b, k, (1.0 - BOSS_SHARE) * paid);
+            let Some(paid) = worth::pay(world, id, b, PRICE) else { return };
+            worth::pay_off(world, b, k, (1.0 - BOSS_SHARE) * paid, None);
             behind.push(b);
-        } else if boss.is_none() {
-            crime::pay(world, id, k, PRICE);
+        } else if boss.is_none() && worth::pay(world, id, k, PRICE).is_none() {
+            return;
         }
         behind.push(id);
         world.stats.murder.hired += 1;

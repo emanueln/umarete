@@ -21,6 +21,7 @@
 //!
 //! Everything here draws from `World::guild_rng`.
 
+use crate::crime;
 use crate::reputation;
 use crate::cloth;
 use crate::eras;
@@ -297,6 +298,11 @@ pub fn pay_coin(world: &mut World, from: SimId, to: SimId, sum: f32, food: f32) 
 
 /// How much more or less than usual a slave goes for where `holder` lives.
 pub fn slave_index(world: &World, holder: SimId) -> f32 {
+    if worth::on(world) {
+        let camp = world.sim(holder).camp;
+        let at = world.market_of.get(&camp).copied().unwrap_or(camp);
+        return trade::going(world, at).slave;
+    }
     if on(world) && reckons_in_coin(world, holder) { trade::going(world, world.sim(holder).camp).slave } else { 1.0 }
 }
 
@@ -861,20 +867,29 @@ pub fn dues(world: &mut World, id: SimId, worth: f32) {
 /// What someone hired to make something gets for it: food to eat now and coin.
 /// Those who aren't hungry take coin if the payer has any, and the guild has its
 /// share of both. The coin is already theirs; the payer still has to part with
-/// the food, but not with any for the coin.
-pub fn wage(world: &mut World, payer: SimId, builder: SimId, wage: f32) -> (f32, f32) {
+/// the food, but not with any for the coin. With free prices they have whatever is worth more to them, out of
+/// no more than `most` of the payer's food, and put by at once what they don't eat: the payer parts with more food than
+/// the wage where that takes it.
+pub fn wage(world: &mut World, payer: SimId, builder: SimId, wage: f32, most: f32) -> (f32, f32) {
     if !on(world) {
         return (wage, 0.0);
     }
-    let coin = if worth::on(world) {
-        // Whichever is worth more to them, at what food goes for.
-        let table = worth::table(world, builder);
-        let each = trade::going(world, world.sim(builder).camp).grain.max(worth::NEVER_ZERO);
-        let coin = if worth::wants_food(world, &table, builder) { 0.0 } else { settle(world, payer, builder, wage * each) };
+    if worth::on(world) {
+        let table = worth::house(world, builder);
+        let sum = wage * worth::going(world, builder).0;
+        let (food, coin, _) = worth::owes(world, payer, builder, sum, most.max(0.0));
+        worth::paid(world, &table, food, coin);
+        let coin = settle(world, payer, builder, coin);
         dues(world, builder, coin);
-        worth::paid(world, &table, wage - coin / each, coin);
-        coin / each
-    } else if world.sim(builder).starvation <= 0.0 {
+        let due = if in_craft_guild(world, builder).is_some() { DUES * food } else { 0.0 };
+        if let Some(g) = in_craft_guild(world, builder) {
+            world.guilds[g].larder += due;
+            world.stats.guilds.guild_dues += due;
+        }
+        crime::receive(world, builder, food - due);
+        return (0.0, wage - food);
+    }
+    let coin = if world.sim(builder).starvation <= 0.0 {
         settle(world, payer, builder, wage)
     } else {
         0.0
@@ -885,9 +900,7 @@ pub fn wage(world: &mut World, payer: SimId, builder: SimId, wage: f32) -> (f32,
         food -= due;
         world.guilds[g].larder += due;
         world.stats.guilds.guild_dues += due;
-        if !worth::on(world) {
-            dues(world, builder, coin);
-        }
+        dues(world, builder, coin);
     }
     (food, coin)
 }
@@ -1961,14 +1974,14 @@ pub(crate) mod tests {
         assert_eq!((pace(&w, a[0]), pace(&w, a[5])), (1.15, 1.0));
         // Nobody knows coins yet: they are paid in food, less their dues.
         w.sim_mut(a[9]).coin = 10.0;
-        let (eaten, paid) = wage(&mut w, a[9], a[0], 2.0);
+        let (eaten, paid) = wage(&mut w, a[9], a[0], 2.0, 0.0);
         assert!(close(eaten, 1.7) && paid == 0.0 && close(w.guilds[g].larder, 0.3));
         teach(&mut w, a[8], &[Tech::Coinage]);
-        let (eaten, paid) = wage(&mut w, a[9], a[0], 2.0);
+        let (eaten, paid) = wage(&mut w, a[9], a[0], 2.0, 0.0);
         assert!(eaten == 0.0 && paid == 2.0 && close(w.sim(a[0]).coin, 1.7) && close(w.guilds[g].coffer, 0.3));
         assert!(close(w.stats.guilds.guild_dues, 0.6));
         // Someone who isn't in it pays none.
-        assert_eq!(wage(&mut w, a[9], a[7], 2.0), (0.0, 2.0));
+        assert_eq!(wage(&mut w, a[9], a[7], 2.0, 0.0), (0.0, 2.0));
         assert_eq!(w.sim(a[7]).coin, 2.0);
         // The larder is for the hungry, and the chest when that is empty.
         (w.sim_mut(a[1]).starvation, w.sim_mut(a[6]).starvation) = (0.5, 0.5);

@@ -50,6 +50,7 @@ use crate::trade;
 use crate::urban::{self, Tier};
 use crate::violence::{self, Cause, Grudge};
 use crate::world::{ChronicleKind, World, people, person};
+use crate::worth;
 use rand::Rng;
 use rand::seq::SliceRandom;
 use std::collections::BTreeMap;
@@ -587,15 +588,16 @@ fn visit(world: &mut World, adults: &[SimId], client: SimId, worker: SimId, hous
     let bound = world.sim(worker).bond.is_some();
     let paid = if let Some(h) = house {
         let keeper = world.houses[h].keeper;
-        let paid = crime::pay(world, client, keeper, FEE);
+        let Some(paid) = worth::pay(world, client, keeper, FEE) else { return };
         // Whoever is owned gets nothing for it but their keep.
         let share = if bound { 0.0 } else { 1.0 - CUT - GRASPING * (1.0 - world.sim(keeper).t(Trait::Generosity) / 100.0) };
-        let theirs = if share > 0.0 && keeper != worker { crime::pay(world, keeper, worker, share * paid) } else { 0.0 };
+        let theirs = if share > 0.0 && keeper != worker { worth::pay_off(world, keeper, worker, share * paid, None) } else { 0.0 };
         earned(world, h, paid - theirs);
         world.stats.vice.kept_by_houses += paid - theirs;
         paid
     } else {
-        crime::pay(world, client, worker, FEE)
+        let Some(paid) = worth::pay(world, client, worker, FEE) else { return };
+        paid
     };
     world.stats.vice.visits += 1;
     world.stats.vice.paid += paid;
@@ -1079,5 +1081,21 @@ mod tests {
         assert!(w.tabs.iter().all(|t| t.owed > 0.0 && t.keeper != t.debtor) && w.population().all(|x| x.beer >= 0.0));
         assert_eq!(s.vice.children, w.sims.iter().filter(|x| x.mother.is_some() && x.father.is_none()).count() as u32);
         assert_eq!(again.fingerprint(), w.fingerprint());
+    }
+
+    #[test]
+    fn nobody_sells_themselves_for_food_they_have_no_use_for() {
+        let visits = |store: f32, coin: f32| {
+            let (mut w, m) = world(6, 3);
+            (w.cfg.trade, w.cfg.guilds, w.cfg.free_prices) = (true, true, true);
+            (w.sim_mut(m[1]).store, w.sim_mut(m[1]).coin, w.sim_mut(m[2]).store) = (20.0, coin, store);
+            let had = food(&w);
+            visit(&mut w, &m, m[1], m[2], None);
+            assert!((food(&w) - had).abs() < 1e-3);
+            (w.stats.vice.visits, 20.0 - w.sim(m[1]).store, w.sim(m[2]).coin)
+        };
+        let (poor, some) = (visits(0.0, 0.0), visits(8.0, 0.0));
+        assert!(poor.0 == 1 && some.0 == 1 && some.1 > 1.1 * poor.1, "{poor:?} {some:?}");
+        assert_eq!((visits(400.0, 0.0), visits(400.0, 9.0)), ((0, 0.0, 0.0), (1, 0.0, FEE)));
     }
 }

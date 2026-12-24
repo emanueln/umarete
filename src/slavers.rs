@@ -32,6 +32,7 @@ use crate::trade;
 use crate::vice;
 use crate::violence::{self, Cause};
 use crate::world::{ChronicleKind, Tribe, World, people, person};
+use crate::worth;
 use rand::Rng;
 
 /// Monthly chance that those who could found a guild do, coin its master must have,
@@ -175,7 +176,7 @@ fn buy(world: &mut World, g: usize, a: usize) {
         let here: Vec<SimId> = world.bound.iter().copied().filter(|&id| world.sim(id).tribe == world.tribes[t].id).collect();
         for id in here {
             let Some(holder) = world.sim(id).bond.map(|b| b.holder) else { continue };
-            let price = WHOLESALE * bondage::price(world, id);
+            let price = WHOLESALE * bondage::fetches(world, id, holder) / if worth::on(world) { worth::going(world, holder).1 } else { 1.0 };
             let could = holder != master
                 && price <= world.guilds[g].coffer
                 && bondage::for_sale(world, id)
