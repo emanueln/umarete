@@ -6868,29 +6868,31 @@ Eleven and fourteen nobles had dues then, from 104 and 86 families. In the count
 
 A house was rich while one of its own ruled and had nothing the year after, since all a ruler had went with the seat. `privy` (`--no-privy`, needs `hierarchy`) tells the two apart. Nothing is drawn for it.
 
-- **The seat's.** The food in a ruler's store, and the coin that came to them since they sat down, stay behind when a reign ends. A ruler who lives keeps as much food as goes to those who still follow them. It waits for the next ruler, spoiling like anybody's, for a year at most (`WAITS`). Then people share it out, as they do at once if they give up having a ruler or move in with others. Conquerors take it.
-- **Their own.** Their granary, their herds and the coin they came with are theirs, and go to their kin. Of what the seat has beyond six months of food for its people, rulers put 2% by each month (`PUTS_BY`), more or less by how generous and loyal they are: half for themselves, half for whoever has least of their house, as grain, coin and beasts bought off others. Everybody else holds it against them, the hungry most (`SOURS`).
+- **The seat's.** The food in a ruler's store, and the coin that came to them since they sat down, stay behind when a reign ends. A ruler who lives keeps as much food as goes to those who still follow them. It waits for the next ruler, spoiling like anybody's, for a year at most (`WAITS`). Then people share it out, as they do at once if they give up having a ruler or move in with others. Conquerors take it. For as long as it waits it counts as food the people have put by, so a chiefdom with just enough doesn't fall apart over a succession. It goes to the seat before a dead ruler's creditors are paid (`life::handle_deaths`): they have only what was the ruler's own to go by.
+- **Their own.** Their granary, their herds and the coin they came with are theirs, and go to their kin. Of what the seat has beyond six months of food for its people, rulers put 2% by each month (`PUTS_BY`), more or less by how generous and loyal they are: half for themselves, half for whoever has least of their house, as grain, coin and beasts bought off others. Everybody else holds it against them, the hungry most (`SOURS`), and the more the more it comes to for each grown person: a tenth of a month's food is half as bad as it gets (`MINDED`). What rulers give themselves doesn't count as others providing for them.
 - **Thrown out.** A new ruler who is neither kin to the last nor chosen by custom takes up to three quarters of their grain and coin, by how ambitious and generous they are, and half that share from their house. A seat that passes on in peace costs nothing.
-- **A name lasts longer.** A ruler of common birth is only taken for a noble after five years in the seat, or with a noble's living. The head of a house gives up the name last: not while they have a quarter of a living or two years of food, and less readily the older the house (`HEAD`, `HEARD`).
+- **A name lasts longer.** A ruler of common birth is only taken for a noble after five years in the seat, or with a noble's living. Governors and captains of warbands need the living: with `manors` alone the post itself was enough. The head of a house gives up the name last: not while they have a quarter of a living or two years of food, and less readily the older the house (`HEAD`, `HEARD`).
 
-The same two larger worlds as above, off and on, added up. Food is in months for one person, and a house that is gone counts as having nothing. Income is what others brought in or grew for a house, averaged over the last two years:
+The same two larger worlds as above, off and on, added up. Food is in months for one person, and a house that is gone counts as having nothing: first the house in the middle, then the average, which is that of a few rich ones. Income is what others brought in or grew for a house, on average over the last two years, without what rulers gave themselves:
 
 | | off | on |
 |---|---|---|
-| Food of a house in its last year of rule | 4,559 | 9,825 |
-| 1, 5, 10 and 20 years later | 360, 521, 557, 599 | 477, 523, 879, 1,613 |
-| Income in its last year of rule | 222 | 709 |
-| 1, 5, 10 and 20 years later | 62, 48, 52, 40 | 240, 220, 171, 181 |
-| Houses still there 20 years later | 19 of 75 (25%) | 29 of 45 (64%) |
-| Houses founded; years half of them last | 165; 20 | 79; 31 |
-| Houses that never had the seat | 37 of 165 | 16 of 79 |
-| The same of those with four grown nobles at some time | 6 of 29 | 4 of 35 |
-| Grown nobles among the grown | 69 of 2,803 (2.5%) | 71 of 3,134 (2.3%) |
-| Nobles who don't farm | 56 of 69 (81%) | 60 of 71 (85%) |
+| Food of a house in its last year of rule, in the middle | 2,475 | 3,125 |
+| 1, 5, 10 and 20 years later | 0, 0, 0, 0 | 42, 23, 22, 0 |
+| Food in its last year of rule, average | 4,559 | 7,464 |
+| 1, 5, 10 and 20 years later | 360, 521, 557, 599 | 700, 1,284, 310, 987 |
+| Income in its last year of rule | 222 | 497 |
+| 1, 5, 10 and 20 years later | 62, 48, 52, 40 | 225, 241, 162, 145 |
+| Houses still there 20 years later | 19 of 75 (25%) | 42 of 57 (74%) |
+| Houses founded; years half of them last | 165; 20 | 84; 53 |
+| Houses that never had the seat | 37 of 165 | 7 of 84 |
+| The same of those with four grown nobles at some time | 6 of 29 | 4 of 38 |
+| Grown nobles among the grown | 69 of 2,803 (2.5%) | 81 of 3,308 (2.4%) |
+| Nobles who don't farm | 56 of 69 (81%) | 66 of 81 (81%) |
 
-So houses outlive their reigns and go on living off others, but losing the seat still takes nearly all the food they had. The averages are those of a few: the house in the middle had 70 food a year later (none without it) and 44 after twenty (2). Great houses that never ruled are no more common than before. Seizures were small, 2,100 food in 70 of them, for there is little in most granaries to take. Two worlds are few, and the later years rest on the fewest houses.
+So houses outlive their reigns and go on living off others, but losing the seat still takes nearly all the food they had, and the house in the middle has next to none from then on. Great houses that never ruled are no more common than before. Seizures were small, 4,600 food in 90 of them, for there is little in most granaries to take. Two worlds are few, and the later years rest on the fewest houses.
 
-In ten small worlds from the Stone Age there were 257 people after a century with it and 284 without, four with more and six with fewer. Single worlds differed by more than twice either way, so that is within what chance does.
+In ten small worlds from the Stone Age (seeds 1 to 10) there were 246 people after a century with it and 275 without, five with more and five with fewer. One went from 507 to 111 and another from 266 to 456, so that is within what chance does. No chiefdom fell apart in them with it and one did without, and peoples had no ruler in 10,027 months against 9,986, about 31% and 36% of the time.
 
 ## Performance
 

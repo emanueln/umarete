@@ -3695,7 +3695,7 @@ impl World {
             resting: self.land.resting.iter().flatten().map(|r| r.plots).sum(),
             roots: self.population().map(|s| ancestors::depth(self, s.tribe, s.camp)).sum::<f32>() / n.max(1) as f32,
             tribes: self.landed().count(),
-            food_store: self.sims.iter().filter(|s| s.alive).map(|s| s.store).sum(),
+            food_store: self.sims.iter().filter(|s| s.alive).map(|s| s.store).sum::<f32>() + self.vaults.values().map(|v| v.food).sum::<f32>(),
             policy: largest.map(|t| t.policy).unwrap_or(Policy::Merit),
             trait_means,
             founder_shares,

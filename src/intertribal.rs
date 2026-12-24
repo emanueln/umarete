@@ -2209,7 +2209,8 @@ fn welcome(world: &mut World, a: usize, b: usize) -> Option<SimId> {
 /// whoever spoke for them. What was theirs stays behind.
 pub(crate) fn move_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
     let (from, month) = (world.tribes[a].id, world.month);
-    if world.tribes[a].chief.take().is_some() {
+    let chief = world.tribes[a].chief.take();
+    if chief.is_some() {
         let since = world.tribes[a].chief_since;
         world.stats.reigns.push(month - since);
         if let Some(r) = world.reigns.iter_mut().rev().find(|r| r.0 == from) {
@@ -2219,6 +2220,9 @@ pub(crate) fn move_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
     mining::take_all(world, a, b, false);
     let members = std::mem::take(&mut world.tribes[a].members);
     // Before they are anybody's clients.
+    if let Some(chief) = chief {
+        crate::privy::leaves_to(world, from, &members, chief);
+    }
     crate::privy::share_out(world, from, &members);
     for &id in &members {
         let s = world.sim(id);

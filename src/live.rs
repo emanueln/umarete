@@ -170,10 +170,10 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let warriors: usize = bands.iter().map(|b| sworn(world, b)).sum();
     let warchief = t.chief.is_some_and(|c| bands.iter().any(|b| b.captain == c) && warbands::led_by(world, c).is_some());
     let kept = |trade| world.houses.iter().filter(|h| h.closed.is_none() && h.tribe == t.id && h.trade == trade).count();
-    // Its guilds, and the coin in its people's purses and in their chests.
+    // Its guilds, and the coin in its people's purses, in their chests and in an empty seat.
     let chests: Vec<f32> = shown_guilds(world).filter(|(_, g)| g.tribe == t.id).map(|(_, g)| g.coffer).collect();
     let purses = people.iter().filter(|_| guilds::on(world)).fold(0.0, |sum, s| sum + s.coin);
-    let (houses, coin) = (chests.len(), chests.iter().fold(purses, |sum, c| sum + c));
+    let (houses, coin) = (chests.len(), chests.iter().fold(purses, |sum, c| sum + c) + if guilds::on(world) { crate::privy::waiting(world, t.id).coin } else { 0.0 });
     // Those owned, those working something off, and the women kept as concubines.
     let held = |f: &dyn Fn(&Sim) -> bool| people.iter().filter(|s| world.cfg.bondage && f(s)).count();
     let slaves = held(&bondage::is_slave);

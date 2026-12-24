@@ -448,14 +448,15 @@ pub fn loot(world: &mut World, victims: &[SimId], leader: SimId, party: &[SimId]
     world.stats.guilds.coin_looted += taken;
 }
 
-/// All the coin there is, in purses and chests, and how many tribes use it.
+/// All the coin there is, in purses, chests and empty seats, and how many tribes use it.
 pub fn money(world: &World) -> (f32, u32) {
     if !on(world) {
         return (0.0, 0);
     }
     let purses: f32 = world.population().map(|s| s.coin).sum();
     let chests: f32 = world.guilds.iter().filter(|g| g.ended.is_none()).map(|g| g.coffer).sum();
-    (purses + chests, world.tribes.iter().filter(|t| tribe_has_coinage(world, t)).count() as u32)
+    let seats: f32 = world.vaults.values().map(|v| v.coin).sum();
+    (purses + chests + seats, world.tribes.iter().filter(|t| tribe_has_coinage(world, t)).count() as u32)
 }
 
 // ---- Who belongs to what ----
