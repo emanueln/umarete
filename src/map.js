@@ -36,8 +36,8 @@ const FAINT=.65;
 /* Villagers and foragers know whose ground they are on, but nobody walks its bounds: their land has no line round it until the age of copper. */
 const unbounded=t=>t.era==='Stone Age'||t.era==='Neolithic';
 /* What a polity is called in its current age, singular and plural. */
-const BY_ERA=[['band','bands'],['tribe','tribes'],['chiefdom','chiefdoms'],['realm','realms'],['state','states']];
-const polityNoun=t=>t?.polity||BY_ERA[t?.era_id]??['people','peoples'];
+const BY_ERA=[['band','bands'],['tribe','tribes'],['people','peoples'],['realm','realms'],['state','states']];
+const polityNoun=t=>t?.polity??BY_ERA[t?.era_id]??['people','peoples'];
 /* Colours for faiths and tongues, told apart from the peoples' by being laid on as washes. */
 const WASHES=['#c0392b','#2f6fa8','#d19a1f','#3d8b57','#7d4b9a','#c96a2b','#2a8f92','#a8527c','#6f7f2a','#5a5fae','#8a5a34','#4d7f9e'];
 

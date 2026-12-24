@@ -116,7 +116,7 @@ fn camps(world: &World, tribe: &Tribe) -> String {
 pub(crate) fn polity_noun(world: &World, t: &Tribe) -> (&'static str, &'static str) {
     let era = if world.cfg.tech_eras { t.era } else { Era::Neolithic };
     let regime = (world.cfg.statecraft && t.state.regime != statecraft::Regime::Chiefs).then_some(t.state.regime);
-    if era == Era::Iron && world.tribes.iter().any(|o| !o.members.is_empty() && o.pays_to.is_some_and(|p| p.to == t.id)) {
+    if era == Era::Iron && t.pays_to.is_none() && world.tribes.iter().any(|o| !o.members.is_empty() && o.pays_to.is_some_and(|p| p.to == t.id)) {
         return ("empire", "empires");
     }
     if era == Era::Copper && regime.is_none() && !t.chiefdom {
@@ -1492,13 +1492,18 @@ mod tests {
         assert!(tribe(&w, &w.tribes[0]).contains("\"era_id\":3,\"polity\":[\"temple-state\",\"temple-states\"],"));
         w.tribes[0].state.regime = statecraft::Regime::Kingship;
         assert!(tribe(&w, &w.tribes[0]).contains("\"era_id\":3,\"polity\":[\"kingdom\",\"kingdoms\"],"));
-        // Iron Age: state without regime, empire when holding a tributary.
+        // Iron Age: state without regime, empire when holding a tributary and paying none.
         w.tribes[0].era = Era::Iron;
         w.tribes[0].state.regime = statecraft::Regime::Chiefs;
         assert!(tribe(&w, &w.tribes[0]).contains("\"era_id\":4,\"polity\":[\"state\",\"states\"],"));
         let overlord = w.tribes[0].id;
+        let other = w.tribes[1].id;
         w.tribes[1].pays_to = Some(Bond { to: overlord, since: 0, paid: 0.0 });
         assert!(tribe(&w, &w.tribes[0]).contains("\"era_id\":4,\"polity\":[\"empire\",\"empires\"],"));
+        // A tributary that also holds a tributary of its own is not an empire.
+        w.tribes[0].pays_to = Some(Bond { to: other, since: 0, paid: 0.0 });
+        assert!(tribe(&w, &w.tribes[0]).contains("\"era_id\":4,\"polity\":[\"state\",\"states\"],"));
+        w.tribes[0].pays_to = None;
         // With tech_eras off, era_id is null and polity falls back to tribe.
         w.cfg.tech_eras = false;
         assert!(tribe(&w, &w.tribes[0]).contains("\"era_id\":null,\"polity\":[\"tribe\",\"tribes\"],"));
