@@ -1222,7 +1222,9 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
     // Everything chronicled from here on is folded into the battle.
     let mark = world.chronicle.len();
     let zeal = (belief::zeal(world, a, b), belief::zeal(world, b, a));
-    world.stats.pantheon.holy_wars += belief::zealous(world, a, b) as u32;
+    let holy = belief::zealous(world, a, b);
+    world.stats.pantheon.holy_wars += holy as u32;
+    let sworn = if holy { format!(". It was a holy war to the {attackers}, for {}", pantheon::told_by(world, &world.tribes[a], world.tribes[a].faith)) } else { String::new() };
     let [ours, theirs] = rode_down(world, (&party, &defenders), herds::ground(world, battlefield));
     let far = !world.neighbouring_tribes(&world.tribes[a].cells, my_id).contains(&their_id);
     world.stats.nobility.far_raids += (world.cfg.horses && far) as u32;
@@ -1235,7 +1237,7 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
     let beside = beside + if won { &ours } else { &theirs };
     pantheon::fought(world, asked.0, &own, won);
     pantheon::fought(world, asked.1, &defenders, !won);
-    let beside = if engines < 1.0 { arms::at_the_wall(world, won).to_string() + &beside } else { beside };
+    let beside = if engines < 1.0 { arms::at_the_wall(world, won).to_string() + &beside } else { beside } + &sworn;
     mercenaries::served(world, &hired, won);
     mercenaries::served(world, &paid_to_defend, !won);
     let party = own;
@@ -1353,11 +1355,11 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
                     1 => text + ", and took a captive",
                     n => text + &format!(", and took {n} captives"),
                 };
-                world.chronicle_battle(mark, ChronicleKind::War, 1, my_id, text + &beside, fought);
+                world.chronicle_battle(mark, ChronicleKind::War, 1 + holy as u8, my_id, text + &beside, fought);
                 outcasts::settle(world, a);
             } else if !won {
                 let text = format!("{led} led the {attackers} against the {attacked} for land and lost");
-                world.chronicle_battle(mark, ChronicleKind::War, 1, my_id, text + &beside, fought);
+                world.chronicle_battle(mark, ChronicleKind::War, 1 + holy as u8, my_id, text + &beside, fought);
             }
         }
         Attack::Conquest => {
