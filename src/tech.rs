@@ -674,8 +674,8 @@ impl Tech {
             Tech::Cordage | Tech::SpearThrower | Tech::Bow | Tech::Nets | Tech::Fire | Tech::Smoking | Tech::Herbalism | Tech::Clothing | Tech::GrindingStone | Tech::Boats => Era::Stone,
             Tech::Cultivation | Tech::Granary | Tech::Husbandry | Tech::Pottery | Tech::Fortification | Tech::Shield | Tech::Armor | Tech::Saltmaking | Tech::Brewing | Tech::Dairying | Tech::Weaving => Era::Neolithic,
             Tech::Copperworking | Tech::Wheel | Tech::Plow | Tech::Irrigation | Tech::Masonry | Tech::Sanitation | Tech::Horsemanship | Tech::Writing | Tech::Sailing | Tech::Kilns | Tech::Weights => Era::Copper,
-            Tech::BronzeWeapon | Tech::Calendar | Tech::Physic | Tech::Chariotry | Tech::Coinage | Tech::CropRotation | Tech::Dyeing | Tech::Shipbuilding | Tech::WrittenLaw | Tech::CompositeBow | Tech::BronzeArmor => Era::Bronze,
-            Tech::Ironworking | Tech::WaterMill | Tech::Steelworking | Tech::HeavyPlow | Tech::Alphabet | Tech::Bureaucracy | Tech::PavedRoads | Tech::Aqueducts | Tech::Cavalry | Tech::Siegecraft => Era::Iron,
+            Tech::BronzeWeapon | Tech::Calendar | Tech::Physic | Tech::Chariotry | Tech::CropRotation | Tech::Dyeing | Tech::Shipbuilding | Tech::WrittenLaw | Tech::CompositeBow | Tech::BronzeArmor => Era::Bronze,
+            Tech::Ironworking | Tech::WaterMill | Tech::Steelworking | Tech::HeavyPlow | Tech::Alphabet | Tech::Bureaucracy | Tech::PavedRoads | Tech::Aqueducts | Tech::Cavalry | Tech::Siegecraft | Tech::Coinage => Era::Iron,
         }
     }
 
@@ -1442,14 +1442,18 @@ fn ponder_advanced(world: &mut World, id: SimId, inv: f64, mind: f64) {
 }
 
 /// How much sooner than any other technique people of the active tribe would work
-/// out coins: not at all without a market, and the sooner the more they have,
-/// where there are letters to vouch for them, and smiths to cast them.
+/// out coins: not at all without a market, or before they have iron where there are
+/// ages, and the sooner the more markets they have, where there are letters to vouch
+/// for them, and smiths to cast them.
 pub(crate) fn use_for_coins(world: &World, members: &[SimId]) -> f64 {
     let markets = if guilds::on(world) { trade::markets_of(world, &world.tribe) } else { 0 };
     if markets == 0 {
         return 0.0;
     }
     let known = members.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult()).fold(0, |k, s| k | s.knows);
+    if eras::before_iron(world, known) {
+        return 0.0;
+    }
     let letters = if knows(known, Tech::Writing) { COINS_WITH_LETTERS } else { 1.0 };
     let metal = if [Tech::BronzeWeapon, Tech::Ironworking, Tech::Copperworking].iter().any(|&t| knows(known, t)) { COINS_WITH_METAL } else { 1.0 };
     markets as f64 * letters * metal * mining::coin_metal(world) * civic::by_weight(world)

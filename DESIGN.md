@@ -2122,7 +2122,7 @@ from the land itself.
 | ironworking | bronze weapon, controlled fire | Learned craft. Iron weapons, heavy war gear (5.0 months free time, 1.9 food): +75% combat power while held, by anyone. Those who know it craft and do heavy work 25% faster; with one grown ironworker in the tribe every household can clear 3 new plots a year instead of 2. With mining on, unless `--no-steel`, the weapons are cheaper but worse than bronze (see Iron and steel) |
 | boats | | Crosses straits of 1 or 2 parcels once enough of the tribe knows it, and goes faster along rivers. Worked out only on a coast (3x as likely) or by a river (see Terrain, hex map and rivers) |
 | water mill | wheel, grinding stone | Advanced, not a learned craft; 1.5x as likely to be worked out by someone camped on a river. A mill built on a riverbank saves field labour and adds grain (see Terrain, hex map and rivers) |
-| coinage | | Coins to pay with. Worked out only in a tribe with a market, sooner with writing, metalwork and silver or copper in hand (see Coinage, guilds and merchant houses) |
+| coinage | | Coins to pay with. Worked out only in a tribe with a market and, where there are ages, with iron, sooner with writing, metalwork and silver or copper in hand (see Coinage, guilds and merchant houses) |
 | brewing | cultivation, pottery | Beer from grain to spare, for taverns, feasts and trade (see Beer, taverns and credit). Worked out only by those with grain, soon after they have pots |
 | dairying | animal husbandry | The household makes cheese of its milk (see Better farming). Worked out only by those with animals and granaries or pots |
 | crop rotation | cultivation | The household changes crops and plants orchards (see Better farming). Worked out only by those with fields where someone knows irrigation or keeps a calendar, the sooner the more worn their soil |
@@ -2354,12 +2354,12 @@ Every technique belongs to an age (`eras.rs`), and builds on nothing from a late
 | **Stone** | | cordage, spear-thrower, bow, nets, grinding stone, smoking and drying, herbal medicine, sewn clothing, controlled fire, boats |
 | **Neolithic** | cultivation or animal husbandry | those, granaries, pottery, brewing, dairying, weaving, saltmaking, fortifications, shield, armor |
 | **Copper** | copperworking | that, horsemanship, wheel, irrigation, plow, masonry, sanitation, writing, sailing |
-| **Bronze** | bronze weapon | that, chariotry, coinage, calendar, physic, crop rotation, dyeing, shipbuilding |
-| **Iron** | ironworking | that, steelworking, water mill, heavy plow |
+| **Bronze** | bronze weapon | that, chariotry, calendar, physic, crop rotation, dyeing, shipbuilding |
+| **Iron** | ironworking | that, coinage, steelworking, water mill, heavy plow |
 
 Nobody works out anything of an age before their people know half of the one before it.
 From there it comes the more easily the more of it they have: at half at a twentieth of
-the usual chance, and from 90% on unhindered. What counts is what the grown-ups of a
+the usual chance, and from 80% on unhindered. What counts is what the grown-ups of a
 people know **between them**, and only what they could know: a people far from any water
 isn't held back for want of boats, nor a world without war for want of shields. Outcasts
 are held to the same.
@@ -2369,13 +2369,36 @@ needs a quarter of the age before to make anything of it, so bronze doesn't spre
 hunters. Whoever moves in brings along what they know, and a people is not of the Iron
 Age for having taken in a smith.
 
-How easy each technique is (above) is also multiplied by a pace of its own, from 0.02 for the
-bronze weapon to 20 for cultivation, for each age to last some centuries. Without ages
-the first bronze came in year 29 on average, iron in year 83, and pottery only in 362;
-worlds that began without farmers had iron before fields. With them, in worlds that
-begin with four farming peoples, copper comes in about year 250, bronze between 350 and 650 and iron
-between 700 and 900. Where everybody begins as a hunter, half the worlds have fields within 600 years and the
-others don't, and no metal comes before them.
+How easy each technique is (above) is also multiplied by a pace of its own, from 0.0007 for the
+bronze weapon to 20 for cultivation. The aim is for history to run at about five times the pace it did:
+800 to 1,000 years from the first fields to copper, 300 more to bronze, 350 to 400 to iron, and
+coins and steel 100 to 200 years after that. Most of what an age has to offer comes fairly
+soon, and the metal the next one is known by takes the longest. **Coinage** is of the Iron Age
+and waits until a people knows iron; it used to come in the Bronze Age, before there was any.
+
+What someone works out also goes by the **size of the map**: 300 / `--capacity` times as much,
+so half as much where there is room for twice as many people. Otherwise a wider map, with more
+people to think of something, would run through the ages faster. It goes by what the map can feed and
+not by how many live there, so a people that grows still gets ahead, and one struck by a
+plague falls behind.
+
+Since the land fills up as it did (see How full the land gets), three worlds of full size
+(`--grid 12 --across 64 --capacity 300`) had taken only 360, 444 and 743 years from the first fields to
+iron, with coins before it. Now, with four farming peoples from the start:
+
+| Seed | Fields to copper | Copper to bronze | Bronze to iron | Fields to iron | Iron to coins | Iron to steel |
+|---|---|---|---|---|---|---|
+| 1 | 562 | 21 | 375 | 958 | 127 | 113 |
+| 2 | 477 | 307 | none in 916 | over 1,700 | | |
+| 3 | 187 | 601 | 84 | 872 | none in 61 | 61 |
+
+Each metal waits for one person to think of it, so luck and the lie of the ore make one world
+several times as fast as another. Copper in seed 3 and bronze in seed 1 came far sooner than was likely.
+Where everybody begins as a hunter, the first fields came between year 425 and 1774, in runs of two seeds
+made while the paces were being set.
+
+Without ages the first bronze came in year 29 on average, iron in year 83, and pottery only in 362;
+worlds that began without farmers had iron before fields.
 
 A people lives in the latest age it knows the mark of and has a quarter of the one before.
 If its last smith dies it falls back. The annals tell when a people enters an age for the first time,
@@ -4541,7 +4564,9 @@ or lower (that much in reserve). The monthly chance is the chance of tinkering,
 times `9e-6 × (2 × mind)²` (mind is the mean of inventiveness and intelligence,
 ease 1.0), times the tribe's number of market camps, times 2.5 if one of its
 adults can write and 1.5 if one knows copperworking, bronze weapons or
-ironworking, times 3 if the tribe holds silver or 2 if only copper. It takes up
+ironworking, times 3 if the tribe holds silver or 2 if only copper. Where there are
+ages it belongs to the Iron Age, as in Lydia: nobody thinks of it before one of the
+tribe's adults knows ironworking (see Ages). It takes up
 the month (0.15 food of tinkering) only if something comes of it. After that it
 spreads like any ordinary technique. A tribe **uses coin** once one of its adults
 knows it.
