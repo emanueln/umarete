@@ -132,6 +132,8 @@ const YEARS: usize = 10;
 const ENOUGH: f32 = 20.0;
 const MOSTLY: f32 = 0.5;
 const STILL: f32 = 0.4;
+/// Years in a row that it has to look like that before anyone would say that their ways have changed.
+const SETTLED: u32 = 5;
 /// Purses that the live view shows for each people.
 const SHOWN: usize = 6;
 
@@ -276,6 +278,8 @@ struct Book {
     /// By year, the latest last: worth taken by those with a use for a thing and by others, and how many payments.
     years: Vec<([[f32; 2]; KINDS], f32)>,
     pays: Option<(Kind, u32)>,
+    /// What it looks as if they pay in instead, and for how many years running.
+    turning: (Option<Kind>, u32),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1538,8 +1542,15 @@ fn reckon(world: &mut World) {
         book.years.remove(0);
     }
     if now == before.map(|b| b.0) {
+        book.turning = (None, 0);
         return;
     }
+    let years = if book.turning.0 == now { book.turning.1 + 1 } else { 1 };
+    book.turning = (now, years);
+    if years < SETTLED {
+        return;
+    }
+    book.turning = (None, 0);
     book.pays = now.map(|k| (k, month));
     let first = now.is_some_and(|k| world.stats.money.came[k as usize] == 0);
     let who = people(tribe);
@@ -1980,17 +1991,38 @@ pub(crate) mod tests {
         };
         let (mut w, _) = world();
         w.activate(0);
-        let mut told = |y| {
+        let mut once = |y| {
             w.money.books.entry(w.tribe.id).or_default().years = vec![y];
             reckon(&mut w);
             w.money.books[&w.tribe.id].pays.map(|p| p.0)
         };
+        let mut told = |y: ([[f32; 2]; KINDS], f32)| (0..SETTLED).map(|_| once(y)).last().unwrap();
         assert_eq!(told(year(0.0, 3.0, 5.0)), None, "too little to tell");
         assert_eq!(told(year(3.0, 1.0, 50.0)), None, "they only wanted it for themselves");
         assert_eq!(told(year(0.0, 3.0, 50.0)), Some(Kind::Silver));
         assert_eq!(told(year(0.0, 0.8, 50.0)), Some(Kind::Silver), "nor does it stop at once");
         assert_eq!(told(year(0.0, 0.2, 50.0)), None);
         assert_eq!((w.stats.money.came[Kind::Silver as usize], w.stats.money.went), (1, 1));
+    }
+
+    #[test]
+    fn a_few_odd_years_do_not_change_what_a_people_pays_in() {
+        let (mut w, _) = world();
+        w.activate(0);
+        let mut year = |kind: Kind| {
+            let mut y: ([[f32; 2]; KINDS], f32) = ([[0.0; 2]; KINDS], 50.0);
+            y.0[kind as usize][1] = 3.0;
+            w.money.books.entry(w.tribe.id).or_default().years = vec![y];
+            reckon(&mut w);
+            w.money.books[&w.tribe.id].pays.map(|p| p.0)
+        };
+        assert!((1..SETTLED).all(|_| year(Kind::Tin).is_none()));
+        assert_eq!(year(Kind::Tin), Some(Kind::Tin));
+        // Coin comes and goes for years without anyone saying that they pay in it.
+        assert!((0..20).all(|k| year(if k % 4 == 3 { Kind::Tin } else { Kind::Coin }) == Some(Kind::Tin)));
+        assert!((1..SETTLED).all(|_| year(Kind::Coin) == Some(Kind::Tin)));
+        assert_eq!(year(Kind::Coin), Some(Kind::Coin));
+        assert_eq!(w.stats.money.came.iter().sum::<u32>(), 2);
     }
 
     #[test]

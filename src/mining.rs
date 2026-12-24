@@ -1049,7 +1049,7 @@ pub(crate) fn work(world: &mut World, m: usize, crew: &[(SimId, bool)], masons: 
         world.land.mines[m].opened = Some(month);
         let first = world.stats.mining.opened[k] == 0;
         world.stats.mining.opened[k] += 1;
-        let text = if rock { format!("The {} opened a {} mine", people(tribe), kind.name()) } else { format!("The {} began working the salt pans", people(tribe)) };
+        let text = if rock { format!("The {} opened {} {} mine", people(tribe), if kind == Deposit::Iron { "an" } else { "a" }, kind.name()) } else { format!("The {} began working the salt pans", people(tribe)) };
         world.chronicle(ChronicleKind::Discovery, 1 + first as u8, tribe, text);
     }
     // With good picks an hour in the rock is worth more. A salt pan takes a rake.

@@ -677,7 +677,7 @@ fn leave(world: &mut World, head: SimId, foe: SimId, party: &[SimId]) -> bool {
     // Followings of followings come along; not if that brings the enemy too.
     let with_foe = f.pos_of(foe).is_none_or(|x| leaders.iter().any(|&l| l == x || f.is_below(x, l)));
     let (going, staying) = social::split_adult_counts(world, &f, &leaders);
-    let goes = !with_foe && going >= MIN_BAND && staying >= MIN_BAND;
+    let goes = !with_foe && going >= MIN_BAND && staying >= MIN_BAND && crate::realms::would_leave(world, &f, &leaders);
     if goes {
         social::split(world, &f, &leaders);
     }
