@@ -296,6 +296,10 @@ cargo run --release -- --no-many-gods
 # No god is for anything in particular, and each people starts with a single one instead of a pantheon (it needs belief and many gods)
 cargo run --release -- --no-pantheons
 
+# Foragers hire servants, form craft guilds and gather gangs as readily as townspeople: none of the three
+# then needs a lasting house, stores that keep or a busy settlement
+cargo run --release -- --no-settled-trades
+
 # No priests who come over the sea with the god of their land and stay to preach it (they need the world beyond the sea, belief and many gods)
 cargo run --release -- --no-foreign-priests
 

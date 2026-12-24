@@ -6482,6 +6482,46 @@ tells of the first backing and the first paid raid, and then of each kind of thi
 most once in twenty years for a people, cheats apart. `--no-risk-capital` turns it all
 off, leaving fingerprints, reports and CSV as they were without it.
 
+## Settled trades
+
+Bands of a few dozen foragers under tents were hiring hundreds of servants and running
+a score of gangs. `Config::settled_trades` (`src/settled.rs`, `--no-settled-trades`)
+ties each to what makes it possible. No age is asked about, nothing is forbidden and
+nothing is drawn.
+
+- **A servant** needs a lasting house: a roof, in a village or town, or of timber or
+  better. Hiring also needs a surplus that keeps to cover a year of wages for everyone
+  served: grain, coin, the meat of one's herd and what would be left of the store after
+  a year of rotting. Slaves are taken indoors only where there is such a house, and go
+  back to the fields, still owned, where there isn't. Servants already hired stay
+  until unpaid or let go.
+- **A craft guild** takes three who live by their craft (smiths, or crafting is their
+  best skill) in a village on a trodden way (`MARKET_ROAD`) or a town. One that has
+  lost the place, or has fewer than two such members, for 24 months running is
+  disbanded.
+- **A gang** takes three followers instead of two, a busy place as above, and three
+  people there with four months of food put by that keeps. It holds for the gangs
+  bosses gather to steal, guard, collect debts and kill. Crews of thieves, outcasts,
+  bandits, pirates and murderers for hire on their own account go on as before.
+
+Merchant houses, orders and slavers are unchanged: they need coin, letters or a market.
+
+Measured on `--grid 6 --across 32 --capacity 75 --tribes 3`, before → after. Foragers
+(150 years, seeds 1–4) and farmers (`--farming-tribes 2`, 400 years, seeds 1–3):
+
+| | foragers | farmers |
+|---|---|---|
+| servants hired | 246, 192, 154, 199 → 25, 0, 17, 11 | 6433, 4930, 5281 → 5229, 7749, 5383 |
+| servants at the last year's end | 12, 5, 0, 4 → 0, 0, 0, 0 | 30, 12, 44 → 75, 30, 60 |
+| servants, mean of year ends | 5.6, 4.7, 3.3, 4.4 → 0.7, 0, 0.6, 0.3 | 28, 20, 25 → 25, 35, 29 |
+| craft guilds formed | 2, 5, 0, 4 → 0, 0, 0, 0 | 92, 94, 70 → 67, 91, 62 |
+| craft guilds, mean of year ends | 0.3, 0.3, 0, 0.3 → 0 | 7.3, 5.9, 6.7 → 3.7, 5.3, 2.5 |
+| gangs | 24, 10, 17, 8 → 1, 0, 0, 0 | 67, 20, 73 → 28, 40, 40 |
+| population at the end | 63, 74, 86, 56 → 81, 75, 84, 34 | 786, 776, 749 → 1459, 650, 1165 |
+
+Farmers keep all three, with fewer guilds standing at once (by 10–60%). Populations
+move both ways from seed to seed; so few seeds don't say which way on the whole.
+
 ## Chronicle
 
 The chronicle and the live view are one page with two tabs, **Map** and **Chronicle**.

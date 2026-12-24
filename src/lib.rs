@@ -90,6 +90,7 @@ pub mod rest;
 pub mod roles;
 pub mod ships;
 pub mod servants;
+pub mod settled;
 pub mod sieges;
 pub mod sim;
 pub mod skills;
