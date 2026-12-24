@@ -109,12 +109,22 @@ pub fn renown(sim: &Sim) -> f32 {
 /// How readily the active tribe's members turn out for each other: 0.5x to
 /// 1.5x, from the tribe's cohesion.
 pub fn solidarity(world: &World) -> f32 {
-    0.5 + world.tribe.cohesion
+    solidarity_in(&world.tribe)
+}
+
+/// The same for any tribe.
+pub(crate) fn solidarity_in(tribe: &Tribe) -> f32 {
+    0.5 + tribe.cohesion
 }
 
 /// Chance a relative joins a fight on a sim's side.
 pub fn kin_join_chance(world: &World, relative: &Sim) -> f32 {
-    (relative.t(Trait::Loyalty) / 100.0 * (0.25 + 0.75 * kin_bias(relative)) * solidarity(world)).min(1.0)
+    kin_join_chance_at(relative, solidarity(world))
+}
+
+/// The same where people turn out for each other that readily.
+pub(crate) fn kin_join_chance_at(relative: &Sim, solidarity: f32) -> f32 {
+    (relative.t(Trait::Loyalty) / 100.0 * (0.25 + 0.75 * kin_bias(relative)) * solidarity).min(1.0)
 }
 
 /// What a sim can be expected to add in a fight: their combat power, as far

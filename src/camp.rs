@@ -305,6 +305,12 @@ pub(crate) fn leader_anytime(world: &World, id: SimId) -> SimId {
     if world.cfg.camps && world.between_months() { furthest_up(world, id, usize::MAX) } else { leader_of(world, id) }
 }
 
+/// The same where between tribes' months people only know who feeds them with `Config::belonging`,
+/// and otherwise live on their own then.
+pub(crate) fn leader_kept(world: &World, id: SimId) -> SimId {
+    if world.cfg.belonging { leader_anytime(world, id) } else { leader_of(world, id) }
+}
+
 /// The same, going up no more than `most` patrons.
 fn furthest_up(world: &World, id: SimId, most: usize) -> SimId {
     let mut top = id;

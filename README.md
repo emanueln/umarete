@@ -279,6 +279,9 @@ cargo run --release -- --no-offmap
 # Nobody has baths, arenas, forums or great temples built for their town: no games and no pilgrims
 cargo run --release -- --no-public-works
 
+# Abroad and when they fall ill, people are on their own: nobody knows who feeds them or goes by their own people's ways
+cargo run --release -- --no-belonging
+
 # No foreign warbands in the pay of chiefs
 cargo run --release -- --no-companies
 

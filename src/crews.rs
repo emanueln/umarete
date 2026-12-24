@@ -396,7 +396,7 @@ fn prowl(world: &mut World, t: usize) {
     for id in world.tribe_population(&world.tribes[t]).map(|s| s.id).collect::<Vec<_>>() {
         left = crime::eat_one(world, id, left);
     }
-    let keeper = camp::leader_of(world, party[0]);
+    let keeper = camp::leader_kept(world, party[0]);
     world.sim_mut(keeper).store += left;
     for &id in &party {
         world.sim_mut(id).thefts += 1;
@@ -550,6 +550,32 @@ mod tests {
         upkeep(&mut w);
         assert!(w.crews[0].ended.is_some());
         assert!(m.iter().all(|&id| !w.sim(id).alive || w.sim(id).crew.is_none()));
+    }
+
+    #[test]
+    fn what_a_party_brings_home_goes_to_whoever_feeds_them() {
+        let put_by = |belonging: bool| {
+            (0..200).find_map(|seed| {
+                let (mut w, m) = world(10, seed);
+                w.cfg.belonging = belonging;
+                w.activate(0);
+                let id = w.next_tribe_id;
+                w.next_tribe_id += 1;
+                let mut band = Tribe::new(id, w.tribes[0].election);
+                band.outcast = Some(crate::outcasts::Outcast { from: w.tribes[0].id, judge: None });
+                band.members = m[7..].to_vec();
+                w.tribes[0].members.retain(|x| !m[7..].contains(x));
+                w.tribes.push(band);
+                for &x in &m[7..] {
+                    (w.sim_mut(x).camp, w.sim_mut(x).starvation, w.sim_mut(x).store) = (2, 1.0, 0.0);
+                }
+                w.sim_mut(m[7]).patron = Some(m[8]);
+                w.sim_mut(m[0]).store = 20.0;
+                prowl(&mut w, 1);
+                (w.sim(m[0]).store < 20.0).then(|| [w.sim(m[7]).store, w.sim(m[8]).store])
+            })
+        };
+        assert_eq!((put_by(true), put_by(false)), (Some([0.0, 3.0]), Some([3.0, 0.0])));
     }
 
     #[test]

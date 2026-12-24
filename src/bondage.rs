@@ -989,7 +989,7 @@ pub(crate) fn going_rate(world: &World, id: SimId) -> f32 {
 pub(crate) fn in_need(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
     // Followers' food is in the store of whoever leads them.
-    let own = camp::leader_of(world, id) == id;
+    let own = camp::leader_kept(world, id) == id;
     s.debt >= SHORT || s.starvation > 0.0 || own && s.store + s.grain < SHORT
 }
 
@@ -1082,7 +1082,7 @@ pub(crate) fn settle_price(world: &mut World, buyer: SimId, seller: SimId, price
     let coin = guilds::pay_coin(world, buyer, seller, price, has);
     let food = price - coin;
     world.sim_mut(buyer).store -= food;
-    if camp::leader_of(world, seller) == seller {
+    if camp::leader_kept(world, seller) == seller {
         world.sim_mut(seller).store += food;
     } else {
         farm::add_grain(world.sim_mut(seller), food, farm::WILD_SEED);
@@ -2630,6 +2630,22 @@ mod tests {
         assert!(for_sale(&w, m[1]));
         bind(&mut w, m[2], m[0], Kind::Debt, 3.0);
         assert!(!for_sale(&w, m[2]), "a debtor isn't owned");
+    }
+
+    #[test]
+    fn a_follower_who_sells_abroad_lives_off_their_patrons_store_there_too() {
+        for belonging in [true, false] {
+            let (mut w, a, b) = neighbours(20);
+            (w.cfg.camps, w.cfg.belonging) = (true, belonging);
+            for &id in &a[..2] {
+                (w.sim_mut(id).camp, w.sim_mut(id).store, w.sim_mut(id).grain, w.sim_mut(id).debt) = (0, 0.0, 0.0, 0.0);
+            }
+            w.sim_mut(a[0]).patron = Some(a[1]);
+            assert_eq!(in_need(&w, a[0]), !belonging, "an empty store of one's own says nothing");
+            w.sim_mut(b[0]).store = 20.0;
+            settle_price(&mut w, b[0], a[0], 6.0);
+            assert_eq!([w.sim(a[0]).store, w.sim(a[0]).grain], if belonging { [0.0, 6.0] } else { [6.0, 0.0] });
+        }
     }
 
     #[test]

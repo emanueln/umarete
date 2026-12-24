@@ -334,6 +334,7 @@ fn urge(world: &World, id: SimId, target: SimId, weight: f32) -> f32 {
 /// both sides stays out of it.
 fn side(world: &mut World, leader: SimId, foe: SimId, from: &[SimId]) -> Vec<SimId> {
     let mut joined = Vec::new();
+    let solidarity = social::solidarity_in(world.own_people(leader));
     for &x in from {
         let (s, l) = (world.sim(x), world.sim(leader));
         if x == leader || x == foe || !s.alive || s.sits_out || social::close_kin(s, world.sim(foe)) {
@@ -344,12 +345,18 @@ fn side(world: &mut World, leader: SimId, foe: SimId, from: &[SimId]) -> Vec<Sim
         if !(kin || client) || !camp::within_reach(world, leader, x) {
             continue;
         }
-        let chance = if kin { social::kin_join_chance(world, s) } else { 0.5 * s.t(Trait::Loyalty) / 100.0 * social::solidarity(world) };
+        let chance = if kin { social::kin_join_chance_at(s, solidarity) } else { 0.5 * s.t(Trait::Loyalty) / 100.0 * solidarity };
         if world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
             joined.push(x);
         }
     }
     joined
+}
+
+/// What those who came along add to someone's roll, as far as the custom of their people lets them fight.
+fn backing(world: &World, leader: SimId, side: &[SimId]) -> f32 {
+    let division = world.own_people(leader).customs[culture::DIVISION];
+    side.iter().map(|&a| social::fighting_power(world, world.sim(a), division)).sum::<f32>() / politics::POWER_PER_ROLL_BONUS
 }
 
 /// Someone goes for another: alone, or once too many have died of that, with their kin
@@ -369,11 +376,7 @@ pub(crate) fn attack(world: &mut World, id: SimId, target: SimId, grudge: Grudge
     world.sim_mut(id).attacks += 1;
     let current = vengeance.then(|| take_up(world, id, target, grudge));
     let (with, against) = if vengeance { (side(world, id, target, ours), side(world, target, id, theirs)) } else { (vec![], vec![]) };
-    let division = world.tribe.customs[culture::DIVISION];
-    let bonus = |x: &[SimId]| {
-        x.iter().map(|&a| social::fighting_power(world, world.sim(a), division)).sum::<f32>() / politics::POWER_PER_ROLL_BONUS
-    };
-    let (own, other) = (bonus(&with), bonus(&against));
+    let (own, other) = (backing(world, id, &with), backing(world, target, &against));
     let held = combat::duel_with_backing(&world.sims[target as usize], other, &world.sims[id as usize], own, &mut world.rng);
     let (winner, loser, beaten) = if held { (target, id, with) } else { (id, target, against) };
     let killed = world.rng.gen_bool(if vengeance { TO_KILL } else { TO_HURT });
@@ -939,6 +942,23 @@ mod tests {
         }
         assert_eq!(w.feuds[0].ended.unwrap().1, FeudEnd::Faded);
         assert!((36..360).contains(&months) && w.sim(m[2]).grudges.is_empty());
+    }
+
+    #[test]
+    fn those_who_go_abroad_for_revenge_go_by_the_ways_of_their_own_people() {
+        for belonging in [true, false] {
+            let (mut w, m) = world_of(8, 3);
+            w.cfg.belonging = belonging;
+            // Nobody there turns out for anyone, and women don't fight.
+            (w.tribe.cohesion, w.tribe.customs[culture::DIVISION]) = (-0.5, 1.0);
+            w.sim_mut(m[2]).patron = Some(m[0]);
+            w.sim_mut(m[2]).traits.set(Trait::Loyalty, 100.0);
+            w.sim_mut(m[3]).sex = crate::sim::Sex::Female;
+            let turns_out = |w: &mut World| (0..50).any(|_| !side(w, m[0], m[1], &m).is_empty());
+            assert!(!turns_out(&mut w) && backing(&w, m[0], &m[3..4]) == 0.0);
+            w.activate(0);
+            assert_eq!((turns_out(&mut w), backing(&w, m[0], &m[3..4]) > 0.0), (!belonging, !belonging));
+        }
     }
 
     #[test]

@@ -135,7 +135,7 @@ fn call_healer(world: &World, s: &Sim, has_healer: bool) -> Option<SimId> {
 /// Whose store someone lives from: that of their network, or for a child their parent's.
 fn payer(world: &World, s: &Sim) -> SimId {
     let raised = [s.mother, s.father].into_iter().flatten().find(|&p| !s.is_adult() && world.sim(p).alive);
-    camp::leader_of(world, raised.unwrap_or(s.id))
+    camp::leader_kept(world, raised.unwrap_or(s.id))
 }
 
 fn pay(world: &mut World, patient: SimId, healer: SimId) {
@@ -424,6 +424,20 @@ mod tests {
     fn epidemics_need_people_close_together_and_burn_out() {
         let (together, apart) = (reach(1), reach(10));
         assert!(together > 30.0 && apart < 0.7 * together, "{together} {apart}");
+    }
+
+    #[test]
+    fn whoever_feeds_the_sick_pays_their_healer() {
+        let paid = |belonging: bool| {
+            // Every tribe has had its month by the time anyone falls ill.
+            let (mut w, m) = world(1);
+            w.cfg.belonging = belonging;
+            w.sim_mut(m[0]).patron = Some(m[1]);
+            (w.sim_mut(m[0]).store, w.sim_mut(m[1]).store) = (0.0, 10.0);
+            pay(&mut w, m[0], m[2]);
+            [w.sim(m[0]).store, w.sim(m[1]).store]
+        };
+        assert_eq!((paid(true), paid(false)), ([0.0, 10.0 - FEE], [-FEE, 10.0]));
     }
 
     #[test]

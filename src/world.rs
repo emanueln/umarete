@@ -269,6 +269,10 @@ pub struct Config {
     pub offmap: bool,
     /// The great of a town have baths, arenas, forums and temples built for everybody (see `publicworks`).
     pub public_works: bool,
+    /// Once every tribe has had its month, people still know who feeds them, and go by the ways of
+    /// their own people: when they fall ill, rob or sell slaves abroad, or go after someone there for
+    /// revenge (see `World::own_people`).
+    pub belonging: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
     /// south, and people are made for one or the other (see `climate`).
     pub climate: bool,
@@ -579,6 +583,7 @@ impl Config {
             risk_capital: false,
             offmap: false,
             public_works: false,
+            belonging: false,
             climate: false,
             physique: false,
             dietary_genes: false,
@@ -642,7 +647,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, ..self }
     }
 }
 
@@ -717,6 +722,7 @@ impl Default for Config {
             risk_capital: true,
             offmap: true,
             public_works: true,
+            belonging: true,
             climate: true,
             physique: true,
             dietary_genes: true,
@@ -2820,6 +2826,12 @@ impl World {
     pub(crate) fn tribe_around(&self, id: SimId) -> &Tribe {
         let home = || self.tribe_index(self.sim(id).tribe).map(|t| &self.tribes[t]);
         if self.between_months() { home().unwrap_or(&self.tribe) } else { &self.tribe }
+    }
+
+    /// Whose ways someone goes by: those of the tribe around them. Without `Config::belonging` they
+    /// have none of their own between tribes' months.
+    pub(crate) fn own_people(&self, id: SimId) -> &Tribe {
+        if self.cfg.belonging { self.tribe_around(id) } else { &self.tribe }
     }
 
     /// Mean ancestry and mean adult kin preference (0..1) of the living, born
