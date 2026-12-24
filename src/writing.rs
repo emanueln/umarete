@@ -32,6 +32,7 @@ use crate::sim::{Sim, SimId};
 use crate::social;
 use crate::specialists;
 use crate::tech::{self, Tech};
+use crate::trade;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 
@@ -244,6 +245,9 @@ fn family_need(world: &World, id: SimId) -> f32 {
 /// Food eaten in a month by everyone who lives off what someone has: their
 /// family and, if they keep a network's store, all who eat from it.
 pub(crate) fn need_of_all(world: &World, id: SimId) -> f32 {
+    if world.between_months() {
+        return need_among(world, id, &world.tribe_around(id).members);
+    }
     let mut fed = farm::family(world, id);
     if camp::leader_of(world, id) == id {
         let follows = |&m: &SimId| m != id && world.sim(m).alive && world.sim(m).patron.is_some() && camp::leader_of(world, m) == id;
@@ -253,6 +257,17 @@ pub(crate) fn need_of_all(world: &World, id: SimId) -> f32 {
         fed.sort_unstable();
         fed.dedup();
     }
+    fed.into_iter().map(|f| food::need(world, f)).sum()
+}
+
+/// The same between tribes' months, for someone among these people.
+pub(crate) fn need_among(world: &World, id: SimId, members: &[SimId]) -> f32 {
+    let mut fed = farm::family(world, id);
+    for m in members.iter().copied().filter(|&m| m != id && world.sim(m).alive && world.sim(m).patron.is_some() && trade::keeper(world, m) == id) {
+        fed.extend(farm::family(world, m));
+    }
+    fed.sort_unstable();
+    fed.dedup();
     fed.into_iter().map(|f| food::need(world, f)).sum()
 }
 
@@ -1006,6 +1021,11 @@ mod tests {
         let all: f32 = m[1..].iter().chain([&child]).map(|&id| food::need(&w, id)).sum();
         assert!((need_of_all(&w, m[1]) - all).abs() < 1e-4, "and their children");
         assert_eq!(need_of_all(&w, m[2]), family_need(&w, m[2]), "a follower keeps no store");
+        // It comes to the same once the tribe is back in its place.
+        w.activate(0);
+        assert!(w.between_months() && w.tribe.members.is_empty());
+        assert!((need_of_all(&w, m[1]) - all).abs() < 1e-4 && need_of_all(&w, m[2]) == family_need(&w, m[2]));
+        w.activate(0);
         assert_eq!((affords(&w, m[1]), land_fee(&mut w, m[1], m[1])), (0, 0.0));
         // Out of what is left over beyond that, both.
         w.sim_mut(m[1]).store = 2.0 * UNTAXED * all;

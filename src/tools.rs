@@ -590,6 +590,24 @@ mod tests {
     }
 
     #[test]
+    fn a_mason_directs_the_work_whoevers_month_it_is() {
+        let (mut w, a, _) = world();
+        (w.cfg.castes, w.cfg.advanced_tech) = (true, true);
+        let paces = |w: &mut World| {
+            let during = tech::mason_pace(w, a[1]);
+            w.activate(0);
+            let after = tech::mason_pace(w, a[1]);
+            w.activate(0);
+            [during, after]
+        };
+        let [plain, same] = paces(&mut w);
+        assert_eq!(plain, same);
+        w.learn(a[0], tech::with(&[Tech::Masonry]));
+        let [during, after] = paces(&mut w);
+        assert!(during > plain && during == after, "{plain} {during} {after}");
+    }
+
+    #[test]
     fn builders_and_craftsmen_get_on_faster() {
         let (mut w, a, _) = world();
         w.sim_mut(a[1]).knows = tech::with(&[Tech::Ironworking]);

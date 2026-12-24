@@ -22,11 +22,13 @@ use crate::camp;
 use crate::coin;
 use crate::culture;
 use crate::farm;
+use crate::food;
 use crate::genes::Trait;
 use crate::guilds::{self, GuildKind};
 use crate::herds::{self, HORSES};
 use crate::intertribal;
 use crate::nobility;
+use crate::publicworks;
 use crate::reputation;
 use crate::sim::SimId;
 use crate::social;
@@ -226,20 +228,30 @@ pub fn on(world: &World) -> bool {
 }
 
 /// What someone has beyond what they and theirs live on: food from their store,
-/// and coin where their people take it.
-fn spare(world: &World, id: SimId) -> (f32, f32) {
-    let store = (world.sim(id).store - RESERVE * writing::need_of_all(world, id)).max(0.0);
+/// and coin where their people take it. This is for between tribes' months, when
+/// all of them are in their places and `world.tribe` holds nobody's followers.
+pub(crate) fn spare_at_home(world: &World, id: SimId) -> (f32, f32) {
+    let need = match world.tribe_index(world.sim(id).tribe) {
+        Some(t) => writing::need_among(world, id, &world.tribes[t].members),
+        None => writing::need_of_all(world, id),
+    };
+    beyond(world, id, need)
+}
+
+/// What is left with so much eaten each month.
+fn beyond(world: &World, id: SimId, need: f32) -> (f32, f32) {
+    let store = (world.sim(id).store - RESERVE * need).max(0.0);
     let coin = guilds::purse(world, id);
     let coin = if coin > 0.0 { coin / coin::price(world, id) } else { 0.0 };
     (store, coin)
 }
 
 fn means(world: &World, id: SimId) -> f32 {
-    let (food, coin) = spare(world, id);
+    let (food, coin) = spare_at_home(world, id);
     food + coin
 }
 
-fn free(world: &World, id: SimId) -> bool {
+pub(crate) fn free(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
     s.alive && s.is_adult() && !s.sits_out && !s.is_bound(world.month) && s.bond.is_none()
 }
@@ -330,7 +342,7 @@ pub(crate) fn month(world: &mut World) {
 
 /// Whether someone is the kind who gives feasts: high-born, master of a guild or
 /// house, a smith, or simply very rich.
-fn of_standing(world: &World, id: SimId, spare: f32) -> bool {
+pub(crate) fn of_standing(world: &World, id: SimId, spare: f32) -> bool {
     nobility::noble(world, id) || guilds::led_by(world, id).is_some() || specialists::is_smith(world.sim(id)) || spare >= VERY_RICH
 }
 
@@ -351,9 +363,12 @@ fn feasts(world: &mut World, t: usize) {
         if world.patronage.hosted.get(&host).is_some_and(|&m| world.month < m + BETWEEN) {
             continue;
         }
+        let (ambition, generosity) = (s.t(Trait::Ambition), s.t(Trait::Generosity));
+        if famine && ambition < PROUD {
+            continue;
+        }
         let spare = means(world, host);
-        let (ambition, generosity) = (world.sim(host).t(Trait::Ambition), world.sim(host).t(Trait::Generosity));
-        if spare < FEAST_MEANS || !of_standing(world, host, spare) || famine && ambition < PROUD {
+        if spare < FEAST_MEANS || !of_standing(world, host, spare) {
             continue;
         }
         if !world.patronage_rng.gen_bool((FEASTS * (ambition + generosity) / 200.0) as f64) {
@@ -376,32 +391,60 @@ fn feasts(world: &mut World, t: usize) {
 /// Pay for the fare: from the host's own store, and what that doesn't cover
 /// bought with coin from whoever at their camp has most put by.
 fn provide(world: &mut World, t: usize, host: SimId, fare: f32) -> (f32, f32) {
-    let (own, _) = spare(world, host);
+    let (own, _) = spare_at_home(world, host);
+    provide_from(world, t, host, own, fare)
+}
+
+/// The same with so much of their `own` to give.
+pub(crate) fn provide_from(world: &mut World, t: usize, host: SimId, own: f32, fare: f32) -> (f32, f32) {
     let from_store = own.min(fare);
     world.sim_mut(host).store -= from_store;
     let short = fare - from_store;
-    if short <= 0.0 {
+    if short <= 0.0 || world.sim(host).coin <= 0.0 {
         return (from_store, 0.0);
     }
-    let seller = world.tribes[t]
-        .members
-        .iter()
-        .copied()
-        .filter(|&m| m != host && free(world, m) && camp::same(world, host, m))
-        .max_by(|&a, &b| world.sim(a).store.total_cmp(&world.sim(b).store).then(b.cmp(&a)));
-    let Some(seller) = seller else { return (from_store, 0.0) };
+    let Some((seller, has)) = most_to_spare(world, t, host) else { return (from_store, 0.0) };
     let price = coin::price(world, host);
-    let has = world.sim(seller).store.max(0.0);
     let coin = guilds::settle(world, host, seller, short.min(has) * price);
     let bought = coin / price;
     world.sim_mut(seller).store -= bought;
     (from_store + bought, coin)
 }
 
+/// Who at the host's camp has most food to sell, and how much: nobody parts with
+/// what their own household and followers live on.
+fn most_to_spare(world: &World, t: usize, host: SimId) -> Option<(SimId, f32)> {
+    // Nobody has more to spare than their store beyond what their own hearth eats,
+    // so the likeliest are asked first, and the rest only while one might have more.
+    let at_most = |m: SimId| world.sim(m).store - RESERVE * farm::family(world, m).into_iter().map(|f| food::need(world, f)).sum::<f32>();
+    let mut could: Vec<(f32, SimId)> = world.tribes[t]
+        .members
+        .iter()
+        .copied()
+        .filter(|&m| m != host && world.sim(m).store > 0.0 && free(world, m) && camp::same(world, host, m))
+        .map(|m| (at_most(m), m))
+        .filter(|&(most, _)| most > 0.0)
+        .collect();
+    could.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut best: Option<(SimId, f32)> = None;
+    for (most, m) in could {
+        if best.is_some_and(|(_, has)| most < has) {
+            break;
+        }
+        let spare = spare_at_home(world, m).0;
+        if spare > 0.0 && best.is_none_or(|(id, has)| spare > has || spare == has && m < id) {
+            best = Some((m, spare));
+        }
+    }
+    best
+}
+
 fn give_feast(world: &mut World, t: usize, host: SimId, chief: Option<SimId>, guests: &[SimId], famine: bool) {
     let n = guests.len() as f32;
     let (food, coin) = provide(world, t, host, FARE * n);
     if food < 0.5 * FARE * n {
+        // Too little to feast them on: the host keeps what was got together.
+        world.sim_mut(host).store += food;
         return;
     }
     // Drink, where the host's faith lets them and someone can make it.
@@ -569,7 +612,7 @@ fn buy_horses(world: &mut World, t: usize, buyer: SimId, keeper: SimId, n: f32) 
     let price = coin::price(world, buyer);
     let coin = guilds::settle(world, buyer, seller, n * PRICE * price);
     let owed = (n * PRICE - coin / price).max(0.0);
-    let food = owed.min(spare(world, buyer).0);
+    let food = if owed > 0.0 { owed.min(spare_at_home(world, buyer).0) } else { 0.0 };
     world.sim_mut(buyer).store -= food;
     world.sim_mut(seller).store += food;
     let got = ((coin / price + food) / PRICE).min(n);
@@ -607,6 +650,8 @@ enum To {
     Priest(SimId),
     Order(usize),
     Library(SimId),
+    /// Baths, an arena, a forum or a temple (see `publicworks`).
+    Work(usize),
 }
 
 /// What there is in a tribe to give to, for someone of this faith.
@@ -628,6 +673,7 @@ fn worthy(world: &World, t: usize, giver: SimId) -> Vec<To> {
         let scribe = tribe.members.iter().copied().find(|&m| m != giver && free(world, m) && specialists::is_scribe(world.sim(m)));
         to.extend(scribe.map(To::Library));
     }
+    to.extend(publicworks::in_need(world, tribe.id).map(To::Work));
     to
 }
 
@@ -662,7 +708,7 @@ fn give(world: &mut World, t: usize, giver: SimId, to: To, sum: f32) {
     // Who is paid: a labourer for the temple, the priest or scribe, or the order.
     let payee = match to {
         To::Priest(p) | To::Library(p) => Some(p),
-        To::Order(_) => None,
+        To::Order(_) | To::Work(_) => None,
         To::Monument(_) => world.tribes[t]
             .members
             .iter()
@@ -671,7 +717,13 @@ fn give(world: &mut World, t: usize, giver: SimId, to: To, sum: f32) {
             .min_by(|&a, &b| world.sim(a).store.total_cmp(&world.sim(b).store).then(a.cmp(&b))),
     };
     let price = coin::price(world, giver);
+    let mut put = 0.0;
     let coin = match (&to, payee) {
+        (To::Work(w), _) => {
+            let (coin, food) = publicworks::put_in(world, *w, giver, sum);
+            put = food;
+            coin
+        }
         (To::Order(_), _) => {
             let coin = guilds::purse(world, giver).min(sum * price);
             world.sim_mut(giver).coin -= coin;
@@ -681,8 +733,14 @@ fn give(world: &mut World, t: usize, giver: SimId, to: To, sum: f32) {
         (_, Some(p)) => guilds::settle(world, giver, p, sum * price),
         _ => return,
     };
-    let food = (sum - coin / price).clamp(0.0, spare(world, giver).0);
-    world.sim_mut(giver).store -= food;
+    let food = if let To::Work(_) = to {
+        put
+    } else {
+        let owed = sum - coin / price;
+        let food = if owed > 0.0 { owed.min(spare_at_home(world, giver).0) } else { 0.0 };
+        world.sim_mut(giver).store -= food;
+        food
+    };
     let worth = coin / price + food;
     if worth <= 0.0 {
         return;
@@ -708,6 +766,7 @@ fn give(world: &mut World, t: usize, giver: SimId, to: To, sum: f32) {
             world.sim_mut(p).store += food;
             world.stats.patronage.to_scribes += worth;
         }
+        To::Work(_) => {}
     }
     world.sim_mut(giver).prestige += HONOURED * worth;
     reputation::spoken_of(world, tribe, giver, None, (0.1 * worth).min(0.3));
@@ -731,6 +790,7 @@ fn give(world: &mut World, t: usize, giver: SimId, to: To, sum: f32) {
             To::Priest(_) => "to the priest",
             To::Order(_) => "to the order of scribes",
             To::Library(_) => "to the library",
+            To::Work(w) => publicworks::name_of(world, w),
         };
         let text = format!("{} of the {} gave {} {what}", person(giver), people(tribe), sums(coin, food));
         world.chronicle(ChronicleKind::Tribe, if first { 1 } else { 0 }, tribe, text);
@@ -1005,6 +1065,81 @@ mod tests {
         }
         assert!(w.stats.patronage.gifts > 0 && w.guilds[0].coffer > 0.0);
         assert!(w.sim(m[1]).prestige > 0.0 && (w.sim(m[1]).coin + w.guilds[0].coffer - 30.0).abs() < 1e-3);
+    }
+
+    /// Have these live off what the patron has, at the patron's camp.
+    fn follow(w: &mut World, patron: SimId, followers: &[SimId]) {
+        let camp = w.sim(patron).camp;
+        for &id in followers {
+            let s = w.sim_mut(id);
+            (s.patron, s.camp) = (Some(patron), camp);
+        }
+    }
+
+    #[test]
+    fn what_followers_eat_is_not_feasted_given_or_spent_on_horses() {
+        for followed in [false, true] {
+            let (mut w, m) = world();
+            coined(&mut w, &m);
+            w.cfg.horses = true;
+            if followed {
+                follow(&mut w, m[1], &m[2..]);
+            }
+            w.sim_mut(m[13]).herd[HORSES] = 12.0;
+            let tribe = w.tribe.id;
+            w.guilds.push(guilds::Guild { kind: GuildKind::Scribal, master: m[2], members: vec![m[2]], tribe, cell: w.tribe.cells[0], coffer: 0.0, larder: 0.0, founded: 0, ended: None, peak: 1, masters: 1, deals: 0, profit: 0.0, strike_until: 0, loans: Vec::new() });
+            for _ in 0..600 {
+                w.sim_mut(m[1]).store = 40.0;
+                w.tribe.chief = Some(m[0]);
+                settled(&mut w, |w| {
+                    feasts(w, 0);
+                    gifts(w, 0);
+                });
+                w.sim_mut(m[1]).store = 40.0;
+                w.tribe.chief = Some(m[1]);
+                settled(&mut w, |w| stables(w, 0));
+                w.month += 1;
+            }
+            let t = &w.stats.patronage;
+            assert_eq!([t.feasts > 0, t.gifts > 0, t.horses_bought > 0.0], [!followed; 3], "{t:?}");
+        }
+    }
+
+    #[test]
+    fn a_feast_called_off_loses_no_food() {
+        let (mut w, m) = world();
+        coined(&mut w, &m);
+        // A little of the host's own, and a little more to be bought.
+        (w.sim_mut(m[1]).store, w.sim_mut(m[1]).coin, w.sim_mut(m[2]).store) = (5.0, 20.0, 5.0);
+        let guests: Vec<SimId> = m[2..].iter().copied().cycle().take(40).collect();
+        w.activate(0);
+        let had = spare_at_home(&w, m[1]).0 + spare_at_home(&w, m[2]).0;
+        assert!(had > 0.0 && had < 0.5 * FARE * 40.0, "{had}");
+        give_feast(&mut w, 0, m[1], Some(m[0]), &guests, false);
+        assert_eq!(w.stats.patronage.feasts, 0);
+        assert!(w.sim(m[2]).store < 5.0 && w.sim(m[1]).coin < 20.0, "some was bought");
+        assert!((w.sim(m[1]).store + w.sim(m[2]).store - 10.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_seller_keeps_what_their_household_and_followers_live_on() {
+        let (mut w, m) = world();
+        coined(&mut w, &m);
+        follow(&mut w, m[2], &m[4..]);
+        w.sim_mut(m[1]).coin = 500.0;
+        (w.sim_mut(m[2]).store, w.sim_mut(m[3]).store) = (40.0, 10.0);
+        w.activate(0);
+        let spare = spare_at_home(&w, m[3]).0;
+        assert!(spare > 0.0 && spare_at_home(&w, m[2]).0 == 0.0);
+        let (food, _) = provide_from(&mut w, 0, m[1], 0.0, 100.0);
+        assert!((food - spare).abs() < 1e-4 && (w.sim(m[3]).store - (10.0 - spare)).abs() < 1e-4, "{food} {spare}");
+        assert_eq!(w.sim(m[2]).store, 40.0, "the larger store is spoken for");
+        // With more than theirs live on, they sell the rest of it and no more.
+        w.sim_mut(m[2]).store = 100.0;
+        let spare = spare_at_home(&w, m[2]).0;
+        assert!(spare > 0.0 && spare < 100.0);
+        let (food, _) = provide_from(&mut w, 0, m[1], 0.0, 200.0);
+        assert!((w.sim(m[2]).store - (100.0 - spare)).abs() < 1e-3 && (food - spare).abs() < 1e-3);
     }
 
     #[test]

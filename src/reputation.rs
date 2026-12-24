@@ -29,6 +29,7 @@
 use crate::civic;
 use crate::genes::Trait;
 use crate::guilds::{self, GuildKind};
+use crate::publicworks;
 use crate::sim::{Sim, SimId};
 use crate::tech::{self, Tech};
 use crate::vice::Trade;
@@ -334,7 +335,7 @@ pub(crate) fn sold(world: &mut World, (seller, house, from): (SimId, Option<u32>
     let weighed = civic::fair_measure(world, from, to) > 1.0;
     let minds = if guilds::of(world, seller).is_some() { WATCHED } else { 1.0 };
     let held = if house.is_some() { MARGIN } else { minds * if weighed { WEIGHED } else { 1.0 } };
-    let tempted = CHEATS * greed * (1.0 + HARD_UP / (1.0 + has.max(0.0))) * (1.0 - TO_LOSE * good) * held;
+    let tempted = CHEATS * greed * (1.0 + HARD_UP / (1.0 + has.max(0.0))) * (1.0 - TO_LOSE * good) * held * publicworks::watched(world, [world.sim(seller).camp, world.sim(buyer).camp]);
     if !world.reputation_rng.gen_bool(tempted.clamp(0.0, 1.0) as f64) {
         both(world, theirs, seller, house, (SOUND * worth).min(MOST_AT_ONCE));
         return;

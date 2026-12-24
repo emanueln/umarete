@@ -4527,6 +4527,12 @@ with the square of calm, and prices rise up to threefold. **The island has no ti
 would be. Coastal peoples buy for themselves and up to 0.7 of what their neighbours lack, to sell on. A merchant house with a merchantman can
 venture 6 to 40 coin on a voyage out, and gets 1.3 to 2.2 times that back if the ship does.
 
+A ship asks what its wares go for at the market there, and comes down in two steps to its own least price, 1.3 times the usual (more with war at home).
+Where it has sold for less than 8 it sails on, to four camps at most, the near ones first, with whatever is left in the hold. Each realm remembers how every camp did by its ships,
+so good ports see up to sixteen times as many as bad ones of their size, and a port nobody has been to counts for as much as any. Before that ships put in at one camp only, and
+judged buyers by the market's price even when they asked less. In the same six small worlds (`--tech-pace 3`) the share of ships that sold nothing fell from 64% (1,045 of 1,645 in
+500 years) to 18% (379 of 2,147 in 400). Trade that pays draws more ships, so about twice as many came a year. The table below is from before.
+
 **Corsairs** gather where there is trade and little order. They take up to 30% of the merchantmen at sea, tin and all, and come upon 12% at most of the
 loads that go along the coast, fewer in convoy. They keep the cargo and carry captives off for good.
 
@@ -4557,6 +4563,45 @@ three worlds iron came before bronze. Tin was cut off for 107 to 234 months. The
 The report has a line `Beyond the sea:`, the CSV nine columns (`foreign_ships`, `overseas_tin`, `overseas_voyages`, `sea_raiders`, `corsair_prizes`, `sea_settlers`,
 `sailed_away`, `came_back`, `turmoil_abroad`), and the live view a panel with the realms and foreign ships off the coast. `--no-offmap` turns it off and
 puts the tin back, leaving fingerprints, reports and CSV as they were. It needs terrain and camps. Rolls are on `World::offmap_rng`.
+
+### Baths, arenas, forums and great temples
+
+No people sets out to have any of it (`publicworks.rs`). Someone in a **town** with 12 months of food to spare, a mason among their people and standing (a chief, a noble, a master, or simply very rich)
+has one begun, the sooner the more ambitious and open-handed they are, and by half as much again for each that others have to their name. Which one comes of who they are:
+
+| | Wanted by | Needs | Work-months | Good for the town | Costs |
+| --- | --- | --- | --- | --- | --- |
+| Baths | the open-handed, where it is foul | an aqueduct | 220 | 35% less harm from filth, less grievance, ideas pass 10% sooner; epidemics 15% faster | wood, attendants, an aqueduct that holds |
+| Arena | the ambitious, chiefs most, where people are sore | | 360 | games once a year at most: 0.15 off every grievance, prestige and a good name for the host | 0.08 food for each of the crowd |
+| Forum | heads of guilds and houses | a market | 160 | draws trade from one step further, prices settle sooner, half the cheating | merchant houses pay for stalls |
+| Great temple | the devout and priests | a monument of their faith | 500 | feeds the hungry, holds a people together, draws pilgrims | tithes, less the more it has |
+
+The patron puts up to 15% of what they can spare in its **chest** each month, others add gifts (see patronage), and townspeople with free time work for 0.5 food a month out of it, the hungry too. An empty chest stops the
+work. When the patron dies their child takes it up, or anyone who would like the name, or nobody. What stands cracks by 0.25% a month and has to be mended; below half it is no use to anybody. Quakes and waves throw it down.
+
+**Games** draw a fifth of the camps within four steps, neighbouring peoples included. Strangers spend at the tavern, a sickness may go along the benches, and people with old grudges can come to blows. **Pilgrims** come from peoples of the
+same faith up to nine steps away, over the same roads and past the same robbers as traders. Whoever takes a town carries off 70% of its chests and damages works and aqueduct; robbing a temple of another faith isn't forgiven. The devout of a new faith may have an
+old temple **hallowed** to theirs. A forum speaks for councils and merchants when a people settles how to be ruled, a temple for priests (see Kings, councils), and houses in a town with either or baths let for up to 12% more each.
+
+Measured in six small worlds over 400 years (`--tech-pace 3`): 399 were begun, of which 239 were finished and 144 given up; 97 of them had fallen down again by the end. Hosts gave 825 games before 138 people on
+average, a third of them strangers; 14 ended in riots. Temples took 57,000 food in tithes, saw 14,900 pilgrims and fed the hungry 43,900 times with 13,200. 194 chests were broken open for 2,800. As many people lived with
+all this as without (1,704 against 1,636 on average over the second half, more in three of six), so on this scale it moves food and standing about more than it feeds anybody. None of these six got as far as an aqueduct, so none had baths.
+Three worlds that ran for 650 years learned to build aqueducts in 443, 450 and 573, and had their first baths 2 to 20 years later: 24 stood at the end of 53 finished. They stood cold for 13,700 months for want of firewood,
+410 for want of water and 272 of money.
+
+The report has a line `Public works:`, the CSV nine columns (`baths`, `arenas`, `forums`, `temples`, `works_begun`, `games`, `pilgrims`, `fed_by_temples`, `town_chests`), and the live view marks for each kind,
+with scaffolding or rubble. `--no-public-works` turns it off, with the same worlds as before to the last bit. It needs towns and advanced techniques. Rolls are on `World::public_works_rng`.
+
+### Knowing one's own between months
+
+Each people has its month in turn, and some things happen once all have had theirs: sickness, robbery and slave sales abroad, and revenge across borders. Nobody's month is under way then, and whatever asked who feeds someone, or how
+their people do things, used to get no answer. With `Config::belonging` people still know (`camp::leader_kept`, `World::own_people`): whoever feeds the sick pays their healer, what a party of thieves doesn't eat goes to their
+patron, a follower with an empty store of their own is not in need for that and puts what a slave fetched in their granary, and those who go abroad for revenge turn out for each other, and let women fight, as at home.
+
+Measured in four small worlds over 300 years, each run twice, with and without: healers were paid 5,561 times a world against 177, at 0.1 food each, since followers have no store of their own to pay from. Nothing else moved further than
+chance does: 851 people at the end against 820, 32 slaves sold abroad against 53, 630 attacks across borders against 776. One random number more in year 20 changed the people at the end of the same world by anything from 27 to 1,105.
+
+`--no-belonging` turns it off, with the same worlds as before to the last bit. It draws nothing of its own.
 
 ### Foreign companies
 

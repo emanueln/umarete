@@ -745,11 +745,20 @@ pub fn tribe_masters(world: &World, t: Tech) -> bool {
     world.cfg.advanced_tech && knows(world.lore(), t)
 }
 
-/// How fast someone in the active tribe gets on with walls, monuments and
-/// drains, next to one who is no mason and has none to direct the work: with the
-/// tools they have at hand.
+/// The same between tribes' months as well, for the tribe someone lives in.
+fn masters_around(world: &World, id: SimId, t: Tech) -> bool {
+    if !world.between_months() {
+        return tribe_masters(world, t);
+    }
+    let knows_it = |&m: &SimId| Some(world.sim(m)).is_some_and(|s| s.alive && s.is_adult() && knows(s.knows, t));
+    world.cfg.advanced_tech && world.tribe_around(id).members.iter().any(knows_it)
+}
+
+/// How fast someone gets on with walls, monuments and drains, next to one who is
+/// no mason and has none in their tribe to direct the work: with the tools they
+/// have at hand.
 pub fn mason_pace(world: &World, id: SimId) -> f32 {
-    let directed = || world.cfg.castes && tribe_masters(world, Tech::Masonry);
+    let directed = || world.cfg.castes && masters_around(world, id, Tech::Masonry);
     let skilled = if masters(world, world.sim(id), Tech::Masonry) || directed() { MASON_PACE } else { 1.0 };
     skilled * tools::at_hand(world, id).builds
 }

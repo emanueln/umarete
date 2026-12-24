@@ -20,6 +20,7 @@ use crate::earthworks;
 use crate::homes;
 use crate::camp::NO_CAMP;
 use crate::land::{Land, NO_OWNER, Terrain};
+use crate::publicworks;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::maths::pick;
 use crate::world::{ChronicleKind, Config, Tribe, World, people};
@@ -629,6 +630,7 @@ fn erupt(world: &mut World, at: usize, strength: f32) {
         }
         throw_down(land, cell, 0.9 * f);
         earthworks::struck(land, cell, 0.9 * f, 0.6 * f);
+        publicworks::struck(world, cell, 0.9 * f);
         blows.push(Blow { cell, crops: f, stores: 0.9 * f, wet: false, herds: 0.7 * f, death: ENGULFED * f * f, silt: 0.0, ruin: 0.8 * f });
     }
     bridges_fall(world, &cells, |c| 0.8 * at_cell(&cells, &hard, c));
@@ -698,6 +700,7 @@ fn tsunami(world: &mut World, from: usize, strength: f32) {
     let mut blows = Vec::new();
     for &(cell, h) in &hit {
         throw_down(&mut world.land, cell, 0.7 * h);
+        publicworks::struck(world, cell, 0.7 * h);
         world.land.filth[cell] *= 1.0 - h;
         // Salt stays in the ground.
         blows.push(Blow { cell, crops: 0.95 * h, stores: 0.85 * h, wet: true, herds: 0.6 * h, death: SWEPT * h * h, silt: 0.0, ruin: 0.5 * h });
@@ -849,6 +852,7 @@ fn quake(world: &mut World, centre: usize, strength: f32) {
         }
         let tier = land.tier[cell];
         let built = [0.05, 0.2, 0.3][tier as usize];
+        publicworks::struck(world, cell, falls(0.6) * f);
         blows.push(Blow { cell, crops: 0.0, stores: falls(built) * f, wet: false, herds: 0.0, death: buried[tier as usize] * f, silt: 0.0, ruin: 0.0 });
     }
     bridges_fall(world, &cells, |c| 0.8 * at_cell(&cells, &hard, c));

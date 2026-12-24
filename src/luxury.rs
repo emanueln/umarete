@@ -617,12 +617,21 @@ pub(crate) fn sells(world: &World, members: &[SimId]) -> [Option<SimId>; COUNT] 
 /// Who among some people of one tribe cares most for each and could pay: out of their own purse if
 /// anyone reckons in coin, or with the `food` its keeper has to spare.
 pub(crate) fn buys(world: &World, tribe: &Tribe, members: &[SimId], camp: usize, coined: bool, food: Option<(SimId, f32)>) -> [Option<SimId>; COUNT] {
+    if !on(world) {
+        return [None; COUNT];
+    }
+    buys_at(world, tribe, members, camp, coined, food, Luxury::ALL.map(|k| market::rate(world, camp, market::fine(k))))
+}
+
+/// The same where they go for `rates` times the usual.
+pub(crate) fn buys_at(world: &World, tribe: &Tribe, members: &[SimId], camp: usize, coined: bool, food: Option<(SimId, f32)>, rates: [f32; COUNT]) -> [Option<SimId>; COUNT] {
     let mut who: [Option<(f32, SimId)>; COUNT] = [None; COUNT];
     if !on(world) {
         return [None; COUNT];
     }
     let sober = belief::sober(world, tribe);
-    let asked = Luxury::ALL.map(|k| (market::rate(world, camp, market::fine(k)), in_coin(world, camp, k)));
+    let goods = trade::going(world, camp).goods;
+    let asked = Luxury::ALL.map(|k| (rates[k as usize], price(k) * rates[k as usize] * goods));
     for &id in members {
         let s = world.sim(id);
         let gives = food.filter(|f| f.0 == id).map_or(0.0, |f| f.1);

@@ -433,6 +433,20 @@ mod tests {
     }
 
     #[test]
+    fn an_overlord_counts_who_eats_from_their_store_before_taking_coin_for_tribute() {
+        let (mut w, a, b) = world(6);
+        // Tribute is paid while no tribe is active.
+        w.activate(0);
+        w.sim_mut(b[0]).coin = 4.0;
+        w.sim_mut(a[0]).store = 1.5 * CHIEF_KEEPS * writing::need_of_all(&w, a[0]);
+        assert!(close(instead(&mut w, b[0], a[0], 1.0), 1.0));
+        for &id in &a[1..] {
+            w.sim_mut(id).patron = Some(a[0]);
+        }
+        assert_eq!(instead(&mut w, b[0], a[0], 1.0), 0.0, "there are others to feed now");
+    }
+
+    #[test]
     fn tolls_are_paid_in_coin_as_far_as_there_is_any() {
         let (mut w, a, b) = world(10);
         (w.cfg.tolls, w.cfg.crime) = (true, false);

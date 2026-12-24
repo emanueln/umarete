@@ -31,7 +31,7 @@ orders that reach across borders, and the rich merchant houses that buy cheap an
 The land is a hex map about the size of Cyprus, with plains, forest, hills,
 mountains, desert and sea, rivers along the hex edges and an island or two across
 a strait. People invent boats to cross it, then sails and ships, build bridges over the
-rivers and water mills beside them. Later come written law, clerks, paved roads and aqueducts.
+rivers and water mills beside them. Later come written law, clerks, paved roads and aqueducts, and in towns baths, arenas, forums and great temples.
 Run it many times and watch which individual and cultural traits win out.
 
 See [DESIGN.md](DESIGN.md) for how the simulation works.
@@ -275,6 +275,12 @@ cargo run --release -- --no-piracy
 
 # The island is alone in the world: no ships, corsairs or raiders from beyond the sea, nobody sails away, and tin is dug at home
 cargo run --release -- --no-offmap
+
+# Nobody has baths, arenas, forums or great temples built for their town: no games and no pilgrims
+cargo run --release -- --no-public-works
+
+# Abroad and when they fall ill, people are on their own: nobody knows who feeds them or goes by their own people's ways
+cargo run --release -- --no-belonging
 
 # No foreign warbands in the pay of chiefs
 cargo run --release -- --no-companies

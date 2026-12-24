@@ -18,6 +18,7 @@ use crate::ships;
 use crate::cloth;
 use crate::coin;
 use crate::pricefix;
+use crate::publicworks;
 use crate::luxury;
 use crate::offmap;
 use crate::patronage;
@@ -96,6 +97,7 @@ const LUXURY_STREAM: u64 = 0x5eed_6e35;
 const SERVANTS_STREAM: u64 = 0x5eed_5e7f;
 const VENTURES_STREAM: u64 = 0x5eed_4e47;
 const OFFMAP_STREAM: u64 = 0x5eed_0ff5;
+const PUBLIC_WORKS_STREAM: u64 = 0x5eed_ba75;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -265,6 +267,12 @@ pub struct Config {
     /// There are lands beyond the sea: ships come from there with tin, which the island has none of, and fine
     /// things; so do raiders and corsairs; and some of the islanders leave for good (see `offmap`).
     pub offmap: bool,
+    /// The great of a town have baths, arenas, forums and temples built for everybody (see `publicworks`).
+    pub public_works: bool,
+    /// Once every tribe has had its month, people still know who feeds them, and go by the ways of
+    /// their own people: when they fall ill, rob or sell slaves abroad, or go after someone there for
+    /// revenge (see `World::own_people`).
+    pub belonging: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
     /// south, and people are made for one or the other (see `climate`).
     pub climate: bool,
@@ -574,6 +582,8 @@ impl Config {
             patronage: false,
             risk_capital: false,
             offmap: false,
+            public_works: false,
+            belonging: false,
             climate: false,
             physique: false,
             dietary_genes: false,
@@ -637,7 +647,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, ..self }
     }
 }
 
@@ -711,6 +721,8 @@ impl Default for Config {
             patronage: true,
             risk_capital: true,
             offmap: true,
+            public_works: true,
+            belonging: true,
             climate: true,
             physique: true,
             dietary_genes: true,
@@ -1135,6 +1147,8 @@ pub struct YearSnapshot {
     pub ventures: ventures::Year,
     /// What had come over the sea and gone over it by this year (see `offmap`).
     pub offmap: offmap::Year,
+    /// Baths, arenas, forums and temples (see `publicworks`).
+    pub public_works: publicworks::Year,
     pub price_decrees: u32,
     pub grain_held_back: f32,
     pub grain_sly: f32,
@@ -1376,6 +1390,7 @@ pub struct Stats {
     pub patronage: patronage::Tally,
     pub ventures: ventures::Tally,
     pub offmap: offmap::Tally,
+    pub public_works: publicworks::Tally,
     pub climate: climate::Tally,
     pub reputation: reputation::Tally,
     pub coin: coin::Tally,
@@ -1909,6 +1924,9 @@ pub struct World {
     /// The world beyond the sea, and its own random numbers (see `offmap`).
     pub offmap_rng: ChaCha8Rng,
     pub offmap: offmap::State,
+    /// What the great had built for everybody.
+    pub public_works_rng: ChaCha8Rng,
+    pub public_works: publicworks::State,
     pub strains: Vec<disease::Strain>,
     pub outbreaks: Vec<disease::Outbreak>,
     /// Everyone there has ever been. This and what tribes, land, crews and warbands there are
@@ -2124,6 +2142,8 @@ impl World {
             ventures: Default::default(),
             offmap_rng: ChaCha8Rng::seed_from_u64(seed ^ OFFMAP_STREAM),
             offmap: Default::default(),
+            public_works_rng: ChaCha8Rng::seed_from_u64(seed ^ PUBLIC_WORKS_STREAM),
+            public_works: Default::default(),
             strains: Vec::new(),
             outbreaks: Vec::new(),
             sims: Vec::new().into(),
@@ -2796,6 +2816,24 @@ impl World {
         std::mem::swap(self.tribe.quietly(), &mut self.tribes.quietly()[t]);
     }
 
+    /// Whether it is no tribe's month: all of them are in `tribes`, and `tribe` is only a
+    /// placeholder with nobody in it.
+    pub(crate) fn between_months(&self) -> bool {
+        self.tribe.id == u32::MAX
+    }
+
+    /// The tribe whose month it is, or between tribes' months the one someone lives in.
+    pub(crate) fn tribe_around(&self, id: SimId) -> &Tribe {
+        let home = || self.tribe_index(self.sim(id).tribe).map(|t| &self.tribes[t]);
+        if self.between_months() { home().unwrap_or(&self.tribe) } else { &self.tribe }
+    }
+
+    /// Whose ways someone goes by: those of the tribe around them. Without `Config::belonging` they
+    /// have none of their own between tribes' months.
+    pub(crate) fn own_people(&self, id: SimId) -> &Tribe {
+        if self.cfg.belonging { self.tribe_around(id) } else { &self.tribe }
+    }
+
     /// Mean ancestry and mean adult kin preference (0..1) of the living, born
     /// members in `members`, for caching on `Tribe` (see `mean_ancestry` and
     /// `mean_kin_preference`).
@@ -2935,6 +2973,7 @@ impl World {
         court::upkeep(self);
         brewing::upkeep(self);
         patronage::month(self);
+        publicworks::month(self);
         tolls::month(self);
         // Everyone is where they will be, and carriers may bring back a sickness.
         ships::month(self);
@@ -3554,6 +3593,7 @@ impl World {
             patronage: patronage::year(self),
             ventures: ventures::year(self),
             offmap: offmap::year(self),
+            public_works: publicworks::year(self),
             price_decrees: self.stats.pricefix.decrees,
             grain_held_back: self.stats.pricefix.held_back,
             grain_sly: self.stats.pricefix.sly_sold,

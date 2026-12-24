@@ -43,6 +43,7 @@ use crate::land::{self, NO_OWNER};
 use crate::names::{self, FAMILY_COUNT};
 use crate::nobility::{self, NobleHouse};
 use crate::offmap;
+use crate::publicworks;
 use crate::patronage;
 use crate::ventures;
 use crate::outcasts;
@@ -668,7 +669,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         war_bands(world),
         guild_list(world),
         prices(world),
-        loans(world) + &fine_country(world) + &offmap::shown(world),
+        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world),
         roads(world),
         routes(world),
         markets(world),

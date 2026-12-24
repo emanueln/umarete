@@ -6,6 +6,7 @@
 //! Raids sour it; marriages warm it; it drifts back towards neutral.
 
 use crate::kept::Fighter;
+use crate::publicworks;
 use crate::reputation;
 use crate::statecraft;
 use crate::companies;
@@ -1109,7 +1110,7 @@ pub(crate) fn surrender(world: &mut World, a: usize, b: usize, leader: SimId, pa
     }
     let (loot, taken) = (world.stats.loot, world.stats.captives);
     plunder(world, a, b, Some(cell), leader, party);
-    let scrolls = letters::sacked(world, a, b, cell, party);
+    let scrolls = letters::sacked(world, a, b, cell, party) + &publicworks::sacked(world, a, b, cell, party);
     let (loot, taken) = (world.stats.loot - loot, world.stats.captives - taken);
     let text = format!("{after}, who took {loot:.0} months of food and {taken} captive{} from them{scrolls}", if taken == 1 { "" } else { "s" });
     world.chronicle_battle(mark, ChronicleKind::War, 3, by, text, None);
@@ -1283,6 +1284,7 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
                 text += &beside;
                 if let Some(at) = target {
                     text += &letters::sacked(world, a, b, at, &party);
+                    text += &publicworks::sacked(world, a, b, at, &party);
                 }
                 if gone {
                     text += &format!(". Nobody was left of the {attacked}");
