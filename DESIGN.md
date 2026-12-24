@@ -6591,7 +6591,7 @@ from 75%. A tribe's card has a **Settlements** row.
 
 With politics shown, the land of a people that pays tribute is washed in the colour of whoever
 stands at the head of its chain (`atlas.overlord`), at about two thirds of the strength, so
-that a realm reads as one block. Its border is dotted all round, where that of a people that pays nobody is a line. Between peoples who are still in the Stone Age or the Neolithic there is no line at all, only one colour running into the next: villagers know whose fields are whose, but nobody walks the bounds. A chain that comes round on itself is headed by the largest in the
+that a realm reads as one block. Its border is dotted all round, where that of a people that pays nobody is a line. Between peoples who are still in the Stone Age or the Neolithic there is no line at all, only one colour running into the next: villagers know whose fields are whose, but nobody walks the bounds. Nor is the whole of their hunting range coloured, only their fields and the parcels round their houses. Pointing at a parcel still says who ranges over it. A chain that comes round on itself is headed by the largest in the
 ring, and an overlord without land still lends its colour. Camps, names and lists keep each
 people's own colour. Pointing at a parcel and a people's card say whom it pays. Past years keep no
 tribute, so they are drawn plain.

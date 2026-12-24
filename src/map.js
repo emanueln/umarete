@@ -424,9 +424,12 @@ function placeNames(st,v,taken){const {k,ox,oy,px,g,s}=st,{G}=g,T=st.T,most=max(
 
 const states=new WeakMap,stateOf=cv=>{let st=states.get(cv);if(!st)states.set(cv,st={zoom:1,x:null,y:null,places:new Map,stamps:new Map,moved:-1e9});return st};
 
+/* Whose colour lies on each parcel. A people without bounds has its own only round its houses and on its fields: the rest of its range is open country. */
+function grounds(G,v,T){const lived=new Set;for(const t of v.tribes||[])if(unbounded(t))for(const [c] of t.camps||[]){lived.add(c);for(let i=0;i<G.sides;i++)lived.add(G.across(c,i))}
+ return v.owner.map((o,c)=>{const t=T.get(o);return t&&unbounded(t)&&!lived.has(c)&&!v.plots?.[c]?-1:o})}
 /* Take in a new view: what is where now, and where camps glide to. */
 function adopt(st,v,o){const key=[v.seed,v.side,!!v.hex,(v.terrain||[]).join(''),(v.rivers||[]).join()].join('|');if(st.world!==key){st.world=key;st.g=survey(v);st.places=new Map;st.zoom=1;st.x=st.y=null;st.held=st.faithful=st.spoken=st.beside=null;st.were=null;const g=st.g;g.steppe=new Set(v.steppe||[]);const open=[...g.terrain.keys()].filter(c=>g.terrain[c]===PLAINS);g.lushness=v=>{let n=0;for(const c of open)n+=v.season[c];return open.length?clamp((n/open.length-.6)/.8,0,1)*.85:0};berth(st)}
- st.v=v;st.T=new Map((v.tribes||[]).map(t=>[t.id,t]));const {G}=st.g,held=v.owner.join();if(st.held?.key!==held){st.held={key:held,...regions(st.g,v.owner)};st.pieces=pieces(G,v.owner,st.g.terrain)}
+ st.v=v;st.T=new Map((v.tribes||[]).map(t=>[t.id,t]));const {G}=st.g,ground=grounds(G,v,st.T),held=ground.join()+'|'+v.owner.join();if(st.held?.key!==held){st.held={key:held,...regions(st.g,ground)};st.pieces=pieces(G,v.owner,st.g.terrain)}
  const next=new Map;for(const t of v.tribes||[])for(const [c,n,farm,goats,cattle,fort,who,tier,san] of t.camps||[]){const x=G.X[c],y=G.Y[c],old=st.places.get(who);next.set(who,{t,c,n,farm,goats,cattle,fort,tier,san,who,x,y,px:old&&!o.still?old.px:x,py:old&&!o.still?old.py:y})}st.places=next;
  st.at=new Map;for(const p of next.values()){const q=st.at.get(p.c);if(!q||p.n>q.n)st.at.set(p.c,p)}}
 /* The largest piece of land each people holds in one. */
