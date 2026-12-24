@@ -6,6 +6,7 @@
 //! same `data`; here a finished history is written into it instead of a world to
 //! run. The page is a single file and needs nothing else.
 
+use crate::missions;
 use crate::pantheon;
 use crate::sim::{DeathCause, SimId};
 use crate::violence::FeudEnd;
@@ -253,7 +254,7 @@ pub(crate) fn data(world: &World) -> String {
             raised(id),
             list(kids, |c| c.to_string()),
             or_null((s.alive && s.camp < world.land.len()).then_some(s.camp)),
-            if pantheon::on(world) { format!(",{}", pantheon::shares_shown(pantheon::gods(s))) } else { String::new() }
+            if pantheon::on(world) { format!(",{}", pantheon::shares_shown(pantheon::gods(s))) } else { String::new() } + &if missions::on(world) { format!(",{}", missions::life(world, id)) } else { String::new() }
         )
     });
 

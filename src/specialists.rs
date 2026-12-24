@@ -614,7 +614,7 @@ fn employers(world: &World, tribe: &Tribe) -> Vec<SimId> {
 
 /// Whether an employer who feeds `has` specialists can feed another. `members`
 /// is sorted.
-fn can_feed_more(world: &World, tribe: &Tribe, members: &[SimId], employer: SimId, has: usize) -> bool {
+pub(crate) fn can_feed_more(world: &World, tribe: &Tribe, members: &[SimId], employer: SimId, has: usize) -> bool {
     let chief = tribe.chiefdom && tribe.chief == Some(employer);
     let (most, each) = if chief { (CHIEFS_RETAINERS, HIRE_RESERVE) } else { (HEADS_RETAINERS, HEADS_RESERVE) };
     has < most && can_employ(world, members, employer) && reserve(world, employer) >= each * (has + 1) as f32

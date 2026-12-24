@@ -50,6 +50,7 @@ use crate::market;
 use crate::marriage;
 use crate::maths::pick;
 use crate::mining::{self, Deposit};
+use crate::missions;
 use crate::names::{FAMILY_COUNT, Language};
 use crate::outcasts;
 use crate::pantheon;
@@ -122,7 +123,7 @@ const NEARER: f32 = 4.0;
 const LIKED: f32 = 4.0;
 const SHUNNED: f32 = 0.25;
 /// What is thought of a port nobody has been to, so that it counts for as much as any.
-const NO_WORD: f32 = (1.0 - SHUNNED) / (LIKED - SHUNNED);
+pub(crate) const NO_WORD: f32 = (1.0 - SHUNNED) / (LIKED - SHUNNED);
 /// The tin that people who work copper take to see what it does, having never had any.
 const A_LITTLE: f32 = 1.0;
 /// Share of what their neighbours are short of that people on the coast buy to sell on.
@@ -287,15 +288,17 @@ impl Why {
 #[derive(Clone, Debug)]
 pub struct Realm {
     pub name: String,
-    language: Language,
-    customs: Customs,
-    /// The cult of its people, where the island has the old cults (see `levant`).
-    cult: Option<&'static Cult>,
+    pub(crate) language: Language,
+    pub(crate) customs: Customs,
+    /// The cult of its people, where the island has the old cults (see `levant`), and their faith once somebody has
+    /// brought it to the island (see `missions`).
+    pub(crate) cult: Option<&'static Cult>,
+    pub(crate) faith: Option<u32>,
     /// How near it is to war or ruin, and how glad its merchants are of the island, 0 to 1.
     pub turmoil: f32,
     pub drawn: f32,
     /// What its ships think of the camps they have put in at, 0 to 1, by parcel.
-    ports: BTreeMap<usize, f32>,
+    pub(crate) ports: BTreeMap<usize, f32>,
     /// When a ship from there last called.
     pub called: Option<u32>,
     /// Whether people here know that it is cut off.
@@ -485,7 +488,7 @@ fn dawn(world: &mut World) {
             levant::lean(&mut customs, family);
         }
         let cult = levant.then(|| levant::cult_over_there(world, family));
-        world.offmap.realms.push(Realm { name, language, customs, cult, turmoil: 0.0, drawn: 0.0, ports: BTreeMap::new(), called: None, missed: false });
+        world.offmap.realms.push(Realm { name, language, customs, cult, faith: None, turmoil: 0.0, drawn: 0.0, ports: BTreeMap::new(), called: None, missed: false });
     }
     let years = world.offmap_rng.gen_range(FOUND.0..=FOUND.1);
     world.offmap.found = world.month + 12 * years;
@@ -643,11 +646,14 @@ fn merchants(world: &mut World, r: usize) {
     }
     // Where nobody buys they sail on along the coast.
     let (mut been, mut made, mut sold) = (vec![cell], 0.0, 0.0);
-    let room = hold.room;
+    let (room, dear) = (hold.room, hold.dear);
     let mut next = Some((cell, t));
     while let Some((cell, t)) = next {
         let first = world.stats.offmap.stops == 0;
+        // Those who share a god ask less of each other, and like to come back.
+        hold.dear = dear * missions::terms(world, r, t);
         let (took, worth) = call(world, t, cell, &mut hold, &levant::the(world, &name), first);
+        let worth = worth + missions::among_friends(world, r, t);
         (made, sold) = (made + worth, sold + took);
         let liked = world.offmap.realms[r].ports.entry(cell).or_insert(NO_WORD);
         *liked += WORD * ((worth / GOOD_VOYAGE).min(1.0) - *liked);
@@ -663,6 +669,7 @@ fn merchants(world: &mut World, r: usize) {
     let realm = &mut world.offmap.realms[r];
     realm.called = Some(world.month);
     realm.drawn += WORD * ((made / GOOD_VOYAGE).min(1.0) - realm.drawn);
+    missions::ship(world, r, &been);
 }
 
 /// Where a ship from a realm puts in next, having `been` to some camps: one with many people or a market, that did well
@@ -989,6 +996,7 @@ fn venture(world: &mut World, house: u32, t: usize, ship: usize, r: usize) {
     let tail = if first { ", the first of the island to go there and back" } else { "" };
     let text = format!("A ship of the house of {} came home from {} beyond the sea{tail}", person(master), levant::the(world, &name));
     world.chronicle(ChronicleKind::Discovery, if first { 3 } else { 1 }, id, text);
+    missions::been_there(world, r, &crew);
 }
 
 // ---- Corsairs ----
@@ -1085,6 +1093,12 @@ fn leave(world: &mut World, t: usize, group: &[SimId]) -> usize {
     b
 }
 
+/// Someone goes home over the sea on a ship that lies here.
+pub(crate) fn take_away(world: &mut World, t: usize, who: SimId) {
+    let b = leave(world, t, &[who]);
+    depart(world, b);
+}
+
 // ---- Those who come over the sea ----
 
 /// People on their way here: how they speak, live and pray, and whose children they are.
@@ -1100,8 +1114,9 @@ struct Folk {
     ancestry: [f32; MAX_FOUNDING_TRIBES],
     genomes: Vec<Genome>,
     knows: Knowledge,
-    /// The people their forebears left, by tribe id.
+    /// The people their forebears left, by tribe id, or the realm they come from.
     parent: Option<u32>,
+    realm: Option<usize>,
 }
 
 /// The people of the island who are best armed, on average.
@@ -1296,6 +1311,7 @@ fn raiders(world: &mut World) {
             genomes: Vec::new(),
             knows: 0,
             parent: None,
+            realm: Some(r),
         };
         let homeless = HOMELESS.0 + (HOMELESS.1 - HOMELESS.0) * turmoil;
         let stay = world.offmap_rng.gen_bool(homeless as f64);
@@ -1307,11 +1323,11 @@ fn raiders(world: &mut World) {
 }
 
 /// Where a fleet lands: where there is much to be had and few to defend it, as others have told them.
-fn prey(world: &mut World) -> Option<(usize, usize)> {
+fn prey(world: &mut World, realm: Option<usize>) -> Option<(usize, usize)> {
     let all: Vec<_> = ports(world).into_iter().filter(|(_, t, who)| who.len() >= PORT && world.tribes[*t].outcast.is_none()).collect();
     let lure = |(_, t, who): &(usize, usize, Vec<SimId>)| {
         let soft = world.offmap.paid.get(&world.tribes[*t].id).is_some_and(|&m| world.month < m + REMEMBERED);
-        (1.0 + riches(world, who)) / (1.0 + guard(world, *t, who) / 100.0) * if soft { SOFT } else { 1.0 }
+        (1.0 + riches(world, who)) / (1.0 + guard(world, *t, who) / 100.0) * if soft { SOFT } else { 1.0 } * missions::lure(world, realm, *t)
     };
     let weights: Vec<f32> = all.iter().map(lure).collect();
     drawn(world, &weights).map(|i| (all[i].0, all[i].1))
@@ -1327,12 +1343,13 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
         1 => "A ship".to_string(),
         n => format!("{n} ships"),
     };
-    let Some((cell, b)) = prey(world) else {
+    let Some((cell, b)) = prey(world, folk.realm) else {
         world.stats.offmap.nobody += 1;
         return;
     };
     let (theirs, foe) = (world.tribes[b].id, world.next_tribe_id);
     let (a, party) = come_ashore(world, &folk, fighters, others, cell);
+    missions::raiders(world, folk.realm, a, b);
     let who: Vec<SimId> = world.tribe_population(&world.tribes[b]).filter(|s| s.alive && s.camp == cell).map(|s| s.id).collect();
     let (ours, against) = (power(world, &party), guard(world, b, &who));
     let odds = ours / (ours + against).max(1.0);
@@ -1367,11 +1384,13 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
 
     // Everything chronicled from here on is folded into the landing.
     let mark = world.chronicle.len();
+    let (friends, works) = missions::friends_ashore(world, folk.realm, b, cell);
     let mut defenders = turn_out(world, b, cell);
+    defenders.retain(|d| !friends.contains(d));
     let helpers = tribute::defenders(world, foe, b, Some(cell));
     defenders.extend(helpers.iter().flat_map(|x| &x.fighters));
     let ferocity = (folk.customs[culture::FEROCITY], world.tribes[b].customs[culture::FEROCITY]);
-    let ground = (camp::fort(world, cell), world.land.high_ground(cell), Some(cell));
+    let ground = (camp::fort(world, cell) * works, world.land.high_ground(cell), Some(cell));
     let won = intertribal::battle(world, &party, &defenders, ferocity, (1.0, 1.0), ground, "fighting raiders from the sea");
     tribute::served(world, theirs, &helpers);
     let fell = |world: &World, who: &[SimId]| who.iter().filter(|&&m| !world.sim(m).alive).count() as u32;
@@ -1492,7 +1511,9 @@ fn settle(world: &mut World, a: usize, b: Option<usize>, cell: usize, folk: &Fol
         // Children of those who left the island may still pray like them.
         let gods = pantheon::brought(world, &folk.gods);
         let old = gods.first().map(|g| g.0).or(folk.faith.filter(|&f| f != belief::NO_FAITH).map(|f| pantheon::now(world, f)));
-        let faith = match old.filter(|_| world.offmap_rng.gen_bool(0.5)) {
+        // People of a realm hold to its god, and children of islanders may.
+        let theirs = folk.realm.and_then(|r| missions::god_of(world, r));
+        let faith = match theirs.or_else(|| old.filter(|_| world.offmap_rng.gen_bool(0.5))) {
             Some(f) => f,
             None => {
                 let new = belief::found(world, id, customs, old);
@@ -1673,17 +1694,22 @@ fn come_back(world: &mut World, v: &Voyagers) {
     if kind == 2 {
         customs[culture::FEROCITY] = 0.5 + 0.5 * customs[culture::FEROCITY];
     }
+    let mut gods = v.gods.clone();
+    if kind > 0 {
+        missions::lived_there(world, years, v.from, &mut gods);
+    }
     let folk = Folk {
         called: format!("the children of those who left the {} {years} years before", people(v.from)),
         language: v.language.drift_with(0.0, &mut world.offmap_rng),
         customs,
         faith: Some(v.faith),
-        gods: v.gods.clone(),
+        gods,
         cult: None,
         ancestry: v.ancestry,
         genomes: v.genomes.clone(),
         knows: v.knows,
         parent: world.root_of(v.from).map(|_| v.from),
+        realm: None,
     };
     let there = (v.heads as f32 * GROW.powi(years as i32)) as usize;
     let party = (there / 2).clamp(FEWEST, PARTY);
@@ -1747,7 +1773,7 @@ fn home_again(world: &mut World, folk: Folk, party: usize, port: Option<(usize, 
         return;
     };
     let id = world.tribes[t].id;
-    let gods = pantheon::brought(world, &v.gods);
+    let gods = pantheon::brought(world, &folk.gods);
     for m in world.tribes[a].members.clone() {
         let faith = gods.first().map_or_else(|| pantheon::now(world, v.faith), |g| g.0);
         pantheon::bring_up(world, m, &gods);
@@ -1878,7 +1904,7 @@ pub(crate) mod tests {
 
     fn sea_peoples(w: &mut World) -> Folk {
         let language = w.offmap.realms[0].language.clone();
-        Folk { called: "strangers".into(), language, customs: [0.8; culture::COUNT], faith: None, gods: Vec::new(), cult: None, ancestry: [0.0; MAX_FOUNDING_TRIBES], genomes: Vec::new(), knows: 0, parent: None }
+        Folk { called: "strangers".into(), language, customs: [0.8; culture::COUNT], faith: None, gods: Vec::new(), cult: None, ancestry: [0.0; MAX_FOUNDING_TRIBES], genomes: Vec::new(), knows: 0, parent: None, realm: None }
     }
 
     /// Everyone is where they should be: in one tribe if they live, and tribes hold what the land says they do.

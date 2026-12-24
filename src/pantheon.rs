@@ -434,7 +434,7 @@ fn deepen(world: &mut World, id: SimId, god: u32, by: f32, cause: Cause) -> bool
 }
 
 /// A god who didn't help loses some of someone's devotion.
-fn lessen(world: &mut World, id: SimId, god: u32) {
+pub(crate) fn lessen(world: &mut World, id: SimId, god: u32) {
     let s = world.sim(id);
     if share(s, god) == 0.0 || s.others == Others::default() {
         return;
@@ -815,7 +815,7 @@ fn pray(world: &mut World, id: SimId, dry: bool, thanked: &mut BTreeMap<u32, [u3
 }
 
 /// Someone who has food to spare gives a little of it with a prayer. A priest of that god who lives among them gets some of it, and the rest is burnt.
-fn offer(world: &mut World, id: SimId, god: u32) {
+pub(crate) fn offer(world: &mut World, id: SimId, god: u32) {
     world.stats.pantheon.prayers += 1;
     let s = world.sim(id);
     let gift = (OFFERS * (0.5 + s.norms[culture::FAITH]) * (s.store - 1.0)).clamp(0.0, MOST_OFFERED);
@@ -1261,7 +1261,11 @@ fn rename(world: &mut World, from: u32, into: u32) {
 /// Where gods have no names, a faith is that of whoever first held it, `who` naming a people.
 fn plain(world: &World, faith: u32, who: impl Fn(u32) -> String) -> String {
     let Some(f) = faith.checked_sub(1).and_then(|k| world.faiths.get(k as usize)) else { return "no god".into() };
-    let sisters = world.faiths.iter().any(|x| x.id != f.id && x.tribe == f.tribe);
+    // That of a land beyond the sea is known as such, whoever saw it first (see `missions`).
+    if let Some(realm) = f.land.and_then(|r| world.offmap.realms.get(r)) {
+        return format!("the faith of {}", levant::the(world, &realm.name));
+    }
+    let sisters = world.faiths.iter().any(|x| x.id != f.id && x.tribe == f.tribe && x.land.is_none());
     let since = if sisters { format!(" since year {}", f.founded / 12 + 1) } else { String::new() };
     format!("the faith of the {}{since}", who(f.tribe))
 }
@@ -1409,7 +1413,7 @@ pub(crate) fn shares_shown(gods: impl Iterator<Item = (u32, f32)>) -> String {
 
 /// All faiths there have been, for the page, the oldest first. `now` is what it was merged into in the end, if it was, `also` the faiths that
 /// went into it, each as `[faith, tribe that knows it by that name]`, and `known` how far it is
-/// known for rain, health, births and wars, in parts of one.
+/// known for rain, health, births and wars, in parts of one. `land` is the realm beyond the sea whose god it is, if any (see `missions`).
 pub(crate) fn shown(world: &World) -> String {
     if !on(world) {
         return String::new();
@@ -1418,9 +1422,12 @@ pub(crate) fn shown(world: &World) -> String {
         *n.entry(s.faith).or_default() += 1;
         n
     });
+    let lands = crate::missions::on(world);
     let all = list(&world.faiths, |f| {
+        let land = f.land.and_then(|r| world.offmap.realms.get(r)).map(|r| text(&r.name));
+        let land = if lands { format!(",\"land\":{}", or_null(land)) } else { String::new() };
         format!(
-            "{{\"id\":{},\"name\":{},\"god\":{},\"tribe\":{},\"founded\":{},\"from\":{},\"jealous\":{},\"taboo\":{},\"now\":{},\"merged\":{},\"also\":{},\"known\":{},\"first_of\":{}}}",
+            "{{\"id\":{},\"name\":{},\"god\":{},\"tribe\":{},\"founded\":{},\"from\":{},\"jealous\":{},\"taboo\":{},\"now\":{},\"merged\":{},\"also\":{},\"known\":{},\"first_of\":{}{land}}}",
             f.id,
             text(&name(world, f.id)),
             or_null(levant::god(world, f.id).map(text)),

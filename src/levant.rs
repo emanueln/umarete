@@ -212,6 +212,8 @@ enum Told {
     Among(u32),
     By(SimId),
     Nth(usize, u32),
+    /// It is that of a land beyond the sea (see `missions`).
+    Of(&'static str),
 }
 
 impl Following {
@@ -223,6 +225,7 @@ impl Following {
             Told::Alone => format!("the {cult}"),
             Told::Among(t) => format!("the {cult} among the {}", who(t)),
             Told::By(id) => whose(id, &cult),
+            Told::Of(land) => format!("the {cult} of {land}"),
             Told::Nth(n, t) => {
                 let ending = match (n % 10, n % 100) {
                     (_, 11..=13) => "th",
@@ -297,6 +300,14 @@ pub(crate) fn take_cult(world: &mut World, faith: u32, tongue: usize, customs: &
     let told = [namesakes.is_empty().then_some(Told::Alone), namesakes.iter().all(|n| n.0 != tribe).then_some(Told::Among(tribe)), by.map(Told::By)];
     let told = told.into_iter().flatten().find(|&t| namesakes.iter().all(|n| !same(n.1, t))).unwrap_or(nth);
     world.faiths[k].cult = Some(Following { cult, reformed, told });
+}
+
+/// A faith is called after the land beyond the sea that it comes from.
+pub(crate) fn of_land(world: &mut World, faith: u32, name: &str) {
+    let land = LANDS.iter().find(|l| l.0 == name);
+    if let (Some(land), Some(cult)) = (land, &mut world.faiths[faith as usize - 1].cult) {
+        cult.told = Told::Of(land.0);
+    }
 }
 
 fn following(world: &World, faith: u32) -> Option<Following> {
