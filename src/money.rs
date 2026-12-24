@@ -18,7 +18,7 @@
 //!
 //! **What a thing counts for** to whoever is offered it is what it is worth to them to use, as far as they have a use for
 //! it, or what they expect to get for it, if that is more: less what the moths, the damp and an empty meadow take until then, what it takes
-//! to carry, and their doubts about whether it is any good. For less than a quarter of what it goes for they don't want it at all. Whoever pays gives
+//! to carry, and their doubts about whether it is any good. For less than a twentieth of what it goes for they don't want it at all. Whoever pays gives
 //! first what they would miss least, and nobody pays with half a goat.
 //!
 //! **Coin** is one of these things. To know how to strike it doesn't make anybody take it. It needs no
@@ -820,7 +820,7 @@ fn comes_back(world: &mut World, from: &Stock, n: f32) {
 fn arrives(world: &mut World, from: &Stock, g: &Give, to: SimId, came: f32) {
     add(world.sim_mut(to), g.kind, came);
     if g.kind == Kind::Coin {
-        world.stats.guilds.coin_traded += g.n;
+        world.stats.guilds.coin_traded += came;
     }
     // That it was taken is theirs to know who paid with it, and for all to see.
     world.money.said_no.remove(&(from.who, g.kind));

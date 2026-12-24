@@ -27,6 +27,7 @@ use crate::levant;
 use crate::luxury::{self, Luxury};
 use crate::market;
 use crate::mining::{self, Deposit};
+use crate::money;
 use crate::offmap::{self, Hold};
 use crate::sim::SimId;
 use crate::tech::{self, Tech};
@@ -356,9 +357,11 @@ fn barter(world: &mut World, t: usize, cell: usize, members: &[SimId], hold: &mu
     world.tribes[t].resources[SN] += got_tin;
     let coined = guilds::tribe_has_coinage(world, &world.tribes[t]);
     for (who, part) in [(owner, part), (seller, 1.0 - part)].into_iter().filter(|x| x.1 > 0.0) {
-        worth::note(world, who, part * more, part * coin, 0.0);
+        let paid = part * coin;
+        let in_silver = money::on(world) && mining::on(world) && !money::takes_coin(world, who);
+        worth::note(world, who, part * more, if in_silver { 0.0 } else { paid }, if in_silver { paid } else { 0.0 });
         if coin > 0.0 {
-            offmap::pay(world, t, who, part * coin, coined);
+            offmap::pay(world, t, who, paid, coined);
         }
         if more > 0.0 {
             trade::feed(world, who, members, part * more);
