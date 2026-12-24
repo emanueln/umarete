@@ -530,9 +530,11 @@ fn omens(world: &mut World) {
         world.offmap.realms[TIN_REALM].missed = true;
         let name = world.offmap.realms[TIN_REALM].name.clone();
         let why = if dim > 0.0 { "The sun was dim there too" } else { "There was war beyond the sea" };
+        // Nobody misses what they never had.
+        let short = if world.stats.offmap.tin > 0.0 { ". Tin was hardly to be had" } else { "" };
         let someone = world.landed().next().map(|t| t.id);
         if let Some(tribe) = someone {
-            world.chronicle(ChronicleKind::Discovery, 2, tribe, format!("{why}, and the ships of the {name} stayed away. Tin was hardly to be had"));
+            world.chronicle(ChronicleKind::Discovery, 2, tribe, format!("{why}, and the ships of the {name} stayed away{short}"));
         }
     } else if missed && turmoil < CUT_OFF / 2.0 {
         world.offmap.realms[TIN_REALM].missed = false;
@@ -1806,16 +1808,21 @@ mod tests {
         let (calm, war) = (run(0.0), run(0.8));
         assert!(calm > 15 && war * 4 < calm, "{calm} {war}");
         // A year without sun here is one there as well.
-        let mut w = world(5);
-        for r in &mut w.offmap.realms {
-            r.called = Some(0);
+        for sold in [0.0, 5.0] {
+            let mut w = world(5);
+            for r in &mut w.offmap.realms {
+                r.called = Some(0);
+            }
+            w.stats.offmap.tin = sold;
+            w.skies.winter = Some((0, 0.9));
+            for _ in 0..12 {
+                omens(&mut w);
+            }
+            assert!(worst(&w) > CUT_OFF && w.stats.offmap.cut_off > 0);
+            assert!(w.chronicle.iter().any(|e| e.text.contains("stayed away")));
+            // Only those who ever had tin miss it.
+            assert_eq!(w.chronicle.iter().any(|e| e.text.contains("Tin was hardly to be had")), sold > 0.0);
         }
-        w.skies.winter = Some((0, 0.9));
-        for _ in 0..12 {
-            omens(&mut w);
-        }
-        assert!(worst(&w) > CUT_OFF && w.stats.offmap.cut_off > 0);
-        assert!(w.chronicle.iter().any(|e| e.text.contains("Tin was hardly to be had")));
     }
 
     #[test]
