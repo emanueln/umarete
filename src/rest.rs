@@ -143,6 +143,20 @@ pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
         // Someone held who goes hungry works for it themself.
         share.hungry |= s.starvation > 0.0 && !bondage::toils(s);
     }
+    // A sack in the common pit saves one household's worth of work,
+    // however many houses draw on it. Count it only where it lies.
+    if world.cfg.household_stores && !world.tribe.granaries.is_empty() {
+        let mut mouths = std::collections::BTreeMap::<usize, f32>::new();
+        for (&id, share) in sharers.iter().zip(&shares) {
+            *mouths.entry(crate::granary::site(world, id)).or_default() += share.need;
+        }
+        for (&id, share) in sharers.iter().zip(&mut shares) {
+            let cell = crate::granary::site(world, id);
+            if let Some(g) = world.tribe.granaries.get(&cell) && mouths[&cell] > 0.0 {
+                share.have += g.food * share.need / mouths[&cell];
+            }
+        }
+    }
     if world.cfg.specialists {
         let mut employers: Vec<SimId> = members.iter().filter_map(|&id| world.sim(id).retainer_of).collect();
         employers.sort_unstable();
@@ -666,6 +680,24 @@ mod tests {
             (s.partner, s.patron, s.age, s.foraged, s.starvation) = (None, None, 300, 3.0, 0.0);
         }
         (w, m)
+    }
+
+    #[test]
+    fn the_common_pit_saves_work_only_in_its_own_camp() {
+        let (mut w, m) = world();
+        w.cfg.household_stores = true;
+        w.cfg.camps = true;
+        for &id in &m {
+            w.sim_mut(id).camp = 1;
+        }
+        w.sim_mut(m[0]).camp = 0;
+        let before = work(&w, &m);
+        assert!(crate::granary::open(&mut w, 0, &m[..1], true, false));
+        w.tribe.granaries.get_mut(&0).unwrap().food = 2.0;
+        let after = work(&w, &m);
+        assert!(after[0] < before[0]);
+        assert_eq!(before[1..], after[1..]);
+        assert_eq!(w.sim(m[0]).store, 0.0);
     }
 
     #[test]

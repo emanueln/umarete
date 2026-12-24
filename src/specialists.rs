@@ -1477,6 +1477,26 @@ mod tests {
     }
 
     #[test]
+    fn a_patron_pays_from_the_hearth_even_when_she_holds_the_key() {
+        let (mut w, m) = world(8);
+        w.cfg.household_stores = true;
+        let (man, patron, fighter) = (m[0], m[1], m[2]);
+        w.sim_mut(man).sex = crate::sim::Sex::Male;
+        w.sim_mut(patron).sex = crate::sim::Sex::Female;
+        crate::marriage::marry(&mut w, man, patron);
+        w.tribe.chief = Some(patron);
+        let cell = crate::granary::site(&w, patron);
+        assert!(crate::granary::open(&mut w, cell, &m, true, true));
+        w.sim_mut(man).store = 15.0;
+        crate::granary::deposit(&mut w, cell, man, 10.0);
+        take_on(&mut w, patron, fighter, Role::Fighter);
+        let paid = pay_retainers(&mut w, &m);
+        assert!(paid[2] > 0.0);
+        assert!((w.sim(man).store + paid[2] - 5.0).abs() < 1e-5);
+        assert_eq!(crate::granary::under_key(&w, patron), 10.0);
+    }
+
+    #[test]
     fn grain_pays_when_the_store_cannot_and_one_retainer_goes_before_two() {
         let (mut w, m) = world(8);
         average_build(&mut w, &m);

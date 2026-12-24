@@ -429,7 +429,7 @@ fn at_hearths(world: &mut World, c: &Ctx, wages: &[f32], plates: &mut [Plate]) -
     let mut alloc = wages.to_vec();
     let missing = unmet(c, &alloc);
     let mut camps = std::collections::BTreeMap::<usize, Vec<usize>>::new();
-    let policy = world.cfg.forced_policy.unwrap_or(world.tribe.sharing);
+    let policy = politics::policy_of(world, c.members[0]);
     let pools = matches!(policy, Policy::Equal | Policy::Need);
     let mut dues = vec![0.0; c.members.len()];
     for (h, house) in c.groups.iter().enumerate().filter(|(_, g)| !g.is_empty()) {
@@ -543,9 +543,6 @@ fn at_hearths(world: &mut World, c: &Ctx, wages: &[f32], plates: &mut [Plate]) -
             }
         }
     }
-    if pools {
-        ask_around(world, c, &mut alloc, plates, policy);
-    }
     let missing = unmet(c, &alloc);
     for (cell, mut camp) in camps {
         let Some(g) = world.tribe.granaries.get(&cell) else { continue };
@@ -568,6 +565,10 @@ fn at_hearths(world: &mut World, c: &Ctx, wages: &[f32], plates: &mut [Plate]) -
         for &i in &camp {
             plates[i].pool = alloc[i] - plates[i].pool;
         }
+    }
+    // Where sharing is the custom, nobody borrows a meal already theirs.
+    if pools {
+        ask_around(world, c, &mut alloc, plates, policy);
     }
     alloc
 }
@@ -1502,6 +1503,31 @@ mod tests {
         crate::marriage::marry(&mut w, a, b);
         food_stage(&mut w);
         assert!(!w.food_loans.contains_key(&b));
+    }
+
+    #[test]
+    fn nobody_borrows_what_the_camp_has_already_put_by_for_them() {
+        for policy in [Policy::Equal, Policy::Need] {
+            let (mut w, m) = houses();
+            w.cfg.forced_policy = Some(policy);
+            for &id in &m {
+                w.sim_mut(id).credit = 1.0;
+                w.sim_mut(id).patron = Some(m[0]);
+            }
+            w.sim_mut(m[0]).patron = None;
+            w.sim_mut(m[1]).store = 40.0;
+            food_stage(&mut w);
+            assert!(w.stats.household.pool > 0.0 && w.food_loans.is_empty());
+            assert_eq!(w.sim(m[0]).store, 0.0);
+            let kept = w.tribe.granaries[&crate::granary::site(&w, m[0])].food;
+            assert!(kept > 0.0);
+            let meals = w.stats.household;
+            let eaten = meals.home + meals.pool + meals.wages + meals.patrons + meals.loans + meals.gifts + meals.relief + meals.rites;
+            let bins: f64 = w.tribe.granaries.values().map(|g| f64::from(g.food)).sum();
+            let stores: f64 = m.iter().map(|&id| f64::from(w.sim(id).store)).sum();
+            let balance = 40.0 + w.stats.foraged - bins - stores - eaten - meals.rot - f64::from(w.stats.belief.offerings);
+            assert!(balance.abs() < 1e-3, "unaccounted food {balance}");
+        }
     }
 
     #[test]

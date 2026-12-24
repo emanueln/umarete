@@ -3867,19 +3867,25 @@ Tribes of equals bind fewer of their own, see fewer revolts and take in runaways
 
 With `--household-stores`, a couple in one camp shares a store. Young children
 eat with a parent or the elder kin who take them in, and the bound with their
-holder. A bride brings her food. On parting she takes one adult share. The
+holder. A bride brings the food in her store. On parting she takes one
+adult share. Seed grain and goods stay with their holder on both occasions.
+They still sow their own seed and can trade what they own. The
 widowed keep the store. Without them it goes to the children, then other kin,
 then the chief or someone still living there. A patron's strongest client
 inherits the following.
 
 Each founding people draws one of the four ways below, with equal chances.
-Those who leave take the custom along. Each hearth feeds its own and
+Those who leave take the custom along. A chief can change it by example,
+including what they learn in lean years. It outlasts their reign. A concession
+to a faction or a rule set with `--policy` leaves the custom intact.
+Each hearth feeds its own and
 keeps a month's food. Under `equal` or `need` the rest goes to a common
 granary in camp. Else a generous, ambitious chief or patron with food to
 spare may start one. There, after helping neighbours, households give a
 share of what they have above two months' food, according to generosity.
 
-Kin and gift partners in camp give first. They remember the gift on both
+Where people pool, they draw their shares before asking a neighbour.
+Else they ask around first. Kin and gift partners remember the gift on both
 sides as long as there is room for the tie. Neighbours lend next, starting
 with whoever can spare the most now. A borrower may owe several people.
 Good credit and written records let them borrow more, up to one limit for
@@ -3893,7 +3899,7 @@ peoples the lender takes the loss. Whoever is owed most may claim the
 borrower's labour if the debt to them alone is heavy enough. The first
 heir takes a lender's claims. A borrower's estate pays what it can.
 
-Those still hungry draw from the granary before the chief gives relief.
+The chief gives relief after the granary has fed those it can.
 Under `equal` each gets the same fraction of what they lack. Else children,
 pregnant women and the hungriest go first. These meals count in `ate_pool`.
 After allowing for this month's meals there is room for one more month
@@ -3903,6 +3909,14 @@ as well as in a pot or a sealed pit respectively. The local chief takes the key.
 on or a local adult takes charge. None of it counts as the keeper's own.
 A keeper can skim it, thieves know where it is, and raiders can carry
 away what they have room for. The victors keep it when they take the camp.
+People reckon what is there against the work still to do, in proportion to
+the mouths each house feeds in that camp.
+
+Clients look to the food at a patron's hearth, whoever keeps it. Tribute,
+dues, tolls and a captain's share of the spoils go home. There a patron
+finds the wages of their retainers. At rites and calendar feasts even a
+client can give from their own hearth, leaving a month's food and the
+wages owed by the house. What people eat there counts in `ate_feasts`.
 
 The yearly count includes the Gini of food and grain between hearths.
 The other new columns count from the beginning of the run.
@@ -3936,6 +3950,25 @@ to 1.50%. Adult and child starvation were 2.92 and 5.40 per thousand
 person-years. Mean population at year 160 was 409 against 541. Density
 fell on five seeds. Self-sale is within the limit, but too much still
 rots and the fall in density needs looking into.
+
+The fall came late. With the first granaries the eight worlds averaged
+215 people at year 80 against 208 with a single lender. Births fell from
+59.39 to 58.01 per thousand person-years while deaths fell from 47.22
+to 46.80. Two worlds account for 756 of the 1,068 fewer people at year
+160. In seed 6 an epidemic killed 45 in year 88. In seed 7 hunger killed
+123 in year 149 alone. The averages hide these bad years.
+
+Houses were still working to fill their own stores as if the camp had
+nothing, and in pooling camps they could borrow before drawing their
+share. With both corrected and chiefs able to change the custom, work
+fell from 34.29% to 31.60% of the month. On the same seeds the mean at
+year 160 was 551 against 541 with network stores. Density fell on three
+seeds. Hunger took 1.54% of adult months. Per thousand person-years,
+3.07 adults and 5.74 children starved and 0.47 people sold themselves.
+Camp stores fed 3.11% of meals and rites 4.16%. The Gini was 0.554.
+Rot fell to 21.82 per hundred eaten, still above 20. These runs cannot
+tell how much of the recovery came from each change. The switch stays
+off by default.
 
 ### The usual network store
 

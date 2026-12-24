@@ -543,8 +543,10 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
             clients.iter().map(|&c| world.sim(f.adults[c as usize]).starvation.max(0.0)).sum::<f32>() / clients.len() as f32
         };
         let welfare = 1.0 / (1.0 + hunger);
-        // A well-stocked network store is security; an empty one is a warning.
-        let reserves = 1.0 + p.store / (p.store + STORE_HALF);
+        // A patron can promise their own food, even if their spouse
+        // keeps it. Holding the key to the camp's store counts for nothing.
+        let store = world.sim(crate::household::owner(world, p.id)).store;
+        let reserves = 1.0 + store / (store + STORE_HALF);
         f.expected[i] * chief_bonus * (0.5 + p.t(Trait::Generosity) / 100.0) * attention * (1.0 + renown(p)) * welfare * reserves * specialists::appeal(p)
     };
     let mut kin = Vec::new();

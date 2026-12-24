@@ -197,14 +197,24 @@ pub fn politics_stage(world: &mut World) {
     factions.release(world);
 
     lessons::month(world);
+    sharing_policy(world);
+    specialists::update_strata(world);
+}
+
+fn sharing_policy(world: &mut World) {
     let conceded = world.month < world.tribe.concession_until;
     world.tribe.policy = match (world.cfg.forced_policy, world.tribe.chief) {
         (Some(p), _) => p,
         (None, Some(_)) if conceded => Policy::Equal,
         (None, Some(chief)) => lessons::choice(world, chief),
+        (None, None) if world.cfg.household_stores => world.tribe.sharing,
         (None, None) => Policy::Merit,
     };
-    specialists::update_strata(world);
+    // What a chief learns survives the reign. A forced rule lasts
+    // only as long as it is imposed.
+    if world.cfg.household_stores && world.cfg.forced_policy.is_none() && !conceded {
+        world.tribe.sharing = world.tribe.policy;
+    }
 }
 
 /// A patron's following is their standing: every free client adds a little
@@ -778,7 +788,7 @@ pub fn policy_of(world: &World, head: SimId) -> Policy {
     if let Some(policy) = world.cfg.forced_policy {
         policy
     } else if world.cfg.household_stores {
-        world.tribe.sharing
+        if world.tribe.chief.is_some() && world.month < world.tribe.concession_until { Policy::Equal } else { world.tribe.sharing }
     } else if world.tribe.chief == Some(head) {
         world.tribe.policy
     } else {
@@ -1290,6 +1300,24 @@ mod tests {
         w.activate(0);
         w.tribe.customs[culture::DIVISION] = 0.0;
         w
+    }
+
+    #[test]
+    fn a_chiefs_example_outlasts_the_reign_but_a_concession_does_not() {
+        let mut w = world(ElectionMethod::Tournament, 6);
+        w.cfg.household_stores = true;
+        let chief = w.tribe.members[0];
+        w.tribe.chief = Some(chief);
+        w.sim_mut(chief).traits.set(Trait::Generosity, 90.0);
+        sharing_policy(&mut w);
+        assert_eq!(w.tribe.sharing, Policy::Need);
+        w.tribe.concession_until = 2;
+        sharing_policy(&mut w);
+        assert_eq!(policy_of(&w, chief), Policy::Equal);
+        w.month = 3;
+        w.tribe.chief = None;
+        sharing_policy(&mut w);
+        assert_eq!(policy_of(&w, chief), Policy::Need);
     }
 
     #[test]
