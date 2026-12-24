@@ -5,6 +5,7 @@
 //! the other networks, as far as their heads will pay (see
 //! `politics::tribute_stage`), and may feed the tribe's hungry from it.
 
+use crate::household::Plate;
 use crate::coin;
 use crate::civic;
 use crate::crops;
@@ -257,9 +258,20 @@ pub fn food_stage(world: &mut World) {
         groups: &groups,
         pooled: &pooled,
     };
-    let mut alloc = distribute(world, &ctx, &wages);
+    let mut plates = if world.cfg.household_stores { wages.iter().map(|&wages| Plate { wages, ..Plate::default() }).collect() } else { Vec::new() };
+    let mut alloc = distribute(world, &ctx, &wages, &mut plates);
+    for (plate, &has) in plates.iter_mut().zip(&alloc) {
+        plate.relief = has;
+    }
     relieve(world, &ctx, chief, &paid, &mut alloc);
+    for (plate, &has) in plates.iter_mut().zip(&alloc) {
+        plate.relief = has - plate.relief;
+        plate.rites = has;
+    }
     belief::hold_rite(world, &members, &needs, &leader, &mut alloc);
+    for (plate, &has) in plates.iter_mut().zip(&alloc) {
+        plate.rites = has - plate.rites;
+    }
     // Prestige: under pooled policies, sims who put in more than they take are
     // seen feeding their network. (Under merit, gifts to clients count instead.)
     // Prestige fades unless renewed.
@@ -270,7 +282,11 @@ pub fn food_stage(world: &mut World) {
             sim.prestige += POOLED_PRESTIGE * (production[i] - alloc[i]).max(0.0);
         }
     }
-    beg(world, &ctx, &mut alloc);
+    beg(world, &ctx, &mut alloc, &mut plates);
+    for (i, plate) in plates.into_iter().enumerate() {
+        let room = (needs[i] + world.sim(members[i]).starvation + 1.0).max(0.0);
+        world.stats.household.meal(plate, alloc[i].min(room).max(0.0));
+    }
     eat(world, &ctx, &alloc);
     if world.cfg.nutrition {
         diet::meals(world, &members, &needs, &hauls);
@@ -386,7 +402,7 @@ fn collect_tribute(
 
 /// Every network feeds its own people by its head's policy. `wages` is what
 /// each has already been paid.
-fn distribute(world: &mut World, c: &Ctx, wages: &[f32]) -> Vec<f32> {
+fn distribute(world: &mut World, c: &Ctx, wages: &[f32], plates: &mut [Plate]) -> Vec<f32> {
     let n = c.members.len();
     let mut alloc: Vec<f32> = (0..n).map(|i| if c.pools(i) { wages[i] } else { c.production[i] + wages[i] }).collect();
     // Before food is pooled, parents hold back part of what they gathered for
@@ -397,7 +413,12 @@ fn distribute(world: &mut World, c: &Ctx, wages: &[f32]) -> Vec<f32> {
         let given = if budget > 0.0 { feed_children(world, c, i, budget, &mut alloc) } else { 0.0 };
         pool[c.leader[i]] += c.production[i] - given;
     }
-    merit(world, c, &mut alloc);
+    merit(world, c, &mut alloc, plates);
+    for (i, plate) in plates.iter_mut().enumerate() {
+        if c.pools(i) {
+            plate.pool = alloc[i];
+        }
+    }
     for (l, policy) in c.pooled.iter().enumerate() {
         let Some(policy) = policy else { continue };
         let head = c.members[l];
@@ -408,6 +429,11 @@ fn distribute(world: &mut World, c: &Ctx, wages: &[f32]) -> Vec<f32> {
             Policy::KinFirst => kin_first(world, c, l, &mut alloc, &mut pool),
         }
         world.sim_mut(head).store = pool;
+    }
+    for (i, plate) in plates.iter_mut().enumerate() {
+        if c.pools(i) {
+            plate.pool = alloc[i] - plate.pool;
+        }
     }
     alloc
 }
@@ -525,7 +551,7 @@ fn investment(world: &World, c: &Ctx, i: usize) -> f32 {
 /// more readily for close kin: they give from the store if they keep it, then from their own
 /// food and reserves, never going hungry over it. A refusal is resented by as
 /// much as the child goes without.
-fn beg(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
+fn beg(world: &mut World, c: &Ctx, alloc: &mut [f32], plates: &mut [Plate]) {
     // What a child would still be short of after eating up their reserves.
     let short = |world: &World, alloc: &[f32], i: usize| {
         let missing = c.needs[i] - alloc[i];
@@ -572,6 +598,9 @@ fn beg(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
             world.sim_mut(patron).store -= from_store;
             alloc[p] -= from_own;
             alloc[i] += from_store + from_own;
+            if let Some(plate) = plates.get_mut(i) {
+                plate.patrons += from_store + from_own;
+            }
             got += from_store + from_own;
             world.sim_mut(patron).prestige += from_store + from_own;
         }
@@ -585,7 +614,7 @@ fn beg(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
 /// parental investment) to their dependent children, then patrons share part
 /// of what is left (set by generosity) with their clients, relatives first if
 /// they favour kin. Anyone still short draws on their network's store.
-fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
+fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32], plates: &mut [Plate]) {
     let keeping: Vec<usize> = (0..c.members.len()).filter(|&i| !c.pools(i)).collect();
     for &i in &keeping {
         let surplus = alloc[i] - c.needs[i];
@@ -632,6 +661,9 @@ fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
             let give = (c.needs[j] - alloc[j]).max(0.0).min(budget);
             alloc[j] += give;
             alloc[patron] -= give;
+            if let Some(plate) = plates.get_mut(j) {
+                plate.patrons += give;
+            }
             gifts[patron] += give;
             dues[j] -= give;
             budget -= give;
@@ -674,6 +706,9 @@ fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
         alloc[i] += take;
         if l != d && !kept {
             world.sim_mut(c.members[d]).debt += take;
+            if let Some(plate) = plates.get_mut(i) {
+                plate.loans += take;
+            }
             world.stats.lent += take;
         }
     }
@@ -804,7 +839,11 @@ fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
         let lost = lost * urban::store_loss(world, world.sim(id).camp);
         pits::kept(world, id, lost * world.sim(id).store.max(0.0));
         let keeps = 1.0 - lost * pits::spoils(world, id);
+        let before = world.sim(id).store;
         world.sim_mut(id).store *= keeps;
+        if world.cfg.household_stores {
+            world.stats.household.rot += f64::from(before - world.sim(id).store);
+        }
     }
 }
 

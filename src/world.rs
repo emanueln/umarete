@@ -106,6 +106,7 @@ const PUBLIC_WORKS_STREAM: u64 = 0x5eed_ba75;
 const LEVANT_STREAM: u64 = 0x5eed_c7b5;
 const PANTHEON_STREAM: u64 = 0x5eed_60d5;
 const MISSIONS_STREAM: u64 = 0x5eed_a905;
+const HOUSEHOLD_STREAM: u64 = 0x5eed_4ea7;
 const ROLES_STREAM: u64 = 0x5eed_6a11;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -292,6 +293,8 @@ pub struct Config {
     pub foreign_priests: bool,
     /// Whether each god is for something, and each people knows a pantheon of them that it turns to by what it needs (see `roles`). Needs `many_gods`.
     pub pantheons: bool,
+    /// Whether each household keeps its own store of food.
+    pub household_stores: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
     /// south, and people are made for one or the other (see `climate`).
     pub climate: bool,
@@ -633,6 +636,7 @@ impl Config {
             blight: false,
             disasters: false,
             apocalyptic: false,
+            household_stores: false,
             tech_eras: false,
             tech_pace: 1.0,
             homes: false,
@@ -688,7 +692,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, household_stores: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, ..self }
     }
 }
 
@@ -779,6 +783,7 @@ impl Default for Config {
             blight: true,
             disasters: true,
             apocalyptic: false,
+            household_stores: false,
             tech_eras: true,
             tech_pace: 1.0,
             homes: true,
@@ -1206,6 +1211,7 @@ pub struct YearSnapshot {
     pub money: money::Year,
     /// Who digs and for whom, and who has the metal (see `ores`).
     pub ores: ores::Year,
+    pub household: crate::household::Year,
     /// Whom people worship beside the god they hold first (see `pantheon`).
     pub pantheon: pantheon::Year,
     /// Priests from beyond the sea, and who worships what they brought (see `missions`).
@@ -1462,6 +1468,7 @@ pub struct Stats {
     pub worth: worth::Tally,
     pub money: money::Tally,
     pub ores: ores::Tally,
+    pub household: crate::household::Tally,
     pub public_works: publicworks::Tally,
     pub climate: climate::Tally,
     pub reputation: reputation::Tally,
@@ -2010,6 +2017,7 @@ pub struct World {
     pub missions: missions::State,
     /// What gods are for, and how they are related (see `roles`).
     pub roles_rng: ChaCha8Rng,
+    pub household_rng: ChaCha8Rng,
     pub roles: crate::roles::State,
     pub public_works: publicworks::State,
     pub strains: Vec<disease::Strain>,
@@ -2242,6 +2250,7 @@ impl World {
             pantheon: Default::default(),
             missions_rng: ChaCha8Rng::seed_from_u64(seed ^ MISSIONS_STREAM),
             missions: Default::default(),
+            household_rng: ChaCha8Rng::seed_from_u64(seed ^ HOUSEHOLD_STREAM),
             roles_rng: ChaCha8Rng::seed_from_u64(seed ^ ROLES_STREAM),
             roles: Default::default(),
             public_works: Default::default(),
@@ -3728,6 +3737,7 @@ impl World {
             worth: worth::year(self),
             money: money::year(self),
             ores: ores::year(self),
+            household: crate::household::year(self),
             pantheon: pantheon::year(self),
             missions: missions::year(self),
             roles: crate::roles::year(self),

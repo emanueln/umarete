@@ -3826,6 +3826,14 @@ Tribes of equals bind fewer of their own, see fewer revolts and take in runaways
 
 ## Food policy and tribute
 
+With `--household-stores` the yearly count includes the Gini of food and grain
+between hearths. The other new columns count from the beginning of the run.
+A meal counts where it came from last, including what restored the eater's
+strength. Rot is what went bad in stores, apart from seed grain. On seeds 1–4
+(grid 6, across 32, capacity 75, two farming peoples, tech pace 2), the old
+rules in years 101–300 gave a mean household Gini of 0.818. For every hundred
+months of food eaten, 11.9 went bad.
+
 Every head feeds their own network, and their genes decide how:
 
 | Policy | Rule | Chosen when |
