@@ -151,8 +151,11 @@ fn serve(world: &mut World, adults: &[SimId], h: usize, there: &[SimId]) {
         if !pays && !tabs::drinks(world, id, keeper, COSTS) {
             continue;
         }
+        let Some(paid) = (if pays { pay(world, id, keeper) } else { Some(0.0) }) else {
+            worth::turned_down(world);
+            continue;
+        };
         world.sim_mut(keeper).beer -= MALT;
-        let paid = if pays { pay(world, id, keeper) } else { 0.0 };
         vice::earned(world, h, paid);
         let (feeds, habit) = digestion::beer(world, world.sim(id));
         let s = world.sim_mut(id);
@@ -193,25 +196,22 @@ fn serve(world: &mut World, adults: &[SimId], h: usize, there: &[SimId]) {
     }
 }
 
-/// Someone pays for an evening: whatever is worth more to the keeper, and more food where the keeper has plenty of it.
-fn pay(world: &mut World, id: SimId, keeper: SimId) -> f32 {
+/// Someone pays for an evening: whatever is worth more to the keeper, and more food where the keeper has plenty of it, who
+/// pours nothing for them if they haven't that much.
+fn pay(world: &mut World, id: SimId, keeper: SimId) -> Option<f32> {
     if !worth::on(world) {
-        return crime::pay(world, id, keeper, COSTS);
+        return Some(crime::pay(world, id, keeper, COSTS));
     }
     let table = worth::house(world, keeper);
     let s = world.sim(id);
     let has = s.store.max(0.0) + s.grain.max(0.0);
-    match worth::terms(world, &table, keeper, id, COSTS * worth::going(world, keeper).0, has) {
-        Some((food, coin)) => {
-            guilds::settle(world, id, keeper, coin);
-            if food > 0.0 {
-                crime::pay_food(world, id, keeper, food);
-            }
-            worth::paid(world, &table, food, coin);
-            COSTS
-        }
-        None => crime::pay(world, id, keeper, COSTS),
+    let (food, coin) = worth::terms(world, &table, keeper, id, COSTS * worth::going(world, keeper).0, has)?;
+    guilds::settle(world, id, keeper, coin);
+    if food > 0.0 {
+        crime::pay_food(world, id, keeper, food);
     }
+    worth::paid(world, &table, food, coin);
+    Some(COSTS)
 }
 
 /// A thirst fades with nothing to feed it.
@@ -265,6 +265,23 @@ mod tests {
             (0..400).for_each(|_| evenings(&mut w, &m, 0, &m));
             assert!(w.houses.is_empty());
         }
+    }
+
+    #[test]
+    fn a_keeper_with_a_full_store_pours_nothing_for_more_food() {
+        let paid = |grain: f32| {
+            let (mut w, m) = world(1);
+            (w.cfg.trade, w.cfg.free_prices) = (true, true);
+            w.sim_mut(m[1]).grain = grain;
+            let food = |w: &World| w.sims.iter().map(|s| s.store + s.grain).sum::<f32>();
+            let had = food(&w);
+            let paid = pay(&mut w, m[0], m[1]);
+            assert!((food(&w) - had).abs() < 1e-2);
+            (paid, 4.0 - w.sim(m[0]).store)
+        };
+        let (little, full) = (paid(0.0), paid(3000.0));
+        assert!(little.0 == Some(COSTS) && little.1 >= 0.9 * COSTS, "{little:?}");
+        assert_eq!(full, (None, 0.0));
     }
 
     #[test]

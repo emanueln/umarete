@@ -4912,7 +4912,8 @@ No rolls are made. The report has a line `Purses:`. `--no-coin-first` turns it o
 Each market has a price for coin next to those for grain, goods and slaves (`Prices::coin`, `Config::dear_coin`).
 With `h` the coin in purses for each grown head of those who camp there (not what lies in the chests of guilds):
 
-`target = sqrt(0.3 / (h + 0.02))`, between 0.5 and 4, and the price moves 30% of the way there each month.
+`target = sqrt(0.3 / (h + 0.02))`, and the price moves 30% of the way there each month. With `--no-free-prices` the target stays
+between 0.5 and 4; without, it is `sqrt(0.3 / h)`, and stays as it was where people have less than half a coin between them.
 
 What grain and goods go for in coin is divided by it (`trade::going`). So where there are few coins one of them
 buys more, and everything is cheap for whoever comes with some. No rule sends merchants there: `best_venture`
@@ -4935,11 +4936,14 @@ within 4 steps, and by the usual ones where there is none.
 Nobody works out what the rate ought to be. Each month, with `W` the camps of a market that want a thing and don't
 have it and `H` those that have it to sell:
 
-`rate = (rate + 0.02 × (1 - rate)) × (1 + 0.12 × (W - H) / max(W + H, 1))`, between 0.3 and 4
+`rate = (rate + 0.02 × (1 - rate)) × (1 + 0.12 × (W - H) / max(W + H, 1))`
+
+Nothing else limits it (see "Prices without limits"); `--no-free-prices` keeps it between 0.3 and 4.
 
 What nobody has ever brought to any market has no price to move. The rest is what people do about it:
 
-- **Buyers** do without what goes for more than `1 + ambition / 100 + 1.5 × min(means / 20, 1)` times the usual,
+- **Buyers** do without what goes for more than `(1 + ambition / 100) × (1 + 1.5 × sqrt(means / 20))` times the usual, with `means`
+  for each mouth they feed (`1 + ambition / 100 + 1.5 × min(means / 20, 1)` in all with `--no-free-prices`),
   `means` being the spare food and the coin of whoever pays. Then they no longer count as wanting it, which is what
   keeps it from getting dearer.
 - **Makers** make what gains most for each month's work first, and nothing that fetches less than its food and 0.35
@@ -4962,9 +4966,12 @@ there are any coins.
 
 **The going rate** is what a safe loan costs in a year at a market. Each month it moves 20% of the way to
 
-`0.2 × dear × sqrt((wants + 0.05) / (savings + 0.05)) × (0.5 + impatience)`, between 4% and 60%
+`0.2 × dear × sqrt((wants + 0.05) / (savings + 0.05)) × (0.5 + impatience)`
 
-- `dear` is what a coin buys there (`Prices::coin`, 0.5 to 4), and 1 where nobody knows coins;
+It has no limits of its own. Only those count as wanting a loan who would bear today's rate, and only the coin of those counts as savings
+who would part with it for that: at least `0.15 × (1 - patience)`. `--no-free-prices` counts everyone and keeps it between 4% and 60%.
+
+- `dear` is what a coin buys there (`Prices::coin`), and 1 where nobody knows coins;
 - `savings` is, for each grown head, the coin beyond 1 that everyone has times their patience, and 30% of what is in the
   chests of merchant houses; without coins, 5% of the food beyond three months for all;
 - `wants` is the mean hunger, and 0.1 of the mean impatience;
@@ -5042,6 +5049,8 @@ camps there, `plenty` their spare food per head (at most 1), `lacking` the kinds
 of goods wanted and not offered and `idle` those offered and not wanted (summed
 over the camps there):
 
+This is how it is with `--no-free-prices`; how it goes without limits is told below.
+
 | price | target | between |
 | --- | --- | --- |
 | grain | `1 + 2 × hunger - 0.4 × plenty` | 0.6 and 2.5 |
@@ -5055,6 +5064,75 @@ with the purse of whoever has most coin there (at least 0.5), as well as with
 spare food. A seller takes coin, unless their camp's mean hunger is over 0.05 or
 they are hungry themself, in which case they take food as long as there is any.
 Coin adds to what travellers risk on the road but not to what porters must carry.
+
+### Prices without limits, and food as payment
+
+With `Config::free_prices` (`worth.rs`) no price has a floor or a ceiling but the one a chief decrees (see "Grain price caps"), and food
+is worth to whoever is paid with it what it is worth to them. No rolls are made. `--no-free-prices` turns it off.
+
+**A further month of food**, with `h` months in store for all who live off it, less what they have gone without:
+
+`w = e^(0.35 × (2 - h))` below two months, and `w = e^(-f × (h - 2))` above, where `f = -ln((1 - rot) × (1 - 0.03 × (1 - restraint)))`
+
+`rot` is what that person really loses in a month: 5%, or 1% in a granary, less if it is smoked, salted or kept in pits and pots.
+So for someone with 5% rot and middling restraint, a further month is worth 2 to the starving, 1 with two months in store, 0.5 with a year
+and next to nothing with five. What an amount is worth is the sum over its months, and that sum has an end: a full store
+can't be made up for with any amount of food.
+
+**Being paid** (`worth::split`). Whoever needs food more than coin has food first, then coin, and for what is left as much food as makes up
+for it. If no amount would do, or the buyer hasn't that much, or would miss it more than the thing is worth to them, nothing comes of it. It goes for
+barter between camps, fine things and dyed cloth at home, slaves, horses, land, houses and rent, evenings at a tavern, builders'
+and servants' wages, ships that buy copper, and the choice between tribute in food and in coin. Merchant houses count food that they are owed or left at what
+it is worth to their own people, or brings at the best market within 4 steps, if that is more. Ships take food at 0.7 of what it
+goes for, as that is what is left of it when they get home. Whoever sells food parts with no more than leaves the rest worth its price. Gifts, feeding
+children and tribute as such go on as before.
+
+**What sets each price:**
+
+| price | the old limits | what stops it now |
+| --- | --- | --- |
+| each ware | 0.3 to 4 | buyers who can't or won't pay no longer count; nobody sells for less than a thing is worth to keep (0.3 to 0.45 of the usual, and the hungry for less) |
+| what a buyer gives | 2.5 times the usual, more with ambition | grows with the root of their means for each mouth, without end |
+| grain | 0.6 to 2.5 | the price at which those who would sell part with as much as others would buy and can pay for, in coin or with their hands (0.35 a month), and no less than it brings at another market |
+| goods, without `real_prices` | 0.7 to 2 | `(1 + 0.15 × lacking) / (1 + 0.08 × idle)` |
+| slaves | 0.7 to 1.8 | `1 / (0.5 + 0.5 × grain)`: the same work, and half of what they cost is food |
+| an old slave | 0.67 of the full price at least | falls by `e^(-years past 25 / 30)` |
+| coin | 0.5 to 4 | how many there are |
+| interest | 4% to 60% | who would still borrow, and who would still lend |
+| grain moved by hoarders | 0.4 to 3 | what sellers would keep and buyers can pay |
+| copper to ships | the usual price at least | what it is worth to the smiths (0.4), and above, what ships have paid |
+| food for coin | 0.05 or 0.1 at least | nothing |
+
+Prices are kept above 0.0001 so that nothing is divided by zero. The least that grain came to at the end of a year in the worlds below was 0.01.
+
+Two things went wrong at first and were mended by what people do. A camp's riches were counted whole, so a granary that fed a hundred bid 50 times the
+usual for a chariot; they count for each mouth now. And with a chief who had ten years of food among people with nothing to
+pay with, grain fell to 0.0002; whoever has too much now reckons with what it brings elsewhere.
+
+**What it does.** Four small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --years 400 --tech-pace 2`, seeds 1 to 4),
+least and most of the four, prices from year 100 on:
+
+| | with | without |
+| --- | --- | --- |
+| mean population | 576 to 1,184 | 819 to 1,285 |
+| starved, per 1,000 lived years | 18 to 27 | 25 to 33 |
+| trips to barter, per 100 lived years | 8.5 to 11.9 | 9.4 to 10.5 |
+| food spoiled, months per lived year | 1.6 to 2.1 | 1.3 to 2.0 |
+| deals turned down as the seller had food enough | 19,807 to 69,194 | 0 |
+| cheapest ware, middle year | 0.25 to 0.29 | 0.30 |
+| middling ware, middle year | 1.0 to 2.1 | 0.9 to 1.8 |
+| dearest ware, middle year (any year) | 4.0 to 4.6 (10.2) | 4.0 (4.0) |
+| grain, middle (5% to 95%) | 0.74 to 0.86 (0.32 to 3.6) | 0.60 to 0.72 (0.60 to 1.5) |
+| copper in ports, middle (at 3.9 or more) | 3.1 to 3.9 (34 to 47%) | 3.9 to 4.0 (50 to 90%) |
+| food payments that went to those with over six months | 63 to 71% | 56 to 72% |
+
+Prices stand out from the noise: grain moves much more, and is seldom stuck at one figure. Population and trade don't. Less food was *not* wasted: a little more spoiled
+for each person, if anything. Before there are coins there is nothing else to pay with, so those with full stores ask for
+more food as often as they turn it down. Copper in ports still goes for about 4 times the usual, but now because that is
+what it fetches across the sea (`copper::ABROAD`), and it goes above that where smiths want it too (9.4 at most).
+
+Coins were known in three worlds with `--tech-pace 4 --years 300` (seeds 1 to 3). In the two where more than a few changed hands, 97% and 95% of what the hungry were paid was food, and 82% and 91% of what
+those with over six months in store were. Without free prices, the two worlds with coins had 65% and 94% for the hungry, and 59% and 96% for the well supplied.
 
 ### Grain price caps
 
@@ -5221,7 +5299,8 @@ market), buy grain when it is cheap and keep it to sell when it is dear
   price reaches their expected return: first to hungry locals (with credit from
   a house), then to locals with coin and less than a month's family food. Buying
   pushes `Prices::grain` up and selling pulls it down (`0.4 × food / heads`,
-  clamped to 0.4–3.0). Houses also ship 2–8 months of food up to 4 steps to a
+  clamped to 0.4–3.0 with `--no-free-prices`; otherwise by `e^(0.4 × food / heads)`, with no limits, and nobody
+  sells a hoarder what is worth more to them). Houses also ship 2–8 months of food up to 4 steps to a
   friendly market where it brings at least 1.25× home price after 4% road loss
   per step.
 - **Hoards.** A hoard sits at its owner's seat, excluded from market supply
