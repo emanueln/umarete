@@ -4,7 +4,8 @@
 //!
 //! Everyone has one standing, the first of these that fits: slave, bound (working off
 //! a debt or a fine, or a captive), noble, commoner. Every grown person has one kind
-//! of work too, the first in `Work` that fits. Children are counted by standing only.
+//! of work too: what takes them off the land for good comes first, then the land, and
+//! last what people do who have none. Children are counted by standing only.
 
 use crate::bondage;
 use crate::guilds::GuildKind;
@@ -23,7 +24,7 @@ pub const SLAVE: usize = 3;
 pub const STANDINGS: usize = 4;
 pub const STANDING_NAMES: [&str; STANDINGS] = ["noble", "commoner", "bound", "slave"];
 
-/// What a grown person does, in the order in which they are claimed.
+/// What a grown person does, in the order in which it is told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Work {
     Ruler,
@@ -65,6 +66,8 @@ const HERDING: u8 = 3;
 pub struct Census {
     pub grown: [[u32; STANDINGS]; WORKS],
     pub children: [u32; STANDINGS],
+    /// Farmers who are sworn to a warband, of a craft guild, and hired by a house for some of their time.
+    pub beside: [u32; 3],
 }
 
 impl Census {
@@ -112,6 +115,7 @@ fn census<'a>(world: &World, tribes: impl Iterator<Item = &'a Tribe>) -> Census 
                 census.children[standing] += 1;
                 continue;
             }
+            let (guild, staff) = (guild_work(world, s), world.servants.staff.get(&s.id));
             let work = if t.chief == Some(s.id) {
                 Work::Ruler
             } else if governors.contains(&s.id) {
@@ -124,22 +128,32 @@ fn census<'a>(world: &World, tribes: impl Iterator<Item = &'a Tribe>) -> Census 
                 Work::Smith
             } else if specialists::is_fighter(s) {
                 Work::Fighter
-            } else if s.warband.is_some() {
-                Work::Warband
-            } else if let Some(work) = guild_work(world, s) {
-                work
+            } else if guild == Some(Work::Merchant) {
+                Work::Merchant
             } else if innkeepers.contains(&s.id) {
                 Work::Innkeeper
             } else if s.mining > 0.0 {
                 Work::Miner
-            } else if world.servants.staff.contains_key(&s.id) {
+            } else if staff.is_some_and(|x| x.owned) {
                 Work::Servant
-            } else if t.outcast.is_some() || s.crew.is_some_and(|c| world.crews[c as usize].ended.is_none()) {
+            } else if t.outcast.is_some() {
                 Work::Gang
             } else if s.way == HERDING {
                 Work::Herder
             } else if farms(world, s) {
+                // Most who fight, make things or steal do so when the fields can spare them.
+                census.beside[0] += s.warband.is_some() as u32;
+                census.beside[1] += (guild == Some(Work::Craft)) as u32;
+                census.beside[2] += staff.is_some() as u32;
                 Work::Farmer
+            } else if let Some(work) = guild {
+                work
+            } else if s.warband.is_some() {
+                Work::Warband
+            } else if staff.is_some() {
+                Work::Servant
+            } else if s.crew.is_some_and(|c| world.crews[c as usize].ended.is_none()) {
+                Work::Gang
             } else {
                 Work::Forager
             };
@@ -202,6 +216,8 @@ pub fn print(world: &World) {
     }
     line("all the grown", std::array::from_fn(|k| census.grown.iter().map(|row| row[k]).sum()), Some(adults));
     line("children", census.children, None);
+    let [sworn, craft, hired] = census.beside;
+    println!("Of the farmers {sworn} are sworn to a warband, {craft} of a craft guild and {hired} hired by a house for some of their time");
 }
 
 pub const CSV_HEAD: &str = ",slaves_share,bound_share,nobles_share,commoners_share,foragers,craftspeople,traders";
