@@ -54,7 +54,7 @@ use rand::Rng;
 use std::collections::BTreeMap;
 
 /// Work-months each takes, by `Kind`; a monument takes 36 and an aqueduct 40.
-const WHOLE: [f32; KINDS] = [60.0, 90.0, 45.0, 120.0];
+const WHOLE: [f32; KINDS] = [220.0, 360.0, 160.0, 500.0];
 /// Food for a month's work, share of their free time people give to it, and hunger from which they can't.
 const WAGE: f32 = 0.5;
 const SHARE: f32 = 0.4;
@@ -75,7 +75,7 @@ const RIVALRY: f32 = 0.5;
 /// the chest of one that stands.
 const PUTS_IN: f32 = 0.15;
 const MOST: f32 = 12.0;
-const IN_HAND: f32 = 5.0;
+const IN_HAND: f32 = 10.0;
 /// Monthly chance that a stranger to a work takes it up after its patron, or that a patron looks after one that stands.
 const TAKES_UP: f32 = 0.1;
 /// Prestige for each month of food given, and for having finished one.
@@ -411,7 +411,7 @@ fn finished(world: &mut World, i: usize) {
         Kind::Forum => "had the market paved and colonnades put up around it, a forum",
         Kind::Temple => "finished a great temple",
     };
-    world.chronicle(ChronicleKind::Tribe, if first { 3 } else { 2 }, tribe, format!("{} of the {} {what}{began}{tail}", person(whose), people(tribe)));
+    world.chronicle(ChronicleKind::Tribe, if first { 3 } else if kind == Kind::Temple { 2 } else { 1 }, tribe, format!("{} of the {} {what}{began}{tail}", person(whose), people(tribe)));
 }
 
 /// Someone puts so many months of food in a chest: in coin as far as they have any, and the rest from their store.
@@ -893,9 +893,8 @@ fn tithes(world: &mut World, i: usize, t: usize, there: &[SimId]) {
         fed += 1;
     }
     let tally = &mut world.stats.public_works;
-    let first = tally.fed == 0 && fed > 0;
     (tally.fed, tally.alms) = (tally.fed + fed, tally.alms + (ALMS * fed as f32) as f64);
-    if first || fed >= 10 && telling(world, 13, tribe) {
+    if fed >= 10 && telling(world, 13, tribe) {
         world.chronicle(ChronicleKind::Tribe, 1, tribe, format!("The temple of the {} opened its stores and fed {fed} of the hungry", people(tribe)));
     }
 }
