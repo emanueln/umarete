@@ -368,6 +368,10 @@ struct Cli {
     /// What the dead owed is lost, and so is the coin of those without a spouse, a child or a chief.
     #[arg(long)]
     no_estates: bool,
+    /// A ruler who would shut a tavern or a house for games just does, and takes a flat share of all
+    /// its keeper has: no warnings, licences, gifts, patrons, hearings, riots or appeals.
+    #[arg(long)]
+    no_recourse: bool,
     /// People would as soon have food as coin: chiefs take tribute and tolls in food, the hungry
     /// can't buy bread, and guilds sit on their chests.
     #[arg(long)]
@@ -593,6 +597,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         realms: !cli.no_realms,
         reputation: !cli.no_reputation,
         estates: !cli.no_estates,
+        recourse: !cli.no_recourse,
         coin_first: !cli.no_coin_first,
         dear_coin: !cli.no_dear_coin,
         real_prices: !cli.no_real_prices,
@@ -852,10 +857,10 @@ mod tests {
     fn bodies_and_minds_can_be_switched_off() {
         let on = |args: &[&str]| {
             let c = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
-            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming, c.nomads, c.cloth, c.ships, c.distinct, c.civic, c.letters, c.arms, c.sieges, c.piracy, c.companies, c.statecraft, c.reputation, c.density, c.estates, c.coin_first, c.dear_coin, c.real_prices, c.interest_rates, c.speculation, c.price_fixing, c.luxuries, c.domestic_staff, c.patronage, c.risk_capital, c.offmap, c.public_works, c.belonging, c.levant, c.free_prices, c.many_gods, c.emergent_money, c.own_metal, c.foreign_priests, c.pantheons, c.settled_trades, c.realms, c.great_houses, c.crowns, c.lifetimes, c.unfree, c.tenants, c.gentry, c.levies, c.manors]
+            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming, c.nomads, c.cloth, c.ships, c.distinct, c.civic, c.letters, c.arms, c.sieges, c.piracy, c.companies, c.statecraft, c.reputation, c.density, c.estates, c.coin_first, c.dear_coin, c.real_prices, c.interest_rates, c.speculation, c.price_fixing, c.luxuries, c.domestic_staff, c.patronage, c.risk_capital, c.offmap, c.public_works, c.belonging, c.levant, c.free_prices, c.many_gods, c.emergent_money, c.own_metal, c.foreign_priests, c.pantheons, c.settled_trades, c.realms, c.great_houses, c.crowns, c.lifetimes, c.unfree, c.tenants, c.gentry, c.levies, c.manors, c.recourse]
         };
-        assert_eq!(on(&[]), [true; 58]);
-        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming", "--no-nomads", "--no-cloth", "--no-ships", "--no-distinct", "--no-civic", "--no-letters", "--no-arms", "--no-sieges", "--no-piracy", "--no-companies", "--no-statecraft", "--no-reputation", "--no-density", "--no-estates", "--no-coin-first", "--no-dear-coin", "--no-real-prices", "--no-interest-rates", "--no-speculation", "--no-price-fixing", "--no-luxuries", "--no-domestic-staff", "--no-patronage", "--no-risk-capital", "--no-offmap", "--no-public-works", "--no-belonging", "--no-levant", "--no-free-prices", "--no-many-gods", "--no-emergent-money", "--no-own-metal", "--no-foreign-priests", "--no-pantheons", "--no-settled-trades", "--no-realms", "--no-great-houses", "--no-crowns", "--no-lifetimes", "--no-unfree", "--no-tenants", "--no-gentry", "--no-levies", "--no-manors"].into_iter().enumerate() {
+        assert_eq!(on(&[]), [true; 59]);
+        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming", "--no-nomads", "--no-cloth", "--no-ships", "--no-distinct", "--no-civic", "--no-letters", "--no-arms", "--no-sieges", "--no-piracy", "--no-companies", "--no-statecraft", "--no-reputation", "--no-density", "--no-estates", "--no-coin-first", "--no-dear-coin", "--no-real-prices", "--no-interest-rates", "--no-speculation", "--no-price-fixing", "--no-luxuries", "--no-domestic-staff", "--no-patronage", "--no-risk-capital", "--no-offmap", "--no-public-works", "--no-belonging", "--no-levant", "--no-free-prices", "--no-many-gods", "--no-emergent-money", "--no-own-metal", "--no-foreign-priests", "--no-pantheons", "--no-settled-trades", "--no-realms", "--no-great-houses", "--no-crowns", "--no-lifetimes", "--no-unfree", "--no-tenants", "--no-gentry", "--no-levies", "--no-manors", "--no-recourse"].into_iter().enumerate() {
             assert_eq!(on(&[flag]), std::array::from_fn(|i| i != k), "{flag}");
         }
         assert_eq!(on(&["--no-nutrition"]), std::array::from_fn(|i| i != 2));

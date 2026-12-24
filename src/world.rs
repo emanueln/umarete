@@ -40,7 +40,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{affairs, ancestors, avengers, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, interest, intertribal, kidnap, lessons, life, mercenaries, mining, missions, murder, nobility, pantheon, physique, pits, politics, servants, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{affairs, ancestors, avengers, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, interest, intertribal, kidnap, lessons, life, mercenaries, mining, missions, murder, nobility, pantheon, physique, pits, politics, recourse, servants, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -110,6 +110,7 @@ const MISSIONS_STREAM: u64 = 0x5eed_a905;
 const ROLES_STREAM: u64 = 0x5eed_6a11;
 const LIFETIMES_STREAM: u64 = 0x6c69_6665_7469_6d65;
 const MANORS_STREAM: u64 = 0x6d61_6e6f_7273;
+const RECOURSE_STREAM: u64 = 0x5eed_a99e;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -406,6 +407,9 @@ pub struct Config {
     /// Whether whoever the dead owed is paid before their coin goes to their next of kin, however
     /// distant, or their chief (see `coin`).
     pub estates: bool,
+    /// Whether keepers can answer a ruler who would shut their house: heed a warning, buy
+    /// leave, send gifts, find a patron, hide goods, be heard, riot, appeal or go (see `recourse`).
+    pub recourse: bool,
     /// Whether people would rather have coin than food, chiefs among them, buy bread with it and
     /// share out what their guilds don't need (see `coin`).
     pub coin_first: bool,
@@ -694,6 +698,7 @@ impl Config {
             realms: false,
             reputation: false,
             estates: false,
+            recourse: false,
             coin_first: false,
             dear_coin: false,
             real_prices: false,
@@ -731,7 +736,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
     }
 }
 
@@ -851,6 +856,7 @@ impl Default for Config {
             realms: true,
             reputation: true,
             estates: true,
+            recourse: true,
             coin_first: true,
             dear_coin: true,
             real_prices: true,
@@ -1153,6 +1159,13 @@ pub struct YearSnapshot {
     /// Taverns now, and evenings spent in them so far.
     pub taverns: u32,
     pub evenings: u32,
+    /// So far: warnings rulers gave keepers, houses taken after a hearing, what was taken and
+    /// what was given back. Now: houses that pay for leave to stay open.
+    pub warnings: u32,
+    pub licensed: u32,
+    pub seizures: u32,
+    pub seized: f32,
+    pub given_back: f32,
     /// Feasts and food lent by those who keep taverns so far, and what they are owed
     /// now.
     pub feasts: u32,
@@ -1513,6 +1526,8 @@ pub struct Stats {
     pub tolls: tolls::Tally,
     pub mercenaries: mercenaries::Tally,
     pub court: court::Tally,
+    /// What keepers did about rulers who would shut their houses (see `recourse`).
+    pub recourse: recourse::Tally,
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub patronage: patronage::Tally,
@@ -2024,6 +2039,9 @@ pub struct World {
     /// Who rules how, and who swears what to whom (see `statecraft`).
     pub statecraft_rng: ChaCha8Rng,
     pub realms_rng: ChaCha8Rng,
+    /// Warnings, gifts, hearings and whatever else comes between a ruler and a house (see `recourse`).
+    pub recourse_rng: ChaCha8Rng,
+    pub recourse: recourse::State,
     /// Who takes a company into their pay, and what it does without (see `companies`).
     pub companies_rng: ChaCha8Rng,
     /// Who meets pirates, and which people takes to the sea (see `piracy`).
@@ -2294,6 +2312,8 @@ impl World {
             feud_rng: ChaCha8Rng::seed_from_u64(seed ^ FEUD_STREAM),
             interest_rng: ChaCha8Rng::seed_from_u64(seed ^ INTEREST_STREAM),
             realms_rng: ChaCha8Rng::seed_from_u64(seed ^ REALMS_STREAM),
+            recourse_rng: ChaCha8Rng::seed_from_u64(seed ^ RECOURSE_STREAM),
+            recourse: Default::default(),
             statecraft_rng: ChaCha8Rng::seed_from_u64(seed ^ STATECRAFT_STREAM),
             companies_rng: ChaCha8Rng::seed_from_u64(seed ^ COMPANIES_STREAM),
             piracy_rng: ChaCha8Rng::seed_from_u64(seed ^ PIRACY_STREAM),
@@ -3793,6 +3813,11 @@ impl World {
             embezzled: self.stats.court.taken,
             taverns: vice::kept(self, vice::Trade::Tavern),
             evenings: self.stats.taverns.evenings,
+            warnings: self.stats.recourse.warnings,
+            licensed: self.recourse.cases.iter().filter(|(h, c)| c.licence.is_some() && self.houses[**h].closed.is_none()).count() as u32,
+            seizures: self.stats.recourse.taken.len() as u32,
+            seized: self.stats.recourse.taken.iter().sum(),
+            given_back: self.stats.recourse.returned,
             warmth,
             hardiness,
             ill_suited,

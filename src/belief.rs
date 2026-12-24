@@ -664,7 +664,7 @@ pub fn keeps_priests(tribe: &Tribe) -> bool {
 }
 
 /// A tribe's priest of a faith: of several, the most devout.
-fn priest_of(world: &World, tribe: &Tribe, faith: u32) -> Option<SimId> {
+pub(crate) fn priest_of(world: &World, tribe: &Tribe, faith: u32) -> Option<SimId> {
     if !world.cfg.specialists {
         return None;
     }

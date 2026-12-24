@@ -19,7 +19,8 @@
 //! coins. Its keeper has much of what is paid there, and it is safer to work in
 //! than the lane. They may also buy slaves and make them work there, for nothing;
 //! those hate the keeper for it, and run when they can. A chief of harsh customs has
-//! houses shut and fines their keepers; elsewhere the chief takes a share.
+//! houses shut and fines their keepers; elsewhere the chief takes a share. A keeper
+//! need not take that lying down (see `recourse`).
 //!
 //! Nobody under eighteen has any part in that trade, on either side of it (`of_age`).
 //!
@@ -42,6 +43,7 @@ use crate::marriage;
 use crate::maths;
 use crate::money;
 use crate::nobility;
+use crate::recourse;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
 use crate::specialists;
@@ -101,8 +103,8 @@ const LOADED: f32 = 0.25;
 const CHEATS: f32 = 0.25;
 const NOTICED: f32 = 0.1;
 const SHARP: f32 = 0.25;
-const DISGRACE: f32 = 0.1;
-const CHEATED: f32 = 0.4;
+pub(crate) const DISGRACE: f32 = 0.1;
+pub(crate) const CHEATED: f32 = 0.4;
 /// Months until whoever is owed does something about it, the debt someone is bound
 /// for, and the monthly chance that they are beaten for a smaller one.
 const PATIENCE: u32 = 6;
@@ -188,8 +190,8 @@ const MUSCLE: f32 = 0.5;
 /// The same for a tavern where people only drink, and for one that sells company.
 const TOLERATED: f32 = 0.2;
 const FROWNED_ON: f32 = 0.4;
-const FINE: f32 = 0.4;
-const DUTY: f32 = 0.1;
+pub(crate) const FINE: f32 = 0.4;
+pub(crate) const DUTY: f32 = 0.1;
 
 /// What someone owes from a game, to whom and since when.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -285,7 +287,7 @@ pub(crate) fn keeps_a_house(world: &World, id: SimId) -> bool {
 
 /// Whether someone keeps a tavern where company is for sale, in any tribe.
 pub fn keeps_brothel(world: &World, id: SimId) -> bool {
-    sells(world) && keeps(world, id, Trade::Tavern).is_some() && guilds::reckons_in_coin(world, id)
+    sells(world) && keeps(world, id, Trade::Tavern).is_some_and(|h| !recourse::mended(world, h)) && guilds::reckons_in_coin(world, id)
 }
 
 /// How many such houses there are.
@@ -360,7 +362,7 @@ fn settle(world: &mut World, adults: &[SimId]) {
         if !s.sells_company {
             continue;
         }
-        let made_to = s.bond.is_some_and(|b| bondage::is_slave(s) && keeps(world, b.holder, Trade::Tavern).is_some());
+        let made_to = s.bond.is_some_and(|b| bondage::is_slave(s) && keeps(world, b.holder, Trade::Tavern).is_some_and(|h| !recourse::mended(world, h)));
         let may = s.bond.is_none() && !s.is_bound(world.month) || made_to;
         if !open || !may || !could_sell(world, s) {
             world.sim_mut(id).sells_company = false;
@@ -524,7 +526,9 @@ fn collect(world: &mut World, adults: &[SimId]) {
 /// A month of it in one place: who takes it up and gives it up, whom a keeper buys,
 /// and who pays.
 fn company(world: &mut World, adults: &[SimId], cell: usize, there: &[SimId]) {
-    let house = house_at(world, cell, Trade::Tavern);
+    let inn = house_at(world, cell, Trade::Tavern);
+    // A house that has given up company leaves it to the lane.
+    let house = inn.filter(|&h| !recourse::mended(world, h));
     let harsh = world.tribe.customs[culture::HARSHNESS];
     for &id in there {
         let s = world.sim(id);
@@ -556,7 +560,7 @@ fn company(world: &mut World, adults: &[SimId], cell: usize, there: &[SimId]) {
     let workers: Vec<SimId> =
         adults.iter().copied().filter(|&id| world.sim(id).sells_company && world.sim(id).alive && about(id) && world.month >= world.sim(id).beaten_until && !kidnap::held(world, id)).collect();
     let mut seen: Vec<Vec<SimId>> = vec![Vec::new(); workers.len()];
-    let tavern = if house.is_some() { OVER_BEER } else { 1.0 };
+    let tavern = if inn.is_some() { OVER_BEER } else { 1.0 };
     for &client in there {
         let s = world.sim(client);
         if !s.alive || !of_age(s) || s.sells_company || s.is_bound(world.month) || crime::wealth(world, client) < SPARE {
@@ -752,7 +756,7 @@ fn guard(world: &mut World, adults: &[SimId]) {
 
 /// Houses of the active tribe shut when their keeper can't go on or nobody comes. A
 /// chief of strict customs shuts the others, and any other chief has a share.
-fn watch_over(world: &mut World) {
+pub(crate) fn watch_over(world: &mut World) {
     let tribe = world.tribe.id;
     let harsh = world.tribe.customs[culture::HARSHNESS];
     let chief = world.tribe.chief.filter(|&c| world.sim(c).alive);
@@ -766,17 +770,23 @@ fn watch_over(world: &mut World) {
         let there = k.alive && k.camp == house.cell && !k.is_bound(world.month) && world.tribe.members.contains(&house.keeper);
         if !there || world.month - house.last > DEAD {
             world.houses[h].closed = Some(world.month);
+            recourse::forget(world, h);
             continue;
         }
         let Some(chief) = chief.filter(|&c| c != house.keeper) else { continue };
         let strict = (harsh - STRICT).max(0.0) / (1.0 - STRICT);
         // One whose faith forbids beer doesn't put up with it.
         let forbids = if house.trade == Trade::Tavern { belief::dry(world, world.sim(chief)) } else { 0.0 };
+        if world.cfg.recourse {
+            recourse::upkeep(world, h, strict > 0.0 || forbids > 0.0);
+        }
         if strict > 0.0 || forbids > 0.0 {
             let muscle = if bosses::gang_of(world, house.keeper).is_some() { MUSCLE } else { 1.0 };
-            let share = if company { FROWNED_ON } else { TOLERATED };
+            let share = if company && !recourse::mended(world, h) { FROWNED_ON } else { TOLERATED };
             let strict = if house.trade == Trade::Tavern { forbids.max(share * strict) } else { strict };
-            if world.vice_rng.gen_bool((SHUTS * strict * muscle).clamp(0.0, 1.0) as f64) {
+            if world.cfg.recourse {
+                recourse::month(world, h, chief, strict, forbids, muscle);
+            } else if world.vice_rng.gen_bool((SHUTS * strict * muscle).clamp(0.0, 1.0) as f64) {
                 world.houses[h].closed = Some(world.month);
                 world.stats.vice.shut[house.trade as usize] += 1;
                 let fine = FINE * crime::wealth(world, house.keeper);
@@ -795,6 +805,9 @@ fn watch_over(world: &mut World) {
                 world.stats.vice.duties += crime::pay(world, house.keeper, chief, duty);
             }
         }
+    }
+    if world.cfg.recourse {
+        recourse::appeals(world);
     }
 }
 

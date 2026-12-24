@@ -95,6 +95,7 @@ pub mod politics;
 pub mod pricefix;
 pub mod publicworks;
 pub mod realms;
+pub mod recourse;
 pub mod report;
 pub mod reputation;
 pub mod rest;

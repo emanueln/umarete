@@ -1,0 +1,1089 @@
+//! What a keeper can do before, while and after a ruler shuts their house (see `vice`).
+//!
+//! A ruler who would shut a tavern or a house for games weighs what it brings them
+//! open, in dues, travellers and food lent to the hungry, against what they could take
+//! from its keeper once. Mostly they **warn** first, and the keeper answers as their
+//! nature has it: shuts the door themselves, stops selling company, pays for a
+//! **licence**, sends a **gift** to whoever has the ruler's ear (which may come out),
+//! finds a **patron** to speak for them for a share, or **hides** what they can.
+//!
+//! When the ruler comes for them all the same there is a **hearing**, before their
+//! governor or the ruler, where regulars, debtors and rivals have their say. It may
+//! end with the door left open. If not, what is taken goes by how often they were
+//! warned and how grasping whoever sits in judgment is, and a crowd may stop the
+//! collectors. Afterwards some **appeal** to the next ruler, an overlord or the
+//! nobles, take what is left to another people, or pour behind a shut door.
+//!
+//! Nothing here is done to a world where `Config::recourse` is off. Everything draws
+//! from `World::recourse_rng`.
+
+use crate::belief;
+use crate::crime;
+use crate::culture;
+use crate::genes::Trait;
+use crate::guilds;
+use crate::maths::Maths;
+use crate::nobility;
+use crate::sim::SimId;
+use crate::social;
+use crate::statecraft::{self, Regime};
+use crate::tabs;
+use crate::trade;
+use crate::vice::{self, House, Trade};
+use crate::violence::{self, Cause};
+use crate::world::{ChronicleKind, World, people, person};
+use rand::Rng;
+use std::collections::BTreeMap;
+
+/// Monthly chance at the harshest that a ruler first moves against a house, as `vice`
+/// has it, and that they come back once a warning has run out unheeded.
+const SHUTS: f32 = 0.06;
+const FOLLOWS: f32 = 0.3;
+/// Months a keeper has to answer a warning, and are left alone after being let off.
+const GRACE: u32 = 4;
+const LET_BE: u32 = 24;
+/// Chance that the most grasping ruler comes without a word of warning.
+const SNAP: f32 = 0.6;
+/// What a ruler reckons an open house will bring them, in years of its dues, how much
+/// of a market house's takings come from travellers, and how much the generous care
+/// for what is lent from it, up to this much.
+const YEARS_AHEAD: f32 = 3.0;
+const TRAVELLERS: f32 = 0.5;
+const LENDING: f32 = 0.5;
+const MOST_LENT: f32 = 12.0;
+/// How little and how much that weighing does to the chance.
+const HELD_BACK: f32 = 0.4;
+const SPURRED: f32 = 1.2;
+/// Chance that the most timid and traditional shut their own door when warned, that
+/// the most law-abiding stop selling company, and what a warned keeper will try.
+const CLOSES: f32 = 0.35;
+const MENDS: f32 = 0.6;
+const GIFTS: f32 = 0.6;
+const AGREES: f32 = 0.6;
+const HIDES: f32 = 0.6;
+/// A licence for a year, as a share of a year's takings and at the least, and the
+/// chance that a ruler sells one, more readily the more grasping.
+const LICENCE: f32 = 0.25;
+const LEAST_FEE: f32 = 0.5;
+const SELLS: f32 = 0.1;
+/// A gift, as a share of what the keeper has and at the least, how long it is
+/// remembered, the chance that it comes out, and what each rival adds to that.
+const GIFT: f32 = 0.15;
+const LEAST_GIFT: f32 = 0.5;
+const FAVOUR: u32 = 24;
+const EXPOSED: f32 = 0.08;
+const PRYING: f32 = 0.04;
+/// What a patron has of a year's takings, paid by the month.
+const SHARE: f32 = 0.1;
+/// What goes where no collector will look, the chance that it is found, and what
+/// each accuser adds to that.
+const HIDDEN: f32 = 0.6;
+const FOUND: f32 = 0.15;
+const TOLD_ON: f32 = 0.07;
+/// Share of what a keeper has that goes for a first offence, after one warning, two
+/// and more, and what comes on top for a gift that came out or goods found.
+const FINES: [f32; 4] = [0.2, 0.3, 0.45, 0.6];
+const CAUGHT_LYING: f32 = 0.25;
+/// Chance of being let off, for a plea that everybody backs.
+const ACQUITS: f32 = 0.6;
+/// Chance that a keeper's friends go for the collectors, and how many of their own a
+/// ruler sends with them.
+const RIOTS: f32 = 0.4;
+const COLLECTORS: usize = 3;
+/// How much a ruler's act sours those who drank or borrowed there.
+const SOURED: f32 = 0.15;
+/// Chance that someone who lost much goes to another people, or pours in secret,
+/// how much that keeps guests away, and the monthly chance that it is found out.
+const FLEES: f32 = 0.3;
+const UNDERGROUND: f32 = 0.35;
+pub(crate) const SECRET_TRADE: f32 = 0.5;
+const UNMASKED: f32 = 0.01;
+/// Monthly chance that the boldest ask for some of it back, the chance that they are
+/// heard, the share they get, and how long anyone remembers.
+const ASKS: f32 = 0.08;
+const HEARD: f32 = 0.5;
+const RETURNS: f32 = 0.5;
+const REMEMBERED: u32 = 20 * 12;
+
+/// Who speaks for a keeper.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Patron {
+    Noble(SimId),
+    Merchant(SimId),
+    Temple(SimId),
+    Guild(SimId),
+    /// The innkeepers of the people together, the keeper among them.
+    Innkeepers,
+}
+
+impl Patron {
+    fn who(self) -> Option<SimId> {
+        match self {
+            Patron::Noble(id) | Patron::Merchant(id) | Patron::Temple(id) | Patron::Guild(id) => Some(id),
+            Patron::Innkeepers => None,
+        }
+    }
+}
+
+/// How a house stands with its ruler.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Case {
+    pub warnings: u8,
+    /// Who gave them, and until when the keeper has to answer.
+    pub warned_by: Option<SimId>,
+    pub until: u32,
+    /// The ruler who took a fee to let it be, and when it was last paid.
+    pub licence: Option<(SimId, u32)>,
+    pub patron: Option<Patron>,
+    /// Until when a gift is remembered, and how much it is worth, 0 to 1.
+    pub favour: Option<(u32, f32)>,
+    /// A gift came out.
+    pub exposed: bool,
+    /// Some of what the keeper has is out of sight.
+    pub hidden: bool,
+    /// No company is sold here any more.
+    pub mended: bool,
+    /// Kept behind a shut door.
+    pub secret: bool,
+}
+
+/// What a ruler took from a keeper, which the keeper may ask back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Claim {
+    pub keeper: SimId,
+    pub from: SimId,
+    pub tribe: u32,
+    pub sum: f32,
+    pub month: u32,
+    /// Whoever has turned them down.
+    pub refused: Option<SimId>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct State {
+    /// By the house's place in `World::houses`.
+    pub cases: BTreeMap<usize, Case>,
+    pub claims: Vec<Claim>,
+}
+
+/// What came of it, over a run. Sums are in months of food.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tally {
+    /// Warnings given, and houses shut by their own keepers after one or changed to
+    /// sell no company.
+    pub warnings: u32,
+    pub closed: u32,
+    pub mended: u32,
+    /// Licences sold, what was paid for them and how many a new ruler threw out.
+    pub licences: u32,
+    pub fees: f32,
+    pub revoked: u32,
+    /// Gifts sent, what they were worth and how many came out.
+    pub gifts: u32,
+    pub given: f32,
+    pub exposed: u32,
+    /// Patrons found, and what they had.
+    pub patrons: u32,
+    pub shares: f32,
+    /// Hearings, those let off, those who paid less than the flat fine would have
+    /// taken, and what was taken from taverns and houses for games, each time.
+    pub hearings: u32,
+    pub acquitted: u32,
+    pub reduced: u32,
+    pub taken: Vec<f32>,
+    /// Keepers who hid goods, those found out and what stayed out of sight.
+    pub hid: u32,
+    pub found: u32,
+    pub kept: f32,
+    /// Times a crowd went for the collectors, drove them off, and were beaten for it.
+    pub riots: u32,
+    pub driven_off: u32,
+    pub beaten: u32,
+    /// Appeals, those heard and what was given back.
+    pub appeals: u32,
+    pub won: u32,
+    pub returned: f32,
+    /// Keepers who went elsewhere, those who went on in secret and how many were found.
+    pub fled: u32,
+    pub secret: u32,
+    pub unmasked: u32,
+}
+
+impl Tally {
+    /// The middling and the worst of what was taken at once.
+    pub fn middle_and_most(&self) -> (f32, f32) {
+        let mut taken = self.taken.clone();
+        taken.sort_by(f32::total_cmp);
+        (taken.get(taken.len() / 2).copied().unwrap_or(0.0), taken.last().copied().unwrap_or(0.0))
+    }
+}
+
+fn case(world: &World, h: usize) -> Case {
+    world.recourse.cases.get(&h).copied().unwrap_or_default()
+}
+
+/// Whether a house has given up selling company.
+pub(crate) fn mended(world: &World, h: usize) -> bool {
+    world.cfg.recourse && case(world, h).mended
+}
+
+/// Whether a house is kept behind a shut door.
+pub(crate) fn secret(world: &World, h: usize) -> bool {
+    world.cfg.recourse && case(world, h).secret
+}
+
+/// A house has shut: nothing hangs over it any more.
+pub(crate) fn forget(world: &mut World, h: usize) {
+    world.recourse.cases.remove(&h);
+}
+
+/// How grasping someone is, 0 to 1.
+fn grasp(world: &World, id: SimId) -> f32 {
+    crime::greed(world.sim(id)) / crime::GREED
+}
+
+fn t(world: &World, id: SimId, which: Trait) -> f32 {
+    world.sim(id).t(which) / 100.0
+}
+
+fn chance(world: &mut World, p: f32) -> bool {
+    p > 0.0 && world.recourse_rng.gen_bool(p.min(1.0) as f64)
+}
+
+fn sore(world: &World, who: SimId, against: SimId) -> f32 {
+    world.sim(who).grudges.iter().filter(|g| g.against == against).map(|g| g.weight).sum()
+}
+
+fn what(house: &House) -> &'static str {
+    ["house for games", "tavern"][house.trade as usize]
+}
+
+/// What a house has brought in, a year.
+fn yearly(world: &World, house: &House) -> f32 {
+    12.0 * house.takings / (world.month - house.opened + 1) as f32
+}
+
+/// How ready a ruler is to move, for what the house is worth to them open next to
+/// what they could take from its keeper.
+fn weigh(world: &World, house: &House, chief: SimId, forbids: f32) -> f32 {
+    let greed = grasp(world, chief);
+    let year = yearly(world, house);
+    let travellers = if trade::is_market(world, house.cell) { TRAVELLERS * year } else { 0.0 };
+    let lending = LENDING * t(world, chief, Trait::Generosity) * tabs::owed_to(world, house.keeper).min(MOST_LENT);
+    // Whoever's faith forbids beer doesn't count what it brings.
+    let open = (vice::DUTY * year * YEARS_AHEAD + travellers + lending) * (1.0 - forbids) * (1.5 - greed);
+    let once = vice::FINE * crime::wealth(world, house.keeper) * (0.5 + 1.5 * greed);
+    HELD_BACK + SPURRED * once / (once + open + 1.0)
+}
+
+/// How much a patron's word is worth to a ruler.
+fn weight(world: &World, patron: Patron, chief: SimId) -> f32 {
+    let stands = |base: f32, id: SimId| base * (0.5 + world.sim(id).rank) / (1.0 + sore(world, chief, id));
+    match patron {
+        Patron::Noble(id) => stands(1.0, id),
+        Patron::Merchant(id) => stands(0.8, id),
+        Patron::Temple(id) => stands(0.8, id),
+        Patron::Guild(id) => stands(0.5, id),
+        Patron::Innkeepers => (0.25 * fellows(world, chief).len() as f32).min(0.75),
+    }
+}
+
+/// Whoever keeps the taverns of the active tribe, the ruler aside.
+fn fellows(world: &World, chief: SimId) -> Vec<SimId> {
+    let tribe = world.tribe.id;
+    let here = |h: &&House| h.closed.is_none() && h.tribe == tribe && h.trade == Trade::Tavern && h.keeper != chief && world.sim(h.keeper).alive;
+    world.houses.iter().filter(here).map(|h| h.keeper).collect()
+}
+
+/// What stands between a house and its ruler.
+fn shield(world: &World, case: &Case, chief: SimId) -> f32 {
+    let spoken = case.patron.map_or(0.0, |p| weight(world, p, chief));
+    let gift = case.favour.filter(|f| world.month < f.0).map_or(0.0, |f| f.1);
+    (1.0 - gift) / (1.0 + spoken)
+}
+
+/// Those of the active tribe who are grown, about and in the same camp as a house.
+fn about(world: &World, house: &House, not: &[SimId]) -> Vec<SimId> {
+    let there = |id: &SimId| {
+        let s = world.sim(*id);
+        s.alive && s.is_adult() && vice::of_age(s) && s.camp == house.cell && !s.sits_out && !not.contains(id)
+    };
+    let mut about: Vec<SimId> = world.tribe.members.iter().copied().filter(there).collect();
+    about.sort_unstable();
+    about
+}
+
+/// What a patron has for speaking up, and a ruler's own change of mind about what
+/// they have let be.
+pub(crate) fn upkeep(world: &mut World, h: usize, strict: bool) {
+    let Some(mut case) = world.recourse.cases.get(&h).copied() else { return };
+    let house = world.houses[h];
+    if case.patron.is_some_and(|p| p.who().is_some_and(|id| !world.sim(id).alive || !world.tribe.members.contains(&id))) {
+        case.patron = None;
+    }
+    if let Some(patron) = case.patron.and_then(Patron::who).filter(|_| house.last == world.month) {
+        let share = SHARE * yearly(world, &house) / 12.0;
+        world.stats.recourse.shares += crime::pay(world, house.keeper, patron, share);
+    }
+    if !strict {
+        // Nobody minds any more: the door can stand open.
+        case.secret = false;
+        case.warnings = 0;
+        case.warned_by = None;
+    }
+    world.recourse.cases.insert(h, case);
+}
+
+/// A ruler who minds a house, as much as `zeal` and with `muscle` to make them think
+/// twice, deals with it for a month.
+pub(crate) fn month(world: &mut World, h: usize, chief: SimId, zeal: f32, forbids: f32, muscle: f32) {
+    let mut case = case(world, h);
+    let house = world.houses[h];
+    let month = world.month;
+    if let Some((by, paid)) = case.licence {
+        if by != chief {
+            // A new ruler need not honour what the last one took.
+            let honours = (1.0 - forbids) * (0.3 + 0.7 * t(world, chief, Trait::Tradition));
+            if chance(world, honours) {
+                case.licence = Some((chief, paid));
+            } else {
+                case.licence = None;
+                world.stats.recourse.revoked += 1;
+                let text = format!("{} would not honour the leave {} had bought to keep their {}", person(chief), person(house.keeper), what(&house));
+                world.chronicle(ChronicleKind::Blood, 1, house.tribe, text);
+            }
+        } else if month - paid >= 12 {
+            let fee = (LICENCE * yearly(world, &house)).max(LEAST_FEE);
+            let had = crime::pay(world, house.keeper, chief, fee);
+            world.stats.recourse.fees += had;
+            case.licence = (had >= 0.5 * fee).then_some((chief, month));
+        }
+        if case.licence.is_some() {
+            world.recourse.cases.insert(h, case);
+            return;
+        }
+    }
+    if case.warned_by.is_some_and(|w| w != chief) {
+        case.warnings = 0;
+        case.warned_by = None;
+        case.favour = None;
+    }
+    if month < case.until {
+        world.recourse.cases.insert(h, case);
+        return;
+    }
+    if case.secret {
+        let prying = (fellows(world, chief).len() as f32).min(5.0);
+        if chance(world, UNMASKED * (1.0 + prying)) {
+            world.stats.recourse.unmasked += 1;
+            case.warnings = 3;
+            hearing(world, h, chief, case, forbids);
+        } else {
+            world.recourse.cases.insert(h, case);
+        }
+        return;
+    }
+    // Having said so, a ruler means to see it done.
+    let minded = if case.warnings > 0 { FOLLOWS * zeal.sqrt() } else { SHUTS * zeal };
+    let p = minded * muscle * weigh(world, &house, chief, forbids) * shield(world, &case, chief);
+    if !chance(world, p) {
+        world.recourse.cases.insert(h, case);
+        return;
+    }
+    let greed = grasp(world, chief);
+    // The grasping are soonest out of patience, and the generous slowest.
+    let patience = if greed > 0.6 { 1 } else if t(world, chief, Trait::Generosity) > 0.6 { 3 } else { 2 };
+    if case.warnings >= patience || case.warnings == 0 && chance(world, SNAP * greed * greed) {
+        hearing(world, h, chief, case, forbids);
+    } else {
+        warn(world, h, chief, case, forbids);
+    }
+}
+
+/// A ruler tells a keeper to mend their ways or shut, and the keeper answers.
+fn warn(world: &mut World, h: usize, chief: SimId, mut case: Case, forbids: f32) {
+    let house = world.houses[h];
+    let keeper = house.keeper;
+    case.warnings += 1;
+    case.warned_by = Some(chief);
+    case.until = world.month + GRACE;
+    world.stats.recourse.warnings += 1;
+    let what = what(&house);
+    world.chronicle(ChronicleKind::Blood, 0, house.tribe, format!("{} warned {} to shut their {what}", person(chief), person(keeper)));
+    // Whoever is timid and keeps to the rules would sooner shut than be shut.
+    let timid = (1.0 - t(world, keeper, Trait::Ambition)) * t(world, keeper, Trait::Tradition);
+    if chance(world, CLOSES * timid * case.warnings as f32) {
+        world.houses[h].closed = Some(world.month);
+        world.stats.recourse.closed += 1;
+        world.chronicle(ChronicleKind::Blood, 0, house.tribe, format!("{} shut their {what} before {} could", person(keeper), person(chief)));
+        forget(world, h);
+        return;
+    }
+    if house.trade == Trade::Tavern && !case.mended && forbids == 0.0 && vice::has_company(world) {
+        let lawful = (t(world, keeper, Trait::Tradition) + t(world, keeper, Trait::Loyalty)) / 2.0;
+        if chance(world, MENDS * lawful) {
+            case.mended = true;
+            world.stats.recourse.mended += 1;
+        }
+    }
+    license(world, h, chief, &mut case, forbids);
+    if case.licence.is_none() {
+        gift(world, h, chief, &mut case, forbids);
+        seek_patron(world, h, chief, &mut case, forbids);
+        let sly = (1.0 - t(world, keeper, Trait::Loyalty)) * (0.5 + t(world, keeper, Trait::Intelligence));
+        if !case.hidden && chance(world, HIDES * sly) {
+            case.hidden = true;
+            world.stats.recourse.hid += 1;
+        }
+    }
+    world.recourse.cases.insert(h, case);
+}
+
+/// A keeper who can pay for it asks leave to go on, which a ruler whose faith forbids
+/// it won't sell and a grasping one is glad to.
+fn license(world: &mut World, h: usize, chief: SimId, case: &mut Case, forbids: f32) {
+    let house = world.houses[h];
+    let fee = (LICENCE * yearly(world, &house)).max(LEAST_FEE);
+    if crime::wealth(world, house.keeper) < 2.0 * fee || !chance(world, (1.0 - forbids) * (SELLS + 0.6 * grasp(world, chief))) {
+        return;
+    }
+    let had = crime::pay(world, house.keeper, chief, fee);
+    if had <= 0.0 {
+        return;
+    }
+    case.licence = Some((chief, world.month));
+    case.warnings = 0;
+    case.warned_by = None;
+    world.stats.recourse.licences += 1;
+    world.stats.recourse.fees += had;
+    let text = format!("{} paid {} {had:.0} months of food for leave to keep their {}", person(house.keeper), person(chief), what(&house));
+    world.chronicle(ChronicleKind::Blood, 0, house.tribe, text);
+}
+
+/// A gift to whoever has the ruler's ear: their priest if it is their faith that
+/// minds, the keeper's governor, or the ruler. It may come out.
+fn gift(world: &mut World, h: usize, chief: SimId, case: &mut Case, forbids: f32) {
+    let house = world.houses[h];
+    let keeper = house.keeper;
+    let has = crime::wealth(world, keeper);
+    let scruple = 1.0 - 0.7 * t(world, keeper, Trait::Tradition);
+    if has < 2.0 * LEAST_GIFT || !chance(world, GIFTS * scruple) {
+        return;
+    }
+    let faith = world.sim(chief).faith;
+    let priest = (forbids > 0.0).then(|| belief::priest_of(world, &world.tribe, faith)).flatten();
+    let governor = statecraft::governor_of(world, keeper);
+    let taker = priest.or(governor).filter(|&x| x != keeper && x != chief).unwrap_or(chief);
+    let sum = (GIFT * has).max(LEAST_GIFT);
+    let had = crime::pay(world, keeper, taker, sum);
+    world.stats.recourse.gifts += 1;
+    world.stats.recourse.given += had;
+    let rivals = fellows(world, chief).iter().filter(|&&x| x != keeper).count() + about(world, &house, &[keeper, taker]).iter().filter(|&&x| sore(world, x, keeper) > 0.1).count();
+    // Someone who wants nothing and keeps to the old ways takes it to the ruler.
+    let honest = grasp(world, taker) == 0.0 && t(world, taker, Trait::Tradition) > 0.6;
+    let out = EXPOSED + PRYING * rivals.min(5) as f32 + if honest { 0.5 } else { 0.0 };
+    if chance(world, out) {
+        world.stats.recourse.exposed += 1;
+        case.exposed = true;
+        case.warnings += 1;
+        let s = world.sim_mut(keeper);
+        s.infamy += 0.5 * vice::DISGRACE * (1.0 - s.infamy);
+        let text = format!("It came out that {} had sent gifts to {} to be left alone", person(keeper), person(taker));
+        world.chronicle(ChronicleKind::Blood, 1, house.tribe, text);
+        return;
+    }
+    let sway = if Some(taker) == priest {
+        // A priest's word goes as far as the ruler is devout.
+        0.7 * world.sim(chief).norms[culture::FAITH]
+    } else if taker == chief {
+        0.3 + 0.6 * grasp(world, chief)
+    } else {
+        0.2 + 0.4 * t(world, taker, Trait::Loyalty)
+    };
+    case.favour = Some((world.month + FAVOUR, sway.min(0.9)));
+}
+
+/// Whoever carries most weight with the ruler and will speak for the keeper.
+fn seek_patron(world: &mut World, h: usize, chief: SimId, case: &mut Case, forbids: f32) {
+    let house = world.houses[h];
+    let keeper = house.keeper;
+    if case.patron.is_some() {
+        return;
+    }
+    let free = |x: SimId| x != keeper && x != chief && world.sim(x).alive && world.sim(x).is_adult() && world.tribe.members.contains(&x);
+    let mut asked: Vec<Patron> = Vec::new();
+    let mut nobles: Vec<SimId> = world.tribe.members.iter().copied().filter(|&x| free(x) && nobility::noble(world, x)).collect();
+    nobles.sort_unstable();
+    asked.extend(nobles.into_iter().max_by(|&a, &b| world.sim(a).rank.total_cmp(&world.sim(b).rank).then(b.cmp(&a))).map(Patron::Noble));
+    let merchants = guilds::houses(world).into_iter().map(|g| world.guilds[g as usize].master).filter(|&x| free(x));
+    asked.extend(merchants.min().map(Patron::Merchant));
+    if forbids == 0.0 {
+        let faith = world.sim(chief).faith;
+        asked.extend(belief::priest_of(world, &world.tribe, faith).filter(|&x| free(x)).map(Patron::Temple));
+    }
+    asked.extend(guilds::of(world, keeper).map(|g| world.guilds[g].master).filter(|&x| free(x)).map(Patron::Guild));
+    if fellows(world, chief).iter().any(|&x| x != keeper) {
+        asked.push(Patron::Innkeepers);
+    }
+    let best = asked.into_iter().max_by(|&a, &b| weight(world, a, chief).total_cmp(&weight(world, b, chief)));
+    let Some(patron) = best else { return };
+    let ill = patron.who().map_or(0.0, |x| sore(world, x, keeper));
+    if chance(world, AGREES / (1.0 + 4.0 * ill)) {
+        case.patron = Some(patron);
+        world.stats.recourse.patrons += 1;
+    }
+}
+
+/// What people say of a keeper when it comes to it.
+struct Witnesses {
+    friends: Vec<SimId>,
+    accusers: usize,
+}
+
+fn witnesses(world: &World, house: &House, not: &[SimId]) -> Witnesses {
+    let keeper = house.keeper;
+    let mut heard = Witnesses { friends: Vec::new(), accusers: 0 };
+    for x in about(world, house, not) {
+        let s = world.sim(x);
+        let owes = world.tabs.iter().any(|t| (t.debtor, t.keeper) == (x, keeper) || (t.debtor, t.keeper) == (keeper, x));
+        let rival = vice::keeps(world, x, Trade::Tavern).is_some();
+        if rival || sore(world, x, keeper) > 0.1 {
+            heard.accusers += 1;
+        } else if s.thirst > 0.1 || owes || social::close_kin(s, world.sim(keeper)) || s.patron == Some(keeper) {
+            heard.friends.push(x);
+        }
+    }
+    heard
+}
+
+/// The ruler comes for a house: a hearing, perhaps a crowd, and whatever is taken.
+fn hearing(world: &mut World, h: usize, chief: SimId, case: Case, forbids: f32) {
+    let house = world.houses[h];
+    let keeper = house.keeper;
+    let tribe = house.tribe;
+    let what = what(&house);
+    let judge = statecraft::governor_of(world, keeper).filter(|&g| g != keeper && world.sim(g).alive).unwrap_or(chief);
+    let heard = witnesses(world, &house, &[keeper, chief, judge]);
+    world.stats.recourse.hearings += 1;
+    let spoken = case.patron.map_or(0.0, |p| weight(world, p, chief));
+    let (yes, no) = (heard.friends.len() as f32 + 2.0 * spoken, heard.accusers as f32);
+    let plea = (yes + 0.5) / (yes + no + 1.0);
+    let greed = grasp(world, chief).max(grasp(world, judge));
+    let lets_off = ACQUITS * plea * (1.0 - forbids) * (1.0 - 0.7 * greed) / (1.0 + 0.5 * case.warnings as f32) * if case.exposed { 0.3 } else { 1.0 };
+    if chance(world, lets_off) {
+        world.stats.recourse.acquitted += 1;
+        let case = Case { warnings: 0, warned_by: None, until: world.month + LET_BE, exposed: false, secret: false, ..case };
+        world.recourse.cases.insert(h, case);
+        let text = format!("{} was heard before {} and kept their {what} open", person(keeper), person(judge));
+        world.chronicle(ChronicleKind::Blood, 1, tribe, text);
+        return;
+    }
+    let harsh = world.tribe.customs[culture::HARSHNESS];
+    let infamy = world.sim(keeper).infamy;
+    let mut share = FINES[(case.warnings as usize).min(3)] * (0.7 + 2.0 * greed.to_the(2.0)) * (0.5 + harsh) * (1.0 - 0.5 * plea) * (1.0 + infamy);
+    share += if case.exposed { CAUGHT_LYING } else { 0.0 };
+    let has = crime::wealth(world, keeper);
+    let mut aside = 0.0;
+    if case.hidden {
+        if chance(world, FOUND + TOLD_ON * no.min(6.0)) {
+            world.stats.recourse.found += 1;
+            share += CAUGHT_LYING;
+        } else {
+            aside = HIDDEN * has;
+        }
+    }
+    share = share.clamp(0.0, 1.0);
+    let mut due = share * (has - aside);
+    let stopped = riot(world, chief, &heard.friends);
+    if stopped {
+        due = 0.0;
+    }
+    let taken = crime::pay(world, keeper, chief, due);
+    world.stats.recourse.kept += aside;
+    world.stats.recourse.reduced += (share < vice::FINE) as u32;
+    world.stats.recourse.taken.push(taken);
+    world.houses[h].closed = Some(world.month);
+    world.stats.vice.shut[house.trade as usize] += 1;
+    forget(world, h);
+    let s = world.sim_mut(keeper);
+    s.infamy += vice::DISGRACE * (1.0 - s.infamy);
+    violence::resent(world, keeper, chief, vice::CHEATED, Cause::Judged);
+    for &x in &heard.friends {
+        if world.sim(x).alive && !social::close_kin(world.sim(x), world.sim(chief)) {
+            world.sim_mut(x).grievance += SOURED;
+            violence::resent(world, x, chief, SOURED, Cause::Judged);
+        }
+    }
+    let warned = match case.warnings {
+        0 => " without a word of warning",
+        1 => " after one warning",
+        _ => " after warnings that went unheeded",
+    };
+    let text = if stopped {
+        format!("{} had the {what} of {} shut{warned}, but their friends drove off the collectors", person(chief), person(keeper))
+    } else {
+        format!("{} had the {what} of {} shut{warned}, and took {taken:.0} months of food from them", person(chief), person(keeper))
+    };
+    world.chronicle(ChronicleKind::Blood, 1, tribe, text);
+    after(world, &house, chief, taken, has);
+}
+
+/// The keeper's friends may go for the collectors. Whether they drive them off.
+fn riot(world: &mut World, chief: SimId, friends: &[SimId]) -> bool {
+    let bold = |x: SimId| world.sim(x).grievance > 0.15 || world.sim(x).t(Trait::Ambition) > 60.0 || sore(world, x, chief) > 0.1;
+    let crowd: Vec<SimId> = friends.iter().copied().filter(|&x| bold(x) && !social::close_kin(world.sim(x), world.sim(chief))).collect();
+    let n = crowd.len() as f32;
+    let fierce = 0.5 + world.tribe.customs[culture::FEROCITY];
+    if !chance(world, RIOTS * fierce * n / (n + 3.0)) {
+        return false;
+    }
+    world.stats.recourse.riots += 1;
+    let division = world.tribe.customs[culture::DIVISION];
+    let power = |x: SimId| social::fighting_power(world, world.sim(x), division);
+    let theirs: f32 = crowd.iter().map(|&x| power(x)).sum();
+    // The ruler sends a few of their own, the hardest there are.
+    let serves = |&x: &SimId| {
+        let s = world.sim(x);
+        s.alive && s.is_adult() && (s.patron == Some(chief) || s.retainer_of == Some(chief)) && !crowd.contains(&x)
+    };
+    let mut men: Vec<f32> = world.tribe.members.iter().copied().filter(serves).map(power).collect();
+    men.sort_by(|a, b| b.total_cmp(a));
+    let ruler = power(chief) + men.iter().take(COLLECTORS).sum::<f32>();
+    if chance(world, theirs / (theirs + ruler).max(1e-3)) {
+        world.stats.recourse.driven_off += 1;
+        for &x in &crowd {
+            violence::resent(world, chief, x, SOURED, Cause::Beaten);
+        }
+        return true;
+    }
+    for &x in &crowd {
+        if chance(world, 0.3) {
+            world.stats.recourse.beaten += 1;
+            world.sim_mut(x).beaten_until = world.month + 1 + crime::BEATEN_MONTHS;
+            violence::resent(world, x, chief, SOURED, Cause::Beaten);
+        }
+    }
+    false
+}
+
+/// What a keeper does who has had their house shut: remember what was taken, leave,
+/// or open up again where nobody is meant to look.
+fn after(world: &mut World, house: &House, chief: SimId, taken: f32, had: f32) {
+    let keeper = house.keeper;
+    if !world.sim(keeper).alive {
+        return;
+    }
+    let lost = if had > 0.0 { taken / had } else { 0.0 };
+    let restless = t(world, keeper, Trait::Ambition);
+    if world.cfg.outcasts && !world.sim(keeper).is_bound(world.month) && chance(world, FLEES * restless * lost) {
+        world.stats.recourse.fled += 1;
+        world.exiles.push((keeper, house.tribe));
+        let text = format!("{} took what they had left and went to live among others than the {}", person(keeper), people(house.tribe));
+        world.chronicle(ChronicleKind::Blood, 1, house.tribe, text);
+        return;
+    }
+    if taken >= 1.0 {
+        world.recourse.claims.push(Claim { keeper, from: chief, tribe: house.tribe, sum: taken, month: world.month, refused: None });
+    }
+    let sly = 1.0 - t(world, keeper, Trait::Tradition);
+    if chance(world, UNDERGROUND * sly * (0.3 + lost)) {
+        world.stats.recourse.secret += 1;
+        world.stats.vice.opened[house.trade as usize] += 1;
+        let h = world.houses.len();
+        world.houses.push(House { opened: world.month, closed: None, takings: 0.0, last: world.month, ..*house });
+        world.recourse.cases.insert(h, Case { secret: true, ..Case::default() });
+        let text = format!("{} went on keeping their {} behind a shut door", person(keeper), what(house));
+        world.chronicle(ChronicleKind::Blood, 0, house.tribe, text);
+    }
+}
+
+/// Keepers ask for what was taken back: of the next ruler, of an overlord, or of the
+/// nobles where they sit in council.
+pub(crate) fn appeals(world: &mut World) {
+    if world.recourse.claims.is_empty() {
+        return;
+    }
+    let tribe = world.tribe.id;
+    let mut claims = std::mem::take(&mut world.recourse.claims);
+    claims.retain_mut(|claim| claim.tribe != tribe || appeal(world, claim));
+    world.recourse.claims = claims;
+}
+
+/// Who would hear someone who was stripped by `from`.
+fn hearer(world: &World, claim: &Claim) -> Option<SimId> {
+    let alive = |x: &SimId| *x != claim.keeper && world.sim(*x).alive;
+    let chief = world.tribe.chief.filter(alive);
+    if let Some(next) = chief.filter(|&c| c != claim.from) {
+        return Some(next);
+    }
+    let lord = world.tribe.pays_to.and_then(|b| world.tribe_index(b.to)).and_then(|l| world.tribes[l].chief).filter(alive);
+    if lord.is_some() {
+        return lord;
+    }
+    if !matches!(world.tribe.state.regime, Regime::Council | Regime::League) {
+        return None;
+    }
+    let sits = |&x: &SimId| alive(&x) && x != claim.from && world.sim(x).is_adult() && nobility::noble(world, x);
+    let mut nobles: Vec<SimId> = world.tribe.members.iter().copied().filter(sits).collect();
+    nobles.sort_unstable();
+    nobles.into_iter().max_by(|&a, &b| world.sim(a).rank.total_cmp(&world.sim(b).rank).then(b.cmp(&a)))
+}
+
+/// A month of one claim. Whether it still stands.
+fn appeal(world: &mut World, claim: &mut Claim) -> bool {
+    let keeper = claim.keeper;
+    if world.month - claim.month > REMEMBERED || !world.sim(keeper).alive {
+        return false;
+    }
+    if !world.tribe.members.contains(&keeper) {
+        return true;
+    }
+    let Some(judge) = hearer(world, claim).filter(|&j| claim.refused != Some(j)) else { return true };
+    if !chance(world, ASKS * (0.3 + t(world, keeper, Trait::Ambition))) {
+        return true;
+    }
+    world.stats.recourse.appeals += 1;
+    let mut heard = HEARD * (0.3 + t(world, judge, Trait::Generosity)) * (1.0 - belief::dry(world, world.sim(judge)));
+    if sore(world, judge, claim.from) > 0.0 {
+        heard *= 1.5;
+    }
+    if social::close_kin(world.sim(judge), world.sim(claim.from)) {
+        heard *= 0.3;
+    }
+    if sore(world, judge, keeper) > 0.0 {
+        heard *= 0.3;
+    }
+    if !chance(world, heard) {
+        claim.refused = Some(judge);
+        return true;
+    }
+    // Whoever rules there now pays it, out of what the seat brought them.
+    let Some(payer) = world.tribe.chief.filter(|&c| c != keeper && world.sim(c).alive) else { return true };
+    let back = crime::pay(world, payer, keeper, RETURNS * claim.sum);
+    if back <= 0.0 {
+        return true;
+    }
+    world.stats.recourse.won += 1;
+    world.stats.recourse.returned += back;
+    let text = format!("{} had {back:.0} months of food given back to {}, who had lost it to {}", person(judge), person(keeper), person(claim.from));
+    world.chronicle(ChronicleKind::Blood, 1, claim.tribe, text);
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bosses::tests::world as tribe;
+    use crate::sim::Sex;
+    use crate::tabs::Tab;
+
+    /// A tribe of twelve in one camp, the sixth of whom is chief and the first keeps a
+    /// tavern, with nothing hidden in anybody's nature but what a test puts there.
+    fn world(seed: u64) -> (World, Vec<SimId>) {
+        let (mut w, m) = tribe(12, 1);
+        w.cfg.recourse = true;
+        w.recourse_rng = rand::SeedableRng::seed_from_u64(seed);
+        for &id in &m {
+            let s = w.sim_mut(id);
+            (s.store, s.grain, s.coin, s.patron, s.sex, s.sits_out) = (0.0, 0.0, 0.0, None, Sex::Male, false);
+            (s.mother, s.father, s.children, s.age) = (None, None, Vec::new(), 30 * 12);
+            (s.infamy, s.grievance, s.thirst) = (0.0, 0.0, 0.0);
+            s.grudges.clear();
+        }
+        w.tribe.chief = Some(m[5]);
+        w.tribe.customs[culture::HARSHNESS] = 0.8;
+        w.month = 100;
+        w.sim_mut(m[0]).store = 20.0;
+        w.houses.push(House { trade: Trade::Tavern, keeper: m[0], tribe: w.tribe.id, cell: 0, opened: 90, closed: None, takings: 2.0, last: 100 });
+        (w, m)
+    }
+
+    fn food(w: &World) -> f32 {
+        w.sims.iter().map(|s| s.store + s.grain - s.starvation).sum()
+    }
+
+    fn coin(w: &World) -> f32 {
+        w.sims.iter().map(|s| s.coin).sum()
+    }
+
+    fn set(w: &mut World, id: SimId, which: Trait, v: f32) {
+        w.sim_mut(id).traits.set(which, v);
+    }
+
+    /// Nothing is made or lost by any of it, only handed on.
+    fn balanced(w: &World, had: f32, coins: f32) {
+        assert!((food(w) - had).abs() < 1e-3 && (coin(w) - coins).abs() < 1e-3, "{} {had}", food(w));
+    }
+
+    #[test]
+    fn a_warning_comes_first_and_the_keeper_has_time_to_answer_it() {
+        let mut warned = 0;
+        for seed in 0..40 {
+            let (mut w, m) = world(seed);
+            set(&mut w, m[5], Trait::Ambition, 20.0);
+            let (had, coins) = (food(&w), coin(&w));
+            month(&mut w, 0, m[5], 100.0, 0.0, 1.0);
+            balanced(&w, had, coins);
+            assert!(w.stats.recourse.warnings == 1 && w.stats.recourse.hearings == 0 && w.stats.vice.shut == [0, 0]);
+            if w.houses[0].closed.is_some() || case(&w, 0).licence.is_some() {
+                continue;
+            }
+            warned += 1;
+            let c = case(&w, 0);
+            assert_eq!((c.warnings, c.warned_by, c.until), (c.warnings, Some(m[5]), 100 + GRACE));
+            // Nothing more until the time is up.
+            month(&mut w, 0, m[5], 100.0, 0.0, 1.0);
+            assert_eq!(w.stats.recourse.warnings, 1);
+        }
+        assert!(warned > 10, "{warned}");
+    }
+
+    #[test]
+    fn a_licence_keeps_the_ruler_off_until_a_new_one_will_not_have_it() {
+        let (mut bought, mut honoured, mut thrown_out) = (0, 0, 0);
+        for seed in 0..40 {
+            let (mut w, m) = world(seed);
+            set(&mut w, m[5], Trait::Ambition, 100.0);
+            set(&mut w, m[5], Trait::Generosity, 0.0);
+            let (had, coins) = (food(&w), coin(&w));
+            let mut c = Case::default();
+            license(&mut w, 0, m[5], &mut c, 0.0);
+            balanced(&w, had, coins);
+            if c.licence.is_none() {
+                continue;
+            }
+            bought += 1;
+            assert!(w.sim(m[5]).store > 0.0 && w.stats.recourse.fees > 0.0);
+            w.recourse.cases.insert(0, c);
+            for _ in 0..24 {
+                w.month += 1;
+                month(&mut w, 0, m[5], 100.0, 0.0, 1.0);
+            }
+            assert!(w.stats.recourse.warnings == 0 && w.houses[0].closed.is_none(), "left alone");
+            assert!(w.stats.recourse.fees > LEAST_FEE, "for a fee each year");
+            balanced(&w, had, coins);
+            // A new ruler who forbids it won't have it.
+            month(&mut w, 0, m[6], 0.0, 1.0, 1.0);
+            thrown_out += w.stats.recourse.revoked;
+            let (mut w, m) = world(seed);
+            w.recourse.cases.insert(0, Case { licence: Some((m[5], 100)), ..Case::default() });
+            set(&mut w, m[6], Trait::Tradition, 100.0);
+            month(&mut w, 0, m[6], 100.0, 0.0, 1.0);
+            honoured += case(&w, 0).licence.is_some_and(|l| l.0 == m[6]) as u32;
+        }
+        assert!(bought > 5 && thrown_out == bought && honoured == bought, "{bought} {honoured} {thrown_out}");
+    }
+
+    #[test]
+    fn gifts_buy_time_unless_they_come_out_and_then_make_it_worse() {
+        let (mut bought, mut out) = (0, 0);
+        for seed in 0..80 {
+            let (mut w, m) = world(seed);
+            set(&mut w, m[0], Trait::Tradition, 0.0);
+            set(&mut w, m[5], Trait::Ambition, 100.0);
+            set(&mut w, m[5], Trait::Generosity, 0.0);
+            let (had, coins) = (food(&w), coin(&w));
+            let mut c = Case::default();
+            gift(&mut w, 0, m[5], &mut c, 0.0);
+            balanced(&w, had, coins);
+            if let Some((until, sway)) = c.favour {
+                bought += 1;
+                assert!(until == 100 + FAVOUR && sway > 0.5 && shield(&w, &c, m[5]) < 0.5);
+            }
+            if c.exposed {
+                out += 1;
+                assert!(c.favour.is_none() && c.warnings == 1 && w.sim(m[0]).infamy > 0.0);
+            }
+        }
+        assert!(bought > 20 && out > 0, "{bought} {out}");
+    }
+
+    #[test]
+    fn a_patron_is_paid_a_share_and_their_word_holds_the_ruler_back() {
+        let mut found = 0;
+        for seed in 0..20 {
+            let (mut w, m) = world(seed);
+            w.houses.push(House { trade: Trade::Tavern, keeper: m[1], tribe: w.tribe.id, cell: 0, opened: 90, closed: None, takings: 2.0, last: 100 });
+            let mut c = Case::default();
+            seek_patron(&mut w, 0, m[5], &mut c, 0.0);
+            let Some(p) = c.patron else { continue };
+            found += 1;
+            assert_eq!(p, Patron::Innkeepers);
+            assert!(shield(&w, &c, m[5]) < 1.0);
+            let patron = Patron::Noble(m[2]);
+            w.recourse.cases.insert(0, Case { patron: Some(patron), ..c });
+            let (had, coins) = (food(&w), coin(&w));
+            upkeep(&mut w, 0, true);
+            balanced(&w, had, coins);
+            assert!(w.sim(m[2]).store > 0.0 && w.stats.recourse.shares > 0.0);
+            // A dead patron speaks for nobody.
+            w.sim_mut(m[2]).alive = false;
+            upkeep(&mut w, 0, true);
+            assert_eq!(case(&w, 0).patron, None);
+        }
+        assert!(found > 5, "{found}");
+    }
+
+    #[test]
+    fn friends_and_patience_tell_at_a_hearing() {
+        let run = |friends: bool, warnings: u8| {
+            let (mut off, mut taken) = (0, 0.0);
+            for seed in 0..200 {
+                let (mut w, m) = world(seed);
+                set(&mut w, m[5], Trait::Ambition, 20.0);
+                set(&mut w, m[0], Trait::Ambition, 0.0);
+                set(&mut w, m[0], Trait::Tradition, 100.0);
+                for &x in &m[1..5] {
+                    if friends {
+                        w.tabs.push(Tab { debtor: x, keeper: m[0], owed: 1.0, since: 0, word: None });
+                    } else {
+                        violence::resent(&mut w, x, m[0], 0.5, Cause::Beaten);
+                    }
+                }
+                let (had, coins) = (food(&w), coin(&w));
+                hearing(&mut w, 0, m[5], Case { warnings, ..Case::default() }, 0.0);
+                balanced(&w, had, coins);
+                off += w.stats.recourse.acquitted;
+                taken += w.stats.recourse.taken.iter().sum::<f32>();
+                if w.houses[0].closed.is_some() {
+                    assert_eq!(w.stats.vice.shut, [0, 1]);
+                }
+            }
+            (off, taken / (200 - off) as f32)
+        };
+        let (friends, accused, warned) = (run(true, 0), run(false, 0), run(true, 3));
+        assert!(friends.0 > 2 * accused.0 && friends.1 < accused.1, "{friends:?} {accused:?}");
+        assert!(warned.0 < friends.0 && warned.1 > 1.5 * friends.1, "{warned:?} {friends:?}");
+    }
+
+    #[test]
+    fn a_grasping_ruler_takes_all_from_one_who_lied_to_them() {
+        let (mut w, m) = world(1);
+        set(&mut w, m[5], Trait::Ambition, 100.0);
+        set(&mut w, m[5], Trait::Generosity, 0.0);
+        w.tribe.customs[culture::HARSHNESS] = 1.0;
+        let had = food(&w);
+        hearing(&mut w, 0, m[5], Case { warnings: 3, exposed: true, ..Case::default() }, 1.0);
+        assert!((w.stats.recourse.taken[0] - 20.0).abs() < 1e-3 && (food(&w) - had).abs() < 1e-3, "{:?}", w.stats.recourse.taken);
+    }
+
+    #[test]
+    fn hidden_goods_are_safe_unless_somebody_talks() {
+        let (mut safe, mut found) = (0, 0);
+        for seed in 0..60 {
+            let (mut w, m) = world(seed);
+            set(&mut w, m[5], Trait::Ambition, 20.0);
+            let had = food(&w);
+            hearing(&mut w, 0, m[5], Case { hidden: true, ..Case::default() }, 1.0);
+            assert!((food(&w) - had).abs() < 1e-3);
+            found += w.stats.recourse.found;
+            safe += (w.stats.recourse.kept > 0.0) as u32;
+            if w.stats.recourse.kept > 0.0 {
+                assert!(w.stats.recourse.taken[0] <= 20.0 * (1.0 - HIDDEN) + 1e-3);
+            }
+        }
+        assert!(safe > 30 && found > 0, "{safe} {found}");
+    }
+
+    #[test]
+    fn a_keepers_friends_may_drive_off_the_collectors() {
+        let (mut stopped, mut beaten) = (0, 0);
+        for seed in 0..400 {
+            let (mut w, m) = world(seed);
+            w.tribe.customs[culture::FEROCITY] = 1.0;
+            let friends = &m[1..5];
+            friends.iter().for_each(|&x| w.sim_mut(x).grievance = 1.0);
+            stopped += riot(&mut w, m[5], friends) as u32;
+            beaten += w.stats.recourse.beaten;
+        }
+        assert!(stopped > 5 && beaten > 0, "{stopped} {beaten}");
+    }
+
+    #[test]
+    fn the_next_ruler_may_give_some_of_it_back() {
+        let mut won = 0;
+        for seed in 0..40 {
+            let (mut w, m) = world(seed);
+            w.sim_mut(m[6]).store = 30.0;
+            set(&mut w, m[6], Trait::Generosity, 100.0);
+            set(&mut w, m[0], Trait::Ambition, 100.0);
+            w.recourse.claims.push(Claim { keeper: m[0], from: m[5], tribe: w.tribe.id, sum: 10.0, month: 100, refused: None });
+            let (had, coins) = (food(&w), coin(&w));
+            (0..100).for_each(|_| appeals(&mut w));
+            assert_eq!(w.stats.recourse.appeals, 0, "nothing while the same one rules");
+            w.tribe.chief = Some(m[6]);
+            (0..100).for_each(|_| appeals(&mut w));
+            balanced(&w, had, coins);
+            if w.stats.recourse.won > 0 {
+                won += 1;
+                assert!((w.stats.recourse.returned - 10.0 * RETURNS).abs() < 1e-3 && w.recourse.claims.is_empty());
+            }
+        }
+        assert!(won > 10, "{won}");
+    }
+
+    #[test]
+    fn some_go_elsewhere_or_go_on_in_secret() {
+        let (mut fled, mut secret) = (0, 0);
+        for seed in 0..100 {
+            let (mut w, m) = world(seed);
+            set(&mut w, m[0], Trait::Ambition, 100.0);
+            set(&mut w, m[0], Trait::Tradition, 0.0);
+            w.cfg.outcasts = true;
+            let house = w.houses[0];
+            w.houses[0].closed = Some(w.month);
+            after(&mut w, &house, m[5], 10.0, 20.0);
+            fled += w.stats.recourse.fled;
+            assert_eq!(w.exiles.len() as u32, w.stats.recourse.fled);
+            if w.stats.recourse.secret > 0 {
+                secret += 1;
+                assert!(crate::recourse::secret(&w, 1) && w.houses[1].keeper == m[0] && w.houses[1].closed.is_none());
+                // Once nobody minds, the door stands open.
+                upkeep(&mut w, 1, false);
+                assert!(!crate::recourse::secret(&w, 1));
+            }
+        }
+        assert!(fled > 3 && secret > 3, "{fled} {secret}");
+    }
+
+    #[test]
+    fn a_warned_keeper_may_give_up_company_or_shut_their_own_door() {
+        let (mut mends, mut shuts) = (0, 0);
+        for seed in 0..60 {
+            let (mut w, m) = world(seed);
+            w.sim_mut(m[4]).knows |= crate::tech::with(&[crate::tech::Tech::Coinage]);
+            assert!(vice::has_company(&w) && vice::keeps_brothel(&w, m[0]));
+            set(&mut w, m[0], Trait::Tradition, 100.0);
+            set(&mut w, m[0], Trait::Loyalty, 100.0);
+            set(&mut w, m[0], Trait::Ambition, 20.0);
+            let (had, coins) = (food(&w), coin(&w));
+            warn(&mut w, 0, m[5], Case::default(), 0.0);
+            balanced(&w, had, coins);
+            if w.houses[0].closed.is_some() {
+                shuts += 1;
+                assert!(w.stats.vice.shut == [0, 0] && w.recourse.cases.is_empty() && w.sim(m[0]).infamy == 0.0, "nothing is taken");
+            } else if mended(&w, 0) {
+                mends += 1;
+                assert!(!vice::keeps_brothel(&w, m[0]));
+            }
+        }
+        assert!(mends > 10 && shuts > 5, "{mends} {shuts}");
+    }
+
+    #[test]
+    fn switched_off_nothing_is_drawn_and_nobody_is_spared() {
+        let (mut w, _) = world(1);
+        w.cfg.recourse = false;
+        let had = w.recourse_rng.clone();
+        w.recourse.cases.insert(0, Case { mended: true, secret: true, ..Case::default() });
+        assert!(!mended(&w, 0) && !secret(&w, 0) && w.recourse_rng == had);
+        w.recourse.cases.clear();
+        w.tribe.customs[culture::HARSHNESS] = 1.0;
+        (0..600).for_each(|_| {
+            w.month += 1;
+            w.houses[0].last = w.month;
+            vice::watch_over(&mut w);
+        });
+        assert!(w.houses[0].closed.is_some() && w.recourse_rng == had && w.stats.recourse == Tally::default() && w.recourse.cases.is_empty());
+    }
+}

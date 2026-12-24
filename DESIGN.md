@@ -4316,8 +4316,55 @@ work there, for nothing: they hate the keeper more each month, and run when they
 Under harsh customs a chief has houses of either kind shut and fines the keeper 40% of
 what they have; other chiefs take 10% of what comes in. Next to a house for games, a
 tavern that sells company is shut 0.4 times as often and one that only sells beer 0.2
-times. A keeper who leads a gang has that halved. `--no-prostitution` leaves
-taverns with only beer to sell.
+times. A keeper who leads a gang has that halved. That is how it goes with `--no-recourse`;
+otherwise the keeper has a say (below). `--no-prostitution` leaves taverns with only beer to sell.
+
+### Before a ruler shuts a house
+
+A ruler who minds a tavern or a house for games does not simply take it (`recourse.rs`).
+First they weigh it: what it brings them open (three years of dues, the travellers who stop
+at a market house, and, for the generous, what it lends to the hungry) against 40% of what
+the keeper has, taken once. The grasping lean to the second, and a ruler whose faith forbids
+beer counts nothing for the first. It moves the monthly chance from 0.4 to 1.6 times.
+
+**A warning** comes first, though the most grasping often skip it (up to 60% of the time).
+The keeper has 4 months to answer, and each does what their nature has them do: the timid and
+traditional shut their own door; the law-abiding stop selling company; whoever can pay buys a
+**licence** for a quarter of a year's takings, more readily sold the more grasping the ruler,
+never by one whose faith forbids beer, and a new ruler may throw it out. The rest may send a
+**gift** to the ruler, their governor or a priest, which makes the ruler slower to act for 2 years unless
+it comes out (likelier with rivals about, or an honest taker), which counts as another warning;
+find a **patron** (a noble, merchant house, temple, guild or the other innkeepers) who speaks
+for them for a tenth of the takings (the other innkeepers ask nothing); or **hide** 60% of what
+they have. A warning that runs out unheeded brings the ruler back much sooner, the more so the more
+they mind. The generous warn three times before they act, the grasping once.
+
+**A hearing** follows, before the governor or the ruler. Regulars, debtors and kin in the camp
+speak for the keeper, rivals and whoever bears them a grudge against, and a patron speaks as
+loudly as a friend or three. It may end with the door left open. Otherwise the keeper loses 20% of what they
+have for a first offence and up to 60% after many warnings, more to a grasping judge, a harsh
+people, a bad name, a gift that came out or goods that are found, and less the more speak up.
+It can come to everything. The keeper's friends may go for the collectors, and either drive
+them off or are beaten for it, and they hold it against the ruler either way.
+
+**Afterwards** the keeper may ask the next ruler, an overlord or the nobles in council for half
+of it back, go to live among another people, or keep the house behind a shut door, where fewer
+come and it may be found out.
+
+In three small worlds (seeds 17, 5 and 29, 400 years, `--grid 6 --across 32 --capacity 75
+--tribes 2 --farming-tribes 2 --tech-pace 2`), a ruler shut 41% of all taverns (154 of 375)
+without this and 9% with it (41 of 443). By world it went from 46% to 9%, 44% to 16% and 3% to
+none. What was taken from a tavern keeper went from 16 months of food in the middle case to 7,
+and from 128 at most to 180. Rulers gave 379 warnings. After them 39 keepers shut their own
+door, 37 bought licences (2 later thrown out), 134 sent gifts (31 found out), 138 found patrons
+and 78 hid goods (9 found). There were 67 hearings: 12 let off, 55 seizures from taverns and
+houses for games together, 32 of them for less than the flat share. Crowds went for the
+collectors 21 times and drove them off 15. Of 17 appeals 6 were heard, giving back 142 months.
+1 keeper left and 3 went on in secret. None of these worlds coined money, so no company was
+sold in them and nobody gave that up.
+
+The report has the lines `Before a ruler shuts a house:` and `When one does:`, and `--csv` adds
+`keeper_warnings`, `licensed_houses` (now), `houses_seized`, `food_seized` and `food_given_back`.
 
 ### Thieves at court
 
