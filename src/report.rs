@@ -140,6 +140,9 @@ pub fn print_run(world: &World) {
     print_speculation(std::slice::from_ref(world));
     print_pricefix(std::slice::from_ref(world));
     print_luxuries(std::slice::from_ref(world));
+    if let Some(line) = crate::servants::summary(std::slice::from_ref(world)) {
+        println!("{line}");
+    }
 
     let years = s.yearly.iter().filter(|y| y.population > 0).count().max(1) as f32;
     let avg = |f: &dyn Fn(&crate::world::YearSnapshot) -> f32| s.yearly.iter().filter(|y| y.population > 0).map(f).sum::<f32>() / years;
@@ -2545,6 +2548,9 @@ pub fn print_comparison(worlds: &[World]) {
     print_speculation(worlds);
     print_pricefix(worlds);
     print_luxuries(worlds);
+    if let Some(line) = crate::servants::summary(worlds) {
+        println!("{line}");
+    }
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -3387,6 +3393,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if fine {
         write!(out, ",luxuries_made,luxuries_sold,luxury_coin,luxury_holders,luxury_worth")?;
     }
+    let staffed = worlds.iter().any(crate::servants::on);
+    if staffed {
+        write!(out, ",house_slaves,servants,rulers_slaves,servant_coin")?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3569,6 +3579,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if fine {
                 write!(out, ",{:.0},{:.0},{:.0},{},{:.0}", y.luxury.made, y.luxury.sold, y.luxury.coin, y.luxury.holders, y.luxury.worth)?;
+            }
+            if staffed {
+                write!(out, ",{},{},{},{:.1}", y.domestic.house_slaves, y.domestic.servants, y.domestic.rulers_slaves, y.domestic.coin_paid)?;
             }
             writeln!(out)?;
         }

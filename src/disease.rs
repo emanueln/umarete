@@ -116,7 +116,7 @@ pub(crate) fn danger(world: &World, s: &Sim, base: f32, healer: Option<SimId>) -
     let hunger = 1.0 + HUNGER * s.starvation.clamp(0.0, 1.0);
     let physic = healer.is_some_and(|h| tech::masters(world, world.sim(h), Tech::Physic));
     let care = tech::healed(world, healer, if physic { PHYSIC_NURSED } else { NURSED }) as f32;
-    (base * age * frail * fare * hunger * care * climate::frailty(world, s) * homes::spares(s)).min(0.9)
+    (base * age * frail * fare * hunger * care * climate::frailty(world, s) * homes::spares(s) * crate::servants::nursed(world, s.id)).min(0.9)
 }
 
 /// Where skill counts, a household without a healer calls the best in their

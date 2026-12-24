@@ -31,7 +31,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{affairs, ancestors, avengers, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, interest, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{affairs, ancestors, avengers, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, interest, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, servants, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -89,6 +89,7 @@ const PHYSIQUE_STREAM: u64 = 0x5eed_b0d7;
 const DIGESTION_STREAM: u64 = 0x5eed_9a57;
 const PRICEFIX_STREAM: u64 = 0x5eed_c495;
 const LUXURY_STREAM: u64 = 0x5eed_6e35;
+const SERVANTS_STREAM: u64 = 0x5eed_5e7f;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -345,6 +346,9 @@ pub struct Config {
     /// Whether merchant houses and rich people buy grain when it is cheap to sell it when it is
     /// dear, and whether the hungry hold it against them (see `speculation`). Needs guilds.
     pub speculation: bool,
+    /// The great hold more slaves and concubines, the well off take slaves into the
+    /// house and hire the poor as servants (see `servants`).
+    pub domestic_staff: bool,
     /// Whether the land gets about as full as it was in every age: old sicknesses grow milder, fewer small
     /// children die, and fields take up less room and bring in more (see `density`).
     pub density: bool,
@@ -587,6 +591,7 @@ impl Config {
             feud_parties: false,
             price_fixing: false,
             luxuries: false,
+            domestic_staff: false,
         }
     }
 }
@@ -611,7 +616,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, ..self }
     }
 }
 
@@ -719,6 +724,7 @@ impl Default for Config {
             feud_parties: true,
             price_fixing: true,
             luxuries: true,
+            domestic_staff: true,
         }
     }
 }
@@ -817,6 +823,8 @@ pub struct YearSnapshot {
     pub grain_bought: f32,
     pub grain_sold: f32,
     pub grain_riots: u32,
+    /// Domestic staff (see `servants`).
+    pub domestic: servants::Counts,
     pub tribes: usize,
     pub food_store: f32,
     /// Policy of the largest tribe.
@@ -1340,6 +1348,7 @@ pub struct Stats {
     pub market: market::Tally,
     pub interest: interest::Tally,
     pub speculation: speculation::Tally,
+    pub servants: servants::Tally,
     pub pricefix: pricefix::Tally,
     pub luxury: luxury::Tally,
     pub statecraft: statecraft::Tally,
@@ -1805,6 +1814,10 @@ pub struct World {
     pub reputation_rng: ChaCha8Rng,
     /// Who buys grain to sell dear, their hunches, and who breaks their granaries open (see `speculation`).
     pub speculation_rng: ChaCha8Rng,
+    /// Whom a household takes on, and when it buys for the house (see `servants`).
+    pub servants_rng: ChaCha8Rng,
+    /// Who serves whom (see `servants`).
+    pub servants: servants::Book,
     /// Who comes along to avenge someone, and how it goes (see `avengers`).
     pub feud_rng: ChaCha8Rng,
     /// Who asks their neighbours for a loan, and whether a judge hears those who lent it (see `interest`).
@@ -2036,6 +2049,8 @@ impl World {
             climate_rng,
             reputation_rng: ChaCha8Rng::seed_from_u64(seed ^ REPUTATION_STREAM),
             speculation_rng: ChaCha8Rng::seed_from_u64(seed ^ SPECULATION_STREAM),
+            servants_rng: ChaCha8Rng::seed_from_u64(seed ^ SERVANTS_STREAM),
+            servants: Default::default(),
             feud_rng: ChaCha8Rng::seed_from_u64(seed ^ FEUD_STREAM),
             interest_rng: ChaCha8Rng::seed_from_u64(seed ^ INTEREST_STREAM),
             statecraft_rng: ChaCha8Rng::seed_from_u64(seed ^ STATECRAFT_STREAM),
@@ -2806,6 +2821,7 @@ impl World {
             interest::month(self);
             guilds::month(self);
             bondage::month(self);
+            servants::month(self);
             nobility::month(self);
             eras::month(self);
             tech::tech_stage(self);
@@ -2865,6 +2881,7 @@ impl World {
         warbands::upkeep(self);
         guilds::upkeep(self);
         bondage::upkeep(self);
+        servants::upkeep(self);
         nobility::upkeep(self);
         court::upkeep(self);
         brewing::upkeep(self);
@@ -3420,6 +3437,7 @@ impl World {
             grain_bought: self.stats.speculation.bought as f32,
             grain_sold: self.stats.speculation.sold as f32,
             grain_riots: self.stats.speculation.riots,
+            domestic: servants::counts(self),
             murders: self.stats.deaths[DeathCause::Murder as usize],
             kidnapped: self.stats.kidnap.taken + self.stats.kidnap.snatched,
             hostages: self.hostages.len() as u32,

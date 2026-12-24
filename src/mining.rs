@@ -760,7 +760,7 @@ fn driven(world: &World) -> Vec<SimId> {
     let sends = |holder: SimId| world.sim(holder).alive && (world.tribe.chief == Some(holder) || world.sim(holder).store >= WEALTHY);
     let bound = world.tribe.members.iter().copied().filter(|&id| {
         let s = world.sim(id);
-        s.is_bound(month) && fit(world, s) && s.bond.is_some_and(|b| sends(b.holder))
+        s.is_bound(month) && fit(world, s) && s.bond.is_some_and(|b| sends(b.holder)) && !crate::servants::indoors(world, id)
     });
     let mut bound: Vec<SimId> = bound.collect();
     bound.sort_by_key(|&id| (world.sim(id).bond.is_some_and(|b| b.kind == Kind::Debt), id));

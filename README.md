@@ -295,6 +295,9 @@ cargo run --release -- --no-price-fixing
 # No jewelry, amber, furs, incense, spices, fine wine or glass for the rich to spend their coin on
 cargo run --release -- --no-luxuries
 
+# Nobody keeps house slaves or hires servants, and the great hold no more slaves than anyone else
+cargo run --release -- --no-domestic-staff
+
 # The land stays as empty as it used to: old sicknesses never get milder and fields take up more room
 cargo run --release -- --no-density
 
