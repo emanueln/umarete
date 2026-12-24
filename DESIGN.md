@@ -2260,6 +2260,8 @@ People learn **whom to bow to** from who feeds them. In a chiefdom the view of r
 
 **Slights.** A refused heir leaves the house with something against the ruler, and so do years of living under others after giving chiefs itself. A tenth is forgotten each year, more if it marries into the ruler's family. It makes a lord quicker to break away. When one does, others with a slight may rise with them, each for themself.
 
+Before this nearly everybody came to be of noble blood: 94% of 8,740 people after 600 years in one world of 49 land parcels, and 93% of 9,283 in another (seeds 5 and 17, `--grid 8 --across 42 --capacity 135 --farming-tribes 4 --tech-pace 2`). With it 10 to 22% were noble over 350 years in the same two. There were 11 and 19 kingships of 44 and 31 years on average, and 13 and 31 councils of 10 and 8. Land is held seldom, as few camps are far from a seat: 14 lands were given to houses, 25 times one passed to an heir and four times one was refused. No lord rose along with another in these.
+
 `--no-great-houses` turns this off. Rolls are on `World::nobility_rng`. The report has a line `Noble lands:`, the CSV `noble_lands`, and the live view says what a house holds, which house rules and which bears a grudge.
 
 Views and noble houses draw from their own stream (`World::nobility_rng`).
