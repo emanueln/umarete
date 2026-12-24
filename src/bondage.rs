@@ -31,6 +31,7 @@ use crate::maths::{Maths, pick};
 use crate::mining;
 use crate::outcasts;
 use crate::rest;
+use crate::servants;
 use crate::nobility;
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::social;
@@ -332,6 +333,7 @@ pub fn workers(world: &World, head: SimId) -> Vec<SimId> {
             && s.is_adult()
             && s.concubine_of.is_none()
             && !ours(id)
+            && !servants::indoors(world, id)
             && s.bond.is_some_and(|b| ours(b.holder))
             && camp::within_reach(world, id, head)
     };
@@ -500,7 +502,7 @@ pub(crate) fn free(world: &mut World, id: SimId) {
 }
 
 /// Someone already bound changes hands, or goes free if it is to their own family.
-fn hand_over(world: &mut World, id: SimId, to: SimId) {
+pub(crate) fn hand_over(world: &mut World, id: SimId, to: SimId) {
     part(world, id);
     if family(world, id, to) {
         let_go(world, id);
@@ -566,7 +568,7 @@ fn could_keep(world: &World, man: SimId, woman: SimId, polygyny: f32, standing: 
         && m.is_adult()
         && !m.is_female()
         && m.bond.is_none()
-        && m.concubines.len() < allowed_concubines(polygyny, standing)
+        && servants::has_room_for_concubine(world, man, allowed_concubines(polygyny, standing))
         && w.alive
         && w.is_female()
         && w.age >= CONCUBINE_AGE
@@ -1018,7 +1020,9 @@ fn her_young(world: &World, id: SimId) -> Vec<SimId> {
 pub(crate) fn could_buy(world: &World, id: SimId, price: f32) -> bool {
     let held = held_by(world, id).count();
     let price = (price - guilds::purse(world, id)).max(0.0);
-    could_hold(world, id) && held < MOST_HELD && world.sim(id).store >= price + BUYER_KEEPS + KEEP_EACH * held as f32
+    // A great household's coin answers for the keep of those beyond the usual, though not for the price.
+    could_hold(world, id) && world.sim(id).store >= price + BUYER_KEEPS + KEEP_EACH * held.min(MOST_HELD) as f32 && servants::has_room(world, id, held, MOST_HELD)
+        && (held <= MOST_HELD || servants::buying_power(world, id) >= price + BUYER_KEEPS + KEEP_EACH * held as f32)
 }
 
 /// Holders short of food sell a slave to someone in the tribe who has plenty, and
@@ -1053,7 +1057,7 @@ pub fn trade_and_manumission(world: &mut World) {
 pub(crate) fn sell(world: &mut World, id: SimId, holder: SimId) -> bool {
     let price = going_rate(world, id);
     let near = |&b: &SimId| b != holder && could_buy(world, b, price) && camp::within_reach(world, holder, b);
-    let richest = |a: &SimId, b: &SimId| world.sim(*a).store.total_cmp(&world.sim(*b).store).then(b.cmp(a));
+    let richest = |a: &SimId, b: &SimId| servants::buying_power(world, *a).total_cmp(&servants::buying_power(world, *b)).then(b.cmp(a));
     let Some(buyer) = world.tribe.members.iter().copied().filter(near).max_by(richest) else { return false };
     // What the seller owes the buyer already comes off the price.
     let owed = if camp::leader_of(world, holder) == buyer { world.sim(holder).debt.min(price) } else { 0.0 };
@@ -1104,7 +1108,7 @@ pub fn learn(world: &mut World, workers: &[SimId], known: bool, t: Tech, chance:
 /// Returns the time it took.
 pub fn toil(world: &mut World, id: SimId, free: f32, site: Option<belief::Site>) -> f32 {
     let s = world.sim(id);
-    let Some(bond) = s.bond.filter(|_| toils(s) && !s.sits_out && free > 0.0) else { return 0.0 };
+    let Some(bond) = s.bond.filter(|_| toils(s) && !s.sits_out && free > 0.0 && !servants::indoors(world, id)) else { return 0.0 };
     let limit = if world.tribe.customs[culture::HARSHNESS] >= CRUEL { TOIL_CRUEL } else { TOIL_RESERVE };
     let mut left = (TOIL_SHARE * free).min(((limit - s.starvation) / rest::TRAIN_FOOD).max(0.0));
     let before = left;
@@ -1189,7 +1193,7 @@ pub fn abroad_trade(world: &mut World) {
             }
             offers.extend(world.tribes[b].members.iter().copied().filter(|&m| could_buy(world, m, price)).map(|m| (b, m)));
         }
-        let richest = |x: &(usize, SimId), y: &(usize, SimId)| world.sim(x.1).store.total_cmp(&world.sim(y.1).store).then(y.1.cmp(&x.1));
+        let richest = |x: &(usize, SimId), y: &(usize, SimId)| servants::buying_power(world, x.1).total_cmp(&servants::buying_power(world, y.1)).then(y.1.cmp(&x.1));
         if let Some((b, buyer)) = offers.into_iter().max_by(richest) {
             if trade::on(world) {
                 let (from, to) = (world.sim(holder).camp, world.sim(buyer).camp);
@@ -1255,7 +1259,8 @@ pub(crate) fn urge_to_run(world: &World, t: usize, id: SimId) -> f32 {
         + if mining::sent_down(world, s) { RUN_MINED } else { 0.0 }
         + if s.sells_company { RUN_SOLD } else { 0.0 };
     let ties = if has_young(world, id) || s.carrying.is_some() { RUN_MOTHER } else if s.partner.is_some() { RUN_MARRIED } else { 1.0 } * if bond.kind == Kind::Slave { 1.0 } else { RUN_DEBTOR };
-    (urge * ties * (1.25 - 0.5 * s.t(Trait::Loyalty) / 100.0)).clamp(0.0, 1.0)
+    let kept = if servants::indoors(world, id) { servants::HOUSE_RUN } else { 1.0 };
+    (urge * ties * kept * (1.25 - 0.5 * s.t(Trait::Loyalty) / 100.0)).clamp(0.0, 1.0)
 }
 
 /// Where someone was taken from, if it is next to tribe `t`.

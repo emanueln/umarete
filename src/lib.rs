@@ -76,6 +76,7 @@ pub mod report;
 pub mod reputation;
 pub mod rest;
 pub mod ships;
+pub mod servants;
 pub mod sieges;
 pub mod sim;
 pub mod skills;

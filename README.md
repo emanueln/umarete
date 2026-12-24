@@ -285,6 +285,9 @@ cargo run --release -- --no-speculation
 # Chiefs never fix the price of grain at their markets
 cargo run --release -- --no-price-fixing
 
+# Nobody keeps house slaves or hires servants, and the great hold no more slaves than anyone else
+cargo run --release -- --no-domestic-staff
+
 # The land stays as empty as it used to: old sicknesses never get milder and fields take up more room
 cargo run --release -- --no-density
 
