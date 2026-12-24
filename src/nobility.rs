@@ -56,6 +56,9 @@ pub struct NobleHouse {
     /// Chiefs it has given its people, and the most members it ever had.
     pub chiefs: u16,
     pub peak: u16,
+    /// Parcels it holds of the ruler, and what it holds against them (see `peerage`).
+    pub lands: Vec<usize>,
+    pub slight: f32,
 }
 
 impl NobleHouse {
@@ -82,6 +85,14 @@ pub struct Tally {
     pub caravans: u32,
     pub houses_formed: u32,
     pub houses_extinct: u32,
+    /// People of younger branches who are nobles no longer.
+    pub sunk: u32,
+    /// Camps given to a house to hold, passed on to an heir and kept from one, and
+    /// lords who rose because another had.
+    pub granted: u32,
+    pub inherited: u32,
+    pub refused: u32,
+    pub joined: u32,
     /// Weddings of two nobles.
     pub noble_marriages: u32,
     pub noble_chiefs: u32,
@@ -275,6 +286,12 @@ pub fn born(world: &mut World, child: SimId) {
     join(world, h, child);
 }
 
+/// Someone is no longer thought to be of the house.
+pub(crate) fn leave(world: &mut World, h: usize, id: SimId) {
+    world.sim_mut(id).noble_house = None;
+    world.noble_houses[h].members.retain(|&m| m != id);
+}
+
 fn join(world: &mut World, h: u32, id: SimId) {
     world.sim_mut(id).noble_house = Some(h);
     let house = &mut world.noble_houses[h as usize];
@@ -317,8 +334,9 @@ fn drift(world: &mut World) {
     let plenty = world.tribe.surplus.max(0.0) / (world.tribe.surplus.max(0.0) + PLENTY);
     // Those who hold that all are equal take a lot to change their minds.
     let pull = DRIFT * (0.45 * slaves + 0.35 * mounted + 0.2 * plenty) * world.tribe.customs[HIERARCHY];
+    let learned = crate::peerage::whom_to_bow_to(world, share(&|s| s.patron.is_some()));
     let k = &mut world.tribe.customs[HIERARCHY];
-    *k = (*k + pull * (1.0 - *k)).clamp(0.0, 1.0);
+    *k = (*k + pull * (1.0 - *k) + learned).clamp(0.0, 1.0);
 }
 
 /// Nobles of the active tribe who are grown, living and free.
@@ -336,7 +354,7 @@ fn ennoble(world: &mut World, high: f32) {
         houses.dedup();
         houses.len()
     };
-    let room = 1 + adults.len() / ADULTS_EACH;
+    let room = 1 + adults.len() / crate::peerage::adults_each(world, ADULTS_EACH);
     for id in adults {
         if there >= room {
             return;
@@ -348,7 +366,7 @@ fn ennoble(world: &mut World, high: f32) {
         if !fit || noble(world, id) {
             continue;
         }
-        let chance = FOUND * (0.5 + high as f64) * if horses { EQUESTRIAN } else { 1.0 };
+        let chance = FOUND * (0.5 + high as f64) * if horses { EQUESTRIAN } else { 1.0 } * crate::peerage::founding(world);
         if world.nobility_rng.gen_bool(chance.min(1.0)) {
             found(world, id);
             there += 1;
@@ -375,6 +393,8 @@ pub(crate) fn found(world: &mut World, founder: SimId) -> u32 {
         chariots: 0,
         chiefs: (world.tribe.chief == Some(founder)) as u16,
         peak: 0,
+        lands: Vec::new(),
+        slight: 0.0,
     });
     join(world, h, founder);
     for c in world.sim(founder).children.clone() {
@@ -544,6 +564,7 @@ pub fn upkeep(world: &mut World) {
     for h in 0..world.noble_houses.len() {
         if world.noble_houses[h].ended.is_none() {
             settle(world, h);
+            crate::peerage::branches(world, h);
         }
     }
     let active = |w: &World| w.noble_houses.iter().filter(|h| h.ended.is_none()).count() as u32;

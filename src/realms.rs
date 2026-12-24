@@ -57,6 +57,8 @@ pub struct Province {
     pub name: String,
     pub cells: Vec<usize>,
     pub governor: Option<SimId>,
+    /// When the governor got the post, or the ruler the province.
+    since: u32,
     pub grievance: f32,
     language: Language,
     customs: culture::Customs,
@@ -84,7 +86,7 @@ pub struct Year {
     pub revolts: u32,
 }
 
-fn means(world: &World, t: &Tribe) -> f32 {
+pub(crate) fn means(world: &World, t: &Tribe) -> f32 {
     if world.cfg.tech_eras { MEANS[t.era as usize] } else { 1.0 }
 }
 
@@ -406,7 +408,7 @@ pub(crate) fn province(world: &mut World, a: usize, b: usize, conquered: bool) {
     let p = Province {
         old: t.id, name: t.name.clone(), cells, governor: t.chief, language: t.language.clone(),
         customs: t.customs, faith: t.faith, grievance: if conquered { 0.6 } else { 0.15 },
-        attachment: 1.0, stirred: 0.0,
+        attachment: 1.0, stirred: 0.0, since: world.month,
     };
     inherit(world, a, b);
     if !p.cells.is_empty() {
@@ -507,11 +509,26 @@ fn dues(world: &mut World, chief: SimId, governor: SimId, locals: &[SimId], word
 /// Once a year, while the tribe is active. Those in the same camp as the
 /// ruler have no need to wait for a governor or a collector.
 fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
-    let locals: Vec<_> = world.tribe_population(&world.tribe).filter(|s| s.alive && s.is_adult() && p.cells.contains(&s.camp)).map(|s| s.id).collect();
+    let mut locals: Vec<_> = world.tribe_population(&world.tribe).filter(|s| s.alive && s.is_adult() && p.cells.contains(&s.camp)).map(|s| s.id).collect();
+    if p.governor.is_none_or(|g| !locals.contains(&g)) && let Some(c) = world.tribe.chief && let Some(heir) = crate::peerage::heir(world, c, &p.cells) {
+        if !locals.contains(&heir) {
+            world.sim_mut(heir).camp = p.cells[0];
+            locals.push(heir);
+        }
+        p.governor = Some(heir);
+        p.since = world.month;
+    }
     let n = locals.len() as f32;
+    let last = p.governor;
     p.governor = governor(world, p, &locals);
+    if last != p.governor {
+        p.since = world.month;
+    }
     let Some(g) = p.governor else { return false };
     let chief = world.tribe.chief;
+    if last == p.governor && let Some(c) = chief {
+        crate::peerage::grant(world, c, crate::statecraft::Governor { who: g, cell: world.sim(g).camp, since: p.since }, 12);
+    }
     let home = world.tribe.realm.seat;
     let cell = world.sim(g).camp;
     let direct = reach(&world.tribe, cell);
@@ -548,6 +565,7 @@ fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
     let crisis = 0.12 + weak as u8 as f32 + beaten as u8 as f32 + 0.45 * empty as u8 as f32 + 2.0 * hungry;
     let who = world.sim(g);
     let drive = who.t(Trait::Ambition) / 100.0 * (1.25 - who.t(Trait::Loyalty) / 100.0);
+    let drive = crate::peerage::resentment(world, g, drive as f64) as f32;
     let subject = |c: usize| others.iter().any(|cells| cells.contains(&c));
     let help: f32 = world.tribe_population(&world.tribe).filter(|s| s.is_adult() && !p.cells.contains(&s.camp)).map(|s| if subject(s.camp) { SUBJECTS } else { 1.0 }).sum();
     let odds = n / (n + guard * 4.0 + MARCHES * word * help / crisis.max(0.5));
@@ -696,7 +714,7 @@ fn district(world: &mut World) -> Option<u32> {
     let parts = (1.0 - means) * (1.0 - reach(t, first));
     let (language, customs, faith, id) = (t.language.clone(), t.customs, t.faith, t.id);
     let name = language.tribe_name(&mut world.realms_rng);
-    let p = Province { old: id, name, cells, governor: None, grievance: 0.1, language, customs, faith, attachment: 0.15, stirred: 0.0 };
+    let p = Province { old: id, name, cells, governor: None, since: world.month, grievance: 0.1, language, customs, faith, attachment: 0.15, stirred: 0.0 };
     if world.realms_rng.gen_bool(parts as f64) {
         let locals: Vec<_> = world.tribe_population(&world.tribe).filter(|s| s.is_adult() && p.cells.contains(&s.camp)).map(|s| s.id).collect();
         let new = world.next_tribe_id;

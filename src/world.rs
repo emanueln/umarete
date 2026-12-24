@@ -296,6 +296,9 @@ pub struct Config {
     /// Servants, craft guilds and gangs need what makes them possible: lasting
     /// houses and stores, and busy settlements (see `settled`).
     pub settled_trades: bool,
+    /// Only those near the head of a noble house stay noble, and houses hold land of
+    /// the ruler (see `peerage`).
+    pub great_houses: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
     /// south, and people are made for one or the other (see `climate`).
     pub climate: bool,
@@ -630,6 +633,7 @@ impl Config {
             foreign_priests: false,
             pantheons: false,
             settled_trades: false,
+            great_houses: false,
             climate: false,
             physique: false,
             dietary_genes: false,
@@ -697,7 +701,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, settled_trades: false, realms: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, great_houses: false, settled_trades: false, realms: false, ..self }
     }
 }
 
@@ -778,6 +782,7 @@ impl Default for Config {
             foreign_priests: true,
             pantheons: true,
             settled_trades: true,
+            great_houses: true,
             climate: true,
             physique: true,
             dietary_genes: true,
@@ -1074,6 +1079,7 @@ pub struct YearSnapshot {
     pub chariots: u32,
     pub noble_houses: u32,
     pub nobles: u32,
+    pub noble_lands: usize,
     pub mean_hierarchy: f32,
     pub egalitarian_tribes: u32,
     pub aristocratic_tribes: u32,
@@ -3677,6 +3683,7 @@ impl World {
             chariots,
             noble_houses,
             nobles,
+            noble_lands: crate::peerage::lands(self),
             mean_hierarchy,
             egalitarian_tribes,
             aristocratic_tribes,
