@@ -19,7 +19,7 @@ use crate::luxury::Luxury;
 use crate::maths::pick;
 use crate::names::{AMORITE, CANAANITE, EGYPTIAN, FAMILY_COUNT, HATTIC, HURRIAN, LUWIAN, MINOAN, MYCENAEAN};
 use crate::sim::SimId;
-use crate::world::{World, people};
+use crate::world::{World, people, person};
 use rand::Rng;
 
 // ---- The lands beyond the sea ----
@@ -307,6 +307,27 @@ fn following(world: &World, faith: u32) -> Option<Following> {
 /// are no cults.
 pub(crate) fn named(world: &World, faith: u32) -> String {
     following(world, faith).map_or_else(String::new, |f| format!(", {}", f.name(people, |_, cult| format!("their own {cult}"))))
+}
+
+/// Any faith's cult as the chronicle names it.
+pub(crate) fn told(world: &World, faith: u32) -> Option<String> {
+    following(world, faith).map(|f| f.name(people, |id, cult| format!("the {cult} that {} preached", person(id))))
+}
+
+/// The god of a faith, where they have names.
+pub(crate) fn god(world: &World, faith: u32) -> Option<&'static str> {
+    following(world, faith).map(|f| f.cult.god)
+}
+
+/// What people of the time asked the god of a faith for, as far as that is known: rain, health, children or victory.
+pub(crate) fn asked_for(world: &World, faith: u32) -> Option<usize> {
+    match god(world, faith)? {
+        "Tarhunt" | "Teshub" | "Baal" | "Addu" | "Taru" | "Dagan" => Some(0),
+        "Kamrusepa" | "Reshef" => Some(1),
+        "the Great Goddess" | "Hathor" => Some(2),
+        "Santa" | "Shaushka" | "Astarte" => Some(3),
+        _ => None,
+    }
 }
 
 /// The same for the report and the page, with the people's name written out.

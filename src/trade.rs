@@ -32,6 +32,7 @@ use crate::ships::{self, Hull};
 use crate::cloth;
 use crate::luxury::{self, Luxury};
 use crate::nomads;
+use crate::pantheon;
 use crate::bandits;
 use crate::brewing;
 use crate::camp::{self, NO_CAMP};
@@ -708,6 +709,7 @@ pub(crate) fn meet(world: &mut World, carriers: &[SimId], host: SimId) {
         }
     }
     letters::on_the_road(world, carriers, host);
+    pantheon::on_the_road(world, carriers, host);
 }
 
 // ---- Barter ----

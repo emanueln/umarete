@@ -15,6 +15,7 @@ use crate::skills;
 use crate::genes::Trait;
 use crate::land::Terrain;
 use crate::nobility;
+use crate::pantheon;
 use crate::politics::{self, Policy};
 use crate::sim::{DeathCause, Sim, SimId, ages, base_hunger};
 use crate::rest;
@@ -561,7 +562,7 @@ fn beg(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
                 continue;
             }
             asked = true;
-            if !world.rng.gen_bool(social::generosity_chance(world.sim(patron), world.sim(asker))) {
+            if !world.rng.gen_bool(pantheon::helps(world, world.sim(patron), world.sim(asker))) {
                 world.sim_mut(asker).grievance += missing;
                 world.stats.appeals_refused += 1;
                 continue;

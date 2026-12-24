@@ -31,6 +31,11 @@ const colour=t=>t.outcast?'#78746c':PIGMENTS[t.root%4][t.shade%6];
 /* Colours for faiths and tongues, told apart from the peoples' by being laid on as washes. */
 const WASHES=['#c0392b','#2f6fa8','#d19a1f','#3d8b57','#7d4b9a','#c96a2b','#2a8f92','#a8527c','#6f7f2a','#5a5fae','#8a5a34','#4d7f9e'];
 
+/* Where people have many gods, a view lists every faith there has been, the oldest first. Each gets its colour as it is founded, the one then least used among
+   those not merged away, so that it keeps it as long as it lives, whatever becomes of the others. A people is striped with a second god who has this share. */
+const STRIPED=.25,dyed=new WeakMap;
+function godColour(faiths,id){let h=dyed.get(faiths);if(!h){dyed.set(faiths,h=new Map);for(const f of faiths){const used=WASHES.map(()=>0),from=(f.id-1)%WASHES.length;for(const o of faiths){if(o===f)break;if(o.merged==null||o.merged>=f.founded)used[h.get(o.id)]++}let best=from;for(let i=1;i<WASHES.length;i++){const j=(from+i)%WASHES.length;if(used[j]<used[best])best=j}h.set(f.id,best)}}return WASHES[h.get(id)??0]}
+
 /* Chance that is always the same for the same place. */
 const hash=n=>{n=Math.imul(n^n>>>16,0x45d9f3b);n=Math.imul(n^n>>>13,0x45d9f3b);return ((n^n>>>16)>>>0)/4294967296};
 const rnd=(a,b=0)=>hash(Math.imul(a|0,374761393)+Math.imul(b|0,668265263)+1013904223|0);
@@ -202,25 +207,31 @@ function regions(g,label){const {G,terrain}=g,own=label.map((o,c)=>terrain[c]===
   c.pts=smooth(c.nodes.map(q=>wet||touches(q)?at(q):q.p),c.closed,g.seed,wet?2:7,wet?0:1);if(!wet)trace(borders,c.pts,c.closed)}
  const shapes=new Map;for(const o of new Set(own))if(o!==-2&&o!==-1)shapes.set(o,outline(chains,o));return {shapes,borders}}
 
-const faithOf=t=>Array.isArray(t.faith)?t.faith[0]:t.faith??null;
-const beliefs=v=>[...new Set(v.tribes.map(faithOf).filter(f=>f!=null))].sort((a,b)=>a-b),speech=v=>[...new Set(v.tribes.map(t=>t.tongue).filter(Boolean))].sort();
+const godsOf=(v,t)=>v.faiths&&t.gods?.length?t.gods:null;
+/* The god a people worships most, and the one to stripe it with. */
+const faithOf=(v,t)=>godsOf(v,t)?.[0][0]??(Array.isArray(t.faith)?t.faith[0]:t.faith??null),secondOf=(v,t)=>{const g=godsOf(v,t)?.[1];return g&&g[1]>=STRIPED?g[0]:null};
+const beliefs=v=>[...new Set(v.tribes.map(t=>faithOf(v,t)).filter(f=>f!=null))].sort((a,b)=>a-b),speech=v=>[...new Set(v.tribes.map(t=>t.tongue).filter(Boolean))].sort();
 
 /* Colour over the ground, which changes when land changes hands or the season turns: the green of the year, washes, how many live where, drought and borders. The sea goes on last, so that nothing has to keep to the shore. */
-function layColour(st,v,o,show){const {W,H,k,ox,oy,g,px,T,s}=st,{G}=g,u=k,L=px>1.4?4:2,green=!show.terrain||!v.season?.length?0:o.fast?.35:round(g.lushness(v)*8)/8,dry=(v.drought||[]).some(d=>d>.05),key=[green,st.held.key,st.picked,JSON.stringify(show),show.politics&&(v.tribes||[]).map(t=>t.id+st.colour(t)),show.faiths&&v.tribes.map(faithOf),show.tongues&&v.tribes.map(t=>t.tongue),show.density&&v.tribes.map(t=>(t.camps||[]).map(c=>[c[0],c[1]])),dry&&v.drought].join('|');
+function layColour(st,v,o,show){const {W,H,k,ox,oy,g,px,T,s}=st,{G}=g,u=k,L=px>1.4?4:2,green=!show.terrain||!v.season?.length?0:o.fast?.35:round(g.lushness(v)*8)/8,dry=(v.drought||[]).some(d=>d>.05),key=[green,st.held.key,st.picked,JSON.stringify(show),show.politics&&(v.tribes||[]).map(t=>t.id+st.colour(t)),show.faiths&&v.tribes.map(t=>[faithOf(v,t),secondOf(v,t)]),show.tongues&&v.tribes.map(t=>t.tongue),show.density&&v.tribes.map(t=>(t.camps||[]).map(c=>[c[0],c[1]])),dry&&v.drought].join('|');
  if(st.painted&&st.paintKey===key)return;st.paintKey=key;const D=st.painted=st.colours=st.colours?.width===W&&st.colours.height===H?st.colours:sheet(W,H),c=D.getContext('2d'),world=()=>c.setTransform(k,0,0,k,ox,oy),flat=()=>c.setTransform(1,0,0,1,0,0);
  /* the ground as it is in this season, kept until the season turns */
  if(st.greenFor!==green){st.greenFor=green;const t=st.turf=st.turf?.width===W&&st.turf.height===H?st.turf:sheet(W,H),d=t.getContext('2d');d.setTransform(1,0,0,1,0,0);d.globalAlpha=1;d.globalCompositeOperation='copy';d.drawImage(st.base,0,0);if(green){d.setTransform(k,0,0,k,ox,oy);d.globalCompositeOperation='multiply';d.globalAlpha=green;d.drawImage(g.green,...g.reach)}}
  flat();c.globalAlpha=1;c.globalCompositeOperation='copy';c.drawImage(st.turf,0,0);c.globalCompositeOperation='source-over';
  /* washes, much smaller than the sheet: they are soft */
- if(show.politics||show.faiths||show.tongues){const w=ceil(W/L),h=ceil(H/L),fit=q=>st[q]?.width===w&&st[q].height===h?st[q]:st[q]=sheet(w,h),F=fit('tint').getContext('2d'),M=fit('mask').getContext('2d'),half=x=>x.setTransform(k/L,0,0,k/L,ox/L,oy/L),wash=(r,hue,strength,band,hatch)=>{for(const x of [F,M]){x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-over';x.globalAlpha=1;x.clearRect(0,0,w,h)}
+ if(show.politics||show.faiths||show.tongues){const w=ceil(W/L),h=ceil(H/L),fit=q=>st[q]?.width===w&&st[q].height===h?st[q]:st[q]=sheet(w,h),F=fit('tint').getContext('2d'),M=fit('mask').getContext('2d'),half=x=>x.setTransform(k/L,0,0,k/L,ox/L,oy/L),wash=(r,hue,strength,band,hatch,stripes)=>{for(const x of [F,M]){x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-over';x.globalAlpha=1;x.clearRect(0,0,w,h)}
    half(F);for(const [o,path] of r.shapes){const [col,a]=hue(o);if(!col)continue;F.globalAlpha=a;F.fillStyle=col;F.fill(path)}
+   /* stripes of a second colour, across the hatching of the tongues */
+   if(stripes)for(const [i,path] of stripes.r.shapes){const col=stripes.hue(i);if(!col)continue;const q=max(6,round(14*px/L)),p=sheet(q,q),d=p.getContext('2d');d.strokeStyle=col;d.lineWidth=q*.3;d.beginPath();for(const n of [-1,0,1]){d.moveTo(n*q-1,-1);d.lineTo(n*q+q+1,q+1)}d.stroke();F.save();F.clip(path);F.setTransform(1,0,0,1,0,0);F.globalAlpha=1;F.fillStyle=F.createPattern(p,'repeat');F.fillRect(0,0,w,h);F.restore()}
    M.fillStyle='#000';if(hatch){const q=max(4,round(9*px/L)),p=sheet(q,q),d=p.getContext('2d');d.lineWidth=q*.42;d.beginPath();for(const i of [-1,0,1]){d.moveTo(i*q-1,q+1);d.lineTo(i*q+q+1,-1)}d.stroke();M.fillStyle=M.createPattern(p,'repeat')}
    M.globalAlpha=strength;M.fillRect(0,0,w,h);M.lineJoin='round';if(band){/* darker towards the edge of the land and of whoever holds it; the shore stays, so its share is kept */const deepen=(x,path,n)=>{for(let i=1;i<=n;i++){x.globalAlpha=(.018+.0085*i*12/n)*12/n;x.lineWidth=2*(.44-.396*i/n)*band*min(1,s/u*1.05);x.stroke(path)}},name='shore'+band,at=[w,h,k,ox,oy].join();if(st[name]?.at!==at){const S=st[name]=sheet(w,h),x=S.getContext('2d');S.at=at;half(x);x.lineJoin='round';deepen(x,g.outer,12)}M.globalAlpha=1;M.drawImage(st[name],0,0);half(M);deepen(M,r.borders,7)}half(M);
    M.globalAlpha=1;M.globalCompositeOperation='destination-out';for(const r of g.rivers)M.fill(ribbon(r));
    F.setTransform(1,0,0,1,0,0);F.globalAlpha=1;F.globalCompositeOperation='destination-in';F.drawImage(st.mask,0,0);
    c.globalCompositeOperation='multiply';c.globalAlpha=.7;c.drawImage(st.tint,0,0,w*L,h*L);c.globalCompositeOperation='source-over';c.globalAlpha=.5;c.drawImage(st.tint,0,0,w*L,h*L);c.globalAlpha=1};
-  const byOwner=(name,of)=>{const list=of==='faith'?beliefs(v):speech(v),label=v.owner.map(o=>{const t=T.get(o),x=t?of==='faith'?faithOf(t):t.tongue:null;return x==null||x===''?-1:list.indexOf(x)}),key=label.join();if(st[name]?.key!==key)st[name]={key,...regions(g,label)};return st[name]};
-  if(show.faiths)wash(byOwner('faithful','faith'),i=>[WASHES[i%WASHES.length],1],show.politics?.42:.5,.5);
+  const byOwner=(name,of)=>{const list=of==='faith'?beliefs(v):speech(v),label=v.owner.map(o=>{const t=T.get(o),x=t?of==='faith'?faithOf(v,t):t.tongue:null;return x==null||x===''?-1:list.indexOf(x)}),key=label.join();if(st[name]?.key!==key)st[name]={key,...regions(g,label)};return st[name]};
+  if(show.faiths){const all=beliefs(v),mixed=v.faiths&&[...new Set(v.tribes.map(t=>secondOf(v,t)).filter(f=>f!=null))];let stripes=null;
+   if(mixed?.length){const label=v.owner.map(o=>{const t=T.get(o);return t?mixed.indexOf(secondOf(v,t)):-1}),key=label.join();if(st.beside?.key!==key)st.beside={key,...regions(g,label)};stripes={r:st.beside,hue:i=>i<0?null:godColour(v.faiths,mixed[i])}}
+   wash(byOwner('faithful','faith'),i=>[v.faiths?i<0?null:godColour(v.faiths,all[i]):WASHES[i%WASHES.length],1],show.politics?.42:.5,.5,false,stripes)}
   if(show.tongues)wash(byOwner('spoken','tongue'),i=>[WASHES[(i+5)%WASHES.length],1],show.faiths||show.politics?.55:.42,0,show.faiths||show.politics);
   if(show.politics)wash(st.held,o=>{const t=T.get(o);return t?[st.colour(t),st.picked==null?1:st.picked===o?1:.3]:[null,0]},show.faiths||show.tongues?.04:st.picked==null?.24:.3,1)}
  if(show.density)crowds(st,v,c);
@@ -405,7 +416,7 @@ function placeNames(st,v,taken){const {k,ox,oy,px,g,s}=st,{G}=g,T=st.T,most=max(
 const states=new WeakMap,stateOf=cv=>{let st=states.get(cv);if(!st)states.set(cv,st={zoom:1,x:null,y:null,places:new Map,stamps:new Map,moved:-1e9});return st};
 
 /* Take in a new view: what is where now, and where camps glide to. */
-function adopt(st,v,o){const key=[v.seed,v.side,!!v.hex,(v.terrain||[]).join(''),(v.rivers||[]).join()].join('|');if(st.world!==key){st.world=key;st.g=survey(v);st.places=new Map;st.zoom=1;st.x=st.y=null;st.held=st.faithful=st.spoken=null;st.were=null;const g=st.g;g.steppe=new Set(v.steppe||[]);const open=[...g.terrain.keys()].filter(c=>g.terrain[c]===PLAINS);g.lushness=v=>{let n=0;for(const c of open)n+=v.season[c];return open.length?clamp((n/open.length-.6)/.8,0,1)*.85:0};berth(st)}
+function adopt(st,v,o){const key=[v.seed,v.side,!!v.hex,(v.terrain||[]).join(''),(v.rivers||[]).join()].join('|');if(st.world!==key){st.world=key;st.g=survey(v);st.places=new Map;st.zoom=1;st.x=st.y=null;st.held=st.faithful=st.spoken=st.beside=null;st.were=null;const g=st.g;g.steppe=new Set(v.steppe||[]);const open=[...g.terrain.keys()].filter(c=>g.terrain[c]===PLAINS);g.lushness=v=>{let n=0;for(const c of open)n+=v.season[c];return open.length?clamp((n/open.length-.6)/.8,0,1)*.85:0};berth(st)}
  st.v=v;st.T=new Map((v.tribes||[]).map(t=>[t.id,t]));const {G}=st.g,held=v.owner.join();if(st.held?.key!==held){st.held={key:held,...regions(st.g,v.owner)};st.pieces=pieces(G,v.owner,st.g.terrain)}
  const next=new Map;for(const t of v.tribes||[])for(const [c,n,farm,goats,cattle,fort,who,tier,san] of t.camps||[]){const x=G.X[c],y=G.Y[c],old=st.places.get(who);next.set(who,{t,c,n,farm,goats,cattle,fort,tier,san,who,x,y,px:old&&!o.still?old.px:x,py:old&&!o.still?old.py:y})}st.places=next;
  st.at=new Map;for(const p of next.values()){const q=st.at.get(p.c);if(!q||p.n>q.n)st.at.set(p.c,p)}}
@@ -541,7 +552,7 @@ const whole=cv=>{const st=stateOf(cv);st.zoom=1;st.x=st.y=null;grip(cv,st)};
 /* Give a canvas as many pixels as its box has on this screen. Says whether there is anything to draw on. */
 const fit=(cv,most=2.5)=>{const q=min(globalThis.devicePixelRatio||1,most),w=round(cv.clientWidth*q),h=round(cv.clientHeight*q);if(!w||!h)return false;if(cv.width!==w)cv.width=w;if(cv.height!==h)cv.height=h;return true};
 /* The colours of a layer, as [name, colour, id of the faith or the tongue], for a key beside the map. */
-function key(v,layer){if(layer==='faiths'){const all=beliefs(v);return all.map(f=>{const t=v.tribes.find(t=>faithOf(t)===f);return [Array.isArray(t.faith)?t.faith[1]:`Faith ${f}`,WASHES[all.indexOf(f)%WASHES.length],f]})}if(layer==='tongues')return speech(v).map((n,i)=>[n,WASHES[(i+5)%WASHES.length],n]);if(layer==='politics')return v.tribes.filter(t=>!t.outcast).map(t=>[t.name,colour(t)]);if(layer==='density')return [['Two people','#5c100a']];return []}
+function key(v,layer){if(layer==='faiths'&&v.faiths){const held=v.tribes.filter(t=>!t.outcast),shown=new Set(held.flatMap(t=>[faithOf(v,t),secondOf(v,t)]));return v.faiths.filter(f=>shown.has(f.id)).map(f=>[f.name,godColour(v.faiths,f.id),f.id])}if(layer==='faiths'){const all=beliefs(v);return all.map(f=>{const t=v.tribes.find(t=>faithOf(v,t)===f);return [Array.isArray(t.faith)?t.faith[1]:`Faith ${f}`,WASHES[all.indexOf(f)%WASHES.length],f]})}if(layer==='tongues')return speech(v).map((n,i)=>[n,WASHES[(i+5)%WASHES.length],n]);if(layer==='politics')return v.tribes.filter(t=>!t.outcast).map(t=>[t.name,colour(t)]);if(layer==='density')return [['Two people','#5c100a']];return []}
 
 /* A mark of the map by itself, as a canvas so many pixels wide, for a key beside it: name is the sign of row() or one of those below. */
 const MARKS={camp:{n:14},farm:{n:14,farm:14},village:{n:26,farm:26,tier:1},town:{n:60,farm:60,tier:2},palisade:{n:14,fort:30},wall:{n:20,farm:20,tier:1,fort:60},stone:{n:46,farm:46,tier:2,fort:260},drains:{n:20,farm:20,tier:1,san:80}};
@@ -556,4 +567,4 @@ function mark(name,size,col='#2c5f98'){const C=sheet(size,size),c=C.getContext('
 /* Bring a parcel into sight, if the sheet has been moved so that it isn't. */
 function reach(cv,n){const st=stateOf(cv);if(!st.k||!st.g||!(st.zoom>1))return;const {G}=st.g,x=G.X[n]*st.k+st.ox,y=G.Y[n]*st.k+st.oy,m=st.k;shift(cv,clamp(x,m,max(m,cv.width-m))-x,clamp(y,m,max(m,cv.height-m))-y)}
 
-return Object.assign(atlas,{LAYERS,mark,reach,SHOWN,colour,fit,hold,zoom,whole,key,at:parcel})})();
+return Object.assign(atlas,{LAYERS,mark,reach,SHOWN,STRIPED,colour,godColour,fit,hold,zoom,whole,key,at:parcel})})();

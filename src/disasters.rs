@@ -465,6 +465,11 @@ fn across(land: &Land, d: &Drought, cells: &[usize]) -> f32 {
     cells.iter().map(|&c| d.at(land, c)).sum::<f32>() / cells.len().max(1) as f32
 }
 
+/// Whether a people lives in a drought this year.
+pub(crate) fn parched(world: &World, t: &Tribe) -> bool {
+    world.skies.droughts.iter().any(|d| across(&world.land, d, &t.cells) >= CAUGHT)
+}
+
 /// The peoples a drought finds in its way, the largest first.
 fn caught(world: &World, d: &Drought) -> Vec<Caught> {
     let land = &world.land;

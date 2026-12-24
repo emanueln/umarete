@@ -26,12 +26,13 @@ use crate::culture;
 use crate::genes::Trait;
 use crate::marriage;
 use crate::names::{self, FAMILY_COUNT, Language};
+use crate::pantheon;
 use crate::politics;
 use crate::sim::{Sim, SimId};
 use crate::social::{self, Factions};
 use crate::specialists;
 use crate::warbands;
-use crate::world::{ChronicleKind, World, people, person};
+use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 use std::collections::BTreeMap;
 
@@ -129,9 +130,23 @@ pub fn ruler_tongue(world: &World) -> u8 {
     chief.map_or(world.tribe.language.family as u8, |c| c.tongue)
 }
 
-/// Whether two faiths are one, or nothing if there is no saying.
-fn same_faith(world: &World, a: u32, b: u32) -> Option<bool> {
-    (world.cfg.belief && a != NO_FAITH && b != NO_FAITH).then_some(a == b)
+/// How far someone shares the gods of a tribe, or nothing if there is no saying.
+fn shares_gods(world: &World, s: &Sim, t: &Tribe) -> Option<f32> {
+    (world.cfg.belief && s.faith != NO_FAITH && t.faith != NO_FAITH).then(|| pantheon::among(s, t))
+}
+
+/// The same between two people.
+fn share_gods(world: &World, a: &Sim, b: &Sim) -> Option<f32> {
+    (world.cfg.belief && a.faith != NO_FAITH && b.faith != NO_FAITH).then(|| pantheon::overlap(a, b))
+}
+
+/// What a shared faith does and what a different one does, or something in between as far as gods are shared.
+fn by_faith(shared: Option<f32>, same: f32, other: f32) -> f32 {
+    match shared {
+        None => 1.0,
+        Some(1.0) => same,
+        Some(shared) => other + (same - other) * shared,
+    }
 }
 
 /// How many living adults among `members` speak each tongue.
@@ -188,8 +203,7 @@ pub fn inherited(world: &mut World, mother: Option<SimId>, father: Option<SimId>
     if mother.is_some_and(|m| world.sim(m).is_bound(world.month)) {
         chance *= RAISED_BOUND;
     }
-    let home = mother.or(father).map_or(NO_FAITH, |p| world.sim(p).faith);
-    if same_faith(world, home, world.tribe.faith) == Some(true) {
+    if mother.or(father).and_then(|p| shares_gods(world, world.sim(p), &world.tribe)).is_some_and(|shared| shared >= 0.5) {
         chance *= RAISED_FAITHFUL;
     }
     if world.tongue_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
@@ -290,11 +304,7 @@ fn yielding(world: &World, company: &Company, id: SimId) -> f32 {
     if s.age < YOUNG {
         chance *= YOUTH;
     }
-    chance *= match same_faith(world, s.faith, world.tribe.faith) {
-        Some(true) => SAME_FAITH,
-        Some(false) => OTHER_FAITH,
-        None => 1.0,
-    };
+    chance *= by_faith(shares_gods(world, s, &world.tribe), SAME_FAITH, OTHER_FAITH);
     chance *= 1.0 - (ENCLAVE * company.share(world, s)).min(MOST_SHELTER);
     let spouses: Vec<u8> = marriage::spouses(s).into_iter().chain(s.concubine_of).map(|p| world.sim(p)).filter(|p| p.alive).map(|p| p.tongue).collect();
     if spouses.contains(&target) || s.patron.is_some_and(|p| world.sim(p).tongue == target) {
@@ -306,7 +316,7 @@ fn yielding(world: &World, company: &Company, id: SimId) -> f32 {
     if s.is_bound(world.month) {
         chance *= KEPT_APART;
     }
-    if s.faith != NO_FAITH && belief::persecutor(world).is_some_and(|(_, faith, _)| faith != s.faith) {
+    if s.faith != NO_FAITH && belief::persecutor(world).is_some_and(|(ruler, faith, _)| faith != s.faith && pantheon::minds(world, world.sim(ruler), s) >= 0.5) {
         chance *= PERSECUTED;
     }
     chance
@@ -344,11 +354,8 @@ pub fn foreign_rule(world: &World, id: SimId) -> f32 {
     }
     let chief = world.tribe.chief.filter(|&c| world.sim(c).alive);
     let mut f = FRICTION * (0.5 + world.tribe.customs[culture::HARSHNESS]);
-    f *= match same_faith(world, s.faith, chief.map_or(world.tribe.faith, |c| world.sim(c).faith)) {
-        Some(true) => FRICTION_EASED,
-        Some(false) => FRICTION_FAITH,
-        None => 1.0,
-    };
+    let shared = chief.map_or_else(|| shares_gods(world, s, &world.tribe), |c| share_gods(world, s, world.sim(c)));
+    f *= by_faith(shared, FRICTION_EASED, FRICTION_FAITH);
     if chief.is_some_and(|c| allied(world, id, c)) {
         f *= FRICTION_EASED;
     }
@@ -415,7 +422,7 @@ pub fn over_patron(world: &World, s: &Sim, captain: SimId) -> f32 {
 pub fn defiance(world: &World, captain: &Sim, chief: &Sim) -> f32 {
     if !world.cfg.tongues || captain.tongue == chief.tongue {
         1.0
-    } else if same_faith(world, captain.faith, chief.faith) == Some(false) {
+    } else if share_gods(world, captain, chief).is_some_and(|shared| shared < 0.5) {
         DEFIANT * DEFIANT_FAITH
     } else {
         DEFIANT
@@ -490,7 +497,7 @@ pub fn independence_stage(world: &mut World, f: &Factions) -> bool {
     }
     let Some(chief) = world.tribe.chief.filter(|&c| world.sim(c).alive).and_then(|c| f.pos_of(c)) else { return false };
     let (ruler, harsh) = (world.sim(f.adults[chief]), world.tribe.customs[culture::HARSHNESS]);
-    let (tongue, faith) = (ruler.tongue, ruler.faith);
+    let (tongue, ruler) = (ruler.tongue, ruler.id);
     for i in 0..f.len() {
         let s = world.sim(f.adults[i]);
         if s.tongue == tongue || !free_to_go(world, s.id) {
@@ -500,7 +507,7 @@ pub fn independence_stage(world: &mut World, f: &Factions) -> bool {
         if !(camp::same(world, s.id, f.adults[chief]) || camp::gathered(world)) {
             continue;
         }
-        let unbeliever = same_faith(world, s.faith, faith) == Some(false);
+        let unbeliever = share_gods(world, s, world.sim(ruler)).is_some_and(|shared| shared < 0.5);
         let chafes = s.patron == Some(f.adults[chief]) && (unbeliever || harsh >= HARSH);
         if s.grievance < RISES && !chafes {
             continue;
@@ -516,6 +523,7 @@ pub fn independence_stage(world: &mut World, f: &Factions) -> bool {
         let drive = (0.5 + s.grievance.min(2.0) as f64) * (0.5 + harsh as f64) * if unbeliever { RISING_FAITH } else { 1.0 };
         if world.tongue_rng.gen_bool((RISING * drive * confidence).clamp(0.0, 1.0)) {
             let going: Vec<SimId> = going.into_iter().map(|j| f.adults[j]).collect();
+            world.stats.pantheon.risings += unbeliever as u32;
             rise(world, f.adults[i], f.adults[chief], &going);
             return true;
         }

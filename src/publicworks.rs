@@ -36,6 +36,7 @@ use crate::intertribal;
 use crate::land::NO_OWNER;
 use crate::letters;
 use crate::mining;
+use crate::pantheon;
 use crate::patronage;
 use crate::reputation;
 use crate::rest::{TRAIN_FOOD, TRAIN_RESERVE};
@@ -50,7 +51,7 @@ use crate::urban::{self, Tier};
 use crate::vice::{self, Trade};
 use crate::violence::{self, Grudge};
 use crate::worth;
-use crate::world::{ChronicleKind, World, people, person};
+use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 use std::collections::BTreeMap;
 
@@ -296,8 +297,7 @@ pub(crate) fn serves(world: &World, cell: usize, kind: Kind) -> f32 {
 /// Whether a people has one that is of use, and if it is a temple, one of the faith it holds.
 fn any(world: &World, tribe: u32, kind: Kind) -> bool {
     if kind == Kind::Temple {
-        let faith = std::iter::once(&*world.tribe).chain(&world.tribes).find(|t| t.id == tribe).map_or(belief::NO_FAITH, |t| t.faith);
-        return gathers(world, tribe, faith) > 0.0;
+        return std::iter::once(&*world.tribe).chain(&world.tribes).find(|t| t.id == tribe).is_some_and(|t| gather(world, t) > 0.0);
     }
     world.public_works.all.iter().any(|w| w.tribe == tribe && w.kind == kind && w.done.is_some() && w.state >= HALF)
 }
@@ -354,6 +354,16 @@ pub(crate) fn holy(world: &World, tribe: u32) -> f32 {
 pub(crate) fn gathers(world: &World, tribe: u32, faith: u32) -> f32 {
     let ours = world.public_works.all.iter().any(|w| w.tribe == tribe && w.faith == faith && w.kind == Kind::Temple && w.done.is_some() && w.state >= HALF);
     if ours { GATHERS } else { 0.0 }
+}
+
+/// The same for a people with several gods: by the temple that means most to them.
+pub(crate) fn gather(world: &World, tribe: &Tribe) -> f32 {
+    pantheon::of_people(tribe).map(|(god, held)| held * gathers(world, tribe.id, god)).fold(0.0, f32::max)
+}
+
+/// Temples of a god who became one with another are the other's too.
+pub(crate) fn renamed(world: &mut World, from: u32, into: u32) {
+    world.public_works.all.iter_mut().filter(|w| w.faith == from).for_each(|w| w.faith = into);
 }
 
 // ---- Building ----
@@ -531,12 +541,12 @@ fn mean(world: &World, ids: &[SimId], f: impl Fn(&crate::sim::Sim) -> f32) -> f3
 fn tastes(world: &World, t: usize, cell: usize, there: &[SimId], id: SimId) -> [f32; KINDS] {
     let (s, tribe) = (world.sim(id), &world.tribes[t]);
     let (ambition, generosity) = (s.t(Trait::Ambition) / 100.0, s.t(Trait::Generosity) / 100.0);
-    let has = |kind: Kind| world.public_works.all.iter().any(|w| w.cell == cell && w.kind == kind && (kind != Kind::Temple || w.faith == s.faith));
+    let has = |kind: Kind| world.public_works.all.iter().any(|w| w.cell == cell && w.kind == kind && (kind != Kind::Temple || w.faith == s.faith || pantheon::on(world) && pantheon::theirs(tribe, w.faith)));
     let watered = world.cfg.civic && world.land.aqueduct[cell] >= 1.0;
     let sold = trade::on(world) && trade::is_market(world, cell);
     let trades = guilds::led_by(world, id).is_some() || matches!(tribe.state.regime, Regime::Merchants);
     let faith = s.faith;
-    let monument = world.cfg.belief && faith != belief::NO_FAITH && tribe.faith == faith && tribe.cells.iter().any(|&c| world.land.monument[c].is_some_and(|m| m.faith == faith && m.raised));
+    let monument = world.cfg.belief && faith != belief::NO_FAITH && pantheon::theirs(tribe, faith) && tribe.cells.iter().any(|&c| world.land.monument[c].is_some_and(|m| m.faith == faith && m.raised));
     let devout = s.norms[culture::FAITH] * letters::read_out(world, faith) + if specialists::is_priest(s) { 1.0 } else { 0.0 };
     let wants = [
         if watered { (0.2 + generosity) * (0.5 + 2.0 * urban::foul(world, cell)) } else { 0.0 },
@@ -895,10 +905,11 @@ fn tithes(world: &mut World, i: usize, t: usize, there: &[SimId]) {
     if served {
         for &id in there {
             let s = world.sim(id);
-            if s.faith != faith || s.store < 1.0 && s.coin < 1.0 || !patronage::free(world, id) || s.starvation > 0.0 {
+            let part = pantheon::share(s, faith);
+            if part == 0.0 || s.store < 1.0 && s.coin < 1.0 || !patronage::free(world, id) || s.starvation > 0.0 {
                 continue;
             }
-            let gives = asks * world.sim(id).norms[culture::FAITH] * means(world, id);
+            let gives = asks * world.sim(id).norms[culture::FAITH] * means(world, id) * part;
             if gives > 0.0 {
                 let given = world.stats.public_works.given;
                 let price = coin::price(world, id);
@@ -956,17 +967,23 @@ fn pilgrims(world: &mut World, i: usize, t: usize, camps: &[(usize, usize, Vec<S
     for (o, from, theirs) in camps {
         let tribe = &world.tribes[*o];
         let them = tribe.id;
-        if *o == t || tribe.outcast.is_some() || tribe.faith != faith || *from == NO_CAMP || sieges::shut(world, *from) || world.relation(home, them) < 0.0 || !world.can_reach(*o, t) || camp::distance(world, *from, cell) > PILGRIMAGE {
+        if *o == t || tribe.outcast.is_some() || !pantheon::theirs(tribe, faith) || *from == NO_CAMP || sieges::shut(world, *from) || world.relation(home, them) < 0.0 || !world.can_reach(*o, t) || camp::distance(world, *from, cell) > PILGRIMAGE {
             continue;
         }
-        let devotion = tribe.customs[culture::FAITH];
+        let devotion = tribe.customs[culture::FAITH] * pantheon::held(tribe, faith);
         if !world.public_works_rng.gen_bool((SETS_OUT * devotion * book).clamp(0.0, 1.0) as f64) {
             continue;
         }
-        let goes = |&id: &SimId| world.sim(id).faith == faith && world.sim(id).starvation <= 0.0 && patronage::free(world, id) && world.sim(id).store + world.sim(id).coin >= PAYS + OFFERING;
-        let mut party: Vec<SimId> = theirs.iter().copied().filter(goes).collect();
-        party.sort_by(|&a, &b| world.sim(b).norms[culture::FAITH].total_cmp(&world.sim(a).norms[culture::FAITH]).then(a.cmp(&b)));
+        let able = |world: &World, id: SimId| world.sim(id).starvation <= 0.0 && patronage::free(world, id) && world.sim(id).store + world.sim(id).coin >= PAYS + OFFERING;
+        let keen = |world: &World, id: SimId| world.sim(id).norms[culture::FAITH] * pantheon::share(world.sim(id), faith);
+        let mut party: Vec<SimId> = theirs.iter().copied().filter(|&id| pantheon::share(world.sim(id), faith) > 0.0 && able(world, id)).collect();
+        party.sort_by(|&a, &b| keen(world, b).total_cmp(&keen(world, a)).then(a.cmp(&b)));
         party.truncate(PARTY);
+        // And someone who only wants to see it.
+        if (2..PARTY).contains(&party.len()) && pantheon::on(world) {
+            let other = theirs.iter().copied().find(|&id| pantheon::share(world.sim(id), faith) == 0.0 && able(world, id));
+            party.extend(other.filter(|&id| pantheon::curious(world, id, faith)));
+        }
         if party.len() < 2 {
             continue;
         }
@@ -993,6 +1010,7 @@ fn pilgrims(world: &mut World, i: usize, t: usize, camps: &[(usize, usize, Vec<S
         let w = &mut world.public_works.all[i];
         (w.food, w.coin, w.last) = (w.food + brought.0, w.coin + brought.1, Some(world.month));
         guests_spend(world, cell, &party);
+        pantheon::seen(world, &party, faith);
         world.shift_relation(home, them, FELLOWSHIP);
         reputation::talk(world, *o, t);
         let tally = &mut world.stats.public_works;
@@ -1095,7 +1113,7 @@ pub(crate) fn sacked(world: &mut World, a: usize, b: usize, cell: usize, party: 
     let leader = party.iter().copied().find(|&id| world.sim(id).alive);
     let (got, temple) = robbed(world, cell, leader);
     let (us, them) = (world.tribes[a].id, world.tribes[b].id);
-    if let Some(faith) = temple.filter(|&f| f != world.tribes[a].faith) {
+    if let Some(faith) = temple.filter(|&f| !pantheon::theirs(&world.tribes[a], f)) {
         world.shift_relation(us, them, -SACRILEGE);
         belief::defiled(world, faith, us);
     }

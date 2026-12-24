@@ -17,6 +17,7 @@ use crate::genes::Trait;
 use crate::intertribal::{self, WHOLE_BAND};
 use crate::land::NO_OWNER;
 use crate::marriage;
+use crate::pantheon;
 use crate::sim::{DeathCause, SimId};
 use crate::social;
 use crate::tongue;
@@ -173,6 +174,7 @@ pub(crate) fn found_free(world: &mut World, t: usize, group: &[SimId], cells: &[
     intertribal::move_household(world, t, b, group, group[0]);
     if world.cfg.belief {
         world.tribes[b].faith = belief::tribe_faith(world, &world.tribes[b]);
+        world.tribes[b].gods = pantheon::gods_among(world, &world.tribes[b].members);
     }
     for &cell in cells {
         let seized = world.land.owner[cell] == home;

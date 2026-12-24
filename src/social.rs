@@ -697,6 +697,7 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     world.tribe.members.retain(|m| !leaving.contains(m));
     world.forget_lore();
     crate::belief::part_ways(world, &mut tribe);
+    tribe.gods = crate::pantheon::gods_among(world, &tribe.members);
 
     // Patron ties across the new border lapse.
     for &m in &world.tribe.members.clone() {

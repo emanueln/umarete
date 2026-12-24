@@ -52,6 +52,7 @@ use crate::maths::pick;
 use crate::mining::{self, Deposit};
 use crate::names::{FAMILY_COUNT, Language};
 use crate::outcasts;
+use crate::pantheon;
 use crate::piracy::Robbed;
 use crate::politics;
 use crate::publicworks;
@@ -315,6 +316,8 @@ pub struct Voyagers {
     language: Language,
     customs: Customs,
     faith: u32,
+    /// All their gods with the share of each, where people have many (see `pantheon`).
+    gods: Vec<(u32, f32)>,
     ancestry: [f32; MAX_FOUNDING_TRIBES],
     genomes: Vec<Genome>,
     knows: Knowledge,
@@ -1091,6 +1094,7 @@ struct Folk {
     language: Language,
     customs: Customs,
     faith: Option<u32>,
+    gods: Vec<(u32, f32)>,
     /// The cult they bring with them, where nobody on the island had it first (see `levant`).
     cult: Option<&'static Cult>,
     ancestry: [f32; MAX_FOUNDING_TRIBES],
@@ -1286,6 +1290,7 @@ fn raiders(world: &mut World) {
             language: realm.language.drift_with(0.0, &mut world.offmap_rng),
             customs,
             faith: None,
+            gods: Vec::new(),
             cult,
             ancestry: [0.0; MAX_FOUNDING_TRIBES],
             genomes: Vec::new(),
@@ -1485,21 +1490,25 @@ fn settle(world: &mut World, a: usize, b: Option<usize>, cell: usize, folk: &Fol
     if world.cfg.belief {
         let customs = folk.customs;
         // Children of those who left the island may still pray like them.
-        let old = folk.faith.filter(|&f| f != belief::NO_FAITH);
+        let gods = pantheon::brought(world, &folk.gods);
+        let old = gods.first().map(|g| g.0).or(folk.faith.filter(|&f| f != belief::NO_FAITH).map(|f| pantheon::now(world, f)));
         let faith = match old.filter(|_| world.offmap_rng.gen_bool(0.5)) {
             Some(f) => f,
             None => {
                 let new = belief::found(world, id, customs, old);
                 levant::take_cult(world, new, folk.language.family, &customs, folk.cult, None);
+                pantheon::begins(world, new, pantheon::Origin::Old, id);
                 new
             }
         };
         world.tribes[a].faith = faith;
         for m in world.tribes[a].members.clone() {
             if world.sim(m).bond.is_none() {
-                world.sim_mut(m).faith = faith;
+                pantheon::bring_up(world, m, &gods);
+                pantheon::follow(world, m, faith);
             }
         }
+        world.tribes[a].gods = pantheon::gods_among(world, &world.tribes[a].members);
     }
     let name = world.name_tribe(&folk.language);
     world.tribes[a].name = name;
@@ -1528,12 +1537,13 @@ fn itch(world: &World, t: usize, id: SimId, crowded: f32, beaten: bool) -> (f32,
     let (s, tribe) = (world.sim(id), &world.tribes[t]);
     let feud = s.grudges.iter().filter(|g| g.feud.is_some()).map(|g| g.weight).fold(0.0, f32::max);
     let dues = (s.taken + s.patron_taken).max(0.0);
-    let apart = world.cfg.belief && s.faith != tribe.faith && tribe.outcast.is_none();
+    let apart = if world.cfg.belief && tribe.outcast.is_none() { 1.0 - pantheon::among(s, tribe) } else { 0.0 };
     let all = [
         (s.starvation.clamp(0.0, 1.0), Why::Famine),
         (0.8 * (crowded - 1.0).clamp(0.0, 1.0), Why::Crowding),
         (1.5 * dues, Why::Dues),
-        (if apart { s.grievance } else { 0.0 }, Why::Faith),
+        // Those who only share some of their gods with those around them have less of a reason.
+        (if apart >= 0.5 { s.grievance * apart } else { 0.0 }, Why::Faith),
         (if beaten { 0.3 + 0.5 * s.grievance } else { 0.0 }, Why::Defeat),
         (0.6 * feud, Why::Feud),
         (if tribe.outcast.is_some() { 0.6 } else { 0.0 }, Why::Exile),
@@ -1610,7 +1620,7 @@ fn set_sail(world: &mut World, t: usize, cell: usize, who: &[SimId], fed_up: &[(
     let wants: Vec<Customs> = group.iter().map(|&m| world.sim(m)).filter(|s| s.is_adult()).map(|s| culture::preference(s, None)).collect();
     let customs = std::array::from_fn(|k| wants.iter().map(|w| w[k]).sum::<f32>() / wants.len().max(1) as f32);
     let lost = world.offmap_rng.gen_bool(LOST[sail.is_some() as usize]);
-    let gone = Voyagers { from, month: world.month, heads: group.len() as u32, why, lost, returned: None, language: world.tribes[t].language.clone(), customs, faith: world.sim(head).faith, ancestry, genomes, knows };
+    let gone = Voyagers { from, month: world.month, heads: group.len() as u32, why, lost, returned: None, language: world.tribes[t].language.clone(), customs, faith: world.sim(head).faith, gods: pantheon::gods_among(world, &group), ancestry, genomes, knows };
     if let Some(s) = sail {
         world.ships.remove(s);
     }
@@ -1668,6 +1678,7 @@ fn come_back(world: &mut World, v: &Voyagers) {
         language: v.language.drift_with(0.0, &mut world.offmap_rng),
         customs,
         faith: Some(v.faith),
+        gods: v.gods.clone(),
         cult: None,
         ancestry: v.ancestry,
         genomes: v.genomes.clone(),
@@ -1736,10 +1747,13 @@ fn home_again(world: &mut World, folk: Folk, party: usize, port: Option<(usize, 
         return;
     };
     let id = world.tribes[t].id;
+    let gods = pantheon::brought(world, &v.gods);
     for m in world.tribes[a].members.clone() {
-        let faith = v.faith;
+        let faith = gods.first().map_or_else(|| pantheon::now(world, v.faith), |g| g.0);
+        pantheon::bring_up(world, m, &gods);
+        pantheon::follow(world, m, faith);
         let s = world.sim_mut(m);
-        (s.camp, s.tribe, s.faith) = (at, id, faith);
+        (s.camp, s.tribe) = (at, id);
     }
     intertribal::move_in(world, a, t, sponsor);
     world.tribes.remove(a);
@@ -1864,7 +1878,7 @@ pub(crate) mod tests {
 
     fn sea_peoples(w: &mut World) -> Folk {
         let language = w.offmap.realms[0].language.clone();
-        Folk { called: "strangers".into(), language, customs: [0.8; culture::COUNT], faith: None, cult: None, ancestry: [0.0; MAX_FOUNDING_TRIBES], genomes: Vec::new(), knows: 0, parent: None }
+        Folk { called: "strangers".into(), language, customs: [0.8; culture::COUNT], faith: None, gods: Vec::new(), cult: None, ancestry: [0.0; MAX_FOUNDING_TRIBES], genomes: Vec::new(), knows: 0, parent: None }
     }
 
     /// Everyone is where they should be: in one tribe if they live, and tribes hold what the land says they do.

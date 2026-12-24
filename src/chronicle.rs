@@ -6,6 +6,7 @@
 //! same `data`; here a finished history is written into it instead of a world to
 //! run. The page is a single file and needs nothing else.
 
+use crate::pantheon;
 use crate::sim::{DeathCause, SimId};
 use crate::violence::FeudEnd;
 use crate::world::{ChronicleKind, Ending, World};
@@ -125,7 +126,8 @@ fn named(world: &World, s: &str) -> String {
 }
 
 /// Everything the page tells of a history so far. Peoples have those living in them now, events the
-/// battle as `[aim, from, at, against, won]` where it is known, and lives the parcel they camp on.
+/// battle as `[aim, from, at, against, won]` where it is known, and lives the parcel they camp on and, where people have many gods,
+/// theirs as `[faith, share]`, the first before the others.
 pub(crate) fn data(world: &World) -> String {
     let mut living = std::collections::HashMap::new();
     for s in world.population() {
@@ -239,7 +241,7 @@ pub(crate) fn data(world: &World) -> String {
         let born = end as i64 - s.age as i64 + crate::sim::ages::BIRTH as i64;
         let kids = s.children.iter().filter(|c| cast.contains(c) && world.sim(**c).is_born());
         format!(
-            "[{id},{},{},{born},{},{},{},{},{},{},{},{},{}]",
+            "[{id},{},{},{born},{},{},{},{},{},{},{},{},{}{}]",
             text(&s.name),
             s.is_female() as u8,
             or_null((!s.alive).then_some(s.died)),
@@ -250,12 +252,13 @@ pub(crate) fn data(world: &World) -> String {
             s.kills,
             raised(id),
             list(kids, |c| c.to_string()),
-            or_null((s.alive && s.camp < world.land.len()).then_some(s.camp))
+            or_null((s.alive && s.camp < world.land.len()).then_some(s.camp)),
+            if pantheon::on(world) { format!(",{}", pantheon::shares_shown(pantheon::gods(s))) } else { String::new() }
         )
     });
 
     format!(
-        "{{\"seed\":{},\"months\":{},\"alive\":{},\"side\":{},{}\"fertility\":{},\"kinds\":{},\"tribes\":{tribes},\"borders\":{borders},\"events\":{events},\"feuds\":{feuds},\"reigns\":{reigns},\"lives\":{lives}}}",
+        "{{\"seed\":{},\"months\":{},\"alive\":{},\"side\":{},{}\"fertility\":{},\"kinds\":{},\"tribes\":{tribes},\"borders\":{borders},\"events\":{events},\"feuds\":{feuds},\"reigns\":{reigns},\"lives\":{lives}{}}}",
         world.seed,
         world.month,
         world.population().count(),
@@ -263,6 +266,7 @@ pub(crate) fn data(world: &World) -> String {
         geography(world),
         list(world.land.fertility.iter(), |f| format!("{f:.2}")),
         list(KINDS, |k| text(k.name())),
+        pantheon::shown(world),
     )
 }
 

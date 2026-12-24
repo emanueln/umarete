@@ -44,6 +44,7 @@ use crate::land::{self, NO_OWNER};
 use crate::names::{self, FAMILY_COUNT};
 use crate::nobility::{self, NobleHouse};
 use crate::offmap;
+use crate::pantheon;
 use crate::publicworks;
 use crate::patronage;
 use crate::ventures;
@@ -195,7 +196,12 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let tongue = if world.cfg.tongues { names::family_name_of(world.cfg.levant, t.language.family) } else { "" };
     let tongues = minority_tongues(world, t.language.family, &people);
     // And what its cult is called, where the island has the old cults.
-    let cult = faith.and_then(|f| levant::cult_name(world, f)).map_or_else(String::new, |c| format!("\"cult\":{},", text(&c)));
+    let named = |f: u32| levant::cult_name(world, f).map(|c| if pantheon::on(world) { pantheon::name(world, f) } else { c });
+    let mut cult = faith.and_then(named).map_or_else(String::new, |c| format!("\"cult\":{},", text(&c)));
+    // All its gods, as `[faith, share]`, the most worshipped first.
+    if pantheon::on(world) {
+        cult += &format!("\"gods\":{},", pantheon::shares_shown(pantheon::of_people(t)));
+    }
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     format!(
         "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines}{staff},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"faith\":{},{cult}\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"scrolls\":{},\"peace\":{},\"counted\":{},\"war\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1}{}{},{}\"resources\":{}}}",
@@ -672,7 +678,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         war_bands(world),
         guild_list(world),
         prices(world),
-        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world),
+        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world) + &pantheon::shown(world),
         roads(world),
         routes(world),
         markets(world),

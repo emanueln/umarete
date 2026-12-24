@@ -31,6 +31,7 @@ use crate::camp::NO_CAMP;
 use crate::culture;
 use crate::genes::Trait;
 use crate::interest;
+use crate::pantheon;
 use crate::sim::{Sim, SimId};
 use crate::social;
 use crate::specialists;
@@ -343,13 +344,12 @@ pub(crate) fn on_the_road(world: &mut World, carriers: &[SimId], host: SimId) {
     for &c in carriers {
         let (s, h) = (world.sim(c), world.sim(host));
         let faith = s.faith;
-        if !s.alive || faith == h.faith || !book(world, faith) {
+        if !s.alive || pantheon::share(h, faith) >= 0.5 || !book(world, faith) {
             continue;
         }
-        let chance = ON_THE_ROAD * s.norms[culture::FAITH] * held_fast(world, h) * (1.5 - h.t(Trait::Tradition) / 100.0);
+        let chance = ON_THE_ROAD * s.norms[culture::FAITH] * held_fast(world, h) * (1.5 - h.t(Trait::Tradition) / 100.0) * pantheon::kept_to(world, h);
         if world.letters_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
-            world.sim_mut(host).faith = faith;
-            world.stats.letters.on_the_road += 1;
+            world.stats.letters.on_the_road += pantheon::turn(world, host, faith, pantheon::Cause::Trade) as u32;
             return;
         }
     }

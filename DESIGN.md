@@ -1436,7 +1436,10 @@ back for every nine lost.
 
 ## Belief
 
-Everyone holds a **faith**. Each founding tribe starts with one of its own, and
+Everyone holds a **faith**, and may worship other gods beside it, each with a share of
+their devotion (see Many gods). What follows is how it goes for those with one god, who are
+everybody with `--no-many-gods`; where people have several, what depends on their faith
+depends on shares. Each founding tribe starts with a faith of its own, and
 children take their parents'. If the parents differ, the more devout and higher
 in rank is the likelier to win. How devout people are, and how strictly they keep
 what is forbidden, are two more customs, **faith** and **taboo**, each 0 to 1,
@@ -1590,7 +1593,123 @@ A shared faith also brings people to take up their tribe's tongue sooner and
 softens foreign rule, and a different one does the opposite (see Tongues).
 
 Everything here draws from its own random stream (`World::belief_rng`).
-`--no-belief` turns all of this off.
+`--no-belief` turns all of this off, and Many gods with it.
+
+## Many gods
+
+`Sim::faith` is the god someone holds first. Beside it they may have up to three `others`,
+each with a share of their devotion. The first has what is left, so shares always come to
+one. The code is in `src/pantheon.rs`. Two questions carry it all: the **share** someone
+has in a god, and how far the gods of two people or two peoples **overlap**, the sum of the
+smaller shares. A people's gods are the mean shares of its grown-ups, and one with 0.15 or
+more is *theirs*.
+
+**Taking up a god.** Whoever comes round to one by any of the ways under Belief (a patron, a
+ruler, a priest, a neighbour, force) no longer gives up their own for it. They give it a share of 0.2,
+and a further 0.2 of the rest each time. So do those who are married to someone who holds it (at a base rate of
+0.6% a month, up to about 1.35% for those most open to it), who trade with one (2% a deal, up to about 4.5%), or who went to see its temple; now and then
+someone goes along with pilgrims to a god they never worshipped. All are likelier for people who
+care little for tradition, among peoples who care for gods, and if the god teaches
+what they think already. A god under a share of 0.06 is dropped, as is the least of more than
+four, and one with 1.1 times the share of the first becomes the first. A priest keeps
+0.6 for the god they serve. A child gets the gods of both parents, by the say each has, and keeps those
+of a parent who dies.
+
+**Prayer.** In a drought, in sickness, in the last three months before a birth, and before a
+battle people ask a god for help, the devout oftenest, and offer up to a month's food, half of it to a priest of
+that god who lives among them. They ask one of their own, or one they have heard of
+from their people or whoever they are married to. When the trouble is over
+they thank whoever they asked last, whether or not it did anything: it gains 0.2 for rain, 0.1 for a
+birth and 0.12 for the rest. If a drought goes on for a year, or a birth or battle ends badly, that god loses 0.4
+of its share and in a drought they ask another, those of friendly neighbours too. Nothing says that a god helps:
+the sick mostly get well and droughts end.
+
+A god is asked up to nine times as often for what it is **known for**. Each starts out known for one of
+the four (Baal and Teshub for rain, Reshef for sickness, Hathor for births, Santa for war; others by chance), and
+the thanks it gets, a twentieth forgotten each year, may make it known for something else.
+
+**Care.** Each month a god's share comes 0.6% nearer to its part in all that keeps someone at
+worship: habit, whoever they are married to, fresh rites, a priest, and a temple or monument where
+they live. More of it counts for less (to the power of 0.75). So the god with the priest leads, a small
+one lives on in houses that keep to it, and one whom nobody serves fades. That power is an assumption about how one person
+feels, that care for a god sates, and not something measured: without it whoever has the priest and the temple crowds out all others. Every god with 0.05 of a people has
+its feasts: which one a rite is for goes by the root of its share, 1.5 times that for the ruler's.
+
+**What goes by share**: gifts at rites, tithes to a temple, work on a monument, gifts of
+patrons (to each god in turn), pilgrimage, the pull of what a god teaches, and relief from grievance. A taboo is not kept
+at all under a share of 0.3 and fully from 0.7. Monuments, groves and priests of
+any god that is theirs are looked after and heard.
+
+**What goes by overlap**: resentment of a ruler's god, whom people marry, mercy to captives, peace
+between peoples, the warmth between neighbours, taking up a tongue and rising against a foreign
+chief. A holy war needs an overlap below a half. A ruler
+minds people who share less than half with them, but one with many gods only a fifth as often as
+one of a jealous faith.
+
+**One god under two names.** Once a year the world looks at each two gods whom the same people worship: at least 6 of
+them, and 15% of the smaller cult. They come nearer to being one by up to 0.08 a year, times the
+part of the smaller cult that holds both, how alike their teachings are (nothing from a mean gap of 0.45), how far they are asked for the same things, and how well
+their peoples get on. Two faiths of a god of one name go twice as fast, whatever they are asked for. They drift apart by 0.01 a year, and faster between enemies; and by
+up to 0.03 more as far as both are worshipped where they have a priest, a monument or a temple of their own, whose people live by the difference.
+In the worlds measured below a pair came nearer 2,149 times in a year and drifted apart 1,603 times. At 1
+they are one. The more worshipped keeps its number and everything of the other's passes to it:
+followers, priests, temples, monuments, groves, scripture and wrongs remembered. Teachings blend by devotion, the taboo is the one more
+widely kept (devotion times how strict people are), and the peoples warm by 0.2. A faith that broke with another doesn't come nearer to it, or to what that has become
+part of, while anyone lives who went along with the break. The dead and
+the chronicle keep the old number, which leads to the new one (`pantheon::now`), and so do books and exiles over the sea. Those who leave the island take all the gods they have between them along, and their
+children's children come back with them.
+The report calls it by both: "the cult of Reshef, whom the Sakiti call the Ingot God".
+
+**Jealous faiths** allow no other god. A new faith is jealous with a chance of 2% for a founding people, 5% for a band that left, 12% for a prophet, 25%
+for the freed and 10% for outcasts, 25 points more where people were leaned on for their faith in the
+last 20 years, and at least half the time if the one it broke with was. Whoever takes one up gives up all others, which people do a quarter as readily as taking up one
+beside theirs, and leave it as seldom. But they keep an eye on each other: whoever has a patron or spouse of the same jealous faith listens
+only 0.3 times as readily to anyone else, be it a patron, a ruler, a priest, a trader or whoever they are married to. And they help
+each other: a patron or a neighbour with seed who is asked for help says no `1 - devotion` times as often to one of their own faith. Its people resent and are resented
+twice as much, marry out 1.5 times as unwillingly, and their gods never merge.
+
+**Joining a prophet.** Someone about to preach against the old faith (see Reform) first looks at those among their people who broke with it before.
+They go over to one of them with a chance of its `resonance × (1 - dissent from it / dissent from the old faith)`, and those who answer to them may come along as they would to
+a faith of their own. If it doesn't speak for them they found another.
+
+**Measured** on four small worlds (seeds 1 to 4, `--grid 6 --across 32 --capacity 75 --tribes 3 --farming-tribes 2 --years 400 --tech-pace 2`),
+means over the years or counts for each world, with the range:
+
+| | many gods | `--no-many-gods` |
+| --- | --- | --- |
+| gods each | 2.1 (2.0-2.2) | 1 |
+| grown-ups with several | 85% (76-92%) | 0 |
+| overlap within a people | 0.83 | 0.96 |
+| overlap between peoples | 0.69 (0.57-0.79) | 0.73 (0.58-0.83) |
+| faiths someone holds first | 3.1 (2.6-4.1) | 2.1 (1.5-2.5) |
+| mergers | 4 (1-7) | |
+| jealous faiths that arose | 2.3 (0-5) | |
+| most of the grown-ups in jealous faiths at any time | 21% (0-44%) | |
+| married at home to someone of another first god | 9.2% | 2.0% |
+| marriages between peoples | 764 | 1,033 |
+| leaned on for their faith | 45 (2-124) | 34 (5-65) |
+| faiths of prophets | 8 (1-16) | 23 (2-46) |
+| would-be prophets who joined others | 13 (0-39) | |
+| faiths of bands that left | 5.8 (0-10) | 2.8 (0-5) |
+| fights that were holy wars | 12 (1-24) | 19 (7-26) |
+| people | 774 (391-1,182) | 972 (857-1,057) |
+
+Several gods each and mixed marriages stand out from the noise, and fewer prophets nearly so. The rest doesn't, population included: over 8 more seeds of 250 years a mean year had 502 people with many
+gods and 576 without, and the last year 1,182 and 952. All twelve worlds ended with at least two gods, in different proportions among their peoples.
+Together with free prices, ten seeds of 300 years had 753 people with and 877 without, and 721 and 728 in the middle one of the ten.
+
+On an island of the usual size (`--farming-tribes 4 --years 400`, seed 5) nearly all of 26 peoples worshipped the same two gods in the end, each about half. With one god each they all had the same one. Of the 24 mergers there 21 were of a
+breakaway with the god it had left. Few new gods come up once the first ones are shared by all.
+
+A jealous faith held 44% of a world once, 14% to 25% in three more and 4% or less in the other eight, and most were gone by the end. None of the twelve was taken over. It can happen: with 0.02 instead of 0.03 a year
+for what priests and temples do against mergers, one of the first four ended with 80% in jealous faiths. Nothing holds it back, or helps it, but what is told above.
+
+The report has a line `Gods:` and names what a people worships beside its faith. `--csv` adds
+`several_gods`, `gods_each`, `gods_within`, `gods_between`, `gods_taken_up`, `gods_dropped`, `cults_merged`,
+`jealous_faiths`, `jealous_people`, `leaned_on_by_jealous`, `leaned_on_for_jealous` and `leaned_on_by_others`. The live view is given
+`faiths` and each people's `gods` (see The map). It draws from `World::pantheon_rng`.
+`--no-many-gods` turns it off, and worlds are the same as before to the last bit.
+Whoever brings a god from elsewhere, a missionary or a priest from over the sea, comes in by `pantheon::turn`, and a new faith by `pantheon::begins`.
 
 ## Between tribes
 
@@ -2533,7 +2652,8 @@ god half the time ("the reformed cult of Baal") or takes another, and is
 otherwise what the quarrel made of it. Where two would be called alike, the
 people's name tells them apart, then whoever preached it ("the reformed cult of
 Baal that San preached"), and where nobody is known to have, its number. Raiders who settle bring the cult of their land.
-Faiths spread, split and are enforced as before (see Belief).
+Faiths spread, split and are enforced as before (see Belief), people have several, and two cults may
+become one (see Many gods).
 
 Cults and leanings draw from `World::levant_rng` or not at all. `--no-levant`
 gives the peoples of no particular place, the same worlds as before to the last
@@ -2580,12 +2700,12 @@ except the chief and priests. Outcasts in the wild keep theirs. The chance is
 | --- | --- |
 | younger than 25 | 2 |
 | holds the tribe's faith | 1.8 |
-| holds another faith | 0.45 |
+| holds another faith | 0.45, or between the two as far as they share its gods |
 | among their own | `1 - min(2 × share, 0.8)` |
 | a spouse, holder of a concubine or patron speaks the tribe's | 1.6 |
 | a spouse or holder of a concubine speaks their own | 0.5 |
 | bound | 0.4 |
-| holds another faith than a chief who persecutes (see Belief) | 0.5 |
+| holds another faith than a chief who persecutes and minds it (see Belief) | 0.5 |
 
 The share is of adults who speak as they do, in the tribe or in their own network
 if it has at least 4 adults and the share there is higher; a child goes by their
@@ -4685,8 +4805,8 @@ has one begun, the sooner the more ambitious and open-handed they are, and by ha
 The patron puts up to 15% of what they can spare in its **chest** each month, others add gifts (see patronage), and townspeople with free time work for 0.5 food a month out of it, the hungry too. An empty chest stops the
 work. When the patron dies their child takes it up, or anyone who would like the name, or nobody. What stands cracks by 0.25% a month and has to be mended; below half it is no use to anybody. Quakes and waves throw it down.
 
-**Games** draw a fifth of the camps within four steps, neighbouring peoples included. Strangers spend at the tavern, a sickness may go along the benches, and people with old grudges can come to blows. **Pilgrims** come from peoples of the
-same faith up to nine steps away, over the same roads and past the same robbers as traders. Whoever takes a town carries off 70% of its chests and damages works and aqueduct; robbing a temple of another faith isn't forgiven. The devout of a new faith may have an
+**Games** draw a fifth of the camps within four steps, neighbouring peoples included. Strangers spend at the tavern, a sickness may go along the benches, and people with old grudges can come to blows. **Pilgrims** come from peoples who
+worship its god up to nine steps away, over the same roads and past the same robbers as traders. Whoever takes a town carries off 70% of its chests and damages works and aqueduct; robbing a temple of another faith isn't forgiven. The devout of a new faith may have an
 old temple **hallowed** to theirs. A forum speaks for councils and merchants when a people settles how to be ruled, a temple for priests (see Kings, councils), and houses in a town with either or baths let for up to 12% more each.
 
 Measured in six small worlds over 400 years (`--tech-pace 3`): 399 were begun, of which 239 were finished and 144 given up; 97 of them had fallen down again by the end. Hosts gave 825 games before 138 people on
@@ -6233,7 +6353,14 @@ lack anything but `side`, `owner` and `tribes`, which is how the chronicle uses 
   the peoples' colours deepening towards them, seats of rulers and tribute), faiths (a
   wash), tongues (hatching), trade and roads (with markets, bridges and ships) and
   population (a glow, and a dot for every two people). A tribe's `faith` in the view is
-  `[id, who first held it]`. Names show with politics, faiths or tongues.
+  `[id, who first held it]`. With many gods it also has `gods`, all of them as `[[id, share], ...]`, the
+  most worshipped first, and the view has `faiths`, every faith there ever was: `id`, `name` (with other names after mergers), `god` or null, `tribe` (who first
+  held it), `founded` and `merged` (months), `from` (what it broke with), `now` (what it was merged into, in the end), `also` (`[[id, tribe], ...]`, the
+  faiths that went into it and who knows it by that name), `jealous`, `taboo`, `known` (for rain, health, births and wars, in parts of one) and `first_of`
+  (how many hold it first). In the chronicle's data the same `faiths` come at the end, and each of `lives` ends with that person's gods in
+  the same shape as a people's. The page stripes the faiths wash with a second god's colour where its share is a quarter or more, gives each god a colour as
+  it is founded and keeps it, lists a picked people's gods with their shares, marks and history, keys every god shown by how many peoples hold it first, and
+  names the gods of anyone who had several. Names show with politics, faiths or tongues.
 - **Names** go on ribbons on the largest piece of a people's land that is in view, off
   its houses where that can be, and never over each other: one that fits nowhere is left
   out until the map is seen from closer by, the one picked out last of all.
