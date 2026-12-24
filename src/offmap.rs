@@ -115,6 +115,8 @@ const NEARER: f32 = 4.0;
 /// where it had nothing at all.
 const LIKED: f32 = 4.0;
 const SHUNNED: f32 = 0.25;
+/// What is thought of a port nobody has been to, so that it counts for as much as any.
+const NO_WORD: f32 = (1.0 - SHUNNED) / (LIKED - SHUNNED);
 /// The tin that people who work copper take to see what it does, having never had any.
 const A_LITTLE: f32 = 1.0;
 /// Share of what their neighbours are short of that people on the coast buy to sell on.
@@ -611,7 +613,7 @@ fn merchants(world: &mut World, r: usize) {
         let first = world.stats.offmap.stops == 0;
         let (took, worth) = call(world, t, cell, &mut hold, &format!("the {name}"), first);
         (made, sold) = (made + worth, sold + took);
-        let liked = world.offmap.realms[r].ports.entry(cell).or_insert(0.5);
+        let liked = world.offmap.realms[r].ports.entry(cell).or_insert(NO_WORD);
         *liked += WORD * ((worth / GOOD_VOYAGE).min(1.0) - *liked);
         next = if sold < CONTENT && been.len() < STOPS { port_of_call(world, r, &been) } else { None };
         been.extend(next.map(|n| n.0));
@@ -1693,11 +1695,11 @@ pub(crate) fn summary(worlds: &[World]) -> Option<String> {
     let waves = n(&|t| t.waves);
     let waves = if waves > 0.0 { format!(", some of them in {}", some(waves, "great wave", "great waves")) } else { String::new() };
     Some(format!(
-        "Beyond the sea: {:.0} foreign ships called at {:.0} camps, {:.0} of which sold nothing, with {:.0} tin and {:.0} fine things for {:.0} food and {:.0} coin, and paid {:.0} for what they took home; tin was cut off for {:.0} months. Houses made {:.0} voyages there, {:.0} of them wrecked and {:.0} robbed, for a profit of {:.0} coin and {:.0} tin. \
+        "Beyond the sea: {:.0} foreign ships, {:.0} of which sold nothing, called at {:.0} camps with {:.0} tin and {:.0} fine things for {:.0} food and {:.0} coin, and paid {:.0} for what they took home; tin was cut off for {:.0} months. Houses made {:.0} voyages there, {:.0} of them wrecked and {:.0} robbed, for a profit of {:.0} coin and {:.0} tin. \
          Corsairs took {:.0} foreign ships on the way with {:.0} tin on board, came upon {:.0} loads off the coast and took {:.0}, robbed {:.0} in all, killed {:.0} and carried off {:.0}. \
          {} of raiders came with {:.0} people{waves}: {:.0} won, {:.0} were beaten, {:.0} paid to go, {:.0} given land to fight for the island and {:.0} found nobody. They killed {:.0}, lost {:.0}, took {:.0} captives and {:.0} food. {} of {:.0} settled, and {living} live among them now. \
          {} of {:.0} people sailed away{whys}, {:.0} of them never to arrive; the descendants of {:.0} came to trade, of {:.0} to live here and of {:.0} to raid",
-        n(&|t| t.calls), n(&|t| t.stops), n(&|t| t.empty), sum(&|t| t.tin), n(&|t| t.fine), sum(&|t| t.food), sum(&|t| t.coin), sum(&|t| t.bought), n(&|t| t.cut_off),
+        n(&|t| t.calls), n(&|t| t.empty), n(&|t| t.stops), sum(&|t| t.tin), n(&|t| t.fine), sum(&|t| t.food), sum(&|t| t.coin), sum(&|t| t.bought), n(&|t| t.cut_off),
         n(&|t| t.voyages), n(&|t| t.wrecked), n(&|t| t.robbed), sum(&|t| t.profit), sum(&|t| t.fetched),
         n(&|t| t.waylaid), sum(&|t| t.tin_lost), n(&|t| t.chased), n(&|t| t.prizes), sum(&|t| t.plunder), n(&|t| t.slain), n(&|t| t.enslaved),
         some(n(&|t| t.fleets), "fleet", "fleets"), n(&|t| t.raiders), n(&|t| t.won), n(&|t| t.beaten), n(&|t| t.paid_off), n(&|t| t.taken_on), n(&|t| t.nobody),

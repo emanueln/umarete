@@ -32,6 +32,7 @@ use crate::sim::{Sim, SimId};
 use crate::social;
 use crate::specialists;
 use crate::tech::{self, Tech};
+use crate::trade;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 
@@ -253,6 +254,17 @@ pub(crate) fn need_of_all(world: &World, id: SimId) -> f32 {
         fed.sort_unstable();
         fed.dedup();
     }
+    fed.into_iter().map(|f| food::need(world, f)).sum()
+}
+
+/// The same between tribes' months, for someone among these people.
+pub(crate) fn need_among(world: &World, id: SimId, members: &[SimId]) -> f32 {
+    let mut fed = farm::family(world, id);
+    for m in members.iter().copied().filter(|&m| m != id && world.sim(m).alive && world.sim(m).patron.is_some() && trade::keeper(world, m) == id) {
+        fed.extend(farm::family(world, m));
+    }
+    fed.sort_unstable();
+    fed.dedup();
     fed.into_iter().map(|f| food::need(world, f)).sum()
 }
 

@@ -228,14 +228,25 @@ pub fn on(world: &World) -> bool {
 
 /// What someone has beyond what they and theirs live on: food from their store,
 /// and coin where their people take it.
-pub(crate) fn spare(world: &World, id: SimId) -> (f32, f32) {
-    let store = (world.sim(id).store - RESERVE * writing::need_of_all(world, id)).max(0.0);
+fn spare(world: &World, id: SimId) -> (f32, f32) {
+    beyond(world, id, writing::need_of_all(world, id))
+}
+
+/// The same between tribes' months, when all of them are in their places.
+pub(crate) fn spare_at_home(world: &World, id: SimId) -> (f32, f32) {
+    let Some(t) = world.tribe_index(world.sim(id).tribe) else { return spare(world, id) };
+    beyond(world, id, writing::need_among(world, id, &world.tribes[t].members))
+}
+
+/// What is left with so much eaten each month.
+fn beyond(world: &World, id: SimId, need: f32) -> (f32, f32) {
+    let store = (world.sim(id).store - RESERVE * need).max(0.0);
     let coin = guilds::purse(world, id);
     let coin = if coin > 0.0 { coin / coin::price(world, id) } else { 0.0 };
     (store, coin)
 }
 
-pub(crate) fn means(world: &World, id: SimId) -> f32 {
+fn means(world: &World, id: SimId) -> f32 {
     let (food, coin) = spare(world, id);
     food + coin
 }
@@ -376,8 +387,13 @@ fn feasts(world: &mut World, t: usize) {
 
 /// Pay for the fare: from the host's own store, and what that doesn't cover
 /// bought with coin from whoever at their camp has most put by.
-pub(crate) fn provide(world: &mut World, t: usize, host: SimId, fare: f32) -> (f32, f32) {
+fn provide(world: &mut World, t: usize, host: SimId, fare: f32) -> (f32, f32) {
     let (own, _) = spare(world, host);
+    provide_from(world, t, host, own, fare)
+}
+
+/// The same with so much of their `own` to give.
+pub(crate) fn provide_from(world: &mut World, t: usize, host: SimId, own: f32, fare: f32) -> (f32, f32) {
     let from_store = own.min(fare);
     world.sim_mut(host).store -= from_store;
     let short = fare - from_store;

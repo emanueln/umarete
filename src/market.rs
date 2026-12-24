@@ -164,10 +164,11 @@ pub(crate) fn move_prices(world: &mut World, camps: &[(usize, [bool; WARES], [bo
     let mut rates = BTreeMap::new();
     for (m, t) in tallies {
         let mut now = world.rates.get(&m).copied().unwrap_or([1.0; WARES]);
-        let moves = MOVES * publicworks::levels(world, m);
+        let sooner = publicworks::levels(world, m);
+        let (moves, forgets) = (MOVES * sooner, FORGETS * sooner);
         for (rate, (has, wants)) in now.iter_mut().zip(t).zip(seen).filter(|x| x.1).map(|x| x.0) {
             let pull = (wants - has) / (wants + has).max(1.0);
-            *rate = (*rate + FORGETS * (1.0 - *rate)) * (1.0 + moves * pull);
+            *rate = (*rate + forgets * (1.0 - *rate)) * (1.0 + moves * pull);
             *rate = rate.clamp(LEAST, MOST);
         }
         rates.insert(m, now);

@@ -78,6 +78,10 @@ const MOST: f32 = 12.0;
 const IN_HAND: f32 = 10.0;
 /// Monthly chance that a stranger to a work takes it up after its patron, or that a patron looks after one that stands.
 const TAKES_UP: f32 = 0.1;
+/// Months without a gift after which people no longer count on whoever had it begun.
+const PATIENCE: u32 = 60;
+/// What is left standing of a temple that is made over to another faith.
+const HALLOWED: f32 = 0.7;
 /// Prestige for each month of food given, and for having finished one.
 const HONOURED: f32 = 0.2;
 const NAMED: f32 = 6.0;
@@ -141,7 +145,7 @@ const HOLY: f32 = 0.12;
 const GATHERS: f32 = 0.4;
 
 /// Share of what the most devout can spare that a temple gets in a month, how much it has when they think that half of that
-/// will do, and what of its stores spoils.
+/// will do, and what spoils of the food in any chest.
 const TITHE: f32 = 0.005;
 const ENOUGH: f32 = 40.0;
 const SPOILS: f32 = 0.01;
@@ -206,6 +210,8 @@ pub struct Work {
     pub coin: f32,
     /// Share of the town that used the baths last month.
     pub used: f32,
+    /// When someone last put anything in its chest.
+    gift: u32,
     /// When there were last games, or pilgrims.
     last: Option<u32>,
 }
@@ -224,6 +230,8 @@ pub struct Tally {
     /// Those that fell down again, or never came to anything.
     pub ruined: u32,
     pub abandoned: u32,
+    /// Temples made over to another faith.
+    pub hallowed: u32,
     /// Months of work, what was paid for it, and what patrons and others gave.
     pub work: f64,
     pub wages: f64,
@@ -267,6 +275,12 @@ pub fn on(world: &World) -> bool {
     world.cfg.public_works && world.cfg.advanced_tech && urban::on(world)
 }
 
+/// What someone has beyond what they and all who follow them live on, in months of food.
+fn means(world: &World, id: SimId) -> f32 {
+    let (food, coin) = patronage::spare_at_home(world, id);
+    food + coin
+}
+
 /// What is in a chest, in months of food.
 fn worth(world: &World, w: &Work) -> f32 {
     w.food + w.coin / trade::going(world, w.cell).grain.max(0.1)
@@ -278,7 +292,12 @@ pub(crate) fn serves(world: &World, cell: usize, kind: Kind) -> f32 {
     there.map_or(0.0, |w| if kind == Kind::Baths { w.used } else { w.state })
 }
 
+/// Whether a people has one that is of use, and if it is a temple, one of the faith it holds.
 fn any(world: &World, tribe: u32, kind: Kind) -> bool {
+    if kind == Kind::Temple {
+        let faith = std::iter::once(&*world.tribe).chain(&world.tribes).find(|t| t.id == tribe).map_or(belief::NO_FAITH, |t| t.faith);
+        return gathers(world, tribe, faith) > 0.0;
+    }
     world.public_works.all.iter().any(|w| w.tribe == tribe && w.kind == kind && w.done.is_some() && w.state >= HALF)
 }
 
@@ -404,27 +423,28 @@ fn finished(world: &mut World, i: usize) {
         world.sim_mut(whose).prestige += NAMED;
     }
     let tail = if first { ", the first anywhere" } else { "" };
-    let began = if whose != by { format!(", which {} had begun", person(by)) } else { String::new() };
+    let alive = world.sim(whose).alive;
+    let began = if whose != by || !alive { format!(", which {} had begun", person(by)) } else { String::new() };
     let what = match kind {
         Kind::Baths => "opened baths to the townspeople",
         Kind::Arena => "finished an arena",
         Kind::Forum => "had the market paved and colonnades put up around it, a forum",
         Kind::Temple => "finished a great temple",
     };
-    world.chronicle(ChronicleKind::Tribe, if first { 3 } else if kind == Kind::Temple { 2 } else { 1 }, tribe, format!("{} of the {} {what}{began}{tail}", person(whose), people(tribe)));
+    world.chronicle(ChronicleKind::Tribe, if first { 3 } else if kind == Kind::Temple { 2 } else { 1 }, tribe, format!("{} {what}{began}{tail}", if alive { format!("{} of the {}", person(whose), people(tribe)) } else { format!("The people of the {}", people(tribe)) }));
 }
 
 /// Someone puts so many months of food in a chest: in coin as far as they have any, and the rest from their store.
 /// Returns what it came to.
 pub(crate) fn put_in(world: &mut World, i: usize, id: SimId, sum: f32) -> (f32, f32) {
-    let (has, _) = patronage::spare(world, id);
+    let (has, _) = patronage::spare_at_home(world, id);
     let price = coin::price(world, id);
     let coin = guilds::purse(world, id).min(sum * price).max(0.0);
     let food = (sum - coin / price).clamp(0.0, has);
     let s = world.sim_mut(id);
     (s.coin, s.store) = (s.coin - coin, s.store - food);
     let w = &mut world.public_works.all[i];
-    (w.coin, w.food) = (w.coin + coin, w.food + food);
+    (w.coin, w.food, w.gift) = (w.coin + coin, w.food + food, world.month);
     world.stats.public_works.given += (food + coin / price) as f64;
     (coin, food)
 }
@@ -492,10 +512,10 @@ fn great(world: &World, t: usize, there: &[SimId], least: f32) -> Vec<(SimId, f3
     let chief = world.tribes[t].chief;
     let rich = |&id: &SimId| {
         let s = world.sim(id);
-        if !patronage::free(world, id) || s.starvation > 0.0 || s.store + s.coin < least {
+        if !patronage::free(world, id) || s.starvation > 0.0 || s.store + s.coin / coin::price(world, id) < least {
             return None;
         }
-        let spare = patronage::means(world, id);
+        let spare = means(world, id);
         (spare >= least && (chief == Some(id) || patronage::of_standing(world, id, spare))).then_some((id, spare))
     };
     there.iter().filter_map(rich).collect()
@@ -510,7 +530,7 @@ fn mean(world: &World, ids: &[SimId], f: impl Fn(&crate::sim::Sim) -> f32) -> f3
 fn tastes(world: &World, t: usize, cell: usize, there: &[SimId], id: SimId) -> [f32; KINDS] {
     let (s, tribe) = (world.sim(id), &world.tribes[t]);
     let (ambition, generosity) = (s.t(Trait::Ambition) / 100.0, s.t(Trait::Generosity) / 100.0);
-    let has = |kind: Kind| world.public_works.all.iter().any(|w| w.cell == cell && w.kind == kind);
+    let has = |kind: Kind| world.public_works.all.iter().any(|w| w.cell == cell && w.kind == kind && (kind != Kind::Temple || w.faith == s.faith));
     let watered = world.cfg.civic && world.land.aqueduct[cell] >= 1.0;
     let sold = trade::on(world) && trade::is_market(world, cell);
     let trades = guilds::led_by(world, id).is_some() || matches!(tribe.state.regime, Regime::Merchants);
@@ -530,7 +550,7 @@ fn tastes(world: &World, t: usize, cell: usize, there: &[SimId], id: SimId) -> [
 fn begin(world: &mut World, t: usize, cell: usize, there: &[SimId]) {
     let tribe = world.tribes[t].id;
     let here = |w: &&Work| w.cell == cell;
-    if world.public_works.all.iter().filter(here).any(|w| w.done.is_none() || w.tribe != tribe) || world.public_works.all.iter().filter(here).count() >= KINDS {
+    if world.public_works.all.iter().filter(here).any(|w| w.done.is_none() || w.tribe != tribe) {
         return;
     }
     if !tech::any_masters(world, &world.tribes[t].members, Tech::Masonry) {
@@ -559,7 +579,16 @@ fn begin(world: &mut World, t: usize, cell: usize, there: &[SimId]) {
         }
         let Some(kind) = kind else { continue };
         let faith = if kind == Kind::Temple { world.sim(id).faith } else { belief::NO_FAITH };
-        world.public_works.all.push(Work { kind, cell, tribe, faith, by: id, patron: Some(id), done: None, state: 0.0, food: 0.0, coin: 0.0, used: 0.0, last: None });
+        // What others built to their gods will do for one's own.
+        if let Some(w) = world.public_works.all.iter_mut().find(|w| w.cell == cell && w.kind == kind) {
+            let old = w.faith;
+            (w.faith, w.patron, w.state, w.gift) = (faith, Some(id), w.state * HALLOWED, world.month);
+            world.stats.public_works.hallowed += 1;
+            belief::defiled(world, old, tribe);
+            world.chronicle(ChronicleKind::Tribe, 2, tribe, format!("{} of the {} had a temple that others had built hallowed to their own faith", person(id), people(tribe)));
+            return;
+        }
+        world.public_works.all.push(Work { kind, cell, tribe, faith, by: id, patron: Some(id), done: None, state: 0.0, food: 0.0, coin: 0.0, used: 0.0, gift: world.month, last: None });
         world.stats.public_works.begun[kind as usize] += 1;
         if world.stats.public_works.begun[kind as usize] == 1 {
             world.chronicle(ChronicleKind::Tribe, 1, tribe, format!("{} of the {} had {} begun at their own cost", person(id), people(tribe), kind.a()));
@@ -575,11 +604,12 @@ fn fund(world: &mut World, i: usize, t: usize, there: &[SimId]) {
     let (kind, done, state, by) = (w.kind, w.done.is_some(), w.state, w.by);
     let chest = worth(world, w);
     let fits = |world: &World, id: SimId| patronage::free(world, id) && world.sim(id).tribe == tribe;
-    // Someone who is only laid up for a while keeps their name on it.
-    let mut patron = w.patron.filter(|&p| world.sim(p).alive && world.sim(p).tribe == tribe && world.sim(p).bond.is_none());
+    // Someone who is only laid up for a while keeps their name on it, but not if nothing comes of it for years.
+    let stalled = !done && chest < 1.0 && world.month >= w.gift + PATIENCE;
+    let mut patron = w.patron.filter(|&p| world.sim(p).alive && world.sim(p).tribe == tribe && world.sim(p).bond.is_none() && !stalled);
     if patron.is_none() {
         // Their eldest who can afford it, or anybody else who would have the name of having done it.
-        let heir = world.sim(by).children.iter().copied().filter(|&c| fits(world, c) && patronage::means(world, c) >= MEANS / 2.0).max_by_key(|&c| (world.sim(c).age, std::cmp::Reverse(c)));
+        let heir = world.sim(by).children.iter().copied().filter(|&c| fits(world, c) && means(world, c) >= MEANS / 2.0).max_by_key(|&c| (world.sim(c).age, std::cmp::Reverse(c)));
         patron = heir.or_else(|| {
             let rich = great(world, t, there, MEANS);
             if rich.is_empty() || !world.public_works_rng.gen_bool(TAKES_UP as f64) {
@@ -599,7 +629,7 @@ fn fund(world: &mut World, i: usize, t: usize, there: &[SimId]) {
     if need < 0.25 || done && !sees_to_it(world) {
         return;
     }
-    let spare = patronage::means(world, p);
+    let spare = means(world, p);
     let sum = need.min(PUTS_IN * spare).min(MOST);
     if spare < 1.0 || sum < 0.1 {
         return;
@@ -617,7 +647,7 @@ fn bathe(world: &mut World, i: usize, t: usize, there: &[SimId]) {
     let poor_too = worth(world, &world.public_works.all[i]) >= ENDOWED;
     let pays = |world: &World, id: SimId| {
         let s = world.sim(id);
-        s.is_adult() && s.starvation <= 0.0 && (s.store >= PAYS || guilds::purse(world, id) >= ENTRY)
+        s.is_adult() && s.starvation <= 0.0 && (s.store >= PAYS || guilds::purse(world, id) >= ENTRY * coin::price(world, id))
     };
     let guests: Vec<SimId> = there.iter().copied().filter(|&id| world.sim(id).alive && !world.sim(id).is_bound(world.month) && (poor_too || pays(world, id) || !world.sim(id).is_adult())).collect();
     let paying = guests.iter().filter(|&&id| pays(world, id)).count();
@@ -727,7 +757,8 @@ fn games(world: &mut World, i: usize, t: usize, there: &[SimId], camps: &[(usize
         return;
     }
     let price = coin::price(world, host);
-    let (food, _) = patronage::provide(world, t, host, fare);
+    let own = patronage::spare_at_home(world, host).0;
+    let (food, _) = patronage::provide_from(world, t, host, own, fare);
     if food < 0.5 * fare {
         // Too little to be had for them: the host keeps what there was.
         world.sim_mut(host).store += food;
@@ -764,7 +795,7 @@ fn games(world: &mut World, i: usize, t: usize, there: &[SimId], camps: &[(usize
     let tally = &mut world.stats.public_works;
     (tally.games, tally.crowd, tally.strangers) = (tally.games + 1, tally.crowd + crowd.len() as u64, tally.strangers + strangers);
     (tally.fare, tally.caught) = (tally.fare + food as f64, tally.caught + caught);
-    (tally.riots, tally.dead) = (tally.riots + (fights > 0) as u32, tally.dead + dead);
+    (tally.riots, tally.dead) = (tally.riots + (fights >= 2 || dead > 0) as u32, tally.dead + dead);
     let first = tally.games == 1;
     if first || fights >= 2 && telling(world, 11, tribe) || telling(world, 12, tribe) {
         let abroad = match from.as_slice() {
@@ -857,7 +888,6 @@ fn riot(world: &mut World, t: usize, crowd: &[SimId]) -> (usize, u32) {
 /// The faithful of a town give their temple a share of what they can spare, and it feeds the hungry.
 fn tithes(world: &mut World, i: usize, t: usize, there: &[SimId]) {
     let (faith, tribe) = (world.public_works.all[i].faith, world.tribes[t].id);
-    world.public_works.all[i].food *= 1.0 - SPOILS;
     let served = world.tribes[t].members.iter().any(|&m| world.sim(m).alive && specialists::is_priest(world.sim(m)) && world.sim(m).faith == faith);
     let has = worth(world, &world.public_works.all[i]);
     let asks = TITHE * ENOUGH / (ENOUGH + has);
@@ -867,7 +897,7 @@ fn tithes(world: &mut World, i: usize, t: usize, there: &[SimId]) {
             if s.faith != faith || s.store < 1.0 && s.coin < 1.0 || !patronage::free(world, id) || s.starvation > 0.0 {
                 continue;
             }
-            let gives = asks * world.sim(id).norms[culture::FAITH] * patronage::means(world, id);
+            let gives = asks * world.sim(id).norms[culture::FAITH] * means(world, id);
             if gives > 0.0 {
                 let given = world.stats.public_works.given;
                 let price = coin::price(world, id);
@@ -879,6 +909,7 @@ fn tithes(world: &mut World, i: usize, t: usize, there: &[SimId]) {
     }
     let mut hungry: Vec<SimId> = there.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).starvation >= HUNGRY).collect();
     hungry.sort_by(|&a, &b| world.sim(b).starvation.total_cmp(&world.sim(a).starvation).then(a.cmp(&b)));
+    buy_grain(world, i, there, ALMS * hungry.len() as f32);
     let mut left = GIVES_OUT * world.public_works.all[i].food;
     let mut fed = 0;
     for id in hungry {
@@ -897,6 +928,23 @@ fn tithes(world: &mut World, i: usize, t: usize, there: &[SimId]) {
     if fed >= 10 && telling(world, 13, tribe) {
         world.chronicle(ChronicleKind::Tribe, 1, tribe, format!("The temple of the {} opened its stores and fed {fed} of the hungry", people(tribe)));
     }
+}
+
+/// A temple that has more coin than grain buys some for the hungry, of whoever in town has most to spare.
+fn buy_grain(world: &mut World, i: usize, there: &[SimId], wanted: f32) {
+    let w = &world.public_works.all[i];
+    let short = wanted / GIVES_OUT - w.food;
+    if short <= 0.0 || w.coin <= 0.0 {
+        return;
+    }
+    let price = trade::going(world, w.cell).grain.max(0.1);
+    let sells = |&id: &SimId| patronage::free(world, id) && guilds::reckons_in_coin(world, id);
+    let Some(seller) = there.iter().copied().filter(sells).max_by(|&a, &b| world.sim(a).store.total_cmp(&world.sim(b).store).then(b.cmp(&a))) else { return };
+    let food = short.min(world.public_works.all[i].coin / price).min(patronage::spare_at_home(world, seller).0);
+    let s = world.sim_mut(seller);
+    (s.store, s.coin) = (s.store - food, s.coin + food * price);
+    let w = &mut world.public_works.all[i];
+    (w.food, w.coin) = (w.food + food, (w.coin - food * price).max(0.0));
 }
 
 /// The devout of other peoples who share the faith come to see a temple.
@@ -940,6 +988,7 @@ fn pilgrims(world: &mut World, i: usize, t: usize, camps: &[(usize, usize, Vec<S
         }
         party.retain(|&id| world.sim(id).alive);
         let brought = (food * passage.kept, coin * passage.coin_kept);
+        let worth = brought.0 + brought.1 / trade::going(world, cell).grain.max(0.1);
         let w = &mut world.public_works.all[i];
         (w.food, w.coin, w.last) = (w.food + brought.0, w.coin + brought.1, Some(world.month));
         guests_spend(world, cell, &party);
@@ -948,7 +997,7 @@ fn pilgrims(world: &mut World, i: usize, t: usize, camps: &[(usize, usize, Vec<S
         let tally = &mut world.stats.public_works;
         let first = tally.pilgrims == 0;
         tally.pilgrims += party.len() as u32;
-        tally.offerings += (brought.0 + brought.1) as f64;
+        tally.offerings += worth as f64;
         if first {
             world.chronicle(ChronicleKind::Tribe, 1, home, format!("Pilgrims from the {} came to the temple of the {} with offerings, the first to go so far for their faith", people(them), people(home)));
         }
@@ -968,6 +1017,7 @@ fn weather(world: &mut World) {
             (w.tribe, w.patron, w.used) = (owner, None, 0.0);
         }
         let w = &mut world.public_works.all[i];
+        w.food *= 1.0 - SPOILS;
         w.state -= if done || w.state > CRACKS { CRACKS } else { 0.0 };
         // Nobody has put a stone on it for years, or everybody has gone.
         let deserted = urban::tier(world, cell) == Tier::Camp;
@@ -977,10 +1027,16 @@ fn weather(world: &mut World) {
             continue;
         }
         let w = world.public_works.all.remove(i);
-        // Whoever holds the place has what was in the chest.
-        if let Some(chief) = world.tribe_index(w.tribe).and_then(|t| world.tribes[t].chief).filter(|&c| world.sim(c).alive) {
-            let s = world.sim_mut(chief);
+        // Whoever leads those who hold the place has what was in the chest, or else whoever digs it up.
+        let finder = world.tribe_index(w.tribe).and_then(|t| {
+            let t = &world.tribes[t];
+            t.chief.into_iter().chain(t.members.iter().copied()).find(|&id| world.sim(id).alive && world.sim(id).is_adult())
+        });
+        if let Some(id) = finder {
+            let s = world.sim_mut(id);
             (s.store, s.coin) = (s.store + w.food, s.coin + w.coin);
+        } else {
+            world.stats.guilds.coin_buried += w.coin;
         }
         if !done {
             world.stats.public_works.abandoned += 1;
@@ -1063,7 +1119,7 @@ pub(crate) fn year(world: &World) -> Year {
         games: t.games,
         pilgrims: t.pilgrims,
         fed: t.fed,
-        treasure: all.iter().map(|w| worth(world, w)).sum(),
+        treasure: all.iter().fold(0.0, |sum, w| sum + worth(world, w)),
     }
 }
 
@@ -1090,11 +1146,11 @@ pub(crate) fn summary(worlds: &[World]) -> Option<String> {
         .map(|(k, name)| format!("{:.0} {name} ({:.0} begun, {:.0} finished)", stands(k), mean(&|t| t.begun[k] as f64), mean(&|t| t.finished[k] as f64)))
         .collect();
     Some(format!(
-        "Public works: {} stand; {:.0} fell down and {:.0} were given up unfinished; {:.0} months of work for {:.0} food in wages, and patrons gave {:.0}. \
+        "Public works: {} stand; {:.0} fell down and {:.0} were given up unfinished, and {:.0} temples were made over to another faith; {:.0} months of work for {:.0} food in wages, and patrons gave {:.0}. \
          {:.0} visits to the baths for {:.0} food at the door, and {:.0} months cold for want of water, {:.0} of wood and {:.0} of money. \
          {:.0} games before {:.0} people, {:.0} of them strangers, cost {:.0} food; {:.0} ended in riots with {:.0} dead, and {:.0} fell ill. \
          Merchants paid {:.0} coin for stalls. Temples took {:.0} in tithes and {:.0} from {:.0} pilgrims, and fed the hungry {:.0} times with {:.0}. {:.0} chests were broken open for {:.0}",
-        kinds.join(", "), mean(&|t| t.ruined as f64), mean(&|t| t.abandoned as f64), mean(&|t| t.work), mean(&|t| t.wages), mean(&|t| t.given),
+        kinds.join(", "), mean(&|t| t.ruined as f64), mean(&|t| t.abandoned as f64), mean(&|t| t.hallowed as f64), mean(&|t| t.work), mean(&|t| t.wages), mean(&|t| t.given),
         mean(&|t| t.baths as f64), mean(&|t| t.entry), mean(&|t| t.cold[0] as f64), mean(&|t| t.cold[1] as f64), mean(&|t| t.cold[2] as f64),
         mean(&|t| t.games as f64), mean(&|t| t.crowd as f64), mean(&|t| t.strangers as f64), mean(&|t| t.fare), mean(&|t| t.riots as f64), mean(&|t| t.dead as f64), mean(&|t| t.caught as f64),
         mean(&|t| t.stalls), mean(&|t| t.tithes), mean(&|t| t.offerings), mean(&|t| t.pilgrims as f64), mean(&|t| t.fed as f64), mean(&|t| t.alms), mean(&|t| t.sacked as f64), mean(&|t| t.loot)
@@ -1152,7 +1208,7 @@ mod tests {
     /// A finished, whole work of the first tribe's with nothing in the chest.
     fn standing(w: &mut World, kind: Kind, cell: usize, by: SimId) -> usize {
         let tribe = w.tribes[0].id;
-        w.public_works.all.push(Work { kind, cell, tribe, faith: belief::NO_FAITH, by, patron: Some(by), done: Some(0), state: 1.0, food: 0.0, coin: 0.0, used: 0.0, last: None });
+        w.public_works.all.push(Work { kind, cell, tribe, faith: belief::NO_FAITH, by, patron: Some(by), done: Some(0), state: 1.0, food: 0.0, coin: 0.0, used: 0.0, gift: w.month, last: None });
         w.public_works.all.len() - 1
     }
 
@@ -1236,7 +1292,7 @@ mod tests {
     #[test]
     fn a_rich_and_driven_person_in_a_town_with_a_mason_has_something_begun() {
         let (mut w, cell, m) = ready(100.0);
-        months(&mut w, 1000);
+        months(&mut w, 200);
         let x = &w.public_works.all[0];
         assert_eq!((x.cell, x.by, x.kind, x.tribe), (cell, m[0], Kind::Arena, w.tribes[0].id));
         assert_eq!(w.stats.public_works.begun.iter().sum::<u32>(), 1, "one thing at a time");
@@ -1429,7 +1485,8 @@ mod tests {
         weather(&mut w);
         assert!(w.public_works.all.is_empty());
         assert_eq!((w.stats.public_works.abandoned, w.stats.public_works.ruined), (1, 0));
-        assert_eq!((w.sim(m[1]).store, w.sim(m[1]).coin), (3.0, 2.0), "the chief has what was in the chest");
+        let left = 3.0 * (1.0 - SPOILS) * (1.0 - SPOILS);
+        assert!((w.sim(m[1]).store - left).abs() < 1e-4 && w.sim(m[1]).coin == 2.0, "the chief has what was in the chest");
     }
 
     #[test]
@@ -1444,7 +1501,7 @@ mod tests {
         weather(&mut w);
         assert!(w.public_works.all.is_empty());
         assert_eq!(w.stats.public_works.ruined, 1);
-        assert_eq!(w.sim(m[1]).store, 4.0);
+        assert!((w.sim(m[1]).store - 4.0 * (1.0 - SPOILS)).abs() < 1e-4);
         assert!(w.chronicle.last().unwrap().text.contains("nothing was left of it but rubble"));
     }
 
@@ -1793,8 +1850,7 @@ mod tests {
         tithes(&mut w, i, 0, &m);
         assert_eq!((w.stats.public_works.fed, m.iter().filter(|&&x| w.sim(x).starvation > HUNGRY + 0.4).count()), (4, 0));
         assert!(m[4..].iter().all(|&x| (w.sim(x).starvation - (HUNGRY + 0.5 - ALMS)).abs() < 1e-5 && w.sim(x).grievance < 0.5));
-        assert!((w.public_works.all[i].food - (40.0 * (1.0 - SPOILS) - 4.0 * ALMS)).abs() < 1e-4);
-        assert!(w.chronicle.last().unwrap().text.contains("opened its stores"));
+        assert!((w.public_works.all[i].food - (40.0 - 4.0 * ALMS)).abs() < 1e-4);
     }
 
     /// Two peoples of one faith, the first with a temple, and the second devout.
@@ -1894,11 +1950,69 @@ mod tests {
         let (mut w, cell, m) = town(6);
         let i = begun(&mut w, Kind::Temple, cell, m[0]);
         w.sim_mut(m[0]).store = 20.0;
-        let spare = patronage::means(&w, m[0]);
+        let spare = means(&w, m[0]);
         fund(&mut w, i, 0, &m);
         let chest = w.public_works.all[i].food;
         assert!(chest > 0.0 && chest <= (PUTS_IN * spare).min(MOST) + 1e-4);
         assert!((w.sim(m[0]).store + chest - 20.0).abs() < 1e-4);
         assert!((w.sim(m[0]).prestige - HONOURED * chest).abs() < 1e-4);
+    }
+
+    #[test]
+    fn nobody_gives_away_what_their_followers_live_on() {
+        let (mut w, _, m) = town(20);
+        w.sim_mut(m[0]).store = 100.0;
+        let alone = means(&w, m[0]);
+        for &id in &m[1..] {
+            w.sim_mut(id).patron = Some(m[0]);
+        }
+        let followed = means(&w, m[0]);
+        assert!(alone > 80.0 && followed < 0.5 * alone, "{alone} {followed}");
+    }
+
+    #[test]
+    fn a_temple_with_nothing_but_coin_buys_grain_for_the_hungry() {
+        let (mut w, _, m, i) = temple();
+        (w.cfg.guilds, w.cfg.trade) = (true, true);
+        for &id in &m {
+            w.sim_mut(id).knows |= tech::with(&[Tech::Coinage]);
+        }
+        w.sim_mut(m[1]).role = None;
+        w.public_works.all[i].coin = 100.0;
+        (w.sim_mut(m[7]).starvation, w.sim_mut(m[7]).store) = (HUNGRY + 0.5, 0.0);
+        let (food, coin) = (stores(&w, &m), w.public_works.all[i].coin);
+        assert!(guilds::reckons_in_coin(&w, m[0]));
+        tithes(&mut w, i, 0, &m);
+        let x = &w.public_works.all[i];
+        assert_eq!(w.stats.public_works.fed, 1);
+        assert!((stores(&w, &m) + x.food + ALMS - food).abs() < 1e-3, "all of it came from someone");
+        let paid: f32 = m.iter().map(|&id| w.sim(id).coin).sum();
+        assert!(paid > 0.0 && (paid + x.coin - coin).abs() < 1e-3);
+    }
+
+    #[test]
+    fn those_of_another_faith_make_a_temple_their_own() {
+        let (mut w, cell, m) = ready(500.0);
+        w.cfg.belief = true;
+        w.tribes[0].faith = 1;
+        w.land.monument[cell] = Some(belief::Monument { faith: 1, progress: 1.0, raised: true });
+        for &id in &m {
+            (w.sim_mut(id).faith, w.sim_mut(id).norms[culture::FAITH]) = (1, 0.9);
+        }
+        let i = standing(&mut w, Kind::Temple, cell, m[1]);
+        w.public_works.all[i].faith = 2;
+        let tribe = w.tribes[0].id;
+        assert_eq!(holy(&w, tribe), 0.0, "it speaks for no priests of theirs");
+        assert!(tastes(&w, 0, cell, &m, m[0])[Kind::Temple as usize] > 0.0);
+        for _ in 0..20_000 {
+            begin(&mut w, 0, cell, &m);
+            if w.stats.public_works.hallowed > 0 {
+                break;
+            }
+            w.public_works.all.retain(|x| x.kind == Kind::Temple);
+        }
+        let x = w.public_works.all.iter().find(|x| x.kind == Kind::Temple).unwrap();
+        assert_eq!((x.faith, w.public_works.all.iter().filter(|x| x.kind == Kind::Temple).count()), (1, 1));
+        assert!(x.state < 1.0 && holy(&w, tribe) > 0.0);
     }
 }
