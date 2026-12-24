@@ -311,7 +311,7 @@ pub(crate) fn good_faith(world: &World, a: u32, b: u32) -> f32 {
 // ---- Wares ----
 
 /// How far someone would go for a gain, 0 to 1.
-fn grasp(s: &Sim) -> f32 {
+pub(crate) fn grasp(s: &Sim) -> f32 {
     let grasping = s.t(Trait::Ambition) / 100.0 * (1.0 - s.t(Trait::Generosity) / 100.0);
     ((grasping - TEMPTED) / (GRASPING - TEMPTED)).clamp(0.0, 1.0)
 }

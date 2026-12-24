@@ -195,6 +195,9 @@ cargo run --release -- --no-brewing
 # scribes, pay no bride price or dowry and bury nothing with their dead
 cargo run --release -- --no-patronage
 
+# Nobody stakes coin on a merchant house's voyage, or pays for another's raid or bandit hunt
+cargo run --release -- --no-risk-capital
+
 # As warm in the north as in the south, and everybody made for it alike
 cargo run --release -- --no-climate
 

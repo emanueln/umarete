@@ -5685,6 +5685,76 @@ chronicle tells of a kind of deed at most once in twenty years for each people, 
 from first ones and great stables. `--no-patronage` turns it all off, leaving
 fingerprints, reports and CSV as they were without it.
 
+## Risk capital
+
+Idle coin can go on somebody else's road, or somebody else's raid. Nobody is told to;
+who stakes what follows from what they have spare, how bold they are, what is said of
+the house or captain, and what came of the last time. All draws are from
+`World::ventures_rng`.
+
+- **Backing a voyage.** Anyone at a house's camp who is in no merchant house or
+  slavers' guild, and has more than 2 coin, may put 0.2 (meek) to 0.6 (bold) of the
+  rest on its next voyage, more for a house of good name. At most four do, each with a
+  0.35 chance. Their coin makes up at most three quarters of the wares, and the company
+  may be up to twice as big (porters, kinds of ware, grain). Home again, a backer has
+  their stake and half of what it made, or bears their share of the loss.
+- **Paying for a raid.** Up to three bold or high-born people of a captain's tribe put up
+  at most half of their spare coin and food, together no more than one month of food a
+  head of the party. It makes the captain readier to go and others to follow (up to
+  twice), and is shared among the raiders. Patrons get 0.4 of the food and coin carried
+  off and of the captives. A proven captain draws more.
+- **Paying for a hunt.** Merchant houses and the bold may offer coin when their chief
+  goes to clear a road, which draws up to four more hunters. They get 0.4 of the coin
+  found.
+- **Trust.** A grasping master may keep back half of what is due (found out 0.45), and a
+  grasping captain the whole share. The cheated hold a grudge, word of it gets about,
+  and they stake nothing on that name again. Losses count against a house or captain
+  too, and it all fades over twenty years.
+
+Measured on two small coin-rich worlds (`--grid 6 --across 32 --capacity 75 --tribes 2
+--farming-tribes 2 --no-tech-eras --years 500`, seeds 1 and 2):
+
+| | Seed 1 | Seed 2 |
+| --- | --- | --- |
+| Caravans with outside coin | 2,754 of 14,575 | 966 of 9,766 |
+| Coin staked; gained and lost by backers | 7,293; 1,358 and 173 | 1,444; 422 and 26 |
+| Voyages that lost backers nearly all | 35 | 5 |
+| Shares kept back (found out) | 8 (2) | 3 (1) |
+| Raids paid for (brought something home) | 105 (75) | 212 (165) |
+| Patrons put up, coin + food | 37 + 880 | 9 + 2,129 |
+| Patrons had, coin + food, captives | 908 + 1,120, 106 | 219 + 4,324, 140 |
+| Bandit hunts paid for (road cleared) | 83 (74) | 33 (29) |
+
+A backed voyage cost 5.4 and 3.2 coin against 3.2 and 2.3 for the others. All the same,
+caravans did not carry more in all than with `--no-risk-capital` (fewer journeys on both
+seeds; the histories part early, so this says little beyond that there is no large
+effect). Paying for raids paid well: patrons had back about twice what they put up.
+
+**Do caravans smooth prices now?** Spread across market towns (standard deviation over
+mean, averaged from year 150), with risk capital, without it, and with no caravans at
+all (a temporary switch, not kept):
+
+| Seed 1 / seed 2 | With | Without | No caravans |
+| --- | --- | --- | --- |
+| Coin price | .25 / .28 | .29 / .29 | .36 / .35 |
+| Grain price | .29 / .40 | .29 / .39 | .47 / .54 |
+| Craft goods | .21 / .23 | .21 / .18 | .21 / .19 |
+| Ore | .16 / .18 | .17 / .15 | .13 / .13 |
+| Luxuries | .28 / .27 | .31 / .26 | .31 / .29 |
+
+Caravans brought 9 to 27% as much grain as was bartered, and 3 to 4% of the things that
+changed hands. They narrow the spread of coin and of grain prices, but not of craft
+goods or ore, and hardly of luxuries. Risk capital adds nothing that can be told apart
+from the difference between the two seeds. These are price quotes on small worlds, not
+stocks, and are not measured the same way as the earlier full-size check.
+
+The report prints a `Ventures:` line, the CSV adds seven columns (`caravans`,
+`backed_caravans`, `venture_coin`, `backer_gains`, `backer_losses`, `paid_raids`,
+`patron_take`), and the live view a `Staked this year` row for a tribe. The chronicle
+tells of the first backing and the first paid raid, and then of each kind of thing at
+most once in twenty years for a people, cheats apart. `--no-risk-capital` turns it all
+off, leaving fingerprints, reports and CSV as they were without it.
+
 ## Chronicle
 
 The chronicle and the live view are one page with two tabs, **Map** and **Chronicle**.

@@ -30,6 +30,7 @@ use crate::sim::{DeathCause, SimId, ages};
 use crate::specialists;
 use crate::tech::Artifact;
 use crate::trade;
+use crate::ventures;
 use crate::tribute;
 use crate::violence::{self, Cause};
 use crate::warbands;
@@ -917,6 +918,21 @@ fn posse(world: &World, t: usize, at: usize) -> Vec<SimId> {
     party
 }
 
+/// The strongest others of tribe `t` near `at` who could be hired to hunt.
+pub(crate) fn hands(world: &World, t: usize, at: usize, party: &[SimId], wanted: usize) -> Vec<SimId> {
+    let tribe = &world.tribes[t];
+    let can = |&m: &SimId| {
+        let s = world.sim(m);
+        able(world, m) && !party.contains(&m) && tribe.chief != Some(m) && s.camp != NO_CAMP && camp::distance(world, s.camp, at) <= HUNT && s.starvation < RUINED
+    };
+    let division = tribe.customs[culture::DIVISION];
+    let brings = |id: SimId| world.sim(id).combat_power(world) * culture::fights(world.sim(id), division);
+    let mut others: Vec<SimId> = tribe.members.iter().copied().filter(can).filter(|&m| brings(m) > 0.0).collect();
+    others.sort_by(|&x, &y| brings(y).total_cmp(&brings(x)).then(x.cmp(&y)));
+    others.truncate(wanted);
+    others
+}
+
 /// Chiefs whose people are robbed clear the road, or pay to be left alone.
 fn chief_responses(world: &mut World) {
     for t in 0..world.tribes.len() {
@@ -941,7 +957,9 @@ fn chief_responses(world: &mut World) {
             if chance <= 0.0 || !world.trade_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
                 continue;
             }
-            let party = posse(world, t, lair);
+            let mut party = posse(world, t, lair);
+            // A bounty draws more to the hunt.
+            let bounty = ventures::bounty(world, t, lair, chief, &mut party);
             let odds = power(world, &party) / (power(world, &fit(world, b)) * world.land.high_ground(lair) * intertribal::river_line(world, t, Some(lair))).max(1.0);
             // The rich and easygoing would rather pay, and the outmatched have to.
             let price = PASSAGE + PASSAGE_EACH * outcasts::grown(world, b).len() as f32;
@@ -951,7 +969,9 @@ fn chief_responses(world: &mut World) {
             if pays {
                 buy_passage(world, t, b, chief, price);
             } else if odds >= SURE && party.len() >= FEWEST {
+                let before = (world.stats.bandits.cleared, world.stats.guilds.coin_looted);
                 clear(world, t, b, chief, &party);
+                ventures::hunted(world, t, chief, &bounty, &party, before);
             }
             break;
         }
