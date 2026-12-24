@@ -25,6 +25,7 @@ use crate::pricefix;
 use crate::publicworks;
 use crate::luxury;
 use crate::offmap;
+use crate::ores;
 use crate::patronage;
 use crate::ventures;
 use crate::nomads;
@@ -383,6 +384,9 @@ pub struct Config {
     /// Whether people take whatever they think that others will take from them in turn, so that something may come to be money
     /// long before there are coins, and coins only spread as far as people take them (see `money`).
     pub emergent_money: bool,
+    /// Whether every measure of metal and salt is somebody's, and people dig, buy, sell and pay with their own, instead of
+    /// all of a people's lying on one pile (see `ores`). Needs mining and `emergent_money`.
+    pub own_metal: bool,
     /// Whether those who lend ask for what coin is worth where they live and for the risk they take, and people with
     /// coin to spare lend it to their neighbours (see `interest`).
     pub interest_rates: bool,
@@ -640,6 +644,7 @@ impl Config {
             real_prices: false,
             free_prices: false,
             emergent_money: false,
+            own_metal: false,
             interest_rates: false,
             speculation: false,
             density: false,
@@ -671,7 +676,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, many_gods: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, ..self }
     }
 }
 
@@ -783,6 +788,7 @@ impl Default for Config {
             real_prices: true,
             free_prices: true,
             emergent_money: true,
+            own_metal: true,
             interest_rates: true,
             speculation: true,
             density: true,
@@ -1182,6 +1188,8 @@ pub struct YearSnapshot {
     pub worth: worth::Year,
     /// What people had been paid in besides food by this year, and what peoples pay in (see `money`).
     pub money: money::Year,
+    /// Who digs and for whom, and who has the metal (see `ores`).
+    pub ores: ores::Year,
     /// Whom people worship beside the god they hold first (see `pantheon`).
     pub pantheon: pantheon::Year,
     /// Baths, arenas, forums and temples (see `publicworks`).
@@ -1431,6 +1439,7 @@ pub struct Stats {
     pub copper: copper::Tally,
     pub worth: worth::Tally,
     pub money: money::Tally,
+    pub ores: ores::Tally,
     pub public_works: publicworks::Tally,
     pub climate: climate::Tally,
     pub reputation: reputation::Tally,
@@ -2072,6 +2081,8 @@ pub struct World {
     pub(crate) asked: worth::Asked,
     /// What people saw others take, and what each people was paid in lately (see `money`).
     pub(crate) money: money::State,
+    /// Who has a use for how much metal, and what was asked for in vain (see `ores`).
+    pub(crate) ores: ores::State,
     swapped_at: u64,
     /// Sums over this year's months of the share of adults hungry and well fed.
     year_hunger: (f32, f32),
@@ -2248,6 +2259,7 @@ impl World {
             worth: Default::default(),
             asked: Default::default(),
             money: Default::default(),
+            ores: Default::default(),
             swapped_at: 0,
             year_hunger: (0.0, 0.0),
             food_recorded: (0.0, 0.0),
@@ -2960,6 +2972,7 @@ impl World {
         trade::dawn(self);
         mining::dawn(self);
         money::dawn(self);
+        ores::dawn(self);
         for t in 0..self.tribes.len() {
             self.activate(t);
             for i in 0..self.tribe.members.len() {
@@ -3678,6 +3691,7 @@ impl World {
             copper: copper::year(self),
             worth: worth::year(self),
             money: money::year(self),
+            ores: ores::year(self),
             pantheon: pantheon::year(self),
             public_works: publicworks::year(self),
             price_decrees: self.stats.pricefix.decrees,

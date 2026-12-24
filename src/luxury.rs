@@ -36,6 +36,7 @@ use crate::market;
 use crate::maths;
 use crate::mining::{self, Deposit};
 use crate::money;
+use crate::ores;
 use crate::nobility;
 use crate::rest::{TRAIN_FOOD, TRAIN_RESERVE};
 use crate::sim::{Sim, SimId};
@@ -90,7 +91,7 @@ const AROUND: usize = 2;
 /// Measures of silver in a ring or a brooch, of copper where there is no silver, and the wood it
 /// takes to melt either, and glass, as shares of a parcel's woods in full leaf.
 pub(crate) const SILVER: f32 = 0.1;
-const COPPER: f32 = 0.5;
+pub(crate) const COPPER: f32 = 0.5;
 const FUEL: f32 = 0.03;
 /// Coin that a jeweler doesn't melt down, and what one buys next to the usual from which they
 /// would sooner have a ring.
@@ -394,7 +395,8 @@ fn materials(world: &mut World, id: SimId, kind: Luxury, wanted: f32) -> f32 {
         return own / SILVER;
     }
     for (metal, each) in [(Deposit::Silver, SILVER), (Deposit::Copper, COPPER)] {
-        let used = mining::draw(world, camp, metal, each * wanted, FUEL / each);
+        let own = metal == Deposit::Copper && ores::on(world);
+        let used = if own { ores::melt(world, id, metal, each * wanted, FUEL / each) } else { mining::draw(world, camp, metal, each * wanted, FUEL / each) };
         if used > 0.0 {
             *if metal == Deposit::Silver { &mut world.stats.luxury.silver } else { &mut world.stats.luxury.copper } += used as f64;
             return used / each;

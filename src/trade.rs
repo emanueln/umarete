@@ -45,6 +45,7 @@ use crate::land::{self, Land, NO_OWNER, Terrain};
 use crate::marriage;
 use crate::mining::{self, Deposit, Ores};
 use crate::money;
+use crate::ores;
 use crate::sim::{Sim, SimId};
 use crate::skills;
 use crate::specialists;
@@ -888,7 +889,9 @@ struct Stall {
     /// Ore and salt the tribe has to sell, what it keeps back, who here sells it, and what it is short of.
     ores: Ores,
     ore_kept: Ores,
-    treasurer: Option<SimId>,
+    /// Who sells each kind, and how much of it there is in all.
+    ore_sellers: [Option<SimId>; Deposit::COUNT],
+    ore_all: Ores,
     ore_wants: Ores,
     market: bool,
     wheel: bool,
@@ -932,7 +935,7 @@ impl Stall {
             has[market::beasts(k)] = true;
         }
         for kind in Deposit::ALL {
-            has[market::ore(kind)] = self.treasurer.is_some() && self.ores[kind as usize] > 0.05;
+            has[market::ore(kind)] = self.ore_sellers[kind as usize].is_some() && self.ores[kind as usize] > 0.05;
         }
         for kind in Luxury::ALL {
             has[market::fine(kind)] = self.luxury[kind as usize].is_some();
@@ -1122,9 +1125,12 @@ fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> S
     let larder = larder(world, &world.tribes[tribe].cells, &members).or_else(|| nomads::purse(world, &world.tribes[tribe], &members).map(|(keeper, spare)| Larder { keeper, spare, grain: false, herd: true }));
     let coined = if money::on(world) { money::takes_coin_here(world, &members) } else { world.kept.tribe(world, tribe, |x| &mut x.coinage, || guilds::tribe_has_coinage(world, &world.tribes[tribe])) };
     let purse = if guilds::on(world) { fattest(world, &members, None) } else { None };
-    let (mut ores, mut ore_wants) = mining::dealings(world, tribe);
-    let ore_kept = std::array::from_fn(|k| (world.tribes[tribe].resources[k] - ores[k]).max(0.0));
-    let treasurer = if ores == mining::NO_ORE { None } else { treasurer(world, &world.tribes[tribe], &members) };
+    // Whoever sees to the tribe's metal and salt sells it, or where that is somebody's whoever can spare most of a kind.
+    let theirs = ores::on(world).then(|| ores::offers(world, world.tribes[tribe].id, cell, &members));
+    let (mut ores, mut ore_wants) = theirs.map_or_else(|| mining::dealings(world, tribe), |o| (o.ores, o.wants));
+    let ore_kept = std::array::from_fn(|k| (theirs.map_or(world.tribes[tribe].resources[k], |o| o.sellers[k].map_or(0.0, |s| ores::holds(world.sim(s), k))) - ores[k]).max(0.0));
+    let treasurer = if theirs.is_some() || ores == mining::NO_ORE { None } else { treasurer(world, &world.tribes[tribe], &members) };
+    let ore_sellers = theirs.map_or([treasurer; Deposit::COUNT], |o| o.sellers);
     let chest = if money::on(world) { money::chest(world, &members, treasurer.map(|t| (t, &ores))) } else { Vec::new() };
     let chest_worth = money::chest_worth(world, &chest);
     // Whoever has most of what isn't food speaks for the rest.
@@ -1166,14 +1172,14 @@ fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> S
             if !tech::knows(craftspeople, craft) {
                 return None;
             }
-            if real && !market::pays(world, a, rates[k], grain) {
+            if real && !market::pays(world, cell, a, rates[k], grain) {
                 not_worth_it += 1;
                 return None;
             }
             if !mining::can_forge(world, Some(tribe), cell, &[a]) {
                 return None;
             }
-            let mut makers = everyone().filter(|(id, g)| g.makes && tech::knows(g.knows, craft) && makes(world, world.sim(*id), a)).map(|x| x.0);
+            let mut makers = everyone().filter(|(id, g)| g.makes && tech::knows(g.knows, craft) && makes(world, world.sim(*id), a) && ores::stocked(world, *id, a)).map(|x| x.0);
             let first = makers.next()?;
             let owner = std::iter::once(first).chain(makers).find(|id| !busy.contains(id)).unwrap_or(first);
             busy.push(owner);
@@ -1201,7 +1207,7 @@ fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> S
     if real && free {
         for kind in Deposit::ALL {
             let (k, ware) = (kind as usize, market::ore(kind));
-            if treasurer.is_some_and(|t| !sells(ware)(&t)) {
+            if ore_sellers[k].is_some_and(|t| !sells(ware)(&t)) {
                 ores[k] = 0.0;
             }
             // What ships would pay for copper is as good as wanting it for oneself.
@@ -1219,7 +1225,8 @@ fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> S
         seats,
         ores,
         ore_kept,
-        treasurer,
+        ore_sellers,
+        ore_all: theirs.map_or(mining::NO_ORE, |o| o.all),
         ore_wants,
         hunger: people().map(|s| s.starvation.clamp(0.0, 1.0)).sum::<f32>() / members.len().max(1) as f32,
         wool: people().filter(|s| !s.is_bound(world.month)).find(|s| s.wool >= 2.0 * WOOL).map(|s| s.id).filter(sells(market::WOOL)),
@@ -1342,7 +1349,7 @@ fn worth(world: &World, sells: &Stall, buys: &Stall, prices: Prices, at: usize) 
     if food <= 0.0 && coin <= 0.0 {
         return 0.0;
     }
-    let ore: f32 = bullion(world, sells, buys, food + coin).iter().map(|x| x.fetches(world, at)).sum();
+    let ore: f32 = bullion(world, sells, buys, food + coin, 0).iter().map(|x| x.fetches(world, at)).sum();
     let theirs = world.tribes[buys.tribe].id;
     let goods: f32 = Artifact::ALL.iter().filter(|&&a| buys.wants[a as usize].is_some() && sells.goods[a as usize].is_some_and(|s| !reputation::shunned(world, theirs, s.owner, None))).map(|&a| price(world, a) * market::rate(world, at, market::thing(a))).sum();
     let wool = if sells.wool.is_some() && buys.wants_wool.is_some() { WOOL * WOOL_PRICE * market::rate(world, at, market::WOOL) } else { 0.0 };
@@ -1370,18 +1377,23 @@ fn finery<'a>(world: &World, sells: &'a Stall, buys: &'a Stall) -> impl Iterator
 }
 
 /// Lots of ore and salt that one tribe would sell another, the scarcest first,
-/// each worth so much and no more than the buyers could part with.
-fn bullion(world: &World, sells: &Stall, buys: &Stall, means: f32) -> Vec<Item> {
-    let Some(seller) = sells.treasurer.filter(|_| sells.tribe != buys.tribe) else { return Vec::new() };
+/// each worth so much and no more than the buyers could part with. `buyer` pays for it.
+fn bullion(world: &World, sells: &Stall, buys: &Stall, means: f32, buyer: SimId) -> Vec<Item> {
+    let own = ores::on(world);
+    if sells.tribe == buys.tribe && !own {
+        return Vec::new();
+    }
     let mut lots: Vec<Item> = Vec::new();
     for kind in Deposit::ALL {
         let k = kind as usize;
+        let Some(seller) = sells.ore_sellers[k] else { continue };
         // Others of the tribe may have sold some already; never dip below what is kept back.
-        let spare = sells.ores[k].min((world.tribes[sells.tribe].resources[k] - sells.ore_kept[k]).max(0.0));
+        let has = if own { ores::holds(world.sim(seller), k) } else { world.tribes[sells.tribe].resources[k] };
+        let spare = sells.ores[k].min((has - sells.ore_kept[k]).max(0.0));
         let price = mining::price(kind) * market::rate(world, buys.cell, market::ore(kind));
         let amount = spare.min(buys.ore_wants[k]).min(LOT.min(LOT_SHARE * means) / price);
         if amount > 0.05 {
-            lots.push(Item::Ore { kind, amount, tribes: (sells.tribe, buys.tribe), seller });
+            lots.push(Item::Ore { kind, amount, tribes: (sells.tribe, buys.tribe), seller, buyer });
         }
     }
     lots
@@ -1404,6 +1416,10 @@ pub fn month(world: &mut World) {
         market::move_prices(world, &seen);
         world.stats.market.too_dear += stalls.iter().map(|s| s.too_dear).sum::<u32>();
         world.stats.market.not_worth_it += stalls.iter().map(|s| s.not_worth_it).sum::<u32>();
+    }
+    if ores::on(world) {
+        let seen: Vec<_> = stalls.iter().map(|s| (s.cell, s.ore_wants, s.ore_all)).collect();
+        ores::hear(world, &seen);
     }
     let mut order: Vec<usize> = (0..stalls.len()).collect();
     order.shuffle(&mut world.trade_rng);
@@ -1541,7 +1557,7 @@ fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize, backin
             let mut items: Vec<Item> = Vec::new();
             let things = Artifact::ALL.iter().filter_map(|&a| Some(Item::Thing(a, sells.goods[a as usize]?, buys.wants[a as usize]?)));
             let beer = sells.beer.zip(buys.wants_beer).map(|(owner, who)| Item::Beer(owner, who));
-            for item in things.chain(beer).chain(drapery(sells, buys)).chain(bullion(world, sells, buys, budget.min(purse + credit))).filter(|i| takes(i.seller())) {
+            for item in things.chain(beer).chain(drapery(sells, buys)).chain(bullion(world, sells, buys, budget.min(purse + credit), buyer)).filter(|i| takes(i.seller())) {
                 let (asked, paid) = (item.asked(world, sells.cell) * here.goods, item.paid(world, buys.cell) * there.goods);
                 let made = item.made();
                 if items.len() < ((MOST_WARES * wares) as f32 * grown) as usize
@@ -1603,7 +1619,7 @@ fn enough_ore(world: &World, sells: &Stall, forged: &mut Vec<Artifact>, sold: &m
         Item::Ore { kind, amount, .. } => {
             let k = kind as usize;
             sold[k] += amount;
-            let can = mining::can_commit(world, Some(sells.tribe), sells.cell, forged, sold);
+            let can = mining::can_commit(world, Some(sells.tribe), sells.cell, forged, sold) && ores::enough(world, &sells.ore_sellers, forged, sold);
             if !can {
                 sold[k] -= amount;
             }
@@ -1612,7 +1628,8 @@ fn enough_ore(world: &World, sells: &Stall, forged: &mut Vec<Artifact>, sold: &m
         _ => {
             let Some(a) = item.made().filter(|a| a.takes_ore()) else { return true };
             forged.push(a);
-            let can = mining::can_commit(world, Some(sells.tribe), sells.cell, forged, sold);
+            // Whoever makes it may have sold their metal or worked it since it was first thought of.
+            let can = ores::stocked(world, item.seller(), a) && mining::can_commit(world, Some(sells.tribe), sells.cell, forged, sold) && ores::enough(world, &sells.ore_sellers, forged, sold);
             if !can {
                 forged.pop();
             }
@@ -1727,7 +1744,7 @@ fn caravan(world: &mut World, stalls: &[Stall], house: u32, home: usize, v: &Ven
             return false;
         }
         world.guilds[g].coffer -= v.cost;
-        let lost = transit_loss(world, &path, base.wheel, base.pottery, hull) * mining::road_loss(world, base.tribe);
+        let lost = transit_loss(world, &path, base.wheel, base.pottery, hull) * mining::road_loss(world, base.tribe, Some(world.guilds[g].master));
         let due = buy_and_deliver(world, stalls, house, v, 1.0, &passage, lost);
         let paid = guilds::charge(world, house, v.buyer, due);
         reputation::sold(world, (world.guilds[g].master, Some(house), base.tribe), (v.buyer, far.tribe), due, turns_out(world, &v.wares));
@@ -1747,7 +1764,7 @@ fn caravan(world: &mut World, stalls: &[Stall], house: u32, home: usize, v: &Ven
             Wares::Goods(_) | Wares::Fine { .. } => trip(0.0, v.cost * left, 0.0, false, None),
         };
         let (back, _) = travel(world, &load);
-        let lost = transit_loss(world, &path, base.wheel, base.pottery, hull) * mining::road_loss(world, base.tribe);
+        let lost = transit_loss(world, &path, base.wheel, base.pottery, hull) * mining::road_loss(world, base.tribe, Some(world.guilds[g].master));
         let due = buy_and_deliver(world, stalls, house, v, left, &back, lost);
         let paid = guilds::charge(world, house, v.buyer, due);
         reputation::sold(world, (world.guilds[g].master, Some(house), base.tribe), (v.buyer, base.tribe), due, turns_out(world, &v.wares));
@@ -1813,6 +1830,13 @@ fn buy_and_deliver(world: &mut World, stalls: &[Stall], house: u32, v: &Venture,
                 // Only rounding can leave them short if nobody was robbed.
                 if asked > money + 1e-3 {
                     continue;
+                }
+                // Nobody pays for what can't be made any more.
+                if let Some(a) = item.made() {
+                    if !ores::stocked(world, item.seller(), a) {
+                        continue;
+                    }
+                    ores::sets_to_work(world, item.seller(), a);
                 }
                 let asked = asked.min(money);
                 money -= asked;
@@ -1953,7 +1977,7 @@ enum Item {
     /// So many fine things of a kind. Whoever they are for pays for them.
     Fine(SimId, SimId, Luxury, f32),
     /// Ore or salt that one tribe sells another, whoever sees to it.
-    Ore { kind: Deposit, amount: f32, tribes: (usize, usize), seller: SimId },
+    Ore { kind: Deposit, amount: f32, tribes: (usize, usize), seller: SimId, buyer: SimId },
 }
 
 impl Item {
@@ -2060,7 +2084,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     let prices = quote(world, from, to);
     let (spare, purse) = means(seller, buyer);
     let Some(payer) = buyer.larder.map(|l| l.keeper).or(buyer.purse.map(|p| p.0)).or(buyer.chest.first().map(|s| s.who)) else { return false };
-    let first = if sells { seller.goods.iter().flatten().next().map(|s| s.owner).or(seller.wool).or(seller.cloth[1]).or(seller.cloth[0]).or(seller.treasurer).or(seller.beasts.map(|b| b.0)).or(seller.luxury.iter().flatten().next().copied()) } else { Some(payer) };
+    let first = if sells { seller.goods.iter().flatten().next().map(|s| s.owner).or(seller.wool).or(seller.cloth[1]).or(seller.cloth[0]).or(seller.ore_sellers.iter().flatten().next().copied()).or(seller.beasts.map(|b| b.0)).or(seller.luxury.iter().flatten().next().copied()) } else { Some(payer) };
     let party = porters(world, from.tribe, from.cell, worth(world, seller, buyer, prices, to.cell).min(spare + purse), first);
     if party.is_empty() {
         return false;
@@ -2072,7 +2096,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     items.extend(drapery(seller, buyer));
     items.extend(finery(world, seller, buyer));
     items.extend(seller.beasts.and_then(|(owner, k, n)| buyer.wants_beasts[k].map(|who| Item::Beasts(owner, who, k, n))));
-    items.extend(bullion(world, seller, buyer, spare + purse));
+    items.extend(bullion(world, seller, buyer, spare + purse, payer));
     let theirs = world.tribes[buyer.tribe].id;
     items.retain(|i| !reputation::shunned(world, theirs, i.seller(), None));
     items.sort_by(|x, y| y.fetches(world, to.cell).total_cmp(&x.fetches(world, to.cell)));
@@ -2201,6 +2225,8 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     let all_coin = own_coin.iter().fold(coin, |all, x| all + x.1);
     let trip = Trip { tribes: (from.tribe, to.tribe), camps: (from.cell, to.cell), party: &party, food, goods, coin: all_coin, house: None, gain: Some(GAIN * 2.0 * (food + all_coin + in_kind)), cargo: Cargo::Barter };
     let hull = ships::at_hand(world, from.tribe, from.cell, to.cell, None).map(|s| s.1);
+    // What isn't there yet is made before they go.
+    let metal: Vec<(SimId, Ores)> = items.iter().filter_map(|i| Some((i.seller(), i.made()?))).map(|(id, a)| (id, ores::sets_to_work(world, id, a))).collect();
     // What they promised besides food leaves with them, so that nobody can pay a toll with it as well.
     given.resize(items.len(), Vec::new());
     #[cfg(test)]
@@ -2215,9 +2241,10 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
             own_coin.iter().for_each(|&(who, sum)| world.sim_mut(who).coin += sum);
         }
         money::unpack(world, &there, &given);
+        metal.into_iter().for_each(|(id, of)| ores::thinks_better(world, id, of));
         return false;
     }
-    let lost = transit_loss(world, &path, from.wheel, from.pottery, hull) * mining::road_loss(world, from.tribe);
+    let lost = transit_loss(world, &path, from.wheel, from.pottery, hull) * mining::road_loss(world, from.tribe, buyer.larder.map(|l| l.keeper));
     if let Some(larder) = buyer.larder {
         take_from(world, larder, food);
     }
@@ -2246,6 +2273,15 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
         let (share, coin) = (in_food * passage.kept * (1.0 - lost), if gives.is_empty() { in_coin * passage.coin_kept } else { counted[i] / prices.coin });
         // What of it was in coin.
         let coins = if gives.is_empty() { coin } else { gives.iter().filter(|g| g.kind == money::Kind::Coin).map(|g| g.counts).sum::<f32>() * passage.coin_kept / prices.coin };
+        if let Item::Ore { kind, amount, .. } = *item
+            && came
+            && ores::on(world)
+        {
+            // It is theirs who gave something for it, robbed on the way or not.
+            let mut gave: Vec<(SimId, f32)> = gives.iter().map(|g| (there[g.stock].who, g.counts / prices.coin)).collect();
+            gave.push((payer, in_food * prices.grain));
+            ores::split(world, payer, kind, amount, &gave);
+        }
         worth::note(world, item.seller(), share, coins, coin - coins);
         feed(world, item.seller(), &seller.members, share);
         if gives.is_empty() {
@@ -2307,8 +2343,8 @@ fn take_from(world: &mut World, larder: Larder, food: f32) {
     }
 }
 
-/// Something sold changes hands, or falls to whoever robbed them. Returns whether
-/// it got where it was going.
+/// Something sold changes hands, or falls to whoever robbed them. If it had to be made, the
+/// metal is in it already (see `ores::sets_to_work`). Returns whether it got where it was going.
 fn hand_over(world: &mut World, from: &Stall, item: Item, passage: &Passage) -> bool {
     let robber = passage.robbed_by.filter(|_| world.trade_rng.gen_bool((1.0 - passage.kept).clamp(0.0, 1.0) as f64));
     match item {
@@ -2361,6 +2397,7 @@ fn hand_over(world: &mut World, from: &Stall, item: Item, passage: &Passage) -> 
         Item::Cloth(owner, recipient, dyed) => cloth::sold(world, owner, robber.is_none().then_some(recipient), dyed),
         // Robbers drive them off.
         Item::Beasts(owner, recipient, k, n) => nomads::sold(world, owner, robber.is_none().then_some(recipient), k, n),
+        Item::Ore { kind, amount, seller, buyer, .. } if ores::on(world) => ores::ship(world, kind, amount, (seller, buyer), robber),
         Item::Ore { kind, amount, tribes, .. } => mining::ship(world, kind, amount, tribes, robber),
         // Robbers know what a ring is worth.
         Item::Fine(owner, recipient, kind, n) => luxury::sold(world, owner, recipient, kind, n, robber),
@@ -2716,6 +2753,66 @@ mod tests {
         assert_eq!(forges(&mut w), 0, "nothing to pay for metal with");
         w.sim_mut(smith).store = 5.0;
         assert_eq!(forges(&mut w), 3, "one takes four months");
+    }
+
+    /// Metal that is owned, on top of what a world has.
+    fn owned_metal(w: &mut World) {
+        w.cfg = Config { mining: true, terrain: true, fire: true, depletion: true, own_metal: true, emergent_money: true, free_prices: true, guilds: true, trade: true, ..w.cfg };
+        assert!(ores::on(w));
+    }
+
+    /// The first of the first tribe has a blade to make for the first of the second, and so much copper.
+    fn blade_for_sale(copper: f32) -> (World, Vec<SimId>, Stall, Stall) {
+        let (mut w, a, b) = barter();
+        owned_metal(&mut w);
+        w.sim_mut(a[0]).purse.ore[Deposit::Copper as usize] = copper;
+        w.sim_mut(b[0]).store = 60.0;
+        let (mut from, mut to) = (stall(&w, 0, HERE, a.clone()), stall(&w, 1, THERE, b.clone()));
+        (from.goods, to.wants) = ([None; Artifact::COUNT], [None; Artifact::COUNT]);
+        let k = Artifact::CopperWeapon as usize;
+        (from.goods[k], to.wants[k]) = (Some(Source { owner: a[0], made: true }), Some(b[0]));
+        (w, a, from, to)
+    }
+
+    #[test]
+    fn a_thing_sold_on_the_road_is_made_of_its_maker_s_metal_once() {
+        let (cu, blade) = (Deposit::Copper as usize, Artifact::CopperWeapon);
+        let (mut w, a, from, to) = blade_for_sale(3.0);
+        let need = mining::recipe(&w, blade).0[cu];
+        assert!(deal(&mut w, &from, &to, true));
+        assert!((w.sim(a[0]).purse.ore[cu] - (3.0 - need)).abs() < 1e-5 && (w.stats.ores.used[cu] - need as f64).abs() < 1e-5);
+        assert_eq!(w.stats.trade.goods_traded, 1);
+
+        // Nobody dares to set out, and nothing is made.
+        let (mut w, a, from, to) = blade_for_sale(3.0);
+        w.land.risk.fill(1.0);
+        assert!(!deal(&mut w, &from, &to, true));
+        assert_eq!(w.stats.trade.halted, 1);
+        assert!(w.sim(a[0]).purse.ore[cu] == 3.0 && w.stats.ores.used[cu] == 0.0);
+
+        // The metal has gone since the thing was thought of.
+        let (mut w, a, from, to) = blade_for_sale(3.0);
+        w.sim_mut(a[0]).purse.ore[cu] = 0.5 * need;
+        assert!(!deal(&mut w, &from, &to, true));
+        assert!(w.sim(a[0]).purse.ore[cu] == 0.5 * need && w.stats.ores.used[cu] == 0.0 && w.stats.goods_built == 0);
+    }
+
+    #[test]
+    fn a_house_pays_nothing_for_what_can_no_longer_be_made() {
+        let cu = Deposit::Copper as usize;
+        let sold = |copper: f32| {
+            let (mut w, a, stalls, buyer) = rings();
+            owned_metal(&mut w);
+            w.sim_mut(a[0]).purse.ore[cu] = copper;
+            let blade = Item::Thing(Artifact::CopperWeapon, Source { owner: a[0], made: true }, buyer);
+            let v = Venture { from: 0, to: 1, wares: Wares::Goods(vec![blade]), buyer, cost: 100.0, profit: 1.0 };
+            let (coin, coffer) = (w.sim(a[0]).coin, w.guilds[0].coffer);
+            let due = buy_and_deliver(&mut w, &stalls, 0, &v, 1.0, &Passage::SAFE, 0.0);
+            (due, w.sim(a[0]).coin - coin, w.guilds[0].coffer - coffer, w.stats.ores.used[cu], w.sim(a[0]).purse.ore[cu])
+        };
+        let (due, paid, home, used, left) = sold(3.0);
+        assert!(due > 0.0 && paid > 0.0 && (paid + home - 100.0).abs() < 1e-3 && used > 0.0 && (used + left as f64 - 3.0).abs() < 1e-5);
+        assert_eq!(sold(0.1), (0.0, 0.0, 100.0, 0.0, 0.1));
     }
 
     #[test]
