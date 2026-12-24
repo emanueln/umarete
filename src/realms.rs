@@ -84,7 +84,7 @@ pub struct Year {
     pub revolts: u32,
 }
 
-fn means(world: &World, t: &Tribe) -> f32 {
+pub(crate) fn means(world: &World, t: &Tribe) -> f32 {
     if world.cfg.tech_eras { MEANS[t.era as usize] } else { 1.0 }
 }
 

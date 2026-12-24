@@ -82,6 +82,8 @@ pub struct Tally {
     pub caravans: u32,
     pub houses_formed: u32,
     pub houses_extinct: u32,
+    /// People of younger branches who are nobles no longer.
+    pub sunk: u32,
     /// Weddings of two nobles.
     pub noble_marriages: u32,
     pub noble_chiefs: u32,
@@ -275,6 +277,12 @@ pub fn born(world: &mut World, child: SimId) {
     join(world, h, child);
 }
 
+/// Someone is no longer thought to be of the house.
+pub(crate) fn leave(world: &mut World, h: usize, id: SimId) {
+    world.sim_mut(id).noble_house = None;
+    world.noble_houses[h].members.retain(|&m| m != id);
+}
+
 fn join(world: &mut World, h: u32, id: SimId) {
     world.sim_mut(id).noble_house = Some(h);
     let house = &mut world.noble_houses[h as usize];
@@ -336,7 +344,7 @@ fn ennoble(world: &mut World, high: f32) {
         houses.dedup();
         houses.len()
     };
-    let room = 1 + adults.len() / ADULTS_EACH;
+    let room = 1 + adults.len() / crate::peerage::adults_each(world, ADULTS_EACH);
     for id in adults {
         if there >= room {
             return;
@@ -348,7 +356,7 @@ fn ennoble(world: &mut World, high: f32) {
         if !fit || noble(world, id) {
             continue;
         }
-        let chance = FOUND * (0.5 + high as f64) * if horses { EQUESTRIAN } else { 1.0 };
+        let chance = FOUND * (0.5 + high as f64) * if horses { EQUESTRIAN } else { 1.0 } * crate::peerage::founding(world);
         if world.nobility_rng.gen_bool(chance.min(1.0)) {
             found(world, id);
             there += 1;
@@ -544,6 +552,7 @@ pub fn upkeep(world: &mut World) {
     for h in 0..world.noble_houses.len() {
         if world.noble_houses[h].ended.is_none() {
             settle(world, h);
+            crate::peerage::branches(world, h);
         }
     }
     let active = |w: &World| w.noble_houses.iter().filter(|h| h.ended.is_none()).count() as u32;
