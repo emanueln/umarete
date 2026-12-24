@@ -104,6 +104,7 @@ const PUBLIC_WORKS_STREAM: u64 = 0x5eed_ba75;
 const LEVANT_STREAM: u64 = 0x5eed_c7b5;
 const PANTHEON_STREAM: u64 = 0x5eed_60d5;
 const MISSIONS_STREAM: u64 = 0x5eed_a905;
+const ROLES_STREAM: u64 = 0x5eed_6a11;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -287,6 +288,8 @@ pub struct Config {
     pub many_gods: bool,
     /// Whether priests come over the sea and stay to preach the god of their realm (see `missions`). Needs `offmap` and `many_gods`.
     pub foreign_priests: bool,
+    /// Whether each god is for something, and each people knows a pantheon of them that it turns to by what it needs (see `roles`). Needs `many_gods`.
+    pub pantheons: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
     /// south, and people are made for one or the other (see `climate`).
     pub climate: bool,
@@ -467,6 +470,8 @@ pub struct Tribe {
     pub faith: u32,
     /// All they worship between them, with the mean share of each, the most first, as of then too (see `pantheon`).
     pub gods: Vec<(u32, f32)>,
+    /// The gods it knows and keeps the feasts of, whether or not anyone is given to them (see `roles`).
+    pub pantheon: Vec<crate::roles::Known>,
     pub groves: Vec<usize>,
     pub rite_until: u32,
     pub rite_faith: u32,
@@ -606,6 +611,7 @@ impl Config {
             levant: false,
             many_gods: false,
             foreign_priests: false,
+            pantheons: false,
             climate: false,
             physique: false,
             dietary_genes: false,
@@ -670,7 +676,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, many_gods: false, foreign_priests: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, many_gods: false, foreign_priests: false, pantheons: false, ..self }
     }
 }
 
@@ -749,6 +755,7 @@ impl Default for Config {
             levant: true,
             many_gods: true,
             foreign_priests: true,
+            pantheons: true,
             climate: true,
             physique: true,
             dietary_genes: true,
@@ -826,6 +833,7 @@ impl Tribe {
             pays_to: None,
             faith: belief::NO_FAITH,
             gods: Vec::new(),
+            pantheon: Vec::new(),
             groves: Vec::new(),
             rite_until: 0,
             rite_faith: belief::NO_FAITH,
@@ -1183,6 +1191,8 @@ pub struct YearSnapshot {
     pub pantheon: pantheon::Year,
     /// Priests from beyond the sea, and who worships what they brought (see `missions`).
     pub missions: missions::Year,
+    /// What gods there are, and who knows which (see `roles`).
+    pub roles: crate::roles::Year,
     /// Baths, arenas, forums and temples (see `publicworks`).
     pub public_works: publicworks::Year,
     pub price_decrees: u32,
@@ -1397,6 +1407,7 @@ pub struct Stats {
     pub belief: crate::belief::Tally,
     pub pantheon: crate::pantheon::Tally,
     pub missions: crate::missions::Tally,
+    pub roles: crate::roles::Tally,
     pub writing: crate::writing::Tally,
     pub urban: crate::urban::Tally,
     pub warbands: crate::warbands::Tally,
@@ -1976,6 +1987,9 @@ pub struct World {
     /// Priests who came over the sea, and how they fare (see `missions`).
     pub missions_rng: ChaCha8Rng,
     pub missions: missions::State,
+    /// What gods are for, and how they are related (see `roles`).
+    pub roles_rng: ChaCha8Rng,
+    pub roles: crate::roles::State,
     pub public_works: publicworks::State,
     pub strains: Vec<disease::Strain>,
     pub outbreaks: Vec<disease::Outbreak>,
@@ -2203,6 +2217,8 @@ impl World {
             pantheon: Default::default(),
             missions_rng: ChaCha8Rng::seed_from_u64(seed ^ MISSIONS_STREAM),
             missions: Default::default(),
+            roles_rng: ChaCha8Rng::seed_from_u64(seed ^ ROLES_STREAM),
+            roles: Default::default(),
             public_works: Default::default(),
             strains: Vec::new(),
             outbreaks: Vec::new(),
@@ -2359,6 +2375,7 @@ impl World {
             tribe.faith = belief::found(self, id, tribe.customs, None);
             levant::take_cult(self, tribe.faith, tribe.language.family, &tribe.customs, None, None);
             pantheon::begins(self, tribe.faith, pantheon::Origin::Old, id);
+            crate::roles::found(self, &mut tribe);
         }
         tribe.name = self.name_tribe(&tribe.language);
         tongue::remember(self, &tribe.language);
@@ -2373,6 +2390,7 @@ impl World {
             self.tribe.members.push(sim);
         }
         std::mem::swap(&mut *self.tribe, &mut tribe);
+        crate::roles::devote(self, &mut tribe);
         tribe
     }
 
@@ -3678,6 +3696,7 @@ impl World {
             worth: worth::year(self),
             pantheon: pantheon::year(self),
             missions: missions::year(self),
+            roles: crate::roles::year(self),
             public_works: publicworks::year(self),
             price_decrees: self.stats.pricefix.decrees,
             grain_held_back: self.stats.pricefix.held_back,

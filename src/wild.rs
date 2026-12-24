@@ -653,6 +653,9 @@ pub fn harvest(world: &mut World, members: &[SimId], work: &[f32], hauls: &mut [
             world.stats.wild_grain += grain[i] as f64;
             world.stats.foraged += grain[i] as f64;
         }
+        if crate::roles::on(world) && efforts[i][BIG] > 0.0 {
+            crate::roles::hunted(world, id, efforts[i][BIG] / EFFORT);
+        }
         if world.cfg.physique && efforts[i][BIG] > 0.0 {
             physique::hunted(world, id, efforts[i][BIG] / (EFFORT * aptitude(world.sim(id))[BIG]));
         }

@@ -84,6 +84,7 @@ pub mod publicworks;
 pub mod report;
 pub mod reputation;
 pub mod rest;
+pub mod roles;
 pub mod ships;
 pub mod servants;
 pub mod sieges;

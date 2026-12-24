@@ -201,6 +201,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     // All its gods, as `[faith, share]`, the most worshipped first.
     if pantheon::on(world) {
         cult += &format!("\"gods\":{},", pantheon::shares_shown(pantheon::of_people(t)));
+        cult += &crate::roles::shown_of(world, t);
     }
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     format!(

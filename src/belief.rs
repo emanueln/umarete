@@ -42,6 +42,7 @@ use crate::marriage;
 use crate::maths;
 use crate::missions;
 use crate::publicworks;
+use crate::roles;
 use crate::rest::{TRAIN_FOOD, TRAIN_RESERVE};
 use crate::nobility;
 use crate::pantheon::{self, Cause, Origin};
@@ -354,6 +355,8 @@ pub struct FaithInfo {
     pub also: Vec<(u32, u32)>,
     /// What it is known to help with, by what people thanked it for of late: rain, health, births and wars.
     pub known: [f32; 4],
+    /// What its god is for, where each has a business of its own (see `roles`).
+    pub role: Option<roles::Held>,
 }
 
 pub type Tenets = [Option<f32>; culture::COUNT];
@@ -450,7 +453,7 @@ pub fn found(world: &mut World, tribe: u32, customs: Customs, from: Option<u32>)
 
 fn add(world: &mut World, tribe: u32, taboo: Taboo, from: Option<u32>, tenets: Tenets) -> u32 {
     let id = world.faiths.len() as u32 + 1;
-    world.faiths.push(FaithInfo { id, taboo, tribe, founded: world.month, from, tenets, scripture: None, cult: None, land: None, jealous: false, merged: None, also: Vec::new(), known: [0.0; 4] });
+    world.faiths.push(FaithInfo { id, taboo, tribe, founded: world.month, from, tenets, scripture: None, cult: None, land: None, jealous: false, merged: None, also: Vec::new(), known: [0.0; 4], role: None });
     id
 }
 
@@ -622,6 +625,9 @@ pub fn tribe_faith(world: &World, tribe: &Tribe) -> u32 {
 /// about what is holy every month.
 fn prevailing(world: &World) -> u32 {
     let held = followings(world, &world.tribe);
+    if let Some(head) = roles::at_the_head(world, &held) {
+        return head;
+    }
     let count = |faith: u32| held.get(&faith).copied().unwrap_or(0);
     let (old, most) = (world.tribe.faith, tribe_faith(world, &world.tribe));
     let kept = count(old);
@@ -685,7 +691,9 @@ pub fn tribe_month(world: &mut World) {
     if !world.cfg.belief {
         return;
     }
+    let old = world.tribe.faith;
     world.tribe.faith = prevailing(world);
+    roles::heads(world, old);
     pantheon::count(world);
     set_grove(world);
     world.tribe.groves = groves(world);
@@ -699,7 +707,7 @@ pub fn tribe_month(world: &mut World) {
 
 /// Whether a parcel is sacred to a tribe that keeps its taboos.
 pub fn reveres(world: &World, tribe: &Tribe, cell: usize) -> bool {
-    tribe.faith != NO_FAITH && world.land.sacred[cell].is_some_and(|f| pantheon::heed(pantheon::held(tribe, f)) * tribe.customs[culture::TABOO] >= KEEPS_GROVE)
+    tribe.faith != NO_FAITH && world.land.sacred[cell].is_some_and(|f| pantheon::heed(if f == tribe.faith { roles::regard(tribe, f) } else { pantheon::held(tribe, f) }) * tribe.customs[culture::TABOO] >= KEEPS_GROVE)
 }
 
 /// The active tribe's own land that it keeps off: never so much that it could
@@ -886,7 +894,7 @@ fn come_round(world: &mut World) {
                 if faith == NO_FAITH || faith == s.faith {
                     continue;
                 }
-                let chance = (chance * pliant(s) * letters::held_fast(world, s) * resonance(world, s, faith)).clamp(0.0, 1.0) as f64;
+                let chance = (chance * pliant(s) * letters::held_fast(world, s) * resonance(world, s, faith) * roles::room(world, &world.tribe, s, faith)).clamp(0.0, 1.0) as f64;
                 if world.belief_rng.gen_bool(chance) {
                     world.stats.belief.conversions += pantheon::turn(world, id, faith, cause) as u32;
                     break;
@@ -957,6 +965,8 @@ fn kindred(world: &mut World, prophet: SimId, old: &FaithInfo) -> Option<u32> {
     let quarrel = dissent(&views, old);
     let suits = |f: &FaithInfo| resonance(world, s, f.id) * (1.0 - dissent(&views, f) / quarrel.max(1e-6));
     let others = pantheon::of_people(&world.tribe).filter(|&(god, _)| pantheon::broke_with(world, god, old.id)).filter_map(|(god, _)| info(world, god));
+    // Or that one of their other gods does.
+    let others = others.chain(roles::others_of(world, old.id).into_iter().filter_map(|god| info(world, god)));
     let (faith, chance) = others.map(|f| (f.id, suits(f))).reduce(|a, b| if b.1 > a.1 { b } else { a })?;
     world.pantheon_rng.gen_bool(chance.clamp(0.0, 1.0) as f64).then_some(faith)
 }
@@ -1002,7 +1012,7 @@ fn lead(world: &mut World, prophet: SimId, hearers: Vec<(SimId, f32)>, new: u32)
     let mut gone = 0;
     pantheon::follow(world, prophet, new);
     for (id, drawn) in hearers {
-        let chance = (GOES_ALONG + GOES_ALONG_LOYAL * drawn) * resonance(world, world.sim(id), new);
+        let chance = (GOES_ALONG + GOES_ALONG_LOYAL * drawn) * resonance(world, world.sim(id), new) * roles::dares(world, world.sim(id), new);
         if world.belief_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
             pantheon::follow(world, id, new);
             gone += 1;
@@ -1170,7 +1180,7 @@ pub fn spread_abroad(world: &mut World) {
             }
             let listener = listeners[maths::pick(&mut world.belief_rng, listeners.len())];
             let s = world.sim(listener);
-            let moved = pliant(s) * letters::held_fast(world, s) * resonance(world, s, faith) * company(world, s) * (0.5 + 0.5 * relation.max(0.0));
+            let moved = pliant(s) * letters::held_fast(world, s) * resonance(world, s, faith) * company(world, s) * (0.5 + 0.5 * relation.max(0.0)) * roles::room(world, &world.tribes[b], s, faith);
             if world.belief_rng.gen_bool(moved.clamp(0.0, 1.0) as f64) {
                 world.stats.belief.spread_abroad += pantheon::turn(world, listener, faith, Cause::Neighbours) as u32;
             }
@@ -1181,6 +1191,7 @@ pub fn spread_abroad(world: &mut World) {
 /// A band leaves the active tribe as `tribe`. If they part over what is holy,
 /// and rarely otherwise, it breaks with the old faith and founds its own.
 pub fn part_ways(world: &mut World, tribe: &mut Tribe) {
+    tribe.pantheon = world.tribe.pantheon.clone();
     if !world.cfg.belief {
         return;
     }
@@ -1262,7 +1273,7 @@ pub fn hold_rite(world: &mut World, members: &[SimId], needs: &[f32], leader_of:
         return;
     }
     let Some((faith, officiant)) = rites(world) else { return };
-    let (faith, officiant) = pantheon::honoured(world, faith).and_then(|f| Some((f, leader(world, f, true)?))).unwrap_or((faith, officiant));
+    let (faith, officiant) = pantheon::honoured(world, faith).and_then(|f| Some((f, leader(world, f, true).or(Some(officiant).filter(|_| roles::on(world)))?))).unwrap_or((faith, officiant));
     let share = GIVES * world.tribe.customs[culture::FAITH] * if specialists::is_priest(world.sim(officiant)) { 1.0 } else { UNASKED };
     let mut own_need = vec![0.0f32; members.len()];
     for (&l, need) in leader_of.iter().zip(needs) {
@@ -1271,7 +1282,7 @@ pub fn hold_rite(world: &mut World, members: &[SimId], needs: &[f32], leader_of:
     let mut given = 0.0f32;
     for (i, &id) in members.iter().enumerate() {
         let s = world.sim(id);
-        let part = pantheon::share(s, faith);
+        let part = roles::part(world, s, faith);
         if leader_of[i] != i || !s.alive || !s.is_adult() || part == 0.0 {
             continue;
         }
@@ -1294,10 +1305,9 @@ pub fn hold_rite(world: &mut World, members: &[SimId], needs: &[f32], leader_of:
     }
     world.sim_mut(officiant).prestige += LEADER_PRESTIGE * given;
     for &id in members {
-        let s = world.sim_mut(id);
-        let part = pantheon::share(s, faith);
+        let part = roles::part(world, world.sim(id), faith);
         if part > 0.0 {
-            s.grievance *= 1.0 - SOOTHED * part;
+            world.sim_mut(id).grievance *= 1.0 - SOOTHED * part;
         }
     }
     (world.tribe.rite_until, world.tribe.rite_faith) = (world.month + RITE_LASTS, faith);
@@ -1321,7 +1331,7 @@ pub struct Site {
 /// others left there, or a new one where most people live.
 pub fn site(world: &World) -> Option<Site> {
     let tribe = &world.tribe;
-    let (faith, devotion) = (tribe.faith, tribe.customs[culture::FAITH]);
+    let (faith, devotion) = (roles::builds_for(world, tribe.faith), tribe.customs[culture::FAITH]);
     if !world.cfg.belief || faith == NO_FAITH || devotion < GOES_ON || tribe.outcast.is_some() {
         return None;
     }
@@ -1341,7 +1351,7 @@ pub fn site(world: &World) -> Option<Site> {
             return Some(c);
         }
         let adults = tribe.members.iter().filter(|&&m| world.sim(m).alive && world.sim(m).is_adult()).count();
-        let have = tribe.cells.iter().filter(|&&c| standing(c).is_some_and(|m| m.faith == faith && m.raised)).count();
+        let have = tribe.cells.iter().filter(|&&c| standing(c).is_some_and(|m| (m.faith == faith || roles::on(world) && roles::honours(tribe, m.faith)) && m.raised)).count();
         if have > adults / ADULTS_EACH {
             return None;
         }
@@ -1422,7 +1432,7 @@ pub fn strength(world: &World, tribe: &Tribe) -> f32 {
     if !world.cfg.belief || tribe.faith == NO_FAITH || tribe.outcast.is_some() {
         return 0.0;
     }
-    let ours = tribe.cells.iter().filter_map(|&c| world.land.monument[c]).filter(|m| m.raised).map(|m| m.progress * pantheon::held(tribe, m.faith));
+    let ours = tribe.cells.iter().filter_map(|&c| world.land.monument[c]).filter(|m| m.raised).map(|m| m.progress * roles::regard(tribe, m.faith));
     let (sum, best) = ours.fold((0.0f32, 0.0f32), |(sum, best), m| (sum + m, best.max(m)));
     (best + FURTHER * (sum - best)).min(MOST) + publicworks::gather(world, tribe)
 }
@@ -1443,7 +1453,8 @@ pub fn bonds(world: &World, adults: &[SimId]) -> f32 {
     let shared = adults.iter().map(|&id| pantheon::among(world.sim(id), tribe)).sum::<f32>() / adults.len() as f32;
     let on_time = if tech::any_masters(world, adults, Tech::Calendar) { ON_THE_DAY } else { 1.0 };
     let rites = if rite_fresh(world, tribe.faith) || pantheon::on(world) && pantheon::theirs(tribe, tribe.rite_faith) && rite_fresh(world, tribe.rite_faith) { BY_RITES * on_time } else { 0.0 };
-    let priest = if priest_of(world, tribe, tribe.faith).is_some() { BY_PRIEST } else { 0.0 };
+    let served = priest_of(world, tribe, tribe.faith).is_some() || roles::on(world) && voices(world).0.iter().any(|&p| roles::honours(tribe, world.sim(p).faith));
+    let priest = if served { BY_PRIEST } else { 0.0 };
     BONDS * tribe.customs[culture::FAITH] * shared * (rites + priest + BY_MONUMENT * strength(world, tribe).min(1.0))
 }
 
@@ -1460,7 +1471,7 @@ pub fn reluctance(world: &World, need: f32, here: usize, there: usize) -> f32 {
     if !world.cfg.belief {
         return 0.0;
     }
-    let stands = |c: usize| world.land.monument[c].map_or(0.0, |m| m.progress * pantheon::held(&world.tribe, m.faith));
+    let stands = |c: usize| world.land.monument[c].map_or(0.0, |m| m.progress * roles::regard(&world.tribe, m.faith));
     LOYALTY * need * world.tribe.customs[culture::FAITH] * (stands(here) - stands(there))
 }
 
@@ -1474,7 +1485,7 @@ pub fn taken(world: &mut World, winner: usize, loser: usize, cell: usize) {
     let (w_id, l_id) = (w.id, l.id);
     let keeps = |f: u32| pantheon::theirs(w, f);
     let (at, on) = (world.land.monument[cell], world.land.sacred[cell]);
-    let share = |f: Option<u32>| f.map_or(0.0, |f| pantheon::held(l, f));
+    let share = |f: Option<u32>| f.map_or(0.0, |f| roles::regard(l, f));
     let (kept, theirs) = (at.is_some_and(|m| keeps(m.faith)), share(at.map(|m| m.faith)));
     let (spared, sacred_to) = (on.is_some_and(keeps), share(on));
     let (devotion, strictness) = (l.customs[culture::FAITH], l.customs[culture::TABOO]);
@@ -1520,7 +1531,12 @@ pub(crate) fn zealous(world: &World, a: usize, b: usize) -> bool {
     let wrath = |god: u32| world.holy_wrath.get(&(god, y.id)).is_some_and(|&until| world.month < until);
     others
         && x.customs[culture::FAITH] >= ZEALOUS
-        && (pantheon::of_people(x).any(|(god, w)| w >= pantheon::THEIRS && wrath(god)) || world.relation(x.id, y.id) <= HATED)
+        && (pantheon::of_people(x).any(|(god, w)| w >= pantheon::THEIRS && wrath(god)) || world.relation(x.id, y.id) <= HATED && denies(world, x, y))
+}
+
+/// Whether peoples who hate each other would make it a matter of the gods. Those who worship many have fought over much else, and seldom over that.
+fn denies(world: &World, x: &Tribe, y: &Tribe) -> bool {
+    !roles::on(world) || pantheon::jealous(world, x.faith) || pantheon::jealous(world, y.faith)
 }
 
 /// How many times as readily tribe `a` attacks tribe `b` for what each believes:
@@ -1571,7 +1587,7 @@ pub fn mediate(world: &mut World) {
 /// Whether a devout captor lets someone of their own faith go rather than own them.
 pub fn spares_captive(world: &mut World, captor: SimId, captive: SimId) -> bool {
     let (c, s) = (world.sim(captor), world.sim(captive));
-    let shared = pantheon::overlap(c, s);
+    let shared = pantheon::common(world, c, s);
     let brethren = world.cfg.belief && c.faith != NO_FAITH && shared > 0.0 && c.norms[culture::FAITH] >= SPARES;
     brethren && world.belief_rng.gen_bool(SPARED * shared as f64)
 }
@@ -1583,7 +1599,7 @@ pub fn frees_brethren(world: &World, holder: SimId, slave: SimId) -> bool {
     world.cfg.belief
         && bondage::is_slave(s)
         && h.faith != NO_FAITH
-        && pantheon::overlap(h, s) >= 0.5
+        && pantheon::common(world, h, s) >= 0.5
         && h.norms[culture::FAITH] >= DEVOUT_HOLDER
         && world.tribe.customs[culture::HEREDITARY] < FREES_BRETHREN
 }
@@ -1654,7 +1670,7 @@ pub fn month(world: &mut World) {
     let mut friends = Vec::new();
     for t in world.tribes.iter().filter(|t| t.faith != NO_FAITH) {
         for other in world.neighbouring_tribes(&t.cells, t.id) {
-            let shared = world.tribes.iter().find(|o| o.id == other).filter(|_| other > t.id).map_or(0.0, |o| pantheon::between(t, o));
+            let shared = world.tribes.iter().find(|o| o.id == other).filter(|_| other > t.id).map_or(0.0, |o| (pantheon::between(t, o) + roles::in_law(world, t, o)).min(1.0));
             if shared > 0.0 {
                 friends.push((t.id, other, shared));
             }
@@ -2192,7 +2208,7 @@ mod tests {
     fn people_come_round_to_their_rulers_faith_sooner_with_rites_and_a_priest() {
         let converted = |rites: bool, priest: bool| {
             let (mut w, m) = chiefdom(120, 0.6);
-            w.faiths.push(FaithInfo { id: 2, taboo: Taboo::Plants, tribe: 9, founded: 0, from: None, tenets: [None; culture::COUNT], scripture: None, cult: None, land: None, jealous: false, merged: None, also: Vec::new(), known: [0.0; 4] });
+            w.faiths.push(FaithInfo { id: 2, taboo: Taboo::Plants, tribe: 9, founded: 0, from: None, tenets: [None; culture::COUNT], scripture: None, cult: None, land: None, jealous: false, merged: None, also: Vec::new(), known: [0.0; 4], role: None });
             for &id in &m[60..] {
                 w.sim_mut(id).faith = 2;
                 w.sim_mut(id).patron = None;
@@ -2519,7 +2535,7 @@ mod tests {
 
     #[test]
     fn what_a_faith_teaches_reads_as_plain_words() {
-        let mut f = FaithInfo { id: 1, taboo: Taboo::Plants, tribe: 0, founded: 0, from: None, tenets: [None; culture::COUNT], scripture: None, cult: None, land: None, jealous: false, merged: None, also: Vec::new(), known: [0.0; 4] };
+        let mut f = FaithInfo { id: 1, taboo: Taboo::Plants, tribe: 0, founded: 0, from: None, tenets: [None; culture::COUNT], scripture: None, cult: None, land: None, jealous: false, merged: None, also: Vec::new(), known: [0.0; 4], role: None };
         assert_eq!(describe_tenets(&f), "");
         (f.tenets[culture::POLYGYNY], f.tenets[culture::SPARE_WOMEN], f.tenets[culture::HARSHNESS]) = (Some(0.1), Some(0.8), Some(0.5));
         assert_eq!(describe_tenets(&f), "monogamy, mercy to women, measured justice");

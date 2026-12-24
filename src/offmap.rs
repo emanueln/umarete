@@ -1546,6 +1546,7 @@ fn settle(world: &mut World, a: usize, b: Option<usize>, cell: usize, folk: &Fol
             }
         }
         world.tribes[a].gods = pantheon::gods_among(world, &world.tribes[a].members);
+        crate::roles::settled(world, a, folk.realm);
     }
     let name = world.name_tribe(&folk.language);
     world.tribes[a].name = name;

@@ -239,6 +239,7 @@ pub(crate) fn voyage(world: &mut World, ship: usize, path: &[usize], party: &[Si
     let winter = if world.land.season(home, world.month) < 1.0 { WINTER } else { 1.0 };
     let risk = 1.0 - (1.0 - STORM * winter * hull.design().risk).powi(sea as i32);
     if !world.ships_rng.gen_bool(risk.clamp(0.0, 1.0) as f64) {
+        crate::roles::landed(world, party, true);
         return None;
     }
     world.ships.remove(ship);
@@ -251,6 +252,7 @@ pub(crate) fn voyage(world: &mut World, ship: usize, path: &[usize], party: &[Si
         }
     }
     world.stats.ships.drowned += drowned.len() as u32;
+    crate::roles::landed(world, party, false);
     if hull != Hull::Sail || drowned.len() >= 2 {
         let lost = match drowned.len() {
             0 => "with nobody lost".to_string(),
