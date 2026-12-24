@@ -1696,6 +1696,10 @@ means over the years or counts for each world, with the range:
 
 Several gods each and mixed marriages stand out from the noise, and fewer prophets nearly so. The rest doesn't, population included: over 8 more seeds of 250 years a mean year had 502 people with many
 gods and 576 without, and the last year 1,182 and 952. All twelve worlds ended with at least two gods, in different proportions among their peoples.
+Together with free prices, ten seeds of 300 years had 753 people with and 877 without, and 721 and 728 in the middle one of the ten.
+
+On an island of the usual size (`--farming-tribes 4 --years 400`, seed 5) nearly all of 26 peoples worshipped the same two gods in the end, each about half. With one god each they all had the same one. Of the 24 mergers there 21 were of a
+breakaway with the god it had left. Few new gods come up once the first ones are shared by all.
 
 A jealous faith held 44% of a world once, 14% to 25% in three more and 4% or less in the other eight, and most were gone by the end. None of the twelve was taken over. It can happen: with 0.02 instead of 0.03 a year
 for what priests and temples do against mergers, one of the first four ended with 80% in jealous faiths. Nothing holds it back, or helps it, but what is told above.
