@@ -304,6 +304,10 @@ cargo run --release -- --no-settled-trades
 # and houses hold no land of the ruler (it needs hierarchy)
 cargo run --release -- --no-great-houses
 
+# A king has no more to rule with than a chief, and even most of a people would sooner walk out than
+# turn their ruler out
+cargo run --release -- --no-crowns
+
 # No priests who come over the sea with the god of their land and stay to preach it (they need the world beyond the sea, belief and many gods)
 cargo run --release -- --no-foreign-priests
 

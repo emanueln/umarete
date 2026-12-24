@@ -5087,6 +5087,14 @@ After year 50 the largest people held 31% of the land at the median. Someone hel
 
 `--no-realms` turns this off. Rolls are on `World::realms_rng`. In the yearly CSV, `largest_realm_land` and `largest_realm_people` measure the **same** people, first by parcels then by population, against all dry land and everybody alive and born. `pieces_per_realm` counts pieces joined on foot among peoples with land. `provinces` counts those still distinct and `province_revolts` counts risings to date.
 
+### Crowns
+
+**A king has more to rule with** than a chief (`crowns.rs`): 1.6 times what the age gives (see Seats of power), so word carries further and more far places can be minded. Councils, merchants and leagues have 0.85 times as much. A king is also 1.4 times as likely to go for a neighbour's land. The size of a people speaks for a kingship, by up to 0.3 at 320 grown people, and as far as 0.15 against it under 80.
+
+**Most of a people don't leave.** When more than half of the grown people would go, over a quarrel, a new chief or a foreign one, they stay and their leader takes the seat at the start of the next month. The last ruler goes off with those who still stand by them, if there are eight or more, or else lives on among the rest. A kingdom stays one, under a new family.
+
+`--no-crowns` turns this off. It draws nothing at random. The report has a line `Crowns:`.
+
 ### Tolls and smuggling
 
 Where a track or road crosses the land of a chiefdom, its chief asks a **toll** of
