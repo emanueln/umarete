@@ -1247,6 +1247,7 @@ fn rename(world: &mut World, from: u32, into: u32) {
     world.land.monument.iter_mut().flatten().for_each(|m| new(&mut m.faith));
     world.land.sacred.iter_mut().flatten().for_each(new);
     publicworks::renamed(world, from, into);
+    crate::missions::renamed(world, from, into);
     for ((god, by), until) in std::mem::take(&mut world.holy_wrath) {
         let god = if god == from { into } else { god };
         let kept = world.holy_wrath.entry((god, by)).or_insert(until);

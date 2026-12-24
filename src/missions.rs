@@ -967,17 +967,49 @@ fn shrine(world: &mut World, k: usize) {
         world.sim_mut(id).starvation += TRAIN_FOOD * time;
         done += time * tech::mason_pace(world, id) / SHRINE_WORK;
     }
-    let shrines = &mut world.missions.shrines;
-    let at = shrines.iter().position(|s| (s.0, s.1) == (cell, faith)).unwrap_or_else(|| {
-        shrines.push((cell, faith, 0.0));
-        shrines.len() - 1
+    if done <= 0.0 {
+        return;
+    }
+    let at = world.missions.shrines.iter().position(|s| s.0 == cell && pantheon::now(world, s.1) == faith);
+    let at = at.unwrap_or_else(|| {
+        world.missions.shrines.push((cell, faith, 0.0));
+        world.missions.shrines.len() - 1
     });
+    let shrines = &mut world.missions.shrines;
+    shrines[at].1 = faith;
     shrines[at].2 += done;
     if shrines[at].2 >= 1.0 {
         world.stats.missions.shrines += 1;
         let id = world.tribe.id;
         let text = format!("Those among the {} who had listened to {} raised a small shrine to {}", people(id), person(priest), pantheon::told(world, faith));
         world.chronicle(ChronicleKind::Tribe, 2, id, text);
+    }
+}
+
+/// Shrines and living missions of `from` become `into`'s, combining any partial work on the same parcel.
+pub(crate) fn renamed(world: &mut World, from: u32, into: u32) {
+    let mut merged: Vec<(usize, u32, f32)> = Vec::new();
+    for (cell, mut god, progress) in std::mem::take(&mut world.missions.shrines) {
+        if god == from {
+            god = into;
+        }
+        match merged.iter_mut().find(|s| (s.0, s.1) == (cell, god)) {
+            Some(s) => {
+                // Keep combined partial work just shy of done so the next tick counts and tells of it.
+                let neither = s.2 < 1.0 && progress < 1.0;
+                s.2 += progress;
+                if neither && s.2 >= 1.0 {
+                    s.2 = 0.999;
+                }
+            }
+            None => merged.push((cell, god, progress)),
+        }
+    }
+    world.missions.shrines = merged;
+    for m in &mut world.missions.missions {
+        if m.end.is_none() && m.faith == from {
+            m.faith = into;
+        }
     }
 }
 
@@ -1666,6 +1698,54 @@ mod tests {
         };
         let (with, without) = (won(true), won(false));
         assert!(with > without, "{with} and {without}");
+    }
+
+    #[test]
+    fn shrine_skips_empty_ticks_and_follows_a_merged_faith() {
+        let mut w = world(24);
+        let (_, god) = lands(&mut w);
+        let other = w.tribes[0].faith;
+        let some = w.tribes[0].members[1..=FLOCK].to_vec();
+        for &m in &some {
+            pantheon::bring_up(&mut w, m, &[(other, 0.8), (god, 0.2)]);
+            (w.sim_mut(m).norms[FAITH], w.sim_mut(m).free_time) = (1.0, 0.0);
+        }
+        w.activate(0);
+        shrine(&mut w, 0);
+        assert!(w.missions.shrines.is_empty(), "empty-handed tick leaves no zero entry");
+        // Start building, merge the two faiths mid-construction, and finish without an orphan entry.
+        for &m in &some {
+            w.sim_mut(m).free_time = 0.5;
+        }
+        shrine(&mut w, 0);
+        assert_eq!(w.missions.shrines.len(), 1);
+        let partial = w.missions.shrines[0].2;
+        assert!(partial > 0.0 && partial < 1.0);
+        // Merge through pantheon::merge so missions::renamed runs and combines partial entries too.
+        w.missions.shrines.push((HERE, other, 0.5));
+        w.activate(0);
+        pantheon::merge(&mut w, god, other);
+        let now_god = pantheon::now(&w, god);
+        assert_eq!(w.missions.shrines.len(), 1);
+        assert_eq!(w.missions.shrines[0].1, now_god);
+        assert!((w.missions.shrines[0].2 - (partial + 0.5)).abs() < 1e-5);
+        assert_eq!(w.missions.missions[0].faith, now_god);
+        // Even if merged is set directly without rename, shrine matches by pantheon::now.
+        let tid = w.tribes[0].id;
+        let third = belief::found(&mut w, tid, [0.5; culture::COUNT], None);
+        w.faiths[now_god as usize - 1].merged = Some((third, 0));
+        w.missions.missions[0].faith = third;
+        some.iter().for_each(|&m| pantheon::bring_up(&mut w, m, &[(third, 1.0)]));
+        w.activate(0);
+        shrine(&mut w, 0);
+        assert_eq!(w.missions.shrines.len(), 1);
+        assert_eq!(w.missions.shrines[0].1, third);
+        assert!(w.missions.shrines[0].2 > partial + 0.5);
+        // Two partial entries summing past 1.0 stay shy until the next tick counts the shrine.
+        let (a, b) = (third, belief::found(&mut w, tid, [0.5; culture::COUNT], None));
+        w.missions.shrines = vec![(HERE, a, 0.6), (HERE, b, 0.5)];
+        renamed(&mut w, b, a);
+        assert_eq!(w.missions.shrines, vec![(HERE, a, 0.999)]);
     }
 
     #[test]
