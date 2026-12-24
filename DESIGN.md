@@ -5330,7 +5330,7 @@ in payment for each grown head in the last few years (1× to 6×), in place of 3
 People with 6 months of food or more put a tenth of what they have above 5 months for each mouth into whatever they expect to keep and be taken, if someone at their camp will part with it,
 tracking each seller's food table and shared tribal ore across camps and capping the price in food at twice their budget.
 
-Merchant houses still hold nothing but coin, and buy only from those who take it. Company in taverns, games and gambling debts stay coin only. Foreign ships ask for silver on the beach and take silver (then copper) by weight; `offmap::pay` still pays in coin whenever `takes_coin` is true (even before local coinage, left for a separate off-map change). `paid_in_coin` in CSV and coin tribute count real coin only. What people pay in doesn't move prices.
+Merchant houses still hold nothing but coin, and buy only from those who take it. Company in taverns, games and gambling debts stay coin only. Foreign ships ask for silver on the beach and take silver (then copper) by weight; in `offmap::pay` they have coins only from a hundred years after someone here first worked iron, or once someone here strikes any (`coins_abroad`). `paid_in_coin` in CSV and coin tribute count real coin only. What people pay in doesn't move prices.
 
 **What the report says.** A people pays in a thing when over half of what its people took in ten years, by worth and food apart, was that one thing and mostly taken by people
 with no use for it, until it falls under 40%. The rules never look at it.
@@ -5364,6 +5364,42 @@ with no use for it, until it falls under 40%. The rules never look at it.
 **No early population dip** showed in these three runs (years 1–40 averaged 150, 104 and 106 with it against 118, 102 and 102 without; years 80–120 averaged 452, 360 and 512 against 362, 475 and 364).
 
 A lived year took 89, 100 and 107 µs with it (38, 45 and 35 s) and 97, 92 and 103 µs without (67, 42 and 51 s).
+
+### Owned metal and salt
+
+With `Config::own_metal` (`ores.rs`; it needs mining and `emergent_money`), every measure of copper, tin, iron, silver and salt belongs to somebody in `Sim::purse` (ordered by `Deposit`), instead of sitting on one pile per people. `--no-own-metal` puts it all back on one pile for each people.
+
+**Digging.** People go down a mine or work a salt pan only when what they expect to get out—their own need, unmet demand at their market or camp, or what foreign ships pay for copper—beats the food they won't find meanwhile, the sweat, and the collapse risk. What comes out is theirs where the land is nobody's or everybody's; whoever holds at least 20% of the fields on a parcel takes a quarter as rent, and a chief who takes tribute takes a share too. Either may pay a wage to keep what is dug instead, and holders send the bound when that pays more than other work.
+
+**Making things and salt.** Whoever orders a weapon, tool or ring brings metal from their household, or buys what the maker or the largest nearby holders (`ASKS = 3`) will spare. Smiths, patrons of smiths, chiefs arming followers, and harbourmasters buying copper for ships keep a working stock; scrap returns to whoever held the worn-out thing. Salt is the one thing pooled into the keeper's store, and it keeps only that store (and its keeper's food on the road); metal belongs to whoever dug or bought it even where food is pooled. Foreign ships still have no coins until local coinage exists or 100 years after someone here first worked iron (`offmap::coins_abroad`), paying in silver by weight until then. Road losses (`money::sinks`) and foreign sales by weight (`money::to_strangers`) debit `ores::lost` and `ores::used`, keeping every metal and salt conserved on both sides.
+
+**Keeping it fast.** Most people at a camp have no use for unworked metal, so `exchange` skips calling `uses` on them (`might_want`), caches each buyer's spending limit once per camp loop, and both `exchange` and `parts` sort holders by stock and ask only the top three (`ASKS = 3`).
+
+**What it does.** Post-rebase runs on two small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2 --years 400`, seeds `21` and `23`; seed `26` was deferred to keep total simulation time under the 4-minute budget while the host ran at load ~9):
+
+| | seed 21 on | seed 21 off | seed 23 on | seed 23 off |
+| --- | --- | --- | --- | --- |
+| alive at year 400 (tribes) | 3,306 (14) | 3,298 (17) | 873 (7) | 2,379 (14) |
+| mean population / avg age | 1,589 / 13.6 | 1,708 / 14.4 | 611 / 14.6 | 1,390 / 14.7 |
+| Copper / Bronze / Iron Age, year | 334 / 367 / never | 126 / 242 / 293 | never / never / never | 148 / 189 / never |
+| dug (Cu / Fe / Ag / salt) | 2,016 / 0 / 0 / 4,243 | 4,312 / 853 / 62 / 4,171 | 0 / 0 / 0 / 4,145 | 6,590 / 0 / 96 / 4,478 |
+| weapons (Cu / Brz / Fe) | 938 / 150 / 0 | 1,834 / 810 / 166 | 0 / 0 / 0 | 2,380 / 1,303 / 0 |
+| tools (Cu / Brz / Fe / steel) | 2,085 / 599 / 0 / 0 | 3,197 / 3,901 / 1,243 / 214 | 0 / 0 / 0 / 0 | 3,350 / 5,439 / 0 / 0 |
+| food rotted in pits | 27,446 | 26,951 | 10,467 | 18,589 |
+| stores salted (months, %) | 8,776 (9%) | 1,446 tribe-mo | 10,133 (21%) | 1,490 tribe-mo |
+| mine months (own / wage / bound) | 70% / 18% / 12% | — | 72% / 17% / 11% | — |
+| mine wages paid (food) | 1,171 | — | 541 | — |
+| copper exported (chiefs' share) | 186 (30%) | 612 | 0 | 1,805 |
+| owned value / richest tenth | 1,294 / 81% | — | 299 / 76% | — |
+| pre-coin shares (wool / Cu / salt / Sn / Ag) | 62 / 17 / 13 / 5 / 0% | 77 / 13 / 0 / 0 / 0% | 57 / 0 / 22 / 0 / 0% | 58 / 19 / 0 / 0 / 17% |
+| passed on (pre-coin / coined) | 52% / — | 40% / 70% | 29% / — | 54% / — |
+| dominant-money spells | 74 (41 wool, 18 salt, 14 Cu, 1 Sn) | 127 (72 coin, 40 wool, 13 Cu, 2 goat) | 15 (9 salt, 5 wool, 1 cattle) | 77 (30 wool, 29 Cu, 18 Ag) |
+| offers refused (silver share) | 796,694 (97%) | 261,986 (99%) | 213,976 (100%) | 17,084 (81%) |
+| wall time (s/100k person-years) | 76.91 s (12.10) | 76.32 s (11.17) | 31.51 s (12.90) | 72.53 s (13.04) |
+
+Ownership slows metal adoption sharply: without a shared tribal pile to draw down, Copper Age slipped from year 126 to 334 in seed 21 (Iron Age never arrived in 400 years) and never arrived in seed 23, where people dug 4,145 salt and left copper untouched. In return, salt became real working money (18 and 9 spells) and kept 9%–21% of household stores, tin entered payments in seed 21 (5%, 1 spell), and no foreign coin leaked into either pre-Iron world. Ownership concentrated tightly (76%–81% in the richest tenth). Because foreign ships still bring silver before local silver demand or coins tip it, unaccepted silver drove 796,694 and 213,976 refusals (mean 39,933 months idle before passing on in seed 21). Overhead stayed modest: `+8.3%` per 100k person-years on seed 21 and `-1.1%` on seed 23.
+
+**Lessons for household food stores.** Pre-filtering buyers (`might_want`) and asking only the top few holders (`ASKS = 3`) kept personal-ownership exchange under ~10% overhead even past 3,000 people. Keeping every inflow and outflow—including road losses (`sinks`) and foreign sales (`to_strangers`)—on one conservation ledger caught subtle leaks early, especially with a tight bound (`0.5 + 0.005 * came`). Removing an automatic tribal floor also slows macro pace dramatically when individuals wait for personal payoff, so household food stores will want the same watch on early growth, settlement pace, and illiquid surpluses piling up without local sinks. Finally, always index purse arrays by named enum variants (`Deposit::Silver as usize`), never bare positions.
 
 ### Grain price caps
 
