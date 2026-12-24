@@ -461,6 +461,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         let free = free - homes::build(world, id, free);
         let free = free - better_farming::build(world, id, free);
         let free = free - cloth::build(world, id, free);
+        let free = free - crate::luxury::build(world, id, free);
         let free = free - ships::build(world, id, free);
         let free = free - civic::build(world, id, free);
         let free = free - sieges::build(world, id, free);

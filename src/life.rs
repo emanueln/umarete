@@ -54,6 +54,7 @@ pub fn handle_deaths(world: &mut World) {
         homes::inherit(world, id);
         better_farming::inherit(world, id);
         cloth::inherit(world, id);
+        crate::luxury::inherit(world, id);
         // An unborn child dies with its mother.
         if let Some(fetus) = world.sim(id).carrying {
             world.kill(fetus, DeathCause::MotherDied);

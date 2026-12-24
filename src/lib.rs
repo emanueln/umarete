@@ -57,6 +57,7 @@ pub mod letters;
 pub mod life;
 pub mod live;
 pub mod marriage;
+pub mod luxury;
 pub mod maths;
 pub mod mercenaries;
 pub mod market;
