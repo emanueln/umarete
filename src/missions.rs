@@ -1447,6 +1447,60 @@ mod tests {
     }
 
     #[test]
+    fn enough_followers_raise_a_shrine_and_a_few_dont() {
+        let raised = |followers: usize| {
+            let mut w = world(9);
+            let (_, god) = lands(&mut w);
+            chief(&mut w, god, true, 0.5);
+            let some = w.tribes[0].members[1..=followers].to_vec();
+            for m in some {
+                let old = w.sim(m).faith;
+                pantheon::bring_up(&mut w, m, &[(old, 0.55), (god, 0.45)]);
+                (w.sim_mut(m).norms[FAITH], w.sim_mut(m).free_time) = (1.0, 0.5);
+            }
+            w.activate(0);
+            pantheon::count(&mut w);
+            for _ in 0..12 * 10 {
+                shrine(&mut w, 0);
+                w.tribe.members.clone().into_iter().for_each(|m| w.sim_mut(m).starvation = -1.0);
+            }
+            (w.stats.missions.shrines, w.land.monument[HERE].is_some_and(|m| m.faith == god && m.raised))
+        };
+        assert_eq!((raised(8), raised(3)), ((1, true), (0, false)));
+    }
+
+    #[test]
+    fn the_sick_remember_whom_a_healer_prayed_to() {
+        let vows = |craft: Craft| {
+            let mut w = world(10);
+            let (_, god) = lands(&mut w);
+            (w.missions.missions[0].craft, w.missions.missions[0].speaks) = (craft, [1.0; FAMILY_COUNT]);
+            let some = w.tribes[0].members[1..6].to_vec();
+            for m in some {
+                w.sim_mut(m).sick = Some(0);
+            }
+            w.activate(0);
+            (0..20).for_each(|_| tend(&mut w, 0));
+            w.tribe.members.iter().filter(|&&m| w.sim(m).vow.is_some_and(|v| v.god == god && v.trouble == Trouble::Sickness)).count()
+        };
+        assert_eq!((vows(Craft::Healing), vows(Craft::Letters)), (5, 0));
+    }
+
+    #[test]
+    fn those_who_come_back_may_have_taken_up_a_god_over_there() {
+        let mut w = world(11);
+        let from = w.tribes[0].id;
+        let mixed = (0..100).filter(|_| {
+            let mut gods = vec![(1, 1.0)];
+            lived_there(&mut w, 100, from, &mut gods);
+            assert!((gods.iter().map(|g| g.1).sum::<f32>() - 1.0).abs() < 1e-5);
+            gods.len() == 2 && w.faiths[gods[1].0 as usize - 1].land.is_some()
+        });
+        assert!((30..70).contains(&mixed.count()));
+        assert_eq!(w.faiths.iter().filter(|f| f.land.is_some()).count(), w.offmap.realms.len());
+    }
+
+    #[test]
     fn ships_and_raiders_go_easier_on_those_who_share_their_god() {
         let mut w = world(7);
         let (_, god) = lands(&mut w);
