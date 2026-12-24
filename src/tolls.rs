@@ -25,7 +25,9 @@ use crate::bandits::Load;
 use crate::crime;
 use crate::culture;
 use crate::genes::Trait;
+use crate::guilds;
 use crate::land::TRACK;
+use crate::money;
 use crate::sim::SimId;
 use crate::specialists;
 use crate::trade::{self, Cargo};
@@ -207,13 +209,18 @@ pub(crate) fn pass(world: &mut World, path: &[usize], sender: u32, party: &[SimI
                 let price = coin::at_the_door(world, gate.chief);
                 let rest = food * gate.rate * price;
                 let from_load = coin * gate.rate + rest.min(coin * (1.0 - gate.rate));
-                let rest = (coin * gate.rate + rest - from_load).max(0.0);
+                let mut rest = (coin * gate.rate + rest - from_load).max(0.0);
+                // Or whatever else a chief takes, out of the first one's own purse.
+                if load.house.is_none() && money::on(world) {
+                    rest -= guilds::settle(world, head, gate.chief, rest);
+                }
                 let own = match load.house {
                     Some(g) => {
                         let own = rest.min(coffer - due).max(0.0);
                         world.guilds[g as usize].coffer -= own;
                         own
                     }
+                    None if money::on(world) => 0.0,
                     None => rest.min(world.sim(head).coin).max(0.0),
                 };
                 if load.house.is_none() {

@@ -25,6 +25,7 @@ use crate::food;
 use crate::guilds;
 use crate::market;
 use crate::maths::Maths;
+use crate::money;
 use crate::pits;
 use crate::pricefix;
 use crate::sim::{Sim, SimId};
@@ -114,7 +115,7 @@ fn known(world: &World) -> std::cell::RefMut<'_, Known> {
 }
 
 /// The tribe that someone lives in, whoever's month it is.
-fn home(world: &World, id: SimId) -> &Tribe {
+pub(crate) fn home(world: &World, id: SimId) -> &Tribe {
     let tribe = world.sim(id).tribe;
     if tribe == world.tribe.id { &world.tribe } else { world.tribe_index(tribe).map_or(&world.tribe, |t| &world.tribes[t]) }
 }
@@ -210,6 +211,12 @@ fn look_up(world: &World, keeper: SimId) {
     }
 }
 
+/// Months of food that go bad in a month in the store and the bins that someone keeps.
+pub(crate) fn rots(world: &World, id: SimId) -> f32 {
+    let (s, [store, grain]) = (world.sim(id), lost(world, id));
+    store * s.store.max(0.0) + grain * s.grain.max(0.0)
+}
+
 /// How many grown people live off the same store as someone, as far as what they eat goes.
 pub(crate) fn mouths(world: &World, id: SimId) -> f32 {
     let keeper = trade::keeper(world, id);
@@ -235,6 +242,15 @@ impl Table {
     /// Months the food lasts, less than none for those who have gone without.
     pub(crate) fn months(&self) -> f32 {
         self.has / self.need
+    }
+
+    /// What they eat in a month, and what whoever keeps the store could part with.
+    pub(crate) fn need(&self) -> f32 {
+        self.need
+    }
+
+    pub(crate) fn own(&self) -> f32 {
+        self.own
     }
 
     /// What a further month of food is worth, next to what one usually is.
@@ -432,9 +448,14 @@ pub(crate) fn wants_food(world: &World, table: &Table, id: SimId) -> bool {
 /// for now, or a month of it is worth no more to them than it costs, then coin, and for what is left as much food as makes up for it. Nothing if there isn't
 /// that much of it, or no amount would do.
 pub(crate) fn split(seller: &Table, value: f32, most: f32, purse: f32, grain: f32, coin: f32) -> Option<(f32, f32)> {
+    split_by(seller, value, most, grain, coin, |rest| rest.min(purse))
+}
+
+/// The same where what there is besides food depends on how much is left to pay (see `money`).
+pub(crate) fn split_by(seller: &Table, value: f32, most: f32, grain: f32, coin: f32, others: impl FnOnce(f32) -> f32) -> Option<(f32, f32)> {
     let first = seller.buys(over_coin(grain * coin)).min(value / grain).min(most).max(0.0);
     let rest = (value - first * grain).max(0.0);
-    let paid = rest.min(purse).max(0.0);
+    let paid = others(rest).max(0.0);
     let left = rest - paid;
     if left <= 1e-4 * value {
         return Some((first, paid));
@@ -447,6 +468,9 @@ pub(crate) fn split(seller: &Table, value: f32, most: f32, purse: f32, grain: f3
 /// `seller` is the table that food would come to.
 pub(crate) fn terms(world: &World, table: &Table, seller: SimId, buyer: SimId, value: f32, most: f32) -> Option<(f32, f32)> {
     let (grain, coin) = going(world, seller);
+    if money::on(world) {
+        return split_by(table, value / coin, most, grain / coin, coin, |rest| money::could_pay(world, buyer, seller, rest * coin) / coin);
+    }
     let takes = guilds::on(world) && (guilds::reckons_in_coin(world, buyer) || guilds::reckons_in_coin(world, seller));
     split(table, value / coin, most, if takes { world.sim(buyer).coin } else { 0.0 }, grain / coin, coin)
 }
@@ -496,7 +520,13 @@ pub(crate) fn owes(world: &World, from: SimId, to: SimId, sum: f32, most: f32) -
     }
     let (grain, each) = going(world, to);
     let takes = guilds::on(world) && (guilds::reckons_in_coin(world, from) || guilds::reckons_in_coin(world, to));
-    let coin = if takes { world.sim(from).coin.min(sum / each) } else { 0.0 };
+    let coin = if money::on(world) {
+        money::could_pay(world, from, to, sum) / each
+    } else if takes {
+        world.sim(from).coin.min(sum / each)
+    } else {
+        0.0
+    };
     let (food, counts) = fills(&table, sum - coin * each, most, grain, house(world, from).further());
     (food, coin, counts + coin * each)
 }

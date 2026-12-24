@@ -264,7 +264,7 @@ pub(crate) fn subscribe(world: &mut World, house: u32, t: usize, cell: usize, ow
         if s.camp != cell || !free(world, id) || s.guild.is_some_and(|g| matches!(world.guilds[g as usize].kind, GuildKind::Merchant | GuildKind::Slaver)) {
             continue;
         }
-        let spare = guilds::purse(world, id) - KEPT / price;
+        let spare = guilds::minted(world, id) - KEPT / price;
         let regard = (name * trust(world, id, Backed::House(house))).min(MOST_TRUST);
         let offer = spare * boldness(world, id) * regard;
         if regard >= TRUSTS && offer >= LEAST_STAKE / price {
@@ -460,7 +460,7 @@ fn spare(world: &World, id: SimId) -> (f32, f32) {
 }
 
 fn spare_coin(world: &World, id: SimId) -> f32 {
-    (guilds::purse(world, id) - KEPT).max(0.0)
+    (guilds::minted(world, id) - KEPT).max(0.0)
 }
 
 /// How well a captain's name stands with their people for leading a raid.

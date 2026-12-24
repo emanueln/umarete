@@ -57,7 +57,7 @@ const PLENTY: f32 = 20.0;
 /// What it is worth to people to keep what they have more than one of, next to the usual price: a second tool for when the
 /// first breaks, wool to spin and cloth to wear, beer to drink, ore for the smiths, and fine things to show or to melt down.
 const SECOND: f32 = 0.35;
-const TO_SPIN: f32 = 0.3;
+pub(crate) const TO_SPIN: f32 = 0.3;
 const TO_DRINK: f32 = 0.45;
 pub(crate) const TO_SMELT: f32 = 0.4;
 const TO_SHOW: f32 = 0.4;

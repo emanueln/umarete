@@ -243,7 +243,7 @@ fn pass_on_captives(world: &mut World, dead: SimId) {
 fn pass_on_goods(world: &mut World, dead: SimId) {
     let store = std::mem::take(&mut world.sim_mut(dead).store);
     let goods = std::mem::take(&mut world.sim_mut(dead).goods);
-    if store <= 0.0 && goods.iter().all(|&units| units == 0) && world.sim(dead).coin <= 0.0 {
+    if store <= 0.0 && goods.iter().all(|&units| units == 0) && world.sim(dead).coin <= 0.0 && world.sim(dead).purse.ore == [0.0; 3] {
         return;
     }
     let in_tribe = |world: &World, id: SimId| {

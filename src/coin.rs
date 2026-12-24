@@ -224,7 +224,7 @@ pub(crate) fn price(world: &World, id: SimId) -> f32 {
 /// A chief takes what someone owes them in food in coin instead, as far as the other has it,
 /// unless there is little to eat in the chief's own store. Returns how much food that was.
 pub(crate) fn instead(world: &mut World, from: SimId, chief: SimId, food: f32) -> f32 {
-    if food <= 0.0 || world.sim(from).coin <= 0.0 || !first(world) {
+    if food <= 0.0 || guilds::purse_or_coin(world, from) <= 0.0 || !first(world) {
         return 0.0;
     }
     let c = world.sim(chief);
@@ -237,7 +237,7 @@ pub(crate) fn instead(world: &mut World, from: SimId, chief: SimId, food: f32) -
         return 0.0;
     }
     let price = price(world, chief);
-    let coin = guilds::settle(world, from, chief, (food * price).min(PARTS_WITH * world.sim(from).coin));
+    let coin = guilds::settle(world, from, chief, (food * price).min(PARTS_WITH * guilds::purse_or_coin(world, from)));
     let food = coin / price;
     world.stats.coin.tribute += food;
     food
@@ -290,7 +290,7 @@ pub(crate) fn bread(world: &mut World) {
         for payer in std::iter::once(id).chain(parents.into_iter().flatten()) {
             let p = world.sim(payer);
             let wants = world.sim(id).starvation;
-            if payer == seller || !p.alive || p.tribe != home || p.coin <= 0.0 || wants <= 0.0 {
+            if payer == seller || !p.alive || p.tribe != home || guilds::purse_or_coin(world, payer) <= 0.0 || wants <= 0.0 {
                 continue;
             }
             let mut price = price(world, seller);
@@ -306,7 +306,7 @@ pub(crate) fn bread(world: &mut World) {
                     price = asks;
                 }
             }
-            let food = wants.min(p.coin / price).min(spare).max(0.0);
+            let food = wants.min(guilds::purse_or_coin(world, payer) / price).min(spare).max(0.0);
             let paid = guilds::settle(world, payer, seller, food * price) / price;
             world.sim_mut(seller).store -= paid;
             world.sim_mut(id).starvation -= paid;

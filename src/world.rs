@@ -3,6 +3,7 @@
 use crate::levant;
 use crate::worth;
 use crate::market;
+use crate::money;
 use crate::density;
 use crate::reputation;
 use crate::speculation;
@@ -379,6 +380,9 @@ pub struct Config {
     /// Whether prices go as high and as low as people take them, with no limit but a chief's decree, and food that is given in
     /// payment is worth what it is to whoever gets it (see `worth`).
     pub free_prices: bool,
+    /// Whether people take whatever they think that others will take from them in turn, so that something may come to be money
+    /// long before there are coins, and coins only spread as far as people take them (see `money`).
+    pub emergent_money: bool,
     /// Whether those who lend ask for what coin is worth where they live and for the risk they take, and people with
     /// coin to spare lend it to their neighbours (see `interest`).
     pub interest_rates: bool,
@@ -635,6 +639,7 @@ impl Config {
             dear_coin: false,
             real_prices: false,
             free_prices: false,
+            emergent_money: false,
             interest_rates: false,
             speculation: false,
             density: false,
@@ -666,7 +671,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, many_gods: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, many_gods: false, ..self }
     }
 }
 
@@ -777,6 +782,7 @@ impl Default for Config {
             dear_coin: true,
             real_prices: true,
             free_prices: true,
+            emergent_money: true,
             interest_rates: true,
             speculation: true,
             density: true,
@@ -1174,6 +1180,8 @@ pub struct YearSnapshot {
     pub copper: copper::Year,
     /// How far apart prices were, and what people had been paid in by this year (see `worth`).
     pub worth: worth::Year,
+    /// What people had been paid in besides food by this year, and what peoples pay in (see `money`).
+    pub money: money::Year,
     /// Whom people worship beside the god they hold first (see `pantheon`).
     pub pantheon: pantheon::Year,
     /// Baths, arenas, forums and temples (see `publicworks`).
@@ -1422,6 +1430,7 @@ pub struct Stats {
     pub offmap: offmap::Tally,
     pub copper: copper::Tally,
     pub worth: worth::Tally,
+    pub money: money::Tally,
     pub public_works: publicworks::Tally,
     pub climate: climate::Tally,
     pub reputation: reputation::Tally,
@@ -2061,6 +2070,8 @@ pub struct World {
     pub(crate) worth: std::cell::RefCell<worth::Known>,
     /// What houses, land, horses and evenings go for where they are (see `worth`).
     pub(crate) asked: worth::Asked,
+    /// What people saw others take, and what each people was paid in lately (see `money`).
+    pub(crate) money: money::State,
     swapped_at: u64,
     /// Sums over this year's months of the share of adults hungry and well fed.
     year_hunger: (f32, f32),
@@ -2236,6 +2247,7 @@ impl World {
             kept: Default::default(),
             worth: Default::default(),
             asked: Default::default(),
+            money: Default::default(),
             swapped_at: 0,
             year_hunger: (0.0, 0.0),
             food_recorded: (0.0, 0.0),
@@ -2617,6 +2629,7 @@ impl World {
             prestige: 0.0,
             store: 0.0,
             coin: 0.0,
+            purse: Default::default(),
             debt: 0.0,
             credit: 0.5,
             infamy: 0.0,
@@ -2946,6 +2959,7 @@ impl World {
         guard::survey(self);
         trade::dawn(self);
         mining::dawn(self);
+        money::dawn(self);
         for t in 0..self.tribes.len() {
             self.activate(t);
             for i in 0..self.tribe.members.len() {
@@ -2995,6 +3009,7 @@ impl World {
             nomads::month(self);
             wild::burn_stage(self);
             mining::month(self);
+            money::month(self);
             farm::farm_stage(self);
             herds::herd_stage(self);
             food::food_stage(self);
@@ -3045,6 +3060,7 @@ impl World {
         ships::month(self);
         trade::month(self);
         interest::markets(self);
+        money::dusk(self);
         speculation::month(self);
         pricefix::month(self);
         piracy::month(self);
@@ -3661,6 +3677,7 @@ impl World {
             offmap: offmap::year(self),
             copper: copper::year(self),
             worth: worth::year(self),
+            money: money::year(self),
             pantheon: pantheon::year(self),
             public_works: publicworks::year(self),
             price_decrees: self.stats.pricefix.decrees,

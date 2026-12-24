@@ -30,6 +30,7 @@ use crate::market;
 use crate::marriage;
 use crate::maths::{Maths, pick};
 use crate::mining;
+use crate::money;
 use crate::outcasts;
 use crate::rest;
 use crate::servants;
@@ -487,6 +488,7 @@ fn surrender(world: &mut World, id: SimId, holder: SimId) {
     let (fields, grain, seed) = (std::mem::take(&mut s.fields), std::mem::take(&mut s.grain), s.seed);
     let (herd, wool, store) = (std::mem::take(&mut s.herd), std::mem::take(&mut s.wool), std::mem::take(&mut s.store));
     let coin = std::mem::take(&mut s.coin);
+    money::take(world, id, 1.0, taker);
     farm::take_over(world, taker, fields, grain, seed);
     let t = world.sim_mut(taker);
     herds::join(t, &herd);

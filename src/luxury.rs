@@ -35,6 +35,7 @@ use crate::land::{NO_OWNER, Terrain};
 use crate::market;
 use crate::maths;
 use crate::mining::{self, Deposit};
+use crate::money;
 use crate::nobility;
 use crate::rest::{TRAIN_FOOD, TRAIN_RESERVE};
 use crate::sim::{Sim, SimId};
@@ -88,7 +89,7 @@ const AROUND: usize = 2;
 
 /// Measures of silver in a ring or a brooch, of copper where there is no silver, and the wood it
 /// takes to melt either, and glass, as shares of a parcel's woods in full leaf.
-const SILVER: f32 = 0.1;
+pub(crate) const SILVER: f32 = 0.1;
 const COPPER: f32 = 0.5;
 const FUEL: f32 = 0.03;
 /// Coin that a jeweler doesn't melt down, and what one buys next to the usual from which they
@@ -103,7 +104,7 @@ const FOR_JEWELS: [f32; 2] = [0.5, 0.01];
 const SKILLED: f32 = 0.3;
 const HEADS: usize = 40;
 const SHARE: f32 = 0.4;
-const STOCK: f32 = 3.0;
+pub(crate) const STOCK: f32 = 3.0;
 
 /// How much a chief, a noble, a guild's master and a priest have to show, and the highest
 /// rank; and coin with which someone cares half as much for show as can be.
@@ -387,6 +388,11 @@ fn materials(world: &mut World, id: SimId, kind: Luxury, wanted: f32) -> f32 {
     if kind == Luxury::Glass {
         return if mining::fire_up(world, camp, FUEL * wanted) { wanted } else { 0.0 };
     }
+    let own = money::own_silver(world, id, SILVER * wanted);
+    if own > 0.0 {
+        world.stats.luxury.silver += own as f64;
+        return own / SILVER;
+    }
     for (metal, each) in [(Deposit::Silver, SILVER), (Deposit::Copper, COPPER)] {
         let used = mining::draw(world, camp, metal, each * wanted, FUEL / each);
         if used > 0.0 {
@@ -406,6 +412,20 @@ fn materials(world: &mut World, id: SimId, kind: Luxury, wanted: f32) -> f32 {
     world.sim_mut(id).coin -= coin;
     world.stats.luxury.melted += coin as f64;
     coin / each
+}
+
+/// Whether someone makes jewelry this month.
+pub(crate) fn makes_jewelry(world: &World, id: SimId) -> bool {
+    world.treasures.makers.get(&id) == Some(&Luxury::Jewelry)
+}
+
+/// A jeweler makes someone a ring of their own silver.
+pub(crate) fn ring(world: &mut World, id: SimId, jeweler: SimId) {
+    let k = Luxury::Jewelry as usize;
+    world.sim_mut(jeweler).starvation += TRAIN_FOOD * WORK[k];
+    world.treasures.chests.entry(id).or_default().own[k] += 1.0;
+    world.stats.luxury.made[k] += 1.0;
+    world.stats.luxury.silver += SILVER as f64;
 }
 
 /// Silver that people who know so much would have for their jewelers.

@@ -35,6 +35,7 @@ use crate::food;
 use crate::genes::Trait;
 use crate::guilds::{self, GuildKind};
 use crate::maths::{self, Maths};
+use crate::money;
 use crate::reputation;
 use crate::sim::{DeathCause, SimId};
 use crate::tech::{self, Tech};
@@ -644,7 +645,8 @@ fn sell(world: &mut World, k: usize, cell: usize, there: &[SimId], least: f32, p
                 Owner::House(g) if hungry => guilds::credit(world, g, payer),
                 _ => 0.0,
             };
-            let food = left.min(world.hoards[k].food).min((guilds::purse(world, payer) + credit) / asks);
+            let has = if let Owner::House(_) = owner { guilds::minted(world, payer) } else { guilds::purse(world, payer) };
+            let food = left.min(world.hoards[k].food).min((has + credit) / asks);
             if food < 0.01 {
                 continue;
             }
@@ -653,6 +655,8 @@ fn sell(world: &mut World, k: usize, cell: usize, there: &[SimId], least: f32, p
                 Owner::House(g) => guilds::charge(world, g, payer, due),
                 Owner::Person(to) => guilds::settle(world, payer, to, due),
             };
+            // Whatever they have that this seller won't take buys nothing.
+            let (food, due) = if matches!(owner, Owner::Person(_)) && money::on(world) { (food * paid / due, paid) } else { (food, due) };
             if let Owner::House(g) = owner {
                 world.guilds[g as usize].coffer += paid;
             }
@@ -706,7 +710,7 @@ fn take_abroad(world: &mut World, k: usize, camps: &Camps, least: f32) {
     for &x in there {
         let s = world.sim(x);
         let need = LIKES_TO_HAVE * food::need(world, x) + s.starvation.max(0.0) - s.store.max(0.0) - s.grain;
-        let wanted = need.min(guilds::purse(world, x) / asks);
+        let wanted = need.min(guilds::minted(world, x) / asks);
         if wanted > 0.05 && s.is_adult() {
             wants.push((x, wanted));
         }

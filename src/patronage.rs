@@ -754,7 +754,7 @@ fn give(world: &mut World, t: usize, giver: SimId, faith: u32, to: To, sum: f32)
             coin
         }
         (To::Order(_), _) => {
-            let coin = guilds::purse(world, giver).min(sum * price);
+            let coin = guilds::minted(world, giver).min(sum * price);
             world.sim_mut(giver).coin -= coin;
             world.stats.guilds.coin_traded += coin;
             coin

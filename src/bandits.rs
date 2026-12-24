@@ -24,6 +24,7 @@ use crate::herds;
 use crate::intertribal;
 use crate::land::{NO_OWNER, TRACK, Terrain};
 use crate::marriage;
+use crate::money;
 use crate::outcasts;
 use crate::politics;
 use crate::sim::{DeathCause, SimId, ages};
@@ -963,7 +964,7 @@ fn chief_responses(world: &mut World) {
             let odds = power(world, &party) / (power(world, &fit(world, b)) * world.land.high_ground(lair) * intertribal::river_line(world, t, Some(lair))).max(1.0);
             // The rich and easygoing would rather pay, and the outmatched have to.
             let price = PASSAGE + PASSAGE_EACH * outcasts::grown(world, b).len() as f32;
-            let purse = world.sim(chief).store + world.sim(chief).grain + guilds::purse(world, chief);
+            let purse = world.sim(chief).store + world.sim(chief).grain + guilds::minted(world, chief);
             let easy = (purse / (EASILY * price)).min(1.0) * (1.0 - world.sim(chief).t(Trait::Ambition) / 100.0);
             let pays = purse >= price && (odds < SURE || world.trade_rng.gen_bool(easy.clamp(0.0, 1.0) as f64));
             if pays {
@@ -981,7 +982,7 @@ fn chief_responses(world: &mut World) {
 /// A chief pays band `b` to let their people pass.
 fn buy_passage(world: &mut World, t: usize, b: usize, chief: SimId, price: f32) {
     let Some(leader) = outcasts::head(world, b) else { return };
-    let coin = price.min(guilds::purse(world, chief));
+    let coin = price.min(guilds::minted(world, chief));
     let food = price - coin;
     let s = world.sim_mut(chief);
     s.coin -= coin;
@@ -1100,6 +1101,7 @@ fn clear(world: &mut World, t: usize, b: usize, chief: SimId, party: &[SimId]) {
         let s = world.sim_mut(m);
         found += std::mem::take(&mut s.store);
         coin += std::mem::take(&mut s.coin);
+        money::take(world, m, 1.0, chief);
     }
     world.sim_mut(chief).coin += coin;
     world.stats.guilds.coin_looted += coin;

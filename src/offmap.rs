@@ -50,6 +50,7 @@ use crate::market;
 use crate::marriage;
 use crate::maths::pick;
 use crate::mining::{self, Deposit};
+use crate::money;
 use crate::names::{FAMILY_COUNT, Language};
 use crate::outcasts;
 use crate::pantheon;
@@ -885,9 +886,13 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
 /// Strangers pay someone for what they had: in coin where people know what it is, and in silver by weight, or oil and
 /// dried fish, where they don't.
 pub(crate) fn pay(world: &mut World, t: usize, to: SimId, sum: f32, coined: bool) {
+    let coined = if money::on(world) { money::takes_coin(world, to) } else { coined };
     if coined {
         world.sim_mut(to).coin += sum;
         world.stats.guilds.coin_traded += sum;
+    } else if mining::on(world) && money::on(world) {
+        money::paid_silver(world, to, sum);
+        world.sim_mut(to).prestige += 0.1 * sum;
     } else if mining::on(world) {
         world.tribes[t].resources[Deposit::Silver as usize] += sum / mining::price(Deposit::Silver);
         world.sim_mut(to).prestige += 0.1 * sum;

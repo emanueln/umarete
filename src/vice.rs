@@ -40,6 +40,7 @@ use crate::kidnap;
 use crate::life;
 use crate::marriage;
 use crate::maths;
+use crate::money;
 use crate::nobility;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
@@ -444,7 +445,7 @@ fn game(world: &mut World, adults: &[SimId], [a, b]: [SimId; 2], house: Option<u
         odds += edge;
     }
     let (winner, loser) = if world.vice_rng.gen_bool(odds.clamp(0.02, 0.98) as f64) { (a, b) } else { (b, a) };
-    let paid = crime::pay(world, loser, winner, stake);
+    let paid = money::in_coin_only(world, |w| crime::pay(w, loser, winner, stake));
     let short = stake - paid;
     if short > LEAST_STAKE {
         owe(world, loser, winner, short);
@@ -459,7 +460,7 @@ fn game(world: &mut World, adults: &[SimId], [a, b]: [SimId; 2], house: Option<u
     }
     if let Some(h) = house {
         let keeper = world.houses[h].keeper;
-        let rake = crime::pay(world, winner, keeper, RAKE * paid);
+        let rake = money::in_coin_only(world, |w| crime::pay(w, winner, keeper, RAKE * paid));
         earned(world, h, rake);
     }
     let left = crime::wealth(world, loser);
@@ -494,7 +495,7 @@ fn collect(world: &mut World, adults: &[SimId]) {
         }
         let could = (0.5 * crime::wealth(world, id)).min(m.owed);
         if could > 0.0 {
-            m.owed -= crime::pay(world, id, m.to, could);
+            m.owed -= money::in_coin_only(world, |w| crime::pay(w, id, m.to, could));
         }
         world.sim_mut(id).marker = (m.owed > LEAST_STAKE).then_some(m);
         if m.owed <= LEAST_STAKE || world.month - m.since < PATIENCE || world.sim(m.to).sits_out || world.sim(m.to).is_bound(world.month) {
@@ -588,15 +589,15 @@ fn visit(world: &mut World, adults: &[SimId], client: SimId, worker: SimId, hous
     let bound = world.sim(worker).bond.is_some();
     let paid = if let Some(h) = house {
         let keeper = world.houses[h].keeper;
-        let Some(paid) = worth::pay(world, client, keeper, FEE) else { return };
+        let Some(paid) = money::in_coin_only(world, |w| worth::pay(w, client, keeper, FEE)) else { return };
         // Whoever is owned gets nothing for it but their keep.
         let share = if bound { 0.0 } else { 1.0 - CUT - GRASPING * (1.0 - world.sim(keeper).t(Trait::Generosity) / 100.0) };
-        let theirs = if share > 0.0 && keeper != worker { worth::pay_off(world, keeper, worker, share * paid, None) } else { 0.0 };
+        let theirs = if share > 0.0 && keeper != worker { money::in_coin_only(world, |w| worth::pay_off(w, keeper, worker, share * paid, None)) } else { 0.0 };
         earned(world, h, paid - theirs);
         world.stats.vice.kept_by_houses += paid - theirs;
         paid
     } else {
-        let Some(paid) = worth::pay(world, client, worker, FEE) else { return };
+        let Some(paid) = money::in_coin_only(world, |w| worth::pay(w, client, worker, FEE)) else { return };
         paid
     };
     world.stats.vice.visits += 1;
