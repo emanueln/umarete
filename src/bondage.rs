@@ -1108,10 +1108,41 @@ fn agreed(world: &World, buyer: SimId, seller: SimId, price: f32) -> Option<(f32
     }
     let has = (world.sim(buyer).store - BUYER_KEEPS).max(0.0);
     let (food, coin) = worth::terms(world, &worth::house(world, seller), seller, buyer, price, has)?;
-    let s = world.sim(buyer);
     // They would sooner go without than give more than it is worth to them.
     let misses = worth::table(world, buyer).misses(food) + coin * worth::going(world, seller).1;
-    (misses <= price * market::gives(world, buyer, s.store.max(0.0) + s.coin)).then_some((food, coin))
+    (misses <= price * bids(world, buyer) / guilds::slave_index(world, seller).max(worth::NEVER_ZERO)).then_some((food, coin))
+}
+
+/// The most that someone would give for a slave next to the usual: by how rich they are, and by what is left of the work
+/// when the slave has been fed.
+fn bids(world: &World, id: SimId) -> f32 {
+    let s = world.sim(id);
+    market::gives(world, id, s.store.max(0.0) + s.coin) * worth::hands(worth::table(world, id).further())
+}
+
+/// What a slave goes for where someone lives, whoever holds them now.
+pub(crate) fn fetches(world: &World, id: SimId, near: SimId) -> f32 {
+    price(world, id) * if worth::on(world) { guilds::slave_index(world, near) } else { 1.0 }
+}
+
+/// How many slaves some people have to sell at so much next to the usual, and how many of them would buy one.
+pub(crate) fn for_sale_among(world: &World, there: impl Iterator<Item = SimId>, index: f32) -> (f32, f32) {
+    let (mut has, mut wants) = (0.0, 0.0);
+    if world.bound.is_empty() {
+        return (has, wants);
+    }
+    for id in there.filter(|&id| could_hold(world, id)) {
+        let s = world.sim(id);
+        if in_need(world, id) {
+            let theirs = held_by(world, id).filter(|&x| for_sale(world, x)).count();
+            if theirs > 0 && index >= worth::hands(worth::house(world, id).further()) {
+                has += theirs as f32;
+            }
+        } else if s.store + s.coin >= PRICE * index && could_buy(world, id, PRICE * index) && index <= bids(world, id) {
+            wants += 1.0;
+        }
+    }
+    (has, wants)
 }
 
 /// Whether two people come to terms on a price.
@@ -1125,7 +1156,7 @@ pub(crate) fn agrees(world: &mut World, buyer: SimId, seller: SimId, price: f32)
 
 /// Whether a holder in need gets as much for a slave as one is worth to them, with the food it takes to keep one.
 fn parts_with(world: &World, holder: SimId) -> bool {
-    !worth::on(world) || guilds::slave_index(world, holder) * worth::house(world, holder).further() >= 1.0
+    !worth::on(world) || guilds::slave_index(world, holder) >= worth::hands(worth::house(world, holder).further())
 }
 
 fn hand_food(world: &mut World, buyer: SimId, seller: SimId, food: f32) {
@@ -3229,5 +3260,36 @@ mod tests {
             assert!(told[0].contains("nobody is born a slave") && told[1].contains("in a rising"), "{told:?}");
         }
         assert!(founded > 2, "{founded}");
+    }
+
+    #[test]
+    fn what_a_slave_goes_for_has_no_top_while_the_rich_want_one_and_falls_when_nobody_does() {
+        let (mut w, m) = world(8);
+        (w.cfg.trade, w.cfg.guilds, w.cfg.free_prices) = (true, true, true);
+        slave(&mut w, m[1], m[0]);
+        let after = |w: &World, mut index: f32, months: u32| {
+            for _ in 0..months {
+                let (has, wants) = for_sale_among(w, m.iter().copied(), index);
+                index = market::moved(index, has, wants, 1.0);
+            }
+            index
+        };
+        // Whoever holds one has nothing to eat; nobody else has the means.
+        w.sim_mut(m[0]).store = 0.0;
+        for &id in &m[2..] {
+            w.sim_mut(id).store = 1.0;
+        }
+        assert_eq!(for_sale_among(&w, m.iter().copied(), 1.0), (1.0, 0.0));
+        let nobody = after(&w, 1.0, 24);
+        assert!(nobody < 0.6, "{nobody}");
+        for &id in &m[2..] {
+            w.sim_mut(id).store = 400.0;
+            w.sim_mut(id).traits.set(Trait::Ambition, 100.0);
+        }
+        w.month += 1;
+        let sought = after(&w, 1.0, 200);
+        assert!(sought > 2.5, "{sought}");
+        // They stop where it is worth no more to them.
+        assert!((after(&w, 1.0, 400) / sought - 1.0).abs() < 0.25 && for_sale_among(&w, m.iter().copied(), 1.5 * sought).1 == 0.0);
     }
 }

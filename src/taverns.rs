@@ -17,7 +17,7 @@
 //!
 //! Everything here draws from `World::vice_rng`, but for fights.
 
-use crate::guilds;
+use crate::market;
 use crate::reputation;
 use crate::belief;
 use crate::brewing;
@@ -33,7 +33,7 @@ use crate::tabs;
 use crate::tech::{self, Tech};
 use crate::vice::{self, House, Trade};
 use crate::violence::{self, Cause, Grudge};
-use crate::worth;
+use crate::worth::{self, Local};
 use crate::world::{ChronicleKind, World, people, person};
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -135,6 +135,12 @@ fn serve(world: &mut World, adults: &[SimId], h: usize, there: &[SimId]) {
         return;
     }
     let mut guests: Vec<SimId> = Vec::new();
+    // What an evening goes for here. A keeper would sooner keep the grain than pour for less than it is worth.
+    let cell = world.houses[h].cell;
+    let rate = worth::asked(world, cell, Local::Evening);
+    let cost = COSTS * rate;
+    let pours = !worth::on(world) || cost >= MALT * worth::house(world, keeper).further();
+    worth::seen(world, cell, Local::Evening, if pours { world.sim(keeper).beer / MALT } else { 0.0 }, 0.0);
     for &id in there {
         if id == keeper || !world.sim(id).alive || world.sim(id).is_bound(world.month) || !vice::of_age(world.sim(id)) {
             continue;
@@ -147,12 +153,21 @@ fn serve(world: &mut World, adults: &[SimId], h: usize, there: &[SimId]) {
         if !world.vice_rng.gen_bool(wants.clamp(0.0, 1.0) as f64) {
             continue;
         }
+        if worth::on(world) {
+            let s = world.sim(id);
+            if rate > market::gives(world, id, s.store.max(0.0) + s.grain + s.coin) {
+                continue;
+            }
+            worth::seen(world, cell, Local::Evening, 0.0, 1.0);
+            if !pours {
+                continue;
+            }
+        }
         let pays = spares(world, id);
-        if !pays && !tabs::drinks(world, id, keeper, COSTS) {
+        if !pays && !tabs::drinks(world, id, keeper, cost) {
             continue;
         }
-        let Some(paid) = (if pays { pay(world, id, keeper) } else { Some(0.0) }) else {
-            worth::turned_down(world);
+        let Some(paid) = (if pays { worth::pay(world, id, keeper, cost) } else { Some(0.0) }) else {
             continue;
         };
         world.sim_mut(keeper).beer -= MALT;
@@ -194,24 +209,6 @@ fn serve(world: &mut World, adults: &[SimId], h: usize, there: &[SimId]) {
             }
         }
     }
-}
-
-/// Someone pays for an evening: whatever is worth more to the keeper, and more food where the keeper has plenty of it, who
-/// pours nothing for them if they haven't that much.
-fn pay(world: &mut World, id: SimId, keeper: SimId) -> Option<f32> {
-    if !worth::on(world) {
-        return Some(crime::pay(world, id, keeper, COSTS));
-    }
-    let table = worth::house(world, keeper);
-    let s = world.sim(id);
-    let has = s.store.max(0.0) + s.grain.max(0.0);
-    let (food, coin) = worth::terms(world, &table, keeper, id, COSTS * worth::going(world, keeper).0, has)?;
-    guilds::settle(world, id, keeper, coin);
-    if food > 0.0 {
-        crime::pay_food(world, id, keeper, food);
-    }
-    worth::paid(world, &table, food, coin);
-    Some(COSTS)
 }
 
 /// A thirst fades with nothing to feed it.
@@ -275,7 +272,7 @@ mod tests {
             w.sim_mut(m[1]).grain = grain;
             let food = |w: &World| w.sims.iter().map(|s| s.store + s.grain).sum::<f32>();
             let had = food(&w);
-            let paid = pay(&mut w, m[0], m[1]);
+            let paid = worth::pay(&mut w, m[0], m[1], COSTS);
             assert!((food(&w) - had).abs() < 1e-2);
             (paid, 4.0 - w.sim(m[0]).store)
         };

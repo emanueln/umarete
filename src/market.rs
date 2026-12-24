@@ -157,6 +157,13 @@ pub(crate) fn find_areas(world: &mut World, camps: &[usize]) {
     world.market_of = of;
 }
 
+/// A price after a month in which so many had a thing to sell and so many wanted it.
+pub(crate) fn moved(rate: f32, has: f32, wants: f32, sooner: f32) -> f32 {
+    let (moves, forgets) = (MOVES * sooner, FORGETS * sooner);
+    let pull = (wants - has) / (wants + has).max(1.0);
+    (rate + forgets * (1.0 - rate)) * (1.0 + moves * pull)
+}
+
 /// Prices go up where more camps want a thing than have it to sell, and down where fewer do.
 /// What nobody has ever brought to market has no price to move. `camps` are those with what
 /// each of them has and wants.
@@ -175,10 +182,8 @@ pub(crate) fn move_prices(world: &mut World, camps: &[(usize, [bool; WARES], [bo
     for (m, t) in tallies {
         let mut now = world.rates.get(&m).copied().unwrap_or([1.0; WARES]);
         let sooner = publicworks::levels(world, m);
-        let (moves, forgets) = (MOVES * sooner, FORGETS * sooner);
         for (rate, (has, wants)) in now.iter_mut().zip(t).zip(seen).filter(|x| x.1).map(|x| x.0) {
-            let pull = (wants - has) / (wants + has).max(1.0);
-            *rate = (*rate + forgets * (1.0 - *rate)) * (1.0 + moves * pull);
+            *rate = moved(*rate, has, wants, sooner);
             // Nothing stops it here but those who no longer sell or buy, unless the old limits are on.
             *rate = if worth::on(world) { rate.max(worth::NEVER_ZERO) } else { rate.clamp(LEAST, MOST) };
         }
@@ -192,7 +197,7 @@ pub(crate) fn move_prices(world: &mut World, camps: &[(usize, [bool; WARES], [bo
 /// The most that whoever pays would give for a thing next to the usual, by how much they care and how rich they are for
 /// all they have to feed. There is no end to it: whoever has four times as much would give up to twice as much.
 pub(crate) fn gives(world: &World, payer: SimId, means: f32) -> f32 {
-    (GIVES + VAIN * world.sim(payer).t(Trait::Ambition).max(0.0) / 100.0) * (1.0 + RICH * (means.max(0.0) / (PLENTY * worth::table(world, payer).mouths())).sqrt())
+    (GIVES + VAIN * world.sim(payer).t(Trait::Ambition).max(0.0) / 100.0) * (1.0 + RICH * (means.max(0.0) / (PLENTY * worth::mouths(world, payer))).sqrt())
 }
 
 /// What one of a kind usually goes for, or the lot that people buy at once. Of ore they buy what they can pay for.

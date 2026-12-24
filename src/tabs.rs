@@ -394,6 +394,14 @@ fn settle(world: &mut World, t: &mut Tab, months: f32) -> f32 {
     let s = world.sim(id);
     let keeps = months * writing::need_of_all(world, id);
     let free = s.grain - keeps - farm::seed_for(s);
+    if worth::on(world) {
+        // It counts for what it is worth to the keeper.
+        let most = free.max(0.0) + (s.store - keeps).max(0.0);
+        let paid = worth::pay_off(world, id, keeper, t.owed, Some(most));
+        t.owed = (t.owed - paid).max(0.0);
+        world.stats.tabs.repaid += paid;
+        return paid;
+    }
     let grain = t.owed.min(free).max(0.0);
     let seed = s.seed;
     world.sim_mut(id).grain -= grain;
@@ -439,14 +447,15 @@ fn vouched(world: &mut World, t: &mut Tab) -> f32 {
     if patron == t.debtor || patron == t.keeper || !world.sim(patron).alive {
         return 0.0;
     }
-    let paid = t.owed.min(brewing::spare(world, patron).1);
+    let spare = brewing::spare(world, patron).1;
+    let (food, paid) = if worth::on(world) { worth::answers(world, t.keeper, t.owed, patron, spare) } else { (t.owed.min(spare), t.owed.min(spare)) };
     if paid <= 0.0 {
         return 0.0;
     }
-    world.sim_mut(patron).store -= paid;
-    world.sim_mut(t.debtor).debt += paid;
+    world.sim_mut(patron).store -= food;
+    world.sim_mut(t.debtor).debt += food;
     let seed = world.sim(t.keeper).seed;
-    farm::add_grain(world.sim_mut(t.keeper), paid, seed);
+    farm::add_grain(world.sim_mut(t.keeper), food, seed);
     t.owed -= paid;
     world.stats.tabs.repaid += paid;
     world.stats.tabs.vouched += paid;
@@ -460,9 +469,10 @@ fn take_land(world: &mut World, t: &mut Tab) {
         // What stands on it goes with it, so rather a bare one.
         let fields = &world.sim(t.debtor).fields;
         let Some(k) = (0..fields.len()).min_by_key(|&k| (fields[k].sown.is_some(), k)) else { break };
+        let price = writing::plot(world, world.sim(t.debtor).camp);
         let piece = farm::carve(world, t.debtor, k, 1);
         farm::hand_over(world, t.keeper, piece);
-        t.owed = (t.owed - writing::SALE_PRICE).max(0.0);
+        t.owed = (t.owed - price).max(0.0);
         taken += 1;
     }
     if taken > 0 {
@@ -623,5 +633,25 @@ mod tests {
         w.sim_mut(m[3]).alive = false;
         month(&mut w, &m);
         assert!(w.tabs.is_empty(), "nobody is left to collect it");
+    }
+
+    #[test]
+    fn a_debt_paid_in_grain_counts_for_what_that_is_worth_to_the_keeper() {
+        // What of a debt of three is left, and the food that went for it.
+        let left = |keeper: f32, free: bool| {
+            let (mut w, m) = world();
+            (w.cfg.trade, w.cfg.guilds, w.cfg.free_prices) = (true, true, free);
+            (w.sim_mut(m[1]).grain, w.sim_mut(m[2]).grain) = (keeper, 12.0);
+            let had: f32 = w.sims.iter().map(|s| s.store + s.grain - s.starvation).sum();
+            let mut t = Tab { debtor: m[2], keeper: m[1], owed: 3.0, since: w.month, word: None };
+            let paid = settle(&mut w, &mut t, 1.0);
+            assert!((paid + t.owed - 3.0).abs() < 1e-4);
+            assert!((w.sims.iter().map(|s| s.store + s.grain - s.starvation).sum::<f32>() - had).abs() < 1e-3);
+            (t.owed, 12.0 - w.sim(m[2]).grain)
+        };
+        assert_eq!(left(300.0, false).0, 0.0, "a month of food is a month of food");
+        let (poor, some, full) = (left(0.0, true), left(12.0, true), left(600.0, true));
+        assert!(poor.0 < 1e-4 && poor.1 < 3.1 && some.0 < 1e-4 && some.1 > 3.3, "{poor:?} {some:?}");
+        assert!(full.0 > 1.5, "{full:?}");
     }
 }

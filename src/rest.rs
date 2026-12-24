@@ -33,6 +33,7 @@ use crate::tools;
 use crate::urban;
 use crate::warbands;
 use crate::world::World;
+use crate::worth;
 use rand::Rng;
 
 /// Gathered beyond this month's needs, against bad luck.
@@ -334,7 +335,12 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
             continue;
         }
         let wage = HEAVY_WAGE_PER_MONTH * artifact.work_cost(world) * skills::effect(world.sim(builder), skills::CRAFTING);
-        let (eaten, coin) = guilds::wage(world, payer, builder, wage);
+        // What isn't wages goes into what it is made of.
+        let most = world.sim(payer).store - (price - wage);
+        if !worth::hires(world, payer, builder, wage, most) {
+            continue;
+        }
+        let (eaten, coin) = guilds::wage(world, payer, builder, wage, most);
         world.sim_mut(payer).store -= price - coin;
         let b = world.sim_mut(builder);
         b.starvation = (b.starvation - eaten).max(-1.0);

@@ -995,7 +995,7 @@ fn pick(world: &World, from: &mut Vec<SimId>, most: usize, near: impl Fn(&World,
 /// A free miner's wage, in food and coin.
 fn pay(world: &mut World, payer: SimId, id: SimId) {
     let wage = WAGE * FREE_TIME;
-    let (eaten, coin) = guilds::wage(world, payer, id, wage);
+    let (eaten, coin) = guilds::wage(world, payer, id, wage, world.sim(payer).store);
     world.sim_mut(payer).store -= wage - coin;
     let s = world.sim_mut(id);
     s.starvation = (s.starvation - eaten).max(-1.0);

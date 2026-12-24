@@ -214,7 +214,11 @@ pub(crate) fn at_the_door(world: &World, id: SimId) -> f32 {
 
 /// What a month of food goes for where someone lives.
 pub(crate) fn price(world: &World, id: SimId) -> f32 {
-    trade::going(world, world.sim(id).camp).grain.max(worth::least(world, 0.1))
+    if worth::on(world) {
+        let (grain, coin) = worth::going(world, id);
+        return grain / coin;
+    }
+    trade::going(world, world.sim(id).camp).grain.max(0.1)
 }
 
 /// A chief takes what someone owes them in food in coin instead, as far as the other has it,

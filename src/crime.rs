@@ -698,6 +698,12 @@ pub(crate) fn pay_food(world: &mut World, from: SimId, to: SimId, sum: f32) -> f
         left -= part;
     }
     let food = (sum - left).max(0.0);
+    receive(world, to, food);
+    food
+}
+
+/// Someone eats what they are given if they are hungry, and puts the rest by.
+pub(crate) fn receive(world: &mut World, to: SimId, food: f32) {
     let spare = eat_one(world, to, food);
     let s = world.sim_mut(to);
     if s.patron.is_none() {
@@ -706,7 +712,6 @@ pub(crate) fn pay_food(world: &mut World, from: SimId, to: SimId, sum: f32) -> f
         // What followers put in a store is their patron's.
         farm::add_grain(s, spare, farm::WILD_SEED);
     }
-    food
 }
 
 /// Someone who was caught at it, or given away, answers for what they did.

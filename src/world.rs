@@ -2044,6 +2044,8 @@ pub struct World {
     pub(crate) kept: kept::Kept,
     /// What was worked out this month about who eats from which store (see `worth`).
     pub(crate) worth: std::cell::RefCell<worth::Known>,
+    /// What houses, land, horses and evenings go for where they are (see `worth`).
+    pub(crate) asked: worth::Asked,
     swapped_at: u64,
     /// Sums over this year's months of the share of adults hungry and well fed.
     year_hunger: (f32, f32),
@@ -2216,6 +2218,7 @@ impl World {
             stepping: false,
             kept: Default::default(),
             worth: Default::default(),
+            asked: Default::default(),
             swapped_at: 0,
             year_hunger: (0.0, 0.0),
             food_recorded: (0.0, 0.0),

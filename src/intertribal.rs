@@ -38,6 +38,7 @@ use crate::tech::{self, Artifact};
 use crate::tongue;
 use crate::urban;
 use crate::world::{Aim, Battle, Branch, ChronicleKind, Ending, Tribe, World, people, person};
+use crate::worth;
 use rand::Rng;
 use rand::seq::SliceRandom;
 use std::collections::HashSet;
@@ -1750,7 +1751,8 @@ fn marry_captive(world: &mut World, a: usize, captive: SimId, leader: SimId, par
 /// bondage doesn't, it is what they would fetch.
 fn ransom_price(world: &World, captive: SimId) -> f32 {
     if bondage::is_slave(world.sim(captive)) {
-        return bondage::price(world, captive);
+        let holder = world.sim(captive).bond.map_or(captive, |b| b.holder);
+        return bondage::fetches(world, captive, holder);
     }
     RANSOM_PER_MONTH * world.sim(captive).bound_until.saturating_sub(world.month) as f32
 }
@@ -1779,9 +1781,15 @@ fn ransom(world: &mut World, from: usize, home: usize, captive: SimId, asker: Si
     if food + guilds::purse(world, payer) < price {
         return false;
     }
-    let coin = guilds::pay_coin(world, payer, holder, price, food);
-    world.sim_mut(payer).store -= price - coin;
-    world.sim_mut(holder).store += price - coin;
+    if worth::on(world) {
+        if worth::pay(world, payer, holder, price).is_none() {
+            return false;
+        }
+    } else {
+        let coin = guilds::pay_coin(world, payer, holder, price, food);
+        world.sim_mut(payer).store -= price - coin;
+        world.sim_mut(holder).store += price - coin;
+    }
     let slave = bondage::is_slave(world.sim(captive));
     if slave {
         bondage::free(world, captive);

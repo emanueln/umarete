@@ -28,6 +28,7 @@ use crate::specialists;
 use crate::violence::{self, Cause};
 use crate::warbands;
 use crate::world::{ChronicleKind, World, people, person};
+use crate::worth;
 use rand::Rng;
 
 /// Fewest worth taking on, and how far off a chief hears of them.
@@ -250,10 +251,15 @@ fn serve(world: &mut World, mut c: Company) -> Option<Company> {
     });
     let payer = chief.filter(|&x| !keeps && crime::wealth(world, x) >= due);
     if let Some(chief) = payer {
-        for &m in &men {
-            world.stats.companies.pay += crime::pay(world, chief, m, WAGE) as f64;
+        let got = men.iter().fold(0.0, |all, &m| all + worth::earns(world, chief, m, WAGE));
+        world.stats.companies.pay += got as f64;
+        if worth::on(world) && got < 0.5 * due {
+            // Food they have no use for is no pay.
+            c.unpaid += 1;
+            world.stats.companies.unpaid += 1;
+        } else {
+            c.unpaid = 0;
         }
-        c.unpaid = 0;
     } else {
         c.unpaid += 1;
         world.stats.companies.unpaid += 1;
@@ -480,5 +486,22 @@ mod tests {
             (seized, failed, robbed) = (seized + t.seized, failed + t.failed, robbed + t.robbed);
         }
         assert!(seized > 5 && robbed > 5, "{seized} {failed} {robbed}");
+    }
+
+    #[test]
+    fn men_with_full_stores_are_not_paid_with_food() {
+        let unpaid = |store: f32, coin: f32| {
+            let (mut w, chief, men) = hired(2);
+            (w.cfg.trade, w.cfg.free_prices) = (true, true);
+            w.sim_mut(chief).traits.set(Trait::Generosity, 100.0);
+            (w.sim_mut(chief).store, w.sim_mut(chief).coin) = (60.0, coin);
+            w.sim_mut(chief).knows |= crate::tech::with(&[crate::tech::Tech::Coinage]);
+            for &m in &men {
+                (w.sim_mut(m).store, w.sim_mut(m).patron) = (store, None);
+            }
+            let c = w.companies.pop().unwrap();
+            serve(&mut w, c).unwrap().unpaid
+        };
+        assert_eq!([unpaid(0.0, 0.0), unpaid(600.0, 0.0), unpaid(600.0, 30.0)], [0, 1, 0]);
     }
 }

@@ -14,12 +14,14 @@
 //! things go for depends on the market: food is dear where people starve, and
 //! tools where nobody makes them. Merchant houses live off the difference.
 
+use crate::bondage;
 use crate::market;
 use crate::coin;
 use crate::copper;
 use crate::pricefix;
 use crate::publicworks;
 use crate::reputation;
+use crate::speculation;
 use crate::statecraft;
 use crate::piracy;
 use crate::sieges;
@@ -52,7 +54,7 @@ use crate::urban::{self, Tier};
 use crate::ventures;
 use crate::warbands;
 use crate::world::{ChronicleKind, Tribe, World, people};
-use crate::worth::{self, Seat};
+use crate::worth::{self, Away, Seat};
 use crate::writing;
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -764,16 +766,16 @@ fn set_prices(world: &mut World, stalls: &[Stall]) {
             // What people have and want makes the price, whatever it comes to.
             let seats = stalls.iter().filter(|s| s.cell == m.cell).flat_map(|s| &s.seats);
             // Whoever has more than anyone here would pay for takes it somewhere else.
-            let grain = worth::settles(seats, old.coin).unwrap_or(old.grain).max(worth::brings(world, m.cell));
+            let grain = worth::settles(seats, old.coin, &away_from(world, stalls, m.cell)).unwrap_or(old.grain).max(worth::NEVER_ZERO);
+            let (has, wants) = bondage::for_sale_among(world, stalls.iter().filter(|s| s.cell == m.cell).flat_map(|s| &s.members).copied(), old.slave);
             let target = Prices {
                 grain,
                 goods: if market::on(world) { 1.0 } else { (1.0 + SCARCE * lacking) / (1.0 + IDLE_STOCK * idle) },
-                // They do the same work whatever food goes for, and have to be fed.
-                slave: worth::hands(grain),
+                slave: market::moved(old.slave, has, wants, 1.0).max(worth::NEVER_ZERO),
                 coin: coin::worth_there(world, stalls.iter().filter(|s| s.cell == m.cell).flat_map(|s| &s.members).copied()).unwrap_or(old.coin),
             };
             let step = |old: f32, new: f32| STICKY * old + (1.0 - STICKY) * new;
-            prices.insert(m.cell, Prices { grain: step(old.grain, target.grain), goods: step(old.goods, target.goods), slave: step(old.slave, target.slave), coin: step(old.coin, target.coin) });
+            prices.insert(m.cell, Prices { grain: step(old.grain, target.grain), goods: step(old.goods, target.goods), slave: target.slave, coin: step(old.coin, target.coin) });
             continue;
         }
         let people = people.max(1.0);
@@ -789,6 +791,27 @@ fn set_prices(world: &mut World, stalls: &[Stall]) {
         prices.insert(m.cell, now);
     }
     world.prices = prices;
+}
+
+/// Those at other markets whom people at this one are on terms with, and could carry food to.
+fn away_from<'a>(world: &World, stalls: &'a [Stall], cell: usize) -> Vec<Away<'a>> {
+    let mut away = Vec::new();
+    for n in world.markets.iter().filter(|n| n.cell != cell) {
+        let steps = camp::distance(world, cell, n.cell);
+        if steps > speculation::GOES {
+            continue;
+        }
+        let there: Vec<&Stall> = stalls.iter().filter(|s| s.cell == n.cell).collect();
+        let deals = |a: &&Stall| there.iter().any(|b| affinity(world, a, b, None) > 0.0);
+        let load = |a: &Stall| LOAD * a.haul() * a.seats.iter().map(|s| s.hands).sum::<f32>().min(MOST_PORTERS as f32);
+        let carry: f32 = stalls.iter().filter(|s| s.cell == cell).filter(deals).map(load).sum();
+        if carry > 0.0 {
+            let coin = world.prices.get(&n.cell).copied().unwrap_or_default().coin;
+            let keeps = (1.0 - speculation::ON_THE_WAY * steps as f32) / speculation::WORTH_IT;
+            away.push(Away { seats: there.iter().flat_map(|s| &s.seats).collect(), coin, keeps, carry });
+        }
+    }
+    away
 }
 
 /// What things go for between two camps, where the second is the place they meet:
@@ -1357,6 +1380,7 @@ pub fn month(world: &mut World) {
     let camps: Vec<_> = camp::all_camps(world).into_iter().filter(|&(t, cell, _)| cell != NO_CAMP && world.tribes[t].outcast.is_none() && !sieges::shut(world, cell)).collect();
     find_markets(world, &camps);
     market::find_areas(world, &camps.iter().map(|c| c.1).collect::<Vec<_>>());
+    worth::turn(world);
     let mut stalls: Vec<Stall> = camps.into_iter().map(|(t, cell, members)| stall(world, t, cell, members)).collect();
     set_prices(world, &stalls);
     if market::on(world) {
