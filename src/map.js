@@ -240,6 +240,8 @@ function layLand(st,v,o,show){layColour(st,v,o,show);const {W,H,k,ox,oy,g,px,s}=
  const faint=n=>st.picked!=null&&v.owner[n]!==st.picked?.4:1;
  for(const n of v.groves||[])if(seen(n)){c.globalAlpha=faint(n);grove(c,X(n),Y(n),s,px)}
  for(const [n,pct] of v.monuments||[])if(seen(n)){c.globalAlpha=faint(n);stones(c,X(n)-s*.3,Y(n)-s*.2,s,pct>=100,px)}
+ /* each kind has its own side of the parcel, clear of the town, the standing stones and the aqueduct */
+ for(const [n,kind,pct,done] of v.works||[])if(seen(n)){const [a,b]=WORKAT[kind],q=max(u,s*.8);c.globalAlpha=faint(n);work(c,X(n)+q*a,Y(n)+q*b,s,px,kind,pct,done)}
  c.globalAlpha=1;ruin(st,v,c);
  const tiny=u/px<17;for(const m of v.mines||[])if(seen(m[0])&&!(tiny&&!m[2]&&!m[3])){c.globalAlpha=faint(m[0])*(m[3]?.75:1);ore(c,X(m[0])+max(u,s*.8)*.3,Y(m[0])-max(u,s*.8)*.24,s,m,px)}
  c.globalAlpha=1;for(const h of v.hideouts||[])if(seen(h[3])){c.globalAlpha=st.picked!=null&&st.picked!==h[0]?.4:1;den(c,X(h[3])-max(u,s*.8)*.28,Y(h[3])+max(u,s*.8)*.24,s,px)}
@@ -275,6 +277,19 @@ function bridge(c,x,y,a,s,px){const l=max(5.5*px,s*.15),w=max(2.6*px,s*.058);c.s
 function mill(c,x,y,s,px,left){const r=max(4.2*px,s*.1);c.save();if(left){c.translate(2*x,0);c.scale(-1,1)}house(c,x-r*.7,y-r*.2,r*.95,'#8a5a34',px);c.lineWidth=max(.8*px,r*.15);c.strokeStyle=INK;c.fillStyle='#e9d6ab';c.beginPath();c.arc(x+r*.75,y+r*.1,r*.78,0,TAU);c.fill();c.stroke();c.beginPath();for(let i=0;i<4;i++){const a=i*PI/4+.2;c.moveTo(x+r*.75-cos(a)*r,y+r*.1-sin(a)*r);c.lineTo(x+r*.75+cos(a)*r,y+r*.1+sin(a)*r)}c.lineWidth=max(.6*px,r*.1);c.stroke();c.restore()}
 /* An aqueduct: a row of arches striding to the town, water along the top. */
 function arches(c,x,y,s,px){const w=max(3.4*px,s*.095),h=w*1.25,n=4;c.lineWidth=max(.6*px,s*.012);c.strokeStyle=INK;c.fillStyle='#d8cfb9';c.beginPath();c.moveTo(x,y-h);c.lineTo(x+n*w,y-h);c.lineTo(x+n*w,y);for(let i=n-1;i>=0;i--){const a=x+i*w;c.lineTo(a+w*.84,y);c.lineTo(a+w*.84,y-h*.42);c.arc(a+w*.5,y-h*.42,w*.34,0,PI,true);c.lineTo(a+w*.16,y)}c.lineTo(x,y);c.closePath();c.fill();c.stroke();c.fillStyle='#5f97a3';c.fillRect(x,y-h-w*.12,n*w,w*.24);c.strokeRect(x,y-h-w*.12,n*w,w*.24)}
+/* What the great of a town have built for everybody: 0 baths under a dome, 1 an arena round its sand, 2 a forum, a paved court before a colonnade, 3 a great temple under a gilded gable. One still going up stands as high as it has got, inside its scaffolding; a finished one of which less than half stands is broken off, with its stones lying about. */
+const WORKAT=[[.08,.41],[.32,.32],[.37,-.09],[.03,-.41]];
+function work(c,x,y,s,px,kind,pct,done){const r=max(4*px,s*.1),base=y+r*.8,fallen=done&&pct<50,paint=col=>{c.fillStyle=fallen?'#a89f8e':col;c.fill();c.stroke()},box=(a,b,w,h,col)=>{c.beginPath();c.rect(x+a*r,y+b*r,w*r,h*r);paint(col)},oval=(b,w,h,col)=>{c.beginPath();c.ellipse(x,y+b*r,w*r,h*r,0,0,TAU);paint(col)};
+ c.save();c.lineWidth=max(.7*px,r*.11);c.strokeStyle=INK;c.lineJoin=c.lineCap='round';c.fillStyle='rgba(60,48,24,.22)';c.beginPath();c.ellipse(x+r*.15,base,r*1.5,r*.3,0,0,TAU);c.fill();c.save();
+ if(!done){c.beginPath();c.rect(x-r*1.6,base-r*(.45+1.5*min(100,pct)/100),r*3.2,r*3);c.clip()}else if(fallen){shape(c,[[x-r*1.6,y+r*1.5],[x-r*1.6,y-r*.1],[x-r*.8,y-r*.6],[x-r*.35,y+r*.3],[x+r*.15,y-r*.05],[x+r*.6,y+r*.45],[x+r*1.6,y+r*.15],[x+r*1.6,y+r*1.5]]);c.clip()}
+ if(kind===0){box(-1.1,-.05,2.2,.85,'#ead7ad');c.beginPath();c.arc(x,y-r*.05,r*.8,PI,TAU);c.closePath();paint('#c4d3cc');box(-.07,-1.1,.14,.25,GOLD);box(-.8,.28,1.6,.32,'#5f97a3')}
+ else if(kind===1){oval(.25,1.3,.72,'#b9ad95');oval(-.05,1.3,.72,'#dcd2ba');oval(-.05,.75,.38,'#d9a85c');c.beginPath();for(const a of [-.85,-.3,.3,.85]){c.moveTo(x+a*r,y+r*(.72-.2*a*a));c.lineTo(x+a*r,y+r*(.9-.2*a*a))}c.stroke()}
+ else if(kind===2){shape(c,[[x-r*.95,y+r*.15],[x+r*.95,y+r*.15],[x+r*1.35,base],[x-r*1.35,base]]);paint('#d9d2c0');c.beginPath();for(const a of [-.45,.45]){c.moveTo(x+a*r*.95,y+r*.15);c.lineTo(x+a*r*1.3,base)}c.moveTo(x-r*1.13,y+r*.47);c.lineTo(x+r*1.13,y+r*.47);c.stroke();for(const a of [-.95,-.38,.18,.75])box(a,-.6,.2,.75,'#efe6cf');box(-1.05,-.85,2.1,.27,'#b4643c')}
+ else{box(-1.3,.55,2.6,.25,'#c9bfa8');for(const a of [-1,-.42,.16,.74])box(a,-.25,.26,.8,'#efe6cf');shape(c,[[x-r*1.25,y-r*.25],[x,y-r*1.1],[x+r*1.25,y-r*.25]]);paint(GOLD)}
+ c.restore();
+ if(!done){c.beginPath();for(const a of [-1.45,1.45]){c.moveTo(x+a*r,base);c.lineTo(x+a*r,y-r*1.15)}c.moveTo(x-r*1.6,y-r*.75);c.lineTo(x+r*1.6,y-r*.75);c.moveTo(x-r*1.45,base);c.lineTo(x-r*.85,y-r*.75);for(const [w,col] of [[max(2*px,r*.26),PALE],[max(px,r*.13),'#6b3f1c']]){c.lineWidth=w;c.strokeStyle=col;c.stroke()}}
+ else if(fallen)for(const [a,b,w] of [[-1.3,.75,.26],[.95,.8,.3],[.45,.95,.2]]){c.beginPath();c.rect(x+a*r,y+b*r,w*r,w*r*.8);c.fillStyle='#cbc3b0';c.fill();c.stroke()}
+ c.restore()}
 /* A sacred grove: a ring of stones and trees that nobody touches. */
 function grove(c,x,y,s,px){c.lineWidth=max(1.2*px,s*.026);c.strokeStyle='rgba(38,92,50,.85)';c.setLineDash([max(2*px,s*.045),max(2.4*px,s*.05)]);c.lineCap='round';c.beginPath();c.ellipse(x,y,s*.43,s*.38,0,0,TAU);c.stroke();c.setLineDash([]);const r=max(2.6*px,s*.062);for(const [dx,dy,k] of [[.26,.2,2],[.36,.27,6],[.24,.33,0],[.14,.29,5]])tree(c,x+dx*s,y+dy*s,r,k,px)}
 /* Standing stones: a great trilithon between two smaller ones, capped with gold when whole. */
@@ -534,7 +549,8 @@ function mark(name,size,col='#2c5f98'){const C=sheet(size,size),c=C.getContext('
  if(MARKS[name]){const p={farm:0,goats:0,cattle:0,fort:0,tier:0,san:0,who:7,...MARKS[name]},im=settlement(p,col,size*6,px*2),r=min(im.width/2,im.R*1.12);c.drawImage(im,im.width/2-r,im.height/2-r,2*r,2*r,0,0,size,size);return C}
  const ink={tree:()=>{for(const [x,y] of [[.3,.62],[.7,.62],[.5,.9]])tree(c,size*x,size*y,size*.24,3,px)},hill:()=>{hill(c,m*.8,size*.62,size*.75,size*.36,5,px);hill(c,m*1.25,size*.86,size*.7,size*.34,9,px)},peak:()=>peak(c,m,size*.94,size*.86,size*.86,4,px),dune:()=>{dune(c,m*.85,size*.55,size*.7,4,px);dune(c,m*1.2,size*.8,size*.7,8,px)},
   goats:()=>{for(const [x,y,l] of [[.3,.35],[.72,.42,1],[.45,.75]])goat(c,size*x,size*y,size*.13,px,false,l)},cattle:()=>{for(const [x,y,l] of [[.33,.36],[.62,.72,1]])goat(c,size*x,size*y,size*.18,px,true,l)},
-  bridge:()=>bridge(c,m,m*1.1,-.35,size*2.8,px),mill:()=>mill(c,m,m*1.1,size*2.8,px),arches:()=>arches(c,size*.06,size*.72,size*2.3,px),grove:()=>grove(c,m,m,size*1.05,px),stones:()=>stones(c,m,size*.6,size*3,1,px),den:()=>den(c,m,size*.6,size*2.5,px)};
+  bridge:()=>bridge(c,m,m*1.1,-.35,size*2.8,px),mill:()=>mill(c,m,m*1.1,size*2.8,px),arches:()=>arches(c,size*.06,size*.72,size*2.3,px),grove:()=>grove(c,m,m,size*1.05,px),stones:()=>stones(c,m,size*.6,size*3,1,px),den:()=>den(c,m,size*.6,size*2.5,px),
+  baths:()=>work(c,m,m,size*3,px,0,100,1),arena:()=>work(c,m,m,size*3,px,1,100,1),forum:()=>work(c,m,m,size*3,px,2,100,1),temple:()=>work(c,m,m*1.05,size*3,px,3,100,1),scaffold:()=>work(c,m,m*1.05,size*3,px,3,45,0),ruins:()=>work(c,m,m,size*3,px,3,30,1)};
  if(ink[name])ink[name]();else if(name.startsWith('ore'))ore(c,m,m,s,[0,+name[3],0,0],px);else if(name==='mine')ore(c,m,m,s*.9,[0,0,1,0],px);else if(name==='spent')ore(c,m,m,s*.9,[0,0,1,1],px);
  else on(name==='stall'?stall(size,px):name==='pennant'?pennant(size,px,true):name.startsWith('ship')?vessel(size,px,+name[4],col):sign(name,size,px));return C}
 /* Bring a parcel into sight, if the sheet has been moved so that it isn't. */

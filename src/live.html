@@ -101,7 +101,7 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 <main>
 <div class="view" id="view-map" role="tabpanel" aria-labelledby="tab-map" tabindex="-1">
 <div id="sheet"><div id="layers" role="group" aria-label="Map layers"></div>
-<div id="here"><div id="stage"><canvas id="map" tabindex="0" role="application" aria-roledescription="map" aria-label="Map of the land with a scale bar: its terrain, rivers, bridges and water mills, who holds it, their camps, fields and herds, the roads and markets, craft guilds, scribal orders and merchant houses, where bandits hide and strike, noble houses on horseback and chariots, and the veins of copper, tin, iron and silver and the salt, unworked, mined or exhausted. Arrow keys go from parcel to parcel."></canvas><p id="news" hidden></p><p id="wait">Waking the world…</p></div></div>
+<div id="here"><div id="stage"><canvas id="map" tabindex="0" role="application" aria-roledescription="map" aria-label="Map of the land with a scale bar: its terrain, rivers, bridges and water mills, who holds it, their camps, fields and herds, the roads and markets, craft guilds, scribal orders and merchant houses, where bandits hide and strike, noble houses on horseback and chariots, and the veins of copper, tin, iron and silver and the salt, unworked, mined or exhausted, and the baths, arenas, forums and great temples of the towns. Arrow keys go from parcel to parcel."></canvas><p id="news" hidden></p><p id="wait">Waking the world…</p></div></div>
 <p id="tints" hidden></p></div>
 <aside aria-label="The world and its peoples"><div id="cols"><div><h1 id="when"></h1><p id="now"></p>
 <section id="who" aria-label="What you picked" hidden></section>
@@ -261,6 +261,9 @@ const lineage=t=>w.noble_houses.filter(h=>h[2]===t.id).sort((a,b)=>b[4]-a[4]||a[
 /* What there is of roads and those who use them on a parcel. */
 function trail(c){const road=w.roads.find(r=>r[0]===c),market=w.markets.find(m=>m[0]===c),den=w.hideouts.find(h=>h[3]===c),trips=w.routes.reduce((s,r)=>s+(r[0]===c||r[1]===c?r[4]:0),0);
  return [road&&(road[1]>2?'A paved road runs across it':road[1]>1?'A road runs across it':'A track runs across it'),market&&`a market, with ${some(market[3],'deal')} this month`,den&&`bandits${den[2]?` under ${esc(den[2])}`:''} hide here`,trips&&`loads passed through ${some(trips,'time')} this month`].filter(Boolean).map((s,i)=>(i?'; ':'. ')+(i?s:s[0].toUpperCase()+s.slice(1))).join('')}
+/* What the great of a town have had built on a parcel: what it is, whose name is on it, how it stands and what is in its chest. */
+const WORKS=['baths','an arena','a forum','a great temple'];
+const raised=(c,say=esc)=>(w.works||[]).filter(x=>x[0]===c).map(([,kind,pct,done,chest,by])=>{const ruin=done&&pct<50;return `${ruin?`The ruins of ${WORKS[kind]}`:Cap(WORKS[kind])} with ${say(by)}’s name on ${kind?'it':'them'}, ${done?`${pct}% still standing`:`unfinished, ${pct}% built`}, ${chest?`${some(chest,'month')} of food in the chest`:'nothing in the chest'}`});
 /* A part of a card that can be folded away, and stays so. */
 const folded=new Set(recall('folded',[]));
 const part=(name,rows)=>rows?`<details class="part"${folded.has(name)?'':' open'}><summary data-fold="${name}">${name}</summary><dl>${rows}</dl></details>`:'';
@@ -270,7 +273,7 @@ const spot=c=>`parcel ${c%now.side+1} across, ${Math.floor(c/now.side)+1} down`;
 const BIOMES=['Plains','Forest','Hills','Mountain','Desert','Sea'];
 /* What a parcel is like; of one in the past only what lasts is known. */
 function groundTold(c){const biome=now.terrain.length?BIOMES[now.terrain[c]]:undefined,sea=biome==='Sea',then=past(),tags=[now.rivers[c]&&'riverbank',now.islands[c]&&'island',now.steppe.includes(c)&&'steppe',!then&&w.bridges[c]&&'bridge',!then&&w.mills[c]>=1&&'water mill'].filter(Boolean);
- return `${[biome,km2(1),...tags].filter(Boolean).join(' · ')}. ${sea?'Open water':`${w.owner[c]<0?'Nobody’s land. ':''}${now.land[c]>1.15?'Rich':now.land[c]<.85?'Poor':'Ordinary'} ground${now.warmth.length?`, ${Math.round(now.warmth[c])} °C over the year`:''}${then?'':w.plots[c]?`, ${some(w.plots[c],'plot')} of fields`:', no fields'}${w.drought[c]>.05?`, drought takes ${Math.round(100*w.drought[c])}% of what grows`:''}`}${trail(c)}${seats(c)}${w.mines.filter(m=>m[0]===c).map(m=>`. ${depositTold(m)}`).join('')}`}
+ return `${[biome,km2(1),...tags].filter(Boolean).join(' · ')}. ${sea?'Open water':`${w.owner[c]<0?'Nobody’s land. ':''}${now.land[c]>1.15?'Rich':now.land[c]<.85?'Poor':'Ordinary'} ground${now.warmth.length?`, ${Math.round(now.warmth[c])} °C over the year`:''}${then?'':w.plots[c]?`, ${some(w.plots[c],'plot')} of fields`:', no fields'}${w.drought[c]>.05?`, drought takes ${Math.round(100*w.drought[c])}% of what grows`:''}`}${trail(c)}${raised(c).map(t=>`. ${t}`).join('')}${seats(c)}${w.mines.filter(m=>m[0]===c).map(m=>`. ${depositTold(m)}`).join('')}`}
 const held=t=>{const n=w.owner.reduce((n,o)=>n+(o===t.id),0);return [some(n,'parcel'),km2(n),n&&`${(t.people/(n*now.parcel_km2)).toFixed(2)}/km²`].filter(Boolean).join(' · ')};
 const historyOf=id=>(LIVE||T.has(id))&&!w.tribes.find(t=>t.id===id)?.outcast?'<button class="btn" data-history>Open their history</button>':'';
 const close='<button class="btn" data-close>Close</button>';
@@ -322,7 +325,7 @@ function pickPerson(id){const p=P.get(id);if(!p)return;person=id;entry=gang=null
 function chosen(){side();if(tab==='chronicle'&&D){scene();card()}address(tab==='chronicle')}
 atlas.hold(cv,{scrolls:()=>tab==='chronicle',keys:false,pick:c=>{if(w&&c>=0)pick(w.owner[c]<0?null:w.owner[c],c)},
  /* Pointing at a deposit tells what it is. */
- over:c=>{const m=w?.mines.find(m=>m[0]===c),told=m?depositTold(m):'';if(cv.title!==told)cv.title=told}});
+ over:c=>{const m=w?.mines.find(m=>m[0]===c),told=w?[...m?[depositTold(m)]:[],...raised(c,String)].join('. '):'';if(cv.title!==told)cv.title=told}});
 /* From parcel to parcel with the arrow keys, told aloud. */
 cv.onkeydown=e=>{const to={ArrowRight:1,ArrowLeft:-1,ArrowDown:now?.side,ArrowUp:-now?.side}[e.key];if(!to||!w)return;e.preventDefault();const S=now.side,c=cell??Math.floor(S/2)*S+Math.floor(S/2),n=cell==null?c:c+to;if(n<0||n>=S*S||Math.abs(to)===1&&Math.floor(n/S)!==Math.floor(c/S))return;const o=w.owner[n];pick(o<0?null:o,n);atlas.reach(cv,n);const t=w.tribes.find(t=>t.id===o);$('heard').textContent=`${Cap(spot(n))}. ${t?`${t.name}. `:''}${groundTold(n)}`};
 /* A battle once more. The card beside the map has the words, unless it is out of sight below it. */
@@ -360,6 +363,8 @@ for(const d of document.querySelectorAll('.fold')){const open=recall('open',{})[
   ['@mask','A boss who sends people out to steal','pick a gang in the list to see where its people live and who pays it'],[s('M3 19L19 8','none',I,1.3,'stroke-dasharray="2 3"')+o(20,7,3.5,G),'Thieves','with yellow sacks, or a red cross if they were caught'],['@den','Bandit hideout','pick a band in the list to see who they are'],[o(13,13,10,'#f8eed6','#a92a1d',2)+s('M8 18L18 8M18 18L8 8','none'),'Travellers set upon on the road'],[o(13,13,10,'#f8eed6','#7a4a22',2)+o(13,13,5,'#c98b45'),'A toll paid to pass']]],
  ['What is held sacred',[
   ['@stones','Monument','pale while it is being raised or has fallen into disrepair, gold-capped when whole'],['@grove','Sacred grove','left untouched']]],
+ ['Built for everybody',[
+  ['@baths','Baths'],['@arena','Arena'],['@forum','Forum'],['@temple','Great temple'],['@scaffold','Still being built','in its scaffolding, as high as the work has got'],['@ruins','Fallen to ruin','less than half of it still stands']]],
  ['What lies under it',[
   ...['Copper','Tin','Iron','Silver','Salt'].map((n,i)=>['@ore'+i,n,i?'':'a small stone is a deposit nobody has touched; point at it or pick it to see how it stands']),['@mine','A mine that has been opened'],['@spent','A mine that is worked out']]],
  ['Disasters, fading over a year',[
@@ -373,7 +378,7 @@ const toggle=()=>{if(!now)return;playing=!playing;owed=0;if(playing&&!LIVE&&Y==n
 /* Look back at a year, or at the present if it is the last. */
 function look(y,then){if(!now)return;if(y>=ends()){Y=null;frac=0;render();then?.();return}Y=Math.max(1,y);const go=()=>{render();then?.()};D&&D.borders.length>=Y?go():want(go,Y)}
 /* The land as it was at the end of a year: whose it was and how many they were. Where their camps stood isn't kept. */
-function landIn(y){const gone=['plots','bridges','mills'].reduce((o,k)=>(o[k]=now[k].map(()=>0),o),{}),none=['monuments','groves','gangs','warbands','guilds','prices','interest','roads','routes','markets','hideouts','ambushes','fleet','sieges','companies','afloat','rule','ties','alliances','names','mines','drought','disasters','noble_houses','chariot_camps','aqueducts','beyond','landfalls'].reduce((o,k)=>(o[k]=[],o),{});
+function landIn(y){const gone=['plots','bridges','mills'].reduce((o,k)=>(o[k]=now[k].map(()=>0),o),{}),none=['monuments','groves','gangs','warbands','guilds','prices','interest','roads','routes','markets','hideouts','ambushes','fleet','sieges','companies','afloat','rule','ties','alliances','names','mines','drought','disasters','noble_houses','chariot_camps','aqueducts','works','beyond','landfalls'].reduce((o,k)=>(o[k]=[],o),{});
  return {...now,...gone,...none,dim:0,month:y*12,season:now.season.map(()=>1),owner:grid(y),tribes:D.tribes.filter(t=>popAt(t,y)>0).map(t=>({id:t.id,name:t.name,root:t.root,shade:t.shade,outcast:false,people:popAt(t,y),camps:[],lord:null}))}}
 function render(){if(!now)return;w=past()?landIn(Y):now;side();tints();clock();if(tab==='chronicle'&&D)scene()}
 const place=()=>{const n=ends();return n<2?1:Y==null?1:Math.min(1,(Y-1+(playing?frac:0))/(n-1))};
