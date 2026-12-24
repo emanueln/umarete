@@ -16,6 +16,7 @@ use crate::arms;
 use crate::letters;
 use crate::ships::{self, Hull};
 use crate::nomads;
+use crate::pantheon;
 use crate::homes;
 use crate::pits;
 use crate::bondage;
@@ -1206,11 +1207,16 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
     // Everything chronicled from here on is folded into the battle.
     let mark = world.chronicle.len();
     let zeal = (belief::zeal(world, a, b), belief::zeal(world, b, a));
+    world.stats.pantheon.holy_wars += belief::zealous(world, a, b) as u32;
     let [ours, theirs] = rode_down(world, (&party, &defenders), herds::ground(world, battlefield));
     let far = !world.neighbouring_tribes(&world.tribes[a].cells, my_id).contains(&their_id);
     world.stats.nobility.far_raids += (world.cfg.horses && far) as u32;
     let won = battle(world, &party, &defenders, (customs[culture::FEROCITY], their_ferocity), zeal, (def_fort * engines, battlefield.map_or(1.0, |c| world.land.high_ground(c)) * river_line(world, a, battlefield), battlefield), "in battle");
     let beside = beside + if won { &ours } else { &theirs };
+    pantheon::fought(world, leader, &own, won);
+    if let Some(&head) = defenders.first() {
+        pantheon::fought(world, world.tribes[b].chief.unwrap_or(head), &defenders, !won);
+    }
     let beside = if engines < 1.0 { arms::at_the_wall(world, won).to_string() + &beside } else { beside };
     mercenaries::served(world, &hired, won);
     mercenaries::served(world, &paid_to_defend, !won);

@@ -28,6 +28,7 @@ use crate::guilds;
 use crate::herds;
 use crate::intertribal;
 use crate::nobility;
+use crate::pantheon;
 use crate::politics::{self, Policy};
 use crate::rest;
 use crate::sim::{Sim, SimId};
@@ -571,7 +572,7 @@ fn has_use(world: &World, tribe: &Tribe, employer: SimId, role: Role, (has, same
     match role {
         Role::Priest => {
             let monuments = tribe.cells.iter().filter(|&&c| world.land.monument[c].as_ref().is_some_and(|m| m.raised)).count();
-            monuments >= PRIESTS_MONUMENTS || adults().filter(|s| s.faith == tribe.faith).count() >= PRIESTS_FLOCK
+            monuments >= PRIESTS_MONUMENTS || adults().filter(|s| pantheon::among(s, tribe) >= 0.5).count() >= PRIESTS_FLOCK
         }
         Role::Scribe => {
             let (titled, untitled) = writing::estate(world, tribe);
@@ -743,11 +744,12 @@ fn best_priest(world: &World, members: &[SimId], employer: SimId) -> Option<SimI
         return None;
     }
     let able: Vec<SimId> = candidates(world, members, employer)
-        .filter(|&id| belief::called(world.sim(id)) && world.sim(id).faith == world.tribe.faith)
+        .filter(|&id| belief::called(world.sim(id)) && pantheon::theirs(&world.tribe, world.sim(id).faith))
         // Work begun for others is finished first.
         .filter(|&id| world.sim(id).project.is_none_or(|p| p.payer.is_none()))
         .collect();
-    let calling = |id: SimId| belief::calling(world.sim(id)) * nobility::ordained(world, id);
+    // The more worship a god, and the fewer serve it already, the more use there is for a priest of it.
+    let calling = |id: SimId| belief::calling(world.sim(id)) * nobility::ordained(world, id) * pantheon::wanted(world, world.sim(id).faith);
     fed_first(world, able).into_iter().reduce(|a, b| if calling(b) > calling(a) { b } else { a })
 }
 
@@ -809,7 +811,7 @@ pub fn seek_service(world: &mut World) {
         hosts.sort_by(|x, y| reserve(world, y.1).total_cmp(&reserve(world, x.1)));
         if role == Role::Priest {
             let faith = world.sim(id).faith;
-            let draw = |b: usize| (world.tribes[b].faith == faith, world.tribes[b].customs[culture::FAITH]);
+            let draw = |b: usize| (pantheon::theirs(&world.tribes[b], faith), world.tribes[b].customs[culture::FAITH]);
             hosts.sort_by(|x, y| {
                 let (x, y) = (draw(x.0), draw(y.0));
                 y.0.cmp(&x.0).then(y.1.total_cmp(&x.1))
@@ -874,7 +876,7 @@ fn welcome(world: &World, tribe: &Tribe, employer: SimId, id: SimId, role: Role)
         Role::Scribe => writing::learning(s),
     };
     let creed = match role {
-        Role::Priest if s.faith == tribe.faith => WELCOME_FAITH,
+        Role::Priest if pantheon::theirs(tribe, s.faith) => WELCOME_FAITH,
         Role::Priest => -WELCOME_FAITH,
         _ => 0.0,
     };

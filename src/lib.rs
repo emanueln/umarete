@@ -69,6 +69,7 @@ pub mod murder;
 pub mod names;
 pub mod network;
 pub mod nobility;
+pub mod pantheon;
 pub mod nomads;
 pub mod offmap;
 pub mod outcasts;

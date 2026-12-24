@@ -41,6 +41,7 @@ use crate::heirs;
 use crate::intertribal;
 use crate::marriage;
 use crate::nobility;
+use crate::pantheon;
 use crate::politics::{self, ElectionMethod};
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::social::{self, Factions};
@@ -272,7 +273,7 @@ fn priests(world: &World) -> Vec<SimId> {
     if !world.cfg.belief || faith == belief::NO_FAITH {
         return Vec::new();
     }
-    world.tribe.members.iter().copied().filter(|&id| free(world, id) && specialists::is_priest(world.sim(id)) && world.sim(id).faith == faith).collect()
+    world.tribe.members.iter().copied().filter(|&id| free(world, id) && specialists::is_priest(world.sim(id)) && pantheon::theirs(&world.tribe, world.sim(id).faith)).collect()
 }
 
 /// Those who speak for a camp of some size.
@@ -294,7 +295,7 @@ pub(crate) fn leanings(world: &World) -> [f32; 6] {
     let council = if nobles < 2 { 0.0 } else { 0.1 + 0.45 * rank + 0.09 * few(nobles, 4) - 0.05 * line + custom(ElectionMethod::Elder) + publicworks::meet(world, t.id) };
     let rich = chief.is_some_and(|c| guilds::patrician(world, c));
     let merchants = if houses == 0 { 0.0 } else { 0.52 + 0.13 * few(houses, 3) + if rich { 0.25 } else { 0.0 } - 0.15 * rank + publicworks::meet(world, t.id) };
-    let devout = chief.is_some_and(|c| belief::called(world.sim(c)) && world.sim(c).faith == t.faith);
+    let devout = chief.is_some_and(|c| belief::called(world.sim(c)) && pantheon::theirs(t, world.sim(c).faith));
     let temple = if priests == 0 { 0.0 } else { 0.4 * faith + 0.2 * belief::strength(world, t).min(1.0) + 0.05 * few(priests, 3) + if devout { 0.1 } else { 0.0 } + publicworks::holy(world, t.id) };
     let league = if camps < 2 { 0.0 } else { 0.65 * (1.0 - rank) + 0.06 * few(camps, 4) + 0.1 * (1.0 - t.customs[culture::HARSHNESS]) + custom(ElectionMethod::Vote) };
     [0.0, kingship, council, merchants, temple, league]
@@ -435,7 +436,7 @@ fn has_a_claim(world: &World, id: SimId) -> bool {
         Regime::Chiefs | Regime::Kingship => true,
         Regime::Council => world.noble_houses.iter().any(|h| h.ended.is_none() && h.tribe == world.tribe.id && h.members.contains(&id)),
         Regime::Merchants => houses(world).iter().any(|&g| world.guilds[g as usize].members.contains(&id)),
-        Regime::Temple => priests(world).contains(&id) || belief::called(world.sim(id)) && world.sim(id).faith == world.tribe.faith,
+        Regime::Temple => priests(world).contains(&id) || belief::called(world.sim(id)) && pantheon::theirs(&world.tribe, world.sim(id).faith),
         // Who speaks for a camp anyway. (A chief always does, so that says nothing.)
         Regime::League => world.tribe.members.iter().filter(|&&m| world.sim(m).alive && world.sim(m).patron == Some(id)).count() >= FOLLOWED,
     }
@@ -621,8 +622,11 @@ pub(crate) fn war(world: &World, a: usize, b: usize) -> f64 {
         Regime::Kingship => 1.2,
         Regime::Council => 0.9,
         Regime::Merchants => 0.6,
-        Regime::Temple if x.faith == y.faith => 0.6,
-        Regime::Temple => 1.3,
+        // The less of their gods they share, the more so.
+        Regime::Temple => match pantheon::between(x, y) as f64 {
+            1.0 => 0.6,
+            shared => 1.3 - 0.7 * shared,
+        },
         Regime::League => 0.6,
     };
     bent * if wed(world, a, b) { IN_LAWS } else { 1.0 } * if allied(world, a, b) { SWORN } else { 1.0 }

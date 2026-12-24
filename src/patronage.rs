@@ -28,6 +28,7 @@ use crate::guilds::{self, GuildKind};
 use crate::herds::{self, HORSES};
 use crate::intertribal;
 use crate::nobility;
+use crate::pantheon;
 use crate::publicworks;
 use crate::reputation;
 use crate::sim::SimId;
@@ -669,9 +670,8 @@ enum To {
 }
 
 /// What there is in a tribe to give to, for someone of this faith.
-fn worthy(world: &World, t: usize, giver: SimId) -> Vec<To> {
+fn worthy(world: &World, t: usize, giver: SimId, faith: u32) -> Vec<To> {
     let tribe = &world.tribes[t];
-    let faith = world.sim(giver).faith;
     let mut to = Vec::new();
     if world.cfg.belief && faith != belief::NO_FAITH {
         let unfinished = tribe.cells.iter().copied().find(|&c| world.land.monument[c].is_some_and(|m| m.faith == faith && m.progress < 1.0));
@@ -708,16 +708,18 @@ fn gifts(world: &mut World, t: usize) {
         if !world.patronage_rng.gen_bool((GIVES * pious * s.t(Trait::Generosity) / 100.0).clamp(0.0, 1.0) as f64) {
             continue;
         }
-        let mut to = worthy(world, t, id);
+        // Those with several gods give to each in turn.
+        let god = pantheon::one_of(world, id);
+        let mut to = worthy(world, t, id, god);
         if to.is_empty() {
             continue;
         }
         let to = to.swap_remove(crate::maths::pick(&mut world.patronage_rng, to.len()));
-        give(world, t, id, to, (GIFT * spare).min(MOST_GIFT));
+        give(world, t, id, god, to, (GIFT * spare).min(MOST_GIFT));
     }
 }
 
-fn give(world: &mut World, t: usize, giver: SimId, to: To, sum: f32) {
+fn give(world: &mut World, t: usize, giver: SimId, faith: u32, to: To, sum: f32) {
     let tribe = world.tribes[t].id;
     // Who is paid: a labourer for the temple, the priest or scribe, or the order.
     let payee = match to {
@@ -784,12 +786,12 @@ fn give(world: &mut World, t: usize, giver: SimId, to: To, sum: f32) {
     }
     world.sim_mut(giver).prestige += HONOURED * worth;
     reputation::spoken_of(world, tribe, giver, None, (0.1 * worth).min(0.3));
-    let faith = world.sim(giver).faith;
     if faith != belief::NO_FAITH {
         for i in 0..world.tribes[t].members.len() {
             let m = world.tribes[t].members[i];
-            if world.sim(m).faith == faith {
-                world.sim_mut(m).grievance *= 1.0 - SOOTHED;
+            let part = pantheon::share(world.sim(m), faith);
+            if part > 0.0 {
+                world.sim_mut(m).grievance *= 1.0 - SOOTHED * part;
             }
         }
     }

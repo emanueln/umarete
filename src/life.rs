@@ -6,6 +6,7 @@ use crate::density;
 use crate::cloth;
 use crate::better_farming;
 use crate::homes;
+use crate::pantheon;
 use crate::pits;
 use crate::affairs;
 use crate::genes::{self, Genome, Trait};
@@ -501,6 +502,7 @@ pub fn mating_stage(world: &mut World) {
         if agrees {
             women.swap_remove(pos);
             marriage::marry(world, man, woman);
+            pantheon::wed(world, man, woman);
             nobility::wed(world, man, woman);
             patronage::wed(world, man, woman);
             if cowife {

@@ -38,7 +38,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{affairs, ancestors, avengers, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, interest, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, physique, pits, politics, servants, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{affairs, ancestors, avengers, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, interest, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, pantheon, physique, pits, politics, servants, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -102,6 +102,7 @@ const VENTURES_STREAM: u64 = 0x5eed_4e47;
 const OFFMAP_STREAM: u64 = 0x5eed_0ff5;
 const PUBLIC_WORKS_STREAM: u64 = 0x5eed_ba75;
 const LEVANT_STREAM: u64 = 0x5eed_c7b5;
+const PANTHEON_STREAM: u64 = 0x5eed_60d5;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -280,6 +281,9 @@ pub struct Config {
     /// The island is something like Cyprus long ago: its peoples and the realms beyond the sea are those of the
     /// eastern Mediterranean, by their tongues, names, gods and ways, and there is much copper in its hills (see `levant`).
     pub levant: bool,
+    /// Whether people worship several gods, each with a share of their devotion, and come to see two cults as one, but for the
+    /// few faiths that allow no other (see `pantheon`). Needs `belief`.
+    pub many_gods: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
     /// south, and people are made for one or the other (see `climate`).
     pub climate: bool,
@@ -458,6 +462,8 @@ pub struct Tribe {
     /// month until which their last rite binds them, and the faith it was held
     /// in (see `belief`).
     pub faith: u32,
+    /// All they worship between them, with the mean share of each, the most first, as of then too (see `pantheon`).
+    pub gods: Vec<(u32, f32)>,
     pub groves: Vec<usize>,
     pub rite_until: u32,
     pub rite_faith: u32,
@@ -595,6 +601,7 @@ impl Config {
             public_works: false,
             belonging: false,
             levant: false,
+            many_gods: false,
             climate: false,
             physique: false,
             dietary_genes: false,
@@ -659,7 +666,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, many_gods: false, ..self }
     }
 }
 
@@ -736,6 +743,7 @@ impl Default for Config {
             public_works: true,
             belonging: true,
             levant: true,
+            many_gods: true,
             climate: true,
             physique: true,
             dietary_genes: true,
@@ -812,6 +820,7 @@ impl Tribe {
             lean_months: 0,
             pays_to: None,
             faith: belief::NO_FAITH,
+            gods: Vec::new(),
             groves: Vec::new(),
             rite_until: 0,
             rite_faith: belief::NO_FAITH,
@@ -1165,6 +1174,8 @@ pub struct YearSnapshot {
     pub copper: copper::Year,
     /// How far apart prices were, and what people had been paid in by this year (see `worth`).
     pub worth: worth::Year,
+    /// Whom people worship beside the god they hold first (see `pantheon`).
+    pub pantheon: pantheon::Year,
     /// Baths, arenas, forums and temples (see `publicworks`).
     pub public_works: publicworks::Year,
     pub price_decrees: u32,
@@ -1377,6 +1388,7 @@ pub struct Stats {
     pub tribute: crate::tribute::Tally,
     pub specialists: crate::specialists::Tally,
     pub belief: crate::belief::Tally,
+    pub pantheon: crate::pantheon::Tally,
     pub writing: crate::writing::Tally,
     pub urban: crate::urban::Tally,
     pub warbands: crate::warbands::Tally,
@@ -1950,6 +1962,9 @@ pub struct World {
     pub public_works_rng: ChaCha8Rng,
     /// Which cults the peoples of the eastern Mediterranean take up (see `levant`).
     pub levant_rng: ChaCha8Rng,
+    /// Whom people take up beside the god they hold first, and what is on the way to become one (see `pantheon`).
+    pub pantheon_rng: ChaCha8Rng,
+    pub pantheon: pantheon::State,
     pub public_works: publicworks::State,
     pub strains: Vec<disease::Strain>,
     pub outbreaks: Vec<disease::Outbreak>,
@@ -2171,6 +2186,8 @@ impl World {
             copper: Default::default(),
             public_works_rng: ChaCha8Rng::seed_from_u64(seed ^ PUBLIC_WORKS_STREAM),
             levant_rng: ChaCha8Rng::seed_from_u64(seed ^ LEVANT_STREAM),
+            pantheon_rng: ChaCha8Rng::seed_from_u64(seed ^ PANTHEON_STREAM),
+            pantheon: Default::default(),
             public_works: Default::default(),
             strains: Vec::new(),
             outbreaks: Vec::new(),
@@ -2325,6 +2342,7 @@ impl World {
         if self.cfg.belief {
             tribe.faith = belief::found(self, id, tribe.customs, None);
             levant::take_cult(self, tribe.faith, tribe.language.family, &tribe.customs, None, None);
+            pantheon::begins(self, tribe.faith, pantheon::Origin::Old, id);
         }
         tribe.name = self.name_tribe(&tribe.language);
         tongue::remember(self, &tribe.language);
@@ -2527,6 +2545,9 @@ impl World {
         ];
         let norms = culture::inherited(&parents, culture::of(&self.tribe), traits[Trait::Tradition], &mut self.rng, own);
         let faith = if self.cfg.belief { belief::inherited(&parents, self.tribe.faith, &mut self.belief_rng) } else { belief::NO_FAITH };
+        // A father may have died before what he believed became one with something else.
+        let faith = pantheon::now(self, faith);
+        let others = pantheon::passed_on(self, &parents, faith, belief::weight);
         // The unborn live off their mother.
         let diet = mother.map_or(1.0, |m| self.sims[m as usize].diet);
         let way = mother.map_or(1, |m| self.sims[m as usize].way);
@@ -2656,6 +2677,8 @@ impl World {
             norms,
             bent,
             faith,
+            others,
+            vow: None,
             tongue: mother_tongue,
             ancestry,
             children: Vec::new(),
@@ -3128,7 +3151,7 @@ impl World {
         tribe.territory = self.land.capacity_of(&tribe.cells);
         self.tribes.push(tribe);
         let new = self.tribes.len() - 1;
-        if let Some(p) = parent.filter(|&p| self.tribes[p].faith != self.tribes[new].faith) {
+        if let Some(p) = parent.filter(|&p| pantheon::between(&self.tribes[p], &self.tribes[new]) < 1.0) {
             for c in holy {
                 belief::taken(self, new, p, c);
             }
@@ -3635,6 +3658,7 @@ impl World {
             offmap: offmap::year(self),
             copper: copper::year(self),
             worth: worth::year(self),
+            pantheon: pantheon::year(self),
             public_works: publicworks::year(self),
             price_decrees: self.stats.pricefix.decrees,
             grain_held_back: self.stats.pricefix.held_back,

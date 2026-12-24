@@ -1098,14 +1098,15 @@ fn settlement_line(world: &World, tribe: &crate::world::Tribe) -> String {
 fn faith_line(world: &World, tribe: &crate::world::Tribe) -> String {
     let faith = match world.faiths.iter().find(|f| f.id == tribe.faith) {
         Some(f) => {
-            let cult = levant::cult_name(world, f.id).map_or_else(String::new, |c| format!(", {c},"));
+            let cult = levant::cult_name(world, f.id).map_or_else(String::new, |c| format!(", {},", if crate::pantheon::on(world) { crate::pantheon::name(world, f.id) } else { c }));
             format!("faith{cult} keeps off {}, teaches {}", f.taboo.name(), belief::describe_tenets(f))
         }
         None => "no faith".into(),
     };
     let monuments = tribe.cells.iter().filter(|&&c| world.land.monument[c].is_some_and(|m| m.raised)).count();
     let groves = tribe.cells.iter().filter(|&&c| world.land.sacred[c].is_some()).count();
-    format!("{faith}; {}, {}", some(monuments, "monument"), some(groves, "sacred grove"))
+    let beside = crate::pantheon::beside(world, tribe);
+    format!("{faith}{beside}; {}, {}", some(monuments, "monument"), some(groves, "sacred grove"))
 }
 
 /// A tribe's warbands, and whether its chief is captain of one.
@@ -2947,6 +2948,9 @@ fn print_crime(world: &World) {
             some(b.truces_brokered as usize, "truce"),
             some(b.groves_set as usize, "sacred grove")
         );
+        if let Some(line) = crate::pantheon::line(world) {
+            println!("{line}");
+        }
     }
     if world.cfg.warbands {
         let w = &s.warbands;
@@ -3455,6 +3459,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if free {
         write!(out, "{}", crate::worth::CSV_HEAD)?;
     }
+    let several = worlds.iter().any(crate::pantheon::on);
+    if several {
+        write!(out, "{}", crate::pantheon::CSV_HEAD)?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3658,6 +3666,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if free {
                 write!(out, "{}", y.worth.csv())?;
+            }
+            if several {
+                write!(out, "{}", y.pantheon.csv())?;
             }
             writeln!(out)?;
         }

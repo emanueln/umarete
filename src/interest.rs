@@ -38,6 +38,7 @@ use crate::genes::Trait;
 use crate::guilds::{self, GuildKind};
 use crate::marriage;
 use crate::nobility;
+use crate::pantheon;
 use crate::reputation;
 use crate::sim::{Sim, SimId};
 use crate::social;
@@ -413,7 +414,7 @@ fn risk(world: &World, lender: SimId, id: SimId, burden: f32) -> f32 {
 /// What someone wants from another for a year of waiting: those who can't wait want more for it, and the mild
 /// less of their own.
 fn waits(world: &World, l: &Sim, s: &Sim) -> f32 {
-    let mild = if l.faith == s.faith { belief::mildness(world, l) } else { 0.0 };
+    let mild = belief::mildness(world, l) * pantheon::overlap(l, s);
     going(world, l.camp) * (1.5 - patience(l)) * (1.0 - BRETHREN * mild)
 }
 

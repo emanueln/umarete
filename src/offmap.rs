@@ -52,6 +52,7 @@ use crate::maths::pick;
 use crate::mining::{self, Deposit};
 use crate::names::{FAMILY_COUNT, Language};
 use crate::outcasts;
+use crate::pantheon;
 use crate::piracy::Robbed;
 use crate::politics;
 use crate::publicworks;
@@ -1473,19 +1474,20 @@ fn settle(world: &mut World, a: usize, b: Option<usize>, cell: usize, folk: &Fol
     if world.cfg.belief {
         let customs = folk.customs;
         // Children of those who left the island may still pray like them.
-        let old = folk.faith.filter(|&f| f != belief::NO_FAITH);
+        let old = folk.faith.filter(|&f| f != belief::NO_FAITH).map(|f| pantheon::now(world, f));
         let faith = match old.filter(|_| world.offmap_rng.gen_bool(0.5)) {
             Some(f) => f,
             None => {
                 let new = belief::found(world, id, customs, old);
                 levant::take_cult(world, new, folk.language.family, &customs, folk.cult, None);
+                pantheon::begins(world, new, pantheon::Origin::Old, id);
                 new
             }
         };
         world.tribes[a].faith = faith;
         for m in world.tribes[a].members.clone() {
             if world.sim(m).bond.is_none() {
-                world.sim_mut(m).faith = faith;
+                pantheon::follow(world, m, faith);
             }
         }
     }
@@ -1516,12 +1518,13 @@ fn itch(world: &World, t: usize, id: SimId, crowded: f32, beaten: bool) -> (f32,
     let (s, tribe) = (world.sim(id), &world.tribes[t]);
     let feud = s.grudges.iter().filter(|g| g.feud.is_some()).map(|g| g.weight).fold(0.0, f32::max);
     let dues = (s.taken + s.patron_taken).max(0.0);
-    let apart = world.cfg.belief && s.faith != tribe.faith && tribe.outcast.is_none();
+    let apart = if world.cfg.belief && tribe.outcast.is_none() { 1.0 - pantheon::among(s, tribe) } else { 0.0 };
     let all = [
         (s.starvation.clamp(0.0, 1.0), Why::Famine),
         (0.8 * (crowded - 1.0).clamp(0.0, 1.0), Why::Crowding),
         (1.5 * dues, Why::Dues),
-        (if apart { s.grievance } else { 0.0 }, Why::Faith),
+        // Those who only share some of their gods with those around them have less of a reason.
+        (if apart >= 0.5 { s.grievance * apart } else { 0.0 }, Why::Faith),
         (if beaten { 0.3 + 0.5 * s.grievance } else { 0.0 }, Why::Defeat),
         (0.6 * feud, Why::Feud),
         (if tribe.outcast.is_some() { 0.6 } else { 0.0 }, Why::Exile),
@@ -1725,9 +1728,10 @@ fn home_again(world: &mut World, folk: Folk, party: usize, port: Option<(usize, 
     };
     let id = world.tribes[t].id;
     for m in world.tribes[a].members.clone() {
-        let faith = v.faith;
+        let faith = pantheon::now(world, v.faith);
+        pantheon::follow(world, m, faith);
         let s = world.sim_mut(m);
-        (s.camp, s.tribe, s.faith) = (at, id, faith);
+        (s.camp, s.tribe) = (at, id);
     }
     intertribal::move_in(world, a, t, sponsor);
     world.tribes.remove(a);

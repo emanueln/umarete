@@ -304,6 +304,10 @@ pub struct Sim {
     pub bent: crate::culture::Customs,
     /// The faith they hold, by its number, or 0 for none (see `belief`).
     pub faith: u32,
+    /// Whom else they worship, with the share of their devotion each has, and the god they last asked for help until
+    /// they know what came of it (see `pantheon`).
+    pub others: crate::pantheon::Others,
+    pub vow: Option<crate::pantheon::Vow>,
     /// Their mother tongue: an index into `names::FAMILIES` (see `tongue`).
     pub tongue: u8,
     /// Share of this sim's ancestry from each founding tribe.
@@ -606,6 +610,8 @@ mod tests {
             norms: Default::default(),
             bent: Default::default(),
             faith: 0,
+            others: Default::default(),
+            vow: None,
             tongue: 0,
             ancestry: Default::default(),
             children: vec![],
@@ -756,6 +762,8 @@ mod tests {
             norms: Default::default(),
             bent: Default::default(),
             faith: 0,
+            others: Default::default(),
+            vow: None,
             tongue: 0,
             ancestry: Default::default(),
                 children: vec![],
