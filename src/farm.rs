@@ -1321,14 +1321,21 @@ pub fn set_up_house(world: &mut World, id: SimId) {
         if !world.sim(parent).alive || !world.tribe.members.contains(&parent) {
             continue;
         }
-        let Some(keeper) = grain_keeper(world, parent).filter(|&k| k != id && holds_seed(world.sim(k))) else { continue };
-        let k = world.sim_mut(keeper);
-        let (share, seed) = (SEED_STOCK.min(k.grain / 2.0), k.seed);
-        k.grain -= share;
-        add_grain(world.sim_mut(id), share, seed);
-        crops::share_seed(world, keeper, id);
-        return;
+        if start_off(world, parent, id) {
+            return;
+        }
     }
+}
+
+/// Someone who begins with nothing gets seed from the household of `from`, if it has good seed to spare. Returns whether it had.
+pub(crate) fn start_off(world: &mut World, from: SimId, id: SimId) -> bool {
+    let Some(keeper) = grain_keeper(world, from).filter(|&k| k != id && holds_seed(world.sim(k))) else { return false };
+    let k = world.sim_mut(keeper);
+    let (share, seed) = (SEED_STOCK.min(k.grain / 2.0), k.seed);
+    k.grain -= share;
+    add_grain(world.sim_mut(id), share, seed);
+    crops::share_seed(world, keeper, id);
+    true
 }
 
 /// A dead farmer's fields and grain stay with their household: the partner, if

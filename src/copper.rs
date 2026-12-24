@@ -328,7 +328,7 @@ pub(crate) fn sell(world: &mut World, t: usize, cell: usize, members: &[SimId], 
 
 /// What a ship has left to pay with, as food, where people want so much tin: that, coin or silver, and food.
 fn means(hold: &Hold, tin: f32) -> f32 {
-    hold.purse + (hold.grain + mining::price(Deposit::Tin) * tin.min(hold.tin).max(0.0)) * hold.dear
+    hold.purse + (hold.grain + mining::price(Deposit::Tin) * tin.min(hold.tin).max(0.0) * hold.terms) * hold.dear
 }
 
 /// A ship pays for up to `lot` measures of copper at so much `each` with what it has: for those that `seller` sells for the
@@ -352,12 +352,12 @@ fn barter(world: &mut World, t: usize, cell: usize, members: &[SimId], hold: &mu
     }
     let eaten = first - still;
     left -= eaten * hold.dear;
-    let a_tin = mining::price(Deposit::Tin) * hold.dear;
+    let a_tin = mining::price(Deposit::Tin) * hold.asks();
     let got_tin = tin.min(hold.tin).min(left / a_tin).max(0.0);
     left -= got_tin * a_tin;
     let mut fine = 0.0;
     for kind in Luxury::ALL {
-        let a_piece = luxury::price(kind) * hold.dear;
+        let a_piece = luxury::price(kind) * hold.asks();
         while hold.fine[kind as usize] > 0 && a_piece <= left && luxury::would_have(world, &world.tribes[t], owner, kind) {
             hold.fine[kind as usize] -= 1;
             world.treasures.chests.entry(owner).or_default().own[kind as usize] += 1.0;
@@ -545,7 +545,7 @@ mod tests {
     }
 
     fn ship() -> Hold {
-        Hold { tin: 0.0, fine: [0; luxury::COUNT], purse: 100.0, dear: MARKUP, room: 20.0, grain: 0.0 }
+        Hold { tin: 0.0, fine: [0; luxury::COUNT], purse: 100.0, dear: MARKUP, terms: 1.0, room: 20.0, grain: 0.0 }
     }
 
     fn woods(w: &World) -> f32 {

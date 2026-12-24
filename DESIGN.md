@@ -4730,6 +4730,88 @@ The report has a line `Beyond the sea:`, the CSV nine columns (`foreign_ships`, 
 `sailed_away`, `came_back`, `turmoil_abroad`), and the live view a panel with the realms and foreign ships off the coast. `--no-offmap` turns it off and
 puts the tin back, leaving fingerprints, reports and CSV as they were. It needs terrain and camps. Rolls are on `World::offmap_rng`.
 
+### Priests from over the sea
+
+Each realm has a god of its own, and now and then a priest of it gets off a ship to stay (`missions.rs`, `Config::foreign_priests`). It needs the world beyond the sea,
+belief and many gods.
+
+**The god of a realm** becomes one of the island's faiths when anyone first brings it, a priest, raiders, a ship's crew or children of those who left, and whoever comes later
+brings the same one. It is the realm's cult with tenets from its customs, and is called after it: "the cult of Astarte of Ugarit". Where islanders worship an Astarte already
+the two are different gods at first. Those who know the name listen 1.5 times as readily, and such gods merge twice as fast as others by the usual rule. With `--no-levant`
+it works the same, but the god has no name: "the faith of the" realm. `missions::god_of` looks it up, and `missions::bring` founds it the first time.
+
+**Arrival.** A ship that has called leaves a priest with a chance of 1.5% to 5%, by how fond the realm is of the island, and less in turmoil; up to 30% more flee from one in ruins.
+It is 0.3 times that for each who is still at it here, and 0.25 times among people robbed by or paying off raiders of that realm in the last 25 years. They land among the non-outcast people
+with the most heads at that camp, are 22 to 45, devout, know what most people there know and a craft: healing, or letters, but those only once somebody on the island writes, so that no priest
+is the one who brings writing. They stay put for five years at first (`SETTLE_MONTHS`).
+
+**Living.** They ask four people for a place at the fire, who say yes for being open-handed or for knowing the god; a host becomes their patron and gives them seed for a field if their
+household has good seed to spare (`farm::start_off`), and if they go hungry without a patron they ask again. They find half as much food as others, give their god half of their time (0.15 when
+hungry), and get what priests get of offerings, what healers are paid, and a little for writing where a chief has no scribe and has 6 food. Among peoples who keep priests, a chief who welcomed
+them, or anyone in the same camp with 30% of their devotion in that god, feeds them at their table if preaching isn't forbidden and they have as much as for any other specialist. Followers in
+the same camp who have eaten and hold more than 2 measures of food or grain (whichever is greater) give a hungry priest up to 0.5, scaled by generosity. Loneliness, hunger, bans and being driven
+out (0.3) take heart, and listeners give it back. One without any left goes with the next ship that puts in on that people's coast — or within three parcels if they live among outcasts — taking
+their household along unless they have a spouse or born child elsewhere on the island, someone in the household is pregnant or bound, or a grown-up refuses to leave their kin; otherwise they give
+up after three years. A priest has one month and one chief wherever they move, and a guest whom nobody follows stays out of chiefdom contests (neither standing for chief, nor counted among
+contenders, nor picked as defiant over tribute; `politics.rs`).
+
+**Preaching.** A middling mind learns about a third of what it lacks of a tongue in a year (and a host's tongue at half that pace if different), and is understood that well by those who speak
+it. A priest with all month for it speaks to four people, a quarter more where a shrine stands: the ambitious seek out the chief and his circle, others the hungry, the bound and the bitter.
+Whoever they move takes the god up by `pantheon::turn` like any other, with the same pliancy, resonance and company as for priests of the island, and at about the same rate when every word is
+understood. The sick whom a healer prays over will thank his god if they get well, unless they already have a vow or hold a jealous faith.
+
+**The chief** makes up his mind once the priest can say what they are about — or if their host is the chief or has him as patron — and may think again. For it speak the realm's ships, by his
+ambition where his people has a port, a craft nobody there matches as well, and the god if he worships it or knows its name. Against it speak his devotion to the old ways, followers who are bound
+or bitter, robberies or tribute paid to that realm's raiders in the last 25 years, and priests of other gods, the more the new god has taken from them (those who hold with it speak for it). He
+welcomes, shrugs or forbids, and forbidding stops him feeding them. That is the only word on a preaching priest (`belief::persecution_stage` skips them) and holds only for as long as he leads.
+The devout may preach on in secret, and if they are caught a harsh chief drives them out, or with a fierce people has them killed. One driven out and taken in by nobody lives among outcasts
+(or dies alone if there is no wild). Whatever a priest is driven out or put to death for gets back to the realm with its next ship (`intertribal::exile` and executions alike): a killing takes
+30% of its gladness and 80% of what it thinks of that people's ports, and driving one out 0.4 times that. Deaths from age, sickness or mishap, hunger, fighting and grudges, crimes, preaching,
+and being carried off are told apart. Of the dead priest's followers after a killing for preaching, the devout deepen in their faith and hold it against the chief, and the rest care less for it.
+
+**What comes of it.** A follower may be taught, and becomes a priest once the god is their first, after four years at least, if someone feeds them. Four followers (up to four free and fed at a
+time) can raise a small shrine — a third of a monument — beside whatever monuments the people have built in that camp, unless forbidden or among outcasts, drawing a quarter more listeners to a
+priest there. A realm's ships ask up to 15% less for what they sell to those who worship its god (`Hold::terms`), without cutting what they pay for what they take home, and like it better there.
+Its raiders worship it too, so they spare captives who do (`belief::spares_captive`) and prefer other prey. Anyone in a raided camp who is bound or has grievance of 0.6 or more may help them:
+hatred alone gives up to a 10% chance, and sharing the raiders' god brings it toward certainty. A house's crew may bring the god home, and half of those who come back after generations worship
+a realm's god beside their own.
+
+**Measured** after the review fixes on three small worlds (seeds 1 to 3, `--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2 --years 400`), against the same seeds
+with `--no-foreign-priests` (which are byte-identical to `7b315c5`):
+
+| | with priests | `--no-foreign-priests` |
+| --- | --- | --- |
+| priests who came | 28, 21, 17 | |
+| grown-ups who worship a foreign god, at the most and at the end | 276, 89, 177 and 172, 89, 159 | |
+| who hold one first at the end | 1, 9, 0 | |
+| faiths someone holds first at the end | 2, 6, 1 | 5, 4, 1 |
+| gods each | 1.76, 2.67, 1.53 | 1.25, 2.22, 1.23 |
+| overlap between peoples | 0.94, 0.67, 0.95 | 0.86, 0.90, 0.96 |
+| foreign ships | 569, 545, 541 | 528, 512, 568 |
+| people | 4,202, 2,726, 1,153 | 3,751, 2,660, 2,107 |
+
+Of the 66 who came (2 in flight, 50 healers), 54 were taken in by someone; 15 died of age, sickness or mishap, 21 starved, 11 were killed by others (5 in battle, 6 over a grudge), 10 were put
+to death for a crime, 3 were put to death for preaching, 5 went home again, none gave up or were carried off, and 1 was still at it. Chiefs welcomed 41 at some time, shrugged at 41 and forbade 10,
+of whom 6 preached on and 1 was driven out for it; 5 never came before one. 12 were driven out in all, 21 came to live among outcasts, and 17 ended there. They won 114 people themselves, 6 came
+by a foreign god abroad, and they lived at somebody's table for 3,066 of 7,370 months (42%). 8 pupils became priests (none left at the end), 27 shrines were raised (15, 4 and 8), 15 held on and
+6 lost their nerve after a killing, and 3 helped raiders (1 of them raiders of their own god). No god of a realm ever merged with an islander's, or came first for a whole people.
+
+Across eight paired small worlds (seeds 11 to 18, 300 years, same flags), 82 priests came (4 in flight, 76 healers, 78 taken in): 24 died of age, sickness or mishap, 25 starved, 11 were killed
+by others, 5 were put to death for a crime, 1 was carried off over the sea, 10 went home again, 3 gave up preaching, and 3 were still at it. Chiefs welcomed 54, shrugged at 56 and forbade 9
+(4 preached on, 4 driven out for it), 1 never came before one; 20 were driven out in all, 25 came to live among outcasts and 24 ended there. They lived at a table for 3,274 of 7,914 months
+(41%), won 166 people (2 abroad), saw 12 pupils become priests (none left at the end) and 19 shrines raised, and 8 helped raiders (1 sharing their god); 514 grown-ups worshipped a foreign god at
+the end (788 at the most, 8 holding one first). Between on and off there was no clear shift (mean ± SE): mean population 604 vs 571 (+33 ± 42), ending population 1,233 vs 1,116 (+117 ± 126),
+foreign ships 312 vs 312 (+0.5 ± 9.5), sickness deaths 1,811 vs 1,751 (+61 ± 126, or 9.97 vs 10.07 per 1,000 person-years, −0.10 ± 0.43), epidemic deaths 287 vs 415 (−129 ± 88), overseas tin
+3.5 vs 32.6 (−29.1 ± 29.0), and sea raiders 2.3 vs 2.6 (−0.4 ± 1.1).
+
+Before the review fixes, on an island of the usual size (`--farming-tribes 4 --years 400 --seed 5 --tech-pace 2`), 19 came, 13 were welcomed, 5 forbidden and 4 driven out, 5 starved, and 4
+pupils became priests. 294 people worshipped a foreign god at the most and 179 at the end, 3 of them first. Its 25 peoples had 2.4 gods each and still mostly the same two, which overlapped by
+0.87. It ended with 2,882 people, against 4,079 without priests (4,388 in year 393, before a famine). That run was not repeated after the fixes.
+
+Before the fixes, the priests' own part took 0.03% of the time of a small world. The report has a line `Foreign priests:`, and the CSV `foreign_priests`, `foreign_priests_here`, `foreign_priests_killed`, `foreign_followers`, `foreign_first`
+and `foreign_ordained` (priests of such gods born here). `faiths` have a `land`, and the page tells of someone who came as a priest. What is decided here draws from `World::missions_rng`, and what follows elsewhere from those streams. `--no-foreign-priests`
+turns it off, and worlds are the same as before to the last bit.
+
 ### Copper across the sea
 
 The island is something like Cyprus (`Config::levant`), and its wealth is in its hills. The code is in `copper.rs`, and in `mining.rs` for what is
@@ -6470,7 +6552,8 @@ lack anything but `side`, `owner` and `tribes`, which is how the chronicle uses 
   held it), `founded` and `merged` (months), `from` (what it broke with), `now` (what it was merged into, in the end), `also` (`[[id, tribe], ...]`, the
   faiths that went into it and who knows it by that name), `jealous`, `taboo`, `known` (for rain, health, births and wars, in parts of one) and `first_of`
   (how many hold it first). In the chronicle's data the same `faiths` come at the end, and each of `lives` ends with that person's gods in
-  the same shape as a people's. The page stripes the faiths wash with a second god's colour where its share is a quarter or more, gives each god a colour as
+  the same shape as a people's. With priests from over the sea a faith also has its `land` (the realm, or null), each of `lives` ends with
+  `[realm, month they came, how it ended or null]` for such a priest and null for others, and the view has `missionaries`, `[[id, people, parcel or null], ...]`, those at it now. The page stripes the faiths wash with a second god's colour where its share is a quarter or more, gives each god a colour as
   it is founded and keeps it, lists a picked people's gods with their shares, marks and history, keys every god shown by how many peoples hold it first, and
   names the gods of anyone who had several. Names show with politics, faiths or tongues.
 - **Names** go on ribbons on the largest piece of a people's land that is in view, off

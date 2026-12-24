@@ -293,6 +293,9 @@ cargo run --release -- --no-levant
 # Everybody has one god and no other, and no two cults ever become one
 cargo run --release -- --no-many-gods
 
+# No priests who come over the sea with the god of their land and stay to preach it (they need the world beyond the sea, belief and many gods)
+cargo run --release -- --no-foreign-priests
+
 # No foreign warbands in the pay of chiefs
 cargo run --release -- --no-companies
 

@@ -40,6 +40,7 @@ use crate::genes::Trait;
 use crate::land::NO_OWNER;
 use crate::marriage;
 use crate::maths;
+use crate::missions;
 use crate::publicworks;
 use crate::rest::{TRAIN_FOOD, TRAIN_RESERVE};
 use crate::nobility;
@@ -344,6 +345,8 @@ pub struct FaithInfo {
     pub scripture: Option<u32>,
     /// Which of the old cults it is, where the island has those (see `levant`).
     pub cult: Option<levant::Following>,
+    /// The realm beyond the sea whose god it is, by its number (see `missions`).
+    pub land: Option<usize>,
     /// It allows no other god beside its own (see `pantheon`).
     pub jealous: bool,
     /// What it became one with, and when; and the faiths that became one with it, each with the people who know it by that name.
@@ -447,7 +450,7 @@ pub fn found(world: &mut World, tribe: u32, customs: Customs, from: Option<u32>)
 
 fn add(world: &mut World, tribe: u32, taboo: Taboo, from: Option<u32>, tenets: Tenets) -> u32 {
     let id = world.faiths.len() as u32 + 1;
-    world.faiths.push(FaithInfo { id, taboo, tribe, founded: world.month, from, tenets, scripture: None, cult: None, jealous: false, merged: None, also: Vec::new(), known: [0.0; 4] });
+    world.faiths.push(FaithInfo { id, taboo, tribe, founded: world.month, from, tenets, scripture: None, cult: None, land: None, jealous: false, merged: None, also: Vec::new(), known: [0.0; 4] });
     id
 }
 
@@ -777,7 +780,7 @@ pub(crate) fn sober(world: &World, tribe: &Tribe) -> f32 {
 
 /// How easily someone changes faith: 1 for someone who holds with nothing, and
 /// less the more they keep to tradition and care for the faith they have.
-fn pliant(s: &Sim) -> f32 {
+pub(crate) fn pliant(s: &Sim) -> f32 {
     (1.0 - s.t(Trait::Tradition) / 200.0) * (1.0 - 0.5 * s.norms[culture::FAITH])
 }
 
@@ -845,7 +848,7 @@ fn come_round(world: &mut World) {
         .members
         .iter()
         .map(|&id| world.sim(id))
-        .find(|s| specialists::is_priest(s) && s.alive && s.faith != ruling)
+        .find(|s| specialists::is_priest(s) && s.alive && s.faith != ruling && !missions::preaches(world, s.id))
         .map(|s| (s.faith, PREACH * calling(s)));
     // Whom people answer to who hold the same faith, and which.
     let congregations: BTreeSet<(SimId, u32)> = {
@@ -1095,12 +1098,12 @@ pub(crate) fn persecutor(world: &World) -> Option<(SimId, u32, f32)> {
 
 /// A devout chief of a harsh people leans on someone who holds another faith. They
 /// give it up, or they pay for it and hold it against the chief; and where custom
-/// is harshest, some are driven out.
+/// is harshest, some are driven out. Priests who came over the sea to preach are dealt with by what he said to them (see `missions`).
 pub fn persecution_stage(world: &mut World) {
     let harshness = world.tribe.customs[culture::HARSHNESS];
     let Some((ruler, faith, devotion)) = persecutor(world) else { return };
     let astray = |s: &&Sim| {
-        s.alive && s.is_adult() && s.id != ruler && !s.is_bound(world.month) && s.faith != faith && s.faith != NO_FAITH && !marriage::married(s, ruler) && pantheon::minds(world, world.sim(ruler), s) > 0.0
+        s.alive && s.is_adult() && s.id != ruler && !s.is_bound(world.month) && s.faith != faith && s.faith != NO_FAITH && !marriage::married(s, ruler) && !missions::preaches(world, s.id) && pantheon::minds(world, world.sim(ruler), s) > 0.0
     };
     let minority: Vec<SimId> = world.tribe.members.iter().map(|&id| world.sim(id)).filter(astray).map(|s| s.id).collect();
     if minority.is_empty() || !world.belief_rng.gen_bool((PERSECUTION * devotion * harshness).clamp(0.0, 1.0) as f64) {
@@ -2189,7 +2192,7 @@ mod tests {
     fn people_come_round_to_their_rulers_faith_sooner_with_rites_and_a_priest() {
         let converted = |rites: bool, priest: bool| {
             let (mut w, m) = chiefdom(120, 0.6);
-            w.faiths.push(FaithInfo { id: 2, taboo: Taboo::Plants, tribe: 9, founded: 0, from: None, tenets: [None; culture::COUNT], scripture: None, cult: None, jealous: false, merged: None, also: Vec::new(), known: [0.0; 4] });
+            w.faiths.push(FaithInfo { id: 2, taboo: Taboo::Plants, tribe: 9, founded: 0, from: None, tenets: [None; culture::COUNT], scripture: None, cult: None, land: None, jealous: false, merged: None, also: Vec::new(), known: [0.0; 4] });
             for &id in &m[60..] {
                 w.sim_mut(id).faith = 2;
                 w.sim_mut(id).patron = None;
@@ -2516,7 +2519,7 @@ mod tests {
 
     #[test]
     fn what_a_faith_teaches_reads_as_plain_words() {
-        let mut f = FaithInfo { id: 1, taboo: Taboo::Plants, tribe: 0, founded: 0, from: None, tenets: [None; culture::COUNT], scripture: None, cult: None, jealous: false, merged: None, also: Vec::new(), known: [0.0; 4] };
+        let mut f = FaithInfo { id: 1, taboo: Taboo::Plants, tribe: 0, founded: 0, from: None, tenets: [None; culture::COUNT], scripture: None, cult: None, land: None, jealous: false, merged: None, also: Vec::new(), known: [0.0; 4] };
         assert_eq!(describe_tenets(&f), "");
         (f.tenets[culture::POLYGYNY], f.tenets[culture::SPARE_WOMEN], f.tenets[culture::HARSHNESS]) = (Some(0.1), Some(0.8), Some(0.5));
         assert_eq!(describe_tenets(&f), "monogamy, mercy to women, measured justice");

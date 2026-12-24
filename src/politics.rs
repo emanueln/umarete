@@ -11,6 +11,7 @@ use crate::camp;
 use crate::combat;
 use crate::genes::Trait;
 use crate::guilds;
+use crate::missions;
 use crate::nobility;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::culture;
@@ -227,7 +228,7 @@ fn candidates(world: &World, f: &Factions) -> Vec<SimId> {
         .iter()
         .copied()
         .filter(|&id| world.sim(id).t(Trait::Ambition) > AMBITION_THRESHOLD && !world.sim(id).is_bound(world.month))
-        .filter(|&id| !world.sim(id).sits_out)
+        .filter(|&id| !world.sim(id).sits_out && !missions::bystander(world, id))
         .collect()
 }
 
@@ -411,7 +412,7 @@ fn claim_stage(world: &mut World, f: &Factions) -> bool {
 fn resolve_claim(world: &mut World, f: &Factions, r: usize) -> bool {
     world.stats.claims += 1;
     let claimant = f.adults[r];
-    let others: Vec<usize> = (0..f.len()).filter(|&i| f.root[i] as usize == i && i != r).collect();
+    let others: Vec<usize> = (0..f.len()).filter(|&i| f.root[i] as usize == i && i != r && !missions::bystander(world, f.adults[i])).collect();
     let top_prestige = others.iter().chain([&r]).map(|&i| world.sim(f.adults[i]).prestige).fold(0.0f32, f32::max);
     let renown = if top_prestige > 0.0 { world.sim(claimant).prestige / top_prestige } else { 0.0 };
 
@@ -825,8 +826,8 @@ fn tribute_stage(world: &mut World, f: &Factions) -> bool {
         if pays < DEFIANCE {
             world.stats.tribute_defied += 1;
             defied += 1;
-            // Nobody picks a fight with a woman about to give birth.
-            if !world.sim(id).sits_out {
+            // Nobody picks a fight with a woman about to give birth, or with a stranger who has nobody.
+            if !world.sim(id).sits_out && !missions::bystander(world, id) {
                 defiant.push((i, own_side));
             }
         }

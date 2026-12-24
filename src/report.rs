@@ -2956,6 +2956,9 @@ fn print_crime(world: &World) {
         if let Some(line) = crate::pantheon::line(world) {
             println!("{line}");
         }
+        if let Some(line) = crate::missions::line(world) {
+            println!("{line}");
+        }
     }
     if world.cfg.warbands {
         let w = &s.warbands;
@@ -3468,6 +3471,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if several {
         write!(out, "{}", crate::pantheon::CSV_HEAD)?;
     }
+    let preached = worlds.iter().any(crate::missions::on);
+    if preached {
+        write!(out, "{}", crate::missions::CSV_HEAD)?;
+    }
     let paid = worlds.iter().any(crate::money::on);
     if paid {
         write!(out, "{}", crate::money::CSV_HEAD)?;
@@ -3682,6 +3689,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if several {
                 write!(out, "{}", y.pantheon.csv())?;
+            }
+            if preached {
+                write!(out, "{}", y.missions.csv())?;
             }
             if paid {
                 write!(out, "{}", y.money.csv())?;

@@ -40,7 +40,7 @@ use crate::violence;
 use crate::land::{self, Land, NO_OWNER, Outfit};
 use crate::tech::{self, Tech};
 use crate::guard;
-use crate::{affairs, ancestors, avengers, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, interest, intertribal, kidnap, lessons, life, mercenaries, mining, murder, nobility, pantheon, physique, pits, politics, servants, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
+use crate::{affairs, ancestors, avengers, bandits, belief, bondage, brewing, camp, climate, court, crime, crops, culture, diet, digestion, disasters, disease, dunning, eras, exchange, farm, food, guilds, herds, imitation, interest, intertribal, kidnap, lessons, life, mercenaries, mining, missions, murder, nobility, pantheon, physique, pits, politics, servants, slavers, specialists, steel, tabs, taverns, tolls, tongue, tools, trade, urban, vice, warbands, wild, writing};
 use std::collections::HashMap;
 use rand::Rng;
 use rand::SeedableRng;
@@ -105,6 +105,7 @@ const OFFMAP_STREAM: u64 = 0x5eed_0ff5;
 const PUBLIC_WORKS_STREAM: u64 = 0x5eed_ba75;
 const LEVANT_STREAM: u64 = 0x5eed_c7b5;
 const PANTHEON_STREAM: u64 = 0x5eed_60d5;
+const MISSIONS_STREAM: u64 = 0x5eed_a905;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -286,6 +287,8 @@ pub struct Config {
     /// Whether people worship several gods, each with a share of their devotion, and come to see two cults as one, but for the
     /// few faiths that allow no other (see `pantheon`). Needs `belief`.
     pub many_gods: bool,
+    /// Whether priests come over the sea and stay to preach the god of their realm (see `missions`). Needs `offmap` and `many_gods`.
+    pub foreign_priests: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
     /// south, and people are made for one or the other (see `climate`).
     pub climate: bool,
@@ -610,6 +613,7 @@ impl Config {
             belonging: false,
             levant: false,
             many_gods: false,
+            foreign_priests: false,
             climate: false,
             physique: false,
             dietary_genes: false,
@@ -676,7 +680,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, ..self }
     }
 }
 
@@ -754,6 +758,7 @@ impl Default for Config {
             belonging: true,
             levant: true,
             many_gods: true,
+            foreign_priests: true,
             climate: true,
             physique: true,
             dietary_genes: true,
@@ -1192,6 +1197,8 @@ pub struct YearSnapshot {
     pub ores: ores::Year,
     /// Whom people worship beside the god they hold first (see `pantheon`).
     pub pantheon: pantheon::Year,
+    /// Priests from beyond the sea, and who worships what they brought (see `missions`).
+    pub missions: missions::Year,
     /// Baths, arenas, forums and temples (see `publicworks`).
     pub public_works: publicworks::Year,
     pub price_decrees: u32,
@@ -1405,6 +1412,7 @@ pub struct Stats {
     pub specialists: crate::specialists::Tally,
     pub belief: crate::belief::Tally,
     pub pantheon: crate::pantheon::Tally,
+    pub missions: crate::missions::Tally,
     pub writing: crate::writing::Tally,
     pub urban: crate::urban::Tally,
     pub warbands: crate::warbands::Tally,
@@ -1983,6 +1991,9 @@ pub struct World {
     /// Whom people take up beside the god they hold first, and what is on the way to become one (see `pantheon`).
     pub pantheon_rng: ChaCha8Rng,
     pub pantheon: pantheon::State,
+    /// Priests who came over the sea, and how they fare (see `missions`).
+    pub missions_rng: ChaCha8Rng,
+    pub missions: missions::State,
     pub public_works: publicworks::State,
     pub strains: Vec<disease::Strain>,
     pub outbreaks: Vec<disease::Outbreak>,
@@ -2212,6 +2223,8 @@ impl World {
             levant_rng: ChaCha8Rng::seed_from_u64(seed ^ LEVANT_STREAM),
             pantheon_rng: ChaCha8Rng::seed_from_u64(seed ^ PANTHEON_STREAM),
             pantheon: Default::default(),
+            missions_rng: ChaCha8Rng::seed_from_u64(seed ^ MISSIONS_STREAM),
+            missions: Default::default(),
             public_works: Default::default(),
             strains: Vec::new(),
             outbreaks: Vec::new(),
@@ -2993,6 +3006,7 @@ impl World {
             politics::politics_stage(self);
             belief::reform_stage(self);
             belief::persecution_stage(self);
+            missions::tribe_month(self);
             specialists::manage_retainers(self);
             writing::month(self);
             letters::tribe_month(self);
@@ -3077,6 +3091,7 @@ impl World {
         speculation::month(self);
         pricefix::month(self);
         piracy::month(self);
+        missions::month(self);
         offmap::month(self);
         urban::month(self);
         urban::weather_mills(self);
@@ -3693,6 +3708,7 @@ impl World {
             money: money::year(self),
             ores: ores::year(self),
             pantheon: pantheon::year(self),
+            missions: missions::year(self),
             public_works: publicworks::year(self),
             price_decrees: self.stats.pricefix.decrees,
             grain_held_back: self.stats.pricefix.held_back,
