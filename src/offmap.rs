@@ -1,0 +1,2074 @@
+//! What lies beyond the sea: distant realms, those who come from there, and those who go.
+//!
+//! The island is not all there is. Over the horizon lie a few **realms** that nobody here has
+//! ever seen the whole of. All there is to them is what they have to sell, how near they are to
+//! war or ruin (their `turmoil`), and how glad they have been of what they got here. War breaks
+//! out there by itself now and then, and a sun that goes dim here is dim there too.
+//!
+//! **Ships** from there put in at the coast in the sailing months: at camps with many people and
+//! a market, and sooner where the last one did well. They bring tin, which there is none
+//! of on the island (see `mining`), and fine things, for food or coin, and buy cloth, grain and what is made here. When there
+//! is war beyond the sea few come and what they have is dear. A merchant house with a ship can go
+//! and see for itself, once it has heard of a place to go to.
+//!
+//! **Raiders** come by the same way: people whom their own world has no more room for. They know
+//! from others who is rich and who is weak. A chief can fight them, pay them to go away, or give them a beach
+//! to live on and have them fight for the island. Those who win and have nowhere to go back to
+//! stay, with their own tongue, faith and ways. In an apocalyptic world a great disaster sets whole
+//! peoples moving, and they come in waves.
+//!
+//! **Corsairs** live off all this traffic: they lie in wait for merchantmen on the open sea, and for whatever sails
+//! along the island's own coasts. The more there is to take and the less order there is over there, the more of them.
+//!
+//! And **some leave**. The hungry, the crowded, those who pay too much, pray otherwise or lost a
+//! war or a feud, and live by the sea with boats, may sail away with their households and not come back.
+//! Not all arrive. The children of those who do live on over there, and some day they may return: to
+//! trade, to ask for a place to live, or to take it.
+//!
+//! Everyone comes and goes by water. With `--no-offmap` the island is alone in the world. Draws from
+//! `World::offmap_rng`.
+
+use crate::ancestors;
+use crate::belief;
+use crate::bandits::Load;
+use crate::camp::{self, NO_CAMP};
+use crate::climate;
+use crate::cloth;
+use crate::crews;
+use crate::culture::{self, Customs};
+use crate::disasters::Kind;
+use crate::farm;
+use crate::genes::{Genome, Trait};
+use crate::guilds;
+use crate::herds;
+use crate::intertribal;
+use crate::land::NO_OWNER;
+use crate::luxury::{self, Luxury};
+use crate::marriage;
+use crate::maths::pick;
+use crate::mining::{self, Deposit};
+use crate::names::{FAMILY_COUNT, Language};
+use crate::outcasts;
+use crate::piracy::Robbed;
+use crate::politics;
+use crate::ships::{self, Hull};
+use crate::sim::{DeathCause, Sex, SimId, ages};
+use crate::specialists;
+use crate::tech::{self, Knowledge, Tech};
+use crate::tongue;
+use crate::trade;
+use crate::tribute;
+use crate::warbands;
+use crate::world::{ChronicleKind, Config, MAX_FOUNDING_TRIBES, Tribe, World, people, person};
+use rand::Rng;
+use std::collections::BTreeMap;
+
+// ---- The realms ----
+
+/// How many there are, and the years in which the first ships from there find the island.
+const REALMS: usize = 3;
+const FOUND: (u32, u32) = (60, 160);
+/// What each of them has to sell. Only the first has tin.
+const WARES: [&[Luxury]; REALMS] = [&[Luxury::Amber, Luxury::Furs], &[Luxury::Incense, Luxury::Spices, Luxury::Glass], &[Luxury::Wine, Luxury::Jewelry]];
+const TIN_REALM: usize = 0;
+/// Monthly chance that war breaks out in one, how bad it gets, and what is left of it a month later.
+const FLARES: f64 = 1.0 / (12.0 * 45.0);
+const FLARE: (f32, f32) = (0.5, 1.0);
+const CALMS: f32 = 0.982;
+/// What a month without sun adds to it at its darkest, and what a great disaster here does,
+/// which is felt as far away as that.
+const SUNLESS: f32 = 0.08;
+const SHAKEN: f32 = 0.3;
+/// Turmoil from which people here notice that the ships stay away.
+const CUT_OFF: f32 = 0.5;
+
+// ---- Ships from there ----
+
+/// Monthly chance in season that one calls from a realm at peace, that nobody has been to
+/// this coast from or that is as fond of it as can be.
+const CALLS: (f64, f64) = (0.015, 0.12);
+/// How much of what a realm thinks of the island is what its last ship did here, and the food or coin that
+/// makes a voyage well worth it, and what a cargo to take home counts for next to that.
+const WORD: f32 = 0.35;
+const GOOD_VOYAGE: f32 = 12.0;
+const HOMEWARD: f32 = 0.3;
+/// Fewest people in a camp for anyone to stop there, and how much sooner they do at a market.
+const PORT: usize = 8;
+const MARKET: f32 = 3.0;
+/// Measures of tin on board, most of each fine thing, and the coin or silver they came with.
+const TIN: (f32, f32) = (8.0, 20.0);
+const LOT: u32 = 3;
+const PURSE: (f32, f32) = (1.0, 5.0);
+/// What they ask next to the price of things here, and how much more with war at home.
+const MARKUP: f32 = 1.3;
+const DEARER: f32 = 2.0;
+/// The tin that people who work copper take to see what it does, having never had any.
+const A_LITTLE: f32 = 1.0;
+/// Share of what their neighbours are short of that people on the coast buy to sell on.
+const TO_SELL_ON: f32 = 0.7;
+/// Share of their coin that the rich of a camp would put into tin.
+const FOR_TIN: f32 = 0.5;
+/// Most bolts and pieces of finery a ship takes home, and most grain it buys.
+const BOLTS: usize = 4;
+const GRAIN: f32 = 12.0;
+/// Months before the chronicle tells of another ship.
+const TOLD_AGAIN: u32 = 12 * 12;
+
+// ---- Houses that go there ----
+
+/// Monthly chance in season that a house with a ship sends it, the coin it takes, and how much
+/// it brings home for each of coin.
+const SAILS: f64 = 0.05;
+const STAKE: (f32, f32) = (6.0, 40.0);
+const RETURN: (f32, f32) = (1.3, 2.2);
+/// Parcels of open sea there and back, the most on board, and share of what it made that its people have.
+const OPEN_SEA: usize = 40;
+const HANDS: usize = 6;
+const DIVIDEND: f32 = 0.3;
+
+// ---- Corsairs ----
+
+/// How many there are at the least, what war over there and good trade add to that, how much more an apocalyptic
+/// world does, and how fast it changes in a month.
+const LURK: f32 = 0.05;
+const LAWLESS: f32 = 0.6;
+const PREY: f32 = 0.3;
+const RUIN: f32 = 1.5;
+const GATHER: f32 = 0.05;
+/// Chance that they take a merchantman on its way here or a house's ship on the open sea, and that they come upon somebody off
+/// the coast, when the sea is full of them.
+const TAKE: f32 = 0.3;
+const OFF_THE_COAST: f32 = 0.12;
+/// Load that is well worth it, as food; men in a crew; what is left of the chance where there is a galley to send
+/// along, and how much better those do in a fight.
+const TREASURE: f32 = 12.0;
+const CREW: f32 = 12.0;
+const CONVOY: f32 = 0.35;
+const RAMS: f32 = 2.0;
+/// Share of a load they take, chance that each on board dies in the fight, most they carry off, and how feared the waters
+/// are after.
+const TAKEN: f32 = 0.8;
+const SLAIN: f64 = 0.12;
+const HELD: usize = 3;
+const SHY: f32 = 0.3;
+/// Whom they answer to, for those who ask by tribe id.
+const NOBODY: u32 = u32::MAX;
+
+// ---- Raiders ----
+
+/// Monthly chance in season that a fleet comes, with the realms at peace and at their worst, and how much
+/// likelier it is in an apocalyptic world.
+const FLEETS: (f64, f64) = (1.0 / (12.0 * 150.0), 1.0 / (12.0 * 12.0));
+const DOOM: f64 = 2.5;
+/// Ships in one, by whether the world is an apocalyptic one, and fighters in each.
+const SHIPS: [(u32, u32); 2] = [(1, 3), (2, 5)];
+const FIGHTERS: usize = 11;
+/// People on the coast for each ship after the first: with fewer there isn't enough to share out.
+const TO_A_SHIP: usize = 70;
+/// Fleets in a wave, the months over which they come, and the years until there can be another.
+const WAVE: (u32, u32) = (2, 4);
+const WAVE_LASTS: (u32, u32) = (4, 60);
+const WAVES_APART: u32 = 12 * 15;
+/// How likely those who come are to have nothing to go back to, in quiet times and at the
+/// worst, and women and children for each fighter then.
+const HOMELESS: (f32, f32) = (0.2, 0.8);
+const FAMILIES: f32 = 0.7;
+/// How likely the islanders have to think it that they lose before a chief who wants no fight pays,
+/// and how much bolder ambition makes them.
+const FEARS: f32 = 0.4;
+const BOLD: f32 = 0.4;
+/// Share of what a camp has that buys raiders off, the least that does for each of them, and how much sooner
+/// others come where someone has paid, for so many months.
+const DANEGELD: f32 = 0.3;
+const EACH: f32 = 0.5;
+const SOFT: f32 = 1.6;
+const REMEMBERED: u32 = 12 * 25;
+/// Ambition of a chief who would sooner have them as followers, if they have nowhere to go.
+const TAKES_ON: f32 = 55.0;
+/// How feared a coast is after a raid, and how people feel about those who settled there by force.
+const FEARED: f32 = 0.5;
+const HATED: f32 = 0.6;
+/// Months of food for each that those who mean to stay have with them, and most parcels they hold at first.
+const PROVISIONS: f32 = 5.0;
+/// Grain each grown-up of them brings to sow and to eat till it is ripe, as months of food.
+const SEED_CORN: f32 = 6.0;
+const HOLDING: usize = 5;
+
+// ---- Those who leave ----
+
+/// Monthly chance in season that people sail away from a camp where things are as bad as can
+/// be, how bad they have to be for someone to go, and the share of a camp that does at most.
+const LEAVES: f64 = 1.0 / 90.0;
+const FED_UP: f32 = 0.4;
+const MOST_LEAVE: f32 = 0.3;
+/// Fewest who go, and people in a boat and most boats, or in a ship with a sail.
+const FEWEST: usize = 5;
+const IN_A_BOAT: usize = 7;
+const BOATS: usize = 3;
+/// Months after a people has seen some leave before others do.
+const AFTER: u32 = 12 * 4;
+/// Chance that they are never heard of again, in a boat or under sail.
+const LOST: [f64; 2] = [0.35, 0.15];
+/// Years before their children's children think of the island, the yearly chance that they come after that,
+/// how fast they grow over there, and how far their ways drift in a century.
+const GENERATIONS: u32 = 50;
+const COMES_BACK: f64 = 0.012;
+/// How likely those who come in peace want no more than to trade, if all is well over there.
+const TRADES: f64 = 0.65;
+const GROW: f32 = 1.008;
+const DRIFT: f32 = 0.35;
+/// Most who come home at once, and people of whom enough is remembered to tell what their children are like.
+const PARTY: usize = 30;
+const KEPT: usize = 8;
+/// Months that a landing can be seen on the map.
+const SHOWN: u32 = 12;
+
+/// Why people leave for good.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Why {
+    Famine,
+    Crowding,
+    Dues,
+    Faith,
+    Defeat,
+    Feud,
+    Exile,
+}
+
+pub const WHYS: usize = 7;
+
+impl Why {
+    pub const ALL: [Why; WHYS] = [Why::Famine, Why::Crowding, Why::Dues, Why::Faith, Why::Defeat, Why::Feud, Why::Exile];
+
+    pub fn name(self) -> &'static str {
+        ["hunger", "crowding", "dues", "their faith", "defeat", "feuds", "exile"][self as usize]
+    }
+
+    fn told(self) -> &'static str {
+        match self {
+            Why::Famine => "with nothing left to eat",
+            Why::Crowding => "for want of land to live on",
+            Why::Dues => "sooner than pay what was asked of them any longer",
+            Why::Faith => "to pray as they liked",
+            Why::Defeat => "sooner than live under those who had beaten them",
+            Why::Feud => "to get away from those who wanted them dead",
+            Why::Exile => "since nobody on the island would have them",
+        }
+    }
+
+    /// Whether they think of whoever stayed as people who wronged them.
+    fn bitter(self) -> bool {
+        !matches!(self, Why::Famine | Why::Crowding)
+    }
+}
+
+/// A country beyond the sea.
+#[derive(Clone, Debug)]
+pub struct Realm {
+    pub name: String,
+    language: Language,
+    customs: Customs,
+    /// How near it is to war or ruin, and how glad its merchants are of the island, 0 to 1.
+    pub turmoil: f32,
+    pub drawn: f32,
+    /// When a ship from there last called.
+    pub called: Option<u32>,
+    /// Whether people here know that it is cut off.
+    missed: bool,
+}
+
+/// People who sailed away, and what became of them as far as anyone will ever know.
+#[derive(Clone, Debug)]
+pub struct Voyagers {
+    /// The people they left, by tribe id.
+    pub from: u32,
+    pub month: u32,
+    pub heads: u32,
+    pub why: Why,
+    pub lost: bool,
+    /// When their descendants came back.
+    pub returned: Option<u32>,
+    language: Language,
+    customs: Customs,
+    faith: u32,
+    ancestry: [f32; MAX_FOUNDING_TRIBES],
+    genomes: Vec<Genome>,
+    knows: Knowledge,
+}
+
+/// What came ashore somewhere, for those who look at the map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Landfall {
+    Merchants,
+    Raiders,
+    Settlers,
+    Leaving,
+}
+
+/// All that is known of the world beyond the sea.
+#[derive(Clone, Debug, Default)]
+pub struct State {
+    pub realms: Vec<Realm>,
+    /// Which parcels of coast lie on the open sea, and the month the first ships from afar can find them.
+    shore: Vec<bool>,
+    found: u32,
+    /// Months in which fleets of a wave come, and when the last wave began.
+    coming: Vec<u32>,
+    wave: Option<u32>,
+    /// Peoples who paid raiders to go away, and when; and when some last left each.
+    paid: BTreeMap<u32, u32>,
+    /// How full the sea is of corsairs, 0 to 1, and those they have caught and not yet carried off.
+    pub corsairs: f32,
+    caught: Vec<SimId>,
+    left: BTreeMap<u32, u32>,
+    pub away: Vec<Voyagers>,
+    /// Peoples who came from over the sea, by tribe id.
+    pub strangers: Vec<u32>,
+    pub landfalls: Vec<(u32, usize, Landfall)>,
+    told: Option<u32>,
+}
+
+/// What came of it, over a run.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tally {
+    /// Ships that called, those that sold nothing, and months in which there was no tin to be had for the war.
+    pub calls: u32,
+    pub empty: u32,
+    pub cut_off: u32,
+    /// Tin and fine things they sold, what they had for them as food and coin, and what they paid
+    /// for what they took home.
+    pub tin: f64,
+    pub fine: u32,
+    pub food: f64,
+    pub coin: f64,
+    pub bought: f64,
+    /// Voyages of merchant houses, those that ended badly, what they made, and the tin they brought.
+    pub voyages: u32,
+    pub wrecked: u32,
+    pub robbed: u32,
+    pub profit: f64,
+    pub fetched: f64,
+    /// Merchantmen that corsairs took on their way here, and the tin on board; ships and boats they came upon off the
+    /// coast, and those they took; what was in them, and people they killed and carried off.
+    pub waylaid: u32,
+    pub tin_lost: f64,
+    pub chased: u32,
+    pub prizes: u32,
+    pub plunder: f64,
+    pub slain: u32,
+    pub enslaved: u32,
+    /// Fleets of raiders, the waves some came in, and everybody on board.
+    pub fleets: u32,
+    pub waves: u32,
+    pub raiders: u32,
+    /// What came of them: they won, were beaten, were paid to go, or were taken on; and those who found nobody.
+    pub won: u32,
+    pub beaten: u32,
+    pub paid_off: u32,
+    pub taken_on: u32,
+    pub nobody: u32,
+    /// Those of them who settled, islanders they killed and carried off, raiders who fell, and what they took.
+    pub settled: u32,
+    pub settlers: u32,
+    pub killed: u32,
+    pub captives: u32,
+    pub fell: u32,
+    pub loot: f64,
+    /// Groups that left the island, their people by why, and groups that never arrived.
+    pub parties: u32,
+    pub gone: [u32; WHYS],
+    pub lost: u32,
+    /// Groups whose descendants came back, to trade, to live here, or to take what they could; and how many they were.
+    pub back: [u32; 3],
+    pub returned: u32,
+}
+
+/// Where things stand at the end of a year.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Year {
+    calls: u32,
+    tin: f32,
+    voyages: u32,
+    fleets: u32,
+    prizes: u32,
+    settlers: u32,
+    gone: u32,
+    back: u32,
+    turmoil: f32,
+}
+
+pub fn on(world: &World) -> bool {
+    able(&world.cfg)
+}
+
+/// There has to be a sea, and people who live beside it.
+pub(crate) fn able(cfg: &Config) -> bool {
+    cfg.offmap && cfg.terrain && cfg.camps
+}
+
+/// A month beyond the sea, and of whoever comes over it. All tribes must be in their places.
+pub(crate) fn month(world: &mut World) {
+    if !on(world) {
+        return;
+    }
+    if world.offmap.shore.is_empty() {
+        dawn(world);
+    }
+    let now = world.month;
+    world.offmap.landfalls.retain(|l| now < l.0 + SHOWN);
+    omens(world);
+    carry_beyond(world);
+    if now >= world.offmap.found {
+        lurk(world);
+        for r in 0..REALMS {
+            merchants(world, r);
+        }
+        houses(world);
+        raiders(world);
+    }
+    emigrants(world);
+    returns(world);
+}
+
+/// There are lands beyond the sea, each with a tongue of its own.
+fn dawn(world: &mut World) {
+    world.offmap.shore = shore(world);
+    let mut taken: Vec<usize> = world.tribes.iter().map(|t| t.language.family).collect();
+    for _ in 0..REALMS {
+        let mut free: Vec<usize> = (0..FAMILY_COUNT).filter(|f| !taken.contains(f)).collect();
+        if free.is_empty() {
+            free = (0..FAMILY_COUNT).collect();
+        }
+        let family = free[pick(&mut world.offmap_rng, free.len())];
+        taken.push(family);
+        let language = Language::of_family(family, &mut world.offmap_rng);
+        let name = language.tribe_name(&mut world.offmap_rng);
+        let customs = std::array::from_fn(|_| world.offmap_rng.gen_range(0.0..=1.0));
+        world.offmap.realms.push(Realm { name, language, customs, turmoil: 0.0, drawn: 0.0, called: None, missed: false });
+    }
+    let years = world.offmap_rng.gen_range(FOUND.0..=FOUND.1);
+    world.offmap.found = world.month + 12 * years;
+}
+
+/// The parcels of coast that ships from afar can reach: those on the sea that goes on past the edge of
+/// the map, or all of them if none does.
+fn shore(world: &World) -> Vec<bool> {
+    let land = &world.land;
+    let (n, side) = (land.len(), land.side);
+    let edge = |c: usize| c < side || c + side >= n || c.is_multiple_of(side) || c % side == side - 1;
+    let mut open: Vec<bool> = (0..n).map(|c| edge(c) && land.is_sea(c)).collect();
+    let mut reached: Vec<usize> = (0..n).filter(|&c| open[c]).collect();
+    while let Some(c) = reached.pop() {
+        for x in land.neighbours(c) {
+            if land.is_sea(x) && !open[x] {
+                open[x] = true;
+                reached.push(x);
+            }
+        }
+    }
+    let shore: Vec<bool> = (0..n).map(|c| land.is_coastal(c) && land.neighbours(c).into_iter().any(|x| open[x])).collect();
+    if shore.iter().any(|&s| s) { shore } else { (0..n).map(|c| land.is_coastal(c)).collect() }
+}
+
+/// Whether ships from afar can land on a parcel.
+fn lands(world: &World, c: usize) -> bool {
+    world.land.is_coastal(c) && world.offmap.shore.get(c).copied().unwrap_or(false)
+}
+
+/// Whether ships put to sea this month.
+fn sailing(world: &World, c: usize) -> bool {
+    world.land.season(c, world.month) >= 1.0
+}
+
+/// The camps on the open coast, with the place of the people they belong to and everyone born who lives there.
+fn ports(world: &World) -> Vec<(usize, usize, Vec<SimId>)> {
+    let mut all: BTreeMap<(usize, usize), Vec<SimId>> = BTreeMap::new();
+    for (t, tribe) in world.tribes.iter().enumerate() {
+        for s in world.tribe_population(tribe).filter(|s| s.alive && s.camp != NO_CAMP && lands(world, s.camp)) {
+            all.entry((s.camp, t)).or_default().push(s.id);
+        }
+    }
+    all.into_iter().map(|((cell, t), who)| (cell, t, who)).collect()
+}
+
+/// One of some things, the likelier the more it weighs.
+fn drawn(world: &mut World, weights: &[f32]) -> Option<usize> {
+    let all: f32 = weights.iter().sum();
+    if all <= 0.0 {
+        return None;
+    }
+    let mut x = world.offmap_rng.gen_range(0.0..all);
+    for (i, w) in weights.iter().enumerate() {
+        if x < *w {
+            return Some(i);
+        }
+        x -= w;
+    }
+    weights.iter().rposition(|w| *w > 0.0)
+}
+
+/// How bad things are in the worst of the realms.
+fn worst(world: &World) -> f32 {
+    world.offmap.realms.iter().map(|r| r.turmoil).fold(0.0, f32::max)
+}
+
+/// War, and disasters that are felt over there as well.
+fn omens(world: &mut World) {
+    let dim = world.skies.winter.map_or(0.0, |w| w.1);
+    let great = |k: Kind| matches!(k, Kind::Volcano | Kind::Tsunami);
+    let struck = world.skies.events.iter().any(|e| e.month == world.month && great(e.kind));
+    let shaken = if struck { SHAKEN } else { 0.0 };
+    for r in 0..REALMS {
+        let flare = if world.offmap_rng.gen_bool(FLARES) { world.offmap_rng.gen_range(FLARE.0..=FLARE.1) } else { 0.0 };
+        let realm = &mut world.offmap.realms[r];
+        realm.turmoil = ((realm.turmoil * CALMS).max(flare) + SUNLESS * dim + shaken).min(1.0);
+    }
+    let tin = &world.offmap.realms[TIN_REALM];
+    let (turmoil, missed, known) = (tin.turmoil, tin.missed, tin.called.is_some());
+    world.stats.offmap.cut_off += (known && turmoil >= CUT_OFF) as u32;
+    if known && !missed && turmoil >= CUT_OFF {
+        world.offmap.realms[TIN_REALM].missed = true;
+        let name = world.offmap.realms[TIN_REALM].name.clone();
+        let why = if dim > 0.0 { "The sun was dim there too" } else { "There was war beyond the sea" };
+        // Nobody misses what they never had.
+        let short = if world.stats.offmap.tin > 0.0 { ". Tin was hardly to be had" } else { "" };
+        let someone = world.landed().next().map(|t| t.id);
+        if let Some(tribe) = someone {
+            world.chronicle(ChronicleKind::Discovery, 2, tribe, format!("{why}, and the ships of the {name} stayed away{short}"));
+        }
+    } else if missed && turmoil < CUT_OFF / 2.0 {
+        world.offmap.realms[TIN_REALM].missed = false;
+    }
+    // In an apocalyptic world whole peoples are on the move after a great disaster.
+    let starts = world.skies.winter.is_some_and(|w| w.0 == world.month);
+    let parched = world.skies.events.iter().any(|e| e.month == world.month && e.kind == Kind::Drought);
+    let quiet = world.offmap.wave.is_none_or(|w| world.month >= w + WAVES_APART);
+    if world.cfg.apocalyptic && quiet && (struck || starts || parched) && world.month >= world.offmap.found {
+        world.offmap.wave = Some(world.month);
+        world.stats.offmap.waves += 1;
+        for _ in 0..world.offmap_rng.gen_range(WAVE.0..=WAVE.1) {
+            let at = world.month + world.offmap_rng.gen_range(WAVE_LASTS.0..=WAVE_LASTS.1);
+            world.offmap.coming.push(at);
+        }
+        world.offmap.coming.sort_unstable();
+    }
+}
+
+// ---- Trade ----
+
+/// What a ship has on board, and what it can spend.
+struct Hold {
+    tin: f32,
+    fine: [u32; luxury::COUNT],
+    purse: f32,
+    dear: f32,
+}
+
+/// A ship from one of the realms may call.
+fn merchants(world: &mut World, r: usize) {
+    let (turmoil, fond) = (world.offmap.realms[r].turmoil, world.offmap.realms[r].drawn as f64);
+    let calm = 1.0 - turmoil as f64;
+    if !world.offmap_rng.gen_bool((CALLS.0 + (CALLS.1 - CALLS.0) * fond) * calm * calm) {
+        return;
+    }
+    let all = ports(world);
+    let draw = |(cell, _, who): &(usize, usize, Vec<SimId>)| {
+        if who.len() < PORT || !sailing(world, *cell) {
+            return 0.0;
+        }
+        who.len() as f32 * if trade::is_market(world, *cell) { MARKET } else { 1.0 } * (1.0 - world.land.risk[*cell])
+    };
+    let weights: Vec<f32> = all.iter().map(draw).collect();
+    let Some(i) = drawn(world, &weights) else { return };
+    let (cell, t, _) = all[i];
+    let hold = lade(world, Some(r), turmoil);
+    let name = world.offmap.realms[r].name.clone();
+    // Not all of them get here.
+    if world.offmap_rng.gen_bool((TAKE * world.offmap.corsairs) as f64) {
+        let tally = &mut world.stats.offmap;
+        (tally.waylaid, tally.tin_lost) = (tally.waylaid + 1, tally.tin_lost + hold.tin as f64);
+        world.offmap.realms[r].drawn *= 1.0 - WORD;
+        world.offmap.corsairs = (world.offmap.corsairs + GATHER).min(1.0);
+        if tally_told(world) {
+            let what = if hold.tin > 0.0 { "tin" } else { "fine things" };
+            let text = format!("A ship of the {name} was on its way to the {} with {what} when corsairs took it on the open sea", people(world.tribes[t].id));
+            world.chronicle(ChronicleKind::War, 1, world.tribes[t].id, text);
+        }
+        return;
+    }
+    let first = world.stats.offmap.calls == 0;
+    let made = call(world, t, cell, hold, &format!("the {name}"), first);
+    let realm = &mut world.offmap.realms[r];
+    realm.called = Some(world.month);
+    realm.drawn += WORD * ((made / GOOD_VOYAGE).min(1.0) - realm.drawn);
+}
+
+/// Whether the chronicle should tell of another ship, which it does now and then.
+fn tally_told(world: &mut World) -> bool {
+    let tells = world.offmap.told.is_none_or(|m| world.month >= m + TOLD_AGAIN);
+    if tells {
+        world.offmap.told = Some(world.month);
+    }
+    tells
+}
+
+/// What is on board of a ship from a realm, or from people who trade with all of them.
+fn lade(world: &mut World, r: Option<usize>, turmoil: f32) -> Hold {
+    let rng = &mut world.offmap_rng;
+    let calm = 1.0 - turmoil;
+    let tin = if r.is_none_or(|r| r == TIN_REALM) { rng.gen_range(TIN.0..=TIN.1) * calm } else { 0.0 };
+    let mut fine = [0; luxury::COUNT];
+    for wares in WARES.iter().enumerate().filter(|(i, _)| r.is_none_or(|r| r == *i)).map(|x| x.1) {
+        for &kind in *wares {
+            fine[kind as usize] = rng.gen_range(1..=LOT);
+        }
+    }
+    Hold { tin, fine, purse: rng.gen_range(PURSE.0..=PURSE.1), dear: MARKUP * (1.0 + DEARER * turmoil) }
+}
+
+/// Someone hands over food out of their store, or their grain.
+fn give_food(world: &mut World, keeper: SimId, food: f32, grain: bool) {
+    let s = world.sim_mut(keeper);
+    let has = if grain { &mut s.grain } else { &mut s.store };
+    *has = (*has - food).max(0.0);
+}
+
+/// A foreign ship lies at a camp of the tribe at `t` for a few days. Returns what its people think the voyage was worth.
+fn call(world: &mut World, t: usize, cell: usize, mut hold: Hold, whose: &str, first: bool) -> f32 {
+    let id = world.tribes[t].id;
+    let members: Vec<SimId> = world.tribe_population(&world.tribes[t]).filter(|s| s.alive && s.camp == cell).map(|s| s.id).collect();
+    let coined = guilds::tribe_has_coinage(world, &world.tribes[t]);
+    world.offmap.landfalls.push((world.month, cell, Landfall::Merchants));
+    let (mut food, mut coin, mut bought) = (0.0, 0.0, 0.0);
+
+    // Tin goes to whoever works metal: what they are short of, or a little to see what it does.
+    let knows = members.iter().filter(|&&m| world.sim(m).is_adult()).fold(0, |k, &m| k | world.sim(m).knows);
+    let mut wants = mining::dealings(world, t).1[Deposit::Tin as usize];
+    if mining::on(world) && wants <= 0.0 && tech::knows(knows, Tech::Copperworking) && world.tribes[t].resources[Deposit::Tin as usize] < A_LITTLE / 2.0 {
+        wants = A_LITTLE;
+    }
+    // Whoever has the harbour has the trade: they buy for those further inland as well.
+    if mining::on(world) && trade::on(world) {
+        let others: f32 = intertribal::neighbours_of(world, t).into_iter().map(|n| mining::dealings(world, n).1[Deposit::Tin as usize]).sum();
+        wants += TO_SELL_ON * others;
+    }
+    let each = mining::price(Deposit::Tin) * hold.dear;
+    let rich = members.iter().copied().filter(|&m| coined && world.sim(m).is_adult() && !world.sim(m).is_bound(world.month)).max_by(|&a, &b| world.sim(a).coin.total_cmp(&world.sim(b).coin).then(b.cmp(&a)));
+    let larder = trade::could_spare(world, t, &members);
+    let coins = rich.map_or(0.0, |m| FOR_TIN * world.sim(m).coin);
+    let tin = wants.min(hold.tin).min((coins + larder.map_or(0.0, |l| l.1)) / each);
+    if tin >= 0.25 {
+        let paid = (tin * each).min(coins);
+        if let Some(m) = rich {
+            world.sim_mut(m).coin -= paid;
+        }
+        if let Some((keeper, _, grain)) = larder {
+            give_food(world, keeper, tin * each - paid, grain);
+        }
+        (coin, food) = (paid, tin * each - paid);
+        world.tribes[t].resources[Deposit::Tin as usize] += tin;
+        hold.tin -= tin;
+        world.stats.offmap.tin += tin as f64;
+    }
+
+    // Fine things go to those who care for them.
+    let mut fine: Vec<Luxury> = Vec::new();
+    for _ in 0..LOT {
+        let larder = trade::could_spare(world, t, &members);
+        let buyers = luxury::buys(world, &world.tribes[t], &members, cell, coined, larder.map(|l| (l.0, l.1)));
+        for kind in Luxury::ALL {
+            let k = kind as usize;
+            let Some(buyer) = buyers[k].filter(|_| hold.fine[k] > 0) else { continue };
+            let each = luxury::price(kind) * hold.dear;
+            let larder = trade::could_spare(world, t, &members).filter(|l| l.0 == buyer && l.1 >= each);
+            if coined && luxury::affords(world, buyer, each, 0.0) {
+                world.sim_mut(buyer).coin -= each;
+                coin += each;
+            } else if let Some((_, _, grain)) = larder {
+                give_food(world, buyer, each, grain);
+                food += each;
+            } else {
+                continue;
+            }
+            hold.fine[k] -= 1;
+            world.treasures.chests.entry(buyer).or_default().own[k] += 1.0;
+            world.stats.offmap.fine += 1;
+            if !fine.contains(&kind) {
+                fine.push(kind);
+            }
+        }
+    }
+
+    // What they got for it, and what they came with, buys a cargo to go home with.
+    let mut purse = hold.purse + coin;
+    let sellers = luxury::sells(world, &members);
+    for kind in Luxury::ALL {
+        let each = luxury::price(kind);
+        if let Some(seller) = sellers[kind as usize].filter(|_| each <= purse) {
+            world.treasures.chests.get_mut(&seller).expect("has some to sell").stock[kind as usize] -= 1.0;
+            pay(world, t, seller, each, coined);
+            (purse, bought) = (purse - each, bought + each);
+        }
+    }
+    for _ in 0..BOLTS {
+        for (dyed, seller) in cloth::sells(world, &members).into_iter().enumerate() {
+            let each = cloth::price(dyed == 1);
+            if let Some(seller) = seller.filter(|_| each <= purse) {
+                cloth::sold(world, seller, None, dyed == 1);
+                pay(world, t, seller, each, coined);
+                (purse, bought) = (purse - each, bought + each);
+            }
+        }
+    }
+    if let Some((keeper, spare, grain)) = trade::could_spare(world, t, &members) {
+        let each = trade::going(world, cell).grain;
+        let n = (0.5 * spare).min(GRAIN).min(purse / each.max(0.1));
+        if n >= 1.0 {
+            give_food(world, keeper, n, grain);
+            pay(world, t, keeper, n * each, coined);
+            bought += n * each;
+        }
+    }
+
+    let tally = &mut world.stats.offmap;
+    tally.calls += 1;
+    tally.empty += (food + coin <= 0.0) as u32;
+    (tally.food, tally.coin, tally.bought) = (tally.food + food as f64, tally.coin + coin as f64, tally.bought + bought as f64);
+    let first_tin = tin >= 0.25 && tally.tin - tin as f64 <= 0.0;
+    if !(first || first_tin || world.offmap.told.is_none_or(|m| world.month >= m + TOLD_AGAIN)) {
+        return food + coin + HOMEWARD * bought;
+    }
+    world.offmap.told = Some(world.month);
+    let mut brought: Vec<&str> = if tin >= 0.25 { vec!["tin"] } else { Vec::new() };
+    brought.extend(fine.iter().map(|k| k.name()));
+    let sold = match brought.split_last() {
+        None if bought > 0.0 => "found nobody to buy what it had, and filled its hold with what is made here".to_string(),
+        None => "found nobody who could pay for what it had".to_string(),
+        Some((last, [])) => format!("sold them {last}"),
+        Some((last, more)) => format!("sold them {} and {last}", more.join(", ")),
+    };
+    let tail = match (first, first_tin) {
+        (true, _) => ". Nobody had known that there was anyone beyond the sea",
+        (_, true) => ", the first tin that ever came over the sea",
+        _ => "",
+    };
+    let text = format!("A ship of {whose} came in from the open sea to the {}, and {sold}{tail}", people(id));
+    world.chronicle(ChronicleKind::Discovery, if first || first_tin { 3 } else { 1 }, id, text);
+    food + coin + HOMEWARD * bought
+}
+
+/// Strangers pay someone for what they had: in coin where people know what it is, and in silver by weight, or oil and
+/// dried fish, where they don't.
+fn pay(world: &mut World, t: usize, to: SimId, sum: f32, coined: bool) {
+    if coined {
+        world.sim_mut(to).coin += sum;
+        world.stats.guilds.coin_traded += sum;
+    } else if mining::on(world) {
+        world.tribes[t].resources[Deposit::Silver as usize] += sum / mining::price(Deposit::Silver);
+        world.sim_mut(to).prestige += 0.1 * sum;
+    } else {
+        world.sim_mut(to).store += sum;
+    }
+}
+
+/// Merchant houses with a ship of their own go where the strangers come from.
+fn houses(world: &mut World) {
+    for house in guilds::houses(world) {
+        let g = &world.guilds[house as usize];
+        let (master, tribe, coffer) = (g.master, g.tribe, g.coffer);
+        if coffer < 2.0 * STAKE.0 || !world.sim(master).alive {
+            continue;
+        }
+        let Some(t) = world.tribe_index(tribe) else { continue };
+        let theirs = |s: &ships::Ship| s.floats() && s.hull == Hull::Merchantman && s.tribe == tribe && (s.house == Some(house) || s.house.is_none()) && lands(world, s.home);
+        let Some(ship) = world.ships.iter().position(theirs) else { continue };
+        if !sailing(world, world.ships[ship].home) || !world.offmap_rng.gen_bool(SAILS) {
+            continue;
+        }
+        // They only know of those who have been here.
+        let known: Vec<usize> = (0..REALMS).filter(|&r| world.offmap.realms[r].called.is_some()).collect();
+        // The one that is said to be quietest.
+        if let Some(&r) = known.iter().min_by(|&&a, &&b| world.offmap.realms[a].turmoil.total_cmp(&world.offmap.realms[b].turmoil)) {
+            venture(world, house, t, ship, r);
+        }
+    }
+}
+
+/// A house sends a ship to a realm.
+fn venture(world: &mut World, house: u32, t: usize, ship: usize, r: usize) {
+    let (home, id) = (world.ships[ship].home, world.tribes[t].id);
+    let turmoil = world.offmap.realms[r].turmoil;
+    let here = |world: &World, m: SimId| world.sim(m).alive && world.sim(m).is_adult() && world.tribes[t].members.contains(&m);
+    let master = world.guilds[house as usize].master;
+    let mut crew: Vec<SimId> = world.guilds[house as usize].members.iter().copied().filter(|&m| m != master && here(world, m)).take(HANDS).collect();
+    if crew.is_empty() && here(world, master) {
+        crew.push(master);
+    }
+    if crew.is_empty() {
+        return;
+    }
+    let stake = (0.5 * world.guilds[house as usize].coffer).min(STAKE.1);
+    world.guilds[house as usize].coffer -= stake;
+    // They load what grain there is to spare here, and the rest is coin.
+    let camp: Vec<SimId> = world.tribe_population(&world.tribes[t]).filter(|s| s.alive && s.camp == home).map(|s| s.id).collect();
+    if let Some((keeper, spare, grain)) = trade::could_spare(world, t, &camp) {
+        let each = trade::going(world, home).grain.max(0.1);
+        let n = (0.5 * spare).min(0.5 * stake / each);
+        give_food(world, keeper, n, grain);
+        world.sim_mut(keeper).coin += n * each;
+    }
+    world.stats.offmap.voyages += 1;
+    let name = world.offmap.realms[r].name.clone();
+    let first = world.stats.offmap.voyages == 1;
+    let sea = world.land.neighbours(home).into_iter().find(|&x| world.land.is_sea(x)).unwrap_or(home);
+    if ships::voyage(world, ship, &[sea; OPEN_SEA], &crew, stake).is_some() {
+        world.stats.offmap.wrecked += 1;
+        let text = format!("The ship that the house of {} sent beyond the sea to the {name} never came back", person(master));
+        world.chronicle(ChronicleKind::Tribe, 2, id, text);
+        return;
+    }
+    if world.offmap_rng.gen_bool((TAKE * world.offmap.corsairs) as f64) {
+        world.stats.offmap.robbed += 1;
+        world.stats.offmap.plunder += stake as f64;
+        fight_at_sea(world, &crew, true);
+        let text = format!("Corsairs on the open sea took all that the house of {} was sending to the {name}", person(master));
+        world.chronicle(ChronicleKind::War, 1, id, text);
+        return;
+    }
+    let mut left = stake * world.offmap_rng.gen_range(RETURN.0..=RETURN.1) * (1.0 - 0.5 * turmoil);
+    let made = left - stake;
+    // Tin for their own people if those are short of it, and fine things for the master to sell.
+    let short = if r == TIN_REALM { mining::dealings(world, t).1[Deposit::Tin as usize] } else { 0.0 };
+    let tin = short.min(0.4 * left / mining::price(Deposit::Tin));
+    world.tribes[t].resources[Deposit::Tin as usize] += tin;
+    left -= tin * mining::price(Deposit::Tin);
+    if luxury::on(world) {
+        let kind = WARES[r][pick(&mut world.offmap_rng, WARES[r].len())];
+        let n = (0.3 * left / luxury::price(kind)).floor().min(LOT as f32);
+        world.treasures.chests.entry(master).or_default().stock[kind as usize] += n;
+        left -= n * luxury::price(kind);
+    }
+    world.guilds[house as usize].coffer += left;
+    guilds::reckon(world, house, made, if made > 0.0 { DIVIDEND } else { 0.0 });
+    let tally = &mut world.stats.offmap;
+    (tally.profit, tally.fetched) = (tally.profit + made as f64, tally.fetched + tin as f64);
+    let realm = &mut world.offmap.realms[r];
+    realm.drawn += WORD * (1.0 - realm.drawn);
+    let tail = if first { ", the first of the island to go there and back" } else { "" };
+    let text = format!("A ship of the house of {} came home from the {name} beyond the sea{tail}", person(master));
+    world.chronicle(ChronicleKind::Discovery, if first { 3 } else { 1 }, id, text);
+}
+
+// ---- Corsairs ----
+
+/// They go where there is something to take and nobody to stop them.
+fn lurk(world: &mut World) {
+    let trade = world.offmap.realms.iter().map(|r| r.drawn).sum::<f32>() / REALMS as f32;
+    let many = (LURK + LAWLESS * worst(world) + PREY * trade) * if world.cfg.apocalyptic { RUIN } else { 1.0 };
+    world.offmap.corsairs += GATHER * (many.min(1.0) - world.offmap.corsairs);
+}
+
+/// A load goes along the coast, in `ship` or in a boat, and none of the island's own pirates has touched it (see `piracy`).
+/// Corsairs from beyond the sea may. What they take is gone for good.
+pub(crate) fn corsairs(world: &mut World, sea: &[usize], sender: u32, party: &[SimId], ship: Option<usize>, load: Load, convoy: bool) -> Option<Robbed> {
+    if !on(world) || world.offmap.corsairs <= 0.0 {
+        return None;
+    }
+    let worth = load.food + load.goods + load.coin;
+    let chance = OFF_THE_COAST * world.offmap.corsairs * (0.3 + 0.7 * (worth / TREASURE).min(1.0)) * if convoy { CONVOY } else { 1.0 };
+    if !world.offmap_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
+        return None;
+    }
+    let at = sea[pick(&mut world.offmap_rng, sea.len())];
+    world.stats.offmap.chased += 1;
+    world.land.alarm(at, SHY);
+    let ours = party.len() as f32 * if convoy { RAMS } else { 1.0 };
+    let won = world.offmap_rng.gen_bool((CREW / (CREW + ours)) as f64);
+    let held = fight_at_sea(world, party, won);
+    if !won {
+        return None;
+    }
+    let hull = ship.map(|s| world.ships.remove(s).hull);
+    let tally = &mut world.stats.offmap;
+    let first = tally.prizes == 0;
+    tally.prizes += 1;
+    tally.plunder += (TAKEN * worth) as f64;
+    let what = hull.map_or("boat", |h| h.name());
+    let with = match held {
+        0 => String::new(),
+        1 => ", and one of those on board with it".to_string(),
+        n => format!(", and {n} of those on board with it"),
+    };
+    let tail = if first { ". Nobody could say where they had come from" } else { "" };
+    let text = format!("Corsairs from beyond the sea took a {what} of the {}{with}{tail}", people(sender));
+    world.chronicle(ChronicleKind::War, if first { 2 } else { 1 }, sender, text);
+    Some(Robbed { kept: 1.0 - TAKEN, coin_kept: 1.0 - TAKEN, looted: TAKEN * load.food, by: NOBODY })
+}
+
+/// Corsairs board a ship, and if they win they keep some of those on it. Returns how many.
+fn fight_at_sea(world: &mut World, party: &[SimId], won: bool) -> usize {
+    let mut held = 0;
+    for &p in party.iter().filter(|&&p| world.sim(p).alive).copied().collect::<Vec<_>>().iter() {
+        if world.offmap_rng.gen_bool(if won { SLAIN } else { SLAIN / 3.0 }) {
+            let mark = world.chronicle.len();
+            world.kill_by(p, DeathCause::Raid, None, Some("by corsairs at sea".to_string()));
+            for e in &mut world.chronicle[mark..] {
+                e.rank = e.rank.min(1);
+            }
+            world.stats.offmap.slain += 1;
+        } else if won && held < HELD && !world.offmap.caught.contains(&p) && world.offmap_rng.gen_bool(0.5) {
+            world.offmap.caught.push(p);
+            held += 1;
+        }
+    }
+    held
+}
+
+/// Those whom corsairs caught are taken to markets beyond the sea, and nobody here sees them again.
+fn carry_beyond(world: &mut World) {
+    for p in std::mem::take(&mut world.offmap.caught) {
+        let Some(t) = world.tribes.iter().position(|t| t.members.contains(&p) && t.chief != Some(p)).filter(|_| world.sim(p).alive) else { continue };
+        world.stats.offmap.enslaved += 1;
+        let b = leave(world, t, &[p]);
+        depart(world, b);
+    }
+}
+
+/// Some of the tribe at `t` go down to the sea for the last time, the first of them leading. What they can't take stays with
+/// those they leave. Returns the place of the band they are, till they are gone (see `depart`).
+fn leave(world: &mut World, t: usize, group: &[SimId]) -> usize {
+    farm::leave_behind(world, t, group);
+    for &m in group {
+        herds::leave_behind(world, t, m);
+        // Whoever counted on them has to look elsewhere.
+        let next = world.sim(m).patron.filter(|p| !group.contains(p));
+        for f in world.tribes[t].members.clone() {
+            if world.sim(f).patron == Some(m) && !group.contains(&f) {
+                world.sim_mut(f).patron = next.filter(|&n| n != f);
+            }
+        }
+    }
+    let b = outcasts::new_band(world, t);
+    intertribal::move_household(world, t, b, group, group[0]);
+    b
+}
+
+// ---- Those who come over the sea ----
+
+/// People on their way here: how they speak, live and pray, and whose children they are.
+struct Folk {
+    /// As the chronicle calls them.
+    called: String,
+    language: Language,
+    customs: Customs,
+    faith: Option<u32>,
+    ancestry: [f32; MAX_FOUNDING_TRIBES],
+    genomes: Vec<Genome>,
+    knows: Knowledge,
+    /// The people their forebears left, by tribe id.
+    parent: Option<u32>,
+}
+
+/// The people of the island who are best armed, on average.
+fn best_armed(world: &World) -> Vec<SimId> {
+    let fit = |t: &Tribe| -> Vec<SimId> { world.tribe_population(t).filter(|s| s.alive && s.is_adult() && specialists::goes_to_war(s)).map(|s| s.id).collect() };
+    let arms = |who: &[SimId]| who.iter().map(|&id| tech::combat_bonus(world, world.sim(id).knows, &world.sim(id).goods)).sum::<f32>() / who.len().max(1) as f32;
+    let mut best: (f32, Vec<SimId>) = (0.0, Vec::new());
+    for t in world.landed() {
+        let who = fit(t);
+        let good = arms(&who);
+        if good > best.0 {
+            best = (good, who);
+        }
+    }
+    best.1
+}
+
+/// So many fighters, and as many others as come along, stand on the beach. They are a tribe of their own from here on,
+/// without land or a name that anyone here knows, and the last in `World::tribes`. The first of the fighters leads them.
+fn come_ashore(world: &mut World, folk: &Folk, fighters: usize, others: usize, cell: usize) -> (usize, Vec<SimId>) {
+    let id = world.next_tribe_id;
+    world.next_tribe_id += 1;
+    // They have what the best armed here have: the same smiths' work goes round the whole sea.
+    let models = best_armed(world);
+    let mut tribe = Tribe::new(id, world.cfg.election);
+    (tribe.language, tribe.customs, tribe.mean_ancestry) = (folk.language.clone(), folk.customs, folk.ancestry);
+    tongue::remember(world, &folk.language);
+    // They are named in their own tongue.
+    std::mem::swap(&mut *world.tribe, &mut tribe);
+    let mut party: Vec<SimId> = Vec::new();
+    let mut women: Vec<SimId> = Vec::new();
+    for i in 0..fighters + others {
+        let mate = women.last().copied().filter(|_| i >= fighters && (i - fighters) % 2 == 1);
+        // Every other one of those who don't fight is a child of the last woman.
+        let child = mate.map(|m| (m, party[(women.len() - 1) % party.len()]));
+        let new = |world: &mut World| match folk.genomes.len() {
+            0 => Genome::founder(&mut world.offmap_rng),
+            n => {
+                let (a, b) = (pick(&mut world.offmap_rng, n), pick(&mut world.offmap_rng, n));
+                Genome::inherit(&folk.genomes[a], &folk.genomes[b], world.cfg.mutation_rate, &mut world.offmap_rng)
+            }
+        };
+        let genome = match child {
+            Some((m, f)) => Genome::inherit(&world.sims[m as usize].genome, &world.sims[f as usize].genome, world.cfg.mutation_rate, &mut world.offmap_rng),
+            None => new(world),
+        };
+        let age = if child.is_some() { world.offmap_rng.gen_range(24..ages::ADULT - 24) } else { ages::ADULT + world.offmap_rng.gen_range(12..180) };
+        let sim = world.add_sim(genome, child.map(|c| c.0), child.map(|c| c.1), age);
+        if let Some((m, f)) = child {
+            world.sim_mut(m).children.push(sim);
+            world.sim_mut(f).children.push(sim);
+        } else {
+            let sex = if i < fighters { Sex::Male } else { Sex::Female };
+            if world.sim(sim).sex != sex {
+                let name = folk.language.person_name(sex == Sex::Female, &mut world.offmap_rng);
+                let s = world.sim_mut(sim);
+                (s.sex, s.name, s.traits) = (sex, name, s.genome.phenotype());
+                s.traits.express_sex(sex == Sex::Female);
+            }
+        }
+        let model = if models.is_empty() { None } else { Some(models[pick(&mut world.offmap_rng, models.len())]) };
+        let (mut knows, goods, skills) = model.map_or((0, Default::default(), world.sim(sim).skills), |m| (world.sim(m).knows, world.sim(m).goods, world.sim(m).skills));
+        knows |= folk.knows | tech::with(&[Tech::Boats]);
+        if ships::on(world) {
+            knows |= tech::with(&[Tech::Sailing]);
+        }
+        let s = world.sim_mut(sim);
+        (s.camp, s.ancestry, s.starvation, s.tribe) = (cell, folk.ancestry, -0.5, id);
+        if child.is_none() {
+            (s.knows, s.goods, s.skills) = (knows, goods, skills);
+        }
+        world.tribe.members.push(sim);
+        if i < fighters {
+            party.push(sim);
+        } else if child.is_none() {
+            women.push(sim);
+        }
+    }
+    let head = party[0];
+    for (&w, &m) in women.iter().zip(&party) {
+        marriage::marry(world, m, w);
+    }
+    for &m in party.iter().chain(&women).filter(|&&m| m != head) {
+        world.sim_mut(m).patron = Some(head);
+    }
+    std::mem::swap(&mut *world.tribe, &mut tribe);
+    let all = tribe.members.clone();
+    // Nobody has worked out what they are made for, so they are like people anywhere.
+    climate::found(world, &all, cell);
+    crate::physique::found(world, &all);
+    crate::digestion::found(world, &all);
+    crate::imitation::found(world, &all);
+    crate::affairs::found(world, &all);
+    world.sim_mut(head).store = PROVISIONS * all.len() as f32;
+    // Whoever leaves for good, and knows how, takes seed along.
+    if others > 0 {
+        for &m in party.iter().chain(&women) {
+            if tech::knows(world.sim(m).knows, Tech::Cultivation) {
+                farm::add_grain(world.sim_mut(m), SEED_CORN, farm::FOUNDING_SEED);
+            }
+        }
+    }
+    world.tribes.push(tribe);
+    (world.tribes.len() - 1, party)
+}
+
+/// People sail away, or away again, and nobody on the island sees them any more. The tribe at `t` has nobody left and is gone
+/// from `World::tribes`. They aren't dead, but as far as everyone here is concerned they might be.
+fn depart(world: &mut World, t: usize) {
+    let id = world.tribes[t].id;
+    let now = world.month;
+    for m in world.tribes[t].members.clone() {
+        warbands::leave(world, m);
+        guilds::leave(world, m);
+        crews::leave(world, m);
+        world.treasures.chests.remove(&m);
+        let s = world.sim_mut(m);
+        (s.grudges, s.gift_partners, s.immune, s.homes, s.herd) = Default::default();
+        (s.store, s.grain, s.coin, s.sick) = (0.0, 0.0, 0.0, None);
+        if s.alive {
+            (s.alive, s.death, s.died) = (false, Some(DeathCause::Departed), now);
+        }
+    }
+    world.tribes.remove(t);
+    world.relations.retain(|&(a, b), _| a != id && b != id);
+}
+
+/// What a camp has that raiders would want.
+fn riches(world: &World, who: &[SimId]) -> f32 {
+    who.iter().map(|&m| world.sim(m)).map(|s| s.store.max(0.0) + s.grain + s.coin).sum()
+}
+
+fn power(world: &World, who: &[SimId]) -> f32 {
+    who.iter().map(|&m| world.sim(m).combat_power(world)).sum()
+}
+
+/// Who of the tribe at `b` stands on the beach at one of its camps when raiders land, coming from its other camps if they are near.
+fn turn_out(world: &mut World, b: usize, cell: usize) -> Vec<SimId> {
+    let (turnout, division) = (0.3 + 0.5 * world.tribes[b].cohesion, world.tribes[b].customs[culture::DIVISION]);
+    let mut out = Vec::new();
+    for id in world.tribes[b].members.clone() {
+        let s = world.sim(id);
+        if !s.alive || !s.is_adult() || !specialists::goes_to_war(s) {
+            continue;
+        }
+        let steps = if s.camp == NO_CAMP { 0 } else { camp::distance(world, cell, s.camp) };
+        let comes = (turnout * culture::fights(s, division) / (1.0 + steps as f32)).clamp(0.0, 1.0);
+        if specialists::is_fighter(s) && steps <= 2 || world.offmap_rng.gen_bool(comes as f64) {
+            out.push(id);
+        }
+    }
+    out
+}
+
+/// How strong a camp looks from the sea.
+fn guard(world: &World, b: usize, who: &[SimId]) -> f32 {
+    let division = world.tribes[b].customs[culture::DIVISION];
+    let turnout = 0.3 + 0.5 * world.tribes[b].cohesion;
+    let cell = world.sim(who[0]).camp;
+    let fit = who.iter().map(|&m| world.sim(m)).filter(|s| s.is_adult() && specialists::goes_to_war(s));
+    fit.map(|s| s.combat_power(world) * turnout * culture::fights(s, division)).sum::<f32>() * (1.0 + camp::fort(world, cell))
+}
+
+/// Raiders may come.
+fn raiders(world: &mut World) {
+    let turmoil = worst(world);
+    let due = world.offmap.coming.iter().filter(|&&m| m <= world.month).count();
+    let season = (0..world.land.len()).find(|&c| lands(world, c)).is_some_and(|c| sailing(world, c));
+    if !season {
+        return;
+    }
+    let doom = if world.cfg.apocalyptic { DOOM } else { 1.0 };
+    let chance = (FLEETS.0 + (FLEETS.1 - FLEETS.0) * (turmoil * turmoil) as f64) * doom;
+    let one = world.offmap_rng.gen_bool(chance.min(1.0)) as usize;
+    world.offmap.coming.drain(..due);
+    for _ in 0..due + one {
+        // Those in the worst trouble are the likeliest to come.
+        let weights: Vec<f32> = world.offmap.realms.iter().map(|r| 0.1 + r.turmoil).collect();
+        let Some(r) = drawn(world, &weights) else { return };
+        let realm = &world.offmap.realms[r];
+        let (turmoil, mut customs) = (realm.turmoil, realm.customs);
+        // It isn't the gentlest who go raiding.
+        customs[culture::FEROCITY] = 0.5 + 0.5 * customs[culture::FEROCITY];
+        let folk = Folk {
+            called: format!("the {}", realm.name),
+            language: realm.language.drift_with(0.0, &mut world.offmap_rng),
+            customs,
+            faith: None,
+            ancestry: [0.0; MAX_FOUNDING_TRIBES],
+            genomes: Vec::new(),
+            knows: 0,
+            parent: None,
+        };
+        let homeless = HOMELESS.0 + (HOMELESS.1 - HOMELESS.0) * turmoil;
+        let stay = world.offmap_rng.gen_bool(homeless as f64);
+        let (least, most) = SHIPS[world.cfg.apocalyptic as usize];
+        let there: usize = ports(world).iter().map(|p| p.2.len()).sum();
+        let ships = (world.offmap_rng.gen_range(least..=most) as usize).min(1 + there / TO_A_SHIP);
+        fleet(world, folk, ships, stay);
+    }
+}
+
+/// Where a fleet lands: where there is much to be had and few to defend it, as others have told them.
+fn prey(world: &mut World) -> Option<(usize, usize)> {
+    let all: Vec<_> = ports(world).into_iter().filter(|(_, t, who)| who.len() >= PORT && world.tribes[*t].outcast.is_none()).collect();
+    let lure = |(_, t, who): &(usize, usize, Vec<SimId>)| {
+        let soft = world.offmap.paid.get(&world.tribes[*t].id).is_some_and(|&m| world.month < m + REMEMBERED);
+        (1.0 + riches(world, who)) / (1.0 + guard(world, *t, who) / 100.0) * if soft { SOFT } else { 1.0 }
+    };
+    let weights: Vec<f32> = all.iter().map(lure).collect();
+    drawn(world, &weights).map(|i| (all[i].0, all[i].1))
+}
+
+/// A fleet of raiders comes in from the open sea.
+fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
+    let fighters = ships * FIGHTERS;
+    let others = if stay { (FAMILIES * fighters as f32) as usize } else { 0 };
+    world.stats.offmap.fleets += 1;
+    world.stats.offmap.raiders += (fighters + others) as u32;
+    let sails = match ships {
+        1 => "A ship".to_string(),
+        n => format!("{n} ships"),
+    };
+    let Some((cell, b)) = prey(world) else {
+        world.stats.offmap.nobody += 1;
+        return;
+    };
+    let (theirs, foe) = (world.tribes[b].id, world.next_tribe_id);
+    let (a, party) = come_ashore(world, &folk, fighters, others, cell);
+    let who: Vec<SimId> = world.tribe_population(&world.tribes[b]).filter(|s| s.alive && s.camp == cell).map(|s| s.id).collect();
+    let (ours, against) = (power(world, &party), guard(world, b, &who));
+    let odds = ours / (ours + against).max(1.0);
+    world.land.alarm(cell, FEARED);
+    world.offmap.landfalls.push((world.month, cell, Landfall::Raiders));
+    let chief = world.tribes[b].chief.filter(|&c| world.sim(c).alive);
+    let came = format!("{sails} of {}, {} strong, landed among the {}", folk.called, fighters + others, people(theirs));
+
+    if let Some(chief) = chief {
+        let ambition = world.sim(chief).t(Trait::Ambition);
+        let afraid = odds > FEARS + BOLD * ambition / 100.0;
+        // Those who have nowhere to go fight for whoever gives them a home.
+        if stay && ambition >= TAKES_ON && odds > FEARS && world.cfg.tributaries && settle(world, a, Some(b), cell, &folk, false) {
+            let a = world.tribe_index(foe).expect("just settled");
+            world.tribes[a].pays_to = Some(tribute::Bond { to: theirs, since: world.month, paid: 0.0 });
+            world.shift_relation(theirs, foe, 0.4);
+            world.stats.offmap.taken_on += 1;
+            let text = format!("{came}. {} gave them a stretch of coast to live on, and they swore to fight for the {} and be known as the {}", person(chief), people(theirs), people(foe));
+            world.chronicle(ChronicleKind::War, 3, theirs, text);
+            return;
+        }
+        if afraid && !stay && riches(world, &who) * DANEGELD >= EACH * fighters as f32 {
+            let sum = buy_off(world, &who);
+            world.offmap.paid.insert(theirs, world.month);
+            world.stats.offmap.paid_off += 1;
+            depart(world, a);
+            let text = format!("{came}. {} paid them {sum:.0} months of food to go away again", person(chief));
+            world.chronicle(ChronicleKind::War, 3, theirs, text);
+            return;
+        }
+    }
+
+    // Everything chronicled from here on is folded into the landing.
+    let mark = world.chronicle.len();
+    let mut defenders = turn_out(world, b, cell);
+    let helpers = tribute::defenders(world, foe, b, Some(cell));
+    defenders.extend(helpers.iter().flat_map(|x| &x.fighters));
+    let ferocity = (folk.customs[culture::FEROCITY], world.tribes[b].customs[culture::FEROCITY]);
+    let ground = (camp::fort(world, cell), world.land.high_ground(cell), Some(cell));
+    let won = intertribal::battle(world, &party, &defenders, ferocity, (1.0, 1.0), ground, "fighting raiders from the sea");
+    tribute::served(world, theirs, &helpers);
+    let fell = |world: &World, who: &[SimId]| who.iter().filter(|&&m| !world.sim(m).alive).count() as u32;
+    let (dead, lost) = (fell(world, &defenders), fell(world, &party));
+    world.stats.offmap.killed += dead;
+    world.stats.offmap.fell += lost;
+    let head = party.iter().copied().find(|&m| world.sim(m).alive);
+    let Some(head) = head.filter(|_| won) else {
+        world.stats.offmap.beaten += 1;
+        depart(world, a);
+        let text = format!("{came}, and were beaten back into the sea");
+        world.chronicle_battle(mark, ChronicleKind::War, 3, theirs, text, None);
+        return;
+    };
+    world.stats.offmap.won += 1;
+    let (loot, taken) = (world.stats.loot, world.stats.captives);
+    intertribal::plunder(world, a, b, Some(cell), head, &party);
+    let (loot, taken) = (world.stats.loot - loot, world.stats.captives - taken);
+    world.stats.offmap.loot += loot as f64;
+    world.stats.offmap.captives += taken;
+    // Ships on the beach are worth having, too.
+    world.ships.retain(|s| s.home != cell || s.tribe != theirs);
+    let sacked = format!("{came}, and robbed them of {loot:.0} months of food and {taken} captive{}", if taken == 1 { "" } else { "s" });
+    let text = if stay && settle(world, a, Some(b), cell, &folk, true) {
+        world.offmap.landfalls.push((world.month, cell, Landfall::Settlers));
+        format!("{sacked}. They never left again, and are the {}", people(foe))
+    } else {
+        let a = world.tribe_index(foe).expect("still on the beach");
+        depart(world, a);
+        format!("{sacked}, and sailed away with them")
+    };
+    world.chronicle_battle(mark, ChronicleKind::War, 3, theirs, text, None);
+}
+
+/// A camp hands over a share of what it has. Returns how much that was.
+fn buy_off(world: &mut World, who: &[SimId]) -> f32 {
+    let mut sum = 0.0;
+    for &m in who {
+        let s = world.sim_mut(m);
+        for has in [&mut s.store, &mut s.grain, &mut s.coin] {
+            let gives = DANEGELD * has.max(0.0);
+            *has -= gives;
+            sum += gives;
+        }
+    }
+    sum
+}
+
+/// Those who came over the sea with the tribe at `a` take land by the beach at `cell`: that of the tribe at `b`, if any, by force
+/// or as a gift, and whatever is open. They are a people from here on. Returns whether there was any for them.
+fn settle(world: &mut World, a: usize, b: Option<usize>, cell: usize, folk: &Folk, force: bool) -> bool {
+    let id = world.tribes[a].id;
+    let host = b.map(|b| world.tribes[b].id);
+    let heads = world.tribe_population(&world.tribes[a]).filter(|s| s.alive).count();
+    // Whoever lives here keeps at least one parcel, and what they live on if they had a say in it.
+    let most = b.map_or(0, |b| {
+        let n = world.tribes[b].cells.len();
+        if force { n / 2 } else { n / 3 }
+    });
+    let main = b.and_then(|b| intertribal::main_camp(world, b));
+    let mut cells: Vec<usize> = Vec::new();
+    let mut taken = 0;
+    let mut around = vec![cell];
+    let mut i = 0;
+    while i < around.len() && cells.len() < HOLDING && world.land.capacity_of(&cells) < heads as f32 {
+        let c = around[i];
+        i += 1;
+        let owner = world.land.owner[c];
+        let gives = Some(owner) == host && taken < most && (force || Some(c) != main);
+        let first = cells.is_empty();
+        if !world.land.is_sea(c) && (owner == NO_OWNER || gives) && (!first || lands(world, c)) {
+            taken += (owner != NO_OWNER) as usize;
+            cells.push(c);
+        }
+        // They stay by the sea, or near those who do.
+        if i <= 1 || cells.contains(&c) || cells.is_empty() && i < 20 {
+            let next: Vec<usize> = world.land.neighbours(c).into_iter().filter(|x| !world.land.is_sea(*x) && !around.contains(x)).collect();
+            around.extend(next);
+        }
+    }
+    let Some(&home) = cells.first() else { return false };
+    for &c in &cells {
+        if let Some(b) = b.filter(|_| world.land.owner[c] != NO_OWNER) {
+            world.tribes[b].cells.retain(|&x| x != c);
+            world.land.owner[c] = id;
+            world.tribes[a].cells.push(c);
+            ancestors::taken(world, a, b, c);
+            belief::taken(world, a, b, c);
+        } else {
+            world.land.owner[c] = id;
+            world.tribes[a].cells.push(c);
+        }
+    }
+    // Those who lived there go to live with the rest of their people.
+    if let Some(b) = b {
+        let left = &world.tribes[b].cells;
+        let next = left.iter().copied().max_by(|&x, &y| world.land.worth(x).total_cmp(&world.land.worth(y)).then(y.cmp(&x)));
+        if let Some(next) = next {
+            for m in world.tribes[b].members.clone() {
+                if cells.contains(&world.sim(m).camp) {
+                    world.sim_mut(m).camp = next;
+                }
+            }
+        }
+        if force {
+            world.shift_relation(world.tribes[b].id, id, -HATED);
+        }
+    }
+    for m in world.tribes[a].members.clone() {
+        let s = world.sim_mut(m);
+        (s.camp, s.tribe) = (home, id);
+    }
+    if world.cfg.belief {
+        let customs = folk.customs;
+        // Children of those who left the island may still pray like them.
+        let old = folk.faith.filter(|&f| f != belief::NO_FAITH);
+        let faith = match old.filter(|_| world.offmap_rng.gen_bool(0.5)) {
+            Some(f) => f,
+            None => belief::found(world, id, customs, old),
+        };
+        world.tribes[a].faith = faith;
+        for m in world.tribes[a].members.clone() {
+            if world.sim(m).bond.is_none() {
+                world.sim_mut(m).faith = faith;
+            }
+        }
+    }
+    let name = world.name_tribe(&folk.language);
+    world.tribes[a].name = name;
+    world.tribes[a].territory = world.land.capacity_of(&cells);
+    world.arrive(a, folk.parent);
+    // The landing itself is told of by whoever saw it.
+    world.chronicle.pop();
+    if let Some(head) = outcasts::grown(world, a).into_iter().find(|&m| world.sim(m).patron.is_none() && world.sim(m).bond.is_none()) {
+        world.activate(a);
+        politics::install_chief(world, head);
+        world.activate(a);
+    }
+    if ships::on(world) {
+        ships::beach(world, id, home, Hull::Sail);
+    }
+    world.offmap.strangers.push(id);
+    world.stats.offmap.settled += 1;
+    world.stats.offmap.settlers += heads as u32;
+    true
+}
+
+// ---- Those who leave ----
+
+/// How much someone of the tribe at `t` would like to be somewhere else, and what for most.
+fn itch(world: &World, t: usize, id: SimId, crowded: f32, beaten: bool) -> (f32, Why) {
+    let (s, tribe) = (world.sim(id), &world.tribes[t]);
+    let feud = s.grudges.iter().filter(|g| g.feud.is_some()).map(|g| g.weight).fold(0.0, f32::max);
+    let dues = (s.taken + s.patron_taken).max(0.0);
+    let apart = world.cfg.belief && s.faith != tribe.faith && tribe.outcast.is_none();
+    let all = [
+        (s.starvation.clamp(0.0, 1.0), Why::Famine),
+        (0.8 * (crowded - 1.0).clamp(0.0, 1.0), Why::Crowding),
+        (1.5 * dues, Why::Dues),
+        (if apart { s.grievance } else { 0.0 }, Why::Faith),
+        (if beaten { 0.3 + 0.5 * s.grievance } else { 0.0 }, Why::Defeat),
+        (0.6 * feud, Why::Feud),
+        (if tribe.outcast.is_some() { 0.6 } else { 0.0 }, Why::Exile),
+    ];
+    let most = all.into_iter().fold((0.0, Why::Famine), |a, b| if b.0 > a.0 { b } else { a });
+    // It takes someone who wants more from life.
+    (most.0 * (0.6 + 0.8 * s.t(Trait::Ambition) / 100.0), most.1)
+}
+
+/// People who have had enough put to sea from camps on the coast.
+fn emigrants(world: &mut World) {
+    let camps: Vec<(usize, u32, Vec<SimId>)> = ports(world).into_iter().map(|(cell, t, who)| (cell, world.tribes[t].id, who)).collect();
+    for (cell, id, who) in camps {
+        // A band that went last leaves nothing behind.
+        let Some(t) = world.tribe_index(id) else { continue };
+        if !sailing(world, cell) || world.offmap.left.get(&world.known_tribe(id)).is_some_and(|&m| world.month < m + AFTER) || who.len() < FEWEST || !tech::has_boats(world, t) {
+            continue;
+        }
+        let tribe = &world.tribes[t];
+        let crowded = if tribe.outcast.is_some() { 0.0 } else { tribe.members.len() as f32 / world.land.capacity_of(&tribe.cells).max(1.0) };
+        let beaten = tribe.pays_to.is_some_and(|b| world.month < b.since + 24);
+        let free = |m: SimId| {
+            let s = world.sim(m);
+            s.is_adult() && s.bond.is_none() && !s.is_bound(world.month) && tribe.chief != Some(m) && s.role.is_none()
+        };
+        let mut fed_up: Vec<(f32, Why, SimId)> = who.iter().copied().filter(|&m| free(m)).map(|m| (itch(world, t, m, crowded, beaten), m)).map(|((x, why), m)| (x, why, m)).filter(|x| x.0 >= FED_UP).collect();
+        if fed_up.is_empty() {
+            continue;
+        }
+        fed_up.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.2.cmp(&b.2)));
+        let misery = fed_up.iter().map(|x| x.0.min(1.0)).sum::<f32>() / who.len() as f32;
+        if !world.offmap_rng.gen_bool((LEAVES * (3.0 * misery).min(1.0) as f64).clamp(0.0, 1.0)) {
+            continue;
+        }
+        set_sail(world, t, cell, &who, &fed_up);
+    }
+}
+
+/// Those who want it most leave the tribe at `t` for good, with their households.
+fn set_sail(world: &mut World, t: usize, cell: usize, who: &[SimId], fed_up: &[(f32, Why, SimId)]) {
+    let id = world.tribes[t].id;
+    let wild = world.tribes[t].outcast.is_some();
+    let sail = world.ships.iter().position(|s| s.home == cell && s.tribe == id && s.floats() && s.house.is_none() && s.hull != Hull::Galley);
+    let room = if sail.is_some() { IN_A_BOAT * (BOATS + 1) } else { IN_A_BOAT * BOATS };
+    // Nobody leaves an empty camp behind, but outcasts have none to leave.
+    let most = if wild { room } else { room.min((MOST_LEAVE * who.len() as f32) as usize) };
+    let mut group: Vec<SimId> = Vec::new();
+    let mut whys = [0u32; WHYS];
+    for &(_, why, m) in fed_up {
+        if group.contains(&m) {
+            continue;
+        }
+        let house: Vec<SimId> = intertribal::household(world, t, m).into_iter().filter(|x| !group.contains(x) && world.sim(*x).alive).collect();
+        if group.len() + house.len() > most {
+            continue;
+        }
+        whys[why as usize] += house.len() as u32;
+        group.extend(house);
+    }
+    if group.len() < FEWEST {
+        return;
+    }
+    let why = Why::ALL.into_iter().max_by_key(|&w| (whys[w as usize], std::cmp::Reverse(w))).expect("there are some");
+    let from = world.known_tribe(id);
+    let head = group[0];
+    let genomes = group.iter().take(KEPT).map(|&m| world.sim(m).genome.clone()).collect();
+    let knows = group.iter().filter(|&&m| world.sim(m).is_adult()).fold(!0, |k, &m| k & world.sim(m).knows);
+    let mut ancestry = [0.0; MAX_FOUNDING_TRIBES];
+    for &m in &group {
+        for (sum, x) in ancestry.iter_mut().zip(world.sim(m).ancestry) {
+            *sum += x / group.len() as f32;
+        }
+    }
+    let wants: Vec<Customs> = group.iter().map(|&m| world.sim(m)).filter(|s| s.is_adult()).map(|s| culture::preference(s, None)).collect();
+    let customs = std::array::from_fn(|k| wants.iter().map(|w| w[k]).sum::<f32>() / wants.len().max(1) as f32);
+    let lost = world.offmap_rng.gen_bool(LOST[sail.is_some() as usize]);
+    let gone = Voyagers { from, month: world.month, heads: group.len() as u32, why, lost, returned: None, language: world.tribes[t].language.clone(), customs, faith: world.sim(head).faith, ancestry, genomes, knows };
+    if let Some(s) = sail {
+        world.ships.remove(s);
+    }
+
+    let b = leave(world, t, &group);
+    depart(world, b);
+    if wild && world.tribes[t].members.is_empty() {
+        depart(world, t);
+    }
+
+    world.offmap.left.insert(from, world.month);
+    world.offmap.landfalls.push((world.month, cell, Landfall::Leaving));
+    let tally = &mut world.stats.offmap;
+    let first = tally.parties == 0;
+    tally.parties += 1;
+    tally.gone[why as usize] += gone.heads;
+    tally.lost += lost as u32;
+    let whose = if wild { format!("outcasts, once of the {},", people(from)) } else { format!("of the {}", people(from)) };
+    let tail = if first { ". Nobody had ever done that before" } else { "" };
+    let text = format!("{} and {} more {whose} put to sea {}, and went over the horizon{tail}", person(head), gone.heads - 1, why.told());
+    world.offmap.away.push(gone);
+    world.chronicle(ChronicleKind::Tribe, if first { 3 } else { 2 }, from, text);
+}
+
+/// The children's children of those who left may come to see the island.
+fn returns(world: &mut World) {
+    for i in 0..world.offmap.away.len() {
+        let v = &world.offmap.away[i];
+        if v.lost || v.returned.is_some() || world.month < v.month + 12 * GENERATIONS || !world.offmap_rng.gen_bool(COMES_BACK / 12.0) {
+            continue;
+        }
+        let v = world.offmap.away[i].clone();
+        world.offmap.away[i].returned = Some(world.month);
+        come_back(world, &v);
+    }
+}
+
+fn come_back(world: &mut World, v: &Voyagers) {
+    let years = (world.month - v.month) / 12;
+    let turmoil = worst(world);
+    // The worse things are over there, and the less love was lost, the likelier they come with spears.
+    let hard = (0.15 + 0.6 * turmoil + if v.why.bitter() { 0.2 } else { 0.0 }) as f64;
+    let (roll, trades) = (world.offmap_rng.gen_bool(hard.min(1.0)), world.offmap_rng.gen_bool(TRADES * (1.0 - turmoil as f64)));
+    let kind = if roll { 2 } else { !trades as usize };
+    let mut customs = v.customs;
+    let far = DRIFT * (years as f32 / 100.0).sqrt();
+    for c in &mut customs {
+        *c = (*c + world.offmap_rng.gen_range(-far..=far)).clamp(0.0, 1.0);
+    }
+    if kind == 2 {
+        customs[culture::FEROCITY] = 0.5 + 0.5 * customs[culture::FEROCITY];
+    }
+    let folk = Folk {
+        called: format!("the children of those who left the {} {years} years before", people(v.from)),
+        language: v.language.drift_with(0.0, &mut world.offmap_rng),
+        customs,
+        faith: Some(v.faith),
+        ancestry: v.ancestry,
+        genomes: v.genomes.clone(),
+        knows: v.knows,
+        parent: world.root_of(v.from).map(|_| v.from),
+    };
+    let there = (v.heads as f32 * GROW.powi(years as i32)) as usize;
+    let party = (there / 2).clamp(FEWEST, PARTY);
+    // Where their own people live, or anyone who comes of them.
+    let kin = |world: &World, t: usize| {
+        let id = world.tribes[t].id;
+        id == v.from || world.root_of(id).is_some() && world.root_of(id) == world.root_of(v.from)
+    };
+    let all = ports(world);
+    let near = |world: &World| {
+        let of = |f: &dyn Fn(usize) -> bool| all.iter().filter(|p| p.2.len() >= PORT && world.tribes[p.1].outcast.is_none() && f(p.1)).max_by_key(|p| (p.2.len(), std::cmp::Reverse(p.0))).map(|p| (p.0, p.1));
+        of(&|t| world.tribes[t].id == v.from).or_else(|| of(&|t| kin(world, t))).or_else(|| of(&|_| true))
+    };
+    let port = near(world);
+    match (kind, port) {
+        (2, _) => {
+            tell_return(world, 2, party.max(FIGHTERS));
+            fleet(world, folk, party.div_ceil(FIGHTERS), turmoil > CUT_OFF || v.why.bitter());
+        }
+        (0, Some((cell, t))) => {
+            tell_return(world, 0, IN_A_BOAT);
+            let hold = lade(world, None, turmoil);
+            let id = world.tribes[t].id;
+            // Nobody else's ship is told of in the same words.
+            world.offmap.told = Some(world.month);
+            call(world, t, cell, hold, &folk.called, false);
+            let text = format!("A ship came in from the open sea to the {}. On board were {}, come to trade, and they could still make themselves understood", people(id), folk.called);
+            world.chronicle(ChronicleKind::Discovery, 3, id, text);
+        }
+        (_, port) => home_again(world, folk, party, port, v),
+    }
+}
+
+fn tell_return(world: &mut World, kind: usize, heads: usize) {
+    world.stats.offmap.back[kind] += 1;
+    world.stats.offmap.returned += heads as u32;
+}
+
+/// They ask for somewhere to live: on open land if there is any, with those they come of if there isn't.
+fn home_again(world: &mut World, folk: Folk, party: usize, port: Option<(usize, usize)>, v: &Voyagers) {
+    let open = |c: &usize| lands(world, *c) && world.land.owner[*c] == NO_OWNER;
+    let near = |c: usize| port.map_or(0, |p| world.land.distance(p.0, c));
+    let beach = (0..world.land.len()).filter(open).min_by_key(|&c| (near(c), c));
+    let Some(cell) = beach.or(port.map(|p| p.0)) else { return };
+    tell_return(world, 1, party);
+    world.offmap.landfalls.push((world.month, cell, Landfall::Settlers));
+    let men = party.div_ceil(3);
+    let foe = world.next_tribe_id;
+    let (a, _) = come_ashore(world, &folk, men, party - men, cell);
+    let told = format!("{party} people came in from the open sea: {}", folk.called);
+    if beach.is_some() && settle(world, a, None, cell, &folk, false) {
+        let text = format!("{told}. They settled on an empty stretch of coast, and are the {}", people(foe));
+        world.chronicle(ChronicleKind::Tribe, 3, foe, text);
+        return;
+    }
+    let sponsor = port.and_then(|p| outcasts::head(world, p.1));
+    let (Some((at, t)), Some(sponsor)) = (port, sponsor) else {
+        depart(world, a);
+        return;
+    };
+    let id = world.tribes[t].id;
+    for m in world.tribes[a].members.clone() {
+        let faith = v.faith;
+        let s = world.sim_mut(m);
+        (s.camp, s.tribe, s.faith) = (at, id, faith);
+    }
+    intertribal::move_in(world, a, t, sponsor);
+    world.tribes.remove(a);
+    world.relations.retain(|&(x, y), _| x != foe && y != foe);
+    world.chronicle(ChronicleKind::Tribe, 3, id, format!("{told}. The {} took them in", people(id)));
+}
+
+// ---- For those who look on ----
+
+/// How it stands at the end of a year, and what came of it so far.
+pub(crate) fn year(world: &World) -> Year {
+    let t = &world.stats.offmap;
+    let turmoil = world.offmap.realms.iter().map(|r| r.turmoil).sum::<f32>() / world.offmap.realms.len().max(1) as f32;
+    Year { calls: t.calls, tin: (t.tin + t.fetched) as f32, voyages: t.voyages, fleets: t.fleets, prizes: t.prizes + t.waylaid + t.robbed, settlers: t.settlers, gone: t.gone.iter().sum(), back: t.back.iter().sum(), turmoil }
+}
+
+/// The CSV's columns, and a row of them.
+pub(crate) const CSV_HEAD: &str = ",foreign_ships,overseas_tin,overseas_voyages,sea_raiders,corsair_prizes,sea_settlers,sailed_away,came_back,turmoil_abroad";
+
+impl Year {
+    pub(crate) fn csv(&self) -> String {
+        format!(",{},{:.1},{},{},{},{},{},{},{:.2}", self.calls, self.tin, self.voyages, self.fleets, self.prizes, self.settlers, self.gone, self.back, self.turmoil)
+    }
+}
+
+/// A line for the report, or nothing where the island is alone.
+pub(crate) fn summary(worlds: &[World]) -> Option<String> {
+    let all: Vec<&World> = worlds.iter().filter(|w| on(w)).collect();
+    if all.is_empty() {
+        return None;
+    }
+    let sum = |f: &dyn Fn(&Tally) -> f64| all.iter().map(|w| f(&w.stats.offmap)).sum::<f64>();
+    let n = |f: &dyn Fn(&Tally) -> u32| sum(&|t| f(t) as f64);
+    let whys: Vec<String> = Why::ALL.into_iter().map(|w| (w, n(&|t| t.gone[w as usize]))).filter(|x| x.1 > 0.0).map(|(w, n)| format!("{n:.0} for {}", w.name())).collect();
+    let whys = if whys.is_empty() { String::new() } else { format!(" ({})", whys.join(", ")) };
+    let living: usize = all.iter().map(|w| w.tribes.iter().filter(|t| w.offmap.strangers.contains(&t.id)).map(|t| w.tribe_population(t).count()).sum::<usize>()).sum();
+    let some = |n: f64, one: &str, many: &str| format!("{n:.0} {}", if n == 1.0 { one } else { many });
+    let waves = n(&|t| t.waves);
+    let waves = if waves > 0.0 { format!(", some of them in {}", some(waves, "great wave", "great waves")) } else { String::new() };
+    Some(format!(
+        "Beyond the sea: {:.0} foreign ships called, {:.0} of which sold nothing, with {:.0} tin and {:.0} fine things for {:.0} food and {:.0} coin, and paid {:.0} for what they took home; tin was cut off for {:.0} months. Houses made {:.0} voyages there, {:.0} of them wrecked and {:.0} robbed, for a profit of {:.0} coin and {:.0} tin. \
+         Corsairs took {:.0} foreign ships on the way with {:.0} tin on board, came upon {:.0} loads off the coast and took {:.0}, robbed {:.0} in all, killed {:.0} and carried off {:.0}. \
+         {} of raiders came with {:.0} people{waves}: {:.0} won, {:.0} were beaten, {:.0} paid to go, {:.0} given land to fight for the island and {:.0} found nobody. They killed {:.0}, lost {:.0}, took {:.0} captives and {:.0} food. {} of {:.0} settled, and {living} live among them now. \
+         {} of {:.0} people sailed away{whys}, {:.0} of them never to arrive; the descendants of {:.0} came to trade, of {:.0} to live here and of {:.0} to raid",
+        n(&|t| t.calls), n(&|t| t.empty), sum(&|t| t.tin), n(&|t| t.fine), sum(&|t| t.food), sum(&|t| t.coin), sum(&|t| t.bought), n(&|t| t.cut_off),
+        n(&|t| t.voyages), n(&|t| t.wrecked), n(&|t| t.robbed), sum(&|t| t.profit), sum(&|t| t.fetched),
+        n(&|t| t.waylaid), sum(&|t| t.tin_lost), n(&|t| t.chased), n(&|t| t.prizes), sum(&|t| t.plunder), n(&|t| t.slain), n(&|t| t.enslaved),
+        some(n(&|t| t.fleets), "fleet", "fleets"), n(&|t| t.raiders), n(&|t| t.won), n(&|t| t.beaten), n(&|t| t.paid_off), n(&|t| t.taken_on), n(&|t| t.nobody),
+        n(&|t| t.killed), n(&|t| t.fell), n(&|t| t.captives), sum(&|t| t.loot), some(n(&|t| t.settled), "people", "peoples"), n(&|t| t.settlers),
+        some(n(&|t| t.parties), "party", "parties"), n(&|t| t.gone.iter().sum()), n(&|t| t.lost), n(&|t| t.back[0]), n(&|t| t.back[1]), n(&|t| t.back[2])
+    ))
+}
+
+/// For the live view: the realms as `[name, wares, turmoil %, month of the last ship or null]`, and what came
+/// ashore or put to sea in the last year as `[parcel, kind]`; and nothing at all where the island is alone.
+pub(crate) fn shown(world: &World) -> String {
+    if !on(world) {
+        return String::new();
+    }
+    let realms: Vec<String> = world.offmap.realms.iter().enumerate().map(|(r, realm)| {
+        let mut wares: Vec<&str> = if r == TIN_REALM { vec!["tin"] } else { Vec::new() };
+        wares.extend(WARES[r].iter().map(|k| k.name()));
+        let called = realm.called.map_or("null".to_string(), |m| m.to_string());
+        format!("[\"{}\",\"{}\",{:.0},{called}]", realm.name, wares.join(", "), 100.0 * realm.turmoil)
+    }).collect();
+    let seen: Vec<String> = world.offmap.landfalls.iter().map(|&(_, c, kind)| format!("[{c},{}]", kind as u8)).collect();
+    format!(",\"beyond\":[{}],\"landfalls\":[{}]", realms.join(","), seen.join(","))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ships::tests::{HERE, THERE, moor};
+    use rand::SeedableRng;
+
+    /// Two tribes of a dozen on either side of a sea that goes on past the edge of the map (see `ships`), with
+    /// ore to work and a taste for fine things. The first knows how to sail. Their chiefs are neither bold nor meek.
+    fn world(seed: u64) -> World {
+        let mut w = ships::tests::world();
+        w.cfg = Config { offmap: true, mining: true, fire: true, depletion: true, luxuries: true, piracy: true, bondage: true, tributaries: true, belief: true, outcasts: true, ..w.cfg };
+        w.offmap_rng = SeedableRng::seed_from_u64(seed);
+        w.rng = SeedableRng::seed_from_u64(seed);
+        dawn(&mut w);
+        w.offmap.found = 0;
+        for t in 0..2 {
+            let head = w.tribes[t].members[0];
+            w.sim_mut(head).traits.set(Trait::Ambition, 50.0);
+            w.tribes[t].chief = Some(head);
+        }
+        w
+    }
+
+    fn heads(w: &World, t: usize) -> usize {
+        w.tribe_population(&w.tribes[t]).filter(|s| s.alive).count()
+    }
+
+    fn feed(w: &mut World, t: usize, store: f32) {
+        let head = w.tribes[t].members[0];
+        w.sim_mut(head).store = store;
+    }
+
+    fn sea_peoples(w: &mut World) -> Folk {
+        let language = w.offmap.realms[0].language.clone();
+        Folk { called: "strangers".into(), language, customs: [0.8; culture::COUNT], faith: None, ancestry: [0.0; MAX_FOUNDING_TRIBES], genomes: Vec::new(), knows: 0, parent: None }
+    }
+
+    /// Everyone is where they should be: in one tribe if they live, and tribes hold what the land says they do.
+    fn sound(w: &World) {
+        let mut seen = std::collections::BTreeSet::new();
+        for t in w.tribes.iter() {
+            assert!(t.members.iter().all(|m| seen.insert(*m)));
+            assert!(t.cells.iter().all(|&c| t.outcast.is_some() || w.land.owner[c] == t.id));
+        }
+        assert!(w.sims.iter().all(|s| !s.alive || seen.contains(&s.id)), "someone alive is nowhere");
+        assert!((0..w.land.len()).all(|c| w.land.owner[c] == NO_OWNER || w.tribe_index(w.land.owner[c]).is_some_and(|t| w.tribes[t].cells.contains(&c))));
+    }
+
+    #[test]
+    fn ships_from_afar_only_reach_the_coast_of_the_open_sea() {
+        let w = world(1);
+        assert!(lands(&w, HERE) && lands(&w, THERE));
+        assert!((0..w.land.len()).all(|c| !lands(&w, c) || w.land.is_coastal(c)));
+        assert!(!lands(&w, HERE - 1), "inland");
+        assert_eq!(ports(&w).iter().map(|p| (p.0, p.1, p.2.len())).collect::<Vec<_>>(), [(HERE, 0, 12), (THERE, 1, 12)]);
+    }
+
+    #[test]
+    fn there_is_no_tin_on_the_island_but_ships_bring_it_to_whoever_works_metal() {
+        let mut w = world(2);
+        let sn = Deposit::Tin as usize;
+        feed(&mut w, 0, 200.0);
+        let hold = || Hold { tin: 12.0, fine: [0; luxury::COUNT], purse: 0.0, dear: MARKUP };
+        call(&mut w, 0, HERE, hold(), "the Far", true);
+        assert_eq!((w.tribes[0].resources[sn], w.stats.offmap.empty), (0.0, 1), "nobody has any use for it");
+        for id in w.tribes[0].members.clone() {
+            w.sim_mut(id).knows |= tech::with(&[Tech::Copperworking]);
+        }
+        call(&mut w, 0, HERE, hold(), "the Far", false);
+        assert_eq!(w.tribes[0].resources[sn], A_LITTLE, "to see what it does");
+        for id in w.tribes[0].members.clone() {
+            w.sim_mut(id).knows |= tech::with(&[Tech::BronzeWeapon]);
+        }
+        w.tribes[0].resources[sn] = 0.0;
+        let before = w.sim(w.tribes[0].members[0]).store;
+        call(&mut w, 0, HERE, hold(), "the Far", false);
+        let got = w.tribes[0].resources[sn];
+        assert!(got > A_LITTLE, "{got}");
+        let paid = before - w.sim(w.tribes[0].members[0]).store;
+        assert!((paid - got * mining::price(Deposit::Tin) * MARKUP).abs() < 0.01, "{paid} for {got}");
+        // With war at home they ask three times as much, and have less of it.
+        assert_eq!(lade(&mut w, Some(TIN_REALM), 1.0).tin, 0.0);
+        assert!(lade(&mut w, Some(TIN_REALM), 0.9).dear > 2.5 * lade(&mut w, Some(TIN_REALM), 0.0).dear);
+        assert_eq!(lade(&mut w, Some(1), 0.0).tin, 0.0, "the others have none");
+    }
+
+    #[test]
+    fn whoever_has_the_harbour_buys_for_those_inland_as_well() {
+        let bought = |thirsty: bool| {
+            let mut w = world(3);
+            w.cfg.trade = true;
+            feed(&mut w, 0, 400.0);
+            // The second people live next door, away from the sea.
+            let old = std::mem::replace(&mut w.tribes[1].cells, vec![HERE - 1]);
+            w.land.owner[old[0]] = NO_OWNER;
+            w.land.owner[HERE - 1] = w.tribes[1].id;
+            let smiths = if thirsty { [0, 1].as_slice() } else { &[0] };
+            for &t in smiths {
+                for id in w.tribes[t].members.clone() {
+                    w.sim_mut(id).knows |= tech::with(&[Tech::Copperworking, Tech::BronzeWeapon]);
+                }
+            }
+            for id in w.tribes[1].members.clone() {
+                w.sim_mut(id).camp = HERE - 1;
+            }
+            call(&mut w, 0, HERE, Hold { tin: 20.0, fine: [0; luxury::COUNT], purse: 0.0, dear: MARKUP }, "the Far", false);
+            w.tribes[0].resources[Deposit::Tin as usize]
+        };
+        let (own, both) = (bought(false), bought(true));
+        assert!(both > 1.5 * own && own > 0.0, "{own} {both}");
+    }
+
+    #[test]
+    fn fine_things_come_over_the_sea_for_the_rich() {
+        let mut w = world(4);
+        let chief = w.tribes[0].members[0];
+        feed(&mut w, 0, 400.0);
+        let hold = lade(&mut w, None, 0.0);
+        call(&mut w, 0, HERE, hold, "the Far", true);
+        assert!(w.stats.offmap.fine > 0 && w.stats.offmap.food > 0.0);
+        assert!(w.treasures.chests[&chief].own.iter().sum::<f32>() >= 1.0);
+        assert!(w.chronicle.last().unwrap().text.contains("Nobody had known that there was anyone beyond the sea"));
+    }
+
+    #[test]
+    fn war_beyond_the_sea_keeps_ships_and_tin_away() {
+        let run = |turmoil: f32| {
+            let mut w = world(5);
+            feed(&mut w, 0, 5000.0);
+            for m in 0..12 * 60 {
+                w.month = m;
+                for r in 0..REALMS {
+                    w.offmap.realms[r].turmoil = turmoil;
+                    merchants(&mut w, r);
+                }
+            }
+            w.stats.offmap.calls
+        };
+        let (calm, war) = (run(0.0), run(0.8));
+        assert!(calm > 15 && war * 4 < calm, "{calm} {war}");
+        // A year without sun here is one there as well.
+        for sold in [0.0, 5.0] {
+            let mut w = world(5);
+            for r in &mut w.offmap.realms {
+                r.called = Some(0);
+            }
+            w.stats.offmap.tin = sold;
+            w.skies.winter = Some((0, 0.9));
+            for _ in 0..12 {
+                omens(&mut w);
+            }
+            assert!(worst(&w) > CUT_OFF && w.stats.offmap.cut_off > 0);
+            assert!(w.chronicle.iter().any(|e| e.text.contains("stayed away")));
+            // Only those who ever had tin miss it.
+            assert_eq!(w.chronicle.iter().any(|e| e.text.contains("Tin was hardly to be had")), sold > 0.0);
+        }
+    }
+
+    #[test]
+    fn a_house_with_a_ship_brings_home_more_than_it_took() {
+        let (mut home, mut lost) = (0, 0);
+        for seed in 0..30 {
+            let mut w = world(seed);
+            w.cfg.guilds = true;
+            moor(&mut w, 0, HERE, Hull::Merchantman);
+            let m = w.tribes[0].members.clone();
+            let house = guilds::form(&mut w, guilds::GuildKind::Merchant, m[1], &m[2..5]) as u32;
+            w.guilds[house as usize].coffer = 40.0;
+            w.ships_rng = SeedableRng::seed_from_u64(seed);
+            w.offmap.corsairs = 0.5;
+            venture(&mut w, house, 0, 0, 1);
+            let has = guilds::wealth(&w, house) + w.treasures.chests.get(&m[1]).map_or(0.0, |c| Luxury::ALL.iter().map(|&k| c.stock[k as usize] * luxury::price(k)).sum::<f32>());
+            let t = &w.stats.offmap;
+            assert_eq!(t.voyages, 1);
+            if t.wrecked + t.robbed > 0 {
+                assert_eq!(has, 20.0, "what they left at home");
+                lost += 1;
+            } else {
+                assert!(has > 22.0 && t.profit > 0.0, "{has}");
+                home += 1;
+            }
+        }
+        assert!(home > 15 && lost > 0, "{home} {lost}");
+    }
+
+    #[test]
+    fn corsairs_rob_ships_off_the_coast_and_carry_people_off() {
+        let (mut prizes, mut enslaved) = (0, 0);
+        for seed in 0..40 {
+            let mut w = world(seed);
+            w.offmap.corsairs = 1.0;
+            moor(&mut w, 0, HERE, Hull::Sail);
+            let party = w.tribes[0].members[1..5].to_vec();
+            let load = Load { food: 20.0, goods: 0.0, coin: 5.0, house: None };
+            let robbed = std::iter::repeat_with(|| corsairs(&mut w, &[HERE + 1, HERE + 2], 0, &party, Some(0), load, false)).take(400).flatten().next();
+            if let Some(r) = robbed {
+                assert!(r.by == NOBODY && (r.kept - 0.2).abs() < 1e-6 && w.ships.is_empty());
+                prizes += 1;
+            }
+            carry_beyond(&mut w);
+            enslaved += w.stats.offmap.enslaved;
+            assert!(w.offmap.caught.is_empty());
+            sound(&w);
+        }
+        assert!(prizes > 25 && enslaved > 20, "{prizes} {enslaved}");
+        // There are more of them where there is no order, and more still at the end of the world.
+        let many = |turmoil: f32, apocalyptic: bool| {
+            let mut w = world(1);
+            w.cfg.apocalyptic = apocalyptic;
+            for _ in 0..120 {
+                w.offmap.realms[1].turmoil = turmoil;
+                lurk(&mut w);
+            }
+            w.offmap.corsairs
+        };
+        assert!(many(0.0, false) < many(0.5, false) && many(0.5, false) < many(0.5, true));
+    }
+
+    #[test]
+    fn raiders_rob_a_weak_town_and_go_home_again() {
+        let (mut won, mut beaten) = (0, 0);
+        for seed in 0..20 {
+            let mut w = world(seed);
+            // Chiefs who would sooner fight than pay.
+            for t in 0..2 {
+                w.tribes[t].chief = None;
+                feed(&mut w, t, 60.0);
+            }
+            let folk = sea_peoples(&mut w);
+            let before = w.tribes.len();
+            fleet(&mut w, folk, 2, false);
+            let t = &w.stats.offmap;
+            assert_eq!((t.fleets, t.raiders, w.tribes.len(), t.won + t.beaten), (1, 22, before, 1));
+            assert!(t.won == 0 || t.loot > 0.0);
+            assert!(heads(&w, 0) + heads(&w, 1) >= 10, "somebody always gets away");
+            (won, beaten) = (won + t.won, beaten + t.beaten);
+            sound(&w);
+        }
+        assert!(won > 0 && won + beaten == 20, "{won} {beaten}");
+    }
+
+    #[test]
+    fn a_frightened_chief_pays_raiders_and_is_remembered_for_it() {
+        let mut w = world(7);
+        for t in 0..2 {
+            feed(&mut w, t, 300.0);
+            let chief = w.tribes[t].members[0];
+            w.sim_mut(chief).traits.set(Trait::Ambition, 1.0);
+        }
+        let folk = sea_peoples(&mut w);
+        fleet(&mut w, folk, 5, false);
+        assert_eq!((w.stats.offmap.paid_off, w.stats.offmap.killed, w.offmap.paid.len()), (1, 0, 1));
+        sound(&w);
+    }
+
+    #[test]
+    fn those_with_nowhere_to_go_take_land_and_are_a_people_of_their_own() {
+        let mut settled = 0;
+        for seed in 0..20 {
+            let mut w = world(seed);
+            for t in 0..2 {
+                w.tribes[t].chief = None;
+                feed(&mut w, t, 60.0);
+            }
+            let folk = sea_peoples(&mut w);
+            fleet(&mut w, folk, 3, true);
+            sound(&w);
+            let Some(&id) = w.offmap.strangers.first() else { continue };
+            settled += 1;
+            let t = w.tribe_index(id).expect("here");
+            let tribe = &w.tribes[t];
+            assert!(!tribe.cells.is_empty() && tribe.chief.is_some() && w.root_of(id) == Some(id as usize));
+            assert!(tribe.faith != w.tribes[0].faith && tribe.language.family != w.tribes[0].language.family);
+            assert!(w.tribes[..2].iter().all(|t| !t.cells.is_empty()), "nobody loses all they have");
+            assert!(w.chronicle.iter().any(|e| e.text.contains("They never left again")));
+            // The shares of the founders' lines leave them out.
+            assert_eq!(w.founder_shares().len(), 2);
+        }
+        assert!(settled > 10, "{settled}");
+    }
+
+    #[test]
+    fn settlers_find_their_feet_in_a_world_that_farms() {
+        let mut lived = Vec::new();
+        for seed in 0..4 {
+            let mut w = World::new(Config { grid: 8, across_km: 40.0, founding_tribes: 2, farming_tribes: 2, disease: false, ..Config::default() }, seed);
+            for _ in 0..12 * 30 {
+                w.step();
+            }
+            let folk = sea_peoples(&mut w);
+            w.offmap.found = u32::MAX;
+            fleet(&mut w, folk, 2, true);
+            let Some(&id) = w.offmap.strangers.first() else { continue };
+            let n = heads(&w, w.tribe_index(id).unwrap());
+            for _ in 0..12 * 5 {
+                w.step();
+            }
+            lived.push(w.tribe_index(id).map_or(0.0, |t| heads(&w, t) as f32 / n as f32));
+        }
+        assert!(lived.len() >= 2 && lived.iter().sum::<f32>() / lived.len() as f32 > 0.6, "{lived:?}");
+    }
+
+    #[test]
+    fn a_bold_chief_gives_them_a_coast_to_guard() {
+        let mut w = world(9);
+        for t in 0..2 {
+            let chief = w.tribes[t].members[0];
+            w.sim_mut(chief).traits.set(Trait::Ambition, 80.0);
+        }
+        let folk = sea_peoples(&mut w);
+        fleet(&mut w, folk, 3, true);
+        assert_eq!((w.stats.offmap.taken_on, w.stats.offmap.killed), (1, 0));
+        let id = w.offmap.strangers[0];
+        let lord = w.tribes[w.tribe_index(id).unwrap()].pays_to.expect("sworn").to;
+        assert!(w.relation(id, lord) > 0.3);
+        sound(&w);
+    }
+
+    #[test]
+    fn the_end_of_the_world_brings_whole_peoples_over_the_sea() {
+        let fleets = |apocalyptic: bool| {
+            let mut n = (0, 0);
+            for seed in 0..6 {
+                let mut w = world(seed);
+                w.cfg.apocalyptic = apocalyptic;
+                for m in 0..12 * 60 {
+                    w.month = m;
+                    w.skies.winter = (m % 240 < 24).then_some((m - m % 240, 0.6));
+                    omens(&mut w);
+                    // Only how many come, not what comes of it.
+                    w.tribes[0].members.truncate(1);
+                    w.tribes[1].members.truncate(1);
+                    raiders(&mut w);
+                }
+                n = (n.0 + w.stats.offmap.fleets, n.1 + w.stats.offmap.waves);
+            }
+            n
+        };
+        let (usual, doom) = (fleets(false), fleets(true));
+        assert!(usual.1 == 0 && doom.1 >= 12 && doom.0 > 3 * usual.0.max(1), "{usual:?} {doom:?}");
+    }
+
+    #[test]
+    fn the_hungry_sail_away_and_their_children_come_back() {
+        let mut kinds = [0; 3];
+        for seed in 0..30 {
+            let mut w = world(seed);
+            for id in w.tribes[0].members.clone() {
+                w.sim_mut(id).starvation = 0.9;
+                w.sim_mut(id).goods[tech::Artifact::Nets as usize] = 1;
+            }
+            let (from, n) = (w.tribes[0].id, heads(&w, 0));
+            let who: Vec<SimId> = w.tribes[0].members.clone();
+            let fed_up: Vec<_> = who[1..].iter().map(|&m| (1.0, Why::Famine, m)).collect();
+            // More of a crowd, so that enough of them can go.
+            let more: Vec<SimId> = (0..12).map(|_| {
+                let g = w.sim(who[1]).genome.clone();
+                let id = w.add_sim(g, None, None, 300);
+                (w.sim_mut(id).camp, w.sim_mut(id).tribe) = (HERE, from);
+                w.tribes[0].members.push(id);
+                id
+            }).collect();
+            let all: Vec<SimId> = who.iter().chain(&more).copied().collect();
+            set_sail(&mut w, 0, HERE, &all, &fed_up);
+            sound(&w);
+            let v = w.offmap.away[0].clone();
+            assert_eq!((v.from, v.why, v.heads as usize), (from, Why::Famine, n + 12 - heads(&w, 0)));
+            assert!(v.heads as usize >= FEWEST && w.stats.deaths.iter().sum::<u32>() == 0, "nobody died of it");
+            assert!(w.sims.iter().filter(|s| s.death == Some(DeathCause::Departed)).count() == v.heads as usize);
+            assert!(w.chronicle.last().unwrap().text.contains("over the horizon"));
+            // Two lifetimes later.
+            w.offmap.away[0].lost = false;
+            w.month = 12 * GENERATIONS - 1;
+            returns(&mut w);
+            assert!(w.offmap.away[0].returned.is_none(), "too soon");
+            while w.offmap.away[0].returned.is_none() {
+                w.month += 1;
+                returns(&mut w);
+            }
+            sound(&w);
+            assert_eq!(w.stats.offmap.back.iter().sum::<u32>(), 1);
+            for (sum, n) in kinds.iter_mut().zip(w.stats.offmap.back) {
+                *sum += n;
+            }
+            for id in &w.offmap.strangers {
+                assert_eq!(w.root_of(*id), w.root_of(from), "they are of the same line");
+            }
+        }
+        assert!(kinds.iter().all(|&n| n > 0), "{kinds:?}");
+    }
+
+    #[test]
+    fn nothing_comes_or_goes_with_it_off() {
+        let cfg = Config { grid: 8, years: 5, offmap: false, ..Config::default() };
+        let mut w = World::new(cfg, 11);
+        let rng = w.offmap_rng.clone();
+        w.run();
+        assert!(w.offmap_rng == rng && w.offmap.realms.is_empty() && w.stats.offmap == Tally::default());
+        assert!(shown(&w).is_empty() && summary(std::slice::from_ref(&w)).is_none());
+        assert!(w.land.mines.iter().any(|m| m.kind == Deposit::Tin), "and there is tin in the hills");
+        let on = World::new(Config { offmap: true, ..w.cfg.clone() }, 11);
+        assert!(on.land.mines.iter().all(|m| m.kind != Deposit::Tin));
+        assert!(!Config::bare().offmap && Config::default().offmap);
+    }
+}

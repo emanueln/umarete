@@ -472,6 +472,11 @@ pub(crate) fn by_galley(world: &World, a: usize, camp: usize) -> bool {
     galleys.into_iter().any(|s| sea_between(world, s.home, camp).is_some() || land.neighbours(camp).into_iter().any(|n| sea_between(world, s.home, n).is_some()))
 }
 
+/// Those who came from beyond the sea have a ship they came in, and keep it.
+pub(crate) fn beach(world: &mut World, tribe: u32, home: usize, hull: Hull) {
+    world.ships.push(Ship { hull, tribe, house: None, home, built: hull.design().work });
+}
+
 /// How many float, by hull.
 pub fn of_all(world: &World) -> [u32; HULLS] {
     of(world, None)

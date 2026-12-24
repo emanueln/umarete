@@ -592,9 +592,9 @@ fn buy_horses(world: &mut World, t: usize, buyer: SimId, keeper: SimId, n: f32) 
     if held >= GREAT && world.patronage.told_stables.insert(keeper) {
         world.stats.patronage.great_stables += 1;
         let king = world.tribes[t].chief == Some(buyer);
-        let title = if king { ", the chief," } else { "" };
+        let whose = if king { format!(", chief of the {},", people(us)) } else { format!(" of the {}", people(us)) };
         let bred = if us != them { format!(", many bought from the {}", people(them)) } else { String::new() };
-        let text = format!("{}{title} of the {} kept {:.0} horses in their stables{bred}", person(buyer), people(us), held);
+        let text = format!("{}{whose} kept {held:.0} horses in their stables{bred}", person(buyer));
         world.chronicle(ChronicleKind::Leadership, if king { 1 } else { 0 }, us, text);
     }
 }

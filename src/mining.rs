@@ -11,7 +11,8 @@
 //! charcoal comes from the woods around the forge, which are a tribe's nuts and
 //! berries too. Salt keeps food from spoiling. Few peoples have everything they
 //! need under their own feet: the rest comes by trade (see `trade`), as tribute,
-//! or on the backs of raiders. What wears out is melted down again.
+//! or on the backs of raiders. What wears out is melted down again. Tin is under these hills only
+//! where there is nothing beyond the sea; otherwise ships bring it (see `offmap`).
 //!
 //! None of it is there on a map of plain squares, or where nobody can light a
 //! fire or no wood ever runs out: there metal takes work and food alone, as it
@@ -24,6 +25,7 @@ use crate::camp::{self, NO_CAMP};
 use crate::guilds;
 use crate::land::{Land, NO_OWNER, Terrain};
 use crate::luxury;
+use crate::offmap;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::steel;
 use crate::tech::{self, Artifact, Knowledge, Tech};
@@ -277,7 +279,11 @@ pub fn lay_down(world: &mut World) {
     if !on(world) {
         return;
     }
-    let mines = deposits(&world.land, &mut world.mining_rng);
+    let mut mines = deposits(&world.land, &mut world.mining_rng);
+    // Where there are lands beyond the sea, tin comes from there and nowhere else.
+    if offmap::able(&world.cfg) {
+        mines.retain(|m| m.kind != Deposit::Tin);
+    }
     for m in &mines {
         world.stats.mining.placed[m.kind as usize] += 1;
     }
@@ -1145,7 +1151,9 @@ mod tests {
     #[test]
     fn deposits_lie_where_they_should() {
         for seed in 0..12 {
-            let w = World::new(Config::default(), seed);
+            // With nothing beyond the sea, tin has to come from here.
+            let cfg = Config { offmap: false, ..Config::default() };
+            let w = World::new(cfg.clone(), seed);
             let of = |kind: Deposit| w.land.mines.iter().filter(|m| m.kind == kind).collect::<Vec<_>>();
             for kind in Deposit::ALL {
                 let (few, many) = PLENTY[kind as usize];
@@ -1166,7 +1174,10 @@ mod tests {
             let tin = of(Deposit::Tin);
             let far = tin.iter().filter(|m| w.land.hex_distance(tin[0].cell, m.cell) > 2 * TIN_COUNTRY).count();
             assert_eq!(far, 0, "seed {seed}: all the tin is in one place");
-            assert_eq!(w.land.mines, World::new(Config::default(), seed).land.mines);
+            assert_eq!(w.land.mines, World::new(cfg, seed).land.mines);
+            // With ships from afar there is none, and everything else is where it was.
+            let rest: Vec<Mine> = w.land.mines.iter().filter(|m| m.kind != Deposit::Tin).cloned().collect();
+            assert_eq!(World::new(Config::default(), seed).land.mines, rest);
         }
         // A small map, or one without a single hill, does as well as it can.
         for grid in [4, 7] {

@@ -160,7 +160,7 @@ pub fn print_run(world: &World) {
     }
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
-        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters) && (c != DeathCause::Drowned || ships::on(world))) {
+        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters) && (c != DeathCause::Drowned || ships::on(world)) && c != DeathCause::Departed) {
             let label = if cause == DeathCause::Disaster && world.cfg.apocalyptic { "Killed by floods, fires, earthquakes, eruptions and tsunamis" } else { cause.label() };
             println!("{label}: {}", s.deaths[cause as usize]);
         }
@@ -880,6 +880,12 @@ fn underworld(world: &World) {
     }
     if crate::patronage::on(world) {
         println!("{}", crate::patronage::line(&s.patronage));
+    }
+    if crate::ventures::on(world) {
+        println!("{}", crate::ventures::line(&s.ventures));
+    }
+    if let Some(line) = crate::offmap::summary(std::slice::from_ref(world)) {
+        println!("{line}");
     }
     if crate::tolls::on(world) {
         let t = &s.tolls;
@@ -2554,6 +2560,9 @@ pub fn print_comparison(worlds: &[World]) {
     if let Some(line) = crate::servants::summary(worlds) {
         println!("{line}");
     }
+    if let Some(line) = crate::offmap::summary(worlds) {
+        println!("{line}");
+    }
     print_soil(worlds);
     print_skills(worlds);
     print_ancestors(worlds);
@@ -3404,6 +3413,14 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if patrons {
         write!(out, "{}", crate::patronage::CSV_HEAD)?;
     }
+    let risked = worlds.iter().any(crate::ventures::on);
+    if risked {
+        write!(out, "{}", crate::ventures::CSV_HEAD)?;
+    }
+    let beyond = worlds.iter().any(crate::offmap::on);
+    if beyond {
+        write!(out, "{}", crate::offmap::CSV_HEAD)?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3592,6 +3609,12 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if patrons {
                 write!(out, "{}", y.patronage.csv())?;
+            }
+            if risked {
+                write!(out, "{}", y.ventures.csv())?;
+            }
+            if beyond {
+                write!(out, "{}", y.offmap.csv())?;
             }
             writeln!(out)?;
         }
