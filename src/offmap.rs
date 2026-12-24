@@ -38,6 +38,7 @@ use crate::cloth;
 use crate::crews;
 use crate::culture::{self, Customs};
 use crate::disasters::Kind;
+use crate::eras;
 use crate::farm;
 use crate::genes::{Genome, Trait};
 use crate::guilds;
@@ -50,6 +51,7 @@ use crate::market;
 use crate::marriage;
 use crate::maths::pick;
 use crate::mining::{self, Deposit};
+use crate::money;
 use crate::names::{FAMILY_COUNT, Language};
 use crate::outcasts;
 use crate::pantheon;
@@ -127,6 +129,8 @@ const NO_WORD: f32 = (1.0 - SHUNNED) / (LIKED - SHUNNED);
 const A_LITTLE: f32 = 1.0;
 /// Share of what their neighbours are short of that people on the coast buy to sell on.
 const TO_SELL_ON: f32 = 0.7;
+/// Years after somebody here first worked iron from which ships have coins on board.
+const COINS_LATER: u32 = 100;
 /// Share of their coin that the rich of a camp would put into tin.
 const FOR_TIN: f32 = 0.5;
 /// Most bolts and pieces of finery a ship takes home, and most grain it buys.
@@ -751,16 +755,24 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
     let rich = members.iter().copied().filter(|&m| coined && world.sim(m).is_adult() && !world.sim(m).is_bound(world.month)).max_by(|&a, &b| world.sim(a).coin.total_cmp(&world.sim(b).coin).then(b.cmp(&a)));
     let larder = trade::could_spare(world, t, &members);
     let coins = rich.map_or(0.0, |m| FOR_TIN * world.sim(m).coin);
-    let tin = wants.min(hold.tin).min((coins + larder.map_or(0.0, |l| l.1) * takes) / each);
+    // They would sooner have silver by weight than anything, and copper. Whoever has most of that pays with it first.
+    money::strangers_ask(world, cell);
+    let mut by_weight = 0.0;
+    let heavy = members.iter().copied().filter(|&m| world.sim(m).is_adult() && !world.sim(m).is_bound(world.month)).map(|m| (money::for_strangers(world, m), m)).filter(|x| x.0 > 0.0).max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
+    let metal = heavy.map_or(0.0, |x| FOR_TIN * x.0);
+    let tin = wants.min(hold.tin).min((metal + coins + larder.map_or(0.0, |l| l.1) * takes) / each);
     if tin >= 0.25 {
-        let paid = (tin * each).min(coins);
+        if let Some((_, m)) = heavy {
+            by_weight = money::to_strangers(world, m, metal.min(tin * each));
+        }
+        let paid = (tin * each - by_weight).min(coins);
         if let Some(m) = rich {
             world.sim_mut(m).coin -= paid;
         }
         if let Some((keeper, _, grain)) = larder {
-            give_food(world, keeper, (tin * each - paid) / takes, grain);
+            give_food(world, keeper, (tin * each - by_weight - paid).max(0.0) / takes, grain);
         }
-        (coin, food) = (paid, (tin * each - paid) / takes);
+        (coin, food) = (paid, (tin * each - by_weight - paid).max(0.0) / takes);
         world.tribes[t].resources[Deposit::Tin as usize] += tin;
         hold.tin -= tin;
         world.stats.offmap.tin += tin as f64;
@@ -784,7 +796,9 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
                 let Some(buyer) = buyers[k].filter(|_| hold.fine[k] > 0) else { continue };
                 let each = luxury::price(kind) * asks[k];
                 let larder = trade::could_spare(world, t, &members).filter(|l| l.0 == buyer && l.1 * takes >= each);
-                if coined && luxury::affords(world, buyer, each * goods, 0.0) {
+                if money::for_strangers(world, buyer) >= each * goods {
+                    by_weight += money::to_strangers(world, buyer, each * goods);
+                } else if coined && luxury::affords(world, buyer, each * goods, 0.0) {
                     world.sim_mut(buyer).coin -= each * goods;
                     coin += each * goods;
                 } else if let Some((_, _, grain)) = larder {
@@ -804,7 +818,7 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
     }
 
     // What they got for it, and what they came with, buys a cargo to go home with.
-    let mut purse = hold.purse + coin;
+    let mut purse = hold.purse + coin + by_weight;
     let sellers = luxury::sells(world, &members);
     // With free prices they pay what a thing goes for here, up to what it is worth to them at home, if whoever has it lets it go for that.
     let offer = |world: &World, seller: SimId, ware: usize, usual: f32| {
@@ -852,7 +866,7 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
     tally.stops += 1;
     (tally.food, tally.coin, tally.bought) = (tally.food + food as f64, tally.coin + coin as f64, tally.bought + bought as f64);
     // What went for copper was sold as well, and that is what they came for.
-    let took = food + coin + copper;
+    let took = food + coin + by_weight + copper;
     let thinks = took + gain + if worth::on(world) { at_home } else { HOMEWARD * bought };
     let first_tin = tin >= 0.25 && no_tin_yet;
     if !(first || first_tin || world.offmap.told.is_none_or(|m| world.month >= m + TOLD_AGAIN)) {
@@ -882,12 +896,23 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
     (took, thinks)
 }
 
+/// Whether they strike coins where the ships come from. They are no further along there than people here: nobody does
+/// before there is iron, nor for some time after, unless somebody here has thought of it already.
+fn coins_abroad(world: &World) -> bool {
+    let since = |t: Tech| world.stats.first_invented[t as usize].as_ref().map(|x| world.month / 12 - x.0);
+    !eras::before_iron(world, 0) || since(Tech::Coinage).is_some() || since(Tech::Ironworking).is_some_and(|years| years >= COINS_LATER)
+}
+
 /// Strangers pay someone for what they had: in coin where people know what it is, and in silver by weight, or oil and
-/// dried fish, where they don't.
+/// dried fish, where they don't, or while there are no coins anywhere.
 pub(crate) fn pay(world: &mut World, t: usize, to: SimId, sum: f32, coined: bool) {
+    let coined = if money::on(world) { coins_abroad(world) && money::takes_coin(world, to) } else { coined };
     if coined {
         world.sim_mut(to).coin += sum;
         world.stats.guilds.coin_traded += sum;
+    } else if mining::on(world) && money::on(world) {
+        money::paid_silver(world, to, sum);
+        world.sim_mut(to).prestige += 0.1 * sum;
     } else if mining::on(world) {
         world.tribes[t].resources[Deposit::Silver as usize] += sum / mining::price(Deposit::Silver);
         world.sim_mut(to).prestige += 0.1 * sum;
@@ -1006,7 +1031,7 @@ pub(crate) fn corsairs(world: &mut World, sea: &[usize], sender: u32, party: &[S
     if !on(world) || world.offmap.corsairs <= 0.0 {
         return None;
     }
-    let worth = load.food + load.goods + load.coin;
+    let worth = load.food + load.goods + load.coin + money::cart(world);
     let chance = OFF_THE_COAST * world.offmap.corsairs * (0.3 + 0.7 * (worth / TREASURE).min(1.0)) * if convoy { CONVOY } else { 1.0 };
     if !world.offmap_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
         return None;
@@ -1034,6 +1059,7 @@ pub(crate) fn corsairs(world: &mut World, sea: &[usize], sender: u32, party: &[S
     let tail = if first { ". Nobody could say where they had come from" } else { "" };
     let text = format!("Corsairs from beyond the sea took a {what} of the {}{with}{tail}", people(sender));
     world.chronicle(ChronicleKind::War, if first { 2 } else { 1 }, sender, text);
+    money::sinks(world, TAKEN);
     Some(Robbed { kept: 1.0 - TAKEN, coin_kept: 1.0 - TAKEN, looted: TAKEN * load.food, by: NOBODY })
 }
 
@@ -1988,6 +2014,25 @@ pub(crate) mod tests {
         assert!(w.stats.offmap.fine > 0 && w.stats.offmap.food > 0.0);
         assert!(w.treasures.chests[&chief].own.iter().sum::<f32>() >= 1.0);
         assert!(w.chronicle.last().unwrap().text.contains("Nobody had known that there was anyone beyond the sea"));
+    }
+
+    #[test]
+    fn strangers_have_no_coins_before_there_are_any_over_there() {
+        let paid = |eras: bool, month: u32, iron: Option<u32>| {
+            let mut w = world(4);
+            w.cfg = Config { trade: true, guilds: true, real_prices: true, free_prices: true, emergent_money: true, advanced_tech: true, tech_eras: eras, ..w.cfg };
+            let to = w.tribes[0].members[1];
+            money::tests::expects(&mut w, to, money::Kind::Coin, 1.0);
+            w.month = month;
+            w.stats.first_invented[Tech::Ironworking as usize] = iron.map(|year| (year, String::new(), String::new()));
+            pay(&mut w, 0, to, 6.0, true);
+            (w.sim(to).coin, money::holds(w.sim(to), money::Kind::Silver))
+        };
+        let (silver, coin) = ((0.0, 1.0), (6.0, 0.0));
+        assert_eq!(paid(true, 12 * 300, None), silver, "nobody works iron yet");
+        assert_eq!(paid(true, 12 * (200 + COINS_LATER) - 1, Some(200)), silver, "nor has for long");
+        assert_eq!(paid(true, 12 * (200 + COINS_LATER), Some(200)), coin);
+        assert_eq!(paid(false, 0, None), coin, "as ever where there are no ages");
     }
 
     #[test]

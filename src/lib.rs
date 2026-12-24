@@ -65,6 +65,7 @@ pub mod mercenaries;
 pub mod market;
 pub mod worth;
 pub mod mining;
+pub mod money;
 pub mod murder;
 pub mod names;
 pub mod network;

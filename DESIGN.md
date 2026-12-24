@@ -5294,6 +5294,77 @@ Grain gets as cheap as 0.001 or less where a whole market has years of it, and a
 at the end of a year, or fewer. A smaller world of 1,000 years (`--grid 4 --across 16`, seed 3) had grain between 0.5 and 0.8 and slaves between 2.3 and 3.1 in the middle of every
 century, so nothing runs away. A lived year takes 17% and 30% longer to work out (260 years, seeds 3 and 4), though the second world was also twice as full.
 
+### What people pay with
+
+Barter fails when whoever has what someone needs wants nothing they have. With `Config::emergent_money` (`money.rs`; it needs trade and free prices)
+people take a thing they have no use for if they think others will take it from them, and whether any thing becomes money is left to that. Nothing in the rules knows of money, and no
+rolls are made. `--no-emergent-money` turns it off: then there is only food to pay with until one grown-up knows coinage, and from then on the whole people takes coin.
+
+**Things to pay with** are salt, copper, silver, cloth, wool and flax, goats and sheep, cattle and coin, besides food. Animals, wool and flax, cloth and coin are the ones people
+own anyway. Salt, copper and silver lie in a purse of their own (`Sim::purse`) if they were paid in them; what is dug still goes to the tribe. Whatever is handed over leaves one
+and reaches the other, and goods sent on a road are taken out before travel (`pack`, `still_there`, `carried_home`) and kept in a cart so tolls, bandits, pirates and corsairs
+take real goods from it rather than a share of coin. What goes down with a ship or dies with the last of a people is counted as lost, and foreign ships take silver and copper
+by weight (`overseas`). Purses are inherited, robbed and looted, and used up: salt by those whose food would spoil, metal by smiths (when short, or brought for copper tools) and
+jewelers (who make rings from a buyer's silver at any camp of the tribe, setting the silver aside before paying the fee), and cloth on whoever has none. Animals and bolts go whole.
+Tests run an `audit` over home and road payments to assert every good is conserved both ways.
+
+**What people expect** is a number from 0 to 1 for each thing, `hope`: how readily they think others take it. What is accepted at half its going price or more teaches `1.0`,
+so acceptance doesn't compound discounts downward, and giving a whole animal for a smaller debt still teaches its true acceptance. A repeated refusal from the same neighbour is
+no news (`said_no`). Camp news is buffered until the next dawn (`talk`) so deals late in the month are heard the month after. `hope` moves
+
+- by `0.5 × n / (n + 3)` of the way to what became of `n` offers of their own in a month;
+- by 5% to what they saw at their camp, and by 5% to what their chief takes;
+- by 2% to what those they live with and look up to think;
+- by 0.2% back to the share of those around them who have a use for it.
+
+The young start with 0.7 of what their parents think and 0.3 of that share.
+
+**What it counts for** to a seller is what it is worth to them to use, or what they think they would get for it if that is more: `hope`, less for the wary, less what spoils, dies or strays in six
+months, less the carrying (5% of its weight in food), less their doubts whether it is good (0 for coin, 12% for silver, more from strangers and people of bad name, half with true weights). Under 5% of the going price (`TRIFLE`) a thing isn't worth carrying home; from half (`TAKES`) others say it was taken. The payer gives first what
+costs them least for what it counts for, up to `1.1×` what it costs them when equals (`HAGGLES`), the buyer's gain (`keen`) at a barter market, or `3×` when short of food.
+A payer's unwillingness to part with something the seller would take isn't recorded as a refusal. All of it goes through `worth::split`, `terms`, `owes` and `pay_off`, so deals, wages, fines and tolls are paid alike.
+
+**Coin** is one of them. Knowing coinage lets someone strike it if they would take it themselves. It counts for no less than its metal does. **Coinage** is thought of `1 + 5 × w / (w + 0.05)` times as soon, with `w` the metal weighed out
+in payment for each grown head in the last few years (1× to 6×), in place of 3× for silver in the chief's store and 2× for copper with `--no-emergent-money` (so 5× is about 1.7× over silver=3 and 2.5× over copper=2). The Iron Age still has to come first.
+
+People with 6 months of food or more put a tenth of what they have above 5 months for each mouth into whatever they expect to keep and be taken, if someone at their camp will part with it,
+tracking each seller's food table and shared tribal ore across camps and capping the price in food at twice their budget.
+
+Merchant houses still hold nothing but coin, and buy only from those who take it. Company in taverns, games and gambling debts stay coin only. Foreign ships ask for silver on the beach and take silver (then copper) by weight; `offmap::pay` still pays in coin whenever `takes_coin` is true (even before local coinage, left for a separate off-map change). `paid_in_coin` in CSV and coin tribute count real coin only. What people pay in doesn't move prices.
+
+**What the report says.** A people pays in a thing when over half of what its people took in ten years, by worth and food apart, was that one thing and mostly taken by people
+with no use for it, until it falls under 40%. The rules never look at it.
+
+**What it does.** Three small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2 --years 400`, seeds 1 to 3; post-fix measurements):
+
+| | with | without |
+| --- | --- | --- |
+| mean population | 1,077 / 1,129 / 822 | 1,713 / 1,143 / 1,239 |
+| years 1–40 / 80–120 pop | 150, 452 / 104, 360 / 106, 512 | 118, 362 / 102, 475 / 102, 364 |
+| trips to barter, per 100 lived years | 9.8 / 12.0 / 14.5 | 8.4 / 10.9 / 11.5 |
+| paid in food, months per lived year | 0.84 / 0.85 / 0.92 | 1.39 / 1.18 / 1.26 |
+| paid in real coin, coin per lived year | 0.14 / 0.71 / 1.02 | 0.22 / 0.37 / 0.45 |
+| food rotted in pits, months per lived year | 0.038 / 0.053 / 0.048 | 0.037 / 0.049 / 0.038 |
+| copperworking, year | 223 / 98 / 195 | 230 / 141 / 114 |
+| ironworking, year | 391 / 258 / 337 | 288 / 280 / 269 |
+| coinage, year | never / 294 / 384 | 313 / 333 / 283 |
+| paid in other things than food, months per lived year | 0.57 / 0.73 / 0.97 | |
+| of it wool and flax | 57 / 32 / 31% | |
+| of it silver | 9 / 1 / 5% | |
+| of it copper, goats and sheep | 5, 4 / 3, 5 / 5, 6% | |
+| of it coin | 22 / 56 / 48% | |
+| taken to be passed on | 55 / 69 / 67% | |
+| offers refused, per 100 lived years | 83.3 / 0.5 / 46.4 | |
+| came to pay mostly in one thing, times | 62 / 108 / 73 | |
+
+**Commodity money emerges before foreign coin, and coin takes over.** Across seeds 1 to 3, peoples settled on wool and flax (22, 13 and 11 times), silver (5, 0 and 2), copper (0, 1 and 1), salt (3, 0 and 0), goats and sheep (0, 0 and 1) and coin (32, 94 and 58). Because `offmap::pay` currently pays in coin whenever `takes_coin` is true (even before local coinage is discovered), foreign coin began circulating in years 335, 126 and 200—before local coinage in seeds 2 (year 294) and 3 (year 384), and with no local coinage in seed 1—accounting for 22%, 53% and 48% of non-food payments before coinage. (Earlier runs at `945f2e5`, before moving `luxury::hand` after `guilds::settle`, diverged after year 346 in seed 1 and showed more silver before foreign coin took over: 37, 12 and 40 times in silver across seeds 1 to 3, and in seed 22—no Iron Age, mean pop 585—22 times in copper, 13 in wool and flax, 5 in goats and sheep, 3 in salt and 1 in cattle.)
+
+**Silver refusals spike before silver catches on.** Seeds 1 and 3 logged 83.3 and 46.4 refusals per 100 lived years (97% and 96% silver), while seed 2 logged 0.5 (78% wool and flax). Those refusals cluster in the years after foreign ships arrive and pay in silver by weight before local silver mines, jewelers or foreign coin tip it into acceptance: in seed 1, 351k of 359k occurred in years 150–350 and only +642 in years 350–400; in seed 3, 152k occurred by year 300 and only +630 in years 300–400. (Seed 22 at `945f2e5` logged 126.5/100py, 98% silver.) Because `offers_refused` increments before `said_no` skips repeated neighbor news and `stocks` still tries unaccepted silver at `NEVER_ZERO` cost, each holder logs about one refusal a month until acceptance tips. Mean months idle before passing on were 41, 2 and 41 for silver, 6, 1 and 3 for copper, and 3, 6 and 6 for coin (25 for salt in seed 1). Foreign ships took 474, 6 and 425 months' worth of metal by weight.
+
+**No early population dip** showed in these three runs (years 1–40 averaged 150, 104 and 106 with it against 118, 102 and 102 without; years 80–120 averaged 452, 360 and 512 against 362, 475 and 364).
+
+A lived year took 89, 100 and 107 µs with it (38, 45 and 35 s) and 97, 92 and 103 µs without (67, 42 and 51 s).
+
 ### Grain price caps
 
 When a dearth drives grain to at least 1.2× its usual price at a coined people's
@@ -5815,8 +5886,9 @@ thin air (see Coinage, guilds and merchant houses):
   most 10% of their spare store a month. Nobody goes past 12 coin, and no metal
   or wood means no coin however much food there is.
 
-A tribe holding silver is three times as likely to think of coinage, one holding
-only copper twice.
+How likely a people is to think of coinage goes by how much metal it weighs out in payment
+(see What people pay with). With `--no-emergent-money` a tribe holding silver is three times as
+likely to, one holding only copper twice.
 
 ### Salt
 

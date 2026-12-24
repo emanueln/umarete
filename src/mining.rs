@@ -28,6 +28,7 @@ use crate::land::{Land, NO_OWNER, Terrain};
 use crate::levant;
 use crate::luxury;
 use crate::market;
+use crate::money;
 use crate::offmap;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::steel;
@@ -223,7 +224,7 @@ const GROWN_BACK: f32 = 0.5;
 
 /// Salt that keeps one person's food for a month, and what is left of the usual
 /// losses in store and on the road with it.
-const SALT_NEED: f32 = 0.015;
+pub(crate) const SALT_NEED: f32 = 0.015;
 pub const SALTED_SPOILAGE: f32 = 0.5;
 pub const SALTED_ROAD: f32 = 0.65;
 
@@ -420,6 +421,10 @@ enum Near {
 /// How much sooner the active tribe thinks of coins for the metal it has: silver
 /// is what they are for, and copper will do.
 pub(crate) fn coin_metal(world: &World) -> f64 {
+    // Whoever weighs it out again and again thinks of it, whatever lies in the chief's store.
+    if on(world) && money::on(world) {
+        return money::weighing(world);
+    }
     let has = |kind: Deposit| world.tribe.resources[kind as usize] > 0.0;
     match () {
         _ if !on(world) => 1.0,
@@ -515,11 +520,21 @@ fn recipe(world: &World, artifact: Artifact) -> (Ores, f32) {
     }
 }
 
+/// The copper that goes into a tool.
+pub(crate) fn for_a_tool(world: &World) -> f32 {
+    recipe(world, Artifact::CopperTools).0[Deposit::Copper as usize]
+}
+
 /// Whether a tribe (the active one if `None`) has the ore for all of these things,
 /// and the wood by a camp to smelt it. Always so for what isn't metal, and where
 /// there is no mining.
 pub fn can_forge(world: &World, t: Option<usize>, camp: usize, things: &[Artifact]) -> bool {
     can_commit(world, t, camp, things, &NO_ORE)
+}
+
+/// Whether the active tribe could make something with so much copper that someone brings along.
+pub(crate) fn could_forge_with(world: &World, camp: usize, thing: Artifact, copper: f32) -> bool {
+    on(world) && copper >= recipe(world, thing).0[Deposit::Copper as usize] && can_commit(world, None, camp, &[thing], &[-copper, 0.0, 0.0, 0.0, 0.0])
 }
 
 /// Whether a tribe has the ore for `things` on top of `sold` lots being shipped
@@ -1124,6 +1139,9 @@ pub(crate) fn mint(world: &mut World, adults: &[SimId], most: f32, spare: impl F
             continue;
         }
         let ruler = chief == Some(id);
+        if ruler && money::on(world) && !money::would_strike(world, id, false) {
+            continue;
+        }
         let afford = if ruler { CHIEFS_COIN } else { MINT_SHARE * spare(world, id) / SEIGNIORAGE };
         let mut sum = afford.min(most - s.coin);
         for (kind, worth, fuel) in [(Deposit::Silver, SILVER_COIN, SILVER_COIN_FUEL), (Deposit::Copper, COPPER_COIN, COPPER_COIN_FUEL)] {
@@ -1188,7 +1206,7 @@ mod tests {
     /// each. There is nothing in the ground but what a test puts there, and iron is
     /// as good as it ever gets (see `steel`).
     fn world() -> (World, Vec<SimId>, Vec<SimId>) {
-        let cfg = Config { grid: 8, founding_tribes: 2, starting_population: 24, steel: false, levant: false, ..Config::default() };
+        let cfg = Config { grid: 8, founding_tribes: 2, starting_population: 24, steel: false, levant: false, emergent_money: false, ..Config::default() };
         let mut w = World::new(cfg, 42);
         let mut terrain = vec![Terrain::Plains; 64];
         terrain[WOODS] = Terrain::Forest;

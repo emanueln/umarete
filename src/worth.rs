@@ -25,6 +25,7 @@ use crate::food;
 use crate::guilds;
 use crate::market;
 use crate::maths::Maths;
+use crate::money;
 use crate::pits;
 use crate::pricefix;
 use crate::sim::{Sim, SimId};
@@ -51,9 +52,10 @@ const HALVES: u32 = 24;
 /// What came of it, over a run. By how much those who were paid had in store: next to nothing, enough, and more than six months.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tally {
-    /// Months of food and coin that people took for what they sold.
+    /// Months of food and coin that people took for what they sold, and other things by what they counted for in coin.
     pub food: [f64; 3],
     pub coin: [f64; 3],
+    pub other: [f64; 3],
     /// Deals that came to nothing because the seller had food enough.
     pub turned_down: u32,
     /// The most and the least that anything went for next to the usual, and what it was.
@@ -114,7 +116,7 @@ fn known(world: &World) -> std::cell::RefMut<'_, Known> {
 }
 
 /// The tribe that someone lives in, whoever's month it is.
-fn home(world: &World, id: SimId) -> &Tribe {
+pub(crate) fn home(world: &World, id: SimId) -> &Tribe {
     let tribe = world.sim(id).tribe;
     if tribe == world.tribe.id { &world.tribe } else { world.tribe_index(tribe).map_or(&world.tribe, |t| &world.tribes[t]) }
 }
@@ -210,6 +212,12 @@ fn look_up(world: &World, keeper: SimId) {
     }
 }
 
+/// Months of food that go bad in a month in the store and the bins that someone keeps.
+pub(crate) fn rots(world: &World, id: SimId) -> f32 {
+    let (s, [store, grain]) = (world.sim(id), lost(world, id));
+    store * s.store.max(0.0) + grain * s.grain.max(0.0)
+}
+
 /// How many grown people live off the same store as someone, as far as what they eat goes.
 pub(crate) fn mouths(world: &World, id: SimId) -> f32 {
     let keeper = trade::keeper(world, id);
@@ -235,6 +243,15 @@ impl Table {
     /// Months the food lasts, less than none for those who have gone without.
     pub(crate) fn months(&self) -> f32 {
         self.has / self.need
+    }
+
+    /// What they eat in a month, and what whoever keeps the store could part with.
+    pub(crate) fn need(&self) -> f32 {
+        self.need
+    }
+
+    pub(crate) fn own(&self) -> f32 {
+        self.own
     }
 
     /// What a further month of food is worth, next to what one usually is.
@@ -432,9 +449,14 @@ pub(crate) fn wants_food(world: &World, table: &Table, id: SimId) -> bool {
 /// for now, or a month of it is worth no more to them than it costs, then coin, and for what is left as much food as makes up for it. Nothing if there isn't
 /// that much of it, or no amount would do.
 pub(crate) fn split(seller: &Table, value: f32, most: f32, purse: f32, grain: f32, coin: f32) -> Option<(f32, f32)> {
+    split_by(seller, value, most, grain, coin, |rest| rest.min(purse))
+}
+
+/// The same where what there is besides food depends on how much is left to pay (see `money`).
+pub(crate) fn split_by(seller: &Table, value: f32, most: f32, grain: f32, coin: f32, others: impl FnOnce(f32) -> f32) -> Option<(f32, f32)> {
     let first = seller.buys(over_coin(grain * coin)).min(value / grain).min(most).max(0.0);
     let rest = (value - first * grain).max(0.0);
-    let paid = rest.min(purse).max(0.0);
+    let paid = others(rest).max(0.0);
     let left = rest - paid;
     if left <= 1e-4 * value {
         return Some((first, paid));
@@ -447,6 +469,9 @@ pub(crate) fn split(seller: &Table, value: f32, most: f32, purse: f32, grain: f3
 /// `seller` is the table that food would come to.
 pub(crate) fn terms(world: &World, table: &Table, seller: SimId, buyer: SimId, value: f32, most: f32) -> Option<(f32, f32)> {
     let (grain, coin) = going(world, seller);
+    if money::on(world) {
+        return split_by(table, value / coin, most, grain / coin, coin, |rest| money::could_pay(world, buyer, seller, rest * coin) / coin);
+    }
     let takes = guilds::on(world) && (guilds::reckons_in_coin(world, buyer) || guilds::reckons_in_coin(world, seller));
     split(table, value / coin, most, if takes { world.sim(buyer).coin } else { 0.0 }, grain / coin, coin)
 }
@@ -496,7 +521,13 @@ pub(crate) fn owes(world: &World, from: SimId, to: SimId, sum: f32, most: f32) -
     }
     let (grain, each) = going(world, to);
     let takes = guilds::on(world) && (guilds::reckons_in_coin(world, from) || guilds::reckons_in_coin(world, to));
-    let coin = if takes { world.sim(from).coin.min(sum / each) } else { 0.0 };
+    let coin = if money::on(world) {
+        money::could_pay(world, from, to, sum) / each
+    } else if takes {
+        world.sim(from).coin.min(sum / each)
+    } else {
+        0.0
+    };
     let (food, counts) = fills(&table, sum - coin * each, most, grain, house(world, from).further());
     (food, coin, counts + coin * each)
 }
@@ -607,18 +638,25 @@ pub(crate) fn turn(world: &mut World) {
 }
 
 /// Someone is about to be paid so much food and coin for what they sold.
-pub(crate) fn note(world: &mut World, seller: SimId, food: f32, coin: f32) {
-    if on(world) && food + coin > 0.0 {
+pub(crate) fn note(world: &mut World, seller: SimId, food: f32, coin: f32, other: f32) {
+    if on(world) && food + coin + other > 0.0 {
         let before = table(world, seller);
-        paid(world, &before, food, coin);
+        paid_in(world, &before, [food, coin, other]);
     }
 }
 
 /// Someone whose table was like this was paid so much food and coin for what they sold.
+/// As they just came to terms, some of the coin may be other things that count for as much (see `money`).
 pub(crate) fn paid(world: &mut World, before: &Table, food: f32, coin: f32) {
+    let coins = money::to_be_coin(world, coin);
+    paid_in(world, before, [food, coins, coin - coins]);
+}
+
+fn paid_in(world: &mut World, before: &Table, [food, coin, other]: [f32; 3]) {
     let (k, t) = (class(before), &mut world.stats.worth);
     t.food[k] += food as f64;
     t.coin[k] += coin as f64;
+    t.other[k] += other as f64;
 }
 
 fn class(table: &Table) -> usize {
@@ -671,7 +709,7 @@ pub(crate) fn line(worlds: &[World]) -> Option<String> {
     }
     let sum = |f: &dyn Fn(&Tally) -> f64| all.iter().map(|w| f(&w.stats.worth)).sum::<f64>();
     let share = |k: usize| {
-        let (food, coin) = (sum(&|t| t.food[k]), sum(&|t| t.coin[k]));
+        let (food, coin) = (sum(&|t| t.food[k]), sum(&|t| t.coin[k] + t.other[k]));
         if food + coin <= 0.0 { "nothing".to_string() } else { format!("{:.0}% of {:.0} in food", 100.0 * food / (food + coin), food + coin) }
     };
     let told = |x: Option<(f32, usize)>| x.map_or("nothing".to_string(), |(r, k)| format!("{} at {r:.2}", market::name(k)));

@@ -21,6 +21,7 @@ use crate::guilds;
 use crate::land::Terrain;
 use crate::marriage;
 use crate::mining::{self, NO_ORE, Ores};
+use crate::money;
 use crate::sim::{Sim, SimId};
 use crate::specialists;
 use crate::steel;
@@ -240,13 +241,16 @@ pub fn smith_stage(world: &mut World) {
                 break;
             }
             let s = world.sim(id);
-            let makes = |&a: &Artifact| free(world, id) && wanted(world, s, a) && mining::can_forge(world, None, camp, &[a]);
+            let makes = |&a: &Artifact| free(world, id) && wanted(world, s, a) && (mining::can_forge(world, None, camp, &[a]) || a == Artifact::CopperTools && mining::could_forge_with(world, camp, a, money::brings_copper(world, id)));
             let Some(artifact) = can.iter().copied().find(makes) else { continue };
             let food = artifact.food_cost(world);
             let pays = |&p: &SimId| free(world, p) && world.sim(p).store >= food && specialists::serves(world, smith, p);
             let Some(payer) = [Some(id), s.patron, s.retainer_of].into_iter().flatten().find(pays) else { continue };
             world.sim_mut(payer).store -= food;
             guilds::dues(world, smith, food);
+            if !mining::can_forge(world, None, camp, &[artifact]) {
+                money::puts_in_copper(world, id, mining::for_a_tool(world));
+            }
             mining::smelt(world, None, camp, artifact);
             let s = world.sim_mut(smith);
             (s.jobs, s.made) = (s.jobs + 1, s.made.saturating_add(1));

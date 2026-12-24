@@ -1,6 +1,7 @@
 //! Individual sims. All ages are in months.
 
 use crate::maths::Maths;
+use crate::money;
 use crate::diet;
 use crate::farm::Field;
 use crate::physique;
@@ -178,6 +179,8 @@ pub struct Sim {
     /// Coins of their own, worth so many months of food. They don't go off, and
     /// nobody can eat them (see `guilds`).
     pub coin: f32,
+    /// What else they were paid in, and what they expect others to take (see `money`).
+    pub purse: money::Purse,
     /// Food borrowed from the network store and not yet repaid.
     pub debt: f32,
     /// How far the network trusts this sim to repay (0..1).
@@ -547,6 +550,7 @@ mod tests {
             prestige: 0.0,
             store: 0.0,
             coin: 0.0,
+            purse: Default::default(),
             debt: 0.0,
             credit: 0.5,
             infamy: 0.0,
@@ -699,6 +703,7 @@ mod tests {
                     prestige: 0.0,
                 store: 0.0,
                 coin: 0.0,
+                purse: Default::default(),
                 debt: 0.0,
                 credit: 0.5,
                 infamy: 0.0,

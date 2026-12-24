@@ -382,12 +382,12 @@ pub(crate) fn bread(world: &mut World) {
                 for payer in std::iter::once(id).chain(parents.into_iter().flatten()) {
                     let p = world.sim(payer);
                     let wants = world.sim(id).starvation;
-                    if payer == seller || !p.alive || p.tribe != tribe_id || p.coin <= 0.0 || wants <= 0.0 {
+                    if payer == seller || !p.alive || p.tribe != tribe_id || guilds::purse_or_coin(world, payer) <= 0.0 || wants <= 0.0 {
                         continue;
                     }
                     let price = coin::price(world, seller);
                     let spare = world.sim(seller).store - coin::NOT_FOR_SALE * food::need(world, seller);
-                    let bought = wants.min(p.coin / price).min(spare).max(0.0);
+                    let bought = wants.min(guilds::purse_or_coin(world, payer) / price).min(spare).max(0.0);
                     let paid = guilds::settle(world, payer, seller, bought * price) / price;
                     world.sim_mut(seller).store -= paid;
                     world.sim_mut(id).starvation -= paid;
@@ -438,14 +438,14 @@ pub(crate) fn bread(world: &mut World) {
             for payer in std::iter::once(id).chain(parents.into_iter().flatten()) {
                 let p = world.sim(payer);
                 let mut wants = world.sim(id).starvation;
-                if !p.alive || p.tribe != tribe_id || p.coin <= 0.0 || wants <= 0.0 {
+                if !p.alive || p.tribe != tribe_id || guilds::purse_or_coin(world, payer) <= 0.0 || wants <= 0.0 {
                     continue;
                 }
                 had_coin = true;
                 // 1. Legal bread from the private stall.
                 if let Some(sel) = priv_seller.filter(|&sel| sel != payer && legal_pool > 0.0) {
                     let can = (world.sim(sel).store - coin::NOT_FOR_SALE * food::need(world, sel)).max(0.0).min(legal_pool);
-                    let bought = wants.min(world.sim(payer).coin / legal_price).min(can).max(0.0);
+                    let bought = wants.min(guilds::purse_or_coin(world, payer) / legal_price).min(can).max(0.0);
                     if bought > 0.0 {
                         let paid = guilds::settle(world, payer, sel, bought * legal_price) / legal_price;
                         world.sim_mut(sel).store -= paid;
@@ -460,7 +460,7 @@ pub(crate) fn bread(world: &mut World) {
                 // 2. Legal bread from the chief's own granary, if the chief is here.
                 if let Some(c) = chief_here.filter(|&c| c != payer && chief_pool > 0.0 && wants > 0.01) {
                     let can = (world.sim(c).store - coin::NOT_FOR_SALE * food::need(world, c)).max(0.0).min(chief_pool);
-                    let bought = wants.min(world.sim(payer).coin / legal_price).min(can).max(0.0);
+                    let bought = wants.min(guilds::purse_or_coin(world, payer) / legal_price).min(can).max(0.0);
                     if bought > 0.0 {
                         let paid = guilds::settle(world, payer, c, bought * legal_price) / legal_price;
                         world.sim_mut(c).store -= paid;
@@ -474,11 +474,11 @@ pub(crate) fn bread(world: &mut World) {
                     }
                 }
                 // 3. Legal stalls are empty; private seller may deal from held-back stock on the sly.
-                if binds && wants > 0.05 && world.sim(payer).coin > 0.0
+                if binds && wants > 0.05 && guilds::purse_or_coin(world, payer) > 0.0
                     && let Some(sel) = priv_seller.filter(|&sel| sel != payer && held_pool > 0.05)
                 {
                     let can = (world.sim(sel).store - coin::NOT_FOR_SALE * food::need(world, sel)).max(0.0).min(held_pool);
-                    let bought = wants.min(world.sim(payer).coin / sly_p).min(can).max(0.0);
+                    let bought = wants.min(guilds::purse_or_coin(world, payer) / sly_p).min(can).max(0.0);
                     if bought > 0.02 && dares_sly(world, sel, harsh, cap_price, sly_p, catch) {
                         if world.pricefix_rng.gen_bool(catch as f64) {
                             if let Some(c) = chief {

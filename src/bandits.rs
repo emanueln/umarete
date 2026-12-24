@@ -24,6 +24,7 @@ use crate::herds;
 use crate::intertribal;
 use crate::land::{NO_OWNER, TRACK, Terrain};
 use crate::marriage;
+use crate::money;
 use crate::outcasts;
 use crate::politics;
 use crate::sim::{DeathCause, SimId, ages};
@@ -407,18 +408,20 @@ pub(crate) fn waylay(world: &mut World, path: &[usize], (sender, receiver): (u32
         let safe = h.safe_tribes.iter().any(|&(id, until)| id == sender && world.month < until);
         let safe = safe || carried.house.is_some_and(|g| h.safe_houses.iter().any(|&(id, until)| id == g && world.month < until));
         let (load, coin) = (carried.food * met.kept, carried.coin * met.coin_kept);
+        let kind = money::cart(world);
         let tempting = 1.0 + CHEST * (coin / RICH_CHEST).min(1.0) as f64;
-        if safe || shelter_tribe(world, t) == Some(sender) || load + carried.goods + coin < WORTH || !world.trade_rng.gen_bool(LOOKOUT * eased * tempting) {
+        if safe || shelter_tribe(world, t) == Some(sender) || load + carried.goods + coin + kind < WORTH || !world.trade_rng.gen_bool(LOOKOUT * eased * tempting) {
             continue;
         }
         let travellers: Vec<SimId> = party.iter().copied().filter(|&id| world.sim(id).alive).collect();
         let band = fit(world, t);
         let odds = power(world, &band) / power(world, &travellers).max(1.0);
         let Some(leader) = outcasts::head(world, t).filter(|_| odds >= NERVE) else { continue };
-        if odds >= OVERAWE && (load > 0.0 || coin > 0.0) && gives_in(world, &travellers, odds) {
+        if odds >= OVERAWE && (load > 0.0 || coin > 0.0 || kind > 0.0) && gives_in(world, &travellers, odds) {
             let greed = 1.0 - world.sim(leader).t(Trait::Generosity) / 100.0;
             let share = TOLL + GREEDY * greed;
             toll(world, t, path[at], sender, leader, (load * share, coin * share));
+            money::lift(world, share, leader, false);
             met.looted += load * share;
             met.kept *= 1.0 - share;
             met.coin_kept *= 1.0 - share;
@@ -426,6 +429,8 @@ pub(crate) fn waylay(world: &mut World, path: &[usize], (sender, receiver): (u32
         }
         if let Some(taken) = ambush(world, t, path[at], sender, leader, (&band, &travellers), (load, coin)) {
             met.looted += taken;
+            let head = outcasts::head(world, t).or_else(|| world.tribes[t].members.iter().copied().find(|&m| world.sim(m).alive)).unwrap_or(leader);
+            money::lift(world, LOOT, head, false);
             // Robbed of it all but what they couldn't carry.
             met.kept *= if load > 0.0 { 1.0 - taken / load } else { 1.0 - LOOT };
             // Coin weighs nothing.
@@ -963,7 +968,7 @@ fn chief_responses(world: &mut World) {
             let odds = power(world, &party) / (power(world, &fit(world, b)) * world.land.high_ground(lair) * intertribal::river_line(world, t, Some(lair))).max(1.0);
             // The rich and easygoing would rather pay, and the outmatched have to.
             let price = PASSAGE + PASSAGE_EACH * outcasts::grown(world, b).len() as f32;
-            let purse = world.sim(chief).store + world.sim(chief).grain + guilds::purse(world, chief);
+            let purse = world.sim(chief).store + world.sim(chief).grain + guilds::minted(world, chief);
             let easy = (purse / (EASILY * price)).min(1.0) * (1.0 - world.sim(chief).t(Trait::Ambition) / 100.0);
             let pays = purse >= price && (odds < SURE || world.trade_rng.gen_bool(easy.clamp(0.0, 1.0) as f64));
             if pays {
@@ -981,7 +986,7 @@ fn chief_responses(world: &mut World) {
 /// A chief pays band `b` to let their people pass.
 fn buy_passage(world: &mut World, t: usize, b: usize, chief: SimId, price: f32) {
     let Some(leader) = outcasts::head(world, b) else { return };
-    let coin = price.min(guilds::purse(world, chief));
+    let coin = price.min(guilds::minted(world, chief));
     let food = price - coin;
     let s = world.sim_mut(chief);
     s.coin -= coin;
@@ -1100,6 +1105,7 @@ fn clear(world: &mut World, t: usize, b: usize, chief: SimId, party: &[SimId]) {
         let s = world.sim_mut(m);
         found += std::mem::take(&mut s.store);
         coin += std::mem::take(&mut s.coin);
+        money::take(world, m, 1.0, chief);
     }
     world.sim_mut(chief).coin += coin;
     world.stats.guilds.coin_looted += coin;

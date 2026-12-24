@@ -137,6 +137,7 @@ pub fn print_run(world: &World) {
     print_reputation(std::slice::from_ref(world));
     print_purses(std::slice::from_ref(world));
     print_wares(std::slice::from_ref(world));
+    crate::money::print(std::slice::from_ref(world));
     print_interest(std::slice::from_ref(world));
     print_speculation(std::slice::from_ref(world));
     print_pricefix(std::slice::from_ref(world));
@@ -2570,6 +2571,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_reputation(worlds);
     print_purses(worlds);
     print_wares(worlds);
+    crate::money::print(worlds);
     print_interest(worlds);
     print_speculation(worlds);
     print_pricefix(worlds);
@@ -3463,6 +3465,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if several {
         write!(out, "{}", crate::pantheon::CSV_HEAD)?;
     }
+    let paid = worlds.iter().any(crate::money::on);
+    if paid {
+        write!(out, "{}", crate::money::CSV_HEAD)?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3669,6 +3675,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if several {
                 write!(out, "{}", y.pantheon.csv())?;
+            }
+            if paid {
+                write!(out, "{}", y.money.csv())?;
             }
             writeln!(out)?;
         }

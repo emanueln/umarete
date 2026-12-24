@@ -24,6 +24,7 @@ use crate::guilds::{self, GuildKind};
 use crate::intertribal;
 use crate::life;
 use crate::maths;
+use crate::money;
 use crate::nobility;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::social;
@@ -319,7 +320,8 @@ fn sell(world: &mut World, g: usize, a: usize) {
             continue;
         }
         let (_, coin) = bondage::settle_price(world, buyer, master, price);
-        // What came in coin is the guild's, and whoever holds the food keeps it.
+        // What came in coin is the guild's, and whoever holds the food keeps it, and anything else they took.
+        let coin = money::in_coins(world, coin);
         world.sim_mut(master).coin -= coin;
         world.guilds[g].coffer += coin;
         bondage::pass_to(world, id, a, b, buyer);
