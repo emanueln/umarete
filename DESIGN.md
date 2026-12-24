@@ -2020,6 +2020,27 @@ seed (0.85), grain in store and cleared fields. The camp is settled on the
 tribe's most fertile parcel. The fields match the local season: a crop already
 growing if it has been sown, otherwise bare ground with the seed to sow it.
 
+`--start-age AGE` (`neolithic`, `copper`, `bronze` or `iron`; `stone` is the usual) lets those with
+fields or herds arrive from a later age (`arrivals.rs`). They know all that the ages before have to
+offer where they settle, and what their own is known by, but nothing else of it: a people from the
+Iron Age has yet to think of coins. The learned crafts have a few masters each, who also know what
+their craft builds on, and everything else everybody knows. They bring tools for all and arms for one
+in three, in their age's metal, warm clothes and some animals. Unless `--population` says otherwise,
+20, 40, 60 or 80 of them come. Houses, towns, roads, kings and debts are left to grow. If
+`--farming-tribes` doesn't say how many farm, all without herds do, and if it does, the rest are
+foragers of the Stone Age. It draws nothing at random, and from the Stone Age the world is as before.
+
+Two small worlds of 150 years for each (`--grid 6 --across 32 --capacity 75 --tribes 2 --tech-pace 2`, seeds 1 and 2):
+
+| from | people at first | after 50 years | after 150 | peoples by age at the end |
+|---|--:|--:|--:|---|
+| Neolithic | 40 | 237, 220 | 463, 677 | 12 Neolithic, 1 Stone Age |
+| Copper Age | 80 | 681, 253 | 1,299, 670 | 11 Copper Age, 1 Neolithic |
+| Bronze Age | 120 | 1,012, 545 | 2,306, 2,278 | 9 Bronze Age, 3 Iron Age (from year 83) |
+| Iron Age | 160 | 2,209, 1,953 | 4,559, 1,892 | 10 Iron Age, 2 Neolithic |
+
+A small people that splits off without a smith falls back an age or more until it learns again.
+
 Two measures track who wins. A founding tribe's **line** is the share of the
 living in tribes that descend from it. Its **ancestry** is its share of everyone's
 forebears: every sim carries the average of their parents' ancestry. The two come
@@ -5087,6 +5108,16 @@ After year 50 the largest people held 31% of the land at the median. Someone hel
 
 `--no-realms` turns this off. Rolls are on `World::realms_rng`. In the yearly CSV, `largest_realm_land` and `largest_realm_people` measure the **same** people, first by parcels then by population, against all dry land and everybody alive and born. `pieces_per_realm` counts pieces joined on foot among peoples with land. `provinces` counts those still distinct and `province_revolts` counts risings to date.
 
+### Crowns
+
+**A king has more to rule with** than a chief (`crowns.rs`): 1.6 times what the age gives (see Seats of power), so word carries further and more far places can be minded. Councils, merchants and leagues have 0.85 times as much. A king is also 1.4 times as likely to go for a neighbour's land. The size of a people speaks for a kingship, by up to 0.3 at 320 grown people, and as far as 0.15 against it under 80.
+
+**Most of a people don't leave.** When more than half of the grown people would go, over a quarrel, a new chief or a foreign one, they stay and their leader takes the seat at the start of the next month. The last ruler goes off with those who still stand by them, if there are eight or more, or else lives on among the rest. A kingdom stays one, under a new family.
+
+Two usual-size worlds of 400 years (seeds 5 and 17), from year 100. In seed 17, kings went from 29% of all realm-years to 38%, and their land from 8.9 parcels on average to 21.3 (878 people), against 5.6 for a chief; before, a chief had 4.5. Splits where most people left went from 14 of 62 to 1 of 52. In seed 5 there were few kings (4% of realm-years, 7.6 parcels, against 3.0 for a chief) and priests had 42%. Over both, the largest realm had a third of the island or more in 47% of years, and 70% or more in 20%, for 111 years at the longest. Nearly all of it was held for 38 years at the longest.
+
+`--no-crowns` turns this off. It draws nothing at random. The report has a line `Crowns:`.
+
 ### Tolls and smuggling
 
 Where a track or road crosses the land of a chiefdom, its chief asks a **toll** of
@@ -6774,10 +6805,18 @@ places in a list are drawn as 64-bit numbers, because `usize` is 32 bits wide in
 browser. Clippy refuses the usual functions. Both sides show a fingerprint of the
 world to compare. The toolbar offers **Foragers**, **Half farming**, **All
 farming**, **Half herding**, **All herding** and **Farmers and herders** as founding
-tribes (`--farming-tribes` and `--pastoral-tribes`); all other settings are the usual ones. It starts on
+tribes (`--farming-tribes` and `--pastoral-tribes`), and the age they come from (`--start-age`); all other settings are the usual ones. It starts on
 Foragers, so World 7 still matches `--seed 7`.
 
 In Chromium it runs about 30% slower than on the command line.
+
+## People by work and standing
+
+`demography` counts the living, born people and nothing else: it draws no random numbers and changes no state, so it needs no switch and worlds run as before. It is told at the end of the report, in seven columns at the end of each CSV row and in a fold of the live view. The report and the CSV tell of it only where there is rank or bondage (`hierarchy` or `bondage`).
+
+Everyone has one standing, the first that fits: slave, bound (indentured, held for a fine, or a captive not yet free), noble (of a living noble house), commoner. Children are counted by standing only. Every grown person has one kind of work, the first of: ruler, governor, priest, scribe, smith, fighter, in a warband, merchant (merchant house or slavers' guild), craftsperson (craft guild), innkeeper (keeps an open tavern), miner (went down this month), house servant (kept or hired), gang (in a crew, or of an outcast band), herder (their household's way of life is herding), farmer (they or a spouse have fields, or for the bound who are put to work, their holder's household has), forager (the rest). So a ruler who also farms is a ruler, and a farming warrior sworn to a band counts with the warbands. A grown child without fields of their own counts as a forager even if they live in a farming household.
+
+The CSV adds `slaves_share`, `bound_share`, `nobles_share`, `commoners_share` (of everyone living) and `foragers`, `craftspeople`, `traders` (grown people). Farmers, fighters, priests, scribes and smiths had columns already, counted their own way: `farmers` there is the share of adults working fields, and `fighters` counts only those who live by fighting.
 
 ## Performance
 

@@ -291,7 +291,7 @@ pub(crate) fn leanings(world: &World) -> [f32; 6] {
     let chief = t.chief.filter(|&c| world.sim(c).alive);
     let (nobles, houses, priests, camps) = (nobles(world).len(), houses(world).len(), priests(world).len(), elders(world).len());
     let line = t.state.line.min(3) as f32;
-    let kingship = 0.2 + 0.45 * rank + 0.12 * line - 0.04 * few(nobles, 3) + custom(ElectionMethod::Hereditary) + crate::peerage::one_hand(world);
+    let kingship = 0.2 + 0.45 * rank + 0.12 * line - 0.04 * few(nobles, 3) + custom(ElectionMethod::Hereditary) + crate::peerage::one_hand(world) + crate::crowns::need(world, grown(world));
     let council = if nobles < 2 { 0.0 } else { 0.1 + 0.45 * rank + 0.09 * few(nobles, 4) - 0.05 * line + custom(ElectionMethod::Elder) + publicworks::meet(world, t.id) };
     let rich = chief.is_some_and(|c| guilds::patrician(world, c));
     let merchants = if houses == 0 { 0.0 } else { 0.52 + 0.13 * few(houses, 3) + if rich { 0.25 } else { 0.0 } - 0.15 * rank + publicworks::meet(world, t.id) };

@@ -138,6 +138,9 @@ pub struct Config {
     pub farming_tribes: u32,
     /// How many arrive with herds instead (see `nomads::start_herding`). Needs nomads.
     pub pastoral_tribes: u32,
+    /// The age that those with fields or herds arrive from (see `arrivals`). From the Stone
+    /// Age they have only what those two say.
+    pub start_era: crate::eras::Era,
     /// Whether wild food shrinks with use (see `wild`).
     pub depletion: bool,
     /// Whether tribes camp on one parcel and walk from it (see `camp`).
@@ -299,6 +302,9 @@ pub struct Config {
     /// Only those near the head of a noble house stay noble, and houses hold land of
     /// the ruler (see `peerage`).
     pub great_houses: bool,
+    /// A king has more to rule with than a chief, and when most of a people are against
+    /// its ruler it is the ruler who goes (see `crowns`).
+    pub crowns: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
     /// south, and people are made for one or the other (see `climate`).
     pub climate: bool,
@@ -439,6 +445,8 @@ pub struct Tribe {
     pub guard: f32,
     /// Camp heads who have set aside enough of the chief's word to leave.
     pub breakaway: Vec<SimId>,
+    /// Someone who had most of the tribe behind them this month, and how many (see `crowns`).
+    pub risen: Option<(SimId, u32)>,
     /// The camp whose walking times apply to what is being worked out now.
     pub camp: usize,
     /// What an hour of work has brought in lately from each wild source.
@@ -575,6 +583,7 @@ impl Config {
             farming: true,
             farming_tribes: 0,
             pastoral_tribes: 0,
+            start_era: crate::eras::Era::Stone,
             depletion: false,
             camps: false,
             restraint: false,
@@ -634,6 +643,7 @@ impl Config {
             pantheons: false,
             settled_trades: false,
             great_houses: false,
+            crowns: false,
             climate: false,
             physique: false,
             dietary_genes: false,
@@ -701,7 +711,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, great_houses: false, settled_trades: false, realms: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, great_houses: false, settled_trades: false, realms: false, ..self }
     }
 }
 
@@ -724,6 +734,7 @@ impl Default for Config {
             farming: true,
             farming_tribes: 0,
             pastoral_tribes: 0,
+            start_era: crate::eras::Era::Stone,
             depletion: true,
             camps: true,
             restraint: true,
@@ -783,6 +794,7 @@ impl Default for Config {
             pantheons: true,
             settled_trades: true,
             great_houses: true,
+            crowns: true,
             climate: true,
             physique: true,
             dietary_genes: true,
@@ -841,6 +853,7 @@ impl Tribe {
             territory: 0.0,
             guard: 0.0,
             breakaway: Vec::new(),
+            risen: None,
             camp: camp::NO_CAMP,
             returns: [1.0; wild::SOURCES],
             election,
@@ -930,6 +943,8 @@ pub struct YearSnapshot {
     pub grain_riots: u32,
     /// Domestic staff (see `servants`).
     pub domestic: servants::Counts,
+    /// People by work and standing (see `demography`).
+    pub demography: crate::demography::Yearly,
     pub tribes: usize,
     pub food_store: f32,
     /// Policy of the largest tribe.
@@ -1493,6 +1508,7 @@ pub struct Stats {
     pub luxury: luxury::Tally,
     pub statecraft: statecraft::Tally,
     pub realms: crate::realms::Tally,
+    pub crowns: crate::crowns::Tally,
     pub companies: companies::Tally,
     pub piracy: piracy::Tally,
     pub sieges: sieges::Tally,
@@ -2380,6 +2396,14 @@ impl World {
             let sowing = if world.cfg.farming { world.cfg.farming_tribes as usize } else { 0 };
             for t in (sowing..world.tribes.len()).take(world.cfg.pastoral_tribes as usize) {
                 nomads::start_herding(&mut world, t);
+            }
+        }
+        if crate::arrivals::on(&world.cfg) {
+            for t in 0..world.tribes.len() {
+                let fields = world.cfg.farming && t < world.cfg.farming_tribes as usize;
+                if fields || world.tribes[t].nomads {
+                    crate::arrivals::arrive(&mut world, t);
+                }
             }
         }
         world
@@ -3579,7 +3603,9 @@ impl World {
         let (metal_held, armed) = steel::held(self);
         let tools_held = tools::count(self.population());
         let tooled = if tools::on(self) { tools::equipped(self) } else { [0.0; 2] };
+        let demography = crate::demography::yearly(self);
         self.stats.yearly.push(YearSnapshot {
+            demography,
             metal_forged: self.stats.mining.weapons(),
             metal_held,
             armed,

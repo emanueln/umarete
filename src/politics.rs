@@ -150,6 +150,7 @@ const PATRON_PRESTIGE_CAP: usize = 6;
 
 pub fn politics_stage(world: &mut World) {
     specialists::update_chiefdom(world);
+    crate::crowns::risings(world);
     statecraft::tribe_month(world);
     let factions = Factions::build(world);
     world.tribe.cohesion = social::cohesion(world, &factions);

@@ -78,6 +78,11 @@ cargo run --release -- --tribes 1 --grid 8 --capacity 300 --years 500
 cargo run --release -- --farming-tribes 2
 cargo run --release -- --farming-tribes 4
 
+# Begin in a later age: neolithic, copper, bronze or iron. All farm, unless --farming-tribes
+# says how many do, and the rest are foragers of the Stone Age
+cargo run --release -- --start-age bronze
+cargo run --release -- --start-age iron --farming-tribes 2
+
 # Two founding tribes that farm and two that arrive with their herds
 cargo run --release -- --farming-tribes 2 --pastoral-tribes 2
 
@@ -303,6 +308,10 @@ cargo run --release -- --no-settled-trades
 # Every descendant of a noble house stays noble for ever, there is room for a house to every 18 grown-ups,
 # and houses hold no land of the ruler (it needs hierarchy)
 cargo run --release -- --no-great-houses
+
+# A king has no more to rule with than a chief, and even most of a people would sooner walk out than
+# turn their ruler out
+cargo run --release -- --no-crowns
 
 # No priests who come over the sea with the god of their land and stay to preach it (they need the world beyond the sea, belief and many gods)
 cargo run --release -- --no-foreign-priests

@@ -560,6 +560,13 @@ fn rise(world: &mut World, captain: SimId, chief: SimId, going: &[SimId]) -> boo
     let mark = world.chronicle.len();
     let won = politics::contest(world, &f, boss, i).won;
     if won {
+        if crate::crowns::sooner_stay(world, &f, &[i]) {
+            let text = format!("{} led {what}, and won", person(captain));
+            world.chronicle_battle(mark, ChronicleKind::War, 3, parent, text, None);
+            world.stats.tongues.uprisings_won += 1;
+            f.release(world);
+            return true;
+        }
         let new = world.next_tribe_id;
         let text = format!("{} led {what} and founded the {}", person(captain), people(new));
         world.chronicle_battle(mark, ChronicleKind::War, 3, new, text, None);

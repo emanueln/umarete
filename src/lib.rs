@@ -6,6 +6,7 @@
 
 pub mod affairs;
 pub mod ancestors;
+pub mod arrivals;
 pub mod bandits;
 pub mod arms;
 pub mod avengers;
@@ -29,8 +30,10 @@ pub mod copper;
 pub mod crews;
 pub mod crime;
 pub mod crops;
+pub mod crowns;
 pub mod culture;
 pub mod density;
+pub mod demography;
 pub mod diet;
 pub mod digestion;
 pub mod disasters;

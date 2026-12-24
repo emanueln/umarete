@@ -694,6 +694,7 @@ pub fn print_run(world: &World) {
             println!("{:<13} {}", t.name, hideout_line(world, t, h));
         }
     }
+    crate::demography::print(world);
 }
 
 /// Where the living camp, by the ground there, and how thick they are on it. The
@@ -2902,6 +2903,9 @@ fn print_crime(world: &World) {
         if crate::peerage::on(world) {
             println!("{}", crate::peerage::line(world));
         }
+        if crate::crowns::on(world) {
+            println!("{}", crate::crowns::line(world));
+        }
     }
     if world.cfg.urbanisation {
         let u = &s.urban;
@@ -3507,6 +3511,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if owned {
         write!(out, "{}", crate::ores::CSV_HEAD)?;
     }
+    let ranks = worlds.iter().any(crate::demography::on);
+    if ranks {
+        write!(out, "{}", crate::demography::CSV_HEAD)?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3733,6 +3741,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if owned {
                 write!(out, "{}", y.ores.csv())?;
+            }
+            if ranks {
+                write!(out, "{}", y.demography.csv())?;
             }
             writeln!(out)?;
         }
