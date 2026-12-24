@@ -269,6 +269,9 @@ pub struct Config {
     pub offmap: bool,
     /// The great of a town have baths, arenas, forums and temples built for everybody (see `publicworks`).
     pub public_works: bool,
+    /// The island is something like Cyprus long ago: its peoples and the realms beyond the sea are those of the
+    /// eastern Mediterranean, by their tongues, names, gods and ways, and there is much copper in its hills (see `levant`).
+    pub levant: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
     /// south, and people are made for one or the other (see `climate`).
     pub climate: bool,
@@ -579,6 +582,7 @@ impl Config {
             risk_capital: false,
             offmap: false,
             public_works: false,
+            levant: false,
             climate: false,
             physique: false,
             dietary_genes: false,
@@ -642,7 +646,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, levant: false, ..self }
     }
 }
 
@@ -717,6 +721,7 @@ impl Default for Config {
             risk_capital: true,
             offmap: true,
             public_works: true,
+            levant: true,
             climate: true,
             physique: true,
             dietary_genes: true,
