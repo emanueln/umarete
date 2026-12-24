@@ -109,6 +109,7 @@ const PANTHEON_STREAM: u64 = 0x5eed_60d5;
 const MISSIONS_STREAM: u64 = 0x5eed_a905;
 const ROLES_STREAM: u64 = 0x5eed_6a11;
 const LIFETIMES_STREAM: u64 = 0x6c69_6665_7469_6d65;
+const MANORS_STREAM: u64 = 0x6d61_6e6f_7273;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -314,6 +315,8 @@ pub struct Config {
     pub tenants: bool,
     /// Whether nobles need the means to live like it, and get the seats (see `gentry`).
     pub gentry: bool,
+    /// Whether a noble is somebody others work for (see `manors`).
+    pub manors: bool,
     /// Whether farmers go to war between harvest and sowing, and are missed at home (see `levies`).
     pub levies: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
@@ -659,6 +662,7 @@ impl Config {
             unfree: false,
             tenants: false,
             gentry: false,
+            manors: false,
             levies: false,
             climate: false,
             physique: false,
@@ -727,7 +731,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, lifetimes: false, unfree: false, tenants: false, gentry: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
     }
 }
 
@@ -815,6 +819,7 @@ impl Default for Config {
             unfree: true,
             tenants: true,
             gentry: true,
+            manors: true,
             levies: true,
             climate: true,
             physique: true,
@@ -1534,6 +1539,7 @@ pub struct Stats {
     pub owned_for_debt: u32,
     pub tenants: crate::tenants::Tally,
     pub levies: crate::levies::Tally,
+    pub manors: crate::manors::Tally,
     pub companies: companies::Tally,
     pub piracy: piracy::Tally,
     pub sieges: sieges::Tally,
@@ -1941,6 +1947,8 @@ pub struct World {
     pub nobility_rng: ChaCha8Rng,
     /// And for which of the small are lost.
     pub lifetimes_rng: ChaCha8Rng,
+    /// And for what rulers give to nobles and take back.
+    pub manors_rng: ChaCha8Rng,
     /// And for who gets metal tools, and when they wear out or are carried off.
     pub tools_rng: ChaCha8Rng,
     /// And for murders, kidnappings, games and what else goes on after dark.
@@ -1984,6 +1992,9 @@ pub struct World {
     pub estates: Vec<writing::Estate>,
     /// Who works whose land (see `tenants`).
     pub leases: Vec<crate::tenants::Lease>,
+    /// Families whose dues belong to a noble, and what households had of others (see `manors`).
+    pub fiefs: Vec<crate::manors::Fief>,
+    pub livings: std::collections::BTreeMap<SimId, crate::manors::Living>,
     /// Farmers who are out with a host, and until when (see `levies`).
     pub levied: std::collections::BTreeMap<SimId, u32>,
     /// Every faith there has been. Faith `n` is at `n - 1`.
@@ -2238,6 +2249,7 @@ impl World {
             horses_rng: ChaCha8Rng::seed_from_u64(seed ^ HORSES_STREAM),
             nobility_rng: ChaCha8Rng::seed_from_u64(seed ^ NOBILITY_STREAM),
             lifetimes_rng: ChaCha8Rng::seed_from_u64(seed ^ LIFETIMES_STREAM),
+            manors_rng: ChaCha8Rng::seed_from_u64(seed ^ MANORS_STREAM),
             tools_rng: ChaCha8Rng::seed_from_u64(seed ^ TOOLS_STREAM),
             vice_rng: ChaCha8Rng::seed_from_u64(seed ^ VICE_STREAM),
             hostages: Vec::new(),
@@ -2268,6 +2280,8 @@ impl World {
             estates: Vec::new(),
             leases: Vec::new(),
             levied: Default::default(),
+            fiefs: Vec::new(),
+            livings: Default::default(),
             faiths: Vec::new(),
             holy_wrath: Default::default(),
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
@@ -3183,6 +3197,7 @@ impl World {
         guilds::upkeep(self);
         bondage::upkeep(self);
         crate::tenants::upkeep(self);
+        crate::manors::upkeep(self);
         servants::upkeep(self);
         nobility::upkeep(self);
         court::upkeep(self);

@@ -148,7 +148,7 @@ fn census<'a>(world: &World, tribes: impl Iterator<Item = &'a Tribe>) -> Census 
                 Work::Gang
             } else if s.way == HERDING {
                 Work::Herder
-            } else if !rents.is_empty() && lives_off_rents(world, s, &rents) {
+            } else if (!rents.is_empty() || crate::manors::on(world)) && s.bond.is_none() && lives_off_rents(world, s, &rents) {
                 Work::Landlord
             } else if farms(world, s) {
                 // Most who fight, make things or steal do so when the fields can spare them.
@@ -199,6 +199,9 @@ fn guild_work(world: &World, s: &Sim) -> Option<Work> {
 
 /// Whether a household's rents come to more than what it can bring in from its own fields.
 fn lives_off_rents(world: &World, s: &Sim, rents: &BTreeMap<SimId, u32>) -> bool {
+    if crate::manors::on(world) {
+        return crate::manors::fed(world, s.id);
+    }
     let of = |f: &dyn Fn(SimId) -> u32| f(s.id) + marriage::spouses(s).into_iter().map(f).sum::<u32>();
     let due = of(&|x| rents.get(&x).copied().unwrap_or(0)) as f32 * crate::tenants::SHARE;
     due > 0.0 && due >= of(&|x| world.sim(x).fields.iter().map(|f| f.plots).sum()) as f32

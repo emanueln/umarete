@@ -65,6 +65,7 @@ pub mod levies;
 pub mod life;
 pub mod lifetimes;
 pub mod live;
+pub mod manors;
 pub mod marriage;
 pub mod luxury;
 pub mod maths;

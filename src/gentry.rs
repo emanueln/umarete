@@ -41,7 +41,7 @@ pub(crate) fn on(world: &World) -> bool {
 
 /// Whether the active tribe has rulers people look up to: not where all are equal, nor among
 /// those who live by huts and hunting.
-fn looks_up(world: &World) -> bool {
+pub(crate) fn looks_up(world: &World) -> bool {
     world.tribe.chiefdom && world.tribe.era >= Era::Copper && nobility::equality(world, &world.tribe) <= 0.0
 }
 
@@ -103,8 +103,9 @@ pub(crate) fn sink(world: &mut World, h: usize) {
         members.iter().zip(&fine).any(|(&k, &f)| f && (k == m || s.partner == Some(k) || s.mother == Some(k) || s.father == Some(k) || world.sim(k).father == Some(m) || world.sim(k).mother == Some(m)))
     };
     let poor: Vec<SimId> = members.iter().copied().filter(|&m| world.sim(m).is_adult() && !kept(world, m)).collect();
+    let (poor, sinks) = if crate::manors::on(world) { (crate::manors::unprovided(world, h), crate::manors::SINKS) } else { (poor, SINKS) };
     for m in poor {
-        if !world.nobility_rng.gen_bool(SINKS) {
+        if !world.nobility_rng.gen_bool(sinks) {
             continue;
         }
         // Their young go with them, unless the other parent is still of the house.

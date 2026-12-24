@@ -325,6 +325,9 @@ cargo run --release -- --no-tenants
 # A noble name costs nothing to keep up, and commoners rule and govern as readily as nobles (it needs hierarchy)
 cargo run --release -- --no-gentry
 
+# Nobles needn't have anybody work for them, and rulers give them no dues (it needs gentry)
+cargo run --release -- --no-manors
+
 # Farmers go to war at any time of year, and nobody misses them at home
 cargo run --release -- --no-levies
 

@@ -949,6 +949,10 @@ fn wanted_with(world: &World, adults: &[SimId], offered: Option<(usize, f32)>) -
     let extra = bondage::SURPLUS_PLOTS * workers.len() as f32;
     let most = (hands * MAX_FIELD_TIME / plot_labour(world, adults)).floor();
     // Whoever lives off rents leaves that much of the ploughing alone.
+    let paid = crate::manors::counts_on(world, adults[0]);
+    if paid > 0.0 {
+        return (SAFETY * disasters::sows(world) * (need - paid).max(0.0) / each + extra).ceil().clamp(0.0, most) as u32;
+    }
     let spared = crate::tenants::spared(world, adults[0]);
     if spared > 0.0 {
         return (SAFETY * disasters::sows(world) * need / each + extra - spared).ceil().clamp(0.0, most) as u32;
@@ -1244,6 +1248,7 @@ fn work(world: &mut World, adults: &[SimId]) {
         crops::reaped(world, head, before, kinds, seeds);
         crate::roles::reaped(world, head);
         crate::tenants::reaped(world, head, crop);
+        crate::manors::reaped(world, head, crop, done / (done + time * hands).max(0.01));
         world.stats.crops += crop as f64;
         world.stats.manured += dunged as f64;
         world.stats.tools.grain += helped;
@@ -1372,6 +1377,7 @@ pub fn inherit(world: &mut World, dead: SimId) {
     if let Some(heir) = heir(world, dead, &staying) {
         world.stats.plots_inherited += fields.iter().map(|f| f.plots).sum::<u32>();
         crate::tenants::inherited(world, dead, heir);
+        crate::manors::inherited(world, dead, heir);
         writing::note_estate(world, dead, heir, &fields);
         take_over(world, heir, fields, grain, world.sim(dead).seed);
         pits::pass_on(world, dead, heir);
