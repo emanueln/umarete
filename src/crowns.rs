@@ -14,6 +14,7 @@
 use crate::social::{self, Factions};
 use crate::statecraft::Regime;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
+use crate::guards;
 use crate::politics;
 
 /// What each kind of ruler has to rule with, next to what the age gives.
@@ -99,6 +100,9 @@ pub(crate) fn risings(world: &mut World) {
     }
     f.release(world);
     world.stats.crowns.turned_out += 1;
+    if !gone {
+        guards::after_the_fall(world, old, head);
+    }
     world.stats.crowns.went_with += gone as u32;
     let end = if gone { "who left with those who still stood by them" } else { "who had to live among them like anybody else" };
     let text = format!("Most of the {}, {behind} grown people, stood behind {} and would not go on under {}, {end}", people(id), person(head), person(old));

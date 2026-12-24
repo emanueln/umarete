@@ -19,6 +19,7 @@ use crate::combat;
 use crate::crime::{self, Verdict};
 use crate::culture;
 use crate::genes::Trait;
+use crate::guards;
 use crate::life;
 use crate::politics;
 use crate::sim::{DeathCause, SimId};
@@ -215,7 +216,7 @@ pub fn violence_stage(world: &mut World) {
         } else {
             0.0
         };
-        let chance = pull * (1.0 + hunger) * (1.0 - crime::bond(world, id, target)) * (1.0 - fear).max(0.0);
+        let chance = pull * (1.0 + hunger) * (1.0 - crime::bond(world, id, target)) * (1.0 - fear).max(0.0) * guards::dares_openly(world, id, target);
         if !world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
             continue;
         }
@@ -251,7 +252,7 @@ pub fn blood_stage(world: &mut World) {
             let Some(&grudge) = s.grudges.iter().filter(foe).max_by(|a, b| a.weight.total_cmp(&b.weight)) else { continue };
             let target = grudge.against;
             let Some(b) = world.tribes.iter().position(|x| x.members.contains(&target)) else { continue };
-            let chance = urge(world, id, target, grudge.weight * blood(&grudge)) * (1.0 - crime::bond(world, id, target));
+            let chance = urge(world, id, target, grudge.weight * blood(&grudge)) * (1.0 - crime::bond(world, id, target)) * guards::dares_openly(world, id, target);
             if !world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
                 continue;
             }
@@ -376,7 +377,7 @@ pub(crate) fn attack(world: &mut World, id: SimId, target: SimId, grudge: Grudge
     world.sim_mut(id).attacks += 1;
     let current = vengeance.then(|| take_up(world, id, target, grudge));
     let (with, against) = if vengeance { (side(world, id, target, ours), side(world, target, id, theirs)) } else { (vec![], vec![]) };
-    let (own, other) = (backing(world, id, &with), backing(world, target, &against));
+    let (own, other) = (backing(world, id, &with), backing(world, target, &against) + guards::stands(world, target, id));
     let held = combat::duel_with_backing(&world.sims[target as usize], other, &world.sims[id as usize], own, &mut world.rng);
     let (winner, loser, beaten) = if held { (target, id, with) } else { (id, target, against) };
     let killed = world.rng.gen_bool(if vengeance { TO_KILL } else { TO_HURT } * crate::lifetimes::mortal(world));
@@ -428,7 +429,8 @@ pub(crate) fn attack(world: &mut World, id: SimId, target: SimId, grudge: Grudge
 /// what came out.
 pub(crate) fn aftermath(world: &mut World, adults: &[SimId], id: SimId, target: SimId, open: bool, mark: usize) {
     let killed = !world.sim(target).alive;
-    let (blamed, verdict) = crime::answer_for(world, adults, id, target, open);
+    let found = killed && !open && guards::rules(world, target) && guards::finds_out(world, target, id, &[], false);
+    let (blamed, verdict) = crime::answer_for(world, adults, id, target, open || found);
     let Some(blamed) = blamed else {
         world.stats.unsolved += 1;
         if let Some(e) = world.chronicle.get_mut(mark) {

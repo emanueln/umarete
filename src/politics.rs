@@ -10,6 +10,7 @@ use crate::belief;
 use crate::camp;
 use crate::combat;
 use crate::genes::Trait;
+use crate::guards;
 use crate::guilds;
 use crate::missions;
 use crate::nobility;
@@ -151,6 +152,7 @@ const PATRON_PRESTIGE_CAP: usize = 6;
 pub fn politics_stage(world: &mut World) {
     specialists::update_chiefdom(world);
     crate::crowns::risings(world);
+    guards::month(world);
     statecraft::tribe_month(world);
     let factions = Factions::build(world);
     world.tribe.cohesion = social::cohesion(world, &factions);
@@ -275,8 +277,9 @@ pub(crate) fn install_chief(world: &mut World, id: SimId) -> bool {
 
 /// Called whenever a reign ends, by death or by losing a challenge.
 pub fn end_reign(world: &mut World) {
-    if world.tribe.chief.take().is_some() {
+    if let Some(chief) = world.tribe.chief.take() {
         let length = world.month - world.tribe.chief_since;
+        guards::ended(world, chief, length);
         world.stats.reigns.push(length);
         close_reign(world);
     }
@@ -1005,7 +1008,7 @@ fn challenge(world: &mut World, f: &Factions, boss: usize, challenger: usize) ->
         } else {
             world.stats.takeovers_accepted += 1;
         }
-    } else {
+    } else if !(for_seat && guards::on(world) && guards::gives_way(world, boss_id, challenger_id, captains_odds(world, f, challenger, boss))) {
         let result = contest(world, f, boss, challenger);
         if for_seat {
             world.stats.allies_in_challenges += result.allies;
@@ -1029,6 +1032,7 @@ fn challenge(world: &mut World, f: &Factions, boss: usize, challenger: usize) ->
     if for_seat {
         world.stats.successful_challenges += 1;
         take_seat(world, f, challenger);
+        guards::after_the_fall(world, boss_id, challenger_id);
     }
     true
 }

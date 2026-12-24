@@ -25,6 +25,7 @@ use crate::politics;
 use crate::culture;
 use crate::farm;
 use crate::genes::Trait;
+use crate::guards;
 use crate::guilds;
 use crate::herds;
 use crate::kidnap;
@@ -827,7 +828,8 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
     if !matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery | Deed::Land(_)) {
         bosses::avenge(world, offence.victim, accused);
     }
-    let Some(judge) = judge(world, accused, offence.victim) else {
+    // Those a ruler leaves behind judge whoever killed them.
+    let Some(judge) = judge(world, accused, offence.victim).or_else(|| guards::avenger(world, offence.victim, accused)) else {
         world.stats.without_judge += 1;
         if matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery) {
             return Verdict::NoJudge;
@@ -975,6 +977,8 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
     } else {
         0.0
     };
+    let royal = matches!(offence.deed, Deed::Killing | Deed::Attempt) && guards::rules(world, offence.victim);
+    let deed = deed + if royal { guards::severity(world, offence.victim) } else { 0.0 };
     let custom = (world.tribe.customs[culture::HARSHNESS] + deed) * (1.0 - 0.5 * kin) + RECORD_SEVERITY * a.infamy;
     let severity = custom + world.rng.gen_range(-LEEWAY..=LEEWAY) * civic::leeway(world);
     // Nobody is driven out or put to death over a boundary.
@@ -991,6 +995,9 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
     if severity >= BEATING && set_aside(world, judge, accused, severity) {
         return;
     }
+    if royal {
+        guards::forfeit(world, accused, judge);
+    }
     if severity >= DEATH {
         world.stats.executions += 1;
         world.stats.wrongful_executions += (accused != offence.culprit) as u32;
@@ -1004,10 +1011,10 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
             format!("for {}", offence.deed.name())
         };
         world.kill_by(accused, DeathCause::Punishment, Some(judge), Some(context));
-    } else if crate::bondage::hold_for_fine(world, accused, offence.victim, judge, shortfall) {
+    } else if !royal && crate::bondage::hold_for_fine(world, accused, offence.victim, judge, shortfall) {
         // They work off what they couldn't pay, and that is their punishment.
     } else if severity >= EXILE && !world.sim(accused).is_bound(month) {
-        if world.tribe.chief == Some(judge) {
+        if royal || world.tribe.chief == Some(judge) {
             world.stats.exiled += 1;
             world.exiles.push((accused, world.tribe.id));
         } else {

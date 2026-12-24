@@ -313,6 +313,10 @@ cargo run --release -- --no-great-houses
 # turn their ruler out
 cargo run --release -- --no-crowns
 
+# Rulers have no more people around them than anybody, whoever murders one is seldom looked for, and
+# nobody gives up a seat before they have to
+cargo run --release -- --no-guards
+
 # Farmers' wives have a child as often as they can until their middle forties, and few live past sixty
 cargo run --release -- --no-lifetimes
 

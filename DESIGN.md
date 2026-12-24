@@ -5118,6 +5118,38 @@ Two usual-size worlds of 400 years (seeds 5 and 17), from year 100. In seed 17, 
 
 `--no-crowns` turns this off. It draws nothing at random. The report has a line `Crowns:`.
 
+### Guards
+
+Of 1,513 European monarchs from 600 to 1800, 22% of deaths were violent and 15% outright murder (Eisner, "Killing Kings", *British Journal of Criminology* 51, 2011). Of the 69 rulers of the undivided Roman Empire 62% died violently (Saleh, *Palgrave Communications* 5, 2019), which is about how it used to be here for everyone.
+
+**A ruler is watched over** (`guards.rs`) by those who camp with them: grown kin (0.7 each), the fighters and others they keep (1 and 0.5) and their followers (0.25), as far as each is loyal, not fed up, and has no grudge of 0.2 or more against them. All but kin do 0.4 as much for a ruler with nothing, and half of the rest is made up at 6 months of food. Kings have more of them, as they have more officers (see Crowns), and someone new in the seat is only 0.6 as safe, for want of knowing whom to trust, until 5 years have passed. Two such guards keep off half of the most that guards can, 85% of a murderer's chance. Where there are guards and food enough somebody tastes it first, which takes up to 70% off what is left of a poisoner's. When someone comes openly the guards add up to 3.4 to the ruler's roll.
+
+**Killing one is a great crime.** Before, nobody was left to judge it. Now whoever has the best claim to follow the dead ruler does (the one custom names, a child or other kin, or the strongest follower), with the dead ruler's people behind them, unless the accused has 1.5 times their strength. They track down the killer in up to 80% of cases, by how many cared for the ruler (less for poison), but not when they had a part in it. It is punished 0.35 harder than another killing, which mostly means death or exile, and costs half of what the convict has, and their kin their good name. Those caught name whoever sent them 0.3 more often.
+
+**So fewer dare.** Whoever has a mind to it, in secret or in the open, thinks of the guards and of the hunt first. Having the seat afterwards takes away up to 60% of that fear, for the ambitious and disloyal, and a hired killer asks up to 3.5 times the price. Someone poor, new, lonely or hated is in as much danger as ever. Rulers also go for others in person only 0.4 times as readily.
+
+**Going in time.** From 52 on a ruler may tire of it, up to 3% a month at 72, and hand over to a grown child or whoever custom names, the ambitious least. One whom few can stand may flee for their life, and one up against 1.5 times their strength or more may give way without a fight. Those who were turned out may go into exile, the more so where justice is harsh. A king's child with a bad name (infamy of 0.4) is passed over for the next.
+
+Two Iron Age worlds of 110 years (`--grid 8 --across 42 --capacity 135 --tribes 4 --years 110 --tech-pace 2 --start-age iron`), without and with guards:
+
+| | Seed 17 | Seed 18 |
+| --- | --- | --- |
+| Reigns ended | 92 → 69 | 140 → 73 |
+| By murder | 27% → 6% | 33% → 4% |
+| Of rulers who died in power | 54% → 12% | 57% → 11% |
+| In a fight for the seat | 1% → 6% | 7% → 3% |
+| By a natural death | 14% → 32% | 15% → 27% |
+| Alive (turned out, stood down, term up) | 50% → 52% | 42% → 62% |
+| Mean reign, all | 5.8 → 9.3 years | 4.9 → 6.6 years |
+| Chiefs: murdered, mean reign | 24%, 7.2 → 7%, 10.2 | 27%, 4.2 → 11%, 4.1 |
+| Kings | 30%, 4.1 → 5%, 6.8 | 55%, 3.1 → 0%, 5.7 |
+| Priests | 25%, 8.3 → 0%, 15.4 | 33%, 6.4 → 2%, 7.1 |
+| Everybody's deaths (births) | 5,879 (8,711) → 6,643 (9,481) | 7,046 (9,862) → 9,204 (13,910) |
+
+Six of the seven murders left in these two were for the seat. More people die than before, but more are born as well, and two worlds are too few to tell the one from chance. Two small worlds of 400 years (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2`) went from 11% of reigns ending in murder to 6% (seed 8, mean reign 8.9 → 10.5 years) and from 17% to 4% (seed 21, 8.5 → 8.3). Deaths went from 11,270 to 4,720 in seed 8, where far fewer people lived (661 at the end rather than 1,516), and from 28,812 to 32,061 in seed 21. Attempts in secret are few, 20 in the four worlds and none at all in one of them, and half of them failed. Nobody was passed over in any of these worlds.
+
+`--no-guards` turns this off. Rolls are on `World::guards_rng`. The report has a line `Rulers:`.
+
 ### Tolls and smuggling
 
 Where a track or road crosses the land of a chiefdom, its chief asks a **toll** of
