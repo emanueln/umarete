@@ -11,7 +11,8 @@
 //! more old people, who know a good deal.
 //!
 //! **The first years** were the worst. Of every ten born two or three didn't see their first
-//! birthday, whatever their parents did, and as many again died before they were five. Who
+//! birthday, whatever their parents did, and as many again died before they were five. Where families lived
+//! far apart it was a good deal less. Who
 //! came through that mostly lived to have children of their own: wounds healed more often than they killed,
 //! and most quarrels that came to blows ended with somebody lying down for a while.
 //!
@@ -26,7 +27,7 @@ use rand::Rng;
 /// How much sooner grain weans a child, and what is left of the chance that a
 /// month brings one.
 const PORRIDGE: f32 = 0.2;
-const TAKES: f32 = 0.6;
+const TAKES: f32 = 0.75;
 /// Age from which women have children less and less readily, and from which none do.
 const FEWER_FROM: f32 = 34.0 * 12.0;
 const LAST: f32 = 44.0 * 12.0;
@@ -36,6 +37,10 @@ const YEARS: f64 = 7.5;
 /// Monthly chance that a child dies of one of the many things that small children die of,
 /// before it is one year old and from then until it is five.
 const CRADLE: [f64; 2] = [0.016, 0.0035];
+/// What is left of that for a people with plenty of room, and people to a parcel where nothing is: fevers
+/// and fluxes go round where many live close together.
+const ROOMY: f64 = 0.35;
+const CROWDED: f64 = 40.0;
 /// What is left of the chance that a blow, a wound or a night out in the wild kills.
 const MORTAL: f64 = 0.35;
 
@@ -63,7 +68,8 @@ pub(crate) fn cradle(world: &mut World, id: SimId) -> bool {
     if !on(world) || !s.is_born() || s.age >= ages::BIRTH + 60 {
         return false;
     }
-    let risk = CRADLE[(s.age >= ages::BIRTH + 12) as usize] * tech::healed(world, tech::healer_near(world, s), tech::HERBAL_CHILDBIRTH).max(0.75);
+    let crowd = (world.tribe.members.len() as f64 / (CROWDED * world.tribe.cells.len().max(1) as f64)).min(1.0);
+    let risk = (ROOMY + (1.0 - ROOMY) * crowd) * CRADLE[(s.age >= ages::BIRTH + 12) as usize] * tech::healed(world, tech::healer_near(world, s), tech::HERBAL_CHILDBIRTH).max(0.75);
     world.lifetimes_rng.gen_bool(risk)
 }
 

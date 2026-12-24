@@ -322,7 +322,7 @@ mod tests {
 
     #[test]
     fn the_page_has_the_end_of_the_history_to_show_and_tells_where_battles_were() {
-        let mut w = World::new(Config { years: 80, ..Config::default() }, 7);
+        let mut w = World::new(Config { years: 80, lifetimes: false, manors: false, ..Config::default() }, 7);
         w.run();
         let (page, d) = (render(&w), data(&w));
         assert!(page.contains(&format!("\"view\":{{\"seed\":7,\"month\":{},\"mark\":\"{:08x}\"", w.month, w.fingerprint())));

@@ -266,7 +266,7 @@ pub fn standing(world: &World, id: SimId, within_reach: f32) -> (f32, f32) {
     let (high, equal) = (aristocracy(world, &world.tribe), equality(world, &world.tribe));
     if high > 0.0 && noble(world, id) {
         let blood = if eques(world, id) { EQUES_RANK } else { BLOOD_RANK };
-        return (within_reach.max(blood * (0.6 + 0.4 * high)), KEEPS_RANK);
+        return (within_reach.max(blood * (0.6 + 0.4 * high) * crate::manors::regard(world, id)), KEEPS_RANK);
     }
     (within_reach * (1.0 - LEVELED_RANK * equal), 1.0 + FADES_FASTER * equal)
 }
@@ -323,6 +323,8 @@ pub fn month(world: &mut World) {
         call_to_account(world, equal);
     }
     crate::gentry::raise(world);
+    crate::manors::grant(world);
+    crate::manors::provide(world);
 }
 
 /// Rich chiefdoms that live off slaves and war come to think more of blood.
@@ -367,7 +369,7 @@ fn ennoble(world: &mut World, high: f32) {
         let (chief, captain) = (world.tribe.chief == Some(id), warbands::war_party(world, id).is_some());
         let horses = s.herd[herds::HORSES] >= 1.0 || tech::has(&s.goods, Artifact::Chariot);
         let fit = s.rank >= HIGH || s.rank >= RISING && (chief || captain || horses);
-        if !fit || noble(world, id) {
+        if !fit || noble(world, id) || !crate::manors::could_found(world, id) {
             continue;
         }
         let chance = FOUND * (0.5 + high as f64) * if horses { EQUESTRIAN } else { 1.0 } * crate::peerage::founding(world);
@@ -436,6 +438,7 @@ fn privileges(world: &mut World) {
         s.grievance += RENT_SOURS;
         farm::add_grain(world.sim_mut(lord), due, seed);
         world.stats.nobility.rents += due as f64;
+        crate::manors::paid(world, lord, due);
     }
 }
 

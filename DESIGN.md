@@ -6822,7 +6822,7 @@ The CSV adds `slaves_share`, `bound_share`, `nobles_share`, `commoners_share` (o
 
 Five systems that make the count above look more like that of an early state. Each has a switch, and with all five off worlds run as before.
 
-**Lifetimes** (`lifetimes`, `--no-lifetimes`). Counted over the second half of 110 years, babies died at 2–4% in their first year, and those from 15 to 45 at 4–6% *a year*, most of them by violence; women who reached 45 had had nine to eleven children, so three of every five people were children. Now porridge weans a child less early (`PORRIDGE` .2), fewer months bring one (`TAKES` .6), and women have their last by 44. Small children die of what small children die of (`CRADLE`, on a stream of its own). A blow, a lost battle or a month alone in the wild kills about a third as often as before (`MORTAL`), and the danger of old age doubles more slowly.
+**Lifetimes** (`lifetimes`, `--no-lifetimes`). Counted over the second half of 110 years, babies died at 2–4% in their first year, and those from 15 to 45 at 4–6% *a year*, most of them by violence; women who reached 45 had had nine to eleven children, so three of every five people were children. Now porridge weans a child less early (`PORRIDGE` .2), fewer months bring one (`TAKES` .75), and women have their last by 44. Small children die of what small children die of (`CRADLE`, on a stream of its own), a third as often where a people has plenty of room as where it is crowded (`ROOMY`, `CROWDED`). With as many deaths everywhere early farmers had grown half as fast. A blow, a lost battle or a month alone in the wild kills about a third as often as before (`MORTAL`), and the danger of old age doubles more slowly.
 
 **The unfree** (`unfree`, `--no-unfree`). The married can be held for a debt too, but not a mother with a baby or whoever is left with the household. What a debtor's work takes off the debt is what is left after their keep (`COUNTS` .4), and the debt grows. Where custom leans to slavery, whoever still owes after four years is owned for good. Peoples with fields and mines to work bring home more captives, up to 9 from a raid in the Iron Age. The bound run half as readily (`RUNS`) and rise a fifth as often (`RISES`): risings had cost more slaves their lives than anything else.
 
@@ -6832,7 +6832,7 @@ Five systems that make the count above look more like that of an early state. Ea
 
 **Levies** (`levies`, `--no-levies`). Peoples with fields are three times as ready to set out between harvest and sowing as at any other time, for the same number of wars over a year. Farmers who marched are gone one month for a raid, two for land, four for a conquest and as long as a siege lasts. Their household has 15% of their work meanwhile, and they can't defend it.
 
-One larger world (`--grid 8 --across 42 --capacity 135 --tribes 4 --start-age iron --tech-pace 2 --seed 17`, 110 years), with all five off and on. One seed, so the smaller differences may be chance:
+One larger world (`--grid 8 --across 42 --capacity 135 --tribes 4 --start-age iron --tech-pace 2 --seed 17`, 110 years), with all five off and on, measured before manors and before births and small children's deaths were eased (`TAKES`, `ROOMY`). One seed, so the smaller differences may be chance:
 
 | | off | on |
 |---|---|---|
@@ -6845,6 +6845,24 @@ One larger world (`--grid 8 --across 42 --capacity 135 --tribes 4 --start-age ir
 | Rulers and governors who were noble | 3 of 10 | 6 of 9 |
 
 In three small worlds, slaves were next to none, 6% and 19% of the people after a century: it hangs on custom and on neighbours to raid. Grown nobles were 1.3–4%. Most of them still have fields as well as rents, since land is plentiful and few are without any. Of 22 marches in the larger world 15 set out between harvest and sowing. Life expectancy at birth didn't change (16.7 years): more babies die, and fewer grown people.
+
+### Manors
+
+With gentry alone a full storehouse made a noble, so most nobles walked behind a plough of their own. Land was plentiful, and few needed to rent any. With `manors` (`--no-manors`) a noble is somebody others work for:
+
+- **Dues.** From the Bronze Age a ruler gives nobles, up to four at a time, families whose dues are theirs from then on: 15% of each harvest (`DUES`), while the ruler gets half of what they used to from them. At most three families in ten are given away. Kin, officers, captains and the loyal come first. A new ruler of another house may take them back, and the house holds it against them.
+- **What a household lives on** is kept count of for a year: what others brought (rents, dues, what followers give), what those it holds grew, and what it grew itself. Whoever counts on the first sows that much less. A noble who grows most of it with their own hands isn't looked up to as much (`PLOUGHS`).
+- **Room for so many.** A house has room for one grown noble to every 60 months of food a year from others (`LIVING`), those nearest its head first. Rulers, governors and captains and their spouses don't count towards it. Of the rest half are nobles no longer each year, once the house is three years old. Those with means feed members of the house who have little, who then sow less themselves.
+- **One heir.** Dues go to the eldest child who is grown and noble, a widow or widower, or the head of the house.
+
+Two larger worlds (the one above and seed 18, 110 years), off and on, counted at the end and added up:
+
+| | off | on |
+|---|---|---|
+| Grown nobles among the grown | 137 of 3,402 (4.0%) | 69 of 2,803 (2.5%) |
+| Nobles who live by their own plough | 75 of 137 (55%) | 13 of 69 (19%) |
+
+Eleven and fourteen nobles had dues then, from 104 and 86 families. In the count above, those who live more off others than off their own work are "living off rents", commoners with slaves or tenants among them. There were about as many people with it as without. Small peoples have more nobles for their size, since each has a ruler.
 
 ## Performance
 

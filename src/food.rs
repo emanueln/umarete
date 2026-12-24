@@ -360,7 +360,7 @@ fn collect_tribute(
         let away = camp::apart(world, members[chief], members[l]).saturating_sub(1);
         // Less so where it is written down who owes what.
         let far = FAR_TRIBUTE * (1.0 - writing::REACH * writing::strength(world)) * civic::far(world);
-        let share = world.sim(members[l]).pays / (1.0 + far * away as f32);
+        let share = world.sim(members[l]).pays * crate::manors::crown(world, members[l]) / (1.0 + far * away as f32);
         for &i in group {
             let asked = production[i] * rate;
             world.stats.tribute_asked += asked;

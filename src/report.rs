@@ -2915,6 +2915,9 @@ fn print_crime(world: &World) {
         if crate::gentry::on(world) {
             println!("Noble names: {} who ruled or governed came to be held for noble, and {} had nothing left to live like one", s.nobility.raised, s.nobility.poor);
         }
+        if crate::manors::on(world) {
+            println!("{}", crate::manors::line(world));
+        }
         if crate::levies::on(world) {
             println!("{}", crate::levies::line(world));
         }

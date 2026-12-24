@@ -1740,7 +1740,7 @@ mod tests {
     #[test]
     fn a_whole_world_digs_smelts_and_trades() {
         let run = || {
-            let mut w = World::new(Config { years: 90, farming_tribes: 4, tech_eras: false, homes: false, own_metal: false, ..Config::default() }, 1);
+            let mut w = World::new(Config { years: 90, farming_tribes: 4, tech_eras: false, homes: false, own_metal: false, lifetimes: false, manors: false, ..Config::default() }, 1);
             while w.month < 90 * 12 && !w.is_extinct() {
                 w.step_month();
                 for t in &w.tribes {

@@ -126,6 +126,7 @@ pub(crate) fn reaped(world: &mut World, tenant: SimId, crop: f32) {
         s.grain -= due;
         farm::add_grain(world.sim_mut(l.lord), due, seed);
         world.stats.tenants.rent += due as f64;
+        crate::manors::paid(world, l.lord, due);
     }
 }
 

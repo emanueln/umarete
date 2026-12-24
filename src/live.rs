@@ -1336,7 +1336,7 @@ mod tests {
 
     #[test]
     fn battles_are_told_with_where_they_were() {
-        let mut w = World::new(Config { years: 80, ..Config::default() }, 7);
+        let mut w = World::new(Config { years: 80, lifetimes: false, manors: false, ..Config::default() }, 7);
         w.run();
         let battles: Vec<_> = w.chronicle.iter().filter_map(|e| e.battle.map(|b| (e.tribe, b))).collect();
         assert!(!battles.is_empty());
