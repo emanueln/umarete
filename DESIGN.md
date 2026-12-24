@@ -5058,6 +5058,17 @@ After years of tribute a weaker people may come under the same ruler as its prot
 
 Being ruled by strangers rankles, all the more when the ruler puts down other gods. Dues, hard justice and distance add to it. A hungry year, defeat, an empty store or a new ruler gives a governor an opening. News of a rising heartens others of the same tongue or faith. A province that wins takes its households and its old name back. Intermarriage, mild rule and shared gods wear away the distinction over generations.
 
+Two worlds of 49 land parcels over 600 years (`--grid 8 --across 42 --capacity 135 --farming-tribes 4 --tech-pace 2`, seeds 5 and 17), at the median year of each age:
+
+| Age | Members of the most populous people | Largest share of the land |
+| --- | --- | --- |
+| Neolithic | 145 | 29%, mostly hunting range |
+| Copper | 339 | 35% |
+| Bronze | 645 | 31% |
+| Iron | 1,161 | 33% |
+
+After year 50 the largest people held 31% of the land at the median. Someone held over a third in 37% of all years, for up to 112 years on end, and over half in 15%, for up to 50. Nobody reached 70%. 173 peoples parted in peace, which none do from the Bronze Age on, and 5 of 10 risings won.
+
 `--no-realms` turns this off. Rolls are on `World::realms_rng`. In the yearly CSV, `largest_realm_land` and `largest_realm_people` measure the **same** people, first by parcels then by population, against all dry land and everybody alive and born. `pieces_per_realm` counts pieces joined on foot among peoples with land. `provinces` counts those still distinct and `province_revolts` counts risings to date.
 
 ### Tolls and smuggling
