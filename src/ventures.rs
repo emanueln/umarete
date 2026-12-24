@@ -456,8 +456,11 @@ impl Pledge {
 fn spare(world: &World, id: SimId) -> (f32, f32) {
     let s = world.sim(id);
     let food = (s.store - RESERVE * writing::need_of_all(world, id)).max(0.0);
-    let coin = (guilds::purse(world, id) - KEPT).max(0.0);
-    (coin, food)
+    (spare_coin(world, id), food)
+}
+
+fn spare_coin(world: &World, id: SimId) -> f32 {
+    (guilds::purse(world, id) - KEPT).max(0.0)
 }
 
 /// How well a captain's name stands with their people for leading a raid.
@@ -671,8 +674,7 @@ pub(crate) fn bounty(world: &World, t: usize, lair: usize, chief: SimId, party: 
         if id == chief || s.t(Trait::Ambition) < DARING || !free(world, id) || party.contains(&id) || s.guild.is_some_and(|g| world.guilds[g as usize].kind == GuildKind::Merchant) {
             continue;
         }
-        let (coin, _) = spare(world, id);
-        let coin = (PLEDGE * boldness(world, id) / BOLD * coin).min(MOST_HANDS as f32 * WAGE);
+        let coin = (PLEDGE * boldness(world, id) / BOLD * spare_coin(world, id)).min(MOST_HANDS as f32 * WAGE);
         if coin >= LEAST_PLEDGE {
             from.push((Patron::Person(id), coin, 0.0));
         }
@@ -865,6 +867,26 @@ mod tests {
         assert!((pledge.food() + pledge.coin() - 5.0 * WAGE).abs() < 1e-3, "{pledge:?}");
         assert_eq!(pledge.eagerness(&w, 0, 5), 2.0);
         assert_eq!(Pledge::default().eagerness(&w, 0, 5), 1.0);
+    }
+
+    #[test]
+    fn whoever_feeds_many_has_less_to_spare_for_a_raid() {
+        let (mut w, _, m) = house();
+        let alone = writing::need_of_all(&w, m[5]);
+        // Plenty for one, and not for four.
+        w.sim_mut(m[5]).store = 2.0 * RESERVE * alone;
+        assert!(close(spare(&w, m[5]).1, RESERVE * alone));
+        for &id in &m[6..9] {
+            w.sim_mut(id).patron = Some(m[5]);
+        }
+        assert_eq!(spare(&w, m[5]).1, 0.0, "it is what their followers live on");
+        w.sim_mut(m[5]).store = 500.0;
+        let all: f32 = m[5..9].iter().map(|&id| crate::food::need(&w, id)).sum();
+        assert!(close(spare(&w, m[5]).1, 500.0 - RESERVE * all));
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-2
     }
 
     #[test]

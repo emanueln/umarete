@@ -379,7 +379,7 @@ fn pay(world: &mut World, boss: SimId, men: &[SimId], food: f32) {
         left -= eaten;
         s.grievance = (0.8 * s.grievance + 0.2 * (0.5 - generous)).max(0.0);
     }
-    let keeper = camp::leader_of(world, boss);
+    let keeper = camp::leader_anytime(world, boss);
     world.sim_mut(keeper).store += left;
 }
 
@@ -692,6 +692,16 @@ pub(crate) mod tests {
         }
         w.sim_mut(m[n as usize - 1]).store = 20.0;
         (w, m)
+    }
+
+    #[test]
+    fn what_is_robbed_abroad_goes_to_whoever_feeds_the_boss() {
+        let (mut w, m) = world(8, 1);
+        w.sim_mut(m[0]).patron = Some(m[6]);
+        // As it is once every tribe has had its month.
+        w.activate(0);
+        pay(&mut w, m[0], &m[1..5], 20.0);
+        assert!(w.sim(m[6]).store > 10.0 && w.sim(m[0]).store == 0.0);
     }
 
     #[test]

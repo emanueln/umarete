@@ -416,7 +416,7 @@ pub(crate) fn bind(world: &mut World, id: SimId, holder: SimId, kind: Kind, mut 
     if id == holder || !world.sim(id).alive || !world.sim(holder).alive || world.sim(holder).bond.is_some() {
         return false;
     }
-    let creditor = Some(camp::leader_of(world, id)).filter(|&c| c != id && world.sim(c).alive);
+    let creditor = Some(camp::leader_anytime(world, id)).filter(|&c| c != id && world.sim(c).alive);
     let debt = std::mem::take(&mut world.sim_mut(id).debt);
     if kind != Kind::Slave && creditor == Some(holder) {
         owed += debt;
@@ -989,7 +989,7 @@ pub(crate) fn going_rate(world: &World, id: SimId) -> f32 {
 pub(crate) fn in_need(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
     // Followers' food is in the store of whoever leads them.
-    let own = camp::leader_of(world, id) == id;
+    let own = camp::leader_kept(world, id) == id;
     s.debt >= SHORT || s.starvation > 0.0 || own && s.store + s.grain < SHORT
 }
 
@@ -1082,7 +1082,7 @@ pub(crate) fn settle_price(world: &mut World, buyer: SimId, seller: SimId, price
     let coin = guilds::pay_coin(world, buyer, seller, price, has);
     let food = price - coin;
     world.sim_mut(buyer).store -= food;
-    if camp::leader_of(world, seller) == seller {
+    if camp::leader_kept(world, seller) == seller {
         world.sim_mut(seller).store += food;
     } else {
         farm::add_grain(world.sim_mut(seller), food, farm::WILD_SEED);
@@ -1906,6 +1906,20 @@ mod tests {
     // ---- War captives ----
 
     #[test]
+    fn the_conquered_pay_whoever_fed_them_before_they_are_carried_off() {
+        let mut w = World::new(Config { camps: true, ..bare(1, 8) }, 1);
+        let m = w.tribes[0].members.clone();
+        for &id in &m[..3] {
+            let s = w.sim_mut(id);
+            (s.age, s.camp, s.patron, s.store, s.grain, s.debt) = (300, 0, None, 0.0, 0.0, 0.0);
+        }
+        (w.sim_mut(m[1]).patron, w.sim_mut(m[1]).debt, w.sim_mut(m[1]).store) = (Some(m[2]), 2.0, 5.0);
+        // No tribe is active when one conquers another.
+        assert!(w.between_months() && bind(&mut w, m[1], m[0], Kind::Slave, 0.0));
+        assert_eq!((w.sim(m[2]).store, w.stats.defaulted), (2.0, 0.0));
+    }
+
+    #[test]
     fn raiders_captives_are_slaves_for_good() {
         let (mut w, a, b) = neighbours(40);
         intertribal::plunder(&mut w, 0, 1, None, a[0], &a);
@@ -2616,6 +2630,22 @@ mod tests {
         assert!(for_sale(&w, m[1]));
         bind(&mut w, m[2], m[0], Kind::Debt, 3.0);
         assert!(!for_sale(&w, m[2]), "a debtor isn't owned");
+    }
+
+    #[test]
+    fn a_follower_who_sells_abroad_lives_off_their_patrons_store_there_too() {
+        for belonging in [true, false] {
+            let (mut w, a, b) = neighbours(20);
+            (w.cfg.camps, w.cfg.belonging) = (true, belonging);
+            for &id in &a[..2] {
+                (w.sim_mut(id).camp, w.sim_mut(id).store, w.sim_mut(id).grain, w.sim_mut(id).debt) = (0, 0.0, 0.0, 0.0);
+            }
+            w.sim_mut(a[0]).patron = Some(a[1]);
+            assert_eq!(in_need(&w, a[0]), !belonging, "an empty store of one's own says nothing");
+            w.sim_mut(b[0]).store = 20.0;
+            settle_price(&mut w, b[0], a[0], 6.0);
+            assert_eq!([w.sim(a[0]).store, w.sim(a[0]).grain], if belonging { [0.0, 6.0] } else { [6.0, 0.0] });
+        }
     }
 
     #[test]

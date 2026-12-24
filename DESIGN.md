@@ -4592,6 +4592,17 @@ Three worlds that ran for 650 years learned to build aqueducts in 443, 450 and 5
 The report has a line `Public works:`, the CSV nine columns (`baths`, `arenas`, `forums`, `temples`, `works_begun`, `games`, `pilgrims`, `fed_by_temples`, `town_chests`), and the live view marks for each kind,
 with scaffolding or rubble. `--no-public-works` turns it off, with the same worlds as before to the last bit. It needs towns and advanced techniques. Rolls are on `World::public_works_rng`.
 
+### Knowing one's own between months
+
+Each people has its month in turn, and some things happen once all have had theirs: sickness, robbery and slave sales abroad, and revenge across borders. Nobody's month is under way then, and whatever asked who feeds someone, or how
+their people do things, used to get no answer. With `Config::belonging` people still know (`camp::leader_kept`, `World::own_people`): whoever feeds the sick pays their healer, what a party of thieves doesn't eat goes to their
+patron, a follower with an empty store of their own is not in need for that and puts what a slave fetched in their granary, and those who go abroad for revenge turn out for each other, and let women fight, as at home.
+
+Measured in four small worlds over 300 years, each run twice, with and without: healers were paid 5,561 times a world against 177, at 0.1 food each, since followers have no store of their own to pay from. Nothing else moved further than
+chance does: 851 people at the end against 820, 32 slaves sold abroad against 53, 630 attacks across borders against 776. One random number more in year 20 changed the people at the end of the same world by anything from 27 to 1,105.
+
+`--no-belonging` turns it off, with the same worlds as before to the last bit. It draws nothing of its own.
+
 ### Foreign companies
 
 A chief with coin in the chest and an enemy to fear can take **a whole warband from abroad** into pay (`companies.rs`): captain and sworn move in, fight for the chief, and get 0.35 a month each, in coin
