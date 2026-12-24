@@ -2,8 +2,8 @@
 //!
 //! Every technique belongs to an age (`Tech::era`), and nothing it builds on belongs to a
 //! later one. What an age has to offer comes only to a people that has most of what the
-//! age before had: with less than half of it nobody works out anything new, and the more
-//! of it they have, the sooner they do. What counts is what a people knows between them,
+//! age before had. Most is enough: with less than half of it nobody works out anything new,
+//! and with six in ten they are held back no longer, whatever they never came to. What counts is what a people knows between them,
 //! so a craft that only two old smiths know counts as well as one that everybody does.
 //! Only what they could know counts: a people far from the water isn't held back for want
 //! of boats, nor a world without war for want of shields.
@@ -11,8 +11,15 @@
 //! How soon each technique is worked out is set so that history runs at about five times
 //! the pace it did: some centuries for each age, from the first fields to steel. On a
 //! wider map there are more people to think of something, and on a small one fewer, so
-//! what each comes up with goes by how many the map can feed. It doesn't go by how many
-//! there are: when a people grows it gets ahead sooner, and after a plague later.
+//! what each comes up with goes by how many the map can feed, though not in full: a wide
+//! map takes longer to fill, and what is thought of at one end of it is long in coming to
+//! the other. It doesn't go by how many there are: when a people grows it gets ahead
+//! sooner, and after a plague later.
+//!
+//! Who thinks of a thing is luck, and a people may have bad luck for a very long time. But
+//! what they try and fail at isn't lost on those who come after. A people that has lived in
+//! an age for longer than most do has more to go by with every year, until somebody
+//! gets there.
 //!
 //! Neighbours still teach each other, but only a people with a quarter of the age before
 //! can make anything of it. Someone who moves takes along what they know.
@@ -47,7 +54,7 @@ pub const ERAS: usize = 5;
 /// Share of an age's techniques a people must have before it works out any of the next,
 /// and from which it is held back no longer.
 const FLOOR: f64 = 0.5;
-const FULL: f64 = 0.8;
+const FULL: f64 = 0.6;
 /// How likely it is to, right at the floor, next to a people that isn't held back.
 const AT_FLOOR: f64 = 0.05;
 /// Share of the age before that it takes to learn something from a neighbour.
@@ -58,6 +65,11 @@ const WELL_IN: f64 = 0.34;
 /// People the wild of a map feeds (`Config::capacity`) for which the ages are paced: 12
 /// parcels to a side and 64 km across.
 const STANDARD: f64 = 300.0;
+
+/// How much likelier each new thing gets for a people that has been in an age for twice as
+/// long as usual, and at most.
+const LATE: f64 = 3.0;
+const LATEST: f64 = 5.0;
 
 impl Era {
     pub const ALL: [Era; ERAS] = [Era::Stone, Era::Neolithic, Era::Copper, Era::Bronze, Era::Iron];
@@ -75,6 +87,11 @@ impl Era {
             Era::Bronze => &[Tech::BronzeWeapon],
             Era::Iron => &[Tech::Ironworking],
         }
+    }
+
+    /// Years that a people usually spends in it, at the usual pace. Nobody is late for what comes after iron.
+    fn usual(self) -> f64 {
+        [900.0, 600.0, 300.0, 375.0, f64::INFINITY][self as usize]
     }
 
     fn all(self) -> Knowledge {
@@ -96,14 +113,14 @@ fn pace(t: Tech) -> f64 {
         Tech::Pottery => 0.75,
         Tech::Brewing | Tech::Shield | Tech::Fortification => 0.4,
         Tech::Armor => 0.6,
-        Tech::Copperworking => 0.0014,
+        Tech::Copperworking => 0.0035,
         Tech::Horsemanship => 0.0075,
         Tech::Wheel => 0.075,
         Tech::Irrigation | Tech::Plow | Tech::Masonry => 0.75,
         Tech::Sanitation | Tech::Writing => 0.4,
         Tech::Sailing => 0.5,
         Tech::Kilns | Tech::Weights => 0.25,
-        Tech::BronzeWeapon => 0.0007,
+        Tech::BronzeWeapon => 0.0014,
         Tech::Chariotry => 0.025,
         Tech::Calendar | Tech::Physic => 8.0,
         Tech::Dyeing | Tech::Shipbuilding => 2.0,
@@ -121,9 +138,10 @@ fn pace(t: Tech) -> f64 {
 }
 
 /// How much sooner someone works something out than on a map of the usual size, for the
-/// ages to take as long on any: half as soon where there is room for twice as many.
+/// ages to take about as long on any: half as soon where there is room for four times as
+/// many, for that many more room has only about twice as many people in it.
 fn by_size(cfg: &Config) -> f64 {
-    STANDARD / cfg.capacity.max(1.0) as f64
+    (STANDARD / cfg.capacity.max(1.0) as f64).sqrt()
 }
 
 /// Whether a technique can be known at all in this world, as it is set up.
@@ -203,8 +221,7 @@ fn gate(share: f64) -> f64 {
     if share < FLOOR {
         return 0.0;
     }
-    let up = ((share - FLOOR) / (FULL - FLOOR)).min(1.0);
-    AT_FLOOR + (1.0 - AT_FLOOR) * up * up
+    AT_FLOOR + (1.0 - AT_FLOOR) * ((share - FLOOR) / (FULL - FLOOR)).min(1.0)
 }
 
 /// The same for the techniques of each age.
@@ -223,9 +240,18 @@ fn lives_in(known: Knowledge, reach: Knowledge) -> Era {
     Era::ALL.into_iter().rev().find(|e| *e == Era::Stone || of(e)).unwrap_or_default()
 }
 
+/// How much sooner a people comes to new things for all that it has tried, `months` after it
+/// came to the age it lives in.
+fn long_tried(cfg: &Config, era: Era, months: u32) -> f64 {
+    let usual = era.usual() / cfg.tech_pace.max(1e-9);
+    (1.0 + LATE * (months as f64 / 12.0 / usual - 1.0).max(0.0)).min(LATEST)
+}
+
 /// How much likelier than by nature someone of the active tribe is to work a technique out.
 pub(crate) fn factor(world: &World, t: Tech) -> f64 {
-    let by_age = if world.cfg.tech_eras { world.tribe.gates[t.era() as usize] * pace(t) * by_size(&world.cfg) } else { 1.0 };
+    let tribe = &world.tribe;
+    let tried = || long_tried(&world.cfg, tribe.reached, world.month.saturating_sub(tribe.reached_at));
+    let by_age = if world.cfg.tech_eras { tribe.gates[t.era() as usize] * pace(t) * by_size(&world.cfg) * tried() } else { 1.0 };
     by_age * world.cfg.tech_pace
 }
 
@@ -355,6 +381,10 @@ mod tests {
             last = now;
         }
         assert_eq!((gate(FLOOR), gate(FULL), last), (AT_FLOOR, 1.0, 1.0));
+        // Most of an age will do: it may never come to the rest.
+        let reach = Era::Neolithic.all();
+        let most = tech::with(&FARMERS[..5]) | tech::with(&[Tech::Weaving, Tech::Saltmaking]);
+        assert!(share(most, reach, Era::Neolithic) < 0.7 && gates(most, reach)[Era::Copper as usize] == 1.0);
         // One technique of the farmers' age is not enough to come to copper.
         let (mut w, m) = world(Config::default());
         w.sim_mut(m[0]).knows = tech::with(&STONE) | tech::with(&[Tech::Cultivation]);
@@ -448,7 +478,7 @@ mod tests {
         };
         let usual = on(STANDARD as f32, 20);
         assert!((usual - pace(Tech::Pottery)).abs() < 1e-9);
-        assert!((on(600.0, 20) - usual / 2.0).abs() < 1e-9 && (on(75.0, 20) - usual * 4.0).abs() < 1e-9);
+        assert!((on(1200.0, 20) - usual / 2.0).abs() < 1e-9 && (on(75.0, 20) - usual * 2.0).abs() < 1e-9);
         assert_eq!(on(STANDARD as f32, 5), usual);
         assert!(on(0.0, 20).is_finite());
     }
@@ -464,6 +494,29 @@ mod tests {
         assert!(!open(&w, Tech::Ironworking) && factor(&w, Tech::Ironworking) == 0.0);
         w.cfg.tech_eras = false;
         assert_eq!(factor(&w, Tech::Bow), 2.0);
+    }
+
+    #[test]
+    fn a_people_long_in_an_age_gets_on_the_sooner_for_all_it_has_tried() {
+        let (mut w, m) = world(Config::default());
+        w.sim_mut(m[0]).knows = tech::with(&STONE) | tech::with(&FARMERS) | tech::with(&[Tech::Weaving]);
+        w.month = 1200;
+        month(&mut w);
+        let mut after = |years: u32, pace: f64| {
+            (w.month, w.cfg.tech_pace) = (1200 + 12 * years, pace);
+            assert!(!open(&w, Tech::Ironworking) && factor(&w, Tech::Ironworking) == 0.0, "it opens nothing");
+            factor(&w, Tech::Copperworking) / pace
+        };
+        let usual = after(0, 1.0);
+        assert_eq!((after(600, 1.0), after(300, 2.0)), (usual, usual), "nobody is late yet");
+        assert!((after(800, 1.0) - 2.0 * usual).abs() < 1e-9 && (after(600, 2.0) - 4.0 * usual).abs() < 1e-9);
+        assert!((after(90_000, 1.0) - LATEST * usual).abs() < 1e-9);
+        // Once they get there they have it all before them again.
+        w.cfg.tech_pace = 1.0;
+        w.sim_mut(m[1]).knows = tech::with(&[Tech::Copperworking]);
+        month(&mut w);
+        assert_eq!((w.tribe.reached, factor(&w, Tech::Pottery)), (Era::Copper, pace(Tech::Pottery) * by_size(&w.cfg)));
+        assert_eq!(long_tried(&w.cfg, Era::Iron, u32::MAX), 1.0);
     }
 
     #[test]

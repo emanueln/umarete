@@ -2615,8 +2615,8 @@ Every technique belongs to an age (`eras.rs`), and builds on nothing from a late
 | **Iron** | ironworking | that, coinage, steelworking, water mill, heavy plow |
 
 Nobody works out anything of an age before their people know half of the one before it.
-From there it comes the more easily the more of it they have: at half at a twentieth of
-the usual chance, and from 80% on unhindered. What counts is what the grown-ups of a
+Most of it is enough: just at half new things come at a twentieth of the usual chance, and from
+60% on unhindered, whatever they never came to. What counts is what the grown-ups of a
 people know **between them**, and only what they could know: a people far from any water
 isn't held back for want of boats, nor a world without war for want of shields. Outcasts
 are held to the same.
@@ -2626,20 +2626,41 @@ needs a quarter of the age before to make anything of it, so bronze doesn't spre
 hunters. Whoever moves in brings along what they know, and a people is not of the Iron
 Age for having taken in a smith.
 
-How easy each technique is (above) is also multiplied by a pace of its own, from 0.0007 for the
+How easy each technique is (above) is also multiplied by a pace of its own, from 0.0014 for the
 bronze weapon to 20 for cultivation. The aim is for history to run at about five times the pace it did:
-800 to 1,000 years from the first fields to copper, 300 more to bronze, 350 to 400 to iron, and
+some 600 years from the first fields to copper, 300 more to bronze, 350 to 400 to iron, and
 coins and steel 100 to 200 years after that. Most of what an age has to offer comes fairly
 soon, and the metal the next one is known by takes the longest. **Coinage** is of the Iron Age
 and waits until a people knows iron; it used to come in the Bronze Age, before there was any.
 
-What someone works out also goes by the **size of the map**: 300 / `--capacity` times as much,
-so half as much where there is room for twice as many people. Otherwise a wider map, with more
-people to think of something, would run through the ages faster. It goes by what the map can feed and
+What someone works out also goes by the **size of the map**: √(300 / `--capacity`) times as much,
+so half as much where there is room for four times as many people. Otherwise a wider map, with more
+people to think of something, would run through the ages faster. It used to be 300 / `--capacity`, but a map with room
+for nine times as many has only two to three times as many people in it for its first centuries. It goes by what the map can feed and
 not by how many live there, so a people that grows still gets ahead, and one struck by a
 plague falls behind.
 
-Since the land fills up as it did (see How full the land gets), three worlds of full size
+**Long tried.** Who thinks of a thing is luck, and some peoples would wait for a thousand years. One that has lived in
+an age for longer than is usual (900 years in the Stone Age, 600 in the Neolithic, 300 in the Copper Age and 375 in the Bronze Age, or half of that
+with `--tech-pace 2`) comes to every new thing the sooner: twice as soon a third beyond the usual span, and at most five times. It goes by each
+people's own past and not by the calendar, a daughter people keeps what its mother has tried, and it opens no age.
+
+**Worlds that got stuck.** Full-size worlds (`--farming-tribes 4 --tech-pace 2`) could stay in the Neolithic for good: seed 5 had neither pots nor
+copper after 400 years. Its peoples knew 6 of the 11 techniques of the Neolithic, which left them at 7% of the usual chance (80% was needed to be unhindered); each of
+them thought of things at 0.44 of the usual rate for the size of the map; and only one in twelve lives on copper ore. So most of an age is enough now, the size of the map counts for less, copper is
+worked out 2.5 times and bronze twice as easily (0.0035 and 0.0014, from 0.0014 and 0.0007). Years of the first copper, bronze and iron with `--tech-pace 2`:
+
+| World | Copper | Bronze | Iron | Ran for |
+|---|---|---|---|---|
+| full size, seed 5 | 208 | 566 | – | 600 |
+| full size, seed 7 | 373 | – | – | 600 |
+| `--grid 8 --across 42 --capacity 135`, seed 1 | 84 | 220 | 293 | 656 |
+| small (grid 6), seed 21 | 119 | 211 | 266 | 500 |
+| small, seed 22 | 148 | 216 | – | 500 |
+| small, seed 23 | 192 | 366 | – | 500 |
+| small, seed 24 | 264 | – | – | 500 |
+
+What follows was measured before that. Since the land fills up as it did (see How full the land gets), three worlds of full size
 (`--grid 12 --across 64 --capacity 300`) had taken only 360, 444 and 743 years from the first fields to
 iron, with coins before it. Now, with four farming peoples from the start:
 
