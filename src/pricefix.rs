@@ -37,6 +37,7 @@ use crate::specialists;
 use crate::statecraft::Regime;
 use crate::trade;
 use crate::violence::{self, Cause};
+use crate::worth;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 use std::collections::BTreeMap;
@@ -208,7 +209,7 @@ fn expected_price(world: &World, cell: usize, free: f32) -> f32 {
             continue;
         }
         if camp::distance(world, cell, other) <= NEAR_MARKET {
-            let there = (p.grain / p.coin.max(0.1)) * NEAR_DISCOUNT;
+            let there = (p.grain / p.coin.max(worth::least(world, 0.1))) * NEAR_DISCOUNT;
             if there > best {
                 best = there;
             }
@@ -400,7 +401,7 @@ pub(crate) fn bread(world: &mut World) {
             let j = crate::maths::pick(&mut world.pricefix_rng, i + 1);
             queue.swap(i, j);
         }
-        let free = trade::going(world, cell).grain.max(0.1);
+        let free = trade::going(world, cell).grain.max(worth::least(world, 0.1));
         let ref_price = expected_price(world, cell, free);
         let legal_price = free.min(cap_price);
         let binds = cap_price < ref_price;
@@ -867,7 +868,7 @@ fn step_decree(world: &mut World, t: usize, ms: &MarketState) {
         return;
     };
     world.stats.pricefix.months += 1;
-    let free = trade::going(world, ms.ref_cell).grain.max(0.1);
+    let free = trade::going(world, ms.ref_cell).grain.max(worth::least(world, 0.1));
     let d = *world.price_caps.get(&tribe_id).expect("checked active");
     let gap = ((free - d.cap) / free).clamp(0.0, 1.0);
     let binds = free > d.cap * 1.02;
@@ -975,13 +976,13 @@ fn consider_decree(world: &mut World, t: usize, ms: &MarketState) {
         return;
     }
     let p = world.prices.get(&ms.ref_cell).copied().unwrap_or_default();
-    let free = (p.grain / p.coin.max(0.1)).max(0.1);
-    let usual = 1.0 / p.coin.max(0.1);
+    let free = (p.grain / p.coin.max(worth::least(world, 0.1))).max(worth::least(world, 0.1));
+    let usual = 1.0 / p.coin.max(worth::least(world, 0.1));
     let zeal = (0.35 * generosity + 0.35 * ambition + 0.30 * harsh).clamp(0.0, 1.0);
     let noise = world.pricefix_rng.gen_range(-0.12f32..=0.12f32);
     let cut = (MILDEST_CUT - (MILDEST_CUT - DEEPEST_CUT) * zeal + noise).clamp(DEEPEST_CUT, MILDEST_CUT);
     let cap_price = (free * cut).max(0.25 * usual).max(0.05);
-    let cap_usual = cap_price * p.coin.max(0.1);
+    let cap_usual = cap_price * p.coin.max(worth::least(world, 0.1));
     let min_months = MIN_HOLD + (STUBBORN_HOLD * (0.5 * ambition + 0.5 * tradition)) as u16;
     let tribe_id = world.tribes[t].id;
     world.price_caps.insert(tribe_id, Decree {
@@ -1033,7 +1034,7 @@ fn consider_decree(world: &mut World, t: usize, ms: &MarketState) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::sim::ages;
     use crate::tech::{self, Tech};
@@ -1081,12 +1082,12 @@ mod tests {
         (w, a, b)
     }
 
-    fn set_cap(w: &mut World, tribe: u32, chief: SimId, cap_price: f32) {
-        w.price_caps.insert(tribe, Decree {
-            by: chief,
-            cap: cap_price,
-            cap_usual: cap_price,
-            since: w.month,
+    pub(crate) fn decree() -> Decree {
+        Decree {
+            by: 0,
+            cap: 1.0,
+            cap_usual: 1.0,
+            since: 0,
             min_months: 6,
             calm_months: 0,
             dry_months: 0,
@@ -1097,7 +1098,11 @@ mod tests {
             fed_buyers: 0,
             short_buyers: 0,
             seizures: 0,
-        });
+        }
+    }
+
+    fn set_cap(w: &mut World, tribe: u32, chief: SimId, cap_price: f32) {
+        w.price_caps.insert(tribe, Decree { by: chief, cap: cap_price, cap_usual: cap_price, since: w.month, ..decree() });
     }
 
     #[test]

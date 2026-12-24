@@ -197,7 +197,12 @@ pub(crate) fn would_keep(world: &World, id: SimId, k: usize) -> bool {
 pub(crate) fn price(k: usize, n: f32) -> f32 {
     let mut lot = [0.0; SPECIES];
     lot[k] = n;
-    herds::meat(&lot) * if k == HORSES { A_HORSE } else { ON_THE_HOOF }
+    herds::meat(&lot) * over_meat(k)
+}
+
+/// What an animal usually goes for next to the meat on it.
+pub(crate) fn over_meat(k: usize) -> f32 {
+    if k == HORSES { A_HORSE } else { ON_THE_HOOF }
 }
 
 /// Animals change hands, or are driven off by robbers.

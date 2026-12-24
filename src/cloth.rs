@@ -21,6 +21,7 @@ use crate::farm;
 use crate::food;
 use crate::guilds;
 use crate::herds;
+use crate::market;
 use crate::marriage;
 use crate::nobility;
 use crate::rest::{TRAIN_FOOD, TRAIN_RESERVE};
@@ -29,6 +30,7 @@ use crate::skills;
 use crate::specialists;
 use crate::tech::{self, Artifact, Tech};
 use crate::world::{Config, World};
+use crate::worth;
 
 /// Garments' worth of flax from a plot each year, and the food that would have grown there.
 const FLAX: f32 = 0.2;
@@ -176,6 +178,30 @@ fn sell_at_home(world: &mut World, members: &[SimId]) {
         };
         let buyer = Some(seller).filter(|&s| wants(s)).or_else(|| members.iter().copied().find(|&id| id != seller && wants(id) && pays(id)));
         let Some(buyer) = buyer else { continue };
+        if buyer != seller && worth::on(world) {
+            // For whichever is worth more to who made it, at what it goes for.
+            let rate = market::rate(world, camp, market::cloth_of(true));
+            let (table, s) = (worth::table(world, seller), world.sim(buyer));
+            let spare = s.store.max(s.grain) - KEPT_BACK * household(world, buyer).map(|f| food::need(world, f)).sum::<f32>();
+            if !market::would_buy(world, buyer, s.store, rate) || !market::would_sell(world, seller, market::cloth_of(true), rate) {
+                continue;
+            }
+            let Some((food, coin)) = worth::terms(world, &table, seller, buyer, PRICE[1] * rate, spare.max(0.0)) else {
+                worth::turned_down(world);
+                continue;
+            };
+            guilds::settle(world, buyer, seller, coin);
+            worth::went_for(world, market::cloth_of(true), rate);
+            worth::paid(world, &table, food, coin);
+            world.sim_mut(seller).cloth[1] -= 1.0;
+            world.stats.cloth.at_home += 1;
+            let b = world.sim_mut(buyer);
+            b.finery += 1.0;
+            *if b.store >= b.grain { &mut b.store } else { &mut b.grain } -= food;
+            world.sim_mut(seller).store += food;
+            guilds::dues(world, seller, food + coin);
+            continue;
+        }
         world.sim_mut(seller).cloth[1] -= 1.0;
         world.stats.cloth.at_home += 1;
         let b = world.sim_mut(buyer);

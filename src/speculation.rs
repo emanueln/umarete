@@ -34,7 +34,7 @@ use crate::farm;
 use crate::food;
 use crate::genes::Trait;
 use crate::guilds::{self, GuildKind};
-use crate::maths;
+use crate::maths::{self, Maths};
 use crate::reputation;
 use crate::sim::{DeathCause, SimId};
 use crate::tech::{self, Tech};
@@ -42,6 +42,7 @@ use crate::trade::{self, Cargo};
 use crate::urban;
 use crate::violence::{self, Cause};
 use crate::world::{ChronicleKind, World, people, person};
+use crate::worth;
 use rand::Rng;
 
 /// Years that prices are remembered for, how far they are thought to stray before anyone
@@ -54,7 +55,7 @@ const AHEAD: usize = 24;
 /// How much of the usual spread above the usual price the timid and the boldest hold out for.
 const HOLDS_OUT: [f32; 2] = [0.2, 1.8];
 /// What a month of waiting is worth to someone with no restraint, as a share of the price.
-const IMPATIENCE: f32 = 0.03;
+pub(crate) const IMPATIENCE: f32 = 0.03;
 /// How far someone without any wits follows a price that has risen or fallen in a quarter.
 const FOLLOWS: f32 = 0.8;
 /// How far a hunch strays in a month, and what is left of it after one.
@@ -93,9 +94,9 @@ const OVER: f32 = 3.0;
 const GIVES: f32 = 0.15;
 /// Steps that a house takes grain to sell, what is lost on each, how much more it must fetch there, the least
 /// worth taking and the most.
-const GOES: usize = 4;
-const ON_THE_WAY: f32 = 0.04;
-const WORTH_IT: f32 = 1.25;
+pub(crate) const GOES: usize = 4;
+pub(crate) const ON_THE_WAY: f32 = 0.04;
+pub(crate) const WORTH_IT: f32 = 1.25;
 const LEAST_LOAD: f32 = 2.0;
 const MOST_LOAD: f32 = 8.0;
 
@@ -436,13 +437,19 @@ fn expects(world: &World, id: SimId, past: &Past, spoils: f32, hunch: f32) -> f3
 
 /// A trade moves the price of grain at a market.
 fn moved(world: &mut World, cell: usize, food: f32, heads: usize) {
+    if worth::on(world) {
+        if let Some(p) = world.prices.get_mut(&cell) {
+            p.grain = (p.grain * (MOVES * food / heads.max(1) as f32).e_to()).max(worth::NEVER_ZERO);
+        }
+        return;
+    }
     if let Some(p) = world.prices.get_mut(&cell) {
         p.grain = (p.grain * (1.0 + MOVES * food / heads.max(1) as f32).max(0.5)).clamp(CHEAPEST, DEAREST);
     }
 }
 
 fn price(world: &World, cell: usize) -> f32 {
-    trade::going(world, cell).grain.max(0.05)
+    trade::going(world, cell).grain.max(worth::least(world, 0.05))
 }
 
 // ---- A month at the markets ----
@@ -554,7 +561,14 @@ fn buy(world: &mut World, owner: Owner, there: &[&(usize, usize, Vec<SimId>)], h
             }
         }
         let Some((seller, spare, grain)) = best else { break };
-        let food = (PARTS_WITH * spare).min(LOT).min(room).min(budget / price);
+        let spare = PARTS_WITH * spare;
+        let spare = if worth::on(world) { spare.min(worth::table(world, seller).sells(worth::going(world, seller).0)) } else { spare };
+        if worth::on(world) && spare < 0.05 {
+            // It is worth more to them than that.
+            sold.push(seller);
+            continue;
+        }
+        let food = spare.min(LOT).min(room).min(budget / price);
         let coin = (food * price).min(purse(world, owner));
         put_in(world, owner, -coin);
         let s = world.sim_mut(seller);

@@ -1,6 +1,7 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
 use crate::levant;
+use crate::worth;
 use crate::market;
 use crate::density;
 use crate::reputation;
@@ -371,6 +372,9 @@ pub struct Config {
     pub dear_coin: bool,
     /// Whether each kind of thing has a price of its own at each market, by who wants it and who has it (see `market`).
     pub real_prices: bool,
+    /// Whether prices go as high and as low as people take them, with no limit but a chief's decree, and food that is given in
+    /// payment is worth what it is to whoever gets it (see `worth`).
+    pub free_prices: bool,
     /// Whether those who lend ask for what coin is worth where they live and for the risk they take, and people with
     /// coin to spare lend it to their neighbours (see `interest`).
     pub interest_rates: bool,
@@ -623,6 +627,7 @@ impl Config {
             coin_first: false,
             dear_coin: false,
             real_prices: false,
+            free_prices: false,
             interest_rates: false,
             speculation: false,
             density: false,
@@ -654,7 +659,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, ..self }
     }
 }
 
@@ -763,6 +768,7 @@ impl Default for Config {
             coin_first: true,
             dear_coin: true,
             real_prices: true,
+            free_prices: true,
             interest_rates: true,
             speculation: true,
             density: true,
@@ -1157,6 +1163,8 @@ pub struct YearSnapshot {
     pub offmap: offmap::Year,
     /// The copper that had gone there by this year (see `copper`).
     pub copper: copper::Year,
+    /// How far apart prices were, and what people had been paid in by this year (see `worth`).
+    pub worth: worth::Year,
     /// Baths, arenas, forums and temples (see `publicworks`).
     pub public_works: publicworks::Year,
     pub price_decrees: u32,
@@ -1401,6 +1409,7 @@ pub struct Stats {
     pub ventures: ventures::Tally,
     pub offmap: offmap::Tally,
     pub copper: copper::Tally,
+    pub worth: worth::Tally,
     pub public_works: publicworks::Tally,
     pub climate: climate::Tally,
     pub reputation: reputation::Tally,
@@ -2033,6 +2042,10 @@ pub struct World {
     stepping: bool,
     /// What each tribe amounts to in a war, and how often `tribe` had been changed when it was last swapped.
     pub(crate) kept: kept::Kept,
+    /// What was worked out this month about who eats from which store (see `worth`).
+    pub(crate) worth: std::cell::RefCell<worth::Known>,
+    /// What houses, land, horses and evenings go for where they are (see `worth`).
+    pub(crate) asked: worth::Asked,
     swapped_at: u64,
     /// Sums over this year's months of the share of adults hungry and well fed.
     year_hunger: (f32, f32),
@@ -2204,6 +2217,8 @@ impl World {
             lore: Default::default(),
             stepping: false,
             kept: Default::default(),
+            worth: Default::default(),
+            asked: Default::default(),
             swapped_at: 0,
             year_hunger: (0.0, 0.0),
             food_recorded: (0.0, 0.0),
@@ -3622,6 +3637,7 @@ impl World {
             ventures: ventures::year(self),
             offmap: offmap::year(self),
             copper: copper::year(self),
+            worth: worth::year(self),
             public_works: publicworks::year(self),
             price_decrees: self.stats.pricefix.decrees,
             grain_held_back: self.stats.pricefix.held_back,

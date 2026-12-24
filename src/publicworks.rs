@@ -49,6 +49,7 @@ use crate::trade::{self, Cargo};
 use crate::urban::{self, Tier};
 use crate::vice::{self, Trade};
 use crate::violence::{self, Grudge};
+use crate::worth;
 use crate::world::{ChronicleKind, World, people, person};
 use rand::Rng;
 use std::collections::BTreeMap;
@@ -283,7 +284,7 @@ fn means(world: &World, id: SimId) -> f32 {
 
 /// What is in a chest, in months of food.
 fn worth(world: &World, w: &Work) -> f32 {
-    w.food + w.coin / trade::going(world, w.cell).grain.max(0.1)
+    w.food + w.coin / trade::going(world, w.cell).grain.max(worth::least(world, 0.1))
 }
 
 /// How far a town has the good of one of these, 0 to 1.
@@ -399,7 +400,7 @@ pub(crate) fn build(world: &mut World, id: SimId, free: f32) -> f32 {
 
 /// Someone gets so many months of food out of a chest: food as far as there is any, and coin for the rest. Returns both.
 fn pay_out(world: &mut World, i: usize, to: SimId, sum: f32) -> (f32, f32) {
-    let price = trade::going(world, world.public_works.all[i].cell).grain.max(0.1);
+    let price = trade::going(world, world.public_works.all[i].cell).grain.max(worth::least(world, 0.1));
     let w = &mut world.public_works.all[i];
     let food = sum.min(w.food);
     let coin = ((sum - food) * price).min(w.coin).max(0.0);
@@ -937,7 +938,7 @@ fn buy_grain(world: &mut World, i: usize, there: &[SimId], wanted: f32) {
     if short <= 0.0 || w.coin <= 0.0 {
         return;
     }
-    let price = trade::going(world, w.cell).grain.max(0.1);
+    let price = trade::going(world, w.cell).grain.max(worth::least(world, 0.1));
     let sells = |&id: &SimId| patronage::free(world, id) && guilds::reckons_in_coin(world, id);
     let Some(seller) = there.iter().copied().filter(sells).max_by(|&a, &b| world.sim(a).store.total_cmp(&world.sim(b).store).then(b.cmp(&a))) else { return };
     let food = short.min(world.public_works.all[i].coin / price).min(patronage::spare_at_home(world, seller).0);
@@ -988,7 +989,7 @@ fn pilgrims(world: &mut World, i: usize, t: usize, camps: &[(usize, usize, Vec<S
         }
         party.retain(|&id| world.sim(id).alive);
         let brought = (food * passage.kept, coin * passage.coin_kept);
-        let worth = brought.0 + brought.1 / trade::going(world, cell).grain.max(0.1);
+        let worth = brought.0 + brought.1 / trade::going(world, cell).grain.max(worth::least(world, 0.1));
         let w = &mut world.public_works.all[i];
         (w.food, w.coin, w.last) = (w.food + brought.0, w.coin + brought.1, Some(world.month));
         guests_spend(world, cell, &party);

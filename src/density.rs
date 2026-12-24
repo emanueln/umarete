@@ -90,8 +90,8 @@ mod tests {
     use crate::disease::Strain;
 
     /// A small world with parcels of the usual size, where everybody farms.
-    fn small(density: bool, years: u32) -> World {
-        let mut w = World::new(Config { grid: 6, across_km: 32.0, capacity: 75.0, founding_tribes: 2, farming_tribes: 2, years, density, ..Config::default() }, 3);
+    fn small(density: bool, years: u32, seed: u64) -> World {
+        let mut w = World::new(Config { grid: 6, across_km: 32.0, capacity: 75.0, founding_tribes: 2, farming_tribes: 2, years, density, ..Config::default() }, seed);
         w.run();
         w
     }
@@ -128,7 +128,12 @@ mod tests {
     fn farmers_fill_the_land_as_they_did() {
         let km2 = 0.77 * 32.0 * 32.0 * 0.866;
         let mean = |w: &World| w.stats.yearly.iter().skip(150).map(|y| y.population as f32).sum::<f32>() / (w.stats.yearly.len() - 150) as f32 / km2;
-        let (full, empty) = (mean(&small(true, 250)), mean(&small(false, 250)));
+        // One world may fare badly all by itself, so there are two of each.
+        let two = |density: bool| {
+            let worlds = std::thread::scope(|s| [3, 4].map(|seed| s.spawn(move || mean(&small(density, 250, seed)))).map(|t| t.join().unwrap()));
+            worlds.iter().sum::<f32>() / 2.0
+        };
+        let (full, empty) = (two(true), two(false));
         assert!(full > 0.4 && full < 2.5 && full > 1.5 * empty, "{full} and {empty}");
     }
 }

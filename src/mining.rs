@@ -27,12 +27,14 @@ use crate::guilds;
 use crate::land::{Land, NO_OWNER, Terrain};
 use crate::levant;
 use crate::luxury;
+use crate::market;
 use crate::offmap;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::steel;
 use crate::tech::{self, Artifact, Knowledge, Tech};
 use crate::tools;
 use crate::wild;
+use crate::worth;
 use crate::world::{ChronicleKind, Tribe, World, people};
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -993,7 +995,7 @@ fn pick(world: &World, from: &mut Vec<SimId>, most: usize, near: impl Fn(&World,
 /// A free miner's wage, in food and coin.
 fn pay(world: &mut World, payer: SimId, id: SimId) {
     let wage = WAGE * FREE_TIME;
-    let (eaten, coin) = guilds::wage(world, payer, id, wage);
+    let (eaten, coin) = guilds::wage(world, payer, id, wage, world.sim(payer).store);
     world.sim_mut(payer).store -= wage - coin;
     let s = world.sim_mut(id);
     s.starvation = (s.starvation - eaten).max(-1.0);
@@ -1127,6 +1129,11 @@ pub(crate) fn mint(world: &mut World, adults: &[SimId], most: f32, spare: impl F
         for (kind, worth, fuel) in [(Deposit::Silver, SILVER_COIN, SILVER_COIN_FUEL), (Deposit::Copper, COPPER_COIN, COPPER_COIN_FUEL)] {
             let k = kind as usize;
             let mut have = world.tribe.resources[k];
+            // Nobody strikes coins that buy less than the metal in them.
+            let camp = world.sim(id).camp;
+            if worth::on(world) && worth * worth::going(world, id).1 < price(kind) * market::rate(world, camp, market::ore(kind)) {
+                continue;
+            }
             if kind == Deposit::Copper {
                 if world.tribe.resources[Deposit::Silver as usize] > 0.0 && about >= MODEST * heads {
                     continue;
@@ -1609,6 +1616,8 @@ mod tests {
     /// Months of barter between the two tribes of `world`, who are on good terms.
     fn barter(ore: Ores, techs: &[Tech]) -> World {
         let (mut w, a, b) = world();
+        // Nobody eats in these months, and with free prices whoever sells would soon have food enough.
+        w.cfg.free_prices = false;
         w.tribes[0].resources = ore;
         teach(&mut w, &b, techs);
         w.shift_relation(w.tribes[0].id, w.tribes[1].id, 0.8);

@@ -23,6 +23,7 @@ use crate::specialists;
 use crate::tribute::Allies;
 use crate::violence::{self, Cause};
 use crate::world::{ChronicleKind, World, people, person};
+use crate::worth;
 use rand::Rng;
 
 /// Fewest in a band that is worth paying, and how far off they may be.
@@ -125,7 +126,7 @@ pub(crate) fn hire(world: &mut World, t: usize, payer: SimId, foe: u32, odds: Op
         return None;
     }
     let (us, tribe) = (world.tribes[t].id, world.tribes[company.tribe].id);
-    let paid = crime::pay(world, payer, company.leader, price);
+    let paid = worth::pay(world, payer, company.leader, price)?;
     let tally = &mut world.stats.mercenaries;
     tally.pay += paid;
     if odds.is_some() {

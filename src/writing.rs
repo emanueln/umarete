@@ -27,12 +27,14 @@ use crate::farm::{self, Field};
 use crate::food;
 use crate::genes::Trait;
 use crate::guilds;
+use crate::market;
 use crate::maths;
 use crate::sim::{Sim, SimId};
 use crate::social;
 use crate::specialists;
 use crate::tech::{self, Tech};
 use crate::trade;
+use crate::worth::{self, Local};
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 
@@ -245,8 +247,13 @@ fn family_need(world: &World, id: SimId) -> f32 {
 /// Food eaten in a month by everyone who lives off what someone has: their
 /// family and, if they keep a network's store, all who eat from it.
 pub(crate) fn need_of_all(world: &World, id: SimId) -> f32 {
+    fed_by(world, id).into_iter().map(|f| food::need(world, f)).sum()
+}
+
+/// All of those.
+fn fed_by(world: &World, id: SimId) -> Vec<SimId> {
     if world.between_months() {
-        return need_among(world, id, &world.tribe_around(id).members);
+        return fed_among(world, id, &world.tribe_around(id).members);
     }
     let mut fed = farm::family(world, id);
     if camp::leader_of(world, id) == id {
@@ -257,18 +264,22 @@ pub(crate) fn need_of_all(world: &World, id: SimId) -> f32 {
         fed.sort_unstable();
         fed.dedup();
     }
-    fed.into_iter().map(|f| food::need(world, f)).sum()
+    fed
 }
 
 /// The same between tribes' months, for someone among these people.
 pub(crate) fn need_among(world: &World, id: SimId, members: &[SimId]) -> f32 {
+    fed_among(world, id, members).into_iter().map(|f| food::need(world, f)).sum()
+}
+
+fn fed_among(world: &World, id: SimId, members: &[SimId]) -> Vec<SimId> {
     let mut fed = farm::family(world, id);
     for m in members.iter().copied().filter(|&m| m != id && world.sim(m).alive && world.sim(m).patron.is_some() && trade::keeper(world, m) == id) {
         fed.extend(farm::family(world, m));
     }
     fed.sort_unstable();
     fed.dedup();
-    fed.into_iter().map(|f| food::need(world, f)).sum()
+    fed
 }
 
 fn family_hungry(world: &World, id: SimId) -> bool {
@@ -314,11 +325,18 @@ pub fn land_market(world: &mut World) {
     let heads: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| farm::household(world, id).is_some()).collect();
     for &seller in &heads {
         let Some(short) = pressed(world, seller) else { continue };
-        let mut left = MOST_SOLD.min((short / SALE_PRICE).ceil().max(1.0) as u32);
+        let camp = world.sim(seller).camp;
+        let mut left = MOST_SOLD.min((short / plot(world, camp)).ceil().max(1.0) as u32);
+        if worth::on(world) {
+            let wanted = sought(world, &heads, seller);
+            worth::seen(world, camp, Local::Land, left as f32, wanted as f32);
+        }
         while left > 0 && pressed(world, seller).is_some() {
             let Some((buyer, field, most)) = match_buyer(world, &heads, seller) else { break };
             let plots = left.min(most);
-            sell(world, seller, buyer, field, plots);
+            if !sell(world, seller, buyer, field, plots) {
+                break;
+            }
             left -= plots;
         }
     }
@@ -340,24 +358,39 @@ fn pressed(world: &World, id: SimId) -> Option<f32> {
     }
 }
 
+/// What a plot goes for on a parcel.
+pub(crate) fn plot(world: &World, cell: usize) -> f32 {
+    SALE_PRICE * worth::asked(world, cell, Local::Land)
+}
+
+/// How many plots like the first that someone would sell others want, and can pay for.
+fn sought(world: &mut World, heads: &[SimId], seller: SimId) -> u32 {
+    let Some(field) = world.sim(seller).fields.iter().find(|f| f.titled && f.sown.is_none()).copied() else { return 0 };
+    let price = plot(world, world.sim(seller).camp);
+    let others = heads.iter().copied().filter(|&b| b != seller && world.sim(b).alive && !farm::same_household(world, seller, b));
+    let able: Vec<(SimId, u32)> = others.map(|b| (b, affords(world, b, price))).filter(|x| x.1 > 0).collect();
+    able.into_iter().map(|(b, most)| farm::short_of(world, b, &field).min(most)).sum()
+}
+
 /// Plots someone can pay for without going short.
-fn affords(world: &World, id: SimId) -> u32 {
+fn affords(world: &World, id: SimId, price: f32) -> u32 {
     let s = world.sim(id);
     let over = s.store + s.grain - farm::seed_for(s) + guilds::purse(world, id);
-    if over < SALE_PRICE {
+    if over < price || worth::on(world) && price > SALE_PRICE * market::gives(world, id, over) {
         return 0;
     }
-    ((over - BUYERS_RESERVE * need_of_all(world, id)) / SALE_PRICE).max(0.0) as u32
+    ((over - BUYERS_RESERVE * need_of_all(world, id)) / price).max(0.0) as u32
 }
 
 /// The richest who would work a bare field of someone's, which one, and how many
 /// of its plots they want and can pay for: the first with a title that anyone
 /// wants.
 fn match_buyer(world: &mut World, heads: &[SimId], seller: SimId) -> Option<(SimId, usize, u32)> {
+    let price = plot(world, world.sim(seller).camp);
     let mut rich: Vec<(SimId, u32)> = heads
         .iter()
         .filter(|&&b| b != seller && world.sim(b).alive && !farm::same_household(world, seller, b))
-        .map(|&b| (b, affords(world, b)))
+        .map(|&b| (b, affords(world, b, price)))
         .filter(|&(_, plots)| plots > 0)
         .collect();
     let riches = |id: SimId| world.sim(id).store + world.sim(id).grain + guilds::purse(world, id);
@@ -374,13 +407,27 @@ fn match_buyer(world: &mut World, heads: &[SimId], seller: SimId) -> Option<(Sim
 /// Plots with a title change hands for food, or for coin if the seller's family
 /// has enough to eat. The seller settles their debt with
 /// what their family doesn't need at once.
-fn sell(world: &mut World, seller: SimId, buyer: SimId, field: usize, plots: u32) {
+fn sell(world: &mut World, seller: SimId, buyer: SimId, field: usize, plots: u32) -> bool {
+    let mut agreed = None;
+    if worth::on(world) {
+        // For whichever is worth more to them, or not at all if the buyer hasn't enough of either to make it worth their while.
+        let b = world.sim(buyer);
+        let spare = (b.store + b.grain - farm::seed_for(b) - BUYERS_RESERVE * need_of_all(world, buyer)).max(0.0);
+        let table = worth::house(world, seller);
+        agreed = worth::terms(world, &table, seller, buyer, plot(world, world.sim(seller).camp) * plots as f32, spare);
+        let Some((food, coin)) = agreed else {
+            worth::turned_down(world);
+            return false;
+        };
+        worth::paid(world, &table, food, coin);
+    }
     let piece = farm::carve(world, seller, field, plots);
     farm::hand_over(world, buyer, piece);
-    let price = SALE_PRICE * piece.plots as f32;
+    let price = agreed.map_or(SALE_PRICE * piece.plots as f32, |(food, coin)| food + coin);
     let b = world.sim(buyer);
     let food = (b.store + b.grain - farm::seed_for(b)).max(0.0);
-    let coin = guilds::settle(world, buyer, seller, if family_hungry(world, seller) { (price - food).max(0.0) } else { price });
+    let coins = agreed.map_or(if family_hungry(world, seller) { (price - food).max(0.0) } else { price }, |a| a.1);
+    let coin = guilds::settle(world, buyer, seller, coins);
     pay(world, buyer, price - coin);
     let mut left = price - coin;
     let creditor = creditor(world, seller).filter(|_| !family_hungry(world, seller));
@@ -416,6 +463,7 @@ fn sell(world: &mut World, seller: SimId, buyer: SimId, field: usize, plots: u32
         }
         world.chronicle(ChronicleKind::Discovery, if first { 2 } else { 0 }, tribe, text);
     }
+    true
 }
 
 /// Land that passed to someone's heir, as it was: each field's parcel and soil.
@@ -1008,7 +1056,7 @@ mod tests {
         // Plenty for one, and not for five.
         (w.sim_mut(m[1]).store, w.sim_mut(m[1]).pays) = (3.0 * UNTAXED * own, 1.0);
         let store = w.sim(m[1]).store;
-        assert!(affords(&w, m[1]) > 0);
+        assert!(affords(&w, m[1], SALE_PRICE) > 0);
         assert!(land_fee(&mut w, m[1], m[1]) > 0.0);
         w.sim_mut(m[1]).store = store;
         for &id in &m[2..] {
@@ -1026,10 +1074,10 @@ mod tests {
         assert!(w.between_months() && w.tribe.members.is_empty());
         assert!((need_of_all(&w, m[1]) - all).abs() < 1e-4 && need_of_all(&w, m[2]) == family_need(&w, m[2]));
         w.activate(0);
-        assert_eq!((affords(&w, m[1]), land_fee(&mut w, m[1], m[1])), (0, 0.0));
+        assert_eq!((affords(&w, m[1], SALE_PRICE), land_fee(&mut w, m[1], m[1])), (0, 0.0));
         // Out of what is left over beyond that, both.
         w.sim_mut(m[1]).store = 2.0 * UNTAXED * all;
-        assert!(affords(&w, m[1]) > 0 && land_fee(&mut w, m[1], m[1]) > 0.0);
+        assert!(affords(&w, m[1], SALE_PRICE) > 0 && land_fee(&mut w, m[1], m[1]) > 0.0);
         assert!(w.sim(m[1]).store > UNTAXED * all);
     }
 
@@ -1193,7 +1241,7 @@ mod tests {
         assert!(most > 1);
         field(&mut w, m[1], cell, most - 1, false);
         assert_eq!(farm::short_of(&mut w, m[1], &offered), 1);
-        assert!(farm::short_of(&mut w, m[2], &offered) > 1 && affords(&w, m[1]) > 1 && affords(&w, m[2]) > 1);
+        assert!(farm::short_of(&mut w, m[2], &offered) > 1 && affords(&w, m[1], SALE_PRICE) > 1 && affords(&w, m[2], SALE_PRICE) > 1);
         land_market(&mut w);
         let bought = |id: SimId| w.sim(id).fields.iter().filter(|f| f.titled).map(|f| f.plots).sum::<u32>();
         assert_eq!((bought(m[1]), bought(m[2]), plots(&w, m[0])), (1, 1, 6));

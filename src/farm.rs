@@ -1251,13 +1251,18 @@ fn learn_by_doing(world: &mut World, adults: &[SimId]) {
 /// has salt to keep the damp and the weevils out, and less in a village or town,
 /// where stores are better built and watched.
 pub(crate) fn grain_spoilage(world: &World, adults: &[SimId]) -> f32 {
+    grain_spoilage_with(world, adults, world.tribe.salted)
+}
+
+/// The same among people who have salt or don't.
+pub(crate) fn grain_spoilage_with(world: &World, adults: &[SimId], salted: bool) -> f32 {
     let lost = if adults.iter().any(|&a| tech::knows(world.sim(a).knows, Tech::Granary)) {
         GRANARY_SPOILAGE.min(world.cfg.spoilage)
     } else {
         world.cfg.spoilage
     };
     let lost = if !world.cfg.pits && tech::any_masters(world, adults, Tech::Pottery) { lost * (1.0 - tech::POTTERY_SAVES) } else { lost };
-    let lost = if world.tribe.salted { lost * mining::SALTED_SPOILAGE } else { lost };
+    let lost = if salted { lost * mining::SALTED_SPOILAGE } else { lost };
     let lost = adults.first().map_or(lost, |&a| lost * crops::spoils(world, world.sim(a)));
     adults.first().map_or(lost, |&a| lost * urban::grain_loss(world, world.sim(a).camp))
 }

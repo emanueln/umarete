@@ -38,6 +38,7 @@ use crate::social;
 use crate::statecraft::{self, Regime};
 use crate::violence::{self, Cause};
 use crate::warbands;
+use crate::worth;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 
@@ -391,9 +392,19 @@ fn pay(world: &mut World, master: SimId, id: SimId) {
     }
     let rate = coin::at_the_door(world, id);
     let spare = (world.sim(master).store + world.sim(master).grain - KEEPS).max(0.0);
-    let coin = guilds::pay_coin(world, master, id, WAGE * rate, spare);
-    let owed = (WAGE - coin / rate).max(0.0);
-    let food = owed.min(spare);
+    let (food, coin, short) = if worth::on(world) {
+        // Whatever is worth more to them comes first, and whoever has plenty wants more food for the same work.
+        let grain = worth::going(world, id).0;
+        let (food, coin, settled) = worth::owes(world, master, id, WAGE * grain, spare);
+        let table = worth::house(world, id);
+        worth::paid(world, &table, food, coin);
+        (food, guilds::settle(world, master, id, coin), WAGE - settled / grain)
+    } else {
+        let coin = guilds::pay_coin(world, master, id, WAGE * rate, spare);
+        let owed = (WAGE - coin / rate).max(0.0);
+        let food = owed.min(spare);
+        (food, coin, owed - food)
+    };
     take_food(world, master, food);
     if camp::leader_of(world, id) == id {
         world.sim_mut(id).store += food;
@@ -403,7 +414,7 @@ fn pay(world: &mut World, master: SimId, id: SimId) {
     world.stats.servants.coin_paid += coin as f64;
     world.stats.servants.food_paid += food as f64;
     let Some(x) = world.servants.staff.get_mut(&id) else { return };
-    if owed - food < 0.01 {
+    if short < 0.01 {
         x.unpaid = 0;
         return;
     }
@@ -491,7 +502,7 @@ fn buy(world: &mut World, master: SimId) {
         let spare = bondage::held_by(world, holder).find(|&x| bondage::for_sale(world, x) && world.sim(x).concubine_of.is_none() && world.sim(x).partner.is_none() && !bondage::has_young(world, x) && !indoors(world, x));
         let Some(id) = spare else { continue };
         let price = PREMIUM * bondage::going_rate(world, id);
-        if !bondage::could_buy(world, master, price) || bondage::family(world, id, master) {
+        if !bondage::could_buy(world, master, price) || bondage::family(world, id, master) || !bondage::agrees(world, master, holder, price) {
             continue;
         }
         bondage::settle_price(world, master, holder, price);

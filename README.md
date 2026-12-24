@@ -310,6 +310,9 @@ cargo run --release -- --no-dear-coin
 # All goods get dearer and cheaper together, whoever wants them and whoever has them
 cargo run --release -- --no-real-prices
 
+# No price goes above or below what it was once allowed to, and a month of food is as good a payment to someone with a full granary as to the hungry
+cargo run --release -- --no-free-prices
+
 # Innkeepers want the same of everyone who borrows, merchant houses want nothing for waiting, and nobody lends coin to a neighbour
 cargo run --release -- --no-interest-rates
 

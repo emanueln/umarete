@@ -63,6 +63,7 @@ use crate::tongue;
 use crate::trade;
 use crate::tribute;
 use crate::warbands;
+use crate::worth;
 use crate::world::{ChronicleKind, Config, MAX_FOUNDING_TRIBES, Tribe, World, people, person};
 use rand::Rng;
 use std::collections::BTreeMap;
@@ -107,6 +108,8 @@ const PURSE: (f32, f32) = (1.0, 5.0);
 /// try for what a thing goes for at the market first, and come down in so many steps.
 pub(crate) const MARKUP: f32 = 1.3;
 const DEARER: f32 = 2.0;
+/// How much of a load of food is fit to sell once it is there, or what it saves them to eat it on the way.
+pub(crate) const GETS_HOME: f32 = 0.7;
 const HAGGLES: u32 = 3;
 /// Most camps a ship puts in at on one voyage, what it has to have made to go home before, and how much a
 /// camp a few parcels further along counts for next to the nearest.
@@ -739,20 +742,22 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
     }
     let (swapped, copper, gain) = copper::sell(world, t, cell, &members, hold, wants, whose);
     wants -= swapped;
+    // Food is no use to strangers but for what is left of it when they get home, and what it fetches there.
+    let takes = if worth::on(world) { GETS_HOME * hold.dear / MARKUP } else { 1.0 };
     let each = mining::price(Deposit::Tin) * hold.dear;
     let rich = members.iter().copied().filter(|&m| coined && world.sim(m).is_adult() && !world.sim(m).is_bound(world.month)).max_by(|&a, &b| world.sim(a).coin.total_cmp(&world.sim(b).coin).then(b.cmp(&a)));
     let larder = trade::could_spare(world, t, &members);
     let coins = rich.map_or(0.0, |m| FOR_TIN * world.sim(m).coin);
-    let tin = wants.min(hold.tin).min((coins + larder.map_or(0.0, |l| l.1)) / each);
+    let tin = wants.min(hold.tin).min((coins + larder.map_or(0.0, |l| l.1) * takes) / each);
     if tin >= 0.25 {
         let paid = (tin * each).min(coins);
         if let Some(m) = rich {
             world.sim_mut(m).coin -= paid;
         }
         if let Some((keeper, _, grain)) = larder {
-            give_food(world, keeper, tin * each - paid, grain);
+            give_food(world, keeper, (tin * each - paid) / takes, grain);
         }
-        (coin, food) = (paid, tin * each - paid);
+        (coin, food) = (paid, (tin * each - paid) / takes);
         world.tribes[t].resources[Deposit::Tin as usize] += tin;
         hold.tin -= tin;
         world.stats.offmap.tin += tin as f64;
@@ -770,18 +775,18 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
         });
         for _ in 0..LOT {
             let larder = trade::could_spare(world, t, &members);
-            let buyers = luxury::buys_at(world, &world.tribes[t], &members, cell, coined, larder.map(|l| (l.0, l.1)), asks);
+            let buyers = luxury::buys_at(world, &world.tribes[t], &members, cell, coined, larder.map(|l| (l.0, l.1 * takes)), asks);
             for kind in Luxury::ALL {
                 let k = kind as usize;
                 let Some(buyer) = buyers[k].filter(|_| hold.fine[k] > 0) else { continue };
                 let each = luxury::price(kind) * asks[k];
-                let larder = trade::could_spare(world, t, &members).filter(|l| l.0 == buyer && l.1 >= each);
+                let larder = trade::could_spare(world, t, &members).filter(|l| l.0 == buyer && l.1 * takes >= each);
                 if coined && luxury::affords(world, buyer, each * goods, 0.0) {
                     world.sim_mut(buyer).coin -= each * goods;
                     coin += each * goods;
                 } else if let Some((_, _, grain)) = larder {
-                    give_food(world, buyer, each, grain);
-                    food += each;
+                    give_food(world, buyer, each / takes, grain);
+                    food += each / takes;
                 } else {
                     continue;
                 }
@@ -798,9 +803,18 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
     // What they got for it, and what they came with, buys a cargo to go home with.
     let mut purse = hold.purse + coin;
     let sellers = luxury::sells(world, &members);
+    // With free prices they pay what a thing goes for here, up to what it is worth to them at home, if whoever has it lets it go for that.
+    let offer = |world: &World, seller: SimId, ware: usize, usual: f32| {
+        let rate = market::rate(world, cell, ware);
+        let sells = rate <= 1.0 + HOMEWARD && market::would_sell(world, seller, ware, rate);
+        if worth::on(world) { sells.then_some(usual * rate * goods) } else { Some(usual) }
+    };
+    let mut at_home = 0.0;
     for kind in Luxury::ALL {
-        let each = luxury::price(kind);
-        if let Some(seller) = sellers[kind as usize].filter(|_| each <= purse) {
+        let usual = luxury::price(kind);
+        let Some((seller, each)) = sellers[kind as usize].and_then(|s| Some((s, offer(world, s, market::fine(kind), usual)?))) else { continue };
+        if each <= purse {
+            at_home += (1.0 + HOMEWARD) * usual - each;
             world.treasures.chests.get_mut(&seller).expect("has some to sell").stock[kind as usize] -= 1.0;
             pay(world, t, seller, each, coined);
             (purse, bought) = (purse - each, bought + each);
@@ -808,8 +822,10 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
     }
     for _ in 0..BOLTS {
         for (dyed, seller) in cloth::sells(world, &members).into_iter().enumerate() {
-            let each = cloth::price(dyed == 1);
-            if let Some(seller) = seller.filter(|_| each <= purse) {
+            let usual = cloth::price(dyed == 1);
+            let Some((seller, each)) = seller.and_then(|s| Some((s, offer(world, s, market::cloth_of(dyed == 1), usual)?))) else { continue };
+            if each <= purse {
+                at_home += (1.0 + HOMEWARD) * usual - each;
                 cloth::sold(world, seller, None, dyed == 1);
                 pay(world, t, seller, each, coined);
                 (purse, bought) = (purse - each, bought + each);
@@ -818,11 +834,13 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
     }
     if let Some((keeper, spare, grain)) = trade::could_spare(world, t, &members) {
         let each = trade::going(world, cell).grain;
-        let n = (0.5 * spare).min(GRAIN).min(purse / each.max(0.1));
+        let spare = if worth::on(world) { spare.min(worth::table(world, keeper).sells(worth::going(world, keeper).0)) } else { spare };
+        let n = (0.5 * spare).min(GRAIN).min(purse / each.max(worth::least(world, 0.1)));
         if n >= 1.0 {
             give_food(world, keeper, n, grain);
             pay(world, t, keeper, n * each, coined);
             (purse, bought) = (purse - n * each, bought + n * each);
+            at_home += HOMEWARD * n * each;
         }
     }
     hold.purse = purse;
@@ -832,7 +850,7 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
     (tally.food, tally.coin, tally.bought) = (tally.food + food as f64, tally.coin + coin as f64, tally.bought + bought as f64);
     // What went for copper was sold as well, and that is what they came for.
     let took = food + coin + copper;
-    let thinks = took + gain + HOMEWARD * bought;
+    let thinks = took + gain + if worth::on(world) { at_home } else { HOMEWARD * bought };
     let first_tin = tin >= 0.25 && no_tin_yet;
     if !(first || first_tin || world.offmap.told.is_none_or(|m| world.month >= m + TOLD_AGAIN)) {
         return (took, thinks);
@@ -916,7 +934,7 @@ fn venture(world: &mut World, house: u32, t: usize, ship: usize, r: usize) {
     // They load what grain there is to spare here, and the rest is coin.
     let camp: Vec<SimId> = world.tribe_population(&world.tribes[t]).filter(|s| s.alive && s.camp == home).map(|s| s.id).collect();
     if let Some((keeper, spare, grain)) = trade::could_spare(world, t, &camp) {
-        let each = trade::going(world, home).grain.max(0.1);
+        let each = trade::going(world, home).grain.max(worth::least(world, 0.1));
         let n = (0.5 * spare).min(0.5 * stake / each);
         give_food(world, keeper, n, grain);
         world.sim_mut(keeper).coin += n * each;
@@ -1977,6 +1995,31 @@ pub(crate) mod tests {
         let (dear, cheap) = (paid(4.0), paid(0.5));
         assert!((cheap - MARKUP).abs() < 0.01, "never for less than it is worth to them: {cheap}");
         assert!(dear > MARKUP && dear < 4.0, "too dear for the chief at first: {dear}");
+    }
+
+    #[test]
+    fn ships_pay_what_fine_things_go_for_here_if_it_is_worth_it_to_them_and_to_the_seller() {
+        let got = |rate: f32, free: bool| {
+            let mut w = world(4);
+            (w.cfg.trade, w.cfg.real_prices, w.cfg.free_prices) = (true, true, free);
+            let seller = w.tribes[0].members[1];
+            for id in w.tribes[0].members.clone() {
+                (w.sim_mut(id).store, w.sim_mut(id).coin) = (0.0, 0.0);
+            }
+            w.sim_mut(seller).store = 3.0;
+            w.treasures.chests.entry(seller).or_default().stock[Luxury::Wine as usize] = 1.0;
+            let mut rates = [1.0; market::WARES];
+            rates[market::fine(Luxury::Wine)] = rate;
+            w.rates.insert(HERE, rates);
+            w.market_of.insert(HERE, HERE);
+            let mut hold = Hold { tin: 0.0, fine: [0; luxury::COUNT], purse: 50.0, dear: MARKUP, room: 0.0, grain: 0.0 };
+            call(&mut w, 0, HERE, &mut hold, "the Far", false);
+            ((50.0 - hold.purse) / luxury::price(Luxury::Wine), w.treasures.chests[&seller].stock[Luxury::Wine as usize])
+        };
+        assert_eq!((got(2.0, false), got(0.1, false)), ((1.0, 0.0), (1.0, 0.0)), "it was always the same");
+        let (usual, good) = (got(1.0, true), got(1.2, true));
+        assert!(usual.1 == 0.0 && good.1 == 0.0 && (good.0 / usual.0 - 1.2).abs() < 1e-3, "{usual:?} {good:?}");
+        assert_eq!((got(2.0, true), got(0.1, true)), ((0.0, 1.0), (0.0, 1.0)), "too dear for them, and too cheap for whoever has it");
     }
 
     #[test]

@@ -42,6 +42,7 @@ use crate::skills;
 use crate::specialists;
 use crate::tech::{self, Tech};
 use crate::trade;
+use crate::worth;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use crate::writing;
 use rand::Rng;
@@ -558,13 +559,35 @@ fn sell_at_home(world: &mut World, members: &[SimId], chief: Option<SimId>, sobe
                     && (id == seller || (!market::on(world) || market::would_buy(world, id, s.coin, rate)) && (coined && affords(world, id, coin, 0.0) || spares(world, id, food)))
             };
             let Some(&(_, buyer)) = buyers.iter().find(buys) else { continue };
+            let (mut food, mut in_coin) = (food, coined && affords(world, buyer, coin, 0.0));
+            if worth::on(world) && buyer != seller {
+                if !market::would_sell(world, seller, market::fine(kind), rate) {
+                    continue;
+                }
+                let table = worth::table(world, seller);
+                // Someone who has plenty to eat wants more of it than someone who hasn't, and the hungry sooner have it than coin.
+                let grain = worth::going(world, seller).0;
+                let gives = food * (market::gives(world, buyer, world.sim(buyer).store) / rate).max(1.0);
+                let asks = table.asks(food).map(|f| f.max(food / grain)).filter(|&f| spares(world, buyer, f) && worth::table(world, buyer).misses(f) <= gives);
+                in_coin &= asks.is_none() || !worth::wants_food(world, &table, seller);
+                if in_coin {
+                    worth::paid(world, &table, 0.0, coin);
+                } else if let Some(asks) = asks {
+                    food = asks;
+                    worth::paid(world, &table, food, 0.0);
+                } else {
+                    worth::turned_down(world);
+                    continue;
+                }
+            }
             hand(world, seller, buyer, kind, 1.0);
             if buyer == seller {
                 continue;
             }
+            worth::went_for(world, market::fine(kind), rate);
             // One such thing a month is enough for anyone.
             buyers.retain(|b| b.1 != buyer);
-            let paid = if coined && affords(world, buyer, coin, 0.0) {
+            let paid = if in_coin {
                 let paid = guilds::settle(world, buyer, seller, coin);
                 world.stats.luxury.coin += paid as f64;
                 paid
@@ -951,5 +974,19 @@ mod tests {
         assert_eq!(build(&mut w, m[2], 1.0), 0.0);
         w.cfg.civic = true;
         assert_eq!(Luxury::Glass.craft(&w), Tech::Kilns);
+    }
+
+    #[test]
+    fn whoever_starves_has_food_for_a_fine_thing_and_others_coin() {
+        for (hunger, in_food) in [(1.0, true), (-1.0, false)] {
+            let (mut w, m) = world();
+            w.cfg.free_prices = true;
+            stock(&mut w, m[0], Luxury::ALL[0], 1.0);
+            (w.sim_mut(m[0]).starvation, w.sim_mut(m[0]).store) = (hunger, if hunger > 0.0 { 0.0 } else { 12.0 });
+            (w.sim_mut(m[1]).store, w.sim_mut(m[1]).coin, w.sim_mut(m[1]).rank) = (60.0, 60.0, 5.0);
+            w.sim_mut(m[1]).traits.set(Trait::Ambition, 100.0);
+            sell_at_home(&mut w, &m, Some(m[1]), 0.0);
+            assert_eq!((w.stats.luxury.food > 0.0, w.stats.luxury.coin > 0.0), (in_food, !in_food), "{hunger}");
+        }
     }
 }

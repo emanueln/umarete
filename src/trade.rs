@@ -14,11 +14,14 @@
 //! things go for depends on the market: food is dear where people starve, and
 //! tools where nobody makes them. Merchant houses live off the difference.
 
+use crate::bondage;
 use crate::market;
 use crate::coin;
+use crate::copper;
 use crate::pricefix;
 use crate::publicworks;
 use crate::reputation;
+use crate::speculation;
 use crate::statecraft;
 use crate::piracy;
 use crate::sieges;
@@ -51,11 +54,12 @@ use crate::urban::{self, Tier};
 use crate::ventures;
 use crate::warbands;
 use crate::world::{ChronicleKind, Tribe, World, people};
+use crate::worth::{self, Away, Seat};
 use crate::writing;
 use rand::Rng;
 use rand::seq::SliceRandom;
 use std::cmp::{Ordering, Reverse};
-use std::collections::BinaryHeap;
+use std::collections::{BTreeMap, BinaryHeap};
 
 /// Monthly chance that a camp with something to barter sends someone, and that a
 /// hungry one or a market does.
@@ -100,8 +104,8 @@ const SKILLED: f32 = 0.3;
 /// Food debt beyond which nobody has the strength to make anything or to travel.
 const TOO_HUNGRY: f32 = 1.0;
 /// Wool sold at a time, and what is kept for the household; and what it is worth.
-const WOOL: f32 = 2.0;
-const WOOL_PRICE: f32 = 0.6;
+pub(crate) const WOOL: f32 = 2.0;
+pub(crate) const WOOL_PRICE: f32 = 0.6;
 /// Food each traveller spends for every step there and back.
 const EFFORT: f32 = 0.01;
 /// Wear each traveller leaves on a parcel.
@@ -165,7 +169,7 @@ const HANDS_WANTED: f32 = 0.5;
 /// Hunger in a camp from which sellers would rather have food than coin.
 const WOULD_EAT: f32 = 0.05;
 /// Coin below which nobody goes shopping with it.
-const SMALL_CHANGE: f32 = 0.5;
+pub(crate) const SMALL_CHANGE: f32 = 0.5;
 
 /// Monthly chance that a merchant house sends someone out when there is money in it.
 const CARAVAN: f64 = 0.6;
@@ -743,7 +747,7 @@ fn set_prices(world: &mut World, stalls: &[Stall]) {
     if !guilds::on(world) {
         return;
     }
-    let mut prices = std::collections::BTreeMap::new();
+    let mut prices = BTreeMap::new();
     for m in &world.markets {
         let there = stalls.iter().filter(|s| s.cell == m.cell).flat_map(|s| &s.members);
         let coin = coin::worth(world, there.copied());
@@ -757,6 +761,23 @@ fn set_prices(world: &mut World, stalls: &[Stall]) {
                 idle += (offer.is_some() && want.is_none()) as u32 as f32;
             }
         }
+        let old = world.prices.get(&m.cell).copied().unwrap_or_default();
+        if worth::on(world) {
+            // What people have and want makes the price, whatever it comes to.
+            let seats = stalls.iter().filter(|s| s.cell == m.cell).flat_map(|s| &s.seats);
+            // Whoever has more than anyone here would pay for takes it somewhere else.
+            let grain = worth::settles(seats, old.coin, &away_from(world, stalls, m.cell)).unwrap_or(old.grain).max(worth::NEVER_ZERO);
+            let (has, wants) = bondage::for_sale_among(world, stalls.iter().filter(|s| s.cell == m.cell).flat_map(|s| &s.members).copied(), old.slave);
+            let target = Prices {
+                grain,
+                goods: if market::on(world) { 1.0 } else { (1.0 + SCARCE * lacking) / (1.0 + IDLE_STOCK * idle) },
+                slave: market::moved(old.slave, has, wants, 1.0).max(worth::NEVER_ZERO),
+                coin: coin::worth_there(world, stalls.iter().filter(|s| s.cell == m.cell).flat_map(|s| &s.members).copied()).unwrap_or(old.coin),
+            };
+            let step = |old: f32, new: f32| STICKY * old + (1.0 - STICKY) * new;
+            prices.insert(m.cell, Prices { grain: step(old.grain, target.grain), goods: step(old.goods, target.goods), slave: target.slave, coin: step(old.coin, target.coin) });
+            continue;
+        }
         let people = people.max(1.0);
         let (hunger, plenty) = (hungry / people, (spare / people).min(1.0));
         let target = Prices {
@@ -765,7 +786,6 @@ fn set_prices(world: &mut World, stalls: &[Stall]) {
             slave: (1.0 + HANDS_WANTED * plenty - FAMINE_PRICE * hunger).clamp(0.7, 1.8),
             coin,
         };
-        let old = world.prices.get(&m.cell).copied().unwrap_or_default();
         let step = |old: f32, new: f32| STICKY * old + (1.0 - STICKY) * new;
         let now = Prices { grain: step(old.grain, target.grain), goods: step(old.goods, target.goods), slave: step(old.slave, target.slave), coin: if coin::dear(world) { step(old.coin, target.coin) } else { 1.0 } };
         prices.insert(m.cell, now);
@@ -773,9 +793,36 @@ fn set_prices(world: &mut World, stalls: &[Stall]) {
     world.prices = prices;
 }
 
+/// Those at other markets whom people at this one are on terms with, and could carry food to.
+fn away_from<'a>(world: &World, stalls: &'a [Stall], cell: usize) -> Vec<Away<'a>> {
+    let mut away = Vec::new();
+    for n in world.markets.iter().filter(|n| n.cell != cell) {
+        let steps = camp::distance(world, cell, n.cell);
+        if steps > speculation::GOES {
+            continue;
+        }
+        let there: Vec<&Stall> = stalls.iter().filter(|s| s.cell == n.cell).collect();
+        let deals = |a: &&Stall| there.iter().any(|b| affinity(world, a, b, None) > 0.0);
+        let load = |a: &Stall| LOAD * a.haul() * a.seats.iter().map(|s| s.hands).sum::<f32>().min(MOST_PORTERS as f32);
+        let carry: f32 = stalls.iter().filter(|s| s.cell == cell).filter(deals).map(load).sum();
+        if carry > 0.0 {
+            let coin = world.prices.get(&n.cell).copied().unwrap_or_default().coin;
+            let keeps = (1.0 - speculation::ON_THE_WAY * steps as f32) / speculation::WORTH_IT;
+            away.push(Away { seats: there.iter().flat_map(|s| &s.seats).collect(), coin, keeps, carry });
+        }
+    }
+    away
+}
+
 /// What things go for between two camps, where the second is the place they meet:
 /// the usual unless one of them reckons in coin.
 fn quote(world: &World, from: &Stall, to: &Stall) -> Prices {
+    if worth::on(world) {
+        // Away from any market they go by what a month of food is worth to the two of them.
+        let mut p = if world.prices.contains_key(&to.cell) { going(world, to.cell) } else { Prices { grain: (from.food_worth * to.food_worth).sqrt(), ..Prices::USUAL } };
+        p.grain = if from.coined || to.coined { pricefix::legal(world, to.cell, p.grain) } else { p.grain }.max(worth::NEVER_ZERO);
+        return p;
+    }
     if from.coined || to.coined {
         let mut p = going(world, to.cell);
         p.grain = pricefix::legal(world, to.cell, p.grain);
@@ -855,6 +902,11 @@ struct Stall {
     /// fetch (see `market`).
     too_dear: u32,
     not_worth_it: u32,
+    /// Whose food each of them lives on, and what a further month of it is worth to them on the whole (see `worth`).
+    seats: Vec<Seat>,
+    food_worth: f32,
+    /// How many times the usual they would give for a thing.
+    offers: f32,
 }
 
 impl Stall {
@@ -1063,6 +1115,13 @@ fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> S
     let larder = larder(world, &world.tribes[tribe].cells, &members).or_else(|| nomads::purse(world, &world.tribes[tribe], &members).map(|(keeper, spare)| Larder { keeper, spare, grain: false, herd: true }));
     let coined = world.kept.tribe(world, tribe, |x| &mut x.coinage, || guilds::tribe_has_coinage(world, &world.tribes[tribe]));
     let purse = if guilds::on(world) { fattest(world, &members, None) } else { None };
+    // How much more than the usual those who pay would give, by what the richest of them has.
+    let offers = if worth::on(world) {
+        let [food, coin] = [larder.map(|l| (l.keeper, l.spare)), purse.filter(|_| coined)].map(|has| has.map_or(0.0, |(who, means)| market::gives(world, who, means)));
+        food.max(coin)
+    } else {
+        0.0
+    };
     let purse = if coin::first(world) { purse.map(|(who, _)| (who, moneyed(world, &members).map(|s| s.coin).sum())) } else { purse };
     // Those with neither food nor coin have to do without.
     let payer = larder.map(|l| l.keeper).or(purse.map(|p| p.0));
@@ -1077,18 +1136,23 @@ fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> S
     let real = market::on(world);
     let rates = market::rates(world, cell);
     let means = larder.map_or(0.0, |l| l.spare) + if coined { purse.map_or(0.0, |p| p.1) } else { 0.0 };
-    let gives = |ware: usize| !real || payer.is_some_and(|p| market::would_buy(world, p, means, rates[ware]));
+    let free = worth::on(world);
+    let can_pay = |ware: usize| !free || market::usual(world, ware) * rates[ware] <= means;
+    let gives = |ware: usize| !real || payer.is_some_and(|p| if free { can_pay(ware) && rates[ware] <= offers } else { market::would_buy(world, p, means, rates[ware]) });
+    let grain = worth::grain_at(world, cell);
+    // Nobody sells what they would sooner keep, for what it goes for.
+    let sells = |ware: usize| move |&owner: &SimId| !real || !free || market::would_sell(world, owner, ware, rates[ware]);
     let (mut too_dear, mut not_worth_it) = (0, 0);
     // What pays best is made first.
     for a in market::by_worth(world, cell) {
         let k = a as usize;
-        let extra = if plenty >> k & 1 == 0 { None } else { everyone().find(|(_, g)| g.trades && g.more >> k & 1 != 0) };
+        let extra = if plenty >> k & 1 == 0 { None } else { everyone().find(|(id, g)| g.trades && g.more >> k & 1 != 0 && sells(k)(id)) };
         goods[k] = extra.map(|(owner, _)| Source { owner, made: false }).or_else(|| {
             let craft = cloth::craft(world, a);
             if !tech::knows(craftspeople, craft) {
                 return None;
             }
-            if real && !market::pays(world, a, rates[k]) {
+            if real && !market::pays(world, a, rates[k], grain) {
                 not_worth_it += 1;
                 return None;
             }
@@ -1120,27 +1184,49 @@ fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> S
     let weaves = |s: &&Sim| s.is_adult() && !s.is_bound(world.month) && tech::knows(s.knows, cloth::craft(world, Artifact::Woollens)) && s.wool < 1.0 && !tech::has(&s.goods, Artifact::Woollens);
     let grown = seen.iter().filter(|g| g.adult).fold(0, |all, g| all | g.knows);
     let mastered = |t: Tech| world.cfg.advanced_tech && tech::knows(grown, t);
-    let (ores, ore_wants) = mining::dealings(world, tribe);
+    let (mut ores, mut ore_wants) = mining::dealings(world, tribe);
     let ore_kept = std::array::from_fn(|k| (world.tribes[tribe].resources[k] - ores[k]).max(0.0));
     let treasurer = if ores == mining::NO_ORE { None } else { treasurer(world, &world.tribes[tribe], &members) };
+    if real && free {
+        for kind in Deposit::ALL {
+            let (k, ware) = (kind as usize, market::ore(kind));
+            if treasurer.is_some_and(|t| !sells(ware)(&t)) {
+                ores[k] = 0.0;
+            }
+            // What ships would pay for copper is as good as wanting it for oneself.
+            if !gives(ware) && !(kind == Deposit::Copper && copper::pays(world, world.tribes[tribe].id, mining::price(kind) * rates[ware])) {
+                ore_wants[k] = 0.0;
+            }
+        }
+    }
+    let seats = if free { worth::seats(world, &members) } else { Vec::new() };
     Stall {
+        food_worth: worth::mean(&seats),
+        offers,
+        seats,
         ores,
         ore_kept,
         treasurer,
         ore_wants,
         hunger: people().map(|s| s.starvation.clamp(0.0, 1.0)).sum::<f32>() / members.len().max(1) as f32,
-        wool: people().filter(|s| !s.is_bound(world.month)).find(|s| s.wool >= 2.0 * WOOL).map(|s| s.id),
+        wool: people().filter(|s| !s.is_bound(world.month)).find(|s| s.wool >= 2.0 * WOOL).map(|s| s.id).filter(sells(market::WOOL)),
         wants_wool: people().find(weaves).map(|s| s.id).filter(|_| gives(market::WOOL)),
-        beer: brewing::sells(world, &members),
+        beer: brewing::sells(world, &members).filter(sells(market::BEER)),
         wants_beer: brewing::buys(world, &members).filter(|_| gives(market::BEER)),
-        cloth: cloth::sells(world, &members),
-        luxury: luxury::sells(world, &members),
+        cloth: {
+            let [plain, dyed] = cloth::sells(world, &members);
+            [plain.filter(sells(market::cloth_of(false))), dyed.filter(sells(market::cloth_of(true)))]
+        },
+        luxury: {
+            let has = luxury::sells(world, &members);
+            Luxury::ALL.map(|k| has[k as usize].filter(sells(market::fine(k))))
+        },
         wants_luxury: luxury::buys(world, &world.tribes[tribe], &members, cell, coined, larder.filter(|l| !l.herd && !l.grain).map(|l| (l.keeper, l.spare))),
         wants_cloth: {
             let [plain, dyed] = cloth::buys(world, world.tribes[tribe].chief, &members);
             [plain.filter(|_| gives(market::cloth_of(false))), dyed.filter(|_| gives(market::cloth_of(true)))]
         },
-        beasts: nomads::sells(world, &world.tribes[tribe], &members),
+        beasts: nomads::sells(world, &world.tribes[tribe], &members).filter(|b| sells(market::beasts(b.1))(&b.0)),
         // Worked out only where there is anyone to sell them.
         wants_beasts: std::array::from_fn(|k| payer.filter(|&p| world.tribes.iter().any(|t| t.nomads) && nomads::would_keep(world, p, k) && gives(market::beasts(k)))),
         too_dear,
@@ -1249,7 +1335,9 @@ fn worth(world: &World, sells: &Stall, buys: &Stall, prices: Prices, at: usize) 
     let beasts = sells.beasts.filter(|b| buys.wants_beasts[b.1].is_some()).map_or(0.0, |(_, k, n)| nomads::price(k, n) * market::rate(world, at, market::beasts(k)));
     let common = goods + wool + ore + beer + cloth + beasts;
     let fine = finery(world, sells, buys).map(|x| x.fetches(world, at)).fold(0.0, |all, x| all + x);
-    let most = (food * prices.grain + coin).min((common + fine) * prices.goods);
+    // Food is worth no more to the sellers than it would be to have.
+    let each = if worth::on(world) { prices.grain.min(sells.food_worth / prices.coin.max(worth::NEVER_ZERO)) } else { prices.grain };
+    let most = (food * each + coin).min((common + fine) * prices.goods);
     if most < LEAST { 0.0 } else { most * (1.0 + sells.hunger) }
 }
 
@@ -1292,6 +1380,7 @@ pub fn month(world: &mut World) {
     let camps: Vec<_> = camp::all_camps(world).into_iter().filter(|&(t, cell, _)| cell != NO_CAMP && world.tribes[t].outcast.is_none() && !sieges::shut(world, cell)).collect();
     find_markets(world, &camps);
     market::find_areas(world, &camps.iter().map(|c| c.1).collect::<Vec<_>>());
+    worth::turn(world);
     let mut stalls: Vec<Stall> = camps.into_iter().map(|(t, cell, members)| stall(world, t, cell, members)).collect();
     set_prices(world, &stalls);
     if market::on(world) {
@@ -1407,7 +1496,7 @@ fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize, backin
             let steps = ship.map_or(camp::distance(world, sells.cell, buys.cell) as f32, |s| ships::DRY_HOLD * s.2 as f32);
             let lost = (TRANSIT_LOSS * steps).min(0.5);
             let least = LEAST_PROFIT * civic::margin(world, sells.tribe, buys.tribe) / going(world, stalls[home].cell).coin;
-            let mut consider = |wares: Wares, cost: f32, price: f32| {
+            let mut consider = |wares: Wares, buyer: SimId, cost: f32, price: f32| {
                 let profit = price - cost;
                 if cost > 0.0 && profit >= least && best.as_ref().is_none_or(|b| profit > b.profit) {
                     best = Some(Venture { from, to, wares, buyer, cost, profit });
@@ -1417,8 +1506,18 @@ fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize, backin
                 let wanted = buys.members.len() as f32 * (LARDER_FILL + buys.hunger);
                 let carried = LOAD * MOST_PORTERS as f32 * stalls[home].haul() * hold * grown;
                 let (buy_p, sell_p) = pricefix::caravan_prices(world, house, sells.cell, buys.cell, here.grain, there.grain);
-                let food = larder.spare.min(budget / buy_p).min(carried).min(wanted).min((purse + credit) / sell_p);
-                consider(Wares::Grain { larder, food }, food * buy_p, food * (1.0 - lost) * sell_p);
+                let (buyer, wanted, purse, spare) = if worth::on(world) {
+                    // Nobody sells what is worth more to them, or buys what is worth less.
+                    let short = |s: &Sim| worth::table(world, s.id).buys(sell_p * there.coin).min(s.coin / sell_p);
+                    let best = moneyed(world, &buys.members).filter(|s| s.guild != Some(house)).map(|s| (short(s), s)).max_by(|x, y| x.0.total_cmp(&y.0).then(y.1.id.cmp(&x.1.id)));
+                    let (buyer, purse) = best.map_or((buyer, purse), |(_, s)| (s.id, s.coin));
+                    (buyer, worth::table(world, buyer).buys(sell_p * there.coin), purse, larder.spare.min(worth::table(world, larder.keeper).sells(buy_p * here.coin)))
+                } else {
+                    (buyer, wanted, purse, larder.spare)
+                };
+                let credit = if worth::on(world) && to == away { guilds::credit(world, house, buyer) } else { credit };
+                let food = spare.min(budget / buy_p).min(carried).min(wanted).min((purse + credit) / sell_p);
+                consider(Wares::Grain { larder, food }, buyer, food * buy_p, food * (1.0 - lost) * sell_p);
             }
             let (mut cost, mut price, mut makers, mut forged, mut sold) = (0.0, 0.0, Vec::new(), Vec::new(), mining::NO_ORE);
             let mut items: Vec<Item> = Vec::new();
@@ -1438,7 +1537,7 @@ fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize, backin
                     (cost, price) = (cost + asked, price + paid);
                 }
             }
-            consider(Wares::Goods(items), cost, price);
+            consider(Wares::Goods(items), buyer, cost, price);
         }
     }
     best
@@ -1966,6 +2065,10 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     let eats = |seller_hunger: f32, s: &Sim| seller_hunger > theirs || s.starvation > own;
     // The food and the coin that each of them goes for.
     let mut paid: Vec<(f32, f32)> = Vec::new();
+    // Food that each store has been promised so far, and what came to nothing for want of anybody who needs more.
+    let free = worth::on(world);
+    let (mut promised, mut turned_down): (BTreeMap<SimId, f32>, u32) = (BTreeMap::new(), 0);
+    let theirs_to_eat = buyer.larder.filter(|l| free && !l.herd).map(|l| worth::table(world, l.keeper));
     // What people give for fine things out of their own purses, and what of the camp's coin is spoken for by that.
     let (mut own_coin, mut spoken_for): (Vec<(SimId, f32)>, f32) = (Vec::new(), 0.0);
     items.retain(|item| {
@@ -1984,7 +2087,26 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
             }
             _ => None,
         };
-        let in_coin = if let Some(own) = from_own {
+        let (mut keeper, mut agreed) = (0, None);
+        if free {
+            keeper = self::keeper(world, item.seller());
+            let table = worth::table(world, keeper).with(promised.get(&keeper).copied().unwrap_or(0.0));
+            let most_food = most_food.max(0.0);
+            let coins = from_own.unwrap_or(most_coin.max(0.0));
+            agreed = worth::split(&table, value, most_food, coins, prices.grain, prices.coin).map(|x| if from_own.is_some_and(|own| own > 0.0) { (0.0, value) } else { x });
+            // Nor do the buyers part with more than it is worth to them.
+            agreed = agreed.filter(|&(f, c)| {
+                let misses = theirs_to_eat.map_or(f, |t| t.with(-food).misses(f));
+                misses + c * prices.coin <= value * prices.coin * (buyer.offers / market::rate(world, to.cell, item.ware())).max(1.0)
+            });
+            if agreed.is_none() {
+                turned_down += ((value - value.min(coins)) / prices.grain <= most_food) as u32;
+                return false;
+            }
+        }
+        let in_coin = if let Some((_, coin)) = agreed {
+            coin
+        } else if let Some(own) = from_own {
             own
         } else if purse <= 0.0 {
             0.0
@@ -1993,7 +2115,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
         } else {
             value.min(most_coin)
         };
-        let in_food = (value - in_coin) / prices.grain;
+        let in_food = agreed.map_or((value - in_coin) / prices.grain, |x| x.0);
         // Nobody makes more than one thing in a month.
         let can = food + in_food <= spare.min(carried) && in_coin <= most_coin && goods + item.weight(world) <= carried && !(made.is_some() && makers.contains(&item.seller()))
             && enough_ore(world, seller, &mut forged, &mut sold, *item);
@@ -2008,12 +2130,16 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
             }
             goods += item.weight(world);
             paid.push((in_food, in_coin));
+            if free {
+                *promised.entry(keeper).or_default() += in_food;
+            }
             if made.is_some() {
                 makers.push(item.seller());
             }
         }
         can
     });
+    world.stats.worth.turned_down += turned_down;
     if items.is_empty() {
         return false;
     }
@@ -2039,8 +2165,10 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
         world.stats.guilds.coin_traded += coin;
     }
     for (item, &(in_food, in_coin)) in items.iter().zip(&paid) {
+        worth::went_for(world, item.ware(), market::rate(world, to.cell, item.ware()));
         let came = hand_over(world, seller, *item, &passage);
         let (share, coin) = (in_food * passage.kept * (1.0 - lost), in_coin * passage.coin_kept);
+        worth::note(world, item.seller(), share, coin);
         feed(world, item.seller(), &seller.members, share);
         world.sim_mut(item.seller()).coin += coin;
         if matches!(item, Item::Thing(..) | Item::Cloth(..) | Item::Fine(..)) {
@@ -2251,6 +2379,46 @@ mod tests {
         let (usual, dear) = (paid(1.0), paid(1.5));
         assert!(usual.0 && dear.0 && (dear.1 / usual.1 - 1.5).abs() < 1e-3, "{usual:?} {dear:?}");
         assert!(!paid(3.9).0, "nobody has one at any price");
+    }
+
+    #[test]
+    fn whoever_has_food_enough_wants_more_of_it_for_a_bow_and_a_decree_still_holds() {
+        // What a bow goes for, by what its owner has in store.
+        let paid = |store: f32| {
+            let (mut w, a, b) = barter();
+            (w.cfg.free_prices, w.cfg.guilds) = (true, true);
+            w.sim_mut(a[0]).store = store;
+            w.sim_mut(a[0]).starvation = if store > 0.0 { 0.0 } else { 0.4 };
+            let food = |w: &World| a.iter().chain(&b).map(|&id| w.sim(id).store + w.sim(id).grain - w.sim(id).starvation).sum::<f32>();
+            let had = food(&w);
+            let stalls = [stall(&w, 0, HERE, a.clone()), stall(&w, 1, THERE, b.clone())];
+            let done = deal(&mut w, &stalls[0], &stalls[1], true);
+            let bows = |of: &[SimId]| of.iter().map(|&id| w.sim(id).goods[Artifact::Bow as usize]).sum::<u8>();
+            assert_eq!((bows(&a), bows(&b)), if done { (1, 1) } else { (2, 0) });
+            assert!(food(&w) <= had + 1e-3 && food(&w) > had - 1.0, "but for what they ate on the way");
+            (done, 20.0 - w.sim(b[0]).store, w.stats.worth.turned_down)
+        };
+        let (hungry, some, full) = (paid(0.0), paid(4.0), paid(200.0));
+        assert!(hungry.0 && some.0 && some.1 > hungry.1, "{hungry:?} {some:?}");
+        assert_eq!((full.0, full.2 > 0), (false, true));
+
+        let (mut w, a, b) = barter();
+        (w.cfg.free_prices, w.cfg.guilds, w.cfg.price_fixing) = (true, true, true);
+        w.land.road[THERE] = 1.0;
+        for &id in &b {
+            (w.sim_mut(id).store, w.sim_mut(id).starvation) = (0.0, 3.0);
+        }
+        w.sim_mut(b[1]).coin = 50.0;
+        w.sim_mut(b[2]).store = 1.0;
+        w.markets = vec![Market { cell: THERE, tribe: w.tribes[1].id, people: 6, deals: 0, food: 0.0 }];
+        let mut stalls = [stall(&w, 0, HERE, a), stall(&w, 1, THERE, b.clone())];
+        (0..40).for_each(|_| set_prices(&mut w, &stalls));
+        stalls[1].coined = true;
+        let free = quote(&w, &stalls[0], &stalls[1]).grain;
+        let old = (1.0 + FAMINE_PRICE).min(2.5);
+        assert!(free > old, "it goes above where it used to stop: {free} {old}");
+        w.price_caps.insert(w.tribes[1].id, pricefix::Decree { by: b[0], cap: 1.2, ..pricefix::tests::decree() });
+        assert_eq!(quote(&w, &stalls[0], &stalls[1]).grain, 1.2);
     }
 
     #[test]

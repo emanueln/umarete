@@ -26,6 +26,7 @@ use crate::guilds;
 use crate::genes::Trait;
 use crate::herds;
 use crate::intertribal;
+use crate::market;
 use crate::marriage;
 use crate::maths::{Maths, pick};
 use crate::mining;
@@ -42,6 +43,7 @@ use crate::trade;
 use crate::urban;
 use crate::violence::{self, Cause};
 use crate::warbands;
+use crate::worth;
 use crate::world::{ChronicleKind, World, people, person};
 use crate::{belief, writing};
 use rand::Rng;
@@ -974,15 +976,21 @@ fn slave_marriages(world: &mut World) {
 }
 
 /// What a slave is worth, in food: less past their prime, or before it.
-pub fn price(s: &Sim) -> f32 {
+pub fn price(world: &World, id: SimId) -> f32 {
+    let s = world.sim(id);
+    if worth::on(world) && s.is_adult() {
+        // There is less and less work left in them, but always some.
+        return PRICE * (-(s.age.saturating_sub(300) as f32) / 360.0).e_to();
+    }
+    let least = if worth::on(world) { 0.0 } else { LEAST_WORTH };
     let youth = if s.is_adult() { 1.0 - s.age.saturating_sub(300) as f32 / 360.0 } else { s.age as f32 / ages::ADULT as f32 };
-    PRICE * youth.clamp(LEAST_WORTH, 1.0)
+    PRICE * youth.clamp(least, 1.0)
 }
 
 /// What a slave goes for where their holder lives.
 pub(crate) fn going_rate(world: &World, id: SimId) -> f32 {
     let s = world.sim(id);
-    price(s) * s.bond.map_or(1.0, |b| guilds::slave_index(world, b.holder))
+    price(world, id) * s.bond.map_or(1.0, |b| guilds::slave_index(world, b.holder))
 }
 
 /// Whether an owner is so short that they would part with a slave.
@@ -1059,6 +1067,9 @@ pub(crate) fn sell(world: &mut World, id: SimId, holder: SimId) -> bool {
     let near = |&b: &SimId| b != holder && could_buy(world, b, price) && camp::within_reach(world, holder, b);
     let richest = |a: &SimId, b: &SimId| servants::buying_power(world, *a).total_cmp(&servants::buying_power(world, *b)).then(b.cmp(a));
     let Some(buyer) = world.tribe.members.iter().copied().filter(near).max_by(richest) else { return false };
+    if !agrees(world, buyer, holder, price) || !parts_with(world, holder) {
+        return false;
+    }
     // What the seller owes the buyer already comes off the price.
     let owed = if camp::leader_of(world, holder) == buyer { world.sim(holder).debt.min(price) } else { 0.0 };
     world.sim_mut(holder).debt -= owed;
@@ -1076,18 +1087,85 @@ pub(crate) fn sell(world: &mut World, id: SimId, holder: SimId) -> bool {
 /// A buyer pays from their store. A seller who keeps no store of their own puts
 /// it in their granary, or it would go straight to whoever leads them. Whatever
 /// they can they pay in coin, unless the seller needs something to eat. Returns
-/// how much that was.
-pub(crate) fn settle_price(world: &mut World, buyer: SimId, seller: SimId, price: f32) -> f32 {
+/// how much food and coin that was.
+pub(crate) fn settle_price(world: &mut World, buyer: SimId, seller: SimId, price: f32) -> (f32, f32) {
+    if let Some((food, coin)) = agreed(world, buyer, seller, price) {
+        let coin = guilds::settle(world, buyer, seller, coin);
+        hand_food(world, buyer, seller, food);
+        return (food, coin);
+    }
     let has = (world.sim(buyer).store - BUYER_KEEPS).max(0.0);
     let coin = guilds::pay_coin(world, buyer, seller, price, has);
     let food = price - coin;
+    hand_food(world, buyer, seller, food);
+    (food, coin)
+}
+
+/// The food and coin that make up a price to whoever is paid it, if the buyer has enough of either (see `worth`).
+fn agreed(world: &World, buyer: SimId, seller: SimId, price: f32) -> Option<(f32, f32)> {
+    if !worth::on(world) {
+        return None;
+    }
+    let has = (world.sim(buyer).store - BUYER_KEEPS).max(0.0);
+    let (food, coin) = worth::terms(world, &worth::house(world, seller), seller, buyer, price, has)?;
+    // They would sooner go without than give more than it is worth to them.
+    let misses = worth::table(world, buyer).misses(food) + coin * worth::going(world, seller).1;
+    (misses <= price * bids(world, buyer) / guilds::slave_index(world, seller).max(worth::NEVER_ZERO)).then_some((food, coin))
+}
+
+/// The most that someone would give for a slave next to the usual: by how rich they are, and by what is left of the work
+/// when the slave has been fed.
+fn bids(world: &World, id: SimId) -> f32 {
+    let s = world.sim(id);
+    market::gives(world, id, s.store.max(0.0) + s.coin) * worth::hands(worth::table(world, id).further())
+}
+
+/// What a slave goes for where someone lives, whoever holds them now.
+pub(crate) fn fetches(world: &World, id: SimId, near: SimId) -> f32 {
+    price(world, id) * if worth::on(world) { guilds::slave_index(world, near) } else { 1.0 }
+}
+
+/// How many slaves some people have to sell at so much next to the usual, and how many of them would buy one.
+pub(crate) fn for_sale_among(world: &World, there: impl Iterator<Item = SimId>, index: f32) -> (f32, f32) {
+    let (mut has, mut wants) = (0.0, 0.0);
+    if world.bound.is_empty() {
+        return (has, wants);
+    }
+    for id in there.filter(|&id| could_hold(world, id)) {
+        let s = world.sim(id);
+        if in_need(world, id) {
+            let theirs = held_by(world, id).filter(|&x| for_sale(world, x)).count();
+            if theirs > 0 && index >= worth::hands(worth::house(world, id).further()) {
+                has += theirs as f32;
+            }
+        } else if s.store + s.coin >= PRICE * index && could_buy(world, id, PRICE * index) && index <= bids(world, id) {
+            wants += 1.0;
+        }
+    }
+    (has, wants)
+}
+
+/// Whether two people come to terms on a price.
+pub(crate) fn agrees(world: &mut World, buyer: SimId, seller: SimId, price: f32) -> bool {
+    let agrees = !worth::on(world) || agreed(world, buyer, seller, price).is_some();
+    if !agrees {
+        worth::turned_down(world);
+    }
+    agrees
+}
+
+/// Whether a holder in need gets as much for a slave as one is worth to them, with the food it takes to keep one.
+fn parts_with(world: &World, holder: SimId) -> bool {
+    !worth::on(world) || guilds::slave_index(world, holder) >= worth::hands(worth::house(world, holder).further())
+}
+
+fn hand_food(world: &mut World, buyer: SimId, seller: SimId, food: f32) {
     world.sim_mut(buyer).store -= food;
     if camp::leader_kept(world, seller) == seller {
         world.sim_mut(seller).store += food;
     } else {
         farm::add_grain(world.sim_mut(seller), food, farm::WILD_SEED);
     }
-    coin
 }
 
 // ---- Work ----
@@ -1195,6 +1273,9 @@ pub fn abroad_trade(world: &mut World) {
         }
         let richest = |x: &(usize, SimId), y: &(usize, SimId)| servants::buying_power(world, x.1).total_cmp(&servants::buying_power(world, y.1)).then(y.1.cmp(&x.1));
         if let Some((b, buyer)) = offers.into_iter().max_by(richest) {
+            if !agrees(world, buyer, holder, price) || needs && !parts_with(world, holder) {
+                continue;
+            }
             if trade::on(world) {
                 let (from, to) = (world.sim(holder).camp, world.sim(buyer).camp);
                 if !trade::dares(world, a, b, from, to, price) {
@@ -1206,13 +1287,13 @@ pub fn abroad_trade(world: &mut World) {
                 if porters.is_empty() {
                     continue;
                 }
-                let coin = sell_abroad(world, id, (a, holder), (b, buyer));
+                let (food, coin) = sell_abroad(world, id, (a, holder), (b, buyer));
                 // The price has to be brought home.
-                let passage = trade::escort_payment(world, (a, b), (from, to), &porters, (price - coin, coin), trade::Cargo::Slaves);
+                let passage = trade::escort_payment(world, (a, b), (from, to), &porters, (food, coin), trade::Cargo::Slaves);
                 trade::meet(world, &porters, buyer);
                 let s = world.sim_mut(holder);
                 s.coin = (s.coin - coin * (1.0 - passage.coin_kept)).max(0.0);
-                let robbed = (price - coin) * (1.0 - passage.kept);
+                let robbed = food * (1.0 - passage.kept);
                 let from_store = robbed.min(s.store);
                 s.store -= from_store;
                 s.grain = (s.grain - (robbed - from_store)).max(0.0);
@@ -1223,17 +1304,17 @@ pub fn abroad_trade(world: &mut World) {
     }
 }
 
-/// Returns how much of the price was paid in coin.
-pub(crate) fn sell_abroad(world: &mut World, id: SimId, (a, seller): (usize, SimId), (b, buyer): (usize, SimId)) -> f32 {
+/// Returns how much food and coin was paid.
+pub(crate) fn sell_abroad(world: &mut World, id: SimId, (a, seller): (usize, SimId), (b, buyer): (usize, SimId)) -> (f32, f32) {
     let price = going_rate(world, id);
-    let coin = settle_price(world, buyer, seller, price);
+    let paid = settle_price(world, buyer, seller, price);
     part(world, id);
     intertribal::move_sim(world, a, b, id);
     hand_over(world, id, buyer);
     world.stats.bondage.sold_abroad += 1;
     world.stats.bondage.sale_food += price;
     world.shift_relation(world.tribes[a].id, world.tribes[b].id, TRADE_WARMTH);
-    coin
+    paid
 }
 
 /// Whether someone has small children around them.
@@ -1982,11 +2063,11 @@ mod tests {
     #[test]
     fn a_slave_costs_what_they_are_worth() {
         let (mut w, m) = world(4);
-        assert_eq!(price(w.sim(m[0])), 6.0);
+        assert_eq!(price(&w, m[0]), 6.0);
         w.sim_mut(m[0]).age = 45 * 12;
-        assert!((4.0..5.0).contains(&price(w.sim(m[0]))));
+        assert!((4.0..5.0).contains(&price(&w, m[0])));
         w.sim_mut(m[0]).age = 60;
-        assert!((4.0..5.0).contains(&price(w.sim(m[0]))));
+        assert!((4.0..5.0).contains(&price(&w, m[0])));
     }
 
     #[test]
@@ -2987,7 +3068,7 @@ mod tests {
         for &id in &m {
             w.sim_mut(id).camp = w.tribe.cells[0];
         }
-        let usual = price(w.sim(m[1]));
+        let usual = price(&w, m[1]);
         (w.sim_mut(m[5]).store, w.sim_mut(m[5]).coin) = (5.0, 40.0);
         w.prices.insert(w.tribe.cells[0], crate::trade::Prices { slave: 1.5, ..Default::default() });
         assert_eq!(going_rate(&w, m[1]), usual, "nobody knows coins");
@@ -3179,5 +3260,36 @@ mod tests {
             assert!(told[0].contains("nobody is born a slave") && told[1].contains("in a rising"), "{told:?}");
         }
         assert!(founded > 2, "{founded}");
+    }
+
+    #[test]
+    fn what_a_slave_goes_for_has_no_top_while_the_rich_want_one_and_falls_when_nobody_does() {
+        let (mut w, m) = world(8);
+        (w.cfg.trade, w.cfg.guilds, w.cfg.free_prices) = (true, true, true);
+        slave(&mut w, m[1], m[0]);
+        let after = |w: &World, mut index: f32, months: u32| {
+            for _ in 0..months {
+                let (has, wants) = for_sale_among(w, m.iter().copied(), index);
+                index = market::moved(index, has, wants, 1.0);
+            }
+            index
+        };
+        // Whoever holds one has nothing to eat; nobody else has the means.
+        w.sim_mut(m[0]).store = 0.0;
+        for &id in &m[2..] {
+            w.sim_mut(id).store = 1.0;
+        }
+        assert_eq!(for_sale_among(&w, m.iter().copied(), 1.0), (1.0, 0.0));
+        let nobody = after(&w, 1.0, 24);
+        assert!(nobody < 0.6, "{nobody}");
+        for &id in &m[2..] {
+            w.sim_mut(id).store = 400.0;
+            w.sim_mut(id).traits.set(Trait::Ambition, 100.0);
+        }
+        w.month += 1;
+        let sought = after(&w, 1.0, 200);
+        assert!(sought > 2.5, "{sought}");
+        // They stop where it is worth no more to them.
+        assert!((after(&w, 1.0, 400) / sought - 1.0).abs() < 0.25 && for_sale_among(&w, m.iter().copied(), 1.5 * sought).1 == 0.0);
     }
 }
