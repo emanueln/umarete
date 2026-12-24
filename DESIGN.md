@@ -6788,6 +6788,15 @@ lack anything but `side`, `owner` and `tribes`, which is how the chronicle uses 
 - **Names** go on ribbons on the largest piece of a people's land that is in view, off
   its houses where that can be, and never over each other: one that fits nowhere is left
   out until the map is seen from closer by, the one picked out last of all.
+- **Settlements by age.** Camps, villages and towns take their look from their people's
+  `era`: hide tents, lean-tos and a hearth ring in the Stone Age; thatched round huts,
+  a village green and a timber palisade in the Neolithic; flat-roofed mudbrick houses, an
+  ochre plaza and a low adobe wall in the Copper Age; terraced mudbrick, bastion towers
+  and a stepped temple platform in the Bronze Age; and dense tiled stone blocks, stone
+  curtain walls and a crenellated gatehouse in the Iron Age. Outcasts and worlds run
+  with `--no-tech-eras` (where `era` is null) fall back to the classic tent, house, hall
+  and wall drawings. The era is part of the stamp key, so settlements redraw when a
+  people moves into a new age.
 - **Size.** Symbols keep to a size that can be read: on a small screen they are larger
   than their parcel's share and trees are fewer, and closer by they grow more slowly than
   the land, which makes room. When a parcel is less than about 17 pixels across, untouched
