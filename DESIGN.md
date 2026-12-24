@@ -5508,7 +5508,8 @@ tracking each seller's food table and shared tribal ore across camps and capping
 Merchant houses still hold nothing but coin, and buy only from those who take it. Company in taverns, games and gambling debts stay coin only. Foreign ships ask for silver on the beach and take silver (then copper) by weight; in `offmap::pay` they have coins only from a hundred years after someone here first worked iron, or once someone here strikes any (`coins_abroad`). `paid_in_coin` in CSV and coin tribute count real coin only. What people pay in doesn't move prices.
 
 **What the report says.** A people pays in a thing when over half of what its people took in ten years, by worth and food apart, was that one thing and mostly taken by people
-with no use for it, until it falls under 40%. The rules never look at it.
+with no use for it, until it falls under 40%. Its ways count as changed only once that has looked so for 5 years running, or those near the line would
+turn from coin to tin and back every few years. The rules never look at it.
 
 **What it does.** Three small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2 --years 400`, seeds 1 to 3; post-fix measurements):
 

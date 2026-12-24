@@ -124,6 +124,8 @@ pub struct Kept {
     /// Since when they keep it at all, and when they last did.
     pub since: u32,
     last: Option<u32>,
+    /// When it was last broken up.
+    broken: Option<u32>,
     /// How much of their year hangs on it, next to the others.
     weight: f32,
 }
@@ -191,6 +193,8 @@ const SKILLED: f32 = 0.35;
 const ASHORE: f32 = 0.25;
 /// How many times as much as at any before for a feast to be told of.
 const TOLD_OF: f32 = 2.0;
+/// Months in which people only find out what a great feast is, before one is told of as the greatest ever.
+const UNTOLD: u32 = 120;
 
 /// Whether the active tribe has a year of feasts, if it holds any rites at all. Those who allow no other god hold theirs as ever.
 pub(crate) fn on(world: &World, ruling: u32) -> bool {
@@ -289,7 +293,7 @@ pub(crate) fn due(world: &mut World, leader: SimId) -> Option<Due> {
             if feast.everyones() || need >= BEGINS {
                 let god = whose(world, feast, None, leader);
                 let weight = weighs(world, feast, god, need);
-                world.tribe.calendar.push(Kept { feast, god, given: month, since: month, last: None, weight });
+                world.tribe.calendar.push(Kept { feast, god, given: month, since: month, last: None, broken: None, weight });
             }
         }
     }
@@ -307,15 +311,19 @@ pub(crate) fn due(world: &mut World, leader: SimId) -> Option<Due> {
     let given = old.filter(|k| k.god == god).map_or(month, |k| k.given);
     let weight = weighs(world, feast, god, need);
     world.tribe.calendar.retain(|k| k.feast != feast);
-    world.tribe.calendar.push(Kept { feast, god, given, since: old.map_or(month, |k| k.since), last: Some(month), weight });
+    world.tribe.calendar.push(Kept { feast, god, given, since: old.map_or(month, |k| k.since), last: Some(month), broken: old.and_then(|k| k.broken), weight });
     let id = world.tribe.id;
-    if old.is_none() && world.tribe.outcast.is_none() {
+    let trouble = broken_up(world);
+    if old.is_none() && trouble.is_none() && world.tribe.outcast.is_none() {
         let text = format!("The {} kept {} for the first time, for {}", people(id), feast.name(), pantheon::told_by(world, &world.tribe, god));
         world.chronicle(ChronicleKind::Tribe, 0, id, text);
     }
-    if let Some(why) = broken_up(world) {
+    if let Some(why) = trouble {
         world.stats.roles.feasts.ruined += 1;
-        if feast == Feast::Own && world.tribe.outcast.is_none() {
+        // One trouble can cost them many feasts in a row, and the first says it all. The great day is always missed.
+        let known = world.tribe.calendar.iter().any(|k| k.broken.is_some_and(|m| month < m + 12));
+        world.tribe.calendar.iter_mut().filter(|k| k.feast == feast).for_each(|k| k.broken = Some(month));
+        if (feast == Feast::Own || !known) && world.tribe.outcast.is_none() {
             let text = format!("Nobody kept {} of the {} that year: {why}", feast.name(), people(id));
             world.chronicle(ChronicleKind::Tribe, 1, id, text);
         }
@@ -400,13 +408,12 @@ pub(crate) fn held(world: &mut World, due: &Due, given: f32) {
     guests(world, due);
     let tally = &mut world.stats.roles.feasts;
     tally.kept[due.feast as usize] += 1;
-    let great = tally.most > 0.0 && given >= TOLD_OF * tally.most;
-    if great || tally.most == 0.0 {
+    if month < UNTOLD || tally.most == 0.0 {
+        tally.most = tally.most.max(given);
+    } else if given >= TOLD_OF * tally.most {
         tally.most = given;
-        if great {
-            let text = format!("The {} kept {} for {} as no one ever had, with food for {given:.0} people for a month", people(id), due.feast.name(), pantheon::told_by(world, &world.tribe, due.god));
-            world.chronicle(ChronicleKind::Tribe, 1, id, text);
-        }
+        let text = format!("The {} kept {} for {} as no one ever had, with food for {given:.0} people for a month", people(id), due.feast.name(), pantheon::told_by(world, &world.tribe, due.god));
+        world.chronicle(ChronicleKind::Tribe, 1, id, text);
     }
 }
 
@@ -627,12 +634,12 @@ mod tests {
         // Once Grain joins after the feast was given, Grain takes Harvest over.
         w.month = 12;
         w.tribe.pantheon.push(roles::Known { god: other, called: other, from: None, since: 12, last: 12 });
-        let old = Kept { feast: Feast::Harvest, god: head, given: 0, since: 0, last: Some(0), weight: 0.5 };
+        let old = Kept { feast: Feast::Harvest, god: head, given: 0, since: 0, last: Some(0), broken: None, weight: 0.5 };
         assert_eq!(whose(&mut w, Feast::Harvest, Some(&old), m[0]), other);
         // Head god with a priest and larger following can take over a shared feast from a god without one.
         let priest = m[0];
         (w.sim_mut(priest).faith, w.sim_mut(priest).others, w.sim_mut(priest).role) = (head, Others::default(), Some(Work::Priest));
-        let dead_old = Kept { feast: Feast::Dead, god: other, given: 0, since: 0, last: Some(0), weight: 0.5 };
+        let dead_old = Kept { feast: Feast::Dead, god: other, given: 0, since: 0, last: Some(0), broken: None, weight: 0.5 };
         let mut took = false;
         for _ in 0..200 {
             if whose(&mut w, Feast::Dead, Some(&dead_old), m[1]) == head {
@@ -660,7 +667,7 @@ mod tests {
         w.activate(0);
         w.month = 24;
         // The grain god was there already and has no priest, and gets it all the same.
-        let kept = |god: u32| Kept { feast: Feast::Harvest, god, given: 12, since: 0, last: Some(12), weight: 0.5 };
+        let kept = |god: u32| Kept { feast: Feast::Harvest, god, given: 12, since: 0, last: Some(12), broken: None, weight: 0.5 };
         assert_eq!(whose(&mut w, Feast::Harvest, Some(&kept(head)), m[0]), grain);
         // From one known for it as a lesser thing, it doesn't pass so.
         w.faiths[sun as usize - 1].role.as_mut().unwrap().office.second = Some(Role::Grain);
@@ -709,15 +716,41 @@ mod tests {
     }
 
     #[test]
+    fn the_first_feast_a_plague_breaks_up_is_told_of_and_no_record_is_set_early() {
+        let mut w = world(1, true);
+        let head = w.tribes[0].faith;
+        let m = w.tribes[0].members.clone();
+        w.activate(0);
+        let told = |w: &World, what: &str| w.chronicle.iter().filter(|e| e.text.contains(what)).count();
+        for &id in &m {
+            w.sim_mut(id).sick = Some(0);
+        }
+        for feast in [Feast::Weddings, Feast::Dead] {
+            set_local_month(&mut w, feast);
+            assert!(due(&mut w, m[0]).is_none());
+        }
+        assert_eq!((w.stats.roles.feasts.ruined, told(&w, "Nobody kept"), told(&w, "for the first time")), (2, 1, 0));
+        let d = Due { feast: Feast::Harvest, god: head, size: 1.0, weight: 0.5, greatest: false };
+        w.month = 0;
+        held(&mut w, &d, 1.0);
+        held(&mut w, &d, 40.0);
+        w.month = UNTOLD;
+        held(&mut w, &d, 60.0);
+        assert_eq!(told(&w, "as no one ever had"), 0);
+        held(&mut w, &d, 80.0);
+        assert_eq!(told(&w, "as no one ever had"), 1);
+    }
+
+    #[test]
     fn priests_and_multi_god_count_and_unfeasted_priest_has_no_work() {
         let mut w = world(1, true);
         let a = w.tribes[0].faith;
         let b = new_god(&mut w, 0, Role::Sea);
         let c = new_god(&mut w, 0, Role::Crafts);
         w.tribes[0].calendar = vec![
-            Kept { feast: Feast::Own, god: a, given: 0, since: 0, last: None, weight: 0.9 },
-            Kept { feast: Feast::Sun, god: a, given: 0, since: 0, last: None, weight: 0.4 },
-            Kept { feast: Feast::Sea, god: b, given: 0, since: 0, last: None, weight: 0.4 },
+            Kept { feast: Feast::Own, god: a, given: 0, since: 0, last: None, broken: None, weight: 0.9 },
+            Kept { feast: Feast::Sun, god: a, given: 0, since: 0, last: None, broken: None, weight: 0.4 },
+            Kept { feast: Feast::Sea, god: b, given: 0, since: 0, last: None, broken: None, weight: 0.4 },
         ];
         w.tribes[0].gods = vec![(a, 0.9), (b, 0.09), (c, 0.01)];
         let m = w.tribes[0].members.clone();
@@ -751,8 +784,8 @@ mod tests {
         let mut w = world(1, true);
         let (a, b) = (w.tribes[0].faith, new_god(&mut w, 0, Role::Storm));
         w.tribes[0].calendar = vec![
-            Kept { feast: Feast::Sowing, god: a, given: 0, since: 0, last: None, weight: 0.5 },
-            Kept { feast: Feast::Own, god: b, given: 0, since: 0, last: None, weight: 0.9 },
+            Kept { feast: Feast::Sowing, god: a, given: 0, since: 0, last: None, broken: None, weight: 0.5 },
+            Kept { feast: Feast::Own, god: b, given: 0, since: 0, last: None, broken: None, weight: 0.9 },
         ];
         renamed(&mut w.tribes[0], a, b);
         assert!(w.tribes[0].calendar.iter().all(|k| k.god == b));
