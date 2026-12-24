@@ -1720,13 +1720,15 @@ A god has one, and maybe a lesser one that counts half. The old cults have those
 (`levant::CULTS` and `levant::MORE`): with the Luwians Tarhunt is for storms and war, Kamrusepa for healing, Santa for war, Tiwat for the sun and Runtiya for the wild. With `--no-levant` roles are
 drawn. A god thanked for something else long enough is asked for that too, and loses it again by 5% a year.
 
-**What a people knows of its gods** is kept apart from the few each person is given to (`Tribe::pantheon`). Founders know each god of their tongue with a chance of 85%, hold one of them first
+**What a people knows of its gods** is kept apart from the few each person is given to (`Tribe::pantheon`). With pantheons each person has room for six gods beside the first (`pantheon::MOST`, vs `FEW = 3` without pantheons), so thanking specialist gods and attending feasts no longer crowds them out straight away. Founders know each god of their tongue with a chance of 85%, hold one of them first
 in different proportions, and share themselves out among three. A new god is known to all once it has 3% of a people's devotion, or 1% if they had none for that. A god nobody is given to still has
-a feast now and then, and is forgotten when nobody has held it or turned to it for 60 years. The god at the head stays there until more than half hold another one first.
+a feast now and then, and is forgotten when nobody has held it or turned to it for 60 years — unless it still has a raised monument or a living priest among them. The god at the head stays there until more than half hold another one first, or until fewer than 5% still put it first and another has more than twice as many.
 
-**Whom they turn to.** For rain, in sickness, before a birth or a battle, after a wrong, at harvest, back from sea or from big game, at the forge and in mourning, people turn to a god for that: one
-of their own, else one of their people's, else one that neighbours or a guest from elsewhere have, else the one they know best. They thank the one they asked, and one who has just failed them is
-asked a fifth as readily. Nothing makes up for it if a god is seldom needed.
+**Whom they turn to.** For rain, in sickness (including everyday illness of oneself or a small child), before a birth or a battle, after a wrong somebody did (`grudges`, not general hardship), at harvest, back from sea or from big game, at the forge and in mourning, people turn to a god for that: one
+of their own, else one of their people's (a tiny learnt fit under 0.05 does not block asking elsewhere), else one that neighbours or a guest from elsewhere have, else the one they know best. They thank the one they asked; one who has just failed them is
+asked a fifth as readily only for the same kind of trouble, and a pending petition over a wrong gives way to a drought, a plague or a birth. Nothing makes up for it if a god is seldom needed.
+
+**Yearly feasts** (`src/calendar.rs`). A polytheist people with rites keeps one feast for each month of its local year that fits how it lives: weddings, sun, dead and the head god's great day for everybody; sowing and harvest for farmers; lambing for herders; the hunt for foragers; the sea for coastal folk with boats or sailing; war for fighters; the forge for smiths; driving out sickness for the ill. Each feast goes to the god whose business it is, else the nearest stand-in (or a neighbour's god asked in), and stays there until a specialist arrives later or brings a priest, or a priested head god with more devotion takes over a shared feast. The food of four rites a year is shared among all feasts, more for weightier ones and priested gods; friends from next door send a guest to weighty feasts. A plague or a siege breaks a feast up, and missing one for want of food leaves the devout sore. Where a feast is kept for harvest or crafts, people don't also thank that god at home. A tribe can keep priests for more than one feasted god as it grows, and lets go of a priest whose god has neither a feast nor 15% devotion. Jealous faiths keep the old rites instead.
 
 **One god under two names** now takes the same first role. Two storm gods come to be seen as one by those who worship both, and by peoples who keep their feasts and have dear friends among each other,
 the faster the more alike their teachings are. Each people goes on calling the god what it did. A breakaway may go back to the god it left as soon as nobody who went along with the break is
@@ -1735,15 +1737,15 @@ as it was told at the time (`levant::TALES`). A god counts a quarter with people
 
 **Whose gods are strange.** Nobody minds a god their people knows, whoever holds it first. The overlap that marriage, mercy, peace and resentment go by is the part of someone's devotion that goes to
 gods the other side knows. So hatred makes a fight a holy war only if a jealous faith heads one of the two peoples; desecration still does in any case. Jealous faiths have no part in any of this:
-they know one god, merge with none, and whoever joins gives up all the others, the less readily the more there are.
+they know one god, merge with none, fall back to direct devotion overlap in `pantheon::between` (and get no kin warmth), and whoever joins gives up all the others, the less readily the more there are.
 
 A priest serves one god. Any god their people knows may have priests, temples and monuments, which are built for the god at the head and for others who have a priest. All keep the taboo of the head god, and each what the
 god they hold first forbids. Would-be prophets first put another god of their people first if one speaks for them, and otherwise preach a reformed cult of the old one. Priests from over the sea are heard more readily where
 their god is for something people there have none for, and less by those whose own god does the same.
 
-**Measured** on four small worlds (seeds 1 to 4, `--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2 --years 250`), means over the years unless it says otherwise, with the range:
+**Measured** earlier (before yearly feasts, commit `adc602c`) on four small worlds (seeds 1 to 4, `--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2 --years 250`), means over the years with the range:
 
-| | pantheons | `--no-pantheons` |
+| | pantheons (`adc602c`) | `--no-pantheons` |
 | --- | --- | --- |
 | gods each | 3.5 (3.3-3.8) | 1.7 (1.4-2.1) |
 | overlap within a people | 0.80 (0.76-0.81) | 0.89 (0.86-0.92) |
@@ -1755,18 +1757,30 @@ their god is for something people there have none for, and less by those whose o
 | mergers | 3.8 (0-6), none across roles | 1.5 (1-3) |
 | people | 563 (169-885) | 583 (448-706) |
 
-Gods each, and what people of one place share, stand out from the noise. The overlap between peoples and the population don't. The god at the head of some people changed 4 to 41 times in a world.
-In one world of 200 years (seed 2) 1 fight was a holy war with pantheons and 5 without, too few to tell much by.
+With yearly feasts and the reviewer fixes on the same four small worlds at 300 years (comparing year 250 CSV snapshots against `adc602c` at year 250):
 
-On an island of the usual size (`--farming-tribes 4 --years 400 --seed 5 --tech-pace 2`) 23 peoples knew 70 gods in the end, 18 each and 13 of those from others. People had 3.6 gods each, and 2.4 without pantheons. A quarter of the pairs
-of peoples had different gods at the head. Of 43 mergers 14 were of a breakaway with the god it had left and 29 of two gods of one role. 118 people worshipped a god from over the sea, 4 of them first. There were 3,263 people, against 2,882.
+| | feasts + fixes (y300 end) | feasts + fixes (y250) | `adc602c` (y250) |
+| --- | --- | --- | --- |
+| 1st / 2nd / 3rd god share | 57% / 15% / 11% | | |
+| gods with ≥ 5% devotion | 4.2 (4.0-4.3) | | |
+| gods each | 4.3 (4.0-4.5) | 3.8 | 3.1 |
+| overlap within / between | 83% / 85% | 81% / 84% | 82% / 78% |
+| heads apart | 3% (0-12%) | 10% | 15% |
+| gods apart | 13% (7-22%) | 12% | 15% |
+| greatest god | 56% (49-63%) | 58% | 50% |
+| gods living / known / borrowed | 13.5 / 9.0 / 4.9 | 13.5 / 9.2 / 4.7 | 15.5 / 9.1 / 4.6 |
+| priests (head / others) | 12.5 / 0.8 | | |
+| feasts kept / year (food total) | 10.9 (89,664) | | |
+| people | 2,048 (967-3,220) | 1,492 | 1,503 |
 
-It still narrows. One storm god had 24% to 57% with nearly every people, and a goddess of love came next: births and harvests come every year and droughts seldom, and the god at the head has the priest, the ruler's feasts and most of the monuments.
-Prayers for justice were the commonest, 81,000 of 186,000, but about half go unanswered and do that god as much harm as good. Many of the 18 gods a people knows have 1% or less: a prayer now and then keeps them in mind. 84 were forgotten
-in 400 years, all of them after the 200th.
+On the four small worlds 46,500 feasts were kept across all twelve kinds (from 2,443 for the hunt and 3,133 for the sea to 4,382 for weddings and 4,369 for driving out sickness), 9,223 missed, 126 broken up, 76,081 neighbour guests and 77 taken over by the head god. Wall-clock speed was 0.086 ms per person-year (0.113 on `adc602c` with probe logging).
 
-What the gods' modules take went from 0.0051 to 0.0071 ms for each person and year (sampled in one world of 200 years), 2% of the whole. The report has a line `Pantheons:` and names each people's gods with their roles and where they
-are from. `--csv` adds `gods_living`, `gods_known`, `gods_borrowed`, `heads_apart`, `gods_apart`, `greatest_god`, `cults_returned`, `cults_same_role`, `gods_kin` and `gods_forgotten`. For the live view see The map. It draws from `World::roles_rng`.
+On an island of the usual size (`--farming-tribes 4 --years 400 --seed 5 --tech-pace 2`, 73s): 18 peoples knew 30 gods in the end, 16.3 each and 12.7 of them from others (only 1 forgotten, down from 84 before). People had 5.6 gods each (up from 3.6 on `adc602c` and 2.4 without pantheons). A people's first god had 33% of its devotion, the second 23% and the third 15%, with 5.1 gods at 5% or more; the greatest god held 30%. 39% of pairs of peoples had different gods at the head (up from 25%). Of 33 mergers, 18 went back to a god they had left and 15 joined two of one role (0 across roles); 28 gods were told of as kin. 65,281 feasts were kept (11.3 a year, 198,109 food, 16,561 missed, 71 broken up, 111,635 neighbour guests, 91 taken over). 14 priests served their people's head god and 10 served others. There were 2,086 people (against 3,263 on `adc602c`).
+
+It spreads better on the full island than before, yet still narrows around healing and love — and on small worlds narrows further than `adc602c`. Everyday sickness (`Trouble::Ill(_)`) drives about 70% of all prayers (194,618 of 280,741 on seeds 1-4, and 187,487 of 268,205 on seed 5), and almost all are answered (277,242 vs 9,923; 269,082 vs 9,574), while feasts replace most grain and craft prayers. On small worlds the founding head god often stands in for 5-7 feasts early on (including sickness, weddings and the dead); once it picks up even a trace of thanks for a role, a specialist borrowed beforehand without a priest cannot easily take the feast back, leaving it both the feasts and the everyday-sickness prayers.
+
+What the gods' modules took before yearly feasts went from 0.0051 to 0.0071 ms for each person and year (sampled in one world of 200 years), 2% of the whole. The report has lines `Pantheons:` and `Feasts:` and names each people's gods with their roles, feasts and where they
+are from. `--csv` adds `gods_living`, `gods_known`, `gods_borrowed`, `heads_apart`, `gods_apart`, `greatest_god`, `cults_returned`, `cults_same_role`, `gods_kin`, `gods_forgotten`, `asked_*` (the ten roles), and `calendar::CSV_HEAD` (`first_god`, `second_god`, `third_god`, `gods_with_a_twentieth`, `priests_of_the_head`, `priests_of_others`, `rite_food`, `feasts_missed`, `feasts_broken_up`, `feast_guests`, and `feast_*` for the twelve feasts). For the live view see The map. It draws from `World::roles_rng`.
 `--no-pantheons` turns it off, and worlds are the same as before to the last bit.
 
 ## Between tribes
@@ -6501,8 +6515,8 @@ lack anything but `side`, `owner` and `tribes`, which is how the chronicle uses 
   the same shape as a people's. With priests from over the sea a faith also has its `land` (the realm, or null), each of `lives` ends with
   `[realm, month they came, how it ended or null]` for such a priest and null for others, and the view has `missionaries`, `[[id, people, parcel or null], ...]`, those at it now.
   With pantheons a faith has `roles` (what its god is for, the first one first), `she` and `kin` (`[[id, "wife"], ...]`, what each of those is to it), and a people has `pantheon`,
-  `[[id, its own name for the god, share, whom it is from or null, month since when], ...]`, the gods nobody is given to at a share of 0. The page stripes the faiths wash with a second god's colour where its share is a quarter or more, gives each god a colour as
-  it is founded and keeps it, lists a picked people's gods with their shares, marks and history, keys every god shown by how many peoples hold it first, and
+  `[[id, its own name for the god, share, whom it is from or null, month since when], ...]`, the gods nobody is given to at a share of 0, and `feasts`, `[[id, what, month], ...]`, its yearly feasts in calendar order (month 1 to 12). The page stripes the faiths wash with a second god's colour where its share is a quarter or more, gives each god a colour as
+  it is founded and keeps it, lists a picked people's gods with their shares, feasts, marks and history (folding those under 0.5% into one compact `also known:` line), keys every god shown by how many peoples hold it first, and
   names the gods of anyone who had several. Names show with politics, faiths or tongues.
 - **Names** go on ribbons on the largest piece of a people's land that is in view, off
   its houses where that can be, and never over each other: one that fits nowhere is left
