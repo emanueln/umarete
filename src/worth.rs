@@ -554,6 +554,11 @@ pub(crate) fn brings(world: &World, cell: usize) -> f32 {
     near.map(|(p, steps)| p.grain * (1.0 - speculation::ON_THE_WAY * steps as f32) / speculation::WORTH_IT).fold(0.0, f32::max)
 }
 
+/// The coin that a month of food is worth to someone once they have parted with so much.
+pub(crate) fn parts(world: &World, id: SimId, food: f32) -> f32 {
+    table(world, id).with(-food).further() / going(world, id).1
+}
+
 /// What a slave is worth to someone to whom a month of food is worth so much, next to the usual: the same work for more or less to eat.
 pub(crate) fn hands(grain: f32) -> f32 {
     1.0 / (1.0 - KEEP + KEEP * grain.max(0.0))

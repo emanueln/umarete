@@ -5084,6 +5084,7 @@ but its keeper can only sell their own.
 for it. Nobody else has food where they could have coin, however cheap it is: coin doesn't rot, and buys the same food when they need it. If no amount would do, or the buyer hasn't that much, or would miss it more than the thing is worth to them, nothing comes of it. It goes for
 barter between camps, fine things and dyed cloth at home, slaves, horses, land, houses and rent, evenings at a tavern, brothels, ransoms,
 mercenaries and hired killers, the wages of builders, servants and companies, ships that buy copper, and the choice between tribute in food and in coin.
+The hungry who have coin buy bread for more than grain goes for if whoever has it would sooner keep it at that, up to what it is worth to them (`coin::bread`).
 Whoever is owed something already, on a tavern's slate or for a month's work, takes what there is and counts it for what it is worth to them;
 the rest is still owed. A company that gets less than half of its pay's worth has not been paid. Builders put by what they don't eat of their wage at once,
 and nobody pays with food they haven't got.
@@ -5138,34 +5139,40 @@ least and most of the four, prices of wares and grain from year 100 on:
 
 | | with | without |
 | --- | --- | --- |
-| mean population | 865 to 2,572 | 819 to 1,285 |
-| starved, per 1,000 lived years | 17 to 31 | 26 to 33 |
-| trips to barter, per 100 lived years | 7.2 to 10.0 | 9.4 to 10.5 |
-| food spoiled, months per lived year | 1.1 to 2.5 | 1.3 to 2.0 |
-| deals turned down as the seller had food enough | 46,126 to 164,199 | 0 |
-| cheapest ware, middle year | 0.25 to 0.32 | 0.30 |
-| middling ware, middle year | 1.1 to 1.7 | 0.9 to 1.8 |
-| dearest ware, middle year (any year) | 4.4 to 5.3 (15.0) | 4.0 (4.0) |
-| grain, middle (5% to 95%) | 0.36 to 0.48 (0.03 to 1.0) | 0.60 to 0.76 (0.60 to 1.5) |
-| slaves, middle (5% to 95%) | 3.5 to 3.9 (1.0 to 9.8) | 1.4 to 1.5 (0.70 to 1.5) |
-| copper in ports, middle (at 3.9 or more) | 3.5 to 4.0 (35 to 66%) | 3.9 to 4.0 (50 to 90%) |
-| paid in food, share that went to those with over six months: of the food | 80 to 90% | 81 to 88% |
-| of the deals | 83 to 92% | 82 to 91% |
-| of what the food was worth to them | 65 to 83% | 68 to 78% |
-| running time, seconds per 10,000 lived years | 1.1 to 1.5 | 1.0 to 1.2 |
+| mean population | 1,148 to 2,424 | 819 to 1,285 |
+| starved, per 1,000 lived years | 28 to 31 | 26 to 33 |
+| trips to barter, per 100 lived years | 7.7 to 9.4 | 9.4 to 10.5 |
+| food spoiled, months per lived year | 1.3 to 2.0 | 1.3 to 2.0 |
+| deals turned down as the seller had food enough | 41,522 to 109,634 | 0 |
+| cheapest ware, middle year | 0.26 to 0.29 | 0.30 |
+| middling ware, middle year | 1.0 to 1.8 | 0.9 to 1.8 |
+| dearest ware, middle year (any year) | 4.3 to 5.3 (18.5) | 4.0 (4.0) |
+| grain, middle (5% to 95%) | 0.29 to 0.57 (0.03 to 1.1) | 0.60 to 0.76 (0.60 to 1.5) |
+| slaves, middle (5% to 95%) | 3.3 to 3.8 (1.0 to 9.4) | 1.4 to 1.5 (0.70 to 1.5) |
+| copper in ports, middle (at 3.9 or more) | 3.7 to 4.0 (42 to 54%) | 3.9 to 4.0 (50 to 90%) |
+| paid in food, share that went to those with over six months: of the food | 82 to 86% | 81 to 88% |
+| of the deals | 84 to 87% | 82 to 91% |
+| of what the food was worth to them | 66 to 71% | 68 to 78% |
 
-Houses went for 0.28 of the usual in the middle and 0.13 to 1.6 in all but a tenth at either end, as many stand empty; horses for 1.4 (1.0 to 2.8), evenings for
-0.66 (0.36 to 0.99) and land for 0.98 (0.82 to 1.04).
+Houses went for 0.21 of the usual in the middle and 0.13 to 1.5 in all but a tenth at either end, as many stand empty; horses for 1.4 (1.0 to 2.6), evenings for
+0.67 (0.36 to 1.0) and land for 0.99 (0.82 to 1.05).
 
-Prices stand out from the noise: grain is about a third cheaper and moves much more, and slaves are more than twice as dear. Population and trade don't. **Less food was not
-wasted**, and as much of what was paid in food as before went to people who had plenty. In three of the four worlds hardly any coin changed hands, so there was nothing else to
-pay with. But coin doesn't mend it either. In a world that had it (`--tech-pace 4 --years 240`, seed 1), those with over six months in store still took 79% of the price in food where the
-buyer had coin for all of it. Food goes for half the usual there, and at that price another month is worth having to anyone with less than about a year of it.
-They do discount it: it takes twice as much to buy the same. They just don't refuse it before they have far more than six months.
+Prices stand out from the noise: grain is cheaper and moves much more, and slaves are more than twice as dear. There were a little fewer trips to barter in all
+four, and four worlds are too few to say anything of population. **Less food was not wasted**, and as much of what was paid in food as before went to people who had plenty: in these worlds coin comes late or never, and
+without it there is nothing else to pay with.
 
-Grain gets as cheap as 0.001 or less where a whole market has years of it, and as dear as 35 where the last who have coin are starving; it was above 8 at 1 in 1,000 markets
+**Where there is coin** those with plenty do take it. In three worlds with every craft known from the start (`--no-tech-eras --years 300`, seeds 11 to 13), no seller with over
+six months in store took any food from a buyer who had coin for all of it, those with less took 16% of the price in food, and the hungry 81%. All in all 62 to 76% was paid in coin,
+and 75 to 82% without free prices, where whoever isn't starving takes coin first. The food that still went to those with over six months, mostly from buyers without
+coin, came to 0.47 months per lived year against 0.20, as it takes more of it where it is cheap. As much spoiled: 0.9 to 2.7 months per lived year, and 1.1 to 2.7 without. That is more than
+twice as much as anyone was paid in food at all, so how people are paid can't change it much.
+
+Coin can't always be made into food again. In the same worlds 4.7 of 1,000 people a year starved with a coin in the family, and 3.1 without free prices. About half of
+them lived where there was no market. As many starved with coin when those with plenty still took food first (4.8), so that is not what brings it about.
+
+Grain gets as cheap as 0.001 or less where a whole market has years of it, and as dear as 32 where the last who have coin are starving; it was above 8 at 1 in 1,000 markets
 at the end of a year, or fewer. A smaller world of 1,000 years (`--grid 4 --across 16`, seed 3) had grain between 0.5 and 0.8 and slaves between 2.3 and 3.1 in the middle of every
-century, so nothing runs away.
+century, so nothing runs away. A lived year takes 17% and 30% longer to work out (260 years, seeds 3 and 4), though the second world was also twice as full.
 
 ### Grain price caps
 
