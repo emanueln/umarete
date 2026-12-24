@@ -17,29 +17,33 @@
 //!
 //! **The chief** has a say. Ships that come more gladly are worth something to him, and so is a healer. A god who isn't his, with
 //! followers who grumble, isn't, and the priests who are there already tell him what they think. He welcomes the stranger, shrugs, or
-//! forbids them to preach. Some obey that. Those who don't may be driven out or put to death, and either gets known beyond the sea, where ships
-//! then pass his coast by. Some of the dead priest's people lose their nerve, and some hold on all the harder.
+//! forbids them to preach. That is the only word on it, and holds for as long as he leads. Some obey it. Those who don't may be driven out or put to death, and
+//! whatever a priest is driven out or put to death for gets known beyond the sea, where ships then pass that coast by. Some of the dead priest's people lose
+//! their nerve, and some hold on all the harder. Whom nobody takes in after that lives among outcasts, until a ship puts in near by.
 //!
 //! **What comes of it** is for ordinary rules to say. A pupil may become a priest of that god if someone feeds them. Followers build
-//! it a shrine. Ships ask a little less of those who share their god, and like it better there, raiders who share a god with their prey are led to
-//! spare them and may have friends ashore, and people who were abroad may bring the god home by themselves.
+//! it a small shrine. Ships ask a little less of those who share their god, and like it better there, raiders who share a god with their prey are led to
+//! spare them, and those ashore who hate their own masters help them the sooner for it. People who were abroad may bring the god home by themselves.
 //!
 //! It needs the world beyond the sea, belief, and many gods, and does nothing without them. With `--no-levant` realms still have a god, but no
-//! name for it: it is the faith of that realm. Draws from `World::missions_rng`. With `--no-foreign-priests` none of this
-//! happens, and worlds are the same as before to the last bit.
+//! name for it: it is the faith of that realm. What is decided here draws from `World::missions_rng`, and what follows from it elsewhere, such as a trial or a
+//! month's work, from the streams of those. With `--no-foreign-priests` none of this happens, and worlds are the same as before to the last bit.
 
 use crate::belief::{self, NO_FAITH};
 use crate::camp::{self, NO_CAMP};
 use crate::chronicle::list;
 use crate::culture::{self, FAITH, HARSHNESS};
+use crate::farm;
 use crate::genes::{Genome, Trait};
 use crate::intertribal;
 use crate::letters;
 use crate::levant;
+use crate::marriage;
 use crate::maths::pick;
 use crate::names::FAMILY_COUNT;
 use crate::offmap;
 use crate::pantheon::{self, Cause, Origin, Trouble, Vow};
+use crate::rest::TRAIN_FOOD;
 use crate::skills;
 use crate::social;
 use crate::specialists::{self, Role};
@@ -95,8 +99,11 @@ const WEARY: f32 = 0.01;
 const HUNGER: f32 = 0.04;
 const SILENCED: f32 = 0.02;
 const HEARTENED: f32 = 0.08;
-/// Months after which one who has lost heart and hasn't found a ship stays for good.
+/// What being driven out takes from it.
+const OUSTED: f32 = 0.3;
+/// Months after which one who has lost heart and hasn't found a ship stays for good, and how many parcels outcasts walk to one.
 const NO_SHIP: u32 = 36;
+const WALKS: usize = 3;
 
 // ---- Preaching ----
 
@@ -154,8 +161,10 @@ const AMONG_FRIENDS: f32 = 3.0;
 const SPARED: f32 = 0.4;
 const GUIDE: f32 = 0.15;
 const GUIDES: f32 = 0.5;
-/// Grievance from which someone would sooner help raiders than fight them.
+/// Grievance from which someone may help raiders sooner than fight them, and share of those as bitter as can be, or held, who do if the raiders' god means
+/// nothing to them. Of those who are wholly given to it all do.
 const TRAITOR: f32 = 0.6;
+const HATES: f32 = 0.1;
 /// Chance that one of a crew who has seen a god's own land takes it up, if they are as open to it as can be.
 const SEEN_THERE: f32 = 0.2;
 /// Chance that those who come back after generations over there worship like the people among whom they lived, and the share of it for each
@@ -167,10 +176,14 @@ const EACH_CENTURY: f32 = 0.4;
 const FINDS_PUPIL: f64 = 0.04;
 const TEACHES: u32 = 48;
 const LESSONS: f32 = 2.0;
-/// Followers it takes to raise a shrine, how many of them work on it in a month, and share of the month they give.
-const FLOCK: usize = 8;
+/// Followers it takes to raise a shrine, how many of them work on it in a month, share of the month they give, and months of work it wants, which is a third of
+/// what a monument does.
+const FLOCK: usize = 4;
 const BUILDERS: usize = 4;
 const BUILDS: f32 = 0.2;
+const SHRINE_WORK: f32 = 12.0;
+/// How many more people come by to hear a priest who has one.
+const DRAWS: f32 = 0.25;
 
 /// What someone knows that is of use to strangers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,16 +204,23 @@ pub enum Answer {
 /// How it ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum End {
-    /// Of old age, sickness or whatever else people die of.
+    /// Of old age, sickness, in childbed or by some mishap.
     Died,
     Starved,
+    /// By others: raiders, robbers, and those they had a quarrel with.
+    Slain,
+    /// By order of a chief, for something other than their god.
+    Executed,
+    /// By order of a chief, for preaching.
     Killed,
+    /// By raiders or corsairs.
+    CarriedOff,
     WentHome,
     GaveUp,
 }
 
-pub const ENDS: usize = 5;
-const TOLD: [&str; ENDS] = ["died there", "starved", "put to death", "went home again", "gave up preaching"];
+pub const ENDS: usize = 8;
+const TOLD: [&str; ENDS] = ["died of age, sickness or mishap", "starved", "killed by others", "put to death for a crime", "put to death for preaching", "carried off over the sea", "went home again", "gave up preaching"];
 
 /// A priest who came to stay.
 #[derive(Clone, Debug)]
@@ -214,6 +234,11 @@ pub struct Mission {
     /// The people they live among, by tribe id, and who took them in.
     pub people: u32,
     pub host: Option<SimId>,
+    /// Whether anyone ever did, whether those people are outcasts, whether corsairs have caught them, and whether they were driven out this month.
+    housed: bool,
+    outcast: bool,
+    caught: bool,
+    ousted: bool,
     pub answer: Answer,
     /// The chief who gave it, and whether the priest goes on in spite of it.
     judge: Option<SimId>,
@@ -239,6 +264,8 @@ pub struct State {
     pub missions: Vec<Mission>,
     /// When raiders from a realm last robbed a people, by its number and tribe id.
     robbed: BTreeMap<(usize, u32), u32>,
+    /// Shrines that followers built, or began: at which parcel, to which god, and how much of it stands.
+    shrines: Vec<(usize, u32, f32)>,
     /// What was done to a priest that nobody in their realm has heard of yet: which realm, the parcels of those who did it, and how bad it was.
     tidings: Vec<(usize, Vec<usize>, f32)>,
 }
@@ -253,8 +280,14 @@ pub struct Tally {
     /// How many were ever welcomed by a chief, shrugged at and forbidden to preach; and those who preached on, and who were driven out for it.
     pub answers: [u32; 3],
     pub defied: u32,
+    pub silenced: u32,
+    /// How often one was driven out for anything, how often one came to live among outcasts, and those who ended there.
     pub driven_out: u32,
+    pub outcasts: u32,
+    pub lost_there: u32,
     pub ends: [u32; ENDS],
+    /// Family from here whom those who went home took along.
+    pub family: u32,
     /// People who first took up a god from them, and by having been abroad.
     pub won: u32,
     pub abroad: u32,
@@ -263,8 +296,9 @@ pub struct Tally {
     /// Followers who held on when their priest was killed, and who lost their nerve.
     pub held_on: u32,
     pub fell_away: u32,
-    /// People who helped raiders of their own god.
+    /// People who helped raiders from a realm, and those of them who shared its god.
     pub guides: u32,
+    pub same_god: u32,
     /// Fed by a chief or patron, in months.
     pub kept: u32,
     pub months: u32,
@@ -407,6 +441,7 @@ fn come_ashore(world: &mut World, r: usize, t: usize, cell: usize, fled: bool) -
     crate::affairs::found(world, &[priest]);
     let craft = if !written || world.missions_rng.gen_bool(HEALS) { Craft::Healing } else { Craft::Letters };
     let devotion = world.missions_rng.gen_range(DEVOTION..=1.0);
+    let came = world.month;
     let s = world.sim_mut(priest);
     (s.camp, s.tribe, s.store, s.starvation, s.ancestry) = (cell, id, PROVISIONS, -0.5, Default::default());
     (s.faith, s.others, s.norms[FAITH]) = (faith, Default::default(), devotion);
@@ -420,19 +455,16 @@ fn come_ashore(world: &mut World, r: usize, t: usize, cell: usize, fled: bool) -
         Craft::Letters => s.knows |= tech::with(&[Tech::Writing]),
     }
     (s.role, s.service, s.retainer_of) = (Some(Role::Priest), SERVICE.0, None);
+    // They have only just come, and don't move on at once.
+    s.settled_until = came + intertribal::SETTLE_MONTHS;
     world.tribes[t].members.push(priest);
-    let host = look_for_host(world, t, priest, faith);
-    if let Some(h) = host {
-        social::change_patron(world, priest, Some(h));
-    }
 
     let mut speaks = [FIRST_WORDS; FAMILY_COUNT];
     speaks[world.sim(priest).tongue as usize] = 1.0;
-    let came = world.month;
-    world.missions.missions.push(Mission { priest, realm: r, faith, came, craft, people: id, host, answer: Answer::Nothing, judge: None, defies: false, speaks, heart: devotion, waits: None, pupil: None, ordained: 0, won: 0, flock: 0, most: 0, said: [false; 3], end: None });
+    world.missions.missions.push(Mission { priest, realm: r, faith, came, craft, people: id, host: None, housed: false, outcast: false, caught: false, ousted: false, answer: Answer::Nothing, judge: None, defies: false, speaks, heart: devotion, waits: None, pupil: None, ordained: 0, won: 0, flock: 0, most: 0, said: [false; 3], end: None });
     let tally = &mut world.stats.missions;
     (tally.came, tally.fled, tally.healers) = (tally.came + 1, tally.fled + fled as u32, tally.healers + (craft == Craft::Healing) as u32);
-    tally.taken_in += host.is_some() as u32;
+    let host = look_for_host(world, world.missions.missions.len() - 1, &world.tribes[t].members.clone());
     let realm = levant::the(world, &world.offmap.realms[r].name);
     let why = if fled { format!("fled from {realm} over the sea") } else { format!("came over the sea from {realm}") };
     let who = if world.sim(priest).is_female() { "priestess" } else { "priest" };
@@ -443,20 +475,34 @@ fn come_ashore(world: &mut World, r: usize, t: usize, cell: usize, fled: bool) -
     priest
 }
 
-/// Someone in a stranger's camp who has them at their fire, for being open-handed, or because they know that god.
-fn look_for_host(world: &mut World, t: usize, stranger: SimId, faith: u32) -> Option<SimId> {
+/// Someone in the camp of a stranger, one of `people`, who has them at their fire, for being open-handed, or because they know that god. They become the
+/// stranger's patron, and give them seed for a field if they have any to spare, as they would a child of their own.
+fn look_for_host(world: &mut World, k: usize, people: &[SimId]) -> Option<SimId> {
+    let (stranger, faith) = (world.missions.missions[k].priest, world.missions.missions[k].faith);
     let cell = world.sim(stranger).camp;
-    let there: Vec<SimId> = world.tribe_population(&world.tribes[t]).filter(|s| s.id != stranger && s.alive && s.is_adult() && s.camp == cell && !s.is_bound(world.month)).map(|s| s.id).collect();
+    let there: Vec<SimId> = people.iter().map(|&x| world.sim(x)).filter(|s| s.id != stranger && s.alive && s.is_adult() && s.camp == cell && !s.is_bound(world.month) && s.patron != Some(stranger)).map(|s| s.id).collect();
     for _ in 0..ASKS.min(there.len()) {
         let id = there[pick(&mut world.missions_rng, there.len())];
         let s = world.sim(id);
         let kin = pantheon::share(s, faith).max(if knows_the_name(world, s, faith) { KNOWS_THE_NAME } else { 0.0 });
         let chance = 1.0 - (1.0 - intertribal::openness(world, id)) * (1.0 - kin as f64);
         if world.missions_rng.gen_bool(chance.clamp(0.0, 1.0)) {
+            social::change_patron(world, stranger, Some(id));
+            farm::start_off(world, id, stranger);
+            lives_with(world, k, Some(id));
             return Some(id);
         }
     }
     None
+}
+
+/// Who has them at their fire from now on.
+fn lives_with(world: &mut World, k: usize, host: Option<SimId>) {
+    let m = &mut world.missions.missions[k];
+    m.host = host;
+    if host.is_some() && !std::mem::replace(&mut m.housed, true) {
+        world.stats.missions.taken_in += 1;
+    }
 }
 
 /// What was done to priests of a realm gets known there with the next ship: it comes less gladly, and shuns that coast.
@@ -472,31 +518,68 @@ fn hear(world: &mut World, r: usize) {
     }
 }
 
-/// Priests who have had enough go down to the first ship that puts in on the coast of the people they live with, unless they have a family here by now.
+/// Priests who have had enough go down to the first ship that puts in on the coast of the people they live with, or near by if they live among outcasts, and
+/// take along whoever they have here.
 fn take_home(world: &mut World, stops: &[usize]) {
     for k in living(world).collect::<Vec<_>>() {
         let m = &world.missions.missions[k];
-        let (priest, s) = (m.priest, world.sim(m.priest));
-        let settled = s.partner.is_some_and(|p| world.sim(p).alive) || !s.children.is_empty() || s.carrying.is_some();
-        if m.waits.is_none() || !s.alive || settled || s.is_bound(world.month) {
+        let priest = m.priest;
+        if m.waits.is_none() || !world.sim(priest).alive || world.sim(priest).is_bound(world.month) {
             continue;
         }
         let Some(t) = world.tribes.iter().position(|t| t.members.contains(&priest) && t.chief != Some(priest)) else { continue };
-        if !stops.iter().any(|c| *c == world.sim(priest).camp || world.tribes[t].cells.contains(c)) {
+        let (camp, tribe) = (world.sim(priest).camp, &world.tribes[t]);
+        let near = |c: usize| c == camp || tribe.cells.contains(&c) || tribe.outcast.is_some() && camp != NO_CAMP && camp::distance(world, camp, c) <= WALKS;
+        if !stops.iter().any(|&c| near(c)) {
+            continue;
+        }
+        let family = intertribal::household(world, t, priest);
+        if !all_go(world, priest, &family) {
             continue;
         }
         let id = world.tribes[t].id;
         specialists::release(world, priest);
-        offmap::take_away(world, t, priest);
+        offmap::take_away(world, t, &family);
         finish(world, k, End::WentHome);
-        let text = format!("{} found few among the {} who would listen, and went home over the sea", person(priest), people(id));
+        world.stats.missions.family += family.len() as u32 - 1;
+        let with = if family.len() > 1 { " with their family" } else { "" };
+        let text = format!("{} found few among the {} who would listen, and went home over the sea{with}", person(priest), people(id));
         world.chronicle(ChronicleKind::Tribe, 1, id, text);
     }
 }
 
+/// Whether a priest leaves with the household they have here. Nobody goes who has a husband, a wife or a child elsewhere on the island, or while one of them is with
+/// child, and those who married them may not want to leave their kin.
+fn all_go(world: &mut World, priest: SimId, family: &[SimId]) -> bool {
+    let s = world.sim(priest);
+    let ties = marriage::spouses(s).into_iter().chain(s.children.iter().copied().filter(|&c| world.sim(c).is_born()));
+    let left = |x: SimId| world.sim(x).alive && !family.contains(&x);
+    if ties.into_iter().any(left) || family.iter().any(|&x| world.sim(x).carrying.is_some() || world.sim(x).is_bound(world.month)) {
+        return false;
+    }
+    family.iter().filter(|&&x| x != priest && world.sims[x as usize].is_adult()).all(|&x| {
+        let stays = world.sims[x as usize].t(Trait::KinPreference) / 100.0;
+        !world.missions_rng.gen_bool(stays.clamp(0.0, 1.0) as f64)
+    })
+}
+
+/// One of the tribe at `t` is driven out of it, whatever for. If it is a priest from beyond the sea, that is told there.
+pub(crate) fn driven_out(world: &mut World, t: usize, id: SimId) {
+    if !on(world) {
+        return;
+    }
+    let Some(k) = living(world).find(|&k| world.missions.missions[k].priest == id) else { return };
+    let m = &mut world.missions.missions[k];
+    (m.heart, m.ousted) = ((m.heart - OUSTED).max(0.0), true);
+    world.stats.missions.driven_out += 1;
+    world.missions.tidings.push((m.realm, world.tribes[t].cells.clone(), DRIVEN_OUT));
+}
+
 fn finish(world: &mut World, k: usize, end: End) {
     let month = world.month;
-    world.missions.missions[k].end = Some((end, month));
+    let m = &mut world.missions.missions[k];
+    m.end = Some((end, month));
+    world.stats.missions.lost_there += m.outcast as u32;
     world.stats.missions.ends[end as usize] += 1;
 }
 
@@ -508,23 +591,55 @@ pub(crate) fn preaches(world: &World, id: SimId) -> bool {
     on(world) && living(world).any(|k| world.missions.missions[k].priest == id)
 }
 
-/// Between tribes' months: what became of those who are gone.
+/// Whether someone is such a priest and nobody follows them here. A guest who has nobody behind them is no head of anything: they don't reach for a chief's
+/// seat, have no say in who gets it, and are nobody a chief has to beat (see `politics`).
+pub(crate) fn bystander(world: &World, id: SimId) -> bool {
+    preaches(world, id) && !world.tribe.members.iter().any(|&x| world.sim(x).patron == Some(id) && world.sim(x).alive)
+}
+
+/// They live among the people `id` from now on, where everything begins again.
+fn among(world: &mut World, k: usize, id: u32, outcast: bool) {
+    let m = &mut world.missions.missions[k];
+    if m.people == id {
+        return;
+    }
+    (m.people, m.outcast, m.answer, m.judge, m.defies, m.pupil) = (id, outcast, Answer::Nothing, None, false, None);
+    let patron = world.sims[m.priest as usize].patron;
+    lives_with(world, k, patron);
+    world.stats.missions.outcasts += outcast as u32;
+}
+
+/// Between tribes' months: where those are who had to move on, and what became of those who are gone.
 pub(crate) fn month(world: &mut World) {
     if !on(world) {
         return;
     }
     for k in living(world).collect::<Vec<_>>() {
         let m = &world.missions.missions[k];
-        let s = world.sim(m.priest);
+        let (priest, s) = (m.priest, world.sim(m.priest));
         if s.alive {
+            let caught = offmap::caught(world, priest);
+            let lives = world.tribes.iter().find(|t| t.members.contains(&priest)).map(|t| (t.id, t.outcast.is_some()));
+            (world.missions.missions[k].caught, world.missions.missions[k].ousted) = (caught, false);
+            if let Some((id, outcast)) = lives {
+                among(world, k, id, outcast);
+            }
             continue;
         }
-        let (priest, realm, tribe, won, most, ordained) = (m.priest, m.realm, m.people, m.won, m.most, m.ordained);
+        let (realm, tribe, won, most, ordained) = (m.realm, m.people, m.won, m.most, m.ordained);
         let end = match s.death {
             Some(DeathCause::Starvation) => End::Starved,
+            // Without a wild to go to, whoever is driven out and taken in by nobody dies alone.
+            Some(DeathCause::Punishment) if !m.ousted => End::Executed,
+            Some(DeathCause::Raid | DeathCause::Massacre | DeathCause::Challenge | DeathCause::Violence | DeathCause::Murder) => End::Slain,
+            Some(DeathCause::Departed) if m.caught || s.bond.is_some() || s.bound_until > world.month => End::CarriedOff,
             Some(DeathCause::Departed) => End::WentHome,
             _ => End::Died,
         };
+        if end == End::Executed {
+            let cells = world.tribe_index(tribe).map_or(Vec::new(), |t| world.tribes[t].cells.clone());
+            world.missions.tidings.push((realm, cells, KILLED));
+        }
         finish(world, k, end);
         let realm = levant::the(world, &world.offmap.realms[realm].name);
         let left = match (ordained, won) {
@@ -535,6 +650,9 @@ pub(crate) fn month(world: &mut World) {
         };
         let how = match end {
             End::Starved => "starved far from home",
+            End::Slain => "was killed far from home",
+            End::Executed => "was put to death far from home",
+            End::CarriedOff => "was carried off over the sea by those who had caught them",
             End::WentHome => "sailed away again with others",
             _ => "died far from home",
         };
@@ -556,14 +674,17 @@ pub(crate) fn tribe_month(world: &mut World) {
     let id = world.tribe.id;
     for k in living(world).collect::<Vec<_>>() {
         let priest = world.missions.missions[k].priest;
-        if !world.sim(priest).alive || world.sim(priest).tribe != id {
+        // Whoever has moved since is with others now, whatever tribe they were counted in when the month began.
+        if !world.sim(priest).alive || !world.tribe.members.contains(&priest) {
             continue;
         }
         world.missions.missions[k].faith = pantheon::now(world, world.missions.missions[k].faith);
-        if world.missions.missions[k].people != id {
-            // Among new people everything begins again.
-            let m = &mut world.missions.missions[k];
-            (m.people, m.host, m.answer, m.judge, m.defies, m.pupil) = (id, world.sims[priest as usize].patron, Answer::Nothing, None, false, None);
+        among(world, k, id, world.tribe.outcast.is_some());
+        // What a chief has said holds for as long as he leads them.
+        let chief = world.tribe.chief.filter(|&c| world.sim(c).alive);
+        let m = &mut world.missions.missions[k];
+        if m.judge.is_some() && m.judge != chief {
+            (m.answer, m.judge, m.defies) = (Answer::Nothing, None, false);
         }
         world.stats.missions.months += 1;
         learn(world, k);
@@ -629,6 +750,10 @@ fn live(world: &mut World, k: usize) -> bool {
     let s = world.sim_mut(priest);
     s.role = Some(Role::Priest);
     s.service = if hungry { SERVICE.1 } else { SERVICE.0 };
+    // Whoever goes hungry and belongs to nobody asks around again for a place at a fire.
+    if hungry && s.patron.is_none() {
+        look_for_host(world, k, &world.tribe.members.clone());
+    }
     if let Some(employer) = feeds(world, priest, faith, answer) {
         specialists::take_on(world, employer, priest, Role::Priest);
     } else if craft == Craft::Letters && answer != Answer::Forbidden {
@@ -643,9 +768,10 @@ fn live(world: &mut World, k: usize) -> bool {
     true
 }
 
-/// Whoever in the active tribe has them live at their table: a chief who welcomed them, or a patron who worships that god.
+/// Whoever in the active tribe has them live at their table: a chief who welcomed them, or a patron who worships that god. Only people who keep priests at all
+/// do, and only in their own camp.
 fn feeds(world: &World, priest: SimId, faith: u32, answer: Answer) -> Option<SimId> {
-    if !world.cfg.specialists || answer == Answer::Forbidden {
+    if !world.cfg.specialists || answer == Answer::Forbidden || !belief::keeps_priests(&world.tribe) {
         return None;
     }
     let mut members = world.tribe.members.clone();
@@ -653,7 +779,7 @@ fn feeds(world: &World, priest: SimId, faith: u32, answer: Answer) -> Option<Sim
     let chief = world.tribe.chief.filter(|_| answer == Answer::Welcome);
     let patrons = members.iter().copied().filter(|&p| p != priest && Some(p) != chief && pantheon::share(world.sim(p), faith) >= PATRON);
     let kept = |e: SimId| members.iter().filter(|&&x| world.sim(x).retainer_of == Some(e)).count();
-    chief.into_iter().chain(patrons).find(|&e| specialists::can_feed_more(world, &world.tribe, &members, e, kept(e)))
+    chief.into_iter().chain(patrons).filter(|&e| camp::same(world, priest, e)).find(|&e| specialists::can_feed_more(world, &world.tribe, &members, e, kept(e)))
 }
 
 /// The followers of a god in the active tribe, but for one of them, who may be its priest.
@@ -680,7 +806,7 @@ fn preach(world: &mut World, k: usize) {
         let need = if poor(s) || s.grievance >= BITTER { TO_THE_POOR * (1.0 - ambition) } else { 0.0 };
         (s.id, 1.0 + court + need)
     }).collect();
-    let talks = TALKS * time;
+    let talks = TALKS * time * if stands(world, cell, faith) { 1.0 + DRAWS } else { 1.0 };
     let n = talks as usize + world.missions_rng.gen_bool((talks - talks.floor()).clamp(0.0, 1.0) as f64) as usize;
     let realm = world.missions.missions[k].realm;
     for _ in 0..n {
@@ -759,7 +885,7 @@ fn teach(world: &mut World, k: usize) {
     let (priest, faith, answer, month) = (m.priest, m.faith, m.answer, world.month);
     let fit = |world: &World, id: SimId| {
         let s = world.sim(id);
-        s.alive && s.is_adult() && s.tribe == world.tribe.id && pantheon::share(s, faith) >= pantheon::THEIRS && belief::called(s) && s.role.is_none() && !s.is_bound(month) && world.tribe.chief != Some(id)
+        s.alive && s.is_adult() && world.tribe.members.contains(&id) && pantheon::share(s, faith) >= pantheon::THEIRS && belief::called(s) && s.role.is_none() && !s.is_bound(month) && world.tribe.chief != Some(id)
     };
     let Some((pupil, since)) = m.pupil else {
         let cell = world.sim(priest).camp;
@@ -796,32 +922,43 @@ fn teach(world: &mut World, k: usize) {
     }
 }
 
-/// Enough of them build something for their god, on ground that nobody has built on.
+/// A handful of them, if they have the time and enough to eat, build something small for their god in the camp of its priest, beside whatever the people have built there for their
+/// own. The rest needn't care for it.
 fn shrine(world: &mut World, k: usize) {
     let m = &world.missions.missions[k];
     let (priest, faith, cell) = (m.priest, m.faith, world.sim(m.priest).camp);
-    if m.answer == Answer::Forbidden || cell == NO_CAMP || !pantheon::theirs(&world.tribe, faith) || world.tribe.outcast.is_some() {
+    if m.answer == Answer::Forbidden || cell == NO_CAMP || world.tribe.outcast.is_some() || stands(world, cell, faith) {
         return;
     }
-    let ours = |c: &usize| world.tribe.cells.contains(c) && !world.tribe.groves.contains(c);
-    let stands = |c: usize| world.land.monument[c];
-    let near: Vec<usize> = std::iter::once(cell).chain(world.land.neighbours(cell)).filter(ours).filter(|&c| camp::near_parcel(world, priest, c)).collect();
-    let begun = near.iter().copied().find(|&c| stands(c).is_some_and(|m| m.faith == faith));
-    let Some(site) = begun.or_else(|| near.iter().copied().find(|&c| stands(c).is_none())) else { return };
-    if stands(site).is_some_and(|m| m.progress >= 1.0) {
-        return;
-    }
-    let free = |id: SimId| !world.sim(id).is_bound(world.month) && world.sim(id).starvation <= 0.0 && world.sim(id).camp == cell && world.sim(id).free_time > BUILDS;
     let flock = flock(world, faith, priest);
     if flock.len() < FLOCK {
         return;
     }
-    let hands: Vec<SimId> = flock.into_iter().filter(|&id| free(id)).take(BUILDERS).collect();
-    let before = world.stats.belief.monuments_built;
+    let free = |s: &Sim| !s.is_bound(world.month) && s.starvation <= 0.0 && s.camp == cell && s.free_time > BUILDS;
+    let hands: Vec<SimId> = flock.into_iter().filter(|&id| free(world.sim(id))).take(BUILDERS).collect();
+    let mut done = 0.0;
     for id in hands {
-        belief::raise(world, id, BUILDS * world.sim(id).norms[FAITH], belief::Site { cell: site, faith, pace: 1.0 }, true);
+        let time = BUILDS * world.sim(id).norms[FAITH];
+        world.sim_mut(id).starvation += TRAIN_FOOD * time;
+        done += time * tech::mason_pace(world, id) / SHRINE_WORK;
     }
-    world.stats.missions.shrines += world.stats.belief.monuments_built - before;
+    let shrines = &mut world.missions.shrines;
+    let at = shrines.iter().position(|s| (s.0, s.1) == (cell, faith)).unwrap_or_else(|| {
+        shrines.push((cell, faith, 0.0));
+        shrines.len() - 1
+    });
+    shrines[at].2 += done;
+    if shrines[at].2 >= 1.0 {
+        world.stats.missions.shrines += 1;
+        let id = world.tribe.id;
+        let text = format!("Those among the {} who had listened to {} raised a small shrine to {}", people(id), person(priest), pantheon::told(world, faith));
+        world.chronicle(ChronicleKind::Tribe, 2, id, text);
+    }
+}
+
+/// Whether there is a shrine to a god at a camp.
+fn stands(world: &World, cell: usize, faith: u32) -> bool {
+    world.missions.shrines.iter().any(|s| s.0 == cell && pantheon::now(world, s.1) == faith && s.2 >= 1.0)
 }
 
 // ---- The chief ----
@@ -830,10 +967,10 @@ fn shrine(world: &mut World, k: usize) {
 fn before_the_chief(world: &mut World, k: usize) {
     let Some(chief) = world.tribe.chief.filter(|&c| world.sim(c).alive) else { return };
     let m = &world.missions.missions[k];
-    let (priest, before, realm) = (m.priest, m.answer, m.realm);
+    let (priest, before) = (m.priest, m.answer);
     // Nobody can tell what they are about before they can say it, unless someone speaks for them.
-    let known = understood(world, k, world.sim(chief)).max(m.host.map_or(0.0, |h| if social::patrons_of(world, h).any(|p| p == chief) || h == chief { BE_HEARD } else { 0.0 }));
-    let asked = if before == Answer::Nothing || m.judge != Some(chief) { MAKES_UP } else { THINKS_AGAIN };
+    let known = understood(world, k, world.sim(chief)).max(m.host.filter(|&h| world.sim(h).alive).map_or(0.0, |h| if social::patrons_of(world, h).any(|p| p == chief) || h == chief { BE_HEARD } else { 0.0 }));
+    let asked = if before == Answer::Nothing { MAKES_UP } else { THINKS_AGAIN };
     if known >= BE_HEARD && world.missions_rng.gen_bool(asked) {
         let mood = MOOD * world.missions_rng.gen_range(-1.0..=1.0);
         let x = thinks(world, k, chief) + mood;
@@ -869,21 +1006,15 @@ fn before_the_chief(world: &mut World, k: usize) {
         return;
     }
     let deadly = PUT_TO_DEATH * harsh * world.tribe.customs[culture::FEROCITY];
-    let bad = if world.missions_rng.gen_bool(deadly.clamp(0.0, 1.0) as f64) {
+    if world.missions_rng.gen_bool(deadly.clamp(0.0, 1.0) as f64) {
         put_to_death(world, k, chief);
-        KILLED
-    } else {
+    } else if !world.exiles.iter().any(|x| x.0 == priest) {
         let id = world.tribe.id;
-        if !world.exiles.iter().any(|x| x.0 == priest) {
-            world.exiles.push((priest, id));
-        }
-        world.stats.missions.driven_out += 1;
+        world.exiles.push((priest, id));
+        world.stats.missions.silenced += 1;
         let text = format!("{} had forbidden {} to preach among the {}, and drove them out when they went on", person(chief), person(priest), people(id));
         world.chronicle(ChronicleKind::Leadership, 1, id, text);
-        DRIVEN_OUT
-    };
-    let cells = world.tribe.cells.clone();
-    world.missions.tidings.push((realm, cells, bad));
+    }
 }
 
 /// What a chief thinks of having someone preach among his people: above nothing if he is for it.
@@ -931,9 +1062,12 @@ fn put_to_death(world: &mut World, k: usize, chief: SimId) {
     pantheon::leaned_on(world, chief, priest);
     world.kill_by(priest, DeathCause::Punishment, Some(chief), Some(format!("for preaching {} when it had been forbidden", pantheon::told(world, faith))));
     finish(world, k, End::Killed);
+    let (realm, cells) = (world.missions.missions[k].realm, world.tribe.cells.clone());
+    world.missions.tidings.push((realm, cells, KILLED));
     let mut held_on = 0;
-    let n = followers.len();
-    for f in followers.into_iter().filter(|&f| f != chief) {
+    let others: Vec<SimId> = followers.into_iter().filter(|&f| f != chief).collect();
+    let n = others.len();
+    for f in others {
         let s = world.sim(f);
         let firm = s.norms[FAITH] * (0.5 + pantheon::share(s, faith));
         if world.missions_rng.gen_bool(firm.clamp(0.0, 1.0) as f64) {
@@ -970,17 +1104,32 @@ pub(crate) fn lure(world: &World, realm: Option<usize>, t: usize) -> f32 {
     realm.map_or(1.0, |r| 1.0 - SPARED * shared(world, r, &world.tribes[t]))
 }
 
-/// Those in a camp who would rather help raiders of a realm than fight them: they are held there or hate whoever leads them, and pray to the raiders' god. Returns
-/// how much of the camp's works is left to those who defend it.
+/// Those in a camp who would rather help raiders of a realm than fight them: they are held there or hate whoever leads them, and do it the sooner the more they pray to
+/// the raiders' god. Returns how much of the camp's works is left to those who defend it.
 pub(crate) fn friends_ashore(world: &mut World, realm: Option<usize>, b: usize, cell: usize) -> (Vec<SimId>, f32) {
-    let Some((r, god)) = realm.and_then(|r| Some((r, god_of(world, r)?))) else { return (Vec::new(), 1.0) };
-    let (tribe, month) = (world.tribes[b].id, world.month);
-    world.missions.robbed.insert((r, tribe), month);
-    let helps = |s: &&Sim| s.alive && s.is_adult() && s.camp == cell && pantheon::share(s, god) >= CONVINCED && (s.bond.is_some() || s.grievance >= TRAITOR);
-    let friends: Vec<SimId> = world.tribe_population(&world.tribes[b]).filter(helps).map(|s| s.id).collect();
-    world.stats.missions.guides += friends.len() as u32;
+    let Some(r) = realm.filter(|_| on(world)) else { return (Vec::new(), 1.0) };
+    let god = god_of(world, r);
+    let shares = |s: &Sim| god.map_or(0.0, |g| pantheon::share(s, g));
+    let reason = |s: &Sim| if s.bond.is_some() { 1.0 } else { s.grievance.min(1.0) };
+    let there = world.tribe_population(&world.tribes[b]).filter(|s| s.alive && s.is_adult() && s.camp == cell && reason(s) >= TRAITOR);
+    let may: Vec<(SimId, f32, f32)> = there.map(|s| (s.id, reason(s) * (HATES + (1.0 - HATES) * shares(s)), shares(s))).collect();
+    let mut friends = Vec::new();
+    for (id, chance, share) in may {
+        if world.missions_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
+            friends.push(id);
+            world.stats.missions.guides += 1;
+            world.stats.missions.same_god += (share > 0.0) as u32;
+        }
+    }
     let left = (1.0 - GUIDE * friends.len() as f32).max(GUIDES);
     (friends, left)
+}
+
+/// Raiders of a realm have robbed a people, or been paid to leave them alone, and that is held against whoever comes from there.
+pub(crate) fn paid_for_it(world: &mut World, realm: Option<usize>, tribe: u32) {
+    if let Some(r) = realm.filter(|_| on(world)) {
+        world.missions.robbed.insert((r, tribe), world.month);
+    }
 }
 
 /// A ship's crew is back from a realm, and some of them have seen things there they won't forget.
@@ -1068,12 +1217,14 @@ pub(crate) fn line(world: &World) -> Option<String> {
     let height = world.stats.yearly.iter().map(|y| y.missions.followers).max().unwrap_or(0).max(now.followers);
     Some(format!(
         "Foreign priests: {} from beyond the sea, {} of them in flight, {} healers, {} taken in by someone{ends}, and {} still at it. They lived at somebody's table for {} of {} months. \
-         Chiefs welcomed {} of them, shrugged at {} and forbade {} to preach, and {} never came before one; {} preached on, and {} were driven out. \
-         They won {} for their gods, and {} came by one abroad; {} pupils became priests and {} raised. After a killing {} held on and {} lost their nerve. {} helped raiders of their own god. \
+         Chiefs welcomed {} of them, shrugged at {} and forbade {} to preach, and {} never came before one; {} preached on, and {} were driven out for it. \
+         {} driven out in all, {} came to live among outcasts, and {} ended there. \
+         They won {} for their gods, and {} came by one abroad; {} pupils became priests and {} raised. After a killing {} held on and {} lost their nerve. {} helped raiders, {} of them raiders of their own god. \
          {} grown-ups worship a god from beyond the sea, {} at the most, and {} hold one first",
         some(t.came, "came", "came"), t.fled, t.healers, t.taken_in, now.here, t.kept, t.months,
-        welcomed, ignored, forbidden, unheard, t.defied, t.driven_out,
-        some(t.won, "person", "people"), t.abroad, t.ordained, some(t.shrines, "shrine was", "shrines were"), t.held_on, t.fell_away, t.guides,
+        welcomed, ignored, forbidden, unheard, t.defied, t.silenced,
+        some(t.driven_out, "was", "were"), t.outcasts, t.lost_there,
+        some(t.won, "person", "people"), t.abroad, t.ordained, some(t.shrines, "shrine was", "shrines were"), t.held_on, t.fell_away, t.guides, t.same_god,
         now.followers, height, now.first
     ))
 }
@@ -1100,7 +1251,8 @@ pub(crate) fn shown(world: &World) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::offmap::tests::{open_the_sea, ships_call};
+    use crate::mining::Deposit;
+    use crate::offmap::tests::{children_return, open_the_sea, raid, ships_call, there_and_back, would_land};
     use crate::ships::tests::{HERE, THERE};
     use crate::world::Config;
     use rand::SeedableRng;
@@ -1345,6 +1497,7 @@ mod tests {
         for seed in 1..=30 {
             let mut w = world(seed);
             let (priest, god) = lands(&mut w);
+            w.cfg.outcasts = true;
             chief(&mut w, god, false, 1.0);
             (w.offmap.realms[0].drawn, w.offmap.realms[1].drawn) = (0.8, 0.8);
             for c in w.tribes[0].cells.clone() {
@@ -1356,6 +1509,8 @@ mod tests {
                     break;
                 }
             }
+            let driven_out = !w.exiles.is_empty();
+            intertribal::exile(&mut w);
             assert_eq!(w.missions.missions[0].answer, Answer::Forbidden);
             let cost = |w: &mut World| {
                 hear(w, 1);
@@ -1369,9 +1524,9 @@ mod tests {
                 assert!(w.sim(priest).death == Some(DeathCause::Punishment) && w.missions.missions[0].end.map(|e| e.0) == Some(End::Killed));
                 let (drawn, port) = cost(&mut w);
                 assert!(drawn < 0.6 && port < 0.03);
-            } else if !w.exiles.is_empty() {
+            } else if driven_out {
                 driven += 1;
-                assert_eq!(w.exiles[0].0, priest);
+                assert!(!w.tribes[0].members.contains(&priest) && w.stats.missions.driven_out == 1 && w.stats.missions.silenced == 1);
                 let (drawn, port) = cost(&mut w);
                 assert!((0.6..0.8).contains(&drawn) && (0.03..0.1).contains(&port));
             } else {
@@ -1452,21 +1607,40 @@ mod tests {
             let mut w = world(9);
             let (_, god) = lands(&mut w);
             chief(&mut w, god, true, 0.5);
+            // They hold little of all the devotion there is, and nobody else cares.
             let some = w.tribes[0].members[1..=followers].to_vec();
             for m in some {
                 let old = w.sim(m).faith;
-                pantheon::bring_up(&mut w, m, &[(old, 0.55), (god, 0.45)]);
+                pantheon::bring_up(&mut w, m, &[(old, 0.85), (god, 0.15)]);
                 (w.sim_mut(m).norms[FAITH], w.sim_mut(m).free_time) = (1.0, 0.5);
             }
+            // The people have built there for a god of their own already.
+            let old = w.tribes[0].faith;
+            w.land.monument[HERE] = Some(belief::Monument { faith: old, progress: 1.0, raised: true });
             w.activate(0);
-            pantheon::count(&mut w);
             for _ in 0..12 * 10 {
                 shrine(&mut w, 0);
                 w.tribe.members.clone().into_iter().for_each(|m| w.sim_mut(m).starvation = -1.0);
             }
-            (w.stats.missions.shrines, w.land.monument[HERE].is_some_and(|m| m.faith == god && m.raised))
+            (w.stats.missions.shrines, stands(&w, HERE, god))
         };
-        assert_eq!((raised(8), raised(3)), ((1, true), (0, false)));
+        // The chief is one of them as well.
+        assert_eq!((raised(3), raised(2)), ((1, true), (0, false)));
+        // Where one stands more people come by.
+        let won = |stands: bool| -> u32 {
+            (1..=12).map(|seed| {
+                let mut w = world(seed);
+                let (_, god) = lands(&mut w);
+                w.missions.missions[0].speaks = [1.0; FAMILY_COUNT];
+                if stands {
+                    w.missions.shrines.push((HERE, god, 1.0));
+                }
+                (0..36).for_each(|_| passes(&mut w, true));
+                w.stats.missions.won
+            }).sum()
+        };
+        let (with, without) = (won(true), won(false));
+        assert!(with > without, "{with} and {without}");
     }
 
     #[test]
@@ -1511,8 +1685,486 @@ mod tests {
         // Only those with a reason to help them do.
         let m = w.tribes[0].members.clone();
         (w.sim_mut(m[4]).faith, w.sim_mut(m[5]).faith, w.sim_mut(m[5]).grievance, w.sim_mut(m[6]).grievance) = (god, god, 0.9, 0.9);
-        assert_eq!(friends_ashore(&mut w, Some(0), 0, HERE), (vec![m[5]], 1.0 - GUIDE));
-        assert!(robbed(&w, 0, w.tribes[0].id) && !robbed(&w, 1, w.tribes[0].id));
+        let mut helped = [0; 7];
+        for _ in 0..400 {
+            let (friends, works) = friends_ashore(&mut w, Some(0), 0, HERE);
+            assert!((works - (1.0 - GUIDE * friends.len() as f32)).abs() < 1e-6);
+            friends.iter().for_each(|f| helped[m.iter().position(|x| x == f).unwrap()] += 1);
+        }
+        // Hatred is what makes someone do it, and the god makes it easier.
+        assert!(helped[..5] == [0; 5] && helped[5] > 300 && (10..80).contains(&helped[6]), "{helped:?}");
+        assert!(w.stats.missions.guides == helped[5] + helped[6] && w.stats.missions.same_god == helped[5]);
+    }
+
+    /// Everyone in a tribe worships a god beside their own, as much as they can.
+    fn devoted(w: &mut World, t: usize, god: u32) {
+        for m in w.tribes[t].members.clone() {
+            pantheon::bring_up(w, m, &[(god, 1.0)]);
+        }
+        w.tribes[t].gods = vec![(god, 1.0)];
+    }
+
+    #[test]
+    fn a_ship_asks_less_of_those_who_share_its_god_and_what_they_pay_with_is_worth_as_much() {
+        // Food for a measure of tin, and what the crew thinks of the port, with tin from the first realm.
+        let paid = |shares: bool, free: bool| {
+            let mut w = world(1);
+            (w.cfg.mining, w.cfg.fire, w.cfg.depletion, w.cfg.free_prices) = (true, true, true, free);
+            let id = w.tribes[0].id;
+            let god = bring(&mut w, 0, id);
+            if shares {
+                devoted(&mut w, 0, god);
+            }
+            for m in w.tribes[0].members.clone() {
+                w.sim_mut(m).knows |= tech::with(&[Tech::Copperworking, Tech::BronzeWeapon]);
+            }
+            w.tribes[1].cells.clear();
+            w.missions_rng = ChaCha8Rng::seed_from_u64(1);
+            for _ in 0..200 {
+                w.offmap.realms.iter_mut().for_each(|r| (r.turmoil, r.drawn) = (0.0, 1.0));
+                w.month += 1;
+                w.tribes[0].resources[Deposit::Tin as usize] = 0.0;
+                let head = w.tribes[0].members[0];
+                w.sim_mut(head).store = 400.0;
+                ships_call(&mut w);
+            }
+            let t = &w.stats.offmap;
+            assert!(t.tin > 10.0);
+            (t.food / t.tin, w.offmap.realms[0].ports[&HERE])
+        };
+        for free in [false, true] {
+            let (usual, friends) = (paid(false, free), paid(true, free));
+            let less = friends.0 / usual.0;
+            assert!((less - (1.0 - TERMS) as f64).abs() < 0.01, "{less}");
+        }
+    }
+
+    #[test]
+    fn crews_like_a_port_where_people_pray_as_they_do() {
+        let liked = |shares: bool| {
+            let mut w = world(1);
+            let id = w.tribes[0].id;
+            let god = bring(&mut w, 0, id);
+            if shares {
+                devoted(&mut w, 0, god);
+            }
+            for m in w.tribes[0].members.clone() {
+                w.sim_mut(m).store = 0.0;
+            }
+            for _ in 0..100 {
+                w.offmap.realms.iter_mut().for_each(|r| (r.turmoil, r.drawn) = (0.0, 1.0));
+                w.month += 1;
+                ships_call(&mut w);
+            }
+            w.offmap.realms[0].ports[&HERE]
+        };
+        let (friends, strangers) = (liked(true), liked(false));
+        assert!(friends > strangers + 0.1, "{friends} and {strangers}");
+    }
+
+    #[test]
+    fn raiders_bring_their_god_and_leave_those_who_share_it_alone_if_they_can() {
+        // Whoever stays is a people of that god, whether or not anyone here knew it.
+        for known in [false, true] {
+            let mut settled = 0;
+            for seed in 1..=8 {
+                let mut w = world(seed);
+                w.tribes.iter_mut().for_each(|t| t.chief = None);
+                if known {
+                    let id = w.tribes[1].id;
+                    bring(&mut w, 0, id);
+                }
+                raid(&mut w, 0, 4, true);
+                let god = god_of(&w, 0).expect("they brought it");
+                let Some(&id) = w.offmap.strangers.first() else { continue };
+                let t = w.tribe_index(id).unwrap();
+                settled += 1;
+                let free = w.tribe_population(&w.tribes[t]).filter(|s| s.bond.is_none() && !s.is_bound(w.month));
+                assert!(w.tribes[t].faith == god && free.map(|s| s.faith).all(|f| f == god) && w.faiths[god as usize - 1].land == Some(0));
+            }
+            assert!(settled > 2, "{settled}");
+        }
+        let mut w = world(1);
+        let id = w.tribes[0].id;
+        let god = bring(&mut w, 0, id);
+        let here = |w: &mut World| (0..2000).filter(|_| would_land(w, 0) == HERE).count() as f32;
+        let before = here(&mut w);
+        devoted(&mut w, 0, god);
+        let after = here(&mut w);
+        assert!(after < 0.85 * before, "{before} and {after}");
+    }
+
+    #[test]
+    fn whoever_hates_their_masters_doesnt_stand_in_the_way_of_raiders_of_their_god() {
+        let raids = |bitter: bool| -> (u32, u32) {
+            (1..=12).fold((0, 0), |(won, dead), seed| {
+                let mut w = world(seed);
+                w.tribes[1].cells.clear();
+                w.tribes[0].chief = None;
+                let id = w.tribes[0].id;
+                let god = bring(&mut w, 0, id);
+                devoted(&mut w, 0, god);
+                for m in w.tribes[0].members.clone() {
+                    (w.sim_mut(m).grievance, w.sim_mut(m).store) = (if bitter { 1.0 } else { 0.0 }, 60.0);
+                }
+                // Those of the second tribe are out of reach.
+                for m in w.tribes[1].members.clone() {
+                    w.sim_mut(m).camp = NO_CAMP;
+                }
+                let won_it = raid(&mut w, 0, 1, false).expect("nobody pays them");
+                // What they did is held against those of their realm, but not that they tried.
+                assert_eq!((robbed(&w, 0, id), robbed(&w, 1, id)), (won_it, false));
+                (won + won_it as u32, dead + w.stats.offmap.killed)
+            })
+        };
+        let (friends, foes) = (raids(true), raids(false));
+        assert!(friends == (12, 0) && foes.0 < 12 && foes.1 > 0, "{friends:?} and {foes:?}");
+        // Whoever paid them to go away was robbed as well.
+        let mut w = world(7);
+        for t in 0..2 {
+            let c = w.tribes[t].chief.unwrap();
+            w.sim_mut(c).store = 300.0;
+            w.sim_mut(c).traits.set(Trait::Ambition, 1.0);
+        }
+        assert!(raid(&mut w, 0, 5, false).is_none() && w.stats.offmap.paid_off == 1);
+        assert_eq!(w.tribes.iter().filter(|t| robbed(&w, 0, t.id)).count(), 1);
+    }
+
+    #[test]
+    fn whoever_was_beyond_the_sea_may_bring_a_god_home() {
+        let (mut crews, mut children) = (0, 0);
+        for seed in 1..=30 {
+            let mut w = world(seed);
+            for m in w.tribes[0].members.clone() {
+                w.sim_mut(m).norms[FAITH] = 1.0;
+            }
+            there_and_back(&mut w, 1);
+            crews += (w.stats.missions.abroad > 0) as u32;
+            assert!(god_of(&w, 0).is_none() && god_of(&w, 1).is_some() == (w.stats.missions.abroad > 0));
+            let mut w = world(seed);
+            let old = w.tribes[0].faith;
+            children_return(&mut w, old);
+            children += (w.stats.missions.abroad > 0) as u32;
+        }
+        assert!(crews > 2 && children > 5, "{crews} and {children}");
+    }
+
+    #[test]
+    fn the_months_of_the_world_go_by_with_a_priest_ashore() {
+        let mut w = world(12);
+        let (priest, _) = lands(&mut w);
+        for _ in 0..3 {
+            w.sim_mut(priest).starvation = -1.0;
+            w.step_month();
+        }
+        let ours = w.tribes.iter().find(|t| t.members.contains(&priest)).unwrap().language.family;
+        assert!(w.stats.missions.months == 3 && w.missions.missions[0].speaks[ours] > FIRST_WORDS);
+        // What becomes of them is noted.
+        w.kill(priest, DeathCause::OldAge);
+        w.step_month();
+        assert_eq!((w.missions.missions[0].end.map(|e| e.0), w.stats.missions.months), (Some(End::Died), 3));
+    }
+
+    #[test]
+    fn nobody_comes_round_to_a_priest_they_dont_understand() {
+        // One of the island's own preaches to everyone at once, and whoever came over the sea speaks to those who follow them.
+        let turned = |foreign: bool| {
+            let mut w = world(13);
+            let (priest, god) = lands(&mut w);
+            if !foreign {
+                w.missions.missions.clear();
+            }
+            w.activate(0);
+            for m in 0..400 {
+                w.month = m;
+                w.sim_mut(priest).patron = None;
+                belief::tribe_month(&mut w);
+            }
+            w.activate(0);
+            holders(&w, god)
+        };
+        assert!(turned(true) == 1 && turned(false) > 1);
+    }
+
+    #[test]
+    fn a_priest_who_moved_has_one_month_and_one_chief() {
+        let mut w = world(14);
+        let (priest, _) = lands(&mut w);
+        passes(&mut w, true);
+        intertribal::move_sim(&mut w, 0, 1, priest);
+        w.sim_mut(priest).camp = THERE;
+        let months = w.stats.missions.months;
+        for t in 0..2 {
+            w.activate(t);
+            tribe_month(&mut w);
+            w.activate(t);
+        }
+        assert_eq!((w.stats.missions.months, w.missions.missions[0].people), (months + 1, w.tribes[1].id));
+    }
+
+    #[test]
+    fn what_a_chief_said_holds_while_he_leads() {
+        for (answer, gone) in [(Answer::Forbidden, true), (Answer::Welcome, true), (Answer::Forbidden, false)] {
+            let mut w = world(15);
+            let (_, _) = lands(&mut w);
+            let c = w.tribes[0].chief.unwrap();
+            let m = &mut w.missions.missions[0];
+            (m.answer, m.judge, m.defies) = (answer, Some(c), false);
+            if gone {
+                w.kill(c, DeathCause::OldAge);
+                w.tribes[0].chief = None;
+            }
+            passes(&mut w, true);
+            let m = &w.missions.missions[0];
+            assert_eq!((m.answer, m.judge), if gone { (Answer::Nothing, None) } else { (answer, Some(c)) });
+        }
+    }
+
+    #[test]
+    fn a_dead_host_vouches_for_nobody() {
+        let judged = |alive: bool| {
+            let mut w = world(16);
+            lands(&mut w);
+            let (chief, host) = (w.tribes[0].chief, w.tribes[0].members[3]);
+            w.sim_mut(host).patron = chief;
+            w.missions.missions[0].host = Some(host);
+            if !alive {
+                w.kill(host, DeathCause::OldAge);
+            }
+            for _ in 0..60 {
+                w.missions.missions[0].speaks = [0.0; FAMILY_COUNT];
+                passes(&mut w, true);
+            }
+            w.missions.missions[0].judge.is_some()
+        };
+        assert!(judged(true) && !judged(false));
+    }
+
+    #[test]
+    fn nobody_feeds_a_priest_where_priests_arent_kept_or_from_another_camp() {
+        let mut w = world(17);
+        let (priest, god) = lands(&mut w);
+        let host = w.tribes[0].members[2];
+        w.sim_mut(host).store = 200.0;
+        w.sim_mut(host).faith = god;
+        let fed = |w: &mut World| {
+            w.activate(0);
+            let by = feeds(w, priest, god, Answer::Ignored);
+            w.activate(0);
+            by
+        };
+        assert_eq!(fed(&mut w), Some(host));
+        w.tribes[0].customs[FAITH] = 0.0;
+        assert_eq!(fed(&mut w), None);
+        w.tribes[0].customs[FAITH] = 0.5;
+        w.sim_mut(host).camp = THERE;
+        assert_eq!(fed(&mut w), None);
+    }
+
+    #[test]
+    fn the_chiefs_word_is_the_only_one_on_a_priest() {
+        // The harshest chief there is, and as devout as can be, has welcomed one priest and never heard of the other.
+        let leant_on = |preaching: bool| {
+            let mut w = world(18);
+            let (priest, _) = lands(&mut w);
+            let c = w.tribes[0].chief.unwrap();
+            w.tribes[0].customs[HARSHNESS] = 1.0;
+            w.sim_mut(c).norms[FAITH] = 1.0;
+            if !preaching {
+                w.missions.missions.clear();
+            }
+            w.activate(0);
+            for m in 0..240 {
+                w.month = m;
+                belief::persecution_stage(&mut w);
+            }
+            w.stats.belief.persecutions > 0 || w.exiles.iter().any(|x| x.0 == priest)
+        };
+        assert!(!leant_on(true) && leant_on(false));
+    }
+
+    #[test]
+    fn a_guest_nobody_follows_is_no_party_to_who_leads() {
+        let mut w = world(19);
+        let (priest, _) = lands(&mut w);
+        w.activate(0);
+        assert!(bystander(&w, priest));
+        let other = w.tribe.members[3];
+        assert!(!bystander(&w, other));
+        w.sim_mut(other).patron = Some(priest);
+        assert!(!bystander(&w, priest));
+        // One who is as ambitious and bitter as can be reaches for the chief's seat, holds back tribute, and stands in the way of whoever claims an empty seat. For a guest
+        // it isn't there to be had.
+        let quarrels = |guest: bool, empty: bool| {
+            let mut w = world(19);
+            (w.cfg.challenges, w.cfg.specialists) = (true, false);
+            let (priest, _) = lands(&mut w);
+            if !guest {
+                w.missions.missions.clear();
+            }
+            w.activate(0);
+            let m = w.tribe.members.clone();
+            for _ in 0..12 * 40 {
+                for &x in &m {
+                    let s = w.sim_mut(x);
+                    (s.alive, s.grievance, s.prestige) = (true, 0.0, 0.0);
+                    s.patron = if empty && x != m[1] { Some(m[1]) } else { None };
+                }
+                w.tribe.members = m.clone();
+                w.tribe.chief = if empty { None } else { Some(m[0]) };
+                (w.sim_mut(priest).patron, w.sim_mut(priest).grievance) = (None, 5.0);
+                w.sim_mut(priest).traits.set(Trait::Ambition, 100.0);
+                w.sim_mut(m[0]).traits.set(Trait::Ambition, 100.0);
+                w.sim_mut(m[0]).traits.set(Trait::Generosity, 0.0);
+                crate::politics::politics_stage(&mut w);
+                w.month += 1;
+            }
+            let t = &w.stats;
+            [t.challenges, t.defiant_beaten + t.defiant_won, t.claims - t.claims_accepted]
+        };
+        let (guest, claims) = (quarrels(true, false), quarrels(true, true));
+        assert!(guest[..2] == [0, 0] && claims[2] == 0, "{guest:?} and {claims:?}");
+        let (ours, claims) = (quarrels(false, false), quarrels(false, true));
+        assert!(ours[0] > 0 && ours[1] > 0 && claims[2] > 0, "{ours:?} and {claims:?}");
+    }
+
+    #[test]
+    fn friends_ashore_let_raiders_past_the_works() {
+        // Six who wouldn't fight anyway, and know a way in.
+        let won = |bitter: bool| {
+            let raids = (1..=60).filter(|&seed| {
+                let mut w = world(seed);
+                w.tribes[1].cells.clear();
+                w.tribes[0].chief = None;
+                let id = w.tribes[0].id;
+                let god = bring(&mut w, 0, id);
+                devoted(&mut w, 0, god);
+                w.land.fort[HERE] = 1.0;
+                for (k, m) in w.tribes[0].members.clone().into_iter().enumerate() {
+                    w.sim_mut(m).store = 60.0;
+                    if k < 6 {
+                        (w.sim_mut(m).role, w.sim_mut(m).grievance) = (Some(Role::Priest), if bitter { 1.0 } else { 0.0 });
+                    }
+                }
+                for m in w.tribes[1].members.clone() {
+                    w.sim_mut(m).camp = NO_CAMP;
+                }
+                raid(&mut w, 0, 1, false).expect("nobody pays them")
+            });
+            raids.count()
+        };
+        let (open, shut) = (won(true), won(false));
+        assert!(open > shut, "{open} and {shut}");
+    }
+
+    #[test]
+    fn those_with_a_family_here_go_home_with_it() {
+        let mut w = world(20);
+        let (priest, _) = lands(&mut w);
+        let m = w.tribes[0].members.clone();
+        let mate = *m[1..].iter().find(|&&x| w.sim(x).sex != w.sim(priest).sex && w.sim(x).partner.is_none()).unwrap();
+        (w.sim_mut(priest).partner, w.sim_mut(mate).partner) = (Some(mate), Some(priest));
+        w.sim_mut(mate).traits.set(Trait::KinPreference, 0.0);
+        let g = w.sim(mate).genome.clone();
+        let mut child = |alive: bool, home: usize| {
+            let id = w.add_sim(g.clone(), None, None, 40);
+            let (s, tribe) = (w.sim_mut(id), 0);
+            (s.camp, s.tribe) = (home, tribe);
+            (s.mother, s.father) = (Some(mate), Some(priest));
+            w.sim_mut(priest).children.push(id);
+            if alive {
+                w.tribes[(home == THERE) as usize].members.push(id);
+            } else {
+                w.sim_mut(id).alive = false;
+            }
+            id
+        };
+        let (_dead, young, away) = (child(false, HERE), child(true, HERE), child(true, THERE));
+        w.missions.missions[0].waits = Some(0);
+        take_home(&mut w, &[HERE]);
+        assert!(w.sim(priest).alive, "one of them lives on the other shore");
+        w.sim_mut(away).alive = false;
+        // Whoever would miss their own kin too much doesn't go, nor does the priest without them.
+        w.sim_mut(mate).traits.set(Trait::KinPreference, 100.0);
+        take_home(&mut w, &[HERE]);
+        assert!(w.sim(priest).alive);
+        w.sim_mut(mate).traits.set(Trait::KinPreference, 0.0);
+        take_home(&mut w, &[HERE]);
+        assert!([priest, mate, young].iter().all(|&x| w.sim(x).death == Some(DeathCause::Departed)));
+        assert_eq!((w.missions.missions[0].end.map(|e| e.0), w.stats.missions.family), (Some(End::WentHome), 2));
+    }
+
+    #[test]
+    fn each_way_to_end_is_told_apart_and_what_chiefs_do_is_heard_of() {
+        let ends = |cause: DeathCause, change: &dyn Fn(&mut World, SimId)| {
+            let mut w = world(21);
+            let (priest, _) = lands(&mut w);
+            change(&mut w, priest);
+            month(&mut w);
+            w.kill(priest, cause);
+            month(&mut w);
+            (w.missions.missions[0].end.unwrap().0, w.missions.tidings.len())
+        };
+        let nothing = |_: &mut World, _: SimId| {};
+        for (cause, end, heard) in [
+            (DeathCause::OldAge, End::Died, 0),
+            (DeathCause::Starvation, End::Starved, 0),
+            (DeathCause::Raid, End::Slain, 0),
+            (DeathCause::Challenge, End::Slain, 0),
+            (DeathCause::Punishment, End::Executed, 1),
+            (DeathCause::Departed, End::WentHome, 0),
+        ] {
+            assert_eq!(ends(cause, &nothing), (end, heard));
+        }
+        let held = |w: &mut World, p: SimId| w.sim_mut(p).bound_until = 100;
+        assert_eq!(ends(DeathCause::Departed, &held).0, End::CarriedOff);
+        // Whoever is driven out for anything at all is heard of, and counted when they come to live in the wild.
+        let mut w = world(21);
+        w.cfg.outcasts = true;
+        let (priest, _) = lands(&mut w);
+        w.exiles.push((priest, w.tribes[0].id));
+        let hosts = w.tribes[1].cells.clone();
+        w.tribes[1].cells.clear();
+        intertribal::exile(&mut w);
+        month(&mut w);
+        w.tribes[1].cells = hosts;
+        let t = &w.stats.missions;
+        assert_eq!((t.driven_out, t.silenced, t.outcasts, w.missions.tidings.len()), (1, 0, 1, 1));
+        assert!(w.missions.missions[0].outcast);
+        // From there they walk to a ship that puts in near by.
+        w.missions.missions[0].waits = Some(0);
+        take_home(&mut w, &[THERE]);
+        assert!(w.sim(priest).alive);
+        take_home(&mut w, &[HERE]);
+        assert_eq!((w.sim(priest).alive, w.stats.missions.lost_there), (false, 1));
+    }
+
+    #[test]
+    fn a_newcomer_doesnt_run_off_at_once_and_gets_seed_from_a_host() {
+        let mut w = world(22);
+        for m in w.tribes[0].members.clone() {
+            w.sim_mut(m).traits.set(Trait::Generosity, 100.0);
+            w.sim_mut(m).traits.set(Trait::KinPreference, 0.0);
+            (w.sim_mut(m).grain, w.sim_mut(m).seed) = (4.0, 1.0);
+        }
+        let priest = (0..20).find_map(|_| {
+            let p = come_ashore(&mut w, 0, 0, HERE, false);
+            w.missions.missions.last().unwrap().host.map(|h| (p, h))
+        });
+        let (priest, host) = priest.expect("somebody takes one of them in");
+        assert!(w.sim(priest).settled_until == w.month + intertribal::SETTLE_MONTHS && w.sim(priest).patron == Some(host));
+        assert!(w.sim(priest).grain > 1.0 && w.sim(priest).seed == 1.0);
+        // Whoever has nobody asks again when they are hungry, and only then.
+        let k = w.missions.missions.iter().position(|m| m.priest == priest).unwrap();
+        w.missions.missions = vec![w.missions.missions[k].clone()];
+        w.sim_mut(priest).patron = None;
+        passes(&mut w, true);
+        assert_eq!(w.sim(priest).patron, None);
+        for _ in 0..12 {
+            w.sim_mut(priest).starvation = 0.3;
+            passes(&mut w, false);
+        }
+        assert!(w.sim(priest).patron.is_some());
     }
 
     #[test]

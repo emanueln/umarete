@@ -611,9 +611,18 @@ pub(crate) struct Hold {
     pub fine: [u32; luxury::COUNT],
     pub purse: f32,
     pub dear: f32,
+    /// What they ask next to that of the people they lie with, 1 or a little less (see `missions`). What they are paid in is worth as much to them as ever.
+    pub terms: f32,
     /// How much copper it could take home, and the food it has to give for that (see `copper`).
     pub room: f32,
     pub grain: f32,
+}
+
+impl Hold {
+    /// What they ask for their wares next to what those usually go for here.
+    pub(crate) fn asks(&self) -> f32 {
+        self.dear * self.terms
+    }
 }
 
 /// What strangers ask for their wares next to what those usually go for here, with so much turmoil at home.
@@ -646,12 +655,12 @@ fn merchants(world: &mut World, r: usize) {
     }
     // Where nobody buys they sail on along the coast.
     let (mut been, mut made, mut sold) = (vec![cell], 0.0, 0.0);
-    let (room, dear) = (hold.room, hold.dear);
+    let room = hold.room;
     let mut next = Some((cell, t));
     while let Some((cell, t)) = next {
         let first = world.stats.offmap.stops == 0;
         // Those who share a god ask less of each other, and like to come back.
-        hold.dear = dear * missions::terms(world, r, t);
+        hold.terms = missions::terms(world, r, t);
         let (took, worth) = call(world, t, cell, &mut hold, &levant::the(world, &name), first);
         let worth = worth + missions::among_friends(world, r, t);
         (made, sold) = (made + worth, sold + took);
@@ -719,7 +728,7 @@ fn lade(world: &mut World, r: Option<usize>, turmoil: f32) -> Hold {
     }
     let purse = rng.gen_range(PURSE.0..=PURSE.1);
     let [room, more, grain] = copper::lade(world, calm);
-    Hold { tin, fine, purse: purse + more, dear: dear(turmoil), room, grain }
+    Hold { tin, fine, purse: purse + more, dear: dear(turmoil), terms: 1.0, room, grain }
 }
 
 /// Someone hands over food out of their store, or their grain.
@@ -754,7 +763,7 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
     wants -= swapped;
     // Food is no use to strangers but for what is left of it when they get home, and what it fetches there.
     let takes = if worth::on(world) { GETS_HOME * hold.dear / MARKUP } else { 1.0 };
-    let each = mining::price(Deposit::Tin) * hold.dear;
+    let each = mining::price(Deposit::Tin) * hold.asks();
     let rich = members.iter().copied().filter(|&m| coined && world.sim(m).is_adult() && !world.sim(m).is_bound(world.month)).max_by(|&a, &b| world.sim(a).coin.total_cmp(&world.sim(b).coin).then(b.cmp(&a)));
     let larder = trade::could_spare(world, t, &members);
     let coins = rich.map_or(0.0, |m| FOR_TIN * world.sim(m).coin);
@@ -780,8 +789,8 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
     for step in 0..HAGGLES {
         let down = step as f32 / (HAGGLES - 1) as f32;
         let asks = Luxury::ALL.map(|k| {
-            let rate = market::rate(world, cell, market::fine(k)).max(hold.dear);
-            rate + (hold.dear - rate) * down
+            let rate = market::rate(world, cell, market::fine(k)).max(hold.asks());
+            rate + (hold.asks() - rate) * down
         });
         for _ in 0..LOT {
             let larder = trade::could_spare(world, t, &members);
@@ -1093,10 +1102,15 @@ fn leave(world: &mut World, t: usize, group: &[SimId]) -> usize {
     b
 }
 
-/// Someone goes home over the sea on a ship that lies here.
-pub(crate) fn take_away(world: &mut World, t: usize, who: SimId) {
-    let b = leave(world, t, &[who]);
+/// Some go home over the sea on a ship that lies here.
+pub(crate) fn take_away(world: &mut World, t: usize, who: &[SimId]) {
+    let b = leave(world, t, who);
     depart(world, b);
+}
+
+/// Whether corsairs have caught someone and not yet carried them off.
+pub(crate) fn caught(world: &World, id: SimId) -> bool {
+    world.offmap.caught.contains(&id)
 }
 
 // ---- Those who come over the sea ----
@@ -1375,6 +1389,7 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
             let sum = buy_off(world, &who);
             world.offmap.paid.insert(theirs, world.month);
             world.stats.offmap.paid_off += 1;
+            missions::paid_for_it(world, folk.realm, theirs);
             depart(world, a);
             let text = format!("{came}. {} paid them {sum:.0} months of food to go away again", person(chief));
             world.chronicle(ChronicleKind::War, 3, theirs, text);
@@ -1406,6 +1421,7 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
         return;
     };
     world.stats.offmap.won += 1;
+    missions::paid_for_it(world, folk.realm, theirs);
     let (loot, taken) = (world.stats.loot, world.stats.captives);
     intertribal::plunder(world, a, b, Some(cell), head, &party);
     let chests = world.stats.public_works.loot;
@@ -1893,6 +1909,37 @@ pub(crate) mod tests {
         }
     }
 
+    /// Raiders of a realm land somewhere, in so many ships. Returns whether they won, if it came to a fight.
+    pub(crate) fn raid(w: &mut World, realm: usize, ships: usize, stay: bool) -> Option<bool> {
+        let folk = Folk { realm: Some(realm), ..sea_peoples(w) };
+        let (won, beaten) = (w.stats.offmap.won, w.stats.offmap.beaten);
+        fleet(w, folk, ships, stay);
+        (w.stats.offmap.won + w.stats.offmap.beaten > won + beaten).then_some(w.stats.offmap.won > won)
+    }
+
+    /// Where raiders of a realm would land.
+    pub(crate) fn would_land(w: &mut World, realm: usize) -> usize {
+        prey(w, Some(realm)).expect("someone lives by the sea").0
+    }
+
+    /// A house of the first tribe sends a ship to a realm and it comes home, manned by three of them.
+    pub(crate) fn there_and_back(w: &mut World, realm: usize) {
+        w.cfg.guilds = true;
+        moor(w, 0, HERE, Hull::Merchantman);
+        let m = w.tribes[0].members.clone();
+        let house = guilds::form(w, guilds::GuildKind::Merchant, m[1], &m[2..5]) as u32;
+        w.guilds[house as usize].coffer = 40.0;
+        venture(w, house, 0, 0, realm);
+    }
+
+    /// Children of some who left the first tribe a hundred years ago come back with the gods they had, for good or to rob it.
+    pub(crate) fn children_return(w: &mut World, god: u32) {
+        let (from, language, customs, genome) = (w.tribes[0].id, w.tribes[0].language.clone(), w.tribes[0].customs, w.sims[0].genome.clone());
+        let v = Voyagers { from, month: 0, heads: 20, why: Why::Exile, lost: false, returned: None, language, customs, faith: god, gods: vec![(god, 1.0)], ancestry: [0.0; MAX_FOUNDING_TRIBES], genomes: vec![genome], knows: 0 };
+        w.month = 12 * 100;
+        come_back(w, &v);
+    }
+
     fn heads(w: &World, t: usize) -> usize {
         w.tribe_population(&w.tribes[t]).filter(|s| s.alive).count()
     }
@@ -1954,7 +2001,7 @@ pub(crate) mod tests {
         let mut w = world(2);
         let sn = Deposit::Tin as usize;
         feed(&mut w, 0, 200.0);
-        let hold = || Hold { tin: 12.0, fine: [0; luxury::COUNT], purse: 0.0, dear: MARKUP, room: 0.0, grain: 0.0 };
+        let hold = || Hold { tin: 12.0, fine: [0; luxury::COUNT], purse: 0.0, dear: MARKUP, terms: 1.0, room: 0.0, grain: 0.0 };
         let (sold, _) = call(&mut w, 0, HERE, &mut hold(), "the Far", true);
         assert_eq!((w.tribes[0].resources[sn], sold), (0.0, 0.0), "nobody has any use for it");
         for id in w.tribes[0].members.clone() {
@@ -1997,7 +2044,7 @@ pub(crate) mod tests {
             for id in w.tribes[1].members.clone() {
                 w.sim_mut(id).camp = HERE - 1;
             }
-            call(&mut w, 0, HERE, &mut Hold { tin: 20.0, fine: [0; luxury::COUNT], purse: 0.0, dear: MARKUP, room: 0.0, grain: 0.0 }, "the Far", false);
+            call(&mut w, 0, HERE, &mut Hold { tin: 20.0, fine: [0; luxury::COUNT], purse: 0.0, dear: MARKUP, terms: 1.0, room: 0.0, grain: 0.0 }, "the Far", false);
             w.tribes[0].resources[Deposit::Tin as usize]
         };
         let (own, both) = (bought(false), bought(true));
@@ -2026,7 +2073,7 @@ pub(crate) mod tests {
             rates[market::fine(Luxury::Wine)] = rate;
             w.rates.insert(HERE, rates);
             w.market_of.insert(HERE, HERE);
-            let mut hold = Hold { tin: 0.0, fine: [0; luxury::COUNT], purse: 0.0, dear: MARKUP, room: 0.0, grain: 0.0 };
+            let mut hold = Hold { tin: 0.0, fine: [0; luxury::COUNT], purse: 0.0, dear: MARKUP, terms: 1.0, room: 0.0, grain: 0.0 };
             hold.fine[Luxury::Wine as usize] = 1;
             let (sold, _) = call(&mut w, 0, HERE, &mut hold, "the Far", false);
             assert_eq!(hold.fine[Luxury::Wine as usize], 0, "at {rate}");
@@ -2052,7 +2099,7 @@ pub(crate) mod tests {
             rates[market::fine(Luxury::Wine)] = rate;
             w.rates.insert(HERE, rates);
             w.market_of.insert(HERE, HERE);
-            let mut hold = Hold { tin: 0.0, fine: [0; luxury::COUNT], purse: 50.0, dear: MARKUP, room: 0.0, grain: 0.0 };
+            let mut hold = Hold { tin: 0.0, fine: [0; luxury::COUNT], purse: 50.0, dear: MARKUP, terms: 1.0, room: 0.0, grain: 0.0 };
             call(&mut w, 0, HERE, &mut hold, "the Far", false);
             ((50.0 - hold.purse) / luxury::price(Luxury::Wine), w.treasures.chests[&seller].stock[Luxury::Wine as usize])
         };

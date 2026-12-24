@@ -30,7 +30,7 @@ use crate::ancestors;
 use crate::belief;
 use crate::culture::{self, Customs};
 use crate::{bandits, bosses, crews, outcasts, specialists, tribute, turf, warbands, writing};
-use crate::{exchange, farm, herds, life, marriage, mining, physique, politics};
+use crate::{exchange, farm, herds, life, marriage, mining, missions, physique, politics};
 use crate::mercenaries;
 use crate::nobility;
 use crate::sim::{DeathCause, Sim, SimId, ages};
@@ -140,7 +140,7 @@ const JOIN_RATE: f64 = 0.1;
 /// A refuge must be at most this crowded relative to home.
 const REFUGE_DENSITY: f32 = 0.8;
 /// Newcomers stay at least this long before moving on.
-const SETTLE_MONTHS: u32 = 60;
+pub(crate) const SETTLE_MONTHS: u32 = 60;
 /// How far a kin-centred tribe bends its war customs towards (or against) an
 /// enemy, and the relatedness at which it feels no bend.
 const KIN_SWAY: f32 = 0.8;
@@ -2235,13 +2235,14 @@ fn take_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
 /// People driven out by their chief look for a neighbouring tribe that will
 /// take in their household. If none will, they go into the wild (see
 /// `outcasts`); without that, the family stays and the exile dies alone.
-fn exile(world: &mut World) {
+pub(crate) fn exile(world: &mut World) {
     for (id, tribe) in std::mem::take(&mut world.exiles) {
         // They may have died, been carried off or left since.
         let Some(a) = world.tribe_index(tribe) else { continue };
         if !world.sim(id).alive || !world.tribes[a].members.contains(&id) || world.tribes[a].chief == Some(id) {
             continue;
         }
+        missions::driven_out(world, a, id);
         let mut hosts = world.neighbouring_tribes(&world.tribes[a].cells, tribe);
         hosts.shuffle(&mut world.rng);
         let near: Vec<usize> = hosts.iter().filter_map(|&h| world.tribe_index(h)).collect();

@@ -1098,12 +1098,12 @@ pub(crate) fn persecutor(world: &World) -> Option<(SimId, u32, f32)> {
 
 /// A devout chief of a harsh people leans on someone who holds another faith. They
 /// give it up, or they pay for it and hold it against the chief; and where custom
-/// is harshest, some are driven out.
+/// is harshest, some are driven out. Priests who came over the sea to preach are dealt with by what he said to them (see `missions`).
 pub fn persecution_stage(world: &mut World) {
     let harshness = world.tribe.customs[culture::HARSHNESS];
     let Some((ruler, faith, devotion)) = persecutor(world) else { return };
     let astray = |s: &&Sim| {
-        s.alive && s.is_adult() && s.id != ruler && !s.is_bound(world.month) && s.faith != faith && s.faith != NO_FAITH && !marriage::married(s, ruler) && pantheon::minds(world, world.sim(ruler), s) > 0.0
+        s.alive && s.is_adult() && s.id != ruler && !s.is_bound(world.month) && s.faith != faith && s.faith != NO_FAITH && !marriage::married(s, ruler) && !missions::preaches(world, s.id) && pantheon::minds(world, world.sim(ruler), s) > 0.0
     };
     let minority: Vec<SimId> = world.tribe.members.iter().map(|&id| world.sim(id)).filter(astray).map(|s| s.id).collect();
     if minority.is_empty() || !world.belief_rng.gen_bool((PERSECUTION * devotion * harshness).clamp(0.0, 1.0) as f64) {
@@ -1313,7 +1313,7 @@ pub struct Site {
     pub cell: usize,
     pub faith: u32,
     /// How much a month of work there gets done.
-    pub pace: f32,
+    pace: f32,
 }
 
 /// The monument the active tribe builds or mends, if it is devout enough and
