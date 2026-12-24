@@ -373,7 +373,7 @@ as foragers all lasted 250 years, though the worst 15 years took a third to two 
 
 The map draws a burning mountain with ash round it, and a wave on each parcel the sea came
 over, for a year. The report counts both, and the ships lost. The CSV has `eruptions` and
-`tsunamis` so far, in apocalyptic worlds only. The live view runs the usual world only, so they
+`tsunamis` so far, in apocalyptic worlds only. The live view can be asked for one, and they
 are seen in what `--chronicle` writes.
 
 ## Wild food that runs out
@@ -6523,9 +6523,11 @@ nothing else, no network and no server. The Chronicle tab has:
 - **the land** in any year: who held which parcel, how many they were and who led
   them, on the same inked map as the Map tab (see The map), without what is only
   known of the present. Drag along the chart or the line of years, or let it play;
-- **the annals**, in chapters. *Turning points* are what shaped the world: tribes
-  founded, conquered and ended, first inventions, feuds, long reigns. *Tribal
-  affairs* adds successions, raids and revenge, and *everything* adds the rest.
+- **the annals**, in chapters. *Turning points* are what shaped the world: peoples
+  who came, were conquered or ended, first inventions, new ages, long reigns. A people
+  parting counts only when at least an eighth of everyone alive goes, and one joining
+  another only if it once had 200 members. *Tribal affairs* adds the smaller partings,
+  successions, raids, feuds and murders, and *everything* adds the rest.
   They can be searched and narrowed to one tribe or one kind of event. A battle is one entry
   that lists its dead, and exiles who died alone are counted per chapter. Any entry can be
   shown on the map: a battle on the parcel where it was fought, anything else on
@@ -6542,7 +6544,8 @@ tribes by id (`{p12}`, `{t3}`), so two people of the same name are never mixed u
 full. A running world hands it over only when someone asks for it (`live_chronicle`): on turning
 to the tab, on pausing or stepping there, or on looking back. While the world runs on, the
 page says how far the chronicle was written and offers to bring it up to date,
-so that nothing moves under a reader. Long annals are put on the page some hundreds of entries at a time.
+so that nothing moves under a reader. Long annals are put on the page some hundreds of entries at a time. Beside the map they keep to the
+turning points, or to tribal affairs once a people is picked. *Everything* tells the rest.
 
 ## Live view
 
@@ -6568,8 +6571,19 @@ roads are drawn only for the present. Years are counted from 1 everywhere on the
 of their own, one at a time, and Population puts a dot on it for every two people; a key stands under the map.
 All three are known only for the present.
 
+**A new world** takes its number, how it starts (foragers, farmers, herders), its size, how
+fast things are worked out (½×, 1×, 2×, 4× of `tech_pace`) and whether it is apocalyptic
+(`live_start_in`; `live_start_as` is the usual size and pace, calm). The sizes keep parcels
+5.3 km across with 2.1 of capacity each: small is 12 to a side, 64 km, 300 and 2 founding
+peoples; usual 18, 96 km, 675 and 4; large 24, 128 km, 1200 and 4 (there can be no more than 4).
+Half farming or herding is half the founders. Seed 1 for 500 years took 18 s small, 58 s usual and
+88 s large on the command line, side by side on a busy 12-core machine, so a large land runs
+about one and a half times as slowly as a usual one.
+The defaults give the same world as before. The line at the foot gives the command line for
+the world.
+
 **Picking** a people, parcel, person or entry in the annals holds for both tabs, and is kept in the address, as are the
-world, how it began (`#world=3&herding=4`) and the tab, so the browser's back button works. The map can be walked with the arrow
+world, how it began (`#world=3&herding=4&size=large&research=2&apocalyptic=1`, only what is not usual) and the tab, so the browser's back button works. The map can be walked with the arrow
 keys, which read out each parcel. The lists beside the map, the parts of a
 people's card and the legend fold away, and stay as they were left.
 
@@ -6603,7 +6617,12 @@ only as many as can be told apart. Walls are a ring of stakes, joined by a rail 
 palisade, double from 250%. A well with teal water marks drains, from 25%, brighter
 from 75%. A tribe's card has a **Settlements** row.
 
-Tribute runs along a golden line from the biggest camp of whoever pays to that of their overlord.
+With politics shown, the land of a people that pays tribute is washed in the colour of whoever
+stands at the head of its chain (`atlas.overlord`), at about two thirds of the strength, so
+that a realm reads as one block. Its border is dotted all round, where that of a people that pays nobody is a line. Between peoples who are still in the Stone Age or the Neolithic there is no line at all, only one colour running into the next: villagers know whose fields are whose, but nobody walks the bounds. Nor is the whole of their hunting range coloured, only their fields and the parcels round their houses. Pointing at a parcel still says who ranges over it. A chain that comes round on itself is headed by the largest in the
+ring, and an overlord without land still lends its colour. Camps, names and lists keep each
+people's own colour. Pointing at a parcel and a people's card say whom it pays. Past years keep no
+tribute, so they are drawn plain.
 Each gang (see Bosses) is listed with its boss, its people, those who pay it and
 the last theft it was sent on (`Job`). Only the last is kept, so when time runs fast the page shows some
 thefts, not all.
@@ -6665,7 +6684,7 @@ lack anything but `side`, `owner` and `tribes`, which is how the chronicle uses 
   north-west, under peaks, humps, dunes and trees in ink. Woods stand on a lattice of
   their own that runs on across parcels.
 - **Layers** (`atlas.LAYERS`) can be shown or left out: the ground, politics (borders,
-  the peoples' colours deepening towards them, seats of rulers and tribute), faiths (a
+  the peoples' colours deepening towards them, tributaries in a faint shade of their overlord's, and seats of rulers), faiths (a
   wash), tongues (hatching), trade and roads (with markets, bridges and ships) and
   population (a glow, and a dot for every two people). A tribe's `faith` in the view is
   `[id, who first held it]`. With many gods it also has `gods`, all of them as `[[id, share], ...]`, the

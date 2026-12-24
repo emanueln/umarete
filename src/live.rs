@@ -757,8 +757,23 @@ pub extern "C" fn live_start_with(low: u32, high: u32, farming: u32) {
 /// The same, with `herding` more of them arriving with herds, after those that farm.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_start_as(low: u32, high: u32, farming: u32, herding: u32) {
+    live_start_in(low, high, farming, herding, 1, 1.0, 0);
+}
+
+/// The lands the page offers, small, usual and large, as `(parcels a side, km across, capacity,
+/// founding tribes)`: all with parcels of the usual size and as much on each.
+const SIZES: [(usize, f32, f32, u32); 3] = [(12, 64.0, 300.0, 2), (18, 96.0, 675.0, 4), (24, 128.0, 1200.0, 4)];
+
+/// The same again, on a land of one of the `SIZES`, with things worked out `pace` times as soon
+/// and, if `apocalyptic` isn't 0, far worse disasters. `farming` and `herding` are how many
+/// of every four founding tribes arrive so.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_start_in(low: u32, high: u32, farming: u32, herding: u32, size: u32, pace: f64, apocalyptic: u32) {
     let seed = (high as u64) << 32 | low as u64;
-    let cfg = Config { farming_tribes: farming, pastoral_tribes: herding, ..Config::default() };
+    let (grid, across_km, capacity, founding_tribes) = SIZES[size.min(2) as usize];
+    let of_four = |n: u32| n.min(4) * founding_tribes / 4;
+    let tech_pace = if pace.is_finite() && pace > 0.0 { pace } else { 1.0 };
+    let cfg = Config { grid, across_km, capacity, founding_tribes, farming_tribes: of_four(farming), pastoral_tribes: of_four(herding), tech_pace, apocalyptic: apocalyptic != 0, ..Config::default() };
     WORLD.with(|w| *w.borrow_mut() = Some(World::new(cfg, seed)));
 }
 
@@ -1340,6 +1355,26 @@ mod tests {
             });
             assert!(herds >= herding && (herding > 0 || herds == 0), "{herds} with herds of {herding}");
             assert_eq!(plots, farming > 0);
+        }
+    }
+
+    #[test]
+    fn a_world_can_be_started_small_large_quick_and_apocalyptic() {
+        let started = || WORLD.with(|w| {
+            let w = w.borrow();
+            let w = w.as_ref().unwrap();
+            (w.fingerprint(), w.land.parcel_meters, w.land.len(), w.tribes.len(), w.cfg.farming_tribes, w.cfg.pastoral_tribes, w.cfg.tech_pace, w.cfg.apocalyptic)
+        });
+        live_start_as(7, 0, 2, 2);
+        let as_ever = started();
+        live_start_in(7, 0, 2, 2, 1, 1.0, 0);
+        assert_eq!(started(), as_ever);
+        assert_eq!(as_ever.0, World::new(Config { farming_tribes: 2, pastoral_tribes: 2, ..Config::default() }, 7).fingerprint());
+        for (size, parcels, peoples) in [(0, 144, 2), (2, 576, 4)] {
+            live_start_in(7, 0, 4, 0, size, 4.0, 1);
+            let (_, meters, len, tribes, farming, herding, pace, apocalyptic) = started();
+            assert!((meters - as_ever.1).abs() < 1.0, "parcels of {meters} m");
+            assert_eq!((len, tribes, farming, herding, pace, apocalyptic), (parcels, peoples, peoples as u32, 0, 4.0, true));
         }
     }
 
