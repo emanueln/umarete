@@ -245,6 +245,9 @@ fn family_need(world: &World, id: SimId) -> f32 {
 /// Food eaten in a month by everyone who lives off what someone has: their
 /// family and, if they keep a network's store, all who eat from it.
 pub(crate) fn need_of_all(world: &World, id: SimId) -> f32 {
+    if world.between_months() {
+        return need_among(world, id, &world.tribe_around(id).members);
+    }
     let mut fed = farm::family(world, id);
     if camp::leader_of(world, id) == id {
         let follows = |&m: &SimId| m != id && world.sim(m).alive && world.sim(m).patron.is_some() && camp::leader_of(world, m) == id;
@@ -1018,6 +1021,11 @@ mod tests {
         let all: f32 = m[1..].iter().chain([&child]).map(|&id| food::need(&w, id)).sum();
         assert!((need_of_all(&w, m[1]) - all).abs() < 1e-4, "and their children");
         assert_eq!(need_of_all(&w, m[2]), family_need(&w, m[2]), "a follower keeps no store");
+        // It comes to the same once the tribe is back in its place.
+        w.activate(0);
+        assert!(w.between_months() && w.tribe.members.is_empty());
+        assert!((need_of_all(&w, m[1]) - all).abs() < 1e-4 && need_of_all(&w, m[2]) == family_need(&w, m[2]));
+        w.activate(0);
         assert_eq!((affords(&w, m[1]), land_fee(&mut w, m[1], m[1])), (0, 0.0));
         // Out of what is left over beyond that, both.
         w.sim_mut(m[1]).store = 2.0 * UNTAXED * all;

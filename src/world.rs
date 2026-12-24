@@ -2810,6 +2810,18 @@ impl World {
         std::mem::swap(self.tribe.quietly(), &mut self.tribes.quietly()[t]);
     }
 
+    /// Whether it is no tribe's month: all of them are in `tribes`, and `tribe` is only a
+    /// placeholder with nobody in it.
+    pub(crate) fn between_months(&self) -> bool {
+        self.tribe.id == u32::MAX
+    }
+
+    /// The tribe whose month it is, or between tribes' months the one someone lives in.
+    pub(crate) fn tribe_around(&self, id: SimId) -> &Tribe {
+        let home = || self.tribe_index(self.sim(id).tribe).map(|t| &self.tribes[t]);
+        if self.between_months() { home().unwrap_or(&self.tribe) } else { &self.tribe }
+    }
+
     /// Mean ancestry and mean adult kin preference (0..1) of the living, born
     /// members in `members`, for caching on `Tribe` (see `mean_ancestry` and
     /// `mean_kin_preference`).

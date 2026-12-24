@@ -291,13 +291,24 @@ pub fn gathered(world: &World) -> bool {
 }
 
 /// The furthest up someone's patrons who camps with them: whose food they
-/// share in.
+/// share in. Some tribe has to be active, or everyone comes out as their own leader
+/// (see `leader_anytime`).
 pub fn leader_of(world: &World, id: SimId) -> SimId {
     if !world.cfg.camps {
         return social::leader_of(world, id);
     }
+    furthest_up(world, id, world.tribe.members.len())
+}
+
+/// The same between tribes' months as well.
+pub(crate) fn leader_anytime(world: &World, id: SimId) -> SimId {
+    if world.cfg.camps && world.between_months() { furthest_up(world, id, usize::MAX) } else { leader_of(world, id) }
+}
+
+/// The same, going up no more than `most` patrons.
+fn furthest_up(world: &World, id: SimId, most: usize) -> SimId {
     let mut top = id;
-    for p in social::patrons_of(world, id).take(world.tribe.members.len()) {
+    for p in social::patrons_of(world, id).take(most) {
         if !world.sim(p).alive || !same(world, id, p) {
             break;
         }

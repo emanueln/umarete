@@ -416,7 +416,7 @@ pub(crate) fn bind(world: &mut World, id: SimId, holder: SimId, kind: Kind, mut 
     if id == holder || !world.sim(id).alive || !world.sim(holder).alive || world.sim(holder).bond.is_some() {
         return false;
     }
-    let creditor = Some(camp::leader_of(world, id)).filter(|&c| c != id && world.sim(c).alive);
+    let creditor = Some(camp::leader_anytime(world, id)).filter(|&c| c != id && world.sim(c).alive);
     let debt = std::mem::take(&mut world.sim_mut(id).debt);
     if kind != Kind::Slave && creditor == Some(holder) {
         owed += debt;
@@ -1904,6 +1904,20 @@ mod tests {
     }
 
     // ---- War captives ----
+
+    #[test]
+    fn the_conquered_pay_whoever_fed_them_before_they_are_carried_off() {
+        let mut w = World::new(Config { camps: true, ..bare(1, 8) }, 1);
+        let m = w.tribes[0].members.clone();
+        for &id in &m[..3] {
+            let s = w.sim_mut(id);
+            (s.age, s.camp, s.patron, s.store, s.grain, s.debt) = (300, 0, None, 0.0, 0.0, 0.0);
+        }
+        (w.sim_mut(m[1]).patron, w.sim_mut(m[1]).debt, w.sim_mut(m[1]).store) = (Some(m[2]), 2.0, 5.0);
+        // No tribe is active when one conquers another.
+        assert!(w.between_months() && bind(&mut w, m[1], m[0], Kind::Slave, 0.0));
+        assert_eq!((w.sim(m[2]).store, w.stats.defaulted), (2.0, 0.0));
+    }
 
     #[test]
     fn raiders_captives_are_slaves_for_good() {
