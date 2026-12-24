@@ -453,10 +453,11 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId,
         for x in std::iter::once(id).chain(known.iter().copied()) {
             let keeper = crate::household::larder(world, x);
             let k = world.sim(keeper);
-            if keeper == crate::household::owner(world, id) || !k.alive || !camp::within_reach(world, id, keeper) || members.binary_search(&keeper).is_err() || k.store < WORTHWHILE {
+            let common = crate::granary::under_key(world, keeper);
+            if keeper == crate::household::owner(world, id) || !k.alive || !camp::within_reach(world, id, keeper) || members.binary_search(&keeper).is_err() || k.store + common < WORTHWHILE {
                 continue;
             }
-            let there = k.store * pits::sees(world, id, keeper);
+            let there = k.store * pits::sees(world, id, keeper) + common;
             if there < WORTHWHILE {
                 continue;
             }
@@ -464,7 +465,7 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId,
             let freedom = (1.0 - bond(world, id, keeper)) * bosses::daring(world, id, keeper);
             let appeal = food * freedom;
             if best.as_ref().is_none_or(|b| appeal > b.1) {
-                let noticed = (2.0 * food / world.sim(keeper).store).min(1.0);
+                let noticed = (2.0 * food / (world.sim(keeper).store + common)).min(1.0);
                 best = Some((Offence { culprit: id, victim: keeper, deed: Deed::Food(food), noticed, exposed: 0.0 }, appeal, freedom));
             }
         }
@@ -594,7 +595,10 @@ fn take(world: &mut World, offence: &Offence) -> f32 {
                     world.stats.crop_thefts += 1;
                     world.stats.crops_stolen += food;
                 }
-                _ => world.sim_mut(offence.victim).store -= food,
+                _ => {
+                    let common = if world.cfg.household_stores { crate::granary::steal(world, offence.victim, food) } else { 0.0 };
+                    world.sim_mut(offence.victim).store -= food - common;
+                }
             }
             world.stats.food_thefts += 1;
             world.stats.food_stolen += food;
@@ -1144,6 +1148,17 @@ mod tests {
             }
         }
         (w, m)
+    }
+
+    #[test]
+    fn a_thief_can_empty_the_common_store() {
+        let (mut w, m) = world();
+        w.cfg.household_stores = true;
+        let cell = crate::granary::site(&w, m[1]);
+        w.tribe.granaries.insert(cell, crate::granary::Granary { keeper: m[1], food: 2.0, by_need: true });
+        let own = w.sim(m[1]).store;
+        assert_eq!(take(&mut w, &food_theft(m[0], m[1], 2.0)), 2.0);
+        assert_eq!((w.sim(m[1]).store, w.tribe.granaries[&cell].food), (own, 0.0));
     }
 
     fn food_theft(thief: SimId, victim: SimId, food: f32) -> Offence {

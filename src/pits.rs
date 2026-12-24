@@ -34,6 +34,12 @@ const MOST: usize = 3;
 /// What is left of what would spoil: in a sealed pit, and in a pot.
 const SEALED: f32 = 0.2;
 const POTTED: f32 = 0.6;
+
+/// A common heap is kept under cover, and sealed where people dig pits.
+pub(crate) fn granary_loss(world: &World) -> f32 {
+    if world.cfg.pits { SEALED } else { POTTED }
+}
+
 /// Monthly chance that a pit falls in, and that one is under water in the wettest year,
 /// and how much likelier that is by a river. What gets wet rots, by up to so much.
 const FALLS_IN: f64 = 0.006;

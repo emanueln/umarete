@@ -477,6 +477,7 @@ pub struct Tribe {
     pub policy: Policy,
     /// How households share food among themselves, whoever sits as chief.
     pub sharing: Policy,
+    pub(crate) granaries: std::collections::BTreeMap<usize, crate::granary::Granary>,
     /// Until this month the chief shares food equally, having given in to a faction.
     pub concession_until: u32,
     /// The late chief's heir, awaiting confirmation by the tribe's custom.
@@ -895,6 +896,7 @@ impl Tribe {
             last_chief: None,
             policy: Policy::Merit,
             sharing: Policy::Merit,
+            granaries: Default::default(),
             concession_until: 0,
             seat_heir: None,
             alliances: Vec::new(),
@@ -2147,7 +2149,7 @@ pub struct World {
     /// keep taverns (see `tabs`).
     pub feasts: std::collections::BTreeMap<u32, u32>,
     pub tabs: Vec<tabs::Tab>,
-    pub(crate) food_loans: std::collections::BTreeMap<SimId, crate::household::Loan>,
+    pub(crate) food_loans: std::collections::BTreeMap<SimId, std::collections::BTreeMap<SimId, f32>>,
     /// Every noble house there has been.
     pub noble_houses: Vec<nobility::NobleHouse>,
     /// What things go for at each market, next to what they usually do.

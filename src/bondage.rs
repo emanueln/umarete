@@ -835,16 +835,20 @@ pub fn debt_stage(world: &mut World) {
     let limit = if harsh { DEFAULT_HARSH } else { DEFAULT };
     for id in world.tribe.members.clone() {
         let s = world.sim(id);
-        let claim = world.cfg.household_stores.then(|| world.food_loans.get(&id).copied()).flatten().filter(|l| l.owed >= limit);
+        let claim = world.food_loans.get(&id).and_then(|loans| loans.iter()
+            .filter(|&(&lender, &owed)| owed >= limit && could_hold(world, lender) && !family(world, id, lender)
+                && camp::same(world, id, lender) && world.tribe.members.contains(&lender))
+            .max_by(|a, b| a.1.total_cmp(b.1)).map(|(&lender, &owed)| (lender, owed)));
         if !s.alive || claim.is_none() && s.debt < limit && s.starvation <= DESPERATE || !could_be_bound(world, id) {
             continue;
         }
-        if let Some(loan) = claim
-            && could_hold(world, loan.lender) && !family(world, id, loan.lender)
-            && camp::same(world, id, loan.lender) && world.tribe.members.contains(&loan.lender) && !nobility::lets_off(world)
-        {
-            world.food_loans.remove(&id);
-            world.stats.bondage.debt_bound += bind(world, id, loan.lender, Kind::Debt, loan.owed) as u32;
+        if let Some((lender, owed)) = claim && !nobility::lets_off(world) {
+            let loans = world.food_loans.get_mut(&id).unwrap();
+            loans.remove(&lender);
+            if loans.is_empty() {
+                world.food_loans.remove(&id);
+            }
+            world.stats.bondage.debt_bound += bind(world, id, lender, Kind::Debt, owed) as u32;
         }
         if world.sim(id).bond.is_none() && world.sim(id).debt >= limit && !nobility::lets_off(world) {
             call_in(world, id, limit);

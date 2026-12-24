@@ -94,19 +94,21 @@ pub(crate) fn first(world: &World) -> bool {
 
 /// Everyone the dead owed has what there is, before anyone inherits.
 pub(crate) fn pay_off(world: &mut World, dead: SimId) {
-    if world.cfg.household_stores && let Some(loan) = world.food_loans.remove(&dead) {
-        let mut due = loan.owed;
-        if world.sim(loan.lender).alive && world.sim(loan.lender).tribe == world.sim(dead).tribe && camp::same(world, dead, loan.lender) {
-            let food = due.min(world.sim(dead).store.max(0.0));
-            world.sim_mut(dead).store -= food;
-            crate::household::put(world, loan.lender, food);
-            due -= food;
-            if estates(world) {
-                due -= guilds::settle(world, dead, loan.lender, due);
-                world.stats.coin.debts_paid += loan.owed - due;
+    if world.cfg.household_stores && let Some(loans) = world.food_loans.remove(&dead) {
+        for (lender, owed) in loans {
+            let mut due = owed;
+            if world.sim(lender).alive && world.sim(lender).tribe == world.sim(dead).tribe && camp::same(world, dead, lender) {
+                let food = due.min(world.sim(dead).store.max(0.0));
+                world.sim_mut(dead).store -= food;
+                crate::household::put(world, lender, food);
+                due -= food;
+                if estates(world) {
+                    due -= guilds::settle(world, dead, lender, due);
+                    world.stats.coin.debts_paid += owed - due;
+                }
             }
+            world.stats.defaulted += due;
         }
-        world.stats.defaulted += due;
     }
     if !estates(world) {
         return;

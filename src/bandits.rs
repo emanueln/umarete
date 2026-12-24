@@ -1107,6 +1107,9 @@ fn clear(world: &mut World, t: usize, b: usize, chief: SimId, party: &[SimId]) {
         coin += std::mem::take(&mut s.coin);
         money::take(world, m, 1.0, chief);
     }
+    if world.cfg.household_stores && let Some(g) = world.tribes[b].granaries.get_mut(&lair) {
+        found += g.take(g.food);
+    }
     world.sim_mut(chief).coin += coin;
     world.stats.guilds.coin_looted += coin;
     let keeper = trade::keeper(world, chief);
@@ -1201,6 +1204,11 @@ fn take_over(world: &mut World, t: usize, b: usize, leader: SimId) {
             h.takings *= 0.3;
         }
         return;
+    }
+    if world.cfg.household_stores && let Some(cell) = home && let Some(g) = world.tribes[b].granaries.get_mut(&cell) {
+        let loot = g.take(party.len() as f32);
+        crate::household::put(world, leader, loot);
+        world.stats.bandits.loot_food += loot;
     }
     tribute::inherit(world, them, id);
     intertribal::absorb(world, t, b, leader, &party, &customs);

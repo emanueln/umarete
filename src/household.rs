@@ -75,7 +75,7 @@ pub(crate) fn part(world: &mut World, man: SimId, woman: SimId) {
 /// no widow, divide it among them. Even a small child may inherit.
 pub(crate) fn inherit(world: &mut World, dead: SimId) {
     let food = std::mem::take(&mut world.sim_mut(dead).store);
-    if food <= 0.0 && !world.food_loans.values().any(|l| l.lender == dead) && world.sim(dead).pits.is_empty() && world.sim(dead).pots == 0.0 {
+    if food <= 0.0 && !world.food_loans.values().any(|l| l.contains_key(&dead)) && world.sim(dead).pits.is_empty() && world.sim(dead).pots == 0.0 {
         return;
     }
     let s = world.sim(dead);
@@ -97,13 +97,17 @@ pub(crate) fn inherit(world: &mut World, dead: SimId) {
         crate::pits::pass_on(world, dead, hearth(world, heir));
     }
     // One heir keeps the tally stick. A debtor who inherits it owes nothing.
-    world.food_loans.retain(|&debtor, loan| {
-        if loan.lender == dead {
-            let Some(&heir) = heirs.first() else { return false };
-            loan.lender = heir;
+    let heir = heirs.first().copied();
+    let mut ledger = std::mem::take(&mut world.food_loans);
+    ledger.retain(|&debtor, loans| {
+        if let Some(owed) = loans.remove(&dead) && let Some(id) = heir
+            && hearth(world, debtor) != hearth(world, id)
+        {
+            *loans.entry(id).or_default() += owed;
         }
-        debtor != loan.lender
+        !loans.is_empty()
     });
+    world.food_loans = ledger;
     let mut left = food;
     let mut n = heirs.len();
     for id in heirs {
@@ -226,12 +230,6 @@ pub(crate) fn print(worlds: &[World]) {
         println!("Households in world {} had a mean yearly Gini of {gini:.3} in food and grain. They ate {:.0} from home, {:.0} from the pool, {:.0} in wages, {:.0} from patrons, {:.0} on loan, {:.0} as gifts, {:.0} in relief and {:.0} at rites. {:.0} rotted and {} people sold themselves.",
             w.seed, t.home, t.pool, t.wages, t.patrons, t.loans, t.gifts, t.relief, t.rites, t.rot, w.stats.bondage.self_indentured);
     }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Loan {
-    pub lender: SimId,
-    pub owed: f32,
 }
 
 #[cfg(test)]

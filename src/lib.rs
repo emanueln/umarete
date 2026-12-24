@@ -48,6 +48,7 @@ pub mod food;
 pub mod genes;
 pub mod gentry;
 pub mod guard;
+mod granary;
 pub mod guilds;
 pub mod heirs;
 pub mod herds;

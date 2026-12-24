@@ -3873,25 +3873,36 @@ then the chief or someone still living there. A patron's strongest client
 inherits the following.
 
 Each founding people draws one of the four ways below, with equal chances.
-Those who leave take the custom along. It decides whether households share
-within a network, while the chief still decides how to give relief. Each
-hearth feeds its own and keeps a month's food before giving. Under `equal`
-or `need` the households put in what the hungry can eat that month. Each
-keeps what is left. Under `merit` and `kin-first` the patron can give from
-their own surplus, kin ahead of others under `kin-first`.
+Those who leave take the custom along. Each hearth feeds its own and
+keeps a month's food. Under `equal` or `need` the rest goes to a common
+granary in camp. Else a generous, ambitious chief or patron with food to
+spare may start one. There, after helping neighbours, households give a
+share of what they have above two months' food, according to generosity.
 
-If a hearth still goes short, kin and gift partners in camp give first.
-They remember the gift on both sides as long as there is room for the tie.
-Neighbours lend next. A borrower keeps one food debt at a time, with the
-person who lent the food. Good credit and written records let them borrow
-more. The patron gives from what their own house can spare and may lend the
-rest. A gift brings the patron standing and makes the client slower to leave.
+Kin and gift partners in camp give first. They remember the gift on both
+sides as long as there is room for the tie. Neighbours lend next, starting
+with whoever can spare the most now. A borrower may owe several people.
+Good credit and written records let them borrow more, up to one limit for
+all they owe. A patron can give and lend too. A gift brings standing and
+makes a client slower to leave. Under `kin-first` the patron feeds kin first.
 
-A change of patron leaves the debt where it was. The borrower pays from
-surplus in camp. A heavy debt can cost them their labour. When a lender
-dies the first heir takes the claim, even if the store itself is empty.
-When a borrower dies the estate pays what it can to a lender still there.
-The rest is lost.
+A change of patron leaves each debt where it was. The borrower pays from
+surplus in camp, in order of the lenders' numbers. A debt to someone who
+now eats at the same hearth lapses. When the two go to different camps or
+peoples the lender takes the loss. Whoever is owed most may claim the
+borrower's labour if the debt to them alone is heavy enough. The first
+heir takes a lender's claims. A borrower's estate pays what it can.
+
+Those still hungry draw from the granary before the chief gives relief.
+Under `equal` each gets the same fraction of what they lack. Else children,
+pregnant women and the hungriest go first. These meals count in `ate_pool`.
+After allowing for this month's meals there is room for one more month
+in pots, or two where people dig pits. When there is too much to fit, each
+house gives the same fraction of its offer and keeps the rest. Food keeps
+as well as in a pot or a sealed pit respectively. The local chief takes the key. In their absence a keeper stays
+on or a local adult takes charge. None of it counts as the keeper's own.
+A keeper can skim it, thieves know where it is, and raiders can carry
+away what they have room for. The victors keep it when they take the camp.
 
 The yearly count includes the Gini of food and grain between hearths.
 The other new columns count from the beginning of the run.
@@ -3906,7 +3917,7 @@ from 6.42% to 5.23%. Per thousand person-years, adult starvation went from
 7.64 to 4.50 and child starvation from 16.77 to 16.24. The rate at which
 people sold themselves rose from 0.78 to 1.93. The switch stays off by default.
 
-With lending, on seeds 1–8 over all 160 years at the same settings, mean
+With one lender per borrower and no common granary, on seeds 1–8 over all 160 years at the same settings, mean
 population at the end was 542 against 541 with network stores. Hungry adult
 months rose from 1.59% to 1.74%. Per thousand person-years, adult starvation
 rose from 2.85 to 3.32, child starvation from 5.21 to 6.09 and self-sale from
@@ -3914,6 +3925,17 @@ rose from 2.85 to 3.32, child starvation from 5.21 to 6.09 and self-sale from
 from 31.9 to 22.4. Loans fed 0.25% of meals and gifts between neighbours
 and kin 0.36%. Too much still rots and nearly three times as many sell
 themselves per person-year.
+
+On the same eight seeds, with several lenders and no limit to the size
+of a camp granary, 39.3 months of food went bad per hundred eaten and
+0.39 people sold themselves per thousand person-years. With room for one
+or two months ahead those figures were 24.6 and 0.60, against 31.9 and
+0.56 with network stores. The granaries fed 1.09% of meals, loans 0.35%
+and gifts 0.43%. The household Gini was 0.564. Hungry adult months came
+to 1.50%. Adult and child starvation were 2.92 and 5.40 per thousand
+person-years. Mean population at year 160 was 409 against 541. Density
+fell on five seeds. Self-sale is within the limit, but too much still
+rots and the fall in density needs looking into.
 
 ### The usual network store
 

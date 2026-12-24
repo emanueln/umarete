@@ -1663,6 +1663,11 @@ pub(crate) fn carry_off(world: &mut World, victims: &[SimId], leader: SimId, par
         world.stats.loot += take;
         warbands::give_rings(world, leader, keeper, party, food.max(0.0), take - food.max(0.0));
     }
+    if world.cfg.household_stores {
+        let loot = crate::granary::sack(world, victims, share, raiders as f32 * each - take);
+        crate::household::put(world, leader, loot);
+        world.stats.loot += loot;
+    }
     guilds::loot(world, victims, leader, party, share);
     crate::speculation::plundered(world, victims, crate::household::across_camps(world, leader), raiders, share);
     homes::torched(world, victims, world.sim(leader).tribe);
@@ -1898,6 +1903,12 @@ pub(crate) fn ransoms(world: &mut World) {
 /// chief and faction leaders become the conqueror's clients (vassals), nursing
 /// a grievance, and women without a husband may be taken as wives.
 pub(crate) fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, party: &[SimId], customs: &Customs) {
+    if world.cfg.household_stores {
+        for (cell, mut g) in std::mem::take(&mut world.tribes[b].granaries) {
+            g.keeper = conqueror;
+            world.tribes[a].granaries.entry(cell).and_modify(|old| old.food += g.food).or_insert(g);
+        }
+    }
     crate::realms::province(world, a, b, true);
     // Tributaries in the party can save relatives too, if they lived.
     let attackers: HashSet<SimId> = world.tribes[a].members.iter().chain(party).copied().collect();
