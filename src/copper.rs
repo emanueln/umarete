@@ -27,7 +27,9 @@ use crate::levant;
 use crate::luxury::{self, Luxury};
 use crate::market;
 use crate::mining::{self, Deposit};
+use crate::money;
 use crate::offmap::{self, Hold};
+use crate::ores;
 use crate::sim::SimId;
 use crate::tech::{self, Tech};
 use crate::trade;
@@ -136,7 +138,15 @@ pub(crate) fn aside(world: &World, tribe: u32) -> f32 {
 
 /// How much more than that ships would take.
 pub(crate) fn open(world: &World, tribe: u32) -> f32 {
-    if world.copper.harbours.contains(&tribe) { (wanted(world, tribe) - aside(world, tribe)).max(0.0) } else { 0.0 }
+    let there = if ores::on(world) { ores::to_ship(world, tribe) } else { aside(world, tribe) };
+    if world.copper.harbours.contains(&tribe) { (wanted(world, tribe) - there).max(0.0) } else { 0.0 }
+}
+
+/// What people who dig for it themselves have heard: how much more ships would take, or neighbours who sell to them, and what they pay.
+pub(crate) fn news(world: &World, tribe: u32) -> (f32, f32) {
+    let open = open(world, tribe);
+    let paid = |news: &BTreeMap<u32, Demand>| news.get(&tribe).map_or(0.0, |w| w.paid);
+    if open > 0.0 { (open, paid(&world.copper.word)) } else { ((heard(world, tribe) - ores::to_ship(world, tribe)).max(0.0), paid(&world.copper.heard)) }
 }
 
 /// How much a people without a ship to sell to thinks that its neighbours would buy, for theirs.
@@ -208,6 +218,10 @@ fn on_offer(world: &World, t: usize, cell: usize) -> [f32; 2] {
         return [0.0; 2];
     }
     let wood = mining::could_smelt(world, t, cell);
+    if ores::on(world) {
+        let here: Vec<SimId> = world.tribe_population(&world.tribes[t]).filter(|s| s.camp == cell).map(|s| s.id).collect();
+        return [0.0, ores::for_ships(world, &here).iter().map(|x| x.1).sum::<f32>().min(wood)];
+    }
     let aside = aside(world, world.tribes[t].id).min(world.tribes[t].resources[CU]).min(wood);
     [aside, mining::spare_copper(world, t).max(0.0).min(wood - aside)]
 }
@@ -216,8 +230,26 @@ fn smelters(world: &World, t: usize) -> bool {
     world.tribe_population(&world.tribes[t]).any(|s| s.alive && s.is_adult() && tech::knows(s.knows, Tech::Copperworking))
 }
 
+/// The lots of copper that go across the sea from a camp, by who sells them and whether they were put by for that: the tribe's, or where
+/// it is all somebody's those of everyone there with more than they need.
+fn sellers(world: &World, members: &[SimId], seller: SimId, [aside, spare]: [f32; 2]) -> Vec<(SimId, bool, f32)> {
+    if !ores::on(world) {
+        return vec![(seller, true, aside), (seller, false, spare)];
+    }
+    let mut left = spare;
+    let lot = |(who, n): (SimId, f32)| {
+        let n = n.min(left);
+        left -= n;
+        (who, false, n)
+    };
+    ores::for_ships(world, members).into_iter().map(lot).collect()
+}
+
 /// Someone sells copper from a camp across the sea, out of what was `put_by` or not: it is smelted, and gone from the island.
-fn leaves(world: &mut World, t: usize, cell: usize, amount: f32, put_by: bool) {
+fn leaves(world: &mut World, t: usize, cell: usize, owner: SimId, amount: f32, put_by: bool) {
+    if ores::on(world) {
+        ores::leaves(world, owner, amount);
+    }
     world.tribes[t].resources[CU] = (world.tribes[t].resources[CU] - amount).max(0.0);
     if let Some(kept) = world.copper.aside.get_mut(&world.tribes[t].id).filter(|_| put_by) {
         *kept = (*kept - amount).max(0.0);
@@ -279,7 +311,7 @@ pub(crate) fn sell(world: &mut World, t: usize, cell: usize, members: &[SimId], 
 
     // What was put by goes first.
     let (mut amount, mut worth, mut got_tin) = (0.0, 0.0, 0.0);
-    for (put_by, lot) in [(true, lots[0]), (false, lots[1])] {
+    for (seller, put_by, lot) in sellers(world, members, seller, lots) {
         let [n, paid, some] = barter(world, t, cell, members, hold, (seller, put_by), lot.min(hold.room), each, tin - got_tin);
         (amount, worth, got_tin) = (amount + n, worth + paid, got_tin + some);
     }
@@ -310,7 +342,8 @@ fn barter(world: &mut World, t: usize, cell: usize, members: &[SimId], hold: &mu
     let (owner, part) = owner(world, t, seller, put_by);
     let mut left = lot * each;
     // Whoever is hungry eats first, the hungriest before the others. What nobody has a use for comes last.
-    let mut hungry: Vec<SimId> = members.iter().copied().filter(|&m| world.sim(m).alive && world.sim(m).starvation > 0.0).collect();
+    let family = if ores::on(world) { crate::farm::family(world, owner) } else { Vec::new() };
+    let mut hungry: Vec<SimId> = if family.is_empty() { members } else { &family }.iter().copied().filter(|&m| world.sim(m).alive && world.sim(m).starvation > 0.0).collect();
     hungry.sort_by(|&a, &b| world.sim(b).starvation.total_cmp(&world.sim(a).starvation).then(a.cmp(&b)));
     let first = (left / hold.dear).min(hold.grain);
     let mut still = first;
@@ -353,18 +386,24 @@ fn barter(world: &mut World, t: usize, cell: usize, members: &[SimId], hold: &mu
         return [0.0; 3];
     }
     (hold.purse, hold.grain, hold.tin, hold.room) = (hold.purse - coin, hold.grain - eaten - more, hold.tin - got_tin, hold.room - amount);
-    world.tribes[t].resources[SN] += got_tin;
+    if ores::on(world) {
+        ores::tin_for(world, got_tin, &[(owner, 1.0)]);
+    } else {
+        world.tribes[t].resources[SN] += got_tin;
+    }
     let coined = guilds::tribe_has_coinage(world, &world.tribes[t]);
     for (who, part) in [(owner, part), (seller, 1.0 - part)].into_iter().filter(|x| x.1 > 0.0) {
-        worth::note(world, who, part * more, part * coin);
+        let paid = part * coin;
+        let in_silver = money::on(world) && mining::on(world) && !money::takes_coin(world, who);
+        worth::note(world, who, part * more, if in_silver { 0.0 } else { paid }, if in_silver { paid } else { 0.0 });
         if coin > 0.0 {
-            offmap::pay(world, t, who, part * coin, coined);
+            offmap::pay(world, t, who, paid, coined);
         }
         if more > 0.0 {
             trade::feed(world, who, members, part * more);
         }
     }
-    leaves(world, t, cell, amount, put_by);
+    leaves(world, t, cell, owner, amount, put_by);
 
     world.stats.offmap.tin += got_tin as f64;
     let tally = &mut world.stats.copper;
@@ -407,18 +446,23 @@ pub(crate) fn load(world: &mut World, t: usize, cell: usize, camp: &[SimId], sta
     let known = world.copper.word.get(&world.tribes[t].id).map_or(0.0, |w| w.paid);
     let [aside, spare] = on_offer(world, t, cell);
     let dear = offmap::dear(turmoil) / offmap::MARKUP;
-    let lots = [(false, spare, local), (true, aside, local.max(known))].map(|(put_by, there, each)| {
-        // With more than this on board another measure brings in less than it costs.
-        (put_by, there, each, GLUT * ((abroad(0.0, dear) / each).sqrt() - 1.0))
-    });
+    let mut lots = sellers(world, camp, seller, [aside, spare]);
+    if ores::on(world) {
+        lots.retain(|l| money::takes_coin(world, l.0));
+    } else {
+        lots.reverse();
+    }
     let (mut n, mut cost) = (0.0, 0.0);
-    for (put_by, there, each, best) in lots {
+    for (seller, put_by, there) in lots {
+        let each = if put_by || ores::on(world) { local.max(known) } else { local };
+        // With more than this on board another measure brings in less than it costs.
+        let best = GLUT * ((abroad(0.0, dear) / each).sqrt() - 1.0);
         let lot = there.min(best.min(ROOM.1) - n).min((STAKED * stake - cost) / each);
         if lot < LEAST {
             continue;
         }
         let (owner, part) = owner(world, t, seller, put_by);
-        leaves(world, t, cell, lot, put_by);
+        leaves(world, t, cell, owner, lot, put_by);
         world.sim_mut(owner).coin += part * lot * each;
         world.sim_mut(seller).coin += (1.0 - part) * lot * each;
         (n, cost) = (n + lot, cost + lot * each);
@@ -845,6 +889,26 @@ mod tests {
                 assert!(count(&small, Deposit::Copper) >= high.min(3), "seed {seed}, {grid}");
             }
         }
+    }
+
+    #[test]
+    fn what_the_smiths_mean_to_work_leaves_room_for_the_ships() {
+        let (mut w, m) = world();
+        w.cfg = Config { own_metal: true, emergent_money: true, free_prices: true, guilds: true, trade: true, ..w.cfg };
+        assert!(ores::on(&w));
+        let (smith, id) = (m[1], w.tribes[0].id);
+        (w.sim_mut(smith).role, w.sim_mut(smith).retainer_of) = (Some(crate::specialists::Role::Smith), Some(m[0]));
+        w.sim_mut(smith).purse.ore[CU] = 1.0;
+        hear(&mut w, id, Demand { wanted: 4.0, paid: 9.0 });
+        let wanted = wanted(&w, id);
+        ores::dawn(&mut w);
+        assert!(ores::had(&w, id)[CU] == 1.0 && ores::to_ship(&w, id) == 0.0);
+        assert!((open(&w, id) - wanted).abs() < 1e-5 && (news(&w, id).0 - wanted).abs() < 1e-5);
+        // What is over once someone has seen to a blade of their own is as good as on board.
+        let blade = mining::recipe(&w, crate::tech::Artifact::CopperWeapon).0[CU];
+        w.sim_mut(m[2]).purse.ore[CU] = blade + 1.5;
+        ores::dawn(&mut w);
+        assert!((open(&w, id) - (wanted - 1.5)).abs() < 1e-5, "{}", open(&w, id));
     }
 
     #[test]

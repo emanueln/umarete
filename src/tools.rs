@@ -21,6 +21,8 @@ use crate::guilds;
 use crate::land::Terrain;
 use crate::marriage;
 use crate::mining::{self, NO_ORE, Ores};
+use crate::money;
+use crate::ores::{self, Order};
 use crate::sim::{Sim, SimId};
 use crate::specialists;
 use crate::steel;
@@ -240,13 +242,29 @@ pub fn smith_stage(world: &mut World) {
                 break;
             }
             let s = world.sim(id);
-            let makes = |&a: &Artifact| free(world, id) && wanted(world, s, a) && mining::can_forge(world, None, camp, &[a]);
+            let order = |payer: SimId| Order { user: id, payer, maker: Some(smith), camp };
+            let payer = |a: Artifact| {
+                let pays = |&p: &SimId| free(world, p) && world.sim(p).store >= a.food_cost(world) && specialists::serves(world, smith, p) && ores::could_have_made(world, order(p), a);
+                [Some(id), s.patron, s.retainer_of].into_iter().flatten().find(pays)
+            };
+            let makes = |&a: &Artifact| {
+                free(world, id)
+                    && wanted(world, s, a)
+                    && (mining::can_forge(world, None, camp, &[a]) || !ores::on(world) && a == Artifact::CopperTools && mining::could_forge_with(world, camp, a, money::brings_copper(world, id)))
+                    && (!ores::on(world) || payer(a).is_some())
+            };
             let Some(artifact) = can.iter().copied().find(makes) else { continue };
             let food = artifact.food_cost(world);
-            let pays = |&p: &SimId| free(world, p) && world.sim(p).store >= food && specialists::serves(world, smith, p);
-            let Some(payer) = [Some(id), s.patron, s.retainer_of].into_iter().flatten().find(pays) else { continue };
+            let Some(payer) = payer(artifact) else { continue };
+            let order = order(payer);
+            let Some(metal) = ores::gathers(world, order, artifact) else { continue };
             world.sim_mut(payer).store -= food;
             guilds::dues(world, smith, food);
+            if ores::on(world) {
+                ores::pays_for(world, payer, metal);
+            } else if !mining::can_forge(world, None, camp, &[artifact]) {
+                money::puts_in_copper(world, id, mining::for_a_tool(world));
+            }
             mining::smelt(world, None, camp, artifact);
             let s = world.sim_mut(smith);
             (s.jobs, s.made) = (s.jobs + 1, s.made.saturating_add(1));
@@ -341,7 +359,7 @@ mod tests {
     /// Two tribes of fed, single grown-ups who know nothing yet, with ore of every
     /// kind put by.
     fn world() -> (World, Vec<SimId>, Vec<SimId>) {
-        let cfg = Config { grid: 8, founding_tribes: 2, starting_population: 12, ..Config::default() };
+        let cfg = Config { grid: 8, founding_tribes: 2, starting_population: 12, own_metal: false, ..Config::default() };
         let mut w = World::new(cfg, 42);
         let mut terrain = vec![Terrain::Plains; 64];
         terrain[WOODS] = Terrain::Forest;

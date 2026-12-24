@@ -27,6 +27,7 @@ use crate::dunning;
 use crate::genes::Trait;
 use crate::guilds::{self, GuildKind};
 use crate::life;
+use crate::money;
 use crate::sim::{DeathCause, SimId};
 use crate::skills;
 use crate::social;
@@ -416,6 +417,7 @@ fn attempt(world: &mut World, adults: &[SimId], id: SimId, plan: &Plan) {
         Motive::Seat => format!("{k} {how} the chief, {v}, who stood in their way"),
         Motive::Purse => {
             let coin = std::mem::take(&mut world.sim_mut(victim).coin);
+            money::take(world, victim, 1.0, killer);
             world.sim_mut(killer).coin += coin;
             world.stats.guilds.coin_looted += coin;
             format!("{k} {how} {v} for their purse")

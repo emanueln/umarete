@@ -13,6 +13,7 @@
 //! `Sim::grain`). Pits and pots say how much of it is out of harm's way. Only what is
 //! left behind is out of anyone's reach until it is dug up.
 
+use crate::mining;
 use crate::camp::{self, NO_CAMP};
 use crate::farm;
 use crate::food;
@@ -116,11 +117,12 @@ fn shares(world: &World, s: &Sim) -> (f32, f32) {
 
 /// What is left of what would spoil of someone's food, for where they keep it.
 pub(crate) fn spoils(world: &World, id: SimId) -> f32 {
+    let own_salt = if world.sim(id).purse.salted { mining::SALTED_SPOILAGE } else { 1.0 };
     if !world.cfg.pits {
-        return 1.0;
+        return own_salt;
     }
     let (pit, pots) = shares(world, world.sim(id));
-    1.0 - (1.0 - SEALED) * pit - (1.0 - POTTED) * pots
+    own_salt * (1.0 - (1.0 - SEALED) * pit - (1.0 - POTTED) * pots)
 }
 
 /// Someone's food was looked after for a month, of which `lost` would have spoiled.

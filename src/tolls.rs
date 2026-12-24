@@ -25,7 +25,9 @@ use crate::bandits::Load;
 use crate::crime;
 use crate::culture;
 use crate::genes::Trait;
+use crate::guilds;
 use crate::land::TRACK;
+use crate::money;
 use crate::sim::SimId;
 use crate::specialists;
 use crate::trade::{self, Cargo};
@@ -159,6 +161,13 @@ fn takes(world: &mut World, gate: &Gate, food: f32, coin: f32) {
     *world.toll_takings.entry(tribe).or_default() += food + coin;
 }
 
+/// What they have of anything else is theirs already (see `money::lift`).
+fn took(world: &mut World, gate: &Gate, in_kind: f32) {
+    if in_kind > 0.0 {
+        *world.toll_takings.entry(world.tribes[gate.tribe].id).or_default() += in_kind;
+    }
+}
+
 /// The boss of a gang that lives in tribe `t` and could show smugglers around.
 fn guide(world: &World, t: usize) -> Option<usize> {
     let tribe = &world.tribes[t];
@@ -182,7 +191,9 @@ pub(crate) fn pass(world: &mut World, path: &[usize], sender: u32, party: &[SimI
         // Goods can't be shared out by the road: a house pays for them in coin.
         let coffer = load.house.map_or(0.0, |g| (world.guilds[g as usize].coffer - load.goods).max(0.0));
         let goods = if load.house.is_some() { load.goods } else { 0.0 };
-        if food + coin + goods < LOAD {
+        // Wool, animals and metal by weight can be, where people pay each other in them.
+        let kind = money::cart(world);
+        if food + coin + goods + kind < LOAD {
             continue;
         }
         let (tribe, harsh) = (world.tribes[gate.tribe].id, world.tribes[gate.tribe].customs[culture::HARSHNESS]);
@@ -192,12 +203,14 @@ pub(crate) fn pass(world: &mut World, path: &[usize], sender: u32, party: &[SimI
         let seen = CAUGHT + CLOSE_KNIT * world.tribes[gate.tribe].cohesion + WATCHED * world.land.watch[gate.cell] + FIGHTER * guards.min(MOST_FIGHTERS) as f32;
         let seen = (seen * if guide.is_some() { BY_HIDDEN_WAYS } else { 1.0 }).clamp(0.0, 1.0);
         // What they reckon to gain by it, as a share of the load.
-        let whole = food + coin + goods;
+        let whole = food + coin + goods + kind;
         let gain = gate.rate * (1.0 - if guide.is_some() { CUT } else { 0.0 }) * (1.0 - seen) - seen * (SEIZED - gate.rate) - DETOUR * party.len() as f32 / whole;
         let tempted = (TEMPTED + GRASPING * grasping) * (gain / (2.0 * PAYS)).min(1.5) * (1.0 - AFRAID * harsh) * if guide.is_some() { GUIDED } else { 1.0 };
         let smuggles = world.cfg.crime && gate.rate >= DEAR && gain >= PAYS && world.vice_rng.gen_bool(tempted.clamp(0.0, 0.95) as f64);
         if !smuggles {
             let due = (goods * gate.rate).min(coffer);
+            let in_kind = money::lift(world, gate.rate, gate.chief, true);
+            took(world, &gate, in_kind);
             if let Some(g) = load.house {
                 world.guilds[g as usize].coffer -= due;
             }
@@ -207,13 +220,18 @@ pub(crate) fn pass(world: &mut World, path: &[usize], sender: u32, party: &[SimI
                 let price = coin::at_the_door(world, gate.chief);
                 let rest = food * gate.rate * price;
                 let from_load = coin * gate.rate + rest.min(coin * (1.0 - gate.rate));
-                let rest = (coin * gate.rate + rest - from_load).max(0.0);
+                let mut rest = (coin * gate.rate + rest - from_load).max(0.0);
+                // Or whatever else a chief takes, out of the first one's own purse.
+                if load.house.is_none() && money::on(world) {
+                    rest -= guilds::settle(world, head, gate.chief, rest);
+                }
                 let own = match load.house {
                     Some(g) => {
                         let own = rest.min(coffer - due).max(0.0);
                         world.guilds[g as usize].coffer -= own;
                         own
                     }
+                    None if money::on(world) => 0.0,
                     None => rest.min(world.sim(head).coin).max(0.0),
                 };
                 if load.house.is_none() {
@@ -224,7 +242,7 @@ pub(crate) fn pass(world: &mut World, path: &[usize], sender: u32, party: &[SimI
                 world.stats.guilds.coin_traded += from_load + own + due;
                 world.stats.coin.tolls += from_load + own + due;
                 world.stats.tolls.paid += 1;
-                world.stats.tolls.taken += toll + due;
+                world.stats.tolls.taken += toll + due + in_kind;
                 world.shift_relation(tribe, sender, -SOURED);
                 kept *= if food > 0.0 { 1.0 - in_food / food } else { 1.0 };
                 coin_kept *= if coin > 0.0 { 1.0 - from_load / coin } else { 1.0 };
@@ -232,7 +250,7 @@ pub(crate) fn pass(world: &mut World, path: &[usize], sender: u32, party: &[SimI
             }
             takes(world, &gate, food * gate.rate, coin * gate.rate + due);
             world.stats.tolls.paid += 1;
-            world.stats.tolls.taken += (food + coin) * gate.rate + due;
+            world.stats.tolls.taken += (food + coin) * gate.rate + due + in_kind;
             world.shift_relation(tribe, sender, -SOURED);
             kept *= 1.0 - gate.rate;
             coin_kept *= 1.0 - gate.rate;
@@ -244,23 +262,25 @@ pub(crate) fn pass(world: &mut World, path: &[usize], sender: u32, party: &[SimI
         }
         if world.vice_rng.gen_bool(seen as f64) {
             let fine = (goods * SEIZED).min(coffer);
+            let in_kind = money::lift(world, SEIZED, gate.chief, false);
+            took(world, &gate, in_kind);
             if let Some(g) = load.house {
                 world.guilds[g as usize].coffer -= fine;
             }
             takes(world, &gate, food * SEIZED, coin * SEIZED + fine);
-            let seized = (food + coin) * SEIZED + fine;
+            let seized = (food + coin) * SEIZED + fine + in_kind;
             caught(world, &gate, sender, party[0], seized, harsh);
             kept *= 1.0 - SEIZED;
             coin_kept *= 1.0 - SEIZED;
             continue;
         }
-        let saved = (food + coin + goods) * gate.rate;
+        let saved = (food + coin + goods + kind) * gate.rate;
         world.stats.tolls.saved += saved;
         let Some(c) = guide else { continue };
         // Whoever knew the way has a part of what they saved.
         let boss = world.crews[c].leader;
         let share = CUT * gate.rate;
-        let cut = share * (food + coin);
+        let cut = share * (food + coin) + money::lift(world, share, boss, false);
         let keeper = trade::keeper(world, boss);
         world.sim_mut(keeper).store += share * food;
         world.sim_mut(boss).coin += share * coin;

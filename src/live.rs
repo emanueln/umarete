@@ -202,6 +202,8 @@ fn tribe(world: &World, t: &Tribe) -> String {
     if pantheon::on(world) {
         cult += &format!("\"gods\":{},", pantheon::shares_shown(pantheon::of_people(t)));
     }
+    // What it pays in, and who has most to pay with.
+    cult += &crate::money::shown(world, t);
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     format!(
         "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines}{staff},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"faith\":{},{cult}\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"scrolls\":{},\"peace\":{},\"counted\":{},\"war\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1}{}{},{}\"resources\":{}}}",
@@ -279,8 +281,8 @@ fn tribe(world: &World, t: &Tribe) -> String {
         // Voyages, raids and hunts that people staked coin on lately (see `ventures`).
         ventures::shown(world, t.id),
         fine_things(world, t, &people),
-        // Ore and salt put by, as `[copper, tin, iron, silver, salt]`.
-        list(t.resources.iter().filter(|_| world.cfg.mining), |r| format!("{r:.1}"))
+        // Ore and salt put by, by the tribe or by its people, as `[copper, tin, iron, silver, salt]`.
+        list(crate::mining::stock(world, t).iter().filter(|_| world.cfg.mining), |r| format!("{r:.1}"))
     )
 }
 
@@ -1179,10 +1181,17 @@ mod tests {
 
     #[test]
     fn a_view_tells_of_mines_only_when_enabled() {
-        for mining in [true, false] {
-            let mut w = World::new(Config { mining, ..Config::default() }, 3);
+        for (mining, own_metal) in [(true, false), (true, true), (false, true)] {
+            let mut w = World::new(Config { mining, own_metal, ..Config::default() }, 3);
             w.sims.iter_mut().for_each(|s| s.knows = tech::with(&[Tech::Copperworking, Tech::Saltmaking]));
-            w.tribes[0].resources = [1.26, 0.0, 0.0, 0.0, 3.0];
+            // On one pile, or in two purses.
+            if own_metal {
+                let who = [w.tribes[0].members[0], w.tribes[0].members[1]];
+                w.sim_mut(who[0]).purse.ore = [1.0, 0.0, 0.0, 0.0, 3.0];
+                w.sim_mut(who[1]).purse.ore[0] = 0.26;
+            } else {
+                w.tribes[0].resources = [1.26, 0.0, 0.0, 0.0, 3.0];
+            }
             if let Some(m) = w.land.mines.first_mut() {
                 (m.opened, m.reserves, m.depth, m.miners, m.slaves) = (Some(0), m.reserves / 2.0, 4.25, 2, 1);
             }

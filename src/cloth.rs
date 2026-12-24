@@ -38,13 +38,13 @@ const IN_PLACE_OF: f32 = 0.15;
 /// Month of the local year in which it is pulled, with the grain.
 const PULLED: u32 = 7;
 /// Share of fibre and cloth lost each month to moths and rot.
-const MOTHS: f32 = 0.02;
+pub(crate) const MOTHS: f32 = 0.02;
 
 /// Months of work in a bolt, the share of their free time that people weave, and bolts
 /// from which someone has enough on their hands.
 const LOOM: f32 = 0.35;
 const SHARE: f32 = 0.3;
-const STOCK: f32 = 3.0;
+pub(crate) const STOCK: f32 = 3.0;
 /// Bolts a dyer does in a month, how many more on a coast, where there is purple, and the food
 /// that goes into the dye.
 const VAT: f32 = 1.0;
