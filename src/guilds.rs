@@ -40,6 +40,7 @@ use crate::money;
 use crate::ores;
 use crate::nobility;
 use crate::pricefix;
+use crate::settled;
 use crate::sim::{Sim, SimId};
 use crate::skills;
 use crate::slavers;
@@ -585,11 +586,33 @@ pub fn upkeep(world: &mut World) {
     for g in 0..world.guilds.len() {
         if world.guilds[g].ended.is_none() {
             match world.guilds[g].kind {
-                GuildKind::Craft => leave_town(world, g),
+                GuildKind::Craft => {
+                    if settled::on(world) {
+                        fade(world, g);
+                    }
+                    if world.guilds[g].ended.is_none() {
+                        leave_town(world, g);
+                    }
+                }
                 GuildKind::Scribal => correspond(world, g),
                 GuildKind::Merchant | GuildKind::Slaver => {}
             }
         }
+    }
+}
+
+/// A craft guild with no settlement, no buyers or too few left who live by the
+/// craft goes on a while on old habit, and then is no more.
+fn fade(world: &mut World, g: usize) {
+    let lasts = settled::still_a_guild(world, world.guilds[g].cell, &world.guilds[g].members);
+    if lasts {
+        world.thin_guilds.remove(&g);
+        return;
+    }
+    let months = world.thin_guilds.entry(g).or_default();
+    *months += 1;
+    if *months >= settled::FADES {
+        disband(world, g);
     }
 }
 
@@ -791,10 +814,13 @@ fn has_one(world: &World, kind: GuildKind, cell: usize) -> bool {
     active(world, world.tribe.id).any(|g| world.guilds[g].kind == kind && world.guilds[g].cell == cell)
 }
 
-/// Two craftsmen or more in a village or a town may set up a guild.
+/// Two craftsmen or more in a village or a town may set up a guild; where guilds
+/// ask for more (see `settled`), several who live by their craft, with buyers.
 fn found_craft_guild(world: &mut World, cell: usize, there: &[SimId]) {
-    let craftsmen: Vec<SimId> = there.iter().copied().filter(|&id| is_craftsman(world, id)).collect();
-    if craftsmen.len() < 2 || urban::tier(world, cell) < Tier::Village || has_one(world, GuildKind::Craft, cell) || !world.guild_rng.gen_bool(FOUND_CRAFT) {
+    let asks = settled::on(world);
+    let craftsmen: Vec<SimId> = there.iter().copied().filter(|&id| is_craftsman(world, id) && (!asks || settled::lives_by_craft(world, id))).collect();
+    let several = if asks { settled::SEVERAL } else { 2 };
+    if craftsmen.len() < several || asks && !settled::workshop(world, cell) || urban::tier(world, cell) < Tier::Village || has_one(world, GuildKind::Craft, cell) || !world.guild_rng.gen_bool(FOUND_CRAFT) {
         return;
     }
     let chiefs: Vec<SimId> = world.tribe.chief.into_iter().collect();
@@ -2000,6 +2026,37 @@ pub(crate) mod tests {
         };
         assert_eq!(formed(3, Tier::Village), [(GuildKind::Craft, true, 3)]);
         assert!(formed(1, Tier::Village).is_empty() && formed(3, Tier::Camp).is_empty());
+    }
+
+    #[test]
+    fn where_guilds_ask_for_more_it_takes_several_who_live_by_the_craft() {
+        let formed = |craftsmen: usize, farm: f32, tier: Tier| {
+            let (mut w, a, _) = world(12);
+            w.cfg.settled_trades = true;
+            (w.land.tier[HERE], w.land.road[HERE]) = (tier, 1.0);
+            for &id in &a[..craftsmen] {
+                (w.sim_mut(id).skills[skills::CRAFTING], w.sim_mut(id).skills[skills::FARMING]) = (0.6, farm);
+                teach(&mut w, id, &[Tech::Bow]);
+            }
+            w.activate(0);
+            for _ in 0..200 {
+                month(&mut w);
+            }
+            (w, a)
+        };
+        assert_eq!(formed(3, 0.1, Tier::Village).0.guilds.len(), 1);
+        assert!(formed(2, 0.1, Tier::Village).0.guilds.is_empty());
+        assert!(formed(3, 0.9, Tier::Village).0.guilds.is_empty(), "farmers who also make things");
+        // The village empties, and in time the guild is no more.
+        let mut w = formed(3, 0.1, Tier::Village).0;
+        w.activate(0);
+        w.land.tier[HERE] = Tier::Camp;
+        for _ in 1..settled::FADES {
+            upkeep(&mut w);
+        }
+        assert!(w.guilds[0].ended.is_none());
+        upkeep(&mut w);
+        assert!(w.guilds[0].ended.is_some());
     }
 
     #[test]

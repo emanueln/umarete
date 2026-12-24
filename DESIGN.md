@@ -373,7 +373,7 @@ as foragers all lasted 250 years, though the worst 15 years took a third to two 
 
 The map draws a burning mountain with ash round it, and a wave on each parcel the sea came
 over, for a year. The report counts both, and the ships lost. The CSV has `eruptions` and
-`tsunamis` so far, in apocalyptic worlds only. The live view runs the usual world only, so they
+`tsunamis` so far, in apocalyptic worlds only. The live view can be asked for one, and they
 are seen in what `--chronicle` writes.
 
 ## Wild food that runs out
@@ -2020,6 +2020,27 @@ seed (0.85), grain in store and cleared fields. The camp is settled on the
 tribe's most fertile parcel. The fields match the local season: a crop already
 growing if it has been sown, otherwise bare ground with the seed to sow it.
 
+`--start-age AGE` (`neolithic`, `copper`, `bronze` or `iron`; `stone` is the usual) lets those with
+fields or herds arrive from a later age (`arrivals.rs`). They know all that the ages before have to
+offer where they settle, and what their own is known by, but nothing else of it: a people from the
+Iron Age has yet to think of coins. The learned crafts have a few masters each, who also know what
+their craft builds on, and everything else everybody knows. They bring tools for all and arms for one
+in three, in their age's metal, warm clothes and some animals. Unless `--population` says otherwise,
+20, 40, 60 or 80 of them come. Houses, towns, roads, kings and debts are left to grow. If
+`--farming-tribes` doesn't say how many farm, all without herds do, and if it does, the rest are
+foragers of the Stone Age. It draws nothing at random, and from the Stone Age the world is as before.
+
+Two small worlds of 150 years for each (`--grid 6 --across 32 --capacity 75 --tribes 2 --tech-pace 2`, seeds 1 and 2):
+
+| from | people at first | after 50 years | after 150 | peoples by age at the end |
+|---|--:|--:|--:|---|
+| Neolithic | 40 | 237, 220 | 463, 677 | 12 Neolithic, 1 Stone Age |
+| Copper Age | 80 | 681, 253 | 1,299, 670 | 11 Copper Age, 1 Neolithic |
+| Bronze Age | 120 | 1,012, 545 | 2,306, 2,278 | 9 Bronze Age, 3 Iron Age (from year 83) |
+| Iron Age | 160 | 2,209, 1,953 | 4,559, 1,892 | 10 Iron Age, 2 Neolithic |
+
+A small people that splits off without a smith falls back an age or more until it learns again.
+
 Two measures track who wins. A founding tribe's **line** is the share of the
 living in tribes that descend from it. Its **ancestry** is its share of everyone's
 forebears: every sim carries the average of their parents' ancestry. The two come
@@ -2247,6 +2268,22 @@ one of equals it is forgotten with a chance of 1 in 60 a month.
   equals next door or one further on, ahead of taking to the wild. Exiles,
   hungry emigrants and guilds leaving town who have one within reach usually try
   it first.
+
+### Great houses
+
+Blood runs thin (`peerage.rs`). Only the head of a house, their close kin and grandchildren are sure to stay noble, with any chief, governor or captain it has and the children of all these. Others sink among the free folk, one in five each year, while the house has more than 16 members. A smaller one keeps its cousins, for it may need an heir. There is room for a house to every 90 grown people instead of 18, and founding one is slower while chiefs have little to rule with (see Seats of power).
+
+People learn **whom to bow to** from who feeds them. In a chiefdom the view of rank grows towards 0.3, and up to 0.6 more where everybody follows some patron and the chief has the means of the Bronze Age, by 0.6% of the way a month.
+
+**Land.** Whoever has governed a camp or province for five years may be given it to hold, within about three years more, and founds a house if they had none. The heir then expects to follow, and moves there. A grasping ruler may refuse a disloyal one, least often if they are kin.
+
+**Kings and councils.** Each province or governed camp, up to four, adds 0.06 to what speaks for a kingship. Only houses with land or eight members have a voice in a council.
+
+**Slights.** A refused heir leaves the house with something against the ruler, and so do years of living under others after giving chiefs itself. A tenth is forgotten each year, more if it marries into the ruler's family. It makes a lord quicker to break away. When one does, others with a slight may rise with them, each for themself.
+
+Before this nearly everybody came to be of noble blood: 94% of 8,740 people after 600 years in one world of 49 land parcels, and 93% of 9,283 in another (seeds 5 and 17, `--grid 8 --across 42 --capacity 135 --farming-tribes 4 --tech-pace 2`). With it 10 to 22% were noble over 350 years in the same two. There were 11 and 19 kingships of 44 and 31 years on average, and 13 and 31 councils of 10 and 8. Land is held seldom, as few camps are far from a seat: 14 lands were given to houses, 25 times one passed to an heir and four times one was refused. No lord rose along with another in these.
+
+`--no-great-houses` turns this off. Rolls are on `World::nobility_rng`. The report has a line `Noble lands:`, the CSV `noble_lands`, and the live view says what a house holds, which house rules and which bears a grudge.
 
 Views and noble houses draw from their own stream (`World::nobility_rng`).
 `--no-hierarchy` turns it all off, and `--no-specialists` does too, since there
@@ -5077,6 +5114,43 @@ for seven years each: few peoples have two houses at a time. 2,071 rulers were c
 
 The report has the lines `Rule:`, `Provinces:` and `Between rulers:`. The live view puts a yellow sign over the seat of such a people, and says who rules it, for how long, and what ties it to others. `--no-statecraft` turns it off. Rolls are on `World::statecraft_rng`.
 
+### Seats of power and subject peoples
+
+A chief has a seat (`realms.rs`). People, walls and the chief's own camp draw it there, and it takes a stronger pull to move it. A runner takes the roads, fords and crossings a trader would. At 7 km over easy ground on foot the chief's word carries half as far as at home. Horses, records and governors help. The more far parcels one court has to answer, the less any of them hears from it. In seeking land a people values a parcel it can reach, especially one with neighbours of its own. A camp cut off from the seat may come under a nearer chief.
+
+Where people have fields or walls, those who would leave reckon with the watch they must keep, the food they can take and the kin, protection and trade they give up. A handful stay with the camps they know. A band that does leave tries to take its fields and the ground round them, leaving a way through to the other camps. Hunting bands still part readily.
+
+**What a chief has to rule with grows with the age** (`MEANS`: 0.2 in the Stone Age, 0.3 in the Neolithic, 0.7, 1.1 and 1.5 with copper, bronze and iron; 1 with `--no-tech-eras`). It sets how far word carries and how much one court can hear. Below 1 it also makes chiefs less eager to conquer, tributaries slower to be drawn in and partings easier. A village of more than 50 grown people then tends to part in peace, up to a third of it at a time. A far camp goes on as a people of its own, and empty ground that nobody hears from, sows or needs is forgotten.
+
+Under a chief with the means, far camps of 14 grown people or more come to go by a name of their own instead, and are a province like any other.
+
+After years of tribute a weaker people may come under the same ruler as its protector. A marriage or a hostage at court helps. They keep their speech and gods, and often their old chief as governor. A conquered people too can live on as a province. The governor takes dues on grain and stores above two months' food. Some is kept back and some eaten on the road. The ruler pays the fighters there who follow them.
+
+Being ruled by strangers rankles, all the more when the ruler puts down other gods. Dues, hard justice and distance add to it. A hungry year, defeat, an empty store or a new ruler gives a governor an opening. News of a rising heartens others of the same tongue or faith. A province that wins takes its households and its old name back. Intermarriage, mild rule and shared gods wear away the distinction over generations.
+
+Two worlds of 49 land parcels over 600 years (`--grid 8 --across 42 --capacity 135 --farming-tribes 4 --tech-pace 2`, seeds 5 and 17), at the median year of each age:
+
+| Age | Members of the most populous people | Largest share of the land |
+| --- | --- | --- |
+| Neolithic | 145 | 29%, mostly hunting range |
+| Copper | 339 | 35% |
+| Bronze | 645 | 31% |
+| Iron | 1,161 | 33% |
+
+After year 50 the largest people held 31% of the land at the median. Someone held over a third in 37% of all years, for up to 112 years on end, and over half in 15%, for up to 50. Nobody reached 70%. 173 peoples parted in peace, which none do from the Bronze Age on, and 5 of 10 risings won.
+
+`--no-realms` turns this off. Rolls are on `World::realms_rng`. In the yearly CSV, `largest_realm_land` and `largest_realm_people` measure the **same** people, first by parcels then by population, against all dry land and everybody alive and born. `pieces_per_realm` counts pieces joined on foot among peoples with land. `provinces` counts those still distinct and `province_revolts` counts risings to date.
+
+### Crowns
+
+**A king has more to rule with** than a chief (`crowns.rs`): 1.6 times what the age gives (see Seats of power), so word carries further and more far places can be minded. Councils, merchants and leagues have 0.85 times as much. A king is also 1.4 times as likely to go for a neighbour's land. The size of a people speaks for a kingship, by up to 0.3 at 320 grown people, and as far as 0.15 against it under 80.
+
+**Most of a people don't leave.** When more than half of the grown people would go, over a quarrel, a new chief or a foreign one, they stay and their leader takes the seat at the start of the next month. The last ruler goes off with those who still stand by them, if there are eight or more, or else lives on among the rest. A kingdom stays one, under a new family.
+
+Two usual-size worlds of 400 years (seeds 5 and 17), from year 100. In seed 17, kings went from 29% of all realm-years to 38%, and their land from 8.9 parcels on average to 21.3 (878 people), against 5.6 for a chief; before, a chief had 4.5. Splits where most people left went from 14 of 62 to 1 of 52. In seed 5 there were few kings (4% of realm-years, 7.6 parcels, against 3.0 for a chief) and priests had 42%. Over both, the largest realm had a third of the island or more in 47% of years, and 70% or more in 20%, for 111 years at the longest. Nearly all of it was held for 38 years at the longest.
+
+`--no-crowns` turns this off. It draws nothing at random. The report has a line `Crowns:`.
+
 ### Tolls and smuggling
 
 Where a track or road crosses the land of a chiefdom, its chief asks a **toll** of
@@ -5541,7 +5615,8 @@ tracking each seller's food table and shared tribal ore across camps and capping
 Merchant houses still hold nothing but coin, and buy only from those who take it. Company in taverns, games and gambling debts stay coin only. Foreign ships ask for silver on the beach and take silver (then copper) by weight; in `offmap::pay` they have coins only from a hundred years after someone here first worked iron, or once someone here strikes any (`coins_abroad`). `paid_in_coin` in CSV and coin tribute count real coin only. What people pay in doesn't move prices.
 
 **What the report says.** A people pays in a thing when over half of what its people took in ten years, by worth and food apart, was that one thing and mostly taken by people
-with no use for it, until it falls under 40%. The rules never look at it.
+with no use for it, until it falls under 40%. Its ways count as changed only once that has looked so for 5 years running, or those near the line would
+turn from coin to tin and back every few years. The rules never look at it.
 
 **What it does.** Three small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2 --years 400`, seeds 1 to 3; post-fix measurements):
 
@@ -6515,6 +6590,46 @@ tells of the first backing and the first paid raid, and then of each kind of thi
 most once in twenty years for a people, cheats apart. `--no-risk-capital` turns it all
 off, leaving fingerprints, reports and CSV as they were without it.
 
+## Settled trades
+
+Bands of a few dozen foragers under tents were hiring hundreds of servants and running
+a score of gangs. `Config::settled_trades` (`src/settled.rs`, `--no-settled-trades`)
+ties each to what makes it possible. No age is asked about, nothing is forbidden and
+nothing is drawn.
+
+- **A servant** needs a lasting house: a roof, in a village or town, or of timber or
+  better. Hiring also needs a surplus that keeps to cover a year of wages for everyone
+  served: grain, coin, the meat of one's herd and what would be left of the store after
+  a year of rotting. Slaves are taken indoors only where there is such a house, and go
+  back to the fields, still owned, where there isn't. Servants already hired stay
+  until unpaid or let go.
+- **A craft guild** takes three who live by their craft (smiths, or crafting is their
+  best skill) in a village on a trodden way (`MARKET_ROAD`) or a town. One that has
+  lost the place, or has fewer than two such members, for 24 months running is
+  disbanded.
+- **A gang** takes three followers instead of two, a busy place as above, and three
+  people there with four months of food put by that keeps. It holds for the gangs
+  bosses gather to steal, guard, collect debts and kill. Crews of thieves, outcasts,
+  bandits, pirates and murderers for hire on their own account go on as before.
+
+Merchant houses, orders and slavers are unchanged: they need coin, letters or a market.
+
+Measured on `--grid 6 --across 32 --capacity 75 --tribes 3`, before → after. Foragers
+(150 years, seeds 1–4) and farmers (`--farming-tribes 2`, 400 years, seeds 1–3):
+
+| | foragers | farmers |
+|---|---|---|
+| servants hired | 246, 192, 154, 199 → 25, 0, 17, 11 | 6433, 4930, 5281 → 5229, 7749, 5383 |
+| servants at the last year's end | 12, 5, 0, 4 → 0, 0, 0, 0 | 30, 12, 44 → 75, 30, 60 |
+| servants, mean of year ends | 5.6, 4.7, 3.3, 4.4 → 0.7, 0, 0.6, 0.3 | 28, 20, 25 → 25, 35, 29 |
+| craft guilds formed | 2, 5, 0, 4 → 0, 0, 0, 0 | 92, 94, 70 → 67, 91, 62 |
+| craft guilds, mean of year ends | 0.3, 0.3, 0, 0.3 → 0 | 7.3, 5.9, 6.7 → 3.7, 5.3, 2.5 |
+| gangs | 24, 10, 17, 8 → 1, 0, 0, 0 | 67, 20, 73 → 28, 40, 40 |
+| population at the end | 63, 74, 86, 56 → 81, 75, 84, 34 | 786, 776, 749 → 1459, 650, 1165 |
+
+Farmers keep all three, with fewer guilds standing at once (by 10–60%). Populations
+move both ways from seed to seed; so few seeds don't say which way on the whole.
+
 ## Chronicle
 
 The chronicle and the live view are one page with two tabs, **Map** and **Chronicle**.
@@ -6528,9 +6643,11 @@ nothing else, no network and no server. The Chronicle tab has:
 - **the land** in any year: who held which parcel, how many they were and who led
   them, on the same inked map as the Map tab (see The map), without what is only
   known of the present. Drag along the chart or the line of years, or let it play;
-- **the annals**, in chapters. *Turning points* are what shaped the world: tribes
-  founded, conquered and ended, first inventions, feuds, long reigns. *Tribal
-  affairs* adds successions, raids and revenge, and *everything* adds the rest.
+- **the annals**, in chapters. *Turning points* are what shaped the world: peoples
+  who came, were conquered or ended, first inventions, new ages, long reigns. A people
+  parting counts only when at least an eighth of everyone alive goes, and one joining
+  another only if it once had 200 members. *Tribal affairs* adds the smaller partings,
+  successions, raids, feuds and murders, and *everything* adds the rest.
   They can be searched and narrowed to one tribe or one kind of event. A battle is one entry
   that lists its dead, and exiles who died alone are counted per chapter. Any entry can be
   shown on the map: a battle on the parcel where it was fought, anything else on
@@ -6547,7 +6664,8 @@ tribes by id (`{p12}`, `{t3}`), so two people of the same name are never mixed u
 full. A running world hands it over only when someone asks for it (`live_chronicle`): on turning
 to the tab, on pausing or stepping there, or on looking back. While the world runs on, the
 page says how far the chronicle was written and offers to bring it up to date,
-so that nothing moves under a reader. Long annals are put on the page some hundreds of entries at a time.
+so that nothing moves under a reader. Long annals are put on the page some hundreds of entries at a time. Beside the map they keep to the
+turning points, or to tribal affairs once a people is picked. *Everything* tells the rest.
 
 ## Live view
 
@@ -6573,8 +6691,19 @@ roads are drawn only for the present. Years are counted from 1 everywhere on the
 of their own, one at a time, and Population puts a dot on it for every two people; a key stands under the map.
 All three are known only for the present.
 
+**A new world** takes its number, how it starts (foragers, farmers, herders), its size, how
+fast things are worked out (½×, 1×, 2×, 4× of `tech_pace`) and whether it is apocalyptic
+(`live_start_in`; `live_start_as` is the usual size and pace, calm). The sizes keep parcels
+5.3 km across with 2.1 of capacity each: small is 12 to a side, 64 km, 300 and 2 founding
+peoples; usual 18, 96 km, 675 and 4; large 24, 128 km, 1200 and 4 (there can be no more than 4).
+Half farming or herding is half the founders. Seed 1 for 500 years took 18 s small, 58 s usual and
+88 s large on the command line, side by side on a busy 12-core machine, so a large land runs
+about one and a half times as slowly as a usual one.
+The defaults give the same world as before. The line at the foot gives the command line for
+the world.
+
 **Picking** a people, parcel, person or entry in the annals holds for both tabs, and is kept in the address, as are the
-world, how it began (`#world=3&herding=4`) and the tab, so the browser's back button works. The map can be walked with the arrow
+world, how it began (`#world=3&herding=4&size=large&research=2&apocalyptic=1`, only what is not usual) and the tab, so the browser's back button works. The map can be walked with the arrow
 keys, which read out each parcel. The lists beside the map, the parts of a
 people's card and the legend fold away, and stay as they were left.
 
@@ -6608,7 +6737,12 @@ only as many as can be told apart. Walls are a ring of stakes, joined by a rail 
 palisade, double from 250%. A well with teal water marks drains, from 25%, brighter
 from 75%. A tribe's card has a **Settlements** row.
 
-Tribute runs along a golden line from the biggest camp of whoever pays to that of their overlord.
+With politics shown, the land of a people that pays tribute is washed in the colour of whoever
+stands at the head of its chain (`atlas.overlord`), at about two thirds of the strength, so
+that a realm reads as one block. Its border is dotted all round, where that of a people that pays nobody is a line. Between peoples who are still in the Stone Age or the Neolithic there is no line at all, only one colour running into the next: villagers know whose fields are whose, but nobody walks the bounds. Nor is the whole of their hunting range coloured, only their fields and the parcels round their houses. Pointing at a parcel still says who ranges over it. A chain that comes round on itself is headed by the largest in the
+ring, and an overlord without land still lends its colour. Camps, names and lists keep each
+people's own colour. Pointing at a parcel and a people's card say whom it pays. Past years keep no
+tribute, so they are drawn plain.
 Each gang (see Bosses) is listed with its boss, its people, those who pay it and
 the last theft it was sent on (`Job`). Only the last is kept, so when time runs fast the page shows some
 thefts, not all.
@@ -6670,7 +6804,7 @@ lack anything but `side`, `owner` and `tribes`, which is how the chronicle uses 
   north-west, under peaks, humps, dunes and trees in ink. Woods stand on a lattice of
   their own that runs on across parcels.
 - **Layers** (`atlas.LAYERS`) can be shown or left out: the ground, politics (borders,
-  the peoples' colours deepening towards them, seats of rulers and tribute), faiths (a
+  the peoples' colours deepening towards them, tributaries in a faint shade of their overlord's, and seats of rulers), faiths (a
   wash), tongues (hatching), trade and roads (with markets, bridges and ships) and
   population (a glow, and a dot for every two people). A tribe's `faith` in the view is
   `[id, who first held it]`. With many gods it also has `gods`, all of them as `[[id, share], ...]`, the
@@ -6704,10 +6838,64 @@ places in a list are drawn as 64-bit numbers, because `usize` is 32 bits wide in
 browser. Clippy refuses the usual functions. Both sides show a fingerprint of the
 world to compare. The toolbar offers **Foragers**, **Half farming**, **All
 farming**, **Half herding**, **All herding** and **Farmers and herders** as founding
-tribes (`--farming-tribes` and `--pastoral-tribes`); all other settings are the usual ones. It starts on
+tribes (`--farming-tribes` and `--pastoral-tribes`), and the age they come from (`--start-age`); all other settings are the usual ones. It starts on
 Foragers, so World 7 still matches `--seed 7`.
 
 In Chromium it runs about 30% slower than on the command line.
+
+## People by work and standing
+
+`demography` counts the living, born people and nothing else: it draws no random numbers and changes no state, so it needs no switch and worlds run as before. It is told at the end of the report, in seven columns at the end of each CSV row and in a fold of the live view. The report and the CSV tell of it only where there is rank or bondage (`hierarchy` or `bondage`).
+
+Everyone has one standing, the first that fits: slave, bound (indentured, held for a fine, or a captive not yet free), noble (of a living noble house), commoner. Children are counted by standing only. Every grown person has one kind of work, the first of: ruler, governor, priest, scribe, smith, fighter, merchant (merchant house or slavers' guild), innkeeper (keeps an open tavern), miner (went down this month), house slave, outcast, herder (their household's way of life is herding), living off rents (their household has more from its tenants than from its own fields), farmer (they or a spouse have fields, or for the bound who are put to work, their holder's household has), craftsperson (craft guild), in a warband, hired servant, gang (in a crew), forager (the rest). So the last few are what people do who have no land, and a farmer who fights, makes things or serves for some of the year is a farmer; a line under the table says how many do. A grown child without fields of their own counts as landless even if they live in a farming household.
+
+The CSV adds `slaves_share`, `bound_share`, `nobles_share`, `commoners_share` (of everyone living) and `foragers`, `craftspeople`, `traders` (grown people). Farmers, fighters, priests, scribes and smiths had columns already, counted their own way: `farmers` there is the share of adults working fields, and `fighters` counts only those who live by fighting.
+
+## How people lived and died, and for whom they worked
+
+Five systems that make the count above look more like that of an early state. Each has a switch, and with all five off worlds run as before.
+
+**Lifetimes** (`lifetimes`, `--no-lifetimes`). Counted over the second half of 110 years, babies died at 2–4% in their first year, and those from 15 to 45 at 4–6% *a year*, most of them by violence; women who reached 45 had had nine to eleven children, so three of every five people were children. Now porridge weans a child less early (`PORRIDGE` .2), fewer months bring one (`TAKES` .75), and women have their last by 44. Small children die of what small children die of (`CRADLE`, on a stream of its own), a third as often where a people has plenty of room as where it is crowded (`ROOMY`, `CROWDED`). With as many deaths everywhere early farmers had grown half as fast. A blow, a lost battle or a month alone in the wild kills about a third as often as before (`MORTAL`), and the danger of old age doubles more slowly.
+
+**The unfree** (`unfree`, `--no-unfree`). The married can be held for a debt too, but not a mother with a baby or whoever is left with the household. What a debtor's work takes off the debt is what is left after their keep (`COUNTS` .4), and the debt grows. Where custom leans to slavery, whoever still owes after four years is owned for good. Peoples with fields and mines to work bring home more captives, up to 9 from a raid in the Iron Age. The bound run half as readily (`RUNS`) and rise a fifth as often (`RISES`): risings had cost more slaves their lives than anything else.
+
+**Tenants** (`tenants`, `--no-tenants`). Whoever has to sell land in a bad year can sell to a lord and stay on it, for a third of each harvest. Lords let land their household needn't plough to people without any, and leave the plough alone themselves as rents come in. Rents and tenancies are inherited. "Lords" are chiefs, nobles and heads of rich houses.
+
+**Gentry** (`gentry`, `--no-gentry`). Among peoples with a chiefdom, from copper on, unless all are held to be equal: birth counts for a governor's post and for more in the choice of a ruler, and a commoner who holds either comes to be held for noble, within some 18 months on average. A noble who has neither land or rents of 8 plots, nor 20 food put by, nor a warband or office, and nobody close who does, sinks among the free folk (one in four a year).
+
+**Levies** (`levies`, `--no-levies`). Peoples with fields are three times as ready to set out between harvest and sowing as at any other time, for the same number of wars over a year. Farmers who marched are gone one month for a raid, two for land, four for a conquest and as long as a siege lasts. Their household has 15% of their work meanwhile, and they can't defend it.
+
+One larger world (`--grid 8 --across 42 --capacity 135 --tribes 4 --start-age iron --tech-pace 2 --seed 17`, 110 years), with all five off and on, measured before manors and before births and small children's deaths were eased (`TAKES`, `ROOMY`). One seed, so the smaller differences may be chance:
+
+| | off | on |
+|---|---|---|
+| Children among the living (under 16) | 66% | 54% |
+| Children of women who reached 45 | 10.9 | 7.5 |
+| Babies who die in a year; people of 15–30 | 4.9%; 6.5% | 20.1%; 2.4% |
+| Slaves; bound, of everyone | 2.7%; 0.3% | 6.0%; 2.9% |
+| Farmers among the grown | 79% | 87% |
+| Farmers on a lord's land; out with a host | none; none | 38%; 10% |
+| Rulers and governors who were noble | 3 of 10 | 6 of 9 |
+
+In three small worlds, slaves were next to none, 6% and 19% of the people after a century: it hangs on custom and on neighbours to raid. Grown nobles were 1.3–4%. Most of them still have fields as well as rents, since land is plentiful and few are without any. Of 22 marches in the larger world 15 set out between harvest and sowing. Life expectancy at birth didn't change (16.7 years): more babies die, and fewer grown people.
+
+### Manors
+
+With gentry alone a full storehouse made a noble, so most nobles walked behind a plough of their own. Land was plentiful, and few needed to rent any. With `manors` (`--no-manors`) a noble is somebody others work for:
+
+- **Dues.** From the Bronze Age a ruler gives nobles, up to four at a time, families whose dues are theirs from then on: 15% of each harvest (`DUES`), while the ruler gets half of what they used to from them. At most three families in ten are given away. Kin, officers, captains and the loyal come first. A new ruler of another house may take them back, and the house holds it against them.
+- **What a household lives on** is kept count of for a year: what others brought (rents, dues, what followers give), what those it holds grew, and what it grew itself. Whoever counts on the first sows that much less. A noble who grows most of it with their own hands isn't looked up to as much (`PLOUGHS`).
+- **Room for so many.** A house has room for one grown noble to every 60 months of food a year from others (`LIVING`), those nearest its head first. Rulers, governors and captains and their spouses don't count towards it. Of the rest half are nobles no longer each year, once the house is three years old. Those with means feed members of the house who have little, who then sow less themselves.
+- **One heir.** Dues go to the eldest child who is grown and noble, a widow or widower, or the head of the house.
+
+Two larger worlds (the one above and seed 18, 110 years), off and on, counted at the end and added up:
+
+| | off | on |
+|---|---|---|
+| Grown nobles among the grown | 137 of 3,402 (4.0%) | 69 of 2,803 (2.5%) |
+| Nobles who live by their own plough | 75 of 137 (55%) | 13 of 69 (19%) |
+
+Eleven and fourteen nobles had dues then, from 104 and 86 families. In the count above, those who live more off others than off their own work are "living off rents", commoners with slaves or tenants among them. There were about as many people with it as without. Small peoples have more nobles for their size, since each has a ruler.
 
 ## Performance
 

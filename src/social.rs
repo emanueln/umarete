@@ -695,9 +695,19 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     let parcels = ((world.tribe.cells.len() as f32 * share).round() as usize).max(1);
     tribe.founding = Some((world.tribe.id, parcels));
     tribe.members = going;
+    part(world, tribe, &leaving);
+}
+
+/// A camp rising against a distant ruler takes its households home even
+/// when the patrons they once followed live elsewhere.
+pub(crate) fn part(world: &mut World, mut tribe: Tribe, leaving: &HashSet<SimId>) {
     world.tribe.members.retain(|m| !leaving.contains(m));
     world.forget_lore();
-    crate::belief::part_ways(world, &mut tribe);
+    if tribe.cells.is_empty() {
+        crate::belief::part_ways(world, &mut tribe);
+    } else {
+        tribe.faith = crate::belief::tribe_faith(world, &tribe);
+    }
     tribe.gods = crate::pantheon::gods_among(world, &tribe.members);
 
     // Patron ties across the new border lapse.
@@ -722,18 +732,19 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
 /// Who leaves with `leaders`: their followings, spouses and children. Also the
 /// marriages that end over it, to the chief or to someone dead.
 fn departing(world: &World, f: &Factions, leaders: &[usize]) -> (HashSet<SimId>, Vec<(SimId, SimId)>) {
+    households(world, leaders.iter().flat_map(|&l| f.following(l)).map(|i| f.adults[i]))
+}
+
+pub(crate) fn households(world: &World, adults: impl Iterator<Item = SimId>) -> (HashSet<SimId>, Vec<(SimId, SimId)>) {
     let mut leaving: HashSet<SimId> = HashSet::new();
     let mut divorces = Vec::new();
     // Spouses come along (and their spouses: a whole polygynous household),
     // unless the spouse is the chief: then the marriage ends.
     // (In a fixed order: HashSet order differs between runs of one seed.)
     let mut queue: Vec<SimId> = Vec::new();
-    for &l in leaders {
-        for i in f.following(l) {
-            let id = f.adults[i];
-            if leaving.insert(id) {
-                queue.push(id);
-            }
+    for id in adults {
+        if leaving.insert(id) {
+            queue.push(id);
         }
     }
     while let Some(a) = queue.pop() {

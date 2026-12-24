@@ -121,7 +121,7 @@ pub fn liking(world: &World, v: &Sim, c: &Sim) -> f32 {
         liking += MARTIAL * warbands::renown(c) * world.tribe.customs[culture::FEROCITY];
     }
     liking += tongue::sympathy(world, v, c);
-    liking += nobility::deference(world, v, c);
+    liking += nobility::deference(world, v, c) * crate::gentry::by_right(world);
     liking += letters::old_blood(world, c);
     liking += reputation::regard(world, c.id);
     let wants = |s: &Sim| culture::preference(s, world.tribe.standing.get(&s.id).copied());
@@ -333,7 +333,7 @@ pub fn walk_out(world: &mut World, f: &Factions, last: SimId) -> bool {
         return false;
     }
     let (leave, stay) = social::split_adult_counts(world, f, &leaving);
-    if leave < MIN_SIDE || stay < MIN_SIDE {
+    if leave < MIN_SIDE || stay < MIN_SIDE || !crate::realms::would_leave(world, f, &leaving) {
         return false;
     }
     social::change_patron(world, leader, None);
@@ -342,7 +342,7 @@ pub fn walk_out(world: &mut World, f: &Factions, last: SimId) -> bool {
     }
     let tribe = world.tribe.id;
     let text = format!("{} would not follow {}, the new chief, and led {leave} grown people away from the {}", person(leader), person(chief), people(tribe));
-    world.chronicle(ChronicleKind::Leadership, 3, tribe, text);
+    world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
     social::split(world, f, &leaving);
     world.stats.chiefs_refused += 1;
     world.stats.drawn_away += drawn;

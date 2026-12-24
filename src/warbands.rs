@@ -806,7 +806,7 @@ pub fn raid_stage(world: &mut World) {
         let eager = pledge.eagerness(world, a, heads);
         let mut options: Vec<(usize, f32)> = Vec::new();
         for (t, chance) in raid_options(world, a, b, &men, &others) {
-            let chance = chance * eager;
+            let chance = chance * eager * crate::levies::season(world, a) as f32;
             if world.warband_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
                 options.push((t, chance));
             }

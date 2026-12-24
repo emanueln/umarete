@@ -78,6 +78,11 @@ cargo run --release -- --tribes 1 --grid 8 --capacity 300 --years 500
 cargo run --release -- --farming-tribes 2
 cargo run --release -- --farming-tribes 4
 
+# Begin in a later age: neolithic, copper, bronze or iron. All farm, unless --farming-tribes
+# says how many do, and the rest are foragers of the Stone Age
+cargo run --release -- --start-age bronze
+cargo run --release -- --start-age iron --farming-tribes 2
+
 # Two founding tribes that farm and two that arrive with their herds
 cargo run --release -- --farming-tribes 2 --pastoral-tribes 2
 
@@ -299,6 +304,36 @@ cargo run --release -- --household-stores
 # No god is for anything in particular, and each people starts with a single one instead of a pantheon (it needs belief and many gods)
 cargo run --release -- --no-pantheons
 
+# Foragers hire servants, form craft guilds and gather gangs as readily as townspeople: none of the three
+# then needs a lasting house, stores that keep or a busy settlement
+cargo run --release -- --no-settled-trades
+
+# Every descendant of a noble house stays noble for ever, there is room for a house to every 18 grown-ups,
+# and houses hold no land of the ruler (it needs hierarchy)
+cargo run --release -- --no-great-houses
+
+# A king has no more to rule with than a chief, and even most of a people would sooner walk out than
+# turn their ruler out
+cargo run --release -- --no-crowns
+
+# Farmers' wives have a child as often as they can until their middle forties, and few live past sixty
+cargo run --release -- --no-lifetimes
+
+# The married aren't held for debts, those who are soon work them off, and raiders bring home few captives
+cargo run --release -- --no-unfree
+
+# Everybody works land of their own: nobody pays a lord a share of the harvest
+cargo run --release -- --no-tenants
+
+# A noble name costs nothing to keep up, and commoners rule and govern as readily as nobles (it needs hierarchy)
+cargo run --release -- --no-gentry
+
+# Nobles needn't have anybody work for them, and rulers give them no dues (it needs gentry)
+cargo run --release -- --no-manors
+
+# Farmers go to war at any time of year, and nobody misses them at home
+cargo run --release -- --no-levies
+
 # No priests who come over the sea with the god of their land and stay to preach it (they need the world beyond the sea, belief and many gods)
 cargo run --release -- --no-foreign-priests
 
@@ -307,6 +342,9 @@ cargo run --release -- --no-companies
 
 # Only chiefs: no kings, councils, merchant republics, temples or leagues, and no governors, royal marriages or hostages
 cargo run --release -- --no-statecraft
+
+# No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
+cargo run --release -- --no-realms
 
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
@@ -392,8 +430,9 @@ Open `target/live.html` in a browser: the simulation runs inside the page. Play,
 pause, step or change speed, and click a people or a parcel to see more. The **Chronicle**
 tab tells the history of the world so far, and dragging along the line of years at the foot of
 the page looks back at it. World 7
-there is the same world as `--seed 7` here with the usual settings, and the list beside it starts a
-world with farmers or herders instead.
+there is the same world as `--seed 7` here with the usual settings. The lists beside it start a
+world with farmers or herders instead, on a small or large land, or with research at another pace,
+and the box makes it apocalyptic; the line at the foot gives the same world's command line.
 
 `--chronicle FILE.html` writes the same page for a finished run, with nothing to build first.
 

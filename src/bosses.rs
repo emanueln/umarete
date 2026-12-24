@@ -16,6 +16,7 @@ use crate::crime;
 use crate::culture;
 use crate::genes::Trait;
 use crate::guilds;
+use crate::settled;
 use crate::sim::SimId;
 use crate::social;
 use crate::specialists;
@@ -126,6 +127,12 @@ pub fn daring(world: &World, thief: SimId, victim: SimId) -> f32 {
     }
 }
 
+/// Followers it takes: outcasts make do with fewer, and so does everyone where
+/// gangs ask for no more (see `settled`).
+fn following(world: &World) -> usize {
+    if settled::on(world) && world.tribe.outcast.is_none() { settled::BEHIND } else { FOLLOWING }
+}
+
 /// Everyone below a head in the active tribe, among `adults`.
 fn followers(world: &World, adults: &[SimId], head: SimId) -> Vec<SimId> {
     let below = |x: SimId| x != head && social::patrons_of(world, x).any(|p| p == head);
@@ -207,7 +214,7 @@ pub(crate) fn could_lead(world: &World, adults: &[SimId], boss: SimId) -> Vec<Si
         let s = world.sim(m);
         camp::within_reach(world, boss, m) && !s.sits_out && !s.is_bound(world.month) && crews::of(world, m).is_none() && warbands::of(world, m).is_none()
     });
-    if men.len() < FOLLOWING {
+    if men.len() < following(world) || !settled::hideout(world, adults, boss) {
         return Vec::new();
     }
     let readiness = |x: SimId| crews::readiness(world, x) + 0.3 * world.sim(x).t(Trait::Loyalty) / 100.0;
@@ -419,7 +426,7 @@ pub fn orders(world: &mut World, adults: &[SimId], members: &[SimId]) {
         let below = below(world, ranks, boss);
         let men: Vec<SimId> = below.iter().copied().filter(|&m| camp::within_reach(world, boss, m)).collect();
         let gang = gang_of(world, boss);
-        if men.len() < FOLLOWING || gang.is_none() && !would_found(world, boss, &men) {
+        if men.len() < following(world) || gang.is_none() && !would_found(world, boss, &men) || world.tribe.outcast.is_none() && !settled::hideout(world, adults, boss) {
             continue;
         }
         // Everyone who keeps food, outside the boss's own network, and doesn't pay.
@@ -591,7 +598,7 @@ pub fn month(world: &mut World) {
             }
             let ranks_now = ranks.get_or_insert_with(|| social::Ranks::new(world, adults.iter().copied()));
             let men: Vec<SimId> = below(world, ranks_now, boss).into_iter().filter(|&m| camp::within_reach(world, boss, m)).collect();
-            if men.len() < FOLLOWING || gang_of(world, boss).is_none() && !would_found(world, boss, &men) {
+            if men.len() < following(world) || gang_of(world, boss).is_none() && !would_found(world, boss, &men) || !settled::hideout(world, &adults, boss) {
                 continue;
             }
             let chance = ABROAD * will(world, boss, &men);
@@ -665,6 +672,7 @@ pub fn heir(world: &World, members: &[SimId]) -> Option<SimId> {
 pub(crate) mod tests {
     use super::*;
     use crate::sim::ages;
+    use crate::urban::Tier;
     use crate::world::Config;
 
     /// A tribe of `n` unrelated adults in one camp. The first is a grasping
@@ -721,6 +729,26 @@ pub(crate) mod tests {
             assert!(w.stats.bosses.food > 0.0);
         }
         assert!(robbed > 20, "{robbed} of 60");
+    }
+
+    #[test]
+    fn a_gang_needs_a_busy_place_with_stores_and_more_than_two_behind_it() {
+        let gathers = |tier: Tier, stocked: usize, followers: usize| {
+            let (mut w, m) = world(8, 1);
+            w.cfg.settled_trades = true;
+            (w.land.tier[0], w.land.road[0]) = (tier, 1.0);
+            for &x in &m[8 - stocked..] {
+                w.sim_mut(x).grain = 20.0;
+            }
+            for &x in &m[1 + followers..5] {
+                w.sim_mut(x).patron = None;
+            }
+            !could_lead(&w, &m, m[0]).is_empty()
+        };
+        assert!(gathers(Tier::Village, 3, 4));
+        assert!(!gathers(Tier::Camp, 3, 4), "nowhere to hide");
+        assert!(!gathers(Tier::Village, 1, 4), "little worth taking");
+        assert!(!gathers(Tier::Village, 3, 2), "a pair and their chief");
     }
 
     #[test]

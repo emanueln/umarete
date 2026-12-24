@@ -244,7 +244,7 @@ pub fn month(world: &mut World) {
         // The wild, and whoever holds the ground they are on.
         let peril = PERIL / adults.len().max(1) as f32;
         for &id in &adults {
-            if world.rng.gen_bool(peril as f64) {
+            if world.rng.gen_bool(peril as f64 * crate::lifetimes::mortal(world)) {
                 world.stats.lost_in_the_wild += 1;
                 world.kill_by(id, DeathCause::Punishment, None, Some("alone in the wild, an outcast".into()));
             }

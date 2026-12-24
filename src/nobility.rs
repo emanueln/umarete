@@ -56,6 +56,9 @@ pub struct NobleHouse {
     /// Chiefs it has given its people, and the most members it ever had.
     pub chiefs: u16,
     pub peak: u16,
+    /// Parcels it holds of the ruler, and what it holds against them (see `peerage`).
+    pub lands: Vec<usize>,
+    pub slight: f32,
 }
 
 impl NobleHouse {
@@ -82,6 +85,17 @@ pub struct Tally {
     pub caravans: u32,
     pub houses_formed: u32,
     pub houses_extinct: u32,
+    /// People of younger branches who are nobles no longer.
+    pub sunk: u32,
+    /// Those who are for want of anything to live on like one, and commoners raised by their office.
+    pub poor: u32,
+    pub raised: u32,
+    /// Camps given to a house to hold, passed on to an heir and kept from one, and
+    /// lords who rose because another had.
+    pub granted: u32,
+    pub inherited: u32,
+    pub refused: u32,
+    pub joined: u32,
     /// Weddings of two nobles.
     pub noble_marriages: u32,
     pub noble_chiefs: u32,
@@ -252,7 +266,7 @@ pub fn standing(world: &World, id: SimId, within_reach: f32) -> (f32, f32) {
     let (high, equal) = (aristocracy(world, &world.tribe), equality(world, &world.tribe));
     if high > 0.0 && noble(world, id) {
         let blood = if eques(world, id) { EQUES_RANK } else { BLOOD_RANK };
-        return (within_reach.max(blood * (0.6 + 0.4 * high)), KEEPS_RANK);
+        return (within_reach.max(blood * (0.6 + 0.4 * high) * crate::manors::regard(world, id)), KEEPS_RANK);
     }
     (within_reach * (1.0 - LEVELED_RANK * equal), 1.0 + FADES_FASTER * equal)
 }
@@ -275,7 +289,13 @@ pub fn born(world: &mut World, child: SimId) {
     join(world, h, child);
 }
 
-fn join(world: &mut World, h: u32, id: SimId) {
+/// Someone is no longer thought to be of the house.
+pub(crate) fn leave(world: &mut World, h: usize, id: SimId) {
+    world.sim_mut(id).noble_house = None;
+    world.noble_houses[h].members.retain(|&m| m != id);
+}
+
+pub(crate) fn join(world: &mut World, h: u32, id: SimId) {
     world.sim_mut(id).noble_house = Some(h);
     let house = &mut world.noble_houses[h as usize];
     house.members.push(id);
@@ -302,6 +322,9 @@ pub fn month(world: &mut World) {
     } else if equal > 0.0 {
         call_to_account(world, equal);
     }
+    crate::gentry::raise(world);
+    crate::manors::grant(world);
+    crate::manors::provide(world);
 }
 
 /// Rich chiefdoms that live off slaves and war come to think more of blood.
@@ -317,8 +340,9 @@ fn drift(world: &mut World) {
     let plenty = world.tribe.surplus.max(0.0) / (world.tribe.surplus.max(0.0) + PLENTY);
     // Those who hold that all are equal take a lot to change their minds.
     let pull = DRIFT * (0.45 * slaves + 0.35 * mounted + 0.2 * plenty) * world.tribe.customs[HIERARCHY];
+    let learned = crate::peerage::whom_to_bow_to(world, share(&|s| s.patron.is_some()));
     let k = &mut world.tribe.customs[HIERARCHY];
-    *k = (*k + pull * (1.0 - *k)).clamp(0.0, 1.0);
+    *k = (*k + pull * (1.0 - *k) + learned).clamp(0.0, 1.0);
 }
 
 /// Nobles of the active tribe who are grown, living and free.
@@ -336,7 +360,7 @@ fn ennoble(world: &mut World, high: f32) {
         houses.dedup();
         houses.len()
     };
-    let room = 1 + adults.len() / ADULTS_EACH;
+    let room = 1 + adults.len() / crate::peerage::adults_each(world, ADULTS_EACH);
     for id in adults {
         if there >= room {
             return;
@@ -345,10 +369,10 @@ fn ennoble(world: &mut World, high: f32) {
         let (chief, captain) = (world.tribe.chief == Some(id), warbands::war_party(world, id).is_some());
         let horses = s.herd[herds::HORSES] >= 1.0 || tech::has(&s.goods, Artifact::Chariot);
         let fit = s.rank >= HIGH || s.rank >= RISING && (chief || captain || horses);
-        if !fit || noble(world, id) {
+        if !fit || noble(world, id) || !crate::manors::could_found(world, id) {
             continue;
         }
-        let chance = FOUND * (0.5 + high as f64) * if horses { EQUESTRIAN } else { 1.0 };
+        let chance = FOUND * (0.5 + high as f64) * if horses { EQUESTRIAN } else { 1.0 } * crate::peerage::founding(world);
         if world.nobility_rng.gen_bool(chance.min(1.0)) {
             found(world, id);
             there += 1;
@@ -375,6 +399,8 @@ pub(crate) fn found(world: &mut World, founder: SimId) -> u32 {
         chariots: 0,
         chiefs: (world.tribe.chief == Some(founder)) as u16,
         peak: 0,
+        lands: Vec::new(),
+        slight: 0.0,
     });
     join(world, h, founder);
     for c in world.sim(founder).children.clone() {
@@ -412,6 +438,7 @@ fn privileges(world: &mut World) {
         s.grievance += RENT_SOURS;
         farm::add_grain(world.sim_mut(lord), due, seed);
         world.stats.nobility.rents += due as f64;
+        crate::manors::paid(world, lord, due);
     }
 }
 
@@ -543,7 +570,12 @@ pub fn upkeep(world: &mut World) {
     }
     for h in 0..world.noble_houses.len() {
         if world.noble_houses[h].ended.is_none() {
+            crate::gentry::sink(world, h);
+            if world.noble_houses[h].ended.is_some() {
+                continue;
+            }
             settle(world, h);
+            crate::peerage::branches(world, h);
         }
     }
     let active = |w: &World| w.noble_houses.iter().filter(|h| h.ended.is_none()).count() as u32;
@@ -630,7 +662,7 @@ fn count_stables(world: &mut World, h: usize) {
     (house.horses, house.chariots) = (horses, chariots);
 }
 
-fn end(world: &mut World, h: usize, how: &str) {
+pub(crate) fn end(world: &mut World, h: usize, how: &str) {
     for m in std::mem::take(&mut world.noble_houses[h].members) {
         world.sim_mut(m).noble_house = None;
     }
@@ -1149,7 +1181,7 @@ mod tests {
     #[test]
     fn a_whole_world_has_nobles_and_equals_and_keeps_its_books() {
         let run = || {
-            let mut w = World::new(Config { years: 60, farming_tribes: 4, ..Config::default() }, 4);
+            let mut w = World::new(Config { years: 60, farming_tribes: 4, lifetimes: false, unfree: false, tenants: false, gentry: false, levies: false, ..Config::default() }, 4);
             while w.month < 60 * 12 {
                 w.step();
                 let mut seen = 0;

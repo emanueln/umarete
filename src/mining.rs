@@ -1049,7 +1049,7 @@ pub(crate) fn work(world: &mut World, m: usize, crew: &[(SimId, bool)], masons: 
         world.land.mines[m].opened = Some(month);
         let first = world.stats.mining.opened[k] == 0;
         world.stats.mining.opened[k] += 1;
-        let text = if rock { format!("The {} opened a {} mine", people(tribe), kind.name()) } else { format!("The {} began working the salt pans", people(tribe)) };
+        let text = if rock { format!("The {} opened {} {} mine", people(tribe), if kind == Deposit::Iron { "an" } else { "a" }, kind.name()) } else { format!("The {} began working the salt pans", people(tribe)) };
         world.chronicle(ChronicleKind::Discovery, 1 + first as u8, tribe, text);
     }
     // With good picks an hour in the rock is worth more. A salt pan takes a rake.
@@ -1740,7 +1740,7 @@ mod tests {
     #[test]
     fn a_whole_world_digs_smelts_and_trades() {
         let run = || {
-            let mut w = World::new(Config { years: 90, farming_tribes: 4, tech_eras: false, homes: false, own_metal: false, ..Config::default() }, 1);
+            let mut w = World::new(Config { years: 90, farming_tribes: 4, tech_eras: false, homes: false, own_metal: false, lifetimes: false, manors: false, ..Config::default() }, 1);
             while w.month < 90 * 12 && !w.is_extinct() {
                 w.step_month();
                 for t in &w.tribes {

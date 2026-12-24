@@ -480,6 +480,15 @@ pub(crate) fn bind(world: &mut World, id: SimId, holder: SimId, kind: Kind, mut 
     true
 }
 
+/// Whoever was working something off is their holder's from now on.
+pub(crate) fn own(world: &mut World, id: SimId) {
+    let s = world.sim_mut(id);
+    if let Some(b) = &mut s.bond {
+        (b.kind, b.owed) = (Kind::Slave, 0.0);
+        s.bound_until = u32::MAX;
+    }
+}
+
 /// What someone bound leaves: fields, grain, store, coin and animals.
 fn surrender(world: &mut World, id: SimId, holder: SimId) {
     let free = |&p: &SimId| world.sim(p).alive && world.sim(p).bond.is_none() && world.sim(p).tribe == world.sim(id).tribe;
@@ -533,6 +542,7 @@ pub(crate) fn pass_to(world: &mut World, id: SimId, a: usize, b: usize, to: SimI
 
 /// Work or food takes something off what someone owes.
 pub fn work_off(world: &mut World, id: SimId, food: f32) {
+    let food = crate::unfree::counts(world, food);
     if let Some(b) = world.sim_mut(id).bond.as_mut().filter(|b| b.kind != Kind::Slave) {
         b.owed -= food;
     }
@@ -788,7 +798,7 @@ pub(crate) fn conquered(world: &mut World, a: usize, spared: &[SimId], chief: Op
 /// Whether someone has a household of their own to keep, or has been driven out
 /// already: neither is held for a debt or a fine.
 fn exempt(world: &World, id: SimId) -> bool {
-    world.sim(id).partner.is_some() || world.exiles.iter().any(|x| x.0 == id)
+    crate::unfree::needed_at_home(world, id) || world.exiles.iter().any(|x| x.0 == id)
 }
 
 /// Whether someone is unmarried with nobody who answers to them, and could be bound.
@@ -1345,7 +1355,7 @@ pub(crate) fn urge_to_run(world: &World, t: usize, id: SimId) -> f32 {
         + if s.sells_company { RUN_SOLD } else { 0.0 };
     let ties = if has_young(world, id) || s.carrying.is_some() { RUN_MOTHER } else if s.partner.is_some() { RUN_MARRIED } else { 1.0 } * if bond.kind == Kind::Slave { 1.0 } else { RUN_DEBTOR };
     let kept = if servants::indoors(world, id) { servants::HOUSE_RUN } else { 1.0 };
-    (urge * ties * kept * (1.25 - 0.5 * s.t(Trait::Loyalty) / 100.0)).clamp(0.0, 1.0)
+    (urge * crate::unfree::runs(world) * ties * kept * (1.25 - 0.5 * s.t(Trait::Loyalty) / 100.0)).clamp(0.0, 1.0)
 }
 
 /// Where someone was taken from, if it is next to tribe `t`.
@@ -1452,7 +1462,7 @@ pub(crate) fn revolt_chance(world: &World, t: usize) -> Option<(f32, Vec<SimId>)
     let guarded = adults.iter().any(|&id| warbands::war_party(world, id).is_some());
     let weak = 1.0 + if led { 0.0 } else { 0.5 } + if guarded { 0.0 } else { 0.3 };
     let mined = bound.iter().filter(|&&id| mining::sent_down(world, world.sim(id))).count() as f32 / bound.len() as f32;
-    let chance = REVOLT_RATE * (0.4 + 1.6 * harsh) * (1.0 + 3.0 * hunger) * share.min(3.0) * weak * (1.0 + REVOLT_MINED * mined) * nobility::quiet(world, &world.tribes[t]);
+    let chance = REVOLT_RATE * crate::unfree::rises(world) * (0.4 + 1.6 * harsh) * (1.0 + 3.0 * hunger) * share.min(3.0) * weak * (1.0 + REVOLT_MINED * mined) * nobility::quiet(world, &world.tribes[t]);
     Some((chance.clamp(0.0, 1.0), bound))
 }
 
@@ -1757,6 +1767,7 @@ pub fn upkeep(world: &mut World) {
     if !world.cfg.bondage {
         return;
     }
+    crate::unfree::month(world);
     if !world.bound.is_empty() {
         settle_books(world);
     }

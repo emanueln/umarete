@@ -19,6 +19,9 @@
 //! them die of sickness and old age; they have more time for other things; and
 //! whoever keeps many is thought the more of.
 //!
+//! It takes a lasting house to keep anyone in, and a surplus that keeps to hire
+//! (see `settled`).
+//!
 //! Rolls are on `World::servants_rng`. `--no-domestic-staff` turns it all off.
 
 use std::collections::BTreeMap;
@@ -33,6 +36,7 @@ use crate::homes::{self, Make};
 use crate::marriage;
 use crate::maths::pick;
 use crate::nobility;
+use crate::settled;
 use crate::sim::{SimId, ages};
 use crate::social;
 use crate::statecraft::{self, Regime};
@@ -189,7 +193,7 @@ fn stands_high(world: &World, id: SimId) -> bool {
 
 fn keeps_staff(world: &World, id: SimId) -> bool {
     let means = means(world, id);
-    means >= RICH || means >= 0.5 * RICH && stands_high(world, id)
+    (means >= RICH || means >= 0.5 * RICH && stands_high(world, id)) && settled::house(world, id)
 }
 
 /// How many more than others someone can hold, by how they stand and what they have.
@@ -469,6 +473,8 @@ fn would_serve(world: &World, master: SimId, id: SimId) -> bool {
 fn hire(world: &mut World, master: SimId) {
     let serving = world.servants.staff.values().filter(|x| x.master == master && !x.owned).count();
     let spare = world.sim(master).store + world.sim(master).grain + guilds::purse(world, master) - KEEPS;
+    // Where keeping one takes a surplus that keeps, only that counts towards it.
+    let spare = if settled::on(world) { spare.min(settled::kept(world, master) - KEEPS) } else { spare };
     if spare < AHEAD * WAGE * (serving + 1) as f32 || !world.servants_rng.gen_bool(HIRES) {
         return;
     }
@@ -662,6 +668,7 @@ mod tests {
     use crate::culture;
     use crate::genes::Trait;
     use crate::sim::Sex;
+    use crate::urban::Tier;
     use crate::world::Config;
 
     /// One tribe of fed, single, unrelated men of 24 with nothing, who hold with no rank.
@@ -751,6 +758,22 @@ mod tests {
         assert!(w.servants.staff.contains_key(&id));
         pay(&mut w, m[0], id);
         assert!(!w.servants.staff.contains_key(&id) && w.sim(id).patron.is_none() && w.stats.servants.walked_out == 1);
+    }
+
+    #[test]
+    fn under_a_tent_nobody_keeps_servants_nor_on_food_that_rots() {
+        let hires = |village: bool, grain: f32, store: f32| {
+            let (mut w, m) = world(6);
+            (w.cfg.settled_trades, w.cfg.urbanisation, w.cfg.camps, w.cfg.homes) = (true, true, true, true);
+            w.land.tier[0] = if village { Tier::Village } else { Tier::Camp };
+            (w.sim_mut(m[0]).grain, w.sim_mut(m[0]).store, w.sim_mut(m[0]).roof) = (grain, store, 0.5);
+            own(&mut w, m[0], &m[1..5]);
+            (0..100).for_each(|_| month(&mut w));
+            (w.stats.servants.hired > 0, w.stats.servants.taken_indoors > 0, m[1..5].iter().all(|&x| w.sim(x).bond.is_some()))
+        };
+        assert_eq!(hires(true, 40.0, 0.0), (true, true, true));
+        assert_eq!(hires(false, 40.0, 0.0), (false, false, true), "a hut that will be left behind");
+        assert_eq!(hires(true, 0.0, 12.0), (false, true, true), "most of it will be gone within the year");
     }
 
     #[test]

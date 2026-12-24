@@ -4,6 +4,7 @@ mod interrupt;
 mod progress;
 
 use clap::{Parser, ValueEnum};
+use umarete::eras::Era;
 use umarete::politics::{ElectionMethod, Policy};
 use rayon::prelude::*;
 use std::fs::File;
@@ -12,7 +13,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 use progress::Progress;
 use umarete::world::{self, Config, World};
-use umarete::{chronicle, report};
+use umarete::{arrivals, chronicle, report};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum ElectionArg {
@@ -41,9 +42,10 @@ struct Cli {
     /// different corners of the land (1 starts on the best parcel instead).
     #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u32).range(1..=world::MAX_FOUNDING_TRIBES as i64))]
     tribes: u32,
-    /// Number of founding sims in each founding tribe.
-    #[arg(long, default_value_t = 20)]
-    population: u32,
+    /// Number of founding sims in each founding tribe: 20, or more from the Copper
+    /// Age on (see --start-age).
+    #[arg(long)]
+    population: Option<u32>,
     /// Years to simulate.
     #[arg(long, default_value_t = 100)]
     years: u32,
@@ -82,6 +84,10 @@ struct Cli {
     /// Founding tribes that arrive with herds to live off, after those that farm.
     #[arg(long, value_name = "N", default_value_t = 0)]
     pastoral_tribes: u32,
+    /// The age that founding tribes with fields or herds arrive from, knowing all that
+    /// came before it. If --farming-tribes doesn't say how many farm, all without herds do.
+    #[arg(long, value_enum, value_name = "AGE", default_value = "stone")]
+    start_age: Era,
     /// Nobody tames animals or keeps herds.
     #[arg(long)]
     no_husbandry: bool,
@@ -326,10 +332,41 @@ struct Cli {
     /// Keep the old network stores even if household stores were asked for.
     #[arg(long)]
     no_household_stores: bool,
+    /// Foragers hire servants, form guilds and gather gangs as readily as townspeople
+    #[arg(long)]
+    no_settled_trades: bool,
+    /// Leave every descendant of a noble house noble, and houses without land of their own
+    #[arg(long)]
+    no_great_houses: bool,
+    /// A king has no more to rule with than a chief, and even most of a people would sooner leave than turn a ruler out
+    #[arg(long)]
+    no_crowns: bool,
+    /// Farmers' wives have ten children each, and hardly anyone lives past sixty.
+    #[arg(long)]
+    no_lifetimes: bool,
+    /// The married aren't held for debts, those who are soon work them off, and raiders bring
+    /// home a few captives at most.
+    #[arg(long)]
+    no_unfree: bool,
+    /// Everybody works land of their own: nobody pays a lord a share of the harvest.
+    #[arg(long)]
+    no_tenants: bool,
+    /// A noble name costs nothing to keep up, and commoners govern as often as nobles.
+    #[arg(long)]
+    no_gentry: bool,
+    /// Nobles needn't have anybody work for them, and rulers give them no dues.
+    #[arg(long)]
+    no_manors: bool,
+    /// Farmers go to war at any time of year, and nobody misses them.
+    #[arg(long)]
+    no_levies: bool,
     /// Peoples are ruled by chiefs, however many they are: no kings, councils, merchant
     /// republics or temples, no governors, royal marriages, hostages or leagues.
     #[arg(long)]
     no_statecraft: bool,
+    /// No seats of power, provinces or reckoning of what it costs to leave.
+    #[arg(long)]
+    no_realms: bool,
     /// Nobody cheats a buyer, and nobody keeps count of who is honest: no names, boycotts
     /// or written complaints.
     #[arg(long)]
@@ -465,7 +502,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         capacity: cli.capacity,
         grid: cli.grid.unwrap_or(if cli.no_terrain { 12 } else { 18 }),
         founding_tribes: cli.tribes,
-        starting_population: cli.population,
+        starting_population: cli.population.unwrap_or(arrivals::PEOPLE[cli.start_age as usize]),
         years: cli.years,
         election,
         forced_policy: cli.policy,
@@ -474,8 +511,9 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         mutation_rate: cli.mutation_rate,
         spoilage: cli.spoilage,
         farming: !cli.no_farming,
-        farming_tribes: if cli.no_farming { 0 } else { cli.farming_tribes.min(cli.tribes) },
+        farming_tribes: if cli.no_farming { 0 } else { arrivals::farmers(cli.start_age, cli.farming_tribes, cli.pastoral_tribes.min(cli.tribes), cli.tribes) },
         pastoral_tribes: cli.pastoral_tribes.min(cli.tribes),
+        start_era: cli.start_age,
         depletion: !cli.no_depletion,
         camps: !cli.no_camps,
         restraint: !cli.no_restraint,
@@ -558,6 +596,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         belonging: !cli.no_belonging,
         levant: !cli.no_levant,
         statecraft: !cli.no_statecraft,
+        realms: !cli.no_realms,
         reputation: !cli.no_reputation,
         estates: !cli.no_estates,
         coin_first: !cli.no_coin_first,
@@ -570,6 +609,15 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         foreign_priests: !cli.no_foreign_priests,
         pantheons: !cli.no_pantheons,
         household_stores: cli.household_stores && !cli.no_household_stores,
+        settled_trades: !cli.no_settled_trades,
+        great_houses: !cli.no_great_houses,
+        crowns: !cli.no_crowns,
+        lifetimes: !cli.no_lifetimes,
+        unfree: !cli.no_unfree,
+        tenants: !cli.no_tenants,
+        gentry: !cli.no_gentry,
+        manors: !cli.no_manors,
+        levies: !cli.no_levies,
         interest_rates: !cli.no_interest_rates,
         speculation: !cli.no_speculation,
         price_fixing: !cli.no_price_fixing,
@@ -717,6 +765,7 @@ mod tests {
         assert_eq!(tribes(&["--farming-tribes", "2"]), 2);
         assert_eq!(tribes(&["--farming-tribes", "4", "--tribes", "2"]), 2);
         assert_eq!(tribes(&["--farming-tribes", "4", "--no-farming"]), 0);
+        assert_eq!(tribes(&["--start-age", "bronze", "--pastoral-tribes", "1"]), 3);
     }
 
     #[test]
@@ -810,17 +859,17 @@ mod tests {
     fn bodies_and_minds_can_be_switched_off() {
         let on = |args: &[&str]| {
             let c = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
-            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming, c.nomads, c.cloth, c.ships, c.distinct, c.civic, c.letters, c.arms, c.sieges, c.piracy, c.companies, c.statecraft, c.reputation, c.density, c.estates, c.coin_first, c.dear_coin, c.real_prices, c.interest_rates, c.speculation, c.price_fixing, c.luxuries, c.domestic_staff, c.patronage, c.risk_capital, c.offmap, c.public_works, c.belonging, c.levant, c.free_prices, c.many_gods, c.emergent_money, c.own_metal, c.foreign_priests, c.pantheons, c.household_stores]
+            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming, c.nomads, c.cloth, c.ships, c.distinct, c.civic, c.letters, c.arms, c.sieges, c.piracy, c.companies, c.statecraft, c.reputation, c.density, c.estates, c.coin_first, c.dear_coin, c.real_prices, c.interest_rates, c.speculation, c.price_fixing, c.luxuries, c.domestic_staff, c.patronage, c.risk_capital, c.offmap, c.public_works, c.belonging, c.levant, c.free_prices, c.many_gods, c.emergent_money, c.own_metal, c.foreign_priests, c.pantheons, c.settled_trades, c.realms, c.great_houses, c.crowns, c.lifetimes, c.unfree, c.tenants, c.gentry, c.levies, c.manors, c.household_stores]
         };
-        let mut defaults = [true; 49];
-        defaults[48] = false;
+        let mut defaults = [true; 59];
+        defaults[58] = false;
         assert_eq!(on(&[]), defaults);
-        assert_eq!(on(&["--household-stores"]), [true; 49]);
+        assert_eq!(on(&["--household-stores"]), [true; 59]);
         assert_eq!(on(&["--no-household-stores"]), defaults);
-        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming", "--no-nomads", "--no-cloth", "--no-ships", "--no-distinct", "--no-civic", "--no-letters", "--no-arms", "--no-sieges", "--no-piracy", "--no-companies", "--no-statecraft", "--no-reputation", "--no-density", "--no-estates", "--no-coin-first", "--no-dear-coin", "--no-real-prices", "--no-interest-rates", "--no-speculation", "--no-price-fixing", "--no-luxuries", "--no-domestic-staff", "--no-patronage", "--no-risk-capital", "--no-offmap", "--no-public-works", "--no-belonging", "--no-levant", "--no-free-prices", "--no-many-gods", "--no-emergent-money", "--no-own-metal", "--no-foreign-priests", "--no-pantheons", "--no-household-stores"].into_iter().enumerate() {
+        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming", "--no-nomads", "--no-cloth", "--no-ships", "--no-distinct", "--no-civic", "--no-letters", "--no-arms", "--no-sieges", "--no-piracy", "--no-companies", "--no-statecraft", "--no-reputation", "--no-density", "--no-estates", "--no-coin-first", "--no-dear-coin", "--no-real-prices", "--no-interest-rates", "--no-speculation", "--no-price-fixing", "--no-luxuries", "--no-domestic-staff", "--no-patronage", "--no-risk-capital", "--no-offmap", "--no-public-works", "--no-belonging", "--no-levant", "--no-free-prices", "--no-many-gods", "--no-emergent-money", "--no-own-metal", "--no-foreign-priests", "--no-pantheons", "--no-settled-trades", "--no-realms", "--no-great-houses", "--no-crowns", "--no-lifetimes", "--no-unfree", "--no-tenants", "--no-gentry", "--no-levies", "--no-manors", "--no-household-stores"].into_iter().enumerate() {
             assert_eq!(on(&["--household-stores", flag]), std::array::from_fn(|i| i != k), "{flag}");
         }
-        assert_eq!(on(&["--no-nutrition"]), [true, true, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, false]);
+        assert_eq!(on(&["--no-nutrition"]), std::array::from_fn(|i| i != 2 && i != 58));
     }
 
     #[test]

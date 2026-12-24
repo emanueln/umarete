@@ -150,6 +150,7 @@ const PATRON_PRESTIGE_CAP: usize = 6;
 
 pub fn politics_stage(world: &mut World) {
     specialists::update_chiefdom(world);
+    crate::crowns::risings(world);
     statecraft::tribe_month(world);
     let factions = Factions::build(world);
     world.tribe.cohesion = social::cohesion(world, &factions);
@@ -1173,7 +1174,7 @@ fn resolve_failed_challenge(world: &mut World, f: &Factions, boss: usize, challe
         world.stats.challenges_thrown_out += 1;
         let leaders: Vec<usize> = std::iter::once(challenger).chain(live.iter().map(|&(pos, _)| pos)).collect();
         let (leave, stay) = social::split_adult_counts(world, f, &leaders);
-        if leave >= MIN_SPLIT_ADULTS && stay >= MIN_SPLIT_ADULTS {
+        if leave >= MIN_SPLIT_ADULTS && stay >= MIN_SPLIT_ADULTS && crate::realms::would_leave(world, f, &leaders) {
             rebels_follow_challenger(world, &live, challenger_id);
             social::split(world, f, &leaders);
             world.stats.exile_tribes += 1;
@@ -1235,7 +1236,7 @@ fn faction_stage(world: &mut World, f: &Factions, networks: &[Network]) -> bool 
             leave >= MIN_SPLIT_ADULTS && stay >= MIN_SPLIT_ADULTS
         });
         if let Some(going) = together {
-            if world.rng.gen_bool(split_chance(world, pressure)) {
+            if world.rng.gen_bool(split_chance(world, pressure)) && crate::realms::would_leave(world, f, &going) {
                 for &i in &going[1..] {
                     social::change_patron(world, f.adults[i], Some(f.adults[r]));
                 }
@@ -1247,6 +1248,7 @@ fn faction_stage(world: &mut World, f: &Factions, networks: &[Network]) -> bool 
             && networks[r].size >= MIN_SPLIT_ADULTS
             && n - networks[r].size >= MIN_SPLIT_ADULTS
             && world.rng.gen_bool(split_chance(world, pressure))
+            && crate::realms::would_leave(world, f, &[r])
         {
             social::split(world, f, &[r]);
             return true;

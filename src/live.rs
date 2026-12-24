@@ -8,6 +8,8 @@
 //! (`chronicle::data`), and `--chronicle` writes that same page with a history in it
 //! and no world. `live.sh` builds the page.
 
+use crate::arrivals;
+use crate::eras::{ERAS, Era};
 use crate::levant;
 use crate::market;
 use crate::coin;
@@ -208,9 +210,15 @@ fn tribe(world: &World, t: &Tribe) -> String {
     }
     // What it pays in, and who has most to pay with.
     cult += &crate::money::shown(world, t);
+    if world.cfg.realms {
+        let provinces = list(&t.realm.provinces, |p| {
+            format!("[{},{},{},{:.3},{}]", p.old, text(&p.name), or_null(p.governor), p.grievance, list(&p.cells, |c| c.to_string()))
+        });
+        cult += &format!("\"seat\":{},\"provinces\":{provinces},", or_null(t.realm.seat));
+    }
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines}{staff},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"faith\":{},{cult}\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"scrolls\":{},\"peace\":{},\"counted\":{},\"war\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1}{}{},{}\"resources\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines}{staff},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"faith\":{},{cult}\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"scrolls\":{},\"peace\":{},\"counted\":{},\"war\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1}{}{},{}\"work\":{},\"resources\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -285,6 +293,8 @@ fn tribe(world: &World, t: &Tribe) -> String {
         // Voyages, raids and hunts that people staked coin on lately (see `ventures`).
         ventures::shown(world, t.id),
         fine_things(world, t, &people),
+        // Heads by work and standing (see `demography`).
+        crate::demography::shown(world, t),
         // Ore and salt put by, by the tribe or by its people, as `[copper, tin, iron, silver, salt]`.
         list(crate::mining::stock(world, t).iter().filter(|_| world.cfg.mining), |r| format!("{r:.1}"))
     )
@@ -327,8 +337,15 @@ fn noble_houses(world: &World) -> String {
     list(shown_houses(world), |h| {
         let head = world.sim(h.head);
         let cell = if head.camp < world.land.len() { head.camp.to_string() } else { "-1".into() };
+        // The parcels it holds of the ruler, what it has against them, and whether it is their own.
+        let land = if crate::peerage::on(world) {
+            let rules = world.tribes.iter().any(|t| t.chief.is_some_and(|c| h.members.contains(&c)));
+            format!(",{},{:.2},{rules}", list(&h.lands, |c| c.to_string()), h.slight)
+        } else {
+            String::new()
+        };
         format!(
-            "[{},{},{},{},{},{},{},{},{cell}]",
+            "[{},{},{},{},{},{},{},{},{cell}{land}]",
             h.id,
             text(&h.name),
             h.tribe,
@@ -751,8 +768,27 @@ pub extern "C" fn live_start_with(low: u32, high: u32, farming: u32) {
 /// The same, with `herding` more of them arriving with herds, after those that farm.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_start_as(low: u32, high: u32, farming: u32, herding: u32) {
+    live_start_in(low, high, farming, herding, 1, 1.0, 0, 0);
+}
+
+/// The lands the page offers, small, usual and large, as `(parcels a side, km across, capacity,
+/// founding tribes)`: all with parcels of the usual size and as much on each.
+const SIZES: [(usize, f32, f32, u32); 3] = [(12, 64.0, 300.0, 2), (18, 96.0, 675.0, 4), (24, 128.0, 1200.0, 4)];
+
+/// The same again, on a land of one of the `SIZES`, with things worked out `pace` times as soon
+/// and, if `apocalyptic` isn't 0, far worse disasters. `farming` and `herding` are how many
+/// of every four founding tribes arrive so, and `age` the one they come from, where 0 is stone.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_start_in(low: u32, high: u32, farming: u32, herding: u32, size: u32, pace: f64, apocalyptic: u32, age: u32) {
     let seed = (high as u64) << 32 | low as u64;
-    let cfg = Config { farming_tribes: farming, pastoral_tribes: herding, ..Config::default() };
+    let (grid, across_km, capacity, founding_tribes) = SIZES[size.min(2) as usize];
+    let of_four = |n: u32| n.min(4) * founding_tribes / 4;
+    let tech_pace = if pace.is_finite() && pace > 0.0 { pace } else { 1.0 };
+    let start_era = Era::ALL[(age as usize).min(ERAS - 1)];
+    let pastoral_tribes = of_four(herding);
+    let farming_tribes = arrivals::farmers(start_era, of_four(farming), pastoral_tribes, founding_tribes);
+    let starting_population = arrivals::PEOPLE[start_era as usize];
+    let cfg = Config { grid, across_km, capacity, founding_tribes, starting_population, farming_tribes, pastoral_tribes, start_era, tech_pace, apocalyptic: apocalyptic != 0, ..Config::default() };
     WORLD.with(|w| *w.borrow_mut() = Some(World::new(cfg, seed)));
 }
 
@@ -967,7 +1003,8 @@ mod tests {
 
     #[test]
     fn gangs_are_shown_with_their_people_and_those_who_pay() {
-        let mut w = World::new(Config { years: 80, ..Config::default() }, 7);
+        // Foragers gather no gangs where the trades have to be settled ones.
+        let mut w = World::new(Config { years: 80, settled_trades: false, ..Config::default() }, 7);
         let (mut shown, mut paid, mut jobs) = (0, 0, 0);
         for _ in 0..960 {
             w.step();
@@ -1097,7 +1134,7 @@ mod tests {
     #[test]
     fn a_view_tells_of_horses_and_nobility_only_when_enabled() {
         for enabled in [true, false] {
-            let mut w = World::new(Config { horses: enabled, hierarchy: enabled, ..Config::default() }, 3);
+            let mut w = World::new(Config { horses: enabled, hierarchy: enabled, great_houses: false, ..Config::default() }, 3);
             let ids = w.tribes[0].members.clone();
             let id = w.tribes[0].id;
             let head = *ids.iter().find(|&&i| w.sim(i).is_adult()).unwrap();
@@ -1121,6 +1158,8 @@ mod tests {
                 chariots: 3,
                 chiefs: 2,
                 peak: 1,
+                lands: Vec::new(),
+                slight: 0.0,
             });
             let (v, shown) = (view(&w, 0, 0), tribe(&w, &w.tribes[0]));
             let knows = shown.contains("\"horsemanship\"") && shown.contains("\"chariotry\"");
@@ -1297,7 +1336,7 @@ mod tests {
 
     #[test]
     fn battles_are_told_with_where_they_were() {
-        let mut w = World::new(Config { years: 80, ..Config::default() }, 7);
+        let mut w = World::new(Config { years: 80, lifetimes: false, manors: false, ..Config::default() }, 7);
         w.run();
         let battles: Vec<_> = w.chronicle.iter().filter_map(|e| e.battle.map(|b| (e.tribe, b))).collect();
         assert!(!battles.is_empty());
@@ -1334,6 +1373,26 @@ mod tests {
             });
             assert!(herds >= herding && (herding > 0 || herds == 0), "{herds} with herds of {herding}");
             assert_eq!(plots, farming > 0);
+        }
+    }
+
+    #[test]
+    fn a_world_can_be_started_small_large_quick_and_apocalyptic() {
+        let started = || WORLD.with(|w| {
+            let w = w.borrow();
+            let w = w.as_ref().unwrap();
+            (w.fingerprint(), w.land.parcel_meters, w.land.len(), w.tribes.len(), w.cfg.farming_tribes, w.cfg.pastoral_tribes, w.cfg.tech_pace, w.cfg.apocalyptic)
+        });
+        live_start_as(7, 0, 2, 2);
+        let as_ever = started();
+        live_start_in(7, 0, 2, 2, 1, 1.0, 0, 0);
+        assert_eq!(started(), as_ever);
+        assert_eq!(as_ever.0, World::new(Config { farming_tribes: 2, pastoral_tribes: 2, ..Config::default() }, 7).fingerprint());
+        for (size, parcels, peoples) in [(0, 144, 2), (2, 576, 4)] {
+            live_start_in(7, 0, 4, 0, size, 4.0, 1, 0);
+            let (_, meters, len, tribes, farming, herding, pace, apocalyptic) = started();
+            assert!((meters - as_ever.1).abs() < 1.0, "parcels of {meters} m");
+            assert_eq!((len, tribes, farming, herding, pace, apocalyptic), (parcels, peoples, peoples as u32, 0, 4.0, true));
         }
     }
 

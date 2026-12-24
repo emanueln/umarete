@@ -259,7 +259,7 @@ fn grown(world: &World) -> usize {
 
 /// Heads of the noble houses of the active tribe.
 fn nobles(world: &World) -> Vec<SimId> {
-    let ours = |h: &&nobility::NobleHouse| h.ended.is_none() && h.tribe == world.tribe.id && h.members.len() > 1 && free(world, h.head);
+    let ours = |h: &&nobility::NobleHouse| h.ended.is_none() && h.tribe == world.tribe.id && h.members.len() > 1 && crate::peerage::has_a_say(world, h) && free(world, h.head);
     world.noble_houses.iter().filter(ours).map(|h| h.head).collect()
 }
 
@@ -291,7 +291,7 @@ pub(crate) fn leanings(world: &World) -> [f32; 6] {
     let chief = t.chief.filter(|&c| world.sim(c).alive);
     let (nobles, houses, priests, camps) = (nobles(world).len(), houses(world).len(), priests(world).len(), elders(world).len());
     let line = t.state.line.min(3) as f32;
-    let kingship = 0.2 + 0.45 * rank + 0.12 * line - 0.04 * few(nobles, 3) + custom(ElectionMethod::Hereditary);
+    let kingship = 0.2 + 0.45 * rank + 0.12 * line - 0.04 * few(nobles, 3) + custom(ElectionMethod::Hereditary) + crate::peerage::one_hand(world) + crate::crowns::need(world, grown(world));
     let council = if nobles < 2 { 0.0 } else { 0.1 + 0.45 * rank + 0.09 * few(nobles, 4) - 0.05 * line + custom(ElectionMethod::Elder) + publicworks::meet(world, t.id) };
     let rich = chief.is_some_and(|c| guilds::patrician(world, c));
     let merchants = if houses == 0 { 0.0 } else { 0.52 + 0.13 * few(houses, 3) + if rich { 0.25 } else { 0.0 } - 0.15 * rank + publicworks::meet(world, t.id) };
@@ -636,12 +636,12 @@ pub(crate) fn war(world: &World, a: usize, b: usize) -> f64 {
 
 /// Camps of the active tribe that are far enough from the ruler's to need someone there.
 fn provinces(world: &World, chief: SimId) -> Vec<(usize, Vec<SimId>)> {
-    let seat = world.sim(chief).camp;
+    let seat = world.tribe.realm.seat.unwrap_or(world.sim(chief).camp);
     if seat == NO_CAMP || !world.cfg.camps {
         return Vec::new();
     }
     let big = |m: &[SimId]| m.iter().filter(|&&id| world.sim(id).is_adult()).count() >= PROVINCE;
-    camp::camps(world).into_iter().filter(|(c, m)| *c != NO_CAMP && *c != seat && big(m) && camp::distance(world, seat, *c) >= FAR).collect()
+    camp::camps(world).into_iter().filter(|(c, m)| *c != NO_CAMP && *c != seat && big(m) && camp::distance(world, seat, *c) >= FAR && !world.tribe.realm.provinces.iter().any(|p| p.cells.contains(c))).collect()
 }
 
 /// The governor of the camp someone of the active tribe lives in.
@@ -678,6 +678,7 @@ fn govern(world: &mut World) {
             }
             continue;
         };
+        crate::peerage::grant(world, chief, g, 1);
         collect(world, chief, g.who, &there);
         goes_their_own_way(world, chief, g, &there);
     }
@@ -685,17 +686,18 @@ fn govern(world: &mut World) {
 
 /// The ruler puts someone in charge of a camp: kin and the loyal first, and best of all someone who lives there.
 fn appoint(world: &mut World, chief: SimId, cell: usize, there: &[SimId]) {
+    let heir = crate::peerage::heir(world, chief, &[cell]);
     let taken = |id: SimId| world.tribe.state.governors.iter().any(|g| g.who == id);
     let c = world.sim(chief);
     let fits = |id: SimId| {
         let s = world.sim(id);
         let kin = if social::close_kin(s, c) { 0.6 } else { 0.0 };
         let near = if there.contains(&id) { 0.5 } else { 0.0 };
-        kin + near + s.t(Trait::Loyalty) / 100.0 + 0.3 * s.t(Trait::Intelligence) / 100.0 + 0.3 * s.rank
+        kin + near + s.t(Trait::Loyalty) / 100.0 + 0.3 * s.t(Trait::Intelligence) / 100.0 + 0.3 * s.rank + crate::gentry::fit(world, id)
     };
     let mut pool: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| id != chief && free(world, id) && !taken(id) && world.sim(id).carrying.is_none()).collect();
     pool.retain(|&id| there.contains(&id) || world.sim(id).camp == c.camp && social::close_kin(world.sim(id), c));
-    let Some(who) = pool.into_iter().max_by(|&a, &b| fits(a).total_cmp(&fits(b)).then(b.cmp(&a))) else { return };
+    let Some(who) = heir.or_else(|| pool.into_iter().max_by(|&a, &b| fits(a).total_cmp(&fits(b)).then(b.cmp(&a)))) else { return };
     let sent = !there.contains(&who);
     if sent {
         // With their family.
@@ -742,10 +744,11 @@ fn goes_their_own_way(world: &mut World, chief: SimId, g: Governor, there: &[Sim
         return;
     }
     let strength = |world: &World, camp: &[SimId]| camp.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult()).map(|s| s.combat_power(world)).sum::<f32>();
-    let seat = world.sim(chief).camp;
+    let seat = world.tribe.realm.seat.unwrap_or(world.sim(chief).camp);
     let home: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| world.sim(id).is_born() && world.sim(id).camp == seat).collect();
     let (s, c) = (world.sim(g.who), world.sim(chief));
     let drive = ((s.t(Trait::Ambition) - 50.0) / 50.0).max(0.0) as f64 * (1.0 - s.t(Trait::Loyalty) as f64 / 100.0) * (1.0 + s.grievance as f64);
+    let drive = crate::peerage::resentment(world, g.who, drive);
     let odds = (strength(world, there) / strength(world, &home).max(1.0)).min(1.5) as f64;
     let kin = if social::close_kin(s, c) { KIN } else { 1.0 };
     if !world.statecraft_rng.gen_bool((REVOLT * drive * odds * kin).clamp(0.0, 1.0)) {
@@ -757,6 +760,7 @@ fn goes_their_own_way(world: &mut World, chief: SimId, g: Governor, there: &[Sim
     let id = world.tribe.id;
     let text = format!("{}, who had governed a camp of the {} for {}, sent the collectors of {} home and took no more orders", person(g.who), people(id), years(world.month - g.since), person(chief));
     world.chronicle(ChronicleKind::Leadership, 3, id, text);
+    crate::peerage::rise_with(world, g.who);
 }
 
 fn years(months: u32) -> String {

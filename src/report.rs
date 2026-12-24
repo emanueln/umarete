@@ -134,6 +134,7 @@ pub fn print_run(world: &World) {
     print_piracy(std::slice::from_ref(world));
     print_companies(std::slice::from_ref(world));
     print_statecraft(std::slice::from_ref(world));
+    crate::realms::report(std::slice::from_ref(world));
     print_reputation(std::slice::from_ref(world));
     print_purses(std::slice::from_ref(world));
     print_wares(std::slice::from_ref(world));
@@ -694,6 +695,7 @@ pub fn print_run(world: &World) {
             println!("{:<13} {}", t.name, hideout_line(world, t, h));
         }
     }
+    crate::demography::print(world);
 }
 
 /// Where the living camp, by the ground there, and how thick they are on it. The
@@ -2571,6 +2573,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_piracy(worlds);
     print_companies(worlds);
     print_statecraft(worlds);
+    crate::realms::report(worlds);
     print_reputation(worlds);
     print_purses(worlds);
     print_wares(worlds);
@@ -2899,6 +2902,27 @@ fn print_crime(world: &World) {
     }
     if world.cfg.hierarchy && world.cfg.specialists {
         println!("{}", nobility_line(world));
+        if crate::peerage::on(world) {
+            println!("{}", crate::peerage::line(world));
+        }
+        if crate::crowns::on(world) {
+            println!("{}", crate::crowns::line(world));
+        }
+        if crate::tenants::on(world) {
+            println!("{}", crate::tenants::line(world));
+        }
+        if world.cfg.unfree && world.cfg.bondage {
+            println!("Owned for debt: {} who could never have paid it off", s.owned_for_debt);
+        }
+        if crate::gentry::on(world) {
+            println!("Noble names: {} who ruled or governed came to be held for noble, and {} had nothing left to live like one", s.nobility.raised, s.nobility.poor);
+        }
+        if crate::manors::on(world) {
+            println!("{}", crate::manors::line(world));
+        }
+        if crate::levies::on(world) {
+            println!("{}", crate::levies::line(world));
+        }
     }
     if world.cfg.urbanisation {
         let u = &s.urban;
@@ -3333,6 +3357,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if ranked {
         write!(out, ",noble_houses,nobles,mean_hierarchy,egalitarian_tribes,aristocratic_tribes")?;
     }
+    let landed = worlds.iter().any(crate::peerage::on);
+    if landed {
+        write!(out, ",noble_lands")?;
+    }
     let steeled = worlds.iter().any(|w| w.cfg.steel);
     if steeled {
         write!(out, ",copper_forged,bronze_forged,iron_forged,steel_forged,copper_held,bronze_held,iron_held,steel_held,armed")?;
@@ -3496,9 +3524,17 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if households {
         write!(out, "{}", crate::household::CSV_HEAD)?;
     }
+    let realms = worlds.iter().any(|w| w.cfg.realms);
+    if realms {
+        write!(out, ",largest_realm_land,largest_realm_people,pieces_per_realm,provinces,province_revolts")?;
+    }
     let owned = worlds.iter().any(crate::ores::on);
     if owned {
         write!(out, "{}", crate::ores::CSV_HEAD)?;
+    }
+    let ranks = worlds.iter().any(crate::demography::on);
+    if ranks {
+        write!(out, "{}", crate::demography::CSV_HEAD)?;
     }
     writeln!(out)?;
     for w in worlds {
@@ -3587,6 +3623,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if ranked {
                 write!(out, ",{},{},{:.3},{},{}", y.noble_houses, y.nobles, y.mean_hierarchy, y.egalitarian_tribes, y.aristocratic_tribes)?;
+            }
+            if landed {
+                write!(out, ",{}", y.noble_lands)?;
             }
             if steeled {
                 for n in y.metal_forged.iter().chain(&y.metal_held) {
@@ -3720,8 +3759,15 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if households {
                 write!(out, "{}", y.household.csv())?;
             }
+            if realms {
+                let r = &y.realms;
+                write!(out, ",{:.5},{:.5},{:.3},{},{}", r.land, r.people, r.pieces, r.provinces, r.revolts)?;
+            }
             if owned {
                 write!(out, "{}", y.ores.csv())?;
+            }
+            if ranks {
+                write!(out, "{}", y.demography.csv())?;
             }
             writeln!(out)?;
         }
