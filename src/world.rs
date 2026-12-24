@@ -77,6 +77,7 @@ const REPUTATION_STREAM: u64 = 0x5eed_9e90;
 const SPECULATION_STREAM: u64 = 0x5eed_59ec;
 const FEUD_STREAM: u64 = 0x5eed_fe0d;
 const INTEREST_STREAM: u64 = 0x5eed_0542;
+const REALMS_STREAM: u64 = 0x5eed_cea7;
 const STATECRAFT_STREAM: u64 = 0x5eed_57a7;
 const COMPANIES_STREAM: u64 = 0x5eed_c09a;
 const PIRACY_STREAM: u64 = 0x5eed_9a1e;
@@ -371,6 +372,8 @@ pub struct Config {
     /// Whether big peoples come to be ruled by kings, councils, merchants, priests or leagues of
     /// camps, with governors, royal marriages, hostages and leagues of peoples (see `statecraft`).
     pub statecraft: bool,
+    /// Chiefs rule from a seat. Distant provinces can go their own way (see `realms`).
+    pub realms: bool,
     /// Whether sellers have a name for sound or bad wares, which travels, and whether they
     /// can cheat at all (see `reputation`).
     pub reputation: bool,
@@ -522,6 +525,7 @@ pub struct Tribe {
     pub afloat_until: u32,
     /// How it is ruled (see `statecraft`).
     pub state: statecraft::State,
+    pub realm: crate::realms::Realm,
     /// How long it has kept records, and when it was last counted (see `letters`).
     pub annals: letters::Annals,
     /// What it has been through under each way of sharing food (see `lessons`).
@@ -649,6 +653,7 @@ impl Config {
             piracy: false,
             companies: false,
             statecraft: false,
+            realms: false,
             reputation: false,
             estates: false,
             coin_first: false,
@@ -688,7 +693,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, realms: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, ..self }
     }
 }
 
@@ -795,6 +800,7 @@ impl Default for Config {
             piracy: true,
             companies: true,
             statecraft: true,
+            realms: true,
             reputation: true,
             estates: true,
             coin_first: true,
@@ -867,6 +873,7 @@ impl Tribe {
             arsenal: arms::Arsenal::default(),
             afloat_until: 0,
             state: Default::default(),
+            realm: Default::default(),
             annals: letters::Annals::default(),
             lessons: lessons::Lessons::default(),
             memory: 0.0,
@@ -1212,6 +1219,7 @@ pub struct YearSnapshot {
     pub missions: missions::Year,
     /// What gods there are, and who knows which (see `roles`).
     pub roles: crate::roles::Year,
+    pub realms: crate::realms::Year,
     /// Baths, arenas, forums and temples (see `publicworks`).
     pub public_works: publicworks::Year,
     pub price_decrees: u32,
@@ -1473,6 +1481,7 @@ pub struct Stats {
     pub pricefix: pricefix::Tally,
     pub luxury: luxury::Tally,
     pub statecraft: statecraft::Tally,
+    pub realms: crate::realms::Tally,
     pub companies: companies::Tally,
     pub piracy: piracy::Tally,
     pub sieges: sieges::Tally,
@@ -1945,6 +1954,7 @@ pub struct World {
     pub interest_rng: ChaCha8Rng,
     /// Who rules how, and who swears what to whom (see `statecraft`).
     pub statecraft_rng: ChaCha8Rng,
+    pub realms_rng: ChaCha8Rng,
     /// Who takes a company into their pay, and what it does without (see `companies`).
     pub companies_rng: ChaCha8Rng,
     /// Who meets pirates, and which people takes to the sea (see `piracy`).
@@ -2206,6 +2216,7 @@ impl World {
             servants: Default::default(),
             feud_rng: ChaCha8Rng::seed_from_u64(seed ^ FEUD_STREAM),
             interest_rng: ChaCha8Rng::seed_from_u64(seed ^ INTEREST_STREAM),
+            realms_rng: ChaCha8Rng::seed_from_u64(seed ^ REALMS_STREAM),
             statecraft_rng: ChaCha8Rng::seed_from_u64(seed ^ STATECRAFT_STREAM),
             companies_rng: ChaCha8Rng::seed_from_u64(seed ^ COMPANIES_STREAM),
             piracy_rng: ChaCha8Rng::seed_from_u64(seed ^ PIRACY_STREAM),
@@ -3091,6 +3102,7 @@ impl World {
         kidnap::month(self);
         slavers::month(self);
         disasters::month(self);
+        crate::realms::month(self);
         self.remove_extinct_tribes();
         // Once every tribe that parted this month has its place.
         nobility::dissent(self);
@@ -3167,24 +3179,30 @@ impl World {
             return;
         }
         self.record_branch(&tribe, Some(parent_id));
-        distinct::part(self, &mut tribe, parent_id);
+        if tribe.cells.is_empty() {
+            distinct::part(self, &mut tribe, parent_id);
+        }
         mining::share_out(self, parent, &mut tribe);
         ancestors::share(self, parent_id, tribe.id);
         let near: Vec<usize> = parent.map(|p| self.tribes[p].cells.clone()).unwrap_or_default();
         let outfit = parent.map_or(tech::outfit(self, &tribe), |p| tech::outfit(self, &self.tribes[p]));
-        let open = self.land.open_land_near(&near, wanted, outfit);
-        if open.len() == wanted {
-            self.stats.migrations += 1;
-        }
-        for &c in &open {
-            self.claim(&mut tribe, c);
-        }
         let mut holy = Vec::new();
+        if self.cfg.realms && let Some(p) = parent {
+            holy = crate::realms::allot(self, p, &mut tribe, wanted, outfit);
+        } else {
+            let open = self.land.open_land_near(&near, wanted, outfit);
+            if open.len() == wanted {
+                self.stats.migrations += 1;
+            }
+            for &c in &open {
+                self.claim(&mut tribe, c);
+            }
+        }
         if let Some(p) = parent {
             // Carve the rest from the parent's parcels nearest the new band (or
             // from its edge), always leaving the parent at least one. It parts
             // with what it holds sacred only when it has nothing else to give.
-            while tribe.cells.len() < wanted && self.tribes[p].cells.len() > 1 {
+            while !self.cfg.realms && tribe.cells.len() < wanted && self.tribes[p].cells.len() > 1 {
                 let parent_cells = &self.tribes[p].cells;
                 let sacred = |i: &usize| belief::holds(self, &self.tribes[p], parent_cells[*i]);
                 let mut choice: Vec<usize> = (0..parent_cells.len()).filter(|i| !sacred(i)).collect();
@@ -3731,6 +3749,7 @@ impl World {
             pantheon: pantheon::year(self),
             missions: missions::year(self),
             roles: crate::roles::year(self),
+            realms: crate::realms::year(self),
             public_works: publicworks::year(self),
             price_decrees: self.stats.pricefix.decrees,
             grain_held_back: self.stats.pricefix.held_back,

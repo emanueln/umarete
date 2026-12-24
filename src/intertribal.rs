@@ -231,6 +231,7 @@ fn war_customs(world: &World, a: usize, b: usize) -> Customs {
 }
 
 pub fn intertribal_stage(world: &mut World) {
+    crate::realms::seats(world);
     expand_and_shift(world);
     let mut order: Vec<usize> = (0..world.tribes.len()).collect();
     order.shuffle(&mut world.rng);
@@ -270,7 +271,7 @@ fn born_count(world: &World, t: usize) -> usize {
 }
 
 /// People per unit of capacity from which a tribe wants more land.
-fn crowded_at(tribe: &crate::world::Tribe) -> f32 {
+pub(crate) fn crowded_at(tribe: &crate::world::Tribe) -> f32 {
     CROWDED * (1.0 - SPARE_LAND * tribe.customs[culture::RESTRAINT])
 }
 
@@ -338,7 +339,12 @@ pub(crate) fn expand_and_shift(world: &mut World) {
         let outfit = tech::outfit(world, &world.tribes[t]);
         let mut frontier = world.land.open_frontier(&world.tribes[t].cells, outfit);
         ships::landings(world, t, outfit, &mut frontier);
-        if crowded && !frontier.is_empty() && world.rng.gen_bool(EXPAND_RATE) {
+        let expand = crowded && !frontier.is_empty() && world.rng.gen_bool(EXPAND_RATE);
+        let appeal = |c: usize| world.land.appeal(c, outfit) * crate::realms::hold(world, &world.tribes[t], c);
+        if world.cfg.realms && (crowded || world.month.is_multiple_of(12)) {
+            frontier.sort_by(|&a, &b| appeal(b).total_cmp(&appeal(a)));
+        }
+        if expand {
             note_claim(world, t, frontier[0]);
             let mut tribe = std::mem::replace(&mut world.tribes[t], crate::world::Tribe::new(u32::MAX, world.cfg.election));
             world.claim(&mut tribe, frontier[0]);
@@ -351,10 +357,11 @@ pub(crate) fn expand_and_shift(world: &mut World) {
             let cells = &world.tribes[t].cells;
             // People hang on to the ground their dead lie in, and never leave
             // their holy places.
-            let dear = |c: usize| land.appeal(c, outfit) * ancestors::dearness(ancestors::hold(world, &world.tribes[t], c));
+            let dear = |c: usize| appeal(c) * ancestors::dearness(ancestors::hold(world, &world.tribes[t], c));
             let worst = (0..cells.len()).filter(|&i| land.plots[cells[i]] == 0 && !belief::holds(world, &world.tribes[t], cells[i])).min_by(|&a, &b| dear(cells[a]).total_cmp(&dear(cells[b])));
             if let (Some(w), Some(&best)) = (worst, frontier.first())
-                && land.appeal(best, outfit) > dear(cells[w]) * 1.2
+                && appeal(best) > dear(cells[w]) * 1.2
+                && (!world.cfg.realms || crate::realms::can_shift(world, t, cells[w], best))
             {
                 note_claim(world, t, best);
                 let old = world.tribes[t].cells.swap_remove(w);
@@ -387,7 +394,7 @@ fn land_motive(world: &World, a: usize, b: usize) -> Option<(usize, f32)> {
         return here.max_by(|&x, &y| land.worth(x).total_cmp(&land.worth(y))).map(|c| (c, 1.0));
     }
     // Ground their own dead lie in is worth more to them than its yield.
-    let worth = |c: usize| land.worth(c) * ancestors::dearness(ancestors::claim(world, mine, c));
+    let worth = |c: usize| land.worth(c) * ancestors::dearness(ancestors::claim(world, mine, c)) * crate::realms::hold(world, mine, c);
     let boats = tech::has_boats(world, a);
     let borders = |c: usize| {
         land.neighbours(c).iter().any(|&n| land.owner[n] == mine.id) || boats && land.sea_links[c].iter().any(|&(n, _)| land.owner[n] == mine.id)
@@ -729,7 +736,13 @@ fn war_stage(world: &mut World, a: usize) {
         }
         // A war of conquest is fought by the whole band, like a fight for land.
         let band_odds = (attack_strength.max(own_band) + levy(world, Attack::Conquest, b)) / (guard * breached[i] * resisted_conquest).max(1.0);
-        if (i < near || adrift && i >= ashore) && is_chief && relation < 0.0 && band_odds >= CONQUEST_ODDS && world.sim(leader).t(Trait::Ambition) >= 60.0 {
+        let ambition = world.sim(leader).t(Trait::Ambition);
+        if world.cfg.realms && i < near && is_chief && relation <= 0.0 && band_odds > 1.0 {
+            let prospect = crate::realms::prize(world, &world.tribe, b);
+            let appetite = (ambition / 100.0).powi(2) * (0.35 + hostility + own_hunger);
+            let chance = CONQUEST_RATE * drive * (band_odds - 1.0).min(2.0) as f64;
+            options.push((i, Attack::Conquest, chance * will * (appetite * prospect) as f64));
+        } else if (i < near || adrift && i >= ashore) && is_chief && relation < 0.0 && band_odds >= CONQUEST_ODDS && ambition >= 60.0 {
             let conquest = CONQUEST_RATE * drive * (band_odds / CONQUEST_ODDS).min(2.0) as f64 * hostility as f64;
             options.push((i, Attack::Conquest, conquest * will));
         }
@@ -1007,6 +1020,7 @@ fn warlord_stage(world: &mut World) {
             }
             let will = will_to_attack(world.tribes[a].mean_kin_preference, related) * tribute::peace(world, id, their_id) * letters::peace(world, id, their_id) * belief::war_drive(world, a, b) * statecraft::war(world, a, b);
             let chance = WARLORD_RATE * (0.5 + ambition / 100.0) * (0.5 + world.warbands[band].cohesion) * (odds / WARLORD_ODDS).min(2.0) * (0.3 + (-relation).max(0.0));
+            let chance = chance * crate::realms::prize(world, &world.tribes[a], b);
             if choice.is_none() && world.warband_rng.gen_bool((chance as f64 * will).clamp(0.0, 1.0)) {
                 let their_ferocity = war_customs(world, b, a)[culture::FEROCITY];
                 let resisted = resolve(&customs, false);
@@ -1217,6 +1231,9 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
     let head = defenders.first().map(|&first| world.tribes[b].chief.unwrap_or(first));
     let asked = (pantheon::before_battle(world, leader), head.and_then(|head| pantheon::before_battle(world, head)));
     let won = battle(world, &party, &defenders, (customs[culture::FEROCITY], their_ferocity), zeal, (def_fort * engines, battlefield.map_or(1.0, |c| world.land.high_ground(c)) * river_line(world, a, battlefield), battlefield), "in battle");
+    if world.cfg.realms {
+        world.tribes[if won { b } else { a }].realm.beaten_until = world.month + 24;
+    }
     let beside = beside + if won { &ours } else { &theirs };
     pantheon::fought(world, asked.0, &own, won);
     pantheon::fought(world, asked.1, &defenders, !won);
@@ -1869,6 +1886,7 @@ pub(crate) fn ransoms(world: &mut World) {
 /// chief and faction leaders become the conqueror's clients (vassals), nursing
 /// a grievance, and women without a husband may be taken as wives.
 pub(crate) fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, party: &[SimId], customs: &Customs) {
+    crate::realms::province(world, a, b, true);
     // Tributaries in the party can save relatives too, if they lived.
     let attackers: HashSet<SimId> = world.tribes[a].members.iter().chain(party).copied().collect();
     for id in world.tribes[b].members.clone() {
@@ -2143,7 +2161,7 @@ fn join_neighbours(world: &mut World) {
         hosts.sort_by(|x, y| y.1.total_cmp(&x.1));
         for (b, _) in hosts {
             if let Some(sponsor) = welcome(world, a, b) {
-                take_in(world, a, b, sponsor);
+                take_in(world, a, b, sponsor, false);
                 break;
             }
         }
@@ -2197,10 +2215,11 @@ pub(crate) fn move_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
 }
 
 /// Tribe `b` takes in band `a`, with its land and its dead if it had any.
-fn take_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
+pub(crate) fn take_in(world: &mut World, a: usize, b: usize, sponsor: SimId, province: bool) {
     let (from, to, month) = (world.tribes[a].id, world.tribes[b].id, world.month);
     let n = world.tribe_population(&world.tribes[a]).count();
     let outcast = world.tribes[a].outcast;
+    crate::realms::inherit(world, b, a);
     move_in(world, a, b, sponsor);
     if let Some(outcast) = outcast {
         world.stats.outcasts_let_in += n as u32;
@@ -2227,6 +2246,9 @@ fn take_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
     ancestors::merge(world, from, to);
     if let Some(branch) = world.branch_mut(from) {
         branch.ended = Some((month, Ending::Joined(to)));
+    }
+    if province {
+        return;
     }
     world.stats.bands_joined += 1;
     world.stats.joiners += n as u32;

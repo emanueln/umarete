@@ -941,7 +941,7 @@ fn break_away(world: &mut World) {
         let f = social::Factions::build(world);
         let leaders: Vec<usize> = leaders.iter().filter_map(|&id| f.pos_of(id)).collect();
         let (leave, stay) = social::split_adult_counts(world, &f, &leaders);
-        if leave >= MIN_BAND && stay >= MIN_BAND {
+        if leave >= MIN_BAND && stay >= MIN_BAND && crate::realms::would_leave(world, &f, &leaders) {
             social::split(world, &f, &leaders);
             world.stats.camps_left += 1;
             world.sim_mut(head).defied = 0.0;
