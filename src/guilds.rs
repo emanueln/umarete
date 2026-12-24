@@ -37,6 +37,7 @@ use crate::intertribal;
 use crate::marriage;
 use crate::mining;
 use crate::money;
+use crate::ores;
 use crate::nobility;
 use crate::pricefix;
 use crate::sim::{Sim, SimId};
@@ -418,11 +419,17 @@ pub fn loot(world: &mut World, victims: &[SimId], leader: SimId, party: &[SimId]
         return;
     }
     let mut taken = 0.0;
+    let own = ores::on(world);
+    if own {
+        ores::loot(world, victims, leader, party, share);
+    }
     for &id in victims {
         let coin = world.sim(id).coin * share;
         world.sim_mut(id).coin -= coin;
         taken += coin;
-        money::take(world, id, share, leader);
+        if !own {
+            money::take(world, id, share, leader);
+        }
         if let Some(g) = led_by(world, id) {
             let coin = world.guilds[g].coffer * share;
             world.guilds[g].coffer -= coin;

@@ -281,8 +281,8 @@ fn tribe(world: &World, t: &Tribe) -> String {
         // Voyages, raids and hunts that people staked coin on lately (see `ventures`).
         ventures::shown(world, t.id),
         fine_things(world, t, &people),
-        // Ore and salt put by, as `[copper, tin, iron, silver, salt]`.
-        list(t.resources.iter().filter(|_| world.cfg.mining), |r| format!("{r:.1}"))
+        // Ore and salt put by, by the tribe or by its people, as `[copper, tin, iron, silver, salt]`.
+        list(crate::mining::stock(world, t).iter().filter(|_| world.cfg.mining), |r| format!("{r:.1}"))
     )
 }
 

@@ -299,7 +299,7 @@ fn spoils(world: &World, owner: Owner, tribe: u32, cell: usize) -> f32 {
         Owner::Person(id) => knows(id),
     };
     let lost = if built { farm::GRANARY_SPOILAGE.min(world.cfg.spoilage) } else { world.cfg.spoilage };
-    let salted = std::iter::once(&*world.tribe).chain(&world.tribes).any(|t| t.id == tribe && t.salted);
+    let salted = std::iter::once(&*world.tribe).chain(&world.tribes).any(|t| t.id == tribe && t.salted) || crate::ores::on(world) && world.sim(hand(world, owner)).purse.salted;
     lost * if salted { crate::mining::SALTED_SPOILAGE } else { 1.0 } * urban::grain_loss(world, cell)
 }
 

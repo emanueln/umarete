@@ -138,6 +138,7 @@ pub fn print_run(world: &World) {
     print_purses(std::slice::from_ref(world));
     print_wares(std::slice::from_ref(world));
     crate::money::print(std::slice::from_ref(world));
+    crate::ores::print(std::slice::from_ref(world));
     print_interest(std::slice::from_ref(world));
     print_speculation(std::slice::from_ref(world));
     print_pricefix(std::slice::from_ref(world));
@@ -953,11 +954,12 @@ fn mine_line(world: &World, tribe: &crate::world::Tribe) -> Option<String> {
             (n > 0).then(|| format!("{n} {}", kind.name()))
         })
         .collect();
+    let stock = mining::stock(world, tribe);
     let stock: Vec<String> = Deposit::ALL
         .into_iter()
         .zip(["Cu", "Sn", "Fe", "Ag", "salt"])
         .filter_map(|(kind, short)| {
-            let have = tribe.resources[kind as usize];
+            let have = stock[kind as usize];
             (have >= 0.05).then(|| if have < 1.0 { format!("{have:.1} {short}") } else { format!("{have:.0} {short}") })
         })
         .collect();
@@ -2572,6 +2574,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_purses(worlds);
     print_wares(worlds);
     crate::money::print(worlds);
+    crate::ores::print(worlds);
     print_interest(worlds);
     print_speculation(worlds);
     print_pricefix(worlds);
@@ -3469,6 +3472,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if paid {
         write!(out, "{}", crate::money::CSV_HEAD)?;
     }
+    let owned = worlds.iter().any(crate::ores::on);
+    if owned {
+        write!(out, "{}", crate::ores::CSV_HEAD)?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3678,6 +3685,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if paid {
                 write!(out, "{}", y.money.csv())?;
+            }
+            if owned {
+                write!(out, "{}", y.ores.csv())?;
             }
             writeln!(out)?;
         }

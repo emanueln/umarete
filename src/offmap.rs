@@ -52,6 +52,7 @@ use crate::marriage;
 use crate::maths::pick;
 use crate::mining::{self, Deposit};
 use crate::money;
+use crate::ores;
 use crate::names::{FAMILY_COUNT, Language};
 use crate::outcasts;
 use crate::pantheon;
@@ -525,6 +526,13 @@ pub(crate) fn has_harbour(world: &World, t: usize) -> bool {
     world.tribe_population(&world.tribes[t]).any(|s| s.alive && s.camp != NO_CAMP && lands(world, s.camp))
 }
 
+/// Who has most say in the greatest harbour of the tribe at `t`, and buys what the ships will take.
+pub(crate) fn harbourmaster(world: &World, t: usize) -> Option<SimId> {
+    let theirs = ports(world).into_iter().filter(|p| p.1 == t);
+    let (.., members) = theirs.max_by_key(|p| p.2.len())?;
+    trade::treasurer(world, &world.tribes[t], &members)
+}
+
 /// Whether ships put to sea this month.
 fn sailing(world: &World, c: usize) -> bool {
     world.land.season(c, world.month) >= 1.0
@@ -738,13 +746,13 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
 
     // Tin goes to whoever works metal: what they are short of, or a little to see what it does.
     let knows = members.iter().filter(|&&m| world.sim(m).is_adult()).fold(0, |k, &m| k | world.sim(m).knows);
-    let mut wants = mining::dealings(world, t).1[Deposit::Tin as usize];
-    if mining::on(world) && wants <= 0.0 && tech::knows(knows, Tech::Copperworking) && world.tribes[t].resources[Deposit::Tin as usize] < A_LITTLE / 2.0 {
+    let mut wants = short_of_tin(world, t);
+    if mining::on(world) && wants <= 0.0 && tech::knows(knows, Tech::Copperworking) && mining::stock(world, &world.tribes[t])[Deposit::Tin as usize] < A_LITTLE / 2.0 {
         wants = A_LITTLE;
     }
     // Whoever has the harbour has the trade: they buy for those further inland as well.
     if mining::on(world) && trade::on(world) {
-        let others: f32 = intertribal::neighbours_of(world, t).into_iter().map(|n| mining::dealings(world, n).1[Deposit::Tin as usize]).sum();
+        let others: f32 = intertribal::neighbours_of(world, t).into_iter().map(|n| short_of_tin(world, n)).sum();
         wants += TO_SELL_ON * others;
     }
     let (swapped, copper, gain) = copper::sell(world, t, cell, &members, hold, wants, whose);
@@ -773,7 +781,12 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
             give_food(world, keeper, (tin * each - by_weight - paid).max(0.0) / takes, grain);
         }
         (coin, food) = (paid, (tin * each - by_weight - paid).max(0.0) / takes);
-        world.tribes[t].resources[Deposit::Tin as usize] += tin;
+        if ores::on(world) {
+            let gave = [heavy.map(|h| (h.1, by_weight)), rich.map(|m| (m, paid)), larder.map(|l| (l.0, (tin * each - by_weight - paid).max(0.0)))];
+            ores::tin_for(world, tin, &gave.into_iter().flatten().collect::<Vec<_>>());
+        } else {
+            world.tribes[t].resources[Deposit::Tin as usize] += tin;
+        }
         hold.tin -= tin;
         world.stats.offmap.tin += tin as f64;
     }
@@ -896,6 +909,11 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
     (took, thinks)
 }
 
+/// How much tin the people of the tribe at `t` would buy.
+fn short_of_tin(world: &World, t: usize) -> f32 {
+    if ores::on(world) { ores::lacking(world, world.tribes[t].id, Deposit::Tin) } else { mining::dealings(world, t).1[Deposit::Tin as usize] }
+}
+
 /// Whether they strike coins where the ships come from. They are no further along there than people here: nobody does
 /// before there is iron, nor for some time after, unless somebody here has thought of it already.
 fn coins_abroad(world: &World) -> bool {
@@ -994,9 +1012,13 @@ fn venture(world: &mut World, house: u32, t: usize, ship: usize, r: usize) {
     }
     let made = left - stake;
     // Tin for their own people if those are short of it, and fine things for the master to sell.
-    let short = if r == TIN_REALM { mining::dealings(world, t).1[Deposit::Tin as usize] } else { 0.0 };
+    let short = if r == TIN_REALM { short_of_tin(world, t) } else { 0.0 };
     let tin = short.min(0.4 * left / mining::price(Deposit::Tin));
-    world.tribes[t].resources[Deposit::Tin as usize] += tin;
+    if ores::on(world) {
+        ores::tin_for(world, tin, &[(master, 1.0)]);
+    } else {
+        world.tribes[t].resources[Deposit::Tin as usize] += tin;
+    }
     left -= tin * mining::price(Deposit::Tin);
     if luxury::on(world) {
         let wares = wares(world, r);
@@ -1244,6 +1266,7 @@ fn depart(world: &mut World, t: usize) {
         guilds::leave(world, m);
         crews::leave(world, m);
         world.treasures.chests.remove(&m);
+        ores::gone(world, m);
         let s = world.sim_mut(m);
         (s.grudges, s.gift_partners, s.immune, s.homes, s.herd) = Default::default();
         (s.store, s.grain, s.coin, s.sick) = (0.0, 0.0, 0.0, None);

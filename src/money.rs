@@ -37,8 +37,9 @@ use crate::herds;
 use crate::luxury::{self, Luxury};
 use crate::market;
 use crate::marriage;
-use crate::mining::{self, Deposit, Ores};
+use crate::mining::{self, Deposit, NO_ORE, Ores};
 use crate::nomads;
+use crate::ores;
 use crate::reputation;
 use crate::sim::{Sim, SimId};
 use crate::specialists;
@@ -62,9 +63,14 @@ pub enum Kind {
     Goats,
     Cattle,
     Coin,
+    /// Only where all metal is somebody's (see `ores`).
+    Tin,
+    Iron,
 }
 
-pub const KINDS: usize = 8;
+pub const KINDS: usize = 10;
+/// Those of them with columns in the CSV: tin and iron have theirs elsewhere.
+const IN_CSV: usize = 8;
 
 /// How much of each of them, by weight for salt and metal and by the piece for animals and bolts.
 pub(crate) type Lots = [f32; KINDS];
@@ -77,7 +83,7 @@ const CARRY: f32 = trade::TRANSIT_LOSS;
 const DAMP: f32 = 0.005;
 const NEGLECT: f32 = 0.05;
 /// How much less people would give for something they can't be sure of, of a stranger, and of someone whose people has true weights.
-const DOUBTS: Lots = [0.04, 0.08, 0.12, 0.04, 0.04, 0.05, 0.05, 0.0];
+const DOUBTS: Lots = [0.04, 0.08, 0.12, 0.04, 0.04, 0.05, 0.05, 0.0, 0.08, 0.08];
 const STRANGERS: f32 = 1.5;
 const TRUE_WEIGHTS: f32 = 0.5;
 /// How much it weighs with people that they may be left sitting on a thing, and how much less with the most ambitious.
@@ -130,20 +136,28 @@ const STILL: f32 = 0.4;
 const SHOWN: usize = 6;
 
 impl Kind {
-    pub const ALL: [Kind; KINDS] = [Kind::Salt, Kind::Copper, Kind::Silver, Kind::Cloth, Kind::Wool, Kind::Goats, Kind::Cattle, Kind::Coin];
+    pub const ALL: [Kind; KINDS] = [Kind::Salt, Kind::Copper, Kind::Silver, Kind::Cloth, Kind::Wool, Kind::Goats, Kind::Cattle, Kind::Coin, Kind::Tin, Kind::Iron];
+    const WEIGHED: [Kind; Deposit::COUNT] = [Kind::Salt, Kind::Copper, Kind::Silver, Kind::Tin, Kind::Iron];
 
     pub fn name(self) -> &'static str {
-        ["salt", "copper", "silver", "cloth", "wool and flax", "goats and sheep", "cattle", "coin"][self as usize]
+        ["salt", "copper", "silver", "cloth", "wool and flax", "goats and sheep", "cattle", "coin", "tin", "iron"][self as usize]
     }
 
     /// The place in a purse of what is weighed, and what it is in the ground.
     fn ore(self) -> Option<(usize, Deposit)> {
-        match self {
-            Kind::Salt => Some((0, Deposit::Salt)),
-            Kind::Copper => Some((1, Deposit::Copper)),
-            Kind::Silver => Some((2, Deposit::Silver)),
-            _ => None,
-        }
+        let ore = match self {
+            Kind::Salt => Deposit::Salt,
+            Kind::Copper => Deposit::Copper,
+            Kind::Silver => Deposit::Silver,
+            Kind::Tin => Deposit::Tin,
+            Kind::Iron => Deposit::Iron,
+            _ => return None,
+        };
+        Some((ore as usize, ore))
+    }
+
+    pub(crate) fn of(ore: Deposit) -> Kind {
+        [Kind::Copper, Kind::Tin, Kind::Iron, Kind::Silver, Kind::Salt][ore as usize]
     }
 
     fn animal(self) -> Option<usize> {
@@ -194,8 +208,8 @@ impl Kind {
 /// What someone was paid in that isn't their tribe's, and what they expect of each thing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Purse {
-    /// Measures of salt, copper and silver.
-    pub ore: [f32; 3],
+    /// Measures of salt and metal, by `Deposit`.
+    pub ore: Ores,
     /// How readily they think that others take each thing, from not at all to always, once they have thought about it.
     hopes: Lots,
     formed: bool,
@@ -352,7 +366,7 @@ fn could_give(s: &Sim, kind: Kind) -> f32 {
 }
 
 /// What one of a thing goes for where someone lives, in months of food as they are usually worth.
-fn going(world: &World, id: SimId, kind: Kind) -> f32 {
+pub(crate) fn going(world: &World, id: SimId, kind: Kind) -> f32 {
     match kind.ware() {
         Some(ware) => (kind.price() * market::rate(world, world.sim(id).camp, ware)).max(worth::NEVER_ZERO),
         None => worth::going(world, id).1,
@@ -371,14 +385,22 @@ fn jeweler(world: &World, s: &Sim) -> Option<SimId> {
     jewelers.get(&s.camp).or_else(|| jewelers.values().find(|&&j| world.sim(j).tribe == s.tribe)).copied()
 }
 
+/// Whether anyone in a tribe knew coins as of the start of the month.
+pub(crate) fn knows_coins(world: &World, tribe: u32) -> bool {
+    look(world, tribe).coins
+}
+
 /// Those someone dresses who have no garment of cloth.
 fn bare(world: &World, id: SimId) -> f32 {
     farm::family(world, id).iter().filter(|&&f| world.sim(f).is_born() && !tech::has(&world.sim(f).goods, Artifact::Woollens)).count() as f32
 }
 
 /// How much of a thing someone has a use for in all, and which share of what it goes for that is worth to them.
-fn uses(world: &World, id: SimId, kind: Kind) -> (f32, f32) {
+pub(crate) fn uses(world: &World, id: SimId, kind: Kind) -> (f32, f32) {
     const NONE: (f32, f32) = (0.0, 0.0);
+    if let Some(uses) = kind.ore().and_then(|o| ores::uses(world, id, o.1)) {
+        return uses;
+    }
     let s = world.sim(id);
     let tribe = worth::home(world, id);
     match kind {
@@ -393,7 +415,7 @@ fn uses(world: &World, id: SimId, kind: Kind) -> (f32, f32) {
             }
             // It keeps half of what would spoil.
             let need = mining::SALT_NEED * worth::mouths(world, id);
-            let saves = (1.0 - mining::SALTED_SPOILAGE) * worth::rots(world, id) * worth::table(world, id).further().min(1.0);
+            let saves = (1.0 - mining::SALTED_SPOILAGE) * worth::rots(world, id) / if s.purse.salted && ores::on(world) { mining::SALTED_SPOILAGE } else { 1.0 } * worth::table(world, id).further().min(1.0);
             (SALT_FOR * need, (saves / (need * going(world, id, kind))).min(1.0))
         }
         Kind::Copper | Kind::Silver => {
@@ -436,7 +458,7 @@ fn uses(world: &World, id: SimId, kind: Kind) -> (f32, f32) {
             let meat = herds::meat(&one);
             ((SLAUGHTER * table.need() / meat).floor(), (table.gains(meat) / going(world, id, kind)).clamp(0.0, 1.0))
         }
-        Kind::Coin => NONE,
+        Kind::Coin | Kind::Tin | Kind::Iron => NONE,
     }
 }
 
@@ -461,7 +483,7 @@ fn hope(world: &World, id: SimId, kind: Kind) -> f32 {
 }
 
 /// Share of what a thing goes for that someone expects to have had for it in the end.
-fn passes(world: &World, id: SimId, kind: Kind) -> f32 {
+pub(crate) fn passes(world: &World, id: SimId, kind: Kind) -> f32 {
     let wary = WARY * (1.0 - DARING * (world.sim(id).t(Trait::Ambition) / 100.0).clamp(0.0, 1.0));
     let hope = hope(world, id, kind);
     let own = (hope - wary * hope * (1.0 - hope) - wastes(world, id, kind) - CARRY * kind.weighs()).clamp(0.0, 1.0);
@@ -907,6 +929,9 @@ pub(crate) fn sinks(world: &mut World, share: f32) {
         let n = part(kind, world.money.cart[kind as usize], share);
         world.money.cart[kind as usize] -= n;
         world.stats.money.lost += (n * kind.price()) as f64;
+        if let Some(o) = kind.ore() {
+            ores::lost(world, o.1, n);
+        }
     }
 }
 
@@ -966,6 +991,9 @@ pub(crate) fn to_strangers(world: &mut World, from: SimId, sum: f32) -> f32 {
         if n > 0.0 {
             paid += n * kind.price();
             world.stats.money.overseas += (n * kind.price()) as f64;
+            if let Some(o) = kind.ore() {
+                ores::used(world, o.1, n);
+            }
             learns(world, from, kind, 1.0);
         }
     }
@@ -1188,9 +1216,10 @@ pub(crate) fn dawn(world: &mut World) {
     }
     world.money.looks = (0..world.tribes.len())
         .map(|t| {
-            let (spare, short) = mining::dealings(world, t);
+            // Where every bit of it is somebody's there is no stock to see to.
+            let (spare, short) = if ores::on(world) { (NO_ORE, NO_ORE) } else { mining::dealings(world, t) };
             let tribe = &world.tribes[t];
-            let smiths = world.tribe_population(tribe).any(|s| s.alive && s.retainer_of.is_some() && specialists::is_smith(s) && tech::knows(s.knows, Tech::Copperworking));
+            let smiths = !ores::on(world) && world.tribe_population(tribe).any(|s| s.alive && s.retainer_of.is_some() && specialists::is_smith(s) && tech::knows(s.knows, Tech::Copperworking));
             (tribe.id, Look { short, spare, coins: guilds::tribe_has_coinage(world, tribe), smiths })
         })
         .collect();
@@ -1232,7 +1261,7 @@ pub(crate) fn month(world: &mut World) {
     think(world, &adults);
     use_up(world, &adults);
     rings(world, &adults);
-    to_the_stock(world, &adults);
+    if ores::on(world) { ores::exchange(world, &adults) } else { to_the_stock(world, &adults) }
     save(world, &adults);
     if world.month % 12 == 11 {
         reckon(world);
@@ -1254,10 +1283,13 @@ fn use_up(world: &mut World, adults: &[SimId]) {
                 add(world.sim_mut(id), Kind::Salt, -need);
                 world.sim_mut(id).purse.salted = true;
                 world.stats.money.used[Kind::Salt as usize] += (need * Kind::Salt.price()) as f64;
+                world.stats.ores.salted += 1;
+                ores::used(world, Deposit::Salt, need);
             }
             let damp = DAMP * holds(world.sim(id), Kind::Salt);
             add(world.sim_mut(id), Kind::Salt, -damp);
             world.stats.money.spoiled += (damp * Kind::Salt.price()) as f64;
+            ores::lost(world, Deposit::Salt, damp);
         }
         if world.sim(id).cloth[0] >= 1.0 {
             let lacks = |&f: &SimId| world.sim(f).is_born() && !tech::has(&world.sim(f).goods, Artifact::Woollens);
@@ -1291,6 +1323,7 @@ fn rings(world: &mut World, adults: &[SimId]) {
         }
         luxury::ring(world, id, jeweler);
         world.stats.money.used[Kind::Silver as usize] += (luxury::SILVER * Kind::Silver.price()) as f64;
+        ores::used(world, Deposit::Silver, luxury::SILVER);
     }
 }
 
@@ -1346,7 +1379,7 @@ fn save(world: &mut World, adults: &[SimId]) {
         let camp = world.sim(id).camp;
         let chest = chests.entry(camp).or_insert_with(|| {
             let here: Vec<SimId> = adults.iter().copied().filter(|&m| world.sim(m).camp == camp).collect();
-            let treasurer = trade::treasurer(world, &world.tribe, &here);
+            let treasurer = trade::treasurer(world, &world.tribe, &here).filter(|_| !ores::on(world));
             self::chest(world, &here, treasurer.map(|t| (t, &ores))).into_iter().filter(|s| s.kind != Kind::Coin).collect()
         });
         let (budget, mine) = (spare(world, id), worth::table(world, id));
@@ -1416,6 +1449,7 @@ pub(crate) fn own_silver(world: &mut World, id: SimId, most: f32) -> f32 {
     if silver > 0.0 {
         add(world.sim_mut(id), Kind::Silver, -silver);
         world.stats.money.used[Kind::Silver as usize] += (silver * Kind::Silver.price()) as f64;
+        ores::used(world, Deposit::Silver, silver);
     }
     silver
 }
@@ -1423,6 +1457,7 @@ pub(crate) fn own_silver(world: &mut World, id: SimId, most: f32) -> f32 {
 /// What strangers pay someone in silver by weight is their own.
 pub(crate) fn paid_silver(world: &mut World, to: SimId, worth: f32) {
     add(world.sim_mut(to), Kind::Silver, worth / Kind::Silver.price());
+    ores::brought(world, Deposit::Silver, worth / Kind::Silver.price());
 }
 
 // ---- What is left, and what is taken ----
@@ -1430,7 +1465,7 @@ pub(crate) fn paid_silver(world: &mut World, to: SimId, worth: f32) {
 /// What is in someone's purse besides coin goes to those who have their coin, or into the ground with the last of a people.
 pub(crate) fn inherit(world: &mut World, dead: SimId, heir: Option<SimId>) {
     let ore = std::mem::take(&mut world.sim_mut(dead).purse.ore);
-    if ore == [0.0; 3] {
+    if ore == NO_ORE {
         return;
     }
     let lives = |&x: &SimId| x != dead && world.sim(x).alive;
@@ -1441,7 +1476,8 @@ pub(crate) fn inherit(world: &mut World, dead: SimId, heir: Option<SimId>) {
         kin.extend(heir.filter(lives).or(world.tribe.chief.filter(lives)).or_else(|| world.tribe.members.iter().copied().find(lives)));
     }
     if kin.is_empty() {
-        world.stats.money.lost += Kind::ALL[..3].iter().zip(ore).map(|(k, n)| (n * k.price()) as f64).sum::<f64>();
+        world.stats.money.lost += worth_of(&ore, 1.0);
+        Deposit::ALL.into_iter().for_each(|d| ores::lost(world, d, ore[d as usize]));
         return;
     }
     let of = kin.len() as f32;
@@ -1460,12 +1496,17 @@ pub(crate) fn inherit(world: &mut World, dead: SimId, heir: Option<SimId>) {
 /// So much of what is in someone's purse besides coin is taken from them.
 pub(crate) fn take(world: &mut World, from: SimId, share: f32, to: SimId) {
     let ore = world.sim(from).purse.ore;
-    if ore == [0.0; 3] || from == to {
+    if ore == NO_ORE || from == to {
         return;
     }
     world.sim_mut(from).purse.ore = ore.map(|n| n * (1.0 - share));
     world.sim_mut(to).purse.ore.iter_mut().zip(ore).for_each(|(has, n)| *has += share * n);
-    world.stats.money.looted += Kind::ALL[..3].iter().zip(ore).map(|(k, n)| (share * n * k.price()) as f64).sum::<f64>();
+    world.stats.money.looted += worth_of(&ore, share);
+}
+
+/// What a share of some salt and metal usually goes for.
+fn worth_of(ore: &Ores, share: f32) -> f64 {
+    Kind::WEIGHED.into_iter().map(|k| (share * ore[k.ore().map_or(0, |o| o.0)] * k.price()) as f64).sum()
 }
 
 // ---- For those who look on ----
@@ -1539,8 +1580,8 @@ pub(crate) const CSV_HEAD: &str = ",taken_salt,taken_copper,taken_silver,taken_c
 
 impl Year {
     pub(crate) fn csv(&self) -> String {
-        let taken: String = self.taken.iter().map(|x| format!(",{x:.1}")).collect();
-        let pays: String = self.pays_in.iter().map(|x| format!(",{x}")).collect();
+        let taken: String = self.taken[..IN_CSV].iter().map(|x| format!(",{x:.1}")).collect();
+        let pays: String = self.pays_in[..IN_CSV].iter().map(|x| format!(",{x}")).collect();
         format!("{taken},{:.1},{},{:.1}{pays}", self.passing, self.refused, self.saved)
     }
 }
@@ -1908,13 +1949,13 @@ pub(crate) mod tests {
             w.sim_mut(c).mother = Some(m[0]);
             w.sim_mut(m[0]).children.push(c);
         }
-        w.sim_mut(m[0]).purse.ore = [2.0, 4.0, 1.0];
+        w.sim_mut(m[0]).purse.ore = [4.0, 0.0, 0.0, 1.0, 2.0];
         w.sim_mut(m[0]).alive = false;
         guilds::bequeath(&mut w, m[0], Some(m[1]));
-        assert_eq!((w.sim(m[1]).purse.ore, w.sim(m[2]).purse.ore), ([1.0, 2.0, 0.5], [1.0, 2.0, 0.5]));
-        assert_eq!(w.sim(m[0]).purse.ore, [0.0; 3]);
+        assert_eq!((w.sim(m[1]).purse.ore, w.sim(m[2]).purse.ore), ([2.0, 0.0, 0.0, 0.5, 1.0], [2.0, 0.0, 0.0, 0.5, 1.0]));
+        assert_eq!(w.sim(m[0]).purse.ore, NO_ORE);
         take(&mut w, m[1], 0.5, m[3]);
-        assert_eq!((w.sim(m[1]).purse.ore, w.sim(m[3]).purse.ore), ([0.5, 1.0, 0.25], [0.5, 1.0, 0.25]));
+        assert_eq!((w.sim(m[1]).purse.ore, w.sim(m[3]).purse.ore), ([1.0, 0.0, 0.0, 0.25, 0.5], [1.0, 0.0, 0.0, 0.25, 0.5]));
     }
 
     #[test]
@@ -1923,7 +1964,7 @@ pub(crate) mod tests {
         w.cfg.spoilage = 0.06;
         w.activate(0);
         w.sim_mut(m[0]).store = 30.0;
-        w.sim_mut(m[0]).purse.ore[0] = 1.0;
+        w.sim_mut(m[0]).purse.ore[Deposit::Salt as usize] = 1.0;
         use_up(&mut w, &m);
         assert!(w.sim(m[0]).purse.salted && !w.sim(m[1]).purse.salted);
         assert!((crate::pits::spoils(&w, m[0]) - 0.5).abs() < 1e-6 && crate::pits::spoils(&w, m[1]) == 1.0);

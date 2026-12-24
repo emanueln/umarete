@@ -30,6 +30,7 @@ use crate::luxury;
 use crate::market;
 use crate::money;
 use crate::offmap;
+use crate::ores;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::steel;
 use crate::tech::{self, Artifact, Knowledge, Tech};
@@ -65,7 +66,7 @@ impl Deposit {
     }
 
     /// Whether people who know `k` between them can work it.
-    fn workable(self, k: Knowledge) -> bool {
+    pub(crate) fn workable(self, k: Knowledge) -> bool {
         let knows = |t| tech::knows(k, t);
         match self {
             Deposit::Copper | Deposit::Tin => knows(Tech::Copperworking),
@@ -171,11 +172,11 @@ const SCRAP: f32 = 0.6;
 /// Metres of shaft each such month adds.
 const DEEPER: f32 = 0.03;
 /// Steps from camp within which people go to work a mine, and the most at one.
-const REACH: usize = 3;
-const MOST_MINERS: usize = 6;
+pub(crate) const REACH: usize = 3;
+pub(crate) const MOST_MINERS: usize = 6;
 /// Share of a month that the bound are kept at it, and that free people give it.
 pub const BOUND_TIME: f32 = 0.5;
-const FREE_TIME: f32 = 0.25;
+pub(crate) const FREE_TIME: f32 = 0.25;
 /// Share of a tribe's grown-ups who take a wage for it, and how many go of their
 /// own accord where nobody can pay one.
 const FREE_SHARE: f32 = 0.08;
@@ -212,8 +213,8 @@ const CHARIOT_FUEL: f32 = 0.04;
 const BRONZE_FUEL: f32 = 0.08;
 const IRON_FUEL: f32 = 0.20;
 /// The same for each measure of silver or copper struck into coins.
-const SILVER_COIN_FUEL: f32 = 0.06;
-const COPPER_COIN_FUEL: f32 = 0.02;
+pub(crate) const SILVER_COIN_FUEL: f32 = 0.06;
+pub(crate) const COPPER_COIN_FUEL: f32 = 0.02;
 /// What charcoal burners leave standing, and how much more there is to burn in a
 /// forest than on other ground.
 const FLOOR: f32 = 0.15;
@@ -264,14 +265,19 @@ pub fn lasts(world: &World) -> bool {
 }
 
 /// Whether there is anything to be got out of a mine.
-fn gives(world: &World, m: &Mine) -> bool {
+pub(crate) fn gives(world: &World, m: &Mine) -> bool {
     !m.exhausted || lasts(world)
 }
 
 /// What someone gets out of a mine in a month of nothing else, by hand.
-fn yields(world: &World, m: &Mine) -> f32 {
+pub(crate) fn yields(world: &World, m: &Mine) -> f32 {
     let lodes = if m.kind == Deposit::Copper && levant::on(world) { RICH_LODES } else { 1.0 };
     YIELD[m.kind as usize] * steel::richness(world, m.kind) * lodes * if m.exhausted { POOR } else { 1.0 }
+}
+
+/// What a tribe has of each: on one pile, or in the purses of its people (see `ores`).
+pub fn stock(world: &World, tribe: &Tribe) -> Ores {
+    if ores::on(world) { ores::held(world, tribe) } else { tribe.resources }
 }
 
 /// A tribe by its place in `World::tribes`, or the active one.
@@ -367,9 +373,10 @@ pub fn dawn(world: &mut World) {
 /// having it at hand (see `tech::work_out_metals`).
 pub(crate) fn use_for(world: &World, t: Tech) -> f64 {
     let tribe = &world.tribe;
+    let has = if ores::on(world) { ores::had(world, tribe.id) } else { tribe.resources };
     let near = |kind: Deposit| {
         let there = || world.land.mines.iter().filter(move |m| m.kind == kind && gives(world, m));
-        if tribe.resources[kind as usize] > 0.0 || there().any(|m| world.land.owner[m.cell] == tribe.id) {
+        if has[kind as usize] > 0.0 || there().any(|m| world.land.owner[m.cell] == tribe.id) {
             Near::Ours
         } else if there().any(|m| tribe.cells.iter().any(|&c| world.land.hex_distance(c, m.cell) <= 2)) {
             Near::NextDoor
@@ -504,7 +511,7 @@ pub(crate) fn fell(world: &mut World, t: usize, camp: usize, timber: f32) -> boo
 // ---- The forge ----
 
 /// The ore and the charcoal a weapon takes.
-fn recipe(world: &World, artifact: Artifact) -> (Ores, f32) {
+pub(crate) fn recipe(world: &World, artifact: Artifact) -> (Ores, f32) {
     match artifact {
         _ if steel::is_bloomery(world, artifact) => ([0.0, 0.0, steel::IRON_NEEDED, 0.0, 0.0], steel::BLOOMERY_FUEL),
         Artifact::SteelWeapon => ([0.0, 0.0, steel::IRON_NEEDED, 0.0, 0.0], steel::STEEL_FUEL),
@@ -555,6 +562,10 @@ pub(crate) fn can_commit(world: &World, t: Option<usize>, camp: usize, things: &
         charcoal += fuel;
     }
     charcoal *= civic::draught(tribe_at(world, t));
+    // Whose the metal is, and who pays for it, is for `ores` to say.
+    if ores::on(world) {
+        return charcoal <= 0.0 || fuel(world, t, camp) >= charcoal;
+    }
     let stock = &tribe_at(world, t).resources;
     let k = Deposit::Copper as usize;
     if ore[k] > 0.0 && ore[k] > smiths_have(world, tribe_at(world, t), k) + 1e-5 {
@@ -599,14 +610,19 @@ pub(crate) fn draw(world: &mut World, camp: usize, kind: Deposit, amount: f32, c
     metal
 }
 
-/// Someone of the active tribe has worn a thing out. What is left of the metal goes
+/// Someone of the active tribe has worn a thing out. What is left of the metal is theirs, or goes
 /// to the smiths again. (Tools take only what is missing as it is: see `tools`.)
-pub(crate) fn scrap(world: &mut World, artifact: Artifact) {
+pub(crate) fn scrap(world: &mut World, holder: SimId, artifact: Artifact) {
     if !lasts(world) || artifact.is_tool() {
         return;
     }
+    let own = ores::on(world);
     for (k, ore) in recipe(world, artifact).0.into_iter().enumerate() {
-        world.tribe.resources[k] += SCRAP * ore;
+        if own {
+            ores::scrap(world, holder, k, SCRAP * ore);
+        } else {
+            world.tribe.resources[k] += SCRAP * ore;
+        }
         world.stats.mining.scrapped[k] += SCRAP * ore;
     }
 }
@@ -663,7 +679,7 @@ pub fn forged(world: &mut World, artifact: Artifact) {
 // ---- What a tribe wants ----
 
 /// Everything the grown-ups of a tribe know between them.
-fn known(world: &World, tribe: &Tribe) -> Knowledge {
+pub(crate) fn known(world: &World, tribe: &Tribe) -> Knowledge {
     world.tribe_population(tribe).filter(|s| s.alive && s.is_adult()).fold(0, |k, s| k | s.knows)
 }
 
@@ -757,9 +773,9 @@ pub(crate) fn ship(world: &mut World, kind: Deposit, amount: f32, (from, to): (u
     }
 }
 
-/// What the salt of tribe `t` leaves of its usual losses on the road.
-pub(crate) fn road_loss(world: &World, t: usize) -> f32 {
-    if world.tribes[t].salted { SALTED_ROAD } else { 1.0 }
+/// What the salt of tribe `t` leaves of its usual losses on the road, or that of whoever's food it is.
+pub(crate) fn road_loss(world: &World, t: usize, whose: Option<SimId>) -> f32 {
+    if world.tribes[t].salted || ores::on(world) && whose.is_some_and(|who| world.sim(who).purse.salted) { SALTED_ROAD } else { 1.0 }
 }
 
 // ---- Spoils ----
@@ -807,6 +823,9 @@ pub(crate) fn share_out(world: &mut World, parent: Option<usize>, tribe: &mut Tr
 /// took of it on the way is theirs.
 pub(crate) fn pay_tribute(world: &mut World, (b, l): (usize, usize), share: f32, kept: f32, robbed_by: Option<u32>) {
     let share = share.clamp(0.0, 1.0);
+    if ores::on(world) {
+        return ores::pay_tribute(world, (b, l), share, kept, robbed_by);
+    }
     let robber = robbed_by.and_then(|id| world.tribe_index(id));
     for k in 0..Deposit::COUNT {
         let sent = world.tribes[b].resources[k] * share;
@@ -825,6 +844,10 @@ pub(crate) fn pay_tribute(world: &mut World, (b, l): (usize, usize), share: f32,
 pub fn month(world: &mut World) {
     if !on(world) {
         return;
+    }
+    if ores::on(world) {
+        world.tribe.salted = false;
+        return ores::month(world);
     }
     salt(world);
     for id in world.tribe.members.clone() {
@@ -849,7 +872,7 @@ fn salt(world: &mut World) {
 }
 
 /// Whether someone is fit to be sent down a mine, whoever they are.
-fn fit(world: &World, s: &Sim) -> bool {
+pub(crate) fn fit(world: &World, s: &Sim) -> bool {
     s.alive
         && s.is_adult()
         && s.age < TOO_OLD
@@ -986,7 +1009,8 @@ fn dig(world: &mut World) {
             let time = |crew: &[(SimId, bool)]| crew.iter().map(|c| if c.1 { BOUND_TIME } else { FREE_TIME }).sum::<f32>();
             // What is for neighbours lies with all the rest.
             let kept = if copper::open(world, tribe) > 0.0 { time(&crew[ours..]) / time(&crew) } else { 0.0 };
-            work(world, m, &crew, masons);
+            let dug = work(world, m, &crew, masons);
+            world.tribe.resources[kind as usize] += dug;
             if kept > 0.0 {
                 copper::put_by(world, tribe, kept * world.land.mines[m].last_yield);
             }
@@ -1016,8 +1040,8 @@ fn pay(world: &mut World, payer: SimId, id: SimId) {
     s.starvation = (s.starvation - eaten).max(-1.0);
 }
 
-/// A crew spends its month at a mine. Each is free or bound.
-fn work(world: &mut World, m: usize, crew: &[(SimId, bool)], masons: bool) {
+/// A crew spends its month at a mine. Each is free or bound. Returns what they got out.
+pub(crate) fn work(world: &mut World, m: usize, crew: &[(SimId, bool)], masons: bool) -> f32 {
     let (month, tribe) = (world.month, world.tribe.id);
     let Mine { kind, rock, .. } = world.land.mines[m];
     let k = kind as usize;
@@ -1060,7 +1084,6 @@ fn work(world: &mut World, m: usize, crew: &[(SimId, bool)], masons: bool) {
     mine.miners = crew.len() as u16 - mine.slaves;
     let empty = !poor && mine.reserves <= 0.0;
     mine.exhausted |= empty;
-    world.tribe.resources[k] += dug;
     world.stats.mining.mined[k] += dug;
     world.stats.mining.poor[k] += if poor { dug } else { 0.0 };
     world.stats.tools.ore += (dug - by_hand) as f64;
@@ -1072,10 +1095,11 @@ fn work(world: &mut World, m: usize, crew: &[(SimId, bool)], masons: bool) {
         let text = if rock { format!("The {} mine of the {} ran dry", kind.name(), people(tribe)) } else { format!("The salt pans of the {} gave out", people(tribe)) };
         world.chronicle(ChronicleKind::Tribe, 1, tribe, text);
     }
+    dug
 }
 
 /// Chance that a month's work at a mine kills someone.
-fn danger(mine: &Mine, bound: bool, masons: bool) -> f32 {
+pub(crate) fn danger(mine: &Mine, bound: bool, masons: bool) -> f32 {
     if !mine.rock {
         return 0.0;
     }
@@ -1128,6 +1152,9 @@ pub fn sent_down(world: &World, s: &Sim) -> bool {
 /// struck from what silver there is. Copper has to do where there is none, or
 /// where there is little coin about.
 pub(crate) fn mint(world: &mut World, adults: &[SimId], most: f32, spare: impl Fn(&World, SimId) -> f32) {
+    if ores::on(world) {
+        return ores::mint(world, adults, most);
+    }
     let chief = world.tribe.chief.filter(|&c| world.sim(c).alive);
     let heads = world.tribe_population(&world.tribe).count().max(1) as f32;
     let mut about: f32 = adults.iter().map(|&id| world.sim(id).coin).sum();
@@ -1506,7 +1533,7 @@ mod tests {
         assert!(store(&mut with) > store(&mut without) + 5.0);
         with.activate(0);
         without.activate(0);
-        assert_eq!((road_loss(&with, 0), road_loss(&without, 0)), (SALTED_ROAD, 1.0));
+        assert_eq!((road_loss(&with, 0, None), road_loss(&without, 0, None)), (SALTED_ROAD, 1.0));
     }
 
     // ---- Down the mine ----
@@ -1562,7 +1589,7 @@ mod tests {
             let (mut w, ..) = world();
             w.cfg.lasting_metal = lasting_metal;
             w.tribe.resources = NO_ORE;
-            scrap(&mut w, a);
+            scrap(&mut w, 0, a);
             assert_eq!(w.tribe.resources, w.stats.mining.scrapped);
             w.tribe.resources
         };
@@ -1713,7 +1740,7 @@ mod tests {
     #[test]
     fn a_whole_world_digs_smelts_and_trades() {
         let run = || {
-            let mut w = World::new(Config { years: 90, farming_tribes: 4, tech_eras: false, homes: false, ..Config::default() }, 1);
+            let mut w = World::new(Config { years: 90, farming_tribes: 4, tech_eras: false, homes: false, own_metal: false, ..Config::default() }, 1);
             while w.month < 90 * 12 && !w.is_extinct() {
                 w.step_month();
                 for t in &w.tribes {

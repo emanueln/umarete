@@ -21,6 +21,7 @@ use crate::genes::Trait;
 use crate::guilds;
 use crate::herds;
 use crate::mining;
+use crate::ores::{self, Order};
 use crate::nobility;
 use crate::physique;
 use crate::politics::{self, Policy};
@@ -262,7 +263,7 @@ fn assign_smiths(world: &mut World, members: &[SimId], clients: &Clients) {
             if payer == smith || !p.alive || !p.is_adult() || p.is_bound(month) || p.store <= 0.0 || !specialists::serves(world, smith, payer) {
                 return None;
             }
-            let (recipient, artifact) = heavy_commission_want(world, payer, clients, |_, a| !a.is_tool() && tech::knows(s.knows, a.tech()) && steel::affords(world, a, a.food_cost(world), p.store) && mining::can_forge(world, None, s.camp, &[a]), &pending)?;
+            let (recipient, artifact) = heavy_commission_want(world, payer, clients, |user, a| !a.is_tool() && tech::knows(s.knows, a.tech()) && steel::affords(world, a, a.food_cost(world), p.store) && mining::can_forge(world, None, s.camp, &[a]) && ores::could_have_made(world, Order { user, payer, maker: Some(smith), camp: s.camp }, a), &pending)?;
             (p.store >= artifact.food_cost(world)).then_some((payer, recipient, artifact))
         };
         let (camp, others) = (s.camp, members.iter().copied().filter(|&p| p != employer));
@@ -271,6 +272,7 @@ fn assign_smiths(world: &mut World, members: &[SimId], clients: &Clients) {
         guilds::dues(world, smith, artifact.food_cost(world));
         world.stats.heavy_commission_food += artifact.food_cost(world);
         world.sim_mut(smith).project = Some(Project { artifact, progress: 0.0, recipient, payer: Some(payer) });
+        ores::melt_for(world, Order { user: recipient, payer, maker: Some(smith), camp }, artifact);
         mining::smelt(world, None, camp, artifact);
         pending.push((recipient, artifact));
     }
@@ -322,7 +324,7 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
         // Those who know a craft count on someone being free for it, but a blade
         // is only worth asking for where there is a smith to turn to.
         let smith_for = |recipient: SimId, a: Artifact| {
-            !a.takes_master() || tech::knows(able, a.tech()) && steel::affords(world, a, heavy_commission_price(world, a), p.store) && mining::can_forge(world, None, p.camp, &[a]) && heavy_commission_builder(world, payer, recipient, a, &available, &followers).is_some()
+            !a.takes_master() || tech::knows(able, a.tech()) && steel::affords(world, a, heavy_commission_price(world, a), p.store) && mining::can_forge(world, None, p.camp, &[a]) && ores::could_have_made(world, Order { user: recipient, payer, maker: None, camp: p.camp }, a) && heavy_commission_builder(world, payer, recipient, a, &available, &followers).is_some()
         };
         let Some((recipient, artifact)) = heavy_commission_want(world, payer, &clients, smith_for, &pending) else { continue };
         let price = heavy_commission_price(world, artifact);
@@ -346,7 +348,9 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
         b.starvation = (b.starvation - eaten).max(-1.0);
         b.project = Some(Project { artifact, progress: 0.0, recipient, payer: Some(payer) });
         world.stats.heavy_commission_food += price;
-        mining::smelt(world, None, world.sim(payer).camp, artifact);
+        let camp = world.sim(payer).camp;
+        ores::melt_for(world, Order { user: recipient, payer, maker: None, camp }, artifact);
+        mining::smelt(world, None, camp, artifact);
         available.retain(|&id| id != builder);
         pending.push((recipient, artifact));
     }
@@ -361,6 +365,7 @@ fn can_make(world: &World, id: SimId, artifact: Artifact) -> bool {
         && (world.cfg.war_prep || artifact.is_tool())
         && tools::wanted(world, s, artifact)
         && mining::can_forge(world, None, s.camp, &[artifact])
+        && ores::could_have_made(world, Order { user: id, payer: id, maker: None, camp: s.camp }, artifact)
 }
 
 /// Whether someone has the horses to draw something, if it takes any.
@@ -479,12 +484,17 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             continue;
         }
         // Metal for something of their own is smelted when they first set to work on it.
+        let mut project = project;
         if let Some(p) = project.filter(|p| p.payer.is_none() && p.progress <= 0.0)
             && free > 0.0
             && !world.sim(id).is_bound(month)
             && world.sim(id).starvation < reserve
         {
-            mining::smelt(world, None, camp, p.artifact);
+            if ores::melt_for(world, Order { user: id, payer: id, maker: None, camp }, p.artifact) {
+                mining::smelt(world, None, camp, p.artifact);
+            } else {
+                project = None;
+            }
         }
         let costs = project.map_or((0.0, 0.0), |p| (p.artifact.work_cost(world), p.artifact.food_cost(world)));
         let war = world.cfg.war_prep;
