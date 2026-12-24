@@ -448,7 +448,7 @@ fn attempt(world: &mut World, adults: &[SimId], id: SimId, plan: &Plan) {
         g.weight = 0.0;
     }
     if let Some(e) = world.chronicle.get_mut(mark) {
-        (e.text, e.rank) = (text, if was_chief || !behind.is_empty() { 3 } else { 2 });
+        (e.text, e.rank) = (text, if was_chief { 3 } else { 2 });
     }
     let noise = if poison { SILENT } else { QUIET };
     inquest(world, adults, (killer, &behind), victim, (&suspected, noise), mark);

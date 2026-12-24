@@ -133,6 +133,8 @@ const EMIGRATION_HUNGER: f32 = 1.0;
 const EMIGRATION_RATE: f64 = 0.05;
 /// Adults a band needs to get by on its own: about 20 people.
 const VIABLE: usize = 8;
+/// People that a tribe had at its height for its end to be news to everybody.
+const GREAT: usize = 200;
 /// Adults a band of outcasts needs to take land and hold it: about 30 people.
 pub const WHOLE_BAND: usize = 12;
 /// Monthly chance a band asks to join a neighbour, when hardly anyone is left.
@@ -2253,7 +2255,9 @@ pub(crate) fn take_in(world: &mut World, a: usize, b: usize, sponsor: SimId, pro
     world.stats.bands_joined += 1;
     world.stats.joiners += n as u32;
     let text = format!("The {}, only {n} left, joined the {}", people(from), people(to));
-    world.chronicle(ChronicleKind::Tribe, 3, to, text);
+    // The end of a people that never came to much is a matter for the two.
+    let great = world.branch_mut(from).is_some_and(|b| b.peak >= GREAT);
+    world.chronicle(ChronicleKind::Tribe, 2 + great as u8, to, text);
 }
 
 /// People driven out by their chief look for a neighbouring tribe that will
