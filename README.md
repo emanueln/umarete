@@ -48,13 +48,20 @@ Otherwise install it with [rustup](https://rustup.rs).
 cargo run --release
 ```
 
-This starts four founding tribes of 20 hunter-gatherers, each with its own language and customs, far apart on an 18×18 hex map, runs 100 years and prints a report. Useful options:
+This starts four founding tribes of 20 hunter-gatherers, each with its own language and customs, far apart on an 18×18 hex map, runs 100 years and prints a report.
+
+While it runs, a line comes on stderr every hundred years, and every ten seconds when those are slow: the year, the living, the tribes, the latest age reached and roughly how long is left. Ctrl-C (or `kill`) ends the run with the year it is in, and the report, `--csv` and `--chronicle` are still written for the years run; with several runs, those not yet begun are left out. A second Ctrl-C stops at once. This is on Unix only. GNU `timeout` signals twice, which counts as a second Ctrl-C: use `timeout --foreground -s INT`. If you pipe the report into another program, Ctrl-C reaches that too, so send it to a file instead.
+
+Useful options:
 
 ```
 cargo run --release -- --help
 
 # A bigger world for longer
 cargo run --release -- --capacity 3000 --grid 16 --population 50 --years 2000
+
+# Long runs say how they are getting on, on stderr; this keeps them quiet
+cargo run --release -- --years 2000 --no-progress
 
 # The land is --grid parcels to a side (18, or 12 with --no-terrain)
 

@@ -3061,9 +3061,15 @@ impl World {
     }
 
     pub fn run(&mut self) {
+        self.run_while(|_| true);
+    }
+
+    /// As `run`, but asks at the end of each year whether to go on, so that a
+    /// run cut short leaves no year half lived.
+    pub fn run_while(&mut self, mut go_on: impl FnMut(&World) -> bool) {
         for _ in 0..12 * self.cfg.years {
             self.step();
-            if self.month.is_multiple_of(12) && self.is_extinct() {
+            if self.month.is_multiple_of(12) && (!go_on(self) || self.is_extinct()) {
                 break;
             }
         }

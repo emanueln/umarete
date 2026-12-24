@@ -1,5 +1,8 @@
 //! umarete: a simulation of life, adaptation and reproduction.
 
+mod interrupt;
+mod progress;
+
 use clap::{Parser, ValueEnum};
 use umarete::politics::{ElectionMethod, Policy};
 use rayon::prelude::*;
@@ -7,6 +10,7 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::PathBuf;
 use std::time::Instant;
+use progress::Progress;
 use umarete::world::{self, Config, World};
 use umarete::{chronicle, report};
 
@@ -382,6 +386,10 @@ struct Cli {
     /// Write the yearly time series of every run to this CSV file.
     #[arg(long)]
     csv: Option<PathBuf>,
+    /// Say nothing on stderr about how the run is getting on. Otherwise a line
+    /// comes every hundred years, and every ten seconds when those are slow.
+    #[arg(long)]
+    no_progress: bool,
     /// Write the run as a history to read in a browser: a chart of the peoples,
     /// a map, annals, feuds and lives. With several runs, one file per run.
     #[arg(long)]
@@ -513,15 +521,37 @@ fn main() -> std::io::Result<()> {
         .collect();
 
     let started = Instant::now();
+    let asked_for = jobs.len();
+    let progress = Progress::new(!cli.no_progress, cli.years, asked_for);
+    interrupt::listen();
     let worlds: Vec<World> = jobs
         .into_par_iter()
-        .map(|(cfg, seed)| {
+        .enumerate()
+        .filter_map(|(i, (cfg, seed))| {
+            // Once asked to stop, no more runs are begun, though there is always one.
+            if i > 0 && interrupt::asked() {
+                return None;
+            }
             let mut world = World::new(cfg, seed);
-            world.run();
-            world
+            world.run_while(|world| {
+                progress.year(world);
+                !interrupt::asked()
+            });
+            progress.over(&world, interrupt::asked());
+            Some(world)
         })
         .collect();
+    interrupt::release();
     let elapsed = started.elapsed();
+    if interrupt::asked() {
+        let short = worlds.iter().filter(|w| w.month < 12 * cli.years && !w.is_extinct());
+        if let Some(year) = short.map(|w| w.month / 12).min() {
+            match asked_for {
+                1 => eprintln!("Stopped at the end of year {year} of {}; what follows covers the years run.", cli.years),
+                _ => eprintln!("Stopped early: {} of {asked_for} runs begun, the shortest to year {year} of {}.", worlds.len(), cli.years),
+            }
+        }
+    }
 
     if worlds.len() == 1 {
         report::print_run(&worlds[0]);
@@ -541,7 +571,7 @@ fn main() -> std::io::Result<()> {
     }
     if let Some(path) = &cli.chronicle {
         for world in &worlds {
-            let out_path = if worlds.len() == 1 {
+            let out_path = if asked_for == 1 {
                 path.clone()
             } else {
                 let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("chronicle");
@@ -557,11 +587,40 @@ fn main() -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]
     fn the_usual_world_is_the_same_here_as_in_the_browser() {
         let cli = Cli::parse_from(["umarete"]);
         assert_eq!(config(&cli, ElectionMethod::Tournament), Config::default());
+    }
+
+    #[test]
+    fn a_run_stopped_early_is_the_start_of_the_full_one() {
+        let cli = Cli::parse_from("umarete --grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --years 12".split(' '));
+        let cfg = config(&cli, ElectionMethod::Tournament);
+        let csv = |w: &World| {
+            let mut out = Vec::new();
+            report::write_csv(std::slice::from_ref(w), &mut out).unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        let mut full = World::new(cfg.clone(), 1);
+        full.run();
+        let mut asked = World::new(cfg.clone(), 1);
+        asked.run_while(|_| true);
+        assert_eq!((asked.fingerprint(), csv(&asked)), (full.fingerprint(), csv(&full)));
+
+        let stop = AtomicBool::new(false);
+        let mut cut = World::new(cfg, 1);
+        cut.run_while(|w| {
+            // The signal comes in the middle of things and is heeded at the year's end.
+            stop.store(w.month / 12 >= 5, Ordering::Relaxed);
+            !stop.load(Ordering::Relaxed)
+        });
+        assert_eq!((cut.month, cut.stats.yearly.len(), cut.borders.len()), (60, 5, full.borders[..5].len()));
+        // Columns for lines and customs are fixed for the file, so whole rows match.
+        assert_eq!(csv(&cut).lines().count(), 6);
+        assert!(csv(&full).starts_with(&csv(&cut)));
     }
 
     #[test]
