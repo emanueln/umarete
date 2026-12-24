@@ -299,6 +299,9 @@ pub struct Config {
     /// Only those near the head of a noble house stay noble, and houses hold land of
     /// the ruler (see `peerage`).
     pub great_houses: bool,
+    /// A king has more to rule with than a chief, and when most of a people are against
+    /// its ruler it is the ruler who goes (see `crowns`).
+    pub crowns: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
     /// south, and people are made for one or the other (see `climate`).
     pub climate: bool,
@@ -439,6 +442,8 @@ pub struct Tribe {
     pub guard: f32,
     /// Camp heads who have set aside enough of the chief's word to leave.
     pub breakaway: Vec<SimId>,
+    /// Someone who had most of the tribe behind them this month, and how many (see `crowns`).
+    pub risen: Option<(SimId, u32)>,
     /// The camp whose walking times apply to what is being worked out now.
     pub camp: usize,
     /// What an hour of work has brought in lately from each wild source.
@@ -634,6 +639,7 @@ impl Config {
             pantheons: false,
             settled_trades: false,
             great_houses: false,
+            crowns: false,
             climate: false,
             physique: false,
             dietary_genes: false,
@@ -701,7 +707,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, great_houses: false, settled_trades: false, realms: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, great_houses: false, settled_trades: false, realms: false, ..self }
     }
 }
 
@@ -783,6 +789,7 @@ impl Default for Config {
             pantheons: true,
             settled_trades: true,
             great_houses: true,
+            crowns: true,
             climate: true,
             physique: true,
             dietary_genes: true,
@@ -841,6 +848,7 @@ impl Tribe {
             territory: 0.0,
             guard: 0.0,
             breakaway: Vec::new(),
+            risen: None,
             camp: camp::NO_CAMP,
             returns: [1.0; wild::SOURCES],
             election,
@@ -1493,6 +1501,7 @@ pub struct Stats {
     pub luxury: luxury::Tally,
     pub statecraft: statecraft::Tally,
     pub realms: crate::realms::Tally,
+    pub crowns: crate::crowns::Tally,
     pub companies: companies::Tally,
     pub piracy: piracy::Tally,
     pub sieges: sieges::Tally,

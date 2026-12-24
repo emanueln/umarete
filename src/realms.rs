@@ -87,7 +87,8 @@ pub struct Year {
 }
 
 pub(crate) fn means(world: &World, t: &Tribe) -> f32 {
-    if world.cfg.tech_eras { MEANS[t.era as usize] } else { 1.0 }
+    let age = if world.cfg.tech_eras { MEANS[t.era as usize] } else { 1.0 };
+    age * crate::crowns::officers(world, t)
 }
 
 /// Land one can walk to without leaving one's people. Even a short crossing
@@ -239,7 +240,7 @@ pub(crate) fn prize(world: &World, t: &Tribe, b: usize) -> f32 {
     }
     let land = &world.tribes[b].cells;
     let best = land.iter().map(|&c| hold(world, t, c)).fold(0.0f32, f32::max);
-    best * means(world, t).min(1.0) * (1.0 + world.tribes[b].surplus.min(1.0))
+    best * means(world, t).min(1.0) * crate::crowns::claims(world, t) * (1.0 + world.tribes[b].surplus.min(1.0))
 }
 
 pub(crate) fn rooted(world: &World, t: &Tribe) -> bool {
@@ -250,6 +251,9 @@ pub(crate) fn rooted(world: &World, t: &Tribe) -> bool {
 /// A quarrel may part two networks without parting the people. Who would
 /// mind the fields while the others stand watch? Who would feed them?
 pub(crate) fn would_leave(world: &mut World, f: &Factions, leaders: &[usize]) -> bool {
+    if crate::crowns::sooner_stay(world, f, leaders) {
+        return false;
+    }
     let t = &world.tribe;
     if !world.cfg.realms || !rooted(world, t) {
         return true;

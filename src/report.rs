@@ -2902,6 +2902,9 @@ fn print_crime(world: &World) {
         if crate::peerage::on(world) {
             println!("{}", crate::peerage::line(world));
         }
+        if crate::crowns::on(world) {
+            println!("{}", crate::crowns::line(world));
+        }
     }
     if world.cfg.urbanisation {
         let u = &s.urban;

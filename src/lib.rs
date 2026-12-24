@@ -29,6 +29,7 @@ pub mod copper;
 pub mod crews;
 pub mod crime;
 pub mod crops;
+pub mod crowns;
 pub mod culture;
 pub mod density;
 pub mod diet;
