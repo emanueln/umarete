@@ -2531,7 +2531,8 @@ things it has a view of, and three times in four it forbids what the cult is apt
 to, so two peoples of one cult still differ. A faith that breaks away keeps the
 god half the time ("the reformed cult of Baal") or takes another, and is
 otherwise what the quarrel made of it. Where two would be called alike, the
-people's name tells them apart. Raiders who settle bring the cult of their land.
+people's name tells them apart, then whoever preached it ("the reformed cult of
+Baal that San preached"), and where nobody is known to have, its number. Raiders who settle bring the cult of their land.
 Faiths spread, split and are enforced as before (see Belief).
 
 Cults and leanings draw from `World::levant_rng` or not at all. `--no-levant`
@@ -4621,39 +4622,50 @@ as much of it in a month (0.6). There are 2 to 4 deposits of silver, and tin onl
 **Ships ask for it** wherever they put in and somebody knows how to smelt. They have room for 8 to 24 measures and bring 3 to 12 more in coin or
 silver, and 6 to 18 food, all less in turmoil. The chief sells, or whoever has most say in the harbour: what is put by for ships, and what the smiths have
 beyond half their want. Copper is worth 4 times its usual price beyond the sea, half that if 40 measures come at once, and down to a third in the
-worst turmoil. Sellers first ask what it goes for at their market, or 1.3 times what the last ship gave, and come down in two steps to the usual price. They
-are paid in food first if people there go hungry, then in the tin they are short of, fine things the seller would like, coin or silver by weight,
-and more food. Tin and silver are the tribe's, the rest is the seller's. Diggers have had their wage by then.
+worst turmoil. Sellers first ask what it goes for at their market, or 1.3 times what the last ship gave, and come down in two steps to the usual price. Whoever
+in the camp is hungry eats of the ship's food first, the hungriest before the others. Then it pays in the tin they are short of, fine things the seller would
+like, coin or silver by weight, and the rest of the food. Tin and silver are the tribe's. The rest is the seller's, but for copper put by it is the
+chief's, who had it dug, wherever they live, and whoever sold it keeps a tenth.
 
 **Smelting** takes the charcoal of a copper weapon for each measure, from the woods by the tribe's copper mines and then by the harbour. Without wood
 nothing is sold.
 
-**Word of it.** A people remembers what a ship would have taken and what it gave, less each year (0.985 a month). It has that much dug on
-top of what its smiths want, by the bound or by as many free people again as it sends down otherwise. The chief pays those, and only if a measure
-fetched more than the wage for digging it. What they dig is put by, and neither smiths nor neighbours have it, until nobody looks for a ship any more. A port
-that is short of copper to sell buys it from its neighbours, and those hear of the price. Ships count what they make on it as part of what a port is worth
-to them, and come back by the memory they always had. A merchant house puts up to half its stake into copper when it sails itself.
+**Word of it.** A people whose camps ships can reach remembers what a ship would have taken, with all it brought to pay with, and what it gave, less
+each year (0.985 a month). It has that much dug on top of what its smiths want, by the bound or by as many free people again as it sends down otherwise. The
+chief pays those, and only if a measure fetches more than the wage for digging it. What they dig is put by, and neither smiths nor neighbours have it, until
+nobody looks for a ship any more. A port that is short of copper to sell buys it from its neighbours. Those hear that ships want it (0.7 of
+what the port knows) and know what copper goes for where the buyers live, and dig to sell it there on the same terms. They put none by and ask
+for none themselves. Ships count what they make on it as part of what a port is worth to them, and come back by the memory they always had. A merchant
+house puts up to half its stake into copper when it sails itself. It pays the market's price for what the tribe can spare, and for what is put by no less than
+ships last gave.
 
 Small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`), with and without (`--no-levant`), 500 years:
 
-| Seed | Copper dug | Sold abroad (cargoes) | For, as food | Ships | Tin | People, mean of the last century | Woods then |
+| Seed | Copper dug | Sold abroad (cargoes) | For, as food | Ships | Tin | People, mean of the last century |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 991 / 0 | 309 (38) | 783 | 480 / 226 | 2 / 0 | 756 / 627 |
+| 2 | 0 / 0 | 0 | 0 | 527 / 601 | 0 / 0 | 1,182 / 1,384 |
+| 3 | 4,422 / 168 | 544 (149) | 1,711 | 659 / 582 | 118 / 31 | 2,664 / 1,168 |
+
+Nobody in the second learned to work copper. The runs part long before the first cargo, since the peoples and the ground worth settling are others, and
+three seeds don't tell whether the trade makes for more people or fewer. With `--no-tech-eras` metal comes early, and after 300 years it looks like this:
+
+| Seed | Copper dug | Sold abroad (cargoes) | For, as food | Ships | Tin | Coin about | People, mean of the last century |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 6,790 / 2,239 | 1,894 (358) | 5,300 | 571 / 494 | 159 / 487 | 1,694 / 3,420 | 0.57 / 0.47 |
-| 2 | 0 / 0 | 0 | 0 | 590 / 621 | 0 / 0 | 1,243 / 1,129 | 0.67 / 0.68 |
-| 3 | 1,685 / 168 | 188 (55) | 592 | 557 / 469 | 146 / 11 | 786 / 1,506 | 0.64 / 0.64 |
+| 1 | 4,640 / 1,628 | 1,027 (226) | 2,946 | 248 / 197 | 351 / 143 | 1,029 / 598 | 734 / 1,366 |
+| 2 | 4,041 / 748 | 785 (127) | 2,163 | 224 / 278 | 182 / 117 | 1,210 / 443 | 918 / 1,219 |
+| 3 | 3,508 / 876 | 1,022 (256) | 2,981 | 357 / 333 | 249 / 187 | 1,245 / 834 | 250 / 1,906 |
 
-Nobody in the second learned to work copper. The runs part long before the first cargo, since other ground is worth settling, and three seeds don't tell why
-two of them have fewer people. With `--no-tech-eras` metal comes early, and after 300 years it looks like this:
+So 12% to 31% of the copper goes abroad where anyone digs it, 4 to 8 measures at a time, and the island's own smiths have most of it. They also burn
+most of the woods: smelting for ships took 4% to 10% of the charcoal in the second table. A third or more of the price is paid in food, and a sixth or
+less in tin. No house in these worlds had a ship to send.
 
-| Seed | Copper dug | Sold abroad (cargoes) | For, as food | Ships | Tin | Coin about | People, mean of the last century | Woods then |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 5,046 / 396 | 230 (106) | 699 | 269 / 208 | 214 / 50 | 2,149 / 559 | 1,394 / 913 | 0.31 / 0.60 |
-| 2 | 4,254 / 575 | 935 (207) | 2,715 | 387 / 321 | 346 / 128 | 1,774 / 405 | 1,346 / 897 | 0.55 / 0.72 |
-| 3 | 3,491 / 794 | 971 (231) | 2,866 | 392 / 272 | 344 / 127 | 1,637 / 460 | 829 / 615 | 0.62 / 0.65 |
-
-So 5% to 28% of the copper goes abroad where anyone digs it, 2 to 5 measures at a time, and the island's own smiths have most of it. They are also the ones who
-burn the woods: smelting for ships took 1% to 6% of the charcoal in the second table. A third or more of the price is paid in food, and little in tin. No house
-in these worlds had a ship to send.
+**Why ships leave without any.** In a world of 1,000 years (`--grid 8 --across 42 --capacity 135 --farming-tribes 4 --years 1000 --tech-pace 2 --seed 1200`)
+only 397 of 10,213 measures went abroad, though 1,593 ships came and put in 2,318 times. Nobody in the harbours could smelt for the first 600 years, which is more than
+half of those calls. Of the 974 after that, 595 were where people had no copper to spare and no lode of their own, 102 where they had a lode but their smiths
+wanted all there was, 131 where no wood was left to smelt with, 63 where still nobody could smelt, and 83 ended in a sale. A price too high never
+was the reason. By the last two centuries most lodes were worked out (0.14 a month from a dig instead of 0.47), and digging cost more than either neighbours or
+ships would give. Most ports have no lode, and what their neighbours sell them goes to their own smiths first.
 
 The report has a line `Copper across the sea:`, the CSV `copper_abroad`, `copper_cargoes` and `copper_income` (as food), and the live view's panel of the
 realms says how much each has had. The chronicle tells of the first copper a people sells and of a greater cargo than ever. Rolls are on `World::offmap_rng`.

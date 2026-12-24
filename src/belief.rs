@@ -914,7 +914,7 @@ fn preach(world: &mut World, prophet: SimId, old: &FaithInfo) {
     let tribe = world.tribe.id;
     let new = add(world, tribe, taboo, Some(old.id), taught);
     let (tongue, customs) = (world.tribe.language.family, world.tribe.customs);
-    levant::take_cult(world, new, tongue, &customs, None);
+    levant::take_cult(world, new, tongue, &customs, None, Some(prophet));
     world.sim_mut(prophet).faith = new;
     for (id, drawn) in hearers {
         let chance = (GOES_ALONG + GOES_ALONG_LOYAL * drawn) * resonance(world, world.sim(id), new);
@@ -954,7 +954,7 @@ pub fn liberation_faith(world: &mut World, t: usize, founder: SimId, freed: bool
     let taboo = fresh_taboo(world, old);
     let new = add(world, id, taboo, from, taught);
     let tongue = world.tribes[t].language.family;
-    levant::take_cult(world, new, tongue, &customs, None);
+    levant::take_cult(world, new, tongue, &customs, None, Some(founder));
     for m in world.tribes[t].members.clone() {
         world.sim_mut(m).faith = new;
     }
@@ -1094,7 +1094,7 @@ pub fn part_ways(world: &mut World, tribe: &mut Tribe) {
         return;
     }
     let new = found(world, tribe.id, tribe.customs, Some(old));
-    levant::take_cult(world, new, tribe.language.family, &tribe.customs, None);
+    levant::take_cult(world, new, tribe.language.family, &tribe.customs, None, None);
     for &m in &tribe.members {
         let s = world.sim_mut(m);
         if s.faith == old {

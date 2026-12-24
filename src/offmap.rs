@@ -109,7 +109,7 @@ const PURSE: (f32, f32) = (1.0, 5.0);
 pub(crate) const MARKUP: f32 = 1.3;
 const DEARER: f32 = 2.0;
 /// How much of a load of food is fit to sell once it is there, or what it saves them to eat it on the way.
-const GETS_HOME: f32 = 0.7;
+pub(crate) const GETS_HOME: f32 = 0.7;
 const HAGGLES: u32 = 3;
 /// Most camps a ship puts in at on one voyage, what it has to have made to go home before, and how much a
 /// camp a few parcels further along counts for next to the nearest.
@@ -513,6 +513,11 @@ fn lands(world: &World, c: usize) -> bool {
     world.land.is_coastal(c) && world.offmap.shore.get(c).copied().unwrap_or(false)
 }
 
+/// Whether anyone of the tribe at `t` lives where they can.
+pub(crate) fn has_harbour(world: &World, t: usize) -> bool {
+    world.tribe_population(&world.tribes[t]).any(|s| s.alive && s.camp != NO_CAMP && lands(world, s.camp))
+}
+
 /// Whether ships put to sea this month.
 fn sailing(world: &World, c: usize) -> bool {
     world.land.season(c, world.month) >= 1.0
@@ -722,6 +727,7 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
     let coined = guilds::tribe_has_coinage(world, &world.tribes[t]);
     world.offmap.landfalls.push((world.month, cell, Landfall::Merchants));
     let (mut food, mut coin, mut bought) = (0.0, 0.0, 0.0);
+    let no_tin_yet = world.stats.offmap.tin <= 0.0;
 
     // Tin goes to whoever works metal: what they are short of, or a little to see what it does.
     let knows = members.iter().filter(|&&m| world.sim(m).is_adult()).fold(0, |k, &m| k | world.sim(m).knows);
@@ -833,7 +839,7 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
     // What went for copper was sold as well, and that is what they came for.
     let took = food + coin + copper;
     let thinks = took + gain + HOMEWARD * bought;
-    let first_tin = tin >= 0.25 && tally.tin - tin as f64 <= 0.0;
+    let first_tin = tin >= 0.25 && no_tin_yet;
     if !(first || first_tin || world.offmap.told.is_none_or(|m| world.month >= m + TOLD_AGAIN)) {
         return (took, thinks);
     }
@@ -1472,7 +1478,7 @@ fn settle(world: &mut World, a: usize, b: Option<usize>, cell: usize, folk: &Fol
             Some(f) => f,
             None => {
                 let new = belief::found(world, id, customs, old);
-                levant::take_cult(world, new, folk.language.family, &customs, folk.cult);
+                levant::take_cult(world, new, folk.language.family, &customs, folk.cult, None);
                 new
             }
         };
@@ -1821,6 +1827,11 @@ pub(crate) mod tests {
     pub(crate) fn open_the_sea(w: &mut World) {
         dawn(w);
         w.offmap.found = 0;
+    }
+
+    /// A ship lies at a camp of the tribe at `t`, and it isn't the first.
+    pub(crate) fn lies_at(w: &mut World, t: usize, cell: usize, hold: &mut Hold) {
+        call(w, t, cell, hold, "the Far", false);
     }
 
     /// A month in which ships may come from any of them.

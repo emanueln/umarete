@@ -307,7 +307,8 @@ struct Cli {
     /// ways: when they fall ill, rob or sell slaves abroad, or go there for revenge.
     #[arg(long)]
     no_belonging: bool,
-    /// The peoples of the island and beyond the sea are of no particular place, instead of the eastern Mediterranean.
+    /// The peoples of the island and beyond the sea are of no particular place, instead of the eastern Mediterranean, and
+    /// there is no more copper in the hills than elsewhere, nor do ships come for it.
     #[arg(long)]
     no_levant: bool,
     /// Peoples are ruled by chiefs, however many they are: no kings, councils, merchant

@@ -279,16 +279,14 @@ cargo run --release -- --no-piracy
 # The island is alone in the world: no ships, corsairs or raiders from beyond the sea, nobody sails away, and tin is dug at home
 cargo run --release -- --no-offmap
 
-# The island and its peoples are of no particular place: no hills full of copper, and no ships that come for it
-cargo run --release -- --no-levant
-
 # Nobody has baths, arenas, forums or great temples built for their town: no games and no pilgrims
 cargo run --release -- --no-public-works
 
 # Abroad and when they fall ill, people are on their own: nobody knows who feeds them or goes by their own people's ways
 cargo run --release -- --no-belonging
 
-# Peoples of no particular place, instead of the tongues, names, gods, ways and lands of the eastern Mediterranean long ago
+# Peoples of no particular place, instead of the tongues, names, gods, ways and lands of the eastern Mediterranean long ago; and
+# no hills full of copper, nor ships that come for it
 cargo run --release -- --no-levant
 
 # No foreign warbands in the pay of chiefs

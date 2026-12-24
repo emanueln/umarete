@@ -2324,7 +2324,7 @@ impl World {
         }
         if self.cfg.belief {
             tribe.faith = belief::found(self, id, tribe.customs, None);
-            levant::take_cult(self, tribe.faith, tribe.language.family, &tribe.customs, None);
+            levant::take_cult(self, tribe.faith, tribe.language.family, &tribe.customs, None, None);
         }
         tribe.name = self.name_tribe(&tribe.language);
         tongue::remember(self, &tribe.language);

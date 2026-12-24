@@ -18,6 +18,7 @@ use crate::culture::{self, ANCESTORS, Customs, DIVISION, FEROCITY, HARSHNESS, HI
 use crate::luxury::Luxury;
 use crate::maths::pick;
 use crate::names::{AMORITE, CANAANITE, EGYPTIAN, FAMILY_COUNT, HATTIC, HURRIAN, LUWIAN, MINOAN, MYCENAEAN};
+use crate::sim::SimId;
 use crate::world::{World, people};
 use rand::Rng;
 
@@ -199,19 +200,41 @@ pub struct Following {
     pub cult: &'static Cult,
     /// It broke with a faith of the same god.
     reformed: bool,
-    /// The people who first held it, by tribe id, where another faith would be called the same.
-    among: Option<u32>,
-    /// And where even that would not tell them apart.
-    later: bool,
+    /// What else tells it apart.
+    told: Told,
+}
+
+/// What tells a faith from others of the same god that would be called the same: the people who first held it, by tribe id,
+/// whoever preached it, or how many there had been among that people.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Told {
+    Alone,
+    Among(u32),
+    By(SimId),
+    Nth(usize, u32),
 }
 
 impl Following {
-    /// "the cult of Astarte", "the reformed cult of Baal among the ...", with `who` naming the people.
-    fn name(&self, who: impl Fn(u32) -> String) -> String {
-        let later = if self.later { "later " } else { "" };
-        let reformed = if self.reformed { "reformed " } else { "" };
-        let among = self.among.map_or_else(String::new, |t| format!(" among the {}", who(t)));
-        format!("the {later}{reformed}cult of {}{among}", self.cult.god)
+    /// "the cult of Astarte", "the reformed cult of Baal among the ...", with `who` naming the people and `whose` telling
+    /// of the one who preached it.
+    fn name(&self, who: impl Fn(u32) -> String, whose: impl Fn(SimId, &str) -> String) -> String {
+        let cult = format!("{}cult of {}", if self.reformed { "reformed " } else { "" }, self.cult.god);
+        match self.told {
+            Told::Alone => format!("the {cult}"),
+            Told::Among(t) => format!("the {cult} among the {}", who(t)),
+            Told::By(id) => whose(id, &cult),
+            Told::Nth(n, t) => {
+                let ending = match (n % 10, n % 100) {
+                    (_, 11..=13) => "th",
+                    (1, _) => "st",
+                    (2, _) => "nd",
+                    (3, _) => "rd",
+                    _ => "th",
+                };
+                let nth = ["second", "third", "fourth", "fifth", "sixth"].get(n - 2).map_or_else(|| format!("{n}{ending}"), |o| o.to_string());
+                format!("the {nth} {cult} among the {}", who(t))
+            }
+        }
     }
 }
 
@@ -236,8 +259,8 @@ pub(crate) fn cult_over_there(world: &mut World, tongue: usize) -> &'static Cult
 /// A faith just founded by people of a tongue, who live by `customs`, is one of the old cults: the
 /// one they bring with them (`brought`), or one of their tongue's that nobody has taken up yet. What it
 /// forbids and teaches leans that way. One that broke with another keeps its god or takes another, and
-/// is otherwise what the quarrel made of it.
-pub(crate) fn take_cult(world: &mut World, faith: u32, tongue: usize, customs: &Customs, brought: Option<&'static Cult>) {
+/// is otherwise what the quarrel made of it. `by` is whoever preached it, if that is known.
+pub(crate) fn take_cult(world: &mut World, faith: u32, tongue: usize, customs: &Customs, brought: Option<&'static Cult>, by: Option<SimId>) {
     if !world.cfg.levant {
         return;
     }
@@ -264,24 +287,32 @@ pub(crate) fn take_cult(world: &mut World, faith: u32, tongue: usize, customs: &
     }
     let tribe = world.faiths[k].tribe;
     let reformed = old.is_some_and(|o| o.god == cult.god);
-    let namesakes: Vec<(u32, bool)> = world.faiths.iter().filter_map(|f| f.cult.filter(|c| c.cult.god == cult.god && c.reformed == reformed).map(|_| (f.tribe, true))).collect();
-    let (among, later) = ((!namesakes.is_empty()).then_some(tribe), namesakes.iter().any(|n| n.0 == tribe));
-    world.faiths[k].cult = Some(Following { cult, reformed, among, later });
+    let namesakes: Vec<(u32, Told)> = world.faiths.iter().filter_map(|f| f.cult.filter(|c| c.cult.god == cult.god && c.reformed == reformed).map(|c| (f.tribe, c.told))).collect();
+    // Two who preached may well have had the same name.
+    let same = |a: Told, b: Told| match (a, b) {
+        (Told::By(x), Told::By(y)) => world.sim(x).name == world.sim(y).name,
+        _ => a == b,
+    };
+    let nth = Told::Nth(1 + namesakes.iter().filter(|n| n.0 == tribe).count(), tribe);
+    let told = [namesakes.is_empty().then_some(Told::Alone), namesakes.iter().all(|n| n.0 != tribe).then_some(Told::Among(tribe)), by.map(Told::By)];
+    let told = told.into_iter().flatten().find(|&t| namesakes.iter().all(|n| !same(n.1, t))).unwrap_or(nth);
+    world.faiths[k].cult = Some(Following { cult, reformed, told });
 }
 
 fn following(world: &World, faith: u32) -> Option<Following> {
     faith.checked_sub(1).and_then(|k| world.faiths.get(k as usize)).and_then(|f| f.cult)
 }
 
-/// A new faith's cult as the chronicle names it, after a comma; or nothing where there are no cults.
+/// A new faith's cult as the chronicle names it when it tells of whoever preached it, after a comma; or nothing where there
+/// are no cults.
 pub(crate) fn named(world: &World, faith: u32) -> String {
-    following(world, faith).map_or_else(String::new, |f| format!(", {}", f.name(people)))
+    following(world, faith).map_or_else(String::new, |f| format!(", {}", f.name(people, |_, cult| format!("their own {cult}"))))
 }
 
 /// The same for the report and the page, with the people's name written out.
 pub(crate) fn cult_name(world: &World, faith: u32) -> Option<String> {
     let who = |t: u32| world.lineage.iter().find(|b| b.id == t).map_or_else(|| "outcasts".to_string(), |b| b.name.clone());
-    following(world, faith).map(|f| f.name(who))
+    following(world, faith).map(|f| f.name(who, |id, cult| format!("the {cult} that {} preached", world.sim(id).name)))
 }
 
 pub fn on(world: &World) -> bool {
@@ -350,7 +381,7 @@ mod tests {
             let already = cults.iter().filter(|c| held(&w, c.god) > 0).count();
             for _ in already..cults.len() {
                 let id = belief::found(&mut w, 0, customs, None);
-                take_cult(&mut w, id, tongue, &customs, None);
+                take_cult(&mut w, id, tongue, &customs, None, None);
                 let god = following(&w, id).unwrap().cult.god;
                 assert!(!gods.contains(&god) && held(&w, god) == 1, "{god} again, with others free");
                 gods.push(god);
@@ -360,7 +391,7 @@ mod tests {
         // Once all are taken, another people has its own cult of one of them, and is told apart.
         let names: Vec<String> = (0..CULTS[HURRIAN].len() * 2).map(|n| {
             let id = belief::found(&mut w, 100 + n as u32, customs, None);
-            take_cult(&mut w, id, HURRIAN, &customs, None);
+            take_cult(&mut w, id, HURRIAN, &customs, None, None);
             named(&w, id)
         }).collect();
         for (k, name) in names.iter().enumerate() {
@@ -379,7 +410,7 @@ mod tests {
             let tongue = w.tribes[0].language.family;
             let new = belief::found(&mut w, 0, customs, Some(old));
             let drawn = w.faiths[new as usize - 1].clone();
-            take_cult(&mut w, new, tongue, &customs, None);
+            take_cult(&mut w, new, tongue, &customs, None, None);
             let (was, now) = (following(&w, old).unwrap(), following(&w, new).unwrap());
             // The quarrel makes it what it is: the cult only names it.
             assert_eq!((w.faiths[new as usize - 1].taboo, w.faiths[new as usize - 1].tenets), (drawn.taboo, drawn.tenets));
@@ -392,6 +423,29 @@ mod tests {
     }
 
     #[test]
+    fn however_often_a_people_falls_out_over_a_god_each_faith_has_a_name_of_its_own() {
+        for preached in [true, false] {
+            let mut w = World::new(small(1), 4);
+            let (tongue, customs) = (w.tribes[0].language.family, [0.5; culture::COUNT]);
+            let members = w.tribes[0].members.clone();
+            let mut names = vec![cult_name(&w, w.tribes[0].faith).unwrap()];
+            for n in 0..12 {
+                let last = w.faiths.len() as u32;
+                let new = belief::found(&mut w, 0, customs, Some(last));
+                // One of them preaches two new ways in a row.
+                let by = members[if n == 5 { 4 } else { n }];
+                take_cult(&mut w, new, tongue, &customs, None, preached.then_some(by));
+                let name = cult_name(&w, new).unwrap();
+                assert!(!names.contains(&name), "{name} twice");
+                assert!(name.len() < 80 && !name.contains("later"), "{name}");
+                assert!(!named(&w, new).contains(" that "), "whoever preached it is spoken of already: {}", named(&w, new));
+                names.push(name);
+            }
+            assert_eq!(names.iter().any(|n| n.ends_with(" preached")), preached, "{names:?}");
+        }
+    }
+
+    #[test]
     fn what_a_cult_forbids_and_teaches_pulls_a_faith_without_fixing_it() {
         // Canaanites of Astarte: small game, shared work and rich food.
         let astarte = &CULTS[CANAANITE][1];
@@ -401,7 +455,7 @@ mod tests {
             let mut customs = [0.5; culture::COUNT];
             customs[DIVISION] = w.levant_rng.gen_range(0.0..=1.0);
             let id = belief::found(&mut w, 0, customs, None);
-            take_cult(&mut w, id, CANAANITE, &customs, Some(astarte));
+            take_cult(&mut w, id, CANAANITE, &customs, Some(astarte), None);
             let faith = &w.faiths[id as usize - 1];
             forbidden += (faith.taboo == Taboo::SmallGame) as u32;
             work.push(faith.tenets[DIVISION].unwrap());
@@ -418,7 +472,7 @@ mod tests {
         let mut w = World::new(Config { nutrition: false, ..small(1) }, 2);
         let customs = [0.5; culture::COUNT];
         let id = belief::found(&mut w, 0, customs, None);
-        take_cult(&mut w, id, CANAANITE, &customs, Some(&CULTS[CANAANITE][0]));
+        take_cult(&mut w, id, CANAANITE, &customs, Some(&CULTS[CANAANITE][0]), None);
         assert_eq!(w.faiths[id as usize - 1].tenets[RICH_FOOD], None);
     }
 
