@@ -1606,13 +1606,14 @@ more is *theirs*.
 
 **Taking up a god.** Whoever comes round to one by any of the ways under Belief (a patron, a
 ruler, a priest, a neighbour, force) no longer gives up their own for it. They give it a share of 0.2,
-and a further 0.2 of the rest each time. So do those who are married to someone who holds it (up to about
-0.6% a month), who trade with one (2% a deal), or who went to see its temple; now and then
+and a further 0.2 of the rest each time. So do those who are married to someone who holds it (at a base rate of
+0.6% a month, up to about 1.35% for those most open to it), who trade with one (2% a deal, up to about 4.5%), or who went to see its temple; now and then
 someone goes along with pilgrims to a god they never worshipped. All are likelier for people who
 care little for tradition, among peoples who care for gods, and if the god teaches
 what they think already. A god under a share of 0.06 is dropped, as is the least of more than
 four, and one with 1.1 times the share of the first becomes the first. A priest keeps
-0.6 for the god they serve. A child gets the gods of both parents, by the say each has.
+0.6 for the god they serve. A child gets the gods of both parents, by the say each has, and keeps those
+of a parent who dies.
 
 **Prayer.** In a drought, in sickness, in the last three months before a birth, and before a
 battle people ask a god for help, the devout oftenest, and offer up to a month's food, half of it to a priest of
@@ -1630,7 +1631,8 @@ the thanks it gets, a twentieth forgotten each year, may make it known for somet
 **Care.** Each month a god's share comes 0.6% nearer to its part in all that keeps someone at
 worship: habit, whoever they are married to, fresh rites, a priest, and a temple or monument where
 they live. More of it counts for less (to the power of 0.75). So the god with the priest leads, a small
-one lives on in houses that keep to it, and one whom nobody serves fades. Every god with 0.05 of a people has
+one lives on in houses that keep to it, and one whom nobody serves fades. That power is an assumption about how one person
+feels, that care for a god sates, and not something measured: without it whoever has the priest and the temple crowds out all others. Every god with 0.05 of a people has
 its feasts: which one a rite is for goes by the root of its share, 1.5 times that for the ruler's.
 
 **What goes by share**: gifts at rites, tithes to a temple, work on a monument, gifts of
@@ -1647,47 +1649,56 @@ one of a jealous faith.
 **One god under two names.** Once a year the world looks at each two gods whom the same people worship: at least 6 of
 them, and 15% of the smaller cult. They come nearer to being one by up to 0.08 a year, times the
 part of the smaller cult that holds both, how alike their teachings are (nothing from a mean gap of 0.45), how far they are asked for the same things, and how well
-their peoples get on. They drift apart by 0.01 a year, and faster between enemies. At 1
+their peoples get on. Two faiths of a god of one name go twice as fast, whatever they are asked for. They drift apart by 0.01 a year, and faster between enemies; and by
+up to 0.03 more as far as both are worshipped where they have a priest, a monument or a temple of their own, whose people live by the difference.
+In the worlds measured below a pair came nearer 2,149 times in a year and drifted apart 1,603 times. At 1
 they are one. The more worshipped keeps its number and everything of the other's passes to it:
 followers, priests, temples, monuments, groves, scripture and wrongs remembered. Teachings blend by devotion, the taboo is the one more
-strictly kept, and the peoples warm by 0.2. A faith that broke with another can't rejoin it for 50 years. The dead and
-the chronicle keep the old number, which leads to the new one (`pantheon::now`), and so do books and exiles over the sea.
+widely kept (devotion times how strict people are), and the peoples warm by 0.2. A faith that broke with another doesn't come nearer to it, or to what that has become
+part of, while anyone lives who went along with the break. The dead and
+the chronicle keep the old number, which leads to the new one (`pantheon::now`), and so do books and exiles over the sea. Those who leave the island take all the gods they have between them along, and their
+children's children come back with them.
 The report calls it by both: "the cult of Reshef, whom the Sakiti call the Ingot God".
 
 **Jealous faiths** allow no other god. A new faith is jealous with a chance of 2% for a founding people, 5% for a band that left, 12% for a prophet, 25%
 for the freed and 10% for outcasts, 25 points more where people were leaned on for their faith in the
 last 20 years, and at least half the time if the one it broke with was. Whoever takes one up gives up all others, which people do a quarter as readily as taking up one
-beside theirs; they leave it 0.15 times as readily. Its people resent and are resented
+beside theirs, and leave it as seldom. But they keep an eye on each other: whoever has a patron or spouse of the same jealous faith listens
+only 0.3 times as readily to anyone else, be it a patron, a ruler, a priest, a trader or whoever they are married to. And they help
+each other: a patron or a neighbour with seed who is asked for help says no `1 - devotion` times as often to one of their own faith. Its people resent and are resented
 twice as much, marry out 1.5 times as unwillingly, and their gods never merge.
 
-While a faith that broke with a people's old one is still about (0.02 of them), nobody founds another: whoever has had enough of the old one goes to that.
+**Joining a prophet.** Someone about to preach against the old faith (see Reform) first looks at those among their people who broke with it before.
+They go over to one of them with a chance of its `resonance × (1 - dissent from it / dissent from the old faith)`, and those who answer to them may come along as they would to
+a faith of their own. If it doesn't speak for them they found another.
 
 **Measured** on four small worlds (seeds 1 to 4, `--grid 6 --across 32 --capacity 75 --tribes 3 --farming-tribes 2 --years 400 --tech-pace 2`),
 means over the years or counts for each world, with the range:
 
 | | many gods | `--no-many-gods` |
 | --- | --- | --- |
-| gods each | 2.3 (2.0-2.8) | 1 |
-| grown-ups with several | 84% (67-93%) | 0 |
-| overlap within a people | 0.86 | 0.96 |
-| overlap between peoples | 0.73 (0.64-0.82) | 0.73 (0.58-0.83) |
-| faiths someone holds first | 2.8 (1.8-3.4) | 2.1 (1.5-2.5) |
-| mergers | 2.8 (2-4) | |
-| jealous faiths that arose | 1.5 (0-5) | |
-| married at home to someone of another first god | 8.0% | 2.0% |
-| marriages between peoples | 1,014 | 1,033 |
-| leaned on for their faith | 13 (2-37) | 34 (5-65) |
-| faiths of prophets | 8.5 (4-18) | 23 (2-46) |
-| faiths of bands that left | 5.5 (2-9) | 2.8 (0-5) |
-| fights that were holy wars | 11 (2-20) | 19 (7-26) |
-| risings with too little faith shared, all four | 2 | 1 |
-| people | 887 (564-1,548) | 972 (857-1,057) |
+| gods each | 2.1 (2.0-2.2) | 1 |
+| grown-ups with several | 85% (76-92%) | 0 |
+| overlap within a people | 0.83 | 0.96 |
+| overlap between peoples | 0.69 (0.57-0.79) | 0.73 (0.58-0.83) |
+| faiths someone holds first | 3.1 (2.6-4.1) | 2.1 (1.5-2.5) |
+| mergers | 4 (1-7) | |
+| jealous faiths that arose | 2.3 (0-5) | |
+| most of the grown-ups in jealous faiths at any time | 21% (0-44%) | |
+| married at home to someone of another first god | 9.2% | 2.0% |
+| marriages between peoples | 764 | 1,033 |
+| leaned on for their faith | 45 (2-124) | 34 (5-65) |
+| faiths of prophets | 8 (1-16) | 23 (2-46) |
+| would-be prophets who joined others | 13 (0-39) | |
+| faiths of bands that left | 5.8 (0-10) | 2.8 (0-5) |
+| fights that were holy wars | 12 (1-24) | 19 (7-26) |
+| people | 774 (391-1,182) | 972 (857-1,057) |
 
-Several gods each, mixed marriages and fewer prophets stand out from the noise. Fewer people leaned on and fewer holy wars point the way one would expect, but the ranges
-meet. The rest doesn't, population included: over 12 more seeds of 250 years, with nearly the same numbers, there were 0.86 people per km² with many gods and 0.96
-without, where single worlds went from 0.1 to 1.8. In three of the four worlds peoples ended with the same two to four gods in different proportions, and in one
-nearly everyone had gone over to one. Jealous faiths stayed small, 1 person in a mean year, though with other numbers for how readily people join and leave them one came to
-hold a whole world. The run time is within a tenth for as many people.
+Several gods each and mixed marriages stand out from the noise, and fewer prophets nearly so. The rest doesn't, population included: over 8 more seeds of 250 years a mean year had 502 people with many
+gods and 576 without, and the last year 1,182 and 952. All twelve worlds ended with at least two gods, in different proportions among their peoples.
+
+A jealous faith held 44% of a world once, 14% to 25% in three more and 4% or less in the other eight, and most were gone by the end. None of the twelve was taken over. It can happen: with 0.02 instead of 0.03 a year
+for what priests and temples do against mergers, one of the first four ended with 80% in jealous faiths. Nothing holds it back, or helps it, but what is told above.
 
 The report has a line `Gods:` and names what a people worships beside its faith. `--csv` adds
 `several_gods`, `gods_each`, `gods_within`, `gods_between`, `gods_taken_up`, `gods_dropped`, `cults_merged`,

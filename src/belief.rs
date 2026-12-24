@@ -791,7 +791,7 @@ pub(crate) fn resonance(world: &World, s: &Sim, faith: u32) -> f32 {
 
 /// How many times as readily someone listens to others than those around them:
 /// less if their patron, or whoever they are married to, holds their faith.
-fn company(world: &World, s: &Sim) -> f32 {
+pub(crate) fn company(world: &World, s: &Sim) -> f32 {
     let shared = |p: SimId| world.sim(p).alive && pantheon::share(world.sim(p), s.faith) >= 0.5;
     if s.patron.into_iter().chain(marriage::spouses(s)).any(shared) { IN_COMPANY } else { 1.0 }
 }
@@ -859,7 +859,10 @@ fn come_round(world: &mut World) {
         }
         if !s.is_adult() {
             let raised_in: Vec<u32> = [s.mother, s.father].into_iter().flatten().map(|p| world.sim(p)).filter(|p| p.alive).map(|p| p.faith).collect();
-            if !raised_in.is_empty() && !raised_in.contains(&s.faith) {
+            // What a parent believed who has died isn't forgotten.
+            let late = |p: &Sim| !p.alive && pantheon::on(world) && pantheon::now(world, p.faith) == s.faith;
+            let kept = [s.mother, s.father].into_iter().flatten().any(|p| late(world.sim(p)));
+            if !raised_in.is_empty() && !raised_in.contains(&s.faith) && !kept {
                 let parents: Vec<&Sim> = [s.mother, s.father].into_iter().flatten().map(|p| world.sim(p)).filter(|p| p.alive).collect();
                 let others = pantheon::passed_on(world, &parents, raised_in[0], weight);
                 let s = world.sim_mut(id);
@@ -869,7 +872,7 @@ fn come_round(world: &mut World) {
         }
         let patron = s.patron.map(|p| world.sim(p)).filter(|p| p.alive).map(|p| {
             let owned = s.bond.is_some() && p.norms[culture::FAITH] >= DEVOUT_HOLDER;
-            (p.faith, CONVERT * (0.5 + 0.5 * p.norms[culture::FAITH]) * if owned { HOUSEHOLD_CONVERTS } else { 1.0 }, Cause::Patron)
+            (p.faith, CONVERT * (0.5 + 0.5 * p.norms[culture::FAITH]) * if owned { HOUSEHOLD_CONVERTS } else { 1.0 } * pantheon::kept_to(world, s), Cause::Patron)
         });
         let company = company(world, s);
         let ruler = Some((ruling, CONVERT * (0.5 + 0.5 * devotion) * zeal * company, Cause::Patron));
@@ -906,9 +909,6 @@ pub fn reform_stage(world: &mut World) {
     }
     let settled = |f: &&FaithInfo| f.from.is_none() || world.month >= f.founded + SETTLED_FAITH;
     let Some(old) = info(world, world.tribe.faith).filter(settled).cloned() else { return };
-    if pantheon::heard_already(world, old.id) {
-        return;
-    }
     let mut people: BTreeMap<SimId, u32> = Default::default();
     for s in world.tribe.members.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult() && !s.is_bound(world.month)) {
         if let Some(p) = s.patron {
@@ -934,20 +934,52 @@ pub fn reform_stage(world: &mut World) {
     for (prophet, chance) in prophets {
         if world.belief_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
             world.stats.disasters.prophets += shaken.is_some() as u32;
-            preach(world, prophet, &old);
+            match kindred(world, prophet, &old) {
+                Some(faith) => join(world, prophet, &old, faith),
+                None => preach(world, prophet, &old),
+            }
             return;
         }
     }
 }
 
-/// `prophet` founds a faith of their own, and those of their people and family
-/// in the active tribe who are willing take it up at once.
-fn preach(world: &mut World, prophet: SimId, old: &FaithInfo) {
+/// Where others broke with the `old` faith before, a prophet may find that they speak for them already: the likelier the
+/// more of their quarrel with it is settled there, and the more they agree with the rest.
+fn kindred(world: &mut World, prophet: SimId, old: &FaithInfo) -> Option<u32> {
+    if !pantheon::on(world) {
+        return None;
+    }
+    let s = world.sim(prophet);
+    let views = wants(world, s);
+    let quarrel = dissent(&views, old);
+    let suits = |f: &FaithInfo| resonance(world, s, f.id) * (1.0 - dissent(&views, f) / quarrel.max(1e-6));
+    let others = pantheon::of_people(&world.tribe).filter(|&(god, _)| pantheon::broke_with(world, god, old.id)).filter_map(|(god, _)| info(world, god));
+    let (faith, chance) = others.map(|f| (f.id, suits(f))).reduce(|a, b| if b.1 > a.1 { b } else { a })?;
+    world.pantheon_rng.gen_bool(chance.clamp(0.0, 1.0) as f64).then_some(faith)
+}
+
+/// `prophet` leaves the `old` faith for one that broke with it before, with those who are willing to go along.
+fn join(world: &mut World, prophet: SimId, old: &FaithInfo, faith: u32) {
+    let (hearers, _) = hearers(world, prophet, old);
+    let gone = lead(world, prophet, hearers, faith);
+    world.stats.pantheon.joined += 1;
+    let tribe = world.tribe.id;
+    let tail = match gone {
+        0 => String::new(),
+        1 => ", and one other went along".to_string(),
+        n => format!(", and {n} others went along"),
+    };
+    let text = format!("{} had enough of the faith of the {}, and found what they were looking for in {}{tail}", person(prophet), people(tribe), pantheon::told(world, faith));
+    world.chronicle(ChronicleKind::Tribe, 1, tribe, text);
+}
+
+/// Those of a prophet's people and family in the active tribe who might go along with them, each with how much they are
+/// drawn to; and the prophet with all who answer to them.
+fn hearers(world: &World, prophet: SimId, old: &FaithInfo) -> (Vec<(SimId, f32)>, Vec<SimId>) {
     let able = |id: SimId| {
         let s = world.sim(id);
         id != prophet && s.alive && s.is_adult() && s.faith == old.id && !specialists::is_priest(s) && world.tribe.chief != Some(id)
     };
-    // Each with how much they are drawn to go along.
     let mut hearers: Vec<(SimId, f32)> = Vec::new();
     let mut network = vec![prophet];
     for &id in world.tribe.members.iter().filter(|&&id| able(id)) {
@@ -959,6 +991,31 @@ fn preach(world: &mut World, prophet: SimId, old: &FaithInfo) {
             hearers.push((id, drawn));
         }
     }
+    (hearers, network)
+}
+
+/// `prophet` takes up the faith `new`, and so do those of `hearers` who are willing. Returns how many are.
+fn lead(world: &mut World, prophet: SimId, hearers: Vec<(SimId, f32)>, new: u32) -> u32 {
+    let mut gone = 0;
+    pantheon::follow(world, prophet, new);
+    for (id, drawn) in hearers {
+        let chance = (GOES_ALONG + GOES_ALONG_LOYAL * drawn) * resonance(world, world.sim(id), new);
+        if world.belief_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
+            pantheon::follow(world, id, new);
+            gone += 1;
+        }
+    }
+    // They answer to nobody of the faith they left.
+    if world.sim(prophet).patron.is_some_and(|p| world.sim(p).faith != new) {
+        social::change_patron(world, prophet, None);
+    }
+    gone
+}
+
+/// `prophet` founds a faith of their own, and those of their people and family
+/// in the active tribe who are willing take it up at once.
+fn preach(world: &mut World, prophet: SimId, old: &FaithInfo) {
+    let (hearers, network) = hearers(world, prophet, old);
     let mut taught = preached(world, old, prophet, &network);
     nobility::take_a_view(world, &mut taught, world.sim(prophet).norms[culture::HIERARCHY]);
     let taboo = if world.belief_rng.gen_bool(KEEPS_TABOO) { old.taboo } else { fresh_taboo(world, Some(old.taboo)) };
@@ -967,17 +1024,8 @@ fn preach(world: &mut World, prophet: SimId, old: &FaithInfo) {
     let (tongue, customs) = (world.tribe.language.family, world.tribe.customs);
     levant::take_cult(world, new, tongue, &customs, None, Some(prophet));
     pantheon::begins(world, new, Origin::Prophet, tribe);
-    pantheon::follow(world, prophet, new);
-    for (id, drawn) in hearers {
-        let chance = (GOES_ALONG + GOES_ALONG_LOYAL * drawn) * resonance(world, world.sim(id), new);
-        if world.belief_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
-            pantheon::follow(world, id, new);
-        }
-    }
-    // They answer to nobody of the faith they left.
-    if world.sim(prophet).patron.is_some_and(|p| world.sim(p).faith != new) {
-        social::change_patron(world, prophet, None);
-    }
+    lead(world, prophet, hearers, new);
+    pantheon::broke(world, new);
     world.stats.belief.reforms += 1;
     let over = letters::schism(world, prophet, old.id, new);
     let text = format!("{} broke with the faith of the {}{over} and began preaching a new way{}{}{}", person(prophet), people(tribe), levant::named(world, new), nobility::teaching(world, new), pantheon::claims(world, new));
@@ -1012,7 +1060,8 @@ pub fn liberation_faith(world: &mut World, t: usize, founder: SimId, freed: bool
         pantheon::follow(world, m, new);
     }
     world.tribes[t].faith = new;
-    world.tribes[t].gods.clear();
+    pantheon::broke(world, new);
+    world.tribes[t].gods = pantheon::gods_among(world, &world.tribes[t].members);
     world.stats.belief.liberation_faiths += 1;
     let teaches = if freed { "that nobody is born a slave" } else { "of their years in the wild" };
     let cult = levant::named(world, new);
@@ -1067,8 +1116,8 @@ pub fn persecution_stage(world: &mut World) {
     // Priests never change.
     let gives_way = if specialists::is_priest(s) { 0.0 } else { (1.0 - s.norms[culture::FAITH]) * (1.0 - s.t(Trait::Tradition) / 200.0) };
     if world.belief_rng.gen_bool(gives_way.clamp(0.0, 1.0) as f64) {
-        pantheon::turn(world, id, faith, Cause::Force);
-        world.stats.belief.forced_conversions += 1;
+        // One of many gods may only take the ruler's up beside their own.
+        world.stats.belief.forced_conversions += pantheon::turn(world, id, faith, Cause::Force) as u32;
         return;
     }
     world.sim_mut(id).grievance += PERSECUTED;
@@ -1120,8 +1169,7 @@ pub fn spread_abroad(world: &mut World) {
             let s = world.sim(listener);
             let moved = pliant(s) * letters::held_fast(world, s) * resonance(world, s, faith) * company(world, s) * (0.5 + 0.5 * relation.max(0.0));
             if world.belief_rng.gen_bool(moved.clamp(0.0, 1.0) as f64) {
-                pantheon::turn(world, listener, faith, Cause::Neighbours);
-                world.stats.belief.spread_abroad += 1;
+                world.stats.belief.spread_abroad += pantheon::turn(world, listener, faith, Cause::Neighbours) as u32;
             }
         }
     }
@@ -1161,6 +1209,7 @@ pub fn part_ways(world: &mut World, tribe: &mut Tribe) {
         }
     }
     tribe.faith = new;
+    pantheon::broke(world, new);
     world.stats.belief.schisms += 1;
     let (parent, rule) = (world.tribe.id, taboo(world, new).map_or("", Taboo::rule));
     // What they quarrelled over most is always among what they teach.
@@ -2840,5 +2889,101 @@ mod tests {
         assert!(w.belief_rng == fresh, "no draws");
         assert_eq!(format!("{:?}", w.stats.belief), format!("{:?}", Tally::default()));
         assert!(w.holy_wrath.is_empty() && w.faiths.is_empty() && w.sims.iter().all(|s| s.faith == NO_FAITH));
+    }
+
+    /// Two faiths, of which the second broke with the first over harshness, and a prophet at odds with the first.
+    fn torn(second: f32) -> (World, Vec<SimId>) {
+        let (mut w, m) = chiefdom(30, 0.8);
+        w.cfg.many_gods = true;
+        w.faiths[0].tenets[culture::HARSHNESS] = Some(0.1);
+        let mut other = w.faiths[0].clone();
+        (other.id, other.from, other.tenets[culture::HARSHNESS]) = (2, Some(1), Some(second));
+        w.faiths.push(other);
+        for &id in &m[1..4] {
+            w.sim_mut(id).faith = 2;
+        }
+        w.sim_mut(m[5]).norms[culture::HARSHNESS] = 0.9;
+        w.sim_mut(m[5]).bent = Default::default();
+        w.tribe.gods = pantheon::gods_among(&w, &m);
+        (w, m)
+    }
+
+    #[test]
+    fn a_prophet_joins_those_who_broke_with_the_old_faith_before_if_they_speak_for_them() {
+        let went = |second: f32| {
+            let (mut w, m) = torn(second);
+            let old = w.faiths[0].clone();
+            (0..200).filter(|_| kindred(&mut w, m[5], &old) == Some(2)).count()
+        };
+        let (w, m) = torn(0.9);
+        let own = dissent(&wants(&w, w.sim(m[5])), &w.faiths[0]);
+        assert!(own > DISSENT, "{own}");
+        assert!(went(0.9) > 150 && went(0.12) < 60, "{} and {}", went(0.9), went(0.12));
+        // Those who follow them may come along.
+        let (mut w, m) = torn(0.9);
+        w.sim_mut(m[6]).patron = Some(m[5]);
+        w.sim_mut(m[6]).traits.set(Trait::Loyalty, 100.0);
+        let old = w.faiths[0].clone();
+        join(&mut w, m[5], &old, 2);
+        assert_eq!((w.sim(m[5]).faith, w.faiths.len(), w.stats.pantheon.joined, w.stats.belief.reforms), (2, 2, 1, 0));
+        assert!(w.chronicle.last().unwrap().text.contains("found what they were looking for"));
+        w.cfg.many_gods = false;
+        assert_eq!(kindred(&mut w, m[7], &old), None);
+    }
+
+    #[test]
+    fn a_child_keeps_the_faith_of_a_parent_who_died() {
+        for many in [true, false] {
+            let mut w = world(1, 12, Taboo::BigGame);
+            w.cfg.many_gods = many;
+            w.faiths.push(FaithInfo { id: 2, jealous: true, ..w.faiths[0].clone() });
+            let m = w.tribes[0].members.clone();
+            (w.sim_mut(m[2]).mother, w.sim_mut(m[2]).father, w.sim_mut(m[2]).age) = (Some(m[0]), Some(m[1]), 100);
+            for id in [m[0], m[2]] {
+                w.sim_mut(id).faith = 2;
+            }
+            w.sim_mut(m[0]).alive = false;
+            w.tribes[0].members.retain(|&x| x != m[0]);
+            w.activate(0);
+            come_round(&mut w);
+            assert_eq!(w.sim(m[2]).faith, if many { 2 } else { 1 });
+        }
+    }
+
+    #[test]
+    fn only_those_who_change_their_first_god_have_given_in() {
+        let mut leaned = 0;
+        for seed in 0..40 {
+            let (mut w, m) = chiefdom(30, 1.0);
+            (w.cfg.many_gods, w.pantheon_rng) = (true, rand::SeedableRng::seed_from_u64(seed));
+            w.belief_rng = rand::SeedableRng::seed_from_u64(seed);
+            w.faiths.push(FaithInfo { id: 2, ..w.faiths[0].clone() });
+            w.tribe.customs[culture::HARSHNESS] = 0.7;
+            w.sim_mut(m[0]).norms[FAITH] = 1.0;
+            w.sim_mut(m[4]).faith = 2;
+            w.sim_mut(m[4]).norms[FAITH] = 0.0;
+            for _ in 0..60 {
+                persecution_stage(&mut w);
+            }
+            leaned += w.stats.pantheon.taken_up.iter().sum::<u32>();
+            assert_eq!(w.stats.belief.forced_conversions, (w.sim(m[4]).faith == 1) as u32);
+        }
+        assert!(leaned > 0);
+    }
+
+    #[test]
+    fn a_new_people_spares_the_holy_places_of_all_its_gods() {
+        let mut w = world(1, 40, Taboo::BigGame);
+        w.cfg.many_gods = true;
+        w.faiths.push(FaithInfo { id: 2, ..w.faiths[0].clone() });
+        let group: Vec<SimId> = w.tribes[0].members[..12].to_vec();
+        for &id in &group {
+            pantheon::turn(&mut w, id, 2, Cause::Trade);
+        }
+        let cell = w.tribes[0].cells[0];
+        raise(&mut w, cell, 2);
+        let new = crate::outcasts::found_free(&mut w, 0, &group, &[cell]);
+        let t = w.tribes.iter().find(|t| t.id == new).unwrap();
+        assert!(pantheon::theirs(t, 2) && w.stats.belief.desecrated == 0 && w.holy_wrath.is_empty());
     }
 }

@@ -16,6 +16,7 @@
 //! their grain starts over.
 
 use crate::nomads;
+use crate::pantheon;
 use crate::better_farming;
 use crate::earthworks;
 use crate::disasters;
@@ -883,7 +884,7 @@ fn seek_seed(world: &mut World, adults: &[SimId], members: &[SimId]) {
     if theirs <= mine || same_household(world, giver, head) || world.sim(giver).grain < SEED_PER_PLOT {
         return;
     }
-    if world.rng.gen_bool(social::generosity_chance(world.sim(giver), world.sim(head))) {
+    if world.rng.gen_bool(pantheon::helps(world, world.sim(giver), world.sim(head))) {
         // Enough to sow one plot, or to improve their own.
         world.sim_mut(giver).grain -= SEED_PER_PLOT;
         world.sim_mut(giver).prestige += SEED_PER_PLOT;

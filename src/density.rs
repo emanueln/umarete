@@ -89,10 +89,9 @@ mod tests {
     use super::*;
     use crate::disease::Strain;
 
-    /// A small world with parcels of the usual size, where everybody farms. One world says little of how many live in it, so it is kept
-    /// to the history it had with one god each.
+    /// A small world with parcels of the usual size, where everybody farms.
     fn small(density: bool, years: u32) -> World {
-        let mut w = World::new(Config { grid: 6, across_km: 32.0, capacity: 75.0, founding_tribes: 2, farming_tribes: 2, years, density, many_gods: false, ..Config::default() }, 3);
+        let mut w = World::new(Config { grid: 6, across_km: 32.0, capacity: 75.0, founding_tribes: 2, farming_tribes: 2, years, density, ..Config::default() }, 3);
         w.run();
         w
     }

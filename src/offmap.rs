@@ -316,6 +316,8 @@ pub struct Voyagers {
     language: Language,
     customs: Customs,
     faith: u32,
+    /// All their gods with the share of each, where people have many (see `pantheon`).
+    gods: Vec<(u32, f32)>,
     ancestry: [f32; MAX_FOUNDING_TRIBES],
     genomes: Vec<Genome>,
     knows: Knowledge,
@@ -1080,6 +1082,7 @@ struct Folk {
     language: Language,
     customs: Customs,
     faith: Option<u32>,
+    gods: Vec<(u32, f32)>,
     /// The cult they bring with them, where nobody on the island had it first (see `levant`).
     cult: Option<&'static Cult>,
     ancestry: [f32; MAX_FOUNDING_TRIBES],
@@ -1275,6 +1278,7 @@ fn raiders(world: &mut World) {
             language: realm.language.drift_with(0.0, &mut world.offmap_rng),
             customs,
             faith: None,
+            gods: Vec::new(),
             cult,
             ancestry: [0.0; MAX_FOUNDING_TRIBES],
             genomes: Vec::new(),
@@ -1474,7 +1478,8 @@ fn settle(world: &mut World, a: usize, b: Option<usize>, cell: usize, folk: &Fol
     if world.cfg.belief {
         let customs = folk.customs;
         // Children of those who left the island may still pray like them.
-        let old = folk.faith.filter(|&f| f != belief::NO_FAITH).map(|f| pantheon::now(world, f));
+        let gods = pantheon::brought(world, &folk.gods);
+        let old = gods.first().map(|g| g.0).or(folk.faith.filter(|&f| f != belief::NO_FAITH).map(|f| pantheon::now(world, f)));
         let faith = match old.filter(|_| world.offmap_rng.gen_bool(0.5)) {
             Some(f) => f,
             None => {
@@ -1487,9 +1492,11 @@ fn settle(world: &mut World, a: usize, b: Option<usize>, cell: usize, folk: &Fol
         world.tribes[a].faith = faith;
         for m in world.tribes[a].members.clone() {
             if world.sim(m).bond.is_none() {
+                pantheon::bring_up(world, m, &gods);
                 pantheon::follow(world, m, faith);
             }
         }
+        world.tribes[a].gods = pantheon::gods_among(world, &world.tribes[a].members);
     }
     let name = world.name_tribe(&folk.language);
     world.tribes[a].name = name;
@@ -1601,7 +1608,7 @@ fn set_sail(world: &mut World, t: usize, cell: usize, who: &[SimId], fed_up: &[(
     let wants: Vec<Customs> = group.iter().map(|&m| world.sim(m)).filter(|s| s.is_adult()).map(|s| culture::preference(s, None)).collect();
     let customs = std::array::from_fn(|k| wants.iter().map(|w| w[k]).sum::<f32>() / wants.len().max(1) as f32);
     let lost = world.offmap_rng.gen_bool(LOST[sail.is_some() as usize]);
-    let gone = Voyagers { from, month: world.month, heads: group.len() as u32, why, lost, returned: None, language: world.tribes[t].language.clone(), customs, faith: world.sim(head).faith, ancestry, genomes, knows };
+    let gone = Voyagers { from, month: world.month, heads: group.len() as u32, why, lost, returned: None, language: world.tribes[t].language.clone(), customs, faith: world.sim(head).faith, gods: pantheon::gods_among(world, &group), ancestry, genomes, knows };
     if let Some(s) = sail {
         world.ships.remove(s);
     }
@@ -1659,6 +1666,7 @@ fn come_back(world: &mut World, v: &Voyagers) {
         language: v.language.drift_with(0.0, &mut world.offmap_rng),
         customs,
         faith: Some(v.faith),
+        gods: v.gods.clone(),
         cult: None,
         ancestry: v.ancestry,
         genomes: v.genomes.clone(),
@@ -1727,8 +1735,10 @@ fn home_again(world: &mut World, folk: Folk, party: usize, port: Option<(usize, 
         return;
     };
     let id = world.tribes[t].id;
+    let gods = pantheon::brought(world, &v.gods);
     for m in world.tribes[a].members.clone() {
-        let faith = pantheon::now(world, v.faith);
+        let faith = gods.first().map_or_else(|| pantheon::now(world, v.faith), |g| g.0);
+        pantheon::bring_up(world, m, &gods);
         pantheon::follow(world, m, faith);
         let s = world.sim_mut(m);
         (s.camp, s.tribe) = (at, id);
@@ -1856,7 +1866,7 @@ pub(crate) mod tests {
 
     fn sea_peoples(w: &mut World) -> Folk {
         let language = w.offmap.realms[0].language.clone();
-        Folk { called: "strangers".into(), language, customs: [0.8; culture::COUNT], faith: None, cult: None, ancestry: [0.0; MAX_FOUNDING_TRIBES], genomes: Vec::new(), knows: 0, parent: None }
+        Folk { called: "strangers".into(), language, customs: [0.8; culture::COUNT], faith: None, gods: Vec::new(), cult: None, ancestry: [0.0; MAX_FOUNDING_TRIBES], genomes: Vec::new(), knows: 0, parent: None }
     }
 
     /// Everyone is where they should be: in one tribe if they live, and tribes hold what the land says they do.
