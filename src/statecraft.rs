@@ -678,6 +678,7 @@ fn govern(world: &mut World) {
             }
             continue;
         };
+        crate::peerage::grant(world, chief, g, 1);
         collect(world, chief, g.who, &there);
         goes_their_own_way(world, chief, g, &there);
     }
@@ -685,6 +686,7 @@ fn govern(world: &mut World) {
 
 /// The ruler puts someone in charge of a camp: kin and the loyal first, and best of all someone who lives there.
 fn appoint(world: &mut World, chief: SimId, cell: usize, there: &[SimId]) {
+    let heir = crate::peerage::heir(world, chief, cell);
     let taken = |id: SimId| world.tribe.state.governors.iter().any(|g| g.who == id);
     let c = world.sim(chief);
     let fits = |id: SimId| {
@@ -695,7 +697,7 @@ fn appoint(world: &mut World, chief: SimId, cell: usize, there: &[SimId]) {
     };
     let mut pool: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| id != chief && free(world, id) && !taken(id) && world.sim(id).carrying.is_none()).collect();
     pool.retain(|&id| there.contains(&id) || world.sim(id).camp == c.camp && social::close_kin(world.sim(id), c));
-    let Some(who) = pool.into_iter().max_by(|&a, &b| fits(a).total_cmp(&fits(b)).then(b.cmp(&a))) else { return };
+    let Some(who) = heir.or_else(|| pool.into_iter().max_by(|&a, &b| fits(a).total_cmp(&fits(b)).then(b.cmp(&a)))) else { return };
     let sent = !there.contains(&who);
     if sent {
         // With their family.
@@ -746,6 +748,7 @@ fn goes_their_own_way(world: &mut World, chief: SimId, g: Governor, there: &[Sim
     let home: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| world.sim(id).is_born() && world.sim(id).camp == seat).collect();
     let (s, c) = (world.sim(g.who), world.sim(chief));
     let drive = ((s.t(Trait::Ambition) - 50.0) / 50.0).max(0.0) as f64 * (1.0 - s.t(Trait::Loyalty) as f64 / 100.0) * (1.0 + s.grievance as f64);
+    let drive = crate::peerage::resentment(world, g.who, drive);
     let odds = (strength(world, there) / strength(world, &home).max(1.0)).min(1.5) as f64;
     let kin = if social::close_kin(s, c) { KIN } else { 1.0 };
     if !world.statecraft_rng.gen_bool((REVOLT * drive * odds * kin).clamp(0.0, 1.0)) {
@@ -757,6 +760,7 @@ fn goes_their_own_way(world: &mut World, chief: SimId, g: Governor, there: &[Sim
     let id = world.tribe.id;
     let text = format!("{}, who had governed a camp of the {} for {}, sent the collectors of {} home and took no more orders", person(g.who), people(id), years(world.month - g.since), person(chief));
     world.chronicle(ChronicleKind::Leadership, 3, id, text);
+    crate::peerage::rise_with(world, g.who);
 }
 
 fn years(months: u32) -> String {

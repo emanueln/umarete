@@ -2899,6 +2899,9 @@ fn print_crime(world: &World) {
     }
     if world.cfg.hierarchy && world.cfg.specialists {
         println!("{}", nobility_line(world));
+        if crate::peerage::on(world) {
+            println!("{}", crate::peerage::line(world));
+        }
     }
     if world.cfg.urbanisation {
         let u = &s.urban;
@@ -3333,6 +3336,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if ranked {
         write!(out, ",noble_houses,nobles,mean_hierarchy,egalitarian_tribes,aristocratic_tribes")?;
     }
+    let landed = worlds.iter().any(crate::peerage::on);
+    if landed {
+        write!(out, ",noble_lands")?;
+    }
     let steeled = worlds.iter().any(|w| w.cfg.steel);
     if steeled {
         write!(out, ",copper_forged,bronze_forged,iron_forged,steel_forged,copper_held,bronze_held,iron_held,steel_held,armed")?;
@@ -3587,6 +3594,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if ranked {
                 write!(out, ",{},{},{:.3},{},{}", y.noble_houses, y.nobles, y.mean_hierarchy, y.egalitarian_tribes, y.aristocratic_tribes)?;
+            }
+            if landed {
+                write!(out, ",{}", y.noble_lands)?;
             }
             if steeled {
                 for n in y.metal_forged.iter().chain(&y.metal_held) {

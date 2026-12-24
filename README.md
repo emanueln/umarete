@@ -300,6 +300,10 @@ cargo run --release -- --no-pantheons
 # then needs a lasting house, stores that keep or a busy settlement
 cargo run --release -- --no-settled-trades
 
+# Every descendant of a noble house stays noble for ever, there is room for a house to every 18 grown-ups,
+# and houses hold no land of the ruler (it needs hierarchy)
+cargo run --release -- --no-great-houses
+
 # No priests who come over the sea with the god of their land and stay to preach it (they need the world beyond the sea, belief and many gods)
 cargo run --release -- --no-foreign-priests
 

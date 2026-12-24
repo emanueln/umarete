@@ -2248,6 +2248,18 @@ one of equals it is forgotten with a chance of 1 in 60 a month.
   hungry emigrants and guilds leaving town who have one within reach usually try
   it first.
 
+### Great houses
+
+Blood runs thin (`peerage.rs`). Only the head of a house, their close kin and grandchildren are sure to stay noble, with any chief, governor or captain it has and the children of all these. Others sink among the free folk, one in five each year. There is room for a house to every 90 grown people instead of 18, and founding one is slower while chiefs have little to rule with (see Seats of power).
+
+People learn **whom to bow to** from who feeds them. In a chiefdom the view of rank grows towards 0.3, and up to 0.6 more where everybody follows some patron and the chief has the means of the Bronze Age, by 0.6% of the way a month.
+
+**Land.** Whoever has governed a camp or province for five years may be given it to hold, within about three years more, and founds a house if they had none. In a camp the heir then expects to follow. A grasping ruler may refuse a disloyal one, least often if they are kin. In a province the late governor's house has the better claim.
+
+**Slights.** A refused heir leaves the house with something against the ruler, and so do years of living under others after giving chiefs itself. A tenth is forgotten each year, more if it marries into the ruler's family. It makes a lord quicker to break away. When one does, others with a slight may rise with them, each for themself.
+
+`--no-great-houses` turns this off. Rolls are on `World::nobility_rng`. The report has a line `Noble lands:`, the CSV `noble_lands`, and the live view says what a house holds, which house rules and which bears a grudge.
+
 Views and noble houses draw from their own stream (`World::nobility_rng`).
 `--no-hierarchy` turns it all off, and `--no-specialists` does too, since there
 is then no rank. With it and `--no-horses` both set, a run is the same as before

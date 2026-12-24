@@ -56,6 +56,9 @@ pub struct NobleHouse {
     /// Chiefs it has given its people, and the most members it ever had.
     pub chiefs: u16,
     pub peak: u16,
+    /// Parcels it holds of the ruler, and what it holds against them (see `peerage`).
+    pub lands: Vec<usize>,
+    pub slight: f32,
 }
 
 impl NobleHouse {
@@ -84,6 +87,12 @@ pub struct Tally {
     pub houses_extinct: u32,
     /// People of younger branches who are nobles no longer.
     pub sunk: u32,
+    /// Camps given to a house to hold, passed on to an heir and kept from one, and
+    /// lords who rose because another had.
+    pub granted: u32,
+    pub inherited: u32,
+    pub refused: u32,
+    pub joined: u32,
     /// Weddings of two nobles.
     pub noble_marriages: u32,
     pub noble_chiefs: u32,
@@ -325,8 +334,9 @@ fn drift(world: &mut World) {
     let plenty = world.tribe.surplus.max(0.0) / (world.tribe.surplus.max(0.0) + PLENTY);
     // Those who hold that all are equal take a lot to change their minds.
     let pull = DRIFT * (0.45 * slaves + 0.35 * mounted + 0.2 * plenty) * world.tribe.customs[HIERARCHY];
+    let learned = crate::peerage::whom_to_bow_to(world, share(&|s| s.patron.is_some()));
     let k = &mut world.tribe.customs[HIERARCHY];
-    *k = (*k + pull * (1.0 - *k)).clamp(0.0, 1.0);
+    *k = (*k + pull * (1.0 - *k) + learned).clamp(0.0, 1.0);
 }
 
 /// Nobles of the active tribe who are grown, living and free.
@@ -383,6 +393,8 @@ pub(crate) fn found(world: &mut World, founder: SimId) -> u32 {
         chariots: 0,
         chiefs: (world.tribe.chief == Some(founder)) as u16,
         peak: 0,
+        lands: Vec::new(),
+        slight: 0.0,
     });
     join(world, h, founder);
     for c in world.sim(founder).children.clone() {

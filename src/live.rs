@@ -333,8 +333,15 @@ fn noble_houses(world: &World) -> String {
     list(shown_houses(world), |h| {
         let head = world.sim(h.head);
         let cell = if head.camp < world.land.len() { head.camp.to_string() } else { "-1".into() };
+        // The parcels it holds of the ruler, what it has against them, and whether it is their own.
+        let land = if crate::peerage::on(world) {
+            let rules = world.tribes.iter().any(|t| t.chief.is_some_and(|c| h.members.contains(&c)));
+            format!(",{},{:.2},{rules}", list(&h.lands, |c| c.to_string()), h.slight)
+        } else {
+            String::new()
+        };
         format!(
-            "[{},{},{},{},{},{},{},{},{cell}]",
+            "[{},{},{},{},{},{},{},{},{cell}{land}]",
             h.id,
             text(&h.name),
             h.tribe,
@@ -1119,7 +1126,7 @@ mod tests {
     #[test]
     fn a_view_tells_of_horses_and_nobility_only_when_enabled() {
         for enabled in [true, false] {
-            let mut w = World::new(Config { horses: enabled, hierarchy: enabled, ..Config::default() }, 3);
+            let mut w = World::new(Config { horses: enabled, hierarchy: enabled, great_houses: false, ..Config::default() }, 3);
             let ids = w.tribes[0].members.clone();
             let id = w.tribes[0].id;
             let head = *ids.iter().find(|&&i| w.sim(i).is_adult()).unwrap();
@@ -1143,6 +1150,8 @@ mod tests {
                 chariots: 3,
                 chiefs: 2,
                 peak: 1,
+                lands: Vec::new(),
+                slight: 0.0,
             });
             let (v, shown) = (view(&w, 0, 0), tribe(&w, &w.tribes[0]));
             let knows = shown.contains("\"horsemanship\"") && shown.contains("\"chariotry\"");
