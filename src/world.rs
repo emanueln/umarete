@@ -20,6 +20,7 @@ use crate::coin;
 use crate::pricefix;
 use crate::luxury;
 use crate::patronage;
+use crate::ventures;
 use crate::nomads;
 use crate::better_farming;
 use crate::earthworks;
@@ -92,6 +93,7 @@ const PATRONAGE_STREAM: u64 = 0x5eed_9a7e;
 const PRICEFIX_STREAM: u64 = 0x5eed_c495;
 const LUXURY_STREAM: u64 = 0x5eed_6e35;
 const SERVANTS_STREAM: u64 = 0x5eed_5e7f;
+const VENTURES_STREAM: u64 = 0x5eed_4e47;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -255,6 +257,9 @@ pub struct Config {
     /// The well-off spend what they have on feasts, horses, gifts, weddings and the
     /// dead (see `patronage`).
     pub patronage: bool,
+    /// People with idle coin stake it on merchant houses' voyages and pay captains
+    /// to raid, for a share of what comes back (see `ventures`).
+    pub risk_capital: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
     /// south, and people are made for one or the other (see `climate`).
     pub climate: bool,
@@ -562,6 +567,7 @@ impl Config {
             embezzlement: false,
             brewing: false,
             patronage: false,
+            risk_capital: false,
             climate: false,
             physique: false,
             dietary_genes: false,
@@ -625,7 +631,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, ..self }
     }
 }
 
@@ -697,6 +703,7 @@ impl Default for Config {
             embezzlement: true,
             brewing: true,
             patronage: true,
+            risk_capital: true,
             climate: true,
             physique: true,
             dietary_genes: true,
@@ -1117,6 +1124,8 @@ pub struct YearSnapshot {
     pub price_caps: u32,
     /// What the well-off had spent by this year, and the horses they keep (see `patronage`).
     pub patronage: patronage::Year,
+    /// What had been staked on others by this year (see `ventures`).
+    pub ventures: ventures::Year,
     pub price_decrees: u32,
     pub grain_held_back: f32,
     pub grain_sly: f32,
@@ -1356,6 +1365,7 @@ pub struct Stats {
     pub taverns: taverns::Tally,
     pub brewing: brewing::Tally,
     pub patronage: patronage::Tally,
+    pub ventures: ventures::Tally,
     pub climate: climate::Tally,
     pub reputation: reputation::Tally,
     pub coin: coin::Tally,
@@ -1884,6 +1894,8 @@ pub struct World {
     /// Draws for how the well-off spend, and what they are remembered for.
     pub patronage_rng: ChaCha8Rng,
     pub patronage: patronage::State,
+    pub ventures_rng: ChaCha8Rng,
+    pub ventures: ventures::State,
     pub strains: Vec<disease::Strain>,
     pub outbreaks: Vec<disease::Outbreak>,
     /// Everyone there has ever been. This and what tribes, land, crews and warbands there are
@@ -2095,6 +2107,8 @@ impl World {
             luxury_rng: ChaCha8Rng::seed_from_u64(seed ^ LUXURY_STREAM),
             patronage_rng: ChaCha8Rng::seed_from_u64(seed ^ PATRONAGE_STREAM),
             patronage: Default::default(),
+            ventures_rng: ChaCha8Rng::seed_from_u64(seed ^ VENTURES_STREAM),
+            ventures: Default::default(),
             strains: Vec::new(),
             outbreaks: Vec::new(),
             sims: Vec::new().into(),
@@ -3512,6 +3526,7 @@ impl World {
             sieges: sieges::of_all(self),
             price_caps: pricefix::active_count(self),
             patronage: patronage::year(self),
+            ventures: ventures::year(self),
             price_decrees: self.stats.pricefix.decrees,
             grain_held_back: self.stats.pricefix.held_back,
             grain_sly: self.stats.pricefix.sly_sold,

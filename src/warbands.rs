@@ -28,6 +28,7 @@ use crate::social::{self, Factions};
 use crate::specialists;
 use crate::tech::Artifact;
 use crate::tongue;
+use crate::ventures;
 use crate::world::{ChronicleKind, World, people, person};
 use rand::Rng;
 use std::collections::HashMap;
@@ -799,8 +800,13 @@ pub fn raid_stage(world: &mut World) {
             continue;
         }
         let others = volunteers(world, a, captain);
+        // Whoever has paid for it makes the captain readier to go, and others to follow.
+        let heads = men.len() + 2;
+        let pledge = ventures::pledge(world, a, captain, heads);
+        let eager = pledge.eagerness(world, a, heads);
         let mut options: Vec<(usize, f32)> = Vec::new();
         for (t, chance) in raid_options(world, a, b, &men, &others) {
+            let chance = chance * eager;
             if world.warband_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
                 options.push((t, chance));
             }
@@ -813,11 +819,11 @@ pub fn raid_stage(world: &mut World) {
         let mut party = vec![captain];
         party.extend(men.into_iter().filter(|&m| m != captain));
         for (id, chance) in others {
-            if world.warband_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
+            if world.warband_rng.gen_bool((chance * eager).clamp(0.0, 1.0) as f64) {
                 party.push(id);
             }
         }
-        intertribal::warband_raid(world, a, target, captain, party);
+        ventures::raid(world, a, target, captain, party, pledge);
     }
 }
 

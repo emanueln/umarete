@@ -47,6 +47,7 @@ use crate::tech::{self, Artifact, Tech};
 use crate::tolls;
 use crate::tools;
 use crate::urban::{self, Tier};
+use crate::ventures;
 use crate::warbands;
 use crate::world::{ChronicleKind, Tribe, World, people};
 use crate::writing;
@@ -477,6 +478,20 @@ pub(crate) fn porters(world: &World, t: usize, camp: usize, food: f32, first: Op
         s.camp == camp && fit(world, s) && tribe.chief != Some(id) && !travelled(world, id)
     };
     strongest(world, tribe.members.iter().copied().filter(can), first, ((food / LOAD).ceil() as usize).clamp(1, MOST_PORTERS))
+}
+
+/// The same, for a company `grown` times as big as usual.
+fn grown_porters(world: &World, t: usize, camp: usize, food: f32, first: Option<SimId>, grown: f32) -> Vec<SimId> {
+    if grown <= 1.0 {
+        return porters(world, t, camp, food, first);
+    }
+    let tribe = &world.tribes[t];
+    let can = |&id: &SimId| {
+        let s = world.sim(id);
+        s.camp == camp && fit(world, s) && tribe.chief != Some(id) && !travelled(world, id)
+    };
+    let most = (MOST_PORTERS as f32 * grown) as usize;
+    strongest(world, tribe.members.iter().copied().filter(can), first, ((food / LOAD).ceil() as usize).clamp(1, most))
 }
 
 /// The `n` strongest of some people, after `first` if they are among them.
@@ -1359,12 +1374,14 @@ struct Venture {
 }
 
 /// The best thing a house at camp `home` could buy in one place to sell in another.
-fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize) -> Option<Venture> {
+fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize, backing: &ventures::Subscription) -> Option<Venture> {
     let mut best: Option<Venture> = None;
-    let budget = STAKE * world.guilds[house as usize].coffer;
-    if budget < SMALL_CHANGE {
+    let own = STAKE * world.guilds[house as usize].coffer;
+    if own < SMALL_CHANGE {
         return None;
     }
+    // Backers' coin buys more, and pays for a bigger company to carry it.
+    let (budget, grown) = (own + backing.extra(), backing.grown());
     // For what weighs next to nothing they go further.
     let further = if luxury::on(world) { luxury::FURTHER } else { 0 };
     let near = |j: usize| j != home && affinity_within(world, &stalls[home], &stalls[j], Some(house), further) > 0.0;
@@ -1377,7 +1394,7 @@ fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize) -> Opt
             if reputation::shunned(world, world.tribes[buys.tribe].id, world.guilds[house as usize].master, Some(house)) {
                 continue;
             }
-            if let Some(v) = fine_venture(world, stalls, house, (from, to), to == away, far).filter(|v| best.as_ref().is_none_or(|b| v.profit > b.profit)) {
+            if let Some(v) = fine_venture(world, stalls, house, (from, to), to == away, far, budget).filter(|v| best.as_ref().is_none_or(|b| v.profit > b.profit)) {
                 best = Some(v);
             }
             if far {
@@ -1398,7 +1415,7 @@ fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize) -> Opt
             };
             if let Some(larder) = sells.larder.filter(|l| !l.herd) {
                 let wanted = buys.members.len() as f32 * (LARDER_FILL + buys.hunger);
-                let carried = LOAD * MOST_PORTERS as f32 * stalls[home].haul() * hold;
+                let carried = LOAD * MOST_PORTERS as f32 * stalls[home].haul() * hold * grown;
                 let (buy_p, sell_p) = pricefix::caravan_prices(world, house, sells.cell, buys.cell, here.grain, there.grain);
                 let food = larder.spare.min(budget / buy_p).min(carried).min(wanted).min((purse + credit) / sell_p);
                 consider(Wares::Grain { larder, food }, food * buy_p, food * (1.0 - lost) * sell_p);
@@ -1410,7 +1427,7 @@ fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize) -> Opt
             for item in things.chain(beer).chain(drapery(sells, buys)).chain(bullion(world, sells, buys, budget.min(purse + credit))) {
                 let (asked, paid) = (item.asked(world, sells.cell) * here.goods, item.paid(world, buys.cell) * there.goods);
                 let made = item.made();
-                if items.len() < MOST_WARES * wares
+                if items.len() < ((MOST_WARES * wares) as f32 * grown) as usize
                     && cost + asked <= budget
                     && price + paid <= purse + credit
                     && !(made.is_some() && makers.contains(&item.seller()))
@@ -1429,12 +1446,11 @@ fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize) -> Opt
 
 /// What a house would make by taking fine things and nothing else from one camp to another, for
 /// whoever there would give it most for them.
-fn fine_venture(world: &World, stalls: &[Stall], house: u32, (from, to): (usize, usize), lends: bool, far: bool) -> Option<Venture> {
+fn fine_venture(world: &World, stalls: &[Stall], house: u32, (from, to): (usize, usize), lends: bool, far: bool, budget: f32) -> Option<Venture> {
     let (sells, buys) = (&stalls[from], &stalls[to]);
     if !luxury::on(world) || sells.luxury == [None; luxury::COUNT] {
         return None;
     }
-    let budget = STAKE * world.guilds[house as usize].coffer;
     let (here, there) = (going(world, sells.cell).goods, going_for(world, buys, house).goods);
     let mut patrons: Vec<SimId> = buys.wants_luxury.iter().flatten().copied().filter(|&id| world.sim(id).guild != Some(house)).collect();
     patrons.sort_unstable();
@@ -1506,15 +1522,22 @@ fn ventures(world: &mut World, stalls: &mut [Stall]) {
         if !world.guild_rng.gen_bool(CARAVAN) {
             continue;
         }
-        let Some(venture) = best_venture(world, stalls, house, home) else { continue };
-        if caravan(world, stalls, house, home, &venture) {
+        let own = STAKE * world.guilds[house as usize].coffer;
+        let t = stalls[home].tribe;
+        let backing = ventures::subscribe(world, house, t, cell, if own < SMALL_CHANGE { 0.0 } else { own });
+        let Some(venture) = best_venture(world, stalls, house, home, &backing) else { continue };
+        let grain = if let Wares::Grain { food, .. } = venture.wares { food } else { 0.0 };
+        let stakes = ventures::pay_in(world, house, &backing, venture.cost, grain);
+        if caravan(world, stalls, house, home, &venture, &stakes, backing.grown()) {
             restock(world, stalls, [venture.from, venture.to]);
+        } else {
+            ventures::refund(world, house, &stakes);
         }
     }
 }
 
 /// A house's people make the journey. Returns whether anyone set out.
-fn caravan(world: &mut World, stalls: &[Stall], house: u32, home: usize, v: &Venture) -> bool {
+fn caravan(world: &mut World, stalls: &[Stall], house: u32, home: usize, v: &Venture, stakes: &ventures::Stakes, grown: f32) -> bool {
     let away = if v.from == home { v.to } else { v.from };
     let (base, far) = (&stalls[home], &stalls[away]);
     let g = house as usize;
@@ -1523,7 +1546,7 @@ fn caravan(world: &mut World, stalls: &[Stall], house: u32, home: usize, v: &Ven
         Wares::Goods(_) => v.cost,
         Wares::Fine { .. } => luxury::LIGHT * v.cost,
     };
-    let mut party = porters(world, base.tribe, base.cell, load, Some(world.guilds[g].master));
+    let mut party = grown_porters(world, base.tribe, base.cell, load, Some(world.guilds[g].master), grown);
     if party.is_empty() {
         return false;
     }
@@ -1630,6 +1653,7 @@ fn caravan(world: &mut World, stalls: &[Stall], house: u32, home: usize, v: &Ven
     }
     let profit = guilds::wealth(world, house) - before;
     reputation::came_home(world, house, profit);
+    let profit = ventures::settle(world, house, stakes, profit);
     guilds::reckon(world, house, profit, DIVIDEND);
     true
 }
@@ -2788,7 +2812,7 @@ mod tests {
             }
             w.trade_contacts.clear();
             w.guilds[0].coffer = 10.0;
-            assert!(caravan(&mut w, &stalls, 0, 0, &venture));
+            assert!(caravan(&mut w, &stalls, 0, 0, &venture, &Default::default(), 1.0));
         }
         assert_eq!((w.stats.bandits.ambushes, w.stats.bandits.tolls_paid, w.stats.guilds.house_passages), (0, 0, 0));
     }
@@ -2796,7 +2820,7 @@ mod tests {
     #[test]
     fn a_houses_profit_counts_what_it_paid_to_pass() {
         let (mut w, _, _, stalls, venture) = house_and_band();
-        assert!(caravan(&mut w, &stalls, 0, 0, &venture));
+        assert!(caravan(&mut w, &stalls, 0, 0, &venture, &Default::default(), 1.0));
         assert_eq!(w.stats.guilds.house_passages, 1);
         let (profit, after) = (w.guilds[0].profit, guilds::wealth(&w, 0));
         let dividend = (DIVIDEND * profit).max(0.0);
@@ -2808,12 +2832,12 @@ mod tests {
         let (mut w, _, _, stalls, venture) = house_and_band();
         // Danger that no band there answers for.
         w.land.risk.fill(1.0);
-        assert!(!caravan(&mut w, &stalls, 0, 0, &venture));
+        assert!(!caravan(&mut w, &stalls, 0, 0, &venture, &Default::default(), 1.0));
         assert_eq!((w.stats.guilds.house_passages, w.guilds[0].coffer), (0, 10.0));
         // With only the band's own stretch to fear, it pays and goes.
         w.land.risk.fill(0.0);
         w.land.risk[2] = 1.0;
-        assert!(caravan(&mut w, &stalls, 0, 0, &venture));
+        assert!(caravan(&mut w, &stalls, 0, 0, &venture, &Default::default(), 1.0));
         assert_eq!(w.stats.guilds.house_passages, 1);
     }
 
@@ -2844,11 +2868,11 @@ mod tests {
     fn a_house_takes_rings_to_whoever_wants_to_be_seen_with_them() {
         let (mut w, a, stalls, buyer) = rings();
         assert_eq!((stalls[0].luxury[0], stalls[1].wants_luxury[0]), (Some(a[4]), Some(buyer)));
-        let v = best_venture(&w, &stalls, 0, 0).expect("a venture");
+        let v = best_venture(&w, &stalls, 0, 0, &Default::default()).expect("a venture");
         let Wares::Fine { items, far: false } = &v.wares else { panic!("{v:?}") };
         assert!(matches!(items[..], [Item::Fine(_, _, Luxury::Jewelry, 1.0)]), "all that seven coin will buy: {items:?}");
         let before = all_coin(&w);
-        assert!(caravan(&mut w, &stalls, 0, 0, &v));
+        assert!(caravan(&mut w, &stalls, 0, 0, &v, &Default::default(), 1.0));
         let t = &w.stats.luxury;
         assert!(t.sold[2][0] == 1.0 && t.caravans == 1 && t.margin > 0.0 && w.guilds[0].profit > 0.0);
         assert!(w.sim(a[4]).coin > 0.0 && w.treasures.chests[&buyer].own[0] == 1.0 && w.treasures.chests[&a[4]].stock[0] == 1.0);
