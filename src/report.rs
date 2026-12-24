@@ -1,5 +1,6 @@
 //! Text reports and CSV output.
 
+use crate::levant;
 use crate::interest::{self, Lender};
 use crate::market;
 use crate::coin;
@@ -599,8 +600,10 @@ pub fn print_run(world: &World) {
         } else {
             String::new()
         };
+        // Eteocypriot is longer than any other family's name.
+        let wide = if world.cfg.levant { 11 } else { 10 };
         println!(
-            "{:<13} {:<10} pop {:>5}  land {:>2} parcels ({:>3.0}%){scale} cap {:>5.0}  cohesion {:.2}  {}  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
+            "{:<13} {:<wide$} pop {:>5}  land {:>2} parcels ({:>3.0}%){scale} cap {:>5.0}  cohesion {:.2}  {}  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
             t.name,
             t.language.family_name(),
             pop,
@@ -887,6 +890,9 @@ fn underworld(world: &World) {
     if let Some(line) = crate::offmap::summary(std::slice::from_ref(world)) {
         println!("{line}");
     }
+    if let Some(line) = crate::copper::summary(std::slice::from_ref(world)) {
+        println!("{line}");
+    }
     if let Some(line) = crate::publicworks::summary(std::slice::from_ref(world)) {
         println!("{line}");
     }
@@ -1091,7 +1097,10 @@ fn settlement_line(world: &World, tribe: &crate::world::Tribe) -> String {
 /// What a tribe holds sacred, and what stands on its land in that or another name.
 fn faith_line(world: &World, tribe: &crate::world::Tribe) -> String {
     let faith = match world.faiths.iter().find(|f| f.id == tribe.faith) {
-        Some(f) => format!("faith keeps off {}, teaches {}", f.taboo.name(), belief::describe_tenets(f)),
+        Some(f) => {
+            let cult = levant::cult_name(world, f.id).map_or_else(String::new, |c| format!(", {c},"));
+            format!("faith{cult} keeps off {}, teaches {}", f.taboo.name(), belief::describe_tenets(f))
+        }
         None => "no faith".into(),
     };
     let monuments = tribe.cells.iter().filter(|&&c| world.land.monument[c].is_some_and(|m| m.raised)).count();
@@ -1233,7 +1242,7 @@ fn tongue_line(world: &World, tribe: &crate::world::Tribe) -> String {
         .map(|(f, n)| {
             let share = pct(n, all);
             let share = if share < 0.5 { "<1".to_string() } else { format!("{share:.0}") };
-            format!("{share}% {}", names::family_name_of(f))
+            format!("{share}% {}", names::family_name_of(world.cfg.levant, f))
         })
         .collect();
     format!("minority tongues: {}", parts.join(", "))
@@ -2566,6 +2575,9 @@ pub fn print_comparison(worlds: &[World]) {
     if let Some(line) = crate::offmap::summary(worlds) {
         println!("{line}");
     }
+    if let Some(line) = crate::copper::summary(worlds) {
+        println!("{line}");
+    }
     if let Some(line) = crate::publicworks::summary(worlds) {
         println!("{line}");
     }
@@ -3431,6 +3443,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if built {
         write!(out, "{}", crate::publicworks::CSV_HEAD)?;
     }
+    let copper = worlds.iter().any(crate::copper::on);
+    if copper {
+        write!(out, "{}", crate::copper::CSV_HEAD)?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3629,6 +3645,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if built {
                 write!(out, "{}", y.public_works.csv())?;
             }
+            if copper {
+                write!(out, "{}", y.copper.csv())?;
+            }
             writeln!(out)?;
         }
     }
@@ -3646,9 +3665,11 @@ fn print_founders(world: &World) {
         None => println!("The founding lines never met."),
     }
     println!("Living in its line of tribes, share of everyone's ancestry, and the customs it started with:");
+    // Eteocypriot is longer than any other family's name.
+    let wide = if world.cfg.levant { 11 } else { 10 };
     for (f, (line, blood)) in world.founders.iter().zip(world.founder_shares()) {
         let customs: Vec<String> = culture::NAMES[..customs_held(world.cfg.hierarchy)].iter().zip(f.customs).map(|(n, v)| format!("{n} {v:.2}")).collect();
-        println!("{:<13} {:<10} line {:>3.0}%  ancestry {:>3.0}%  {}", f.name, f.family, 100.0 * line, 100.0 * blood, customs.join("  "));
+        println!("{:<13} {:<wide$} line {:>3.0}%  ancestry {:>3.0}%  {}", f.name, f.family, 100.0 * line, 100.0 * blood, customs.join("  "));
     }
     let genes: Vec<Gene> = Gene::ALL.into_iter().filter(|&g| world.counts(g)).collect();
     if genes.is_empty() {

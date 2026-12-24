@@ -1812,7 +1812,8 @@ tribes only raid, take land and conquer.
 
 A world starts with one to four founding tribes (`--tribes`, four by default) of
 20 young adults each (`--population`). Each has its own language family and its
-own random customs; their genes are random draws from the same pool, so tribes
+own random customs (pulled gently one way by their tongue; see The eastern
+Mediterranean); their genes are random draws from the same pool, so tribes
 differ a little by chance. On a terrain map they start on good ground far apart
 (see Terrain, hex map and rivers). With `--no-terrain` they start in the corners
 (two in opposite ones), each on the best parcel there, and on its default 12×12
@@ -2480,7 +2481,9 @@ same worlds as before there were ages.
 ## Names
 
 Every tribe speaks its own small generated language, drawn from one of nine
-families modelled loosely on the sound of Eurasian language groups: Norse,
+families. By default they are the tongues of the eastern Mediterranean long ago
+(see The eastern Mediterranean). With `--no-levant` they are modelled loosely on
+the sound of Eurasian language groups: Norse,
 Slavic, Celtic, Finnic, Turkic, Iranian, Kartvelian, Basque and Greek. Each
 family has its own consonants, vowels, syllable endings, and endings for men's,
 women's and tribe names (Norse *-ulf*, *-hild*, *-ings*; Turkic *-temur*,
@@ -2492,6 +2495,49 @@ people carry a language into another family (see Tongues). With `--no-tongues`,
 about one daughter band in 12 (8%) instead shifts to a neighbouring family
 (Norse to Finnic, Slavic to Turkic...), keeping some of its old sounds. The
 report shows each tribe's family.
+
+## The eastern Mediterranean
+
+The island is something like Cyprus long ago (`levant.rs`, on by default). All
+that is said here of peoples, gods and ways is a loose sketch.
+
+**Tongues.** The nine families are Eteocypriot (the island's own), Luwian,
+Hurrian, Canaanite, Amorite, Egyptian, Minoan, Mycenaean and Hattic, each with
+sounds and name endings after what was written down of it (Luwian *-ziti*,
+*-muwa*; Canaanite *-baal*, *-milkat*, tribes in *-im*; Egyptian *-hotep*,
+*-mose*; Mycenaean *-eus*, *-andra*). They drift, shift and are taken up as
+before.
+
+**Lands beyond the sea.** The three realms are drawn from Kemet, Hatti, Keftiu,
+Kaptara, Ahhiyawa, Ugarit, Gubla, Sidon, Mari, Yamhad, Qatna, Arzawa, Lukka,
+Tarhuntassa, Mitanni, Kizzuwatna and Alalakh, each speaking its own tongue, no
+two the same, and none spoken on the island at the start if that can be had.
+Nobody over the sea speaks Eteocypriot, and the first of the founding peoples always does.
+Tin comes from the east, so whoever sells it is Hurrian, Canaanite or Amorite. The fine things on board are what a land
+was known for: gold, incense and glass from Kemet, amber and wine from Ahhiyawa, spices and jewelry from Mari.
+
+**Ways.** Each tongue leans to two or three customs where something is known of
+its speakers (Egyptians to honouring the dead, rank and taboo; Minoans to shared
+work, cautious war and rich food...). A custom drawn at *v* becomes
+*v* ± 0.6 *v*(1 − *v*): the mean over many peoples moves by 0.1, and every
+value from 0 to 1 can still come out.
+
+**Cults.** A faith is one of three or four old cults of its people's tongue (the
+Great Goddess, the Horned God and the Ingot God; Baal, Astarte, Reshef and
+Kothar; Teshub, Shaushka and Kumarbi; Osiris, Hathor and Ptah...). No god is
+taken up twice while another of that tongue is free. When a founding people
+takes one up, what it teaches counts for half beside their own customs on the two
+things it has a view of, and three times in four it forbids what the cult is apt
+to, so two peoples of one cult still differ. A faith that breaks away keeps the
+god half the time ("the reformed cult of Baal") or takes another, and is
+otherwise what the quarrel made of it. Where two would be called alike, the
+people's name tells them apart, then whoever preached it ("the reformed cult of
+Baal that San preached"), and where nobody is known to have, its number. Raiders who settle bring the cult of their land.
+Faiths spread, split and are enforced as before (see Belief).
+
+Cults and leanings draw from `World::levant_rng` or not at all. `--no-levant`
+gives the peoples of no particular place, the same worlds as before to the last
+bit.
 
 ## Tongues
 
@@ -4564,6 +4610,66 @@ The report has a line `Beyond the sea:`, the CSV nine columns (`foreign_ships`, 
 `sailed_away`, `came_back`, `turmoil_abroad`), and the live view a panel with the realms and foreign ships off the coast. `--no-offmap` turns it off and
 puts the tin back, leaving fingerprints, reports and CSV as they were. It needs terrain and camps. Rolls are on `World::offmap_rng`.
 
+### Copper across the sea
+
+The island is something like Cyprus (`Config::levant`), and its wealth is in its hills. The code is in `copper.rs`, and in `mining.rs` for what is
+in the ground. It needs the sea and mines; with `--no-levant` nothing of this is there, and fingerprints, report and CSV are as they were.
+
+**In the ground** there are 24 to 32 deposits of copper on the usual map instead of 10 to 14, at least three on the smallest, with 800 to 2,400
+measures each. The hills and mountains inland come first, those within 4 steps of the heart of the mountains before the rest. Someone digs 2.4 times
+as much of it in a month (0.6). There are 2 to 4 deposits of silver, and tin only where the island is alone.
+
+**Ships ask for it** wherever they put in and somebody knows how to smelt. They have room for 8 to 24 measures and bring 3 to 12 more in coin or
+silver, and 6 to 18 food, all less in turmoil. The chief sells, or whoever has most say in the harbour: what is put by for ships, and what the smiths have
+beyond half their want. Copper is worth 4 times its usual price beyond the sea, half that if 40 measures come at once, and down to a third in the
+worst turmoil. Sellers first ask what it goes for at their market, or 1.3 times what the last ship gave, and come down in two steps to the usual price. Whoever
+in the camp is hungry eats of the ship's food first, the hungriest before the others. Then it pays in the tin they are short of, fine things the seller would
+like, coin or silver by weight, and the rest of the food. Tin and silver are the tribe's. The rest is the seller's, but for copper put by it is the
+chief's, who had it dug, wherever they live, and whoever sold it keeps a tenth.
+
+**Smelting** takes the charcoal of a copper weapon for each measure, from the woods by the tribe's copper mines and then by the harbour. Without wood
+nothing is sold.
+
+**Word of it.** A people whose camps ships can reach remembers what a ship would have taken, with all it brought to pay with, and what it gave, less
+each year (0.985 a month). It has that much dug on top of what its smiths want, by the bound or by as many free people again as it sends down otherwise. The
+chief pays those, and only if a measure fetches more than the wage for digging it. What they dig is put by, and neither smiths nor neighbours have it, until
+nobody looks for a ship any more. A port that is short of copper to sell buys it from its neighbours. Those hear that ships want it (0.7 of
+what the port knows) and know what copper goes for where the buyers live, and dig to sell it there on the same terms. They put none by and ask
+for none themselves. Ships count what they make on it as part of what a port is worth to them, and come back by the memory they always had. A merchant
+house puts up to half its stake into copper when it sails itself. It pays the market's price for what the tribe can spare, and for what is put by no less than
+ships last gave.
+
+Small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`), with and without (`--no-levant`), 500 years:
+
+| Seed | Copper dug | Sold abroad (cargoes) | For, as food | Ships | Tin | People, mean of the last century |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 991 / 0 | 309 (38) | 783 | 480 / 226 | 2 / 0 | 756 / 627 |
+| 2 | 0 / 0 | 0 | 0 | 527 / 601 | 0 / 0 | 1,182 / 1,384 |
+| 3 | 4,422 / 168 | 544 (149) | 1,711 | 659 / 582 | 118 / 31 | 2,664 / 1,168 |
+
+Nobody in the second learned to work copper. The runs part long before the first cargo, since the peoples and the ground worth settling are others, and
+three seeds don't tell whether the trade makes for more people or fewer. With `--no-tech-eras` metal comes early, and after 300 years it looks like this:
+
+| Seed | Copper dug | Sold abroad (cargoes) | For, as food | Ships | Tin | Coin about | People, mean of the last century |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 4,640 / 1,628 | 1,027 (226) | 2,946 | 248 / 197 | 351 / 143 | 1,029 / 598 | 734 / 1,366 |
+| 2 | 4,041 / 748 | 785 (127) | 2,163 | 224 / 278 | 182 / 117 | 1,210 / 443 | 918 / 1,219 |
+| 3 | 3,508 / 876 | 1,022 (256) | 2,981 | 357 / 333 | 249 / 187 | 1,245 / 834 | 250 / 1,906 |
+
+So 12% to 31% of the copper goes abroad where anyone digs it, 4 to 8 measures at a time, and the island's own smiths have most of it. They also burn
+most of the woods: smelting for ships took 4% to 10% of the charcoal in the second table. A third or more of the price is paid in food, and a sixth or
+less in tin. No house in these worlds had a ship to send.
+
+**Why ships leave without any.** In a world of 1,000 years (`--grid 8 --across 42 --capacity 135 --farming-tribes 4 --years 1000 --tech-pace 2 --seed 1200`)
+only 397 of 10,213 measures went abroad, though 1,593 ships came and put in 2,318 times. Nobody in the harbours could smelt for the first 600 years, which is more than
+half of those calls. Of the 974 after that, 595 were where people had no copper to spare and no lode of their own, 102 where they had a lode but their smiths
+wanted all there was, 131 where no wood was left to smelt with, 63 where still nobody could smelt, and 83 ended in a sale. A price too high never
+was the reason. By the last two centuries most lodes were worked out (0.14 a month from a dig instead of 0.47), and digging cost more than either neighbours or
+ships would give. Most ports have no lode, and what their neighbours sell them goes to their own smiths first.
+
+The report has a line `Copper across the sea:`, the CSV `copper_abroad`, `copper_cargoes` and `copper_income` (as food), and the live view's panel of the
+realms says how much each has had. The chronicle tells of the first copper a people sells and of a greater cargo than ever. Rolls are on `World::offmap_rng`.
+
 ### Baths, arenas, forums and great temples
 
 No people sets out to have any of it (`publicworks.rs`). Someone in a **town** with 12 months of food to spare, a mason among their people and standing (a chief, a noble, a master, or simply very rich)
@@ -5292,10 +5398,10 @@ random numbers (`World::mining_rng`).
 
 | Deposit | How many | Where | Reserves | Dug in a full month |
 | --- | --- | --- | --- | --- |
-| copper | 10 to 14 | hills and mountains | 400 to 1400 | 0.25 |
+| copper | 10 to 14, but 24 to 32 on an island like Cyprus (see Copper across the sea) | hills and mountains | 400 to 1400, there 800 to 2400 | 0.25, there 0.6 |
 | tin | 3 to 5, but none unless the island is alone (see The world beyond the sea) | hills and mountains, all within 4 steps of each other if there is room | 200 to 800 | 0.15 |
 | iron | 12 to 16 | hills and mountains | 400 to 1400 | 0.25 |
-| silver | 3 to 5 | hills and mountains | 35 to 140 | 0.04 |
+| silver | 3 to 5, there 2 to 4 | hills and mountains | 35 to 140 | 0.04 |
 | salt | 6 to 10 | desert, hills, and coasts other than mountains | 3000 to 9000 | 1.5 |
 
 The numbers are for the usual map of 324 parcels and scale with its size, at

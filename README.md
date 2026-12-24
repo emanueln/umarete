@@ -16,7 +16,7 @@ Conquered and captured people keep their own tongue for a while, resent foreign
 rule, and may break away and bring their language back.
 Writing, metalwork, masonry, the calendar and physic stay with a few masters and their
 apprentices, who serve the whole tribe.
-Copper, iron, silver and salt lie in a few places and run out, and tin comes by ship from beyond the sea,
+Copper, iron, silver and salt lie in a few places and run out. The hills are full of copper, which ships come for from beyond the sea, and tin comes with them,
 as do raiders and corsairs; smelting strips the
 woods for charcoal, coins are struck from real metal and salt keeps food. Slaves and
 convicts are sent down the mines first, where shafts fall in and drive them to run or revolt.
@@ -32,6 +32,9 @@ The land is a hex map about the size of Cyprus, with plains, forest, hills,
 mountains, desert and sea, rivers along the hex edges and an island or two across
 a strait. People invent boats to cross it, then sails and ships, build bridges over the
 rivers and water mills beside them. Later come written law, clerks, paved roads and aqueducts, and in towns baths, arenas, forums and great temples.
+The island is something like Cyprus long ago: its peoples speak tongues after those of the Bronze
+Age eastern Mediterranean, take up the old cults of their gods, and trade with and fear lands like
+Ugarit, Kemet and Keftiu.
 Run it many times and watch which individual and cultural traits win out.
 
 See [DESIGN.md](DESIGN.md) for how the simulation works.
@@ -281,6 +284,10 @@ cargo run --release -- --no-public-works
 
 # Abroad and when they fall ill, people are on their own: nobody knows who feeds them or goes by their own people's ways
 cargo run --release -- --no-belonging
+
+# Peoples of no particular place, instead of the tongues, names, gods, ways and lands of the eastern Mediterranean long ago; and
+# no hills full of copper, nor ships that come for it
+cargo run --release -- --no-levant
 
 # No foreign warbands in the pay of chiefs
 cargo run --release -- --no-companies

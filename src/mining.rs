@@ -22,8 +22,10 @@ use crate::arms;
 use crate::civic;
 use crate::bondage::{self, Kind};
 use crate::camp::{self, NO_CAMP};
+use crate::copper;
 use crate::guilds;
 use crate::land::{Land, NO_OWNER, Terrain};
+use crate::levant;
 use crate::luxury;
 use crate::offmap;
 use crate::sim::{DeathCause, Sim, SimId};
@@ -148,6 +150,14 @@ const PLENTY: [(u32, u32); Deposit::COUNT] = [(10, 14), (3, 5), (12, 16), (3, 5)
 const RESERVES: [(f32, f32); Deposit::COUNT] = [(400.0, 1400.0), (200.0, 800.0), (400.0, 1400.0), (35.0, 140.0), (3000.0, 9000.0)];
 /// Steps within which all the tin there is lies, if there is room.
 const TIN_COUNTRY: usize = 4;
+/// How many deposits of copper and silver there are on an island like Cyprus (see `levant`), what each of copper holds,
+/// and the fewest of those on a map of any size.
+const COPPER_ISLE: [(u32, u32); 2] = [(24, 32), (2, 4)];
+const GREAT_LODES: (f32, f32) = (800.0, 2400.0);
+const FEWEST_LODES: usize = 3;
+/// Steps from the heart of the mountains there within which most of it lies, and how much more of it someone digs in a month.
+const COPPER_COUNTRY: usize = 4;
+const RICH_LODES: f32 = 2.4;
 
 /// What someone gets out in a month of nothing else.
 const YIELD: Ores = [0.25, 0.15, 0.25, 0.04, 1.5];
@@ -257,7 +267,8 @@ fn gives(world: &World, m: &Mine) -> bool {
 
 /// What someone gets out of a mine in a month of nothing else, by hand.
 fn yields(world: &World, m: &Mine) -> f32 {
-    YIELD[m.kind as usize] * steel::richness(world, m.kind) * if m.exhausted { POOR } else { 1.0 }
+    let lodes = if m.kind == Deposit::Copper && levant::on(world) { RICH_LODES } else { 1.0 };
+    YIELD[m.kind as usize] * steel::richness(world, m.kind) * lodes * if m.exhausted { POOR } else { 1.0 }
 }
 
 /// A tribe by its place in `World::tribes`, or the active one.
@@ -279,7 +290,7 @@ pub fn lay_down(world: &mut World) {
     if !on(world) {
         return;
     }
-    let mut mines = deposits(&world.land, &mut world.mining_rng);
+    let mut mines = deposits(&world.land, levant::on(world), &mut world.mining_rng);
     // Where there are lands beyond the sea, tin comes from there and nowhere else.
     if offmap::able(&world.cfg) {
         mines.retain(|m| m.kind != Deposit::Tin);
@@ -290,14 +301,22 @@ pub fn lay_down(world: &mut World) {
     world.land.mines = mines;
 }
 
-fn deposits(land: &Land, rng: &mut impl Rng) -> Vec<Mine> {
+/// Where everything lies. An island `like_cyprus` has far more copper than any other, most of it in and around the
+/// mountains inland.
+fn deposits(land: &Land, like_cyprus: bool, rng: &mut impl Rng) -> Vec<Mine> {
     let ground = |fits: &dyn Fn(usize) -> bool| -> Vec<usize> { (0..land.len()).filter(|&c| !land.is_sea(c) && fits(c)).collect() };
     let high = ground(&|c| matches!(land.terrain[c], Terrain::Hills | Terrain::Mountain));
     let scale = land.len() as f32 / USUAL_MAP;
     let mut mines = Vec::new();
     for kind in Deposit::ALL {
         let k = kind as usize;
-        let n = ((rng.gen_range(PLENTY[k].0..=PLENTY[k].1) as f32 * scale).round() as usize).max(1);
+        let lodes = like_cyprus && kind == Deposit::Copper;
+        let plenty = match kind {
+            Deposit::Copper if like_cyprus => COPPER_ISLE[0],
+            Deposit::Silver if like_cyprus => COPPER_ISLE[1],
+            _ => PLENTY[k],
+        };
+        let n = ((rng.gen_range(plenty.0..=plenty.1) as f32 * scale).round() as usize).max(if lodes { FEWEST_LODES } else { 1 });
         let mut places = if kind == Deposit::Salt {
             ground(&|c| matches!(land.terrain[c], Terrain::Desert | Terrain::Hills) || land.is_coastal(c) && land.terrain[c] != Terrain::Mountain)
         } else {
@@ -308,10 +327,16 @@ fn deposits(land: &Land, rng: &mut impl Rng) -> Vec<Mine> {
             // The nearest hills first, wherever the first of it is.
             places.sort_by_key(|&c| land.hex_distance(heart, c) > TIN_COUNTRY);
         }
+        if lodes {
+            let inland = |c: usize| !land.is_coastal(c);
+            let heart = places.iter().copied().find(|&c| inland(c) && land.terrain[c] == Terrain::Mountain).or(places.iter().copied().find(|&c| inland(c)));
+            places.sort_by_key(|&c| (!inland(c), heart.is_some_and(|h| land.hex_distance(h, c) > COPPER_COUNTRY)));
+        }
         for &cell in places.iter().take(n) {
             // Flat land by the sea has pans; everywhere else salt is in the rock.
             let rock = kind != Deposit::Salt || !land.is_coastal(cell) || land.terrain[cell] == Terrain::Hills;
-            let reserves = rng.gen_range(RESERVES[k].0..=RESERVES[k].1);
+            let holds = if lodes { GREAT_LODES } else { RESERVES[k] };
+            let reserves = rng.gen_range(holds.0..=holds.1);
             mines.push(Mine { cell, kind, initial: reserves, reserves, opened: None, exhausted: false, depth: 0.0, miners: 0, slaves: 0, last_yield: 0.0, rock });
         }
     }
@@ -514,6 +539,10 @@ pub(crate) fn can_commit(world: &World, t: Option<usize>, camp: usize, things: &
     }
     charcoal *= civic::draught(tribe_at(world, t));
     let stock = &tribe_at(world, t).resources;
+    let k = Deposit::Copper as usize;
+    if ore[k] > 0.0 && ore[k] > smiths_have(world, tribe_at(world, t), k) + 1e-5 {
+        return false;
+    }
     ore.iter().zip(stock).all(|(&need, &have)| need <= have + 1e-5) && (charcoal <= 0.0 || fuel(world, t, camp) >= charcoal)
 }
 
@@ -544,7 +573,7 @@ pub(crate) fn fire_up(world: &mut World, camp: usize, charcoal: f32) -> bool {
 /// Returns how much that was.
 pub(crate) fn draw(world: &mut World, camp: usize, kind: Deposit, amount: f32, charcoal: f32) -> f32 {
     let k = kind as usize;
-    let kept = if kind == Deposit::Copper { SMITHS_SHARE * enough(world, &world.tribe, known(world, &world.tribe))[k] } else { 0.0 };
+    let kept = if kind == Deposit::Copper { SMITHS_SHARE * enough(world, &world.tribe, known(world, &world.tribe))[k] + copper::aside(world, world.tribe.id) } else { 0.0 };
     let metal = amount.min(world.tribe.resources[k] - kept);
     if metal <= 1e-3 || !fire_up(world, camp, metal * charcoal) {
         return 0.0;
@@ -563,6 +592,40 @@ pub(crate) fn scrap(world: &mut World, artifact: Artifact) {
         world.tribe.resources[k] += SCRAP * ore;
         world.stats.mining.scrapped[k] += SCRAP * ore;
     }
+}
+
+/// Where the tribe at `t` smelts copper to sell: by its copper mines, the deepest first, and by `camp`.
+fn furnaces(world: &World, t: usize, camp: usize) -> Vec<usize> {
+    let id = world.tribes[t].id;
+    let mut works: Vec<&Mine> = world.land.mines.iter().filter(|m| m.kind == Deposit::Copper && m.opened.is_some() && world.land.owner[m.cell] == id).collect();
+    works.sort_by(|a, b| b.depth.total_cmp(&a.depth).then(a.cell.cmp(&b.cell)));
+    let mut at: Vec<usize> = works.into_iter().map(|m| m.cell).collect();
+    if !at.contains(&camp) {
+        at.push(camp);
+    }
+    at
+}
+
+/// How many measures of copper the tribe at `t` has the wood to smelt.
+pub(crate) fn could_smelt(world: &World, t: usize, camp: usize) -> f32 {
+    let cells: std::collections::BTreeSet<usize> = furnaces(world, t, camp).into_iter().flat_map(|c| woods(world, &world.tribes[t], c)).collect();
+    let Some(wild) = &world.land.wild else { return 0.0 };
+    let there: f32 = cells.into_iter().map(|c| (wild.stock[c][wild::PLANTS] - FLOOR) * density(world, c)).sum();
+    there / (COPPER_FUEL * civic::draught(&world.tribes[t]))
+}
+
+/// The tribe at `t` smelts so much copper for others to take away. Returns the charcoal that took.
+pub(crate) fn smelt_copper(world: &mut World, t: usize, camp: usize, amount: f32) -> f32 {
+    let all = amount * COPPER_FUEL * civic::draught(&world.tribes[t]);
+    let mut left = all;
+    for c in furnaces(world, t, camp) {
+        if left > 0.0 {
+            left -= cut(world, Some(t), c, left);
+        }
+    }
+    let burned = all - left.max(0.0);
+    world.stats.mining.charcoal_burned += burned;
+    burned
 }
 
 /// A weapon is finished.
@@ -612,6 +675,11 @@ fn enough(world: &World, tribe: &Tribe, known: Knowledge) -> Ores {
     enough
 }
 
+/// What a tribe has of a kind of ore for its own people to use, without the copper that is put by for ships.
+fn smiths_have(world: &World, tribe: &Tribe, k: usize) -> f32 {
+    tribe.resources[k] - if k == Deposit::Copper as usize { copper::aside(world, tribe.id) } else { 0.0 }
+}
+
 /// What a tribe has to sell of each, and what it would buy.
 pub(crate) fn dealings(world: &World, t: usize) -> (Ores, Ores) {
     if !on(world) {
@@ -621,14 +689,28 @@ pub(crate) fn dealings(world: &World, t: usize) -> (Ores, Ores) {
     let enough = enough(world, tribe, known(world, tribe));
     let (mut spare, mut short) = (NO_ORE, NO_ORE);
     for k in 0..Deposit::COUNT {
-        let have = tribe.resources[k];
+        let have = smiths_have(world, tribe, k);
         if have < SHORT * enough[k] {
             short[k] = enough[k] - have;
         } else if have - KEEPS * enough[k] >= LEAST {
             spare[k] = have - KEEPS * enough[k];
         }
     }
+    // What ships from beyond the sea would take goes to no neighbour, and what is missing of it comes from them.
+    let (k, open) = (Deposit::Copper as usize, copper::open(world, tribe.id));
+    if open > 0.0 {
+        let own = spare[k].min(open);
+        spare[k] -= own;
+        short[k] += open - own;
+    }
     (spare, short)
+}
+
+/// The copper that the smiths of the tribe at `t` could do without, not counting what is put by for ships. Less than
+/// nothing if they are short of it themselves.
+pub(crate) fn spare_copper(world: &World, t: usize) -> f32 {
+    let (tribe, k) = (&world.tribes[t], Deposit::Copper as usize);
+    smiths_have(world, tribe, k) - KEEPS * enough(world, tribe, known(world, tribe))[k]
 }
 
 pub(crate) fn price(kind: Deposit) -> f32 {
@@ -651,6 +733,9 @@ pub(crate) fn ship(world: &mut World, kind: Deposit, amount: f32, (from, to): (u
         None => {
             world.stats.mining.traded[k] += amount;
             world.tribes[to].resources[k] += amount;
+            if kind == Deposit::Copper {
+                copper::passed_on(world, from, to, amount);
+            }
         }
     }
 }
@@ -787,18 +872,20 @@ fn hired(world: &World) -> Vec<SimId> {
 
 /// Whoever pays free miners: the chief, or failing that whoever has most.
 fn paymaster(world: &World) -> Option<SimId> {
-    let pays = |&id: &SimId| {
-        let s = world.sim(id);
-        s.alive && s.is_adult() && !s.is_bound(world.month) && s.store >= KEPT_BACK + WAGE * FREE_TIME
-    };
+    let pays = |&id: &SimId| can_pay(world, id);
     let richest = || world.tribe.members.iter().copied().filter(pays).max_by(|&a, &b| world.sim(a).store.total_cmp(&world.sim(b).store).then(b.cmp(&a)));
     world.tribe.chief.filter(pays).or_else(richest)
 }
 
+fn can_pay(world: &World, id: SimId) -> bool {
+    let s = world.sim(id);
+    s.alive && s.is_adult() && !s.is_bound(world.month) && s.store >= KEPT_BACK + WAGE * FREE_TIME
+}
+
 /// The active tribe works what it has in reach, starting with what it is shortest of.
 fn dig(world: &mut World) {
-    let id = world.tribe.id;
-    let ours: Vec<usize> = (0..world.land.mines.len()).filter(|&m| gives(world, &world.land.mines[m]) && world.land.owner[world.land.mines[m].cell] == id).collect();
+    let tribe = world.tribe.id;
+    let ours: Vec<usize> = (0..world.land.mines.len()).filter(|&m| gives(world, &world.land.mines[m]) && world.land.owner[world.land.mines[m].cell] == tribe).collect();
     if ours.is_empty() {
         return;
     }
@@ -812,16 +899,25 @@ fn dig(world: &mut World) {
     let mut ours: Vec<usize> = ours.into_iter().filter(|&m| world.land.mines[m].kind.workable(known)).collect();
     let supplied = |world: &World, m: usize| {
         let k = world.land.mines[m].kind as usize;
-        world.tribe.resources[k] / want[k]
+        smiths_have(world, &world.tribe, k) / want[k]
     };
+    // How much copper is to be had for ships, or for neighbours who sell to them, on top of all that.
+    let abroad = |world: &World| {
+        let k = Deposit::Copper as usize;
+        let over = (smiths_have(world, &world.tribe, k) - want[k]).max(0.0);
+        copper::open(world, tribe) + (copper::heard(world, tribe) - over).max(0.0)
+    };
+    let for_ships = |world: &World, m: usize| world.land.mines[m].kind == Deposit::Copper && abroad(world) > 0.0;
     ours.sort_by(|&a, &b| supplied(world, a).total_cmp(&supplied(world, b)).then(a.cmp(&b)));
-    ours.retain(|&m| supplied(world, m) < DRIVEN);
+    ours.retain(|&m| supplied(world, m) < DRIVEN || for_ships(world, m));
     if ours.is_empty() {
         return;
     }
     let (mut bound, mut free) = (driven(world), hired(world));
     let mut jobs = (FREE_SHARE * adults as f32).ceil() as usize;
     let mut unpaid = UNPAID;
+    // As many again go for what strangers pay, if the chief hires them.
+    let mut hands_abroad = jobs;
     let masons = tech::tribe_masters(world, Tech::Masonry);
     for m in ours {
         let Mine { cell, kind, .. } = world.land.mines[m];
@@ -830,7 +926,7 @@ fn dig(world: &mut World) {
         let near = |world: &World, id: SimId| world.sim(id).camp == NO_CAMP || camp::distance(world, world.sim(id).camp, cell) <= REACH;
         // How many more it takes to have so many times what they want.
         let hands = |world: &World, times: f32, time: f32| {
-            let short = times * want[k] - world.tribe.resources[k];
+            let short = times * want[k] - smiths_have(world, &world.tribe, k);
             ((short / (yields * time)).ceil().max(0.0) as usize).min(MOST_MINERS)
         };
         let wanted = hands(world, DRIVEN, BOUND_TIME);
@@ -838,7 +934,7 @@ fn dig(world: &mut World) {
         let slaves = crew.len();
         let mut crew: Vec<(SimId, bool)> = crew.into_iter().map(|id| (id, true)).collect();
         let done = slaves as f32 * BOUND_TIME * yields;
-        let short = want[k] - world.tribe.resources[k] - done;
+        let short = want[k] - smiths_have(world, &world.tribe, k) - done;
         if short > 0.0 {
             let most = ((short / (yields * FREE_TIME)).ceil() as usize).min(MOST_MINERS - slaves.min(MOST_MINERS)).min(jobs);
             for id in pick(world, &mut free, most, near) {
@@ -851,8 +947,32 @@ fn dig(world: &mut World) {
                 crew.push((id, false));
             }
         }
+        // What strangers want is the chief's to sell. The bound dig it for nothing, and free people for a wage, as long as
+        // what a ship pays is more than that.
+        let ours = crew.len();
+        if for_ships(world, m) {
+            let hands = |world: &World, dug: f32, time: f32| (((abroad(world) - dug) / (yields * time)).ceil().max(0.0) as usize).min(MOST_MINERS);
+            let wanted = hands(world, 0.0, BOUND_TIME);
+            crew.extend(pick(world, &mut bound, wanted, near).into_iter().map(|id| (id, true)));
+            let sent = crew.len() - ours;
+            if copper::pays(world, tribe, WAGE / yields) {
+                let most = hands(world, sent as f32 * BOUND_TIME * yields, FREE_TIME).min(MOST_MINERS - sent).min(hands_abroad);
+                for id in pick(world, &mut free, most, near) {
+                    let Some(chief) = world.tribe.chief.filter(|&c| c != id && can_pay(world, c)) else { break };
+                    pay(world, chief, id);
+                    hands_abroad -= 1;
+                    crew.push((id, false));
+                }
+            }
+        }
         if !crew.is_empty() {
+            let time = |crew: &[(SimId, bool)]| crew.iter().map(|c| if c.1 { BOUND_TIME } else { FREE_TIME }).sum::<f32>();
+            // What is for neighbours lies with all the rest.
+            let kept = if copper::open(world, tribe) > 0.0 { time(&crew[ours..]) / time(&crew) } else { 0.0 };
             work(world, m, &crew, masons);
+            if kept > 0.0 {
+                copper::put_by(world, tribe, kept * world.land.mines[m].last_yield);
+            }
         }
     }
 }
@@ -995,7 +1115,7 @@ pub(crate) fn mint(world: &mut World, adults: &[SimId], most: f32, spare: impl F
     let heads = world.tribe_population(&world.tribe).count().max(1) as f32;
     let mut about: f32 = adults.iter().map(|&id| world.sim(id).coin).sum();
     // Smiths have the first claim on some of the copper.
-    let kept = SMITHS_SHARE * enough(world, &world.tribe, known(world, &world.tribe))[Deposit::Copper as usize];
+    let kept = SMITHS_SHARE * enough(world, &world.tribe, known(world, &world.tribe))[Deposit::Copper as usize] + copper::aside(world, world.tribe.id);
     for &id in adults {
         let s = world.sim(id);
         if s.coin >= most || s.starvation > 0.0 || s.is_bound(world.month) {
@@ -1061,7 +1181,7 @@ mod tests {
     /// each. There is nothing in the ground but what a test puts there, and iron is
     /// as good as it ever gets (see `steel`).
     fn world() -> (World, Vec<SimId>, Vec<SimId>) {
-        let cfg = Config { grid: 8, founding_tribes: 2, starting_population: 24, steel: false, ..Config::default() };
+        let cfg = Config { grid: 8, founding_tribes: 2, starting_population: 24, steel: false, levant: false, ..Config::default() };
         let mut w = World::new(cfg, 42);
         let mut terrain = vec![Terrain::Plains; 64];
         terrain[WOODS] = Terrain::Forest;
@@ -1152,7 +1272,7 @@ mod tests {
     fn deposits_lie_where_they_should() {
         for seed in 0..12 {
             // With nothing beyond the sea, tin has to come from here.
-            let cfg = Config { offmap: false, ..Config::default() };
+            let cfg = Config { offmap: false, levant: false, ..Config::default() };
             let w = World::new(cfg.clone(), seed);
             let of = |kind: Deposit| w.land.mines.iter().filter(|m| m.kind == kind).collect::<Vec<_>>();
             for kind in Deposit::ALL {
@@ -1177,13 +1297,13 @@ mod tests {
             assert_eq!(w.land.mines, World::new(cfg, seed).land.mines);
             // With ships from afar there is none, and everything else is where it was.
             let rest: Vec<Mine> = w.land.mines.iter().filter(|m| m.kind != Deposit::Tin).cloned().collect();
-            assert_eq!(World::new(Config::default(), seed).land.mines, rest);
+            assert_eq!(World::new(Config { levant: false, ..Config::default() }, seed).land.mines, rest);
         }
         // A small map, or one without a single hill, does as well as it can.
         for grid in [4, 7] {
             World::new(Config { grid, years: 1, ..Config::default() }, 1).run();
         }
-        assert!(deposits(&Land::on(6, 300.0, vec![Terrain::Plains; 36], &mut ChaCha8Rng::seed_from_u64(1)), &mut ChaCha8Rng::seed_from_u64(1)).is_empty());
+        assert!(deposits(&Land::on(6, 300.0, vec![Terrain::Plains; 36], &mut ChaCha8Rng::seed_from_u64(1)), false, &mut ChaCha8Rng::seed_from_u64(1)).is_empty());
     }
 
     // ---- The forge ----

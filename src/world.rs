@@ -1,11 +1,13 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
+use crate::levant;
 use crate::market;
 use crate::density;
 use crate::reputation;
 use crate::speculation;
 use crate::statecraft;
 use crate::companies;
+use crate::copper;
 use crate::piracy;
 use crate::kept;
 use crate::watched::Watched;
@@ -98,6 +100,7 @@ const SERVANTS_STREAM: u64 = 0x5eed_5e7f;
 const VENTURES_STREAM: u64 = 0x5eed_4e47;
 const OFFMAP_STREAM: u64 = 0x5eed_0ff5;
 const PUBLIC_WORKS_STREAM: u64 = 0x5eed_ba75;
+const LEVANT_STREAM: u64 = 0x5eed_c7b5;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -273,6 +276,9 @@ pub struct Config {
     /// their own people: when they fall ill, rob or sell slaves abroad, or go after someone there for
     /// revenge (see `World::own_people`).
     pub belonging: bool,
+    /// The island is something like Cyprus long ago: its peoples and the realms beyond the sea are those of the
+    /// eastern Mediterranean, by their tongues, names, gods and ways, and there is much copper in its hills (see `levant`).
+    pub levant: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
     /// south, and people are made for one or the other (see `climate`).
     pub climate: bool,
@@ -584,6 +590,7 @@ impl Config {
             offmap: false,
             public_works: false,
             belonging: false,
+            levant: false,
             climate: false,
             physique: false,
             dietary_genes: false,
@@ -647,7 +654,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, ..self }
     }
 }
 
@@ -723,6 +730,7 @@ impl Default for Config {
             offmap: true,
             public_works: true,
             belonging: true,
+            levant: true,
             climate: true,
             physique: true,
             dietary_genes: true,
@@ -1147,6 +1155,8 @@ pub struct YearSnapshot {
     pub ventures: ventures::Year,
     /// What had come over the sea and gone over it by this year (see `offmap`).
     pub offmap: offmap::Year,
+    /// The copper that had gone there by this year (see `copper`).
+    pub copper: copper::Year,
     /// Baths, arenas, forums and temples (see `publicworks`).
     pub public_works: publicworks::Year,
     pub price_decrees: u32,
@@ -1390,6 +1400,7 @@ pub struct Stats {
     pub patronage: patronage::Tally,
     pub ventures: ventures::Tally,
     pub offmap: offmap::Tally,
+    pub copper: copper::Tally,
     pub public_works: publicworks::Tally,
     pub climate: climate::Tally,
     pub reputation: reputation::Tally,
@@ -1924,8 +1935,12 @@ pub struct World {
     /// The world beyond the sea, and its own random numbers (see `offmap`).
     pub offmap_rng: ChaCha8Rng,
     pub offmap: offmap::State,
+    /// What people know of those who come for copper (see `copper`).
+    pub copper: copper::State,
     /// What the great had built for everybody.
     pub public_works_rng: ChaCha8Rng,
+    /// Which cults the peoples of the eastern Mediterranean take up (see `levant`).
+    pub levant_rng: ChaCha8Rng,
     pub public_works: publicworks::State,
     pub strains: Vec<disease::Strain>,
     pub outbreaks: Vec<disease::Outbreak>,
@@ -2142,7 +2157,9 @@ impl World {
             ventures: Default::default(),
             offmap_rng: ChaCha8Rng::seed_from_u64(seed ^ OFFMAP_STREAM),
             offmap: Default::default(),
+            copper: Default::default(),
             public_works_rng: ChaCha8Rng::seed_from_u64(seed ^ PUBLIC_WORKS_STREAM),
+            levant_rng: ChaCha8Rng::seed_from_u64(seed ^ LEVANT_STREAM),
             public_works: Default::default(),
             strains: Vec::new(),
             outbreaks: Vec::new(),
@@ -2260,7 +2277,12 @@ impl World {
     fn found_tribe(&mut self, id: u32, others: &[Tribe]) -> Tribe {
         let mut tribe = Tribe::new(id, self.cfg.election);
         let taken: Vec<usize> = others.iter().map(|t| t.language.family).collect();
-        tribe.language = Language::random_other(&taken, &mut self.rng);
+        // The first of them were always here, and speak the island's own tongue.
+        tribe.language = if self.cfg.levant && taken.is_empty() {
+            Language::of_family(true, names::ETEOCYPRIOT, &mut self.rng)
+        } else {
+            Language::random_other(self.cfg.levant, &taken, &mut self.rng)
+        };
         for v in &mut tribe.customs[..culture::RESTRAINT] {
             *v = self.rng.gen_range(0.0..=1.0);
         }
@@ -2284,7 +2306,13 @@ impl World {
             for k in [culture::TABOO, culture::FAITH] {
                 tribe.customs[k] = self.belief_rng.gen_range(0.0..=1.0);
             }
+        }
+        if self.cfg.levant {
+            levant::lean(&mut tribe.customs, tribe.language.family);
+        }
+        if self.cfg.belief {
             tribe.faith = belief::found(self, id, tribe.customs, None);
+            levant::take_cult(self, tribe.faith, tribe.language.family, &tribe.customs, None, None);
         }
         tribe.name = self.name_tribe(&tribe.language);
         tongue::remember(self, &tribe.language);
@@ -2449,7 +2477,7 @@ impl World {
             return self.tribe.language.clone();
         }
         if self.dialects[family].is_none() {
-            self.dialects[family] = Some(Language::of_family(family, &mut self.tongue_rng));
+            self.dialects[family] = Some(Language::of_family(self.cfg.levant, family, &mut self.tongue_rng));
         }
         self.dialects[family].clone().expect("just made")
     }
@@ -3593,6 +3621,7 @@ impl World {
             patronage: patronage::year(self),
             ventures: ventures::year(self),
             offmap: offmap::year(self),
+            copper: copper::year(self),
             public_works: publicworks::year(self),
             price_decrees: self.stats.pricefix.decrees,
             grain_held_back: self.stats.pricefix.held_back,
