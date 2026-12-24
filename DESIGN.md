@@ -5635,6 +5635,56 @@ With coin from the start (`--no-tech-eras`, small worlds, seeds 3 and 5, 600 yea
 servant-month in seventy went unpaid. 992 and 936 walked out, 7,119 and 7,162 left with enough
 put by. Churn is high: a servant stays about a year and a half.
 
+## Private patronage
+
+What people have beyond four months of food for those who eat from their store, coin
+included where their people take it (at the going price of food), some of them spend.
+Nobody is told to; how often and how much goes by wealth, nature and custom. All draws
+are from `World::patronage_rng`, between tribes, and coin moves from hand to hand
+unless it is buried.
+
+- **Private feasts.** A noble, guild or house master, smith or anyone very rich (15 or
+  more to spare), never the chief, may feast 6 to 20 neighbours within reach, once a
+  year at most, sooner if ambitious and open-handed. Each guest takes 0.2 months of
+  food, from the host's store or bought with coin from whoever at camp has most, and a
+  little beer where someone brews it and the host's faith lets them. The host gains
+  prestige, guests lose some grievance, and now and then one who follows nobody takes to
+  them. When the grown-ups' hunger averages 0.25 or more only the proud feast, and the
+  hungry hold it against them. An ambitious host who now stands above their chief
+  earns a grudge from the chief.
+- **Stables.** Chiefs and nobles who can ride like up to 18 (chief of a chiefdom), 12
+  or 8 horses, as far as they can afford it. They buy from households with horses to
+  spare, at home or in a friendly neighbouring tribe, at 4 months of food a head, coin
+  first. A stable brings prestige each month and is not eaten down like a surplus herd,
+  its horses carry followers into battle, and a breeder who has sold lately keeps more.
+- **Gifts.** The generous and devout give up to 4 months of food's worth to a monument
+  (which pays a labourer to work on it), a priest, an order of scribes or a library's
+  scribe. It brings prestige and a good name, and soothes the faithful.
+- **Weddings.** A man who stands well above his bride, or lives where a man has one
+  wife, is brought a portion by her family; elsewhere his family pays hers. A quarter
+  of the family's purse, more from the open-handed, and only in coin.
+- **Burials.** The kin of the well-off put coin and food in the grave, more where the
+  ancestors matter. The coin is gone for good; what went to heirs before is less.
+
+Measured, one seed each, 400 years (single runs: they show the sizes of things, not
+what patronage does to a world, since the two histories part early):
+
+| World | Feasts (guests, famine) | Horses bought (great stables) | Gifts, coin + food | Bride prices, dowries, coin | Burials (lavish), coin + food |
+| --- | --- | --- | --- | --- | --- |
+| Small, `--no-tech-eras`, seed 1 | 1,088 (20,123, 3) | 809 (2) | 2,471: 4,165 + 2,111 | 1,969, 189, 4,526 | 744 (20), 309 + 462 |
+| Full, seed 3 | 3,517 (62,415, 0) | 4,811 (53) | 10,547: 0 + 30,167 | none | 3,610 (0), 0 + 6,562 |
+
+The small world minted 1,415 coin and had 939 going round at the end, so the same coin
+was paid over many times; 309 of it went into graves. The full world had not found
+coin by year 400, so everything was paid in food. Neither had brewed any beer by then.
+Famine feasts are rare, and 28 chiefs in the small world (19 in the full one) were
+outshone. The report prints a `Patronage:` line, the CSV adds seven columns
+(`private_feasts`, `horses_bought`, `stabled_horses`, `gifts`, `gift_coin`,
+`wedding_coin`, `grave_coin`), and the live view a `Show` row for a tribe. The
+chronicle tells of a kind of deed at most once in twenty years for each people, apart
+from first ones and great stables. `--no-patronage` turns it all off, leaving
+fingerprints, reports and CSV as they were without it.
+
 ## Chronicle
 
 The chronicle and the live view are one page with two tabs, **Map** and **Chronicle**.

@@ -1,6 +1,7 @@
 //! Deaths, reproduction, mating and aging.
 
 use crate::coin;
+use crate::patronage;
 use crate::density;
 use crate::cloth;
 use crate::better_farming;
@@ -37,6 +38,7 @@ pub fn handle_deaths(world: &mut World) {
         let creditor = writing::creditor(world, id);
         writing::recover(world, id, creditor);
         coin::pay_off(world, id);
+        patronage::bury(world, id);
         let debt = world.sim(id).debt;
         let heir = network_heir(world, id);
         if let Some(heir) = heir {
@@ -500,6 +502,7 @@ pub fn mating_stage(world: &mut World) {
             women.swap_remove(pos);
             marriage::marry(world, man, woman);
             nobility::wed(world, man, woman);
+            patronage::wed(world, man, woman);
             if cowife {
                 world.stats.co_wives += 1;
                 let n = marriage::wife_count(world.sim(man)) as u32;

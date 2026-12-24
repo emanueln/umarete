@@ -35,6 +35,7 @@ use crate::genes::digests_milk;
 use crate::land::{Land, Terrain};
 use crate::marriage;
 use crate::nobility;
+use crate::patronage;
 use crate::sim::{Sim, SimId, ages};
 use crate::social;
 use crate::tech::{self, Artifact, Tech};
@@ -477,6 +478,8 @@ struct Wishes {
     hands: f32,
     need: f32,
     noble: bool,
+    /// Horses they keep for show or to sell (see `patronage`).
+    stable: f32,
 }
 
 impl Wishes {
@@ -488,6 +491,7 @@ impl Wishes {
             hands: adults.iter().chain(&workers).map(|&a| world.sim(a).labour * (1.0 - world.sim(a).service)).sum(),
             need: farm::yearly_need(world, adults) + farm::yearly_keep(world, adults[0]),
             noble: adults.iter().any(|&a| nobility::noble(world, a)),
+            stable: patronage::stable_room(world, adults),
         }
     }
 
@@ -499,7 +503,7 @@ impl Wishes {
         let keen = (2.0 * self.keepers.payoff(k, pressure) - 1.0).clamp(0.0, 1.0);
         if k == HORSES {
             // They are no larder: a few to ride will do.
-            return tended.min(if self.noble { STABLE } else { STRING }) * keen;
+            return (tended.min(if self.noble { STABLE } else { STRING }) * keen).max(self.stable.min(tended));
         }
         tended.min(fed) * keen
     }

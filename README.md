@@ -191,6 +191,10 @@ cargo run --release -- --no-slavers --no-tolls --no-mercenaries --no-embezzlemen
 # No beer: no taverns or credit from their keepers, and no feasts (also off with --no-advanced-tech)
 cargo run --release -- --no-brewing
 
+# The well-off give no private feasts, buy no horses for show, give nothing to temples or
+# scribes, pay no bride price or dowry and bury nothing with their dead
+cargo run --release -- --no-patronage
+
 # As warm in the north as in the south, and everybody made for it alike
 cargo run --release -- --no-climate
 
