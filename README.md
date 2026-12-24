@@ -16,7 +16,7 @@ Conquered and captured people keep their own tongue for a while, resent foreign
 rule, and may break away and bring their language back.
 Writing, metalwork, masonry, the calendar and physic stay with a few masters and their
 apprentices, who serve the whole tribe.
-Copper, iron, silver and salt lie in a few places and run out, and tin comes by ship from beyond the sea,
+Copper, iron, silver and salt lie in a few places and run out. The hills are full of copper, which ships come for from beyond the sea, and tin comes with them,
 as do raiders and corsairs; smelting strips the
 woods for charcoal, coins are struck from real metal and salt keeps food. Slaves and
 convicts are sent down the mines first, where shafts fall in and drive them to run or revolt.
@@ -278,6 +278,9 @@ cargo run --release -- --no-piracy
 
 # The island is alone in the world: no ships, corsairs or raiders from beyond the sea, nobody sails away, and tin is dug at home
 cargo run --release -- --no-offmap
+
+# The island and its peoples are of no particular place: no hills full of copper, and no ships that come for it
+cargo run --release -- --no-levant
 
 # Nobody has baths, arenas, forums or great temples built for their town: no games and no pilgrims
 cargo run --release -- --no-public-works

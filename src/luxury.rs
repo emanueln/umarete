@@ -462,6 +462,12 @@ fn wants(world: &World, s: &Sim, taste: f32, sober: f32, kind: Luxury) -> bool {
     taste >= CARES && own(world, s.id)[kind as usize] + 0.5 <= room(s, taste, sober, kind)
 }
 
+/// Whether someone who is offered one for something they have would take it.
+pub(crate) fn would_have(world: &World, tribe: &Tribe, id: SimId, kind: Luxury) -> bool {
+    let s = world.sim(id);
+    on(world) && wants(world, s, taste(world, tribe.chief, s), belief::sober(world, tribe), kind)
+}
+
 /// The coin someone would part with for fine things in a month, on top of what they have `spent`.
 fn allows(s: &Sim, spent: f32) -> f32 {
     ((SPENDS + SPLURGES * s.t(Trait::Ambition) / 100.0) * s.coin - spent).max(0.0)

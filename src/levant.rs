@@ -15,6 +15,7 @@
 
 use crate::belief::{self, Taboo};
 use crate::culture::{self, ANCESTORS, Customs, DIVISION, FEROCITY, HARSHNESS, HIERARCHY, INNOVATION, RICH_FOOD, SPARE_CHILDREN, SPARE_WOMEN, TABOO};
+use crate::luxury::Luxury;
 use crate::maths::pick;
 use crate::names::{AMORITE, CANAANITE, EGYPTIAN, FAMILY_COUNT, HATTIC, HURRIAN, LUWIAN, MINOAN, MYCENAEAN};
 use crate::world::{World, people};
@@ -41,6 +42,22 @@ pub(crate) const LANDS: [(&str, usize); 17] = [
     ("Mitanni", HURRIAN),
     ("Kizzuwatna", HURRIAN),
     ("Alalakh", HURRIAN),
+];
+
+/// Where the tongues are spoken whose lands the caravans with tin come through, on their way to the sea.
+pub(crate) const TIN_FROM: [usize; 3] = [HURRIAN, CANAANITE, AMORITE];
+
+/// The fine things that the lands of each tongue were known for, in the order of the families.
+pub(crate) const WARES: [&[Luxury]; FAMILY_COUNT] = [
+    &[Luxury::Wine],
+    &[Luxury::Furs, Luxury::Wine],
+    &[Luxury::Glass, Luxury::Furs],
+    &[Luxury::Glass, Luxury::Wine, Luxury::Incense],
+    &[Luxury::Spices, Luxury::Jewelry],
+    &[Luxury::Jewelry, Luxury::Incense, Luxury::Glass],
+    &[Luxury::Jewelry, Luxury::Spices, Luxury::Wine],
+    &[Luxury::Amber, Luxury::Wine],
+    &[Luxury::Furs, Luxury::Jewelry],
 ];
 
 /// One of the lands where a tongue is spoken.
