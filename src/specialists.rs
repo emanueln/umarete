@@ -261,6 +261,9 @@ pub fn update_chiefdom(world: &mut World) {
 fn lapse(world: &mut World, rank: u8, text: String) {
     world.stats.specialists.chiefdoms_lapsed += 1;
     politics::end_reign(world);
+    // With no seat to wait for anybody, people share out what it had.
+    let (id, members) = (world.tribe.id, world.tribe.members.clone());
+    crate::privy::share_out(world, id, &members);
     let tribe = &mut world.tribe;
     (tribe.chiefdom, tribe.lean_months) = (false, 0);
     // Whoever leads next takes over from nobody.

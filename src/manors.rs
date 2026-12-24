@@ -20,6 +20,7 @@ use crate::eras::Era;
 use crate::farm;
 use crate::genes::Trait;
 use crate::gentry;
+use crate::guilds;
 use crate::marriage;
 use crate::nobility;
 use crate::sim::SimId;
@@ -47,8 +48,16 @@ const SLIGHTED: f32 = 0.1;
 pub(crate) const LIVING: f32 = 60.0;
 /// Years a new house has to come by it.
 const GRACE: u32 = 3;
-/// Yearly chance that a noble whom nobody provides for is one no longer.
-pub(crate) const SINKS: f64 = 0.5;
+/// Yearly chance that a noble whom nobody provides for is one no longer, and next to that for the head
+/// of a new house, whose name is worth the more the longer it has been heard, by so many years.
+const SINKS: f64 = 0.5;
+const HEAD: f64 = 0.3;
+const HEARD: f64 = 30.0;
+/// Share of a living, or months of food in savings, that a head can make do with.
+const MAKES_DO: f32 = 0.25;
+const SAVED: f32 = 24.0;
+/// Years in the seat before a ruler of common birth is taken for a noble.
+const SEATED: u32 = 5;
 /// Share of the usual regard for blood left to a noble who ploughs.
 const PLOUGHS: f32 = 0.75;
 /// Food someone of the house has to have over before they see to another, and from how little on that one is seen to.
@@ -138,7 +147,27 @@ pub(crate) fn regard(world: &World, id: SimId) -> f32 {
 /// Whether someone has what it takes to found a house.
 pub(crate) fn could_found(world: &World, id: SimId) -> bool {
     let y = year(world, id);
-    !on(world) || y.paid + y.worked >= LIVING || provides(world, id)
+    // Without `privy` whoever has any place of their own will do.
+    !on(world) || y.paid + y.worked >= LIVING || if crate::privy::on(world) { has_sat(world, id) } else { provides(world, id) }
+}
+
+/// Whether someone has ruled the active tribe for so long that nobody remembers them as one of the common folk.
+fn has_sat(world: &World, id: SimId) -> bool {
+    world.tribe.chief == Some(id) && world.month >= world.tribe.chief_since + 12 * SEATED
+}
+
+/// The yearly chance that one of house `h` whom nobody provides for sinks. The head is the last to go,
+/// and doesn't while they have a little.
+pub(crate) fn sinks(world: &World, h: usize, id: SimId) -> f64 {
+    let house = &world.noble_houses[h];
+    if house.head != id || !crate::privy::on(world) {
+        return SINKS;
+    }
+    let (s, y) = (world.sim(id), year(world, id));
+    if y.paid + y.worked >= MAKES_DO * LIVING || s.store + s.grain + guilds::purse(world, id) >= SAVED {
+        return 0.0;
+    }
+    SINKS * HEAD / (1.0 + (world.month - house.founded) as f64 / 12.0 / HEARD)
 }
 
 /// A household brought in its harvest, so much of it by the hands of those it holds.

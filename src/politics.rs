@@ -251,6 +251,9 @@ pub(crate) fn install_chief(world: &mut World, id: SimId) -> bool {
         world.tribe.lean_months = 0;
         world.tribe.replaced = before.filter(|&p| world.cfg.breakups && p != id);
         close_reign(world);
+        if let Some(p) = previous {
+            crate::privy::leaves(world, p);
+        }
         world.reigns.push((world.tribe.id, id, world.month, None));
         let tribe = world.tribe.id;
         let led = warbands::led_by(world, id).is_some();
@@ -269,13 +272,15 @@ pub(crate) fn install_chief(world: &mut World, id: SimId) -> bool {
         world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
         guilds::took_seat(world, id);
         nobility::took_seat(world, id);
+        crate::privy::seated(world, id);
     }
     changed
 }
 
 /// Called whenever a reign ends, by death or by losing a challenge.
 pub fn end_reign(world: &mut World) {
-    if world.tribe.chief.take().is_some() {
+    if let Some(chief) = world.tribe.chief.take() {
+        crate::privy::leaves(world, chief);
         let length = world.month - world.tribe.chief_since;
         world.stats.reigns.push(length);
         close_reign(world);

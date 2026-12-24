@@ -77,7 +77,7 @@ pub(crate) fn raise(world: &mut World) {
     seats.dedup();
     for id in seats {
         let s = world.sim(id);
-        if !s.alive || s.is_bound(world.month) || nobility::noble(world, id) || s.tribe != world.tribe.id || !world.nobility_rng.gen_bool(RAISED) {
+        if !s.alive || s.is_bound(world.month) || nobility::noble(world, id) || s.tribe != world.tribe.id || crate::privy::on(world) && !crate::manors::could_found(world, id) || !world.nobility_rng.gen_bool(RAISED) {
             continue;
         }
         // Whoever married into a house is taken for one of it.
@@ -103,8 +103,9 @@ pub(crate) fn sink(world: &mut World, h: usize) {
         members.iter().zip(&fine).any(|(&k, &f)| f && (k == m || s.partner == Some(k) || s.mother == Some(k) || s.father == Some(k) || world.sim(k).father == Some(m) || world.sim(k).mother == Some(m)))
     };
     let poor: Vec<SimId> = members.iter().copied().filter(|&m| world.sim(m).is_adult() && !kept(world, m)).collect();
-    let (poor, sinks) = if crate::manors::on(world) { (crate::manors::unprovided(world, h), crate::manors::SINKS) } else { (poor, SINKS) };
+    let (poor, sinks) = if crate::manors::on(world) { (crate::manors::unprovided(world, h), None) } else { (poor, Some(SINKS)) };
     for m in poor {
+        let sinks = sinks.unwrap_or_else(|| crate::manors::sinks(world, h, m));
         if !world.nobility_rng.gen_bool(sinks) {
             continue;
         }

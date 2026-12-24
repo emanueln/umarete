@@ -1930,6 +1930,8 @@ pub(crate) fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, pa
     life::handle_deaths(world);
     let loser_chief = world.tribe.chief;
     politics::end_reign(world);
+    let seat = world.tribe.id;
+    crate::privy::fell(world, seat, conqueror);
     world.activate(b);
 
     let spoken = world.tribes[b].language.clone();
@@ -2216,6 +2218,8 @@ pub(crate) fn move_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
     }
     mining::take_all(world, a, b, false);
     let members = std::mem::take(&mut world.tribes[a].members);
+    // Before they are anybody's clients.
+    crate::privy::share_out(world, from, &members);
     for &id in &members {
         let s = world.sim(id);
         if s.alive && s.is_adult() && s.patron.is_none() {
