@@ -5,8 +5,9 @@
 //! business it is. So a people without fields has no feast of the first fruits, and one that never goes on the water none of the sea.
 //!
 //! **To whom a feast goes.** To the god who is for that, by the name that people have for it. If they have none, whoever comes nearest gets it, a
-//! neighbour's god may be asked in, and until then the god at their head stands in. A feast stays with the god who has it. The god at the head has a
-//! day of its own, and may come to be given another's feast where it is known for the same thing and has the priest and the followers while the other hasn't.
+//! neighbour's god may be asked in, and until then the god at their head stands in. A feast stays with the god who has it, but one who is there for just
+//! that gets it from a lesser one by coming later or having a priest, and from one who hardly has to do with it in any case. The god at the head has a day of its own, and may come
+//! to be given another's feast where it is known for the same thing and has the priest and the followers while the other hasn't.
 //!
 //! **What a feast takes** is what rites took before (see `belief::hold_rite`): the food of four in a year is shared out among all feasts, more
 //! to those that more people live by, and to those of a god with a priest there to see to it. A poor year makes for poor ones. The bonds, the warmth and the prestige
@@ -265,12 +266,12 @@ fn whose(world: &mut World, feast: Feast, old: Option<&Kept>, leader: SimId) -> 
     }
     let best = nearest(world, &world.tribe, role);
     let Some(old) = old.filter(|k| roles::honours(&world.tribe, k.god) && fit(world, k.god) > 0.0) else { return best.unwrap_or(head) };
-    // One who is there for just that, and has come since or has a priest to ask for it, gets it from one who isn't.
+    // One who is there for just that gets it from one who isn't, if they have come since or have a priest to ask for it, or the other hardly has to do with it.
     let come = |g: u32| world.tribe.pantheon.iter().any(|k| k.god == g && k.since > old.given) || priest(world, g);
-    if let Some(better) = best.filter(|&g| fit(world, old.god) < 1.0 && fit(world, g) >= 1.0 && come(g)) {
+    if let Some(better) = best.filter(|&g| fit(world, old.god) < 1.0 && fit(world, g) >= 1.0 && (come(g) || fit(world, old.god) < roles::SECOND)) {
         return better;
     }
-    let greater = head != old.god && fit(world, head) > 0.0 && pantheon::held(&world.tribe, head) > pantheon::held(&world.tribe, old.god) && priest(world, head) && !priest(world, old.god);
+    let greater = head != old.god && fit(world, head) >= roles::SECOND && pantheon::held(&world.tribe, head) > pantheon::held(&world.tribe, old.god) && priest(world, head) && !priest(world, old.god);
     if greater && world.roles_rng.gen_bool(TAKES_OVER) {
         world.stats.roles.feasts.taken_over += 1;
         return head;
@@ -640,6 +641,35 @@ mod tests {
             }
         }
         assert!(took && w.stats.roles.feasts.taken_over > 0);
+    }
+
+    #[test]
+    fn whoever_hardly_has_to_do_with_a_feast_neither_keeps_it_from_a_specialist_nor_takes_it() {
+        let mut w = world(1, true);
+        let head = new_god(&mut w, 0, Role::Storm);
+        let grain = new_god(&mut w, 0, Role::Grain);
+        let sun = new_god(&mut w, 0, Role::Sun);
+        // The god at the head has been thanked for a harvest once, and hardly more.
+        w.faiths[head as usize - 1].role.as_mut().unwrap().thanks[Role::Grain as usize] = 1.0;
+        let trace = roles::fit(&w, head, Role::Grain);
+        assert!(trace > 0.0 && trace < roles::SECOND, "{trace}");
+        let m = w.tribes[0].members.clone();
+        w.tribes[0].faith = head;
+        w.tribes[0].pantheon = [head, grain, sun].map(|g| roles::Known { god: g, called: g, from: None, since: 0, last: 0 }).to_vec();
+        w.tribes[0].gods = vec![(head, 0.8), (grain, 0.1), (sun, 0.1)];
+        w.activate(0);
+        w.month = 24;
+        // The grain god was there already and has no priest, and gets it all the same.
+        let kept = |god: u32| Kept { feast: Feast::Harvest, god, given: 12, since: 0, last: Some(12), weight: 0.5 };
+        assert_eq!(whose(&mut w, Feast::Harvest, Some(&kept(head)), m[0]), grain);
+        // From one known for it as a lesser thing, it doesn't pass so.
+        w.faiths[sun as usize - 1].role.as_mut().unwrap().office.second = Some(Role::Grain);
+        assert_eq!(whose(&mut w, Feast::Harvest, Some(&kept(sun)), m[0]), sun);
+        // Nor does a priest at the head's side take it with so little to go on.
+        let priest = m[0];
+        (w.sim_mut(priest).faith, w.sim_mut(priest).others, w.sim_mut(priest).role) = (head, Others::default(), Some(Work::Priest));
+        assert!((0..400).all(|_| whose(&mut w, Feast::Harvest, Some(&kept(sun)), m[1]) == sun));
+        assert_eq!(w.stats.roles.feasts.taken_over, 0);
     }
 
     #[test]

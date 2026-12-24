@@ -7,8 +7,8 @@
 //! **A people knows its gods.** What they are called, whose child they are and which feast is theirs is no one person's to keep.
 //! So each people has a **pantheon** (`Tribe::pantheon`), apart from the few gods each of them is given to
 //! (`pantheon::gods`). Founders bring several from where they come from, and differ in whom they hold first. A god nobody
-//! there is given to still has a feast now and then, and is there to be turned to when it is needed. One whom nobody has
-//! held or turned to in two generations is forgotten: a feast alone keeps nobody in mind.
+//! there is given to still has a feast now and then, and is there to be turned to when it is needed. One is forgotten when for two generations
+//! nobody has held them or turned to them, and they have had no feast, monument or priest.
 //!
 //! **People turn to the god whose business it is**: in a drought, in sickness, before a birth or a battle, when they have been wronged,
 //! at harvest, back from the hunt or the sea, at the forge, and when one of theirs has died. They thank the one they asked. If
@@ -131,7 +131,7 @@ const FILLS: f32 = 0.01;
 
 /// How far a god is asked for its lesser role next to its first, and for anything else it is thanked for; how many thanks that takes, what of them is
 /// forgotten in a year, and the least learnt fit that counts as having a god for a role instead of looking to neighbours.
-const SECOND: f32 = 0.5;
+pub(crate) const SECOND: f32 = 0.5;
 const SOME_FIT: f32 = 0.05;
 const LEARNT: f32 = 60.0;
 const FADES: f32 = 0.05;

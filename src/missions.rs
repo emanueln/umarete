@@ -361,13 +361,14 @@ fn gods_of(world: &World, r: usize) -> Vec<u32> {
 }
 
 /// The same as `bring` where a realm has several gods (see `roles`): `which`, or whichever of them it is that someone serves or has seen.
+/// Where no priests come from over the sea, settlers still bring their gods, and each of them only once.
 pub(crate) fn bring_one(world: &mut World, r: usize, tribe: u32, which: Option<&'static levant::Cult>) -> u32 {
-    if !on(world) || !roles::on(world) || !levant::on(world) {
+    if !roles::on(world) || !levant::on(world) {
         return bring(world, r, tribe);
     }
     let all: Vec<&'static levant::Cult> = levant::tradition(world.offmap.realms[r].language.family).collect();
     let cult = which.unwrap_or_else(|| all[pick(&mut world.roles_rng, all.len())]);
-    if world.offmap.realms[r].cult == Some(cult) {
+    if on(world) && world.offmap.realms[r].cult == Some(cult) {
         return bring(world, r, tribe);
     }
     let here = world.faiths.iter().find(|f| f.land == Some(r) && levant::god(world, f.id) == Some(cult.god)).map(|f| f.id);
@@ -1201,11 +1202,11 @@ pub(crate) fn lure(world: &World, realm: Option<usize>, t: usize) -> f32 {
 }
 
 /// Those in a camp who would rather help raiders of a realm than fight them: they are held there or hate whoever leads them, and do it the sooner the more they pray to
-/// the raiders' god. Returns how much of the camp's works is left to those who defend it.
+/// the raiders' gods. Returns how much of the camp's works is left to those who defend it.
 pub(crate) fn friends_ashore(world: &mut World, realm: Option<usize>, b: usize, cell: usize) -> (Vec<SimId>, f32) {
     let Some(r) = realm.filter(|_| on(world)) else { return (Vec::new(), 1.0) };
-    let god = god_of(world, r);
-    let shares = |s: &Sim| god.map_or(0.0, |g| pantheon::share(s, g));
+    let gods = gods_of(world, r);
+    let shares = |s: &Sim| gods.iter().fold(0.0, |all, &g| all + pantheon::share(s, g)).min(1.0);
     let reason = |s: &Sim| if s.bond.is_some() { 1.0 } else { s.grievance.min(1.0) };
     let there = world.tribe_population(&world.tribes[b]).filter(|s| s.alive && s.is_adult() && s.camp == cell && reason(s) >= TRAITOR);
     let may: Vec<(SimId, f32, f32)> = there.map(|s| (s.id, reason(s) * (HATES + (1.0 - HATES) * shares(s)), shares(s))).collect();
@@ -1839,6 +1840,23 @@ mod tests {
         // Hatred is what makes someone do it, and the god makes it easier.
         assert!(helped[..5] == [0; 5] && helped[5] > 300 && (10..80).contains(&helped[6]), "{helped:?}");
         assert!(w.stats.missions.guides == helped[5] + helped[6] && w.stats.missions.same_god == helped[5]);
+    }
+
+    #[test]
+    fn whoever_prays_to_any_god_of_the_raiders_helps_them_the_sooner() {
+        let mut w = world(7);
+        w.cfg.pantheons = true;
+        lands(&mut w);
+        let id = w.tribes[0].id;
+        let second = belief::found(&mut w, id, [0.5; culture::COUNT], None);
+        w.faiths[second as usize - 1].land = Some(0);
+        let m = w.tribes[0].members[5];
+        pantheon::bring_up(&mut w, m, &[(second, 1.0)]);
+        w.sim_mut(m).grievance = 1.0;
+        for _ in 0..20 {
+            assert_eq!(friends_ashore(&mut w, Some(0), 0, HERE).0, vec![m]);
+        }
+        assert_eq!(w.stats.missions.same_god, 20);
     }
 
     /// Everyone in a tribe worships a god beside their own, as much as they can.
