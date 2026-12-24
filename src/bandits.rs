@@ -968,7 +968,7 @@ fn chief_responses(world: &mut World) {
             let odds = power(world, &party) / (power(world, &fit(world, b)) * world.land.high_ground(lair) * intertribal::river_line(world, t, Some(lair))).max(1.0);
             // The rich and easygoing would rather pay, and the outmatched have to.
             let price = PASSAGE + PASSAGE_EACH * outcasts::grown(world, b).len() as f32;
-            let purse = world.sim(chief).store + world.sim(chief).grain + guilds::minted(world, chief);
+            let purse = world.sim(crate::household::owner(world, chief)).store + world.sim(chief).grain + guilds::minted(world, chief);
             let easy = (purse / (EASILY * price)).min(1.0) * (1.0 - world.sim(chief).t(Trait::Ambition) / 100.0);
             let pays = purse >= price && (odds < SURE || world.trade_rng.gen_bool(easy.clamp(0.0, 1.0) as f64));
             if pays {
@@ -988,10 +988,11 @@ fn buy_passage(world: &mut World, t: usize, b: usize, chief: SimId, price: f32) 
     let Some(leader) = outcasts::head(world, b) else { return };
     let coin = price.min(guilds::minted(world, chief));
     let food = price - coin;
+    let larder = crate::household::owner(world, chief);
+    let from_store = food.min(world.sim(larder).store);
+    world.sim_mut(larder).store -= from_store;
     let s = world.sim_mut(chief);
     s.coin -= coin;
-    let from_store = food.min(s.store);
-    s.store -= from_store;
     s.grain -= food - from_store;
     let (id, until) = (world.tribes[t].id, world.month + SAFE_MONTHS);
     if let Some(h) = &mut world.tribes[b].hideout {

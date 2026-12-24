@@ -708,6 +708,12 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
 /// when the patrons they once followed live elsewhere.
 pub(crate) fn part(world: &mut World, mut tribe: Tribe, leaving: &HashSet<SimId>) {
     world.tribe.members.retain(|m| !leaving.contains(m));
+    // A granary goes with its camp if everyone there leaves, or with the ground.
+    if world.cfg.household_stores && !world.tribe.granaries.is_empty() {
+        let theirs = crate::granary::whole_camps(world, &tribe.members, &world.tribe.members);
+        let land = tribe.cells.clone();
+        crate::granary::transfer(&mut world.tribe, &mut tribe, |c| theirs.contains(&c) || land.contains(&c));
+    }
     world.forget_lore();
     if tribe.cells.is_empty() {
         crate::belief::part_ways(world, &mut tribe);

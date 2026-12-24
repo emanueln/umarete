@@ -608,6 +608,7 @@ fn part_with(world: &mut World, p: &Province, locals: &[SimId]) -> bool {
     t.name = p.name.clone();
     t.language = p.language.clone();
     t.customs = p.customs;
+    t.sharing = world.tribe.sharing;
     t.members = world.tribe.members.iter().copied().filter(|m| leaving.contains(m)).collect();
     t.cells = p.cells.clone();
     t.founding = Some((world.tribe.id, t.cells.len()));
@@ -874,6 +875,11 @@ mod tests {
         assert!(w.tribes[1].members.is_empty());
         assert_eq!(w.stats.realms.drawn_in, 1);
         w.activate(0);
+        w.cfg.household_stores = true;
+        w.tribe.sharing = crate::politics::Policy::KinFirst;
+        for (cell, food) in [(1, 2.0), (8, 5.0)] {
+            w.tribe.granaries.insert(cell, crate::granary::Granary { keeper: chief, food, by_need: true });
+        }
         let p = w.tribe.realm.provinces.pop().unwrap();
         assert_eq!(p.governor, old.chief);
         assert_eq!(p.customs, old.customs);
@@ -886,6 +892,9 @@ mod tests {
         assert_eq!(back.language.family, old.language.family);
         assert_eq!(back.members, old.members);
         assert_eq!(back.cells, old.cells);
+        assert_eq!(back.sharing, crate::politics::Policy::KinFirst);
+        let food = |t: usize| w.tribes[t].granaries.iter().map(|(&c, g)| (c, g.food)).collect::<Vec<_>>();
+        assert_eq!((food(0), food(2)), (vec![(1, 2.0)], vec![(8, 5.0)]), "granaries go with the ground");
         assert!(back.cells.iter().all(|&c| w.land.owner[c] == back.id));
         assert!(!back.members.iter().any(|&m| w.sim(m).patron == Some(chief)));
         assert_eq!(w.population().count(), 40);

@@ -403,9 +403,8 @@ fn pay(world: &mut World, from: SimId, to: SimId, sum: f32) -> f32 {
     s.store -= store;
     s.grain -= grain;
     let seed = s.seed;
-    let t = world.sim_mut(to);
-    t.store += store;
-    farm::add_grain(t, grain, seed);
+    crate::household::put(world, to, store);
+    farm::add_grain(world.sim_mut(to), grain, seed);
     store + grain + guilds::settle(world, from, to, sum - store - grain)
 }
 
@@ -428,11 +427,13 @@ pub(crate) fn bind(world: &mut World, id: SimId, holder: SimId, kind: Kind, mut 
         world.stats.defaulted += debt - paid;
     }
     if kind != Kind::Slave {
+        owed += claimed(world, id, holder);
         owed -= pay(world, id, holder, owed);
         if owed < PAID_UP {
             return false;
         }
     }
+    settle_loans(world, id);
     part(world, id);
     for c in world.sim(id).concubines.clone() {
         if carries_on_his_line(world, c, id) {
@@ -478,6 +479,34 @@ pub(crate) fn bind(world: &mut World, id: SimId, holder: SimId, kind: Kind, mut 
         world.bound.push(id);
     }
     true
+}
+
+/// What someone borrowed in food at the hearth of whoever is about to hold them,
+/// which they work off with the rest.
+fn claimed(world: &mut World, id: SimId, holder: SimId) -> f32 {
+    let Some(mut loans) = world.food_loans.remove(&id) else { return 0.0 };
+    let home = crate::household::hearth(world, holder);
+    let mut sum = 0.0;
+    loans.retain(|&lender, owed| {
+        let theirs = lender == holder || world.sim(lender).alive && crate::household::hearth(world, lender) == home;
+        sum += if theirs { *owed } else { 0.0 };
+        !theirs
+    });
+    if !loans.is_empty() {
+        world.food_loans.insert(id, loans);
+    }
+    sum
+}
+
+/// Whoever else lent someone food has what there is before they are bound, and
+/// loses the rest. A holder doesn't answer for it.
+fn settle_loans(world: &mut World, id: SimId) {
+    for (lender, owed) in world.food_loans.remove(&id).into_iter().flatten() {
+        let l = world.sim(lender);
+        let near = l.alive && l.tribe == world.sim(id).tribe && camp::same(world, id, lender);
+        let paid = if near { pay(world, id, lender, owed) } else { 0.0 };
+        world.stats.defaulted += owed - paid;
+    }
 }
 
 /// Whoever was working something off is their holder's from now on.
@@ -690,6 +719,7 @@ pub(crate) fn capture(world: &mut World, b: usize, a: usize, captive: SimId, hol
     herds::leave_behind(world, b, captive);
     farm::leave_behind(world, b, &[captive]);
     part(world, captive);
+    crate::household::torn_away(world, a, captive);
     intertribal::move_sim(world, b, a, captive);
     warbands::leave(world, captive);
     guilds::leave(world, captive);
@@ -3318,5 +3348,33 @@ mod tests {
         assert!(sought > 2.5, "{sought}");
         // They stop where it is worth no more to them.
         assert!((after(&w, 1.0, 400) / sought - 1.0).abs() < 0.25 && for_sale_among(&w, m.iter().copied(), 1.5 * sought).1 == 0.0);
+    }
+
+    #[test]
+    fn a_holder_does_not_take_on_what_a_debtor_owes_others() {
+        let (mut w, m) = world(8);
+        w.cfg.household_stores = true;
+        let (holder, debtor, near, dead) = (m[0], m[1], m[2], m[3]);
+        let home = w.tribe.id;
+        for &id in &m[..4] {
+            let s = w.sim_mut(id);
+            (s.age, s.patron, s.partner, s.store, s.grain, s.debt, s.coin) = (300, None, None, 0.0, 0.0, 0.0, 0.0);
+            s.tribe = home;
+        }
+        w.sim_mut(holder).store = 20.0;
+        w.sim_mut(dead).alive = false;
+        w.food_loans.insert(debtor, [(holder, 1.0), (near, 2.0), (dead, 0.5)].into());
+        assert!(bind(&mut w, debtor, holder, Kind::Debt, 3.0));
+        assert!(close(bond(&w, debtor).owed, 4.0), "the holder's own claim is worked off");
+        assert!(w.food_loans.is_empty() && close(w.stats.defaulted, 2.5));
+        // One who has something left pays with it before their goods are taken.
+        w.sim_mut(near).bond = None;
+        let slave = m[4];
+        let s = w.sim_mut(slave);
+        (s.age, s.patron, s.partner, s.store, s.grain, s.debt, s.coin) = (300, None, None, 1.5, 0.0, 0.0, 0.0);
+        s.tribe = home;
+        w.food_loans.insert(slave, [(near, 1.0)].into());
+        assert!(bind(&mut w, slave, holder, Kind::Slave, 0.0));
+        assert!(close(w.sim(near).store, 1.0) && close(w.sim(holder).store, 20.5) && close(w.stats.defaulted, 2.5));
     }
 }

@@ -703,6 +703,7 @@ fn lend(world: &mut World, lender: SimId, debtor: SimId, offer: f32, trust: f32)
     }
     world.sim_mut(household::hearth(world, lender)).store -= amount;
     *world.food_loans.entry(debtor).or_default().entry(lender).or_default() += amount;
+    world.stats.lent += amount;
     amount
 }
 
@@ -1470,6 +1471,7 @@ mod tests {
         assert_eq!(lend(&mut w, a, d, 0.25, 1.0), 0.25);
         assert_eq!(lend(&mut w, b, d, 3.0, 1.0), 1.75);
         assert_eq!(lend(&mut w, a, d, 1.0, 1.0), 0.0);
+        assert_eq!(w.stats.lent, 2.0);
         w.sim_mut(d).store = 10.0;
         food_stage(&mut w);
         assert!(!w.food_loans.contains_key(&d));

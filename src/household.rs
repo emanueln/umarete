@@ -71,6 +71,74 @@ pub(crate) fn part(world: &mut World, man: SimId, woman: SimId) {
     world.sim_mut(woman).store += share;
 }
 
+/// Someone is about to be carried off to tribe `to`. Whoever took them has only
+/// the captive: the food stays at the hearth. If it was the captive's own,
+/// those who ate there keep it, a wife before the others, or else the heirs.
+pub(crate) fn torn_away(world: &mut World, to: usize, captive: SimId) {
+    if !world.cfg.household_stores {
+        return;
+    }
+    let home = hearth(world, captive);
+    let food = std::mem::take(&mut world.sim_mut(captive).store);
+    let mut keep = vec![home];
+    if home == captive {
+        keep = world.tribe_around(captive).members.iter().copied().filter(|&id| {
+            let s = world.sim(id);
+            id != captive && s.alive && s.is_born() && !s.is_bound(world.month) && hearth(world, id) == captive
+        }).collect();
+        if keep.iter().any(|&id| crate::marriage::married(world.sim(captive), id)) {
+            keep.retain(|&id| crate::marriage::married(world.sim(captive), id));
+        }
+        if keep.is_empty() {
+            keep = heirs(world, captive);
+        }
+    }
+    for p in crate::marriage::spouses(world.sim(captive)) {
+        if !world.tribes[to].members.contains(&p) {
+            crate::marriage::sever(world, captive, p);
+        }
+    }
+    if keep.is_empty() {
+        world.stats.left_behind += f64::from(food);
+        return;
+    }
+    // Nobody at home looks to the captive for a meal from here on.
+    let tribe = std::mem::replace(&mut world.sim_mut(captive).tribe, u32::MAX);
+    share_out(world, &keep, food);
+    world.sim_mut(captive).tribe = tribe;
+}
+
+fn share_out(world: &mut World, among: &[SimId], food: f32) {
+    let mut left = food;
+    for (i, &id) in among.iter().enumerate() {
+        let share = left / (among.len() - i) as f32;
+        put(world, id, share);
+        left -= share;
+    }
+}
+
+/// Whoever has what someone leaves: the spouses in camp, else the children,
+/// else other kin, else the chief or anyone at all among their people.
+fn heirs(world: &World, gone: SimId) -> Vec<SimId> {
+    let s = world.sim(gone);
+    let here = |&id: &SimId| {
+        let k = world.sim(id);
+        id != gone && k.alive && k.is_born() && k.tribe == s.tribe && !k.is_bound(world.month)
+    };
+    let mut heirs: Vec<_> = crate::marriage::mates(s).filter(here).filter(|&id| camp::same(world, gone, id)).collect();
+    if heirs.is_empty() {
+        heirs.extend(s.children.iter().copied().filter(here));
+    }
+    if heirs.is_empty() {
+        heirs.extend(crate::social::kin_of(world, gone).into_iter().filter(here));
+    }
+    if heirs.is_empty() {
+        let people = world.tribe_around(gone);
+        heirs.extend(people.chief.filter(here).or_else(|| people.members.iter().copied().find(|&m| m != gone && world.sim(m).alive && world.sim(m).is_born())));
+    }
+    heirs
+}
+
 /// A survivor keeps the store. With several widows, or children and
 /// no widow, divide it among them. Even a small child may inherit.
 pub(crate) fn inherit(world: &mut World, dead: SimId) {
@@ -78,21 +146,7 @@ pub(crate) fn inherit(world: &mut World, dead: SimId) {
     if food <= 0.0 && !world.food_loans.values().any(|l| l.contains_key(&dead)) && world.sim(dead).pits.is_empty() && world.sim(dead).pots == 0.0 {
         return;
     }
-    let s = world.sim(dead);
-    let here = |&id: &SimId| {
-        let k = world.sim(id);
-        k.alive && k.is_born() && k.tribe == s.tribe && !k.is_bound(world.month)
-    };
-    let mut heirs: Vec<_> = crate::marriage::mates(s).filter(here).filter(|&id| camp::same(world, dead, id)).collect();
-    if heirs.is_empty() {
-        heirs.extend(s.children.iter().copied().filter(here));
-    }
-    if heirs.is_empty() {
-        heirs.extend(crate::social::kin_of(world, dead).into_iter().filter(here));
-    }
-    if heirs.is_empty() {
-        heirs.extend(world.tribe.chief.filter(here).or_else(|| world.tribe.members.iter().copied().find(|&m| world.sim(m).alive && world.sim(m).is_born())));
-    }
+    let heirs = heirs(world, dead);
     if let Some(&heir) = heirs.first() {
         crate::pits::pass_on(world, dead, hearth(world, heir));
     }
@@ -108,14 +162,7 @@ pub(crate) fn inherit(world: &mut World, dead: SimId) {
         !loans.is_empty()
     });
     world.food_loans = ledger;
-    let mut left = food;
-    let mut n = heirs.len();
-    for id in heirs {
-        let share = left / n as f32;
-        put(world, id, share);
-        left -= share;
-        n -= 1;
-    }
+    share_out(world, &heirs, food);
 }
 
 /// The old ways of finding a keeper differ when camps part, or in the
@@ -154,6 +201,8 @@ pub struct Tally {
     pub relief: f64,
     pub rites: f64,
     pub rot: f64,
+    /// Common food that nobody could carry when a camp was given up.
+    pub left: f64,
     pub months: u64,
 }
 
@@ -213,12 +262,12 @@ pub(crate) fn year(world: &World) -> Year {
     }
 }
 
-pub(crate) const CSV_HEAD: &str = ",household_gini,ate_home,ate_pool,ate_wages,ate_patron,ate_loans,ate_gifts,ate_relief,ate_feasts,store_rot,self_sales,person_months,starved_adults,starved_children";
+pub(crate) const CSV_HEAD: &str = ",household_gini,ate_home,ate_pool,ate_wages,ate_patron,ate_loans,ate_gifts,ate_relief,ate_feasts,store_rot,self_sales,person_months,starved_adults,starved_children,granary_left";
 
 impl Year {
     pub(crate) fn csv(&self) -> String {
         let t = self.food;
-        format!(",{:.4},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{},{},{},{}", self.gini, t.home, t.pool, t.wages, t.patrons, t.loans, t.gifts, t.relief, t.rites, t.rot, self.sales, t.months, self.starved, self.children)
+        format!(",{:.4},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{},{},{},{},{:.2}", self.gini, t.home, t.pool, t.wages, t.patrons, t.loans, t.gifts, t.relief, t.rites, t.rot, self.sales, t.months, self.starved, self.children, t.left)
     }
 }
 
@@ -227,8 +276,8 @@ pub(crate) fn print(worlds: &[World]) {
         let t = w.stats.household;
         let years = &w.stats.yearly;
         let gini = years.iter().map(|y| y.household.gini).sum::<f32>() / years.len().max(1) as f32;
-        println!("Households in world {} had a mean yearly Gini of {gini:.3} in food and grain. They ate {:.0} from home, {:.0} from the pool, {:.0} in wages, {:.0} from patrons, {:.0} on loan, {:.0} as gifts, {:.0} in relief and {:.0} at rites. {:.0} rotted and {} people sold themselves.",
-            w.seed, t.home, t.pool, t.wages, t.patrons, t.loans, t.gifts, t.relief, t.rites, t.rot, w.stats.bondage.self_indentured);
+        println!("Households in world {} had a mean yearly Gini of {gini:.3} in food and grain. They ate {:.0} from home, {:.0} from the pool, {:.0} in wages, {:.0} from patrons, {:.0} on loan, {:.0} as gifts, {:.0} in relief and {:.0} at rites. {:.0} rotted, {:.0} was left in granaries nobody lived by any more and {} people sold themselves.",
+            w.seed, t.home, t.pool, t.wages, t.patrons, t.loans, t.gifts, t.relief, t.rites, t.rot, t.left, w.stats.bondage.self_indentured);
     }
 }
 

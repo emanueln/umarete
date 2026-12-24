@@ -3339,6 +3339,11 @@ impl World {
             let spoken = self.tribes[p].language.family;
             tongue::tell_revival(self, tribe.id, tribe.language.family, parent_id, spoken);
         }
+        // What stands on the ground they were given is theirs too.
+        if self.cfg.household_stores && let Some(p) = parent {
+            let land = tribe.cells.clone();
+            crate::granary::transfer(&mut self.tribes[p], &mut tribe, |c| land.contains(&c));
+        }
         if !near.is_empty() && !tribe.cells.is_empty() && !self.land.joined(&near, &tribe.cells) {
             self.stats.terrain.sea_crossings += 1;
         }
@@ -3482,6 +3487,19 @@ impl World {
         for s in self.population() {
             for v in [s.id, s.age, s.camp as u32, s.store.to_bits(), s.starvation.to_bits()] {
                 h = (h ^ v).wrapping_mul(0x0100_0193);
+            }
+        }
+        if self.cfg.household_stores {
+            let mut mix = |v: u32| h = (h ^ v).wrapping_mul(0x0100_0193);
+            for t in self.tribes.iter().chain([&*self.tribe]) {
+                for (&cell, g) in &t.granaries {
+                    [t.id, cell as u32, g.keeper, g.food.to_bits()].into_iter().for_each(&mut mix);
+                }
+            }
+            for (&debtor, loans) in &self.food_loans {
+                for (&lender, owed) in loans {
+                    [debtor, lender, owed.to_bits()].into_iter().for_each(&mut mix);
+                }
             }
         }
         h

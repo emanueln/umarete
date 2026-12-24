@@ -3875,8 +3875,13 @@ then the chief or someone still living there. A patron's strongest client
 inherits the following.
 
 Each founding people draws one of the four ways below, with equal chances.
-Those who leave take the custom along. A chief can change it by example,
-including what they learn in lean years. It outlasts their reign. A concession
+Those who leave take the custom along, and so does a province that breaks
+away. A chief gives relief as they see fit, but houses share by custom. Once a
+chief has ruled for two years, and as long as they would rather share another way,
+there is a chance of one in 360 each month that theirs becomes the custom. Then it
+outlasts them. A reign may well end before that, so a founding custom can last for
+generations. A people remembers how years went under the way it lived by, not
+the one its chief would have liked. A concession
 to a faction or a rule set with `--policy` leaves the custom intact.
 Each hearth feeds its own and
 keeps a month's food. Under `equal` or `need` the rest goes to a common
@@ -3896,8 +3901,11 @@ A change of patron leaves each debt where it was. The borrower pays from
 surplus in camp, in order of the lenders' numbers. A debt to someone who
 now eats at the same hearth lapses. When the two go to different camps or
 peoples the lender takes the loss. Whoever is owed most may claim the
-borrower's labour if the debt to them alone is heavy enough. The first
+borrower's labour if the debt to them alone is heavy enough. The borrower pays
+the other lenders with what there is before being bound, and they lose the rest: a
+holder doesn't answer for it. The first
 heir takes a lender's claims. A borrower's estate pays what it can.
+Food lent this way counts in the report's total of food lent, as its defaults do.
 
 The chief gives relief after the granary has fed those it can.
 Under `equal` each gets the same fraction of what they lack. Else children,
@@ -3906,9 +3914,23 @@ After allowing for this month's meals there is room for one more month
 in pots, or two where people dig pits. When there is too much to fit, each
 house gives the same fraction of its offer and keeps the rest. Food keeps
 as well as in a pot or a sealed pit respectively. The local chief takes the key. In their absence a keeper stays
-on or a local adult takes charge. None of it counts as the keeper's own.
-A keeper can skim it, thieves know where it is, and raiders can carry
-away what they have room for. The victors keep it when they take the camp.
+on or a local adult takes charge, but nobody who is bound. None of it counts as the
+keeper's own. A keeper can skim it, thieves know where it is, and raiders can carry
+away what they have room for. A thief robs either the granary or a hearth. The
+keeper misses what is gone from the granary, and what is paid back goes there. The
+victors keep it when they take the camp.
+
+A full granary holds a camp in place like any other store. When the camp moves, the
+common food goes along in the same proportion as everyone's own, and the
+rest counts as left behind (`granary_left`). Where a camp joins another or loses its
+ground, those who lived there fetch what their hands are free for at the end of the
+camps' month. Granaries go with the people if the whole camp goes to another tribe, and
+with the ground if a parcel is handed over. Outcasts taken in
+fetch theirs on the way to their hosts' ground.
+
+Captors get the captive and no food from the captive's hearth. It stays with whoever
+ate there, a wife before the others, or else goes to the heirs. Only those who
+part by choice divide the store.
 People reckon what is there against the work still to do, in proportion to
 the mouths each house feeds in that camp.
 
@@ -3967,8 +3989,40 @@ seeds. Hunger took 1.54% of adult months. Per thousand person-years,
 3.07 adults and 5.74 children starved and 0.47 people sold themselves.
 Camp stores fed 3.11% of meals and rites 4.16%. The Gini was 0.554.
 Rot fell to 21.82 per hundred eaten, still above 20. These runs cannot
-tell how much of the recovery came from each change. The switch stays
-off by default.
+tell how much of the recovery came from each change.
+
+After granaries learnt to move, change hands and be robbed properly, and custom to
+drift, the same settings gave this for years 101–300. Stocks are means over the
+years, deaths and self-sales are per thousand person-years, and rot and food left in
+granaries are per hundred eaten.
+
+|Rules|Seed|People|Per km²|Hungry %|Starved adults|Starved children|Gini|Rot|Granary left|Self-sales|Chiefdoms|Warriors|Trips a year|
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|Usual|1|889|1.29|3.49|7.30|8.39|0.796|20.0|–|1.81|5.05|92|85|
+|Hearths|1|787|1.14|3.94|6.32|8.03|0.665|9.0|0.27|1.42|6.16|97|89|
+|Usual|2|486|0.74|1.99|2.27|7.54|0.852|32.3|–|0.67|5.37|61|103|
+|Hearths|2|265|0.44|2.10|2.40|10.05|0.615|14.0|0.21|0.55|3.44|33|41|
+|Usual|3|576|0.84|2.40|4.97|5.89|0.867|25.2|–|0.87|4.29|71|73|
+|Hearths|3|427|0.62|3.35|4.22|6.89|0.600|9.7|0.22|0.68|4.96|53|57|
+|Usual|4|1791|2.62|2.37|4.34|4.77|0.842|33.2|–|2.61|3.32|145|117|
+|Hearths|4|1429|2.08|2.83|5.46|5.88|0.635|10.5|0.22|1.18|3.10|119|86|
+|Usual|Mean|936|1.37|2.56|4.72|6.65|0.839|27.7|–|1.49|4.51|92|94|
+|Hearths|Mean|727|1.07|3.06|4.60|7.71|0.628|10.8|0.23|0.96|4.42|76|69|
+
+Rot is within the limit of 20 and self-sale is below what it was. Density is not: it
+fell on all four seeds, by 22% on average. More adults went hungry and more
+children starved, while slightly fewer adults did. Over whole runs of 300 years the camps
+left 3,851 food behind on average against 308 under the usual rules, 3,148 of it
+from granaries. These runs cannot tell which of the changes did what. The switch stays off by default.
+
+The usual rules have no count of rot by themselves. For the first row of each seed a
+copy of `cb2e540` was built with nothing added but the counters used here. It sums what
+each person's store loses to spoilage in the monthly food stage,
+before it is divided by all that was eaten in that stage over the same years. The
+granaries' loss counts too where there are any, and seed grain never does. The
+copy's yearly figures match the plain build's in every column both have over the
+first 120 years of seeds 1–3. Rot of 11.9 under the usual rules, further up, comes from
+an older version and 31.9 from whole runs of 160 years: neither compares with 27.7 here.
 
 ### The usual network store
 

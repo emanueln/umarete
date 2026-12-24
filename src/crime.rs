@@ -148,6 +148,8 @@ pub(crate) enum Deed {
     Abduction,
     /// So much food's worth out of a chief's store, a little at a time (see `court`).
     Skimmed(f32),
+    /// So much food from the granary of the camp on this parcel, missed by its keeper.
+    Common { food: f32, cell: usize },
     /// These very plots of another household's, claimed as their own (see `writing`).
     Land(farm::Field),
 }
@@ -156,7 +158,7 @@ impl Deed {
     /// What it is called in the chronicle.
     fn name(self) -> &'static str {
         match self {
-            Deed::Food(_) | Deed::Goods(_) => "theft",
+            Deed::Food(_) | Deed::Common { .. } | Deed::Goods(_) => "theft",
             Deed::Grain(_) => "stealing grain",
             Deed::Crops { .. } => "robbing a field",
             Deed::Animals { .. } => "stealing animals",
@@ -251,6 +253,10 @@ fn with_crew(world: &mut World, adults: &[SimId], offence: &Offence) -> Option<(
     let (food, there) = match offence.deed {
         Deed::Food(_) => (world.sim(offence.victim).store.min(most), world.sim(offence.victim).store),
         Deed::Grain(_) => (world.sim(offence.victim).grain.min(most), world.sim(offence.victim).grain),
+        Deed::Common { cell, .. } => {
+            let there = world.tribe.granaries.get(&cell).map_or(0.0, |g| g.food);
+            (there.min(most), there)
+        }
         Deed::Crops { food: own, cell } => {
             let there = farm::ripe_field(world, offence.victim).filter(|f| f.0 == offence.victim && f.1 == cell).map_or(own, |f| f.2);
             (there.min(most), there)
@@ -261,6 +267,7 @@ fn with_crew(world: &mut World, adults: &[SimId], offence: &Offence) -> Option<(
         Deed::Food(_) => Deed::Food(food),
         Deed::Grain(_) => Deed::Grain(food),
         Deed::Crops { cell, .. } => Deed::Crops { food, cell },
+        Deed::Common { cell, .. } => Deed::Common { food, cell },
         other => {
             let more = herds::prey(&world.sim(offence.victim).herd, most);
             more.map_or(other, |(kind, n, _)| Deed::Animals { kind, n, eat: true })
@@ -453,11 +460,10 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId,
         for x in std::iter::once(id).chain(known.iter().copied()) {
             let keeper = crate::household::larder(world, x);
             let k = world.sim(keeper);
-            let common = crate::granary::under_key(world, keeper);
-            if keeper == crate::household::owner(world, id) || !k.alive || !camp::within_reach(world, id, keeper) || members.binary_search(&keeper).is_err() || k.store + common < WORTHWHILE {
+            if keeper == crate::household::owner(world, id) || !k.alive || !camp::within_reach(world, id, keeper) || members.binary_search(&keeper).is_err() || k.store < WORTHWHILE {
                 continue;
             }
-            let there = k.store * pits::sees(world, id, keeper) + common;
+            let there = k.store * pits::sees(world, id, keeper);
             if there < WORTHWHILE {
                 continue;
             }
@@ -465,8 +471,27 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId,
             let freedom = (1.0 - bond(world, id, keeper)) * bosses::daring(world, id, keeper);
             let appeal = food * freedom;
             if best.as_ref().is_none_or(|b| appeal > b.1) {
-                let noticed = (2.0 * food / (world.sim(keeper).store + common)).min(1.0);
+                let noticed = (2.0 * food / world.sim(keeper).store).min(1.0);
                 best = Some((Offence { culprit: id, victim: keeper, deed: Deed::Food(food), noticed, exposed: 0.0 }, appeal, freedom));
+            }
+        }
+        // The common food is by the camp, whoever keeps the food at the keeper's own hearth.
+        if !world.tribe.granaries.is_empty() {
+            let sites: std::collections::BTreeSet<usize> = std::iter::once(id).chain(known.iter().copied()).filter(|&x| world.sim(x).alive).map(|x| crate::granary::site(world, x)).collect();
+            for cell in sites {
+                let Some(g) = world.tribe.granaries.get(&cell) else { continue };
+                let keeper = g.keeper;
+                if g.food < WORTHWHILE || !world.sim(keeper).alive || members.binary_search(&keeper).is_err() || !camp::near_parcel(world, id, cell)
+                    || crate::household::hearth(world, keeper) == crate::household::hearth(world, id) {
+                    continue;
+                }
+                let food = g.food.min(hunger).min(CARRY);
+                let freedom = (1.0 - bond(world, id, keeper)) * bosses::daring(world, id, keeper);
+                let appeal = food * freedom;
+                if best.as_ref().is_none_or(|b| appeal > b.1) {
+                    let noticed = (2.0 * food / g.food).min(1.0);
+                    best = Some((Offence { culprit: id, victim: keeper, deed: Deed::Common { food, cell }, noticed, exposed: 0.0 }, appeal, freedom));
+                }
             }
         }
         for &x in &known {
@@ -583,8 +608,10 @@ fn take(world: &mut World, offence: &Offence) -> f32 {
             world.stats.animals_stolen += n;
             if eat { meat } else { 0.0 }
         }
-        Deed::Food(food) | Deed::Grain(food) | Deed::Crops { food, .. } => {
+        Deed::Food(food) | Deed::Grain(food) | Deed::Crops { food, .. } | Deed::Common { food, .. } => {
+            let mut food = food;
             match offence.deed {
+                Deed::Common { cell, .. } => food = world.tribe.granaries.get_mut(&cell).map_or(0.0, |g| g.take(food)),
                 Deed::Grain(_) => {
                     world.sim_mut(offence.victim).grain -= food;
                     world.stats.grain_thefts += 1;
@@ -595,10 +622,7 @@ fn take(world: &mut World, offence: &Offence) -> f32 {
                     world.stats.crop_thefts += 1;
                     world.stats.crops_stolen += food;
                 }
-                _ => {
-                    let common = if world.cfg.household_stores { crate::granary::steal(world, offence.victim, food) } else { 0.0 };
-                    world.sim_mut(offence.victim).store -= food - common;
-                }
+                _ => world.sim_mut(offence.victim).store -= food,
             }
             world.stats.food_thefts += 1;
             world.stats.food_stolen += food;
@@ -1045,10 +1069,11 @@ pub(crate) fn sentence(world: &mut World, thief: SimId, victim: SimId, deed: Dee
 /// reserves. What they can't pay is lost, unless they are held for it: returns
 /// how much that is. Food goes back where it came from:
 /// the store of the victim's network, or for grain, their own granary, even
-/// when both belong to the same network.
+/// when both belong to the same network, or for common food, the camp's. Where each
+/// household keeps its own store, one that robbed its own owes nobody else for it.
 fn repay(world: &mut World, accused: SimId, offence: &Offence) -> f32 {
     let mut owed = match offence.deed {
-        Deed::Food(food) | Deed::Grain(food) | Deed::Crops { food, .. } | Deed::Skimmed(food) => food,
+        Deed::Food(food) | Deed::Grain(food) | Deed::Crops { food, .. } | Deed::Common { food, .. } | Deed::Skimmed(food) => food,
         Deed::Beating | Deed::Attempt | Deed::Abduction | Deed::Adultery => BEATING_PRICE,
         Deed::Killing => BLOOD_PRICE,
         Deed::Land(piece) => {
@@ -1066,12 +1091,17 @@ fn repay(world: &mut World, accused: SimId, offence: &Offence) -> f32 {
     let to_granary = matches!(offence.deed, Deed::Grain(_) | Deed::Crops { .. });
     let payer = crate::household::larder(world, accused);
     let payee = if to_granary { offence.victim } else { crate::household::larder(world, offence.victim) };
+    let common = if let Deed::Common { cell, .. } = offence.deed { Some(cell).filter(|c| world.tribe.granaries.contains_key(c)) } else { None };
     let pay = |world: &mut World, paid: f32| {
-        let s = world.sim_mut(payee);
-        *if to_granary { &mut s.grain } else { &mut s.store } += paid;
+        if let Some(g) = common.and_then(|c| world.tribe.granaries.get_mut(&c)) {
+            g.food += paid;
+        } else {
+            let s = world.sim_mut(payee);
+            *if to_granary { &mut s.grain } else { &mut s.store } += paid;
+        }
         world.stats.restitution += paid;
     };
-    if payer != payee {
+    if payer != payee || common.is_some() {
         let paid = owed.min(world.sim(payer).store);
         world.sim_mut(payer).store -= paid;
         pay(world, paid);
@@ -1084,8 +1114,10 @@ fn repay(world: &mut World, accused: SimId, offence: &Offence) -> f32 {
         // The network's store is the victim's own: it can't pay them back, so
         // the convict owes it what they can't pay themselves.
         owed -= repay_oneself(world, accused, owed, pay);
-        world.sim_mut(accused).debt += owed;
-    } else if accused != payee {
+        if !world.cfg.household_stores {
+            world.sim_mut(accused).debt += owed;
+        }
+    } else if accused != payee && !world.cfg.household_stores {
         world.sim_mut(accused).debt += owed;
     }
     0.0
@@ -1157,7 +1189,7 @@ mod tests {
         let cell = crate::granary::site(&w, m[1]);
         w.tribe.granaries.insert(cell, crate::granary::Granary { keeper: m[1], food: 2.0, by_need: true });
         let own = w.sim(m[1]).store;
-        assert_eq!(take(&mut w, &food_theft(m[0], m[1], 2.0)), 2.0);
+        assert_eq!(take(&mut w, &Offence { deed: Deed::Common { food: 2.0, cell }, ..food_theft(m[0], m[1], 2.0) }), 2.0);
         assert_eq!((w.sim(m[1]).store, w.tribe.granaries[&cell].food), (own, 0.0));
     }
 
@@ -1497,5 +1529,48 @@ mod tests {
         }
         let s = w.sim(m[1]);
         assert_eq!((s.patron, s.fields.len(), s.grain), (None, 1, 3.0));
+    }
+
+    #[test]
+    fn a_granary_kept_by_a_wife_is_robbed_and_paid_back() {
+        let (mut w, m) = world();
+        w.cfg.household_stores = true;
+        let (thief, husband, wife) = (m[0], m[1], m[2]);
+        (w.sim_mut(husband).sex, w.sim_mut(wife).sex) = (Sex::Male, Sex::Female);
+        crate::marriage::marry(&mut w, husband, wife);
+        for &id in &m {
+            (w.sim_mut(id).store, w.sim_mut(id).grain) = (0.0, 0.0);
+        }
+        let cell = crate::granary::site(&w, wife);
+        w.tribe.granaries.insert(cell, crate::granary::Granary { keeper: wife, food: 9.0, by_need: true });
+        w.sim_mut(thief).starvation = 3.0;
+        let mut members = m.clone();
+        members.sort_unstable();
+        let (offence, _) = temptation(&mut w, &[husband], &members, thief, &mut About::default()).expect("tempted");
+        assert!(matches!(offence.deed, Deed::Common { food, .. } if food == CARRY) && offence.victim == wife, "{offence:?}");
+        steal(&mut w, &members, &offence);
+        assert_eq!((w.tribe.granaries[&cell].food, w.sim(thief).starvation), (9.0 - CARRY, 3.0 - CARRY));
+        w.sim_mut(thief).store = 5.0;
+        assert_eq!(repay(&mut w, thief, &offence), 0.0);
+        assert_eq!((w.tribe.granaries[&cell].food, w.sim(thief).store), (9.0, 5.0 - CARRY));
+        assert_eq!((w.sim(husband).store, w.sim(wife).store), (0.0, 0.0), "none of it is the keeper's");
+        // Nor do the keeper's own family rob it.
+        w.sim_mut(husband).starvation = 3.0;
+        assert!(temptation(&mut w, &[wife], &members, husband, &mut About::default()).is_none());
+    }
+
+    #[test]
+    fn nobody_owes_a_leader_for_what_they_took_at_their_own_hearth() {
+        for (stores, owed) in [(false, 2.0), (true, 0.0)] {
+            let (mut w, m) = world();
+            w.cfg.household_stores = stores;
+            let (husband, wife) = (m[1], m[2]);
+            (w.sim_mut(husband).sex, w.sim_mut(wife).sex) = (Sex::Male, Sex::Female);
+            crate::marriage::marry(&mut w, husband, wife);
+            w.sim_mut(wife).patron = Some(husband);
+            w.sim_mut(husband).store = 5.0;
+            repay(&mut w, wife, &food_theft(wife, husband, 2.0));
+            assert_eq!((w.sim(wife).debt, w.sim(husband).store), (owed, 5.0));
+        }
     }
 }

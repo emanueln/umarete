@@ -4,7 +4,9 @@
 use crate::genes::Trait;
 use crate::sim::SimId;
 use crate::world::World;
-use crate::{household, pits};
+use crate::world::Tribe;
+use crate::{camp, household, pits};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug)]
 pub(crate) struct Granary {
@@ -30,7 +32,8 @@ pub(crate) fn site(world: &World, id: SimId) -> usize {
 pub(crate) fn open(world: &mut World, cell: usize, heads: &[SimId], pool: bool, by_need: bool) -> bool {
     let chief = world.tribe.chief.filter(|&id| world.sim(id).alive && site(world, id) == cell);
     let old = world.tribe.granaries.get(&cell);
-    let here = |&id: &SimId| world.sim(id).alive && world.sim(id).tribe == world.tribe.id && site(world, id) == cell;
+    // Whoever is bound hands the key back.
+    let here = |&id: &SimId| world.sim(id).alive && world.sim(id).tribe == world.tribe.id && site(world, id) == cell && world.sim(id).bond.is_none() && !world.sim(id).is_bound(world.month);
     let keeper = chief.or_else(|| old.map(|g| g.keeper).filter(here)).or_else(|| {
         heads.iter().copied().filter(|&id| world.sim(id).is_adult() && (pool || old.is_some() || heads.iter().any(|&x| world.sim(x).patron == Some(id))))
             .max_by(|&a, &b| world.sim(a).prestige.total_cmp(&world.sim(b).prestige))
@@ -65,10 +68,82 @@ pub(crate) fn rot(world: &mut World, rate: f32) {
     world.stats.household.rot += lost;
 }
 
-pub(crate) fn under_key(world: &World, keeper: SimId) -> f32 {
-    if !world.cfg.household_stores {
-        return 0.0;
+/// Give this heap to a camp, on top of what it has already.
+fn pile(granaries: &mut BTreeMap<usize, Granary>, cell: usize, g: Granary) {
+    granaries.entry(cell).and_modify(|old| old.food += g.food).or_insert(g);
+}
+
+/// Granaries change hands along with a camp or the ground they stand on.
+/// Where the new owners have one there already, the food goes in with it.
+pub(crate) fn transfer(from: &mut Tribe, to: &mut Tribe, moves: impl Fn(usize) -> bool) {
+    for cell in from.granaries.keys().copied().filter(|&c| moves(c)).collect::<Vec<_>>() {
+        if let Some(g) = from.granaries.remove(&cell) {
+            pile(&mut to.granaries, cell, g);
+        }
     }
+}
+
+/// The same between two of the tribes in `World::tribes`.
+pub(crate) fn hand_over(world: &mut World, from: usize, to: usize, moves: impl Fn(usize) -> bool) {
+    if world.cfg.household_stores && !world.tribes[from].granaries.is_empty()
+        && let Ok([a, b]) = world.tribes.get_disjoint_mut([from, to]) {
+            transfer(a, b, moves);
+    }
+}
+
+/// The camps these people have to themselves, with none of `others` about.
+pub(crate) fn whole_camps(world: &World, leaving: &[SimId], others: &[SimId]) -> BTreeSet<usize> {
+    let at = |ids: &[SimId]| ids.iter().filter(|&&id| world.sim(id).alive && world.sim(id).is_born()).map(|&id| site(world, id)).collect::<BTreeSet<_>>();
+    &at(leaving) - &at(others)
+}
+
+/// What is under the common roof in the camps where these people live.
+pub(crate) fn beside(world: &World, members: &[SimId]) -> f32 {
+    let Some(granaries) = members.first().map(|&id| &world.tribe_around(id).granaries).filter(|g| !g.is_empty()) else { return 0.0 };
+    let sites: BTreeSet<_> = members.iter().map(|&id| site(world, id)).collect();
+    sites.iter().filter_map(|c| granaries.get(c)).map(|g| g.food).sum()
+}
+
+/// A camp moves and takes along this share of the common food. The rest
+/// stays on the old ground, where nobody will eat it.
+pub(crate) fn move_along(world: &mut World, here: usize, to: usize, keep: f32) {
+    if let Some(mut g) = world.tribe.granaries.remove(&here) {
+        let carried = g.food * keep;
+        world.stats.household.left += f64::from(g.food - carried);
+        g.food = carried;
+        pile(&mut world.tribe.granaries, to, g);
+    }
+}
+
+/// Nobody lives beside some granaries any more, since the camp joined another,
+/// parted for good or lost its ground. Those who `were` there take what their hands
+/// are free for to wherever they went, the largest party first. When nobody
+/// remembers who they were, only the keeper goes back for some.
+pub(crate) fn fetch(world: &mut World, were: &[(usize, Vec<SimId>)]) {
+    let pitched: BTreeSet<usize> = camp::camps(world).into_iter().map(|c| c.0).collect();
+    for cell in world.tribe.granaries.keys().copied().filter(|c| !pitched.contains(c)).collect::<Vec<_>>() {
+        let Some(mut g) = world.tribe.granaries.remove(&cell) else { continue };
+        let keeper = [g.keeper];
+        let were = were.iter().find(|c| c.0 == cell).map_or(&keeper[..], |c| &c.1);
+        let mut parties = BTreeMap::<usize, Vec<SimId>>::new();
+        for &id in were.iter().filter(|&&id| world.sim(id).alive && world.tribe.members.contains(&id)) {
+            parties.entry(world.sim(id).camp).or_default().push(id);
+        }
+        let mut parties: Vec<_> = parties.into_iter().collect();
+        parties.sort_by_key(|(to, who)| (std::cmp::Reverse(who.len()), *to));
+        for (to, who) in parties {
+            let food = g.take(camp::free_hands(world, &who));
+            if food > 0.0 {
+                pile(&mut world.tribe.granaries, to, Granary { food, ..g });
+            }
+        }
+        world.stats.left_behind += f64::from(g.food);
+        world.stats.household.left += f64::from(g.food);
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn under_key(world: &World, keeper: SimId) -> f32 {
     world.tribe.granaries.get(&site(world, keeper)).filter(|g| g.keeper == keeper).map_or(0.0, |g| g.food)
 }
 
@@ -115,5 +190,33 @@ mod tests {
         assert_eq!(sack(&mut w, &m, 0.5, 2.0), 2.0);
         assert_eq!(sack(&mut w, &m, 1.0, 12.0), 6.0);
         assert_eq!(w.tribes[0].granaries[&cell].food, 0.0);
+    }
+
+    #[test]
+    fn someone_bound_gives_up_the_key() {
+        let mut w = World::new(Config { household_stores: true, starting_population: 6, ..Config::bare() }, 5);
+        w.activate(0);
+        let m = w.tribe.members.clone();
+        let cell = site(&w, m[0]);
+        w.tribe.granaries.insert(cell, Granary { keeper: m[1], food: 1.0, by_need: true });
+        assert!(open(&mut w, cell, &m, true, true));
+        assert_eq!(w.tribe.granaries[&cell].keeper, m[1]);
+        w.sim_mut(m[1]).bound_until = 100;
+        let heads: Vec<_> = m.iter().copied().filter(|&id| id != m[1]).collect();
+        assert!(open(&mut w, cell, &heads, true, true));
+        assert_ne!(w.tribe.granaries[&cell].keeper, m[1]);
+    }
+
+    #[test]
+    fn the_same_world_with_other_common_food_or_debts_is_another() {
+        let mut w = World::new(Config { household_stores: true, starting_population: 6, ..Config::bare() }, 5);
+        let was = w.fingerprint();
+        w.tribes[0].granaries.insert(3, Granary { keeper: 0, food: 1.0, by_need: true });
+        let stocked = w.fingerprint();
+        w.food_loans.entry(0).or_default().insert(1, 0.5);
+        let owing = w.fingerprint();
+        assert!(was != stocked && stocked != owing && was != owing);
+        w.cfg.household_stores = false;
+        assert_eq!(w.fingerprint(), was);
     }
 }

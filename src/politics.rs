@@ -137,6 +137,10 @@ const ADVOCACY_THRESHOLD: f32 = 0.5;
 const ADVOCACY_RATE: f64 = 0.2;
 /// How long a concession (equal sharing) lasts, in months.
 const CONCESSION_MONTHS: u32 = 24;
+/// Months a chief must have ruled before their way of sharing can become custom, and
+/// the monthly chance from then on that it does: once in thirty years.
+const SWAY_AFTER: u32 = 24;
+const SWAY: f64 = 1.0 / 360.0;
 /// Grievance above which a faction considers leaving.
 const SPLIT_THRESHOLD: f32 = 1.0;
 /// Monthly chance a hopelessly outmatched, aggrieved faction leaves.
@@ -210,10 +214,12 @@ fn sharing_policy(world: &mut World) {
         (None, None) if world.cfg.household_stores => world.tribe.sharing,
         (None, None) => Policy::Merit,
     };
-    // What a chief learns survives the reign. A forced rule lasts
-    // only as long as it is imposed.
-    if world.cfg.household_stores && world.cfg.forced_policy.is_none() && !conceded {
-        world.tribe.sharing = world.tribe.policy;
+    // A chief gives relief as they see fit, but how houses share is custom.
+    // After some years in the seat their example may catch on, and then it outlasts
+    // them. A forced rule lasts only as long as it is imposed.
+    if world.cfg.household_stores && world.cfg.forced_policy.is_none() && !conceded && world.tribe.chief.is_some()
+        && world.tribe.policy != world.tribe.sharing && world.month >= world.tribe.chief_since + SWAY_AFTER && world.household_rng.gen_bool(SWAY) {
+            world.tribe.sharing = world.tribe.policy;
     }
 }
 
@@ -1303,21 +1309,49 @@ mod tests {
     }
 
     #[test]
-    fn a_chiefs_example_outlasts_the_reign_but_a_concession_does_not() {
+    fn a_chiefs_example_catches_on_slowly_and_outlasts_the_reign() {
+        // Months until the people share the way their chief would.
+        let mut took = Vec::new();
+        for seed in 0..40 {
+            let mut w = world(ElectionMethod::Tournament, 6);
+            w.cfg.household_stores = true;
+            w.household_rng = rand::SeedableRng::seed_from_u64(seed);
+            let chief = w.tribe.members[0];
+            (w.tribe.chief, w.tribe.sharing) = (Some(chief), Policy::KinFirst);
+            w.sim_mut(chief).traits.set(Trait::Generosity, 90.0);
+            w.month = 0;
+            while w.tribe.sharing == Policy::KinFirst && w.month < 6000 {
+                sharing_policy(&mut w);
+                assert_eq!((w.tribe.policy, policy_of(&w, chief)), (Policy::Need, w.tribe.sharing));
+                w.month += 1;
+            }
+            took.push(w.month);
+            if seed == 0 {
+                w.tribe.concession_until = w.month + 2;
+                sharing_policy(&mut w);
+                assert_eq!((policy_of(&w, chief), w.tribe.sharing), (Policy::Equal, Policy::Need), "a concession is not custom");
+                w.month += 3;
+                w.tribe.chief = None;
+                sharing_policy(&mut w);
+                assert_eq!(policy_of(&w, chief), Policy::Need);
+            }
+        }
+        assert!(took.iter().all(|&t| t > SWAY_AFTER), "never at once");
+        let mean = took.iter().sum::<u32>() / 40;
+        assert!((200..700).contains(&mean), "{mean} months");
+    }
+
+    #[test]
+    fn a_forced_rule_leaves_the_custom_alone() {
         let mut w = world(ElectionMethod::Tournament, 6);
         w.cfg.household_stores = true;
-        let chief = w.tribe.members[0];
-        w.tribe.chief = Some(chief);
-        w.sim_mut(chief).traits.set(Trait::Generosity, 90.0);
-        sharing_policy(&mut w);
-        assert_eq!(w.tribe.sharing, Policy::Need);
-        w.tribe.concession_until = 2;
-        sharing_policy(&mut w);
-        assert_eq!(policy_of(&w, chief), Policy::Equal);
-        w.month = 3;
-        w.tribe.chief = None;
-        sharing_policy(&mut w);
-        assert_eq!(policy_of(&w, chief), Policy::Need);
+        w.cfg.forced_policy = Some(Policy::Equal);
+        (w.tribe.chief, w.tribe.sharing) = (Some(w.tribe.members[0]), Policy::KinFirst);
+        for month in 0..5000 {
+            w.month = month;
+            sharing_policy(&mut w);
+        }
+        assert_eq!((policy_of(&w, w.tribe.members[0]), w.tribe.sharing), (Policy::Equal, Policy::KinFirst));
     }
 
     #[test]

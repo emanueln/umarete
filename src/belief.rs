@@ -1291,9 +1291,10 @@ pub fn hold_rite(world: &mut World, members: &[SimId], needs: &[f32], leader_of:
     // A retainer may serve someone whose spouse keeps the food.
     let mut bills = vec![0.0f32; members.len()];
     if world.cfg.household_stores {
+        // They come in no particular order.
+        let place: std::collections::BTreeMap<SimId, usize> = members.iter().enumerate().map(|(i, &id)| (id, i)).collect();
         for &id in members {
-            if let Some(employer) = world.sim(id).retainer_of
-                && let Ok(i) = members.binary_search(&employer) {
+            if let Some(&i) = world.sim(id).retainer_of.and_then(|employer| place.get(&employer)) {
                 bills[leader_of[i]] += specialists::wage(world, id);
             }
         }
@@ -3055,5 +3056,29 @@ mod tests {
         let new = crate::outcasts::found_free(&mut w, 0, &group, &[cell]);
         let t = w.tribes.iter().find(|t| t.id == new).unwrap();
         assert!(pantheon::theirs(t, 2) && w.stats.belief.desecrated == 0 && w.holy_wrath.is_empty());
+    }
+
+    #[test]
+    fn wages_are_kept_back_from_a_rite_in_whatever_order_people_come() {
+        let (mut w, mut m) = chiefdom(30, 0.8);
+        w.cfg.household_stores = true;
+        w.month = 3;
+        for &id in &m {
+            (w.sim_mut(id).store, w.sim_mut(id).partner) = (0.0, None);
+        }
+        specialists::take_on(&mut w, m[0], m[5], Role::Fighter);
+        let wages = specialists::wage(&w, m[5]);
+        assert!(wages > 0.0);
+        // A month's food and the wages, with nothing over for the god.
+        let needs = vec![1.0; m.len()];
+        w.sim_mut(m[0]).store = HELD_BACK + wages;
+        m.reverse();
+        let leaders: Vec<usize> = (0..m.len()).collect();
+        let mut alloc = vec![1.0; m.len()];
+        hold_rite(&mut w, &m, &needs, &leaders, &mut alloc);
+        assert!((w.sim(m[29]).store - HELD_BACK - wages).abs() < 1e-5, "{}", w.sim(m[29]).store);
+        w.sim_mut(m[29]).store += 50.0;
+        hold_rite(&mut w, &m, &needs, &leaders, &mut alloc);
+        assert!(w.sim(m[29]).store < HELD_BACK + wages + 50.0, "there was a rite to give to");
     }
 }

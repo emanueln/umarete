@@ -347,6 +347,8 @@ pub(crate) fn bread(world: &mut World) {
     let tribe_id = world.tribe.id;
     let harsh = world.tribe.customs[culture::HARSHNESS];
     let chief = world.tribe.chief.filter(|&c| world.sim(c).alive);
+    // The chief sells what is at their hearth, even when a spouse keeps it.
+    let larder = chief.map(|c| crate::household::owner(world, c));
     // Biggest private seller and chief (if present) at each camp.
     let mut priv_sellers: BTreeMap<usize, SimId> = BTreeMap::new();
     let mut chief_camp: Option<usize> = None;
@@ -355,7 +357,7 @@ pub(crate) fn bread(world: &mut World) {
         if !s.alive || s.store <= 0.0 {
             continue;
         }
-        if Some(m) == chief {
+        if Some(m) == larder {
             chief_camp = Some(s.camp);
         } else if priv_sellers.get(&s.camp).is_none_or(|&x| s.store > world.sim(x).store) {
             priv_sellers.insert(s.camp, m);
@@ -371,7 +373,7 @@ pub(crate) fn bread(world: &mut World) {
     for (cell, mut queue) in by_camp {
         let Some(cap_price) = cap(world, cell) else {
             // Uncapped camp (not a market): normal bread logic.
-            let seller = match (priv_sellers.get(&cell).copied(), chief.filter(|_| chief_camp == Some(cell))) {
+            let seller = match (priv_sellers.get(&cell).copied(), larder.filter(|_| chief_camp == Some(cell))) {
                 (Some(a), Some(b)) => Some(if world.sim(b).store > world.sim(a).store { b } else { a }),
                 (a, b) => a.or(b),
             };
@@ -423,7 +425,8 @@ pub(crate) fn bread(world: &mut World) {
         };
         let chief_here = chief.filter(|_| chief_camp == Some(cell));
         let mut chief_pool = chief_here.map_or(0.0, |c| {
-            let spare = (world.sim(c).store - coin::NOT_FOR_SALE * food::need(world, c)).max(0.0);
+            let keeper = larder.unwrap_or(c);
+            let spare = (world.sim(keeper).store - coin::NOT_FOR_SALE * food::need(world, keeper)).max(0.0);
             spare * chief_offer_share(world.sim(c))
         });
 
@@ -459,11 +462,12 @@ pub(crate) fn bread(world: &mut World) {
                 }
                 // 2. Legal bread from the chief's own granary, if the chief is here.
                 if let Some(c) = chief_here.filter(|&c| c != payer && chief_pool > 0.0 && wants > 0.01) {
-                    let can = (world.sim(c).store - coin::NOT_FOR_SALE * food::need(world, c)).max(0.0).min(chief_pool);
+                    let keeper = larder.unwrap_or(c);
+                    let can = (world.sim(keeper).store - coin::NOT_FOR_SALE * food::need(world, keeper)).max(0.0).min(chief_pool);
                     let bought = wants.min(guilds::purse_or_coin(world, payer) / legal_price).min(can).max(0.0);
                     if bought > 0.0 {
                         let paid = guilds::settle(world, payer, c, bought * legal_price) / legal_price;
-                        world.sim_mut(c).store -= paid;
+                        world.sim_mut(keeper).store -= paid;
                         world.sim_mut(id).starvation -= paid;
                         world.stats.coin.bread += paid;
                         chief_pool = (chief_pool - paid).max(0.0);
