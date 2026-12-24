@@ -901,7 +901,13 @@ fn dig(world: &mut World) {
         let k = world.land.mines[m].kind as usize;
         smiths_have(world, &world.tribe, k) / want[k]
     };
-    let for_ships = |world: &World, m: usize| world.land.mines[m].kind == Deposit::Copper && copper::open(world, tribe) > 0.0;
+    // How much copper is to be had for ships, or for neighbours who sell to them, on top of all that.
+    let abroad = |world: &World| {
+        let k = Deposit::Copper as usize;
+        let over = (smiths_have(world, &world.tribe, k) - want[k]).max(0.0);
+        copper::open(world, tribe) + (copper::heard(world, tribe) - over).max(0.0)
+    };
+    let for_ships = |world: &World, m: usize| world.land.mines[m].kind == Deposit::Copper && abroad(world) > 0.0;
     ours.sort_by(|&a, &b| supplied(world, a).total_cmp(&supplied(world, b)).then(a.cmp(&b)));
     ours.retain(|&m| supplied(world, m) < DRIVEN || for_ships(world, m));
     if ours.is_empty() {
@@ -945,7 +951,7 @@ fn dig(world: &mut World) {
         // what a ship pays is more than that.
         let ours = crew.len();
         if for_ships(world, m) {
-            let hands = |world: &World, dug: f32, time: f32| (((copper::open(world, tribe) - dug) / (yields * time)).ceil().max(0.0) as usize).min(MOST_MINERS);
+            let hands = |world: &World, dug: f32, time: f32| (((abroad(world) - dug) / (yields * time)).ceil().max(0.0) as usize).min(MOST_MINERS);
             let wanted = hands(world, 0.0, BOUND_TIME);
             crew.extend(pick(world, &mut bound, wanted, near).into_iter().map(|id| (id, true)));
             let sent = crew.len() - ours;
@@ -961,10 +967,11 @@ fn dig(world: &mut World) {
         }
         if !crew.is_empty() {
             let time = |crew: &[(SimId, bool)]| crew.iter().map(|c| if c.1 { BOUND_TIME } else { FREE_TIME }).sum::<f32>();
-            let abroad = time(&crew[ours..]) / time(&crew);
+            // What is for neighbours lies with all the rest.
+            let kept = if copper::open(world, tribe) > 0.0 { time(&crew[ours..]) / time(&crew) } else { 0.0 };
             work(world, m, &crew, masons);
-            if abroad > 0.0 {
-                copper::put_by(world, tribe, abroad * world.land.mines[m].last_yield);
+            if kept > 0.0 {
+                copper::put_by(world, tribe, kept * world.land.mines[m].last_yield);
             }
         }
     }
