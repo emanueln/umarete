@@ -1688,7 +1688,7 @@ pub(crate) mod audit {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::sim::ages;
     use crate::world::Config;
@@ -1715,8 +1715,9 @@ mod tests {
         (w, people)
     }
 
-    fn expects(w: &mut World, id: SimId, kind: Kind, share: f32) {
-        w.sim_mut(id).purse.hopes[kind as usize] = share;
+    pub(crate) fn expects(w: &mut World, id: SimId, kind: Kind, share: f32) {
+        let purse = &mut w.sim_mut(id).purse;
+        (purse.formed, purse.hopes[kind as usize]) = (true, share);
         w.money.views.get_mut().clear();
     }
 

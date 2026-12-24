@@ -38,6 +38,7 @@ use crate::cloth;
 use crate::crews;
 use crate::culture::{self, Customs};
 use crate::disasters::Kind;
+use crate::eras;
 use crate::farm;
 use crate::genes::{Genome, Trait};
 use crate::guilds;
@@ -128,6 +129,8 @@ const NO_WORD: f32 = (1.0 - SHUNNED) / (LIKED - SHUNNED);
 const A_LITTLE: f32 = 1.0;
 /// Share of what their neighbours are short of that people on the coast buy to sell on.
 const TO_SELL_ON: f32 = 0.7;
+/// Years after somebody here first worked iron from which ships have coins on board.
+const COINS_LATER: u32 = 100;
 /// Share of their coin that the rich of a camp would put into tin.
 const FOR_TIN: f32 = 0.5;
 /// Most bolts and pieces of finery a ship takes home, and most grain it buys.
@@ -893,10 +896,17 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
     (took, thinks)
 }
 
+/// Whether they strike coins where the ships come from. They are no further along there than people here: nobody does
+/// before there is iron, nor for some time after, unless somebody here has thought of it already.
+fn coins_abroad(world: &World) -> bool {
+    let since = |t: Tech| world.stats.first_invented[t as usize].as_ref().map(|x| world.month / 12 - x.0);
+    !eras::before_iron(world, 0) || since(Tech::Coinage).is_some() || since(Tech::Ironworking).is_some_and(|years| years >= COINS_LATER)
+}
+
 /// Strangers pay someone for what they had: in coin where people know what it is, and in silver by weight, or oil and
-/// dried fish, where they don't.
+/// dried fish, where they don't, or while there are no coins anywhere.
 pub(crate) fn pay(world: &mut World, t: usize, to: SimId, sum: f32, coined: bool) {
-    let coined = if money::on(world) { money::takes_coin(world, to) } else { coined };
+    let coined = if money::on(world) { coins_abroad(world) && money::takes_coin(world, to) } else { coined };
     if coined {
         world.sim_mut(to).coin += sum;
         world.stats.guilds.coin_traded += sum;
@@ -2004,6 +2014,25 @@ pub(crate) mod tests {
         assert!(w.stats.offmap.fine > 0 && w.stats.offmap.food > 0.0);
         assert!(w.treasures.chests[&chief].own.iter().sum::<f32>() >= 1.0);
         assert!(w.chronicle.last().unwrap().text.contains("Nobody had known that there was anyone beyond the sea"));
+    }
+
+    #[test]
+    fn strangers_have_no_coins_before_there_are_any_over_there() {
+        let paid = |eras: bool, month: u32, iron: Option<u32>| {
+            let mut w = world(4);
+            w.cfg = Config { trade: true, guilds: true, real_prices: true, free_prices: true, emergent_money: true, advanced_tech: true, tech_eras: eras, ..w.cfg };
+            let to = w.tribes[0].members[1];
+            money::tests::expects(&mut w, to, money::Kind::Coin, 1.0);
+            w.month = month;
+            w.stats.first_invented[Tech::Ironworking as usize] = iron.map(|year| (year, String::new(), String::new()));
+            pay(&mut w, 0, to, 6.0, true);
+            (w.sim(to).coin, money::holds(w.sim(to), money::Kind::Silver))
+        };
+        let (silver, coin) = ((0.0, 1.0), (6.0, 0.0));
+        assert_eq!(paid(true, 12 * 300, None), silver, "nobody works iron yet");
+        assert_eq!(paid(true, 12 * (200 + COINS_LATER) - 1, Some(200)), silver, "nor has for long");
+        assert_eq!(paid(true, 12 * (200 + COINS_LATER), Some(200)), coin);
+        assert_eq!(paid(false, 0, None), coin, "as ever where there are no ages");
     }
 
     #[test]
