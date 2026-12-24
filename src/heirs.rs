@@ -121,7 +121,7 @@ pub fn liking(world: &World, v: &Sim, c: &Sim) -> f32 {
         liking += MARTIAL * warbands::renown(c) * world.tribe.customs[culture::FEROCITY];
     }
     liking += tongue::sympathy(world, v, c);
-    liking += nobility::deference(world, v, c);
+    liking += nobility::deference(world, v, c) * crate::gentry::by_right(world);
     liking += letters::old_blood(world, c);
     liking += reputation::regard(world, c.id);
     let wants = |s: &Sim| culture::preference(s, world.tribe.standing.get(&s.id).copied());

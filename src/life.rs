@@ -344,7 +344,7 @@ fn wants_baby(world: &World, mother: &Sim) -> bool {
     // Restraint guards the wild food, which matters less to those who live off fields.
     let grain = mother.sources[crate::diet::CROPS];
     let custom = world.tribe.customs[crate::culture::RESTRAINT] * RESTRAINED_SPACING * (1.0 - grain);
-    let spacing = mother.t(Trait::ParentalInvestment) / 100.0 * MAX_BIRTH_SPACING * (1.0 - PORRIDGE * grain) * density::spacing(world, grain) + custom;
+    let spacing = mother.t(Trait::ParentalInvestment) / 100.0 * MAX_BIRTH_SPACING * (1.0 - crate::lifetimes::porridge(world, PORRIDGE) * grain) * density::spacing(world, grain) + custom;
     mother.children.iter().all(|&c| {
         let child = world.sim(c);
         !child.alive || child.is_adult() || (child.starvation <= 0.0 && child.age as f32 >= spacing)
@@ -399,6 +399,10 @@ pub fn set_labour(world: &mut World) {
             labour *= crate::kidnap::HELD_LABOUR;
             sits_out = true;
         }
+        if crate::levies::out(world, id) {
+            labour *= crate::levies::left(world, id);
+            sits_out = true;
+        }
         labour *= 1.0 - crate::servants::time(world, id);
         let s = world.sim_mut(id);
         s.labour = labour;
@@ -428,13 +432,13 @@ fn chance_with(world: &World, mother: SimId, father: SimId) -> f32 {
     let fertility = 0.5 + m.t(Trait::Fertility) / 100.0;
     let libido = 0.8 + 0.4 * (m.t(Trait::Libido) + father.t(Trait::Libido)) / 200.0;
     let reserves = (-m.starvation).clamp(0.0, 1.0);
-    let nursed = NURSING_MONTHS as f32 * (1.0 - PORRIDGE * m.sources[crate::diet::CROPS]);
+    let nursed = NURSING_MONTHS as f32 * (1.0 - crate::lifetimes::porridge(world, PORRIDGE) * m.sources[crate::diet::CROPS]);
     let nursing = m.children.iter().any(|&c| {
         let child = world.sim(c);
         child.alive && child.is_born() && ((child.age - ages::BIRTH) as f32) < nursed
     });
     let nursing = if nursing { NURSING_FERTILITY } else { 1.0 };
-    (age_fertility(m.age) * fertility * libido * reserves * nursing * physique::conceives(m) * climate::conceives(world, m)).min(1.0)
+    (age_fertility(m.age) * fertility * libido * reserves * nursing * physique::conceives(m) * climate::conceives(world, m) * crate::lifetimes::readiness(world, m.age)).min(1.0)
 }
 
 fn age_fertility(age: u32) -> f32 {
@@ -557,8 +561,12 @@ pub fn aging_stage(world: &mut World) {
             crate::farm::set_up_house(world, id);
             crate::herds::set_up_house(world, id);
         }
+        if crate::lifetimes::cradle(world, id) {
+            world.kill(id, DeathCause::Sickness);
+            continue;
+        }
         let sim = world.sim(id);
-        let risk = sim.old_age_risk() * if sim.age >= ages::SENESCENCE { tech::healed(world, tech::healer_near(world, sim), tech::HERBAL_AGEING) } else { 1.0 } * homes::eases_age(sim) * crate::servants::eased(world, id);
+        let risk = sim.old_age_risk() * crate::lifetimes::ageing(world, sim) * if sim.age >= ages::SENESCENCE { tech::healed(world, tech::healer_near(world, sim), tech::HERBAL_AGEING) } else { 1.0 } * homes::eases_age(sim) * crate::servants::eased(world, id);
         if risk > 0.0 && world.rng.gen_bool(risk) {
             world.kill(id, DeathCause::OldAge);
         }

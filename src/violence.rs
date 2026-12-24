@@ -379,7 +379,7 @@ pub(crate) fn attack(world: &mut World, id: SimId, target: SimId, grudge: Grudge
     let (own, other) = (backing(world, id, &with), backing(world, target, &against));
     let held = combat::duel_with_backing(&world.sims[target as usize], other, &world.sims[id as usize], own, &mut world.rng);
     let (winner, loser, beaten) = if held { (target, id, with) } else { (id, target, against) };
-    let killed = world.rng.gen_bool(if vengeance { TO_KILL } else { TO_HURT });
+    let killed = world.rng.gen_bool(if vengeance { TO_KILL } else { TO_HURT } * crate::lifetimes::mortal(world));
     // From here on, grudges belong to the feud: against whichever side won.
     world.feud_now = current.map(|(f, s)| (f, if held { 1 - s } else { s }));
     let mark = world.chronicle.len();
@@ -399,7 +399,7 @@ pub(crate) fn attack(world: &mut World, id: SimId, target: SimId, grudge: Grudge
         world.stats.avengers.fell_alone += 1;
     }
     for ally in beaten {
-        if world.rng.gen_bool(ALLY_DEATH) {
+        if world.rng.gen_bool(ALLY_DEATH * crate::lifetimes::mortal(world)) {
             kill(world, ally, winner, true, format!(", who had stood by {}", person(loser)));
             if let Some(side) = came {
                 avengers::fell(world, side, winner);

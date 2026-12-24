@@ -4,7 +4,8 @@
 //!
 //! Everyone has one standing, the first of these that fits: slave, bound (working off
 //! a debt or a fine, or a captive), noble, commoner. Every grown person has one kind
-//! of work too, the first in `Work` that fits. Children are counted by standing only.
+//! of work too: what takes them off the land for good comes first, then the land, and
+//! last what people do who have none. Children are counted by standing only.
 
 use crate::bondage;
 use crate::guilds::GuildKind;
@@ -14,7 +15,7 @@ use crate::sim::{Sim, SimId};
 use crate::specialists;
 use crate::vice;
 use crate::world::{Tribe, World};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const NOBLE: usize = 0;
 pub const COMMONER: usize = 1;
@@ -23,7 +24,7 @@ pub const SLAVE: usize = 3;
 pub const STANDINGS: usize = 4;
 pub const STANDING_NAMES: [&str; STANDINGS] = ["noble", "commoner", "bound", "slave"];
 
-/// What a grown person does, in the order in which they are claimed.
+/// What a grown person does, in the order in which it is told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Work {
     Ruler,
@@ -46,15 +47,17 @@ pub enum Work {
     Gang,
     /// Their household lives mostly off its animals.
     Herder,
+    /// Their household has more from those who work its land than from ploughing (see `tenants`).
+    Landlord,
     /// Their household has fields, or, for the bound who are put to work, their holder's has.
     Farmer,
     Forager,
 }
 
-pub const WORKS: usize = 16;
+pub const WORKS: usize = 17;
 pub const WORK_NAMES: [&str; WORKS] = [
     "rulers", "governors", "priests", "scribes", "smiths", "fighters", "in warbands", "merchants",
-    "craftspeople", "innkeepers", "miners", "house servants", "gangs and outcasts", "herders", "farmers", "foragers",
+    "craftspeople", "innkeepers", "miners", "house servants", "gangs and outcasts", "herders", "living off rents", "farmers", "foragers",
 ];
 
 /// The place of the herders among `diet::WAY_NAMES`.
@@ -65,6 +68,9 @@ const HERDING: u8 = 3;
 pub struct Census {
     pub grown: [[u32; STANDINGS]; WORKS],
     pub children: [u32; STANDINGS],
+    /// Farmers who are sworn to a warband, of a craft guild, hired by a house for some of their time,
+    /// on land that belongs to a lord, and out with a host.
+    pub beside: [u32; 5],
 }
 
 impl Census {
@@ -103,6 +109,11 @@ pub fn of_tribe(world: &World, tribe: &Tribe) -> Census {
 
 fn census<'a>(world: &World, tribes: impl Iterator<Item = &'a Tribe>) -> Census {
     let innkeepers: BTreeSet<SimId> = world.houses.iter().filter(|h| h.closed.is_none() && h.trade == vice::Trade::Tavern).map(|h| h.keeper).collect();
+    let mut rents: BTreeMap<SimId, u32> = BTreeMap::new();
+    for l in &world.leases {
+        *rents.entry(l.lord).or_default() += l.plots;
+    }
+    let tenants: BTreeSet<SimId> = world.leases.iter().map(|l| l.tenant).collect();
     let mut census = Census::default();
     for t in tribes {
         let governors: BTreeSet<SimId> = t.state.governors.iter().map(|g| g.who).chain(t.realm.provinces.iter().filter_map(|p| p.governor)).collect();
@@ -112,6 +123,7 @@ fn census<'a>(world: &World, tribes: impl Iterator<Item = &'a Tribe>) -> Census 
                 census.children[standing] += 1;
                 continue;
             }
+            let (guild, staff) = (guild_work(world, s), world.servants.staff.get(&s.id));
             let work = if t.chief == Some(s.id) {
                 Work::Ruler
             } else if governors.contains(&s.id) {
@@ -124,22 +136,36 @@ fn census<'a>(world: &World, tribes: impl Iterator<Item = &'a Tribe>) -> Census 
                 Work::Smith
             } else if specialists::is_fighter(s) {
                 Work::Fighter
-            } else if s.warband.is_some() {
-                Work::Warband
-            } else if let Some(work) = guild_work(world, s) {
-                work
+            } else if guild == Some(Work::Merchant) {
+                Work::Merchant
             } else if innkeepers.contains(&s.id) {
                 Work::Innkeeper
             } else if s.mining > 0.0 {
                 Work::Miner
-            } else if world.servants.staff.contains_key(&s.id) {
+            } else if staff.is_some_and(|x| x.owned) {
                 Work::Servant
-            } else if t.outcast.is_some() || s.crew.is_some_and(|c| world.crews[c as usize].ended.is_none()) {
+            } else if t.outcast.is_some() {
                 Work::Gang
             } else if s.way == HERDING {
                 Work::Herder
+            } else if !rents.is_empty() && lives_off_rents(world, s, &rents) {
+                Work::Landlord
             } else if farms(world, s) {
+                // Most who fight, make things or steal do so when the fields can spare them.
+                census.beside[0] += s.warband.is_some() as u32;
+                census.beside[1] += (guild == Some(Work::Craft)) as u32;
+                census.beside[2] += staff.is_some() as u32;
+                census.beside[3] += [Some(s.id), s.partner].into_iter().flatten().any(|x| tenants.contains(&x)) as u32;
+                census.beside[4] += crate::levies::out(world, s.id) as u32;
                 Work::Farmer
+            } else if let Some(work) = guild {
+                work
+            } else if s.warband.is_some() {
+                Work::Warband
+            } else if staff.is_some() {
+                Work::Servant
+            } else if s.crew.is_some_and(|c| world.crews[c as usize].ended.is_none()) {
+                Work::Gang
             } else {
                 Work::Forager
             };
@@ -169,6 +195,13 @@ fn guild_work(world: &World, s: &Sim) -> Option<Work> {
         GuildKind::Craft => Some(Work::Craft),
         GuildKind::Scribal => None,
     }
+}
+
+/// Whether a household's rents come to more than what it can bring in from its own fields.
+fn lives_off_rents(world: &World, s: &Sim, rents: &BTreeMap<SimId, u32>) -> bool {
+    let of = |f: &dyn Fn(SimId) -> u32| f(s.id) + marriage::spouses(s).into_iter().map(f).sum::<u32>();
+    let due = of(&|x| rents.get(&x).copied().unwrap_or(0)) as f32 * crate::tenants::SHARE;
+    due > 0.0 && due >= of(&|x| world.sim(x).fields.iter().map(|f| f.plots).sum()) as f32
 }
 
 /// Whether their household has fields.
@@ -202,6 +235,8 @@ pub fn print(world: &World) {
     }
     line("all the grown", std::array::from_fn(|k| census.grown.iter().map(|row| row[k]).sum()), Some(adults));
     line("children", census.children, None);
+    let [sworn, craft, hired, tenants, out] = census.beside;
+    println!("Of the farmers {sworn} are sworn to a warband, {craft} of a craft guild, {hired} hired by a house for some of their time, {tenants} on a lord's land and {out} out with a host");
 }
 
 pub const CSV_HEAD: &str = ",slaves_share,bound_share,nobles_share,commoners_share,foragers,craftspeople,traders";

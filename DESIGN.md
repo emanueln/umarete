@@ -6814,9 +6814,37 @@ In Chromium it runs about 30% slower than on the command line.
 
 `demography` counts the living, born people and nothing else: it draws no random numbers and changes no state, so it needs no switch and worlds run as before. It is told at the end of the report, in seven columns at the end of each CSV row and in a fold of the live view. The report and the CSV tell of it only where there is rank or bondage (`hierarchy` or `bondage`).
 
-Everyone has one standing, the first that fits: slave, bound (indentured, held for a fine, or a captive not yet free), noble (of a living noble house), commoner. Children are counted by standing only. Every grown person has one kind of work, the first of: ruler, governor, priest, scribe, smith, fighter, in a warband, merchant (merchant house or slavers' guild), craftsperson (craft guild), innkeeper (keeps an open tavern), miner (went down this month), house servant (kept or hired), gang (in a crew, or of an outcast band), herder (their household's way of life is herding), farmer (they or a spouse have fields, or for the bound who are put to work, their holder's household has), forager (the rest). So a ruler who also farms is a ruler, and a farming warrior sworn to a band counts with the warbands. A grown child without fields of their own counts as a forager even if they live in a farming household.
+Everyone has one standing, the first that fits: slave, bound (indentured, held for a fine, or a captive not yet free), noble (of a living noble house), commoner. Children are counted by standing only. Every grown person has one kind of work, the first of: ruler, governor, priest, scribe, smith, fighter, merchant (merchant house or slavers' guild), innkeeper (keeps an open tavern), miner (went down this month), house slave, outcast, herder (their household's way of life is herding), living off rents (their household has more from its tenants than from its own fields), farmer (they or a spouse have fields, or for the bound who are put to work, their holder's household has), craftsperson (craft guild), in a warband, hired servant, gang (in a crew), forager (the rest). So the last few are what people do who have no land, and a farmer who fights, makes things or serves for some of the year is a farmer; a line under the table says how many do. A grown child without fields of their own counts as landless even if they live in a farming household.
 
 The CSV adds `slaves_share`, `bound_share`, `nobles_share`, `commoners_share` (of everyone living) and `foragers`, `craftspeople`, `traders` (grown people). Farmers, fighters, priests, scribes and smiths had columns already, counted their own way: `farmers` there is the share of adults working fields, and `fighters` counts only those who live by fighting.
+
+## How people lived and died, and for whom they worked
+
+Five systems that make the count above look more like that of an early state. Each has a switch, and with all five off worlds run as before.
+
+**Lifetimes** (`lifetimes`, `--no-lifetimes`). Counted over the second half of 110 years, babies died at 2–4% in their first year, and those from 15 to 45 at 4–6% *a year*, most of them by violence; women who reached 45 had had nine to eleven children, so three of every five people were children. Now porridge weans a child less early (`PORRIDGE` .2), fewer months bring one (`TAKES` .6), and women have their last by 44. Small children die of what small children die of (`CRADLE`, on a stream of its own). A blow, a lost battle or a month alone in the wild kills about a third as often as before (`MORTAL`), and the danger of old age doubles more slowly.
+
+**The unfree** (`unfree`, `--no-unfree`). The married can be held for a debt too, but not a mother with a baby or whoever is left with the household. What a debtor's work takes off the debt is what is left after their keep (`COUNTS` .4), and the debt grows. Where custom leans to slavery, whoever still owes after four years is owned for good. Peoples with fields and mines to work bring home more captives, up to 9 from a raid in the Iron Age. The bound run half as readily (`RUNS`) and rise a fifth as often (`RISES`): risings had cost more slaves their lives than anything else.
+
+**Tenants** (`tenants`, `--no-tenants`). Whoever has to sell land in a bad year can sell to a lord and stay on it, for a third of each harvest. Lords let land their household needn't plough to people without any, and leave the plough alone themselves as rents come in. Rents and tenancies are inherited. "Lords" are chiefs, nobles and heads of rich houses.
+
+**Gentry** (`gentry`, `--no-gentry`). Among peoples with a chiefdom, from copper on, unless all are held to be equal: birth counts for a governor's post and for more in the choice of a ruler, and a commoner who holds either comes to be held for noble, within some 18 months on average. A noble who has neither land or rents of 8 plots, nor 20 food put by, nor a warband or office, and nobody close who does, sinks among the free folk (one in four a year).
+
+**Levies** (`levies`, `--no-levies`). Peoples with fields are three times as ready to set out between harvest and sowing as at any other time, for the same number of wars over a year. Farmers who marched are gone one month for a raid, two for land, four for a conquest and as long as a siege lasts. Their household has 15% of their work meanwhile, and they can't defend it.
+
+One larger world (`--grid 8 --across 42 --capacity 135 --tribes 4 --start-age iron --tech-pace 2 --seed 17`, 110 years), with all five off and on. One seed, so the smaller differences may be chance:
+
+| | off | on |
+|---|---|---|
+| Children among the living (under 16) | 66% | 54% |
+| Children of women who reached 45 | 10.9 | 7.5 |
+| Babies who die in a year; people of 15–30 | 4.9%; 6.5% | 20.1%; 2.4% |
+| Slaves; bound, of everyone | 2.7%; 0.3% | 6.0%; 2.9% |
+| Farmers among the grown | 79% | 87% |
+| Farmers on a lord's land; out with a host | none; none | 38%; 10% |
+| Rulers and governors who were noble | 3 of 10 | 6 of 9 |
+
+In three small worlds, slaves were next to none, 6% and 19% of the people after a century: it hangs on custom and on neighbours to raid. Grown nobles were 1.3–4%. Most of them still have fields as well as rents, since land is plentiful and few are without any. Of 22 marches in the larger world 15 set out between harvest and sowing. Life expectancy at birth didn't change (16.7 years): more babies die, and fewer grown people.
 
 ## Performance
 

@@ -347,6 +347,14 @@ pub fn local_month(world: &World) -> u32 {
     (world.month as i32 + phase).rem_euclid(12) as u32
 }
 
+/// Whether the harvest is in on some land and it isn't yet time to sow again.
+pub(crate) fn rests(world: &World, cells: &[usize]) -> bool {
+    let known: Vec<usize> = cells.iter().copied().filter(|&c| c != crate::camp::NO_CAMP).collect();
+    let phase = if known.is_empty() { 0 } else { world.land.mean_phase(&known).round() as i32 };
+    let local = (world.month as i32 + phase).rem_euclid(12) as u32;
+    ((SOWING + GROWING) % 12..SOWING).contains(&local)
+}
+
 /// Whether the active tribe brought its harvest in less than so many months ago.
 pub(crate) fn after_harvest(world: &World, months: u32) -> bool {
     (local_month(world) + 24 - SOWING - GROWING) % 12 < months
@@ -552,6 +560,7 @@ pub fn farm_stage(world: &mut World) {
     if local == SOWING || last {
         writing::land_market(world);
     }
+    crate::tenants::take_on(world);
     for &id in &members {
         let Some(adults) = household(world, id) else { continue };
         world.tribe.camp = world.sim(id).camp;
@@ -630,6 +639,11 @@ fn ask_a_farmer(world: &mut World, adults: &[SimId], members: &[SimId]) {
             return;
         }
     }
+}
+
+/// Whether someone could work fields if they had any.
+pub(crate) fn ready(world: &World, id: SimId) -> bool {
+    world.sim(id).role.is_none() && household(world, id).is_some_and(|adults| knows_how(world, &adults) && adults.iter().all(|&a| world.sim(a).fields.is_empty()))
 }
 
 fn knows_how(world: &World, adults: &[SimId]) -> bool {
@@ -934,6 +948,11 @@ fn wanted_with(world: &World, adults: &[SimId], offered: Option<(usize, f32)>) -
     let need = yearly_need(world, adults) + yearly_keep(world, adults[0]);
     let extra = bondage::SURPLUS_PLOTS * workers.len() as f32;
     let most = (hands * MAX_FIELD_TIME / plot_labour(world, adults)).floor();
+    // Whoever lives off rents leaves that much of the ploughing alone.
+    let spared = crate::tenants::spared(world, adults[0]);
+    if spared > 0.0 {
+        return (SAFETY * disasters::sows(world) * need / each + extra - spared).ceil().clamp(0.0, most) as u32;
+    }
     (SAFETY * disasters::sows(world) * need / each + extra).ceil().max(kept as f32).clamp(0.0, most) as u32
 }
 
@@ -1224,6 +1243,7 @@ fn work(world: &mut World, adults: &[SimId]) {
         add_grain(world.sim_mut(head), crop, quality / crop);
         crops::reaped(world, head, before, kinds, seeds);
         crate::roles::reaped(world, head);
+        crate::tenants::reaped(world, head, crop);
         world.stats.crops += crop as f64;
         world.stats.manured += dunged as f64;
         world.stats.tools.grain += helped;
@@ -1351,6 +1371,7 @@ pub fn inherit(world: &mut World, dead: SimId) {
     let staying = world.tribe.members.clone();
     if let Some(heir) = heir(world, dead, &staying) {
         world.stats.plots_inherited += fields.iter().map(|f| f.plots).sum::<u32>();
+        crate::tenants::inherited(world, dead, heir);
         writing::note_estate(world, dead, heir, &fields);
         take_over(world, heir, fields, grain, world.sim(dead).seed);
         pits::pass_on(world, dead, heir);

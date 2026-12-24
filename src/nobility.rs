@@ -87,6 +87,9 @@ pub struct Tally {
     pub houses_extinct: u32,
     /// People of younger branches who are nobles no longer.
     pub sunk: u32,
+    /// Those who are for want of anything to live on like one, and commoners raised by their office.
+    pub poor: u32,
+    pub raised: u32,
     /// Camps given to a house to hold, passed on to an heir and kept from one, and
     /// lords who rose because another had.
     pub granted: u32,
@@ -292,7 +295,7 @@ pub(crate) fn leave(world: &mut World, h: usize, id: SimId) {
     world.noble_houses[h].members.retain(|&m| m != id);
 }
 
-fn join(world: &mut World, h: u32, id: SimId) {
+pub(crate) fn join(world: &mut World, h: u32, id: SimId) {
     world.sim_mut(id).noble_house = Some(h);
     let house = &mut world.noble_houses[h as usize];
     house.members.push(id);
@@ -319,6 +322,7 @@ pub fn month(world: &mut World) {
     } else if equal > 0.0 {
         call_to_account(world, equal);
     }
+    crate::gentry::raise(world);
 }
 
 /// Rich chiefdoms that live off slaves and war come to think more of blood.
@@ -563,6 +567,10 @@ pub fn upkeep(world: &mut World) {
     }
     for h in 0..world.noble_houses.len() {
         if world.noble_houses[h].ended.is_none() {
+            crate::gentry::sink(world, h);
+            if world.noble_houses[h].ended.is_some() {
+                continue;
+            }
             settle(world, h);
             crate::peerage::branches(world, h);
         }
@@ -651,7 +659,7 @@ fn count_stables(world: &mut World, h: usize) {
     (house.horses, house.chariots) = (horses, chariots);
 }
 
-fn end(world: &mut World, h: usize, how: &str) {
+pub(crate) fn end(world: &mut World, h: usize, how: &str) {
     for m in std::mem::take(&mut world.noble_houses[h].members) {
         world.sim_mut(m).noble_house = None;
     }
@@ -1170,7 +1178,7 @@ mod tests {
     #[test]
     fn a_whole_world_has_nobles_and_equals_and_keeps_its_books() {
         let run = || {
-            let mut w = World::new(Config { years: 60, farming_tribes: 4, ..Config::default() }, 4);
+            let mut w = World::new(Config { years: 60, farming_tribes: 4, lifetimes: false, unfree: false, tenants: false, gentry: false, levies: false, ..Config::default() }, 4);
             while w.month < 60 * 12 {
                 w.step();
                 let mut seen = 0;

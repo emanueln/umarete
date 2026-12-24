@@ -108,6 +108,7 @@ const LEVANT_STREAM: u64 = 0x5eed_c7b5;
 const PANTHEON_STREAM: u64 = 0x5eed_60d5;
 const MISSIONS_STREAM: u64 = 0x5eed_a905;
 const ROLES_STREAM: u64 = 0x5eed_6a11;
+const LIFETIMES_STREAM: u64 = 0x6c69_6665_7469_6d65;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -305,6 +306,16 @@ pub struct Config {
     /// A king has more to rule with than a chief, and when most of a people are against
     /// its ruler it is the ruler who goes (see `crowns`).
     pub crowns: bool,
+    /// Whether women have as many children as they used to, and the old live on for a while (see `lifetimes`).
+    pub lifetimes: bool,
+    /// Whether a debt can cost anyone some years of work, and bands bring home all they can use (see `unfree`).
+    pub unfree: bool,
+    /// Whether people work land that belongs to the great, for a share (see `tenants`).
+    pub tenants: bool,
+    /// Whether nobles need the means to live like it, and get the seats (see `gentry`).
+    pub gentry: bool,
+    /// Whether farmers go to war between harvest and sowing, and are missed at home (see `levies`).
+    pub levies: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
     /// south, and people are made for one or the other (see `climate`).
     pub climate: bool,
@@ -644,6 +655,11 @@ impl Config {
             settled_trades: false,
             great_houses: false,
             crowns: false,
+            lifetimes: false,
+            unfree: false,
+            tenants: false,
+            gentry: false,
+            levies: false,
             climate: false,
             physique: false,
             dietary_genes: false,
@@ -711,7 +727,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, great_houses: false, settled_trades: false, realms: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, lifetimes: false, unfree: false, tenants: false, gentry: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
     }
 }
 
@@ -795,6 +811,11 @@ impl Default for Config {
             settled_trades: true,
             great_houses: true,
             crowns: true,
+            lifetimes: true,
+            unfree: true,
+            tenants: true,
+            gentry: true,
+            levies: true,
             climate: true,
             physique: true,
             dietary_genes: true,
@@ -1509,6 +1530,10 @@ pub struct Stats {
     pub statecraft: statecraft::Tally,
     pub realms: crate::realms::Tally,
     pub crowns: crate::crowns::Tally,
+    /// Debtors who came to be owned (see `unfree`).
+    pub owned_for_debt: u32,
+    pub tenants: crate::tenants::Tally,
+    pub levies: crate::levies::Tally,
     pub companies: companies::Tally,
     pub piracy: piracy::Tally,
     pub sieges: sieges::Tally,
@@ -1914,6 +1939,8 @@ pub struct World {
     pub horses_rng: ChaCha8Rng,
     /// And for views on rank, and everything noble houses do.
     pub nobility_rng: ChaCha8Rng,
+    /// And for which of the small are lost.
+    pub lifetimes_rng: ChaCha8Rng,
     /// And for who gets metal tools, and when they wear out or are carried off.
     pub tools_rng: ChaCha8Rng,
     /// And for murders, kidnappings, games and what else goes on after dark.
@@ -1955,6 +1982,10 @@ pub struct World {
     /// Land that has just passed to an heir, until it is settled whether anyone
     /// contests it.
     pub estates: Vec<writing::Estate>,
+    /// Who works whose land (see `tenants`).
+    pub leases: Vec<crate::tenants::Lease>,
+    /// Farmers who are out with a host, and until when (see `levies`).
+    pub levied: std::collections::BTreeMap<SimId, u32>,
     /// Every faith there has been. Faith `n` is at `n - 1`.
     pub faiths: Vec<belief::FaithInfo>,
     /// Until which month those of a faith remember that a tribe defiled what they
@@ -2206,6 +2237,7 @@ impl World {
             mining_rng: ChaCha8Rng::seed_from_u64(seed ^ MINING_STREAM),
             horses_rng: ChaCha8Rng::seed_from_u64(seed ^ HORSES_STREAM),
             nobility_rng: ChaCha8Rng::seed_from_u64(seed ^ NOBILITY_STREAM),
+            lifetimes_rng: ChaCha8Rng::seed_from_u64(seed ^ LIFETIMES_STREAM),
             tools_rng: ChaCha8Rng::seed_from_u64(seed ^ TOOLS_STREAM),
             vice_rng: ChaCha8Rng::seed_from_u64(seed ^ VICE_STREAM),
             hostages: Vec::new(),
@@ -2234,6 +2266,8 @@ impl World {
             bound: Vec::new(),
             holdings: Default::default(),
             estates: Vec::new(),
+            leases: Vec::new(),
+            levied: Default::default(),
             faiths: Vec::new(),
             holy_wrath: Default::default(),
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
@@ -3049,6 +3083,7 @@ impl World {
             earthworks::new_year(self);
         }
         farm::survey(self);
+        crate::levies::month(self);
         herds::survey(self);
         wild::regrow(&mut self.land);
         guard::survey(self);
@@ -3147,6 +3182,7 @@ impl World {
         warbands::upkeep(self);
         guilds::upkeep(self);
         bondage::upkeep(self);
+        crate::tenants::upkeep(self);
         servants::upkeep(self);
         nobility::upkeep(self);
         court::upkeep(self);
