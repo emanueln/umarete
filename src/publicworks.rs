@@ -1111,3 +1111,799 @@ pub(crate) fn shown(world: &World) -> String {
     let each: Vec<String> = world.public_works.all.iter().map(|w| format!("[{},{},{:.0},{},{:.0},{}]", w.cell, w.kind as u8, 100.0 * w.state, w.done.is_some() as u8, worth(world, w), crate::chronicle::text(&world.sim(w.by).name))).collect();
     format!(",\"works\":[{}]", each.join(","))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::belief::Monument;
+    use crate::guilds::{Guild, GuildKind};
+    use crate::specialists::Role;
+    use crate::violence::Cause;
+    use crate::world::Config;
+
+    /// `tribes` peoples of `n` grown-ups each, every people living together in a town on its own land. Nobody has
+    /// anything, knows anything or bears a grudge, and no tribe is active.
+    fn peoples(n: u32, tribes: u32) -> World {
+        let cfg = Config { public_works: true, advanced_tech: true, camps: true, urbanisation: true, founding_tribes: tribes, starting_population: n, ..Config::bare() };
+        let mut w = World::new(cfg, 4);
+        for t in 0..tribes as usize {
+            let (id, cell) = (w.tribes[t].id, w.tribes[t].cells[0]);
+            (w.land.owner[cell], w.land.tier[cell]) = (id, Tier::Town);
+            w.tribes[t].chief = None;
+            for m in w.tribes[t].members.clone() {
+                let s = w.sim_mut(m);
+                (s.age, s.camp, s.partner, s.mother, s.father, s.patron, s.sits_out, s.beaten_until) = (30 * 12, cell, None, None, None, None, false, 0);
+                (s.knows, s.starvation, s.store, s.coin, s.grievance, s.prestige, s.sick, s.role) = (0, 0.0, 0.0, 0.0, 0.0, 0.0, None, None);
+                s.wives.clear();
+                s.children.clear();
+                s.grudges.clear();
+                Trait::ALL.into_iter().for_each(|x| s.traits.set(x, 50.0));
+            }
+        }
+        w
+    }
+
+    /// One town of `n`, its parcel, and its people.
+    fn town(n: u32) -> (World, usize, Vec<SimId>) {
+        let w = peoples(n, 1);
+        let (cell, m) = (w.tribes[0].cells[0], w.tribes[0].members.clone());
+        (w, cell, m)
+    }
+
+    /// A finished, whole work of the first tribe's with nothing in the chest.
+    fn standing(w: &mut World, kind: Kind, cell: usize, by: SimId) -> usize {
+        let tribe = w.tribes[0].id;
+        w.public_works.all.push(Work { kind, cell, tribe, faith: belief::NO_FAITH, by, patron: Some(by), done: Some(0), state: 1.0, food: 0.0, coin: 0.0, used: 0.0, last: None });
+        w.public_works.all.len() - 1
+    }
+
+    /// The same barely begun.
+    fn begun(w: &mut World, kind: Kind, cell: usize, by: SimId) -> usize {
+        let i = standing(w, kind, cell, by);
+        (w.public_works.all[i].done, w.public_works.all[i].state) = (None, 0.2);
+        i
+    }
+
+    fn stores(w: &World, ids: &[SimId]) -> f32 {
+        ids.iter().map(|&id| w.sim(id).store).sum()
+    }
+
+    /// Everything a town might ask of its works.
+    fn good_of(w: &World, cell: usize) -> (f32, f32, f64, f32, usize, f32, f32, f32) {
+        (washed(w, cell), steam(w, cell), talk(w, cell), draw(w, cell), further(w, cell), levels(w, cell), watched(w, [cell, cell]), address(w, cell))
+    }
+
+    const NOTHING: (f32, f32, f64, f32, usize, f32, f32, f32) = (1.0, 1.0, 1.0, 0.0, 0, 1.0, 1.0, 1.0);
+
+    /// A town where someone could have a work begun: the second is a mason, the first is rich.
+    fn ready(traits: f32) -> (World, usize, Vec<SimId>) {
+        let (mut w, cell, m) = town(8);
+        w.sim_mut(m[1]).knows = tech::with(&[Tech::Masonry]);
+        w.sim_mut(m[0]).store = MEANS + 100.0;
+        w.sim_mut(m[0]).traits.set(Trait::Ambition, traits);
+        w.sim_mut(m[0]).traits.set(Trait::Generosity, traits);
+        (w, cell, m)
+    }
+
+    fn months(w: &mut World, n: u32) {
+        for _ in 0..n {
+            month(w);
+            w.month += 1;
+        }
+    }
+
+    #[test]
+    fn switched_off_nothing_is_begun_built_or_drawn_and_nothing_counts() {
+        let (mut w, cell, m) = ready(100.0);
+        w.cfg.public_works = false;
+        let before = w.public_works_rng.clone();
+        months(&mut w, 1000);
+        assert!(w.public_works.all.is_empty() && w.stats.public_works == Tally::default() && year(&w) == Year::default());
+        w.activate(0);
+        assert_eq!(build(&mut w, m[2], 1.0), 0.0);
+        w.activate(0);
+        assert_eq!(w.public_works_rng, before);
+        let tribe = w.tribes[0].id;
+        assert_eq!(good_of(&w, cell), NOTHING);
+        assert_eq!((meet(&w, tribe), holy(&w, tribe), gathers(&w, tribe, 1)), (0.0, 0.0, 0.0));
+        assert!(shown(&w).is_empty() && summary(std::slice::from_ref(&w)).is_none());
+        assert!(!Config::bare().public_works && !Config::default().plain().public_works && Config::default().public_works);
+    }
+
+    #[test]
+    fn a_town_without_any_works_gets_nothing_from_them() {
+        let (w, cell, _) = town(6);
+        let tribe = w.tribes[0].id;
+        assert_eq!(good_of(&w, cell), NOTHING);
+        assert_eq!((meet(&w, tribe), holy(&w, tribe), gathers(&w, tribe, 1)), (0.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn what_is_unfinished_or_half_in_ruin_is_no_use_to_anybody() {
+        let (mut w, cell, m) = town(6);
+        let tribe = w.tribes[0].id;
+        for kind in Kind::ALL {
+            let i = standing(&mut w, kind, cell, m[0]);
+            (w.public_works.all[i].used, w.public_works.all[i].faith) = (1.0, 1);
+        }
+        assert_ne!(good_of(&w, cell), NOTHING);
+        for (done, state) in [(None, 1.0), (Some(0), HALF - 0.01)] {
+            w.public_works.all.iter_mut().for_each(|x| (x.done, x.state) = (done, state));
+            assert_eq!(good_of(&w, cell), NOTHING);
+            assert_eq!((meet(&w, tribe), holy(&w, tribe), gathers(&w, tribe, 1)), (0.0, 0.0, 0.0));
+        }
+    }
+
+    #[test]
+    fn a_rich_and_driven_person_in_a_town_with_a_mason_has_something_begun() {
+        let (mut w, cell, m) = ready(100.0);
+        months(&mut w, 1000);
+        let x = &w.public_works.all[0];
+        assert_eq!((x.cell, x.by, x.kind, x.tribe), (cell, m[0], Kind::Arena, w.tribes[0].id));
+        assert_eq!(w.stats.public_works.begun.iter().sum::<u32>(), 1, "one thing at a time");
+        assert!(w.chronicle.iter().any(|e| e.text.contains("had an arena begun at their own cost")));
+    }
+
+    #[test]
+    fn nobody_begins_anything_without_a_mason_a_town_or_the_means() {
+        for lacks in 0..3 {
+            let (mut w, cell, m) = ready(100.0);
+            match lacks {
+                0 => w.sim_mut(m[1]).knows = 0,
+                1 => w.land.tier[cell] = Tier::Village,
+                // The chief needs no other standing, only enough put by.
+                _ => (w.tribes[0].chief, w.sim_mut(m[0]).store) = (Some(m[0]), MEANS - 1.0),
+            }
+            let before = w.public_works_rng.clone();
+            months(&mut w, 2000);
+            assert!(w.public_works.all.is_empty(), "{lacks}");
+            assert_eq!(w.public_works_rng, before, "{lacks}");
+        }
+    }
+
+    #[test]
+    fn what_someone_would_have_built_follows_their_nature_and_what_the_town_has() {
+        let (mut w, cell, m) = town(8);
+        let tastes_of = |w: &mut World, ambition: f32, generosity: f32| {
+            w.sim_mut(m[0]).traits.set(Trait::Ambition, ambition);
+            w.sim_mut(m[0]).traits.set(Trait::Generosity, generosity);
+            tastes(w, 0, cell, &m, m[0])
+        };
+        // A town with no aqueduct, no market and no monument only ever thinks of an arena.
+        let bare = tastes_of(&mut w, 50.0, 50.0);
+        assert!(bare[1] > 0.0 && bare[0] == 0.0 && bare[2] == 0.0 && bare[3] == 0.0, "{bare:?}");
+        assert!(tastes_of(&mut w, 90.0, 50.0)[1] > bare[1]);
+
+        (w.cfg.civic, w.land.aqueduct[cell]) = (true, 1.0);
+        let meek = tastes_of(&mut w, 50.0, 10.0)[0];
+        assert!(meek > 0.0 && tastes_of(&mut w, 50.0, 90.0)[0] > meek);
+        w.land.aqueduct[cell] = 0.5;
+        assert_eq!(tastes_of(&mut w, 50.0, 50.0)[0], 0.0, "half an aqueduct brings no water");
+
+        w.cfg.trade = true;
+        assert!(tastes_of(&mut w, 50.0, 50.0)[2] > 0.0);
+
+        (w.cfg.belief, w.tribes[0].faith) = (true, 1);
+        w.sim_mut(m[0]).faith = 1;
+        w.sim_mut(m[0]).norms[culture::FAITH] = 0.9;
+        assert_eq!(tastes_of(&mut w, 50.0, 50.0)[3], 0.0, "no monument yet");
+        w.land.monument[cell] = Some(Monument { faith: 1, progress: 0.5, raised: false });
+        assert_eq!(tastes_of(&mut w, 50.0, 50.0)[3], 0.0, "nor a finished one");
+        w.land.monument[cell] = Some(Monument { faith: 1, progress: 1.0, raised: true });
+        assert!(tastes_of(&mut w, 50.0, 50.0)[3] > 0.0);
+        w.sim_mut(m[0]).faith = 2;
+        assert_eq!(tastes_of(&mut w, 50.0, 50.0)[3], 0.0, "not of their faith");
+
+        // What stands already is not wanted again.
+        standing(&mut w, Kind::Arena, cell, m[0]);
+        assert_eq!(tastes_of(&mut w, 50.0, 50.0)[1], 0.0);
+    }
+
+    #[test]
+    fn work_goes_on_only_while_there_is_something_in_the_chest() {
+        let (mut w, cell, m) = town(6);
+        let i = begun(&mut w, Kind::Forum, cell, m[0]);
+        w.activate(0);
+        assert_eq!(build(&mut w, m[2], 1.0), 0.0);
+        w.public_works.all[i].food = 0.2;
+        let time = build(&mut w, m[2], 1.0);
+        assert!(time > 0.0 && time <= 0.2 / WAGE + 1e-5 && w.public_works.all[i].state > 0.2);
+        assert_eq!(build(&mut w, m[3], 1.0), 0.0, "it is spent");
+        assert!(w.public_works.all[i].food >= 0.0);
+    }
+
+    #[test]
+    fn wages_come_out_of_the_chest_in_food_first_and_then_coin() {
+        let (mut w, cell, m) = town(6);
+        let i = begun(&mut w, Kind::Forum, cell, m[0]);
+        (w.public_works.all[i].food, w.public_works.all[i].coin) = (0.05, 5.0);
+        w.sim_mut(m[2]).starvation = -1.0;
+        w.activate(0);
+        let time = build(&mut w, m[2], 1.0);
+        let (s, x) = (w.sim(m[2]), &w.public_works.all[i]);
+        assert!(time > 0.0);
+        assert!((s.store - 0.05).abs() < 1e-5 && x.food == 0.0, "food goes first");
+        assert!((s.store + s.coin - WAGE * time).abs() < 1e-4 && (s.coin + x.coin - 5.0).abs() < 1e-4);
+        assert!((w.stats.public_works.wages - (WAGE * time) as f64).abs() < 1e-5 && w.stats.public_works.work > 0.0);
+    }
+
+    #[test]
+    fn food_and_coin_only_change_hands_between_giver_chest_and_worker() {
+        let (mut w, cell, m) = town(6);
+        let i = begun(&mut w, Kind::Forum, cell, m[0]);
+        (w.cfg.guilds, w.cfg.trade) = (true, true);
+        w.sim_mut(m[0]).knows = tech::with(&[Tech::Coinage]);
+        (w.sim_mut(m[0]).store, w.sim_mut(m[0]).coin) = (20.0, 3.0);
+        w.activate(0);
+        let (coin, food) = put_in(&mut w, i, m[0], 8.0);
+        assert!((coin - 3.0).abs() < 1e-4 && (food - 5.0).abs() < 1e-4, "coin as far as it goes: {coin} {food}");
+        let total = |w: &World| stores(w, &m) + m.iter().map(|&x| w.sim(x).coin).sum::<f32>() + w.public_works.all[i].food + w.public_works.all[i].coin;
+        assert!((total(&w) - 23.0).abs() < 1e-3);
+        assert!((w.stats.public_works.given - 8.0).abs() < 1e-4);
+        w.sim_mut(m[2]).starvation = -1.0;
+        assert!(build(&mut w, m[2], 1.0) > 0.0);
+        assert!((total(&w) - 23.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_hungry_worker_eats_their_wage_and_one_too_weak_does_not_work() {
+        let (mut w, cell, m) = town(6);
+        let i = begun(&mut w, Kind::Forum, cell, m[0]);
+        w.public_works.all[i].food = 10.0;
+        w.sim_mut(m[2]).starvation = TOO_WEAK + 0.01;
+        w.sim_mut(m[3]).starvation = TOO_WEAK - 0.1;
+        w.activate(0);
+        assert_eq!(build(&mut w, m[2], 1.0), 0.0);
+        let time = build(&mut w, m[3], 1.0);
+        let (s, wage) = (w.sim(m[3]), WAGE * time);
+        assert!(time > 0.0 && s.starvation < TOO_WEAK - 0.1, "fed by it: {}", s.starvation);
+        let eaten = wage - s.store;
+        assert!(eaten > 0.0 && (s.starvation - (TOO_WEAK - 0.1 + TRAIN_FOOD * time - eaten)).abs() < 1e-4);
+        assert!((w.public_works.all[i].food + wage - 10.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn finishing_a_work_gives_its_patron_a_name_and_a_line_in_the_chronicle() {
+        let (mut w, cell, m) = town(6);
+        let i = begun(&mut w, Kind::Arena, cell, m[0]);
+        (w.public_works.all[i].state, w.public_works.all[i].food) = (0.999, 10.0);
+        w.sim_mut(m[2]).starvation = -1.0;
+        w.activate(0);
+        assert!(build(&mut w, m[2], 1.0) > 0.0);
+        let x = &w.public_works.all[i];
+        assert_eq!((x.state, x.done), (1.0, Some(w.month)));
+        assert_eq!(w.stats.public_works.finished, [0, 1, 0, 0]);
+        assert_eq!(w.sim(m[0]).prestige, NAMED);
+        let text = &w.chronicle.last().unwrap().text;
+        assert!(text.contains("finished an arena") && text.contains("the first anywhere"), "{text}");
+    }
+
+    #[test]
+    fn what_stands_is_mended_only_once_it_is_worn() {
+        let (mut w, cell, m) = town(6);
+        let i = standing(&mut w, Kind::Forum, cell, m[0]);
+        w.public_works.all[i].food = 10.0;
+        w.sim_mut(m[2]).starvation = -1.0;
+        w.activate(0);
+        w.public_works.all[i].state = WORN + 0.01;
+        assert_eq!(build(&mut w, m[2], 1.0), 0.0);
+        w.public_works.all[i].state = WORN - 0.1;
+        assert!(build(&mut w, m[2], 1.0) > 0.0 && w.public_works.all[i].state > WORN - 0.1);
+    }
+
+    #[test]
+    fn an_heir_takes_up_what_a_dead_patron_left() {
+        let (mut w, cell, m) = town(6);
+        let i = begun(&mut w, Kind::Forum, cell, m[0]);
+        w.sim_mut(m[0]).alive = false;
+        w.sim_mut(m[0]).children = vec![m[2], m[3]];
+        (w.sim_mut(m[2]).age, w.sim_mut(m[3]).age) = (25 * 12, 35 * 12);
+        (w.sim_mut(m[2]).store, w.sim_mut(m[3]).store) = (MEANS + 20.0, MEANS + 20.0);
+        fund(&mut w, i, 0, &m);
+        assert_eq!(w.public_works.all[i].patron, Some(m[3]), "the eldest who can");
+        assert!(w.public_works.all[i].food > 0.0, "and they see to it");
+        assert_eq!(w.public_works.all[i].by, m[0]);
+    }
+
+    #[test]
+    fn some_other_rich_person_takes_up_a_work_whose_patron_left_no_heir() {
+        let (mut w, cell, m) = town(6);
+        let i = begun(&mut w, Kind::Forum, cell, m[0]);
+        w.sim_mut(m[0]).alive = false;
+        w.sim_mut(m[1]).store = MEANS + 100.0;
+        for _ in 0..1000 {
+            fund(&mut w, i, 0, &m);
+        }
+        assert_eq!(w.public_works.all[i].patron, Some(m[1]));
+        assert!(w.public_works.all[i].food > 0.0 && w.sim(m[1]).prestige > 0.0);
+    }
+
+    #[test]
+    fn an_unfinished_work_in_a_deserted_place_is_given_up() {
+        let (mut w, cell, m) = town(6);
+        w.tribes[0].chief = Some(m[1]);
+        let i = begun(&mut w, Kind::Forum, cell, m[0]);
+        (w.public_works.all[i].food, w.public_works.all[i].coin) = (3.0, 2.0);
+        weather(&mut w);
+        assert_eq!(w.public_works.all.len(), 1, "not while people live there");
+        w.land.tier[cell] = Tier::Camp;
+        weather(&mut w);
+        assert!(w.public_works.all.is_empty());
+        assert_eq!((w.stats.public_works.abandoned, w.stats.public_works.ruined), (1, 0));
+        assert_eq!((w.sim(m[1]).store, w.sim(m[1]).coin), (3.0, 2.0), "the chief has what was in the chest");
+    }
+
+    #[test]
+    fn what_nobody_mends_falls_to_ruin_and_is_told_of() {
+        let (mut w, cell, m) = town(6);
+        w.tribes[0].chief = Some(m[1]);
+        let i = standing(&mut w, Kind::Arena, cell, m[0]);
+        weather(&mut w);
+        assert!((w.public_works.all[i].state - (1.0 - CRACKS)).abs() < 1e-5);
+        w.public_works.all[i].food = 4.0;
+        w.public_works.all[i].state = RUBBLE + 0.5 * CRACKS;
+        weather(&mut w);
+        assert!(w.public_works.all.is_empty());
+        assert_eq!(w.stats.public_works.ruined, 1);
+        assert_eq!(w.sim(m[1]).store, 4.0);
+        assert!(w.chronicle.last().unwrap().text.contains("nothing was left of it but rubble"));
+    }
+
+    #[test]
+    fn whoever_takes_the_land_takes_the_works_on_it() {
+        let (mut w, cell, m) = {
+            let w = peoples(6, 2);
+            let (cell, m) = (w.tribes[0].cells[0], w.tribes[0].members.clone());
+            (w, cell, m)
+        };
+        let i = standing(&mut w, Kind::Forum, cell, m[0]);
+        let other = w.tribes[1].id;
+        w.land.owner[cell] = other;
+        weather(&mut w);
+        let x = &w.public_works.all[i];
+        assert_eq!((x.tribe, x.patron, x.used), (other, None, 0.0));
+    }
+
+    #[test]
+    fn a_shaking_of_the_ground_throws_down_only_what_stands_there() {
+        let (mut w, cell, m) = town(6);
+        let here = standing(&mut w, Kind::Forum, cell, m[0]);
+        let there = standing(&mut w, Kind::Arena, cell + 1, m[0]);
+        struck(&mut w, cell, 0.25);
+        assert_eq!((w.public_works.all[here].state, w.public_works.all[there].state), (0.75, 1.0));
+        struck(&mut w, cell, 3.0);
+        assert_eq!(w.public_works.all[here].state, 0.0);
+        struck(&mut w, cell + 1, -1.0);
+        assert_eq!(w.public_works.all[there].state, 1.0);
+    }
+
+    #[test]
+    fn those_who_take_a_town_carry_off_most_of_its_chests() {
+        let mut w = peoples(6, 2);
+        let (cell, them, us) = (w.tribes[1].cells[0], w.tribes[1].members.clone(), w.tribes[0].members.clone());
+        let i = standing(&mut w, Kind::Forum, cell, them[0]);
+        w.public_works.all[i].tribe = w.tribes[1].id;
+        (w.public_works.all[i].food, w.public_works.all[i].coin) = (20.0, 10.0);
+        w.land.aqueduct[cell] = 1.0;
+        w.sim_mut(us[0]).alive = false;
+        let text = sacked(&mut w, 0, 1, cell, &us);
+        let x = &w.public_works.all[i];
+        assert!((x.food - 20.0 * (1.0 - LOOTED)).abs() < 1e-3 && (x.coin - 10.0 * (1.0 - LOOTED)).abs() < 1e-3);
+        assert_eq!((x.state, w.land.aqueduct[cell]), (THROWN_DOWN, THROWN_DOWN));
+        let leader = w.sim(us[1]);
+        assert!((leader.store - 20.0 * LOOTED).abs() < 1e-3 && (leader.coin - 10.0 * LOOTED).abs() < 1e-3);
+        assert_eq!(w.stats.public_works.sacked, 1);
+        assert!((w.stats.public_works.loot - (30.0 * LOOTED) as f64).abs() < 1e-3);
+        assert!(text.contains("broke open the town chests"), "{text}");
+        assert_eq!(w.relation(w.tribes[0].id, w.tribes[1].id), 0.0);
+    }
+
+    #[test]
+    fn robbing_the_temple_of_another_faith_sours_relations() {
+        for (their_faith, sours) in [(1, false), (2, true)] {
+            let mut w = peoples(6, 2);
+            w.cfg.belief = true;
+            (w.tribes[0].faith, w.tribes[1].faith) = (1, their_faith);
+            let (cell, them, us) = (w.tribes[1].cells[0], w.tribes[1].members.clone(), w.tribes[0].members.clone());
+            let i = standing(&mut w, Kind::Temple, cell, them[0]);
+            (w.public_works.all[i].tribe, w.public_works.all[i].faith, w.public_works.all[i].food) = (w.tribes[1].id, their_faith, 2.0 * TREASURE / LOOTED);
+            let text = sacked(&mut w, 0, 1, cell, &us);
+            assert!(text.contains("temple treasury"), "{text}");
+            let relation = w.relation(w.tribes[0].id, w.tribes[1].id);
+            assert_eq!(relation, if sours { -SACRILEGE } else { 0.0 });
+            assert_eq!(w.holy_wrath.contains_key(&(their_faith, w.tribes[0].id)), sours);
+        }
+    }
+
+    #[test]
+    fn a_poor_chest_is_not_worth_speaking_of() {
+        let (mut w, cell, m) = town(6);
+        let i = standing(&mut w, Kind::Forum, cell, m[0]);
+        w.public_works.all[i].food = 1.0;
+        assert!(sacked(&mut w, 0, 0, cell, &m).is_empty());
+    }
+
+    #[test]
+    #[ignore = "bug: `robbed` throws down the aqueduct once for each work in the town, not once (publicworks.rs, the loop in `robbed`)"]
+    fn a_town_with_two_works_loses_no_more_of_its_aqueduct_than_one_with_one() {
+        let (mut w, cell, m) = town(6);
+        standing(&mut w, Kind::Forum, cell, m[0]);
+        standing(&mut w, Kind::Arena, cell, m[0]);
+        w.land.aqueduct[cell] = 1.0;
+        robbed(&mut w, cell, None);
+        assert_eq!(w.land.aqueduct[cell], THROWN_DOWN);
+    }
+
+    /// A town with baths, water in the aqueduct, and everybody with enough to pay at the door.
+    fn bathing() -> (World, usize, Vec<SimId>, usize) {
+        let (mut w, cell, m) = town(10);
+        (w.cfg.civic, w.land.aqueduct[cell]) = (true, 1.0);
+        let i = standing(&mut w, Kind::Baths, cell, m[0]);
+        for &id in &m {
+            (w.sim_mut(id).store, w.sim_mut(id).grievance) = (PAYS + 1.0, 0.5);
+        }
+        w.public_works.all[i].food = ENDOWED;
+        (w, cell, m, i)
+    }
+
+    #[test]
+    fn baths_are_used_and_leave_less_filth_to_fall_ill_of() {
+        let (mut w, cell, m, i) = bathing();
+        w.land.filth[cell] = 10.0;
+        let (filth, total) = (urban::effective_filth(&w, cell), stores(&w, &m) + w.public_works.all[i].food);
+        bathe(&mut w, i, 0, &m);
+        assert_eq!((w.public_works.all[i].used, w.stats.public_works.baths), (1.0, 10));
+        assert!((urban::effective_filth(&w, cell) / filth - (1.0 - WASHED)).abs() < 1e-5);
+        assert!((steam(&w, cell) - (1.0 + STEAM)).abs() < 1e-5 && talk(&w, cell) > 1.0 && address(&w, cell) > 1.0);
+        assert!(m.iter().all(|&x| w.sim(x).grievance < 0.5));
+        assert!((w.stats.public_works.entry - (10.0 * ENTRY) as f64).abs() < 1e-5);
+        // The entry goes into the chest and the attendants' food comes out of it.
+        assert!((stores(&w, &m) + w.public_works.all[i].food - total).abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_poor_get_into_baths_that_are_well_enough_endowed() {
+        for (chest, visits) in [(ENDOWED, 10), (ENDOWED - 0.5, 9)] {
+            let (mut w, _, m, i) = bathing();
+            w.sim_mut(m[2]).store = 0.0;
+            w.public_works.all[i].food = chest;
+            bathe(&mut w, i, 0, &m);
+            assert_eq!(w.stats.public_works.baths, visits);
+        }
+    }
+
+    #[test]
+    fn baths_go_cold_without_water_wood_or_money() {
+        for why in 0..3 {
+            let (mut w, cell, m, i) = bathing();
+            bathe(&mut w, i, 0, &m);
+            assert!(w.public_works.all[i].used > 0.0);
+            match why {
+                0 => w.land.aqueduct[cell] = 0.0,
+                1 => {
+                    let mut rng = w.public_works_rng.clone();
+                    w.land.stock_wild(&mut rng);
+                    w.land.wild.as_mut().unwrap().stock.iter_mut().for_each(|s| *s = [0.0; crate::wild::SOURCES]);
+                }
+                // One who can still pay at the door, and not enough for the attendants.
+                _ => {
+                    m.iter().for_each(|&x| w.sim_mut(x).store = 0.0);
+                    w.sim_mut(m[0]).store = PAYS;
+                    w.public_works.all[i].food = 0.0;
+                }
+            }
+            bathe(&mut w, i, 0, &m);
+            let mut cold = [0; 3];
+            cold[why] = 1;
+            assert_eq!(w.stats.public_works.cold, cold);
+            assert_eq!(w.public_works.all[i].used, 0.0);
+            assert_eq!(washed(&w, cell), 1.0);
+            assert!(w.chronicle.last().unwrap().text.contains(["no water", "firewood", "nobody to pay"][why]));
+        }
+    }
+
+    #[test]
+    #[ignore = "bug: baths with an empty chest and nobody able to pay are told as cold for want of firewood (publicworks.rs, `bathe`, `guests.is_empty()`)"]
+    fn baths_nobody_can_pay_for_go_cold_for_want_of_money() {
+        let (mut w, _, m, i) = bathing();
+        m.iter().for_each(|&x| w.sim_mut(x).store = 0.0);
+        w.public_works.all[i].food = 0.0;
+        bathe(&mut w, i, 0, &m);
+        assert_eq!(w.stats.public_works.cold, [0, 0, 1]);
+    }
+
+    /// A town of forty with an arena, whose first member has plenty and means to be seen, all of them sore.
+    fn arena(seed: u64) -> (World, usize, Vec<SimId>, usize) {
+        let (mut w, cell, m) = town(40);
+        w.public_works_rng = rand::SeedableRng::seed_from_u64(seed);
+        let i = standing(&mut w, Kind::Arena, cell, m[0]);
+        w.sim_mut(m[0]).store = 100.0;
+        w.sim_mut(m[0]).traits.set(Trait::Ambition, 100.0);
+        for &id in &m[1..] {
+            w.sim_mut(id).traits.set(Trait::Ambition, 0.0);
+            (w.sim_mut(id).grievance, w.sim_mut(id).starvation) = (0.5, 0.1);
+        }
+        (w, cell, m, i)
+    }
+
+    /// Months go by until there are games.
+    fn until_games(w: &mut World, i: usize, there: &[SimId]) {
+        let camps = camp::all_camps(w);
+        let had = w.stats.public_works.games;
+        for _ in 0..2000 {
+            games(w, i, 0, there, &camps);
+            if w.stats.public_works.games > had {
+                return;
+            }
+            w.month += 1;
+        }
+        panic!("no games");
+    }
+
+    #[test]
+    fn games_cost_the_host_food_and_cheer_the_crowd() {
+        let (mut w, _, m, i) = arena(1);
+        until_games(&mut w, i, &m);
+        let t = w.stats.public_works.clone();
+        assert_eq!((t.games, t.crowd, t.strangers), (1, 39, 0));
+        let fare = FARE * 40.0;
+        assert!((w.sim(m[0]).store - (100.0 - fare - PRIZE)).abs() < 1e-3, "{}", w.sim(m[0]).store);
+        assert!((stores(&w, &m[1..]) - PRIZE).abs() < 1e-3, "the winner has the prize");
+        assert!(m[1..].iter().all(|&x| (w.sim(x).grievance - (0.5 - CHEERS)).abs() < 1e-5 && w.sim(x).starvation < 0.1));
+        assert!((w.sim(m[0]).prestige - RENOWN * 39.0).abs() < 1e-3);
+        assert!(w.chronicle.iter().any(|e| e.text.contains("gave games in the arena") && e.text.contains("a crowd of 39")));
+    }
+
+    #[test]
+    fn there_are_no_games_without_a_crowd_or_a_host_with_food() {
+        for lacks in 0..2 {
+            let (mut w, _, m, i) = arena(2);
+            let there = if lacks == 0 { m[..CROWD].to_vec() } else { m.clone() };
+            if lacks == 1 {
+                w.sim_mut(m[0]).store = HOST - 1.0;
+            }
+            let camps = camp::all_camps(&w);
+            for _ in 0..1000 {
+                games(&mut w, i, 0, &there, &camps);
+                w.month += 1;
+            }
+            assert_eq!(w.stats.public_works.games, 0, "{lacks}");
+        }
+    }
+
+    #[test]
+    fn games_are_given_at_most_once_in_twelve_months() {
+        let (mut w, _, m, i) = arena(3);
+        let camps = camp::all_camps(&w);
+        let mut held = Vec::new();
+        for _ in 0..2000 {
+            w.sim_mut(m[0]).store = 100.0;
+            let had = w.stats.public_works.games;
+            games(&mut w, i, 0, &m, &camps);
+            if w.stats.public_works.games > had {
+                held.push(w.month);
+            }
+            w.month += 1;
+        }
+        assert!(held.len() > 3, "{held:?}");
+        assert!(held.windows(2).all(|x| x[1] - x[0] >= BETWEEN), "{held:?}");
+    }
+
+    #[test]
+    fn old_scores_can_end_games_in_a_riot() {
+        let (mut peaceful, mut fought) = (0, 0);
+        for seed in 0..40 {
+            for grudges in [false, true] {
+                let (mut w, _, m, _) = arena(seed);
+                w.tribes[0].customs[culture::FEROCITY] = 1.0;
+                if grudges {
+                    for k in 1..9 {
+                        let against = m[k + 10];
+                        w.sim_mut(m[k]).grudges.push(Grudge { against, weight: 1.0, cause: Cause::Beaten, feud: None });
+                    }
+                }
+                let (fights, _) = riot(&mut w, 0, &m);
+                assert!(fights <= FIGHTS);
+                if grudges {
+                    fought += fights;
+                } else {
+                    peaceful += fights;
+                }
+            }
+        }
+        assert!(peaceful == 0 && fought > 20, "{peaceful} {fought}");
+    }
+
+    /// The last ten live in a second camp next door, and can walk over to the games.
+    fn with_a_second_camp(seed: u64) -> (World, Vec<SimId>, Vec<SimId>, usize) {
+        let (mut w, cell, m, i) = arena(seed);
+        let next = (0..w.land.len()).find(|&c| c != cell && camp::distance(&w, cell, c) == 1).unwrap();
+        m[30..].iter().for_each(|&x| (w.sim_mut(x).camp, w.sim_mut(x).starvation) = (next, 0.0));
+        (w, m[..30].to_vec(), m[30..].to_vec(), i)
+    }
+
+    #[test]
+    fn people_from_other_camps_come_to_games_as_well() {
+        let came = (0..20).any(|seed| {
+            let (mut w, there, _, i) = with_a_second_camp(seed);
+            until_games(&mut w, i, &there);
+            w.stats.public_works.crowd > 29 && w.stats.public_works.strangers > 0
+        });
+        assert!(came);
+    }
+
+    #[test]
+    #[ignore = "bug: the host is taken out of the crowd after the locals are counted, so one stranger is taken for a local (publicworks.rs, `games`, `crowd[locals..]`)"]
+    fn everybody_from_elsewhere_in_the_crowd_counts_as_a_stranger() {
+        for seed in 0..20 {
+            let (mut w, there, _, i) = with_a_second_camp(seed);
+            until_games(&mut w, i, &there);
+            let t = &w.stats.public_works;
+            assert_eq!(t.strangers as u64, t.crowd - (there.len() as u64 - 1), "{seed}");
+        }
+    }
+
+    #[test]
+    #[ignore = "bug: `provide` returns bought food and the coin paid for it, and `games` adds both to `fare` (publicworks.rs, `tally.fare`)"]
+    fn food_bought_for_games_is_counted_once() {
+        let (mut w, _, m, i) = arena(5);
+        (w.cfg.guilds, w.cfg.trade) = (true, true);
+        w.sim_mut(m[0]).knows = tech::with(&[Tech::Coinage]);
+        (w.sim_mut(m[0]).store, w.sim_mut(m[0]).coin) = (0.0, 100.0);
+        w.sim_mut(m[1]).store = 100.0;
+        until_games(&mut w, i, &m);
+        assert!(w.stats.public_works.fare <= (FARE * 40.0) as f64 + 1e-3, "{}", w.stats.public_works.fare);
+    }
+
+    /// A town with a temple of the first faith: everybody holds to it, and the second is its priest.
+    fn temple() -> (World, usize, Vec<SimId>, usize) {
+        let (mut w, cell, m) = town(8);
+        w.cfg.belief = true;
+        w.tribes[0].faith = 1;
+        let i = standing(&mut w, Kind::Temple, cell, m[0]);
+        w.public_works.all[i].faith = 1;
+        for &id in &m {
+            let s = w.sim_mut(id);
+            (s.faith, s.store) = (1, 30.0);
+            s.norms[culture::FAITH] = 1.0;
+        }
+        w.sim_mut(m[1]).role = Some(Role::Priest);
+        (w, cell, m, i)
+    }
+
+    #[test]
+    fn a_temple_takes_tithes_only_where_a_priest_serves_it() {
+        for served in [false, true] {
+            let (mut w, _, m, i) = temple();
+            if !served {
+                w.sim_mut(m[1]).role = None;
+            }
+            let had = stores(&w, &m);
+            tithes(&mut w, i, 0, &m);
+            let (chest, t) = (w.public_works.all[i].food, &w.stats.public_works);
+            assert_eq!(chest > 0.0, served);
+            assert!((had - stores(&w, &m) - chest).abs() < 1e-3 && (t.tithes - chest as f64).abs() < 1e-3);
+            assert_eq!(t.given, 0.0, "a tithe is no patron's gift");
+        }
+    }
+
+    #[test]
+    fn a_temple_feeds_the_hungry_of_the_town_out_of_its_stores() {
+        let (mut w, _, m, i) = temple();
+        w.public_works.all[i].food = 40.0;
+        for &id in &m[4..] {
+            (w.sim_mut(id).starvation, w.sim_mut(id).grievance, w.sim_mut(id).store) = (HUNGRY + 0.5, 0.5, 0.0);
+        }
+        w.sim_mut(m[1]).role = None;
+        tithes(&mut w, i, 0, &m);
+        assert_eq!((w.stats.public_works.fed, m.iter().filter(|&&x| w.sim(x).starvation > HUNGRY + 0.4).count()), (4, 0));
+        assert!(m[4..].iter().all(|&x| (w.sim(x).starvation - (HUNGRY + 0.5 - ALMS)).abs() < 1e-5 && w.sim(x).grievance < 0.5));
+        assert!((w.public_works.all[i].food - (40.0 * (1.0 - SPOILS) - 4.0 * ALMS)).abs() < 1e-4);
+        assert!(w.chronicle.last().unwrap().text.contains("opened its stores"));
+    }
+
+    /// Two peoples of one faith, the first with a temple, and the second devout.
+    fn pilgrimage() -> (World, usize, Vec<SimId>, usize) {
+        let mut w = peoples(8, 2);
+        w.cfg.belief = true;
+        let (cell, home) = (w.tribes[0].cells[0], w.tribes[0].members.clone());
+        let theirs = w.tribes[1].members.clone();
+        (w.tribes[0].faith, w.tribes[1].faith) = (1, 1);
+        w.tribes[1].customs[culture::FAITH] = 1.0;
+        let i = standing(&mut w, Kind::Temple, cell, home[0]);
+        w.public_works.all[i].faith = 1;
+        for &id in &theirs {
+            let s = w.sim_mut(id);
+            (s.faith, s.store, s.starvation) = (1, PAYS + OFFERING + 1.0, -1.0);
+        }
+        (w, cell, theirs, i)
+    }
+
+    #[test]
+    fn pilgrims_of_the_same_faith_bring_what_they_no_longer_have() {
+        let (mut w, _, theirs, i) = pilgrimage();
+        let camps = camp::all_camps(&w);
+        let had = stores(&w, &theirs);
+        for _ in 0..2000 {
+            pilgrims(&mut w, i, 0, &camps);
+            if w.stats.public_works.pilgrims > 0 {
+                break;
+            }
+        }
+        let t = &w.stats.public_works;
+        assert!(t.pilgrims >= 2 && t.pilgrims <= PARTY as u32, "{t:?}");
+        let (gave, got) = (had - stores(&w, &theirs), w.public_works.all[i].food);
+        assert!((gave - t.pilgrims as f32 * OFFERING).abs() < 1e-3, "{gave}");
+        assert!(got > 0.0 && got <= gave + 1e-4 && (t.offerings - got as f64).abs() < 1e-4, "{got} of {gave}");
+        assert!(w.relation(w.tribes[0].id, w.tribes[1].id) > 0.0);
+        assert!(w.chronicle.iter().any(|e| e.text.contains("Pilgrims from the")));
+    }
+
+    #[test]
+    fn nobody_makes_a_pilgrimage_to_another_faith_or_from_a_people_at_odds() {
+        for why in 0..2 {
+            let (mut w, _, theirs, i) = pilgrimage();
+            match why {
+                0 => {
+                    w.tribes[1].faith = 2;
+                    theirs.iter().for_each(|&x| w.sim_mut(x).faith = 2);
+                }
+                _ => {
+                    let (a, b) = (w.tribes[0].id, w.tribes[1].id);
+                    w.shift_relation(a, b, -0.5);
+                }
+            }
+            let camps = camp::all_camps(&w);
+            (0..2000).for_each(|_| pilgrims(&mut w, i, 0, &camps));
+            assert_eq!(w.stats.public_works.pilgrims, 0, "{why}");
+        }
+    }
+
+    #[test]
+    fn a_forum_makes_cheating_rarer_and_draws_trade_from_further_off() {
+        let (mut w, cell, m) = town(6);
+        let tribe = w.tribes[0].id;
+        let far = (0..w.land.len()).find(|&c| c != cell).unwrap();
+        standing(&mut w, Kind::Forum, cell, m[0]);
+        assert!((draw(&w, cell) - DRAW).abs() < 1e-5 && further(&w, cell) == FURTHER);
+        assert!((levels(&w, cell) - (1.0 + LEVELS)).abs() < 1e-5);
+        assert!((watched(&w, [cell, far]) - WATCHED).abs() < 1e-5 && (watched(&w, [far, cell]) - WATCHED).abs() < 1e-5);
+        assert_eq!(watched(&w, [far, far]), 1.0);
+        assert!(talk(&w, cell) > 1.0 && address(&w, cell) > 1.0);
+        assert_eq!((meet(&w, tribe), holy(&w, tribe)), (MEET, 0.0));
+    }
+
+    #[test]
+    fn merchant_houses_pay_for_their_stalls_at_the_forum() {
+        let (mut w, cell, m) = town(6);
+        (w.cfg.guilds, w.cfg.trade) = (true, true);
+        let i = standing(&mut w, Kind::Forum, cell, m[0]);
+        let house = |master, coffer| Guild { kind: GuildKind::Merchant, master, members: vec![master], tribe: 0, cell, coffer, larder: 0.0, founded: 0, ended: None, peak: 1, masters: 1, deals: 0, profit: 0.0, strike_until: 0, loans: Vec::new() };
+        w.guilds.push(house(m[1], 20.0));
+        w.guilds.push(house(m[2], 10_000.0));
+        stalls(&mut w, i, &m);
+        let paid = 20.0 * STALL + DUES;
+        assert!((w.public_works.all[i].coin - paid).abs() < 1e-4);
+        assert!((w.guilds[0].coffer + w.guilds[1].coffer + paid - 10_020.0).abs() < 1e-2);
+    }
+
+    #[test]
+    fn a_temple_holds_its_own_faithful_together_and_speaks_for_priests() {
+        let (w, _, _, _) = temple();
+        let tribe = w.tribes[0].id;
+        assert_eq!((holy(&w, tribe), gathers(&w, tribe, 1), gathers(&w, tribe, 2), meet(&w, tribe)), (HOLY, GATHERS, 0.0, 0.0));
+    }
+
+    #[test]
+    fn a_patron_puts_no_more_than_their_share_into_a_chest() {
+        let (mut w, cell, m) = town(6);
+        let i = begun(&mut w, Kind::Temple, cell, m[0]);
+        w.sim_mut(m[0]).store = 20.0;
+        let spare = patronage::means(&w, m[0]);
+        fund(&mut w, i, 0, &m);
+        let chest = w.public_works.all[i].food;
+        assert!(chest > 0.0 && chest <= (PUTS_IN * spare).min(MOST) + 1e-4);
+        assert!((w.sim(m[0]).store + chest - 20.0).abs() < 1e-4);
+        assert!((w.sim(m[0]).prestige - HONOURED * chest).abs() < 1e-4);
+    }
+}
