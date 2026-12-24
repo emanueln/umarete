@@ -265,7 +265,7 @@ fn pass_on_goods(world: &mut World, dead: SimId) {
         }
         return;
     };
-    let keeper = social::leader_of(world, heir);
+    let keeper = crate::household::across_camps(world, heir);
     world.sim_mut(keeper).store += store;
     for (held, inherited) in world.sim_mut(heir).goods.iter_mut().zip(goods) {
         *held += inherited;

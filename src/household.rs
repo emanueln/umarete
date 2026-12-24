@@ -29,6 +29,29 @@ pub fn hearth(world: &World, id: SimId) -> SimId {
     at
 }
 
+/// The old ways of finding a keeper differ when camps part, or in the
+/// weeks between two peoples' turns. Keep each to its own occasions.
+pub(crate) fn larder(world: &World, id: SimId) -> SimId {
+    camp::leader_of(world, id)
+}
+
+pub(crate) fn anytime(world: &World, id: SimId) -> SimId {
+    camp::leader_anytime(world, id)
+}
+
+pub(crate) fn kept(world: &World, id: SimId) -> SimId {
+    camp::leader_kept(world, id)
+}
+
+pub(crate) fn across_camps(world: &World, id: SimId) -> SimId {
+    crate::social::leader_of(world, id)
+}
+
+/// Whether someone puts food by in a store of their own.
+pub(crate) fn keeps(world: &World, id: SimId) -> bool {
+    world.sim(id).patron.is_none()
+}
+
 /// What reached the table over the run. Count only food eaten, including
 /// what went to rebuild a person's strength after a hungry month.
 #[derive(Clone, Copy, Debug, Default)]

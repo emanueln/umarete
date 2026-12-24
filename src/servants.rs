@@ -406,7 +406,7 @@ fn pay(world: &mut World, master: SimId, id: SimId) {
         (food, coin, owed - food)
     };
     take_food(world, master, food);
-    if camp::leader_of(world, id) == id {
+    if crate::household::larder(world, id) == id {
         world.sim_mut(id).store += food;
     } else {
         farm::add_grain(world.sim_mut(id), food, farm::WILD_SEED);

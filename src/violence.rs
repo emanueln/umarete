@@ -578,7 +578,7 @@ fn make_peace(world: &mut World, adults: &[SimId]) {
             // Side `s` has lost more than it took, so the others owe it.
             let deaths = world.feuds[f].deaths;
             let owed = deaths[s].saturating_sub(deaths[1 - s]) as f32 * crime::BLOOD_PRICE;
-            let (payer, payee) = (camp::leader_of(world, g.against), camp::leader_of(world, id));
+            let (payer, payee) = (crate::household::larder(world, g.against), crate::household::larder(world, id));
             if owed <= 0.0 || payer == payee || world.sim(payer).store < owed {
                 continue;
             }

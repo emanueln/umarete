@@ -23,7 +23,6 @@ use crate::mining;
 use crate::intertribal::{self, defence, main_camp, relatedness_by_id};
 use crate::kept::Fighter;
 use crate::sim::SimId;
-use crate::social;
 use crate::specialists;
 use crate::tech::{self, Tech};
 use crate::trade;
@@ -402,7 +401,7 @@ pub fn share_spoils(world: &mut World, b: usize, allies: &[Allies], party: usize
             world.stats.tribute.spoils += (store + grain) * share;
             let each = share * arrives / to.len() as f32;
             for &who in to {
-                let keeper = social::leader_of(world, who);
+                let keeper = crate::household::across_camps(world, who);
                 world.sim_mut(keeper).store += store * each;
                 if grain > 0.0 {
                     farm::add_grain(world.sim_mut(who), grain * each, seed);

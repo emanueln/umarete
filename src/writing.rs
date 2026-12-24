@@ -256,8 +256,8 @@ fn fed_by(world: &World, id: SimId) -> Vec<SimId> {
         return fed_among(world, id, &world.tribe_around(id).members);
     }
     let mut fed = farm::family(world, id);
-    if camp::leader_of(world, id) == id {
-        let follows = |&m: &SimId| m != id && world.sim(m).alive && world.sim(m).patron.is_some() && camp::leader_of(world, m) == id;
+    if crate::household::larder(world, id) == id {
+        let follows = |&m: &SimId| m != id && world.sim(m).alive && world.sim(m).patron.is_some() && crate::household::larder(world, m) == id;
         for m in world.tribe.members.iter().copied().filter(follows) {
             fed.extend(farm::family(world, m));
         }
@@ -442,7 +442,7 @@ fn sell(world: &mut World, seller: SimId, buyer: SimId, field: usize, plots: u32
     }
     // A follower's store is swept into their head's, who may be the buyer, so
     // theirs goes into the family's own granary.
-    let keeps_store = camp::leader_of(world, seller) == seller;
+    let keeps_store = crate::household::larder(world, seller) == seller;
     let s = world.sim_mut(seller);
     if keeps_store {
         s.store += left;

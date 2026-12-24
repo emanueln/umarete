@@ -379,7 +379,7 @@ fn pay(world: &mut World, boss: SimId, men: &[SimId], food: f32) {
         left -= eaten;
         s.grievance = (0.8 * s.grievance + 0.2 * (0.5 - generous)).max(0.0);
     }
-    let keeper = camp::leader_anytime(world, boss);
+    let keeper = crate::household::anytime(world, boss);
     world.sim_mut(keeper).store += left;
 }
 

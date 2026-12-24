@@ -1626,14 +1626,14 @@ pub(crate) fn carry_off(world: &mut World, victims: &[SimId], leader: SimId, par
             s.grain -= grain;
             farm::add_grain(world.sim_mut(leader), grain, seed);
         }
-        let keeper = social::leader_of(world, leader);
+        let keeper = crate::household::across_camps(world, leader);
         world.sim_mut(keeper).store += food;
         world.sim_mut(leader).prestige += take * 0.25;
         world.stats.loot += take;
         warbands::give_rings(world, leader, keeper, party, food.max(0.0), take - food.max(0.0));
     }
     guilds::loot(world, victims, leader, party, share);
-    crate::speculation::plundered(world, victims, social::leader_of(world, leader), raiders, share);
+    crate::speculation::plundered(world, victims, crate::household::across_camps(world, leader), raiders, share);
     homes::torched(world, victims, world.sim(leader).tribe);
 }
 
@@ -1780,7 +1780,7 @@ fn askers(world: &World, home: usize, captive: SimId) -> Vec<SimId> {
 /// `asker` buys a captive's freedom from their holder with coin, or food from the
 /// store, of the asker's network. The caller has settled that everyone agrees.
 fn ransom(world: &mut World, from: usize, home: usize, captive: SimId, asker: SimId) -> bool {
-    let payer = social::leader_of(world, asker);
+    let payer = crate::household::across_camps(world, asker);
     let Some(holder) = world.sim(captive).patron else { return false };
     let price = ransom_price(world, captive);
     let food = world.sim(payer).store;
@@ -1842,7 +1842,7 @@ pub(crate) fn ransoms(world: &mut World) {
         let Some(home) = world.tribe_index(home_id) else { continue };
         let Some(holder) = world.sim(captive).patron else { continue };
         for asker in askers(world, home, captive) {
-            let head = social::leader_of(world, asker);
+            let head = crate::household::across_camps(world, asker);
             if world.sim(head).store + guilds::purse(world, head) < ransom_price(world, captive) {
                 continue;
             }

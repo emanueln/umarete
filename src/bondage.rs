@@ -999,7 +999,7 @@ pub(crate) fn going_rate(world: &World, id: SimId) -> f32 {
 pub(crate) fn in_need(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
     // Followers' food is in the store of whoever leads them.
-    let own = camp::leader_kept(world, id) == id;
+    let own = crate::household::kept(world, id) == id;
     s.debt >= SHORT || s.starvation > 0.0 || own && s.store + s.grain < SHORT
 }
 
@@ -1163,7 +1163,7 @@ fn parts_with(world: &World, holder: SimId) -> bool {
 
 fn hand_food(world: &mut World, buyer: SimId, seller: SimId, food: f32) {
     world.sim_mut(buyer).store -= food;
-    if camp::leader_kept(world, seller) == seller {
+    if crate::household::kept(world, seller) == seller {
         world.sim_mut(seller).store += food;
     } else {
         farm::add_grain(world.sim_mut(seller), food, farm::WILD_SEED);

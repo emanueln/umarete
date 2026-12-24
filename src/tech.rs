@@ -1341,7 +1341,7 @@ fn sponsorship(world: &mut World, id: SimId) -> Option<SimId> {
     if !world.rng.gen_bool(world.tribe.customs[culture::INNOVATION] as f64) {
         return None;
     }
-    let head = social::leader_of(world, id);
+    let head = crate::household::across_camps(world, id);
     (world.sim(head).store >= TINKER_FOOD).then_some(head)
 }
 

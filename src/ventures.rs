@@ -26,7 +26,6 @@ use crate::intertribal;
 use crate::nobility;
 use crate::reputation;
 use crate::sim::SimId;
-use crate::social;
 use crate::trade;
 use crate::violence::{self, Cause};
 use crate::warbands;
@@ -541,7 +540,7 @@ fn pay_out(world: &mut World, pledge: &Pledge, party: &[SimId]) -> (f32, f32) {
         world.sim_mut(m).coin += coin / n;
         let eaten = (food / n).min((world.sim(m).starvation + 1.0).max(0.0));
         world.sim_mut(m).starvation -= eaten;
-        let keeper = social::leader_of(world, m);
+        let keeper = crate::household::across_camps(world, m);
         world.sim_mut(keeper).store += food / n - eaten;
     }
     world.stats.guilds.coin_traded += coin;
@@ -606,7 +605,7 @@ pub(crate) fn raid(world: &mut World, a: usize, b: usize, captain: SimId, party:
     }
     // The patrons' share, out of what the captain has of it.
     let (mut got_food, mut got_coin) = (0.0, 0.0);
-    let keeper = social::leader_of(world, captain);
+    let keeper = crate::household::across_camps(world, captain);
     for &(patron, c, f) in &pledge.from {
         let weight = (c + f) / (pledge.coin() + pledge.food()).max(0.01);
         let who = patron.who(world);

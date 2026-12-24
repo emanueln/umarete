@@ -315,7 +315,7 @@ fn lacks(world: &World, id: SimId, kind: Deposit) -> f32 {
 fn might_want(world: &World, id: SimId, kind: Deposit) -> bool {
     let harbour = || world.ores.harbours.get(&world.sim(id).tribe).is_some_and(|h| h.0 == id);
     match kind {
-        Deposit::Salt => world.sim(id).patron.is_none() || trade::keeper(world, id) == id,
+        Deposit::Salt => crate::household::keeps(world, id) || trade::keeper(world, id) == id,
         Deposit::Silver => true,
         _ => world.ores.wants.contains_key(&id) || kind == Deposit::Copper && (harbour() || luxury::makes_jewelry(world, id)),
     }
@@ -345,9 +345,9 @@ fn each(world: &World, id: SimId, kind: Deposit) -> f32 {
 /// What is still missing they ask others for.
 pub(crate) fn exchange(world: &mut World, adults: &[SimId]) {
     look_round(world, adults);
-    world.stats.ores.stores += adults.iter().map(|&id| world.sim(id)).filter(|s| s.patron.is_none() && s.store > 0.0).count() as u32;
+    world.stats.ores.stores += adults.iter().map(|&id| world.sim(id)).filter(|s| crate::household::keeps(world, s.id) && s.store > 0.0).count() as u32;
     // Salt goes where the food is.
-    for &id in adults.iter().filter(|&&id| world.sim(id).patron.is_some() && holds(world.sim(id), SALT) > 0.0).collect::<Vec<_>>() {
+    for &id in adults.iter().filter(|&&id| !crate::household::keeps(world, id) && holds(world.sim(id), SALT) > 0.0).collect::<Vec<_>>() {
         let (has, keeper) = (holds(world.sim(id), SALT), trade::keeper(world, id));
         if keeper != id {
             let n = has.min(lacks(world, keeper, Deposit::Salt));

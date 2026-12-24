@@ -284,7 +284,7 @@ fn crew_job(world: &mut World, adults: &[SimId], members: &[SimId], job: &Offenc
         left = eat(world, members, id, left);
     }
     let leader = crews::bond_by_job(world, party, food);
-    let keeper = camp::leader_of(world, if world.sim(leader).alive && members.binary_search(&leader).is_ok() { leader } else { party[0] });
+    let keeper = crate::household::larder(world, if world.sim(leader).alive && members.binary_search(&leader).is_ok() { leader } else { party[0] });
     world.sim_mut(keeper).store += left;
     crews::boast(world, leader, party.len(), job.victim, world.tribe.id, food);
     answer_for_job(world, adults, job, party);
@@ -451,7 +451,7 @@ fn temptation(world: &mut World, adults: &[SimId], members: &[SimId], id: SimId,
         // Food is in the keeping of network heads, the thief's own included,
         // and grain in that of the households that grew it.
         for x in std::iter::once(id).chain(known.iter().copied()) {
-            let keeper = camp::leader_of(world, x);
+            let keeper = crate::household::larder(world, x);
             let k = world.sim(keeper);
             if keeper == id || !k.alive || !camp::within_reach(world, id, keeper) || members.binary_search(&keeper).is_err() || k.store < WORTHWHILE {
                 continue;
@@ -566,7 +566,7 @@ fn steal(world: &mut World, members: &[SimId], offence: &Offence) {
     let food = take(world, offence);
     let left = eat(world, members, offence.culprit, food);
     if matches!(offence.deed, Deed::Animals { .. }) {
-        let keeper = camp::leader_of(world, offence.culprit);
+        let keeper = crate::household::larder(world, offence.culprit);
         world.sim_mut(keeper).store += left;
     }
 }
@@ -705,8 +705,9 @@ pub(crate) fn pay_food(world: &mut World, from: SimId, to: SimId, sum: f32) -> f
 /// Someone eats what they are given if they are hungry, and puts the rest by.
 pub(crate) fn receive(world: &mut World, to: SimId, food: f32) {
     let spare = eat_one(world, to, food);
+    let keeps = crate::household::keeps(world, to);
     let s = world.sim_mut(to);
-    if s.patron.is_none() {
+    if keeps {
         s.store += spare;
     } else {
         // What followers put in a store is their patron's.
@@ -1058,8 +1059,8 @@ fn repay(world: &mut World, accused: SimId, offence: &Offence) -> f32 {
         Deed::Animals { kind, n, .. } => herds::give_back(world, accused, offence.victim, kind, n),
     };
     let to_granary = matches!(offence.deed, Deed::Grain(_) | Deed::Crops { .. });
-    let payer = camp::leader_of(world, accused);
-    let payee = if to_granary { offence.victim } else { camp::leader_of(world, offence.victim) };
+    let payer = crate::household::larder(world, accused);
+    let payee = if to_granary { offence.victim } else { crate::household::larder(world, offence.victim) };
     let pay = |world: &mut World, paid: f32| {
         let s = world.sim_mut(payee);
         *if to_granary { &mut s.grain } else { &mut s.store } += paid;

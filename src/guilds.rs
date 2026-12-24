@@ -25,7 +25,7 @@ use crate::crime;
 use crate::reputation;
 use crate::cloth;
 use crate::eras;
-use crate::camp::{self, NO_CAMP};
+use crate::camp::NO_CAMP;
 use crate::combat;
 use crate::coin;
 use crate::culture;
@@ -1095,7 +1095,7 @@ fn buy_food(world: &mut World, g: usize, cell: usize, wanted: f32) -> f32 {
     }
     let sells = |&id: &SimId| {
         let s = world.sim(id);
-        s.alive && s.camp == cell && s.store > 0.0 && camp::leader_of(world, id) == id && (!money::on(world) || money::takes_coin(world, id))
+        s.alive && s.camp == cell && s.store > 0.0 && crate::household::larder(world, id) == id && (!money::on(world) || money::takes_coin(world, id))
     };
     let Some(seller) = world.tribe.members.iter().copied().filter(sells).reduce(|x, y| if world.sim(y).store > world.sim(x).store { y } else { x }) else {
         return 0.0;
