@@ -36,6 +36,8 @@ use crate::interest::{self, Lender};
 use crate::intertribal;
 use crate::marriage;
 use crate::mining;
+use crate::money;
+use crate::ores;
 use crate::nobility;
 use crate::pricefix;
 use crate::sim::{Sim, SimId};
@@ -271,8 +273,26 @@ pub(crate) fn reckons_in_coin(world: &World, id: SimId) -> bool {
     std::iter::once(&*world.tribe).chain(&world.tribes).find(|t| t.id == home).is_some_and(|t| tribe_has_coinage(world, t))
 }
 
-/// The coin someone could pay their neighbours with: none where nobody takes it.
+/// Whether someone takes coin: whoever's people know it, or, where that is for everyone to say, those who think that others do.
+pub(crate) fn takes_coin(world: &World, id: SimId) -> bool {
+    if money::on(world) { money::takes_coin(world, id) } else { reckons_in_coin(world, id) }
+}
+
+/// The coin someone could pay their neighbours with: none where nobody takes it. With other things that people take, those as well.
 pub fn purse(world: &World, id: SimId) -> f32 {
+    if money::on(world) { money::means(world, id) } else { minted(world, id) }
+}
+
+/// What someone has to pay with, whether or not anybody reckons in it.
+pub(crate) fn purse_or_coin(world: &World, id: SimId) -> f32 {
+    if money::on(world) { money::means(world, id) } else { world.sim(id).coin }
+}
+
+/// The coin alone that they could pay with, for what is put into a chest or staked.
+pub(crate) fn minted(world: &World, id: SimId) -> f32 {
+    if money::on(world) {
+        return world.sim(id).coin;
+    }
     let coin = world.sim(id).coin;
     if coin > 0.0 && on(world) && reckons_in_coin(world, id) { coin } else { 0.0 }
 }
@@ -280,6 +300,9 @@ pub fn purse(world: &World, id: SimId) -> f32 {
 /// Someone pays another as much of a sum as they can in coin, if either of their
 /// peoples uses it. Returns how much that was.
 pub fn settle(world: &mut World, from: SimId, to: SimId, sum: f32) -> f32 {
+    if money::on(world) {
+        return money::settle(world, from, to, sum);
+    }
     let coin = sum.min(world.sim(from).coin);
     if coin <= 0.0 || from == to || !on(world) || !(reckons_in_coin(world, from) || reckons_in_coin(world, to)) {
         return 0.0;
@@ -337,6 +360,9 @@ fn mint(world: &mut World, adults: &[SimId]) {
 
 /// Whether someone would sooner have a coin than the month of food that goes into it.
 fn strikes(world: &World, id: SimId) -> bool {
+    if money::on(world) {
+        return money::would_strike(world, id, true);
+    }
     !worth::on(world) || worth::table(world, id).further() < worth::going(world, id).1
 }
 
@@ -353,6 +379,7 @@ pub fn stipend(world: &mut World, employer: SimId, id: SimId) {
 /// tribe, the heir has half and those share the rest. With nobody at all it is
 /// buried with them.
 pub fn bequeath(world: &mut World, dead: SimId, heir: Option<SimId>) {
+    money::inherit(world, dead, heir);
     let coin = std::mem::take(&mut world.sim_mut(dead).coin);
     if coin <= 0.0 {
         return;
@@ -392,10 +419,17 @@ pub fn loot(world: &mut World, victims: &[SimId], leader: SimId, party: &[SimId]
         return;
     }
     let mut taken = 0.0;
+    let own = ores::on(world);
+    if own {
+        ores::loot(world, victims, leader, party, share);
+    }
     for &id in victims {
         let coin = world.sim(id).coin * share;
         world.sim_mut(id).coin -= coin;
         taken += coin;
+        if !own {
+            money::take(world, id, share, leader);
+        }
         if let Some(g) = led_by(world, id) {
             let coin = world.guilds[g].coffer * share;
             world.guilds[g].coffer -= coin;
@@ -622,6 +656,8 @@ pub fn month(world: &mut World) {
     let coins = tribe_has_coinage(world, &world.tribe);
     if coins {
         mint(world, &adults);
+    }
+    if coins || money::on(world) {
         coin::bread(world);
     }
     for g in active(world, world.tribe.id).collect::<Vec<_>>() {
@@ -1059,7 +1095,7 @@ fn buy_food(world: &mut World, g: usize, cell: usize, wanted: f32) -> f32 {
     }
     let sells = |&id: &SimId| {
         let s = world.sim(id);
-        s.alive && s.camp == cell && s.store > 0.0 && camp::leader_of(world, id) == id
+        s.alive && s.camp == cell && s.store > 0.0 && camp::leader_of(world, id) == id && (!money::on(world) || money::takes_coin(world, id))
     };
     let Some(seller) = world.tribe.members.iter().copied().filter(sells).reduce(|x, y| if world.sim(y).store > world.sim(x).store { y } else { x }) else {
         return 0.0;

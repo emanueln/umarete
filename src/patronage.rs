@@ -403,7 +403,7 @@ pub(crate) fn provide_from(world: &mut World, t: usize, host: SimId, own: f32, f
     let from_store = own.min(fare);
     world.sim_mut(host).store -= from_store;
     let short = fare - from_store;
-    if short <= 0.0 || world.sim(host).coin <= 0.0 {
+    if short <= 0.0 || guilds::purse_or_coin(world, host) <= 0.0 {
         return (from_store, 0.0);
     }
     let Some((seller, has)) = most_to_spare(world, t, host) else { return (from_store, 0.0) };
@@ -754,7 +754,7 @@ fn give(world: &mut World, t: usize, giver: SimId, faith: u32, to: To, sum: f32)
             coin
         }
         (To::Order(_), _) => {
-            let coin = guilds::purse(world, giver).min(sum * price);
+            let coin = guilds::minted(world, giver).min(sum * price);
             world.sim_mut(giver).coin -= coin;
             world.stats.guilds.coin_traded += coin;
             coin

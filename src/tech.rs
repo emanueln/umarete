@@ -1217,7 +1217,7 @@ fn wear_one(world: &mut World, holder: SimId, artifact: Artifact) {
     s.goods[artifact as usize] -= 1;
     world.stats.goods_worn += 1;
     tools::worn(world, artifact);
-    mining::scrap(world, artifact);
+    mining::scrap(world, holder, artifact);
 }
 
 /// How eagerly a tribe tinkers and crafts: half-hearted at innovation 0,

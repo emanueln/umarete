@@ -323,6 +323,12 @@ cargo run --release -- --no-real-prices
 # No price goes above or below what it was once allowed to, and a month of food is as good a payment to someone with a full granary as to the hungry
 cargo run --release -- --no-free-prices
 
+# Nobody takes anything but food for what they sell until someone knows coinage, and then the whole people takes coin
+cargo run --release -- --no-emergent-money
+
+# Metal and salt belong to nobody in particular: each people has one pile, sends some of its own to dig for it, and makes things out of it for whoever pays the smith
+cargo run --release -- --no-own-metal
+
 # Innkeepers want the same of everyone who borrows, merchant houses want nothing for waiting, and nobody lends coin to a neighbour
 cargo run --release -- --no-interest-rates
 

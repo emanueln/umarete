@@ -20,6 +20,7 @@ use crate::belief;
 use crate::bondage;
 use crate::crime;
 use crate::letters;
+use crate::money;
 use crate::offmap;
 use crate::ships::{self, Hull};
 use crate::sim::{SimId, ages};
@@ -123,14 +124,14 @@ fn power(world: &World, who: &[SimId]) -> f32 {
 /// A load goes over the sea, in `ship` or in a boat. Pirates may lie in wait for it. `sender` and `receiver`
 /// go by tribe id. What the pirates take is theirs already.
 pub(crate) fn pass(world: &mut World, path: &[usize], (sender, receiver): (u32, u32), party: &[SimId], ship: Option<usize>, load: Load) -> Option<Robbed> {
-    if !on(world) || party.is_empty() || load.food + load.goods + load.coin < WORTH {
+    if !on(world) || party.is_empty() || load.food + load.goods + load.coin + money::cart(world) < WORTH {
         return None;
     }
     let sea: Vec<usize> = path.iter().copied().filter(|&c| world.land.is_sea(c)).collect();
     if sea.is_empty() {
         return None;
     }
-    let value = ((load.food + load.goods + load.coin) / TREASURE).min(1.0);
+    let value = ((load.food + load.goods + load.coin + money::cart(world)) / TREASURE).min(1.0);
     let convoy = galleys(world, sender).next().is_some();
     // Whoever has a galley near the way they go, in order of tribe.
     let mut lurking: Vec<(usize, usize, usize)> = Vec::new();
@@ -213,6 +214,7 @@ fn board(world: &mut World, t: usize, home: usize, at: usize, sender: u32, crew:
     let worth = food + goods;
     world.sim_mut(chief).store += 0.4 * worth;
     world.sim_mut(chief).coin += 0.4 * coin;
+    money::lift(world, TAKEN, chief, false);
     for &h in &hands {
         let s = world.sim_mut(h);
         s.starvation = (s.starvation - 0.6 * worth / hands.len() as f32).max(-1.0);

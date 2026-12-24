@@ -450,7 +450,7 @@ fn finished(world: &mut World, i: usize) {
 pub(crate) fn put_in(world: &mut World, i: usize, id: SimId, sum: f32) -> (f32, f32) {
     let (has, _) = patronage::spare_at_home(world, id);
     let price = coin::price(world, id);
-    let coin = guilds::purse(world, id).min(sum * price).max(0.0);
+    let coin = guilds::minted(world, id).min(sum * price).max(0.0);
     let food = (sum - coin / price).clamp(0.0, has);
     let s = world.sim_mut(id);
     (s.coin, s.store) = (s.coin - coin, s.store - food);
@@ -658,7 +658,7 @@ fn bathe(world: &mut World, i: usize, t: usize, there: &[SimId]) {
     let poor_too = worth(world, &world.public_works.all[i]) >= ENDOWED;
     let pays = |world: &World, id: SimId| {
         let s = world.sim(id);
-        s.is_adult() && s.starvation <= 0.0 && (s.store >= PAYS || guilds::purse(world, id) >= ENTRY * coin::price(world, id))
+        s.is_adult() && s.starvation <= 0.0 && (s.store >= PAYS || guilds::minted(world, id) >= ENTRY * coin::price(world, id))
     };
     let guests: Vec<SimId> = there.iter().copied().filter(|&id| world.sim(id).alive && !world.sim(id).is_bound(world.month) && (poor_too || pays(world, id) || !world.sim(id).is_adult())).collect();
     let paying = guests.iter().filter(|&&id| pays(world, id)).count();
@@ -672,7 +672,7 @@ fn bathe(world: &mut World, i: usize, t: usize, there: &[SimId]) {
         for &id in &guests {
             if pays(world, id) {
                 let price = coin::price(world, id);
-                let coin = guilds::purse(world, id).min(ENTRY * price);
+                let coin = guilds::minted(world, id).min(ENTRY * price);
                 let food = (ENTRY - coin / price).max(0.0).min(world.sim(id).store);
                 let s = world.sim_mut(id);
                 (s.coin, s.store) = (s.coin - coin, s.store - food);
@@ -950,7 +950,7 @@ fn buy_grain(world: &mut World, i: usize, there: &[SimId], wanted: f32) {
         return;
     }
     let price = trade::going(world, w.cell).grain.max(worth::least(world, 0.1));
-    let sells = |&id: &SimId| patronage::free(world, id) && guilds::reckons_in_coin(world, id);
+    let sells = |&id: &SimId| patronage::free(world, id) && guilds::takes_coin(world, id);
     let Some(seller) = there.iter().copied().filter(sells).max_by(|&a, &b| world.sim(a).store.total_cmp(&world.sim(b).store).then(b.cmp(&a))) else { return };
     let food = short.min(world.public_works.all[i].coin / price).min(patronage::spare_at_home(world, seller).0);
     let s = world.sim_mut(seller);
@@ -989,7 +989,7 @@ fn pilgrims(world: &mut World, i: usize, t: usize, camps: &[(usize, usize, Vec<S
         }
         let (mut food, mut coin, mut each) = (0.0, 0.0, Vec::new());
         for &id in &party {
-            let c = guilds::purse(world, id).min(OFFERING * coin::price(world, id));
+            let c = guilds::minted(world, id).min(OFFERING * coin::price(world, id));
             let f = if c > 0.0 { 0.0 } else { OFFERING.min((world.sim(id).store - PAYS).max(0.0)) };
             each.push((c, f));
             (coin, food) = (coin + c, food + f);

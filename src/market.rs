@@ -25,6 +25,7 @@ use crate::genes::Trait;
 use crate::herds;
 use crate::luxury;
 use crate::mining::Deposit;
+use crate::ores;
 use crate::nomads;
 use crate::publicworks;
 use crate::sim::SimId;
@@ -57,7 +58,7 @@ const PLENTY: f32 = 20.0;
 /// What it is worth to people to keep what they have more than one of, next to the usual price: a second tool for when the
 /// first breaks, wool to spin and cloth to wear, beer to drink, ore for the smiths, and fine things to show or to melt down.
 const SECOND: f32 = 0.35;
-const TO_SPIN: f32 = 0.3;
+pub(crate) const TO_SPIN: f32 = 0.3;
 const TO_DRINK: f32 = 0.45;
 pub(crate) const TO_SMELT: f32 = 0.4;
 const TO_SHOW: f32 = 0.4;
@@ -236,10 +237,11 @@ pub(crate) fn would_sell(world: &World, owner: SimId, ware: usize, rate: f32) ->
 }
 
 /// Whether it pays to make a thing at what it goes for, and what food does.
-pub(crate) fn pays(world: &World, a: Artifact, rate: f32, grain: f32) -> bool {
+pub(crate) fn pays(world: &World, cell: usize, a: Artifact, rate: f32, grain: f32) -> bool {
     // A light thing takes someone a month at most.
     let trouble = a.food_cost(world) * grain + TOIL * a.work_cost(world).max(1.0);
-    rate * trade::price(world, a) >= trouble
+    // Where the metal is somebody's it has its price as well.
+    (rate - ores::in_it(world, cell, a)) * trade::price(world, a) >= trouble
 }
 
 /// What people make for others, what pays best first.
@@ -372,7 +374,7 @@ mod tests {
     fn nobody_makes_what_does_not_pay_and_dear_wares_draw_people_to_a_craft() {
         let (mut w, people) = world();
         let a = Artifact::Bow;
-        assert!(pays(&w, a, 1.0, 1.0) && !pays(&w, a, LEAST, 1.0));
+        assert!(pays(&w, 0, a, 1.0, 1.0) && !pays(&w, 0, a, LEAST, 1.0));
         let craft = cloth::craft(&w, a);
         assert_eq!(drawn_to(&w, &people, craft), 1.0);
         let mut now = [1.0; WARES];

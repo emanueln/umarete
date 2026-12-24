@@ -142,7 +142,7 @@ mod tests {
     /// A tribe of fed grown-ups on a wooded plain with nothing in the ground, who
     /// know nothing yet, and the same without steel if it is not `curved`.
     fn world(curved: bool) -> (World, Vec<SimId>) {
-        let cfg = Config { grid: 8, founding_tribes: 1, starting_population: 12, steel: curved, ..Config::default() };
+        let cfg = Config { grid: 8, founding_tribes: 1, starting_population: 12, steel: curved, own_metal: false, ..Config::default() };
         let mut w = World::new(cfg, 42);
         *w.land = Land::on(8, 600.0, vec![Terrain::Forest; 64], &mut ChaCha8Rng::seed_from_u64(1));
         w.land.stock_wild(&mut ChaCha8Rng::seed_from_u64(2));
