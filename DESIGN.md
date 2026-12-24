@@ -6789,6 +6789,14 @@ Foragers, so World 7 still matches `--seed 7`.
 
 In Chromium it runs about 30% slower than on the command line.
 
+## People by work and standing
+
+`demography` counts the living, born people and nothing else: it draws no random numbers and changes no state, so it needs no switch and worlds run as before. It is told at the end of the report, in seven columns at the end of each CSV row and in a fold of the live view. The report and the CSV tell of it only where there is rank or bondage (`hierarchy` or `bondage`).
+
+Everyone has one standing, the first that fits: slave, bound (indentured, held for a fine, or a captive not yet free), noble (of a living noble house), commoner. Children are counted by standing only. Every grown person has one kind of work, the first of: ruler, governor, priest, scribe, smith, fighter, in a warband, merchant (merchant house or slavers' guild), craftsperson (craft guild), innkeeper (keeps an open tavern), miner (went down this month), house servant (kept or hired), gang (in a crew, or of an outcast band), herder (their household's way of life is herding), farmer (they or a spouse have fields, or for the bound who are put to work, their holder's household has), forager (the rest). So a ruler who also farms is a ruler, and a farming warrior sworn to a band counts with the warbands. A grown child without fields of their own counts as a forager even if they live in a farming household.
+
+The CSV adds `slaves_share`, `bound_share`, `nobles_share`, `commoners_share` (of everyone living) and `foragers`, `craftspeople`, `traders` (grown people). Farmers, fighters, priests, scribes and smiths had columns already, counted their own way: `farmers` there is the share of adults working fields, and `fighters` counts only those who live by fighting.
+
 ## Performance
 
 Sims live in one `Vec` and are referenced by index, so parent, partner and child

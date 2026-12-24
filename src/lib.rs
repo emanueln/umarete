@@ -32,6 +32,7 @@ pub mod crops;
 pub mod crowns;
 pub mod culture;
 pub mod density;
+pub mod demography;
 pub mod diet;
 pub mod digestion;
 pub mod disasters;

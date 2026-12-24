@@ -938,6 +938,8 @@ pub struct YearSnapshot {
     pub grain_riots: u32,
     /// Domestic staff (see `servants`).
     pub domestic: servants::Counts,
+    /// People by work and standing (see `demography`).
+    pub demography: crate::demography::Yearly,
     pub tribes: usize,
     pub food_store: f32,
     /// Policy of the largest tribe.
@@ -3588,7 +3590,9 @@ impl World {
         let (metal_held, armed) = steel::held(self);
         let tools_held = tools::count(self.population());
         let tooled = if tools::on(self) { tools::equipped(self) } else { [0.0; 2] };
+        let demography = crate::demography::yearly(self);
         self.stats.yearly.push(YearSnapshot {
+            demography,
             metal_forged: self.stats.mining.weapons(),
             metal_held,
             armed,
