@@ -2020,6 +2020,27 @@ seed (0.85), grain in store and cleared fields. The camp is settled on the
 tribe's most fertile parcel. The fields match the local season: a crop already
 growing if it has been sown, otherwise bare ground with the seed to sow it.
 
+`--start-age AGE` (`neolithic`, `copper`, `bronze` or `iron`; `stone` is the usual) lets those with
+fields or herds arrive from a later age (`arrivals.rs`). They know all that the ages before have to
+offer where they settle, and what their own is known by, but nothing else of it: a people from the
+Iron Age has yet to think of coins. The learned crafts have a few masters each, who also know what
+their craft builds on, and everything else everybody knows. They bring tools for all and arms for one
+in three, in their age's metal, warm clothes and some animals. Unless `--population` says otherwise,
+20, 40, 60 or 80 of them come. Houses, towns, roads, kings and debts are left to grow. If
+`--farming-tribes` doesn't say how many farm, all without herds do, and if it does, the rest are
+foragers of the Stone Age. It draws nothing at random, and from the Stone Age the world is as before.
+
+Two small worlds of 150 years for each (`--grid 6 --across 32 --capacity 75 --tribes 2 --tech-pace 2`, seeds 1 and 2):
+
+| from | people at first | after 50 years | after 150 | peoples by age at the end |
+|---|--:|--:|--:|---|
+| Neolithic | 40 | 237, 220 | 463, 677 | 12 Neolithic, 1 Stone Age |
+| Copper Age | 80 | 681, 253 | 1,299, 670 | 11 Copper Age, 1 Neolithic |
+| Bronze Age | 120 | 1,012, 545 | 2,306, 2,278 | 9 Bronze Age, 3 Iron Age (from year 83) |
+| Iron Age | 160 | 2,209, 1,953 | 4,559, 1,892 | 10 Iron Age, 2 Neolithic |
+
+A small people that splits off without a smith falls back an age or more until it learns again.
+
 Two measures track who wins. A founding tribe's **line** is the share of the
 living in tribes that descend from it. Its **ancestry** is its share of everyone's
 forebears: every sim carries the average of their parents' ancestry. The two come
@@ -6784,7 +6805,7 @@ places in a list are drawn as 64-bit numbers, because `usize` is 32 bits wide in
 browser. Clippy refuses the usual functions. Both sides show a fingerprint of the
 world to compare. The toolbar offers **Foragers**, **Half farming**, **All
 farming**, **Half herding**, **All herding** and **Farmers and herders** as founding
-tribes (`--farming-tribes` and `--pastoral-tribes`); all other settings are the usual ones. It starts on
+tribes (`--farming-tribes` and `--pastoral-tribes`), and the age they come from (`--start-age`); all other settings are the usual ones. It starts on
 Foragers, so World 7 still matches `--seed 7`.
 
 In Chromium it runs about 30% slower than on the command line.

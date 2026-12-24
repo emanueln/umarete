@@ -78,6 +78,11 @@ cargo run --release -- --tribes 1 --grid 8 --capacity 300 --years 500
 cargo run --release -- --farming-tribes 2
 cargo run --release -- --farming-tribes 4
 
+# Begin in a later age: neolithic, copper, bronze or iron. All farm, unless --farming-tribes
+# says how many do, and the rest are foragers of the Stone Age
+cargo run --release -- --start-age bronze
+cargo run --release -- --start-age iron --farming-tribes 2
+
 # Two founding tribes that farm and two that arrive with their herds
 cargo run --release -- --farming-tribes 2 --pastoral-tribes 2
 

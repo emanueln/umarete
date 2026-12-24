@@ -863,7 +863,7 @@ const SHARE_RATE: f64 = 0.1;
 const CHILD_LEARN: f64 = 0.15;
 /// Masters a people keeps of any learned craft, however little work there is for
 /// them: one and someone to follow them, so that it outlives a single death.
-const CASTE_LEAST: usize = 2;
+pub(crate) const CASTE_LEAST: usize = 2;
 /// Titled plots, and markets, that give one more person of letters enough to do,
 /// and the share of the grown-ups beyond which nobody more learns to write.
 const PLOTS_A_CLERK: usize = 50;

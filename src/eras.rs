@@ -39,7 +39,7 @@ use crate::urban;
 use crate::world::{ChronicleKind, Config, Tribe, World, people};
 
 /// An age, by what sets it apart.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, clap::ValueEnum)]
 pub enum Era {
     #[default]
     Stone,
@@ -87,6 +87,11 @@ impl Era {
             Era::Bronze => &[Tech::BronzeWeapon],
             Era::Iron => &[Tech::Ironworking],
         }
+    }
+
+    /// The one of those that a people coming from it can be told by.
+    pub(crate) fn mark(self) -> Tech {
+        self.marks().first().copied().unwrap_or(Tech::Cordage)
     }
 
     /// Years that a people usually spends in it, at the usual pace. Nobody is late for what comes after iron.
@@ -206,6 +211,20 @@ fn within_reach(world: &World, tribe: &Tribe) -> Knowledge {
 /// What the grown-ups of a people know between them.
 fn known(world: &World, tribe: &Tribe) -> Knowledge {
     tribe.members.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult()).fold(0, |k, s| k | s.knows)
+}
+
+/// What a people that comes from an age knows, where it settles: all of the ages before,
+/// what its own is known by, and whatever that builds on.
+pub(crate) fn brought(world: &World, tribe: &Tribe, era: Era) -> Knowledge {
+    let reach = within_reach(world, tribe);
+    let mut k = (Era::ALL.into_iter().filter(|&e| e < era).fold(0, |k, e| k | e.all()) | tech::with(era.marks())) & reach;
+    loop {
+        let more = Tech::ALL.into_iter().filter(|&t| tech::knows(k, t)).fold(k, |k, t| k | tech::with(t.requires()));
+        if more == k {
+            return k;
+        }
+        k = more;
+    }
 }
 
 /// Share they have of what an age had to offer them. What they have although it is out of

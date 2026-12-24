@@ -138,6 +138,9 @@ pub struct Config {
     pub farming_tribes: u32,
     /// How many arrive with herds instead (see `nomads::start_herding`). Needs nomads.
     pub pastoral_tribes: u32,
+    /// The age that those with fields or herds arrive from (see `arrivals`). From the Stone
+    /// Age they have only what those two say.
+    pub start_era: crate::eras::Era,
     /// Whether wild food shrinks with use (see `wild`).
     pub depletion: bool,
     /// Whether tribes camp on one parcel and walk from it (see `camp`).
@@ -580,6 +583,7 @@ impl Config {
             farming: true,
             farming_tribes: 0,
             pastoral_tribes: 0,
+            start_era: crate::eras::Era::Stone,
             depletion: false,
             camps: false,
             restraint: false,
@@ -730,6 +734,7 @@ impl Default for Config {
             farming: true,
             farming_tribes: 0,
             pastoral_tribes: 0,
+            start_era: crate::eras::Era::Stone,
             depletion: true,
             camps: true,
             restraint: true,
@@ -2391,6 +2396,14 @@ impl World {
             let sowing = if world.cfg.farming { world.cfg.farming_tribes as usize } else { 0 };
             for t in (sowing..world.tribes.len()).take(world.cfg.pastoral_tribes as usize) {
                 nomads::start_herding(&mut world, t);
+            }
+        }
+        if crate::arrivals::on(&world.cfg) {
+            for t in 0..world.tribes.len() {
+                let fields = world.cfg.farming && t < world.cfg.farming_tribes as usize;
+                if fields || world.tribes[t].nomads {
+                    crate::arrivals::arrive(&mut world, t);
+                }
             }
         }
         world

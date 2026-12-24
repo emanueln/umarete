@@ -6,6 +6,7 @@
 
 pub mod affairs;
 pub mod ancestors;
+pub mod arrivals;
 pub mod bandits;
 pub mod arms;
 pub mod avengers;

@@ -4,6 +4,7 @@ mod interrupt;
 mod progress;
 
 use clap::{Parser, ValueEnum};
+use umarete::eras::Era;
 use umarete::politics::{ElectionMethod, Policy};
 use rayon::prelude::*;
 use std::fs::File;
@@ -12,7 +13,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 use progress::Progress;
 use umarete::world::{self, Config, World};
-use umarete::{chronicle, report};
+use umarete::{arrivals, chronicle, report};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum ElectionArg {
@@ -41,9 +42,10 @@ struct Cli {
     /// different corners of the land (1 starts on the best parcel instead).
     #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u32).range(1..=world::MAX_FOUNDING_TRIBES as i64))]
     tribes: u32,
-    /// Number of founding sims in each founding tribe.
-    #[arg(long, default_value_t = 20)]
-    population: u32,
+    /// Number of founding sims in each founding tribe: 20, or more from the Copper
+    /// Age on (see --start-age).
+    #[arg(long)]
+    population: Option<u32>,
     /// Years to simulate.
     #[arg(long, default_value_t = 100)]
     years: u32,
@@ -82,6 +84,10 @@ struct Cli {
     /// Founding tribes that arrive with herds to live off, after those that farm.
     #[arg(long, value_name = "N", default_value_t = 0)]
     pastoral_tribes: u32,
+    /// The age that founding tribes with fields or herds arrive from, knowing all that
+    /// came before it. If --farming-tribes doesn't say how many farm, all without herds do.
+    #[arg(long, value_enum, value_name = "AGE", default_value = "stone")]
+    start_age: Era,
     /// Nobody tames animals or keeps herds.
     #[arg(long)]
     no_husbandry: bool,
@@ -471,7 +477,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         capacity: cli.capacity,
         grid: cli.grid.unwrap_or(if cli.no_terrain { 12 } else { 18 }),
         founding_tribes: cli.tribes,
-        starting_population: cli.population,
+        starting_population: cli.population.unwrap_or(arrivals::PEOPLE[cli.start_age as usize]),
         years: cli.years,
         election,
         forced_policy: cli.policy,
@@ -480,8 +486,9 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         mutation_rate: cli.mutation_rate,
         spoilage: cli.spoilage,
         farming: !cli.no_farming,
-        farming_tribes: if cli.no_farming { 0 } else { cli.farming_tribes.min(cli.tribes) },
+        farming_tribes: if cli.no_farming { 0 } else { arrivals::farmers(cli.start_age, cli.farming_tribes, cli.pastoral_tribes.min(cli.tribes), cli.tribes) },
         pastoral_tribes: cli.pastoral_tribes.min(cli.tribes),
+        start_era: cli.start_age,
         depletion: !cli.no_depletion,
         camps: !cli.no_camps,
         restraint: !cli.no_restraint,
@@ -726,6 +733,7 @@ mod tests {
         assert_eq!(tribes(&["--farming-tribes", "2"]), 2);
         assert_eq!(tribes(&["--farming-tribes", "4", "--tribes", "2"]), 2);
         assert_eq!(tribes(&["--farming-tribes", "4", "--no-farming"]), 0);
+        assert_eq!(tribes(&["--start-age", "bronze", "--pastoral-tribes", "1"]), 3);
     }
 
     #[test]

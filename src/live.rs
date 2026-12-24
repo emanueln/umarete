@@ -8,6 +8,8 @@
 //! (`chronicle::data`), and `--chronicle` writes that same page with a history in it
 //! and no world. `live.sh` builds the page.
 
+use crate::arrivals;
+use crate::eras::{ERAS, Era};
 use crate::levant;
 use crate::market;
 use crate::coin;
@@ -766,7 +768,7 @@ pub extern "C" fn live_start_with(low: u32, high: u32, farming: u32) {
 /// The same, with `herding` more of them arriving with herds, after those that farm.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_start_as(low: u32, high: u32, farming: u32, herding: u32) {
-    live_start_in(low, high, farming, herding, 1, 1.0, 0);
+    live_start_in(low, high, farming, herding, 1, 1.0, 0, 0);
 }
 
 /// The lands the page offers, small, usual and large, as `(parcels a side, km across, capacity,
@@ -775,14 +777,18 @@ const SIZES: [(usize, f32, f32, u32); 3] = [(12, 64.0, 300.0, 2), (18, 96.0, 675
 
 /// The same again, on a land of one of the `SIZES`, with things worked out `pace` times as soon
 /// and, if `apocalyptic` isn't 0, far worse disasters. `farming` and `herding` are how many
-/// of every four founding tribes arrive so.
+/// of every four founding tribes arrive so, and `age` the one they come from, where 0 is stone.
 #[unsafe(no_mangle)]
-pub extern "C" fn live_start_in(low: u32, high: u32, farming: u32, herding: u32, size: u32, pace: f64, apocalyptic: u32) {
+pub extern "C" fn live_start_in(low: u32, high: u32, farming: u32, herding: u32, size: u32, pace: f64, apocalyptic: u32, age: u32) {
     let seed = (high as u64) << 32 | low as u64;
     let (grid, across_km, capacity, founding_tribes) = SIZES[size.min(2) as usize];
     let of_four = |n: u32| n.min(4) * founding_tribes / 4;
     let tech_pace = if pace.is_finite() && pace > 0.0 { pace } else { 1.0 };
-    let cfg = Config { grid, across_km, capacity, founding_tribes, farming_tribes: of_four(farming), pastoral_tribes: of_four(herding), tech_pace, apocalyptic: apocalyptic != 0, ..Config::default() };
+    let start_era = Era::ALL[(age as usize).min(ERAS - 1)];
+    let pastoral_tribes = of_four(herding);
+    let farming_tribes = arrivals::farmers(start_era, of_four(farming), pastoral_tribes, founding_tribes);
+    let starting_population = arrivals::PEOPLE[start_era as usize];
+    let cfg = Config { grid, across_km, capacity, founding_tribes, starting_population, farming_tribes, pastoral_tribes, start_era, tech_pace, apocalyptic: apocalyptic != 0, ..Config::default() };
     WORLD.with(|w| *w.borrow_mut() = Some(World::new(cfg, seed)));
 }
 
@@ -1379,11 +1385,11 @@ mod tests {
         });
         live_start_as(7, 0, 2, 2);
         let as_ever = started();
-        live_start_in(7, 0, 2, 2, 1, 1.0, 0);
+        live_start_in(7, 0, 2, 2, 1, 1.0, 0, 0);
         assert_eq!(started(), as_ever);
         assert_eq!(as_ever.0, World::new(Config { farming_tribes: 2, pastoral_tribes: 2, ..Config::default() }, 7).fingerprint());
         for (size, parcels, peoples) in [(0, 144, 2), (2, 576, 4)] {
-            live_start_in(7, 0, 4, 0, size, 4.0, 1);
+            live_start_in(7, 0, 4, 0, size, 4.0, 1, 0);
             let (_, meters, len, tribes, farming, herding, pace, apocalyptic) = started();
             assert!((meters - as_ever.1).abs() < 1.0, "parcels of {meters} m");
             assert_eq!((len, tribes, farming, herding, pace, apocalyptic), (parcels, peoples, peoples as u32, 0, 4.0, true));
