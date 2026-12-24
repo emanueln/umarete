@@ -399,6 +399,10 @@ pub fn set_labour(world: &mut World) {
             labour *= crate::kidnap::HELD_LABOUR;
             sits_out = true;
         }
+        if crate::levies::out(world, id) {
+            labour *= crate::levies::left(world, id);
+            sits_out = true;
+        }
         labour *= 1.0 - crate::servants::time(world, id);
         let s = world.sim_mut(id);
         s.labour = labour;
@@ -556,6 +560,10 @@ pub fn aging_stage(world: &mut World) {
         if age == ages::ADULT && world.sim(id).bond.is_none() {
             crate::farm::set_up_house(world, id);
             crate::herds::set_up_house(world, id);
+        }
+        if crate::lifetimes::cradle(world, id) {
+            world.kill(id, DeathCause::Sickness);
+            continue;
         }
         let sim = world.sim(id);
         let risk = sim.old_age_risk() * crate::lifetimes::ageing(world, sim) * if sim.age >= ages::SENESCENCE { tech::healed(world, tech::healer_near(world, sim), tech::HERBAL_AGEING) } else { 1.0 } * homes::eases_age(sim) * crate::servants::eased(world, id);

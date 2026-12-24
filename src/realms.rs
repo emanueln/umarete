@@ -463,7 +463,7 @@ fn governor(world: &World, p: &Province, locals: &[SimId]) -> Option<SimId> {
     }
     let claim = |id: SimId| {
         let s = world.sim(id);
-        s.rank + s.t(Trait::Loyalty) / 100.0 + if world.tribe.state.governors.iter().any(|g| g.who == id) { 1.0 } else { 0.0 }
+        s.rank + s.t(Trait::Loyalty) / 100.0 + if world.tribe.state.governors.iter().any(|g| g.who == id) { 1.0 } else { 0.0 } + crate::gentry::fit(world, id)
     };
     locals.iter().copied().filter(|&id| free(id)).max_by(|&a, &b| claim(a).total_cmp(&claim(b)))
 }

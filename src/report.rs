@@ -2906,6 +2906,18 @@ fn print_crime(world: &World) {
         if crate::crowns::on(world) {
             println!("{}", crate::crowns::line(world));
         }
+        if crate::tenants::on(world) {
+            println!("{}", crate::tenants::line(world));
+        }
+        if world.cfg.unfree && world.cfg.bondage {
+            println!("Owned for debt: {} who could never have paid it off", s.owned_for_debt);
+        }
+        if crate::gentry::on(world) {
+            println!("Noble names: {} who ruled or governed came to be held for noble, and {} had nothing left to live like one", s.nobility.raised, s.nobility.poor);
+        }
+        if crate::levies::on(world) {
+            println!("{}", crate::levies::line(world));
+        }
     }
     if world.cfg.urbanisation {
         let u = &s.urban;

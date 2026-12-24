@@ -331,7 +331,17 @@ pub fn land_market(world: &mut World) {
             let wanted = sought(world, &heads, seller);
             worth::seen(world, camp, Local::Land, left as f32, wanted as f32);
         }
+        left = left.min(crate::tenants::free_plots(world, seller));
         while left > 0 && pressed(world, seller).is_some() {
+            if let Some((lord, field, most)) = match_lord(world, &heads, seller) {
+                let plots = left.min(most);
+                let piece = Field { plots, ..world.sim(seller).fields[field] };
+                if sell(world, seller, lord, field, plots) {
+                    crate::tenants::stays(world, seller, lord, piece);
+                    left -= plots;
+                    continue;
+                }
+            }
             let Some((buyer, field, most)) = match_buyer(world, &heads, seller) else { break };
             let plots = left.min(most);
             if !sell(world, seller, buyer, field, plots) {
@@ -340,6 +350,19 @@ pub fn land_market(world: &mut World) {
             left -= plots;
         }
     }
+}
+
+/// The richest of the great nearby who can pay for a plot of someone's without a wish to plough it.
+fn match_lord(world: &World, heads: &[SimId], seller: SimId) -> Option<(SimId, usize, u32)> {
+    if !crate::tenants::on(world) {
+        return None;
+    }
+    let price = plot(world, world.sim(seller).camp);
+    let (field, f) = world.sim(seller).fields.iter().enumerate().find(|(_, f)| f.titled && f.sown.is_none())?;
+    let riches = |id: SimId| world.sim(id).store + world.sim(id).grain + guilds::purse(world, id);
+    let lords = heads.iter().copied().filter(|&b| b != seller && world.sim(b).alive && crate::tenants::lordly(world, b) && !farm::same_household(world, seller, b) && camp::within_reach(world, seller, b));
+    let able = lords.map(|b| (b, affords(world, b, price))).filter(|x| x.1 > 0);
+    able.max_by(|a, b| riches(a.0).total_cmp(&riches(b.0)).then(b.0.cmp(&a.0))).map(|(b, n)| (b, field, n.min(f.plots)))
 }
 
 /// Food a household lacks or owes so badly that it would sell land.

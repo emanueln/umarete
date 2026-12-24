@@ -693,7 +693,7 @@ fn appoint(world: &mut World, chief: SimId, cell: usize, there: &[SimId]) {
         let s = world.sim(id);
         let kin = if social::close_kin(s, c) { 0.6 } else { 0.0 };
         let near = if there.contains(&id) { 0.5 } else { 0.0 };
-        kin + near + s.t(Trait::Loyalty) / 100.0 + 0.3 * s.t(Trait::Intelligence) / 100.0 + 0.3 * s.rank
+        kin + near + s.t(Trait::Loyalty) / 100.0 + 0.3 * s.t(Trait::Intelligence) / 100.0 + 0.3 * s.rank + crate::gentry::fit(world, id)
     };
     let mut pool: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| id != chief && free(world, id) && !taken(id) && world.sim(id).carrying.is_none()).collect();
     pool.retain(|&id| there.contains(&id) || world.sim(id).camp == c.camp && social::close_kin(world.sim(id), c));

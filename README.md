@@ -313,6 +313,21 @@ cargo run --release -- --no-great-houses
 # turn their ruler out
 cargo run --release -- --no-crowns
 
+# Farmers' wives have a child as often as they can until their middle forties, and few live past sixty
+cargo run --release -- --no-lifetimes
+
+# The married aren't held for debts, those who are soon work them off, and raiders bring home few captives
+cargo run --release -- --no-unfree
+
+# Everybody works land of their own: nobody pays a lord a share of the harvest
+cargo run --release -- --no-tenants
+
+# A noble name costs nothing to keep up, and commoners rule and govern as readily as nobles (it needs hierarchy)
+cargo run --release -- --no-gentry
+
+# Farmers go to war at any time of year, and nobody misses them at home
+cargo run --release -- --no-levies
+
 # No priests who come over the sea with the god of their land and stay to preach it (they need the world beyond the sea, belief and many gods)
 cargo run --release -- --no-foreign-priests
 

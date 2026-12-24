@@ -661,10 +661,11 @@ fn war_stage(world: &mut World, a: usize) {
     let (boats, home) = (tech::has_boats(world, a), muster_ground(world, a));
     let driven = nomads::driven(world, &world.tribes[a]);
     let (swarm, adrift) = (piracy::swarm(world, a), piracy::adrift(world, &world.tribes[a]));
+    let ready = crate::levies::season(world, a);
     let will: Vec<f64> = related
         .iter()
         .zip(&neighbours)
-        .map(|(&r, &b)| will_to_attack(world.tribes[a].mean_kin_preference, r) * belief::war_drive(world, a, b) * statecraft::war(world, a, b))
+        .map(|(&r, &b)| will_to_attack(world.tribes[a].mean_kin_preference, r) * belief::war_drive(world, a, b) * statecraft::war(world, a, b) * ready)
         .collect();
     let attacker_customs: Vec<Customs> = neighbours.iter().map(|&b| war_customs(world, a, b)).collect();
     let defender_customs: Vec<Customs> = neighbours.iter().map(|&b| war_customs(world, b, a)).collect();
@@ -995,6 +996,7 @@ fn warlord_stage(world: &mut World) {
         }
         let own_defence = defence(world, a);
         let own_band = self::band(world, a, own_defence);
+        let ready = crate::levies::season(world, a);
         let hunger = world.tribes[a].members.iter().map(|&m| world.sim(m).starvation.max(0.0)).sum::<f32>() / world.tribes[a].members.len() as f32;
         world.activate(a);
         let f = Factions::build(world);
@@ -1022,7 +1024,7 @@ fn warlord_stage(world: &mut World) {
             }
             let will = will_to_attack(world.tribes[a].mean_kin_preference, related) * tribute::peace(world, id, their_id) * letters::peace(world, id, their_id) * belief::war_drive(world, a, b) * statecraft::war(world, a, b);
             let chance = WARLORD_RATE * (0.5 + ambition / 100.0) * (0.5 + world.warbands[band].cohesion) * (odds / WARLORD_ODDS).min(2.0) * (0.3 + (-relation).max(0.0));
-            let chance = chance * crate::realms::prize(world, &world.tribes[a], b);
+            let chance = chance * crate::realms::prize(world, &world.tribes[a], b) * ready as f32;
             if choice.is_none() && world.warband_rng.gen_bool((chance as f64 * will).clamp(0.0, 1.0)) {
                 let their_ferocity = war_customs(world, b, a)[culture::FEROCITY];
                 let resisted = resolve(&customs, false);
@@ -1243,6 +1245,12 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
     mercenaries::served(world, &hired, won);
     mercenaries::served(world, &paid_to_defend, !won);
     let party = own;
+    let how = match attack {
+        Attack::Raid => crate::levies::March::Raid,
+        Attack::Land(_) => crate::levies::March::Land,
+        Attack::Conquest => crate::levies::March::Conquest,
+    };
+    crate::levies::marched(world, a, &party, how);
     tribute::served(world, my_id, &levied);
     tribute::served(world, their_id, &helpers);
     if def_fort >= 0.5 {
@@ -1431,13 +1439,14 @@ pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId]
     let (losers, winners) = if won { (defenders, attackers) } else { (attackers, defenders) };
     let (lose_f, win_f) = if won { (def_ferocity, att_ferocity) } else { (att_ferocity, def_ferocity) };
     let (loser_deaths, winner_deaths) = casualties(win_f, lose_f);
+    let mortal = crate::lifetimes::mortal(world);
     for &id in losers {
-        if world.rng.gen_bool(loser_deaths * warbands::cover(world, id, losers)) {
+        if world.rng.gen_bool(loser_deaths * mortal * warbands::cover(world, id, losers)) {
             world.kill_by(id, DeathCause::Raid, None, Some(fell.clone()));
         }
     }
     for &id in winners {
-        if world.rng.gen_bool(winner_deaths * warbands::cover(world, id, winners)) {
+        if world.rng.gen_bool(winner_deaths * mortal * warbands::cover(world, id, winners)) {
             world.kill_by(id, DeathCause::Raid, None, Some(context.to_string()));
         }
     }
@@ -1579,6 +1588,7 @@ pub(crate) fn plunder(world: &mut World, a: usize, b: usize, target: Option<usiz
     } else {
         usual
     };
+    let most = if world.cfg.bondage { crate::unfree::driven_home(world, a, raiders, most) } else { most };
     for _ in 0..most + (fast >= herds::RIDERS && raiders >= RAIDERS_PER_CAPTIVE) as usize {
         let first_women = world.rng.gen_bool(FEMALE_CAPTIVES);
         let captive = match (first_women, women.is_empty(), men.is_empty()) {

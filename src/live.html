@@ -368,7 +368,7 @@ function side(){if(!w)return;const people=w.tribes.reduce((s,t)=>s+t.people,0),s
 
 /* PEOPLE BY WORK AND STANDING: of the picked people, or of the whole land. Each people sends `[noble, commoner, bound, slave]`
    for every kind of work in turn, and for the children last (see `demography`). */
-const WORKS_OF=['Rulers','Governors','Priests','Scribes','Smiths','Fighters','In warbands','Merchants','Craftspeople','Innkeepers','Miners','House servants','Gangs and outcasts','Herders','Farmers','Foragers','Children'];
+const WORKS_OF=['Rulers','Governors','Priests','Scribes','Smiths','Fighters','In warbands','Merchants','Craftspeople','Innkeepers','Miners','House servants','Gangs and outcasts','Herders','Living off rents','Farmers','Foragers','Children'];
 const STANDINGS=[['Noble','var(--noble)'],['Commoner','var(--commoner)'],['Bound','var(--bound)'],['Slave','var(--slave)']];
 function workTold(t){if(past()){$('work-box').hidden=true;return}
  const of=t?[t]:w.tribes,rows=WORKS_OF.map((name,i)=>[name,STANDINGS.map((_,k)=>of.reduce((s,t)=>s+t.work[i][k],0))]),sum=r=>r.reduce((a,b)=>a+b,0),most=Math.max(1,...rows.map(r=>sum(r[1]))),all=rows.reduce((s,r)=>s+sum(r[1]),0);

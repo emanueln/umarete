@@ -10,11 +10,18 @@
 //! some ten years to go, not two. So there are fewer children to feed for everyone who can work, and
 //! more old people, who know a good deal.
 //!
-//! `--no-lifetimes` turns it off. It draws nothing of its own.
+//! **The first years** were the worst. Of every ten born two or three didn't see their first
+//! birthday, whatever their parents did, and as many again died before they were five. Who
+//! came through that mostly lived to have children of their own: wounds healed more often than they killed,
+//! and most quarrels that came to blows ended with somebody lying down for a while.
+//!
+//! `--no-lifetimes` turns it off. The small are drawn for on `World::lifetimes_rng`.
 
-use crate::sim::{Sim, ages};
+use crate::sim::{Sim, SimId, ages};
+use crate::tech;
 use crate::maths::Maths;
 use crate::world::World;
+use rand::Rng;
 
 /// How much sooner grain weans a child, and what is left of the chance that a
 /// month brings one.
@@ -25,6 +32,12 @@ const FEWER_FROM: f32 = 34.0 * 12.0;
 const LAST: f32 = 44.0 * 12.0;
 /// Years in which the danger of dying of old age goes up by e: 5 without this.
 const YEARS: f64 = 7.5;
+
+/// Monthly chance that a child dies of one of the many things that small children die of,
+/// before it is one year old and from then until it is five.
+const CRADLE: [f64; 2] = [0.016, 0.0035];
+/// What is left of the chance that a blow, a wound or a night out in the wild kills.
+const MORTAL: f64 = 0.35;
 
 pub(crate) fn on(world: &World) -> bool {
     world.cfg.lifetimes
@@ -38,6 +51,20 @@ pub(crate) fn porridge(world: &World, usual: f32) -> f32 {
 /// What is left of a woman's chance to conceive.
 pub(crate) fn readiness(world: &World, age: u32) -> f32 {
     if on(world) { TAKES * (1.0 - (age as f32 - FEWER_FROM) / (LAST - FEWER_FROM)).clamp(0.0, 1.0) } else { 1.0 }
+}
+
+pub(crate) fn mortal(world: &World) -> f64 {
+    if on(world) { MORTAL } else { 1.0 }
+}
+
+/// Whether a small child is lost this month. Someone near who knows herbs helps a little.
+pub(crate) fn cradle(world: &mut World, id: SimId) -> bool {
+    let s = world.sim(id);
+    if !on(world) || !s.is_born() || s.age >= ages::BIRTH + 60 {
+        return false;
+    }
+    let risk = CRADLE[(s.age >= ages::BIRTH + 12) as usize] * tech::healed(world, tech::healer_near(world, s), tech::HERBAL_CHILDBIRTH).max(0.75);
+    world.lifetimes_rng.gen_bool(risk)
 }
 
 /// What is left of the danger of dying of old age.
