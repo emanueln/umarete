@@ -25,6 +25,8 @@ use rand::Rng;
 const ADULTS_EACH: usize = 90;
 /// Yearly chance that someone of a younger branch is no longer thought noble.
 const SINKS: f64 = 0.2;
+/// Members up to which a house keeps count of all its cousins: it may need an heir.
+const FEW: usize = 16;
 /// How far people come to hold with rank where everybody eats from some patron's
 /// hand and a chief has all there is to rule with, and how much of the way to it in a month.
 const BOWING: [f32; 2] = [0.3, 0.6];
@@ -40,6 +42,8 @@ const KIN: f32 = 0.3;
 const SLIGHTED: f32 = 0.6;
 const ONCE_RULED: f32 = 0.08;
 const REMEMBERED: f32 = 0.9;
+/// How much each land to be minded from afar speaks for having a king.
+const ONE_HAND: f32 = 0.06;
 /// What a slight adds to the will to go one's own way.
 const STUNG: f64 = 0.4;
 
@@ -99,7 +103,7 @@ pub(crate) fn branches(world: &mut World, h: usize) {
     grudge(world, h);
     let near = near(world, h);
     for m in world.noble_houses[h].members.clone() {
-        if !near.contains(&m) && world.nobility_rng.gen_bool(SINKS) {
+        if world.noble_houses[h].members.len() > FEW && !near.contains(&m) && world.nobility_rng.gen_bool(SINKS) {
             nobility::leave(world, h, m);
             world.stats.nobility.sunk += 1;
         }
@@ -174,6 +178,24 @@ pub(crate) fn heir(world: &mut World, chief: SimId, cell: usize) -> Option<SimId
     world.stats.nobility.refused += 1;
     world.chronicle(ChronicleKind::Leadership, 2, tribe, format!("{} would not let {} have the land that the house of {name} had held among the {}", person(chief), person(who), people(tribe)));
     None
+}
+
+/// Someone has followed the last governor of a province. If it was within the house that is the way of it.
+pub(crate) fn followed(world: &mut World, last: SimId, who: SimId) {
+    let of = world.sim(who).noble_house;
+    if on(world) && of.is_some() && world.sim(last).noble_house == of && world.noble_houses[of.unwrap() as usize].lands.contains(&world.sim(who).camp) {
+        world.stats.nobility.inherited += 1;
+    }
+}
+
+/// What speaks for one ruler over many lands, and the houses with enough behind them
+/// to have a say of their own.
+pub(crate) fn one_hand(world: &World) -> f32 {
+    if on(world) { ONE_HAND * (world.tribe.realm.provinces.len() + world.tribe.state.governors.len()).min(4) as f32 } else { 0.0 }
+}
+
+pub(crate) fn has_a_say(world: &World, h: &nobility::NobleHouse) -> bool {
+    !on(world) || !h.lands.is_empty() || h.members.len() >= FEW / 2
 }
 
 /// How much someone of the last governor's house is looked to for the next in a province.
@@ -268,12 +290,16 @@ mod tests {
         let (mut w, m) = world();
         let h = line_of(&mut w, &m[1..6]);
         assert_eq!(w.noble_houses[h].members.len(), 5);
+        for &id in &m[20..20 + FEW] {
+            w.sim_mut(id).noble_house = Some(h as u32);
+            w.noble_houses[h].members.push(id);
+        }
         for _ in 0..1200 {
             w.month += 1;
             branches(&mut w, h);
         }
-        assert_eq!(w.noble_houses[h].members, m[1..4], "the head, a child and a grandchild");
-        assert!(w.sim(m[4]).noble_house.is_none() && w.stats.nobility.sunk == 2);
+        assert!(w.noble_houses[h].members.starts_with(&m[1..4]), "the head, a child and a grandchild");
+        assert_eq!((w.noble_houses[h].members.len(), w.stats.nobility.sunk), (FEW, 5), "a house keeps some cousins");
     }
 
     #[test]

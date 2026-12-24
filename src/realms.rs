@@ -515,6 +515,9 @@ fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
     p.governor = governor(world, p, &locals);
     if last != p.governor {
         p.since = world.month;
+        if let (Some(last), Some(who)) = (last, p.governor) {
+            crate::peerage::followed(world, last, who);
+        }
     }
     let Some(g) = p.governor else { return false };
     let chief = world.tribe.chief;
