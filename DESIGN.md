@@ -6303,7 +6303,9 @@ lack anything but `side`, `owner` and `tribes`, which is how the chronicle uses 
   held it), `founded` and `merged` (months), `from` (what it broke with), `now` (what it was merged into, in the end), `also` (`[[id, tribe], ...]`, the
   faiths that went into it and who knows it by that name), `jealous`, `taboo`, `known` (for rain, health, births and wars, in parts of one) and `first_of`
   (how many hold it first). In the chronicle's data the same `faiths` come at the end, and each of `lives` ends with that person's gods in
-  the same shape as a people's. The page doesn't draw any of it yet. Names show with politics, faiths or tongues.
+  the same shape as a people's. The page stripes the faiths wash with a second god's colour where its share is a quarter or more, gives each god a colour as
+  it is founded and keeps it, lists a picked people's gods with their shares, marks and history, keys every god shown by how many peoples hold it first, and
+  names the gods of anyone who had several. Names show with politics, faiths or tongues.
 - **Names** go on ribbons on the largest piece of a people's land that is in view, off
   its houses where that can be, and never over each other: one that fits nowhere is left
   out until the map is seen from closer by, the one picked out last of all.
