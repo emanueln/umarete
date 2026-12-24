@@ -1812,7 +1812,8 @@ tribes only raid, take land and conquer.
 
 A world starts with one to four founding tribes (`--tribes`, four by default) of
 20 young adults each (`--population`). Each has its own language family and its
-own random customs; their genes are random draws from the same pool, so tribes
+own random customs (pulled gently one way by their tongue; see The eastern
+Mediterranean); their genes are random draws from the same pool, so tribes
 differ a little by chance. On a terrain map they start on good ground far apart
 (see Terrain, hex map and rivers). With `--no-terrain` they start in the corners
 (two in opposite ones), each on the best parcel there, and on its default 12×12
@@ -2480,7 +2481,9 @@ same worlds as before there were ages.
 ## Names
 
 Every tribe speaks its own small generated language, drawn from one of nine
-families modelled loosely on the sound of Eurasian language groups: Norse,
+families. By default they are the tongues of the eastern Mediterranean long ago
+(see The eastern Mediterranean). With `--no-levant` they are modelled loosely on
+the sound of Eurasian language groups: Norse,
 Slavic, Celtic, Finnic, Turkic, Iranian, Kartvelian, Basque and Greek. Each
 family has its own consonants, vowels, syllable endings, and endings for men's,
 women's and tribe names (Norse *-ulf*, *-hild*, *-ings*; Turkic *-temur*,
@@ -2492,6 +2495,46 @@ people carry a language into another family (see Tongues). With `--no-tongues`,
 about one daughter band in 12 (8%) instead shifts to a neighbouring family
 (Norse to Finnic, Slavic to Turkic...), keeping some of its old sounds. The
 report shows each tribe's family.
+
+## The eastern Mediterranean
+
+The island is something like Cyprus long ago (`levant.rs`, on by default). All
+that is said here of peoples, gods and ways is a loose sketch.
+
+**Tongues.** The nine families are Eteocypriot (the island's own), Luwian,
+Hurrian, Canaanite, Amorite, Egyptian, Minoan, Mycenaean and Hattic, each with
+sounds and name endings after what was written down of it (Luwian *-ziti*,
+*-muwa*; Canaanite *-baal*, *-milkat*, tribes in *-im*; Egyptian *-hotep*,
+*-mose*; Mycenaean *-eus*, *-andra*). They drift, shift and are taken up as
+before.
+
+**Lands beyond the sea.** The three realms are drawn from Kemet, Hatti, Keftiu,
+Kaptara, Ahhiyawa, Ugarit, Gubla, Sidon, Mari, Yamhad, Qatna, Arzawa, Lukka,
+Tarhuntassa, Mitanni, Kizzuwatna and Alalakh, each speaking its own tongue, no
+two the same, and none spoken on the island at the start if that can be had.
+Nobody over the sea speaks Eteocypriot.
+
+**Ways.** Each tongue leans to two or three customs where something is known of
+its speakers (Egyptians to honouring the dead, rank and taboo; Minoans to shared
+work, cautious war and rich food...). A custom drawn at *v* becomes
+*v* ± 0.6 *v*(1 − *v*): the mean over many peoples moves by 0.1, and every
+value from 0 to 1 can still come out.
+
+**Cults.** A faith is one of three or four old cults of its people's tongue (the
+Great Goddess, the Horned God and the Ingot God; Baal, Astarte, Reshef and
+Kothar; Teshub, Shaushka and Kumarbi; Osiris, Hathor and Ptah...). No god is
+taken up twice while another of that tongue is free. When a founding people
+takes one up, what it teaches counts for half beside their own customs on the two
+things it has a view of, and three times in four it forbids what the cult is apt
+to, so two peoples of one cult still differ. A faith that breaks away keeps the
+god half the time ("the reformed cult of Baal") or takes another, and is
+otherwise what the quarrel made of it. Where two would be called alike, the
+people's name tells them apart. Raiders who settle bring the cult of their land.
+Faiths spread, split and are enforced as before (see Belief).
+
+Cults and leanings draw from `World::levant_rng` or not at all. `--no-levant`
+gives the peoples of no particular place, the same worlds as before to the last
+bit.
 
 ## Tongues
 

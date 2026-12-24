@@ -32,6 +32,9 @@ The land is a hex map about the size of Cyprus, with plains, forest, hills,
 mountains, desert and sea, rivers along the hex edges and an island or two across
 a strait. People invent boats to cross it, then sails and ships, build bridges over the
 rivers and water mills beside them. Later come written law, clerks, paved roads and aqueducts, and in towns baths, arenas, forums and great temples.
+The island is something like Cyprus long ago: its peoples speak tongues after those of the Bronze
+Age eastern Mediterranean, take up the old cults of their gods, and trade with and fear lands like
+Ugarit, Kemet and Keftiu.
 Run it many times and watch which individual and cultural traits win out.
 
 See [DESIGN.md](DESIGN.md) for how the simulation works.
@@ -278,6 +281,9 @@ cargo run --release -- --no-offmap
 
 # Nobody has baths, arenas, forums or great temples built for their town: no games and no pilgrims
 cargo run --release -- --no-public-works
+
+# Peoples of no particular place, instead of the tongues, names, gods, ways and lands of the eastern Mediterranean long ago
+cargo run --release -- --no-levant
 
 # No foreign warbands in the pay of chiefs
 cargo run --release -- --no-companies

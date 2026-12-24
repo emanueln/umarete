@@ -43,6 +43,7 @@ use crate::guilds;
 use crate::herds;
 use crate::intertribal;
 use crate::land::NO_OWNER;
+use crate::levant::{self, Cult};
 use crate::luxury::{self, Luxury};
 use crate::market;
 use crate::marriage;
@@ -283,6 +284,8 @@ pub struct Realm {
     pub name: String,
     language: Language,
     customs: Customs,
+    /// The cult of its people, where the island has the old cults (see `levant`).
+    cult: Option<&'static Cult>,
     /// How near it is to war or ruin, and how glad its merchants are of the island, 0 to 1.
     pub turmoil: f32,
     pub drawn: f32,
@@ -449,21 +452,30 @@ pub(crate) fn month(world: &mut World) {
     returns(world);
 }
 
-/// There are lands beyond the sea, each with a tongue of its own.
+/// There are lands beyond the sea, each with a tongue of its own. In the eastern Mediterranean
+/// they are lands of that age, by the names they had then (see `levant`).
 fn dawn(world: &mut World) {
     world.offmap.shore = shore(world);
     let mut taken: Vec<usize> = world.tribes.iter().map(|t| t.language.family).collect();
+    let levant = world.cfg.levant;
+    // The island's own tongue is spoken nowhere else.
+    let spoken: Vec<usize> = (0..FAMILY_COUNT).filter(|&f| !levant || levant::LANDS.iter().any(|l| l.1 == f)).collect();
     for _ in 0..REALMS {
-        let mut free: Vec<usize> = (0..FAMILY_COUNT).filter(|f| !taken.contains(f)).collect();
+        let mut free: Vec<usize> = spoken.iter().copied().filter(|f| !taken.contains(f)).collect();
         if free.is_empty() {
-            free = (0..FAMILY_COUNT).collect();
+            // Then at least no two of them alike.
+            free = spoken.iter().copied().filter(|&f| world.offmap.realms.iter().all(|r| r.language.family != f)).collect();
         }
         let family = free[pick(&mut world.offmap_rng, free.len())];
         taken.push(family);
-        let language = Language::of_family(family, &mut world.offmap_rng);
-        let name = language.tribe_name(&mut world.offmap_rng);
-        let customs = std::array::from_fn(|_| world.offmap_rng.gen_range(0.0..=1.0));
-        world.offmap.realms.push(Realm { name, language, customs, turmoil: 0.0, drawn: 0.0, ports: BTreeMap::new(), called: None, missed: false });
+        let language = Language::of_family(levant, family, &mut world.offmap_rng);
+        let name = if levant { levant::land(world, family).to_string() } else { language.tribe_name(&mut world.offmap_rng) };
+        let mut customs = std::array::from_fn(|_| world.offmap_rng.gen_range(0.0..=1.0));
+        if levant {
+            levant::lean(&mut customs, family);
+        }
+        let cult = levant.then(|| levant::cult_over_there(world, family));
+        world.offmap.realms.push(Realm { name, language, customs, cult, turmoil: 0.0, drawn: 0.0, ports: BTreeMap::new(), called: None, missed: false });
     }
     let years = world.offmap_rng.gen_range(FOUND.0..=FOUND.1);
     world.offmap.found = world.month + 12 * years;
@@ -553,7 +565,7 @@ fn omens(world: &mut World) {
         let short = if world.stats.offmap.tin > 0.0 { ". Tin was hardly to be had" } else { "" };
         let someone = world.landed().next().map(|t| t.id);
         if let Some(tribe) = someone {
-            world.chronicle(ChronicleKind::Discovery, 2, tribe, format!("{why}, and the ships of the {name} stayed away{short}"));
+            world.chronicle(ChronicleKind::Discovery, 2, tribe, format!("{why}, and the ships of {} stayed away{short}", levant::the(world, &name)));
         }
     } else if missed && turmoil < CUT_OFF / 2.0 {
         world.offmap.realms[TIN_REALM].missed = false;
@@ -601,7 +613,7 @@ fn merchants(world: &mut World, r: usize) {
         world.offmap.corsairs = (world.offmap.corsairs + GATHER).min(1.0);
         if tally_told(world) {
             let what = if hold.tin > 0.0 { "tin" } else { "fine things" };
-            let text = format!("A ship of the {name} was on its way to the {} with {what} when corsairs took it on the open sea", people(world.tribes[t].id));
+            let text = format!("A ship of {} was on its way to the {} with {what} when corsairs took it on the open sea", levant::the(world, &name), people(world.tribes[t].id));
             world.chronicle(ChronicleKind::War, 1, world.tribes[t].id, text);
         }
         return;
@@ -611,7 +623,7 @@ fn merchants(world: &mut World, r: usize) {
     let mut next = Some((cell, t));
     while let Some((cell, t)) = next {
         let first = world.stats.offmap.stops == 0;
-        let (took, worth) = call(world, t, cell, &mut hold, &format!("the {name}"), first);
+        let (took, worth) = call(world, t, cell, &mut hold, &levant::the(world, &name), first);
         (made, sold) = (made + worth, sold + took);
         let liked = world.offmap.realms[r].ports.entry(cell).or_insert(NO_WORD);
         *liked += WORD * ((worth / GOOD_VOYAGE).min(1.0) - *liked);
@@ -875,7 +887,7 @@ fn venture(world: &mut World, house: u32, t: usize, ship: usize, r: usize) {
     let sea = world.land.neighbours(home).into_iter().find(|&x| world.land.is_sea(x)).unwrap_or(home);
     if ships::voyage(world, ship, &[sea; OPEN_SEA], &crew, stake).is_some() {
         world.stats.offmap.wrecked += 1;
-        let text = format!("The ship that the house of {} sent beyond the sea to the {name} never came back", person(master));
+        let text = format!("The ship that the house of {} sent beyond the sea to {} never came back", person(master), levant::the(world, &name));
         world.chronicle(ChronicleKind::Tribe, 2, id, text);
         return;
     }
@@ -883,7 +895,7 @@ fn venture(world: &mut World, house: u32, t: usize, ship: usize, r: usize) {
         world.stats.offmap.robbed += 1;
         world.stats.offmap.plunder += stake as f64;
         fight_at_sea(world, &crew, true);
-        let text = format!("Corsairs on the open sea took all that the house of {} was sending to the {name}", person(master));
+        let text = format!("Corsairs on the open sea took all that the house of {} was sending to {}", person(master), levant::the(world, &name));
         world.chronicle(ChronicleKind::War, 1, id, text);
         return;
     }
@@ -907,7 +919,7 @@ fn venture(world: &mut World, house: u32, t: usize, ship: usize, r: usize) {
     let realm = &mut world.offmap.realms[r];
     realm.drawn += WORD * (1.0 - realm.drawn);
     let tail = if first { ", the first of the island to go there and back" } else { "" };
-    let text = format!("A ship of the house of {} came home from the {name} beyond the sea{tail}", person(master));
+    let text = format!("A ship of the house of {} came home from {} beyond the sea{tail}", person(master), levant::the(world, &name));
     world.chronicle(ChronicleKind::Discovery, if first { 3 } else { 1 }, id, text);
 }
 
@@ -1014,6 +1026,8 @@ struct Folk {
     language: Language,
     customs: Customs,
     faith: Option<u32>,
+    /// The cult they bring with them, where nobody on the island had it first (see `levant`).
+    cult: Option<&'static Cult>,
     ancestry: [f32; MAX_FOUNDING_TRIBES],
     genomes: Vec<Genome>,
     knows: Knowledge,
@@ -1199,14 +1213,15 @@ fn raiders(world: &mut World) {
         let weights: Vec<f32> = world.offmap.realms.iter().map(|r| 0.1 + r.turmoil).collect();
         let Some(r) = drawn(world, &weights) else { return };
         let realm = &world.offmap.realms[r];
-        let (turmoil, mut customs) = (realm.turmoil, realm.customs);
+        let (turmoil, mut customs, cult) = (realm.turmoil, realm.customs, realm.cult);
         // It isn't the gentlest who go raiding.
         customs[culture::FEROCITY] = 0.5 + 0.5 * customs[culture::FEROCITY];
         let folk = Folk {
-            called: format!("the {}", realm.name),
+            called: levant::the(world, &realm.name),
             language: realm.language.drift_with(0.0, &mut world.offmap_rng),
             customs,
             faith: None,
+            cult,
             ancestry: [0.0; MAX_FOUNDING_TRIBES],
             genomes: Vec::new(),
             knows: 0,
@@ -1408,7 +1423,11 @@ fn settle(world: &mut World, a: usize, b: Option<usize>, cell: usize, folk: &Fol
         let old = folk.faith.filter(|&f| f != belief::NO_FAITH);
         let faith = match old.filter(|_| world.offmap_rng.gen_bool(0.5)) {
             Some(f) => f,
-            None => belief::found(world, id, customs, old),
+            None => {
+                let new = belief::found(world, id, customs, old);
+                levant::take_cult(world, new, folk.language.family, &customs, folk.cult);
+                new
+            }
         };
         world.tribes[a].faith = faith;
         for m in world.tribes[a].members.clone() {
@@ -1584,6 +1603,7 @@ fn come_back(world: &mut World, v: &Voyagers) {
         language: v.language.drift_with(0.0, &mut world.offmap_rng),
         customs,
         faith: Some(v.faith),
+        cult: None,
         ancestry: v.ancestry,
         genomes: v.genomes.clone(),
         knows: v.knows,
@@ -1718,7 +1738,9 @@ pub(crate) fn shown(world: &World) -> String {
         let mut wares: Vec<&str> = if r == TIN_REALM { vec!["tin"] } else { Vec::new() };
         wares.extend(WARES[r].iter().map(|k| k.name()));
         let called = realm.called.map_or("null".to_string(), |m| m.to_string());
-        format!("[\"{}\",\"{}\",{:.0},{called}]", realm.name, wares.join(", "), 100.0 * realm.turmoil)
+        // The page puts no "the" before the name of a land of that age.
+        let bare = if world.cfg.levant { ",1" } else { "" };
+        format!("[\"{}\",\"{}\",{:.0},{called}{bare}]", realm.name, wares.join(", "), 100.0 * realm.turmoil)
     }).collect();
     let seen: Vec<String> = world.offmap.landfalls.iter().map(|&(_, c, kind)| format!("[{c},{}]", kind as u8)).collect();
     format!(",\"beyond\":[{}],\"landfalls\":[{}]", realms.join(","), seen.join(","))
@@ -1758,7 +1780,7 @@ mod tests {
 
     fn sea_peoples(w: &mut World) -> Folk {
         let language = w.offmap.realms[0].language.clone();
-        Folk { called: "strangers".into(), language, customs: [0.8; culture::COUNT], faith: None, ancestry: [0.0; MAX_FOUNDING_TRIBES], genomes: Vec::new(), knows: 0, parent: None }
+        Folk { called: "strangers".into(), language, customs: [0.8; culture::COUNT], faith: None, cult: None, ancestry: [0.0; MAX_FOUNDING_TRIBES], genomes: Vec::new(), knows: 0, parent: None }
     }
 
     /// Everyone is where they should be: in one tribe if they live, and tribes hold what the land says they do.
@@ -1770,6 +1792,25 @@ mod tests {
         }
         assert!(w.sims.iter().all(|s| !s.alive || seen.contains(&s.id)), "someone alive is nowhere");
         assert!((0..w.land.len()).all(|c| w.land.owner[c] == NO_OWNER || w.tribe_index(w.land.owner[c]).is_some_and(|t| w.tribes[t].cells.contains(&c))));
+    }
+
+    #[test]
+    fn the_lands_of_that_age_are_distinct_and_speak_their_own_tongues() {
+        for seed in 0..40 {
+            let mut w = World::new(Config { grid: 6, founding_tribes: 4, ..Config::default() }, seed);
+            dawn(&mut w);
+            let island: Vec<usize> = w.tribes.iter().map(|t| t.language.family).collect();
+            let mut tongues: Vec<usize> = w.offmap.realms.iter().map(|r| r.language.family).collect();
+            for realm in &w.offmap.realms {
+                assert!(levant::LANDS.contains(&(realm.name.as_str(), realm.language.family)), "{}", realm.name);
+                assert!(!island.contains(&realm.language.family), "a tongue not yet heard on the island");
+                assert!(levant::CULTS[realm.language.family].iter().any(|c| Some(c) == realm.cult));
+                assert_eq!(levant::the(&w, &realm.name), realm.name);
+            }
+            tongues.sort_unstable();
+            tongues.dedup();
+            assert_eq!(tongues.len(), REALMS);
+        }
     }
 
     #[test]

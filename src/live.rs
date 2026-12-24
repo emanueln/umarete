@@ -8,6 +8,7 @@
 //! (`chronicle::data`), and `--chronicle` writes that same page with a history in it
 //! and no world. `live.sh` builds the page.
 
+use crate::levant;
 use crate::market;
 use crate::coin;
 use crate::pricefix;
@@ -191,11 +192,13 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let (scrolls, sworn) = letters::shown(world, t);
     let nobles = shown_houses(world).filter(|h| h.tribe == t.id).count();
     // What the tribe speaks, and who in it speaks otherwise.
-    let tongue = if world.cfg.tongues { names::family_name_of(t.language.family) } else { "" };
+    let tongue = if world.cfg.tongues { names::family_name_of(world.cfg.levant, t.language.family) } else { "" };
     let tongues = minority_tongues(world, t.language.family, &people);
+    // And what its cult is called, where the island has the old cults.
+    let cult = faith.and_then(|f| levant::cult_name(world, f)).map_or_else(String::new, |c| format!("\"cult\":{},", text(&c)));
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines}{staff},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"faith\":{},\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"scrolls\":{},\"peace\":{},\"counted\":{},\"war\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1}{}{},{}\"resources\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines}{staff},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"faith\":{},{cult}\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"scrolls\":{},\"peace\":{},\"counted\":{},\"war\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1}{}{},{}\"resources\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -439,7 +442,7 @@ fn minority_tongues(world: &World, own: usize, people: &[&Sim]) -> String {
     // Even a single speaker in a large tribe is not nobody.
     list(others, |(f, n)| {
         let share = (100.0 * n as f32 / people.len() as f32).round().max(1.0);
-        format!("[{},{share:.0}]", text(names::family_name_of(f)))
+        format!("[{},{share:.0}]", text(names::family_name_of(world.cfg.levant, f)))
     })
 }
 
@@ -1260,10 +1263,10 @@ mod tests {
                 let share = |n: usize| (100.0 * n as f32 / ids.len() as f32).round().max(1.0);
                 format!(
                     "\"tongue\":{},\"tongues\":[[{},{:.0}],[{},{:.0}]],",
-                    text(names::family_name_of(own)),
-                    text(names::family_name_of(second)),
+                    text(names::family_name_of(w.cfg.levant, own)),
+                    text(names::family_name_of(w.cfg.levant, second)),
                     share(3),
-                    text(names::family_name_of(first)),
+                    text(names::family_name_of(w.cfg.levant, first)),
                     share(1),
                 )
             } else {

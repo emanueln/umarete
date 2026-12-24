@@ -223,7 +223,7 @@ pub fn tell_revival(world: &mut World, tribe: u32, speaks: usize, from: u32, spo
     if !world.cfg.tongues || speaks == spoken {
         return;
     }
-    let text = format!("The {} speak {}, the tongue of their forebears, and no longer that of the {}", people(tribe), names::family_name_of(speaks), people(from));
+    let text = format!("The {} speak {}, the tongue of their forebears, and no longer that of the {}", people(tribe), names::family_name_of(world.cfg.levant, speaks), people(from));
     world.chronicle(ChronicleKind::Tribe, 2, tribe, text);
 }
 
@@ -546,7 +546,7 @@ fn rise(world: &mut World, captain: SimId, chief: SimId, going: &[SimId]) -> boo
     let what = if tongue == world.tribe.language.family {
         format!("a rising against the foreign chief of the {}", people(parent))
     } else {
-        let family = names::family_name_of(tongue);
+        let family = names::family_name_of(world.cfg.levant, tongue);
         format!("{} {family} uprising against the {}", if family.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" }, people(parent))
     };
     let mark = world.chronicle.len();
@@ -664,6 +664,7 @@ mod tests {
             skills: false,
             ancestors: false,
             breakups: false,
+            levant: false,
             joining: false,
             outcasts: false,
             crews: false,
@@ -693,7 +694,7 @@ mod tests {
     }
 
     fn alike(w: &mut World, t: usize, family: usize) {
-        w.tribes[t].language = Language::of_family(family, &mut ChaCha8Rng::seed_from_u64(family as u64));
+        w.tribes[t].language = Language::of_family(false, family, &mut ChaCha8Rng::seed_from_u64(family as u64));
         w.tribes[t].faith = 1;
         for id in w.tribes[t].members.clone() {
             let s = w.sim_mut(id);
@@ -930,7 +931,7 @@ mod tests {
     #[test]
     fn between_turns_a_dialect_is_not_the_placeholders() {
         let mut w = World::new(bare(1, 4), 1);
-        let norse = Language::of_family(0, &mut ChaCha8Rng::seed_from_u64(9));
+        let norse = Language::of_family(false, 0, &mut ChaCha8Rng::seed_from_u64(9));
         remember(&mut w, &norse);
         assert_eq!(format!("{:?}", w.dialect(0)), format!("{norse:?}"));
     }
@@ -939,7 +940,7 @@ mod tests {
     fn speech_never_jumps_to_another_family_by_itself() {
         let mut rng = ChaCha8Rng::seed_from_u64(1);
         for family in 0..FAMILY_COUNT {
-            let mut lang = Language::of_family(family, &mut rng);
+            let mut lang = Language::of_family(false, family, &mut rng);
             for _ in 0..500 {
                 lang = lang.drift_with(0.0, &mut rng);
                 assert_eq!(lang.family, family);
@@ -1260,7 +1261,7 @@ mod tests {
         assert!(!w.is_extinct());
         // Whatever is spoken now came with the founders.
         let brought: Vec<&str> = w.founders.iter().map(|f| f.family).collect();
-        assert!(w.population().all(|s| brought.contains(&names::family_name_of(s.tongue as usize))));
+        assert!(w.population().all(|s| brought.contains(&names::family_name_of(w.cfg.levant, s.tongue as usize))));
         assert!(w.tribes.iter().all(|t| brought.contains(&t.language.family_name())));
         assert_eq!(run().fingerprint(), w.fingerprint());
     }

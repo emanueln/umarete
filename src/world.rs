@@ -1,5 +1,6 @@
 //! The world: a grid of land parcels held by tribes, stepped month by month.
 
+use crate::levant;
 use crate::market;
 use crate::density;
 use crate::reputation;
@@ -98,6 +99,7 @@ const SERVANTS_STREAM: u64 = 0x5eed_5e7f;
 const VENTURES_STREAM: u64 = 0x5eed_4e47;
 const OFFMAP_STREAM: u64 = 0x5eed_0ff5;
 const PUBLIC_WORKS_STREAM: u64 = 0x5eed_ba75;
+const LEVANT_STREAM: u64 = 0x5eed_c7b5;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -1925,6 +1927,8 @@ pub struct World {
     pub offmap: offmap::State,
     /// What the great had built for everybody.
     pub public_works_rng: ChaCha8Rng,
+    /// Which cults the peoples of the eastern Mediterranean take up (see `levant`).
+    pub levant_rng: ChaCha8Rng,
     pub public_works: publicworks::State,
     pub strains: Vec<disease::Strain>,
     pub outbreaks: Vec<disease::Outbreak>,
@@ -2142,6 +2146,7 @@ impl World {
             offmap_rng: ChaCha8Rng::seed_from_u64(seed ^ OFFMAP_STREAM),
             offmap: Default::default(),
             public_works_rng: ChaCha8Rng::seed_from_u64(seed ^ PUBLIC_WORKS_STREAM),
+            levant_rng: ChaCha8Rng::seed_from_u64(seed ^ LEVANT_STREAM),
             public_works: Default::default(),
             strains: Vec::new(),
             outbreaks: Vec::new(),
@@ -2259,7 +2264,7 @@ impl World {
     fn found_tribe(&mut self, id: u32, others: &[Tribe]) -> Tribe {
         let mut tribe = Tribe::new(id, self.cfg.election);
         let taken: Vec<usize> = others.iter().map(|t| t.language.family).collect();
-        tribe.language = Language::random_other(&taken, &mut self.rng);
+        tribe.language = Language::random_other(self.cfg.levant, &taken, &mut self.rng);
         for v in &mut tribe.customs[..culture::RESTRAINT] {
             *v = self.rng.gen_range(0.0..=1.0);
         }
@@ -2283,7 +2288,13 @@ impl World {
             for k in [culture::TABOO, culture::FAITH] {
                 tribe.customs[k] = self.belief_rng.gen_range(0.0..=1.0);
             }
+        }
+        if self.cfg.levant {
+            levant::lean(&mut tribe.customs, tribe.language.family);
+        }
+        if self.cfg.belief {
             tribe.faith = belief::found(self, id, tribe.customs, None);
+            levant::take_cult(self, tribe.faith, tribe.language.family, &tribe.customs, None);
         }
         tribe.name = self.name_tribe(&tribe.language);
         tongue::remember(self, &tribe.language);
@@ -2448,7 +2459,7 @@ impl World {
             return self.tribe.language.clone();
         }
         if self.dialects[family].is_none() {
-            self.dialects[family] = Some(Language::of_family(family, &mut self.tongue_rng));
+            self.dialects[family] = Some(Language::of_family(self.cfg.levant, family, &mut self.tongue_rng));
         }
         self.dialects[family].clone().expect("just made")
     }

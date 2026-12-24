@@ -1,7 +1,11 @@
 //! Generated names. Every tribe speaks its own small language, drawn from one
 //! of a handful of families modelled loosely on the sound of Eurasian language
 //! groups (Norse, Slavic, Celtic, Finnic, Turkic, Iranian, Kartvelian, Basque,
-//! Greek). A language takes part of its family's sounds and a few of its name
+//! Greek). Where the island is something like Cyprus long ago (see `Config::levant`)
+//! the families are instead nine tongues of the eastern Mediterranean in the age
+//! of bronze (Eteocypriot, Luwian, Hurrian, Canaanite, Amorite, Egyptian, Minoan,
+//! Mycenaean, Hattic), after the sound of what little or much was written down of
+//! them. A language takes part of its family's sounds and a few of its name
 //! endings; its members' names and the tribe's own name are made from it, so
 //! people of one tribe sound alike. A band that splits off takes the language
 //! with it and it drifts a little, so related tribes sound related. Only its
@@ -151,9 +155,138 @@ pub const FAMILIES: [Family; FAMILY_COUNT] = [
     },
 ];
 
+/// The families of the eastern Mediterranean in the age of bronze, in the order of
+/// their places here: the island's own tongue first. They are loose sketches of how
+/// each sounds in the names that have come down to us, spelled to be easy to read.
+pub const LEVANT: [Family; FAMILY_COUNT] = [
+    Family {
+        name: "Eteocypriot",
+        onsets: &["k", "m", "n", "p", "r", "s", "t", "l", "w", "y", "z", "ks"],
+        vowels: &["a", "e", "i", "o", "u"],
+        codas: &["n", "s", "r"],
+        onset_rate: 0.9,
+        coda_rate: 0.15,
+        male_ends: &["oro", "aso", "uko", "anu", "ilo", "oti", "eme"],
+        female_ends: &["asa", "umi", "ela", "ani", "ija", "oti", "ina"],
+        tribe_ends: &["ana", "iti", "esi", "aki", "ume"],
+        neighbours: &[MINOAN, LUWIAN, CANAANITE],
+    },
+    Family {
+        name: "Luwian",
+        onsets: &["p", "t", "k", "m", "n", "l", "r", "s", "w", "z", "h", "y", "tarh", "kup", "muw", "piy"],
+        vowels: &["a", "i", "u", "a", "e"],
+        codas: &["r", "n", "s", "l", "h"],
+        onset_rate: 0.9,
+        coda_rate: 0.25,
+        male_ends: &["ziti", "muwa", "radu", "alli", "nani", "piya", "anda"],
+        female_ends: &["wiya", "anni", "ati", "uha", "iya", "asti"],
+        tribe_ends: &["wanni", "assa", "uwa", "iya", "anda"],
+        neighbours: &[HATTIC, HURRIAN, ETEOCYPRIOT],
+    },
+    Family {
+        name: "Hurrian",
+        onsets: &["t", "k", "p", "sh", "h", "z", "n", "m", "w", "ar", "kel", "tad", "kir", "shat"],
+        vowels: &["a", "e", "i", "u"],
+        codas: &["r", "l", "n", "sh", "p"],
+        onset_rate: 0.85,
+        coda_rate: 0.4,
+        male_ends: &["teshup", "atal", "ari", "enni", "iwaza", "uzzi", "uki"],
+        female_ends: &["hepa", "elli", "aya", "nazi", "eki", "umi"],
+        tribe_ends: &["uhe", "ohe", "anni", "ukka", "ari"],
+        neighbours: &[HATTIC, AMORITE, LUWIAN],
+    },
+    Family {
+        name: "Canaanite",
+        onsets: &["b", "g", "d", "h", "k", "l", "m", "n", "p", "q", "r", "s", "sh", "t", "y", "tz", "yar", "ham", "mal"],
+        vowels: &["a", "i", "u", "o", "a"],
+        codas: &["m", "n", "r", "l", "k", "d", "b"],
+        onset_rate: 0.9,
+        coda_rate: 0.45,
+        male_ends: &["baal", "iram", "milk", "anu", "addu", "yaton", "ittu"],
+        female_ends: &["at", "itu", "anat", "milkat", "aya", "ishat"],
+        tribe_ends: &["im", "iyim", "ani", "i"],
+        neighbours: &[AMORITE, EGYPTIAN, ETEOCYPRIOT],
+    },
+    Family {
+        name: "Amorite",
+        onsets: &["y", "z", "sh", "s", "h", "kh", "l", "m", "n", "b", "d", "r", "sum", "yah", "iz"],
+        vowels: &["a", "i", "u", "a"],
+        codas: &["m", "n", "r", "sh", "h", "d", "l"],
+        onset_rate: 0.85,
+        coda_rate: 0.45,
+        male_ends: &["lim", "el", "dagan", "abum", "erah", "rapi", "anum"],
+        female_ends: &["atum", "tum", "naya", "shimti", "iya", "unni"],
+        tribe_ends: &["anum", "um", "anu", "itum"],
+        neighbours: &[CANAANITE, HURRIAN],
+    },
+    Family {
+        name: "Egyptian",
+        onsets: &["n", "m", "p", "t", "k", "kh", "h", "s", "r", "w", "sen", "mer", "nef", "dj", "tj", "ah", "am", "in"],
+        vowels: &["a", "e", "i", "o", "u"],
+        codas: &["n", "t", "f", "r", "kh", "m"],
+        onset_rate: 0.85,
+        coda_rate: 0.35,
+        male_ends: &["mose", "hotep", "nakht", "emhat", "ankh", "y", "ef"],
+        female_ends: &["et", "it", "nefer", "meryt", "iset", "ti"],
+        tribe_ends: &["iu", "yu", "tiu", "u"],
+        neighbours: &[CANAANITE, AMORITE],
+    },
+    Family {
+        name: "Minoan",
+        onsets: &["d", "k", "m", "n", "p", "r", "s", "t", "w", "j", "z", "kn", "ph", "th", "rh", "l"],
+        vowels: &["a", "i", "u", "e", "a"],
+        codas: &["n", "s", "r"],
+        onset_rate: 0.9,
+        coda_rate: 0.2,
+        male_ends: &["anto", "usu", "aro", "andu", "amos", "ite", "uro"],
+        female_ends: &["ame", "ara", "ine", "uja", "ati", "asa"],
+        tribe_ends: &["assoi", "inthi", "ates", "issa"],
+        neighbours: &[MYCENAEAN, ETEOCYPRIOT, LUWIAN],
+    },
+    Family {
+        name: "Mycenaean",
+        onsets: &["p", "t", "k", "d", "m", "n", "r", "s", "w", "kw", "th", "ph", "kh", "al", "g", "ekh"],
+        vowels: &["a", "e", "i", "o", "a", "e"],
+        codas: &["n", "s", "r", "l"],
+        onset_rate: 0.85,
+        coda_rate: 0.3,
+        male_ends: &["eus", "awon", "kles", "medes", "anor", "os", "tas"],
+        female_ends: &["eia", "andra", "dora", "a", "o", "ista"],
+        tribe_ends: &["woi", "aioi", "ewes", "anes"],
+        neighbours: &[MINOAN, LUWIAN],
+    },
+    Family {
+        name: "Hattic",
+        onsets: &["h", "k", "t", "p", "w", "z", "ts", "sh", "l", "m", "n", "f", "kat", "tap", "tah"],
+        vowels: &["a", "e", "i", "u"],
+        codas: &["h", "l", "sh", "n", "t", "r"],
+        onset_rate: 0.9,
+        coda_rate: 0.35,
+        male_ends: &["el", "shul", "katte", "il", "nu", "uman"],
+        female_ends: &["mu", "ah", "shet", "it", "puri", "asu"],
+        tribe_ends: &["ili", "ush", "ep", "ahi"],
+        neighbours: &[LUWIAN, HURRIAN],
+    },
+];
+
+pub const ETEOCYPRIOT: usize = 0;
+pub const LUWIAN: usize = 1;
+pub const HURRIAN: usize = 2;
+pub const CANAANITE: usize = 3;
+pub const AMORITE: usize = 4;
+pub const EGYPTIAN: usize = 5;
+pub const MINOAN: usize = 6;
+pub const MYCENAEAN: usize = 7;
+pub const HATTIC: usize = 8;
+
+/// The families there are, in the eastern Mediterranean or nowhere in particular.
+pub fn families(levant: bool) -> &'static [Family; FAMILY_COUNT] {
+    if levant { &LEVANT } else { &FAMILIES }
+}
+
 /// What a family of languages is called.
-pub fn family_name_of(family: usize) -> &'static str {
-    FAMILIES[family].name
+pub fn family_name_of(levant: bool, family: usize) -> &'static str {
+    families(levant)[family].name
 }
 
 /// Chance that a daughter band's speech shifts to a neighbouring family, where
@@ -162,8 +295,9 @@ const SHIFTS: f64 = 0.08;
 
 #[derive(Clone, Debug)]
 pub struct Language {
-    /// Index into `FAMILIES`.
+    /// Index into the table of families, which is `LEVANT` or else `FAMILIES`.
     pub family: usize,
+    levant: bool,
     onsets: Vec<&'static str>,
     vowels: Vec<&'static str>,
     codas: Vec<&'static str>,
@@ -180,6 +314,7 @@ impl Default for Language {
         let f = &FAMILIES[NORSE];
         Language {
             family: NORSE,
+            levant: false,
             onsets: f.onsets.to_vec(),
             vowels: f.vowels.to_vec(),
             codas: f.codas.to_vec(),
@@ -227,26 +362,27 @@ fn join(stem: &str, end: &str, link: &str) -> String {
 }
 
 impl Language {
-    pub fn random(rng: &mut impl Rng) -> Self {
-        Language::of_family(crate::maths::pick(rng, FAMILIES.len()), rng)
+    pub fn random(levant: bool, rng: &mut impl Rng) -> Self {
+        Language::of_family(levant, crate::maths::pick(rng, FAMILY_COUNT), rng)
     }
 
     /// A language from a family not in `taken`, while there are any left.
-    pub fn random_other(taken: &[usize], rng: &mut impl Rng) -> Self {
+    pub fn random_other(levant: bool, taken: &[usize], rng: &mut impl Rng) -> Self {
         if taken.is_empty() {
-            return Language::random(rng);
+            return Language::random(levant, rng);
         }
-        let free: Vec<usize> = (0..FAMILIES.len()).filter(|f| !taken.contains(f)).collect();
+        let free: Vec<usize> = (0..FAMILY_COUNT).filter(|f| !taken.contains(f)).collect();
         match free.choose(rng) {
-            Some(&family) => Language::of_family(family, rng),
-            None => Language::random(rng),
+            Some(&family) => Language::of_family(levant, family, rng),
+            None => Language::random(levant, rng),
         }
     }
 
-    pub(crate) fn of_family(family: usize, rng: &mut impl Rng) -> Self {
-        let f = &FAMILIES[family];
+    pub(crate) fn of_family(levant: bool, family: usize, rng: &mut impl Rng) -> Self {
+        let f = &families(levant)[family];
         Language {
             family,
+            levant,
             onsets: pick(f.onsets, rng.gen_range(0.4..=0.7), 5, rng),
             vowels: pick(f.vowels, rng.gen_range(0.6..=1.0), 3, rng),
             codas: pick(f.codas, rng.gen_range(0.4..=0.8), 2, rng),
@@ -267,10 +403,10 @@ impl Language {
 
     /// The same, with this chance that it shifts to a neighbouring family.
     pub fn drift_with(&self, shift: f64, rng: &mut impl Rng) -> Self {
-        let f = &FAMILIES[self.family];
+        let f = &families(self.levant)[self.family];
         if rng.gen_bool(shift) {
             let new_family = *f.neighbours.choose(rng).expect("families have neighbours");
-            let mut lang = Language::of_family(new_family, rng);
+            let mut lang = Language::of_family(self.levant, new_family, rng);
             let kept = (self.onsets.len() / 2).max(1);
             lang.onsets.truncate(lang.onsets.len().saturating_sub(kept).max(3));
             lang.onsets.extend(self.onsets.iter().take(kept));
@@ -361,7 +497,7 @@ impl Language {
     }
 
     pub fn family_name(&self) -> &'static str {
-        family_name_of(self.family)
+        family_name_of(self.levant, self.family)
     }
 }
 
@@ -374,8 +510,8 @@ mod tests {
     #[test]
     fn names_are_drawn_from_the_tribes_own_family() {
         let mut rng = ChaCha8Rng::seed_from_u64(5);
-        for (family, f) in FAMILIES.iter().enumerate() {
-            let lang = Language::of_family(family, &mut rng);
+        for (levant, family, f) in [false, true].into_iter().flat_map(|l| families(l).iter().enumerate().map(move |(k, f)| (l, k, f))) {
+            let lang = Language::of_family(levant, family, &mut rng);
             let letters: String = f
                 .onsets
                 .iter()
@@ -398,8 +534,10 @@ mod tests {
     #[test]
     fn daughter_languages_usually_stay_in_the_family() {
         let mut rng = ChaCha8Rng::seed_from_u64(9);
-        let lang = Language::of_family(SLAVIC, &mut rng);
-        let same = (0..200).filter(|_| lang.drift(&mut rng).family == SLAVIC).count();
-        assert!(same > 160, "only {same} of 200 daughters kept the family");
+        for levant in [false, true] {
+            let lang = Language::of_family(levant, SLAVIC, &mut rng);
+            let same = (0..200).filter(|_| lang.drift(&mut rng).family == SLAVIC).count();
+            assert!(same > 160, "only {same} of 200 daughters kept the family");
+        }
     }
 }
