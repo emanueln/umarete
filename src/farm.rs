@@ -196,7 +196,7 @@ pub(crate) const GRANARY_SPOILAGE: f32 = 0.01;
 /// and grain to eat until the harvest. Seed for bare fields comes on top.
 const FOUNDING_PLOTS: u32 = 2;
 const FOUNDING_SOIL: f32 = 0.8;
-const FOUNDING_SEED: f32 = 0.85;
+pub(crate) const FOUNDING_SEED: f32 = 0.85;
 const FOUNDING_SKILL: f32 = 0.5;
 const FOUNDING_GRAIN: f32 = 6.0;
 

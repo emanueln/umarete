@@ -60,10 +60,12 @@ pub enum DeathCause {
     Murder,
     Disaster,
     Drowned,
+    /// Not dead for all anyone knows, but gone beyond the sea (see `offmap`). Counted there.
+    Departed,
 }
 
 impl DeathCause {
-    pub const COUNT: usize = 17;
+    pub const COUNT: usize = 18;
     pub const ALL: [DeathCause; DeathCause::COUNT] = [
         DeathCause::Starvation,
         DeathCause::ChildhoodStarvation,
@@ -82,6 +84,7 @@ impl DeathCause {
         DeathCause::Murder,
         DeathCause::Disaster,
         DeathCause::Drowned,
+        DeathCause::Departed,
     ];
 
     pub fn label(self) -> &'static str {
@@ -103,6 +106,7 @@ impl DeathCause {
             DeathCause::Murder => "Murdered for gain",
             DeathCause::Disaster => "Killed by floods, fires and earthquakes",
             DeathCause::Drowned => "Drowned at sea",
+            DeathCause::Departed => "Gone beyond the sea",
         }
     }
 }

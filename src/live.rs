@@ -42,6 +42,7 @@ use crate::intertribal;
 use crate::land::{self, NO_OWNER};
 use crate::names::{self, FAMILY_COUNT};
 use crate::nobility::{self, NobleHouse};
+use crate::offmap;
 use crate::patronage;
 use crate::outcasts;
 use crate::sim::{Sim, SimId};
@@ -664,7 +665,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         war_bands(world),
         guild_list(world),
         prices(world),
-        loans(world) + &fine_country(world),
+        loans(world) + &fine_country(world) + &offmap::shown(world),
         roads(world),
         routes(world),
         markets(world),
