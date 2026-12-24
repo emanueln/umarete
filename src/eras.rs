@@ -225,7 +225,8 @@ fn lives_in(known: Knowledge, reach: Knowledge) -> Era {
 
 /// How much likelier than by nature someone of the active tribe is to work a technique out.
 pub(crate) fn factor(world: &World, t: Tech) -> f64 {
-    if world.cfg.tech_eras { world.tribe.gates[t.era() as usize] * pace(t) * by_size(&world.cfg) } else { 1.0 }
+    let by_age = if world.cfg.tech_eras { world.tribe.gates[t.era() as usize] * pace(t) * by_size(&world.cfg) } else { 1.0 };
+    by_age * world.cfg.tech_pace
 }
 
 /// Whether people of the active tribe could work it out at all yet.
@@ -450,6 +451,19 @@ mod tests {
         assert!((on(600.0, 20) - usual / 2.0).abs() < 1e-9 && (on(75.0, 20) - usual * 4.0).abs() < 1e-9);
         assert_eq!(on(STANDARD as f32, 5), usual);
         assert!(on(0.0, 20).is_finite());
+    }
+
+    #[test]
+    fn a_quicker_pace_speeds_up_everything_that_is_open_and_opens_nothing() {
+        let (mut w, m) = world(Config::default());
+        w.sim_mut(m[0]).knows = tech::with(&STONE);
+        month(&mut w);
+        let usual = Tech::ALL.map(|t| factor(&w, t));
+        w.cfg.tech_pace = 2.0;
+        assert_eq!(Tech::ALL.map(|t| factor(&w, t)), usual.map(|x| 2.0 * x));
+        assert!(!open(&w, Tech::Ironworking) && factor(&w, Tech::Ironworking) == 0.0);
+        w.cfg.tech_eras = false;
+        assert_eq!(factor(&w, Tech::Bow), 2.0);
     }
 
     #[test]

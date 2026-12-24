@@ -290,6 +290,8 @@ pub struct Config {
     /// Whether techniques belong to ages, each open only to those who know most of the one
     /// before, and come about five times as fast as they did (see `eras`).
     pub tech_eras: bool,
+    /// How many times as soon people work things out as they otherwise would: 1 for the usual pace.
+    pub tech_pace: f64,
     /// Whether people who settle down build houses, live in them, leave, sell and let
     /// them, and lose them to fire (see `homes`).
     pub homes: bool,
@@ -572,6 +574,7 @@ impl Config {
             disasters: false,
             apocalyptic: false,
             tech_eras: false,
+            tech_pace: 1.0,
             homes: false,
             earthworks: false,
             better_farming: false,
@@ -706,6 +709,7 @@ impl Default for Config {
             disasters: true,
             apocalyptic: false,
             tech_eras: true,
+            tech_pace: 1.0,
             homes: true,
             earthworks: true,
             better_farming: true,

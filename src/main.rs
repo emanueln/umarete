@@ -245,6 +245,9 @@ struct Cli {
     /// build on, and some of them within decades.
     #[arg(long)]
     no_tech_eras: bool,
+    /// How many times as soon people work things out: 2 for a history in half the years.
+    #[arg(long, default_value_t = 1.0, value_name = "TIMES", value_parser = times)]
+    tech_pace: f64,
     /// Nobody builds a house: everyone lives in tents and shelters.
     #[arg(long)]
     no_homes: bool,
@@ -408,6 +411,11 @@ struct Cli {
     chronicle: Option<PathBuf>,
 }
 
+/// How many times as much as usual: anything from nothing to a hundredfold.
+fn times(text: &str) -> Result<f64, String> {
+    text.parse().ok().filter(|x| (0.0..=100.0).contains(x)).ok_or_else(|| "a number from 0 to 100, please".into())
+}
+
 fn config(cli: &Cli, election: ElectionMethod) -> Config {
     Config {
         capacity: cli.capacity,
@@ -486,6 +494,7 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         disasters: !cli.no_disasters,
         apocalyptic: cli.apocalyptic && !cli.no_disasters,
         tech_eras: !cli.no_tech_eras,
+        tech_pace: cli.tech_pace,
         homes: !cli.no_homes,
         earthworks: !cli.no_earthworks,
         better_farming: !cli.no_better_farming,
@@ -603,6 +612,13 @@ fn main() -> std::io::Result<()> {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn people_work_things_out_at_the_usual_pace_unless_told_otherwise() {
+        let pace = |args: &[&str]| Cli::try_parse_from([&["umarete"], args].concat()).map(|cli| config(&cli, ElectionMethod::Tournament).tech_pace);
+        assert_eq!((pace(&[]).unwrap(), pace(&["--tech-pace", "2"]).unwrap()), (1.0, 2.0));
+        assert!(["-1", "NaN", "inf", "fast"].iter().all(|x| pace(&[&format!("--tech-pace={x}")]).is_err()));
+    }
 
     #[test]
     fn the_usual_world_is_the_same_here_as_in_the_browser() {

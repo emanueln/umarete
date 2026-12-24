@@ -2461,6 +2461,11 @@ several times as fast as another. Copper in seed 3 and bronze in seed 1 came far
 Where everybody begins as a hunter, the first fields came between year 425 and 1774, in runs of two seeds
 made while the paces were being set.
 
+`--tech-pace 2` (`Config::tech_pace`) makes everything twice as likely to be worked out, for a history in fewer
+years; it opens no age sooner. Learning from others goes on as fast as ever. Two smaller worlds
+(`--grid 8 --across 42 --capacity 135 --farming-tribes 4`, seeds 1 and 2) came to iron around years 300 and 500 with it.
+It is 1 unless set.
+
 Without ages the first bronze came in year 29 on average, iron in year 83, and pottery only in 362;
 worlds that began without farmers had iron before fields.
 

@@ -233,6 +233,9 @@ cargo run --release -- --apocalyptic
 # No ages: people may come to iron before pottery, or before they farm
 cargo run --release -- --no-tech-eras
 
+# People work things out twice as soon: from the first fields to iron and coins in a thousand years
+cargo run --release -- --farming-tribes 4 --years 1000 --tech-pace 2
+
 # Nobody builds a house: everyone lives in tents and shelters
 cargo run --release -- --no-homes
 
