@@ -61,7 +61,7 @@ const SHARE: f32 = 0.4;
 const TOO_WEAK: f32 = 0.5;
 /// What goes to ruin each month, below what it is no use to anybody, what is left when nobody calls it anything any
 /// more, and below what somebody is paid to mend it.
-const CRACKS: f32 = 0.004;
+const CRACKS: f32 = 0.0025;
 const HALF: f32 = 0.5;
 const RUBBLE: f32 = 0.05;
 const WORN: f32 = 0.92;
@@ -105,7 +105,7 @@ const FARE: f32 = 0.08;
 const CROWD: usize = 30;
 /// Steps people come for games, and share of a camp that does.
 const COMES: usize = 4;
-const GOES: f32 = 0.4;
+const GOES: f32 = 0.2;
 /// What games take off a grievance, what they leave of a grudge against the host, prestige for each of the crowd,
 /// the winner's prize, and what each stranger spends in town.
 const CHEERS: f32 = 0.15;
@@ -118,7 +118,7 @@ const NEIGHBOURLY: f32 = 0.01;
 const BENCHES: f32 = 0.2;
 /// Weight of a grudge from which people come to blows over it in a crowd, chance that they do, and the most fights.
 const OLD_SCORES: f32 = 0.2;
-const RIOT: f32 = 0.25;
+const RIOT: f32 = 0.08;
 const FIGHTS: usize = 4;
 
 /// Share of its coffer that a merchant house pays for its stall in a month, and the most.
@@ -140,8 +140,10 @@ const MEET: f32 = 0.08;
 const HOLY: f32 = 0.12;
 const GATHERS: f32 = 0.4;
 
-/// Share of what the most devout can spare that a temple gets in a month, and what of its stores spoils.
-const TITHE: f32 = 0.01;
+/// Share of what the most devout can spare that a temple gets in a month, how much it has when they think that half of that
+/// will do, and what of its stores spoils.
+const TITHE: f32 = 0.005;
+const ENOUGH: f32 = 40.0;
 const SPOILS: f32 = 0.01;
 /// Hunger from which a temple feeds someone, what it gives them, and share of its stores it parts with in a month.
 const HUNGRY: f32 = 0.25;
@@ -150,7 +152,7 @@ const GIVES_OUT: f32 = 0.25;
 /// Steps pilgrims go, monthly chance that a devout people sends some, how many, what each brings, and what it does for
 /// both peoples.
 const PILGRIMAGE: usize = 9;
-const SETS_OUT: f32 = 0.05;
+const SETS_OUT: f32 = 0.02;
 const PARTY: usize = 6;
 const OFFERING: f32 = 0.4;
 const FELLOWSHIP: f32 = 0.02;
@@ -573,7 +575,8 @@ fn fund(world: &mut World, i: usize, t: usize, there: &[SimId]) {
     let (kind, done, state, by) = (w.kind, w.done.is_some(), w.state, w.by);
     let chest = worth(world, w);
     let fits = |world: &World, id: SimId| patronage::free(world, id) && world.sim(id).tribe == tribe;
-    let mut patron = w.patron.filter(|&p| fits(world, p));
+    // Someone who is only laid up for a while keeps their name on it.
+    let mut patron = w.patron.filter(|&p| world.sim(p).alive && world.sim(p).tribe == tribe && world.sim(p).bond.is_none());
     if patron.is_none() {
         // Their eldest who can afford it, or anybody else who would have the name of having done it.
         let heir = world.sim(by).children.iter().copied().filter(|&c| fits(world, c) && patronage::means(world, c) >= MEANS / 2.0).max_by_key(|&c| (world.sim(c).age, std::cmp::Reverse(c)));
@@ -586,7 +589,7 @@ fn fund(world: &mut World, i: usize, t: usize, there: &[SimId]) {
         });
         world.public_works.all[i].patron = patron;
     }
-    let Some(p) = patron else { return };
+    let Some(p) = patron.filter(|&p| fits(world, p)) else { return };
     let left = (1.0 - state) * WHOLE[kind as usize] * WAGE;
     let need = if done { IN_HAND } else { left } - chest;
     let sees_to_it = |world: &mut World| {
@@ -617,10 +620,12 @@ fn bathe(world: &mut World, i: usize, t: usize, there: &[SimId]) {
         s.is_adult() && s.starvation <= 0.0 && (s.store >= PAYS || guilds::purse(world, id) >= ENTRY)
     };
     let guests: Vec<SimId> = there.iter().copied().filter(|&id| world.sim(id).alive && !world.sim(id).is_bound(world.month) && (poor_too || pays(world, id) || !world.sim(id).is_adult())).collect();
-    let dry = world.land.aqueduct[cell] < HALF;
-    let cold = if dry {
+    let paying = guests.iter().filter(|&&id| pays(world, id)).count();
+    let cold = if world.land.aqueduct[cell] < HALF {
         Some(0)
-    } else if guests.is_empty() || !mining::fell(world, t, cell, FIRES + TUB * guests.len() as f32) {
+    } else if worth(world, &world.public_works.all[i]) + ENTRY * (paying as f32) < ATTENDANTS {
+        Some(2)
+    } else if !mining::fell(world, t, cell, FIRES + TUB * guests.len() as f32) {
         Some(1)
     } else {
         for &id in &guests {
@@ -635,7 +640,7 @@ fn bathe(world: &mut World, i: usize, t: usize, there: &[SimId]) {
                 world.stats.public_works.entry += (food + coin / price) as f64;
             }
         }
-        if worth(world, &world.public_works.all[i]) < ATTENDANTS { Some(2) } else { None }
+        None
     };
     if let Some(why) = cold {
         world.public_works.all[i].used = 0.0;
@@ -695,7 +700,7 @@ fn games(world: &mut World, i: usize, t: usize, there: &[SimId], camps: &[(usize
     let Some((host, spare)) = host else { return };
     let comes = |world: &World, id: SimId| {
         let s = world.sim(id);
-        s.alive && s.is_adult() && !s.sits_out && !s.is_bound(world.month)
+        id != host && s.alive && s.is_adult() && !s.sits_out && !s.is_bound(world.month)
     };
     let mut crowd: Vec<SimId> = there.iter().copied().filter(|&id| comes(world, id)).collect();
     let locals = crowd.len();
@@ -718,13 +723,14 @@ fn games(world: &mut World, i: usize, t: usize, there: &[SimId], camps: &[(usize
         }
     }
     let fare = (FARE * crowd.len() as f32).min(0.5 * spare);
-    crowd.retain(|&id| id != host);
     if crowd.len() < CROWD || fare < 0.5 * FARE * crowd.len() as f32 {
         return;
     }
     let price = coin::price(world, host);
-    let (food, coin) = patronage::provide(world, t, host, fare);
+    let (food, _) = patronage::provide(world, t, host, fare);
     if food < 0.5 * fare {
+        // Too little to be had for them: the host keeps what there was.
+        world.sim_mut(host).store += food;
         return;
     }
     world.public_works.all[i].last = Some(world.month);
@@ -747,7 +753,7 @@ fn games(world: &mut World, i: usize, t: usize, there: &[SimId], camps: &[(usize
         }
         world.sim_mut(best).prestige += 1.0;
     }
-    let strangers = guests_spend(world, cell, &crowd[locals.min(crowd.len())..]);
+    let strangers = guests_spend(world, cell, &crowd[locals..]);
     for &o in &from {
         let them = world.tribes[o].id;
         world.shift_relation(tribe, them, NEIGHBOURLY);
@@ -757,7 +763,7 @@ fn games(world: &mut World, i: usize, t: usize, there: &[SimId], camps: &[(usize
     let (fights, dead) = riot(world, t, &crowd);
     let tally = &mut world.stats.public_works;
     (tally.games, tally.crowd, tally.strangers) = (tally.games + 1, tally.crowd + crowd.len() as u64, tally.strangers + strangers);
-    (tally.fare, tally.caught) = (tally.fare + (food + coin / price) as f64, tally.caught + caught);
+    (tally.fare, tally.caught) = (tally.fare + food as f64, tally.caught + caught);
     (tally.riots, tally.dead) = (tally.riots + (fights > 0) as u32, tally.dead + dead);
     let first = tally.games == 1;
     if first || fights >= 2 && telling(world, 11, tribe) || telling(world, 12, tribe) {
@@ -853,13 +859,15 @@ fn tithes(world: &mut World, i: usize, t: usize, there: &[SimId]) {
     let (faith, tribe) = (world.public_works.all[i].faith, world.tribes[t].id);
     world.public_works.all[i].food *= 1.0 - SPOILS;
     let served = world.tribes[t].members.iter().any(|&m| world.sim(m).alive && specialists::is_priest(world.sim(m)) && world.sim(m).faith == faith);
+    let has = worth(world, &world.public_works.all[i]);
+    let asks = TITHE * ENOUGH / (ENOUGH + has);
     if served {
         for &id in there {
             let s = world.sim(id);
             if s.faith != faith || s.store < 1.0 && s.coin < 1.0 || !patronage::free(world, id) || s.starvation > 0.0 {
                 continue;
             }
-            let gives = TITHE * world.sim(id).norms[culture::FAITH] * patronage::means(world, id);
+            let gives = asks * world.sim(id).norms[culture::FAITH] * patronage::means(world, id);
             if gives > 0.0 {
                 let given = world.stats.public_works.given;
                 let price = coin::price(world, id);
@@ -999,7 +1007,7 @@ pub(crate) fn robbed(world: &mut World, cell: usize, to: Option<SimId>) -> (f32,
     if world.public_works.all.is_empty() {
         return (0.0, None);
     }
-    let (mut got, mut temple) = (0.0, None);
+    let (mut got, mut temple, mut broken) = (0.0, None, false);
     for i in 0..world.public_works.all.len() {
         if world.public_works.all[i].cell != cell {
             continue;
@@ -1018,6 +1026,9 @@ pub(crate) fn robbed(world: &mut World, cell: usize, to: Option<SimId>) -> (f32,
         got += took;
         let tally = &mut world.stats.public_works;
         (tally.sacked, tally.loot) = (tally.sacked + 1, tally.loot + took as f64);
+        broken = true;
+    }
+    if broken {
         world.land.aqueduct[cell] *= THROWN_DOWN;
     }
     (got, temple)
