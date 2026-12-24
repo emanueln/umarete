@@ -256,10 +256,12 @@ pub fn smith_stage(world: &mut World) {
             let Some(artifact) = can.iter().copied().find(makes) else { continue };
             let food = artifact.food_cost(world);
             let Some(payer) = payer(artifact) else { continue };
+            let order = order(payer);
+            let Some(metal) = ores::gathers(world, order, artifact) else { continue };
             world.sim_mut(payer).store -= food;
             guilds::dues(world, smith, food);
             if ores::on(world) {
-                ores::melt_for(world, order(payer), artifact);
+                ores::pays_for(world, payer, metal);
             } else if !mining::can_forge(world, None, camp, &[artifact]) {
                 money::puts_in_copper(world, id, mining::for_a_tool(world));
             }

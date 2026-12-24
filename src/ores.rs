@@ -136,9 +136,11 @@ pub struct State {
     short: BTreeMap<(u32, usize), Ores>,
     /// What was asked for and nobody had, by market, or by camp where there is none.
     asked: BTreeMap<(usize, usize), f32>,
-    /// Who buys copper for the ships in each people, and how much more. What each people has at all, as of the start of the month.
+    /// Who buys copper for the ships in each people, and how much more. What each people has at all, and what copper its own have no use for, as of
+    /// the start of the month.
     harbours: BTreeMap<u32, (SimId, f32)>,
     held: BTreeMap<u32, Ores>,
+    to_ship: BTreeMap<u32, f32>,
     /// Peoples whose chief has had a part of what is dug.
     claimed: BTreeSet<u32>,
 }
@@ -246,6 +248,8 @@ pub(crate) fn dawn(world: &mut World) {
     }
     world.ores = state;
     for t in 0..world.tribes.len() {
+        let spare: f32 = for_ships(world, &world.tribes[t].members).iter().map(|x| x.1).sum();
+        world.ores.to_ship.insert(world.tribes[t].id, spare);
         let open = copper::open(world, world.tribes[t].id);
         if open > 0.0 && let Some(who) = offmap::harbourmaster(world, t) {
             world.ores.harbours.insert(world.tribes[t].id, (who, open));
@@ -256,6 +260,11 @@ pub(crate) fn dawn(world: &mut World) {
 /// What a people had of each at the start of the month.
 pub(crate) fn had(world: &World, tribe: u32) -> Ores {
     world.ores.held.get(&tribe).copied().unwrap_or(NO_ORE)
+}
+
+/// The copper of theirs that ships could have: all but what somebody means to work.
+pub(crate) fn to_ship(world: &World, tribe: u32) -> f32 {
+    world.ores.to_ship.get(&tribe).copied().unwrap_or(0.0)
 }
 
 /// How much of a kind the people of a tribe have been looking for in vain this month.
@@ -434,7 +443,7 @@ pub(crate) struct Order {
 
 /// So much of a metal that someone gives for something to be made, and what they are owed for it.
 #[derive(Clone, Copy, Debug)]
-struct Part {
+pub(crate) struct Part {
     who: SimId,
     k: usize,
     n: f32,
@@ -481,9 +490,10 @@ fn parts(world: &World, Order { user, payer, maker, camp }: Order, artifact: Art
             }
         }
         let theirs = |id: SimId| !house.contains(&id) && free(world, id) && world.sim(id).tribe == p.tribe;
-        let mut others: Vec<(f32, SimId)> = there.iter().copied().map(|id| (holds(world.sim(id), k), id)).filter(|x| x.0 > 0.0 && theirs(x.1) && Some(x.1) != maker).collect();
+        // Those who can spare most are asked first, and not those who have most and need it all.
+        let mut others: Vec<(f32, SimId)> = there.iter().copied().filter(|&id| theirs(id) && Some(id) != maker).map(|id| (spare(world, id, kind), id)).filter(|x| x.0 > 0.0).collect();
         others.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-        let others = others.into_iter().take(ASKS).map(|(_, id)| (spare(world, id, kind), id));
+        let others = others.into_iter().take(ASKS);
         let maker = maker.filter(|&m| theirs(m)).map(|m| (holds(world.sim(m), k), m));
         for (has, who) in maker.into_iter().chain(others) {
             let n = left.min(has);
@@ -517,23 +527,35 @@ pub(crate) fn could_have_made(world: &World, order: Order, artifact: Artifact) -
     !on(world) || !artifact.takes_ore() || parts(world, order, artifact, false).is_some()
 }
 
-/// The metal for something is bought and melted. Whoever has it made has seen to it that they can. Returns whether it is still there.
-pub(crate) fn melt_for(world: &mut World, order: Order, artifact: Artifact) -> bool {
+/// The metal for something is melted. It goes into the fire before anything is paid, wages too, or someone might pay with it. Whoever has the thing made
+/// has seen to it that they can. Returns what is owed for it (see `pays_for`), or nothing if the metal isn't there any more, and then nothing is made.
+#[must_use]
+pub(crate) fn gathers(world: &mut World, order: Order, artifact: Artifact) -> Option<Vec<Part>> {
     if !on(world) || !artifact.takes_ore() {
-        return true;
+        return Some(Vec::new());
     }
-    let Some(parts) = parts(world, order, artifact, true) else { return false };
-    let payer = order.payer;
-    for x in parts {
-        // It goes into the fire before anything is paid, or someone might pay with it.
+    let parts = parts(world, order, artifact, true)?;
+    for x in &parts {
         add(world, x.who, x.k, -x.n);
         used(world, Deposit::ALL[x.k], x.n);
-        if x.sum > 0.0 {
-            let paid = worth::pay(world, payer, x.who, x.sum).unwrap_or_else(|| worth::pay_off(world, payer, x.who, x.sum, None));
-            world.stats.ores.bought += paid as f64;
-            world.stats.ores.for_making += paid as f64;
-        }
     }
+    Some(parts)
+}
+
+/// Those whose metal went into something get what it goes for.
+pub(crate) fn pays_for(world: &mut World, payer: SimId, parts: Vec<Part>) {
+    for x in parts.into_iter().filter(|x| x.sum > 0.0) {
+        let paid = worth::pay(world, payer, x.who, x.sum).unwrap_or_else(|| worth::pay_off(world, payer, x.who, x.sum, None));
+        world.stats.ores.bought += paid as f64;
+        world.stats.ores.for_making += paid as f64;
+    }
+}
+
+/// Both at once. Returns whether there is something to work with.
+#[must_use]
+pub(crate) fn melt_for(world: &mut World, order: Order, artifact: Artifact) -> bool {
+    let Some(parts) = gathers(world, order, artifact) else { return false };
+    pays_for(world, order.payer, parts);
     true
 }
 
@@ -569,6 +591,30 @@ pub(crate) fn melt(world: &mut World, id: SimId, kind: Deposit, most: f32, charc
     add(world, id, kind as usize, -n);
     used(world, kind, n);
     n
+}
+
+/// Someone who sells a thing of metal makes it before anyone sets out with it, of what they have themselves (see `stocked`). Returns what went into it.
+pub(crate) fn sets_to_work(world: &mut World, id: SimId, artifact: Artifact) -> Ores {
+    if !on(world) || !artifact.takes_ore() {
+        return NO_ORE;
+    }
+    let mut of = mining::recipe(world, artifact).0;
+    for kind in Deposit::ALL {
+        // Only what was taken can come back (see `thinks_better`).
+        let n = &mut of[kind as usize];
+        *n = n.min(holds(world.sim(id), kind as usize));
+        add(world, id, kind as usize, -*n);
+        used(world, kind, *n);
+    }
+    of
+}
+
+/// Nobody set out after all, and it was never made.
+pub(crate) fn thinks_better(world: &mut World, id: SimId, of: Ores) {
+    for kind in Deposit::ALL.into_iter().filter(|&k| of[k as usize] > 0.0) {
+        add(world, id, kind as usize, of[kind as usize]);
+        used(world, kind, -of[kind as usize]);
+    }
 }
 
 /// Whoever had a thing has what is left of the metal in it.
@@ -959,7 +1005,7 @@ fn head_of(world: &World, band: u32) -> Option<SimId> {
     crate::outcasts::head(world, b).or(world.tribes[b].chief).filter(|&h| world.sim(h).alive)
 }
 
-/// What `from` got for several people goes to each of them by what they gave for it.
+/// What `from` got for several people goes to each of them by what they gave for it, whether or not all of that got to where it was going.
 pub(crate) fn split(world: &mut World, from: SimId, kind: Deposit, n: f32, gave: &[(SimId, f32)]) {
     let all: f32 = gave.iter().map(|g| g.1).sum();
     let n = n.min(holds(world.sim(from), kind as usize));
@@ -1380,6 +1426,67 @@ mod tests {
         give(&mut w, a[1], Deposit::Copper, 0.1);
         exchange(&mut w, &a);
         assert_eq!([a[0], a[1]].map(|id| (has(&w, id, Deposit::Salt), has(&w, id, Deposit::Copper))), [(0.1, 0.0), (0.0, 0.1)]);
+    }
+
+    #[test]
+    fn whoever_can_spare_it_is_asked_though_others_have_more() {
+        let (mut w, a, _) = world();
+        let blade = Artifact::CopperWeapon;
+        // As many as are asked have more than the last, and need all they have.
+        for &id in &a[1..=ASKS] {
+            give(&mut w, id, Deposit::Copper, 5.0);
+            w.ores.wants.insert(id, Wants { stock: [10.0, 0.0, 0.0, 0.0, 0.0], own: NO_ORE });
+        }
+        give(&mut w, a[ASKS + 1], Deposit::Copper, 2.0);
+        w.sim_mut(a[0]).store = 60.0;
+        look_round(&mut w, &a);
+        let order = Order { user: a[0], payer: a[0], maker: None, camp: HERE };
+        assert!(could_have_made(&w, order, blade) && melt_for(&mut w, order, blade));
+        assert!(a[1..=ASKS].iter().all(|&id| has(&w, id, Deposit::Copper) == 5.0));
+        assert!((2.0 - has(&w, a[ASKS + 1], Deposit::Copper) - mining::recipe(&w, blade).0[CU]).abs() < 1e-5);
+    }
+
+    #[test]
+    fn metal_that_is_gone_costs_nobody_anything() {
+        let (mut w, a, _) = world();
+        give(&mut w, a[1], Deposit::Copper, 5.0);
+        w.sim_mut(a[0]).store = 60.0;
+        look_round(&mut w, &a);
+        let (order, blade) = (Order { user: a[0], payer: a[0], maker: None, camp: HERE }, Artifact::CopperWeapon);
+        assert!(could_have_made(&w, order, blade));
+        give(&mut w, a[1], Deposit::Copper, 0.0);
+        let stores = |w: &World| [a[0], a[1]].map(|id| (w.sim(id).store, w.sim(id).grain, w.sim(id).coin));
+        let before = stores(&w);
+        assert!(gathers(&mut w, order, blade).is_none() && !melt_for(&mut w, order, blade));
+        assert!(stores(&w) == before && w.stats.ores == Tally::default());
+
+        // A blade of one's own that there is no copper for is put aside, and nobody goes hungry for it.
+        let (mut w, a, _) = world();
+        w.sim_mut(a[0]).project = Some(crate::sim::Project { artifact: blade, progress: 0.0, recipient: a[0], payer: None });
+        w.sim_mut(a[0]).starvation = -1.0;
+        rest::spend_free_time(&mut w, &a, &vec![0.1; a.len()]);
+        assert!(w.sim(a[0]).project.is_none() && w.sim(a[0]).goods[blade as usize] == 0 && w.stats.ores.used == [0.0; Deposit::COUNT]);
+    }
+
+    #[test]
+    fn nobody_pays_with_the_copper_that_goes_into_their_blade() {
+        let (mut w, a, _) = world();
+        let blade = Artifact::CopperWeapon;
+        let need = mining::recipe(&w, blade).0[CU];
+        let own = 0.5 * need;
+        give(&mut w, a[0], Deposit::Copper, own);
+        give(&mut w, a[1], Deposit::Copper, 5.0);
+        w.sim_mut(a[0]).store = blade.food_cost(&w);
+        sure_of(&mut w, &a, Deposit::Copper);
+        money::dawn(&mut w);
+        look_round(&mut w, &a);
+        let order = Order { user: a[0], payer: a[0], maker: None, camp: HERE };
+        let came = all(&w, Deposit::Copper) as f64;
+        assert!(melt_for(&mut w, order, blade));
+        assert_eq!(has(&w, a[0], Deposit::Copper), 0.0);
+        assert!((has(&w, a[1], Deposit::Copper) - (5.0 - (need - own))).abs() < 1e-5);
+        let there = all(&w, Deposit::Copper) as f64 + w.stats.ores.used[CU] + w.stats.ores.lost[CU];
+        assert!((came - there).abs() < 1e-5 && (w.stats.ores.used[CU] - need as f64).abs() < 1e-5, "{came} came and {there} is accounted for");
     }
 
     // ---- What becomes of it ----

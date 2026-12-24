@@ -138,7 +138,7 @@ pub(crate) fn aside(world: &World, tribe: u32) -> f32 {
 
 /// How much more than that ships would take.
 pub(crate) fn open(world: &World, tribe: u32) -> f32 {
-    let there = if ores::on(world) { ores::had(world, tribe)[CU] } else { aside(world, tribe) };
+    let there = if ores::on(world) { ores::to_ship(world, tribe) } else { aside(world, tribe) };
     if world.copper.harbours.contains(&tribe) { (wanted(world, tribe) - there).max(0.0) } else { 0.0 }
 }
 
@@ -146,7 +146,7 @@ pub(crate) fn open(world: &World, tribe: u32) -> f32 {
 pub(crate) fn news(world: &World, tribe: u32) -> (f32, f32) {
     let open = open(world, tribe);
     let paid = |news: &BTreeMap<u32, Demand>| news.get(&tribe).map_or(0.0, |w| w.paid);
-    if open > 0.0 { (open, paid(&world.copper.word)) } else { ((heard(world, tribe) - ores::had(world, tribe)[CU]).max(0.0), paid(&world.copper.heard)) }
+    if open > 0.0 { (open, paid(&world.copper.word)) } else { ((heard(world, tribe) - ores::to_ship(world, tribe)).max(0.0), paid(&world.copper.heard)) }
 }
 
 /// How much a people without a ship to sell to thinks that its neighbours would buy, for theirs.
@@ -889,6 +889,26 @@ mod tests {
                 assert!(count(&small, Deposit::Copper) >= high.min(3), "seed {seed}, {grid}");
             }
         }
+    }
+
+    #[test]
+    fn what_the_smiths_mean_to_work_leaves_room_for_the_ships() {
+        let (mut w, m) = world();
+        w.cfg = Config { own_metal: true, emergent_money: true, free_prices: true, guilds: true, trade: true, ..w.cfg };
+        assert!(ores::on(&w));
+        let (smith, id) = (m[1], w.tribes[0].id);
+        (w.sim_mut(smith).role, w.sim_mut(smith).retainer_of) = (Some(crate::specialists::Role::Smith), Some(m[0]));
+        w.sim_mut(smith).purse.ore[CU] = 1.0;
+        hear(&mut w, id, Demand { wanted: 4.0, paid: 9.0 });
+        let wanted = wanted(&w, id);
+        ores::dawn(&mut w);
+        assert!(ores::had(&w, id)[CU] == 1.0 && ores::to_ship(&w, id) == 0.0);
+        assert!((open(&w, id) - wanted).abs() < 1e-5 && (news(&w, id).0 - wanted).abs() < 1e-5);
+        // What is over once someone has seen to a blade of their own is as good as on board.
+        let blade = mining::recipe(&w, crate::tech::Artifact::CopperWeapon).0[CU];
+        w.sim_mut(m[2]).purse.ore[CU] = blade + 1.5;
+        ores::dawn(&mut w);
+        assert!((open(&w, id) - (wanted - 1.5)).abs() < 1e-5, "{}", open(&w, id));
     }
 
     #[test]

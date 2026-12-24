@@ -268,11 +268,12 @@ fn assign_smiths(world: &mut World, members: &[SimId], clients: &Clients) {
         };
         let (camp, others) = (s.camp, members.iter().copied().filter(|&p| p != employer));
         let Some((payer, recipient, artifact)) = std::iter::once(employer).chain(others).find_map(orders) else { continue };
+        let Some(metal) = ores::gathers(world, Order { user: recipient, payer, maker: Some(smith), camp }, artifact) else { continue };
         world.sim_mut(payer).store -= artifact.food_cost(world);
         guilds::dues(world, smith, artifact.food_cost(world));
         world.stats.heavy_commission_food += artifact.food_cost(world);
         world.sim_mut(smith).project = Some(Project { artifact, progress: 0.0, recipient, payer: Some(payer) });
-        ores::melt_for(world, Order { user: recipient, payer, maker: Some(smith), camp }, artifact);
+        ores::pays_for(world, payer, metal);
         mining::smelt(world, None, camp, artifact);
         pending.push((recipient, artifact));
     }
@@ -342,14 +343,15 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
         if !worth::hires(world, payer, builder, wage, most) {
             continue;
         }
+        let camp = world.sim(payer).camp;
+        let Some(metal) = ores::gathers(world, Order { user: recipient, payer, maker: None, camp }, artifact) else { continue };
         let (eaten, coin) = guilds::wage(world, payer, builder, wage, most);
         world.sim_mut(payer).store -= price - coin;
         let b = world.sim_mut(builder);
         b.starvation = (b.starvation - eaten).max(-1.0);
         b.project = Some(Project { artifact, progress: 0.0, recipient, payer: Some(payer) });
         world.stats.heavy_commission_food += price;
-        let camp = world.sim(payer).camp;
-        ores::melt_for(world, Order { user: recipient, payer, maker: None, camp }, artifact);
+        ores::pays_for(world, payer, metal);
         mining::smelt(world, None, camp, artifact);
         available.retain(|&id| id != builder);
         pending.push((recipient, artifact));

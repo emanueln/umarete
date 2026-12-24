@@ -45,7 +45,7 @@ use crate::land::{self, Land, NO_OWNER, Terrain};
 use crate::marriage;
 use crate::mining::{self, Deposit, Ores};
 use crate::money;
-use crate::ores::{self, Order};
+use crate::ores;
 use crate::sim::{Sim, SimId};
 use crate::skills;
 use crate::specialists;
@@ -1628,7 +1628,8 @@ fn enough_ore(world: &World, sells: &Stall, forged: &mut Vec<Artifact>, sold: &m
         _ => {
             let Some(a) = item.made().filter(|a| a.takes_ore()) else { return true };
             forged.push(a);
-            let can = mining::can_commit(world, Some(sells.tribe), sells.cell, forged, sold) && ores::enough(world, &sells.ore_sellers, forged, sold);
+            // Whoever makes it may have sold their metal or worked it since it was first thought of.
+            let can = ores::stocked(world, item.seller(), a) && mining::can_commit(world, Some(sells.tribe), sells.cell, forged, sold) && ores::enough(world, &sells.ore_sellers, forged, sold);
             if !can {
                 forged.pop();
             }
@@ -1829,6 +1830,13 @@ fn buy_and_deliver(world: &mut World, stalls: &[Stall], house: u32, v: &Venture,
                 // Only rounding can leave them short if nobody was robbed.
                 if asked > money + 1e-3 {
                     continue;
+                }
+                // Nobody pays for what can't be made any more.
+                if let Some(a) = item.made() {
+                    if !ores::stocked(world, item.seller(), a) {
+                        continue;
+                    }
+                    ores::sets_to_work(world, item.seller(), a);
                 }
                 let asked = asked.min(money);
                 money -= asked;
@@ -2217,6 +2225,8 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     let all_coin = own_coin.iter().fold(coin, |all, x| all + x.1);
     let trip = Trip { tribes: (from.tribe, to.tribe), camps: (from.cell, to.cell), party: &party, food, goods, coin: all_coin, house: None, gain: Some(GAIN * 2.0 * (food + all_coin + in_kind)), cargo: Cargo::Barter };
     let hull = ships::at_hand(world, from.tribe, from.cell, to.cell, None).map(|s| s.1);
+    // What isn't there yet is made before they go.
+    let metal: Vec<(SimId, Ores)> = items.iter().filter_map(|i| Some((i.seller(), i.made()?))).map(|(id, a)| (id, ores::sets_to_work(world, id, a))).collect();
     // What they promised besides food leaves with them, so that nobody can pay a toll with it as well.
     given.resize(items.len(), Vec::new());
     #[cfg(test)]
@@ -2231,6 +2241,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
             own_coin.iter().for_each(|&(who, sum)| world.sim_mut(who).coin += sum);
         }
         money::unpack(world, &there, &given);
+        metal.into_iter().for_each(|(id, of)| ores::thinks_better(world, id, of));
         return false;
     }
     let lost = transit_loss(world, &path, from.wheel, from.pottery, hull) * mining::road_loss(world, from.tribe, buyer.larder.map(|l| l.keeper));
@@ -2266,7 +2277,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
             && came
             && ores::on(world)
         {
-            // It is theirs who gave something for it.
+            // It is theirs who gave something for it, robbed on the way or not.
             let mut gave: Vec<(SimId, f32)> = gives.iter().map(|g| (there[g.stock].who, g.counts / prices.coin)).collect();
             gave.push((payer, in_food * prices.grain));
             ores::split(world, payer, kind, amount, &gave);
@@ -2332,8 +2343,8 @@ fn take_from(world: &mut World, larder: Larder, food: f32) {
     }
 }
 
-/// Something sold changes hands, or falls to whoever robbed them. Returns whether
-/// it got where it was going.
+/// Something sold changes hands, or falls to whoever robbed them. If it had to be made, the
+/// metal is in it already (see `ores::sets_to_work`). Returns whether it got where it was going.
 fn hand_over(world: &mut World, from: &Stall, item: Item, passage: &Passage) -> bool {
     let robber = passage.robbed_by.filter(|_| world.trade_rng.gen_bool((1.0 - passage.kept).clamp(0.0, 1.0) as f64));
     match item {
@@ -2353,7 +2364,6 @@ fn hand_over(world: &mut World, from: &Stall, item: Item, passage: &Passage) -> 
                 let k = world.sim_mut(keeper);
                 k.store = (k.store - cost).max(0.0);
                 world.stats.goods_built += 1;
-                ores::melt_for(world, Order { user: source.owner, payer: source.owner, maker: None, camp: from.cell }, artifact);
                 mining::smelt(world, Some(from.tribe), from.cell, artifact);
                 mining::forged(world, artifact);
                 tools::forged(world, source.owner, artifact);
@@ -2743,6 +2753,66 @@ mod tests {
         assert_eq!(forges(&mut w), 0, "nothing to pay for metal with");
         w.sim_mut(smith).store = 5.0;
         assert_eq!(forges(&mut w), 3, "one takes four months");
+    }
+
+    /// Metal that is owned, on top of what a world has.
+    fn owned_metal(w: &mut World) {
+        w.cfg = Config { mining: true, terrain: true, fire: true, depletion: true, own_metal: true, emergent_money: true, free_prices: true, guilds: true, trade: true, ..w.cfg };
+        assert!(ores::on(w));
+    }
+
+    /// The first of the first tribe has a blade to make for the first of the second, and so much copper.
+    fn blade_for_sale(copper: f32) -> (World, Vec<SimId>, Stall, Stall) {
+        let (mut w, a, b) = barter();
+        owned_metal(&mut w);
+        w.sim_mut(a[0]).purse.ore[Deposit::Copper as usize] = copper;
+        w.sim_mut(b[0]).store = 60.0;
+        let (mut from, mut to) = (stall(&w, 0, HERE, a.clone()), stall(&w, 1, THERE, b.clone()));
+        (from.goods, to.wants) = ([None; Artifact::COUNT], [None; Artifact::COUNT]);
+        let k = Artifact::CopperWeapon as usize;
+        (from.goods[k], to.wants[k]) = (Some(Source { owner: a[0], made: true }), Some(b[0]));
+        (w, a, from, to)
+    }
+
+    #[test]
+    fn a_thing_sold_on_the_road_is_made_of_its_maker_s_metal_once() {
+        let (cu, blade) = (Deposit::Copper as usize, Artifact::CopperWeapon);
+        let (mut w, a, from, to) = blade_for_sale(3.0);
+        let need = mining::recipe(&w, blade).0[cu];
+        assert!(deal(&mut w, &from, &to, true));
+        assert!((w.sim(a[0]).purse.ore[cu] - (3.0 - need)).abs() < 1e-5 && (w.stats.ores.used[cu] - need as f64).abs() < 1e-5);
+        assert_eq!(w.stats.trade.goods_traded, 1);
+
+        // Nobody dares to set out, and nothing is made.
+        let (mut w, a, from, to) = blade_for_sale(3.0);
+        w.land.risk.fill(1.0);
+        assert!(!deal(&mut w, &from, &to, true));
+        assert_eq!(w.stats.trade.halted, 1);
+        assert!(w.sim(a[0]).purse.ore[cu] == 3.0 && w.stats.ores.used[cu] == 0.0);
+
+        // The metal has gone since the thing was thought of.
+        let (mut w, a, from, to) = blade_for_sale(3.0);
+        w.sim_mut(a[0]).purse.ore[cu] = 0.5 * need;
+        assert!(!deal(&mut w, &from, &to, true));
+        assert!(w.sim(a[0]).purse.ore[cu] == 0.5 * need && w.stats.ores.used[cu] == 0.0 && w.stats.goods_built == 0);
+    }
+
+    #[test]
+    fn a_house_pays_nothing_for_what_can_no_longer_be_made() {
+        let cu = Deposit::Copper as usize;
+        let sold = |copper: f32| {
+            let (mut w, a, stalls, buyer) = rings();
+            owned_metal(&mut w);
+            w.sim_mut(a[0]).purse.ore[cu] = copper;
+            let blade = Item::Thing(Artifact::CopperWeapon, Source { owner: a[0], made: true }, buyer);
+            let v = Venture { from: 0, to: 1, wares: Wares::Goods(vec![blade]), buyer, cost: 100.0, profit: 1.0 };
+            let (coin, coffer) = (w.sim(a[0]).coin, w.guilds[0].coffer);
+            let due = buy_and_deliver(&mut w, &stalls, 0, &v, 1.0, &Passage::SAFE, 0.0);
+            (due, w.sim(a[0]).coin - coin, w.guilds[0].coffer - coffer, w.stats.ores.used[cu], w.sim(a[0]).purse.ore[cu])
+        };
+        let (due, paid, home, used, left) = sold(3.0);
+        assert!(due > 0.0 && paid > 0.0 && (paid + home - 100.0).abs() < 1e-3 && used > 0.0 && (used + left as f64 - 3.0).abs() < 1e-5);
+        assert_eq!(sold(0.1), (0.0, 0.0, 100.0, 0.0, 0.1));
     }
 
     #[test]
