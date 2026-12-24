@@ -342,7 +342,7 @@ pub fn walk_out(world: &mut World, f: &Factions, last: SimId) -> bool {
     }
     let tribe = world.tribe.id;
     let text = format!("{} would not follow {}, the new chief, and led {leave} grown people away from the {}", person(leader), person(chief), people(tribe));
-    world.chronicle(ChronicleKind::Leadership, 3, tribe, text);
+    world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
     social::split(world, f, &leaving);
     world.stats.chiefs_refused += 1;
     world.stats.drawn_away += drawn;

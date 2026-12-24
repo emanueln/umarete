@@ -6495,9 +6495,11 @@ nothing else, no network and no server. The Chronicle tab has:
 - **the land** in any year: who held which parcel, how many they were and who led
   them, on the same inked map as the Map tab (see The map), without what is only
   known of the present. Drag along the chart or the line of years, or let it play;
-- **the annals**, in chapters. *Turning points* are what shaped the world: tribes
-  founded, conquered and ended, first inventions, feuds, long reigns. *Tribal
-  affairs* adds successions, raids and revenge, and *everything* adds the rest.
+- **the annals**, in chapters. *Turning points* are what shaped the world: peoples
+  who came, were conquered or ended, first inventions, new ages, long reigns. A people
+  parting counts only when at least an eighth of everyone alive goes, and one joining
+  another only if it once had 200 members. *Tribal affairs* adds the smaller partings,
+  successions, raids, feuds and murders, and *everything* adds the rest.
   They can be searched and narrowed to one tribe or one kind of event. A battle is one entry
   that lists its dead, and exiles who died alone are counted per chapter. Any entry can be
   shown on the map: a battle on the parcel where it was fought, anything else on
@@ -6514,7 +6516,8 @@ tribes by id (`{p12}`, `{t3}`), so two people of the same name are never mixed u
 full. A running world hands it over only when someone asks for it (`live_chronicle`): on turning
 to the tab, on pausing or stepping there, or on looking back. While the world runs on, the
 page says how far the chronicle was written and offers to bring it up to date,
-so that nothing moves under a reader. Long annals are put on the page some hundreds of entries at a time.
+so that nothing moves under a reader. Long annals are put on the page some hundreds of entries at a time. Beside the map they keep to the
+turning points, or to tribal affairs once a people is picked. *Everything* tells the rest.
 
 ## Live view
 
@@ -6588,7 +6591,7 @@ from 75%. A tribe's card has a **Settlements** row.
 
 With politics shown, the land of a people that pays tribute is washed in the colour of whoever
 stands at the head of its chain (`atlas.overlord`), at about two thirds of the strength, so
-that a realm reads as one block. Its border is dotted all round, where that of a people that pays nobody is a line. A chain that comes round on itself is headed by the largest in the
+that a realm reads as one block. Its border is dotted all round, where that of a people that pays nobody is a line. Between peoples who are still in the Stone Age or the Neolithic there is no line at all, only one colour running into the next: villagers know whose fields are whose, but nobody walks the bounds. A chain that comes round on itself is headed by the largest in the
 ring, and an overlord without land still lends its colour. Camps, names and lists keep each
 people's own colour. Pointing at a parcel and a people's card say whom it pays. Past years keep no
 tribute, so they are drawn plain.

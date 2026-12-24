@@ -3273,11 +3273,13 @@ impl World {
             history: Vec::new(),
         });
         let (this, n) = (people(tribe.id), tribe.members.len());
+        // It is news to the whole land when a good part of it goes, and at first whoever comes.
+        let known = parent.is_none() || n * 8 >= self.population().count();
         let text = match parent {
             Some(p) => format!("{n} people left the {} and became the {this}", people(p)),
             None => format!("The {this} came to this land, {n} strong"),
         };
-        self.chronicle(ChronicleKind::Tribe, 3, tribe.id, text);
+        self.chronicle(ChronicleKind::Tribe, 2 + known as u8, tribe.id, text);
     }
 
     pub fn branch_mut(&mut self, id: u32) -> Option<&mut Branch> {

@@ -49,7 +49,7 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 .told{border-left:3px solid var(--red);padding:2px 0 2px 12px;margin:0 0 14px}#who .told p{color:var(--ink)}.told time{color:var(--red);font-size:13px}
 .rows button{display:block;width:100%;border:0;border-radius:3px;background:none;text-align:left;padding:7px 8px;margin:0 -8px;width:calc(100% + 16px);font:16px/1.35 var(--serif)}.rows button:hover{background:var(--wash)}.rows button[aria-pressed=true]{background:var(--wash);box-shadow:inset 3px 0 var(--red)}.rows b{font-weight:600}.rows button>span{display:block;color:var(--mute);font:13px/1.45 var(--sans);font-variant-numeric:tabular-nums}
 .bars button{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 3em;gap:12px;align-items:center}.bars b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bars i{display:block;height:9px;border-radius:0 3px 3px 0;min-width:3px}.bars button>span{text-align:right;font-size:14px;color:var(--ink)}
-.year{display:grid;grid-template-columns:2.8em minmax(0,1fr);gap:12px;padding:4px 0}.year time{color:var(--red);text-align:right;font-size:13px;line-height:1.85}.year.r3{font-weight:600}.year button{font:inherit;border:0;background:none;padding:0;text-align:left;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-decoration-thickness:1px;text-underline-offset:3px}.year button:hover{text-decoration-color:currentColor}
+#telling{width:max-content;margin:2px 0 8px}#telling[hidden]{display:none}#telling button{min-height:30px;font-size:13px}.year{display:grid;grid-template-columns:2.8em minmax(0,1fr);gap:12px;padding:4px 0}.year time{color:var(--red);text-align:right;font-size:13px;line-height:1.85}.year.r3{font-weight:600}.year button{font:inherit;border:0;background:none;padding:0;text-align:left;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-decoration-thickness:1px;text-underline-offset:3px}.year button:hover{text-decoration-color:currentColor}
 .tag{font:600 12px var(--sans);border:1px solid var(--rule);border-radius:3px;padding:0 6px;margin-left:6px;white-space:nowrap}
 #key h3{font-size:16px;font-style:italic;margin:14px 0 4px}#key ul{columns:16em auto;column-gap:24px}#key li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;padding:4px 0;break-inside:avoid;font-size:15px;line-height:1.35}#key svg,#key canvas{width:32px;height:32px}#key small{display:block;color:var(--mute);font:13px/1.4 var(--sans)}#key>p{color:var(--mute);font-size:15px}
 #foot{color:var(--mute);font:13px/1.5 var(--sans);margin-top:22px}
@@ -112,7 +112,7 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 <details class="fold" id="guilds-box" open hidden><summary>Guilds &amp; houses<small></small></summary><div id="guilds" class="rows"></div></details>
 <details class="fold" id="beyond-box" hidden><summary>Beyond the sea<small></small></summary><div id="beyond" class="rows"></div></details>
 <details class="fold" id="nobles-box" open hidden><summary>Noble houses<small></small></summary><div id="nobles" class="rows"></div></details>
-<details class="fold" id="f-annals" open><summary><span id="told">Annals</span></summary><ol id="annals"></ol></details>
+<details class="fold" id="f-annals" open><summary><span id="told">Annals</span></summary><div class="seg" id="telling" role="group" aria-label="How much the annals tell"><button data-n="0">Main events</button><button data-n="1">Everything</button></div><ol id="annals"></ol></details>
 <details class="fold" id="f-key"><summary>On the map</summary><div id="key"></div></details>
 <p id="foot"></p></div></div></aside>
 </div>
@@ -171,7 +171,7 @@ const colour=atlas.colour;
 let now=null,w=null,Y=null,D=null,tab='map';
 /* What is picked, for both views: a people, a parcel, a gang, a person, an entry in the annals. */
 let picked=null,cell=null,gang=null,person=null,entry=null;
-let log=[],heard=0,pops=[],playing=false,speed=SPEEDS[recall('speed',LIVE?0:2)]?recall('speed',LIVE?0:2):0,busy=true,owed=0,frac=0,last=0,tag=0,fights=[],heists=[],strikes=[],struck=new Set(),robbed=new Map(),met=new Map(),said=[],newsUntil=0;
+let log=[],great=[],telling=recall('telling',0),heard=0,pops=[],playing=false,speed=SPEEDS[recall('speed',LIVE?0:2)]?recall('speed',LIVE?0:2):0,busy=true,owed=0,frac=0,last=0,tag=0,fights=[],heists=[],strikes=[],struck=new Set(),robbed=new Map(),met=new Map(),said=[],newsUntil=0;
 /* a year is counted from 1, everywhere */
 const yr=m=>Math.floor(m/12)+1,ends=()=>Math.max(1,Math.ceil(now.month/12)),past=()=>Y!=null&&!!D&&D.borders.length>=Y;
 
@@ -225,7 +225,7 @@ worker.onmessage=({data})=>{
  if(data.tag!==tag)return;
  if(data.error)return fail(`The world stopped: ${data.error}`);
  if(data.chronicle){read(JSON.parse(new TextDecoder().decode(data.chronicle)));const l=waiting;waiting=[];for(const f of l)f();return}
- busy=false;now=data;heard+=now.events.length;log=log.concat(now.events).slice(-4000);pops=pops.concat(now.years);$('wait').hidden=true;
+ busy=false;now=data;now.events.forEach((e,i)=>{if(e[2]>=3)great.push([heard+i,e])});heard+=now.events.length;log=log.concat(now.events).slice(-4000);pops=pops.concat(now.years);$('wait').hidden=true;
  if(!now.tribes.length&&playing){playing=false;button()}
  for(const t of now.tribes)met.set(t.id,t);
  if(Y!=null)return clock();
@@ -242,7 +242,7 @@ let wasm=LIVE?Uint8Array.from(atob(WASM),c=>c.charCodeAt(0)).buffer:null,world='
 /* How a world is begun besides its number: `[farming and herding tribes of every four, size, speed of research, apocalyptic]`. The sizes are those of live.rs: how many peoples found each, and what the command line needs for the same. */
 const SIZES=[[2,'--grid 12 --across 64 --capacity 300 --tribes 2'],[4,''],[4,'--grid 24 --across 128 --capacity 1200']],USUAL=[0,0,1,1,0];let setup=USUAL;
 const flags=([farming,herding,size,pace,doom])=>[SIZES[size][1],farming&&`--farming-tribes ${farming*SIZES[size][0]/4}`,herding&&`--pastoral-tribes ${herding*SIZES[size][0]/4}`,pace!==1&&`--tech-pace ${pace}`,doom&&'--apocalyptic'].filter(Boolean).join(' ');
-function begin(seed,as){tag++;opened.clear();world=seed;setup=as;now=w=Y=D=null;log=[];heard=0;pops=[];waiting=[];picked=cell=gang=person=entry=null;met.clear();fights=[];heists=[];strikes=[];struck.clear();robbed.clear();$('news').hidden=true;owed=frac=0;$('seed').value=seed;$('start').value=as.slice(0,2).join();$('size').value=as[2];$('study').value=as[3];$('apoc').checked=!!as[4];$('mark').textContent=`World ${seed}`;document.title=`World ${seed}: a living world`;$('wait').hidden=false;$('wait').textContent='Waking the world…';$('card').hidden=true;ask({seed:String(seed),setup:as,wasm,months:1});wasm=null;address();if(tab==='chronicle')want(tell)}
+function begin(seed,as){tag++;opened.clear();world=seed;setup=as;now=w=Y=D=null;log=[];great=[];heard=0;pops=[];waiting=[];picked=cell=gang=person=entry=null;met.clear();fights=[];heists=[];strikes=[];struck.clear();robbed.clear();$('news').hidden=true;owed=frac=0;$('seed').value=seed;$('start').value=as.slice(0,2).join();$('size').value=as[2];$('study').value=as[3];$('apoc').checked=!!as[4];$('mark').textContent=`World ${seed}`;document.title=`World ${seed}: a living world`;$('wait').hidden=false;$('wait').textContent='Waking the world…';$('card').hidden=true;ask({seed:String(seed),setup:as,wasm,months:1});wasm=null;address();if(tab==='chronicle')want(tell)}
 /* Put something on the page only when it changed, so that nothing is swapped out under a click, and keep the focus where it was. */
 const laid=new WeakMap();
 function put(el,html){if(laid.get(el)===html)return;laid.set(el,html);const f=el.contains(document.activeElement)&&document.activeElement,key=f&&[...f.attributes].filter(a=>a.name.startsWith('data-')&&a.name!=='data-on').map(a=>`[${a.name}="${CSS.escape(a.value)}"]`).join('');el.innerHTML=html;if(key)el.querySelector(key)?.focus({preventScroll:true})}
@@ -324,7 +324,8 @@ function thenCard(t,n){const c=chiefAt(t.id,Y==null?D.months:Y*12-1);
 function gangCard(mob,t){const names=l=>l.map(p=>esc(p[0])).join(', ');
  return `<h2>${esc(mob.boss[0])}’s gang</h2><p>${t.outcast?'Outcasts in the wild':`Of the ${esc(t.name)}`}, since year ${yr(mob.since)}</p><div class="acts">${close}</div><dl>${row('Boss',esc(mob.boss[0])+(mob.chief?', the chief':''))}${row('Earlier bosses',mob.bosses>1&&num(mob.bosses-1))}${row('Works for them',names(mob.men))}${row('Pays them',names(mob.payers)||'nobody')}${row('Stolen',`${some(mob.stolen,'month')} of food`)}${row('Paid to them',mob.dues?`${some(mob.dues,'month')} of food`:'')}${row('Last theft',mob.last&&`year ${yr(mob.last[0])}, ${mob.last[4]?'and someone was caught':mob.last[3]?`${some(mob.last[3],'month')} of food`:'for next to nothing'}`)}</dl>`}
 /* An entry of the annals by its place in them: `[month, kind, rank, people, text, battle]`. */
-const entryAt=i=>log[i-heard+log.length]||(D&&ev[i]?logged(ev[i]):null);
+/* Only the latest are kept, but for the main events. */
+const entryAt=i=>log[i-heard+log.length]||great.find(g=>g[0]===i)?.[1]||(D&&ev[i]?logged(ev[i]):null);
 /* What is picked, beside the map. */
 function whoCard(){const t=w.tribes.find(t=>t.id===picked),mob=gang!=null&&w.gangs.find(m=>m.id===gang),e=entry!=null&&entryAt(entry);let h='';
  if(e)h+=`<div class="told"><time>Year ${yr(e[0])}</time><p>${D&&ev[entry]?say(ev[entry].s):esc(e[4])}.</p><div class="acts"><button class="btn" data-read>Read it in the annals</button>${t||mob?'':close}</div></div>`;
@@ -352,9 +353,12 @@ function side(){if(!w)return;const people=w.tribes.reduce((s,t)=>s+t.people,0),s
  /* the latest of what is told of whoever is picked, or of everyone */
  const lair=!mob&&t?.hideout&&w.hideouts.find(h=>h[0]===t.id),chief=mob?mob.boss[0]:lair?lair[2]:null,boss=chief&&new RegExp(`(^|[^\\p{L}])${chief.replace(/[^\p{L}]/gu,'\\$&')}($|[^\\p{L}])`,'u'),called=t?.name||(D&&T.get(picked)?.name);
  $('told').textContent=chief?`Annals of ${chief}`:t?.outcast?'Annals of the outcasts':called?`Annals of the ${called}`:'Annals';
- const all=then?ev.length:heard,least=then?0:heard-log.length;said=[];
- for(let i=all-1;i>=least&&said.length<60;i--){if(then&&yr(ev[i].m)>Y)continue;const e=entryAt(i);if(boss?boss.test(e[4]):called?e[3]===picked||e[4].includes(called):e[2]>=1)said.push([i,e])}
- put($('annals'),said.map(([i,e])=>`<li class="year r${e[2]}"><time>${yr(e[0])}</time><span>${e[5]?`<button data-e="${i}" title="Show it on the map">${esc(e[4])}</button>`:esc(e[4])}</span></li>`).join('')||'<li class="year"><time></time><span>Nothing worth telling yet.</span></li>');
+ const all=then?ev.length:heard,least=then?0:heard-log.length,main=!telling&&!boss;said=[];
+ for(const b of $('telling').children)b.setAttribute('aria-pressed',+b.dataset.n===telling);$('telling').hidden=!!boss;
+ /* The main events are those that count for the whole land; of one people, those that count for them. */
+ if(main&&!called)for(let i=great.length-1;i>=0&&said.length<60;i--){if(!then||yr(great[i][1][0])<=Y)said.push(great[i])}
+ else for(let i=all-1;i>=least&&said.length<60;i--){if(then&&yr(ev[i].m)>Y)continue;const e=entryAt(i);if(boss?boss.test(e[4]):called?e[3]===picked||e[4].includes(called):e[2]>=1)if(!main||e[2]>=2)said.push([i,e])}
+ put($('annals'),said.map(([i,e])=>`<li class="year r${main&&!called?2:e[2]}"><time>${yr(e[0])}</time><span>${e[5]?`<button data-e="${i}" title="Show it on the map">${esc(e[4])}</button>`:esc(e[4])}</span></li>`).join('')||'<li class="year"><time></time><span>Nothing worth telling yet.</span></li>');
  $('foot').textContent=`World ${world} after ${some(now.month,'month')}, fingerprint ${now.mark}.${LIVE?` At the turn of a year the command line shows the same for the same world${flags(setup)?` with ${flags(setup)}`:''}.`:''}`}
 
 /* PICKING. All of it is shared by both views. */
@@ -376,6 +380,7 @@ const seat=(h,tribe,at)=>{const c=at<0?null:at;again(tribe===picked&&cell===c&&g
 press($('guilds'),'[data-g]',b=>{const h=w.guilds.find(h=>h[0]===+b.dataset.g);if(h)seat(h,h[3],h[4])});
 press($('nobles'),'[data-n]',b=>{const h=w.noble_houses.find(h=>h[0]===+b.dataset.n);if(h)seat(h,h[2],h[8])});
 press($('who'),'[data-close],[data-history],[data-read],[data-fold],[data-god]',b=>{const d=b.dataset;if('close' in d)pick(null);else if('god' in d){opened.delete(+d.god)||opened.add(+d.god);side()}else if('fold' in d){folded.delete(d.fold)||folded.add(d.fold);keep('folded',[...folded]);side()}else show('chronicle')});
+$('telling').onclick=e=>{const n=e.target.dataset.n;if(n!=null){telling=+n;keep('telling',telling);side()}};
 press($('annals'),'[data-e]',b=>{const i=+b.dataset.e,e=entryAt(i);if(!e)return;entry=i;person=null;side();address();if(e[5])retell(e)});
 for(const d of document.querySelectorAll('.fold')){const open=recall('open',{})[d.id];if(open!=null)d.open=open;d.addEventListener('toggle',()=>keep('open',{...recall('open',{}),[d.id]:d.open}))}
 
@@ -611,6 +616,6 @@ function tick(t){const dt=Math.min(100,t-last);last=t;
  requestAnimationFrame(tick)}
 switches();for(const e of document.querySelectorAll('.live'))e.hidden=!LIVE;
 if(LIVE){const q=asked();tab=q.tab;begin(q.world??'1',q.setup);show(q.tab)}
-else{now=DATA.view;world=now.seed;read(DATA.chronicle);log=ev.map(logged);heard=log.length;for(let y=1;y<=D.borders.length;y++)pops.push(total(y));$('mark').textContent=`World ${world}`;$('wait').hidden=true;const q=asked();tab=q.tab;tell();render();arrive()}
+else{now=DATA.view;world=now.seed;read(DATA.chronicle);log=ev.map(logged);heard=log.length;great=log.map((e,i)=>[i,e]).filter(([,e])=>e[2]>=3);for(let y=1;y<=D.borders.length;y++)pops.push(total(y));$('mark').textContent=`World ${world}`;$('wait').hidden=true;const q=asked();tab=q.tab;tell();render();arrive()}
 button();requestAnimationFrame(tick);
 }</script></body></html>

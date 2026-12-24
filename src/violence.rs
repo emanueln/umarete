@@ -522,7 +522,7 @@ pub(crate) fn take_up(world: &mut World, id: SimId, target: SimId, grudge: Grudg
         if first && world.feuds[f].answered() {
             let [a, b] = world.feuds[f].sides;
             let tribe = world.feuds[f].tribes[0];
-            world.chronicle(ChronicleKind::Feud, 3, tribe, format!("The kin of {} struck back at those of {}: it was a feud now", person(b), person(a)));
+            world.chronicle(ChronicleKind::Feud, 2, tribe, format!("The kin of {} struck back at those of {}: it was a feud now", person(b), person(a)));
             world.chronicle.last_mut().expect("just added").feud = Some(f);
         }
         return (f, s);

@@ -33,6 +33,8 @@ const colour=t=>t.outcast?'#78746c':PIGMENTS[t.root%4][t.shade%6];
 function overlord(T,t){const chain=[t];for(;;){const lord=chain.at(-1).lord,next=lord&&T.get(lord[0]);if(!next)return chain.at(-1);const at=chain.indexOf(next);if(at>=0)return chain.slice(at).reduce((a,b)=>(b.people||0)>(a.people||0)||(b.people||0)===(a.people||0)&&b.id<a.id?b:a);chain.push(next)}}
 /* How strongly the land of a tributary is washed, beside that of whoever it is washed in the colour of. */
 const FAINT=.65;
+/* Villagers and foragers know whose ground they are on, but nobody walks its bounds: their land has no line round it until the age of copper. */
+const unbounded=t=>t.era==='Stone Age'||t.era==='Neolithic';
 /* Colours for faiths and tongues, told apart from the peoples' by being laid on as washes. */
 const WASHES=['#c0392b','#2f6fa8','#d19a1f','#3d8b57','#7d4b9a','#c96a2b','#2a8f92','#a8527c','#6f7f2a','#5a5fae','#8a5a34','#4d7f9e'];
 
@@ -218,7 +220,7 @@ const faithOf=(v,t)=>godsOf(v,t)?.[0][0]??(Array.isArray(t.faith)?t.faith[0]:t.f
 const beliefs=v=>[...new Set(v.tribes.map(t=>faithOf(v,t)).filter(f=>f!=null))].sort((a,b)=>a-b),speech=v=>[...new Set(v.tribes.map(t=>t.tongue).filter(Boolean))].sort();
 
 /* Colour over the ground, which changes when land changes hands or the season turns: the green of the year, washes, how many live where, drought and borders. The sea goes on last, so that nothing has to keep to the shore. */
-function layColour(st,v,o,show){const {W,H,k,ox,oy,g,px,T,s}=st,{G}=g,u=k,L=px>1.4?4:2,green=!show.terrain||!v.season?.length?0:o.fast?.35:round(g.lushness(v)*8)/8,dry=(v.drought||[]).some(d=>d>.05),key=[green,st.held.key,st.picked,JSON.stringify(show),show.politics&&(v.tribes||[]).map(t=>[t.id,st.colour(t),overlord(T,t).id]),show.faiths&&v.tribes.map(t=>[faithOf(v,t),secondOf(v,t)]),show.tongues&&v.tribes.map(t=>t.tongue),show.density&&v.tribes.map(t=>(t.camps||[]).map(c=>[c[0],c[1]])),dry&&v.drought].join('|');
+function layColour(st,v,o,show){const {W,H,k,ox,oy,g,px,T,s}=st,{G}=g,u=k,L=px>1.4?4:2,green=!show.terrain||!v.season?.length?0:o.fast?.35:round(g.lushness(v)*8)/8,dry=(v.drought||[]).some(d=>d>.05),key=[green,st.held.key,st.picked,JSON.stringify(show),show.politics&&(v.tribes||[]).map(t=>[t.id,st.colour(t),overlord(T,t).id,unbounded(t)]),show.faiths&&v.tribes.map(t=>[faithOf(v,t),secondOf(v,t)]),show.tongues&&v.tribes.map(t=>t.tongue),show.density&&v.tribes.map(t=>(t.camps||[]).map(c=>[c[0],c[1]])),dry&&v.drought].join('|');
  if(st.painted&&st.paintKey===key)return;st.paintKey=key;const D=st.painted=st.colours=st.colours?.width===W&&st.colours.height===H?st.colours:sheet(W,H),c=D.getContext('2d'),world=()=>c.setTransform(k,0,0,k,ox,oy),flat=()=>c.setTransform(1,0,0,1,0,0);
  /* the ground as it is in this season, kept until the season turns */
  if(st.greenFor!==green){st.greenFor=green;const t=st.turf=st.turf?.width===W&&st.turf.height===H?st.turf:sheet(W,H),d=t.getContext('2d');d.setTransform(1,0,0,1,0,0);d.globalAlpha=1;d.globalCompositeOperation='copy';d.drawImage(st.base,0,0);if(green){d.setTransform(k,0,0,k,ox,oy);d.globalCompositeOperation='multiply';d.globalAlpha=green;d.drawImage(g.green,...g.reach)}}
@@ -242,9 +244,9 @@ function layColour(st,v,o,show){const {W,H,k,ox,oy,g,px,T,s}=st,{G}=g,u=k,L=px>1
  if(show.density)crowds(st,v,c);
  /* a drought bakes the ground */
  if(dry){world();for(let n=0;n<G.N;n++)if(v.drought[n]>.05&&g.terrain[n]!==SEA){const f=c.createRadialGradient(G.X[n],G.Y[n],.1,G.X[n],G.Y[n],.82);f.addColorStop(0,`rgba(176,88,30,${min(.62,v.drought[n]*.85).toFixed(2)})`);f.addColorStop(1,'rgba(176,88,30,0)');c.fillStyle=f;c.fillRect(G.X[n]-.85,G.Y[n]-.85,1.7,1.7)}flat()}
- /* a people that pays another has a dotted border all round, and everyone else a line */
- if(show.politics){world();c.lineJoin=c.lineCap='round';const line=new Path2D,dots=new Path2D,pays=o=>{const t=T.get(o);return !!t&&overlord(T,t)!==t};for(const b of st.held.between)trace(pays(b.r)||pays(b.l)?dots:line,b.pts,b.closed);
-  const run=(p,w,col,dash=[])=>{c.setLineDash(dash.map(x=>x/k));c.lineWidth=w/k;c.strokeStyle=col;c.stroke(p)};run(st.held.borders,max(3.2*px,s*.066),'rgba(248,237,211,.34)');run(line,max(1.5*px,s*.029),'rgba(51,30,20,.92)');run(dots,max(2.4*px,s*.046),'rgba(51,30,20,.92)',[0,max(5.4*px,s*.105)]);c.setLineDash([]);flat()}
+ /* a people that pays another has a dotted border all round, and everyone else a line, once there is somebody to draw one */
+ if(show.politics){world();c.lineJoin=c.lineCap='round';const line=new Path2D,dots=new Path2D,pays=o=>{const t=T.get(o);return !!t&&overlord(T,t)!==t},early=o=>{const t=T.get(o);return !t||unbounded(t)},bounds=new Path2D;for(const b of st.held.between){const dotted=pays(b.r)||pays(b.l);if(!dotted&&early(b.r)&&early(b.l))continue;for(const p of [bounds,dotted?dots:line])trace(p,b.pts,b.closed)}
+  const run=(p,w,col,dash=[])=>{c.setLineDash(dash.map(x=>x/k));c.lineWidth=w/k;c.strokeStyle=col;c.stroke(p)};run(bounds,max(3.2*px,s*.066),'rgba(248,237,211,.34)');run(line,max(1.5*px,s*.029),'rgba(51,30,20,.92)');run(dots,max(2.4*px,s*.046),'rgba(51,30,20,.92)',[0,max(5.4*px,s*.105)]);c.setLineDash([]);flat()}
  else for(const r of [show.faiths&&st.faithful,show.tongues&&st.spoken])if(r){world();c.lineJoin=c.lineCap='round';c.lineWidth=max(px,s*.02)/k;c.strokeStyle='rgba(51,30,20,.6)';c.setLineDash([max(4*px,s*.08)/k,max(3*px,s*.06)/k]);c.stroke(r.borders);c.setLineDash([]);flat()}
  c.drawImage(st.sea,0,0)}
 /* What changes from month to month: fields, roads, works, what is held sacred, what lies in the ground and what the land suffers. */
