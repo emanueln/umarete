@@ -293,6 +293,9 @@ pub struct Config {
     pub foreign_priests: bool,
     /// Whether each god is for something, and each people knows a pantheon of them that it turns to by what it needs (see `roles`). Needs `many_gods`.
     pub pantheons: bool,
+    /// Servants, craft guilds and gangs need what makes them possible: lasting
+    /// houses and stores, and busy settlements (see `settled`).
+    pub settled_trades: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
     /// south, and people are made for one or the other (see `climate`).
     pub climate: bool,
@@ -626,6 +629,7 @@ impl Config {
             many_gods: false,
             foreign_priests: false,
             pantheons: false,
+            settled_trades: false,
             climate: false,
             physique: false,
             dietary_genes: false,
@@ -693,7 +697,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, realms: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, settled_trades: false, realms: false, ..self }
     }
 }
 
@@ -773,6 +777,7 @@ impl Default for Config {
             many_gods: true,
             foreign_priests: true,
             pantheons: true,
+            settled_trades: true,
             climate: true,
             physique: true,
             dietary_genes: true,
@@ -2052,6 +2057,8 @@ pub struct World {
     pub warbands: Watched<Vec<crate::warbands::Warband>>,
     /// Every guild, order and merchant house there has been.
     pub guilds: Vec<guilds::Guild>,
+    /// Months in a row each craft guild has been where none could last (see `settled`).
+    pub thin_guilds: std::collections::BTreeMap<usize, u16>,
     /// People held for a ransom right now.
     pub hostages: Vec<kidnap::Hostage>,
     /// Every gaming house and tavern there has been.
@@ -2272,6 +2279,7 @@ impl World {
             crews: Vec::new().into(),
             warbands: Vec::new().into(),
             guilds: Vec::new(),
+            thin_guilds: Default::default(),
             noble_houses: Vec::new(),
             prices: Default::default(),
             rates: Default::default(),
