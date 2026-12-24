@@ -686,7 +686,7 @@ fn govern(world: &mut World) {
 
 /// The ruler puts someone in charge of a camp: kin and the loyal first, and best of all someone who lives there.
 fn appoint(world: &mut World, chief: SimId, cell: usize, there: &[SimId]) {
-    let heir = crate::peerage::heir(world, chief, cell);
+    let heir = crate::peerage::heir(world, chief, &[cell]);
     let taken = |id: SimId| world.tribe.state.governors.iter().any(|g| g.who == id);
     let c = world.sim(chief);
     let fits = |id: SimId| {

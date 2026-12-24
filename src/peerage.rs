@@ -148,13 +148,13 @@ pub(crate) fn grant(world: &mut World, chief: SimId, g: Governor, months: u32) {
     world.chronicle(ChronicleKind::Leadership, if first { 3 } else { 1 }, tribe, text);
 }
 
-/// The heir to a camp that a house holds, if there is one and the ruler lets them have it.
-pub(crate) fn heir(world: &mut World, chief: SimId, cell: usize) -> Option<SimId> {
+/// The heir to land that a house holds among these parcels, if there is one and the ruler lets them have it.
+pub(crate) fn heir(world: &mut World, chief: SimId, cells: &[usize]) -> Option<SimId> {
     if !on(world) {
         return None;
     }
     let tribe = world.tribe.id;
-    let h = world.noble_houses.iter().position(|h| h.ended.is_none() && h.tribe == tribe && h.lands.contains(&cell))?;
+    let h = world.noble_houses.iter().position(|h| h.ended.is_none() && h.tribe == tribe && h.lands.iter().any(|c| cells.contains(c)))?;
     let house = &world.noble_houses[h];
     let head = world.sim(house.head);
     let fit = |&id: &SimId| {
@@ -162,7 +162,7 @@ pub(crate) fn heir(world: &mut World, chief: SimId, cell: usize) -> Option<SimId
         id != chief && s.alive && s.is_adult() && !s.is_bound(world.month) && s.carrying.is_none() && world.tribe.members.contains(&id)
             && !world.tribe.state.governors.iter().any(|g| g.who == id)
     };
-    let key = |id: SimId| (world.sim(id).camp == cell, id == house.head, social::close_kin(world.sim(id), head), world.sim(id).age, std::cmp::Reverse(id));
+    let key = |id: SimId| (cells.contains(&world.sim(id).camp), id == house.head, social::close_kin(world.sim(id), head), world.sim(id).age, std::cmp::Reverse(id));
     let who = house.members.iter().copied().filter(fit).max_by_key(|&id| key(id))?;
     let (s, c) = (world.sim(who), world.sim(chief));
     let kin = if social::close_kin(s, c) || s.noble_house.is_some() && s.noble_house == c.noble_house { KIN } else { 1.0 };
@@ -173,19 +173,11 @@ pub(crate) fn heir(world: &mut World, chief: SimId, cell: usize) -> Option<SimId
         return Some(who);
     }
     let house = &mut world.noble_houses[h];
-    house.lands.retain(|&c| c != cell);
+    house.lands.retain(|c| !cells.contains(c));
     house.slight = (house.slight + SLIGHTED).min(1.5);
     world.stats.nobility.refused += 1;
     world.chronicle(ChronicleKind::Leadership, 2, tribe, format!("{} would not let {} have the land that the house of {name} had held among the {}", person(chief), person(who), people(tribe)));
     None
-}
-
-/// Someone has followed the last governor of a province. If it was within the house that is the way of it.
-pub(crate) fn followed(world: &mut World, last: SimId, who: SimId) {
-    let of = world.sim(who).noble_house;
-    if on(world) && of.is_some() && world.sim(last).noble_house == of && world.noble_houses[of.unwrap() as usize].lands.contains(&world.sim(who).camp) {
-        world.stats.nobility.inherited += 1;
-    }
 }
 
 /// What speaks for one ruler over many lands, and the houses with enough behind them
@@ -196,12 +188,6 @@ pub(crate) fn one_hand(world: &World) -> f32 {
 
 pub(crate) fn has_a_say(world: &World, h: &nobility::NobleHouse) -> bool {
     !on(world) || !h.lands.is_empty() || h.members.len() >= FEW / 2
-}
-
-/// How much someone of the last governor's house is looked to for the next in a province.
-pub(crate) fn succeeds(world: &World, last: Option<SimId>, id: SimId) -> f32 {
-    let house = |id: SimId| world.sim(id).noble_house;
-    if on(world) && last.is_some_and(|g| house(g).is_some() && house(g) == house(id)) { 1.0 } else { 0.0 }
 }
 
 /// The will of a governor to go their own way, given what their house has against the ruler.
@@ -323,7 +309,7 @@ mod tests {
             for _ in 0..200 {
                 w.noble_houses[h].slight = 0.0;
                 w.noble_houses[h].lands = vec![cell];
-                kept += (heir(&mut w, m[0], cell) == Some(m[2])) as u32;
+                kept += (heir(&mut w, m[0], &[cell]) == Some(m[2])) as u32;
             }
             assert!(resentment(&w, m[2], 0.1) >= 0.1);
             kept

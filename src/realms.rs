@@ -459,7 +459,7 @@ fn governor(world: &World, p: &Province, locals: &[SimId]) -> Option<SimId> {
     }
     let claim = |id: SimId| {
         let s = world.sim(id);
-        s.rank + s.t(Trait::Loyalty) / 100.0 + crate::peerage::succeeds(world, p.governor, id) + if world.tribe.state.governors.iter().any(|g| g.who == id) { 1.0 } else { 0.0 }
+        s.rank + s.t(Trait::Loyalty) / 100.0 + if world.tribe.state.governors.iter().any(|g| g.who == id) { 1.0 } else { 0.0 }
     };
     locals.iter().copied().filter(|&id| free(id)).max_by(|&a, &b| claim(a).total_cmp(&claim(b)))
 }
@@ -509,15 +509,20 @@ fn dues(world: &mut World, chief: SimId, governor: SimId, locals: &[SimId], word
 /// Once a year, while the tribe is active. Those in the same camp as the
 /// ruler have no need to wait for a governor or a collector.
 fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
-    let locals: Vec<_> = world.tribe_population(&world.tribe).filter(|s| s.alive && s.is_adult() && p.cells.contains(&s.camp)).map(|s| s.id).collect();
+    let mut locals: Vec<_> = world.tribe_population(&world.tribe).filter(|s| s.alive && s.is_adult() && p.cells.contains(&s.camp)).map(|s| s.id).collect();
+    if p.governor.is_none_or(|g| !locals.contains(&g)) && let Some(c) = world.tribe.chief && let Some(heir) = crate::peerage::heir(world, c, &p.cells) {
+        if !locals.contains(&heir) {
+            world.sim_mut(heir).camp = p.cells[0];
+            locals.push(heir);
+        }
+        p.governor = Some(heir);
+        p.since = world.month;
+    }
     let n = locals.len() as f32;
     let last = p.governor;
     p.governor = governor(world, p, &locals);
     if last != p.governor {
         p.since = world.month;
-        if let (Some(last), Some(who)) = (last, p.governor) {
-            crate::peerage::followed(world, last, who);
-        }
     }
     let Some(g) = p.governor else { return false };
     let chief = world.tribe.chief;
