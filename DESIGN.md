@@ -5087,7 +5087,7 @@ judged buyers by the market's price even when they asked less. In the same six s
 loads that go along the coast, fewer in convoy. They keep the cargo and carry captives off for good.
 
 **Raiders.** Realms in turmoil send fleets of 1 to 3 ships with 11 fighters each: one in 150 years from a quiet realm, one in 12 from one in ruins.
-They look for riches within reach and little to guard them. A chief fights, pays them to go (up to 30% of the camp's stores, capped at 2.5 months of food's worth per fighter, with coin at its local worth and silver or copper by weight handed over first and bulky food capped at 22 months per ship; word of it gets around), or gives them
+They look for riches within reach and little to guard them. A chief fights, pays them to go (up to 30% of the camp's stores, capped at 2.5 months of food's worth per fighter, with coin at its local worth and silver or copper by weight handed over first and bulky food capped at 22 months per ship — so 2 ships and 22 raiders at a wealthy camp that once paid 825 months of food now take at most 55 months' worth, and at most 44 months in food; luxuries in `world.treasures.chests` are out of scope; word of it gets around), or gives them
 a beach and has them fight for the island. A fleet with nowhere to go back to brings families, and settles if it wins, with its tongue, faith and ways, and seed corn.
 With `--apocalyptic` fleets have 2 to 5 ships and come 2.5 times as often, and after an eruption, a great wave, sunless years or a drought 2 to 4 of them come within
 five years: a **wave**. Never more than one ship for every 70 people on the coast, and one more, so none ends the world at a stroke.

@@ -1316,7 +1316,8 @@ fn depart(world: &mut World, t: usize) {
     world.relations.retain(|&(a, b), _| a != id && b != id);
 }
 
-/// How many months of food a single coin buys at `cell` (or its market), defaulting to 1.
+/// A coin's worth next to the usual at `cell` (or its market), defaulting to 1. The food it buys is
+/// `coin / grain`, so this matches food counted at usual worth.
 fn coin_worth(world: &World, cell: usize) -> f32 {
     let p = world.prices.get(&cell).or_else(|| world.market_of.get(&cell).and_then(|m| world.prices.get(m)));
     p.map_or(1.0, |p| p.coin).max(worth::NEVER_ZERO)
@@ -1519,6 +1520,7 @@ struct Danegeld {
     coin: f32,
     valuables: f32,
     food: f32,
+    #[cfg(test)]
     worth: f32,
 }
 
@@ -1529,7 +1531,7 @@ fn tell_danegeld(paid: Danegeld) -> String {
         parts.push(format!("{:.0} coin", paid.coin));
     }
     if paid.valuables >= 0.5 {
-        parts.push(format!("{:.0} worth of silver and copper", paid.valuables));
+        parts.push(format!("silver and copper worth {:.0} months of food", paid.valuables));
     }
     if paid.food >= 0.5 {
         parts.push(format!("{:.0} months of food", paid.food));
@@ -1538,7 +1540,7 @@ fn tell_danegeld(paid: Danegeld) -> String {
         return if paid.coin > 0.0 {
             format!("{:.1} coin", paid.coin)
         } else if paid.valuables > 0.0 {
-            format!("{:.1} worth of silver and copper", paid.valuables)
+            format!("silver and copper worth {:.1} months of food", paid.valuables)
         } else {
             format!("{:.1} months of food", paid.food)
         };
@@ -1579,14 +1581,18 @@ fn buy_off(world: &mut World, who: &[SimId], ships: usize, fighters: usize) -> D
             left_coin -= give;
         }
         remaining = (remaining - paid.coin * coin_value).max(0.0);
+        if remaining < 1e-3 {
+            remaining = 0.0;
+        }
     }
 
     // Silver and copper by weight go next, from those holding the most.
-    if money::on(world) && remaining > 0.0 {
+    if money::on(world) && remaining >= 1e-3 {
         let mut holders: Vec<(f32, SimId)> = who.iter().copied().map(|m| (money::for_strangers(world, m), m)).filter(|&(v, _)| v > 0.0).collect();
         holders.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         for (_, m) in holders {
-            if remaining <= 0.0 {
+            if remaining < 1e-3 {
+                remaining = 0.0;
                 break;
             }
             let got = money::to_strangers(world, m, remaining);
@@ -1596,7 +1602,7 @@ fn buy_off(world: &mut World, who: &[SimId], ships: usize, fighters: usize) -> D
     }
 
     // Bulky food only fills whatever demand and hold room are left.
-    let food_target = remaining.min(ships as f32 * HOLD_PER_SHIP);
+    let food_target = if remaining < 1e-3 { 0.0 } else { remaining.min(ships as f32 * HOLD_PER_SHIP) };
     let total_food: f32 = who.iter().map(|&m| { let s = world.sim(m); s.store.max(0.0) + s.grain.max(0.0) }).sum();
     if total_food > 0.0 && food_target > 0.0 {
         let frac = (food_target / total_food).min(1.0);
@@ -1610,7 +1616,10 @@ fn buy_off(world: &mut World, who: &[SimId], ships: usize, fighters: usize) -> D
         }
     }
 
-    paid.worth = paid.coin * coin_value + paid.valuables + paid.food;
+    #[cfg(test)]
+    {
+        paid.worth = paid.coin * coin_value + paid.valuables + paid.food;
+    }
     paid
 }
 
@@ -2532,7 +2541,34 @@ pub(crate) mod tests {
         assert!(((food_before - food_after) - paid.food).abs() < 1e-3, "food conserved");
         assert!((paid.food + paid.valuables - 55.0).abs() < 1e-2, "{paid:?}");
         let text = tell_danegeld(paid);
-        assert!(text.contains("silver and copper") && text.contains("months of food"), "{text}");
+        assert!(text.contains("silver and copper worth ") && text.contains(" months of food"), "{text}");
+    }
+
+    #[test]
+    fn danegeld_ignores_float_residue_after_coin_covers_demand() {
+        let mut w = world(31);
+        w.cfg = Config { trade: true, guilds: true, real_prices: true, free_prices: true, emergent_money: true, ..w.cfg };
+        let who = w.tribes[0].members.clone();
+        let cell = w.sim(who[0]).camp;
+        // Non-binary coin worth so `want_coin * coin_value` can leave tiny float residue.
+        w.prices.insert(cell, trade::Prices { coin: 0.7, ..trade::Prices::USUAL });
+        for (i, &m) in who.iter().enumerate() {
+            let s = w.sim_mut(m);
+            s.store = 500.0;
+            s.coin = 10.0;
+            if i == 0 {
+                s.purse.ore[Deposit::Silver as usize] = 4.0;
+            }
+        }
+        let silver_before: f32 = who.iter().map(|&m| w.sim(m).purse.ore[Deposit::Silver as usize]).sum();
+        let food_before: f32 = who.iter().map(|&m| w.sim(m).store + w.sim(m).grain).sum();
+        let paid = buy_off(&mut w, &who, 2, 22);
+        let silver_after: f32 = who.iter().map(|&m| w.sim(m).purse.ore[Deposit::Silver as usize]).sum();
+        let food_after: f32 = who.iter().map(|&m| w.sim(m).store + w.sim(m).grain).sum();
+        assert_eq!(paid.valuables, 0.0, "no speck of silver taken: {paid:?}");
+        assert_eq!(silver_after, silver_before, "silver untouched");
+        assert_eq!(paid.food, 0.0, "no speck of food taken: {paid:?}");
+        assert_eq!(food_after, food_before, "food untouched");
     }
 
     #[test]
