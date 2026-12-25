@@ -3865,7 +3865,160 @@ Tribes of equals bind fewer of their own, see fewer revolts and take in runaways
 
 ## Food policy and tribute
 
-Every head feeds their own network, and their genes decide how:
+### A store at each hearth
+
+A couple in one camp shares a store. Young children
+eat with a parent or the elder kin who take them in, and the bound with their
+holder. A bride brings the food in her store. On parting she takes one
+adult share. Seed grain and goods stay with their holder on both occasions.
+They still sow their own seed and can trade what they own. The
+widowed keep the store. Without them it goes to the children, then other kin,
+then the chief or someone still living there. A patron's strongest client
+inherits the following.
+
+Each founding people draws one of the four ways below, with equal chances.
+Those who leave take the custom along, and so does a province that breaks
+away. A chief gives relief as they see fit, but houses share by custom. Once a
+chief has ruled for two years, and as long as they would rather share another way,
+there is a chance of one in 360 each month that theirs becomes the custom. Then it
+outlasts them. A reign may well end before that, so a founding custom can last for
+generations. A people remembers how years went under the way it lived by, not
+the one its chief would have liked. A concession
+to a faction or a rule set with `--policy` leaves the custom intact.
+Each hearth feeds its own and
+keeps a month's food. Under `equal` or `need` the rest goes to a common
+granary in camp. Else a generous, ambitious chief or patron with food to
+spare may start one. There, after helping neighbours, households give a
+share of what they have above two months' food, according to generosity.
+
+Where people pool, they draw their shares before asking a neighbour.
+Else they ask around first. Kin and gift partners remember the gift on both
+sides as long as there is room for the tie. Neighbours lend next, starting
+with whoever can spare the most now. A borrower may owe several people.
+Good credit and written records let them borrow more, up to one limit for
+all they owe. A patron can give and lend too. A gift brings standing and
+makes a client slower to leave. Under `kin-first` the patron feeds kin first.
+
+A change of patron leaves each debt where it was. The borrower pays from
+surplus in camp, in order of the lenders' numbers. A debt to someone who
+now eats at the same hearth lapses. When the two go to different camps or
+peoples the lender takes the loss. Whoever is owed most may claim the
+borrower's labour if the debt to them alone is heavy enough. The borrower pays
+the other lenders with what there is before being bound, and they lose the rest: a
+holder doesn't answer for it. The first
+heir takes a lender's claims. A borrower's estate pays what it can.
+Food lent this way counts in the report's total of food lent, as its defaults do.
+
+The chief gives relief after the granary has fed those it can.
+Under `equal` each gets the same fraction of what they lack. Else children,
+pregnant women and the hungriest go first. These meals count in `ate_pool`.
+After allowing for this month's meals there is room for one more month
+in pots, or two where people dig pits. When there is too much to fit, each
+house gives the same fraction of its offer and keeps the rest. Food keeps
+as well as in a pot or a sealed pit respectively. The local chief takes the key. In their absence a keeper stays
+on or a local adult takes charge, but nobody who is bound. None of it counts as the
+keeper's own. A keeper can skim it, thieves know where it is, and raiders can carry
+away what they have room for. A thief robs either the granary or a hearth. The
+keeper misses what is gone from the granary, and what is paid back goes there. The
+victors keep it when they take the camp.
+
+A full granary holds a camp in place like any other store. When the camp moves, the
+common food goes along in the same proportion as everyone's own, and the
+rest counts as left behind (`granary_left`). Where a camp joins another or loses its
+ground, those who lived there fetch what their hands are free for at the end of the
+camps' month. Granaries go with the people if the whole camp goes to another tribe, and
+with the ground if a parcel is handed over. Outcasts taken in
+fetch theirs on the way to their hosts' ground. A band that moves its lair, and people who break away to
+a camp of their own, take what their hands are free for at once, and the rest counts as left behind.
+
+Captors get the captive and no food from the captive's hearth. It stays with whoever
+ate there, a wife before the others, or else goes to the heirs, along with the captive's pits and pots. Only those who
+part by choice divide the store.
+People reckon what is there against the work still to do, in proportion to
+the mouths each house feeds in that camp.
+
+Whoever follows the chief and camps there gives dues as other clients do, or pools with the
+camp, and pays no tribute on top. Everyone else does.
+
+Clients look to the food at a patron's hearth, whoever keeps it. Tribute,
+dues, tolls and a captain's share of the spoils go home. There a patron
+finds the wages of their retainers. At rites and calendar feasts even a
+client can give from their own hearth, leaving a month's food and the
+wages owed by the house. What people eat there counts in `ate_feasts`.
+
+A house takes on specialists and keeps them out of what it has beyond a month's food for its own.
+All who follow one head in a camp share a single priest, smith or scribe, and those who follow the chief share five, with a second
+priest or scribe only where a rich chief has work for them. A house that
+comes to follow another lets go of those beyond that. A captain's fighters are still their own, within that number.
+The head of a following backs its hungry tinkerers too, with what their house can spare after a month's food.
+
+`--no-household-stores` turns all this off: whole followings eat from one store as below, there are no
+camp granaries, and no way of sharing outlasts the chief who chose it. The new system draws from its own random stream
+(`World::household_rng`). The live view's JSON data gives each tribe's custom as `sharing`, and its `granaries` as
+`[parcel, months of food, keeper]`. The page does not draw them yet.
+
+The CSV has the Gini of food and grain between hearths for each year, and counts from the
+beginning of the run of where meals came from (`ate_home`, `ate_pool` and so on), of what rotted in stores (`store_rot`, seed grain apart), of
+food left behind in granaries, and of self-sales, starved adults and starved children. A meal counts where it came from last.
+
+**What it does.** Four small worlds (grid 6, across 32, capacity 75, two farming peoples, tech pace 2), means over
+years 101–300. Deaths and self-sales are per thousand person-years, and rot and food left in granaries per hundred eaten:
+
+|Rules|Seed|People|Per km²|Hungry %|Starved adults|Starved children|Gini|Rot|Granary left|Self-sales|Chiefdoms|Warriors|Trips a year|Priests|
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|Networks|1|889|1.29|3.49|7.30|8.39|0.796|20.0|–|1.81|5.05|92|85|8.4|
+|Hearths|1|676|0.98|4.82|7.15|9.76|0.560|17.0|0.12|0.65|4.33|72|59|4.9|
+|Networks|2|486|0.74|1.99|2.27|7.54|0.852|32.3|–|0.67|5.37|61|103|0.8|
+|Hearths|2|809|1.18|2.07|3.52|5.56|0.590|14.4|0.13|0.71|6.43|98|133|9.6|
+|Networks|3|576|0.84|2.40|4.97|5.89|0.867|25.2|–|0.87|4.29|71|73|5.8|
+|Hearths|3|1474|2.14|1.93|3.60|5.37|0.574|22.4|0.18|0.56|3.97|134|107|27.7|
+|Networks|4|1791|2.62|2.37|4.34|4.77|0.842|33.2|–|2.61|3.32|145|117|9.2|
+|Hearths|4|525|0.85|1.02|1.97|3.16|0.547|18.9|0.31|0.20|4.26|70|80|7.4|
+|Networks|Mean|936|1.37|2.56|4.72|6.65|0.839|27.7|–|1.49|4.51|92|94|6.0|
+|Hearths|Mean|871|1.29|2.46|4.06|5.96|0.568|18.2|0.19|0.53|4.75|94|95|12.4|
+
+Two full-size worlds with four farming peoples at tech pace 2 were each stopped after 125 seconds, both rules side by side. The rows compare
+the years both had reached, from year 101 to 224 on seed 1 and to 242 on seed 2:
+
+|Rules|Seed|People at the end|People|Per km²|Hungry %|Starved adults|Starved children|Gini|Rot|Granary left|Self-sales|Chiefdoms|Warriors|Trips a year|Priests|Years in 125 s|
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|Networks|1|6876|3824|0.65|4.01|5.82|7.82|0.842|16.9|–|1.06|36.4|442|463|34.3|293|
+|Hearths|1|9977|5304|0.87|3.57|5.72|8.05|0.724|17.7|0.32|1.11|42.8|563|594|28.7|224|
+|Networks|2|6727|3400|0.64|2.96|3.52|4.97|0.852|27.3|–|1.60|26.8|390|506|27.0|275|
+|Hearths|2|8108|4987|0.85|3.24|5.41|7.74|0.615|13.3|0.17|1.30|32.7|540|612|51.5|242|
+
+Food is shared out more evenly between hearths on all six seeds. Rot fell on five and self-sale on four, though on seed 2 of the small worlds and seed 1 of
+the large ones people sold themselves slightly more often. Hunger and starvation went either way: on the second large world adults and children starved
+about half as often again. Both large worlds had more people with hearths (39% and 47% more). The small ones had 7% fewer on average, but there seeds under the same rules
+differ up to fourfold, and two large worlds are too few to tell. Years take longer to run with more people in them. For each person-year lived, the
+first large world took about 30% longer than with networks and the second the same.
+
+The old rules don't count rot, deaths by hunger or the Gini by themselves. Their rows come from a copy of the code before
+household stores with nothing added but these counters.
+
+Those tables leave much open. Four small worlds are too few: on twelve seeds, in years 101–160 and on an earlier version of
+these rules, there were 358 ± 48 people with hearths and 393 ± 61 without (± is the standard error), higher on six seeds
+and lower on six. A gap may still open after year 160, when the four long runs drew apart. Over years 101–300 the small worlds
+with hearths knew fewer techniques (20.6 against 22.2), kept fewer smiths (4.4 against 7.7) and had twice the priests (12.4
+against 6.0).
+
+One later pair of seed 1, on the same small world at the usual tech pace, ran 400 years each with the switch on and off.
+These are means over years 101–400:
+
+|Rules|People at the end|People|Per km²|Hungry %|Techniques|Priests|Smiths|Chiefdoms|Warriors|Trips a year|
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|Networks|1102|719|1.04|3.9|17.4|4.3|3.7|3.42|81|54|
+|Hearths|2856|1352|1.96|3.5|20.5|5.7|15.0|7.56|164|134|
+
+With hearths the Gini was 0.616, rot 14.9 and food left in granaries 0.21 per hundred eaten, and per thousand
+person-years 6.90 adults and 8.02 children starved and 1.06 people sold themselves. Here hearths ended with more people,
+techniques and smiths, the other way round from the means above. It is one world, so it shows how far single seeds swing
+and settles nothing.
+
+### Ways of sharing, and tribute
+
+With `--no-household-stores` every head keeps the store and feeds their own network, and their genes decide how. With
+hearths a chief leans to a way by the same genes and gives relief by it, while the hearths go by custom:
 
 | Policy | Rule | Chosen when |
 | --- | --- | --- |

@@ -200,8 +200,8 @@ pub fn void_titles(world: &mut World, holders: &[SimId]) {
     }
 }
 
-/// Whom someone in the active tribe is on record as owing: whoever keeps the
-/// store they eat from.
+/// Who holds the old network debt. A household food loan carries its own
+/// lender even when the borrower takes another patron.
 pub fn creditor(world: &World, id: SimId) -> Option<SimId> {
     (strength(world) > 0.0).then(|| camp::leader_of(world, id)).filter(|&c| c != id)
 }
@@ -219,7 +219,7 @@ pub fn recover(world: &mut World, id: SimId, creditor: Option<SimId>) {
     s.grain -= from_grain;
     let paid = from_store + from_grain;
     s.debt = (s.debt - paid).max(0.0);
-    world.sim_mut(creditor).store += paid;
+    crate::household::put(world, creditor, paid);
     // What the food doesn't cover comes out of their purse.
     let coin = guilds::settle(world, id, creditor, due - paid);
     let s = world.sim_mut(id);
@@ -252,12 +252,15 @@ pub(crate) fn need_of_all(world: &World, id: SimId) -> f32 {
 
 /// All of those.
 fn fed_by(world: &World, id: SimId) -> Vec<SimId> {
+    if world.cfg.household_stores {
+        return crate::worth::fed_by(world, crate::household::hearth(world, id));
+    }
     if world.between_months() {
         return fed_among(world, id, &world.tribe_around(id).members);
     }
     let mut fed = farm::family(world, id);
-    if camp::leader_of(world, id) == id {
-        let follows = |&m: &SimId| m != id && world.sim(m).alive && world.sim(m).patron.is_some() && camp::leader_of(world, m) == id;
+    if crate::household::larder(world, id) == id {
+        let follows = |&m: &SimId| m != id && world.sim(m).alive && world.sim(m).patron.is_some() && crate::household::larder(world, m) == id;
         for m in world.tribe.members.iter().copied().filter(follows) {
             fed.extend(farm::family(world, m));
         }
@@ -273,6 +276,10 @@ pub(crate) fn need_among(world: &World, id: SimId, members: &[SimId]) -> f32 {
 }
 
 fn fed_among(world: &World, id: SimId, members: &[SimId]) -> Vec<SimId> {
+    if world.cfg.household_stores {
+        let head = crate::household::hearth(world, id);
+        return members.iter().copied().filter(|&m| world.sim(m).alive && world.sim(m).is_born() && crate::household::hearth(world, m) == head).collect();
+    }
     let mut fed = farm::family(world, id);
     for m in members.iter().copied().filter(|&m| m != id && world.sim(m).alive && world.sim(m).patron.is_some() && trade::keeper(world, m) == id) {
         fed.extend(farm::family(world, m));
@@ -459,17 +466,17 @@ fn sell(world: &mut World, seller: SimId, buyer: SimId, field: usize, plots: u32
         let settled = s.debt.min(left);
         s.debt -= settled;
         left -= settled;
-        world.sim_mut(creditor).store += settled;
+        crate::household::put(world, creditor, settled);
         let settled = guilds::settle(world, seller, creditor, world.sim(seller).debt.min(coin));
         world.sim_mut(seller).debt -= settled;
     }
     // A follower's store is swept into their head's, who may be the buyer, so
     // theirs goes into the family's own granary.
-    let keeps_store = camp::leader_of(world, seller) == seller;
-    let s = world.sim_mut(seller);
-    if keeps_store {
-        s.store += left;
+    let keeper = crate::household::larder(world, seller);
+    if world.cfg.household_stores || keeper == seller {
+        world.sim_mut(keeper).store += left;
     } else {
+        let s = world.sim_mut(seller);
         // Food is food, not the seed of a good strain.
         let seed = if s.grain > 0.0 { s.seed } else { farm::WILD_SEED };
         farm::add_grain(s, left, seed);

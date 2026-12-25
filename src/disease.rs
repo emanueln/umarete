@@ -134,8 +134,11 @@ fn call_healer(world: &World, s: &Sim, has_healer: bool) -> Option<SimId> {
 
 /// Whose store someone lives from: that of their network, or for a child their parent's.
 fn payer(world: &World, s: &Sim) -> SimId {
+    if world.cfg.household_stores {
+        return crate::household::hearth(world, s.id);
+    }
     let raised = [s.mother, s.father].into_iter().flatten().find(|&p| !s.is_adult() && world.sim(p).alive);
-    camp::leader_kept(world, raised.unwrap_or(s.id))
+    crate::household::kept(world, raised.unwrap_or(s.id))
 }
 
 fn pay(world: &mut World, patient: SimId, healer: SimId) {

@@ -14,7 +14,7 @@
 //! left behind is out of anyone's reach until it is dug up.
 
 use crate::mining;
-use crate::camp::{self, NO_CAMP};
+use crate::camp::NO_CAMP;
 use crate::farm;
 use crate::food;
 use crate::sim::{Sim, SimId};
@@ -34,6 +34,12 @@ const MOST: usize = 3;
 /// What is left of what would spoil: in a sealed pit, and in a pot.
 const SEALED: f32 = 0.2;
 const POTTED: f32 = 0.6;
+
+/// A common heap is kept under cover, and sealed where people dig pits.
+pub(crate) fn granary_loss(world: &World) -> f32 {
+    if world.cfg.pits { SEALED } else { POTTED }
+}
+
 /// Monthly chance that a pit falls in, and that one is under water in the wettest year,
 /// and how much likelier that is by a river. What gets wet rots, by up to so much.
 const FALLS_IN: f64 = 0.006;
@@ -142,7 +148,7 @@ pub(crate) fn raided(world: &mut World, id: SimId) -> f32 {
 
 /// Share of someone's food that a thief gets at.
 pub(crate) fn sees(world: &mut World, thief: SimId, keeper: SimId) -> f32 {
-    let inside = camp::leader_of(world, thief) == keeper || world.sim(keeper).tribe == world.sim(thief).tribe && farm::same_household(world, thief, keeper);
+    let inside = crate::household::larder(world, thief) == keeper || world.sim(keeper).tribe == world.sim(thief).tribe && farm::same_household(world, thief, keeper);
     open_to(world, keeper, if inside { INSIDER } else { FINDS }, |t| &mut t.thieves)
 }
 
@@ -211,8 +217,10 @@ fn wet(world: &World, cell: usize) -> f32 {
 
 /// Food for whoever keeps the store someone lives off.
 fn put_away(world: &mut World, id: SimId, food: f32) {
-    let s = world.sim_mut(id);
-    if s.patron.is_none() {
+    let keeper = crate::household::owner(world, id);
+    let keeps = crate::household::keeps(world, keeper);
+    let s = world.sim_mut(keeper);
+    if keeps {
         s.store += food;
     } else {
         farm::add_grain(s, food, farm::WILD_SEED);
@@ -273,7 +281,7 @@ fn look_after(world: &mut World, members: &[SimId], id: SimId) {
         }
         if !at_home
             && world.pits_rng.gen_bool(DUG_UP)
-            && let Some(&finder) = members.iter().find(|&&m| m != id && place(world, world.sim(m)) == Some(cell) && camp::leader_of(world, m) == m)
+            && let Some(&finder) = members.iter().find(|&&m| m != id && place(world, world.sim(m)) == Some(cell) && crate::household::larder(world, m) == m)
         {
             world.stats.pits.found += p.left as f64;
             let food = std::mem::take(&mut p.left);
@@ -317,7 +325,7 @@ fn pots(world: &mut World, members: &[SimId]) {
             s.store.max(0.0) + s.grain - room(world, s) - s.pots
         };
         let own = farm::grain_keeper(world, id);
-        let Some(keeper) = own.into_iter().chain([camp::leader_of(world, id)]).find(|&k| world.sim(k).alive && wants(world, k) > 0.0) else { continue };
+        let Some(keeper) = own.into_iter().chain([crate::household::larder(world, id)]).find(|&k| world.sim(k).alive && wants(world, k) > 0.0) else { continue };
         let made = MAKES.min(wants(world, keeper));
         world.sim_mut(keeper).pots += made;
         world.stats.pits.pots += made as f64;

@@ -745,7 +745,12 @@ fn vouched(world: &mut World, n: &mut Note) {
     let food = (n.owed / price).min(brewing::spare(world, patron).1).max(0.0);
     world.sim_mut(patron).store -= food;
     world.sim_mut(n.debtor).debt += food;
-    farm::add_grain(world.sim_mut(n.lender), food, farm::WILD_SEED);
+    if world.cfg.household_stores {
+        // It goes home with the rest of their food, and not in with the seed.
+        crate::household::put(world, n.lender, food);
+    } else {
+        farm::add_grain(world.sim_mut(n.lender), food, farm::WILD_SEED);
+    }
     n.owed -= food * price;
     world.stats.interest.vouched += (food * price) as f64;
 }
@@ -825,10 +830,12 @@ fn pays(world: &mut World, n: &mut Note, months: Option<f32>) {
     let s = world.sim_mut(id);
     s.grain -= grain;
     s.store -= store;
+    let keeper = crate::household::owner(world, lender);
+    let keeps = crate::household::keeps(world, keeper);
     let l = world.sim_mut(lender);
     farm::add_grain(l, grain, seed);
     // What followers put in a store is their patron's.
-    if l.patron.is_none() { l.store += store } else { farm::add_grain(l, store, farm::WILD_SEED) }
+    if keeps { world.sim_mut(keeper).store += store } else { farm::add_grain(l, store, farm::WILD_SEED) }
     n.owed -= (grain + store) * price;
 }
 
@@ -1081,6 +1088,24 @@ mod tests {
         assert!(asks(&w, m[0], m[4], 1.0).expect("a loan") > before);
         let gone = strike_off(&mut w, m[3]);
         assert!(gone.len() == 1 && gone[0].0 == m[0] && gone[0].1 > 3.0 && w.credit.notes.is_empty());
+    }
+
+    #[test]
+    fn food_a_patron_pays_a_lender_does_not_spoil_the_seed() {
+        for stores in [false, true] {
+            let (mut w, m) = world();
+            w.cfg.household_stores = stores;
+            (w.sim_mut(m[0]).store, w.sim_mut(m[0]).grain, w.sim_mut(m[0]).seed) = (0.0, 5.0, 0.9);
+            w.sim_mut(m[1]).patron = Some(m[2]);
+            w.sim_mut(m[2]).store = 40.0;
+            let mut n = Note { debtor: m[1], lender: m[0], house: None, lent: 2.0, owed: 3.0, rate: 0.3, since: 0 };
+            vouched(&mut w, &mut n);
+            let (paid, home) = (40.0 - w.sim(m[2]).store, crate::household::owner(&w, m[0]));
+            assert!(paid > 0.0 && n.owed < 1e-3);
+            let got = if stores { w.sim(home).store } else { w.sim(m[0]).grain - 5.0 };
+            assert!((got - paid).abs() < 1e-4, "{got} of {paid}");
+            assert_eq!(w.sim(m[0]).seed == 0.9, stores);
+        }
     }
 
     #[test]

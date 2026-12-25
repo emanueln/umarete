@@ -42,6 +42,9 @@ pub fn handle_deaths(world: &mut World) {
         coin::pay_off(world, id);
         patronage::bury(world, id);
         let debt = world.sim(id).debt;
+        if world.cfg.household_stores {
+            crate::household::inherit(world, id);
+        }
         let heir = network_heir(world, id);
         if let Some(heir) = heir {
             inherit_estate(world, id, heir);
@@ -65,6 +68,8 @@ pub fn handle_deaths(world: &mut World) {
         }
         if heir.is_none() {
             pass_on_captives(world, id);
+        }
+        if heir.is_none() || world.cfg.household_stores {
             pass_on_goods(world, id);
         }
     }
@@ -161,21 +166,25 @@ pub(crate) fn heir_among(world: &World, under: impl Iterator<Item = (SimId, SimI
     best.map(|(candidate, _)| candidate)
 }
 
-/// Keep a dead head's estate inside the network: their store, goods, clients
-/// and marriage alliances pass to the heir, without treating anyone as leaving.
+/// The heir steps into the following and its alliances. Only where the
+/// network keeps a common store do the goods and food go with it.
 fn inherit_estate(world: &mut World, dead: SimId, heir: SimId) {
     // The heir steps into the dead head's place, even partway down a chain.
     let old_patron = world.sim(dead).patron;
-    let store = std::mem::take(&mut world.sim_mut(dead).store);
-    let goods = std::mem::take(&mut world.sim_mut(dead).goods);
-    guilds::bequeath(world, dead, Some(heir));
-    let heir_sim = world.sim_mut(heir);
-    heir_sim.patron = old_patron;
-    heir_sim.store += store;
-    for (held, inherited) in heir_sim.goods.iter_mut().zip(goods) {
-        *held += inherited;
+    if world.cfg.household_stores {
+        world.sim_mut(heir).patron = old_patron;
+    } else {
+        let store = std::mem::take(&mut world.sim_mut(dead).store);
+        let goods = std::mem::take(&mut world.sim_mut(dead).goods);
+        guilds::bequeath(world, dead, Some(heir));
+        let heir_sim = world.sim_mut(heir);
+        heir_sim.patron = old_patron;
+        heir_sim.store += store;
+        for (held, inherited) in heir_sim.goods.iter_mut().zip(goods) {
+            *held += inherited;
+        }
+        world.stats.goods_inherited += goods.iter().map(|&units| u32::from(units)).sum::<u32>();
     }
-    world.stats.goods_inherited += goods.iter().map(|&units| u32::from(units)).sum::<u32>();
     let clients: Vec<SimId> = world
         .tribe
         .members
@@ -187,7 +196,9 @@ fn inherit_estate(world: &mut World, dead: SimId, heir: SimId) {
         world.sim_mut(client).patron = Some(heir);
     }
     social::transfer_alliances(world, dead, heir);
-    pits::pass_on(world, dead, heir);
+    if !world.cfg.household_stores {
+        pits::pass_on(world, dead, heir);
+    }
     world.stats.inheritances += 1;
 }
 
@@ -265,7 +276,7 @@ fn pass_on_goods(world: &mut World, dead: SimId) {
         }
         return;
     };
-    let keeper = social::leader_of(world, heir);
+    let keeper = crate::household::across_camps(world, heir);
     world.sim_mut(keeper).store += store;
     for (held, inherited) in world.sim_mut(heir).goods.iter_mut().zip(goods) {
         *held += inherited;

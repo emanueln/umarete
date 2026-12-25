@@ -64,7 +64,7 @@ pub(crate) fn in_office(world: &World, id: SimId) -> bool {
 fn of_means(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
     let land = s.fields.iter().map(|f| f.plots).sum::<u32>() + tenants::rented(world, id);
-    land >= LAND || s.store + s.grain + guilds::purse(world, id) >= STORES || warbands::war_party(world, id).is_some()
+    land >= LAND || world.sim(crate::household::owner(world, id)).store + s.grain + guilds::purse(world, id) >= STORES || warbands::war_party(world, id).is_some()
 }
 
 /// Once a month in the active tribe: those in office come to be held for noble.

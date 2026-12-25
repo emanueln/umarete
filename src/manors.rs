@@ -319,7 +319,7 @@ pub(crate) fn provide(world: &mut World) {
     if !on(world) {
         return;
     }
-    let has = |world: &World, id: SimId| world.sim(id).store + world.sim(id).grain;
+    let has = |world: &World, id: SimId| world.sim(crate::household::owner(world, id)).store + world.sim(id).grain;
     let nobles: Vec<(u32, SimId)> = world.tribe.members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult()).filter_map(|id| nobility::house_of(world, id).map(|h| (h.id, id))).collect();
     for &(h, id) in &nobles {
         if has(world, id) >= LITTLE {

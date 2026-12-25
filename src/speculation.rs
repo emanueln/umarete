@@ -388,7 +388,7 @@ fn leave(world: &mut World, k: usize, to: Option<SimId>) {
     let to = to.or_else(|| there().max_by(|&a, &b| world.sim(a).store.total_cmp(&world.sim(b).store).then(b.cmp(&a))));
     match to {
         Some(id) => {
-            world.sim_mut(id).store += food;
+            crate::household::put(world, id, food);
             world.stats.speculation.left += food as f64;
         }
         None => world.stats.speculation.spoiled += food as f64,
@@ -620,7 +620,7 @@ fn sell(world: &mut World, k: usize, cell: usize, there: &[SimId], least: f32, p
         }
         if s.starvation > BUYS && s.bond.is_none() {
             wants.push((true, s.starvation, b));
-        } else if s.coin > 0.0 && s.is_adult() && !s.is_bound(world.month) && s.patron.is_none() {
+        } else if s.coin > 0.0 && s.is_adult() && !s.is_bound(world.month) && crate::household::keeps(world, s.id) {
             let short = LIKES_TO_HAVE * farm::family(world, b).into_iter().map(|f| food::need(world, f)).sum::<f32>() - s.store.max(0.0) - s.grain;
             if short > 0.1 {
                 wants.push((false, short, b));
@@ -746,7 +746,7 @@ fn take_abroad(world: &mut World, k: usize, camps: &Camps, least: f32) {
     }
     // Nobody carries home what is left over, which is only ever a rounding.
     if let Some(&x) = there.first() {
-        world.sim_mut(x).store += left;
+        crate::household::put(world, x, left);
     }
     world.stats.guilds.coin_traded += coin;
     let back = trade::escort_payment(world, (a, *b), (*to, cell), &porters, (0.0, coin), Cargo::Merchandise);
@@ -878,7 +878,7 @@ fn bring_home(world: &mut World, id: SimId, food: f32) {
     for f in farm::family(world, id) {
         left = crime::eat_one(world, f, left);
     }
-    let keeper = camp::leader_of(world, id);
+    let keeper = crate::household::larder(world, id);
     world.sim_mut(keeper).store += left;
 }
 

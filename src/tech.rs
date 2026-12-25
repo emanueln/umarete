@@ -1088,7 +1088,7 @@ fn commission(world: &mut World, payer: SimId, builder: SimId, recipient: SimId,
         && let Some(keeper) = use_wool(world, builder)
     {
         // What others spend on materials goes to whoever kept the sheep.
-        world.sim_mut(keeper).store += COMMISSION_PRICE - wage;
+        crate::household::put(world, keeper, COMMISSION_PRICE - wage);
     }
     // What is paid in coin stays in the payer's store, and the guild has its dues.
     let (eaten, coin) = guilds::wage(world, payer, builder, wage, most);
@@ -1336,13 +1336,23 @@ pub fn outfit(world: &World, tribe: &Tribe) -> Outfit {
 
 /// A hungry tinkerer may draw materials from their network head's store.
 /// The sponsorship roll happens even if the store turns out to be empty; the
-/// store only pays once a tinkering month is actually spent.
+/// store only pays once a tinkering month is actually spent. Where each hearth
+/// keeps its own, the head helps out with what their house can spare once the
+/// tinkerer's has nothing.
 fn sponsorship(world: &mut World, id: SimId) -> Option<SimId> {
     if !world.rng.gen_bool(world.tribe.customs[culture::INNOVATION] as f64) {
         return None;
     }
-    let head = social::leader_of(world, id);
-    (world.sim(head).store >= TINKER_FOOD).then_some(head)
+    let head = crate::household::across_camps(world, id);
+    if world.sim(head).store >= TINKER_FOOD {
+        return Some(head);
+    }
+    if !world.cfg.household_stores {
+        return None;
+    }
+    let patron = crate::household::across_camps(world, social::leader_of(world, id));
+    let month = || crate::writing::need_among(world, patron, &world.tribe.members);
+    (patron != head && world.sim(patron).store >= TINKER_FOOD && world.sim(patron).store - month() >= TINKER_FOOD).then_some(patron)
 }
 
 /// Someone works out a technique for themself.
@@ -2325,6 +2335,21 @@ mod tests {
         assert_eq!(world.sim(head).store, 0.0);
         assert!(world.sim(tinkerer).starvation > TINKER_RESERVE);
         assert_eq!(world.sim(tinkerer).starvation, 0.1, "sponsorship does not feed the tinkerer");
+    }
+
+    #[test]
+    fn a_patron_pays_for_a_tinkerer_out_of_what_their_house_can_spare() {
+        let (mut world, head, tinkerer) = sponsored_world();
+        world.cfg.household_stores = true;
+        let month = crate::writing::need_among(&world, head, &world.tribe.members);
+        assert!(month > 0.0);
+        world.sim_mut(tinkerer).store = 0.0;
+        world.sim_mut(head).store = 0.9 * month + TINKER_FOOD;
+        assert_eq!(sponsorship(&mut world, tinkerer), None, "their own come first");
+        world.sim_mut(head).store = 1.1 * month + TINKER_FOOD;
+        assert_eq!(sponsorship(&mut world, tinkerer), Some(head));
+        world.sim_mut(tinkerer).store = TINKER_FOOD;
+        assert_eq!(sponsorship(&mut world, tinkerer), Some(tinkerer), "what they have at home goes first");
     }
 
     #[test]
