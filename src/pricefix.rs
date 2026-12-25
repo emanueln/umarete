@@ -1,11 +1,13 @@
 //! Chiefs who fix the price of grain at their markets.
 //!
-//! When a dearth drives the price of grain up and people go hungry at a chief's markets, the
-//! chief may **decree a ceiling** on what anyone may ask for it there. Generous chiefs do it
-//! for the hungry, ambitious and harsh ones to show who commands the market, and the clamour of
-//! the hungry pushes them on; merchant republics hardly ever do. One chief trims only the worst
-//! of the spike, while another pins grain down near or below what it usually goes for. Once set,
-//! a decree stays on the books for a while, and chiefs are slow to lift it.
+//! When people go hungry at a chief's markets and grain goes for nearly what it usually does
+//! or more, the chief may **decree a ceiling** on what anyone may ask for it there. Coins are
+//! not needed: where people pay in salt, silver, tin or whatever else is taken, the cap is so
+//! many months' worth of that. Generous chiefs do it for the hungry, ambitious and harsh ones to
+//! show who commands the market, and the clamour of the hungry pushes them on; merchant
+//! republics hardly ever do. One chief trims only the worst of the spike, while another pins
+//! grain down near or below what it usually goes for. Once set, a decree stays on the books for
+//! a while, and chiefs are slow to lift it.
 //!
 //! **Sellers** weigh the legal price against what grain would fetch elsewhere or later. When the
 //! gap is small they still put most of their spare grain on the stall; when it is wide they hold
@@ -32,6 +34,7 @@ use crate::genes::Trait;
 use crate::guilds::{self, GuildKind};
 use crate::land::NO_OWNER;
 use crate::maths::Maths;
+use crate::money;
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::specialists;
 use crate::statecraft::Regime;
@@ -43,11 +46,12 @@ use rand::Rng;
 use std::collections::BTreeMap;
 
 /// Real grain price (next to usual) and mean hunger at a chief's markets from which it counts
-/// as a dearth and a chief may step in.
-const DEARTH_PRICE: f32 = 1.20;
-const DEARTH_HUNGER: f32 = 0.12;
+/// as a dearth and a chief may step in. The starving have little to bid with, so grain often goes
+/// for no more than usual in a famine: it is the hunger that tells.
+const DEARTH_PRICE: f32 = 0.90;
+const DEARTH_HUNGER: f32 = 0.15;
 /// Base monthly chance that a chief facing a dearth decrees a cap.
-const DECREE_RATE: f64 = 0.16;
+const DECREE_RATE: f64 = 0.45;
 /// How readily each way of ruling decrees a cap: merchant republics hardly ever.
 const MERCHANT_REPUBLIC: f64 = 0.05;
 const MERCHANT_CHIEF: f64 = 0.08;
@@ -97,15 +101,18 @@ const NOTABLE_SEIZURE: f32 = 2.0;
 pub struct Decree {
     /// The chief who decreed it.
     pub by: SimId,
-    /// Legal ceiling in coin per month of food.
+    /// Legal ceiling in coin per month of food, or in as much of anything else as goes for that.
     pub cap: f32,
     /// The cap next to the usual grain price when it was decreed.
     pub cap_usual: f32,
+    /// Proclaimed by a people without coinage: the ceiling stays at `cap_usual` months' worth of
+    /// whatever is taken, whatever a coin comes to buy there.
+    pub in_kind: bool,
     /// Month the decree was proclaimed.
     pub since: u32,
     /// Least months before the chief considers lifting it.
     pub min_months: u16,
-    /// Months in a row that grain has been cheap enough, or stalls have stood empty.
+    /// Months in a row without much hunger, and months that stalls have stood empty (less those that they didn't).
     pub calm_months: u16,
     pub dry_months: u16,
     /// This month's trade under the cap (reset at the end of each month).
@@ -140,7 +147,9 @@ pub struct Tally {
     pub buyers_legal: u32,
     pub buyers_sly: u32,
     pub buyers_empty: u32,
-    /// Comparable dearth tribe-months at coined markets: [uncapped, capped].
+    /// Of the decrees, those of a people who knew no coinage.
+    pub uncoined_decrees: u32,
+    /// Comparable dearth tribe-months at markets: [uncapped, capped].
     pub dearth_months: [u32; 2],
     pub dearth_people: [u64; 2],
     pub dearth_deaths: [u32; 2],
@@ -151,12 +160,12 @@ pub struct Tally {
     pub granary_deaths: u32,
 }
 
-/// Whether chiefs may fix the price of grain: requires coins and local prices.
+/// Whether chiefs may fix the price of grain: requires guilds, and at each market coins or other things that are taken in payment.
 pub fn on(world: &World) -> bool {
     world.cfg.price_fixing && guilds::on(world)
 }
 
-/// The legal coin ceiling on a month of grain at `cell`, if its tribe's chief has decreed one
+/// The legal ceiling, reckoned in coin, on a month of grain at `cell`, if its tribe's chief has decreed one
 /// and `cell` is a market.
 pub fn cap(world: &World, cell: usize) -> Option<f32> {
     if !on(world) || cell >= world.land.len() {
@@ -167,11 +176,15 @@ pub fn cap(world: &World, cell: usize) -> Option<f32> {
         return None;
     }
     let decree = world.price_caps.get(&owner)?;
-    if trade::is_market(world, cell) || world.prices.contains_key(&cell) {
-        Some(decree.cap)
-    } else {
-        None
+    if !trade::is_market(world, cell) && !world.prices.contains_key(&cell) {
+        return None;
     }
+    Some(if decree.in_kind {
+        let coin = world.prices.get(&cell).map_or(1.0, |p| p.coin);
+        decree.cap_usual / coin.max(worth::least(world, 0.1))
+    } else {
+        decree.cap
+    })
 }
 
 /// The price someone may legally ask for grain at `cell`: capped if a decree is in force there.
@@ -337,6 +350,20 @@ fn punish_sly(world: &mut World, tribe_id: u32, chief: SimId, seller: SimId, har
 
 // ---- Local bread market (active tribe) ----
 
+/// How much of a price of `coins` a seller would take from what `payer` has: all of it where coin is all there is to pay with.
+fn accepted(world: &World, payer: SimId, seller: SimId, coins: f32) -> f32 {
+    if !money::on(world) {
+        return coins;
+    }
+    let each = worth::going(world, seller).1;
+    money::could_pay(world, payer, seller, coins * each) / each
+}
+
+/// Whether a seller would take anything that `payer` has towards a price of `coins`, only wondered about: nothing was offered.
+fn would_accept(world: &World, payer: SimId, seller: SimId, coins: f32) -> bool {
+    !money::on(world) || money::would_pay(world, payer, seller, coins * worth::going(world, seller).1) > 0.0
+}
+
 /// Local bread sales in the active tribe when its chief has fixed the price of grain.
 /// Replaces `coin::bread` for capped tribes only.
 pub(crate) fn bread(world: &mut World) {
@@ -387,8 +414,8 @@ pub(crate) fn bread(world: &mut World) {
                     if payer == seller || !p.alive || p.tribe != tribe_id || guilds::purse_or_coin(world, payer) <= 0.0 || wants <= 0.0 {
                         continue;
                     }
-                    let price = coin::price(world, seller);
                     let spare = world.sim(seller).store - coin::NOT_FOR_SALE * food::need(world, seller);
+                    let Some(price) = coin::asking(world, seller, id, wants) else { continue };
                     let bought = wants.min(guilds::purse_or_coin(world, payer) / price).min(spare).max(0.0);
                     let paid = guilds::settle(world, payer, seller, bought * price) / price;
                     world.sim_mut(seller).store -= paid;
@@ -437,17 +464,27 @@ pub(crate) fn bread(world: &mut World) {
         for id in queue {
             let s = world.sim(id);
             let parents = if s.is_adult() { [None, None] } else { [s.mother, s.father] };
-            let (mut got_legal, mut got_sly, mut had_coin) = (0.0f32, 0.0f32, false);
-            for payer in std::iter::once(id).chain(parents.into_iter().flatten()) {
+            let (mut got_legal, mut got_sly) = (0.0f32, 0.0f32);
+            // Those who had something to pay with.
+            let mut payers = [None; 3];
+            for (k, payer) in std::iter::once(id).chain(parents.into_iter().flatten()).enumerate() {
                 let p = world.sim(payer);
                 let mut wants = world.sim(id).starvation;
                 if !p.alive || p.tribe != tribe_id || guilds::purse_or_coin(world, payer) <= 0.0 || wants <= 0.0 {
                     continue;
                 }
-                had_coin = true;
+                payers[k] = Some(payer);
                 // 1. Legal bread from the private stall.
                 if let Some(sel) = priv_seller.filter(|&sel| sel != payer && legal_pool > 0.0) {
-                    let can = (world.sim(sel).store - coin::NOT_FOR_SALE * food::need(world, sel)).max(0.0).min(legal_pool);
+                    let mut can = (world.sim(sel).store - coin::NOT_FOR_SALE * food::need(world, sel)).max(0.0).min(legal_pool);
+                    // No cap makes anyone sell what is worth more to them than it may fetch: that stays off the stall.
+                    if worth::on(world) && worth::parts(world, sel, wants.min(can)) > legal_price {
+                        let willing = worth::table(world, sel).sells(legal_price * worth::going(world, sel).1).min(can);
+                        let unwilling = wants.min(can) - willing;
+                        legal_pool -= unwilling;
+                        held_pool += unwilling;
+                        can = willing;
+                    }
                     let bought = wants.min(guilds::purse_or_coin(world, payer) / legal_price).min(can).max(0.0);
                     if bought > 0.0 {
                         let paid = guilds::settle(world, payer, sel, bought * legal_price) / legal_price;
@@ -483,10 +520,12 @@ pub(crate) fn bread(world: &mut World) {
                 {
                     let can = (world.sim(sel).store - coin::NOT_FOR_SALE * food::need(world, sel)).max(0.0).min(held_pool);
                     let bought = wants.min(guilds::purse_or_coin(world, payer) / sly_p).min(can).max(0.0);
-                    if bought > 0.02 && dares_sly(world, sel, harsh, cap_price, sly_p, catch) {
+                    // Nobody breaks the law for things they won't have.
+                    let taken = if bought > 0.02 { accepted(world, payer, sel, bought * sly_p) / sly_p } else { 0.0 };
+                    if taken > 0.02 && dares_sly(world, sel, harsh, cap_price, sly_p, catch) {
                         if world.pricefix_rng.gen_bool(catch as f64) {
                             if let Some(c) = chief {
-                                let seized = (bought + SEIZE_STOCK * held_pool).min(world.sim(sel).store).max(0.0);
+                                let seized = (taken + SEIZE_STOCK * held_pool).min(world.sim(sel).store).max(0.0);
                                 world.sim_mut(sel).store -= seized;
                                 held_pool = (held_pool - seized).max(0.0);
                                 punish_sly(world, tribe_id, c, sel, harsh, seized);
@@ -509,7 +548,12 @@ pub(crate) fn bread(world: &mut World) {
             if got_sly > 0.02 {
                 sly_buyers += 1;
             }
-            if had_coin && world.sim(id).starvation > coin::BUYS_BREAD && got_legal <= 0.02 && got_sly <= 0.02 {
+            // They met bare stalls only if whoever sells here would have taken what they had.
+            let wanting = world.sim(id).starvation;
+            let sellers = [priv_seller, chief_here];
+            if wanting > coin::BUYS_BREAD && got_legal <= 0.02 && got_sly <= 0.02 && payers.into_iter().flatten().any(|payer| {
+                sellers == [None; 2] || sellers.into_iter().flatten().any(|sel| sel != payer && would_accept(world, payer, sel, wanting * legal_price))
+            }) {
                 empty += 1;
                 unmet += world.sim(id).starvation;
             }
@@ -828,12 +872,12 @@ pub(crate) fn month(world: &mut World) {
     }
     world.price_caps.retain(|id, _| keep.contains_key(id));
 
-    // 2. Walk every coined landed tribe with a market: tally dearth comparisons, update active
-    //    decrees, or consider proclaiming a new one.
+    // 2. Walk every landed tribe with a market and coin or other means of payment: tally dearth
+    //    comparisons, update active decrees, or consider proclaiming a new one.
     let n_tribes = world.tribes.len();
     for t in 0..n_tribes {
         let tribe_id = world.tribes[t].id;
-        if world.tribes[t].outcast.is_some() || !guilds::tribe_has_coinage(world, &world.tribes[t]) {
+        if world.tribes[t].outcast.is_some() || !(guilds::tribe_has_coinage(world, &world.tribes[t]) || money::on(world)) {
             continue;
         }
         let Some(ms) = market_state(world, t) else {
@@ -874,8 +918,9 @@ fn step_decree(world: &mut World, t: usize, ms: &MarketState) {
     world.stats.pricefix.months += 1;
     let free = trade::going(world, ms.ref_cell).grain.max(worth::least(world, 0.1));
     let d = *world.price_caps.get(&tribe_id).expect("checked active");
-    let gap = ((free - d.cap) / free).clamp(0.0, 1.0);
-    let binds = free > d.cap * 1.02;
+    let cur_cap = cap(world, ms.ref_cell).unwrap_or(d.cap);
+    let gap = ((free - cur_cap) / free).clamp(0.0, 1.0);
+    let binds = free > cur_cap * 1.02;
 
     // Political effects emerge from what actually happened at the stalls this month.
     let members = world.tribes[t].members.clone();
@@ -917,7 +962,7 @@ fn step_decree(world: &mut World, t: usize, ms: &MarketState) {
     }
 
     // Track calm and empty-stall streaks, then reset monthly counters.
-    let calm = free <= d.cap * 1.05 && ms.hunger < 0.08;
+    let calm = ms.hunger < 0.08;
     let calm_months = if calm { d.calm_months.saturating_add(1) } else { 0 };
     let dry_months = if dry { d.dry_months.saturating_add(1) } else { d.dry_months.saturating_sub(1) };
     let age = world.month.saturating_sub(d.since);
@@ -930,7 +975,9 @@ fn step_decree(world: &mut World, t: usize, ms: &MarketState) {
     let (lift_chance, reason) = if merchant_rule && age >= 3 {
         (LIFT_MERCHANT, "")
     } else if age >= d.min_months as u32 && calm_months >= CALM_BEFORE_LIFT {
-        (LIFT_CALM * if new_chief { 2.0 } else { 1.0 }, ", now that the dearth had passed")
+        // Chiefs are slower still to let go of a cap that still holds grain down.
+        let loose = if free <= cur_cap * 1.05 { 1.0 } else { 0.5 };
+        (LIFT_CALM * loose * if new_chief { 2.0 } else { 1.0 }, ", now that the dearth had passed")
     } else if age >= d.min_months as u32 && dry_months >= DRY_BEFORE_LIFT {
         let stubborn = (1.2 - 0.5 * ambition) * (1.2 - 0.4 * harsh);
         (LIFT_DRY * stubborn as f64 * if new_chief { 2.0 } else { 1.0 }, ", with the stalls standing bare")
@@ -980,19 +1027,22 @@ fn consider_decree(world: &mut World, t: usize, ms: &MarketState) {
         return;
     }
     let p = world.prices.get(&ms.ref_cell).copied().unwrap_or_default();
-    let free = (p.grain / p.coin.max(worth::least(world, 0.1))).max(worth::least(world, 0.1));
-    let usual = 1.0 / p.coin.max(worth::least(world, 0.1));
+    let coin = p.coin.max(worth::least(world, 0.1));
+    let free = (p.grain / coin).max(worth::least(world, 0.1));
     let zeal = (0.35 * generosity + 0.35 * ambition + 0.30 * harsh).clamp(0.0, 1.0);
     let noise = world.pricefix_rng.gen_range(-0.12f32..=0.12f32);
     let cut = (MILDEST_CUT - (MILDEST_CUT - DEEPEST_CUT) * zeal + noise).clamp(DEEPEST_CUT, MILDEST_CUT);
-    let cap_price = (free * cut).max(0.25 * usual).max(0.05);
-    let cap_usual = cap_price * p.coin.max(worth::least(world, 0.1));
+    // Never less than a quarter of what grain usually goes for.
+    let cap_usual = (free * coin * cut).max(0.25);
+    let cap_price = cap_usual / coin;
+    let coined = guilds::tribe_has_coinage(world, &world.tribes[t]);
     let min_months = MIN_HOLD + (STUBBORN_HOLD * (0.5 * ambition + 0.5 * tradition)) as u16;
     let tribe_id = world.tribes[t].id;
     world.price_caps.insert(tribe_id, Decree {
         by: chief,
         cap: cap_price,
         cap_usual,
+        in_kind: !coined,
         since: world.month,
         min_months,
         calm_months: 0,
@@ -1007,7 +1057,7 @@ fn consider_decree(world: &mut World, t: usize, ms: &MarketState) {
     });
     let first = world.stats.pricefix.decrees == 0;
     world.stats.pricefix.decrees += 1;
-
+    world.stats.pricefix.uncoined_decrees += u32::from(!coined);
     // Initial political wave: the hungry cheer, grain holders and merchant houses bristle.
     let gap = (1.0 - cut).clamp(0.0, 0.6);
     let mut cheered = 0u32;
@@ -1029,11 +1079,14 @@ fn consider_decree(world: &mut World, t: usize, ms: &MarketState) {
     world.sim_mut(chief).prestige += (0.08 * cheered as f32).min(1.5);
 
     let tail = if first { ". Nobody had ever fixed the price of grain before" } else { "" };
-    let text = format!(
-        "{} of the {} decreed that nobody might sell grain for more than {cap_price:.2} coin a month's food, when it was going for {free:.2}{tail}",
-        person(chief),
-        people(tribe_id)
-    );
+    // Without coinage it is told in what they pay in, at what a month of food is usually worth.
+    let (ceiling, going) = if coined {
+        (format!("{cap_price:.2} coin a month's food"), free)
+    } else {
+        let what = money::paying_in(world, tribe_id).map_or("goods", money::Kind::name);
+        (format!("{cap_usual:.2} months' worth of {what} for a month's food"), free * coin)
+    };
+    let text = format!("{} of the {} decreed that nobody might sell grain for more than {ceiling}, when it was going for {going:.2}{tail}", person(chief), people(tribe_id));
     world.chronicle(ChronicleKind::Leadership, if first { 3 } else { 2 }, tribe_id, text);
 }
 
@@ -1091,6 +1144,7 @@ pub(crate) mod tests {
             by: 0,
             cap: 1.0,
             cap_usual: 1.0,
+            in_kind: false,
             since: 0,
             min_months: 6,
             calm_months: 0,
@@ -1285,6 +1339,193 @@ pub(crate) mod tests {
         let lifted_at = lifted_at.expect("eventually lifted");
         assert!(lifted_at >= 6, "chiefs are slow to lift it: lifted after {lifted_at} months");
         assert!(w.chronicle.iter().any(|e| e.text.contains("lifted the price cap on grain")));
+    }
+
+    /// The same two tribes before anyone knows coinage: no coin, and a little salt in every purse,
+    /// which the first tribe's people expect others to take.
+    fn uncoined() -> (World, Vec<SimId>) {
+        let (mut w, a, b) = world();
+        (w.cfg.coin_first, w.cfg.free_prices, w.cfg.real_prices, w.cfg.emergent_money, w.cfg.mining, w.cfg.estates) = (true, true, true, true, true, true);
+        (w.cfg.terrain, w.cfg.fire, w.cfg.depletion) = (true, true, true);
+        for &id in a.iter().chain(&b) {
+            let s = w.sim_mut(id);
+            (s.coin, s.knows) = (0.0, 0);
+            s.purse.ore[crate::mining::Deposit::Salt as usize] = 4.0;
+            money::tests::expects(&mut w, id, money::Kind::Salt, 1.0);
+        }
+        w.market_of.extend([(0, 0), (4, 4)]);
+        (w, a)
+    }
+
+    fn salt(w: &World, of: &[SimId]) -> f32 {
+        of.iter().map(|&x| money::holds(w.sim(x), money::Kind::Salt)).sum()
+    }
+
+    /// All the food in store and all that the hungry still lack: what is eaten comes off both.
+    fn food_and_hunger(w: &World, of: &[SimId]) -> (f32, f32) {
+        (of.iter().map(|&x| w.sim(x).store).sum(), of.iter().map(|&x| w.sim(x).starvation).sum())
+    }
+
+    #[test]
+    fn without_coinage_chiefs_cap_grain_and_it_is_paid_for_in_what_people_take() {
+        let (mut w, a) = uncoined();
+        let id = w.tribes[0].id;
+        assert!(money::on(&w) && !guilds::tribe_has_coinage(&w, &w.tribes[0]));
+        money::tests::pays_in(&mut w, id, money::Kind::Salt);
+        w.prices.insert(0, trade::Prices { grain: 1.8, ..Default::default() });
+        for &b in &a[2..] {
+            w.sim_mut(b).starvation = 0.6;
+        }
+        for m in 0..60 {
+            w.month = m;
+            month(&mut w);
+            if w.price_caps.contains_key(&id) {
+                break;
+            }
+        }
+        assert!(cap(&w, 0).is_some(), "chief decreed a cap");
+        assert_eq!((w.stats.pricefix.decrees, w.stats.pricefix.uncoined_decrees), (1, 1));
+        let told = &w.chronicle.iter().find(|e| e.text.contains("decreed")).expect("chronicled").text;
+        assert!(told.contains("months' worth of salt for a month's food") && !told.contains("coin"), "{told}");
+        assert!(w.price_caps[&id].in_kind);
+
+        set_cap(&mut w, id, a[0], 0.9);
+        w.sim_mut(a[1]).store = 40.0;
+        w.sim_mut(a[1]).traits.set(Trait::Generosity, 90.0);
+        let (salt_before, (stored, hunger)) = (salt(&w, &a), food_and_hunger(&w, &a));
+        w.activate(0);
+        bread(&mut w);
+        w.activate(0);
+        let t = &w.stats.pricefix;
+        assert!(t.legal_sold > 0.0 && t.buyers_legal > 0, "{t:?}");
+        assert!(salt(&w, &[a[1]]) > 4.0, "the seller was paid in salt");
+        assert!((salt(&w, &a) - salt_before).abs() < 1e-3, "salt conserved");
+        let (stored_after, hunger_after) = food_and_hunger(&w, &a);
+        assert!(((stored - stored_after) - (hunger - hunger_after)).abs() < 1e-3, "what left the store was eaten");
+        assert!(a.iter().all(|&x| w.sim(x).coin == 0.0));
+    }
+
+    #[test]
+    fn nobody_deals_on_the_sly_for_things_they_will_not_take() {
+        let run = |wanted: f32| {
+            let (mut w, a) = uncoined();
+            let id = w.tribes[0].id;
+            w.prices.insert(0, trade::Prices { grain: 2.0, ..Default::default() });
+            set_cap(&mut w, id, a[0], 0.9);
+            let seller = a[1];
+            w.sim_mut(seller).store = 30.0;
+            w.sim_mut(seller).traits.set(Trait::Ambition, 95.0);
+            w.sim_mut(seller).traits.set(Trait::Generosity, 5.0);
+            w.sim_mut(seller).traits.set(Trait::Loyalty, 10.0);
+            money::tests::expects(&mut w, seller, money::Kind::Salt, wanted);
+            let salt_before = salt(&w, &a);
+            w.activate(0);
+            let (mut eaten, mut left) = (0.0, 0.0);
+            for _ in 0..8 {
+                for &b in &a[2..] {
+                    w.sim_mut(b).starvation = 0.8;
+                }
+                let (stored, hunger) = food_and_hunger(&w, &a);
+                bread(&mut w);
+                let (stored_after, hunger_after) = food_and_hunger(&w, &a);
+                eaten += hunger - hunger_after;
+                left += stored - stored_after;
+            }
+            w.activate(0);
+            assert!((salt(&w, &a) - salt_before).abs() < 1e-3, "salt conserved");
+            // Seized grain only goes to the chief's store.
+            assert!((left - eaten).abs() < 1e-2, "what left the stores was eaten: {left} {eaten}");
+            w.stats.pricefix.clone()
+        };
+        let t = run(1.0);
+        assert!(t.sly_sold > 0.0 || t.caught > 0, "a greedy seller tries it: {t:?}");
+        let t = run(0.0);
+        assert_eq!((t.sly_sold, t.legal_sold, t.buyers_sly, t.caught), (0.0, 0.0, 0, 0), "{t:?}");
+        assert_eq!(t.buyers_empty, 0, "they had nothing that was taken, so no stall failed them: {t:?}");
+    }
+
+    #[test]
+    fn a_cap_decreed_in_kind_stays_so_whatever_a_coin_comes_to_buy() {
+        let run = |coin: f32| {
+            let (mut w, a) = uncoined();
+            let id = w.tribes[0].id;
+            w.price_caps.insert(id, Decree { by: a[0], cap: 0.9, cap_usual: 0.9, in_kind: true, ..decree() });
+            w.prices.insert(0, trade::Prices { grain: 2.0, coin, ..Default::default() });
+            w.sim_mut(a[1]).store = 40.0;
+            w.sim_mut(a[1]).traits.set(Trait::Generosity, 90.0);
+            for &b in &a[2..] {
+                w.sim_mut(b).starvation = 0.6;
+            }
+            let (salt_before, store) = (salt(&w, &[a[1]]), w.sim(a[1]).store);
+            w.activate(0);
+            bread(&mut w);
+            w.activate(0);
+            let sold = store - w.sim(a[1]).store;
+            assert!(sold > 0.5, "{sold}");
+            (cap(&w, 0).expect("capped") * coin, (salt(&w, &[a[1]]) - salt_before) / sold)
+        };
+        let (cap_then, salt_then) = run(1.0);
+        for coin in [5.0, 0.5] {
+            let (cap_now, salt_now) = run(coin);
+            assert!((cap_now - cap_then).abs() < 1e-4, "{cap_now} {cap_then}");
+            assert!((salt_now - salt_then).abs() < 0.02 * salt_then, "{salt_now} {salt_then}");
+        }
+    }
+
+    #[test]
+    fn a_cap_is_lifted_after_the_hunger_is_over_though_it_still_holds_grain_down() {
+        let (mut w, a, _) = world();
+        let id = w.tribes[0].id;
+        w.prices.insert(0, trade::Prices { grain: 2.0, ..Default::default() });
+        set_cap(&mut w, id, a[0], 0.5);
+        for m in 1..600 {
+            w.month = m;
+            month(&mut w);
+            if !w.price_caps.contains_key(&id) {
+                break;
+            }
+        }
+        assert!(!w.price_caps.contains_key(&id) && w.stats.pricefix.lifted == 1);
+    }
+
+    #[test]
+    fn wondering_who_would_have_been_served_at_a_bare_stall_offers_nobody_anything() {
+        let run = |wanted: f32| {
+            let (mut w, a) = uncoined();
+            let id = w.tribes[0].id;
+            w.prices.insert(0, trade::Prices { grain: 2.0, ..Default::default() });
+            set_cap(&mut w, id, a[0], 0.9);
+            // A seller with nothing to spare: the stall is bare.
+            w.sim_mut(a[1]).store = 0.01;
+            money::tests::expects(&mut w, a[1], money::Kind::Salt, wanted);
+            for &b in &a[2..] {
+                w.sim_mut(b).starvation = 0.8;
+            }
+            w.activate(0);
+            bread(&mut w);
+            w.activate(0);
+            assert_eq!(money::tests::refusals(&w), 0, "nothing was offered");
+            w.stats.pricefix.buyers_empty
+        };
+        assert!(run(1.0) > 0);
+        assert_eq!(run(0.0), 0);
+    }
+
+    #[test]
+    fn switched_off_draws_nothing_before_coinage_either() {
+        let (mut w, a) = uncoined();
+        w.cfg.price_fixing = false;
+        w.prices.insert(0, trade::Prices { grain: 2.0, ..Default::default() });
+        for &b in &a[2..] {
+            w.sim_mut(b).starvation = 0.8;
+        }
+        let fresh = w.pricefix_rng.clone();
+        for m in 0..24 {
+            w.month = m;
+            month(&mut w);
+        }
+        assert!(w.pricefix_rng == fresh && w.price_caps.is_empty());
+        assert_eq!(w.stats.pricefix, Tally::default());
     }
 
     #[test]

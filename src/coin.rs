@@ -275,6 +275,23 @@ pub(crate) fn chip_in(world: &mut World, there: &[SimId], sum: f32) {
 
 // ---- A month at home ----
 
+/// What `seller` asks of the hungry `buyer` for `wants` months of food, if they sell at all.
+pub(crate) fn asking(world: &World, seller: SimId, buyer: SimId, wants: f32) -> Option<f32> {
+    let mut price = price(world, seller);
+    if worth::on(world) {
+        // Nobody sells what is worth more to them than it fetches, but the hungry give more than others do for it, up to what
+        // it is worth to them and to what a chief allows.
+        let asks = worth::parts(world, seller, wants);
+        if asks > price {
+            if asks > pricefix::legal(world, world.sim(seller).camp, worth::parts(world, buyer, 0.0)) {
+                return None;
+            }
+            price = asks;
+        }
+    }
+    Some(price)
+}
+
 /// The hungry of the active tribe buy bread with what coin they have, or their parents do
 /// for them, from whoever has most put by at their camp.
 pub(crate) fn bread(world: &mut World) {
@@ -309,19 +326,8 @@ pub(crate) fn bread(world: &mut World) {
             if payer == seller || !p.alive || p.tribe != home || guilds::purse_or_coin(world, payer) <= 0.0 || wants <= 0.0 {
                 continue;
             }
-            let mut price = price(world, seller);
             let spare = world.sim(seller).store - NOT_FOR_SALE * food::need(world, seller);
-            if worth::on(world) {
-                // Nobody sells what is worth more to them than it fetches, but the hungry give more than others do for it, up to what
-                // it is worth to them and to what a chief allows.
-                let asks = worth::parts(world, seller, wants);
-                if asks > price {
-                    if asks > pricefix::legal(world, world.sim(seller).camp, worth::parts(world, id, 0.0)) {
-                        continue;
-                    }
-                    price = asks;
-                }
-            }
+            let Some(price) = asking(world, seller, id, wants) else { continue };
             let food = wants.min(guilds::purse_or_coin(world, payer) / price).min(spare).max(0.0);
             let paid = guilds::settle(world, payer, seller, food * price) / price;
             world.sim_mut(seller).store -= paid;

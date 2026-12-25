@@ -39,6 +39,7 @@ use crate::publicworks;
 use crate::reputation;
 use crate::belief;
 use crate::camp::{self, NO_CAMP};
+use crate::civil::{self, Spark};
 use crate::culture;
 use crate::genes::Trait;
 use crate::guards;
@@ -74,6 +75,8 @@ const COMES_ABOUT: f64 = 1.0 / 48.0;
 const TERMS: [u32; 3] = [6, 3, 4];
 /// Chance that someone with everything it takes won't go when their term is up.
 const WONT_GO: f64 = 0.5;
+/// Ambition from which anyone thinks of it, where a seat may be fought over (see `civil`).
+const TEMPTED: f32 = 30.0;
 /// What a voter would sooner have than a new face, for each term someone has served.
 const TIRED_OF: f32 = 0.15;
 /// People who follow someone, for them to have a claim to lead a league.
@@ -386,12 +389,14 @@ pub(crate) fn tribe_month(world: &mut World) {
     } else {
         temple_politics::lapse(world);
     }
-    if world.tribe.chiefdom && n >= STATE && let Some(new) = turns_to(world) && world.statecraft_rng.gen_bool(COMES_ABOUT) {
+    // How they are ruled, and for how long, waits until a war over who does is over (see `civil`).
+    let at_war = world.tribe.civil_war.is_some();
+    if !at_war && world.tribe.chiefdom && n >= STATE && let Some(new) = turns_to(world) && world.statecraft_rng.gen_bool(COMES_ABOUT) {
         begin(world, new, chief);
     }
     world.stats.statecraft.months[world.tribe.state.regime as usize] += 1;
     grows_up(world, chief);
-    if world.tribe.state.until.is_some_and(|m| world.month >= m) {
+    if !at_war && world.tribe.state.until.is_some_and(|m| world.month >= m) {
         term_up(world);
     }
     govern(world);
@@ -604,20 +609,26 @@ pub(crate) fn term_up(world: &mut World) {
     let id = world.tribe.id;
     let c = world.sim(chief);
     let nerve = ((c.t(Trait::Ambition) - 50.0) / 50.0).clamp(0.0, 1.0) as f64 * (1.0 - 0.7 * c.t(Trait::Loyalty) as f64 / 100.0);
+    // The less ambitious think of it too where they know that others have fought for a seat.
+    let nerve = if civil::on(world) { ((c.t(Trait::Ambition) - TEMPTED) / (100.0 - TEMPTED)).clamp(0.0, 1.0) as f64 * (1.0 - 0.7 * c.t(Trait::Loyalty) as f64 / 100.0) } else { nerve };
     let f = Factions::build(world);
     let strength = |id: SimId| f.pos_of(id).map_or(0.0, |i| f.expected[i]);
-    let backed = (strength(chief) / strength(won).max(1.0) / 2.0).clamp(0.0, 1.0) as f64;
+    let enough = if civil::on(world) { 1.0 } else { 2.0 };
+    let backed = (strength(chief) / strength(won).max(1.0) / enough).clamp(0.0, 1.0) as f64;
     f.release(world);
     if world.statecraft_rng.gen_bool(WONT_GO * nerve * backed) {
         world.stats.statecraft.stayed += 1;
         let was = world.tribe.state.regime;
         world.sim_mut(won).grievance += 0.5;
         if polities::crowns_themself(world) {
-            return polities::kept_on(world, chief, won, was);
+            polities::kept_on(world, chief, won, was);
+            civil::takes_up_arms(world, Spark::Term, chief, won, was);
+            return;
         }
         let state = &mut world.tribe.state;
         (state.regime, state.since, state.until, state.terms) = (Regime::Chiefs, world.month, None, 0);
         world.chronicle(ChronicleKind::Leadership, 3, id, format!("{} would not go when their years as {} of the {} were up and {} was to follow. From then on there was no more talk of ruling {}", person(chief), title(world, was, chief), people(id), person(won), by(world, was)));
+        civil::takes_up_arms(world, Spark::Term, chief, won, was);
         return;
     }
     hand_over(world, won);
@@ -869,7 +880,7 @@ fn years(months: u32) -> String {
 
 // ---- Between peoples ----
 
-fn wed(world: &World, a: u32, b: u32) -> bool {
+pub(crate) fn wed(world: &World, a: u32, b: u32) -> bool {
     world.ties.iter().any(|t| t.kind == Bond::Marriage && (t.between == [a, b] || t.between == [b, a]))
 }
 

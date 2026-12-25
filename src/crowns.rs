@@ -14,6 +14,7 @@
 use crate::social::{self, Factions};
 use crate::statecraft::Regime;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
+use crate::civil;
 use crate::guards;
 use crate::politics;
 
@@ -87,6 +88,11 @@ pub(crate) fn risings(world: &mut World) {
     if !s.alive || !s.is_adult() || s.is_bound(world.month) || !world.tribe.members.contains(&head) {
         return;
     }
+    // Whoever still has people to fight with may do that (see `civil`).
+    if civil::stands_firm(world, old, head) {
+        return;
+    }
+    let dead = civil::puts_to_death(world, head, old, true);
     politics::end_reign(world);
     politics::install_chief(world, head);
     let id = world.tribe.id;
@@ -103,7 +109,7 @@ pub(crate) fn risings(world: &mut World) {
     world.stats.crowns.turned_out += 1;
     let fled = !gone && guards::leaves(world, old, head);
     world.stats.crowns.went_with += gone as u32;
-    let end = if gone { "who left with those who still stood by them" } else if fled { "who went into exile sooner than live among them" } else { "who had to live among them like anybody else" };
+    let end = if dead { "who paid for it with their life" } else if gone { "who left with those who still stood by them" } else if fled { "who went into exile sooner than live among them" } else { "who had to live among them like anybody else" };
     let text = format!("Most of the {}, {behind} grown people, stood behind {} and would not go on under {}, {end}", people(id), person(head), person(old));
     world.chronicle(ChronicleKind::Leadership, 3, id, text);
     // The houses have their say once the dust has settled (see `polities::houses_rise`).

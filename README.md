@@ -363,6 +363,10 @@ cargo run --release -- --no-temple-politics
 # is filled still changes with how people live
 cargo run --release -- --no-polities
 
+# Nobody goes to war with their own people over a seat: rivals settle it in a day, those who lost one
+# never come back for it, whoever wins lets them live, and plotters know all about the guards
+cargo run --release -- --no-civil-war
+
 # Ambition is inherited from parents like every other trait instead of drawn at random for each person
 cargo run --release -- --no-random-ambition
 
@@ -399,7 +403,7 @@ cargo run --release -- --no-interest-rates
 # Nobody buys grain when it is cheap to sell it when it is dear: no hoards or granary riots
 cargo run --release -- --no-speculation
 
-# Chiefs never fix the price of grain at their markets
+# Chiefs never fix the price of grain at their markets, in coin or (before coinage) in salt, silver and the like
 cargo run --release -- --no-price-fixing
 
 # No jewelry, amber, furs, incense, spices, fine wine or glass for the rich to spend their coin on

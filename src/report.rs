@@ -2064,6 +2064,9 @@ fn print_temple(worlds: &[World]) {
     if worlds.iter().any(crate::polities::on) {
         println!("{}", crate::polities::line(worlds));
     }
+    if worlds.iter().any(crate::civil::on) {
+        println!("{}", crate::civil::line(worlds));
+    }
 }
 
 /// Where coin went when its owner died, and who took it instead of food.
@@ -2279,7 +2282,8 @@ fn print_pricefix(worlds: &[World]) {
     let active: u32 = worlds.iter().map(pricefix::active_count).sum();
     let avg_dur = if decrees > 0 { months as f64 / decrees as f64 } else { 0.0 };
     println!(
-        "Price caps: {decrees} decreed ({lifted} lifted, {active} now, {avg_dur:.0} months on average); {:.0} months of grain sold at the cap ({:.0} from chiefs' stores), {:.0} held back, {:.0} sold on the sly and {:.0} carried abroad; {} caught ({:.0} seized, {} beaten); buyers {} legal, {} sly, {} empty-handed",
+        "Price caps: {decrees} decreed ({} before coinage, {lifted} lifted, {active} now, {avg_dur:.0} months on average); {:.0} months of grain sold at the cap ({:.0} from chiefs' stores), {:.0} held back, {:.0} sold on the sly and {:.0} carried abroad; {} caught ({:.0} seized, {} beaten); buyers {} legal, {} sly, {} empty-handed",
+        each(&|t| t.uncoined_decrees),
         sum(&|t| t.legal_sold),
         sum(&|t| t.chief_sold),
         sum(&|t| t.held_back),
@@ -3403,6 +3407,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if mixed {
         write!(out, ",customs_changed,kings_kept_on,houses_took_over")?;
     }
+    let divided = worlds.iter().any(crate::civil::on);
+    if divided {
+        write!(out, ",civil_wars,civil_war_deaths,counter_coups")?;
+    }
     let steeled = worlds.iter().any(|w| w.cfg.steel);
     if steeled {
         write!(out, ",copper_forged,bronze_forged,iron_forged,steel_forged,copper_held,bronze_held,iron_held,steel_held,armed")?;
@@ -3678,6 +3686,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if mixed {
                 write!(out, ",{},{},{}", y.polities[0], y.polities[1], y.polities[2])?;
+            }
+            if divided {
+                write!(out, ",{},{},{}", y.civil[0], y.civil[1], y.civil[2])?;
             }
             if steeled {
                 for n in y.metal_forged.iter().chain(&y.metal_held) {

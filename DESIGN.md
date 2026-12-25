@@ -5472,6 +5472,48 @@ In seed 8 guards made no difference to how many were murdered, and far fewer peo
 
 `--no-guards` turns this off. Rolls are on `World::guards_rng`. The report has a line `Rulers:`.
 
+### Civil war
+
+`civil.rs` lets a people go to war with itself over who rules it. Before, every quarrel over a seat was over in a day, and whoever lost it lived on and never came back for it.
+
+**It begins** in one of four ways, and only when enough people stand behind both sides (at least five besides each leader) and whoever would begin it sees some hope: none at 0.35 times the other side's strength, all there is at 0.9, and less for the less ambitious.
+
+- Someone won't go when their term is up, and whoever was to follow takes up arms. Those of an ambition above 30, not 50, now think of staying, and it is enough to be as strong as the one who was chosen.
+- Most of a people has risen (see Crowns), but the ruler has people left and fights.
+- Someone who would have walked out over a new chief means to have the seat instead.
+- Someone with **a claim** comes back for it.
+
+**Sides are people.** Each grown person looks at whom they follow, their kin, who feeds them, their captain, whom they would rather have, what they have to complain of and what the head of their own network does. Many stay at home. Each month the least attached of the weaker side may go over, with those who follow them. The sides meet in about one month of three, with the same strength, horses, chariots and drill as in any battle. The stronger wins more often, as the square of their strength. Where they are even about 5% of the winners fall and 10% of the losers, and four times that share of beaten leaders.
+
+**It ends** when a leader falls or is taken, when a side is down to five, its leader included, or to 0.3 of the other's strength, or, after nine months, when people have had enough: then the rival leads theirs away as a people of their own, on bad terms, or the weaker gives in. Nobody follows anybody into another for five years. A rival who won over a term that was up restores the rule there was, and a king who comes back is king.
+
+**A ruler nobody stands by** (no more than four besides themself) loses the seat to such a rival at once, with no war: it changes hands, and the last ruler fares, as after one. In a rising they are turned out as in Crowns. While a war lasts, terms and ways of ruling wait. One that has nothing left to win, because nobody lives under a chief any more or neither leader is left, comes to nothing.
+
+**Claims** (`World::claimants`) are held by those put out of a seat, those who fled one or lost a war for one, and a dead ruler's eldest child who was passed over where children follow. They fade over thirty years. At home a claimant calls on whoever remembers, above all those fed up with the ruler. Abroad they need a host next door: one who leads them, outcasts, or a chief who bears those at home ill will, much less one with a treaty. A host sends up to 30 fighters, never more than half of its own, who go home again after.
+
+**Losing a seat is more dangerous.** Whoever loses a fight for one dies of it in 40% of cases rather than 20%. The winner may have the beaten put to death: the harsher the custom, the prouder and meaner the winner and the deeper the grudge, the likelier, and much less so for kin and for those who gave way. The proud give way later and seldom. Plotters see only a quarter of the guards there are and a third of the outcry to come, and killers ask less on top, so more of them try. The guards are as good as ever when they do.
+
+Three small worlds of 400 years (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2`) and one of 150 from the Iron Age (the same with `--start-age iron`), off and then on:
+
+| | Seed 1 | Seed 2 | Seed 3 | Iron, seed 1 |
+| --- | --- | --- | --- | --- |
+| Reigns ended | 224 → 325 | 146 → 156 | 129 → 172 | 111 → 93 |
+| By murder | 3% → 5% | 3% → 2% | 9% → 8% | 4% → 6% |
+| In a fight for the seat | 3% → 11% | 2% → 7% | 2% → 10% | 5% → 15% |
+| Killed otherwise | 4% → 9% | 4% → 14% | 5% → 4% | 5% → 2% |
+| By a natural death | 28% → 16% | 25% → 29% | 37% → 17% | 13% → 12% |
+| Alive | 62% → 59% | 66% → 47% | 47% → 60% | 74% → 65% |
+| Attempts in secret on rulers, stopped | 1 of 1 → 13 of 18 | 1 of 2 → 1 of 1 | 2 of 4 → 16 of 22 | 2 of 4 → 15 of 18 |
+| Wouldn't go when their term was up (made king) | 0 → 2 (2) | 0 → 0 | 0 → 0 | 0 → 0 |
+| Wars over terms, risings, successions, claims | 0, 3, 8, 21 | 0, 0, 1, 3 | 0, 2, 8, 5 | 0, 2, 4, 3 |
+| Mean months, battles, deaths | 3.5, 40, 151 | 2.0, 3, 11 | 3.7, 23, 134 | 4.1, 10, 38 |
+| Won by the rival, by the ruler, parted | 19, 13, 0 | 1, 3, 0 | 8, 5, 1 | 4, 4, 1 |
+| Claimants who came back (from abroad), got it | 21 (3), 14 | 3 (0), 1 | 5 (0), 3 | 3 (0), 2 |
+
+Over the three long worlds violent ends went from about 11% of reigns to 24%, just under the 25 to 40% that would seem natural. Most who lose a seat still live. Refusing to go stays rare, and neither time did whoever was to follow take up arms, so wars over terms are only seen in tests. Most wars are over within half a year, in one or two battles, and few end with a people parting. Four pairs of worlds are too few to say more than that. They were run before rulers nobody stood by lost the seat at once and a few smaller things were put right, so the same seeds now give somewhat different worlds.
+
+The report has a line `Civil wars:` and the CSV `civil_wars`, `civil_war_deaths` and `counter_coups`, all counted from the start. `--no-civil-war` turns it all off. Rolls are on `World::civil_rng`. Claims in it need nothing else, but wars over terms need statecraft, over risings crowns, and over successions `Config::breakups`.
+
 ### Tolls and smuggling
 
 Where a track or road crosses the land of a chiefdom, its chief asks a **toll** of
@@ -6011,16 +6053,26 @@ The table was taken before the metal went into the fire first and ships left wha
 
 ### Grain price caps
 
-When a dearth drives grain to at least 1.2× its usual price at a coined people's
-markets and mean hunger there reaches 0.12, their chief may decree a ceiling on
-what anyone may ask for grain at those markets (`pricefix.rs`, `Config::price_fixing`).
+When mean hunger at a people's markets reaches 0.15 while grain goes for at
+least 0.9× what it usually does, their chief may decree a ceiling on what anyone
+may ask for it there (`pricefix.rs`, `Config::price_fixing`). The starving have
+little to bid with, so grain often stays near its usual price through a famine,
+and it is the hunger that tells. Coinage is not needed: with emergent money any
+people with a market can have a cap, reckoned as so many months' worth of food in
+salt, silver, tin or whatever else is taken, and barter at that market honours
+it. A cap decreed by a people without coinage is kept in kind: it stays the same
+number of months' worth of food whatever a coin comes to buy at that market, even
+after they learn to strike coins. The chronicle names what the people mostly pay in, or "goods" where nothing
+dominates. A seller who won't take what a buyer has sells them nothing, legally
+or on the sly, and such a buyer is not counted as turned away from bare stalls.
 Generous, ambitious and harsh chiefs decree caps most readily, pushed on by the
 hunger and grievance at their markets; kingships (1.3×) and temples (1.2×) lean
 into them, while merchant republics (0.05×) and chiefs who head a merchant house
 (0.08×) hardly ever do. The ceiling runs from 50% to 92% of the going price
 depending on the chief's temper, stays on the books for at least 6 to 18 months,
-and is lifted slowly: only after 6 calm months once the dearth has passed (10% a
-month, twice as fast under a new chief) or 6 months of empty stalls (8% a month,
+and is lifted slowly: only after 6 months in a row with mean hunger under 0.08
+(10% a month, or 5% while grain still goes for more than 1.05× the cap, twice as
+fast under a new chief) or 6 months of empty stalls (8% a month,
 slower for stubborn or harsh chiefs; 25% a month under merchant rule).
 
 Nothing in the code scripts shortages; they emerge from what sellers and houses
@@ -6029,7 +6081,9 @@ or at an uncapped market within 6 steps (at 85% for haulage), and puts
 `(cap / expected)^elasticity` of their spare store on the legal stall, where
 `elasticity` runs from 0.6 for the generous and loyal up to 3.8 for the greedy.
 A chief who decreed the cap sells from their own granary at the legal price
-(`35% + 65% × generosity` of their spare store). Once the legal stalls run dry,
+(`35% + 65% × generosity` of their spare store). No cap makes a private seller
+part with grain that is worth more to them than the legal price: that stays off
+the stall. Once the legal stalls run dry,
 hungry buyers with coin either go without or buy from a seller's held-back stock
 **on the sly** at a risk-marked-up price above the free market. Selling above
 the cap risks being caught (3% base plus cohesion, clerks, scribes, governors,
@@ -6043,8 +6097,33 @@ to carry abroad to uncapped ones.
 
 The hungry welcome a decree at first (lower grievance, small prestige for the
 chief) and sour when stalls stand bare; grain holders and merchant houses resent
-a binding cap from the start. Measured across 400-year full-size runs
-(`--farming-tribes 4`) and 700-year small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`):
+a binding cap from the start.
+
+The thresholds come from 400 years of two small worlds with caps off. Of 163
+tribe-years in which 4% or more starved, 81% had a month at 0.9× and hunger 0.15,
+against 34% at the old 1.2× and 0.12; of 3,178 calm years (0.5% or less), 1.1%
+did, against 0.3%. A chief facing a dearth now decrees at a base 0.45 a month (it
+was 0.16). Three small worlds with caps on (`--grid 6 --across 32 --capacity 75
+--tribes 2 --farming-tribes 2 --years 400 --tech-pace 2`). The measuring run hit
+its time limit, so each stopped early, at the year shown:
+
+| Seed (years) | Decrees (before coinage, lifted) | Months, average and longest | Sold at cap (by chiefs) | Held back / sly / seized | Starved, adults and children |
+| --- | --- | --- | --- | --- | --- |
+| 1 (250) | 24 (24, 16) | 30, 107 | 290 (192) | 441 / 52 / 36 | 3,164 |
+| 2 (319) | 5 (5, 3) | 19, 30 | 27 (26) | 70 / 6 / 8 | 1,466 |
+| 3 (343) | 10 (10, 5) | 31, 101 | 38 (33) | 132 / 10 / 7 | 1,844 |
+
+No run without the change stopped at the same years, so these say nothing about
+what caps do to starvation. Most grain sold at the cap came from chiefs' stores:
+in a famine few others have grain that is worth less to them than the cap.
+
+"Sold at the cap" counts bread, guild purchases and merchant caravans, not barter
+between markets (`trade::quote`). The average duration is all capped months over
+all decrees, those still standing included.
+
+Earlier measurements, when caps needed coinage and the thresholds were 1.2× and
+0.12, across 400-year full-size runs (`--farming-tribes 4`) and 700-year small
+worlds:
 
 | World | Decrees (lifted, avg mo) | Sold at cap (by chiefs) | Held back | Sly | Carried abroad | Caught (seized, beaten) | Dearth deaths / 1,000 person-mo (uncapped vs capped vs chief's store) |
 | --- | --- | --- | --- | --- | --- | --- | --- |

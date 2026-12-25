@@ -136,7 +136,7 @@ pub(crate) fn seated(world: &mut World, id: SimId) {
     let t = &mut world.stats.privy;
     (t.passed, t.food, t.coin) = (t.passed + 1, t.food + vault.food as f64, t.coin + vault.coin as f64);
     let last = world.sim(vault.by);
-    let thrown_out = last.alive || last.death == Some(DeathCause::Challenge);
+    let thrown_out = last.alive || last.death == Some(DeathCause::Challenge) || crate::civil::on(world) && last.death == Some(DeathCause::Punishment);
     let same_house = last.noble_house.is_some() && last.noble_house == world.sim(id).noble_house;
     if thrown_out && !same_house && !world.tribe.state.chosen && !social::close_kin(last, world.sim(id)) {
         seize(world, id, vault.by);
@@ -427,6 +427,27 @@ mod tests {
         assert!(own > 5.0 && own < 40.0 && (kin - HOUSE * own).abs() < 1e-3);
         assert_eq!(lost(true, false), [0.0, 0.0], "handed on");
         assert_eq!(lost(false, true), [0.0, kin], "their house pays for one who was killed");
+    }
+
+    #[test]
+    fn the_house_of_a_ruler_put_to_death_pays_too() {
+        let lost = |civil_war: bool| {
+            let (mut w, m) = world();
+            w.cfg.civil_war = civil_war;
+            let next = stranger(&w, &m, m[0]);
+            let kin = m.iter().copied().find(|&x| x != m[0] && x != next).unwrap();
+            politics::install_chief(&mut w, m[0]);
+            for id in [m[0], kin] {
+                w.sim_mut(id).noble_house = Some(0);
+                (w.sim_mut(id).coin, w.sim_mut(id).grain) = (40.0, 100.0);
+            }
+            w.kill_by(m[0], DeathCause::Punishment, Some(next), None);
+            politics::end_reign(&mut w);
+            politics::install_chief(&mut w, next);
+            40.0 - w.sim(kin).coin
+        };
+        assert!(lost(true) > 1.0);
+        assert_eq!(lost(false), 0.0, "as it was without civil wars");
     }
 
     #[test]
