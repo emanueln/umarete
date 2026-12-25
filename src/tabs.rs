@@ -329,7 +329,8 @@ fn lose(world: &mut World, t: Tab) {
 fn collect(world: &mut World, mut t: Tab) -> Option<Tab> {
     let (id, keeper) = (t.debtor, t.keeper);
     let age = world.month - t.since;
-    if age > 0 && age.is_multiple_of(12) && !social::close_kin(world.sim(id), world.sim(keeper)) {
+    let stuck = world.sim(keeper).is_bound(world.month) || world.sim(id).bond.is_some();
+    if age > 0 && age < WRITTEN_OFF && age.is_multiple_of(12) && !stuck && !social::close_kin(world.sim(id), world.sim(keeper)) {
         let rate = if interest::on(world) { interest::stands_at(world, keeper, id, t.owed) } else { YEARLY };
         world.stats.tabs.interest += rate * t.owed;
         if interest::on(world) {
@@ -345,7 +346,14 @@ fn collect(world: &mut World, mut t: Tab) -> Option<Tab> {
         reputation::paid_back(world, world.tribe.id, id);
         return None;
     }
-    if age < TERM || world.sim(keeper).is_bound(world.month) || world.sim(id).bond.is_some() {
+    if stuck {
+        if age >= WRITTEN_OFF {
+            lose(world, t);
+            return None;
+        }
+        return Some(t);
+    }
+    if age < TERM {
         return Some(t);
     }
     vouched(world, &mut t);
@@ -653,5 +661,61 @@ mod tests {
         let (poor, some, full) = (left(0.0, true), left(12.0, true), left(600.0, true));
         assert!(poor.0 < 1e-4 && poor.1 < 3.1 && some.0 < 1e-4 && some.1 > 3.3, "{poor:?} {some:?}");
         assert!(full.0 > 1.5, "{full:?}");
+    }
+
+    #[test]
+    fn uncollectible_tabs_do_not_compound_for_ever() {
+        // A bound debtor or a bound keeper keeps neither debt nor phantom interest growing,
+        // and the tab is written off once it reaches WRITTEN_OFF.
+        for keeper_bound in [false, true] {
+            let (mut w, m) = world();
+            w.cfg.bondage = true;
+            w.cfg.hierarchy = false;
+            let bound_id = if keeper_bound { m[1] } else { m[2] };
+            let holder = m[3];
+            assert!(bondage::bind(&mut w, bound_id, holder, bondage::Kind::Debt, 100.0));
+            let food_before: f32 = w.sims.iter().map(|s| s.store + s.grain).sum();
+            let coin_before: f32 = w.sims.iter().map(|s| s.coin).sum();
+            let initial = 2.5;
+            w.tabs.push(Tab { debtor: m[2], keeper: m[1], owed: initial, since: 0, word: None });
+            for passed in 1..=360 {
+                w.month = passed;
+                month(&mut w, &m);
+                if passed < WRITTEN_OFF {
+                    assert_eq!(w.tabs.len(), 1, "keeper_bound={keeper_bound} month {passed}");
+                    assert_eq!(w.tabs[0].owed, initial, "no compounding while bound");
+                    assert_eq!(w.stats.tabs.interest, 0.0, "no phantom interest while bound");
+                } else {
+                    assert!(w.tabs.is_empty(), "written off at WRITTEN_OFF");
+                }
+            }
+            assert_eq!(w.stats.tabs.written_off, 1);
+            assert!((w.stats.tabs.lost - initial).abs() < 1e-5);
+            assert_eq!(w.stats.tabs.interest, 0.0);
+            assert_eq!(w.stats.tabs.bound, 0);
+            assert!((w.sims.iter().map(|s| s.store + s.grain).sum::<f32>() - food_before).abs() < 1e-5);
+            assert!((w.sims.iter().map(|s| s.coin).sum::<f32>() - coin_before).abs() < 1e-5);
+        }
+        // A non-bindable tab compounds at months 12 and 24, then is written off at 36
+        // without booking a phantom year of interest on the month it is lost.
+        let (mut w, m) = world();
+        (w.cfg.bondage, w.cfg.hierarchy) = (false, false);
+        let food_before: f32 = w.sims.iter().map(|s| s.store + s.grain).sum();
+        let coin_before: f32 = w.sims.iter().map(|s| s.coin).sum();
+        let initial = 1.0;
+        w.tabs.push(Tab { debtor: m[2], keeper: m[1], owed: initial, since: 0, word: None });
+        for passed in 1..=360 {
+            w.month = passed;
+            month(&mut w, &m);
+        }
+        let expected_owed = initial * (1.0 + YEARLY) * (1.0 + YEARLY);
+        let expected_interest = expected_owed - initial;
+        assert!(w.tabs.is_empty());
+        assert_eq!(w.stats.tabs.written_off, 1);
+        assert!((w.stats.tabs.lost - expected_owed).abs() < 1e-5);
+        assert!((w.stats.tabs.interest - expected_interest).abs() < 1e-5);
+        assert!(w.sim(m[2]).infamy > 0.0);
+        assert!((w.sims.iter().map(|s| s.store + s.grain).sum::<f32>() - food_before).abs() < 1e-5);
+        assert!((w.sims.iter().map(|s| s.coin).sum::<f32>() - coin_before).abs() < 1e-5);
     }
 }
