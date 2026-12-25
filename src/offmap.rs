@@ -785,6 +785,8 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
         let others: f32 = intertribal::neighbours_of(world, t).into_iter().map(|n| short_of_tin(world, n)).sum();
         wants += TO_SELL_ON * others;
     }
+    // Clamping `hold.room` to remaining bulky capacity prevents overloading, though a nearly full
+    // ship records correspondingly lower copper demand at later ports.
     let room_before = hold.room;
     let room_allowed = room_before.min(hold.cargo_left.max(0.0));
     hold.room = room_allowed;
@@ -1520,11 +1522,11 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
     world.stats.offmap.won += 1;
     missions::paid_for_it(world, folk.realm, theirs);
     let hold = ships as f32 * Hull::Galley.hold();
-    let (loot, taken) = (world.stats.loot, world.stats.captives);
+    let taken_before = world.stats.captives;
     let (_, food_taken) = intertribal::plunder_capped(world, a, b, Some(cell), head, &party, Some(hold));
     let (_, chest_food, chest_coin) = publicworks::sacked_with(world, a, b, cell, &party, Some((hold - food_taken).max(0.0)));
-    let food_loot = world.stats.loot - loot + chest_food;
-    let taken = world.stats.captives - taken;
+    let food_loot = food_taken + chest_food;
+    let taken = world.stats.captives - taken_before;
     let coin_rate = trade::going(world, cell).grain.max(worth::least(world, 0.1));
     world.stats.offmap.loot += (food_loot + chest_coin / coin_rate) as f64;
     world.stats.offmap.captives += taken;
@@ -2415,7 +2417,7 @@ pub(crate) mod tests {
             w.offmap.corsairs = 1.0;
             moor(&mut w, 0, HERE, Hull::Sail);
             let party = w.tribes[0].members[1..5].to_vec();
-            let load = Load { food: 20.0, goods: 0.0, coin: 5.0, house: None };
+            let load = Load { food: 20.0, goods: 0.0, coin: 5.0, house: None, fine: false };
             let robbed = std::iter::repeat_with(|| corsairs(&mut w, &[HERE + 1, HERE + 2], 0, &party, Some(0), load, false)).take(400).flatten().next();
             if let Some(r) = robbed {
                 assert!(r.by == NOBODY && (r.kept - 0.2).abs() < 1e-6 && w.ships.is_empty());
@@ -2556,25 +2558,56 @@ pub(crate) mod tests {
         w.cfg.public_works = true;
         let (cell, b_members) = (w.tribes[0].cells[0], w.tribes[0].members.clone());
         let b_id = w.tribes[0].id;
-        // Make sure defenders lose and cannot afford danegeld.
+        // Leave room in the hold after stores + hoard so the temple chest also receives its share.
         for &m in &b_members {
             let s = w.sim_mut(m);
-            s.store = 500.0;
+            s.store = 0.0;
             s.grain = 0.0;
             s.coin = 0.0;
         }
+        w.sim_mut(b_members[0]).store = 20.0;
         w.tribes[0].chief = None;
+        w.hoards.push(crate::speculation::Hoard {
+            owner: crate::speculation::Owner::Person(b_members[0]),
+            cell,
+            tribe: b_id,
+            food: 20.0,
+            paid: 10.0,
+            made: 0.0,
+            hunch: 0.0,
+            windfall: 0.0,
+            told: 0,
+        });
         let temple = publicworks::temple(&mut w, 1, cell, b_members[0]);
         w.public_works.all[temple].tribe = b_id;
         w.public_works.all[temple].food = 3000.0;
         w.public_works.all[temple].coin = 40.0;
 
+        let total_food = |w: &World| -> f32 {
+            let personal: f32 = b_members.iter().map(|&m| { let s = w.sim(m); s.store + s.grain }).sum();
+            let hoarded: f32 = w.hoards.iter().map(|h| h.food).sum();
+            let chests: f32 = w.public_works.all.iter().map(|x| x.food).sum();
+            let granaries: f32 = w.tribes[0].granaries.values().map(|g| g.food).sum();
+            personal + hoarded + chests + granaries
+        };
+        let food_before = total_food(&w);
+        let chest_before = w.public_works.all[temple].food;
+        let coin_before = w.public_works.all[temple].coin;
+
         let folk = sea_peoples(&mut w);
         fleet(&mut w, folk, 2, false);
         assert_eq!(w.stats.offmap.won, 1);
+
         let hold = 2.0 * Hull::Galley.hold();
-        let food_left: f32 = w.public_works.all[temple].food;
-        assert!(food_left >= 3000.0 - hold - 1e-2, "temple keeps food that does not fit in hold: {food_left}");
+        let food_lost = food_before - total_food(&w);
+        let chest_lost = chest_before - w.public_works.all[temple].food;
+        let coin_lost = coin_before - w.public_works.all[temple].coin;
+        let coin_rate = trade::going(&w, cell).grain.max(worth::least(&w, 0.1));
+        let expected_offmap = food_lost + coin_lost / coin_rate;
+        assert!(food_lost <= hold + 1e-3, "total food lost exceeds 2-ship hold: {food_lost}");
+        assert!(chest_lost > 0.0 && chest_lost < 3000.0, "temple chest gets leftover share only: {chest_lost}");
+        assert!(coin_lost > 0.0, "coin is still looted from temple chest");
+        assert!((w.stats.offmap.loot - expected_offmap as f64).abs() < 1e-2, "stats.offmap.loot must include hoard + store + chest food + coin worth: {} vs {expected_offmap}", w.stats.offmap.loot);
         let line = w.chronicle.last().expect("chronicle entry").text.as_str();
         assert!(line.contains("coin") && line.contains("months of food"), "{line}");
         assert!(!line.contains("3000") && !line.contains("2400"), "food reported must obey hold cap: {line}");
@@ -2584,27 +2617,98 @@ pub(crate) mod tests {
     fn merchantman_cargo_left_caps_across_stops() {
         let mut w = world(41);
         let cell = w.tribes[0].cells[0];
-        for &m in &w.tribes[0].members.clone() {
+        let members = w.tribes[0].members.clone();
+        for &m in &members {
             w.sim_mut(m).store = 200.0;
+            w.sim_mut(m).cloth = [0.0, 0.0];
         }
+        // Tin paid in food with `takes != 1.0` (`dear != MARKUP` and `free_prices` enabled).
+        w.cfg.free_prices = true;
+        let store_before: f32 = members.iter().map(|&m| w.sim(m).store).sum();
         let mut hold = Hold {
             tin: 10.0,
             fine: [0; luxury::COUNT],
             purse: 50.0,
-            dear: MARKUP,
+            dear: MARKUP * 1.5,
             terms: 1.0,
             room: 0.0,
             grain: 0.0,
             cargo_left: 5.0,
         };
         call(&mut w, 0, cell, &mut hold, "the Far", false);
-        assert!(hold.cargo_left >= 0.0 && hold.cargo_left <= 5.0, "cargo_left stays bounded: {}", hold.cargo_left);
-        // Second call with empty hold loads no further bulky grain.
-        let store_before: f32 = w.tribes[0].members.iter().map(|&m| w.sim(m).store).sum();
+        let store_after: f32 = members.iter().map(|&m| w.sim(m).store).sum();
+        let deducted = store_before - store_after;
+        assert!((5.0 - hold.cargo_left - deducted).abs() < 1e-3, "cargo_left must fall by exact food deducted: left={}, deducted={deducted}", hold.cargo_left);
+        assert!(hold.cargo_left >= 0.0 && hold.cargo_left <= 5.0);
+
+        // Bolts take 0.5 weight each.
+        w.cfg.cloth = true;
+        w.sim_mut(members[0]).cloth = [4.0, 0.0];
+        let mut bolt_hold = Hold {
+            tin: 0.0,
+            fine: [0; luxury::COUNT],
+            purse: 100.0,
+            dear: MARKUP,
+            terms: 1.0,
+            room: 0.0,
+            grain: 0.0,
+            cargo_left: 1.0,
+        };
+        call(&mut w, 0, cell, &mut bolt_hold, "the Far", false);
+        let bolts_left = w.sim(members[0]).cloth[0];
+        assert!(bolts_left >= 2.0 - 1e-4, "cargo_left 1.0 fits at most 2 bolts (0.5 each), left={bolts_left}");
+        assert!(bolt_hold.cargo_left >= 0.0 && bolt_hold.cargo_left <= 1.0);
+
+        // Empty hold takes no further bulky food.
+        let before_empty: f32 = members.iter().map(|&m| w.sim(m).store).sum();
         hold.cargo_left = 0.0;
         call(&mut w, 0, cell, &mut hold, "the Far", false);
-        let store_after: f32 = w.tribes[0].members.iter().map(|&m| w.sim(m).store).sum();
-        assert!((store_before - store_after).abs() < 1e-4, "full hold takes no more bulky food");
+        let after_empty: f32 = members.iter().map(|&m| w.sim(m).store).sum();
+        assert!((before_empty - after_empty).abs() < 1e-4, "full hold takes no more bulky food");
+    }
+
+    #[test]
+    fn venture_caps_grain_and_copper_at_merchantman_hold() {
+        let mut w = world(53);
+        let cell = w.tribes[0].cells[0];
+        let members = w.tribes[0].members.clone();
+        w.cfg.guilds = true;
+        w.cfg.mining = true;
+        w.cfg.free_prices = true;
+        for &m in &members {
+            let s = w.sim_mut(m);
+            s.store = 500.0;
+            s.coin = 50.0;
+            s.camp = cell;
+            s.knows |= tech::with(&[Tech::Sailing, Tech::Shipbuilding, Tech::Copperworking]);
+        }
+        let g = w.guilds.len() as u32;
+        w.guilds.push(guilds::Guild {
+            kind: guilds::GuildKind::Merchant,
+            master: members[0],
+            members: members.clone(),
+            tribe: w.tribes[0].id,
+            cell,
+            coffer: 400.0,
+            larder: 0.0,
+            founded: 0,
+            ended: None,
+            peak: members.len() as u16,
+            masters: 1,
+            deals: 0,
+            profit: 0.0,
+            strike_until: 0,
+            loans: Vec::new(),
+        });
+        let ship = w.ships.len();
+        ships::tests::moor(&mut w, 0, cell, Hull::Merchantman);
+        w.ships[ship].house = Some(g);
+        let food_before: f32 = members.iter().map(|&m| w.sim(m).store + w.sim(m).grain).sum();
+        venture(&mut w, g, 0, ship, 0);
+        let food_after: f32 = members.iter().map(|&m| w.sim(m).store + w.sim(m).grain).sum();
+        let grain_loaded = food_before - food_after;
+        let copper_loaded: f32 = w.copper.to.values().sum();
+        assert!(grain_loaded + copper_loaded <= Hull::Merchantman.hold() + 1e-3, "grain {grain_loaded} + copper {copper_loaded} exceeds hold");
     }
 
     #[test]

@@ -199,12 +199,16 @@ fn board(world: &mut World, t: usize, home: usize, at: usize, sender: u32, crew:
     world.stats.piracy.dead += dead;
     let (mut food, coin, mut goods) = if won { (TAKEN * load.food, TAKEN * load.coin, TAKEN * load.goods) } else { (0.0, 0.0, 0.0) };
     // A captured hull can be towed home; an unshipped boat raid only keeps what fits in a galley.
+    // Fine luxuries (`load.fine`) weigh nothing, and `money::lift` takes coin/valuables separately.
     let prize = if won { ship.filter(|&s| world.ships[s].hull != Hull::Galley) } else { None };
     let mut kept = 1.0 - TAKEN;
-    if won && prize.is_none() && food + goods > Hull::Galley.hold() {
-        let scale = Hull::Galley.hold() / (food + goods);
+    let bulk_goods = if load.fine { 0.0 } else { goods };
+    if won && prize.is_none() && food + bulk_goods > Hull::Galley.hold() {
+        let scale = Hull::Galley.hold() / (food + bulk_goods);
         food *= scale;
-        goods *= scale;
+        if !load.fine {
+            goods *= scale;
+        }
         kept = 1.0 - TAKEN * scale;
     }
     if bandits::on(world) {
@@ -355,7 +359,7 @@ mod tests {
         // To somebody else further on.
         let path = [HERE, HERE + 1, HERE + 2, HERE + 3, THERE];
         let ids = (w.tribes[0].id, u32::MAX);
-        pass(w, &path, ids, party, Some(1), Load { food: 20.0, goods: 5.0, coin: 5.0, house: None })
+        pass(w, &path, ids, party, Some(1), Load { food: 20.0, goods: 5.0, coin: 5.0, house: None, fine: false })
     }
 
     #[test]
@@ -434,7 +438,7 @@ mod tests {
             let path = [HERE, HERE + 1, HERE + 2, HERE + 3, THERE];
             let ids = (w.tribes[0].id, u32::MAX);
             // Boat raid: ship is None, load well over Hull::Galley.hold() (22.0).
-            if let Some(r) = pass(&mut w, &path, ids, &a[..4], None, Load { food: 40.0, goods: 15.0, coin: 10.0, house: None }) {
+            if let Some(r) = pass(&mut w, &path, ids, &a[..4], None, Load { food: 40.0, goods: 15.0, coin: 10.0, house: None, fine: false }) {
                 got = Some((w, r));
                 break;
             }
@@ -445,5 +449,22 @@ mod tests {
         assert!((r.kept - 0.6).abs() < 1e-4, "excess stays with victim: {}", r.kept);
         assert!((r.coin_kept - (1.0 - TAKEN)).abs() < 1e-6, "coin is weightless");
         assert!((w.stats.piracy.loot - (22.0 + TAKEN * 10.0) as f64).abs() < 1e-3, "loot matches hold + coin");
+    }
+
+    #[test]
+    fn fine_luxury_boat_raid_is_exempt_from_galley_hold() {
+        let mut got = None;
+        for seed in 0..400 {
+            let (mut w, a, _) = world(seed);
+            let path = [HERE, HERE + 1, HERE + 2, HERE + 3, THERE];
+            let ids = (w.tribes[0].id, u32::MAX);
+            if let Some(r) = pass(&mut w, &path, ids, &a[..4], None, Load { food: 0.0, goods: 100.0, coin: 0.0, house: None, fine: true }) {
+                got = Some((w, r));
+                break;
+            }
+        }
+        let (w, r) = got.expect("pirates should eventually take a boat");
+        assert!((r.kept - (1.0 - TAKEN)).abs() < 1e-6, "fine luxuries are not scaled by bulky hold: {}", r.kept);
+        assert!((w.stats.piracy.loot - (TAKEN * 100.0) as f64).abs() < 1e-3, "full share of fine value taken");
     }
 }

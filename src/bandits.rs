@@ -373,6 +373,8 @@ pub(crate) struct Load {
     pub(crate) goods: f32,
     pub(crate) coin: f32,
     pub(crate) house: Option<u32>,
+    /// True when `goods` represents weightless fine luxuries (exempt from bulky ship hold caps).
+    pub(crate) fine: bool,
 }
 
 /// What bandits left of a load.

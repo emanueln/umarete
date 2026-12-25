@@ -1298,6 +1298,11 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
             if won && world.sim(leader).alive {
                 world.stats.raids_won += 1;
                 let hold = rowed.then(|| target.map_or(1, |at| ships::galleys_for(world, a, at).max(1)) as f32 * ships::Hull::Galley.hold());
+                // Compute rider carry allowance before plunder so stolen horses cannot inflate chest room.
+                let (alive_len, fast_before) = {
+                    let alive: Vec<SimId> = party.iter().copied().filter(|&id| world.sim(id).alive).collect();
+                    (alive.len(), herds::riding(world, &alive))
+                };
                 let (loot_before, captives_before) = (world.stats.loot, world.stats.captives);
                 let (driven, mut food_taken) = plunder_capped(world, a, b, target, leader, &party, hold);
                 if let Some(s) = storm {
@@ -1326,10 +1331,8 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
                     let chest_cap = match hold {
                         Some(h) => Some((h - food_taken).max(0.0)),
                         None => {
-                            let alive: Vec<SimId> = party.iter().copied().filter(|&id| world.sim(id).alive).collect();
-                            let fast = herds::riding(world, &alive);
-                            let each = LOOT_PER_RAIDER * (1.0 + 0.5 * fast);
-                            Some((alive.len() as f32 * each - food_taken).max(0.0))
+                            let each = LOOT_PER_RAIDER * (1.0 + 0.5 * fast_before);
+                            Some((alive_len as f32 * each - food_taken).max(0.0))
                         }
                     };
                     text += &publicworks::sacked_with(world, a, b, at, &party, chest_cap).0;
@@ -1694,7 +1697,8 @@ pub(crate) fn carry_off(world: &mut World, victims: &[SimId], leader: SimId, par
         rem = (rem - loot).max(0.0);
     }
     guilds::loot(world, victims, leader, party, share);
-    total += crate::speculation::plundered(world, victims, crate::household::across_camps(world, leader), raiders, share, Some(rem));
+    // Only share the remaining cap with speculation hoards when an explicit cap was given (preserving land parity).
+    total += crate::speculation::plundered(world, victims, crate::household::across_camps(world, leader), raiders, share, cap.map(|_| rem));
     homes::torched(world, victims, world.sim(leader).tribe);
     total
 }
@@ -3479,5 +3483,59 @@ mod tests {
                 assert_eq!(marriage::married(w.sim(husband), wife), taken == 2);
             }
         }
+    }
+
+    #[test]
+    fn carry_off_shares_explicit_cap_across_stores_granary_and_hoard() {
+        let mut w = two_tribes();
+        w.cfg.household_stores = true;
+        let victim = w.tribes[0].members[0];
+        let leader = w.tribes[1].members[0];
+        let party = w.tribes[1].members.clone();
+        w.sim_mut(victim).store = 5.0;
+        w.sim_mut(victim).grain = 0.0;
+        let cell = w.sim(victim).camp;
+        w.hoards.push(crate::speculation::Hoard {
+            owner: crate::speculation::Owner::Person(victim),
+            cell,
+            tribe: w.tribes[0].id,
+            food: 20.0,
+            paid: 10.0,
+            made: 0.0,
+            hunch: 0.0,
+            windfall: 0.0,
+            told: 0,
+        });
+        let took_capped = carry_off(&mut w, &[victim], leader, &party, 1.0, 100.0, Some(10.0));
+        assert!((took_capped - 10.0).abs() < 1e-3, "explicit cap binds across stores + hoard: {took_capped}");
+        assert!((w.hoards[0].food - 15.0).abs() < 1e-3, "surplus hoard food remains");
+
+        // With `cap: None`, speculation hoard uses its own carry room (B1 land parity).
+        w.sim_mut(victim).store = 100.0;
+        w.hoards[0].food = 10.0;
+        let took_uncapped = carry_off(&mut w, &[victim], leader, &party, 1.0, 1.0, None);
+        assert!(took_uncapped > party.len() as f32, "uncapped carry_off lets speculation use its own room: {took_uncapped}");
+    }
+
+    #[test]
+    fn rowed_raid_galley_count_sets_hold_and_surrender_stays_uncapped() {
+        let mut w = ships::tests::world();
+        let (here, there) = (ships::tests::HERE, ships::tests::THERE);
+        ships::tests::moor(&mut w, 0, here, ships::Hull::Galley);
+        assert_eq!(ships::galleys_for(&w, 0, there), 1);
+        ships::tests::moor(&mut w, 0, here, ships::Hull::Galley);
+        assert_eq!(ships::galleys_for(&w, 0, there), 2);
+
+        w.cfg.public_works = true;
+        let victims = w.tribes[1].members.clone();
+        let party = w.tribes[0].members.clone();
+        let leader = party[0];
+        let t = publicworks::temple(&mut w, 1, there, victims[0]);
+        w.public_works.all[t].tribe = w.tribes[1].id;
+        w.public_works.all[t].food = 500.0;
+        let before = w.public_works.all[t].food;
+        surrender(&mut w, 0, 1, leader, &party, there, false, 3);
+        let taken = before - w.public_works.all[t].food;
+        assert!(taken > 2.0 * ships::Hull::Galley.hold(), "surrender opens the gates and stays uncapped: {taken}");
     }
 }

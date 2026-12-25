@@ -514,7 +514,7 @@ mod tests {
         let path = [1, 2, 3, 4, 5];
         let share = tolls::expected(&w, &path, us, Cargo::Barter);
         assert!(share > 0.0);
-        let load = Load { food: 10.0, goods: 0.0, coin: 0.0, house: None };
+        let load = Load { food: 10.0, goods: 0.0, coin: 0.0, house: None, fine: false };
         w.sim_mut(a[0]).coin = 5.0;
         assert_eq!(tolls::pass(&mut w, &path, us, &a[..2], load, Cargo::Barter), (1.0, 1.0));
         assert!(close(w.sim(b[0]).coin, 10.0 * share) && close(w.sim(a[0]).coin, 5.0 - 10.0 * share));
