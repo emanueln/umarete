@@ -5081,6 +5081,33 @@ for seven years each: few peoples have two houses at a time. 2,071 rulers were c
 
 The report has the lines `Rule:`, `Provinces:` and `Between rulers:`. The live view puts a yellow sign over the seat of such a people, and says who rules it, for how long, and what ties it to others. `--no-statecraft` turns it off. Rolls are on `World::statecraft_rng`.
 
+### Temple, crown and nobles
+
+`temple_politics.rs` gives the temple, the ruler and the noble houses something to quarrel about, each month in a chiefdom with priests.
+
+- **Gifts.** Now and then someone devout gives a priest up to 4 months of food. A head of a house who is not devout minds what one of theirs gives.
+- **Exemption.** Governors collect nothing from priests, until a ruler sets that aside. Then 1% a month of what priests have beyond 3 months of food goes to the ruler, and a later decision may carry off 40% of it at once.
+- **Houses against temple.** An ambitious, undevout head quarrels over gifts, a priest living on the house's land, who follows as head, or a marriage among cousins. What a house holds fades by 2% a month.
+- **Torn priests.** A priest of a great house whose loyalty (and nearness to its head) is more than their calling speaks for the house, and counts for nothing in the temple's mark.
+- **The ruler's side.** A ruler who is not a priest weighs their ambition, the temple's riches, how sore the houses are and their own and their people's faith. Houses remember which side was taken.
+- **Put out.** After a tax or a seizure the priests may put the ruler out. People are then up to 3 times readier to rise, until the ruler does penance or is gone.
+
+In the marks above, each sore house takes 0.1 from the temple and adds 0.07 to a council, a rich temple loses up to 0.2, and a crown gains up to 0.1 from the split, or loses 0.2 while put out. No way of ruling is given a quota.
+
+**Measured: it does not yet do what it was meant to.** Five small worlds (grid 6, three of 300 years and two of 120 from the Iron Age). Share of the years under some way of ruling:
+
+| seed | temple off | temple on |
+| --- | --- | --- |
+| 1 | 77% | 97% |
+| 42 | 15% | 61% |
+| 7 | 43% | 32% |
+| 7, Iron Age | 71% | 64% |
+| 3, Iron Age | 77% | 76% |
+
+Pooled it went from 53% to 73%, or 47% to 53% without seed 1. Councils came about in two worlds with it on (3 times in all) and in none with it off. Rulers were put out of the temple 0 to 8 times a world and carried off temple goods 0 to 6 times. The likely reasons are that quarrels are too rare and forgotten too soon to outweigh the temple's mark, and that rule by priests itself provokes nobody, but this has not been tried.
+
+The report has a line `Temple, crown and nobles:` and the CSV `temple_quarrels`, `temple_seized` and `temple_bans`. `--no-temple-politics` turns it off, and so do `--no-statecraft` and `--no-belief`. Rolls are on `World::temple_rng`.
+
 ### Seats of power and subject peoples
 
 A chief has a seat (`realms.rs`). People, walls and the chief's own camp draw it there, and it takes a stronger pull to move it. A runner takes the roads, fords and crossings a trader would. At 7 km over easy ground on foot the chief's word carries half as far as at home. Horses, records and governors help. The more far parcels one court has to answer, the less any of them hears from it. In seeking land a people values a parcel it can reach, especially one with neighbours of its own. A camp cut off from the seat may come under a nearer chief.

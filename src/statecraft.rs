@@ -27,6 +27,9 @@
 //!   who break with their overlord put them at risk;
 //! - **leagues** of peoples who fear the same neighbour and come to each other's defence.
 //!
+//! What temples, rulers and houses have against each other weighs on all of this (see
+//! `temple_politics`).
+//!
 //! With `--no-statecraft` there are only chiefs, tribute and treaties, as before. Rolls are on
 //! `World::statecraft_rng`.
 
@@ -46,6 +49,7 @@ use crate::politics::{self, ElectionMethod};
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::social::{self, Factions};
 use crate::specialists;
+use crate::temple_politics;
 use crate::tribute::{self, Allies};
 use crate::vice;
 use crate::world::{ChronicleKind, World, people, person};
@@ -289,7 +293,9 @@ pub(crate) fn leanings(world: &World) -> [f32; 6] {
     let few = |n: usize, most: usize| n.min(most) as f32;
     let custom = |m: ElectionMethod| if t.election == m { 0.1 } else { 0.0 };
     let chief = t.chief.filter(|&c| world.sim(c).alive);
-    let (nobles, houses, priests, camps) = (nobles(world).len(), houses(world).len(), priests(world).len(), elders(world).len());
+    let (nobles, houses, camps) = (nobles(world).len(), houses(world).len(), elders(world).len());
+    // A priest who holds to their house does the temple no good.
+    let priests = priests(world).into_iter().filter(|&p| temple_politics::wholehearted(world, p)).count();
     let line = t.state.line.min(3) as f32;
     let kingship = 0.2 + 0.45 * rank + 0.12 * line - 0.04 * few(nobles, 3) + custom(ElectionMethod::Hereditary) + crate::peerage::one_hand(world) + crate::crowns::need(world, grown(world));
     let council = if nobles < 2 { 0.0 } else { 0.1 + 0.45 * rank + 0.09 * few(nobles, 4) - 0.05 * line + custom(ElectionMethod::Elder) + publicworks::meet(world, t.id) };
@@ -298,7 +304,14 @@ pub(crate) fn leanings(world: &World) -> [f32; 6] {
     let devout = chief.is_some_and(|c| belief::called(world.sim(c)) && pantheon::theirs(t, world.sim(c).faith));
     let temple = if priests == 0 { 0.0 } else { 0.4 * faith + 0.2 * belief::strength(world, t).min(1.0) + 0.05 * few(priests, 3) + if devout { 0.1 } else { 0.0 } + publicworks::holy(world, t.id) };
     let league = if camps < 2 { 0.0 } else { 0.65 * (1.0 - rank) + 0.06 * few(camps, 4) + 0.1 * (1.0 - t.customs[culture::HARSHNESS]) + custom(ElectionMethod::Vote) };
-    [0.0, kingship, council, merchants, temple, league]
+    let mut all = [0.0, kingship, council, merchants, temple, league];
+    for (x, by) in all.iter_mut().zip(temple_politics::sway(world)) {
+        // What nothing speaks for, a quarrel doesn't bring about.
+        if *x > 0.0 {
+            *x += by;
+        }
+    }
+    all
 }
 
 /// The way of ruling that comes about in the active tribe, if any does.
@@ -325,6 +338,9 @@ pub(crate) fn tribe_month(world: &mut World) {
         world.chronicle(ChronicleKind::Leadership, 2, id, format!("The {} were too few, or had too little put by, to go on being ruled {}", people(id), by(was)));
     }
     let Some(chief) = world.tribe.chief.filter(|&c| world.sim(c).alive) else { return };
+    if world.tribe.chiefdom {
+        temple_politics::tribe_month(world, chief);
+    }
     if world.tribe.chiefdom && n >= STATE && let Some(new) = turns_to(world) && world.statecraft_rng.gen_bool(COMES_ABOUT) {
         begin(world, new, chief);
     }
@@ -569,7 +585,7 @@ pub(crate) fn seated(world: &mut World, id: SimId, before: Option<SimId>) -> Opt
 
 /// How often anyone tries to take the seat of the active tribe, next to one that is only a chief's.
 pub(crate) fn awe(world: &World) -> f64 {
-    match world.tribe.state.regime {
+    temple_politics::doubt(world) * match world.tribe.state.regime {
         _ if !on(world) => 1.0,
         Regime::Chiefs => 1.0,
         Regime::Kingship | Regime::Temple => HOLY,
@@ -725,6 +741,9 @@ fn collect(world: &mut World, chief: SimId, governor: SimId, there: &[SimId]) {
     let rate = COLLECTS * dues(world);
     let mut sum = 0.0;
     for &id in there {
+        if temple_politics::exempt(world, id) {
+            continue;
+        }
         let s = world.sim_mut(id);
         let over = s.store - LEFT;
         if id != governor && s.is_adult() && over > 0.0 {

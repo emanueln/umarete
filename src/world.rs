@@ -8,6 +8,7 @@ use crate::density;
 use crate::reputation;
 use crate::speculation;
 use crate::statecraft;
+use crate::temple_politics;
 use crate::companies;
 use crate::copper;
 use crate::piracy;
@@ -79,6 +80,7 @@ const FEUD_STREAM: u64 = 0x5eed_fe0d;
 const INTEREST_STREAM: u64 = 0x5eed_0542;
 const REALMS_STREAM: u64 = 0x5eed_cea7;
 const STATECRAFT_STREAM: u64 = 0x5eed_57a7;
+const TEMPLE_STREAM: u64 = 0x5eed_7e3b;
 const COMPANIES_STREAM: u64 = 0x5eed_c09a;
 const PIRACY_STREAM: u64 = 0x5eed_9a1e;
 const SIEGES_STREAM: u64 = 0x5eed_51e6;
@@ -398,6 +400,10 @@ pub struct Config {
     /// Whether big peoples come to be ruled by kings, councils, merchants, priests or leagues of
     /// camps, with governors, royal marriages, hostages and leagues of peoples (see `statecraft`).
     pub statecraft: bool,
+    /// Whether temples, rulers and noble houses quarrel over what each has: gifts to priests,
+    /// taxes and seizures, rulers put out of the temple and priests torn between house and calling
+    /// (see `temple_politics`). Needs statecraft and belief.
+    pub temple_politics: bool,
     /// Chiefs rule from a seat. Distant provinces can go their own way (see `realms`).
     pub realms: bool,
     /// Whether sellers have a name for sound or bad wares, which travels, and whether they
@@ -553,6 +559,8 @@ pub struct Tribe {
     pub afloat_until: u32,
     /// How it is ruled (see `statecraft`).
     pub state: statecraft::State,
+    /// Where its temple, ruler and houses stand with each other (see `temple_politics`).
+    pub clergy: temple_politics::Standing,
     pub realm: crate::realms::Realm,
     /// How long it has kept records, and when it was last counted (see `letters`).
     pub annals: letters::Annals,
@@ -691,6 +699,7 @@ impl Config {
             piracy: false,
             companies: false,
             statecraft: false,
+            temple_politics: false,
             realms: false,
             reputation: false,
             estates: false,
@@ -731,7 +740,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
+        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
     }
 }
 
@@ -848,6 +857,7 @@ impl Default for Config {
             piracy: true,
             companies: true,
             statecraft: true,
+            temple_politics: true,
             realms: true,
             reputation: true,
             estates: true,
@@ -922,6 +932,7 @@ impl Tribe {
             arsenal: arms::Arsenal::default(),
             afloat_until: 0,
             state: Default::default(),
+            clergy: Default::default(),
             realm: Default::default(),
             annals: letters::Annals::default(),
             lessons: lessons::Lessons::default(),
@@ -1121,6 +1132,10 @@ pub struct YearSnapshot {
     pub noble_houses: u32,
     pub nobles: u32,
     pub noble_lands: usize,
+    /// Over the run so far: quarrels of houses with temples, goods carried off and rulers put out.
+    pub temple_quarrels: u32,
+    pub temple_seized: f64,
+    pub temple_bans: u32,
     pub mean_hierarchy: f32,
     pub egalitarian_tribes: u32,
     pub aristocratic_tribes: u32,
@@ -1533,6 +1548,7 @@ pub struct Stats {
     pub pricefix: pricefix::Tally,
     pub luxury: luxury::Tally,
     pub statecraft: statecraft::Tally,
+    pub temple: temple_politics::Tally,
     pub realms: crate::realms::Tally,
     pub crowns: crate::crowns::Tally,
     /// Debtors who came to be owned (see `unfree`).
@@ -2023,6 +2039,8 @@ pub struct World {
     pub interest_rng: ChaCha8Rng,
     /// Who rules how, and who swears what to whom (see `statecraft`).
     pub statecraft_rng: ChaCha8Rng,
+    /// Who gives to the temple, who quarrels with it and what rulers do about it (see `temple_politics`).
+    pub temple_rng: ChaCha8Rng,
     pub realms_rng: ChaCha8Rng,
     /// Who takes a company into their pay, and what it does without (see `companies`).
     pub companies_rng: ChaCha8Rng,
@@ -2295,6 +2313,7 @@ impl World {
             interest_rng: ChaCha8Rng::seed_from_u64(seed ^ INTEREST_STREAM),
             realms_rng: ChaCha8Rng::seed_from_u64(seed ^ REALMS_STREAM),
             statecraft_rng: ChaCha8Rng::seed_from_u64(seed ^ STATECRAFT_STREAM),
+            temple_rng: ChaCha8Rng::seed_from_u64(seed ^ TEMPLE_STREAM),
             companies_rng: ChaCha8Rng::seed_from_u64(seed ^ COMPANIES_STREAM),
             piracy_rng: ChaCha8Rng::seed_from_u64(seed ^ PIRACY_STREAM),
             sieges_rng: ChaCha8Rng::seed_from_u64(seed ^ SIEGES_STREAM),
@@ -3761,6 +3780,9 @@ impl World {
             noble_houses,
             nobles,
             noble_lands: crate::peerage::lands(self),
+            temple_quarrels: self.stats.temple.quarrels.iter().sum(),
+            temple_seized: self.stats.temple.seized,
+            temple_bans: self.stats.temple.bans,
             mean_hierarchy,
             egalitarian_tribes,
             aristocratic_tribes,
