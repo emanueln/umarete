@@ -197,7 +197,16 @@ fn board(world: &mut World, t: usize, home: usize, at: usize, sender: u32, crew:
         }
     }
     world.stats.piracy.dead += dead;
-    let (food, coin, goods) = if won { (TAKEN * load.food, TAKEN * load.coin, TAKEN * load.goods) } else { (0.0, 0.0, 0.0) };
+    let (mut food, coin, mut goods) = if won { (TAKEN * load.food, TAKEN * load.coin, TAKEN * load.goods) } else { (0.0, 0.0, 0.0) };
+    // A captured hull can be towed home; an unshipped boat raid only keeps what fits in a galley.
+    let prize = if won { ship.filter(|&s| world.ships[s].hull != Hull::Galley) } else { None };
+    let mut kept = 1.0 - TAKEN;
+    if won && prize.is_none() && food + goods > Hull::Galley.hold() {
+        let scale = Hull::Galley.hold() / (food + goods);
+        food *= scale;
+        goods *= scale;
+        kept = 1.0 - TAKEN * scale;
+    }
     if bandits::on(world) {
         world.recent_ambushes.push(AmbushEvent { month, cell: at, band: id, victim: sender, toll: false, won, food, deaths: dead });
     }
@@ -238,7 +247,6 @@ fn board(world: &mut World, t: usize, home: usize, at: usize, sender: u32, crew:
         }
     }
     // A hull is a hull.
-    let prize = ship.filter(|&s| world.ships[s].hull != Hull::Galley);
     if let Some(s) = prize {
         let s = &mut world.ships[s];
         (s.tribe, s.house, s.home) = (id, None, home);
@@ -256,7 +264,7 @@ fn board(world: &mut World, t: usize, home: usize, at: usize, sender: u32, crew:
     let tail = if first { ", the first pirates anyone had heard of" } else { "" };
     let text = format!("A galley of the {} under {} took {what} of the {}, with {carried} months of food{with}{tail}", people(id), person(captain), people(sender));
     world.chronicle(ChronicleKind::War, rank, sender, text);
-    Some(Robbed { kept: 1.0 - TAKEN, coin_kept: 1.0 - TAKEN, looted: food, by: id })
+    Some(Robbed { kept, coin_kept: 1.0 - TAKEN, looted: food, by: id })
 }
 
 /// Whether a people has taken to the sea.
@@ -416,5 +424,26 @@ mod tests {
         w.month += 12 * 2 * YEARS;
         assert_eq!(of_all(&w), 0, "not for ever");
         assert!(w.sims.iter().all(|s| s.death != Some(DeathCause::Drowned)));
+    }
+
+    #[test]
+    fn boat_raid_caps_food_and_goods_at_galley_hold() {
+        let mut got = None;
+        for seed in 0..400 {
+            let (mut w, a, _) = world(seed);
+            let path = [HERE, HERE + 1, HERE + 2, HERE + 3, THERE];
+            let ids = (w.tribes[0].id, u32::MAX);
+            // Boat raid: ship is None, load well over Hull::Galley.hold() (22.0).
+            if let Some(r) = pass(&mut w, &path, ids, &a[..4], None, Load { food: 40.0, goods: 15.0, coin: 10.0, house: None }) {
+                got = Some((w, r));
+                break;
+            }
+        }
+        let (w, r) = got.expect("pirates should eventually take a boat");
+        // Uncapped TAKEN * (40 + 15) = 44.0 > 22.0, so scale = 0.5 and kept = 1 - 0.8 * 0.5 = 0.6.
+        assert!((r.looted - 16.0).abs() < 1e-4, "food scaled proportionally: {}", r.looted);
+        assert!((r.kept - 0.6).abs() < 1e-4, "excess stays with victim: {}", r.kept);
+        assert!((r.coin_kept - (1.0 - TAKEN)).abs() < 1e-6, "coin is weightless");
+        assert!((w.stats.piracy.loot - (22.0 + TAKEN * 10.0) as f64).abs() < 1e-3, "loot matches hold + coin");
     }
 }

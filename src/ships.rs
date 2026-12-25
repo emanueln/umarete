@@ -48,9 +48,11 @@ struct Design {
     timber: f32,
     /// Most parcels of sea it crosses from coast to coast.
     range: u8,
-    /// How much more goes in it than its people could carry, and how many kinds of
-    /// things a house takes along next to a journey on foot.
+    /// How much more goes in it than its people could carry, the most bulky cargo (in months of
+    /// food-equivalent weight) its hold takes, and how many kinds of things a house takes along
+    /// next to a journey on foot.
     load: f32,
+    hold: f32,
     wares: usize,
     /// Years it lasts, and how it stands up to a storm next to a boat with a sail.
     years: f32,
@@ -58,9 +60,9 @@ struct Design {
 }
 
 const DESIGNS: [Design; HULLS] = [
-    Design { work: 1.5, bolts: 1.0, timber: 0.1, range: 5, load: 3.0, wares: 1, years: 12.0, risk: 1.0 },
-    Design { work: 8.0, bolts: 3.0, timber: 0.4, range: FURTHEST, load: 8.0, wares: 2, years: 25.0, risk: 0.5 },
-    Design { work: 10.0, bolts: 2.0, timber: 0.5, range: FURTHEST, load: 1.0, wares: 1, years: 20.0, risk: 0.7 },
+    Design { work: 1.5, bolts: 1.0, timber: 0.1, range: 5, load: 3.0, hold: 30.0, wares: 1, years: 12.0, risk: 1.0 },
+    Design { work: 8.0, bolts: 3.0, timber: 0.4, range: FURTHEST, load: 8.0, hold: 100.0, wares: 2, years: 25.0, risk: 0.5 },
+    Design { work: 10.0, bolts: 2.0, timber: 0.5, range: FURTHEST, load: 1.0, hold: 22.0, wares: 1, years: 20.0, risk: 0.7 },
 ];
 
 /// Parcels of sea that the best of them cross.
@@ -118,6 +120,10 @@ impl Hull {
 
     pub(crate) fn load(self) -> f32 {
         self.design().load
+    }
+
+    pub(crate) fn hold(self) -> f32 {
+        self.design().hold
     }
 
     pub(crate) fn wares(self) -> usize {
@@ -466,12 +472,21 @@ pub(crate) fn note_landing(world: &mut World, t: usize, cell: usize) {
     }
 }
 
+/// How many floating galleys of tribe `a` can reach `target` (on a coast within range, or a step inland).
+pub(crate) fn galleys_for(world: &World, a: usize, target: usize) -> usize {
+    let tribe = world.tribes[a].id;
+    let land = &world.land;
+    let reaches = |home: usize| {
+        let ok = |c: usize| sea_between(world, home, c).is_some_and(|d| d <= Hull::Galley.range());
+        ok(target) || land.neighbours(target).into_iter().any(ok)
+    };
+    world.ships.iter().filter(|s| s.hull == Hull::Galley && s.tribe == tribe && s.floats() && reaches(s.home)).count()
+}
+
 /// Whether people of tribe `a` can only get at a camp in a galley of theirs, and can: it is on a
 /// coast they reach, or a step inland.
 pub(crate) fn by_galley(world: &World, a: usize, camp: usize) -> bool {
-    let galleys = world.ships.iter().filter(|s| s.hull == Hull::Galley && s.tribe == world.tribes[a].id && s.floats());
-    let land = &world.land;
-    galleys.into_iter().any(|s| sea_between(world, s.home, camp).is_some() || land.neighbours(camp).into_iter().any(|n| sea_between(world, s.home, n).is_some()))
+    galleys_for(world, a, camp) > 0
 }
 
 /// Those who came from beyond the sea have a ship they came in, and keep it.

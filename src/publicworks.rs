@@ -1086,20 +1086,31 @@ pub(crate) fn struck(world: &mut World, cell: usize, f: f32) {
     }
 }
 
-/// Raiders have the run of a town. `to` takes what is in its chests, and some of it all is thrown down. Returns what they got
-/// in months of food, and whether a temple was robbed, and of what faith.
-pub(crate) fn robbed(world: &mut World, cell: usize, to: Option<SimId>) -> (f32, Option<u32>) {
+/// Raiders have the run of a town. `to` takes what is in its chests, up to `food_cap` months of
+/// bulky food across all works on `cell` (coin weighs nothing), and some of it all is thrown down.
+/// Returns food taken, coin taken, and whether a temple was robbed and of what faith.
+pub(crate) fn robbed(world: &mut World, cell: usize, to: Option<SimId>, food_cap: Option<f32>) -> (f32, f32, Option<u32>) {
     if world.public_works.all.is_empty() {
-        return (0.0, None);
+        return (0.0, 0.0, None);
     }
-    let (mut got, mut temple, mut broken) = (0.0, None, false);
+    let (mut food_total, mut coin_total, mut temple, mut broken) = (0.0, 0.0, None, false);
+    let mut left = food_cap;
     for i in 0..world.public_works.all.len() {
         if world.public_works.all[i].cell != cell {
             continue;
         }
-        let took = LOOTED * worth(world, &world.public_works.all[i]);
+        let coin_rate = trade::going(world, world.public_works.all[i].cell).grain.max(worth::least(world, 0.1));
         let w = &mut world.public_works.all[i];
-        let (food, coin) = (LOOTED * w.food, LOOTED * w.coin);
+        let want = LOOTED * w.food;
+        let food = match &mut left {
+            Some(rem) => {
+                let got = want.min(*rem).max(0.0);
+                *rem = (*rem - got).max(0.0);
+                got
+            }
+            None => want,
+        };
+        let coin = LOOTED * w.coin;
         (w.food, w.coin, w.state) = (w.food - food, w.coin - coin, w.state * THROWN_DOWN);
         if w.kind == Kind::Temple && w.done.is_some() {
             temple = Some(w.faith);
@@ -1108,7 +1119,9 @@ pub(crate) fn robbed(world: &mut World, cell: usize, to: Option<SimId>) -> (f32,
             let s = world.sim_mut(to);
             (s.store, s.coin) = (s.store + food, s.coin + coin);
         }
-        got += took;
+        let took = food + coin / coin_rate;
+        food_total += food;
+        coin_total += coin;
         let tally = &mut world.stats.public_works;
         (tally.sacked, tally.loot) = (tally.sacked + 1, tally.loot + took as f64);
         broken = true;
@@ -1116,23 +1129,32 @@ pub(crate) fn robbed(world: &mut World, cell: usize, to: Option<SimId>) -> (f32,
     if broken {
         world.land.aqueduct[cell] *= THROWN_DOWN;
     }
-    (got, temple)
+    (food_total, coin_total, temple)
 }
 
-/// People of tribe `a` took a town of tribe `b`'s. What they did there, to end a sentence with.
-pub(crate) fn sacked(world: &mut World, a: usize, b: usize, cell: usize, party: &[SimId]) -> String {
+/// People of tribe `a` took a town of tribe `b`'s, taking at most `food_cap` months of bulky food
+/// from its chests. Returns what they did there (to end a sentence with), food taken, and coin taken.
+pub(crate) fn sacked_with(world: &mut World, a: usize, b: usize, cell: usize, party: &[SimId], food_cap: Option<f32>) -> (String, f32, f32) {
     let leader = party.iter().copied().find(|&id| world.sim(id).alive);
-    let (got, temple) = robbed(world, cell, leader);
+    let (food, coin, temple) = robbed(world, cell, leader, food_cap);
+    let coin_rate = trade::going(world, cell).grain.max(worth::least(world, 0.1));
+    let got = food + coin / coin_rate;
     let (us, them) = (world.tribes[a].id, world.tribes[b].id);
     if let Some(faith) = temple.filter(|&f| !pantheon::theirs(&world.tribes[a], f)) {
         world.shift_relation(us, them, -SACRILEGE);
         belief::defiled(world, faith, us);
     }
-    match temple {
+    let tail = match temple {
         _ if got < TREASURE => String::new(),
         Some(_) => format!(". They emptied the temple treasury of the {}", people(them)),
         None => format!(". They broke open the town chests of the {}", people(them)),
-    }
+    };
+    (tail, food, coin)
+}
+
+/// People of tribe `a` took a town of tribe `b`'s. What they did there, to end a sentence with.
+pub(crate) fn sacked(world: &mut World, a: usize, b: usize, cell: usize, party: &[SimId]) -> String {
+    sacked_with(world, a, b, cell, party, None).0
 }
 
 // ---- Reports ----
@@ -1615,8 +1637,30 @@ mod tests {
         standing(&mut w, Kind::Forum, cell, m[0]);
         standing(&mut w, Kind::Arena, cell, m[0]);
         w.land.aqueduct[cell] = 1.0;
-        robbed(&mut w, cell, None);
+        robbed(&mut w, cell, None, None);
         assert_eq!(w.land.aqueduct[cell], THROWN_DOWN);
+    }
+
+    #[test]
+    fn robbed_caps_food_and_conserves_surplus() {
+        let mut w = peoples(6, 2);
+        let (cell, them, us) = (w.tribes[1].cells[0], w.tribes[1].members.clone(), w.tribes[0].members.clone());
+        let i = standing(&mut w, Kind::Temple, cell, them[0]);
+        let j = standing(&mut w, Kind::Forum, cell, them[0]);
+        (w.public_works.all[i].tribe, w.public_works.all[i].food, w.public_works.all[i].coin) = (w.tribes[1].id, 100.0, 20.0);
+        (w.public_works.all[j].tribe, w.public_works.all[j].food, w.public_works.all[j].coin) = (w.tribes[1].id, 100.0, 10.0);
+        let food_before = w.public_works.all[i].food + w.public_works.all[j].food;
+        let coin_before = w.public_works.all[i].coin + w.public_works.all[j].coin;
+        let (food, coin, temple) = robbed(&mut w, cell, Some(us[0]), Some(15.0));
+        let food_left = w.public_works.all[i].food + w.public_works.all[j].food;
+        let coin_left = w.public_works.all[i].coin + w.public_works.all[j].coin;
+        assert!((food - 15.0).abs() < 1e-4, "food capped at 15: {food}");
+        assert!((food_left - (food_before - 15.0)).abs() < 1e-4, "surplus stays in chests");
+        assert!((coin - coin_before * LOOTED).abs() < 1e-4, "coin is weightless");
+        assert!((coin_left - coin_before * (1.0 - LOOTED)).abs() < 1e-4);
+        assert!(temple.is_some());
+        let rate = trade::going(&w, cell).grain.max(worth::least(&w, 0.1));
+        assert!((w.stats.public_works.loot - (food + coin / rate) as f64).abs() < 1e-3, "loot matches what was actually taken");
     }
 
     /// A town with baths, water in the aqueduct, and everybody with enough to pay at the door.

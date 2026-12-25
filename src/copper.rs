@@ -545,7 +545,7 @@ mod tests {
     }
 
     fn ship() -> Hold {
-        Hold { tin: 0.0, fine: [0; luxury::COUNT], purse: 100.0, dear: MARKUP, terms: 1.0, room: 20.0, grain: 0.0 }
+        Hold { tin: 0.0, fine: [0; luxury::COUNT], purse: 100.0, dear: MARKUP, terms: 1.0, room: 20.0, grain: 0.0, cargo_left: crate::ships::Hull::Merchantman.hold() }
     }
 
     fn woods(w: &World) -> f32 {

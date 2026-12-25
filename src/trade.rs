@@ -1542,6 +1542,7 @@ fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize, backin
             if let Some(larder) = sells.larder.filter(|l| !l.herd && takes(l.keeper)) {
                 let wanted = buys.members.len() as f32 * (LARDER_FILL + buys.hunger);
                 let carried = LOAD * MOST_PORTERS as f32 * stalls[home].haul() * hold * grown;
+                let carried = ship.map_or(carried, |s| carried.min(s.1.hold()));
                 let (buy_p, sell_p) = pricefix::caravan_prices(world, house, sells.cell, buys.cell, here.grain, there.grain);
                 let (buyer, wanted, purse, spare) = if worth::on(world) {
                     // Nobody sells what is worth more to them, or buys what is worth less.
@@ -2103,8 +2104,10 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     let theirs = world.tribes[buyer.tribe].id;
     items.retain(|i| !reputation::shunned(world, theirs, i.seller(), None));
     items.sort_by(|x, y| y.fetches(world, to.cell).total_cmp(&x.fetches(world, to.cell)));
-    let hold = ships::at_hand(world, from.tribe, from.cell, to.cell, None).map_or(1.0, |s| s.1.load());
+    let ship = ships::at_hand(world, from.tribe, from.cell, to.cell, None);
+    let hold = ship.map_or(1.0, |s| s.1.load());
     let carried = LOAD * party.len() as f32 * from.haul() * hold;
+    let carried = ship.map_or(carried, |s| carried.min(s.1.hold()));
     let (mut food, mut coin, mut goods, mut makers, mut forged, mut sold) = (0.0, 0.0, 0.0, Vec::new(), Vec::new(), mining::NO_ORE);
     let (theirs, own) = if coin::first(world) { (coin::WANTS_FOOD, coin::WANTS_FOOD) } else { (WOULD_EAT, 0.0) };
     let eats = |seller_hunger: f32, s: &Sim| seller_hunger > theirs || s.starvation > own;
@@ -3255,5 +3258,57 @@ mod tests {
         from.writes = false;
         let far = |further: usize| affinity_within(&w, &from, &away, Some(0), further) > 0.0;
         assert!(!far(0) && far(luxury::FURTHER));
+    }
+
+    #[test]
+    fn ship_carried_bulk_load_is_capped_at_hull_hold() {
+        let mut w = ships::tests::world();
+        w.cfg.guilds = true;
+        let (here, there) = (ships::tests::HERE, ships::tests::THERE);
+        ships::tests::moor(&mut w, 0, here, ships::Hull::Sail);
+        let a = w.tribes[0].members.clone();
+        let b = w.tribes[1].members.clone();
+        w.tribes[0].cells = vec![here];
+        w.tribes[1].cells = vec![there];
+        w.shift_relation(w.tribes[0].id, w.tribes[1].id, 0.9);
+        let h = w.guilds.len() as u32;
+        w.guilds.push(guilds::Guild {
+            kind: guilds::GuildKind::Merchant,
+            master: a[0],
+            members: a.clone(),
+            tribe: w.tribes[0].id,
+            cell: here,
+            coffer: 500.0,
+            larder: 0.0,
+            founded: 0,
+            ended: None,
+            peak: a.len() as u16,
+            masters: 1,
+            deals: 0,
+            profit: 0.0,
+            strike_until: 0,
+            loans: Vec::new(),
+        });
+        for &m in &a {
+            let s = w.sim_mut(m);
+            s.store = 500.0;
+            s.guild = Some(h);
+        }
+        for &m in &b {
+            let s = w.sim_mut(m);
+            s.coin = 500.0;
+            s.store = 0.0;
+            s.starvation = 1.0;
+        }
+        w.prices.insert(here, Prices { grain: 0.5, ..Prices::USUAL });
+        w.prices.insert(there, Prices { grain: 2.0, ..Prices::USUAL });
+        let mut s0 = stall(&w, 0, here, a.clone());
+        s0.larder = Some(Larder { keeper: a[0], spare: 200.0, grain: false, herd: false });
+        let stalls = [s0, stall(&w, 1, there, b)];
+        let v = best_venture(&w, &stalls, h, 0, &Default::default()).expect("grain venture by sail");
+        match v.wares {
+            Wares::Grain { food, .. } => assert!(food <= ships::Hull::Sail.hold() + 1e-4, "sail hold cap exceeded: {food}"),
+            _ => panic!("expected grain venture"),
+        }
     }
 }

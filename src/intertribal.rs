@@ -1297,11 +1297,13 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
             }
             if won && world.sim(leader).alive {
                 world.stats.raids_won += 1;
+                let hold = rowed.then(|| target.map_or(1, |at| ships::galleys_for(world, a, at).max(1)) as f32 * ships::Hull::Galley.hold());
                 let (loot_before, captives_before) = (world.stats.loot, world.stats.captives);
-                let driven = plunder(world, a, b, target, leader, &party);
+                let (driven, mut food_taken) = plunder_capped(world, a, b, target, leader, &party, hold);
                 if let Some(s) = storm {
                     // They have all day.
-                    carry_off(world, &in_camp(world, b, Some(s.cell)), leader, &party, LOOT_SHARE, LOOT_PER_RAIDER);
+                    let storm_cap = hold.map(|h| (h - food_taken).max(0.0));
+                    food_taken += carry_off(world, &in_camp(world, b, Some(s.cell)), leader, &party, LOOT_SHARE, LOOT_PER_RAIDER, storm_cap);
                 }
                 let gone = massacre(world, a, b, target, &party, &customs);
                 let mut text = led_raid;
@@ -1321,7 +1323,16 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
                 text += &beside;
                 if let Some(at) = target {
                     text += &letters::sacked(world, a, b, at, &party);
-                    text += &publicworks::sacked(world, a, b, at, &party);
+                    let chest_cap = match hold {
+                        Some(h) => Some((h - food_taken).max(0.0)),
+                        None => {
+                            let alive: Vec<SimId> = party.iter().copied().filter(|&id| world.sim(id).alive).collect();
+                            let fast = herds::riding(world, &alive);
+                            let each = LOOT_PER_RAIDER * (1.0 + 0.5 * fast);
+                            Some((alive.len() as f32 * each - food_taken).max(0.0))
+                        }
+                    };
+                    text += &publicworks::sacked_with(world, a, b, at, &party, chest_cap).0;
                 }
                 if gone {
                     text += &format!(". Nobody was left of the {attacked}");
@@ -1558,11 +1569,17 @@ fn massacre(world: &mut World, a: usize, b: usize, target: Option<usize>, party:
 /// shared among the surviving raiders, and captives become the leader's bound clients.
 /// Returns the animals driven off.
 pub(crate) fn plunder(world: &mut World, a: usize, b: usize, target: Option<usize>, leader: SimId, party: &[SimId]) -> herds::Herd {
+    plunder_capped(world, a, b, target, leader, party, None).0
+}
+
+/// Same as `plunder`, capped at `food_cap` months of bulky food (when given).
+/// Returns the animals driven off and the bulky food carried away.
+pub(crate) fn plunder_capped(world: &mut World, a: usize, b: usize, target: Option<usize>, leader: SimId, party: &[SimId], food_cap: Option<f32>) -> (herds::Herd, f32) {
     let raiders = party.iter().filter(|&&id| world.sim(id).alive).count();
     let victims = in_camp(world, b, target);
     // Horses carry it home, and catch up with those who run.
     let fast = herds::riding(world, &party.iter().copied().filter(|&id| world.sim(id).alive).collect::<Vec<_>>());
-    carry_off(world, &victims, leader, party, LOOT_SHARE + 0.15 * fast, LOOT_PER_RAIDER * (1.0 + 0.5 * fast));
+    let food_taken = carry_off(world, &victims, leader, party, LOOT_SHARE + 0.15 * fast, LOOT_PER_RAIDER * (1.0 + 0.5 * fast), food_cap);
     mining::loot(world, (b, a), raiders, LOOT_SHARE);
 
     let driven = herds::plunder(world, &victims, party, leader, LOOT_SHARE);
@@ -1628,7 +1645,7 @@ pub(crate) fn plunder(world: &mut World, a: usize, b: usize, target: Option<usiz
             }
         }
     }
-    driven
+    (driven, food_taken)
 }
 
 /// Who answers for someone at home in tribe `b`: their patron, or a parent.
@@ -1640,14 +1657,15 @@ pub(crate) fn respondent(world: &World, b: usize, captive: SimId) -> Option<SimI
     })
 }
 
-/// Raiders carry off a share of the victims' food, as much as they can, and of
-/// their coin, which weighs nothing.
-pub(crate) fn carry_off(world: &mut World, victims: &[SimId], leader: SimId, party: &[SimId], share: f32, each: f32) {
+/// Raiders carry off a share of the victims' food, as much as they can (and within `cap`, if given),
+/// and of their coin, which weighs nothing. Returns total bulky food carried away.
+pub(crate) fn carry_off(world: &mut World, victims: &[SimId], leader: SimId, party: &[SimId], share: f32, each: f32, cap: Option<f32>) -> f32 {
     let raiders = party.iter().filter(|&&id| world.sim(id).alive).count();
+    let limit = cap.map_or(raiders as f32 * each, |c| c.min(raiders as f32 * each)).max(0.0);
     // What is in the ground is safe if they don't find it.
     let open: Vec<f32> = victims.iter().map(|&id| pits::raided(world, id)).collect();
     let available: f32 = victims.iter().zip(&open).map(|(&id, open)| (world.sim(id).store + world.sim(id).grain) * open).sum();
-    let take = (available * share).min(raiders as f32 * each);
+    let take = (available * share).min(limit);
     if available > 0.0 && take > 0.0 {
         let fraction = take / available;
         let mut food = take;
@@ -1666,14 +1684,19 @@ pub(crate) fn carry_off(world: &mut World, victims: &[SimId], leader: SimId, par
         world.stats.loot += take;
         warbands::give_rings(world, leader, keeper, party, food.max(0.0), take - food.max(0.0));
     }
+    let mut total = take;
+    let mut rem = (limit - take).max(0.0);
     if world.cfg.household_stores {
-        let loot = crate::granary::sack(world, victims, share, raiders as f32 * each - take);
+        let loot = crate::granary::sack(world, victims, share, rem);
         crate::household::put(world, leader, loot);
         world.stats.loot += loot;
+        total += loot;
+        rem = (rem - loot).max(0.0);
     }
     guilds::loot(world, victims, leader, party, share);
-    crate::speculation::plundered(world, victims, crate::household::across_camps(world, leader), raiders, share);
+    total += crate::speculation::plundered(world, victims, crate::household::across_camps(world, leader), raiders, share, Some(rem));
     homes::torched(world, victims, world.sim(leader).tribe);
+    total
 }
 
 /// A warband that won ground takes what it can from the camp nearest to it.
@@ -1682,7 +1705,7 @@ fn field_plunder(world: &mut World, (a, b): (usize, usize), cell: usize, leader:
     let nearest = camps.map(|c| (camp::distance(world, cell, c), c)).min().filter(|x| x.0 <= camp::FIELD_REACH);
     if let Some((_, at)) = nearest {
         let victims = in_camp(world, b, Some(at));
-        carry_off(world, &victims, leader, party, FIELD_SHARE, FIELD_CARRY);
+        carry_off(world, &victims, leader, party, FIELD_SHARE, FIELD_CARRY, None);
         let raiders = party.iter().filter(|&&id| world.sim(id).alive).count();
         mining::loot(world, (b, a), raiders, FIELD_SHARE);
     }

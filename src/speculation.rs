@@ -321,19 +321,23 @@ pub(crate) fn wind_up(world: &mut World, house: usize) -> f32 {
     food
 }
 
-/// Raiders who have beaten these people take a share of what their hoards hold, as far as they can carry it, to where
-/// their leader keeps food.
-pub(crate) fn plundered(world: &mut World, victims: &[SimId], keeper: SimId, party: usize, share: f32) {
-    let mut carry = CARRIES * party as f32;
+/// Raiders who have beaten these people take a share of what their hoards hold, as far as they can
+/// carry it (and within `room`, if given), to where their leader keeps food. Returns what they took.
+pub(crate) fn plundered(world: &mut World, victims: &[SimId], keeper: SimId, party: usize, share: f32, room: Option<f32>) -> f32 {
+    let limit = CARRIES * party as f32;
+    let mut carry = room.map_or(limit, |r| r.min(limit)).max(0.0);
+    let mut taken = 0.0;
     for k in 0..world.hoards.len() {
         if victims.contains(&hand(world, world.hoards[k].owner)) {
             let food = (share * world.hoards[k].food).min(carry);
             carry -= food;
+            taken += food;
             world.hoards[k].food -= food;
             world.sim_mut(keeper).store += food;
             world.stats.speculation.raided += food as f64;
         }
     }
+    taken
 }
 
 /// Someone's house on a parcel burned down.
@@ -1140,8 +1144,15 @@ mod tests {
 
         let raider = w.tribes[1].members[0];
         let before = w.sim(raider).store;
-        plundered(&mut w, &[master], raider, 2, 0.5);
+        plundered(&mut w, &[master], raider, 2, 0.5, None);
         assert!(w.sim(raider).store > before && w.stats.speculation.raided > 0.0);
+
+        w.hoards[0].food = 10.0;
+        let room_before = w.hoards[0].food;
+        let store_before = w.sim(raider).store;
+        let took = plundered(&mut w, &[master], raider, 4, 1.0, Some(1.5));
+        assert!((took - 1.5).abs() < 1e-4 && (w.hoards[0].food - (room_before - 1.5)).abs() < 1e-4);
+        assert!((w.sim(raider).store - (store_before + 1.5)).abs() < 1e-4);
 
         let left = wind_up(&mut w, g);
         assert!(left > 0.0 && hoard(&w, g) == 0.0 && w.stats.speculation.lost.0 == 1);
