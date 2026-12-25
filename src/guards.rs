@@ -465,7 +465,10 @@ fn run_for_it(world: &mut World, ruler: SimId) {
 }
 
 pub(crate) fn into_exile(world: &mut World, ruler: SimId) {
-    world.stats.guards.fled += 1;
+    // A civil war can send a ruler into exile even without guards.
+    if on(world) {
+        world.stats.guards.fled += 1;
+    }
     crate::civil::exiled(world, ruler);
     world.exiles.push((ruler, world.tribe.id));
 }

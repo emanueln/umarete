@@ -7442,7 +7442,23 @@ Eleven and fourteen nobles had dues then, from 104 and 86 families. In the count
 
 ### The seat's wealth and the ruler's
 
-A house was rich while one of its own ruled and had nothing the year after, since all a ruler had went with the seat. `privy` (`--no-privy`, needs `hierarchy`) tells the two apart. Nothing is drawn for it.
+A house was rich while one of its own ruled and had nothing the year after, since all a ruler had went with the seat. `privy` (`--no-privy`, needs `hierarchy`) tells the two apart.
+
+Where hearths keep their own food, a new chief takes the key to the common granary where they live.
+Only coin waits in an empty seat. The food stays in camp, and the count of what passed by conquest
+takes the fallen seat's share before the heaps are put together. The family keeps its hearth.
+There is room in the bins for only a month or two. The chief puts by the same share as below from
+what is left after meals, in place of a keeper's taking. Where there is theft at court, the missing
+food can come to light in the accounts. People mind it again when they learn how much went missing.
+Nobody tries a chief in their own court.
+
+In one small world (seed 1, 6×6, 32 km across, capacity 75, two farming tribes, tech pace 4,
+120 years), 3,308 food went with the key in 33 changes of ruler. Rulers put by 2,733 food
+and bought beasts with 402 food on them. Before the key counted, 16 changes carried no food
+and rulers put none by. No coin passed either way. The two histories part early, and the same
+heap can pass more than once.
+
+Where whole followings eat from one store, the ruler has more to leave behind.
 
 - **The seat's.** The food in a ruler's store, and the coin that came to them since they sat down, stay behind when a reign ends. A ruler who lives keeps as much food as goes to those who still follow them. It waits for the next ruler, spoiling like anybody's, for a year at most (`WAITS`). Then people share it out, as they do at once if they give up having a ruler or move in with others. Conquerors take it. For as long as it waits it counts as food the people have put by, so a chiefdom with just enough doesn't fall apart over a succession. It goes to the seat before a dead ruler's creditors are paid (`life::handle_deaths`): they have only what was the ruler's own to go by.
 - **Their own.** Their granary, their herds and the coin they came with are theirs, and go to their kin. Of what the seat has beyond six months of food for its people, rulers put 2% by each month (`PUTS_BY`), more or less by how generous and loyal they are: half for themselves, half for whoever has least of their house, as grain, coin and beasts bought off others. Everybody else holds it against them, the hungry most (`SOURS`), and the more the more it comes to for each grown person: a tenth of a month's food is half as bad as it gets (`MINDED`). What rulers give themselves doesn't count as others providing for them.
