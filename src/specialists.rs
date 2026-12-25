@@ -186,7 +186,7 @@ pub fn chiefdom_active(world: &World) -> bool {
 }
 
 /// Whether anyone in the active tribe works fields on its land or keeps animals.
-fn settled(world: &World) -> bool {
+pub(crate) fn settled(world: &World) -> bool {
     let tribe = &world.tribe;
     let works = |s: &Sim| s.fields.iter().any(|f| f.plots > 0 && world.land.owner[f.cell] == tribe.id);
     world.tribe_population(tribe).any(|s| s.alive && (works(s) || herds::has_any(&s.herd)))

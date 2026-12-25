@@ -2058,6 +2058,9 @@ fn print_temple(worlds: &[World]) {
     if worlds.iter().any(temple_politics::on) {
         println!("{}", temple_politics::line(worlds));
     }
+    if worlds.iter().any(crate::polities::on) {
+        println!("{}", crate::polities::line(worlds));
+    }
 }
 
 /// Where coin went when its owner died, and who took it instead of food.
@@ -3393,6 +3396,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if templed {
         write!(out, ",temple_quarrels,temple_seized,temple_seized_coin,temple_bans")?;
     }
+    let mixed = worlds.iter().any(crate::polities::on);
+    if mixed {
+        write!(out, ",customs_changed,kings_kept_on,houses_took_over")?;
+    }
     let steeled = worlds.iter().any(|w| w.cfg.steel);
     if steeled {
         write!(out, ",copper_forged,bronze_forged,iron_forged,steel_forged,copper_held,bronze_held,iron_held,steel_held,armed")?;
@@ -3665,6 +3672,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if templed {
                 write!(out, ",{},{:.1},{:.1},{}", y.temple_quarrels, y.temple_seized, y.temple_seized_coin, y.temple_bans)?;
+            }
+            if mixed {
+                write!(out, ",{},{},{}", y.polities[0], y.polities[1], y.polities[2])?;
             }
             if steeled {
                 for n in y.metal_forged.iter().chain(&y.metal_held) {

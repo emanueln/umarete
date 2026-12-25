@@ -82,6 +82,7 @@ pub(crate) fn sooner_stay(world: &mut World, f: &Factions, leaders: &[usize]) ->
 pub(crate) fn risings(world: &mut World) {
     let Some((head, behind)) = world.tribe.risen.take() else { return };
     let Some(old) = world.tribe.chief.filter(|&c| c != head && world.sim(c).alive) else { return };
+    let was = world.tribe.state.regime;
     let s = world.sim(head);
     if !s.alive || !s.is_adult() || s.is_bound(world.month) || !world.tribe.members.contains(&head) {
         return;
@@ -105,6 +106,10 @@ pub(crate) fn risings(world: &mut World) {
     let end = if gone { "who left with those who still stood by them" } else if fled { "who went into exile sooner than live among them" } else { "who had to live among them like anybody else" };
     let text = format!("Most of the {}, {behind} grown people, stood behind {} and would not go on under {}, {end}", people(id), person(head), person(old));
     world.chronicle(ChronicleKind::Leadership, 3, id, text);
+    // The houses have their say once the dust has settled (see `polities::houses_rise`).
+    if was == Regime::Kingship && crate::polities::on(world) {
+        world.tribe.ended = Some(was);
+    }
 }
 
 pub(crate) fn line(world: &World) -> String {
