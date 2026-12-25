@@ -233,18 +233,27 @@ pub(crate) struct Watch(OnceCell<(Ward, f32)>);
 impl Watch {
     /// See `dares`. 1 for anyone who isn't the ruler.
     pub(crate) fn dares(&self, world: &World, who: SimId, victim: SimId, seat: bool) -> f32 {
+        let (ward, outcry) = match self.faces(world, who, victim) {
+            Some((ward, outcry)) => crate::civil::misjudged(world, ward, outcry),
+            None => return 1.0,
+        };
+        dares(world, who, victim, seat, ward, outcry)
+    }
+
+    /// Who would stand in someone's way to a ruler, and how many would want to know who did it.
+    fn faces(&self, world: &World, who: SimId, victim: SimId) -> Option<(Ward, f32)> {
         if !rules(world, victim) {
-            return 1.0;
+            return None;
         }
         let &(all, outcry) = self.0.get_or_init(|| (ward(world, victim, &[]), outcry(world, victim)));
         // Nobody has to get past themselves.
         let ward = if stands_by(world, who, victim).is_some() { ward(world, victim, &[who]) } else { all };
-        dares(world, who, victim, seat, ward, outcry)
+        Some((ward, outcry))
     }
 
     /// The same for someone who has nothing in mind but their grudge. 1 between any two who aren't rulers.
     pub(crate) fn dares_openly(&self, world: &World, who: SimId, target: SimId) -> f32 {
-        self.dares(world, who, target, false) * has_to_lose(world, who, target)
+        self.faces(world, who, target).map_or(1.0, |(ward, outcry)| dares(world, who, target, false, ward, outcry)) * has_to_lose(world, who, target)
     }
 }
 
@@ -266,7 +275,7 @@ pub(crate) fn stands(world: &World, ruler: SimId, foe: SimId) -> f32 {
 
 /// How many times as much it costs to have someone killed.
 pub(crate) fn price(world: &World, victim: SimId) -> f32 {
-    if rules(world, victim) { 1.0 + DEAR * ward(world, victim, &[]).kept_off } else { 1.0 }
+    if rules(world, victim) { 1.0 + DEAR * crate::civil::cheaper(world) * ward(world, victim, &[]).kept_off } else { 1.0 }
 }
 
 /// Who seeks justice for a murdered ruler of the active tribe, and sits in judgement over
@@ -455,8 +464,9 @@ fn run_for_it(world: &mut World, ruler: SimId) {
     into_exile(world, ruler);
 }
 
-fn into_exile(world: &mut World, ruler: SimId) {
+pub(crate) fn into_exile(world: &mut World, ruler: SimId) {
     world.stats.guards.fled += 1;
+    crate::civil::exiled(world, ruler);
     world.exiles.push((ruler, world.tribe.id));
 }
 
@@ -489,7 +499,13 @@ pub(crate) fn gives_way(world: &mut World, ruler: SimId, challenger: SimId, (own
         return false;
     }
     let odds = own / against.max(1.0);
-    let chance = ((odds - HOPELESS) / WORSE).clamp(0.0, 1.0) * (1.0 - CLINGS * world.sim(ruler).t(Trait::Ambition) / 100.0);
+    let chance = if crate::civil::on(world) {
+        // Where a seat is worth a war, the proud see it as hopeless later, and mostly not at all.
+        let proud = world.sim(ruler).t(Trait::Ambition) / 100.0;
+        ((odds - HOPELESS - proud) / WORSE).clamp(0.0, 1.0) * (1.0 - proud)
+    } else {
+        ((odds - HOPELESS) / WORSE).clamp(0.0, 1.0) * (1.0 - CLINGS * world.sim(ruler).t(Trait::Ambition) / 100.0)
+    };
     if chance <= 0.0 || !world.guards_rng.gen_bool(chance as f64) {
         return false;
     }

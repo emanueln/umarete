@@ -156,8 +156,12 @@ const PATRON_PRESTIGE_CAP: usize = 6;
 pub fn politics_stage(world: &mut World) {
     specialists::update_chiefdom(world);
     crate::polities::custom_month(world);
+    crate::civil::month(world);
     crate::crowns::risings(world);
-    guards::month(world);
+    // Nobody stands down in the middle of a war for their seat.
+    if world.tribe.civil_war.is_none() {
+        guards::month(world);
+    }
     crate::polities::houses_rise(world);
     statecraft::tribe_month(world);
     crate::polities::record(world);
@@ -174,7 +178,7 @@ pub fn politics_stage(world: &mut World) {
     network::record(world, &factions, &networks);
     // Once anyone's place changes, the snapshot is out of date and the rest of
     // the tribe's political month is skipped.
-    let mut moved = world.tribe.replaced.take().is_some_and(|last| heirs::walk_out(world, &factions, last));
+    let mut moved = world.tribe.civil_war.is_some() || world.tribe.replaced.take().is_some_and(|last| heirs::walk_out(world, &factions, last));
     if !moved && world.tribe.chief.is_none() && !specialists::chiefdom_active(world) {
         // Too little put by to live under a chief: every network minds itself.
         world.tribe.seat_heir = None;
@@ -294,6 +298,7 @@ pub(crate) fn install_chief(world: &mut World, id: SimId) -> bool {
         guilds::took_seat(world, id);
         nobility::took_seat(world, id);
         crate::privy::seated(world, id);
+        crate::civil::seated(world, id, before);
     }
     changed
 }
@@ -780,7 +785,7 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
     let duel_winner = if boss_holds { defender } else { challenger_id };
     let side_winner = if boss_holds { boss_id } else { challenger_id };
     warbands::won_duel(world, duel_winner);
-    if world.rng.gen_bool(LOSER_DEATH_CHANCE) {
+    if world.rng.gen_bool(crate::civil::deadly(world, world.tribe.chief == Some(boss_id), LOSER_DEATH_CHANCE)) {
         world.kill_by(loser, DeathCause::Challenge, Some(duel_winner), None);
     }
     for ally in losing_allies {
@@ -1031,6 +1036,7 @@ fn challenge(world: &mut World, f: &Factions, boss: usize, challenger: usize) ->
 
     // The boss's people, tired of their hunger, may accept the challenger
     // without a fight if the challenger is held in greater prestige.
+    let mut yielded = true;
     let (theirs, mine) = (world.sim(boss_id).prestige, world.sim(challenger_id).prestige);
     let prestige_share = if theirs + mine > 0.0 { mine / (theirs + mine) } else { 0.0 };
     let discontent = discontent_with_boss(world, f, boss, challenger);
@@ -1053,6 +1059,7 @@ fn challenge(world: &mut World, f: &Factions, boss: usize, challenger: usize) ->
         if !for_seat {
             world.stats.takeovers_won += 1;
         }
+        yielded = false;
     }
 
     // A client takes over the boss's network. A rival from outside, or one who
@@ -1063,6 +1070,7 @@ fn challenge(world: &mut World, f: &Factions, boss: usize, challenger: usize) ->
     }
     if for_seat {
         world.stats.successful_challenges += 1;
+        crate::civil::puts_to_death(world, challenger_id, boss_id, yielded);
         take_seat(world, f, challenger);
         guards::after_the_fall(world, boss_id, challenger_id);
     }
@@ -1185,7 +1193,7 @@ fn rebels_follow_challenger(world: &mut World, rebels: &[(usize, SimId)], challe
 fn resolve_failed_challenge(world: &mut World, f: &Factions, boss: usize, challenger: usize, rebels: &[usize]) -> bool {
     let (boss_id, challenger_id) = (f.adults[boss], f.adults[challenger]);
     let for_seat = world.tribe.chief == Some(boss_id);
-    if !world.sim(challenger_id).alive {
+    if !world.sim(challenger_id).alive || for_seat && crate::civil::puts_to_death(world, boss_id, challenger_id, false) {
         return false;
     }
     if world.rng.gen_bool(forgiveness_chance(world, boss_id, challenger_id).clamp(0.0, 1.0)) {

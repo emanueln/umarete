@@ -263,7 +263,7 @@ pub(crate) fn most_backed(views: &[Vec<f32>], weight: &[usize], hopefuls: usize)
 
 /// The month after someone new took the seat from `last`: leaders and passed-over
 /// hopefuls who like the new chief much less than their favourite may walk out,
-/// and others who feel the same join them. True if the tribe broke.
+/// and others who feel the same join them. True if the tribe broke, or is at war with itself.
 pub fn walk_out(world: &mut World, f: &Factions, last: SimId) -> bool {
     let Some(chief) = world.tribe.chief else { return false };
     let Some(seat) = f.pos_of(chief) else { return false };
@@ -331,6 +331,11 @@ pub fn walk_out(world: &mut World, f: &Factions, last: SimId) -> bool {
     // The chief stays, whoever they once followed.
     if leaving.iter().any(|&l| f.is_below(seat, l)) {
         return false;
+    }
+    // Someone with enough behind them would sooner have the seat than another country.
+    let was = world.tribe.state.regime;
+    if crate::civil::takes_up_arms(world, crate::civil::Spark::Succession, chief, leader, was) {
+        return true;
     }
     let (leave, stay) = social::split_adult_counts(world, f, &leaving);
     if leave < MIN_SIDE || stay < MIN_SIDE || !crate::realms::would_leave(world, f, &leaving) {
