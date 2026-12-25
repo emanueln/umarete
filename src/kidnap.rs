@@ -576,6 +576,7 @@ fn rescue(world: &mut World, h: &Hostage, home: usize, party: &Party) -> bool {
     }
     world.stats.kidnap.rescued += !dies as u32;
     if world.vice_rng.gen_bool(CAPTOR_DEATH) {
+        crate::guards::fell(world, h.captor, crate::guards::End::Clash);
         world.kill_by(h.captor, DeathCause::Violence, Some(h.payer), Some(format!("to free {v}")));
     } else {
         world.sim_mut(h.captor).beaten_until = until;

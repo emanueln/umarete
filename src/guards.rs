@@ -35,6 +35,7 @@ use crate::statecraft::{self, Regime};
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 use std::cell::OnceCell;
+use std::collections::BTreeMap;
 
 /// What a relative, a fighter they keep, another of their retainers and a follower are worth
 /// as a guard, when they can be relied on.
@@ -103,6 +104,7 @@ const SPURNED: f32 = 0.4;
 /// How a reign ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum End {
+    /// Someone set out to have them dead.
     Murdered,
     /// In a fight for the seat.
     Fight,
@@ -112,9 +114,16 @@ pub enum End {
     Died,
     /// Alive: turned out, stood down, or their term was up.
     Left,
+    /// Going for someone else, or beside whoever did.
+    Attacking,
+    /// In a fight with a gang or between gangs, or over the road.
+    Gangs,
+    /// In an open fight that wasn't about killing them: between houses, in a riot, standing by
+    /// someone else or holding a captive.
+    Clash,
 }
 
-pub const ENDS: usize = 5;
+pub const ENDS: usize = 8;
 
 /// What came of it, over a run. How reigns ended is counted with or without guards.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -132,6 +141,8 @@ pub struct Tally {
     pub fled: u32,
     pub gave_way: u32,
     pub passed_over: u32,
+    /// Everyone who died by violence in a fight rather than by being set upon, and in what.
+    pub in_fights: BTreeMap<SimId, End>,
 }
 
 pub(crate) fn on(world: &World) -> bool {
@@ -343,11 +354,19 @@ pub(crate) fn forfeit(world: &mut World, convict: SimId, judge: SimId, victim: S
     }
 }
 
+/// Someone is about to die in a fight. Should they turn out to have ruled, it was no murder.
+pub(crate) fn fell(world: &mut World, id: SimId, how: End) {
+    if world.sim(id).alive {
+        world.stats.guards.in_fights.insert(id, how);
+    }
+}
+
 /// A reign in the active tribe is over.
 pub(crate) fn ended(world: &mut World, ruler: SimId, length: u32) {
     let end = match world.sim(ruler).death {
         None => End::Left,
-        Some(DeathCause::Murder | DeathCause::Violence) => End::Murdered,
+        Some(DeathCause::Murder) => End::Murdered,
+        Some(DeathCause::Violence) => world.stats.guards.in_fights.get(&ruler).copied().unwrap_or(End::Murdered),
         Some(DeathCause::Challenge) => End::Fight,
         Some(DeathCause::Raid | DeathCause::Massacre | DeathCause::Punishment | DeathCause::MineAccident | DeathCause::Disaster | DeathCause::Drowned) => End::Killed,
         Some(_) => End::Died,
@@ -533,9 +552,12 @@ pub(crate) fn line(world: &World) -> String {
         }
     }
     format!(
-        "Rulers: {} reigns ended, {:.0}% by murder, {:.0}% in a fight for the seat, {:.0}% killed otherwise, {:.0}% by a natural death and {:.0}% alive. By rule (murdered, mean reign): {}. {} of {} attempts on rulers were stopped; {} who killed one were tracked down, {} people were sentenced and forfeited {:.0} food's worth. {} abdicated, {} went into exile, {} gave way without a fight and {} heirs were passed over",
+        "Rulers: {} reigns ended, {:.0}% by murder, {:.0}% killed going for someone, {:.0}% in gang fights, {:.0}% in other open clashes, {:.0}% in a fight for the seat, {:.0}% killed otherwise, {:.0}% by a natural death and {:.0}% alive. By rule (murdered, mean reign): {}. {} of {} attempts on rulers were stopped; {} who killed one were tracked down, {} people were sentenced and forfeited {:.0} food's worth. {} abdicated, {} went into exile, {} gave way without a fight and {} heirs were passed over",
         all.iter().sum::<u32>(),
         share(&all, End::Murdered),
+        share(&all, End::Attacking),
+        share(&all, End::Gangs),
+        share(&all, End::Clash),
         share(&all, End::Fight),
         share(&all, End::Killed),
         share(&all, End::Died),
@@ -702,6 +724,38 @@ mod tests {
         assert_eq!(w.tribe.chief, Some(m[0]), "there is nobody to leave it to");
         let (w, m) = after(35, true);
         assert_eq!(w.tribe.chief, Some(m[0]));
+    }
+
+    #[test]
+    fn only_a_ruler_somebody_set_out_to_kill_was_murdered() {
+        let ended_as = |w: &World| {
+            let ends = w.stats.guards.ends[Regime::Chiefs as usize];
+            assert_eq!(ends.iter().sum::<u32>(), 1);
+            [End::Murdered, End::Attacking, End::Clash].into_iter().find(|&e| ends[e as usize] == 1)
+        };
+        // The chief goes for someone, or someone for the chief, until the chief is dead.
+        let brawl = |attacking: bool| {
+            (0..400).find_map(|seed| {
+                let (mut w, m) = world(seed);
+                w.rng = SeedableRng::seed_from_u64(seed);
+                let (a, b) = if attacking { (m[0], m[1]) } else { (m[1], m[0]) };
+                w.sim_mut(a).traits.set(Trait::Strength, if attacking { 0.0 } else { 100.0 });
+                violence::resent(&mut w, a, b, 1.0, Cause::Killed(m[2]));
+                let grudge = w.sim(a).grudges[0];
+                violence::attack(&mut w, a, b, grudge, &m, &m, true);
+                (!w.sim(m[0]).alive).then(|| {
+                    ended(&mut w, m[0], 12);
+                    ended_as(&w)
+                })
+            })
+        };
+        assert_eq!(brawl(true), Some(Some(End::Attacking)), "they had it coming to them");
+        assert_eq!(brawl(false), Some(Some(End::Murdered)));
+        let (mut w, m) = world(1);
+        w.kill_by(m[0], DeathCause::Murder, None, None);
+        ended(&mut w, m[0], 12);
+        assert_eq!(ended_as(&w), Some(End::Murdered), "in secret");
+        assert!(line(&w).contains("100% by murder, 0% killed going for someone"), "{}", line(&w));
     }
 
     #[test]

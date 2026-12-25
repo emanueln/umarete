@@ -545,6 +545,7 @@ fn foiled(world: &mut World, killer: SimId, behind: &[SimId], victim: SimId) {
     let (k, v, tribe) = (person(killer), person(victim), world.tribe.id);
     if held && world.vice_rng.gen_bool(IN_DEFENCE) {
         world.stats.murder.killed_in_defence += 1;
+        guards::fell(world, killer, guards::End::Attacking);
         world.kill_by(killer, DeathCause::Violence, Some(victim), None);
         if let Some(e) = world.chronicle.last_mut() {
             (e.text, e.rank) = (format!("{v} killed {k}, who had come to murder them"), 1);
