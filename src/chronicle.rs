@@ -126,6 +126,20 @@ fn named(world: &World, s: &str) -> String {
     out
 }
 
+/// Who of those the page knows earned a nickname, as `id:[[name, since]]` in
+/// turn, as one more field of the data. Without them there is none.
+fn nicknames(world: &World, cast: &BTreeSet<SimId>) -> String {
+    if !world.cfg.epithets {
+        return String::new();
+    }
+    let each: Vec<String> = cast
+        .iter()
+        .filter_map(|id| Some((id, world.epithets.get(id)?)))
+        .map(|(id, e)| format!("\"{id}\":{}", list(e.all(), |(name, since)| format!("[{},{since}]", text(name.title())))))
+        .collect();
+    format!(",\"epithets\":{{{}}}", each.join(","))
+}
+
 /// Everything the page tells of a history so far. Peoples have those living in them now, events the
 /// battle as `[aim, from, at, against, won]` where it is known, and lives the parcel they camp on and, where people have many gods,
 /// theirs as `[faith, share]`, the first before the others.
@@ -267,7 +281,7 @@ pub(crate) fn data(world: &World) -> String {
         geography(world),
         list(world.land.fertility.iter(), |f| format!("{f:.2}")),
         list(KINDS, |k| text(k.name())),
-        pantheon::shown(world),
+        pantheon::shown(world) + &nicknames(world, &cast),
     )
 }
 

@@ -295,6 +295,7 @@ pub(crate) fn install_chief(world: &mut World, id: SimId) -> bool {
         };
         let text = statecraft::seated(world, id, before).unwrap_or(text);
         world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
+        crate::epithets::seated(world, id, before);
         guilds::took_seat(world, id);
         nobility::took_seat(world, id);
         crate::privy::seated(world, id);

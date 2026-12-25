@@ -7030,6 +7030,44 @@ Measured on `--grid 6 --across 32 --capacity 75 --tribes 3`, before → after. F
 Farmers keep all three, with fewer guilds standing at once (by 10–60%). Populations
 move both ways from seed to seed; so few seeds don't say which way on the whole.
 
+## Epithets
+
+Some people come to be called by what they did (`src/epithets.rs`, on by default, `--no-epithets`).
+It is only colour: nothing anyone does looks at a name, the draws are on `World::epithets_rng`, and
+a world with it on lives the same history as one with it off. Deeds are noticed where they happen
+(a seat taken, a killing, a battle, a conquest, a law written, a great work finished) or once a year,
+and each is put to chance once for each person. Those who never held a seat are remembered at 15% of
+a ruler's chance.
+
+| tier | name | earned by |
+|---|---|---|
+| 3 | the Great | 20 years as chief with a conquest or 8 victories |
+| 3 | the Conqueror | chief when another people is taken whole |
+| 3 | the Regicide | killing a sitting chief outside war |
+| 3 | the Kinslayer | killing a parent, child or sibling outside war |
+| 2 | the Usurper | taking the seat from a chief still living |
+| 2 | the Founder | first chief of a people that broke away |
+| 2 | the Cruel, the Tyrant | 8, then 20, people put to death |
+| 2 | the Black | 3 murders |
+| 2 | the Victorious, the Raiders' Bane | 5 battles won as chief, 4 attacks thrown back |
+| 2 | the Hammer, the Unkillable | 8 battles and 3 killed, 15 battles come through |
+| 2 | the Lawgiver, the Builder | the law written down, a great work finished |
+| 2 | the Wise, the Good, the Just | 8 to 10 years as chief by someone clever; open-handed who has put nobody to death; fair-handed who favours no kin |
+| 2 | the Pious, the Blessed, the Accursed | a shrine of the chief's own faith; 6 living children; a fifth of the people lost to sickness or disaster |
+| 1 | the Old | 65 as a ruler, 78 otherwise |
+| 1 | the Quiet, the Wary | 15 years with no war or killing; 10 years after a chief who died by another's hand |
+| 1 | the Grasping, the Godless | 5 years as a mean and ambitious chief; 5 years as a chief without their people's faith |
+| 1 | the Rich, the Smith, the Outlaw | 25 times the usual coin; a smith who has made 25 things; 4 convictions |
+
+A name sticks. Only one of a higher tier replaces it, and the old one is kept with its month, so that
+`epithets::called(world, id, month)` calls people in an old entry what they were called then. The
+chronicle keeps `{p<id>}` in what it stores; the live view and the page put the names in.
+
+Measured on two small worlds of 300 years (`--grid 6 --across 32 --capacity 75 --tribes 2
+--farming-tribes 2`, seeds 1 and 2): 15 of 120 and 18 of 88 who ruled earned one (12%, 20%), and 8 of
+7351 and 2 of 5426 others born (0.11%, 0.04%), most of them smiths. Which names are common follows the
+people: the harsher of the two worlds had four rulers called the Cruel, the other none.
+
 ## Chronicle
 
 The chronicle and the live view are one page with two tabs, **Map** and **Chronicle**.

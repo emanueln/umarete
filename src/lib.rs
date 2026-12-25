@@ -42,6 +42,7 @@ pub mod disease;
 pub mod distinct;
 pub mod dunning;
 pub mod earthworks;
+pub mod epithets;
 pub mod eras;
 pub mod exchange;
 pub mod farm;

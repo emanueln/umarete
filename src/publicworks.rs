@@ -443,6 +443,9 @@ fn finished(world: &mut World, i: usize) {
     }
     let tail = if first { ", the first anywhere" } else { "" };
     let alive = world.sim(whose).alive;
+    if alive {
+        crate::epithets::consider(world, whose, crate::epithets::Epithet::Builder);
+    }
     let began = if whose != by || !alive { format!(", which {} had begun", person(by)) } else { String::new() };
     let what = match kind {
         Kind::Baths => "opened baths to the townspeople",

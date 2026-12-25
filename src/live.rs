@@ -29,6 +29,7 @@ use crate::cloth;
 use crate::nomads;
 use crate::better_farming;
 use crate::earthworks;
+use crate::epithets;
 use crate::homes;
 use crate::kidnap;
 use crate::bandits::{AmbushEvent, Hideout};
@@ -66,7 +67,8 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 /// Fill in the names a chronicle text leaves open.
-fn told(world: &World, s: &str) -> String {
+/// People go by what they were called in that `month`.
+fn told(world: &World, s: &str, month: u32) -> String {
     let mut out = String::new();
     let mut rest = s;
     while let Some(at) = rest.find('{') {
@@ -74,7 +76,7 @@ fn told(world: &World, s: &str) -> String {
         let Some(end) = rest[at..].find('}').map(|e| at + e) else { break };
         let (kind, id) = rest[at + 1..end].split_at(1);
         match (kind, id.parse::<u32>()) {
-            ("p", Ok(id)) => out.push_str(&world.sim(id).name),
+            ("p", Ok(id)) => out.push_str(&epithets::called(world, id, month)),
             ("t", Ok(id)) => out.push_str(world.lineage.iter().find(|b| b.id == id).map_or("outcasts", |b| &b.name)),
             _ => out.push_str(&rest[at..=end]),
         }
@@ -246,7 +248,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
         people.len(),
         adults.len(),
         branch.map_or(people.len(), |b| b.peak.max(people.len())),
-        t.chief.map_or_else(|| "null".into(), |c| text(&world.sim(c).name)),
+        t.chief.map_or_else(|| "null".into(), |c| text(&epithets::called(world, c, world.month))),
         t.chief_since,
         t.cohesion,
         bands.len(),
@@ -773,7 +775,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
             let kind = KINDS.iter().position(|&k| k == e.kind).expect("listed");
             // A battle as `[aim, from, at, against, won, fallen]`.
             let battle = e.battle.map(|b| format!("[{},{},{},{},{},{}]", b.aim as u8, b.from, b.at, b.against, b.won as u8, e.fallen.len()));
-            format!("[{},{kind},{},{},{},{}]", e.month, e.rank, e.tribe, text(&told(world, &e.text)), or_null(battle))
+            format!("[{},{kind},{},{},{},{}]", e.month, e.rank, e.tribe, text(&told(world, &e.text, e.month)), or_null(battle))
         }),
         list(world.stats.yearly.iter().skip(years), |y| y.population.to_string()),
     )
@@ -893,7 +895,7 @@ mod tests {
         for t in w.landed() {
             assert!(v.contains(&text(&t.name)));
         }
-        assert_eq!(told(&w, "a {p0} of {t0}"), format!("a {} of {}", w.sim(0).name, w.lineage[0].name));
+        assert_eq!(told(&w, "a {p0} of {t0}", w.month), format!("a {} of {}", w.sim(0).name, w.lineage[0].name));
         let late = view(&w, w.chronicle.len(), w.stats.yearly.len());
         assert!(late.contains("\"events\":[]") && late.contains("\"years\":[]"), "only what is new");
     }

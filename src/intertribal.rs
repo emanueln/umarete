@@ -1452,6 +1452,7 @@ pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId]
         }
     }
     warbands::after_battle(world, attackers, defenders, won);
+    crate::epithets::fought(world, attackers, defenders, won);
     won
 }
 
@@ -1955,6 +1956,7 @@ pub(crate) fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, pa
     if let Some(branch) = world.branch_mut(loser_id) {
         branch.ended = Some((month, Ending::Conquered(winner_id)));
     }
+    crate::epithets::conquered(world, world.tribes[a].chief);
     for &id in &members {
         let s = world.sim(id);
         if s.is_adult() && (s.patron.is_none() || Some(id) == loser_chief) {
