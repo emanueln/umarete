@@ -260,7 +260,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
         t.chiefdom,
         or_null((world.cfg.tech_eras && t.outcast.is_none()).then(|| text(t.era.name()))),
         // Who had the law written down, and when.
-        or_null(t.arts.law.map(|l| format!("[{},{}]", text(&world.sim(l.by).name), l.since))),
+        or_null(t.arts.law.map(|l| format!("[{},{}]", text(&epithets::called(world, l.by, world.month)), l.since))),
         t.arts.clerks,
         // Crafts described in its library, and where that is; whom it has sworn peace with, since
         // when; and when it was last counted, and how many there were.

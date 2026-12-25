@@ -1452,7 +1452,7 @@ pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId]
         }
     }
     warbands::after_battle(world, attackers, defenders, won);
-    crate::epithets::fought(world, attackers, defenders, won);
+    crate::epithets::fought(world, attackers, defenders, won, context);
     won
 }
 

@@ -4,7 +4,7 @@
 //! looks at it. Deeds are noticed as they happen (a seat taken, a kinsman
 //! killed, a war won) and once a year (a long quiet reign, a great age), and
 //! each is put to chance once for each person, rarely remembered for those who
-//! never ruled. Draws are on `World::epithets_rng`; `--no-epithets` turns it
+//! never ruled (and asked once more should they come to). Draws are on `World::epithets_rng`; `--no-epithets` turns it
 //! all off.
 //!
 //! A name sticks. Only a deed of a higher tier takes its place: colour (tier 1:
@@ -16,14 +16,13 @@
 //! (tier 3: the Conqueror, the Regicide, the Kinslayer, the Great). Older names
 //! are kept, so that what was written before is read as it was then.
 
+use crate::bandits;
 use crate::belief;
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::specialists::Role;
 use crate::world::{Tribe, World};
 use rand::Rng;
-
-/// How much less often the deeds of those who never ruled are remembered.
-const COMMON: f64 = 0.15;
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Epithet {
@@ -102,6 +101,20 @@ impl Epithet {
         }
     }
 
+    /// The same for someone who never held a seat: most of what they do is soon
+    /// forgotten, and a smith's work sooner than what few ever live through.
+    fn common_chance(self) -> f64 {
+        use Epithet::*;
+        match self {
+            Regicide => self.chance(),
+            Kinslayer => 0.12,
+            Hammer | Unkillable => 0.12,
+            Outlaw => 0.09,
+            Smith => 0.008,
+            _ => 0.15 * self.chance(),
+        }
+    }
+
     /// The chance a ruler's deed of this kind is what they are remembered by.
     fn chance(self) -> f64 {
         use Epithet::*;
@@ -151,7 +164,13 @@ pub struct Tally {
     pub murders: u16,
     pub calamity: u16,
     pub conquests: u16,
+    /// Battles their side fought while they were chief, won or lost.
+    pub battles: u16,
+    /// The last sitting chief they killed.
+    slew: Option<SimId>,
+    /// What has been asked about them as a ruler, and as anyone else.
     judged: u32,
+    judged_common: u32,
 }
 
 /// What someone was called in a given month, their name alone before they had
@@ -169,23 +188,32 @@ fn ruled(world: &World, id: SimId) -> bool {
     world.reigns.iter().any(|r| r.1 == id)
 }
 
-/// Someone did what an epithet is given for: whether it is what they will be
-/// called is asked once, and a name is only given up for a greater one.
+/// Someone did what an epithet is given for, in the month now going on. It is
+/// theirs from the next, so that nothing written of the deed or before it
+/// calls them by it.
 pub(crate) fn consider(world: &mut World, id: SimId, epithet: Epithet) {
-    if !world.cfg.epithets || world.epithets.get(&id).is_some_and(|e| e.epithet.tier() >= epithet.tier()) {
+    if world.cfg.epithets {
+        judge(world, id, epithet, world.month + 1, ruled(world, id));
+    }
+}
+
+/// Whether it is what they will be called from `since` on is asked once for
+/// each standing, and a name is only given up for a greater one.
+fn judge(world: &mut World, id: SimId, epithet: Epithet, since: u32, as_ruler: bool) {
+    if world.epithets.get(&id).is_some_and(|e| e.epithet.tier() >= epithet.tier()) {
         return;
     }
-    let chance = epithet.chance() * if ruled(world, id) { 1.0 } else { COMMON };
+    let chance = if as_ruler { epithet.chance() } else { epithet.common_chance() };
     let tally = world.epithet_tallies.entry(id).or_default();
     let bit = 1u32 << epithet as u32;
-    if tally.judged & bit != 0 {
+    let asked = if as_ruler { tally.judged } else { tally.judged | tally.judged_common };
+    if asked & bit != 0 {
         return;
     }
-    tally.judged |= bit;
+    *(if as_ruler { &mut tally.judged } else { &mut tally.judged_common }) |= bit;
     if !world.epithets_rng.gen_bool(chance) {
         return;
     }
-    let since = world.month;
     match world.epithets.get_mut(&id) {
         Some(e) => {
             e.earlier.push((e.epithet, e.since));
@@ -215,19 +243,28 @@ pub(crate) fn died(world: &mut World, dead: SimId, cause: DeathCause, killer: Op
     if !world.cfg.epithets {
         return;
     }
-    let Some(killer) = killer.filter(|&k| k != dead) else {
-        if matches!(cause, DeathCause::Epidemic | DeathCause::Disaster) && let Some(chief) = chief_of(world, dead) {
-            world.epithet_tallies.entry(chief).or_default().calamity += 1;
+    match killer.filter(|&k| k != dead) {
+        Some(killer) => slain(world, dead, cause, killer),
+        None => {
+            if matches!(cause, DeathCause::Epidemic | DeathCause::Disaster) && let Some(chief) = chief_of(world, dead) {
+                world.epithet_tallies.entry(chief).or_default().calamity += 1;
+            }
         }
-        return;
-    };
-    if matches!(cause, DeathCause::Raid | DeathCause::Massacre) {
+    }
+}
+
+/// Whose hand it was. The chronicle may know it where the dead's kin don't, and
+/// then only the name it earns comes of it.
+pub(crate) fn slain(world: &mut World, dead: SimId, cause: DeathCause, killer: SimId) {
+    if !world.cfg.epithets || matches!(cause, DeathCause::Raid | DeathCause::Massacre) {
         return;
     }
     let seated = std::iter::once(&*world.tribe).chain(world.tribes.iter()).any(|t| t.chief == Some(dead));
     let kin = siblings_or_parent(world.sim(killer), world.sim(dead));
     if seated {
-        consider(world, killer, Epithet::Regicide);
+        // Nobody who kills a chief is taken for just anyone.
+        world.epithet_tallies.entry(killer).or_default().slew = Some(dead);
+        judge(world, killer, Epithet::Regicide, world.month + 1, true);
     }
     if kin {
         consider(world, killer, Epithet::Kinslayer);
@@ -255,11 +292,16 @@ pub(crate) fn died(world: &mut World, dead: SimId, cause: DeathCause, killer: Op
 }
 
 /// The active tribe has a new chief: from someone still living, or a people's first.
+/// Whoever custom seats has taken nothing.
 pub(crate) fn seated(world: &mut World, id: SimId, before: Option<SimId>) {
     if !world.cfg.epithets {
         return;
     }
-    if before.is_some_and(|p| p != id && world.sim(p).alive) {
+    // The dead of other years were not lost under this rule.
+    if let Some(t) = world.epithet_tallies.get_mut(&id) {
+        t.calamity = 0;
+    }
+    if !world.tribe.state.chosen && before.is_some_and(|p| p != id && world.sim(p).alive) {
         consider(world, id, Epithet::Usurper);
     }
     let tribe = world.tribe.id;
@@ -269,34 +311,39 @@ pub(crate) fn seated(world: &mut World, id: SimId, before: Option<SimId>) {
     }
 }
 
-/// A battle was fought: the victors' chief has it to their name.
-pub(crate) fn fought(world: &mut World, attackers: &[SimId], defenders: &[SimId], won: bool) {
-    if !world.cfg.epithets {
+/// A battle was fought: each side's chief has been through it, and the victors'
+/// has it to their name. An ambush on the road is no battle of theirs.
+pub(crate) fn fought(world: &mut World, attackers: &[SimId], defenders: &[SimId], won: bool, context: &str) {
+    if !world.cfg.epithets || context == bandits::AMBUSH {
         return;
     }
-    let side = if won { attackers } else { defenders };
-    let other = if won { defenders } else { attackers };
-    let (Some(&a), Some(&b)) = (side.first(), other.first()) else { return };
+    let (Some(&a), Some(&b)) = (attackers.first(), defenders.first()) else { return };
     // Fights within a people are nobody's victory.
     if world.sim(a).tribe == world.sim(b).tribe {
         return;
     }
-    let Some(chief) = chief_of(world, a) else { return };
-    let tally = world.epithet_tallies.entry(chief).or_default();
-    tally.victories += 1;
-    tally.repelled += u16::from(!won);
-    let (victories, repelled) = (tally.victories, tally.repelled);
-    if victories >= 5 {
-        consider(world, chief, Epithet::Victorious);
-    }
-    if repelled >= 4 {
-        consider(world, chief, Epithet::RaidersBane);
+    for (side, victor, held) in [(a, won, false), (b, !won, true)] {
+        let Some(chief) = chief_of(world, side).filter(|&c| world.sim(c).alive) else { continue };
+        let tally = world.epithet_tallies.entry(chief).or_default();
+        tally.battles += 1;
+        if !victor {
+            continue;
+        }
+        tally.victories += 1;
+        tally.repelled += u16::from(held);
+        let (victories, repelled) = (tally.victories, tally.repelled);
+        if victories >= 5 {
+            consider(world, chief, Epithet::Victorious);
+        }
+        if repelled >= 4 {
+            consider(world, chief, Epithet::RaidersBane);
+        }
     }
 }
 
 /// A chief has taken another people whole.
 pub(crate) fn conquered(world: &mut World, chief: Option<SimId>) {
-    if let Some(chief) = chief.filter(|_| world.cfg.epithets) {
+    if let Some(chief) = chief.filter(|&c| world.cfg.epithets && world.sim(c).alive) {
         world.epithet_tallies.entry(chief).or_default().conquests += 1;
         consider(world, chief, Epithet::Conqueror);
     }
@@ -313,12 +360,15 @@ pub(crate) fn year(world: &mut World) {
             reign(world, t, chief, &mut due);
         }
     }
+    let rulers: BTreeSet<SimId> = world.reigns.iter().map(|r| r.1).collect();
     let coin = world.population().map(|s| s.coin).sum::<f32>() / world.population().count().max(1) as f32;
     for s in world.population() {
         let years = (s.age - ages::BIRTH) / 12;
+        // Those put to death at their word are not the Hammer's kills.
+        let executions = world.epithet_tallies.get(&s.id).map_or(0, |t| t.executions);
         let deeds = [
-            (years >= if ruled(world, s.id) { 65 } else { 78 }, Epithet::Old),
-            (s.battles >= 8 && s.kills >= 3, Epithet::Hammer),
+            (years >= 78 || years >= 65 && rulers.contains(&s.id), Epithet::Old),
+            (s.battles >= 8 && s.kills.saturating_sub(executions) >= 3, Epithet::Hammer),
             (s.battles >= 15, Epithet::Unkillable),
             (s.coin >= 50.0 && s.coin >= 25.0 * coin, Epithet::Rich),
             (s.role == Some(Role::Smith) && s.made >= 25, Epithet::Smith),
@@ -326,8 +376,9 @@ pub(crate) fn year(world: &mut World) {
         ];
         due.extend(deeds.into_iter().filter(|d| d.0).map(|d| (s.id, d.1)));
     }
+    // The month has turned: these are theirs from it.
     for (id, epithet) in due {
-        consider(world, id, epithet);
+        judge(world, id, epithet, world.month, rulers.contains(&id));
     }
 }
 
@@ -337,13 +388,14 @@ fn reign(world: &World, t: &Tribe, chief: SimId, due: &mut Vec<(SimId, Epithet)>
     let s = world.sim(chief);
     let years = world.month.saturating_sub(t.chief_since) / 12;
     let tally = world.epithet_tallies.get(&chief).copied().unwrap_or_default();
-    let wars = tally.victories > 0 || tally.conquests > 0;
+    let wars = tally.battles > 0 || tally.conquests > 0;
     let trait_at = |k: Trait| s.t(k);
     let faith = s.faith;
     let shrine = || t.cells.iter().any(|&c| world.land.monument[c].is_some_and(|m| m.raised && m.faith == faith));
     let believes = world.cfg.belief && t.faith != belief::NO_FAITH;
     // Whoever had the seat before died by another's hand.
     let before = world.reigns.iter().rev().filter(|r| r.0 == t.id && r.1 != chief).map(|r| world.sim(r.1)).next();
+    let before = before.filter(|p| tally.slew != Some(p.id));
     let violent = before.is_some_and(|p| matches!(p.death, Some(DeathCause::Challenge | DeathCause::Violence | DeathCause::Murder)));
     let children = s.children.iter().filter(|&&c| world.sim(c).alive && world.sim(c).is_born()).count();
     let deeds = [
@@ -364,7 +416,7 @@ fn reign(world: &World, t: &Tribe, chief: SimId, due: &mut Vec<(SimId, Epithet)>
 
 /// How many of those who ruled, and of everyone else born, have earned a name.
 pub fn shares(world: &World) -> ((usize, usize), (usize, usize)) {
-    let rulers: std::collections::BTreeSet<SimId> = world.reigns.iter().map(|r| r.1).collect();
+    let rulers: BTreeSet<SimId> = world.reigns.iter().map(|r| r.1).collect();
     let named = rulers.iter().filter(|id| world.epithets.contains_key(id)).count();
     let born = world.sims.iter().filter(|s| s.is_born() && !rulers.contains(&s.id)).count();
     ((named, rulers.len()), (world.epithets.len() - named, born))
@@ -395,7 +447,7 @@ mod tests {
     fn earn(w: &mut World, id: SimId, e: Epithet) {
         while w.epithets.get(&id).is_none_or(|x| x.epithet != e) {
             if let Some(t) = w.epithet_tallies.get_mut(&id) {
-                t.judged = 0;
+                (t.judged, t.judged_common) = (0, 0);
             }
             consider(w, id, e);
         }
@@ -416,10 +468,10 @@ mod tests {
             consider(&mut w, id, e);
         }
         assert_eq!(w.epithets[&id].epithet, Epithet::Great);
-        assert_eq!(called(&w, id, 9), name);
-        assert_eq!(called(&w, id, 10), format!("{name} the Old"));
-        assert_eq!(called(&w, id, 29), format!("{name} the Old"));
-        assert_eq!(called(&w, id, 30), format!("{name} the Great"));
+        assert_eq!(called(&w, id, 10), name, "not in the month of the deed");
+        assert_eq!(called(&w, id, 11), format!("{name} the Old"));
+        assert_eq!(called(&w, id, 30), format!("{name} the Old"));
+        assert_eq!(called(&w, id, 31), format!("{name} the Great"));
     }
 
     #[test]
@@ -446,13 +498,66 @@ mod tests {
         w.tribes[0].chief = Some(us[0]);
         w.reigns.push((w.tribes[0].id, us[0], 0, None));
         for _ in 0..4 {
-            fought(&mut w, &them, &us, false);
+            fought(&mut w, &them, &us, false, "in battle");
         }
+        fought(&mut w, &them, &us, false, bandits::AMBUSH);
         let t = w.epithet_tallies[&us[0]];
         assert_eq!((t.victories, t.repelled), (4, 4));
         assert_ne!(t.judged & 1 << Epithet::RaidersBane as u32, 0);
-        fought(&mut w, &them, &us, false);
+        fought(&mut w, &them, &us, false, "in battle");
         assert_ne!(w.epithet_tallies[&us[0]].judged & 1 << Epithet::Victorious as u32, 0);
+    }
+
+    #[test]
+    fn a_commoner_asked_in_vain_is_asked_again_as_a_ruler() {
+        let mut w = world(true);
+        let id = w.tribe.members[0];
+        judge(&mut w, id, Epithet::Smith, 0, false);
+        w.epithets.clear();
+        judge(&mut w, id, Epithet::Smith, 0, false);
+        assert!(w.epithets.is_empty());
+        let t = w.epithet_tallies[&id];
+        let bit = 1 << Epithet::Smith as u32;
+        assert_eq!((t.judged, t.judged_common), (0, bit));
+        judge(&mut w, id, Epithet::Smith, 0, true);
+        assert_eq!(w.epithet_tallies[&id].judged, bit);
+    }
+
+    #[test]
+    fn only_a_seat_taken_against_custom_is_usurped_and_a_secret_killing_still_counts() {
+        let mut w = world(true);
+        let m = w.tribe.members.clone();
+        w.reigns.push((w.tribe.id, m[0], 0, None));
+        w.tribe.state.chosen = true;
+        seated(&mut w, m[0], Some(m[1]));
+        assert!(w.epithet_tallies.is_empty());
+        w.tribe.state.chosen = false;
+        seated(&mut w, m[0], Some(m[1]));
+        assert_ne!(w.epithet_tallies[&m[0]].judged & 1 << Epithet::Usurper as u32, 0);
+        for _ in 0..3 {
+            slain(&mut w, m[2], DeathCause::Murder, m[3]);
+        }
+        assert_ne!(w.epithet_tallies[&m[3]].judged_common & 1 << Epithet::Black as u32, 0);
+        assert!(w.sim(m[3]).grudges.is_empty() && w.sim(m[3]).kills == 0, "nothing else comes of it");
+    }
+
+    #[test]
+    fn a_chief_who_lost_every_battle_is_not_the_quiet_and_the_slayer_is_not_the_wary() {
+        let mut w = World::new(Config { epithets: true, founding_tribes: 2, ..Config::bare() }, 3);
+        let (us, them) = (w.tribes[0].members.clone(), w.tribes[1].members.clone());
+        let id = w.tribes[0].id;
+        (w.tribes[0].chief, w.tribes[0].chief_since, w.month) = (Some(us[0]), 0, 200 * 12);
+        w.reigns.extend([(id, us[1], 0, Some(0)), (id, us[0], 0, None)]);
+        w.sim_mut(us[1]).death = Some(DeathCause::Challenge);
+        let asked = |w: &World, e: Epithet| {
+            let mut due = Vec::new();
+            reign(w, &w.tribes[0], us[0], &mut due);
+            due.contains(&(us[0], e))
+        };
+        assert!(asked(&w, Epithet::Quiet) && asked(&w, Epithet::Wary));
+        fought(&mut w, &us, &them, false, "in battle");
+        w.epithet_tallies.entry(us[0]).or_default().slew = Some(us[1]);
+        assert!(!asked(&w, Epithet::Quiet) && !asked(&w, Epithet::Wary));
     }
 
     #[test]
@@ -498,6 +603,13 @@ mod tests {
         assert_eq!(on.epithets, again.epithets);
         assert_eq!(on.chronicle.len(), off.chronicle.len());
         assert!(on.chronicle.iter().zip(&off.chronicle).all(|(a, b)| a.text == b.text));
+        let csv = |w: &World| {
+            let mut out = Vec::new();
+            crate::report::write_csv(std::slice::from_ref(w), &mut out).expect("writing to memory");
+            out
+        };
+        assert_eq!(csv(&on), csv(&off));
+        assert_eq!(on.rng, off.rng);
         assert!(off.epithets.is_empty());
     }
 }

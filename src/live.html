@@ -603,7 +603,7 @@ function tell(){if(!D||toldOf===D)return;toldOf=D;$('stale').hidden=true;const E
   return `<a href="#people=${t.id}" class="${t.to==null?'':'gone'}" style="--d:${t.d};--c:${t.c}"><span class="nm">${esc(t.name)}</span><span class="life"><i style="left:${a}%;width:${w}%"></i><span style="${after?`left:${a+w}%`:`right:${100-a}%`}">${a<25&&!after?'':esc(how)}</span></span></a>`}).join('')}
 
 /* What does hang on them: the land in the year looked at, and who is picked out. */
-function scene(){if(!D||!now||toldOf!==D)return;const y=Y==null?yearsTold():Y,here=D.tribes.map(t=>[t,popAt(t,y)]).filter(a=>a[1]>0).sort((a,b)=>b[1]-a[1]),m=Math.max(1,here[0]?.[1]||1),month=Y==null?D.months:y*12;
+function scene(){if(!D||!now||toldOf!==D)return;const y=Y==null?yearsTold():Y,here=D.tribes.map(t=>[t,popAt(t,y)]).filter(a=>a[1]>0).sort((a,b)=>b[1]-a[1]),m=Math.max(1,here[0]?.[1]||1),month=Y==null?D.months:y*12-1;
  $('then').textContent=Y==null&&LIVE?'The land today':`The land in year ${num(y)}`;$('count').textContent=here.length?`${some(total(y),'person','people')} in ${some(here.length,'people','peoples')}`:'Nobody';
  put($('roster'),here.slice(0,9).map(([t,n])=>{const c=chiefAt(t.id,month);return `<li><span>${tn(t.id)}</span><span class="bar" style="--c:${t.c};width:${n/m*100}%"></span><span class="num">${num(n)}</span><small>${c!=null?`led by ${link(c,month)}`:'no chief'}</small></li>`}).join('')+(here.length>9?`<li><span style="grid-column:1/-1">and ${word(here.length-9)} smaller</span></li>`:''));
  cursor();$('river').classList.toggle('sel',T.has(picked));for(const p of svg.querySelectorAll('path'))p.classList.toggle('on',+p.dataset.t===picked);
