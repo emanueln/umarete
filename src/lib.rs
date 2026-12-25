@@ -49,6 +49,7 @@ pub mod genes;
 pub mod gentry;
 pub mod guard;
 mod granary;
+pub mod guards;
 pub mod guilds;
 pub mod heirs;
 pub mod herds;

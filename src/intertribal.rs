@@ -2234,6 +2234,9 @@ pub(crate) fn move_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
     let chief = world.tribes[a].chief.take();
     if chief.is_some() {
         let since = world.tribes[a].chief_since;
+        let regime = world.tribes[a].state.regime as usize;
+        world.stats.guards.ends[regime][crate::guards::End::Left as usize] += 1;
+        world.stats.guards.months[regime] += (month - since) as u64;
         world.stats.reigns.push(month - since);
         if let Some(r) = world.reigns.iter_mut().rev().find(|r| r.0 == from) {
             r.3 = r.3.or(Some(month));

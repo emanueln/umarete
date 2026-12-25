@@ -2900,6 +2900,9 @@ fn print_crime(world: &World) {
             t.court_prestige
         );
     }
+    if crate::guards::on(world) {
+        println!("{}", crate::guards::line(world));
+    }
     if world.cfg.hierarchy && world.cfg.specialists {
         println!("{}", nobility_line(world));
         if crate::peerage::on(world) {

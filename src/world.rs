@@ -111,6 +111,7 @@ const HOUSEHOLD_STREAM: u64 = 0x5eed_4ea7;
 const ROLES_STREAM: u64 = 0x5eed_6a11;
 const LIFETIMES_STREAM: u64 = 0x6c69_6665_7469_6d65;
 const MANORS_STREAM: u64 = 0x6d61_6e6f_7273;
+const GUARDS_STREAM: u64 = 0x6775_6172_6473;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -310,6 +311,9 @@ pub struct Config {
     /// A king has more to rule with than a chief, and when most of a people are against
     /// its ruler it is the ruler who goes (see `crowns`).
     pub crowns: bool,
+    /// Whether rulers are watched over, whoever kills one is hunted, and those who can't
+    /// hold on go in time (see `guards`).
+    pub guards: bool,
     /// Whether women have as many children as they used to, and the old live on for a while (see `lifetimes`).
     pub lifetimes: bool,
     /// Whether a debt can cost anyone some years of work, and bands bring home all they can use (see `unfree`).
@@ -666,6 +670,7 @@ impl Config {
             settled_trades: false,
             great_houses: false,
             crowns: false,
+            guards: false,
             lifetimes: false,
             unfree: false,
             tenants: false,
@@ -741,7 +746,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { household_stores: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
+        Config { household_stores: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
     }
 }
 
@@ -825,6 +830,7 @@ impl Default for Config {
             settled_trades: true,
             great_houses: true,
             crowns: true,
+            guards: true,
             lifetimes: true,
             unfree: true,
             tenants: true,
@@ -1551,6 +1557,7 @@ pub struct Stats {
     pub statecraft: statecraft::Tally,
     pub realms: crate::realms::Tally,
     pub crowns: crate::crowns::Tally,
+    pub guards: crate::guards::Tally,
     /// Debtors who came to be owned (see `unfree`).
     pub owned_for_debt: u32,
     pub tenants: crate::tenants::Tally,
@@ -1966,6 +1973,8 @@ pub struct World {
     pub lifetimes_rng: ChaCha8Rng,
     /// And for what rulers give to nobles and take back.
     pub manors_rng: ChaCha8Rng,
+    /// And for the hunt for whoever kills a ruler, and rulers who go in time.
+    pub guards_rng: ChaCha8Rng,
     /// And for who gets metal tools, and when they wear out or are carried off.
     pub tools_rng: ChaCha8Rng,
     /// And for murders, kidnappings, games and what else goes on after dark.
@@ -2273,6 +2282,7 @@ impl World {
             nobility_rng: ChaCha8Rng::seed_from_u64(seed ^ NOBILITY_STREAM),
             lifetimes_rng: ChaCha8Rng::seed_from_u64(seed ^ LIFETIMES_STREAM),
             manors_rng: ChaCha8Rng::seed_from_u64(seed ^ MANORS_STREAM),
+            guards_rng: ChaCha8Rng::seed_from_u64(seed ^ GUARDS_STREAM),
             tools_rng: ChaCha8Rng::seed_from_u64(seed ^ TOOLS_STREAM),
             vice_rng: ChaCha8Rng::seed_from_u64(seed ^ VICE_STREAM),
             hostages: Vec::new(),
