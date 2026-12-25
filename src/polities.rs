@@ -375,7 +375,7 @@ mod tests {
         (w.tribes[0].chief, w.tribes[0].last_chief, w.tribes[0].chiefdom, w.tribes[0].surplus) = (Some(m[0]), Some(m[0]), true, 10.0);
         // Someone's field makes them settled.
         w.land.owner[home] = w.tribes[0].id;
-        let field = crate::farm::Field { cell: home, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() };
+        let field = crate::farm::Field { cell: home, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, sow_again: None, kind: Default::default() };
         w.sim_mut(m[1]).fields.push(field);
         w.activate(0);
         (w, m)

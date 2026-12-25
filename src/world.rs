@@ -3723,7 +3723,15 @@ impl World {
             }
         }
         if self.cfg.war_ravages {
-            self.ravages.fingerprint(|v| h = (h ^ v).wrapping_mul(0x0100_0193));
+            let mut mix = |v: u32| h = (h ^ v).wrapping_mul(0x0100_0193);
+            self.ravages.fingerprint(&mut mix);
+            for s in self.population() {
+                for (i, f) in s.fields.iter().enumerate() {
+                    if let Some(month) = f.sow_again {
+                        [s.id, i as u32, month].into_iter().for_each(&mut mix);
+                    }
+                }
+            }
         }
         h
     }

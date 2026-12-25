@@ -359,7 +359,7 @@ mod tests {
         for &id in &m[..2] {
             let s = w.sim_mut(id);
             s.grain = 10.0;
-            s.fields = vec![Field { cell: HERE, kind: Crop::Grain, plots: 10, sown: None, growth: 0.0, seed: 0.8, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 }];
+            s.fields = vec![Field { cell: HERE, kind: Crop::Grain, plots: 10, sown: None, growth: 0.0, seed: 0.8, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, sow_again: None }];
         }
         teach(&mut w, m[0], Tech::Weaving);
         month(&mut w);

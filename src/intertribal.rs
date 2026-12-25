@@ -1108,7 +1108,7 @@ pub(crate) fn storm(world: &mut World, a: usize, b: usize, leader: SimId, party:
 
 /// People of a town that tribe `a` has shut in come out against its camp, with whoever
 /// comes to help them. Returns whether that was the end of the siege.
-pub(crate) fn sally(world: &mut World, a: usize, b: usize, cell: usize, party: &[SimId]) -> bool {
+pub(crate) fn sally(world: &mut World, a: usize, b: usize, cell: usize, party: &[SimId], war: Option<u32>) -> bool {
     let (by, on) = (world.tribes[a].id, world.tribes[b].id);
     let helpers = tribute::defenders(world, by, b, Some(cell));
     let division = world.tribes[b].customs[culture::DIVISION];
@@ -1131,10 +1131,7 @@ pub(crate) fn sally(world: &mut World, a: usize, b: usize, cell: usize, party: &
     let mark = world.chronicle.len();
     let ferocity = (war_customs(world, b, a)[culture::FEROCITY], war_customs(world, a, b)[culture::FEROCITY]);
     let zeal = (belief::zeal(world, b, a), belief::zeal(world, a, b));
-    let won = battle(world, &out, party, ferocity, zeal, (0.0, 1.0, Some(cell)), "outside the walls");
-    if crate::ravages::on(world) {
-        crate::ravages::fought(world, &out, party);
-    }
+    let won = battle(world, &out, party, ferocity, zeal, (0.0, 1.0, Some(cell)), ("outside the walls", war.map(crate::ravages::Battle::Sally)));
     let beside = match helpers.iter().map(|x| people(x.tribe)).collect::<Vec<_>>() {
         x if x.is_empty() => String::new(),
         x => format!(", with help from the {},", x.join(" and the ")),
@@ -1244,7 +1241,6 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
             };
             crate::ravages::provision(world, (a, b), leader, &party, battlefield, load, false);
         }
-        world.ravages.battle_war = Some(war);
         Some(war)
     } else {
         None
@@ -1287,11 +1283,12 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
     world.stats.nobility.far_raids += (world.cfg.horses && far) as u32;
     let head = defenders.first().map(|&first| world.tribes[b].chief.unwrap_or(first));
     let asked = (pantheon::before_battle(world, leader), head.and_then(|head| pantheon::before_battle(world, head)));
-    let won = battle(world, &party, &defenders, (customs[culture::FEROCITY], their_ferocity), zeal, (def_fort * engines, battlefield.map_or(1.0, |c| world.land.high_ground(c)) * river_line(world, a, battlefield), battlefield), "in battle");
+    let won = battle(world, &party, &defenders, (customs[culture::FEROCITY], their_ferocity), zeal, (def_fort * engines, battlefield.map_or(1.0, |c| world.land.high_ground(c)) * river_line(world, a, battlefield), battlefield), ("in battle", war.map(crate::ravages::Battle::March)));
     let mut wasted = 0;
     if let Some(war) = war {
-        crate::ravages::defeated(world, war, if won { b } else { a });
-        crate::ravages::fought(world, &party, &defenders);
+        if storm.is_none() || won && world.sim(leader).alive {
+            crate::ravages::defeated(world, war, if won { b } else { a });
+        }
         if won && let Some(at) = storm.map(|s| s.cell).or(battlefield) {
             wasted = crate::ravages::waste(world, war, b, at, customs[culture::FEROCITY], !matches!(attack, Attack::Raid), false);
         }
@@ -1482,9 +1479,6 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
     if won && !matches!(attack, Attack::Conquest) && world.sim(leader).alive {
         tribute::beaten(world, a, b, actual_odds);
     }
-    if war.is_some() {
-        world.ravages.battle_war = None;
-    }
     won && world.sim(leader).alive
 }
 
@@ -1495,7 +1489,7 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
 /// times as hard each does for its faith. Defenders also fight better behind a
 /// palisade and on good `ground`: high up, or over a river (see `Land::high_ground`
 /// and `Land::river_line`). Whoever marched a long way there arrives tired.
-pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId], ferocity: (f32, f32), zeal: (f32, f32), (def_fort, ground, at): (f32, f32, Option<usize>), context: &str) -> bool {
+pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId], ferocity: (f32, f32), zeal: (f32, f32), (def_fort, ground, at): (f32, f32, Option<usize>), (context, war): (&str, Option<crate::ravages::Battle>)) -> bool {
     let (att_ferocity, def_ferocity) = ferocity;
     let field = herds::ground(world, at);
     let (ridden, ridden_by) = (herds::mounts(world, attackers), herds::mounts(world, defenders));
@@ -1524,6 +1518,9 @@ pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId]
     let (lose_f, win_f) = if won { (def_ferocity, att_ferocity) } else { (att_ferocity, def_ferocity) };
     let (loser_deaths, winner_deaths) = casualties(win_f, lose_f);
     let mortal = crate::lifetimes::mortal(world);
+    if let Some(war) = war {
+        crate::ravages::enter_battle(world, war, attackers, defenders);
+    }
     for &id in losers {
         if world.rng.gen_bool(loser_deaths * mortal * warbands::cover(world, id, losers)) {
             world.kill_by(id, DeathCause::Raid, None, Some(fell.clone()));
@@ -1534,8 +1531,14 @@ pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId]
             world.kill_by(id, DeathCause::Raid, None, Some(context.to_string()));
         }
     }
+    if war.is_some() {
+        crate::ravages::leave_battle(world);
+    }
     warbands::after_battle(world, attackers, defenders, won);
     crate::epithets::fought(world, attackers, defenders, won, context);
+    if let Some(war) = war {
+        crate::ravages::battle_contact(world, war, attackers, defenders, at);
+    }
     won
 }
 
@@ -2237,7 +2240,7 @@ fn emigration(world: &mut World) {
             let household = household(world, a, adult);
             world.stats.emigrants += household.len() as u32;
             nobility::arrived(world, a, b, household.len());
-            move_household(world, a, b, &household, sponsor);
+            resettle_household(world, a, b, &household, sponsor);
         }
     }
 }
@@ -2272,6 +2275,11 @@ pub(crate) fn move_household(world: &mut World, a: usize, b: usize, household: &
             social::change_patron(world, id, Some(sponsor));
         }
     }
+}
+
+/// A household seeking shelter after hunger, exile or displacement.
+pub(crate) fn resettle_household(world: &mut World, a: usize, b: usize, household: &[SimId], sponsor: SimId) {
+    move_household(world, a, b, household, sponsor);
     if crate::ravages::on(world) {
         crate::ravages::arrived(world, household, b, sponsor);
     }
@@ -2374,10 +2382,10 @@ pub(crate) fn take_in(world: &mut World, a: usize, b: usize, sponsor: SimId, pro
     let (from, to, month) = (world.tribes[a].id, world.tribes[b].id, world.month);
     let n = world.tribe_population(&world.tribes[a]).count();
     let outcast = world.tribes[a].outcast;
-    let newcomers = if crate::ravages::on(world) { world.tribes[a].members.clone() } else { Vec::new() };
+    let newcomers = (!province && crate::ravages::on(world)).then(|| world.tribes[a].members.clone());
     crate::realms::inherit(world, b, a);
     move_in(world, a, b, sponsor);
-    if crate::ravages::on(world) {
+    if let Some(newcomers) = newcomers {
         crate::ravages::arrived(world, &newcomers, b, sponsor);
     }
     if let Some(outcast) = outcast {
@@ -2447,7 +2455,7 @@ pub(crate) fn exile(world: &mut World) {
             let household = household(world, a, id);
             farm::leave_behind(world, a, &household);
             nobility::arrived(world, a, b, household.len());
-            move_household(world, a, b, &household, sponsor);
+            resettle_household(world, a, b, &household, sponsor);
             world.stats.exiles_taken_in += 1;
         } else if world.cfg.outcasts {
             outcasts::cast_out(world, a, id);
@@ -2530,6 +2538,7 @@ pub(crate) fn household(world: &World, t: usize, adult: SimId) -> Vec<SimId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::food;
     use crate::politics::ElectionMethod;
     use crate::world::Config;
 
@@ -2549,6 +2558,155 @@ mod tests {
         }
         w.tribes.push(other);
         w
+    }
+
+    fn campaign_fixture() -> (Box<World>, Vec<SimId>, Vec<SimId>) {
+        let cfg = Config { war_ravages: true, disease: true, camps: true, grid: 6, founding_tribes: 2,
+            starting_population: 32, ..Config::bare() };
+        let mut w = Box::new(World::new(cfg, 11));
+        let a = w.tribes[0].members.clone();
+        let b = w.tribes[1].members.clone();
+        for (t, members) in [&a, &b].into_iter().enumerate() {
+            let cell = w.tribes[t].cells[0];
+            for &id in members {
+                let s = w.sim_mut(id);
+                s.age = 600;
+                s.camp = cell;
+                s.partner = None;
+                s.children.clear();
+                s.store = 0.0;
+                s.grain = 0.0;
+                s.starvation = 0.0;
+                s.role = Some(specialists::Role::Fighter);
+                s.patron = (t == 0 && id != a[0]).then_some(a[0]);
+                for trait_ in [Trait::Strength, Trait::Dexterity, Trait::Constitution] {
+                    s.traits.set(trait_, if t == 0 { 95.0 } else { 25.0 });
+                }
+            }
+        }
+        (w, a, b)
+    }
+
+    fn muster_for_raid(world: &mut World, leader: SimId, ferocity: f32) -> (Plan, Vec<SimId>) {
+        // As in a normal month, illness has already kept people from work and war.
+        for t in 0..2 {
+            world.activate(t);
+            life::set_labour(world);
+            world.activate(t);
+        }
+        let mut customs = world.tribes[0].customs;
+        customs[culture::FEROCITY] = ferocity;
+        for spare in [culture::SPARE_MEN, culture::SPARE_WOMEN, culture::SPARE_CHILDREN] {
+            customs[spare] = 1.0;
+        }
+        let plan = Plan {
+            a: 0, b: 1, attack: Attack::Raid, leader, customs, their_ferocity: 0.0,
+            related: 0.0, ours: defence(world, 0), theirs: defence(world, 1),
+            resisted: resolve(&customs, false), storm: None,
+        };
+        world.activate(0);
+        let factions = Factions::build(world);
+        let pos = factions.adults.iter().position(|&id| id == leader).unwrap();
+        let party = muster(world, &factions, pos, plan.attack);
+        factions.release(world);
+        world.activate(0);
+        (plan, party)
+    }
+
+    #[test]
+    fn a_normally_mustered_army_carries_existing_strains_between_camps() {
+        use crate::disease::{self, Source, Strain};
+
+        for from_home in [true, false] {
+            let (mut w, a, b) = campaign_fixture();
+            w.strains.push(Strain { catching: 1.0, deadly: 0.0 });
+            let (sources, origin) = if from_home { (&a[1..9], w.tribes[0].id) } else { (&b[..12], w.tribes[1].id) };
+            let civilians = &a[9..15];
+            for &id in civilians {
+                w.sim_mut(id).role = Some(specialists::Role::Priest);
+            }
+            for &id in sources {
+                disease::begin(&mut w, id, origin, 0, Source::Game);
+            }
+            let (plan, party) = muster_for_raid(&mut w, a[0], 0.0);
+            assert!(party.len() >= 10);
+            assert!(sources.iter().all(|id| !party.contains(id) && w.sim(*id).sits_out));
+            assert!(party.iter().all(|&id| w.sim(id).sick.is_none()));
+            march(&mut w, plan, party.clone());
+
+            assert!(party.iter().any(|&id| w.sim(id).sick == Some(0)), "healthy marchers caught an existing strain");
+            assert!(w.ravages.tally.war_infections > 0);
+            if from_home {
+                assert!(b.iter().any(|&id| w.sim(id).sick == Some(0)), "home strain reached the enemy camp");
+            } else {
+                assert!(civilians.iter().all(|&id| w.sim(id).sick.is_none()));
+                disease::disease_stage(&mut w);
+                assert!(civilians.iter().any(|&id| w.sim(id).sick == Some(0)), "returning marchers exposed people left at home");
+            }
+        }
+    }
+
+    #[test]
+    fn a_raid_ruins_the_harvest_and_the_chronicle_tells_the_aftermath_once() {
+        use crate::crops::Crop;
+        use crate::disease::{self, Source, Strain};
+        use crate::ravages;
+
+        let (mut w, a, b) = campaign_fixture();
+        let (a_id, b_id) = (w.tribes[0].id, w.tribes[1].id);
+        w.shift_relation(a_id, b_id, -1.0);
+        let cell = w.sim(b[0]).camp;
+        let farmers = &b[16..];
+        for &id in farmers {
+            let need = food::need(&w, id);
+            let s = w.sim_mut(id);
+            s.role = Some(specialists::Role::Priest);
+            s.moving = 1.0; // The households have only their harvest to eat.
+            s.starvation = s.starvation_limit() - 0.26;
+            s.fields.push(farm::Field { cell, kind: Crop::Grain, plots: 1, sown: Some(Crop::Grain.grows() - 1),
+                growth: 1.0, seed: 1.15 * need / farm::harvest_per_plot(1.0), density: 1.0, manure: 0.0,
+                soil: None, titled: false, fallow: 0, sow_again: None });
+        }
+        let (plan, party) = muster_for_raid(&mut w, a[0], 1.0);
+        assert!(march(&mut w, plan, party));
+        assert!(w.ravages.tally.losses[1].battle > 0);
+        assert_eq!(w.ravages.tally.plots_wasted, farmers.len() as u32);
+        assert!(farmers.iter().all(|&id| w.sim(id).fields[0].density < 0.75));
+        ravages::month(&mut w);
+
+        w.month += 1;
+        w.activate(1);
+        life::handle_deaths(&mut w);
+        life::set_labour(&mut w);
+        farm::farm_stage(&mut w);
+        food::food_stage(&mut w);
+        life::handle_deaths(&mut w);
+        w.activate(1);
+        assert!(w.ravages.tally.losses[1].hunger >= 2);
+        assert!(farmers.iter().filter(|&&id| w.sim(id).death == Some(DeathCause::Starvation)).count() >= 2);
+
+        w.month += 1;
+        ravages::hunger(&mut w);
+        let living = w.tribes[1].members.clone();
+        assert!(living.len() >= 6);
+        assert!(living.iter().any(|&id| ravages::vulnerability(&w, id) > 1.0));
+        w.strains.push(Strain { deadly: 0.0, catching: 1.0 });
+        for &id in &living[..3] {
+            disease::begin(&mut w, id, b_id, 0, Source::Game);
+        }
+        w.strains[0].deadly = 3.0;
+        disease::disease_stage(&mut w);
+        assert!(w.ravages.tally.losses[1].sickness >= 2);
+        for _ in 0..3 {
+            ravages::month(&mut w);
+            w.month += 1;
+        }
+
+        let tales: Vec<_> = w.chronicle.iter().filter(|event| event.text.starts_with("The war with")).collect();
+        assert_eq!(tales.len(), 1);
+        assert!(tales[0].text.contains("laid their fields waste"));
+        assert!(tales[0].text.contains("Hunger took"));
+        assert!(tales[0].text.contains("and sickness took"));
     }
 
     /// A child captive at home in tribe 0, with her mother ready to pay and a

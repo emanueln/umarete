@@ -486,7 +486,7 @@ mod tests {
         }
         let s = w.sim_mut(m[0]);
         s.knows = tech::with(&[Tech::Cultivation, Tech::Husbandry]);
-        s.fields = vec![Field { cell: HERE, kind: Crop::Grain, plots: 4, sown: None, growth: 0.0, seed: 0.8, density: 1.0, manure: 0.0, soil: Some(0.3), titled: false, fallow: 0 }];
+        s.fields = vec![Field { cell: HERE, kind: Crop::Grain, plots: 4, sown: None, growth: 0.0, seed: 0.8, density: 1.0, manure: 0.0, soil: Some(0.3), titled: false, fallow: 0, sow_again: None }];
         w.tribe.camp = HERE;
         w.land.plots[HERE] = 4;
         (w, m)
@@ -536,7 +536,8 @@ mod tests {
             if knows {
                 teach(&mut w, m[0], Tech::CropRotation);
             }
-            crate::crops::assign(&mut w, m[0]);
+            let fields = std::mem::take(&mut w.sim_mut(m[0]).fields);
+            w.sim_mut(m[0]).fields = crate::crops::assign(&mut w, m[0], fields);
             w.sim(m[0]).fields.iter().filter(|f| f.kind == Crop::Pulses).map(|f| f.plots).sum::<u32>()
         };
         assert!(pulses(true, 0.3) > 2 * pulses(false, 0.3) && pulses(true, 0.3) < 70, "{} {}", pulses(true, 0.3), pulses(false, 0.3));

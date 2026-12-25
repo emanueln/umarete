@@ -384,7 +384,7 @@ mod tests {
         (0..6).for_each(|_| month(&mut w));
         assert!(w.tribe.nomads);
         herds_for(&mut w, &m, 20.0);
-        let field = Field { cell: HERE, kind: Default::default(), plots: 3, sown: None, growth: 0.0, seed: 0.8, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0 };
+        let field = Field { cell: HERE, kind: Default::default(), plots: 3, sown: None, growth: 0.0, seed: 0.8, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, sow_again: None };
         m.iter().for_each(|&id| w.sim_mut(id).fields = vec![field]);
         (0..48).for_each(|_| month(&mut w));
         assert!(!w.tribe.nomads && w.stats.nomads.settled == 1, "they live by their fields now");

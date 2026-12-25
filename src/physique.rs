@@ -257,7 +257,7 @@ mod tests {
                         w.sim_mut(id).makeup.put(Gene::Endurance, endurance);
                         w.sim_mut(id).camp = if far.contains(&id) { 0 } else { 6 };
                     }
-                    intertribal::battle(&mut w, far, near, (0.5, 0.5), (1.0, 1.0), (0.0, 1.0, Some(6)), "a test")
+                    intertribal::battle(&mut w, far, near, (0.5, 0.5), (1.0, 1.0), (0.0, 1.0, Some(6)), ("a test", None))
                 })
                 .count()
         };

@@ -344,7 +344,7 @@ fn seize(world: &mut World, t: usize, c: &Company, captain: SimId, men: &[SimId]
     }
     let mark = world.chronicle.len();
     let fierce = world.tribes[t].customs[crate::culture::FEROCITY];
-    let won = intertribal::battle(world, men, &against, (fierce, fierce), (1.0, 1.0), (0.0, 1.0, Some(camp)), "in a mutiny") && world.sim(captain).alive;
+    let won = intertribal::battle(world, men, &against, (fierce, fierce), (1.0, 1.0), (0.0, 1.0, Some(camp)), ("in a mutiny", None)) && world.sim(captain).alive;
     if won && world.sim(chief).alive && world.companies_rng.gen_bool(DIES) {
         world.kill_by(chief, DeathCause::Challenge, Some(captain), Some("in a mutiny".to_string()));
     }

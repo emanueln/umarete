@@ -511,7 +511,7 @@ mod tests {
     }
 
     fn field(plots: u32) -> farm::Field {
-        farm::Field { cell: 0, plots, sown: Some(1), growth: 1.0, seed: 0.3, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() }
+        farm::Field { cell: 0, plots, sown: Some(1), growth: 1.0, seed: 0.3, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, sow_again: None, kind: Default::default() }
     }
 
     #[test]

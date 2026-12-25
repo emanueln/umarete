@@ -1336,7 +1336,7 @@ mod tests {
                     form(&mut w, a[0], &a[1..]);
                     w.warbands[0].cohesion = 1.0;
                 }
-                won += intertribal::battle(&mut w, &a, &b, (0.5, 0.5), (1.0, 1.0), (0.0, 1.0, None), "a test") as u32;
+                won += intertribal::battle(&mut w, &a, &b, (0.5, 0.5), (1.0, 1.0), (0.0, 1.0, None), ("a test", None)) as u32;
                 fell += a.iter().filter(|&&id| !w.sim(id).alive).count();
             }
             (won, fell)

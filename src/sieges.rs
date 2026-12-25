@@ -264,6 +264,7 @@ fn lay(world: &mut World, a: usize, b: usize, cell: usize, leader: SimId, party:
     if crate::ravages::on(world) {
         crate::ravages::begin(world, a, b, leader, true);
         crate::ravages::provision(world, (a, b), leader, party, Some(cell), 0.10, false);
+        crate::ravages::march_contact(world, a, party, &[], Some(cell));
     }
     world.sieges.push(Siege { by, on, cell, leader, party: party.to_vec(), strong: party.len(), since: world.month, aim });
 }
@@ -437,21 +438,19 @@ fn go_on(world: &mut World, mut s: Siege, war: Option<u32>) -> Option<Siege> {
     // Out against the camp.
     let (without, within) = (power(world, &s.party), open(world, b) + tribute::help(world, s.by, b));
     if within > without && world.sieges_rng.gen_bool((SALLY * (within / without.max(1.0) - 0.5).min(1.5) as f64).clamp(0.0, 1.0)) {
-        if let Some(war) = war {
-            world.ravages.battle_war = Some(war);
-        }
-        let broken = intertribal::sally(world, a, b, s.cell, &s.party);
-        if let Some(war) = war {
-            world.ravages.battle_war = None;
-            crate::ravages::defeated(world, war, if broken { a } else { b });
-        }
-        if broken {
+        if intertribal::sally(world, a, b, s.cell, &s.party, war) {
+            if let Some(war) = war {
+                crate::ravages::defeated(world, war, a);
+            }
             world.stats.sieges.broken += 1;
             return None;
         }
         world.stats.sieges.sallies_lost += 1;
         s.party.retain(|&id| world.sim(id).alive);
         if !s.party.contains(&s.leader) {
+            if let Some(war) = war {
+                crate::ravages::defeated(world, war, a);
+            }
             world.stats.sieges.given_up += 1;
             return over(world, &s, 2, s.by, format!("With {} gone, the {host} went home from the walls of the {town}", person(s.leader)));
         }
@@ -494,6 +493,9 @@ fn go_on(world: &mut World, mut s: Siege, war: Option<u32>) -> Option<Siege> {
         world.stats.sieges.held += 1;
         s.party.retain(|&id| world.sim(id).alive);
         if !s.party.contains(&s.leader) {
+            if let Some(war) = war {
+                crate::ravages::defeated(world, war, a);
+            }
             world.stats.sieges.given_up += 1;
             return None;
         }

@@ -80,15 +80,22 @@ pub struct Strain {
     pub catching: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Source {
+    Game,
+    Herds,
+    Siege,
+}
+
 /// One time a strain went around.
 #[derive(Clone, Debug)]
 pub struct Outbreak {
     pub strain: usize,
     pub start: u32,
     pub end: Option<u32>,
-    /// The tribe it began in, and whether it came from their herds.
+    /// The tribe it began in, and where it came from.
     pub origin: u32,
-    pub from_herds: bool,
+    pub source: Source,
     pub cases: u32,
     pub deaths: u32,
     pub tribes: BTreeSet<u32>,
@@ -371,15 +378,15 @@ fn jump(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
                 world.strains.push(strain);
                 world.strains.len() - 1
             };
-            begin(world, id, tribe, strain, from_herds);
+            begin(world, id, tribe, strain, if from_herds { Source::Herds } else { Source::Game });
         }
     }
 }
 
-pub(crate) fn begin(world: &mut World, id: SimId, tribe: u32, strain: usize, from_herds: bool) {
+pub(crate) fn begin(world: &mut World, id: SimId, tribe: u32, strain: usize, source: Source) {
     if !world.outbreaks.iter().any(|o| o.strain == strain && o.end.is_none()) {
         let start = world.month;
-        world.outbreaks.push(Outbreak { strain, start, end: None, origin: tribe, from_herds, cases: 0, deaths: 0, tribes: BTreeSet::new() });
+        world.outbreaks.push(Outbreak { strain, start, end: None, origin: tribe, source, cases: 0, deaths: 0, tribes: BTreeSet::new() });
     }
     infect(world, id, tribe, strain);
 }
@@ -400,7 +407,11 @@ fn close(world: &mut World) {
         if o.deaths < NOTABLE {
             continue;
         }
-        let origin = if o.from_herds { format!("the {} caught from their herds", people(o.origin)) } else { format!("that began among the {}", people(o.origin)) };
+        let origin = match o.source {
+            Source::Herds => format!("the {} caught from their herds", people(o.origin)),
+            Source::Game => format!("that began among the {}", people(o.origin)),
+            Source::Siege => format!("that began at a siege among the {}", people(o.origin)),
+        };
         let reach = if o.tribes.len() > 1 { format!(", across {} peoples", o.tribes.len()) } else { String::new() };
         let text = format!("A sickness {origin} killed {} of the {} who fell ill{reach}", o.deaths, o.cases);
         world.chronicle(ChronicleKind::Sickness, if o.deaths >= GREAT { 3 } else { 2 }, o.origin, text);
@@ -444,7 +455,7 @@ mod tests {
             let (mut w, m) = world(camps);
             w.month = 1;
             let first = m[w.outbreaks.len()];
-            begin(&mut w, first, 0, 0, true);
+            begin(&mut w, first, 0, 0, Source::Herds);
             while w.outbreaks[0].end.is_none() {
                 disease_stage(&mut w);
                 w.month += 1;
@@ -477,7 +488,7 @@ mod tests {
     #[test]
     fn nobody_catches_the_same_sickness_twice() {
         let (mut w, m) = world(1);
-        begin(&mut w, m[0], 0, 0, false);
+        begin(&mut w, m[0], 0, 0, Source::Game);
         assert_eq!((w.sim(m[0]).sick, w.outbreaks[0].cases), (Some(0), 1));
         w.sim_mut(m[0]).sick = None;
         infect(&mut w, m[0], 0, 0);
@@ -522,7 +533,7 @@ mod tests {
         let (mut w, m) = world(1);
         w.sim_mut(m[0]).herd = [1e6, 0.0, 0.0];
         disease_stage(&mut w);
-        assert!(w.outbreaks[0].from_herds && w.outbreaks[0].origin == w.tribes[0].id);
+        assert!(w.outbreaks[0].source == Source::Herds && w.outbreaks[0].origin == w.tribes[0].id);
         w.month += 1;
         w.sim_mut(m[1]).ill_until = 2;
         w.sim_mut(m[2]).ill_until = 0;

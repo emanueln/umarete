@@ -566,7 +566,8 @@ fn fight(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId
     let broke = crate::letters::breach(world, a, b) + &crate::statecraft::breach(world, a, b);
     let host_len = party.len();
     let mark = world.chronicle.len();
-    let won = intertribal::battle(world, &party, &defenders, (customs[culture::FEROCITY], their_ferocity), zeal, (def_fort, ground, battlefield), "in battle");
+    let war = crate::ravages::campaign(world, a, b, captain);
+    let won = intertribal::battle(world, &party, &defenders, (customs[culture::FEROCITY], their_ferocity), zeal, (def_fort, ground, battlefield), ("in battle", war));
     tribute::served(world, b_id, &helpers);
 
     let survivors: Vec<SimId> = party.into_iter().filter(|&id| world.sim(id).alive && world.tribes[a].members.contains(&id)).collect();

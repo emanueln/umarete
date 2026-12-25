@@ -1104,7 +1104,7 @@ mod tests {
         for &id in &m {
             let s = w.sim_mut(id);
             (s.camp, s.store, s.grain) = (HERE, 4.0, 6.0);
-            s.fields = vec![farm::Field { cell: HERE, plots: 2, sown: Some(3), growth: 0.4, seed: 0.9, density: 1.0, manure: 0.0, soil: Some(0.5), titled: false, fallow: 0, kind: Default::default() }];
+            s.fields = vec![farm::Field { cell: HERE, plots: 2, sown: Some(3), growth: 0.4, seed: 0.9, density: 1.0, manure: 0.0, soil: Some(0.5), titled: false, fallow: 0, sow_again: None, kind: Default::default() }];
         }
         (w, m)
     }

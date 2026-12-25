@@ -1177,7 +1177,7 @@ mod tests {
         w.sim_mut(m[0]).knows |= tech::with(&[Tech::GrindingStone, Tech::Cultivation]);
         // A crop in its last month, in good time to be reaped.
         let reaped = |w: &mut World| {
-            let field = farm::Field { cell: HOME, plots: 2, sown: Some(7), growth: 0.875, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() };
+            let field = farm::Field { cell: HOME, plots: 2, sown: Some(7), growth: 0.875, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, sow_again: None, kind: Default::default() };
             let s = w.sim_mut(m[0]);
             (s.fields, s.grain) = (vec![field], 0.0);
             farm::farm_stage(w);

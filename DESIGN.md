@@ -3547,21 +3547,23 @@ keep the records between them.
 
 ## What war leaves behind
 
-**War ravages** (`war_ravages`, `--no-war-ravages`). A marching host eats a little more the farther it goes. Its own stores, hearths and leader feed it first. Hungry marchers cut ripe crops or take a little from the stores on the way. Even friendly people begrudge them what they take. The bitter and fierce are more likely to trample the fields. A leader who means to keep the land has more reason to leave the crops standing, and raiders who stop to burn the fields can carry away less. People can sow again when the enemy has gone from their ground. The levy still leaves its own fields short of hands.
+**War ravages** (`war_ravages`, `--no-war-ravages`). A marching host eats a little more the farther it goes. Its own stores, hearths and leader feed it first. Hungry marchers cut ripe crops or take a little from accessible stores on the way. Even friendly people begrudge them what they take. The bitter and fierce are more likely to trample the fields. A leader who means to keep the land has more reason to leave the crops standing, and raiders who stop to burn the fields can carry away less. If the enemy leaves in time for the second sowing month, a household can sow the plots it was kept from. The levy still leaves its own fields short of hands.
 
-Hunger over several months and a poor diet make sickness easier to catch, and the weak sometimes stay ill an extra month. Armies pass on what they carry when they fight. At a siege the host fouls the ground outside the walls, and time, crowding and hunger can breed a fever that passes between both sides. The sick bring it home if they are still carrying it when they go back. A household seeking shelter can pass its sickness to the people who take it in. Leaders who have had their fill of war are less willing to start another, and generous commanders with little to eat are readier to accept payment or lift a siege. Hungry and sick households may blame the chief who began or lost the war if that chief still rules.
+Hunger over several months and a poor diet make sickness easier to catch, and the weak sometimes stay ill an extra month. Those who were already ill stay behind at muster. The marchers can catch a strain from their home camp, on the road, or at the camp they attack. They can pass it to the other side and carry it home. At a siege the host fouls the ground outside the walls, and time, crowding and hunger can breed a fever that passes between both sides. Refugees, exiles, households fleeing hunger and bands seeking a home can pass a strain to their hosts. Leaders who have had their fill of war are less willing to start another, and generous commanders with little to eat are readier to accept payment or lift a siege. Hungry and sick households may blame the chief who began or lost the war if that chief still rules.
 
-The report and yearly CSV reckon with the campaign and its next 24 months. A person-month or death belongs to one side of one war, or to a people at peace. An ongoing siege takes precedence, then the most recent campaign. Battle rates use the whole time covered. Hunger and sickness rates after war leave out the months of ongoing siege, whose deaths have their own counts. A plot can be wasted or lose a sowing more than once. When enough people on one side die in battle, then of hunger and sickness, the chronicle tells it once for that war.
+The report and yearly CSV count the campaign and its next 24 months. An ongoing siege takes precedence, then the most recent campaign. Each person-month follows the people someone belongs to at the time, including when a conquered people is absorbed. Battle deaths follow the side the fighter actually fought on, including battles for settlements with adventurers, bandits and overseas raiders. Peoples who send allies or tributaries into the fight share the aftermath with their side. Incidental violence, road ambushes, internal mutinies and massacres fall outside these battle totals. The battle rate uses all months on a side. The post-war hunger and sickness rates use the 24 months following the raid, fight for land, or end of the siege. Hunger and sickness during the campaign and siege have separate counts. A plot can be wasted or lose a sowing more than once. When enough people on one side die in battle, then of hunger and sickness, the chronicle tells it once for that war.
 
-In the matched portion of a small seed 7 run (220 years, `--grid 4 --across 8 --capacity 30 --tribes 2 --farming-tribes 2 --population 8 --tech-pace 2 --no-trade --no-offmap --no-husbandry --no-adventurers`), there were 90 living at year 220 with ravages off and 126 with them on. The armies ate 10.5 months of food, all from their own stores, and disrupted eight plot sowings. No standing fields were wasted, no camp fever took hold, and no war met the threshold for the whole story in the chronicle. The unit tests exercise these links separately.
+In a matched run of seed 7 through year 300 (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2`), there were 1,305 people at the end with ravages off and 1,606 with them on. Wasted plots went from 0 to 30 and lost sowings from 0 to 115. With ravages on, armies drew 565.2 months of food, of which 0.2 was foraged. One camp fever began, and 15 people caught a strain at sieges. No transmission was recorded on the march or from people seeking shelter in this seed. The disabled run was counted with a temporary observer that left the simulation rules off.
 
-| People, ravages on | Battle | Hunger | Sickness |
+| People | Battle off → on | Hunger off → on | Sickness off → on |
 |---|---:|---:|---:|
-| Attackers | 5 (5.40) | 6 (6.48) | 15 (16.19) |
-| Defenders | 35 (57.50) | 3 (4.93) | 6 (9.86) |
-| At peace | 114 (8.02) | 150 (10.56) | 277 (19.49) |
+| Attackers | 104 (1.73) → 88 (1.63) | 389 (7.33) → 361 (7.17) | 1,188 (22.40) → 1,279 (25.39) |
+| Defenders | 95 (4.89) → 69 (4.96) | 793 (45.56) → 714 (55.42) | 409 (23.50) → 260 (20.18) |
+| At peace | 0 (0.00) → 0 (0.00) | 2,672 (20.02) → 2,049 (16.75) | 3,423 (25.65) → 3,027 (24.75) |
 
-Rates in parentheses are per 1,000 person-years. In the larger seed 7 pair (`--grid 6 --across 32 --capacity 75 --population 12`, same other switches), the disabled run finished 400 years with 1,758 people. The enabled run reached 1,798 people in year 368 before the time limit. The 400-year comparison is incomplete.
+Rates in parentheses are per 1,000 person-years. The 24-month windows contributed 636,560 → 604,488 attacker person-months and 208,866 → 154,615 defender person-months. Peoples at peace contributed 1,601,462 → 1,467,927 person-months. These are outcomes of one matched seed.
+
+> The war with the Initi cost the Miti 1 in battle, and enemies laid their fields waste. Hunger took 6 more afterwards, and sickness took 2
 
 ## Warbands
 
@@ -5117,8 +5119,10 @@ bring parts of it down.
 
 Behind a wall that holds, and with ten or more people in it, a town can only be taken by **siege**. A chief who sets out for conquest sits down in front of it, and so
 does one who is after a rich town, with ten or more fighters and a tenth more strength than those inside have in the open. While it lasts neither people starts
-another war and nobody trades there. Those inside miss 55% of a month's food, or 22% where boats come in and the others have no galleys; those outside eat 0.15 each and
-catch camp fever. Every month the town may sally out, pay **a ransom** (a quarter of what it has), be **betrayed** by someone with a grudge, be **stormed** (four times
+another war and nobody trades there. Those inside miss 55% of a month's food, or 22% where boats come in and the others have no galleys. With war ravages on,
+each besieger needs another 18% of their usual ration each month at the walls. Their hearths and leader feed them first. If bags run low, they cut ripe crops outside
+the walls and forage on surrounding parcels. Town stores stay behind the wall until the town gives in or is taken. The crowded camps can breed a fever of their own.
+With `--no-war-ravages`, 0.15 is added to each besieger's hunger and both sides face the old fixed sickness risks. Every month the town may sally out, pay **a ransom** (a quarter of what it has), be **betrayed** by someone with a grudge, be **stormed** (four times
 as often with engines), or give in from hunger, and after nine months the host starts to go home. A stormed town is sacked: robbed, burnt, and its wall broken to 30%.
 
 Over 700 years, six of eight worlds built 63 to 150 walls and laid 15 to 317 sieges, nine in ten of them for the spoils, 3.7 to 5.3 months each. Of 1,096 sieges 47% were paid off,

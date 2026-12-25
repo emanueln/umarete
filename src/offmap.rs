@@ -1543,7 +1543,8 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
     defenders.extend(helpers.iter().flat_map(|x| &x.fighters));
     let ferocity = (folk.customs[culture::FEROCITY], world.tribes[b].customs[culture::FEROCITY]);
     let ground = (camp::fort(world, cell) * works, world.land.high_ground(cell), Some(cell));
-    let won = intertribal::battle(world, &party, &defenders, ferocity, (1.0, 1.0), ground, "fighting raiders from the sea");
+    let war = crate::ravages::campaign(world, a, b, party[0]);
+    let won = intertribal::battle(world, &party, &defenders, ferocity, (1.0, 1.0), ground, ("fighting raiders from the sea", war));
     tribute::served(world, theirs, &helpers);
     let fell = |world: &World, who: &[SimId]| who.iter().filter(|&&m| !world.sim(m).alive).count() as u32;
     let (dead, lost) = (fell(world, &defenders), fell(world, &party));
