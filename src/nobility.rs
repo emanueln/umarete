@@ -452,7 +452,7 @@ fn dominance(world: &World, tribe: &Tribe) -> f32 {
 
 /// Whether someone has means of their own: the head of a guild or a merchant house.
 fn of_means(world: &World, id: SimId) -> bool {
-    guilds::led_by(world, id).is_some()
+    guilds::formal_led_by(world, id).is_some()
 }
 
 /// Heads who aren't noble hold it against those who are.
@@ -521,6 +521,7 @@ fn clash(world: &mut World, high: f32) {
     let text = format!("{who} came to blows with {} of the noble house of {house} over who should have a say among the {}, {end}", person(foe), people(tribe));
     world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
     if world.nobility_rng.gen_bool(CLASH_KILLS) {
+        guards::fell(world, loser, guards::End::Clash);
         world.kill_by(loser, DeathCause::Violence, Some(winner), None);
         if ruler && won {
             crate::crime::denounce(world, winner, loser, crate::crime::Deed::Killing);

@@ -115,7 +115,12 @@ pub fn allowed_wives(polygyny: f32, standing: f32) -> usize {
 
 /// Whether custom lets this man take another wife, and he can feed one.
 pub fn may_take_wife(s: &Sim, polygyny: f32, standing: f32) -> bool {
-    wife_count(s) < allowed_wives(polygyny, standing) && s.starvation <= 0.0
+    may_take_wife_extra(s, polygyny, standing, 0)
+}
+
+/// Same as `may_take_wife`, with `extra` additional wives permitted (e.g. a polygynous king).
+pub fn may_take_wife_extra(s: &Sim, polygyny: f32, standing: f32, extra: usize) -> bool {
+    wife_count(s) < allowed_wives(polygyny, standing) + extra && s.starvation <= 0.0
 }
 
 /// Monthly chance that an eligible married man looks for another wife.

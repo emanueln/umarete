@@ -860,10 +860,15 @@ fn underworld(world: &World) {
     if slavers::on(world) {
         let t = &s.slavers;
         let active = guilds::count(world).0[GuildKind::Slaver as usize];
+        let summary = if t.rings_formed > 0 {
+            let live_rings = world.guilds.iter().filter(|g| g.ended.is_none() && g.kind == GuildKind::Slaver && g.ring).count();
+            format!("{} proto-rings, {} grew into guilds; {active} still active, {live_rings} of them rings, {} outlawed", t.rings_formed, t.upgraded, t.outlawed)
+        } else {
+            format!("{active} still active, {} outlawed", t.outlawed)
+        };
         println!(
-            "Slavers: {} formed ({active} still active, {} outlawed); they bought {} people, caught {} in {} hunts ({} hunters killed) and sold {} for {:.0} food, {} of them to innkeepers",
+            "Slavers: {} formed ({summary}); they bought {} people, caught {} in {} hunts ({} hunters killed) and sold {} for {:.0} food, {} of them to innkeepers",
             some(s.guilds.slaver_formed as usize, "guild"),
-            t.outlawed,
             t.bought,
             t.caught,
             t.hunts,
@@ -945,8 +950,13 @@ fn underworld(world: &World) {
     }
     if crate::court::on(world) {
         let t = &s.court;
+        let chief_note = if t.chief_times > 0 || t.chief_found > 0 {
+            format!("; {} times a chief put by {:.0} food from the common granary (came out {} times)", t.chief_times, t.chief_taken, t.chief_found)
+        } else {
+            String::new()
+        };
         println!(
-            "Thieves at court: {} people stole from their chief, {} times and {:.0} food in all; it came out {} times: {} were convicted, {} fled, {} got off, and {} times someone else paid for it",
+            "Thieves at court: {} people stole from their chief, {} times and {:.0} food in all; it came out {} times: {} were convicted, {} fled, {} got off, and {} times someone else paid for it{chief_note}",
             t.thieves, t.times, t.taken, t.found_out, t.convicted, t.fled, t.let_off, t.framed
         );
     }
@@ -3058,6 +3068,9 @@ fn print_crime(world: &World) {
             pct(w.warchief_months, w.chief_months)
         );
     }
+    if crate::adventurers::on(world) {
+        println!("{}", crate::adventurers::line(world));
+    }
     if guilds::on(world) {
         let g = &s.guilds;
         let ([craft, scribal, merchant, _], members) = guilds::count(world);
@@ -3602,6 +3615,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if ranks {
         write!(out, "{}", crate::demography::CSV_HEAD)?;
     }
+    let roving = worlds.iter().any(crate::adventurers::on);
+    if roving {
+        write!(out, "{}", crate::adventurers::CSV_HEAD)?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3847,6 +3864,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if ranks {
                 write!(out, "{}", y.demography.csv())?;
             }
+            if roving {
+                write!(out, "{}", y.adventurers.csv())?;
+            }
             writeln!(out)?;
         }
     }
@@ -3855,13 +3875,18 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
 
 /// The founding tribes: what they started as, and what is left of them.
 fn print_founders(world: &World) {
-    if world.founders.len() < 2 {
+    // Check overseas share before returning early so single-founder worlds still show newcomers.
+    let overseas = world.overseas_share();
+    let has_overseas = overseas.0 > 0.0 || overseas.1 > 0.0;
+    if world.founders.len() < 2 && !has_overseas {
         return;
     }
     println!("--------FOUNDING TRIBES------");
-    match world.first_contact {
-        Some(y) => println!("Two founding lines first shared a border in year {y}."),
-        None => println!("The founding lines never met."),
+    if world.founders.len() >= 2 {
+        match world.first_contact {
+            Some(y) => println!("Two founding lines first shared a border in year {y}."),
+            None => println!("The founding lines never met."),
+        }
     }
     println!("Living in its line of tribes, share of everyone's ancestry, and the customs it started with:");
     // Eteocypriot is longer than any other family's name.
@@ -3869,6 +3894,9 @@ fn print_founders(world: &World) {
     for (f, (line, blood)) in world.founders.iter().zip(world.founder_shares()) {
         let customs: Vec<String> = culture::NAMES[..customs_held(world.cfg.hierarchy)].iter().zip(f.customs).map(|(n, v)| format!("{n} {v:.2}")).collect();
         println!("{:<13} {:<wide$} line {:>3.0}%  ancestry {:>3.0}%  {}", f.name, f.family, 100.0 * line, 100.0 * blood, customs.join("  "));
+    }
+    if has_overseas {
+        println!("{:<13} {:<wide$} line {:>3.0}%  ancestry {:>3.0}%", "From the sea", "", 100.0 * overseas.0, 100.0 * overseas.1);
     }
     let genes: Vec<Gene> = Gene::ALL.into_iter().filter(|&g| world.counts(g)).collect();
     if genes.is_empty() {

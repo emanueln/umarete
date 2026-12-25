@@ -173,7 +173,7 @@ fn parties(world: &World) -> Vec<Party> {
             all.push(Party { tribe, leader, men });
         }
     }
-    all.retain(|p| p.men.len() >= HANDS);
+    all.retain(|p| p.men.len() >= crate::unfree::kidnap_hands(world, HANDS));
     all
 }
 
@@ -298,8 +298,13 @@ fn care(world: &World, payer: SimId, victim: SimId) -> f32 {
 
 /// A gang goes out to take someone.
 fn carry_off(world: &mut World, p: &Party) {
+    let small = p.men.len() < HANDS;
+    if small && !bondage_on(world) {
+        return;
+    }
     let grounds = hunting_grounds(world, p);
-    let sells = bondage_on(world) && world.vice_rng.gen_bool(RATHER_SELL);
+    let bandit = world.tribes[p.tribe].hideout.is_some();
+    let sells = bondage_on(world) && (small || world.vice_rng.gen_bool(crate::unfree::kidnap_rather_sell(world, bandit, RATHER_SELL)));
     let mark = if sells { None } else { for_ransom(world, p, &grounds) };
     let mark = match mark {
         Some(m) => Some(m),
@@ -381,7 +386,11 @@ fn bondage_on(world: &World) -> bool {
 /// What a buyer is, for the chronicle.
 fn whom(world: &World, buyer: SimId) -> String {
     if slavers::deals(world, buyer) {
-        format!("{}, a slaver", person(buyer))
+        if crate::guilds::led_by(world, buyer).is_some_and(|g| world.guilds[g].ring) {
+            format!("{}, who ran a slaving ring", person(buyer))
+        } else {
+            format!("{}, a slaver", person(buyer))
+        }
     } else if vice::keeps_brothel(world, buyer) {
         format!("{}, who kept a tavern", person(buyer))
     } else {
@@ -392,18 +401,21 @@ fn whom(world: &World, buyer: SimId) -> String {
 /// Who would buy someone taken from tribe `home`, near enough to whoever has them:
 /// slavers first, then innkeepers, then the richest. Never their own people.
 fn buyer(world: &World, victim: SimId, home: usize, captor: SimId) -> Option<(usize, SimId)> {
+    let reach = crate::unfree::kidnap_sale_reach(world, SALE_REACH);
+    let buys = crate::unfree::kidnap_buys(world, BUYS);
     let (price, from) = (STOLEN_GOODS * bondage::fetches(world, victim, captor), world.sim(captor).camp);
     let mut best: Option<((u8, f32), usize, SimId)> = None;
     for (b, tribe) in world.tribes.iter().enumerate().filter(|(b, t)| *b != home && t.outcast.is_none()) {
-        let custom = bondage::slaving(&tribe.customs) >= BUYS && slavers::tolerated(world, tribe);
+        let custom = bondage::slaving(&tribe.customs) >= buys && slavers::tolerated(world, tribe);
         for &m in tribe.members.iter().filter(|&&m| m != captor) {
             let s = world.sim(m);
-            if !s.alive || s.camp == NO_CAMP || camp::distance(world, from, s.camp) > SALE_REACH || !bondage::could_buy(world, m, price) {
+            if !s.alive || s.camp == NO_CAMP || camp::distance(world, from, s.camp) > reach || !bondage::could_buy(world, m, price) {
                 continue;
             }
+            let tavern_ring = crate::unfree::on(world) && custom && vice::keeps(world, m, vice::Trade::Tavern).is_some();
             let trade = if slavers::deals(world, m) {
                 2
-            } else if vice::of_age(world.sim(victim)) && vice::keeps_brothel(world, m) {
+            } else if vice::of_age(world.sim(victim)) && (vice::keeps_brothel(world, m) || tavern_ring) {
                 1
             } else if custom {
                 0
@@ -564,6 +576,7 @@ fn rescue(world: &mut World, h: &Hostage, home: usize, party: &Party) -> bool {
     }
     world.stats.kidnap.rescued += !dies as u32;
     if world.vice_rng.gen_bool(CAPTOR_DEATH) {
+        crate::guards::fell(world, h.captor, crate::guards::End::Clash);
         world.kill_by(h.captor, DeathCause::Violence, Some(h.payer), Some(format!("to free {v}")));
     } else {
         world.sim_mut(h.captor).beaten_until = until;
@@ -732,5 +745,97 @@ mod tests {
             free += w.stats.kidnap.rescued;
         }
         assert!(free > 40, "{free}");
+    }
+
+    #[test]
+    fn small_bandit_gang_snatches_to_sell_to_slaver_ring_under_unfree() {
+        let mut snatched = 0;
+        for seed in 0..60 {
+            let (mut w, a, b) = world(seed);
+            // Replace gang with a 2-fighter bandit band (leader + 1 man).
+            w.crews.clear();
+            for &id in &a {
+                w.sim_mut(id).crew = None;
+            }
+            w.tribes[0].outcast = Some(crate::outcasts::Outcast { from: w.tribes[1].id, judge: None });
+            w.tribes[0].hideout = Some(crate::bandits::Hideout { cell: 0, ..Default::default() });
+            for &id in &a[2..] {
+                w.sim_mut(id).sits_out = true;
+            }
+            w.sim_mut(b[0]).store = 0.0;
+            w.sim_mut(b[2]).age = ages::ADULT + 100;
+            w.sim_mut(b[2]).store = 0.0;
+            w.sim_mut(b[3]).store = 40.0;
+            for t in &mut w.tribes {
+                t.cohesion = 0.0;
+                for c in [culture::HARSHNESS, culture::HEREDITARY, culture::HIERARCHY, culture::FEROCITY] {
+                    t.customs[c] = 0.8;
+                }
+            }
+            // Off: excluded by parties().
+            w.cfg.unfree = false;
+            assert!(parties(&w).is_empty());
+            // On: admitted and sells straight to a third-tribe proto-slaving ring, never taking ransom hostages.
+            w.cfg.unfree = true;
+            w.activate(1);
+            crate::guilds::form_ring(&mut w, b[3], &b[4..5], slavers::Anchor::Tavern);
+            w.activate(1);
+            let mut ring_tribe = w.tribes[1].clone();
+            ring_tribe.id = 99;
+            let ring_members = vec![b[3], b[4]];
+            w.tribes[1].members.retain(|id| !ring_members.contains(id));
+            ring_tribe.members = ring_members.clone();
+            ring_tribe.chief = None;
+            for &id in &ring_members {
+                w.sim_mut(id).tribe = 99;
+            }
+            w.guilds[0].tribe = 99;
+            w.tribes.push(ring_tribe);
+            let p_all = parties(&w);
+            assert_eq!(p_all.len(), 1);
+            assert_eq!(p_all[0].men.len(), 1);
+            let p = p_all.into_iter().next().unwrap();
+            assert_eq!(buyer(&w, b[2], 1, a[0]), Some((2, b[3])));
+            assert!(whom(&w, b[3]).contains("who ran a slaving ring"));
+            carry_off(&mut w, &p);
+            assert!(w.hostages.is_empty(), "small bands never hold ransom hostages");
+            if w.stats.kidnap.snatched == 1 {
+                snatched += 1;
+                assert!(b.iter().any(|&x| w.sim(x).bond.map(|bd| bd.holder) == Some(b[3])));
+                assert!(w.sim(b[1]).bond.is_none(), "not a child");
+                assert!(w.chronicle.iter().any(|e| e.text.contains("who ran a slaving ring")));
+            }
+        }
+        assert!(snatched > 15, "{snatched}");
+    }
+
+    #[test]
+    fn tavern_ring_buyer_respects_age_and_slaving_custom() {
+        let (mut w, a, b) = world(1);
+        w.cfg.unfree = true;
+        w.tribes[0].outcast = Some(crate::outcasts::Outcast { from: w.tribes[1].id, judge: None });
+        w.sim_mut(b[2]).age = ages::ADULT + 10; // Adult, but under vice::OF_AGE.
+        w.sim_mut(b[3]).store = 40.0;
+        let mut ring_tribe = w.tribes[1].clone();
+        ring_tribe.id = 99;
+        let ring_members = vec![b[3], b[4]];
+        w.tribes[1].members.retain(|id| !ring_members.contains(id));
+        ring_tribe.members = ring_members.clone();
+        ring_tribe.chief = None;
+        for &id in &ring_members {
+            w.sim_mut(id).tribe = 99;
+        }
+        w.tribes.push(ring_tribe);
+        w.houses.push(vice::House { trade: vice::Trade::Tavern, keeper: b[3], tribe: 99, cell: 1, opened: 0, closed: None, takings: 0.0, last: 0 });
+        for c in [culture::HARSHNESS, culture::HEREDITARY, culture::HIERARCHY, culture::FEROCITY] {
+            w.tribes[2].customs[c] = 0.8;
+        }
+        // Underage adult cannot go to the tavern at all.
+        assert_eq!(buyer(&w, b[2], 1, a[0]), Some((2, b[3])));
+        // Low slaving custom bars the tavern ring too.
+        w.sim_mut(b[2]).age = ages::ADULT + 100;
+        w.tribes[2].customs[culture::HARSHNESS] = 0.1;
+        w.tribes[2].customs[culture::HEREDITARY] = 0.1;
+        assert_eq!(buyer(&w, b[2], 1, a[0]), None);
     }
 }

@@ -346,7 +346,7 @@ pub(crate) fn month(world: &mut World) {
 /// Whether someone is the kind who gives feasts: high-born, master of a guild or
 /// house, a smith, or simply very rich.
 pub(crate) fn of_standing(world: &World, id: SimId, spare: f32) -> bool {
-    nobility::noble(world, id) || guilds::led_by(world, id).is_some() || specialists::is_smith(world.sim(id)) || spare >= VERY_RICH
+    nobility::noble(world, id) || guilds::formal_led_by(world, id).is_some() || specialists::is_smith(world.sim(id)) || spare >= VERY_RICH
 }
 
 fn feasts(world: &mut World, t: usize) {
@@ -1087,7 +1087,7 @@ mod tests {
         coined(&mut w, &m);
         w.sim_mut(m[1]).coin = 30.0;
         let tribe = w.tribe.id;
-        w.guilds.push(guilds::Guild { kind: GuildKind::Scribal, master: m[2], members: vec![m[2]], tribe, cell: w.tribe.cells[0], coffer: 0.0, larder: 0.0, founded: 0, ended: None, peak: 1, masters: 1, deals: 0, profit: 0.0, strike_until: 0, loans: Vec::new() });
+        w.guilds.push(guilds::Guild { kind: GuildKind::Scribal, master: m[2], members: vec![m[2]], tribe, cell: w.tribe.cells[0], coffer: 0.0, larder: 0.0, founded: 0, ended: None, peak: 1, masters: 1, deals: 0, profit: 0.0, strike_until: 0, loans: Vec::new(), ring: false });
         for _ in 0..600 {
             settled(&mut w, |w| gifts(w, 0));
             w.month += 1;
@@ -1116,7 +1116,7 @@ mod tests {
             }
             w.sim_mut(m[13]).herd[HORSES] = 12.0;
             let tribe = w.tribe.id;
-            w.guilds.push(guilds::Guild { kind: GuildKind::Scribal, master: m[2], members: vec![m[2]], tribe, cell: w.tribe.cells[0], coffer: 0.0, larder: 0.0, founded: 0, ended: None, peak: 1, masters: 1, deals: 0, profit: 0.0, strike_until: 0, loans: Vec::new() });
+            w.guilds.push(guilds::Guild { kind: GuildKind::Scribal, master: m[2], members: vec![m[2]], tribe, cell: w.tribe.cells[0], coffer: 0.0, larder: 0.0, founded: 0, ended: None, peak: 1, masters: 1, deals: 0, profit: 0.0, strike_until: 0, loans: Vec::new(), ring: false });
             for _ in 0..600 {
                 w.sim_mut(m[1]).store = 40.0;
                 w.tribe.chief = Some(m[0]);

@@ -477,6 +477,9 @@ fn come_ashore(world: &mut World, r: usize, t: usize, cell: usize, fled: bool) -
     std::mem::swap(&mut *world.tribe, &mut home);
     let genome = Genome::founder(&mut world.missions_rng);
     let priest = world.add_sim(genome, None, None, age);
+    let lactase = world.offmap.realms[r].lactase;
+    let alleles = std::array::from_fn(|_| world.lactase_rng.gen_bool(lactase));
+    world.sim_mut(priest).lactase = alleles;
     std::mem::swap(&mut *world.tribe, &mut home);
     crate::climate::found(world, &[priest], cell);
     crate::physique::found(world, &[priest]);
@@ -2353,6 +2356,14 @@ mod tests {
             passes(&mut w, false);
         }
         assert!(w.sim(priest).patron.is_some());
+    }
+
+    #[test]
+    fn foreign_priests_inherit_their_realms_lactase() {
+        let mut w = world(14);
+        w.offmap.realms[0].lactase = 1.0;
+        let priest = come_ashore(&mut w, 0, 0, HERE, false);
+        assert_eq!(w.sim(priest).lactase, [true, true]);
     }
 
     #[test]

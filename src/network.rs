@@ -95,7 +95,8 @@ pub fn networks(world: &World, f: &Factions) -> Vec<Network> {
         let id = f.adults[i];
         let sim = world.sim(id);
         let hunger = sim.starvation.max(0.0);
-        let pref = culture::preference(sim, standing.get(&id).copied());
+        let mut pref = culture::preference(sim, standing.get(&id).copied());
+        crate::unfree::hereditary(world, sim, &mut pref);
         let mut j = i;
         loop {
             let at = &mut sums[j];

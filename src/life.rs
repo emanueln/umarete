@@ -488,7 +488,7 @@ pub fn mating_stage(world: &mut World) {
                 women.push(id);
             }
         } else if s.partner.is_none()
-            || (marriage::may_take_wife(s, polygyny, standing.get(&id).copied().unwrap_or(0.0))
+            || (marriage::may_take_wife_extra(s, polygyny, standing.get(&id).copied().unwrap_or(0.0), crate::adventurers::royal_wives(world, id))
                 && world.rng.gen_bool(marriage::seeks_wife(s)))
         {
             men.push(id);

@@ -539,7 +539,9 @@ fn dissent(views: &Customs, faith: &FaithInfo) -> f32 {
 
 /// How someone in the active tribe wants people to live.
 fn wants(world: &World, s: &Sim) -> Customs {
-    culture::preference(s, world.tribe.standing.get(&s.id).copied())
+    let mut p = culture::preference(s, world.tribe.standing.get(&s.id).copied());
+    crate::unfree::hereditary(world, s, &mut p);
+    p
 }
 
 /// What a prophet teaches who breaks with `old`: their own view of all they
@@ -1614,6 +1616,9 @@ pub fn mediate(world: &mut World) {
 /// Whether a devout captor lets someone of their own faith go rather than own them.
 pub fn spares_captive(world: &mut World, captor: SimId, captive: SimId) -> bool {
     let (c, s) = (world.sim(captor), world.sim(captive));
+    if !crate::unfree::spares_co_religionists(world, c.tribe) {
+        return false;
+    }
     let shared = pantheon::common(world, c, s);
     let brethren = world.cfg.belief && c.faith != NO_FAITH && shared > 0.0 && c.norms[culture::FAITH] >= SPARES;
     brethren && world.belief_rng.gen_bool(SPARED * shared as f64)

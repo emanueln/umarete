@@ -343,7 +343,7 @@ cargo run --release -- --no-gentry
 # Nobles needn't have anybody work for them, and rulers give them no dues (it needs gentry)
 cargo run --release -- --no-manors
 
-# What the seat has and what is the ruler's own are one, and rulers put nothing by for their kin (it needs hierarchy)
+# Rulers put nothing by for kin from the seat's coin or the camp granary (privy needs hierarchy)
 cargo run --release -- --no-privy
 
 # Farmers go to war at any time of year, and nobody misses them at home
@@ -377,6 +377,10 @@ cargo run --release -- --no-random-ambition
 # Nobody is called anything but their name: no nicknames earned by deeds, such as the Conqueror,
 # the Old or the Kinslayer, in the chronicle, the report or the live view
 cargo run --release -- --no-epithets
+
+# Unmarried, ambitious men never strike out as adventurers to settle, seize land, conquer a seat,
+# or sail over the horizon for fortune, and kings take no extra wives beyond ordinary standing
+cargo run --release -- --no-adventurers
 
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms

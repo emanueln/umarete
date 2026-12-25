@@ -555,7 +555,7 @@ fn tastes(world: &World, t: usize, cell: usize, there: &[SimId], id: SimId) -> [
     let has = |kind: Kind| world.public_works.all.iter().any(|w| w.cell == cell && w.kind == kind && (kind != Kind::Temple || w.faith == s.faith || pantheon::on(world) && pantheon::theirs(tribe, w.faith)));
     let watered = world.cfg.civic && world.land.aqueduct[cell] >= 1.0;
     let sold = trade::on(world) && trade::is_market(world, cell);
-    let trades = guilds::led_by(world, id).is_some() || matches!(tribe.state.regime, Regime::Merchants);
+    let trades = guilds::formal_led_by(world, id).is_some() || matches!(tribe.state.regime, Regime::Merchants);
     let faith = s.faith;
     let monument = world.cfg.belief && faith != belief::NO_FAITH && pantheon::theirs(tribe, faith) && tribe.cells.iter().any(|&c| world.land.monument[c].is_some_and(|m| m.faith == faith && m.raised));
     let devout = s.norms[culture::FAITH] * letters::read_out(world, faith) + if specialists::is_priest(s) { 1.0 } else { 0.0 };
@@ -2003,7 +2003,7 @@ mod tests {
         let (mut w, cell, m) = town(6);
         (w.cfg.guilds, w.cfg.trade) = (true, true);
         let i = standing(&mut w, Kind::Forum, cell, m[0]);
-        let house = |master, coffer| Guild { kind: GuildKind::Merchant, master, members: vec![master], tribe: 0, cell, coffer, larder: 0.0, founded: 0, ended: None, peak: 1, masters: 1, deals: 0, profit: 0.0, strike_until: 0, loans: Vec::new() };
+        let house = |master, coffer| Guild { kind: GuildKind::Merchant, master, members: vec![master], tribe: 0, cell, coffer, larder: 0.0, founded: 0, ended: None, peak: 1, masters: 1, deals: 0, profit: 0.0, strike_until: 0, loans: Vec::new(), ring: false };
         w.guilds.push(house(m[1], 20.0));
         w.guilds.push(house(m[2], 10_000.0));
         stalls(&mut w, i, &m);

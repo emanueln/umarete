@@ -3155,6 +3155,7 @@ mod tests {
             profit: 0.0,
             strike_until: 0,
             loans: Vec::new(),
+            ring: false,
         });
         (w.sim_mut(a[3]).store, w.sim_mut(b[0]).coin) = (80.0, 50.0);
         let far = b.iter().copied().filter(|&id| !b[4..10].contains(&id)).collect();
@@ -3295,6 +3296,7 @@ mod tests {
             profit: 0.0,
             strike_until: 0,
             loans: Vec::new(),
+            ring: false,
         });
         for &m in &a {
             let s = w.sim_mut(m);

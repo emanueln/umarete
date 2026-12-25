@@ -35,6 +35,7 @@ use crate::statecraft::{self, Regime};
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 use std::cell::OnceCell;
+use std::collections::BTreeMap;
 
 /// What a relative, a fighter they keep, another of their retainers and a follower are worth
 /// as a guard, when they can be relied on.
@@ -103,6 +104,7 @@ const SPURNED: f32 = 0.4;
 /// How a reign ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum End {
+    /// Someone set out to have them dead, or went for them.
     Murdered,
     /// In a fight for the seat.
     Fight,
@@ -112,9 +114,16 @@ pub enum End {
     Died,
     /// Alive: turned out, stood down, or their term was up.
     Left,
+    /// Going for someone else, or beside whoever did.
+    Attacking,
+    /// In a fight with a gang or between gangs, or over the road.
+    Gangs,
+    /// In an open fight that wasn't about killing them: between houses, in a riot, standing by
+    /// someone else or holding a captive.
+    Clash,
 }
 
-pub const ENDS: usize = 5;
+pub const ENDS: usize = 8;
 
 /// What came of it, over a run. How reigns ended is counted with or without guards.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -132,6 +141,8 @@ pub struct Tally {
     pub fled: u32,
     pub gave_way: u32,
     pub passed_over: u32,
+    /// Sitting chiefs who died by violence in a fight rather than by being set upon, and in what.
+    pub in_fights: BTreeMap<SimId, End>,
 }
 
 pub(crate) fn on(world: &World) -> bool {
@@ -188,7 +199,7 @@ pub(crate) fn ward(world: &World, ruler: SimId, apart: &[SimId]) -> Ward {
     for (family, worth) in t.members.iter().filter(|x| !apart.contains(x)).filter_map(|&x| stands_by(world, x, ruler)) {
         *if family { &mut kin } else { &mut others } += worth;
     }
-    let wealth = crime::wealth(world, ruler);
+    let wealth = crime::means(world, ruler);
     let means = wealth / (wealth + PLENTY);
     let known = UNTRIED + (1.0 - UNTRIED) * (world.month.saturating_sub(t.chief_since) as f32 / SETTLED).min(1.0);
     let hands = (kin + others * (UNPAID + (1.0 - UNPAID) * means)) * crowns::officers(world, t) * known;
@@ -329,8 +340,8 @@ pub(crate) fn severity(world: &World, victim: SimId) -> f32 {
 /// Whoever is found guilty of it loses half of what they have to the judge, and their family its name,
 /// but for those who are the victim's family as well.
 pub(crate) fn forfeit(world: &mut World, convict: SimId, judge: SimId, victim: SimId) {
-    let sum = FORFEIT * crime::wealth(world, convict);
-    let took = crime::pay(world, convict, judge, sum);
+    let sum = FORFEIT * crime::means(world, convict);
+    let took = crime::pay_at_home(world, convict, judge, sum);
     let tally = &mut world.stats.guards;
     tally.sentenced += 1;
     tally.forfeited += took;
@@ -343,11 +354,20 @@ pub(crate) fn forfeit(world: &mut World, convict: SimId, judge: SimId, victim: S
     }
 }
 
+/// A sitting chief is about to die in a fight. Should their reign end by violence, it was no murder.
+pub(crate) fn fell(world: &mut World, id: SimId, how: End) {
+    let chief = world.tribe.chief == Some(id) || world.tribes.iter().any(|t| t.chief == Some(id));
+    if chief && world.sim(id).alive {
+        world.stats.guards.in_fights.insert(id, how);
+    }
+}
+
 /// A reign in the active tribe is over.
 pub(crate) fn ended(world: &mut World, ruler: SimId, length: u32) {
     let end = match world.sim(ruler).death {
         None => End::Left,
-        Some(DeathCause::Murder | DeathCause::Violence) => End::Murdered,
+        Some(DeathCause::Murder) => End::Murdered,
+        Some(DeathCause::Violence) => world.stats.guards.in_fights.get(&ruler).copied().unwrap_or(End::Murdered),
         Some(DeathCause::Challenge) => End::Fight,
         Some(DeathCause::Raid | DeathCause::Massacre | DeathCause::Punishment | DeathCause::MineAccident | DeathCause::Disaster | DeathCause::Drowned) => End::Killed,
         Some(_) => End::Died,
@@ -465,7 +485,10 @@ fn run_for_it(world: &mut World, ruler: SimId) {
 }
 
 pub(crate) fn into_exile(world: &mut World, ruler: SimId) {
-    world.stats.guards.fled += 1;
+    // A civil war can send a ruler into exile even without guards.
+    if on(world) {
+        world.stats.guards.fled += 1;
+    }
     crate::civil::exiled(world, ruler);
     world.exiles.push((ruler, world.tribe.id));
 }
@@ -533,9 +556,12 @@ pub(crate) fn line(world: &World) -> String {
         }
     }
     format!(
-        "Rulers: {} reigns ended, {:.0}% by murder, {:.0}% in a fight for the seat, {:.0}% killed otherwise, {:.0}% by a natural death and {:.0}% alive. By rule (murdered, mean reign): {}. {} of {} attempts on rulers were stopped; {} who killed one were tracked down, {} people were sentenced and forfeited {:.0} food's worth. {} abdicated, {} went into exile, {} gave way without a fight and {} heirs were passed over",
+        "Rulers: {} reigns ended, {:.0}% by murder, {:.0}% killed going for someone, {:.0}% in gang fights, {:.0}% in other open clashes, {:.0}% in a fight for the seat, {:.0}% killed otherwise, {:.0}% by a natural death and {:.0}% alive. By rule (murdered, mean reign): {}. {} of {} attempts on rulers were stopped; {} who killed one were tracked down, {} people were sentenced and forfeited {:.0} food's worth. {} abdicated, {} went into exile, {} gave way without a fight and {} heirs were passed over",
         all.iter().sum::<u32>(),
         share(&all, End::Murdered),
+        share(&all, End::Attacking),
+        share(&all, End::Gangs),
+        share(&all, End::Clash),
         share(&all, End::Fight),
         share(&all, End::Killed),
         share(&all, End::Died),
@@ -617,6 +643,37 @@ mod tests {
             violence::resent(&mut w, x, m[0], 0.9, Cause::Beaten);
         }
         assert!(ward(&w, m[0], &[]).kept_off < 0.6 * poor.kept_off, "nor can those be trusted who hate them");
+    }
+
+    #[test]
+    fn a_ruler_can_keep_guards_and_forfeit_food_from_a_spouses_store() {
+        let (mut w, m) = world(1);
+        (w.cfg.household_stores, w.cfg.recourse) = (true, false);
+        guarded(&mut w, &m, 4);
+        let (ruler, husband) = (m[0], m[10]);
+        w.sim_mut(ruler).sex = crate::sim::Sex::Female;
+        w.sim_mut(husband).sex = crate::sim::Sex::Male;
+        let rich = ward(&w, ruler, &[husband]);
+        crate::marriage::marry(&mut w, husband, ruler);
+        assert_eq!(w.sim(ruler).store, 0.0);
+        assert_eq!(ward(&w, ruler, &[husband]), rich);
+        assert!(rich.tasted > 0.0);
+        (w.sim_mut(husband).grain, w.sim_mut(husband).coin) = (8.0, 12.0);
+        forfeit(&mut w, ruler, m[11], m[12]);
+        assert_eq!((w.stats.guards.forfeited, w.sim(husband).store), (20.0, 20.0));
+        assert_eq!((w.sim(husband).grain, w.sim(husband).coin), (8.0, 12.0));
+    }
+
+    #[test]
+    fn a_bound_convict_forfeits_only_their_own_goods() {
+        let (mut w, m) = world(1);
+        (w.cfg.household_stores, w.cfg.recourse) = (true, false);
+        let (holder, slave, judge, victim) = (m[10], m[11], m[12], m[13]);
+        w.sim_mut(holder).store = 40.0;
+        w.sim_mut(slave).store = 4.0;
+        w.sim_mut(slave).bond = Some(crate::bondage::Bond { holder, kind: crate::bondage::Kind::Slave, since: w.month, owed: 0.0 });
+        forfeit(&mut w, slave, judge, victim);
+        assert_eq!((w.stats.guards.forfeited, w.sim(slave).store, w.sim(holder).store), (2.0, 2.0, 40.0));
     }
 
     #[test]
@@ -702,6 +759,38 @@ mod tests {
         assert_eq!(w.tribe.chief, Some(m[0]), "there is nobody to leave it to");
         let (w, m) = after(35, true);
         assert_eq!(w.tribe.chief, Some(m[0]));
+    }
+
+    #[test]
+    fn only_a_ruler_somebody_set_out_to_kill_was_murdered() {
+        let ended_as = |w: &World| {
+            let ends = w.stats.guards.ends[Regime::Chiefs as usize];
+            assert_eq!(ends.iter().sum::<u32>(), 1);
+            [End::Murdered, End::Attacking, End::Clash].into_iter().find(|&e| ends[e as usize] == 1)
+        };
+        // The chief goes for someone, or someone for the chief, until the chief is dead.
+        let brawl = |attacking: bool| {
+            (0..400).find_map(|seed| {
+                let (mut w, m) = world(seed);
+                w.rng = SeedableRng::seed_from_u64(seed);
+                let (a, b) = if attacking { (m[0], m[1]) } else { (m[1], m[0]) };
+                w.sim_mut(a).traits.set(Trait::Strength, if attacking { 0.0 } else { 100.0 });
+                violence::resent(&mut w, a, b, 1.0, Cause::Killed(m[2]));
+                let grudge = w.sim(a).grudges[0];
+                violence::attack(&mut w, a, b, grudge, &m, &m, true);
+                (!w.sim(m[0]).alive).then(|| {
+                    ended(&mut w, m[0], 12);
+                    ended_as(&w)
+                })
+            })
+        };
+        assert_eq!(brawl(true), Some(Some(End::Attacking)), "they had it coming to them");
+        assert_eq!(brawl(false), Some(Some(End::Murdered)));
+        let (mut w, m) = world(1);
+        w.kill_by(m[0], DeathCause::Murder, None, None);
+        ended(&mut w, m[0], 12);
+        assert_eq!(ended_as(&w), Some(End::Murdered), "in secret");
+        assert!(line(&w).contains("100% by murder, 0% killed going for someone"), "{}", line(&w));
     }
 
     #[test]

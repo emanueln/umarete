@@ -15,6 +15,7 @@ use crate::crews;
 use crate::crime;
 use crate::culture;
 use crate::genes::Trait;
+use crate::guards;
 use crate::politics;
 use crate::sim::{DeathCause, SimId};
 use crate::social;
@@ -277,6 +278,7 @@ fn losses(world: &mut World, losers: &[SimId], winner: SimId) {
     for &x in losers {
         if world.rng.gen_bool(ALLY_DEATH) {
             world.stats.crackdowns.fallen += 1;
+            guards::fell(world, x, guards::End::Gangs);
             world.kill_by(x, DeathCause::Violence, Some(winner), Some("when people rose against a gang".into()));
         }
     }
@@ -286,6 +288,7 @@ fn losses(world: &mut World, losers: &[SimId], winner: SimId) {
 /// ambition takes the seat of a chief who tried.
 fn hold(world: &mut World, c: usize, caller: SimId, by_chief: bool) {
     let boss = world.crews[c].leader;
+    let was_chief = world.tribe.chief == Some(caller);
     violence::resent(world, boss, caller, BITTER, Cause::Beaten);
     if by_chief && world.sim(boss).t(Trait::Ambition) > 50.0 && politics::seat_winner(world, boss) {
         world.stats.crackdowns.seized += 1;
@@ -294,6 +297,9 @@ fn hold(world: &mut World, c: usize, caller: SimId, by_chief: bool) {
     }
     if world.rng.gen_bool(CALLER_DEATH) {
         world.stats.crackdowns.fallen += 1;
+        if was_chief && world.sim(caller).alive {
+            world.stats.guards.in_fights.insert(caller, guards::End::Gangs);
+        }
         world.kill_by(caller, DeathCause::Violence, Some(boss), Some("after moving against a gang".into()));
     } else {
         world.sim_mut(caller).beaten_until = world.month + 1 + crime::BEATEN_MONTHS;
@@ -379,6 +385,23 @@ mod tests {
             t.won += w.stats.crackdowns.won;
         }
         t
+    }
+
+    #[test]
+    fn a_chief_who_dies_moving_against_a_gang_was_not_murdered() {
+        let died = (0..200).any(|seed| {
+            let (mut w, m, c) = gang(20, seed, 0.5);
+            w.tribe.chief = Some(m[6]);
+            hold(&mut w, c, m[6], true);
+            if w.sim(m[6]).alive {
+                return false;
+            }
+            guards::ended(&mut w, m[6], 12);
+            let ends = w.stats.guards.ends[w.tribe.state.regime as usize];
+            assert_eq!((ends[guards::End::Gangs as usize], ends[guards::End::Murdered as usize]), (1, 0));
+            true
+        });
+        assert!(died);
     }
 
     #[test]

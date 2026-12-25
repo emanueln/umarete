@@ -944,6 +944,7 @@ fn break_open(world: &mut World, k: usize, there: &[SimId]) -> bool {
     if !inside.is_empty() && world.speculation_rng.gen_bool(DIES) {
         let (fallen, by) = if won { (inside[maths::pick(&mut world.speculation_rng, inside.len())], first) } else { (crowd[maths::pick(&mut world.speculation_rng, crowd.len())], inside[0]) };
         if fallen != by {
+            crate::guards::fell(world, fallen, crate::guards::End::Clash);
             world.kill_by(fallen, DeathCause::Violence, Some(by), Some("over grain".into()));
             world.stats.speculation.dead += 1;
             dead = Some(fallen);
@@ -1020,6 +1021,7 @@ mod tests {
             profit: 0.0,
             strike_until: 0,
             loans: Vec::new(),
+            ring: false,
         });
         (g, master, cell)
     }

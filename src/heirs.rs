@@ -124,7 +124,11 @@ pub fn liking(world: &World, v: &Sim, c: &Sim) -> f32 {
     liking += nobility::deference(world, v, c) * crate::gentry::by_right(world);
     liking += letters::old_blood(world, c);
     liking += reputation::regard(world, c.id);
-    let wants = |s: &Sim| culture::preference(s, world.tribe.standing.get(&s.id).copied());
+    let wants = |s: &Sim| {
+        let mut pref = culture::preference(s, world.tribe.standing.get(&s.id).copied());
+        crate::unfree::hereditary(world, s, &mut pref);
+        pref
+    };
     liking -= culture::GAP_GRIEVANCE * culture::gap(wants(v), wants(c));
     liking -= v.grudges.iter().filter(|g| g.against == c.id).map(|g| g.weight).fold(0.0, f32::max);
     liking

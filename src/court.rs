@@ -75,6 +75,10 @@ pub struct Tally {
     pub framed: u32,
     pub fled: u32,
     pub let_off: u32,
+    /// Chief granary skims counted separately from court thieves so outcomes match `found_out`.
+    pub chief_times: u32,
+    pub chief_taken: f32,
+    pub chief_found: u32,
 }
 
 pub fn on(world: &World) -> bool {
@@ -115,6 +119,10 @@ fn skim_granaries(world: &mut World) {
         if !s.alive || s.tribe != world.tribe.id {
             continue;
         }
+        // A chief with the key puts by once, along with the seat's coin.
+        if crate::privy::on(world) && world.tribe.chief == Some(id) {
+            continue;
+        }
         let chance = RATE * crime::greed(s) / crime::GREED * (1.0 - crime::seen_chance(world));
         if chance > 0.0 && world.household_rng.gen_bool(chance.min(1.0) as f64) {
             let taken = crate::granary::steal(world, id, 1.0);
@@ -143,21 +151,31 @@ pub fn month(world: &mut World) {
             continue;
         }
         let taken = crime::pay(world, chief, id, (SHARE * has).min(MOST));
-        let month = world.month;
-        let fresh = world.skimmed.get(&id).is_none_or(|s| s.chief != chief);
-        world.stats.court.thieves += fresh as u32;
-        if fresh {
-            world.skimmed.insert(id, Skim { chief, total: 0.0, since: month });
-        }
-        world.skimmed.get_mut(&id).expect("just put there").total += taken;
-        world.stats.court.times += 1;
-        world.stats.court.taken += taken;
+        record(world, id, chief, taken);
     }
     let thieves: Vec<(SimId, Skim)> = world.skimmed.iter().filter(|(id, s)| s.chief == chief && world.tribe.members.contains(id)).map(|(&id, &s)| (id, s)).collect();
     for (id, skim) in thieves {
         if world.sim(id).alive && world.sim(chief).alive && world.vice_rng.gen_bool(shows(world, &court, id, chief, skim.total) as f64) {
             found_out(world, &court, id, chief, skim);
         }
+    }
+}
+
+/// What has gone missing under this chief, even at the chief's own hand.
+pub(crate) fn record(world: &mut World, id: SimId, chief: SimId, taken: f32) {
+    let month = world.month;
+    let fresh = world.skimmed.get(&id).is_none_or(|s| s.chief != chief);
+    if fresh {
+        world.skimmed.insert(id, Skim { chief, total: 0.0, since: month });
+    }
+    world.skimmed.get_mut(&id).expect("just put there").total += taken;
+    if id == chief {
+        world.stats.court.chief_times += 1;
+        world.stats.court.chief_taken += taken;
+    } else {
+        world.stats.court.thieves += fresh as u32;
+        world.stats.court.times += 1;
+        world.stats.court.taken += taken;
     }
 }
 
@@ -180,11 +198,19 @@ fn shows(world: &World, court: &[SimId], thief: SimId, chief: SimId, total: f32)
 /// The chief misses it, and wants to know who it was.
 fn found_out(world: &mut World, court: &[SimId], thief: SimId, chief: SimId, skim: Skim) {
     let (tribe, sum) = (world.tribe.id, skim.total);
-    world.stats.court.found_out += 1;
     let rank = if sum >= NOTABLE { 2 } else { 1 };
     let years = (world.month - skim.since) / 12;
     let long = if years >= 2 { format!(" over {years} years") } else { String::new() };
     let (t, c) = (person(thief), person(chief));
+    // Nobody brings the ruler before their own court.
+    if thief == chief {
+        world.skimmed.remove(&thief);
+        world.stats.court.chief_found += 1;
+        crate::privy::mind(world, chief, sum, world.tribe.members.clone());
+        world.chronicle(ChronicleKind::Leadership, rank, tribe, format!("It came out that {c} had put by {sum:.0} months of food from the common granary for their own house{long}"));
+        return;
+    }
+    world.stats.court.found_out += 1;
     let others: Vec<SimId> = court.iter().copied().filter(|&x| x != thief && world.sim(x).alive).collect();
     if !others.is_empty() && world.vice_rng.gen_bool(FRAMED as f64) {
         let blamed = others[crate::maths::pick(&mut world.vice_rng, others.len())];

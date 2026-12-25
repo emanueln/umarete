@@ -2066,9 +2066,12 @@ forebears: every sim carries the average of their parents' ancestry. The two com
 apart when people change tribes as refugees, spouses, captives or the conquered.
 A line can die out while its people live on inside others.
 
-The report shows both for each founding tribe. A batch of runs also shows, for
-each custom and trait, whether tribes that started higher than their rivals in the
-same world ended up with a larger share.
+The report shows both for each founding tribe, and adds a `From the sea` row
+whenever peoples or priests from beyond the sea leave a line (tribes whose root
+lies beyond the initial founders, excluding outcast bands) or descendants
+(`1 - sum(ancestry)`). A batch of runs also shows, for each custom and trait,
+whether tribes that started higher than their rivals in the same world ended up
+with a larger share.
 
 ## Lineage
 
@@ -4000,6 +4003,17 @@ finds the wages of their retainers. At rites and calendar feasts even a
 client can give from their own hearth, leaving a month's food and the
 wages owed by the house. What people eat there counts in `ate_feasts`.
 
+Where `household_stores` is paired with `guards` or `recourse` (either one alone or both), a ruler
+can keep watch and have food tasted out of what is at home, whoever keeps it. Whoever hires
+against the ruler or forfeits goods for the killing answers with the same store, except that bound
+convicts answer only with their own goods (not their holder's), and a payer cannot hire a boss or
+hitman from the same hearth against a guarded ruler. So does a keeper who buys leave, sends a gift
+or pays a fine, and a ruler who gives it back on appeal. Grain and coin stay personal. A patron at
+the same hearth takes no share, and shutting a spouse's house records no zero seizure. A ruler's
+means exclude the common camp granary they hold the key to. In the test, moving 40 months of food
+to a ruler's husband leaves the watch and the tasting unchanged. A forfeit takes 20 months from that
+store and none of his grain or coin.
+
 A house takes on specialists and keeps them out of what it has beyond a month's food for its own.
 All who follow one head in a camp share a single priest, smith or scribe, and those who follow the chief share five, with a second
 priest or scribe only where a rich chief has work for them. A house that
@@ -5131,7 +5145,11 @@ loads that go along the coast, fewer in convoy. They keep the cargo and carry ca
 **Raiders.** Realms in turmoil send fleets of 1 to 3 ships with 11 fighters each: one in 150 years from a quiet realm, one in 12 from one in ruins.
 They look for riches within reach and little to guard them. A chief fights, pays them to go (up to 30% of the camp's stores, capped at 2.5 months of food's worth per fighter, with coin at its local worth and silver or copper by weight handed over first and bulky food capped at 22 months per ship — so 2 ships and 22 raiders at a wealthy camp that once paid 825 months of food now take at most 55 months' worth, and at most 44 months in food; luxuries in `world.treasures.chests` are out of scope; word of it gets around), or gives them
 a beach and has them fight for the island. A fleet with nowhere to go back to brings families, and settles if it wins, with its tongue, faith and ways, and seed corn.
-With `--apocalyptic` foreign realms flare into war more often (once in 20 years instead of 45), calm more slowly (0.99 a month instead of 0.982), and take sharper turmoil spikes from dim months (0.14 instead of 0.08), eruptions and tsunamis (0.5 instead of 0.3) and new droughts in `skies.droughts` (0.25). Fleets roll 3 to 8 ships (instead of 2 to 5) before the coastal cap, come 5 times as often (instead of 2.5), carry a 0.45 to 0.95 share of homeless settlers (instead of 0.2 to 0.8), and soften the coastal cap to one ship for every 35 people on the coast (and one more) instead of 70. After an eruption, a great wave, sunless years, a new drought, or when turmoil abroad peaks at 0.85 or more, 3 to 6 of them come within five years: a **wave**, at least 8 years apart (instead of 15). Normal worlds remain byte-identical with zero extra draws. Note that while the cap still stops a single fleet from ending the world at a stroke, sustained apocalyptic waves can largely displace native peoples.
+With `--apocalyptic` foreign realms flare into war more often (once in 20 years instead of 45), calm more slowly (0.99 a month instead of 0.982), and take sharper turmoil spikes from dim months (0.14 instead of 0.08), eruptions and tsunamis (0.5 instead of 0.3) and new droughts in `skies.droughts` (0.25). Fleets roll 3 to 8 ships (instead of 2 to 5) before the coastal cap, come 5 times as often (instead of 2.5), carry a 0.45 to 0.95 share of homeless settlers (instead of 0.2 to 0.8), and soften the coastal cap to one ship for every 35 people on the coast (and one more) instead of 70. After an eruption, a great wave, sunless years, a new drought, or when turmoil abroad peaks at 0.85 or more, 3 to 6 of them come within five years: a **wave**, at least 8 years apart (instead of 15). Even in a usual world a rare Sea Peoples **wave** may strike (MTTH 800 years, once the island is known and at least 8 years after any prior wave): it raises turmoil abroad to at least 0.75, schedules 3 to 6 fleets of 2 to 5 ships (one per 45 coastal people, plus one, with the 0.45 to 0.95 homeless-settler share) over 4 to 60 months, and chronicles word of the migration reaching the coast. Apocalyptic worlds remain unaffected by that roll. Note that while the cap still stops a single fleet from ending the world at a stroke, sustained apocalyptic waves can largely displace native peoples.
+
+Each foreign realm also draws a working lactase allele frequency in `0..FOUNDING_LACTASE` on `World::lactase_rng` at dawn; overseas raiders (`offmap::come_ashore`) and foreign priests (`missions::come_ashore`) draw their alleles from that frequency on `lactase_rng`, while their children born ashore inherit them through `World::add_sim`. Returning exiles (`Voyagers`) carry forward the lactase frequency of the party that sailed away.
+
+On two small 400-year usual worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`), neither rolled a rare wave (`sea_waves = 0`), as expected at an 800-year MTTH. Seed 1 (pop 3,972, 2 settled peoples of 36, 15 foreign priests) ended with `overseas_line = 0.000`, `overseas_ancestry = 0.029` (`From the sea` printed `line 0%  ancestry 3%`, alongside 57% and 40% for the founders); seed 2 (pop 1,078, 0 settled raiders, 10 foreign priests) ended with `overseas_line = 0.000`, `overseas_ancestry = 0.001` (printed `line 0%  ancestry 0%`).
 
 Measured on two small `--apocalyptic` worlds (250 years, `--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`, clean `c082d9f` vs updated):
 
@@ -5162,9 +5180,9 @@ and 453 against 260, 156 and 492, but the first came in years 179, 222 and 115 i
 three worlds iron came before bronze. Tin was cut off for 107 to 234 months. These three worlds also ended smaller, with 755, 1,926 and 1,286 people against
 1,581, 2,065 and 3,007; the runs part early, and three seeds don't tell why.
 
-The report has a line `Beyond the sea:`, the CSV nine columns (`foreign_ships`, `overseas_tin`, `overseas_voyages`, `sea_raiders`, `corsair_prizes`, `sea_settlers`,
-`sailed_away`, `came_back`, `turmoil_abroad`), and the live view a panel with the realms and foreign ships off the coast. `--no-offmap` turns it off and
-puts the tin back, leaving fingerprints, reports and CSV as they were. It needs terrain and camps. Rolls are on `World::offmap_rng`.
+The report has a line `Beyond the sea:`, the CSV twelve columns (`foreign_ships`, `overseas_tin`, `overseas_voyages`, `sea_raiders`, `corsair_prizes`, `sea_settlers`,
+`sailed_away`, `came_back`, `turmoil_abroad`, `sea_waves`, `overseas_line`, `overseas_ancestry`), and the live view a panel with the realms and foreign ships off the coast. `--no-offmap` turns it off and
+puts the tin back, leaving fingerprints, reports and CSV as they were. It needs terrain and camps. Rolls are on `World::offmap_rng` (with overseas lactase alleles on `World::lactase_rng`).
 
 ### Priests from over the sea
 
@@ -5521,6 +5539,8 @@ Three small worlds of 400 years (`--grid 6 --across 32 --capacity 75 --tribes 2 
 | Heirs passed over | 0 | 0 | 0 |
 
 In seed 8 guards made no difference to how many were murdered, and far fewer people lived there (434 at the end rather than 1,516). Attempts in secret are few, 11 in the small worlds. No heir was passed over in any of the five, even at the lower threshold: it takes a king with a disgraced elder child and a grown younger one of good name, and that didn't come up.
+
+**Not every violent end is a murder.** A ruler counts as murdered only if somebody set out to have them dead: in secret, or by going for them. One who dies going for someone else (or beside whoever does), in a fight with or between gangs or over the road, or in another open clash (between nobles and commoners, in a riot, standing by the one attacked, holding a captive) is counted as that instead. The death itself, and how the chronicle tells of it, are the same. In two of the small worlds above, stopped early (`--seed 3 --years 275`, `--seed 21 --years 288`, `--tech-pace 2`), murder falls from 5% to 4% of 98 reigns and from 6% to 3% of 88. The tables above were counted the old way.
 
 `--no-guards` turns this off. Rolls are on `World::guards_rng`. The report has a line `Rulers:`.
 
@@ -6407,16 +6427,32 @@ and the live view shows what each people has and what its land and each parcel i
 
 ### Slavers
 
-In a market town with coins, where custom favours slavery (0.45 or more) and few hold
+In a market town with coins, where custom favours slavery (0.45 or more, 0.30 with `unfree`) and few hold
 that all are equal, those who own people or are grasping enough may found a **slavers'
-guild** (`slavers.rs`), with 1 coin or more. They buy people from owners in need, from
+guild** (`slavers.rs`), with 1 coin or more (0.5 with `unfree`). They buy people from owners in need, from
 gangs and from bandits, at 0.7 of the usual price, and hunt for others in tribes within 6
-steps that are no friends of theirs, with up to 3 hired hands: 2 at most are caught at
-a time, and one of the hunters who are seen may be killed. They sell up to 6 people at
+steps that are no friends of theirs, with up to 3 hired hands (6 with `unfree`): 2 at most are caught at
+a time (5 with `unfree`), and one of the hunters who are seen may be killed. They sell up to 6 people (14 with `unfree`) at
 1.2 times the usual price, or 1.4 to an innkeeper who sells company, and share out 30% of it. The
 people they have to sell are the master's slaves like any other, and may run or rise.
-A guild is broken up when customs turn (below 0.35). `--no-slavers` turns it off; the
-report has a `Slavers:` line and `--csv` adds `slaver_guilds`.
+A guild is broken up when customs turn (below 0.35, or 0.22 with `unfree`). Under `unfree`, peoples
+with anti-hereditary customs (below 0.15) or a faith teaching free-born children (`<= 0.10`) also
+refuse slavers.
+
+With `unfree` on, smaller **proto-slaving rings** can also form before coinage or a formal market,
+anchored in a criminal gang (gang members may join slaver rings and guilds), a tavern or gaming house
+and its regulars, or a village or market circle with wealth of 2 or more (`10%` monthly chance). A ring
+holds up to 5 members and 4 captives, hunts within 4 steps with at least 2 people (using unpaid gang
+mates or paying hands in food if needed), buys and sells in food as well as coin, and stays outside
+formal guild politics until it reaches 3 members, coinage, a market and the capital to grow into a full
+slavers' guild. Under `unfree`, smaller bandit and gang parties (1 hand besides the leader) also snatch
+poor adults to sell (never for ransom), bandits prefer selling (`60%`), sale reach widens from 6 to 8
+steps, ordinary buyers enter from slaving custom `0.28`, and uncoined taverns can buy captives where
+custom permits. In two 300-year small worlds before coinage (`--tech-pace 2`), seed 1 formed 90
+proto-rings (max 7 live, 24 outlawed; 139 bought, 229 caught in 317 hunts, 217 sold for 6,009 food;
+ended at 1,179 people, 14.4% slaves) and seed 2 formed 57 proto-rings (max 6 live, 12 outlawed;
+10 bought, 167 caught in 219 hunts, 66 sold for 3,559 food; ended at 976 people, 3.2% slaves).
+`--no-slavers` turns it off; the report has a `Slavers:` line and `--csv` adds `slaver_guilds`.
 
 ### All guilds
 
@@ -7370,7 +7406,14 @@ Five systems that make the count above look more like that of an early state. Ea
 
 **Lifetimes** (`lifetimes`, `--no-lifetimes`). Counted over the second half of 110 years, babies died at 2–4% in their first year, and those from 15 to 45 at 4–6% *a year*, most of them by violence; women who reached 45 had had nine to eleven children, so three of every five people were children. Now porridge weans a child less early (`PORRIDGE` .2), fewer months bring one (`TAKES` .75), and women have their last by 44. Small children die of what small children die of (`CRADLE`, on a stream of its own), a third as often where a people has plenty of room as where it is crowded (`ROOMY`, `CROWDED`). With as many deaths everywhere early farmers had grown half as fast. A blow, a lost battle or a month alone in the wild kills about a third as often as before (`MORTAL`), and the danger of old age doubles more slowly.
 
-**The unfree** (`unfree`, `--no-unfree`). The married can be held for a debt too, but not a mother with a baby or whoever is left with the household. What a debtor's work takes off the debt is what is left after their keep (`COUNTS` .4), and the debt grows. Where custom leans to slavery, whoever still owes after four years is owned for good. Peoples with fields and mines to work bring home more captives, up to 9 from a raid in the Iron Age. The bound run half as readily (`RUNS`) and rise a fifth as often (`RISES`): risings had cost more slaves their lives than anything else.
+**The unfree** (`unfree`, `--no-unfree`). The married can be held for a debt too, but not a mother with a baby or whoever is left with the household. What a debtor's work takes off the debt is what is left after their keep (`COUNTS` .28), and the debt grows at 2% a month. Where custom leans to slavery (`slaving >= 0.35`), whoever still owes a debt or penal fine after 30 months (`FOR_GOOD`) is owned for good (only debt conversions increment `owned_for_debt`). Peoples from the Copper Age on with `slaving >= 0.35` bring home more captives (`MOST` `[10, 16, 24]` for Copper/Bronze/Iron, up to age 42 and half women in raids, and up to a third of beaten defenders clamped to `3..=10` in fights for land); at `slaving >= 0.45` they stop sparing co-religionists in war; at `slaving >= 0.55` starving self-sales go straight into slavery (otherwise a debt of 4.0). `unfree` also raises the household buyer cap before greatness (`MOST_HELD_UNFREE` 14), slows manumission (`0.008`, or `0.015` for devout brethren), lets slaveholders (`+0.35`) and ranked nobles/landowners (`+0.15`) push hereditary bondage up while the bound (`-0.25`) and generous egalitarians (`-0.20`) oppose it, and scales up slaver guilds (`LAWFUL` 0.30, `OUTLAWED` 0.22, `FOUND` 0.08, `STOCK` 14, `HUNT` 0.14, `HIRED` 6, `CAUGHT` 5, `SELLS` 0.55). The bound run half as readily (`RUNS` .5) and rise less than half as often (`RISES` .45).
+
+Measured on two small 400-year worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2`):
+
+| Seed | End pop (tribes) | End slaves (%) | Peak slaves (%) | `hereditary` / `slaving` | War / debt-owned / born bound | Slaver guilds (hunts, caught, sold) | Revolts (won / freed tribes) | Most owned |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 4,278 (12) | 971 (22.7%) | 1,136 (28.0%) | 0.840 / 0.67 | 2,903 / 369 / 6,158 | 105 (853, 1,726, 1,135) | 54 (14 / 8) | 159 |
+| 2 | 2,321 (4) | 129 (5.6%) | 132 (8.7%) | 0.242 / 0.60 | 137 / 551 / 82 | 0 (0, 0, 0) | 12 (3 / 1) | 48 |
 
 **Tenants** (`tenants`, `--no-tenants`). Whoever has to sell land in a bad year can sell to a lord and stay on it, for a third of each harvest. Lords let land their household needn't plough to people without any, and leave the plough alone themselves as rents come in. Rents and tenancies are inherited. "Lords" are chiefs, nobles and heads of rich houses.
 
@@ -7412,7 +7455,27 @@ Eleven and fourteen nobles had dues then, from 104 and 86 families. In the count
 
 ### The seat's wealth and the ruler's
 
-A house was rich while one of its own ruled and had nothing the year after, since all a ruler had went with the seat. `privy` (`--no-privy`, needs `hierarchy`) tells the two apart. Nothing is drawn for it.
+A house was rich while one of its own ruled and had nothing the year after, since all a ruler had went with the seat. `privy` (`--no-privy`, needs `hierarchy`) tells the two apart.
+
+Where hearths keep their own food, a new chief takes the key to the common granary where they live.
+Only coin waits in an empty seat. The food stays in camp, and the count of what passed counts a
+granary heap only when it actually belonged to the old ruler's seat (or wasn't already held by the
+new chief at the same camp). If a new chief lives in a different camp from the deposed ruler, the
+ex-chief keeps the old camp's granary key (and can skim it again like any other keeper). For
+conquest, the count takes the fallen seat's share before the heaps are put together. The family
+keeps its hearth. There is room in the bins for only a month or two. The chief puts by the same
+share as below from what is left after meals, in place of a keeper's taking. Where there is theft
+at court, the missing food is counted apart from ordinary court thieves and can come to light in
+the accounts (drawing on `vice_rng`). People mind it again when they learn how much went missing.
+Nobody tries a chief in their own court.
+
+In one small world (seed 1, 6×6, 32 km across, capacity 75, two farming tribes, tech pace 4,
+120 years), 3,308 food went with the key in 33 changes of ruler. Rulers put by 2,733 food
+and bought beasts with 402 food on them. Before the key counted, 16 changes carried no food
+and rulers put none by. No coin passed either way. The two histories part early, and the same
+heap can pass more than once.
+
+Where whole followings eat from one store, the ruler has more to leave behind.
 
 - **The seat's.** The food in a ruler's store, and the coin that came to them since they sat down, stay behind when a reign ends. A ruler who lives keeps as much food as goes to those who still follow them. It waits for the next ruler, spoiling like anybody's, for a year at most (`WAITS`). Then people share it out, as they do at once if they give up having a ruler or move in with others. Conquerors take it. For as long as it waits it counts as food the people have put by, so a chiefdom with just enough doesn't fall apart over a succession. It goes to the seat before a dead ruler's creditors are paid (`life::handle_deaths`): they have only what was the ruler's own to go by.
 - **Their own.** Their granary, their herds and the coin they came with are theirs, and go to their kin. Of what the seat has beyond six months of food for its people, rulers put 2% by each month (`PUTS_BY`), more or less by how generous and loyal they are: half for themselves, half for whoever has least of their house, as grain, coin and beasts bought off others. Everybody else holds it against them, the hungry most (`SOURS`), and the more the more it comes to for each grown person: a tenth of a month's food is half as bad as it gets (`MINDED`). What rulers give themselves doesn't count as others providing for them.
@@ -7492,6 +7555,55 @@ Tried without gain: link-time optimisation across all crates, `panic = "abort"`,
 most used fields of `Sim` next to each other, and huge memory pages (2–4%). Months are not
 split over threads, because tribes take their turns one after the other and draw from the
 same streams; `--runs` is what uses more cores.
+
+### Adventuring bachelors
+
+Polygyny, royal harems, and slave concubinage concentrate wives among high-standing men. Locked-out
+unmarried men already join warbands and raid more eagerly; `adventurers` (`--no-adventurers`) lets
+them strike out on their own rather than only raiding and returning home:
+
+- **Royal harems.** Sitting kings in polygynous kingdoms (`statecraft::Regime::Kingship`,
+  `polygyny >= 0.25`) may take `ROYAL_EXTRA_WIVES` (2) more free wives beyond ordinary standing.
+- **Island expeditions.** Between tribes' months (after `warlord_stage`), a landed tribe with at
+  least 14 adults, no civil war or active siege, a 4-year cooldown (`COOLDOWN`), and at least 4
+  unmarried, childless, free adult men (not chief, priest, or scribe) may rally behind its
+  strongest ambitious bachelor (`ambition >= 55`). Warband captains and sworn comrades lead and join
+  more readily (`band_bonus`, comrade join rate 0.85), though any tribe can launch one even without
+  warbands. Launch probability scales with ambition, the local `marriage_squeeze` (free bachelor
+  shortage, polygyny/concubinage concentration, and share of single free men), bachelor pool size,
+  ferocity, and levy season. Hosts of 4–18 men (leaving at least 8 adults behind) pick among
+  reachable neighbours (including ridden-to and rowed-to targets when mounted or boating): conquering
+  a seat outright (`odds >= 0.90`), carving off a border parcel (`odds >= 0.85` against
+  `intertribal::local_defence`), or settling open ground via `open_land_near`. Victors found a new
+  chiefdom taking a daughter language and inheriting customs, sharing policy, pantheon, calendar, and
+  era; conquests call `intertribal::absorb` (taking the fallen seat's land, granaries, survivors,
+  and captive wives). Beaten survivors scatter into an outcast band 55% of the time (when `outcasts`
+  is on), camped off the enemy's main camp.
+- **Over the sea.** On the coast, poor marriage prospects feed `offmap::itch` as `Why::Fortune`
+  for unmarried, childless free men at least 2 years past adulthood, weighted by `marriage_squeeze`,
+  years waited, low standing, and landlessness. Descendants of fortune-seekers treat the departure
+  as bitter, making them likelier to return as raiders.
+
+The feature's own launch, joining, defender-turnout, and scatter rolls draw from
+`World::adventurers_rng`, while shared war code keeps `world.rng` and `bondage_rng`. With
+`--no-adventurers`, it makes zero draws, adds zero royal extra wives, gives zero `Why::Fortune`
+weight, and keeps fingerprint, report, and CSV byte-identical. The report adds an `Adventurers:`
+line and the CSV adds `adventurer_bands`, `adventurer_realms`, `adventurer_conquests`, and
+`bachelors_sailed` (counting Fortune-motivated heads across all departing parties).
+
+Three small 250-year worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2
+--tech-pace 4`), `--no-adventurers` → default on:
+
+| Seed | Pop | Tribes | Conquests (all) | Expeditions | Settled / Parcel / Conquered | Failed (scattered) | Sailed for fortune | Unmarried men (end) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 3,471 → 3,273 | 12 → 13 | 1 → 5 | 7 | 0 / 0 / 4 | 3 (2) | 0 | 13.5% → 19.4% |
+| 2 | 630 → 765 | 5 → 3 | 1 → 1 | 1 | 1 / 0 / 0 | 0 (0) | 0 | 19.6% → 10.6% |
+| 3 | 1,192 → 1,057 | 3 → 2 | 2 → 4 | 3 | 0 / 0 / 3 | 0 (0) | 0 | 6.9% → 12.1% |
+
+Across these three short runs, 11 expeditions launched (7 seat conquests, 1 open-land settlement,
+3 failures with 2 scattered into outcasts) without fragmenting the map; no party left specifically
+for fortune in these 250-year small worlds (other motives drove 4–12 overseas parties per run),
+though the `Why::Fortune` path is verified by unit test.
 
 ## Ideas not built yet
 
