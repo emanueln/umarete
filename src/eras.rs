@@ -19,7 +19,8 @@
 //! Who thinks of a thing is luck, and a people may have bad luck for a very long time. But
 //! what they try and fail at isn't lost on those who come after. A people that has lived in
 //! an age for longer than most do has more to go by with every year, until somebody
-//! gets there.
+//! gets there. Once a people reaches the Iron Age, where there is no later age to wait for,
+//! anything missed from an earlier age keeps a flat catch-up bonus instead of resetting.
 //!
 //! Neighbours still teach each other, but only a people with a quarter of the age before
 //! can make anything of it. Someone who moves takes along what they know.
@@ -70,6 +71,9 @@ const STANDARD: f64 = 300.0;
 /// long as usual, and at most.
 const LATE: f64 = 3.0;
 const LATEST: f64 = 5.0;
+/// Flat catch-up bonus in the Iron Age for crafts missed one age back, or two or more.
+const BEHIND_ONE: f64 = 3.0;
+const BEHIND_TWO: f64 = 5.0;
 
 impl Era {
     pub const ALL: [Era; ERAS] = [Era::Stone, Era::Neolithic, Era::Copper, Era::Bronze, Era::Iron];
@@ -286,10 +290,21 @@ fn long_tried(cfg: &Config, era: Era, months: u32) -> f64 {
     (1.0 + LATE * (months as f64 / 12.0 / usual - 1.0).max(0.0)).min(LATEST)
 }
 
+/// How much sooner a people comes to a technique: once it has reached the Iron Age,
+/// anything missed from the Bronze, Copper or earlier ages keeps a flat catch-up bonus
+/// (`BEHIND_ONE` / `BEHIND_TWO`) instead of resetting to 1.0×.
+fn catch_up(cfg: &Config, reached: Era, era: Era, months: u32) -> f64 {
+    if reached == Era::Iron && era < Era::Iron {
+        if reached as usize - era as usize >= 2 { BEHIND_TWO } else { BEHIND_ONE }
+    } else {
+        long_tried(cfg, reached, months)
+    }
+}
+
 /// How much likelier than by nature someone of the active tribe is to work a technique out.
 pub(crate) fn factor(world: &World, t: Tech) -> f64 {
     let tribe = &world.tribe;
-    let tried = || long_tried(&world.cfg, tribe.reached, world.month.saturating_sub(tribe.reached_at));
+    let tried = || catch_up(&world.cfg, tribe.reached, t.era(), world.month.saturating_sub(tribe.reached_at));
     let by_age = if world.cfg.tech_eras { tribe.gates[t.era() as usize] * pace(t) * by_size(&world.cfg) * tried() } else { 1.0 };
     by_age * world.cfg.tech_pace
 }
@@ -556,6 +571,18 @@ mod tests {
         month(&mut w);
         assert_eq!((w.tribe.reached, factor(&w, Tech::Pottery)), (Era::Copper, pace(Tech::Pottery) * by_size(&w.cfg)));
         assert_eq!(long_tried(&w.cfg, Era::Iron, u32::MAX), 1.0);
+    }
+
+    #[test]
+    fn iron_age_keeps_catch_up_on_earlier_ages() {
+        let (mut w, m) = world(Config::default());
+        w.sim_mut(m[0]).knows = Era::Stone.all() | Era::Neolithic.all() | Era::Copper.all() | Era::Bronze.all() | tech::with(&[Tech::Ironworking]);
+        month(&mut w);
+        assert_eq!(w.tribe.reached, Era::Iron);
+        let base = |t: Tech| pace(t) * by_size(&w.cfg);
+        assert!((factor(&w, Tech::BronzeArmor) - BEHIND_ONE * base(Tech::BronzeArmor)).abs() < 1e-9);
+        assert!((factor(&w, Tech::Wheel) - BEHIND_TWO * base(Tech::Wheel)).abs() < 1e-9);
+        assert!((factor(&w, Tech::Steelworking) - base(Tech::Steelworking)).abs() < 1e-9);
     }
 
     #[test]

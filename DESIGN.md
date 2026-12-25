@@ -5015,7 +5015,7 @@ Four learned crafts of the Bronze and Iron Ages (`arms.rs`):
 | | Age | Builds on | Comes to |
 | --- | --- | --- | --- |
 | Composite bow | Bronze | bow, husbandry | herders, most of all nomads and those with horses |
-| Bronze armor | Bronze | armor, bronze weapons | smiths who have cast ten blades or more |
+| Bronze armor | Bronze | armor, bronze weapons (or ironworking) | smiths who have cast ten blades or more (bronze, iron, or steel) |
 | Cavalry | Iron | horsemanship | peoples with horses and somebody who forges bits |
 | Siegecraft | Iron | masonry, wheel | masons whose people work iron |
 
@@ -5034,6 +5034,10 @@ coats of mail had been made against 197 suits of bronze; in no other more than 8
 
 The report has a line `War gear:`, `--csv` adds `composite_bows`, `bronze_armor`, `mail`, `cavalry` and `engines`, and the live view says what a people goes to war with.
 `--no-arms` turns all of it off, and so do `--no-advanced-tech` and `--no-war-prep`. Rolls are on a stream of their own (`World::arms_rng`).
+
+**Iron Age catch-up and armor lockout (#176).** Three small bugs used to leave peoples in the Iron Age stuck without bronze armor, mail or missed earlier crafts: `arms::use_for(Tech::BronzeArmor)` counted only `Artifact::BronzeWeapon`, so switching to iron or steel blades killed the trigger; `tech::can_learn` required `BronzeWeapon` even for smiths who already knew `Ironworking`; and `eras::factor` dropped the catch-up multiplier back to `1.0×` on entering the Iron Age because `Era::Iron.usual()` is `f64::INFINITY`. Now bronze, iron and steel weapons all count toward `BronzeArmor`, `can_learn` accepts `Armor` with either `BronzeWeapon` or `Ironworking` (leaving `Era::Bronze` placement and `eras::knowable` unchanged), `arms::can_work` still requires `BronzeWeapon` for `Artifact::BronzeArmor` and `Ironworking` for `Artifact::Mail` (so iron-only smiths forge mail without casting bronze plate), and `eras::catch_up` keeps flat `BEHIND_ONE` (`3.0×`) for one era behind and `BEHIND_TWO` (`5.0×`) for two or more once a people reaches the Iron Age. With `--no-tech-eras --no-arms` (seeds 1–2, 120y small worlds), fingerprint, report and CSV stayed byte-identical (`db2b4e68`, `9bc9b602`); parity is guaranteed only when both flags are off, since with `--no-arms` omitted `can_learn` and `use_for` can still change once a people knows `Armor` and `Ironworking` without `BronzeWeapon`. On two 120-year small `--start-age bronze --tech-pace 4` worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`, starting without `BronzeArmor`):
+- Seed 1 reached the Iron Age in year 47 in both runs: before, `bronze armor` was never invented (`0` plate, `0` mail) and `physic` was missed; after, Lija of the Ksanume worked out `bronze armor` in year 51 (`0` plate made, `63` coats of mail made, `4` held, with `0` bronze weapons left) and `physic` arrived in year 89 (`calendar` moved from year 54 to 94).
+- Seed 2 reached `ironworking` late (year 110) and had already found `bronze armor` in year 17 in both runs: `19` → `21` suits of bronze plate made (`13` → `14` held) and `3` → `9` coats of mail made (`3` → `6` held).
 
 ### Stone walls and sieges
 
