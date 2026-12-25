@@ -469,6 +469,10 @@ pub(crate) fn kill(world: &mut World, id: SimId, killer: SimId, known: bool, why
         world.feuds[f].dead.push(id);
     }
     world.kill_by(id, DeathCause::Violence, known.then_some(killer), None);
+    // Done in secret it is murder, and the chronicle names who did it.
+    if !known {
+        crate::epithets::slain(world, id, DeathCause::Murder, killer);
+    }
     if let Some(e) = world.chronicle.last_mut() {
         e.text = format!("{} killed {}{why}", person(killer), person(id));
     }

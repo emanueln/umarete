@@ -236,6 +236,7 @@ fn proclaim(world: &mut World, chief: SimId) {
     let harsh = world.tribe.customs[crate::culture::HARSHNESS];
     world.tribe.arts.law = Some(Law { since: world.month, by: chief, harsh });
     world.sim_mut(chief).prestige += 3.0;
+    crate::epithets::consider(world, chief, crate::epithets::Epithet::Lawgiver);
     world.stats.civic.laws += 1;
     let first = world.stats.civic.laws == 1;
     let how = match harsh {

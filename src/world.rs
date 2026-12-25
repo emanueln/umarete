@@ -119,6 +119,7 @@ const POLITIES_STREAM: u64 = 0x5eed_9011;
 const CIVIL_STREAM: u64 = 0x5eed_c1f1;
 const AMBITION_STREAM: u64 = 0x5eed_a3b1;
 const SALVAGE_STREAM: u64 = 0x5eed_5a1f;
+pub(crate) const EPITHETS_STREAM: u64 = 0x5eed_e917;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -423,6 +424,9 @@ pub struct Config {
     pub temple_politics: bool,
     /// Whether each person's ambition is drawn at random instead of inherited from their parents.
     pub random_ambition: bool,
+    /// Whether people earn nicknames by what they do, which the chronicle and the page call them
+    /// by afterwards. Only colour (see `epithets`).
+    pub epithets: bool,
     /// Whether how a seat is filled and who rules grow out of how people live: customs of
     /// succession that change, and rule turning into other rule (see `polities`). Without
     /// statecraft, customs of succession still change.
@@ -746,6 +750,7 @@ impl Config {
             polities: false,
             civil_war: false,
             random_ambition: false,
+            epithets: false,
             realms: false,
             reputation: false,
             estates: false,
@@ -787,7 +792,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
+        Config { household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, epithets: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
     }
 }
 
@@ -912,6 +917,7 @@ impl Default for Config {
             polities: true,
             civil_war: true,
             random_ambition: true,
+            epithets: true,
             realms: true,
             reputation: true,
             estates: true,
@@ -2142,6 +2148,11 @@ pub struct World {
     pub salvage_rng: ChaCha8Rng,
     /// Food nobody looks after, by parcel (see `salvage`).
     pub(crate) abandoned_granaries: std::collections::BTreeMap<usize, crate::salvage::AbandonedGranary>,
+    /// And for which deeds are remembered in a name, the names, and what is counted towards them
+    /// (see `epithets`).
+    pub epithets_rng: ChaCha8Rng,
+    pub epithets: std::collections::BTreeMap<SimId, crate::epithets::EpithetEntry>,
+    pub epithet_tallies: std::collections::BTreeMap<SimId, crate::epithets::Tally>,
     pub realms_rng: ChaCha8Rng,
     /// Warnings, gifts, hearings and whatever else comes between a ruler and a house (see `recourse`).
     pub recourse_rng: ChaCha8Rng,
@@ -2433,6 +2444,9 @@ impl World {
             ambition_rng: ChaCha8Rng::seed_from_u64(seed ^ AMBITION_STREAM),
             salvage_rng: ChaCha8Rng::seed_from_u64(seed ^ SALVAGE_STREAM),
             abandoned_granaries: Default::default(),
+            epithets_rng: ChaCha8Rng::seed_from_u64(seed ^ EPITHETS_STREAM),
+            epithets: Default::default(),
+            epithet_tallies: Default::default(),
             companies_rng: ChaCha8Rng::seed_from_u64(seed ^ COMPANIES_STREAM),
             piracy_rng: ChaCha8Rng::seed_from_u64(seed ^ PIRACY_STREAM),
             sieges_rng: ChaCha8Rng::seed_from_u64(seed ^ SIEGES_STREAM),
@@ -3089,6 +3103,7 @@ impl World {
         self.stats.deaths[cause as usize] += 1;
         lessons::died(self, id, cause);
         pricefix::died(self, id, cause);
+        crate::epithets::died(self, id, cause, killer);
         let sim = &mut self.sims[id as usize];
         if sim.is_born() {
             self.stats.born_deaths += 1;
@@ -3611,6 +3626,7 @@ impl World {
     pub fn step(&mut self) {
         self.step_month();
         if self.month.is_multiple_of(12) {
+            crate::epithets::year(self);
             self.record_year();
         }
     }
@@ -3641,6 +3657,13 @@ impl World {
         for (&cell, a) in &self.abandoned_granaries {
             for v in [cell as u32, a.tribe, a.holder, a.food.to_bits(), a.month, a.passed as u32] {
                 h = (h ^ v).wrapping_mul(0x0100_0193);
+            }
+        }
+        if self.cfg.epithets {
+            for (&id, e) in &self.epithets {
+                for (name, since) in e.all() {
+                    [id, name as u32, since].into_iter().for_each(|v| h = (h ^ v).wrapping_mul(0x0100_0193));
+                }
             }
         }
         h

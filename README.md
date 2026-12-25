@@ -374,6 +374,10 @@ cargo run --release -- --no-civil-war
 # Ambition is inherited from parents like every other trait instead of drawn at random for each person
 cargo run --release -- --no-random-ambition
 
+# Nobody is called anything but their name: no nicknames earned by deeds, such as the Conqueror,
+# the Old or the Kinslayer, in the chronicle, the report or the live view
+cargo run --release -- --no-epithets
+
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 

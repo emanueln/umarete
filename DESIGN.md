@@ -5050,7 +5050,7 @@ Four learned crafts of the Bronze and Iron Ages (`arms.rs`):
 | | Age | Builds on | Comes to |
 | --- | --- | --- | --- |
 | Composite bow | Bronze | bow, husbandry | herders, most of all nomads and those with horses |
-| Bronze armor | Bronze | armor, bronze weapons | smiths who have cast ten blades or more |
+| Bronze armor | Bronze | armor, bronze weapons (or ironworking) | smiths who have cast ten blades or more (bronze, iron, or steel) |
 | Cavalry | Iron | horsemanship | peoples with horses and somebody who forges bits |
 | Siegecraft | Iron | masonry, wheel | masons whose people work iron |
 
@@ -5069,6 +5069,10 @@ coats of mail had been made against 197 suits of bronze; in no other more than 8
 
 The report has a line `War gear:`, `--csv` adds `composite_bows`, `bronze_armor`, `mail`, `cavalry` and `engines`, and the live view says what a people goes to war with.
 `--no-arms` turns all of it off, and so do `--no-advanced-tech` and `--no-war-prep`. Rolls are on a stream of their own (`World::arms_rng`).
+
+**Iron Age catch-up and armor lockout (#176).** Three small bugs used to leave peoples in the Iron Age stuck without bronze armor, mail or missed earlier crafts: `arms::use_for(Tech::BronzeArmor)` counted only `Artifact::BronzeWeapon`, so switching to iron or steel blades killed the trigger; `tech::can_learn` required `BronzeWeapon` even for smiths who already knew `Ironworking`; and `eras::factor` dropped the catch-up multiplier back to `1.0×` on entering the Iron Age because `Era::Iron.usual()` is `f64::INFINITY`. Now bronze, iron and steel weapons all count toward `BronzeArmor`, `can_learn` accepts `Armor` with either `BronzeWeapon` or `Ironworking` (leaving `Era::Bronze` placement and `eras::knowable` unchanged), `arms::can_work` still requires `BronzeWeapon` for `Artifact::BronzeArmor` and `Ironworking` for `Artifact::Mail` (so iron-only smiths forge mail without casting bronze plate), and `eras::catch_up` keeps flat `BEHIND_ONE` (`3.0×`) for one era behind and `BEHIND_TWO` (`5.0×`) for two or more once a people reaches the Iron Age. With `--no-tech-eras --no-arms` (seeds 1–2, 120y small worlds), fingerprint, report and CSV stayed byte-identical (`db2b4e68`, `9bc9b602`); parity is guaranteed only when both flags are off, since with `--no-arms` omitted `can_learn` and `use_for` can still change once a people knows `Armor` and `Ironworking` without `BronzeWeapon`. On two 120-year small `--start-age bronze --tech-pace 4` worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`, starting without `BronzeArmor`):
+- Seed 1 reached the Iron Age in year 47 in both runs: before, `bronze armor` was never invented (`0` plate, `0` mail) and `physic` was missed; after, Lija of the Ksanume worked out `bronze armor` in year 51 (`0` plate made, `63` coats of mail made, `4` held, with `0` bronze weapons left) and `physic` arrived in year 89 (`calendar` moved from year 54 to 94).
+- Seed 2 reached `ironworking` late (year 110) and had already found `bronze armor` in year 17 in both runs: `19` → `21` suits of bronze plate made (`13` → `14` held) and `3` → `9` coats of mail made (`3` → `6` held).
 
 ### Stone walls and sieges
 
@@ -5122,10 +5126,20 @@ judged buyers by the market's price even when they asked less. In the same six s
 loads that go along the coast, fewer in convoy. They keep the cargo and carry captives off for good.
 
 **Raiders.** Realms in turmoil send fleets of 1 to 3 ships with 11 fighters each: one in 150 years from a quiet realm, one in 12 from one in ruins.
-They look for riches within reach and little to guard them. A chief fights, pays them to go (30% of the stores, and word of it gets around), or gives them
+They look for riches within reach and little to guard them. A chief fights, pays them to go (up to 30% of the camp's stores, capped at 2.5 months of food's worth per fighter, with coin at its local worth and silver or copper by weight handed over first and bulky food capped at 22 months per ship — so 2 ships and 22 raiders at a wealthy camp that once paid 825 months of food now take at most 55 months' worth, and at most 44 months in food; luxuries in `world.treasures.chests` are out of scope; word of it gets around), or gives them
 a beach and has them fight for the island. A fleet with nowhere to go back to brings families, and settles if it wins, with its tongue, faith and ways, and seed corn.
-With `--apocalyptic` fleets have 2 to 5 ships and come 2.5 times as often, and after an eruption, a great wave, sunless years or a drought 2 to 4 of them come within
-five years: a **wave**. Never more than one ship for every 70 people on the coast, and one more, so none ends the world at a stroke.
+With `--apocalyptic` foreign realms flare into war more often (once in 20 years instead of 45), calm more slowly (0.99 a month instead of 0.982), and take sharper turmoil spikes from dim months (0.14 instead of 0.08), eruptions and tsunamis (0.5 instead of 0.3) and new droughts in `skies.droughts` (0.25). Fleets roll 3 to 8 ships (instead of 2 to 5) before the coastal cap, come 5 times as often (instead of 2.5), carry a 0.45 to 0.95 share of homeless settlers (instead of 0.2 to 0.8), and soften the coastal cap to one ship for every 35 people on the coast (and one more) instead of 70. After an eruption, a great wave, sunless years, a new drought, or when turmoil abroad peaks at 0.85 or more, 3 to 6 of them come within five years: a **wave**, at least 8 years apart (instead of 15). Normal worlds remain byte-identical with zero extra draws. Note that while the cap still stops a single fleet from ending the world at a stroke, sustained apocalyptic waves can largely displace native peoples.
+
+Measured on two small `--apocalyptic` worlds (250 years, `--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`, clean `c082d9f` vs updated):
+
+| World | Fleets, raiders (waves) | Settled (alive at year 250) | End total pop | End native pop | Trade ships (tin cut off mo) |
+| --- | --- | --- | ---: | ---: | --- |
+| Seed 1, `c082d9f` | 8, 433 (2) | 2 peoples, 188 (27) | 50 | 23 | 130 (53) |
+| Seed 1, updated | 32, 2,212 (4) | 19 peoples, 1,469 (162) | 166 | 4 | 48 (371) |
+| Seed 2, `c082d9f` | 11, 380 (2) | 6 peoples, 234 (146) | 217 | 71 | 78 (297) |
+| Seed 2, updated | 42, 3,149 (6) | 17 peoples, 1,335 (126) | 184 | 58 | 62 (513) |
+
+(Native pop is end total minus people alive in settled foreign lines. Runtime interaction with #177 should be re-checked once both merge.)
 
 **Leaving.** Households by the sea with boats may sail away for good when hungry, crowded, overtaxed, beaten, at odds over faith or in a feud, or cast out. 15% to 35%
 of such parties never arrive. The names of the rest are kept, and after 50 years or more their descendants may come back to trade, to ask for a home or to raid.
@@ -7064,6 +7078,49 @@ Measured on `--grid 6 --across 32 --capacity 75 --tribes 3`, before → after. F
 
 Farmers keep all three, with fewer guilds standing at once (by 10–60%). Populations
 move both ways from seed to seed; so few seeds don't say which way on the whole.
+
+## Epithets
+
+Some people come to be called by what they did (`src/epithets.rs`, on by default, `--no-epithets`).
+It is only colour: nothing anyone does looks at a name, the draws are on `World::epithets_rng`, and
+a world with it on lives the same history as one with it off. Deeds are noticed where they happen
+(a seat taken, a killing, a battle, a conquest, a law written, a great work finished) or once a year,
+and each is put to chance once for each person. Most deeds of those who never held a seat are
+remembered at 15% of a ruler's chance, a smith's work less often (0.8%), and what few live through
+more often (the Hammer and the Unkillable 12%, the Outlaw 9%, the Kinslayer 12%); killing a sitting
+chief always counts at the full chance. Someone asked about in vain before they ruled is asked once
+more as a ruler. A name earned during a month is theirs from the next, so nothing told of the deed
+calls them by it.
+
+| tier | name | earned by |
+|---|---|---|
+| 3 | the Great | 20 years as chief with a conquest or 8 victories |
+| 3 | the Conqueror | chief when another people is taken whole |
+| 3 | the Regicide | killing a sitting chief outside war, in secret or not |
+| 3 | the Kinslayer | killing a parent, child or sibling outside war |
+| 2 | the Usurper | taking the seat from a chief still living, custom having no part in it, or keeping it from a child come of age |
+| 2 | the Founder | first chief of a people that broke away |
+| 2 | the Cruel, the Tyrant | 8, then 20, people put to death |
+| 2 | the Black | 3 murders, or killings done in secret |
+| 2 | the Victorious, the Raiders' Bane | 5 battles won as chief, 4 attacks thrown back (road ambushes are not battles) |
+| 2 | the Hammer, the Unkillable | 8 battles and 3 killed (not counting those put to death), 15 battles come through |
+| 2 | the Lawgiver, the Builder | the law written down, a great work finished |
+| 2 | the Wise, the Good, the Just | 8 to 10 years as chief by someone clever; open-handed who has put nobody to death; fair-handed who favours no kin |
+| 2 | the Pious, the Blessed, the Accursed | a shrine of the chief's own faith; 6 living children; a fifth of the people lost to sickness or disaster since taking the seat |
+| 1 | the Old | 65 as a ruler, 78 otherwise |
+| 1 | the Quiet, the Wary | 15 years with no battle or killing; 10 years after a chief who died by another's hand, not their own |
+| 1 | the Grasping, the Godless | 5 years as a mean and ambitious chief; 5 years as a chief without their people's faith |
+| 1 | the Rich, the Smith, the Outlaw | 25 times the usual coin; a smith who has made 25 things; 4 convictions |
+
+A name sticks. Only one of a higher tier replaces it, and the old one is kept with its month, so that
+`epithets::called(world, id, month)` calls people in an old entry what they were called then. The
+chronicle keeps `{p<id>}` in what it stores; the live view and the page put the names in.
+
+Measured on two small worlds of 300 years (`--grid 6 --across 32 --capacity 75 --tribes 2
+--farming-tribes 2`, seeds 1 and 2): 19 of 120 and 20 of 88 who ruled earned one (16%, 23%), and 10 of
+7351 and 5 of 5426 others born (0.14%, 0.09%), 6 of those 15 for killing a chief and 6 as smiths.
+Which names are common follows the people: the harsher of the two worlds had six rulers called the
+Cruel or the Tyrant, the other none.
 
 ## Chronicle
 

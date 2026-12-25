@@ -719,9 +719,16 @@ pub fn knows(k: Knowledge, t: Tech) -> bool {
     k & t.bit() != 0
 }
 
-/// Not known yet, but everything it builds on is.
+/// Not known yet, but everything it builds on is (smiths who know iron may also
+/// work out bronze armor and mail without bronze blades).
 pub fn can_learn(k: Knowledge, t: Tech) -> bool {
-    !knows(k, t) && t.requires().iter().all(|&r| knows(k, r))
+    if knows(k, t) {
+        return false;
+    }
+    match t {
+        Tech::BronzeArmor => knows(k, Tech::Armor) && (knows(k, Tech::BronzeWeapon) || knows(k, Tech::Ironworking)),
+        _ => t.requires().iter().all(|&r| knows(k, r)),
+    }
 }
 
 /// Whether someone has mastered an advanced technique, where there are any.
@@ -3702,5 +3709,15 @@ mod tests {
         assert_eq!((found(false, true, true), found(true, false, true)), (0.0, 0.0));
         let more = found(true, true, true) / found(true, true, false);
         assert!((1.35..1.65).contains(&more), "{more}");
+    }
+
+    #[test]
+    fn ironworking_smiths_can_learn_bronze_armor_without_bronze_weapons() {
+        assert!(!can_learn(with(&[Tech::Ironworking]), Tech::BronzeArmor));
+        assert!(!can_learn(with(&[Tech::Armor]), Tech::BronzeArmor));
+        assert!(can_learn(with(&[Tech::Armor, Tech::BronzeWeapon]), Tech::BronzeArmor));
+        assert!(can_learn(with(&[Tech::Armor, Tech::Ironworking]), Tech::BronzeArmor));
+        assert_eq!(Artifact::Mail.tech(), Tech::BronzeArmor);
+        assert_eq!(Tech::BronzeArmor.era(), Era::Bronze);
     }
 }

@@ -83,12 +83,17 @@ const WARES: [&[Luxury]; REALMS] = [&[Luxury::Amber, Luxury::Furs], &[Luxury::In
 const TIN_REALM: usize = 0;
 /// Monthly chance that war breaks out in one, how bad it gets, and what is left of it a month later.
 const FLARES: f64 = 1.0 / (12.0 * 45.0);
+const FLARES_DOOM: f64 = 1.0 / (12.0 * 20.0);
 const FLARE: (f32, f32) = (0.5, 1.0);
 const CALMS: f32 = 0.982;
+const CALMS_DOOM: f32 = 0.99;
 /// What a month without sun adds to it at its darkest, and what a great disaster here does,
-/// which is felt as far away as that.
+/// which is felt as far away as that. In an apocalyptic world droughts shake them too.
 const SUNLESS: f32 = 0.08;
+const SUNLESS_DOOM: f32 = 0.14;
 const SHAKEN: f32 = 0.3;
+const SHAKEN_DOOM: f32 = 0.5;
+const PARCHED_DOOM: f32 = 0.25;
 /// Turmoil from which people here notice that the ships stay away.
 const CUT_OFF: f32 = 0.5;
 
@@ -186,28 +191,33 @@ const NOBODY: u32 = u32::MAX;
 /// Monthly chance in season that a fleet comes, with the realms at peace and at their worst, and how much
 /// likelier it is in an apocalyptic world.
 const FLEETS: (f64, f64) = (1.0 / (12.0 * 150.0), 1.0 / (12.0 * 12.0));
-const DOOM: f64 = 2.5;
+const DOOM: f64 = 5.0;
 /// Ships in one, by whether the world is an apocalyptic one, and fighters in each.
-const SHIPS: [(u32, u32); 2] = [(1, 3), (2, 5)];
+const SHIPS: [(u32, u32); 2] = [(1, 3), (3, 8)];
 const FIGHTERS: usize = 11;
 /// People on the coast for each ship after the first: with fewer there isn't enough to share out.
-const TO_A_SHIP: usize = 70;
-/// Fleets in a wave, the months over which they come, and the years until there can be another.
-const WAVE: (u32, u32) = (2, 4);
+const TO_A_SHIP: [usize; 2] = [70, 35];
+/// Fleets in a wave, the months over which they come, the years until there can be another, and
+/// the turmoil abroad that sets one off even without a disaster here (apocalyptic only).
+const WAVE: (u32, u32) = (3, 6);
 const WAVE_LASTS: (u32, u32) = (4, 60);
-const WAVES_APART: u32 = 12 * 15;
+const WAVES_APART: u32 = 12 * 8;
+const TURMOIL_WAVE: f32 = 0.85;
 /// How likely those who come are to have nothing to go back to, in quiet times and at the
-/// worst, and women and children for each fighter then.
-const HOMELESS: (f32, f32) = (0.2, 0.8);
+/// worst, by whether the world is an apocalyptic one, and women and children for each fighter then.
+const HOMELESS: [(f32, f32); 2] = [(0.2, 0.8), (0.45, 0.95)];
 const FAMILIES: f32 = 0.7;
 /// How likely the islanders have to think it that they lose before a chief who wants no fight pays,
 /// and how much bolder ambition makes them.
 const FEARS: f32 = 0.4;
 const BOLD: f32 = 0.4;
-/// Share of what a camp has that buys raiders off, the least that does for each of them, and how much sooner
+/// Share of what a camp has that buys raiders off, the least and most that they take for each fighter
+/// (in months of food's worth), how much bulky food a ship's hold carries home, and how much sooner
 /// others come where someone has paid, for so many months.
 const DANEGELD: f32 = 0.3;
 const EACH: f32 = 0.5;
+const MOST_EACH: f32 = 2.5;
+const HOLD_PER_SHIP: f32 = 22.0;
 const SOFT: f32 = 1.6;
 const REMEMBERED: u32 = 12 * 25;
 /// Ambition of a chief who would sooner have them as followers, if they have nowhere to go.
@@ -575,14 +585,17 @@ fn worst(world: &World) -> f32 {
 
 /// War, and disasters that are felt over there as well.
 fn omens(world: &mut World) {
+    let doom = world.cfg.apocalyptic;
     let dim = world.skies.winter.map_or(0.0, |w| w.1);
     let great = |k: Kind| matches!(k, Kind::Volcano | Kind::Tsunami);
     let struck = world.skies.events.iter().any(|e| e.month == world.month && great(e.kind));
-    let shaken = if struck { SHAKEN } else { 0.0 };
+    let parched = doom && world.skies.droughts.iter().any(|d| d.since == world.month);
+    let shaken = if struck { if doom { SHAKEN_DOOM } else { SHAKEN } } else { 0.0 } + if parched { PARCHED_DOOM } else { 0.0 };
+    let (flares, calms, sunless) = if doom { (FLARES_DOOM, CALMS_DOOM, SUNLESS_DOOM) } else { (FLARES, CALMS, SUNLESS) };
     for r in 0..REALMS {
-        let flare = if world.offmap_rng.gen_bool(FLARES) { world.offmap_rng.gen_range(FLARE.0..=FLARE.1) } else { 0.0 };
+        let flare = if world.offmap_rng.gen_bool(flares) { world.offmap_rng.gen_range(FLARE.0..=FLARE.1) } else { 0.0 };
         let realm = &mut world.offmap.realms[r];
-        realm.turmoil = ((realm.turmoil * CALMS).max(flare) + SUNLESS * dim + shaken).min(1.0);
+        realm.turmoil = ((realm.turmoil * calms).max(flare) + sunless * dim + shaken).min(1.0);
     }
     let tin = &world.offmap.realms[TIN_REALM];
     let (turmoil, missed, known) = (tin.turmoil, tin.missed, tin.called.is_some());
@@ -600,11 +613,11 @@ fn omens(world: &mut World) {
     } else if missed && turmoil < CUT_OFF / 2.0 {
         world.offmap.realms[TIN_REALM].missed = false;
     }
-    // In an apocalyptic world whole peoples are on the move after a great disaster.
+    // In an apocalyptic world whole peoples are on the move after a great disaster, or when war abroad peaks.
     let starts = world.skies.winter.is_some_and(|w| w.0 == world.month);
-    let parched = world.skies.events.iter().any(|e| e.month == world.month && e.kind == Kind::Drought);
+    let peaking = doom && worst(world) >= TURMOIL_WAVE;
     let quiet = world.offmap.wave.is_none_or(|w| world.month >= w + WAVES_APART);
-    if world.cfg.apocalyptic && quiet && (struck || starts || parched) && world.month >= world.offmap.found {
+    if doom && quiet && (struck || starts || parched || peaking) && world.month >= world.offmap.found {
         world.offmap.wave = Some(world.month);
         world.stats.offmap.waves += 1;
         for _ in 0..world.offmap_rng.gen_range(WAVE.0..=WAVE.1) {
@@ -1313,9 +1326,20 @@ fn depart(world: &mut World, t: usize) {
     world.relations.retain(|&(a, b), _| a != id && b != id);
 }
 
-/// What a camp has that raiders would want.
+/// A coin's worth next to the usual at `cell` (or its market), defaulting to 1. The food it buys is
+/// `coin / grain`, so this matches food counted at usual worth.
+fn coin_worth(world: &World, cell: usize) -> f32 {
+    let p = world.prices.get(&cell).or_else(|| world.market_of.get(&cell).and_then(|m| world.prices.get(m)));
+    p.map_or(1.0, |p| p.coin).max(worth::NEVER_ZERO)
+}
+
+/// What a camp has that raiders would want, reckoned in months of food.
 fn riches(world: &World, who: &[SimId]) -> f32 {
-    who.iter().map(|&m| world.sim(m)).map(|s| s.store.max(0.0) + s.grain + s.coin).sum()
+    let coin_value = who.first().map_or(1.0, |&m| coin_worth(world, world.sim(m).camp));
+    who.iter().map(|&m| {
+        let s = world.sim(m);
+        s.store.max(0.0) + s.grain.max(0.0) + s.coin.max(0.0) * coin_value + money::for_strangers(world, m)
+    }).sum()
 }
 
 fn power(world: &World, who: &[SimId]) -> f32 {
@@ -1382,11 +1406,13 @@ fn raiders(world: &mut World) {
             parent: None,
             realm: Some(r),
         };
-        let homeless = HOMELESS.0 + (HOMELESS.1 - HOMELESS.0) * turmoil;
+        let apocalyptic = world.cfg.apocalyptic as usize;
+        let (homeless_lo, homeless_hi) = HOMELESS[apocalyptic];
+        let homeless = homeless_lo + (homeless_hi - homeless_lo) * turmoil;
         let stay = world.offmap_rng.gen_bool(homeless as f64);
-        let (least, most) = SHIPS[world.cfg.apocalyptic as usize];
+        let (least, most) = SHIPS[apocalyptic];
         let there: usize = ports(world).iter().map(|p| p.2.len()).sum();
-        let ships = (world.offmap_rng.gen_range(least..=most) as usize).min(1 + there / TO_A_SHIP);
+        let ships = (world.offmap_rng.gen_range(least..=most) as usize).min(1 + there / TO_A_SHIP[apocalyptic]);
         fleet(world, folk, ships, stay);
     }
 }
@@ -1441,12 +1467,13 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
             return;
         }
         if afraid && !stay && riches(world, &who) * DANEGELD >= EACH * fighters as f32 {
-            let sum = buy_off(world, &who);
+            let paid = buy_off(world, &who, ships, fighters);
             world.offmap.paid.insert(theirs, world.month);
             world.stats.offmap.paid_off += 1;
             missions::paid_for_it(world, folk.realm, theirs);
             depart(world, a);
-            let text = format!("{came}. {} paid them {sum:.0} months of food to go away again", person(chief));
+            let what = tell_danegeld(paid);
+            let text = format!("{came}. {} paid them {what} to go away again", person(chief));
             world.chronicle(ChronicleKind::War, 3, theirs, text);
             return;
         }
@@ -1499,18 +1526,113 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
     world.chronicle_battle(mark, ChronicleKind::War, 3, theirs, text, None);
 }
 
-/// A camp hands over a share of what it has. Returns how much that was.
-fn buy_off(world: &mut World, who: &[SimId]) -> f32 {
-    let mut sum = 0.0;
-    for &m in who {
-        let s = world.sim_mut(m);
-        for has in [&mut s.store, &mut s.grain, &mut s.coin] {
-            let gives = DANEGELD * has.max(0.0);
-            *has -= gives;
-            sum += gives;
+/// What a camp paid to buy raiders off, keeping coin separate from food-equivalent values.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Danegeld {
+    coin: f32,
+    valuables: f32,
+    food: f32,
+    #[cfg(test)]
+    worth: f32,
+}
+
+/// A plain account of what was handed over to buy raiders off.
+fn tell_danegeld(paid: Danegeld) -> String {
+    let mut parts = Vec::new();
+    if paid.coin >= 0.5 {
+        parts.push(format!("{:.0} coin", paid.coin));
+    }
+    if paid.valuables >= 0.5 {
+        parts.push(format!("silver and copper worth {:.0} months of food", paid.valuables));
+    }
+    if paid.food >= 0.5 {
+        parts.push(format!("{:.0} months of food", paid.food));
+    }
+    if parts.is_empty() {
+        return if paid.coin > 0.0 {
+            format!("{:.1} coin", paid.coin)
+        } else if paid.valuables > 0.0 {
+            format!("silver and copper worth {:.1} months of food", paid.valuables)
+        } else {
+            format!("{:.1} months of food", paid.food)
+        };
+    }
+    match parts.as_slice() {
+        [one] => one.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [head @ .., last] => format!("{}, and {last}", head.join(", ")),
+        [] => unreachable!(),
+    }
+}
+
+/// A camp buys raiders off, capped by what the fleet asks for (`MOST_EACH` per fighter) and by
+/// what its hulls can carry in bulky food (`HOLD_PER_SHIP`). Coin and silver/copper by weight go
+/// first; food only makes up what is left.
+fn buy_off(world: &mut World, who: &[SimId], ships: usize, fighters: usize) -> Danegeld {
+    let Some(&first) = who.first() else { return Danegeld::default() };
+    let coin_value = coin_worth(world, world.sim(first).camp);
+    let demand = (riches(world, who) * DANEGELD).min(MOST_EACH * fighters as f32);
+    let mut remaining = demand;
+    let mut paid = Danegeld::default();
+
+    // Coin takes no room in a hold and is valued at what a coin buys here.
+    let total_coin: f32 = who.iter().map(|&m| world.sim(m).coin.max(0.0)).sum();
+    if total_coin > 0.0 && remaining > 0.0 {
+        let want_coin = total_coin.min(remaining / coin_value);
+        let frac = (want_coin / total_coin).min(1.0);
+        let mut left_coin = want_coin;
+        for &m in who {
+            if left_coin <= 0.0 {
+                break;
+            }
+            let s = world.sim_mut(m);
+            let has = s.coin.max(0.0);
+            let give = (has * frac).min(left_coin).min(has);
+            s.coin -= give;
+            paid.coin += give;
+            left_coin -= give;
+        }
+        remaining = (remaining - paid.coin * coin_value).max(0.0);
+        if remaining < 1e-3 {
+            remaining = 0.0;
         }
     }
-    sum
+
+    // Silver and copper by weight go next, from those holding the most.
+    if money::on(world) && remaining >= 1e-3 {
+        let mut holders: Vec<(f32, SimId)> = who.iter().copied().map(|m| (money::for_strangers(world, m), m)).filter(|&(v, _)| v > 0.0).collect();
+        holders.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        for (_, m) in holders {
+            if remaining < 1e-3 {
+                remaining = 0.0;
+                break;
+            }
+            let got = money::to_strangers(world, m, remaining);
+            paid.valuables += got;
+            remaining = (remaining - got).max(0.0);
+        }
+    }
+
+    // Bulky food only fills whatever demand and hold room are left.
+    let food_target = if remaining < 1e-3 { 0.0 } else { remaining.min(ships as f32 * HOLD_PER_SHIP) };
+    let total_food: f32 = who.iter().map(|&m| { let s = world.sim(m); s.store.max(0.0) + s.grain.max(0.0) }).sum();
+    if total_food > 0.0 && food_target > 0.0 {
+        let frac = (food_target / total_food).min(1.0);
+        for &m in who {
+            let s = world.sim_mut(m);
+            let store_give = s.store.max(0.0) * frac;
+            s.store -= store_give;
+            let grain_give = s.grain.max(0.0) * frac;
+            s.grain -= grain_give;
+            paid.food += store_give + grain_give;
+        }
+    }
+
+    #[cfg(test)]
+    {
+        paid.worth = paid.coin * coin_value + paid.valuables + paid.food;
+    }
+    paid
 }
 
 /// Those who came over the sea with the tribe at `a` take land by the beach at `cell`: that of the tribe at `b`, if any, by force
@@ -2335,6 +2457,133 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn danegeld_is_capped_by_fleet_demand_and_ship_hold() {
+        let mut w = world(77);
+        for t in 0..2 {
+            feed(&mut w, t, 3000.0);
+            let chief = w.tribes[t].members[0];
+            w.sim_mut(chief).traits.set(Trait::Ambition, 1.0);
+        }
+        let before: f32 = (0..2).flat_map(|t| w.tribes[t].members.clone()).map(|m| { let s = w.sim(m); s.store + s.grain }).sum();
+        let folk = sea_peoples(&mut w);
+        fleet(&mut w, folk, 2, false);
+        assert_eq!(w.stats.offmap.paid_off, 1);
+        let after: f32 = (0..2).flat_map(|t| w.tribes[t].members.clone()).map(|m| { let s = w.sim(m); s.store + s.grain }).sum();
+        let lost = before - after;
+        assert!(lost <= 2.0 * HOLD_PER_SHIP + 1e-2, "2 ships cannot carry more than their hold: {lost}");
+        assert!(lost >= EACH * (2 * FIGHTERS) as f32 - 1e-2, "paid enough to buy them off: {lost}");
+        let line = w.chronicle.last().expect("chronicle entry").text.as_str();
+        assert!(line.contains("44 months of food to go away again"), "{line}");
+        sound(&w);
+    }
+
+    #[test]
+    fn danegeld_pays_coin_first_at_local_worth_and_conserves_wealth() {
+        let mut w = world(19);
+        let who = w.tribes[0].members.clone();
+        let cell = w.sim(who[0]).camp;
+        w.prices.insert(cell, trade::Prices { coin: 2.0, ..trade::Prices::USUAL });
+        for &m in &who {
+            let s = w.sim_mut(m);
+            s.store = 200.0;
+            s.grain = 50.0;
+            s.coin = 1.0;
+        }
+        let coin_before: f32 = who.iter().map(|&m| w.sim(m).coin).sum();
+        let food_before: f32 = who.iter().map(|&m| w.sim(m).store + w.sim(m).grain).sum();
+        // 2 ships / 22 fighters: demand cap = 55.0, coin worth = 12 * 2.0 = 24.0, food top-up = 31.0.
+        let paid = buy_off(&mut w, &who, 2, 22);
+        let coin_after: f32 = who.iter().map(|&m| w.sim(m).coin).sum();
+        let food_after: f32 = who.iter().map(|&m| w.sim(m).store + w.sim(m).grain).sum();
+        assert!((paid.coin - coin_before).abs() < 1e-4, "all coin paid first: {paid:?}");
+        assert!((paid.food - 31.0).abs() < 1e-3, "food tops up remaining demand: {paid:?}");
+        assert!((paid.worth - 55.0).abs() < 1e-3, "total worth hits demand cap: {paid:?}");
+        assert!(((coin_before - coin_after) - paid.coin).abs() < 1e-4, "coin conserved");
+        assert!(((food_before - food_after) - paid.food).abs() < 1e-3, "food conserved");
+        assert_eq!(tell_danegeld(paid), "12 coin and 31 months of food");
+        assert!((riches(&w, &who) - (food_after + coin_after * 2.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn danegeld_in_coin_only_takes_no_food_and_reports_coin() {
+        let mut w = world(23);
+        let who = w.tribes[0].members.clone();
+        let cell = w.sim(who[0]).camp;
+        w.prices.insert(cell, trade::Prices { coin: 3.0, ..trade::Prices::USUAL });
+        for &m in &who {
+            let s = w.sim_mut(m);
+            s.store = 500.0;
+            s.coin = 5.0;
+        }
+        let food_before: f32 = who.iter().map(|&m| w.sim(m).store + w.sim(m).grain).sum();
+        let coin_before: f32 = who.iter().map(|&m| w.sim(m).coin).sum();
+        // Demand cap = 55.0 food-worth; at 3.0 food/coin that is 55/3 coin, zero food.
+        let paid = buy_off(&mut w, &who, 2, 22);
+        let food_after: f32 = who.iter().map(|&m| w.sim(m).store + w.sim(m).grain).sum();
+        let coin_after: f32 = who.iter().map(|&m| w.sim(m).coin).sum();
+        assert!((paid.coin - 55.0 / 3.0).abs() < 1e-3, "{paid:?}");
+        assert_eq!(paid.food, 0.0, "no bulky food taken when coin covers the demand");
+        assert!((food_before - food_after).abs() < 1e-4, "food untouched");
+        assert!(((coin_before - coin_after) - paid.coin).abs() < 1e-4, "coin conserved");
+        let text = tell_danegeld(paid);
+        assert!(text.contains("coin") && !text.contains("months of food"), "{text}");
+    }
+
+    #[test]
+    fn danegeld_pays_portable_silver_before_food() {
+        let mut w = world(29);
+        w.cfg = Config { trade: true, guilds: true, real_prices: true, free_prices: true, emergent_money: true, ..w.cfg };
+        let who = w.tribes[0].members.clone();
+        let silver_price = mining::price(Deposit::Silver);
+        let mut silver_before = 0.0f32;
+        for (i, &m) in who.iter().enumerate() {
+            let s = w.sim_mut(m);
+            s.store = 500.0;
+            if i == 0 {
+                s.purse.ore[Deposit::Silver as usize] = 4.0;
+                silver_before += 4.0;
+            }
+        }
+        let food_before: f32 = who.iter().map(|&m| w.sim(m).store + w.sim(m).grain).sum();
+        let paid = buy_off(&mut w, &who, 2, 22);
+        let silver_after: f32 = who.iter().map(|&m| w.sim(m).purse.ore[Deposit::Silver as usize]).sum();
+        let food_after: f32 = who.iter().map(|&m| w.sim(m).store + w.sim(m).grain).sum();
+        let silver_taken = silver_before - silver_after;
+        assert!(silver_taken > 0.0 && (paid.valuables - silver_taken * silver_price).abs() < 1e-3, "{paid:?}");
+        assert!(((food_before - food_after) - paid.food).abs() < 1e-3, "food conserved");
+        assert!((paid.food + paid.valuables - 55.0).abs() < 1e-2, "{paid:?}");
+        let text = tell_danegeld(paid);
+        assert!(text.contains("silver and copper worth ") && text.contains(" months of food"), "{text}");
+    }
+
+    #[test]
+    fn danegeld_ignores_float_residue_after_coin_covers_demand() {
+        let mut w = world(31);
+        w.cfg = Config { trade: true, guilds: true, real_prices: true, free_prices: true, emergent_money: true, ..w.cfg };
+        let who = w.tribes[0].members.clone();
+        let cell = w.sim(who[0]).camp;
+        // Non-binary coin worth so `want_coin * coin_value` can leave tiny float residue.
+        w.prices.insert(cell, trade::Prices { coin: 0.7, ..trade::Prices::USUAL });
+        for (i, &m) in who.iter().enumerate() {
+            let s = w.sim_mut(m);
+            s.store = 500.0;
+            s.coin = 10.0;
+            if i == 0 {
+                s.purse.ore[Deposit::Silver as usize] = 4.0;
+            }
+        }
+        let silver_before: f32 = who.iter().map(|&m| w.sim(m).purse.ore[Deposit::Silver as usize]).sum();
+        let food_before: f32 = who.iter().map(|&m| w.sim(m).store + w.sim(m).grain).sum();
+        let paid = buy_off(&mut w, &who, 2, 22);
+        let silver_after: f32 = who.iter().map(|&m| w.sim(m).purse.ore[Deposit::Silver as usize]).sum();
+        let food_after: f32 = who.iter().map(|&m| w.sim(m).store + w.sim(m).grain).sum();
+        assert_eq!(paid.valuables, 0.0, "no speck of silver taken: {paid:?}");
+        assert_eq!(silver_after, silver_before, "silver untouched");
+        assert_eq!(paid.food, 0.0, "no speck of food taken: {paid:?}");
+        assert_eq!(food_after, food_before, "food untouched");
+    }
+
+    #[test]
     fn those_with_nowhere_to_go_take_land_and_are_a_people_of_their_own() {
         let mut settled = 0;
         for seed in 0..20 {
@@ -2449,6 +2698,158 @@ pub(crate) mod tests {
         };
         let (usual, doom) = (fleets(false), fleets(true));
         assert!(usual.1 == 0 && doom.1 >= 12 && doom.0 > 3 * usual.0.max(1), "{usual:?} {doom:?}");
+    }
+
+    #[test]
+    fn apocalyptic_turmoil_hits_harder_and_lingers_longer() {
+        let drought = |since| crate::disasters::Drought { centre: 0, radius: 1.0, depth: 0.5, since, until: since + 12, year: 1.0, caught: Vec::new() };
+        let mut usual = world(3);
+        let mut doom = world(3);
+        doom.cfg.apocalyptic = true;
+        // Start from zero turmoil with a real drought in skies.droughts and a dim sky.
+        for r in 0..REALMS {
+            usual.offmap.realms[r].turmoil = 0.0;
+            doom.offmap.realms[r].turmoil = 0.0;
+        }
+        let mut usual_rng = usual.offmap_rng.clone();
+        let mut doom_rng = doom.offmap_rng.clone();
+        let usual_flare = if usual_rng.gen_bool(FLARES) { usual_rng.gen_range(FLARE.0..=FLARE.1) } else { 0.0 };
+        let doom_flare = if doom_rng.gen_bool(FLARES_DOOM) { doom_rng.gen_range(FLARE.0..=FLARE.1) } else { 0.0 };
+        usual.skies.droughts.push(drought(0));
+        doom.skies.droughts.push(drought(0));
+        usual.skies.winter = Some((0, 0.5));
+        doom.skies.winter = Some((0, 0.5));
+        omens(&mut usual);
+        omens(&mut doom);
+        let expected_usual = (usual_flare + SUNLESS * 0.5).min(1.0);
+        let expected_doom = (doom_flare + SUNLESS_DOOM * 0.5 + PARCHED_DOOM).min(1.0);
+        assert!((usual.offmap.realms[0].turmoil - expected_usual).abs() < 1e-6);
+        assert!((doom.offmap.realms[0].turmoil - expected_doom).abs() < 1e-6);
+        // Verify a drought alone shakes apocalyptic realms and leaves normal worlds alone.
+        let quiet_seed = (0..100).find(|&s| {
+            let mut r1 = world(s).offmap_rng;
+            let mut r2 = r1.clone();
+            let f1 = (0..REALMS).any(|_| r1.gen_bool(FLARES));
+            let f2 = (0..REALMS).any(|_| r2.gen_bool(FLARES_DOOM));
+            !f1 && !f2
+        }).expect("a seed with no flares in month 0");
+        let mut calm_usual = world(quiet_seed);
+        let mut calm_doom = world(quiet_seed);
+        calm_doom.cfg.apocalyptic = true;
+        for r in 0..REALMS {
+            calm_usual.offmap.realms[r].turmoil = 0.0;
+            calm_doom.offmap.realms[r].turmoil = 0.0;
+        }
+        calm_usual.skies.droughts.push(drought(0));
+        calm_doom.skies.droughts.push(drought(0));
+        omens(&mut calm_usual);
+        omens(&mut calm_doom);
+        assert_eq!(calm_usual.offmap.realms[0].turmoil, 0.0);
+        assert!((calm_doom.offmap.realms[0].turmoil - PARCHED_DOOM).abs() < 1e-6);
+        // Normal world turmoil calms faster than apocalyptic turmoil (deterministic flare-free seed).
+        calm_usual = world(quiet_seed);
+        calm_doom = world(quiet_seed);
+        calm_doom.cfg.apocalyptic = true;
+        calm_usual.offmap.realms[0].turmoil = 0.8;
+        calm_doom.offmap.realms[0].turmoil = 0.8;
+        omens(&mut calm_usual);
+        omens(&mut calm_doom);
+        assert!((calm_usual.offmap.realms[0].turmoil - 0.8 * CALMS).abs() < 1e-6);
+        assert!((calm_doom.offmap.realms[0].turmoil - 0.8 * CALMS_DOOM).abs() < 1e-6);
+        assert!(calm_doom.offmap.realms[0].turmoil > calm_usual.offmap.realms[0].turmoil);
+        // Verify RNG draws in normal mode match a direct gen_bool(FLARES) loop.
+        let mut rng_check = world(3).offmap_rng;
+        for _ in 0..REALMS {
+            if rng_check.gen_bool(FLARES) {
+                let _ = rng_check.gen_range(FLARE.0..=FLARE.1);
+            }
+        }
+        assert!(usual.offmap_rng == rng_check);
+    }
+
+    #[test]
+    fn apocalyptic_waves_fleets_and_homeless_share_scale_up() {
+        let drought = |since| crate::disasters::Drought { centre: 0, radius: 1.0, depth: 0.5, since, until: since + 12, year: 1.0, caught: Vec::new() };
+        // Real drought in skies.droughts starts an apocalyptic wave, respecting cooldown.
+        let mut w = world(11);
+        w.cfg.apocalyptic = true;
+        w.offmap.found = 0;
+        w.skies.droughts.push(drought(0));
+        omens(&mut w);
+        assert_eq!(w.stats.offmap.waves, 1);
+        let first_count = w.offmap.coming.len() as u32;
+        assert!((WAVE.0..=WAVE.1).contains(&first_count), "{first_count}");
+        // Another drought before WAVES_APART does not trigger a new wave.
+        w.month = WAVES_APART - 1;
+        w.skies.droughts.push(drought(w.month));
+        omens(&mut w);
+        assert_eq!(w.stats.offmap.waves, 1);
+        // At WAVES_APART it does.
+        w.month = WAVES_APART;
+        w.skies.droughts.push(drought(w.month));
+        omens(&mut w);
+        assert_eq!(w.stats.offmap.waves, 2);
+
+        // Peak turmoil abroad also triggers a wave in apocalyptic mode after found and cooldown.
+        let mut peaked = world(12);
+        peaked.cfg.apocalyptic = true;
+        peaked.offmap.found = 10;
+        peaked.offmap.realms[0].turmoil = 0.95;
+        peaked.month = 5;
+        omens(&mut peaked);
+        assert_eq!(peaked.stats.offmap.waves, 0, "before found");
+        peaked.offmap.realms[0].turmoil = 0.95;
+        peaked.month = 10;
+        omens(&mut peaked);
+        assert_eq!(peaked.stats.offmap.waves, 1, "at peak turmoil after found");
+
+        // Normal world ignores eruptions, droughts, and peak turmoil for waves completely.
+        let mut norm = world(11);
+        norm.offmap.found = 0;
+        norm.offmap.realms[0].turmoil = 0.99;
+        norm.skies.droughts.push(drought(0));
+        norm.skies.events.push(crate::disasters::Event { month: 0, kind: Kind::Volcano, cells: Vec::new(), strength: 1.0 });
+        omens(&mut norm);
+        assert_eq!(norm.stats.offmap.waves, 0);
+        assert!(norm.offmap.coming.is_empty());
+
+        // Apocalyptic raiders arrive with larger fleets (above the old 5-ship cap) and more settlers.
+        let sample = |apocalyptic: bool| {
+            let mut max_raiders = 0u32;
+            let mut settlers = 0u32;
+            let mut fleets = 0u32;
+            for seed in 0..40 {
+                let mut w = world(seed);
+                w.cfg.apocalyptic = apocalyptic;
+                // Crowd the coast so the coastal ship cap allows full fleet sizes.
+                let base_id = w.tribes[0].members[1];
+                let g = w.sim(base_id).genome.clone();
+                let tid = w.tribes[0].id;
+                for _ in 0..250 {
+                    let id = w.add_sim(g.clone(), None, None, 300);
+                    (w.sim_mut(id).camp, w.sim_mut(id).tribe) = (HERE, tid);
+                    w.tribes[0].members.push(id);
+                }
+                for realm in w.offmap.realms.iter_mut().take(REALMS) {
+                    realm.turmoil = 0.95;
+                }
+                w.offmap.coming.push(0);
+                // Force a sailing month.
+                w.month = (0..12).find(|&m| {
+                    (0..w.land.len()).find(|&c| lands(&w, c)).is_some_and(|c| w.land.season(c, m) >= 1.0)
+                }).expect("sailing month");
+                w.offmap.coming[0] = w.month;
+                raiders(&mut w);
+                fleets += w.stats.offmap.fleets;
+                settlers += w.stats.offmap.settled;
+                max_raiders = max_raiders.max(w.stats.offmap.raiders);
+            }
+            (fleets, max_raiders, settlers)
+        };
+        let (norm_s, doom_s) = (sample(false), sample(true));
+        // Normal max is 3 ships * 11 * 1.7 ≈ 56 (single fleet); apocalyptic reaches up to 8 ships * 11 * 1.7 ≈ 149.
+        assert!(doom_s.0 >= 40 && norm_s.0 >= 40, "{norm_s:?} {doom_s:?}");
+        assert!(doom_s.1 > norm_s.1 && doom_s.1 > 5 * FIGHTERS as u32, "{norm_s:?} {doom_s:?}");
     }
 
     #[test]
