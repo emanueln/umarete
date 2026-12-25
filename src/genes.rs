@@ -82,7 +82,8 @@ impl Trait {
     }
 }
 
-/// Expressed trait values (0..=100), cached from the genome at conception.
+/// Expressed trait values (0..=100), cached from the genome at conception (except
+/// ambition, which is drawn at random when `random_ambition` is on).
 #[derive(Clone, Copy, Debug)]
 pub struct Traits([f32; Trait::COUNT]);
 
@@ -108,9 +109,16 @@ impl Traits {
         }
     }
 
+    /// Override expressed ambition with a non-genetic roll (or preserve one across sex-flip).
     pub(crate) fn set_ambition(&mut self, value: f32) {
         self.0[Trait::Ambition as usize] = value;
     }
+}
+
+/// Random ambition for one person: the mean of four uniform rolls (mean 50.5, SD ~14.3),
+/// matching a 4-locus Mendelian spread without inheritance or drift.
+pub(crate) fn draw_ambition(rng: &mut impl Rng) -> f32 {
+    (0..4).map(|_| rng.gen_range(1.0..=100.0f32)).sum::<f32>() / 4.0
 }
 
 impl Index<Trait> for Traits {

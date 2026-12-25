@@ -2822,7 +2822,7 @@ impl World {
         let female = self.rng.gen_bool(0.5);
         traits.express_sex(female);
         if self.cfg.random_ambition {
-            traits.set_ambition(self.ambition_rng.gen_range(1.0..=100.0f32));
+            traits.set_ambition(crate::genes::draw_ambition(&mut self.ambition_rng));
         }
         let lactase = match (mother, father) {
             (Some(m), Some(f)) => [m, f].map(|p| self.sims[p as usize].lactase[crate::maths::pick(&mut self.lactase_rng, 2)]),
@@ -4103,8 +4103,9 @@ mod tests {
         }
         let mean = vals.iter().sum::<f32>() / vals.len() as f32;
         let var = vals.iter().map(|&v| (v - mean) * (v - mean)).sum::<f32>() / vals.len() as f32;
-        assert!((mean - 50.5).abs() < 8.0, "expected mean near 50.5, got {mean:.1}");
-        assert!(var.sqrt() > 20.0, "expected wide spread, got sd {:.1}", var.sqrt());
+        let sd = var.sqrt();
+        assert!((mean - 50.5).abs() < 4.0, "expected mean near 50.5, got {mean:.1}");
+        assert!((10.0..20.0).contains(&sd), "expected bell-shaped sd in 10..20, got {sd:.1}");
     }
 
     #[test]

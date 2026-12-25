@@ -112,7 +112,7 @@ pub fn print_run(world: &World) {
         }
         println!("(dimorphism is carried by both sexes but expressed only in men, as extra strength)");
         if world.cfg.random_ambition {
-            println!("(ambition is drawn at random for each person, not inherited)");
+            println!("(ambition is drawn at random for each person as a 4-roll bell, not inherited)");
         }
     }
     print_makeup(std::slice::from_ref(world));

@@ -2525,7 +2525,7 @@ pub(crate) mod tests {
         let (_, _) = come_ashore(&mut w, &folk, 12, 12, open);
         let mut differed_from_genome = 0;
         for s in &w.sims[before..] {
-            let drawn = expected_rng.gen_range(1.0..=100.0f32);
+            let drawn = crate::genes::draw_ambition(&mut expected_rng);
             assert_eq!(s.t(Trait::Ambition), drawn, "sex flip must preserve drawn ambition");
             if (s.t(Trait::Ambition) - s.genome.phenotype()[Trait::Ambition]).abs() > 1e-3 {
                 differed_from_genome += 1;
