@@ -120,6 +120,7 @@ const CIVIL_STREAM: u64 = 0x5eed_c1f1;
 const AMBITION_STREAM: u64 = 0x5eed_a3b1;
 const SALVAGE_STREAM: u64 = 0x5eed_5a1f;
 pub(crate) const EPITHETS_STREAM: u64 = 0x5eed_e917;
+const ADVENTURERS_STREAM: u64 = 0x5eed_ad7e;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -425,7 +426,9 @@ pub struct Config {
     /// Whether each person's ambition is drawn at random instead of inherited from their parents.
     pub random_ambition: bool,
     /// Whether people earn nicknames by what they do, which the chronicle and the page call them
-    /// by afterwards. Only colour (see `epithets`).
+    /// Whether unmarried, ambitious men strike out as adventurers (see `adventurers`).
+    pub adventurers: bool,
+    /// Only colour (see `epithets`).
     pub epithets: bool,
     /// Whether how a seat is filled and who rules grow out of how people live: customs of
     /// succession that change, and rule turning into other rule (see `polities`). Without
@@ -750,6 +753,7 @@ impl Config {
             polities: false,
             civil_war: false,
             random_ambition: false,
+            adventurers: false,
             epithets: false,
             realms: false,
             reputation: false,
@@ -792,7 +796,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, epithets: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
+        Config { household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
     }
 }
 
@@ -917,6 +921,7 @@ impl Default for Config {
             polities: true,
             civil_war: true,
             random_ambition: true,
+            adventurers: true,
             epithets: true,
             realms: true,
             reputation: true,
@@ -1377,6 +1382,8 @@ pub struct YearSnapshot {
     pub grain_seized: f32,
     /// Fine things made and sold so far, the coin paid for them, and who has any now (see `luxury`).
     pub luxury: luxury::Stock,
+    /// Bachelor adventurer expeditions (see `adventurers`).
+    pub adventurers: crate::adventurers::Year,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1587,6 +1594,7 @@ pub struct Stats {
     pub writing: crate::writing::Tally,
     pub urban: crate::urban::Tally,
     pub warbands: crate::warbands::Tally,
+    pub adventurers: crate::adventurers::Tally,
     pub bondage: crate::bondage::Tally,
     pub tongues: tongue::Tally,
     pub trade: trade::Tally,
@@ -2153,6 +2161,9 @@ pub struct World {
     pub epithets_rng: ChaCha8Rng,
     pub epithets: std::collections::BTreeMap<SimId, crate::epithets::EpithetEntry>,
     pub epithet_tallies: std::collections::BTreeMap<SimId, crate::epithets::Tally>,
+    /// Draws for bachelor adventurers (see `adventurers`).
+    pub adventurers_rng: ChaCha8Rng,
+    pub adventurers: crate::adventurers::State,
     pub realms_rng: ChaCha8Rng,
     /// Warnings, gifts, hearings and whatever else comes between a ruler and a house (see `recourse`).
     pub recourse_rng: ChaCha8Rng,
@@ -2446,6 +2457,8 @@ impl World {
             abandoned_granaries: Default::default(),
             epithets_rng: ChaCha8Rng::seed_from_u64(seed ^ EPITHETS_STREAM),
             epithets: Default::default(),
+            adventurers_rng: ChaCha8Rng::seed_from_u64(seed ^ ADVENTURERS_STREAM),
+            adventurers: Default::default(),
             epithet_tallies: Default::default(),
             companies_rng: ChaCha8Rng::seed_from_u64(seed ^ COMPANIES_STREAM),
             piracy_rng: ChaCha8Rng::seed_from_u64(seed ^ PIRACY_STREAM),
@@ -4084,6 +4097,7 @@ impl World {
             grain_sly: self.stats.pricefix.sly_sold,
             grain_seized: self.stats.pricefix.seized,
             luxury: luxury::now(self),
+            adventurers: crate::adventurers::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,

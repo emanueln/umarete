@@ -7556,6 +7556,52 @@ most used fields of `Sim` next to each other, and huge memory pages (2–4%). Mo
 split over threads, because tribes take their turns one after the other and draw from the
 same streams; `--runs` is what uses more cores.
 
+### Adventuring bachelors
+
+Polygyny, royal harems, and slave concubinage concentrate wives among high-standing men. Locked-out
+unmarried men already join warbands and raid more eagerly; `adventurers` (`--no-adventurers`) lets
+them strike out on their own rather than only raiding and returning home:
+
+- **Royal harems.** Sitting kings in polygynous kingdoms (`statecraft::Regime::Kingship`,
+  `polygyny >= 0.25`) may take `ROYAL_EXTRA_WIVES` (2) more free wives beyond ordinary standing.
+- **Island expeditions.** Between tribes' months (after `warlord_stage`), a landed tribe with at
+  least 14 adults, no civil war or active siege, a 4-year cooldown (`COOLDOWN`), and at least 4
+  unmarried, childless, free adult men (not chief, priest, or scribe) may rally behind its
+  strongest ambitious bachelor (`ambition >= 55`). Warband captains and sworn comrades lead and join
+  more readily (`band_bonus`, comrade join rate 0.85), though any tribe can launch one even without
+  warbands. Launch probability scales with ambition, the local `marriage_squeeze` (free bachelor
+  shortage, polygyny/concubinage concentration, and share of single free men), bachelor pool size,
+  ferocity, and levy season. Hosts of 4–18 men (leaving at least 8 adults behind) pick among
+  reachable neighbours (including ridden-to and rowed-to targets when mounted or boating): conquering
+  a seat outright (`odds >= 0.90`), carving off a border parcel (`odds >= 0.85` against
+  `intertribal::local_defence`), or settling open ground via `open_land_near`. Victors found a new
+  chiefdom inheriting language, customs, sharing policy, pantheon, calendar, and era; conquests call
+  `intertribal::absorb` (taking the fallen seat's land, granaries, survivors, and captive wives).
+  Beaten survivors scatter into an outcast band 55% of the time (when `outcasts` is on).
+- **Over the sea.** On the coast, poor marriage prospects feed `offmap::itch` as `Why::Fortune`
+  for unmarried, childless free men at least 2 years past adulthood, weighted by `marriage_squeeze`,
+  years waited, low standing, and landlessness. Descendants of fortune-seekers treat the departure
+  as bitter, making them likelier to return as raiders.
+
+All rolls use `World::adventurers_rng` (`--no-adventurers` makes zero draws, adds zero royal extra
+wives, gives zero `Why::Fortune` weight, and keeps fingerprint, report, and CSV byte-identical).
+The report adds an `Adventurers:` line and the CSV adds `adventurer_bands`, `adventurer_realms`,
+`adventurer_conquests`, and `bachelors_sailed`.
+
+Three small 250-year worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2
+--tech-pace 4`), `--no-adventurers` → default on:
+
+| Seed | Pop | Tribes | Conquests (all) | Expeditions | Settled / Parcel / Conquered | Failed (scattered) | Sailed for fortune | Unmarried men (end) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 3,471 → 3,273 | 12 → 13 | 1 → 5 | 7 | 0 / 0 / 4 | 3 (2) | 0 | 13.5% → 19.4% |
+| 2 | 630 → 765 | 5 → 3 | 1 → 1 | 1 | 1 / 0 / 0 | 0 (0) | 0 | 19.6% → 10.6% |
+| 3 | 1,192 → 1,057 | 3 → 2 | 2 → 4 | 3 | 0 / 0 / 3 | 0 (0) | 0 | 6.9% → 12.1% |
+
+Across these three short runs, 11 expeditions launched (7 seat conquests, 1 open-land settlement,
+3 failures with 2 scattered into outcasts) without fragmenting the map; no party left specifically
+for fortune in these 250-year small worlds (other motives drove 4–12 overseas parties per run),
+though the `Why::Fortune` path is verified by unit test.
+
 ## Ideas not built yet
 
 Tracked as [GitHub issues](https://github.com/emanueln/umarete/issues).

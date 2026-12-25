@@ -223,7 +223,7 @@ fn will_to_attack(kin_preference: f32, relatedness: f32) -> f64 {
 /// Tribe `a`'s customs as applied to tribe `b`: a kin-centred tribe is
 /// fiercer and less merciful towards strangers, and gentler towards kin, than
 /// its stored customs say. The stored customs are left alone.
-fn war_customs(world: &World, a: usize, b: usize) -> Customs {
+pub(crate) fn war_customs(world: &World, a: usize, b: usize) -> Customs {
     let mut customs = world.tribes[a].customs;
     let shift = KIN_SWAY * world.tribes[a].mean_kin_preference * (KIN_NEUTRAL - relatedness(world, a, b));
     customs[culture::FEROCITY] = (customs[culture::FEROCITY] + shift).clamp(0.0, 1.0);
@@ -245,6 +245,7 @@ pub fn intertribal_stage(world: &mut World) {
     }
     warbands::raid_stage(world);
     warlord_stage(world);
+    crate::adventurers::month(world);
     sieges::month(world);
     companies::month(world);
     tribute::month(world);
@@ -450,7 +451,7 @@ pub(crate) fn walls_left(world: &World, b: usize, left: f32) -> f32 {
 
 /// Average palisade strength where a tribe's fighting adults are camped,
 /// weighted by their combat power.
-fn tribe_fort(world: &World, t: usize) -> f32 {
+pub(crate) fn tribe_fort(world: &World, t: usize) -> f32 {
     militia(world, t).1
 }
 
@@ -500,7 +501,7 @@ pub(crate) fn defence(world: &World, t: usize) -> f32 {
 }
 
 /// How strongly a tribe is held by where its dead lie.
-fn hold_of_camps(world: &World, t: usize) -> f32 {
+pub(crate) fn hold_of_camps(world: &World, t: usize) -> f32 {
     world.kept.tribe(world, t, |k| &mut k.hold, || ancestors::hold_of_camps(world, &world.tribes[t]))
 }
 
@@ -549,7 +550,7 @@ pub(crate) fn together(world: &World, f: &Factions, leader: usize, band: f32) ->
 }
 
 /// Everyone defends their home; cohesion decides how many turn out.
-fn defence_turnout(cohesion: f32) -> f32 {
+pub(crate) fn defence_turnout(cohesion: f32) -> f32 {
     (0.3 + 0.5 * cohesion).min(1.0)
 }
 
@@ -581,7 +582,7 @@ fn war_leader(world: &World, f: &Factions) -> Option<usize> {
 }
 
 #[derive(Clone, Copy)]
-enum Attack {
+pub(crate) enum Attack {
     Raid,
     /// A fight over one border parcel.
     Land(usize),
@@ -600,14 +601,14 @@ fn marches_on(world: &World, attack: Attack, b: usize) -> Option<usize> {
 
 /// Where a tribe's war parties set out from when their leader has no camp: its
 /// main one, or else its land. The tribe has to be in its place.
-fn muster_ground(world: &World, t: usize) -> Vec<usize> {
+pub(crate) fn muster_ground(world: &World, t: usize) -> Vec<usize> {
     main_camp(world, t).map_or_else(|| world.tribes[t].cells.clone(), |c| vec![c])
 }
 
 /// Whether there is sea between where `leader` sets out from (`home` if they have
 /// no camp) and where the attack would fall on tribe `b`. Only those with boats
 /// can attack then.
-fn over_sea(world: &World, leader: SimId, home: &[usize], b: usize, attack: Attack) -> bool {
+pub(crate) fn over_sea(world: &World, leader: SimId, home: &[usize], b: usize, attack: Attack) -> bool {
     let camp = world.sim(leader).camp;
     let from = if camp == camp::NO_CAMP { home } else { std::slice::from_ref(&camp) };
     let struck = match attack {
@@ -619,9 +620,24 @@ fn over_sea(world: &World, leader: SimId, home: &[usize], b: usize, attack: Atta
 
 /// Strength tribe `b` can expect to field over a parcel: as at home, but on that
 /// parcel's ground.
-fn defence_at(world: &World, b: usize, cell: usize) -> f32 {
+pub(crate) fn defence_at(world: &World, b: usize, cell: usize) -> f32 {
     let ground = if world.cfg.terrain { world.land.high_ground(cell) } else { 1.0 };
     defence(world, b) * ground / home_ground(world, b)
+}
+
+/// Strength tribe `b` can muster quickly at a border parcel `cell`, scaling militia
+/// turnout down by distance from each camp to match `camp_guard`.
+pub(crate) fn local_defence(world: &World, a: usize, b: usize, cell: usize) -> f32 {
+    let turnout = defence_turnout(world.tribes[b].cohesion);
+    let mut sum = 0.0f32;
+    for f in fighters(world, b).iter().filter(|f| f.alive) {
+        let steps = if world.cfg.camps && f.camp != camp::NO_CAMP { camp::distance(world, cell, f.camp) } else { 0 };
+        let comes = if f.paid { 1.0 } else { turnout * f.fights / (1.0 + steps as f32) };
+        sum += comes * f.power * f.bonus;
+    }
+    let fort = if world.cfg.camps { camp::fort(world, cell) } else { 0.0 };
+    let ground = if world.cfg.terrain { world.land.high_ground(cell) } else { 1.0 };
+    sum * HOME_ADVANTAGE * fort_multiplier(fort) * ground * river_line(world, a, Some(cell))
 }
 
 /// A tribe's leader weighs raiding or attacking each neighbour. Hunger, rich
@@ -878,14 +894,14 @@ pub(crate) struct Prospect {
 const RIDE: usize = 2;
 
 /// The tribes beyond `near` that people of tribe `a` can only raid on horseback.
-fn ridden_to(world: &World, a: usize, near: &[usize]) -> Vec<usize> {
+pub(crate) fn ridden_to(world: &World, a: usize, near: &[usize]) -> Vec<usize> {
     let ours = &world.tribes[a].cells;
     let close = |b: usize| world.tribes[b].cells.iter().any(|&c| ours.iter().any(|&o| world.land.distance(o, c) <= 1 + RIDE + nomads::rides(&world.tribes[a])));
     (0..world.tribes.len()).filter(|&b| b != a && !near.contains(&b) && world.tribes[b].outcast.is_none() && !world.tribes[b].members.is_empty() && close(b)).collect()
 }
 
 /// The tribes beyond `near` that people of tribe `a` can only raid in a galley.
-fn rowed_to(world: &World, a: usize, near: &[usize]) -> Vec<usize> {
+pub(crate) fn rowed_to(world: &World, a: usize, near: &[usize]) -> Vec<usize> {
     if ships::of(world, Some(world.tribes[a].id))[Hull::Galley as usize] == 0 {
         return Vec::new();
     }

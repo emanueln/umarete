@@ -275,15 +275,16 @@ pub enum Why {
     Defeat,
     Feud,
     Exile,
+    Fortune,
 }
 
-pub const WHYS: usize = 7;
+pub const WHYS: usize = 8;
 
 impl Why {
-    pub const ALL: [Why; WHYS] = [Why::Famine, Why::Crowding, Why::Dues, Why::Faith, Why::Defeat, Why::Feud, Why::Exile];
+    pub const ALL: [Why; WHYS] = [Why::Famine, Why::Crowding, Why::Dues, Why::Faith, Why::Defeat, Why::Feud, Why::Exile, Why::Fortune];
 
     pub fn name(self) -> &'static str {
-        ["hunger", "crowding", "dues", "their faith", "defeat", "feuds", "exile"][self as usize]
+        ["hunger", "crowding", "dues", "their faith", "defeat", "feuds", "exile", "fortune"][self as usize]
     }
 
     fn told(self) -> &'static str {
@@ -295,6 +296,7 @@ impl Why {
             Why::Defeat => "sooner than live under those who had beaten them",
             Why::Feud => "to get away from those who wanted them dead",
             Why::Exile => "since nobody on the island would have them",
+            Why::Fortune => "to seek fortune and wives beyond the sea",
         }
     }
 
@@ -1809,7 +1811,7 @@ fn settle(world: &mut World, a: usize, b: Option<usize>, cell: usize, folk: &Fol
 // ---- Those who leave ----
 
 /// How much someone of the tribe at `t` would like to be somewhere else, and what for most.
-fn itch(world: &World, t: usize, id: SimId, crowded: f32, beaten: bool) -> (f32, Why) {
+fn itch(world: &World, t: usize, id: SimId, crowded: f32, beaten: bool, squeeze: f32) -> (f32, Why) {
     let (s, tribe) = (world.sim(id), &world.tribes[t]);
     let feud = s.grudges.iter().filter(|g| g.feud.is_some()).map(|g| g.weight).fold(0.0, f32::max);
     let dues = (s.taken + s.patron_taken).max(0.0);
@@ -1823,6 +1825,7 @@ fn itch(world: &World, t: usize, id: SimId, crowded: f32, beaten: bool) -> (f32,
         (if beaten { 0.3 + 0.5 * s.grievance } else { 0.0 }, Why::Defeat),
         (0.6 * feud, Why::Feud),
         (if tribe.outcast.is_some() { 0.6 } else { 0.0 }, Why::Exile),
+        (if crate::adventurers::on(world) { crate::adventurers::bachelor_itch(world, t, id, squeeze) } else { 0.0 }, Why::Fortune),
     ];
     let most = all.into_iter().fold((0.0, Why::Famine), |a, b| if b.0 > a.0 { b } else { a });
     // It takes someone who wants more from life.
@@ -1841,11 +1844,12 @@ fn emigrants(world: &mut World) {
         let tribe = &world.tribes[t];
         let crowded = if tribe.outcast.is_some() { 0.0 } else { tribe.members.len() as f32 / world.land.capacity_of(&tribe.cells).max(1.0) };
         let beaten = tribe.pays_to.is_some_and(|b| world.month < b.since + 24);
+        let squeeze = if crate::adventurers::on(world) { crate::adventurers::marriage_squeeze(world, t) } else { 0.0 };
         let free = |m: SimId| {
             let s = world.sim(m);
             s.is_adult() && s.bond.is_none() && !s.is_bound(world.month) && tribe.chief != Some(m) && s.role.is_none()
         };
-        let mut fed_up: Vec<(f32, Why, SimId)> = who.iter().copied().filter(|&m| free(m)).map(|m| (itch(world, t, m, crowded, beaten), m)).map(|((x, why), m)| (x, why, m)).filter(|x| x.0 >= FED_UP).collect();
+        let mut fed_up: Vec<(f32, Why, SimId)> = who.iter().copied().filter(|&m| free(m)).map(|m| (itch(world, t, m, crowded, beaten, squeeze), m)).map(|((x, why), m)| (x, why, m)).filter(|x| x.0 >= FED_UP).collect();
         if fed_up.is_empty() {
             continue;
         }
@@ -1919,6 +1923,10 @@ fn set_sail(world: &mut World, t: usize, cell: usize, who: &[SimId], fed_up: &[(
     tally.parties += 1;
     tally.gone[why as usize] += gone.heads;
     tally.lost += lost as u32;
+    if why == Why::Fortune {
+        world.stats.adventurers.sailed += 1;
+        world.stats.adventurers.sailors += gone.heads;
+    }
     let whose = if wild { format!("outcasts, once of the {},", people(from)) } else { format!("of the {}", people(from)) };
     let tail = if first { ". Nobody had ever done that before" } else { "" };
     let text = format!("{} and {} more {whose} put to sea {}, and went over the horizon{tail}", person(head), gone.heads - 1, why.told());
@@ -3275,5 +3283,55 @@ pub(crate) mod tests {
 
         let w = world(1);
         assert_eq!(CSV_HEAD.split(',').count(), year(&w).csv().split(',').count());
+    }
+
+    #[test]
+    fn bachelor_squeeze_gives_fortune_itch_overseas_and_zero_when_off() {
+        let mut w = world(1);
+        let who = w.tribes[0].members.clone();
+        for (i, &id) in who.iter().enumerate() {
+            let s = w.sim_mut(id);
+            s.age = ages::ADULT + 12 * 10;
+            s.sex = if i < 9 { Sex::Male } else { Sex::Female };
+            s.partner = None;
+            s.wives.clear();
+            s.children.clear();
+            s.starvation = 0.0;
+            s.grievance = 0.0;
+            s.traits.set(Trait::Ambition, 80.0);
+            s.camp = HERE;
+        }
+        // Two married men leave only one free woman for seven bachelors.
+        marriage::marry(&mut w, who[0], who[9]);
+        marriage::marry(&mut w, who[1], who[10]);
+
+        // Add more bachelors so `MOST_LEAVE` allows at least `FEWEST` (5) to put to sea.
+        let tid = w.tribes[0].id;
+        let g = w.sim(who[2]).genome.clone();
+        let more: Vec<SimId> = (0..12).map(|_| {
+            let id = w.add_sim(g.clone(), None, None, ages::ADULT + 12 * 10);
+            let s = w.sim_mut(id);
+            (s.sex, s.partner, s.starvation, s.grievance, s.camp, s.tribe) = (Sex::Male, None, 0.0, 0.0, HERE, tid);
+            s.wives.clear();
+            s.children.clear();
+            s.traits.set(Trait::Ambition, 80.0);
+            w.tribes[0].members.push(id);
+            id
+        }).collect();
+        let all: Vec<SimId> = who.iter().chain(&more).copied().collect();
+
+        w.cfg.adventurers = false;
+        let (off_score, off_why) = itch(&w, 0, who[2], 0.5, false, 1.0);
+        assert_eq!((off_score, off_why), (0.0, Why::Famine));
+
+        w.cfg.adventurers = true;
+        let squeeze = crate::adventurers::marriage_squeeze(&w, 0);
+        let (score, why) = itch(&w, 0, who[2], 0.5, false, squeeze);
+        assert_eq!(why, Why::Fortune);
+        assert!(score >= FED_UP, "{score}");
+        let fed_up: Vec<_> = who[2..9].iter().chain(&more).map(|&m| (score, Why::Fortune, m)).collect();
+        set_sail(&mut w, 0, HERE, &all, &fed_up);
+        assert_eq!(w.stats.adventurers.sailed, 1);
+        assert_eq!(w.stats.adventurers.sailors, w.offmap.away[0].heads);
     }
 }

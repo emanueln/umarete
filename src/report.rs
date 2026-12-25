@@ -3068,6 +3068,9 @@ fn print_crime(world: &World) {
             pct(w.warchief_months, w.chief_months)
         );
     }
+    if crate::adventurers::on(world) {
+        println!("{}", crate::adventurers::line(world));
+    }
     if guilds::on(world) {
         let g = &s.guilds;
         let ([craft, scribal, merchant, _], members) = guilds::count(world);
@@ -3612,6 +3615,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if ranks {
         write!(out, "{}", crate::demography::CSV_HEAD)?;
     }
+    let roving = worlds.iter().any(crate::adventurers::on);
+    if roving {
+        write!(out, "{}", crate::adventurers::CSV_HEAD)?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3856,6 +3863,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if ranks {
                 write!(out, "{}", y.demography.csv())?;
+            }
+            if roving {
+                write!(out, "{}", y.adventurers.csv())?;
             }
             writeln!(out)?;
         }
