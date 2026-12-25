@@ -706,26 +706,51 @@ pub(crate) fn inquire(world: &mut World, adults: &[SimId], culprit: SimId, victi
 
 /// What someone has that others could get at, in months of food.
 pub(crate) fn wealth(world: &World, id: SimId) -> f32 {
-    let s = world.sim(id);
-    s.store.max(0.0) + s.grain + s.coin
+    wealth_at(world, id, id)
+}
+
+/// Where the ruler and those who answer to them find the food. Only
+/// the full rules for guards and recourse bind the hearth as well.
+pub(crate) fn liable(world: &World, id: SimId) -> SimId {
+    if world.cfg.guards && world.cfg.recourse { crate::household::owner(world, id) } else { id }
+}
+
+/// The grain and the purse are still the person's own.
+pub(crate) fn means(world: &World, id: SimId) -> f32 {
+    wealth_at(world, id, liable(world, id))
+}
+
+fn wealth_at(world: &World, id: SimId, store: SimId) -> f32 {
+    world.sim(store).store.max(0.0) + world.sim(id).grain + world.sim(id).coin
 }
 
 /// Someone hands over a sum: coin as far as it is good, then food, which `to` eats
 /// if they are hungry and otherwise puts by.
 pub(crate) fn pay(world: &mut World, from: SimId, to: SimId, sum: f32) -> f32 {
+    pay_from(world, from, from, to, sum)
+}
+
+pub(crate) fn pay_at_home(world: &mut World, from: SimId, to: SimId, sum: f32) -> f32 {
+    let store = liable(world, from);
+    if store == liable(world, to) { return 0.0 }
+    pay_from(world, from, store, to, sum)
+}
+
+pub(crate) fn pay_from(world: &mut World, from: SimId, store: SimId, to: SimId, sum: f32) -> f32 {
     let coin = guilds::settle(world, from, to, sum);
-    coin + pay_food(world, from, to, sum - coin)
+    coin + pay_food(world, from, store, to, sum - coin)
 }
 
 /// The same in nothing but food.
-pub(crate) fn pay_food(world: &mut World, from: SimId, to: SimId, sum: f32) -> f32 {
-    let mut left = sum;
-    let s = world.sim_mut(from);
-    for hoard in [&mut s.store, &mut s.grain] {
-        let part = hoard.max(0.0).min(left);
-        *hoard -= part;
-        left -= part;
-    }
+pub(crate) fn pay_food(world: &mut World, from: SimId, store: SimId, to: SimId, sum: f32) -> f32 {
+    let kept = &mut world.sim_mut(store).store;
+    let part = kept.max(0.0).min(sum);
+    *kept -= part;
+    let mut left = sum - part;
+    let grain = &mut world.sim_mut(from).grain;
+    let part = grain.max(0.0).min(left);
+    *grain -= part;
+    left -= part;
     let food = (sum - left).max(0.0);
     receive(world, to, food);
     food

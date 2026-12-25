@@ -493,22 +493,26 @@ fn fills(table: &Table, value: f32, most: f32, grain: f32, misses: f32) -> (f32,
 }
 
 /// All the food someone has.
-fn all_of(world: &World, id: SimId) -> f32 {
-    world.sim(id).store.max(0.0) + world.sim(id).grain.max(0.0)
+fn all_of(world: &World, id: SimId, store: SimId) -> f32 {
+    world.sim(store).store.max(0.0) + world.sim(id).grain.max(0.0)
 }
 
 /// Someone pays another a price that both agree on: in whatever is worth more to who is paid, and more food if they have plenty.
 /// Nothing comes of it if no amount of what there is would do. Returns what was paid.
 pub(crate) fn pay(world: &mut World, from: SimId, to: SimId, sum: f32) -> Option<f32> {
+    pay_from(world, from, from, to, sum)
+}
+
+pub(crate) fn pay_from(world: &mut World, from: SimId, store: SimId, to: SimId, sum: f32) -> Option<f32> {
     if !on(world) {
-        return Some(crime::pay(world, from, to, sum));
+        return Some(crime::pay_from(world, from, store, to, sum));
     }
     let table = house(world, to);
-    let Some((food, coin)) = terms(world, &table, to, from, sum, all_of(world, from)) else {
+    let Some((food, coin)) = terms(world, &table, to, from, sum, all_of(world, from, store)) else {
         turned_down(world);
         return None;
     };
-    hand(world, from, to, &table, food, coin);
+    hand(world, from, store, to, &table, food, coin);
     Some(sum)
 }
 
@@ -537,12 +541,16 @@ pub(crate) fn owes(world: &World, from: SimId, to: SimId, sum: f32, most: f32) -
 
 /// Someone pays another what they owe them as far as they can. Returns how much of it that settled.
 pub(crate) fn pay_off(world: &mut World, from: SimId, to: SimId, sum: f32, most: Option<f32>) -> f32 {
+    pay_off_from(world, from, from, to, sum, most)
+}
+
+pub(crate) fn pay_off_from(world: &mut World, from: SimId, store: SimId, to: SimId, sum: f32, most: Option<f32>) -> f32 {
     if !on(world) {
-        return crime::pay(world, from, to, sum);
+        return crime::pay_from(world, from, store, to, sum);
     }
-    let (food, coin, settled) = owes(world, from, to, sum, most.unwrap_or(all_of(world, from)));
+    let (food, coin, settled) = owes(world, from, to, sum, most.unwrap_or(all_of(world, from, store)));
     let table = house(world, to);
-    hand(world, from, to, &table, food, coin);
+    hand(world, from, store, to, &table, food, coin);
     settled
 }
 
@@ -566,11 +574,11 @@ pub(crate) fn answers(world: &World, to: SimId, sum: f32, from: SimId, most: f32
     fills(&house(world, to), sum, most, going(world, to).0, table(world, from).further())
 }
 
-fn hand(world: &mut World, from: SimId, to: SimId, table: &Table, food: f32, coin: f32) {
+fn hand(world: &mut World, from: SimId, store: SimId, to: SimId, table: &Table, food: f32, coin: f32) {
     paid(world, table, food, coin);
     guilds::settle(world, from, to, coin);
     if food > 0.0 {
-        crime::pay_food(world, from, to, food);
+        crime::pay_food(world, from, store, to, food);
     }
 }
 

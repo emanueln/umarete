@@ -4003,6 +4003,14 @@ finds the wages of their retainers. At rites and calendar feasts even a
 client can give from their own hearth, leaving a month's food and the
 wages owed by the house. What people eat there counts in `ate_feasts`.
 
+With guards and recourse both on, a ruler can keep watch and have food tasted out of
+what is at home, whoever keeps it. Whoever hires against the ruler or forfeits goods
+for the killing answers with the same store. So does a keeper who buys leave, sends
+a gift or pays a fine, and a ruler who gives it back on appeal. Grain and coin stay
+personal. A patron at the same hearth takes no share. In the test, moving 40 months
+of food to a ruler's husband leaves the watch and the tasting unchanged. A forfeit
+takes 20 months from that store and none of his grain or coin.
+
 A house takes on specialists and keeps them out of what it has beyond a month's food for its own.
 All who follow one head in a camp share a single priest, smith or scribe, and those who follow the chief share five, with a second
 priest or scribe only where a rich chief has work for them. A house that
