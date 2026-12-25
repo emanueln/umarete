@@ -536,7 +536,7 @@ fn fight(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId
         Some(at) => ancestors::hold(world, &world.tribes[b], at),
         None => intertribal::hold_of_camps(world, b),
     };
-    let turnout = (intertribal::defence_turnout(world.tribes[b].cohesion) * ancestors::stand(hold)).min(1.0) as f64;
+    let turnout = intertribal::defence_turnout(world, &world.tribes[b], |turnout| (turnout * ancestors::stand(hold)).min(1.0)) as f64;
     let division = world.tribes[b].customs[culture::DIVISION];
     let adults: Vec<SimId> = world.tribes[b]
         .members

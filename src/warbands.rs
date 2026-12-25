@@ -30,6 +30,7 @@ use crate::tech::Artifact;
 use crate::tongue;
 use crate::ventures;
 use crate::world::{ChronicleKind, World, people, person};
+use crate::hosts;
 use rand::Rng;
 use std::collections::HashMap;
 
@@ -527,19 +528,35 @@ fn likeliest(world: &World, adults: &[SimId], captain: SimId, cohesion: f32, usu
     able
 }
 
+fn max_band(world: &World, captain: SimId) -> usize {
+    if !hosts::on(world) {
+        return MAX_BAND;
+    }
+    hosts::people(world, world.sim(captain).tribe).map_or(MAX_BAND, |tribe| MAX_BAND + hosts::band_growth(world, tribe))
+}
+
+/// A populous people with rolls can keep a few more bands under arms.
+fn band_room(world: &World, adults: usize) -> f32 {
+    let levy = hosts::mobilization(world, &world.tribe);
+    (adults.saturating_sub(45) as f32 / 100.0).min(1.0) * (levy / 0.30).min(1.0)
+}
+
 /// How far from full a tribe is of people already sworn to someone, 1 to 0.
-fn unsworn(world: &World, adults: &[SimId]) -> f32 {
+fn unsworn(world: &World, adults: &[SimId], most: f32) -> f32 {
     let sworn = adults.iter().filter(|&&id| of(world, id).is_some()).count() as f32;
-    (1.0 - sworn / (MOST_SWORN * adults.len() as f32)).max(0.0)
+    (1.0 - sworn / (most * adults.len() as f32)).max(0.0)
 }
 
 fn recruit(world: &mut World, adults: &[SimId], b: usize, usual: f32) {
     let (captain, cohesion) = (world.warbands[b].captain, world.warbands[b].cohesion);
+    let max = max_band(world, captain);
+    let room = band_room(world, adults.len());
+    let most = if room > 0.0 { MOST_SWORN + 0.08 * room } else { MOST_SWORN };
     for (id, pull) in likeliest(world, adults, captain, cohesion, usual, ASKED) {
-        if world.warbands[b].members.len() >= MAX_BAND {
+        if world.warbands[b].members.len() >= max {
             return;
         }
-        let chance = SWEAR * pull * unsworn(world, adults);
+        let chance = SWEAR * pull * unsworn(world, adults, most);
         if world.warband_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
             swear(world, b, id);
         }
@@ -563,7 +580,7 @@ fn join_employer(world: &mut World, employer: SimId, id: SimId) -> bool {
         return true;
     }
     let could = specialists::is_fighter(world.sim(id)) && fit(world, id) && led_by(world, id).is_none();
-    if !could || world.warbands[b].members.len() >= MAX_BAND {
+    if !could || world.warbands[b].members.len() >= max_band(world, employer) {
         return false;
     }
     leave(world, id);
@@ -592,9 +609,12 @@ pub(crate) fn form_guard(world: &mut World, employer: SimId) -> Option<usize> {
         let s = world.sim(id);
         id != employer && s.retainer_of == Some(employer) && specialists::is_fighter(s) && fit(world, id) && led_by(world, id).is_none()
     };
-    let guards: Vec<SimId> = home.members.iter().copied().filter(guards).collect();
+    let mut guards: Vec<SimId> = home.members.iter().copied().filter(guards).collect();
     if home.outcast.is_some() || guards.len() < GUARD {
         return None;
+    }
+    if hosts::on(world) {
+        guards.truncate(max_band(world, employer) - 1);
     }
     for &g in &guards {
         leave(world, g);
@@ -609,7 +629,7 @@ pub(crate) fn form_guard(world: &mut World, employer: SimId) -> Option<usize> {
 pub(crate) fn form(world: &mut World, captain: SimId, sworn: &[SimId]) -> usize {
     let b = world.warbands.len();
     let mut members = vec![captain];
-    members.extend(sworn.iter().take(MAX_BAND - 1));
+    members.extend(sworn.iter().take(max_band(world, captain) - 1));
     for &m in &members {
         world.sim_mut(m).warband = Some(b as u32);
     }
@@ -634,7 +654,9 @@ pub(crate) fn form(world: &mut World, captain: SimId, sworn: &[SimId]) -> usize 
 
 /// The outstanding fighters of a tribe may gather a warband, if anyone will follow.
 fn found(world: &mut World, adults: &[SimId], usual: f32) {
-    let room = (1 + adults.len() / ADULTS_EACH).min(MOST_BANDS);
+    let scope = band_room(world, adults.len());
+    let most = if scope > 0.0 { MOST_SWORN + 0.08 * scope } else { MOST_SWORN };
+    let room = (1 + adults.len() / ADULTS_EACH).min(MOST_BANDS + (2.0 * scope) as usize);
     let division = world.tribe.customs[culture::DIVISION];
     for &id in adults {
         if here(world, adults).len() >= room {
@@ -645,7 +667,7 @@ fn found(world: &mut World, adults: &[SimId], usual: f32) {
         if of(world, id).is_some() || !fit(world, id) || !driven || culture::fights(s, division) <= 0.0 || prowess(world, id) < STANDS_OUT * usual {
             continue;
         }
-        let chance = FOUND * (0.3 + 0.7 * s.t(Trait::Ambition) / 100.0) * (0.5 + world.tribe.customs[culture::FEROCITY]) * unsworn(world, adults) * nobility::commands(world, id);
+        let chance = FOUND * (0.3 + 0.7 * s.t(Trait::Ambition) / 100.0) * (0.5 + world.tribe.customs[culture::FEROCITY]) * unsworn(world, adults, most) * nobility::commands(world, id);
         if !world.warband_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
             continue;
         }

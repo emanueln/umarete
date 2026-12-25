@@ -3565,6 +3565,46 @@ Rates in parentheses are per 1,000 person-years. The 24-month windows contribute
 
 > The war with the Nawiti cost the Nasiti 4 in battle, and enemies laid their fields waste. Hunger took 7 more afterwards, and sickness took 2
 
+## Who a chief can call to war
+
+With `war_scale`, a large people with writing, records and a settled form of
+rule can keep fighters beyond the chief's five ordinary places. Coinage and
+bureaucracy give the chief more places on the rolls. These places are for
+fighters only. The chief still has to feed and pay them like other
+retainers, and lets fighters go before the other crafts when the stores run
+low. Metallurgy, cavalry and written rolls let a warband grow from twelve
+to at most thirty-two. A populous, organized people can sustain more bands
+and more sworn fighters.
+
+Records, a formal government, bureaucracy, roads and coinage raise turnout
+on a levy by up to thirty points. An organized chief can call a few people
+outside their following on a raid. A summons from a well-organized overlord
+also brings more of the tributary's own fighters. The host that actually comes
+has to eat on the road and before the walls when war ravages are on.
+
+In battle, the best weapon each opponent carries sets their share of the
+danger. Copper cuts more deeply than wood and stone, then bronze or the
+composite bow, then iron, then steel. The winners' mounted vanguard can catch
+those who run. A press of 120 or more raises the risk by up to 30%. A shield
+and the best armor a fighter owns protect them together. Even in a rout, one
+fight gives no one more than a 45% chance of dying. The report and yearly CSV
+count battles with two sides, the mean and largest side, the mean lethality
+multiplier across the fighters exposed, the dead and the most fighters
+retained by a single chief. `--no-war-scale` restores the former rules.
+
+Two matched runs on the small map (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2`):
+
+| Start and seed | Mean army | Largest host | Peak royal fighters | Battle deaths | Final population |
+|---|---:|---:|---:|---:|---:|
+| Stone, 19, year 150 | 8.35 → 7.70 | 47 → 62 | 3 → 3 | 35 → 33 | 343 → 332 |
+| Iron, 7, year 110 | 15.41 → 9.66 | 178 → 46 | 3 → 16 | 191 → 174 | 2,305 → 1,320 |
+
+Figures go from off to on. Both Stone starts had 170 people and five battle
+deaths at year 60. In the Iron start, deaths per battle participant rose
+from 5.04% to 9.48%, and the largest warband grew from 12 to 30. The population
+and field armies were smaller. The Iron comparison uses year 110, when the
+off run reached its time limit.
+
 ## Warbands
 
 Patrons win followers with food and bosses with fear. A **captain** wins them by

@@ -12,6 +12,7 @@ use crate::statecraft;
 use crate::companies;
 use crate::piracy;
 use crate::sieges;
+use crate::hosts;
 use crate::arms;
 use crate::letters;
 use crate::ships::{self, Hull};
@@ -495,7 +496,7 @@ pub(crate) fn fighters(world: &World, t: usize) -> std::sync::Arc<[Fighter]> {
 
 /// Strength a tribe can expect to field in its own defence.
 pub(crate) fn defence(world: &World, t: usize) -> f32 {
-    let turnout = defence_turnout(world.tribes[t].cohesion) * ancestors::stand(hold_of_camps(world, t));
+    let turnout = defence_turnout(world, &world.tribes[t], |turnout| turnout * ancestors::stand(hold_of_camps(world, t)));
     let (power, fort) = militia(world, t);
     (power * turnout + standing_fighters(world, t)) * HOME_ADVANTAGE * fort_multiplier(fort) * home_ground(world, t)
 }
@@ -550,8 +551,10 @@ pub(crate) fn together(world: &World, f: &Factions, leader: usize, band: f32) ->
 }
 
 /// Everyone defends their home; cohesion decides how many turn out.
-pub(crate) fn defence_turnout(cohesion: f32) -> f32 {
-    (0.3 + 0.5 * cohesion).min(1.0)
+pub(crate) fn defence_turnout(world: &World, tribe: &Tribe, here: impl FnOnce(f32) -> f32) -> f32 {
+    let usual = (0.3 + 0.5 * tribe.cohesion).min(1.0);
+    let levy = hosts::mobilization(world, tribe);
+    if levy > 0.0 { here((usual + levy).min(0.92)).min(0.92) } else { here(usual) }
 }
 
 /// How much harder (or less) people defend themselves, knowing what the
@@ -628,7 +631,7 @@ fn defence_at(world: &World, b: usize, cell: usize) -> f32 {
 /// Strength tribe `b` can muster quickly at a border parcel `cell`, scaling militia
 /// turnout down by distance from each camp to match `camp_guard`.
 pub(crate) fn local_defence(world: &World, a: usize, b: usize, cell: usize) -> f32 {
-    let turnout = defence_turnout(world.tribes[b].cohesion);
+    let turnout = defence_turnout(world, &world.tribes[b], |turnout| turnout);
     let mut sum = 0.0f32;
     for f in fighters(world, b).iter().filter(|f| f.alive) {
         let steps = if world.cfg.camps && f.camp != camp::NO_CAMP { camp::distance(world, cell, f.camp) } else { 0 };
@@ -711,6 +714,14 @@ fn war_stage(world: &mut World, a: usize) {
         attack_strength += warbands::sworn_strength(world, &f, leader_pos, &[]);
         drive += WARBAND_DRIVE * world.warbands[band].cohesion as f64;
     }
+    let raid_levy = raid_levy(world, leader);
+    let raid_strength = if raid_levy > 0.0 {
+        let division = world.tribe.customs[culture::DIVISION];
+        let outside = (0..f.len()).filter(|&i| raid_candidate(world, &f, i, leader_pos));
+        attack_strength + raid_levy * outside.map(|i| social::fighting_power(world, world.sim(f.adults[i]), division)).sum::<f32>()
+    } else {
+        attack_strength
+    };
     // Young men without wives push for raids: captive women are wives.
     let bachelors = {
         let men: Vec<_> = f.adults.iter().map(|&id| world.sim(id)).filter(|s| !s.is_female()).collect();
@@ -734,7 +745,7 @@ fn war_stage(world: &mut World, a: usize) {
         let (held, help) = (defence(world, b), tribute::help(world, my_id, b));
         let guard = held * rivers[i].0 + help;
         let relation = world.relation(my_id, world.tribes[b].id);
-        let odds = attack_strength / (guard * resisted).max(1.0);
+        let odds = raid_strength / (guard * resisted).max(1.0);
         let wealth = (stores(world, b) / (world.tribes[b].members.len() as f32 + 1.0)).min(2.0);
         let hostility = (-relation).max(0.0);
         let raid = RAID_RATE
@@ -789,7 +800,7 @@ fn war_stage(world: &mut World, a: usize) {
         customs: attacker_customs[k],
         their_ferocity: defender_customs[k][culture::FEROCITY],
         related: related[k],
-        ours: attack_strength.max(own_band),
+        ours: if raid_levy > 0.0 && matches!(attack, Attack::Raid) { raid_strength } else { attack_strength.max(own_band) },
         theirs: match attack {
             Attack::Land(cell) => defence_at(world, b, cell) * rivers[k].1,
             Attack::Conquest => defence(world, b) * rivers[k].0 * breached[k],
@@ -862,6 +873,22 @@ fn campaign(world: &mut World, f: Factions, leader_pos: usize, plan: Plan, levie
     march(world, plan, party);
 }
 
+/// A chief who can send an order beyond their own following calls a few more.
+fn raid_levy(world: &World, leader: SimId) -> f32 {
+    if !hosts::on(world) || world.tribe.chief != Some(leader) {
+        return 0.0;
+    }
+    let levy = hosts::mobilization(world, &world.tribe);
+    if levy >= 0.10 { 0.25 * levy } else { 0.0 }
+}
+
+fn raid_candidate(world: &World, f: &Factions, i: usize, leader: usize) -> bool {
+    let s = world.sim(f.adults[i]);
+    i != leader && specialists::goes_to_war(s) && !specialists::is_fighter(s)
+        && !s.is_bound(world.month) && !f.is_below(i, leader)
+        && !warbands::comrades(world, s.id, f.adults[leader])
+}
+
 /// The war party of the active tribe: the leader and their following; for land
 /// or conquest, every adult who turns out as well.
 fn muster(world: &mut World, f: &Factions, leader_pos: usize, attack: Attack) -> Vec<SimId> {
@@ -872,7 +899,7 @@ fn muster(world: &mut World, f: &Factions, leader_pos: usize, attack: Attack) ->
     party.extend(f.rally(world, leader_pos, &[]));
     warbands::rally(world, f, leader_pos, &mut party, &mut Vec::new(), &[]);
     if matches!(attack, Attack::Conquest | Attack::Land(_)) {
-        let turnout = defence_turnout(world.tribe.cohesion) as f64;
+        let turnout = defence_turnout(world, &world.tribe, |turnout| turnout) as f64;
         for &id in &f.adults {
             if !party.contains(&id) && (specialists::is_fighter(world.sim(id)) || world.rng.gen_bool(turnout)) {
                 party.push(id);
@@ -886,6 +913,19 @@ fn muster(world: &mut World, f: &Factions, leader_pos: usize, attack: Attack) ->
         let certain = id == leader || goes && (specialists::is_fighter(s) || warbands::comrades(world, id, leader));
         if certain || goes && world.rng.gen_bool(culture::fights(world.sim(id), division) as f64) {
             party.push(id);
+        }
+    }
+    if matches!(attack, Attack::Raid) {
+        let levy = raid_levy(world, leader);
+        if levy > 0.0 {
+            for (i, &id) in f.adults.iter().enumerate() {
+                if raid_candidate(world, f, i, leader_pos) && !party.contains(&id) {
+                    let chance = levy * culture::fights(world.sim(id), division);
+                    if world.hosts_rng.gen_bool(chance as f64) {
+                        party.push(id);
+                    }
+                }
+            }
         }
     }
     party
@@ -967,7 +1007,7 @@ fn camp_guard(world: &World, a: usize, b: usize, attackers: &Customs) -> f32 {
 /// Share of a tribe who turn out against raiders, at the camp they fall on.
 fn raid_turnout(world: &World, b: usize, target: Option<usize>, attackers: &Customs) -> f32 {
     let hold = target.map_or_else(|| hold_of_camps(world, b), |at| ancestors::hold(world, &world.tribes[b], at));
-    (defence_turnout(world.tribes[b].cohesion) * resolve(attackers, false) * ancestors::stand(hold)).min(1.0)
+    defence_turnout(world, &world.tribes[b], |turnout| (turnout * resolve(attackers, false) * ancestors::stand(hold)).min(1.0))
 }
 
 /// Whether a tribe's camps are close enough together this month for all to come running.
@@ -1112,7 +1152,7 @@ pub(crate) fn sally(world: &mut World, a: usize, b: usize, cell: usize, party: &
     let (by, on) = (world.tribes[a].id, world.tribes[b].id);
     let helpers = tribute::defenders(world, by, b, Some(cell));
     let division = world.tribes[b].customs[culture::DIVISION];
-    let turnout = defence_turnout(world.tribes[b].cohesion);
+    let turnout = defence_turnout(world, &world.tribes[b], |turnout| turnout);
     let mut out: Vec<SimId> = Vec::new();
     for id in world.tribes[b].members.clone() {
         let s = world.sim(id);
@@ -1212,7 +1252,7 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
     };
     let mut defenders: Vec<SimId> = {
         let harder = if matches!(attack, Attack::Conquest) { resisted_conquest } else { resisted };
-        let turnout = (defence_turnout(world.tribes[b].cohesion) * harder * ancestors::stand(hold)).min(1.0) as f64;
+        let turnout = defence_turnout(world, &world.tribes[b], |turnout| (turnout * harder * ancestors::stand(hold)).min(1.0)) as f64;
         let division = world.tribes[b].customs[culture::DIVISION];
         let adults: Vec<SimId> =
             world.tribes[b].members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult() && specialists::goes_to_war(world.sim(id))).collect();
@@ -1514,7 +1554,8 @@ pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId]
     }
     world.stats.nobility.chariot_battles += any(Mount::Chariot) as u32;
     // What the beaten fell to, if it was that.
-    let fell = match vanguard(if won { &ridden } else { &ridden_by }, field) {
+    let charge = vanguard(if won { &ridden } else { &ridden_by }, field);
+    let fell = match charge {
         Some(Mount::Chariot) => format!("{context}, run down by chariots"),
         Some(Mount::Cavalry) => format!("{context}, cut down by cavalry"),
         Some(_) => format!("{context}, ridden down by horsemen"),
@@ -1528,14 +1569,37 @@ pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId]
         war.register(world, attackers, defenders);
     }
     let (losing_side, winning_side) = (war.map(|w| w.casualty(!won)), war.map(|w| w.casualty(won)));
-    for &id in losers {
-        if world.rng.gen_bool(loser_deaths * mortal * warbands::cover(world, id, losers)) {
-            world.kill_in_battle(id, fell.clone(), losing_side);
+    if hosts::on(world) && !winners.is_empty() && !losers.is_empty() {
+        let fighters = losers.len() + winners.len();
+        let (winner_weapons, loser_weapons) = (hosts::weapons(world, winners), hosts::weapons(world, losers));
+        let tally = &mut world.stats.hosts;
+        tally.battles += 1;
+        tally.fighters += fighters as u64;
+        tally.largest = tally.largest.max(losers.len().max(winners.len()) as u32);
+        for (side, deaths, weapons, pursuit, how, campaign) in [
+            (losers, loser_deaths, winner_weapons, charge, fell.as_str(), losing_side),
+            (winners, winner_deaths, loser_weapons, None, context, winning_side),
+        ] {
+            for &id in side {
+                let more = hosts::battle_lethality(world.sim(id), weapons, pursuit, fighters);
+                let chance = (deaths * mortal * warbands::cover(world, id, side) * more).min(0.45);
+                world.stats.hosts.lethality += more;
+                if world.rng.gen_bool(chance) {
+                    world.stats.hosts.deaths += world.sim(id).alive as u32;
+                    world.kill_in_battle(id, how.to_string(), campaign);
+                }
+            }
         }
-    }
-    for &id in winners {
-        if world.rng.gen_bool(winner_deaths * mortal * warbands::cover(world, id, winners)) {
-            world.kill_in_battle(id, context.to_string(), winning_side);
+    } else {
+        for &id in losers {
+            if world.rng.gen_bool(loser_deaths * mortal * warbands::cover(world, id, losers)) {
+                world.kill_in_battle(id, fell.clone(), losing_side);
+            }
+        }
+        for &id in winners {
+            if world.rng.gen_bool(winner_deaths * mortal * warbands::cover(world, id, winners)) {
+                world.kill_in_battle(id, context.to_string(), winning_side);
+            }
         }
     }
     warbands::after_battle(world, attackers, defenders, won);

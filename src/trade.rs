@@ -2122,7 +2122,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     let (mut promised, mut turned_down): (BTreeMap<SimId, f32>, u32) = (BTreeMap::new(), 0);
     let theirs_to_eat = buyer.larder.filter(|l| free && !l.herd).map(|l| worth::table(world, l.keeper));
     // What people give for fine things out of their own purses, and what of the camp's coin is spoken for by that.
-    let (mut own_coin, mut spoken_for): (Vec<(SimId, f32)>, f32) = (Vec::new(), 0.0);
+    let (mut own_coin, mut spoken_for): (Vec<(SimId, usize, f32)>, f32) = (Vec::new(), 0.0);
     // What there is besides food where people take whatever they think others will, what of it goes for each thing, and what each seller was promised.
     let paid_in_kind = money::on(world);
     let there = money::still_there(world, &buyer.chest);
@@ -2137,7 +2137,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
         let (most_food, most_coin) = (spare.min(carried) - food - used_hold, purse - spoken_for - coin);
         let from_own = match *item {
             Item::Fine(_, who, ..) => {
-                let spent = own_coin.iter().filter(|x| x.0 == who).fold(0.0, |all, x| all + x.1);
+                let spent = own_coin.iter().filter(|x| x.0 == who).fold(0.0, |all, x| all + x.2);
                 // If they are left with too little to go shopping, that is out of the camp's purse as well.
                 let has = if paid_in_kind { money::coin_of(&mut chest, who).map_or(0.0, |n| *n) } else { most_coin };
                 let pays = purse > 0.0 && value + 2.0 * SMALL_CHANGE <= has && luxury::affords(world, who, value, spent) && (!paid_in_kind || money::takes_coin(world, item.seller()));
@@ -2203,7 +2203,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
                     if let Some(has) = money::coin_of(&mut chest, who).filter(|_| paid_in_kind) {
                         *has -= in_coin;
                     }
-                    own_coin.push((who, in_coin));
+                    own_coin.push((who, paid.len(), in_coin));
                     spoken_for += in_coin + 2.0 * SMALL_CHANGE;
                 }
                 _ if paid_in_kind => {}
@@ -2235,8 +2235,6 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     if items.is_empty() {
         return false;
     }
-    let all_coin = own_coin.iter().fold(coin, |all, x| all + x.1);
-    let trip = Trip { tribes: (from.tribe, to.tribe), camps: (from.cell, to.cell), party: &party, food, goods, coin: all_coin, house: None, gain: Some(GAIN * 2.0 * (food + all_coin + in_kind)), cargo: Cargo::Barter, fine: false };
     let hull = ships::at_hand(world, from.tribe, from.cell, to.cell, None).map(|s| s.1);
     // What isn't there yet is made before they go.
     let metal: Vec<(SimId, Ores)> = items.iter().filter_map(|i| Some((i.seller(), i.made()?))).map(|(id, a)| (id, ores::sets_to_work(world, id, a))).collect();
@@ -2246,12 +2244,24 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     let before = money::audit::all(world);
     let packed = money::pack(world, &there, &mut given);
     if paid_in_kind {
-        own_coin.iter().for_each(|&(who, sum)| world.sim_mut(who).coin -= sum);
+        let checked = crate::hosts::on(world);
+        for (who, item, sum) in &mut own_coin {
+            let purse = &mut world.sim_mut(*who).coin;
+            // The chest is packed before the private purses are debited.
+            // Grouping the payments that way can round away the last bit of coin.
+            if checked && *sum > *purse {
+                *sum = (*purse).max(0.0);
+                paid[*item].1 = *sum;
+            }
+            *purse -= *sum;
+        }
     }
+    let all_coin = own_coin.iter().fold(coin, |all, x| all + x.2);
+    let trip = Trip { tribes: (from.tribe, to.tribe), camps: (from.cell, to.cell), party: &party, food, goods, coin: all_coin, house: None, gain: Some(GAIN * 2.0 * (food + all_coin + in_kind)), cargo: Cargo::Barter, fine: false };
     let ((passage, path), left) = money::with_cart(world, packed, |world| travel(world, &trip));
     if !passage.went {
         if paid_in_kind {
-            own_coin.iter().for_each(|&(who, sum)| world.sim_mut(who).coin += sum);
+            own_coin.iter().for_each(|&(who, _, sum)| world.sim_mut(who).coin += sum);
         }
         money::unpack(world, &there, &given);
         metal.into_iter().for_each(|(id, of)| ores::thinks_better(world, id, of));
@@ -2261,7 +2271,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     if let Some(larder) = buyer.larder {
         take_from(world, larder, food);
     }
-    for &(who, sum) in &own_coin {
+    for &(who, _, sum) in &own_coin {
         world.sim_mut(who).coin -= if paid_in_kind { 0.0 } else { sum };
         world.stats.guilds.coin_traded += sum;
     }

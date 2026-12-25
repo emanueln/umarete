@@ -18,6 +18,7 @@ use crate::letters;
 use crate::camp;
 use crate::culture;
 use crate::farm;
+use crate::hosts;
 use crate::genes::Trait;
 use crate::mining;
 use crate::intertribal::{self, defence, main_camp, relatedness_by_id};
@@ -170,7 +171,7 @@ pub fn help(world: &World, foe: u32, b: usize) -> f32 {
         return sworn;
     }
     let Some(at) = main_camp(world, b) else { return sworn };
-    let lord = protector(world, foe, b).map_or(0.0, |l| HELP * strength(world, l, at, HELP_REACH));
+    let lord = protector(world, foe, b).map_or(0.0, |l| HELP * strength(world, l, at, HELP_REACH, HELP));
     let led = living_chief(world, &world.tribes[b]).is_some();
     let levy = if led { expected(world, world.tribes[b].id, defence(world, b), foe, at, HELP_REACH) } else { 0.0 };
     lord + levy + sworn
@@ -179,11 +180,11 @@ pub fn help(world: &World, foe: u32, b: usize) -> f32 {
 /// Fighting strength that tribe `t` can be expected to bring to the main camp of `b`, and those who
 /// come from there to a parcel.
 pub(crate) fn could_send(world: &World, t: usize, b: usize) -> f32 {
-    main_camp(world, b).map_or(0.0, |at| HELP * strength(world, t, at, HELP_REACH))
+    main_camp(world, b).map_or(0.0, |at| HELP * strength(world, t, at, HELP_REACH, HELP))
 }
 
 pub(crate) fn come(world: &mut World, t: usize, at: usize) -> Vec<SimId> {
-    turn_out(world, t, at, HELP_REACH)
+    turn_out(world, t, at, HELP_REACH, HELP)
 }
 
 /// Fighting strength the tributaries of `lord` can be expected to add to an
@@ -194,8 +195,9 @@ pub fn levy_help(world: &World, lord: u32, lord_defence: f32, foe: u32, at: usiz
 }
 
 fn expected(world: &World, lord: u32, lord_defence: f32, foe: u32, at: usize, reach: usize) -> f32 {
-    let obeying = |&t: &usize| (1.0 - refusal(world, t, lord, lord_defence, foe)) * strength(world, t, at, reach);
-    HELP * tributaries(world, lord, foe).iter().map(obeying).sum::<f32>()
+    let turnout = if hosts::on(world) { hosts::people(world, lord).map_or(HELP, |t| levy_turnout(world, t)) } else { HELP };
+    let obeying = |&t: &usize| (1.0 - refusal(world, t, lord, lord_defence, foe)) * strength(world, t, at, reach, turnout);
+    turnout * tributaries(world, lord, foe).iter().map(obeying).sum::<f32>()
 }
 
 /// Those who pay `lord` directly, other than `foe`.
@@ -230,7 +232,7 @@ fn near(world: &World, t: usize, at: usize, reach: usize) -> Vec<SimId> {
 
 /// Fighting strength of all of them together, with those who live by fighting
 /// counted for more: they all come, and of the others only some.
-fn strength(world: &World, t: usize, at: usize, reach: usize) -> f32 {
+fn strength(world: &World, t: usize, at: usize, reach: usize, turnout: f32) -> f32 {
     let mut last = (camp::NO_CAMP, false);
     let could = |f: &&Fighter| {
         if f.camp != last.0 {
@@ -238,18 +240,18 @@ fn strength(world: &World, t: usize, at: usize, reach: usize) -> f32 {
         }
         last.1 && f.alive && f.fights > 0.0
     };
-    let brings = |f: &Fighter| if f.paid { f.power / HELP } else { f.power * f.fights };
+    let brings = |f: &Fighter| if f.paid { f.power / turnout } else { f.power * f.fights };
     // Those of `near`.
     intertribal::fighters(world, t).iter().filter(could).map(|f| brings(f) * f.bonus).sum()
 }
 
 /// Those of them who come.
-fn turn_out(world: &mut World, t: usize, at: usize, reach: usize) -> Vec<SimId> {
+fn turn_out(world: &mut World, t: usize, at: usize, reach: usize, turnout: f32) -> Vec<SimId> {
     let division = world.tribes[t].customs[culture::DIVISION];
     let mut came = near(world, t, at, reach);
     came.retain(|&id| {
         let s = world.sim(id);
-        let chance = if specialists::is_fighter(s) { 1.0 } else { HELP * culture::fights(s, division) };
+        let chance = if specialists::is_fighter(s) { 1.0 } else { turnout * culture::fights(s, division) };
         world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64)
     });
     came
@@ -257,8 +259,8 @@ fn turn_out(world: &mut World, t: usize, at: usize, reach: usize) -> Vec<SimId> 
 
 /// Those a tribe sends when called: whoever turns out, or else one of them,
 /// so that it never answers without sending anybody.
-fn send(world: &mut World, t: usize, at: usize, reach: usize) -> Vec<SimId> {
-    let came = turn_out(world, t, at, reach);
+fn send(world: &mut World, t: usize, at: usize, reach: usize, turnout: f32) -> Vec<SimId> {
+    let came = turn_out(world, t, at, reach, turnout);
     if !came.is_empty() {
         return came;
     }
@@ -277,7 +279,7 @@ pub fn defenders(world: &mut World, foe: u32, b: usize, at: Option<usize>) -> Ve
         return allies;
     }
     if let Some(l) = protector(world, foe, b) {
-        let fighters = turn_out(world, l, at, HELP_REACH);
+        let fighters = turn_out(world, l, at, HELP_REACH, HELP);
         if !fighters.is_empty() {
             world.stats.tribute.defended += 1;
             world.stats.tribute.helpers += fighters.len() as u32;
@@ -313,6 +315,12 @@ pub fn power(world: &World, allies: &[Allies]) -> f32 {
     allies.iter().flat_map(power).sum()
 }
 
+/// The overlord can send rolls and orders with the summons.
+fn levy_turnout(world: &World, lord: &Tribe) -> f32 {
+    let levy = hosts::mobilization(world, lord);
+    if levy > 0.0 { HELP + 0.30 * levy } else { HELP }
+}
+
 /// Tribe `l`'s chief calls on every tributary with fighters within reach, for
 /// an attack or in its defence. Whoever refuses pays no longer.
 fn call(world: &mut World, l: usize, foe: u32, at: usize, defending: bool) -> Vec<Allies> {
@@ -321,6 +329,7 @@ fn call(world: &mut World, l: usize, foe: u32, at: usize, defending: bool) -> Ve
     }
     let lord = world.tribes[l].id;
     let reach = if defending { HELP_REACH } else { LEVY_REACH };
+    let turnout = levy_turnout(world, &world.tribes[l]);
     let mut allies = Vec::new();
     for t in tributaries(world, lord, foe) {
         if near(world, t, at, reach).is_empty() {
@@ -336,7 +345,7 @@ fn call(world: &mut World, l: usize, foe: u32, at: usize, defending: bool) -> Ve
             continue;
         }
         world.stats.tribute.answered += 1;
-        let fighters = send(world, t, at, reach);
+        let fighters = send(world, t, at, reach, turnout);
         let tribe = world.tribes[t].id;
         world.shift_relation(tribe, foe, -MEDDLING);
         allies.push(Allies { tribe, fighters });
@@ -888,7 +897,7 @@ mod tests {
             assert_eq!((t.answered, t.refused, t.levied_attack + t.levied_defence), (1, 0, 1));
             assert_eq!(came.iter().map(|x| x.fighters.clone()).collect::<Vec<_>>(), [vec![one]]);
             assert!(w.relation(w.tribes[1].id, foe) < 0.0);
-            alone += turn_out(&mut w, 1, 2, LEVY_REACH).is_empty() as u32;
+            alone += turn_out(&mut w, 1, 2, LEVY_REACH, HELP).is_empty() as u32;
         }
         assert!(alone > 0);
         // Nobody asks people of whom custom lets none fight.

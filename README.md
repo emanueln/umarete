@@ -352,6 +352,9 @@ cargo run --release -- --no-levies
 # Turn off field damage, campaign rations, sickness carried by armies and war aftermath tallies
 cargo run --release -- --no-war-ravages
 
+# Keep the old muster, retainer and battle casualty rules
+cargo run --release -- --no-war-scale
+
 # No priests who come over the sea with the god of their land and stay to preach it (they need the world beyond the sea, belief and many gods)
 cargo run --release -- --no-foreign-priests
 
