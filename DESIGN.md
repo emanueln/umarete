@@ -5015,7 +5015,7 @@ Four learned crafts of the Bronze and Iron Ages (`arms.rs`):
 | | Age | Builds on | Comes to |
 | --- | --- | --- | --- |
 | Composite bow | Bronze | bow, husbandry | herders, most of all nomads and those with horses |
-| Bronze armor | Bronze | armor, bronze weapons | smiths who have cast ten blades or more |
+| Bronze armor | Bronze | armor, bronze weapons (or ironworking) | smiths who have cast ten blades or more (bronze, iron, or steel) |
 | Cavalry | Iron | horsemanship | peoples with horses and somebody who forges bits |
 | Siegecraft | Iron | masonry, wheel | masons whose people work iron |
 
@@ -5034,6 +5034,8 @@ coats of mail had been made against 197 suits of bronze; in no other more than 8
 
 The report has a line `War gear:`, `--csv` adds `composite_bows`, `bronze_armor`, `mail`, `cavalry` and `engines`, and the live view says what a people goes to war with.
 `--no-arms` turns all of it off, and so do `--no-advanced-tech` and `--no-war-prep`. Rolls are on a stream of their own (`World::arms_rng`).
+
+**Iron Age catch-up and armor lockout (#176).** Three small bugs used to leave peoples in the Iron Age stuck without bronze armor, mail or missed earlier crafts: `arms::use_for(Tech::BronzeArmor)` counted only `Artifact::BronzeWeapon`, so switching to iron or steel blades killed the trigger; `tech::can_learn` required `BronzeWeapon` even for smiths who already knew `Ironworking`; and `eras::factor` dropped the catch-up multiplier back to `1.0×` on entering the Iron Age because `Era::Iron.usual()` is `f64::INFINITY`. Now bronze, iron and steel weapons all count toward `BronzeArmor`, `can_learn` accepts `Armor` with either `BronzeWeapon` or `Ironworking` (leaving `Era::Bronze` placement and `eras::knowable` unchanged), and `eras::catch_up` keeps `LATE` (`3.0×`) for one era behind and `LATEST` (`5.0×`) for two or more once a people reaches the Iron Age. With `--no-tech-eras --no-arms` (seeds 1–3, 120y small worlds) and `--no-tech-eras` (seeds 1–2), fingerprint, report and CSV stayed byte-identical (`db2b4e68`, `9bc9b602`, `e870db2e`, `ff1efa60`, `4a9a7ba7`). On a 150-year small `--start-age iron` world (seed 1, baseline only — stopped once population passed 2,600 alive), founders started with `bronze armor` (0 held at end, 251 coats of mail made, 7 held), `0` bronze weapons and `8` iron weapons.
 
 ### Stone walls and sieges
 

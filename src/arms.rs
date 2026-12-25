@@ -41,7 +41,7 @@ const FROM_THE_SADDLE: f32 = 1.15;
 const BREACHED: f32 = 0.4;
 const CREW: usize = 12;
 /// Horses in a people's hands from which it is as likely as can be to come to
-/// cavalry, and weapons of bronze from which it is to come to armor of it.
+/// cavalry, and weapons of bronze, iron or steel from which it is to come to armor.
 const HERD: f64 = 20.0;
 const FORGED: f64 = 10.0;
 
@@ -101,7 +101,14 @@ pub(crate) fn use_for(world: &World, id: SimId, t: Tech) -> f64 {
             if keeps.iter().sum::<f32>() < 1.0 { 0.0 } else { steppe * (1.0 + (keeps[herds::HORSES] as f64 / HERD).min(1.0)) }
         }
         Tech::BronzeArmor => {
-            let blades: u32 = world.tribe_population(tribe).map(|s| s.goods[Artifact::BronzeWeapon as usize] as u32).sum();
+            let blades: u32 = world
+                .tribe_population(tribe)
+                .map(|s| {
+                    s.goods[Artifact::BronzeWeapon as usize] as u32
+                        + s.goods[Artifact::IronWeapon as usize] as u32
+                        + s.goods[Artifact::SteelWeapon as usize] as u32
+                })
+                .sum();
             4.0 * (blades as f64 / FORGED).min(1.0)
         }
         Tech::Cavalry if anyone(world, tribe, Tech::Ironworking) => 4.0 * steppe * (herds::kept_by(world, &tribe.members)[herds::HORSES] as f64 / HERD).min(1.0),
@@ -344,5 +351,15 @@ mod tests {
         assert_eq!(use_for(&w, m[0], Tech::BronzeArmor), 0.0);
         give(&mut w, m[2], Artifact::BronzeWeapon);
         assert!(use_for(&w, m[0], Tech::BronzeArmor) > 0.0);
+    }
+
+    #[test]
+    fn iron_and_steel_weapons_also_drive_bronze_armor() {
+        for blade in [Artifact::IronWeapon, Artifact::SteelWeapon] {
+            let (mut w, m) = world(armed());
+            assert_eq!(use_for(&w, m[0], Tech::BronzeArmor), 0.0);
+            give(&mut w, m[0], blade);
+            assert!(use_for(&w, m[0], Tech::BronzeArmor) > 0.0, "{}", blade.name());
+        }
     }
 }
