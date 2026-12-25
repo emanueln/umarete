@@ -83,12 +83,17 @@ const WARES: [&[Luxury]; REALMS] = [&[Luxury::Amber, Luxury::Furs], &[Luxury::In
 const TIN_REALM: usize = 0;
 /// Monthly chance that war breaks out in one, how bad it gets, and what is left of it a month later.
 const FLARES: f64 = 1.0 / (12.0 * 45.0);
+const FLARES_DOOM: f64 = 1.0 / (12.0 * 20.0);
 const FLARE: (f32, f32) = (0.5, 1.0);
 const CALMS: f32 = 0.982;
+const CALMS_DOOM: f32 = 0.99;
 /// What a month without sun adds to it at its darkest, and what a great disaster here does,
-/// which is felt as far away as that.
+/// which is felt as far away as that. In an apocalyptic world droughts shake them too.
 const SUNLESS: f32 = 0.08;
+const SUNLESS_DOOM: f32 = 0.14;
 const SHAKEN: f32 = 0.3;
+const SHAKEN_DOOM: f32 = 0.5;
+const PARCHED_DOOM: f32 = 0.25;
 /// Turmoil from which people here notice that the ships stay away.
 const CUT_OFF: f32 = 0.5;
 
@@ -186,19 +191,21 @@ const NOBODY: u32 = u32::MAX;
 /// Monthly chance in season that a fleet comes, with the realms at peace and at their worst, and how much
 /// likelier it is in an apocalyptic world.
 const FLEETS: (f64, f64) = (1.0 / (12.0 * 150.0), 1.0 / (12.0 * 12.0));
-const DOOM: f64 = 2.5;
+const DOOM: f64 = 5.0;
 /// Ships in one, by whether the world is an apocalyptic one, and fighters in each.
-const SHIPS: [(u32, u32); 2] = [(1, 3), (2, 5)];
+const SHIPS: [(u32, u32); 2] = [(1, 3), (3, 8)];
 const FIGHTERS: usize = 11;
 /// People on the coast for each ship after the first: with fewer there isn't enough to share out.
-const TO_A_SHIP: usize = 70;
-/// Fleets in a wave, the months over which they come, and the years until there can be another.
-const WAVE: (u32, u32) = (2, 4);
+const TO_A_SHIP: [usize; 2] = [70, 35];
+/// Fleets in a wave, the months over which they come, the years until there can be another, and
+/// the turmoil abroad that sets one off even without a disaster here (apocalyptic only).
+const WAVE: (u32, u32) = (3, 6);
 const WAVE_LASTS: (u32, u32) = (4, 60);
-const WAVES_APART: u32 = 12 * 15;
+const WAVES_APART: u32 = 12 * 8;
+const TURMOIL_WAVE: f32 = 0.85;
 /// How likely those who come are to have nothing to go back to, in quiet times and at the
-/// worst, and women and children for each fighter then.
-const HOMELESS: (f32, f32) = (0.2, 0.8);
+/// worst, by whether the world is an apocalyptic one, and women and children for each fighter then.
+const HOMELESS: [(f32, f32); 2] = [(0.2, 0.8), (0.45, 0.95)];
 const FAMILIES: f32 = 0.7;
 /// How likely the islanders have to think it that they lose before a chief who wants no fight pays,
 /// and how much bolder ambition makes them.
@@ -578,14 +585,17 @@ fn worst(world: &World) -> f32 {
 
 /// War, and disasters that are felt over there as well.
 fn omens(world: &mut World) {
+    let doom = world.cfg.apocalyptic;
     let dim = world.skies.winter.map_or(0.0, |w| w.1);
     let great = |k: Kind| matches!(k, Kind::Volcano | Kind::Tsunami);
     let struck = world.skies.events.iter().any(|e| e.month == world.month && great(e.kind));
-    let shaken = if struck { SHAKEN } else { 0.0 };
+    let parched = doom && world.skies.droughts.iter().any(|d| d.since == world.month);
+    let shaken = if struck { if doom { SHAKEN_DOOM } else { SHAKEN } } else { 0.0 } + if parched { PARCHED_DOOM } else { 0.0 };
+    let (flares, calms, sunless) = if doom { (FLARES_DOOM, CALMS_DOOM, SUNLESS_DOOM) } else { (FLARES, CALMS, SUNLESS) };
     for r in 0..REALMS {
-        let flare = if world.offmap_rng.gen_bool(FLARES) { world.offmap_rng.gen_range(FLARE.0..=FLARE.1) } else { 0.0 };
+        let flare = if world.offmap_rng.gen_bool(flares) { world.offmap_rng.gen_range(FLARE.0..=FLARE.1) } else { 0.0 };
         let realm = &mut world.offmap.realms[r];
-        realm.turmoil = ((realm.turmoil * CALMS).max(flare) + SUNLESS * dim + shaken).min(1.0);
+        realm.turmoil = ((realm.turmoil * calms).max(flare) + sunless * dim + shaken).min(1.0);
     }
     let tin = &world.offmap.realms[TIN_REALM];
     let (turmoil, missed, known) = (tin.turmoil, tin.missed, tin.called.is_some());
@@ -603,11 +613,11 @@ fn omens(world: &mut World) {
     } else if missed && turmoil < CUT_OFF / 2.0 {
         world.offmap.realms[TIN_REALM].missed = false;
     }
-    // In an apocalyptic world whole peoples are on the move after a great disaster.
+    // In an apocalyptic world whole peoples are on the move after a great disaster, or when war abroad peaks.
     let starts = world.skies.winter.is_some_and(|w| w.0 == world.month);
-    let parched = world.skies.events.iter().any(|e| e.month == world.month && e.kind == Kind::Drought);
+    let peaking = doom && worst(world) >= TURMOIL_WAVE;
     let quiet = world.offmap.wave.is_none_or(|w| world.month >= w + WAVES_APART);
-    if world.cfg.apocalyptic && quiet && (struck || starts || parched) && world.month >= world.offmap.found {
+    if doom && quiet && (struck || starts || parched || peaking) && world.month >= world.offmap.found {
         world.offmap.wave = Some(world.month);
         world.stats.offmap.waves += 1;
         for _ in 0..world.offmap_rng.gen_range(WAVE.0..=WAVE.1) {
@@ -1396,11 +1406,13 @@ fn raiders(world: &mut World) {
             parent: None,
             realm: Some(r),
         };
-        let homeless = HOMELESS.0 + (HOMELESS.1 - HOMELESS.0) * turmoil;
+        let apocalyptic = world.cfg.apocalyptic as usize;
+        let (homeless_lo, homeless_hi) = HOMELESS[apocalyptic];
+        let homeless = homeless_lo + (homeless_hi - homeless_lo) * turmoil;
         let stay = world.offmap_rng.gen_bool(homeless as f64);
-        let (least, most) = SHIPS[world.cfg.apocalyptic as usize];
+        let (least, most) = SHIPS[apocalyptic];
         let there: usize = ports(world).iter().map(|p| p.2.len()).sum();
-        let ships = (world.offmap_rng.gen_range(least..=most) as usize).min(1 + there / TO_A_SHIP);
+        let ships = (world.offmap_rng.gen_range(least..=most) as usize).min(1 + there / TO_A_SHIP[apocalyptic]);
         fleet(world, folk, ships, stay);
     }
 }
@@ -2686,6 +2698,158 @@ pub(crate) mod tests {
         };
         let (usual, doom) = (fleets(false), fleets(true));
         assert!(usual.1 == 0 && doom.1 >= 12 && doom.0 > 3 * usual.0.max(1), "{usual:?} {doom:?}");
+    }
+
+    #[test]
+    fn apocalyptic_turmoil_hits_harder_and_lingers_longer() {
+        let drought = |since| crate::disasters::Drought { centre: 0, radius: 1.0, depth: 0.5, since, until: since + 12, year: 1.0, caught: Vec::new() };
+        let mut usual = world(3);
+        let mut doom = world(3);
+        doom.cfg.apocalyptic = true;
+        // Start from zero turmoil with a real drought in skies.droughts and a dim sky.
+        for r in 0..REALMS {
+            usual.offmap.realms[r].turmoil = 0.0;
+            doom.offmap.realms[r].turmoil = 0.0;
+        }
+        let mut usual_rng = usual.offmap_rng.clone();
+        let mut doom_rng = doom.offmap_rng.clone();
+        let usual_flare = if usual_rng.gen_bool(FLARES) { usual_rng.gen_range(FLARE.0..=FLARE.1) } else { 0.0 };
+        let doom_flare = if doom_rng.gen_bool(FLARES_DOOM) { doom_rng.gen_range(FLARE.0..=FLARE.1) } else { 0.0 };
+        usual.skies.droughts.push(drought(0));
+        doom.skies.droughts.push(drought(0));
+        usual.skies.winter = Some((0, 0.5));
+        doom.skies.winter = Some((0, 0.5));
+        omens(&mut usual);
+        omens(&mut doom);
+        let expected_usual = (usual_flare + SUNLESS * 0.5).min(1.0);
+        let expected_doom = (doom_flare + SUNLESS_DOOM * 0.5 + PARCHED_DOOM).min(1.0);
+        assert!((usual.offmap.realms[0].turmoil - expected_usual).abs() < 1e-6);
+        assert!((doom.offmap.realms[0].turmoil - expected_doom).abs() < 1e-6);
+        // Verify a drought alone shakes apocalyptic realms and leaves normal worlds alone.
+        let quiet_seed = (0..100).find(|&s| {
+            let mut r1 = world(s).offmap_rng;
+            let mut r2 = r1.clone();
+            let f1 = (0..REALMS).any(|_| r1.gen_bool(FLARES));
+            let f2 = (0..REALMS).any(|_| r2.gen_bool(FLARES_DOOM));
+            !f1 && !f2
+        }).expect("a seed with no flares in month 0");
+        let mut calm_usual = world(quiet_seed);
+        let mut calm_doom = world(quiet_seed);
+        calm_doom.cfg.apocalyptic = true;
+        for r in 0..REALMS {
+            calm_usual.offmap.realms[r].turmoil = 0.0;
+            calm_doom.offmap.realms[r].turmoil = 0.0;
+        }
+        calm_usual.skies.droughts.push(drought(0));
+        calm_doom.skies.droughts.push(drought(0));
+        omens(&mut calm_usual);
+        omens(&mut calm_doom);
+        assert_eq!(calm_usual.offmap.realms[0].turmoil, 0.0);
+        assert!((calm_doom.offmap.realms[0].turmoil - PARCHED_DOOM).abs() < 1e-6);
+        // Normal world turmoil calms faster than apocalyptic turmoil (deterministic flare-free seed).
+        calm_usual = world(quiet_seed);
+        calm_doom = world(quiet_seed);
+        calm_doom.cfg.apocalyptic = true;
+        calm_usual.offmap.realms[0].turmoil = 0.8;
+        calm_doom.offmap.realms[0].turmoil = 0.8;
+        omens(&mut calm_usual);
+        omens(&mut calm_doom);
+        assert!((calm_usual.offmap.realms[0].turmoil - 0.8 * CALMS).abs() < 1e-6);
+        assert!((calm_doom.offmap.realms[0].turmoil - 0.8 * CALMS_DOOM).abs() < 1e-6);
+        assert!(calm_doom.offmap.realms[0].turmoil > calm_usual.offmap.realms[0].turmoil);
+        // Verify RNG draws in normal mode match a direct gen_bool(FLARES) loop.
+        let mut rng_check = world(3).offmap_rng;
+        for _ in 0..REALMS {
+            if rng_check.gen_bool(FLARES) {
+                let _ = rng_check.gen_range(FLARE.0..=FLARE.1);
+            }
+        }
+        assert!(usual.offmap_rng == rng_check);
+    }
+
+    #[test]
+    fn apocalyptic_waves_fleets_and_homeless_share_scale_up() {
+        let drought = |since| crate::disasters::Drought { centre: 0, radius: 1.0, depth: 0.5, since, until: since + 12, year: 1.0, caught: Vec::new() };
+        // Real drought in skies.droughts starts an apocalyptic wave, respecting cooldown.
+        let mut w = world(11);
+        w.cfg.apocalyptic = true;
+        w.offmap.found = 0;
+        w.skies.droughts.push(drought(0));
+        omens(&mut w);
+        assert_eq!(w.stats.offmap.waves, 1);
+        let first_count = w.offmap.coming.len() as u32;
+        assert!((WAVE.0..=WAVE.1).contains(&first_count), "{first_count}");
+        // Another drought before WAVES_APART does not trigger a new wave.
+        w.month = WAVES_APART - 1;
+        w.skies.droughts.push(drought(w.month));
+        omens(&mut w);
+        assert_eq!(w.stats.offmap.waves, 1);
+        // At WAVES_APART it does.
+        w.month = WAVES_APART;
+        w.skies.droughts.push(drought(w.month));
+        omens(&mut w);
+        assert_eq!(w.stats.offmap.waves, 2);
+
+        // Peak turmoil abroad also triggers a wave in apocalyptic mode after found and cooldown.
+        let mut peaked = world(12);
+        peaked.cfg.apocalyptic = true;
+        peaked.offmap.found = 10;
+        peaked.offmap.realms[0].turmoil = 0.95;
+        peaked.month = 5;
+        omens(&mut peaked);
+        assert_eq!(peaked.stats.offmap.waves, 0, "before found");
+        peaked.offmap.realms[0].turmoil = 0.95;
+        peaked.month = 10;
+        omens(&mut peaked);
+        assert_eq!(peaked.stats.offmap.waves, 1, "at peak turmoil after found");
+
+        // Normal world ignores eruptions, droughts, and peak turmoil for waves completely.
+        let mut norm = world(11);
+        norm.offmap.found = 0;
+        norm.offmap.realms[0].turmoil = 0.99;
+        norm.skies.droughts.push(drought(0));
+        norm.skies.events.push(crate::disasters::Event { month: 0, kind: Kind::Volcano, cells: Vec::new(), strength: 1.0 });
+        omens(&mut norm);
+        assert_eq!(norm.stats.offmap.waves, 0);
+        assert!(norm.offmap.coming.is_empty());
+
+        // Apocalyptic raiders arrive with larger fleets (above the old 5-ship cap) and more settlers.
+        let sample = |apocalyptic: bool| {
+            let mut max_raiders = 0u32;
+            let mut settlers = 0u32;
+            let mut fleets = 0u32;
+            for seed in 0..40 {
+                let mut w = world(seed);
+                w.cfg.apocalyptic = apocalyptic;
+                // Crowd the coast so the coastal ship cap allows full fleet sizes.
+                let base_id = w.tribes[0].members[1];
+                let g = w.sim(base_id).genome.clone();
+                let tid = w.tribes[0].id;
+                for _ in 0..250 {
+                    let id = w.add_sim(g.clone(), None, None, 300);
+                    (w.sim_mut(id).camp, w.sim_mut(id).tribe) = (HERE, tid);
+                    w.tribes[0].members.push(id);
+                }
+                for realm in w.offmap.realms.iter_mut().take(REALMS) {
+                    realm.turmoil = 0.95;
+                }
+                w.offmap.coming.push(0);
+                // Force a sailing month.
+                w.month = (0..12).find(|&m| {
+                    (0..w.land.len()).find(|&c| lands(&w, c)).is_some_and(|c| w.land.season(c, m) >= 1.0)
+                }).expect("sailing month");
+                w.offmap.coming[0] = w.month;
+                raiders(&mut w);
+                fleets += w.stats.offmap.fleets;
+                settlers += w.stats.offmap.settled;
+                max_raiders = max_raiders.max(w.stats.offmap.raiders);
+            }
+            (fleets, max_raiders, settlers)
+        };
+        let (norm_s, doom_s) = (sample(false), sample(true));
+        // Normal max is 3 ships * 11 * 1.7 ≈ 56 (single fleet); apocalyptic reaches up to 8 ships * 11 * 1.7 ≈ 149.
+        assert!(doom_s.0 >= 40 && norm_s.0 >= 40, "{norm_s:?} {doom_s:?}");
+        assert!(doom_s.1 > norm_s.1 && doom_s.1 > 5 * FIGHTERS as u32, "{norm_s:?} {doom_s:?}");
     }
 
     #[test]
