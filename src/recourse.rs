@@ -554,7 +554,7 @@ fn seek_patron(world: &mut World, h: usize, chief: SimId, case: &mut Case, forbi
         let faith = world.sim(chief).faith;
         asked.extend(belief::priest_of(world, &world.tribe, faith).filter(|&x| free(x)).map(Patron::Temple));
     }
-    asked.extend(guilds::of(world, keeper).map(|g| world.guilds[g].master).filter(|&x| free(x)).map(Patron::Guild));
+    asked.extend(guilds::formal_of(world, keeper).map(|g| world.guilds[g].master).filter(|&x| free(x)).map(Patron::Guild));
     if !fellows(world, chief, keeper).is_empty() {
         asked.push(Patron::Innkeepers);
     }

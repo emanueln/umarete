@@ -161,7 +161,16 @@ pub(crate) fn take_to_the_wild(world: &mut World, t: usize, group: &[SimId]) {
 /// by the customs they want themselves. Returns the new tribe's id.
 pub(crate) fn found_free(world: &mut World, t: usize, group: &[SimId], cells: &[usize]) -> u32 {
     let home = world.tribes[t].id;
-    let wants: Vec<culture::Customs> = group.iter().map(|&id| world.sim(id)).filter(|s| s.is_adult()).map(|s| culture::preference(s, None)).collect();
+    let wants: Vec<culture::Customs> = group
+        .iter()
+        .map(|&id| world.sim(id))
+        .filter(|s| s.is_adult())
+        .map(|s| {
+            let mut pref = culture::preference(s, None);
+            crate::unfree::hereditary(world, s, &mut pref);
+            pref
+        })
+        .collect();
     // Where they rose from, to tell whether they came over the sea.
     let from = group.first().map(|&id| world.sim(id).camp).filter(|&c| c != camp::NO_CAMP);
     let from = from.map_or_else(|| world.tribes[t].cells.clone(), |c| vec![c]);

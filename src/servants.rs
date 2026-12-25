@@ -188,7 +188,7 @@ pub(crate) fn buying_power(world: &World, id: SimId) -> f32 {
 
 /// Whether someone is a chief, a noble or the master of a guild.
 fn stands_high(world: &World, id: SimId) -> bool {
-    home(world, id).is_some_and(|t| t.chief == Some(id)) || nobility::noble(world, id) || guilds::led_by(world, id).is_some()
+    home(world, id).is_some_and(|t| t.chief == Some(id)) || nobility::noble(world, id) || guilds::formal_led_by(world, id).is_some()
 }
 
 fn keeps_staff(world: &World, id: SimId) -> bool {
@@ -204,7 +204,7 @@ pub(crate) fn greatness(world: &World, id: SimId) -> usize {
         more += CHIEF + if statecraft::on(world) && t.state.regime == Regime::Kingship { CROWNED } else { 0 };
     }
     more += if nobility::noble(world, id) { NOBLE } else { 0 };
-    more += if guilds::led_by(world, id).is_some() { MASTER } else { 0 };
+    more += if guilds::formal_led_by(world, id).is_some() { MASTER } else { 0 };
     more += if s.homes.iter().any(|h| h.stands() && h.size >= homes::GREAT && h.make > Make::Hut) { GREAT_HOUSE } else { 0 };
     more + ((means(world, id) - RICH) / PER_SLAVE).clamp(0.0, BY_WEALTH) as usize
 }

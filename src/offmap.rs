@@ -646,7 +646,7 @@ fn omens(world: &mut World) {
             world.offmap.coming.push(at);
         }
         world.offmap.coming.sort_unstable();
-        let tribe = world.landed().next().map(|t| t.id);
+        let tribe = world.landed().find(|t| t.cells.iter().any(|&c| world.land.is_coastal(c))).or_else(|| world.landed().next()).map(|t| t.id);
         if let Some(tribe) = tribe {
             world.chronicle(
                 ChronicleKind::War,

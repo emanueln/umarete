@@ -452,7 +452,7 @@ fn dominance(world: &World, tribe: &Tribe) -> f32 {
 
 /// Whether someone has means of their own: the head of a guild or a merchant house.
 fn of_means(world: &World, id: SimId) -> bool {
-    guilds::led_by(world, id).is_some()
+    guilds::formal_led_by(world, id).is_some()
 }
 
 /// Heads who aren't noble hold it against those who are.

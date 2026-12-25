@@ -860,16 +860,15 @@ fn underworld(world: &World) {
     if slavers::on(world) {
         let t = &s.slavers;
         let active = guilds::count(world).0[GuildKind::Slaver as usize];
-        let rings = if t.rings_formed > 0 {
+        let summary = if t.rings_formed > 0 {
             let live_rings = world.guilds.iter().filter(|g| g.ended.is_none() && g.kind == GuildKind::Slaver && g.ring).count();
-            format!(" ({} proto-rings, {} grew into guilds; {live_rings} rings still active)", t.rings_formed, t.upgraded)
+            format!("{} proto-rings, {} grew into guilds; {active} still active, {live_rings} of them rings, {} outlawed", t.rings_formed, t.upgraded, t.outlawed)
         } else {
-            String::new()
+            format!("{active} still active, {} outlawed", t.outlawed)
         };
         println!(
-            "Slavers: {} formed{rings} ({active} still active, {} outlawed); they bought {} people, caught {} in {} hunts ({} hunters killed) and sold {} for {:.0} food, {} of them to innkeepers",
+            "Slavers: {} formed ({summary}); they bought {} people, caught {} in {} hunts ({} hunters killed) and sold {} for {:.0} food, {} of them to innkeepers",
             some(s.guilds.slaver_formed as usize, "guild"),
-            t.outlawed,
             t.bought,
             t.caught,
             t.hunts,

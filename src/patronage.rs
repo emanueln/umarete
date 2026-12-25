@@ -346,7 +346,7 @@ pub(crate) fn month(world: &mut World) {
 /// Whether someone is the kind who gives feasts: high-born, master of a guild or
 /// house, a smith, or simply very rich.
 pub(crate) fn of_standing(world: &World, id: SimId, spare: f32) -> bool {
-    nobility::noble(world, id) || guilds::led_by(world, id).is_some() || specialists::is_smith(world.sim(id)) || spare >= VERY_RICH
+    nobility::noble(world, id) || guilds::formal_led_by(world, id).is_some() || specialists::is_smith(world.sim(id)) || spare >= VERY_RICH
 }
 
 fn feasts(world: &mut World, t: usize) {

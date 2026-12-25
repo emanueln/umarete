@@ -412,10 +412,10 @@ fn buyer(world: &World, victim: SimId, home: usize, captor: SimId) -> Option<(us
             if !s.alive || s.camp == NO_CAMP || camp::distance(world, from, s.camp) > reach || !bondage::could_buy(world, m, price) {
                 continue;
             }
-            let tavern_ring = crate::unfree::on(world) && slavers::tolerated(world, tribe) && vice::keeps(world, m, vice::Trade::Tavern).is_some();
+            let tavern_ring = crate::unfree::on(world) && custom && vice::keeps(world, m, vice::Trade::Tavern).is_some();
             let trade = if slavers::deals(world, m) {
                 2
-            } else if vice::of_age(world.sim(victim)) && vice::keeps_brothel(world, m) || tavern_ring {
+            } else if vice::of_age(world.sim(victim)) && (vice::keeps_brothel(world, m) || tavern_ring) {
                 1
             } else if custom {
                 0
@@ -806,5 +806,35 @@ mod tests {
             }
         }
         assert!(snatched > 15, "{snatched}");
+    }
+
+    #[test]
+    fn tavern_ring_buyer_respects_age_and_slaving_custom() {
+        let (mut w, a, b) = world(1);
+        w.cfg.unfree = true;
+        w.tribes[0].outcast = Some(crate::outcasts::Outcast { from: w.tribes[1].id, judge: None });
+        w.sim_mut(b[2]).age = ages::ADULT + 10; // Adult, but under vice::OF_AGE.
+        w.sim_mut(b[3]).store = 40.0;
+        let mut ring_tribe = w.tribes[1].clone();
+        ring_tribe.id = 99;
+        let ring_members = vec![b[3], b[4]];
+        w.tribes[1].members.retain(|id| !ring_members.contains(id));
+        ring_tribe.members = ring_members.clone();
+        ring_tribe.chief = None;
+        for &id in &ring_members {
+            w.sim_mut(id).tribe = 99;
+        }
+        w.tribes.push(ring_tribe);
+        w.houses.push(vice::House { trade: vice::Trade::Tavern, keeper: b[3], tribe: 99, cell: 1, opened: 0, closed: None, takings: 0.0, last: 0 });
+        for c in [culture::HARSHNESS, culture::HEREDITARY, culture::HIERARCHY, culture::FEROCITY] {
+            w.tribes[2].customs[c] = 0.8;
+        }
+        // Underage adult cannot go to the tavern at all.
+        assert_eq!(buyer(&w, b[2], 1, a[0]), Some((2, b[3])));
+        // Low slaving custom bars the tavern ring too.
+        w.sim_mut(b[2]).age = ages::ADULT + 100;
+        w.tribes[2].customs[culture::HARSHNESS] = 0.1;
+        w.tribes[2].customs[culture::HEREDITARY] = 0.1;
+        assert_eq!(buyer(&w, b[2], 1, a[0]), None);
     }
 }

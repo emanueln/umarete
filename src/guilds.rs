@@ -124,7 +124,7 @@ const SHARED: [Tech; 8] = [Tech::Writing, Tech::Calendar, Tech::Physic, Tech::Ma
 /// their own coin that people put into one.
 const CAPITAL: f32 = 2.0;
 const PARTNERS: usize = 2;
-const STAKE: f32 = 0.6;
+pub(crate) const STAKE: f32 = 0.6;
 /// Coin below which a house asks its people for more, or gives up.
 const BANKRUPT: f32 = 1.0;
 const GIVE_UP: f64 = 0.05;
@@ -472,6 +472,16 @@ pub fn of(world: &World, id: SimId) -> Option<usize> {
 /// The one someone is master of.
 pub fn led_by(world: &World, id: SimId) -> Option<usize> {
     of(world, id).filter(|&g| world.guilds[g].master == id)
+}
+
+/// The formal guild, order or house someone belongs to (proto-slaving rings excluded).
+pub(crate) fn formal_of(world: &World, id: SimId) -> Option<usize> {
+    of(world, id).filter(|&g| !world.guilds[g].ring)
+}
+
+/// The formal guild, order or house someone is master of (proto-slaving rings excluded).
+pub(crate) fn formal_led_by(world: &World, id: SimId) -> Option<usize> {
+    led_by(world, id).filter(|&g| !world.guilds[g].ring)
 }
 
 pub(crate) fn in_craft_guild(world: &World, id: SimId) -> Option<usize> {
@@ -872,10 +882,14 @@ pub(crate) fn form_ring(world: &mut World, master: SimId, others: &[SimId], anch
     let tribe = world.tribe.id;
     let first = !world.guilds[..g].iter().any(|x| x.kind == GuildKind::Slaver);
     let (who, theirs) = (person(master), people(tribe));
+    let single = world.guilds[g].members.len() == 2;
     let text = match anchor {
         slavers::Anchor::Gang => format!("{who} of the {theirs} and their gang began dealing in slaves"),
+        slavers::Anchor::Tavern if single => format!("{who}, who kept a tavern among the {theirs}, and a regular began dealing in slaves"),
         slavers::Anchor::Tavern => format!("{who}, who kept a tavern among the {theirs}, and a ring of regulars began dealing in slaves"),
+        slavers::Anchor::Gaming if single => format!("{who}, who kept a gaming house among the {theirs}, and a regular began dealing in slaves"),
         slavers::Anchor::Gaming => format!("{who}, who kept a gaming house among the {theirs}, and a ring of regulars began dealing in slaves"),
+        slavers::Anchor::Market if single => format!("{who} of the {theirs} and a partner began dealing in slaves"),
         slavers::Anchor::Market => format!("{who} of the {theirs} and a few partners began dealing in slaves"),
     };
     let tail = if first { ", the first anywhere" } else { "" };
@@ -1556,7 +1570,7 @@ pub fn voices(world: &World) -> Vec<(SimId, usize)> {
 /// How much a master would like someone to lead for the sake of their guild:
 /// one of their own, and nobody who rules harshly.
 pub fn blessing(world: &World, master: &Sim, hopeful: &Sim) -> f32 {
-    let ours = of(world, master.id).filter(|&g| !world.guilds[g].ring).is_some_and(|g| of(world, hopeful.id) == Some(g));
+    let ours = formal_of(world, master.id).is_some_and(|g| formal_of(world, hopeful.id) == Some(g));
     let own = if ours { OUR_OWN } else { 0.0 };
     own - HATES_HARSH * (hopeful.norms[culture::HARSHNESS] - 0.5)
 }
@@ -1568,9 +1582,9 @@ pub fn resistance(world: &World, claimant: &Sim, head: &Sim) -> f32 {
         return 0.0;
     }
     let bought = if patrician(world, claimant.id) { BOUGHT } else { 0.0 };
-    let guild = match of(world, head.id).filter(|&g| !world.guilds[g].ring) {
+    let guild = match formal_of(world, head.id) {
         None => 0.0,
-        Some(g) if of(world, claimant.id) == Some(g) => -STANDS_BY,
+        Some(g) if formal_of(world, claimant.id) == Some(g) => -STANDS_BY,
         Some(_) => WARY_OF_HARSH * (claimant.norms[culture::HARSHNESS] - 0.5),
     };
     guild - bought
@@ -1578,7 +1592,7 @@ pub fn resistance(world: &World, claimant: &Sim, head: &Sim) -> f32 {
 
 /// How far a boss's threats get with someone, next to anyone else.
 pub fn exposed(world: &World, id: SimId) -> f32 {
-    if of(world, id).is_some_and(|g| !world.guilds[g].ring) { EXPOSED } else { 1.0 }
+    if formal_of(world, id).is_some() { EXPOSED } else { 1.0 }
 }
 
 /// A guild whose people pay a boss to be left alone pays the boss off for good if
@@ -1592,7 +1606,7 @@ fn confront_bosses(world: &mut World, g: usize) {
         let Some(c) = world.sim(m).protector.filter(|_| world.sim(m).tribe == tribe) else { continue };
         let crew = &world.crews[c as usize];
         let boss = crew.leader;
-        if crew.ended.is_some() || !world.sim(boss).alive || world.sim(boss).tribe != tribe || !world.guild_rng.gen_bool(CONFRONT) {
+        if crew.ended.is_some() || world.guilds[g].members.contains(&boss) || !world.sim(boss).alive || world.sim(boss).tribe != tribe || !world.guild_rng.gen_bool(CONFRONT) {
             continue;
         }
         world.stats.guilds.boss_clashes += 1;
@@ -2497,5 +2511,25 @@ pub(crate) mod tests {
         w.guilds[g].coffer = 0.0;
         assert!(settled(&mut w));
         assert!(told(&w, "stood up for the craft guild") && w.sim(boss).coin < 1.0);
+    }
+
+    #[test]
+    fn a_guild_does_not_confront_its_own_member_as_a_boss() {
+        let (mut w, a, _) = world(10);
+        let g = guild(&mut w, 0, GuildKind::Slaver, &a[..4]);
+        let boss = a[0];
+        w.crews.push(crate::crews::Crew { leader: boss, members: vec![boss], founded: 0, jobs: 0, takings: 0.0, peak: 1, ended: None, run: true, dues: 0.0, bosses: 1, last: None });
+        w.sim_mut(a[1]).protector = Some(0);
+        w.guilds[g].coffer = 5.0;
+        let rng = w.guild_rng.clone();
+        for _ in 0..200 {
+            confront_bosses(&mut w, g);
+        }
+        assert_eq!(w.stats.guilds.boss_clashes, 0);
+        assert_eq!(w.sim(a[1]).protector, Some(0));
+        assert_eq!(w.guild_rng, rng);
+        assert!(formal_of(&w, a[0]).is_some() && formal_led_by(&w, a[0]).is_some());
+        w.guilds[g].ring = true;
+        assert!(formal_of(&w, a[0]).is_none() && formal_led_by(&w, a[0]).is_none());
     }
 }

@@ -555,7 +555,7 @@ fn tastes(world: &World, t: usize, cell: usize, there: &[SimId], id: SimId) -> [
     let has = |kind: Kind| world.public_works.all.iter().any(|w| w.cell == cell && w.kind == kind && (kind != Kind::Temple || w.faith == s.faith || pantheon::on(world) && pantheon::theirs(tribe, w.faith)));
     let watered = world.cfg.civic && world.land.aqueduct[cell] >= 1.0;
     let sold = trade::on(world) && trade::is_market(world, cell);
-    let trades = guilds::led_by(world, id).is_some() || matches!(tribe.state.regime, Regime::Merchants);
+    let trades = guilds::formal_led_by(world, id).is_some() || matches!(tribe.state.regime, Regime::Merchants);
     let faith = s.faith;
     let monument = world.cfg.belief && faith != belief::NO_FAITH && pantheon::theirs(tribe, faith) && tribe.cells.iter().any(|&c| world.land.monument[c].is_some_and(|m| m.faith == faith && m.raised));
     let devout = s.norms[culture::FAITH] * letters::read_out(world, faith) + if specialists::is_priest(s) { 1.0 } else { 0.0 };

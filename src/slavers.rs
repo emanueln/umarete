@@ -294,7 +294,7 @@ fn maybe_upgrade(world: &mut World, g: usize, a: usize) {
     }
     let cap = crate::unfree::slaver_capital(world, CAPITAL);
     if world.guilds[g].coffer < cap {
-        let potential: f32 = world.guilds[g].coffer + world.guilds[g].members.iter().map(|&m| 0.6 * world.sim(m).coin).sum::<f32>();
+        let potential: f32 = world.guilds[g].coffer + world.guilds[g].members.iter().map(|&m| guilds::STAKE * world.sim(m).coin).sum::<f32>();
         if potential >= cap {
             for m in world.guilds[g].members.clone() {
                 guilds::put_in(world, g, m);
@@ -407,7 +407,11 @@ fn buy(world: &mut World, g: usize, a: usize, ring: bool) {
             }
             let several = bondage::held_by(world, holder).count() >= 2;
             let chance = if bondage::in_need(world, holder) { IN_NEED } else if several { HAS_SEVERAL } else { 0.0 };
-            if chance <= 0.0 || (!coin_ok && !bondage::agrees(world, master, holder, food_price)) || !world.vice_rng.gen_bool(chance) {
+            // Always draw on vice_rng even when chance is 0.0 to preserve --no-unfree parity in rand 0.8.8.
+            if !world.vice_rng.gen_bool(chance) {
+                continue;
+            }
+            if !coin_ok && !bondage::agrees(world, master, holder, food_price) {
                 continue;
             }
             if coin_ok {
@@ -758,7 +762,7 @@ mod tests {
         }
         assert_eq!((w.guilds.len(), w.stats.slavers.rings_formed, w.stats.guilds.slaver_formed), (1, 1, 1));
         assert!(w.guilds[0].ring && w.guilds[0].master == keeper && w.guilds[0].members.contains(&reg));
-        assert!(w.chronicle.iter().any(|e| e.text.contains("who kept a tavern") && e.text.contains("ring of regulars")));
+        assert!(w.chronicle.iter().any(|e| e.text.contains("who kept a tavern") && e.text.contains("began dealing in slaves")));
         // Survives upkeep and stays informal politically.
         assert!(guilds::voices(&w).is_empty() && (guilds::exposed(&w, keeper) - 1.0).abs() < 1e-6);
         w.activate(0);
@@ -930,5 +934,23 @@ mod tests {
         assert!(w.guilds[g].ended.is_some() && w.stats.slavers.outlawed == 1);
         w.cfg.unfree = false;
         assert!(tolerated(&w, &w.tribes[0]));
+    }
+
+    #[test]
+    fn buy_with_unfree_off_still_draws_on_zero_chance() {
+        let (mut w, a, b) = world(7, 20.0);
+        w.cfg.unfree = false;
+        let (slave, holder) = (b[0], a[6]);
+        bondage::capture(&mut w, 1, 0, slave, holder);
+        w.sim_mut(slave).tribe = w.tribes[0].id;
+        w.sim_mut(holder).store = 40.0;
+        w.sim_mut(holder).starvation = 0.0;
+        // Skip the outer BUYS roll by choosing a seed where it passes, and compare against expected draws.
+        let mut ref_rng = w.vice_rng.clone();
+        assert!(ref_rng.gen_bool(BUYS));
+        let _ = ref_rng.gen_bool(0.0);
+        buy(&mut w, 0, 0, false);
+        assert_eq!(w.vice_rng, ref_rng);
+        assert_eq!(w.stats.slavers.bought, 0);
     }
 }
