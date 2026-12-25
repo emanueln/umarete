@@ -204,10 +204,13 @@ const FAMILIES: f32 = 0.7;
 /// and how much bolder ambition makes them.
 const FEARS: f32 = 0.4;
 const BOLD: f32 = 0.4;
-/// Share of what a camp has that buys raiders off, the least that does for each of them, and how much sooner
+/// Share of what a camp has that buys raiders off, the least and most that they take for each fighter
+/// (in months of food's worth), how much bulky food a ship's hold carries home, and how much sooner
 /// others come where someone has paid, for so many months.
 const DANEGELD: f32 = 0.3;
 const EACH: f32 = 0.5;
+const MOST_EACH: f32 = 2.5;
+const HOLD_PER_SHIP: f32 = 22.0;
 const SOFT: f32 = 1.6;
 const REMEMBERED: u32 = 12 * 25;
 /// Ambition of a chief who would sooner have them as followers, if they have nowhere to go.
@@ -1313,9 +1316,19 @@ fn depart(world: &mut World, t: usize) {
     world.relations.retain(|&(a, b), _| a != id && b != id);
 }
 
-/// What a camp has that raiders would want.
+/// How many months of food a single coin buys at `cell` (or its market), defaulting to 1.
+fn coin_worth(world: &World, cell: usize) -> f32 {
+    let p = world.prices.get(&cell).or_else(|| world.market_of.get(&cell).and_then(|m| world.prices.get(m)));
+    p.map_or(1.0, |p| p.coin).max(worth::NEVER_ZERO)
+}
+
+/// What a camp has that raiders would want, reckoned in months of food.
 fn riches(world: &World, who: &[SimId]) -> f32 {
-    who.iter().map(|&m| world.sim(m)).map(|s| s.store.max(0.0) + s.grain + s.coin).sum()
+    let coin_value = who.first().map_or(1.0, |&m| coin_worth(world, world.sim(m).camp));
+    who.iter().map(|&m| {
+        let s = world.sim(m);
+        s.store.max(0.0) + s.grain.max(0.0) + s.coin.max(0.0) * coin_value + money::for_strangers(world, m)
+    }).sum()
 }
 
 fn power(world: &World, who: &[SimId]) -> f32 {
@@ -1441,12 +1454,13 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
             return;
         }
         if afraid && !stay && riches(world, &who) * DANEGELD >= EACH * fighters as f32 {
-            let sum = buy_off(world, &who);
+            let paid = buy_off(world, &who, ships, fighters);
             world.offmap.paid.insert(theirs, world.month);
             world.stats.offmap.paid_off += 1;
             missions::paid_for_it(world, folk.realm, theirs);
             depart(world, a);
-            let text = format!("{came}. {} paid them {sum:.0} months of food to go away again", person(chief));
+            let what = tell_danegeld(paid);
+            let text = format!("{came}. {} paid them {what} to go away again", person(chief));
             world.chronicle(ChronicleKind::War, 3, theirs, text);
             return;
         }
@@ -1499,18 +1513,105 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
     world.chronicle_battle(mark, ChronicleKind::War, 3, theirs, text, None);
 }
 
-/// A camp hands over a share of what it has. Returns how much that was.
-fn buy_off(world: &mut World, who: &[SimId]) -> f32 {
-    let mut sum = 0.0;
-    for &m in who {
-        let s = world.sim_mut(m);
-        for has in [&mut s.store, &mut s.grain, &mut s.coin] {
-            let gives = DANEGELD * has.max(0.0);
-            *has -= gives;
-            sum += gives;
+/// What a camp paid to buy raiders off, keeping coin separate from food-equivalent values.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Danegeld {
+    coin: f32,
+    valuables: f32,
+    food: f32,
+    worth: f32,
+}
+
+/// A plain account of what was handed over to buy raiders off.
+fn tell_danegeld(paid: Danegeld) -> String {
+    let mut parts = Vec::new();
+    if paid.coin >= 0.5 {
+        parts.push(format!("{:.0} coin", paid.coin));
+    }
+    if paid.valuables >= 0.5 {
+        parts.push(format!("{:.0} worth of silver and copper", paid.valuables));
+    }
+    if paid.food >= 0.5 {
+        parts.push(format!("{:.0} months of food", paid.food));
+    }
+    if parts.is_empty() {
+        return if paid.coin > 0.0 {
+            format!("{:.1} coin", paid.coin)
+        } else if paid.valuables > 0.0 {
+            format!("{:.1} worth of silver and copper", paid.valuables)
+        } else {
+            format!("{:.1} months of food", paid.food)
+        };
+    }
+    match parts.as_slice() {
+        [one] => one.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [head @ .., last] => format!("{}, and {last}", head.join(", ")),
+        [] => unreachable!(),
+    }
+}
+
+/// A camp buys raiders off, capped by what the fleet asks for (`MOST_EACH` per fighter) and by
+/// what its hulls can carry in bulky food (`HOLD_PER_SHIP`). Coin and silver/copper by weight go
+/// first; food only makes up what is left.
+fn buy_off(world: &mut World, who: &[SimId], ships: usize, fighters: usize) -> Danegeld {
+    let Some(&first) = who.first() else { return Danegeld::default() };
+    let coin_value = coin_worth(world, world.sim(first).camp);
+    let demand = (riches(world, who) * DANEGELD).min(MOST_EACH * fighters as f32);
+    let mut remaining = demand;
+    let mut paid = Danegeld::default();
+
+    // Coin takes no room in a hold and is valued at what a coin buys here.
+    let total_coin: f32 = who.iter().map(|&m| world.sim(m).coin.max(0.0)).sum();
+    if total_coin > 0.0 && remaining > 0.0 {
+        let want_coin = total_coin.min(remaining / coin_value);
+        let frac = (want_coin / total_coin).min(1.0);
+        let mut left_coin = want_coin;
+        for &m in who {
+            if left_coin <= 0.0 {
+                break;
+            }
+            let s = world.sim_mut(m);
+            let has = s.coin.max(0.0);
+            let give = (has * frac).min(left_coin).min(has);
+            s.coin -= give;
+            paid.coin += give;
+            left_coin -= give;
+        }
+        remaining = (remaining - paid.coin * coin_value).max(0.0);
+    }
+
+    // Silver and copper by weight go next, from those holding the most.
+    if money::on(world) && remaining > 0.0 {
+        let mut holders: Vec<(f32, SimId)> = who.iter().copied().map(|m| (money::for_strangers(world, m), m)).filter(|&(v, _)| v > 0.0).collect();
+        holders.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        for (_, m) in holders {
+            if remaining <= 0.0 {
+                break;
+            }
+            let got = money::to_strangers(world, m, remaining);
+            paid.valuables += got;
+            remaining = (remaining - got).max(0.0);
         }
     }
-    sum
+
+    // Bulky food only fills whatever demand and hold room are left.
+    let food_target = remaining.min(ships as f32 * HOLD_PER_SHIP);
+    let total_food: f32 = who.iter().map(|&m| { let s = world.sim(m); s.store.max(0.0) + s.grain.max(0.0) }).sum();
+    if total_food > 0.0 && food_target > 0.0 {
+        let frac = (food_target / total_food).min(1.0);
+        for &m in who {
+            let s = world.sim_mut(m);
+            let store_give = s.store.max(0.0) * frac;
+            s.store -= store_give;
+            let grain_give = s.grain.max(0.0) * frac;
+            s.grain -= grain_give;
+            paid.food += store_give + grain_give;
+        }
+    }
+
+    paid.worth = paid.coin * coin_value + paid.valuables + paid.food;
+    paid
 }
 
 /// Those who came over the sea with the tribe at `a` take land by the beach at `cell`: that of the tribe at `b`, if any, by force
@@ -2332,6 +2433,106 @@ pub(crate) mod tests {
         fleet(&mut w, folk, 5, false);
         assert_eq!((w.stats.offmap.paid_off, w.stats.offmap.killed, w.offmap.paid.len()), (1, 0, 1));
         sound(&w);
+    }
+
+    #[test]
+    fn danegeld_is_capped_by_fleet_demand_and_ship_hold() {
+        let mut w = world(77);
+        for t in 0..2 {
+            feed(&mut w, t, 3000.0);
+            let chief = w.tribes[t].members[0];
+            w.sim_mut(chief).traits.set(Trait::Ambition, 1.0);
+        }
+        let before: f32 = (0..2).flat_map(|t| w.tribes[t].members.clone()).map(|m| { let s = w.sim(m); s.store + s.grain }).sum();
+        let folk = sea_peoples(&mut w);
+        fleet(&mut w, folk, 2, false);
+        assert_eq!(w.stats.offmap.paid_off, 1);
+        let after: f32 = (0..2).flat_map(|t| w.tribes[t].members.clone()).map(|m| { let s = w.sim(m); s.store + s.grain }).sum();
+        let lost = before - after;
+        assert!(lost <= 2.0 * HOLD_PER_SHIP + 1e-2, "2 ships cannot carry more than their hold: {lost}");
+        assert!(lost >= EACH * (2 * FIGHTERS) as f32 - 1e-2, "paid enough to buy them off: {lost}");
+        let line = w.chronicle.last().expect("chronicle entry").text.as_str();
+        assert!(line.contains("44 months of food to go away again"), "{line}");
+        sound(&w);
+    }
+
+    #[test]
+    fn danegeld_pays_coin_first_at_local_worth_and_conserves_wealth() {
+        let mut w = world(19);
+        let who = w.tribes[0].members.clone();
+        let cell = w.sim(who[0]).camp;
+        w.prices.insert(cell, trade::Prices { coin: 2.0, ..trade::Prices::USUAL });
+        for &m in &who {
+            let s = w.sim_mut(m);
+            s.store = 200.0;
+            s.grain = 50.0;
+            s.coin = 1.0;
+        }
+        let coin_before: f32 = who.iter().map(|&m| w.sim(m).coin).sum();
+        let food_before: f32 = who.iter().map(|&m| w.sim(m).store + w.sim(m).grain).sum();
+        // 2 ships / 22 fighters: demand cap = 55.0, coin worth = 12 * 2.0 = 24.0, food top-up = 31.0.
+        let paid = buy_off(&mut w, &who, 2, 22);
+        let coin_after: f32 = who.iter().map(|&m| w.sim(m).coin).sum();
+        let food_after: f32 = who.iter().map(|&m| w.sim(m).store + w.sim(m).grain).sum();
+        assert!((paid.coin - coin_before).abs() < 1e-4, "all coin paid first: {paid:?}");
+        assert!((paid.food - 31.0).abs() < 1e-3, "food tops up remaining demand: {paid:?}");
+        assert!((paid.worth - 55.0).abs() < 1e-3, "total worth hits demand cap: {paid:?}");
+        assert!(((coin_before - coin_after) - paid.coin).abs() < 1e-4, "coin conserved");
+        assert!(((food_before - food_after) - paid.food).abs() < 1e-3, "food conserved");
+        assert_eq!(tell_danegeld(paid), "12 coin and 31 months of food");
+        assert!((riches(&w, &who) - (food_after + coin_after * 2.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn danegeld_in_coin_only_takes_no_food_and_reports_coin() {
+        let mut w = world(23);
+        let who = w.tribes[0].members.clone();
+        let cell = w.sim(who[0]).camp;
+        w.prices.insert(cell, trade::Prices { coin: 3.0, ..trade::Prices::USUAL });
+        for &m in &who {
+            let s = w.sim_mut(m);
+            s.store = 500.0;
+            s.coin = 5.0;
+        }
+        let food_before: f32 = who.iter().map(|&m| w.sim(m).store + w.sim(m).grain).sum();
+        let coin_before: f32 = who.iter().map(|&m| w.sim(m).coin).sum();
+        // Demand cap = 55.0 food-worth; at 3.0 food/coin that is 55/3 coin, zero food.
+        let paid = buy_off(&mut w, &who, 2, 22);
+        let food_after: f32 = who.iter().map(|&m| w.sim(m).store + w.sim(m).grain).sum();
+        let coin_after: f32 = who.iter().map(|&m| w.sim(m).coin).sum();
+        assert!((paid.coin - 55.0 / 3.0).abs() < 1e-3, "{paid:?}");
+        assert_eq!(paid.food, 0.0, "no bulky food taken when coin covers the demand");
+        assert!((food_before - food_after).abs() < 1e-4, "food untouched");
+        assert!(((coin_before - coin_after) - paid.coin).abs() < 1e-4, "coin conserved");
+        let text = tell_danegeld(paid);
+        assert!(text.contains("coin") && !text.contains("months of food"), "{text}");
+    }
+
+    #[test]
+    fn danegeld_pays_portable_silver_before_food() {
+        let mut w = world(29);
+        w.cfg = Config { trade: true, guilds: true, real_prices: true, free_prices: true, emergent_money: true, ..w.cfg };
+        let who = w.tribes[0].members.clone();
+        let silver_price = mining::price(Deposit::Silver);
+        let mut silver_before = 0.0f32;
+        for (i, &m) in who.iter().enumerate() {
+            let s = w.sim_mut(m);
+            s.store = 500.0;
+            if i == 0 {
+                s.purse.ore[Deposit::Silver as usize] = 4.0;
+                silver_before += 4.0;
+            }
+        }
+        let food_before: f32 = who.iter().map(|&m| w.sim(m).store + w.sim(m).grain).sum();
+        let paid = buy_off(&mut w, &who, 2, 22);
+        let silver_after: f32 = who.iter().map(|&m| w.sim(m).purse.ore[Deposit::Silver as usize]).sum();
+        let food_after: f32 = who.iter().map(|&m| w.sim(m).store + w.sim(m).grain).sum();
+        let silver_taken = silver_before - silver_after;
+        assert!(silver_taken > 0.0 && (paid.valuables - silver_taken * silver_price).abs() < 1e-3, "{paid:?}");
+        assert!(((food_before - food_after) - paid.food).abs() < 1e-3, "food conserved");
+        assert!((paid.food + paid.valuables - 55.0).abs() < 1e-2, "{paid:?}");
+        let text = tell_danegeld(paid);
+        assert!(text.contains("silver and copper") && text.contains("months of food"), "{text}");
     }
 
     #[test]
