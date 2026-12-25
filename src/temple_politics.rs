@@ -1,12 +1,13 @@
 //! Temple, crown and nobles, each with something the others want.
 //!
-//! **The temple has goods.** The devout give what they can spare to the priests, and no governor
-//! collects from them. A rich temple is envied, and what a house's own people give it is so much
-//! less for the house.
+//! **The temple has goods.** The devout give what they can spare, into the chest of a temple where
+//! one stands (see `publicworks`), else among its priests, and no governor collects from them. A
+//! rich temple is envied, and what a house's own people give it is so much less for the house.
 //!
 //! **Nobles quarrel with it** over gifts out of the family, priests who answer to nobody on the
 //! house's land, who is to follow as head, and whom a cousin may marry. A house remembers, and
-//! wants the say for itself. A head who is devout lets it go.
+//! wants the say for itself. A head who is devout lets it go. Where priests rule, they sit in
+//! judgement over everybody, and every head with little faith is against it.
 //!
 //! **A priest of a great house is pulled two ways.** Whoever holds harder to their house than to
 //! their calling speaks for it, and counts for nothing with the temple. One who holds to the temple
@@ -15,13 +16,15 @@
 //! **A ruler takes a side**, whichever pays: the loot of a rich temple and the thanks of nobles who
 //! are sore at it, or the good will of the devout. They may tax what was exempt, and then take from
 //! it outright. The priests may put such a ruler out of the temple, and then people are readier to
-//! rise, until the ruler makes it good or is gone.
+//! rise, until the ruler makes it good or is gone. A ruler with restive houses may instead buy the
+//! temple's blessing, which steadies the seat and which the ambitious resent.
 //!
 //! None of it says who wins. What speaks for each way of ruling (see `statecraft`) comes of what
 //! these have against each other. Rolls are on `World::temple_rng`. `--no-temple-politics` turns it
 //! off.
 
 use crate::belief;
+use crate::camp;
 use crate::culture;
 use crate::genes::Trait;
 use crate::nobility;
@@ -30,26 +33,34 @@ use crate::social;
 use crate::specialists;
 use crate::statecraft::Regime;
 use crate::world::{ChronicleKind, World, people, person};
-use crate::{coin, pantheon};
+use crate::publicworks::Kind;
+use crate::{coin, pantheon, peerage};
 use rand::Rng;
 use std::collections::BTreeMap;
 
 /// Food people keep by before they give or are taxed.
 const KEEPS: f32 = 3.0;
-/// Monthly chance that someone devout gives to the temple, how devout that takes, the share of what
-/// they can spare that the most devout part with, and the most anyone parts with at once.
-const GIVES: f64 = 1.0 / 4.0;
+/// Monthly chance that someone devout gives to the priests, how devout that takes, the share of what
+/// they can spare that the most devout part with, and the most anyone parts with at once. A people
+/// with a temple standing gives to it oftener, and more.
+const GIVES: f64 = 1.0 / 6.0;
 const DEVOUT: f32 = 0.55;
 const SHARE: f32 = 0.25;
-const MOST: f32 = 4.0;
-/// Months of food the priests have to each grown person for the temple to be as envied as can be.
+const MOST: f32 = 2.0;
+const TO_TEMPLE: f64 = 1.0 / 4.0;
+const INTO_CHEST: f32 = 4.0;
+/// How much of a temple has to stand for its chest to be used.
+const STANDS: f32 = 0.5;
+/// Months of food the temple has to each grown person for the temple to be as envied as can be.
 const RICH: f32 = 0.5;
 /// Monthly chance that the most ambitious and least devout head of a house finds something to
 /// quarrel over, what it adds to what the house holds against the temple, and what is left of that
 /// after a month.
-const QUARREL: f64 = 1.0 / 12.0;
+const QUARREL: f64 = 1.0 / 8.0;
 const SORE: f32 = 0.35;
-const FADES: f32 = 0.98;
+const FADES: f32 = 0.992;
+/// How much readier a head is to quarrel where priests rule, and again if the house once did.
+const UNDER_PRIESTS: f32 = 1.5;
 /// What a priest close kin to the head of a house holds to it for, over their loyalty.
 const BLOOD: f32 = 0.25;
 /// Monthly chance that a ruler makes up their mind about the temple, what has to be in it for them
@@ -62,19 +73,33 @@ const SEIZES: f32 = 0.4;
 const PLEASED: f32 = 0.6;
 const PASSED_OVER: f32 = 0.2;
 /// Chance that priests as devout as can be, among people who are too, put out a ruler who taxes or
-/// takes; the monthly chance that the meekest ruler of the most devout people makes it good; and
+/// takes, next to `BANS` for each, what a house sore already holds more for it; the monthly chance that the meekest ruler of the most devout people makes it good; and
 /// the share of their stores that it costs them.
 const BANS: f64 = 0.8;
+const FOR_TAXING: f64 = 0.25;
+const FOR_TAKING: f64 = 0.65;
+const TAKEN_UP: f32 = 0.1;
 const SUBMITS: f64 = 1.0 / 12.0;
 const PENANCE: f32 = 0.5;
+/// What slights have to add up to for a ruler to want the temple behind them, the share of what
+/// they can spare that it costs and the most, what it does to the will to rise, and what it adds
+/// each month to what an ambitious house holds against the temple.
+const RESTIVE: f32 = 0.5;
+const ENDOWS: f32 = 0.25;
+const ENDOWMENT: f32 = 8.0;
+const STEADIED: f64 = 0.75;
+const RESENTED: f32 = 0.005;
 
-/// What speaks against the temple for each sore house and for its riches, what a sore house adds to
-/// wanting a council or a king to stand between them, and what a ruler loses by being put out.
-const AGAINST: f32 = 0.1;
+/// What speaks against the temple for each sore house, for each head who wouldn't be ruled by it and
+/// for its riches, what a sore house adds to wanting a council or a king to stand between them, what
+/// a ruler gains by its blessing and loses by being put out.
+const AGAINST: f32 = 0.12;
+const UNRULY: f32 = 0.075;
 const ENVY: f32 = 0.2;
-const OWN_SAY: f32 = 0.07;
-const BETWEEN: f32 = 0.1;
-const SHUNNED: f32 = 0.2;
+const OWN_SAY: f32 = 0.08;
+const BETWEEN: f32 = 0.12;
+const BLESSED: f32 = 0.08;
+const SHUNNED: f32 = 0.12;
 
 /// How things stand between the temple of a people, its ruler and its houses.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -87,6 +112,8 @@ pub struct Standing {
     pub grudges: BTreeMap<u32, f32>,
     /// Priests of great houses whose heart is with the house.
     pub torn: Vec<SimId>,
+    /// The ruler who has bought the temple's blessing.
+    pub blessed: Option<SimId>,
 }
 
 /// What came of it, over a run.
@@ -107,6 +134,9 @@ pub struct Tally {
     pub seized: f64,
     pub bans: u32,
     pub penances: u32,
+    /// Rulers who bought the temple's blessing, and what they paid.
+    pub blessings: u32,
+    pub endowed: f64,
 }
 
 pub fn on(world: &World) -> bool {
@@ -137,9 +167,34 @@ fn grown(world: &World) -> usize {
     world.tribe.members.iter().filter(|&&id| { let s = world.sim(id); s.alive && s.is_adult() }).count()
 }
 
-/// Goods the priests have, in months of food.
+/// The temples of its faith that stand among the active tribe, by their place among the works.
+fn temples(world: &World) -> Vec<usize> {
+    let ours = |w: &crate::publicworks::Work| w.kind == Kind::Temple && w.tribe == world.tribe.id && w.done.is_some() && w.state >= STANDS && pantheon::theirs(&world.tribe, w.faith);
+    world.public_works.all.iter().enumerate().filter(|x| ours(x.1)).map(|x| x.0).collect()
+}
+
+/// Goods of the temple and its priests, in months of food.
 fn goods(world: &World, priests: &[SimId]) -> f32 {
-    priests.iter().map(|&id| { let s = world.sim(id); s.store.max(0.0) + s.coin.max(0.0) / coin::price(world, id) }).sum()
+    let held: f32 = priests.iter().map(|&id| { let s = world.sim(id); s.store.max(0.0) + s.coin.max(0.0) / coin::price(world, id) }).sum();
+    let Some(&who) = priests.first() else { return held };
+    let price = coin::price(world, who);
+    held + temples(world).into_iter().map(|i| { let w = &world.public_works.all[i]; w.food + w.coin / price }).sum::<f32>()
+}
+
+/// Takes `food` from someone and gives it to the temple: into a chest, the one where they live if
+/// there is one, else in equal parts to the priests.
+fn offer(world: &mut World, from: SimId, priests: &[SimId], food: f32) {
+    world.sim_mut(from).store -= food;
+    let camp = world.sim(from).camp;
+    let temples = temples(world);
+    match temples.iter().copied().find(|&i| world.public_works.all[i].cell == camp).or(temples.first().copied()) {
+        Some(i) => world.public_works.all[i].food += food,
+        None => {
+            for &id in priests {
+                world.sim_mut(id).store += food / priests.len() as f32;
+            }
+        }
+    }
 }
 
 /// How envied the temple of the active tribe is for what it has, 0 to 1.
@@ -164,18 +219,45 @@ pub(crate) fn sway(world: &World) -> [f32; 6] {
         return add;
     }
     let (sore, envy) = (sore(world), envy(world, &priests(world)));
-    add[Regime::Temple as usize] = -AGAINST * sore - ENVY * envy;
+    add[Regime::Temple as usize] = -AGAINST * sore - UNRULY * unruly(world) - ENVY * envy;
     add[Regime::Council as usize] = OWN_SAY * sore;
-    let banned = world.tribe.clergy.banned.is_some_and(|b| world.tribe.chief == Some(b.0));
     // A crown does well by standing between two that are at odds, unless one of them has put it out.
-    add[Regime::Kingship as usize] = BETWEEN * sore.min(1.0) - if banned { SHUNNED } else { 0.0 };
+    add[Regime::Kingship as usize] = BETWEEN * sore.min(1.5) + if blessed(world) { BLESSED } else { 0.0 } - if banned(world) { SHUNNED } else { 0.0 };
     add
 }
 
-/// How much readier people are to rise against a ruler the priests have put out.
+/// How much the heads of established houses would not be ruled by priests: the less their faith,
+/// the more their ambition and the more they have to lose.
+fn unruly(world: &World) -> f32 {
+    let push = |(house, head): (u32, SimId)| {
+        let (h, s) = (&world.noble_houses[house as usize], world.sim(head));
+        let stake = if !h.lands.is_empty() || !s.fields.is_empty() { 1.0 } else { 0.6 };
+        peerage::has_a_say(world, h).then(|| (1.0 - s.norms[culture::FAITH]) * (0.5 + 0.5 * s.t(Trait::Ambition) / 100.0) * stake)
+    };
+    houses(world).into_iter().filter_map(push).sum::<f32>().min(3.0)
+}
+
+/// Whether whoever is chief has been put out of the temple, or has bought its blessing.
+fn banned(world: &World) -> bool {
+    world.tribe.clergy.banned.is_some_and(|b| world.tribe.chief == Some(b.0))
+}
+
+fn blessed(world: &World) -> bool {
+    world.tribe.clergy.blessed.is_some_and(|b| world.tribe.chief == Some(b))
+}
+
+/// How much readier people are to rise against a ruler the priests have put out, unless sore houses
+/// stand by them, and how much less against one they have blessed.
 pub(crate) fn doubt(world: &World) -> f64 {
-    let banned = on(world) && world.tribe.clergy.banned.is_some_and(|b| world.tribe.chief == Some(b.0));
-    if banned { 1.0 + 2.0 * world.tribe.customs[culture::FAITH] as f64 } else { 1.0 }
+    if !on(world) {
+        1.0
+    } else if banned(world) {
+        1.0 + 1.2 * world.tribe.customs[culture::FAITH] as f64 / (1.0 + 0.5 * sore(world) as f64)
+    } else if blessed(world) {
+        STEADIED
+    } else {
+        1.0
+    }
 }
 
 /// Whether nothing may be collected from someone: they are a priest whose temple keeps its exemption.
@@ -198,6 +280,9 @@ pub(crate) fn tribe_month(world: &mut World, chief: SimId) {
     if world.tribe.clergy.banned.is_some_and(|b| b.0 != chief) || priests.is_empty() {
         world.tribe.clergy.banned = None;
     }
+    if world.tribe.clergy.blessed.is_some_and(|b| b != chief) || priests.is_empty() {
+        world.tribe.clergy.blessed = None;
+    }
     if priests.is_empty() {
         world.tribe.clergy.torn.clear();
         world.tribe.clergy.taxed = false;
@@ -211,9 +296,28 @@ pub(crate) fn tribe_month(world: &mut World, chief: SimId) {
         decide(world, chief, &priests, &houses);
         tax(world, chief, &priests);
         relent(world, chief, &priests);
+        resent(world, &houses);
     } else {
-        (world.tribe.clergy.taxed, world.tribe.clergy.banned) = (false, None);
+        (world.tribe.clergy.taxed, world.tribe.clergy.banned, world.tribe.clergy.blessed) = (false, None, None);
     }
+}
+
+/// Heads who want more say than a blessed ruler leaves them hold it against the temple.
+fn resent(world: &mut World, houses: &[(u32, SimId)]) {
+    if !blessed(world) {
+        return;
+    }
+    for &(house, head) in houses {
+        if unbowed(world, head) {
+            add_sore(world, house, RESENTED);
+        }
+    }
+}
+
+/// Whether someone is ambitious and not devout.
+fn unbowed(world: &World, id: SimId) -> bool {
+    let s = world.sim(id);
+    s.t(Trait::Ambition) > 50.0 && s.norms[culture::FAITH] < DEVOUT
 }
 
 fn add_sore(world: &mut World, house: u32, by: f32) {
@@ -221,31 +325,29 @@ fn add_sore(world: &mut World, house: u32, by: f32) {
     *g = (*g + by).min(1.5);
 }
 
-/// Someone devout gives what they can spare to whichever priest is most called.
+/// Someone devout gives what they can spare.
 fn give(world: &mut World, priests: &[SimId]) {
-    if !world.temple_rng.gen_bool(GIVES) {
+    let (chance, most) = if temples(world).is_empty() { (GIVES, MOST) } else { (TO_TEMPLE, INTO_CHEST) };
+    if !world.temple_rng.gen_bool(chance) {
         return;
     }
     let spare = |id: SimId| {
         let s = world.sim(id);
         let fit = s.alive && s.is_adult() && !s.is_bound(world.month) && !specialists::is_priest(s) && s.norms[culture::FAITH] >= DEVOUT && s.store > KEEPS;
-        if fit && pantheon::theirs(&world.tribe, s.faith) { ((s.store - KEEPS) * SHARE * s.norms[culture::FAITH]).min(MOST) } else { 0.0 }
+        if fit && pantheon::theirs(&world.tribe, s.faith) { ((s.store - KEEPS) * SHARE * s.norms[culture::FAITH]).min(most) } else { 0.0 }
     };
     let could: Vec<(SimId, f32)> = world.tribe.members.iter().copied().map(|id| (id, spare(id))).filter(|x| x.1 > 0.0).collect();
     if could.is_empty() {
         return;
     }
     let (donor, gift) = could[crate::maths::pick(&mut world.temple_rng, could.len())];
-    let calling = |&id: &SimId| belief::calling(world.sim(id));
-    let Some(to) = priests.iter().copied().max_by(|a, b| calling(a).total_cmp(&calling(b)).then(b.cmp(a))) else { return };
-    world.sim_mut(donor).store -= gift;
-    world.sim_mut(to).store += gift;
+    offer(world, donor, priests, gift);
     world.stats.temple.gifts += 1;
     world.stats.temple.given += gift as f64;
     // A head who sees it go out of the family.
     let Some((house, head)) = nobility::house_of(world, donor).map(|h| (h.id, h.head)) else { return };
     let h = world.sim(head);
-    if head != donor && h.alive && !to_the_house(world, to, house) && world.temple_rng.gen_bool((1.0 - h.norms[culture::FAITH]).clamp(0.0, 1.0) as f64) {
+    if head != donor && h.alive && !priests.iter().any(|&p| to_the_house(world, p, house)) && world.temple_rng.gen_bool((1.0 - h.norms[culture::FAITH]).clamp(0.0, 1.0) as f64) {
         fall_out(world, house, head, 0);
     }
 }
@@ -285,16 +387,21 @@ fn torn(world: &mut World, priests: &[SimId]) {
 /// Heads of houses find what there is to quarrel over.
 fn quarrel(world: &mut World, priests: &[SimId], houses: &[(u32, SimId)]) {
     let envy = envy(world, priests);
+    let ruled = world.tribe.state.regime == Regime::Temple;
     for &(house, head) in houses {
         let s = world.sim(head);
-        let drive = (s.t(Trait::Ambition) / 100.0) * (1.0 - s.norms[culture::FAITH]) * (1.0 + envy);
+        let under = if !ruled { 1.0 } else if world.noble_houses[house as usize].chiefs > 0 { UNDER_PRIESTS * UNDER_PRIESTS } else { UNDER_PRIESTS };
+        let drive = (s.t(Trait::Ambition) / 100.0) * (1.0 - s.norms[culture::FAITH]) * (1.0 + envy) * under;
         if !world.temple_rng.gen_bool((QUARREL * drive as f64).clamp(0.0, 1.0)) {
             continue;
         }
         let h = &world.noble_houses[house as usize];
         let mut over = Vec::new();
-        // A priest on the house's land answers to the temple, not to the house.
-        if priests.iter().any(|&p| h.lands.contains(&world.sim(p).camp) && !to_the_house(world, p, house)) {
+        // A priest on the house's land or in its camp answers to the temple, not to the house, and
+        // where priests rule they judge everybody.
+        let s = world.sim(head);
+        let among = |cell: usize| h.lands.contains(&cell) || cell != camp::NO_CAMP && (cell == s.camp || s.fields.iter().any(|f| f.cell == cell));
+        if ruled || priests.iter().any(|&p| world.sim(p).noble_house != Some(house) && among(world.sim(p).camp)) {
             over.push(1);
         }
         // The head is old, and the priests will have their say on who follows.
@@ -350,18 +457,50 @@ fn decide(world: &mut World, chief: SimId, priests: &[SimId], houses: &[(u32, Si
             world.chronicle(ChronicleKind::Leadership, 2, tribe, format!("{} gave the priests of the {} their exemption back", person(chief), people(tribe)));
             take_sides(world, houses, false);
         }
+        seek_blessing(world, chief, priests, houses);
         return;
     }
-    if !world.tribe.clergy.taxed {
+    let cost = if !world.tribe.clergy.taxed {
         world.tribe.clergy.taxed = true;
         let first = world.stats.temple.taxes == 0;
         world.stats.temple.taxes += 1;
         world.chronicle(ChronicleKind::Leadership, if first { 3 } else { 2 }, tribe, format!("{} had the goods of the priests of the {} taxed like anybody's", person(chief), people(tribe)));
+        FOR_TAXING
+    } else if seize(world, chief, priests) {
+        FOR_TAKING
     } else {
-        seize(world, chief, priests);
-    }
+        return;
+    };
+    world.tribe.clergy.blessed = None;
     take_sides(world, houses, true);
-    ban(world, chief, priests);
+    ban(world, chief, priests, houses, BANS * cost);
+}
+
+/// A ruler with slighted houses may make the temple a gift for its blessing, the likelier the more
+/// faith they have in it themself.
+fn seek_blessing(world: &mut World, chief: SimId, priests: &[SimId], houses: &[(u32, SimId)]) {
+    let slights: f32 = houses.iter().map(|&(h, _)| world.noble_houses[h as usize].slight).sum();
+    let clergy = &world.tribe.clergy;
+    if clergy.taxed || clergy.banned.is_some() || clergy.blessed == Some(chief) || slights <= RESTIVE {
+        return;
+    }
+    let c = world.sim(chief);
+    let (gift, faith) = ((ENDOWS * (c.store - KEEPS)).min(ENDOWMENT), c.norms[culture::FAITH]);
+    if gift <= 0.0 || !world.temple_rng.gen_bool((0.3 + 0.6 * faith).clamp(0.0, 1.0) as f64) {
+        return;
+    }
+    offer(world, chief, priests, gift);
+    world.tribe.clergy.blessed = Some(chief);
+    for &(house, head) in houses {
+        if unbowed(world, head) {
+            add_sore(world, house, SORE);
+        }
+    }
+    let first = world.stats.temple.blessings == 0;
+    world.stats.temple.blessings += 1;
+    world.stats.temple.endowed += gift as f64;
+    let tribe = world.tribe.id;
+    world.chronicle(ChronicleKind::Leadership, if first { 3 } else { 2 }, tribe, format!("{} made the temple of the {} a rich gift, and its priests blessed their rule before the restive houses", person(chief), people(tribe)));
 }
 
 /// Houses that are sore at the temple think better of a ruler who goes against it, and the devout worse.
@@ -378,21 +517,36 @@ fn take_sides(world: &mut World, houses: &[(u32, SimId)], against: bool) {
     }
 }
 
-/// Takes `share` of what each priest has over what they keep by, and returns what it was worth.
+/// What a `share` of the goods of the temple and of what priests have over what they keep by is
+/// worth, in months of food.
+fn worth_taking(world: &World, priests: &[SimId], share: f32) -> f32 {
+    let held: f32 = priests.iter().map(|&id| { let s = world.sim(id); (s.store - KEEPS).max(0.0) + s.coin.max(0.0) / coin::price(world, id) }).sum();
+    let Some(&who) = priests.first() else { return 0.0 };
+    let price = coin::price(world, who);
+    share * (held + temples(world).into_iter().map(|i| { let w = &world.public_works.all[i]; w.food + w.coin / price }).sum::<f32>())
+}
+
+/// Takes that share for the chief, and returns what it was worth.
 fn levy(world: &mut World, chief: SimId, priests: &[SimId], share: f32) -> f32 {
-    let mut sum = 0.0;
+    let sum = worth_taking(world, priests, share);
+    let (mut food, mut money) = (0.0, 0.0);
     for &id in priests {
-        let price = coin::price(world, id);
-        let s = world.sim(id);
-        let (food, money) = (share * (s.store - KEEPS).max(0.0), share * s.coin.max(0.0));
         let s = world.sim_mut(id);
-        s.store -= food;
-        s.coin -= money;
-        let c = world.sim_mut(chief);
-        c.store += food;
-        c.coin += money;
-        sum += food + money / price;
+        let (f, m) = (share * (s.store - KEEPS).max(0.0), share * s.coin.max(0.0));
+        s.store -= f;
+        s.coin -= m;
+        (food, money) = (food + f, money + m);
     }
+    for i in temples(world) {
+        let w = &mut world.public_works.all[i];
+        let (f, m) = (share * w.food, share * w.coin);
+        w.food -= f;
+        w.coin -= m;
+        (food, money) = (food + f, money + m);
+    }
+    let c = world.sim_mut(chief);
+    c.store += food;
+    c.coin += money;
     sum
 }
 
@@ -403,11 +557,12 @@ fn tax(world: &mut World, chief: SimId, priests: &[SimId]) {
     }
 }
 
-fn seize(world: &mut World, chief: SimId, priests: &[SimId]) {
-    let sum = levy(world, chief, priests, SEIZES);
-    if sum < 1.0 {
-        return;
+/// Carries off what there is, if there is enough to be worth it.
+fn seize(world: &mut World, chief: SimId, priests: &[SimId]) -> bool {
+    if worth_taking(world, priests, SEIZES) < 1.0 {
+        return false;
     }
+    let sum = levy(world, chief, priests, SEIZES);
     let first = world.stats.temple.seizures == 0;
     world.stats.temple.seizures += 1;
     world.stats.temple.seized += sum as f64;
@@ -416,10 +571,11 @@ fn seize(world: &mut World, chief: SimId, priests: &[SimId]) {
     }
     let tribe = world.tribe.id;
     world.chronicle(ChronicleKind::Leadership, if first { 3 } else { 2 }, tribe, format!("{} had {sum:.0} months of food carried out of the temple of the {}", person(chief), people(tribe)));
+    true
 }
 
 /// The priests may put a ruler out, unless one of them is too much the ruler's kin to hear of it.
-fn ban(world: &mut World, chief: SimId, priests: &[SimId]) {
+fn ban(world: &mut World, chief: SimId, priests: &[SimId], houses: &[(u32, SimId)], odds: f64) {
     if world.tribe.clergy.banned.is_some() {
         return;
     }
@@ -429,13 +585,19 @@ fn ban(world: &mut World, chief: SimId, priests: &[SimId]) {
         return;
     }
     let calling = true_to_it.iter().map(|&p| belief::calling(world.sim(p))).sum::<f32>() / true_to_it.len() as f32;
-    if !world.temple_rng.gen_bool((BANS * (calling * world.tribe.customs[culture::FAITH]) as f64).clamp(0.0, 1.0)) {
+    if !world.temple_rng.gen_bool((odds * (calling * world.tribe.customs[culture::FAITH]) as f64).clamp(0.0, 1.0)) {
         return;
     }
     world.tribe.clergy.banned = Some((chief, world.month));
     let first = world.stats.temple.bans == 0;
     world.stats.temple.bans += 1;
-    world.sim_mut(chief).prestige *= 0.5;
+    world.sim_mut(chief).prestige *= 0.7;
+    // The quarrel is taken up by those who had one already, or no great faith.
+    for &(house, head) in houses {
+        if world.tribe.clergy.grudges.contains_key(&house) || world.sim(head).norms[culture::FAITH] < DEVOUT {
+            add_sore(world, house, TAKEN_UP);
+        }
+    }
     let tribe = world.tribe.id;
     world.chronicle(ChronicleKind::Leadership, if first { 3 } else { 2 }, tribe, format!("The priests of the {} put {} out of the temple, and said that nobody was bound to obey them", people(tribe), person(chief)));
 }
@@ -452,10 +614,7 @@ fn relent(world: &mut World, chief: SimId, priests: &[SimId]) {
         return;
     }
     let penance = PENANCE * (world.sim(chief).store - KEEPS).max(0.0);
-    world.sim_mut(chief).store -= penance;
-    for &id in priests {
-        world.sim_mut(id).store += penance / priests.len() as f32;
-    }
+    offer(world, chief, priests, penance);
     (world.tribe.clergy.banned, world.tribe.clergy.taxed) = (None, false);
     world.stats.temple.penances += 1;
     let tribe = world.tribe.id;
@@ -465,7 +624,7 @@ fn relent(world: &mut World, chief: SimId, priests: &[SimId]) {
 pub(crate) fn line(worlds: &[World]) -> String {
     let sum = |f: &dyn Fn(&Tally) -> f64| worlds.iter().map(|w| f(&w.stats.temple)).sum::<f64>();
     format!(
-        "Temple, crown and nobles: {:.0} gifts of {:.0} food to the priests; houses quarrelled with the temple {:.0} times over gifts, {:.0} over who judges on their land, {:.0} over who should follow and {:.0} over a marriage; {:.0} priests held to their house and {:.0} times one was lost to it; exemptions were set aside {:.0} times and given back {:.0}, {:.0} food was taxed and {:.0} times {:.0} was carried off; {:.0} rulers were put out of the temple and {:.0} did penance",
+        "Temple, crown and nobles: {:.0} gifts of {:.0} food to temples and priests; houses quarrelled with the temple {:.0} times over gifts, {:.0} over who judges on their land, {:.0} over who should follow and {:.0} over a marriage; {:.0} priests held to their house and {:.0} times one was lost to it; exemptions were set aside {:.0} times and given back {:.0}, {:.0} food was taxed and {:.0} times {:.0} was carried off; {:.0} rulers were put out of the temple and {:.0} did penance; {:.0} bought its blessing with {:.0} food",
         sum(&|t| t.gifts as f64),
         sum(&|t| t.given),
         sum(&|t| t.quarrels[0] as f64),
@@ -480,7 +639,9 @@ pub(crate) fn line(worlds: &[World]) -> String {
         sum(&|t| t.seizures as f64),
         sum(&|t| t.seized),
         sum(&|t| t.bans as f64),
-        sum(&|t| t.penances as f64)
+        sum(&|t| t.penances as f64),
+        sum(&|t| t.blessings as f64),
+        sum(&|t| t.endowed)
     )
 }
 
@@ -580,6 +741,138 @@ mod tests {
         w.sim_mut(m[4]).traits.set(Trait::Tradition, 100.0);
         torn(&mut w, &[m[4]]);
         assert!(wholehearted(&w, m[4]));
+    }
+
+    /// Food and coin everybody and every temple has.
+    fn everything(w: &World) -> (f32, f32) {
+        let people = w.sims.iter().fold((0.0, 0.0), |(f, c), s| (f + s.store, c + s.coin));
+        w.public_works.all.iter().fold(people, |(f, c), x| (f + x.food, c + x.coin))
+    }
+
+    fn same(a: (f32, f32), b: (f32, f32)) -> bool {
+        (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01
+    }
+
+    #[test]
+    fn a_temple_chest_takes_gifts_and_penance_and_is_robbed_by_rulers() {
+        let (mut w, m) = world(4);
+        let cell = w.sim(m[0]).camp;
+        let i = crate::publicworks::temple(&mut w, 1, cell, m[1]);
+        w.public_works.all[i].coin = 30.0;
+        for &id in &m[7..12] {
+            w.sim_mut(id).norms[culture::FAITH] = 0.9;
+            w.sim_mut(id).store = 60.0;
+        }
+        let before = everything(&w);
+        let priests = priests(&w);
+        (0..100).for_each(|_| give(&mut w, &priests));
+        let food = w.public_works.all[i].food;
+        assert!(food > 20.0 && w.sim(m[1]).store == 10.0, "into the chest and not the priest's store");
+        assert!(goods(&w, &priests) > food + 20.0);
+        assert!(seize(&mut w, m[0], &priests));
+        assert!(w.public_works.all[i].food < food && w.public_works.all[i].coin < 30.0 && w.sim(m[0]).coin > 0.0);
+        let food = w.public_works.all[i].food;
+        w.sim_mut(m[0]).traits.set(Trait::Ambition, 0.0);
+        w.tribe.clergy.banned = Some((m[0], 0));
+        (0..600).for_each(|_| relent(&mut w, m[0], &priests));
+        assert!(w.stats.temple.penances == 1 && w.public_works.all[i].food > food);
+        assert!(same(before, everything(&w)), "{before:?} {:?}", everything(&w));
+    }
+
+    #[test]
+    fn where_priests_rule_the_houses_quarrel_over_who_judges() {
+        let (mut w, m) = world(5);
+        for &id in &m[3..7] {
+            w.sim_mut(id).traits.set(Trait::Ambition, 100.0);
+            w.sim_mut(id).norms[culture::FAITH] = 0.0;
+        }
+        // Priests far from any house have no say there.
+        let (near, far) = (w.sim(m[3]).camp, w.tribe.cells[0] + 1);
+        (w.sim_mut(m[1]).camp, w.sim_mut(m[2]).camp) = (far, far);
+        let (priests, houses) = (priests(&w), houses(&w));
+        (0..200).for_each(|_| quarrel(&mut w, &priests, &houses));
+        assert!(near != far && w.stats.temple.quarrels[1] == 0);
+        w.tribe.state.regime = Regime::Temple;
+        (0..200).for_each(|_| quarrel(&mut w, &priests, &houses));
+        assert!(w.stats.temple.quarrels[1] > 0);
+    }
+
+    #[test]
+    fn a_torn_high_priest_is_no_saint() {
+        let (mut w, m) = world(6);
+        w.tribe.chief = Some(m[1]);
+        w.sim_mut(m[1]).norms[culture::FAITH] = 1.0;
+        w.sim_mut(m[1]).traits.set(Trait::Tradition, 100.0);
+        assert!(belief::called(w.sim(m[1])));
+        let temple = |w: &World| crate::statecraft::leanings(w)[Regime::Temple as usize];
+        let whole = temple(&w);
+        w.tribe.clergy.torn.push(m[1]);
+        // One priest the fewer, and no saint on the seat.
+        assert!((whole - temple(&w) - 0.15).abs() < 0.001, "{whole} {}", temple(&w));
+    }
+
+    #[test]
+    fn with_nothing_to_take_nobody_is_put_out() {
+        let (mut w, m) = world(7);
+        for &id in &m[1..3] {
+            w.sim_mut(id).store = 2.0;
+        }
+        w.sim_mut(m[0]).traits.set(Trait::Ambition, 100.0);
+        w.sim_mut(m[0]).norms[culture::FAITH] = 0.0;
+        w.tribe.clergy.taxed = true;
+        let (priests, houses) = (priests(&w), houses(&w));
+        assert!(!seize(&mut w, m[0], &priests));
+        for _ in 0..600 {
+            w.tribe.clergy.grudges.insert(houses[0].0, 1.0);
+            decide(&mut w, m[0], &priests, &houses);
+        }
+        assert_eq!((w.stats.temple.seizures, w.stats.temple.bans), (0, 0));
+    }
+
+    #[test]
+    fn a_ruler_with_restive_houses_buys_a_blessing() {
+        for chest in [false, true] {
+            let (mut w, m) = world(8);
+            if chest {
+                let cell = w.sim(m[0]).camp;
+                crate::publicworks::temple(&mut w, 1, cell, m[1]);
+            }
+            w.sim_mut(m[0]).store = 40.0;
+            w.sim_mut(m[0]).norms[culture::FAITH] = 0.9;
+            w.sim_mut(m[0]).traits.set(Trait::Ambition, 0.0);
+            w.sim_mut(m[3]).traits.set(Trait::Ambition, 80.0);
+            let (priests, houses) = (priests(&w), houses(&w));
+            for &(h, _) in &houses {
+                w.noble_houses[h as usize].slight = 0.4;
+            }
+            let (before, plain) = (everything(&w), sway(&w)[Regime::Kingship as usize]);
+            (0..600).for_each(|_| decide(&mut w, m[0], &priests, &houses));
+            assert_eq!((w.tribe.clergy.blessed, w.stats.temple.blessings), (Some(m[0]), 1));
+            assert!(same(before, everything(&w)) && w.sim(m[0]).store == 32.0);
+            assert!(w.tribe.clergy.grudges.contains_key(&houses[0].0) && !w.tribe.clergy.grudges.contains_key(&houses[1].0));
+            assert_eq!(doubt(&w), STEADIED);
+            let grudge = w.tribe.clergy.grudges[&houses[0].0];
+            resent(&mut w, &houses);
+            assert!(w.tribe.clergy.grudges[&houses[0].0] > grudge);
+            let now = sway(&w)[Regime::Kingship as usize];
+            w.tribe.clergy.blessed = None;
+            assert!((now - sway(&w)[Regime::Kingship as usize] - BLESSED).abs() < 0.001 && now > plain);
+            // It goes with the ruler.
+            w.tribe.clergy.blessed = Some(m[0]);
+            w.tribe.chief = Some(m[7]);
+            tribe_month(&mut w, m[7]);
+            assert_eq!(w.tribe.clergy.blessed, None);
+            // And with a tax.
+            w.tribe.chief = Some(m[0]);
+            w.tribe.clergy.blessed = Some(m[0]);
+            w.sim_mut(m[0]).traits.set(Trait::Ambition, 100.0);
+            w.sim_mut(m[0]).norms[culture::FAITH] = 0.0;
+            for _ in 0..600 {
+                w.tribe.clergy.grudges.insert(houses[0].0, 1.0);
+                decide(&mut w, m[0], &priests, &houses);
+            }
+            assert!(w.tribe.clergy.taxed && w.tribe.clergy.blessed.is_none());
+        }
     }
 
     #[test]

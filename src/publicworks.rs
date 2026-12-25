@@ -294,6 +294,14 @@ pub(crate) fn serves(world: &World, cell: usize, kind: Kind) -> f32 {
     there.map_or(0.0, |w| if kind == Kind::Baths { w.used } else { w.state })
 }
 
+/// A temple of `faith` that stands whole with nothing in its chest, for a test.
+#[cfg(test)]
+pub(crate) fn temple(world: &mut World, faith: u32, cell: usize, by: SimId) -> usize {
+    let tribe = world.tribe.id;
+    world.public_works.all.push(Work { kind: Kind::Temple, cell, tribe, faith, by, patron: Some(by), done: Some(0), state: 1.0, food: 0.0, coin: 0.0, used: 0.0, gift: world.month, last: None });
+    world.public_works.all.len() - 1
+}
+
 /// Whether a people has one that is of use, and if it is a temple, one of the faith it holds.
 fn any(world: &World, tribe: u32, kind: Kind) -> bool {
     if kind == Kind::Temple {

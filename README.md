@@ -341,7 +341,7 @@ cargo run --release -- --no-companies
 cargo run --release -- --no-statecraft
 
 # Temples, rulers and nobles leave each other be: no temple taxes or seizures, nobody put out of the
-# temple, no priest torn between a great house and their calling
+# temple or buying its blessing, no priest torn between a great house and their calling
 cargo run --release -- --no-temple-politics
 
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.

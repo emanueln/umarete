@@ -301,7 +301,7 @@ pub(crate) fn leanings(world: &World) -> [f32; 6] {
     let council = if nobles < 2 { 0.0 } else { 0.1 + 0.45 * rank + 0.09 * few(nobles, 4) - 0.05 * line + custom(ElectionMethod::Elder) + publicworks::meet(world, t.id) };
     let rich = chief.is_some_and(|c| guilds::patrician(world, c));
     let merchants = if houses == 0 { 0.0 } else { 0.52 + 0.13 * few(houses, 3) + if rich { 0.25 } else { 0.0 } - 0.15 * rank + publicworks::meet(world, t.id) };
-    let devout = chief.is_some_and(|c| belief::called(world.sim(c)) && pantheon::theirs(t, world.sim(c).faith));
+    let devout = chief.is_some_and(|c| belief::called(world.sim(c)) && pantheon::theirs(t, world.sim(c).faith) && temple_politics::wholehearted(world, c));
     let temple = if priests == 0 { 0.0 } else { 0.4 * faith + 0.2 * belief::strength(world, t).min(1.0) + 0.05 * few(priests, 3) + if devout { 0.1 } else { 0.0 } + publicworks::holy(world, t.id) };
     let league = if camps < 2 { 0.0 } else { 0.65 * (1.0 - rank) + 0.06 * few(camps, 4) + 0.1 * (1.0 - t.customs[culture::HARSHNESS]) + custom(ElectionMethod::Vote) };
     let mut all = [0.0, kingship, council, merchants, temple, league];

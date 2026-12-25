@@ -1181,7 +1181,7 @@ mod tests {
     #[test]
     fn a_whole_world_has_nobles_and_equals_and_keeps_its_books() {
         let run = || {
-            let mut w = World::new(Config { years: 60, farming_tribes: 4, lifetimes: false, unfree: false, tenants: false, gentry: false, levies: false, ..Config::default() }, 4);
+            let mut w = World::new(Config { years: 60, farming_tribes: 4, lifetimes: false, unfree: false, tenants: false, gentry: false, levies: false, temple_politics: false, ..Config::default() }, 4);
             while w.month < 60 * 12 {
                 w.step();
                 let mut seen = 0;
