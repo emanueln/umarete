@@ -608,7 +608,7 @@ fn guild_list(world: &World) -> String {
 /// What things go for at each market, next to the usual, as `[parcel, grain,
 /// goods, slaves]`, what a coin buys, what is dearest and cheapest there
 /// (see `market`), and any hoarded grain (see `speculation`). Only coins make them differ, so a market is left out unless
-/// its people or their neighbours know them.
+/// its people or their neighbours know them, or a cap is in force there.
 fn prices(world: &World) -> String {
     let coined = |t: usize| guilds::tribe_has_coinage(world, &world.tribes[t]);
     let reckons = |cell: usize| {
@@ -1125,7 +1125,7 @@ mod tests {
                 assert!(v.contains(&told), "{v}");
                 // When a grain price cap is decreed on that market, it appears after hoarded grain.
                 w.land.owner[0] = id;
-                w.price_caps.insert(id, pricefix::Decree { by: master, cap: 1.1, cap_usual: 1.1, since: 0, min_months: 6, calm_months: 0, dry_months: 0, legal_sold: 0.0, chief_sold: 0.0, held_back: 0.0, sly_sold: 0.0, fed_buyers: 0, short_buyers: 0, seizures: 0 });
+                w.price_caps.insert(id, pricefix::Decree { by: master, cap: 1.1, cap_usual: 1.1, in_kind: false, since: 0, min_months: 6, calm_months: 0, dry_months: 0, legal_sold: 0.0, chief_sold: 0.0, held_back: 0.0, sly_sold: 0.0, fed_buyers: 0, short_buyers: 0, seizures: 0 });
                 assert!(view(&w, 0, 0).contains("\"prices\":[[0,1.50,0.75,1.00,1.00,\"\",\"\",0,1.10]],"));
                 w.cfg.price_fixing = false;
                 assert!(view(&w, 0, 0).contains("\"prices\":[[0,1.50,0.75,1.00,1.00,\"\",\"\"]],"));
@@ -1135,6 +1135,9 @@ mod tests {
                 // Where nobody knows coins there is no price to tell of.
                 w.sims.iter_mut().for_each(|s| s.knows = 0);
                 assert!(view(&w, 0, 0).contains("\"prices\":[],"));
+                // Unless a chief has fixed one there, in whatever people take.
+                w.price_caps.insert(id, pricefix::Decree { in_kind: true, cap_usual: 1.1, ..pricefix::tests::decree() });
+                assert!(view(&w, 0, 0).contains("\"prices\":[[0,1.50,0.75,1.00,1.00,\"\",\"\",0,1.10]],"));
             } else {
                 assert!(shown.contains("\"guilds\":0,\"coin\":0,"), "{shown}");
                 assert!(v.contains("\"guilds\":[],\"prices\":[],"), "{v}");
