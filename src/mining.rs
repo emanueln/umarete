@@ -1197,7 +1197,7 @@ pub(crate) fn mint(world: &mut World, adults: &[SimId], most: f32, spare: impl F
             if !ruler {
                 world.sim_mut(id).store -= SEIGNIORAGE * coin;
                 if let Some(chief) = chief {
-                    world.sim_mut(chief).store += SEIGNIORAGE * coin;
+                    crate::household::put(world, chief, SEIGNIORAGE * coin);
                 }
             }
             (sum, about) = (sum - coin, about + coin);

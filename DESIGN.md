@@ -2724,8 +2724,10 @@ A people lives in the latest age it knows the mark of and has a quarter of the o
 If its last smith dies it falls back. The annals tell when a people enters an age for the first time,
 and who was first of all. The report has the year each age began, how long peoples
 spent in each and how many live in it now; the CSV has `latest_era` and how many people live
-in each age, and the live view shows a people's. `--no-tech-eras` turns all of it off: the
-same worlds as before there were ages.
+in each age, and the live view shows a people's age and calls its polity accordingly (*band* in
+the Stone Age, *tribe* in the Neolithic, *chiefdom* or *people* in the Copper Age, *realm* in
+the Bronze Age, *state* or *empire* in the Iron Age, and by its form of rule where one holds).
+`--no-tech-eras` turns all of it off: the same worlds as before there were ages.
 
 ## Names
 
@@ -3863,7 +3865,160 @@ Tribes of equals bind fewer of their own, see fewer revolts and take in runaways
 
 ## Food policy and tribute
 
-Every head feeds their own network, and their genes decide how:
+### A store at each hearth
+
+A couple in one camp shares a store. Young children
+eat with a parent or the elder kin who take them in, and the bound with their
+holder. A bride brings the food in her store. On parting she takes one
+adult share. Seed grain and goods stay with their holder on both occasions.
+They still sow their own seed and can trade what they own. The
+widowed keep the store. Without them it goes to the children, then other kin,
+then the chief or someone still living there. A patron's strongest client
+inherits the following.
+
+Each founding people draws one of the four ways below, with equal chances.
+Those who leave take the custom along, and so does a province that breaks
+away. A chief gives relief as they see fit, but houses share by custom. Once a
+chief has ruled for two years, and as long as they would rather share another way,
+there is a chance of one in 360 each month that theirs becomes the custom. Then it
+outlasts them. A reign may well end before that, so a founding custom can last for
+generations. A people remembers how years went under the way it lived by, not
+the one its chief would have liked. A concession
+to a faction or a rule set with `--policy` leaves the custom intact.
+Each hearth feeds its own and
+keeps a month's food. Under `equal` or `need` the rest goes to a common
+granary in camp. Else a generous, ambitious chief or patron with food to
+spare may start one. There, after helping neighbours, households give a
+share of what they have above two months' food, according to generosity.
+
+Where people pool, they draw their shares before asking a neighbour.
+Else they ask around first. Kin and gift partners remember the gift on both
+sides as long as there is room for the tie. Neighbours lend next, starting
+with whoever can spare the most now. A borrower may owe several people.
+Good credit and written records let them borrow more, up to one limit for
+all they owe. A patron can give and lend too. A gift brings standing and
+makes a client slower to leave. Under `kin-first` the patron feeds kin first.
+
+A change of patron leaves each debt where it was. The borrower pays from
+surplus in camp, in order of the lenders' numbers. A debt to someone who
+now eats at the same hearth lapses. When the two go to different camps or
+peoples the lender takes the loss. Whoever is owed most may claim the
+borrower's labour if the debt to them alone is heavy enough. The borrower pays
+the other lenders with what there is before being bound, and they lose the rest: a
+holder doesn't answer for it. The first
+heir takes a lender's claims. A borrower's estate pays what it can.
+Food lent this way counts in the report's total of food lent, as its defaults do.
+
+The chief gives relief after the granary has fed those it can.
+Under `equal` each gets the same fraction of what they lack. Else children,
+pregnant women and the hungriest go first. These meals count in `ate_pool`.
+After allowing for this month's meals there is room for one more month
+in pots, or two where people dig pits. When there is too much to fit, each
+house gives the same fraction of its offer and keeps the rest. Food keeps
+as well as in a pot or a sealed pit respectively. The local chief takes the key. In their absence a keeper stays
+on or a local adult takes charge, but nobody who is bound. None of it counts as the
+keeper's own. A keeper can skim it, thieves know where it is, and raiders can carry
+away what they have room for. A thief robs either the granary or a hearth. The
+keeper misses what is gone from the granary, and what is paid back goes there. The
+victors keep it when they take the camp.
+
+A full granary holds a camp in place like any other store. When the camp moves, the
+common food goes along in the same proportion as everyone's own, and the
+rest counts as left behind (`granary_left`). Where a camp joins another or loses its
+ground, those who lived there fetch what their hands are free for at the end of the
+camps' month. Granaries go with the people if the whole camp goes to another tribe, and
+with the ground if a parcel is handed over. Outcasts taken in
+fetch theirs on the way to their hosts' ground. A band that moves its lair, and people who break away to
+a camp of their own, take what their hands are free for at once, and the rest counts as left behind.
+
+Captors get the captive and no food from the captive's hearth. It stays with whoever
+ate there, a wife before the others, or else goes to the heirs, along with the captive's pits and pots. Only those who
+part by choice divide the store.
+People reckon what is there against the work still to do, in proportion to
+the mouths each house feeds in that camp.
+
+Whoever follows the chief and camps there gives dues as other clients do, or pools with the
+camp, and pays no tribute on top. Everyone else does.
+
+Clients look to the food at a patron's hearth, whoever keeps it. Tribute,
+dues, tolls and a captain's share of the spoils go home. There a patron
+finds the wages of their retainers. At rites and calendar feasts even a
+client can give from their own hearth, leaving a month's food and the
+wages owed by the house. What people eat there counts in `ate_feasts`.
+
+A house takes on specialists and keeps them out of what it has beyond a month's food for its own.
+All who follow one head in a camp share a single priest, smith or scribe, and those who follow the chief share five, with a second
+priest or scribe only where a rich chief has work for them. A house that
+comes to follow another lets go of those beyond that. A captain's fighters are still their own, within that number.
+The head of a following backs its hungry tinkerers too, with what their house can spare after a month's food.
+
+`--no-household-stores` turns all this off: whole followings eat from one store as below, there are no
+camp granaries, and no way of sharing outlasts the chief who chose it. The new system draws from its own random stream
+(`World::household_rng`). The live view's JSON data gives each tribe's custom as `sharing`, and its `granaries` as
+`[parcel, months of food, keeper]`. The page does not draw them yet.
+
+The CSV has the Gini of food and grain between hearths for each year, and counts from the
+beginning of the run of where meals came from (`ate_home`, `ate_pool` and so on), of what rotted in stores (`store_rot`, seed grain apart), of
+food left behind in granaries, and of self-sales, starved adults and starved children. A meal counts where it came from last.
+
+**What it does.** Four small worlds (grid 6, across 32, capacity 75, two farming peoples, tech pace 2), means over
+years 101–300. Deaths and self-sales are per thousand person-years, and rot and food left in granaries per hundred eaten:
+
+|Rules|Seed|People|Per km²|Hungry %|Starved adults|Starved children|Gini|Rot|Granary left|Self-sales|Chiefdoms|Warriors|Trips a year|Priests|
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|Networks|1|889|1.29|3.49|7.30|8.39|0.796|20.0|–|1.81|5.05|92|85|8.4|
+|Hearths|1|676|0.98|4.82|7.15|9.76|0.560|17.0|0.12|0.65|4.33|72|59|4.9|
+|Networks|2|486|0.74|1.99|2.27|7.54|0.852|32.3|–|0.67|5.37|61|103|0.8|
+|Hearths|2|809|1.18|2.07|3.52|5.56|0.590|14.4|0.13|0.71|6.43|98|133|9.6|
+|Networks|3|576|0.84|2.40|4.97|5.89|0.867|25.2|–|0.87|4.29|71|73|5.8|
+|Hearths|3|1474|2.14|1.93|3.60|5.37|0.574|22.4|0.18|0.56|3.97|134|107|27.7|
+|Networks|4|1791|2.62|2.37|4.34|4.77|0.842|33.2|–|2.61|3.32|145|117|9.2|
+|Hearths|4|525|0.85|1.02|1.97|3.16|0.547|18.9|0.31|0.20|4.26|70|80|7.4|
+|Networks|Mean|936|1.37|2.56|4.72|6.65|0.839|27.7|–|1.49|4.51|92|94|6.0|
+|Hearths|Mean|871|1.29|2.46|4.06|5.96|0.568|18.2|0.19|0.53|4.75|94|95|12.4|
+
+Two full-size worlds with four farming peoples at tech pace 2 were each stopped after 125 seconds, both rules side by side. The rows compare
+the years both had reached, from year 101 to 224 on seed 1 and to 242 on seed 2:
+
+|Rules|Seed|People at the end|People|Per km²|Hungry %|Starved adults|Starved children|Gini|Rot|Granary left|Self-sales|Chiefdoms|Warriors|Trips a year|Priests|Years in 125 s|
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|Networks|1|6876|3824|0.65|4.01|5.82|7.82|0.842|16.9|–|1.06|36.4|442|463|34.3|293|
+|Hearths|1|9977|5304|0.87|3.57|5.72|8.05|0.724|17.7|0.32|1.11|42.8|563|594|28.7|224|
+|Networks|2|6727|3400|0.64|2.96|3.52|4.97|0.852|27.3|–|1.60|26.8|390|506|27.0|275|
+|Hearths|2|8108|4987|0.85|3.24|5.41|7.74|0.615|13.3|0.17|1.30|32.7|540|612|51.5|242|
+
+Food is shared out more evenly between hearths on all six seeds. Rot fell on five and self-sale on four, though on seed 2 of the small worlds and seed 1 of
+the large ones people sold themselves slightly more often. Hunger and starvation went either way: on the second large world adults and children starved
+about half as often again. Both large worlds had more people with hearths (39% and 47% more). The small ones had 7% fewer on average, but there seeds under the same rules
+differ up to fourfold, and two large worlds are too few to tell. Years take longer to run with more people in them. For each person-year lived, the
+first large world took about 30% longer than with networks and the second the same.
+
+The old rules don't count rot, deaths by hunger or the Gini by themselves. Their rows come from a copy of the code before
+household stores with nothing added but these counters.
+
+Those tables leave much open. Four small worlds are too few: on twelve seeds, in years 101–160 and on an earlier version of
+these rules, there were 358 ± 48 people with hearths and 393 ± 61 without (± is the standard error), higher on six seeds
+and lower on six. A gap may still open after year 160, when the four long runs drew apart. Over years 101–300 the small worlds
+with hearths knew fewer techniques (20.6 against 22.2), kept fewer smiths (4.4 against 7.7) and had twice the priests (12.4
+against 6.0).
+
+One later pair of seed 1, on the same small world at the usual tech pace, ran 400 years each with the switch on and off.
+These are means over years 101–400:
+
+|Rules|People at the end|People|Per km²|Hungry %|Techniques|Priests|Smiths|Chiefdoms|Warriors|Trips a year|
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|Networks|1102|719|1.04|3.9|17.4|4.3|3.7|3.42|81|54|
+|Hearths|2856|1352|1.96|3.5|20.5|5.7|15.0|7.56|164|134|
+
+With hearths the Gini was 0.616, rot 14.9 and food left in granaries 0.21 per hundred eaten, and per thousand
+person-years 6.90 adults and 8.02 children starved and 1.06 people sold themselves. Here hearths ended with more people,
+techniques and smiths, the other way round from the means above. It is one world, so it shows how far single seeds swing
+and settles nothing.
+
+### Ways of sharing, and tribute
+
+With `--no-household-stores` every head keeps the store and feeds their own network, and their genes decide how. With
+hearths a chief leans to a way by the same genes and gives relief by it, while the hearths go by custom:
 
 | Policy | Rule | Chosen when |
 | --- | --- | --- |
@@ -4573,6 +4728,14 @@ at the harvest, and that is what the keeper brews from next. After 15 months:
    the chief of a tribe of equals lets them off;
 4. after 36 months the keeper gives up, tells everyone (0.15 infamy) and bears a grudge.
 
+While either the debtor or the keeper is bound, a tab accrues no yearly interest and is
+written off once it reaches 36 months (without adding infamy or a grudge). No tab
+compounds on or after the month it is written off. Across three 400-year small worlds
+(`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`, seeds 1, 7, 42),
+this dropped interest-to-lent from 30% to 23% (seed 1), 75% to 38% (seed 7), and 18% to
+20% (seed 42), and changed write-off losses from 271/626/50 to 103/442/109 (most owed to one
+keeper: 34/38/14 to 16/109/22; seed 7 lent 1,797 across 446 loans).
+
 A widow or widower owes what the dead owed, and a keeper's eldest or spouse collects
 what the dead was due. A debtor who can't pay may see to it that the keeper is dead
 (see Murder).
@@ -5189,6 +5352,52 @@ After year 50 the largest people held 31% of the land at the median. Someone hel
 Two usual-size worlds of 400 years (seeds 5 and 17), from year 100. In seed 17, kings went from 29% of all realm-years to 38%, and their land from 8.9 parcels on average to 21.3 (878 people), against 5.6 for a chief; before, a chief had 4.5. Splits where most people left went from 14 of 62 to 1 of 52. In seed 5 there were few kings (4% of realm-years, 7.6 parcels, against 3.0 for a chief) and priests had 42%. Over both, the largest realm had a third of the island or more in 47% of years, and 70% or more in 20%, for 111 years at the longest. Nearly all of it was held for 38 years at the longest.
 
 `--no-crowns` turns this off. It draws nothing at random. The report has a line `Crowns:`.
+
+### Guards
+
+Of 1,513 European monarchs from 600 to 1800, 22% of deaths were violent and 15% outright murder (Eisner, "Killing Kings", *British Journal of Criminology* 51, 2011). Of the 69 rulers of the undivided Roman Empire 62% died violently (Saleh, *Palgrave Communications* 5, 2019), which is about how it used to be here for everyone.
+
+**A ruler is watched over** (`guards.rs`) by those who camp with them: grown kin (0.7 each), the fighters and others they keep (1 and 0.5) and their followers (0.25), as far as each is loyal, not fed up, and has no grudge of 0.2 or more against them. All but kin do 0.4 as much for a ruler with nothing, and half of the rest is made up at 6 months of food. Kings have more of them, as they have more officers (see Crowns), and someone new in the seat is only 0.6 as safe, for want of knowing whom to trust, until 5 years have passed. Two such guards keep off half of the most that guards can, 85% of a murderer's chance. Where there are guards and food enough somebody tastes it first, which takes up to 70% off what is left of a poisoner's. When someone comes openly and alone the guards add up to 3.4 to the ruler's roll. Against a whole party of avengers (see Avengers who go together) they don't: whoever turns out to stand by the ruler is counted one by one there. A ruler's fighters count among these guards, and not a second time as those of anyone else with a retinue do.
+
+**Killing one is a great crime.** Before, nobody was left to judge it. Now whoever has the best claim to follow the dead ruler does (the one custom names, a child or other kin, or the strongest follower), with the dead ruler's people behind them, unless the accused has 1.5 times their strength. They track down the killer in up to 80% of cases, by how many cared for the ruler (less for poison), but not when they had a part in it. It is punished 0.35 harder than another killing, which mostly means death or exile, and costs half of what the convict has, and their kin their good name, but for those who are the dead ruler's kin too: a prince who kills the king doesn't shame the widow or the other children. Those caught name whoever sent them 0.3 more often.
+
+**So fewer dare.** Whoever has a mind to it, in secret or in the open, thinks of the guards and of the hunt first. Having the seat afterwards takes away up to 60% of that fear, for the ambitious and disloyal, and a hired killer asks up to 3.5 times the price. Someone poor, new, lonely or hated is in as much danger as ever. Nobody has to get past themselves, so a relative or retainer who plots has one guard less to think of, and a hired killer isn't even asked by someone who can't pay for a guarded ruler. Someone from another people is home again before anybody can judge them, and has only the guards to fear. Rulers also go for others in person only 0.4 times as readily.
+
+**Going in time.** From 52 on a ruler may tire of it, up to 3% a month at 72, and hand over to a grown child or whoever custom names, the ambitious least. One whom few can stand may flee for their life, and one up against 1.5 times their strength or more may give way without a fight. Those who were turned out may go into exile, the more so where justice is harsh. Whoever goes is no longer in the running, so priests, councils, merchants and leagues name somebody else and are ruled as before. A king's child with a bad name (infamy of 0.22, which a single conviction leaves for two to three years) is passed over for the next, whether the king died, stood down or fled.
+
+Two Iron Age worlds of 110 years (`--grid 8 --across 42 --capacity 135 --tribes 4 --years 110 --tech-pace 2 --start-age iron`), without and with guards:
+
+| | Seed 17 | Seed 18 |
+| --- | --- | --- |
+| Reigns ended | 92 → 108 | 140 → 100 |
+| By murder | 27% → 4% | 33% → 6% |
+| Of rulers who died in power | 54% → 11% | 57% → 19% |
+| In a fight for the seat | 1% → 2% | 7% → 2% |
+| By a natural death | 14% → 21% | 15% → 17% |
+| Alive (turned out, stood down, term up) | 50% → 65% | 42% → 69% |
+| Mean reign, all | 5.8 → 6.3 years | 4.9 → 6.1 years |
+| Chiefs: murdered, mean reign | 24%, 7.2 → 2%, 7.0 | 27%, 4.2 → 7%, 5.9 |
+| Kings | 30%, 4.1 → 7%, 4.4 | 55%, 3.1 → 0%, 5.6 |
+| Priests | 25%, 8.3 → 0%, 19.2 | 33%, 6.4 → 7%, 6.2 |
+| Attempts in secret on rulers, stopped | 6 of 8 | 7 of 12 |
+| Heirs passed over | 0 | 0 |
+| Everybody's deaths (births) | 5,879 (8,711) → 6,539 (8,711) | 7,046 (9,862) → 6,393 (9,242) |
+
+Five of the ten murders left in these two were for the seat. Reigns hardly last longer than without guards, since far more rulers now leave the seat alive, and two worlds are too few to tell the rest from chance.
+
+Three small worlds of 400 years (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2`):
+
+| | Seed 3 | Seed 8 | Seed 21 (347 years with guards, when it was stopped) |
+| --- | --- | --- | --- |
+| Reigns ended | 213 → 182 | 135 → 110 | 253 → 259 |
+| By murder | 13% → 3% | 11% → 13% | 17% → 6% |
+| Mean reign | 8.1 → 9.8 years | 8.9 → 11.7 years | 8.5 → 8.7 years |
+| Everybody's deaths (births) | 21,188 (24,887) → 12,413 (14,668) | 11,270 (12,602) → 4,418 (4,783) | 28,812 (33,342) → 33,411 (38,126) |
+| Heirs passed over | 0 | 0 | 0 |
+
+In seed 8 guards made no difference to how many were murdered, and far fewer people lived there (434 at the end rather than 1,516). Attempts in secret are few, 11 in the small worlds. No heir was passed over in any of the five, even at the lower threshold: it takes a king with a disgraced elder child and a grown younger one of good name, and that didn't come up.
+
+`--no-guards` turns this off. Rolls are on `World::guards_rng`. The report has a line `Rulers:`.
 
 ### Tolls and smuggling
 
@@ -6720,6 +6929,12 @@ and the annals beside it (`live.html`).
 a finished history is marked `class="live"`. In the script `now` is the latest view and `w` the
 one looked at (now, or a year gone by). The map is drawn from `w`, in one place, `drawMap`. There is one map: it moves to whichever tab is open.
 
+The margin has four leaves, Peoples, Society, Annals and Legend. Picking a parcel opens a
+fifth. Point at a camp to count the people there. The age shown is that of the largest
+people, since two neighbours may live in different ages. The paper follows the light of
+the screen until the reader chooses otherwise. The world goes on while a new one is
+being laid out, until the reader presses Start or Random.
+
 **Time** runs along the foot of both tabs. The right end of the line of years is the present;
 anywhere else looks back, and **Play** then goes through the past at the chosen speed, with its battles, until it
 reaches the present, where a living world goes on by itself. Of the past the page knows
@@ -6768,13 +6983,14 @@ equals and people finding refuge among them. Raids, fights over land and
 conquests are chronicled with where the attackers set out from and where they
 fell (`Battle`), so the page can show them.
 
-A camp is drawn as tents, or houses where most live off fields, a village as houses
+For outcasts and worlds without ages (`--no-tech-eras`), a camp is drawn as tents, or houses where most live off fields, a village as houses
 round a green, a town as close houses round a hall with a tower. Up to 48 people
 each house or tent is about four; larger places are drawn with fewer, and in a town
 only as many as can be told apart. Walls are a ring of stakes, joined by a rail from
 50% in a village or town, and round a town of stone with towers past 110% of a
-palisade, double from 250%. A well with teal water marks drains, from 25%, brighter
-from 75%. A tribe's card has a **Settlements** row.
+palisade, double from 250%; peoples in the Stone Age or Neolithic still draw stone
+walls round towns at 110% or more. A well with teal water marks drains, from 25%,
+brighter from 75%. A tribe's card has a **Settlements** row.
 
 With politics shown, the land of a people that pays tribute is washed in the colour of whoever
 stands at the head of its chain (`atlas.overlord`), at about two thirds of the strength, so
@@ -6860,6 +7076,17 @@ lack anything but `side`, `owner` and `tribes`, which is how the chronicle uses 
 - **Names** go on ribbons on the largest piece of a people's land that is in view, off
   its houses where that can be, and never over each other: one that fits nowhere is left
   out until the map is seen from closer by, the one picked out last of all.
+- **Settlements by age.** Camps, villages and towns take their look from their people's
+  `era`: hide tents, lean-tos and a hearth ring in the Stone Age; thatched round huts,
+  a village green and a timber palisade in the Neolithic; flat-roofed mudbrick houses, an
+  ochre plaza and a low adobe wall in the Copper Age; terraced mudbrick, bastion towers
+  and a stepped temple platform in the Bronze Age; and dense tiled stone blocks, stone
+  curtain walls and a crenellated gatehouse in the Iron Age. Outcasts and worlds run
+  with `--no-tech-eras` (where `era` is null) fall back to the classic tent, house, hall
+  and wall drawings. In every age a weak wall (under 50%, or round a camp) stays a ring
+  of stakes, and Stone Age or Neolithic towns at 110% or more still draw stone walls.
+  The era is part of the stamp key, so settlements redraw when a
+  people moves into a new age.
 - **Size.** Symbols keep to a size that can be read: on a small screen they are larger
   than their parcel's share and trees are fewer, and closer by they grow more slowly than
   the land, which makes room. When a parcel is less than about 17 pixels across, untouched
@@ -6935,6 +7162,36 @@ Two larger worlds (the one above and seed 18, 110 years), off and on, counted at
 | Nobles who live by their own plough | 75 of 137 (55%) | 13 of 69 (19%) |
 
 Eleven and fourteen nobles had dues then, from 104 and 86 families. In the count above, those who live more off others than off their own work are "living off rents", commoners with slaves or tenants among them. There were about as many people with it as without. Small peoples have more nobles for their size, since each has a ruler.
+
+### The seat's wealth and the ruler's
+
+A house was rich while one of its own ruled and had nothing the year after, since all a ruler had went with the seat. `privy` (`--no-privy`, needs `hierarchy`) tells the two apart. Nothing is drawn for it.
+
+- **The seat's.** The food in a ruler's store, and the coin that came to them since they sat down, stay behind when a reign ends. A ruler who lives keeps as much food as goes to those who still follow them. It waits for the next ruler, spoiling like anybody's, for a year at most (`WAITS`). Then people share it out, as they do at once if they give up having a ruler or move in with others. Conquerors take it. For as long as it waits it counts as food the people have put by, so a chiefdom with just enough doesn't fall apart over a succession. It goes to the seat before a dead ruler's creditors are paid (`life::handle_deaths`): they have only what was the ruler's own to go by.
+- **Their own.** Their granary, their herds and the coin they came with are theirs, and go to their kin. Of what the seat has beyond six months of food for its people, rulers put 2% by each month (`PUTS_BY`), more or less by how generous and loyal they are: half for themselves, half for whoever has least of their house, as grain, coin and beasts bought off others. Everybody else holds it against them, the hungry most (`SOURS`), and the more the more it comes to for each grown person: a tenth of a month's food is half as bad as it gets (`MINDED`). What rulers give themselves doesn't count as others providing for them.
+- **Thrown out.** A new ruler who is neither kin to the last nor chosen by custom takes up to three quarters of their grain and coin, by how ambitious and generous they are, and half that share from their house. A seat that passes on in peace costs nothing.
+- **A name lasts longer.** A ruler of common birth is only taken for a noble after five years in the seat, or with a noble's living. Governors and captains of warbands need the living: with `manors` alone the post itself was enough. The head of a house gives up the name last: not while they have a quarter of a living or two years of food, and less readily the older the house (`HEAD`, `HEARD`).
+
+The same two larger worlds as above, off and on, added up. Food is in months for one person, and a house that is gone counts as having nothing: first the house in the middle, then the average, which is that of a few rich ones. Income is what others brought in or grew for a house, on average over the last two years, without what rulers gave themselves:
+
+| | off | on |
+|---|---|---|
+| Food of a house in its last year of rule, in the middle | 2,475 | 3,125 |
+| 1, 5, 10 and 20 years later | 0, 0, 0, 0 | 42, 23, 22, 0 |
+| Food in its last year of rule, average | 4,559 | 7,464 |
+| 1, 5, 10 and 20 years later | 360, 521, 557, 599 | 700, 1,284, 310, 987 |
+| Income in its last year of rule | 222 | 497 |
+| 1, 5, 10 and 20 years later | 62, 48, 52, 40 | 225, 241, 162, 145 |
+| Houses still there 20 years later | 19 of 75 (25%) | 42 of 57 (74%) |
+| Houses founded; years half of them last | 165; 20 | 84; 53 |
+| Houses that never had the seat | 37 of 165 | 7 of 84 |
+| The same of those with four grown nobles at some time | 6 of 29 | 4 of 38 |
+| Grown nobles among the grown | 69 of 2,803 (2.5%) | 81 of 3,308 (2.4%) |
+| Nobles who don't farm | 56 of 69 (81%) | 66 of 81 (81%) |
+
+So houses outlive their reigns and go on living off others, but losing the seat still takes nearly all the food they had, and the house in the middle has next to none from then on. Great houses that never ruled are no more common than before. Seizures were small, 4,600 food in 90 of them, for there is little in most granaries to take. Two worlds are few, and the later years rest on the fewest houses.
+
+In ten small worlds from the Stone Age (seeds 1 to 10) there were 246 people after a century with it and 275 without, five with more and five with fewer. One went from 507 to 111 and another from 266 to 456, so that is within what chance does. No chiefdom fell apart in them with it and one did without, and peoples had no ruler in 10,027 months against 9,986, about 31% and 36% of the time.
 
 ## Performance
 

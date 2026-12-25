@@ -122,11 +122,11 @@ pub(crate) fn home(world: &World, id: SimId) -> &Tribe {
 }
 
 /// Everyone who eats from a keeper's store: their own family, and those who follow them with theirs.
-fn fed_by(world: &World, keeper: SimId) -> Vec<SimId> {
+pub(crate) fn fed_by(world: &World, keeper: SimId) -> Vec<SimId> {
     let tribe = home(world, keeper);
     if !known(world).follow.contains_key(&tribe.id) {
         let mut follow: BTreeMap<SimId, Vec<SimId>> = BTreeMap::new();
-        for &m in tribe.members.iter().filter(|&&m| world.sim(m).alive && world.sim(m).patron.is_some()) {
+        for &m in tribe.members.iter().filter(|&&m| world.sim(m).alive && if world.cfg.household_stores { world.sim(m).is_born() } else { world.sim(m).patron.is_some() }) {
             let top = trade::keeper(world, m);
             if top != m {
                 follow.entry(top).or_default().push(m);
@@ -135,6 +135,9 @@ fn fed_by(world: &World, keeper: SimId) -> Vec<SimId> {
         known(world).follow.insert(tribe.id, follow);
     }
     let with = known(world).follow[&tribe.id].get(&keeper).cloned().unwrap_or_default();
+    if world.cfg.household_stores {
+        return std::iter::once(keeper).chain(with).collect();
+    }
     let mut fed = farm::family(world, keeper);
     if !with.is_empty() {
         with.into_iter().for_each(|m| fed.extend(farm::family(world, m)));
@@ -191,8 +194,8 @@ pub(crate) fn table(world: &World, id: SimId) -> Table {
 /// part of that counts as well.
 pub(crate) fn house(world: &World, id: SimId) -> Table {
     let keeper = trade::keeper(world, id);
-    if keeper == id {
-        return laid(world, id);
+    if keeper == id || world.cfg.household_stores {
+        return laid(world, keeper);
     }
     let family = farm::family(world, id);
     let hunger: f32 = family.iter().map(|&f| world.sim(f).starvation.max(0.0)).sum();

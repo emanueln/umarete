@@ -315,7 +315,7 @@ fn lacks(world: &World, id: SimId, kind: Deposit) -> f32 {
 fn might_want(world: &World, id: SimId, kind: Deposit) -> bool {
     let harbour = || world.ores.harbours.get(&world.sim(id).tribe).is_some_and(|h| h.0 == id);
     match kind {
-        Deposit::Salt => world.sim(id).patron.is_none() || trade::keeper(world, id) == id,
+        Deposit::Salt => crate::household::keeps(world, id) || trade::keeper(world, id) == id,
         Deposit::Silver => true,
         _ => world.ores.wants.contains_key(&id) || kind == Deposit::Copper && (harbour() || luxury::makes_jewelry(world, id)),
     }
@@ -345,9 +345,9 @@ fn each(world: &World, id: SimId, kind: Deposit) -> f32 {
 /// What is still missing they ask others for.
 pub(crate) fn exchange(world: &mut World, adults: &[SimId]) {
     look_round(world, adults);
-    world.stats.ores.stores += adults.iter().map(|&id| world.sim(id)).filter(|s| s.patron.is_none() && s.store > 0.0).count() as u32;
+    world.stats.ores.stores += adults.iter().map(|&id| world.sim(id)).filter(|s| crate::household::keeps(world, s.id) && s.store > 0.0).count() as u32;
     // Salt goes where the food is.
-    for &id in adults.iter().filter(|&&id| world.sim(id).patron.is_some() && holds(world.sim(id), SALT) > 0.0).collect::<Vec<_>>() {
+    for &id in adults.iter().filter(|&&id| !crate::household::keeps(world, id) && holds(world.sim(id), SALT) > 0.0).collect::<Vec<_>>() {
         let (has, keeper) = (holds(world.sim(id), SALT), trade::keeper(world, id));
         if keeper != id {
             let n = has.min(lacks(world, keeper, Deposit::Salt));
@@ -1418,14 +1418,31 @@ mod tests {
         mining::month(&mut w);
         money::month(&mut w);
         assert!(w.sim(a[0]).purse.salted && !w.sim(a[1]).purse.salted && !w.tribe.salted);
-        // What those who live off a store bring goes into it.
+        // What those who live off a patron's store bring goes into it.
         let (mut w, a, _) = world();
+        w.cfg.household_stores = false;
         w.sim_mut(a[1]).patron = Some(a[0]);
         w.sim_mut(a[0]).store = 30.0;
         give(&mut w, a[1], Deposit::Salt, 0.1);
         give(&mut w, a[1], Deposit::Copper, 0.1);
         exchange(&mut w, &a);
         assert_eq!([a[0], a[1]].map(|id| (has(&w, id, Deposit::Salt), has(&w, id, Deposit::Copper))), [(0.1, 0.0), (0.0, 0.1)]);
+        // Where each hearth keeps its store, a client has their own to salt.
+        let (mut w, a, _) = world();
+        assert!(w.cfg.household_stores);
+        w.sim_mut(a[1]).patron = Some(a[0]);
+        w.sim_mut(a[0]).store = 30.0;
+        give(&mut w, a[1], Deposit::Salt, 0.1);
+        exchange(&mut w, &a);
+        assert_eq!([a[0], a[1]].map(|id| has(&w, id, Deposit::Salt)), [0.0, 0.1]);
+        // A wife eats at her husband's hearth, and her salt goes there.
+        let (mut w, a, _) = world();
+        (w.sim_mut(a[0]).sex, w.sim_mut(a[1]).sex) = (crate::sim::Sex::Male, crate::sim::Sex::Female);
+        crate::marriage::marry(&mut w, a[0], a[1]);
+        w.sim_mut(a[0]).store = 30.0;
+        give(&mut w, a[1], Deposit::Salt, 0.1);
+        exchange(&mut w, &a);
+        assert_eq!([a[0], a[1]].map(|id| has(&w, id, Deposit::Salt)), [0.1, 0.0]);
     }
 
     #[test]

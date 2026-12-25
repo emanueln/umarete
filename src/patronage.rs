@@ -643,7 +643,7 @@ fn buy_horses(world: &mut World, t: usize, buyer: SimId, keeper: SimId, n: f32) 
         (coin, food, ((coin / price + food) / PRICE).min(n))
     };
     world.sim_mut(buyer).store -= food;
-    world.sim_mut(seller).store += food;
+    crate::household::put(world, seller, food);
     if got <= 0.0 {
         return;
     }
@@ -783,16 +783,16 @@ fn give(world: &mut World, t: usize, giver: SimId, faith: u32, to: To, sum: f32)
         }
         To::Monument(cell) => {
             let p = payee.expect("a labourer");
-            world.sim_mut(p).store += food;
+            crate::household::put(world, p, food);
             belief::endow(world, tribe, cell, p, worth);
             world.stats.patronage.to_temples += worth;
         }
         To::Priest(p) => {
-            world.sim_mut(p).store += food;
+            crate::household::put(world, p, food);
             world.stats.patronage.to_priests += worth;
         }
         To::Library(p) => {
-            world.sim_mut(p).store += food;
+            crate::household::put(world, p, food);
             world.stats.patronage.to_scribes += worth;
         }
         To::Work(_) => {}

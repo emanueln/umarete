@@ -25,7 +25,7 @@ use crate::crime;
 use crate::reputation;
 use crate::cloth;
 use crate::eras;
-use crate::camp::{self, NO_CAMP};
+use crate::camp::NO_CAMP;
 use crate::combat;
 use crate::coin;
 use crate::culture;
@@ -448,14 +448,15 @@ pub fn loot(world: &mut World, victims: &[SimId], leader: SimId, party: &[SimId]
     world.stats.guilds.coin_looted += taken;
 }
 
-/// All the coin there is, in purses and chests, and how many tribes use it.
+/// All the coin there is, in purses, chests and empty seats, and how many tribes use it.
 pub fn money(world: &World) -> (f32, u32) {
     if !on(world) {
         return (0.0, 0);
     }
     let purses: f32 = world.population().map(|s| s.coin).sum();
     let chests: f32 = world.guilds.iter().filter(|g| g.ended.is_none()).map(|g| g.coffer).sum();
-    (purses + chests, world.tribes.iter().filter(|t| tribe_has_coinage(world, t)).count() as u32)
+    let seats: f32 = world.vaults.values().map(|v| v.coin).sum();
+    (purses + chests + seats, world.tribes.iter().filter(|t| tribe_has_coinage(world, t)).count() as u32)
 }
 
 // ---- Who belongs to what ----
@@ -540,7 +541,7 @@ pub(crate) fn disband(world: &mut World, g: usize) {
     }
     for &h in &heirs {
         world.sim_mut(h).coin += coin / heirs.len() as f32;
-        world.sim_mut(h).store += food / heirs.len() as f32;
+        crate::household::put(world, h, food / heirs.len() as f32);
     }
 }
 
@@ -1108,7 +1109,7 @@ fn aid(world: &mut World, g: usize) {
     if extra > 0.0 && !here.is_empty() {
         world.guilds[g].larder -= extra;
         for &m in &here {
-            world.sim_mut(m).store += extra / here.len() as f32;
+            crate::household::put(world, m, extra / here.len() as f32);
         }
     }
 }
@@ -1121,7 +1122,7 @@ fn buy_food(world: &mut World, g: usize, cell: usize, wanted: f32) -> f32 {
     }
     let sells = |&id: &SimId| {
         let s = world.sim(id);
-        s.alive && s.camp == cell && s.store > 0.0 && camp::leader_of(world, id) == id && (!money::on(world) || money::takes_coin(world, id))
+        s.alive && s.camp == cell && s.store > 0.0 && crate::household::larder(world, id) == id && (!money::on(world) || money::takes_coin(world, id))
     };
     let Some(seller) = world.tribe.members.iter().copied().filter(sells).reduce(|x, y| if world.sim(y).store > world.sim(x).store { y } else { x }) else {
         return 0.0;

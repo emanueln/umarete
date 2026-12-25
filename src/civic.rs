@@ -389,8 +389,8 @@ pub(crate) fn build(world: &mut World, id: SimId, free: f32) -> f32 {
 
 /// The food a day's work takes comes from the chief's store, or else out of their own.
 pub(crate) fn pay(world: &mut World, id: SimId, food: f32) {
-    let chief = world.tribe.chief.filter(|&c| world.tribe.arts.clerks && c != id && world.sim(c).store > IN_HAND * world.tribe.members.len() as f32 + food);
-    if let Some(c) = chief {
+    let chief = world.tribe.chief.filter(|&c| world.tribe.arts.clerks && c != id).map(|c| crate::household::owner(world, c));
+    if let Some(c) = chief.filter(|&c| world.sim(c).store > IN_HAND * world.tribe.members.len() as f32 + food) {
         world.sim_mut(c).store -= food;
         world.stats.civic.fed += food as f64;
     } else {

@@ -86,7 +86,7 @@ pub fn on(world: &World) -> bool {
 pub(crate) fn spare(world: &World, id: SimId) -> (f32, f32) {
     let s = world.sim(id);
     let grain = (s.grain - KEEPS - farm::seed_for(s)).max(0.0);
-    let store = if s.patron.is_none() && s.store > KEPT_IN_STORE { (s.store - KEPT_IN_STORE * writing::need_of_all(world, id)).max(0.0) } else { 0.0 };
+    let store = if crate::household::keeps(world, s.id) && s.store > KEPT_IN_STORE { (s.store - KEPT_IN_STORE * writing::need_of_all(world, id)).max(0.0) } else { 0.0 };
     (grain, store)
 }
 

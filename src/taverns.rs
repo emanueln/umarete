@@ -22,7 +22,6 @@ use crate::recourse;
 use crate::reputation;
 use crate::belief;
 use crate::brewing;
-use crate::camp;
 use crate::crime;
 use crate::culture;
 use crate::digestion;
@@ -223,7 +222,7 @@ pub(crate) fn sober_up(world: &mut World, id: SimId) {
 /// How much sooner than usual someone finds out how to brew: only with grain to
 /// spare, but then it all but happens by itself.
 pub(crate) fn use_for(world: &World, id: SimId) -> f64 {
-    let keeper = camp::leader_of(world, id);
+    let keeper = crate::household::larder(world, id);
     if world.sim(id).grain.max(world.sim(keeper).grain) >= 1.0 { 8.0 } else { 0.0 }
 }
 

@@ -140,6 +140,7 @@ pub fn print_run(world: &World) {
     print_wares(std::slice::from_ref(world));
     crate::money::print(std::slice::from_ref(world));
     crate::ores::print(std::slice::from_ref(world));
+    crate::household::print(std::slice::from_ref(world));
     print_interest(std::slice::from_ref(world));
     print_speculation(std::slice::from_ref(world));
     print_pricefix(std::slice::from_ref(world));
@@ -2590,6 +2591,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_wares(worlds);
     crate::money::print(worlds);
     crate::ores::print(worlds);
+    crate::household::print(worlds);
     print_interest(worlds);
     print_speculation(worlds);
     print_pricefix(worlds);
@@ -2910,6 +2912,9 @@ fn print_crime(world: &World) {
             t.court_prestige
         );
     }
+    if crate::guards::on(world) {
+        println!("{}", crate::guards::line(world));
+    }
     if world.cfg.hierarchy && world.cfg.specialists {
         println!("{}", nobility_line(world));
         if crate::peerage::on(world) {
@@ -2929,6 +2934,9 @@ fn print_crime(world: &World) {
         }
         if crate::manors::on(world) {
             println!("{}", crate::manors::line(world));
+        }
+        if crate::privy::on(world) {
+            println!("{}", crate::privy::line(world));
         }
         if crate::levies::on(world) {
             println!("{}", crate::levies::line(world));
@@ -3534,6 +3542,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if paid {
         write!(out, "{}", crate::money::CSV_HEAD)?;
     }
+    let households = worlds.iter().any(|w| w.cfg.household_stores);
+    if households {
+        write!(out, "{}", crate::household::CSV_HEAD)?;
+    }
     let realms = worlds.iter().any(|w| w.cfg.realms);
     if realms {
         write!(out, ",largest_realm_land,largest_realm_people,pieces_per_realm,provinces,province_revolts")?;
@@ -3768,6 +3780,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if paid {
                 write!(out, "{}", y.money.csv())?;
+            }
+            if households {
+                write!(out, "{}", y.household.csv())?;
             }
             if realms {
                 let r = &y.realms;
