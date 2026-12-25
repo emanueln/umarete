@@ -377,6 +377,14 @@ pub(crate) fn going(world: &World, id: SimId, kind: Kind) -> f32 {
     }
 }
 
+/// What a people mostly pays in, if any one thing, as those who look on would say.
+pub(crate) fn paying_in(world: &World, tribe: u32) -> Option<Kind> {
+    if !on(world) {
+        return None;
+    }
+    world.money.books.get(&tribe).and_then(|b| b.pays).map(|(kind, _)| kind)
+}
+
 // ---- What it is worth to them ----
 
 fn look(world: &World, tribe: u32) -> Look {
@@ -1771,6 +1779,10 @@ pub(crate) mod tests {
         let purse = &mut w.sim_mut(id).purse;
         (purse.formed, purse.hopes[kind as usize]) = (true, share);
         w.money.views.get_mut().clear();
+    }
+
+    pub(crate) fn pays_in(w: &mut World, tribe: u32, kind: Kind) {
+        w.money.books.entry(tribe).or_default().pays = Some((kind, 0));
     }
 
     fn hope_of(w: &World, id: SimId, kind: Kind) -> f32 {

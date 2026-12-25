@@ -396,7 +396,7 @@ cargo run --release -- --no-interest-rates
 # Nobody buys grain when it is cheap to sell it when it is dear: no hoards or granary riots
 cargo run --release -- --no-speculation
 
-# Chiefs never fix the price of grain at their markets
+# Chiefs never fix the price of grain at their markets, in coin or (before coinage) in salt, silver and the like
 cargo run --release -- --no-price-fixing
 
 # No jewelry, amber, furs, incense, spices, fine wine or glass for the rich to spend their coin on

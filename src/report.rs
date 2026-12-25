@@ -2276,7 +2276,8 @@ fn print_pricefix(worlds: &[World]) {
     let active: u32 = worlds.iter().map(pricefix::active_count).sum();
     let avg_dur = if decrees > 0 { months as f64 / decrees as f64 } else { 0.0 };
     println!(
-        "Price caps: {decrees} decreed ({lifted} lifted, {active} now, {avg_dur:.0} months on average); {:.0} months of grain sold at the cap ({:.0} from chiefs' stores), {:.0} held back, {:.0} sold on the sly and {:.0} carried abroad; {} caught ({:.0} seized, {} beaten); buyers {} legal, {} sly, {} empty-handed",
+        "Price caps: {decrees} decreed ({} before coinage, {lifted} lifted, {active} now, {avg_dur:.0} months on average); {:.0} months of grain sold at the cap ({:.0} from chiefs' stores), {:.0} held back, {:.0} sold on the sly and {:.0} carried abroad; {} caught ({:.0} seized, {} beaten); buyers {} legal, {} sly, {} empty-handed",
+        each(&|t| t.uncoined_decrees),
         sum(&|t| t.legal_sold),
         sum(&|t| t.chief_sold),
         sum(&|t| t.held_back),

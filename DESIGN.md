@@ -5992,9 +5992,16 @@ The table was taken before the metal went into the fire first and ships left wha
 
 ### Grain price caps
 
-When a dearth drives grain to at least 1.2× its usual price at a coined people's
-markets and mean hunger there reaches 0.12, their chief may decree a ceiling on
-what anyone may ask for grain at those markets (`pricefix.rs`, `Config::price_fixing`).
+When mean hunger at a people's markets reaches 0.15 while grain goes for at
+least 0.9× what it usually does, their chief may decree a ceiling on what anyone
+may ask for it there (`pricefix.rs`, `Config::price_fixing`). The starving have
+little to bid with, so grain often stays near its usual price through a famine,
+and it is the hunger that tells. Coinage is not needed: with emergent money any
+people with a market can have a cap, reckoned as so many months' worth of food in
+salt, silver, tin or whatever else is taken, and barter at that market honours
+it. The chronicle names what the people mostly pay in, or "goods" where nothing
+dominates. A seller who won't take what a buyer has sells them nothing, legally
+or on the sly, and such a buyer is not counted as turned away from bare stalls.
 Generous, ambitious and harsh chiefs decree caps most readily, pushed on by the
 hunger and grievance at their markets; kingships (1.3×) and temples (1.2×) lean
 into them, while merchant republics (0.05×) and chiefs who head a merchant house
@@ -6024,8 +6031,30 @@ to carry abroad to uncapped ones.
 
 The hungry welcome a decree at first (lower grievance, small prestige for the
 chief) and sour when stalls stand bare; grain holders and merchant houses resent
-a binding cap from the start. Measured across 400-year full-size runs
-(`--farming-tribes 4`) and 700-year small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`):
+a binding cap from the start.
+
+The thresholds come from 400 years of two small worlds with caps off. Of 163
+tribe-years in which 4% or more starved, 81% had a month at 0.9× and hunger 0.15,
+against 34% at the old 1.2× and 0.12; of 3,178 calm years (0.5% or less), 1.1%
+did, against 0.3%. A chief facing a dearth now decrees at a base 0.45 a month (it
+was 0.16). Three small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2
+--farming-tribes 2 --years 400 --tech-pace 2`), before and after:
+
+| Seed | Decrees (before coinage) | Dearth tribe-months | Sold at cap / held back / sly / seized | Starved, adults and children |
+| --- | --- | --- | --- | --- |
+| 1 | 0 → 47 (43) | 0 → 633 | 0/0/0/0 → 2,039/164/41/17 | 13,919 → 11,040 |
+| 2 | 5 → 16 (8) | 57 → 229 | 35/3/0/0 → 2,637/19/8/1 | 4,175 → 5,548 |
+| 3 | 0 → 1 (1) | 6 → 12 | 0/0/0/0 → 6/5/2/0 | 5,527 → 2,330 |
+
+Dearth months are counted by each version's own definition. The worlds part ways
+after the first decree, and starvation goes both ways, so no effect of caps on it
+can be read from this. Decrees lasted 38 to 56 months on average in the new runs:
+with a lower trigger, grain often stays above the cap after the hunger is over,
+and chiefs are slow to lift it.
+
+Earlier measurements, when caps needed coinage and the thresholds were 1.2× and
+0.12, across 400-year full-size runs (`--farming-tribes 4`) and 700-year small
+worlds:
 
 | World | Decrees (lifted, avg mo) | Sold at cap (by chiefs) | Held back | Sly | Carried abroad | Caught (seized, beaten) | Dearth deaths / 1,000 person-mo (uncapped vs capped vs chief's store) |
 | --- | --- | --- | --- | --- | --- | --- | --- |

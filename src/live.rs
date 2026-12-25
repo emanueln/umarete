@@ -615,7 +615,7 @@ fn prices(world: &World) -> String {
         let here = world.markets.iter().filter(|m| m.cell == cell).filter_map(|m| world.tribe_index(m.tribe));
         here.into_iter().any(|t| coined(t) || intertribal::neighbours_of(world, t).into_iter().any(coined))
     };
-    let all = world.prices.iter().filter(|&(&c, _)| guilds::on(world) && reckons(c));
+    let all = world.prices.iter().filter(|&(&c, _)| guilds::on(world) && (reckons(c) || pricefix::cap(world, c).is_some()));
     let tail = |c: usize, p: &trade::Prices| {
         let hoarded = if speculation::on(world) { speculation::hoarded_at(world, c) } else { 0.0 };
         let has_hoard = hoarded >= 0.05;
