@@ -146,6 +146,7 @@ pub fn print_run(world: &World) {
     crate::money::print(std::slice::from_ref(world));
     crate::ores::print(std::slice::from_ref(world));
     crate::household::print(std::slice::from_ref(world));
+    crate::salvage::print(std::slice::from_ref(world));
     print_interest(std::slice::from_ref(world));
     print_speculation(std::slice::from_ref(world));
     print_pricefix(std::slice::from_ref(world));
@@ -2612,6 +2613,7 @@ pub fn print_comparison(worlds: &[World]) {
     crate::money::print(worlds);
     crate::ores::print(worlds);
     crate::household::print(worlds);
+    crate::salvage::print(worlds);
     print_interest(worlds);
     print_speculation(worlds);
     print_pricefix(worlds);

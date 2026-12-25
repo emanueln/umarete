@@ -106,6 +106,7 @@ pub mod report;
 pub mod reputation;
 pub mod rest;
 pub mod roles;
+pub mod salvage;
 pub mod ships;
 pub mod servants;
 pub mod settled;

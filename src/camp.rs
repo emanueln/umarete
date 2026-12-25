@@ -25,6 +25,7 @@ use crate::ancestors;
 use crate::belief;
 use crate::food;
 use crate::granary;
+use crate::salvage;
 use crate::herds;
 use crate::land::UNREACHABLE;
 use crate::marriage;
@@ -669,10 +670,12 @@ fn move_camp(world: &mut World, country: &Country, here: usize, members: &[SimId
             continue;
         }
         let there = prospect(world, c) * world.land.shelter(c, outfit);
-        if there <= better * now {
+        // A hungry camp minds what lies on the ground there.
+        let heap = salvage::pull(world, c, members, need * HORIZON);
+        if there <= better * now && heap <= 0.0 {
             continue;
         }
-        let gain = (there - now) * HORIZON - tents * MOVE_TIME * steps as f32 * now.max(0.0) - lost;
+        let gain = (there - now) * HORIZON + heap - tents * MOVE_TIME * steps as f32 * now.max(0.0) - lost;
         let wrench = ancestors::reluctance(world, need, here, c);
         held_back |= gain > 0.0 && gain <= wrench;
         let gain = gain - wrench - belief::reluctance(world, need, here, c);
@@ -1067,5 +1070,21 @@ mod tests {
         assert!(w.tribe.granaries.keys().all(|c| pitched.contains(c)));
         let kept: f64 = w.tribe.granaries.values().map(|g| f64::from(g.food)).sum();
         assert!(close(kept + w.stats.left_behind, 5.0) && w.stats.left_behind >= 4.0);
+    }
+
+    #[test]
+    fn a_hungry_camp_moves_toward_food_left_on_the_ground() {
+        let went = |switch: bool| {
+            let (mut w, m) = granary_at(0, 0.0);
+            (w.cfg.abandoned_granaries, w.land.parcel_capacity) = (true, 75.0);
+            for &id in &m {
+                w.sim_mut(id).starvation = 1.0;
+            }
+            salvage::leave(&mut w, 0, 2, 500.0);
+            w.cfg.abandoned_granaries = switch;
+            move_on(&mut w, 0, &m);
+            band_camp(&w)
+        };
+        assert_eq!((went(true), went(false)), (2, 0));
     }
 }

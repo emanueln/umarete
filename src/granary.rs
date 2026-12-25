@@ -4,7 +4,7 @@
 use crate::genes::Trait;
 use crate::sim::SimId;
 use crate::world::{Tribe, World};
-use crate::{camp, household, pits};
+use crate::{camp, household, pits, salvage};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug)]
@@ -109,6 +109,7 @@ pub(crate) fn move_along(world: &mut World, here: usize, to: usize, keep: f32) {
     if let Some(mut g) = world.tribe.granaries.remove(&here) {
         let carried = g.food * keep;
         world.stats.household.left += f64::from(g.food - carried);
+        salvage::leave(world, world.tribe.id, here, g.food - carried);
         g.food = carried;
         pile(&mut world.tribe.granaries, to, g);
     }
@@ -129,6 +130,7 @@ pub(crate) fn follow(world: &mut World, t: usize, group: &[SimId], to: usize) {
         let food = g.take(camp::free_hands(world, &who));
         world.stats.left_behind += f64::from(g.food);
         world.stats.household.left += f64::from(g.food);
+        salvage::leave(world, world.tribes[t].id, here, g.food);
         if food > 0.0 {
             pile(&mut world.tribes[t].granaries, to, Granary { food, ..g });
         }
@@ -159,6 +161,7 @@ pub(crate) fn fetch(world: &mut World, were: &[(usize, Vec<SimId>)]) {
         }
         world.stats.left_behind += f64::from(g.food);
         world.stats.household.left += f64::from(g.food);
+        salvage::leave(world, world.tribe.id, cell, g.food);
     }
 }
 
