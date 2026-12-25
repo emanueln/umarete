@@ -205,7 +205,8 @@ impl Known {
 /// Whether someone could have `victim` seen to: a boss sends their own people, and anyone else has
 /// to pay, more for a guarded ruler than for others.
 fn affords(world: &World, id: SimId, victim: SimId) -> bool {
-    bosses::gang_of(world, id).is_some() || crime::wealth(world, id) >= 2.0 * PRICE * guards::price(world, victim)
+    let has = if guards::rules(world, victim) { crime::means(world, id) } else { crime::wealth(world, id) };
+    bosses::gang_of(world, id).is_some() || has >= 2.0 * PRICE * guards::price(world, victim)
 }
 
 /// The murder someone could be tempted to most.
@@ -246,7 +247,7 @@ fn scheme(world: &mut World, adults: &[SimId], id: SimId, known: &Known) -> Opti
             let next = known.heir(world, chief) == Some(id);
             if next || leads {
                 let worth = SEAT * (0.5 + 0.5 * s.grievance.min(1.0)) * if next { 1.5 } else { 1.0 };
-                weigh(chief, Motive::Seat, worth, cold, could_pay && afford(chief) && (boss || outmatched(chief)));
+                weigh(chief, Motive::Seat, worth, cold, afford(chief) && (boss || outmatched(chief)));
             }
         }
         if could_pay {
@@ -275,7 +276,7 @@ fn scheme(world: &mut World, adults: &[SimId], id: SimId, known: &Known) -> Opti
     }
     // Whoever thinks they can win goes for them openly (see `violence`).
     let foe = s.grudges.iter().filter(|g| g.weight >= BITTER && within(g.against)).max_by(|a, b| a.weight.total_cmp(&b.weight));
-    if let Some(g) = foe.filter(|g| could_pay && outmatched(g.against) && afford(g.against)) {
+    if let Some(g) = foe.filter(|g| outmatched(g.against) && afford(g.against)) {
         weigh(g.against, Motive::Grudge, g.weight, cold.max(DRIVEN), true);
     }
     if cold > 0.0 && guilds::on(world) {
@@ -384,11 +385,13 @@ fn attempt(world: &mut World, adults: &[SimId], id: SimId, plan: &Plan) {
             bosses::busy(world, c);
             world.crews[c].jobs += 1;
         }
+        let guarded = guards::rules(world, victim);
+        let store = |w: &World, x| if guarded { crime::liable(w, x) } else { x };
         if let Some(b) = boss.filter(|&b| b != id) {
-            let Some(paid) = worth::pay(world, id, b, price) else { return };
-            worth::pay_off(world, b, k, (1.0 - BOSS_SHARE) * paid, None);
+            let Some(paid) = worth::pay_from(world, id, store(world, id), b, price) else { return };
+            worth::pay_off_from(world, b, store(world, b), k, (1.0 - BOSS_SHARE) * paid, None);
             behind.push(b);
-        } else if boss.is_none() && worth::pay(world, id, k, price).is_none() {
+        } else if boss.is_none() && worth::pay_from(world, id, store(world, id), k, price).is_none() {
             return;
         }
         behind.push(id);
@@ -669,6 +672,22 @@ mod tests {
         w.sim_mut(payer).store = 2.0 * asks + 0.1;
         assert!(have_done(&mut w, &m, payer, ruler));
         assert_eq!((w.stats.murder.tried, w.stats.murder.hired, w.stats.guards.tried), (1, 1, 1));
+    }
+
+    #[test]
+    fn whoever_hires_against_a_ruler_can_pay_from_home() {
+        let (mut w, m) = world(12, 1);
+        (w.cfg.household_stores, w.cfg.guards, w.cfg.recourse) = (true, true, true);
+        let (payer, husband, ruler) = (m[6], m[7], m[9]);
+        w.tribe.chief = Some(ruler);
+        w.sim_mut(payer).sex = crate::sim::Sex::Female;
+        w.sim_mut(husband).sex = crate::sim::Sex::Male;
+        crate::marriage::marry(&mut w, husband, payer);
+        let price = PRICE * guards::price(&w, ruler);
+        w.sim_mut(husband).store = 2.0 * price;
+        assert!(have_done(&mut w, &m, payer, ruler));
+        assert_eq!(w.stats.murder.hired, 1);
+        assert_eq!((w.sim(payer).store, w.sim(husband).store), (0.0, price));
     }
 
     #[test]

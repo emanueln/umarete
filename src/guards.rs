@@ -199,7 +199,7 @@ pub(crate) fn ward(world: &World, ruler: SimId, apart: &[SimId]) -> Ward {
     for (family, worth) in t.members.iter().filter(|x| !apart.contains(x)).filter_map(|&x| stands_by(world, x, ruler)) {
         *if family { &mut kin } else { &mut others } += worth;
     }
-    let wealth = crime::wealth(world, ruler);
+    let wealth = crime::means(world, ruler);
     let means = wealth / (wealth + PLENTY);
     let known = UNTRIED + (1.0 - UNTRIED) * (world.month.saturating_sub(t.chief_since) as f32 / SETTLED).min(1.0);
     let hands = (kin + others * (UNPAID + (1.0 - UNPAID) * means)) * crowns::officers(world, t) * known;
@@ -340,8 +340,8 @@ pub(crate) fn severity(world: &World, victim: SimId) -> f32 {
 /// Whoever is found guilty of it loses half of what they have to the judge, and their family its name,
 /// but for those who are the victim's family as well.
 pub(crate) fn forfeit(world: &mut World, convict: SimId, judge: SimId, victim: SimId) {
-    let sum = FORFEIT * crime::wealth(world, convict);
-    let took = crime::pay(world, convict, judge, sum);
+    let sum = FORFEIT * crime::means(world, convict);
+    let took = crime::pay_at_home(world, convict, judge, sum);
     let tally = &mut world.stats.guards;
     tally.sentenced += 1;
     tally.forfeited += took;
@@ -642,6 +642,25 @@ mod tests {
             violence::resent(&mut w, x, m[0], 0.9, Cause::Beaten);
         }
         assert!(ward(&w, m[0], &[]).kept_off < 0.6 * poor.kept_off, "nor can those be trusted who hate them");
+    }
+
+    #[test]
+    fn a_ruler_can_keep_guards_and_forfeit_food_from_a_spouses_store() {
+        let (mut w, m) = world(1);
+        (w.cfg.household_stores, w.cfg.recourse) = (true, true);
+        guarded(&mut w, &m, 4);
+        let (ruler, husband) = (m[0], m[10]);
+        w.sim_mut(ruler).sex = crate::sim::Sex::Female;
+        w.sim_mut(husband).sex = crate::sim::Sex::Male;
+        let rich = ward(&w, ruler, &[husband]);
+        crate::marriage::marry(&mut w, husband, ruler);
+        assert_eq!(w.sim(ruler).store, 0.0);
+        assert_eq!(ward(&w, ruler, &[husband]), rich);
+        assert!(rich.tasted > 0.0);
+        (w.sim_mut(husband).grain, w.sim_mut(husband).coin) = (8.0, 12.0);
+        forfeit(&mut w, ruler, m[11], m[12]);
+        assert_eq!((w.stats.guards.forfeited, w.sim(husband).store), (20.0, 20.0));
+        assert_eq!((w.sim(husband).grain, w.sim(husband).coin), (8.0, 12.0));
     }
 
     #[test]
