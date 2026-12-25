@@ -3492,6 +3492,7 @@ impl World {
         if self.cfg.household_stores {
             let mut mix = |v: u32| h = (h ^ v).wrapping_mul(0x0100_0193);
             for t in self.tribes.iter().chain([&*self.tribe]) {
+                [t.id, t.sharing as u32].into_iter().for_each(&mut mix);
                 for (&cell, g) in &t.granaries {
                     [t.id, cell as u32, g.keeper, g.food.to_bits()].into_iter().for_each(&mut mix);
                 }

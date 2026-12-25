@@ -41,7 +41,7 @@ use crate::warbands;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use crate::writing;
 use rand::Rng;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Months of food put by per person, averaged over a year, from which a tribe
 /// comes to live under a chief, and below which nobody takes an empty seat and
@@ -135,7 +135,7 @@ pub const SMITH_JOBS: u8 = 3;
 const PRACTICE: f32 = 0.25;
 
 /// What someone does for a living instead of finding food.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Role {
     Smith,
     Fighter,
@@ -498,6 +498,13 @@ fn reserve(world: &World, id: SimId) -> f32 {
     s.store + s.grain
 }
 
+/// Whether someone has that much to feed others with. What is put by at all settles
+/// it for most who haven't, without counting mouths.
+fn can_spare(world: &World, id: SimId, much: f32) -> bool {
+    let s = world.sim(crate::household::owner(world, id));
+    s.store + s.grain >= much && reserve(world, id) >= much
+}
+
 /// How many already serve those an employer lives among, of one kind or in all, if they
 /// feed `own` of them. Where each hearth keeps its store, those at one house do for all
 /// who follow the same head in camp, as when they all ate from one. Fighters by
@@ -565,7 +572,7 @@ pub fn manage_retainers(world: &mut World) {
                 retainers.push(id);
             }
         }
-        while !retainers.is_empty() && reserve(world, employer) < DISMISS_RESERVE * retainers.len() as f32 {
+        while !retainers.is_empty() && !can_spare(world, employer, DISMISS_RESERVE * retainers.len() as f32) {
             let_go(world, retainers.pop().expect("not empty"));
             world.stats.specialists.shock_collapses += 1;
         }
@@ -579,7 +586,8 @@ pub fn manage_retainers(world: &mut World) {
 
 /// A house that comes to follow somebody no longer needs a priest or smith of its own
 /// if there is one among its new head's people already. A head who had to give up their store
-/// could keep nobody; one who keeps it lets go of those there is no more use for.
+/// could keep nobody; one who keeps it lets go of those there is no more use for. A second
+/// of a kind stays only where a rich chief has work for them (see `has_use`).
 /// The head's own stay first, and the least use, last in each of `kept`, go first.
 fn part_with_spare(world: &mut World, kept: &mut BTreeMap<SimId, Vec<SimId>>) {
     let chief = world.tribe.chief.filter(|_| world.tribe.chiefdom);
@@ -587,10 +595,30 @@ fn part_with_spare(world: &mut World, kept: &mut BTreeMap<SimId, Vec<SimId>>) {
     let mut employers: Vec<(SimId, bool, SimId)> = kept.keys().map(|&e| (followed(world, e), Some(e) != chief && followed(world, e) != e, e)).collect();
     employers.sort_unstable();
     let mut fed: BTreeMap<SimId, usize> = BTreeMap::new();
+    let mut of_a_kind: BTreeMap<(SimId, Role), usize> = BTreeMap::new();
+    let mut chiefs_own: BTreeSet<Role> = BTreeSet::new();
     for (head, _, employer) in employers {
         let most = if chiefs == Some(head) { CHIEFS_RETAINERS } else { HEADS_RETAINERS };
         let fed = fed.entry(head).or_default();
         let theirs = kept.get_mut(&employer).expect("one of them");
+        let mut i = 0;
+        while i < theirs.len() {
+            let id = theirs[i];
+            let Some(role) = world.sim(id).role.filter(|&r| r != Role::Fighter) else { i += 1; continue };
+            let same = of_a_kind.entry((head, role)).or_default();
+            // The chief's own second priest or scribe was taken on for the work there is.
+            let own_second = Some(employer) == chief && !chiefs_own.insert(role) && role != Role::Smith;
+            let spare = *same == 0 || own_second
+                || chief.is_some_and(|c| chiefs == Some(head) && has_use(world, &world.tribe, c, role, (*fed + i, *same)));
+            if spare {
+                *same += 1;
+                i += 1;
+            } else {
+                theirs.remove(i);
+                let_go(world, id);
+                world.stats.specialists.let_go += 1;
+            }
+        }
         while *fed + theirs.len() > most && let Some(id) = theirs.pop() {
             let_go(world, id);
             world.stats.specialists.let_go += 1;
@@ -621,7 +649,7 @@ fn has_use(world: &World, tribe: &Tribe, employer: SimId, role: Role, (has, same
     let chief = tribe.chiefdom && tribe.chief == Some(employer);
     // A people with feasts for several gods can do with a priest for more of them, as it grows.
     let gods = if role == Role::Priest { calendar::feasted(tribe) } else { 0 };
-    if same > 1 && same >= gods || !chief || reserve(world, employer) < SECOND_RESERVE * (has + 1) as f32 {
+    if same > 1 && same >= gods || !chief || !can_spare(world, employer, SECOND_RESERVE * (has + 1) as f32) {
         return false;
     }
     let adults = || tribe.members.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult());
@@ -673,7 +701,7 @@ fn employers(world: &World, tribe: &Tribe) -> Vec<SimId> {
 pub(crate) fn can_feed_more(world: &World, tribe: &Tribe, members: &[SimId], employer: SimId, has: usize) -> bool {
     let chief = tribe.chiefdom && tribe.chief == Some(employer);
     let (most, each) = if chief { (CHIEFS_RETAINERS, HIRE_RESERVE) } else { (HEADS_RETAINERS, HEADS_RESERVE) };
-    has < most && can_employ(world, members, employer) && reserve(world, employer) >= each * (has + 1) as f32 && at_hand(world, members, employer, None, has) < most
+    has < most && can_employ(world, members, employer) && can_spare(world, employer, each * (has + 1) as f32) && at_hand(world, members, employer, None, has) < most
 }
 
 /// The chief and the heads of wealthy networks each take on at most one more.
@@ -1613,6 +1641,27 @@ mod tests {
             manage_retainers(&mut w);
             assert!(is_priest(w.sim(m[6])), "the head's own stays");
             assert_eq!(is_priest(w.sim(m[5])), !stores);
+        }
+    }
+
+    #[test]
+    fn those_who_follow_the_chief_keep_one_smith_between_them() {
+        for stores in [false, true] {
+            let (mut w, mut m) = world(24);
+            m.sort_unstable();
+            w.cfg.household_stores = stores;
+            (w.tribe.chief, w.tribe.chiefdom) = (Some(m[0]), true);
+            stock(&mut w, 100.0);
+            take_on(&mut w, m[0], m[5], Role::Smith);
+            take_on(&mut w, m[1], m[6], Role::Smith);
+            take_on(&mut w, m[1], m[7], Role::Fighter);
+            follow(&mut w, &[m[1]], m[0]);
+            let mut kept = BTreeMap::from([(m[0], vec![m[5]]), (m[1], vec![m[6], m[7]])]);
+            if stores {
+                part_with_spare(&mut w, &mut kept);
+            }
+            assert!(is_smith(w.sim(m[5])) && is_fighter(w.sim(m[7])), "the chief's own, and the fighter");
+            assert_eq!(is_smith(w.sim(m[6])), !stores);
         }
     }
 

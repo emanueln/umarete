@@ -14,6 +14,7 @@ use crate::camp;
 use crate::culture;
 use crate::farm;
 use crate::genes::Trait;
+use crate::granary;
 use crate::intertribal::{self, WHOLE_BAND};
 use crate::land::NO_OWNER;
 use crate::marriage;
@@ -188,6 +189,7 @@ pub(crate) fn found_free(world: &mut World, t: usize, group: &[SimId], cells: &[
         }
     }
     if world.cfg.camps {
+        granary::follow(world, b, group, camp_cell);
         for &m in group {
             world.sim_mut(m).camp = camp_cell;
         }

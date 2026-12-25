@@ -1427,6 +1427,22 @@ mod tests {
         give(&mut w, a[1], Deposit::Copper, 0.1);
         exchange(&mut w, &a);
         assert_eq!([a[0], a[1]].map(|id| (has(&w, id, Deposit::Salt), has(&w, id, Deposit::Copper))), [(0.1, 0.0), (0.0, 0.1)]);
+        // Where each hearth keeps its store, a client has their own to salt.
+        let (mut w, a, _) = world();
+        assert!(w.cfg.household_stores);
+        w.sim_mut(a[1]).patron = Some(a[0]);
+        w.sim_mut(a[0]).store = 30.0;
+        give(&mut w, a[1], Deposit::Salt, 0.1);
+        exchange(&mut w, &a);
+        assert_eq!([a[0], a[1]].map(|id| has(&w, id, Deposit::Salt)), [0.0, 0.1]);
+        // A wife eats at her husband's hearth, and her salt goes there.
+        let (mut w, a, _) = world();
+        (w.sim_mut(a[0]).sex, w.sim_mut(a[1]).sex) = (crate::sim::Sex::Male, crate::sim::Sex::Female);
+        crate::marriage::marry(&mut w, a[0], a[1]);
+        w.sim_mut(a[0]).store = 30.0;
+        give(&mut w, a[1], Deposit::Salt, 0.1);
+        exchange(&mut w, &a);
+        assert_eq!([a[0], a[1]].map(|id| has(&w, id, Deposit::Salt)), [0.1, 0.0]);
     }
 
     #[test]

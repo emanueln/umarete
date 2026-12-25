@@ -19,6 +19,7 @@ use crate::crime;
 use crate::culture;
 use crate::farm;
 use crate::genes::Trait;
+use crate::granary;
 use crate::guilds;
 use crate::herds;
 use crate::intertribal;
@@ -627,7 +628,9 @@ fn hide(world: &mut World, t: usize, cell: usize) {
 }
 
 fn go_to(world: &mut World, t: usize, cell: usize) {
-    for id in world.tribes[t].members.clone() {
+    let members = world.tribes[t].members.clone();
+    granary::follow(world, t, &members, cell);
+    for id in members {
         world.sim_mut(id).camp = cell;
     }
     world.tribes[t].cells = vec![cell];
@@ -1397,6 +1400,24 @@ mod tests {
         assert!(w.tribes[0].members.contains(&a[7]) && w.tribes[0].members.contains(&a[9]));
         let t = &w.stats.bandits;
         assert_eq!((t.recruits_landless, t.recruits_failed_harvest, t.recruits_thieves), (1, 1, 1));
+    }
+
+    #[test]
+    fn a_band_moving_its_lair_carries_what_it_can_and_loses_the_rest() {
+        let (mut w, a, _) = world();
+        let b = band(&mut w, &a[..3]);
+        w.cfg.household_stores = true;
+        let keeper = a[0];
+        w.tribes[b].granaries.clear();
+        a[..3].iter().for_each(|&id| w.sim_mut(id).store = 0.0);
+        w.tribes[b].granaries.insert(LAIR, granary::Granary { keeper, food: 500.0, by_need: true });
+        let hands = camp::free_hands(&w, &w.tribes[b].members);
+        let lost = (w.stats.left_behind, w.stats.household.left);
+        go_to(&mut w, b, THERE);
+        let g = &w.tribes[b].granaries;
+        assert!(!g.contains_key(&LAIR) && (g[&THERE].food - hands).abs() < 1e-3 && g[&THERE].keeper == keeper, "{hands}");
+        let (left, common) = (w.stats.left_behind - lost.0, w.stats.household.left - lost.1);
+        assert!(hands > 0.0 && (f64::from(g[&THERE].food) + left - 500.0).abs() < 1e-3 && left == common, "{left}");
     }
 
     #[test]

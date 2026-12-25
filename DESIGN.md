@@ -3926,10 +3926,11 @@ rest counts as left behind (`granary_left`). Where a camp joins another or loses
 ground, those who lived there fetch what their hands are free for at the end of the
 camps' month. Granaries go with the people if the whole camp goes to another tribe, and
 with the ground if a parcel is handed over. Outcasts taken in
-fetch theirs on the way to their hosts' ground.
+fetch theirs on the way to their hosts' ground. A band that moves its lair, and people who break away to
+a camp of their own, take what their hands are free for at once, and the rest counts as left behind.
 
 Captors get the captive and no food from the captive's hearth. It stays with whoever
-ate there, a wife before the others, or else goes to the heirs. Only those who
+ate there, a wife before the others, or else goes to the heirs, along with the captive's pits and pots. Only those who
 part by choice divide the store.
 People reckon what is there against the work still to do, in proportion to
 the mouths each house feeds in that camp.
@@ -3944,13 +3945,15 @@ client can give from their own hearth, leaving a month's food and the
 wages owed by the house. What people eat there counts in `ate_feasts`.
 
 A house takes on specialists and keeps them out of what it has beyond a month's food for its own.
-All who follow one head in a camp share a single priest, smith or scribe, and those who follow the chief share five. A house that
+All who follow one head in a camp share a single priest, smith or scribe, and those who follow the chief share five, with a second
+priest or scribe only where a rich chief has work for them. A house that
 comes to follow another lets go of those beyond that. A captain's fighters are still their own, within that number.
 The head of a following backs its hungry tinkerers too, with what their house can spare after a month's food.
 
 `--no-household-stores` turns all this off: whole followings eat from one store as below, there are no
 camp granaries, and no way of sharing outlasts the chief who chose it. The new system draws from its own random stream
-(`World::household_rng`). In the live view each tribe has its custom as `sharing`, and its `granaries` as `[parcel, months of food, keeper]`.
+(`World::household_rng`). The live view's JSON data gives each tribe's custom as `sharing`, and its `granaries` as
+`[parcel, months of food, keeper]`. The page does not draw them yet.
 
 The CSV has the Gini of food and grain between hearths for each year, and counts from the
 beginning of the run of where meals came from (`ate_home`, `ate_pool` and so on), of what rotted in stores (`store_rot`, seed grain apart), of
@@ -3990,6 +3993,25 @@ first large world took about 30% longer than with networks and the second the sa
 
 The old rules don't count rot, deaths by hunger or the Gini by themselves. Their rows come from a copy of the code before
 household stores with nothing added but these counters.
+
+Those tables leave much open. Four small worlds are too few: on twelve seeds, in years 101–160 and on an earlier version of
+these rules, there were 358 ± 48 people with hearths and 393 ± 61 without (± is the standard error), higher on six seeds
+and lower on six. A gap may still open after year 160, when the four long runs drew apart. Over years 101–300 the small worlds
+with hearths knew fewer techniques (20.6 against 22.2), kept fewer smiths (4.4 against 7.7) and had twice the priests (12.4
+against 6.0).
+
+One later pair of seed 1, on the same small world at the usual tech pace, ran 400 years each with the switch on and off.
+These are means over years 101–400:
+
+|Rules|People at the end|People|Per km²|Hungry %|Techniques|Priests|Smiths|Chiefdoms|Warriors|Trips a year|
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|Networks|1102|719|1.04|3.9|17.4|4.3|3.7|3.42|81|54|
+|Hearths|2856|1352|1.96|3.5|20.5|5.7|15.0|7.56|164|134|
+
+With hearths the Gini was 0.616, rot 14.9 and food left in granaries 0.21 per hundred eaten, and per thousand
+person-years 6.90 adults and 8.02 children starved and 1.06 people sold themselves. Here hearths ended with more people,
+techniques and smiths, the other way round from the means above. It is one world, so it shows how far single seeds swing
+and settles nothing.
 
 ### Ways of sharing, and tribute
 

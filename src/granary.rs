@@ -3,8 +3,7 @@
 
 use crate::genes::Trait;
 use crate::sim::SimId;
-use crate::world::World;
-use crate::world::Tribe;
+use crate::world::{Tribe, World};
 use crate::{camp, household, pits};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -115,6 +114,27 @@ pub(crate) fn move_along(world: &mut World, here: usize, to: usize, keep: f32) {
     }
 }
 
+/// Some of the people in `World::tribes[t]` are about to leave together for `to`. From
+/// each camp they leave they take what their hands are free for, and the rest is lost.
+pub(crate) fn follow(world: &mut World, t: usize, group: &[SimId], to: usize) {
+    if !world.cfg.household_stores || !world.cfg.camps || world.tribes[t].granaries.is_empty() {
+        return;
+    }
+    let mut parties = BTreeMap::<usize, Vec<SimId>>::new();
+    for &id in group.iter().filter(|&&id| world.sim(id).alive && world.sim(id).camp != to) {
+        parties.entry(world.sim(id).camp).or_default().push(id);
+    }
+    for (here, who) in parties {
+        let Some(mut g) = world.tribes[t].granaries.remove(&here) else { continue };
+        let food = g.take(camp::free_hands(world, &who));
+        world.stats.left_behind += f64::from(g.food);
+        world.stats.household.left += f64::from(g.food);
+        if food > 0.0 {
+            pile(&mut world.tribes[t].granaries, to, Granary { food, ..g });
+        }
+    }
+}
+
 /// Nobody lives beside some granaries any more, since the camp joined another,
 /// parted for good or lost its ground. Those who `were` there take what their hands
 /// are free for to wherever they went, the largest party first. When nobody
@@ -210,6 +230,14 @@ mod tests {
     #[test]
     fn the_same_world_with_other_common_food_or_debts_is_another() {
         let mut w = World::new(Config { household_stores: true, starting_population: 6, ..Config::bare() }, 5);
+        w.cfg.household_stores = false;
+        let without = w.fingerprint();
+        w.tribes[0].sharing = crate::politics::Policy::Equal;
+        assert_eq!(w.fingerprint(), without);
+        w.cfg.household_stores = true;
+        let was = w.fingerprint();
+        w.tribes[0].sharing = crate::politics::Policy::Need;
+        assert_ne!(w.fingerprint(), was);
         let was = w.fingerprint();
         w.tribes[0].granaries.insert(3, Granary { keeper: 0, food: 1.0, by_need: true });
         let stocked = w.fingerprint();
@@ -217,6 +245,6 @@ mod tests {
         let owing = w.fingerprint();
         assert!(was != stocked && stocked != owing && was != owing);
         w.cfg.household_stores = false;
-        assert_eq!(w.fingerprint(), was);
+        assert_eq!(w.fingerprint(), without);
     }
 }

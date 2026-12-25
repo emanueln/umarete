@@ -98,10 +98,12 @@ pub(crate) fn torn_away(world: &mut World, to: usize, captive: SimId) {
             crate::marriage::sever(world, captive, p);
         }
     }
-    if keep.is_empty() {
+    let Some(&first) = keep.first() else {
         world.stats.left_behind += f64::from(food);
         return;
-    }
+    };
+    // Those at home know where the pits are and still have the pots.
+    crate::pits::pass_on(world, captive, first);
     // Nobody at home looks to the captive for a meal from here on.
     let tribe = std::mem::replace(&mut world.sim_mut(captive).tribe, u32::MAX);
     share_out(world, &keep, food);
@@ -305,6 +307,20 @@ mod tests {
         }
         w.sim_mut(m[1]).sex = Sex::Female;
         (w, m)
+    }
+
+    #[test]
+    fn a_captured_heads_family_keeps_the_pits_and_pots() {
+        let (mut w, m) = village();
+        w.cfg.pits = true;
+        marriage::marry(&mut w, m[0], m[1]);
+        let s = w.sim_mut(m[0]);
+        (s.pots, s.store) = (2.0, 4.0);
+        s.pits.push(crate::pits::Pit { cell: 0, size: 3.0, left: 0.0 });
+        torn_away(&mut w, 0, m[0]);
+        let (gone, wife) = (w.sim(m[0]), w.sim(m[1]));
+        assert_eq!((gone.pits.len(), gone.pots, gone.store), (0, 0.0, 0.0));
+        assert_eq!((wife.pits.len(), wife.pots, wife.store), (1, 2.0, 4.0));
     }
 
     #[test]

@@ -282,7 +282,14 @@ fn reconsider(world: &mut World, chief: SimId) {
     let (was, will) = (looks(minds(s), &l.records[from as usize]), looks(minds(s), &l.records[to as usize]));
     let over = (0..3).max_by(|&a, &b| (was[a] - will[a]).total_cmp(&(was[b] - will[b]))).expect("three");
     let reason = ["with too many going hungry", "with their own kin going hungry", "after too many had stood up to them"][over];
-    let text = format!("{}, chief of the {}, gave up {} sharing for {}, {reason}", person(chief), people(world.tribe.id), from.name(), to.name());
+    // Where each hearth keeps its store, the people share by their own custom whatever
+    // the chief favours. Only the chief's mind has changed.
+    let changed = if world.cfg.household_stores {
+        format!("came to favour {} sharing over {}", to.name(), from.name())
+    } else {
+        format!("gave up {} sharing for {}", from.name(), to.name())
+    };
+    let text = format!("{}, chief of the {}, {changed}, {reason}", person(chief), people(world.tribe.id));
     (world.tribe.lessons.chosen, world.tribe.lessons.running.policy, world.tribe.lessons.running.since) = (to, usual(world, to), world.month + 1);
     let t = &mut world.stats.lessons;
     t.changes[over] += 1;
