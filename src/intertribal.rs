@@ -1935,7 +1935,13 @@ pub(crate) fn ransoms(world: &mut World) {
 /// chief and faction leaders become the conqueror's clients (vassals), nursing
 /// a grievance, and women without a husband may be taken as wives.
 pub(crate) fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, party: &[SimId], customs: &Customs) {
+    // Count the fallen seat's heap before it goes in with the victors' food.
+    let mut granary = 0.0;
     if world.cfg.household_stores {
+        let lost = &world.tribes[b];
+        if crate::privy::on(world) && let Some(chief) = lost.chief.or_else(|| world.vaults.get(&lost.id).map(|v| v.by)) {
+            granary = lost.granaries.get(&granary::site(world, chief)).map_or(0.0, |g| g.food);
+        }
         world.tribes[b].granaries.values_mut().for_each(|g| g.keeper = conqueror);
         granary::hand_over(world, b, a, |_| true);
     }
@@ -1972,7 +1978,7 @@ pub(crate) fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, pa
     let loser_chief = world.tribe.chief;
     politics::end_reign(world);
     let seat = world.tribe.id;
-    crate::privy::fell(world, seat, conqueror);
+    crate::privy::fell(world, seat, conqueror, granary);
     world.activate(b);
 
     let spoken = world.tribes[b].language.clone();
