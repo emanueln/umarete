@@ -112,6 +112,19 @@ fn camps(world: &World, tribe: &Tribe) -> String {
     })
 }
 
+/// What a living polity is called in the live view, singular and plural.
+pub(crate) fn polity_noun(world: &World, t: &Tribe) -> (&'static str, &'static str) {
+    let era = if world.cfg.tech_eras { t.era } else { Era::Neolithic };
+    let regime = (world.cfg.statecraft && t.state.regime != statecraft::Regime::Chiefs).then_some(t.state.regime);
+    if era == Era::Iron && t.pays_to.is_none() && world.tribes.iter().any(|o| !o.members.is_empty() && o.pays_to.is_some_and(|p| p.to == t.id)) {
+        return ("empire", "empires");
+    }
+    if era == Era::Copper && regime.is_none() && !t.chiefdom {
+        return ("people", "peoples");
+    }
+    era.polity(regime)
+}
+
 fn tribe(world: &World, t: &Tribe) -> String {
     let people: Vec<&Sim> = world.tribe_population(t).collect();
     let adults: Vec<&&Sim> = people.iter().filter(|s| s.is_adult()).collect();
@@ -217,8 +230,11 @@ fn tribe(world: &World, t: &Tribe) -> String {
         cult += &format!("\"seat\":{},\"provinces\":{provinces},", or_null(t.realm.seat));
     }
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
+    let era_id = if world.cfg.tech_eras && t.outcast.is_none() { (t.era as u8).to_string() } else { "null".into() };
+    let (polity_one, polity_many) = polity_noun(world, t);
+    let polity = format!("\"era_id\":{era_id},\"polity\":[{},{}],", text(polity_one), text(polity_many));
     format!(
-        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines}{staff},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"faith\":{},{cult}\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"scrolls\":{},\"peace\":{},\"counted\":{},\"war\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1}{}{},{}\"work\":{},\"resources\":{}}}",
+        "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines}{staff},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"faith\":{},{cult}\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"scrolls\":{},\"peace\":{},\"counted\":{},\"war\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1}{}{},{}{polity}\"work\":{},\"resources\":{}}}",
         t.id,
         t.outcast.is_some(),
         // The tribe it pays tribute to, since when, and the food sent so far.
@@ -1450,6 +1466,47 @@ mod tests {
             let shown = view(&w, 0, 0);
             assert!(!shown.contains("\"interest\"") != interest_rates && shown.contains("\"interest\":[[7,31]]") == interest_rates);
         }
+    }
+
+    #[test]
+    fn a_view_tells_of_era_and_polity_nouns() {
+        use crate::tribute::Bond;
+        let mut w = World::new(Config { founding_tribes: 2, ..Config::default() }, 3);
+        // Stone Age band by default.
+        let shown = tribe(&w, &w.tribes[0]);
+        assert!(shown.contains("\"era_id\":0,\"polity\":[\"band\",\"bands\"],"), "{shown}");
+        // Neolithic tribe.
+        w.tribes[0].era = Era::Neolithic;
+        let shown = tribe(&w, &w.tribes[0]);
+        assert!(shown.contains("\"era_id\":1,\"polity\":[\"tribe\",\"tribes\"],"), "{shown}");
+        // Copper Age: people when non-chiefly, chiefdom when chiefly.
+        w.tribes[0].era = Era::Copper;
+        w.tribes[0].chiefdom = false;
+        assert!(tribe(&w, &w.tribes[0]).contains("\"era_id\":2,\"polity\":[\"people\",\"peoples\"],"));
+        w.tribes[0].chiefdom = true;
+        assert!(tribe(&w, &w.tribes[0]).contains("\"era_id\":2,\"polity\":[\"chiefdom\",\"chiefdoms\"],"));
+        // Bronze Age: realm without regime, kingdom / temple-state with statecraft regime.
+        w.tribes[0].era = Era::Bronze;
+        assert!(tribe(&w, &w.tribes[0]).contains("\"era_id\":3,\"polity\":[\"realm\",\"realms\"],"));
+        w.tribes[0].state.regime = statecraft::Regime::Temple;
+        assert!(tribe(&w, &w.tribes[0]).contains("\"era_id\":3,\"polity\":[\"temple-state\",\"temple-states\"],"));
+        w.tribes[0].state.regime = statecraft::Regime::Kingship;
+        assert!(tribe(&w, &w.tribes[0]).contains("\"era_id\":3,\"polity\":[\"kingdom\",\"kingdoms\"],"));
+        // Iron Age: state without regime, empire when holding a tributary and paying none.
+        w.tribes[0].era = Era::Iron;
+        w.tribes[0].state.regime = statecraft::Regime::Chiefs;
+        assert!(tribe(&w, &w.tribes[0]).contains("\"era_id\":4,\"polity\":[\"state\",\"states\"],"));
+        let overlord = w.tribes[0].id;
+        let other = w.tribes[1].id;
+        w.tribes[1].pays_to = Some(Bond { to: overlord, since: 0, paid: 0.0 });
+        assert!(tribe(&w, &w.tribes[0]).contains("\"era_id\":4,\"polity\":[\"empire\",\"empires\"],"));
+        // A tributary that also holds a tributary of its own is not an empire.
+        w.tribes[0].pays_to = Some(Bond { to: other, since: 0, paid: 0.0 });
+        assert!(tribe(&w, &w.tribes[0]).contains("\"era_id\":4,\"polity\":[\"state\",\"states\"],"));
+        w.tribes[0].pays_to = None;
+        // With tech_eras off, era_id is null and polity falls back to tribe.
+        w.cfg.tech_eras = false;
+        assert!(tribe(&w, &w.tribes[0]).contains("\"era_id\":null,\"polity\":[\"tribe\",\"tribes\"],"));
     }
 
     #[test]

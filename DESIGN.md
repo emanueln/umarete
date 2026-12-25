@@ -2724,8 +2724,10 @@ A people lives in the latest age it knows the mark of and has a quarter of the o
 If its last smith dies it falls back. The annals tell when a people enters an age for the first time,
 and who was first of all. The report has the year each age began, how long peoples
 spent in each and how many live in it now; the CSV has `latest_era` and how many people live
-in each age, and the live view shows a people's. `--no-tech-eras` turns all of it off: the
-same worlds as before there were ages.
+in each age, and the live view shows a people's age and calls its polity accordingly (*band* in
+the Stone Age, *tribe* in the Neolithic, *chiefdom* or *people* in the Copper Age, *realm* in
+the Bronze Age, *state* or *empire* in the Iron Age, and by its form of rule where one holds).
+`--no-tech-eras` turns all of it off: the same worlds as before there were ages.
 
 ## Names
 
