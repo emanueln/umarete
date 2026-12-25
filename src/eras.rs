@@ -19,7 +19,8 @@
 //! Who thinks of a thing is luck, and a people may have bad luck for a very long time. But
 //! what they try and fail at isn't lost on those who come after. A people that has lived in
 //! an age for longer than most do has more to go by with every year, until somebody
-//! gets there.
+//! gets there. Once a people reaches the Iron Age, where there is no later age to wait for,
+//! anything missed from an earlier age keeps a flat catch-up bonus instead of resetting.
 //!
 //! Neighbours still teach each other, but only a people with a quarter of the age before
 //! can make anything of it. Someone who moves takes along what they know.
@@ -70,6 +71,9 @@ const STANDARD: f64 = 300.0;
 /// long as usual, and at most.
 const LATE: f64 = 3.0;
 const LATEST: f64 = 5.0;
+/// Flat catch-up bonus in the Iron Age for crafts missed one age back, or two or more.
+const BEHIND_ONE: f64 = 3.0;
+const BEHIND_TWO: f64 = 5.0;
 
 impl Era {
     pub const ALL: [Era; ERAS] = [Era::Stone, Era::Neolithic, Era::Copper, Era::Bronze, Era::Iron];
@@ -287,10 +291,11 @@ fn long_tried(cfg: &Config, era: Era, months: u32) -> f64 {
 }
 
 /// How much sooner a people comes to a technique: once it has reached the Iron Age,
-/// anything missed from an earlier age keeps catching up instead of resetting to 1.0×.
+/// anything missed from the Bronze, Copper or earlier ages keeps a flat catch-up bonus
+/// (`BEHIND_ONE` / `BEHIND_TWO`) instead of resetting to 1.0×.
 fn catch_up(cfg: &Config, reached: Era, era: Era, months: u32) -> f64 {
     if reached == Era::Iron && era < Era::Iron {
-        if reached as usize - era as usize >= 2 { LATEST } else { LATE }
+        if reached as usize - era as usize >= 2 { BEHIND_TWO } else { BEHIND_ONE }
     } else {
         long_tried(cfg, reached, months)
     }
@@ -575,8 +580,8 @@ mod tests {
         month(&mut w);
         assert_eq!(w.tribe.reached, Era::Iron);
         let base = |t: Tech| pace(t) * by_size(&w.cfg);
-        assert!((factor(&w, Tech::BronzeArmor) - LATE * base(Tech::BronzeArmor)).abs() < 1e-9);
-        assert!((factor(&w, Tech::Wheel) - LATEST * base(Tech::Wheel)).abs() < 1e-9);
+        assert!((factor(&w, Tech::BronzeArmor) - BEHIND_ONE * base(Tech::BronzeArmor)).abs() < 1e-9);
+        assert!((factor(&w, Tech::Wheel) - BEHIND_TWO * base(Tech::Wheel)).abs() < 1e-9);
         assert!((factor(&w, Tech::Steelworking) - base(Tech::Steelworking)).abs() < 1e-9);
     }
 

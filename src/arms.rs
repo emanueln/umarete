@@ -87,8 +87,8 @@ fn anyone(world: &World, tribe: &Tribe, t: Tech) -> bool {
 }
 
 /// How much sooner than by the usual chance someone would work one of these out: the bow comes to
-/// herders and most of all to nomads, armor to smiths who already cast weapons, cavalry
-/// to those with horses and iron for bits, and engines to masons who know iron.
+/// herders and most of all to nomads, armor to smiths who already forge bronze, iron or steel
+/// blades, cavalry to those with horses and iron for bits, and engines to masons who know iron.
 pub(crate) fn use_for(world: &World, id: SimId, t: Tech) -> f64 {
     if !allowed(world, t) {
         return 0.0;
@@ -128,10 +128,13 @@ pub(crate) fn month(world: &mut World) {
 }
 
 /// Whether someone who could smith knows what a thing takes, and it is known in this
-/// world at all: rings are of iron. `None` stands for the active tribe.
+/// world at all: bronze plate takes bronze blades, and rings are of iron. `None` stands
+/// for the active tribe.
 pub(crate) fn can_work(world: &World, t: Option<usize>, artifact: Artifact) -> bool {
+    let tribe: &Tribe = t.map_or(&world.tribe, |t| &world.tribes[t]);
     match artifact {
-        Artifact::Mail => anyone(world, t.map_or(&world.tribe, |t| &world.tribes[t]), Tech::Ironworking),
+        Artifact::BronzeArmor => anyone(world, tribe, Tech::BronzeWeapon),
+        Artifact::Mail => anyone(world, tribe, Tech::Ironworking),
         _ => true,
     }
 }
@@ -294,11 +297,21 @@ mod tests {
     #[test]
     fn mail_takes_somebody_who_works_iron_and_bronze_is_for_the_few() {
         let (mut w, m) = world(armed());
-        assert!(!can_work(&w, None, Artifact::Mail) && can_work(&w, None, Artifact::BronzeArmor));
+        assert!(!can_work(&w, None, Artifact::Mail) && !can_work(&w, None, Artifact::BronzeArmor));
         w.sim_mut(m[1]).knows = tech::with(&[Tech::Ironworking]);
-        assert!(can_work(&w, None, Artifact::Mail));
+        assert!(can_work(&w, None, Artifact::Mail) && !can_work(&w, None, Artifact::BronzeArmor));
+        w.sim_mut(m[2]).knows = tech::with(&[Tech::BronzeWeapon]);
+        assert!(can_work(&w, None, Artifact::BronzeArmor));
         assert!(too_dear(&w, m[0], m[1], Artifact::BronzeArmor));
         assert!(!too_dear(&w, m[0], m[0], Artifact::BronzeArmor) && !too_dear(&w, m[0], m[1], Artifact::Mail));
+    }
+
+    #[test]
+    fn iron_only_smith_can_work_mail_but_not_bronze_armor() {
+        let (mut w, m) = world(armed());
+        w.sim_mut(m[0]).knows = tech::with(&[Tech::Armor, Tech::Ironworking, Tech::BronzeArmor]);
+        assert!(can_work(&w, None, Artifact::Mail));
+        assert!(!can_work(&w, None, Artifact::BronzeArmor));
     }
 
     #[test]
