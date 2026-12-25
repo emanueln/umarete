@@ -15,6 +15,7 @@ use crate::crackdown::{self, Backers, backing, guard};
 use crate::crews;
 use crate::crime;
 use crate::genes::Trait;
+use crate::guards;
 use crate::sim::{DeathCause, SimId};
 use crate::social;
 use crate::violence::{self, Cause};
@@ -175,6 +176,7 @@ fn fight(world: &mut World, a: Gang, b: Gang) {
         fallen(world, &rest, theirs);
         if world.rng.gen_bool(MAN_KILLED) {
             world.stats.turf.fallen += 1;
+            guards::fell(world, man, guards::End::Gangs);
             world.kill_by(man, DeathCause::Violence, Some(theirs), Some("in a fight between gangs".into()));
         }
         violence::resent(world, theirs, ours, BITTER, Cause::Beaten);
@@ -199,6 +201,7 @@ fn fight(world: &mut World, a: Gang, b: Gang) {
             let care = BITTER * world.sim(m).t(Trait::Loyalty) / 100.0;
             violence::resent(world, m, ours, care, Cause::Killed(theirs));
         }
+        guards::fell(world, theirs, guards::End::Gangs);
         world.kill_by(theirs, DeathCause::Violence, Some(man), None);
         if let Some(e) = world.chronicle.last_mut() {
             (e.text, e.rank) = (format!("{x} had {y}, {rival}, killed by {}", person(man)), 2);
@@ -235,6 +238,7 @@ fn fallen(world: &mut World, losers: &[SimId], winner: SimId) {
     for &x in losers {
         if world.rng.gen_bool(ALLY_DEATH) {
             world.stats.turf.fallen += 1;
+            guards::fell(world, x, guards::End::Gangs);
             world.kill_by(x, DeathCause::Violence, Some(winner), Some("in a fight between gangs".into()));
         }
     }

@@ -388,6 +388,9 @@ pub(crate) fn attack(world: &mut World, id: SimId, target: SimId, grudge: Grudge
     let mark = world.chronicle.len();
     if killed {
         let why = if held { ", who had come for them".to_string() } else { reason(world, id, target, grudge) };
+        if held {
+            guards::fell(world, loser, guards::End::Attacking);
+        }
         kill(world, loser, winner, vengeance || held, why);
     } else {
         world.sim_mut(loser).beaten_until = world.month + 1 + crime::BEATEN_MONTHS;
@@ -403,6 +406,7 @@ pub(crate) fn attack(world: &mut World, id: SimId, target: SimId, grudge: Grudge
     }
     for ally in beaten {
         if world.rng.gen_bool(ALLY_DEATH * crate::lifetimes::mortal(world)) {
+            guards::fell(world, ally, if held { guards::End::Attacking } else { guards::End::Clash });
             kill(world, ally, winner, true, format!(", who had stood by {}", person(loser)));
             if let Some(side) = came {
                 avengers::fell(world, side, winner);

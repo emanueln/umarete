@@ -20,6 +20,7 @@ use crate::culture;
 use crate::farm;
 use crate::genes::Trait;
 use crate::granary;
+use crate::guards;
 use crate::guilds;
 use crate::herds;
 use crate::intertribal;
@@ -884,6 +885,7 @@ fn fight_boss(world: &mut World, t: usize, home: usize, c: usize, leader: SimId)
     let killed = world.trade_rng.gen_bool(KILLED);
     let mark = world.chronicle.len();
     if killed {
+        guards::fell(world, loser, guards::End::Gangs);
         world.kill_by(loser, DeathCause::Violence, Some(winner), Some("in a fight over the road".into()));
     } else {
         world.sim_mut(loser).beaten_until = world.month + 1 + crime::BEATEN_MONTHS;

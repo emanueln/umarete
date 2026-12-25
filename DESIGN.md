@@ -5529,6 +5529,8 @@ Three small worlds of 400 years (`--grid 6 --across 32 --capacity 75 --tribes 2 
 
 In seed 8 guards made no difference to how many were murdered, and far fewer people lived there (434 at the end rather than 1,516). Attempts in secret are few, 11 in the small worlds. No heir was passed over in any of the five, even at the lower threshold: it takes a king with a disgraced elder child and a grown younger one of good name, and that didn't come up.
 
+**Not every violent end is a murder.** A ruler counts as murdered only if somebody set out to have them dead: in secret, or by going for them. One who dies going for someone else (or beside whoever does), in a fight with or between gangs or over the road, or in another open clash (between nobles and commoners, in a riot, standing by the one attacked, holding a captive) is counted as that instead. The death itself, and how the chronicle tells of it, are the same. In two of the small worlds above, stopped early (`--seed 3 --years 275`, `--seed 21 --years 288`, `--tech-pace 2`), murder falls from 5% to 4% of 98 reigns and from 6% to 3% of 88. The tables above were counted the old way.
+
 `--no-guards` turns this off. Rolls are on `World::guards_rng`. The report has a line `Rulers:`.
 
 ### Civil war

@@ -26,6 +26,7 @@ use crate::crime;
 use crate::crews;
 use crate::culture;
 use crate::genes::Trait;
+use crate::guards;
 use crate::maths;
 use crate::murder;
 use crate::politics;
@@ -342,6 +343,7 @@ fn fight(world: &mut World, (id, target, grudge): (SimId, SimId, Grudge), (party
     world.feud_now = Some((f, 1 - s));
     for &x in &dead_ours {
         let by = defenders[maths::pick(&mut world.feud_rng, defenders.len())];
+        guards::fell(world, x, guards::End::Attacking);
         violence::kill(world, x, by, true, String::new());
         fell(world, (f, s), by);
     }
@@ -351,6 +353,7 @@ fn fight(world: &mut World, (id, target, grudge): (SimId, SimId, Grudge), (party
     let hand = if left.is_empty() || world.sim(man).alive { man } else { left[maths::pick(&mut world.feud_rng, left.len())] };
     for &x in &dead_theirs {
         let by = if left.is_empty() { man } else { left[maths::pick(&mut world.feud_rng, left.len())] };
+        guards::fell(world, x, guards::End::Clash);
         violence::kill(world, x, by, true, String::new());
     }
     if killed {
