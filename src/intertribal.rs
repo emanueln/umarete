@@ -1941,6 +1941,8 @@ pub(crate) fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, pa
     life::handle_deaths(world);
     let loser_chief = world.tribe.chief;
     politics::end_reign(world);
+    let seat = world.tribe.id;
+    crate::privy::fell(world, seat, conqueror);
     world.activate(b);
 
     let spoken = world.tribes[b].language.clone();
@@ -2229,7 +2231,8 @@ fn welcome(world: &mut World, a: usize, b: usize) -> Option<SimId> {
 /// what they can and leave the rest (see `granary::fetch`).
 pub(crate) fn move_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
     let (from, month) = (world.tribes[a].id, world.month);
-    if world.tribes[a].chief.take().is_some() {
+    let chief = world.tribes[a].chief.take();
+    if chief.is_some() {
         let since = world.tribes[a].chief_since;
         world.stats.reigns.push(month - since);
         if let Some(r) = world.reigns.iter_mut().rev().find(|r| r.0 == from) {
@@ -2239,6 +2242,11 @@ pub(crate) fn move_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
     mining::take_all(world, a, b, false);
     granary::hand_over(world, a, b, |_| true);
     let members = std::mem::take(&mut world.tribes[a].members);
+    // Before they are anybody's clients.
+    if let Some(chief) = chief {
+        crate::privy::leaves_to(world, from, &members, chief);
+    }
+    crate::privy::share_out(world, from, &members);
     for &id in &members {
         let s = world.sim(id);
         if s.alive && s.is_adult() && s.patron.is_none() {

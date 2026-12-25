@@ -320,6 +320,8 @@ pub struct Config {
     pub gentry: bool,
     /// Whether a noble is somebody others work for (see `manors`).
     pub manors: bool,
+    /// Whether what a ruler holds for the seat stays with it, and only what is their own goes to their kin (see `privy`).
+    pub privy: bool,
     /// Whether farmers go to war between harvest and sowing, and are missed at home (see `levies`).
     pub levies: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
@@ -669,6 +671,7 @@ impl Config {
             tenants: false,
             gentry: false,
             manors: false,
+            privy: false,
             levies: false,
             climate: false,
             physique: false,
@@ -738,7 +741,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { household_stores: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
+        Config { household_stores: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
     }
 }
 
@@ -827,6 +830,7 @@ impl Default for Config {
             tenants: true,
             gentry: true,
             manors: true,
+            privy: true,
             levies: true,
             climate: true,
             physique: true,
@@ -1552,6 +1556,7 @@ pub struct Stats {
     pub tenants: crate::tenants::Tally,
     pub levies: crate::levies::Tally,
     pub manors: crate::manors::Tally,
+    pub privy: crate::privy::Tally,
     pub companies: companies::Tally,
     pub piracy: piracy::Tally,
     pub sieges: sieges::Tally,
@@ -2007,6 +2012,9 @@ pub struct World {
     /// Families whose dues belong to a noble, and what households had of others (see `manors`).
     pub fiefs: Vec<crate::manors::Fief>,
     pub livings: std::collections::BTreeMap<SimId, crate::manors::Living>,
+    /// How much of a ruler's coin is their own, and what empty seats have, by tribe (see `privy`).
+    pub purses: std::collections::BTreeMap<SimId, f32>,
+    pub vaults: std::collections::BTreeMap<u32, crate::privy::Vault>,
     /// Farmers who are out with a host, and until when (see `levies`).
     pub levied: std::collections::BTreeMap<SimId, u32>,
     /// Every faith there has been. Faith `n` is at `n - 1`.
@@ -2298,6 +2306,8 @@ impl World {
             levied: Default::default(),
             fiefs: Vec::new(),
             livings: Default::default(),
+            purses: Default::default(),
+            vaults: Default::default(),
             faiths: Vec::new(),
             holy_wrath: Default::default(),
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
@@ -3217,6 +3227,7 @@ impl World {
         bondage::upkeep(self);
         crate::tenants::upkeep(self);
         crate::manors::upkeep(self);
+        crate::privy::upkeep(self);
         servants::upkeep(self);
         nobility::upkeep(self);
         court::upkeep(self);
@@ -3722,7 +3733,7 @@ impl World {
             resting: self.land.resting.iter().flatten().map(|r| r.plots).sum(),
             roots: self.population().map(|s| ancestors::depth(self, s.tribe, s.camp)).sum::<f32>() / n.max(1) as f32,
             tribes: self.landed().count(),
-            food_store: self.sims.iter().filter(|s| s.alive).map(|s| s.store).sum(),
+            food_store: self.sims.iter().filter(|s| s.alive).map(|s| s.store).sum::<f32>() + self.vaults.values().map(|v| v.food).sum::<f32>(),
             policy: largest.map(|t| t.policy).unwrap_or(Policy::Merit),
             trait_means,
             founder_shares,

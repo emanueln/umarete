@@ -331,6 +331,9 @@ cargo run --release -- --no-gentry
 # Nobles needn't have anybody work for them, and rulers give them no dues (it needs gentry)
 cargo run --release -- --no-manors
 
+# What the seat has and what is the ruler's own are one, and rulers put nothing by for their kin (it needs hierarchy)
+cargo run --release -- --no-privy
+
 # Farmers go to war at any time of year, and nobody misses them at home
 cargo run --release -- --no-levies
 

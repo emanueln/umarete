@@ -209,7 +209,8 @@ pub fn update_chiefdom(world: &mut World) {
         (world.tribe.chiefdom, world.tribe.lean_months) = (false, 0);
         return;
     }
-    let now = held.iter().sum::<f32>() / held.len() as f32;
+    // What waits in an empty seat is put by too.
+    let now = (held.iter().sum::<f32>() + crate::privy::waiting(world, world.tribe.id).food) / held.len() as f32;
     let first = world.month == 0;
     let tribe = &mut world.tribe;
     tribe.surplus = if first { now } else { tribe.surplus + (now - tribe.surplus) * SURPLUS_WEIGHT };
@@ -261,6 +262,9 @@ pub fn update_chiefdom(world: &mut World) {
 fn lapse(world: &mut World, rank: u8, text: String) {
     world.stats.specialists.chiefdoms_lapsed += 1;
     politics::end_reign(world);
+    // With no seat to wait for anybody, people share out what it had.
+    let (id, members) = (world.tribe.id, world.tribe.members.clone());
+    crate::privy::share_out(world, id, &members);
     let tribe = &mut world.tribe;
     (tribe.chiefdom, tribe.lean_months) = (false, 0);
     // Whoever leads next takes over from nobody.
@@ -1270,6 +1274,31 @@ mod tests {
             politics::end_reign(&mut w);
             update_chiefdom(&mut w);
             assert!(!w.tribe.chiefdom, "{what}");
+        }
+    }
+
+    #[test]
+    fn what_waits_in_an_empty_seat_is_still_put_by() {
+        for privy in [false, true] {
+            let (mut w, m) = poor_chiefdom();
+            (w.cfg.privy, w.cfg.hierarchy) = (privy, true);
+            // Just enough to live under a chief, and most of it in the ruler's store.
+            w.tribe.surplus = 1.01 * CHIEFDOM_LAPSE;
+            w.sim_mut(m[0]).store = 1.1 * CHIEFDOM_LAPSE * m.len() as f32;
+            w.sim_mut(m[0]).alive = false;
+            politics::chief_died(&mut w);
+            assert_eq!(w.vaults.len(), privy as usize);
+            if !privy {
+                w.sim_mut(m[1]).store = std::mem::take(&mut w.sim_mut(m[0]).store);
+            }
+            w.tribe.seat_heir = Some(m[1]);
+            w.tribe.members.retain(|&x| x != m[0]);
+            for _ in 0..3 {
+                update_chiefdom(&mut w);
+            }
+            assert!(w.tribe.chiefdom && w.stats.specialists.chiefdoms_lapsed == 0, "{privy}");
+            politics::install_chief(&mut w, m[1]);
+            assert!(w.vaults.is_empty() && w.sim(m[1]).store > CHIEFDOM_LAPSE * m.len() as f32);
         }
     }
 

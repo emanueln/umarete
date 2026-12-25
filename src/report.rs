@@ -2920,6 +2920,9 @@ fn print_crime(world: &World) {
         if crate::manors::on(world) {
             println!("{}", crate::manors::line(world));
         }
+        if crate::privy::on(world) {
+            println!("{}", crate::privy::line(world));
+        }
         if crate::levies::on(world) {
             println!("{}", crate::levies::line(world));
         }

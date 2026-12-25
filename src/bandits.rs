@@ -1685,6 +1685,30 @@ mod tests {
     }
 
     #[test]
+    fn what_a_seized_seat_had_isnt_the_leaders_own() {
+        let (mut w, a, b) = world();
+        (w.cfg.privy, w.cfg.hierarchy) = (true, true);
+        let t = band(&mut w, &a[..16]);
+        for &id in &b[3..] {
+            w.sim_mut(id).sits_out = true;
+        }
+        strengthen(&mut w, &b, 5.0);
+        // The leader has 5 coins, and the ruler of the village 7 and the seat's 50.
+        (w.sim_mut(a[0]).coin, w.sim_mut(b[0]).coin) = (5.0, 7.0);
+        w.activate(1);
+        politics::install_chief(&mut w, b[0]);
+        w.sim_mut(b[0]).coin += 50.0;
+        w.activate(1);
+        take_over(&mut w, t, 1, a[0]);
+        assert_eq!(w.tribes[t].chief, Some(a[0]));
+        assert!(w.sim(a[0]).coin >= 55.0 && w.vaults.is_empty());
+        assert_eq!(w.purses[&a[0]], 5.0, "only what they came with");
+        w.activate(t);
+        politics::end_reign(&mut w);
+        assert!(w.sim(a[0]).coin == 5.0 && w.vaults[&w.tribe.id].coin >= 50.0);
+    }
+
+    #[test]
     fn children_alone_keep_no_hideout() {
         let (mut w, a, _) = world();
         let t = band(&mut w, &a[..3]);

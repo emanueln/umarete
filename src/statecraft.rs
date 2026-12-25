@@ -182,7 +182,7 @@ pub struct State {
     /// Months in a row that there have been too few of them, or too little put by.
     pub lean: u16,
     /// Set for a moment when someone gets the seat as the custom has it.
-    chosen: bool,
+    pub(crate) chosen: bool,
 }
 
 /// What ties two peoples together by way of two of their own.
