@@ -401,7 +401,7 @@ fn by(world: &World, r: Regime) -> &'static str {
     match r {
         Regime::Chiefs => "by whoever is chief",
         Regime::Kingship => "by kings",
-        Regime::Council if nobles(world).len() >= 2 => "by a council of nobles",
+        Regime::Council if !polities::on(world) || nobles(world).len() >= 2 => "by a council of nobles",
         Regime::Council => "by a council of camp heads",
         Regime::Merchants => "by the masters of its merchant houses",
         Regime::Temple => "by its priests",
@@ -425,7 +425,7 @@ fn begin(world: &mut World, new: Regime, chief: SimId) {
     let them = people(id);
     let text = match new {
         Regime::Kingship => format!("{who} had themself made {} of the {them}, to be followed by their children", crown(world.sim(chief))),
-        Regime::Council if nobles(world).len() < 2 => format!("Those who speak for the camps of the {them} agreed to rule them together, with one of them at the head for {} years at a time, {who} for now", TERMS[0]),
+        Regime::Council if polities::on(world) && nobles(world).len() < 2 => format!("Those who speak for the camps of the {them} agreed to rule them together, with one of them at the head for {} years at a time, {who} for now", TERMS[0]),
         Regime::Council => format!("The heads of the noble houses of the {them} agreed to rule them together, with one of them at the head for {} years at a time, {who} for now", TERMS[0]),
         Regime::Merchants => format!("The merchant houses of the {them} took the rule into their own hands: their masters choose one of themselves every {} years, and began with {who}", TERMS[1]),
         Regime::Temple => format!("The priests of the {them} rule them now, and {who} in their name"),
