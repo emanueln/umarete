@@ -6414,15 +6414,15 @@ and the live view shows what each people has and what its land and each parcel i
 
 ### Slavers
 
-In a market town with coins, where custom favours slavery (0.45 or more) and few hold
+In a market town with coins, where custom favours slavery (0.45 or more, 0.38 with `unfree`) and few hold
 that all are equal, those who own people or are grasping enough may found a **slavers'
 guild** (`slavers.rs`), with 1 coin or more. They buy people from owners in need, from
 gangs and from bandits, at 0.7 of the usual price, and hunt for others in tribes within 6
-steps that are no friends of theirs, with up to 3 hired hands: 2 at most are caught at
-a time, and one of the hunters who are seen may be killed. They sell up to 6 people at
+steps that are no friends of theirs, with up to 3 hired hands (6 with `unfree`): 2 at most are caught at
+a time (5 with `unfree`), and one of the hunters who are seen may be killed. They sell up to 6 people (14 with `unfree`) at
 1.2 times the usual price, or 1.4 to an innkeeper who sells company, and share out 30% of it. The
 people they have to sell are the master's slaves like any other, and may run or rise.
-A guild is broken up when customs turn (below 0.35). `--no-slavers` turns it off; the
+A guild is broken up when customs turn (below 0.35, or 0.28 with `unfree`). `--no-slavers` turns it off; the
 report has a `Slavers:` line and `--csv` adds `slaver_guilds`.
 
 ### All guilds
@@ -7377,7 +7377,14 @@ Five systems that make the count above look more like that of an early state. Ea
 
 **Lifetimes** (`lifetimes`, `--no-lifetimes`). Counted over the second half of 110 years, babies died at 2–4% in their first year, and those from 15 to 45 at 4–6% *a year*, most of them by violence; women who reached 45 had had nine to eleven children, so three of every five people were children. Now porridge weans a child less early (`PORRIDGE` .2), fewer months bring one (`TAKES` .75), and women have their last by 44. Small children die of what small children die of (`CRADLE`, on a stream of its own), a third as often where a people has plenty of room as where it is crowded (`ROOMY`, `CROWDED`). With as many deaths everywhere early farmers had grown half as fast. A blow, a lost battle or a month alone in the wild kills about a third as often as before (`MORTAL`), and the danger of old age doubles more slowly.
 
-**The unfree** (`unfree`, `--no-unfree`). The married can be held for a debt too, but not a mother with a baby or whoever is left with the household. What a debtor's work takes off the debt is what is left after their keep (`COUNTS` .4), and the debt grows. Where custom leans to slavery, whoever still owes after four years is owned for good. Peoples with fields and mines to work bring home more captives, up to 9 from a raid in the Iron Age. The bound run half as readily (`RUNS`) and rise a fifth as often (`RISES`): risings had cost more slaves their lives than anything else.
+**The unfree** (`unfree`, `--no-unfree`). The married can be held for a debt too, but not a mother with a baby or whoever is left with the household. What a debtor's work takes off the debt is what is left after their keep (`COUNTS` .28), and the debt grows at 2% a month. Where custom leans to slavery (`slaving >= 0.35`), whoever still owes a debt or penal fine after 30 months (`FOR_GOOD`) is owned for good (only debt conversions increment `owned_for_debt`). Peoples from the Copper Age on with `slaving >= 0.35` bring home more captives (`MOST` `[10, 16, 24]` for Copper/Bronze/Iron, up to age 42 and half women in raids, and up to a third of beaten defenders clamped to `3..=10` in fights for land); at `slaving >= 0.45` they stop sparing co-religionists in war; at `slaving >= 0.55` starving self-sales go straight into slavery (otherwise a debt of 4.0). `unfree` also raises the household buyer cap before greatness (`MOST_HELD_UNFREE` 14), slows manumission (`0.008`, or `0.015` for devout brethren), lets slaveholders (`+0.35`) and ranked nobles/landowners (`+0.15`) push hereditary bondage up while the bound (`-0.25`) and generous egalitarians (`-0.20`) oppose it, and scales up slaver guilds (`LAWFUL` 0.38, `OUTLAWED` 0.28, `FOUND` 0.08, `STOCK` 14, `HUNT` 0.14, `HIRED` 6, `CAUGHT` 5, `SELLS` 0.55). The bound run half as readily (`RUNS` .5) and rise less than half as often (`RISES` .45).
+
+Measured on two small 400-year worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2`):
+
+| Seed | End pop (tribes) | End slaves (%) | Peak slaves (%) | `hereditary` / `slaving` | War / debt-owned / born bound | Slaver guilds (hunts, caught, sold) | Revolts (won / freed tribes) | Most owned |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 4,278 (12) | 971 (22.7%) | 1,136 (28.0%) | 0.840 / 0.67 | 2,903 / 369 / 6,158 | 105 (853, 1,726, 1,135) | 54 (14 / 8) | 159 |
+| 2 | 2,321 (4) | 129 (5.6%) | 132 (8.7%) | 0.242 / 0.60 | 137 / 551 / 82 | 0 (0, 0, 0) | 12 (3 / 1) | 48 |
 
 **Tenants** (`tenants`, `--no-tenants`). Whoever has to sell land in a bad year can sell to a lord and stay on it, for a third of each harvest. Lords let land their household needn't plough to people without any, and leave the plough alone themselves as rents come in. Rents and tenancies are inherited. "Lords" are chiefs, nobles and heads of rich houses.
 

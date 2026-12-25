@@ -684,7 +684,8 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
         for &m in &members {
             let s = world.sim(m);
             if s.alive && s.is_adult() && leaving.contains(&m) {
-                let p = crate::culture::preference(s, standing.get(&m).copied());
+                let mut p = crate::culture::preference(s, standing.get(&m).copied());
+                crate::unfree::hereditary(world, s, &mut p);
                 for k in 0..crate::culture::COUNT {
                     sum[k] += p[k];
                 }

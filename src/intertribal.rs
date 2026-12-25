@@ -1593,12 +1593,13 @@ pub(crate) fn plunder_capped(world: &mut World, a: usize, b: usize, target: Opti
     // Captives: children old enough to walk the distance and young adults,
     // mostly girls and young women.
     let chief = world.tribes[b].chief;
+    let max_age = if world.cfg.bondage { crate::unfree::raid_age(world, a, CAPTIVE_MAX_AGE) } else { CAPTIVE_MAX_AGE };
     let (mut women, mut men): (Vec<SimId>, Vec<SimId>) = victims
         .iter()
         .copied()
         .filter(|&id| {
             let s = world.sim(id);
-            s.alive && (CAPTIVE_MIN_AGE..CAPTIVE_MAX_AGE).contains(&s.age) && Some(id) != chief
+            s.alive && (CAPTIVE_MIN_AGE..max_age).contains(&s.age) && Some(id) != chief
         })
         .partition(|&id| world.sim(id).is_female());
     women.shuffle(&mut world.rng);
@@ -1611,8 +1612,9 @@ pub(crate) fn plunder_capped(world: &mut World, a: usize, b: usize, target: Opti
         usual
     };
     let most = if world.cfg.bondage { crate::unfree::driven_home(world, a, raiders, most) } else { most };
+    let female_chance = if world.cfg.bondage { crate::unfree::raid_women(world, a, FEMALE_CAPTIVES) } else { FEMALE_CAPTIVES };
     for _ in 0..most + (fast >= herds::RIDERS && raiders >= RAIDERS_PER_CAPTIVE) as usize {
-        let first_women = world.rng.gen_bool(FEMALE_CAPTIVES);
+        let first_women = world.rng.gen_bool(female_chance);
         let captive = match (first_women, women.is_empty(), men.is_empty()) {
             (_, true, true) => break,
             (true, false, _) | (false, false, true) => women.pop(),

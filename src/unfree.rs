@@ -19,27 +19,50 @@
 //! Draws nothing of its own. `--no-unfree` turns it off.
 
 use crate::bondage;
+use crate::culture;
 use crate::eras::Era;
-use crate::sim::SimId;
+use crate::genes::Trait;
+use crate::sim::{Sim, SimId};
 use crate::world::World;
 
 /// What is left of a month's work for a debt once keep is taken off, and how much
 /// the debt grows in a month.
-const COUNTS: f32 = 0.4;
-const GROWS: f32 = 0.015;
-/// Months after which a debtor is as good as owned, and how far custom must favour slavery.
-const FOR_GOOD: u32 = 48;
-const OWNED: f32 = 0.45;
+const COUNTS: f32 = 0.28;
+const GROWS: f32 = 0.02;
+/// Months after which a debtor or convict is as good as owned, and how far custom
+/// must favour slavery.
+const FOR_GOOD: u32 = 30;
+const OWNED: f32 = 0.35;
+/// Custom from which captors keep co-religionists in bondage instead of sparing them.
+const SLAVER_OWNED: f32 = 0.45;
+/// Custom from which starving self-sales go straight into slavery, and the debt
+/// owed otherwise.
+const FAMINE_SLAVE: f32 = 0.55;
+const FAMINE_DEBT_UNFREE: f32 = 4.0;
+/// Most slaves a household buys without greatness adding more.
+const MOST_HELD_UNFREE: usize = 14;
+/// Monthly manumission rates for generous owners and devout brethren.
+const MANUMIT_UNFREE: f64 = 0.008;
+const MANUMIT_BRETHREN_UNFREE: f64 = 0.015;
+/// Slaver guild thresholds and tempo when `unfree` is on.
+const SLAVER_LAWFUL: f32 = 0.38;
+const SLAVER_OUTLAWED: f32 = 0.28;
+const SLAVER_FOUND: f64 = 0.08;
+const SLAVER_STOCK: usize = 14;
+const SLAVER_HUNT: f32 = 0.14;
+const SLAVER_HIRED: usize = 6;
+const SLAVER_CAUGHT: usize = 5;
+const SLAVER_SELLS: f64 = 0.55;
 /// Months after a birth in which a mother isn't sent.
 const NURSES: u32 = 24;
 /// Raiders to each captive for a people with work for them, and the most they
 /// bring for each age from copper on.
 const DRIVEN: usize = 2;
-const MOST: [usize; 3] = [5, 7, 9];
+const MOST: [usize; 3] = [10, 16, 24];
 
 /// What is left of the urge to run, and of the chance that the bound rise.
 const RUNS: f32 = 0.5;
-const RISES: f32 = 0.2;
+const RISES: f32 = 0.45;
 
 pub(crate) fn on(world: &World) -> bool {
     world.cfg.unfree
@@ -75,17 +98,141 @@ pub(crate) fn month(world: &mut World) {
         return;
     }
     for id in world.bound.clone() {
-        if let Some(b) = world.sim_mut(id).bond.as_mut().filter(|b| b.kind == bondage::Kind::Debt && b.owed > 0.0) {
+        if let Some(b) = world.sim_mut(id).bond.as_mut().filter(|b| matches!(b.kind, bondage::Kind::Debt | bondage::Kind::Penal) && b.owed > 0.0) {
             b.owed *= 1.0 + GROWS;
-            let since = b.since;
+            let (kind, since) = (b.kind, b.since);
             let at = world.sim(id).tribe;
             let harsh = world.tribes.iter().any(|t| t.id == at && bondage::slaving(&t.customs) >= OWNED);
             if harsh && world.month >= since + FOR_GOOD {
                 bondage::own(world, id);
-                world.stats.owned_for_debt += 1;
+                if kind == bondage::Kind::Debt {
+                    world.stats.owned_for_debt += 1;
+                }
             }
         }
     }
+}
+
+/// Overrides a person's `HEREDITARY` bondage preference when `unfree` is on so
+/// slaveholders and ranked elites back it while the bound and generous egalitarians oppose it.
+pub(crate) fn hereditary(world: &World, sim: &Sim, p: &mut culture::Customs) {
+    if !on(world) || !world.cfg.bondage {
+        return;
+    }
+    let mut h = sim.norms[culture::HEREDITARY];
+    if sim.holds > 0 {
+        h += 0.35 * (sim.holds as f32 / 4.0).min(1.0);
+    } else if sim.bond.is_some() {
+        h -= 0.25;
+    } else if (!world.cfg.hierarchy || sim.norms[culture::HIERARCHY] >= 0.35) && (sim.noble_house.is_some() || sim.fields.len() >= 4 || sim.rank >= 0.6) {
+        h += 0.15;
+    } else if (!world.cfg.hierarchy || sim.norms[culture::HIERARCHY] < 0.35) && sim.t(Trait::Generosity) >= 75.0 {
+        h -= 0.20;
+    }
+    p[culture::HEREDITARY] = h.clamp(0.0, 1.0);
+}
+
+/// Whether raiders of tribe `a` take captives up to `bondage::TOO_OLD`.
+pub(crate) fn raid_age(world: &World, a: usize, usual: u32) -> u32 {
+    if on(world) && world.tribes[a].era >= Era::Copper && bondage::slaving(&world.tribes[a].customs) >= OWNED {
+        bondage::TOO_OLD
+    } else {
+        usual
+    }
+}
+
+/// Share of raid captives who are women; slaving peoples take men too for labour.
+pub(crate) fn raid_women(world: &World, a: usize, usual: f64) -> f64 {
+    if on(world) && world.tribes[a].era >= Era::Copper && bondage::slaving(&world.tribes[a].customs) >= OWNED {
+        0.5
+    } else {
+        usual
+    }
+}
+
+/// Whether `field_captives` uses the wider `bondage::TOO_OLD` age limit.
+pub(crate) fn field_age(world: &World, a: usize, usual: u32) -> u32 {
+    raid_age(world, a, usual)
+}
+
+/// Most captives taken from the beaten defenders in a fight for land.
+pub(crate) fn field_cap(world: &World, a: usize, defenders: usize, usual: usize) -> usize {
+    if on(world) && world.tribes[a].era >= Era::Copper && bondage::slaving(&world.tribes[a].customs) >= OWNED {
+        (defenders / 3).clamp(3, 10).max(usual)
+    } else {
+        usual
+    }
+}
+
+/// Whether a captor's tribe still spares co-religionists from enslavement.
+pub(crate) fn spares_co_religionists(world: &World, captor_tribe: u32) -> bool {
+    if !on(world) {
+        return true;
+    }
+    let tribe = if world.tribe.id == captor_tribe {
+        Some(&*world.tribe)
+    } else {
+        world.tribes.iter().find(|t| t.id == captor_tribe)
+    };
+    tribe.is_none_or(|t| bondage::slaving(&t.customs) < SLAVER_OWNED)
+}
+
+/// Monthly manumission rate for generous holders and devout brethren.
+pub(crate) fn manumit_rate(world: &World, brethren: bool, usual: f64) -> f64 {
+    if on(world) {
+        if brethren { MANUMIT_BRETHREN_UNFREE } else { MANUMIT_UNFREE }
+    } else {
+        usual
+    }
+}
+
+/// Bond kind and starting debt when someone sells themselves in a famine.
+pub(crate) fn famine_bond(world: &World, usual_debt: f32) -> (bondage::Kind, f32) {
+    if !on(world) {
+        return (bondage::Kind::Debt, usual_debt);
+    }
+    if bondage::slaving(&world.tribe.customs) >= FAMINE_SLAVE {
+        (bondage::Kind::Slave, 0.0)
+    } else {
+        (bondage::Kind::Debt, FAMINE_DEBT_UNFREE)
+    }
+}
+
+/// Most slaves a household buys before greatness adds more.
+pub(crate) fn most_held(world: &World, usual: usize) -> usize {
+    if on(world) { MOST_HELD_UNFREE } else { usual }
+}
+
+pub(crate) fn slaver_lawful(world: &World, usual: f32) -> f32 {
+    if on(world) { SLAVER_LAWFUL } else { usual }
+}
+
+pub(crate) fn slaver_outlawed(world: &World, usual: f32) -> f32 {
+    if on(world) { SLAVER_OUTLAWED } else { usual }
+}
+
+pub(crate) fn slaver_found(world: &World, usual: f64) -> f64 {
+    if on(world) { SLAVER_FOUND } else { usual }
+}
+
+pub(crate) fn slaver_stock(world: &World, usual: usize) -> usize {
+    if on(world) { SLAVER_STOCK } else { usual }
+}
+
+pub(crate) fn slaver_hunt(world: &World, usual: f32) -> f32 {
+    if on(world) { SLAVER_HUNT } else { usual }
+}
+
+pub(crate) fn slaver_hired(world: &World, usual: usize) -> usize {
+    if on(world) { SLAVER_HIRED } else { usual }
+}
+
+pub(crate) fn slaver_caught(world: &World, usual: usize) -> usize {
+    if on(world) { SLAVER_CAUGHT } else { usual }
+}
+
+pub(crate) fn slaver_sells(world: &World, usual: f64) -> f64 {
+    if on(world) { SLAVER_SELLS } else { usual }
 }
 
 /// Most captives a band of tribe `a` brings home, if others would bring `usual`.
@@ -124,6 +271,105 @@ mod tests {
         let mut w = World::new(Config { bondage: true, unfree: true, ..Config::bare() }, 3);
         assert_eq!(driven_home(&w, 0, 20, 3), 3);
         w.tribes[0].era = Era::Bronze;
-        assert_eq!([driven_home(&w, 0, 20, 3), driven_home(&w, 0, 8, 3), driven_home(&w, 0, 4, 3)], [7, 4, 3]);
+        assert_eq!([driven_home(&w, 0, 20, 3), driven_home(&w, 0, 40, 3), driven_home(&w, 0, 8, 3), driven_home(&w, 0, 4, 3)], [10, 16, 4, 3]);
+        w.tribes[0].era = Era::Iron;
+        assert_eq!(driven_home(&w, 0, 60, 3), 24);
+    }
+
+    #[test]
+    fn hereditary_bondage_is_backed_by_elites_in_ranked_societies_and_opposed_by_egalitarians() {
+        let mut w = World::new(Config { bondage: true, hierarchy: true, unfree: true, ..Config::bare() }, 5);
+        w.activate(0);
+        let id = w.tribe.members[0];
+        let mut base = [0.5; crate::culture::COUNT];
+        base[culture::HIERARCHY] = 0.5;
+        w.sim_mut(id).norms = base;
+        w.sim_mut(id).traits.set(Trait::Generosity, 40.0);
+        w.sim_mut(id).holds = 2;
+        let mut p = base;
+        hereditary(&w, w.sim(id), &mut p);
+        assert!((p[culture::HEREDITARY] - 0.675).abs() < 1e-6);
+
+        // Slaveholder override off: bound person lowers hereditary preference.
+        w.sim_mut(id).holds = 0;
+        w.sim_mut(id).bond = Some(bondage::Bond { kind: bondage::Kind::Slave, holder: w.tribe.members[1], owed: 0.0, since: 0 });
+        let mut p = base;
+        hereditary(&w, w.sim(id), &mut p);
+        assert!((p[culture::HEREDITARY] - 0.25).abs() < 1e-6);
+
+        // Ranked high-status free person backs it.
+        w.sim_mut(id).bond = None;
+        w.sim_mut(id).rank = 0.8;
+        let mut p = base;
+        hereditary(&w, w.sim(id), &mut p);
+        assert!((p[culture::HEREDITARY] - 0.65).abs() < 1e-6);
+
+        // Generous egalitarian opposes it.
+        w.sim_mut(id).norms[culture::HIERARCHY] = 0.1;
+        w.sim_mut(id).traits.set(Trait::Generosity, 80.0);
+        let mut p = w.sim(id).norms;
+        hereditary(&w, w.sim(id), &mut p);
+        assert!((p[culture::HEREDITARY] - 0.30).abs() < 1e-6);
+
+        // Off mode leaves preferences untouched.
+        w.cfg.unfree = false;
+        let mut p = w.sim(id).norms;
+        hereditary(&w, w.sim(id), &mut p);
+        assert_eq!(p[culture::HEREDITARY], 0.5);
+    }
+
+    #[test]
+    fn chronic_debt_and_penal_bonds_convert_to_slavery_under_unfree() {
+        let mut w = World::new(Config { bondage: true, unfree: true, ..Config::bare() }, 7);
+        w.tribes[0].customs[culture::HARSHNESS] = 0.4;
+        w.tribes[0].customs[culture::HEREDITARY] = 0.4;
+        let m = w.tribes[0].members.clone();
+        assert!(bondage::bind(&mut w, m[1], m[0], bondage::Kind::Debt, 3.0));
+        assert!(bondage::bind(&mut w, m[2], m[0], bondage::Kind::Penal, 2.0));
+        w.month = FOR_GOOD - 1;
+        month(&mut w);
+        assert_eq!(w.sim(m[1]).bond.unwrap().kind, bondage::Kind::Debt);
+        assert_eq!(w.sim(m[2]).bond.unwrap().kind, bondage::Kind::Penal);
+        assert_eq!(w.stats.owned_for_debt, 0);
+
+        w.month = FOR_GOOD;
+        month(&mut w);
+        assert_eq!(w.sim(m[1]).bond.unwrap().kind, bondage::Kind::Slave);
+        assert_eq!(w.sim(m[2]).bond.unwrap().kind, bondage::Kind::Slave);
+        assert_eq!(w.stats.owned_for_debt, 1, "only Debt increments owned_for_debt");
+
+        let mut off = World::new(Config { bondage: true, unfree: false, ..Config::bare() }, 7);
+        off.tribes[0].customs[culture::HARSHNESS] = 0.4;
+        off.tribes[0].customs[culture::HEREDITARY] = 0.4;
+        let m = off.tribes[0].members.clone();
+        assert!(bondage::bind(&mut off, m[1], m[0], bondage::Kind::Debt, 3.0));
+        off.month = FOR_GOOD + 24;
+        month(&mut off);
+        assert_eq!(off.sim(m[1]).bond.unwrap().kind, bondage::Kind::Debt);
+        assert_eq!(off.stats.owned_for_debt, 0);
+    }
+
+    #[test]
+    fn slaving_realms_enslave_co_religionists_and_expand_famine_self_sales() {
+        let mut w = World::new(Config { bondage: true, unfree: true, ..Config::bare() }, 11);
+        w.tribes[0].era = Era::Copper;
+        w.tribes[0].customs[culture::HARSHNESS] = 0.6;
+        w.tribes[0].customs[culture::HEREDITARY] = 0.6;
+        let id = w.tribes[0].id;
+        assert!(!spares_co_religionists(&w, id));
+        assert_eq!(raid_age(&w, 0, 300), bondage::TOO_OLD);
+        assert_eq!(raid_women(&w, 0, 0.8), 0.5);
+        assert_eq!(field_cap(&w, 0, 18, 3), 6);
+        w.activate(0);
+        assert_eq!(famine_bond(&w, 2.5), (bondage::Kind::Slave, 0.0));
+        w.tribe.customs[culture::HARSHNESS] = 0.4;
+        w.tribe.customs[culture::HEREDITARY] = 0.4;
+        assert_eq!(famine_bond(&w, 2.5), (bondage::Kind::Debt, FAMINE_DEBT_UNFREE));
+        w.cfg.unfree = false;
+        assert!(spares_co_religionists(&w, id));
+        assert_eq!(raid_age(&w, 0, 300), 300);
+        assert_eq!(raid_women(&w, 0, 0.8), 0.8);
+        assert_eq!(field_cap(&w, 0, 18, 3), 3);
+        assert_eq!(famine_bond(&w, 2.5), (bondage::Kind::Debt, 2.5));
     }
 }

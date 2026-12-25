@@ -862,7 +862,7 @@ fn found_slavers(world: &mut World, cell: usize, there: &[SimId]) {
     }
     // Whoever has just joined another house is no longer free to.
     let dealers: Vec<SimId> = there.iter().copied().filter(|&id| world.sim(id).guild.is_none() && slavers::would_deal(world, id)).collect();
-    if dealers.len() < 2 || !world.vice_rng.gen_bool(slavers::FOUND) {
+    if dealers.len() < 2 || !world.vice_rng.gen_bool(crate::unfree::slaver_found(world, slavers::FOUND)) {
         return;
     }
     let chiefs: Vec<SimId> = world.tribe.chief.into_iter().collect();

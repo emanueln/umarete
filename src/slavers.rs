@@ -105,7 +105,7 @@ pub(crate) fn tolerated(world: &World, tribe: &Tribe) -> bool {
 
 /// Whether custom holds with trading in people.
 pub(crate) fn lawful(world: &World, tribe: &Tribe) -> bool {
-    bondage::slaving(&tribe.customs) >= LAWFUL && tolerated(world, tribe)
+    bondage::slaving(&tribe.customs) >= crate::unfree::slaver_lawful(world, LAWFUL) && tolerated(world, tribe)
 }
 
 /// Whether someone would go into the trade: they own people, or are grasping.
@@ -130,7 +130,7 @@ pub fn month(world: &mut World) {
         }
         let Some(a) = world.tribe_index(world.guilds[g].tribe).filter(|&a| world.tribes[a].members.contains(&world.guilds[g].master)) else { continue };
         let master = world.guilds[g].master;
-        if bondage::slaving(&world.tribes[a].customs) < OUTLAWED || !tolerated(world, &world.tribes[a]) {
+        if bondage::slaving(&world.tribes[a].customs) < crate::unfree::slaver_outlawed(world, OUTLAWED) || !tolerated(world, &world.tribes[a]) {
             world.stats.slavers.outlawed += 1;
             let tribe = world.tribes[a].id;
             world.chronicle(ChronicleKind::Leadership, 2, tribe, format!("The {} would have no more slavers, and drove the guild of {} out of the trade", people(tribe), person(master)));
@@ -138,7 +138,7 @@ pub fn month(world: &mut World) {
             continue;
         }
         sell(world, g, a);
-        if stock(world, master).len() < STOCK {
+        if stock(world, master).len() < crate::unfree::slaver_stock(world, STOCK) {
             buy(world, g, a);
             hunt(world, g, a);
         }
@@ -216,7 +216,8 @@ fn fit(world: &World, id: SimId) -> bool {
 /// no friends of theirs.
 fn hunt(world: &mut World, g: usize, a: usize) {
     let (master, us) = (world.guilds[g].master, world.tribes[a].id);
-    let want = HUNT * bondage::slaving(&world.tribes[a].customs) * (1.0 - stock(world, master).len() as f32 / STOCK as f32);
+    let max_stock = crate::unfree::slaver_stock(world, STOCK);
+    let want = crate::unfree::slaver_hunt(world, HUNT) * bondage::slaving(&world.tribes[a].customs) * (1.0 - stock(world, master).len() as f32 / max_stock as f32);
     let from = world.sim(master).camp;
     if from == NO_CAMP || !world.vice_rng.gen_bool(want.clamp(0.0, 1.0) as f64) {
         return;
@@ -225,7 +226,7 @@ fn hunt(world: &mut World, g: usize, a: usize) {
     let could = |&x: &SimId| fit(world, x) && !party.contains(&x) && world.sim(x).guild.is_none() && specialists::is_fighter(world.sim(x)) | (crime::greed(world.sim(x)) > 0.0) && camp::within_reach(world, master, x);
     let mut hands: Vec<SimId> = world.tribes[a].members.iter().copied().filter(could).collect();
     hands.sort_by(|&x, &y| world.sim(y).combat_power(world).total_cmp(&world.sim(x).combat_power(world)).then(x.cmp(&y)));
-    for x in hands.into_iter().take(HIRED) {
+    for x in hands.into_iter().take(crate::unfree::slaver_hired(world, HIRED)) {
         if world.guilds[g].coffer < WAGE {
             break;
         }
@@ -269,7 +270,8 @@ fn hunt(world: &mut World, g: usize, a: usize) {
     // Whoever was at the same camp goes with them.
     let mut there: Vec<SimId> = marks.iter().filter(|m| m.0 == t && m.1 != first && world.sim(m.1).camp == at).map(|m| m.1).collect();
     let mut caught = vec![first];
-    while caught.len() < MOST_CAUGHT.min(party.len() / 2) && !there.is_empty() {
+    let most_caught = crate::unfree::slaver_caught(world, MOST_CAUGHT);
+    while caught.len() < most_caught.min(party.len() / 2) && !there.is_empty() {
         caught.push(there.swap_remove(maths::pick(&mut world.vice_rng, there.len())));
     }
     for &id in &caught {
@@ -289,7 +291,7 @@ fn hunt(world: &mut World, g: usize, a: usize) {
 fn sell(world: &mut World, g: usize, a: usize) {
     let master = world.guilds[g].master;
     for id in stock(world, master) {
-        if !world.vice_rng.gen_bool(SELLS) {
+        if !world.vice_rng.gen_bool(crate::unfree::slaver_sells(world, SELLS)) {
             continue;
         }
         let usual = bondage::going_rate(world, id);

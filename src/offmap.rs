@@ -1894,7 +1894,11 @@ fn set_sail(world: &mut World, t: usize, cell: usize, who: &[SimId], fed_up: &[(
         }
     }
     let lactase = group.iter().flat_map(|&m| world.sim(m).lactase).filter(|&b| b).count() as f64 / (2 * group.len()).max(1) as f64;
-    let wants: Vec<Customs> = group.iter().map(|&m| world.sim(m)).filter(|s| s.is_adult()).map(|s| culture::preference(s, None)).collect();
+    let wants: Vec<Customs> = group.iter().map(|&m| world.sim(m)).filter(|s| s.is_adult()).map(|s| {
+        let mut p = culture::preference(s, None);
+        crate::unfree::hereditary(world, s, &mut p);
+        p
+    }).collect();
     let customs = std::array::from_fn(|k| wants.iter().map(|w| w[k]).sum::<f32>() / wants.len().max(1) as f32);
     let lost = world.offmap_rng.gen_bool(LOST[sail.is_some() as usize]);
     let gone = Voyagers { from, month: world.month, heads: group.len() as u32, why, lost, returned: None, language: world.tribes[t].language.clone(), customs, faith: world.sim(head).faith, gods: pantheon::gods_among(world, &group), ancestry, lactase, genomes, knows };

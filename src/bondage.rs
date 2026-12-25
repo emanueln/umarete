@@ -149,7 +149,7 @@ const PAIR_APART: f64 = 0.5;
 /// it, the age from which nobody is, and the most, as a share of the adults.
 const ENSLAVED: f32 = 0.25;
 const ENSLAVED_SLAVERS: f32 = 0.55;
-const TOO_OLD: u32 = 42 * 12;
+pub(crate) const TOO_OLD: u32 = 42 * 12;
 const MOST_ENSLAVED: f32 = 0.75;
 /// How far custom must favour slavery for a tribe to go to war for slaves.
 const SLAVERS: f32 = 0.45;
@@ -763,7 +763,7 @@ pub(crate) fn most_captives(world: &World, a: usize, raiders: usize, warband: bo
 pub(crate) fn field_captives(world: &mut World, a: usize, b: usize, defenders: &[SimId], leader: SimId, party: &[SimId], warband: bool) -> usize {
     let chief = world.tribes[b].chief;
     let slaving = slaving(&world.tribes[a].customs);
-    let oldest = if slaving >= SLAVERS { FIELD_AGE } else { intertribal::CAPTIVE_MAX_AGE };
+    let oldest = crate::unfree::field_age(world, a, if slaving >= SLAVERS { FIELD_AGE } else { intertribal::CAPTIVE_MAX_AGE });
     let mut fallen: Vec<SimId> = defenders
         .iter()
         .copied()
@@ -774,7 +774,8 @@ pub(crate) fn field_captives(world: &mut World, a: usize, b: usize, defenders: &
         .collect();
     let chance = (if warband { 0.8 } else { 0.4 } + FIELD_SLAVERS * slaving as f64).min(0.95);
     let mut taken = 0;
-    for _ in 0..if slaving >= SLAVERS { 3 } else { 2 } {
+    let limit = crate::unfree::field_cap(world, a, fallen.len(), if slaving >= SLAVERS { 3 } else { 2 });
+    for _ in 0..limit {
         if fallen.is_empty() || !world.bondage_rng.gen_bool(chance) {
             break;
         }
@@ -926,7 +927,8 @@ fn sell_oneself(world: &mut World, id: SimId) {
     if !world.bondage_rng.gen_bool(chance.max(0.05)) {
         return;
     }
-    let bound = bind(world, id, master, Kind::Debt, FAMINE_DEBT);
+    let (kind, owed) = crate::unfree::famine_bond(world, FAMINE_DEBT);
+    let bound = bind(world, id, master, kind, owed);
     world.sim_mut(master).store -= FAMINE_FOOD;
     world.sim_mut(id).starvation -= FAMINE_FOOD;
     world.stats.bondage.self_indentured += bound as u32;
@@ -1082,9 +1084,10 @@ fn her_young(world: &World, id: SimId) -> Vec<SimId> {
 pub(crate) fn could_buy(world: &World, id: SimId, price: f32) -> bool {
     let held = held_by(world, id).count();
     let price = (price - guilds::purse(world, id)).max(0.0);
+    let cap = crate::unfree::most_held(world, MOST_HELD);
     // A great household's coin answers for the keep of those beyond the usual, though not for the price.
-    could_hold(world, id) && world.sim(id).store >= price + BUYER_KEEPS + KEEP_EACH * held.min(MOST_HELD) as f32 && servants::has_room(world, id, held, MOST_HELD)
-        && (held <= MOST_HELD || servants::buying_power(world, id) >= price + BUYER_KEEPS + KEEP_EACH * held as f32)
+    could_hold(world, id) && world.sim(id).store >= price + BUYER_KEEPS + KEEP_EACH * held.min(cap) as f32 && servants::has_room(world, id, held, cap)
+        && (held <= cap || servants::buying_power(world, id) >= price + BUYER_KEEPS + KEEP_EACH * held as f32)
 }
 
 /// Holders short of food sell a slave to someone in the tribe who has plenty, and
@@ -1100,7 +1103,8 @@ pub fn trade_and_manumission(world: &mut World) {
             // Nobody serves before they are grown.
             let s = world.sim(id);
             let served = world.month.saturating_sub(bond.since).min(s.age.saturating_sub(ages::ADULT)) >= LONG_SERVED;
-            if s.is_adult() && (served || bore_him_a_child(world, id, holder)) && world.bondage_rng.gen_bool(if brethren { MANUMIT_BRETHREN } else { MANUMIT_RATE }) {
+            let rate = crate::unfree::manumit_rate(world, brethren, if brethren { MANUMIT_BRETHREN } else { MANUMIT_RATE });
+            if s.is_adult() && (served || bore_him_a_child(world, id, holder)) && world.bondage_rng.gen_bool(rate) {
                 free(world, id);
                 world.sim_mut(holder).prestige += MANUMIT_PRESTIGE;
                 world.stats.bondage.freed_manumitted += 1;
