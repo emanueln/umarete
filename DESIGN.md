@@ -3950,6 +3950,41 @@ with the ground if a parcel is handed over. Outcasts taken in
 fetch theirs on the way to their hosts' ground. A band that moves its lair, and people who break away to
 a camp of their own, take what their hands are free for at once, and the rest counts as left behind.
 
+With `abandoned_granaries` (on by default, `--no-abandoned-granaries`) what is
+left behind stays on its parcel, as does what a tribe that dies out had put by.
+From the next month:
+
+- **Newcomers.** A landed camp pitched on the spot has all of it, its former
+  owners first. A tribe that holds the parcel, having taken it before or after
+  the food was left, takes the heap too and fetches it.
+- **Trips home.** Camps of the owners within two parcels carry off what their
+  hands and animals are free for, the hungriest first. A camp makes one month's
+  load however many heaps are in reach.
+- **Scavenging.** Each month outcasts and robbers within two parcels may come
+  upon it (0.3 × (½ + want) / (1 + steps)), and other camps only once their
+  reserves are a quarter gone (0.3 × want / (1 + steps)). `want` is how short of
+  reserves their adults are.
+- **Fights.** Owners who come for it and find others at it fight them, the
+  stronger side likelier to win. Someone on the losing side dies with a chance of
+  up to 0.3, by the winners' ferocity, and relations sour. Women sitting out,
+  heavily pregnant or with a newborn, carry but do not fight.
+- **Damp and vermin.** What is left spoils at least 2.5 times as fast as in a
+  granary (more where the tribe smokes or salts its food), and counts in
+  `store_rot`.
+- **Where to go.** A hungry camp counts a heap on a parcel, up to what it could
+  use in six months, as a reason to move there.
+
+`granary_left` still counts what camps leave behind, fetched later or not. The
+stores of a tribe that dies out are not in it, only in the food left on the
+ground that the report counts. On two small worlds (6×6, two farming tribes),
+seed 1 run to year 237, where a time limit stopped it, and seed 2 to year 250,
+2,608 and 1,604 food were left lying: 9% and 31% came home, 17% and 7% went to
+newcomers, 13% and 11% was carried off by others, 55% and 51% rotted and 6% and
+none still lay there, with 3 and 1 fights and nobody dead. Heaps are a tiny share
+of food here, under half a percent of what was eaten. The runs with and without
+the switch part ways early, so their populations say nothing about what the heaps
+themselves do.
+
 Captors get the captive and no food from the captive's hearth. It stays with whoever
 ate there, a wife before the others, or else goes to the heirs, along with the captive's pits and pots. Only those who
 part by choice divide the store.

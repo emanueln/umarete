@@ -305,6 +305,10 @@ cargo run --release -- --no-many-gods
 # Whole followings eat from their patron's store: no food kept at each hearth, no camp granaries and no lasting customs of sharing
 cargo run --release -- --no-household-stores
 
+# Food a camp cannot carry is gone. Without this it lies where it was left, rotting fast, until its
+# people haul it home, newcomers have it, or the hungry carry it off
+cargo run --release -- --no-abandoned-granaries
+
 # No god is for anything in particular, and each people starts with a single one instead of a pantheon (it needs belief and many gods)
 cargo run --release -- --no-pantheons
 

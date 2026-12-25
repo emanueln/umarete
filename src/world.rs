@@ -118,6 +118,7 @@ const RECOURSE_STREAM: u64 = 0x5eed_a99e;
 const POLITIES_STREAM: u64 = 0x5eed_9011;
 const CIVIL_STREAM: u64 = 0x5eed_c1f1;
 const AMBITION_STREAM: u64 = 0x5eed_a3b1;
+const SALVAGE_STREAM: u64 = 0x5eed_5a1f;
 pub(crate) const EPITHETS_STREAM: u64 = 0x5eed_e917;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -309,6 +310,9 @@ pub struct Config {
     pub pantheons: bool,
     /// Whether each household keeps its own store of food.
     pub household_stores: bool,
+    /// Food a camp cannot carry stays on the ground, to be hauled home,
+    /// taken over, scavenged or left to rot (needs `household_stores`).
+    pub abandoned_granaries: bool,
     /// Servants, craft guilds and gangs need what makes them possible: lasting
     /// houses and stores, and busy settlements (see `settled`).
     pub settled_trades: bool,
@@ -725,6 +729,7 @@ impl Config {
             disasters: false,
             apocalyptic: false,
             household_stores: false,
+            abandoned_granaries: false,
             tech_eras: false,
             tech_pace: 1.0,
             homes: false,
@@ -787,7 +792,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { household_stores: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, epithets: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
+        Config { household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, epithets: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
     }
 }
 
@@ -891,6 +896,7 @@ impl Default for Config {
             disasters: true,
             apocalyptic: false,
             household_stores: true,
+            abandoned_granaries: true,
             tech_eras: true,
             tech_pace: 1.0,
             homes: true,
@@ -1616,6 +1622,7 @@ pub struct Stats {
     pub money: money::Tally,
     pub ores: ores::Tally,
     pub household: crate::household::Tally,
+    pub salvage: crate::salvage::Tally,
     pub public_works: publicworks::Tally,
     pub climate: climate::Tally,
     pub reputation: reputation::Tally,
@@ -2137,6 +2144,10 @@ pub struct World {
     pub claimants: Vec<crate::civil::Claimant>,
     /// Random ambition drawn for each person when `cfg.random_ambition` is set.
     pub ambition_rng: ChaCha8Rng,
+    /// Draws for who comes upon food left on the ground, and what comes of it.
+    pub salvage_rng: ChaCha8Rng,
+    /// Food nobody looks after, by parcel (see `salvage`).
+    pub(crate) abandoned_granaries: std::collections::BTreeMap<usize, crate::salvage::AbandonedGranary>,
     /// And for which deeds are remembered in a name, the names, and what is counted towards them
     /// (see `epithets`).
     pub epithets_rng: ChaCha8Rng,
@@ -2431,6 +2442,8 @@ impl World {
             civil_rng: ChaCha8Rng::seed_from_u64(seed ^ CIVIL_STREAM),
             claimants: Vec::new(),
             ambition_rng: ChaCha8Rng::seed_from_u64(seed ^ AMBITION_STREAM),
+            salvage_rng: ChaCha8Rng::seed_from_u64(seed ^ SALVAGE_STREAM),
+            abandoned_granaries: Default::default(),
             epithets_rng: ChaCha8Rng::seed_from_u64(seed ^ EPITHETS_STREAM),
             epithets: Default::default(),
             epithet_tallies: Default::default(),
@@ -3338,6 +3351,7 @@ impl World {
         disasters::month(self);
         crate::realms::month(self);
         self.remove_extinct_tribes();
+        crate::salvage::abandoned_month(self);
         // Once every tribe that parted this month has its place.
         nobility::dissent(self);
         warbands::upkeep(self);
@@ -3580,6 +3594,12 @@ impl World {
             let last: Vec<_> = self.tribes.iter().filter(|t| t.members.is_empty()).map(|t| t.language.clone()).collect();
             last.iter().for_each(|language| tongue::remember(self, language));
         }
+        // What the last of them had put by stays where they laid it.
+        if crate::salvage::on(self) {
+            let left: Vec<(u32, usize, f32)> = self.tribes.iter().chain(&strays).filter(|t| t.members.is_empty())
+                .flat_map(|t| t.granaries.iter().map(|(&c, g)| (t.id, c, g.food))).collect();
+            left.into_iter().for_each(|(id, c, food)| crate::salvage::leave(self, id, c, food));
+        }
         let gone: Vec<u32> = self.tribes.iter().chain(&strays).filter(|t| t.members.is_empty()).map(|t| t.id).collect();
         let before = self.tribes.len();
         self.tribes.retain(|t| !t.members.is_empty());
@@ -3632,6 +3652,11 @@ impl World {
                 for (&lender, owed) in loans {
                     [debtor, lender, owed.to_bits()].into_iter().for_each(&mut mix);
                 }
+            }
+        }
+        for (&cell, a) in &self.abandoned_granaries {
+            for v in [cell as u32, a.tribe, a.holder, a.food.to_bits(), a.month, a.passed as u32] {
+                h = (h ^ v).wrapping_mul(0x0100_0193);
             }
         }
         if self.cfg.epithets {
