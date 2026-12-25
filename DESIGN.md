@@ -21,7 +21,7 @@ Fifteen traits:
 | `strength` | Hunting (more food); duel damage; combat power. Costs food (metabolism) |
 | `dexterity` | Hunting (more food); duel roll bonus; combat power |
 | `constitution` | Survives more food debt, ages slower, safer childbirth; duel health and stamina; combat power. Costs food (metabolism) |
-| `ambition` | Above 50: can lead and challenge. Drives challenges and kin-first chiefs |
+| `ambition` | Above 50: can lead and challenge. Drives challenges and kin-first chiefs. By default drawn at random (`1..=100`) on `World::ambition_rng` for each person rather than inherited (`--no-random-ambition` restores Mendelian inheritance) |
 | `generosity` | Patrons share surplus with clients; appeal as a patron and in votes; a generous chief shares by need or equally |
 | `loyalty` | Turning out for one's patron and relatives; sticking with a patron; dues to a patron |
 | `parental_investment` | Food held back for one's own children; spacing between births |

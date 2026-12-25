@@ -116,6 +116,7 @@ const MANORS_STREAM: u64 = 0x6d61_6e6f_7273;
 const GUARDS_STREAM: u64 = 0x6775_6172_6473;
 const RECOURSE_STREAM: u64 = 0x5eed_a99e;
 const POLITIES_STREAM: u64 = 0x5eed_9011;
+const AMBITION_STREAM: u64 = 0x5eed_a3b1;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -415,6 +416,8 @@ pub struct Config {
     /// taxes and seizures, rulers put out of the temple and priests torn between house and calling
     /// (see `temple_politics`). Needs statecraft and belief.
     pub temple_politics: bool,
+    /// Whether each person's ambition is drawn at random instead of inherited from their parents.
+    pub random_ambition: bool,
     /// Whether how a seat is filled and who rules grow out of how people live: customs of
     /// succession that change, and rule turning into other rule (see `polities`). Without
     /// statecraft, customs of succession still change.
@@ -729,6 +732,7 @@ impl Config {
             statecraft: false,
             temple_politics: false,
             polities: false,
+            random_ambition: false,
             realms: false,
             reputation: false,
             estates: false,
@@ -770,7 +774,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { household_stores: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
+        Config { household_stores: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, random_ambition: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
     }
 }
 
@@ -892,6 +896,7 @@ impl Default for Config {
             statecraft: true,
             temple_politics: true,
             polities: true,
+            random_ambition: true,
             realms: true,
             reputation: true,
             estates: true,
@@ -2105,6 +2110,8 @@ pub struct World {
     pub temple_rng: ChaCha8Rng,
     /// When a people comes to fill its seat in a new way (see `polities`).
     pub polities_rng: ChaCha8Rng,
+    /// Random ambition drawn for each person when `cfg.random_ambition` is set.
+    pub ambition_rng: ChaCha8Rng,
     pub realms_rng: ChaCha8Rng,
     /// Warnings, gifts, hearings and whatever else comes between a ruler and a house (see `recourse`).
     pub recourse_rng: ChaCha8Rng,
@@ -2391,6 +2398,7 @@ impl World {
             statecraft_rng: ChaCha8Rng::seed_from_u64(seed ^ STATECRAFT_STREAM),
             temple_rng: ChaCha8Rng::seed_from_u64(seed ^ TEMPLE_STREAM),
             polities_rng: ChaCha8Rng::seed_from_u64(seed ^ POLITIES_STREAM),
+            ambition_rng: ChaCha8Rng::seed_from_u64(seed ^ AMBITION_STREAM),
             companies_rng: ChaCha8Rng::seed_from_u64(seed ^ COMPANIES_STREAM),
             piracy_rng: ChaCha8Rng::seed_from_u64(seed ^ PIRACY_STREAM),
             sieges_rng: ChaCha8Rng::seed_from_u64(seed ^ SIEGES_STREAM),
@@ -2813,6 +2821,9 @@ impl World {
         });
         let female = self.rng.gen_bool(0.5);
         traits.express_sex(female);
+        if self.cfg.random_ambition {
+            traits.set_ambition(self.ambition_rng.gen_range(1.0..=100.0f32));
+        }
         let lactase = match (mother, father) {
             (Some(m), Some(f)) => [m, f].map(|p| self.sims[p as usize].lactase[crate::maths::pick(&mut self.lactase_rng, 2)]),
             (Some(m), None) => [self.sims[m as usize].lactase[crate::maths::pick(&mut self.lactase_rng, 2)], false],
@@ -4075,5 +4086,48 @@ mod tests {
         w.chronicle_battle(before, ChronicleKind::War, 2, 0, "A battle".into(), None);
         assert_eq!(w.chronicle.len(), before + 1);
         assert_eq!(w.chronicle[before].fallen, &m[3..5]);
+    }
+
+    #[test]
+    fn random_ambition_ignores_parents_and_spreads_wide() {
+        let cfg = Config { starting_population: 4, random_ambition: true, ..Config::bare() };
+        let mut w = World::new(cfg, 7);
+        let (m, f) = (w.tribes[0].members[0], w.tribes[0].members[1]);
+        w.sim_mut(m).traits.set(Trait::Ambition, 10.0);
+        w.sim_mut(f).traits.set(Trait::Ambition, 10.0);
+        let mut vals = Vec::new();
+        for _ in 0..200 {
+            let g = Genome::inherit(&w.sims[m as usize].genome, &w.sims[f as usize].genome, 0.0, &mut w.rng);
+            let c = w.add_sim(g, Some(m), Some(f), 0);
+            vals.push(w.sim(c).t(Trait::Ambition));
+        }
+        let mean = vals.iter().sum::<f32>() / vals.len() as f32;
+        let var = vals.iter().map(|&v| (v - mean) * (v - mean)).sum::<f32>() / vals.len() as f32;
+        assert!((mean - 50.5).abs() < 8.0, "expected mean near 50.5, got {mean:.1}");
+        assert!(var.sqrt() > 20.0, "expected wide spread, got sd {:.1}", var.sqrt());
+    }
+
+    #[test]
+    fn no_random_ambition_draws_zero_from_ambition_rng() {
+        let cfg = Config { starting_population: 10, random_ambition: false, ..Config::bare() };
+        let mut w = World::new(cfg, 11);
+        assert_eq!(w.ambition_rng.get_word_pos(), 0);
+        let (m, f) = (w.tribes[0].members[0], w.tribes[0].members[1]);
+        let g = Genome::inherit(&w.sims[m as usize].genome, &w.sims[f as usize].genome, 0.0, &mut w.rng);
+        w.add_sim(g, Some(m), Some(f), 0);
+        assert_eq!(w.ambition_rng.get_word_pos(), 0);
+    }
+
+    #[test]
+    fn random_ambition_is_deterministic() {
+        let run = || {
+            let cfg = Config { starting_population: 12, random_ambition: true, ..Config::bare() };
+            let mut w = World::new(cfg, 19);
+            for _ in 0..12 {
+                w.step();
+            }
+            (w.fingerprint(), w.sims.iter().map(|s| s.t(Trait::Ambition)).collect::<Vec<_>>())
+        };
+        assert_eq!(run(), run());
     }
 }

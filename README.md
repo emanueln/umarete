@@ -363,6 +363,9 @@ cargo run --release -- --no-temple-politics
 # is filled still changes with how people live
 cargo run --release -- --no-polities
 
+# Ambition is inherited from parents like every other trait instead of drawn at random for each person
+cargo run --release -- --no-random-ambition
+
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 

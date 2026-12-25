@@ -107,6 +107,10 @@ impl Traits {
             self.0[s] = (self.0[s] + DIMORPHISM_STRENGTH * self.0[Trait::Dimorphism as usize]).min(EXPRESSED_MAX);
         }
     }
+
+    pub(crate) fn set_ambition(&mut self, value: f32) {
+        self.0[Trait::Ambition as usize] = value;
+    }
 }
 
 impl Index<Trait> for Traits {
