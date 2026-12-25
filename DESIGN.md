@@ -4042,6 +4042,38 @@ against 22.2) and seed was poorer (0.69 against 0.86).
 Seed differs partly because the usual rules put servants' wages in with their grain as wild
 seed. That spoils the grain, farmers turn to tubers, and tubers only ever get better: 52% of plots against 7%.
 
+**Every hearth hired like a head of many.** A year's pay in store was enough to take somebody on. A head's store
+fed a whole following, but the same sum is a few months' meals for one family. Now a house counts only what it has beyond
+a month's food for its own, both to take people on and to keep them. Other heads could feed one specialist
+and a chief five. That is now for all who follow the same head in camp, and one priest, smith or scribe does for them all. A house
+that comes to follow another lets go of those beyond that. A captain's fighters are still their own, within that number.
+
+**Nobody backed hungry tinkerers.** They could draw on the head's store, but at home there was seldom anything left: on seeds 1
+and 2 it had enough 23% to 24% of the time, against 58% to 72% with network stores. The head of their following helps again, out of what their house can
+spare after a month's food. Few months of tinkering are paid for this way (about 1%), so it explains little of the gap in techniques. That
+goes mostly with the number of people there to tinker.
+
+What a patron paid a lender on a follower's behalf went in with the lender's seed as wild grain. It goes to the lender's hearth now. That was the only
+such leak found, and nobody used it in the two worlds looked at. Grain sown over 180 years was in fact better with hearths (0.80 and 0.79 on
+seeds 1 and 2, against 0.61 and 0.64). The yearly figure for seed is lower because it counts what each crop yields: tubers count 1.05 and
+only ever get better, and with hearths few turn to them.
+
+Chiefs give little relief because they have little left, not because anything stops them. Over 200 years of seeds 1, 3 and 4, 94% of the food
+others in the chief's camp still lacked fell in months when the chief's hearth had nothing above a month's food, after dues to the granary, gifts
+and loans. In the rest they gave as far as they are generous, mostly to kin only.
+
+Years 101–300, seeds 1–4, means over the years (deaths and self-sales per thousand person-years, rot per hundred eaten):
+
+|Rules|People|Per km²|Priests|Smiths|Seed|Techniques|Hungry %|Starved adults|Starved children|Gini|Rot|Self-sales|Chiefdoms|
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|Usual|936|1.37|6.0|7.7|0.86|22.2|2.56|4.72|6.65|0.839|27.7|1.49|4.51|
+|Hearths, before|400|0.62|15.2|4.0|0.70|17.8|2.61|4.64|6.93|0.566|14.4|0.62|4.17|
+|Hearths|871|1.29|12.4|4.4|0.74|20.6|2.46|4.06|5.96|0.568|18.2|0.53|4.75|
+
+Priests went from 38 in a thousand people to 14, against 6 under the usual rules. Letting go of the second priest where two followings
+join made no difference that shows: without it there were 12.5 priests among 879 people. The peoples with hearths were more devout (0.65 against 0.54), but whether that is cause
+or effect is not known. Four seeds are few, and single ones moved both ways between versions, so the gain in people may be partly luck.
+
 The usual rules have no count of rot by themselves. For the first row of each seed a
 copy of `cb2e540` was built with nothing added but the counters used here. It sums what
 each person's store loses to spoilage in the monthly food stage,
