@@ -12,6 +12,9 @@
 //! have, and so is their house. If they were killed over it, only the house is. Someone who dies in
 //! the seat any other way, hands it on or has kin after them keeps it all.
 //!
+//! **Food at the hearth.** Where every household keeps its own food, the seat's is under the common roof
+//! (see `granary`) and goes with the key. Only coin waits in an empty seat then, and only coin is put by.
+//!
 //! **An empty seat.** What it has waits a year for somebody to sit there, and then people share it out.
 //! They do so at once when they give up having a ruler, or move in with others. Conquerors take it.
 //!
@@ -22,6 +25,7 @@ use crate::farm;
 use crate::food;
 use crate::genes::Trait;
 use crate::herds;
+use crate::household;
 use crate::manors;
 use crate::marriage;
 use crate::nobility;
@@ -106,7 +110,7 @@ pub(crate) fn leaves_to(world: &mut World, tribe: u32, members: &[SimId], chief:
     let theirs = if feeds { members.iter().filter(|&&m| camp::leader_anytime(world, m) == chief).count() as f32 / members.len().max(1) as f32 } else { 0.0 };
     let s = world.sim(chief);
     let own = world.purses.get(&chief).copied().unwrap_or(s.coin).clamp(0.0, s.coin.max(0.0));
-    let (food, coin) = (s.store.max(0.0) * (1.0 - theirs.min(1.0)), s.coin.max(0.0) - own);
+    let (food, coin) = (if world.cfg.household_stores { 0.0 } else { s.store.max(0.0) * (1.0 - theirs.min(1.0)) }, s.coin.max(0.0) - own);
     world.purses.remove(&chief);
     let s = world.sim_mut(chief);
     (s.store, s.coin) = (s.store - food, s.coin - coin);
@@ -124,8 +128,8 @@ pub(crate) fn seated(world: &mut World, id: SimId) {
     let own = world.sim(id).coin.max(0.0);
     world.purses.entry(id).or_insert(own);
     let Some(vault) = world.vaults.remove(&world.tribe.id) else { return };
-    let s = world.sim_mut(id);
-    (s.store, s.coin) = (s.store + vault.food, s.coin + vault.coin);
+    household::put(world, id, vault.food);
+    world.sim_mut(id).coin += vault.coin;
     if vault.by == id {
         return;
     }
@@ -156,8 +160,8 @@ fn seize(world: &mut World, to: SimId, from: SimId) {
     if food + coin <= 0.0 {
         return;
     }
-    let s = world.sim_mut(to);
-    (s.store, s.coin) = (s.store + food, s.coin + coin);
+    household::put(world, to, food);
+    world.sim_mut(to).coin += coin;
     let t = &mut world.stats.privy;
     (t.seizures, t.seized_food, t.seized_coin) = (t.seizures + 1, t.seized_food + food as f64, t.seized_coin + coin as f64);
     let tribe = world.tribe.id;
@@ -179,8 +183,8 @@ pub(crate) fn fell(world: &mut World, tribe: u32, victor: SimId) {
     if let Some(vault) = world.vaults.remove(&tribe) {
         let own = world.sim(victor).coin.max(0.0);
         world.purses.entry(victor).or_insert(own);
-        let s = world.sim_mut(victor);
-        (s.store, s.coin) = (s.store + vault.food, s.coin + vault.coin);
+        household::put(world, victor, vault.food);
+        world.sim_mut(victor).coin += vault.coin;
     }
 }
 
@@ -190,7 +194,11 @@ pub(crate) fn share_out(world: &mut World, tribe: u32, members: &[SimId]) {
         return;
     }
     let fit = |s: &Sim| s.alive && s.is_adult() && s.bond.is_none();
-    let mut heads: Vec<SimId> = members.iter().copied().filter(|&m| fit(world.sim(m)) && world.sim(m).patron.is_none()).collect();
+    let mut heads: Vec<SimId> = if world.cfg.household_stores {
+        members.iter().copied().filter(|&m| fit(world.sim(m))).collect()
+    } else {
+        members.iter().copied().filter(|&m| fit(world.sim(m)) && world.sim(m).patron.is_none()).collect()
+    };
     if heads.is_empty() {
         heads = members.iter().copied().filter(|&m| fit(world.sim(m))).collect();
     }
@@ -200,8 +208,8 @@ pub(crate) fn share_out(world: &mut World, tribe: u32, members: &[SimId]) {
     let v = world.vaults.remove(&tribe).unwrap_or_default();
     let n = heads.len() as f32;
     for h in heads {
-        let s = world.sim_mut(h);
-        (s.store, s.coin) = (s.store + v.food / n, s.coin + v.coin / n);
+        household::put(world, h, v.food / n);
+        world.sim_mut(h).coin += v.coin / n;
     }
 }
 
@@ -224,8 +232,8 @@ pub(crate) fn upkeep(world: &mut World) {
             // Nobody is left to sit there. Whoever did last has it, if they live.
             let v = world.vaults.remove(&tribe).unwrap_or_default();
             if world.sim(v.by).alive {
-                let s = world.sim_mut(v.by);
-                (s.store, s.coin) = (s.store + v.food, s.coin + v.coin);
+                household::put(world, v.by, v.food);
+                world.sim_mut(v.by).coin += v.coin;
             } else {
                 world.stats.guilds.coin_buried += v.coin;
             }
@@ -251,7 +259,7 @@ fn put_by(world: &mut World, t: usize, chief: SimId) {
     let greed = (1.5 - s.t(Trait::Generosity) / 100.0 - 0.5 * s.t(Trait::Loyalty) / 100.0).clamp(0.0, 1.5);
     let (coin, seed) = (s.coin.max(0.0), s.seed);
     let own = world.purses.get(&chief).copied().unwrap_or(coin).min(coin);
-    let over = (s.store - KEEPS * writing::need_of_all(world, chief)).max(0.0);
+    let over = if world.cfg.household_stores { 0.0 } else { (s.store - KEEPS * writing::need_of_all(world, chief)).max(0.0) };
     let (food, purse) = (PUTS_BY * greed * over, PUTS_BY * greed * (coin - own));
     // Coin goes half to them, half to theirs, and food to where there is room for it.
     let poorest = poorest(world, t, chief);
@@ -740,5 +748,33 @@ mod tests {
         w.activate(0);
         upkeep(&mut w);
         assert!(w.sim(m[0]).store == 300.0 && w.sim(m[0]).coin == 60.0 && w.vaults.is_empty() && w.purses.is_empty());
+    }
+
+    #[test]
+    fn a_family_keeps_its_food_where_every_household_has_its_own() {
+        let (mut w, m) = world();
+        w.cfg.household_stores = true;
+        politics::install_chief(&mut w, m[0]);
+        (w.sim_mut(m[0]).store, w.sim_mut(m[0]).coin) = (200.0, 40.0);
+        w.purses.insert(m[0], 10.0);
+        w.sim_mut(m[0]).alive = false;
+        w.sim_mut(m[1]).patron = Some(m[0]);
+        w.sim_mut(m[2]).patron = Some(m[0]);
+        politics::end_reign(&mut w);
+        let v = waiting(&w, w.tribe.id);
+        assert_eq!((v.food, v.coin), (0.0, 30.0));
+        assert_eq!((w.sim(m[0]).store, w.sim(m[0]).coin), (200.0, 10.0));
+        let before = w.sims.iter().map(|s| s.coin).sum::<f32>() + w.vaults.values().map(|v| v.coin).sum::<f32>();
+        let (tribe, members) = (w.tribe.id, w.tribe.members.clone());
+        share_out(&mut w, tribe, &members);
+        assert!(w.vaults.is_empty() && w.sim(m[1]).coin > 0.0 && w.sim(m[2]).coin > 0.0);
+        let after = w.sims.iter().map(|s| s.coin).sum::<f32>();
+        assert!((after - before).abs() < 1e-3, "{before} {after}");
+        // Only coin is put by when hearths keep their own food.
+        politics::install_chief(&mut w, m[1]);
+        w.sim_mut(m[1]).store = 500.0;
+        let had = w.sim(m[1]).grain;
+        put_by(&mut w, 0, m[1]);
+        assert_eq!((w.sim(m[1]).store, w.sim(m[1]).grain), (500.0, had));
     }
 }

@@ -66,6 +66,16 @@ fn link(world: &mut World, a: SimId, b: SimId) {
     world.sim_mut(b).gift_partners.push(Gift { partner: a, balance: 0.0 });
 }
 
+/// Even close kin remember who fed whom in a lean month.
+pub(crate) fn remember(world: &mut World, giver: SimId, asker: SimId, food: f32) {
+    if !world.sim(giver).gift_partners.iter().any(|g| g.partner == asker) && has_room(world.sim(giver)) && has_room(world.sim(asker)) {
+        link(world, giver, asker);
+        world.stats.gift_partnerships += 1;
+    }
+    add_balance(world, giver, asker, food);
+    add_balance(world, asker, giver, -food);
+}
+
 fn has_room(s: &Sim) -> bool {
     s.gift_partners.len() < MAX_PARTNERS
 }

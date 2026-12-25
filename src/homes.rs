@@ -287,7 +287,7 @@ pub(crate) fn pay(world: &mut World, from: SimId, to: SimId, sum: f32) -> bool {
     s.store -= store;
     let grain = (rest - store).min(s.grain);
     s.grain -= grain;
-    world.sim_mut(to).store += store + grain;
+    crate::household::put(world, to, store + grain);
     true
 }
 

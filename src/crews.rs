@@ -396,7 +396,7 @@ fn prowl(world: &mut World, t: usize) {
     for id in world.tribe_population(&world.tribes[t]).map(|s| s.id).collect::<Vec<_>>() {
         left = crime::eat_one(world, id, left);
     }
-    let keeper = camp::leader_kept(world, party[0]);
+    let keeper = crate::household::kept(world, party[0]);
     world.sim_mut(keeper).store += left;
     for &id in &party {
         world.sim_mut(id).thefts += 1;

@@ -543,8 +543,10 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
             clients.iter().map(|&c| world.sim(f.adults[c as usize]).starvation.max(0.0)).sum::<f32>() / clients.len() as f32
         };
         let welfare = 1.0 / (1.0 + hunger);
-        // A well-stocked network store is security; an empty one is a warning.
-        let reserves = 1.0 + p.store / (p.store + STORE_HALF);
+        // A patron can promise their own food, even if their spouse
+        // keeps it. Holding the key to the camp's store counts for nothing.
+        let store = world.sim(crate::household::owner(world, p.id)).store;
+        let reserves = 1.0 + store / (store + STORE_HALF);
         f.expected[i] * chief_bonus * (0.5 + p.t(Trait::Generosity) / 100.0) * attention * (1.0 + renown(p)) * welfare * reserves * specialists::appeal(p)
     };
     let mut kin = Vec::new();
@@ -576,7 +578,10 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
             options.push(crate::maths::pick(&mut world.rng, f.len()));
         }
         let current = my_patron.and_then(|p| f.pos_of(p));
-        let stickiness = 1.0 + my_loyalty / 100.0;
+        let mut stickiness = 1.0 + my_loyalty / 100.0;
+        if world.cfg.household_stores {
+            stickiness += world.sim(id).gratitude;
+        }
         let mut best: Option<(usize, f32)> = current.map(|c| (c, score(world, c) * stickiness));
         for j in options {
             if j == i || Some(j) == current || standing(world, j) <= own || would_cycle(world, id, f.adults[j]) {
@@ -609,6 +614,7 @@ pub fn change_patron(world: &mut World, id: SimId, patron: Option<SimId>) {
     let was_leader = old_leader == id;
     let creditor = writing::creditor(world, id);
     world.sim_mut(id).patron = patron;
+    world.sim_mut(id).gratitude = 0.0;
     let new_leader = leader_of(world, id);
     if !was_leader && new_leader != old_leader && world.sim(id).debt > 0.0 {
         let owed = world.sim(id).debt;
@@ -624,7 +630,7 @@ pub fn change_patron(world: &mut World, id: SimId, patron: Option<SimId>) {
         }
         world.stats.defaulted += lost;
     }
-    if was_leader && new_leader != id {
+    if !world.cfg.household_stores && was_leader && new_leader != id {
         let store = std::mem::take(&mut world.sim_mut(id).store);
         world.sim_mut(new_leader).store += store;
     }
@@ -659,6 +665,7 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     let id = world.next_tribe_id;
     world.next_tribe_id += 1;
     let mut tribe = Tribe::new(id, world.tribe.election);
+    tribe.sharing = world.tribe.sharing;
     (tribe.memory, tribe.shaken_until) = (world.tribe.memory, world.tribe.shaken_until);
     (tribe.era, tribe.reached, tribe.reached_at) = (world.tribe.era, world.tribe.reached, world.tribe.reached_at);
     let going: Vec<SimId> = members.iter().copied().filter(|m| leaving.contains(m)).collect();
@@ -701,6 +708,12 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
 /// when the patrons they once followed live elsewhere.
 pub(crate) fn part(world: &mut World, mut tribe: Tribe, leaving: &HashSet<SimId>) {
     world.tribe.members.retain(|m| !leaving.contains(m));
+    // A granary goes with its camp if everyone there leaves, or with the ground.
+    if world.cfg.household_stores && !world.tribe.granaries.is_empty() {
+        let theirs = crate::granary::whole_camps(world, &tribe.members, &world.tribe.members);
+        let land = tribe.cells.clone();
+        crate::granary::transfer(&mut world.tribe, &mut tribe, |c| theirs.contains(&c) || land.contains(&c));
+    }
     world.forget_lore();
     if tribe.cells.is_empty() {
         crate::belief::part_ways(world, &mut tribe);

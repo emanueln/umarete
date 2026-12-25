@@ -107,6 +107,7 @@ const PUBLIC_WORKS_STREAM: u64 = 0x5eed_ba75;
 const LEVANT_STREAM: u64 = 0x5eed_c7b5;
 const PANTHEON_STREAM: u64 = 0x5eed_60d5;
 const MISSIONS_STREAM: u64 = 0x5eed_a905;
+const HOUSEHOLD_STREAM: u64 = 0x5eed_4ea7;
 const ROLES_STREAM: u64 = 0x5eed_6a11;
 const LIFETIMES_STREAM: u64 = 0x6c69_6665_7469_6d65;
 const MANORS_STREAM: u64 = 0x6d61_6e6f_7273;
@@ -298,6 +299,8 @@ pub struct Config {
     pub foreign_priests: bool,
     /// Whether each god is for something, and each people knows a pantheon of them that it turns to by what it needs (see `roles`). Needs `many_gods`.
     pub pantheons: bool,
+    /// Whether each household keeps its own store of food.
+    pub household_stores: bool,
     /// Servants, craft guilds and gangs need what makes them possible: lasting
     /// houses and stores, and busy settlements (see `settled`).
     pub settled_trades: bool,
@@ -474,6 +477,9 @@ pub struct Tribe {
     /// The most recent chief, used for hereditary succession.
     pub last_chief: Option<SimId>,
     pub policy: Policy,
+    /// How households share food among themselves, whoever sits as chief.
+    pub sharing: Policy,
+    pub(crate) granaries: std::collections::BTreeMap<usize, crate::granary::Granary>,
     /// Until this month the chief shares food equally, having given in to a faction.
     pub concession_until: u32,
     /// The late chief's heir, awaiting confirmation by the tribe's custom.
@@ -678,6 +684,7 @@ impl Config {
             blight: false,
             disasters: false,
             apocalyptic: false,
+            household_stores: false,
             tech_eras: false,
             tech_pace: 1.0,
             homes: false,
@@ -734,7 +741,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
+        Config { household_stores: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, reputation: false, density: false, estates: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
     }
 }
 
@@ -836,6 +843,7 @@ impl Default for Config {
             blight: true,
             disasters: true,
             apocalyptic: false,
+            household_stores: true,
             tech_eras: true,
             tech_pace: 1.0,
             homes: true,
@@ -891,6 +899,8 @@ impl Tribe {
             chief_since: 0,
             last_chief: None,
             policy: Policy::Merit,
+            sharing: Policy::Merit,
+            granaries: Default::default(),
             concession_until: 0,
             seat_heir: None,
             alliances: Vec::new(),
@@ -1269,6 +1279,7 @@ pub struct YearSnapshot {
     pub money: money::Year,
     /// Who digs and for whom, and who has the metal (see `ores`).
     pub ores: ores::Year,
+    pub household: crate::household::Year,
     /// Whom people worship beside the god they hold first (see `pantheon`).
     pub pantheon: pantheon::Year,
     /// Priests from beyond the sea, and who worships what they brought (see `missions`).
@@ -1526,6 +1537,7 @@ pub struct Stats {
     pub worth: worth::Tally,
     pub money: money::Tally,
     pub ores: ores::Tally,
+    pub household: crate::household::Tally,
     pub public_works: publicworks::Tally,
     pub climate: climate::Tally,
     pub reputation: reputation::Tally,
@@ -2097,6 +2109,8 @@ pub struct World {
     pub missions: missions::State,
     /// What gods are for, and how they are related (see `roles`).
     pub roles_rng: ChaCha8Rng,
+    /// How each founding people shares food.
+    pub household_rng: ChaCha8Rng,
     pub roles: crate::roles::State,
     pub public_works: publicworks::State,
     pub strains: Vec<disease::Strain>,
@@ -2143,6 +2157,7 @@ pub struct World {
     /// keep taverns (see `tabs`).
     pub feasts: std::collections::BTreeMap<u32, u32>,
     pub tabs: Vec<tabs::Tab>,
+    pub(crate) food_loans: std::collections::BTreeMap<SimId, std::collections::BTreeMap<SimId, f32>>,
     /// Every noble house there has been.
     pub noble_houses: Vec<nobility::NobleHouse>,
     /// What things go for at each market, next to what they usually do.
@@ -2266,6 +2281,7 @@ impl World {
             skimmed: Default::default(),
             feasts: Default::default(),
             tabs: Vec::new(),
+            food_loans: Default::default(),
             met_at_sea: Vec::new(),
             markets: Vec::new(),
             recent_routes: Vec::new(),
@@ -2340,6 +2356,7 @@ impl World {
             pantheon: Default::default(),
             missions_rng: ChaCha8Rng::seed_from_u64(seed ^ MISSIONS_STREAM),
             missions: Default::default(),
+            household_rng: ChaCha8Rng::seed_from_u64(seed ^ HOUSEHOLD_STREAM),
             roles_rng: ChaCha8Rng::seed_from_u64(seed ^ ROLES_STREAM),
             roles: Default::default(),
             public_works: Default::default(),
@@ -2471,6 +2488,7 @@ impl World {
     /// young adult members. It holds no land yet.
     fn found_tribe(&mut self, id: u32, others: &[Tribe]) -> Tribe {
         let mut tribe = Tribe::new(id, self.cfg.election);
+        tribe.sharing = crate::household::custom(self);
         let taken: Vec<usize> = others.iter().map(|t| t.language.family).collect();
         // The first of them were always here, and speak the island's own tongue.
         tribe.language = if self.cfg.levant && taken.is_empty() {
@@ -2766,6 +2784,7 @@ impl World {
             wives: Vec::new(),
             patron: None,
             grievance: 0.0,
+            gratitude: 0.0,
             pays: 1.0,
             camp: camp::NO_CAMP,
             moving: 0.0,
@@ -3331,6 +3350,11 @@ impl World {
             let spoken = self.tribes[p].language.family;
             tongue::tell_revival(self, tribe.id, tribe.language.family, parent_id, spoken);
         }
+        // What stands on the ground they were given is theirs too.
+        if self.cfg.household_stores && let Some(p) = parent {
+            let land = tribe.cells.clone();
+            crate::granary::transfer(&mut self.tribes[p], &mut tribe, |c| land.contains(&c));
+        }
         if !near.is_empty() && !tribe.cells.is_empty() && !self.land.joined(&near, &tribe.cells) {
             self.stats.terrain.sea_crossings += 1;
         }
@@ -3474,6 +3498,20 @@ impl World {
         for s in self.population() {
             for v in [s.id, s.age, s.camp as u32, s.store.to_bits(), s.starvation.to_bits()] {
                 h = (h ^ v).wrapping_mul(0x0100_0193);
+            }
+        }
+        if self.cfg.household_stores {
+            let mut mix = |v: u32| h = (h ^ v).wrapping_mul(0x0100_0193);
+            for t in self.tribes.iter().chain([&*self.tribe]) {
+                [t.id, t.sharing as u32].into_iter().for_each(&mut mix);
+                for (&cell, g) in &t.granaries {
+                    [t.id, cell as u32, g.keeper, g.food.to_bits()].into_iter().for_each(&mut mix);
+                }
+            }
+            for (&debtor, loans) in &self.food_loans {
+                for (&lender, owed) in loans {
+                    [debtor, lender, owed.to_bits()].into_iter().for_each(&mut mix);
+                }
             }
         }
         h
@@ -3851,6 +3889,7 @@ impl World {
             worth: worth::year(self),
             money: money::year(self),
             ores: ores::year(self),
+            household: crate::household::year(self),
             pantheon: pantheon::year(self),
             missions: missions::year(self),
             roles: crate::roles::year(self),

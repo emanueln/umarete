@@ -153,6 +153,8 @@ pub struct Sim {
     /// Discontent of this sim and their following with the one above them: their
     /// patron's network, or the chief if they are independent (see `lieutenants`).
     pub grievance: f32,
+    /// How much help the present patron has given lately.
+    pub gratitude: f32,
     /// Share of the tribute the chief asks for that this head hands over.
     pub pays: f32,
     /// Food per person taken from this head's network last month as tribute,
@@ -534,6 +536,7 @@ mod tests {
             wives: Vec::new(),
             patron: None,
             grievance: 0.0,
+            gratitude: 0.0,
             pays: 1.0,
             camp: crate::camp::NO_CAMP,
             moving: 0.0,
@@ -687,6 +690,7 @@ mod tests {
                 wives: Vec::new(),
                 patron: None,
                 grievance: 0.0,
+                gratitude: 0.0,
                 pays: 1.0,
                 camp: crate::camp::NO_CAMP,
                 moving: 0.0,

@@ -107,10 +107,33 @@ fn tempted(world: &World, id: SimId, chief: SimId) -> f32 {
     RATE * want * access * again * (1.0 - crime::bond(world, id, chief)) * (1.0 - fear)
 }
 
+/// The keeper knows how much can go missing without anyone looking.
+fn skim_granaries(world: &mut World) {
+    let keepers: Vec<_> = world.tribe.granaries.values().filter(|g| g.food > 0.0).map(|g| g.keeper).collect();
+    for id in keepers {
+        let s = world.sim(id);
+        if !s.alive || s.tribe != world.tribe.id {
+            continue;
+        }
+        let chance = RATE * crime::greed(s) / crime::GREED * (1.0 - crime::seen_chance(world));
+        if chance > 0.0 && world.household_rng.gen_bool(chance.min(1.0) as f64) {
+            let taken = crate::granary::steal(world, id, 1.0);
+            if taken > 0.0 {
+                crate::household::put(world, id, taken);
+                world.stats.court.times += 1;
+                world.stats.court.taken += taken;
+            }
+        }
+    }
+}
+
 /// A month at the court of the active tribe's chief.
 pub fn month(world: &mut World) {
     if !on(world) || world.tribe.outcast.is_some() {
         return;
+    }
+    if world.cfg.household_stores {
+        skim_granaries(world);
     }
     let Some(chief) = world.tribe.chief.filter(|&c| world.sim(c).alive) else { return };
     let court = court(world, chief);
@@ -235,6 +258,20 @@ mod tests {
         w.sim_mut(thief).traits.set(Trait::Generosity, 0.0);
         w.sim_mut(thief).traits.set(Trait::Loyalty, 0.0);
         (w, chief, thief, other)
+    }
+
+    #[test]
+    fn the_grasping_keeper_can_skim_the_common_heap() {
+        let (mut w, _, thief, _) = world(5);
+        w.cfg.household_stores = true;
+        let cell = crate::granary::site(&w, thief);
+        w.tribe.granaries.insert(cell, crate::granary::Granary { keeper: thief, food: 3.0, by_need: true });
+        let head = crate::household::hearth(&w, thief);
+        let own = w.sim(head).store;
+        for _ in 0..500 {
+            skim_granaries(&mut w);
+        }
+        assert_eq!((w.sim(head).store, w.tribe.granaries[&cell].food), (own + 3.0, 0.0));
     }
 
     #[test]

@@ -14,6 +14,7 @@ use crate::camp;
 use crate::culture;
 use crate::farm;
 use crate::genes::Trait;
+use crate::granary;
 use crate::intertribal::{self, WHOLE_BAND};
 use crate::land::NO_OWNER;
 use crate::marriage;
@@ -133,6 +134,7 @@ pub(crate) fn new_band(world: &mut World, t: usize) -> usize {
     let mut tribe = Tribe::new(id, world.tribes[t].election);
     tribe.language = world.tribes[t].language.clone();
     tribe.customs = world.tribes[t].customs;
+    tribe.sharing = world.tribes[t].sharing;
     (tribe.pantheon, tribe.calendar) = (world.tribes[t].pantheon.clone(), world.tribes[t].calendar.clone());
     tribe.mean_ancestry = world.tribes[t].mean_ancestry;
     tribe.mean_kin_preference = world.tribes[t].mean_kin_preference;
@@ -187,6 +189,7 @@ pub(crate) fn found_free(world: &mut World, t: usize, group: &[SimId], cells: &[
         }
     }
     if world.cfg.camps {
+        granary::follow(world, b, group, camp_cell);
         for &m in group {
             world.sim_mut(m).camp = camp_cell;
         }
