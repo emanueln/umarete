@@ -544,6 +544,8 @@ struct Trip<'a> {
     /// Loss from which it isn't worth going. None for those who have no choice.
     gain: Option<f32>,
     cargo: Cargo,
+    /// True when `goods` is weightless fine luxury value rather than bulky cargo.
+    fine: bool,
 }
 
 /// How a trip would go: the way, how dangerous it is, and who comes along.
@@ -607,7 +609,7 @@ pub(crate) fn dares(world: &World, a: usize, b: usize, from: usize, to: usize, v
         return false;
     }
     let party = porters(world, a, from, value, None);
-    let trip = Trip { tribes: (a, b), camps: (from, to), party: &party, food: value, goods: 0.0, coin: 0.0, house: None, gain: Some(GAIN * value), cargo: Cargo::Slaves };
+    let trip = Trip { tribes: (a, b), camps: (from, to), party: &party, food: value, goods: 0.0, coin: 0.0, house: None, gain: Some(GAIN * value), cargo: Cargo::Slaves, fine: false };
     plan(world, &trip, &[]).is_none_or(|p| p.goes)
 }
 
@@ -662,7 +664,7 @@ fn travel(world: &mut World, trip: &Trip) -> (Passage, Vec<usize>) {
         money::sinks(world, 1.0 - saved);
         return (Passage { went: true, kept: after_fee * saved, looted: 0.0, robbed_by: None, coin_kept: saved }, path);
     }
-    let load = bandits::Load { food: trip.food * after_fee, goods: trip.goods, coin: trip.coin, house: trip.house };
+    let load = bandits::Load { food: trip.food * after_fee, goods: trip.goods, coin: trip.coin, house: trip.house, fine: trip.fine };
     if let Some(r) = piracy::pass(world, &path, (a, b), &party, plan.ship.map(|s| s.0), load) {
         return (Passage { went: true, kept: after_fee * r.kept, looted: r.looted, robbed_by: Some(r.by), coin_kept: r.coin_kept }, path);
     }
@@ -701,7 +703,7 @@ pub fn escort_shipment(world: &mut World, a: usize, b: usize, from: usize, to: u
 /// The same with some of it in coin. What bandits took of that is theirs too.
 pub(crate) fn escort_payment(world: &mut World, tribes: (usize, usize), camps: (usize, usize), porters: &[SimId], (food, coin): (f32, f32), cargo: Cargo) -> Passage {
     let gain = matches!(cargo, Cargo::Gift | Cargo::Barter).then_some(GAIN * (food + coin));
-    travel(world, &Trip { tribes, camps, party: porters, food, goods: 0.0, coin, house: None, gain, cargo }).0
+    travel(world, &Trip { tribes, camps, party: porters, food, goods: 0.0, coin, house: None, gain, cargo, fine: false }).0
 }
 
 /// Carriers sat down with someone at the other end.
@@ -1542,6 +1544,7 @@ fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize, backin
             if let Some(larder) = sells.larder.filter(|l| !l.herd && takes(l.keeper)) {
                 let wanted = buys.members.len() as f32 * (LARDER_FILL + buys.hunger);
                 let carried = LOAD * MOST_PORTERS as f32 * stalls[home].haul() * hold * grown;
+                let carried = ship.map_or(carried, |s| carried.min(s.1.hold()));
                 let (buy_p, sell_p) = pricefix::caravan_prices(world, house, sells.cell, buys.cell, here.grain, there.grain);
                 let (buyer, wanted, purse, spare) = if worth::on(world) {
                     // Nobody sells what is worth more to them, or buys what is worth less.
@@ -1710,7 +1713,8 @@ fn caravan(world: &mut World, stalls: &[Stall], house: u32, home: usize, v: &Ven
         Wares::Grain { food, .. } => (*food, 0.0, 0.0),
         Wares::Goods(_) | Wares::Fine { .. } => (0.0, v.cost, 0.0),
     };
-    let out = Trip { tribes: (base.tribe, far.tribe), camps: (base.cell, far.cell), party: &party, food, goods, coin, house: Some(house), gain: worth_it, cargo: Cargo::Merchandise };
+    let fine = matches!(v.wares, Wares::Fine { .. });
+    let out = Trip { tribes: (base.tribe, far.tribe), camps: (base.cell, far.cell), party: &party, food, goods, coin, house: Some(house), gain: worth_it, cargo: Cargo::Merchandise, fine };
     let paying: Vec<usize> = tolls.iter().map(|t| t.0).collect();
     if cut_off(world, base.tribe, base.cell, far.cell, Some(house)) || plan(world, &out, &paying).is_some_and(|p| !p.goes) {
         world.stats.trade.halted += 1;
@@ -1735,6 +1739,7 @@ fn caravan(world: &mut World, stalls: &[Stall], house: u32, home: usize, v: &Ven
         house: Some(house),
         gain,
         cargo: Cargo::Merchandise,
+        fine,
     };
     if v.from == home {
         // Buy here, sell there, and bring back the money.
@@ -2103,8 +2108,10 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     let theirs = world.tribes[buyer.tribe].id;
     items.retain(|i| !reputation::shunned(world, theirs, i.seller(), None));
     items.sort_by(|x, y| y.fetches(world, to.cell).total_cmp(&x.fetches(world, to.cell)));
-    let hold = ships::at_hand(world, from.tribe, from.cell, to.cell, None).map_or(1.0, |s| s.1.load());
+    let ship = ships::at_hand(world, from.tribe, from.cell, to.cell, None);
+    let hold = ship.map_or(1.0, |s| s.1.load());
     let carried = LOAD * party.len() as f32 * from.haul() * hold;
+    let carried = ship.map_or(carried, |s| carried.min(s.1.hold()));
     let (mut food, mut coin, mut goods, mut makers, mut forged, mut sold) = (0.0, 0.0, 0.0, Vec::new(), Vec::new(), mining::NO_ORE);
     let (theirs, own) = if coin::first(world) { (coin::WANTS_FOOD, coin::WANTS_FOOD) } else { (WOULD_EAT, 0.0) };
     let eats = |seller_hunger: f32, s: &Sim| seller_hunger > theirs || s.starvation > own;
@@ -2126,7 +2133,8 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
         let made = item.made();
         let mut gives: Vec<money::Give> = Vec::new();
         let value = item.fetches(world, to.cell) * prices.goods;
-        let (most_food, most_coin) = (spare.min(carried) - food, purse - spoken_for - coin);
+        let used_hold = if ship.is_some() { heavy } else { 0.0 };
+        let (most_food, most_coin) = (spare.min(carried) - food - used_hold, purse - spoken_for - coin);
         let from_own = match *item {
             Item::Fine(_, who, ..) => {
                 let spent = own_coin.iter().filter(|x| x.0 == who).fold(0.0, |all, x| all + x.1);
@@ -2184,7 +2192,9 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
         };
         let in_food = agreed.map_or((value - in_coin) / prices.grain, |x| x.0);
         // Nobody makes more than one thing in a month.
-        let can = food + in_food <= spare.min(carried) && (paid_in_kind || in_coin <= most_coin) && goods + item.weight(world) <= carried && !(made.is_some() && makers.contains(&item.seller()))
+        let new_heavy = gives.iter().map(|g| g.weighs).sum::<f32>();
+        let fits_hold = ship.is_none() || food + in_food + heavy + new_heavy <= carried;
+        let can = food + in_food <= spare.min(carried) && fits_hold && (paid_in_kind || in_coin <= most_coin) && goods + item.weight(world) <= carried && !(made.is_some() && makers.contains(&item.seller()))
             && enough_ore(world, seller, &mut forged, &mut sold, *item);
         if can {
             food += in_food;
@@ -2226,7 +2236,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
         return false;
     }
     let all_coin = own_coin.iter().fold(coin, |all, x| all + x.1);
-    let trip = Trip { tribes: (from.tribe, to.tribe), camps: (from.cell, to.cell), party: &party, food, goods, coin: all_coin, house: None, gain: Some(GAIN * 2.0 * (food + all_coin + in_kind)), cargo: Cargo::Barter };
+    let trip = Trip { tribes: (from.tribe, to.tribe), camps: (from.cell, to.cell), party: &party, food, goods, coin: all_coin, house: None, gain: Some(GAIN * 2.0 * (food + all_coin + in_kind)), cargo: Cargo::Barter, fine: false };
     let hull = ships::at_hand(world, from.tribe, from.cell, to.cell, None).map(|s| s.1);
     // What isn't there yet is made before they go.
     let metal: Vec<(SimId, Ores)> = items.iter().filter_map(|i| Some((i.seller(), i.made()?))).map(|(id, a)| (id, ores::sets_to_work(world, id, a))).collect();
@@ -3255,5 +3265,66 @@ mod tests {
         from.writes = false;
         let far = |further: usize| affinity_within(&w, &from, &away, Some(0), further) > 0.0;
         assert!(!far(0) && far(luxury::FURTHER));
+    }
+
+    #[test]
+    fn ship_carried_bulk_load_is_capped_at_hull_hold() {
+        let mut w = ships::tests::world();
+        w.cfg.guilds = true;
+        let (here, there) = (ships::tests::HERE, ships::tests::THERE);
+        ships::tests::moor(&mut w, 0, here, ships::Hull::Sail);
+        let a = w.tribes[0].members.clone();
+        let b = w.tribes[1].members.clone();
+        w.tribes[0].cells = vec![here];
+        w.tribes[1].cells = vec![there];
+        w.shift_relation(w.tribes[0].id, w.tribes[1].id, 0.9);
+        let h = w.guilds.len() as u32;
+        w.guilds.push(guilds::Guild {
+            kind: guilds::GuildKind::Merchant,
+            master: a[0],
+            members: a.clone(),
+            tribe: w.tribes[0].id,
+            cell: here,
+            coffer: 500.0,
+            larder: 0.0,
+            founded: 0,
+            ended: None,
+            peak: a.len() as u16,
+            masters: 1,
+            deals: 0,
+            profit: 0.0,
+            strike_until: 0,
+            loans: Vec::new(),
+        });
+        for &m in &a {
+            let s = w.sim_mut(m);
+            s.store = 500.0;
+            s.guild = Some(h);
+        }
+        for &m in &b {
+            let s = w.sim_mut(m);
+            s.coin = 500.0;
+            s.store = 0.0;
+            s.starvation = 1.0;
+        }
+        w.prices.insert(here, Prices { grain: 0.5, ..Prices::USUAL });
+        w.prices.insert(there, Prices { grain: 2.0, ..Prices::USUAL });
+        let mut s0 = stall(&w, 0, here, a.clone());
+        s0.larder = Some(Larder { keeper: a[0], spare: 200.0, grain: false, herd: false });
+        // Wheel + horses push uncapped Sail capacity well past 30.0.
+        s0.wheel = true;
+        s0.horses = true;
+        assert!((s0.haul() - CARTED * PACK_HORSES).abs() < 1e-4, "wheel + horses haul: {}", s0.haul());
+        let mut s1 = stall(&w, 1, there, b);
+        s1.hunger = 5.0;
+        let stalls = [s0, s1];
+        let v = best_venture(&w, &stalls, h, 0, &Default::default()).expect("grain venture by sail");
+        match v.wares {
+            Wares::Grain { food, .. } => {
+                let hold = ships::Hull::Sail.hold();
+                assert!((food - hold).abs() < 1e-3, "sail hold cap should bind at {hold}, got {food}");
+            }
+            _ => panic!("expected grain venture"),
+        }
     }
 }

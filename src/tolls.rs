@@ -349,7 +349,7 @@ mod tests {
     }
 
     fn load(food: f32, coin: f32) -> Load {
-        Load { food, goods: 0.0, coin, house: None }
+        Load { food, goods: 0.0, coin, house: None, fine: false }
     }
 
     #[test]
@@ -456,7 +456,7 @@ mod tests {
         let g = crate::guilds::form(&mut w, crate::guilds::GuildKind::Merchant, a[0], &a[1..4]);
         w.activate(0);
         w.guilds[g].coffer = 12.0;
-        let goods = Load { food: 0.0, goods: 10.0, coin: 0.0, house: Some(g as u32) };
+        let goods = Load { food: 0.0, goods: 10.0, coin: 0.0, house: Some(g as u32), fine: false };
         assert_eq!(pass(&mut w, &PATH, us, &a[..2], goods, Cargo::Merchandise).0, 1.0 - LEAST - GREEDY);
         assert!((w.guilds[g].coffer - 10.5).abs() < 1e-4 && (w.sim(b[0]).coin - 1.5).abs() < 1e-4);
         // Never what they still have to pay for the goods with.

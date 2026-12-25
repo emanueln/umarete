@@ -4928,6 +4928,7 @@ merchant house there.
 | Timber, in parcels of woods | 0.1 | 0.4 | 0.5 |
 | Crosses, parcels of open sea | 5 | 12 | 12 |
 | Holds, next to what its people could carry | 3 times | 8 times | no goods |
+| Hold limit, months of bulky cargo | 30 | 100 | 22 |
 | Lasts, years | 12 | 25 | 20 |
 
 **Building.** Where two grown people in a camp on the coast know how to sail, they lay a keel with a 15% monthly
@@ -4948,6 +4949,8 @@ a chance of 35%.
 
 **Far coasts.** A crowded people also settles beaches that it can sail to, if they are better than anything next door.
 And one with a galley raids camps on coasts it can row to, or a step inland, like riders do on land. It doesn't take land there.
+
+**Hold limits.** Each hull has a fixed ceiling on bulky cargo in months of food-equivalent weight (`Hull::hold()`: 30 for a sailing boat, 100 for a merchantman, 22 for a galley). Coin, silver by weight, and fine luxuries weigh nothing. Sea raids, off-map fleets and danegeld, public-works chest sacks, speculation hoards, merchantman calls (across all ports of call) and outbound ventures, ship-carried grain caravans and barter loads (including bulky in-kind payment), and unshipped boat raids in piracy all stop at that hold; what does not fit stays with the owner. `Wares::Goods` merchant-house ventures are valued rather than weighed and are not capped by the hold, `surrender` stays uncapped when a town opens its gates, and `piracy::board` lifts coin and valuables via `money::lift` outside the bulky hold. At `Hull::Galley.hold()` = 22, the theoretical hold ceilings are 44 months of food for 2 ships and 66 for 3 ships (earlier seed 108 sacks were 1,907 and 1,680 months of food before the fix).
 
 A ship whose people move goes along if it can. Otherwise whoever camps there next
 has it, and without anyone it rots five times as fast. There are no pirates yet.

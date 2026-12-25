@@ -293,7 +293,7 @@ fn mutiny(world: &mut World, t: usize, c: &Company, captain: SimId, men: &[SimId
             let camp = world.sim(captain).camp;
             let victims: Vec<SimId> = world.tribe_population(&world.tribes[t]).filter(|s| s.alive && s.camp == camp && !men.contains(&s.id)).map(|s| s.id).collect();
             let before = world.stats.loot;
-            intertribal::carry_off(world, &victims, captain, men, 0.5, 3.0);
+            intertribal::carry_off(world, &victims, captain, men, 0.5, 3.0, None);
             let loot = world.stats.loot - before;
             world.stats.companies.robbed += 1;
             go(world, t, men, captain);
