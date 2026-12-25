@@ -1135,6 +1135,7 @@ pub struct YearSnapshot {
     /// Over the run so far: quarrels of houses with temples, goods carried off and rulers put out.
     pub temple_quarrels: u32,
     pub temple_seized: f64,
+    pub temple_seized_coin: f64,
     pub temple_bans: u32,
     pub mean_hierarchy: f32,
     pub egalitarian_tribes: u32,
@@ -3782,6 +3783,7 @@ impl World {
             noble_lands: crate::peerage::lands(self),
             temple_quarrels: self.stats.temple.quarrels.iter().sum(),
             temple_seized: self.stats.temple.seized,
+            temple_seized_coin: self.stats.temple.seized_coin,
             temple_bans: self.stats.temple.bans,
             mean_hierarchy,
             egalitarian_tribes,

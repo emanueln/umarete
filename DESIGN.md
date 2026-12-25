@@ -5086,28 +5086,30 @@ The report has the lines `Rule:`, `Provinces:` and `Between rulers:`. The live v
 `temple_politics.rs` gives the temple, the ruler and the noble houses something to quarrel about, each month in a chiefdom with priests.
 
 - **Gifts.** Now and then someone devout gives. Where a temple of their faith stands (`publicworks`) it goes into its chest, up to 4 months of food; else it is shared among the priests, less often and up to 2. A head of a house who is not devout minds what one of theirs gives.
-- **Exemption.** Governors collect nothing from priests, until a ruler sets that aside. Then 1% a month of the temple's chests, and of what priests have beyond 3 months of food, goes to the ruler, and a later decision may carry off 40% of it at once.
-- **Houses against temple.** An ambitious, undevout head quarrels over gifts, over who judges (a priest on the house's land or in its camp, or priests ruling), who follows as head, or a marriage among cousins. Heads are readier where priests rule, and more so if their house once did. What a house holds fades by about 9% a year.
+- **Exemption.** Neither governors nor lords' collectors take anything from priests, until a ruler sets that aside. Then 1% a month of the temple's chests, and of what priests have beyond 3 months of food, goes to the ruler, and a later decision may carry off 40% of it at once.
+- **Houses against temple.** An ambitious, undevout head quarrels over gifts, over who judges (a priest on the house's land or in its camp, or priests ruling), who follows as head, or a marriage between cousins. Heads are readier where priests rule, and more so if their house once did. What a house holds fades by about 9% a year, and it keeps it while it is one of the people's.
 - **Torn priests.** A priest of a great house whose loyalty (and nearness to its head) is more than their calling speaks for the house. They count for nothing in the temple's mark, and a torn high priest adds no saintliness.
-- **The ruler's side.** A ruler who is not a priest weighs their ambition, the temple's riches, how sore the houses are and their own and their people's faith. Houses remember which side was taken.
-- **Put out.** After a tax (seldom) or a seizure (oftener) the priests may put the ruler out. People are then readier to rise, less so the sorer the houses are, until the ruler does penance or is gone.
+- **The ruler's side.** A ruler who is not a priest weighs their ambition, the temple's riches, how sore the houses are and their own and their people's faith. Houses thank or blame a ruler for going against the temple once. A temple can be raided only once in 10 years, and only for 0.15 months of food to each grown person and 4 at least.
+- **Put out.** After a tax (seldom) or a raid (oftener) the priests may put the ruler out. People are then readier to rise, less so the sorer the houses are, until the ruler does penance, in food and coin, or is gone. One who raids again meanwhile loses standing and sours the devout.
 - **Blessed.** A ruler whose houses feel slighted may instead give the temple up to 8 months of food for its blessing. People are slower to rise (0.75 times), and ambitious, undevout houses hold it against the temple.
 
-In the marks above, each sore house takes 0.12 from the temple and adds 0.08 to a council. Each established house whose head would not be ruled by priests takes up to 0.075 more from it, a rich temple up to 0.2. A crown gains up to 0.18 from the split, 0.08 from a blessing, and loses 0.12 while put out. No way of ruling is given a quota.
+In the marks above, each sore house takes up to 0.12 from the temple and adds up to 0.08 to a council. Each established house whose head would not be ruled by priests takes up to 0.075 more from the temple, whether or not it has quarrelled. What houses take from the temple counts in full only where a quarter of grown people are of the great houses, and less where they are fewer. A rich temple loses up to 0.2. A crown gains up to 0.18 from the split, 0.08 from a blessing, and loses 0.12 while put out. No way of ruling is given a quota.
 
-**Measured: mixed.** Five small worlds (grid 6, three of 300 years and two of 120 from the Iron Age). Share of the years under some way of ruling that were rule by priests:
+**Measured: mixed.** Seven small worlds (grid 6; 200 or 300 years, two of 120 from the Iron Age). Share of the years under some way of ruling that were rule by priests:
 
-| seed | off | on |
-| --- | --- | --- |
-| 1 | 77% | 86% |
-| 42 | 15% | 78% |
-| 7 | 43% | 6% |
-| 7, Iron Age | 71% | 0% |
-| 3, Iron Age | 77% | 66% |
+| seed, years | off | on | change | grown nobles at the end, on |
+| --- | --- | --- | --- | --- |
+| 7, 120, Iron Age | 71% | 16% | -55 | 9 |
+| 3, 200 | 100% | 64% | -36 | 0 |
+| 7, 200 | 47% | 17% | -30 | 1 |
+| 3, 120, Iron Age | 77% | 61% | -16 | 9 |
+| 11, 200 | 100% | 100% | 0 | 0 |
+| 1, 300 | 77% | 89% | +12 | 2 |
+| 42, 300 | 15% | 84% | +69 | 0 |
 
-Pooled it went from 53% to 49%. It fell in three worlds and rose in two. In seed 42 no house found anything to quarrel over, so nothing on the nobles' side held the temple back there. Councils came about in two worlds with it on (once each). Houses quarrelled over who judges 10 to 152 times in four worlds. Rulers bought a blessing 11 times in all, 10 of them in one world. Seizures ran from none to 83 a world, and where temple chests had filled, rulers carried off far more than gifts put in.
+The median change is -16 points, from -55 to +69. Where no great house ever forms there is nobody to quarrel with the temple (seeds 42 and 11), and the gifts and chests only change the world's history. Councils came about in one world with it on (3 times) and in none with it off. Raids ran from none to 4 a world. Taxes took far more than raids where temples had chests (up to 2,648 food against 172), and most of what was in those chests was tithes (`publicworks`), not gifts. No ruler bought a blessing in these runs: slights seldom add up to enough.
 
-The report has a line `Temple, crown and nobles:` and the CSV `temple_quarrels`, `temple_seized` and `temple_bans`. `--no-temple-politics` turns it off, and so do `--no-statecraft` and `--no-belief`. Rolls are on `World::temple_rng`.
+The report has a line `Temple, crown and nobles:` and the CSV `temple_quarrels`, `temple_seized`, `temple_seized_coin` and `temple_bans`. `--no-temple-politics` turns it off, and so do `--no-statecraft` and `--no-belief`. Rolls are on `World::temple_rng`.
 
 ### Seats of power and subject peoples
 

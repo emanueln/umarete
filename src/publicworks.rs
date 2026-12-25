@@ -284,7 +284,7 @@ fn means(world: &World, id: SimId) -> f32 {
 }
 
 /// What is in a chest, in months of food.
-fn worth(world: &World, w: &Work) -> f32 {
+pub(crate) fn worth(world: &World, w: &Work) -> f32 {
     w.food + w.coin / trade::going(world, w.cell).grain.max(worth::least(world, 0.1))
 }
 

@@ -3371,7 +3371,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     }
     let templed = worlds.iter().any(temple_politics::on);
     if templed {
-        write!(out, ",temple_quarrels,temple_seized,temple_bans")?;
+        write!(out, ",temple_quarrels,temple_seized,temple_seized_coin,temple_bans")?;
     }
     let steeled = worlds.iter().any(|w| w.cfg.steel);
     if steeled {
@@ -3636,7 +3636,7 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 write!(out, ",{}", y.noble_lands)?;
             }
             if templed {
-                write!(out, ",{},{:.1},{}", y.temple_quarrels, y.temple_seized, y.temple_bans)?;
+                write!(out, ",{},{:.1},{:.1},{}", y.temple_quarrels, y.temple_seized, y.temple_seized_coin, y.temple_bans)?;
             }
             if steeled {
                 for n in y.metal_forged.iter().chain(&y.metal_held) {

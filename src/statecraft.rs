@@ -340,6 +340,8 @@ pub(crate) fn tribe_month(world: &mut World) {
     let Some(chief) = world.tribe.chief.filter(|&c| world.sim(c).alive) else { return };
     if world.tribe.chiefdom {
         temple_politics::tribe_month(world, chief);
+    } else {
+        temple_politics::lapse(world);
     }
     if world.tribe.chiefdom && n >= STATE && let Some(new) = turns_to(world) && world.statecraft_rng.gen_bool(COMES_ABOUT) {
         begin(world, new, chief);
@@ -737,7 +739,7 @@ fn appoint(world: &mut World, chief: SimId, cell: usize, there: &[SimId]) {
     world.chronicle(ChronicleKind::Leadership, 1, id, text);
 }
 
-fn collect(world: &mut World, chief: SimId, governor: SimId, there: &[SimId]) {
+pub(crate) fn collect(world: &mut World, chief: SimId, governor: SimId, there: &[SimId]) {
     let rate = COLLECTS * dues(world);
     let mut sum = 0.0;
     for &id in there {

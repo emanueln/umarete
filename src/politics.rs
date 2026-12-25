@@ -974,7 +974,7 @@ fn coup_stage(world: &mut World, f: &Factions) -> bool {
             continue;
         }
         let (own, opposition) = captains_odds(world, f, i, chief);
-        let chance = warbands::coup_chance(world, id, chief_id, own, opposition) * statecraft::awe(world);
+        let chance = (warbands::coup_chance(world, id, chief_id, own, opposition) * statecraft::awe(world)).min(1.0);
         if world.warband_rng.gen_bool(chance) {
             return challenge(world, f, chief, i);
         }
