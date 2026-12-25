@@ -4501,6 +4501,14 @@ at the harvest, and that is what the keeper brews from next. After 15 months:
    the chief of a tribe of equals lets them off;
 4. after 36 months the keeper gives up, tells everyone (0.15 infamy) and bears a grudge.
 
+While either the debtor or the keeper is bound, a tab accrues no yearly interest and is
+written off once it reaches 36 months (without adding infamy or a grudge). No tab
+compounds on or after the month it is written off. Across three 400-year small worlds
+(`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`, seeds 1, 7, 42),
+this dropped interest-to-lent from 30% to 23% (seed 1), 75% to 38% (seed 7), and 18% to
+20% (seed 42), and changed write-off losses from 271/626/50 to 103/442/109 (most owed to one
+keeper: 34/38/14 to 16/109/22; seed 7 lent 1,797 across 446 loans).
+
 A widow or widower owes what the dead owed, and a keeper's eldest or spouse collects
 what the dead was due. A debtor who can't pay may see to it that the keeper is dead
 (see Murder).
