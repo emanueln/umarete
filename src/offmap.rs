@@ -83,12 +83,17 @@ const WARES: [&[Luxury]; REALMS] = [&[Luxury::Amber, Luxury::Furs], &[Luxury::In
 const TIN_REALM: usize = 0;
 /// Monthly chance that war breaks out in one, how bad it gets, and what is left of it a month later.
 const FLARES: f64 = 1.0 / (12.0 * 45.0);
+const FLARES_DOOM: f64 = 1.0 / (12.0 * 20.0);
 const FLARE: (f32, f32) = (0.5, 1.0);
 const CALMS: f32 = 0.982;
+const CALMS_DOOM: f32 = 0.99;
 /// What a month without sun adds to it at its darkest, and what a great disaster here does,
-/// which is felt as far away as that.
+/// which is felt as far away as that. In an apocalyptic world droughts shake them too.
 const SUNLESS: f32 = 0.08;
+const SUNLESS_DOOM: f32 = 0.14;
 const SHAKEN: f32 = 0.3;
+const SHAKEN_DOOM: f32 = 0.5;
+const PARCHED_DOOM: f32 = 0.25;
 /// Turmoil from which people here notice that the ships stay away.
 const CUT_OFF: f32 = 0.5;
 
@@ -186,19 +191,19 @@ const NOBODY: u32 = u32::MAX;
 /// Monthly chance in season that a fleet comes, with the realms at peace and at their worst, and how much
 /// likelier it is in an apocalyptic world.
 const FLEETS: (f64, f64) = (1.0 / (12.0 * 150.0), 1.0 / (12.0 * 12.0));
-const DOOM: f64 = 2.5;
+const DOOM: f64 = 5.0;
 /// Ships in one, by whether the world is an apocalyptic one, and fighters in each.
-const SHIPS: [(u32, u32); 2] = [(1, 3), (2, 5)];
+const SHIPS: [(u32, u32); 2] = [(1, 3), (3, 8)];
 const FIGHTERS: usize = 11;
 /// People on the coast for each ship after the first: with fewer there isn't enough to share out.
-const TO_A_SHIP: usize = 70;
+const TO_A_SHIP: [usize; 2] = [70, 35];
 /// Fleets in a wave, the months over which they come, and the years until there can be another.
-const WAVE: (u32, u32) = (2, 4);
+const WAVE: (u32, u32) = (3, 6);
 const WAVE_LASTS: (u32, u32) = (4, 60);
-const WAVES_APART: u32 = 12 * 15;
+const WAVES_APART: u32 = 12 * 8;
 /// How likely those who come are to have nothing to go back to, in quiet times and at the
-/// worst, and women and children for each fighter then.
-const HOMELESS: (f32, f32) = (0.2, 0.8);
+/// worst, by whether the world is an apocalyptic one, and women and children for each fighter then.
+const HOMELESS: [(f32, f32); 2] = [(0.2, 0.8), (0.45, 0.95)];
 const FAMILIES: f32 = 0.7;
 /// How likely the islanders have to think it that they lose before a chief who wants no fight pays,
 /// and how much bolder ambition makes them.
@@ -575,14 +580,17 @@ fn worst(world: &World) -> f32 {
 
 /// War, and disasters that are felt over there as well.
 fn omens(world: &mut World) {
+    let doom = world.cfg.apocalyptic;
     let dim = world.skies.winter.map_or(0.0, |w| w.1);
     let great = |k: Kind| matches!(k, Kind::Volcano | Kind::Tsunami);
     let struck = world.skies.events.iter().any(|e| e.month == world.month && great(e.kind));
-    let shaken = if struck { SHAKEN } else { 0.0 };
+    let parched = world.skies.events.iter().any(|e| e.month == world.month && e.kind == Kind::Drought);
+    let shaken = if struck { if doom { SHAKEN_DOOM } else { SHAKEN } } else { 0.0 } + if doom && parched { PARCHED_DOOM } else { 0.0 };
+    let (flares, calms, sunless) = if doom { (FLARES_DOOM, CALMS_DOOM, SUNLESS_DOOM) } else { (FLARES, CALMS, SUNLESS) };
     for r in 0..REALMS {
-        let flare = if world.offmap_rng.gen_bool(FLARES) { world.offmap_rng.gen_range(FLARE.0..=FLARE.1) } else { 0.0 };
+        let flare = if world.offmap_rng.gen_bool(flares) { world.offmap_rng.gen_range(FLARE.0..=FLARE.1) } else { 0.0 };
         let realm = &mut world.offmap.realms[r];
-        realm.turmoil = ((realm.turmoil * CALMS).max(flare) + SUNLESS * dim + shaken).min(1.0);
+        realm.turmoil = ((realm.turmoil * calms).max(flare) + sunless * dim + shaken).min(1.0);
     }
     let tin = &world.offmap.realms[TIN_REALM];
     let (turmoil, missed, known) = (tin.turmoil, tin.missed, tin.called.is_some());
@@ -602,9 +610,8 @@ fn omens(world: &mut World) {
     }
     // In an apocalyptic world whole peoples are on the move after a great disaster.
     let starts = world.skies.winter.is_some_and(|w| w.0 == world.month);
-    let parched = world.skies.events.iter().any(|e| e.month == world.month && e.kind == Kind::Drought);
     let quiet = world.offmap.wave.is_none_or(|w| world.month >= w + WAVES_APART);
-    if world.cfg.apocalyptic && quiet && (struck || starts || parched) && world.month >= world.offmap.found {
+    if doom && quiet && (struck || starts || parched) && world.month >= world.offmap.found {
         world.offmap.wave = Some(world.month);
         world.stats.offmap.waves += 1;
         for _ in 0..world.offmap_rng.gen_range(WAVE.0..=WAVE.1) {
@@ -1382,11 +1389,13 @@ fn raiders(world: &mut World) {
             parent: None,
             realm: Some(r),
         };
-        let homeless = HOMELESS.0 + (HOMELESS.1 - HOMELESS.0) * turmoil;
+        let apocalyptic = world.cfg.apocalyptic as usize;
+        let (homeless_lo, homeless_hi) = HOMELESS[apocalyptic];
+        let homeless = homeless_lo + (homeless_hi - homeless_lo) * turmoil;
         let stay = world.offmap_rng.gen_bool(homeless as f64);
-        let (least, most) = SHIPS[world.cfg.apocalyptic as usize];
+        let (least, most) = SHIPS[apocalyptic];
         let there: usize = ports(world).iter().map(|p| p.2.len()).sum();
-        let ships = (world.offmap_rng.gen_range(least..=most) as usize).min(1 + there / TO_A_SHIP);
+        let ships = (world.offmap_rng.gen_range(least..=most) as usize).min(1 + there / TO_A_SHIP[apocalyptic]);
         fleet(world, folk, ships, stay);
     }
 }
@@ -2449,6 +2458,101 @@ pub(crate) mod tests {
         };
         let (usual, doom) = (fleets(false), fleets(true));
         assert!(usual.1 == 0 && doom.1 >= 12 && doom.0 > 3 * usual.0.max(1), "{usual:?} {doom:?}");
+    }
+
+    #[test]
+    fn apocalyptic_turmoil_hits_harder_and_lingers_longer() {
+        let mut usual = world(3);
+        let mut doom = world(3);
+        doom.cfg.apocalyptic = true;
+        // Clear any random flare bias by checking a single disaster month from zero turmoil.
+        for r in 0..REALMS {
+            usual.offmap.realms[r].turmoil = 0.0;
+            doom.offmap.realms[r].turmoil = 0.0;
+        }
+        let mut usual_rng = usual.offmap_rng.clone();
+        let mut doom_rng = doom.offmap_rng.clone();
+        let usual_flare = if usual_rng.gen_bool(FLARES) { usual_rng.gen_range(FLARE.0..=FLARE.1) } else { 0.0 };
+        let doom_flare = if doom_rng.gen_bool(FLARES_DOOM) { doom_rng.gen_range(FLARE.0..=FLARE.1) } else { 0.0 };
+        usual.skies.events.push(crate::disasters::Event { month: 0, kind: Kind::Drought, cells: Vec::new(), strength: 1.0 });
+        doom.skies.events.push(crate::disasters::Event { month: 0, kind: Kind::Drought, cells: Vec::new(), strength: 1.0 });
+        usual.skies.winter = Some((0, 0.5));
+        doom.skies.winter = Some((0, 0.5));
+        omens(&mut usual);
+        omens(&mut doom);
+        let expected_usual = (usual_flare + SUNLESS * 0.5).min(1.0);
+        let expected_doom = (doom_flare + SUNLESS_DOOM * 0.5 + PARCHED_DOOM).min(1.0);
+        assert!((usual.offmap.realms[0].turmoil - expected_usual).abs() < 1e-6);
+        assert!((doom.offmap.realms[0].turmoil - expected_doom).abs() < 1e-6);
+        const { assert!(SUNLESS_DOOM * 0.5 + PARCHED_DOOM > SUNLESS * 0.5) };
+        // Normal world turmoil calms faster than apocalyptic turmoil.
+        usual.skies.winter = None;
+        doom.skies.winter = None;
+        usual.offmap.realms[0].turmoil = 0.8;
+        doom.offmap.realms[0].turmoil = 0.8;
+        usual.month = 1;
+        doom.month = 1;
+        let mut usual_rng = usual.offmap_rng.clone();
+        let mut doom_rng = doom.offmap_rng.clone();
+        let usual_flare = if usual_rng.gen_bool(FLARES) { usual_rng.gen_range(FLARE.0..=FLARE.1) } else { 0.0 };
+        let doom_flare = if doom_rng.gen_bool(FLARES_DOOM) { doom_rng.gen_range(FLARE.0..=FLARE.1) } else { 0.0 };
+        omens(&mut usual);
+        omens(&mut doom);
+        if usual_flare == 0.0 && doom_flare == 0.0 {
+            assert!(doom.offmap.realms[0].turmoil > usual.offmap.realms[0].turmoil);
+        }
+        const { assert!(CALMS < CALMS_DOOM) };
+        // Verify RNG draws in normal mode match a direct gen_bool(FLARES) loop.
+        let mut rng_check = world(3).offmap_rng;
+        for _ in 0..2 {
+            for _ in 0..REALMS {
+                if rng_check.gen_bool(FLARES) {
+                    let _ = rng_check.gen_range(FLARE.0..=FLARE.1);
+                }
+            }
+        }
+        assert!(usual.offmap_rng == rng_check);
+    }
+
+    #[test]
+    fn apocalyptic_waves_fleets_and_homeless_share_scale_up() {
+        // Larger, more frequent waves.
+        assert!(WAVE.0 >= 3 && WAVE.1 >= 6 && WAVES_APART <= 12 * 8);
+        const { assert!(DOOM >= 5.0) };
+        assert_eq!(SHIPS[0], (1, 3));
+        assert_eq!(SHIPS[1], (3, 8));
+        assert_eq!(TO_A_SHIP[0], 70);
+        assert!(TO_A_SHIP[1] < TO_A_SHIP[0]);
+        assert_eq!(HOMELESS[0], (0.2, 0.8));
+        assert!(HOMELESS[1].0 > HOMELESS[0].0 && HOMELESS[1].1 > HOMELESS[0].1);
+
+        // Verify apocalyptic waves can fire again after WAVES_APART months with 3..=6 fleets.
+        let mut w = world(11);
+        w.cfg.apocalyptic = true;
+        w.offmap.found = 0;
+        w.skies.events.push(crate::disasters::Event { month: 0, kind: Kind::Volcano, cells: Vec::new(), strength: 1.0 });
+        omens(&mut w);
+        assert_eq!(w.stats.offmap.waves, 1);
+        let first_count = w.offmap.coming.len() as u32;
+        assert!((WAVE.0..=WAVE.1).contains(&first_count), "{first_count}");
+        // Second eruption before WAVES_APART does not trigger a new wave.
+        w.month = WAVES_APART - 1;
+        w.skies.events.push(crate::disasters::Event { month: w.month, kind: Kind::Volcano, cells: Vec::new(), strength: 1.0 });
+        omens(&mut w);
+        assert_eq!(w.stats.offmap.waves, 1);
+        // At WAVES_APART it does.
+        w.month = WAVES_APART;
+        w.skies.events.push(crate::disasters::Event { month: w.month, kind: Kind::Volcano, cells: Vec::new(), strength: 1.0 });
+        omens(&mut w);
+        assert_eq!(w.stats.offmap.waves, 2);
+
+        // Normal world ignores eruptions for waves completely.
+        let mut norm = world(11);
+        norm.offmap.found = 0;
+        norm.skies.events.push(crate::disasters::Event { month: 0, kind: Kind::Volcano, cells: Vec::new(), strength: 1.0 });
+        omens(&mut norm);
+        assert_eq!(norm.stats.offmap.waves, 0);
+        assert!(norm.offmap.coming.is_empty());
     }
 
     #[test]
