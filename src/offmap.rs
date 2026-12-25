@@ -15,7 +15,7 @@
 //! from others who is rich and who is weak. A chief can fight them, pay them to go away, or give them a beach
 //! to live on and have them fight for the island. Those who win and have nowhere to go back to
 //! stay, with their own tongue, faith and ways. In an apocalyptic world a great disaster sets whole
-//! peoples moving, and they come in waves.
+//! peoples moving, and they come in waves; even in a usual world a rare wave may come.
 //!
 //! **Corsairs** live off all this traffic: they lie in wait for merchantmen on the open sea, and for whatever sails
 //! along the island's own coasts. The more there is to take and the less order there is over there, the more of them.
@@ -197,12 +197,18 @@ const SHIPS: [(u32, u32); 2] = [(1, 3), (3, 8)];
 const FIGHTERS: usize = 11;
 /// People on the coast for each ship after the first: with fewer there isn't enough to share out.
 const TO_A_SHIP: [usize; 2] = [70, 35];
-/// Fleets in a wave, the months over which they come, the years until there can be another, and
-/// the turmoil abroad that sets one off even without a disaster here (apocalyptic only).
+/// Fleets in a wave, the months over which they come, the years until there can be another,
+/// the turmoil abroad that sets one off even without a disaster here (apocalyptic only), and
+/// for usual worlds: the monthly chance of a rare wave (MTTH 800 years), the turmoil it sparks,
+/// and the ships and coastal cap of fleets arriving in it.
 const WAVE: (u32, u32) = (3, 6);
 const WAVE_LASTS: (u32, u32) = (4, 60);
 const WAVES_APART: u32 = 12 * 8;
 const TURMOIL_WAVE: f32 = 0.85;
+const RARE_WAVE: f64 = 1.0 / (12.0 * 800.0);
+const WAVE_TURMOIL: f32 = 0.75;
+const WAVE_SHIPS: (u32, u32) = (2, 5);
+const WAVE_TO_A_SHIP: usize = 45;
 /// How likely those who come are to have nothing to go back to, in quiet times and at the
 /// worst, by whether the world is an apocalyptic one, and women and children for each fighter then.
 const HOMELESS: [(f32, f32); 2] = [(0.2, 0.8), (0.45, 0.95)];
@@ -315,6 +321,8 @@ pub struct Realm {
     pub(crate) ports: BTreeMap<usize, f32>,
     /// When a ship from there last called.
     pub called: Option<u32>,
+    /// Share of working copies of the lactase gene among its people.
+    pub(crate) lactase: f64,
     /// Whether people here know that it is cut off.
     missed: bool,
 }
@@ -336,6 +344,7 @@ pub struct Voyagers {
     /// All their gods with the share of each, where people have many (see `pantheon`).
     gods: Vec<(u32, f32)>,
     ancestry: [f32; MAX_FOUNDING_TRIBES],
+    lactase: f64,
     genomes: Vec<Genome>,
     knows: Knowledge,
 }
@@ -441,6 +450,9 @@ pub struct Year {
     gone: u32,
     back: u32,
     turmoil: f32,
+    waves: u32,
+    line: f32,
+    ancestry: f32,
 }
 
 pub fn on(world: &World) -> bool {
@@ -502,7 +514,8 @@ fn dawn(world: &mut World) {
             levant::lean(&mut customs, family);
         }
         let cult = levant.then(|| levant::cult_over_there(world, family));
-        world.offmap.realms.push(Realm { name, language, customs, cult, faith: None, turmoil: 0.0, drawn: 0.0, ports: BTreeMap::new(), called: None, missed: false });
+        let lactase = world.lactase_rng.gen_range(0.0..crate::genes::FOUNDING_LACTASE);
+        world.offmap.realms.push(Realm { name, language, customs, cult, faith: None, turmoil: 0.0, drawn: 0.0, ports: BTreeMap::new(), called: None, lactase, missed: false });
     }
     let years = world.offmap_rng.gen_range(FOUND.0..=FOUND.1);
     world.offmap.found = world.month + 12 * years;
@@ -612,18 +625,36 @@ fn omens(world: &mut World) {
     } else if missed && turmoil < CUT_OFF / 2.0 {
         world.offmap.realms[TIN_REALM].missed = false;
     }
-    // In an apocalyptic world whole peoples are on the move after a great disaster, or when war abroad peaks.
+    // Whole peoples take to the sea after a great disaster or peak turmoil in an apocalyptic world,
+    // and rarely (MTTH 800 years) even in a usual one when upheaval strikes beyond the sea.
     let starts = world.skies.winter.is_some_and(|w| w.0 == world.month);
     let peaking = doom && worst(world) >= TURMOIL_WAVE;
     let quiet = world.offmap.wave.is_none_or(|w| world.month >= w + WAVES_APART);
-    if doom && quiet && (struck || starts || parched || peaking) && world.month >= world.offmap.found {
+    let past_found = world.month >= world.offmap.found;
+    let doom_wave = doom && quiet && past_found && (struck || starts || parched || peaking);
+    let rare_wave = !doom && quiet && past_found && world.offmap_rng.gen_bool(RARE_WAVE);
+    if doom_wave || rare_wave {
         world.offmap.wave = Some(world.month);
         world.stats.offmap.waves += 1;
+        if rare_wave {
+            for r in &mut world.offmap.realms {
+                r.turmoil = r.turmoil.max(WAVE_TURMOIL);
+            }
+        }
         for _ in 0..world.offmap_rng.gen_range(WAVE.0..=WAVE.1) {
             let at = world.month + world.offmap_rng.gen_range(WAVE_LASTS.0..=WAVE_LASTS.1);
             world.offmap.coming.push(at);
         }
         world.offmap.coming.sort_unstable();
+        let tribe = world.landed().next().map(|t| t.id);
+        if let Some(tribe) = tribe {
+            world.chronicle(
+                ChronicleKind::War,
+                3,
+                tribe,
+                "Word reached the coast of peoples driven from their lands beyond the sea, taking to their ships with their families".into(),
+            );
+        }
     }
 }
 
@@ -1204,6 +1235,7 @@ struct Folk {
     /// The cult they bring with them, where nobody on the island had it first (see `levant`).
     cult: Option<&'static Cult>,
     ancestry: [f32; MAX_FOUNDING_TRIBES],
+    lactase: f64,
     genomes: Vec<Genome>,
     knows: Knowledge,
     /// The people their forebears left, by tribe id, or the realm they come from.
@@ -1263,6 +1295,8 @@ fn come_ashore(world: &mut World, folk: &Folk, fighters: usize, others: usize, c
             world.sim_mut(f).children.push(sim);
         } else {
             let sex = if i < fighters { Sex::Male } else { Sex::Female };
+            let alleles = std::array::from_fn(|_| world.lactase_rng.gen_bool(folk.lactase));
+            world.sim_mut(sim).lactase = alleles;
             if world.sim(sim).sex != sex {
                 let name = folk.language.person_name(sex == Sex::Female, &mut world.offmap_rng);
                 let random_ambition = world.cfg.random_ambition;
@@ -1402,12 +1436,13 @@ fn raiders(world: &mut World) {
     let chance = (FLEETS.0 + (FLEETS.1 - FLEETS.0) * (turmoil * turmoil) as f64) * doom;
     let one = world.offmap_rng.gen_bool(chance.min(1.0)) as usize;
     world.offmap.coming.drain(..due);
-    for _ in 0..due + one {
+    for i in 0..due + one {
+        let from_wave = i < due;
         // Those in the worst trouble are the likeliest to come.
         let weights: Vec<f32> = world.offmap.realms.iter().map(|r| 0.1 + r.turmoil).collect();
         let Some(r) = drawn(world, &weights) else { return };
         let realm = &world.offmap.realms[r];
-        let (turmoil, mut customs, cult) = (realm.turmoil, realm.customs, realm.cult);
+        let (turmoil, mut customs, cult, lactase) = (realm.turmoil, realm.customs, realm.cult, realm.lactase);
         // It isn't the gentlest who go raiding.
         customs[culture::FEROCITY] = 0.5 + 0.5 * customs[culture::FEROCITY];
         let folk = Folk {
@@ -1418,18 +1453,19 @@ fn raiders(world: &mut World) {
             gods: Vec::new(),
             cult,
             ancestry: [0.0; MAX_FOUNDING_TRIBES],
+            lactase,
             genomes: Vec::new(),
             knows: 0,
             parent: None,
             realm: Some(r),
         };
-        let apocalyptic = world.cfg.apocalyptic as usize;
-        let (homeless_lo, homeless_hi) = HOMELESS[apocalyptic];
+        let (homeless_lo, homeless_hi) = HOMELESS[(world.cfg.apocalyptic || from_wave) as usize];
         let homeless = homeless_lo + (homeless_hi - homeless_lo) * turmoil;
         let stay = world.offmap_rng.gen_bool(homeless as f64);
-        let (least, most) = SHIPS[apocalyptic];
+        let (least, most) = if world.cfg.apocalyptic { SHIPS[1] } else if from_wave { WAVE_SHIPS } else { SHIPS[0] };
+        let per_ship = if world.cfg.apocalyptic { TO_A_SHIP[1] } else if from_wave { WAVE_TO_A_SHIP } else { TO_A_SHIP[0] };
         let there: usize = ports(world).iter().map(|p| p.2.len()).sum();
-        let ships = (world.offmap_rng.gen_range(least..=most) as usize).min(1 + there / TO_A_SHIP[apocalyptic]);
+        let ships = (world.offmap_rng.gen_range(least..=most) as usize).min(1 + there / per_ship);
         fleet(world, folk, ships, stay);
     }
 }
@@ -1857,10 +1893,11 @@ fn set_sail(world: &mut World, t: usize, cell: usize, who: &[SimId], fed_up: &[(
             *sum += x / group.len() as f32;
         }
     }
+    let lactase = group.iter().flat_map(|&m| world.sim(m).lactase).filter(|&b| b).count() as f64 / (2 * group.len()).max(1) as f64;
     let wants: Vec<Customs> = group.iter().map(|&m| world.sim(m)).filter(|s| s.is_adult()).map(|s| culture::preference(s, None)).collect();
     let customs = std::array::from_fn(|k| wants.iter().map(|w| w[k]).sum::<f32>() / wants.len().max(1) as f32);
     let lost = world.offmap_rng.gen_bool(LOST[sail.is_some() as usize]);
-    let gone = Voyagers { from, month: world.month, heads: group.len() as u32, why, lost, returned: None, language: world.tribes[t].language.clone(), customs, faith: world.sim(head).faith, gods: pantheon::gods_among(world, &group), ancestry, genomes, knows };
+    let gone = Voyagers { from, month: world.month, heads: group.len() as u32, why, lost, returned: None, language: world.tribes[t].language.clone(), customs, faith: world.sim(head).faith, gods: pantheon::gods_among(world, &group), ancestry, lactase, genomes, knows };
     if let Some(s) = sail {
         world.ships.remove(s);
     }
@@ -1925,6 +1962,7 @@ fn come_back(world: &mut World, v: &Voyagers) {
         gods,
         cult: None,
         ancestry: v.ancestry,
+        lactase: v.lactase,
         genomes: v.genomes.clone(),
         knows: v.knows,
         parent: world.root_of(v.from).map(|_| v.from),
@@ -2012,15 +2050,16 @@ fn home_again(world: &mut World, folk: Folk, party: usize, port: Option<(usize, 
 pub(crate) fn year(world: &World) -> Year {
     let t = &world.stats.offmap;
     let turmoil = world.offmap.realms.iter().map(|r| r.turmoil).sum::<f32>() / world.offmap.realms.len().max(1) as f32;
-    Year { calls: t.calls, tin: (t.tin + t.fetched) as f32, voyages: t.voyages, fleets: t.fleets, prizes: t.prizes + t.waylaid + t.robbed, settlers: t.settlers, gone: t.gone.iter().sum(), back: t.back.iter().sum(), turmoil }
+    let (line, ancestry) = world.overseas_share();
+    Year { calls: t.calls, tin: (t.tin + t.fetched) as f32, voyages: t.voyages, fleets: t.fleets, prizes: t.prizes + t.waylaid + t.robbed, settlers: t.settlers, gone: t.gone.iter().sum(), back: t.back.iter().sum(), turmoil, waves: t.waves, line, ancestry }
 }
 
 /// The CSV's columns, and a row of them.
-pub(crate) const CSV_HEAD: &str = ",foreign_ships,overseas_tin,overseas_voyages,sea_raiders,corsair_prizes,sea_settlers,sailed_away,came_back,turmoil_abroad";
+pub(crate) const CSV_HEAD: &str = ",foreign_ships,overseas_tin,overseas_voyages,sea_raiders,corsair_prizes,sea_settlers,sailed_away,came_back,turmoil_abroad,sea_waves,overseas_line,overseas_ancestry";
 
 impl Year {
     pub(crate) fn csv(&self) -> String {
-        format!(",{},{:.1},{},{},{},{},{},{},{:.2}", self.calls, self.tin, self.voyages, self.fleets, self.prizes, self.settlers, self.gone, self.back, self.turmoil)
+        format!(",{},{:.1},{},{},{},{},{},{},{:.2},{},{:.3},{:.3}", self.calls, self.tin, self.voyages, self.fleets, self.prizes, self.settlers, self.gone, self.back, self.turmoil, self.waves, self.line, self.ancestry)
     }
 }
 
@@ -2138,7 +2177,8 @@ pub(crate) mod tests {
     /// Children of some who left the first tribe a hundred years ago come back with the gods they had, for good or to rob it.
     pub(crate) fn children_return(w: &mut World, god: u32) {
         let (from, language, customs, genome) = (w.tribes[0].id, w.tribes[0].language.clone(), w.tribes[0].customs, w.sims[0].genome.clone());
-        let v = Voyagers { from, month: 0, heads: 20, why: Why::Exile, lost: false, returned: None, language, customs, faith: god, gods: vec![(god, 1.0)], ancestry: [0.0; MAX_FOUNDING_TRIBES], genomes: vec![genome], knows: 0 };
+        let lactase = w.sims[0].lactase.iter().filter(|&&b| b).count() as f64 / 2.0;
+        let v = Voyagers { from, month: 0, heads: 20, why: Why::Exile, lost: false, returned: None, language, customs, faith: god, gods: vec![(god, 1.0)], ancestry: [0.0; MAX_FOUNDING_TRIBES], lactase, genomes: vec![genome], knows: 0 };
         w.month = 12 * 100;
         come_back(w, &v);
     }
@@ -2154,7 +2194,8 @@ pub(crate) mod tests {
 
     fn sea_peoples(w: &mut World) -> Folk {
         let language = w.offmap.realms[0].language.clone();
-        Folk { called: "strangers".into(), language, customs: [0.8; culture::COUNT], faith: None, gods: Vec::new(), cult: None, ancestry: [0.0; MAX_FOUNDING_TRIBES], genomes: Vec::new(), knows: 0, parent: None, realm: None }
+        let lactase = w.offmap.realms[0].lactase;
+        Folk { called: "strangers".into(), language, customs: [0.8; culture::COUNT], faith: None, gods: Vec::new(), cult: None, ancestry: [0.0; MAX_FOUNDING_TRIBES], lactase, genomes: Vec::new(), knows: 0, parent: None, realm: None }
     }
 
     /// Everyone is where they should be: in one tribe if they live, and tribes hold what the land says they do.
@@ -2879,7 +2920,7 @@ pub(crate) mod tests {
             n
         };
         let (usual, doom) = (fleets(false), fleets(true));
-        assert!(usual.1 == 0 && doom.1 >= 12 && doom.0 > 3 * usual.0.max(1), "{usual:?} {doom:?}");
+        assert!(usual.1 <= 2 && doom.1 >= 12 && doom.1 > usual.1 && doom.0 > 3 * usual.0.max(1), "{usual:?} {doom:?}");
     }
 
     #[test]
@@ -2939,13 +2980,14 @@ pub(crate) mod tests {
         assert!((calm_usual.offmap.realms[0].turmoil - 0.8 * CALMS).abs() < 1e-6);
         assert!((calm_doom.offmap.realms[0].turmoil - 0.8 * CALMS_DOOM).abs() < 1e-6);
         assert!(calm_doom.offmap.realms[0].turmoil > calm_usual.offmap.realms[0].turmoil);
-        // Verify RNG draws in normal mode match a direct gen_bool(FLARES) loop.
+        // Verify RNG draws in normal mode match the FLARES loop plus one RARE_WAVE roll once past `found`.
         let mut rng_check = world(3).offmap_rng;
         for _ in 0..REALMS {
             if rng_check.gen_bool(FLARES) {
                 let _ = rng_check.gen_range(FLARE.0..=FLARE.1);
             }
         }
+        let _ = rng_check.gen_bool(RARE_WAVE);
         assert!(usual.offmap_rng == rng_check);
     }
 
@@ -2985,15 +3027,19 @@ pub(crate) mod tests {
         omens(&mut peaked);
         assert_eq!(peaked.stats.offmap.waves, 1, "at peak turmoil after found");
 
-        // Normal world ignores eruptions, droughts, and peak turmoil for waves completely.
+        // Normal world ignores eruptions, droughts, and peak turmoil for deterministic waves.
         let mut norm = world(11);
+        let mut norm_calm = world(11);
         norm.offmap.found = 0;
+        norm_calm.offmap.found = 0;
         norm.offmap.realms[0].turmoil = 0.99;
+        norm_calm.offmap.realms[0].turmoil = 0.0;
         norm.skies.droughts.push(drought(0));
         norm.skies.events.push(crate::disasters::Event { month: 0, kind: Kind::Volcano, cells: Vec::new(), strength: 1.0 });
         omens(&mut norm);
-        assert_eq!(norm.stats.offmap.waves, 0);
-        assert!(norm.offmap.coming.is_empty());
+        omens(&mut norm_calm);
+        assert_eq!(norm.stats.offmap.waves, norm_calm.stats.offmap.waves);
+        assert_eq!(norm.offmap.coming, norm_calm.offmap.coming);
 
         // Apocalyptic raiders arrive with larger fleets (above the old 5-ship cap) and more settlers.
         let sample = |apocalyptic: bool| {
@@ -3029,7 +3075,7 @@ pub(crate) mod tests {
             (fleets, max_raiders, settlers)
         };
         let (norm_s, doom_s) = (sample(false), sample(true));
-        // Normal max is 3 ships * 11 * 1.7 ≈ 56 (single fleet); apocalyptic reaches up to 8 ships * 11 * 1.7 ≈ 149.
+        // Wave fleets in normal worlds reach up to 5 ships * 11 * 1.7 ≈ 93; apocalyptic reaches up to 8 ships * 11 * 1.7 ≈ 149.
         assert!(doom_s.0 >= 40 && norm_s.0 >= 40, "{norm_s:?} {doom_s:?}");
         assert!(doom_s.1 > norm_s.1 && doom_s.1 > 5 * FIGHTERS as u32, "{norm_s:?} {doom_s:?}");
     }
@@ -3115,5 +3161,114 @@ pub(crate) mod tests {
             }
         }
         assert!(differed_from_genome > 0);
+    }
+
+    #[test]
+    fn overseas_arrivals_carry_lactase_and_returning_exiles_keep_theirs() {
+        let mut w = world(7);
+        w.offmap.realms[0].lactase = 1.0;
+        let open = (0..w.land.len()).find(|&c| lands(&w, c) && w.land.owner[c] == NO_OWNER).unwrap_or(0);
+        let folk = sea_peoples(&mut w);
+        let before = w.sims.len();
+        come_ashore(&mut w, &folk, 4, 8, open);
+        let arrived = &w.sims[before..];
+        assert!(arrived.iter().any(|s| s.mother.is_some()), "families include children");
+        assert!(arrived.iter().all(|s| s.lactase == [true, true]), "adults and children inherit realm lactase");
+
+        // Returning exiles preserve the lactase frequency of the party that sailed away.
+        let mut ex = world(9);
+        for &m in &ex.tribes[0].members.clone() {
+            ex.sim_mut(m).lactase = [true, true];
+            ex.sim_mut(m).starvation = 0.9;
+            ex.sim_mut(m).goods[tech::Artifact::Nets as usize] = 1;
+        }
+        let from = ex.tribes[0].id;
+        let g = ex.sim(ex.tribes[0].members[0]).genome.clone();
+        for _ in 0..12 {
+            let id = ex.add_sim(g.clone(), None, None, 300);
+            let s = ex.sim_mut(id);
+            (s.camp, s.tribe, s.lactase, s.starvation) = (HERE, from, [true, true], 0.9);
+            s.goods[tech::Artifact::Nets as usize] = 1;
+            ex.tribes[0].members.push(id);
+        }
+        let all: Vec<SimId> = ex.tribes[0].members.clone();
+        let fed_up: Vec<_> = all[1..].iter().map(|&m| (1.0, Why::Famine, m)).collect();
+        set_sail(&mut ex, 0, HERE, &all, &fed_up);
+        let v = ex.offmap.away.first().expect("party left").clone();
+        assert!((v.lactase - 1.0).abs() < 1e-12);
+        let before = ex.sims.len();
+        let folk = Folk { lactase: v.lactase, ..sea_peoples(&mut ex) };
+        home_again(&mut ex, folk, 12, None, &v);
+        assert!(ex.sims[before..].iter().all(|s| s.lactase == [true, true]));
+    }
+
+    #[test]
+    fn rare_sea_peoples_waves_occur_at_roughly_800_year_mtth_in_normal_worlds() {
+        let mut total = 0u32;
+        let mut zero_seeds = 0u32;
+        let mut checked_effect = false;
+        for seed in 0..16 {
+            let mut w = world(seed);
+            w.offmap.found = 0;
+            let before = w.stats.offmap.waves;
+            for m in 0..12 * 1000 {
+                w.month = m;
+                let prev = w.stats.offmap.waves;
+                omens(&mut w);
+                if w.stats.offmap.waves > prev && !checked_effect {
+                    assert!(w.offmap.realms.iter().all(|r| r.turmoil >= WAVE_TURMOIL));
+                    assert!((WAVE.0..=WAVE.1).contains(&(w.offmap.coming.len() as u32)));
+                    assert!(w.chronicle.iter().any(|e| e.text.contains("taking to their ships with their families")));
+                    checked_effect = true;
+                }
+            }
+            let waves = w.stats.offmap.waves - before;
+            if waves == 0 {
+                zero_seeds += 1;
+            }
+            total += waves;
+        }
+        assert!(checked_effect, "at least one rare wave fired");
+        assert!(zero_seeds > 0, "not every 1000-year game should see a rare wave");
+        assert!((8..=36).contains(&total), "expected ~20 waves across 16,000 years, got {total}");
+
+        // Wave fleets outside apocalyptic mode use WAVE_SHIPS and the elevated homeless share.
+        let mut wave_max = 0u32;
+        let mut wave_settled = 0u32;
+        let mut wave_fleets = 0u32;
+        let mut quiet_max = 0u32;
+        for seed in 0..40 {
+            for is_wave in [false, true] {
+                let mut w = world(seed);
+                let base_id = w.tribes[0].members[1];
+                let g = w.sim(base_id).genome.clone();
+                let tid = w.tribes[0].id;
+                for _ in 0..250 {
+                    let id = w.add_sim(g.clone(), None, None, 300);
+                    (w.sim_mut(id).camp, w.sim_mut(id).tribe) = (HERE, tid);
+                    w.tribes[0].members.push(id);
+                }
+                for realm in &mut w.offmap.realms {
+                    realm.turmoil = 0.0;
+                }
+                w.month = (0..12).find(|&m| (0..w.land.len()).find(|&c| lands(&w, c)).is_some_and(|c| w.land.season(c, m) >= 1.0)).expect("sailing month");
+                if is_wave {
+                    w.offmap.coming.push(w.month);
+                }
+                raiders(&mut w);
+                if is_wave {
+                    wave_fleets += w.stats.offmap.fleets;
+                    wave_settled += w.stats.offmap.settled;
+                    wave_max = wave_max.max(w.stats.offmap.raiders);
+                } else {
+                    quiet_max = quiet_max.max(w.stats.offmap.raiders);
+                }
+            }
+        }
+        assert!(wave_fleets >= 40 && wave_max > 3 * FIGHTERS as u32 && wave_max >= quiet_max, "{wave_fleets} {wave_max} {quiet_max}");
+        assert!(wave_settled >= 10, "displaced wave fleets often settle: {wave_settled}/{wave_fleets}");
+
+        let w = world(1);
+        assert_eq!(CSV_HEAD.split(',').count(), year(&w).csv().split(',').count());
     }
 }

@@ -2711,6 +2711,27 @@ impl World {
         shares.into_iter().map(|(line, blood)| (line / n.max(1.0), blood / n.max(1.0))).collect()
     }
 
+    /// Share of the living in tribes descended from peoples who came over the
+    /// sea, and share of everyone's ancestry that came from beyond the sea.
+    /// Outcast bands have no tribe root and are not counted as overseas lines.
+    pub fn overseas_share(&self) -> (f32, f32) {
+        let (mut line, mut blood, mut n) = (0.0f32, 0.0f32, 0.0f32);
+        for tribe in &self.tribes {
+            let foreign = self.root_of(tribe.id).is_some_and(|r| r >= self.founders.len());
+            for sim in self.tribe_population(tribe) {
+                n += 1.0;
+                if foreign {
+                    line += 1.0;
+                }
+                let foreign_blood = 1.0 - sim.ancestry.iter().sum::<f32>();
+                if foreign_blood > 1e-5 {
+                    blood += foreign_blood;
+                }
+            }
+        }
+        (line / n.max(1.0), blood / n.max(1.0))
+    }
+
     /// The tribe with an id, wherever it is right now.
     fn tribe_by_id(&self, id: u32) -> Option<&Tribe> {
         std::iter::once(&*self.tribe).chain(&self.tribes).find(|t| t.id == id)
@@ -4136,6 +4157,44 @@ mod tests {
         let local = w.tribes[0].members[0];
         let child = w.add_sim(g, Some(local), Some(mover), 0);
         assert_eq!(w.sims[child as usize].ancestry, [0.5, 0.5, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn overseas_share_counts_foreign_lines_and_ancestry_without_counting_outcasts() {
+        let mut w = world(2, 8);
+        assert_eq!(w.overseas_share(), (0.0, 0.0));
+        // An outcast band has no tribe root and must not count as an overseas line.
+        let mut outcasts = Tribe::new(w.next_tribe_id, w.cfg.election);
+        w.next_tribe_id += 1;
+        outcasts.outcast = Some(crate::outcasts::Outcast { from: w.tribes[0].id, judge: None });
+        let outcast = w.tribes[0].members.pop().expect("member");
+        w.sim_mut(outcast).tribe = outcasts.id;
+        outcasts.members.push(outcast);
+        w.tribes.push(outcasts);
+        assert_eq!(w.overseas_share(), (0.0, 0.0));
+
+        // A settled foreign people starts with a root beyond the initial founders and zero founder ancestry.
+        let mut strangers = Tribe::new(w.next_tribe_id, w.cfg.election);
+        w.next_tribe_id += 1;
+        let g = w.sims[0].genome.clone();
+        let newcomer = w.add_sim(g.clone(), None, None, ages::ADULT);
+        w.sim_mut(newcomer).tribe = strangers.id;
+        w.sim_mut(newcomer).ancestry = [0.0; MAX_FOUNDING_TRIBES];
+        strangers.members.push(newcomer);
+        w.tribes.push(strangers);
+        let at = w.tribes.len() - 1;
+        w.arrive(at, None);
+
+        // One mixed-ancestry child in the foreign tribe carries half founder, half overseas ancestry.
+        let local = w.tribes[0].members[0];
+        let mixed = w.add_sim(g, Some(local), Some(newcomer), ages::BIRTH);
+        w.sim_mut(mixed).tribe = w.tribes[at].id;
+        w.tribes[at].members.push(mixed);
+
+        let total = 42.0f32;
+        let (line, blood) = w.overseas_share();
+        assert!((line - 2.0 / total).abs() < 1e-6, "line={line}");
+        assert!((blood - 1.5 / total).abs() < 1e-6, "blood={blood}");
     }
 
     #[test]

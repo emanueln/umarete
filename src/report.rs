@@ -3855,13 +3855,18 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
 
 /// The founding tribes: what they started as, and what is left of them.
 fn print_founders(world: &World) {
-    if world.founders.len() < 2 {
+    // Check overseas share before returning early so single-founder worlds still show newcomers.
+    let overseas = world.overseas_share();
+    let has_overseas = overseas.0 > 0.0 || overseas.1 > 0.0;
+    if world.founders.len() < 2 && !has_overseas {
         return;
     }
     println!("--------FOUNDING TRIBES------");
-    match world.first_contact {
-        Some(y) => println!("Two founding lines first shared a border in year {y}."),
-        None => println!("The founding lines never met."),
+    if world.founders.len() >= 2 {
+        match world.first_contact {
+            Some(y) => println!("Two founding lines first shared a border in year {y}."),
+            None => println!("The founding lines never met."),
+        }
     }
     println!("Living in its line of tribes, share of everyone's ancestry, and the customs it started with:");
     // Eteocypriot is longer than any other family's name.
@@ -3869,6 +3874,9 @@ fn print_founders(world: &World) {
     for (f, (line, blood)) in world.founders.iter().zip(world.founder_shares()) {
         let customs: Vec<String> = culture::NAMES[..customs_held(world.cfg.hierarchy)].iter().zip(f.customs).map(|(n, v)| format!("{n} {v:.2}")).collect();
         println!("{:<13} {:<wide$} line {:>3.0}%  ancestry {:>3.0}%  {}", f.name, f.family, 100.0 * line, 100.0 * blood, customs.join("  "));
+    }
+    if has_overseas {
+        println!("{:<13} {:<wide$} line {:>3.0}%  ancestry {:>3.0}%", "From the sea", "", 100.0 * overseas.0, 100.0 * overseas.1);
     }
     let genes: Vec<Gene> = Gene::ALL.into_iter().filter(|&g| world.counts(g)).collect();
     if genes.is_empty() {

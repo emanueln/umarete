@@ -2066,9 +2066,12 @@ forebears: every sim carries the average of their parents' ancestry. The two com
 apart when people change tribes as refugees, spouses, captives or the conquered.
 A line can die out while its people live on inside others.
 
-The report shows both for each founding tribe. A batch of runs also shows, for
-each custom and trait, whether tribes that started higher than their rivals in the
-same world ended up with a larger share.
+The report shows both for each founding tribe, and adds a `From the sea` row
+whenever peoples or priests from beyond the sea leave a line (tribes whose root
+lies beyond the initial founders, excluding outcast bands) or descendants
+(`1 - sum(ancestry)`). A batch of runs also shows, for each custom and trait,
+whether tribes that started higher than their rivals in the same world ended up
+with a larger share.
 
 ## Lineage
 
@@ -5131,7 +5134,11 @@ loads that go along the coast, fewer in convoy. They keep the cargo and carry ca
 **Raiders.** Realms in turmoil send fleets of 1 to 3 ships with 11 fighters each: one in 150 years from a quiet realm, one in 12 from one in ruins.
 They look for riches within reach and little to guard them. A chief fights, pays them to go (up to 30% of the camp's stores, capped at 2.5 months of food's worth per fighter, with coin at its local worth and silver or copper by weight handed over first and bulky food capped at 22 months per ship — so 2 ships and 22 raiders at a wealthy camp that once paid 825 months of food now take at most 55 months' worth, and at most 44 months in food; luxuries in `world.treasures.chests` are out of scope; word of it gets around), or gives them
 a beach and has them fight for the island. A fleet with nowhere to go back to brings families, and settles if it wins, with its tongue, faith and ways, and seed corn.
-With `--apocalyptic` foreign realms flare into war more often (once in 20 years instead of 45), calm more slowly (0.99 a month instead of 0.982), and take sharper turmoil spikes from dim months (0.14 instead of 0.08), eruptions and tsunamis (0.5 instead of 0.3) and new droughts in `skies.droughts` (0.25). Fleets roll 3 to 8 ships (instead of 2 to 5) before the coastal cap, come 5 times as often (instead of 2.5), carry a 0.45 to 0.95 share of homeless settlers (instead of 0.2 to 0.8), and soften the coastal cap to one ship for every 35 people on the coast (and one more) instead of 70. After an eruption, a great wave, sunless years, a new drought, or when turmoil abroad peaks at 0.85 or more, 3 to 6 of them come within five years: a **wave**, at least 8 years apart (instead of 15). Normal worlds remain byte-identical with zero extra draws. Note that while the cap still stops a single fleet from ending the world at a stroke, sustained apocalyptic waves can largely displace native peoples.
+With `--apocalyptic` foreign realms flare into war more often (once in 20 years instead of 45), calm more slowly (0.99 a month instead of 0.982), and take sharper turmoil spikes from dim months (0.14 instead of 0.08), eruptions and tsunamis (0.5 instead of 0.3) and new droughts in `skies.droughts` (0.25). Fleets roll 3 to 8 ships (instead of 2 to 5) before the coastal cap, come 5 times as often (instead of 2.5), carry a 0.45 to 0.95 share of homeless settlers (instead of 0.2 to 0.8), and soften the coastal cap to one ship for every 35 people on the coast (and one more) instead of 70. After an eruption, a great wave, sunless years, a new drought, or when turmoil abroad peaks at 0.85 or more, 3 to 6 of them come within five years: a **wave**, at least 8 years apart (instead of 15). Even in a usual world a rare Sea Peoples **wave** may strike (MTTH 800 years, once the island is known and at least 8 years after any prior wave): it raises turmoil abroad to at least 0.75, schedules 3 to 6 fleets of 2 to 5 ships (one per 45 coastal people, plus one, with the 0.45 to 0.95 homeless-settler share) over 4 to 60 months, and chronicles word of the migration reaching the coast. Apocalyptic worlds remain unaffected by that roll. Note that while the cap still stops a single fleet from ending the world at a stroke, sustained apocalyptic waves can largely displace native peoples.
+
+Each foreign realm also draws a working lactase allele frequency in `0..FOUNDING_LACTASE` on `World::lactase_rng` at dawn; overseas raiders (`offmap::come_ashore`) and foreign priests (`missions::come_ashore`) draw their alleles from that frequency on `lactase_rng`, while their children born ashore inherit them through `World::add_sim`. Returning exiles (`Voyagers`) carry forward the lactase frequency of the party that sailed away.
+
+On two small 400-year usual worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`), neither rolled a rare wave (`sea_waves = 0`), as expected at an 800-year MTTH. Seed 1 (pop 3,972, 2 settled peoples of 36, 15 foreign priests) ended with `overseas_line = 0.000`, `overseas_ancestry = 0.029` (`From the sea` printed `line 0%  ancestry 3%`, alongside 57% and 40% for the founders); seed 2 (pop 1,078, 0 settled raiders, 10 foreign priests) ended with `overseas_line = 0.000`, `overseas_ancestry = 0.001` (printed `line 0%  ancestry 0%`).
 
 Measured on two small `--apocalyptic` worlds (250 years, `--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`, clean `c082d9f` vs updated):
 
@@ -5162,9 +5169,9 @@ and 453 against 260, 156 and 492, but the first came in years 179, 222 and 115 i
 three worlds iron came before bronze. Tin was cut off for 107 to 234 months. These three worlds also ended smaller, with 755, 1,926 and 1,286 people against
 1,581, 2,065 and 3,007; the runs part early, and three seeds don't tell why.
 
-The report has a line `Beyond the sea:`, the CSV nine columns (`foreign_ships`, `overseas_tin`, `overseas_voyages`, `sea_raiders`, `corsair_prizes`, `sea_settlers`,
-`sailed_away`, `came_back`, `turmoil_abroad`), and the live view a panel with the realms and foreign ships off the coast. `--no-offmap` turns it off and
-puts the tin back, leaving fingerprints, reports and CSV as they were. It needs terrain and camps. Rolls are on `World::offmap_rng`.
+The report has a line `Beyond the sea:`, the CSV twelve columns (`foreign_ships`, `overseas_tin`, `overseas_voyages`, `sea_raiders`, `corsair_prizes`, `sea_settlers`,
+`sailed_away`, `came_back`, `turmoil_abroad`, `sea_waves`, `overseas_line`, `overseas_ancestry`), and the live view a panel with the realms and foreign ships off the coast. `--no-offmap` turns it off and
+puts the tin back, leaving fingerprints, reports and CSV as they were. It needs terrain and camps. Rolls are on `World::offmap_rng` (with overseas lactase alleles on `World::lactase_rng`).
 
 ### Priests from over the sea
 
