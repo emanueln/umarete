@@ -288,6 +288,7 @@ fn losses(world: &mut World, losers: &[SimId], winner: SimId) {
 /// ambition takes the seat of a chief who tried.
 fn hold(world: &mut World, c: usize, caller: SimId, by_chief: bool) {
     let boss = world.crews[c].leader;
+    let was_chief = world.tribe.chief == Some(caller);
     violence::resent(world, boss, caller, BITTER, Cause::Beaten);
     if by_chief && world.sim(boss).t(Trait::Ambition) > 50.0 && politics::seat_winner(world, boss) {
         world.stats.crackdowns.seized += 1;
@@ -296,7 +297,9 @@ fn hold(world: &mut World, c: usize, caller: SimId, by_chief: bool) {
     }
     if world.rng.gen_bool(CALLER_DEATH) {
         world.stats.crackdowns.fallen += 1;
-        guards::fell(world, caller, guards::End::Gangs);
+        if was_chief && world.sim(caller).alive {
+            world.stats.guards.in_fights.insert(caller, guards::End::Gangs);
+        }
         world.kill_by(caller, DeathCause::Violence, Some(boss), Some("after moving against a gang".into()));
     } else {
         world.sim_mut(caller).beaten_until = world.month + 1 + crime::BEATEN_MONTHS;

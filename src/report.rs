@@ -950,9 +950,13 @@ fn underworld(world: &World) {
     }
     if crate::court::on(world) {
         let t = &s.court;
-        let from = if world.cfg.household_stores && crate::privy::on(world) { "a chief or the common granary" } else { "their chief" };
+        let chief_note = if t.chief_times > 0 || t.chief_found > 0 {
+            format!("; {} times a chief put by {:.0} food from the common granary (came out {} times)", t.chief_times, t.chief_taken, t.chief_found)
+        } else {
+            String::new()
+        };
         println!(
-            "Thieves at court: {} people stole from {from}, {} times and {:.0} food in all; it came out {} times: {} were convicted, {} fled, {} got off, and {} times someone else paid for it",
+            "Thieves at court: {} people stole from their chief, {} times and {:.0} food in all; it came out {} times: {} were convicted, {} fled, {} got off, and {} times someone else paid for it{chief_note}",
             t.thieves, t.times, t.taken, t.found_out, t.convicted, t.fled, t.let_off, t.framed
         );
     }

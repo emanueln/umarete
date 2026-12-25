@@ -631,8 +631,9 @@ fn hearing(world: &mut World, h: usize, chief: SimId, case: Case, forbids: f32) 
     }
     share = share.clamp(0.0, 1.0);
     let stopped = riot(world, chief, keeper, &heard.friends);
+    let own_hearth = crime::liable(world, keeper) == crime::liable(world, chief);
     let mut taken = 0.0;
-    if !stopped {
+    if !stopped && !own_hearth {
         taken = crime::pay_at_home(world, keeper, chief, share * (has - aside));
         world.stats.recourse.seized[house.trade as usize] += 1;
         world.stats.recourse.reduced += (share < vice::FINE) as u32;
@@ -658,6 +659,8 @@ fn hearing(world: &mut World, h: usize, chief: SimId, case: Case, forbids: f32) 
     };
     let text = if stopped {
         format!("{} had the {what} of {} shut{warned}, but their friends drove off the collectors", person(chief), person(keeper))
+    } else if own_hearth {
+        format!("{} had the {what} of {} shut{warned}", person(chief), person(keeper))
     } else {
         format!("{} had the {what} of {} shut{warned}, and took {taken:.0} months of food from them", person(chief), person(keeper))
     };
@@ -885,7 +888,7 @@ mod tests {
     #[test]
     fn a_keeper_pays_from_the_hearth_where_the_takings_went() {
         let (mut w, m) = world(1);
-        (w.cfg.household_stores, w.cfg.guards) = (true, true);
+        (w.cfg.household_stores, w.cfg.guards) = (true, false);
         let (keeper, husband, chief) = (m[0], m[1], m[5]);
         w.sim_mut(keeper).sex = Sex::Female;
         crate::marriage::marry(&mut w, husband, keeper);
@@ -907,6 +910,20 @@ mod tests {
         assert!((w.stats.recourse.taken[0] + paid - 20.0).abs() < 1e-3);
         assert_eq!(w.sim(husband).store, 0.0);
         balanced(&w, 20.0, 0.0);
+    }
+
+    #[test]
+    fn shutting_a_spouses_house_records_no_zero_seizure() {
+        let (mut w, m) = world(1);
+        (w.cfg.household_stores, w.cfg.guards) = (true, false);
+        let (keeper, chief) = (m[0], m[5]);
+        w.sim_mut(keeper).sex = Sex::Female;
+        w.sim_mut(chief).sex = Sex::Male;
+        crate::marriage::marry(&mut w, chief, keeper);
+        hearing(&mut w, 0, chief, Case { warnings: 3, exposed: true, ..Case::default() }, 1.0);
+        assert_eq!(w.stats.recourse.seized.iter().sum::<u32>(), 0);
+        assert!(w.stats.recourse.taken.is_empty());
+        assert!(w.chronicle.iter().all(|e| !e.text.contains("0 months of food")));
     }
 
     #[test]

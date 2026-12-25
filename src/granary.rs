@@ -26,12 +26,14 @@ pub(crate) fn site(world: &World, id: SimId) -> usize {
     if world.cfg.camps { world.sim(id).camp } else { crate::camp::NO_CAMP }
 }
 
-/// A new chief takes the key where they live. The food stays under its roof.
-pub(crate) fn take_key(world: &mut World, chief: SimId) -> f32 {
+/// A new chief takes the key where they live. Returns the previous keeper and
+/// the food under its roof, which stays put.
+pub(crate) fn take_key(world: &mut World, chief: SimId) -> (Option<SimId>, f32) {
     let cell = site(world, chief);
-    let Some(g) = world.tribe.granaries.get_mut(&cell) else { return 0.0 };
+    let Some(g) = world.tribe.granaries.get_mut(&cell) else { return (None, 0.0) };
+    let old = g.keeper;
     g.keeper = chief;
-    g.food
+    (Some(old), g.food)
 }
 
 /// People who share by custom need only a keeper. Else a chief or patron

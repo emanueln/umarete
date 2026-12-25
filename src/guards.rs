@@ -104,7 +104,7 @@ const SPURNED: f32 = 0.4;
 /// How a reign ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum End {
-    /// Someone set out to have them dead.
+    /// Someone set out to have them dead, or went for them.
     Murdered,
     /// In a fight for the seat.
     Fight,
@@ -141,7 +141,7 @@ pub struct Tally {
     pub fled: u32,
     pub gave_way: u32,
     pub passed_over: u32,
-    /// Everyone who died by violence in a fight rather than by being set upon, and in what.
+    /// Sitting chiefs who died by violence in a fight rather than by being set upon, and in what.
     pub in_fights: BTreeMap<SimId, End>,
 }
 
@@ -354,9 +354,10 @@ pub(crate) fn forfeit(world: &mut World, convict: SimId, judge: SimId, victim: S
     }
 }
 
-/// Someone is about to die in a fight. Should they turn out to have ruled, it was no murder.
+/// A sitting chief is about to die in a fight. Should their reign end by violence, it was no murder.
 pub(crate) fn fell(world: &mut World, id: SimId, how: End) {
-    if world.sim(id).alive {
+    let chief = world.tribe.chief == Some(id) || world.tribes.iter().any(|t| t.chief == Some(id));
+    if chief && world.sim(id).alive {
         world.stats.guards.in_fights.insert(id, how);
     }
 }
@@ -647,7 +648,7 @@ mod tests {
     #[test]
     fn a_ruler_can_keep_guards_and_forfeit_food_from_a_spouses_store() {
         let (mut w, m) = world(1);
-        (w.cfg.household_stores, w.cfg.recourse) = (true, true);
+        (w.cfg.household_stores, w.cfg.recourse) = (true, false);
         guarded(&mut w, &m, 4);
         let (ruler, husband) = (m[0], m[10]);
         w.sim_mut(ruler).sex = crate::sim::Sex::Female;
@@ -661,6 +662,18 @@ mod tests {
         forfeit(&mut w, ruler, m[11], m[12]);
         assert_eq!((w.stats.guards.forfeited, w.sim(husband).store), (20.0, 20.0));
         assert_eq!((w.sim(husband).grain, w.sim(husband).coin), (8.0, 12.0));
+    }
+
+    #[test]
+    fn a_bound_convict_forfeits_only_their_own_goods() {
+        let (mut w, m) = world(1);
+        (w.cfg.household_stores, w.cfg.recourse) = (true, false);
+        let (holder, slave, judge, victim) = (m[10], m[11], m[12], m[13]);
+        w.sim_mut(holder).store = 40.0;
+        w.sim_mut(slave).store = 4.0;
+        w.sim_mut(slave).bond = Some(crate::bondage::Bond { holder, kind: crate::bondage::Kind::Slave, since: w.month, owed: 0.0 });
+        forfeit(&mut w, slave, judge, victim);
+        assert_eq!((w.stats.guards.forfeited, w.sim(slave).store, w.sim(holder).store), (2.0, 2.0, 40.0));
     }
 
     #[test]

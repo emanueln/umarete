@@ -19,7 +19,8 @@
 //! **An empty seat.** What it has waits a year for somebody to sit there, and then people share it out.
 //! They do so at once when they give up having a ruler, or move in with others. Conquerors take it.
 //!
-//! Nothing is drawn. `--no-privy` turns it off.
+//! `--no-privy` turns it off. It draws nothing of its own, though recorded granary skims are checked
+//! against `World::vice_rng` in `court::month`.
 
 use crate::camp;
 use crate::farm;
@@ -126,7 +127,7 @@ pub(crate) fn seated(world: &mut World, id: SimId) {
     if !on(world) {
         return;
     }
-    let food = if world.cfg.household_stores { granary::take_key(world, id) } else { 0.0 };
+    let (was, food) = if world.cfg.household_stores { granary::take_key(world, id) } else { (None, 0.0) };
     // Whoever just took another people's seat has that in hand already, and it isn't theirs (see `fell`).
     let own = world.sim(id).coin.max(0.0);
     world.purses.entry(id).or_insert(own);
@@ -136,7 +137,14 @@ pub(crate) fn seated(world: &mut World, id: SimId) {
     if vault.by == id {
         return;
     }
-    passed(world, vault.food + food, vault.coin);
+    let handed = if was == Some(vault.by)
+        || was.is_some_and(|w| w != id) && granary::site(world, vault.by) == granary::site(world, id)
+    {
+        food
+    } else {
+        0.0
+    };
+    passed(world, vault.food + handed, vault.coin);
     let last = world.sim(vault.by);
     let thrown_out = last.alive || last.death == Some(DeathCause::Challenge) || crate::civil::on(world) && last.death == Some(DeathCause::Punishment);
     let same_house = last.noble_house.is_some() && last.noble_house == world.sim(id).noble_house;
@@ -898,7 +906,7 @@ mod tests {
         assert_eq!((w.sim(chief).grain, w.sim(kin).grain), (1.5, 1.5));
         assert_eq!((w.purses[&chief], w.sim(kin).coin), (1.5, 1.5));
         assert_eq!((w.stats.privy.by_food, w.stats.privy.by_coin), (3.0, 3.0));
-        assert_eq!((w.skimmed[&chief].total, w.stats.court.taken), (3.0, 3.0));
+        assert_eq!((w.skimmed[&chief].total, w.stats.court.chief_taken, w.stats.court.taken), (3.0, 3.0, 0.0));
         assert_eq!(wealth(&w), before);
         assert!(w.sim(other).grievance > sour);
         let sour = w.sim(other).grievance;
@@ -910,8 +918,28 @@ mod tests {
                 break;
             }
         }
-        assert_eq!((w.stats.court.found_out, w.stats.court.convicted), (1, 0));
+        assert_eq!((w.stats.court.chief_found, w.stats.court.found_out, w.stats.court.convicted), (1, 0, 0));
         assert!(w.sim(other).grievance > sour);
+        assert_eq!(wealth(&w), before);
+    }
+
+    #[test]
+    fn two_camp_deposition_keeps_old_key_and_does_not_count_other_camp_granary_as_passed() {
+        let (mut w, m) = world();
+        (w.cfg.household_stores, w.cfg.camps) = (true, true);
+        let (old, next, third) = (m[0], stranger(&w, &m, m[0]), m[2]);
+        assert!(third != old && third != next);
+        w.sim_mut(old).camp = 0;
+        w.sim_mut(next).camp = 1;
+        w.sim_mut(third).camp = 1;
+        politics::install_chief(&mut w, old);
+        w.tribe.granaries.insert(0, granary::Granary { keeper: old, food: 50.0, by_need: true });
+        w.tribe.granaries.insert(1, granary::Granary { keeper: third, food: 40.0, by_need: true });
+        let before = wealth(&w);
+        politics::install_chief(&mut w, next);
+        assert_eq!(w.tribe.granaries[&0].keeper, old);
+        assert_eq!(w.tribe.granaries[&1].keeper, next);
+        assert_eq!((w.stats.privy.passed, w.stats.privy.food), (1, 0.0));
         assert_eq!(wealth(&w), before);
     }
 

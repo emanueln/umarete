@@ -4003,13 +4003,16 @@ finds the wages of their retainers. At rites and calendar feasts even a
 client can give from their own hearth, leaving a month's food and the
 wages owed by the house. What people eat there counts in `ate_feasts`.
 
-With guards and recourse both on, a ruler can keep watch and have food tasted out of
-what is at home, whoever keeps it. Whoever hires against the ruler or forfeits goods
-for the killing answers with the same store. So does a keeper who buys leave, sends
-a gift or pays a fine, and a ruler who gives it back on appeal. Grain and coin stay
-personal. A patron at the same hearth takes no share. In the test, moving 40 months
-of food to a ruler's husband leaves the watch and the tasting unchanged. A forfeit
-takes 20 months from that store and none of his grain or coin.
+Where `household_stores` is paired with `guards` or `recourse` (either one alone or both), a ruler
+can keep watch and have food tasted out of what is at home, whoever keeps it. Whoever hires
+against the ruler or forfeits goods for the killing answers with the same store, except that bound
+convicts answer only with their own goods (not their holder's), and a payer cannot hire a boss or
+hitman from the same hearth against a guarded ruler. So does a keeper who buys leave, sends a gift
+or pays a fine, and a ruler who gives it back on appeal. Grain and coin stay personal. A patron at
+the same hearth takes no share, and shutting a spouse's house records no zero seizure. A ruler's
+means exclude the common camp granary they hold the key to. In the test, moving 40 months of food
+to a ruler's husband leaves the watch and the tasting unchanged. A forfeit takes 20 months from that
+store and none of his grain or coin.
 
 A house takes on specialists and keeps them out of what it has beyond a month's food for its own.
 All who follow one head in a camp share a single priest, smith or scribe, and those who follow the chief share five, with a second
@@ -7455,11 +7458,15 @@ Eleven and fourteen nobles had dues then, from 104 and 86 families. In the count
 A house was rich while one of its own ruled and had nothing the year after, since all a ruler had went with the seat. `privy` (`--no-privy`, needs `hierarchy`) tells the two apart.
 
 Where hearths keep their own food, a new chief takes the key to the common granary where they live.
-Only coin waits in an empty seat. The food stays in camp, and the count of what passed by conquest
-takes the fallen seat's share before the heaps are put together. The family keeps its hearth.
-There is room in the bins for only a month or two. The chief puts by the same share as below from
-what is left after meals, in place of a keeper's taking. Where there is theft at court, the missing
-food can come to light in the accounts. People mind it again when they learn how much went missing.
+Only coin waits in an empty seat. The food stays in camp, and the count of what passed counts a
+granary heap only when it actually belonged to the old ruler's seat (or wasn't already held by the
+new chief at the same camp). If a new chief lives in a different camp from the deposed ruler, the
+ex-chief keeps the old camp's granary key (and can skim it again like any other keeper). For
+conquest, the count takes the fallen seat's share before the heaps are put together. The family
+keeps its hearth. There is room in the bins for only a month or two. The chief puts by the same
+share as below from what is left after meals, in place of a keeper's taking. Where there is theft
+at court, the missing food is counted apart from ordinary court thieves and can come to light in
+the accounts (drawing on `vice_rng`). People mind it again when they learn how much went missing.
 Nobody tries a chief in their own court.
 
 In one small world (seed 1, 6×6, 32 km across, capacity 75, two farming tribes, tech pace 4,

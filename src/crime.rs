@@ -709,10 +709,11 @@ pub(crate) fn wealth(world: &World, id: SimId) -> f32 {
     wealth_at(world, id, id)
 }
 
-/// Where the ruler and those who answer to them find the food. Only
-/// the full rules for guards and recourse bind the hearth as well.
+/// Where the ruler and those who answer to them find the food: the hearth's
+/// store for a free person, and only their own goods if they are bound.
 pub(crate) fn liable(world: &World, id: SimId) -> SimId {
-    if world.cfg.guards && world.cfg.recourse { crate::household::owner(world, id) } else { id }
+    let s = world.sim(id);
+    if s.bond.is_some() || s.is_bound(world.month) { id } else { crate::household::owner(world, id) }
 }
 
 /// The grain and the purse are still the person's own.
