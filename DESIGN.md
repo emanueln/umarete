@@ -5089,9 +5089,18 @@ loads that go along the coast, fewer in convoy. They keep the cargo and carry ca
 **Raiders.** Realms in turmoil send fleets of 1 to 3 ships with 11 fighters each: one in 150 years from a quiet realm, one in 12 from one in ruins.
 They look for riches within reach and little to guard them. A chief fights, pays them to go (30% of the stores, and word of it gets around), or gives them
 a beach and has them fight for the island. A fleet with nowhere to go back to brings families, and settles if it wins, with its tongue, faith and ways, and seed corn.
-With `--apocalyptic` foreign realms flare into war more often (once in 20 years instead of 45), calm more slowly (0.99 a month instead of 0.982), and take sharper turmoil spikes from dim months (0.14 instead of 0.08), eruptions and tsunamis (0.5 instead of 0.3) and droughts (0.25). Fleets have 3 to 8 ships (instead of 2 to 5), come 5 times as often (instead of 2.5), carry a 0.45 to 0.95 share of homeless settlers (instead of 0.2 to 0.8), and soften the coastal cap to one ship for every 35 people on the coast (and one more) instead of 70. After an eruption, a great wave, sunless years or a drought 3 to 6 of them come within five years: a **wave**, at least 8 years apart (instead of 15). Normal worlds remain byte-identical with zero extra draws.
+With `--apocalyptic` foreign realms flare into war more often (once in 20 years instead of 45), calm more slowly (0.99 a month instead of 0.982), and take sharper turmoil spikes from dim months (0.14 instead of 0.08), eruptions and tsunamis (0.5 instead of 0.3) and new droughts in `skies.droughts` (0.25). Fleets roll 3 to 8 ships (instead of 2 to 5) before the coastal cap, come 5 times as often (instead of 2.5), carry a 0.45 to 0.95 share of homeless settlers (instead of 0.2 to 0.8), and soften the coastal cap to one ship for every 35 people on the coast (and one more) instead of 70. After an eruption, a great wave, sunless years, a new drought, or when turmoil abroad peaks at 0.85 or more, 3 to 6 of them come within five years: a **wave**, at least 8 years apart (instead of 15). Normal worlds remain byte-identical with zero extra draws. Note that while the cap still stops a single fleet from ending the world at a stroke, sustained apocalyptic waves can largely displace native peoples.
 
-In a single small `--apocalyptic` world (seed 1, 250 years, before and after): fleets arrived rose from 8 to 28, raiders from 433 to 2,124 (both in 2 waves), fleets won from 2 to 13 (beaten 5 to 2, paid off 0 to 2, taken on 1 to 11), and foreign settlements from 2 peoples of 188 (27 alive at year 250) to 19 peoples of 1,598 (423 alive at year 250). Deeper turmoil abroad cut trade ships from 130 to 54 and raised tin cut-off months from 53 to 285.
+Measured on two small `--apocalyptic` worlds (250 years, `--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`, clean `c082d9f` vs updated):
+
+| World | Fleets, raiders (waves) | Settled (alive at year 250) | End total pop | End native pop | Trade ships (tin cut off mo) |
+| --- | --- | --- | ---: | ---: | --- |
+| Seed 1, `c082d9f` | 8, 433 (2) | 2 peoples, 188 (27) | 50 | 23 | 130 (53) |
+| Seed 1, updated | 32, 2,212 (4) | 19 peoples, 1,469 (162) | 166 | 4 | 48 (371) |
+| Seed 2, `c082d9f` | 11, 380 (2) | 6 peoples, 234 (146) | 217 | 71 | 78 (297) |
+| Seed 2, updated | 42, 3,149 (6) | 17 peoples, 1,335 (126) | 184 | 58 | 62 (513) |
+
+(Native pop is end total minus people alive in settled foreign lines. Runtime interaction with #177 should be re-checked once both merge.)
 
 **Leaving.** Households by the sea with boats may sail away for good when hungry, crowded, overtaxed, beaten, at odds over faith or in a feud, or cast out. 15% to 35%
 of such parties never arrive. The names of the rest are kept, and after 50 years or more their descendants may come back to trade, to ask for a home or to raid.
