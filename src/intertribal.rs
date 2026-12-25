@@ -310,7 +310,7 @@ fn record_farm_battle(world: &mut World, a: usize, b: usize, att_power: f32, def
 }
 
 /// A tribe losing land to another, for the record.
-fn record_loss(world: &mut World, winner: usize, loser: usize) {
+pub(crate) fn record_loss(world: &mut World, winner: usize, loser: usize) {
     let restraint = |t: usize| world.tribes[t].customs[culture::RESTRAINT];
     if restraint(loser) > restraint(winner) {
         world.stats.from_restrained += 1;
@@ -620,7 +620,7 @@ pub(crate) fn over_sea(world: &World, leader: SimId, home: &[usize], b: usize, a
 
 /// Strength tribe `b` can expect to field over a parcel: as at home, but on that
 /// parcel's ground.
-pub(crate) fn defence_at(world: &World, b: usize, cell: usize) -> f32 {
+fn defence_at(world: &World, b: usize, cell: usize) -> f32 {
     let ground = if world.cfg.terrain { world.land.high_ground(cell) } else { 1.0 };
     defence(world, b) * ground / home_ground(world, b)
 }

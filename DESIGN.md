@@ -7575,18 +7575,21 @@ them strike out on their own rather than only raiding and returning home:
   reachable neighbours (including ridden-to and rowed-to targets when mounted or boating): conquering
   a seat outright (`odds >= 0.90`), carving off a border parcel (`odds >= 0.85` against
   `intertribal::local_defence`), or settling open ground via `open_land_near`. Victors found a new
-  chiefdom inheriting language, customs, sharing policy, pantheon, calendar, and era; conquests call
-  `intertribal::absorb` (taking the fallen seat's land, granaries, survivors, and captive wives).
-  Beaten survivors scatter into an outcast band 55% of the time (when `outcasts` is on).
+  chiefdom taking a daughter language and inheriting customs, sharing policy, pantheon, calendar, and
+  era; conquests call `intertribal::absorb` (taking the fallen seat's land, granaries, survivors,
+  and captive wives). Beaten survivors scatter into an outcast band 55% of the time (when `outcasts`
+  is on), camped off the enemy's main camp.
 - **Over the sea.** On the coast, poor marriage prospects feed `offmap::itch` as `Why::Fortune`
   for unmarried, childless free men at least 2 years past adulthood, weighted by `marriage_squeeze`,
   years waited, low standing, and landlessness. Descendants of fortune-seekers treat the departure
   as bitter, making them likelier to return as raiders.
 
-All rolls use `World::adventurers_rng` (`--no-adventurers` makes zero draws, adds zero royal extra
-wives, gives zero `Why::Fortune` weight, and keeps fingerprint, report, and CSV byte-identical).
-The report adds an `Adventurers:` line and the CSV adds `adventurer_bands`, `adventurer_realms`,
-`adventurer_conquests`, and `bachelors_sailed`.
+The feature's own launch, joining, defender-turnout, and scatter rolls draw from
+`World::adventurers_rng`, while shared war code keeps `world.rng` and `bondage_rng`. With
+`--no-adventurers`, it makes zero draws, adds zero royal extra wives, gives zero `Why::Fortune`
+weight, and keeps fingerprint, report, and CSV byte-identical. The report adds an `Adventurers:`
+line and the CSV adds `adventurer_bands`, `adventurer_realms`, `adventurer_conquests`, and
+`bachelors_sailed` (counting Fortune-motivated heads across all departing parties).
 
 Three small 250-year worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2
 --tech-pace 4`), `--no-adventurers` → default on:

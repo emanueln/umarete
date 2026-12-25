@@ -55,7 +55,7 @@ const CAPTAIN_AMBITION: f32 = 55.0;
 const BASE_RATE: f32 = 0.015;
 /// Extra wives allowed to a sitting king in a polygynous kingdom (`polygyny >= 0.25`).
 const ROYAL_EXTRA_WIVES: usize = 2;
-/// Minimum relation ceiling for attacking a target (skip close allies).
+/// Highest relation at which a neighbour is still attacked (skip close allies).
 const MAX_RELATION: f32 = 0.35;
 /// Odds thresholds for conquering a seat outright vs carving off a border parcel.
 const CONQUEST_ODDS: f32 = 0.90;
@@ -351,6 +351,9 @@ fn choose_aim(world: &World, a: usize, captain: SimId, party: &[SimId], ferocity
             || world.tribes[t].cells.is_empty()
             || world.relation(a_id, t_id) > MAX_RELATION
             || sieges::busy(world, t_id)
+            || tribute::peace(world, a_id, t_id) == 0.0
+            || crate::letters::peace(world, a_id, t_id) < 1.0
+            || crate::statecraft::allied(world, a_id, t_id)
         {
             continue;
         }
@@ -416,14 +419,18 @@ fn found_realm(world: &mut World, a: usize, group: &[SimId], cells: &[usize], ca
     tribe.calendar = src.calendar.clone();
     tribe.era = src.era;
     tribe.reached = src.reached;
+    tribe.reached_at = src.reached_at;
     tribe.gates = src.gates;
+    tribe.surplus = src.surplus;
+    tribe.memory = src.memory;
+    tribe.shaken_until = src.shaken_until;
     tribe.nomads = src.nomads;
     tribe.mean_ancestry = src.mean_ancestry;
     tribe.mean_kin_preference = src.mean_kin_preference;
     world.tribes.push(tribe);
     let c = world.tribes.len() - 1;
 
-    farm::leave_behind(world, a, group);
+    leave_grain_and_fields(world, a, group);
     intertribal::move_household(world, a, c, group, leader);
     for &cell in cells {
         world.land.owner[cell] = c_id;
@@ -485,6 +492,37 @@ fn launch(world: &mut World, a: usize, captain: SimId, party: Vec<SimId>, aim: A
     }
 }
 
+/// Wrap `farm::leave_behind` so surplus grain from heirless bachelors is not dropped silently.
+fn leave_grain_and_fields(world: &mut World, a: usize, group: &[SimId]) {
+    let grain_before: f32 = world.tribes[a].members.iter().filter(|&&id| world.sim(id).alive).map(|&id| world.sim(id).grain).sum();
+    let (seed_sum, seed_n) = group.iter().filter(|&&id| world.sim(id).grain > 0.0).fold((0.0f32, 0u32), |(s, n), &id| (s + world.sim(id).seed, n + 1));
+    let seed = if seed_n > 0 { seed_sum / seed_n as f32 } else { 0.0 };
+    farm::leave_behind(world, a, group);
+    let grain_after: f32 = world.tribes[a].members.iter().filter(|&&id| world.sim(id).alive).map(|&id| world.sim(id).grain).sum();
+    let dropped = (grain_before - grain_after).max(0.0);
+    if dropped <= 1e-4 {
+        return;
+    }
+    let stays = |&id: &SimId| {
+        let s = world.sim(id);
+        s.alive && s.is_adult() && s.bond.is_none() && !group.contains(&id)
+    };
+    let keeper = world.tribes[a].chief.filter(|c| stays(c)).or_else(|| world.tribes[a].members.iter().copied().find(stays));
+    if let Some(keeper) = keeper {
+        farm::add_grain(world.sim_mut(keeper), dropped, seed);
+    } else {
+        world.stats.left_behind += f64::from(dropped);
+    }
+}
+
+/// Pick a passable parcel beside `at` that holds no living enemy camp (unowned preferred).
+fn safe_scatter_cell(world: &World, b: usize, at: usize) -> Option<usize> {
+    let enemy_camp = |c: usize| world.tribes[b].members.iter().any(|&m| world.sim(m).alive && world.sim(m).camp == c);
+    let mut options: Vec<usize> = world.land.neighbours(at).into_iter().filter(|&c| !world.land.is_sea(c) && !enemy_camp(c)).collect();
+    options.sort_by_key(|&c| (world.land.owner[c] != crate::land::NO_OWNER, c));
+    options.into_iter().next()
+}
+
 fn fight(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId>, parcel: Option<usize>) {
     let a_id = world.tribes[a].id;
     let b_id = world.tribes[b].id;
@@ -494,7 +532,11 @@ fn fight(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId
     let their_ferocity = intertribal::war_customs(world, b, a)[culture::FEROCITY];
     let zeal = (belief::zeal(world, a, b), belief::zeal(world, b, a));
     let battlefield = parcel.or_else(|| intertribal::main_camp(world, b));
-    let turnout = intertribal::defence_turnout(world.tribes[b].cohesion).min(1.0) as f64;
+    let hold = match parcel {
+        Some(at) => ancestors::hold(world, &world.tribes[b], at),
+        None => intertribal::hold_of_camps(world, b),
+    };
+    let turnout = (intertribal::defence_turnout(world.tribes[b].cohesion) * ancestors::stand(hold)).min(1.0) as f64;
     let division = world.tribes[b].customs[culture::DIVISION];
     let adults: Vec<SimId> = world.tribes[b]
         .members
@@ -521,6 +563,7 @@ fn fight(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId
     };
     let ground = battlefield.map_or(1.0, |c| world.land.high_ground(c)) * intertribal::river_line(world, a, battlefield);
     world.stats.terrain.sea_crossings += over as u32;
+    let broke = crate::letters::breach(world, a, b) + &crate::statecraft::breach(world, a, b);
     let host_len = party.len();
     let mark = world.chronicle.len();
     let won = intertribal::battle(world, &party, &defenders, (customs[culture::FEROCITY], their_ferocity), zeal, (def_fort, ground, battlefield), "in battle");
@@ -539,12 +582,13 @@ fn fight(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId
                 let target_camp = intertribal::main_camp(world, b).unwrap_or(world.tribes[b].cells[0]);
                 let c = found_realm(world, a, &survivors, &[], Some(target_camp), victor);
                 let c_id = world.tribes[c].id;
+                intertribal::record_loss(world, c, b);
                 tribute::inherit(world, b_id, c_id);
                 intertribal::absorb(world, c, b, victor, &survivors, &customs);
                 world.tribes[c].territory = world.land.capacity_of(&world.tribes[c].cells);
                 world.stats.adventurers.conquered += 1;
                 world.stats.conquests += 1;
-                let text = format!("{} led a band of {host_len} unmarried men out of the {}, beat the {} in battle and took their seat as the {}", person(victor), people(a_id), people(b_id), people(c_id));
+                let text = format!("{} led a band of {host_len} unmarried men out of the {}, beat the {} in battle and took their seat as the {}{broke}", person(victor), people(a_id), people(b_id), people(c_id));
                 world.chronicle_battle(mark, ChronicleKind::War, 3, c_id, text, None);
                 return;
             }
@@ -552,6 +596,7 @@ fn fight(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId
                 world.tribes[b].cells.retain(|&c| c != cell);
                 let c = found_realm(world, a, &survivors, &[cell], Some(cell), victor);
                 let c_id = world.tribes[c].id;
+                intertribal::record_loss(world, c, b);
                 ancestors::taken(world, c, b, cell);
                 belief::taken(world, c, b, cell);
                 if world.cfg.household_stores && !world.tribes[b].members.iter().any(|&m| world.sim(m).alive && world.sim(m).camp == cell) {
@@ -565,7 +610,7 @@ fn fight(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId
                     bondage::field_captives(world, c, b, &defenders, victor, &survivors, true);
                 }
                 world.stats.adventurers.parcel_won += 1;
-                let text = format!("{} led a band of {host_len} unmarried men out of the {}, seized land from the {} and founded the {}", person(victor), people(a_id), people(b_id), people(c_id));
+                let text = format!("{} led a band of {host_len} unmarried men out of the {}, seized land from the {} and founded the {}{broke}", person(victor), people(a_id), people(b_id), people(c_id));
                 world.chronicle_battle(mark, ChronicleKind::War, 2, c_id, text, None);
                 return;
             }
@@ -574,7 +619,15 @@ fn fight(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId
     }
 
     world.stats.adventurers.failed += 1;
+    if parcel.is_none() {
+        world.stats.conquests_failed += 1;
+    }
     world.shift_relation(a_id, b_id, FAIL_HOSTILITY);
+    if won && victor.is_none() {
+        let text = format!("{} led a band of {host_len} unmarried men out of the {} against the {}; they carried the field, but none lived to claim it{broke}", person(captain), people(a_id), people(b_id));
+        world.chronicle_battle(mark, ChronicleKind::War, 2, a_id, text, None);
+        return;
+    }
     if world.cfg.outcasts && !survivors.is_empty() && world.adventurers_rng.gen_bool(SCATTER_CHANCE) {
         let leader = victor.unwrap_or(survivors[0]);
         let sb = outcasts::new_band(world, a);
@@ -582,13 +635,13 @@ fn fight(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId
         if let Some(o) = world.tribes[sb].outcast.as_mut() {
             o.judge = None;
         }
-        farm::leave_behind(world, a, &survivors);
+        leave_grain_and_fields(world, a, &survivors);
         intertribal::move_household(world, a, sb, &survivors, leader);
         for &m in &survivors {
             world.sim_mut(m).tribe = sb_id;
         }
         if world.cfg.camps
-            && let Some(at) = battlefield
+            && let Some(at) = battlefield.and_then(|c| safe_scatter_cell(world, b, c))
         {
             granary::follow(world, sb, &survivors, at);
             for &m in &survivors {
@@ -597,10 +650,10 @@ fn fight(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId
         }
         world.shift_relation(sb_id, b_id, -0.5);
         world.stats.adventurers.scattered += 1;
-        let text = format!("{} led an adventurer band of the {} against the {}, was beaten, and the survivors scattered into the wild", person(captain), people(a_id), people(b_id));
+        let text = format!("{} led an adventurer band of the {} against the {}, was beaten, and the survivors scattered into the wild{broke}", person(captain), people(a_id), people(b_id));
         world.chronicle_battle(mark, ChronicleKind::War, 2, a_id, text, None);
     } else {
-        let text = format!("{} led an adventurer band of the {} against the {} and was beaten back", person(captain), people(a_id), people(b_id));
+        let text = format!("{} led an adventurer band of the {} against the {} and was beaten back{broke}", person(captain), people(a_id), people(b_id));
         world.chronicle_battle(mark, ChronicleKind::War, 2, a_id, text, None);
     }
 }
@@ -761,6 +814,9 @@ mod tests {
     fn bachelor_warband_settles_open_land_and_conserves_wealth() {
         let (mut w, a, _) = setup_two(3);
         let party = a[1..8].to_vec();
+        for &id in &party {
+            w.sim_mut(id).grain = 15.0;
+        }
         let before = wealth(&w);
         launch(&mut w, 0, a[1], party, Aim::Settle(vec![8, 9]));
         assert_eq!(w.stats.adventurers.settled, 1);
@@ -837,6 +893,7 @@ mod tests {
             let (mut w, a, b) = setup_two(seed);
             for &id in &a[1..8] {
                 w.sim_mut(id).traits.set(Trait::Strength, 5.0);
+                w.sim_mut(id).grain = 15.0;
             }
             for &id in &b {
                 w.sim_mut(id).traits.set(Trait::Strength, 95.0);
@@ -848,6 +905,7 @@ mod tests {
             if w.stats.adventurers.scattered == 1 {
                 let band = w.tribes.iter().find(|t| t.outcast.is_some()).expect("outcast band");
                 assert_eq!(band.outcast.unwrap().judge, None);
+                assert!(band.members.iter().all(|&m| w.sim(m).camp != 2), "must not scatter into enemy camp");
                 let after = wealth(&w);
                 assert!((after.0 - before.0).abs() < 1e-2 && (after.1 - before.1).abs() < 1e-2, "{before:?} -> {after:?}");
                 scattered = true;
@@ -858,8 +916,88 @@ mod tests {
     }
 
     #[test]
+    fn choose_aim_skips_tributary_overlord_and_treaty_partner() {
+        let (mut w, a, _) = setup_two(9);
+        let (a_id, b_id) = (w.tribes[0].id, w.tribes[1].id);
+        let party = a[1..10].to_vec();
+        assert!(matches!(choose_aim(&w, 0, a[1], &party, 0.8, 80.0), Some(Aim::Conquest(1) | Aim::Parcel(1, _))));
+
+        w.tribes[1].pays_to = Some(tribute::Bond { to: a_id, since: 0, paid: 0.0 });
+        assert!(!matches!(choose_aim(&w, 0, a[1], &party, 0.8, 80.0), Some(Aim::Conquest(1) | Aim::Parcel(1, _))));
+        w.tribes[1].pays_to = None;
+
+        w.tribes[0].pays_to = Some(tribute::Bond { to: b_id, since: 0, paid: 0.0 });
+        assert!(!matches!(choose_aim(&w, 0, a[1], &party, 0.8, 80.0), Some(Aim::Conquest(1) | Aim::Parcel(1, _))));
+        w.tribes[0].pays_to = None;
+
+        w.treaties.push(crate::letters::Treaty { between: [a_id, b_id], since: 0, sworn_by: [a[0], a[0]], outlived: false });
+        assert!(!matches!(choose_aim(&w, 0, a[1], &party, 0.8, 80.0), Some(Aim::Conquest(1) | Aim::Parcel(1, _))));
+    }
+
+    #[test]
+    fn royal_wives_works_through_mating_stage_and_stops_when_off() {
+        let run = |on: bool| {
+            let (mut w, a, _) = setup_two(11);
+            w.cfg.adventurers = on;
+            w.cfg.statecraft = true;
+            w.tribes[0].customs[culture::POLYGYNY] = 1.0;
+            w.tribes[0].state.regime = statecraft::Regime::Kingship;
+            let king = a[0];
+            // King starts with 4 wives (the ordinary ceiling at full standing).
+            for (i, &id) in a[1..=6].iter().enumerate() {
+                let s = w.sim_mut(id);
+                s.sex = Sex::Female;
+                s.partner = None;
+                s.traits.set(Trait::Attractiveness, 90.0);
+                s.traits.set(Trait::Libido, 100.0);
+                if i < 4 {
+                    crate::marriage::marry(&mut w, king, id);
+                }
+            }
+            for &id in &a[7..] {
+                w.sim_mut(id).sex = Sex::Male;
+                w.sim_mut(id).traits.set(Trait::Libido, 0.0);
+                w.sim_mut(id).traits.set(Trait::Attractiveness, 100.0);
+            }
+            let s = w.sim_mut(king);
+            s.traits.set(Trait::Libido, 100.0);
+            s.traits.set(Trait::Ambition, 100.0);
+            s.traits.set(Trait::Attractiveness, 90.0);
+            s.starvation = 0.0;
+            w.activate(0);
+            w.tribe.standing.insert(king, 1.0);
+            for _ in 0..100 {
+                crate::life::mating_stage(&mut w);
+            }
+            w.activate(0);
+            crate::marriage::wife_count(w.sim(king))
+        };
+        assert!(run(true) > 4, "polygynous king takes extra wives when adventurers is on");
+        assert_eq!(run(false), 4, "stopped at ordinary ceiling when off");
+    }
+
+    #[test]
+    fn csv_columns_match_header() {
+        let (w, _, _) = setup_two(1);
+        assert_eq!(CSV_HEAD.split(',').count(), year(&w).csv().split(',').count());
+    }
+
+    #[test]
     fn no_adventurers_draws_zero_from_adventurers_rng() {
-        let cfg = Config { years: 3, grid: 6, capacity: 75.0, founding_tribes: 2, starting_population: 20, adventurers: false, ..Config::flat() };
+        let cfg = Config {
+            years: 3,
+            grid: 6,
+            capacity: 75.0,
+            founding_tribes: 2,
+            starting_population: 20,
+            adventurers: false,
+            offmap: true,
+            statecraft: true,
+            warbands: true,
+            terrain: true,
+            camps: true,
+            ..Config::flat()
+        };
         let mut w = World::new(cfg, 7);
         let start = w.adventurers_rng.clone();
         w.run();

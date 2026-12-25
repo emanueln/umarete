@@ -425,10 +425,10 @@ pub struct Config {
     pub temple_politics: bool,
     /// Whether each person's ambition is drawn at random instead of inherited from their parents.
     pub random_ambition: bool,
-    /// Whether people earn nicknames by what they do, which the chronicle and the page call them
     /// Whether unmarried, ambitious men strike out as adventurers (see `adventurers`).
     pub adventurers: bool,
-    /// Only colour (see `epithets`).
+    /// Whether people earn nicknames by what they do, which the chronicle and the page call them
+    /// by afterwards. Only colour (see `epithets`).
     pub epithets: bool,
     /// Whether how a seat is filled and who rules grow out of how people live: customs of
     /// succession that change, and rule turning into other rule (see `polities`). Without

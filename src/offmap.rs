@@ -1923,9 +1923,12 @@ fn set_sail(world: &mut World, t: usize, cell: usize, who: &[SimId], fed_up: &[(
     tally.parties += 1;
     tally.gone[why as usize] += gone.heads;
     tally.lost += lost as u32;
+    let fortune = whys[Why::Fortune as usize];
+    if fortune > 0 {
+        world.stats.adventurers.sailors += fortune;
+    }
     if why == Why::Fortune {
         world.stats.adventurers.sailed += 1;
-        world.stats.adventurers.sailors += gone.heads;
     }
     let whose = if wild { format!("outcasts, once of the {},", people(from)) } else { format!("of the {}", people(from)) };
     let tail = if first { ". Nobody had ever done that before" } else { "" };
