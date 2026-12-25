@@ -476,6 +476,7 @@ fn grows_up(world: &mut World, chief: SimId) {
         world.stats.statecraft.usurped += 1;
         world.sim_mut(child).grievance += 0.6;
         world.chronicle(ChronicleKind::Leadership, 3, id, format!("{}, who minded the seat of the {} for {}, would not give it up when {} was grown", person(chief), people(id), person(child), person(child)));
+        crate::epithets::consider(world, chief, crate::epithets::Epithet::Usurper);
         return;
     }
     world.stats.statecraft.of_age += 1;

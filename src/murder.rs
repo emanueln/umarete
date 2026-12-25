@@ -427,6 +427,7 @@ fn attempt(world: &mut World, adults: &[SimId], id: SimId, plan: &Plan) {
     let mark = world.chronicle.len();
     // Nobody knows yet who it was, but the chronicle does.
     world.kill_by(victim, DeathCause::Murder, None, None);
+    crate::epithets::slain(world, victim, DeathCause::Murder, killer);
     world.sim_mut(killer).kills += 1;
     let tally = &mut world.stats.murder;
     tally.done[motive as usize] += 1;

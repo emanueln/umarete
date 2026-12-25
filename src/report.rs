@@ -196,6 +196,16 @@ pub fn print_run(world: &World) {
         s.depositions
     );
     println!("Average reign: {:.1} years, longest: {:.1} years", mean_years(&reigns), reigns.iter().max().copied().unwrap_or(0) as f32 / 12.0);
+    if world.cfg.epithets {
+        let ((rulers, of_rulers), (others, of_others)) = crate::epithets::shares(world);
+        let best = crate::epithets::best_known(world, 6);
+        println!(
+            "Epithets: {rulers} of {of_rulers} who ruled ({:.0}%) and {others} of {of_others} others born ({:.2}%) earned one{}",
+            pct(rulers as u32, of_rulers as u32),
+            100.0 * others as f64 / of_others.max(1) as f64,
+            if best.is_empty() { String::new() } else { format!("; among them {}", best.join(", ")) }
+        );
+    }
     println!(
         "Challenges: {} ({:.0}% succeeded, {} accepted without a fight, {:.1} allies joined per fight)",
         s.challenges,

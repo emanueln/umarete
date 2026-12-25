@@ -39,6 +39,8 @@ use crate::warbands;
 use crate::world::{ChronicleKind, World, people, person};
 use rand::Rng;
 
+/// How an ambush is told of, and known for one.
+pub(crate) const AMBUSH: &str = "in an ambush on the road";
 /// Steps around their hideout that bandits live off, and how near a path has to
 /// come for them to see who is on it.
 pub const RANGE: usize = 1;
@@ -483,7 +485,7 @@ fn ambush(world: &mut World, t: usize, cell: usize, sender: u32, leader: SimId, 
     let wary = world.tribe_index(sender).map_or(0.5, |s| world.tribes[s].customs[culture::FEROCITY]);
     let mark = world.chronicle.len();
     // They choose the ground, so it is no help to those they fall on.
-    let won = intertribal::battle(world, band, party, (fierce, wary), (SURPRISE, 1.0), (0.0, 1.0, Some(cell)), "in an ambush on the road");
+    let won = intertribal::battle(world, band, party, (fierce, wary), (SURPRISE, 1.0), (0.0, 1.0, Some(cell)), AMBUSH);
     let fallen: Vec<SimId> = party.iter().copied().filter(|&p| !world.sim(p).alive).collect();
     let lost = band.iter().filter(|&&b| !world.sim(b).alive).count();
     // Everyone knows whose doing it was.
