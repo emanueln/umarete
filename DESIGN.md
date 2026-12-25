@@ -6422,7 +6422,9 @@ steps that are no friends of theirs, with up to 3 hired hands (6 with `unfree`):
 a time (5 with `unfree`), and one of the hunters who are seen may be killed. They sell up to 6 people (14 with `unfree`) at
 1.2 times the usual price, or 1.4 to an innkeeper who sells company, and share out 30% of it. The
 people they have to sell are the master's slaves like any other, and may run or rise.
-A guild is broken up when customs turn (below 0.35, or 0.22 with `unfree`).
+A guild is broken up when customs turn (below 0.35, or 0.22 with `unfree`). Under `unfree`, peoples
+with anti-hereditary customs (below 0.15) or a faith teaching free-born children (`<= 0.10`) also
+refuse slavers.
 
 With `unfree` on, smaller **proto-slaving rings** can also form before coinage or a formal market,
 anchored in a criminal gang (gang members may join slaver rings and guilds), a tavern or gaming house

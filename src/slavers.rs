@@ -124,7 +124,20 @@ pub fn on(world: &World) -> bool {
 
 /// Whether a people has nothing against owning others.
 pub(crate) fn tolerated(world: &World, tribe: &Tribe) -> bool {
-    nobility::equality(world, tribe) < EQUALS
+    if nobility::equality(world, tribe) >= EQUALS {
+        return false;
+    }
+    if crate::unfree::on(world) {
+        if tribe.customs[crate::culture::HEREDITARY] < 0.15 {
+            return false;
+        }
+        if world.cfg.belief
+            && world.faiths.get((tribe.faith as usize).wrapping_sub(1)).is_some_and(|f| f.tenets[crate::culture::HEREDITARY].is_some_and(|v| v <= 0.10))
+        {
+            return false;
+        }
+    }
+    true
 }
 
 /// Whether custom holds with trading in people.
@@ -866,5 +879,56 @@ mod tests {
         month(&mut w);
         assert!(w.guilds[g].ended.is_some() && w.stats.slavers.outlawed == 1);
         assert!(w.chronicle.iter().any(|e| e.text.contains("broke up the slaving ring")));
+    }
+
+    #[test]
+    fn abolitionist_custom_or_liberation_faith_refuses_slavers() {
+        // High harshness + low hereditary bondage refuses slavers when unfree is on, not off.
+        let (mut w, a, _) = unfree_world(31);
+        w.tribes[0].customs[culture::HARSHNESS] = 0.95;
+        w.tribes[0].customs[culture::HEREDITARY] = 0.05;
+        w.tribes[0].customs[culture::HIERARCHY] = 0.60;
+        assert!(!tolerated(&w, &w.tribes[0]));
+        w.activate(0);
+        let g = guilds::form_ring(&mut w, a[0], &a[1..2], Anchor::Tavern);
+        w.activate(0);
+        month(&mut w);
+        assert!(w.guilds[g].ended.is_some() && w.stats.slavers.outlawed == 1);
+        w.cfg.unfree = false;
+        assert!(tolerated(&w, &w.tribes[0]));
+
+        // A faith teaching free-born children refuses slavers even with pro-hereditary customs.
+        let (mut w, a, _) = unfree_world(32);
+        w.cfg.belief = true;
+        w.tribes[0].customs[culture::HARSHNESS] = 0.90;
+        w.tribes[0].customs[culture::HEREDITARY] = 0.50;
+        w.tribes[0].customs[culture::HIERARCHY] = 0.60;
+        let mut tenets = [None; culture::COUNT];
+        tenets[culture::HEREDITARY] = Some(0.05);
+        w.faiths.push(crate::belief::FaithInfo {
+            id: 1,
+            taboo: crate::belief::Taboo::BigGame,
+            tribe: w.tribes[0].id,
+            founded: 0,
+            from: None,
+            tenets,
+            scripture: None,
+            cult: None,
+            land: None,
+            jealous: false,
+            merged: None,
+            also: Vec::new(),
+            known: [0.0; 4],
+            role: None,
+        });
+        w.tribes[0].faith = 1;
+        assert!(!tolerated(&w, &w.tribes[0]));
+        w.activate(0);
+        let g = guilds::form_ring(&mut w, a[0], &a[1..2], Anchor::Tavern);
+        w.activate(0);
+        month(&mut w);
+        assert!(w.guilds[g].ended.is_some() && w.stats.slavers.outlawed == 1);
+        w.cfg.unfree = false;
+        assert!(tolerated(&w, &w.tribes[0]));
     }
 }
